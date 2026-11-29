@@ -4,6 +4,7 @@ import { useAchievementsCapabilities, useRaAccount, useRaLogout } from "../../ho
 import { useGameplayConfig, useSetGameplayConfigValue } from "../../hooks/use-gameplay-config-queries";
 import { SettingsAchievementsLoginForm } from "./settings-achievements-login-form";
 import { SettingsButton } from "./settings-button";
+import { SettingsHelp } from "./settings-help";
 import { SettingsToggle } from "./settings-toggle";
 
 type ToggleKey = Extract<GameplayConfigKey, `achievements.${string}`>;
@@ -44,11 +45,16 @@ export function SettingsAchievementsSection() {
   return (
     <>
       {isPending ? null : account ? <AccountLine account={account} /> : <SettingsAchievementsLoginForm />}
-      <p className="m-0 text-xs text-muted">
-        Your password is used once and never stored. Your login token is saved unencrypted in
-        &lt;data folder&gt;/achievements/credentials.json — anyone with access to this PC account can
-        read it; Log out deletes it.
-      </p>
+      <SettingsHelp
+        more={
+          <>
+            The token is in &lt;data folder&gt;/achievements/credentials.json — anyone with access to this PC
+            account can read it; Log out deletes it.
+          </>
+        }
+      >
+        Your password is used once and never stored; your login token is saved unencrypted on this PC.
+      </SettingsHelp>
       {view && (
         <div className="flex flex-col gap-2">
           {toggles.map(({ key, label, help }) => (

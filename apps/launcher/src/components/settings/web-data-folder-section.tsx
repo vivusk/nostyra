@@ -4,6 +4,7 @@ import { errorMessage } from "../../api/tauri-commands";
 import { webCommands, type WebDataFolderSwitch } from "../../api/web-commands";
 import { useErrorToast } from "../error-toast";
 import { SettingsButton } from "./settings-button";
+import { SettingsHelp } from "./settings-help";
 
 const STATUS_KEY = ["web-data-folder"] as const;
 
@@ -52,12 +53,18 @@ export function WebDataFolderSection() {
           </>
         )}
       </div>
-      <p className="m-0 text-xs text-muted">
-        Saves, settings, controls and BIOS files live here. To share them with the desktop app, choose the
-        desktop Data folder. Chrome cannot open folders inside AppData ("contains system files"): in the
-        desktop app use Settings → Data folder → Change… to move it, e.g. to Documents\Nostyra, then choose
-        that folder here. Do not play the same game in both apps at the same time.
-      </p>
+      <SettingsHelp
+        more={
+          <>
+            To share them with the desktop app, choose the desktop Data folder. Chrome cannot open folders
+            inside AppData ("contains system files"): in the desktop app use Settings → Data folder → Change…
+            to move it, e.g. to Documents\Nostyra, then choose that folder here. Do not play the same game in
+            both apps at the same time.
+          </>
+        }
+      >
+        Saves, settings, controls and BIOS files live here.
+      </SettingsHelp>
       {status?.needsAccess && (
         <p className="m-0 text-xs text-warning">Access to this folder was not granted this visit: reconnect it.</p>
       )}

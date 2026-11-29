@@ -1,5 +1,6 @@
 import { useCreateBugReport, useOpenLogsFolder } from "../../hooks/use-bug-report";
 import { SettingsButton } from "./settings-button";
+import { SettingsHelp } from "./settings-help";
 
 /** Settings → About → Logs: open the logs folder, or zip the recent logs for an issue. */
 export function SettingsLogsRow() {
@@ -17,11 +18,16 @@ export function SettingsLogsRow() {
           {bugReport.isPending ? "Creating…" : "Create bug report"}
         </SettingsButton>
       </div>
-      <p className="m-0 text-xs text-muted">
-        Logs stay on this PC and are cleaned up automatically. A bug report zips the recent logs and system
-        details (no games, saves or passwords) so you can attach it to a GitHub issue. Logs contain file paths,
-        which may include your user name.
-      </p>
+      <SettingsHelp
+        more={
+          <>
+            Logs are cleaned up automatically. The zip holds recent logs and system details (no games, saves or
+            passwords). Logs contain file paths, which may include your user name.
+          </>
+        }
+      >
+        Logs stay on this PC. A bug report zips the recent logs for a GitHub issue.
+      </SettingsHelp>
     </div>
   );
 }
