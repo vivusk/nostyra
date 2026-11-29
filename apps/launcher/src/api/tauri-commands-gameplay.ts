@@ -34,7 +34,7 @@ export interface GameplayConfig {
   "achievements.leaderboard_popups": boolean;
   /** Unknown soft-patched game: use the original ROM's achievements (softcore). */
   "achievements.patched_rom_fallback": boolean;
-  /** Play online (global layer only; Settings → Netplay). Empty = Windows user name. */
+  /** Play online (global layer only; Settings → Netplay). Empty = system user name. */
   "netplay.nickname": string;
   /** Signaling server (`wss://…`). */
   "netplay.server_url": string;

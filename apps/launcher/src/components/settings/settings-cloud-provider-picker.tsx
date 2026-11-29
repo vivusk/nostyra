@@ -4,6 +4,8 @@ import { errorMessage } from "../../api/tauri-commands";
 import { cloudCommands, type CloudProviderId, type CloudStatus } from "../../api/tauri-commands-cloud";
 import { useCloudSignIn, useCloudSignOut, useSetCloudLocalFolder } from "../../hooks/use-cloud-queries";
 import { ConfirmDialog } from "../confirm-dialog";
+import { SettingRow } from "./setting-row";
+import { SettingsButton } from "./settings-button";
 
 export const CLOUD_PROVIDER_NAMES: Record<CloudProviderId, string> = {
   off: "Off",
@@ -14,11 +16,6 @@ export const CLOUD_PROVIDER_NAMES: Record<CloudProviderId, string> = {
 };
 
 const ORDER: CloudProviderId[] = ["off", "google_drive", "onedrive", "dropbox", "local_folder"];
-
-export const CLOUD_BUTTON =
-  "h-11 w-fit cursor-pointer rounded-control border border-border-strong bg-transparent px-5 font-body text-sm font-bold text-text-soft hover:text-white disabled:cursor-default disabled:opacity-50";
-const PRIMARY =
-  "h-11 w-fit cursor-pointer rounded-control border-0 bg-accent-strong px-5 font-body text-sm font-bold text-white hover:bg-accent disabled:cursor-default disabled:opacity-50";
 
 /** Provider select + what the choice needs: the folder picker (Local folder) or the
  *  browser sign-in with its waiting state and Cancel (Google Drive / OneDrive /
@@ -33,9 +30,9 @@ export function SettingsCloudProviderPicker({ status }: { status: CloudStatus })
 
   return (
     <div className="flex flex-col gap-3">
-      <label className="flex flex-wrap items-center gap-3 text-sm text-text-soft">
-        Sync saves with
+      <SettingRow controlId="cloud-provider" label="Sync saves with">
         <select
+          id="cloud-provider"
           value={selected}
           disabled={locked}
           onChange={(e) => setChoice(e.target.value as CloudProviderId)}
@@ -47,7 +44,7 @@ export function SettingsCloudProviderPicker({ status }: { status: CloudStatus })
             </option>
           ))}
         </select>
-      </label>
+      </SettingRow>
       {locked && <p className="m-0 text-xs text-muted">Sign out to choose another provider.</p>}
       {showSetup && selected === "local_folder" && <LocalFolderPicker current={status.localFolder} />}
       {showSetup && selected !== "off" && selected !== "local_folder" && <SignInButton provider={selected} />}
@@ -63,9 +60,9 @@ function TurnOffButton({ status }: { status: CloudStatus }) {
   const [confirm, setConfirm] = useState(false);
   return (
     <>
-      <button type="button" onClick={() => setConfirm(true)} disabled={signOut.isPending} className={CLOUD_BUTTON}>
+      <SettingsButton onClick={() => setConfirm(true)} disabled={signOut.isPending} className="w-fit">
         Turn off cloud saves
-      </button>
+      </SettingsButton>
       {confirm && (
         <ConfirmDialog
           title={`Stop syncing with ${CLOUD_PROVIDER_NAMES[status.provider]}?`}
@@ -91,9 +88,9 @@ export function LocalFolderPicker({ current, label = "Choose folder…" }: { cur
   return (
     <div className="flex flex-col gap-2">
       {current && <p className="m-0 break-all text-sm text-text-soft">Folder: {current}</p>}
-      <button type="button" onClick={() => void pick()} disabled={setFolder.isPending} className={PRIMARY}>
+      <SettingsButton variant="primary" onClick={() => void pick()} disabled={setFolder.isPending} className="w-fit">
         {setFolder.isPending ? "Checking the folder…" : label}
-      </button>
+      </SettingsButton>
       <p className="m-0 text-xs text-muted">
         Use a folder your Drive / OneDrive / Dropbox app syncs; keep its files available offline.
       </p>
@@ -109,17 +106,17 @@ export function SignInButton({ provider, label = "Sign in" }: { provider: CloudP
       <div role="status" className="flex flex-wrap items-center gap-3 text-sm text-text-soft">
         <span aria-hidden="true" className="size-4 animate-spin rounded-full border-2 border-accent border-t-transparent" />
         Finish signing in in your browser
-        <button type="button" onClick={() => void cloudCommands.cancelSignIn()} className={CLOUD_BUTTON}>
+        <SettingsButton onClick={() => void cloudCommands.cancelSignIn()} className="w-fit">
           Cancel
-        </button>
+        </SettingsButton>
       </div>
     );
   }
   return (
     <div className="flex flex-col gap-2">
-      <button type="button" onClick={() => signIn.mutate(provider)} className={PRIMARY}>
+      <SettingsButton variant="primary" onClick={() => signIn.mutate(provider)} className="w-fit">
         {label} with {CLOUD_PROVIDER_NAMES[provider]}
-      </button>
+      </SettingsButton>
       {signIn.isError && (
         <p role="alert" className="m-0 text-sm text-warning">
           {errorMessage(signIn.error)}

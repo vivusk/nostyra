@@ -1,6 +1,7 @@
 import { capabilities } from "../../backend";
 import { biosCommands, type CoreBios } from "../../api/tauri-commands-bios";
 import { useAddBiosFile, useBiosStatus } from "../../hooks/use-bios-queries";
+import { SettingsButton } from "./settings-button";
 
 /** Settings → BIOS: per core that can use BIOS files, what each region boots (a
  *  real BIOS from the folder, or the built-in HLE BIOS when the core has one), the
@@ -68,22 +69,11 @@ function CoreBiosBlock({ core }: { core: CoreBios }) {
       )}
       <p className="m-0 text-xs break-all text-muted">Folder: {core.folder}</p>
       <div className="flex flex-wrap gap-3">
-        <button
-          type="button"
-          onClick={() => addBios.mutate(core)}
-          disabled={addBios.isPending}
-          className="h-11 cursor-pointer rounded-control border-0 bg-accent-strong px-5 font-body text-sm font-bold text-white hover:bg-accent disabled:cursor-default disabled:opacity-50"
-        >
+        <SettingsButton variant="primary" onClick={() => addBios.mutate(core)} disabled={addBios.isPending}>
           Add BIOS file…
-        </button>
+        </SettingsButton>
         {capabilities.revealInFolder && (
-        <button
-          type="button"
-          onClick={() => void biosCommands.openSystemFolder()}
-          className="h-11 cursor-pointer rounded-control border border-border-strong bg-transparent px-5 font-body text-sm font-bold text-text-soft hover:text-white"
-        >
-          Open folder
-        </button>
+          <SettingsButton onClick={() => void biosCommands.openSystemFolder()}>Open folder</SettingsButton>
         )}
       </div>
     </div>

@@ -2,7 +2,9 @@ import { useState } from "react";
 import type { GameplayConfig, GameplayConfigKey } from "../../api/tauri-commands-gameplay";
 import { netplayCommands } from "../../api/tauri-commands-netplay";
 import { useGameplayConfig, useSetGameplayConfigValue } from "../../hooks/use-gameplay-config-queries";
-import { SelectControl, SettingRow } from "../gameplay/gameplay-setting-controls";
+import { SelectControl } from "../gameplay/gameplay-setting-controls";
+import { SettingRow } from "./setting-row";
+import { SettingsToggle } from "./settings-toggle";
 
 const DELAYS = [
   { value: "auto", label: "Auto (from ping)" },
@@ -24,7 +26,7 @@ export function SettingsNetplaySection() {
 
   return (
     <>
-      <SettingRow controlId="netplay-nickname" label="Nickname" help="Shown to the others in the room. Empty: your Windows user name.">
+      <SettingRow controlId="netplay-nickname" label="Nickname" help="Shown to the others in the room. Empty: your system user name.">
         <TextSetting key={config["netplay.nickname"]} id="netplay-nickname" value={config["netplay.nickname"]} maxLength={32} onSave={(v) => save("netplay.nickname", v)} />
       </SettingRow>
       <SettingRow controlId="netplay-delay" label="Input delay" help="Auto picks 1–4 frames from the ping; more delay means fewer rollbacks.">
@@ -35,13 +37,13 @@ export function SettingsNetplaySection() {
           onChange={(v) => save("netplay.input_delay", v ?? "auto")}
         />
       </SettingRow>
-      <Toggle
+      <SettingsToggle
         label="Show the online HUD in game"
         help="Ping, rollbacks and relay; warnings show either way."
         checked={config["netplay.hud"]}
         onChange={(v) => save("netplay.hud", v)}
       />
-      <Toggle
+      <SettingsToggle
         label="Prefer relay (best effort)"
         help="Connects through the relay server when it can; may still connect directly, so the others may see your IP address."
         checked={config["netplay.relay_only"]}
@@ -83,17 +85,5 @@ function TextSetting({ id, value, maxLength, onSave }: { id: string; value: stri
       onKeyDown={(e) => e.key === "Enter" && commit()}
       className={FIELD}
     />
-  );
-}
-
-function Toggle({ label, help, checked, onChange }: { label: string; help: string; checked: boolean; onChange: (value: boolean) => void }) {
-  return (
-    <label className="flex cursor-pointer items-start gap-3 text-sm text-text-soft">
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[var(--color-accent)]" />
-      <span className="flex flex-col">
-        {label}
-        <span className="text-xs text-muted">{help}</span>
-      </span>
-    </label>
   );
 }

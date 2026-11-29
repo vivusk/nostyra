@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { errorMessage } from "../../api/tauri-commands";
 import { useRaLogin } from "../../hooks/use-achievements-queries";
+import { SettingsButton } from "./settings-button";
 
 const INPUT =
   "h-10 min-w-0 flex-1 rounded-control border border-border-strong bg-surface-raised px-3 font-body text-sm text-text outline-none focus:border-accent";
@@ -39,13 +40,15 @@ export function SettingsAchievementsLoginForm() {
           onChange={(e) => setPassword(e.target.value)}
           className={INPUT}
         />
-        <button
+        <SettingsButton
           type="submit"
+          variant="primary"
+          size="md"
+          padX="px-5"
           disabled={!username.trim() || !password || login.isPending}
-          className="h-10 cursor-pointer rounded-control border-0 bg-accent-strong px-5 font-body text-sm font-bold text-white hover:bg-accent disabled:cursor-default disabled:opacity-50"
         >
           {login.isPending ? "Logging in…" : "Log in"}
-        </button>
+        </SettingsButton>
       </div>
       {login.isError && (
         <p role="alert" className="m-0 text-sm text-danger">

@@ -1,5 +1,6 @@
 import { open } from "../backend";
 import { useAddLibraryFolder } from "../hooks/use-library-queries";
+import { SettingsButton } from "./settings/settings-button";
 
 /** Opens the OS folder picker and adds the folder (then a rescan starts). */
 export function AddFolderButton({ label = "Add ROM folder" }: { label?: string }) {
@@ -9,13 +10,8 @@ export function AddFolderButton({ label = "Add ROM folder" }: { label?: string }
     if (typeof path === "string") addFolder.mutate(path);
   };
   return (
-    <button
-      type="button"
-      onClick={() => void pick()}
-      disabled={addFolder.isPending}
-      className="h-11 w-fit cursor-pointer rounded-control border-0 bg-accent-strong px-5 font-body text-sm font-bold text-white hover:bg-accent disabled:cursor-default disabled:opacity-50"
-    >
+    <SettingsButton variant="primary" onClick={() => void pick()} disabled={addFolder.isPending} className="w-fit">
       {label}
-    </button>
+    </SettingsButton>
   );
 }

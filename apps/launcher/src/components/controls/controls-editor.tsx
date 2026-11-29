@@ -2,6 +2,7 @@ import { useId, useState, type ReactNode } from "react";
 import type { BindingKey, GameplayConfigScope } from "../../api/tauri-commands-gameplay";
 import type { InputDevice } from "../../api/tauri-commands-input";
 import { ConfirmDialog } from "../confirm-dialog";
+import { SettingsButton } from "../settings/settings-button";
 import { SegmentedControl } from "../gameplay/gameplay-setting-controls";
 import { ControlsBindingRow } from "./controls-binding-row";
 import { ControlsCaptureDialog } from "./controls-capture-dialog";
@@ -73,14 +74,9 @@ export function ControlsEditor({ scope, systemId }: { scope: GameplayConfigScope
           Device
         </span>
         <SegmentedControl controlId={deviceId} choices={DEVICE_CHOICES} value={device} onChange={(v) => v && setDevice(v)} />
-        <button
-          type="button"
-          onClick={() => setConfirmReset(true)}
-          disabled={!state.hasOwnBindings}
-          className="ml-auto h-10 cursor-pointer rounded-control border border-border-strong bg-transparent px-4 font-body text-sm font-bold text-text-soft hover:text-white disabled:cursor-default disabled:opacity-50"
-        >
+        <SettingsButton size="md" onClick={() => setConfirmReset(true)} disabled={!state.hasOwnBindings} className="ml-auto">
           Reset controls to defaults
-        </button>
+        </SettingsButton>
       </div>
       {warnings.length > 0 && (
         <div role="status" className="flex flex-col gap-1 rounded-control border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-text-soft">

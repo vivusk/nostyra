@@ -3,9 +3,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage } from "../../api/tauri-commands";
 import { webCommands, type WebDataFolderSwitch } from "../../api/web-commands";
 import { useErrorToast } from "../error-toast";
+import { SettingsButton } from "./settings-button";
 
-const BUTTON =
-  "h-10 shrink-0 cursor-pointer rounded-control border border-border-strong bg-transparent px-4 font-body text-sm font-bold text-text-soft hover:text-white disabled:cursor-default disabled:opacity-50";
 const STATUS_KEY = ["web-data-folder"] as const;
 
 /** Settings → Data folder (web): browser storage, or a folder shared with the
@@ -39,17 +38,17 @@ export function WebDataFolderSection() {
     <>
       <div className="flex flex-wrap items-center gap-3">
         <p className="m-0 min-w-0 flex-1 text-sm break-all text-text-soft">{label}</p>
-        <button type="button" onClick={() => void choose()} disabled={busy} className={BUTTON}>
+        <SettingsButton size="md" onClick={() => void choose()} disabled={busy} className="shrink-0">
           Choose folder…
-        </button>
+        </SettingsButton>
         {status?.kind === "folder" && (
           <>
-            <button type="button" onClick={() => void act(webCommands.useBrowserStorage)} disabled={busy} className={BUTTON}>
+            <SettingsButton size="md" onClick={() => void act(webCommands.useBrowserStorage)} disabled={busy} className="shrink-0">
               Use browser storage
-            </button>
-            <button type="button" onClick={() => void act(webCommands.clearBrowserCopy)} disabled={busy} className={BUTTON}>
+            </SettingsButton>
+            <SettingsButton size="md" onClick={() => void act(webCommands.clearBrowserCopy)} disabled={busy} className="shrink-0">
               Clear browser copy
-            </button>
+            </SettingsButton>
           </>
         )}
       </div>

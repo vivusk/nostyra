@@ -1,5 +1,6 @@
 import type { CoreSetupStatus } from "../api/tauri-commands";
 import { useCoreDownloadProgress, useCoreStatus, useDownloadCore, useGameSession } from "../hooks/use-game-session";
+import { SettingsButton } from "./settings/settings-button";
 
 /** One core's status + (re-)download with progress (Settings). One download runs at
  *  a time: progress shows only on the core being downloaded. */
@@ -28,15 +29,15 @@ export function CoreDownloadPanel({ core }: { core: CoreSetupStatus }) {
           {percent === null ? "Downloading…" : `Downloading… ${percent}%`}
         </div>
       ) : (
-        <button
-          type="button"
+        <SettingsButton
+          variant="primary"
           onClick={() => download.mutate(core.id)}
           disabled={Boolean(session) || busyElsewhere}
           title={session ? "Close the running game first" : busyElsewhere ? "Another core is downloading" : undefined}
-          className="h-11 w-fit cursor-pointer rounded-control border-0 bg-accent-strong px-5 font-body text-sm font-bold text-white hover:bg-accent disabled:cursor-default disabled:opacity-50"
+          className="w-fit"
         >
           {status?.installed ? "Re-download core" : "Download core"}
-        </button>
+        </SettingsButton>
       )}
     </div>
   );

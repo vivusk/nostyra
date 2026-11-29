@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { AddFolderButton } from "../components/add-folder-button";
+import { SettingsButton } from "../components/settings/settings-button";
 import { LastScanProblemsLink } from "../components/scan-problems-dialog";
 import { capabilities } from "../backend";
 import { SettingsBiosSection } from "../components/settings/settings-bios-section";
@@ -36,14 +37,9 @@ export function SettingsPage() {
           {folders.map((folder) => (
             <li key={folder.id} className="flex items-center gap-3 rounded-control bg-surface-raised px-4 py-2 text-sm">
               <span className="flex-1 break-all">{folder.path}</span>
-              <button
-                type="button"
-                onClick={() => removeFolder.mutate(folder.id)}
-                aria-label={`Remove ${folder.path}`}
-                className="h-9 cursor-pointer rounded-control border border-border-strong bg-transparent px-3 font-body text-xs font-bold text-text-soft hover:text-white"
-              >
+              <SettingsButton size="sm" onClick={() => removeFolder.mutate(folder.id)} aria-label={`Remove ${folder.path}`}>
                 Remove
-              </button>
+              </SettingsButton>
             </li>
           ))}
         </ul>
@@ -52,14 +48,9 @@ export function SettingsPage() {
         <LastScanProblemsLink />
         <div className="flex flex-wrap gap-3">
           <AddFolderButton />
-          <button
-            type="button"
-            onClick={() => startScan.mutate()}
-            disabled={Boolean(scan)}
-            className="h-11 cursor-pointer rounded-control border border-border-strong bg-transparent px-5 font-body text-sm font-bold text-text-soft hover:text-white disabled:cursor-default disabled:opacity-50"
-          >
+          <SettingsButton onClick={() => startScan.mutate()} disabled={Boolean(scan)}>
             {scan ? "Scanning…" : "Rescan library"}
-          </button>
+          </SettingsButton>
         </div>
       </SettingsSection>
 

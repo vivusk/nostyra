@@ -5,7 +5,9 @@ import { queryKeys } from "../../api/query-keys";
 import { useCloudPassProgress, useCloudSignOut, useCloudSyncNow, useSetCloudToggle } from "../../hooks/use-cloud-queries";
 import { relativeTimeInSentence } from "../../lib/relative-time";
 import { ConfirmDialog } from "../confirm-dialog";
-import { CLOUD_BUTTON, CLOUD_PROVIDER_NAMES } from "./settings-cloud-provider-picker";
+import { CLOUD_PROVIDER_NAMES } from "./settings-cloud-provider-picker";
+import { SettingsButton } from "./settings-button";
+import { SettingsToggle } from "./settings-toggle";
 
 const TOGGLES: { key: CloudToggleKey; field: "syncStates" | "syncOnStart"; label: string; help: string }[] = [
   { key: "cloud.sync_states", field: "syncStates", label: "Also sync save states", help: "Slots and the resume point; battery saves always sync" },
@@ -41,19 +43,14 @@ export function SettingsCloudAccountRow({ status }: { status: CloudStatus }) {
         <span className="flex-1 break-all">
           {CLOUD_PROVIDER_NAMES[status.provider]} · <strong>{account}</strong>
         </span>
-        <button
-          type="button"
-          onClick={() => setConfirmSignOut(true)}
-          disabled={signOut.isPending}
-          className="h-9 cursor-pointer rounded-control border border-border-strong bg-transparent px-3 font-body text-xs font-bold text-text-soft hover:text-white disabled:cursor-default disabled:opacity-50"
-        >
+        <SettingsButton size="sm" onClick={() => setConfirmSignOut(true)} disabled={signOut.isPending}>
           Sign out
-        </button>
+        </SettingsButton>
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" onClick={() => syncNow.mutate()} disabled={syncing} className={CLOUD_BUTTON}>
+        <SettingsButton onClick={() => syncNow.mutate()} disabled={syncing} className="w-fit">
           {syncing ? "Syncing…" : "Sync now"}
-        </button>
+        </SettingsButton>
         <p className="m-0 text-sm text-text-soft" role="status">
           {progress && progress.total > 0
             ? `Syncing ${Math.min(progress.done + 1, progress.total)} of ${progress.total}…`
@@ -74,19 +71,14 @@ export function SettingsCloudAccountRow({ status }: { status: CloudStatus }) {
       {status.pendingUnits > 0 && <p className="m-0 text-xs text-muted">{status.pendingUnits} saves wait to upload.</p>}
       <div className="flex flex-col gap-2">
         {TOGGLES.map(({ key, field, label, help }) => (
-          <label key={key} className="flex cursor-pointer items-start gap-3 text-sm text-text-soft">
-            <input
-              type="checkbox"
-              checked={status[field]}
-              disabled={setToggle.isPending}
-              onChange={(e) => setToggle.mutate({ key, value: e.target.checked })}
-              className="mt-0.5 h-4 w-4 accent-[var(--color-accent)]"
-            />
-            <span className="flex flex-col">
-              {label}
-              <span className="text-xs text-muted">{help}</span>
-            </span>
-          </label>
+          <SettingsToggle
+            key={key}
+            label={label}
+            help={help}
+            checked={status[field]}
+            disabled={setToggle.isPending}
+            onChange={(v) => setToggle.mutate({ key, value: v })}
+          />
         ))}
       </div>
       {confirmSignOut && (
