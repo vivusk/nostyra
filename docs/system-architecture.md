@@ -716,7 +716,7 @@ their artwork files first**, or a reused id would show another game's art.
     file in `scan_firmware`) → typed `CommandError::bios_missing` (`kind: "bios_missing"`, `coreId`) →
     `BiosRequiredDialog` (mounted by `AppShell` inside `NavigationProvider` — not by `ResumeFlowProvider`, which
     sits outside it; its "Settings" button needs `useNavigation`): "Choose BIOS file…" runs the
-    Settings import (`useAddBiosFile`) and plays the game when a file was added, "Settings" opens the BIOS section;
+    Settings import (`useAddBiosFile`) and plays the game when a file was added, "Settings" opens Settings → Emulation (`{ page: "settings", category: "emulation" }`);
     the runner's exit-4 refusal stays as the last line of defence (folder emptied between the check and the launch).
     PCEE2 itself
     would load with no BIOS and show a silent black screen (spike). The core writes `<stem>.nvm` (1 KiB) / `.mec`

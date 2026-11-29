@@ -41,7 +41,9 @@ Last updated: 2026-11-10
 - All interactive elements must be focusable (keyboard now; Big Picture spatial navigation later — deferred, Later).
 - Routing: state-based route stack in `src/navigation/` (`navigate` replaces the root for sidebar
   pages, pushes Detail; `back`); no router library. Page-level view state that must survive Back
-  (Library search/sort/filter/scroll) lives in the navigation provider.
+  (Library search/sort/filter/scroll) lives in the navigation provider. The settings route takes
+  an optional `category` (`{ page: "settings"; category? }` is the deep link; no URL); the last
+  category opened is remembered in `localStorage` via `navigation/settings-category-memory.ts`.
 - Images: game art goes through `CoverImage` (tile colour + monogram fallback, `object-fit:
   contain` for covers, lazy + fade) and `assetUrl()`; only backend-provided absolute paths reach
   `convertFileSrc`, never user input.
