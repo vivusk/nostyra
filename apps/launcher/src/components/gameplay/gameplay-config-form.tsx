@@ -2,7 +2,8 @@ import { useId } from "react";
 import { capabilities } from "../../backend";
 import type { GameplayConfig, GameplayConfigKey } from "../../api/tauri-commands-gameplay";
 import { baseChoices, valueLabel, type Choice } from "./gameplay-config-choices";
-import { SegmentedControl, SelectControl, SettingRow } from "./gameplay-setting-controls";
+import { SegmentedControl, SelectControl } from "./gameplay-setting-controls";
+import { SettingRow } from "../settings/setting-row";
 
 type GameplayValue = GameplayConfig[GameplayConfigKey];
 

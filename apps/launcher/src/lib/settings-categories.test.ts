@@ -1,0 +1,66 @@
+// node --test: Settings categories gating and which category opens.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { resolveSettingsCategory, settingsCategories, type SettingsCapabilities } from "./settings-categories.ts";
+
+const desktop: SettingsCapabilities = {
+  coreDownload: true,
+  achievements: true,
+  cloudSaves: true,
+  netplay: true,
+  updateCheck: true,
+};
+const web: SettingsCapabilities = {
+  coreDownload: false,
+  achievements: false,
+  cloudSaves: false,
+  netplay: false,
+  updateCheck: false,
+};
+
+test("desktop shows all five categories with every section in order", () => {
+  assert.deepEqual(
+    settingsCategories(desktop).map((c) => [c.id, c.sections]),
+    [
+      ["library", ["rom-folders", "artwork"]],
+      ["emulation", ["cores", "bios"]],
+      ["gameplay", ["gameplay-defaults", "controls"]],
+      ["online", ["achievements", "cloud-saves", "netplay"]],
+      ["app", ["data-folder", "updates", "about"]],
+    ],
+  );
+});
+
+test("web hides Online and the capability-gated sections", () => {
+  assert.deepEqual(
+    settingsCategories(web).map((c) => [c.id, c.sections]),
+    [
+      ["library", ["rom-folders", "artwork"]],
+      ["emulation", ["bios"]],
+      ["gameplay", ["gameplay-defaults", "controls"]],
+      ["app", ["data-folder", "about"]],
+    ],
+  );
+});
+
+test("Online with only netplay holds just netplay", () => {
+  const online = settingsCategories({ ...web, netplay: true }).find((c) => c.id === "online");
+  assert.deepEqual(online?.sections, ["netplay"]);
+});
+
+test("a shown requested category wins over the remembered one", () => {
+  assert.equal(resolveSettingsCategory("online", "app", settingsCategories(desktop)), "online");
+});
+
+test("a hidden requested category falls back to the remembered one", () => {
+  assert.equal(resolveSettingsCategory("online", "gameplay", settingsCategories(web)), "gameplay");
+});
+
+test("a junk remembered value falls back to the first category", () => {
+  assert.equal(resolveSettingsCategory(undefined, "nonsense", settingsCategories(desktop)), "library");
+  assert.equal(resolveSettingsCategory("online", "online", settingsCategories(web)), "library");
+});
+
+test("nothing requested or remembered opens Library", () => {
+  assert.equal(resolveSettingsCategory(null, null, settingsCategories(web)), "library");
+});

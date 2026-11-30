@@ -6,6 +6,7 @@ import { useSetupState } from "../../hooks/use-library-queries";
 import { isInsideAppData } from "../../lib/data-folder-location";
 import { useErrorToast } from "../error-toast";
 import { DataFolderChangeDialog } from "./data-folder-change-dialog";
+import { SettingsButton } from "./settings-button";
 
 /** Settings → Data folder: the current path and Change… (pick → check → confirm dialog). */
 export function SettingsDataFolderSection() {
@@ -29,14 +30,9 @@ export function SettingsDataFolderSection() {
     <>
       <div className="flex flex-wrap items-center gap-3">
         <p className="m-0 min-w-0 flex-1 text-sm break-all text-text-soft">{setup?.dataRoot}</p>
-        <button
-          type="button"
-          onClick={() => void pick()}
-          disabled={busy}
-          className="h-10 shrink-0 cursor-pointer rounded-control border border-border-strong bg-transparent px-4 font-body text-sm font-bold text-text-soft hover:text-white disabled:cursor-default disabled:opacity-50"
-        >
+        <SettingsButton size="md" onClick={() => void pick()} disabled={busy} className="shrink-0">
           Change…
-        </button>
+        </SettingsButton>
       </div>
       <p className="m-0 text-xs text-muted">
         Library database, cores, saves and save states live here.

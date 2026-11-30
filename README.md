@@ -180,6 +180,16 @@ cargo test --workspace
 cargo test -p artwork-cache -- --ignored   # optional: one real thumbnail download
 ```
 
+### Release (GitHub Actions)
+
+Bump the version and add `docs/release-notes-v<version>.md` on `dev`, push, then run
+Actions → **Release** (`.github/workflows/release.yml`) with the version and a headline. It
+commits `dev`'s tree on `main`, tags `v<version>`, builds the portable zip below and the
+signed + notarized macOS DMG (`scripts/release-macos.sh`), and publishes the GitHub Release with
+both files. Secrets: `MAC_CERT_P12_BASE64`, `MAC_CERT_PASSWORD`, `APPLE_ID`,
+`APPLE_APP_PASSWORD`, `APPLE_TEAM_ID`, optionally `NOSTYRA_GOOGLE_CLIENT_ID` /
+`NOSTYRA_GOOGLE_CLIENT_SECRET`.
+
 ### Portable build (Windows, no installer)
 
 ```powershell

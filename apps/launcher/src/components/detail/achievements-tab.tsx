@@ -3,6 +3,7 @@ import type { GameAchievementsView } from "../../api/tauri-commands-achievements
 import { useGameAchievements } from "../../hooks/use-achievements-queries";
 import { assetUrl, useResolvedAsset } from "../../lib/asset-url";
 import { relativeTimeInSentence } from "../../lib/relative-time";
+import { useNavigation } from "../../navigation/navigation-context";
 import { AchievementRow } from "./achievement-row";
 
 const CARD = "flex max-w-[720px] flex-col gap-4 rounded-[14px] border border-border bg-surface p-7";
@@ -18,10 +19,14 @@ export function AchievementsTab({ gameId }: { gameId: number }) {
     case "unsupported":
       return <Message>RetroAchievements is not available for {view.systemName}.</Message>;
     case "loggedOut":
-      return <Message>Log in to RetroAchievements under Settings to track achievements for this game.</Message>;
+      return (
+        <Message action={<OpenSettingsLink />}>
+          Log in to RetroAchievements under Settings to track achievements for this game.
+        </Message>
+      );
     case "notLoaded":
       return (
-        <Message>
+        <Message action={!view.enabled && <OpenSettingsLink />}>
           Play this game once while logged in to load its achievements.
           {!view.enabled && " Achievements are turned off in Settings."}
         </Message>
@@ -49,7 +54,12 @@ function AchievementList({ view }: { view: GameAchievementsView }) {
           </span>
         </div>
       </div>
-      {!view.enabled && <p className="m-0 text-sm text-warning">Achievements are turned off in Settings.</p>}
+      {!view.enabled && (
+        <p className="m-0 flex flex-wrap items-center gap-x-3 text-sm text-warning">
+          Achievements are turned off in Settings.
+          <OpenSettingsLink />
+        </p>
+      )}
       {view.achievements.length === 0 ? (
         <p className="m-0 text-text-soft">This game has no achievements yet.</p>
       ) : (
@@ -63,11 +73,26 @@ function AchievementList({ view }: { view: GameAchievementsView }) {
   );
 }
 
-function Message({ children }: { children: ReactNode }) {
+function Message({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
     <section className={CARD}>
       <h2 className="m-0 font-display text-[22px] font-semibold">Achievements</h2>
       <p className="m-0 leading-relaxed text-text-soft">{children}</p>
+      {action}
     </section>
+  );
+}
+
+/** Opens Settings → Online (RetroAchievements). This tab only exists with `capabilities.achievements`. */
+function OpenSettingsLink() {
+  const { navigate } = useNavigation();
+  return (
+    <button
+      type="button"
+      onClick={() => navigate({ page: "settings", category: "online" })}
+      className="cursor-pointer self-start border-0 bg-transparent p-0 font-body text-sm font-bold text-link"
+    >
+      Open Settings
+    </button>
   );
 }

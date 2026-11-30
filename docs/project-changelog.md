@@ -4,6 +4,7 @@
 - Branch model: `dev` (local work) → `main` (one commit per release, pushed with tag). `scripts/release.ps1 <version>` creates the release commit with dev's exact tree + annotated tag; never pushes. Guide: `docs/deployment-guide.md`. Repo: https://github.com/vivusk/nostyra.
 
 ## [Unreleased]
+- feat(launcher): Settings page navigation (issue #3): sections grouped into Library / Emulation / Gameplay / Online / App categories (sidebar or tabs, remembers the last one, deep link from the BIOS dialog and Achievements tab); collapsed Cores / BIOS rows with a status summary (BIOS rows with a warning open by default); one-line help with "Learn more"; shared `SettingsButton` / `SettingsToggle` / `SettingRow`; Netplay nickname help says "your system user name".
 
 ## 2026-11-11 — v0.6.1
 - Release v0.6.1 (`docs/release-notes-v0.6.1.md`): web edition only (tag + web package, no desktop zip / GitHub release page).

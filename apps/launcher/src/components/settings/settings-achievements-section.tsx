@@ -3,6 +3,9 @@ import type { GameplayConfigKey } from "../../api/tauri-commands-gameplay";
 import { useAchievementsCapabilities, useRaAccount, useRaLogout } from "../../hooks/use-achievements-queries";
 import { useGameplayConfig, useSetGameplayConfigValue } from "../../hooks/use-gameplay-config-queries";
 import { SettingsAchievementsLoginForm } from "./settings-achievements-login-form";
+import { SettingsButton } from "./settings-button";
+import { SettingsHelp } from "./settings-help";
+import { SettingsToggle } from "./settings-toggle";
 
 type ToggleKey = Extract<GameplayConfigKey, `achievements.${string}`>;
 
@@ -42,26 +45,26 @@ export function SettingsAchievementsSection() {
   return (
     <>
       {isPending ? null : account ? <AccountLine account={account} /> : <SettingsAchievementsLoginForm />}
-      <p className="m-0 text-xs text-muted">
-        Your password is used once and never stored. Your login token is saved unencrypted in
-        &lt;data folder&gt;/achievements/credentials.json — anyone with access to this PC account can
-        read it; Log out deletes it.
-      </p>
+      <SettingsHelp
+        more={
+          <>
+            The token is in &lt;data folder&gt;/achievements/credentials.json — anyone with access to this PC
+            account can read it; Log out deletes it.
+          </>
+        }
+      >
+        Your password is used once and never stored; your login token is saved unencrypted on this PC.
+      </SettingsHelp>
       {view && (
         <div className="flex flex-col gap-2">
           {toggles.map(({ key, label, help }) => (
-            <label key={key} className="flex cursor-pointer items-start gap-3 text-sm text-text-soft">
-              <input
-                type="checkbox"
-                checked={Boolean(view.resolved[key])}
-                onChange={(e) => setValue.mutate({ scope: "global", key, value: e.target.checked })}
-                className="mt-0.5 h-4 w-4 accent-[var(--color-accent)]"
-              />
-              <span className="flex flex-col">
-                {label}
-                {help && <span className="text-xs text-muted">{help}</span>}
-              </span>
-            </label>
+            <SettingsToggle
+              key={key}
+              label={label}
+              help={help}
+              checked={Boolean(view.resolved[key])}
+              onChange={(v) => setValue.mutate({ scope: "global", key, value: v })}
+            />
           ))}
         </div>
       )}
@@ -81,14 +84,9 @@ function AccountLine({ account }: { account: RaAccount }) {
         Logged in as <strong>{account.user}</strong>
         {points}
       </span>
-      <button
-        type="button"
-        onClick={() => logout.mutate()}
-        disabled={logout.isPending}
-        className="h-9 cursor-pointer rounded-control border border-border-strong bg-transparent px-3 font-body text-xs font-bold text-text-soft hover:text-white disabled:cursor-default disabled:opacity-50"
-      >
+      <SettingsButton size="sm" onClick={() => logout.mutate()} disabled={logout.isPending}>
         Log out
-      </button>
+      </SettingsButton>
     </div>
   );
 }

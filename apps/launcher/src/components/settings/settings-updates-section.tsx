@@ -5,9 +5,8 @@ import {
   useSetUpdateCheckEnabled,
   useUpdateStatus,
 } from "../../hooks/use-update-queries";
-
-const BUTTON =
-  "h-11 cursor-pointer rounded-control border border-border-strong bg-transparent px-5 font-body text-sm font-bold text-text-soft hover:text-white disabled:cursor-default disabled:opacity-50";
+import { SettingsButton } from "./settings-button";
+import { SettingsToggle } from "./settings-toggle";
 
 /** Settings → Updates (desktop): version, startup toggle, Check now + result line. */
 export function SettingsUpdatesSection() {
@@ -23,20 +22,16 @@ export function SettingsUpdatesSection() {
       <p className="m-0 text-sm text-text-soft">
         {status ? `Version ${status.currentVersion}` : isError ? "Version unknown — could not read the update status." : "Version …"}
       </p>
-      <label className="flex cursor-pointer items-center gap-3 text-sm text-text-soft">
-        <input
-          type="checkbox"
-          checked={status?.enabled ?? true}
-          disabled={isPending || setEnabled.isPending}
-          onChange={(e) => setEnabled.mutate(e.target.checked)}
-          className="h-4 w-4 accent-[var(--color-accent)]"
-        />
-        Check for updates at startup
-      </label>
+      <SettingsToggle
+        label="Check for updates at startup"
+        checked={status?.enabled ?? true}
+        disabled={isPending || setEnabled.isPending}
+        onChange={(v) => setEnabled.mutate(v)}
+      />
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" onClick={() => check.mutate()} disabled={busy} className={BUTTON}>
+        <SettingsButton onClick={() => check.mutate()} disabled={busy}>
           {check.isPending ? "Checking…" : "Check now"}
-        </button>
+        </SettingsButton>
         <p className="m-0 text-sm text-text-soft" role="status">
           {busy ? "Checking…" : <ResultLine status={status ?? null} onOpen={() => openPage.mutate()} />}
         </p>

@@ -1,0 +1,206 @@
+name: Release
+
+# Actions → Release → Run workflow (from any branch) → version, headline.
+# 1. prepare: checks dev (versions, release notes, new tag), makes one commit on main with
+#    dev's exact tree (same model as scripts/release.ps1), tags it, pushes main + tag.
+# 2. windows / macos: build from that tag (portable zip; signed + notarized universal DMG).
+# 3. publish: GitHub Release "Nostyra <version> — <headline>", body = release notes file
+#    without its first heading, assets = zip + dmg.
+# A failed build after prepare: fix it on CI side and use "Re-run failed jobs" (the tag
+# already exists, so re-running the whole workflow stops at prepare).
+#
+# Secrets: NOSTYRA_GOOGLE_CLIENT_ID, NOSTYRA_GOOGLE_CLIENT_SECRET (optional; without them
+# no Google Drive cloud saves), MAC_CERT_P12_BASE64 (base64 of the Developer ID
+# Application .p12), MAC_CERT_PASSWORD, APPLE_ID, APPLE_APP_PASSWORD
+# (app-specific password), APPLE_TEAM_ID.
+#
+# Test build only: `git push origin dev:release-test` builds the zip + signed DMG of that
+# commit (download from the run's Artifacts); no main commit, tag or Release.
+on:
+  push:
+    branches: [release-test]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version without "v", e.g. 0.6.3 (already bumped + release notes committed on dev)'
+        required: true
+      headline:
+        description: 'Release title after "Nostyra <version> — ", e.g. "Easier Settings"'
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  VERSION: ${{ inputs.version }}
+  TAG: v${{ inputs.version }}
+  # What the build jobs check out: the new tag, or the pushed commit for a test build.
+  BUILD_REF: ${{ github.event_name == 'push' && github.sha || format('v{0}', inputs.version) }}
+
+jobs:
+  prepare:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dev
+          fetch-depth: 0
+
+      - name: Check version, release notes, tag
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::bad version '$VERSION'"; exit 1; }
+          cargo_v=$(grep -m1 -E '^version\s*=' Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')
+          tauri_v=$(node -p "require('./apps/launcher/src-tauri/tauri.conf.json').version")
+          npm_v=$(node -p "require('./apps/launcher/package.json').version")
+          for pair in "Cargo.toml:$cargo_v" "tauri.conf.json:$tauri_v" "package.json:$npm_v"; do
+            [ "${pair#*:}" = "$VERSION" ] || { echo "::error::${pair%%:*} has ${pair#*:}, expected $VERSION (bump on dev)"; exit 1; }
+          done
+          [ -f "docs/release-notes-v$VERSION.md" ] || { echo "::error::missing docs/release-notes-v$VERSION.md on dev"; exit 1; }
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
+            echo "::error::tag $TAG already exists"; exit 1
+          fi
+
+      - name: Commit dev's tree on main, tag, push
+        run: |
+          set -euo pipefail
+          git config user.name "${GITHUB_ACTOR}"
+          git config user.email "${GITHUB_ACTOR_ID}+${GITHUB_ACTOR}@users.noreply.github.com"
+          tree=$(git rev-parse 'HEAD^{tree}')
+          git fetch origin main
+          [ "$(git rev-parse 'origin/main^{tree}')" != "$tree" ] || { echo "::error::main already has dev's exact tree"; exit 1; }
+          commit=$(echo "Nostyra $TAG" | git commit-tree "$tree" -p origin/main)
+          git tag -a "$TAG" "$commit" -m "Nostyra $TAG"
+          git push origin "$commit:refs/heads/main" "refs/tags/$TAG"
+          echo "main -> $commit ($TAG)"
+
+  windows:
+    needs: prepare
+    # Runs after prepare, or alone for a release-test push (prepare skipped).
+    if: ${{ !cancelled() && needs.prepare.result != 'failure' }}
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      NOSTYRA_GOOGLE_CLIENT_ID: ${{ secrets.NOSTYRA_GOOGLE_CLIENT_ID }}
+      NOSTYRA_GOOGLE_CLIENT_SECRET: ${{ secrets.NOSTYRA_GOOGLE_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BUILD_REF }}
+      - name: Install Rust toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: apps/launcher/package-lock.json
+      - name: npm ci
+        working-directory: apps/launcher
+        run: npm ci
+      - name: Install cargo-about
+        run: cargo install cargo-about --version 0.9.2 --locked --features cli
+      - name: Build portable zip
+        shell: pwsh
+        run: ./scripts/build-portable.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/Nostyra-*-windows-x64-portable.zip
+          if-no-files-found: error
+
+  macos:
+    needs: prepare
+    if: ${{ !cancelled() && needs.prepare.result != 'failure' }}
+    runs-on: macos-latest
+    timeout-minutes: 120
+    env:
+      NOSTYRA_GOOGLE_CLIENT_ID: ${{ secrets.NOSTYRA_GOOGLE_CLIENT_ID }}
+      NOSTYRA_GOOGLE_CLIENT_SECRET: ${{ secrets.NOSTYRA_GOOGLE_CLIENT_SECRET }}
+      NOSTYRA_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      NOSTYRA_NOTARY_PROFILE: nostyra-ci
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BUILD_REF }}
+      - name: Install Rust toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: apps/launcher/package-lock.json
+
+      # Temporary keychain (default + in the search list) holding the Developer ID
+      # certificate and the notarytool profile release-macos.sh looks up.
+      - name: Import signing certificate, store notary credentials
+        env:
+          P12: ${{ secrets.MAC_CERT_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for v in P12 P12_PASSWORD APPLE_ID APPLE_APP_PASSWORD NOSTYRA_TEAM_ID; do
+            [ -n "${!v}" ] || { echo "::error::secret for $v is not set"; exit 1; }
+          done
+          KC="$RUNNER_TEMP/release.keychain-db"
+          KC_PASS=$(openssl rand -hex 24)
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KC_PASS" "$KC"
+          security set-keychain-settings -lut 7200 "$KC"
+          security unlock-keychain -p "$KC_PASS" "$KC"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KC" -P "$P12_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PASS" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          security default-keychain -s "$KC"
+          rm -f "$RUNNER_TEMP/cert.p12"
+          xcrun notarytool store-credentials "$NOSTYRA_NOTARY_PROFILE" \
+            --apple-id "$APPLE_ID" --team-id "$NOSTYRA_TEAM_ID" --password "$APPLE_APP_PASSWORD" --keychain "$KC"
+
+      - name: Build, sign, notarize DMG
+        run: bash scripts/release-macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/Nostyra-*-macos-universal.dmg
+          if-no-files-found: error
+      - name: Remove keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
+
+  publish:
+    if: github.event_name == 'workflow_dispatch'
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEADLINE: ${{ inputs.headline }}
+        run: |
+          set -euo pipefail
+          # Body = release notes without the "# Nostyra X — release notes" heading.
+          tail -n +2 "docs/release-notes-v$VERSION.md" > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" --verify-tag \
+            --title "Nostyra $VERSION — $HEADLINE" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            assets/*

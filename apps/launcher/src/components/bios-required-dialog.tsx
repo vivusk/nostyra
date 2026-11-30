@@ -14,7 +14,7 @@ export interface BiosRequiredPrompt {
 }
 
 /** Offers the BIOS file picker (same import as Settings → BIOS), then plays the game
- *  once a file was added; "Settings" opens the BIOS section instead. Opened by
+ *  once a file was added; "Settings" opens Settings → Emulation (BIOS) instead. Opened by
  *  `useLaunchGame` through the `biosRequiredPrompt` query; rendered once by `AppShell`
  *  inside `NavigationProvider` (`ResumeFlowProvider` sits outside it, and a hook
  *  without its provider would unmount the whole app). */
@@ -79,7 +79,7 @@ function PromptDialog({ prompt, onClose }: { prompt: BiosRequiredPrompt; onClose
             type="button"
             onClick={() => {
               onClose();
-              navigate({ page: "settings" });
+              navigate({ page: "settings", category: "emulation" });
             }}
             className="h-11 cursor-pointer rounded-control border border-border-strong bg-transparent px-5 font-body text-sm font-bold text-text-soft hover:text-white"
           >
