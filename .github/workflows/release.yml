@@ -13,7 +13,12 @@ name: Release
 # no Google Drive cloud saves), MAC_CERT_P12_BASE64 (base64 of the Developer ID
 # Application .p12), MAC_CERT_PASSWORD, APPLE_ID, APPLE_APP_PASSWORD
 # (app-specific password), APPLE_TEAM_ID.
+#
+# Test build only: `git push origin dev:release-test` builds the zip + signed DMG of that
+# commit (download from the run's Artifacts); no main commit, tag or Release.
 on:
+  push:
+    branches: [release-test]
   workflow_dispatch:
     inputs:
       version:
@@ -34,9 +39,12 @@ env:
   CARGO_TERM_COLOR: always
   VERSION: ${{ inputs.version }}
   TAG: v${{ inputs.version }}
+  # What the build jobs check out: the new tag, or the pushed commit for a test build.
+  BUILD_REF: ${{ github.event_name == 'push' && github.sha || format('v{0}', inputs.version) }}
 
 jobs:
   prepare:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -74,6 +82,8 @@ jobs:
 
   windows:
     needs: prepare
+    # Runs after prepare, or alone for a release-test push (prepare skipped).
+    if: ${{ !cancelled() && needs.prepare.result != 'failure' }}
     runs-on: windows-latest
     timeout-minutes: 90
     env:
@@ -82,7 +92,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ env.BUILD_REF }}
       - name: Install Rust toolchain
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
@@ -104,11 +114,12 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: dist/Nostyra-${{ env.VERSION }}-windows-x64-portable.zip
+          path: dist/Nostyra-*-windows-x64-portable.zip
           if-no-files-found: error
 
   macos:
     needs: prepare
+    if: ${{ !cancelled() && needs.prepare.result != 'failure' }}
     runs-on: macos-latest
     timeout-minutes: 120
     env:
@@ -119,7 +130,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ env.BUILD_REF }}
       - name: Install Rust toolchain
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
@@ -163,13 +174,14 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: macos
-          path: dist/Nostyra-${{ env.VERSION }}-macos-universal.dmg
+          path: dist/Nostyra-*-macos-universal.dmg
           if-no-files-found: error
       - name: Remove keychain
         if: always()
         run: security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
 
   publish:
+    if: github.event_name == 'workflow_dispatch'
     needs: [windows, macos]
     runs-on: ubuntu-latest
     steps:
