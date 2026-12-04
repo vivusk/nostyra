@@ -78,7 +78,6 @@ pub struct EmulationApp<'a> {
     presenter: Option<GpuFramePresenter>,
     display_hz: Option<f64>,
     saves: GameSaveData,
-    start_fullscreen: bool,
     /// Short in-picture messages (state hotkeys), bottom-left for a few seconds.
     status: OnScreenStatus,
     /// Rate limit for core messages shown in `status`.
@@ -158,7 +157,6 @@ impl<'a> EmulationApp<'a> {
             presenter: None,
             display_hz: None,
             saves,
-            start_fullscreen: args.fullscreen,
             fast_forwarding: false,
             status: OnScreenStatus::default(),
             core_notices: CoreNotices::default(),

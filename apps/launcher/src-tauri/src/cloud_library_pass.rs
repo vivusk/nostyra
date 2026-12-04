@@ -101,7 +101,9 @@ pub fn run_pass<H: CloudHost>(
             summary.pending_units += 1;
             continue;
         }
-        let result = sync_units(&ctx, &guard, account, scope, &[unit], options);
+        let result = sync_units(&ctx, &guard, account, scope, &[unit], options, |unit| {
+            host.unit_is_current(&games, unit)
+        });
         match result.first() {
             Some(UnitResult::Done(outcome)) if outcome.status == SyncStatus::NeedsChoice => {
                 summary.conflict_games.extend(&games);

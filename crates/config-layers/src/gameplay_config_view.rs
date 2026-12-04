@@ -1,5 +1,5 @@
 //! What the launcher's gameplay forms and Controls editor show for one scope, built
-//! from already-resolved values: the gameplay part (menu options + `resume.*` +
+//! from already-resolved values: the gameplay part (menu options + startup video + `resume.*` +
 //! `achievements.*`, what "Reset all to defaults" acts on) and the controls part
 //! (the four binding sections), so a gameplay reset can never touch a binding. Pure:
 //! the desktop feeds it from layer files, the web edition from layer texts.
@@ -137,9 +137,13 @@ mod tests {
             view.resolved.contains_key("video.shader") && view.resolved.contains_key("resume.mode")
         );
         assert_eq!(
+            view.resolved["video.start_fullscreen"],
+            Value::Boolean(false)
+        );
+        assert_eq!(
             view.resolved.len(),
-            21,
-            "5 menu options + 2 resume + 5 achievements + 4 cloud + 5 netplay keys"
+            22,
+            "5 menu options + 1 startup video + 2 resume + 5 achievements + 4 cloud + 5 netplay keys"
         );
         assert_eq!(
             view.input.resolved.len(),

@@ -21,8 +21,8 @@ use crate::resume_config_schema::RESUME_KEY_CHECKS;
 pub(crate) type KeyCheck = (&'static str, &'static str, fn(&Value) -> bool);
 
 /// The pause-menu option keys (M3): what "Save for this game / as default" and
-/// "Reset game settings" act on. Controls and resume keys are launcher-edited
-/// and must survive a menu reset.
+/// "Reset game settings" act on. Launcher-edited keys such as startup fullscreen,
+/// controls and resume must survive a menu reset.
 pub const MENU_OPTION_KEYS: [&str; 5] = [
     "video.shader",
     "video.scaling",
@@ -53,12 +53,13 @@ const MENU_OPTION_KEY_CHECKS: [KeyCheck; 5] = [
     }),
 ];
 
-/// Every known key in schema order: menu options, resume, achievements, cloud, netplay, then the binding
-/// sections (built from the name tables, hence not a `const`).
+/// Every known key in schema order: menu options, startup video, resume, achievements,
+/// cloud, netplay, then the binding sections (built from the name tables).
 pub(crate) fn key_checks() -> &'static [KeyCheck] {
     static CHECKS: LazyLock<Vec<KeyCheck>> = LazyLock::new(|| {
         MENU_OPTION_KEY_CHECKS
             .into_iter()
+            .chain::<[KeyCheck; 1]>([("video", "start_fullscreen", Value::is_bool)])
             .chain(RESUME_KEY_CHECKS)
             .chain(ACHIEVEMENTS_KEY_CHECKS)
             .chain(CLOUD_KEY_CHECKS)

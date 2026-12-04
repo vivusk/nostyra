@@ -14,6 +14,8 @@ export interface Capabilities {
   shaders: boolean;
   /** Scaling row (aspect / integer / stretch); the web player has one fit mode. */
   videoScaling: boolean;
+  /** Start the game window in fullscreen. */
+  startFullscreen: boolean;
   runAhead: boolean;
   rewind: boolean;
   /** Log files + bug report bundle. */

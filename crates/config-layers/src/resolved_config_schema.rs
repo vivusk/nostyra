@@ -49,6 +49,8 @@ pub struct VideoConfig {
     /// `none`, a [`BUNDLED_PRESETS`] name, or an absolute `.slangp` path.
     pub shader: String,
     pub scaling: VideoScaling,
+    /// Open the desktop game window in borderless fullscreen.
+    pub start_fullscreen: bool,
 }
 
 impl Default for VideoConfig {
@@ -56,6 +58,7 @@ impl Default for VideoConfig {
         Self {
             shader: SHADER_NONE.to_string(),
             scaling: VideoScaling::default(),
+            start_fullscreen: false,
         }
     }
 }

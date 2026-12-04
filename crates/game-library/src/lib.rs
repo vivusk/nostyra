@@ -35,8 +35,9 @@ pub use library_scan_options::{read_scan_options, set_zip_scanning, ScanOptions}
 pub use rom_identity::{
     dat_pending_hint, display_region, display_title, game_content_sha1, hash_bytes,
     hash_file_streaming, hash_headerless, hash_rom_bytes, hash_rom_file, is_rom_archive,
-    parse_clrmamepro_dat, parse_clrmamepro_games, read_rom_archive, read_rom_file,
+    parse_clrmamepro_dat, parse_clrmamepro_games, read_rom_archive, read_rom_file, scan_zip,
     state_content_tag, ArchivedRom, DatEntry, DatGame, DatIndex, DatLoadError, DatRom,
-    MetadataIndex, MetadataRecord, RomHashes, METADATA_PARTIAL_VERSION, METADATA_SOURCE_VERSION,
+    MetadataIndex, MetadataRecord, RomHashes, ZipScan, METADATA_PARTIAL_VERSION,
+    METADATA_SOURCE_VERSION,
 };
 pub use system_catalogs::{SystemCatalog, SystemCatalogs};

@@ -1,5 +1,5 @@
 // Features the web edition does not have (capability off in the UI): core
-// download, RetroAchievements, logs / bug report, reveal in the file manager,
+// download, RetroAchievements, logs / bug report, ROM deletion, reveal in the file manager,
 // memory card import, moving the data folder, the update checker, cloud saves,
 // Play online (netplay).
 // Queries answer "nothing"; actions reject with the desktop-only message.
@@ -15,6 +15,8 @@ export const desktopOnlyCommands: CommandTable = {
   ra_logout: constant(undefined),
   open_logs_folder: desktopOnly,
   create_bug_report: desktopOnly,
+  delete_game_rom_paths: desktopOnly,
+  delete_game: desktopOnly,
   reveal_rom_in_folder: desktopOnly,
   open_system_folder: desktopOnly,
   get_memory_cards: constant([]),

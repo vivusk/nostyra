@@ -17,6 +17,7 @@ export interface GameplayConfig {
   /** "none", a bundled preset name (`presets`) or an absolute `.slangp` path. */
   "video.shader": string;
   "video.scaling": VideoScaling;
+  "video.start_fullscreen": boolean;
   /** 0 (off) – 2. */
   "latency.run_ahead_frames": number;
   "rewind.enabled": boolean;

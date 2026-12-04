@@ -1,8 +1,11 @@
 import { LibraryScanningNotice, useScanActive } from "../components/library-scanning-notice";
 import { useCallback, useDeferredValue, useEffect, useRef, useState } from "react";
 import type { Game } from "../api/tauri-commands";
+import { edition } from "../backend";
 import { ArtworkStatusBanner } from "../components/artwork-status-banner";
 import { ConfirmDialog } from "../components/confirm-dialog";
+import { DeleteGameDialog } from "../components/delete-game-dialog";
+import { GameCardMenu, type GameCardMenuRequest } from "../components/game-card-menu";
 import { LibraryFilterPills } from "../components/library-filter-pills";
 import { LibraryGenreSelect } from "../components/library-genre-select";
 import { LibrarySystemFilter } from "../components/library-system-filter";
@@ -52,6 +55,8 @@ export function LibraryPage({ focusSearch = false }: { focusSearch?: boolean }) 
   const startScan = useStartScan();
   const removeMissing = useRemoveMissingGames();
   const [confirmRemoveAll, setConfirmRemoveAll] = useState(false);
+  const [gameMenu, setGameMenu] = useState<GameCardMenuRequest | null>(null);
+  const [deleteGame, setDeleteGame] = useState<Game | null>(null);
   const headerRef = useRef<HTMLDivElement>(null);
 
   // Stable callbacks keep the memoised cards from re-rendering on every scroll update.
@@ -68,6 +73,11 @@ export function LibraryPage({ focusSearch = false }: { focusSearch?: boolean }) 
     scrollRef.current?.scrollTo({ top: 0 });
   };
   const onOpen = useCallback((game: Game) => navigate({ page: "detail", gameId: game.id }), [navigate]);
+  const onOpenMenu = useCallback((request: GameCardMenuRequest) => {
+    setGameMenu((current) => !request.point && current?.trigger === request.trigger ? null : request);
+  }, []);
+  const closeGameMenu = useCallback(() => setGameMenu(null), []);
+  const closeDeleteGame = () => setDeleteGame(null);
 
   const subtitle = summary
     ? `${summary.total} games · ${summary.matched} matched with No-Intro · ${summary.needsReview} need review` +
@@ -134,11 +144,24 @@ export function LibraryPage({ focusSearch = false }: { focusSearch?: boolean }) 
           sessionBusy={Boolean(session)}
           onOpen={onOpen}
           onPlay={onPlay}
+          onOpenMenu={edition === "desktop" ? onOpenMenu : undefined}
+          menuGameId={gameMenu?.game.id}
           headerRef={headerRef}
         />
       ) : isPending ? null : (
         <EmptyLibrary filtered={summary !== undefined && summary.total > 0} scanning={scanActive} />
       )}
+      {gameMenu && (
+        <GameCardMenu
+          request={gameMenu}
+          onClose={closeGameMenu}
+          onDelete={(game) => {
+            closeGameMenu();
+            setDeleteGame(game);
+          }}
+        />
+      )}
+      {deleteGame && <DeleteGameDialog game={deleteGame} onClose={closeDeleteGame} onDeleted={closeDeleteGame} />}
       {confirmRemoveAll && (
         <ConfirmDialog
           title={`Remove ${missingCount} missing ${missingCount === 1 ? "game" : "games"}?`}

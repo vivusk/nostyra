@@ -32,6 +32,18 @@ impl CloudHost for AppHandle {
         }
     }
 
+    fn unit_is_current(&self, game_ids: &[i64], unit: &cloud_sync::SyncUnit) -> bool {
+        let state = self.state::<AppState>();
+        let conn = state.db();
+        game_ids.iter().any(|&id| {
+            let Ok(Some(game)) = storage_db::get_game(&conn, id) else {
+                return false;
+            };
+            game_sync_units(&state.paths.data_root, &GameDataTarget::from_game(&game))
+                .is_ok_and(|units| units.contains(unit))
+        })
+    }
+
     fn notify(&self, event: &str, payload: serde_json::Value) {
         emit(self, event, payload);
     }

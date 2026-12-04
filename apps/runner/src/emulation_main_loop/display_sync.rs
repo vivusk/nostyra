@@ -14,8 +14,12 @@ impl EmulationApp<'_> {
     pub(super) fn create_window(&mut self, event_loop: &ActiveEventLoop) -> anyhow::Result<()> {
         let av = self.session.av_info();
         let gl_in_use = self.session.uses_hw_context();
-        let (window, presenter) =
-            open_game_window(event_loop, &av, self.start_fullscreen, gl_in_use)?;
+        let (window, presenter) = open_game_window(
+            event_loop,
+            &av,
+            self.config.video.start_fullscreen,
+            gl_in_use,
+        )?;
         window.set_title(&self.saves.window_title(""));
         if self.netplay.as_ref().is_some_and(|np| np.window_hidden) {
             window.set_visible(false); // loopback test runners (`--window-hidden`)

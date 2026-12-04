@@ -52,10 +52,19 @@ pub fn run_game_job<H: CloudHost>(
     } else {
         &request.account
     };
+    let unit_is_current = |unit: &SyncUnit| host.unit_is_current(&[request.game_id], unit);
     let results = if kind == JobKind::PrePlay {
-        sync_units(&ctx, &guard, account, request.scope, units, request.options)
+        sync_units(
+            &ctx,
+            &guard,
+            account,
+            request.scope,
+            units,
+            request.options,
+            unit_is_current,
+        )
     } else {
-        sync_units_yielding(&ctx, &guard, request)
+        sync_units_yielding(&ctx, &guard, request, unit_is_current)
     };
     drop(guard);
     let result = game_result(account, units, &results);
@@ -84,6 +93,7 @@ fn sync_units_yielding(
     ctx: &CloudCtx<'_>,
     guard: &JobGuard<'_>,
     request: &GameSyncRequest,
+    unit_is_current: impl Fn(&SyncUnit) -> bool,
 ) -> Vec<UnitResult> {
     let (account, scope, options) = (&request.account, request.scope, request.options);
     let mut results = Vec::with_capacity(request.units.len());
@@ -99,6 +109,7 @@ fn sync_units_yielding(
                 scope,
                 std::slice::from_ref(unit),
                 options,
+                &unit_is_current,
             );
             let result = one.into_iter().next().unwrap_or(UnitResult::Stopped);
             let cancelled = matches!(result, UnitResult::Failed(SyncUnitError::Cancelled));

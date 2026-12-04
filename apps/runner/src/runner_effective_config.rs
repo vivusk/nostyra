@@ -25,6 +25,7 @@ pub use layer_saves::SaveTarget;
 /// CLI flags that win over every layer (kept so a re-resolve applies them again).
 #[derive(Debug, Clone, Default)]
 struct CliOverrides {
+    fullscreen: bool,
     shader: Option<String>,
     run_ahead: Option<u8>,
     rewind: Option<bool>,
@@ -33,6 +34,7 @@ struct CliOverrides {
 impl CliOverrides {
     fn from_args(args: &RunnerCliArgs) -> Self {
         Self {
+            fullscreen: args.fullscreen,
             shader: args.shader.clone(),
             run_ahead: args.run_ahead,
             rewind: args.rewind,
@@ -106,6 +108,7 @@ impl EffectiveConfig {
 }
 
 fn apply_cli_overrides(config: &mut ResolvedConfig, cli: &CliOverrides) {
+    config.video.start_fullscreen |= cli.fullscreen;
     if let Some(shader) = &cli.shader {
         config.video.shader.clone_from(shader);
     }
@@ -155,6 +158,7 @@ mod tests {
             "c",
             "--rom",
             "r",
+            "--fullscreen",
             "--run-ahead",
             "2",
             "--rewind",
@@ -162,6 +166,7 @@ mod tests {
         ])
         .unwrap();
         apply_cli_overrides(&mut config, &CliOverrides::from_args(&args));
+        assert!(config.video.start_fullscreen);
         assert_eq!(config.video.shader, "crt-geom"); // no flag: layer value kept
         assert_eq!(config.latency.run_ahead_frames, 2);
         assert!(!config.rewind.enabled);

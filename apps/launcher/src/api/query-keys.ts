@@ -25,6 +25,7 @@ export const queryKeys = {
   session: ["session"] as const,
   gameRoot: ["game"] as const,
   game: (gameId: number) => ["game", gameId] as const,
+  deleteGameRomPaths: (gameId: number) => ["delete-game-rom-paths", gameId] as const,
   genres: ["genres"] as const,
   home: ["home"] as const,
   /** Live artwork job progress (null = idle), seeded by get_artwork_progress. */

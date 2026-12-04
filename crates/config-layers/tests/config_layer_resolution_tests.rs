@@ -42,8 +42,27 @@ fn missing_files_give_defaults() {
     config_layers::resolve_input_conflicts(&mut expected.input, None);
     assert_eq!(config, expected);
     assert_eq!(config.video.shader, "none");
+    assert!(!config.video.start_fullscreen);
     assert_eq!(config.rewind.buffer_mb, 64);
     assert!(!config.rewind.enabled && config.latency.run_ahead_frames == 0);
+}
+
+#[test]
+fn startup_fullscreen_inherits_from_global_and_accepts_game_override() {
+    let root = scratch("startup-fullscreen");
+    let paths = layers(&root);
+    let key = "video.start_fullscreen";
+    set_layer_value(&paths.global, key, Some(Value::Boolean(true))).unwrap();
+    assert!(resolve_config(&paths, None).video.start_fullscreen);
+
+    set_layer_value(&paths.game, key, Some(Value::Boolean(false))).unwrap();
+    assert!(!resolve_config(&paths, None).video.start_fullscreen);
+
+    set_layer_value(&paths.game, key, None).unwrap();
+    assert!(resolve_config(&paths, None).video.start_fullscreen);
+
+    write(&paths.game, "[video]\nstart_fullscreen = \"yes\"");
+    assert!(resolve_config(&paths, None).video.start_fullscreen);
 }
 
 #[test]

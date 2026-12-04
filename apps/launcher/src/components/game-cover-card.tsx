@@ -1,8 +1,9 @@
-import { memo } from "react";
+import { memo, useRef } from "react";
 import type { Game } from "../api/tauri-commands";
 import { assetUrl } from "../lib/asset-url";
 import { gameMetaLine } from "../lib/game-display";
 import { CoverImage } from "./cover-image";
+import type { GameCardMenuRequest } from "./game-card-menu";
 
 interface GameCoverCardProps {
   game: Game;
@@ -12,20 +13,35 @@ interface GameCoverCardProps {
   sessionBusy: boolean;
   onOpen: (game: Game) => void;
   onPlay: (game: Game) => void;
+  onOpenMenu?: (request: GameCardMenuRequest) => void;
+  menuOpen: boolean;
 }
 
 /** Library card: cover (or monogram) tile opens Detail; Play shows on hover/focus.
- *  Two real buttons so keyboard/gamepad focus reaches both. */
+ *  Each action is reachable by keyboard/gamepad. */
 export const GameCoverCard = memo(function GameCoverCard({
   game,
   systemLabel,
   sessionBusy,
   onOpen,
   onPlay,
+  onOpenMenu,
+  menuOpen,
 }: GameCoverCardProps) {
   const unavailable = game.missing || sessionBusy;
+  const menuTrigger = useRef<HTMLButtonElement>(null);
   return (
-    <div role="group" aria-label={game.title} className="group/card flex flex-col gap-2.5">
+    <div
+      role="group"
+      aria-label={game.title}
+      onContextMenu={(event) => {
+        if (!onOpenMenu || !menuTrigger.current) return;
+        event.preventDefault();
+        const point = event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : undefined;
+        onOpenMenu({ game, trigger: menuTrigger.current, point });
+      }}
+      className="group/card flex flex-col gap-2.5"
+    >
       <div className="relative">
         <button
           type="button"
@@ -67,7 +83,22 @@ export const GameCoverCard = memo(function GameCoverCard({
           </button>
         )}
       </div>
-      <span className="line-clamp-2 h-10 text-sm leading-5 font-semibold">{game.title}</span>
+      <div className="flex h-10 items-start gap-1">
+        <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-5 font-semibold">{game.title}</span>
+        {onOpenMenu && (
+          <button
+            ref={menuTrigger}
+            type="button"
+            aria-label={`Actions for ${game.title}`}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={(event) => onOpenMenu({ game, trigger: event.currentTarget })}
+            className="inline-grid size-6 shrink-0 cursor-pointer place-items-center rounded-control border-0 bg-transparent p-0 text-muted hover:bg-nav-hover hover:text-text"
+          >
+            <span aria-hidden="true" className="text-lg leading-none">⋯</span>
+          </button>
+        )}
+      </div>
       <span className="-mt-1.5 h-[18px] truncate text-xs leading-[18px] text-muted">
         {gameMetaLine(game.region, game.totalPlayS, game.lastPlayedAt)}
       </span>

@@ -1,12 +1,13 @@
 import { useState, type ReactNode } from "react";
 import type { GameDetail } from "../../api/tauri-commands-artwork";
 import { useArtworkProgress, useStartArtworkFetch } from "../../hooks/use-artwork-queries";
-import { capabilities } from "../../backend";
+import { capabilities, edition } from "../../backend";
 import { useRevealRomInFolder } from "../../hooks/use-game-detail-queries";
 import { useRemoveMissingGames } from "../../hooks/use-library-queries";
 import { formatDateTime, formatPlayTime } from "../../lib/game-display";
 import { MISSING_REMOVAL_WARNING } from "../../lib/missing-game-removal-text";
 import { ConfirmDialog } from "../confirm-dialog";
+import { DeleteGameDialog } from "../delete-game-dialog";
 
 const BUTTON =
   "h-11 cursor-pointer rounded-control border border-border-strong bg-transparent px-4 font-body font-semibold text-text-soft hover:text-white disabled:cursor-default disabled:opacity-50";
@@ -28,13 +29,13 @@ function Row({ label, children, title }: { label: string; children: ReactNode; t
 interface DetailInfoPanelProps {
   game: GameDetail;
   onEdit: () => void;
-  /** After "Remove from library" succeeded (the page leaves Detail). */
+  /** After "Delete game" or "Remove from library" succeeded. */
   onRemoved: () => void;
 }
 
 /** Info panel: play stats, core, metadata, file, CRC32, and the game actions
  *  (Edit metadata, Open folder, Fetch artwork — the latter only for No-Intro-matched
- *  games, which have a name to look up — and Remove from library for missing ROMs). */
+ *  games, which have a name to look up — and game removal). */
 export function DetailInfoPanel({ game, onEdit, onRemoved }: DetailInfoPanelProps) {
   const meta = game.metadata;
   const reveal = useRevealRomInFolder();
@@ -75,7 +76,11 @@ export function DetailInfoPanel({ game, onEdit, onRemoved }: DetailInfoPanelProp
             {fetching ? "Fetching artwork…" : "Fetch artwork"}
           </button>
         )}
-        {game.missing && (
+        {edition === "desktop" ? (
+          <button type="button" onClick={() => setConfirmRemove(true)} className={DANGER_BUTTON}>
+            Delete game
+          </button>
+        ) : game.missing && (
           <button
             type="button"
             onClick={() => setConfirmRemove(true)}
@@ -89,7 +94,9 @@ export function DetailInfoPanel({ game, onEdit, onRemoved }: DetailInfoPanelProp
       {game.datName !== null && nothingFound && !fetching && (
         <p className="m-0 pt-2 text-xs text-muted">No artwork found for this game.</p>
       )}
-      {confirmRemove && (
+      {confirmRemove && (edition === "desktop" ? (
+        <DeleteGameDialog game={game} onClose={() => setConfirmRemove(false)} onDeleted={onRemoved} />
+      ) : (
         <ConfirmDialog
           title="Remove from library?"
           confirmLabel="Remove"
@@ -99,7 +106,7 @@ export function DetailInfoPanel({ game, onEdit, onRemoved }: DetailInfoPanelProp
         >
           {MISSING_REMOVAL_WARNING}
         </ConfirmDialog>
-      )}
+      ))}
     </aside>
   );
 }

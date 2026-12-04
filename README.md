@@ -23,9 +23,9 @@ checks and macOS/Linux pending. **M16 — Nostyra Online**, the web edition for 
 Data folder with the desktop app, is implemented (manual checks pending, see [Nostyra Online](#nostyra-online-web-edition)).
 
 See [docs/project-overview-pdr.md](docs/project-overview-pdr.md) and
-[docs/system-architecture.md](docs/system-architecture.md). Latest release: **v0.5.0** (Windows x64
-portable zip), see the [release notes](docs/release-notes-v0.5.0.md) and
-[Install (Windows portable)](#install-windows-portable).
+[docs/system-architecture.md](docs/system-architecture.md). The **v0.6.4** release ships a Windows x64
+portable ZIP and a signed, notarized macOS universal DMG. See the
+[release notes](docs/release-notes-v0.6.4.md) and [Install (Windows portable)](#install-windows-portable).
 
 ## Install (Windows portable)
 
@@ -420,6 +420,15 @@ another folder or renaming it keeps its play time, favorite, edited metadata, sa
 per-game settings. No emulator core is needed up front: the first Play of a system offers
 to download its core (also in Settings → Emulator cores).
 
+On desktop, choose **Delete game** in a Library card's menu or on the game's **Detail** page.
+The confirmation lists the ROM files that will be permanently deleted. Related disc files are
+included when they are inside the registered ROM folder and no other library entry uses them.
+A game subfolder is removed when deleting the game leaves it empty. Registered ROM folders stay in place.
+A ZIP can be deleted through the launcher when it contains one file. Nostyra removes the game's
+library entry, cached artwork and per-game settings. Together with its local cloud sync records,
+save data is kept by default. Check **Also delete save data** to remove them. Cloud copies and
+save data or settings shared with another copy stay in place.
+
 ## Run
 
 ```sh
@@ -532,6 +541,7 @@ flags beat every file. All files are optional; a bad value is ignored with a war
 [video]
 shader = "crt-geom"      # none (default) | crt-easymode | crt-geom | crt-lottes | zfast-lcd | absolute .slangp path
 scaling = "integer"      # aspect (default) | integer | stretch
+start_fullscreen = true  # desktop only, default false
 [latency]
 run_ahead_frames = 1     # 0 (default) | 1 | 2
 [rewind]
@@ -566,6 +576,10 @@ game" / "Save as default" write the same files. App writes keep unknown keys but
 (last write wins). Detail → Save states lists `slotN` thumbnails with Load (starts the
 game with `--load-state N`) and Delete (refused while the game runs); the resume point
 comes first as a "Resume point" card (Continue / Delete).
+
+On desktop, enable **Settings → Gameplay → Gameplay defaults → Start games in fullscreen**
+to open games in borderless fullscreen. A game's Settings can override this default.
+The fullscreen shortcut (F11 by default) still switches modes during play.
 
 ### Controls and hotkeys
 

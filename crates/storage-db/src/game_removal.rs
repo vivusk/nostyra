@@ -1,6 +1,6 @@
-//! Removing missing games for good: the row and everything that cascades from it
+//! Removing games for good: the row and everything that cascades from it
 //! (play sessions, metadata, artwork rows). The launcher deletes the game's files
-//! (saves, game config, cached art) before calling [`delete_missing_game`].
+//! before calling [`delete_game`] or [`delete_missing_game`].
 
 use rusqlite::{params, Connection};
 
@@ -48,4 +48,9 @@ pub fn delete_missing_game(conn: &Connection, game_id: i64) -> StorageResult<boo
         params![game_id],
     )?;
     Ok(deleted > 0)
+}
+
+/// Deletes a game and its dependent rows regardless of its missing flag.
+pub fn delete_game(conn: &Connection, game_id: i64) -> StorageResult<bool> {
+    Ok(conn.execute("DELETE FROM games WHERE id = ?1", params![game_id])? > 0)
 }

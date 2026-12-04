@@ -27,6 +27,8 @@ pub mod data_folder_commands;
 pub mod dev_seed_commands;
 pub mod game_data_target;
 pub mod game_detail_commands;
+mod game_removal_plan;
+mod game_rom_removal;
 pub mod gamepad_capture_commands;
 pub mod gameplay_config_commands;
 pub mod home_commands;

@@ -25,6 +25,8 @@ pub struct CloudCtx<'a> {
 /// Owner of the launcher state that worker threads can carry (`AppHandle`).
 pub trait CloudHost: Clone + Send + Sync + 'static {
     fn ctx(&self) -> CloudCtx<'_>;
+    /// Whether a queued unit still belongs to a game in the library.
+    fn unit_is_current(&self, game_ids: &[i64], unit: &SyncUnit) -> bool;
     /// A status / progress event for the UI (no-op in tests).
     fn notify(&self, event: &str, payload: serde_json::Value);
 }
@@ -48,6 +50,7 @@ pub fn sync_units(
     scope: SyncScope,
     units: &[SyncUnit],
     options: SyncOptions,
+    unit_is_current: impl Fn(&SyncUnit) -> bool,
 ) -> Vec<UnitResult> {
     let device = match DeviceIdentity::load_or_create(ctx.data_root) {
         Ok(device) => device,
@@ -76,6 +79,13 @@ pub fn sync_units(
                 continue;
             }
         };
+        // Check after claiming the unit so Delete can't run between the lookup
+        // and the sync. A queued job must not restore a deleted game's saves.
+        if !unit_is_current(unit) {
+            guard.leave_unit();
+            results.push(UnitResult::Stopped);
+            continue;
+        }
         let sync = SyncContext {
             provider: account.provider.as_ref(),
             data_root: ctx.data_root,

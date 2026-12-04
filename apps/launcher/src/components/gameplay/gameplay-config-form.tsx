@@ -21,6 +21,7 @@ interface GameplayConfigFormProps {
 }
 
 const ALL_ROWS: { key: GameplayConfigKey; label: string; help?: string; control: "select" | "segmented" | "toggle" }[] = [
+  { key: "video.start_fullscreen", label: "Start games in fullscreen", help: "Use the fullscreen shortcut (F11 by default) to switch modes while playing", control: "toggle" },
   { key: "video.shader", label: "Shader", control: "select" },
   { key: "video.scaling", label: "Scaling", control: "segmented" },
   { key: "latency.run_ahead_frames", label: "Run-ahead", help: "Reduces input lag; uses more CPU", control: "segmented" },
@@ -30,9 +31,10 @@ const ALL_ROWS: { key: GameplayConfigKey; label: string; help?: string; control:
   { key: "resume.auto_save", label: "Save resume point", help: "On exit and every minute of play (3 min on PSP, Dreamcast, GameCube, Wii), for Continue", control: "toggle" },
 ];
 
-/** Rows of this edition: shader, scaling, run-ahead and rewind only where the player has them. */
+/** Rows supported by this edition's player. */
 const ROWS = ALL_ROWS.filter(
   ({ key }) =>
+    (key !== "video.start_fullscreen" || capabilities.startFullscreen) &&
     (key !== "video.shader" || capabilities.shaders) &&
     (key !== "video.scaling" || capabilities.videoScaling) &&
     (key !== "latency.run_ahead_frames" || capabilities.runAhead) &&
