@@ -532,6 +532,7 @@ flags beat every file. All files are optional; a bad value is ignored with a war
 [video]
 shader = "crt-geom"      # none (default) | crt-easymode | crt-geom | crt-lottes | zfast-lcd | absolute .slangp path
 scaling = "integer"      # aspect (default) | integer | stretch
+start_fullscreen = true  # desktop only, default false
 [latency]
 run_ahead_frames = 1     # 0 (default) | 1 | 2
 [rewind]
@@ -566,6 +567,10 @@ game" / "Save as default" write the same files. App writes keep unknown keys but
 (last write wins). Detail → Save states lists `slotN` thumbnails with Load (starts the
 game with `--load-state N`) and Delete (refused while the game runs); the resume point
 comes first as a "Resume point" card (Continue / Delete).
+
+On desktop, enable **Settings → Gameplay → Gameplay defaults → Start games in fullscreen**
+to open games in borderless fullscreen. A game's Settings can override this default.
+The fullscreen shortcut (F11 by default) still switches modes during play.
 
 ### Controls and hotkeys
 

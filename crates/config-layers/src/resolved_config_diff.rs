@@ -67,10 +67,11 @@ mod tests {
     #[test]
     fn known_keys_cover_the_whole_schema() {
         let keys: Vec<String> = known_keys().collect();
-        // 5 menu options + 2 resume + 5 achievements + 4 cloud + 5 netplay +
+        // 5 menu options + 1 startup video + 2 resume + 5 achievements + 4 cloud + 5 netplay +
         // 2 × 24 actions + 2 × 8 hotkeys.
-        assert_eq!(keys.len(), 5 + 2 + 5 + 4 + 5 + 48 + 16);
+        assert_eq!(keys.len(), 5 + 1 + 2 + 5 + 4 + 5 + 48 + 16);
         for key in [
+            "video.start_fullscreen",
             "rewind.buffer_mb",
             "resume.mode",
             "achievements.hardcore",

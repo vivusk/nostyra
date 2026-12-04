@@ -136,7 +136,7 @@ fn check_parity(system: &str, rom: &Path, prepare_data: impl FnOnce(&Path)) {
     // Global: F1 (save_state hotkey) also on `b` → conflict, hotkey wins; [netplay].
     write(
         &layers.global,
-        "[video]\nshader = \"none\"\nscaling = \"integer\"\n[rewind]\nbuffer_mb = 128\n\
+        "[video]\nshader = \"none\"\nscaling = \"integer\"\nstart_fullscreen = true\n[rewind]\nbuffer_mb = 128\n\
          [resume]\nmode = \"never\"\n[input_keyboard]\nb = [\"KeyZ\", \"F1\"]\n\
          [netplay]\ninput_delay = \"3\"\nhud = false",
     );
@@ -180,6 +180,7 @@ fn check_parity(system: &str, rom: &Path, prepare_data: impl FnOnce(&Path)) {
     assert_eq!(runner["latency.run_ahead_frames"], 1, "core layer picked");
     assert_eq!(runner["video.shader"], "crt-geom");
     assert_eq!(runner["video.scaling"], "integer");
+    assert_eq!(runner["video.start_fullscreen"], true);
     assert_eq!(runner["rewind.enabled"], true);
     assert_eq!(runner["rewind.buffer_mb"], 128);
     assert_eq!(runner["resume.mode"], "never");

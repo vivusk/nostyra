@@ -40,6 +40,7 @@ export function valueLabel<K extends keyof GameplayConfig>(key: K, value: Gamepl
     case "latency.run_ahead_frames":
       return runAheadLabel(value as number);
     case "rewind.enabled":
+    case "video.start_fullscreen":
     case "resume.auto_save":
       return value ? "On" : "Off";
     case "resume.mode":
@@ -60,6 +61,7 @@ export function baseChoices(key: keyof GameplayConfig, presets: string[]): Gamep
     case "latency.run_ahead_frames":
       return [0, 1, 2];
     case "rewind.enabled":
+    case "video.start_fullscreen":
     case "resume.auto_save":
       return [true, false];
     case "resume.mode":

@@ -12,6 +12,7 @@ const backend: Backend = {
     achievements: true,
     shaders: true,
     videoScaling: true,
+    startFullscreen: true,
     runAhead: true,
     rewind: true,
     logs: true,

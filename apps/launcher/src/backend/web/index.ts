@@ -39,6 +39,7 @@ const backend: Backend = {
     achievements: false,
     shaders: false,
     videoScaling: false,
+    startFullscreen: false,
     runAhead: false,
     rewind: false,
     logs: false,
