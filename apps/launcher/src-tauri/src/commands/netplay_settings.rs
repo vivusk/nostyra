@@ -1,5 +1,5 @@
 //! Settings → Netplay as the launcher uses them (M20): the effective nickname
-//! (setting, else the Windows user name, else "Player"), the signaling server (env
+//! (setting, else the system user name, else "Player"), the signaling server (env
 //! `NOSTYRA_NETPLAY_SERVER` beats `[netplay] server_url`), and the runner flags
 //! they become. The room itself never travels in arguments (env JSON only).
 
@@ -31,19 +31,24 @@ impl NetplaySettings {
     pub fn load(data_root: &Path) -> Self {
         let global = global_config_path(data_root);
         let (config, _) = resolve_layers_with_warnings(&[global.as_path()], None);
-        let user = std::env::var("USERNAME").ok();
+        let username = std::env::var("USERNAME").ok();
+        let user = std::env::var("USER").ok();
         let server = std::env::var(SERVER_ENV).ok();
-        Self::from_config(&config.netplay, user.as_deref(), server.as_deref())
+        Self::from_config(
+            &config.netplay,
+            [username.as_deref(), user.as_deref()],
+            server.as_deref(),
+        )
     }
 
-    /// `user` = the OS user name, `server_env` = [`SERVER_ENV`] (both optional).
+    /// `system_users` contains `USERNAME` and `USER` in that order.
     pub fn from_config(
         config: &NetplayConfig,
-        user: Option<&str>,
+        system_users: [Option<&str>; 2],
         server_env: Option<&str>,
     ) -> Self {
-        let nickname = [Some(config.nickname.as_str()), user]
-            .into_iter()
+        let nickname = std::iter::once(Some(config.nickname.as_str()))
+            .chain(system_users)
             .flatten()
             .map(clean_nickname)
             .find(|nick| !nick.is_empty())
@@ -118,27 +123,40 @@ mod tests {
     #[test]
     fn nickname_and_server_fallbacks() {
         let config = NetplayConfig::default();
-        let settings = NetplaySettings::from_config(&config, Some(" duyph "), None);
+        let settings = NetplaySettings::from_config(&config, [Some(" duyph "), Some("user")], None);
         assert_eq!(settings.nickname, "duyph");
         assert_eq!(settings.server_url, NETPLAY_DEFAULT_SERVER_URL);
-        let none = NetplaySettings::from_config(&config, None, Some(" "));
+        let none = NetplaySettings::from_config(&config, [None, None], Some(" "));
         assert_eq!(none.nickname, "Player");
         let named = NetplayConfig {
             nickname: "Vivi\u{7}".repeat(20),
             server_url: "wss://own.example".into(),
             ..NetplayConfig::default()
         };
-        let set = NetplaySettings::from_config(&named, Some("user"), None);
+        let set = NetplaySettings::from_config(&named, [Some("username"), Some("user")], None);
         assert_eq!(set.nickname.chars().count(), MAX_NICKNAME_CHARS);
         assert!(!set.nickname.contains('\u{7}'));
         assert_eq!(set.server_url, "wss://own.example");
-        let env = NetplaySettings::from_config(&named, None, Some("wss://env.example"));
+        let env = NetplaySettings::from_config(&named, [None, None], Some("wss://env.example"));
         assert_eq!(env.server_url, "wss://env.example", "env beats the setting");
     }
 
     #[test]
+    fn nickname_falls_back_to_user_when_username_is_missing_or_blank() {
+        let config = NetplayConfig::default();
+        for username in [None, Some(""), Some(" \t "), Some("\u{7}")] {
+            let settings =
+                NetplaySettings::from_config(&config, [username, Some(" macuser ")], None);
+            assert_eq!(settings.nickname, "macuser");
+        }
+        let settings = NetplaySettings::from_config(&config, [Some(""), Some(" ")], None);
+        assert_eq!(settings.nickname, "Player");
+    }
+
+    #[test]
     fn runner_flags_per_role() {
-        let mut settings = NetplaySettings::from_config(&NetplayConfig::default(), None, None);
+        let mut settings =
+            NetplaySettings::from_config(&NetplayConfig::default(), [None, None], None);
         let text = |args: Vec<OsString>| {
             args.iter()
                 .map(|a| a.to_string_lossy().into_owned())

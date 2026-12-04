@@ -81,7 +81,7 @@ impl RoomApi for FakeRoomApi {
 }
 
 pub fn settings() -> NetplaySettings {
-    NetplaySettings::from_config(&NetplayConfig::default(), Some("Vivi"), None)
+    NetplaySettings::from_config(&NetplayConfig::default(), [Some("Vivi"), None], None)
 }
 
 pub fn host(api: &Arc<FakeRoomApi>) -> (String, NetplayPlay) {
