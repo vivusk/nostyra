@@ -22,6 +22,8 @@ pub fn invoke_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         library_commands::library_summary,
         system_catalog_commands::get_systems,
         system_catalog_commands::get_library_systems,
+        missing_game_removal_commands::delete_game_rom_paths,
+        missing_game_removal_commands::delete_game,
         missing_game_removal_commands::remove_missing_game,
         missing_game_removal_commands::remove_all_missing_games,
         scan_commands::start_scan,

@@ -76,6 +76,14 @@ pub(crate) fn start_game(
     if session_slot.is_some() {
         return Err(CommandError::new("session", "A game is already running."));
     }
+    // A confirmed deletion may have completed while Play was preparing the core.
+    if !storage_db::get_game(&state.db(), game_id)?.is_some_and(|current| {
+        !current.missing && current.rom_path == game.rom_path && current.sha1 == game.sha1
+    }) {
+        return Err(CommandError::invalid(
+            "The game is no longer available. Refresh the library and try again.",
+        ));
+    }
     if lock(&state.core_download).is_some() {
         return Err(CommandError::new(
             "core",

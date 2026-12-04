@@ -4,6 +4,7 @@ import type { Game } from "../api/tauri-commands";
 import { useNavigation } from "../navigation/navigation-context";
 import { systemLabel, useSystems } from "../hooks/use-system-queries";
 import { GameCoverCard } from "./game-cover-card";
+import type { GameCardMenuRequest } from "./game-card-menu";
 
 /** Grid geometry (mockup: 170 px min card, 22 px column gap, 28 px row gap). */
 const MIN_CARD = 170;
@@ -19,6 +20,8 @@ interface VirtualGameGridProps {
   sessionBusy: boolean;
   onOpen: (game: Game) => void;
   onPlay: (game: Game) => void;
+  onOpenMenu?: (request: GameCardMenuRequest) => void;
+  menuGameId: number | undefined;
   /** Everything above the grid inside the scroll area (its height feeds scrollMargin). */
   headerRef: RefObject<HTMLElement | null>;
 }
@@ -27,7 +30,9 @@ interface VirtualGameGridProps {
  *  games scroll at 60 fps. The scroll element is the shell's `<main>`; the header
  *  above the grid can change height (toolbar wrap, banners), so its size is observed
  *  and fed to `scrollMargin`. */
-export function VirtualGameGrid({ games, showSystem, sessionBusy, onOpen, onPlay, headerRef }: VirtualGameGridProps) {
+export function VirtualGameGrid({
+  games, showSystem, sessionBusy, onOpen, onPlay, onOpenMenu, menuGameId, headerRef,
+}: VirtualGameGridProps) {
   const { data: systems } = useSystems();
   const { scrollRef, library, updateLibrary } = useNavigation();
   const gridRef = useRef<HTMLDivElement>(null);
@@ -102,6 +107,8 @@ export function VirtualGameGrid({ games, showSystem, sessionBusy, onOpen, onPlay
               sessionBusy={sessionBusy}
               onOpen={onOpen}
               onPlay={onPlay}
+              onOpenMenu={onOpenMenu}
+              menuOpen={menuGameId === game.id}
             />
           ))}
         </div>

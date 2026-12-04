@@ -124,6 +124,10 @@ export const commands = {
   removeMissingGame: (gameId: number) => invoke<void>("remove_missing_game", { gameId }),
   /** Same for every missing game; returns how many were removed. */
   removeAllMissingGames: () => invoke<number>("remove_all_missing_games"),
+  /** Files that Delete game would permanently remove from the library folder. */
+  deleteGameRomPaths: (gameId: number) => invoke<string[]>("delete_game_rom_paths", { gameId }),
+  deleteGame: (gameId: number, deleteSaves: boolean, expectedRomPaths: string[]) =>
+    invoke<void>("delete_game", { gameId, deleteSaves, expectedRomPaths }),
   startScan: () => invoke<void>("start_scan"),
   cancelScan: () => invoke<void>("cancel_scan"),
   getScanProgress: () => invoke<ScanProgress | null>("get_scan_progress"),

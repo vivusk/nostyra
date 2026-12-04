@@ -7,9 +7,10 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use cloud_sync::providers::fake_cloud_provider::FakeCloudProvider;
-use cloud_sync::SyncPhase;
+use cloud_sync::{SyncOptions, SyncPhase, SyncScope};
 
 use crate::cloud_game_result::SyncGameResult;
+use crate::cloud_game_sync::{sync_units, CloudHost, UnitResult};
 use crate::cloud_sync_state::JobKind;
 use crate::cloud_test_harness::{
     fake_account, generation, ps2_system, TestHost, SHA1_A, SHA1_B, SYSTEM,
@@ -80,4 +81,35 @@ fn folder_writers_are_busy_while_a_job_holds_the_unit() {
     });
     let err = ensure_unit_idle(running.as_ref(), pc.cloud(), 1, &game).unwrap_err();
     assert_eq!(err.kind, "busy");
+}
+
+#[test]
+fn queued_job_skips_a_unit_removed_from_the_library() {
+    let fake = Arc::new(FakeCloudProvider::new());
+    let account = fake_account(&fake);
+    let pc = TestHost::new("queued delete");
+    let game = pc.game(SYSTEM, SHA1_A);
+    let units = pc.units(&game);
+    pc.write(&game, "save.srm", b"save");
+    let job = pc
+        .cloud()
+        .claim(JobKind::Push, Instant::now(), stop())
+        .unwrap();
+    let results = sync_units(
+        &pc.ctx(),
+        &job,
+        &account,
+        SyncScope::default(),
+        &units,
+        SyncOptions::both(),
+        |unit| {
+            assert!(pc
+                .cloud()
+                .job_progress_for(&std::collections::BTreeSet::from([unit.key()]))
+                .is_some());
+            false
+        },
+    );
+    assert!(matches!(results.as_slice(), [UnitResult::Stopped]));
+    assert_eq!(generation(&fake, &units[0]), 0);
 }

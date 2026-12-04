@@ -51,6 +51,10 @@ impl CloudHost for TestHost {
         }
     }
 
+    fn unit_is_current(&self, _game_ids: &[i64], _unit: &SyncUnit) -> bool {
+        true
+    }
+
     fn notify(&self, _event: &str, _payload: serde_json::Value) {}
 }
 

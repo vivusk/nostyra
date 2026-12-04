@@ -5,9 +5,10 @@ mod common;
 
 use common::{db_with_folder, list_query, play, scanned};
 use storage_db::{
-    delete_missing_game, find_game_id_by_rom_path, game_files_keys, game_play_stats, get_game,
-    library_summary, list_games, mark_missing_paths, remove_library_folder, set_favorite,
-    upsert_scanned_batch, visible_missing_game_ids, Connection, GameFilter, GameSort,
+    delete_game, delete_missing_game, find_game_id_by_rom_path, game_files_keys, game_play_stats,
+    get_game, get_game_metadata, library_summary, list_games, mark_missing_paths,
+    remove_library_folder, set_favorite, update_user_metadata, upsert_scanned_batch,
+    visible_missing_game_ids, Connection, GameFilter, GameSort, UserMetadataEdit,
 };
 
 /// Folder with Alpha (present) and Beta (missing, played); returns (conn, folder, alpha, beta).
@@ -55,6 +56,26 @@ fn deleting_a_missing_game_drops_its_row_and_history() {
     assert!(!delete_missing_game(&conn, alpha).unwrap());
     assert!(get_game(&conn, alpha).unwrap().is_some());
     assert!(!delete_missing_game(&conn, beta).unwrap());
+}
+
+#[test]
+fn deleting_a_present_game_cascades_without_affecting_other_games() {
+    let (conn, _, alpha, beta) = library_with_missing_beta();
+    play(&conn, "a.sfc", 10, 60);
+    set_favorite(&conn, alpha, true).unwrap();
+    let edit = UserMetadataEdit {
+        title: Some("Edited Alpha".into()),
+        ..UserMetadataEdit::default()
+    };
+    update_user_metadata(&conn, alpha, &edit, "fixture", 1).unwrap();
+    assert!(get_game_metadata(&conn, alpha).unwrap().is_some());
+
+    assert!(delete_game(&conn, alpha).unwrap());
+    assert!(get_game(&conn, alpha).unwrap().is_none());
+    assert!(get_game_metadata(&conn, alpha).unwrap().is_none());
+    assert_eq!(game_play_stats(&conn, alpha).unwrap().total_play_s, 0);
+    assert_eq!(game_play_stats(&conn, beta).unwrap().total_play_s, 60);
+    assert!(!delete_game(&conn, alpha).unwrap());
 }
 
 #[test]

@@ -420,6 +420,15 @@ another folder or renaming it keeps its play time, favorite, edited metadata, sa
 per-game settings. No emulator core is needed up front: the first Play of a system offers
 to download its core (also in Settings → Emulator cores).
 
+On desktop, choose **Delete game** in a Library card's menu or on the game's **Detail** page.
+The confirmation lists the ROM files that will be permanently deleted. Related disc files are
+included when they are inside the registered ROM folder and no other library entry uses them.
+A game subfolder is removed when deleting the game leaves it empty. Registered ROM folders stay in place.
+A ZIP can be deleted through the launcher when it contains one file. Nostyra removes the game's
+library entry, cached artwork and per-game settings. Together with its local cloud sync records,
+save data is kept by default. Check **Also delete save data** to remove them. Cloud copies and
+save data or settings shared with another copy stay in place.
+
 ## Run
 
 ```sh
