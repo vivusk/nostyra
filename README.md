@@ -23,9 +23,9 @@ checks and macOS/Linux pending. **M16 — Nostyra Online**, the web edition for 
 Data folder with the desktop app, is implemented (manual checks pending, see [Nostyra Online](#nostyra-online-web-edition)).
 
 See [docs/project-overview-pdr.md](docs/project-overview-pdr.md) and
-[docs/system-architecture.md](docs/system-architecture.md). Latest release: **v0.5.0** (Windows x64
-portable zip), see the [release notes](docs/release-notes-v0.5.0.md) and
-[Install (Windows portable)](#install-windows-portable).
+[docs/system-architecture.md](docs/system-architecture.md). The **v0.6.4** release ships a Windows x64
+portable ZIP and a signed, notarized macOS universal DMG. See the
+[release notes](docs/release-notes-v0.6.4.md) and [Install (Windows portable)](#install-windows-portable).
 
 ## Install (Windows portable)
 

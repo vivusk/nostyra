@@ -4,8 +4,13 @@
 - Branch model: `dev` (local work) → `main` (one commit per release, pushed with tag). `scripts/release.ps1 <version>` creates the release commit with dev's exact tree + annotated tag; never pushes. Guide: `docs/deployment-guide.md`. Repo: https://github.com/vivusk/nostyra.
 
 ## [Unreleased]
-- feat(launcher): Permanently delete a game and its ROM files from the desktop Library or Detail page, with saves kept by default (issue #2).
+
+## 2026-12-04 — v0.6.4
+- feat(launcher): Permanently delete a game and its ROM files from the desktop Library or Detail page. Empty game subfolders are removed and saves are kept by default (issue #2).
 - feat(launcher): Add **Start games in fullscreen** under desktop Gameplay defaults, with per-game overrides (issue #5).
+- fix(netplay): An empty nickname uses the system username on macOS (issue #4).
+
+## 2026-11-30 — v0.6.3
 - feat(launcher): Settings page navigation (issue #3): sections grouped into Library / Emulation / Gameplay / Online / App categories (sidebar or tabs, remembers the last one, deep link from the BIOS dialog and Achievements tab); collapsed Cores / BIOS rows with a status summary (BIOS rows with a warning open by default); one-line help with "Learn more"; shared `SettingsButton` / `SettingsToggle` / `SettingRow`; Netplay nickname help says "your system user name".
 
 ## 2026-11-11 — v0.6.1
