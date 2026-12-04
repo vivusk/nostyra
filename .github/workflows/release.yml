@@ -190,7 +190,7 @@ jobs:
           ref: ${{ env.TAG }}
       - uses: actions/download-artifact@v4
         with:
-          path: assets
+          path: ${{ runner.temp }}/release-assets
           merge-multiple: true
       - name: Create GitHub Release
         env:
@@ -203,4 +203,5 @@ jobs:
           gh release create "$TAG" --verify-tag \
             --title "Nostyra $VERSION — $HEADLINE" \
             --notes-file "$RUNNER_TEMP/notes.md" \
-            assets/*
+            "$RUNNER_TEMP/release-assets/Nostyra-$VERSION-windows-x64-portable.zip" \
+            "$RUNNER_TEMP/release-assets/Nostyra-$VERSION-macos-universal.dmg"
