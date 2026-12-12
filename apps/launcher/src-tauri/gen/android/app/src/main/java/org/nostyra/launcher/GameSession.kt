@@ -1,0 +1,23 @@
+package org.nostyra.launcher
+
+/** The native core is owned by the thread calling these methods. */
+object GameSession {
+    init { System.loadLibrary("nostyra_launcher_lib") }
+    @JvmStatic external fun nativeOpen(core: String, rom: String, system: String, save: String, journal: String): Boolean
+    @JvmStatic external fun nativeFrame(buttons: Int): IntArray
+    @JvmStatic external fun nativeAchievementNotice(): String?
+    @JvmStatic external fun nativeAchievementIdle()
+    @JvmStatic external fun nativeRecovered(): Boolean
+    @JvmStatic external fun nativeWidth(): Int
+    @JvmStatic external fun nativeHeight(): Int
+    @JvmStatic external fun nativeFps(): Double
+    @JvmStatic external fun nativeRate(): Double
+    @JvmStatic external fun nativeAudio(): ShortArray
+    @JvmStatic external fun nativeFlush(): Boolean
+    @JvmStatic external fun nativeClose()
+}
+
+/** Used only by debug builds. The corresponding JNI entry is absent in release builds. */
+object AchievementTestDriver {
+    @JvmStatic external fun run(core: String, rom: String, fixtures: String, root: String, system: String): String
+}

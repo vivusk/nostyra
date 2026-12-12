@@ -143,3 +143,36 @@ fn background_jobs_wait_for_queued_requests_and_jobs() {
     assert_eq!(*order.lock().unwrap(), ["job", "bg ping_done=true"]);
     assert_eq!(fired().len(), 1);
 }
+
+#[test]
+fn award_runs_between_individual_badge_downloads() {
+    clear_fired();
+    let fake = Arc::new(FakeTransport::new());
+    let queue = RequestQueue::new(fake.clone(), RequestDispatch::Worker);
+    let (entered, started) = std::sync::mpsc::channel();
+    let (release, gate) = std::sync::mpsc::channel();
+    queue.run_job(
+        Box::new(move |_| {
+            entered.send(()).unwrap();
+            gate.recv().unwrap();
+        }),
+        true,
+    );
+    started.recv_timeout(Duration::from_secs(3)).unwrap();
+    let (done, observed) = std::sync::mpsc::channel();
+    let transport = fake.clone();
+    queue.run_job(
+        Box::new(move |_| {
+            done.send(transport.kinds().contains(&"awardachievement".to_owned()))
+                .unwrap();
+        }),
+        true,
+    );
+    queue.submit(request("awardachievement"), recording(8));
+    release.send(()).unwrap();
+    assert!(
+        observed.recv_timeout(Duration::from_secs(3)).unwrap(),
+        "award must run before the next background download"
+    );
+    pump_until(&queue, 1);
+}

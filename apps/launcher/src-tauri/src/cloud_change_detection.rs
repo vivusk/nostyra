@@ -29,7 +29,15 @@ pub fn changed_or_dirty(
         if let Some(base) = &base {
             generations.insert(key.clone(), base.manifest.generation);
         }
-        if local_dirty(unit, base.as_ref(), &scope) {
+        #[cfg(any(target_os = "android", test))]
+        let archived = scope.cartridge_only
+            && crate::android_account_saves::has_snapshot(data_root, &account.account_key, unit);
+        #[cfg(not(any(target_os = "android", test)))]
+        let archived = false;
+        if archived
+            || local_dirty(unit, base.as_ref(), &scope)
+            || (scope.cartridge_only && checkpoint_pending(data_root, unit))
+        {
             keys.insert(key.clone());
         }
     }
@@ -39,6 +47,24 @@ pub fn changed_or_dirty(
             .filter(|key| units.contains_key(key)),
     );
     Ok(keys)
+}
+
+pub fn checkpoint_pending(data_root: &Path, unit: &SyncUnit) -> bool {
+    let SyncUnit::Game {
+        system,
+        content_sha1,
+        ..
+    } = unit
+    else {
+        return false;
+    };
+    let journal = data_root
+        .join("android-checkpoints")
+        .join(system)
+        .join(content_sha1);
+    ["pending", "needs-resave", "committed"]
+        .iter()
+        .any(|name| journal.join(name).exists())
 }
 
 /// Whether the unit's in-scope local files differ from its base (no base: any

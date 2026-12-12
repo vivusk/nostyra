@@ -75,6 +75,8 @@ pub struct CloudSyncState {
     pub closing: AtomicU8,
     /// Cancel flag of a running OAuth sign-in (HTTP providers, phases 04–06).
     pub sign_in_cancel: Mutex<Option<Arc<AtomicBool>>>,
+    /// Block new job claims while an Android account is being changed.
+    pub(crate) account_changing: AtomicBool,
 }
 
 impl CloudSyncState {
@@ -98,7 +100,10 @@ impl CloudSyncState {
         let mut job = self.lock_job();
         let mut claimed = None;
         loop {
-            if self.closing.load(Ordering::SeqCst) != CLOSE_IDLE || stop.load(Ordering::SeqCst) {
+            if self.closing.load(Ordering::SeqCst) != CLOSE_IDLE
+                || stop.load(Ordering::SeqCst)
+                || self.account_changing.load(Ordering::SeqCst)
+            {
                 break;
             }
             // A background job waits while a pre-play pull is queued.

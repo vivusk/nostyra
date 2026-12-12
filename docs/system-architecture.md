@@ -45,6 +45,17 @@ nostyra.com/play (static files, Chrome / Edge)
   desktop `nostyra.db` and artwork cache (the web has its own DB and cache in OPFS). No lock between
   the editions (atomic writes, last write wins); one web tab via Web Lock `nostyra-online`.
 
+### 1.2 Android beta
+
+The Tauri launcher uses Android's Storage Access Framework to scan selected ROM
+folders. A native Android activity hosts the libretro session in the app process,
+with bundled ARM64 Mesen, Snes9x and mGBA cores. Cartridge save and RTC writes use
+a recoverable checkpoint before Google Drive synchronization. The Android Drive
+adapter obtains account-bound authorization through Google Play services, and
+RetroAchievements credentials use Android Keystore. The beta supports NES, SNES
+and GBA. Desktop save interoperability and physical-device behavior require the
+remaining release checks in the Android plan.
+
 ## 2. Repository Layout (Cargo workspace)
 
 ```

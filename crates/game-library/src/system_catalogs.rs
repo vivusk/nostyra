@@ -89,6 +89,19 @@ impl SystemCatalogs {
         }
     }
 
+    /// Whether any of the requested systems lacks its DAT file.
+    pub fn dat_missing_for(&self, system_ids: &[&str]) -> bool {
+        let Some(dir) = &self.database_dir else {
+            return true;
+        };
+        system_ids.iter().any(|id| {
+            ALL_SYSTEMS
+                .iter()
+                .find(|spec| spec.id == *id)
+                .is_none_or(|spec| !dir.join(spec.dat_file).is_file())
+        })
+    }
+
     /// Vendored metadata of a stored game and the version to stamp it with (lookup
     /// order: `rom_identity::stored_game_metadata`).
     /// Shared by the startup self-heal and "Reset to database values".
@@ -146,4 +159,27 @@ pub(crate) fn storage_record(record: &MetadataRecord) -> GameMetadataRecord {
 /// Folder holding the metadat attribute folders (`developer/`, `genre/`…).
 fn metadat_dir(database_dir: &Path) -> PathBuf {
     database_dir.join("metadat")
+}
+
+#[cfg(test)]
+mod platform_dat_tests {
+    use super::SystemCatalogs;
+
+    #[test]
+    fn checks_only_requested_systems() {
+        let root = tempfile::tempdir().unwrap();
+        let catalogs = SystemCatalogs::new(Some(root.path().to_owned()));
+        for spec in [
+            &system_catalog::NES,
+            &system_catalog::SNES,
+            &system_catalog::GBA,
+        ] {
+            std::fs::write(root.path().join(spec.dat_file), b"x").unwrap();
+        }
+        assert!(!catalogs.dat_missing_for(&["nes", "snes", "gba"]));
+        assert!(catalogs.any_dat_missing());
+        assert!(catalogs.dat_missing_for(&["nes", "not-a-system"]));
+        std::fs::remove_file(root.path().join(system_catalog::GBA.dat_file)).unwrap();
+        assert!(catalogs.dat_missing_for(&["nes", "snes", "gba"]));
+    }
 }

@@ -75,6 +75,7 @@ function useStatusMutation<A>(run: (arg: A) => Promise<CloudStatus>, failTitle: 
 export const useSetCloudLocalFolder = () =>
   useStatusMutation(cloudCommands.setLocalFolder, "Cannot use this folder");
 export const useCloudSignOut = () => useStatusMutation(() => cloudCommands.signOut(), "Cannot sign out");
+export const useCloudConfirmAndroidAccount = () => useStatusMutation(() => cloudCommands.confirmAndroidAccount(), "Cannot switch account");
 
 /** Browser sign-in. Errors (`cloud_unavailable` until the provider ships) are shown
  *  inline by the section, not as a toast. */

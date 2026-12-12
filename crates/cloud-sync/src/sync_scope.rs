@@ -18,6 +18,8 @@ const EXCLUDED_DIR: [&str; 2] = ["User", "Cache"];
 pub struct SyncScope {
     /// "Also sync save states": `slotN.*` / `auto.*` (desktop and `web-` stems).
     pub sync_states: bool,
+    /// Restrict a client to the portable cartridge memory and clock files.
+    pub cartridge_only: bool,
     /// Per-file size cap ([`MAX_SYNC_FILE_BYTES`]; smaller in tests).
     pub max_file_bytes: u64,
 }
@@ -26,6 +28,7 @@ impl Default for SyncScope {
     fn default() -> Self {
         Self {
             sync_states: true,
+            cartridge_only: false,
             max_file_bytes: MAX_SYNC_FILE_BYTES,
         }
     }
@@ -44,6 +47,9 @@ impl SyncScope {
 
     /// Path-only part of the scope (exclusions + states toggle).
     pub fn excluded_path(&self, path: &str) -> bool {
+        if self.cartridge_only {
+            return path != ipc_protocol::SRAM_FILE_NAME && path != ipc_protocol::RTC_FILE_NAME;
+        }
         if is_excluded_dir(path) {
             return true;
         }
@@ -133,5 +139,24 @@ mod tests {
         assert!(scope.in_scope("save.srm", MAX_SYNC_FILE_BYTES));
         assert!(!scope.in_scope("save.srm", MAX_SYNC_FILE_BYTES + 1));
         assert!(is_excluded_dir("User/Cache") && !is_excluded_dir("User"));
+    }
+
+    #[test]
+    fn cartridge_scope_excludes_every_other_file() {
+        let scope = SyncScope {
+            cartridge_only: true,
+            ..SyncScope::default()
+        };
+        for path in ["save.srm", "rtc.bin"] {
+            assert!(scope.in_scope(path, 10), "{path}");
+        }
+        for path in [
+            "slot1.state",
+            "save.web.srm",
+            "nested/save.srm",
+            "content.eeprom",
+        ] {
+            assert!(!scope.in_scope(path, 10), "{path}");
+        }
     }
 }

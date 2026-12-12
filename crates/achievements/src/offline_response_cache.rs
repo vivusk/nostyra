@@ -8,6 +8,7 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde_json::{json, Value};
 
@@ -39,9 +40,10 @@ impl CachedAnswer {
 }
 
 /// The `offline-cache` folder of one data dir.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub(crate) struct OfflineResponseCache {
     root: PathBuf,
+    codec: Option<Arc<dyn crate::OfflineCacheCodec>>,
 }
 
 fn cache_root(data_dir: &Path) -> PathBuf {
@@ -52,6 +54,14 @@ impl OfflineResponseCache {
     pub(crate) fn new(data_dir: &Path) -> Self {
         Self {
             root: cache_root(data_dir),
+            codec: None,
+        }
+    }
+
+    pub(crate) fn with_codec(data_dir: &Path, codec: Arc<dyn crate::OfflineCacheCodec>) -> Self {
+        Self {
+            root: cache_root(data_dir),
+            codec: Some(codec),
         }
     }
 
@@ -84,7 +94,13 @@ impl OfflineResponseCache {
         body: &str,
     ) -> std::io::Result<()> {
         match self.path(answer, user, hash) {
-            Some(path) => write_answer(&path, body.as_bytes(), answer == CachedAnswer::Login),
+            Some(path) => {
+                let encoded = match &self.codec {
+                    Some(codec) => codec.encode(body.as_bytes())?,
+                    None => body.as_bytes().to_vec(),
+                };
+                write_answer(&path, &encoded, answer == CachedAnswer::Login)
+            }
             None => Ok(()),
         }
     }
@@ -97,11 +113,18 @@ impl OfflineResponseCache {
         hash: Option<&str>,
     ) -> Option<String> {
         let file = std::fs::File::open(self.path(answer, user, hash)?).ok()?;
-        let mut text = String::new();
-        file.take(RESPONSE_LIMIT_BYTES + 1)
-            .read_to_string(&mut text)
+        let mut bytes = Vec::new();
+        file.take(RESPONSE_LIMIT_BYTES * 2 + 1024)
+            .read_to_end(&mut bytes)
             .ok()?;
-        (text.len() as u64 <= RESPONSE_LIMIT_BYTES).then_some(text)
+        let decoded = match &self.codec {
+            Some(codec) => codec.decode(&bytes).ok()?,
+            None => bytes,
+        };
+        if decoded.len() as u64 > RESPONSE_LIMIT_BYTES {
+            return None;
+        }
+        String::from_utf8(decoded).ok()
     }
 
     /// Adds a delivered unlock (`When` = `when`, Unix seconds) to the cached session of
@@ -109,17 +132,14 @@ impl OfflineResponseCache {
     /// cached session or when the id is already listed.
     pub(crate) fn record_unlock(&self, user: &str, hash: &str, id: u32, hardcore: bool, when: i64) {
         let session = CachedAnswer::Session;
-        let (Some(path), Some(text)) = (
-            self.path(session, user, Some(hash)),
-            self.load(session, user, Some(hash)),
-        ) else {
+        let Some(text) = self.load(session, user, Some(hash)) else {
             return;
         };
         let Ok(mut json) = serde_json::from_str::<Value>(&text) else {
             return;
         };
         if add_unlock(&mut json, id, hardcore, when) {
-            if let Err(err) = write_answer(&path, json.to_string().as_bytes(), false) {
+            if let Err(err) = self.store(session, user, Some(hash), &json.to_string()) {
                 tracing::warn!(%err, id, "cannot record unlock in the offline session cache");
             }
         }

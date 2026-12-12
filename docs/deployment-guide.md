@@ -1,5 +1,36 @@
 # Deployment guide — releases
 
+## Android development build
+
+The Android prototype targets ARM64 devices on Android 10 or later. Install Node.js,
+the pinned Rust toolchain with `rustup target add aarch64-linux-android`, Android
+SDK platform 37, NDK 28.2.13676358 and JDK 21. Set `ANDROID_HOME`, `NDK_HOME`,
+`JAVA_HOME` and `CMAKE_TOOLCHAIN_FILE` to the NDK's
+`build/cmake/android.toolchain.cmake`. From `apps/launcher`, run `npm ci`, then
+`npm run tauri -- android build --apk --target aarch64 --debug`. Install the
+result from `src-tauri/gen/android/app/build/outputs/apk/universal/debug/` with
+`adb install -r` on an ARM64 device.
+
+The debug APK uses a debug signing key. A beta signing key must be stored outside
+the repository. Register its certificate SHA-1 and application ID
+`org.nostyra.launcher` as an Android OAuth client in the desktop app's Google
+Cloud project before testing the Drive integration. For a signed beta build, set
+`NOSTYRA_ANDROID_KEYSTORE` to the absolute path of the keystore and set
+`NOSTYRA_ANDROID_KEYSTORE_PASSWORD`, `NOSTYRA_ANDROID_KEY_ALIAS`, and
+`NOSTYRA_ANDROID_KEY_PASSWORD` in the build environment. Run
+`npm run tauri -- android build --apk --target aarch64` from `apps/launcher`.
+All four values are required together; keep them out of the repository and build
+logs. The pinned core archives and their source revisions are listed in
+`apps/launcher/src-tauri/gen/android/app/cores/NOTICE.txt`.
+
+The Android beta supports NES, SNES and GBA. Google Drive requires Google Play
+services and a registered Android OAuth client in the same Google Cloud project as
+the desktop client. To move between devices, exit the game, wait for cloud sync to
+complete, and check for sync errors or conflicts before opening it on the other
+device. The Android version syncs in-game cartridge saves and RTC data; save states
+remain on the device that created them. Drive interoperability with the released
+desktop clients and operation on physical Android devices remain to be verified.
+
 Nostyra ships as a Windows x64 portable zip on GitHub Releases: <https://github.com/vivusk/nostyra/releases>.
 
 ## Branch model

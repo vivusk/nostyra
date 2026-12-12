@@ -126,3 +126,17 @@ fn ready_view_sorts_counts_and_resolves_badges() {
         "locked without a lock file → grey"
     );
 }
+
+#[test]
+fn account_snapshot_uses_global_achievement_setting_from_app_root() {
+    let data = tempfile::tempdir().unwrap();
+    let account = data.path().join("ra-accounts").join("tester");
+    std::fs::create_dir_all(&account).unwrap();
+    write_snapshot(&account);
+    let path = config_layers::global_config_path(data.path());
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, "[achievements]\nenabled = false\n").unwrap();
+    let view = build_game_view_for_roots(data.path(), &account, &target("snes", SHA1), true);
+    assert_eq!(view.status, AchievementsStatus::Ready);
+    assert!(!view.enabled);
+}

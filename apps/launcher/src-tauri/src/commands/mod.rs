@@ -33,7 +33,7 @@ pub mod gamepad_capture_commands;
 pub mod gameplay_config_commands;
 pub mod home_commands;
 pub mod input_catalog_commands;
-mod input_config_view;
+pub(crate) mod input_config_view;
 pub mod library_commands;
 pub mod log_commands;
 pub mod memory_card_commands;

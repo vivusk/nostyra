@@ -103,6 +103,15 @@ fn scan_all_folders(
     total: &mut ScanFinishedPayload,
     errors: &mut Vec<String>,
 ) {
+    #[cfg(target_os = "android")]
+    {
+        if let Err(error) = crate::android_library_scan::scan(app, state, cancel) {
+            errors.push(error);
+        }
+        let _ = total;
+        return;
+    }
+    #[cfg(not(target_os = "android"))]
     let folders = match storage_db::list_library_folders(&state.db()) {
         Ok(folders) => folders,
         Err(err) => {
@@ -110,53 +119,56 @@ fn scan_all_folders(
             return;
         }
     };
-    let report = |progress: &ScanProgress| {
-        let payload = ScanProgressPayload {
-            folder_path: progress.folder_path.clone(),
-            files_total: progress.files_total,
-            files_done: progress.files_done,
-            current_path: progress.current_path.clone(),
+    #[cfg(not(target_os = "android"))]
+    {
+        let report = |progress: &ScanProgress| {
+            let payload = ScanProgressPayload {
+                folder_path: progress.folder_path.clone(),
+                files_total: progress.files_total,
+                files_done: progress.files_done,
+                current_path: progress.current_path.clone(),
+            };
+            *lock(&state.scan_progress) = Some(payload.clone());
+            emit(app, SCAN_PROGRESS, payload);
         };
-        *lock(&state.scan_progress) = Some(payload.clone());
-        emit(app, SCAN_PROGRESS, payload);
-    };
-    let options = match read_scan_options(&state.db()) {
-        Ok(options) => options,
-        Err(err) => {
-            errors.push(err.to_string());
-            return;
+        let options = match read_scan_options(&state.db()) {
+            Ok(options) => options,
+            Err(err) => {
+                errors.push(err.to_string());
+                return;
+            }
+        };
+        let summary = match scan_library_with_options(
+            &state.db,
+            &folders,
+            &state.catalogs,
+            unix_now(),
+            &report,
+            cancel,
+            options,
+        ) {
+            Ok(summary) => summary,
+            Err(err) => {
+                tracing::warn!(%err, "library scan failed");
+                errors.push(err.to_string());
+                return;
+            }
+        };
+        for (folder, error) in &summary.folder_errors {
+            tracing::warn!(%folder, %error, "folder scan failed");
+            errors.push(folder_error(folder, error));
         }
-    };
-    let summary = match scan_library_with_options(
-        &state.db,
-        &folders,
-        &state.catalogs,
-        unix_now(),
-        &report,
-        cancel,
-        options,
-    ) {
-        Ok(summary) => summary,
-        Err(err) => {
-            tracing::warn!(%err, "library scan failed");
-            errors.push(err.to_string());
-            return;
+        add_summary(total, &summary);
+        if !summary.relinked_games.is_empty() {
+            // Session lock held for the whole move: Play cannot start a game mid-move.
+            let session = lock(&state.session);
+            migrate_relinked_game_files(
+                &state.paths.data_root,
+                &state.db(),
+                &summary.relinked_games,
+                session.as_ref().map(|s| s.game_id),
+            );
         }
-    };
-    for (folder, error) in &summary.folder_errors {
-        tracing::warn!(%folder, %error, "folder scan failed");
-        errors.push(folder_error(folder, error));
-    }
-    add_summary(total, &summary);
-    if !summary.relinked_games.is_empty() {
-        // Session lock held for the whole move: Play cannot start a game mid-move.
-        let session = lock(&state.session);
-        migrate_relinked_game_files(
-            &state.paths.data_root,
-            &state.db(),
-            &summary.relinked_games,
-            session.as_ref().map(|s| s.game_id),
-        );
     }
 }
 

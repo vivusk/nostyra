@@ -153,3 +153,112 @@ fn detail_chip_resolution_is_a_full_sync() {
     assert_eq!(generation(&fake, &unit), 2, "uploaded right away");
     assert!(b.cloud().status().conflict_games.is_empty());
 }
+
+#[test]
+fn startup_pass_reports_unfinished_checkpoint_even_when_save_matches_base() {
+    use crate::cloud_library_pass::{run_pass, PassGame, PassRequest};
+    let fake = Arc::new(FakeCloudProvider::new());
+    let account = fake_account(&fake);
+    let host = TestHost::new("android");
+    let target = host.game(SYSTEM, SHA1_A);
+    host.write(&target, "save.srm", b"saved");
+    assert_eq!(host.sync_both(&account, &target), SyncGameResult::Synced);
+    let unit = host.units(&target).remove(0);
+    let journal = host
+        .root()
+        .join("android-checkpoints")
+        .join(SYSTEM)
+        .join(SHA1_A);
+    std::fs::create_dir_all(&journal).unwrap();
+    std::fs::write(journal.join("save.srm"), b"saved").unwrap();
+    std::fs::write(journal.join("pending"), [1, 0]).unwrap();
+    let scope = cloud_sync::SyncScope {
+        cartridge_only: true,
+        ..Default::default()
+    };
+    for _ in 0..2 {
+        let summary = run_pass(
+            &host,
+            &account,
+            scope,
+            PassRequest {
+                games: vec![PassGame {
+                    game_id: 1,
+                    units: vec![unit.clone()],
+                }],
+                choice: None,
+                only_changed: true,
+            },
+        );
+        assert_eq!(summary.pending_units, 1);
+        assert!(summary.errors.contains_key(&1));
+        assert!(!summary.clean_games.contains(&1));
+        assert!(journal.join("needs-resave").exists());
+    }
+}
+
+#[test]
+fn account_switch_preserves_offline_pending_after_new_account_conflict() {
+    use crate::android_account_saves::snapshot;
+    let cloud_a = Arc::new(FakeCloudProvider::new());
+    let cloud_b = Arc::new(FakeCloudProvider::new());
+    let mut account_a = fake_account(&cloud_a);
+    let mut account_b = fake_account(&cloud_b);
+    account_a.account_key = "account-a".into();
+    account_b.account_key = "account-b".into();
+    let device = TestHost::new("android");
+    let other = TestHost::new("pc-b");
+    let target = device.game(SYSTEM, SHA1_A);
+    let target_b = other.game(SYSTEM, SHA1_A);
+    let unit = device.units(&target).remove(0);
+
+    device.write(&target, "save.srm", b"a-base");
+    assert_eq!(
+        device.sync_both(&account_a, &target),
+        SyncGameResult::Synced
+    );
+    device.write(&target, "save.srm", b"pending-a");
+    other.write(&target_b, "save.srm", b"cloud-b");
+    assert_eq!(
+        other.sync_both(&account_b, &target_b),
+        SyncGameResult::Synced
+    );
+    snapshot(device.root(), &account_a.account_key, &unit).unwrap();
+    assert!(matches!(
+        device.sync_both(&account_b, &target),
+        SyncGameResult::Conflict { .. }
+    ));
+    let request = device.request(
+        &account_b,
+        &target,
+        SyncOptions::both().with_choice(cloud_sync::Choice::UseRemote),
+    );
+    let result = crate::cloud_sync_jobs::run_game_job(
+        &device,
+        crate::cloud_sync_state::JobKind::Push,
+        std::time::Instant::now() + std::time::Duration::from_secs(30),
+        Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        &request,
+    );
+    assert_eq!(result, SyncGameResult::Synced);
+    assert_eq!(device.read(&target, "save.srm").unwrap(), b"cloud-b");
+    snapshot(device.root(), &account_b.account_key, &unit).unwrap();
+    let mut request = device.request(&account_a, &target, SyncOptions::both());
+    request.scope.cartridge_only = true;
+    let result = crate::cloud_sync_jobs::run_game_job(
+        &device,
+        crate::cloud_sync_state::JobKind::Push,
+        std::time::Instant::now() + std::time::Duration::from_secs(30),
+        Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        &request,
+    );
+    assert_eq!(result, SyncGameResult::Synced);
+    assert_eq!(device.read(&target, "save.srm").unwrap(), b"pending-a");
+    let check = TestHost::new("pc-a");
+    let check_target = check.game(SYSTEM, SHA1_A);
+    assert_eq!(
+        check.sync_both(&account_a, &check_target),
+        SyncGameResult::Synced
+    );
+    assert_eq!(check.read(&check_target, "save.srm").unwrap(), b"pending-a");
+}

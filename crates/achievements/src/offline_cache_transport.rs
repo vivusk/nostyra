@@ -54,6 +54,21 @@ impl OfflineCacheTransport {
         }
     }
 
+    /// Wraps the transport using a platform-provided cache codec.
+    pub fn with_codec(
+        inner: Arc<dyn ServerTransport>,
+        data_dir: &Path,
+        codec: Arc<dyn crate::OfflineCacheCodec>,
+    ) -> Self {
+        Self {
+            inner,
+            cache: OfflineResponseCache::with_codec(data_dir, codec),
+            journal: PendingJournal::new(data_dir),
+            state: Arc::default(),
+            offline: AtomicBool::new(false),
+        }
+    }
+
     /// The served-from-cache flags (read by the session after each pump).
     pub fn state(&self) -> Arc<OfflineCacheState> {
         self.state.clone()

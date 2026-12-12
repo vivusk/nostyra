@@ -27,6 +27,11 @@ See [docs/project-overview-pdr.md](docs/project-overview-pdr.md) and
 portable ZIP and a signed, notarized macOS universal DMG. See the
 [release notes](docs/release-notes-v0.6.4.md) and [Install (Windows portable)](#install-windows-portable).
 
+An Android ARM64 beta is in development for NES, SNES and GBA, with a local Library,
+touch and gamepad controls, RetroAchievements softcore and Google Drive in-game save
+sync. Drive sync with desktop and physical-device compatibility are still being
+verified. See [Android build and sync instructions](docs/deployment-guide.md#android-development-build).
+
 ## Install (Windows portable)
 
 1. Download `Nostyra-<version>-windows-x64-portable.zip` from the **official GitHub Releases page only**

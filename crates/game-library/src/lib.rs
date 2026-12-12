@@ -40,4 +40,5 @@ pub use rom_identity::{
     MetadataIndex, MetadataRecord, RomHashes, ZipScan, METADATA_PARTIAL_VERSION,
     METADATA_SOURCE_VERSION,
 };
+pub use scanned_game_builder::build_scanned_game;
 pub use system_catalogs::{SystemCatalog, SystemCatalogs};

@@ -39,6 +39,7 @@ pub async fn check_data_folder(
     state: State<'_, AppState>,
     path: String,
 ) -> CommandResult<DataFolderCheck> {
+    ensure_data_folder_change_supported()?;
     let current = state.paths.data_root.clone();
     run_blocking(move || {
         let target = validate_target(&current, &path)?;
@@ -61,6 +62,7 @@ pub async fn change_data_folder(
     move_data: bool,
     overwrite: bool,
 ) -> CommandResult<()> {
+    ensure_data_folder_change_supported()?;
     run_blocking(move || {
         let state = app.state::<AppState>();
         ensure_idle(&state)?;
@@ -122,6 +124,15 @@ pub async fn change_data_folder(
         app.restart();
     })
     .await
+}
+
+fn ensure_data_folder_change_supported() -> CommandResult<()> {
+    if cfg!(target_os = "android") {
+        return Err(CommandError::invalid(
+            "Changing the data folder is not available on Android.",
+        ));
+    }
+    Ok(())
 }
 
 /// Refuses while anything uses the data root (game, scan, artwork, core, cloud sync).

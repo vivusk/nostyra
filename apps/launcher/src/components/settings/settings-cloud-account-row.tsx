@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { CloudStatus, CloudToggleKey } from "../../api/tauri-commands-cloud";
 import { queryKeys } from "../../api/query-keys";
 import { useCloudPassProgress, useCloudSignOut, useCloudSyncNow, useSetCloudToggle } from "../../hooks/use-cloud-queries";
+import { useSetupState } from "../../hooks/use-library-queries";
 import { relativeTimeInSentence } from "../../lib/relative-time";
 import { ConfirmDialog } from "../confirm-dialog";
 import { CLOUD_PROVIDER_NAMES } from "./settings-cloud-provider-picker";
@@ -25,6 +26,7 @@ function resultText(result: string | null): string | null {
 /** Signed in: account, last sync + result, Sync now (pass progress), the toggles,
  *  Sign out (confirm: saves stay in the cloud and on this PC). */
 export function SettingsCloudAccountRow({ status }: { status: CloudStatus }) {
+  const { data: setup } = useSetupState();
   const queryClient = useQueryClient();
   const syncNow = useCloudSyncNow();
   const signOut = useCloudSignOut();
@@ -70,7 +72,7 @@ export function SettingsCloudAccountRow({ status }: { status: CloudStatus }) {
       )}
       {status.pendingUnits > 0 && <p className="m-0 text-xs text-muted">{status.pendingUnits} saves wait to upload.</p>}
       <div className="flex flex-col gap-2">
-        {TOGGLES.map(({ key, field, label, help }) => (
+        {TOGGLES.filter(({ key }) => !setup?.android || key !== "cloud.sync_states").map(({ key, field, label, help }) => (
           <SettingsToggle
             key={key}
             label={label}

@@ -128,3 +128,44 @@ fn add_unlock_creates_a_missing_list() {
     assert_eq!(json["Unlocks"], json!([{ "ID": 5, "When": 9 }]));
     assert!(!add_unlock(&mut json!([1]), 5, false, 9), "not an object");
 }
+
+#[test]
+fn codec_protects_cached_answers_and_preserves_session_updates() {
+    use std::sync::Arc;
+
+    struct ReverseCodec;
+    impl crate::OfflineCacheCodec for ReverseCodec {
+        fn encode(&self, bytes: &[u8]) -> std::io::Result<Vec<u8>> {
+            Ok(bytes.iter().rev().copied().collect())
+        }
+        fn decode(&self, bytes: &[u8]) -> std::io::Result<Vec<u8>> {
+            Ok(bytes.iter().rev().copied().collect())
+        }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let cache = OfflineResponseCache::with_codec(dir.path(), Arc::new(ReverseCodec));
+    let body = r#"{"Success":true,"Unlocks":[],"HardcoreUnlocks":[]}"#;
+    cache
+        .store(CachedAnswer::Session, "Alice", Some("abc"), body)
+        .unwrap();
+    let path = cache
+        .path(CachedAnswer::Session, "Alice", Some("abc"))
+        .unwrap();
+    assert_ne!(std::fs::read(&path).unwrap(), body.as_bytes());
+    assert_eq!(
+        cache
+            .load(CachedAnswer::Session, "Alice", Some("abc"))
+            .as_deref(),
+        Some(body)
+    );
+    assert!(cache
+        .load(CachedAnswer::Session, "Bob", Some("abc"))
+        .is_none());
+    cache.record_unlock("Alice", "abc", 42, false, 99);
+    let updated = cache
+        .load(CachedAnswer::Session, "Alice", Some("abc"))
+        .unwrap();
+    assert!(updated.contains("42"));
+    assert!(!std::fs::read_to_string(path).unwrap().contains("Unlocks"));
+}

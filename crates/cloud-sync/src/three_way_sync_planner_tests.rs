@@ -15,6 +15,7 @@ fn scope() -> SyncScope {
     SyncScope {
         sync_states: true,
         max_file_bytes: CAP,
+        ..SyncScope::default()
     }
 }
 

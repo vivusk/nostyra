@@ -4238,6 +4238,8 @@ dependencies = [
  "game-library",
  "http-download-util",
  "ipc-protocol",
+ "jni 0.21.1",
+ "libretro-host",
  "md-5 0.11.0",
  "netplay-session",
  "rayon",

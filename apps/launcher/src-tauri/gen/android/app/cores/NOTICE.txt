@@ -1,0 +1,20 @@
+Android ARM64 libretro cores built 2026-12-12 using Android NDK 28.2.13676358.
+The zipped binary checksums are in app/build.gradle.kts; ELF SHA-256 and source:
+
+mGBA: https://github.com/libretro/mgba/tree/0756cfb071bf1031b60777cfa02efa360a015c32
+Binary SHA-256 2df84f7f2308ec21f70d09fe38d4dc9bdfe9594e25c3bfffc75a380bd6b15742
+CMake with the NDK Android toolchain, ANDROID_ABI=arm64-v8a, ANDROID_PLATFORM=android-29,
+ANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON, BUILD_LIBRETRO=ON, BUILD_SDL=OFF, BUILD_QT=OFF,
+BUILD_TEST=OFF, BUILD_CINEMA=OFF, BUILD_SUITE=OFF and CMAKE_BUILD_TYPE=Release.
+
+Mesen: https://github.com/libretro/Mesen/tree/db07fcfce64cb09e95b4c61bff39d94c457eeddb
+Binary SHA-256 ac7e435ddddcb3ca9c14f46edad930af7b232aacd897d03434129d817c99b25a
+
+Snes9x: https://github.com/libretro/snes9x/tree/f79edacc82d318420d463403b02bd7f4c2582566
+Binary SHA-256 56233ca7efa8f9ba10d2c20ac799525a2c33406b1a814e5cd4bcd958d62f914b
+Snes9x has a non-commercial license. Nostyra's beta is free and non-commercial.
+
+Mesen and Snes9x were built from their respective Libretro/jni or libretro/jni
+Android.mk and Application.mk using ndk-build, APP_ABI=arm64-v8a,
+APP_PLATFORM=android-29 and APP_SUPPORT_FLEXIBLE_PAGE_SIZES=true. Each core's
+LICENSE-*.txt is included alongside this notice. Corresponding source is linked above.

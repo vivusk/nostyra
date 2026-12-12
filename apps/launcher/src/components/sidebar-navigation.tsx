@@ -28,9 +28,9 @@ export function SidebarNavigation({
   return (
     <nav
       aria-label="Main"
-      className="flex w-[248px] shrink-0 flex-col gap-1.5 overflow-y-auto border-r border-sidebar-border bg-sidebar px-[18px] py-7"
+      className="flex shrink-0 flex-row gap-1 border-t border-sidebar-border bg-sidebar px-2 py-1 md:w-[248px] md:flex-col md:gap-1.5 md:overflow-y-auto md:border-t-0 md:border-r md:px-[18px] md:py-7"
     >
-      <div className="flex flex-col gap-1 px-3.5 pb-7">
+      <div className="hidden flex-col gap-1 px-3.5 pb-7 md:flex">
         <div className="flex items-center gap-2.5">
           <NostyraLogoMark />
           <span className="font-display text-xl font-bold tracking-[0.14em]">NOSTYRA</span>
@@ -45,14 +45,15 @@ export function SidebarNavigation({
       <NavButton active={currentPage === "library"} onClick={() => onNavigate("library")}>
         <LibraryIcon />
         Library
-        {gameCount !== undefined && <span className="ml-auto text-[13px] text-muted-dim">{gameCount}</span>}
+        {gameCount !== undefined && <span className="ml-auto hidden text-[13px] text-muted-dim md:block">{gameCount}</span>}
       </NavButton>
 
       {systems.length > 0 && (
-        <h2 className="mx-3.5 mt-[22px] mb-2 text-xs font-bold tracking-[0.1em] text-muted-dim">SYSTEMS</h2>
+        <h2 className="mx-3.5 mt-[22px] mb-2 hidden text-xs font-bold tracking-[0.1em] text-muted-dim md:block">SYSTEMS</h2>
       )}
       {systems.map((system) => (
         <NavButton
+          className="hidden md:flex"
           key={system.id}
           active={currentPage === "library" && activeSystem === system.id}
           isCurrentPage={false}
@@ -60,11 +61,11 @@ export function SidebarNavigation({
         >
           <SystemBadge className="text-accent">{system.shortLabel}</SystemBadge>
           {system.displayName}
-          <span className="ml-auto text-[13px] text-muted-dim">{system.count}</span>
+          <span className="ml-auto hidden text-[13px] text-muted-dim md:block">{system.count}</span>
         </NavButton>
       ))}
 
-      <div className="mt-auto flex flex-col gap-1.5 pt-6">
+      <div className="flex flex-1 md:mt-auto md:flex-none md:flex-col md:gap-1.5 md:pt-6">
         <NavButton active={currentPage === "settings"} onClick={() => onNavigate("settings")}>
           <SettingsIcon />
           Settings
@@ -76,6 +77,7 @@ export function SidebarNavigation({
 
 interface NavButtonProps {
   active: boolean;
+  className?: string;
   /** Set false for secondary entries that only mirror the current page, so aria-current stays unique. */
   isCurrentPage?: boolean;
   disabled?: boolean;
@@ -84,7 +86,7 @@ interface NavButtonProps {
 }
 
 /** Real <button>s keep every entry focusable for keyboard and future gamepad navigation. */
-function NavButton({ active, isCurrentPage = active, disabled = false, onClick, children }: NavButtonProps) {
+function NavButton({ active, className = "", isCurrentPage = active, disabled = false, onClick, children }: NavButtonProps) {
   const stateClasses = disabled
     ? "cursor-default text-disabled"
     : active
@@ -96,7 +98,7 @@ function NavButton({ active, isCurrentPage = active, disabled = false, onClick, 
       disabled={disabled}
       aria-current={isCurrentPage ? "page" : undefined}
       onClick={onClick}
-      className={`flex min-h-11 w-full items-center gap-3.5 rounded-control border-0 bg-transparent px-3.5 py-3 text-left font-body text-[15px] font-medium ${stateClasses}`}
+      className={`flex min-h-11 flex-1 items-center justify-center gap-2 rounded-control border-0 bg-transparent px-2 py-2 text-left font-body text-xs font-medium md:w-full md:flex-none md:justify-start md:gap-3.5 md:px-3.5 md:py-3 md:text-[15px] ${stateClasses} ${className}`}
     >
       {children}
     </button>

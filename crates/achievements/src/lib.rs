@@ -84,7 +84,9 @@ pub use offline_cache_state::OfflineCacheState;
 pub use offline_cache_transport::{OfflineCacheTransport, OFFLINE_NO_CACHE_BODY};
 pub use password_login::{login_with_password, LoginError, LoginSuccess, Password};
 pub use pending_unlock_journal::{PendingEntry, PendingJournal, PendingKind};
-pub use pending_unlock_replay::{replay_pending_unlocks, ReplayOutcome, ReplaySummary};
+pub use pending_unlock_replay::{
+    replay_pending_unlocks, replay_pending_unlocks_guarded, ReplayOutcome, ReplaySummary,
+};
 pub use request_http_worker::TransportJob;
 pub use request_observer::{RequestObservation, TrackedSubmission};
 pub use request_queue::RequestDispatch;
@@ -93,3 +95,9 @@ pub use server_transport::{
     ServerTransport, UreqTransport, BODY_OFFLINE, BODY_SHUTDOWN, BODY_TIMEOUT, STATUS_NO_RESPONSE,
 };
 pub use user_agent::{rcheevos_user_agent_clause, user_agent};
+
+/// Platform-specific protection for cached service responses.
+pub trait OfflineCacheCodec: Send + Sync {
+    fn encode(&self, plaintext: &[u8]) -> std::io::Result<Vec<u8>>;
+    fn decode(&self, ciphertext: &[u8]) -> std::io::Result<Vec<u8>>;
+}

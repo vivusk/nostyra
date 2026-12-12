@@ -103,6 +103,12 @@ pub async fn cloud_set_local_folder(
     app: AppHandle,
     path: String,
 ) -> CommandResult<CloudStatusView> {
+    if cfg!(target_os = "android") {
+        return Err(CommandError::new(
+            "cloud_unavailable",
+            "Local folder sync is unavailable on Android.",
+        ));
+    }
     run_blocking(move || {
         let state = app.state::<AppState>();
         let folder = validate_local_folder(&state.paths.data_root, &path)?;

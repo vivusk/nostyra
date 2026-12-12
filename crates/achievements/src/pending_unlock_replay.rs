@@ -130,15 +130,42 @@ pub fn replay_pending_unlocks(
     transport: &dyn ServerTransport,
     credentials: &Credentials,
 ) -> ReplaySummary {
+    replay_pending_unlocks_guarded(journal, transport, credentials, || Some(()), None)
+}
+
+/// Replays using a short-lived guard before requests and while committing results.
+/// Returning None cancels the pass and preserves all uncommitted entries. The guard
+/// is dropped while the HTTP request is in flight so UI operations never wait for it.
+pub fn replay_pending_unlocks_guarded<G>(
+    journal: &PendingJournal,
+    transport: &dyn ServerTransport,
+    credentials: &Credentials,
+    mut guard: impl FnMut() -> Option<G>,
+    codec: Option<std::sync::Arc<dyn crate::OfflineCacheCodec>>,
+) -> ReplaySummary {
     let mut summary = ReplaySummary::default();
+    let Some(initial_guard) = guard() else {
+        return summary;
+    };
     let entries = journal.list();
+    drop(initial_guard);
     let total = entries.len();
     for (index, (path, entry)) in entries.into_iter().enumerate() {
         if !entry.user.eq_ignore_ascii_case(&credentials.user) {
             summary.other_user += 1;
             continue;
         }
-        let (outcome, stop) = match send(&entry, transport, credentials) {
+        let Some(before_send) = guard() else {
+            summary.kept += total - index;
+            break;
+        };
+        drop(before_send);
+        let response = send(&entry, transport, credentials);
+        let Some(_commit_guard) = guard() else {
+            summary.kept += total - index;
+            break;
+        };
+        let (outcome, stop) = match response {
             None => (
                 ReplayOutcome::Dropped("invalid journal entry".into()),
                 false,
@@ -161,7 +188,20 @@ pub fn replay_pending_unlocks(
                     summary.dropped += 1;
                 } else {
                     summary.delivered += 1;
-                    record_delivered(journal, &entry, credentials);
+                    if let Some(codec) = &codec {
+                        if entry.kind == PendingKind::Unlock {
+                            OfflineResponseCache::with_codec(journal.data_root(), codec.clone())
+                                .record_unlock(
+                                    &credentials.user,
+                                    &entry.game_hash,
+                                    entry.id,
+                                    entry.hardcore,
+                                    entry.at_unix,
+                                );
+                        }
+                    } else {
+                        record_delivered(journal, &entry, credentials);
+                    }
                 }
                 if let Err(err) = journal.remove(&path) {
                     tracing::warn!(%err, "cannot remove replayed unlock");

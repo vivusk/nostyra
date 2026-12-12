@@ -5,6 +5,9 @@
 use std::path::Path;
 
 fn main() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android") {
+        println!("cargo:rustc-link-lib=dylib=c++_shared");
+    }
     let dist = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dist");
     if let Err(err) = std::fs::create_dir_all(&dist) {
         panic!("cannot create {}: {err}", dist.display());

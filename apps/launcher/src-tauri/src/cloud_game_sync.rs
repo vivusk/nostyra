@@ -86,6 +86,60 @@ pub fn sync_units(
             results.push(UnitResult::Stopped);
             continue;
         }
+        #[cfg(target_os = "android")]
+        {
+            let current = crate::cloud_provider_factory::current_account(
+                ctx.data_root,
+                ctx.cloud,
+                &crate::cloud_provider_factory::cloud_config(ctx.data_root),
+            );
+            if !matches!(current, crate::cloud_provider_factory::AccountState::Ready(ref active) if active.account_key == account.account_key)
+            {
+                guard.leave_unit();
+                results.push(UnitResult::Stopped);
+                continue;
+            }
+        }
+        #[cfg(any(target_os = "android", test))]
+        if scope.cartridge_only {
+            if let Err(error) =
+                crate::android_account_saves::restore(ctx.data_root, &account.account_key, unit)
+            {
+                guard.leave_unit();
+                results.push(UnitResult::Failed(SyncUnitError::Cloud(CloudError::Other(
+                    format!("Cannot restore account save: {error}"),
+                ))));
+                continue;
+            }
+            if let SyncUnit::Game {
+                system,
+                content_sha1,
+                ..
+            } = unit
+            {
+                let journal = ctx
+                    .data_root
+                    .join("android-checkpoints")
+                    .join(system)
+                    .join(content_sha1);
+                if let Err(error) =
+                    crate::android_save_checkpoint::recover(unit.local_dir(), &journal)
+                {
+                    guard.leave_unit();
+                    results.push(UnitResult::Failed(SyncUnitError::Cloud(CloudError::Other(
+                        format!("Cannot recover interrupted save: {error}"),
+                    ))));
+                    continue;
+                }
+                if journal.join("pending").exists() || journal.join("needs-resave").exists() {
+                    guard.leave_unit();
+                    results.push(UnitResult::Failed(SyncUnitError::Cloud(CloudError::Other(
+                        "Save was interrupted. Play and save again before syncing.".into(),
+                    ))));
+                    continue;
+                }
+            }
+        }
         let sync = SyncContext {
             provider: account.provider.as_ref(),
             data_root: ctx.data_root,

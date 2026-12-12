@@ -14,6 +14,7 @@ use crate::commands::{
 /// The handler passed to `tauri::Builder::invoke_handler`.
 pub fn invoke_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
+        crate::android_rom_tree::pick_android_rom_tree,
         library_commands::get_setup_state,
         library_commands::list_library_folders,
         library_commands::add_library_folder,
@@ -89,6 +90,7 @@ pub fn invoke_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         cloud_commands::cloud_set_local_folder,
         cloud_commands::cloud_game_status,
         cloud_sign_in_commands::cloud_sign_in,
+        cloud_sign_in_commands::cloud_confirm_android_account,
         cloud_sign_in_commands::cloud_cancel_sign_in,
         cloud_sign_in_commands::cloud_sign_out,
         cloud_sync_commands::cloud_sync_game,

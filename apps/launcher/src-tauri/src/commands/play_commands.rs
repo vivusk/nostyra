@@ -45,6 +45,16 @@ pub(crate) fn start_game(
     load_state: Option<StateSlotId>,
     netplay: Option<NetplayPlay>,
 ) -> CommandResult<()> {
+    #[cfg(target_os = "android")]
+    {
+        if load_state.is_some() || netplay.is_some() {
+            return Err(CommandError::invalid(
+                "Save states and online play are unavailable on Android.",
+            ));
+        }
+        return crate::android_game_launch::start(app, game_id);
+    }
+    #[allow(unreachable_code)]
     let state = app.state::<AppState>();
     let game = storage_db::get_game(&state.db(), game_id)?
         .ok_or_else(|| CommandError::invalid("This game is no longer in the library."))?;

@@ -16,7 +16,7 @@ export function FirstRunSetupPage() {
   const { data: folders } = useLibraryFolders();
   const { data: systems } = useSystems();
   return (
-    <main className="flex h-full items-center justify-center overflow-y-auto p-10">
+    <main className="flex h-full items-center justify-center overflow-y-auto p-4 sm:p-10">
       <div className="flex w-full max-w-xl flex-col gap-8">
         <header className="flex flex-col gap-3">
           <div className="flex items-center gap-2.5">

@@ -72,6 +72,7 @@ pub fn cloud_config(data_root: &Path) -> CloudConfig {
 pub fn sync_scope(config: &CloudConfig) -> SyncScope {
     SyncScope {
         sync_states: config.sync_states,
+        cartridge_only: cfg!(target_os = "android"),
         ..SyncScope::default()
     }
 }
@@ -84,6 +85,10 @@ pub fn current_account(
     cloud: &CloudSyncState,
     config: &CloudConfig,
 ) -> AccountState {
+    #[cfg(target_os = "android")]
+    if config.provider == CloudProviderId::GoogleDrive {
+        return crate::android_drive_auth::account(data_root);
+    }
     current_account_with(data_root, cloud, config, || {
         client_credentials(OAuthProvider::GoogleDrive)
     })

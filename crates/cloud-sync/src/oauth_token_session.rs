@@ -17,6 +17,12 @@ use crate::CloudError;
 /// Persists a rotated refresh token.
 pub type RotatedTokenSink = Box<dyn Fn(&SecretString) -> std::io::Result<()> + Send + Sync>;
 
+/// Platform-provided token acquisition. The callback must verify the account
+/// identity before returning a token to an existing provider.
+pub type PlatformTokenSource = Box<
+    dyn Fn(RequestBudget, Option<&SecretString>) -> Result<AccessToken, CloudError> + Send + Sync,
+>;
+
 /// Token state shared by one provider's calls.
 pub struct OAuthSession {
     endpoints: OAuthEndpoints,
@@ -24,6 +30,8 @@ pub struct OAuthSession {
     refresh_token: Mutex<SecretString>,
     access: Mutex<Option<AccessToken>>,
     on_rotated: RotatedTokenSink,
+    platform_token: Option<PlatformTokenSource>,
+    invalidated_platform_token: Mutex<Option<SecretString>>,
 }
 
 impl std::fmt::Debug for OAuthSession {
@@ -49,6 +57,25 @@ impl OAuthSession {
             refresh_token: Mutex::new(refresh_token),
             access: Mutex::new(access),
             on_rotated,
+            platform_token: None,
+            invalidated_platform_token: Mutex::new(None),
+        }
+    }
+
+    /// An OAuth session whose token comes from the platform's authorization API.
+    pub fn with_platform_token_source(
+        endpoints: OAuthEndpoints,
+        transport: Arc<dyn HttpTransport>,
+        source: PlatformTokenSource,
+    ) -> Self {
+        Self {
+            endpoints,
+            transport,
+            refresh_token: Mutex::new(SecretString::new("")),
+            access: Mutex::new(None),
+            on_rotated: Box::new(|_| Ok(())),
+            platform_token: Some(source),
+            invalidated_platform_token: Mutex::new(None),
         }
     }
 
@@ -71,6 +98,13 @@ impl OAuthSession {
         if let Some(token) = access.as_ref().filter(|t| t.is_fresh(Instant::now())) {
             return Ok(token.clone());
         }
+        if let Some(source) = &self.platform_token {
+            let mut invalidated = lock(&self.invalidated_platform_token);
+            let token = source(budget, invalidated.as_ref())?;
+            *invalidated = None;
+            *access = Some(token.clone());
+            return Ok(token);
+        }
         let refresh_token = self.refresh_token();
         let grant =
             refresh_access_token(self.transport(), &self.endpoints, &refresh_token, budget)?;
@@ -87,7 +121,10 @@ impl OAuthSession {
 
     /// Drops the access token (next call refreshes).
     pub fn invalidate(&self) {
-        *lock(&self.access) = None;
+        let previous = lock(&self.access).take();
+        if self.platform_token.is_some() {
+            *lock(&self.invalidated_platform_token) = previous.map(|token| token.value);
+        }
     }
 
     /// Runs `call(authorization_header)`; a 401 refreshes once and repeats. A second

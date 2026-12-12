@@ -16,6 +16,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::app_events::{ArtworkProgressPayload, ScanProgressPayload};
 use crate::cloud_sync_state::CloudSyncState;
+#[cfg(not(target_os = "android"))]
 use crate::dat_file_path::libretro_database_dir;
 use crate::runner_binary_path::runner_binary_path;
 
@@ -90,14 +91,25 @@ impl AppState {
     /// launcher was closed. Catalogs load lazily (missing/corrupt files → empty index).
     pub fn init(app: &AppHandle) -> anyhow::Result<Self> {
         // Settings → Data folder choice, else the default (see ipc_protocol::data_root).
+        #[cfg(not(target_os = "android"))]
         let data_root =
             ipc_protocol::data_root().context("cannot determine the user data folder")?;
+        #[cfg(target_os = "android")]
+        let data_root = app
+            .path()
+            .app_data_dir()
+            .context("cannot determine Android app data folder")?;
+        #[cfg(target_os = "android")]
+        std::fs::create_dir_all(&data_root).context("cannot create Android app data folder")?;
         let conn = storage_db::open_database(&data_root.join("nostyra.db"))
             .context("cannot open the library database")?;
         match runner_session::import_pending_sessions(&conn, &data_root) {
             Ok(summary) => tracing::info!(?summary, "imported pending play sessions"),
             Err(err) => tracing::warn!(%err, "pending play sessions not imported"),
         }
+        #[cfg(target_os = "android")]
+        let database_dir = Some(data_root.join("files").join("libretro-database"));
+        #[cfg(not(target_os = "android"))]
         let database_dir = match app.path().resource_dir() {
             Ok(dir) => Some(libretro_database_dir(&dir)),
             Err(err) => {
