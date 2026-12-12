@@ -48,6 +48,7 @@ Thumbs.db
 .vscode/
 .idea/
 *.swp
+AGENTS.md
 
 # Throwaway M16 web-edition spike (phase 00), never shipped
 /spike/
