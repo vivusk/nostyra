@@ -55,12 +55,18 @@ class GameLifecycleTest {
         }
         val scenario = ActivityScenario.launch<GameActivity>(intent)
         try {
-            // An unrelated thread cannot unload the emulation thread's core.
+            var frames = 0
+            waitUntil("core did not render a frame") {
+                scenario.onActivity { frames = it.renderedFrames }
+                frames > 0
+            }
+            // An unrelated thread cannot unload the already running core.
             Thread { GameSession.nativeClose() }.apply { start(); join() }
-            waitUntil("GameActivity did not become ready") {
-                var ready = false
-                scenario.onActivity { ready = button(it.window.decorView, "Exit") != null }
-                ready
+            scenario.onActivity { frames = it.renderedFrames }
+            val before = frames
+            waitUntil("core stopped after foreign close") {
+                scenario.onActivity { frames = it.renderedFrames }
+                frames > before
             }
             // A few frames are required for the test ROM to update battery RAM.
             Thread.sleep(1000)

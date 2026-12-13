@@ -36,6 +36,16 @@ pub fn list_games(conn: &Connection, query: &GameListQuery) -> StorageResult<Vec
     Ok(rows)
 }
 
+/// All game rows, including games detached when a library folder was removed.
+pub fn list_games_including_detached(conn: &Connection) -> StorageResult<Vec<Game>> {
+    let sql = format!("{GAME_SELECT} ORDER BY g.folder_id IS NULL, g.missing, g.id");
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let rows = stmt
+        .query_map([], game_from_row)?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
 /// `LIKE` pattern for a search box value: lower-cased, wildcards escaped; blank → `None`.
 fn search_pattern(search: Option<&str>) -> Option<String> {
     let trimmed = search?.trim();

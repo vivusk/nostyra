@@ -84,6 +84,33 @@ pub fn stage(root: &Path, account: &str, unit: &SyncUnit) -> io::Result<()> {
     sync_parent(&path)
 }
 
+/// Stage each cartridge sync unit, including games hidden by folder removal.
+pub fn stage_library(root: &Path, account: &str, db: &storage_db::Connection) -> io::Result<()> {
+    let games = storage_db::list_games_including_detached(db).map_err(io::Error::other)?;
+    let mut seen = std::collections::BTreeSet::new();
+    for game in games {
+        if ![
+            system_catalog::NES.id,
+            system_catalog::SNES.id,
+            system_catalog::GBA.id,
+        ]
+        .contains(&game.platform_id.as_str())
+        {
+            continue;
+        }
+        let mut target = crate::commands::game_data_target::GameDataTarget::from_game(&game);
+        target.missing = false;
+        let units =
+            crate::cloud_unit_guard::game_sync_units(root, &target).map_err(io::Error::other)?;
+        for unit in units {
+            if seen.insert(unit.key()) {
+                stage(root, account, &unit)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn mark_prepared(root: &Path) -> io::Result<()> {
     let mut journal: SwitchJournal =
         serde_json::from_slice(&fs::read(switch_file(root))?).map_err(io::Error::other)?;

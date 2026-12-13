@@ -185,28 +185,9 @@ pub fn confirm_change(
     let next = account_key(CloudProviderId::GoogleDrive.as_str(), &binding.id);
     crate::android_account_saves::begin_switch(root, &previous, &next)
         .map_err(|_| CloudError::Other("Cannot prepare account switch".into()))?;
-    let games = storage_db::list_games(&state.db(), &storage_db::GameListQuery::default())
-        .map_err(|_| CloudError::Other("Cannot list games for account switching".into()))?;
-    for game in games {
-        if ![
-            system_catalog::NES.id,
-            system_catalog::SNES.id,
-            system_catalog::GBA.id,
-        ]
-        .contains(&game.platform_id.as_str())
-        {
-            continue;
-        }
-        let mut target = crate::commands::game_data_target::GameDataTarget::from_game(&game);
-        target.missing = false;
-        let units = crate::cloud_unit_guard::game_sync_units(root, &target)
-            .map_err(|_| CloudError::Other("Cannot locate game save".into()))?;
-        for unit in units {
-            crate::android_account_saves::stage(root, &previous, &unit).map_err(|_| {
-                CloudError::Other("Cannot preserve local saves before switching account".into())
-            })?;
-        }
-    }
+    crate::android_account_saves::stage_library(root, &previous, &state.db()).map_err(|_| {
+        CloudError::Other("Cannot preserve local saves before switching account".into())
+    })?;
     crate::android_account_saves::mark_prepared(root).map_err(|_| CloudError::AuthExpired)?;
     store_selected(root, &binding)?;
     crate::android_account_saves::recover_switch(root, &next)

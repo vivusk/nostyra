@@ -1,11 +1,12 @@
 package org.nostyra.launcher
 
 import android.app.Activity
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.hardware.input.InputManager
 import android.media.AudioAttributes
 import android.media.AudioFormat
-import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Bundle
 import android.view.Gravity
@@ -20,7 +21,6 @@ import android.widget.Toast
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 
 /** A Surface and audio track owned independently of the launcher WebView. */
 class GameActivity : Activity(), SurfaceHolder.Callback {
@@ -40,7 +40,13 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private val sessionOwner: GameActivity get() = owner ?: this
     private lateinit var surface: SurfaceView
     private lateinit var pauseButton: Button
-    private val buttons = AtomicInteger()
+    private val buttons = GameControls()
+    @Volatile internal var renderedFrames = 0
+    private val inputListener = object : InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(deviceId: Int) {}
+        override fun onInputDeviceChanged(deviceId: Int) {}
+        override fun onInputDeviceRemoved(deviceId: Int) { sessionOwner.buttons.set("device:$deviceId", 0) }
+    }
     private data class Command(val action: String, val done: CountDownLatch? = null)
     private val commands = LinkedBlockingQueue<Command>()
     @Volatile private var visible = false
@@ -62,7 +68,12 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         }
         val first = LinearLayout(this).apply { gravity = Gravity.CENTER }
         val second = LinearLayout(this).apply { gravity = Gravity.CENTER }
-        for ((label, bit) in listOf("↑" to 4, "↓" to 5, "←" to 6, "→" to 7, "B" to 0, "A" to 8, "Y" to 1, "X" to 9)) addButton(first, label, bit)
+        val dpadHeight = (56 * resources.displayMetrics.density).toInt()
+        first.addView(
+            DpadView(this) { sessionOwner.buttons.set("touch:dpad", it) },
+            LinearLayout.LayoutParams(0, dpadHeight, 2f)
+        )
+        for ((label, bit) in listOf("B" to 0, "A" to 8, "Y" to 1, "X" to 9)) addButton(first, label, bit)
         for ((label, bit) in listOf("L" to 10, "R" to 11, "Select" to 2, "Start" to 3)) addButton(second, label, bit)
         val pause = Button(this).apply {
             textSize = 12f; isAllCaps = false; isSingleLine = true
@@ -81,6 +92,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         controls.addView(first); controls.addView(second)
         root.addView(controls, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
+        (getSystemService(Context.INPUT_SERVICE) as InputManager).registerInputDeviceListener(inputListener, null)
         val values = listOf("core", "rom", "system", "save", "journal").map { intent.getStringExtra(it) }
         if (values.any { it.isNullOrBlank() }) { finish(); return }
         @Suppress("UNCHECKED_CAST") val args = values as List<String>
@@ -91,8 +103,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         val button = Button(this).apply { text = label; textSize = 12f; isAllCaps = false; isSingleLine = true; setPadding(0, 0, 0, 0); setTextColor(Color.WHITE); setBackgroundColor(0x88505050.toInt()) }
         button.setOnTouchListener { _, event ->
             when (event.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_POINTER_DOWN -> sessionOwner.buttons.getAndUpdate { it or (1 shl bit) }
-                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_POINTER_UP, android.view.MotionEvent.ACTION_CANCEL -> sessionOwner.buttons.getAndUpdate { it and (1 shl bit).inv() }
+                android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_POINTER_DOWN -> sessionOwner.buttons.setBit("touch:$bit", bit, true)
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> sessionOwner.buttons.setBit("touch:$bit", bit, false)
             }; true
         }
         row.addView(button, LinearLayout.LayoutParams(0, -2, 1f))
@@ -127,7 +139,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 if (!visible || !surfaceReady || manualPaused) { GameSession.nativeAchievementIdle(); GameSession.nativeAchievementNotice()?.let { showError(it) }; if (playing) { audio.pause(); audio.flush(); playing = false }; Thread.sleep(30); continue }
                 if (!playing) { audio.play(); playing = true }
                 val started = System.nanoTime()
-                val pixels = GameSession.nativeFrame(buttons.get())
+                val pixels = GameSession.nativeFrame(buttons.buttons()).also { renderedFrames++ }
                 GameSession.nativeAchievementNotice()?.let { showError(it) }
                 val width = GameSession.nativeWidth(); val height = GameSession.nativeHeight()
                 if (width > 0 && height > 0 && pixels.size == width * height) {
@@ -178,12 +190,14 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         val session = owner
         if (session == null) { super.onPause(); return }
         session.visible = false
+        session.buttons.clear()
         val done = CountDownLatch(1)
         session.commands.offer(Command("pause", done))
         done.await(2, TimeUnit.SECONDS)
         super.onPause()
     }
     override fun onDestroy() {
+        (getSystemService(Context.INPUT_SERVICE) as InputManager).unregisterInputDeviceListener(inputListener)
         if (currentActivity === this) currentActivity = null
         super.onDestroy()
     }
@@ -204,7 +218,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     }
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val bit = when (event.keyCode) { KeyEvent.KEYCODE_DPAD_UP -> 4; KeyEvent.KEYCODE_DPAD_DOWN -> 5; KeyEvent.KEYCODE_DPAD_LEFT -> 6; KeyEvent.KEYCODE_DPAD_RIGHT -> 7; KeyEvent.KEYCODE_BUTTON_A -> 0; KeyEvent.KEYCODE_BUTTON_B -> 8; KeyEvent.KEYCODE_BUTTON_X -> 1; KeyEvent.KEYCODE_BUTTON_Y -> 9; KeyEvent.KEYCODE_BUTTON_SELECT -> 2; KeyEvent.KEYCODE_BUTTON_START -> 3; KeyEvent.KEYCODE_BUTTON_L1 -> 10; KeyEvent.KEYCODE_BUTTON_R1 -> 11; else -> return super.dispatchKeyEvent(event) }
-        if (event.action == KeyEvent.ACTION_DOWN) sessionOwner.buttons.getAndUpdate { it or (1 shl bit) } else if (event.action == KeyEvent.ACTION_UP) sessionOwner.buttons.getAndUpdate { it and (1 shl bit).inv() }
+        if (event.action == KeyEvent.ACTION_DOWN) sessionOwner.buttons.setBit("device:${event.deviceId}", bit, true) else if (event.action == KeyEvent.ACTION_UP) sessionOwner.buttons.setBit("device:${event.deviceId}", bit, false)
         return true
     }
 }

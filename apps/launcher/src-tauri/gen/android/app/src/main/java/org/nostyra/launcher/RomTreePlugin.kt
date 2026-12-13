@@ -2,6 +2,7 @@ package org.nostyra.launcher
 
 import android.app.Activity
 import android.content.Intent
+import android.database.Cursor
 import android.net.Uri
 import android.provider.DocumentsContract
 import app.tauri.annotation.InvokeArg
@@ -33,6 +34,14 @@ class RomTreePlugin(private val activity: Activity) : Plugin(activity) {
     companion object {
         fun clearStaging(cacheDir: File) {
             File(cacheDir, "rom-staging").listFiles()?.forEach { it.delete() }
+        }
+
+        internal fun requireCompleteListing(cursor: Cursor) {
+            val extras = cursor.extras
+            check(
+                !extras.containsKey(DocumentsContract.EXTRA_ERROR) &&
+                    !extras.getBoolean(DocumentsContract.EXTRA_LOADING, false)
+            ) { "Folder provider returned an incomplete listing" }
         }
     }
     @Command
@@ -120,7 +129,7 @@ class RomTreePlugin(private val activity: Activity) : Plugin(activity) {
                 val cursor = activity.contentResolver.query(children, projection, null, null, null)
                     ?: throw IllegalStateException("Folder provider returned no listing")
                 cursor.use {
-                    if (it.extras.getBoolean(DocumentsContract.EXTRA_LOADING, false)) throw IllegalStateException("Folder listing is incomplete")
+                    requireCompleteListing(it)
                     while (it.moveToNext()) {
                         val id = it.getString(0) ?: throw IllegalStateException("Missing document ID")
                         val name = it.getString(1) ?: throw IllegalStateException("Missing document name")
@@ -132,7 +141,7 @@ class RomTreePlugin(private val activity: Activity) : Plugin(activity) {
                                 .put("name", name))
                         }
                     }
-                    if (it.extras.getBoolean(DocumentsContract.EXTRA_LOADING, false)) throw IllegalStateException("Folder listing is incomplete")
+                    requireCompleteListing(it)
                 }
             }
             invoke.resolve(JSObject().put("files", JSArray.from(result.toTypedArray())))

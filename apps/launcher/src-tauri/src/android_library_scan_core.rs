@@ -199,6 +199,46 @@ mod tests {
         scan(provider, db, folders, catalogs, &AtomicBool::new(false), 0).unwrap()
     }
     #[test]
+    fn detached_game_save_survives_account_switch_and_readd() {
+        let (db, folders, catalogs) = setup();
+        let mut provider = FakeProvider::default();
+        provider
+            .folders
+            .insert("content://a".into(), Ok(vec![document("old", "game.nes")]));
+        provider.files.insert("old".into(), Ok(nes()));
+        run(&provider, &db, &folders, &catalogs);
+        let game = games(&db).remove(0);
+        let root = tempfile::tempdir().unwrap();
+        let target = crate::commands::game_data_target::GameDataTarget::from_game(&game);
+        let unit = crate::cloud_unit_guard::game_sync_units(root.path(), &target)
+            .unwrap()
+            .remove(0);
+        std::fs::create_dir_all(unit.local_dir()).unwrap();
+        std::fs::write(unit.local_dir().join("save.srm"), b"pending-a").unwrap();
+        storage_db::remove_library_folder(&mut db.lock().unwrap(), folders[0].id).unwrap();
+        assert!(games(&db).is_empty());
+        crate::android_account_saves::begin_switch(root.path(), "a", "b").unwrap();
+        crate::android_account_saves::stage_library(root.path(), "a", &db.lock().unwrap()).unwrap();
+        crate::android_account_saves::mark_prepared(root.path()).unwrap();
+        crate::android_account_saves::recover_switch(root.path(), "b").unwrap();
+        std::fs::write(unit.local_dir().join("save.srm"), b"progress-b").unwrap();
+        let readded =
+            storage_db::add_library_folder(&db.lock().unwrap(), "content://a", 1).unwrap();
+        run(&provider, &db, &[readded], &catalogs);
+        let readded_game = games(&db).remove(0);
+        let readded_target =
+            crate::commands::game_data_target::GameDataTarget::from_game(&readded_game);
+        let readded_unit = crate::cloud_unit_guard::game_sync_units(root.path(), &readded_target)
+            .unwrap()
+            .remove(0);
+        assert_eq!(readded_unit.key(), unit.key());
+        assert!(crate::android_account_saves::restore(root.path(), "a", &readded_unit).unwrap());
+        assert_eq!(
+            std::fs::read(readded_unit.local_dir().join("save.srm")).unwrap(),
+            b"pending-a"
+        );
+    }
+    #[test]
     fn failed_file_and_folder_do_not_block_other_files_or_delete_rows() {
         let (db, folders, catalogs) = setup();
         let mut p = FakeProvider::default();

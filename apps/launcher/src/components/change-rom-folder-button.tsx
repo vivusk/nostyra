@@ -15,9 +15,15 @@ export function ChangeRomFolderButton({ current }: { current: LibraryFolder[] })
   const { showError } = useErrorToast();
   const [busy, setBusy] = useState(false);
   const change = async () => {
-    const ref = setup?.android
-      ? await invoke<string | null>("pick_android_rom_tree")
-      : await open({ directory: true, multiple: false, title: "Choose a ROM folder" });
+    let ref: string | string[] | null;
+    try {
+      ref = setup?.android
+        ? await invoke<string | null>("pick_android_rom_tree")
+        : await open({ directory: true, multiple: false, title: "Choose a ROM folder" });
+    } catch (error) {
+      showError("Cannot open ROM folder picker", errorMessage(error));
+      return;
+    }
     if (typeof ref !== "string") return;
     setBusy(true);
     try {
