@@ -1,4 +1,4 @@
-Android ARM64 libretro cores built 2026-12-12 using Android NDK 28.2.13676358.
+Android ARM64 libretro cores built 2026-12-12 and 2026-12-14 using Android NDK 28.2.13676358.
 The zipped binary checksums are in app/build.gradle.kts; ELF SHA-256 and source:
 
 mGBA: https://github.com/libretro/mgba/tree/0756cfb071bf1031b60777cfa02efa360a015c32
@@ -18,3 +18,25 @@ Mesen and Snes9x were built from their respective Libretro/jni or libretro/jni
 Android.mk and Application.mk using ndk-build, APP_ABI=arm64-v8a,
 APP_PLATFORM=android-29 and APP_SUPPORT_FLEXIBLE_PAGE_SIZES=true. Each core's
 LICENSE-*.txt is included alongside this notice. Corresponding source is linked above.
+
+Genesis Plus GX: https://github.com/libretro/Genesis-Plus-GX/tree/51348f65738b0c75f4b8b4488fbc67645e3769af
+Binary SHA-256 5b8b7d839d7b671867d2d7167837a097cb9c58fd1d592605b08b0d88c9adec92
+Genesis Plus GX has a non-commercial license.
+
+Stella: https://github.com/libretro/stella/tree/ba52c43b9eda950eb0c0eec69cda9b17dee8c39b
+Binary SHA-256 378f28eea120c5610b792edf1e3b90324dc20e809ed9bd0260936c1c47ca0c67
+
+ProSystem: https://github.com/libretro/prosystem-libretro/tree/8a88014287c7a01cd568067e5a557d0a2b2a051f
+Binary SHA-256 e3323476d9315a22a78078a0e63a81c477c89918657a227c5dbcd9eb5f935ec8
+
+Handy: https://github.com/libretro/libretro-handy/tree/bc55d462f0b2d6b073ea93dc552ebd73cec60fd1
+Binary SHA-256 670ed92eba4e271f2a292d3c479c65c888a62f0cdf27ace31cb0fc9d904ce9e7
+
+These four cores use the same ndk-build settings above. Their Android makefiles
+are in libretro/jni (Genesis Plus GX), src/os/libretro/jni (Stella), and jni
+(ProSystem and Handy). NDK_PROJECT_PATH is the respective source checkout root.
+
+PCSX ReARMed: https://github.com/libretro/pcsx_rearmed/tree/e18c57469424764a191275868fa292da5899cb42
+Binary SHA-256 5c30cc728c0ba827215d5046ff9251349acae43230819e270cff1fd4411ff4a1
+Built with the same ndk-build settings, using jni/Android.mk and jni/Application.mk,
+with USE_ASYNC_CDROM=0, USE_ASYNC_GPU=0, USE_ASYNC_SPU=0 and NDRC_THREAD=0.

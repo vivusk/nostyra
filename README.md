@@ -27,10 +27,11 @@ See [docs/project-overview-pdr.md](docs/project-overview-pdr.md) and
 portable ZIP and a signed, notarized macOS universal DMG. See the
 [release notes](docs/release-notes-v0.6.4.md) and [Install (Windows portable)](#install-windows-portable).
 
-An Android ARM64 beta is in development for NES, SNES and GBA, with a local Library,
-touch and gamepad controls, RetroAchievements softcore and Google Drive in-game save
-sync. Drive sync with desktop and physical-device compatibility are still being
-verified. See [Android build and sync instructions](docs/deployment-guide.md#android-development-build).
+The Android ARM64 beta plays NES, SNES, Game Boy, Game Boy Color, Game Boy Advance,
+Mega Drive / Genesis, Master System, Game Gear, SG-1000, Atari 2600, Atari 7800,
+Atari Lynx and PlayStation. It has a local Library, touch and gamepad controls, local save states,
+and RetroAchievements softcore. Google Drive sync covers in-game saves for NES,
+SNES and Game Boy Advance. See [Android build and sync instructions](docs/deployment-guide.md#android-development-build).
 
 ## Install (Windows portable)
 
@@ -56,13 +57,14 @@ over your Nostyra folder; your games, saves and settings are kept. The check is 
 most once a day, with the user agent `Nostyra/<version>` and nothing else (see [Privacy](#privacy));
 `NOSTYRA_OFFLINE=1` turns it off.
 
-**Cloud saves** (desktop, Experimental). **Settings → Cloud saves** syncs each game's save folder across your PCs
-through **Google Drive** (sign in in your browser; Nostyra only sees the files it creates, in a visible **Nostyra**
-folder) or a **Local folder** that your OneDrive / Dropbox desktop app (or a network share) already syncs (Nostyra
-keeps its copy in `<folder>/nostyra-cloud/`). Saves download before a game starts and upload after you quit,
-plus a background pass at start (**Sync when Nostyra starts**) and **Sync now**; a slow or missing folder never holds a
-game more than ~15 s. **Also sync save states** (default on) adds slots and the resume point; PS2 memory cards sync
-with any PS2 game; per-game settings and files over 256 MiB do not sync. A save changed on both PCs opens a dialog
+**Cloud saves** (desktop, Experimental). **Settings → Cloud saves** syncs NES, SNES and GBA saves through
+**Google Drive** (sign in in your browser; Nostyra only sees the files it creates, in a visible **Nostyra**
+folder). **Local folder** sync supports all systems through a folder your OneDrive / Dropbox desktop app
+(or a network share) already syncs (Nostyra keeps its copy in `<folder>/nostyra-cloud/`).
+Saves download before a game starts and upload after you quit, plus a background pass at start
+(**Sync when Nostyra starts**) and **Sync now**; a slow or missing folder never holds a game more than ~15 s.
+**Also sync save states** (default on) adds slots and the resume point; PS2 memory cards sync with any PS2 game
+through Local folder; per-game settings and files over 256 MiB do not sync. A save changed on both PCs opens a dialog
 (**This PC** / **Cloud** / **Play without syncing**); the other copy goes to `<data folder>/cloud/backups/` (last 5 per
 game). OneDrive / Dropbox sign-in is in the picker but not available yet. Builds from source get Google Drive only
 when `NOSTYRA_GOOGLE_CLIENT_ID` / `NOSTYRA_GOOGLE_CLIENT_SECRET` (a Google "Desktop app" OAuth client) are set at build
@@ -281,8 +283,8 @@ the Redump PlayStation, PlayStation 2, Dreamcast, PlayStation Portable, GameCube
 bundled unmodified in `third-party/libretro-database/`; developer, publisher, genre,
 year and player counts come from the same project's `metadat` files (CC-BY-SA-4.0; the
 PlayStation file has its long `description` lines removed).
-Emulator cores are never bundled: each one is downloaded from the libretro buildbot on
-first use. Snes9x and Genesis Plus GX carry **non-commercial** licences, so Nostyra must
+Desktop builds download emulator cores from the libretro buildbot on first use.
+The Android beta APK includes its ARM64 cartridge cores. Snes9x and Genesis Plus GX carry **non-commercial** licences, so Nostyra must
 not be sold with them; Mupen64Plus-Next (Nintendo 64), Flycast (Dreamcast) and PPSSPP (PSP) are
 GPL-2.0-or-later; melonDS DS (Nintendo DS) is GPL-3.0-or-later; Dolphin (GameCube, Wii) is GPL-2.0-or-later;
 Stella (Atari 2600) is GPL-2.0-or-later, ProSystem (Atari 7800) GPL-2.0 and Handy (Atari Lynx) zlib;
@@ -802,8 +804,8 @@ Played by **PCSX ReARMed** (offered for download on the first Play, or Settings 
 
 ### Sega (Mega Drive, Master System, Game Gear, SG-1000)
 
-Played by **Genesis Plus GX** (offered for download on the first Play, or Settings → Emulator cores;
-non-commercial licence, never bundled). No BIOS is needed.
+Played by **Genesis Plus GX** (non-commercial licence). The desktop app offers it
+on the first Play or in Settings → Emulator cores. The Android beta includes it. No BIOS is needed.
 
 - **Game files**: Mega Drive / Genesis `.md` (No-Intro), `.gen`, `.smd` (copier dumps) and `.bin`;
   Master System `.sms`, Game Gear `.gg`, SG-1000 `.sg`. Keep the 8-bit extensions: the core picks the
@@ -1038,8 +1040,8 @@ before each start, as for the PSP. No BIOS / IPL is needed: Dolphin boots discs 
 ### Atari 2600, 7800 and Lynx
 
 Played by **Stella** (Atari 2600, GPL-2.0-or-later), **ProSystem** (Atari 7800, GPL-2.0) and **Handy** (Atari
-Lynx, zlib); each is offered for download on the first Play (or Settings → Emulator cores;
-`scripts/fetch-{stella,prosystem,handy}-core.*` for development) and never bundled. No BIOS is needed: ProSystem
+Lynx, zlib). The desktop app offers them on the first Play or in Settings → Emulator cores
+(`scripts/fetch-{stella,prosystem,handy}-core.*` for development). The Android beta includes them. No BIOS is needed: ProSystem
 starts cartridges directly and Handy has a built-in boot. A `7800 BIOS (U).rom` / `7800 BIOS (E).rom` or
 `lynxboot.img` you put in `<data>/system/` yourself is used by the core; Nostyra does not check or manage these
 files.

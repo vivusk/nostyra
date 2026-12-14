@@ -304,7 +304,7 @@ struct TokenReply {
 pub fn init<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri::plugin::Builder::new("drive-auth")
         .setup(|app, api| {
-            let handle = api.register_android_plugin("org.nostyra.launcher", "DriveAuthPlugin")?;
+            let handle = api.register_android_plugin("com.nostyra.launcher", "DriveAuthPlugin")?;
             app.manage(DriveAuth(handle));
             Ok(())
         })

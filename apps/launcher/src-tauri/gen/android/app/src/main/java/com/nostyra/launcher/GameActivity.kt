@@ -1,0 +1,305 @@
+package com.nostyra.launcher
+
+import android.app.Activity
+import android.content.Context
+import android.content.res.Configuration
+import android.hardware.input.InputManager
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import android.os.Bundle
+import android.view.KeyEvent
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.widget.Toast
+import androidx.core.view.WindowCompat
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+
+/** A Surface and audio track owned independently of the launcher WebView. */
+class GameActivity : Activity(), SurfaceHolder.Callback {
+    companion object {
+        // The worker and its native core outlive Activity recreation in this process.
+        @Volatile private var owner: GameActivity? = null
+        @Volatile private var currentActivity: GameActivity? = null
+
+        fun restoreDetachedSession(activity: Activity) {
+            val session = owner ?: return
+            if (!activity.hasWindowFocus() || currentActivity?.hasWindowFocus() == true) return
+            val intent = android.content.Intent(activity, GameActivity::class.java)
+            session.intent.extras?.let { intent.putExtras(it) }
+            activity.startActivity(intent)
+        }
+    }
+    private val sessionOwner: GameActivity get() = owner ?: this
+    private lateinit var surface: SurfaceView
+    private lateinit var screen: GameScreenLayout
+    private val buttons = GameControls()
+    @Volatile internal var renderedFrames = 0
+    private val inputListener = object : InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(deviceId: Int) {}
+        override fun onInputDeviceChanged(deviceId: Int) {}
+        override fun onInputDeviceRemoved(deviceId: Int) { sessionOwner.buttons.set("device:$deviceId", 0) }
+    }
+    private enum class Action { FLUSH, EXIT, LOAD_STATE, SAVE_STATE }
+    private data class Command(val action: Action, val slot: Int = 1, val done: CountDownLatch? = null)
+    private val commands = LinkedBlockingQueue<Command>()
+    @Volatile private var visible = false
+    @Volatile private var surfaceReady = false
+    @Volatile private var saveBlocked = false
+    internal val waitingForSaveRetry: Boolean get() = sessionOwner.saveBlocked
+    private val states = GameStates()
+    private val speed = GameSpeed()
+    @Volatile private var landscape = false
+    private var worker: Thread? = null
+    private val playStation get() = intent.getStringExtra("core")?.endsWith("/libnostyra_pcsx-rearmed.so") == true
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val firstActivity = owner == null
+        if (firstActivity) owner = this
+        currentActivity = this
+        surface = SurfaceView(this).also { it.holder.addCallback(this) }
+        screen = GameScreenLayout(
+            context = this,
+            surface = surface,
+            setTouch = { source, mask -> sessionOwner.buttons.set("touch:$source", mask) },
+            exitGame = { sessionOwner.commands.offer(Command(Action.EXIT)) },
+            loadState = { queueState(Action.LOAD_STATE) },
+            pickState = {
+                val session = sessionOwner
+                session.buttons.clearTouch()
+                setSpeedHold(false)
+                session.states.pick(this, screen::showSlot)
+            },
+            saveState = { queueState(Action.SAVE_STATE) },
+            pickSpeed = {
+                sessionOwner.buttons.clearTouch()
+                setSpeedHold(false)
+                sessionOwner.speed.pick(this, ::showSpeed)
+            },
+            holdSpeed = ::setSpeedHold,
+            extraShoulders = playStation,
+        )
+        screen.showSlot(sessionOwner.states.selected)
+        showSpeed()
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        setContentView(screen)
+        updateOrientation(resources.configuration)
+        (getSystemService(Context.INPUT_SERVICE) as InputManager).registerInputDeviceListener(inputListener, null)
+        val values = listOf("core", "rom", "system", "save", "journal", "states").map { intent.getStringExtra(it) }
+        if (values.any { it.isNullOrBlank() }) { finish(); return }
+        @Suppress("UNCHECKED_CAST") val args = values as List<String>
+        if (firstActivity) {
+            intent.getStringExtra("patchNotice")?.let { showError(it) }
+            worker = Thread({ runGame(args) }, "nostyra-emulation").also { it.start() }
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        updateOrientation(newConfig)
+    }
+
+    private fun updateOrientation(config: Configuration) {
+        val wide = config.orientation == Configuration.ORIENTATION_LANDSCAPE
+        sessionOwner.landscape = wide
+        if (screen.showPortrait(!wide)) {
+            sessionOwner.buttons.clearTouch()
+            setSpeedHold(false)
+        }
+        screen.showFullscreen(window, wide)
+    }
+
+    private fun setSpeedHold(held: Boolean) {
+        sessionOwner.speed.setHeld(held)
+        showSpeed()
+    }
+
+    private fun showSpeed() {
+        val speed = sessionOwner.speed
+        screen.showSpeed(speed.current, speed.holding)
+    }
+
+    private fun queueState(action: Action) {
+        val session = sessionOwner
+        session.commands.offer(Command(action, session.states.selected))
+    }
+
+    private fun runGame(args: List<String>) {
+        var audio: AudioTrack? = null
+        var opened = false
+        val presenter = GameFramePresenter()
+        val frameClock = GameFrameClock()
+        val displayAspect = if (playStation) 4f / 3f else null
+        try {
+            GameSession.nativeOpen(args[0], args[1], args[2], args[3], args[4], args[5])
+            opened = true
+            states.refresh()
+            if (GameSession.nativeRecovered()) showError("An interrupted save was restored.")
+            val sampleRate = GameSession.nativeRate().toInt().coerceIn(8000, 192000)
+            val size = AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(sampleRate / 5 * 4)
+            audio = AudioTrack.Builder().setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()).setAudioFormat(AudioFormat.Builder().setSampleRate(sampleRate).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build()).setTransferMode(AudioTrack.MODE_STREAM).setBufferSizeInBytes(size).build()
+            var playing = false
+            var lastFlush = System.nanoTime()
+            var lastPicture = lastFlush - 16_000_000L
+            while (true) {
+                val command = commands.poll()
+                if (command != null) {
+                    if (playing && command.action != Action.SAVE_STATE) {
+                        audio.pause()
+                        audio.flush()
+                        playing = false
+                    }
+                    when (command.action) {
+                        Action.LOAD_STATE, Action.SAVE_STATE -> {
+                            if (command.action == Action.LOAD_STATE) presenter.discard()
+                            showError(states.perform(command.slot, load = command.action == Action.LOAD_STATE))
+                        }
+                        Action.FLUSH, Action.EXIT -> if (flushCartridge(command) && command.action == Action.EXIT) break
+                    }
+                }
+                if (!visible || !surfaceReady || saveBlocked || states.picking || speed.picking) {
+                    frameClock.reset()
+                    presenter.discard()
+                    GameSession.nativeAchievementIdle()
+                    GameSession.nativeAchievementNotice()?.let { showError(it) }
+                    if (playing) { audio.pause(); audio.flush(); playing = false }
+                    Thread.sleep(30)
+                    continue
+                }
+                val rate = speed.current
+                val normalAudio = rate == PlaybackSpeed.NORMAL
+                if (normalAudio && !playing) {
+                    audio.play()
+                    playing = true
+                } else if (!normalAudio && playing) {
+                    audio.pause()
+                    audio.flush()
+                    playing = false
+                }
+                val started = System.nanoTime()
+                // The core can run faster than SurfaceView can present pictures.
+                val video = normalAudio || started - lastPicture >= 16_000_000L
+                val pixels = GameSession.nativeFrame(buttons.buttons(), video, normalAudio)
+                renderedFrames++
+                GameSession.nativeAchievementNotice()?.let { showError(it) }
+                if (pixels != null) {
+                    val width = GameSession.nativeWidth()
+                    val height = GameSession.nativeHeight()
+                    presenter.submit(
+                        surface.holder, pixels, width, height, fillHeight = landscape,
+                        displayAspect = displayAspect,
+                    )
+                    lastPicture = started
+                }
+                if (normalAudio) {
+                    val samples = GameSession.nativeAudio()
+                    if (samples.isNotEmpty()) audio.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
+                }
+                if (System.nanoTime() - lastFlush >= TimeUnit.SECONDS.toNanos(5)) {
+                    try { GameSession.nativeFlush() } catch (error: Exception) { showError("Could not save: ${error.message}") }
+                    lastFlush = System.nanoTime()
+                }
+                val interval = if (rate == PlaybackSpeed.UNLIMITED) 0L else rate.frameIntervalNanos(GameSession.nativeFps())
+                val remaining = frameClock.waitNanos(started, System.nanoTime(), interval)
+                if (remaining > 0) TimeUnit.NANOSECONDS.sleep(remaining)
+            }
+        } catch (error: Exception) { showError(error.message ?: "Could not start game") }
+        finally {
+            presenter.close()
+            audio?.release()
+            // Keep the core and its dirty memory alive until a failed write can be retried.
+            if (opened) {
+                var saved = false
+                while (!saved) {
+                    try { GameSession.nativeFlush(); saved = true }
+                    catch (error: Exception) {
+                        showError("Could not save: ${error.message}. Tap Exit to retry.")
+                        saveBlocked = true
+                        commands.take().done?.countDown()
+                    }
+                }
+            }
+            GameSession.nativeClose()
+            val activity = currentActivity
+            owner = null
+            activity?.runOnUiThread { activity.finish() }
+        }
+    }
+
+    private fun flushCartridge(command: Command): Boolean {
+        try {
+            GameSession.nativeFlush()
+            saveBlocked = false
+            return true
+        } catch (error: Exception) {
+            saveBlocked = true
+            showError("Could not save: ${error.message}. Tap Exit to retry.")
+            return false
+        } finally {
+            command.done?.countDown()
+        }
+    }
+
+    private fun showError(message: String) {
+        val activity = currentActivity ?: return
+        activity.runOnUiThread { Toast.makeText(activity, message, Toast.LENGTH_LONG).show() }
+    }
+    override fun onResume() { super.onResume(); sessionOwner.visible = true }
+    override fun onPause() {
+        val session = owner
+        if (session == null) { super.onPause(); return }
+        session.visible = false
+        session.buttons.clear()
+        setSpeedHold(false)
+        val done = CountDownLatch(1)
+        session.commands.offer(Command(Action.FLUSH, done = done))
+        done.await(2, TimeUnit.SECONDS)
+        super.onPause()
+    }
+    override fun onDestroy() {
+        sessionOwner.states.dismissPicker(this)
+        sessionOwner.speed.dismissPicker(this)
+        (getSystemService(Context.INPUT_SERVICE) as InputManager).unregisterInputDeviceListener(inputListener)
+        if (currentActivity === this) currentActivity = null
+        super.onDestroy()
+    }
+    override fun onBackPressed() { sessionOwner.commands.offer(Command(Action.EXIT)) }
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        val session = sessionOwner
+        session.surface = surface
+        session.surfaceReady = true
+    }
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        val session = sessionOwner
+        session.surface = surface
+        session.surfaceReady = true
+    }
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+        val session = sessionOwner
+        if (session.surface.holder === holder) session.surfaceReady = false
+    }
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val bit = when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP -> 4
+            KeyEvent.KEYCODE_DPAD_DOWN -> 5
+            KeyEvent.KEYCODE_DPAD_LEFT -> 6
+            KeyEvent.KEYCODE_DPAD_RIGHT -> 7
+            KeyEvent.KEYCODE_BUTTON_A -> 0
+            KeyEvent.KEYCODE_BUTTON_B -> 8
+            KeyEvent.KEYCODE_BUTTON_X -> 1
+            KeyEvent.KEYCODE_BUTTON_Y -> 9
+            KeyEvent.KEYCODE_BUTTON_SELECT -> 2
+            KeyEvent.KEYCODE_BUTTON_START -> 3
+            KeyEvent.KEYCODE_BUTTON_L1 -> 10
+            KeyEvent.KEYCODE_BUTTON_R1 -> 11
+            KeyEvent.KEYCODE_BUTTON_L2 -> 12
+            KeyEvent.KEYCODE_BUTTON_R2 -> 13
+            else -> return super.dispatchKeyEvent(event)
+        }
+        if (event.action == KeyEvent.ACTION_DOWN) sessionOwner.buttons.setBit("device:${event.deviceId}", bit, true) else if (event.action == KeyEvent.ACTION_UP) sessionOwner.buttons.setBit("device:${event.deviceId}", bit, false)
+        return true
+    }
+}

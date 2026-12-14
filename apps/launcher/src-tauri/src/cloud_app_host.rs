@@ -5,6 +5,7 @@
 use std::path::Path;
 
 use cloud_sync::{Choice, SyncOptions};
+use config_layers::{CloudConfig, CloudProviderId};
 use storage_db::GameListQuery;
 use tauri::{AppHandle, Manager};
 
@@ -15,7 +16,7 @@ use crate::cloud_game_result::SyncGameResult;
 use crate::cloud_game_sync::{CloudCtx, CloudHost};
 use crate::cloud_library_pass::{PassGame, PassRequest};
 use crate::cloud_provider_factory::{
-    cloud_config, current_account, sync_scope, AccountState, CloudAccount,
+    cloud_config, current_account, sync_scope, syncs_system, AccountState, CloudAccount,
 };
 use crate::cloud_sync_jobs::{spawn_game_job, spawn_pass, GameSyncRequest};
 use crate::cloud_sync_state::{CloudSyncState, JobKind};
@@ -50,17 +51,12 @@ impl CloudHost for AppHandle {
 }
 
 /// The signed-in account, or the `Skipped` reason the UI shows.
-pub fn ready_account(state: &AppState) -> Result<CloudAccount, SyncGameResult> {
-    ready_account_in(&state.paths.data_root, &state.cloud)
-}
-
-/// [`ready_account`] without the app state (tests).
-pub fn ready_account_in(
+fn ready_account(
     data_root: &Path,
     cloud: &CloudSyncState,
+    config: &CloudConfig,
 ) -> Result<CloudAccount, SyncGameResult> {
-    let config = cloud_config(data_root);
-    let reason = match current_account(data_root, cloud, &config) {
+    let reason = match current_account(data_root, cloud, config) {
         AccountState::Ready(account) => return Ok(account),
         AccountState::Off => "signed out",
         AccountState::NeedsSignIn(reason) => reason,
@@ -94,12 +90,16 @@ pub fn request_for(
     target: &GameDataTarget,
     options: SyncOptions,
 ) -> Result<GameSyncRequest, SyncGameResult> {
-    let account = ready_account_in(data_root, cloud)?;
+    let config = cloud_config(data_root);
+    if !syncs_system(config.provider, &target.system) {
+        return Err(skipped("This system is unavailable for Google Drive sync."));
+    }
+    let account = ready_account(data_root, cloud, &config)?;
     let units = game_sync_units(data_root, target).map_err(skipped)?;
     Ok(GameSyncRequest {
         game_id,
         account,
-        scope: sync_scope(&cloud_config(data_root)),
+        scope: sync_scope(&config),
         units,
         options,
     })
@@ -111,8 +111,12 @@ fn skipped(reason: &str) -> SyncGameResult {
     }
 }
 
-/// Every library game with sync units (`ids` = only these).
-pub fn library_games(state: &AppState, ids: Option<&[i64]>) -> Vec<PassGame> {
+/// Library games eligible for this provider (`ids` = only these).
+fn library_games(
+    state: &AppState,
+    provider: CloudProviderId,
+    ids: Option<&[i64]>,
+) -> Vec<PassGame> {
     let games = match storage_db::list_games(&state.db(), &GameListQuery::default()) {
         Ok(games) => games,
         Err(err) => {
@@ -122,6 +126,7 @@ pub fn library_games(state: &AppState, ids: Option<&[i64]>) -> Vec<PassGame> {
     };
     games
         .iter()
+        .filter(|game| syncs_system(provider, &game.platform_id))
         .filter(|game| ids.is_none_or(|ids| ids.contains(&game.id)))
         .filter_map(|game| {
             let target = GameDataTarget::from_game(game);
@@ -154,17 +159,18 @@ pub fn start_pass(
     choice: Option<Choice>,
 ) -> Result<(), String> {
     let state = app.state::<AppState>();
-    let account = match ready_account(&state) {
+    let config = cloud_config(&state.paths.data_root);
+    let account = match ready_account(&state.paths.data_root, &state.cloud, &config) {
         Ok(account) => account,
         Err(SyncGameResult::Skipped { reason }) => return Err(reason),
         Err(_) => return Err("cloud unavailable".to_string()),
     };
-    let scope = sync_scope(&cloud_config(&state.paths.data_root));
+    let scope = sync_scope(&config);
     let (handle, ids) = (app.clone(), games.map(<[i64]>::to_vec));
     // The library enumeration (db + a `read_dir` per game) runs on the pass thread:
     // the startup trigger calls this from the Tauri `setup` hook (cold start, F2).
     spawn_pass(app.clone(), account, scope, move || PassRequest {
-        games: library_games(&handle.state::<AppState>(), ids.as_deref()),
+        games: library_games(&handle.state::<AppState>(), config.provider, ids.as_deref()),
         choice,
         only_changed: ids.is_none() && choice.is_none(),
     });

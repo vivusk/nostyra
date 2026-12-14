@@ -18,6 +18,7 @@ pub struct Launch {
     pub request: HashRequest,
     pub root: PathBuf,
     pub content_id: String,
+    pub original_rom_hash: Option<String>,
 }
 static PENDING: Mutex<Option<Launch>> = Mutex::new(None);
 
@@ -32,6 +33,8 @@ pub struct Session {
     client: AchievementClient,
     memory: Rc<RefCell<LazyMemoryRegions>>,
     deferred: Option<HashRequest>,
+    original_rom_hash: Option<String>,
+    retrying_original_rom: bool,
     root: PathBuf,
     content_id: String,
     user: String,
@@ -63,6 +66,7 @@ impl Session {
             launch.content_id,
             transport,
         )?;
+        session.original_rom_hash = launch.original_rom_hash;
         session.identity = Some(identity);
         session.queue_replay();
         Some(session)
@@ -90,6 +94,8 @@ impl Session {
             client,
             memory,
             deferred: Some(request),
+            original_rom_hash: None,
+            retrying_original_rom: false,
             root: root,
             content_id: content_id,
             user: credentials.user,
@@ -202,9 +208,6 @@ impl Session {
         drop(journal_guard);
         let mut refresh = false;
         for completion in self.client.drain_completions() {
-            if completion.op == ClientOp::LoadGame && completion.is_ok() {
-                refresh = true;
-            }
             if completion.is_login_rejected() {
                 if let Some((app, credentials)) = &self.identity {
                     crate::commands::achievements_commands::expire_android_if_current(
@@ -214,6 +217,49 @@ impl Session {
                 }
                 self.notices
                     .push("RetroAchievements login expired. Sign in again in Settings.".into());
+                continue;
+            }
+            match (completion.op, completion.result) {
+                (ClientOp::LoadGame, achievements::RC_OK) => {
+                    if self.retrying_original_rom {
+                        self.notices.push(
+                            "RetroAchievements: using the original ROM's achievements (softcore)."
+                                .into(),
+                        );
+                    }
+                    refresh = true;
+                }
+                (ClientOp::LoadGame, achievements::RC_NO_GAME_LOADED) => {
+                    let current = self.client.game_info();
+                    if let Some(original) = self.original_rom_hash.take().filter(|hash| {
+                        current
+                            .as_ref()
+                            .is_none_or(|game| !hash.eq_ignore_ascii_case(&game.hash))
+                    }) {
+                        self.retrying_original_rom = true;
+                        tracing::info!(
+                            "patched ROM unknown to RetroAchievements; trying the original ROM"
+                        );
+                        self.client.begin_load_game(&original);
+                    } else {
+                        self.notices
+                            .push("RetroAchievements does not recognise this ROM.".into());
+                    }
+                }
+                // The login result already explains why the subsequent load cannot proceed.
+                (ClientOp::LoadGame, achievements::RC_LOGIN_REQUIRED) => {}
+                (ClientOp::LoginWithToken | ClientOp::LoadGame, achievements::RC_NO_RESPONSE) => {
+                    self.notices.push("RetroAchievements is unavailable. Play this game online to load its achievements.".into());
+                }
+                (ClientOp::LoginWithToken | ClientOp::LoadGame, result)
+                    if result != achievements::RC_OK =>
+                {
+                    tracing::warn!(op = ?completion.op, result, "RetroAchievements request failed");
+                    self.notices.push(
+                        "RetroAchievements could not load achievements for this game.".into(),
+                    );
+                }
+                _ => {}
             }
         }
         for event in self.client.drain_events() {
@@ -417,28 +463,37 @@ mod android_fixture_test {
             })
             .map_err(|e| e.to_string())
         };
-        let start = |user: Credentials| {
+        let start = |user: Credentials, request: HashRequest| {
             let transport: Arc<dyn ServerTransport> =
                 Arc::new(achievements::OfflineCacheTransport::new(fake.clone(), root));
-            Session::with_transport(
-                user,
-                request.clone(),
-                root.to_path_buf(),
-                "test".into(),
-                transport,
-            )
-            .ok_or_else(|| "cannot start achievement client".to_owned())
+            Session::with_transport(user, request, root.to_path_buf(), "test".into(), transport)
+                .ok_or_else(|| "cannot start achievement client".to_owned())
         };
         std::fs::create_dir_all(root).map_err(|e| e.to_string())?;
         // Login and game-set answers work, award is sent while offline.
         fake.respond("awardachievement", -2, "offline");
+        let mut first_request = request.clone();
+        let original_hash = if system == system_catalog::SNES.id {
+            let hash = achievements::content_hash(request.console_id, rom, None)
+                .ok_or("original ROM hash missing")?;
+            let mut patched = std::fs::read(rom).map_err(|e| e.to_string())?;
+            *patched.last_mut().ok_or("empty test ROM")? ^= 1;
+            first_request.data = Some(patched);
+            fake.answer_set_only_for(&hash);
+            Some(hash)
+        } else {
+            None
+        };
         {
             let mut core = open_core()?;
-            let mut session = start(credentials.clone())?;
+            let expect_fallback = original_hash.is_some();
+            let mut session = start(credentials.clone(), first_request)?;
+            session.original_rom_hash = original_hash;
             let mut video = NullVideoSink::default();
             let mut audio = NullAudioSink::default();
             let mut input = NullInputSource;
             let mut notices = 0;
+            let mut fallback_notice = false;
             for _ in 0..3000 {
                 core.run_frame(&mut video, &mut audio, &mut input)
                     .map_err(|e| e.to_string())?;
@@ -447,6 +502,7 @@ mod android_fixture_test {
                     if notice.starts_with("Achievement unlocked:") {
                         notices += 1;
                     }
+                    fallback_notice |= notice.contains("using the original ROM");
                 }
                 if journal.list().iter().any(|(_, entry)| entry.id == expected) {
                     break;
@@ -455,6 +511,16 @@ mod android_fixture_test {
             }
             if notices != 1 {
                 return Err(format!("expected one unlock popup, got {notices}"));
+            }
+            let set_requests = fake
+                .kinds()
+                .iter()
+                .filter(|kind| *kind == "achievementsets")
+                .count();
+            if fallback_notice != expect_fallback
+                || set_requests != 1 + usize::from(expect_fallback)
+            {
+                return Err("unexpected original ROM fallback".into());
             }
             let snapshot = achievements::load_game_snapshot(root, "test")
                 .map_err(|e| e.to_string())?
@@ -569,7 +635,7 @@ mod android_fixture_test {
         }
         {
             let mut core = open_core()?;
-            let mut session = start(credentials.clone())?;
+            let mut session = start(credentials.clone(), request)?;
             let mut video = NullVideoSink::default();
             let mut audio = NullAudioSink::default();
             let mut input = NullInputSource;
@@ -613,7 +679,7 @@ mod android_fixture_test {
     }
 
     #[no_mangle]
-    pub extern "system" fn Java_org_nostyra_launcher_AchievementTestDriver_run(
+    pub extern "system" fn Java_com_nostyra_launcher_AchievementTestDriver_run(
         mut env: JNIEnv,
         _: JClass,
         core: JString,

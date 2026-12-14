@@ -88,6 +88,7 @@ struct GameSession {
     save_dir: PathBuf,
     journal_dir: PathBuf,
     last: [Option<Vec<u8>>; 2],
+    trimmed_sram: bool,
     recovered: bool,
 }
 impl GameSession {
@@ -105,6 +106,18 @@ impl GameSession {
             .map_err(|e| e.to_string())?
             || android_save_checkpoint::needs_resave(journal);
         std::fs::create_dir_all(save).map_err(|e| e.to_string())?;
+        let core_spec = core
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .and_then(|stem| stem.strip_prefix("libnostyra_"))
+            .and_then(system_catalog::core);
+        let core_options: Vec<_> = core_spec
+            .into_iter()
+            .flat_map(|spec| spec.fixed_options)
+            .map(|&(name, value)| (name.to_owned(), value.to_owned()))
+            .collect();
+        let trimmed_sram =
+            core_spec.is_some_and(|spec| spec.id == system_catalog::GENESIS.default_core_id);
         let mut core = CoreSession::load(SessionConfig {
             core_path: core,
             rom_path: rom,
@@ -112,7 +125,7 @@ impl GameSession {
             save_dir: save,
             rom_data: None,
             staging_dir: None,
-            core_options: &[],
+            core_options: &core_options,
             hw_render: None,
             keep_library_loaded: false,
             stage_content: false,
@@ -121,7 +134,15 @@ impl GameSession {
         let mut last: [Option<Vec<u8>>; 2] = [None, None];
         if let Some(region) = core.save_ram_mut() {
             load_region(&save.join(ipc_protocol::SRAM_FILE_NAME), region)?;
-            last[0] = Some(region.to_vec());
+            let length = if trimmed_sram {
+                region
+                    .iter()
+                    .rposition(|&byte| byte != 0xff)
+                    .map_or(0, |index| index + 1)
+            } else {
+                region.len()
+            };
+            last[0] = Some(region[..length].to_vec());
         }
         if let Some(region) = core.rtc_mut() {
             load_region(&save.join(ipc_protocol::RTC_FILE_NAME), region)?;
@@ -137,14 +158,20 @@ impl GameSession {
             save_dir: save.to_owned(),
             journal_dir: journal.to_owned(),
             last,
+            trimmed_sram,
             recovered,
         })
     }
     fn flush(&mut self) -> Result<(), String> {
-        let current = [
-            self.core.save_ram_mut().map(|r| r.to_vec()),
-            self.core.rtc_mut().map(|r| r.to_vec()),
-        ];
+        let sram = self
+            .core
+            .save_ram_mut()
+            .map(|region| region.to_vec())
+            .or_else(|| {
+                // Genesis Plus GX reports zero bytes when a cartridge's SRAM is all 0xff.
+                (self.trimmed_sram && self.last[0].is_some()).then(Vec::new)
+            });
+        let current = [sram, self.core.rtc_mut().map(|region| region.to_vec())];
         if current == self.last {
             return Ok(());
         }
@@ -184,7 +211,7 @@ fn fail(env: &mut JNIEnv<'_>, error: String) {
 }
 
 #[no_mangle]
-pub extern "system" fn Java_org_nostyra_launcher_GameSession_nativeOpen(
+pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeOpen(
     mut env: JNIEnv,
     _: JClass,
     core: JString,
@@ -229,7 +256,7 @@ pub extern "system" fn Java_org_nostyra_launcher_GameSession_nativeOpen(
     }
 }
 #[no_mangle]
-pub extern "system" fn Java_org_nostyra_launcher_GameSession_nativeFrame(
+pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeFrame(
     mut env: JNIEnv,
     _: JClass,
     buttons: jint,
@@ -276,7 +303,7 @@ pub extern "system" fn Java_org_nostyra_launcher_GameSession_nativeFrame(
     })
 }
 #[no_mangle]
-pub extern "system" fn Java_org_nostyra_launcher_GameSession_nativeAchievementNotice(
+pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeAchievementNotice(
     mut env: JNIEnv,
     _: JClass,
 ) -> jni::sys::jstring {
@@ -298,7 +325,7 @@ pub extern "system" fn Java_org_nostyra_launcher_GameSession_nativeAchievementNo
 }
 
 #[no_mangle]
-pub extern "system" fn Java_org_nostyra_launcher_GameSession_nativeAchievementIdle(
+pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeAchievementIdle(
     _: JNIEnv,
     _: JClass,
 ) {
@@ -321,7 +348,7 @@ impl AudioSink for AudioProxy {
     }
 }
 #[no_mangle]
-pub extern "system" fn Java_org_nostyra_launcher_GameSession_nativeRecovered(
+pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeRecovered(
     _: JNIEnv,
     _: JClass,
 ) -> jboolean {
@@ -334,21 +361,21 @@ pub extern "system" fn Java_org_nostyra_launcher_GameSession_nativeRecovered(
     })
 }
 #[no_mangle]
-pub extern "system" fn Java_org_nostyra_launcher_GameSession_nativeWidth(
+pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeWidth(
     _: JNIEnv,
     _: JClass,
 ) -> jint {
     SESSION.with(|s| s.borrow().as_ref().map_or(0, |s| s.output.width as jint))
 }
 #[no_mangle]
-pub extern "system" fn Java_org_nostyra_launcher_GameSession_nativeHeight(
+pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeHeight(
     _: JNIEnv,
     _: JClass,
 ) -> jint {
     SESSION.with(|s| s.borrow().as_ref().map_or(0, |s| s.output.height as jint))
 }
 #[no_mangle]
-pub extern "system" fn Java_org_nostyra_launcher_GameSession_nativeFps(
+pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeFps(
     _: JNIEnv,
     _: JClass,
 ) -> jdouble {
@@ -359,7 +386,7 @@ pub extern "system" fn Java_org_nostyra_launcher_GameSession_nativeFps(
     })
 }
 #[no_mangle]
-pub extern "system" fn Java_org_nostyra_launcher_GameSession_nativeRate(
+pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeRate(
     _: JNIEnv,
     _: JClass,
 ) -> jdouble {
@@ -370,7 +397,7 @@ pub extern "system" fn Java_org_nostyra_launcher_GameSession_nativeRate(
     })
 }
 #[no_mangle]
-pub extern "system" fn Java_org_nostyra_launcher_GameSession_nativeAudio(
+pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeAudio(
     env: JNIEnv,
     _: JClass,
 ) -> jshortArray {
@@ -391,7 +418,7 @@ pub extern "system" fn Java_org_nostyra_launcher_GameSession_nativeAudio(
     })
 }
 #[no_mangle]
-pub extern "system" fn Java_org_nostyra_launcher_GameSession_nativeFlush(
+pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeFlush(
     mut env: JNIEnv,
     _: JClass,
 ) -> jboolean {
@@ -410,7 +437,7 @@ pub extern "system" fn Java_org_nostyra_launcher_GameSession_nativeFlush(
     }
 }
 #[no_mangle]
-pub extern "system" fn Java_org_nostyra_launcher_GameSession_nativeClose(_: JNIEnv, _: JClass) {
+pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeClose(_: JNIEnv, _: JClass) {
     let mut owner = SESSION_OWNER
         .lock()
         .unwrap_or_else(|error| error.into_inner());

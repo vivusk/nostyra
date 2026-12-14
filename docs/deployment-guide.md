@@ -11,10 +11,10 @@ SDK platform 37, NDK 28.2.13676358 and JDK 21. Set `ANDROID_HOME`, `NDK_HOME`,
 result from `src-tauri/gen/android/app/build/outputs/apk/universal/debug/` with
 `adb install -r` on an ARM64 device.
 
-The debug APK uses a debug signing key. A beta signing key must be stored outside
-the repository. Register its certificate SHA-1 and application ID
-`org.nostyra.launcher` as an Android OAuth client in the desktop app's Google
-Cloud project before testing the Drive integration. For a signed beta build, set
+The debug APK uses a debug signing key. Before testing Drive, register the SHA-1
+of the APK you install and application ID `com.nostyra.launcher` as an Android
+OAuth client in the desktop app's Google Cloud project. Store the beta signing
+key outside the repository. For a signed beta build, set
 `NOSTYRA_ANDROID_KEYSTORE` to the absolute path of the keystore and set
 `NOSTYRA_ANDROID_KEYSTORE_PASSWORD`, `NOSTYRA_ANDROID_KEY_ALIAS`, and
 `NOSTYRA_ANDROID_KEY_PASSWORD` in the build environment. Run
@@ -25,8 +25,28 @@ logs. The pinned core archives and their source revisions are listed in
 
 ### Playing on Android
 
-The Android beta supports NES, SNES and GBA. The phone launcher uses smaller
-artwork and text to fit more games in the Library. In portrait, the game appears
+The Android beta supports 13 systems with cores bundled in the ARM64 APK.
+
+| Core | Systems | ROM files |
+| --- | --- | --- |
+| Mesen | NES | `.nes` |
+| Snes9x | SNES | `.sfc`, `.smc` |
+| mGBA | Game Boy, Game Boy Color, Game Boy Advance | `.gb`, `.gbc`, `.gba` |
+| Genesis Plus GX | Mega Drive / Genesis, Master System, Game Gear, SG-1000 | `.md`, `.gen`, `.smd`, `.bin`, `.sms`, `.gg`, `.sg` |
+| Stella, ProSystem | Atari 2600, Atari 7800 | `.a26`, `.a78`, DAT-matched Atari `.bin` |
+| Handy | Atari Lynx | `.lnx`, `.lyx`, BS93 `.o` / `.bll` |
+| PCSX ReARMed | PlayStation | `.cue` with same-folder `.bin` tracks, single `.bin`, `.iso`, `.chd`, `.pbp` |
+
+For PlayStation games with CD audio, keep the original `.cue` and all its
+tracks together or use a single `.chd`. The app temporarily copies disc data
+into its cache for scanning and play, so allow free space for a copy of the largest
+disc. PlayStation uses a digital pad with L1/R1 and L2/R2, local memory cards
+and local save states. The core has a built-in HLE BIOS. An optional BIOS dump
+from your own console may improve game compatibility. Android supports single-disc
+launches and local saves at this stage. The integrated disc picker and multi-disc
+`.m3u` launches are available in the desktop app.
+
+Select or rescan the ROM folder in Settings. In portrait, the game appears
 above the SNES-style touch controls. In landscape, the game fills the height at
 its original aspect ratio, with a full-width control overlay at 60% opacity.
 
@@ -37,15 +57,19 @@ Use the speed button at the bottom left to choose 0.5x, 1x, 2x, 5x, 10x or
 `xxx` (unlimited). Hold the bottom-right button for unlimited speed and release
 it to return to 1x. Audio plays at 1x.
 
-Android applies sidecar ROM patches from the selected folder at launch. Keep
+Android applies cartridge ROM patches from the selected folder at launch. Keep
 the patches beside their ROM with the same base name. Android follows the same
 [patch order as desktop](../README.md#run), including numbered patches such
 as `.ips1`. Patching uses a temporary copy and keeps the original game's saves.
+RetroAchievements checks the patched ROM first. If the service does not
+recognise it and the original-ROM fallback is enabled in Settings, Android
+tries the original ROM's achievement set in softcore mode.
 
 ### Android save sync
 
-Google Drive requires Google Play services and a registered Android OAuth
-client in the same Google Cloud project as the desktop client. Android syncs
+Google Drive sync covers NES, SNES and GBA on Android and desktop. On Android,
+it requires Google Play services and a registered Android OAuth client in the
+same Google Cloud project as the desktop client. Android syncs
 in-game cartridge saves and RTC data. To switch devices, exit the game, wait
 for cloud sync to complete, and check for errors or conflicts before opening
 the game on the other device. Drive interoperability with released desktop

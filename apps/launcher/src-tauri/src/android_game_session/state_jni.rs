@@ -20,7 +20,7 @@ fn with_session(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_org_nostyra_launcher_GameSession_nativeStateSlots(
+pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeStateSlots(
     mut env: JNIEnv,
     _: JClass,
 ) -> jint {
@@ -28,7 +28,7 @@ pub extern "system" fn Java_org_nostyra_launcher_GameSession_nativeStateSlots(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_org_nostyra_launcher_GameSession_nativeState(
+pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeState(
     mut env: JNIEnv,
     _: JClass,
     slot: jint,

@@ -77,6 +77,14 @@ pub fn sync_scope(config: &CloudConfig) -> SyncScope {
     }
 }
 
+/// Google Drive sync covers the systems qualified for cross-device saves.
+pub fn syncs_system(provider: CloudProviderId, system: &str) -> bool {
+    provider != CloudProviderId::GoogleDrive
+        || system_catalog::GOOGLE_DRIVE_SYSTEMS
+            .iter()
+            .any(|spec| spec.id == system)
+}
+
 /// The account for `config`, reusing the cached provider while the config and the
 /// signed-in account did not change. A Local folder counts as signed in when it is
 /// configured and reachable; Google Drive when `account.json` + the token file exist.

@@ -12,7 +12,7 @@ use crate::app_state::AppState;
 use crate::cloud_change_detection::local_dirty;
 use crate::cloud_oauth_account_cleanup::forget_oauth_account;
 use crate::cloud_provider_factory::{
-    cloud_config, current_account, provider_name, sync_scope, AccountState,
+    cloud_config, current_account, provider_name, sync_scope, syncs_system, AccountState,
 };
 use crate::cloud_sync_state::CloudStatus;
 use crate::cloud_unit_guard::game_sync_units;
@@ -178,6 +178,10 @@ pub async fn cloud_game_status(app: AppHandle, game_id: i64) -> CommandResult<Ga
         let AccountState::Ready(account) = current_account(data_root, &state.cloud, &config) else {
             return Ok(chip("off", None));
         };
+        let target = GameDataTarget::load(&state, game_id)?;
+        if !syncs_system(config.provider, &target.system) {
+            return Ok(chip("off", None));
+        }
         let status = state.cloud.status().clone();
         if status.conflict_games.contains(&game_id) {
             return Ok(chip("conflict", None));
@@ -185,7 +189,6 @@ pub async fn cloud_game_status(app: AppHandle, game_id: i64) -> CommandResult<Ga
         if let Some(error) = status.game_errors.get(&game_id) {
             return Ok(chip("error", Some(error.clone())));
         }
-        let target = GameDataTarget::load(&state, game_id)?;
         let Ok(units) = game_sync_units(data_root, &target) else {
             return Ok(chip("off", None));
         };

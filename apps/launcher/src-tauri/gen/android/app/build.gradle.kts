@@ -31,10 +31,10 @@ require(!hasSigningConfig || signingEnvironment.values.all { it != null }) {
 android {
     compileSdk = 37
     packaging.jniLibs.useLegacyPackaging = true
-    namespace = "org.nostyra.launcher"
+    namespace = "com.nostyra.launcher"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
-        applicationId = "org.nostyra.launcher"
+        applicationId = "com.nostyra.launcher"
         minSdk = 29
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 37
@@ -112,9 +112,14 @@ apply(from = file("tauri.build.gradle.kts"))
 
 // Cores are pinned as archives so every APK is built from the same artifacts.
 val coreArchives = mapOf(
+    "genesis_plus_gx" to "1532554edb1fb54af7677cb339f26a1b496407d16ad807ac0aadc774a1bdd357",
+    "handy" to "cf7fe69cba3b5f71cf3927c8b77a2afdcf1851f18dc0b1f250f31e2a4cf9bfdc",
     "mgba" to "88fed36690195c09aea63357195988fe846386765edb69e22c0c9646775db6e8",
     "mesen" to "2eec413e34f773c779077a8519067b33ffcd928cdab9b296a674a769280e1b53",
-    "snes9x" to "a833b35a96483935db1e122d4a2dcc93af3323d6844b251824cfa8b184332f0a"
+    "pcsx-rearmed" to "3c5bce71de5e89647db89daf071e58a5c33929119c3ceb063b65b0a672477025",
+    "prosystem" to "0e8089aa874d6507b2b72bf3ca43f9e86be6a0dadc999ebe56800eb2e52eb939",
+    "snes9x" to "a833b35a96483935db1e122d4a2dcc93af3323d6844b251824cfa8b184332f0a",
+    "stella" to "89275e617420ed8f9f7a73283c99d318aaf20845dd6a62732be9bba5970a7992"
 )
 val coreOutput = layout.buildDirectory.dir("generated/nostyraCores")
 val unpackCores by tasks.registering {
@@ -148,11 +153,13 @@ val coreNotices by tasks.registering(Copy::class) {
 android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/coreNotices").get().asFile)
 tasks.named("preBuild").configure { dependsOn(coreNotices) }
 
-// Instrumentation exercises lifecycle and save retry with the existing test ROM.
+// Instrumentation exercises the packaged cores with the project's test ROMs.
 val testRomAssets by tasks.registering(Copy::class) {
-    from(layout.projectDirectory.file("../../../../../../test-assets/roms/nostyra-test.nes"))
-    from(layout.projectDirectory.file("../../../../../../test-assets/roms/nostyra-test.sfc"))
-    from(layout.projectDirectory.file("../../../../../../test-assets/roms/nostyra-test.gba"))
+    from(layout.projectDirectory.dir("../../../../../../test-assets/roms")) {
+        include(listOf("nes", "sfc", "gb", "gbc", "gba", "gen", "sms", "gg", "sg", "a26", "a78", "lnx")
+            .map { "nostyra-test.$it" })
+        include("nostyra-test-psx.cue", "nostyra-test-psx.bin")
+    }
     from(layout.projectDirectory.dir("../../../../../../test-assets/achievements")) {
         include("nes/achievementsets.json", "snes/achievementsets.json", "gba/achievementsets.json")
         include("nes/game-hash.txt", "snes/game-hash.txt", "gba/game-hash.txt")

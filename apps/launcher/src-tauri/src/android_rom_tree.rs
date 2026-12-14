@@ -15,7 +15,7 @@ struct TreeResponse {
 pub fn init<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri::plugin::Builder::new("rom-tree")
         .setup(|app, api| {
-            let plugin = api.register_android_plugin("org.nostyra.launcher", "RomTreePlugin")?;
+            let plugin = api.register_android_plugin("com.nostyra.launcher", "RomTreePlugin")?;
             app.manage(plugin);
             Ok(())
         })

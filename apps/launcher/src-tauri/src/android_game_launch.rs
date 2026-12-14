@@ -1,6 +1,7 @@
 //! Android Play entry point. The selected SAF ROM is staged and reidentified.
 use crate::{
     android_rom_files,
+    android_staged_game::{accepts_extension, StagedGame},
     app_events::{emit, SessionEndedPayload, SessionPayload, SESSION_ENDED, SESSION_STARTED},
     app_state::{lock, ActiveSession, AppState},
     cloud_unit_guard::{clear_units_for_play, session_unit_keys},
@@ -8,14 +9,11 @@ use crate::{
     commands::game_data_target::GameDataTarget,
 };
 use serde::Serialize;
-use std::{
-    path::PathBuf,
-    sync::{Mutex, OnceLock},
-};
+use std::sync::{Mutex, OnceLock};
 use tauri::{plugin::PluginHandle, AppHandle, Manager};
 
-static ACTIVE: OnceLock<Mutex<Option<(AppHandle, i64, PathBuf)>>> = OnceLock::new();
-fn active() -> &'static Mutex<Option<(AppHandle, i64, PathBuf)>> {
+static ACTIVE: OnceLock<Mutex<Option<(AppHandle, i64, StagedGame)>>> = OnceLock::new();
+fn active() -> &'static Mutex<Option<(AppHandle, i64, StagedGame)>> {
     ACTIVE.get_or_init(|| Mutex::new(None))
 }
 #[derive(Serialize)]
@@ -41,19 +39,12 @@ pub fn start(app: &AppHandle, game_id: i64) -> CommandResult<()> {
     }
     let system = system_catalog::system(&game.platform_id)
         .ok_or_else(|| CommandError::invalid("Unknown system"))?;
-    if ![
-        system_catalog::NES.id,
-        system_catalog::SNES.id,
-        system_catalog::GBA.id,
-    ]
-    .contains(&system.id)
-    {
+    if !system_catalog::plays_on_android(system.id) {
         return Err(CommandError::invalid(
             "This system is unavailable on Android.",
         ));
     }
     let core = system.default_core_id;
-    let extension = system.extensions[0];
     let target = GameDataTarget::from_game(&game);
     let mut slot = lock(&state.session);
     if slot.is_some() {
@@ -62,13 +53,27 @@ pub fn start(app: &AppHandle, game_id: i64) -> CommandResult<()> {
     let keys = session_unit_keys(&target);
     clear_units_for_play(&state.cloud, &keys);
     let plugin = app.state::<PluginHandle<tauri::Wry>>();
-    let old = android_rom_files::stage_file(plugin.inner(), &game.rom_path)
-        .map_err(|error| CommandError::new("storage", error))?;
-    let rom = old.with_extension(extension);
-    if let Err(error) = std::fs::rename(&old, &rom) {
-        let _ = std::fs::remove_file(&old);
-        return Err(CommandError::new("storage", error.to_string()));
+    let siblings = android_rom_files::list_siblings(plugin.inner(), &game.rom_path);
+    let disc = system.media == system_catalog::Media::Disc;
+    if disc && siblings.is_err() {
+        return Err(CommandError::invalid(
+            "Cannot find the disc in its ROM folder.",
+        ));
     }
+    let extension = siblings
+        .as_ref()
+        .ok()
+        .and_then(|siblings| siblings.extension(system))
+        .filter(|ext| accepts_extension(system, ext))
+        .unwrap_or(system.extensions[0]);
+    let files = siblings
+        .as_ref()
+        .map_or_else(|_| Default::default(), |files| files.files());
+    let staged = StagedGame::new(&game.rom_path, extension, &files, |uri, limit| {
+        android_rom_files::stage_file_up_to(plugin.inner(), uri, limit)
+    })
+    .map_err(|error| CommandError::new("storage", error))?;
+    let rom = staged.rom.clone();
     let result = (|| {
         let sha = game_library::game_content_sha1(&rom, system).map_err(CommandError::invalid)?;
         if !sha.eq_ignore_ascii_case(&game.sha1) {
@@ -81,7 +86,14 @@ pub fn start(app: &AppHandle, game_id: i64) -> CommandResult<()> {
             .ok_or_else(|| CommandError::invalid("No game save folder"))?;
         let owner = crate::android_drive_auth::owner_key(&state.paths.data_root)
             .map_err(|error| CommandError::new("storage", error.to_string()))?;
-        if let Some(owner) = owner.as_deref() {
+        let save = if disc || system.id == system_catalog::LYNX.id {
+            // Disc memory cards and Handy's direct EEPROM file are local to this account.
+            save.join("android-accounts")
+                .join(owner.as_deref().unwrap_or("local"))
+        } else {
+            save
+        };
+        if let Some(owner) = owner.as_deref().filter(|_| !disc) {
             let units = crate::cloud_unit_guard::game_sync_units(&state.paths.data_root, &target)
                 .map_err(CommandError::invalid)?;
             for unit in units {
@@ -91,12 +103,15 @@ pub fn start(app: &AppHandle, game_id: i64) -> CommandResult<()> {
                     })?;
             }
         }
-        let journal = state
+        let mut journal = state
             .paths
             .data_root
             .join("android-checkpoints")
             .join(&game.platform_id)
             .join(&game.sha1);
+        if disc {
+            journal.push(owner.as_deref().unwrap_or("local"));
+        }
         let states = state
             .paths
             .data_root
@@ -104,30 +119,39 @@ pub fn start(app: &AppHandle, game_id: i64) -> CommandResult<()> {
             .join(owner.as_deref().unwrap_or("local"))
             .join(&game.platform_id)
             .join(&game.sha1);
-        let patch_notice = android_rom_files::apply_patches(plugin.inner(), &game.rom_path, &rom);
         let (config, _) = crate::commands::input_config_view::resolve_global_only(
             &config_layers::global_config_path(&state.paths.data_root),
         );
-        let achievements = if config.achievements.enabled {
-            match (
-                crate::android_ra_credentials::load(app),
-                achievements::hash_request(system, &rom, None),
-            ) {
-                (Ok(Some(credentials)), Ok(request)) => Some(crate::android_achievements::Launch {
-                    app: app.clone(),
-                    root: crate::android_ra_credentials::account_root(
-                        &state.paths.data_root,
-                        &credentials.user,
-                    ),
-                    credentials,
-                    request,
-                    content_id: game.sha1.clone(),
-                }),
-                _ => None,
-            }
+        let credentials = if config.achievements.enabled {
+            crate::android_ra_credentials::load(app).ok().flatten()
         } else {
             None
         };
+        let fallback_console = if config.achievements.patched_rom_fallback && credentials.is_some()
+        {
+            system.ra_console_id.map(u32::from)
+        } else {
+            None
+        };
+        let (patch_notice, original_rom_hash) = if disc {
+            (None, None)
+        } else {
+            android_rom_files::apply_patches(plugin.inner(), siblings, &rom, fallback_console)
+        };
+        let achievements = credentials.and_then(|credentials| {
+            let request = achievements::hash_request(system, &rom, None).ok()?;
+            Some(crate::android_achievements::Launch {
+                app: app.clone(),
+                root: crate::android_ra_credentials::account_root(
+                    &state.paths.data_root,
+                    &credentials.user,
+                ),
+                credentials,
+                request,
+                content_id: game.sha1.clone(),
+                original_rom_hash,
+            })
+        });
         crate::android_achievements::prepare(achievements);
         let system_dir = ipc_protocol::system_dir(&state.paths.data_root);
         *slot = Some(ActiveSession {
@@ -135,7 +159,7 @@ pub fn start(app: &AppHandle, game_id: i64) -> CommandResult<()> {
             unit_keys: keys,
             control: None,
         });
-        *lock(active()) = Some((app.clone(), game_id, rom.clone()));
+        *lock(active()) = Some((app.clone(), game_id, staged));
         let launch = Launch {
             core,
             rom: rom.to_string_lossy().into_owned(),
@@ -155,13 +179,12 @@ pub fn start(app: &AppHandle, game_id: i64) -> CommandResult<()> {
         crate::android_achievements::prepare(None);
         *slot = None;
         lock(active()).take();
-        let _ = std::fs::remove_file(rom);
     }
     result
 }
 
 pub fn finished() {
-    let Some((app, game_id, rom)) = lock(active()).take() else {
+    let Some((app, game_id, staged)) = lock(active()).take() else {
         return;
     };
     let state = app.state::<AppState>();
@@ -170,7 +193,7 @@ pub fn finished() {
         *slot = None;
     }
     drop(slot);
-    let _ = std::fs::remove_file(rom);
+    drop(staged);
     crate::cloud_app_host::spawn_push_after_session(&app, game_id);
     emit(
         &app,

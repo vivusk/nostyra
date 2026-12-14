@@ -10,7 +10,9 @@ use config_layers::{global_config_path, set_layer_values, CloudConfig, CloudProv
 
 use crate::cloud_app_host::request_for;
 use crate::cloud_game_result::SyncGameResult;
-use crate::cloud_provider_factory::{current_account, current_account_with, AccountState};
+use crate::cloud_provider_factory::{
+    current_account, current_account_with, syncs_system, AccountState,
+};
 use crate::cloud_sync_state::{CloudStatus, CloudSyncState};
 use crate::cloud_test_harness::{fake_account, TestHost, SHA1_A, SYSTEM};
 use crate::cloud_unit_guard::remove_unit_bases;
@@ -97,6 +99,33 @@ fn signed_out_or_no_content_id_is_skipped() {
     let no_id = pc.game(SYSTEM, "");
     let request = request_for(pc.root(), pc.cloud(), 1, &no_id, SyncOptions::pull_only());
     assert_eq!(request.unwrap_err(), skipped("no content id"));
+}
+
+#[test]
+fn google_drive_only_syncs_systems_enabled_for_cross_device_saves() {
+    use system_catalog::{GB, GBA, NES, PS2, SNES};
+
+    for system in [NES.id, SNES.id, GBA.id] {
+        assert!(syncs_system(CloudProviderId::GoogleDrive, system));
+    }
+    let pc = TestHost::new("PC-A");
+    set_layer_values(
+        &global_config_path(pc.root()),
+        &[("cloud.provider", Some(Value::from("google_drive")))],
+    )
+    .unwrap();
+    for system in [GB.id, PS2.id] {
+        assert!(!syncs_system(CloudProviderId::GoogleDrive, system));
+        assert!(syncs_system(CloudProviderId::LocalFolder, system));
+        let game = pc.game(system, SHA1_A);
+        let request = request_for(pc.root(), pc.cloud(), 1, &game, SyncOptions::both());
+        assert_eq!(
+            request.unwrap_err(),
+            SyncGameResult::Skipped {
+                reason: "This system is unavailable for Google Drive sync.".into(),
+            }
+        );
+    }
 }
 
 #[test]

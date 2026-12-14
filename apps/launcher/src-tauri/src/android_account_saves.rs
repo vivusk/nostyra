@@ -89,12 +89,9 @@ pub fn stage_library(root: &Path, account: &str, db: &storage_db::Connection) ->
     let games = storage_db::list_games_including_detached(db).map_err(io::Error::other)?;
     let mut seen = std::collections::BTreeSet::new();
     for game in games {
-        if ![
-            system_catalog::NES.id,
-            system_catalog::SNES.id,
-            system_catalog::GBA.id,
-        ]
-        .contains(&game.platform_id.as_str())
+        if !system_catalog::plays_on_android(&game.platform_id)
+            || system_catalog::system(&game.platform_id)
+                .is_some_and(|system| system.media == system_catalog::Media::Disc)
         {
             continue;
         }

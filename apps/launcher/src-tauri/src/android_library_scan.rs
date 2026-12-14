@@ -1,6 +1,8 @@
-//! Android SAF adapter for the cartridge library scanner.
+//! Android SAF adapter for the library scanner.
 use crate::{
     android_library_scan_core::{self, Document, DocumentProvider},
+    android_rom_files::stage_file_up_to,
+    android_staged_game::accepts_extension,
     app_state::{unix_now, AppState},
 };
 use serde::{Deserialize, Serialize};
@@ -8,32 +10,35 @@ use std::{path::PathBuf, sync::atomic::AtomicBool};
 use tauri::{plugin::PluginHandle, AppHandle, Manager};
 
 #[derive(Serialize)]
-struct UriArg<'a> {
+struct ListArgs<'a> {
     uri: &'a str,
+    extensions: Vec<&'static str>,
 }
 #[derive(Deserialize)]
 struct Listing {
     files: Vec<Document>,
 }
-#[derive(Deserialize)]
-struct Staged {
-    path: String,
-}
 struct Provider<'a>(&'a PluginHandle<tauri::Wry>);
 impl DocumentProvider for Provider<'_> {
     fn list(&self, uri: &str) -> Result<Vec<Document>, String> {
+        let extensions = system_catalog::ANDROID_SYSTEMS
+            .iter()
+            .flat_map(|system| {
+                system
+                    .extensions
+                    .iter()
+                    .copied()
+                    .filter(|ext| accepts_extension(system, ext))
+            })
+            .collect();
         let listing: Listing = self
             .0
-            .run_mobile_plugin("listTree", UriArg { uri })
+            .run_mobile_plugin("listTree", ListArgs { uri, extensions })
             .map_err(|e| e.to_string())?;
         Ok(listing.files)
     }
-    fn stage(&self, uri: &str) -> Result<PathBuf, String> {
-        let staged: Staged = self
-            .0
-            .run_mobile_plugin("stageFile", UriArg { uri })
-            .map_err(|e| e.to_string())?;
-        Ok(staged.path.into())
+    fn stage(&self, uri: &str, limit: u64) -> Result<PathBuf, String> {
+        stage_file_up_to(self.0, uri, limit)
     }
 }
 pub fn scan(app: &AppHandle, state: &AppState, cancel: &AtomicBool) -> Result<(), String> {

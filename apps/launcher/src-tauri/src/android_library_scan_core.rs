@@ -1,4 +1,5 @@
 //! Storage-independent document provider seam for the Android library scanner.
+use crate::android_staged_game::{accepts_extension, StagedGame};
 use game_library::SystemCatalogs;
 use std::{
     collections::HashSet,
@@ -14,11 +15,13 @@ use storage_db::{Connection, LibraryFolder, RelinkedGame};
 pub struct Document {
     pub uri: String,
     pub name: String,
+    pub size: Option<u64>,
+    pub parent: Option<String>,
 }
 
 pub trait DocumentProvider {
     fn list(&self, tree: &str) -> Result<Vec<Document>, String>;
-    fn stage(&self, uri: &str) -> Result<PathBuf, String>;
+    fn stage(&self, uri: &str, limit: u64) -> Result<PathBuf, String>;
 }
 
 #[derive(Default)]
@@ -51,22 +54,52 @@ pub fn scan<P: DocumentProvider>(
         return Ok(outcome);
     }
     let mut games = Vec::new();
+    let mut hidden_tracks = HashSet::new();
     for (folder, files) in &listings {
-        for doc in files {
+        let mut ordered: Vec<_> = files.iter().collect();
+        ordered
+            .sort_by_key(|doc| !extension(doc).is_some_and(|ext| ext.eq_ignore_ascii_case("cue")));
+        for doc in ordered {
             if cancel.load(Ordering::Relaxed) {
                 return Ok(outcome);
             }
-            let path = match provider.stage(&doc.uri) {
-                Ok(path) => path,
+            let Some(ext) = extension(doc) else {
+                continue;
+            };
+            if hidden_tracks.contains(&doc.uri)
+                || !system_catalog::ANDROID_SYSTEMS.iter().any(|system| {
+                    accepts_extension(system, ext)
+                        && doc.size.is_none_or(|size| system.accepts_size(size))
+                })
+            {
+                continue;
+            }
+            let siblings = if ext.eq_ignore_ascii_case("cue") {
+                files
+                    .iter()
+                    .filter(|entry| entry.parent == doc.parent)
+                    .map(|entry| (entry.name.as_str(), entry))
+                    .collect()
+            } else {
+                Default::default()
+            };
+            let staged = match StagedGame::new(&doc.uri, ext, &siblings, |uri, limit| {
+                if cancel.load(Ordering::Relaxed) {
+                    return Err("Scan cancelled.".into());
+                }
+                provider.stage(uri, limit)
+            }) {
+                Ok(staged) => staged,
                 Err(error) => {
                     outcome.errors.push(format!("{}: {error}", doc.name));
                     continue;
                 }
             };
-            let game = identify(&path, doc, folder.id, catalogs);
-            let _ = std::fs::remove_file(&path);
-            match game {
-                Ok(Some(game)) => games.push(game),
+            match identify(&staged.rom, doc, ext, folder.id, catalogs) {
+                Ok(Some(game)) => {
+                    hidden_tracks.extend(staged.members.iter().cloned());
+                    games.push(game);
+                }
                 Ok(None) => (),
                 Err(error) => outcome.errors.push(format!("{}: {error}", doc.name)),
             }
@@ -83,7 +116,7 @@ pub fn scan<P: DocumentProvider>(
         missing.extend(
             known
                 .keys()
-                .filter(|path| !present.contains(path.as_str()))
+                .filter(|path| !present.contains(path.as_str()) || hidden_tracks.contains(*path))
                 .cloned(),
         );
     }
@@ -93,29 +126,39 @@ pub fn scan<P: DocumentProvider>(
     Ok(outcome)
 }
 
+fn extension(doc: &Document) -> Option<&str> {
+    Path::new(&doc.name).extension()?.to_str()
+}
+
 fn identify(
     path: &Path,
     doc: &Document,
+    ext: &str,
     folder_id: i64,
     catalogs: &SystemCatalogs,
 ) -> Result<Option<storage_db::ScannedGame>, String> {
     let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
-    let Some(ext) = Path::new(&doc.name)
-        .extension()
-        .and_then(|ext| ext.to_str())
-    else {
-        return Ok(None);
-    };
-    let systems = [
-        &system_catalog::NES,
-        &system_catalog::SNES,
-        &system_catalog::GBA,
-    ];
-    let Ok(system) =
-        system_catalog::classify_among(&systems, ext, size, path, &disc_image::DiscImageProbe)
-    else {
-        return Ok(None);
-    };
+    let systems = system_catalog::ANDROID_SYSTEMS;
+    let system =
+        match system_catalog::classify_among(systems, ext, size, path, &disc_image::DiscImageProbe)
+        {
+            Ok(system) => system,
+            Err(_) => {
+                let candidates = system_catalog::dat_identified_candidates(systems, ext, size);
+                if candidates.is_empty() {
+                    return Ok(None);
+                }
+                let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
+                let Some(system) =
+                    game_library::dat_identified_system(&bytes, &candidates, |spec| {
+                        Some(&catalogs.get(spec.id).dat)
+                    })
+                else {
+                    return Ok(None);
+                };
+                system
+            }
+        };
     let file = game_library::DiscoveredFile {
         path: path.to_string_lossy().into_owned(),
         size,
@@ -154,7 +197,7 @@ mod tests {
                 .cloned()
                 .unwrap_or_else(|| Err("permission lost".into()))
         }
-        fn stage(&self, uri: &str) -> Result<PathBuf, String> {
+        fn stage(&self, uri: &str, _limit: u64) -> Result<PathBuf, String> {
             let bytes = self
                 .files
                 .get(uri)
@@ -174,6 +217,8 @@ mod tests {
         Document {
             uri: uri.into(),
             name: name.into(),
+            size: None,
+            parent: None,
         }
     }
     fn nes() -> Vec<u8> {
@@ -197,6 +242,84 @@ mod tests {
         catalogs: &SystemCatalogs,
     ) -> Outcome {
         scan(provider, db, folders, catalogs, &AtomicBool::new(false), 0).unwrap()
+    }
+    #[test]
+    fn scans_added_cartridges_without_staging_disc_sized_bin_files() {
+        let (db, folders, catalogs) = setup();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../test-assets/roms");
+        let mut provider = FakeProvider::default();
+        let systems = [
+            ("gb", system_catalog::GB),
+            ("gbc", system_catalog::GBC),
+            ("gen", system_catalog::GENESIS),
+            ("sms", system_catalog::SMS),
+            ("gg", system_catalog::GG),
+            ("sg", system_catalog::SG1000),
+            ("a26", system_catalog::ATARI2600),
+            ("a78", system_catalog::ATARI7800),
+            ("lnx", system_catalog::LYNX),
+        ];
+        let mut documents = vec![Document {
+            size: Some(system_catalog::PSX.max_bytes + 1),
+            ..document("disc", "track.bin")
+        }];
+        for (ext, _) in &systems {
+            let filename = format!("nostyra-test.{ext}");
+            provider.files.insert(
+                (*ext).into(),
+                Ok(std::fs::read(root.join(&filename)).unwrap()),
+            );
+            documents.push(document(ext, &filename));
+        }
+        provider.folders.insert("content://a".into(), Ok(documents));
+        provider.folders.insert("content://b".into(), Ok(vec![]));
+        assert!(run(&provider, &db, &folders, &catalogs).errors.is_empty());
+        let found = games(&db);
+        assert_eq!(found.len(), systems.len());
+        for (ext, system) in systems {
+            assert!(found
+                .iter()
+                .any(|game| game.rom_path == ext && game.platform_id == system.id));
+        }
+    }
+    #[test]
+    fn scans_a_playstation_cue_and_hides_its_bin_track() {
+        let (db, folders, catalogs) = setup();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../test-assets/roms");
+        let mut provider = FakeProvider::default();
+        let cue = document("cue", "nostyra-test-psx.cue");
+        let bin = document("bin", "nostyra-test-psx.bin");
+        for entry in [&cue, &bin] {
+            provider.files.insert(
+                entry.uri.clone(),
+                Ok(std::fs::read(root.join(&entry.name)).unwrap()),
+            );
+        }
+        let cue_text = std::fs::read_to_string(root.join(&cue.name))
+            .unwrap()
+            .to_ascii_lowercase()
+            .replace("file ", "file\t")
+            .replace("track ", "track\t");
+        provider
+            .files
+            .insert(cue.uri.clone(), Ok(cue_text.into_bytes()));
+        provider
+            .folders
+            .insert("content://a".into(), Ok(vec![bin, cue]));
+        provider.folders.insert("content://b".into(), Ok(vec![]));
+        assert!(run(&provider, &db, &folders, &catalogs).errors.is_empty());
+        let found = games(&db);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].rom_path, "cue");
+        assert_eq!(found[0].platform_id, system_catalog::PSX.id);
+        assert_eq!(
+            found[0].sha1,
+            game_library::game_content_sha1(
+                &root.join("nostyra-test-psx.cue"),
+                &system_catalog::PSX,
+            )
+            .unwrap()
+        );
     }
     #[test]
     fn detached_game_save_survives_account_switch_and_readd() {

@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+- feat(android): Add PlayStation on PCSX ReARMed for ARM64, including CUE/BIN sets, single disc images, local memory cards and PS1 touch controls.
+- feat(android): Add Game Boy, Game Boy Color, Mega Drive / Genesis, Master System, Game Gear, SG-1000, Atari 2600, Atari 7800 and Atari Lynx to cartridge scanning and play on ARM64.
 - feat(android): Add a compact phone launcher and SNES-style touch controls for portrait and landscape.
 - feat(android): Add five local save-state slots per game and apply numbered sidecar ROM patches at launch.
 - feat(android): Add selectable playback rates from 0.5× to 10× and an unlimited mode. Hold the bottom-right button for unlimited speed and release it to return to 1×.

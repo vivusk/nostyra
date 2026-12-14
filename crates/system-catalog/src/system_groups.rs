@@ -1,6 +1,22 @@
 //! Named groups of systems that other crates branch on, kept here so no crate
 //! outside the registry hard-codes a system id (literal gate).
 
+use crate::{
+    SystemSpec, ATARI2600, ATARI7800, GB, GBA, GBC, GENESIS, GG, LYNX, NES, PSX, SG1000, SMS, SNES,
+};
+
+/// Systems supported by the Android launcher.
+pub const ANDROID_SYSTEMS: &[&SystemSpec] = &[
+    &NES, &SNES, &GB, &GBC, &GBA, &GENESIS, &SMS, &GG, &SG1000, &ATARI2600, &ATARI7800, &LYNX, &PSX,
+];
+
+/// Systems enabled for cross-device Google Drive sync.
+pub const GOOGLE_DRIVE_SYSTEMS: &[&SystemSpec] = &[&NES, &SNES, &GBA];
+
+pub fn plays_on_android(system_id: &str) -> bool {
+    ANDROID_SYSTEMS.iter().any(|system| system.id == system_id)
+}
+
 /// Systems whose games may be listed and played from a single-ROM `.zip` (opt-in
 /// ZIP scanning, PR #1): cartridge systems whose core loads the inner ROM bytes (or,
 /// for Handy, the extracted file). Atari members need a named extension: a zipped

@@ -49,6 +49,9 @@ export function SettingsCloudAccountRow({ status }: { status: CloudStatus }) {
           Sign out
         </SettingsButton>
       </div>
+      {status.provider === "google_drive" && (
+        <p className="m-0 text-sm text-text-soft">Google Drive sync covers NES, SNES and GBA games.</p>
+      )}
       <div className="flex flex-wrap items-center gap-3">
         <SettingsButton onClick={() => syncNow.mutate()} disabled={syncing} className="w-fit">
           {syncing ? "Syncing…" : "Sync now"}
