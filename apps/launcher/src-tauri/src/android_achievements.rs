@@ -129,6 +129,13 @@ impl Session {
         self.pump();
     }
 
+    pub fn state_loaded(&mut self) {
+        self.memory.borrow_mut().reset();
+        if self.client.is_game_loaded() {
+            self.client.reset();
+        }
+    }
+
     pub fn take_notice(&mut self) -> Option<String> {
         if self.notices.is_empty() {
             None

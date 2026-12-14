@@ -2,8 +2,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)] // test code: panics are the failure signal
 
 use rom_patch::{
-    apply_patch, apply_patch_chain, find_patches_for_rom, patch_chain_crc32, PatchError,
-    PatchFormat,
+    apply_patch, apply_patch_chain, find_patch_chain, find_patches_for_rom, patch_chain_crc32,
+    PatchError, PatchFormat,
 };
 
 fn rom() -> Vec<u8> {
@@ -198,6 +198,25 @@ fn patch_lookup_chains_formats_then_numbers_with_the_same_name() {
             "Game (USA).ips2"
         ]
     );
+}
+
+#[test]
+fn patch_lookup_resolves_names_from_a_document_provider() {
+    let files = [
+        ("Game.sfc", 0),
+        ("Game.ips1", 3),
+        ("Game.IPS", 2),
+        ("Game.bps", 1),
+        ("Game.ips3", 4),
+        ("Other.ips2", 5),
+    ];
+    let patches = find_patch_chain(std::path::Path::new("Game.sfc"), |name| {
+        let name = name.to_str()?;
+        files
+            .iter()
+            .find_map(|(file, id)| (*file == name).then_some(*id))
+    });
+    assert_eq!(patches, [1, 2, 3]);
 }
 
 #[test]

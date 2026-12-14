@@ -12,7 +12,7 @@ interface HomeHeroSelectorProps {
  *  thumb + title + reason; the active row has an accent inset bar. */
 export function HomeHeroSelector({ entries, selected, onSelect }: HomeHeroSelectorProps) {
   return (
-    <div role="group" aria-label="Featured games" className="flex max-w-[300px] flex-[1_1_240px] flex-col gap-2">
+    <div role="group" aria-label="Featured games" className="flex max-w-[300px] flex-[1_1_240px] flex-col gap-2 phone:max-w-none phone:basis-full phone:flex-row phone:overflow-x-auto">
       {entries.map((entry, index) => {
         const active = index === selected;
         return (
@@ -21,18 +21,18 @@ export function HomeHeroSelector({ entries, selected, onSelect }: HomeHeroSelect
             type="button"
             aria-pressed={active}
             onClick={() => onSelect(index)}
-            className={`flex min-h-24 cursor-pointer items-center gap-3.5 rounded-card border-0 p-2.5 text-left font-body ${
+            className={`flex min-h-24 cursor-pointer items-center gap-3.5 rounded-card border-0 p-2.5 text-left font-body phone:min-h-0 phone:w-[155px] phone:shrink-0 phone:gap-2 phone:p-1.5 ${
               active ? "bg-[#22222B] shadow-[inset_3px_0_0_var(--color-accent-strong)]" : "bg-transparent hover:bg-nav-hover"
             }`}
           >
             <CoverImage
               src={assetUrl(entry.game.coverPath, entry.game.coverCheckedAt)}
               title={entry.game.title}
-              className="h-[76px] w-[60px] flex-none rounded-lg"
+              className="h-[76px] w-[60px] flex-none rounded-lg phone:h-12 phone:w-9"
               monogramClassName="text-base"
             />
             <span className="flex min-w-0 flex-col gap-0.5">
-              <span className="line-clamp-2 font-bold text-text">{entry.game.title}</span>
+              <span className="line-clamp-2 font-bold phone:text-xs text-text">{entry.game.title}</span>
               <span className="text-xs text-muted">{heroSubtitle(entry)}</span>
             </span>
           </button>

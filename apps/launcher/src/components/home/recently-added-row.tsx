@@ -16,21 +16,21 @@ function addedMeta(game: Game): string {
 /** Up to 6 newest games: 3:4 cover tile (letterboxed art) + title + year/genre. */
 export function RecentlyAddedRow({ games, onOpen }: RecentlyAddedRowProps) {
   return (
-    <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-5">
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-5 phone:grid-cols-[repeat(auto-fill,minmax(92px,1fr))] phone:gap-2.5">
       {games.map((game) => (
         <button
           key={game.id}
           type="button"
           onClick={() => onOpen(game)}
-          className="flex cursor-pointer flex-col gap-2.5 border-0 bg-transparent p-0 text-left font-body text-text transition-transform hover:-translate-y-[3px]"
+          className="flex cursor-pointer flex-col gap-2.5 border-0 bg-transparent p-0 text-left font-body text-text transition-transform hover:-translate-y-[3px] phone:min-w-0 phone:gap-1"
         >
           <CoverImage
             src={assetUrl(game.coverPath, game.coverCheckedAt)}
             title={game.title}
             className="aspect-[3/4] w-full rounded-card border border-white/6"
           />
-          <span className="truncate text-sm font-semibold">{game.title}</span>
-          <span className="-mt-1.5 text-xs text-muted">{addedMeta(game)}</span>
+          <span className="truncate text-sm font-semibold phone:text-xs">{game.title}</span>
+          <span className="-mt-1.5 truncate text-xs text-muted phone:mt-0 phone:text-[11px]">{addedMeta(game)}</span>
         </button>
       ))}
     </div>

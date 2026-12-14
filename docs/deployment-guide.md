@@ -23,13 +23,33 @@ All four values are required together; keep them out of the repository and build
 logs. The pinned core archives and their source revisions are listed in
 `apps/launcher/src-tauri/gen/android/app/cores/NOTICE.txt`.
 
-The Android beta supports NES, SNES and GBA. Google Drive requires Google Play
-services and a registered Android OAuth client in the same Google Cloud project as
-the desktop client. To move between devices, exit the game, wait for cloud sync to
-complete, and check for sync errors or conflicts before opening it on the other
-device. The Android version syncs in-game cartridge saves and RTC data; save states
-remain on the device that created them. Drive interoperability with the released
-desktop clients and operation on physical Android devices remain to be verified.
+### Playing on Android
+
+The Android beta supports NES, SNES and GBA. The phone launcher uses smaller
+artwork and text to fit more games in the Library. In portrait, the game appears
+above the SNES-style touch controls. In landscape, the game fills the height at
+its original aspect ratio, with a full-width control overlay at 60% opacity.
+
+Use **Pick** to select one of five per-game slots, then **Save** or **Load**.
+Save states remain on the device that created them.
+
+Use the speed button at the bottom left to choose 0.5x, 1x, 2x, 5x, 10x or
+`xxx` (unlimited). Hold the bottom-right button for unlimited speed and release
+it to return to 1x. Audio plays at 1x.
+
+Android applies sidecar ROM patches from the selected folder at launch. Keep
+the patches beside their ROM with the same base name. Android follows the same
+[patch order as desktop](../README.md#run), including numbered patches such
+as `.ips1`. Patching uses a temporary copy and keeps the original game's saves.
+
+### Android save sync
+
+Google Drive requires Google Play services and a registered Android OAuth
+client in the same Google Cloud project as the desktop client. Android syncs
+in-game cartridge saves and RTC data. To switch devices, exit the game, wait
+for cloud sync to complete, and check for errors or conflicts before opening
+the game on the other device. Drive interoperability with released desktop
+clients is still being verified.
 
 Nostyra ships as a Windows x64 portable zip on GitHub Releases: <https://github.com/vivusk/nostyra/releases>.
 

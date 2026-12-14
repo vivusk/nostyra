@@ -3,8 +3,8 @@ package org.nostyra.launcher
 /** The native core is owned by the thread calling these methods. */
 object GameSession {
     init { System.loadLibrary("nostyra_launcher_lib") }
-    @JvmStatic external fun nativeOpen(core: String, rom: String, system: String, save: String, journal: String): Boolean
-    @JvmStatic external fun nativeFrame(buttons: Int): IntArray
+    @JvmStatic external fun nativeOpen(core: String, rom: String, system: String, save: String, journal: String, states: String): Boolean
+    @JvmStatic external fun nativeFrame(buttons: Int, video: Boolean, audio: Boolean): IntArray?
     @JvmStatic external fun nativeAchievementNotice(): String?
     @JvmStatic external fun nativeAchievementIdle()
     @JvmStatic external fun nativeRecovered(): Boolean
@@ -13,6 +13,8 @@ object GameSession {
     @JvmStatic external fun nativeFps(): Double
     @JvmStatic external fun nativeRate(): Double
     @JvmStatic external fun nativeAudio(): ShortArray
+    @JvmStatic external fun nativeStateSlots(): Int
+    @JvmStatic external fun nativeState(slot: Int, load: Boolean): Int
     @JvmStatic external fun nativeFlush(): Boolean
     @JvmStatic external fun nativeClose()
 }

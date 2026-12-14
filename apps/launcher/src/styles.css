@@ -1,6 +1,14 @@
 @import "tailwindcss";
 @import "./theme/design-tokens.css";
 
+@custom-variant phone {
+  @media (max-width: 599px), (max-height: 599px) {
+    &:where([data-android] *) {
+      @slot;
+    }
+  }
+}
+
 @layer base {
   html,
   body,
@@ -23,6 +31,10 @@
     font-family: var(--font-body);
     font-size: 15px;
     -webkit-font-smoothing: antialiased;
+
+    @variant phone {
+      font-size: 13px;
+    }
   }
 
   /* Visible keyboard focus everywhere (Big Picture / spatial navigation later). */

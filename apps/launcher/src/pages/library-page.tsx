@@ -89,12 +89,12 @@ export function LibraryPage({ focusSearch = false }: { focusSearch?: boolean }) 
   const showRemoveAll = filter === "missing" && missingCount > 0 && !scan;
 
   return (
-    <div className="flex flex-col gap-6">
-      <div ref={headerRef} className="flex flex-col gap-6">
+    <div className="flex flex-col gap-6 phone:gap-3">
+      <div ref={headerRef} className="flex flex-col gap-6 phone:gap-3">
         {/* Container query, not viewport: the sidebar eats into the window. Narrow = title
             above a full-width search row; wide = title left, search + Rescan right. */}
         <div className="@container">
-          <div className="flex flex-col gap-4 @3xl:flex-row @3xl:items-end">
+          <div className="flex flex-col gap-4 phone:gap-2 @3xl:flex-row @3xl:items-end">
             <PageHeader title="Library" subtitle={subtitle} />
             <LibraryToolbar
               autoFocusSearch={focusSearch}
@@ -109,8 +109,8 @@ export function LibraryPage({ focusSearch = false }: { focusSearch?: boolean }) 
         {/* One-tap chips first (most used); the dropdown row ends with Sort right above the
             grid it orders. Both rows run left to right, so a narrow window wraps them as
             compact pills instead of stranding one on the right. */}
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-col gap-3 phone:gap-2">
+          <div className="flex flex-wrap items-center gap-2.5 phone:gap-1.5">
             <LibraryFilterPills value={filter} onChange={(value) => changeView({ filter: value })} />
             {showRemoveAll && (
               <button
@@ -123,7 +123,7 @@ export function LibraryPage({ focusSearch = false }: { focusSearch?: boolean }) 
               </button>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5 phone:gap-1.5">
             <LibrarySystemFilter value={platform ?? ""} onChange={(value) => changeView({ system: value })} />
             <LibraryGenreSelect value={genre} onChange={(value) => changeView({ genre: value })} />
             <LibrarySortSelect value={sort} onChange={(value) => changeView({ sort: value })} />

@@ -5,6 +5,11 @@
 
 ## [Unreleased]
 
+- feat(android): Add a compact phone launcher and SNES-style touch controls for portrait and landscape.
+- feat(android): Add five local save-state slots per game and apply numbered sidecar ROM patches at launch.
+- feat(android): Add selectable playback rates from 0.5× to 10× and an unlimited mode. Hold the bottom-right button for unlimited speed and release it to return to 1×.
+- fix(android): Present video independently of emulation and pace high-speed playback against a steady clock.
+
 ## 2026-12-04 — v0.6.4
 - feat(launcher): Permanently delete a game and its ROM files from the desktop Library or Detail page. Empty game subfolders are removed and saves are kept by default (issue #2).
 - feat(launcher): Add **Start games in fullscreen** under desktop Gameplay defaults, with per-game overrides (issue #5).

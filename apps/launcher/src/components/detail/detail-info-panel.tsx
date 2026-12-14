@@ -17,7 +17,7 @@ const DANGER_BUTTON =
 
 function Row({ label, children, title }: { label: string; children: ReactNode; title?: string }) {
   return (
-    <div className="flex justify-between gap-4 border-b border-[#22222A] py-3 text-sm">
+    <div className="flex justify-between gap-4 border-b border-[#22222A] py-3 text-sm phone:gap-2 phone:py-2 phone:text-xs">
       <span className="text-muted">{label}</span>
       <span className="text-right break-all" title={title}>
         {children}

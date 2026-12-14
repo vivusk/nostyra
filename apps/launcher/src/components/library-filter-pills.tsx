@@ -16,7 +16,7 @@ interface LibraryFilterPillsProps {
 /** Library filter pills (genre is a separate select). */
 export function LibraryFilterPills({ value, onChange }: LibraryFilterPillsProps) {
   return (
-    <div role="group" aria-label="Filters" className="flex flex-wrap gap-2.5">
+    <div role="group" aria-label="Filters" className="flex flex-wrap gap-2.5 phone:gap-1.5">
       {FILTERS.map((filter) => {
         const active = filter.value === value;
         return (
@@ -25,7 +25,7 @@ export function LibraryFilterPills({ value, onChange }: LibraryFilterPillsProps)
             type="button"
             aria-pressed={active}
             onClick={() => onChange(filter.value)}
-            className={`h-10 cursor-pointer rounded-[20px] border px-4 font-body text-sm font-medium ${
+            className={`h-10 cursor-pointer rounded-[20px] border px-4 font-body text-sm font-medium phone:px-2.5 phone:text-xs ${
               active
                 ? "border-text bg-text text-app-bg"
                 : "border-border-strong bg-transparent text-text-soft hover:border-[#4A4A55] hover:text-white"

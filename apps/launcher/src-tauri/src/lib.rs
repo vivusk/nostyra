@@ -24,9 +24,13 @@ mod android_library_scan_core;
 mod android_ra_credentials;
 #[cfg(any(target_os = "android", test))]
 mod android_ra_replay;
+#[cfg(target_os = "android")]
+mod android_rom_files;
 mod android_rom_tree;
 #[cfg(any(target_os = "android", test))]
 mod android_save_checkpoint;
+#[cfg(target_os = "android")]
+mod android_state_slots;
 #[cfg(any(target_os = "android", test))]
 mod android_token_budget;
 mod app_events;

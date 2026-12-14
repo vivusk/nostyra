@@ -12,24 +12,28 @@ pub const PATCH_EXTENSIONS: [&str; 3] = ["bps", "ups", "ips"];
 /// numbering starts at 1 and stops at the first gap (`ips1`, `ips3` → only `ips1`).
 /// Upper-case extensions (`Game.IPS2`) count too.
 pub fn find_patches_for_rom(rom: &Path) -> Vec<PathBuf> {
+    find_patch_chain(rom, |candidate| {
+        candidate.is_file().then(|| candidate.to_owned())
+    })
+}
+
+/// Resolve the same chain through a caller's file lookup, such as an Android
+/// document provider. The candidate paths are relative to the supplied ROM.
+pub fn find_patch_chain<T>(rom: &Path, mut lookup: impl FnMut(&Path) -> Option<T>) -> Vec<T> {
+    let mut existing = |ext: &str| {
+        [ext.to_owned(), ext.to_ascii_uppercase()]
+            .into_iter()
+            .find_map(|ext| lookup(&rom.with_extension(ext)))
+    };
     let mut chain = Vec::new();
     for ext in PATCH_EXTENSIONS {
-        chain.extend(existing(rom, ext));
+        chain.extend(existing(ext));
         for number in 1.. {
-            match existing(rom, &format!("{ext}{number}")) {
+            match existing(&format!("{ext}{number}")) {
                 Some(path) => chain.push(path),
                 None => break,
             }
         }
     }
     chain
-}
-
-/// `rom` with extension `ext` (lower case first, then upper case), if it is a file.
-/// One path per extension: on case-insensitive file systems both spellings match.
-fn existing(rom: &Path, ext: &str) -> Option<PathBuf> {
-    [ext.to_string(), ext.to_ascii_uppercase()]
-        .into_iter()
-        .map(|ext| rom.with_extension(ext))
-        .find(|candidate| candidate.is_file())
 }

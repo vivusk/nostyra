@@ -13,7 +13,7 @@ interface ContinuePlayingRowProps {
  *  "2 hours ago · 41h 12m". No progress bar: there is no progress data. */
 export function ContinuePlayingRow({ games, onOpen }: ContinuePlayingRowProps) {
   return (
-    <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-5">
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-5 phone:grid-cols-[repeat(auto-fill,minmax(140px,1fr))] phone:gap-2.5">
       {games.map((game) => (
         <button
           key={game.id}
@@ -26,7 +26,7 @@ export function ContinuePlayingRow({ games, onOpen }: ContinuePlayingRowProps) {
               src={assetUrl(game.heroPath)}
               title={game.title}
               fit="cover"
-              className="h-[150px] w-full [image-rendering:pixelated]"
+              className="h-[150px] w-full phone:h-[86px] [image-rendering:pixelated]"
               monogramClassName="text-[44px]"
             />
             {game.region && (
@@ -35,9 +35,9 @@ export function ContinuePlayingRow({ games, onOpen }: ContinuePlayingRowProps) {
               </span>
             )}
           </div>
-          <div className="flex flex-col gap-2 px-4 pt-3.5 pb-4">
-            <span className="truncate font-bold">{game.title}</span>
-            <span className="text-[13px] text-muted">
+          <div className="flex flex-col gap-2 px-4 pt-3.5 pb-4 phone:gap-1 phone:p-2">
+            <span className="truncate font-bold phone:text-xs">{game.title}</span>
+            <span className="text-[13px] text-muted phone:text-[11px]">
               {game.lastPlayedAt !== null && `${relativeTime(game.lastPlayedAt)} · `}
               {formatPlayTime(game.totalPlayS)}
             </span>

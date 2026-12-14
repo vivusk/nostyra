@@ -26,12 +26,12 @@ export function LibrarySystemFilter({ value, onChange }: LibrarySystemFilterProp
   const options = [{ id: "", label: "All systems" }, ...systems.map((s) => ({ id: s.id, label: s.shortLabel }))];
   if (options.length > MAX_PILL_OPTIONS) {
     return (
-      <label className="flex h-10 items-center gap-2 rounded-[20px] border border-border-strong px-4 text-sm text-text-soft">
+      <label className="flex h-10 items-center gap-2 rounded-[20px] border border-border-strong px-4 text-sm text-text-soft phone:gap-1 phone:px-2 phone:text-xs">
         System
         <select
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          className="max-w-48 cursor-pointer border-0 bg-transparent font-body text-sm font-bold text-text outline-none"
+          className="max-w-48 cursor-pointer border-0 bg-transparent font-body text-sm font-bold text-text outline-none phone:max-w-32 phone:text-xs"
         >
           {options.map((option) => (
             <option key={option.id || "all"} value={option.id} className="bg-surface-raised">

@@ -23,7 +23,7 @@ export function SettingsCategoryNav({ categories, active, onSelect }: SettingsCa
             type="button"
             aria-current={isActive ? "page" : undefined}
             onClick={() => onSelect(category.id)}
-            className={`min-h-10 rounded-control border-0 px-3.5 text-left font-body text-sm font-medium ${
+            className={`min-h-10 rounded-control border-0 px-3.5 text-left font-body text-sm font-medium phone:px-2.5 phone:text-xs ${
               isActive ? "bg-nav-active text-white" : "cursor-pointer bg-transparent text-text-nav hover:bg-nav-hover hover:text-white"
             }`}
           >

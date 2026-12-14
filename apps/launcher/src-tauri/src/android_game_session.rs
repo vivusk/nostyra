@@ -1,12 +1,15 @@
 //! JNI entry points run on the Android emulation thread, which owns the core.
-use crate::android_save_checkpoint;
+use crate::{android_save_checkpoint, android_state_slots::StateSlots};
+
+mod state_jni;
 use jni::{
     objects::{JClass, JString},
     sys::{jboolean, jdouble, jint, jintArray, jshortArray, JNI_FALSE, JNI_TRUE},
     JNIEnv,
 };
 use libretro_host::{
-    AudioSink, CoreSession, InputSource, PixelFormat, SessionConfig, VideoFrame, VideoSink,
+    AudioSink, AvEnable, CoreSession, InputSource, PixelFormat, SessionConfig, VideoFrame,
+    VideoSink,
 };
 use std::{
     cell::RefCell,
@@ -81,6 +84,7 @@ struct GameSession {
     achievements: Option<crate::android_achievements::Session>,
     core: CoreSession,
     output: Output,
+    slots: StateSlots,
     save_dir: PathBuf,
     journal_dir: PathBuf,
     last: [Option<Vec<u8>>; 2],
@@ -93,7 +97,9 @@ impl GameSession {
         system: &Path,
         save: &Path,
         journal: &Path,
+        states: PathBuf,
     ) -> Result<Self, String> {
+        let slots = StateSlots::new(states, rom).map_err(|e| e.to_string())?;
         std::fs::create_dir_all(system).map_err(|e| e.to_string())?;
         let recovered = android_save_checkpoint::recover(save, journal)
             .map_err(|e| e.to_string())?
@@ -127,6 +133,7 @@ impl GameSession {
             achievements,
             core,
             output: Output::default(),
+            slots,
             save_dir: save.to_owned(),
             journal_dir: journal.to_owned(),
             last,
@@ -185,6 +192,7 @@ pub extern "system" fn Java_org_nostyra_launcher_GameSession_nativeOpen(
     system: JString,
     save: JString,
     journal: JString,
+    states: JString,
 ) -> jboolean {
     let result = (|| {
         let mut owner = SESSION_OWNER
@@ -200,12 +208,15 @@ pub extern "system" fn Java_org_nostyra_launcher_GameSession_nativeOpen(
         let system = string(&mut env, system)?;
         let save = string(&mut env, save)?;
         let journal = string(&mut env, journal)?;
+        let states = string(&mut env, states)?;
         SESSION.with(|s| {
             let mut s = s.borrow_mut();
             if s.is_some() {
                 return Err("Session already open".into());
             }
-            *s = Some(GameSession::open(&core, &rom, &system, &save, &journal)?);
+            *s = Some(GameSession::open(
+                &core, &rom, &system, &save, &journal, states,
+            )?);
             Ok(())
         })
     })();
@@ -222,10 +233,18 @@ pub extern "system" fn Java_org_nostyra_launcher_GameSession_nativeFrame(
     mut env: JNIEnv,
     _: JClass,
     buttons: jint,
+    video: jboolean,
+    audio: jboolean,
 ) -> jintArray {
+    let video = video == JNI_TRUE;
+    let audio_enabled = audio == JNI_TRUE;
     let result = SESSION.with(|s| {
         let mut s = s.borrow_mut();
         let s = s.as_mut().ok_or("No active session")?;
+        s.core.set_av_enable(AvEnable {
+            video,
+            audio: audio_enabled,
+        });
         let mut audio = AudioProxy(std::mem::take(&mut s.output.audio));
         audio.0.clear();
         let mut input = Input(buttons as u32);
@@ -239,6 +258,9 @@ pub extern "system" fn Java_org_nostyra_launcher_GameSession_nativeFrame(
     });
     if let Err(e) = result {
         fail(&mut env, e.into());
+        return std::ptr::null_mut();
+    }
+    if !video {
         return std::ptr::null_mut();
     }
     SESSION.with(|s| {

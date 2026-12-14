@@ -41,10 +41,10 @@ export function HomePage() {
   }
   const hero = entries[selected];
   return (
-    <div className="flex flex-col gap-10">
+    <div className="flex flex-col gap-10 phone:gap-5">
       <HomeTopBar />
       {hero ? (
-        <section aria-label="Featured" className="flex flex-wrap gap-5">
+        <section aria-label="Featured" className="flex flex-wrap gap-5 phone:gap-2.5">
           <HomeHeroBanner
             game={hero.game}
             reason={hero.reason}
@@ -78,8 +78,8 @@ function EmptyHome() {
   const startScan = useStartScan();
   const { data: systems } = useSystems();
   return (
-    <section className="flex flex-col items-start gap-4 rounded-[18px] border border-border bg-surface px-10 py-12">
-      <h1 className="m-0 font-display text-3xl font-bold">Your library is empty</h1>
+    <section className="flex flex-col items-start gap-4 rounded-[18px] border border-border bg-surface px-10 py-12 phone:gap-3 phone:p-4">
+      <h1 className="m-0 font-display text-3xl font-bold phone:text-xl">Your library is empty</h1>
       <p className="m-0 text-text-soft">Add a folder with {supportedSystemsText(systems)} games, or rescan your folders.</p>
       <div className="flex flex-wrap gap-3">
         <AddFolderButton label="Add games" />

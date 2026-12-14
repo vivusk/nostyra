@@ -1,12 +1,13 @@
 //! Android Play entry point. The selected SAF ROM is staged and reidentified.
 use crate::{
+    android_rom_files,
     app_events::{emit, SessionEndedPayload, SessionPayload, SESSION_ENDED, SESSION_STARTED},
     app_state::{lock, ActiveSession, AppState},
     cloud_unit_guard::{clear_units_for_play, session_unit_keys},
     command_error::{CommandError, CommandResult},
     commands::game_data_target::GameDataTarget,
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::{
     path::PathBuf,
     sync::{Mutex, OnceLock},
@@ -18,20 +19,15 @@ fn active() -> &'static Mutex<Option<(AppHandle, i64, PathBuf)>> {
     ACTIVE.get_or_init(|| Mutex::new(None))
 }
 #[derive(Serialize)]
-struct UriArg<'a> {
-    uri: &'a str,
-}
-#[derive(Deserialize)]
-struct Staged {
-    path: String,
-}
-#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Launch<'a> {
     core: &'a str,
     rom: String,
     system: String,
     save: String,
     journal: String,
+    states: String,
+    patch_notice: Option<String>,
 }
 
 pub fn start(app: &AppHandle, game_id: i64) -> CommandResult<()> {
@@ -66,15 +62,8 @@ pub fn start(app: &AppHandle, game_id: i64) -> CommandResult<()> {
     let keys = session_unit_keys(&target);
     clear_units_for_play(&state.cloud, &keys);
     let plugin = app.state::<PluginHandle<tauri::Wry>>();
-    let staged: Staged = plugin
-        .run_mobile_plugin(
-            "stageFile",
-            UriArg {
-                uri: &game.rom_path,
-            },
-        )
-        .map_err(|e| CommandError::new("storage", e.to_string()))?;
-    let old = PathBuf::from(staged.path);
+    let old = android_rom_files::stage_file(plugin.inner(), &game.rom_path)
+        .map_err(|error| CommandError::new("storage", error))?;
     let rom = old.with_extension(extension);
     if let Err(error) = std::fs::rename(&old, &rom) {
         let _ = std::fs::remove_file(&old);
@@ -90,13 +79,13 @@ pub fn start(app: &AppHandle, game_id: i64) -> CommandResult<()> {
         let save = target
             .saves_dir(&state.paths.data_root)
             .ok_or_else(|| CommandError::invalid("No game save folder"))?;
-        if let Some(owner) = crate::android_drive_auth::owner_key(&state.paths.data_root)
-            .map_err(|error| CommandError::new("storage", error.to_string()))?
-        {
+        let owner = crate::android_drive_auth::owner_key(&state.paths.data_root)
+            .map_err(|error| CommandError::new("storage", error.to_string()))?;
+        if let Some(owner) = owner.as_deref() {
             let units = crate::cloud_unit_guard::game_sync_units(&state.paths.data_root, &target)
                 .map_err(CommandError::invalid)?;
             for unit in units {
-                crate::android_account_saves::restore(&state.paths.data_root, &owner, &unit)
+                crate::android_account_saves::restore(&state.paths.data_root, owner, &unit)
                     .map_err(|_| {
                         CommandError::new("storage", "Cannot restore this account's save.")
                     })?;
@@ -108,6 +97,14 @@ pub fn start(app: &AppHandle, game_id: i64) -> CommandResult<()> {
             .join("android-checkpoints")
             .join(&game.platform_id)
             .join(&game.sha1);
+        let states = state
+            .paths
+            .data_root
+            .join("android-states")
+            .join(owner.as_deref().unwrap_or("local"))
+            .join(&game.platform_id)
+            .join(&game.sha1);
+        let patch_notice = android_rom_files::apply_patches(plugin.inner(), &game.rom_path, &rom);
         let (config, _) = crate::commands::input_config_view::resolve_global_only(
             &config_layers::global_config_path(&state.paths.data_root),
         );
@@ -145,6 +142,8 @@ pub fn start(app: &AppHandle, game_id: i64) -> CommandResult<()> {
             system: system_dir.to_string_lossy().into_owned(),
             save: save.to_string_lossy().into_owned(),
             journal: journal.to_string_lossy().into_owned(),
+            states: states.to_string_lossy().into_owned(),
+            patch_notice,
         };
         let _: serde_json::Value = plugin
             .run_mobile_plugin("startGame", launch)

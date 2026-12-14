@@ -1,0 +1,48 @@
+use super::{fail, GameSession, SESSION};
+use jni::{
+    objects::JClass,
+    sys::{jboolean, jint, JNI_TRUE},
+    JNIEnv,
+};
+
+fn with_session(
+    env: &mut JNIEnv,
+    action: impl FnOnce(&mut GameSession) -> Result<jint, String>,
+) -> jint {
+    let result = SESSION.with(|session| {
+        let mut session = session.borrow_mut();
+        action(session.as_mut().ok_or("No active game.")?)
+    });
+    result.unwrap_or_else(|error| {
+        fail(env, error);
+        0
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_nostyra_launcher_GameSession_nativeStateSlots(
+    mut env: JNIEnv,
+    _: JClass,
+) -> jint {
+    with_session(&mut env, |game| Ok(game.slots.occupied()))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_nostyra_launcher_GameSession_nativeState(
+    mut env: JNIEnv,
+    _: JClass,
+    slot: jint,
+    load: jboolean,
+) -> jint {
+    with_session(&mut env, |game| {
+        if load == JNI_TRUE {
+            game.slots.load(slot, &mut game.core)?;
+            if let Some(achievements) = &mut game.achievements {
+                achievements.state_loaded();
+            }
+        } else {
+            game.slots.save(slot, &mut game.core)?;
+        }
+        Ok(game.slots.occupied())
+    })
+}

@@ -32,14 +32,14 @@ export function LibraryToolbar({ autoFocusSearch, search, onSearchChange, gameCo
           value={search}
           onChange={(e) => onSearchChange(e.target.value)}
           placeholder={`Search ${gameCount} games`}
-          className="flex-1 border-0 bg-transparent font-body text-[15px] text-text outline-none placeholder:text-muted-dim"
+          className="flex-1 border-0 bg-transparent font-body text-[15px] text-text phone:min-w-0 phone:text-[13px] outline-none placeholder:text-muted-dim"
         />
       </label>
       <button
         type="button"
         onClick={onRescan}
         disabled={scanning}
-        className="inline-flex h-11 shrink-0 cursor-pointer items-center gap-2 rounded-control border-0 bg-accent-strong px-4 font-body text-sm font-bold text-white hover:bg-accent disabled:cursor-default disabled:opacity-60"
+        className="inline-flex h-11 shrink-0 cursor-pointer items-center gap-2 rounded-control border-0 bg-accent-strong px-4 font-body text-sm font-bold phone:px-3 phone:text-xs text-white hover:bg-accent disabled:cursor-default disabled:opacity-60"
       >
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M20 11a8 8 0 1 0-2.3 5.7" />

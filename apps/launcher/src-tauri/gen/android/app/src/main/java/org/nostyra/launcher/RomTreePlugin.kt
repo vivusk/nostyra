@@ -26,7 +26,7 @@ class RaCredentialArgs { lateinit var user: String; lateinit var token: String }
 class TreeArgs { lateinit var uri: String }
 
 @InvokeArg
-class GameLaunchArgs { lateinit var core: String; lateinit var rom: String; lateinit var system: String; lateinit var save: String; lateinit var journal: String }
+class GameLaunchArgs { lateinit var core: String; lateinit var rom: String; lateinit var system: String; lateinit var save: String; lateinit var journal: String; lateinit var states: String; var patchNotice: String? = null }
 
 /** Requests persistent, read-only access to a user-selected document tree. */
 @TauriPlugin
@@ -115,38 +115,30 @@ class RomTreePlugin(private val activity: Activity) : Plugin(activity) {
     fun listTree(invoke: Invoke) {
         try {
             val tree = Uri.parse(invoke.parseArgs(TreeArgs::class.java).uri)
-            val result = mutableListOf<JSObject>()
-            val pending = ArrayDeque<String>()
-            val seen = mutableSetOf<String>()
-            pending.add(DocumentsContract.getTreeDocumentId(tree))
-            while (pending.isNotEmpty()) {
-                val parent = pending.removeFirst()
-                if (!seen.add(parent)) continue
-                val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parent)
-                val projection = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-                    DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE,
-                    DocumentsContract.Document.COLUMN_SIZE)
-                val cursor = activity.contentResolver.query(children, projection, null, null, null)
-                    ?: throw IllegalStateException("Folder provider returned no listing")
-                cursor.use {
-                    requireCompleteListing(it)
-                    while (it.moveToNext()) {
-                        val id = it.getString(0) ?: throw IllegalStateException("Missing document ID")
-                        val name = it.getString(1) ?: throw IllegalStateException("Missing document name")
-                        val mime = it.getString(2) ?: throw IllegalStateException("Missing document type")
-                        if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
-                            pending.add(id)
-                        } else if (name.substringAfterLast('.', "").lowercase() in setOf("nes", "sfc", "smc", "gba")) {
-                            result.add(JSObject().put("uri", DocumentsContract.buildDocumentUriUsingTree(tree, id).toString())
-                                .put("name", name))
-                        }
-                    }
-                    requireCompleteListing(it)
-                }
-            }
+            val documents = RomDocuments(activity.contentResolver, tree)
+            val extensions = setOf("nes", "sfc", "smc", "gba")
+            val result = documents.folders().flatten()
+                .filter { !it.directory && it.name.substringAfterLast('.', "").lowercase() in extensions }
+                .map(documents::file)
+                .toList()
             invoke.resolve(JSObject().put("files", JSArray.from(result.toTypedArray())))
         } catch (error: Exception) {
             invoke.reject("Cannot read folder. Select it again in Settings.")
+        }
+    }
+
+    @Command
+    fun listRomSiblings(invoke: Invoke) {
+        try {
+            val rom = Uri.parse(invoke.parseArgs(TreeArgs::class.java).uri)
+            val documents = RomDocuments(activity.contentResolver, rom)
+            val siblings = documents.siblings(rom).filterNot { it.directory }
+            val id = DocumentsContract.getDocumentId(rom)
+            val name = siblings.first { it.id == id }.name
+            val files = siblings.filter { it.id != id }.map(documents::file)
+            invoke.resolve(JSObject().put("name", name).put("files", JSArray.from(files.toTypedArray())))
+        } catch (_: Exception) {
+            invoke.reject("Cannot read files beside the ROM")
         }
     }
 
@@ -159,6 +151,8 @@ class RomTreePlugin(private val activity: Activity) : Plugin(activity) {
             intent.putExtra("core", File(activity.applicationInfo.nativeLibraryDir, "libnostyra_${args.core}.so").absolutePath)
             intent.putExtra("rom", args.rom); intent.putExtra("system", args.system)
             intent.putExtra("save", args.save); intent.putExtra("journal", args.journal)
+            intent.putExtra("states", args.states)
+            intent.putExtra("patchNotice", args.patchNotice)
             activity.startActivity(intent)
             invoke.resolve(JSObject())
         } catch (error: Exception) { invoke.reject("Could not open game") }

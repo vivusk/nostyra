@@ -19,6 +19,9 @@ internal class GameControls {
         set(source, if (pressed) old or (1 shl bit) else old and (1 shl bit).inv())
     }
     @Synchronized fun clear() = sources.clear()
+    @Synchronized fun clearTouch() {
+        sources.keys.removeAll { it.startsWith("touch:") }
+    }
     @Synchronized fun buttons(): Int = sources.values.fold(0) { a, b -> a or b }
 }
 
@@ -35,31 +38,55 @@ internal fun dpadMask(x: Float, y: Float, width: Int, height: Int): Int {
     return mask
 }
 
-internal class DpadView(context: Context, private val update: (Int) -> Unit) : View(context) {
+internal class DpadView(
+    context: Context,
+    private val update: (Int) -> Unit
+) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textSize = 20 * resources.displayMetrics.density
         textAlign = Paint.Align.CENTER
     }
     private var pointer = -1
-    init { setBackgroundColor(0x88505050.toInt()); contentDescription = "D-pad" }
+    private var mask = 0
+
+    init {
+        contentDescription = "D-pad"
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        canvas.drawText("↑", width / 2f, height * .27f, paint)
-        canvas.drawText("↓", width / 2f, height * .9f, paint)
-        canvas.drawText("←", width * .2f, height * .6f, paint)
-        canvas.drawText("→", width * .8f, height * .6f, paint)
+        val radius = width * .075f
+        paint.color = 0xff393c50.toInt()
+        canvas.drawRoundRect(width * .31f, 0f, width * .69f, height.toFloat(), radius, radius, paint)
+        canvas.drawRoundRect(0f, height * .31f, width.toFloat(), height * .69f, radius, radius, paint)
+        drawArrow(canvas, "↑", .5f, .27f, 4)
+        drawArrow(canvas, "↓", .5f, .9f, 5)
+        drawArrow(canvas, "←", .2f, .6f, 6)
+        drawArrow(canvas, "→", .8f, .6f, 7)
     }
+
+    private fun drawArrow(canvas: Canvas, label: String, x: Float, y: Float, bit: Int) {
+        paint.color = if (mask and (1 shl bit) != 0) 0xffccbaff.toInt() else Color.WHITE
+        canvas.drawText(label, width * x, height * y, paint)
+    }
+
+    private fun updateMask(nextMask: Int) {
+        if (mask != nextMask) invalidate()
+        mask = nextMask
+        update(mask)
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> pointer = event.getPointerId(0)
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { pointer = -1; update(0); return true }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { pointer = -1; updateMask(0); return true }
             MotionEvent.ACTION_POINTER_UP -> if (event.getPointerId(event.actionIndex) == pointer) {
-                pointer = -1; update(0); return true
+                pointer = -1; updateMask(0); return true
             }
         }
         val index = event.findPointerIndex(pointer)
-        if (index >= 0) update(dpadMask(event.getX(index), event.getY(index), width, height))
+        if (index >= 0) updateMask(dpadMask(event.getX(index), event.getY(index), width, height))
         return true
     }
 }
