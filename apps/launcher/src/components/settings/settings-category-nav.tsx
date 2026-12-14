@@ -13,7 +13,7 @@ export function SettingsCategoryNav({ categories, active, onSelect }: SettingsCa
   return (
     <nav
       aria-label="Settings categories"
-      className="flex flex-row flex-wrap gap-2 @3xl:sticky @3xl:top-0 @3xl:w-44 @3xl:shrink-0 @3xl:flex-col"
+      className="flex flex-row flex-wrap gap-2 phone:flex-nowrap phone:gap-1 phone:rounded-card phone:border phone:border-border phone:bg-surface phone:p-1 @3xl:sticky @3xl:top-0 @3xl:w-44 @3xl:shrink-0 @3xl:flex-col"
     >
       {categories.map((category) => {
         const isActive = category.id === active;
@@ -23,7 +23,7 @@ export function SettingsCategoryNav({ categories, active, onSelect }: SettingsCa
             type="button"
             aria-current={isActive ? "page" : undefined}
             onClick={() => onSelect(category.id)}
-            className={`min-h-10 rounded-control border-0 px-3.5 text-left font-body text-sm font-medium phone:px-2.5 phone:text-xs ${
+            className={`min-h-10 rounded-control border-0 px-3.5 text-left font-body text-sm font-medium phone:min-h-11 phone:min-w-0 phone:flex-1 phone:px-2 phone:text-center ${
               isActive ? "bg-nav-active text-white" : "cursor-pointer bg-transparent text-text-nav hover:bg-nav-hover hover:text-white"
             }`}
           >

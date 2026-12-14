@@ -18,8 +18,8 @@ const DANGER_BUTTON =
 function Row({ label, children, title }: { label: string; children: ReactNode; title?: string }) {
   return (
     <div className="flex justify-between gap-4 border-b border-[#22222A] py-3 text-sm phone:gap-2 phone:py-2 phone:text-xs">
-      <span className="text-muted">{label}</span>
-      <span className="text-right break-all" title={title}>
+      <span className="text-muted phone:shrink-0">{label}</span>
+      <span className="text-right break-all phone:min-w-0 phone:wrap-anywhere phone:break-normal" title={title}>
         {children}
       </span>
     </div>
@@ -48,7 +48,7 @@ export function DetailInfoPanel({ game, onEdit, onRemoved }: DetailInfoPanelProp
   const nothingFound = kinds.length === 2 && kinds.every((a) => a.status === "not-found");
 
   return (
-    <aside aria-label="Game info" className="flex max-w-[380px] flex-[1_1_300px] flex-col">
+    <aside aria-label="Game info" className="flex max-w-[380px] flex-[1_1_300px] flex-col phone:max-w-none phone:basis-full">
       <Row label="Play time">{game.stats.totalPlayS > 0 ? formatPlayTime(game.stats.totalPlayS) : "Not played"}</Row>
       <Row label="Last played">{game.stats.lastPlayedAt !== null ? formatDateTime(game.stats.lastPlayedAt) : "Never"}</Row>
       <Row label="Core">{[game.coreName, game.coreVersion].filter(Boolean).join(" ")}</Row>
@@ -62,7 +62,7 @@ export function DetailInfoPanel({ game, onEdit, onRemoved }: DetailInfoPanelProp
       <Row label="CRC32">
         <span className="font-mono">{game.crc32}</span>
       </Row>
-      <div className="flex flex-wrap gap-2.5 pt-[18px]">
+      <div className="flex flex-wrap gap-2.5 pt-[18px] phone:gap-2 phone:pt-3 phone:[&>button]:grow phone:[&>button]:px-3">
         <button type="button" onClick={onEdit} className={BUTTON}>
           Edit metadata
         </button>

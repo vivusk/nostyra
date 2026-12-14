@@ -29,7 +29,7 @@ export function RecentlyAddedRow({ games, onOpen }: RecentlyAddedRowProps) {
             title={game.title}
             className="aspect-[3/4] w-full rounded-card border border-white/6"
           />
-          <span className="truncate text-sm font-semibold phone:text-xs">{game.title}</span>
+          <span className="truncate text-sm font-semibold phone:line-clamp-2 phone:min-h-8 phone:text-xs phone:leading-4 phone:whitespace-normal">{game.title}</span>
           <span className="-mt-1.5 truncate text-xs text-muted phone:mt-0 phone:text-[11px]">{addedMeta(game)}</span>
         </button>
       ))}

@@ -28,7 +28,7 @@ export function SidebarNavigation({
   return (
     <nav
       aria-label="Main"
-      className="flex shrink-0 flex-row gap-1 border-t border-sidebar-border bg-sidebar px-2 py-1 md:w-[248px] md:flex-col md:gap-1.5 md:overflow-y-auto md:border-t-0 md:border-r md:px-[18px] md:py-7"
+      className="flex shrink-0 flex-row gap-1 border-t border-sidebar-border bg-sidebar px-2 py-1 md:w-[248px] md:flex-col md:gap-1.5 md:overflow-y-auto md:border-t-0 md:border-r md:px-[18px] md:py-7 md:phone:w-48 md:phone:px-2 md:phone:py-3"
     >
       <div className="hidden flex-col gap-1 px-3.5 pb-7 md:flex">
         <div className="flex items-center gap-2.5">
@@ -90,7 +90,7 @@ function NavButton({ active, className = "", isCurrentPage = active, disabled = 
   const stateClasses = disabled
     ? "cursor-default text-disabled"
     : active
-      ? "bg-nav-active text-white"
+      ? "bg-nav-active text-white phone:bg-nav-active"
       : "cursor-pointer text-text-nav hover:bg-nav-hover hover:text-white";
   return (
     <button

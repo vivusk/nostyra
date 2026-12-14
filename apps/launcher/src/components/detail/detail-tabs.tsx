@@ -36,7 +36,7 @@ export function DetailTabs({ value, onChange }: DetailTabsProps) {
   };
 
   return (
-    <div role="tablist" aria-label="Game sections" onKeyDown={onKeyDown} className="flex flex-wrap gap-8 border-b border-[#22222A] px-10 phone:flex-nowrap phone:gap-2 phone:overflow-x-auto phone:px-3">
+    <div role="tablist" aria-label="Game sections" onKeyDown={onKeyDown} className="flex flex-wrap gap-8 border-b border-[#22222A] px-10 phone:launcher-scroll-row phone:gap-1 phone:px-4">
       {DETAIL_TABS.map((tab, index) => {
         const active = tab === value;
         return (
@@ -52,7 +52,7 @@ export function DetailTabs({ value, onChange }: DetailTabsProps) {
             aria-controls={detailTabPanelId}
             tabIndex={active ? 0 : -1}
             onClick={() => onChange(tab)}
-            className={`h-12 cursor-pointer border-0 bg-transparent px-1 font-body text-[15px] font-bold phone:h-11 phone:shrink-0 phone:text-xs ${
+            className={`h-12 cursor-pointer border-0 bg-transparent px-1 font-body text-[15px] font-bold phone:h-11 phone:grow phone:shrink-0 phone:whitespace-nowrap phone:text-xs ${
               active ? "text-white shadow-[inset_0_-3px_0_var(--color-accent-strong)]" : "text-muted hover:text-white"
             }`}
           >

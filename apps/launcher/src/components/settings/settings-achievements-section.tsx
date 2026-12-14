@@ -2,6 +2,7 @@ import type { RaAccount } from "../../api/tauri-commands-achievements";
 import type { GameplayConfigKey } from "../../api/tauri-commands-gameplay";
 import { useAchievementsCapabilities, useRaAccount, useRaLogout } from "../../hooks/use-achievements-queries";
 import { useGameplayConfig, useSetGameplayConfigValue } from "../../hooks/use-gameplay-config-queries";
+import { useSetupState } from "../../hooks/use-library-queries";
 import { SettingsAchievementsLoginForm } from "./settings-achievements-login-form";
 import { SettingsButton } from "./settings-button";
 import { SettingsHelp } from "./settings-help";
@@ -13,12 +14,13 @@ interface Toggle {
   key: ToggleKey;
   label: string;
   help?: string;
+  desktopOnly?: boolean;
 }
 
 const TOGGLES: Toggle[] = [
   { key: "achievements.enabled", label: "Enable achievements", help: "Off: games start without RetroAchievements" },
-  { key: "achievements.sound", label: "Unlock sound" },
-  { key: "achievements.leaderboard_popups", label: "Leaderboard pop-ups", help: "Start, fail and submit messages in game" },
+  { key: "achievements.sound", label: "Unlock sound", desktopOnly: true },
+  { key: "achievements.leaderboard_popups", label: "Leaderboard pop-ups", help: "Start, fail and submit messages in game", desktopOnly: true },
   {
     key: "achievements.patched_rom_fallback",
     label: "Use original ROM achievements for patched games (softcore)",
@@ -32,28 +34,31 @@ const HARDCORE: Toggle = {
   help: "Hardcore: no save-state loading, rewind or resume; requires restart of the game",
 };
 
-/** Settings → RetroAchievements: login (or account + Log out), the unencrypted-token
- *  notice, and the global `[achievements]` toggles. Hardcore appears only when the
- *  build allows it (`achievements_capabilities`). */
+/** Settings → RetroAchievements: account, credential storage notice and gameplay toggles. */
 export function SettingsAchievementsSection() {
+  const { data: setup } = useSetupState();
   const { data: account, isPending } = useRaAccount();
   const { data: capabilities } = useAchievementsCapabilities();
   const { data: view } = useGameplayConfig(null);
   const setValue = useSetGameplayConfigValue();
-  const toggles = capabilities?.hardcoreUi ? [...TOGGLES, HARDCORE] : TOGGLES;
+  const android = setup?.android === true;
+  const toggles = TOGGLES.filter((toggle) => !android || !toggle.desktopOnly);
+  if (!android && capabilities?.hardcoreUi) toggles.push(HARDCORE);
 
   return (
     <>
       {isPending ? null : account ? <AccountLine account={account} /> : <SettingsAchievementsLoginForm />}
       <SettingsHelp
-        more={
+        more={android ? undefined : (
           <>
             The token is in &lt;data folder&gt;/achievements/credentials.json — anyone with access to this PC
             account can read it; Log out deletes it.
           </>
-        }
+        )}
       >
-        Your password is used once and never stored; your login token is saved unencrypted on this PC.
+        {android
+          ? "Your password is used once and never stored. Your login token is encrypted on this device."
+          : "Your password is used once and never stored; your login token is saved unencrypted on this PC."}
       </SettingsHelp>
       {view && (
         <div className="flex flex-col gap-2">
@@ -79,8 +84,8 @@ function AccountLine({ account }: { account: RaAccount }) {
   const points =
     account.points !== null ? ` (${account.points} points · ${account.softcorePoints ?? 0} softcore)` : "";
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-control bg-surface-raised px-4 py-2 text-sm">
-      <span className="flex-1">
+    <div className="flex flex-wrap items-center gap-3 rounded-control bg-surface-raised px-4 py-2 text-sm phone:settings-inline-action">
+      <span className="flex-1 phone:wrap-anywhere">
         Logged in as <strong>{account.user}</strong>
         {points}
       </span>

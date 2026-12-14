@@ -39,7 +39,7 @@ export function GameDetailPage({ gameId }: { gameId: number }) {
   }
 
   return (
-    <div className="-mx-10 -mt-8 -mb-14 phone:-mx-3 phone:-mt-3 phone:-mb-5">
+    <div className="-mx-10 -mt-8 -mb-14 phone:-mx-4 phone:-mt-4 phone:-mb-5">
       <DetailHeroHeader
         game={game}
         backLabel={backLabel}
@@ -48,12 +48,12 @@ export function GameDetailPage({ gameId }: { gameId: number }) {
         onPlay={() => play(game.id)}
       />
       <DetailTabs value={tab} onChange={setTab} />
-      <div className="flex max-w-[1360px] flex-wrap gap-10 px-10 pt-8 pb-14 phone:gap-4 phone:px-3 phone:pt-4 phone:pb-5">
+      <div className="flex max-w-[1360px] flex-wrap gap-10 px-10 pt-8 pb-14 phone:gap-5 phone:px-4 phone:pt-4 phone:pb-5">
         <div
           id={detailTabPanelId}
           role="tabpanel"
           aria-labelledby={`detail-tab-${DETAIL_TABS.indexOf(tab)}`}
-          className="flex min-w-0 flex-[999_1_560px] flex-col gap-8">
+          className="flex min-w-0 flex-[999_1_560px] flex-col gap-8 phone:gap-4">
           {tab === "Overview" && <DetailAboutSection description={game.metadata?.description ?? null} />}
           {tab === "Save states" && <SaveStatesTab game={game} />}
           {tab === "Settings" && <GameSettingsTab gameId={game.id} platformId={game.platformId} />}

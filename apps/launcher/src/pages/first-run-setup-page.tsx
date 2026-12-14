@@ -16,8 +16,8 @@ export function FirstRunSetupPage() {
   const { data: folders } = useLibraryFolders();
   const { data: systems } = useSystems();
   return (
-    <main className="flex h-full items-center justify-center overflow-y-auto p-4 sm:p-10">
-      <div className="flex w-full max-w-xl flex-col gap-8 phone:gap-4">
+    <main className="flex h-full items-center justify-center overflow-y-auto p-4 sm:p-10 phone:items-start phone:p-4">
+      <div className="flex w-full max-w-xl flex-col gap-8 phone:my-auto phone:gap-4">
         <header className="flex flex-col gap-3">
           <div className="flex items-center gap-2.5">
             <NostyraLogoMark />
@@ -71,7 +71,7 @@ function SetupStep({ number, title, done, children }: { number: number; title: s
       >
         {done ? "✓" : number}
       </span>
-      <div className="flex flex-1 flex-col gap-3">
+      <div className="flex min-w-0 flex-1 flex-col gap-3">
         <h2 className="m-0 font-display text-lg font-semibold phone:text-base">
           {title}
           {done && <span className="sr-only"> (done)</span>}

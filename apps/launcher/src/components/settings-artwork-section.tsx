@@ -27,7 +27,7 @@ export function SettingsArtworkSection() {
         {stats ? `${stats.files} images cached · ${formatMegabytes(stats.bytes)}` : "Cache size unknown"}
         {fetching && progress ? ` · fetching ${progress.done}/${progress.total}` : ""}
       </p>
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-wrap gap-3 phone:settings-action-pair">
         <SettingsButton onClick={() => startFetch.mutate(undefined)} disabled={fetching}>
           {fetching ? "Fetching artwork…" : "Fetch missing artwork"}
         </SettingsButton>

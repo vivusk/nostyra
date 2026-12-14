@@ -32,13 +32,13 @@ export function SettingsCloudProviderPicker({ status }: { status: CloudStatus })
 
   return (
     <div className="flex flex-col gap-3">
-      <SettingRow controlId="cloud-provider" label="Sync saves with">
+      <SettingRow controlId="cloud-provider" label="Sync saves with" className="phone:grid phone:gap-2 phone:pb-0">
         <select
           id="cloud-provider"
           value={selected}
           disabled={locked}
           onChange={(e) => setChoice(e.target.value as CloudProviderId)}
-          className="h-11 rounded-control border border-border-strong bg-surface-raised px-3 font-body text-sm text-text disabled:opacity-60"
+          className="h-11 max-w-full rounded-control border border-border-strong bg-surface-raised px-3 font-body text-sm text-text disabled:opacity-60"
         >
           {ORDER.filter((id) => !setup?.android || id === "off" || id === "google_drive").map((id) => (
             <option key={id} value={id}>
@@ -62,7 +62,7 @@ function TurnOffButton({ status }: { status: CloudStatus }) {
   const [confirm, setConfirm] = useState(false);
   return (
     <>
-      <SettingsButton onClick={() => setConfirm(true)} disabled={signOut.isPending} className="w-fit">
+      <SettingsButton onClick={() => setConfirm(true)} disabled={signOut.isPending} className="w-fit phone:w-full">
         Turn off cloud saves
       </SettingsButton>
       {confirm && (
@@ -119,7 +119,7 @@ export function SignInButton({ provider, label = "Sign in" }: { provider: CloudP
   }
   return (
     <div className="flex flex-col gap-2">
-      <SettingsButton variant="primary" onClick={() => signIn.mutate(provider)} className="w-fit">
+      <SettingsButton variant="primary" onClick={() => signIn.mutate(provider)} className="w-fit phone:w-full">
         {label} with {CLOUD_PROVIDER_NAMES[provider]}
       </SettingsButton>
       {signIn.isError && (

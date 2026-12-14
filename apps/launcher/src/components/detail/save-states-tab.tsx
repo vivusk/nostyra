@@ -63,19 +63,19 @@ export function SaveStatesTab({ game }: { game: GameDetail }) {
   if (!states) return isError ? <p className="m-0 text-text-soft">The save states could not be loaded.</p> : null;
 
   return (
-    <section aria-labelledby="save-states-title" className="flex flex-col gap-5">
+    <section aria-labelledby="save-states-title" className="flex flex-col gap-5 phone:gap-3">
       <div className="flex flex-wrap items-center gap-3">
-        <h2 id="save-states-title" className="m-0 font-display text-[22px] font-semibold">
+        <h2 id="save-states-title" className="m-0 font-display text-[22px] font-semibold phone:text-base">
           Save states
         </h2>
         {capabilities.cloudSaves && <CloudSyncChip gameId={game.id} />}
       </div>
       {states.length === 0 ? (
-        <p className="m-0 max-w-[720px] rounded-[14px] border border-dashed border-[#33333D] bg-surface p-7 leading-relaxed text-text-soft">
+        <p className="m-0 max-w-[720px] rounded-[14px] border border-dashed border-[#33333D] bg-surface p-7 leading-relaxed text-text-soft phone:p-4">
           No save states yet. Press F1 in-game or use the pause menu (Esc).
         </p>
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-5">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-5 phone:grid-cols-[repeat(auto-fill,minmax(min(100%,200px),1fr))] phone:gap-3">
           {states.map((state) => (
             <SaveStateCard
               key={state.slot}

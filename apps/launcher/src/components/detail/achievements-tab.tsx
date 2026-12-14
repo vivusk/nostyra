@@ -6,7 +6,7 @@ import { relativeTimeInSentence } from "../../lib/relative-time";
 import { useNavigation } from "../../navigation/navigation-context";
 import { AchievementRow } from "./achievement-row";
 
-const CARD = "flex max-w-[720px] flex-col gap-4 rounded-[14px] border border-border bg-surface p-7";
+const CARD = "flex max-w-[720px] flex-col gap-4 rounded-[14px] border border-border bg-surface p-7 phone:gap-3 phone:p-4";
 
 /** Detail → Achievements: the runner's last snapshot for this game (header + rows,
  *  unlocked first), or why there is none. Refreshed by `achievements-changed` and at
@@ -45,7 +45,7 @@ function AchievementList({ view }: { view: GameAchievementsView }) {
       <div className="flex flex-wrap items-center gap-4">
         {icon && <img src={icon} alt="" aria-hidden="true" className="size-14 rounded-md" />}
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <h2 id="achievements-title" className="m-0 font-display text-[22px] font-semibold">
+          <h2 id="achievements-title" className="m-0 font-display text-[22px] font-semibold phone:text-base">
             {game.unlocked} of {game.total} unlocked
           </h2>
           <span className="text-sm text-muted">
@@ -76,7 +76,7 @@ function AchievementList({ view }: { view: GameAchievementsView }) {
 function Message({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
     <section className={CARD}>
-      <h2 className="m-0 font-display text-[22px] font-semibold">Achievements</h2>
+      <h2 className="m-0 font-display text-[22px] font-semibold phone:text-base">Achievements</h2>
       <p className="m-0 leading-relaxed text-text-soft">{children}</p>
       {action}
     </section>

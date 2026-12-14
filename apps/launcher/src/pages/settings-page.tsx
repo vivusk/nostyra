@@ -3,18 +3,18 @@ import { capabilities } from "../backend";
 import { SettingsCategoryNav } from "../components/settings/settings-category-nav";
 import { SettingsSection } from "../components/settings/settings-section-card";
 import { SETTINGS_SECTIONS } from "../components/settings/settings-section-registry";
+import { useSetupState } from "../hooks/use-library-queries";
 import { resolveSettingsCategory, settingsCategories } from "../lib/settings-categories";
 import { useNavigation } from "../navigation/navigation-context";
 import { readLastSettingsCategory, writeLastSettingsCategory } from "../navigation/settings-category-memory";
 import { PageHeader } from "./page-header";
 
-/** Fixed per build, so computed once. */
-const categories = settingsCategories(capabilities);
-
 /** Settings: one category's sections at a time (Library, Emulation, Gameplay, Online, App).
  *  The route's `category` picks it; otherwise the last one opened. */
 export function SettingsPage() {
   const { route, navigate } = useNavigation();
+  const { data: setup } = useSetupState();
+  const categories = settingsCategories(capabilities, setup?.android);
   const active = resolveSettingsCategory(
     route.page === "settings" ? route.category : null,
     readLastSettingsCategory(),

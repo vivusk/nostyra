@@ -12,7 +12,7 @@ interface HomeHeroSelectorProps {
  *  thumb + title + reason; the active row has an accent inset bar. */
 export function HomeHeroSelector({ entries, selected, onSelect }: HomeHeroSelectorProps) {
   return (
-    <div role="group" aria-label="Featured games" className="flex max-w-[300px] flex-[1_1_240px] flex-col gap-2 phone:max-w-none phone:basis-full phone:flex-row phone:overflow-x-auto">
+    <div role="group" aria-label="Featured games" className="flex max-w-[300px] flex-[1_1_240px] flex-col gap-2 phone:launcher-scroll-row phone:max-w-none phone:basis-full phone:flex-row phone:snap-x phone:p-0.5">
       {entries.map((entry, index) => {
         const active = index === selected;
         return (
@@ -21,7 +21,7 @@ export function HomeHeroSelector({ entries, selected, onSelect }: HomeHeroSelect
             type="button"
             aria-pressed={active}
             onClick={() => onSelect(index)}
-            className={`flex min-h-24 cursor-pointer items-center gap-3.5 rounded-card border-0 p-2.5 text-left font-body phone:min-h-0 phone:w-[155px] phone:shrink-0 phone:gap-2 phone:p-1.5 ${
+            className={`flex min-h-24 cursor-pointer items-center gap-3.5 rounded-card border-0 p-2.5 text-left font-body phone:min-h-0 phone:basis-[min(45%,10rem)] phone:shrink-0 phone:snap-start phone:gap-2 phone:p-1.5 ${
               active ? "bg-[#22222B] shadow-[inset_3px_0_0_var(--color-accent-strong)]" : "bg-transparent hover:bg-nav-hover"
             }`}
           >

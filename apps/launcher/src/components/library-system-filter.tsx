@@ -26,12 +26,12 @@ export function LibrarySystemFilter({ value, onChange }: LibrarySystemFilterProp
   const options = [{ id: "", label: "All systems" }, ...systems.map((s) => ({ id: s.id, label: s.shortLabel }))];
   if (options.length > MAX_PILL_OPTIONS) {
     return (
-      <label className="flex h-10 items-center gap-2 rounded-[20px] border border-border-strong px-4 text-sm text-text-soft phone:gap-1 phone:px-2 phone:text-xs">
+      <label className="phone:library-select-field flex h-10 items-center gap-2 rounded-[20px] border border-border-strong px-4 text-sm text-text-soft">
         System
         <select
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          className="max-w-48 cursor-pointer border-0 bg-transparent font-body text-sm font-bold text-text outline-none phone:max-w-32 phone:text-xs"
+          className="phone:library-select-value max-w-48 cursor-pointer border-0 bg-transparent font-body text-sm font-bold text-text outline-none"
         >
           {options.map((option) => (
             <option key={option.id || "all"} value={option.id} className="bg-surface-raised">
@@ -43,7 +43,7 @@ export function LibrarySystemFilter({ value, onChange }: LibrarySystemFilterProp
     );
   }
   return (
-    <div role="group" aria-label="Systems" className="flex flex-wrap gap-2.5">
+    <div role="group" aria-label="Systems" className="flex flex-wrap gap-2.5 phone:launcher-scroll-row phone:basis-full phone:gap-1.5 phone:p-0.5">
       {options.map((option) => {
         const active = option.id === value;
         return (
@@ -52,7 +52,7 @@ export function LibrarySystemFilter({ value, onChange }: LibrarySystemFilterProp
             type="button"
             aria-pressed={active}
             onClick={() => onChange(option.id)}
-            className={`h-10 cursor-pointer rounded-[20px] border px-4 font-body text-sm font-bold ${
+            className={`h-10 cursor-pointer rounded-[20px] border px-4 font-body text-sm font-bold phone:shrink-0 phone:px-2.5 phone:text-xs ${
               active
                 ? "border-accent bg-accent text-app-bg"
                 : "border-border-strong bg-transparent text-text-soft hover:border-[#4A4A55] hover:text-white"

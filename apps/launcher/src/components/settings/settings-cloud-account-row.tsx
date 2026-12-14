@@ -41,9 +41,11 @@ export function SettingsCloudAccountRow({ status }: { status: CloudStatus }) {
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-3 rounded-control bg-surface-raised px-4 py-2 text-sm">
-        <span className="flex-1 break-all">
-          {CLOUD_PROVIDER_NAMES[status.provider]} · <strong>{account}</strong>
+      <div className="flex flex-wrap items-center gap-3 rounded-control bg-surface-raised px-4 py-2 text-sm phone:settings-inline-action">
+        <span className="flex-1 break-all phone:min-w-0 phone:wrap-anywhere phone:break-normal">
+          <span className="phone:block phone:text-xs phone:text-muted">{CLOUD_PROVIDER_NAMES[status.provider]}</span>
+          <span className="phone:hidden"> · </span>
+          <strong>{account}</strong>
         </span>
         <SettingsButton size="sm" onClick={() => setConfirmSignOut(true)} disabled={signOut.isPending}>
           Sign out
@@ -52,11 +54,11 @@ export function SettingsCloudAccountRow({ status }: { status: CloudStatus }) {
       {status.provider === "google_drive" && (
         <p className="m-0 text-sm text-text-soft">Google Drive sync covers NES, SNES and GBA games.</p>
       )}
-      <div className="flex flex-wrap items-center gap-3">
-        <SettingsButton onClick={() => syncNow.mutate()} disabled={syncing} className="w-fit">
+      <div className="flex flex-wrap items-center gap-3 phone:grid phone:gap-1.5">
+        <SettingsButton onClick={() => syncNow.mutate()} disabled={syncing} className="w-fit phone:w-full">
           {syncing ? "Syncing…" : "Sync now"}
         </SettingsButton>
-        <p className="m-0 text-sm text-text-soft" role="status">
+        <p className="m-0 text-sm text-text-soft phone:text-center phone:text-xs" role="status">
           {progress && progress.total > 0
             ? `Syncing ${Math.min(progress.done + 1, progress.total)} of ${progress.total}…`
             : status.lastSyncAt !== null

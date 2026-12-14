@@ -110,7 +110,7 @@ export function LibraryPage({ focusSearch = false }: { focusSearch?: boolean }) 
             grid it orders. Both rows run left to right, so a narrow window wraps them as
             compact pills instead of stranding one on the right. */}
         <div className="flex flex-col gap-3 phone:gap-2">
-          <div className="flex flex-wrap items-center gap-2.5 phone:gap-1.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-2.5 phone:gap-1.5">
             <LibraryFilterPills value={filter} onChange={(value) => changeView({ filter: value })} />
             {showRemoveAll && (
               <button
@@ -123,7 +123,7 @@ export function LibraryPage({ focusSearch = false }: { focusSearch?: boolean }) 
               </button>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-2.5 phone:gap-1.5">
+          <div className="flex flex-wrap items-center gap-2.5 phone:items-stretch phone:gap-1.5">
             <LibrarySystemFilter value={platform ?? ""} onChange={(value) => changeView({ system: value })} />
             <LibraryGenreSelect value={genre} onChange={(value) => changeView({ genre: value })} />
             <LibrarySortSelect value={sort} onChange={(value) => changeView({ sort: value })} />
@@ -184,6 +184,6 @@ function EmptyLibrary({ filtered, scanning }: { filtered: boolean; scanning: boo
     ? "No games match this search or filter."
     : `No ${supportedSystemsText(systems)} games found in your folders. Add another folder in Settings.`;
   return (
-    <section className="rounded-card border border-border bg-surface px-6 py-10 text-center text-text-soft">{text}</section>
+    <section className="rounded-card border border-border bg-surface px-6 py-10 text-center text-text-soft phone:p-5">{text}</section>
   );
 }

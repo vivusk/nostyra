@@ -49,14 +49,14 @@ export function DetailHeroHeader({ game, backLabel, onBack, sessionGameId, onPla
       <button
         type="button"
         onClick={onBack}
-        className="absolute top-6 left-10 inline-flex phone:top-2 phone:left-3 phone:text-xs h-11 cursor-pointer items-center gap-2 rounded-[22px] border-0 bg-[rgba(10,10,16,0.6)] px-4 font-body font-semibold text-text"
+        className="absolute top-6 left-10 inline-flex phone:top-2 phone:left-4 phone:text-xs h-11 cursor-pointer items-center gap-2 rounded-[22px] border-0 bg-[rgba(10,10,16,0.6)] px-4 font-body font-semibold text-text"
       >
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
           <path d="M15 18l-6-6 6-6" />
         </svg>
         {backLabel}
       </button>
-      <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-end gap-7 bg-[rgba(10,10,16,0.78)] px-10 py-9 phone:relative phone:items-center phone:gap-3 phone:p-3">
+      <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-end gap-7 bg-[rgba(10,10,16,0.78)] px-10 py-9 phone:relative phone:items-center phone:gap-3 phone:px-4 phone:py-3">
         <CoverImage
           src={assetUrl(game.coverPath, game.coverCheckedAt)}
           title={game.title}
@@ -73,7 +73,7 @@ export function DetailHeroHeader({ game, backLabel, onBack, sessionGameId, onPla
             onClick={onPlay}
             disabled={running || disabledReason !== null}
             title={disabledReason ?? undefined}
-            className="inline-flex h-14 cursor-pointer items-center gap-3 rounded-card border-0 bg-accent-strong px-9 font-body text-[17px] font-bold phone:h-11 phone:px-4 phone:text-sm text-white hover:bg-accent disabled:cursor-default disabled:opacity-60"
+            className="inline-flex h-14 cursor-pointer items-center gap-3 rounded-card border-0 bg-accent-strong px-9 font-body text-[17px] font-bold phone:h-11 phone:grow phone:justify-center phone:gap-2 phone:px-3 phone:text-sm text-white hover:bg-accent disabled:cursor-default disabled:opacity-60"
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <path d="M7 4v16l13-8z" />

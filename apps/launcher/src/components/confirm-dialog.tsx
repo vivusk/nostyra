@@ -29,12 +29,12 @@ export function ConfirmDialog({ title, children, confirmLabel, danger = false, o
       aria-labelledby="confirm-dialog-title"
       className="m-auto w-[min(440px,calc(100vw-48px))] rounded-[14px] border border-border-strong bg-surface p-0 text-text backdrop:bg-black/60"
     >
-      <div className="flex flex-col gap-4 p-7">
-        <h2 id="confirm-dialog-title" className="m-0 font-display text-[22px] font-semibold">
+      <div className="flex flex-col gap-4 p-7 phone:gap-3 phone:p-4">
+        <h2 id="confirm-dialog-title" className="m-0 font-display text-[22px] font-semibold phone:text-lg">
           {title}
         </h2>
         <p className="m-0 leading-relaxed text-text-soft">{children}</p>
-        <div className="flex justify-end gap-3">
+        <div className="flex justify-end gap-3 phone:flex-wrap phone:gap-2">
           <button
             ref={cancelRef}
             type="button"

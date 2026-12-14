@@ -43,6 +43,20 @@ test("web hides Online and the capability-gated sections", () => {
   );
 });
 
+test("Android shows only the sections backed by its launcher and game activity", () => {
+  const categories = settingsCategories(desktop, true);
+  assert.deepEqual(
+    categories.map((c) => [c.id, c.sections]),
+    [
+      ["library", ["rom-folders", "artwork"]],
+      ["online", ["achievements", "cloud-saves"]],
+      ["app", ["about"]],
+    ],
+  );
+  assert.equal(resolveSettingsCategory("emulation", "online", categories), "online");
+  assert.equal(resolveSettingsCategory("emulation", "gameplay", categories), "library");
+});
+
 test("Online with only netplay holds just netplay", () => {
   const online = settingsCategories({ ...web, netplay: true }).find((c) => c.id === "online");
   assert.deepEqual(online?.sections, ["netplay"]);

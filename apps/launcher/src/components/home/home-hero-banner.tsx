@@ -33,7 +33,7 @@ export function HomeHeroBanner({ game, reason, sessionBusy, onPlay, onOpen }: Ho
           src={snap}
           alt=""
           aria-hidden="true"
-          className="absolute inset-0 size-full object-cover [image-rendering:pixelated]"
+          className="absolute inset-0 size-full object-cover [image-rendering:pixelated] phone:object-top"
         />
       ) : (
         <>
@@ -43,7 +43,7 @@ export function HomeHeroBanner({ game, reason, sessionBusy, onPlay, onOpen }: Ho
           </div>
         </>
       )}
-      <div className="absolute inset-x-0 bottom-0 flex flex-col gap-3.5 bg-[rgba(10,10,16,0.7)] px-11 py-10 phone:relative phone:w-full phone:gap-1.5 phone:px-4 phone:py-3">
+      <div className="absolute inset-x-0 bottom-0 flex flex-col gap-3.5 bg-[rgba(10,10,16,0.7)] px-11 py-10 phone:relative phone:w-full phone:gap-1.5 phone:bg-transparent phone:bg-linear-to-t phone:from-black/90 phone:to-black/65 phone:px-4 phone:py-3">
         <span className="text-xs font-bold tracking-[0.12em] text-link">{heroEyebrow(reason)}</span>
         <h1 className="m-0 line-clamp-2 font-display text-5xl font-bold phone:text-[22px] phone:leading-tight tracking-[-0.02em]">{game.title}</h1>
         <div className="flex flex-wrap gap-[18px] text-sm phone:gap-2 phone:text-xs text-text-soft">
@@ -56,7 +56,7 @@ export function HomeHeroBanner({ game, reason, sessionBusy, onPlay, onOpen }: Ho
             type="button"
             onClick={() => onPlay(game)}
             disabled={game.missing || sessionBusy}
-            className="inline-flex h-12 cursor-pointer items-center gap-2.5 rounded-control border-0 bg-accent-strong px-6 font-body text-[15px] font-bold phone:h-11 phone:px-3 phone:text-xs text-white hover:bg-accent disabled:cursor-default disabled:opacity-50"
+            className="inline-flex h-12 cursor-pointer items-center gap-2.5 rounded-control border-0 bg-accent-strong px-6 font-body text-[15px] font-bold phone:h-11 phone:justify-center phone:px-3 phone:text-xs text-white hover:bg-accent disabled:cursor-default disabled:opacity-50"
           >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <path d="M7 4v16l13-8z" />

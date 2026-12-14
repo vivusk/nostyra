@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { GameDetail } from "../../api/tauri-commands-artwork";
 import type { NetplayJoinRole } from "../../api/tauri-commands-netplay";
@@ -12,33 +12,50 @@ type MenuDialog = { kind: "host" } | { kind: "join"; role: NetplayJoinRole } | {
 
 const ITEM =
   "flex w-full cursor-pointer items-center rounded-control border-0 bg-transparent px-3 py-2.5 text-left font-body text-sm font-semibold text-text-soft hover:bg-nav-hover hover:text-white focus:bg-nav-hover focus:outline-none";
+const MENU_GAP = 6;
+const VIEWPORT_GUTTER = 8;
 
 /** Detail header "Play online ▾" (systems the registry offers): Host game, Join with
  *  code, Watch with code. Disabled with a reason when offline, the ROM is missing or a
- *  game runs; Experimental systems show a badge. Web edition: the same button opens a
+ *  game runs; the menu identifies Experimental systems. Web edition: the same button opens a
  *  "desktop app only" notice instead of the menu. */
 export function PlayOnlineMenu({ game, sessionRunning }: { game: GameDetail; sessionRunning: boolean }) {
   // Menu anchor in viewport coordinates; null = closed. The menu is portalled to <body>
   // with fixed positioning because the detail hero clips overflowing children.
-  const [anchor, setAnchor] = useState<{ top: number; left: number } | null>(null);
+  const [anchor, setAnchor] = useState<{ edge: "top" | "bottom"; offset: number; left: number; maxHeight: number } | null>(null);
   const open = anchor !== null;
   const [dialog, setDialog] = useState<MenuDialog>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const experimentalNote = useId();
   const { visible, disabledReason, desktopOnly } = playOnlineState(capabilities.netplay, game, sessionRunning);
+  const experimental = game.netplay?.support === "experimental";
   const setOpen = (next: boolean) => {
     const rect = next ? rootRef.current?.getBoundingClientRect() : undefined;
-    setAnchor(rect ? { top: rect.bottom + 6, left: rect.left } : null);
+    if (!rect) {
+      setAnchor(null);
+      return;
+    }
+    const below = window.innerHeight - rect.bottom;
+    const above = rect.top;
+    const openAbove = below < (experimental ? 200 : 140) && above > below;
+    setAnchor({
+      edge: openAbove ? "bottom" : "top",
+      offset: (openAbove ? window.innerHeight - rect.top : rect.bottom) + MENU_GAP,
+      left: rect.left,
+      maxHeight: (openAbove ? above : below) - MENU_GAP - VIEWPORT_GUTTER,
+    });
   };
 
   // Click outside / Escape / scroll / resize closes the menu (fixed position would drift).
   useEffect(() => {
     if (!open) return;
     const close = (e: Event) => {
-      const target = e.target as Node;
-      const inside = rootRef.current?.contains(target) || menuRef.current?.contains(target);
+      const target = e.target instanceof Node ? e.target : null;
+      const inMenu = menuRef.current?.contains(target);
+      const inside = rootRef.current?.contains(target) || inMenu;
       const shouldClose =
-        e instanceof KeyboardEvent ? e.key === "Escape" : e.type === "mousedown" ? !inside : true;
+        e instanceof KeyboardEvent ? e.key === "Escape" : e.type === "mousedown" ? !inside : !inMenu;
       if (shouldClose) setAnchor(null);
     };
     document.addEventListener("mousedown", close);
@@ -60,7 +77,7 @@ export function PlayOnlineMenu({ game, sessionRunning }: { game: GameDetail; ses
   };
 
   return (
-    <div ref={rootRef} className="relative flex items-center gap-2">
+    <div ref={rootRef} className="relative flex items-center">
       <button
         type="button"
         aria-haspopup={desktopOnly ? "dialog" : "menu"}
@@ -68,7 +85,7 @@ export function PlayOnlineMenu({ game, sessionRunning }: { game: GameDetail; ses
         disabled={disabledReason !== null}
         title={disabledReason ?? undefined}
         onClick={() => (desktopOnly ? setDialog({ kind: "desktop-only" }) : setOpen(!open))}
-        className="inline-flex h-14 cursor-pointer items-center gap-2 rounded-card border border-border-strong bg-[rgba(10,10,16,0.6)] px-6 font-body text-[15px] font-bold text-text hover:border-accent disabled:cursor-default disabled:opacity-60"
+        className="inline-flex h-14 cursor-pointer items-center gap-2 rounded-card border border-border-strong bg-[rgba(10,10,16,0.6)] px-6 font-body text-[15px] font-bold text-text hover:border-accent disabled:cursor-default disabled:opacity-60 phone:h-11 phone:px-3 phone:text-xs"
       >
         Play online
         {!desktopOnly && (
@@ -77,27 +94,33 @@ export function PlayOnlineMenu({ game, sessionRunning }: { game: GameDetail; ses
           </svg>
         )}
       </button>
-      {!desktopOnly && game.netplay?.support === "experimental" && (
-        <span title="Online play for this system may desync" className="rounded-md bg-warning/15 px-2 py-0.5 text-[11px] font-bold text-warning">
-          Experimental
-        </span>
-      )}
       {anchor && createPortal(
         <div
           ref={menuRef}
-          role="menu"
-          style={{ top: anchor.top, left: anchor.left }}
-          className="fixed z-50 flex w-56 flex-col gap-0.5 rounded-control border border-border-strong bg-surface-raised p-1.5 shadow-xl"
+          style={{
+            [anchor.edge]: anchor.offset,
+            left: `clamp(${VIEWPORT_GUTTER}px, ${anchor.left}px, calc(100% - 14rem - ${VIEWPORT_GUTTER}px))`,
+            maxHeight: anchor.maxHeight,
+          }}
+          className="fixed z-50 w-56 max-w-[calc(100vw-16px)] overflow-y-auto rounded-control border border-border-strong bg-surface-raised p-1.5 shadow-xl"
         >
-          <button type="button" role="menuitem" autoFocus onClick={choose({ kind: "host" })} className={ITEM}>
-            Host game…
-          </button>
-          <button type="button" role="menuitem" onClick={choose({ kind: "join", role: "player" })} className={ITEM}>
-            Join with code…
-          </button>
-          <button type="button" role="menuitem" onClick={choose({ kind: "join", role: "spectator" })} className={ITEM}>
-            Watch with code…
-          </button>
+          {experimental && (
+            <div id={experimentalNote} className="mb-1 border-b border-border px-3 pt-1.5 pb-2 text-xs">
+              <p className="m-0 font-semibold text-warning">Experimental</p>
+              <p className="m-0 text-muted">Online play may desync.</p>
+            </div>
+          )}
+          <div role="menu" aria-label="Play online" aria-describedby={experimental ? experimentalNote : undefined} className="flex flex-col gap-0.5">
+            <button type="button" role="menuitem" autoFocus onClick={choose({ kind: "host" })} className={ITEM}>
+              Host game…
+            </button>
+            <button type="button" role="menuitem" onClick={choose({ kind: "join", role: "player" })} className={ITEM}>
+              Join with code…
+            </button>
+            <button type="button" role="menuitem" onClick={choose({ kind: "join", role: "spectator" })} className={ITEM}>
+              Watch with code…
+            </button>
+          </div>
         </div>,
         document.body,
       )}
