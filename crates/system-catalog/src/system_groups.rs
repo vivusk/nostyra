@@ -13,8 +13,38 @@ pub const ANDROID_SYSTEMS: &[&SystemSpec] = &[
 /// Systems enabled for cross-device Google Drive sync.
 pub const GOOGLE_DRIVE_SYSTEMS: &[&SystemSpec] = &[&NES, &SNES, &GBA];
 
+const BLASTEM: &str = "blastem";
+
+/// The bundled Android core's library ID and display name.
+pub fn android_core(system_id: &str) -> Option<(&'static str, &'static str)> {
+    let system = ANDROID_SYSTEMS
+        .iter()
+        .find(|system| system.id == system_id)?;
+    Some(match system.id {
+        "snes" => ("supafaust", "Beetle Supafaust"),
+        "genesis" => (BLASTEM, "BlastEm"),
+        "sms" | "gg" | "sg1000" => ("gearsystem", "Gearsystem"),
+        _ => {
+            let core = crate::core(system.default_core_id)?;
+            (core.id, core.display_name)
+        }
+    })
+}
+
+/// The linked libretro library shipped for this system in the Android app.
+pub fn android_core_id(system_id: &str) -> Option<&'static str> {
+    android_core(system_id).map(|(id, _)| id)
+}
+
+/// For each core input ID, the RetroPad button used by the Android controls.
+pub fn android_joypad_map(core_id: &str) -> Option<&'static [u8; 16]> {
+    // Preserve the Genesis layout (Y/B/A = A/B/C, L/X/R = X/Y/Z) with BlastEm.
+    (core_id == BLASTEM).then_some(&[1, 10, 2, 3, 4, 5, 6, 7, 0, 9, 11, 8, 12, 13, 14, 15])
+}
+
+/// Whether the Android app ships a core for this system.
 pub fn plays_on_android(system_id: &str) -> bool {
-    ANDROID_SYSTEMS.iter().any(|system| system.id == system_id)
+    android_core_id(system_id).is_some()
 }
 
 /// Systems whose games may be listed and played from a single-ROM `.zip` (opt-in
@@ -52,6 +82,32 @@ pub fn has_large_states(system_id: &str) -> bool {
 mod tests {
     use super::*;
     use crate::system_specs::system;
+
+    #[test]
+    fn android_uses_its_bundled_cores_for_snes_and_sega() {
+        assert_eq!(
+            android_core(SNES.id),
+            Some(("supafaust", "Beetle Supafaust"))
+        );
+        assert_eq!(android_core_id(GENESIS.id), Some("blastem"));
+        for system in [SMS, GG, SG1000] {
+            assert_eq!(android_core_id(system.id), Some("gearsystem"));
+        }
+        assert_eq!(android_core_id(NES.id), Some(NES.default_core_id));
+        assert_eq!(android_core_id(crate::PSP.id), None);
+        assert!(ANDROID_SYSTEMS
+            .iter()
+            .all(|system| android_core(system.id).is_some()));
+    }
+
+    #[test]
+    fn blastem_preserves_genesis_button_positions() {
+        let map = android_joypad_map(android_core_id(GENESIS.id).unwrap()).unwrap();
+        assert_eq!([map[0], map[8], map[11]], [1, 0, 8]); // A, B, C
+        assert_eq!([map[1], map[9], map[10]], [10, 9, 11]); // X, Y, Z
+        assert_eq!(map[2..8], [2, 3, 4, 5, 6, 7]); // Mode, Start, D-pad
+        assert_eq!(android_joypad_map(NES.default_core_id), None);
+    }
 
     #[test]
     fn groups_name_registry_systems() {

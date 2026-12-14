@@ -11,8 +11,6 @@ mod android_account_saves;
 mod android_achievements;
 #[cfg(target_os = "android")]
 mod android_drive_auth;
-#[cfg(any(target_os = "android", test))]
-mod android_staged_game;
 #[cfg(target_os = "android")]
 mod android_game_launch;
 #[cfg(target_os = "android")]
@@ -31,6 +29,8 @@ mod android_rom_files;
 mod android_rom_tree;
 #[cfg(any(target_os = "android", test))]
 mod android_save_checkpoint;
+#[cfg(any(target_os = "android", test))]
+mod android_staged_game;
 #[cfg(target_os = "android")]
 mod android_state_slots;
 #[cfg(any(target_os = "android", test))]

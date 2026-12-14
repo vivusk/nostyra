@@ -95,7 +95,10 @@ impl StateSlots {
             .map_err(|_| "Could not read the state file.")?;
         let (header, state) = decode(&bytes).ok_or("This save state is damaged.")?;
         let info = core.core_info();
-        if header.core_name != info.name || header.core_version != info.version {
+        if header.core_name != info.name {
+            return Err("This state was saved with a different emulator core.".into());
+        }
+        if header.core_version != info.version {
             return Err("This state was saved with a different core version.".into());
         }
         if header.content_tag.as_deref() != Some(self.content.as_str()) {

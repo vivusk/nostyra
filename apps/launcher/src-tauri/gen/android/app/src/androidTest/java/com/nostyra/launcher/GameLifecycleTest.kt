@@ -192,7 +192,7 @@ class GameLifecycleTest {
     @Test fun snesSpeedChangesEmulatedFramesPerSecond() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val temp = File(context.cacheDir, "snes-speed-test-${System.nanoTime()}")
-        val (intent, _) = game(temp, "snes9x", "sfc")
+        val (intent, _) = game(temp, "supafaust", "sfc")
         try {
             ActivityScenario.launch<GameActivity>(intent).use { scenario ->
                 waitForFrames(scenario)

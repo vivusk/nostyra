@@ -1,5 +1,6 @@
 Android ARM64 libretro cores built 2026-12-12 and 2026-12-14 using Android NDK 28.2.13676358.
 The zipped binary checksums are in app/build.gradle.kts; ELF SHA-256 and source:
+Nostyra source and Android build files: https://github.com/vivusk/nostyra
 
 mGBA: https://github.com/libretro/mgba/tree/0756cfb071bf1031b60777cfa02efa360a015c32
 Binary SHA-256 2df84f7f2308ec21f70d09fe38d4dc9bdfe9594e25c3bfffc75a380bd6b15742
@@ -9,19 +10,33 @@ BUILD_TEST=OFF, BUILD_CINEMA=OFF, BUILD_SUITE=OFF and CMAKE_BUILD_TYPE=Release.
 
 Mesen: https://github.com/libretro/Mesen/tree/db07fcfce64cb09e95b4c61bff39d94c457eeddb
 Binary SHA-256 ac7e435ddddcb3ca9c14f46edad930af7b232aacd897d03434129d817c99b25a
+Built with the Libretro/jni Android.mk and Application.mk using ndk-build,
+APP_ABI=arm64-v8a, APP_PLATFORM=android-29 and APP_SUPPORT_FLEXIBLE_PAGE_SIZES=true.
 
-Snes9x: https://github.com/libretro/snes9x/tree/f79edacc82d318420d463403b02bd7f4c2582566
-Binary SHA-256 56233ca7efa8f9ba10d2c20ac799525a2c33406b1a814e5cd4bcd958d62f914b
-Snes9x has a non-commercial license. Nostyra's beta is free and non-commercial.
+Beetle Supafaust (GPL-2.0-or-later): https://github.com/libretro/supafaust/tree/642d1d1b6684aa7e306a02a89885f3f5456a5157
+Binary SHA-256 f6a45963f42de0cc10bf517774ca383125ca7b24542701a018a5a435d0233f71
+Apply supafaust-android.patch to honor the host video output flag and expose
+SNES work RAM to RetroAchievements. The core uses its HLE SPC700 startup.
+From the source checkout run ndk-build with NDK_PROJECT_PATH="$PWD",
+APP_BUILD_SCRIPT="$PWD/jni/Android.mk", NDK_APPLICATION_MK="$PWD/jni/Application.mk",
+APP_ABI=arm64-v8a, APP_PLATFORM=android-29, APP_SUPPORT_FLEXIBLE_PAGE_SIZES=true
+and APP_STL=c++_shared. Package libretro.so as supafaust_libretro_android.so.
 
-Mesen and Snes9x were built from their respective Libretro/jni or libretro/jni
-Android.mk and Application.mk using ndk-build, APP_ABI=arm64-v8a,
-APP_PLATFORM=android-29 and APP_SUPPORT_FLEXIBLE_PAGE_SIZES=true. Each core's
-LICENSE-*.txt is included alongside this notice. Corresponding source is linked above.
+BlastEm (GPL-3.0): https://github.com/libretro/blastem/tree/b910633a2564a167939891c1c66b8b8de0c6f22f
+Binary SHA-256 ea6a377142d43f9c13cf5c5488ff1a4c2037d7eca9125e432561bbdbd6b8ed37
+Apply blastem-android.patch. Set NDK_LLVM to the NDK's host LLVM prebuilt
+directory. Run make -f Makefile.libretro platform=android-arm64 ANDROID_API=29
+NOLTO=1 Z80_DISPATCH=call and strip the resulting shared library with
+llvm-strip --strip-unneeded. The patch excludes an unused LaserActive font
+bitmap from Android and checks the state container length before loading it.
 
-Genesis Plus GX: https://github.com/libretro/Genesis-Plus-GX/tree/51348f65738b0c75f4b8b4488fbc67645e3769af
-Binary SHA-256 5b8b7d839d7b671867d2d7167837a097cb9c58fd1d592605b08b0d88c9adec92
-Genesis Plus GX has a non-commercial license.
+Gearsystem 3.8.0 (GPL-3.0): https://github.com/drhelius/Gearsystem/tree/4443fc0e266a24ac77904b8bf2e2dfa28e11020d
+Binary SHA-256 3b2337e9e44be823d8f9c034415753909a3bf1ad9f56ec6433250f71edb309b1
+This revision uses MIT-licensed emu2413. Apply gearsystem-sram.patch, then
+run ndk-build with NDK_PROJECT_PATH set to the source checkout and absolute
+paths to platforms/libretro/jni/Android.mk as APP_BUILD_SCRIPT and
+platforms/libretro/jni/Application.mk as NDK_APPLICATION_MK. Set APP_ABI=arm64-v8a,
+APP_PLATFORM=android-29, APP_SUPPORT_FLEXIBLE_PAGE_SIZES=true and APP_STL=c++_shared.
 
 Stella: https://github.com/libretro/stella/tree/ba52c43b9eda950eb0c0eec69cda9b17dee8c39b
 Binary SHA-256 378f28eea120c5610b792edf1e3b90324dc20e809ed9bd0260936c1c47ca0c67
@@ -32,8 +47,8 @@ Binary SHA-256 e3323476d9315a22a78078a0e63a81c477c89918657a227c5dbcd9eb5f935ec8
 Handy: https://github.com/libretro/libretro-handy/tree/bc55d462f0b2d6b073ea93dc552ebd73cec60fd1
 Binary SHA-256 670ed92eba4e271f2a292d3c479c65c888a62f0cdf27ace31cb0fc9d904ce9e7
 
-These four cores use the same ndk-build settings above. Their Android makefiles
-are in libretro/jni (Genesis Plus GX), src/os/libretro/jni (Stella), and jni
+These three cores use the same ARM64 ndk-build settings as Mesen. Their Android
+makefiles are in src/os/libretro/jni (Stella) and jni
 (ProSystem and Handy). NDK_PROJECT_PATH is the respective source checkout root.
 
 PCSX ReARMed: https://github.com/libretro/pcsx_rearmed/tree/e18c57469424764a191275868fa292da5899cb42

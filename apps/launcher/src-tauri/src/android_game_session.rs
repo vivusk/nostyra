@@ -73,11 +73,20 @@ impl AudioSink for Output {
             .extend_from_slice(&samples[..samples.len().min(available)]);
     }
 }
-struct Input(u32);
+struct Input {
+    buttons: u32,
+    joypad_map: Option<&'static [u8; 16]>,
+}
 impl InputSource for Input {
     fn poll(&mut self) {}
     fn state(&mut self, port: u32, device: u32, _: u32, id: u32) -> i16 {
-        i16::from(port == 0 && device == 1 && id < 16 && self.0 & (1 << id) != 0)
+        if port != 0 || device != 1 || id >= 16 {
+            return 0;
+        }
+        let bit = self
+            .joypad_map
+            .map_or(id, |map| u32::from(map[id as usize]));
+        i16::from(self.buttons & (1 << bit) != 0)
     }
 }
 struct GameSession {
@@ -88,7 +97,7 @@ struct GameSession {
     save_dir: PathBuf,
     journal_dir: PathBuf,
     last: [Option<Vec<u8>>; 2],
-    trimmed_sram: bool,
+    joypad_map: Option<&'static [u8; 16]>,
     recovered: bool,
 }
 impl GameSession {
@@ -106,18 +115,17 @@ impl GameSession {
             .map_err(|e| e.to_string())?
             || android_save_checkpoint::needs_resave(journal);
         std::fs::create_dir_all(save).map_err(|e| e.to_string())?;
-        let core_spec = core
+        let core_id = core
             .file_stem()
             .and_then(|stem| stem.to_str())
-            .and_then(|stem| stem.strip_prefix("libnostyra_"))
-            .and_then(system_catalog::core);
-        let core_options: Vec<_> = core_spec
+            .and_then(|stem| stem.strip_prefix("libnostyra_"));
+        let joypad_map = core_id.and_then(system_catalog::android_joypad_map);
+        let core_options: Vec<_> = core_id
+            .and_then(system_catalog::core)
             .into_iter()
             .flat_map(|spec| spec.fixed_options)
             .map(|&(name, value)| (name.to_owned(), value.to_owned()))
             .collect();
-        let trimmed_sram =
-            core_spec.is_some_and(|spec| spec.id == system_catalog::GENESIS.default_core_id);
         let mut core = CoreSession::load(SessionConfig {
             core_path: core,
             rom_path: rom,
@@ -134,15 +142,7 @@ impl GameSession {
         let mut last: [Option<Vec<u8>>; 2] = [None, None];
         if let Some(region) = core.save_ram_mut() {
             load_region(&save.join(ipc_protocol::SRAM_FILE_NAME), region)?;
-            let length = if trimmed_sram {
-                region
-                    .iter()
-                    .rposition(|&byte| byte != 0xff)
-                    .map_or(0, |index| index + 1)
-            } else {
-                region.len()
-            };
-            last[0] = Some(region[..length].to_vec());
+            last[0] = Some(region.to_vec());
         }
         if let Some(region) = core.rtc_mut() {
             load_region(&save.join(ipc_protocol::RTC_FILE_NAME), region)?;
@@ -158,19 +158,12 @@ impl GameSession {
             save_dir: save.to_owned(),
             journal_dir: journal.to_owned(),
             last,
-            trimmed_sram,
+            joypad_map,
             recovered,
         })
     }
     fn flush(&mut self) -> Result<(), String> {
-        let sram = self
-            .core
-            .save_ram_mut()
-            .map(|region| region.to_vec())
-            .or_else(|| {
-                // Genesis Plus GX reports zero bytes when a cartridge's SRAM is all 0xff.
-                (self.trimmed_sram && self.last[0].is_some()).then(Vec::new)
-            });
+        let sram = self.core.save_ram_mut().map(|region| region.to_vec());
         let current = [sram, self.core.rtc_mut().map(|region| region.to_vec())];
         if current == self.last {
             return Ok(());
@@ -274,7 +267,10 @@ pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeFrame(
         });
         let mut audio = AudioProxy(std::mem::take(&mut s.output.audio));
         audio.0.clear();
-        let mut input = Input(buttons as u32);
+        let mut input = Input {
+            buttons: buttons as u32,
+            joypad_map: s.joypad_map,
+        };
         let result = s.core.run_frame(&mut s.output, &mut audio, &mut input);
         s.output.audio = audio.0;
         result.map_err(|_| "Core failed")?;

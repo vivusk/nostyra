@@ -39,12 +39,11 @@ pub fn start(app: &AppHandle, game_id: i64) -> CommandResult<()> {
     }
     let system = system_catalog::system(&game.platform_id)
         .ok_or_else(|| CommandError::invalid("Unknown system"))?;
-    if !system_catalog::plays_on_android(system.id) {
+    let Some(core) = system_catalog::android_core_id(system.id) else {
         return Err(CommandError::invalid(
             "This system is unavailable on Android.",
         ));
-    }
-    let core = system.default_core_id;
+    };
     let target = GameDataTarget::from_game(&game);
     let mut slot = lock(&state.session);
     if slot.is_some() {
@@ -69,10 +68,9 @@ pub fn start(app: &AppHandle, game_id: i64) -> CommandResult<()> {
     let files = siblings
         .as_ref()
         .map_or_else(|_| Default::default(), |files| files.files());
-    let staged = StagedGame::new(&game.rom_path, extension, &files, |uri, limit| {
-        android_rom_files::stage_file_up_to(plugin.inner(), uri, limit)
-    })
-    .map_err(|error| CommandError::new("storage", error))?;
+    let stage = |uri: &str, limit| android_rom_files::stage_file_up_to(plugin.inner(), uri, limit);
+    let staged = StagedGame::new(&game.rom_path, extension, &files, stage)
+        .map_err(|error| CommandError::new("storage", error))?;
     let rom = staged.rom.clone();
     let result = (|| {
         let sha = game_library::game_content_sha1(&rom, system).map_err(CommandError::invalid)?;

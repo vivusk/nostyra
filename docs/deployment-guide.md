@@ -23,6 +23,10 @@ All four values are required together; keep them out of the repository and build
 logs. The pinned core archives and their source revisions are listed in
 `apps/launcher/src-tauri/gen/android/app/cores/NOTICE.txt`.
 
+For Google Play, use the upload keystore and run
+`npm run tauri -- android build --aab --target aarch64 --ci`. Publish the matching
+source tag with the core notices, patches and build instructions for that bundle.
+
 ### Playing on Android
 
 The Android beta supports 13 systems with cores bundled in the ARM64 APK.
@@ -30,9 +34,10 @@ The Android beta supports 13 systems with cores bundled in the ARM64 APK.
 | Core | Systems | ROM files |
 | --- | --- | --- |
 | Mesen | NES | `.nes` |
-| Snes9x | SNES | `.sfc`, `.smc` |
+| Beetle Supafaust | SNES | `.sfc`, `.smc` |
 | mGBA | Game Boy, Game Boy Color, Game Boy Advance | `.gb`, `.gbc`, `.gba` |
-| Genesis Plus GX | Mega Drive / Genesis, Master System, Game Gear, SG-1000 | `.md`, `.gen`, `.smd`, `.bin`, `.sms`, `.gg`, `.sg` |
+| BlastEm | Mega Drive / Genesis | `.md`, `.gen`, `.smd`, `.bin` |
+| Gearsystem | Master System, Game Gear, SG-1000 | `.sms`, `.gg`, `.sg` |
 | Stella, ProSystem | Atari 2600, Atari 7800 | `.a26`, `.a78`, DAT-matched Atari `.bin` |
 | Handy | Atari Lynx | `.lnx`, `.lyx`, BS93 `.o` / `.bll` |
 | PCSX ReARMed | PlayStation | `.cue` with same-folder `.bin` tracks, single `.bin`, `.iso`, `.chd`, `.pbp` |
@@ -51,11 +56,19 @@ above the SNES-style touch controls. In landscape, the game fills the height at
 its original aspect ratio, with a full-width control overlay at 60% opacity.
 
 Use **Pick** to select one of five per-game slots, then **Save** or **Load**.
-Save states remain on the device that created them.
+Save states remain on the device that created them and require the same core.
+Before upgrading an earlier Android beta, save from the game's own save menu.
+States made with Snes9x, bsnes or Genesis Plus GX still require their original cores.
+
+Supafaust emulates the SPC700 startup and supports DSP-1, DSP-2, Cx4, Super FX,
+SA-1 and S-DD1 cartridges. Games that need DSP-3, DSP-4 or ST-series chips may
+need a different emulator. Android syncs SNES cartridge SRAM. Special-chip clock
+data from Snes9x stays in its original `rtc.bin` format for use by that core.
 
 Use the speed button at the bottom left to choose 0.5x, 1x, 2x, 5x, 10x or
 `xxx` (unlimited). Hold the bottom-right button for unlimited speed and release
 it to return to 1x. Audio plays at 1x.
+The highest speeds depend on the core, the game and the device.
 
 Android applies cartridge ROM patches from the selected folder at launch. Keep
 the patches beside their ROM with the same base name. Android follows the same

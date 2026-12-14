@@ -110,24 +110,27 @@ dependencies {
 
 apply(from = file("tauri.build.gradle.kts"))
 
-// Cores are pinned as archives so every APK is built from the same artifacts.
+// Cores are pinned as archives so every Android package uses the same artifacts.
 val coreArchives = mapOf(
-    "genesis_plus_gx" to "1532554edb1fb54af7677cb339f26a1b496407d16ad807ac0aadc774a1bdd357",
+    "blastem" to "16783924e35c5a8720279585d6da120f342a2f70c27256e7aff2eb8f08937010",
+    "gearsystem" to "a5a2f48038acca1d385e52a8147e9a73435ef2c612b1de19f20ede396eaf5140",
     "handy" to "cf7fe69cba3b5f71cf3927c8b77a2afdcf1851f18dc0b1f250f31e2a4cf9bfdc",
     "mgba" to "88fed36690195c09aea63357195988fe846386765edb69e22c0c9646775db6e8",
     "mesen" to "2eec413e34f773c779077a8519067b33ffcd928cdab9b296a674a769280e1b53",
     "pcsx-rearmed" to "3c5bce71de5e89647db89daf071e58a5c33929119c3ceb063b65b0a672477025",
     "prosystem" to "0e8089aa874d6507b2b72bf3ca43f9e86be6a0dadc999ebe56800eb2e52eb939",
-    "snes9x" to "a833b35a96483935db1e122d4a2dcc93af3323d6844b251824cfa8b184332f0a",
-    "stella" to "89275e617420ed8f9f7a73283c99d318aaf20845dd6a62732be9bba5970a7992"
+    "stella" to "89275e617420ed8f9f7a73283c99d318aaf20845dd6a62732be9bba5970a7992",
+    "supafaust" to "b4ea2572a282a34f44d757eabd9020a042c04e4930379db026bd302769df4f42"
 )
 val coreOutput = layout.buildDirectory.dir("generated/nostyraCores")
 val unpackCores by tasks.registering {
     notCompatibleWithConfigurationCache("Extracts pinned core archives")
+    inputs.property("coreChecksums", coreArchives)
     inputs.files(coreArchives.keys.map { file("cores/$it.zip") })
     outputs.dir(coreOutput)
     doLast {
         val target = coreOutput.get().dir("arm64-v8a").asFile
+        check(target.deleteRecursively()) { "Cannot clear the generated Android cores" }
         target.mkdirs()
         coreArchives.forEach { (name, expected) ->
             val archive = file("cores/$name.zip")
@@ -144,9 +147,12 @@ val unpackCores by tasks.registering {
 android.sourceSets.getByName("main").jniLibs.srcDir(coreOutput.get().asFile)
 tasks.named("preBuild").configure { dependsOn(unpackCores) }
 
-val coreNotices by tasks.registering(Copy::class) {
+val coreNotices by tasks.registering(Sync::class) {
     from(layout.projectDirectory.dir("cores")) {
         include("NOTICE.txt", "LICENSE-*.txt")
+    }
+    from(layout.projectDirectory.file("../../../../../../LICENSE")) {
+        rename { "LICENSE-Nostyra.txt" }
     }
     into(layout.buildDirectory.dir("generated/coreNotices"))
 }

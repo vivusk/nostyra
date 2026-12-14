@@ -180,8 +180,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                     playing = false
                 }
                 val started = System.nanoTime()
-                // The core can run faster than SurfaceView can present pictures.
-                val video = normalAudio || started - lastPicture >= 16_000_000L
+                // Render fewer preview frames at the highest speeds to leave time for emulation.
+                val video = normalAudio || started - lastPicture >= rate.previewIntervalNanos
                 val pixels = GameSession.nativeFrame(buttons.buttons(), video, normalAudio)
                 renderedFrames++
                 GameSession.nativeAchievementNotice()?.let { showError(it) }

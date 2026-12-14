@@ -284,10 +284,12 @@ bundled unmodified in `third-party/libretro-database/`; developer, publisher, ge
 year and player counts come from the same project's `metadat` files (CC-BY-SA-4.0; the
 PlayStation file has its long `description` lines removed).
 Desktop builds download emulator cores from the libretro buildbot on first use.
-The Android beta APK includes its ARM64 cartridge cores. Snes9x and Genesis Plus GX carry **non-commercial** licences, so Nostyra must
-not be sold with them; Mupen64Plus-Next (Nintendo 64), Flycast (Dreamcast) and PPSSPP (PSP) are
+The Android APK bundles its ARM64 cores, including Beetle Supafaust for SNES, BlastEm for Mega Drive / Genesis,
+and Gearsystem for Master System, Game Gear and SG-1000. See the [Android core sources and licences](apps/launcher/src-tauri/gen/android/app/cores/NOTICE.txt).
+Snes9x and Genesis Plus GX used by the desktop and web editions carry **non-commercial** licences.
+Mupen64Plus-Next (Nintendo 64), Flycast (Dreamcast) and PPSSPP (PSP) are
 GPL-2.0-or-later; melonDS DS (Nintendo DS) is GPL-3.0-or-later; Dolphin (GameCube, Wii) is GPL-2.0-or-later;
-Stella (Atari 2600) is GPL-2.0-or-later, ProSystem (Atari 7800) GPL-2.0 and Handy (Atari Lynx) zlib;
+Stella (Atari 2600) and ProSystem (Atari 7800) are GPL-2.0-or-later and Handy (Atari Lynx) is zlib;
 PCEE2 (PlayStation 2, the PCSX2 libretro core) is GPL-3.0-or-later. A PlayStation 2 game needs a BIOS dumped
 from your own console (there is no built-in replacement); Nostyra validates and copies that file, never
 provides one.
@@ -1039,7 +1041,7 @@ before each start, as for the PSP. No BIOS / IPL is needed: Dolphin boots discs 
 
 ### Atari 2600, 7800 and Lynx
 
-Played by **Stella** (Atari 2600, GPL-2.0-or-later), **ProSystem** (Atari 7800, GPL-2.0) and **Handy** (Atari
+Played by **Stella** (Atari 2600, GPL-2.0-or-later), **ProSystem** (Atari 7800, GPL-2.0-or-later) and **Handy** (Atari
 Lynx, zlib). The desktop app offers them on the first Play or in Settings → Emulator cores
 (`scripts/fetch-{stella,prosystem,handy}-core.*` for development). The Android beta includes them. No BIOS is needed: ProSystem
 starts cartridges directly and Handy has a built-in boot. A `7800 BIOS (U).rom` / `7800 BIOS (E).rom` or

@@ -3,13 +3,17 @@ package com.nostyra.launcher
 import android.app.Activity
 import android.app.AlertDialog
 
-internal enum class PlaybackSpeed(val label: String, private val multiplier: Double?) {
+internal enum class PlaybackSpeed(
+    val label: String,
+    private val multiplier: Double?,
+    val previewIntervalNanos: Long = 16_000_000L,
+) {
     HALF("0.5x", 0.5),
     NORMAL("1x", 1.0),
     DOUBLE("2x", 2.0),
     FIVE("5x", 5.0),
-    TEN("10x", 10.0),
-    UNLIMITED("xxx", null);
+    TEN("10x", 10.0, 33_000_000L),
+    UNLIMITED("xxx", null, 33_000_000L);
 
     fun frameIntervalNanos(fps: Double): Long =
         multiplier?.let { (1_000_000_000.0 / (fps.coerceIn(1.0, 240.0) * it)).toLong() } ?: 0L

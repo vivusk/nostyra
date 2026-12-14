@@ -1,0 +1,30 @@
+diff --git a/src/SegaMemoryRule.cpp b/src/SegaMemoryRule.cpp
+index 89c30e6e..4c221469 100644
+--- a/src/SegaMemoryRule.cpp
++++ b/src/SegaMemoryRule.cpp
+@@ -17,6 +17,7 @@
+  *
+  */
+ 
++#include <cstring>
+ #include "SegaMemoryRule.h"
+ #include "Memory.h"
+ #include "Cartridge.h"
+@@ -25,6 +26,8 @@
+ SegaMemoryRule::SegaMemoryRule(Memory* pMemory, Cartridge* pCartridge, Input* pInput) : MemoryRule(pMemory, pCartridge, pInput)
+ {
+     m_pRAMBanks = new u8[0x8000];
++    // Match erased cartridge SRAM before importing a frontend save.
++    std::memset(m_pRAMBanks, 0xFF, 0x8000);
+     Reset();
+ }
+ 
+@@ -191,6 +194,8 @@ bool SegaMemoryRule::LoadRam(std::istream & file, s32 fileSize)
+         m_pRAMBanks[i] = ram_byte;
+     }
+ 
++    // Keep restored battery RAM visible after ResetROMPreservingRAM.
++    m_iPersistRAM = 1;
+     Debug("SegaMemoryRule load RAM done");
+ 
+     return true;

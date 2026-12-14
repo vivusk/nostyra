@@ -5,6 +5,9 @@
 
 ## [Unreleased]
 
+- perf(android): Use Beetle Supafaust for SNES, skip unused video frames during fast-forward, and expose work RAM for RetroAchievements.
+- perf(android): Limit the video preview to about 30 FPS at 10× and Unlimited to give emulation more CPU time.
+- fix(android): Show the bundled Android emulator name in game details and use GPL-compatible cores for SNES and Sega cartridge systems.
 - feat(android): Add PlayStation on PCSX ReARMed for ARM64, including CUE/BIN sets, single disc images, local memory cards and PS1 touch controls.
 - feat(android): Add Game Boy, Game Boy Color, Mega Drive / Genesis, Master System, Game Gear, SG-1000, Atari 2600, Atari 7800 and Atari Lynx to cartridge scanning and play on ARM64.
 - feat(android): Add a compact phone launcher and SNES-style touch controls for portrait and landscape.
