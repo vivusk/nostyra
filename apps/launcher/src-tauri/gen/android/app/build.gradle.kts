@@ -161,6 +161,7 @@ tasks.named("preBuild").configure { dependsOn(coreNotices) }
 
 // Instrumentation exercises the packaged cores with the project's test ROMs.
 val testRomAssets by tasks.registering(Copy::class) {
+    from(layout.projectDirectory.dir("../../../../../../test-assets/states")) { into("states") }
     from(layout.projectDirectory.dir("../../../../../../test-assets/roms")) {
         include(listOf("nes", "sfc", "gb", "gbc", "gba", "gen", "sms", "gg", "sg", "a26", "a78", "lnx")
             .map { "nostyra-test.$it" })

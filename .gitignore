@@ -27,6 +27,8 @@
 *.smc
 *.srm
 *.state
+!/test-assets/states/*/android/slot1.state
+!/test-assets/states/*/desktop/slot1.state
 *.state.json
 !/test-assets/roms/nostyra-test.sfc
 

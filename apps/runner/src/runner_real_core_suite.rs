@@ -72,6 +72,12 @@ fn runner_real_core_suite() {
     let temp = scratch("core-suite"); // slot states are ~65 MiB each
     let mut session = load_session("snes9x", &rom, temp.path());
     run_core_checks(&mut session, temp.path(), EXACT_RUN_AHEAD);
+    crate::shared_state_fixture_core_tests::check_shared_state_fixtures(
+        &mut session,
+        temp.path(),
+        "snes9x",
+        14,
+    );
     // Same session, quality forced: the refusal path N64 takes.
     state_policy_core_tests::check_states_refused(&mut session, SaveStateQuality::Serialized);
 }

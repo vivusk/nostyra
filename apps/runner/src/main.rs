@@ -99,6 +99,8 @@ mod sdl_runtime;
 mod sega_real_core_suite_tests;
 mod session_reporter;
 mod shader_resource_dir;
+#[cfg(test)]
+mod shared_state_fixture_core_tests;
 mod sram_persistence;
 mod staged_content_cleanup;
 mod startup_boot_gate;
