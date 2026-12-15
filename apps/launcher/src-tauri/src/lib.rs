@@ -9,6 +9,8 @@ mod achievements_journal_flush;
 mod android_account_saves;
 #[cfg(target_os = "android")]
 mod android_achievements;
+#[cfg(any(target_os = "android", test))]
+mod android_core_change_backup;
 #[cfg(target_os = "android")]
 mod android_drive_auth;
 #[cfg(target_os = "android")]

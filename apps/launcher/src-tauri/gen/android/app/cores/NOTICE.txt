@@ -22,21 +22,13 @@ APP_PLATFORM=android-29 and APP_SUPPORT_FLEXIBLE_PAGE_SIZES=true.
 Save-state snapshot version 14 (shared with the desktop core).
 Nostyra is free of charge on every platform.
 
-BlastEm (GPL-3.0): https://github.com/libretro/blastem/tree/b910633a2564a167939891c1c66b8b8de0c6f22f
-Binary SHA-256 ea6a377142d43f9c13cf5c5488ff1a4c2037d7eca9125e432561bbdbd6b8ed37
-Apply blastem-android.patch. Set NDK_LLVM to the NDK's host LLVM prebuilt
-directory. Run make -f Makefile.libretro platform=android-arm64 ANDROID_API=29
-NOLTO=1 Z80_DISPATCH=call and strip the resulting shared library with
-llvm-strip --strip-unneeded. The patch excludes an unused LaserActive font
-bitmap from Android and checks the state container length before loading it.
-
-Gearsystem 3.8.0 (GPL-3.0): https://github.com/drhelius/Gearsystem/tree/4443fc0e266a24ac77904b8bf2e2dfa28e11020d
-Binary SHA-256 3b2337e9e44be823d8f9c034415753909a3bf1ad9f56ec6433250f71edb309b1
-This revision uses MIT-licensed emu2413. Apply gearsystem-sram.patch, then
-run ndk-build with NDK_PROJECT_PATH set to the source checkout and absolute
-paths to platforms/libretro/jni/Android.mk as APP_BUILD_SCRIPT and
-platforms/libretro/jni/Application.mk as NDK_APPLICATION_MK. Set APP_ABI=arm64-v8a,
-APP_PLATFORM=android-29, APP_SUPPORT_FLEXIBLE_PAGE_SIZES=true and APP_STL=c++_shared.
+Genesis Plus GX (non-commercial): https://github.com/libretro/Genesis-Plus-GX/tree/51348f65738b0c75f4b8b4488fbc67645e3769af
+Binary SHA-256 5b8b7d839d7b671867d2d7167837a097cb9c58fd1d592605b08b0d88c9adec92
+From the unmodified Git source checkout run ndk-build with NDK_PROJECT_PATH="$PWD",
+APP_BUILD_SCRIPT="$PWD/libretro/jni/Android.mk",
+NDK_APPLICATION_MK="$PWD/libretro/jni/Application.mk", APP_ABI=arm64-v8a,
+APP_PLATFORM=android-29 and APP_SUPPORT_FLEXIBLE_PAGE_SIZES=true.
+Save-state header GENPLUS-GX 1.7.6. Nostyra is free of charge on every platform.
 
 Stella: https://github.com/libretro/stella/tree/ba52c43b9eda950eb0c0eec69cda9b17dee8c39b
 Binary SHA-256 378f28eea120c5610b792edf1e3b90324dc20e809ed9bd0260936c1c47ca0c67

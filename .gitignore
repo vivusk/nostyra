@@ -26,6 +26,7 @@
 *.sfc
 *.smc
 *.srm
+!/test-assets/saves/android-legacy/*.srm
 *.state
 !/test-assets/states/*/android/slot1.state
 !/test-assets/states/*/desktop/slot1.state

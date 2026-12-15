@@ -92,7 +92,6 @@ struct GameSession {
     save_dir: PathBuf,
     journal_dir: PathBuf,
     last: [Option<Vec<u8>>; 2],
-    joypad_map: Option<&'static [u8; 16]>,
     recovered: bool,
     sticks: [i16; 4],
     analog: bool,
@@ -120,7 +119,17 @@ impl GameSession {
             .file_stem()
             .and_then(|stem| stem.to_str())
             .and_then(|stem| stem.strip_prefix("libnostyra_"));
-        let joypad_map = core_id.and_then(system_catalog::android_joypad_map);
+        // Direct JNI opens can bypass the launcher and its one-time notice.
+        if core_id == Some(system_catalog::GENESIS.default_core_id)
+            && !crate::android_game_launch::has_active_launch()
+            && rom
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| system_catalog::GENESIS.extensions.contains(&ext))
+        {
+            crate::android_core_change_backup::preserve(save, journal, "local")
+                .map_err(|e| e.to_string())?;
+        }
         let rewind_supported = core_id.is_some_and(system_catalog::android_core_rewinds);
         let analog_device = core_id.and_then(system_catalog::android_analog_pad_device);
         let core_options: Vec<_> = core_id
@@ -174,7 +183,6 @@ impl GameSession {
             save_dir: save.to_owned(),
             journal_dir: journal.to_owned(),
             last,
-            joypad_map,
             recovered,
             sticks: [0; 4],
             analog: false,
@@ -298,7 +306,6 @@ pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeFrame(
             },
             sticks: s.sticks,
             analog: s.analog,
-            joypad_map: s.joypad_map,
         };
         let result = s.core.run_frame(&mut s.output, &mut audio, &mut input);
         s.output.audio = audio.0;

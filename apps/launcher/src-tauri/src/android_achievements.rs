@@ -444,6 +444,8 @@ mod android_fixture_test {
             id if id == system_catalog::NES.id => (9007, 90071, "9007"),
             id if id == system_catalog::SNES.id => (9003, 90031, "9003"),
             id if id == system_catalog::GBA.id => (9005, 90051, "9005"),
+            id if id == system_catalog::GENESIS.id => (9001, 90011, "9001"),
+            id if id == system_catalog::SMS.id => (9011, 90111, "9011"),
             _ => return Err("unknown system".into()),
         };
         let badge = expected.to_string();

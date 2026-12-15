@@ -16,6 +16,10 @@ static ACTIVE: OnceLock<Mutex<Option<(AppHandle, i64, StagedGame)>>> = OnceLock:
 fn active() -> &'static Mutex<Option<(AppHandle, i64, StagedGame)>> {
     ACTIVE.get_or_init(|| Mutex::new(None))
 }
+pub fn has_active_launch() -> bool {
+    lock(active()).is_some()
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Launch<'a> {
@@ -125,11 +129,21 @@ pub fn start(app: &AppHandle, game_id: i64) -> CommandResult<()> {
         } else {
             None
         };
-        let (patch_notice, original_rom_hash) = if disc {
+        let (mut patch_notice, original_rom_hash) = if disc {
             (None, None)
         } else {
             android_rom_files::apply_patches(plugin.inner(), siblings, &rom, fallback_console)
         };
+        if system.id == system_catalog::GENESIS.id
+            && crate::android_core_change_backup::preserve(&save, &journal, account)
+                .map_err(|e| CommandError::new("storage", e.to_string()))?
+        {
+            let notice = crate::android_core_change_backup::NOTICE;
+            patch_notice = Some(match patch_notice {
+                Some(patch) => format!("{patch}\n{notice}"),
+                None => notice.to_owned(),
+            });
+        }
         let achievements = credentials.and_then(|credentials| {
             let request = achievements::hash_request(system, &rom, None).ok()?;
             Some(crate::android_achievements::Launch {

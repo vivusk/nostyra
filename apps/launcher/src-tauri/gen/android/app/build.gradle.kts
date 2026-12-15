@@ -112,8 +112,7 @@ apply(from = file("tauri.build.gradle.kts"))
 
 // Cores are pinned as archives so every Android package uses the same artifacts.
 val coreArchives = mapOf(
-    "blastem" to "16783924e35c5a8720279585d6da120f342a2f70c27256e7aff2eb8f08937010",
-    "gearsystem" to "a5a2f48038acca1d385e52a8147e9a73435ef2c612b1de19f20ede396eaf5140",
+    "genesis_plus_gx" to "1532554edb1fb54af7677cb339f26a1b496407d16ad807ac0aadc774a1bdd357",
     "handy" to "cf7fe69cba3b5f71cf3927c8b77a2afdcf1851f18dc0b1f250f31e2a4cf9bfdc",
     "mgba" to "88fed36690195c09aea63357195988fe846386765edb69e22c0c9646775db6e8",
     "mesen" to "2eec413e34f773c779077a8519067b33ffcd928cdab9b296a674a769280e1b53",
@@ -161,6 +160,7 @@ tasks.named("preBuild").configure { dependsOn(coreNotices) }
 
 // Instrumentation exercises the packaged cores with the project's test ROMs.
 val testRomAssets by tasks.registering(Copy::class) {
+    from(layout.projectDirectory.dir("../../../../../../test-assets/saves/android-legacy")) { into("saves") }
     from(layout.projectDirectory.dir("../../../../../../test-assets/states")) { into("states") }
     from(layout.projectDirectory.dir("../../../../../../test-assets/roms")) {
         include(listOf("nes", "sfc", "gb", "gbc", "gba", "gen", "sms", "gg", "sg", "a26", "a78", "lnx")
@@ -168,8 +168,8 @@ val testRomAssets by tasks.registering(Copy::class) {
         include("nostyra-test-psx.cue", "nostyra-test-psx.bin")
     }
     from(layout.projectDirectory.dir("../../../../../../test-assets/achievements")) {
-        include("nes/achievementsets.json", "snes/achievementsets.json", "gba/achievementsets.json")
-        include("nes/game-hash.txt", "snes/game-hash.txt", "gba/game-hash.txt")
+        include("nes/achievementsets.json", "snes/achievementsets.json", "gba/achievementsets.json", "genesis/achievementsets.json", "sms/achievementsets.json")
+        include("nes/game-hash.txt", "snes/game-hash.txt", "gba/game-hash.txt", "genesis/game-hash.txt", "sms/game-hash.txt")
         into("achievements")
     }
     into(layout.buildDirectory.dir("generated/androidTestRom"))

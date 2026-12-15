@@ -4,11 +4,10 @@ pub struct PadInput {
     pub buttons: u32,
     pub sticks: [i16; 4],
     pub analog: bool,
-    pub joypad_map: Option<&'static [u8; 16]>,
 }
 
 impl PadInput {
-    /// Reads a port-1 RetroPad button or axis, with optional core button remapping.
+    /// Reads a port-1 RetroPad button or axis.
     pub fn state(&self, port: u32, device: u32, index: u32, id: u32) -> i16 {
         const JOYPAD: u32 = 1;
         const ANALOG: u32 = 5;
@@ -16,12 +15,7 @@ impl PadInput {
             return 0;
         }
         match device {
-            JOYPAD if id < 16 => {
-                let bit = self
-                    .joypad_map
-                    .map_or(id, |map| u32::from(map[id as usize]));
-                i16::from(self.buttons & (1 << bit) != 0)
-            }
+            JOYPAD if id < 16 => i16::from(self.buttons & (1 << id) != 0),
             ANALOG if self.analog && index < 2 && id < 2 => self.sticks[(index * 2 + id) as usize],
             _ => 0,
         }
@@ -92,21 +86,17 @@ mod tests {
     }
 
     #[test]
-    fn joypad_preserves_remapping_and_stick_clicks() {
-        let mut pad = PadInput {
+    fn joypad_preserves_buttons_and_stick_clicks() {
+        let pad = PadInput {
             buttons: (1 << 0) | (1 << 14) | (1 << 15),
             sticks: [0; 4],
             analog: false,
-            joypad_map: None,
         };
         assert_eq!(pad.state(0, 1, 0, 0), 1);
         assert_eq!(pad.state(0, 1, 0, 8), 0);
         assert_eq!(pad.state(0, 1, 0, 14), 1);
         assert_eq!(pad.state(0, 1, 0, 15), 1);
         assert_eq!(pad.state(0, 1, 0, 16), 0);
-        pad.joypad_map = Some(&[1, 10, 2, 3, 4, 5, 6, 7, 0, 9, 11, 8, 12, 13, 14, 15]);
-        assert_eq!(pad.state(0, 1, 0, 0), 0);
-        assert_eq!(pad.state(0, 1, 0, 8), 1);
     }
 
     #[test]
@@ -115,7 +105,6 @@ mod tests {
             buttons: 0,
             sticks: [-32767, 32767, -123, 456],
             analog: false,
-            joypad_map: None,
         };
         assert_eq!(pad.state(0, 5, 0, 0), 0);
         pad.analog = true;

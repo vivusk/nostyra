@@ -16,8 +16,8 @@ class CartridgeCoresTest {
         val context = instrumentation.targetContext
         val systems = mapOf(
             "sfc" to "snes9x", "gb" to "mgba", "gbc" to "mgba",
-            "gen" to "blastem", "sms" to "gearsystem",
-            "gg" to "gearsystem", "sg" to "gearsystem",
+            "gen" to "genesis_plus_gx", "sms" to "genesis_plus_gx",
+            "gg" to "genesis_plus_gx", "sg" to "genesis_plus_gx",
             "a26" to "stella", "a78" to "prosystem", "lnx" to "handy",
         )
         val root = File(context.cacheDir, "cartridge-cores-test-${System.nanoTime()}")
@@ -30,7 +30,7 @@ class CartridgeCoresTest {
                     rom.outputStream().use { input.copyTo(it) }
                 }
                 val save = File(directory, "save/save.srm")
-                if (ext in listOf("sfc", "sms", "gg")) {
+                if (ext in listOf("sfc", "gen", "sms", "gg")) {
                     // Read an existing battery save. Snes9x writes
                     // the full SNES region, Genesis Plus GX trims unused Sega RAM.
                     check(save.parentFile!!.mkdirs())
@@ -60,7 +60,7 @@ class CartridgeCoresTest {
                     if (ext in listOf("sfc", "gen", "sms", "gg")) {
                         assertTrue(GameSession.nativeFlush())
                         val sram = save.readBytes()
-                        if (ext != "gen") assertEquals(ext, 8, sram[0].toInt() and 0xff)
+                        assertEquals(ext, 8, sram[0].toInt() and 0xff)
                         if (ext != "sfc") assertEquals(ext, 0xa5, sram[1].toInt() and 0xff)
                     }
                     val mask = if (ext == "sfc") 2 else 1

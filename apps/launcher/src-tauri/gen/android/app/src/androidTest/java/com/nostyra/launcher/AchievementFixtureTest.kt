@@ -9,7 +9,7 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class AchievementFixtureTest {
-    @Test fun nesSnesAndGbaUnlockOfflineReplayOnce() {
+    @Test fun cartridgeSystemsUnlockOfflineReplayOnce() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val temp = File(context.cacheDir, "achievements-fixture-" + System.nanoTime()).apply { mkdirs() }
@@ -19,6 +19,8 @@ class AchievementFixtureTest {
                 Triple("nes", "nes", "mesen"),
                 Triple("snes", "sfc", "snes9x"),
                 Triple("gba", "gba", "mgba"),
+                Triple("genesis", "gen", "genesis_plus_gx"),
+                Triple("sms", "sms", "genesis_plus_gx"),
             )) {
                 val rom = File(temp, "nostyra-test.$extension")
                 instrumentation.context.assets.open("nostyra-test.$extension").use { input ->
