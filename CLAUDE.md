@@ -8,3 +8,12 @@
 1. On `dev`: bump the version in `Cargo.toml` (`[workspace.package]`), `apps/launcher/src-tauri/tauri.conf.json` and `apps/launcher/package.json`; write `docs/release-notes-v<version>.md`; commit and push `dev`.
 2. GitHub → Actions → **Release** → Run workflow → version + headline (`.github/workflows/release.yml`). It commits `dev`'s tree on `main`, tags it, builds the Windows portable zip and the signed + notarized macOS DMG, and creates the GitHub Release with both attached.
 3. Local fallback: `scripts/release.ps1` + `scripts/build-portable.ps1` (Windows), `scripts/release-macos.sh` (macOS).
+
+## Free forever
+
+- Every Nostyra edition stays free, including Android and iOS. Allow no ads, in-app purchases, subscriptions, paid tiers, Pro editions or in-app donation buttons.
+- Snes9x and Genesis Plus GX prohibit commercial use. The additional permissions in [LICENSE](LICENSE) under GPLv3 §7 require compliance with each core's license.
+- Keep Nintendo, Sega, Sony and Atari trademarks, brand names, logos, console images and game screenshots out of every Google Play and App Store listing. Use system names only to describe compatibility in the app and documentation.
+- Never distribute ROMs or BIOS files or suggest ROM download sources.
+- For store listing screenshots, use only project-authored ROMs from `test-assets/roms` or homebrew with permission.
+- Obtain the project owner's approval before changing any of these rules.
