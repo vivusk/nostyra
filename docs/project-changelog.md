@@ -6,9 +6,12 @@
 ## [Unreleased]
 
 - feat(android): Hold Rewind in the SNES portrait toolbar to step back through recent gameplay.
-- perf(android): Use Beetle Supafaust for SNES, skip unused video frames during fast-forward, and expose work RAM for RetroAchievements.
+- feat(android): SNES runs on Snes9x and Sega cartridge systems on Genesis Plus GX, the desktop cores.
+- feat(android): SNES and Sega save states use the desktop files and folder (slots 0–9) and load on both platforms.
+- feat(android): Settings → About lists the licences of Nostyra and every bundled core.
+- docs: Nostyra stays free on every platform. LICENSE adds GPL §7 permissions for non-GPL cores and app stores.
 - perf(android): Limit the video preview to about 30 FPS at 10× and Unlimited to give emulation more CPU time.
-- fix(android): Show the bundled Android emulator name in game details and use GPL-compatible cores for SNES and Sega cartridge systems.
+- fix(android): Show the bundled Android emulator name in game details.
 - feat(android): Add PlayStation on PCSX ReARMed for ARM64, including CUE/BIN sets, single disc images, local memory cards and PS1 touch controls.
 - feat(android): Add Game Boy, Game Boy Color, Mega Drive / Genesis, Master System, Game Gear, SG-1000, Atari 2600, Atari 7800 and Atari Lynx to cartridge scanning and play on ARM64.
 - feat(android): Add the PlayStation touch layout with optional DualShock sticks and L3/R3 taps.

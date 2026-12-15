@@ -49,14 +49,15 @@ nostyra.com/play (static files, Chrome / Edge)
 
 The Tauri launcher uses Android's Storage Access Framework to scan selected ROM
 folders. A native Android activity hosts the libretro session in the app process.
-The Android catalog routes SNES to Beetle Supafaust, Mega Drive / Genesis to BlastEm, and
-Master System, Game Gear and SG-1000 to Gearsystem. Cores are bundled as ARM64
-libraries. Cartridge save and RTC writes use
-a recoverable checkpoint before Google Drive synchronization. The Android Drive
-adapter obtains account-bound authorization through Google Play services, and
-RetroAchievements credentials use Android Keystore. Drive sync covers NES, SNES
-and GBA. Desktop save interoperability and physical-device behavior require the
-remaining release checks in the Android plan.
+Android bundles ARM64 builds of the desktop defaults for every supported system.
+The catalog flag `android_core_shares_states` selects desktop slot files in the game's
+save folder for Snes9x (SNES) and Genesis Plus GX (Sega). Other systems use
+account-specific containers under `android-states/`.
+
+Cartridge save and RTC writes use a recoverable checkpoint before Google Drive sync.
+Drive covers in-game saves across supported systems, including clocks, Lynx EEPROM
+and PlayStation memory cards. Android excludes save states. Google Play services
+authorizes each account and Android Keystore protects RetroAchievements credentials.
 
 ## 2. Repository Layout (Cargo workspace)
 

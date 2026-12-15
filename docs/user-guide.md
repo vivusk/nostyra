@@ -528,7 +528,10 @@ Played by **PCSX ReARMed** (offered for download on the first Play, or Settings 
 ### Sega (Mega Drive, Master System, Game Gear, SG-1000)
 
 Played by **Genesis Plus GX** (non-commercial licence). The desktop app offers it
-on the first Play or in Settings → Emulator cores. The Android beta includes it. No BIOS is needed.
+on the first Play or in Settings → Emulator cores. No BIOS is needed.
+The Android beta bundles the same Genesis Plus GX core and can load compatible desktop
+[save states](deployment-guide.md#playing-on-android) in slots 0–9 and vice versa.
+Android Drive sync excludes save states.
 
 - **Game files**: Mega Drive / Genesis `.md` (No-Intro), `.gen`, `.smd` (copier dumps) and `.bin`;
   Master System `.sms`, Game Gear `.gg`, SG-1000 `.sg`. Keep the 8-bit extensions: the core picks the

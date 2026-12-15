@@ -20,7 +20,8 @@ you like: every file is identified by its content, and moving or renaming a ROM 
 | GameCube / Wii | Dolphin (OpenGL) | ✅ | | |
 | PlayStation 2 | PCEE2 / PCSX2 (your own BIOS) | ✅ | | |
 
-Android uses its own bundled ARM64 cores for some systems; see the
+Android bundles ARM64 builds of the same cores for the systems it supports. SNES and Sega save states
+use the desktop format. See the
 [Android core list](apps/launcher/src-tauri/gen/android/app/cores/NOTICE.txt).
 
 **Features:** save states with thumbnails and a resume point, rewind, fast-forward, run-ahead, CRT / LCD
@@ -64,7 +65,7 @@ Genesis Plus GX, ProSystem) as long as each core's own terms are met, and it may
 stores such as Google Play and the Apple App Store. Snes9x and Genesis Plus GX forbid commercial use, so every
 Nostyra edition stays free: no price, ads, in-app purchases or paid tiers.
 
-- **Cores:** desktop downloads them from the libretro buildbot on first use; the Android APK bundles its own
+- **Cores:** desktop downloads them from the libretro buildbot on first use; the Android APK bundles ARM64 builds of the same cores
   ([sources and licences](apps/launcher/src-tauri/gen/android/app/cores/NOTICE.txt)). Licences: Snes9x and
   Genesis Plus GX non-commercial; Mesen, melonDS DS, PCEE2 GPL-3.0(-or-later); PCSX ReARMed, Mupen64Plus-Next,
   Flycast, PPSSPP, Dolphin, Stella GPL-2.0-or-later; ProSystem GPL-2.0; mGBA MPL-2.0; Handy zlib. PPSSPP's and

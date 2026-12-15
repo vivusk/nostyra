@@ -34,10 +34,9 @@ The Android beta supports 13 systems with cores bundled in the ARM64 APK.
 | Core | Systems | ROM files |
 | --- | --- | --- |
 | Mesen | NES | `.nes` |
-| Beetle Supafaust | SNES | `.sfc`, `.smc` |
+| Snes9x | SNES | `.sfc`, `.smc` |
 | mGBA | Game Boy, Game Boy Color, Game Boy Advance | `.gb`, `.gbc`, `.gba` |
-| BlastEm | Mega Drive / Genesis | `.md`, `.gen`, `.smd`, `.bin` |
-| Gearsystem | Master System, Game Gear, SG-1000 | `.sms`, `.gg`, `.sg` |
+| Genesis Plus GX | Mega Drive / Genesis, Master System, Game Gear, SG-1000 | `.md`, `.gen`, `.smd`, `.bin`, `.sms`, `.gg`, `.sg` |
 | Stella, ProSystem | Atari 2600, Atari 7800 | `.a26`, `.a78`, DAT-matched Atari `.bin` |
 | Handy | Atari Lynx | `.lnx`, `.lyx`, BS93 `.o` / `.bll` |
 | PCSX ReARMed | PlayStation | `.cue` with same-folder `.bin` tracks, single `.bin`, `.iso`, `.chd`, `.pbp` |
@@ -60,15 +59,24 @@ aspect ratio within the 4:3 game area.
 
 Open **Menu** to pause, resume, save, load, change the active slot, change game
 speed, or exit. The portrait toolbar also has **Quick save** and **Quick load**
-for the active slot. Each game has five slots.
-Save states remain on the device that created them and require the same core.
-Before upgrading an earlier Android beta, save from the game's own save menu.
-States made with Snes9x, bsnes or Genesis Plus GX still require their original cores.
+for the active slot.
 
-Supafaust emulates the SPC700 startup and supports DSP-1, DSP-2, Cx4, Super FX,
-SA-1 and S-DD1 cartridges. Games that need DSP-3, DSP-4 or ST-series chips may
-need a different emulator. Android syncs SNES cartridge SRAM. Special-chip clock
-data from Snes9x stays in its original `rtc.bin` format for use by that core.
+SNES and Sega use the same cores as desktop, Snes9x and Genesis Plus GX. Both platforms
+can load each other's slots 0–9 when the state formats match. Each slot consists of
+`slotN.state` and `slotN.json` in `saves/<system>/<rom key> [ID8]/`. These slots are shared
+across Google accounts on the device. Android creates no thumbnails or `auto` resume point.
+Load from the in-game menu. Other systems have five device-local slots.
+
+Before upgrading from a beta, save in the game's own menu. Android warns once per game
+when it finds old SNES or Sega beta states (including Supafaust, bsnes, BlastEm and
+Gearsystem). These states cannot be loaded. In-game saves remain available. SRAM and
+`rtc.bin` use the desktop formats. Older BlastEm SRAM may have a different layout.
+Android backs up existing Mega Drive SRAM once beside the save as
+`save.srm.before-import-blastem` (with an account suffix for Drive users), without converting it.
+
+A desktop state made with a different Genesis Plus GX FM sound engine may load incorrectly
+on Android. In-progress RetroAchievements tracking does not transfer between platforms.
+Unlocked achievements stay unlocked. See **Settings → About** for core licences.
 
 In SNES portrait mode, hold **Rewind** to step back through recent play at twice
 normal speed with audio muted. Release to resume from that point. The picture
@@ -93,7 +101,8 @@ tries the original ROM's achievement set in softcore mode.
 
 Google Drive sync covers all systems playable in the app. On Android, it syncs
 in-game saves, cartridge clocks, Lynx EEPROM and PlayStation memory cards.
-Android save states stay on the device that created them. Sync requires Google Play
+Drive excludes Android save states. The app has no built-in state transfer yet
+([export and import](https://github.com/vivusk/nostyra/issues/6)). Sync requires Google Play
 services and a registered Android OAuth client in the same Google Cloud project
 as the desktop client. To switch devices, exit the game, wait
 for cloud sync to complete, and check for errors or conflicts before opening
@@ -102,6 +111,24 @@ clients is still being verified.
 
 Nostyra ships as a Windows x64 portable zip on GitHub Releases: <https://github.com/vivusk/nostyra/releases>.
 
+
+### Keeping shared cores in step
+
+Desktop fetches nightly cores. Android pins revisions in the
+[core notices](../apps/launcher/src-tauri/gen/android/app/cores/NOTICE.txt).
+Snes9x reads older snapshots and refuses newer ones. Genesis Plus GX can accept an
+incompatible state of the same fixed length. The desktop test loads the Android
+fixture and checks the test ROM's frame counter to detect layout changes.
+
+Run `cargo test -p nostyra-runner` with the desktop cores installed.
+
+- **older than the Android core** — run `scripts/fetch-snes9x-core.sh` and retest.
+- **snapshot version changed** or **state layout changed** — rebuild the affected Android
+  core following the notices, update the revision and binary hash there and the ZIP hash
+  in `coreArchives` in the app's `build.gradle.kts`. Regenerate the
+  [Snes9x](../test-assets/states/snes9x/README.txt) or
+  [Genesis Plus GX](../test-assets/states/genesis_plus_gx/README.txt) fixtures.
+  Rerun the desktop tests and Android instrumentation before releasing the updated APK.
 
 ## Building from source
 
