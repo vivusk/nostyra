@@ -63,9 +63,14 @@ class CartridgeCoresTest {
                         if (ext != "gen") assertEquals(ext, 8, sram[0].toInt() and 0xff)
                         if (ext != "sfc") assertEquals(ext, 0xa5, sram[1].toInt() and 0xff)
                     }
-                    assertEquals(ext, 1, GameSession.nativeState(1, false))
-                    assertEquals(ext, 1, GameSession.nativeState(1, true))
-                    if (ext == "sfc") checkSnesRewind()
+                    val mask = if (ext == "sfc") 2 else 1
+                    assertEquals(ext, mask, GameSession.nativeState(1, false))
+                    assertEquals(ext, mask, GameSession.nativeState(1, true))
+                    if (ext == "sfc") {
+                        assertTrue(File(directory, "save/slot1.state").isFile)
+                        assertTrue(File(directory, "save/slot1.json").isFile)
+                        checkSnesRewind()
+                    }
                 } finally {
                     GameSession.nativeClose()
                 }
@@ -94,8 +99,8 @@ class CartridgeCoresTest {
             repeat(2) { GameSession.nativeFrame(0, true, false) }
             assertTrue(GameSession.nativeRewindCapture())
         }
-        assertEquals(1, GameSession.nativeState(1, false))
-        assertEquals(1, GameSession.nativeState(1, true))
+        assertEquals(2, GameSession.nativeState(1, false))
+        assertEquals(2, GameSession.nativeState(1, true))
         assertEquals(GameSession.REWIND_EXHAUSTED, GameSession.nativeRewindStep())
     }
 }

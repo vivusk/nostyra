@@ -4,6 +4,7 @@ import { queryKeys } from "../../api/query-keys";
 import type { GameDetail } from "../../api/tauri-commands-artwork";
 import { gameplayCommands, type StateSlotId } from "../../api/tauri-commands-gameplay";
 import { saveSlotLabel } from "../../lib/save-slot-label";
+import { useSetupState } from "../../hooks/use-library-queries";
 import { useGameSession, useLaunchGame } from "../../hooks/use-game-session";
 import { useDeleteSaveState, useSaveStates } from "../../hooks/use-save-state-queries";
 import { useSyncBeforePlay } from "../../hooks/use-cloud-pre-play";
@@ -53,7 +54,9 @@ export function SaveStatesTab({ game }: { game: GameDetail }) {
 
   const running = session?.gameId === game.id;
   // Same rules as the hero Play button.
-  const loadDisabledReason = game.missing
+  const android = useSetupState().data?.android;
+  const loadDisabledReason = android ? "Load this state from the in-game menu"
+    : game.missing
     ? "The ROM file is missing"
     : running ? "The game is running"
     : session ? "Another game is running"
@@ -72,7 +75,9 @@ export function SaveStatesTab({ game }: { game: GameDetail }) {
       </div>
       {states.length === 0 ? (
         <p className="m-0 max-w-[720px] rounded-[14px] border border-dashed border-[#33333D] bg-surface p-7 leading-relaxed text-text-soft phone:p-4">
-          No save states yet. Press F1 in-game or use the pause menu (Esc).
+          {android
+            ? "No shared save states yet. Systems that share states with desktop list them here; other systems keep them in the in-game menu."
+            : "No save states yet. Press F1 in-game or use the pause menu (Esc)."}
         </p>
       ) : (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-5 phone:grid-cols-[repeat(auto-fill,minmax(min(100%,200px),1fr))] phone:gap-3">

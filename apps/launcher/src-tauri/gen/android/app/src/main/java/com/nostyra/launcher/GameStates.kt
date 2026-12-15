@@ -6,6 +6,7 @@ import android.app.AlertDialog
 internal class GameStates {
     private var dialog: AlertDialog? = null
     private var dialogActivity: Activity? = null
+    @Volatile private var range = 1..5
     @Volatile private var occupied = 0
     @Volatile var picking = false
         private set
@@ -13,6 +14,8 @@ internal class GameStates {
         private set
 
     fun refresh() {
+        val packed = GameSession.nativeStateSlotRange()
+        range = (packed shr 8)..(packed and 0xff)
         occupied = GameSession.nativeStateSlots()
     }
 
@@ -28,14 +31,15 @@ internal class GameStates {
         if (dialog != null) return
         picking = true
         dialogActivity = activity
-        val slots = Array(5) { index ->
+        val first = range.first
+        val slots = Array(range.count()) { index ->
             val status = if (occupied and (1 shl index) != 0) "Saved" else "Empty"
-            "Slot ${index + 1} · $status"
+            "Slot ${index + first} · $status"
         }
         dialog = AlertDialog.Builder(activity)
             .setTitle("Pick save state")
-            .setSingleChoiceItems(slots, selected - 1) { dialog, index ->
-                selected = index + 1
+            .setSingleChoiceItems(slots, selected - first) { dialog, index ->
+                selected = index + first
                 onSelected(selected)
                 dialog.dismiss()
             }

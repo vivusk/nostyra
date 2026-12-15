@@ -205,6 +205,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             opened = true
             rewind.open(intent.getBooleanExtra("rewind", false))
             states.refresh()
+            GameSession.nativeStateNotice()?.let { showError(it) }
             if (GameSession.nativeRecovered()) showError("An interrupted save was restored.")
             val sampleRate = GameSession.nativeRate().toInt().coerceIn(8000, 192000)
             val size = AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(sampleRate / 5 * 4)

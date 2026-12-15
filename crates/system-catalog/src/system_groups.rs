@@ -99,6 +99,11 @@ pub fn has_large_states(system_id: &str) -> bool {
     LARGE_STATE_SYSTEMS.contains(&system_id)
 }
 
+/// Android cores that use the desktop slot layout and serialization format.
+pub fn android_core_shares_states(core_id: &str) -> bool {
+    core_id == SNES.default_core_id
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -107,6 +112,10 @@ mod tests {
     #[test]
     fn android_rewind_is_snes_only() {
         for system in ANDROID_SYSTEMS {
+            assert_eq!(
+                android_core_shares_states(android_core_id(system.id).unwrap()),
+                system.id == SNES.id
+            );
             assert_eq!(android_rewinds(system.id), system.id == SNES.id);
             assert_eq!(
                 android_core_rewinds(android_core_id(system.id).unwrap()),

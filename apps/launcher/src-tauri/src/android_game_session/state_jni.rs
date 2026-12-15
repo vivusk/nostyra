@@ -48,3 +48,25 @@ pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeState(
         Ok(game.slots.occupied())
     })
 }
+
+#[no_mangle]
+pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeStateSlotRange(
+    mut env: JNIEnv,
+    _: JClass,
+) -> jint {
+    with_session(&mut env, |game| {
+        let (first, last) = game.slots.range();
+        Ok((jint::from(first) << 8) | jint::from(last))
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeStateNotice(
+    env: JNIEnv,
+    _: JClass,
+) -> jni::sys::jstring {
+    SESSION
+        .with(|s| s.borrow_mut().as_mut()?.slots.take_notice())
+        .and_then(|msg| env.new_string(msg).ok())
+        .map_or(std::ptr::null_mut(), |s| s.into_raw())
+}

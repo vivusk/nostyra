@@ -111,7 +111,6 @@ impl GameSession {
         journal: &Path,
         states: PathBuf,
     ) -> Result<Self, String> {
-        let slots = StateSlots::new(states, rom).map_err(|e| e.to_string())?;
         std::fs::create_dir_all(system).map_err(|e| e.to_string())?;
         let recovered = android_save_checkpoint::recover(save, journal)
             .map_err(|e| e.to_string())?
@@ -157,6 +156,14 @@ impl GameSession {
             load_region(&save.join(ipc_protocol::RTC_FILE_NAME), region)?;
             last[1] = Some(region.to_vec());
         }
+        let slots = StateSlots::open(
+            core_id.unwrap_or_default(),
+            save,
+            states,
+            rom,
+            &core.core_info().name,
+        )
+        .map_err(|e| e.to_string())?;
         let achievements = crate::android_achievements::take()
             .and_then(|launch| crate::android_achievements::Session::new(launch, &core));
         Ok(Self {

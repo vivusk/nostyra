@@ -15,6 +15,8 @@ object GameSession {
     @JvmStatic external fun nativeFps(): Double
     @JvmStatic external fun nativeRate(): Double
     @JvmStatic external fun nativeAudio(): ShortArray
+    @JvmStatic external fun nativeStateSlotRange(): Int
+    @JvmStatic external fun nativeStateNotice(): String?
     @JvmStatic external fun nativeStateSlots(): Int
     @JvmStatic external fun nativeState(slot: Int, load: Boolean): Int
     internal const val REWIND_DISABLED = -1
