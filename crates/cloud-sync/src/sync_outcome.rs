@@ -28,6 +28,7 @@ pub struct SyncOptions {
     pub direction: SyncDirection,
     /// The user's answer to this unit's conflicts; `None` = return them unsolved.
     pub choice: Option<Choice>,
+    pub(crate) index_clean_generation: Option<u64>,
 }
 
 impl SyncOptions {
@@ -36,6 +37,7 @@ impl SyncOptions {
         Self {
             direction: SyncDirection::Both,
             choice: None,
+            index_clean_generation: None,
         }
     }
 
@@ -44,6 +46,7 @@ impl SyncOptions {
         Self {
             direction: SyncDirection::PullOnly,
             choice: None,
+            index_clean_generation: None,
         }
     }
 
@@ -51,6 +54,15 @@ impl SyncOptions {
     pub fn with_choice(self, choice: Choice) -> Self {
         Self {
             choice: Some(choice),
+            ..self
+        }
+    }
+
+    /// The generation of this unit in the pass's index snapshot, when it had no
+    /// repair flags. Commits and retries still read the current index.
+    pub fn with_index_clean_generation(self, generation: Option<u64>) -> Self {
+        Self {
+            index_clean_generation: generation,
             ..self
         }
     }

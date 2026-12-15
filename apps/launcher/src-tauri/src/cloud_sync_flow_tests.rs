@@ -5,11 +5,12 @@
 use std::sync::Arc;
 
 use cloud_sync::providers::fake_cloud_provider::{FakeCloudProvider, FakeOp};
-use cloud_sync::{unit_backups_dir, SyncOptions};
+use cloud_sync::{unit_backups_dir, SyncOptions, SyncScope, INDEX_PATH};
 
 use crate::cloud_game_result::SyncGameResult;
+use crate::cloud_library_pass::{run_pass, PassGame, PassRequest};
 use crate::cloud_provider_factory::local_folder;
-use crate::cloud_test_harness::{fake_account, generation, TestHost, SHA1_A, SYSTEM};
+use crate::cloud_test_harness::{fake_account, generation, TestHost, SHA1_A, SHA1_B, SYSTEM};
 use crate::commands::cloud_sync_commands::{resolve_options, ConflictChoice};
 
 #[test]
@@ -155,8 +156,56 @@ fn detail_chip_resolution_is_a_full_sync() {
 }
 
 #[test]
+fn library_pass_reads_the_index_once_and_pulls_only_the_changed_file() {
+    let fake = Arc::new(FakeCloudProvider::new());
+    let account = fake_account(&fake);
+    let (a, b) = (TestHost::new("PC-A"), TestHost::new("PC-B"));
+    let (ta, tb) = (a.game(SYSTEM, SHA1_A), b.game(SYSTEM, SHA1_A));
+    let (other_a, other_b) = (a.game(SYSTEM, SHA1_B), b.game(SYSTEM, SHA1_B));
+    a.write(&ta, "save.srm", b"v1");
+    a.write(&ta, "slot1.state", b"unchanged state");
+    a.write(&other_a, "save.srm", b"unchanged save");
+    for (source, target) in [(&ta, &tb), (&other_a, &other_b)] {
+        assert_eq!(a.sync_both(&account, source), SyncGameResult::Synced);
+        assert_eq!(b.sync_both(&account, target), SyncGameResult::Synced);
+    }
+    a.write(&ta, "save.srm", b"version 2");
+    assert_eq!(a.sync_both(&account, &ta), SyncGameResult::Synced);
+    fake.clear_calls();
+
+    let units = b.units(&tb);
+    let prefix = units[0].remote_prefix();
+    let summary = run_pass(
+        &b,
+        &account,
+        SyncScope::default(),
+        PassRequest {
+            games: vec![
+                PassGame { game_id: 1, units },
+                PassGame {
+                    game_id: 2,
+                    units: b.units(&other_b),
+                },
+            ],
+            choice: None,
+            only_changed: true,
+        },
+    );
+
+    assert_eq!(summary.synced_units, 1);
+    assert_eq!(summary.pending_units, 0);
+    assert_eq!(b.read(&tb, "save.srm").unwrap(), b"version 2");
+    let calls = fake.calls();
+    assert_eq!(calls.len(), 3, "{calls:?}");
+    assert_eq!(calls[0], (FakeOp::Read, INDEX_PATH.into()));
+    assert_eq!(calls[1], (FakeOp::Read, format!("{prefix}manifest.json")));
+    assert_eq!(calls[2].0, FakeOp::Read);
+    assert!(calls[2].1.starts_with(&format!("{prefix}blobs/")));
+    assert!(calls[2].1.ends_with("/save.srm"));
+}
+
+#[test]
 fn startup_pass_reports_unfinished_checkpoint_even_when_save_matches_base() {
-    use crate::cloud_library_pass::{run_pass, PassGame, PassRequest};
     let fake = Arc::new(FakeCloudProvider::new());
     let account = fake_account(&fake);
     let host = TestHost::new("android");

@@ -33,6 +33,46 @@ fn in_sync(fake: &FakeCloudProvider) -> (Pc, Pc) {
 }
 
 #[test]
+fn pre_play_skips_an_unchanged_revision_and_restores_missing_local_saves() {
+    let fake = FakeCloudProvider::new();
+    let (a, b) = in_sync(&fake);
+    let (ua, ub) = (a.game("G"), b.game("G"));
+    let base = b.base(&ub).unwrap();
+    assert!(base.remote_rev.is_some());
+    let base_path = b.bases.path_for(&ub);
+    let before = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&base_path)
+        .unwrap()
+        .set_modified(before)
+        .unwrap();
+    fake.clear_calls();
+    let outcome = b.sync(&fake, &ub, SyncOptions::pull_only()).unwrap();
+    assert_eq!(outcome.bytes, 0);
+    assert_eq!(
+        fake.calls(),
+        [(FakeOp::Read, format!("{}manifest.json", ub.remote_prefix()))]
+    );
+    assert_eq!(
+        std::fs::metadata(base_path).unwrap().modified().unwrap(),
+        before
+    );
+
+    b.remove(&ub, "save.srm");
+    b.remove(&ub, "rtc.bin");
+    let restored = b.sync(&fake, &ub, SyncOptions::pull_only()).unwrap();
+    assert_eq!(restored.pulled, ["rtc.bin", "save.srm"]);
+    assert_eq!(b.read(&ub, "save.srm").unwrap(), b"s1");
+
+    a.write(&ua, "save.srm", b"new save from A");
+    a.sync_ok(&fake, &ua);
+    let updated = b.sync(&fake, &ub, SyncOptions::pull_only()).unwrap();
+    assert_eq!(updated.pulled, ["save.srm"]);
+    assert_eq!(b.read(&ub, "save.srm").unwrap(), b"new save from A");
+}
+
+#[test]
 fn pull_only_pulls_and_leaves_pending_changes_for_the_next_full_sync() {
     let fake = FakeCloudProvider::new();
     let (a, b) = in_sync(&fake);

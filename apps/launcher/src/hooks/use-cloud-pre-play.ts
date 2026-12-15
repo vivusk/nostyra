@@ -34,6 +34,7 @@ export function useSyncBeforePlay() {
 const OFFLINE_NOTICE = "Cloud unreachable — playing with this PC's saves; they upload later";
 /** The backend answers within its 15 s budget; this only guards a lost IPC answer. */
 const UI_GUARD_MS = 16_000;
+const SYNC_OVERLAY_DELAY_MS = 300;
 
 /** Resolves to `null` when the backend has not answered within the guard. */
 function withGuard<T>(promise: Promise<T>): Promise<T | null> {
@@ -60,16 +61,19 @@ export function useCloudPrePlayState() {
     [showNotice],
   );
 
-  /** Runs one pull (or resolve) with the "Syncing saves…" overlay; errors = offline. */
+  /** Shows the overlay if the check or pull takes long enough to notice. */
   const step = useCallback(
     async (gameId: number, run: () => Promise<SyncGameResult>) => {
-      queryClient.setQueryData(queryKeys.cloudPrePlay, gameId);
+      const overlay = setTimeout(() => {
+        queryClient.setQueryData(queryKeys.cloudPrePlay, gameId);
+      }, SYNC_OVERLAY_DELAY_MS);
       try {
         return await withGuard(run());
       } catch (error) {
         console.warn("cloud pre-play sync failed; playing with this PC's saves", error);
         return null;
       } finally {
+        clearTimeout(overlay);
         queryClient.setQueryData(queryKeys.cloudPrePlay, null);
       }
     },

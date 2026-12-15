@@ -65,12 +65,15 @@ pub fn run_pass<H: CloudHost>(
     // The change scan (index read + stat scan) runs before the claim: it only reads,
     // and a pre-play pull must not wait behind it (it cannot be cancelled).
     let units = unit_owners(&request.games);
-    let candidates: Vec<_> = if request.only_changed {
+    let (index, candidates): (_, Vec<_>) = if request.only_changed {
         match changed_or_dirty(account, ctx.data_root, scope, &units) {
-            Ok(keys) => units
-                .into_iter()
-                .filter(|(key, _)| keys.contains(key))
-                .collect(),
+            Ok((index, keys)) => (
+                Some(index),
+                units
+                    .into_iter()
+                    .filter(|(key, _)| keys.contains(key))
+                    .collect(),
+            ),
             Err(err) => {
                 tracing::warn!(target: "cloud_sync", error = %err, "cloud index unreadable");
                 summary.offline = true;
@@ -78,7 +81,7 @@ pub fn run_pass<H: CloudHost>(
             }
         }
     } else {
-        units.into_iter().collect()
+        (None, units.into_iter().collect())
     };
     let stop = Arc::new(AtomicBool::new(false));
     let deadline = Instant::now() + PASS_CLAIM_WAIT;
@@ -92,7 +95,7 @@ pub fn run_pass<H: CloudHost>(
     };
     let total = candidates.len();
     let mut dirty_games: BTreeSet<i64> = BTreeSet::new();
-    for (done, (_, (unit, games))) in candidates.into_iter().enumerate() {
+    for (done, (key, (unit, games))) in candidates.into_iter().enumerate() {
         host.notify(
             CLOUD_SYNC_PROGRESS,
             serde_json::json!({ "done": done, "total": total }),
@@ -101,6 +104,12 @@ pub fn run_pass<H: CloudHost>(
             summary.pending_units += 1;
             continue;
         }
+        let known_clean_generation = index
+            .as_ref()
+            .and_then(|index| index.units.get(&key))
+            .filter(|entry| entry.repair.is_empty())
+            .map(|entry| entry.generation);
+        let options = options.with_index_clean_generation(known_clean_generation);
         let result = sync_units(&ctx, &guard, account, scope, &[unit], options, |unit| {
             host.unit_is_current(&games, unit)
         });

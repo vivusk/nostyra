@@ -23,15 +23,33 @@ pub(crate) struct RemoteState {
     pub(crate) rev: Option<Rev>,
 }
 
+impl RemoteState {
+    /// A revision can identify the base only if planning retained the whole manifest.
+    pub(crate) fn revision_for_base(&self) -> Option<&Rev> {
+        (self.full == self.planned)
+            .then_some(self.rev.as_ref())
+            .flatten()
+    }
+}
+
 impl UnitRun<'_, '_> {
-    pub(crate) fn read_remote(&self) -> Result<RemoteState, SyncUnitError> {
+    /// `None` means the cloud manifest still matches the known revision.
+    pub(crate) fn read_remote(
+        &self,
+        known: Option<&Rev>,
+    ) -> Result<Option<RemoteState>, SyncUnitError> {
         let path = format!("{}{MANIFEST_FILE}", self.prefix);
-        let Some((bytes, rev)) = read_optional(self.ctx.provider, &path)? else {
-            return Ok(RemoteState {
-                full: None,
-                planned: None,
-                rev: None,
-            });
+        let (bytes, rev) = match self.ctx.provider.read_if_changed(&path, known) {
+            Ok(Some(found)) => found,
+            Ok(None) => return Ok(None),
+            Err(CloudError::NotFound) => {
+                return Ok(Some(RemoteState {
+                    full: None,
+                    planned: None,
+                    rev: None,
+                }))
+            }
+            Err(err) => return Err(err.into()),
         };
         let full = RemoteManifest::parse(&bytes).map_err(|err| match err {
             crate::CloudSyncError::UnsupportedRemoteFormat { .. } => {
@@ -47,11 +65,11 @@ impl UnitRun<'_, '_> {
             }
             safe
         });
-        Ok(RemoteState {
+        Ok(Some(RemoteState {
             full: Some(full),
             planned: Some(planned),
             rev: Some(rev),
-        })
+        }))
     }
 
     /// The manifest's current rev (re-read after a missing / corrupt blob).

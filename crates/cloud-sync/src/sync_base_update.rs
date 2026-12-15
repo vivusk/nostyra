@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 
 use crate::base_manifest_store::{BaseManifest, LocalStat, RemoteBlobRef};
+use crate::cloud_storage_provider::Rev;
 use crate::local_file_snapshot::LocalSnapshot;
 use crate::sync_manifest::RemoteManifest;
 use crate::sync_staging::is_safe_relative_path;
@@ -41,6 +42,7 @@ pub(crate) fn next_base(
     applied: &AppliedLocal,
     old: Option<&BaseManifest>,
     backup_remote_on_push: BTreeMap<String, RemoteBlobRef>,
+    revision: Option<&Rev>,
 ) -> BaseManifest {
     let mut base = BaseManifest::new(manifest.clone());
     // Same view as the planner's remote: entries with unsafe paths are never based on.
@@ -72,6 +74,9 @@ pub(crate) fn next_base(
         }
     }
     base.backup_remote_on_push = backup_remote_on_push;
+    if &base.manifest == manifest {
+        base.remote_rev = revision.cloned();
+    }
     base
 }
 
@@ -130,7 +135,14 @@ mod tests {
             skipped: vec!["busy".into()],
             ..AppliedLocal::default()
         };
-        let base = next_base(&manifest, &snapshot, &applied, Some(&old), BTreeMap::new());
+        let base = next_base(
+            &manifest,
+            &snapshot,
+            &applied,
+            Some(&old),
+            BTreeMap::new(),
+            None,
+        );
         assert_eq!(base.local.get("same"), Some(&stat(1)));
         assert_eq!(base.local.get("pulled"), Some(&stat(9)));
         assert_eq!(base.local.get("pending"), None, "cleared: re-hash");

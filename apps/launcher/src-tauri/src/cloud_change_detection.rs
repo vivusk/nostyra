@@ -6,28 +6,34 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use cloud_sync::{
-    changed_units, read_index, scope_maps, snapshot_local_dir, BaseManifest, BaseManifestStore,
-    CloudError, SyncScope, SyncUnit,
+    read_index, scope_maps, snapshot_local_dir, BaseManifest, BaseManifestStore, CloudError,
+    CloudIndex, SyncScope, SyncUnit,
 };
 
 use crate::cloud_provider_factory::CloudAccount;
 
 /// Keys of units changed in the cloud (index generation ≠ base generation, repair
-/// flags) or on this PC (in-scope files differ from the base).
+/// flags) or on this PC (in-scope files differ from the base), with the index
+/// snapshot so the pass can reuse its repair information.
 pub fn changed_or_dirty(
     account: &CloudAccount,
     data_root: &Path,
     scope: SyncScope,
     units: &BTreeMap<String, (SyncUnit, Vec<i64>)>,
-) -> Result<BTreeSet<String>, CloudError> {
+) -> Result<(CloudIndex, BTreeSet<String>), CloudError> {
     let (index, _) = read_index(account.provider.as_ref())?;
     let bases = BaseManifestStore::new(data_root, &account.account_key);
-    let mut generations = BTreeMap::new();
     let mut keys = BTreeSet::new();
     for (key, (unit, _)) in units {
         let base = bases.load(unit).ok().flatten();
-        if let Some(base) = &base {
-            generations.insert(key.clone(), base.manifest.generation);
+        let base_generation = base.as_ref().map(|base| base.manifest.generation);
+        let remote_changed = index
+            .units
+            .get(key)
+            .is_some_and(|entry| entry.needs_sync(base_generation));
+        if remote_changed {
+            keys.insert(key.clone());
+            continue;
         }
         #[cfg(any(target_os = "android", test))]
         let archived = scope.cartridge_only
@@ -41,12 +47,7 @@ pub fn changed_or_dirty(
             keys.insert(key.clone());
         }
     }
-    keys.extend(
-        changed_units(&index, &generations)
-            .into_iter()
-            .filter(|key| units.contains_key(key)),
-    );
-    Ok(keys)
+    Ok((index, keys))
 }
 
 pub fn checkpoint_pending(data_root: &Path, unit: &SyncUnit) -> bool {

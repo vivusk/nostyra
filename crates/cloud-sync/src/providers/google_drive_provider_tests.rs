@@ -115,6 +115,33 @@ fn read_uses_the_newest_copy_and_its_head_revision() {
 }
 
 #[test]
+fn unchanged_manifest_needs_only_a_metadata_lookup() {
+    let http = Arc::new(FakeHttpTransport::new());
+    let drive = seeded(&http);
+    let known = Rev("h1".into());
+    http.push_json(200, &files(r#"{"id":"M","headRevisionId":"h1"}"#));
+    assert_eq!(
+        drive
+            .read_if_changed("manifest.json", Some(&known))
+            .unwrap(),
+        None
+    );
+    assert_eq!(http.requests().len(), 1);
+
+    http.push_json(200, &files(r#"{"id":"M","headRevisionId":"h2"}"#));
+    let manifest = br#"{"generation":2}"#;
+    http.push_json(200, std::str::from_utf8(manifest).unwrap());
+    assert_eq!(
+        drive
+            .read_if_changed("manifest.json", Some(&known))
+            .unwrap(),
+        Some((manifest.to_vec(), Rev("h2".into())))
+    );
+    assert_eq!(http.requests().len(), 3);
+    assert!(http.requests()[2].url.ends_with("/files/M?alt=media"));
+}
+
+#[test]
 fn oversized_metadata_is_refused_before_or_during_download() {
     let http = Arc::new(FakeHttpTransport::new());
     let drive = seeded(&http);
