@@ -20,6 +20,7 @@ mod android_game_session;
 mod android_library_scan;
 #[cfg(any(target_os = "android", test))]
 mod android_library_scan_core;
+mod android_licence_texts;
 #[cfg(any(target_os = "android", test))]
 mod android_pad_input;
 #[cfg(target_os = "android")]

@@ -14,6 +14,8 @@ use crate::commands::{
 /// The handler passed to `tauri::Builder::invoke_handler`.
 pub fn invoke_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
+        crate::android_licence_texts::list_android_licences,
+        crate::android_licence_texts::read_android_licence,
         crate::android_rom_tree::pick_android_rom_tree,
         library_commands::get_setup_state,
         library_commands::list_library_folders,

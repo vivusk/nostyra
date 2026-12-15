@@ -22,6 +22,11 @@ class RaCacheArgs { lateinit var data: String }
 @InvokeArg
 class RaCredentialArgs { lateinit var user: String; lateinit var token: String }
 
+internal val licenceFile = Regex("""(NOTICE|LICENSE-[A-Za-z0-9_-]+)\.txt""")
+
+@InvokeArg
+class LicenceArgs { var name: String = "" }
+
 @InvokeArg
 class TreeArgs { lateinit var uri: String }
 
@@ -50,6 +55,31 @@ class RomTreePlugin(private val activity: Activity) : Plugin(activity) {
             ) { "Folder provider returned an incomplete listing" }
         }
     }
+    @Command
+    fun listLicences(invoke: Invoke) {
+        try {
+            val names = activity.assets.list("").orEmpty().filter(licenceFile::matches)
+            invoke.resolve(JSObject().put("names", JSArray.from(names.toTypedArray())))
+        } catch (error: Exception) {
+            invoke.reject("Cannot list licences", error)
+        }
+    }
+
+    @Command
+    fun readLicence(invoke: Invoke) {
+        try {
+            val name = invoke.parseArgs(LicenceArgs::class.java).name
+            if (!licenceFile.matches(name)) {
+                invoke.reject("Unknown licence file")
+                return
+            }
+            val text = activity.assets.open(name).bufferedReader().use { it.readText() }
+            invoke.resolve(JSObject().put("text", text))
+        } catch (error: Exception) {
+            invoke.reject("Unknown licence file", error)
+        }
+    }
+
     @Command
     fun saveRaCredentials(invoke: Invoke) {
         try {

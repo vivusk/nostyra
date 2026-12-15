@@ -1,3 +1,4 @@
+import { SettingsAndroidLicences } from "./settings-android-licences";
 import { capabilities } from "../../backend";
 import { useSetupState } from "../../hooks/use-library-queries";
 import { WebLicencesLink } from "../web-licences-link";
@@ -14,6 +15,7 @@ export function SettingsAboutSection() {
         Nostyra does not ship or download games.
       </p>
       <WebLicencesLink className="self-start" />
+      {setup?.android && <SettingsAndroidLicences />}
       {capabilities.logs && !setup?.android && <SettingsLogsRow />}
     </>
   );
