@@ -30,6 +30,10 @@
 *.state
 !/test-assets/states/*/android/slot1.state
 !/test-assets/states/*/desktop/slot1.state
+!/test-assets/states/genesis_plus_gx/gen/android/slot1.state
+!/test-assets/states/genesis_plus_gx/gen/desktop/slot1.state
+!/test-assets/states/genesis_plus_gx/sms/android/slot1.state
+!/test-assets/states/genesis_plus_gx/sms/desktop/slot1.state
 *.state.json
 !/test-assets/roms/nostyra-test.sfc
 
