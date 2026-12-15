@@ -11,6 +11,7 @@ import android.widget.TextView
 import androidx.core.view.children
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -38,7 +39,11 @@ class GameControlsTest {
         controls.set("touch:dpad", 1 shl 4)
         controls.set("touch:A", 1 shl 8)
         controls.set("device:1", 1 shl 4)
+        controls.setTouchStick(false, 100, -100)
+        controls.setTouchStick(true, 200, -200)
+        assertArrayEquals(intArrayOf(100, -100, 200, -200), controls.sticks())
         controls.clearTouch()
+        assertArrayEquals(IntArray(4), controls.sticks())
         assertEquals(1 shl 4, controls.buttons())
     }
 
@@ -75,6 +80,80 @@ class GameControlsTest {
             assertTrue(screen.control("D-pad") === dpad)
             assertTrue(screen.control("Fast-forward, off") === fast)
         }
+    }
+
+    @Test fun playStationPadsStayOutsideGameAndOnlyAcceptAnalogInDualShockMode() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val controls = GameControls()
+        instrumentation.runOnMainSync {
+            val context = dpContext(instrumentation.targetContext)
+            val surface = View(context)
+            var analog = false
+            val screen = GameScreenLayout(
+                context, surface, padProfile("/cores/libnostyra_pcsx-rearmed.so", "PS1"),
+                controls::set, {}, {}, {}, {}, setStick = controls::setTouchStick,
+                toggleAnalog = { analog = !analog },
+            )
+            val toolbar = screen.children.filterIsInstance<GameToolbar>().single()
+            val left = screen.control("Left stick, press for L3")
+            val analogChip = (toolbar.getChildAt(0) as android.widget.LinearLayout)
+                .children.single { it.contentDescription == "Analog mode, off" }
+            for (portrait in listOf(true, false)) {
+                screen.showPortrait(portrait)
+                screen.layoutAt(if (portrait) 390 else 844, if (portrait) 844 else 390)
+                val leftLabels = listOf("L1", "L2", "D-pad", "Left stick, press for L3", "Select")
+                val rightLabels = listOf(
+                    "R1", "R2", "△", "□", "○", "×", "Right stick, press for R3", "Start", "Fast-forward, off",
+                )
+                for (label in leftLabels + rightLabels) {
+                    val control = screen.control(label)
+                    assertTrue(control.top >= 0 && control.bottom <= screen.height)
+                    assertTrue(control.left >= 0 && control.right <= screen.width)
+                    assertTrue(if (portrait) {
+                        control.top >= toolbar.bottom
+                    } else if (label in leftLabels) {
+                        control.right <= surface.left
+                    } else {
+                        control.left >= surface.right
+                    })
+                }
+            }
+            screen.showPortrait(true)
+            screen.layoutAt(390, 844)
+            val down = SystemClock.uptimeMillis()
+            fun send(action: Int, dx: Float = 0f, time: Long = down) {
+                val event = MotionEvent.obtain(down, time, action, left.width / 2f + dx, left.height / 2f, 0)
+                try {
+                    left.dispatchTouchEvent(event)
+                } finally {
+                    event.recycle()
+                }
+            }
+            assertEquals(.35f, left.alpha)
+            send(MotionEvent.ACTION_DOWN)
+            send(MotionEvent.ACTION_MOVE, left.width / 2f - 1)
+            send(MotionEvent.ACTION_UP)
+            assertArrayEquals(IntArray(4), controls.sticks())
+            assertEquals(0, controls.buttons())
+
+            analogChip.performClick()
+            assertTrue(analog)
+            screen.showAnalog(analog)
+            assertEquals("Analog mode, on", analogChip.contentDescription)
+            assertEquals(1f, left.alpha)
+            send(MotionEvent.ACTION_DOWN)
+            send(MotionEvent.ACTION_MOVE, left.width / 2f - 1)
+            assertTrue(controls.sticks()[0] > 30_000)
+            send(MotionEvent.ACTION_UP)
+            assertArrayEquals(IntArray(4), controls.sticks())
+            assertEquals(0, controls.buttons())
+
+            send(MotionEvent.ACTION_DOWN)
+            send(MotionEvent.ACTION_UP, time = down + 40)
+            assertEquals(1 shl 14, controls.buttons())
+        }
+        SystemClock.sleep(150)
+        instrumentation.runOnMainSync { assertEquals(0, controls.buttons()) }
     }
 
     @Test fun roundButtonDoesNotConsumeTouchesOutsideItsCircle() {

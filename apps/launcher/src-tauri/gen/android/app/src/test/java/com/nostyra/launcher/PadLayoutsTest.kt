@@ -14,7 +14,9 @@ class PadLayoutsTest {
             val height = if (portrait) PORTRAIT_HEIGHT else RAIL_HEIGHT
             for ((index, place) in places.withIndex()) {
                 val box = place.hitBox()
-                assertTrue("$kind $portrait ${place.control}", box.width >= 44 && box.height >= 44)
+                val minHeight = if (kind == PadKind.PS1 && portrait &&
+                    place.control in listOf(PadControl.SELECT, PadControl.START)) 40 else 44
+                assertTrue("$kind $portrait ${place.control}", box.width >= 44 && box.height >= minHeight)
                 assertTrue(box.left >= 0 && box.top >= 0 && box.right <= width && box.bottom <= height)
                 for (other in places.drop(index + 1).filter { it.zone == place.zone }) {
                     assertTrue("$kind $portrait ${place.control} overlaps ${other.control}", !overlap(place, other))

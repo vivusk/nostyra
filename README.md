@@ -29,7 +29,8 @@ portable ZIP and a signed, notarized macOS universal DMG. See the
 
 The Android ARM64 beta plays NES, SNES, Game Boy, Game Boy Color, Game Boy Advance,
 Mega Drive / Genesis, Master System, Game Gear, SG-1000, Atari 2600, Atari 7800,
-Atari Lynx and PlayStation. It has a local Library, touch and gamepad controls, local save states,
+Atari Lynx and PlayStation. It has a local Library, touch and gamepad controls, optional
+PlayStation DualShock touch controls, local save states,
 and RetroAchievements softcore. Google Drive sync covers in-game saves for all
 systems available on Android. See [Android build and sync instructions](docs/deployment-guide.md#android-development-build).
 

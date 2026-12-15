@@ -45,7 +45,9 @@ The Android beta supports 13 systems with cores bundled in the ARM64 APK.
 For PlayStation games with CD audio, keep the original `.cue` and all its
 tracks together or use a single `.chd`. The app temporarily copies disc data
 into its cache for scanning and play, so allow free space for a copy of the largest
-disc. PlayStation uses a digital pad with L1/R1 and L2/R2 and supports memory cards
+disc. PlayStation defaults to a digital pad with L1/R1 and L2/R2. Tap the portrait **ANALOG** chip or
+choose **Analog pad** in the in-game menu to enable the two touch sticks for this session.
+Tap either stick briefly to press L3 or R3. PlayStation supports memory cards
 and local save states. The core has a built-in HLE BIOS. An optional BIOS dump
 from your own console may improve game compatibility. Android supports single-disc
 launches. The integrated disc picker and multi-disc

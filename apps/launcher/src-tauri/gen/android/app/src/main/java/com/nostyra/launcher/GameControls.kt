@@ -11,6 +11,7 @@ import kotlin.math.abs
 
 /** The core sees the union of each independent touch or controller source. */
 internal class GameControls {
+    private val axes = IntArray(4)
     private val sources = mutableMapOf<String, Int>()
     @Synchronized fun set(source: String, mask: Int) {
         if (mask == 0) sources.remove(source) else sources[source] = mask
@@ -19,10 +20,20 @@ internal class GameControls {
         val old = sources[source] ?: 0
         set(source, if (pressed) old or (1 shl bit) else old and (1 shl bit).inv())
     }
-    @Synchronized fun clear() = sources.clear()
+    @Synchronized fun clear() {
+        sources.clear()
+        axes.fill(0)
+    }
     @Synchronized fun clearTouch() {
         sources.keys.removeAll { it.startsWith("touch:") }
+        axes.fill(0)
     }
+    @Synchronized fun setTouchStick(right: Boolean, x: Int, y: Int) {
+        val index = if (right) 2 else 0
+        axes[index] = x
+        axes[index + 1] = y
+    }
+    @Synchronized fun sticks(): IntArray = axes.copyOf()
     @Synchronized fun buttons(): Int = sources.values.fold(0) { a, b -> a or b }
 }
 
@@ -41,14 +52,25 @@ internal fun dpadMask(x: Float, y: Float, width: Int, height: Int): Int {
 
 internal class DpadView(
     context: Context,
+    private val split: Boolean = false,
     private val update: (Int) -> Unit
 ) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val outline = Path()
     private val arm = Path()
+    private val splitArm = Path()
+    private val splitBounds = RectF()
     private val arrow = Path()
     private val bounds = RectF()
     private var pointer = -1
+    private var landscape = false
+
+    fun showLandscape(wide: Boolean) {
+        if (landscape == wide) return
+        landscape = wide
+        if (split && width > 0 && height > 0) onSizeChanged(width, height, width, height)
+        invalidate()
+    }
     private var mask = 0
 
     init {
@@ -56,6 +78,26 @@ internal class DpadView(
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        if (split) {
+            val wide = landscape
+            val half = w * (if (wide) 20f / 124 else 26f / 156)
+            val length = h * (if (wide) 48f / 124 else 60f / 156)
+            val radius = w * (if (wide) 9f / 124 else 10f / 156)
+            val left = w / 2f - half
+            val right = w / 2f + half
+            val inset = w / 312f
+            splitArm.rewind()
+            splitArm.moveTo(left, radius + inset)
+            splitArm.quadTo(left, inset, left + radius, inset)
+            splitArm.lineTo(right - radius, inset)
+            splitArm.quadTo(right, inset, right, radius + inset)
+            splitArm.lineTo(right, length * .7f)
+            splitArm.lineTo(w / 2f, length)
+            splitArm.lineTo(left, length * .7f)
+            splitArm.close()
+            splitArm.computeBounds(splitBounds, true)
+            return
+        }
         val radius = w / 13f
         val inset = w / 312f
         outline.rewind()
@@ -69,6 +111,19 @@ internal class DpadView(
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
+        if (split) {
+            val rotations = SPLIT_ARROWS
+            for (index in rotations.indices) {
+                val (rotation, bit) = rotations[index]
+                canvas.save()
+                canvas.rotate(rotation, w / 2, h / 2)
+                val fill = if (mask and (1 shl bit) != 0) PadStyle.PRESSED else PadStyle.CONTROL
+                PadStyle.drawSurface(canvas, splitArm, splitBounds, paint, w / 156f, fill)
+                drawArrow(canvas, w / 2, splitBounds.height() * .39f, 0f, bit)
+                canvas.restore()
+            }
+            return
+        }
         PadStyle.drawSurface(canvas, outline, bounds, paint, w / 156f, PadStyle.CONTROL)
         canvas.save()
         canvas.clipPath(outline)
@@ -98,6 +153,10 @@ internal class DpadView(
         canvas.rotate(rotation, x, y)
         canvas.drawPath(arrow, paint)
         canvas.restore()
+    }
+
+    private companion object {
+        val SPLIT_ARROWS = listOf(0f to 4, 180f to 5, 270f to 6, 90f to 7)
     }
 
     private fun updateMask(nextMask: Int) {

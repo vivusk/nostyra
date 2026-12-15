@@ -39,11 +39,13 @@ internal fun gameMenuItems(
     pickSlot: () -> Unit,
     pickSpeed: () -> Unit,
     exit: () -> Unit,
-) = listOf(
+    analog: GameMenuItem? = null,
+) = listOfNotNull(
     GameMenuItem("Resume") {},
     GameMenuItem("Save state (slot $slot)", save),
     GameMenuItem("Load state (slot $slot)", load),
     GameMenuItem("Change slot…", pickSlot),
     GameMenuItem("Game speed…", pickSpeed),
+    analog,
     GameMenuItem("Exit game", exit),
 )

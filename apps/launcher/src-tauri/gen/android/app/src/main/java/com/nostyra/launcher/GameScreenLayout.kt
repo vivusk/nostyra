@@ -21,24 +21,40 @@ internal class GameScreenLayout(
     loadState: () -> Unit,
     menu: () -> Unit,
     private val fastForward: (MotionEvent) -> Unit,
+    setStick: (Boolean, Int, Int) -> Unit = { _, _, _ -> },
+    toggleAnalog: () -> Unit = {},
 ) : ViewGroup(context) {
     private val density = resources.displayMetrics.density
-    private val toolbar = GameToolbar(context, profile, saveState, loadState)
+    private val playStation = profile.kind == PadKind.PS1
+    private val toolbar = GameToolbar(context, profile, saveState, loadState, toggleAnalog)
     private val menuButton = PadButtonView(context, "Menu", profile.accent, R.drawable.ic_game_menu)
         .apply { setOnClickListener { menu() } }
     private val speedButton = PadButtonView(
         context, "Fast-forward, off", profile.accent, R.drawable.ic_game_fast_forward, fastForward,
     )
-    private val dpad = DpadView(context) { setTouch("D-pad", it) }
+    private val dpad = DpadView(context, split = playStation) { setTouch("D-pad", it) }
     private val padButtons = PadControl.entries.mapNotNull { control ->
         val bit = control.bit ?: return@mapNotNull null
         if (profile.kind == PadKind.SNES && (control == PadControl.L2 || control == PadControl.R2)) {
             return@mapNotNull null
         }
-        control to PadButtonView(context, control.label(profile.kind), profile.accent) { event ->
+        val icon = if (playStation) when (control) {
+            PadControl.X -> R.drawable.ic_ps_triangle
+            PadControl.Y -> R.drawable.ic_ps_square
+            PadControl.A -> R.drawable.ic_ps_circle
+            PadControl.B -> R.drawable.ic_ps_cross
+            else -> null
+        } else null
+        control to PadButtonView(context, control.label(profile.kind), profile.accent, icon) { event ->
             setTouch(control.label, if (event.actionMasked == MotionEvent.ACTION_DOWN) 1 shl bit else 0)
         }
     }.toMap() + mapOf(PadControl.FAST_FORWARD to speedButton, PadControl.MENU to menuButton)
+    private val sticks = if (playStation) mapOf(
+        PadControl.STICK_L to AnalogStickView(context, "L3",
+            { x, y -> setStick(false, x, y) }, { down -> setTouch("L3", if (down) 1 shl 14 else 0) }),
+        PadControl.STICK_R to AnalogStickView(context, "R3",
+            { x, y -> setStick(true, x, y) }, { down -> setTouch("R3", if (down) 1 shl 15 else 0) }),
+    ) else emptyMap()
     private var portrait = true
     private var placements = padLayout(profile.kind, portrait)
     private var lastInsets: WindowInsetsCompat? = null
@@ -51,6 +67,7 @@ internal class GameScreenLayout(
         addView(toolbar)
         toolbar.addView(menuButton, toolbar.actionParams())
         addView(dpad)
+        sticks.values.forEach { addView(it) }
         padButtons.values.filter { it !== menuButton }.forEach { addView(it) }
         ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
             if (lastInsets != insets) {
@@ -65,6 +82,8 @@ internal class GameScreenLayout(
         if (this.portrait == portrait) return false
         cancelTouches()
         this.portrait = portrait
+        dpad.showLandscape(!portrait)
+        sticks.values.forEach { it.showLandscape(!portrait) }
         placements = padLayout(profile.kind, portrait)
         (menuButton.parent as ViewGroup).removeView(menuButton)
         toolbar.visibility = if (portrait) VISIBLE else GONE
@@ -78,6 +97,7 @@ internal class GameScreenLayout(
         val cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
         try {
             dispatchTouchEvent(cancel)
+            sticks.values.forEach { it.reset() }
         } finally {
             cancel.recycle()
         }
@@ -89,6 +109,11 @@ internal class GameScreenLayout(
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             if (fullscreen) hide(bars) else show(bars)
         }
+    }
+
+    fun showAnalog(on: Boolean) {
+        toolbar.showAnalog(on)
+        sticks.values.forEach { it.isEnabled = on }
     }
 
     fun showFastForward(on: Boolean) {
@@ -114,7 +139,11 @@ internal class GameScreenLayout(
         val unit = frame.scale * density
         for (placement in placements) {
             val control = placement.control
-            val view = if (control == PadControl.DPAD) dpad else padButtons.getValue(control)
+            val view = when (control) {
+                PadControl.DPAD -> dpad
+                PadControl.STICK_L, PadControl.STICK_R -> sticks.getValue(control)
+                else -> padButtons.getValue(control)
+            }
             val zone = frame.zones.getValue(placement.zone)
             if (view is PadButtonView) styleControl(view, placement, unit)
             measureChildAt(view, Box(
@@ -136,12 +165,22 @@ internal class GameScreenLayout(
             PadControl.SELECT, PadControl.START -> PadStyle.SOFT_TEXT
             else -> PadStyle.TEXT
         }
+        val shoulder = when (placement.control) {
+            PadControl.L, PadControl.R, PadControl.L2, PadControl.R2 -> true
+            else -> false
+        }
         val size = when {
             placement.hitPadY > 0f -> 11f
+            placement.shape == PadShape.ROUND && playStation -> if (portrait) 24f else 20f
             placement.shape == PadShape.ROUND -> if (portrait) 21f else 19f
+            shoulder && playStation -> if (portrait) 15f else 14f
             else -> 16f
         }
-        val radius = if (placement.control in listOf(PadControl.MENU, PadControl.FAST_FORWARD)) 12f else 16f
+        val radius = when {
+            placement.control == PadControl.MENU || placement.control == PadControl.FAST_FORWARD -> 12f
+            shoulder && playStation && !portrait -> 14f
+            else -> 16f
+        }
         view.style(placement.shape, unit, placement.hitPadY * unit, size, color, radius)
     }
 

@@ -13,27 +13,55 @@ import kotlin.math.roundToInt
 
 internal class GameToolbar(
     context: Context,
-    profile: PadProfile,
+    private val profile: PadProfile,
     save: () -> Unit,
     load: () -> Unit,
+    toggleAnalog: () -> Unit,
 ) : LinearLayout(context) {
     private val density = resources.displayMetrics.density
     private fun dp(value: Int) = (value * density).roundToInt()
+
+    private val analogChip = if (profile.kind == PadKind.PS1) TextView(context).apply {
+        text = "ANALOG"
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        typeface = Typeface.DEFAULT_BOLD
+        gravity = Gravity.CENTER
+        letterSpacing = .12f
+        setSingleLine()
+        setPadding(dp(12), 0, dp(12), 0)
+        setOnClickListener { toggleAnalog() }
+    } else null
 
     init {
         gravity = Gravity.CENTER_VERTICAL
         layoutDirection = LAYOUT_DIRECTION_LTR
         setPadding(dp(12), 0, dp(8), 0)
-        val chipSpace = android.widget.FrameLayout(context)
+        val chipSpace = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
         profile.label?.let { label ->
-            val chip = SystemChip(context, label, profile.accent)
-            chipSpace.addView(chip, android.widget.FrameLayout.LayoutParams(
-                LayoutParams.WRAP_CONTENT, dp(28), Gravity.LEFT or Gravity.CENTER_VERTICAL,
+            chipSpace.addView(SystemChip(context, label, profile.accent), LayoutParams(
+                LayoutParams.WRAP_CONTENT, dp(28),
             ))
         }
+        analogChip?.let { chip ->
+            chipSpace.addView(chip, LayoutParams(LayoutParams.WRAP_CONTENT, dp(28)).apply {
+                if (profile.label != null) leftMargin = dp(6)
+            })
+        }
+        showAnalog(false)
         addView(chipSpace, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         addView(action("Quick save", R.drawable.ic_game_save, save), actionParams())
         addView(action("Quick load", R.drawable.ic_game_load, load), actionParams())
+    }
+
+    fun showAnalog(enabled: Boolean) {
+        val chip = analogChip ?: return
+        val color = if (enabled) profile.accent else PadStyle.SOFT_TEXT
+        chip.setTextColor(color)
+        chip.contentDescription = if (enabled) "Analog mode, on" else "Analog mode, off"
+        chip.background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = 14 * density
+            setStroke(dp(1), if (enabled) color else PadStyle.BORDER)
+        }
     }
 
     fun actionParams() = LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(2) }

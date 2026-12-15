@@ -34,6 +34,7 @@ internal class PadButtonView(
     private var radius = 16f
     private var toolbar = false
     private var pointer = -1
+    private val playStationGlyph = iconId in PS_GLYPHS
 
     var active = false
         set(value) { field = value; invalidate() }
@@ -80,12 +81,12 @@ internal class PadButtonView(
             PadStyle.drawSurface(canvas, outline, bounds, paint, unit, fill, if (active) accent else PadStyle.BORDER)
         }
         if (icon != null) {
-            val half = 11 * unit
+            val half = if (playStationGlyph) fontSize * unit / 2 else 11 * unit
             icon.setBounds(
                 (bounds.centerX() - half).roundToInt(), (bounds.centerY() - half).roundToInt(),
                 (bounds.centerX() + half).roundToInt(), (bounds.centerY() + half).roundToInt(),
             )
-            icon.setTint(if (active) accent else PadStyle.ICON)
+            if (!playStationGlyph) icon.setTint(if (active) accent else PadStyle.ICON)
             icon.draw(canvas)
         } else {
             paint.color = labelColor
@@ -142,6 +143,11 @@ internal class PadButtonView(
         }
         touch.invoke(event)
         return true
+    }
+
+    private companion object {
+        val PS_GLYPHS = setOf(R.drawable.ic_ps_triangle, R.drawable.ic_ps_square,
+            R.drawable.ic_ps_circle, R.drawable.ic_ps_cross)
     }
 
     private fun finishTouch(event: MotionEvent) {

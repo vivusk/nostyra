@@ -3,6 +3,7 @@ package com.nostyra.launcher
 internal enum class PadControl(val label: String, val bit: Int? = null) {
     L("L", 10), R("R", 11), L2("L2", 12), R2("R2", 13), DPAD("D-pad"),
     X("X", 9), Y("Y", 1), A("A", 8), B("B", 0),
+    STICK_L("L3"), STICK_R("R3"),
     SELECT("Select", 2), START("Start", 3), FAST_FORWARD("Fast-forward"), MENU("Menu");
 
     fun label(kind: PadKind): String = if (kind == PadKind.SNES) label else when (this) {
@@ -24,12 +25,13 @@ internal data class Placement(
     val shape: PadShape = PadShape.RECT, val hitPadY: Float = 0f,
 )
 
-private fun Zone.place(
+internal fun Zone.place(
     control: PadControl, x: Int, y: Int, w: Int, h: Int,
     shape: PadShape = PadShape.RECT, hitPadY: Int = 0,
 ) = Placement(control, this, x.toFloat(), y.toFloat(), w.toFloat(), h.toFloat(), shape, hitPadY.toFloat())
 
 internal fun padLayout(kind: PadKind, portrait: Boolean): List<Placement> {
+    if (kind == PadKind.PS1) return playStationLayout(portrait)
     val p = Zone.PORTRAIT
     val l = Zone.LEFT_RAIL
     val r = Zone.RIGHT_RAIL
@@ -53,24 +55,9 @@ internal fun padLayout(kind: PadKind, portrait: Boolean): List<Placement> {
         r.place(PadControl.FAST_FORWARD, 14, 330, 44, 44),
         l.place(PadControl.MENU, 104, 330, 44, 44),
     )
-    val shoulders = when {
-        portrait && kind == PadKind.PS1 -> listOf(
-            p.place(PadControl.L2, 0, 18, 80, 44, PadShape.EDGE_LEFT),
-            p.place(PadControl.L, 88, 18, 72, 44),
-            p.place(PadControl.R, 230, 18, 72, 44),
-            p.place(PadControl.R2, 310, 18, 80, 44, PadShape.EDGE_RIGHT),
-        )
-        portrait -> listOf(
-            p.place(PadControl.L, 0, 18, 128, 44, PadShape.EDGE_LEFT),
-            p.place(PadControl.R, 262, 18, 128, 44, PadShape.EDGE_RIGHT),
-        )
-        kind == PadKind.PS1 -> listOf(
-            l.place(PadControl.L2, 16, 12, 62, 44),
-            l.place(PadControl.L, 84, 12, 62, 44),
-            r.place(PadControl.R, 16, 12, 62, 44),
-            r.place(PadControl.R2, 84, 12, 62, 44),
-        )
-        else -> listOf(l.place(PadControl.L, 16, 12, 130, 44), r.place(PadControl.R, 16, 12, 130, 44))
-    }
+    val shoulders = if (portrait) listOf(
+        p.place(PadControl.L, 0, 18, 128, 44, PadShape.EDGE_LEFT),
+        p.place(PadControl.R, 262, 18, 128, 44, PadShape.EDGE_RIGHT),
+    ) else listOf(l.place(PadControl.L, 16, 12, 130, 44), r.place(PadControl.R, 16, 12, 130, 44))
     return common + shoulders
 }

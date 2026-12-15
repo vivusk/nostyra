@@ -56,6 +56,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     internal val waitingForSaveRetry: Boolean get() = sessionOwner.saveBlocked
     private val states = GameStates()
     private val speed = GameSpeed()
+    private val analog = GameAnalog()
     private var fastForwardDownTime = 0L
     private var worker: Thread? = null
     private val menu = GameMenu()
@@ -76,8 +77,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             saveState = { queueState(Action.SAVE_STATE) },
             menu = ::openMenu,
             fastForward = ::handleFastForward,
+            setStick = { right, x, y -> sessionOwner.buttons.setTouchStick(right, x, y) },
+            toggleAnalog = ::toggleAnalog,
         )
         showSpeed()
+        screen.showAnalog(sessionOwner.analog.enabled)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.attributes = window.attributes.apply {
             layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) {
@@ -139,6 +143,16 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         screen.showFastForward(sessionOwner.speed.fastForward)
     }
 
+    private fun toggleAnalog() {
+        val session = sessionOwner
+        screen.cancelTouches()
+        session.buttons.clearTouch()
+        cancelHold()
+        val enabled = !session.analog.enabled
+        session.analog.enabled = enabled
+        screen.showAnalog(enabled)
+    }
+
     private fun openMenu() {
         val session = sessionOwner
         screen.cancelTouches()
@@ -151,6 +165,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             pickSlot = { session.states.pick(this) {} },
             pickSpeed = { session.speed.pick(this, ::showSpeed) },
             exit = { session.commands.offer(Command(Action.EXIT)) },
+            analog = if (profile.kind == PadKind.PS1) GameMenuItem(
+                if (session.analog.enabled) "Analog pad: On" else "Analog pad: Off", ::toggleAnalog,
+            ) else null,
         ))
     }
 
@@ -214,6 +231,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 val started = System.nanoTime()
                 // Render fewer preview frames at the highest speeds to leave time for emulation.
                 val video = normalAudio || started - lastPicture >= rate.previewIntervalNanos
+                if (profile.kind == PadKind.PS1) analog.beforeFrame(buttons)
                 val pixels = GameSession.nativeFrame(inputMask, video, normalAudio)
                 renderedFrames++
                 GameSession.nativeAchievementNotice()?.let { showError(it) }
@@ -294,6 +312,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         val session = owner
         if (session == null) { super.onPause(); return }
         session.visible = false
+        screen.cancelTouches()
         session.buttons.clear()
         cancelHold()
         val done = CountDownLatch(1)
