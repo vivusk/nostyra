@@ -22,15 +22,6 @@ APP_PLATFORM=android-29 and APP_SUPPORT_FLEXIBLE_PAGE_SIZES=true.
 Save-state snapshot version 14 (shared with the desktop core).
 Nostyra is free of charge on every platform.
 
-Beetle Supafaust (GPL-2.0-or-later): https://github.com/libretro/supafaust/tree/642d1d1b6684aa7e306a02a89885f3f5456a5157
-Binary SHA-256 f6a45963f42de0cc10bf517774ca383125ca7b24542701a018a5a435d0233f71
-Apply supafaust-android.patch to honor the host video output flag and expose
-SNES work RAM to RetroAchievements. The core uses its HLE SPC700 startup.
-From the source checkout run ndk-build with NDK_PROJECT_PATH="$PWD",
-APP_BUILD_SCRIPT="$PWD/jni/Android.mk", NDK_APPLICATION_MK="$PWD/jni/Application.mk",
-APP_ABI=arm64-v8a, APP_PLATFORM=android-29, APP_SUPPORT_FLEXIBLE_PAGE_SIZES=true
-and APP_STL=c++_shared. Package libretro.so as supafaust_libretro_android.so.
-
 BlastEm (GPL-3.0): https://github.com/libretro/blastem/tree/b910633a2564a167939891c1c66b8b8de0c6f22f
 Binary SHA-256 ea6a377142d43f9c13cf5c5488ff1a4c2037d7eca9125e432561bbdbd6b8ed37
 Apply blastem-android.patch. Set NDK_LLVM to the NDK's host LLVM prebuilt

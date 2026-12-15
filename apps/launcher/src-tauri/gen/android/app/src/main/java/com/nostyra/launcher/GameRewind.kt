@@ -29,7 +29,7 @@ internal class GameRewind(private val availabilityChanged: () -> Unit) {
             framesSinceCapture = 0
             return
         }
-        if (++framesSinceCapture == 2) {
+        if (++framesSinceCapture == 4) {
             framesSinceCapture = 0
             if (!GameSession.nativeRewindCapture()) disable()
         }

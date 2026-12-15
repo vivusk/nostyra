@@ -17,7 +17,7 @@ class AchievementFixtureTest {
         try {
             for ((system, extension, core) in listOf(
                 Triple("nes", "nes", "mesen"),
-                Triple("snes", "sfc", "supafaust"),
+                Triple("snes", "sfc", "snes9x"),
                 Triple("gba", "gba", "mgba"),
             )) {
                 val rom = File(temp, "nostyra-test.$extension")

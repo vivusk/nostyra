@@ -15,7 +15,7 @@ class CartridgeCoresTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val systems = mapOf(
-            "sfc" to "supafaust", "gb" to "mgba", "gbc" to "mgba",
+            "sfc" to "snes9x", "gb" to "mgba", "gbc" to "mgba",
             "gen" to "blastem", "sms" to "gearsystem",
             "gg" to "gearsystem", "sg" to "gearsystem",
             "a26" to "stella", "a78" to "prosystem", "lnx" to "handy",
@@ -31,7 +31,7 @@ class CartridgeCoresTest {
                 }
                 val save = File(directory, "save/save.srm")
                 if (ext in listOf("sfc", "sms", "gg")) {
-                    // Import a battery save from the previous core. Snes9x writes
+                    // Read an existing battery save. Snes9x writes
                     // the full SNES region, Genesis Plus GX trims unused Sega RAM.
                     check(save.parentFile!!.mkdirs())
                     val previous = ByteArray(if (ext == "sfc") 2048 else 2)

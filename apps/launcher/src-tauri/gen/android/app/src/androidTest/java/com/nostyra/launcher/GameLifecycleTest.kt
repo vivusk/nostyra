@@ -273,7 +273,7 @@ class GameLifecycleTest {
     @Test fun snesSpeedChangesEmulatedFramesPerSecond() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val temp = File(context.cacheDir, "snes-speed-test-${System.nanoTime()}")
-        val (intent, _) = game(temp, "supafaust", "sfc")
+        val (intent, _) = game(temp, "snes9x", "sfc")
         try {
             ActivityScenario.launch<GameActivity>(intent).use { scenario ->
                 waitForFrames(scenario)
@@ -346,7 +346,7 @@ class GameLifecycleTest {
         }
         try {
             fun runSnes(enabled: Boolean): Double {
-                val (intent, _) = game(File(temp, "$enabled"), "supafaust", "sfc")
+                val (intent, _) = game(File(temp, "$enabled"), "snes9x", "sfc")
                 intent.putExtra("rewind", enabled)
                 return ActivityScenario.launch<GameActivity>(intent).use { scenario ->
                     waitForFrames(scenario)

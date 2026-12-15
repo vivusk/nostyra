@@ -18,7 +18,6 @@ pub fn android_core(system_id: &str) -> Option<(&'static str, &'static str)> {
         .iter()
         .find(|system| system.id == system_id)?;
     Some(match system.id {
-        "snes" => ("supafaust", "Beetle Supafaust"),
         "genesis" => (BLASTEM, "BlastEm"),
         "sms" | "gg" | "sg1000" => ("gearsystem", "Gearsystem"),
         _ => {
@@ -117,10 +116,10 @@ mod tests {
     }
 
     #[test]
-    fn android_uses_its_bundled_cores_for_snes_and_sega() {
+    fn android_uses_its_bundled_cores_for_sega() {
         assert_eq!(
             android_core(SNES.id),
-            Some(("supafaust", "Beetle Supafaust"))
+            Some((SNES.default_core_id, "Snes9x"))
         );
         assert_eq!(android_core_id(GENESIS.id), Some("blastem"));
         for system in [SMS, GG, SG1000] {

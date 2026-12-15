@@ -6,7 +6,7 @@ internal data class PadProfile(val kind: PadKind, val label: String?, val accent
 
 internal fun padProfile(corePath: String?, systemLabel: String?): PadProfile {
     val playStation = corePath?.endsWith("/libnostyra_pcsx-rearmed.so") == true
-    val snes = corePath?.endsWith("/libnostyra_supafaust.so") == true
+    val snes = corePath?.endsWith("/libnostyra_snes9x.so") == true
     return PadProfile(
         if (playStation) PadKind.PS1 else PadKind.SNES,
         systemLabel?.takeIf { it.isNotBlank() },
