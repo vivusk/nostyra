@@ -38,6 +38,7 @@ pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeState(
         if load == JNI_TRUE {
             game.slots.load(slot, &mut game.core)?;
             game.restore_pad_device();
+            game.clear_rewind();
             if let Some(achievements) = &mut game.achievements {
                 achievements.state_loaded();
             }

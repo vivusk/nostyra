@@ -24,7 +24,7 @@ rom-patch.workspace = true
 libretro-host.workspace = true
 # OpenGL contexts for cores that render on the GPU (N64).
 hw-render-gl.workspace = true
-lz4_flex.workspace = true
+rewind-ring.workspace = true
 # Dreamcast BIOS check before Flycast boots it (CoreSpec.bios_switch).
 md-5.workspace = true
 serde.workspace = true

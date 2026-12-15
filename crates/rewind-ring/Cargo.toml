@@ -1,0 +1,15 @@
+[package]
+name = "rewind-ring"
+description = "Memory-capped rewind history for emulator save states."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+lz4_flex.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

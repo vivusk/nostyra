@@ -5,6 +5,7 @@
 
 ## [Unreleased]
 
+- feat(android): Hold Rewind in the SNES portrait toolbar to step back through recent gameplay.
 - perf(android): Use Beetle Supafaust for SNES, skip unused video frames during fast-forward, and expose work RAM for RetroAchievements.
 - perf(android): Limit the video preview to about 30 FPS at 10× and Unlimited to give emulation more CPU time.
 - fix(android): Show the bundled Android emulator name in game details and use GPL-compatible cores for SNES and Sega cartridge systems.

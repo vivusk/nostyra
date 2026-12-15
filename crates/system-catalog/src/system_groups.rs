@@ -54,6 +54,16 @@ pub fn android_core_options(core_id: &str) -> &'static [(&'static str, &'static 
     }
 }
 
+/// Whether the Android touch UI offers a rewind history for this system.
+pub fn android_rewinds(system_id: &str) -> bool {
+    system_id == SNES.id
+}
+
+/// Whether the bundled Android core can back a rewind session.
+pub fn android_core_rewinds(core_id: &str) -> bool {
+    android_core_id(SNES.id) == Some(core_id)
+}
+
 /// Whether the Android app ships a core for this system.
 pub fn plays_on_android(system_id: &str) -> bool {
     android_core_id(system_id).is_some()
@@ -94,6 +104,17 @@ pub fn has_large_states(system_id: &str) -> bool {
 mod tests {
     use super::*;
     use crate::system_specs::system;
+
+    #[test]
+    fn android_rewind_is_snes_only() {
+        for system in ANDROID_SYSTEMS {
+            assert_eq!(android_rewinds(system.id), system.id == SNES.id);
+            assert_eq!(
+                android_core_rewinds(android_core_id(system.id).unwrap()),
+                system.id == SNES.id,
+            );
+        }
+    }
 
     #[test]
     fn android_uses_its_bundled_cores_for_snes_and_sega() {

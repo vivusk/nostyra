@@ -251,6 +251,7 @@ in the devtools console to insert fake games (capped at 5 000, re-runnable). Rem
 | `crates/libretro-host` | core loading + hand-written libretro FFI |
 | `crates/video-renderer` | wgpu frame presentation |
 | `crates/hw-render-gl` | OpenGL backend for cores that render on the GPU: hidden SDL3 GL context, framebuffer, readback |
+| `crates/rewind-ring` | Memory-capped save-state history for rewind on desktop and Android |
 | `crates/audio-output` | SDL3 audio with dynamic rate control |
 | `crates/input-mapping` | SDL3 gamepad/keyboard → libretro joypad + analog sticks, pointer state (DS touch screen, Wii Remote pointer) |
 | `crates/storage-db` | launcher SQLite database: schema migrations + repositories |

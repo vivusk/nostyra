@@ -4243,6 +4243,7 @@ dependencies = [
  "md-5 0.11.0",
  "netplay-session",
  "rayon",
+ "rewind-ring",
  "rom-patch",
  "runner-session",
  "sdl3",
@@ -4283,10 +4284,10 @@ dependencies = [
  "input-mapping",
  "ipc-protocol",
  "libretro-host",
- "lz4_flex",
  "matchbox_socket",
  "md-5 0.11.0",
  "netplay-session",
+ "rewind-ring",
  "rom-patch",
  "sdl3",
  "serde",
@@ -5678,6 +5679,14 @@ dependencies = [
  "wasm-bindgen-futures",
  "wasm-streams",
  "web-sys",
+]
+
+[[package]]
+name = "rewind-ring"
+version = "0.6.4"
+dependencies = [
+ "lz4_flex",
+ "tracing",
 ]
 
 [[package]]

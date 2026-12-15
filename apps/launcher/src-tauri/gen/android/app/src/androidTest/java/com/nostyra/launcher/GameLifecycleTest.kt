@@ -316,6 +316,78 @@ class GameLifecycleTest {
         }
     }
 
+    @Test fun snesRewindKeepsNormalSpeedAndHoldsGameplayUntilRelease() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val temp = File(context.cacheDir, "snes-rewind-test-${System.nanoTime()}")
+        fun frames(scenario: ActivityScenario<GameActivity>): Int {
+            var count = 0
+            scenario.onActivity { count = it.renderedFrames }
+            return count
+        }
+        fun exit(scenario: ActivityScenario<GameActivity>) {
+            scenario.onActivity { it.onBackPressed() }
+            waitUntil("game did not exit") {
+                scenario.state == androidx.lifecycle.Lifecycle.State.DESTROYED
+            }
+        }
+        fun sample(scenario: ActivityScenario<GameActivity>): Double {
+            val before = frames(scenario)
+            val start = System.nanoTime()
+            Thread.sleep(2000)
+            return (frames(scenario) - before) * 1e9 / (System.nanoTime() - start)
+        }
+        fun send(view: View, start: Long, action: Int) {
+            val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, 1f, 1f, 0)
+            try {
+                assertTrue(view.dispatchTouchEvent(event))
+            } finally {
+                event.recycle()
+            }
+        }
+        try {
+            fun runSnes(enabled: Boolean): Double {
+                val (intent, _) = game(File(temp, "$enabled"), "supafaust", "sfc")
+                intent.putExtra("rewind", enabled)
+                return ActivityScenario.launch<GameActivity>(intent).use { scenario ->
+                    waitForFrames(scenario)
+                    scenario.onActivity {
+                        assertEquals(enabled, control(it.window.decorView, "Rewind") != null)
+                    }
+                    val fps = sample(scenario)
+                    if (enabled) {
+                        val start = SystemClock.uptimeMillis()
+                        scenario.onActivity {
+                            send(control(it.window.decorView, "Rewind")!!, start, MotionEvent.ACTION_DOWN)
+                        }
+                        Thread.sleep(100)
+                        val held = frames(scenario)
+                        Thread.sleep(1500)
+                        assertEquals("Forward frames advanced during rewind", held, frames(scenario))
+                        scenario.onActivity {
+                            send(control(it.window.decorView, "Rewind")!!, start, MotionEvent.ACTION_UP)
+                        }
+                        waitUntil("game did not resume after rewind") { frames(scenario) > held }
+                    }
+                    exit(scenario)
+                    fps
+                }
+            }
+            val baseline = runSnes(false)
+            val enabled = runSnes(true)
+            android.util.Log.i("NostyraSnesRewindTest", "No history: $baseline FPS, recording: $enabled FPS")
+            assertTrue("SNES rewind speed ratio: ${enabled / baseline}", enabled >= baseline * .95)
+
+            val (nes, _) = game(File(temp, "nes"))
+            ActivityScenario.launch<GameActivity>(nes).use { scenario ->
+                waitForFrames(scenario)
+                scenario.onActivity { assertNull(control(it.window.decorView, "Rewind")) }
+                exit(scenario)
+            }
+        } finally {
+            temp.deleteRecursively()
+        }
+    }
+
     private fun game(temp: File, core: String = "mesen", extension: String = "nes"): Pair<Intent, File> {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext

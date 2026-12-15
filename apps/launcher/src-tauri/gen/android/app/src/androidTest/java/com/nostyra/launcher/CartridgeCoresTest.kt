@@ -46,6 +46,11 @@ class CartridgeCoresTest {
                         File(directory, "states").path,
                     ))
                     assertFalse(ext, GameSession.nativeAnalogPad(true))
+                    assertEquals(ext, GameSession.REWIND_DISABLED, GameSession.nativeRewindStep())
+                    if (ext != "sfc") {
+                        assertFalse(ext, GameSession.nativeRewindEnable(32))
+                        assertFalse(ext, GameSession.nativeRewindCapture())
+                    }
                     var rendered = false
                     repeat(8) {
                         rendered = (GameSession.nativeFrame(0, true, true)?.isNotEmpty() == true) || rendered
@@ -60,6 +65,7 @@ class CartridgeCoresTest {
                     }
                     assertEquals(ext, 1, GameSession.nativeState(1, false))
                     assertEquals(ext, 1, GameSession.nativeState(1, true))
+                    if (ext == "sfc") checkSnesRewind()
                 } finally {
                     GameSession.nativeClose()
                 }
@@ -67,5 +73,29 @@ class CartridgeCoresTest {
         } finally {
             root.deleteRecursively()
         }
+    }
+
+    private fun checkSnesRewind() {
+        assertTrue(GameSession.nativeRewindEnable(32))
+        repeat(20) {
+            repeat(2) { GameSession.nativeFrame(0, true, false) }
+            assertTrue(GameSession.nativeRewindCapture())
+        }
+        var steps = 0
+        while (true) {
+            val result = GameSession.nativeRewindStep()
+            if (result == GameSession.REWIND_EXHAUSTED) break
+            assertEquals(GameSession.REWIND_RESTORED, result)
+            assertTrue(GameSession.nativeFrame(0, true, false)?.isNotEmpty() == true)
+            assertTrue("Rewind history should exhaust", ++steps <= 20)
+        }
+        assertTrue("Unexpected rewind history length: $steps", steps in 19..20)
+        repeat(4) {
+            repeat(2) { GameSession.nativeFrame(0, true, false) }
+            assertTrue(GameSession.nativeRewindCapture())
+        }
+        assertEquals(1, GameSession.nativeState(1, false))
+        assertEquals(1, GameSession.nativeState(1, true))
+        assertEquals(GameSession.REWIND_EXHAUSTED, GameSession.nativeRewindStep())
     }
 }

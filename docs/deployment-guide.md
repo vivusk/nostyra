@@ -70,6 +70,12 @@ SA-1 and S-DD1 cartridges. Games that need DSP-3, DSP-4 or ST-series chips may
 need a different emulator. Android syncs SNES cartridge SRAM. Special-chip clock
 data from Snes9x stays in its original `rtc.bin` format for use by that core.
 
+In SNES portrait mode, hold **Rewind** to step back through recent play at twice
+normal speed with audio muted. Release to resume from that point. The picture
+holds when you reach the oldest capture. Android records up to 32 MiB of history
+while playing at 1x and clears it when you load a save state. RetroAchievements
+softcore treats each rewind step as a state load and resets achievement tracking.
+
 Open **Menu → Game speed** to choose 0.5x, 1x, 2x, 5x, or 10x. Tap **»** to
 toggle unlimited fast-forward. Hold it to fast-forward temporarily, then release
 to restore the previous speed. Audio plays at 1x.

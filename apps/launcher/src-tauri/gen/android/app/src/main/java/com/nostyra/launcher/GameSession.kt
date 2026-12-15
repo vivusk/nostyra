@@ -17,6 +17,12 @@ object GameSession {
     @JvmStatic external fun nativeAudio(): ShortArray
     @JvmStatic external fun nativeStateSlots(): Int
     @JvmStatic external fun nativeState(slot: Int, load: Boolean): Int
+    internal const val REWIND_DISABLED = -1
+    internal const val REWIND_EXHAUSTED = 0
+    internal const val REWIND_RESTORED = 1
+    @JvmStatic external fun nativeRewindEnable(megabytes: Int): Boolean
+    @JvmStatic external fun nativeRewindCapture(): Boolean
+    @JvmStatic external fun nativeRewindStep(): Int
     @JvmStatic external fun nativeFlush(): Boolean
     @JvmStatic external fun nativeClose()
 }

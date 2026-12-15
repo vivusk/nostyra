@@ -6,6 +6,7 @@ use crate::{
 };
 
 mod pad_jni;
+mod rewind_jni;
 mod state_jni;
 use jni::{
     objects::{JClass, JString},
@@ -97,6 +98,9 @@ struct GameSession {
     analog: bool,
     analog_device: Option<u32>,
     dual_shock: DualShockInput,
+    rewind_supported: bool,
+    rewind: Option<rewind_jni::History>,
+    rewind_preview: bool,
 }
 impl GameSession {
     fn open(
@@ -118,6 +122,7 @@ impl GameSession {
             .and_then(|stem| stem.to_str())
             .and_then(|stem| stem.strip_prefix("libnostyra_"));
         let joypad_map = core_id.and_then(system_catalog::android_joypad_map);
+        let rewind_supported = core_id.is_some_and(system_catalog::android_core_rewinds);
         let analog_device = core_id.and_then(system_catalog::android_analog_pad_device);
         let core_options: Vec<_> = core_id
             .and_then(system_catalog::core)
@@ -168,6 +173,9 @@ impl GameSession {
             analog: false,
             analog_device,
             dual_shock: DualShockInput::default(),
+            rewind_supported,
+            rewind: None,
+            rewind_preview: false,
         })
     }
     fn flush(&mut self) -> Result<(), String> {
@@ -288,7 +296,8 @@ pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeFrame(
         let result = s.core.run_frame(&mut s.output, &mut audio, &mut input);
         s.output.audio = audio.0;
         result.map_err(|_| "Core failed")?;
-        if let Some(achievements) = &mut s.achievements {
+        let preview = std::mem::take(&mut s.rewind_preview);
+        if let Some(achievements) = s.achievements.as_mut().filter(|_| !preview) {
             achievements.frame(&s.core);
         }
         Ok::<_, &str>(())

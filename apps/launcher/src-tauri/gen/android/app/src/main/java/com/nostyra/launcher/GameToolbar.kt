@@ -7,6 +7,7 @@ import android.graphics.Typeface
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.roundToInt
@@ -17,6 +18,7 @@ internal class GameToolbar(
     save: () -> Unit,
     load: () -> Unit,
     toggleAnalog: () -> Unit,
+    onRewind: (Boolean) -> Unit,
 ) : LinearLayout(context) {
     private val density = resources.displayMetrics.density
     private fun dp(value: Int) = (value * density).roundToInt()
@@ -31,6 +33,15 @@ internal class GameToolbar(
         setPadding(dp(12), 0, dp(12), 0)
         setOnClickListener { toggleAnalog() }
     } else null
+
+    private val rewindButton = PadButtonView(
+        context, "Rewind", profile.accent, R.drawable.ic_game_rewind,
+    ) { event ->
+        onRewind(event.actionMasked == MotionEvent.ACTION_DOWN)
+    }.apply {
+        style(PadShape.RECT, density, radius = 12f, toolbar = true)
+        visibility = GONE
+    }
 
     init {
         gravity = Gravity.CENTER_VERTICAL
@@ -49,6 +60,7 @@ internal class GameToolbar(
         }
         showAnalog(false)
         addView(chipSpace, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+        addView(rewindButton, actionParams())
         addView(action("Quick save", R.drawable.ic_game_save, save), actionParams())
         addView(action("Quick load", R.drawable.ic_game_load, load), actionParams())
     }
@@ -62,6 +74,11 @@ internal class GameToolbar(
             cornerRadius = 14 * density
             setStroke(dp(1), if (enabled) color else PadStyle.BORDER)
         }
+    }
+
+    fun showRewind(available: Boolean, held: Boolean) {
+        rewindButton.visibility = if (available) VISIBLE else GONE
+        rewindButton.active = held
     }
 
     fun actionParams() = LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(2) }

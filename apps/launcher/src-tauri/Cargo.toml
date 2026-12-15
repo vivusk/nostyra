@@ -69,5 +69,6 @@ system-catalog = { workspace = true, features = ["test-fixtures"] }
 workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
+rewind-ring.workspace = true
 libretro-host.workspace = true
 jni = "0.21.1"

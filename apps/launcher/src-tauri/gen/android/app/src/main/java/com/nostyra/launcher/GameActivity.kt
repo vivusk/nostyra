@@ -57,6 +57,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private val states = GameStates()
     private val speed = GameSpeed()
     private val analog = GameAnalog()
+    private val rewind = GameRewind(::refreshRewindUi)
     private var fastForwardDownTime = 0L
     private var worker: Thread? = null
     private val menu = GameMenu()
@@ -79,8 +80,10 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             fastForward = ::handleFastForward,
             setStick = { right, x, y -> sessionOwner.buttons.setTouchStick(right, x, y) },
             toggleAnalog = ::toggleAnalog,
+            onRewind = ::holdRewind,
         )
         showSpeed()
+        showRewind()
         screen.showAnalog(sessionOwner.analog.enabled)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.attributes = window.attributes.apply {
@@ -136,7 +139,22 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
 
     private fun cancelHold() {
         sessionOwner.speed.cancelHold()
+        holdRewind(false)
         showSpeed()
+    }
+
+    private fun holdRewind(held: Boolean) {
+        sessionOwner.rewind.hold(held)
+        showRewind()
+    }
+
+    private fun refreshRewindUi() {
+        currentActivity?.runOnUiThread { currentActivity?.showRewind() }
+    }
+
+    private fun showRewind() {
+        val state = sessionOwner.rewind
+        screen.showRewind(state.available, state.active)
     }
 
     private fun showSpeed() {
@@ -185,6 +203,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         try {
             GameSession.nativeOpen(args[0], args[1], args[2], args[3], args[4], args[5])
             opened = true
+            rewind.open(intent.getBooleanExtra("rewind", false))
             states.refresh()
             if (GameSession.nativeRecovered()) showError("An interrupted save was restored.")
             val sampleRate = GameSession.nativeRate().toInt().coerceIn(8000, 192000)
@@ -218,8 +237,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                     Thread.sleep(30)
                     continue
                 }
-                val rate = speed.current
-                val normalAudio = rate == PlaybackSpeed.NORMAL
+                val rewinding = rewind.active
+                val rate = if (rewinding) PlaybackSpeed.NORMAL else speed.current
+                val normalAudio = !rewinding && rate == PlaybackSpeed.NORMAL
                 if (normalAudio && !playing) {
                     audio.play()
                     playing = true
@@ -229,11 +249,18 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                     playing = false
                 }
                 val started = System.nanoTime()
-                // Render fewer preview frames at the highest speeds to leave time for emulation.
-                val video = normalAudio || started - lastPicture >= rate.previewIntervalNanos
-                if (profile.kind == PadKind.PS1) analog.beforeFrame(buttons)
-                val pixels = GameSession.nativeFrame(inputMask, video, normalAudio)
-                renderedFrames++
+                val pixels = if (rewinding) {
+                    GameSession.nativeAchievementIdle()
+                    rewind.step()
+                } else {
+                    // Render fewer preview frames at the highest speeds to leave time for emulation.
+                    val video = normalAudio || started - lastPicture >= rate.previewIntervalNanos
+                    if (profile.kind == PadKind.PS1) analog.beforeFrame(buttons)
+                    val frame = GameSession.nativeFrame(inputMask, video, normalAudio)
+                    rewind.afterFrame(rate)
+                    renderedFrames++
+                    frame
+                }
                 GameSession.nativeAchievementNotice()?.let { showError(it) }
                 if (pixels != null) {
                     val width = GameSession.nativeWidth()
@@ -248,7 +275,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                     val samples = GameSession.nativeAudio()
                     if (samples.isNotEmpty()) audio.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
                 }
-                if (System.nanoTime() - lastFlush >= TimeUnit.SECONDS.toNanos(5)) {
+                if (!rewinding && System.nanoTime() - lastFlush >= TimeUnit.SECONDS.toNanos(5)) {
                     try { GameSession.nativeFlush() } catch (error: Exception) { showError("Could not save: ${error.message}") }
                     lastFlush = System.nanoTime()
                 }

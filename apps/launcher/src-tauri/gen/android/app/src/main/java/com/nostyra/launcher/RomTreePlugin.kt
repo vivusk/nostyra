@@ -32,7 +32,7 @@ class ListTreeArgs { lateinit var uri: String; lateinit var extensions: Array<St
 class StageFileArgs { lateinit var uri: String; var limit: Long = 32L * 1024 * 1024 }
 
 @InvokeArg
-class GameLaunchArgs { lateinit var core: String; lateinit var rom: String; lateinit var system: String; lateinit var save: String; lateinit var journal: String; lateinit var states: String; var patchNotice: String? = null; var systemLabel: String? = null }
+class GameLaunchArgs { lateinit var core: String; lateinit var rom: String; lateinit var system: String; lateinit var save: String; lateinit var journal: String; lateinit var states: String; var patchNotice: String? = null; var systemLabel: String? = null; var rewind: Boolean = false }
 
 /** Requests persistent, read-only access to a user-selected document tree. */
 @TauriPlugin
@@ -162,6 +162,7 @@ class RomTreePlugin(private val activity: Activity) : Plugin(activity) {
             intent.putExtra("save", args.save); intent.putExtra("journal", args.journal)
             intent.putExtra("states", args.states)
             intent.putExtra("systemLabel", args.systemLabel)
+            intent.putExtra("rewind", args.rewind)
             intent.putExtra("patchNotice", args.patchNotice)
             activity.startActivity(intent)
             invoke.resolve(JSObject())

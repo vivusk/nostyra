@@ -76,7 +76,6 @@ mod reset_core_tests;
 mod rewind_core_tests;
 #[cfg(test)]
 mod rewind_hardcore_core_tests;
-mod rewind_ring;
 mod rom_soft_patching;
 #[cfg(test)]
 mod run_ahead_core_tests;

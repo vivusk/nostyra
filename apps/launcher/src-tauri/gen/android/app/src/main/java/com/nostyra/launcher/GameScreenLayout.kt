@@ -23,10 +23,11 @@ internal class GameScreenLayout(
     private val fastForward: (MotionEvent) -> Unit,
     setStick: (Boolean, Int, Int) -> Unit = { _, _, _ -> },
     toggleAnalog: () -> Unit = {},
+    onRewind: (Boolean) -> Unit = {},
 ) : ViewGroup(context) {
     private val density = resources.displayMetrics.density
     private val playStation = profile.kind == PadKind.PS1
-    private val toolbar = GameToolbar(context, profile, saveState, loadState, toggleAnalog)
+    private val toolbar = GameToolbar(context, profile, saveState, loadState, toggleAnalog, onRewind)
     private val menuButton = PadButtonView(context, "Menu", profile.accent, R.drawable.ic_game_menu)
         .apply { setOnClickListener { menu() } }
     private val speedButton = PadButtonView(
@@ -115,6 +116,8 @@ internal class GameScreenLayout(
         toolbar.showAnalog(on)
         sticks.values.forEach { it.isEnabled = on }
     }
+
+    fun showRewind(available: Boolean, held: Boolean) = toolbar.showRewind(available, held)
 
     fun showFastForward(on: Boolean) {
         speedButton.active = on
