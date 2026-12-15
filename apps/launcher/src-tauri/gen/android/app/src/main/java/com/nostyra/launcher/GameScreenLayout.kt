@@ -1,90 +1,86 @@
 package com.nostyra.launcher
 
 import android.content.Context
-import android.graphics.Color
-import android.view.Gravity
+import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.Window
-import android.widget.Button
-import android.widget.FrameLayout
-import android.widget.LinearLayout
+import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import kotlin.math.roundToInt
 
 internal class GameScreenLayout(
     context: Context,
-    surface: View,
+    private val surface: View,
+    private val profile: PadProfile,
     private val setTouch: (String, Int) -> Unit,
-    exitGame: () -> Unit,
-    loadState: () -> Unit,
-    pickState: () -> Unit,
     saveState: () -> Unit,
-    private val pickSpeed: () -> Unit,
+    loadState: () -> Unit,
+    menu: () -> Unit,
     private val fastForward: (MotionEvent) -> Unit,
-    private val extraShoulders: Boolean = false,
-) : LinearLayout(context) {
-    private val pickButton = actionButton("Pick 1", pickState)
-    private val actions = LinearLayout(context).apply {
-        orientation = HORIZONTAL
-        layoutDirection = LAYOUT_DIRECTION_LTR
-        val buttons = listOf(
-            actionButton("Exit", exitGame), actionButton("Load", loadState),
-            pickButton, actionButton("Save", saveState)
-        )
-        buttons.forEachIndexed { index, button ->
-            val side = when (index) {
-                0 -> Gravity.LEFT
-                buttons.lastIndex -> Gravity.RIGHT
-                else -> Gravity.CENTER_HORIZONTAL
-            }
-            addView(actionSlot(button, side), LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+) : ViewGroup(context) {
+    private val density = resources.displayMetrics.density
+    private val toolbar = GameToolbar(context, profile, saveState, loadState)
+    private val menuButton = PadButtonView(context, "Menu", profile.accent, R.drawable.ic_game_menu)
+        .apply { setOnClickListener { menu() } }
+    private val speedButton = PadButtonView(
+        context, "Fast-forward, off", profile.accent, R.drawable.ic_game_fast_forward, fastForward,
+    )
+    private val dpad = DpadView(context) { setTouch("D-pad", it) }
+    private val padButtons = PadControl.entries.mapNotNull { control ->
+        val bit = control.bit ?: return@mapNotNull null
+        if (profile.kind == PadKind.SNES && (control == PadControl.L2 || control == PadControl.R2)) {
+            return@mapNotNull null
         }
-    }
-    private val portraitHold = holdButton()
-    private val landscapeHold = holdButton()
-    private val portraitSpeed = actionButton("1x", pickSpeed)
-    private val landscapeSpeed = actionButton("1x", pickSpeed)
-    private val portraitControls = gamepad(false, portraitHold, portraitSpeed)
-    private val landscapeControls = gamepad(true, landscapeHold, landscapeSpeed).apply {
-        visibility = GONE
-    }
+        control to PadButtonView(context, control.label(profile.kind), profile.accent) { event ->
+            setTouch(control.label, if (event.actionMasked == MotionEvent.ACTION_DOWN) 1 shl bit else 0)
+        }
+    }.toMap() + mapOf(PadControl.FAST_FORWARD to speedButton, PadControl.MENU to menuButton)
+    private var portrait = true
+    private var placements = padLayout(profile.kind, portrait)
     private var lastInsets: WindowInsetsCompat? = null
+    private val childBounds = mutableMapOf<View, Box>()
 
     init {
-        orientation = VERTICAL
-        setBackgroundColor(Color.BLACK)
+        isMotionEventSplittingEnabled = true
+        setBackgroundColor(PadStyle.SCREEN)
+        addView(surface)
+        addView(toolbar)
+        toolbar.addView(menuButton, toolbar.actionParams())
+        addView(dpad)
+        padButtons.values.filter { it !== menuButton }.forEach { addView(it) }
         ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
-            lastInsets = insets
-            applyInsets(portraitControls.visibility == VISIBLE, insets)
+            if (lastInsets != insets) {
+                lastInsets = insets
+                requestLayout()
+            }
             insets
         }
-        val stage = FrameLayout(context).apply {
-            addView(surface, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-            addView(
-                landscapeControls,
-                FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
-                    .apply { topMargin = dp(60) }
-            )
-            addView(
-                actions,
-                FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP)
-            )
-        }
-        addView(stage, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-        addView(portraitControls, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
 
     fun showPortrait(portrait: Boolean): Boolean {
-        if ((portraitControls.visibility == VISIBLE) == portrait) return false
-        portraitControls.visibility = if (portrait) VISIBLE else GONE
-        landscapeControls.visibility = if (portrait) GONE else VISIBLE
-        actions.alpha = if (portrait) 1f else GAME_OVERLAY_OPACITY
-        lastInsets?.let { applyInsets(portrait, it) }
+        if (this.portrait == portrait) return false
+        cancelTouches()
+        this.portrait = portrait
+        placements = padLayout(profile.kind, portrait)
+        (menuButton.parent as ViewGroup).removeView(menuButton)
+        toolbar.visibility = if (portrait) VISIBLE else GONE
+        if (portrait) toolbar.addView(menuButton, toolbar.actionParams()) else addView(menuButton)
+        requestLayout()
         return true
+    }
+
+    fun cancelTouches() {
+        val now = SystemClock.uptimeMillis()
+        val cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
+        try {
+            dispatchTouchEvent(cancel)
+        } finally {
+            cancel.recycle()
+        }
     }
 
     fun showFullscreen(window: Window, fullscreen: Boolean) {
@@ -95,107 +91,73 @@ internal class GameScreenLayout(
         }
     }
 
-    private fun applyInsets(portrait: Boolean, insets: WindowInsetsCompat) {
+    fun showFastForward(on: Boolean) {
+        speedButton.active = on
+        speedButton.contentDescription = if (on) "Fast-forward, on" else "Fast-forward, off"
+    }
+
+    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+        val width = MeasureSpec.getSize(widthSpec)
+        val height = MeasureSpec.getSize(heightSpec)
         val safeTypes = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
-        if (portrait) {
-            val safe = insets.getInsets(safeTypes)
-            setPadding(safe.left, safe.top, safe.right, safe.bottom)
-            actions.setPadding(0, 0, 0, 0)
-        } else {
-            setPadding(0, 0, 0, 0)
-            val safe = insets.getInsets(safeTypes or WindowInsetsCompat.Type.mandatorySystemGestures())
-            landscapeControls.setPadding(safe.left, safe.top, safe.right, safe.bottom)
-            actions.setPadding(safe.left, safe.top, safe.right, 0)
+        val safe = lastInsets?.getInsets(safeTypes)?.asBox() ?: Box.ZERO
+        val frame = if (portrait) portraitFrame(width, height, safe, density) else {
+            val railInsets = lastInsets?.getInsets(safeTypes or WindowInsetsCompat.Type.mandatorySystemGestures())
+            landscapeFrame(width, height, safe, density, railInsets?.asBox() ?: safe)
+        }
+        childBounds.clear()
+        measureChildAt(surface, frame.game)
+        frame.toolbar?.let {
+            menuButton.style(PadShape.RECT, density, radius = 12f, toolbar = true)
+            measureChildAt(toolbar, it)
+        }
+        val unit = frame.scale * density
+        for (placement in placements) {
+            val control = placement.control
+            val view = if (control == PadControl.DPAD) dpad else padButtons.getValue(control)
+            val zone = frame.zones.getValue(placement.zone)
+            if (view is PadButtonView) styleControl(view, placement, unit)
+            measureChildAt(view, Box(
+                zone.left + placement.x * unit,
+                zone.top + (placement.y - placement.hitPadY) * unit,
+                zone.left + (placement.x + placement.w) * unit,
+                zone.top + (placement.y + placement.h + placement.hitPadY) * unit,
+            ))
+        }
+        setMeasuredDimension(width, height)
+    }
+
+    private fun styleControl(view: PadButtonView, placement: Placement, unit: Float) {
+        val color = when (placement.control) {
+            PadControl.X -> 0xff8fa8ff.toInt()
+            PadControl.Y -> 0xff7fd7a8.toInt()
+            PadControl.A -> 0xffff8f8f.toInt()
+            PadControl.B -> 0xfff5c86b.toInt()
+            PadControl.SELECT, PadControl.START -> PadStyle.SOFT_TEXT
+            else -> PadStyle.TEXT
+        }
+        val size = when {
+            placement.hitPadY > 0f -> 11f
+            placement.shape == PadShape.ROUND -> if (portrait) 21f else 19f
+            else -> 16f
+        }
+        val radius = if (placement.control in listOf(PadControl.MENU, PadControl.FAST_FORWARD)) 12f else 16f
+        view.style(placement.shape, unit, placement.hitPadY * unit, size, color, radius)
+    }
+
+    private fun measureChildAt(child: View, box: Box) {
+        childBounds[child] = box
+        child.measure(
+            MeasureSpec.makeMeasureSpec(box.right.toInt() - box.left.toInt(), MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(box.bottom.toInt() - box.top.toInt(), MeasureSpec.EXACTLY),
+        )
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        for ((child, box) in childBounds) {
+            child.layout(box.left.toInt(), box.top.toInt(), box.right.toInt(), box.bottom.toInt())
         }
     }
 
-    fun showSlot(slot: Int) {
-        pickButton.text = "Pick $slot"
-        pickButton.contentDescription = "Pick save state slot, selected slot $slot"
-    }
-
-    fun showSpeed(speed: PlaybackSpeed, fastForward: Boolean) {
-        for (button in listOf(portraitSpeed, landscapeSpeed)) {
-            button.text = speed.label
-            button.contentDescription = "Game speed: ${speed.label}"
-        }
-        for (button in listOf(portraitHold, landscapeHold)) {
-            button.isPressed = fastForward
-            button.isSelected = fastForward
-            button.contentDescription = if (fastForward) "Fast-forward, on" else "Fast-forward, off"
-        }
-    }
-
-    private fun gamepad(overlay: Boolean, hold: Button, speed: Button) = SnesGamepad(
-        context,
-        overlay,
-        DpadView(context) { setTouch("dpad", it) },
-        ::gameButton,
-        hold,
-        speed,
-        extraShoulders,
-    )
-
-    private fun actionSlot(button: Button, side: Int) = FrameLayout(context).apply {
-        val position = FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(44), Gravity.TOP or side).apply {
-            leftMargin = dp(6)
-            rightMargin = dp(6)
-            topMargin = dp(8)
-        }
-        addView(button, position)
-    }
-
-    private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
-
-    private fun actionButton(label: String, action: () -> Unit) = Button(context).apply {
-        text = label
-        isAllCaps = false
-        isSingleLine = true
-        minWidth = dp(66)
-        stylePadButton(0xff333647.toInt(), 12)
-        setOnClickListener { action() }
-    }
-
-    private fun holdButton() = Button(context).apply {
-        text = "▶▶"
-        contentDescription = "Fast-forward, off"
-        isAllCaps = false
-        isSingleLine = true
-        setOnTouchListener { _, event ->
-            fastForward(event)
-            true
-        }
-    }
-
-    private fun gameButton(button: PadButton) = Button(context).apply {
-        text = if (extraShoulders) when (button) {
-            PadButton.A -> "○"
-            PadButton.B -> "×"
-            PadButton.X -> "△"
-            PadButton.Y -> "□"
-            PadButton.L -> "L1"
-            PadButton.R -> "R1"
-            else -> button.label
-        } else button.label
-        isAllCaps = false
-        isSingleLine = true
-        setOnTouchListener { view, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    view.isPressed = true
-                    setTouch(button.label, 1 shl button.bit)
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    view.isPressed = false
-                    setTouch(button.label, 0)
-                }
-            }
-            true
-        }
-    }
-}
-
-internal enum class PadButton(val label: String, val bit: Int) {
-    B("B", 0), Y("Y", 1), SELECT("Select", 2), START("Start", 3),
-    A("A", 8), X("X", 9), L("L", 10), R("R", 11), L2("L2", 12), R2("R2", 13)
+    private fun Insets.asBox() = Box(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
 }

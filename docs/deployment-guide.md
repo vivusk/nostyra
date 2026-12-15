@@ -51,11 +51,14 @@ from your own console may improve game compatibility. Android supports single-di
 launches. The integrated disc picker and multi-disc
 `.m3u` launches are available in the desktop app.
 
-Select or rescan the ROM folder in Settings. In portrait, the game appears
-above the SNES-style touch controls. In landscape, the game fills the height at
-its original aspect ratio, with a full-width control overlay at 60% opacity.
+Select or rescan the ROM folder in Settings. Portrait places the game above
+the toolbar and touch controls. Landscape places controls on either side of the
+game. SNES and PlayStation display in 4:3. Other systems keep their original
+aspect ratio within the 4:3 game area.
 
-Use **Pick** to select one of five per-game slots, then **Save** or **Load**.
+Open **Menu** to pause, resume, save, load, change the active slot, change game
+speed, or exit. The portrait toolbar also has **Quick save** and **Quick load**
+for the active slot. Each game has five slots.
 Save states remain on the device that created them and require the same core.
 Before upgrading an earlier Android beta, save from the game's own save menu.
 States made with Snes9x, bsnes or Genesis Plus GX still require their original cores.
@@ -65,9 +68,9 @@ SA-1 and S-DD1 cartridges. Games that need DSP-3, DSP-4 or ST-series chips may
 need a different emulator. Android syncs SNES cartridge SRAM. Special-chip clock
 data from Snes9x stays in its original `rtc.bin` format for use by that core.
 
-Use the speed button at the bottom left to choose 0.5x, 1x, 2x, 5x, 10x or
-`xxx` (unlimited). Hold the bottom-right button for unlimited speed and release
-it to return to 1x. Audio plays at 1x.
+Open **Menu → Game speed** to choose 0.5x, 1x, 2x, 5x, or 10x. Tap **»** to
+toggle unlimited fast-forward. Hold it to fast-forward temporarily, then release
+to restore the previous speed. Audio plays at 1x.
 The highest speeds depend on the core, the game and the device.
 
 Android applies cartridge ROM patches from the selected folder at launch. Keep

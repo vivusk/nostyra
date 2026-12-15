@@ -2,8 +2,9 @@ package com.nostyra.launcher
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.View
 import kotlin.math.abs
@@ -42,11 +43,11 @@ internal class DpadView(
     context: Context,
     private val update: (Int) -> Unit
 ) : View(context) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-        textSize = 20 * resources.displayMetrics.density
-        textAlign = Paint.Align.CENTER
-    }
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val outline = Path()
+    private val arm = Path()
+    private val arrow = Path()
+    private val bounds = RectF()
     private var pointer = -1
     private var mask = 0
 
@@ -54,21 +55,49 @@ internal class DpadView(
         contentDescription = "D-pad"
     }
 
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        val radius = width * .075f
-        paint.color = 0xff393c50.toInt()
-        canvas.drawRoundRect(width * .31f, 0f, width * .69f, height.toFloat(), radius, radius, paint)
-        canvas.drawRoundRect(0f, height * .31f, width.toFloat(), height * .69f, radius, radius, paint)
-        drawArrow(canvas, "↑", .5f, .27f, 4)
-        drawArrow(canvas, "↓", .5f, .9f, 5)
-        drawArrow(canvas, "←", .2f, .6f, 6)
-        drawArrow(canvas, "→", .8f, .6f, 7)
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        val radius = w / 13f
+        val inset = w / 312f
+        outline.rewind()
+        outline.addRoundRect(w / 3f, inset, 2 * w / 3f, h - inset, radius, radius, Path.Direction.CW)
+        arm.rewind()
+        arm.addRoundRect(inset, h / 3f, w - inset, 2 * h / 3f, radius, radius, Path.Direction.CW)
+        outline.op(arm, Path.Op.UNION)
+        outline.computeBounds(bounds, true)
     }
 
-    private fun drawArrow(canvas: Canvas, label: String, x: Float, y: Float, bit: Int) {
-        paint.color = if (mask and (1 shl bit) != 0) 0xffccbaff.toInt() else Color.WHITE
-        canvas.drawText(label, width * x, height * y, paint)
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        PadStyle.drawSurface(canvas, outline, bounds, paint, w / 156f, PadStyle.CONTROL)
+        canvas.save()
+        canvas.clipPath(outline)
+        paint.color = PadStyle.PRESSED
+        if (mask and (1 shl 4) != 0) canvas.drawRect(w / 3, 0f, 2 * w / 3, h / 3, paint)
+        if (mask and (1 shl 5) != 0) canvas.drawRect(w / 3, 2 * h / 3, 2 * w / 3, h, paint)
+        if (mask and (1 shl 6) != 0) canvas.drawRect(0f, h / 3, w / 3, 2 * h / 3, paint)
+        if (mask and (1 shl 7) != 0) canvas.drawRect(2 * w / 3, h / 3, w, 2 * h / 3, paint)
+        canvas.restore()
+        paint.color = 0xff161822.toInt()
+        canvas.drawCircle(w / 2, h / 2, w * .07f, paint)
+        drawArrow(canvas, w / 2, h / 6, 0f, 4)
+        drawArrow(canvas, w / 2, h * 5 / 6, 180f, 5)
+        drawArrow(canvas, w / 6, h / 2, 270f, 6)
+        drawArrow(canvas, w * 5 / 6, h / 2, 90f, 7)
+    }
+
+    private fun drawArrow(canvas: Canvas, x: Float, y: Float, rotation: Float, bit: Int) {
+        val size = width / 26f
+        arrow.rewind()
+        arrow.moveTo(x - size, y + size * 2 / 3)
+        arrow.lineTo(x, y - size * 2 / 3)
+        arrow.lineTo(x + size, y + size * 2 / 3)
+        arrow.close()
+        paint.color = if (mask and (1 shl bit) != 0) PadStyle.TEXT else PadStyle.ARROW
+        canvas.save()
+        canvas.rotate(rotation, x, y)
+        canvas.drawPath(arrow, paint)
+        canvas.restore()
     }
 
     private fun updateMask(nextMask: Int) {

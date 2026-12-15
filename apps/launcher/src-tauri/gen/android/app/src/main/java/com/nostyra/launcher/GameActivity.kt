@@ -7,12 +7,14 @@ import android.hardware.input.InputManager
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.ViewConfiguration
+import android.view.WindowManager.LayoutParams
 import android.widget.Toast
 import androidx.core.view.WindowCompat
 import java.util.concurrent.CountDownLatch
@@ -38,6 +40,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var surface: SurfaceView
     private lateinit var screen: GameScreenLayout
     private val buttons = GameControls()
+    internal val inputMask: Int get() = buttons.buttons()
     @Volatile internal var renderedFrames = 0
     private val inputListener = object : InputManager.InputDeviceListener {
         override fun onInputDeviceAdded(deviceId: Int) {}
@@ -54,9 +57,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private val states = GameStates()
     private val speed = GameSpeed()
     private var fastForwardDownTime = 0L
-    @Volatile private var landscape = false
     private var worker: Thread? = null
-    private val playStation get() = intent.getStringExtra("core")?.endsWith("/libnostyra_pcsx-rearmed.so") == true
+    private val menu = GameMenu()
+    private val profile by lazy { padProfile(intent.getStringExtra("core"), intent.getStringExtra("systemLabel")) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,27 +70,22 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         screen = GameScreenLayout(
             context = this,
             surface = surface,
+            profile = profile,
             setTouch = { source, mask -> sessionOwner.buttons.set("touch:$source", mask) },
-            exitGame = { sessionOwner.commands.offer(Command(Action.EXIT)) },
             loadState = { queueState(Action.LOAD_STATE) },
-            pickState = {
-                val session = sessionOwner
-                session.buttons.clearTouch()
-                cancelHold()
-                session.states.pick(this, screen::showSlot)
-            },
             saveState = { queueState(Action.SAVE_STATE) },
-            pickSpeed = {
-                sessionOwner.buttons.clearTouch()
-                cancelHold()
-                sessionOwner.speed.pick(this, ::showSpeed)
-            },
+            menu = ::openMenu,
             fastForward = ::handleFastForward,
-            extraShoulders = playStation,
         )
-        screen.showSlot(sessionOwner.states.selected)
         showSpeed()
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) {
+                LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else {
+                LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         setContentView(screen)
         updateOrientation(resources.configuration)
         (getSystemService(Context.INPUT_SERVICE) as InputManager).registerInputDeviceListener(inputListener, null)
@@ -107,7 +105,6 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
 
     private fun updateOrientation(config: Configuration) {
         val wide = config.orientation == Configuration.ORIENTATION_LANDSCAPE
-        sessionOwner.landscape = wide
         if (screen.showPortrait(!wide)) {
             sessionOwner.buttons.clearTouch()
             cancelHold()
@@ -139,8 +136,22 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun showSpeed() {
-        val speed = sessionOwner.speed
-        screen.showSpeed(speed.current, speed.fastForward)
+        screen.showFastForward(sessionOwner.speed.fastForward)
+    }
+
+    private fun openMenu() {
+        val session = sessionOwner
+        screen.cancelTouches()
+        session.buttons.clearTouch()
+        cancelHold()
+        session.menu.show(this, gameMenuItems(
+            slot = session.states.selected,
+            save = { queueState(Action.SAVE_STATE) },
+            load = { queueState(Action.LOAD_STATE) },
+            pickSlot = { session.states.pick(this) {} },
+            pickSpeed = { session.speed.pick(this, ::showSpeed) },
+            exit = { session.commands.offer(Command(Action.EXIT)) },
+        ))
     }
 
     private fun queueState(action: Action) {
@@ -153,7 +164,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         var opened = false
         val presenter = GameFramePresenter()
         val frameClock = GameFrameClock()
-        val displayAspect = if (playStation) 4f / 3f else null
+        val displayAspect = profile.displayAspect
         try {
             GameSession.nativeOpen(args[0], args[1], args[2], args[3], args[4], args[5])
             opened = true
@@ -181,7 +192,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                         Action.FLUSH, Action.EXIT -> if (flushCartridge(command) && command.action == Action.EXIT) break
                     }
                 }
-                if (!visible || !surfaceReady || saveBlocked || states.picking || speed.picking) {
+                if (!visible || !surfaceReady || saveBlocked || menu.open || states.picking || speed.picking) {
                     frameClock.reset()
                     presenter.discard()
                     GameSession.nativeAchievementIdle()
@@ -203,14 +214,14 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 val started = System.nanoTime()
                 // Render fewer preview frames at the highest speeds to leave time for emulation.
                 val video = normalAudio || started - lastPicture >= rate.previewIntervalNanos
-                val pixels = GameSession.nativeFrame(buttons.buttons(), video, normalAudio)
+                val pixels = GameSession.nativeFrame(inputMask, video, normalAudio)
                 renderedFrames++
                 GameSession.nativeAchievementNotice()?.let { showError(it) }
                 if (pixels != null) {
                     val width = GameSession.nativeWidth()
                     val height = GameSession.nativeHeight()
                     presenter.submit(
-                        surface.holder, pixels, width, height, fillHeight = landscape,
+                        surface.holder, pixels, width, height, fillHeight = false,
                         displayAspect = displayAspect,
                     )
                     lastPicture = started
@@ -237,7 +248,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 while (!saved) {
                     try { GameSession.nativeFlush(); saved = true }
                     catch (error: Exception) {
-                        showError("Could not save: ${error.message}. Tap Exit to retry.")
+                        showError("Could not save: ${error.message}. Open Menu → Exit game to retry.")
                         saveBlocked = true
                         commands.take().done?.countDown()
                     }
@@ -257,7 +268,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             return true
         } catch (error: Exception) {
             saveBlocked = true
-            showError("Could not save: ${error.message}. Tap Exit to retry.")
+            showError("Could not save: ${error.message}. Open Menu → Exit game to retry.")
             return false
         } finally {
             command.done?.countDown()
@@ -268,6 +279,16 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         val activity = currentActivity ?: return
         activity.runOnUiThread { Toast.makeText(activity, message, Toast.LENGTH_LONG).show() }
     }
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus && currentActivity === this) {
+            // Dialogs receive key-up events while the game window is unfocused.
+            screen.cancelTouches()
+            sessionOwner.buttons.clear()
+            cancelHold()
+        }
+    }
+
     override fun onResume() { super.onResume(); sessionOwner.visible = true }
     override fun onPause() {
         val session = owner
@@ -281,6 +302,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         super.onPause()
     }
     override fun onDestroy() {
+        sessionOwner.menu.dismiss(this)
         sessionOwner.states.dismissPicker(this)
         sessionOwner.speed.dismissPicker(this)
         (getSystemService(Context.INPUT_SERVICE) as InputManager).unregisterInputDeviceListener(inputListener)

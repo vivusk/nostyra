@@ -2,10 +2,10 @@ package com.nostyra.launcher
 
 import android.content.Intent
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
 import android.widget.ListView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onData
@@ -14,7 +14,7 @@ import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.matcher.RootMatchers.isDialog
 import androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
-import androidx.test.espresso.matcher.ViewMatchers.withText
+import androidx.test.espresso.matcher.ViewMatchers.withContentDescription
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
@@ -37,13 +37,18 @@ class GameLifecycleTest {
         fail(message)
     }
 
-    private fun button(view: View, label: String): Button? {
+    private fun control(view: View, label: String): View? {
         if (view.visibility != View.VISIBLE) return null
-        if (view is Button && view.text.toString() == label) return view
+        if (view.contentDescription?.startsWith(label) == true) return view
         if (view is ViewGroup) {
-            for (i in 0 until view.childCount) button(view.getChildAt(i), label)?.let { return it }
+            for (i in 0 until view.childCount) control(view.getChildAt(i), label)?.let { return it }
         }
         return null
+    }
+
+    private fun menuAction(scenario: ActivityScenario<GameActivity>, label: String) {
+        scenario.onActivity { control(it.window.decorView, "Menu")!!.performClick() }
+        onData(equalTo(label)).inRoot(isDialog()).perform(click())
     }
 
     @Test fun dirtyMemorySurvivesFailedExitAndActivityRecreation() {
@@ -71,7 +76,7 @@ class GameLifecycleTest {
             }
             // A few frames are required for the test ROM to update battery RAM.
             Thread.sleep(1000)
-            scenario.onActivity { button(it.window.decorView, "Exit")!!.performClick() }
+            menuAction(scenario, "Exit game")
             waitUntil("failed save did not pause the game") {
                 var paused = false
                 scenario.onActivity { paused = it.waitingForSaveRetry }
@@ -85,7 +90,7 @@ class GameLifecycleTest {
                 paused
             }
             assertTrue(save.setWritable(true, true))
-            scenario.onActivity { button(it.window.decorView, "Exit")!!.performClick() }
+            menuAction(scenario, "Exit game")
             waitUntil("retry did not persist the new save") { saved.readBytes().first().toInt() == 8 }
             assertEquals(0xa5, saved.readBytes()[1].toInt() and 0xff)
         } finally {
@@ -103,15 +108,12 @@ class GameLifecycleTest {
         try {
             ActivityScenario.launch<GameActivity>(intent).use { scenario ->
                 waitForFrames(scenario)
-                scenario.onActivity { button(it.window.decorView, "Pick 1")!!.performClick() }
+                menuAction(scenario, "Change slot…")
                 onData(equalTo("Slot 5 · Empty")).inRoot(isDialog()).perform(click())
-                scenario.onActivity {
-                    assertNotNull(button(it.window.decorView, "Pick 5"))
-                    button(it.window.decorView, "Save")!!.performClick()
-                }
+                menuAction(scenario, "Save state (slot 5)")
                 waitUntil("slot 5 was not saved") { slot.isFile }
                 assertFalse(File(temp, "states/slot1.state").exists())
-                scenario.onActivity { button(it.window.decorView, "Exit")!!.performClick() }
+                menuAction(scenario, "Exit game")
                 waitUntil("the first game did not exit") {
                     scenario.state == androidx.lifecycle.Lifecycle.State.DESTROYED
                 }
@@ -123,12 +125,10 @@ class GameLifecycleTest {
                 waitUntil("second launch did not advance the boot counter") {
                     saved.readBytes().first().toInt() == 9
                 }
-                scenario.onActivity { button(it.window.decorView, "Pick 1")!!.performClick() }
+                menuAction(scenario, "Change slot…")
                 onData(equalTo("Slot 5 · Saved")).inRoot(isDialog()).perform(click())
-                scenario.onActivity {
-                    button(it.window.decorView, "Load")!!.performClick()
-                    button(it.window.decorView, "Exit")!!.performClick()
-                }
+                menuAction(scenario, "Load state (slot 5)")
+                menuAction(scenario, "Exit game")
                 waitUntil("the restored game did not exit") {
                     scenario.state == androidx.lifecycle.Lifecycle.State.DESTROYED
                 }
@@ -147,6 +147,52 @@ class GameLifecycleTest {
         }
     }
 
+    @Test fun menuPausesAndReleasesPhysicalInputWhenItTakesFocus() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val temp = File(instrumentation.targetContext.cacheDir, "game-menu-test-${System.nanoTime()}")
+        val (intent, _) = game(temp)
+        try {
+            ActivityScenario.launch<GameActivity>(intent).use { scenario ->
+                waitForFrames(scenario)
+                scenario.onActivity {
+                    val down = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT)
+                    assertTrue(it.dispatchKeyEvent(down))
+                    assertEquals(1 shl 6, it.inputMask)
+                    control(it.window.decorView, "Menu")!!.performClick()
+                }
+                val resume = onData(equalTo("Resume")).inRoot(isDialog())
+                onView(allOf(isAssignableFrom(ListView::class.java), isDisplayed())).inRoot(isDialog())
+                    .check { _, error -> if (error != null) throw error }
+                scenario.onActivity {
+                    assertFalse(it.hasWindowFocus())
+                    assertEquals(0, it.inputMask)
+                }
+                instrumentation.sendKeySync(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_LEFT))
+                // Allow an in-flight native frame to finish after the menu sets its pause flag.
+                Thread.sleep(150)
+                var pausedFrame = 0
+                scenario.onActivity {
+                    assertFalse(it.hasWindowFocus())
+                    pausedFrame = it.renderedFrames
+                }
+                Thread.sleep(150)
+                scenario.onActivity { assertEquals(pausedFrame, it.renderedFrames) }
+                resume.perform(click())
+                waitUntil("the game did not resume with neutral input") {
+                    var resumed = false
+                    scenario.onActivity { resumed = it.renderedFrames > pausedFrame && it.inputMask == 0 }
+                    resumed
+                }
+                menuAction(scenario, "Exit game")
+                waitUntil("game did not exit after closing the menu") {
+                    scenario.state == androidx.lifecycle.Lifecycle.State.DESTROYED
+                }
+            }
+        } finally {
+            temp.deleteRecursively()
+        }
+    }
+
     @Test fun fastForwardTapTogglesAndHoldRestoresPickedSpeed() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val temp = File(context.cacheDir, "game-speed-test-${System.nanoTime()}")
@@ -154,7 +200,7 @@ class GameLifecycleTest {
         try {
             ActivityScenario.launch<GameActivity>(intent).use { scenario ->
                 waitForFrames(scenario)
-                scenario.onActivity { button(it.window.decorView, "1x")!!.performClick() }
+                menuAction(scenario, "Game speed…")
                 onView(isAssignableFrom(ListView::class.java)).inRoot(isDialog()).check { view, error ->
                     if (error != null) throw error
                     val adapter = (view as ListView).adapter
@@ -171,7 +217,7 @@ class GameLifecycleTest {
                         buttonDownTime = SystemClock.uptimeMillis()
                         gestureDownTime = buttonDownTime - priorTouch
                     }
-                    val view = button(activity.window.decorView, "▶▶")!!
+                    val view = control(activity.window.decorView, "Fast-forward")!!
                     val event = MotionEvent.obtain(gestureDownTime, buttonDownTime + elapsed, action, 1f, 1f, 0)
                     try {
                         assertTrue(view.dispatchTouchEvent(event))
@@ -180,11 +226,11 @@ class GameLifecycleTest {
                     }
                 }
                 scenario.onActivity {
-                    assertNotNull(button(it.window.decorView, "5x"))
+                    assertEquals("Fast-forward, off", control(it.window.decorView, "Fast-forward")!!.contentDescription)
                     beforeHold = it.renderedFrames
                     // The D-pad finger started this split gesture before fast-forward was touched.
                     send(it, MotionEvent.ACTION_DOWN, priorTouch = 2000)
-                    assertNotNull(button(it.window.decorView, "xxx"))
+                    assertEquals("Fast-forward, on", control(it.window.decorView, "Fast-forward")!!.contentDescription)
                 }
                 waitUntil("unlimited speed did not advance frames") {
                     var advanced = false
@@ -193,24 +239,28 @@ class GameLifecycleTest {
                 }
                 scenario.onActivity {
                     send(it, MotionEvent.ACTION_UP, 50)
-                    assertNotNull(button(it.window.decorView, "xxx"))
-                    assertEquals("Fast-forward, on", button(it.window.decorView, "▶▶")!!.contentDescription)
+                    assertEquals("Fast-forward, on", control(it.window.decorView, "Fast-forward")!!.contentDescription)
 
                     send(it, MotionEvent.ACTION_DOWN)
                     send(it, MotionEvent.ACTION_UP, 50)
-                    assertNotNull(button(it.window.decorView, "5x"))
-                    assertEquals("Fast-forward, off", button(it.window.decorView, "▶▶")!!.contentDescription)
+                    assertEquals("Fast-forward, off", control(it.window.decorView, "Fast-forward")!!.contentDescription)
 
                     send(it, MotionEvent.ACTION_DOWN)
-                    assertNotNull(button(it.window.decorView, "xxx"))
+                    assertEquals("Fast-forward, on", control(it.window.decorView, "Fast-forward")!!.contentDescription)
                     send(it, MotionEvent.ACTION_UP, 2000)
-                    assertNotNull(button(it.window.decorView, "5x"))
+                    assertEquals("Fast-forward, off", control(it.window.decorView, "Fast-forward")!!.contentDescription)
 
                     send(it, MotionEvent.ACTION_DOWN)
                     send(it, MotionEvent.ACTION_CANCEL)
-                    assertNotNull(button(it.window.decorView, "5x"))
-                    button(it.window.decorView, "Exit")!!.performClick()
+                    assertEquals("Fast-forward, off", control(it.window.decorView, "Fast-forward")!!.contentDescription)
                 }
+                menuAction(scenario, "Game speed…")
+                onView(isAssignableFrom(ListView::class.java)).inRoot(isDialog()).check { view, error ->
+                    if (error != null) throw error
+                    assertEquals(3, (view as ListView).checkedItemPosition)
+                }
+                onData(equalTo("5x")).inRoot(isDialog()).perform(click())
+                menuAction(scenario, "Exit game")
                 waitUntil("game did not exit after speed changes") {
                     scenario.state == androidx.lifecycle.Lifecycle.State.DESTROYED
                 }
@@ -238,7 +288,7 @@ class GameLifecycleTest {
                 }
                 var current = "1x"
                 fun choose(label: String) {
-                    scenario.onActivity { button(it.window.decorView, current)!!.performClick() }
+                    menuAction(scenario, "Game speed…")
                     onData(equalTo(label)).inRoot(isDialog()).perform(click())
                     current = label
                     Thread.sleep(250)
@@ -248,7 +298,7 @@ class GameLifecycleTest {
                     if (label != current) choose(label)
                     measured[label] = sample()
                 }
-                onView(allOf(withText("▶▶"), isDisplayed())).perform(click())
+                onView(allOf(withContentDescription("Fast-forward, off"), isDisplayed())).perform(click())
                 measured["xxx"] = sample()
                 android.util.Log.i("NostyraSnesSpeedTest", measured.toString())
                 val normal = measured.getValue("1x")
@@ -256,7 +306,7 @@ class GameLifecycleTest {
                 val fast = measured.getValue("2x")
                 assertTrue("SNES speed samples: $measured", slow in (normal * .35)..(normal * .65))
                 assertTrue("SNES speed samples: $measured", fast >= normal * 1.6)
-                scenario.onActivity { button(it.window.decorView, "Exit")!!.performClick() }
+                menuAction(scenario, "Exit game")
                 waitUntil("SNES did not exit after speed checks") {
                     scenario.state == androidx.lifecycle.Lifecycle.State.DESTROYED
                 }

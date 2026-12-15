@@ -1,14 +1,13 @@
 package com.nostyra.launcher
 
-import android.graphics.Rect
 import android.graphics.RectF
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
-import android.widget.Button
-import android.widget.FrameLayout
-import android.widget.LinearLayout
+import android.content.Context
+import android.content.res.Configuration
+import android.widget.TextView
 import androidx.core.view.children
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -43,117 +42,71 @@ class GameControlsTest {
         assertEquals(1 shl 4, controls.buttons())
     }
 
-    @Test fun portraitHasSeparateGameAndControllerAreasAndLandscapeRestoresOverlay() {
+    @Test fun portraitAndLandscapeKeepTouchControlsOutsideTheGame() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.runOnMainSync {
-            val context = instrumentation.targetContext
+            val context = dpContext(instrumentation.targetContext)
             val surface = View(context)
-            val stateActions = mutableListOf<String>()
-            var exited = false
-            val screen = GameScreenLayout(
-                context, surface, { _, _ -> }, { exited = true },
-                { stateActions.add("Load") }, { stateActions.add("Pick") }, { stateActions.add("Save") },
-                {}, {}
-            )
-            val pad = screen.children.filterIsInstance<SnesGamepad>().single()
-            val stage = screen.children.filterIsInstance<FrameLayout>().single()
-            val actions = stage.children.filterIsInstance<LinearLayout>().single()
-            val actionSlots = actions.children.filterIsInstance<FrameLayout>().toList()
-            val buttons = actionSlots.map { slot -> slot.children.filterIsInstance<Button>().single() }
-            val (exit, load, pick, save) = buttons
-            assertEquals(listOf("Exit", "Load", "Pick 1", "Save"), buttons.map { it.text.toString() })
-            fun assertActionPositions() {
-                assertEquals(0, actions.top)
-                assertTrue(buttons.all { it.top == exit.top })
-                val bounds = actionSlots.zip(buttons).map { (slot, button) ->
-                    (slot.left + button.left) to (slot.left + button.right)
-                }
-                assertTrue(bounds.zipWithNext().all { (a, b) -> a.second <= b.first })
-                assertTrue(bounds.first().first < actions.width / 4)
-                assertTrue(bounds.last().second > actions.width * 3 / 4)
+            val actions = mutableListOf<String>()
+            val screen = GameScreenLayout(context, surface, padProfile(null, "SNES"), { _, _ -> },
+                { actions.add("save") }, { actions.add("load") }, { actions.add("menu") }, {})
+            val toolbar = screen.children.filterIsInstance<GameToolbar>().single()
+            val dpad = screen.control("D-pad")
+            val fast = screen.control("Fast-forward, off")
+            for ((width, height) in listOf(390 to 844, 360 to 640)) {
+                screen.layoutAt(width, height)
+                assertTrue(kotlin.math.abs(surface.width - surface.height * 4f / 3f) <= 1.4f)
+                assertTrue(toolbar.top >= surface.bottom)
+                assertTrue(screen.children.filter { it !== surface && it !== toolbar }.all { it.top >= toolbar.bottom })
             }
-            fun layout(width: Int, height: Int) {
-                screen.measure(
-                    View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY)
-                )
-                screen.layout(0, 0, width, height)
-            }
-            screen.showPortrait(true)
-            for ((width, height) in listOf(320 to 560, 360 to 640, 800 to 1200)) {
-                layout(width, height)
-                assertTrue(surface.height > 0)
-                assertEquals(pad.top, surface.height)
-                assertEquals(height, pad.bottom)
-
-                assertSnesPositions(pad)
-                assertActionPositions()
-                if (width == 360) {
-                    assertEquals(128, pad.children.filterIsInstance<DpadView>().single().width)
-                    assertEquals(54, pad.button("A").width)
-                }
-            }
+            toolbar.children.single { it.contentDescription == "Quick save" }.performClick()
+            toolbar.children.single { it.contentDescription == "Quick load" }.performClick()
+            toolbar.children.single { it.contentDescription == "Menu" }.performClick()
+            assertEquals(listOf("save", "load", "menu"), actions)
+            assertTrue(fast !is TextView)
             screen.showPortrait(false)
-            val overlay = stage.children.filterIsInstance<SnesGamepad>().single()
-            overlay.setPadding(64, 0, 0, 0)
-            layout(960, 320)
-            assertEquals(View.GONE, pad.visibility)
-            assertEquals(320, surface.height)
-            assertEquals(View.VISIBLE, overlay.visibility)
-            assertEquals(960, overlay.width)
-            assertEquals(surface.height, overlay.bottom)
-            assertEquals(.6f, overlay.alpha, .001f)
-            assertEquals(.6f, actions.alpha, .001f)
-            assertActionPositions()
-            assertTrue(actions.bottom <= overlay.top)
-            assertEquals(null, overlay.background)
-            assertSnesPositions(overlay)
-            assertTrue(overlay.button("L").left in 64 until 124)
-            assertTrue(overlay.button("R").right > overlay.width - 60)
-            assertTrue(overlay.button("Select").right <= overlay.width / 2)
-            assertTrue(overlay.button("Start").left >= overlay.width / 2)
-            screen.showPortrait(true)
-            layout(320, 560)
-            assertEquals(View.VISIBLE, pad.visibility)
-            assertEquals(pad.top, surface.height)
-            assertEquals(1f, actions.alpha, .001f)
-            load.performClick()
-            pick.performClick()
-            screen.showSlot(5)
-            assertEquals("Pick 5", pick.text.toString())
-            save.performClick()
-            assertEquals(listOf("Load", "Pick", "Save"), stateActions)
-            exit.performClick()
-            assertTrue(exited)
+            screen.layoutAt(844, 390)
+            assertEquals(listOf(162, 0, 682, 390), listOf(surface.left, surface.top, surface.right, surface.bottom))
+            assertEquals(View.GONE, toolbar.visibility)
+            for (label in listOf("D-pad", "L", "Select", "Menu")) assertTrue(screen.control(label).right <= 162)
+            for (label in listOf("R", "X", "A", "B", "Y", "Start", "Fast-forward, off")) {
+                assertTrue(screen.control(label).left >= 682)
+            }
+            assertTrue(screen.control("D-pad") === dpad)
+            assertTrue(screen.control("Fast-forward, off") === fast)
         }
     }
 
-    private fun SnesGamepad.button(label: String) =
-        children.filterIsInstance<Button>().single { it.text == label }
-
-    private fun assertSnesPositions(pad: SnesGamepad) {
-        val dpad = pad.children.filterIsInstance<DpadView>().single()
-        assertTrue(dpad.left < pad.button("Select").left)
-        assertTrue(pad.button("Select").right <= pad.button("Start").left)
-        assertTrue(pad.button("L").bottom <= dpad.top)
-        assertTrue(pad.button("R").bottom <= pad.button("X").top)
-        assertTrue(pad.button("L").right <= pad.button("R").left)
-        assertTrue(pad.button("X").bottom <= pad.button("A").top)
-        assertTrue(pad.button("Y").right <= pad.button("X").left)
-        assertTrue(pad.button("X").right <= pad.button("A").left)
-        assertTrue(pad.button("A").bottom <= pad.button("B").top)
-        val holdSpeed = pad.button("▶▶")
-        val speed = pad.button("1x")
-        assertTrue(speed.right <= pad.button("Select").left)
-        assertTrue(holdSpeed.left >= pad.button("Start").right)
-        assertTrue(speed.top >= dpad.bottom)
-        assertTrue(holdSpeed.top >= pad.button("B").bottom)
-        val targets = pad.children.map { view -> Rect().also(view::getHitRect) }.toList()
-        assertEquals(11, targets.size)
-        targets.forEachIndexed { index, target ->
-            assertTrue(targets.drop(index + 1).none { Rect.intersects(target, it) })
+    @Test fun roundButtonDoesNotConsumeTouchesOutsideItsCircle() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            val context = dpContext(instrumentation.targetContext)
+            val controls = GameControls()
+            val screen = GameScreenLayout(context, View(context), padProfile(null, null), controls::set, {}, {}, {}, {})
+            screen.layoutAt(390, 844)
+            val face = screen.control("X")
+            val down = SystemClock.uptimeMillis()
+            val event = MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, face.left + 1f, face.top + 1f, 0)
+            try {
+                assertTrue(!screen.dispatchTouchEvent(event))
+                assertEquals(0, controls.buttons())
+            } finally {
+                event.recycle()
+            }
         }
     }
+
+    private fun dpContext(context: Context) = context.createConfigurationContext(
+        Configuration(context.resources.configuration).apply { densityDpi = 160 },
+    )
+
+    private fun GameScreenLayout.layoutAt(width: Int, height: Int) {
+        measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+        layout(0, 0, width, height)
+    }
+
+    private fun GameScreenLayout.control(label: String) = children.single { it.contentDescription == label }
 
     @Test fun landscapeFrameFillsHeightAndKeepsItsAspectRatio() {
         assertEquals(RectF(100f, 0f, 700f, 400f), gameFrameBounds(240, 160, 800, 400, fillHeight = true))
@@ -192,23 +145,19 @@ class GameControlsTest {
         instrumentation.runOnMainSync {
             val context = instrumentation.targetContext
             val controls = GameControls()
-            val screen = GameScreenLayout(context, View(context), controls::set, {}, {}, {}, {}, {}, {})
-            screen.measure(
-                View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(640, View.MeasureSpec.EXACTLY)
-            )
-            screen.layout(0, 0, 360, 640)
-            val pad = screen.children.filterIsInstance<SnesGamepad>().single()
-            val dpad = pad.children.filterIsInstance<DpadView>().single()
-            val face = pad.children.filterIsInstance<Button>().single { it.text == "A" }
+            val screen = GameScreenLayout(dpContext(context), View(context), padProfile(null, null),
+                controls::set, {}, {}, {}, {})
+            screen.layoutAt(360, 640)
+            val dpad = screen.control("D-pad")
+            val face = screen.control("A")
             val points = arrayOf(
                 MotionEvent.PointerCoords().apply {
                     x = dpad.left + dpad.width * .2f
-                    y = pad.top + dpad.top + dpad.height * .5f
+                    y = dpad.top + dpad.height * .5f
                 },
                 MotionEvent.PointerCoords().apply {
                     x = face.left + face.width * .5f
-                    y = pad.top + face.top + face.height * .5f
+                    y = face.top + face.height * .5f
                 }
             )
             val pointers = Array(2) { index -> MotionEvent.PointerProperties().apply { id = index } }
@@ -231,6 +180,22 @@ class GameControlsTest {
             send(MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 2)
             assertEquals(1 shl 6, controls.buttons())
             send(MotionEvent.ACTION_UP, 1)
+            assertEquals(0, controls.buttons())
+
+            // Two fingers can be assigned to one view. Its original finger owns the press.
+            points[0].x = points[1].x
+            points[0].y = points[1].y
+            send(MotionEvent.ACTION_DOWN, 1)
+            send(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 2)
+            assertEquals(1 shl 8, controls.buttons())
+            send(MotionEvent.ACTION_POINTER_UP, 2)
+            assertEquals(0, controls.buttons())
+            pointers[0].id = 1
+            send(MotionEvent.ACTION_UP, 1)
+            pointers[0].id = 0
+
+            send(MotionEvent.ACTION_DOWN, 1)
+            screen.showPortrait(false)
             assertEquals(0, controls.buttons())
         }
     }

@@ -10,9 +10,9 @@
 - fix(android): Show the bundled Android emulator name in game details and use GPL-compatible cores for SNES and Sega cartridge systems.
 - feat(android): Add PlayStation on PCSX ReARMed for ARM64, including CUE/BIN sets, single disc images, local memory cards and PS1 touch controls.
 - feat(android): Add Game Boy, Game Boy Color, Mega Drive / Genesis, Master System, Game Gear, SG-1000, Atari 2600, Atari 7800 and Atari Lynx to cartridge scanning and play on ARM64.
-- feat(android): Add a compact phone launcher and SNES-style touch controls for portrait and landscape.
+- feat(android): Place graphite touch controls below the 4:3 game area in portrait and beside it in landscape. Add an in-game menu and portrait quick save and load.
 - feat(android): Add five local save-state slots per game and apply numbered sidecar ROM patches at launch.
-- feat(android): Add selectable playback rates from 0.5× to 10× and an unlimited mode. Hold the bottom-right button for unlimited speed and release it to return to 1×.
+- feat(android): Choose playback rates from 0.5× to 10× in the game menu. Tap » to toggle unlimited speed or hold it to fast-forward until release.
 - fix(android): Present video independently of emulation and pace high-speed playback against a steady clock.
 
 ## 2026-12-04 — v0.6.4

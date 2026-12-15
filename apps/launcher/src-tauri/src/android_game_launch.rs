@@ -20,6 +20,7 @@ fn active() -> &'static Mutex<Option<(AppHandle, i64, StagedGame)>> {
 #[serde(rename_all = "camelCase")]
 struct Launch<'a> {
     core: &'a str,
+    system_label: &'a str,
     rom: String,
     system: String,
     save: String,
@@ -152,6 +153,7 @@ pub fn start(app: &AppHandle, game_id: i64) -> CommandResult<()> {
         *lock(active()) = Some((app.clone(), game_id, staged));
         let launch = Launch {
             core,
+            system_label: system.short_label,
             rom: rom.to_string_lossy().into_owned(),
             system: system_dir.to_string_lossy().into_owned(),
             save: save.to_string_lossy().into_owned(),
