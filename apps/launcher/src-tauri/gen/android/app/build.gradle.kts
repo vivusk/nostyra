@@ -119,6 +119,7 @@ val coreArchives = mapOf(
     "mesen" to "2eec413e34f773c779077a8519067b33ffcd928cdab9b296a674a769280e1b53",
     "pcsx-rearmed" to "3c5bce71de5e89647db89daf071e58a5c33929119c3ceb063b65b0a672477025",
     "prosystem" to "0e8089aa874d6507b2b72bf3ca43f9e86be6a0dadc999ebe56800eb2e52eb939",
+    "snes9x" to "cca14a6cd2b11cdec39086b3ca489d40234b6e33acfdac1270c157e619011c8c",
     "stella" to "89275e617420ed8f9f7a73283c99d318aaf20845dd6a62732be9bba5970a7992",
     "supafaust" to "b4ea2572a282a34f44d757eabd9020a042c04e4930379db026bd302769df4f42"
 )

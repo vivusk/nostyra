@@ -1,4 +1,4 @@
-Android ARM64 libretro cores built 2026-12-12 and 2026-12-14 using Android NDK 28.2.13676358.
+Android ARM64 libretro cores built 2026-12-12, 2026-12-14 and 2026-12-15 using Android NDK 28.2.13676358.
 The zipped binary checksums are in app/build.gradle.kts; ELF SHA-256 and source:
 Nostyra source and Android build files: https://github.com/vivusk/nostyra
 
@@ -12,6 +12,15 @@ Mesen: https://github.com/libretro/Mesen/tree/db07fcfce64cb09e95b4c61bff39d94c45
 Binary SHA-256 ac7e435ddddcb3ca9c14f46edad930af7b232aacd897d03434129d817c99b25a
 Built with the Libretro/jni Android.mk and Application.mk using ndk-build,
 APP_ABI=arm64-v8a, APP_PLATFORM=android-29 and APP_SUPPORT_FLEXIBLE_PAGE_SIZES=true.
+
+Snes9x (Snes9x licence, non-commercial): https://github.com/libretro/snes9x/tree/af870e0e46e02c64818d02db221040cc06d4aafc
+Binary SHA-256 abaa6cf645e8f5eb0e19bcc2bce66388825fe8c8d1896caa42f082049ec8813a
+From the unmodified Git source checkout run ndk-build with NDK_PROJECT_PATH="$PWD",
+APP_BUILD_SCRIPT="$PWD/libretro/jni/Android.mk",
+NDK_APPLICATION_MK="$PWD/libretro/jni/Application.mk", APP_ABI=arm64-v8a,
+APP_PLATFORM=android-29 and APP_SUPPORT_FLEXIBLE_PAGE_SIZES=true.
+Save-state snapshot version 14 (shared with the desktop core).
+Nostyra is free of charge on every platform.
 
 Beetle Supafaust (GPL-2.0-or-later): https://github.com/libretro/supafaust/tree/642d1d1b6684aa7e306a02a89885f3f5456a5157
 Binary SHA-256 f6a45963f42de0cc10bf517774ca383125ca7b24542701a018a5a435d0233f71
