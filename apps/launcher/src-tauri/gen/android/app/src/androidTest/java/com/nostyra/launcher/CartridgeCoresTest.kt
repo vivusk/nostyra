@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -44,6 +45,7 @@ class CartridgeCoresTest {
                         File(directory, "save").path, File(directory, "journal").path,
                         File(directory, "states").path,
                     ))
+                    assertFalse(ext, GameSession.nativeAnalogPad(true))
                     var rendered = false
                     repeat(8) {
                         rendered = (GameSession.nativeFrame(0, true, true)?.isNotEmpty() == true) || rendered

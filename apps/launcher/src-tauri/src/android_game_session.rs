@@ -1,6 +1,11 @@
 //! JNI entry points run on the Android emulation thread, which owns the core.
-use crate::{android_save_checkpoint, android_state_slots::StateSlots};
+use crate::{
+    android_pad_input::{DualShockInput, PadInput},
+    android_save_checkpoint,
+    android_state_slots::StateSlots,
+};
 
+mod pad_jni;
 mod state_jni;
 use jni::{
     objects::{JClass, JString},
@@ -28,7 +33,6 @@ struct Output {
     width: u32,
     height: u32,
     audio: Vec<i16>,
-    buttons: u32,
 }
 impl VideoSink for Output {
     fn frame(&mut self, frame: &VideoFrame<'_>) {
@@ -73,20 +77,10 @@ impl AudioSink for Output {
             .extend_from_slice(&samples[..samples.len().min(available)]);
     }
 }
-struct Input {
-    buttons: u32,
-    joypad_map: Option<&'static [u8; 16]>,
-}
-impl InputSource for Input {
+impl InputSource for PadInput {
     fn poll(&mut self) {}
-    fn state(&mut self, port: u32, device: u32, _: u32, id: u32) -> i16 {
-        if port != 0 || device != 1 || id >= 16 {
-            return 0;
-        }
-        let bit = self
-            .joypad_map
-            .map_or(id, |map| u32::from(map[id as usize]));
-        i16::from(self.buttons & (1 << bit) != 0)
+    fn state(&mut self, port: u32, device: u32, index: u32, id: u32) -> i16 {
+        PadInput::state(self, port, device, index, id)
     }
 }
 struct GameSession {
@@ -99,6 +93,10 @@ struct GameSession {
     last: [Option<Vec<u8>>; 2],
     joypad_map: Option<&'static [u8; 16]>,
     recovered: bool,
+    sticks: [i16; 4],
+    analog: bool,
+    analog_device: Option<u32>,
+    dual_shock: DualShockInput,
 }
 impl GameSession {
     fn open(
@@ -120,10 +118,16 @@ impl GameSession {
             .and_then(|stem| stem.to_str())
             .and_then(|stem| stem.strip_prefix("libnostyra_"));
         let joypad_map = core_id.and_then(system_catalog::android_joypad_map);
+        let analog_device = core_id.and_then(system_catalog::android_analog_pad_device);
         let core_options: Vec<_> = core_id
             .and_then(system_catalog::core)
             .into_iter()
             .flat_map(|spec| spec.fixed_options)
+            .chain(
+                core_id
+                    .into_iter()
+                    .flat_map(system_catalog::android_core_options),
+            )
             .map(|&(name, value)| (name.to_owned(), value.to_owned()))
             .collect();
         let mut core = CoreSession::load(SessionConfig {
@@ -160,6 +164,10 @@ impl GameSession {
             last,
             joypad_map,
             recovered,
+            sticks: [0; 4],
+            analog: false,
+            analog_device,
+            dual_shock: DualShockInput::default(),
         })
     }
     fn flush(&mut self) -> Result<(), String> {
@@ -267,8 +275,14 @@ pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeFrame(
         });
         let mut audio = AudioProxy(std::mem::take(&mut s.output.audio));
         audio.0.clear();
-        let mut input = Input {
-            buttons: buttons as u32,
+        let mut input = PadInput {
+            buttons: if s.analog {
+                s.dual_shock.buttons_for_frame(buttons as u32)
+            } else {
+                buttons as u32
+            },
+            sticks: s.sticks,
+            analog: s.analog,
             joypad_map: s.joypad_map,
         };
         let result = s.core.run_frame(&mut s.output, &mut audio, &mut input);

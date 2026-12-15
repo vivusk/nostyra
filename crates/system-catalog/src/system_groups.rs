@@ -39,6 +39,21 @@ pub fn android_joypad_map(core_id: &str) -> Option<&'static [u8; 16]> {
     (core_id == BLASTEM).then_some(&[1, 10, 2, 3, 4, 5, 6, 7, 0, 9, 11, 8, 12, 13, 14, 15])
 }
 
+/// Port device for an Android core that can switch to analog during play.
+pub fn android_analog_pad_device(core_id: &str) -> Option<u32> {
+    // PCSX ReARMed advertises DualShock as RETRO_DEVICE_SUBCLASS(ANALOG, 1).
+    (core_id == PSX.default_core_id).then_some((2 << 8) | 5)
+}
+
+/// Android overrides for the bundled core, applied after its shared options.
+pub fn android_core_options(core_id: &str) -> &'static [(&'static str, &'static str)] {
+    if core_id == PSX.default_core_id {
+        &[("pcsx_rearmed_analog_combo", "l3+r3")]
+    } else {
+        &[]
+    }
+}
+
 /// Whether the Android app ships a core for this system.
 pub fn plays_on_android(system_id: &str) -> bool {
     android_core_id(system_id).is_some()
@@ -104,6 +119,20 @@ mod tests {
         assert_eq!([map[1], map[9], map[10]], [10, 9, 11]); // X, Y, Z
         assert_eq!(map[2..8], [2, 3, 4, 5, 6, 7]); // Mode, Start, D-pad
         assert_eq!(android_joypad_map(NES.default_core_id), None);
+    }
+
+    #[test]
+    fn android_dualshock_is_specific_to_pcsx_rearmed() {
+        let core = android_core_id(PSX.id).unwrap();
+        assert_eq!(android_analog_pad_device(core), Some(517));
+        assert_eq!(
+            android_core_options(core),
+            &[("pcsx_rearmed_analog_combo", "l3+r3")]
+        );
+        for core in [NES.default_core_id, BLASTEM] {
+            assert_eq!(android_analog_pad_device(core), None);
+            assert!(android_core_options(core).is_empty());
+        }
     }
 
     #[test]
