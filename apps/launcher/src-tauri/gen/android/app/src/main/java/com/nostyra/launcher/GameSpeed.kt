@@ -59,27 +59,52 @@ internal class GameSpeed {
         private set
     @Volatile var current = PlaybackSpeed.NORMAL
         private set
-    var holding = false
+    var base = PlaybackSpeed.NORMAL
         private set
+    var toggled = false
+        private set
+    private var holding = false
 
-    fun setHeld(held: Boolean) {
-        if (holding == held) return
-        holding = held
-        current = if (held) PlaybackSpeed.UNLIMITED else PlaybackSpeed.NORMAL
+    val fastForward: Boolean get() = toggled || holding
+    val pickerIndex: Int get() = base.ordinal
+
+    fun press() {
+        holding = true
+        updateCurrent()
+    }
+
+    fun release(heldMillis: Long, tapTimeoutMillis: Long) {
+        if (!holding) return
+        holding = false
+        if (heldMillis < tapTimeoutMillis) toggled = !toggled
+        updateCurrent()
+    }
+
+    fun cancelHold() {
+        holding = false
+        updateCurrent()
+    }
+
+    fun select(speed: PlaybackSpeed) {
+        base = speed
+        toggled = false
+        updateCurrent()
+    }
+
+    private fun updateCurrent() {
+        current = if (fastForward) PlaybackSpeed.UNLIMITED else base
     }
 
     fun pick(activity: Activity, onSelected: () -> Unit) {
         if (dialog != null) return
         picking = true
         dialogActivity = activity
-        val options = PlaybackSpeed.entries
-        val labels = options.map {
-            if (it == PlaybackSpeed.UNLIMITED) "${it.label} · Unlimited FPS" else it.label
-        }.toTypedArray()
+        val options = PlaybackSpeed.entries.filter { it != PlaybackSpeed.UNLIMITED }
+        val labels = options.map { it.label }.toTypedArray()
         dialog = AlertDialog.Builder(activity)
             .setTitle("Game speed")
-            .setSingleChoiceItems(labels, current.ordinal) { dialog, index ->
-                current = options[index]
+            .setSingleChoiceItems(labels, pickerIndex) { dialog, index ->
+                select(options[index])
                 onSelected()
                 dialog.dismiss()
             }

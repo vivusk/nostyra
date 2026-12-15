@@ -24,7 +24,7 @@ internal class GameScreenLayout(
     pickState: () -> Unit,
     saveState: () -> Unit,
     private val pickSpeed: () -> Unit,
-    private val holdSpeed: (Boolean) -> Unit,
+    private val fastForward: (MotionEvent) -> Unit,
     private val extraShoulders: Boolean = false,
 ) : LinearLayout(context) {
     private val pickButton = actionButton("Pick 1", pickState)
@@ -114,13 +114,16 @@ internal class GameScreenLayout(
         pickButton.contentDescription = "Pick save state slot, selected slot $slot"
     }
 
-    fun showSpeed(speed: PlaybackSpeed, holding: Boolean) {
+    fun showSpeed(speed: PlaybackSpeed, fastForward: Boolean) {
         for (button in listOf(portraitSpeed, landscapeSpeed)) {
             button.text = speed.label
             button.contentDescription = "Game speed: ${speed.label}"
         }
-        portraitHold.isPressed = holding && portraitControls.visibility == VISIBLE
-        landscapeHold.isPressed = holding && landscapeControls.visibility == VISIBLE
+        for (button in listOf(portraitHold, landscapeHold)) {
+            button.isPressed = fastForward
+            button.isSelected = fastForward
+            button.contentDescription = if (fastForward) "Fast-forward, on" else "Fast-forward, off"
+        }
     }
 
     private fun gamepad(overlay: Boolean, hold: Button, speed: Button) = SnesGamepad(
@@ -154,15 +157,12 @@ internal class GameScreenLayout(
     }
 
     private fun holdButton() = Button(context).apply {
-        text = "Hold ▶▶"
-        contentDescription = "Hold for unlimited speed"
+        text = "▶▶"
+        contentDescription = "Fast-forward, off"
         isAllCaps = false
         isSingleLine = true
         setOnTouchListener { _, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> holdSpeed(true)
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> holdSpeed(false)
-            }
+            fastForward(event)
             true
         }
     }

@@ -142,7 +142,7 @@ class GameControlsTest {
         assertTrue(pad.button("Y").right <= pad.button("X").left)
         assertTrue(pad.button("X").right <= pad.button("A").left)
         assertTrue(pad.button("A").bottom <= pad.button("B").top)
-        val holdSpeed = pad.button("Hold ▶▶")
+        val holdSpeed = pad.button("▶▶")
         val speed = pad.button("1x")
         assertTrue(speed.right <= pad.button("Select").left)
         assertTrue(holdSpeed.left >= pad.button("Start").right)

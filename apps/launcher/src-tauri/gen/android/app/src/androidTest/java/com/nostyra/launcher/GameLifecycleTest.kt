@@ -6,14 +6,20 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.ListView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onData
+import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.matcher.RootMatchers.isDialog
+import androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom
+import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
+import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
 import java.util.concurrent.TimeUnit
+import org.hamcrest.CoreMatchers.allOf
 import org.hamcrest.CoreMatchers.equalTo
 import org.junit.Assert.*
 import org.junit.Test
@@ -141,7 +147,7 @@ class GameLifecycleTest {
         }
     }
 
-    @Test fun speedPickerAndHoldChangePlaybackAndReleaseReturnsToNormal() {
+    @Test fun fastForwardTapTogglesAndHoldRestoresPickedSpeed() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val temp = File(context.cacheDir, "game-speed-test-${System.nanoTime()}")
         val (intent, _) = game(temp)
@@ -149,12 +155,24 @@ class GameLifecycleTest {
             ActivityScenario.launch<GameActivity>(intent).use { scenario ->
                 waitForFrames(scenario)
                 scenario.onActivity { button(it.window.decorView, "1x")!!.performClick() }
+                onView(isAssignableFrom(ListView::class.java)).inRoot(isDialog()).check { view, error ->
+                    if (error != null) throw error
+                    val adapter = (view as ListView).adapter
+                    assertEquals(listOf("0.5x", "1x", "2x", "5x", "10x"), List(adapter.count) {
+                        adapter.getItem(it).toString()
+                    })
+                }
                 onData(equalTo("5x")).inRoot(isDialog()).perform(click())
                 var beforeHold = 0
-                val downTime = SystemClock.uptimeMillis()
-                fun hold(activity: GameActivity, action: Int) {
-                    val view = button(activity.window.decorView, "Hold ▶▶")!!
-                    val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, 1f, 1f, 0)
+                var buttonDownTime = 0L
+                var gestureDownTime = 0L
+                fun send(activity: GameActivity, action: Int, elapsed: Long = 0, priorTouch: Long = 0) {
+                    if (action == MotionEvent.ACTION_DOWN) {
+                        buttonDownTime = SystemClock.uptimeMillis()
+                        gestureDownTime = buttonDownTime - priorTouch
+                    }
+                    val view = button(activity.window.decorView, "▶▶")!!
+                    val event = MotionEvent.obtain(gestureDownTime, buttonDownTime + elapsed, action, 1f, 1f, 0)
                     try {
                         assertTrue(view.dispatchTouchEvent(event))
                     } finally {
@@ -164,7 +182,8 @@ class GameLifecycleTest {
                 scenario.onActivity {
                     assertNotNull(button(it.window.decorView, "5x"))
                     beforeHold = it.renderedFrames
-                    hold(it, MotionEvent.ACTION_DOWN)
+                    // The D-pad finger started this split gesture before fast-forward was touched.
+                    send(it, MotionEvent.ACTION_DOWN, priorTouch = 2000)
                     assertNotNull(button(it.window.decorView, "xxx"))
                 }
                 waitUntil("unlimited speed did not advance frames") {
@@ -173,11 +192,23 @@ class GameLifecycleTest {
                     advanced
                 }
                 scenario.onActivity {
-                    hold(it, MotionEvent.ACTION_UP)
-                    assertNotNull(button(it.window.decorView, "1x"))
-                    hold(it, MotionEvent.ACTION_DOWN)
-                    hold(it, MotionEvent.ACTION_CANCEL)
-                    assertNotNull(button(it.window.decorView, "1x"))
+                    send(it, MotionEvent.ACTION_UP, 50)
+                    assertNotNull(button(it.window.decorView, "xxx"))
+                    assertEquals("Fast-forward, on", button(it.window.decorView, "▶▶")!!.contentDescription)
+
+                    send(it, MotionEvent.ACTION_DOWN)
+                    send(it, MotionEvent.ACTION_UP, 50)
+                    assertNotNull(button(it.window.decorView, "5x"))
+                    assertEquals("Fast-forward, off", button(it.window.decorView, "▶▶")!!.contentDescription)
+
+                    send(it, MotionEvent.ACTION_DOWN)
+                    assertNotNull(button(it.window.decorView, "xxx"))
+                    send(it, MotionEvent.ACTION_UP, 2000)
+                    assertNotNull(button(it.window.decorView, "5x"))
+
+                    send(it, MotionEvent.ACTION_DOWN)
+                    send(it, MotionEvent.ACTION_CANCEL)
+                    assertNotNull(button(it.window.decorView, "5x"))
                     button(it.window.decorView, "Exit")!!.performClick()
                 }
                 waitUntil("game did not exit after speed changes") {
@@ -208,16 +239,17 @@ class GameLifecycleTest {
                 var current = "1x"
                 fun choose(label: String) {
                     scenario.onActivity { button(it.window.decorView, current)!!.performClick() }
-                    onData(equalTo(if (label == "xxx") "xxx · Unlimited FPS" else label))
-                        .inRoot(isDialog()).perform(click())
+                    onData(equalTo(label)).inRoot(isDialog()).perform(click())
                     current = label
                     Thread.sleep(250)
                 }
                 val measured = linkedMapOf<String, Double>()
-                for (label in listOf("1x", "0.5x", "2x", "5x", "10x", "xxx")) {
+                for (label in listOf("1x", "0.5x", "2x", "5x", "10x")) {
                     if (label != current) choose(label)
                     measured[label] = sample()
                 }
+                onView(allOf(withText("▶▶"), isDisplayed())).perform(click())
+                measured["xxx"] = sample()
                 android.util.Log.i("NostyraSnesSpeedTest", measured.toString())
                 val normal = measured.getValue("1x")
                 val slow = measured.getValue("0.5x")

@@ -9,8 +9,10 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.ViewConfiguration
 import android.widget.Toast
 import androidx.core.view.WindowCompat
 import java.util.concurrent.CountDownLatch
@@ -51,6 +53,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     internal val waitingForSaveRetry: Boolean get() = sessionOwner.saveBlocked
     private val states = GameStates()
     private val speed = GameSpeed()
+    private var fastForwardDownTime = 0L
     @Volatile private var landscape = false
     private var worker: Thread? = null
     private val playStation get() = intent.getStringExtra("core")?.endsWith("/libnostyra_pcsx-rearmed.so") == true
@@ -70,16 +73,16 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             pickState = {
                 val session = sessionOwner
                 session.buttons.clearTouch()
-                setSpeedHold(false)
+                cancelHold()
                 session.states.pick(this, screen::showSlot)
             },
             saveState = { queueState(Action.SAVE_STATE) },
             pickSpeed = {
                 sessionOwner.buttons.clearTouch()
-                setSpeedHold(false)
+                cancelHold()
                 sessionOwner.speed.pick(this, ::showSpeed)
             },
-            holdSpeed = ::setSpeedHold,
+            fastForward = ::handleFastForward,
             extraShoulders = playStation,
         )
         screen.showSlot(sessionOwner.states.selected)
@@ -107,19 +110,37 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         sessionOwner.landscape = wide
         if (screen.showPortrait(!wide)) {
             sessionOwner.buttons.clearTouch()
-            setSpeedHold(false)
+            cancelHold()
         }
         screen.showFullscreen(window, wide)
     }
 
-    private fun setSpeedHold(held: Boolean) {
-        sessionOwner.speed.setHeld(held)
+    private fun handleFastForward(event: MotionEvent) {
+        val speed = sessionOwner.speed
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                // Split touch events can retain another finger's gesture start time.
+                fastForwardDownTime = event.eventTime
+                speed.press()
+            }
+            MotionEvent.ACTION_UP -> speed.release(
+                event.eventTime - fastForwardDownTime,
+                ViewConfiguration.getLongPressTimeout().toLong(),
+            )
+            MotionEvent.ACTION_CANCEL -> speed.cancelHold()
+            else -> return
+        }
+        showSpeed()
+    }
+
+    private fun cancelHold() {
+        sessionOwner.speed.cancelHold()
         showSpeed()
     }
 
     private fun showSpeed() {
         val speed = sessionOwner.speed
-        screen.showSpeed(speed.current, speed.holding)
+        screen.showSpeed(speed.current, speed.fastForward)
     }
 
     private fun queueState(action: Action) {
@@ -253,7 +274,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         if (session == null) { super.onPause(); return }
         session.visible = false
         session.buttons.clear()
-        setSpeedHold(false)
+        cancelHold()
         val done = CountDownLatch(1)
         session.commands.offer(Command(Action.FLUSH, done = done))
         done.await(2, TimeUnit.SECONDS)
