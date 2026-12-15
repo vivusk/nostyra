@@ -4,7 +4,7 @@ use crate::{
     android_staged_game::{accepts_extension, StagedGame},
     app_events::{emit, SessionEndedPayload, SessionPayload, SESSION_ENDED, SESSION_STARTED},
     app_state::{lock, ActiveSession, AppState},
-    cloud_unit_guard::{clear_units_for_play, session_unit_keys},
+    cloud_unit_guard::{android_save_dir, clear_units_for_play, session_unit_keys},
     command_error::{CommandError, CommandResult},
     commands::game_data_target::GameDataTarget,
 };
@@ -84,14 +84,9 @@ pub fn start(app: &AppHandle, game_id: i64) -> CommandResult<()> {
             .ok_or_else(|| CommandError::invalid("No game save folder"))?;
         let owner = crate::android_drive_auth::owner_key(&state.paths.data_root)
             .map_err(|error| CommandError::new("storage", error.to_string()))?;
-        let save = if disc || system.id == system_catalog::LYNX.id {
-            // Disc memory cards and Handy's direct EEPROM file are local to this account.
-            save.join("android-accounts")
-                .join(owner.as_deref().unwrap_or("local"))
-        } else {
-            save
-        };
-        if let Some(owner) = owner.as_deref().filter(|_| !disc) {
+        let account = owner.as_deref().unwrap_or("local");
+        let save = android_save_dir(save, system.id, account);
+        if let Some(owner) = owner.as_deref() {
             let units = crate::cloud_unit_guard::game_sync_units(&state.paths.data_root, &target)
                 .map_err(CommandError::invalid)?;
             for unit in units {
@@ -101,20 +96,17 @@ pub fn start(app: &AppHandle, game_id: i64) -> CommandResult<()> {
                     })?;
             }
         }
-        let mut journal = state
-            .paths
-            .data_root
-            .join("android-checkpoints")
-            .join(&game.platform_id)
-            .join(&game.sha1);
-        if disc {
-            journal.push(owner.as_deref().unwrap_or("local"));
-        }
+        let journal = crate::android_account_saves::checkpoint_dir(
+            &state.paths.data_root,
+            system.id,
+            &game.sha1,
+            account,
+        );
         let states = state
             .paths
             .data_root
             .join("android-states")
-            .join(owner.as_deref().unwrap_or("local"))
+            .join(account)
             .join(&game.platform_id)
             .join(&game.sha1);
         let (config, _) = crate::commands::input_config_view::resolve_global_only(

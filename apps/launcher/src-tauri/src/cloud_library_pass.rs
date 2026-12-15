@@ -111,7 +111,7 @@ pub fn run_pass<H: CloudHost>(
             .map(|entry| entry.generation);
         let options = options.with_index_clean_generation(known_clean_generation);
         let result = sync_units(&ctx, &guard, account, scope, &[unit], options, |unit| {
-            host.unit_is_current(&games, unit)
+            host.unit_is_current(&games, unit, &account.account_key)
         });
         match result.first() {
             Some(UnitResult::Done(outcome)) if outcome.status == SyncStatus::NeedsChoice => {

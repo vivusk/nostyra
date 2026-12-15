@@ -106,7 +106,7 @@ export const useSetCloudToggle = () =>
     "Cannot save the setting",
   );
 
-type Toasts = ReturnType<typeof useErrorToast>;
+type Toasts = Pick<ReturnType<typeof useErrorToast>, "showError" | "showNotice">;
 
 /** Opens the conflict dialog for a game outside the Play path (chip, a pass that left
  *  one conflict): fetches the details with a pull-only sync (writes nothing on a

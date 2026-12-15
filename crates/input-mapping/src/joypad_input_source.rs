@@ -50,7 +50,8 @@ impl JoypadInputSource {
     /// Feeds a winit key press/release; returns true if it was consumed (a game
     /// binding or a held fast-forward / rewind key).
     pub fn on_key(&mut self, key: KeyCode, pressed: bool) -> bool {
-        self.keyboard.on_key(self.gamepads.bindings(), key, pressed)
+        self.keyboard
+            .on_key(self.gamepads.bindings(), key, pressed, self.turbo_a.frame())
     }
 
     /// Press hotkey of a key not consumed by [`Self::on_key`] (Esc → pause menu always).
@@ -100,9 +101,10 @@ impl JoypadInputSource {
 impl InputSource for JoypadInputSource {
     fn poll(&mut self) {
         self.snapshot = JoypadStateSnapshot::default();
-        let keyboard_mask = self.keyboard.mask(self.gamepads.bindings());
+        let (keyboard_mask, keyboard_sticks) = self
+            .keyboard
+            .game_inputs(self.gamepads.bindings(), self.turbo_a.frame());
         self.snapshot.press_mask(0, keyboard_mask);
-        let keyboard_sticks = self.keyboard.sticks(self.gamepads.bindings());
         self.snapshot.hold_sticks(0, keyboard_sticks);
         self.gamepads.read_into(&mut self.snapshot);
         self.turbo_a.press_into(&mut self.snapshot);

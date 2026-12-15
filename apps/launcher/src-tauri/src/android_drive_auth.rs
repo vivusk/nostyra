@@ -130,7 +130,11 @@ fn recover_switch(root: &Path) -> Result<(), CloudError> {
 
 /// Bind a Drive identity, requiring confirmation before assigning saves to a
 /// different account.
-pub fn sign_in(app: &tauri::AppHandle, root: &Path) -> Result<(), SignInFailure> {
+pub fn sign_in(
+    app: &tauri::AppHandle,
+    state: &crate::app_state::AppState,
+) -> Result<(), SignInFailure> {
+    let root = &state.paths.data_root;
     recover_switch(root)?;
     *PENDING_ACCOUNT
         .lock()
@@ -142,14 +146,27 @@ pub fn sign_in(app: &tauri::AppHandle, root: &Path) -> Result<(), SignInFailure>
         id: identity.account_id,
         email: identity.account_label,
     };
-    if load_binding(&owner_path(root))?.is_some_and(|owner| owner.id != binding.id) {
+    let owner = load_binding(&owner_path(root))?;
+    if owner.as_ref().is_some_and(|owner| owner.id != binding.id) {
         let email = binding.email.clone();
         *PENDING_ACCOUNT
             .lock()
             .unwrap_or_else(|error| error.into_inner()) = Some(binding);
         return Err(SignInFailure::Confirmation(email));
     }
+    let session = crate::app_state::lock(&state.session);
+    if owner.is_none() {
+        if session.is_some() {
+            return Err(
+                CloudError::Other("Close the game before connecting Google Drive.".into()).into(),
+            );
+        }
+        let account = account_key(CloudProviderId::GoogleDrive.as_str(), &binding.id);
+        crate::android_account_saves::adopt_local_saves(root, &account, &state.db())
+            .map_err(|error| CloudError::Other(format!("Cannot preserve local saves: {error}")))?;
+    }
     store_selected(root, &binding)?;
+    drop(session);
     Ok(())
 }
 

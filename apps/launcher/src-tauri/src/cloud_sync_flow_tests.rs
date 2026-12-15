@@ -7,9 +7,11 @@ use std::sync::Arc;
 use cloud_sync::providers::fake_cloud_provider::{FakeCloudProvider, FakeOp};
 use cloud_sync::{unit_backups_dir, SyncOptions, SyncScope, INDEX_PATH};
 
+use crate::app_events::CLOUD_POST_SESSION_SYNC;
 use crate::cloud_game_result::SyncGameResult;
 use crate::cloud_library_pass::{run_pass, PassGame, PassRequest};
 use crate::cloud_provider_factory::local_folder;
+use crate::cloud_sync_jobs::run_post_session_job;
 use crate::cloud_test_harness::{fake_account, generation, TestHost, SHA1_A, SHA1_B, SYSTEM};
 use crate::commands::cloud_sync_commands::{resolve_options, ConflictChoice};
 
@@ -31,7 +33,21 @@ fn pulled_before_play_and_pushed_after_the_session_with_a_local_folder() {
     b.start_session(&tb);
     b.write(&tb, "save.srm", b"v2");
     *b.0.session.lock().unwrap() = None;
-    assert_eq!(b.sync_both(&account, &tb), SyncGameResult::Synced);
+    let request = b.request(&account, &tb, SyncOptions::both());
+    run_post_session_job(&b, &request, 42);
+    let events = b.0.events.lock().unwrap();
+    let sync: Vec<_> = events
+        .iter()
+        .filter(|(event, _)| event == CLOUD_POST_SESSION_SYNC)
+        .map(|(_, payload)| payload.clone())
+        .collect();
+    assert_eq!(
+        sync,
+        [
+            serde_json::json!({ "gameId": 1, "syncId": 42, "result": null }),
+            serde_json::json!({ "gameId": 1, "syncId": 42, "result": { "kind": "synced" } }),
+        ]
+    );
     assert_eq!(
         a.pre_play(&account, &ta, SyncOptions::pull_only()),
         SyncGameResult::Synced
@@ -222,7 +238,7 @@ fn startup_pass_reports_unfinished_checkpoint_even_when_save_matches_base() {
     std::fs::write(journal.join("save.srm"), b"saved").unwrap();
     std::fs::write(journal.join("pending"), [1, 0]).unwrap();
     let scope = cloud_sync::SyncScope {
-        cartridge_only: true,
+        android_in_game_only: true,
         ..Default::default()
     };
     for _ in 0..2 {
@@ -293,7 +309,7 @@ fn account_switch_preserves_offline_pending_after_new_account_conflict() {
     assert_eq!(device.read(&target, "save.srm").unwrap(), b"cloud-b");
     snapshot(device.root(), &account_b.account_key, &unit).unwrap();
     let mut request = device.request(&account_a, &target, SyncOptions::both());
-    request.scope.cartridge_only = true;
+    request.scope.android_in_game_only = true;
     let result = crate::cloud_sync_jobs::run_game_job(
         &device,
         crate::cloud_sync_state::JobKind::Push,

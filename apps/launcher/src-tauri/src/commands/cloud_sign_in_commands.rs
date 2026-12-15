@@ -97,16 +97,14 @@ pub async fn cloud_sign_in(
                 "Wait for the current cloud sync to stop.",
             ));
         }
-        crate::android_drive_auth::sign_in(&app, &state.paths.data_root).map_err(|error| {
-            match error {
-                crate::android_drive_auth::SignInFailure::Cloud(error) => {
-                    CommandError::new("cloud_sign_in", error.to_string())
-                }
-                crate::android_drive_auth::SignInFailure::Confirmation(email) => CommandError::new(
-                    "cloud_account_confirmation",
-                    format!("Use {email} for this device's saves?"),
-                ),
+        crate::android_drive_auth::sign_in(&app, &state).map_err(|error| match error {
+            crate::android_drive_auth::SignInFailure::Cloud(error) => {
+                CommandError::new("cloud_sign_in", error.to_string())
             }
+            crate::android_drive_auth::SignInFailure::Confirmation(email) => CommandError::new(
+                "cloud_account_confirmation",
+                format!("Use {email} for this device's saves?"),
+            ),
         })?;
         *lock(&state.cloud.account) = None;
         *state.cloud.status() = CloudStatus::default();

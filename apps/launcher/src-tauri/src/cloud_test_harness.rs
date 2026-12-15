@@ -36,6 +36,7 @@ pub struct TestPc {
     pub label: &'static str,
     pub session: Mutex<Option<ActiveSession>>,
     pub cloud: CloudSyncState,
+    pub events: Mutex<Vec<(String, serde_json::Value)>>,
 }
 
 /// One simulated PC, shareable with worker threads.
@@ -51,11 +52,17 @@ impl CloudHost for TestHost {
         }
     }
 
-    fn unit_is_current(&self, _game_ids: &[i64], _unit: &SyncUnit) -> bool {
+    fn unit_is_current(&self, _game_ids: &[i64], _unit: &SyncUnit, _account: &str) -> bool {
         true
     }
 
-    fn notify(&self, _event: &str, _payload: serde_json::Value) {}
+    fn notify(&self, event: &str, payload: serde_json::Value) {
+        self.0
+            .events
+            .lock()
+            .unwrap()
+            .push((event.to_string(), payload));
+    }
 }
 
 impl TestHost {
@@ -65,6 +72,7 @@ impl TestHost {
             label,
             session: Mutex::new(None),
             cloud: CloudSyncState::default(),
+            events: Mutex::new(Vec::new()),
         }))
     }
 

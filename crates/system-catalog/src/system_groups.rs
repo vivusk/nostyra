@@ -10,9 +10,6 @@ pub const ANDROID_SYSTEMS: &[&SystemSpec] = &[
     &NES, &SNES, &GB, &GBC, &GBA, &GENESIS, &SMS, &GG, &SG1000, &ATARI2600, &ATARI7800, &LYNX, &PSX,
 ];
 
-/// Systems enabled for cross-device Google Drive sync.
-pub const GOOGLE_DRIVE_SYSTEMS: &[&SystemSpec] = &[&NES, &SNES, &GBA];
-
 const BLASTEM: &str = "blastem";
 
 /// The bundled Android core's library ID and display name.

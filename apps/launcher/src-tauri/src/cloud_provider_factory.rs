@@ -72,17 +72,22 @@ pub fn cloud_config(data_root: &Path) -> CloudConfig {
 pub fn sync_scope(config: &CloudConfig) -> SyncScope {
     SyncScope {
         sync_states: config.sync_states,
-        cartridge_only: cfg!(target_os = "android"),
+        android_in_game_only: cfg!(target_os = "android"),
         ..SyncScope::default()
     }
 }
 
-/// Google Drive sync covers the systems qualified for cross-device saves.
+/// Desktop sync supports every system. Android syncs the systems it can play.
 pub fn syncs_system(provider: CloudProviderId, system: &str) -> bool {
-    provider != CloudProviderId::GoogleDrive
-        || system_catalog::GOOGLE_DRIVE_SYSTEMS
-            .iter()
-            .any(|spec| spec.id == system)
+    syncs_system_on_platform(provider, system, cfg!(target_os = "android"))
+}
+
+pub(crate) fn syncs_system_on_platform(
+    provider: CloudProviderId,
+    system: &str,
+    android: bool,
+) -> bool {
+    !android || provider != CloudProviderId::GoogleDrive || system_catalog::plays_on_android(system)
 }
 
 /// The account for `config`, reusing the cached provider while the config and the

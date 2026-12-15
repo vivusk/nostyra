@@ -11,7 +11,7 @@ use config_layers::{global_config_path, set_layer_values, CloudConfig, CloudProv
 use crate::cloud_app_host::request_for;
 use crate::cloud_game_result::SyncGameResult;
 use crate::cloud_provider_factory::{
-    current_account, current_account_with, syncs_system, AccountState,
+    current_account, current_account_with, syncs_system_on_platform, AccountState,
 };
 use crate::cloud_sync_state::{CloudStatus, CloudSyncState};
 use crate::cloud_test_harness::{fake_account, TestHost, SHA1_A, SYSTEM};
@@ -102,28 +102,22 @@ fn signed_out_or_no_content_id_is_skipped() {
 }
 
 #[test]
-fn google_drive_only_syncs_systems_enabled_for_cross_device_saves() {
-    use system_catalog::{GB, GBA, NES, PS2, SNES};
+fn google_drive_syncs_all_systems_playable_on_each_platform() {
+    use system_catalog::{ALL_SYSTEMS, ANDROID_SYSTEMS};
 
-    for system in [NES.id, SNES.id, GBA.id] {
-        assert!(syncs_system(CloudProviderId::GoogleDrive, system));
-    }
-    let pc = TestHost::new("PC-A");
-    set_layer_values(
-        &global_config_path(pc.root()),
-        &[("cloud.provider", Some(Value::from("google_drive")))],
-    )
-    .unwrap();
-    for system in [GB.id, PS2.id] {
-        assert!(!syncs_system(CloudProviderId::GoogleDrive, system));
-        assert!(syncs_system(CloudProviderId::LocalFolder, system));
-        let game = pc.game(system, SHA1_A);
-        let request = request_for(pc.root(), pc.cloud(), 1, &game, SyncOptions::both());
+    for system in ALL_SYSTEMS {
+        assert!(
+            syncs_system_on_platform(CloudProviderId::GoogleDrive, system.id, false),
+            "{}",
+            system.id
+        );
         assert_eq!(
-            request.unwrap_err(),
-            SyncGameResult::Skipped {
-                reason: "This system is unavailable for Google Drive sync.".into(),
-            }
+            syncs_system_on_platform(CloudProviderId::GoogleDrive, system.id, true),
+            ANDROID_SYSTEMS
+                .iter()
+                .any(|playable| playable.id == system.id),
+            "{}",
+            system.id
         );
     }
 }

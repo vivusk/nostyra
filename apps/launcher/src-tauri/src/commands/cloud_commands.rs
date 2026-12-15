@@ -15,7 +15,7 @@ use crate::cloud_provider_factory::{
     cloud_config, current_account, provider_name, sync_scope, syncs_system, AccountState,
 };
 use crate::cloud_sync_state::CloudStatus;
-use crate::cloud_unit_guard::game_sync_units;
+use crate::cloud_unit_guard::account_sync_units;
 use crate::command_error::{CommandError, CommandResult};
 use crate::commands::blocking::run_blocking;
 use crate::commands::game_data_target::GameDataTarget;
@@ -189,7 +189,7 @@ pub async fn cloud_game_status(app: AppHandle, game_id: i64) -> CommandResult<Ga
         if let Some(error) = status.game_errors.get(&game_id) {
             return Ok(chip("error", Some(error.clone())));
         }
-        let Ok(units) = game_sync_units(data_root, &target) else {
+        let Ok(units) = account_sync_units(data_root, &target, &account.account_key) else {
             return Ok(chip("off", None));
         };
         let bases = BaseManifestStore::new(data_root, &account.account_key);

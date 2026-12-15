@@ -45,10 +45,10 @@ The Android beta supports 13 systems with cores bundled in the ARM64 APK.
 For PlayStation games with CD audio, keep the original `.cue` and all its
 tracks together or use a single `.chd`. The app temporarily copies disc data
 into its cache for scanning and play, so allow free space for a copy of the largest
-disc. PlayStation uses a digital pad with L1/R1 and L2/R2, local memory cards
+disc. PlayStation uses a digital pad with L1/R1 and L2/R2 and supports memory cards
 and local save states. The core has a built-in HLE BIOS. An optional BIOS dump
 from your own console may improve game compatibility. Android supports single-disc
-launches and local saves at this stage. The integrated disc picker and multi-disc
+launches. The integrated disc picker and multi-disc
 `.m3u` launches are available in the desktop app.
 
 Select or rescan the ROM folder in Settings. In portrait, the game appears
@@ -80,10 +80,11 @@ tries the original ROM's achievement set in softcore mode.
 
 ### Android save sync
 
-Google Drive sync covers NES, SNES and GBA on Android and desktop. On Android,
-it requires Google Play services and a registered Android OAuth client in the
-same Google Cloud project as the desktop client. Android syncs
-in-game cartridge saves and RTC data. To switch devices, exit the game, wait
+Google Drive sync covers all systems playable in the app. On Android, it syncs
+in-game saves, cartridge clocks, Lynx EEPROM and PlayStation memory cards.
+Android save states stay on the device that created them. Sync requires Google Play
+services and a registered Android OAuth client in the same Google Cloud project
+as the desktop client. To switch devices, exit the game, wait
 for cloud sync to complete, and check for errors or conflicts before opening
 the game on the other device. Drive interoperability with released desktop
 clients is still being verified.

@@ -26,7 +26,7 @@ pub struct CloudCtx<'a> {
 pub trait CloudHost: Clone + Send + Sync + 'static {
     fn ctx(&self) -> CloudCtx<'_>;
     /// Whether a queued unit still belongs to a game in the library.
-    fn unit_is_current(&self, game_ids: &[i64], unit: &SyncUnit) -> bool;
+    fn unit_is_current(&self, game_ids: &[i64], unit: &SyncUnit, account: &str) -> bool;
     /// A status / progress event for the UI (no-op in tests).
     fn notify(&self, event: &str, payload: serde_json::Value);
 }
@@ -101,7 +101,7 @@ pub fn sync_units(
             }
         }
         #[cfg(any(target_os = "android", test))]
-        if scope.cartridge_only {
+        if scope.android_in_game_only {
             if let Err(error) =
                 crate::android_account_saves::restore(ctx.data_root, &account.account_key, unit)
             {
@@ -117,11 +117,12 @@ pub fn sync_units(
                 ..
             } = unit
             {
-                let journal = ctx
-                    .data_root
-                    .join("android-checkpoints")
-                    .join(system)
-                    .join(content_sha1);
+                let journal = crate::android_account_saves::checkpoint_dir(
+                    ctx.data_root,
+                    system,
+                    content_sha1,
+                    &account.account_key,
+                );
                 if let Err(error) =
                     crate::android_save_checkpoint::recover(unit.local_dir(), &journal)
                 {

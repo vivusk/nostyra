@@ -1,5 +1,6 @@
 // Events pushed by the backend (src-tauri/src/app_events.rs).
 import type { ScanProgress } from "./tauri-commands";
+import type { SyncGameResult } from "./tauri-commands-cloud";
 
 export const EVENTS = {
   scanProgress: "scan-progress",
@@ -20,6 +21,7 @@ export const EVENTS = {
   cloudSyncProgress: "cloud-sync-progress",
   /** `{ gameId? }`: cloud status / one game's sync state changed (refetch). */
   cloudStatusChanged: "cloud-status-changed",
+  cloudPostSessionSync: "cloud-post-session-sync",
   /** Window close held until a cloud upload ends (no payload). */
   cloudClosingWait: "cloud-closing-wait",
   /** Online session news from the runner (`NetplayEventPayload`). */
@@ -34,6 +36,12 @@ export interface CloudSyncProgressEvent {
 export interface CloudStatusChangedEvent {
   /** Set by single-game jobs; absent after a pass, sign-out or a pushed session. */
   gameId?: number;
+}
+
+export interface CloudPostSessionSyncEvent {
+  gameId: number;
+  syncId: number;
+  result: SyncGameResult | null;
 }
 
 export type ScanProgressEvent = ScanProgress;

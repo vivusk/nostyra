@@ -1,4 +1,4 @@
-//! Account-local snapshots preserve pending cartridge saves while accounts change.
+//! Account-local snapshots preserve pending saves in the shared folder while accounts change.
 
 use std::fs;
 use std::io::{self, ErrorKind};
@@ -6,6 +6,10 @@ use std::path::{Path, PathBuf};
 
 use cloud_sync::SyncUnit;
 use serde::{Deserialize, Serialize};
+
+#[cfg(target_os = "android")]
+use crate::cloud_unit_guard::android_save_dir;
+use crate::cloud_unit_guard::uses_android_account_save_dir;
 
 #[derive(Serialize, Deserialize)]
 struct SavePair {
@@ -84,14 +88,13 @@ pub fn stage(root: &Path, account: &str, unit: &SyncUnit) -> io::Result<()> {
     sync_parent(&path)
 }
 
-/// Stage each cartridge sync unit, including games hidden by folder removal.
+/// Stage each shared-folder sync unit, including games hidden by folder removal.
 pub fn stage_library(root: &Path, account: &str, db: &storage_db::Connection) -> io::Result<()> {
     let games = storage_db::list_games_including_detached(db).map_err(io::Error::other)?;
     let mut seen = std::collections::BTreeSet::new();
     for game in games {
         if !system_catalog::plays_on_android(&game.platform_id)
-            || system_catalog::system(&game.platform_id)
-                .is_some_and(|system| system.media == system_catalog::Media::Disc)
+            || uses_android_account_save_dir(&game.platform_id)
         {
             continue;
         }
@@ -103,6 +106,63 @@ pub fn stage_library(root: &Path, account: &str, db: &storage_db::Connection) ->
             if seen.insert(unit.key()) {
                 stage(root, account, &unit)?;
             }
+        }
+    }
+    Ok(())
+}
+
+/// First sign-in adopts saves made before the phone had a Drive owner.
+#[cfg(target_os = "android")]
+pub fn adopt_local_saves(
+    root: &Path,
+    account: &str,
+    db: &storage_db::Connection,
+) -> io::Result<()> {
+    let games = storage_db::list_games_including_detached(db).map_err(io::Error::other)?;
+    for game in games {
+        if !uses_android_account_save_dir(&game.platform_id) {
+            continue;
+        }
+        let mut target = crate::commands::game_data_target::GameDataTarget::from_game(&game);
+        target.missing = false;
+        if let Some(dir) = target.saves_dir(root) {
+            let journal = checkpoint_dir(root, &target.system, &target.content_sha1, "local");
+            let local = android_save_dir(dir.clone(), &target.system, "local");
+            let assigned = android_save_dir(dir, &target.system, account);
+            adopt_local_save(&local, &assigned, &journal)?;
+        }
+    }
+    Ok(())
+}
+
+fn adopt_local_save(local: &Path, assigned: &Path, journal: &Path) -> io::Result<()> {
+    super::android_save_checkpoint::recover(local, journal)?;
+    if super::android_save_checkpoint::needs_resave(journal) {
+        return Err(io::Error::other(
+            "Play and save again before connecting Google Drive.",
+        ));
+    }
+    let scope = cloud_sync::SyncScope {
+        android_in_game_only: true,
+        ..Default::default()
+    };
+    let files = match fs::read_dir(local) {
+        Ok(files) => files,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    for file in files {
+        let file = file?;
+        let name = file.file_name();
+        if !file.file_type()?.is_file()
+            || !name.to_str().is_some_and(|name| !scope.excluded_path(name))
+        {
+            continue;
+        }
+        let destination = assigned.join(name);
+        if !scope.over_cap(file.metadata()?.len()) && !destination.try_exists()? {
+            fs::create_dir_all(assigned)?;
+            config_layers::write_atomically(&destination, &fs::read(file.path())?)?;
         }
     }
     Ok(())
@@ -185,7 +245,23 @@ fn journal_path(root: &Path, unit: &SyncUnit) -> PathBuf {
 }
 
 pub fn has_snapshot(root: &Path, account: &str, unit: &SyncUnit) -> bool {
-    snapshot_path(root, account, unit).exists()
+    !uses_separate_save_folder(unit) && snapshot_path(root, account, unit).exists()
+}
+
+fn uses_separate_save_folder(unit: &SyncUnit) -> bool {
+    matches!(unit, SyncUnit::Game { system, .. } if uses_android_account_save_dir(system))
+}
+
+pub fn checkpoint_dir(root: &Path, system: &str, content_sha1: &str, account: &str) -> PathBuf {
+    let dir = root
+        .join("android-checkpoints")
+        .join(system)
+        .join(content_sha1);
+    if system == system_catalog::PSX.id {
+        dir.join(account)
+    } else {
+        dir
+    }
 }
 
 fn read_optional(path: &Path) -> io::Result<Option<Vec<u8>>> {
@@ -226,6 +302,9 @@ pub fn snapshot(root: &Path, account: &str, unit: &SyncUnit) -> io::Result<()> {
 
 /// Restore only while the unit is locked, before sync or loading the core.
 pub fn restore(root: &Path, account: &str, unit: &SyncUnit) -> io::Result<bool> {
+    if uses_separate_save_folder(unit) {
+        return Ok(false);
+    }
     let path = snapshot_path(root, account, unit);
     let bytes = match fs::read(&path) {
         Ok(bytes) => bytes,
@@ -248,6 +327,37 @@ pub fn restore(root: &Path, account: &str, unit: &SyncUnit) -> io::Result<bool> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn first_sign_in_copies_local_core_saves_without_overwriting_account_saves() {
+        let root = tempfile::tempdir().unwrap();
+        let local = root.path().join("local");
+        let assigned = root.path().join("owner");
+        fs::create_dir(&local).unwrap();
+        fs::create_dir(&assigned).unwrap();
+        fs::write(local.join("save.srm"), b"local card").unwrap();
+        fs::write(local.join("pcsx-card2.mcd"), b"second card").unwrap();
+        fs::write(local.join("content.eeprom"), b"eeprom").unwrap();
+        fs::write(local.join("slot1.state"), b"local state").unwrap();
+        fs::write(assigned.join("save.srm"), b"account card").unwrap();
+
+        adopt_local_save(&local, &assigned, &root.path().join("journal")).unwrap();
+
+        assert_eq!(
+            fs::read(assigned.join("save.srm")).unwrap(),
+            b"account card"
+        );
+        assert_eq!(
+            fs::read(assigned.join("pcsx-card2.mcd")).unwrap(),
+            b"second card"
+        );
+        assert_eq!(
+            fs::read(assigned.join("content.eeprom")).unwrap(),
+            b"eeprom"
+        );
+        assert!(!assigned.join("slot1.state").exists());
+        assert!(local.join("content.eeprom").is_file());
+    }
 
     #[test]
     fn failed_switch_does_not_publish_stale_snapshots_on_retry() {
