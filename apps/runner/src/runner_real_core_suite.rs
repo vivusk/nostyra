@@ -75,8 +75,7 @@ fn runner_real_core_suite() {
     crate::shared_state_fixture_core_tests::check_shared_state_fixtures(
         &mut session,
         temp.path(),
-        "snes9x",
-        14,
+        "sfc",
     );
     // Same session, quality forced: the refusal path N64 takes.
     state_policy_core_tests::check_states_refused(&mut session, SaveStateQuality::Serialized);

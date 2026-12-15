@@ -37,4 +37,5 @@ object AchievementTestDriver {
 /** Used by instrumented tests to inspect events reported by the real core. */
 object GameSessionTestDriver {
     @JvmStatic external fun takeCoreMessages(): String
+    @JvmStatic external fun systemRam(): ByteArray?
 }

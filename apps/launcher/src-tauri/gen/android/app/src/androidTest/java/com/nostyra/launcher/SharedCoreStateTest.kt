@@ -14,7 +14,18 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
-class SharedSnesStateTest {
+class SharedCoreStateTest {
+    private data class Fixture(val core: String, val ext: String, val legacy: String, val counter: Int? = null) {
+        val path = if (counter == null) core else "$core/$ext"
+    }
+    private val fixtures = listOf(
+        Fixture("snes9x", "sfc", "Beetle Supafaust"),
+        Fixture("genesis_plus_gx", "gen", "BlastEm", 59),
+        Fixture("genesis_plus_gx", "sms", "Gearsystem", 59),
+    )
+
+    private fun counter() = GameSessionTestDriver.systemRam()!![0].toInt() and 255
+
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private val root = File(context.cacheDir, "shared-test-${System.nanoTime()}")
@@ -74,21 +85,21 @@ class SharedSnesStateTest {
     }
 
     @Test fun legacyNoticeOnce() {
-        try {
+        for (f in fixtures) try {
             states.mkdirs()
             val body = byteArrayOf(42)
-            val header = JSONObject().put("core_name", "Beetle Supafaust").put("core_version", "old")
+            val header = JSONObject().put("core_name", f.legacy).put("core_version", "old")
                 .put("created_at", 1).put("state_len", body.size)
                 .put("state_crc32", CRC32().apply { update(body) }.value).toString().toByteArray()
             val size = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(header.size).array()
             val old = File(states, "slot1.state")
             old.writeBytes("NSTYA\u0001".toByteArray() + size + header + body)
-            session("snes9x", "sfc") {
-                assertTrue(GameSession.nativeStateNotice().orEmpty().contains("Beetle Supafaust"))
+            session(f.core, f.ext) {
+                assertTrue(GameSession.nativeStateNotice().orEmpty().contains(f.legacy))
                 assertNull(GameSession.nativeStateNotice())
                 assertEquals(0, GameSession.nativeStateSlots())
             }
-            session("snes9x", "sfc") { assertNull(GameSession.nativeStateNotice()) }
+            session(f.core, f.ext) { assertNull(GameSession.nativeStateNotice()) }
             assertTrue(old.isFile)
         } finally {
             root.deleteRecursively()
@@ -109,15 +120,23 @@ class SharedSnesStateTest {
     }
 
     @Test fun loadsDesktopAndAndroidFixtures() {
-        for (source in listOf("desktop", "android")) {
+        for (f in fixtures) for (source in listOf("desktop", "android")) {
             try {
                 save.mkdirs()
                 for (file in listOf("slot1.state", "slot1.json")) {
-                    instrumentation.context.assets.open("states/snes9x/$source/$file").use { input ->
+                    instrumentation.context.assets.open("states/${f.path}/$source/$file").use { input ->
                         File(save, file).outputStream().use { input.copyTo(it) }
                     }
                 }
-                session("snes9x", "sfc", 60) {
+                session(f.core, f.ext, if (f.counter == null) 60 else 1) {
+                    if (f.counter != null) {
+                        assertTrue(counter() != f.counter)
+                        assertEquals(2, GameSession.nativeState(1, true))
+                        assertEquals(f.counter.toInt(), counter())
+                        repeat(30) { GameSession.nativeFrame(0, true, false) }
+                        assertEquals((f.counter + 30) and 255, counter())
+                        return@session
+                    }
                     val ram = File(save, "save.srm")
                     GameSession.nativeFlush()
                     // Snes9x initializes fresh SRAM to 0x60 before the ROM increments it.
@@ -133,14 +152,15 @@ class SharedSnesStateTest {
         }
     }
 
-    @Test fun writesAndroidFixture() {
+    @Test fun writesAndroidFixtures() {
         org.junit.Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("writeFixture") == "true")
-        try {
+        for (f in fixtures) try {
             save.mkdirs()
-            File(save, "save.srm").writeBytes(ByteArray(2048).apply { this[0] = 0x40 })
-            session("snes9x", "sfc", 60) {
+            if (f.counter == null) File(save, "save.srm").writeBytes(ByteArray(2048).apply { this[0] = 0x40 })
+            session(f.core, f.ext, 60) {
+                if (f.counter != null) assertEquals(f.counter.toInt(), counter())
                 assertEquals(2, GameSession.nativeState(1, false))
-                val dest = File(context.filesDir, "state-fixture").apply { mkdirs() }
+                val dest = File(context.filesDir, "state-fixture/${f.path}").apply { mkdirs() }
                 for (file in listOf("slot1.state", "slot1.json")) {
                     File(save, file).copyTo(File(dest, file), overwrite = true)
                 }

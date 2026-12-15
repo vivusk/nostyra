@@ -15,10 +15,10 @@ bash scripts/fetch-snes9x-core.sh
 cargo test -p nostyra-runner --offline write_snes9x_desktop_state_fixture -- --ignored
 (cd apps/launcher && npm run tauri -- android build --apk --target aarch64 --debug)
 (cd apps/launcher/src-tauri/gen/android && ./gradlew :app:installUniversalDebug :app:installUniversalDebugAndroidTest -x :app:rustBuildUniversalDebug)
-adb shell am instrument -w -e class com.nostyra.launcher.SharedSnesStateTest#writesAndroidFixture -e writeFixture true com.nostyra.launcher.test/androidx.test.runner.AndroidJUnitRunner
+adb shell am instrument -w -e class com.nostyra.launcher.SharedCoreStateTest#writesAndroidFixtures -e writeFixture true com.nostyra.launcher.test/androidx.test.runner.AndroidJUnitRunner
 # After OK (1 test)
 for file in slot1.state slot1.json; do
-  adb exec-out run-as com.nostyra.launcher cat files/state-fixture/$file > test-assets/states/snes9x/android/$file
+  adb exec-out run-as com.nostyra.launcher cat files/state-fixture/snes9x/$file > test-assets/states/snes9x/android/$file
 done
 
 Update versions and hashes above and verify both directions.

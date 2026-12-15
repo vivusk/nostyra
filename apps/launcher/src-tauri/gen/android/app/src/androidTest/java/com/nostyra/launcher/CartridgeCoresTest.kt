@@ -63,13 +63,13 @@ class CartridgeCoresTest {
                         assertEquals(ext, 8, sram[0].toInt() and 0xff)
                         if (ext != "sfc") assertEquals(ext, 0xa5, sram[1].toInt() and 0xff)
                     }
-                    val mask = if (ext == "sfc") 2 else 1
+                    val mask = if (ext in listOf("sfc", "gen", "sms", "gg", "sg")) 2 else 1
                     assertEquals(ext, mask, GameSession.nativeState(1, false))
                     assertEquals(ext, mask, GameSession.nativeState(1, true))
-                    if (ext == "sfc") {
+                    if (mask == 2) {
                         assertTrue(File(directory, "save/slot1.state").isFile)
                         assertTrue(File(directory, "save/slot1.json").isFile)
-                        checkSnesRewind()
+                        if (ext == "sfc") checkSnesRewind()
                     }
                 } finally {
                     GameSession.nativeClose()

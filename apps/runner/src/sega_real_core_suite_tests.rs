@@ -56,5 +56,12 @@ fn runner_real_core_suite_genesis_plus_gx() {
         } else {
             run_core_checks(&mut session, temp.path(), GPGX_EXPECTATIONS);
         }
+        if let Some(ext @ ("gen" | "sms")) = rom.extension().and_then(|s| s.to_str()) {
+            crate::shared_state_fixture_core_tests::check_shared_state_fixtures(
+                &mut session,
+                temp.path(),
+                ext,
+            );
+        }
     }
 }

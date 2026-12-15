@@ -84,3 +84,19 @@ pub extern "system" fn Java_com_nostyra_launcher_GameSessionTestDriver_takeCoreM
     env.new_string(messages)
         .map_or(std::ptr::null_mut(), jni::objects::JString::into_raw)
 }
+
+#[cfg(debug_assertions)]
+#[no_mangle]
+pub extern "system" fn Java_com_nostyra_launcher_GameSessionTestDriver_systemRam(
+    env: JNIEnv,
+    _: JClass,
+) -> jni::sys::jbyteArray {
+    SESSION.with(|session| {
+        session
+            .borrow_mut()
+            .as_mut()
+            .and_then(|game| game.core.system_ram())
+            .and_then(|bytes| env.byte_array_from_slice(bytes).ok())
+            .map_or(std::ptr::null_mut(), jni::objects::JByteArray::into_raw)
+    })
+}
