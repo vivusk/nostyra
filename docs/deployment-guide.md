@@ -83,7 +83,7 @@ The highest speeds depend on the core, the game and the device.
 
 Android applies cartridge ROM patches from the selected folder at launch. Keep
 the patches beside their ROM with the same base name. Android follows the same
-[patch order as desktop](../README.md#run), including numbered patches such
+[patch order as desktop](user-guide.md#playing), including numbered patches such
 as `.ips1`. Patching uses a temporary copy and keeps the original game's saves.
 RetroAchievements checks the patched ROM first. If the service does not
 recognise it and the original-ROM fallback is enabled in Settings, Android
@@ -101,6 +101,113 @@ the game on the other device. Drive interoperability with released desktop
 clients is still being verified.
 
 Nostyra ships as a Windows x64 portable zip on GitHub Releases: <https://github.com/vivusk/nostyra/releases>.
+
+
+## Building from source
+
+### Build requirements
+
+Requirements: Rust (version pinned in `rust-toolchain.toml`, installed
+automatically by rustup), CMake on PATH (SDL3 is built from source; on Windows the
+cmake bundled with Visual Studio works via the `CMAKE` env var), Python 3 (only to
+rebuild the test ROM).
+Linux also needs: `libudev-dev libasound2-dev libpulse-dev libpipewire-0.3-dev
+libxkbcommon-dev libwayland-dev` and X11 dev packages.
+
+```sh
+# Fetch the libretro cores into ./cores/ (snes9x = SNES, mesen = NES, mgba = GB/GBC/GBA,
+# pcsx_rearmed = PlayStation, genesis_plus_gx = Mega Drive/Master System/Game Gear/SG-1000,
+# mupen64plus_next = Nintendo 64, flycast = Dreamcast, ppsspp = PSP + its system files in cores/PPSSPP/,
+# melondsds = Nintendo DS, dolphin = GameCube + Wii + its system files in cores/dolphin-emu/,
+# stella = Atari 2600, prosystem = Atari 7800, handy = Atari Lynx, pcee2 = PlayStation 2 (PCSX2; no BIOS
+# is fetched — PS2 games need your own dump, see the PlayStation 2 section). fetch-lrps2-core.* fetches the
+# ParaLLEl PS2 core for evaluation only; Nostyra does not use it.)
+./scripts/fetch-snes9x-core.sh          # Linux / macOS / Git Bash
+./scripts/fetch-mesen-core.sh
+./scripts/fetch-mgba-core.sh
+./scripts/fetch-pcsx-rearmed-core.sh
+./scripts/fetch-genesis-plus-gx-core.sh
+./scripts/fetch-mupen64plus-next-core.sh
+./scripts/fetch-flycast-core.sh
+./scripts/fetch-ppsspp-core.sh
+./scripts/fetch-melondsds-core.sh
+./scripts/fetch-dolphin-core.sh
+./scripts/fetch-stella-core.sh
+./scripts/fetch-prosystem-core.sh
+./scripts/fetch-handy-core.sh
+./scripts/fetch-pcee2-core.sh
+.\scripts\fetch-snes9x-core.ps1         # Windows PowerShell
+.\scripts\fetch-mesen-core.ps1
+.\scripts\fetch-mgba-core.ps1
+.\scripts\fetch-pcsx-rearmed-core.ps1
+.\scripts\fetch-genesis-plus-gx-core.ps1
+.\scripts\fetch-mupen64plus-next-core.ps1
+.\scripts\fetch-flycast-core.ps1
+.\scripts\fetch-ppsspp-core.ps1
+.\scripts\fetch-melondsds-core.ps1
+.\scripts\fetch-dolphin-core.ps1
+.\scripts\fetch-stella-core.ps1
+.\scripts\fetch-prosystem-core.ps1
+.\scripts\fetch-handy-core.ps1
+.\scripts\fetch-pcee2-core.ps1
+
+cargo build --workspace
+cargo test --workspace
+cargo test -p artwork-cache -- --ignored   # optional: one real thumbnail download
+```
+
+### Release (GitHub Actions)
+
+Bump the version and add `docs/release-notes-v<version>.md` on `dev`, push, then run
+Actions → **Release** (`.github/workflows/release.yml`) with the version and a headline. It
+commits `dev`'s tree on `main`, tags `v<version>`, builds the portable zip below and the
+signed + notarized macOS DMG (`scripts/release-macos.sh`), and publishes the GitHub Release with
+both files. Secrets: `MAC_CERT_P12_BASE64`, `MAC_CERT_PASSWORD`, `APPLE_ID`,
+`APPLE_APP_PASSWORD`, `APPLE_TEAM_ID`, optionally `NOSTYRA_GOOGLE_CLIENT_ID` /
+`NOSTYRA_GOOGLE_CLIENT_SECRET`.
+
+### Portable build (Windows, no installer)
+
+```powershell
+.\scripts\build-portable.ps1               # -SkipBuild reuses target\release\*.exe
+```
+
+Writes `dist\Nostyra-<version>-windows-x64-portable.zip`: `Nostyra.exe`,
+`nostyra-runner.exe`, the Visual C++ runtime DLLs the runner needs (copied app-local
+from `System32`), `libretro-database\`, `shaders\`, `licenses\` (Nostyra's GPL-3.0, the rcheevos MIT
+licence, the Noto Sans OFL-1.1 text, the libretro-database `LICENSE` / `SOURCE.txt` and slang-shaders
+`SOURCE.txt`, plus generated notices: `THIRD-PARTY-RUST.txt` from [cargo-about](https://github.com/EmbarkStudios/cargo-about)
+0.9.2 with `about.toml` / `about.hbs`, `THIRD-PARTY-NATIVE.txt` from `scripts/generate-native-notices.ps1` (SDL3,
+glslang, SPIRV-Cross, SQLite, VC++ runtime) and `THIRD-PARTY-NPM.txt` from `scripts/generate-npm-notices.mjs`),
+`RELEASE-NOTES.md` (copied from `docs/release-notes-v<version>.md`, which must exist) and `portable.txt`.
+Needs `cargo install cargo-about --version 0.9.2 --locked --features cli`, Node.js and `npm ci` in
+`apps/launcher`. Users unzip
+and run `Nostyra.exe`. The `portable.txt` marker keeps everything in the folder: data in
+`data\` beside the exe (Settings → Data folder can still move it; that choice is stored
+beside the exe, never in `%APPDATA%`). Cores download on first Play as usual. Needs the
+Microsoft Edge WebView2 Runtime (built into Windows 11 and updated Windows 10); without
+it the launcher shows a message box with the download link instead of closing silently.
+
+### Launcher (Tauri 2 + React)
+
+Also requires Node.js LTS (npm). Linux additionally needs `libwebkit2gtk-4.1-dev
+librsvg2-dev libxdo-dev libssl-dev`.
+
+```sh
+cd apps/launcher
+npm ci && npm run build   # once, and after UI changes, before cargo builds the launcher
+npm run tauri dev         # dev window with hot reload (also builds nostyra-runner)
+npm run typecheck
+```
+
+Workspace cargo commands (`cargo clippy/test --workspace`) work without npm: the
+launcher's `build.rs` creates an empty `apps/launcher/dist/` when missing.
+The launcher looks for `nostyra-runner` next to its own executable; override with
+the `NOSTYRA_RUNNER` env var.
+
+Dev only: in a debug build, run `window.__TAURI_INTERNALS__.invoke("seed_fake_library", { count: 1000 })`
+in the devtools console to insert fake games (capped at 5 000, re-runnable). Remove the
+`seed-library` folder in Settings to clean up. Release builds return an error.
 
 ## Branch model
 - **`dev`** — all daily work (local only, never pushed). Full commit history lives here.
