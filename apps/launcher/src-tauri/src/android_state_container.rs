@@ -20,7 +20,7 @@ pub fn encode(sidecar: &StateSidecar, bytes: &[u8]) -> Result<Vec<u8>, String> {
     file.extend_from_slice(bytes);
     Ok(file)
 }
-fn read_file(path: &Path, slot: u8) -> Result<Vec<u8>, String> {
+fn read_file(path: &Path, slot: impl std::fmt::Display) -> Result<Vec<u8>, String> {
     let file = File::open(path).map_err(|error| match error.kind() {
         io::ErrorKind::NotFound => format!("Slot {slot} is empty."),
         _ => "Could not open the state file.".into(),
@@ -31,7 +31,7 @@ fn read_file(path: &Path, slot: u8) -> Result<Vec<u8>, String> {
         .map_err(|_| "Could not read the state file.")?;
     Ok(bytes)
 }
-pub fn read(path: &Path, slot: u8) -> Result<(StateSidecar, Vec<u8>), String> {
+pub fn read(path: &Path, slot: impl std::fmt::Display) -> Result<(StateSidecar, Vec<u8>), String> {
     let bytes = read_file(path, slot)?;
     let (header, state) = decode(&bytes).ok_or("This save state is damaged.")?;
     Ok((header, state.to_vec()))
@@ -59,7 +59,7 @@ pub fn legacy_notice(dir: &Path, current: &str) -> Option<String> {
     }
     let mut count = 0;
     let mut name = None;
-    for slot in 1..=SLOT_COUNT {
+    for slot in 0..=SLOT_COUNT {
         let path = state_slot_file(dir, slot, STATE_FILE_EXT);
         if !path.is_file() {
             continue;

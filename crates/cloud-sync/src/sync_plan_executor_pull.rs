@@ -154,6 +154,15 @@ impl UnitRun<'_, '_> {
                 Err(err) => self.skip(path, &err, &mut applied),
             }
         }
+        for path in applied.pulled.keys().chain(applied.deleted.iter()) {
+            if path.contains('/') || !path.ends_with(".state") {
+                continue;
+            }
+            let preview = path.replace(".state", ".png");
+            if crate::sync_scope::is_state_thumbnail(&preview) {
+                let _ = std::fs::remove_file(dir.join(preview));
+            }
+        }
         self.ctx.progress.set_phase(SyncPhase::Transferring);
         prune_backups(self.ctx.data_root, &self.key, backup.dir());
         self.outcome.pulled.extend(applied.pulled.keys().cloned());

@@ -106,13 +106,27 @@ class SharedCoreStateTest {
         }
     }
 
+    @Test fun resumePointKeepsNumberedSlotsSeparate() {
+        try {
+            session("mesen", "nes") {
+                assertEquals(0, GameSession.nativeState(GameStates.RESUME_SLOT, false))
+                assertTrue(File(states, "auto.state").isFile)
+                assertEquals(0, GameSession.nativeState(GameStates.RESUME_SLOT, true))
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     @Test fun nesKeepsPrivateSlots() {
         try {
             session("mesen", "nes") {
-                assertEquals(0x0105, GameSession.nativeStateSlotRange())
-                assertEquals(1, GameSession.nativeState(1, false))
+                assertEquals(5, GameSession.nativeStateSlotRange())
+                assertEquals(1, GameSession.nativeState(0, false))
+                assertEquals(1, GameSession.nativeState(0, true))
+                assertEquals(3, GameSession.nativeState(1, false))
                 assertTrue(File(states, "slot1.state").isFile)
-                assertEquals(1, GameSession.nativeState(1, true))
+                assertEquals(3, GameSession.nativeState(1, true))
             }
         } finally {
             root.deleteRecursively()

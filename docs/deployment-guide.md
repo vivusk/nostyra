@@ -64,7 +64,8 @@ for the active slot.
 SNES and Sega use the same cores as desktop, Snes9x and Genesis Plus GX. Both platforms
 can load each other's slots 0–9 when the state formats match. Each slot consists of
 `slotN.state` and `slotN.json` in `saves/<system>/<rom key> [ID8]/`. These slots are shared
-across Google accounts on the device. Android creates no thumbnails or `auto` resume point.
+across Google accounts on the device. Android saves a resume point on clean exit by default. The next Play offers Continue or
+Start fresh according to the resume setting. Android creates local previews for numbered slots and resume points.
 Load from the in-game menu. Other systems have five device-local slots.
 
 Before upgrading from a beta, save in the game's own menu. Android warns once per game
@@ -101,7 +102,10 @@ tries the original ROM's achievement set in softcore mode.
 
 Google Drive sync covers all systems playable in the app. On Android, it syncs
 in-game saves, cartridge clocks, Lynx EEPROM and PlayStation memory cards.
-Drive excludes Android save states. The app has no built-in state transfer yet
+Google Drive automatically syncs numbered slots 0–9 for Snes9x
+and Genesis Plus GX. Local slots are shared across Google accounts.
+Android excludes resume points, web states and states for other cores. Save-state thumbnails stay local on Android and desktop.
+Manual transfer is still planned
 ([export and import](https://github.com/vivusk/nostyra/issues/6)). Sync requires Google Play
 services and a registered Android OAuth client in the same Google Cloud project
 as the desktop client. To switch devices, exit the game, wait

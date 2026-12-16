@@ -18,8 +18,8 @@ const EXCLUDED_DIR: [&str; 2] = ["User", "Cache"];
 pub struct SyncScope {
     /// "Also sync save states": `slotN.*` / `auto.*` (desktop and `web-` stems).
     pub sync_states: bool,
-    /// Sync Android's in-game saves and keep core-specific save states on the device.
-    pub android_in_game_only: bool,
+    /// Android restricts sync to in-game saves and compatible numbered slots.
+    pub android: bool,
     /// Per-file size cap ([`MAX_SYNC_FILE_BYTES`]; smaller in tests).
     pub max_file_bytes: u64,
 }
@@ -28,7 +28,7 @@ impl Default for SyncScope {
     fn default() -> Self {
         Self {
             sync_states: true,
-            android_in_game_only: false,
+            android: false,
             max_file_bytes: MAX_SYNC_FILE_BYTES,
         }
     }
@@ -47,7 +47,13 @@ impl SyncScope {
 
     /// Path-only part of the scope (exclusions + states toggle).
     pub fn excluded_path(&self, path: &str) -> bool {
-        if self.android_in_game_only {
+        if is_state_thumbnail(path) {
+            return true;
+        }
+        if self.android {
+            if self.sync_states && is_numbered_slot(path) {
+                return false;
+            }
             return !matches!(
                 path,
                 ipc_protocol::SRAM_FILE_NAME
@@ -80,6 +86,14 @@ pub fn is_excluded_dir(path: &str) -> bool {
             .next()
             .is_some_and(|part| part.eq_ignore_ascii_case(want))
     })
+}
+
+pub(crate) fn is_state_thumbnail(path: &str) -> bool {
+    !path.contains('/') && path.ends_with(".png") && is_state_slot_file(path)
+}
+
+pub(crate) fn is_numbered_slot(path: &str) -> bool {
+    path.starts_with("slot") && is_state_slot_file(path)
 }
 
 /// A save-state slot file at the folder root: `<stem>.<state|json|png>` where the
@@ -125,7 +139,10 @@ mod tests {
             ("save.srm.before-import-261109-101010", false, false),
             ("save.srm.conflict-261109", false, false),
             ("slot1.state", true, false),
-            ("slot9.png", true, false),
+            ("slot9.png", false, false),
+            ("auto.png", false, false),
+            ("web-slot0.png", false, false),
+            ("artwork.png", true, true),
             ("auto.json", true, false),
             ("web-slot1.state", true, false),
             ("web-auto.state", true, false),
@@ -150,7 +167,8 @@ mod tests {
     #[test]
     fn android_scope_includes_in_game_saves_and_excludes_states() {
         let scope = SyncScope {
-            android_in_game_only: true,
+            android: true,
+            sync_states: false,
             ..SyncScope::default()
         };
         for path in ["save.srm", "rtc.bin", "content.eeprom", "pcsx-card2.mcd"] {

@@ -143,7 +143,8 @@ fn adopt_local_save(local: &Path, assigned: &Path, journal: &Path) -> io::Result
         ));
     }
     let scope = cloud_sync::SyncScope {
-        android_in_game_only: true,
+        android: true,
+        sync_states: false,
         ..Default::default()
     };
     let files = match fs::read_dir(local) {

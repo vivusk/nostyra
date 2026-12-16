@@ -26,6 +26,8 @@ struct Launch<'a> {
     core: &'a str,
     system_label: &'a str,
     rewind: bool,
+    resume: bool,
+    auto_save: bool,
     rom: String,
     system: String,
     save: String,
@@ -34,7 +36,7 @@ struct Launch<'a> {
     patch_notice: Option<String>,
 }
 
-pub fn start(app: &AppHandle, game_id: i64) -> CommandResult<()> {
+pub fn start(app: &AppHandle, game_id: i64, resume: bool) -> CommandResult<()> {
     let state = app.state::<AppState>();
     let game = storage_db::get_game(&state.db(), game_id)?
         .ok_or_else(|| CommandError::invalid("This game is no longer in the library."))?;
@@ -108,13 +110,7 @@ pub fn start(app: &AppHandle, game_id: i64) -> CommandResult<()> {
             &game.sha1,
             account,
         );
-        let states = state
-            .paths
-            .data_root
-            .join("android-states")
-            .join(account)
-            .join(&game.platform_id)
-            .join(&game.sha1);
+        let states = private_state_dir(&state.paths.data_root, &target, account);
         let (config, _) = crate::commands::input_config_view::resolve_global_only(
             &config_layers::global_config_path(&state.paths.data_root),
         );
@@ -166,7 +162,13 @@ pub fn start(app: &AppHandle, game_id: i64) -> CommandResult<()> {
             control: None,
         });
         *lock(active()) = Some((app.clone(), game_id, staged));
+        let resume_config = target
+            .resolve_with_warnings(&state.paths.data_root)
+            .0
+            .resume;
         let launch = Launch {
+            resume,
+            auto_save: resume_config.auto_save,
             core,
             system_label: system.short_label,
             rewind: system_catalog::android_rewinds(system.id),
@@ -216,4 +218,15 @@ pub fn finished() {
             error: None,
         },
     );
+}
+
+pub(crate) fn private_state_dir(
+    root: &std::path::Path,
+    target: &GameDataTarget,
+    account: &str,
+) -> std::path::PathBuf {
+    root.join("android-states")
+        .join(account)
+        .join(&target.system)
+        .join(&target.content_sha1)
 }

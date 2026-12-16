@@ -54,7 +54,7 @@ export function SettingsCloudAccountRow({ status }: { status: CloudStatus }) {
       {status.provider === "google_drive" && setup && (
         <p className="m-0 text-sm text-text-soft">
           {setup.android
-            ? "Google Drive sync covers in-game saves for all supported systems. Save states stay on this device."
+            ? "Google Drive also syncs slots 0–9 for SNES, Mega Drive, Master System, Game Gear and SG-1000 automatically."
             : "Google Drive sync covers saves for all desktop systems."}
         </p>
       )}
@@ -81,7 +81,7 @@ export function SettingsCloudAccountRow({ status }: { status: CloudStatus }) {
       )}
       {status.pendingUnits > 0 && <p className="m-0 text-xs text-muted">{status.pendingUnits} saves wait to upload.</p>}
       <div className="flex flex-col gap-2">
-        {TOGGLES.filter(({ key }) => !setup?.android || key !== "cloud.sync_states").map(({ key, field, label, help }) => (
+        {TOGGLES.filter(({ field }) => !setup?.android || field !== "syncStates").map(({ key, field, label, help }) => (
           <SettingsToggle
             key={key}
             label={label}

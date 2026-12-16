@@ -63,6 +63,11 @@ pub trait CloudStorageProvider: Send + Sync {
     /// Deletes a folder and everything below it; already gone = ok.
     fn delete_dir(&self, dir: &str) -> Result<(), CloudError>;
 
+    /// Number of manifest generations between scans for unreferenced blobs.
+    fn blob_gc_interval(&self) -> std::num::NonZeroU64 {
+        std::num::NonZeroU64::MIN
+    }
+
     /// Human-readable account name for Settings ("user@example.com", folder path).
     fn account_label(&self) -> String;
 

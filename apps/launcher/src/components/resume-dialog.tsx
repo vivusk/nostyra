@@ -11,7 +11,7 @@ const WARNING_TEXT: Record<ResumeWarning, string> = {
   "state-incompatible": "Made by another core version",
 };
 
-const BUTTON = "h-11 cursor-pointer rounded-control px-5 font-body font-bold";
+const BUTTON = "h-11 cursor-pointer rounded-control px-3 text-sm font-body font-bold whitespace-nowrap sm:px-5 sm:text-base";
 
 interface ResumeDialogProps {
   gameId: number;
@@ -55,9 +55,9 @@ export function ResumeDialog({ gameId, info, onContinue, onStartFresh, onClose }
       ref={dialogRef}
       onClose={onClose}
       aria-labelledby="resume-dialog-title"
-      className="m-auto w-[min(480px,calc(100vw-48px))] rounded-[14px] border border-border-strong bg-surface p-0 text-text backdrop:bg-black/60"
+      className="m-auto w-[min(480px,calc(100vw-32px))] rounded-[14px] border border-border-strong bg-surface p-0 text-text backdrop:bg-black/60"
     >
-      <div className="flex flex-col gap-4 p-7">
+      <div className="flex flex-col gap-4 p-4 sm:p-7">
         <h2 id="resume-dialog-title" className="m-0 font-display text-[22px] font-semibold">
           Continue {game?.title ?? "this game"}?
         </h2>
@@ -76,15 +76,12 @@ export function ResumeDialog({ gameId, info, onContinue, onStartFresh, onClose }
             ))}
           </ul>
         )}
-        <div className="flex flex-wrap items-center justify-end gap-3">
-          <button type="button" onClick={onClose} className={`${BUTTON} mr-auto border-0 bg-transparent px-4 font-semibold text-text-soft hover:text-white`}>
-            Cancel
-          </button>
+        <div className="grid grid-cols-2 items-center gap-2 sm:flex sm:justify-end sm:gap-3">
           <button
             ref={freshRef}
             type="button"
             onClick={choose(onStartFresh)}
-            className={`${BUTTON} border border-border-strong bg-transparent text-text-soft hover:text-white`}
+            className={`${BUTTON} ${incompatible ? "col-span-2" : ""} border border-border-strong bg-transparent text-text-soft hover:text-white`}
           >
             Start fresh
           </button>
@@ -93,6 +90,9 @@ export function ResumeDialog({ gameId, info, onContinue, onStartFresh, onClose }
               Continue
             </button>
           )}
+          <button type="button" onClick={onClose} className={`${BUTTON} col-span-2 border-0 bg-transparent font-semibold text-text-soft hover:text-white sm:order-first sm:mr-auto`}>
+            Cancel
+          </button>
         </div>
         <p className="m-0 text-xs text-muted">Start fresh boots the game normally. Your in-game saves are kept.</p>
       </div>

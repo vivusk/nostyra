@@ -238,7 +238,7 @@ fn startup_pass_reports_unfinished_checkpoint_even_when_save_matches_base() {
     std::fs::write(journal.join("save.srm"), b"saved").unwrap();
     std::fs::write(journal.join("pending"), [1, 0]).unwrap();
     let scope = cloud_sync::SyncScope {
-        android_in_game_only: true,
+        android: true,
         ..Default::default()
     };
     for _ in 0..2 {
@@ -309,7 +309,7 @@ fn account_switch_preserves_offline_pending_after_new_account_conflict() {
     assert_eq!(device.read(&target, "save.srm").unwrap(), b"cloud-b");
     snapshot(device.root(), &account_b.account_key, &unit).unwrap();
     let mut request = device.request(&account_a, &target, SyncOptions::both());
-    request.scope.android_in_game_only = true;
+    request.scope.android = true;
     let result = crate::cloud_sync_jobs::run_game_job(
         &device,
         crate::cloud_sync_state::JobKind::Push,
@@ -326,4 +326,80 @@ fn account_switch_preserves_offline_pending_after_new_account_conflict() {
         SyncGameResult::Synced
     );
     assert_eq!(check.read(&check_target, "save.srm").unwrap(), b"pending-a");
+}
+
+#[test]
+fn android_drive_slots_require_compatible_core() {
+    use system_catalog::{GENESIS, GG, NES, SG1000, SMS, SNES};
+    let phone = TestHost::new("phone");
+
+    let dir = tempfile::tempdir().unwrap();
+    let account = local_folder(dir.path());
+    let pc = TestHost::new("desktop");
+    for system in [SNES, GENESIS, SMS, GG, SG1000, NES] {
+        let a = pc.game(system.id, SHA1_A);
+        let b = phone.game(system.id, SHA1_A);
+        let sync = |enabled| {
+            let mut request = phone.request(&account, &b, SyncOptions::both());
+            request.scope.android = true;
+            request.scope.sync_states = enabled;
+            crate::cloud_sync_jobs::run_game_job(
+                &phone,
+                crate::cloud_sync_state::JobKind::Push,
+                std::time::Instant::now() + std::time::Duration::from_secs(30),
+                Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                &request,
+            )
+        };
+        for path in [
+            "save.srm",
+            "slot0.state",
+            "slot0.json",
+            "slot0.png",
+            "auto.state",
+            "web-slot0.state",
+            "slot10.state",
+            "other.bin",
+        ] {
+            pc.write(&a, path, b"pc");
+        }
+        assert_eq!(pc.sync_both(&account, &a), SyncGameResult::Synced);
+        assert_eq!(sync(false), SyncGameResult::Synced);
+        assert_eq!(phone.read(&b, "save.srm").unwrap(), b"pc");
+        assert_eq!(phone.read(&b, "slot0.state"), None);
+        assert_eq!(sync(true), SyncGameResult::Synced);
+        for path in [
+            "auto.state",
+            "web-slot0.state",
+            "slot10.state",
+            "other.bin",
+            "slot0.png",
+        ] {
+            assert_eq!(phone.read(&b, path), None);
+        }
+        let shared = system.id != NES.id;
+        for path in ["slot0.state", "slot0.json"] {
+            assert_eq!(
+                phone.read(&b, path),
+                shared.then(|| b"pc".to_vec()),
+                "{} {path}",
+                system.id
+            );
+        }
+        phone.write(&b, "slot9.state", b"phone");
+        phone.write(&b, "slot9.json", b"info");
+        assert_eq!(sync(true), SyncGameResult::Synced);
+        assert_eq!(pc.sync_both(&account, &a), SyncGameResult::Synced);
+        assert_eq!(
+            pc.read(&a, "slot9.state"),
+            shared.then(|| b"phone".to_vec())
+        );
+        if shared {
+            pc.write(&a, "slot9.state", b"pc changed");
+            phone.write(&b, "slot9.state", b"phone changed");
+            assert_eq!(pc.sync_both(&account, &a), SyncGameResult::Synced);
+            assert!(matches!(sync(true), SyncGameResult::Conflict { .. }));
+            assert_eq!(phone.read(&b, "slot9.state").unwrap(), b"phone changed");
+        }
+    }
 }

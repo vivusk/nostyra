@@ -48,13 +48,17 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         override fun onInputDeviceRemoved(deviceId: Int) { sessionOwner.buttons.set("device:$deviceId", 0) }
     }
     private enum class Action { FLUSH, EXIT, LOAD_STATE, SAVE_STATE }
-    private data class Command(val action: Action, val slot: Int = 1, val done: CountDownLatch? = null)
+    private data class Command(val action: Action, val slot: Int = 0, val done: CountDownLatch? = null)
     private val commands = LinkedBlockingQueue<Command>()
     @Volatile private var visible = false
     @Volatile private var surfaceReady = false
     @Volatile private var saveBlocked = false
     internal val waitingForSaveRetry: Boolean get() = sessionOwner.saveBlocked
-    private val states = GameStates()
+    private val states by lazy {
+        val path = java.io.File(requireNotNull(intent.getStringExtra("states")))
+        val gameKey = "${path.parentFile?.name}/${path.name}"
+        GameStates(getSharedPreferences("save-state-slots", Context.MODE_PRIVATE), gameKey)
+    }
     private val speed = GameSpeed()
     private val analog = GameAnalog()
     private val rewind = GameRewind(::refreshRewindUi)
@@ -204,6 +208,10 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             GameSession.nativeOpen(args[0], args[1], args[2], args[3], args[4], args[5])
             opened = true
             rewind.open(intent.getBooleanExtra("rewind", false))
+            if (intent.getBooleanExtra("resume", false)) {
+                try { GameSession.nativeState(GameStates.RESUME_SLOT, true) }
+                catch (error: Exception) { showError("Could not resume: ${error.message}") }
+            }
             states.refresh()
             GameSession.nativeStateNotice()?.let { showError(it) }
             if (GameSession.nativeRecovered()) showError("An interrupted save was restored.")
@@ -226,7 +234,14 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                             if (command.action == Action.LOAD_STATE) presenter.discard()
                             showError(states.perform(command.slot, load = command.action == Action.LOAD_STATE))
                         }
-                        Action.FLUSH, Action.EXIT -> if (flushCartridge(command) && command.action == Action.EXIT) break
+                        Action.FLUSH -> flushCartridge(command)
+                        Action.EXIT -> if (flushCartridge(command)) {
+                            if (renderedFrames > 0 && intent.getBooleanExtra("autoSave", true)) {
+                                try { states.save(GameStates.RESUME_SLOT) }
+                                catch (error: Exception) { showError("Could not save resume point: ${error.message}") }
+                            }
+                            break
+                        }
                     }
                 }
                 if (!visible || !surfaceReady || saveBlocked || menu.open || states.picking || speed.picking) {
@@ -266,6 +281,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 if (pixels != null) {
                     val width = GameSession.nativeWidth()
                     val height = GameSession.nativeHeight()
+                    states.rememberFrame(pixels, width, height)
                     presenter.submit(
                         surface.holder, pixels, width, height, fillHeight = false,
                         displayAspect = displayAspect,

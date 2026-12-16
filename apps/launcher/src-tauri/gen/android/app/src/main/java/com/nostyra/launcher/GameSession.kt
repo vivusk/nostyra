@@ -15,6 +15,7 @@ object GameSession {
     @JvmStatic external fun nativeFps(): Double
     @JvmStatic external fun nativeRate(): Double
     @JvmStatic external fun nativeAudio(): ShortArray
+    @JvmStatic external fun nativeStateDirectory(): String?
     @JvmStatic external fun nativeStateSlotRange(): Int
     @JvmStatic external fun nativeStateNotice(): String?
     @JvmStatic external fun nativeStateSlots(): Int

@@ -5,6 +5,7 @@
 
 ## [Unreleased]
 
+- feat(android): Google Drive can sync SNES and Sega slots 0–9. Turn on **Also sync save states** for each Google account.
 - feat(android): Hold Rewind in the SNES portrait toolbar to step back through recent gameplay.
 - feat(android): SNES runs on Snes9x and Sega cartridge systems on Genesis Plus GX, the desktop cores.
 - feat(android): SNES and Sega save states use the desktop files and folder (slots 0–9) and load on both platforms.

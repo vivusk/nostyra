@@ -36,7 +36,7 @@ pub fn changed_or_dirty(
             continue;
         }
         #[cfg(any(target_os = "android", test))]
-        let pending_android_save = scope.android_in_game_only
+        let pending_android_save = scope.android
             && (crate::android_account_saves::has_snapshot(data_root, &account.account_key, unit)
                 || checkpoint_pending(data_root, unit, &account.account_key));
         #[cfg(not(any(target_os = "android", test)))]
@@ -68,6 +68,7 @@ fn checkpoint_pending(data_root: &Path, unit: &SyncUnit, account: &str) -> bool 
 /// Whether the unit's in-scope local files differ from its base (no base: any
 /// in-scope file). Unreadable folder = dirty (the sync reports the error).
 pub fn local_dirty(unit: &SyncUnit, base: Option<&BaseManifest>, scope: &SyncScope) -> bool {
+    let scope = &crate::cloud_provider_factory::scope_for_unit(*scope, unit);
     let Ok(snapshot) = snapshot_local_dir(unit.local_dir(), base, scope) else {
         return true;
     };

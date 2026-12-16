@@ -121,8 +121,8 @@ fn request_with_config(
     let units = account_sync_units(data_root, target, &account.account_key).map_err(skipped)?;
     Ok(GameSyncRequest {
         game_id,
-        account,
         scope: sync_scope(config),
+        account,
         units,
         options,
     })

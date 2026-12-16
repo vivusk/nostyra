@@ -61,7 +61,7 @@ export function ErrorToastProvider({ children }: { children: ReactNode }) {
     <ErrorToastContext.Provider value={api}>
       {children}
       {/* No live role on the stack: each toast announces itself (errors assertive, notices polite). */}
-      <div className="fixed right-6 bottom-6 z-50 flex w-[380px] flex-col gap-3">
+      <div className="pointer-events-none fixed inset-x-4 bottom-16 z-50 flex flex-col gap-3 md:inset-x-auto md:right-6 md:bottom-6 md:w-[380px]">
         {[...toasts, ...statuses].map((toast) => (
           <Toast key={toast.id} toast={toast} onDismiss={dismiss} />
         ))}
@@ -82,11 +82,11 @@ function Toast({ toast, onDismiss }: { toast: ToastMessage; onDismiss: (id: Toas
     <div
       role={toast.tone === "notice" ? "status" : "alert"}
       aria-live={toast.tone === "notice" ? "polite" : "assertive"}
-      className="rounded-card border border-border-strong bg-surface-raised p-4 text-sm shadow-2xl"
+      className="pointer-events-auto min-w-0 rounded-card border border-border-strong bg-surface-raised p-4 text-sm shadow-2xl"
     >
       <div className="flex items-start gap-3">
         <span aria-hidden="true" className={`mt-1.5 size-2 shrink-0 rounded-full ${toast.tone === "notice" ? "bg-accent" : "bg-warning"}`} />
-        <p className="m-0 flex-1 font-medium text-text">{toast.title}</p>
+        <p className="m-0 min-w-0 flex-1 wrap-anywhere font-medium text-text">{toast.title}</p>
         {toast.action && (
           <button
             type="button"

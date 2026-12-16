@@ -70,3 +70,20 @@ pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeStateNotice(
         .and_then(|msg| env.new_string(msg).ok())
         .map_or(std::ptr::null_mut(), |s| s.into_raw())
 }
+
+#[no_mangle]
+pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeStateDirectory(
+    env: JNIEnv,
+    _: JClass,
+) -> jni::sys::jstring {
+    SESSION.with(|session| {
+        session
+            .borrow()
+            .as_ref()
+            .and_then(|game| {
+                env.new_string(game.slots.directory().to_string_lossy())
+                    .ok()
+            })
+            .map_or(std::ptr::null_mut(), |path| path.into_raw())
+    })
+}

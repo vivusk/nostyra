@@ -36,7 +36,7 @@ shaders, soft patches (IPS / UPS / BPS), RetroAchievements (softcore), online co
   the exe is not code-signed yet: click **More info → Run anyway**.
 - **Web:** [nostyra.com/play](https://nostyra.com/play) in desktop Chrome or Edge. Nothing is uploaded.
 - **Android (beta, ARM64):** build it yourself, see the
-  [Android build](docs/deployment-guide.md#android-development-build).
+  [Android build](docs/deployment-guide.md#android-development-build). [Google Drive sync](docs/deployment-guide.md#android-save-sync) can include SNES and Sega save slots 0–9.
 
 Nostyra never includes games or BIOS files: use games you own and a BIOS dumped from your own console.
 

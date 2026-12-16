@@ -66,6 +66,7 @@ pub fn sync_units(
     let bases = BaseManifestStore::new(ctx.data_root, &account.account_key);
     let mut results = Vec::with_capacity(units.len());
     for unit in units {
+        let scope = crate::cloud_provider_factory::scope_for_unit(scope, unit);
         let key = unit.key();
         let progress = match guard.enter_unit(ctx.session, &key) {
             Ok(progress) => progress,
@@ -101,7 +102,7 @@ pub fn sync_units(
             }
         }
         #[cfg(any(target_os = "android", test))]
-        if scope.android_in_game_only {
+        if scope.android {
             if let Err(error) =
                 crate::android_account_saves::restore(ctx.data_root, &account.account_key, unit)
             {

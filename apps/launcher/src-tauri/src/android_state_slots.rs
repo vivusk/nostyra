@@ -3,7 +3,9 @@ use crate::{
     android_shared_state_files as shared,
     android_state_container::{self as legacy, MAX_STATE, SLOT_COUNT},
 };
-use ipc_protocol::{state_slot_file, StateSidecar, MAX_STATE_SLOT, STATE_FILE_EXT};
+use ipc_protocol::{
+    state_file, state_slot_file, StateSidecar, StateSlotId, MAX_STATE_SLOT, STATE_FILE_EXT,
+};
 use libretro_host::CoreSession;
 use md5::{Digest, Md5};
 use std::{
@@ -58,6 +60,12 @@ impl StateSlots {
         })
     }
 
+    pub fn directory(&self) -> &Path {
+        match self {
+            Self::Shared { directory, .. } | Self::Legacy { directory, .. } => directory,
+        }
+    }
+
     pub fn take_notice(&mut self) -> Option<String> {
         match self {
             Self::Shared { notice, .. } => notice.take(),
@@ -67,22 +75,26 @@ impl StateSlots {
     pub fn range(&self) -> (u8, u8) {
         match self {
             Self::Shared { .. } => (0, MAX_STATE_SLOT),
-            Self::Legacy { .. } => (1, SLOT_COUNT),
+            Self::Legacy { .. } => (0, SLOT_COUNT),
         }
     }
-    fn checked_slot(&self, slot: i32) -> Result<u8, String> {
+    fn checked_slot(&self, slot: i32) -> Result<StateSlotId, String> {
+        if slot == -1 {
+            return Ok(StateSlotId::Auto);
+        }
         let (first, last) = self.range();
         u8::try_from(slot)
             .ok()
             .filter(|s| (first..=last).contains(s))
+            .map(StateSlotId::Numbered)
             .ok_or_else(|| format!("Choose a slot from {first} to {last}."))
     }
     pub fn occupied(&self) -> i32 {
         match self {
             Self::Shared { directory, .. } => shared::occupied(directory),
-            Self::Legacy { directory, .. } => (1..=SLOT_COUNT)
+            Self::Legacy { directory, .. } => (0..=SLOT_COUNT)
                 .filter(|slot| state_slot_file(directory, *slot, STATE_FILE_EXT).is_file())
-                .fold(0, |mask, slot| mask | (1 << (slot - 1))),
+                .fold(0, |mask, slot| mask | (1 << slot)),
         }
     }
     pub fn save(&self, slot: i32, core: &mut CoreSession) -> Result<(), String> {
@@ -114,7 +126,7 @@ impl StateSlots {
             Self::Legacy { directory, content } => {
                 sidecar.content_tag = Some(content.clone());
                 sidecar.build = Some("android".into());
-                let path = state_slot_file(directory, slot, STATE_FILE_EXT);
+                let path = state_file(directory, slot, STATE_FILE_EXT);
                 let file = legacy::encode(&sidecar, &bytes)?;
                 fs::create_dir_all(directory).map_err(|error| error.to_string())?;
                 config_layers::write_atomically(&path, &file)
@@ -144,8 +156,10 @@ impl StateSlots {
                 state
             }
             Self::Legacy { directory, content } => {
-                let (header, state) =
-                    legacy::read(&state_slot_file(directory, slot, STATE_FILE_EXT), slot)?;
+                let (header, state) = legacy::read(
+                    &state_file(directory, slot, STATE_FILE_EXT),
+                    &slot.to_string(),
+                )?;
                 if header.core_name != info.name {
                     return Err("This state was saved with a different emulator core.".into());
                 }

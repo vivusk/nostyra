@@ -33,7 +33,10 @@ folder). **Local folder** sync supports all systems through a folder your OneDri
 Saves download before a game starts and upload after you quit. The launcher shows the upload status
 and dismisses the result after 5 seconds. There is also a background pass at start
 (**Sync when Nostyra starts**) and **Sync now**; a slow or missing folder never holds a game more than ~15 s.
-**Also sync save states** (default on) adds slots and the resume point. PS2 memory cards sync with any PS2 game
+On desktop, **Also sync save states** (default on) adds slots and the resume point.
+Android automatically syncs compatible slots with the connected Google Drive account. Local slots are shared across accounts.
+Android syncs slots 0–9 for SNES, Mega Drive / Genesis, Master System, Game Gear and SG-1000.
+Resume points, web states and save states for other systems are excluded on Android. PS2 memory cards sync with any PS2 game
 through Google Drive or Local folder. Per-game settings and files over 256 MiB do not sync. A save changed on both PCs opens a dialog
 (**This PC** / **Cloud** / **Play without syncing**); the other copy goes to `<data folder>/cloud/backups/` (last 5 per
 game). OneDrive / Dropbox sign-in is in the picker but not available yet. Builds from source get Google Drive only
@@ -531,7 +534,7 @@ Played by **Genesis Plus GX** (non-commercial licence). The desktop app offers i
 on the first Play or in Settings → Emulator cores. No BIOS is needed.
 The Android beta bundles the same Genesis Plus GX core and can load compatible desktop
 [save states](deployment-guide.md#playing-on-android) in slots 0–9 and vice versa.
-Android Drive sync excludes save states.
+To share these slots through Google Drive, connect Google Drive on Android and enable **Also sync save states** on desktop.
 
 - **Game files**: Mega Drive / Genesis `.md` (No-Intro), `.gen`, `.smd` (copier dumps) and `.bin`;
   Master System `.sms`, Game Gear `.gg`, SG-1000 `.sg`. Keep the 8-bit extensions: the core picks the

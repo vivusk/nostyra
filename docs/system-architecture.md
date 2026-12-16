@@ -56,7 +56,9 @@ account-specific containers under `android-states/`.
 
 Cartridge save and RTC writes use a recoverable checkpoint before Google Drive sync.
 Drive covers in-game saves across supported systems, including clocks, Lynx EEPROM
-and PlayStation memory cards. Android excludes save states. Google Play services
+and PlayStation memory cards. Android automatically syncs numbered slots 0–9
+for Snes9x and Genesis Plus GX. Local slots are shared across accounts. Resume points, web states and
+other cores’ states stay outside Android sync. Google Play services
 authorizes each account and Android Keystore protects RetroAchievements credentials.
 
 ## 2. Repository Layout (Cargo workspace)

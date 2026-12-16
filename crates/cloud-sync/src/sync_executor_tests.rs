@@ -72,7 +72,7 @@ fn states_toggle_off_on_one_pc_deletes_nothing_elsewhere() {
 }
 
 #[test]
-fn android_in_game_only_client_preserves_remote_state_and_other_files() {
+fn android_client_preserves_remote_state_and_other_files() {
     let (_dir, cloud) = local_folder();
     let (desktop, mut android) = (Pc::new("desktop"), Pc::new("android"));
     let (desktop_unit, android_unit) = (desktop.game("G"), android.game("G"));
@@ -84,7 +84,8 @@ fn android_in_game_only_client_preserves_remote_state_and_other_files() {
     desktop.write(&desktop_unit, "other.bin", b"other");
     desktop.sync_ok(&cloud, &desktop_unit);
     android.scope = SyncScope {
-        android_in_game_only: true,
+        android: true,
+        sync_states: false,
         ..SyncScope::default()
     };
     android.sync_ok(&cloud, &android_unit);

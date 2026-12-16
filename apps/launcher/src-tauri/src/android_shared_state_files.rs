@@ -1,7 +1,7 @@
-//! Desktop-compatible numbered slots. Never touch the automatic resume point.
+//! Desktop-compatible numbered slots and resume points.
 use ipc_protocol::{
-    state_slot_file, StateSidecar, MAX_STATE_SLOT, SIDECAR_FILE_EXT, STATE_FILE_EXT,
-    THUMBNAIL_FILE_EXT,
+    state_file, state_slot_file, StateSidecar, StateSlotId, MAX_STATE_SLOT, SIDECAR_FILE_EXT,
+    STATE_FILE_EXT, THUMBNAIL_FILE_EXT,
 };
 use std::{
     fs::{self, File},
@@ -11,23 +11,27 @@ use std::{
 const DAMAGED: &str = "This save state is damaged.";
 const DETAILS: &str = "This save state has no readable details.";
 
-pub fn write(dir: &Path, slot: u8, header: &StateSidecar, state: &[u8]) -> Result<(), String> {
+pub fn write(
+    dir: &Path,
+    slot: StateSlotId,
+    header: &StateSidecar,
+    state: &[u8],
+) -> Result<(), String> {
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let json = serde_json::to_vec_pretty(header).map_err(|e| e.to_string())?;
     for (ext, data) in [(SIDECAR_FILE_EXT, json.as_slice()), (STATE_FILE_EXT, state)] {
-        config_layers::write_atomically(&state_slot_file(dir, slot, ext), data)
+        config_layers::write_atomically(&state_file(dir, slot, ext), data)
             .map_err(|_| "Could not write the state file.")?;
     }
-    let _ = fs::remove_file(state_slot_file(dir, slot, THUMBNAIL_FILE_EXT));
+    let _ = fs::remove_file(state_file(dir, slot, THUMBNAIL_FILE_EXT));
     Ok(())
 }
-pub fn read(dir: &Path, slot: u8, max: usize) -> Result<(StateSidecar, Vec<u8>), String> {
-    let file =
-        File::open(state_slot_file(dir, slot, STATE_FILE_EXT)).map_err(|e| match e.kind() {
-            io::ErrorKind::NotFound => format!("Slot {slot} is empty."),
-            _ => "Could not open the state file.".into(),
-        })?;
-    let meta = File::open(state_slot_file(dir, slot, SIDECAR_FILE_EXT)).map_err(|_| DETAILS)?;
+pub fn read(dir: &Path, slot: StateSlotId, max: usize) -> Result<(StateSidecar, Vec<u8>), String> {
+    let file = File::open(state_file(dir, slot, STATE_FILE_EXT)).map_err(|e| match e.kind() {
+        io::ErrorKind::NotFound => format!("Slot {slot} is empty."),
+        _ => "Could not open the state file.".into(),
+    })?;
+    let meta = File::open(state_file(dir, slot, SIDECAR_FILE_EXT)).map_err(|_| DETAILS)?;
     let header: StateSidecar =
         serde_json::from_reader(io::BufReader::new(meta.take(4 * 1024 * 1024)))
             .map_err(|_| DETAILS)?;
@@ -53,7 +57,10 @@ pub fn occupied(dir: &Path) -> i32 {
 fn desktop_slots() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
-    assert_eq!(read(dir, 0, 3).unwrap_err(), "Slot 0 is empty.");
+    assert_eq!(
+        read(dir, StateSlotId::Numbered(0), 3).unwrap_err(),
+        "Slot 0 is empty."
+    );
     let body = b"abc";
     let header = StateSidecar {
         sram_crc32: Some(1),
@@ -63,19 +70,23 @@ fn desktop_slots() {
     };
     fs::write(dir.join("slot3.png"), body).unwrap();
     for slot in [0, 3] {
-        write(dir, slot, &header, body).unwrap()
+        write(dir, StateSlotId::Numbered(slot), &header, body).unwrap()
     }
     assert!(!dir.join("slot3.png").exists());
+    write(dir, StateSlotId::Auto, &header, body).unwrap();
+    assert!(dir.join("auto.state").is_file());
+    assert!(dir.join("auto.json").is_file());
+    assert_eq!(read(dir, StateSlotId::Auto, 3).unwrap().1, body);
     assert_eq!(occupied(dir), 9);
-    let (meta, state) = read(dir, 3, 3).unwrap();
+    let (meta, state) = read(dir, StateSlotId::Numbered(3), 3).unwrap();
     assert_eq!(meta.sram_crc32, Some(1));
     assert!(meta.build.is_none());
     assert_eq!(state, body);
-    assert_eq!(read(dir, 3, 2).unwrap_err(), DAMAGED);
+    assert_eq!(read(dir, StateSlotId::Numbered(3), 2).unwrap_err(), DAMAGED);
     for bad in ["abd", "ab"] {
         fs::write(dir.join("slot3.state"), bad).unwrap();
-        assert_eq!(read(dir, 3, 3).unwrap_err(), DAMAGED);
+        assert_eq!(read(dir, StateSlotId::Numbered(3), 3).unwrap_err(), DAMAGED);
     }
     fs::remove_file(dir.join("slot3.json")).unwrap();
-    assert_eq!(read(dir, 3, 3).unwrap_err(), DETAILS);
+    assert_eq!(read(dir, StateSlotId::Numbered(3), 3).unwrap_err(), DETAILS);
 }

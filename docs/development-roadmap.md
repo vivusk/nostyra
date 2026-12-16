@@ -4,7 +4,7 @@ Last updated: 2026-12-14
 
 | Milestone | Scope | Status |
 |-----------|-------|--------|
-| Android ARM64 beta | Local library and play for 12 cartridge systems plus PlayStation, touch and gamepad controls, local save states, RetroAchievements softcore, Google Drive sync for in-game saves on all supported systems | Implemented in development builds. See [Android build guide](deployment-guide.md#android-development-build). |
+| Android ARM64 beta | Local library and play for 12 cartridge systems plus PlayStation, touch and gamepad controls, local save states, RetroAchievements softcore, Google Drive sync for in-game saves on all supported systems and optional save state sync for SNES and Sega | Implemented in development builds. See [Android build guide](deployment-guide.md#android-development-build). |
 | M0 Runner spike | libretro host + Snes9x, wgpu video, SDL3 audio/input, save state, SRAM | Implemented (phases 01-06); exit criteria pending manual 3-OS test + CI |
 | M1 Library | Tauri launcher, scanner, hashing, No-Intro DAT, SQLite, grid, launch runner via IPC | Done on Windows (2026-10-18; macOS/Linux + CI run pending) → plans/261017-1831-m1-library-launcher (local) |
 | M2 Metadata & UI | libretro-thumbnails art cache, offline metadat metadata, Epic-style Home/Library/Detail | Implemented on Windows (2026-10-18; automated exit checks pass, manual perf/offline/visual checks pending) → plans/261018-0916-m2-metadata-and-ui (local) |

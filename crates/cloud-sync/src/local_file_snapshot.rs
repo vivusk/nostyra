@@ -75,7 +75,7 @@ pub fn snapshot_local_dir(
     let walker = walker.filter_entry(|entry| {
         entry.depth() == 0
             || !entry.file_type().is_dir()
-            || (!scope.android_in_game_only
+            || (!scope.android
                 && relative_path(dir, entry.path()).is_none_or(|rel| !is_excluded_dir(&rel)))
     });
     for entry in walker {
