@@ -27,7 +27,7 @@ object GameSession {
     @JvmStatic external fun nativeRewindCapture(): Boolean
     @JvmStatic external fun nativeRewindStep(): Int
     @JvmStatic external fun nativeFlush(): Boolean
-    @JvmStatic external fun nativeClose()
+    @JvmStatic external fun nativeClose(startedAt: Long = 0, durationS: Long = 0)
 }
 
 /** Used only by debug builds. The corresponding JNI entry is absent in release builds. */

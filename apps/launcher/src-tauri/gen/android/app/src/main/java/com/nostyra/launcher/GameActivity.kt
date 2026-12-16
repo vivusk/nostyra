@@ -211,6 +211,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private fun runGame(args: List<String>) {
         var audio: AudioTrack? = null
         var opened = false
+        var startedAt = 0L
+        var playNanos = 0L
         val presenter = GameFramePresenter()
         val frameClock = GameFrameClock()
         val displayAspect = profile.displayAspect
@@ -284,6 +286,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                     if (profile.kind == PadKind.PS1) analog.beforeFrame(buttons)
                     val frame = GameSession.nativeFrame(inputMask, video, normalAudio)
                     rewind.afterFrame(rate)
+                    if (startedAt == 0L) {
+                        startedAt = TimeUnit.MILLISECONDS.toSeconds(System.currentTimeMillis())
+                    }
                     renderedFrames++
                     frame
                 }
@@ -309,6 +314,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 val interval = if (rate == PlaybackSpeed.UNLIMITED) 0L else rate.frameIntervalNanos(GameSession.nativeFps())
                 val remaining = frameClock.waitNanos(started, System.nanoTime(), interval)
                 if (remaining > 0) TimeUnit.NANOSECONDS.sleep(remaining)
+                playNanos += System.nanoTime() - started
             }
         } catch (error: Exception) { showError(error.message ?: "Could not start game") }
         finally {
@@ -326,7 +332,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                     }
                 }
             }
-            GameSession.nativeClose()
+            GameSession.nativeClose(startedAt, TimeUnit.NANOSECONDS.toSeconds(playNanos))
             val activity = currentActivity
             owner = null
             activity?.runOnUiThread { activity.finish() }

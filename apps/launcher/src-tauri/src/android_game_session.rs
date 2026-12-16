@@ -10,7 +10,7 @@ mod rewind_jni;
 mod state_jni;
 use jni::{
     objects::{JClass, JString},
-    sys::{jboolean, jdouble, jint, jintArray, jshortArray, JNI_FALSE, JNI_TRUE},
+    sys::{jboolean, jdouble, jint, jintArray, jlong, jshortArray, JNI_FALSE, JNI_TRUE},
     JNIEnv,
 };
 use libretro_host::{
@@ -470,7 +470,12 @@ pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeFlush(
     }
 }
 #[no_mangle]
-pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeClose(_: JNIEnv, _: JClass) {
+pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeClose(
+    _: JNIEnv,
+    _: JClass,
+    started_at: jlong,
+    duration_s: jlong,
+) {
     let mut owner = SESSION_OWNER
         .lock()
         .unwrap_or_else(|error| error.into_inner());
@@ -482,5 +487,5 @@ pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeClose(_: JNIE
     });
     *owner = None;
     drop(owner);
-    crate::android_game_launch::finished();
+    crate::android_game_launch::finished(started_at, duration_s);
 }

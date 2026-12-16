@@ -193,11 +193,24 @@ pub fn start(app: &AppHandle, game_id: i64, resume: bool) -> CommandResult<()> {
     result
 }
 
-pub fn finished() {
+pub fn finished(started_at: i64, duration_s: i64) {
     let Some((app, game_id, staged)) = lock(active()).take() else {
         return;
     };
     let state = app.state::<AppState>();
+    // A launch that never ran a frame must not appear in play history.
+    if started_at > 0 {
+        let session = storage_db::NewPlaySession {
+            game_id,
+            started_at,
+            duration_s,
+            exit_code: None,
+            source_key: None,
+        };
+        if let Err(err) = storage_db::record_play_session(&state.db(), &session) {
+            tracing::warn!(game_id, %err, "cannot record Android play session");
+        }
+    }
     let mut slot = lock(&state.session);
     if slot.as_ref().is_some_and(|s| s.game_id == game_id) {
         *slot = None;
