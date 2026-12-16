@@ -1,16 +1,10 @@
 package com.nostyra.launcher
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.drawable.BitmapDrawable
 import android.util.AtomicFile
-import android.view.View
-import android.view.ViewGroup
-import android.widget.ArrayAdapter
-import android.widget.CheckedTextView
 import java.io.File
 
 internal class GameStates(private val preferences: SharedPreferences, private val gameKey: String) {
@@ -54,14 +48,18 @@ internal class GameStates(private val preferences: SharedPreferences, private va
         }
     }
 
-    private var dialog: AlertDialog? = null
-    private var dialogActivity: Activity? = null
+    private var sheet: MenuSheet? = null
+    private var sheetActivity: Activity? = null
+    private var afterClose: (() -> Unit)? = null
+    private var pickerSlots: List<SlotEntry> = emptyList()
+    private var pickerLabel: String? = null
     @Volatile private var range = 0..5
     @Volatile private var occupied = 0
     @Volatile var picking = false
         private set
     @Volatile var selected = 0
         private set
+    val selectedSaved: Boolean get() = occupied and (1 shl (selected - range.first)) != 0
 
     fun refresh() {
         directory = GameSession.nativeStateDirectory()?.let(::File)
@@ -90,50 +88,53 @@ internal class GameStates(private val preferences: SharedPreferences, private va
         "Could not $action state: ${error.message}"
     }
 
-    fun pick(activity: Activity, onSelected: (Int) -> Unit) {
-        if (dialog != null) return
+    /** Opens the slot picker; [onClose] runs once it closes, whether or not a slot was picked. */
+    fun pick(activity: Activity, label: String?, onClose: () -> Unit) {
+        if (sheet != null) return
         picking = true
-        dialogActivity = activity
-        val first = range.first
-        val slots = Array(range.count()) { index ->
-            val status = if (occupied and (1 shl index) != 0) "Saved" else "Empty"
-            "Slot ${index + first} · $status"
+        sheetActivity = activity
+        afterClose = onClose
+        pickerSlots = range.mapIndexed { index, slot ->
+            val saved = occupied and (1 shl index) != 0
+            SlotEntry(slot, saved, if (saved) thumbnail(slot)?.let { BitmapFactory.decodeFile(it.path) } else null)
         }
-        val previews = slots.indices.map { index ->
-            if (occupied and (1 shl index) == 0) null
-            else thumbnail(index + first)?.let { BitmapFactory.decodeFile(it.path) }
+        pickerLabel = label
+        val created = MenuSheet(activity) {
+            sheet = null
+            sheetActivity = null
+            pickerSlots = emptyList()
+            picking = false
+            afterClose?.invoke()
+            afterClose = null
         }
-        val adapter = object : ArrayAdapter<String>(activity, android.R.layout.select_dialog_singlechoice, slots) {
-            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val row = super.getView(position, convertView, parent) as CheckedTextView
-                val image = previews[position]?.let { BitmapDrawable(activity.resources, it) }
-                if (image != null) {
-                    val width = (72 * activity.resources.displayMetrics.density).toInt()
-                    image.setBounds(0, 0, width, (width * image.intrinsicHeight / image.intrinsicWidth).coerceAtMost(width))
-                }
-                row.compoundDrawablePadding = (12 * activity.resources.displayMetrics.density).toInt()
-                row.setCompoundDrawablesRelative(image, null, null, null)
-                return row
-            }
-        }
-        dialog = AlertDialog.Builder(activity)
-            .setTitle("Pick save state")
-            .setSingleChoiceItems(adapter, selected - first) { dialog, index ->
-                selected = index + first
-                preferences.edit().putInt(gameKey, selected).apply()
-                onSelected(selected)
-                dialog.dismiss()
-            }
-            .setNegativeButton("Cancel", null)
-            .setOnDismissListener {
-                dialog = null
-                dialogActivity = null
-                picking = false
-            }
-            .show()
+        sheet = created
+        renderPicker(animate = true)
+        created.show()
+    }
+
+    /** Rebuilds the picker, e.g. after rotation, keeping it open. */
+    fun relayoutPicker(activity: Activity) {
+        if (sheetActivity === activity) renderPicker(animate = false)
+    }
+
+    private fun renderPicker(animate: Boolean) {
+        val sheet = sheet ?: return
+        val panel = SlotPickerPanel(
+            MenuViews(sheet.context), pickerLabel, pickerSlots, selected,
+            select = { slot ->
+                selected = slot
+                preferences.edit().putInt(gameKey, slot).apply()
+                sheet.dismiss()
+            },
+            close = { sheet.dismiss() },
+        )
+        sheet.setContent(panel.build(), animate)
     }
 
     fun dismissPicker(activity: Activity) {
-        if (dialogActivity === activity) dialog?.dismiss()
+        if (sheetActivity !== activity) return
+        // The activity is going away: don't reopen anything on it.
+        afterClose = null
+        sheet?.dismiss()
     }
 }

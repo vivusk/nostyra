@@ -1,8 +1,5 @@
 package com.nostyra.launcher
 
-import android.app.Activity
-import android.app.AlertDialog
-
 internal enum class PlaybackSpeed(
     val label: String,
     private val multiplier: Double?,
@@ -53,10 +50,6 @@ internal class GameFrameClock {
 }
 
 internal class GameSpeed {
-    private var dialog: AlertDialog? = null
-    private var dialogActivity: Activity? = null
-    @Volatile var picking = false
-        private set
     @Volatile var current = PlaybackSpeed.NORMAL
         private set
     var base = PlaybackSpeed.NORMAL
@@ -66,7 +59,6 @@ internal class GameSpeed {
     private var holding = false
 
     val fastForward: Boolean get() = toggled || holding
-    val pickerIndex: Int get() = base.ordinal
 
     fun press() {
         holding = true
@@ -93,31 +85,5 @@ internal class GameSpeed {
 
     private fun updateCurrent() {
         current = if (fastForward) PlaybackSpeed.UNLIMITED else base
-    }
-
-    fun pick(activity: Activity, onSelected: () -> Unit) {
-        if (dialog != null) return
-        picking = true
-        dialogActivity = activity
-        val options = PlaybackSpeed.entries.filter { it != PlaybackSpeed.UNLIMITED }
-        val labels = options.map { it.label }.toTypedArray()
-        dialog = AlertDialog.Builder(activity)
-            .setTitle("Game speed")
-            .setSingleChoiceItems(labels, pickerIndex) { dialog, index ->
-                select(options[index])
-                onSelected()
-                dialog.dismiss()
-            }
-            .setNegativeButton("Cancel", null)
-            .setOnDismissListener {
-                dialog = null
-                dialogActivity = null
-                picking = false
-            }
-            .show()
-    }
-
-    fun dismissPicker(activity: Activity) {
-        if (dialogActivity === activity) dialog?.dismiss()
     }
 }

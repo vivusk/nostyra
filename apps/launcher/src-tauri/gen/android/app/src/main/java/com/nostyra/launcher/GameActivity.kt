@@ -121,6 +121,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             cancelHold()
         }
         screen.showFullscreen(window, wide)
+        sessionOwner.menu.relayout(this)
+        sessionOwner.states.relayoutPicker(this)
     }
 
     private fun handleFastForward(event: MotionEvent) {
@@ -180,16 +182,24 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         screen.cancelTouches()
         session.buttons.clearTouch()
         cancelHold()
-        session.menu.show(this, gameMenuItems(
-            slot = session.states.selected,
+        val states = session.states
+        session.menu.show(this, GameMenuState(
+            label = profile.label,
+            slot = states.selected,
+            slotSaved = states.selectedSaved,
+            speed = session.speed.base,
+            analog = if (profile.kind == PadKind.PS1) session.analog.enabled else null,
+        ), GameMenuActions(
             save = { queueState(Action.SAVE_STATE) },
             load = { queueState(Action.LOAD_STATE) },
-            pickSlot = { session.states.pick(this) {} },
-            pickSpeed = { session.speed.pick(this, ::showSpeed) },
+            // The picker returns to the menu when it closes.
+            pickSlot = { states.pick(this, profile.label) { openMenu() } },
+            selectSpeed = { speed ->
+                session.speed.select(speed)
+                showSpeed()
+            },
+            toggleAnalog = ::toggleAnalog,
             exit = { session.commands.offer(Command(Action.EXIT)) },
-            analog = if (profile.kind == PadKind.PS1) GameMenuItem(
-                if (session.analog.enabled) "Analog pad: On" else "Analog pad: Off", ::toggleAnalog,
-            ) else null,
         ))
     }
 
@@ -244,7 +254,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                         }
                     }
                 }
-                if (!visible || !surfaceReady || saveBlocked || menu.open || states.picking || speed.picking) {
+                if (!visible || !surfaceReady || saveBlocked || menu.open || states.picking) {
                     frameClock.reset()
                     presenter.discard()
                     GameSession.nativeAchievementIdle()
@@ -367,7 +377,6 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     override fun onDestroy() {
         sessionOwner.menu.dismiss(this)
         sessionOwner.states.dismissPicker(this)
-        sessionOwner.speed.dismissPicker(this)
         (getSystemService(Context.INPUT_SERVICE) as InputManager).unregisterInputDeviceListener(inputListener)
         if (currentActivity === this) currentActivity = null
         super.onDestroy()

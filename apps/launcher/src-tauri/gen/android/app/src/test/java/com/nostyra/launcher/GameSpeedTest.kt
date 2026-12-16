@@ -34,10 +34,10 @@ class GameSpeedTest {
         assertTrue(speed.toggled)
     }
 
-    @Test fun pickerHighlightsBaseAndSelectingClearsTheToggle() {
+    @Test fun fastForwardKeepsBaseAndSelectingClearsTheToggle() {
         speed.select(PlaybackSpeed.FIVE)
         gesture(50, PlaybackSpeed.UNLIMITED)
-        assertEquals(PlaybackSpeed.FIVE.ordinal, speed.pickerIndex)
+        assertEquals(PlaybackSpeed.FIVE, speed.base)
         speed.select(PlaybackSpeed.DOUBLE)
         assertFalse(speed.toggled)
         assertEquals(PlaybackSpeed.DOUBLE, speed.current)
