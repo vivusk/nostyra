@@ -36,7 +36,7 @@ export function DetailTabs({ value, onChange }: DetailTabsProps) {
   };
 
   return (
-    <div role="tablist" aria-label="Game sections" onKeyDown={onKeyDown} className="flex flex-wrap gap-8 border-b border-[#22222A] px-10 phone:launcher-scroll-row phone:gap-1 phone:px-4">
+    <div role="tablist" aria-label="Game sections" onKeyDown={onKeyDown} className="flex flex-wrap gap-8 border-b border-[#22222A] px-10 phone:launcher-scroll-row phone:gap-f5 phone:px-f21">
       {DETAIL_TABS.map((tab, index) => {
         const active = tab === value;
         return (

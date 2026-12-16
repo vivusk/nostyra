@@ -31,4 +31,28 @@
 
   --radius-control: 10px;
   --radius-card: 12px;
+
+  /* Phone (Android) rhythm built on the golden ratio φ ≈ 1.618.
+     Spacing follows Fibonacci, so each step is ≈ the previous × φ: gap-f8, px-f21…
+     Use f5/f8 inside a control, f13 between related items, f21 between groups,
+     f34 between page sections. */
+  --spacing-f3: 3px;
+  --spacing-f5: 5px;
+  --spacing-f8: 8px;
+  --spacing-f13: 13px;
+  --spacing-f21: 21px;
+  --spacing-f34: 34px;
+  --spacing-f55: 55px;
+
+  /* Type steps by √φ from the 13 px phone body: 11 · 13 · 16 · 21 · 26. */
+  --text-phi-xs: 11px;
+  --text-phi-xs--line-height: 1.272;
+  --text-phi-sm: 13px;
+  --text-phi-sm--line-height: 1.272;
+  --text-phi-md: 16px;
+  --text-phi-md--line-height: 1.272;
+  --text-phi-lg: 21px;
+  --text-phi-lg--line-height: 1.236;
+  --text-phi-xl: 26px;
+  --text-phi-xl--line-height: 1.236;
 }

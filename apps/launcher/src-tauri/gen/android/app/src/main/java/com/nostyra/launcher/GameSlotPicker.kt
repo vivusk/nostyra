@@ -39,15 +39,15 @@ internal class SlotPickerPanel(
                 val cell = cell(entry)
                 if (entry.slot == selected || focus == null) focus = cell
                 row.addView(cell, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (index > 0) leftMargin = dp(10)
+                    if (index > 0) leftMargin = dp(Phi.MD)
                 })
             }
             // Keep cells the same width on a short last row.
             repeat(columns - entries.size) {
-                row.addView(View(context), LinearLayout.LayoutParams(0, 0, 1f).apply { leftMargin = dp(10) })
+                row.addView(View(context), LinearLayout.LayoutParams(0, 0, 1f).apply { leftMargin = dp(Phi.MD) })
             }
             card.addView(row, views.fullWidth(LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = if (rowIndex == 0) dp(18) else dp(10)
+                topMargin = if (rowIndex == 0) dp(Phi.LG) else dp(Phi.MD)
             })
         }
         return views.content(card, focus ?: card, close)
@@ -60,11 +60,11 @@ internal class SlotPickerPanel(
             orientation = if (views.wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             gravity = if (views.wide) Gravity.CENTER_VERTICAL else Gravity.NO_GRAVITY
             background = views.surface(
-                if (current) blendFill() else PadStyle.CONTROL, dp(16),
+                if (current) blendFill() else PadStyle.CONTROL, dp(Phi.MD),
                 stroke = if (current) accent else null,
                 focusStroke = if (current) PadStyle.TEXT else accent,
             )
-            setPadding(dp(8), dp(8), dp(8), dp(8))
+            setPadding(dp(Phi.SM), dp(Phi.SM), dp(Phi.SM), dp(Phi.SM))
             isFocusable = true
             isClickable = true
             contentDescription = "Slot ${entry.slot}, ${if (entry.saved) "saved" else "empty"}" +
@@ -74,29 +74,29 @@ internal class SlotPickerPanel(
             val preview = preview(entry, current)
             val caption = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(views.text("Slot ${entry.slot}", 14f, PadStyle.TEXT, bold = true))
+                addView(views.text("Slot ${entry.slot}", 13f, PadStyle.TEXT, bold = true))
                 addView(views.text(
                     if (entry.saved) "Saved" else "Empty", 12f, if (entry.saved) PadStyle.SOFT_TEXT else PadStyle.ARROW,
-                ).apply { setPadding(0, dp(3), 0, 0) })
+                ).apply { setPadding(0, dp(Phi.XXS), 0, 0) })
             }
             if (views.wide) {
-                addView(preview, LinearLayout.LayoutParams(dp(88), LinearLayout.LayoutParams.WRAP_CONTENT))
+                addView(preview, LinearLayout.LayoutParams(dp(Phi.TILE), LinearLayout.LayoutParams.WRAP_CONTENT))
                 addView(caption, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    leftMargin = dp(10)
+                    leftMargin = dp(Phi.MD)
                 })
             } else {
                 addView(preview, views.fullWidth(LinearLayout.LayoutParams.WRAP_CONTENT))
                 addView(caption, views.fullWidth(LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = dp(8)
-                    leftMargin = dp(4)
-                    bottomMargin = dp(2)
+                    topMargin = dp(Phi.SM)
+                    leftMargin = dp(Phi.XS)
+                    bottomMargin = dp(Phi.XXS)
                 })
             }
         }
     }
 
     private fun preview(entry: SlotEntry, current: Boolean) = AspectFrame(context, 3f / 4f).apply {
-        val radius = dp(10)
+        val radius = dp(Phi.SM)
         if (entry.preview != null) {
             background = views.rounded(Color.BLACK, radius)
             clipToOutline = true
@@ -122,7 +122,7 @@ internal class SlotPickerPanel(
                 setPadding(dp(6), dp(3), dp(6), dp(3))
             }, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START,
-            ).apply { setMargins(dp(6), dp(6), 0, 0) })
+            ).apply { setMargins(dp(Phi.XS), dp(Phi.XS), 0, 0) })
         }
     }
 

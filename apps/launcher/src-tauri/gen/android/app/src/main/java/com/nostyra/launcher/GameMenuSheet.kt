@@ -29,6 +29,24 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import kotlin.math.roundToInt
 
+/**
+ * Golden-ratio rhythm shared with the launcher's phone layout (design-tokens.css): Fibonacci
+ * steps, each ≈ the previous × φ. XS/SM inside a control, MD between related items, LG
+ * between groups. CONTROL is the height of every full-width row, TILE of the save/load tiles.
+ */
+internal object Phi {
+    const val XXS = 3
+    const val XS = 5
+    const val SM = 8
+    const val MD = 13
+    const val LG = 21
+    const val XL = 34
+    const val XXL = 55
+    const val CONTROL = 55
+    const val TILE = 89
+    const val GOLDEN = 1.618f
+}
+
 internal object MenuStyle {
     const val SCRIM = 0xc7080910.toInt()
     const val CARD = 0xff14161f.toInt()
@@ -111,17 +129,17 @@ internal class MenuViews(val context: Context) {
     /** Width of the card: one column in portrait, a wider two-column card in landscape. */
     fun cardWidth(): Int {
         val screen = context.resources.displayMetrics.widthPixels
-        return if (wide) minOf(screen - dp(128), dp(680)) else minOf(screen - dp(32), dp(400))
+        return if (wide) minOf(screen - dp(Phi.XXL * 2), dp(680)) else minOf(screen - dp(Phi.LG * 2), dp(400))
     }
 
     fun card(vertical: Boolean) = LinearLayout(context).apply {
         orientation = if (vertical) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
         background = GradientDrawable().apply {
             setColor(MenuStyle.CARD)
-            cornerRadius = dp(24).toFloat()
+            cornerRadius = dp(Phi.LG).toFloat()
             setStroke(dp(1), PadStyle.BORDER)
         }
-        setPadding(dp(20), dp(20), dp(20), dp(20))
+        setPadding(dp(Phi.LG), dp(Phi.LG), dp(Phi.LG), dp(Phi.LG))
         elevation = dp(24).toFloat()
         // Swallow taps so they don't reach the backdrop.
         isClickable = true
@@ -132,7 +150,7 @@ internal class MenuViews(val context: Context) {
         val root = FrameLayout(context).apply {
             setBackgroundColor(MenuStyle.SCRIM)
             fitsSystemWindows = true
-            setPadding(dp(16), dp(16), dp(16), dp(16))
+            setPadding(dp(Phi.LG), dp(Phi.LG), dp(Phi.LG), dp(Phi.LG))
             setOnClickListener { outside() }
             val scroll = ScrollView(context).apply {
                 isVerticalScrollBarEnabled = false
@@ -165,8 +183,8 @@ internal class MenuViews(val context: Context) {
     fun title(eyebrow: String, heading: String, detail: String?) = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         addView(text(eyebrow, 11f, accent, bold = true).apply { letterSpacing = .18f })
-        addView(text(heading, 26f, PadStyle.TEXT, bold = true).apply { setPadding(0, dp(2), 0, 0) })
-        detail?.let { addView(text(it, 13f, PadStyle.SOFT_TEXT).apply { setPadding(0, dp(4), 0, 0) }) }
+        addView(text(heading, 26f, PadStyle.TEXT, bold = true).apply { setPadding(0, dp(Phi.XXS), 0, 0) })
+        detail?.let { addView(text(it, 13f, PadStyle.SOFT_TEXT).apply { setPadding(0, dp(Phi.XS), 0, 0) }) }
     }
 
     /** A title on the left and a close button pinned to the top right. */

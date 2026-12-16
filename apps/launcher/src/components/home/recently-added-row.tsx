@@ -16,13 +16,13 @@ function addedMeta(game: Game): string {
 /** Up to 6 newest games: 3:4 cover tile (letterboxed art) + title + year/genre. */
 export function RecentlyAddedRow({ games, onOpen }: RecentlyAddedRowProps) {
   return (
-    <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-5 phone:grid-cols-[repeat(auto-fill,minmax(92px,1fr))] phone:gap-2.5">
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-5 phone:grid-cols-[repeat(auto-fill,minmax(92px,1fr))] phone:gap-x-f13 phone:gap-y-f21">
       {games.map((game) => (
         <button
           key={game.id}
           type="button"
           onClick={() => onOpen(game)}
-          className="flex cursor-pointer flex-col gap-2.5 border-0 bg-transparent p-0 text-left font-body text-text transition-transform hover:-translate-y-[3px] phone:min-w-0 phone:gap-1"
+          className="flex cursor-pointer flex-col gap-2.5 border-0 bg-transparent p-0 text-left font-body text-text transition-transform hover:-translate-y-[3px] phone:min-w-0 phone:gap-f5"
         >
           <CoverImage
             src={assetUrl(game.coverPath, game.coverCheckedAt)}

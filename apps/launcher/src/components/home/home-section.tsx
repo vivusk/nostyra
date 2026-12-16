@@ -10,7 +10,7 @@ interface HomeSectionProps {
 /** Home row: 22 px Sora heading, "See all" link-button on the right. */
 export function HomeSection({ id, title, onSeeAll, children }: HomeSectionProps) {
   return (
-    <section aria-labelledby={id} className="flex flex-col gap-4 phone:gap-2">
+    <section aria-labelledby={id} className="flex flex-col gap-4 phone:gap-f8 phone:pt-f13">
       <div className="flex items-baseline gap-3 phone:items-center">
         <h2 id={id} className="m-0 font-display text-[22px] font-semibold phone:text-base">
           {title}

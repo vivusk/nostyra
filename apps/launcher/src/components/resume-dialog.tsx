@@ -55,10 +55,10 @@ export function ResumeDialog({ gameId, info, onContinue, onStartFresh, onClose }
       ref={dialogRef}
       onClose={onClose}
       aria-labelledby="resume-dialog-title"
-      className="m-auto w-[min(480px,calc(100vw-32px))] rounded-[14px] border border-border-strong bg-surface p-0 text-text backdrop:bg-black/60"
+      className="m-auto w-[min(480px,calc(100vw-32px))] phone:w-[min(480px,calc(100vw-42px))] rounded-[14px] border border-border-strong bg-surface p-0 text-text backdrop:bg-black/60"
     >
-      <div className="flex flex-col gap-4 p-4 sm:p-7">
-        <h2 id="resume-dialog-title" className="m-0 font-display text-[22px] font-semibold">
+      <div className="flex flex-col gap-4 p-4 sm:p-7 phone:gap-f13 phone:p-f21">
+        <h2 id="resume-dialog-title" className="m-0 font-display text-[22px] font-semibold phone:text-phi-lg">
           Continue {game?.title ?? "this game"}?
         </h2>
         <div className="flex aspect-[8/7] items-center justify-center overflow-hidden rounded-card bg-black">
@@ -76,7 +76,7 @@ export function ResumeDialog({ gameId, info, onContinue, onStartFresh, onClose }
             ))}
           </ul>
         )}
-        <div className="grid grid-cols-2 items-center gap-2 sm:flex sm:justify-end sm:gap-3">
+        <div className="grid grid-cols-2 items-center gap-2 sm:flex sm:justify-end sm:gap-3 phone:gap-f8">
           <button
             ref={freshRef}
             type="button"

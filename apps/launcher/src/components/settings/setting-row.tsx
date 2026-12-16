@@ -15,7 +15,7 @@ interface SettingRowProps {
 /** Label (+ "Overridden" badge, one-line help) on the left, control on the right. */
 export function SettingRow({ controlId, label, help, overridden, className = "", children }: SettingRowProps) {
   return (
-    <div className={`flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-border py-3.5 first:border-t-0 first:pt-0 phone:gap-x-3 phone:py-2 ${className}`}>
+    <div className={`flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-border py-3.5 first:border-t-0 first:pt-0 phone:gap-x-f13 phone:py-f13 ${className}`}>
       <div className="flex min-w-48 flex-1 flex-col gap-0.5 phone:min-w-28">
         <span className="flex items-center gap-2">
           <label id={`${controlId}-label`} htmlFor={controlId} className="text-sm font-semibold text-text">

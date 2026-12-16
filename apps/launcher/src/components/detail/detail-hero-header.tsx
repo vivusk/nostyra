@@ -35,7 +35,7 @@ export function DetailHeroHeader({ game, backLabel, onBack, sessionGameId, onPla
   const { data: resume } = useResumeInfo(game.id);
 
   return (
-    <header className="relative h-[460px] overflow-hidden phone:flex phone:h-auto phone:min-h-[225px] phone:flex-col phone:justify-end phone:pt-14" style={{ backgroundColor: tileColor(game.title) }}>
+    <header className="relative h-[460px] overflow-hidden phone:flex phone:h-auto phone:min-h-[225px] phone:flex-col phone:justify-end phone:pt-f55" style={{ backgroundColor: tileColor(game.title) }}>
       {snap ? (
         <img src={snap} alt="" aria-hidden="true" className="absolute inset-0 size-full scale-110 object-cover [filter:blur(18px)_brightness(.55)]" />
       ) : (
@@ -49,25 +49,25 @@ export function DetailHeroHeader({ game, backLabel, onBack, sessionGameId, onPla
       <button
         type="button"
         onClick={onBack}
-        className="absolute top-6 left-10 inline-flex phone:top-2 phone:left-4 phone:text-xs h-11 cursor-pointer items-center gap-2 rounded-[22px] border-0 bg-[rgba(10,10,16,0.6)] px-4 font-body font-semibold text-text"
+        className="absolute top-6 left-10 inline-flex phone:top-f8 phone:left-f21 phone:text-xs h-11 cursor-pointer items-center gap-2 rounded-[22px] border-0 bg-[rgba(10,10,16,0.6)] px-4 font-body font-semibold text-text"
       >
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
           <path d="M15 18l-6-6 6-6" />
         </svg>
         {backLabel}
       </button>
-      <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-end gap-7 bg-[rgba(10,10,16,0.78)] px-10 py-9 phone:relative phone:items-center phone:gap-3 phone:px-4 phone:py-3">
+      <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-end gap-7 bg-[rgba(10,10,16,0.78)] px-10 py-9 phone:relative phone:items-center phone:gap-f13 phone:px-f21 phone:py-f13">
         <CoverImage
           src={assetUrl(game.coverPath, game.coverCheckedAt)}
           title={game.title}
-          className="-mt-[90px] aspect-[3/4] w-[150px] rounded-card border border-white/10 phone:mt-0 phone:w-20 phone:shrink-0"
+          className="-mt-[90px] aspect-[3/4] w-[150px] rounded-card border border-white/10 phone:mt-0 phone:w-[89px] phone:shrink-0"
         />
-        <div className="flex min-w-0 flex-[1_1_360px] flex-col gap-3 phone:flex-1 phone:gap-1.5">
+        <div className="flex min-w-0 flex-[1_1_360px] flex-col gap-3 phone:flex-1 phone:gap-f5">
           <DetailBadges game={game} />
-          <h1 className="m-0 line-clamp-2 font-display text-[52px] leading-tight phone:text-[22px] font-bold tracking-[-0.02em]">{game.title}</h1>
+          <h1 className="m-0 line-clamp-2 font-display text-[52px] leading-tight phone:text-phi-lg font-bold tracking-[-0.02em]">{game.title}</h1>
           {metaLine && <span className="text-text-soft phone:text-xs">{metaLine}</span>}
         </div>
-        <div className="flex flex-wrap items-center gap-3 phone:basis-full phone:gap-2">
+        <div className="flex flex-wrap items-center gap-3 phone:basis-full phone:gap-f8">
           <button
             type="button"
             onClick={onPlay}

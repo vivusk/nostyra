@@ -8,7 +8,7 @@ import type { GameCardMenuRequest } from "./game-card-menu";
 
 /** Text height includes two title lines, metadata and their gaps below the cover. */
 const DESKTOP_GRID = { minCard: 170, columnGap: 22, rowGap: 28, textHeight: 72 };
-const PHONE_GRID = { minCard: 92, columnGap: 10, rowGap: 12, textHeight: 56 };
+const PHONE_GRID = { minCard: 92, columnGap: 13, rowGap: 21, textHeight: 56 };
 
 interface VirtualGameGridProps {
   games: Game[];

@@ -43,7 +43,7 @@ export function LibrarySystemFilter({ value, onChange }: LibrarySystemFilterProp
     );
   }
   return (
-    <div role="group" aria-label="Systems" className="flex flex-wrap gap-2.5 phone:launcher-scroll-row phone:basis-full phone:gap-1.5 phone:p-0.5">
+    <div role="group" aria-label="Systems" className="flex flex-wrap gap-2.5 phone:launcher-scroll-row phone:basis-full phone:gap-f8 phone:p-0.5">
       {options.map((option) => {
         const active = option.id === value;
         return (
@@ -52,7 +52,7 @@ export function LibrarySystemFilter({ value, onChange }: LibrarySystemFilterProp
             type="button"
             aria-pressed={active}
             onClick={() => onChange(option.id)}
-            className={`h-10 cursor-pointer rounded-[20px] border px-4 font-body text-sm font-bold phone:shrink-0 phone:px-2.5 phone:text-xs ${
+            className={`h-10 cursor-pointer rounded-[20px] border px-4 font-body text-sm font-bold phone:shrink-0 phone:px-f13 phone:text-xs ${
               active
                 ? "border-accent bg-accent text-app-bg"
                 : "border-border-strong bg-transparent text-text-soft hover:border-[#4A4A55] hover:text-white"

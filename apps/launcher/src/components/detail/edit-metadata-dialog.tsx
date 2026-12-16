@@ -63,7 +63,7 @@ export function EditMetadataDialog({ game, onClose }: EditMetadataDialogProps) {
           e.preventDefault();
           save();
         }}
-        className="flex flex-col gap-4 p-7 phone:gap-3 phone:p-4"
+        className="flex flex-col gap-4 p-7 phone:gap-f13 phone:p-f21"
       >
         <h2 id="edit-metadata-title" className="m-0 font-display text-[22px] font-semibold">
           Edit metadata

@@ -6,7 +6,7 @@ import { relativeTimeInSentence } from "../../lib/relative-time";
 import { useNavigation } from "../../navigation/navigation-context";
 import { AchievementRow } from "./achievement-row";
 
-const CARD = "flex max-w-[720px] flex-col gap-4 rounded-[14px] border border-border bg-surface p-7 phone:gap-3 phone:p-4";
+const CARD = "flex max-w-[720px] flex-col gap-4 rounded-[14px] border border-border bg-surface p-7 phone:gap-f13 phone:p-f21";
 
 /** Detail → Achievements: the runner's last snapshot for this game (header + rows,
  *  unlocked first), or why there is none. Refreshed by `achievements-changed` and at

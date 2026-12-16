@@ -62,7 +62,7 @@ export function DetailInfoPanel({ game, onEdit, onRemoved }: DetailInfoPanelProp
       <Row label="CRC32">
         <span className="font-mono">{game.crc32}</span>
       </Row>
-      <div className="flex flex-wrap gap-2.5 pt-[18px] phone:gap-2 phone:pt-3 phone:[&>button]:grow phone:[&>button]:px-3">
+      <div className="flex flex-wrap gap-2.5 pt-[18px] phone:gap-f8 phone:pt-f21 phone:[&>button]:grow phone:[&>button]:px-3">
         <button type="button" onClick={onEdit} className={BUTTON}>
           Edit metadata
         </button>

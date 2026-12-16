@@ -25,16 +25,16 @@ export function SettingsPage() {
   useEffect(() => writeLastSettingsCategory(active), [active]);
 
   return (
-    <div className="@container flex flex-col gap-6 phone:gap-3">
+    <div className="@container flex flex-col gap-6 phone:gap-f21">
       <PageHeader title="Settings" />
-      <div className="flex flex-col gap-6 phone:gap-3 @3xl:flex-row @3xl:items-start">
+      <div className="flex flex-col gap-6 phone:gap-f13 @3xl:flex-row @3xl:items-start">
         <SettingsCategoryNav
           categories={categories}
           active={active}
           // A new route makes ShellLayout scroll back to the top.
           onSelect={(id) => navigate({ page: "settings", category: id })}
         />
-        <div className="flex min-w-0 max-w-3xl flex-1 flex-col gap-6 phone:gap-3">
+        <div className="flex min-w-0 max-w-3xl flex-1 flex-col gap-6 phone:gap-f13">
           {sections.map((id) => {
             const { title, Component } = SETTINGS_SECTIONS[id];
             return (

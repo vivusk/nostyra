@@ -130,62 +130,70 @@ private class GameMenuPanel(
             val left = column().apply {
                 addView(speedSection())
                 addView(View(context), LinearLayout.LayoutParams(0, 0, 1f))
-                addView(resume, views.fullWidth(dp(52)).apply { topMargin = dp(16) })
-                addView(exitButton(), views.fullWidth(dp(48)).apply { topMargin = dp(10) })
+                addView(resume, views.fullWidth(dp(Phi.CONTROL)).apply { topMargin = dp(Phi.MD) })
+                addView(exitButton(), views.fullWidth(dp(Phi.CONTROL)).apply { topMargin = dp(Phi.MD) })
             }
-            val right = column().apply { addOptions(this) }
+            val right = column().apply { addOptions(this, stretch = true) }
+            // Both columns take the taller one's height, so their last rows line up at the bottom.
             val columns = LinearLayout(context).apply {
+                // Golden split: the options column is φ times the speed/resume column.
                 addView(left, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
-                addView(right, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.2f).apply {
-                    leftMargin = dp(20)
+                addView(right, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, Phi.GOLDEN).apply {
+                    leftMargin = dp(Phi.LG)
                 })
             }
-            card.addView(columns, views.fullWidth(LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16) })
+            card.addView(columns, views.fullWidth(LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(Phi.MD) })
         } else {
-            card.addView(resume, views.fullWidth(dp(52)).apply { topMargin = dp(20) })
-            addOptions(card, top = dp(12))
+            card.addView(resume, views.fullWidth(dp(Phi.CONTROL)).apply { topMargin = dp(Phi.LG) })
+            addOptions(card, top = dp(Phi.MD))
             card.addView(speedSection(), views.fullWidth(LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(16)
+                topMargin = dp(Phi.LG)
             })
             card.addView(View(context).apply { setBackgroundColor(PadStyle.BORDER) }, views.fullWidth(dp(1)).apply {
-                topMargin = dp(16)
+                topMargin = dp(Phi.LG)
             })
-            card.addView(exitButton(), views.fullWidth(dp(48)).apply { topMargin = dp(16) })
+            card.addView(exitButton(), views.fullWidth(dp(Phi.CONTROL)).apply { topMargin = dp(Phi.LG) })
         }
         return views.content(card, resume, actions.resume)
     }
 
-    /** Save and load tiles, the slot row and, for analog pads, the analog switch. */
-    private fun addOptions(parent: LinearLayout, top: Int = 0) {
+    /** Save and load tiles, the slot row and, for analog pads, the analog switch. With `stretch` the
+     *  tiles grow to fill the column, so in landscape they line up with Resume and the rows with Exit. */
+    private fun addOptions(parent: LinearLayout, top: Int = 0, stretch: Boolean = false) {
         val tiles = LinearLayout(context).apply {
+            minimumHeight = dp(Phi.TILE)
             addView(tile("Save state", R.drawable.ic_game_save, enabled = true, actions.save),
-                LinearLayout.LayoutParams(0, dp(84), 1f))
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
             addView(tile("Load state", R.drawable.ic_game_load, enabled = state.slotSaved, actions.load),
-                LinearLayout.LayoutParams(0, dp(84), 1f).apply { leftMargin = dp(10) })
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { leftMargin = dp(Phi.MD) })
         }
-        parent.addView(tiles, views.fullWidth(LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = top })
-        parent.addView(slotRow(), views.fullWidth(dp(52)).apply { topMargin = dp(10) })
+        parent.addView(tiles, if (stretch) {
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = top }
+        } else {
+            views.fullWidth(dp(Phi.TILE)).apply { topMargin = top }
+        })
+        parent.addView(slotRow(), views.fullWidth(dp(Phi.CONTROL)).apply { topMargin = dp(Phi.MD) })
         state.analog?.let { on ->
-            parent.addView(analogRow(on), views.fullWidth(dp(52)).apply { topMargin = dp(10) })
+            parent.addView(analogRow(on), views.fullWidth(dp(Phi.CONTROL)).apply { topMargin = dp(Phi.MD) })
         }
     }
 
     private fun primaryButton() = views.row(
-        views.surface(accent, dp(16), pressed = blend(accent, Color.BLACK, .18f), focusStroke = PadStyle.TEXT),
+        views.surface(accent, dp(Phi.MD), pressed = blend(accent, Color.BLACK, .18f), focusStroke = PadStyle.TEXT),
     ).apply {
         gravity = Gravity.CENTER
         addView(views.icon(R.drawable.ic_game_play, MenuStyle.ON_ACCENT, 20))
-        addView(views.text("Resume", 16f, MenuStyle.ON_ACCENT, bold = true).apply { setPadding(dp(10), 0, 0, 0) })
+        addView(views.text("Resume", 16f, MenuStyle.ON_ACCENT, bold = true).apply { setPadding(dp(Phi.SM), 0, 0, 0) })
         contentDescription = "Resume game"
         setOnClickListener { actions.resume() }
     }
 
     private fun exitButton() = views.row(
-        views.surface(MenuStyle.DANGER_FILL, dp(14), pressed = 0x33ff7a85, focusStroke = MenuStyle.DANGER),
+        views.surface(MenuStyle.DANGER_FILL, dp(Phi.MD), pressed = 0x33ff7a85, focusStroke = MenuStyle.DANGER),
     ).apply {
         gravity = Gravity.CENTER
         addView(views.icon(R.drawable.ic_game_exit, MenuStyle.DANGER, 20))
-        addView(views.text("Exit game", 15f, MenuStyle.DANGER, bold = true).apply { setPadding(dp(10), 0, 0, 0) })
+        addView(views.text("Exit game", 16f, MenuStyle.DANGER, bold = true).apply { setPadding(dp(Phi.SM), 0, 0, 0) })
         setOnClickListener { actions.exit() }
     }
 
@@ -194,26 +202,26 @@ private class GameMenuPanel(
             id = views.newId()
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            background = views.surface(PadStyle.CONTROL, dp(16))
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = views.surface(PadStyle.CONTROL, dp(Phi.MD))
+            setPadding(dp(Phi.MD), dp(Phi.MD), dp(Phi.MD), dp(Phi.MD))
             isFocusable = enabled
             isEnabled = enabled
             alpha = if (enabled) 1f else MenuStyle.DISABLED_ALPHA
             addView(views.icon(iconId, accent, 22))
-            addView(views.text(title, 14f, PadStyle.TEXT, bold = true).apply { setPadding(0, dp(8), 0, 0) })
+            addView(views.text(title, 13f, PadStyle.TEXT, bold = true).apply { setPadding(0, dp(Phi.SM), 0, dp(Phi.XXS)) })
             addView(views.text(
                 if (enabled) "Slot ${state.slot}" else "Slot ${state.slot} is empty", 12f, PadStyle.SOFT_TEXT,
             ))
             setOnClickListener { click() }
         }
 
-    private fun slotRow() = views.row(views.surface(PadStyle.CONTROL, dp(14))).apply {
-        setPadding(dp(14), 0, dp(14), 0)
+    private fun slotRow() = views.row(views.surface(PadStyle.CONTROL, dp(Phi.MD))).apply {
+        setPadding(dp(Phi.MD), 0, dp(Phi.MD), 0)
         addView(views.icon(R.drawable.ic_game_slot, PadStyle.ICON, 20))
-        addView(views.text("Save slot", 14f, PadStyle.TEXT, bold = true).apply { setPadding(dp(12), 0, 0, 0) },
+        addView(views.text("Save slot", 13f, PadStyle.TEXT, bold = true).apply { setPadding(dp(Phi.MD), 0, 0, 0) },
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        addView(views.text("Slot ${state.slot}", 14f, PadStyle.SOFT_TEXT))
-        addView(views.text("›", 20f, PadStyle.ARROW).apply { setPadding(dp(10), 0, 0, dp(2)) })
+        addView(views.text("Slot ${state.slot}", 13f, PadStyle.SOFT_TEXT))
+        addView(views.text("›", 21f, PadStyle.ARROW).apply { setPadding(dp(Phi.SM), 0, 0, dp(Phi.XXS)) })
         contentDescription = "Save slot ${state.slot}, change"
         setOnClickListener { actions.pickSlot() }
     }
@@ -224,25 +232,26 @@ private class GameMenuPanel(
             gravity = Gravity.CENTER_VERTICAL
             addView(views.icon(R.drawable.ic_game_fast_forward, PadStyle.ICON, 18))
             addView(views.text("Game speed", 13f, PadStyle.SOFT_TEXT, bold = true).apply {
-                setPadding(dp(8), 0, 0, 0)
+                setPadding(dp(Phi.SM), 0, 0, 0)
                 letterSpacing = .04f
             })
         })
         val segments = LinearLayout(context).apply {
-            background = views.rounded(PadStyle.CHIP, dp(14), PadStyle.BORDER, strokeWidth = 1)
-            setPadding(dp(4), dp(4), dp(4), dp(4))
+            background = views.rounded(PadStyle.CHIP, dp(Phi.MD), PadStyle.BORDER, strokeWidth = 1)
+            setPadding(dp(Phi.XS), dp(Phi.XS), dp(Phi.XS), dp(Phi.XS))
             PlaybackSpeed.entries.filter { it != PlaybackSpeed.UNLIMITED }.forEach { speed ->
-                addView(segment(speed, speed == state.speed), LinearLayout.LayoutParams(0, dp(40), 1f))
+                addView(segment(speed, speed == state.speed), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
             }
         }
-        addView(segments, views.fullWidth(LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+        // Same height as the rows around it.
+        addView(segments, views.fullWidth(dp(Phi.CONTROL)).apply { topMargin = dp(Phi.SM) })
     }
 
     private fun segment(speed: PlaybackSpeed, selected: Boolean) =
-        views.text(speed.label, 14f, if (selected) MenuStyle.ON_ACCENT else PadStyle.SOFT_TEXT, bold = true).apply {
+        views.text(speed.label, 13f, if (selected) MenuStyle.ON_ACCENT else PadStyle.SOFT_TEXT, bold = true).apply {
             id = views.newId()
             gravity = Gravity.CENTER
-            background = views.surface(if (selected) accent else Color.TRANSPARENT, dp(10),
+            background = views.surface(if (selected) accent else Color.TRANSPARENT, dp(Phi.SM),
                 pressed = if (selected) accent else PadStyle.PRESSED)
             isFocusable = true
             isClickable = true
@@ -251,11 +260,11 @@ private class GameMenuPanel(
             setOnClickListener { if (!selected) actions.selectSpeed(speed) }
         }
 
-    private fun analogRow(on: Boolean) = views.row(views.surface(PadStyle.CONTROL, dp(14))).apply {
-        setPadding(dp(14), 0, dp(10), 0)
+    private fun analogRow(on: Boolean) = views.row(views.surface(PadStyle.CONTROL, dp(Phi.MD))).apply {
+        setPadding(dp(Phi.MD), 0, dp(Phi.MD), 0)
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            addView(views.text("Analog mode", 14f, PadStyle.TEXT, bold = true))
+            addView(views.text("Analog mode", 13f, PadStyle.TEXT, bold = true).apply { setPadding(0, 0, 0, dp(Phi.XXS)) })
             addView(views.text("Use the touch sticks", 12f, PadStyle.SOFT_TEXT))
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         addView(MenuSwitch(context, on, accent), LinearLayout.LayoutParams(dp(44), dp(26)))

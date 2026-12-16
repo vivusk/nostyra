@@ -15,7 +15,7 @@ interface LibrarySortSelectProps {
 /** Sort order, styled like the Genre select (same row as the System and Genre selects). */
 export function LibrarySortSelect({ value, onChange }: LibrarySortSelectProps) {
   return (
-    <label className="phone:library-select-field flex h-10 items-center gap-2 rounded-[20px] border border-border-strong px-4 text-sm text-text-soft phone:grow-[1.5]">
+    <label className="phone:library-select-field flex h-10 items-center gap-2 rounded-[20px] border border-border-strong px-4 text-sm text-text-soft phone:grow-[1.618]">
       Sort
       <select
         value={value}

@@ -84,7 +84,7 @@ function ShellLayout({ android }: { android: boolean }) {
         activeSystem={library.system}
         onOpenSystem={openSystem}
       />
-      <main ref={scrollRef} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto px-4 pt-5 pb-8 md:px-10 md:pt-8 md:pb-14 phone:px-4 phone:pt-4 phone:pb-5">
+      <main ref={scrollRef} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto px-4 pt-5 pb-8 md:px-10 md:pt-8 md:pb-14 phone:px-f21 phone:pt-f21 phone:pb-f34">
         <ReconnectFoldersBanner />
         <PendingSavesBanner />
         {!android && <UpdateAvailableBanner />}

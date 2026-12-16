@@ -21,7 +21,7 @@ export function HomeHeroSelector({ entries, selected, onSelect }: HomeHeroSelect
             type="button"
             aria-pressed={active}
             onClick={() => onSelect(index)}
-            className={`flex min-h-24 cursor-pointer items-center gap-3.5 rounded-card border-0 p-2.5 text-left font-body phone:min-h-0 phone:basis-[min(45%,10rem)] phone:shrink-0 phone:snap-start phone:gap-2 phone:p-1.5 ${
+            className={`flex min-h-24 cursor-pointer items-center gap-3.5 rounded-card border-0 p-2.5 text-left font-body phone:min-h-0 phone:basis-[min(45%,10rem)] phone:shrink-0 phone:snap-start phone:gap-f8 phone:p-f5 ${
               active ? "bg-[#22222B] shadow-[inset_3px_0_0_var(--color-accent-strong)]" : "bg-transparent hover:bg-nav-hover"
             }`}
           >
