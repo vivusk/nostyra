@@ -15,7 +15,7 @@ class GameScreenGeometryTest {
 
         val landscape = landscapeFrame(844, 390, Box.ZERO, 1f)
         assertEquals(Box(162f, 0f, 682f, 390f), landscape.game)
-        assertEquals(1f, landscape.scale, .001f)
+        assertEquals(.9f, landscape.scale, .001f)
         val smallPortrait = portraitFrame(360, 640, Box(0f, 24f, 0f, 0f), 1f)
         assertEquals(.85f, smallPortrait.scale, .001f)
         assertEquals(299f, smallPortrait.game.width, 1f)
@@ -27,13 +27,38 @@ class GameScreenGeometryTest {
         assertEquals(437f, (cutout.game.left + cutout.game.right) / 2, .001f)
         assertEquals(cutout.game.left - 30, 844 - cutout.game.right, .001f)
         assertTrue(cutout.scale < 1f)
+        val left = cutout.zones.getValue(Zone.LEFT_RAIL)
+        assertEquals(left.left - 30, cutout.game.left - left.right, .001f)
         val tablet = landscapeFrame(1024, 768, Box.ZERO, 1f)
         assertTrue(tablet.game.height < 768)
         assertEquals(.85f, tablet.scale, .001f)
 
         val gestures = landscapeFrame(844, 390, Box.ZERO, 1f, Box(0f, 0f, 0f, 20f))
         assertTrue(gestures.zones.values.all { it.bottom <= 370.001f })
-        assertEquals(370f / 390f, gestures.scale, .001f)
+        assertEquals(.9f, gestures.scale, .001f)
+    }
+
+    @Test fun landscapeControlsFillNinetyPercentOfTheRailAndStayCentered() {
+        // 894x393 dp phone: the rails are wider than the height allows, so positions compress.
+        val frame = landscapeFrame(894, 393, Box.ZERO, 1f)
+        val rail = frame.game.left
+        for (zone in frame.zones.values) assertEquals(.9f * rail, zone.width, .001f)
+        val left = frame.zones.getValue(Zone.LEFT_RAIL)
+        assertEquals(left.left, frame.game.left - left.right, .001f)
+        assertTrue(frame.yScale < frame.scale)
+        assertTrue(frame.scale <= frame.yScale * 1.04f + .001f)
+        assertTrue(frame.zones.values.all { it.top >= 0f && it.bottom <= 393.001f })
+    }
+
+    @Test fun hiddenSystemBarGesturesDoNotShrinkTheRails() {
+        // TECNO LJ6 landscape: status bar gestures on top, 3-button nav bar gestures on the right.
+        val frame = landscapeFrame(894, 393, Box.ZERO, 1f, Box(0f, 24f, 40f, 0f))
+        val left = frame.zones.getValue(Zone.LEFT_RAIL)
+        val right = frame.zones.getValue(Zone.RIGHT_RAIL)
+        assertEquals(447f, (frame.game.left + frame.game.right) / 2, .001f)
+        assertEquals(left.width, right.width, .001f)
+        assertEquals(.9f * frame.game.left, left.width, .001f)
+        assertEquals(894f - right.right, right.left - frame.game.right, .001f)
     }
 
     @Test fun widthLimitsScaleOnNarrowPortraitAndSplitScreenRetainsGame() {

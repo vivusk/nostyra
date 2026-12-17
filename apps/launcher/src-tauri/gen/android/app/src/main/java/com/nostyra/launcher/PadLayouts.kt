@@ -4,7 +4,8 @@ internal enum class PadControl(val label: String, val bit: Int? = null) {
     L("L", 10), R("R", 11), L2("L2", 12), R2("R2", 13), DPAD("D-pad"),
     X("X", 9), Y("Y", 1), A("A", 8), B("B", 0),
     STICK_L("L3"), STICK_R("R3"),
-    SELECT("Select", 2), START("Start", 3), FAST_FORWARD("Fast-forward"), MENU("Menu");
+    SELECT("Select", 2), START("Start", 3), FAST_FORWARD("Fast-forward"), MENU("Menu"),
+    SAVE_STATE("Quick save"), LOAD_STATE("Quick load");
 
     fun label(kind: PadKind): String = if (kind == PadKind.SNES) label else when (this) {
         L -> "L1"
@@ -45,19 +46,25 @@ internal fun padLayout(kind: PadKind, portrait: Boolean): List<Placement> {
         p.place(PadControl.START, 243, 349, 76, 30, PadShape.PILL, 7),
         p.place(PadControl.FAST_FORWARD, 159, 342, 72, 44, PadShape.PILL),
     ) else listOf(
-        l.place(PadControl.DPAD, 15, 146, 132, 132),
-        r.place(PadControl.X, 55, 137, 52, 52, PadShape.ROUND),
-        r.place(PadControl.Y, 6, 186, 52, 52, PadShape.ROUND),
-        r.place(PadControl.A, 104, 186, 52, 52, PadShape.ROUND),
-        r.place(PadControl.B, 55, 235, 52, 52, PadShape.ROUND),
-        l.place(PadControl.SELECT, 16, 337, 76, 30, PadShape.PILL, 7),
-        r.place(PadControl.START, 70, 337, 76, 30, PadShape.PILL, 7),
-        r.place(PadControl.FAST_FORWARD, 14, 330, 44, 44),
-        l.place(PadControl.MENU, 104, 330, 44, 44),
+        // Thumbs rest low in landscape: the D-pad and face buttons sit at the bottom, the rarely
+        // used system buttons under the shoulders, Select and Start in the middle
+        // so a slip from Menu or fast-forward never saves or loads.
+        // Every row spans the rail's full width.
+        l.place(PadControl.DPAD, 0, 188, 162, 162),
+        r.place(PadControl.X, 52, 188, 58, 58, PadShape.ROUND),
+        r.place(PadControl.Y, 0, 240, 58, 58, PadShape.ROUND),
+        r.place(PadControl.A, 104, 240, 58, 58, PadShape.ROUND),
+        r.place(PadControl.B, 52, 292, 58, 58, PadShape.ROUND),
+        l.place(PadControl.MENU, 0, 68, 44, 44),
+        l.place(PadControl.SELECT, 50, 75, 62, 30, PadShape.PILL, 7),
+        l.place(PadControl.LOAD_STATE, 118, 68, 44, 44),
+        r.place(PadControl.SAVE_STATE, 0, 68, 44, 44),
+        r.place(PadControl.START, 50, 75, 62, 30, PadShape.PILL, 7),
+        r.place(PadControl.FAST_FORWARD, 118, 68, 44, 44),
     )
     val shoulders = if (portrait) listOf(
         p.place(PadControl.L, 0, 18, 128, 44, PadShape.EDGE_LEFT),
         p.place(PadControl.R, 262, 18, 128, 44, PadShape.EDGE_RIGHT),
-    ) else listOf(l.place(PadControl.L, 16, 12, 130, 44), r.place(PadControl.R, 16, 12, 130, 44))
+    ) else listOf(l.place(PadControl.L, 0, 16, 162, 44), r.place(PadControl.R, 0, 16, 162, 44))
     return common + shoulders
 }

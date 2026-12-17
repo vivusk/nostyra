@@ -33,6 +33,11 @@ internal class GameScreenLayout(
     private val speedButton = PadButtonView(
         context, "Fast-forward, off", profile.accent, R.drawable.ic_game_fast_forward, fastForward,
     )
+    // Landscape has no toolbar, so quick save and load sit in the rails instead.
+    private val saveButton = PadButtonView(context, "Quick save", profile.accent, R.drawable.ic_game_save)
+        .apply { setOnClickListener { saveState() } }
+    private val loadButton = PadButtonView(context, "Quick load", profile.accent, R.drawable.ic_game_load)
+        .apply { setOnClickListener { loadState() } }
     private val dpad = DpadView(context, split = playStation) { setTouch("D-pad", it) }
     private val padButtons = PadControl.entries.mapNotNull { control ->
         val bit = control.bit ?: return@mapNotNull null
@@ -49,7 +54,10 @@ internal class GameScreenLayout(
         control to PadButtonView(context, control.label(profile.kind), profile.accent, icon) { event ->
             setTouch(control.label, if (event.actionMasked == MotionEvent.ACTION_DOWN) 1 shl bit else 0)
         }
-    }.toMap() + mapOf(PadControl.FAST_FORWARD to speedButton, PadControl.MENU to menuButton)
+    }.toMap() + mapOf(
+        PadControl.FAST_FORWARD to speedButton, PadControl.MENU to menuButton,
+        PadControl.SAVE_STATE to saveButton, PadControl.LOAD_STATE to loadButton,
+    )
     private val sticks = if (playStation) mapOf(
         PadControl.STICK_L to AnalogStickView(context, "L3",
             { x, y -> setStick(false, x, y) }, { down -> setTouch("L3", if (down) 1 shl 14 else 0) }),
@@ -70,6 +78,7 @@ internal class GameScreenLayout(
         addView(dpad)
         sticks.values.forEach { addView(it) }
         padButtons.values.filter { it !== menuButton }.forEach { addView(it) }
+        showRailStateButtons()
         ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
             if (lastInsets != insets) {
                 lastInsets = insets
@@ -89,8 +98,15 @@ internal class GameScreenLayout(
         (menuButton.parent as ViewGroup).removeView(menuButton)
         toolbar.visibility = if (portrait) VISIBLE else GONE
         if (portrait) toolbar.addView(menuButton, toolbar.actionParams()) else addView(menuButton)
+        showRailStateButtons()
         requestLayout()
         return true
+    }
+
+    private fun showRailStateButtons() {
+        val visibility = if (portrait) GONE else VISIBLE
+        saveButton.visibility = visibility
+        loadButton.visibility = visibility
     }
 
     fun cancelTouches() {
@@ -130,8 +146,11 @@ internal class GameScreenLayout(
         val safeTypes = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
         val safe = lastInsets?.getInsets(safeTypes)?.asBox() ?: Box.ZERO
         val frame = if (portrait) portraitFrame(width, height, safe, density) else {
-            val railInsets = lastInsets?.getInsets(safeTypes or WindowInsetsCompat.Type.mandatorySystemGestures())
-            landscapeFrame(width, height, safe, density, railInsets?.asBox() ?: safe)
+            // A landscape cutout is a small hole at the side edge, where no control sits, so
+            // only the system bars count: the game stays centered on the screen.
+            val bars = lastInsets?.getInsets(WindowInsetsCompat.Type.systemBars())?.asBox() ?: Box.ZERO
+            val gestures = lastInsets?.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures())?.asBox()
+            landscapeFrame(width, height, bars, density, gestures ?: bars)
         }
         childBounds.clear()
         measureChildAt(surface, frame.game)
@@ -147,14 +166,8 @@ internal class GameScreenLayout(
                 PadControl.STICK_L, PadControl.STICK_R -> sticks.getValue(control)
                 else -> padButtons.getValue(control)
             }
-            val zone = frame.zones.getValue(placement.zone)
             if (view is PadButtonView) styleControl(view, placement, unit)
-            measureChildAt(view, Box(
-                zone.left + placement.x * unit,
-                zone.top + (placement.y - placement.hitPadY) * unit,
-                zone.left + (placement.x + placement.w) * unit,
-                zone.top + (placement.y + placement.h + placement.hitPadY) * unit,
-            ))
+            measureChildAt(view, frame.placementBox(placement, density))
         }
         setMeasuredDimension(width, height)
     }
@@ -180,7 +193,7 @@ internal class GameScreenLayout(
             else -> 16f
         }
         val radius = when {
-            placement.control == PadControl.MENU || placement.control == PadControl.FAST_FORWARD -> 12f
+            placement.control in RAIL_ACTIONS -> 12f
             shoulder && playStation && !portrait -> 14f
             else -> 16f
         }
@@ -203,3 +216,7 @@ internal class GameScreenLayout(
 
     private fun Insets.asBox() = Box(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
 }
+
+private val RAIL_ACTIONS = setOf(
+    PadControl.MENU, PadControl.FAST_FORWARD, PadControl.SAVE_STATE, PadControl.LOAD_STATE,
+)

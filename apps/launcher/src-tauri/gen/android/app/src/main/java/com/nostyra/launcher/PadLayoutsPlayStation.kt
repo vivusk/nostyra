@@ -20,20 +20,27 @@ internal fun playStationLayout(portrait: Boolean): List<Placement> {
         p.place(PadControl.START, 157, 298, 76, 30, PadShape.PILL, 5),
         p.place(PadControl.FAST_FORWARD, 157, 338, 76, 44, PadShape.PILL),
     ) else listOf(
-        l.place(PadControl.L2, 16, 12, 62, 44),
-        l.place(PadControl.L, 84, 12, 62, 44),
-        r.place(PadControl.R, 16, 12, 62, 44),
-        r.place(PadControl.R2, 84, 12, 62, 44),
-        l.place(PadControl.DPAD, 19, 68, 124, 124),
-        r.place(PadControl.X, 57, 64, 48, 48, PadShape.ROUND),
-        r.place(PadControl.Y, 15, 106, 48, 48, PadShape.ROUND),
-        r.place(PadControl.A, 99, 106, 48, 48, PadShape.ROUND),
-        r.place(PadControl.B, 57, 148, 48, 48, PadShape.ROUND),
-        l.place(PadControl.STICK_L, 39, 208, 84, 84, PadShape.ROUND),
-        r.place(PadControl.STICK_R, 39, 208, 84, 84, PadShape.ROUND),
-        l.place(PadControl.SELECT, 16, 341, 72, 30, PadShape.PILL, 7),
-        r.place(PadControl.START, 74, 341, 72, 30, PadShape.PILL, 7),
-        r.place(PadControl.FAST_FORWARD, 12, 334, 44, 44),
-        l.place(PadControl.MENU, 102, 334, 44, 44),
+        // L2/R2 are pressed less often, so they sit on the inner side next to the game.
+        l.place(PadControl.L, 0, 8, 76, 44),
+        l.place(PadControl.L2, 86, 8, 76, 44),
+        r.place(PadControl.R2, 0, 8, 76, 44),
+        r.place(PadControl.R, 86, 8, 76, 44),
+        // Thumbs rest low in landscape: D-pad and face buttons at the bottom, sticks above them,
+        // system buttons under the shoulders with Select and Start in the middle
+        // so a slip from Menu or fast-forward never saves or loads.
+        // Every row spans the rail's full width.
+        l.place(PadControl.MENU, 0, 60, 44, 44),
+        l.place(PadControl.SELECT, 50, 67, 62, 30, PadShape.PILL, 7),
+        l.place(PadControl.LOAD_STATE, 118, 60, 44, 44),
+        r.place(PadControl.SAVE_STATE, 0, 60, 44, 44),
+        r.place(PadControl.START, 50, 67, 62, 30, PadShape.PILL, 7),
+        r.place(PadControl.FAST_FORWARD, 118, 60, 44, 44),
+        l.place(PadControl.STICK_L, 42, 112, 78, 78, PadShape.ROUND),
+        r.place(PadControl.STICK_R, 42, 112, 78, 78, PadShape.ROUND),
+        l.place(PadControl.DPAD, 0, 196, 162, 162),
+        r.place(PadControl.X, 52, 196, 58, 58, PadShape.ROUND),
+        r.place(PadControl.Y, 0, 248, 58, 58, PadShape.ROUND),
+        r.place(PadControl.A, 104, 248, 58, 58, PadShape.ROUND),
+        r.place(PadControl.B, 52, 300, 58, 58, PadShape.ROUND),
     )
 }
