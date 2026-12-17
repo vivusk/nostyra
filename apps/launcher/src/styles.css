@@ -9,6 +9,13 @@
   }
 }
 
+/* Phones held sideways: too short to stack content vertically. */
+@custom-variant short-landscape {
+  @media (orientation: landscape) and (max-height: 599px) {
+    @slot;
+  }
+}
+
 @utility launcher-scroll-row {
   min-width: 0;
   flex-wrap: nowrap;

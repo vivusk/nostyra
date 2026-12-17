@@ -23,7 +23,8 @@ interface ResumeDialogProps {
 }
 
 /** Native modal "Continue where you left off?": resume-point thumbnail + age, warnings,
- *  Continue / Start fresh. Focus starts on Continue, or on Start fresh when there are
+ *  Continue / Start fresh. On a phone held sideways the thumbnail moves beside the text so
+ *  the dialog fits the screen height. Focus starts on Continue, or on Start fresh when there are
  *  warnings (a resume would revert newer progress). A resume point the runner would
  *  refuse (`state-incompatible`) offers Start fresh only. Escape cancels. */
 export function ResumeDialog({ gameId, info, onContinue, onStartFresh, onClose }: ResumeDialogProps) {
@@ -55,13 +56,13 @@ export function ResumeDialog({ gameId, info, onContinue, onStartFresh, onClose }
       ref={dialogRef}
       onClose={onClose}
       aria-labelledby="resume-dialog-title"
-      className="m-auto w-[min(480px,calc(100vw-32px))] phone:w-[min(480px,calc(100vw-42px))] rounded-[14px] border border-border-strong bg-surface p-0 text-text backdrop:bg-black/60"
+      className="m-auto w-[min(480px,calc(100vw-32px))] phone:w-[min(480px,calc(100vw-42px))] short-landscape:w-[min(760px,calc(100vw-42px))] rounded-[14px] border border-border-strong bg-surface p-0 text-text backdrop:bg-black/60"
     >
-      <div className="flex flex-col gap-4 p-4 sm:p-7 phone:gap-f13 phone:p-f21">
+      <div className="flex flex-col gap-4 p-4 sm:p-7 phone:gap-f13 phone:p-f21 short-landscape:grid short-landscape:grid-cols-[auto_minmax(0,1fr)] short-landscape:content-center short-landscape:gap-x-f21">
         <h2 id="resume-dialog-title" className="m-0 font-display text-[22px] font-semibold phone:text-phi-lg">
           Continue {game?.title ?? "this game"}?
         </h2>
-        <div className="flex aspect-[8/7] items-center justify-center overflow-hidden rounded-card bg-black">
+        <div className="flex aspect-[8/7] items-center justify-center overflow-hidden rounded-card bg-black short-landscape:col-start-1 short-landscape:row-span-6 short-landscape:row-start-1 short-landscape:h-[calc(100dvh-72px)] short-landscape:self-center">
           {thumbnail ? (
             <img src={thumbnail} alt="Where you left off" className="size-full object-contain [image-rendering:pixelated]" />
           ) : (
@@ -76,7 +77,7 @@ export function ResumeDialog({ gameId, info, onContinue, onStartFresh, onClose }
             ))}
           </ul>
         )}
-        <div className="grid grid-cols-2 items-center gap-2 sm:flex sm:justify-end sm:gap-3 phone:gap-f8">
+        <div className="grid grid-cols-2 items-center gap-2 sm:flex sm:justify-end sm:gap-3 phone:gap-f8 short-landscape:grid">
           <button
             ref={freshRef}
             type="button"
@@ -90,7 +91,7 @@ export function ResumeDialog({ gameId, info, onContinue, onStartFresh, onClose }
               Continue
             </button>
           )}
-          <button type="button" onClick={onClose} className={`${BUTTON} col-span-2 border-0 bg-transparent font-semibold text-text-soft hover:text-white sm:order-first sm:mr-auto`}>
+          <button type="button" onClick={onClose} className={`${BUTTON} col-span-2 border-0 bg-transparent font-semibold text-text-soft hover:text-white sm:order-first sm:mr-auto short-landscape:order-last short-landscape:mr-0`}>
             Cancel
           </button>
         </div>
