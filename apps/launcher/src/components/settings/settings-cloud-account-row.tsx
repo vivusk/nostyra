@@ -1,3 +1,4 @@
+import { useAccountSwitch } from "../../hooks/use-account-switch";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { CloudStatus, CloudToggleKey } from "../../api/tauri-commands-cloud";
@@ -20,6 +21,7 @@ function resultText(result: string | null): string | null {
   if (!result || result === "ok") return null;
   if (result === "offline") return "cloud unreachable, will retry";
   if (result === "busy") return "another sync was running";
+  if (result === "waiting for sync app") return "waiting for your sync app to finish copying";
   return result;
 }
 
@@ -30,12 +32,16 @@ export function SettingsCloudAccountRow({ status }: { status: CloudStatus }) {
   const queryClient = useQueryClient();
   const syncNow = useCloudSyncNow();
   const signOut = useCloudSignOut();
+  const turnOff = useAccountSwitch(signOut.reset);
   const setToggle = useSetCloudToggle();
   const progress = useCloudPassProgress();
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const syncing = status.syncing || syncNow.isPending || progress !== null;
-  const account =
-    status.provider === "local_folder" ? status.localFolder : status.accountLabel ?? CLOUD_PROVIDER_NAMES[status.provider];
+  const folder = status.provider === "local_folder";
+  const androidFolder = folder && setup?.android;
+  const account = folder && setup && !setup.android
+    ? status.localFolder
+    : status.accountLabel ?? CLOUD_PROVIDER_NAMES[status.provider];
   const result = resultText(status.lastResult);
   const conflicts = status.conflictGames;
 
@@ -47,14 +53,14 @@ export function SettingsCloudAccountRow({ status }: { status: CloudStatus }) {
           <span className="phone:hidden"> · </span>
           <strong>{account}</strong>
         </span>
-        <SettingsButton size="sm" onClick={() => setConfirmSignOut(true)} disabled={signOut.isPending}>
-          Sign out
+        <SettingsButton size="sm" onClick={() => setConfirmSignOut(true)} disabled={!setup || signOut.isPending || turnOff.pending}>
+          {androidFolder ? "Turn off" : "Sign out"}
         </SettingsButton>
       </div>
-      {status.provider === "google_drive" && setup && (
+      {setup && (setup.android || status.provider === "google_drive") && (
         <p className="m-0 text-sm text-text-soft">
           {setup.android
-            ? "Google Drive also syncs slots 0–9 for SNES, Mega Drive, Master System, Game Gear and SG-1000 automatically."
+            ? "Nostyra also syncs slots 0–9 for SNES, Mega Drive, Master System, Game Gear and SG-1000 automatically."
             : "Google Drive sync covers saves for all desktop systems."}
         </p>
       )}
@@ -94,12 +100,14 @@ export function SettingsCloudAccountRow({ status }: { status: CloudStatus }) {
       </div>
       {confirmSignOut && (
         <ConfirmDialog
-          title={`Sign out of ${CLOUD_PROVIDER_NAMES[status.provider]}?`}
-          confirmLabel="Sign out"
-          onConfirm={() => signOut.mutate()}
+          title={androidFolder ? "Stop syncing with this folder?" : `Sign out of ${CLOUD_PROVIDER_NAMES[status.provider]}?`}
+          confirmLabel={androidFolder ? "Turn off" : "Sign out"}
+          onConfirm={() => setup?.android ? turnOff.run(() => signOut.mutateAsync()) : signOut.mutate()}
           onClose={() => setConfirmSignOut(false)}
         >
-          Saves stay in your cloud and on this PC. Cloud saves stop syncing until you sign in again.
+          {androidFolder
+            ? "Saves stay on this device and in the folder."
+            : "Saves stay in your cloud and on this PC. Cloud saves stop syncing until you sign in again."}
         </ConfirmDialog>
       )}
     </div>

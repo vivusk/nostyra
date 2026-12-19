@@ -14,8 +14,10 @@ class SyncDocumentsTest {
         var rename = false
         var incomplete = false
         var stale = false
+        var rejectGuesses = false
         var unavailable: String? = null
         override fun stat(id: String): SyncDoc? {
+            if (rejectGuesses && id !in docs) throw IllegalArgumentException()
             if (id == unavailable && id !in docs) throw UnavailableCursor()
             return docs[id]
         }
@@ -65,6 +67,16 @@ class SyncDocumentsTest {
             write("a/file", 0) { 0L }
             assertEquals(42, read("a/file").use { it.read() })
         }
+    }
+
+    @Test fun rejectedGuessedIdChecksParentsBeforeCreation() {
+        store.rejectGuesses = true
+        SyncDocuments("root", true).using(store) {
+            assertThrows(FileNotFoundException::class.java) { read("a/file") }
+            write("a/file", 0) { 0L }
+            assertEquals(42, read("a/file").use { it.read() })
+        }
+        assertEquals(3, store.queries)
     }
 
     @Test fun parentsReusedAndCacheInvalidated() {

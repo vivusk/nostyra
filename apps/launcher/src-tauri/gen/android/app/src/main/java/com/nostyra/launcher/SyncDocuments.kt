@@ -39,6 +39,9 @@ internal class SyncDocuments(private val root: String, private val external: Boo
                         return it
                     }
                     if (!create) return null
+                } catch (_: IllegalArgumentException) {
+                    // ExternalStorageProvider rejects guessed IDs with missing ancestors.
+                    // Only a complete parent listing can establish absence in this case.
                 } catch (_: UnavailableCursor) {
                     // A guessed document ID may not be queryable. Confirm by listing its parents.
                 }

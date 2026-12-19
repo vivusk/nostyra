@@ -59,7 +59,7 @@ export function refreshCloudViews(queryClient: QueryClient) {
 }
 
 /** A Settings action whose answer is the new status. */
-function useStatusMutation<A>(run: (arg: A) => Promise<CloudStatus>, failTitle: string) {
+function useStatusMutation<A>(run: (arg: A) => Promise<CloudStatus>, failTitle: string | null) {
   const queryClient = useQueryClient();
   const { showError } = useErrorToast();
   return useMutation({
@@ -68,12 +68,12 @@ function useStatusMutation<A>(run: (arg: A) => Promise<CloudStatus>, failTitle: 
       queryClient.setQueryData(queryKeys.cloudStatus, status);
       void queryClient.invalidateQueries({ queryKey: queryKeys.cloudGameStatusRoot });
     },
-    onError: (error) => showError(failTitle, errorMessage(error)),
+    onError: (error) => { if (failTitle) showError(failTitle, errorMessage(error)); },
   });
 }
 
-export const useSetCloudLocalFolder = () =>
-  useStatusMutation(cloudCommands.setLocalFolder, "Cannot use this folder");
+export const useSetCloudLocalFolder = (inlineErrors: boolean) =>
+  useStatusMutation(cloudCommands.setLocalFolder, inlineErrors ? null : "Cannot use this folder");
 export const useCloudSignOut = () => useStatusMutation(() => cloudCommands.signOut(), "Cannot sign out");
 export const useCloudConfirmAndroidAccount = () => useStatusMutation(() => cloudCommands.confirmAndroidAccount(), "Cannot switch account");
 

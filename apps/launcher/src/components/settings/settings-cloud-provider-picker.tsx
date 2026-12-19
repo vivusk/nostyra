@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { open } from "../../backend";
+import { LocalFolderPicker } from "./settings-cloud-local-folder-picker";
 import { errorMessage } from "../../api/tauri-commands";
 import { cloudCommands, type CloudProviderId, type CloudStatus } from "../../api/tauri-commands-cloud";
-import { useCloudConfirmAndroidAccount, useCloudSignIn, useCloudSignOut, useSetCloudLocalFolder } from "../../hooks/use-cloud-queries";
+import { useAccountSwitch, useSetupBusy } from "../../hooks/use-account-switch";
+import { useCloudSignIn, useCloudSignOut } from "../../hooks/use-cloud-queries";
 import { useSetupState } from "../../hooks/use-library-queries";
 import { ConfirmDialog } from "../confirm-dialog";
 import { SettingRow } from "./setting-row";
@@ -26,6 +27,7 @@ export function SettingsCloudProviderPicker({ status }: { status: CloudStatus })
   const { data: setup } = useSetupState();
   const [choice, setChoice] = useState<CloudProviderId>(status.provider);
   const locked = status.signedIn;
+  const busy = useSetupBusy();
   const selected = locked ? status.provider : choice;
   // "Sign in again" banner already offers the fix for the configured provider.
   const showSetup = !locked && !(status.needsSignIn && selected === status.provider);
@@ -36,18 +38,18 @@ export function SettingsCloudProviderPicker({ status }: { status: CloudStatus })
         <select
           id="cloud-provider"
           value={selected}
-          disabled={locked}
+          disabled={locked || busy}
           onChange={(e) => setChoice(e.target.value as CloudProviderId)}
           className="h-11 max-w-full rounded-control border border-border-strong bg-surface-raised px-3 font-body text-sm text-text disabled:opacity-60"
         >
-          {ORDER.filter((id) => !setup?.android || id === "off" || id === "google_drive").map((id) => (
+          {ORDER.filter((id) => !setup?.android || id === "off" || id === "google_drive" || id === "local_folder").map((id) => (
             <option key={id} value={id}>
               {CLOUD_PROVIDER_NAMES[id]}
             </option>
           ))}
         </select>
       </SettingRow>
-      {locked && <p className="m-0 text-xs text-muted">Sign out to choose another provider.</p>}
+      {locked && <p className="m-0 text-xs text-muted">{setup?.android && selected === "local_folder" ? "Turn off sync to choose another provider." : "Sign out to choose another provider."}</p>}
       {showSetup && selected === "local_folder" && <LocalFolderPicker current={status.localFolder} />}
       {showSetup && selected !== "off" && selected !== "local_folder" && <SignInButton provider={selected} />}
       {!locked && selected === "off" && status.provider !== "off" && <TurnOffButton status={status} />}
@@ -59,53 +61,35 @@ export function SettingsCloudProviderPicker({ status }: { status: CloudStatus })
  *  clears it like Sign out, so the "Cloud saves paused" banner goes away. */
 function TurnOffButton({ status }: { status: CloudStatus }) {
   const signOut = useCloudSignOut();
+  const turnOff = useAccountSwitch(signOut.reset);
+  const { data: setup } = useSetupState();
   const [confirm, setConfirm] = useState(false);
   return (
     <>
-      <SettingsButton onClick={() => setConfirm(true)} disabled={signOut.isPending} className="w-fit phone:w-full">
+      <SettingsButton onClick={() => setConfirm(true)} disabled={!setup || signOut.isPending || turnOff.pending} className="w-fit phone:w-full">
         Turn off cloud saves
       </SettingsButton>
       {confirm && (
         <ConfirmDialog
           title={`Stop syncing with ${CLOUD_PROVIDER_NAMES[status.provider]}?`}
           confirmLabel="Turn off"
-          onConfirm={() => signOut.mutate()}
+          onConfirm={() => setup?.android ? turnOff.run(() => signOut.mutateAsync()) : signOut.mutate()}
           onClose={() => setConfirm(false)}
         >
-          Saves stay in your cloud and on this PC. Cloud saves stop syncing until you sign in again.
+          {setup?.android
+            ? "Saves stay on this device and in your sync destination."
+            : "Saves stay in your cloud and on this PC. Cloud saves stop syncing until you sign in again."}
         </ConfirmDialog>
       )}
     </>
   );
 }
 
-/** Local folder: current folder + picker; the backend checks it (exists, writable,
- *  outside the data folder) and says why it refuses. */
-export function LocalFolderPicker({ current, label = "Choose folder…" }: { current: string; label?: string }) {
-  const setFolder = useSetCloudLocalFolder();
-  const pick = async () => {
-    const path = await open({ directory: true, multiple: false, title: "Choose the cloud saves folder", defaultPath: current || undefined });
-    if (typeof path === "string") setFolder.mutate(path);
-  };
-  return (
-    <div className="flex flex-col gap-2">
-      {current && <p className="m-0 break-all text-sm text-text-soft">Folder: {current}</p>}
-      <SettingsButton variant="primary" onClick={() => void pick()} disabled={setFolder.isPending} className="w-fit">
-        {setFolder.isPending ? "Checking the folder…" : label}
-      </SettingsButton>
-      <p className="m-0 text-xs text-muted">
-        Use a folder your Drive / OneDrive / Dropbox app syncs; keep its files available offline.
-      </p>
-    </div>
-  );
-}
-
 /** Browser sign-in; while waiting: "Finish signing in in your browser" + Cancel. */
 export function SignInButton({ provider, label = "Sign in" }: { provider: CloudProviderId; label?: string }) {
   const signIn = useCloudSignIn();
-  const confirmAccount = useCloudConfirmAndroidAccount();
+  const accountSwitch = useAccountSwitch(signIn.reset);
   const { data: setup } = useSetupState();
-  const needsConfirmation = typeof signIn.error === "object" && signIn.error !== null && "kind" in signIn.error && signIn.error.kind === "cloud_account_confirmation";
   if (signIn.isPending) {
     return (
       <div role="status" className="flex flex-wrap items-center gap-3 text-sm text-text-soft">
@@ -119,17 +103,18 @@ export function SignInButton({ provider, label = "Sign in" }: { provider: CloudP
   }
   return (
     <div className="flex flex-col gap-2">
-      <SettingsButton variant="primary" onClick={() => signIn.mutate(provider)} className="w-fit phone:w-full">
+      <SettingsButton variant="primary" disabled={!setup || accountSwitch.pending}
+        onClick={() => setup?.android ? accountSwitch.run(() => signIn.mutateAsync(provider)) : signIn.mutate(provider)} className="w-fit phone:w-full">
         {label} with {CLOUD_PROVIDER_NAMES[provider]}
       </SettingsButton>
-      {signIn.isError && (
+      {signIn.isError && !accountSwitch.dialog && (
         <p role="alert" className="m-0 text-sm text-warning">
           {errorMessage(signIn.error)}
         </p>
       )}
-      {needsConfirmation && (
+      {accountSwitch.dialog && (
         <ConfirmDialog title="Switch Google Drive account?" confirmLabel="Switch account"
-          onConfirm={() => { confirmAccount.mutate(); signIn.reset(); }} onClose={() => signIn.reset()}>
+          {...accountSwitch.dialog}>
           {errorMessage(signIn.error)} Saves on this device may upload to that account. Existing cloud saves stay in their accounts.
         </ConfirmDialog>
       )}
