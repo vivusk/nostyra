@@ -2,7 +2,9 @@
 # Builds the signed Android release of Nostyra on this machine:
 #   dist/Nostyra-<version>-android-arm64.aab  (upload to Google Play Console)
 #   dist/Nostyra-<version>-android-arm64.apk  (same build, to install on a test phone with adb)
-#   plus a .sha256 file for each.
+#   dist/Nostyra-<version>-android-arm64-native-debug-symbols.zip  (Play Console → App bundle
+#     explorer → the version → Downloads → Native debug symbols; names native crash frames)
+#   plus a .sha256 file for the AAB and the APK.
 #
 # Signing material lives outside the repository in $NOSTYRA_ANDROID_SECRETS_DIR
 # (default ~/Shinra/importances/nostyra/android):
@@ -93,3 +95,12 @@ cp "$APK" "$DIST/$NAME.apk"
 (cd "$DIST" && shasum -a 256 "$NAME.aab" > "$NAME.aab.sha256" && shasum -a 256 "$NAME.apk" > "$NAME.apk.sha256")
 echo "✓ $DIST/$NAME.aab"
 echo "✓ $DIST/$NAME.apk   (adb install -r to test on a phone)"
+
+# AGP 9 reports every library as "already stripped" and puts no symbols in the AAB, so the
+# unstripped libraries (before packaging strips them) are zipped for a manual upload.
+LIBS="$OUT/../intermediates/merged_native_libs/universalRelease/mergeUniversalReleaseNativeLibs/out/lib"
+SYMBOLS="$DIST/$NAME-native-debug-symbols.zip"
+[ -d "$LIBS/arm64-v8a" ] || { echo "  ✗ native libraries not found in $LIBS"; exit 1; }
+rm -f "$SYMBOLS"
+(cd "$LIBS" && zip -qr "$SYMBOLS" arm64-v8a -i '*.so')
+echo "✓ $SYMBOLS   (upload to Play Console as native debug symbols)"
