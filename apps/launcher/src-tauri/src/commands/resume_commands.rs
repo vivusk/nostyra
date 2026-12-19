@@ -78,7 +78,7 @@ fn android_resume_point(
             read_resume_point(&dir, current_patch_crc32(&target.rom_path), &rule)
         }));
     }
-    let owner = crate::android_drive_auth::owner_key(root)
+    let owner = crate::android_save_owner::owner_key(root)
         .map_err(|error| crate::command_error::CommandError::new("storage", error.to_string()))?;
     let dir = crate::android_game_launch::private_state_dir(
         root,

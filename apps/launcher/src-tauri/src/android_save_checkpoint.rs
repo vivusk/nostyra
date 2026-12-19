@@ -3,7 +3,7 @@
 //! The journal belongs outside the synchronized game directory. A marker is made
 //! durable only after both old versions are preserved; recovery is idempotent.
 
-use std::fs::{self, File};
+use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::Path;
 
@@ -15,8 +15,17 @@ pub fn needs_resave(journal_dir: &Path) -> bool {
     journal_dir.join("needs-resave").exists()
 }
 
-fn sync_dir(path: &Path) -> io::Result<()> {
-    File::open(path)?.sync_all()
+/// Persist directory entries before advancing the checkpoint or account journal.
+pub(super) fn sync_dir(path: &Path) -> io::Result<()> {
+    #[cfg(not(windows))]
+    {
+        fs::File::open(path)?.sync_all()
+    }
+    // Windows host tests cannot flush a directory. Still check it is accessible.
+    #[cfg(windows)]
+    {
+        fs::read_dir(path).map(drop)
+    }
 }
 
 fn read_optional(path: &Path) -> io::Result<Option<Vec<u8>>> {

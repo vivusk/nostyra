@@ -84,9 +84,9 @@ pub async fn cloud_sign_in(
         return Err(sign_in_refusal(provider));
     }
     run_blocking(move || {
-        let _account_guard = crate::android_drive_auth::lock_account_mutation();
+        let _account_guard = crate::android_save_owner::lock_account_mutation();
         let state = app.state::<AppState>();
-        let _change = crate::android_drive_auth::AccountChangeGuard::begin(&state.cloud);
+        let _change = crate::android_save_owner::AccountChangeGuard::begin(&state.cloud);
         state.cloud.stop_running();
         if !state
             .cloud
@@ -118,9 +118,9 @@ pub async fn cloud_sign_in(
 pub async fn cloud_confirm_android_account(app: AppHandle) -> CommandResult<CloudStatusView> {
     #[cfg(target_os = "android")]
     return run_blocking(move || {
-        let _account_guard = crate::android_drive_auth::lock_account_mutation();
+        let _account_guard = crate::android_save_owner::lock_account_mutation();
         let state = app.state::<AppState>();
-        let _change = crate::android_drive_auth::AccountChangeGuard::begin(&state.cloud);
+        let _change = crate::android_save_owner::AccountChangeGuard::begin(&state.cloud);
         state.cloud.stop_running();
         if !state
             .cloud
@@ -201,10 +201,10 @@ pub fn cloud_cancel_sign_in(state: tauri::State<'_, AppState>) {
 pub async fn cloud_sign_out(app: AppHandle) -> CommandResult<CloudStatusView> {
     run_blocking(move || {
         #[cfg(target_os = "android")]
-        let _account_guard = crate::android_drive_auth::lock_account_mutation();
+        let _account_guard = crate::android_save_owner::lock_account_mutation();
         let state = app.state::<AppState>();
         #[cfg(target_os = "android")]
-        let _change = crate::android_drive_auth::AccountChangeGuard::begin(&state.cloud);
+        let _change = crate::android_save_owner::AccountChangeGuard::begin(&state.cloud);
         let data_root = &state.paths.data_root;
         let provider = cloud_config(data_root).provider;
         // Whatever provider is picked: a Google token left by an earlier pick goes too.
@@ -216,7 +216,7 @@ pub async fn cloud_sign_out(app: AppHandle) -> CommandResult<CloudStatusView> {
             if !state.cloud.wait_for_no_job(std::time::Duration::from_secs(15)) {
                 return Err(CommandError::new("busy", "Wait for the current cloud sync to stop."));
             }
-            crate::android_drive_auth::sign_out(data_root).map_err(sign_in_removal_error)?;
+            crate::android_save_owner::clear_selected(data_root).map_err(sign_in_removal_error)?;
         }
         let off = Value::from(CloudProviderId::Off.as_str());
         set_layer_value(&global_config_path(data_root), "cloud.provider", Some(off))?;

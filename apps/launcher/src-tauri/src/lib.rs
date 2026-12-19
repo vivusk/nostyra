@@ -35,6 +35,8 @@ mod android_rom_tree;
 #[cfg(any(target_os = "android", test))]
 mod android_save_checkpoint;
 #[cfg(any(target_os = "android", test))]
+mod android_save_owner;
+#[cfg(any(target_os = "android", test))]
 mod android_shared_state_files;
 #[cfg(any(target_os = "android", test))]
 mod android_staged_game;

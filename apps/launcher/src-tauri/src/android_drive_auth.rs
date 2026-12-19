@@ -1,9 +1,8 @@
 //! Google Play services authorization, called from native Rust only.
 
 use std::{
-    io,
     path::Path,
-    sync::{Arc, Mutex, MutexGuard, OnceLock},
+    sync::{Arc, OnceLock},
     time::{Duration, Instant},
 };
 
@@ -11,9 +10,9 @@ use cloud_sync::{AccessToken, CloudError, SecretString};
 use serde::{Deserialize, Serialize};
 use tauri::{plugin::PluginHandle, Manager, Runtime};
 
+use crate::android_save_owner::{self as saves, Adoption, OwnerBinding};
 use crate::cloud_provider_factory::{AccountState, CloudAccount};
 use cloud_sync::{
-    account_key,
     providers::{
         google_drive_account::{
             fetch_google_account_strict, google_drive_endpoints, verify_google_account,
@@ -22,45 +21,11 @@ use cloud_sync::{
     },
     ClientCredentials, OAuthSession,
 };
-use config_layers::{global_config_path, set_layer_value, CloudProviderId, Value};
+use config_layers::CloudProviderId;
 
 static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
-static ACCOUNT_MUTATION: Mutex<()> = Mutex::new(());
-static PENDING_ACCOUNT: Mutex<Option<AccountBinding>> = Mutex::new(None);
-static SWITCH_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-static RECOVERY_LOCK: Mutex<()> = Mutex::new(());
-pub fn lock_account_mutation() -> MutexGuard<'static, ()> {
-    ACCOUNT_MUTATION
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-}
-
-pub struct AccountChangeGuard<'a>(&'a crate::cloud_sync_state::CloudSyncState);
-impl<'a> AccountChangeGuard<'a> {
-    pub fn begin(cloud: &'a crate::cloud_sync_state::CloudSyncState) -> Self {
-        let _job = cloud.lock_job();
-        cloud
-            .account_changing
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-        Self(cloud)
-    }
-}
-impl Drop for AccountChangeGuard<'_> {
-    fn drop(&mut self) {
-        self.0
-            .account_changing
-            .store(false, std::sync::atomic::Ordering::SeqCst);
-        self.0.job_changed.notify_all();
-    }
-}
 pub fn set_app(app: &tauri::AppHandle) {
     let _ = APP.set(app.clone());
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-struct AccountBinding {
-    id: String,
-    email: String,
 }
 
 pub enum SignInFailure {
@@ -73,61 +38,6 @@ impl From<CloudError> for SignInFailure {
     }
 }
 
-fn account_path(root: &Path) -> std::path::PathBuf {
-    root.join("cloud/android-account.json")
-}
-fn owner_path(root: &Path) -> std::path::PathBuf {
-    root.join("cloud/android-owner.json")
-}
-
-fn load_binding(path: &Path) -> Result<Option<AccountBinding>, CloudError> {
-    match std::fs::read(path) {
-        Ok(bytes) => serde_json::from_slice(&bytes)
-            .map(Some)
-            .map_err(|_| CloudError::AuthExpired),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(_) => Err(CloudError::AuthExpired),
-    }
-}
-
-fn store_binding(path: &Path, binding: &AccountBinding) -> Result<(), CloudError> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|_| CloudError::AuthExpired)?;
-    }
-    let bytes = serde_json::to_vec(binding).map_err(|_| CloudError::AuthExpired)?;
-    config_layers::write_atomically(path, &bytes).map_err(|_| CloudError::AuthExpired)?;
-    let parent = path.parent().ok_or(CloudError::AuthExpired)?;
-    std::fs::File::open(parent)
-        .and_then(|file| file.sync_all())
-        .map_err(|_| CloudError::AuthExpired)
-}
-
-fn recover_switch(root: &Path) -> Result<(), CloudError> {
-    let _guard = RECOVERY_LOCK
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    if SWITCH_ACTIVE.load(std::sync::atomic::Ordering::SeqCst) {
-        return Err(CloudError::Offline);
-    }
-    let journal =
-        crate::android_account_saves::read_switch(root).map_err(|_| CloudError::AuthExpired)?;
-    let Some(journal) = journal else {
-        return Ok(());
-    };
-    let owner = load_binding(&owner_path(root))?.ok_or(CloudError::AuthExpired)?;
-    let key = account_key(CloudProviderId::GoogleDrive.as_str(), &owner.id);
-    if key == journal.next && journal.prepared {
-        store_binding(&account_path(root), &owner)?;
-        set_layer_value(
-            &global_config_path(root),
-            "cloud.provider",
-            Some(Value::from("google_drive")),
-        )
-        .map_err(|_| CloudError::AuthExpired)?;
-    }
-    crate::android_account_saves::recover_switch(root, &key).map_err(|_| CloudError::AuthExpired)
-}
-
 /// Bind a Drive identity, requiring confirmation before assigning saves to a
 /// different account.
 pub fn sign_in(
@@ -135,45 +45,24 @@ pub fn sign_in(
     state: &crate::app_state::AppState,
 ) -> Result<(), SignInFailure> {
     let root = &state.paths.data_root;
-    recover_switch(root)?;
-    *PENDING_ACCOUNT
-        .lock()
-        .unwrap_or_else(|error| error.into_inner()) = None;
+    saves::recover_switch(root)?;
+    saves::clear_pending();
     let token = authorize(app, None, true)?;
     let transport = crate::cloud_google_drive_account::cloud_http_transport();
     let identity = fetch_google_account_strict(transport.as_ref(), &token)?;
-    let binding = AccountBinding {
-        id: identity.account_id,
-        email: identity.account_label,
-    };
-    let owner = load_binding(&owner_path(root))?;
-    if owner.as_ref().is_some_and(|owner| owner.id != binding.id) {
-        let email = binding.email.clone();
-        *PENDING_ACCOUNT
-            .lock()
-            .unwrap_or_else(|error| error.into_inner()) = Some(binding);
-        return Err(SignInFailure::Confirmation(email));
-    }
-    let session = crate::app_state::lock(&state.session);
-    if owner.is_none() {
-        if session.is_some() {
-            return Err(
-                CloudError::Other("Close the game before connecting Google Drive.".into()).into(),
-            );
-        }
-        let account = account_key(CloudProviderId::GoogleDrive.as_str(), &binding.id);
-        crate::android_account_saves::adopt_local_saves(root, &account, &state.db())
-            .map_err(|error| CloudError::Other(format!("Cannot preserve local saves: {error}")))?;
-    }
-    store_selected(root, &binding)?;
-    drop(session);
-    Ok(())
-}
 
-pub fn owner_key(root: &Path) -> Result<Option<String>, CloudError> {
-    recover_switch(root)?;
-    Ok(load_binding(&owner_path(root))?
-        .map(|binding| account_key(CloudProviderId::GoogleDrive.as_str(), &binding.id)))
+    let binding = OwnerBinding {
+        provider: CloudProviderId::GoogleDrive,
+        id: identity.account_id,
+        label: identity.account_label,
+        uri: None,
+    };
+    let session = crate::app_state::lock(&state.session);
+    let label = binding.label.clone();
+    match saves::adopt(root, &state.db(), session.is_some(), binding)? {
+        Adoption::Selected => Ok(()),
+        Adoption::NeedsConfirmation => Err(SignInFailure::Confirmation(label)),
+    }
 }
 
 /// Called with the session lock held and cloud jobs stopped.
@@ -181,81 +70,34 @@ pub fn confirm_change(
     app: &tauri::AppHandle,
     state: &crate::app_state::AppState,
 ) -> Result<(), CloudError> {
-    let binding = PENDING_ACCOUNT
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .clone()
+    let binding = saves::pending()
+        .filter(|b| b.provider == CloudProviderId::GoogleDrive)
         .ok_or(CloudError::AuthExpired)?;
-    let token = authorize(app, Some(&binding.email), false)?;
+    let token = authorize(app, Some(&binding.label), false)?;
     let transport = crate::cloud_google_drive_account::cloud_http_transport();
     verify_google_account(transport.as_ref(), &token, &binding.id)?;
-    let root = &state.paths.data_root;
-    let previous = owner_key(root)?.ok_or(CloudError::AuthExpired)?;
-    struct ActiveSwitch;
-    impl Drop for ActiveSwitch {
-        fn drop(&mut self) {
-            SWITCH_ACTIVE.store(false, std::sync::atomic::Ordering::SeqCst);
-        }
-    }
-    SWITCH_ACTIVE.store(true, std::sync::atomic::Ordering::SeqCst);
-    let _active_switch = ActiveSwitch;
-    let next = account_key(CloudProviderId::GoogleDrive.as_str(), &binding.id);
-    crate::android_account_saves::begin_switch(root, &previous, &next)
-        .map_err(|_| CloudError::Other("Cannot prepare account switch".into()))?;
-    crate::android_account_saves::stage_library(root, &previous, &state.db()).map_err(|_| {
-        CloudError::Other("Cannot preserve local saves before switching account".into())
-    })?;
-    crate::android_account_saves::mark_prepared(root).map_err(|_| CloudError::AuthExpired)?;
-    store_selected(root, &binding)?;
-    crate::android_account_saves::recover_switch(root, &next)
-        .map_err(|_| CloudError::AuthExpired)?;
-    *PENDING_ACCOUNT
-        .lock()
-        .unwrap_or_else(|error| error.into_inner()) = None;
+    saves::confirm_switch(&state.paths.data_root, &state.db())?;
     Ok(())
-}
-
-fn store_selected(root: &Path, binding: &AccountBinding) -> Result<(), CloudError> {
-    store_binding(&owner_path(root), binding)?;
-    store_binding(&account_path(root), binding)?;
-    set_layer_value(
-        &global_config_path(root),
-        "cloud.provider",
-        Some(Value::from("google_drive")),
-    )
-    .map_err(|_| CloudError::AuthExpired)?;
-    Ok(())
-}
-
-pub fn sign_out(root: &Path) -> std::io::Result<()> {
-    recover_switch(root).map_err(io::Error::other)?;
-    *PENDING_ACCOUNT
-        .lock()
-        .unwrap_or_else(|error| error.into_inner()) = None;
-    match std::fs::remove_file(account_path(root)) {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
-    }
 }
 
 pub fn account(root: &Path) -> AccountState {
-    if recover_switch(root).is_err() {
+    if saves::recover_switch(root).is_err() {
         return AccountState::NeedsSignIn("Finish switching accounts before syncing.");
     }
     let Some(app) = APP.get().cloned() else {
         return AccountState::NeedsSignIn("Drive is not ready.");
     };
-    let binding = match load_binding(&account_path(root)) {
-        Ok(Some(binding)) => binding,
+    let binding = match saves::selected(root) {
+        Ok(Some(binding)) if binding.provider == CloudProviderId::GoogleDrive => binding,
         _ => return AccountState::NeedsSignIn("Sign in to Google Drive."),
     };
-    if !matches!(load_binding(&owner_path(root)), Ok(Some(owner)) if owner.id == binding.id) {
+    if !matches!(saves::owner(root), Ok(Some(owner)) if owner.key() == binding.key()) {
         return AccountState::NeedsSignIn("Reconnect Google Drive to finish switching accounts.");
     }
     let transport = crate::cloud_google_drive_account::cloud_http_transport();
     let token_transport = transport.clone();
     let account_id = binding.id.clone();
-    let email = binding.email.clone();
+    let email = binding.label.clone();
     let in_flight = crate::android_token_budget::process_limiter();
     let source = Box::new(move |budget, invalidated: Option<&SecretString>| {
         let app = app.clone();
@@ -293,9 +135,9 @@ pub fn account(root: &Path) -> AccountState {
     });
     let session = OAuthSession::with_platform_token_source(endpoints, transport, source);
     AccountState::Ready(CloudAccount {
-        account_key: account_key(CloudProviderId::GoogleDrive.as_str(), &binding.id),
-        label: binding.email.clone(),
-        provider: Arc::new(GoogleDriveProvider::new(session, binding.email)),
+        account_key: binding.key(),
+        label: binding.label.clone(),
+        provider: Arc::new(GoogleDriveProvider::new(session, binding.label)),
     })
 }
 

@@ -90,7 +90,7 @@ pub fn start(app: &AppHandle, game_id: i64, resume: bool) -> CommandResult<()> {
         let save = target
             .saves_dir(&state.paths.data_root)
             .ok_or_else(|| CommandError::invalid("No game save folder"))?;
-        let owner = crate::android_drive_auth::owner_key(&state.paths.data_root)
+        let owner = crate::android_save_owner::owner_key(&state.paths.data_root)
             .map_err(|error| CommandError::new("storage", error.to_string()))?;
         let account = owner.as_deref().unwrap_or("local");
         let save = android_save_dir(save, system.id, account);

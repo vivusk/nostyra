@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use cloud_sync::SyncUnit;
 use serde::{Deserialize, Serialize};
 
-#[cfg(target_os = "android")]
+use crate::android_save_checkpoint::sync_dir;
+#[cfg(any(target_os = "android", test))]
 use crate::cloud_unit_guard::android_save_dir;
 use crate::cloud_unit_guard::uses_android_account_save_dir;
 
@@ -43,7 +44,7 @@ pub fn read_switch(root: &Path) -> io::Result<Option<SwitchJournal>> {
 
 fn sync_parent(path: &Path) -> io::Result<()> {
     if let Some(parent) = path.parent() {
-        fs::File::open(parent)?.sync_all()?;
+        sync_dir(parent)?;
     }
     Ok(())
 }
@@ -82,8 +83,8 @@ pub fn stage(root: &Path, account: &str, unit: &SyncUnit) -> io::Result<()> {
         .parent()
         .ok_or_else(|| io::Error::other("invalid snapshot path"))?;
     fs::create_dir_all(parent)?;
-    fs::File::open(switch_dir(root))?.sync_all()?;
-    fs::File::open(root.join("cloud"))?.sync_all()?;
+    sync_dir(&switch_dir(root))?;
+    sync_dir(&root.join("cloud"))?;
     config_layers::write_atomically(&path, &serde_json::to_vec(&pair).map_err(io::Error::other)?)?;
     sync_parent(&path)
 }
@@ -111,8 +112,8 @@ pub fn stage_library(root: &Path, account: &str, db: &storage_db::Connection) ->
     Ok(())
 }
 
-/// First sign-in adopts saves made before the phone had a Drive owner.
-#[cfg(target_os = "android")]
+/// First sync setup adopts saves made before the phone had a cloud save owner.
+#[cfg(any(target_os = "android", test))]
 pub fn adopt_local_saves(
     root: &Path,
     account: &str,
@@ -139,7 +140,7 @@ fn adopt_local_save(local: &Path, assigned: &Path, journal: &Path) -> io::Result
     super::android_save_checkpoint::recover(local, journal)?;
     if super::android_save_checkpoint::needs_resave(journal) {
         return Err(io::Error::other(
-            "Play and save again before connecting Google Drive.",
+            "Play and save again before enabling cloud saves.",
         ));
     }
     let scope = cloud_sync::SyncScope {
@@ -203,13 +204,12 @@ pub fn recover_switch(root: &Path, owner: &str) -> io::Result<()> {
                         .join(&journal.previous)
                         .join(system.file_name());
                     fs::create_dir_all(&dest)?;
-                    fs::File::open(
+                    sync_dir(
                         dest.parent()
                             .ok_or_else(|| io::Error::other("invalid account directory"))?,
-                    )?
-                    .sync_all()?;
-                    fs::File::open(root.join("cloud/account-saves"))?.sync_all()?;
-                    fs::File::open(root.join("cloud"))?.sync_all()?;
+                    )?;
+                    sync_dir(&root.join("cloud/account-saves"))?;
+                    sync_dir(&root.join("cloud"))?;
                     for entry in fs::read_dir(system.path())? {
                         let entry = entry?;
                         let target = dest.join(entry.file_name());
@@ -298,7 +298,7 @@ pub fn snapshot(root: &Path, account: &str, unit: &SyncUnit) -> io::Result<()> {
         .ok_or_else(|| io::Error::other("invalid snapshot path"))?;
     fs::create_dir_all(parent)?;
     config_layers::write_atomically(&path, &bytes)?;
-    fs::File::open(parent)?.sync_all()
+    sync_dir(parent)
 }
 
 /// Restore only while the unit is locked, before sync or loading the core.
@@ -319,9 +319,7 @@ pub fn restore(root: &Path, account: &str, unit: &SyncUnit) -> io::Result<bool> 
         [pair.sram.as_deref(), pair.rtc.as_deref()],
     )?;
     fs::remove_file(&path)?;
-    if let Some(parent) = path.parent() {
-        fs::File::open(parent)?.sync_all()?;
-    }
+    sync_parent(&path)?;
     Ok(true)
 }
 
