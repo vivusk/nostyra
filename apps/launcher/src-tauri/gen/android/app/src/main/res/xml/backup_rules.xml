@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 9-11 backup. The RetroAchievements credentials are encrypted with a device-bound
+     Keystore key that is never backed up, so a restored copy could not be read. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="ra-secure.xml" />
+</full-backup-content>
