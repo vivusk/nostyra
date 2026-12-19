@@ -93,12 +93,14 @@ pub fn local_folder_account_id(folder: &Path) -> String {
 #[derive(Debug, Clone)]
 pub struct BaseManifestStore {
     root: PathBuf,
+    late_blobs: PathBuf,
 }
 
 impl BaseManifestStore {
     /// Store under `<data>/cloud/base/<account key>/`.
     pub fn new(data_root: &Path, account_key: &str) -> Self {
         Self {
+            late_blobs: data_root.join("cloud/late-blobs").join(account_key),
             root: data_root.join("cloud").join("base").join(account_key),
         }
     }
@@ -116,6 +118,11 @@ impl BaseManifestStore {
             }
         }
         path
+    }
+
+    /// Retry state is independent of the last successful sync.
+    pub fn late_blob_path(&self, unit: &SyncUnit) -> PathBuf {
+        self.late_blobs.join(format!("{}.json", unit.key()))
     }
 
     /// The unit's base; `None` when there is none yet. An unreadable / corrupt base

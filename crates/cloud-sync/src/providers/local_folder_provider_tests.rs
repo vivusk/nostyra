@@ -103,3 +103,64 @@ fn oversized_metadata_is_refused_blobs_still_stream() {
     provider.read_to("games/x/manifest.json", &mut out).unwrap();
     assert_eq!(out.len(), big.len());
 }
+
+#[test]
+fn syncthing_conflicts_stay_hidden_and_survive_gc_in_referenced_dirs() {
+    use crate::sync_test_harness::Pc;
+    let (_dir, provider) = crate::sync_test_harness::local_folder();
+    for artifact in [
+        "manifest.sync-conflict-20261219-101112-ABCDEFG.json",
+        "index.SYNC-CONFLICT-ab.json",
+        ".syncthing.temp",
+        "~syncthing~tmp",
+    ] {
+        assert!(is_client_artifact(artifact, ""));
+    }
+    assert!(!is_client_artifact("sync-game.srm", ""));
+    let pc = Pc::new("desktop");
+    let unit = pc.game("G");
+    pc.write(&unit, "save.srm", b"save");
+    pc.sync_ok(&provider, &unit);
+    let blob = pc.base(&unit).unwrap().manifest.files["save.srm"]
+        .blob
+        .clone();
+    let path = format!("{}{blob}", unit.remote_prefix());
+    let (dir, _) = path.rsplit_once('/').unwrap();
+    let hidden = format!("{dir}/save.sync-conflict-20261219-101112-ABCDEFG.srm");
+    let copy = provider.root().join(&hidden);
+    std::fs::write(&copy, b"conflict").unwrap();
+    assert_eq!(provider.list(dir).unwrap().len(), 1);
+    assert_eq!(provider.read(&path).unwrap().0, b"save");
+    assert_eq!(provider.read(&hidden), Err(CloudError::NotFound));
+    assert!(provider.delete(&hidden).is_err());
+    pc.write(&unit, "slot1.state", b"slot");
+    pc.sync_ok(&provider, &unit);
+    assert!(copy.is_file());
+}
+
+#[test]
+fn expired_view_refuses_all_storage_operations() {
+    let (_dir, provider) = crate::sync_test_harness::local_folder();
+    provider.write("dir/save", b"save", None).unwrap();
+    let view = provider
+        .budgeted(RequestBudget::until(Instant::now()))
+        .unwrap();
+    assert_eq!(view.list(""), Err(CloudError::Offline));
+    assert_eq!(view.read("dir/save"), Err(CloudError::Offline));
+    assert_eq!(
+        view.read_if_changed("dir/save", None),
+        Err(CloudError::Offline)
+    );
+    assert_eq!(
+        view.read_to("dir/save", &mut Vec::new()),
+        Err(CloudError::Offline)
+    );
+    assert_eq!(view.write("dir/save", b"x", None), Err(CloudError::Offline));
+    assert_eq!(
+        view.write_large("dir/save", &mut &b"x"[..], 1),
+        Err(CloudError::Offline)
+    );
+    assert_eq!(view.delete("dir/save"), Err(CloudError::Offline));
+    assert_eq!(view.delete_dir("dir"), Err(CloudError::Offline));
+    assert_eq!(provider.read("dir/save").unwrap().0, b"save");
+}

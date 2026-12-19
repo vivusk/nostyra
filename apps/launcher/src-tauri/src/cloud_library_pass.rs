@@ -39,6 +39,8 @@ pub struct PassSummary {
     pub clean_games: BTreeSet<i64>,
     pub errors: BTreeMap<i64, String>,
     pub offline: bool,
+    /// At least one manifest arrived before its blobs.
+    pub waiting_for_sync_app: bool,
     pub sign_in_expired: bool,
     /// The job slot could not be taken (another sync ran too long / closing).
     pub not_started: bool,
@@ -118,6 +120,22 @@ pub fn run_pass<H: CloudHost>(
                 summary.conflict_games.extend(&games);
                 dirty_games.extend(&games);
             }
+            Some(UnitResult::Done(outcome))
+                if matches!(
+                    outcome.status,
+                    SyncStatus::RemotePending { .. } | SyncStatus::RemoteInconsistent { .. }
+                ) =>
+            {
+                summary.pending_units += 1;
+                dirty_games.extend(&games);
+                if matches!(outcome.status, SyncStatus::RemotePending { .. }) {
+                    summary.waiting_for_sync_app = true;
+                } else {
+                    for game in &games {
+                        summary.errors.insert(*game, "cloud copy damaged".into());
+                    }
+                }
+            }
             Some(UnitResult::Done(_)) => summary.synced_units += 1,
             // Cancelled for a pre-play pull (not stopped): later units still go.
             Some(UnitResult::Failed(SyncUnitError::Cancelled)) if !guard.stopped() => {
@@ -171,3 +189,7 @@ fn unit_owners(games: &[PassGame]) -> BTreeMap<String, (SyncUnit, Vec<i64>)> {
     }
     units
 }
+
+#[cfg(test)]
+#[path = "cloud_library_pass_tests.rs"]
+mod tests;

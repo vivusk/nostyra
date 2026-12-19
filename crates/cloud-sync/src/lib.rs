@@ -22,7 +22,9 @@ mod content_hash;
 mod device_identity;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fake_http_transport;
+mod folder_client_artifacts;
 pub mod http_transport;
+mod late_blob_wait;
 mod local_file_snapshot;
 mod local_save_backups;
 mod manifest_path_safety;
@@ -65,6 +67,8 @@ mod sync_executor_fault_tests;
 #[cfg(test)]
 mod sync_executor_gc_tests;
 #[cfg(test)]
+mod sync_executor_late_blob_tests;
+#[cfg(test)]
 mod sync_executor_pull_only_tests;
 #[cfg(test)]
 mod sync_executor_race_tests;
@@ -91,6 +95,7 @@ pub use conflict_choice::{apply_choice, Choice};
 pub use content_hash::{sha256_file, sha256_hex};
 pub use device_identity::{current_computer_name, device_file, DeviceIdentity};
 pub use http_transport::{HttpTransport, RequestBudget};
+pub use late_blob_wait::LateBlobPolicy;
 pub use local_file_snapshot::{snapshot_local_dir, LocalFile, LocalSnapshot};
 pub use local_save_backups::{unit_backups_dir, BackupSide, BACKUPS_KEPT_PER_UNIT};
 pub use oauth_endpoints::{

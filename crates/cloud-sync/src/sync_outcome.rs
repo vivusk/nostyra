@@ -89,6 +89,8 @@ pub enum SyncStatus {
     NeedsChoice,
     /// Another PC kept committing this unit (two lost commits): try later.
     Busy,
+    /// The sync app may still be copying these files. No repair requested yet.
+    RemotePending { paths: Vec<String> },
     /// Blobs missing / corrupt in the cloud while the manifest did not move: unit not
     /// pulled (local untouched), paths flagged for repair in `index.json`.
     RemoteInconsistent { paths: Vec<String> },

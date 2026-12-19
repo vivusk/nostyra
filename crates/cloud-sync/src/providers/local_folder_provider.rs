@@ -6,14 +6,18 @@
 //! Client conflict copies (`… (conflicted copy) …`, OneDrive `…-<PCNAME>.…`) are
 //! never read: manifests are read by exact name and `list` hides them.
 
+use crate::{folder_client_artifacts::is_client_artifact, LateBlobPolicy, RequestBudget};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
-use sha2::{Digest, Sha256};
+#[path = "local_folder_transfer.rs"]
+mod transfer;
+use transfer::{check_deadline, copy_hashed};
 
 use crate::cloud_error::CloudError;
 use crate::cloud_storage_provider::{CloudStorageProvider, ListEntry, Rev};
-use crate::content_hash::{sha256_hex, to_hex};
+use crate::content_hash::sha256_hex;
 use crate::device_identity::current_computer_name;
 use crate::metadata_read_cap::read_file_capped;
 use crate::sync_staging::{is_safe_relative_path, join_rel};
@@ -21,13 +25,12 @@ use crate::sync_staging::{is_safe_relative_path, join_rel};
 /// Folder inside the user's folder that holds Nostyra's data.
 pub const LOCAL_FOLDER_SUBDIR: [&str; 2] = ["nostyra-cloud", "v1"];
 
-const COPY_BUFFER_BYTES: usize = 1024 * 1024;
-
 /// Storage in a plain folder.
 #[derive(Debug, Clone)]
 pub struct LocalFolderProvider {
     folder: PathBuf,
     root: PathBuf,
+    deadline: Option<Instant>,
 }
 
 impl LocalFolderProvider {
@@ -37,7 +40,11 @@ impl LocalFolderProvider {
         let root = LOCAL_FOLDER_SUBDIR
             .iter()
             .fold(folder.clone(), |path, seg| path.join(seg));
-        Self { folder, root }
+        Self {
+            folder,
+            root,
+            deadline: None,
+        }
     }
 
     /// `<folder>/nostyra-cloud/v1`.
@@ -46,22 +53,37 @@ impl LocalFolderProvider {
     }
 
     fn resolve(&self, path: &str) -> Result<PathBuf, CloudError> {
+        check_deadline(self.deadline).map_err(map_io)?;
         if path.is_empty() {
             return Ok(self.root.clone());
         }
         if !is_safe_relative_path(path) {
             return Err(CloudError::Other(format!("unsafe remote path {path:?}")));
         }
+        let pc = current_computer_name().to_ascii_lowercase();
+        if path.split('/').any(|name| is_client_artifact(name, &pc)) {
+            return Err(CloudError::NotFound);
+        }
         Ok(join_rel(&self.root, path))
     }
 }
 
 impl CloudStorageProvider for LocalFolderProvider {
+    fn late_blob_policy(&self) -> Option<LateBlobPolicy> {
+        Some(LateBlobPolicy::FOLDER_CLIENT)
+    }
+    fn budgeted(&self, budget: RequestBudget) -> Option<std::sync::Arc<dyn CloudStorageProvider>> {
+        Some(std::sync::Arc::new(Self {
+            deadline: budget.deadline,
+            ..self.clone()
+        }))
+    }
     fn list(&self, dir: &str) -> Result<Vec<ListEntry>, CloudError> {
         let read = std::fs::read_dir(self.resolve(dir)?).map_err(map_io)?;
         let pc = current_computer_name().to_ascii_lowercase();
         let mut entries = Vec::new();
         for entry in read {
+            check_deadline(self.deadline).map_err(map_io)?;
             let entry = entry.map_err(map_io)?;
             let Ok(name) = entry.file_name().into_string() else {
                 continue;
@@ -84,7 +106,9 @@ impl CloudStorageProvider for LocalFolderProvider {
 
     fn read_to(&self, path: &str, out: &mut dyn Write) -> Result<Rev, CloudError> {
         let mut file = std::fs::File::open(self.resolve(path)?).map_err(map_io)?;
-        copy_hashed(&mut file, out).map(Rev).map_err(map_io)
+        copy_hashed(&mut file, out, self.deadline)
+            .map(Rev)
+            .map_err(map_io)
     }
 
     fn write(&self, path: &str, bytes: &[u8], expect: Option<&Rev>) -> Result<Rev, CloudError> {
@@ -109,7 +133,7 @@ impl CloudStorageProvider for LocalFolderProvider {
         create_parent(&target)?;
         let tmp = target.with_file_name(format!("{}.tmp", file_name(&target)));
         let result = std::fs::File::create(&tmp).and_then(|mut file| {
-            let sha = copy_hashed(reader, &mut file)?;
+            let sha = copy_hashed(reader, &mut file, self.deadline)?;
             file.sync_all()?;
             drop(file);
             std::fs::rename(&tmp, &target)?;
@@ -126,43 +150,18 @@ impl CloudStorageProvider for LocalFolderProvider {
     }
 
     fn delete_dir(&self, dir: &str) -> Result<(), CloudError> {
+        let target = self.resolve(dir)?;
         if dir.is_empty() {
             return Err(CloudError::Other(
                 "refusing to delete the remote root".into(),
             ));
         }
-        ok_if_missing(std::fs::remove_dir_all(self.resolve(dir)?))
+        ok_if_missing(std::fs::remove_dir_all(target))
     }
 
     fn account_label(&self) -> String {
         self.folder.display().to_string()
     }
-}
-
-/// Temp files of our atomic writes and desktop-client conflict copies.
-fn is_client_artifact(name: &str, pc_lower: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    let stem = lower
-        .rsplit_once('.')
-        .map_or(lower.as_str(), |(stem, _)| stem);
-    lower.ends_with(".tmp")
-        || lower.contains("conflicted copy")
-        || (!pc_lower.is_empty() && stem.ends_with(&format!("-{pc_lower}")))
-}
-
-/// Copies `reader` into `out` in 1 MiB chunks; sha256 of the bytes copied.
-fn copy_hashed(reader: &mut dyn Read, out: &mut dyn Write) -> io::Result<String> {
-    let mut hasher = Sha256::new();
-    let mut buffer = vec![0u8; COPY_BUFFER_BYTES];
-    loop {
-        let read = reader.read(&mut buffer)?;
-        if read == 0 {
-            break;
-        }
-        hasher.update(&buffer[..read]);
-        out.write_all(&buffer[..read])?;
-    }
-    Ok(to_hex(&hasher.finalize()))
 }
 
 fn file_name(path: &Path) -> String {
@@ -187,6 +186,7 @@ fn ok_if_missing(result: io::Result<()>) -> Result<(), CloudError> {
 
 fn map_io(err: io::Error) -> CloudError {
     match err.kind() {
+        io::ErrorKind::TimedOut => CloudError::Offline,
         io::ErrorKind::NotFound => CloudError::NotFound,
         io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => CloudError::QuotaFull,
         _ => CloudError::Other(err.to_string()),

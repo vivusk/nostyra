@@ -42,6 +42,7 @@ pub(super) struct State {
     pub(super) faults: Vec<Fault>,
     /// (calls left before it fires, error).
     pub(super) nth: Option<(usize, CloudError)>,
+    pub(super) policy: Option<crate::LateBlobPolicy>,
     pub(super) offline: bool,
     pub(super) conditional: bool,
 }
@@ -67,6 +68,7 @@ impl FakeCloudProvider {
             calls: Vec::new(),
             faults: Vec::new(),
             nth: None,
+            policy: None,
             offline: false,
             conditional: true,
         };
@@ -85,6 +87,11 @@ impl FakeCloudProvider {
     /// `false` = `expect` revs are ignored (last writer wins).
     pub fn set_conditional_writes(&self, on: bool) {
         self.lock().conditional = on;
+    }
+
+    /// Simulate a folder client delivering commits out of order.
+    pub fn set_late_blob_policy(&self, policy: crate::LateBlobPolicy) {
+        self.lock().policy = Some(policy);
     }
 
     /// Every call fails with `Offline` while set.

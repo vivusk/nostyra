@@ -10,7 +10,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use cloud_sync::{BaseManifestStore, SyncPhase, SyncUnit};
+use cloud_sync::{SyncPhase, SyncUnit};
 
 use crate::app_state::ActiveSession;
 use crate::cloud_sync_state::CloudSyncState;
@@ -181,23 +181,22 @@ pub fn remove_unit_bases(data_root: &Path, system: &str, content_sha1: &str) -> 
     let Some(unit) = SyncUnit::game(system, content_sha1, PathBuf::new()) else {
         return Ok(());
     };
-    let accounts = match std::fs::read_dir(data_root.join("cloud").join("base")) {
-        Ok(entries) => entries,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(err) => return Err(err),
-    };
-    for entry in accounts {
-        let entry = entry?;
-        let Some(account) = entry.file_name().to_str().map(str::to_string) else {
-            continue;
+    for dir in ["base", "late-blobs"] {
+        let accounts = match std::fs::read_dir(data_root.join("cloud").join(dir)) {
+            Ok(entries) => entries,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
+            Err(err) => return Err(err),
         };
-        if !entry.file_type()?.is_dir() {
-            continue;
-        }
-        let base = BaseManifestStore::new(data_root, &account).path_for(&unit);
-        match std::fs::remove_file(&base) {
-            Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(err),
-            _ => {}
+        for entry in accounts {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() {
+                let path = entry.path().join(format!("{}.json", unit.key()));
+                if let Err(err) = std::fs::remove_file(path) {
+                    if err.kind() != io::ErrorKind::NotFound {
+                        return Err(err);
+                    }
+                }
+            }
         }
     }
     Ok(())

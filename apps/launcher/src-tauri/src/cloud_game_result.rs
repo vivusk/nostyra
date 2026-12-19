@@ -52,6 +52,10 @@ pub fn game_result(
             }
             UnitResult::Done(outcome) => match &outcome.status {
                 SyncStatus::Busy => offline = true,
+                SyncStatus::RemotePending { .. } => {
+                    problem =
+                        Some("waiting for your sync app to finish copying this save".to_string());
+                }
                 SyncStatus::RemoteInconsistent { .. } => {
                     problem = Some("cloud copy damaged; kept this PC's saves".to_string());
                 }

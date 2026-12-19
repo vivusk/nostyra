@@ -95,7 +95,7 @@ impl GoogleDriveProvider {
 impl CloudStorageProvider for GoogleDriveProvider {
     fn blob_gc_interval(&self) -> std::num::NonZeroU64 {
         // Listing and deleting Drive folders costs extra requests after the commit.
-        std::num::NonZeroU64::new(4).expect("positive cleanup interval")
+        std::num::NonZeroU64::new(4).unwrap_or(std::num::NonZeroU64::MIN)
     }
 
     fn list(&self, dir: &str) -> Result<Vec<ListEntry>, CloudError> {

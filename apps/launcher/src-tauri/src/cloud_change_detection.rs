@@ -23,6 +23,7 @@ pub fn changed_or_dirty(
 ) -> Result<(CloudIndex, BTreeSet<String>), CloudError> {
     let (index, _) = read_index(account.provider.as_ref())?;
     let bases = BaseManifestStore::new(data_root, &account.account_key);
+    let waits_for_blobs = account.provider.late_blob_policy().is_some();
     let mut keys = BTreeSet::new();
     for (key, (unit, _)) in units {
         let base = bases.load(unit).ok().flatten();
@@ -31,7 +32,8 @@ pub fn changed_or_dirty(
             .units
             .get(key)
             .is_some_and(|entry| entry.needs_sync(base_generation));
-        if remote_changed {
+        // A game job can see the manifest before either the index or its blobs.
+        if remote_changed || (waits_for_blobs && bases.late_blob_path(unit).exists()) {
             keys.insert(key.clone());
             continue;
         }

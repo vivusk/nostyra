@@ -279,6 +279,8 @@ pub fn record_pass(cloud: &CloudSyncState, summary: &PassSummary) {
         "sign in again".to_string()
     } else if summary.offline {
         "offline".to_string()
+    } else if summary.waiting_for_sync_app {
+        "waiting for sync app".to_string()
     } else if !summary.conflict_games.is_empty() {
         format!("conflicts: {}", summary.conflict_games.len())
     } else if !summary.errors.is_empty() {
