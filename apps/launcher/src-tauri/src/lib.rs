@@ -24,6 +24,8 @@ mod android_library_scan;
 mod android_library_scan_core;
 mod android_licence_texts;
 #[cfg(any(target_os = "android", test))]
+mod android_local_folder_account;
+#[cfg(any(target_os = "android", test))]
 mod android_pad_input;
 #[cfg(target_os = "android")]
 mod android_ra_credentials;
@@ -54,6 +56,8 @@ mod app_state;
 mod asset_scope_dirs;
 mod bug_report_system_info;
 mod bug_report_zip;
+#[cfg(test)]
+mod cloud_android_folder_flow_tests;
 mod cloud_app_host;
 mod cloud_change_detection;
 mod cloud_close_wait;
@@ -134,7 +138,10 @@ pub fn run() -> anyhow::Result<()> {
         .manage(achievements_commands::RaAccountCache::default())
         .setup(|app| {
             #[cfg(target_os = "android")]
-            android_drive_auth::set_app(app.handle());
+            {
+                android_drive_auth::set_app(app.handle());
+                android_local_folder_account::set_app(app.handle());
+            }
             let state = AppState::init(app.handle())?;
             // Before any Play: old `<rom key>` save folders get their content id.
             legacy_game_files_migration::migrate_legacy_game_files_at_startup(

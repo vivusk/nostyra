@@ -38,6 +38,14 @@ mod mobile {
         )
     }
 
+    pub fn persisted(app: &AppHandle) -> Result<Vec<String>, CloudError> {
+        #[derive(serde::Deserialize)]
+        struct Trees {
+            uris: Vec<String>,
+        }
+        Ok(call::<Trees>(app, "persistedSyncTrees", json!({}))?.uris)
+    }
+
     pub fn check(app: &AppHandle, uri: &str) -> Result<Grant, CloudError> {
         call(app, "checkSyncTree", json!({"uri":uri}))
     }
@@ -134,6 +142,7 @@ mod mobile {
 #[tauri::command]
 pub async fn pick_android_sync_tree(app: tauri::AppHandle) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        crate::android_local_folder_account::recover_grants(&app);
         mobile::call::<crate::android_sync_tree_replies::Choice>(
             &app,
             "chooseSyncTree",

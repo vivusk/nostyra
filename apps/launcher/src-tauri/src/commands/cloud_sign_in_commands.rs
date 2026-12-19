@@ -6,6 +6,7 @@
 
 #[cfg(not(target_os = "android"))]
 use std::sync::atomic::AtomicBool;
+#[cfg(not(target_os = "android"))]
 use std::sync::atomic::Ordering;
 #[cfg(not(target_os = "android"))]
 use std::sync::Arc;
@@ -97,6 +98,9 @@ pub async fn cloud_sign_in(
                 "Wait for the current cloud sync to stop.",
             ));
         }
+        let pending = crate::android_save_owner::pending().and_then(|b| b.uri);
+        crate::android_save_owner::clear_pending();
+        crate::android_local_folder_account::release_if_unused(&app, &state, pending);
         crate::android_drive_auth::sign_in(&app, &state).map_err(|error| match error {
             crate::android_drive_auth::SignInFailure::Cloud(error) => {
                 CommandError::new("cloud_sign_in", error.to_string())
@@ -138,9 +142,14 @@ pub async fn cloud_confirm_android_account(app: AppHandle) -> CommandResult<Clou
                 "Close the game before switching accounts.",
             ));
         }
-        crate::android_drive_auth::confirm_change(&app, &state)
+        let old = crate::android_save_owner::selected(&state.paths.data_root)
+            .ok()
+            .flatten()
+            .and_then(|b| b.uri);
+        crate::android_local_folder_account::confirm_pending(&app, &state)
             .map_err(|error| CommandError::new("cloud_sign_in", error.to_string()))?;
         drop(session);
+        crate::android_local_folder_account::release_if_unused(&app, &state, old);
         *lock(&state.cloud.account) = None;
         *state.cloud.status() = CloudStatus::default();
         drop(_change);
@@ -186,11 +195,29 @@ pub fn sign_in_error(err: SignInError) -> CommandError {
 }
 
 /// Cancels a waiting browser sign-in (no-op when none runs).
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub fn cloud_cancel_sign_in(state: tauri::State<'_, AppState>) {
     if let Some(cancel) = lock(&state.cloud.sign_in_cancel).as_ref() {
         cancel.store(true, Ordering::SeqCst);
     }
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn cloud_cancel_sign_in(app: AppHandle) -> CommandResult<()> {
+    run_blocking(move || {
+        let _guard = crate::android_save_owner::lock_account_mutation();
+        let pending = crate::android_save_owner::pending().and_then(|b| b.uri);
+        crate::android_save_owner::clear_pending();
+        crate::android_local_folder_account::release_if_unused(
+            &app,
+            &app.state::<AppState>(),
+            pending,
+        );
+        Ok(())
+    })
+    .await
 }
 
 /// Turns cloud saves off for this PC: any stored OAuth account is deleted, whichever
@@ -216,7 +243,11 @@ pub async fn cloud_sign_out(app: AppHandle) -> CommandResult<CloudStatusView> {
             if !state.cloud.wait_for_no_job(std::time::Duration::from_secs(15)) {
                 return Err(CommandError::new("busy", "Wait for the current cloud sync to stop."));
             }
+            let old=crate::android_save_owner::selected(data_root).ok().flatten().and_then(|b|b.uri);
+            let pending=crate::android_save_owner::pending().and_then(|b|b.uri);
             crate::android_save_owner::clear_selected(data_root).map_err(sign_in_removal_error)?;
+            crate::android_local_folder_account::release_if_unused(&app,&state,old);
+            crate::android_local_folder_account::release_if_unused(&app,&state,pending);
         }
         let off = Value::from(CloudProviderId::Off.as_str());
         set_layer_value(&global_config_path(data_root), "cloud.provider", Some(off))?;

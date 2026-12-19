@@ -213,7 +213,7 @@ where
         .name("cloud-pass".into())
         .spawn(move || {
             let summary = run_pass(&host, &account, scope, request());
-            record_pass(host.ctx().cloud, &summary);
+            record_pass(host.ctx().cloud, &account, &summary);
             host.notify(CLOUD_STATUS_CHANGED, serde_json::json!({}));
         });
     if let Err(err) = spawned {
@@ -258,8 +258,15 @@ pub fn record_game_result(
 }
 
 /// Stores a pass summary.
-pub fn record_pass(cloud: &CloudSyncState, summary: &PassSummary) {
+pub fn record_pass(cloud: &CloudSyncState, account: &CloudAccount, summary: &PassSummary) {
     let mut status = cloud.status();
+    // Account switches clear the provider before resetting status. Holding the
+    // status lock here keeps a late scan from overwriting that reset.
+    if summary.android_folder_scan_failed
+        && !crate::cloud_provider_factory::check_provider(cloud, account, summary.sign_in_expired)
+    {
+        return;
+    }
     if summary.not_started {
         status.last_result = Some("busy".to_string());
         return;

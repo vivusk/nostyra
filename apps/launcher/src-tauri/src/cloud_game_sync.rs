@@ -89,11 +89,17 @@ pub fn sync_units(
         }
         #[cfg(target_os = "android")]
         {
-            let current = crate::cloud_provider_factory::current_account(
-                ctx.data_root,
-                ctx.cloud,
-                &crate::cloud_provider_factory::cloud_config(ctx.data_root),
-            );
+            let config = crate::cloud_provider_factory::cloud_config(ctx.data_root);
+            let current = if config.provider == config_layers::CloudProviderId::LocalFolder {
+                crate::android_local_folder_account::account(
+                    ctx.data_root,
+                    ctx.cloud,
+                    &config.local_folder,
+                    false,
+                )
+            } else {
+                crate::cloud_provider_factory::current_account(ctx.data_root, ctx.cloud, &config)
+            };
             if !matches!(current, crate::cloud_provider_factory::AccountState::Ready(ref active) if active.account_key == account.account_key)
             {
                 guard.leave_unit();
@@ -151,6 +157,9 @@ pub fn sync_units(
             progress: &progress,
         };
         let result = sync_unit(&sync, unit, options);
+        if scope.android && matches!(result, Err(SyncUnitError::Cloud(CloudError::AuthExpired))) {
+            crate::cloud_provider_factory::check_provider(ctx.cloud, account, true);
+        }
         guard.leave_unit();
         results.push(match result {
             Ok(outcome) => UnitResult::Done(outcome),

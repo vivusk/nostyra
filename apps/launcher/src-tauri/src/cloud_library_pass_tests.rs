@@ -102,7 +102,7 @@ fn cloud_library_pass_retries_pre_play_pending_before_index_arrives() {
         assert!(waiting.waiting_for_sync_app);
         assert_eq!(waiting.pending_units, 1);
         assert!(!waiting.clean_games.contains(&1));
-        record_pass(b.cloud(), &waiting);
+        record_pass(b.cloud(), &account, &waiting);
         assert_eq!(
             b.cloud().status().last_result.as_deref(),
             Some("waiting for sync app")
@@ -112,14 +112,14 @@ fn cloud_library_pass_retries_pre_play_pending_before_index_arrives() {
             let damaged = pass();
             assert_eq!(damaged.pending_units, 1);
             assert!(!damaged.clean_games.contains(&1));
-            record_pass(b.cloud(), &damaged);
+            record_pass(b.cloud(), &account, &damaged);
             assert_eq!(b.cloud().status().last_result.as_deref(), Some("errors: 1"));
             assert!(b.cloud().status().game_errors.contains_key(&1));
         }
         fake.put(&path, &blob);
         let recovered = pass();
         assert_eq!(recovered.synced_units, 1);
-        record_pass(b.cloud(), &recovered);
+        record_pass(b.cloud(), &account, &recovered);
         assert_eq!(b.cloud().status().last_result.as_deref(), Some("ok"));
         assert!(b.cloud().status().game_errors.is_empty());
         assert_eq!(b.read(&tb, "save.srm").unwrap(), b"save");

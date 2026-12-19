@@ -212,12 +212,18 @@ pub fn finished(started_at: i64, duration_s: i64) {
         }
     }
     let mut slot = lock(&state.session);
+    // Capture the destination before releasing the session to account changes.
+    let destination = crate::android_save_owner::selected(&state.paths.data_root)
+        .ok()
+        .flatten();
     if slot.as_ref().is_some_and(|s| s.game_id == game_id) {
         *slot = None;
     }
     drop(slot);
     drop(staged);
-    crate::cloud_app_host::spawn_push_after_session(&app, game_id);
+    if let Some(destination) = destination {
+        crate::cloud_app_host::spawn_android_push(&app, game_id, destination);
+    }
     emit(
         &app,
         crate::app_events::ACHIEVEMENTS_CHANGED,

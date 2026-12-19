@@ -91,11 +91,11 @@ pub fn syncs_system(provider: CloudProviderId, system: &str) -> bool {
 }
 
 pub(crate) fn syncs_system_on_platform(
-    provider: CloudProviderId,
+    _provider: CloudProviderId,
     system: &str,
     android: bool,
 ) -> bool {
-    !android || provider != CloudProviderId::GoogleDrive || system_catalog::plays_on_android(system)
+    !android || system_catalog::plays_on_android(system)
 }
 
 /// The account for `config`, reusing the cached provider while the config and the
@@ -109,6 +109,15 @@ pub fn current_account(
     #[cfg(target_os = "android")]
     if config.provider == CloudProviderId::GoogleDrive {
         return crate::android_drive_auth::account(data_root);
+    }
+    #[cfg(target_os = "android")]
+    if config.provider == CloudProviderId::LocalFolder {
+        return crate::android_local_folder_account::account(
+            data_root,
+            cloud,
+            &config.local_folder,
+            true,
+        );
     }
     current_account_with(data_root, cloud, config, || {
         client_credentials(OAuthProvider::GoogleDrive)
@@ -134,14 +143,22 @@ pub fn current_account_with(
         Err(state) => return forget(cloud, state),
     };
     let key = (config.provider, discriminator);
+    cached_account(cloud, key, || match google {
+        Some(credentials) => google_drive_account(data_root, credentials, cloud_http_transport()),
+        None => local_folder_account(&config.local_folder),
+    })
+}
+
+pub(crate) fn cached_account(
+    cloud: &CloudSyncState,
+    key: (CloudProviderId, String),
+    build: impl FnOnce() -> AccountState,
+) -> AccountState {
     let mut cached = lock(&cloud.account);
     if let Some(entry) = cached.as_ref().filter(|entry| entry.key == key) {
         return AccountState::Ready(entry.account.clone());
     }
-    let state = match google {
-        Some(credentials) => google_drive_account(data_root, credentials, cloud_http_transport()),
-        None => local_folder_account(&config.local_folder),
-    };
+    let state = build();
     *cached = match &state {
         AccountState::Ready(account) => Some(CachedAccount {
             key,
@@ -166,7 +183,7 @@ fn account_discriminator(data_root: &Path, config: &CloudConfig) -> Result<Strin
     }
 }
 
-fn forget(cloud: &CloudSyncState, state: AccountState) -> AccountState {
+pub(crate) fn forget(cloud: &CloudSyncState, state: AccountState) -> AccountState {
     *lock(&cloud.account) = None;
     state
 }
@@ -205,4 +222,60 @@ pub fn provider_name(id: CloudProviderId) -> &'static str {
         CloudProviderId::Dropbox => "Dropbox",
         CloudProviderId::LocalFolder => "Local folder",
     }
+}
+
+/// Android storage over a SAF tree, with a private journal per stable folder identity.
+#[cfg(any(target_os = "android", test))]
+pub(crate) fn document_folder_account(
+    tree: Arc<dyn cloud_sync::DocumentTree>,
+    identity: &str,
+    root: &Path,
+    scratch: &Path,
+) -> Result<CloudAccount, cloud_sync::CloudError> {
+    let key = account_key(CloudProviderId::LocalFolder.as_str(), identity);
+    let label = tree.label();
+    let provider = cloud_sync::DocumentFolderProvider::new(
+        tree,
+        scratch,
+        root.join("cloud/saf-intents").join(&key),
+        &cloud_sync::current_computer_name(),
+    )?;
+    Ok(CloudAccount {
+        provider: Arc::new(provider),
+        account_key: key,
+        label,
+    })
+}
+
+#[cfg(any(target_os = "android", test))]
+pub(crate) fn cached_folder(
+    cloud: &CloudSyncState,
+    id: &str,
+    uri: &str,
+    build: impl FnOnce() -> Result<CloudAccount, cloud_sync::CloudError>,
+) -> AccountState {
+    let key = (CloudProviderId::LocalFolder, format!("{id}\0{uri}"));
+    cached_account(cloud, key, || match build() {
+        Ok(a) => AccountState::Ready(a),
+        Err(_) => AccountState::NeedsSignIn("Cannot prepare the sync folder. Choose it again."),
+    })
+}
+
+/// An index scan can finish after another account has replaced its provider.
+pub(crate) fn check_provider(
+    cloud: &CloudSyncState,
+    account: &CloudAccount,
+    invalidate: bool,
+) -> bool {
+    let mut slot = lock(&cloud.account);
+    if slot
+        .as_ref()
+        .is_some_and(|cached| Arc::ptr_eq(&cached.account.provider, &account.provider))
+    {
+        if invalidate {
+            *slot = None;
+        }
+        return true;
+    }
+    false
 }

@@ -115,7 +115,7 @@ fn request_with_config(
     config: &CloudConfig,
 ) -> Result<GameSyncRequest, SyncGameResult> {
     if !syncs_system(config.provider, &target.system) {
-        return Err(skipped("This system is unavailable for Google Drive sync."));
+        return Err(skipped("This system is unavailable for cloud sync."));
     }
     let account = ready_account(data_root, cloud, config)?;
     let units = account_sync_units(data_root, target, &account.account_key).map_err(skipped)?;
@@ -165,6 +165,43 @@ fn library_games(
 
 /// After `finish_session` freed the slot: push the game's units in the background.
 pub fn spawn_push_after_session(app: &AppHandle, game_id: i64) {
+    push_if_current(app, game_id, |_| true);
+}
+
+#[cfg(any(target_os = "android", test))]
+pub(crate) fn defer_push(
+    root: std::path::PathBuf,
+    destination: crate::android_save_owner::OwnerBinding,
+    work: impl FnOnce(&dyn Fn(&CloudAccount) -> bool) + Send + 'static,
+) {
+    tauri::async_runtime::spawn_blocking(move || {
+        let current = || {
+            crate::android_save_owner::selected(&root)
+                .ok()
+                .flatten()
+                .as_ref()
+                == Some(&destination)
+        };
+        if current() {
+            work(&|account| account.account_key == destination.key() && current());
+        }
+    });
+}
+
+#[cfg(target_os = "android")]
+pub fn spawn_android_push(
+    app: &AppHandle,
+    game_id: i64,
+    destination: crate::android_save_owner::OwnerBinding,
+) {
+    let handle = app.clone();
+    let root = app.state::<AppState>().paths.data_root.clone();
+    defer_push(root, destination, move |current| {
+        push_if_current(&handle, game_id, current)
+    });
+}
+
+fn push_if_current(app: &AppHandle, game_id: i64, current: impl FnOnce(&CloudAccount) -> bool) {
     static NEXT_SYNC_ID: AtomicU32 = AtomicU32::new(0);
     let state = app.state::<AppState>();
     let data_root = &state.paths.data_root;
@@ -187,7 +224,11 @@ pub fn spawn_push_after_session(app: &AppHandle, game_id: i64) {
         SyncOptions::both(),
         &config,
     ) {
-        Ok(request) => spawn_post_session_job(app.clone(), request, sync_id),
+        Ok(request) => {
+            if current(&request.account) {
+                spawn_post_session_job(app.clone(), request, sync_id);
+            }
+        }
         Err(result) => notify_post_session(app, game_id, sync_id, Some(&result)),
     }
 }
@@ -248,6 +289,15 @@ fn spawn_startup_cloud_sync(app: &AppHandle, data_root: &Path) {
 /// `lib.rs` setup hook: startup pass + close-wait on the main window.
 pub fn setup(app: &AppHandle) {
     let data_root = app.state::<AppState>().paths.data_root.clone();
+    #[cfg(target_os = "android")]
+    {
+        let handle = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            crate::android_local_folder_account::recover_grants(&handle);
+            spawn_startup_cloud_sync(&handle, &data_root)
+        });
+    }
+    #[cfg(not(target_os = "android"))]
     spawn_startup_cloud_sync(app, &data_root);
     let Some(window) = app.get_webview_window("main") else {
         tracing::warn!("no main window: cloud close-wait not installed");

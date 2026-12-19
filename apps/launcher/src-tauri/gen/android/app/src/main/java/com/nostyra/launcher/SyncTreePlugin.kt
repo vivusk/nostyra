@@ -114,6 +114,17 @@ class SyncTreePlugin(private val activity: Activity) : Plugin(activity) {
         } catch (e: Exception) { invoke.resolve(failure(e)) }
     }
 
+    // Sync is the only feature persisting write access. ROM grants are read-only.
+    @Command
+    fun persistedSyncTrees(invoke: Invoke) {
+        try {
+            val uris = JSArray()
+            resolver.persistedUriPermissions.filter { it.isWritePermission && DocumentsContract.isTreeUri(it.uri) }
+                .forEach { uris.put(it.uri.toString()) }
+            invoke.resolve(JSObject().put("uris", uris))
+        } catch (e: Exception) { invoke.resolve(failure(e)) }
+    }
+
     @Command
     fun releaseSyncTree(invoke: Invoke) {
         try {

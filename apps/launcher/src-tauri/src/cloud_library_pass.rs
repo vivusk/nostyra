@@ -42,6 +42,8 @@ pub struct PassSummary {
     /// At least one manifest arrived before its blobs.
     pub waiting_for_sync_app: bool,
     pub sign_in_expired: bool,
+    /// The pre-claim scan may outlive a folder switch. Validate at publication.
+    pub(crate) android_folder_scan_failed: bool,
     /// The job slot could not be taken (another sync ran too long / closing).
     pub not_started: bool,
 }
@@ -78,6 +80,11 @@ pub fn run_pass<H: CloudHost>(
             ),
             Err(err) => {
                 tracing::warn!(target: "cloud_sync", error = %err, "cloud index unreadable");
+                if scope.android && matches!(err, cloud_sync::CloudError::AuthExpired) {
+                    summary.sign_in_expired = true;
+                }
+                summary.android_folder_scan_failed =
+                    scope.android && account.provider.late_blob_policy().is_some();
                 summary.offline = true;
                 return summary;
             }
