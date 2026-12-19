@@ -9,6 +9,16 @@
   }
 }
 
+/* Android tablets (both sides ≥ 600 px): navigation rail, desktop type scale.
+   Declared after `md`, so its utilities win over `md:` ones. */
+@custom-variant tablet {
+  @media (min-width: 600px) and (min-height: 600px) {
+    &:where([data-android] *) {
+      @slot;
+    }
+  }
+}
+
 /* Phones held sideways: too short to stack content vertically. */
 @custom-variant short-landscape {
   @media (orientation: landscape) and (max-height: 599px) {

@@ -75,7 +75,7 @@ function ShellLayout({ android }: { android: boolean }) {
   }, [route, scrollRef]);
 
   return (
-    <div className="flex h-full flex-col-reverse md:flex-row">
+    <div className="flex h-full flex-col-reverse md:flex-row tablet:flex-row">
       <SidebarNavigation
         currentPage={rootPageOf(route)}
         onNavigate={openPage}
@@ -84,7 +84,7 @@ function ShellLayout({ android }: { android: boolean }) {
         activeSystem={library.system}
         onOpenSystem={openSystem}
       />
-      <main ref={scrollRef} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto px-4 pt-5 pb-8 md:px-10 md:pt-8 md:pb-14 phone:px-f21 phone:pt-f21 phone:pb-f34">
+      <main ref={scrollRef} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto px-4 pt-5 pb-8 md:px-10 md:pt-8 md:pb-14 phone:px-f21 phone:pt-f21 phone:pb-f34 tablet:px-8 tablet:pt-8 tablet:pb-10">
         <ReconnectFoldersBanner />
         <PendingSavesBanner />
         {!android && <UpdateAvailableBanner />}

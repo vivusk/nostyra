@@ -9,10 +9,11 @@ interface HomeHeroSelectorProps {
 }
 
 /** Epic-style column next to the hero (wraps below it at narrow widths): 60×76 cover
- *  thumb + title + reason; the active row has an accent inset bar. */
+ *  thumb + title + reason; the active row has an accent inset bar. On a tablet too
+ *  narrow for hero + column (820 px = hero 560 + gap 20 + column 240), a 2×2 grid below. */
 export function HomeHeroSelector({ entries, selected, onSelect }: HomeHeroSelectorProps) {
   return (
-    <div role="group" aria-label="Featured games" className="flex max-w-[300px] flex-[1_1_240px] flex-col gap-2 phone:launcher-scroll-row phone:max-w-none phone:basis-full phone:flex-row phone:snap-x phone:p-0.5">
+    <div role="group" aria-label="Featured games" className="flex max-w-[300px] flex-[1_1_240px] flex-col gap-2 phone:launcher-scroll-row phone:max-w-none phone:basis-full phone:flex-row phone:snap-x phone:p-0.5 tablet:@max-[820px]:grid tablet:@max-[820px]:max-w-none tablet:@max-[820px]:basis-full tablet:@max-[820px]:grid-cols-2">
       {entries.map((entry, index) => {
         const active = index === selected;
         return (

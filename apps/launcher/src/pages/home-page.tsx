@@ -41,7 +41,7 @@ export function HomePage() {
   }
   const hero = entries[selected];
   return (
-    <div className="flex flex-col gap-10 phone:gap-f21">
+    <div className="@container flex flex-col gap-10 phone:gap-f21">
       <HomeTopBar />
       {hero ? (
         <section aria-label="Featured" className="flex flex-wrap gap-5 phone:gap-f13">
