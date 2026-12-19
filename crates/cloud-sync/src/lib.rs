@@ -37,12 +37,17 @@ mod oauth_sign_in;
 mod oauth_token_client;
 mod oauth_token_session;
 pub mod providers;
+pub use providers::{
+    document_folder_provider::DocumentFolderProvider, document_tree::DocumentTree,
+};
 mod remote_blob_gc;
 mod remote_case_alias_filter;
 mod secret_string;
 mod sync_base_update;
 mod sync_commit_finish;
 mod sync_download;
+#[cfg(test)]
+mod sync_executor_document_folder_tests;
 mod sync_manifest;
 mod sync_outcome;
 mod sync_plan_executor;

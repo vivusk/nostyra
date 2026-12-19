@@ -2,8 +2,9 @@
 //! manifests (provider hashes differ: quickXorHash, content_hash, md5).
 
 use std::fmt::Write as _;
-use std::io::Read;
+use std::io::{self, Read, Write};
 use std::path::Path;
+use std::time::Instant;
 
 use sha2::{Digest, Sha256};
 
@@ -37,6 +38,33 @@ pub(crate) fn to_hex(digest: &[u8]) -> String {
             let _ = write!(out, "{byte:02x}"); // writing to a String cannot fail
             out
         })
+}
+
+pub(crate) fn check_deadline(deadline: Option<Instant>) -> io::Result<()> {
+    if deadline.is_some_and(|end| Instant::now() >= end) {
+        return Err(io::ErrorKind::TimedOut.into());
+    }
+    Ok(())
+}
+
+/// Copies `reader` into `out` in 1 MiB chunks; sha256 of the bytes copied.
+pub(crate) fn copy_hashed(
+    reader: &mut dyn Read,
+    out: &mut dyn Write,
+    deadline: Option<Instant>,
+) -> io::Result<String> {
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0u8; HASH_BUFFER_BYTES];
+    loop {
+        check_deadline(deadline)?;
+        let read = reader.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+        out.write_all(&buffer[..read])?;
+    }
+    Ok(to_hex(&hasher.finalize()))
 }
 
 #[cfg(test)]

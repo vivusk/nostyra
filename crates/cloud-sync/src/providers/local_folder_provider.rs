@@ -11,9 +11,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-#[path = "local_folder_transfer.rs"]
-mod transfer;
-use transfer::{check_deadline, copy_hashed};
+use crate::content_hash::{check_deadline, copy_hashed};
 
 use crate::cloud_error::CloudError;
 use crate::cloud_storage_provider::{CloudStorageProvider, ListEntry, Rev};
