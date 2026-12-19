@@ -14,6 +14,7 @@ import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.ViewConfiguration
+import android.window.OnBackInvokedDispatcher
 import android.view.WindowManager.LayoutParams
 import android.widget.Toast
 import androidx.core.view.WindowCompat
@@ -69,6 +70,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Apps targeting API 36+ no longer get onBackPressed on Android 16+: without this callback
+        // Back would close the game without saving the resume point.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { requestExit() }
+        }
         val firstActivity = owner == null
         if (firstActivity) owner = this
         currentActivity = this
@@ -387,7 +393,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         if (currentActivity === this) currentActivity = null
         super.onDestroy()
     }
-    override fun onBackPressed() { sessionOwner.commands.offer(Command(Action.EXIT)) }
+    @Deprecated("Android 12L and older; newer versions use the OnBackInvokedCallback from onCreate")
+    override fun onBackPressed() { requestExit() }
+    private fun requestExit() { sessionOwner.commands.offer(Command(Action.EXIT)) }
     override fun surfaceCreated(holder: SurfaceHolder) {
         val session = sessionOwner
         session.surface = surface
