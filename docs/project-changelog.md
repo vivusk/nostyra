@@ -6,7 +6,7 @@
 ## [Unreleased]
 
 ## 2026-12-19 — v0.7.0
-- Release v0.7.0 (`docs/release-notes-v0.7.0.md`): desktop Windows zip + macOS DMG; Android signed AAB/APK built locally with `scripts/build-android-release.sh` (versionCode 1, not on GitHub Releases).
+- Release v0.7.0 (`docs/release-notes-v0.7.0.md`): desktop Windows zip + macOS DMG; Android signed AAB/APK built locally with `scripts/build-android-release.sh` (versionCode 1); the APK is also attached to the GitHub release as a test build.
 - feat(cloud-sync): Google Drive syncs saves for every desktop system (previously NES, SNES, GBA), PS2 memory cards included.
 - feat(launcher): Show the upload status after a game closes ("Syncing saves…", "Saves synced", conflict with **Resolve**).
 - perf(cloud-sync): Skip checks and transfers for unchanged saves.
