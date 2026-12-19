@@ -120,8 +120,9 @@ in-game saves, cartridge clocks, Lynx EEPROM and PlayStation memory cards.
 Google Drive automatically syncs numbered slots 0–9 for Snes9x
 and Genesis Plus GX. Local slots are shared across Google accounts.
 Android excludes resume points, web states and states for other cores. Save-state thumbnails stay local on Android and desktop.
-Manual transfer is still planned
-([export and import](https://github.com/vivusk/nostyra/issues/6)). Sync requires Google Play
+Android currently keeps saves in private storage, so third-party folder sync apps
+cannot access them. [Android Local folder sync](development-roadmap.md#android-local-folder-sync)
+is under consideration. Google Drive sync requires Google Play
 services and a registered Android OAuth client in the same Google Cloud project
 as the desktop client. To switch devices, exit the game, wait
 for cloud sync to complete, and check for errors or conflicts before opening
