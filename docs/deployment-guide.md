@@ -23,9 +23,19 @@ All four values are required together; keep them out of the repository and build
 logs. The pinned core archives and their source revisions are listed in
 `apps/launcher/src-tauri/gen/android/app/cores/NOTICE.txt`.
 
-For Google Play, use the upload keystore and run
+For Google Play, run `scripts/build-android-release.sh`: it creates the upload key on the
+first run (outside the repository, see the script header), builds the signed AAB and APK
+and copies them to `dist/`. The manual equivalent is the upload keystore plus
 `npm run tauri -- android build --aab --target aarch64 --ci`. Publish the matching
 source tag with the core notices, patches and build instructions for that bundle.
+The **Release** workflow builds the same bundle as its `android` artifact
+(`Nostyra-<version>-android-arm64.aab`) when the `ANDROID_UPLOAD_KEYSTORE_BASE64`,
+`ANDROID_UPLOAD_KEYSTORE_PASSWORD`, `ANDROID_UPLOAD_KEY_ALIAS` and
+`ANDROID_UPLOAD_KEY_PASSWORD` secrets are set; upload it in Play Console by hand.
+Play App Signing re-signs the app with Google's key, so Drive sign-in on a Play
+install needs its own Android OAuth client with the SHA-1 of the **app signing**
+key (Play Console → Test and release → App integrity), not the upload key.
+The store listing links the privacy policy at `https://nostyra.com/privacy/`.
 
 ### Playing on Android
 
@@ -255,7 +265,8 @@ in the devtools console to insert fake games (capped at 5 000, re-runnable). Rem
 2. Write `docs/release-notes-v<version>.md` (features, systems Stable/Experimental, known limitations, privacy, reporting bugs) and add a `docs/project-changelog.md` entry. Commit on `dev`.
 3. Run the gates (fmt, clippy `-D warnings`, workspace tests, `npm run typecheck` + `npm run build`).
 4. `powershell -File scripts/release.ps1 <version>` — checks the branch, a clean tree, the three versions and the release notes; creates the release commit on `main` with `git commit-tree` (never conflicts; deletions carry over) and the annotated tag `v<version>`. It never pushes.
-5. Build the zip: `powershell -File scripts/build-portable.ps1` (needs `cargo-about` installed and `npm ci` in `apps/launcher`; `dev` has the same tree as the release commit, so the zip matches the tagged source as GPL-3.0 requires). The Google Drive OAuth client (`NOSTYRA_GOOGLE_CLIENT_ID` / `NOSTYRA_GOOGLE_CLIENT_SECRET`, a Google "Desktop app" client of the published Nostyra project, scope `drive.file`) must be in the user environment: the script embeds it at build time and warns when it is missing (that build then has no Google Drive); check with `Select-String -Path targetelease
+5. Build the zip: `powershell -File scripts/build-portable.ps1` (needs `cargo-about` installed and `npm ci` in `apps/launcher`; `dev` has the same tree as the release commit, so the zip matches the tagged source as GPL-3.0 requires). The Google Drive OAuth client (`NOSTYRA_GOOGLE_CLIENT_ID` / `NOSTYRA_GOOGLE_CLIENT_SECRET`, a Google "Desktop app" client of the published Nostyra project, scope `drive.file`) must be in the user environment: the script embeds it at build time and warns when it is missing (that build then has no Google Drive); check with `Select-String -Path target
+elease
 ostyra-launcher.exe -Pattern apps.googleusercontent.com -SimpleMatch -Quiet` style search of the exe. Never commit the client secret (GitHub push protection flags `GOCSPX-`).
 6. Push only main and the tag: `git push origin main v<version>`.
 7. GitHub → Releases → Draft a new release → tag `v<version>`, paste the release notes, attach `dist/Nostyra-<version>-windows-x64-portable.zip`, publish.

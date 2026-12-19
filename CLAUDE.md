@@ -6,8 +6,8 @@
 
 ## Release
 1. On `dev`: bump the version in `Cargo.toml` (`[workspace.package]`), `apps/launcher/src-tauri/tauri.conf.json` and `apps/launcher/package.json`; write `docs/release-notes-v<version>.md`; commit and push `dev`.
-2. GitHub → Actions → **Release** → Run workflow → version + headline (`.github/workflows/release.yml`). It commits `dev`'s tree on `main`, tags it, builds the Windows portable zip and the signed + notarized macOS DMG, and creates the GitHub Release with both attached.
-3. Local fallback: `scripts/release.ps1` + `scripts/build-portable.ps1` (Windows), `scripts/release-macos.sh` (macOS).
+2. GitHub → Actions → **Release** → Run workflow → version + headline (`.github/workflows/release.yml`). It commits `dev`'s tree on `main`, tags it, builds the Windows portable zip and the signed + notarized macOS DMG, and creates the GitHub Release with both attached. With the `ANDROID_UPLOAD_*` secrets set it also builds the signed Play AAB as the run's `android` artifact (uploaded to Play Console by hand).
+3. Local fallback: `scripts/release.ps1` + `scripts/build-portable.ps1` (Windows), `scripts/release-macos.sh` (macOS), `scripts/build-android-release.sh` (Google Play AAB).
 
 ## Free forever
 

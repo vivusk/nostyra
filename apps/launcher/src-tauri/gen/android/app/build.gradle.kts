@@ -42,7 +42,7 @@ android {
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
     }
     if (hasSigningConfig) {
-        signingConfigs.create("nostyraBeta") {
+        signingConfigs.create("nostyraRelease") {
             storeFile = file(signingEnvironment.getValue("NOSTYRA_ANDROID_KEYSTORE")!!)
             storePassword = signingEnvironment.getValue("NOSTYRA_ANDROID_KEYSTORE_PASSWORD")
             keyAlias = signingEnvironment.getValue("NOSTYRA_ANDROID_KEY_ALIAS")
@@ -64,7 +64,7 @@ android {
         }
         getByName("release") {
             if (hasSigningConfig) {
-                signingConfig = signingConfigs.getByName("nostyraBeta")
+                signingConfig = signingConfigs.getByName("nostyraRelease")
             }
             optimization {
                enable = true
