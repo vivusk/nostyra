@@ -8,9 +8,9 @@ use std::sync::Arc;
 use crate::cloud_error::CloudError;
 use crate::http_transport::RequestBudget;
 
-/// Opaque provider revision of a file (etag / rev / our own sha), used only for
-/// conditional writes.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+/// Opaque provider revision of a file (etag / rev / our own sha).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
 pub struct Rev(pub String);
 
 /// One child of a listed remote folder.
@@ -30,6 +30,17 @@ pub trait CloudStorageProvider: Send + Sync {
     /// file over [`crate::metadata_read_cap::MAX_METADATA_BYTES`] is `Other`
     /// (treated as corrupt, never buffered whole).
     fn read(&self, path: &str) -> Result<(Vec<u8>, Rev), CloudError>;
+
+    /// Returns metadata content when the file's revision differs.
+    /// `Ok(None)` means its revision still matches; a missing file is `NotFound`.
+    fn read_if_changed(
+        &self,
+        path: &str,
+        known: Option<&Rev>,
+    ) -> Result<Option<(Vec<u8>, Rev)>, CloudError> {
+        let current = self.read(path)?;
+        Ok((known != Some(&current.1)).then_some(current))
+    }
 
     /// Streams the file into `out` chunk by chunk (blobs: never held in memory) and
     /// returns its revision. A writer error (e.g. the sync was cancelled) aborts the
@@ -51,6 +62,11 @@ pub trait CloudStorageProvider: Send + Sync {
 
     /// Deletes a folder and everything below it; already gone = ok.
     fn delete_dir(&self, dir: &str) -> Result<(), CloudError>;
+
+    /// Number of manifest generations between scans for unreferenced blobs.
+    fn blob_gc_interval(&self) -> std::num::NonZeroU64 {
+        std::num::NonZeroU64::MIN
+    }
 
     /// Human-readable account name for Settings ("user@example.com", folder path).
     fn account_label(&self) -> String;

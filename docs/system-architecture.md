@@ -45,6 +45,22 @@ nostyra.com/play (static files, Chrome / Edge)
   desktop `nostyra.db` and artwork cache (the web has its own DB and cache in OPFS). No lock between
   the editions (atomic writes, last write wins); one web tab via Web Lock `nostyra-online`.
 
+### 1.2 Android beta
+
+The Tauri launcher uses Android's Storage Access Framework to scan selected ROM
+folders. A native Android activity hosts the libretro session in the app process.
+Android bundles ARM64 builds of the desktop defaults for every supported system.
+The catalog flag `android_core_shares_states` selects desktop slot files in the game's
+save folder for Snes9x (SNES) and Genesis Plus GX (Sega). Other systems use
+account-specific containers under `android-states/`.
+
+Cartridge save and RTC writes use a recoverable checkpoint before Google Drive sync.
+Drive covers in-game saves across supported systems, including clocks, Lynx EEPROM
+and PlayStation memory cards. Android automatically syncs numbered slots 0–9
+for Snes9x and Genesis Plus GX. Local slots are shared across accounts. Resume points, web states and
+other cores’ states stay outside Android sync. Google Play services
+authorizes each account and Android Keystore protects RetroAchievements credentials.
+
 ## 2. Repository Layout (Cargo workspace)
 
 ```

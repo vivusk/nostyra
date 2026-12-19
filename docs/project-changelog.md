@@ -5,6 +5,29 @@
 
 ## [Unreleased]
 
+## 2026-12-19 — v0.7.0
+- Release v0.7.0 (`docs/release-notes-v0.7.0.md`): desktop Windows zip + macOS DMG; Android signed AAB/APK built locally with `scripts/build-android-release.sh` (versionCode 1, not on GitHub Releases).
+- feat(cloud-sync): Google Drive syncs saves for every desktop system (previously NES, SNES, GBA), PS2 memory cards included.
+- feat(launcher): Show the upload status after a game closes ("Syncing saves…", "Saves synced", conflict with **Resolve**).
+- perf(cloud-sync): Skip checks and transfers for unchanged saves.
+- feat(input): Hold either Shift with a bound gameplay key to repeat that input on desktop.
+- build(android): Drop Android TV, keep the game on screen size / UI mode changes, exclude RetroAchievements credentials from Android backup, route Back on Android 16+ through EXIT so the resume point is saved.
+- feat(android): Google Drive can sync SNES and Sega slots 0–9. Turn on **Also sync save states** for each Google account.
+- feat(android): Hold Rewind in the SNES portrait toolbar to step back through recent gameplay.
+- feat(android): SNES runs on Snes9x and Sega cartridge systems on Genesis Plus GX, the desktop cores.
+- feat(android): SNES and Sega save states use the desktop files and folder (slots 0–9) and load on both platforms.
+- feat(android): Settings → About lists the licences of Nostyra and every bundled core.
+- docs: Nostyra stays free on every platform. LICENSE adds GPL §7 permissions for non-GPL cores and app stores.
+- perf(android): Limit the video preview to about 30 FPS at 10× and Unlimited to give emulation more CPU time.
+- fix(android): Show the bundled Android emulator name in game details.
+- feat(android): Add PlayStation on PCSX ReARMed for ARM64, including CUE/BIN sets, single disc images, local memory cards and PS1 touch controls.
+- feat(android): Add Game Boy, Game Boy Color, Mega Drive / Genesis, Master System, Game Gear, SG-1000, Atari 2600, Atari 7800 and Atari Lynx to cartridge scanning and play on ARM64.
+- feat(android): Add the PlayStation touch layout with optional DualShock sticks and L3/R3 taps.
+- feat(android): Place graphite touch controls below the 4:3 game area in portrait and beside it in landscape. Add an in-game menu and portrait quick save and load.
+- feat(android): Add five local save-state slots per game and apply numbered sidecar ROM patches at launch.
+- feat(android): Choose playback rates from 0.5× to 10× in the game menu. Tap » to toggle unlimited speed or hold it to fast-forward until release.
+- fix(android): Present video independently of emulation and pace high-speed playback against a steady clock.
+
 ## 2026-12-04 — v0.6.4
 - feat(launcher): Permanently delete a game and its ROM files from the desktop Library or Detail page. Empty game subfolders are removed and saves are kept by default (issue #2).
 - feat(launcher): Add **Start games in fullscreen** under desktop Gameplay defaults, with per-game overrides (issue #5).

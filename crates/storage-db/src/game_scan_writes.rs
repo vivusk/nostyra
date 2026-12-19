@@ -31,26 +31,36 @@ pub fn upsert_scanned_batch(
     now: i64,
 ) -> StorageResult<UpsertOutcome> {
     let tx = conn.transaction()?;
+    let outcome = upsert_scanned_in_transaction(&tx, games, now)?;
+    tx.commit()?;
+    Ok(outcome)
+}
+
+fn upsert_scanned_in_transaction(
+    conn: &Connection,
+    games: &[ScannedGame],
+    now: i64,
+) -> StorageResult<UpsertOutcome> {
     let mut outcome = UpsertOutcome::default();
     {
-        let mut update = tx.prepare_cached(&format!(
+        let mut update = conn.prepare_cached(&format!(
             "UPDATE games SET {SET_SCANNED_COLUMNS} WHERE rom_path = ?1 RETURNING id"
         ))?;
-        let mut relink_candidate = tx.prepare_cached(
+        let mut relink_candidate = conn.prepare_cached(
             "SELECT id, rom_path FROM games WHERE sha1 = ?1 AND platform_id = ?2 AND missing = 1
              ORDER BY id LIMIT 1",
         )?;
-        let mut relink = tx.prepare_cached(&format!(
+        let mut relink = conn.prepare_cached(&format!(
             "UPDATE games SET rom_path = ?1, {SET_SCANNED_COLUMNS} WHERE id = ?13"
         ))?;
-        let mut insert = tx.prepare_cached(
+        let mut insert = conn.prepare_cached(
             "INSERT INTO games (rom_path, platform_id, folder_id, file_size, file_mtime_ns,
                 crc32, sha1, title, title_search, region, dat_name, serial, added_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) RETURNING id",
         )?;
-        let mut write_metadata = tx.prepare_cached(UPSERT_FROM_INDEX_SQL)?;
-        let mut drop_metadata =
-            tx.prepare_cached("DELETE FROM game_metadata WHERE game_id = ?1 AND user_edited = 0")?;
+        let mut write_metadata = conn.prepare_cached(UPSERT_FROM_INDEX_SQL)?;
+        let mut drop_metadata = conn
+            .prepare_cached("DELETE FROM game_metadata WHERE game_id = ?1 AND user_edited = 0")?;
         let id_of = |r: &rusqlite::Row<'_>| r.get::<_, i64>(0);
         for game in games {
             let title_search = title_search_key(&game.title);
@@ -99,6 +109,19 @@ pub fn upsert_scanned_batch(
             }
         }
     }
+    Ok(outcome)
+}
+
+/// Atomically marks vanished files and applies a scan, preserving relink semantics.
+pub fn apply_scan_results(
+    conn: &mut Connection,
+    missing: &[String],
+    games: &[ScannedGame],
+    now: i64,
+) -> StorageResult<UpsertOutcome> {
+    let tx = conn.transaction()?;
+    mark_missing_in_transaction(&tx, missing)?;
+    let outcome = upsert_scanned_in_transaction(&tx, games, now)?;
     tx.commit()?;
     Ok(outcome)
 }
@@ -129,15 +152,20 @@ pub(crate) fn title_search_key(title: &str) -> String {
 /// Flags files that vanished from disk; returns rows changed. One transaction.
 pub fn mark_missing_paths(conn: &mut Connection, rom_paths: &[String]) -> StorageResult<usize> {
     let tx = conn.transaction()?;
+    let changed = mark_missing_in_transaction(&tx, rom_paths)?;
+    tx.commit()?;
+    Ok(changed)
+}
+
+fn mark_missing_in_transaction(conn: &Connection, rom_paths: &[String]) -> StorageResult<usize> {
     let mut changed = 0;
     {
-        let mut stmt =
-            tx.prepare_cached("UPDATE games SET missing = 1 WHERE rom_path = ?1 AND missing = 0")?;
+        let mut stmt = conn
+            .prepare_cached("UPDATE games SET missing = 1 WHERE rom_path = ?1 AND missing = 0")?;
         for path in rom_paths {
             changed += stmt.execute(params![path])?;
         }
     }
-    tx.commit()?;
     Ok(changed)
 }
 

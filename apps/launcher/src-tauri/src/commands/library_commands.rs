@@ -15,6 +15,7 @@ use crate::command_error::{CommandError, CommandResult};
 #[serde(rename_all = "camelCase")]
 pub struct SetupState {
     pub has_folders: bool,
+    pub android: bool,
     /// Every registry core and whether it is installed (none is required to finish
     /// setup: a missing core is offered on first Play of its system).
     pub cores: Vec<CoreSetupStatus>,
@@ -22,6 +23,7 @@ pub struct SetupState {
     pub dat_missing: bool,
     /// Shown read-only in Settings.
     pub data_root: String,
+    pub data_folder_change_supported: bool,
     pub scanning: bool,
     pub artwork_fetching: bool,
     pub core_downloading: bool,
@@ -56,9 +58,18 @@ pub fn get_setup_state(state: State<'_, AppState>) -> CommandResult<SetupState> 
     let has_folders = !storage_db::list_library_folders(&state.db())?.is_empty();
     Ok(SetupState {
         has_folders,
+        android: cfg!(target_os = "android"),
         cores: core_setup_statuses(&state.paths.cores_dir),
+        #[cfg(target_os = "android")]
+        dat_missing: state.catalogs.dat_missing_for(&[
+            system_catalog::NES.id,
+            system_catalog::SNES.id,
+            system_catalog::GBA.id,
+        ]),
+        #[cfg(not(target_os = "android"))]
         dat_missing: state.catalogs.any_dat_missing(),
         data_root: state.paths.data_root.to_string_lossy().into_owned(),
+        data_folder_change_supported: !cfg!(target_os = "android"),
         scanning: lock(&state.scan_cancel).is_some(),
         artwork_fetching: lock(&state.artwork_cancel).is_some(),
         core_downloading: lock(&state.core_download).is_some(),
@@ -77,7 +88,9 @@ pub fn add_library_folder(
     state: State<'_, AppState>,
     path: String,
 ) -> CommandResult<LibraryFolder> {
-    if !Path::new(&path).is_dir() {
+    if !(cfg!(target_os = "android") && path.starts_with("content://"))
+        && !Path::new(&path).is_dir()
+    {
         return Err(CommandError::invalid(format!("Folder not found: {path}")));
     }
     Ok(storage_db::add_library_folder(

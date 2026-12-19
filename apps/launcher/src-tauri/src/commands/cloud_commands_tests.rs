@@ -10,7 +10,9 @@ use config_layers::{global_config_path, set_layer_values, CloudConfig, CloudProv
 
 use crate::cloud_app_host::request_for;
 use crate::cloud_game_result::SyncGameResult;
-use crate::cloud_provider_factory::{current_account, current_account_with, AccountState};
+use crate::cloud_provider_factory::{
+    current_account, current_account_with, syncs_system_on_platform, AccountState,
+};
 use crate::cloud_sync_state::{CloudStatus, CloudSyncState};
 use crate::cloud_test_harness::{fake_account, TestHost, SHA1_A, SYSTEM};
 use crate::cloud_unit_guard::remove_unit_bases;
@@ -97,6 +99,27 @@ fn signed_out_or_no_content_id_is_skipped() {
     let no_id = pc.game(SYSTEM, "");
     let request = request_for(pc.root(), pc.cloud(), 1, &no_id, SyncOptions::pull_only());
     assert_eq!(request.unwrap_err(), skipped("no content id"));
+}
+
+#[test]
+fn google_drive_syncs_all_systems_playable_on_each_platform() {
+    use system_catalog::{ALL_SYSTEMS, ANDROID_SYSTEMS};
+
+    for system in ALL_SYSTEMS {
+        assert!(
+            syncs_system_on_platform(CloudProviderId::GoogleDrive, system.id, false),
+            "{}",
+            system.id
+        );
+        assert_eq!(
+            syncs_system_on_platform(CloudProviderId::GoogleDrive, system.id, true),
+            ANDROID_SYSTEMS
+                .iter()
+                .any(|playable| playable.id == system.id),
+            "{}",
+            system.id
+        );
+    }
 }
 
 #[test]

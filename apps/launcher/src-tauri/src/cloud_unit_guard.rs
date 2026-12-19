@@ -28,17 +28,88 @@ pub fn uses_shared_ps2_memcards(system: &str) -> bool {
 /// The sync units of a game: its save folder (when it has a content id and a ROM to
 /// key the folder on) + the shared PS2 memory cards for PS2 games. `Err(reason)`
 /// when the game has no unit of its own.
+#[cfg(any(target_os = "android", test))]
 pub fn game_sync_units(
     data_root: &Path,
     target: &GameDataTarget,
 ) -> Result<Vec<SyncUnit>, &'static str> {
+    game_sync_units_at(data_root, target, None)
+}
+
+pub fn account_sync_units(
+    data_root: &Path,
+    target: &GameDataTarget,
+    account: &str,
+) -> Result<Vec<SyncUnit>, &'static str> {
+    game_sync_units_at(
+        data_root,
+        target,
+        cfg!(target_os = "android").then_some(account),
+    )
+}
+
+fn game_sync_units_at(
+    data_root: &Path,
+    target: &GameDataTarget,
+    android_account: Option<&str>,
+) -> Result<Vec<SyncUnit>, &'static str> {
     let dir = target.saves_dir(data_root).ok_or("no save folder")?;
+    let dir = match android_account {
+        Some(account) => android_save_dir(dir, &target.system, account),
+        None => dir,
+    };
     let unit = SyncUnit::game(&target.system, &target.content_sha1, dir).ok_or("no content id")?;
     let mut units = vec![unit];
     if uses_shared_ps2_memcards(&target.system) {
         units.push(SyncUnit::ps2_memcards(data_root));
     }
     Ok(units)
+}
+
+#[cfg(test)]
+#[test]
+fn android_sync_units_use_the_same_account_folders_as_play() {
+    use crate::cloud_test_harness::{TestHost, SHA1_A};
+
+    let host = TestHost::new("android");
+    for system in [
+        system_catalog::PSX,
+        system_catalog::LYNX,
+        system_catalog::GBA,
+    ] {
+        let target = host.game(system.id, SHA1_A);
+        let a = &game_sync_units_at(host.root(), &target, Some("account-a")).unwrap()[0];
+        let b = &game_sync_units_at(host.root(), &target, Some("account-b")).unwrap()[0];
+        let desktop = &host.units(&target)[0];
+        assert_eq!(a.remote_prefix(), desktop.remote_prefix());
+        assert_eq!(b.remote_prefix(), desktop.remote_prefix());
+        if system.id == system_catalog::GBA.id {
+            assert_eq!(a.local_dir(), desktop.local_dir());
+            assert_eq!(b.local_dir(), desktop.local_dir());
+        } else {
+            assert_eq!(
+                a.local_dir(),
+                desktop.local_dir().join("android-accounts/account-a")
+            );
+            assert_eq!(
+                b.local_dir(),
+                desktop.local_dir().join("android-accounts/account-b")
+            );
+        }
+    }
+}
+
+/// PlayStation cards and Lynx EEPROM already live in per-account folders on Android.
+pub fn uses_android_account_save_dir(system: &str) -> bool {
+    system == system_catalog::PSX.id || system == system_catalog::LYNX.id
+}
+
+pub fn android_save_dir(dir: PathBuf, system: &str, account: &str) -> PathBuf {
+    if uses_android_account_save_dir(system) {
+        dir.join("android-accounts").join(account)
+    } else {
+        dir
+    }
 }
 
 /// Unit keys a session of this game holds (also without a save folder: the keys

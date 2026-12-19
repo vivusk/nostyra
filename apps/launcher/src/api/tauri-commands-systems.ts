@@ -27,3 +27,11 @@ export const systemCommands = {
   getSystems: () => invoke<SystemView[]>("get_systems"),
   getLibrarySystems: () => invoke<LibrarySystem[]>("get_library_systems"),
 };
+
+export function listAndroidLicences() {
+  return invoke<string[]>("list_android_licences");
+}
+
+export function readAndroidLicence(name: string) {
+  return invoke<string>("read_android_licence", { name });
+}

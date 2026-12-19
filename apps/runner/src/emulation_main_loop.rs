@@ -68,7 +68,7 @@ pub struct EmulationApp<'a> {
     savestates: SaveStateQuality,
     frame: RgbaFrameBuffer,
     input: JoypadInputSource,
-    /// Turbo A phase: bumped once per real-timeline frame (shared with `input`).
+    /// Turbo clock: bumped once per real-timeline frame (shared with `input`).
     turbo_clock: Rc<Cell<u64>>,
     /// Mouse → touch screen (`SystemSpec.touch_screen` systems only).
     pointer: Option<MousePointer>,

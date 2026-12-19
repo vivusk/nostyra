@@ -44,10 +44,19 @@ fn detail_view(state: &AppState, game_id: i64) -> CommandResult<Option<GameDetai
         || detail.game.rom_path.clone(),
         |n| n.to_string_lossy().into_owned(),
     );
-    let core = system_catalog::core_for_system(&detail.game.platform_id);
-    let core_version = match core {
-        Some(core) => storage_db::get_installed_core(&conn, core.id)?.and_then(|c| c.version),
-        None => None,
+    #[cfg(target_os = "android")]
+    let (core_name, core_version) = (
+        system_catalog::android_core(&detail.game.platform_id).map(|(_, name)| name),
+        None,
+    );
+    #[cfg(not(target_os = "android"))]
+    let (core_name, core_version) = match system_catalog::core_for_system(&detail.game.platform_id)
+    {
+        Some(core) => (
+            Some(core.display_name),
+            storage_db::get_installed_core(&conn, core.id)?.and_then(|c| c.version),
+        ),
+        None => (None, None),
     };
     let netplay = netplay_support_of(&detail.game.platform_id);
     Ok(Some(GameDetailView {
@@ -55,7 +64,7 @@ fn detail_view(state: &AppState, game_id: i64) -> CommandResult<Option<GameDetai
         artwork: storage_db::get_artwork(&conn, game_id)?,
         detail,
         rom_file_name,
-        core_name: core.map(|c| format!("{} (libretro)", c.display_name)),
+        core_name: core_name.map(|name| format!("{name} (libretro)")),
         core_version,
     }))
 }

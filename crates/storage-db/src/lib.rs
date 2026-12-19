@@ -39,12 +39,15 @@ pub use game_metadata_repository::{
 };
 pub use game_queries::{
     find_game_id_by_rom_path, find_game_id_by_sha1, game_platform_ids, get_game,
-    library_platform_counts, library_summary, list_games, RECENTLY_PLAYED_WINDOW_S,
+    library_platform_counts, library_summary, list_games, list_games_including_detached,
+    RECENTLY_PLAYED_WINDOW_S,
 };
 pub use game_removal::{
     delete_game, delete_missing_game, game_files_keys, visible_missing_game_ids,
 };
-pub use game_scan_writes::{file_fingerprints, mark_missing_paths, upsert_scanned_batch};
+pub use game_scan_writes::{
+    apply_scan_results, file_fingerprints, mark_missing_paths, upsert_scanned_batch,
+};
 pub use library_folder_repository::{
     add_library_folder, list_library_folders, remove_library_folder,
 };

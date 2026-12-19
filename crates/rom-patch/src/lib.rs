@@ -14,7 +14,7 @@ mod patch_file_lookup;
 mod ups_patch;
 
 pub use patch_error::PatchError;
-pub use patch_file_lookup::{find_patches_for_rom, PATCH_EXTENSIONS};
+pub use patch_file_lookup::{find_patch_chain, find_patches_for_rom, PATCH_EXTENSIONS};
 
 /// Size of the copier header some SNES dumps carry (file size = 1024·n + 512).
 const COPIER_HEADER: usize = 512;

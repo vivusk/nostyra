@@ -36,7 +36,12 @@ fn shared_ps2_unit_is_skipped_while_another_ps2_game_runs() {
     std::fs::create_dir_all(&memcards).unwrap();
     std::fs::write(memcards.join("Mcd001.ps2"), b"card").unwrap();
     pc.start_session(&game_b);
-    assert_eq!(pc.sync_both(&account, &game_a), SyncGameResult::Synced);
+    assert_eq!(
+        pc.sync_both(&account, &game_a),
+        SyncGameResult::Skipped {
+            reason: "in use".into()
+        }
+    );
     assert_eq!(generation(&fake, &units[0]), 1, "game A unit synced");
     assert_eq!(
         generation(&fake, &units[1]),

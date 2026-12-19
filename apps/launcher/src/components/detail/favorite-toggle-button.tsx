@@ -9,7 +9,7 @@ export function FavoriteToggleButton({ gameId, favorite }: { gameId: number; fav
       aria-pressed={favorite}
       aria-label={favorite ? "Remove from favorites" : "Add to favorites"}
       onClick={() => setFavorite.mutate({ gameId, favorite: !favorite })}
-      className="flex size-14 cursor-pointer items-center justify-center rounded-card border-0 bg-white/12 text-white hover:bg-white/20"
+      className="flex size-14 cursor-pointer items-center justify-center rounded-card border-0 bg-white/12 text-white hover:bg-white/20 phone:size-11 phone:shrink-0"
     >
       <svg
         width="20"

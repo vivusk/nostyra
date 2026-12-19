@@ -33,6 +33,7 @@ export const desktopOnlyCommands: CommandTable = {
   cloud_status: desktopOnly,
   cloud_set_local_folder: desktopOnly,
   cloud_sign_in: desktopOnly,
+  cloud_confirm_android_account: desktopOnly,
   cloud_cancel_sign_in: constant(undefined),
   cloud_sign_out: desktopOnly,
   cloud_game_status: constant({ state: "off", error: null }),

@@ -14,7 +14,7 @@ import {
 } from "../../hooks/use-edit-metadata-form";
 import { useGenres, useResetGameMetadata, useUpdateGameMetadata } from "../../hooks/use-game-detail-queries";
 
-const INPUT = "h-11 rounded-control border border-border-strong bg-surface-raised px-3 font-body text-[15px] text-text outline-none focus:border-accent";
+const INPUT = "h-11 rounded-control border border-border-strong bg-surface-raised px-3 font-body text-[15px] text-text outline-none focus:border-accent phone:w-full phone:min-w-0";
 
 interface EditMetadataDialogProps {
   game: GameDetail;
@@ -55,7 +55,7 @@ export function EditMetadataDialog({ game, onClose }: EditMetadataDialogProps) {
       ref={dialogRef}
       onClose={onClose}
       aria-labelledby="edit-metadata-title"
-      className="m-auto w-[min(640px,calc(100vw-48px))] rounded-[14px] border border-border-strong bg-surface p-0 text-text backdrop:bg-black/60"
+      className="m-auto w-[min(640px,calc(100vw-48px))] rounded-[14px] border border-border-strong bg-surface p-0 text-text backdrop:bg-black/60 phone:max-h-[calc(100dvh-24px)] phone:w-[min(640px,calc(100%-24px))]"
     >
       <form
         method="dialog"
@@ -63,7 +63,7 @@ export function EditMetadataDialog({ game, onClose }: EditMetadataDialogProps) {
           e.preventDefault();
           save();
         }}
-        className="flex flex-col gap-4 p-7"
+        className="flex flex-col gap-4 p-7 phone:gap-f13 phone:p-f21"
       >
         <h2 id="edit-metadata-title" className="m-0 font-display text-[22px] font-semibold">
           Edit metadata
@@ -71,7 +71,7 @@ export function EditMetadataDialog({ game, onClose }: EditMetadataDialogProps) {
         <Field label="Title">
           <input className={INPUT} maxLength={TITLE_MAX} {...field("title")} />
         </Field>
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-2 gap-4 phone:gap-2">
           <Field label="Developer">
             <input className={INPUT} maxLength={FIELD_MAX} {...field("developer")} />
           </Field>
@@ -86,7 +86,7 @@ export function EditMetadataDialog({ game, onClose }: EditMetadataDialogProps) {
               ))}
             </datalist>
           </Field>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-2 gap-4 phone:col-span-2 phone:gap-2">
             <Field label="Year">
               <input className={INPUT} type="number" min={YEAR_MIN} max={YEAR_MAX} {...field("releaseYear")} />
             </Field>
@@ -104,12 +104,12 @@ export function EditMetadataDialog({ game, onClose }: EditMetadataDialogProps) {
           </p>
         )}
         <p className="m-0 text-xs text-muted">Saved values are kept until you reset (rescans and database updates leave them alone).</p>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3 phone:gap-2">
           <button
             type="button"
             onClick={resetToDatabase}
             disabled={!game.metadata?.userEdited || reset.isPending}
-            className="h-11 cursor-pointer rounded-control border border-border-strong bg-transparent px-4 font-body font-semibold text-text-soft hover:text-white disabled:cursor-default disabled:opacity-50"
+            className="h-11 cursor-pointer rounded-control border border-border-strong bg-transparent px-4 font-body font-semibold text-text-soft hover:text-white disabled:cursor-default disabled:opacity-50 phone:basis-full"
           >
             Reset to database values
           </button>

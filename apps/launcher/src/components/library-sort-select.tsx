@@ -15,12 +15,12 @@ interface LibrarySortSelectProps {
 /** Sort order, styled like the Genre select (same row as the System and Genre selects). */
 export function LibrarySortSelect({ value, onChange }: LibrarySortSelectProps) {
   return (
-    <label className="flex h-10 items-center gap-2 rounded-[20px] border border-border-strong px-4 text-sm text-text-soft">
+    <label className="phone:library-select-field flex h-10 items-center gap-2 rounded-[20px] border border-border-strong px-4 text-sm text-text-soft phone:grow-[1.618]">
       Sort
       <select
         value={value}
         onChange={(e) => onChange(e.target.value as GameSort)}
-        className="cursor-pointer border-0 bg-transparent font-body text-sm font-bold text-text outline-none"
+        className="phone:library-select-value cursor-pointer border-0 bg-transparent font-body text-sm font-bold text-text outline-none"
       >
         {SORTS.map((option) => (
           <option key={option.value} value={option.value} className="bg-surface-raised">

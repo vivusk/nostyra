@@ -49,7 +49,34 @@ pub async fn ra_login(
     run_blocking(move || {
         let state = app.state::<AppState>();
         let transport = UreqTransport::new(&launcher_user_agent());
+        #[cfg(not(target_os = "android"))]
         let account = login_and_store(&state.paths.data_root, &transport, &username, &password)?;
+        #[cfg(target_os = "android")]
+        let account = {
+            let name = username.trim();
+            if name.is_empty() {
+                return Err(CommandError::invalid(
+                    "Enter your RetroAchievements username.",
+                ));
+            }
+            let success = login_with_password(&transport, name, &password).map_err(login_error)?;
+            let _credentials_guard = crate::android_ra_credentials::lock_credentials();
+            crate::android_ra_credentials::save(
+                &app,
+                &Credentials {
+                    user: success.username.clone(),
+                    token: success.token.clone(),
+                },
+            )
+            .map_err(|e| CommandError::new("storage", e))?;
+            // Remove any legacy plaintext login and cached login response.
+            delete_credentials(&state.paths.data_root).map_err(storage_error)?;
+            RaAccount {
+                user: success.username,
+                points: Some(success.score),
+                softcore_points: Some(success.score_softcore),
+            }
+        };
         *lock(&app.state::<RaAccountCache>().0) = Some(account.clone());
         Ok(account)
     })
@@ -61,6 +88,10 @@ pub async fn ra_login(
 pub async fn ra_logout(app: AppHandle) -> CommandResult<()> {
     run_blocking(move || {
         let state = app.state::<AppState>();
+        #[cfg(target_os = "android")]
+        let _credentials_guard = crate::android_ra_credentials::lock_credentials();
+        #[cfg(target_os = "android")]
+        crate::android_ra_credentials::clear(&app).map_err(|e| CommandError::new("storage", e))?;
         delete_credentials(&state.paths.data_root).map_err(storage_error)?;
         *lock(&app.state::<RaAccountCache>().0) = None;
         tracing::info!("RetroAchievements logout");
@@ -74,7 +105,26 @@ pub async fn ra_logout(app: AppHandle) -> CommandResult<()> {
 pub fn ra_account(app: AppHandle) -> Option<RaAccount> {
     let state = app.state::<AppState>();
     let cached = lock(&app.state::<RaAccountCache>().0).clone();
-    stored_account(&state.paths.data_root, cached)
+    #[cfg(not(target_os = "android"))]
+    {
+        stored_account(&state.paths.data_root, cached)
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = state;
+        crate::android_ra_credentials::load(&app)
+            .ok()
+            .flatten()
+            .map(|credentials| {
+                cached
+                    .filter(|account| account.user.eq_ignore_ascii_case(&credentials.user))
+                    .unwrap_or(RaAccount {
+                        user: credentials.user,
+                        points: None,
+                        softcore_points: None,
+                    })
+            })
+    }
 }
 
 /// `Nostyra/<version> rcheevos/<version>` (no core clause: the launcher runs none).
@@ -164,12 +214,33 @@ pub fn on_achievement_update(app: &AppHandle, game_id: i64, update: &Achievement
 /// The server rejected the stored token: delete it and tell the UI.
 pub fn handle_login_expired(app: &AppHandle) {
     let state = app.state::<AppState>();
+    #[cfg(target_os = "android")]
+    if let Err(err) = crate::android_ra_credentials::clear(app) {
+        tracing::warn!(%err, "cannot delete encrypted achievements login");
+    }
     if let Err(err) = delete_credentials(&state.paths.data_root) {
         tracing::warn!(%err, "cannot delete expired achievements login");
     }
     *lock(&app.state::<RaAccountCache>().0) = None;
     tracing::info!("RetroAchievements login expired; logged out");
     emit(app, RA_LOGGED_OUT, ());
+}
+
+/// Clear an expired Android login only when the same token is still active.
+#[cfg(target_os = "android")]
+pub fn expire_android_if_current(app: &AppHandle, expected: &Credentials) -> bool {
+    let _guard = crate::android_ra_credentials::lock_credentials();
+    let current = crate::android_ra_credentials::load(app).ok().flatten();
+    if !crate::android_ra_replay::same_login(current.as_ref(), expected) {
+        return false;
+    }
+    if let Err(error) = crate::android_ra_credentials::clear(app) {
+        tracing::warn!(%error, "cannot clear expired achievements login");
+        return false;
+    }
+    *lock(&app.state::<RaAccountCache>().0) = None;
+    emit(app, RA_LOGGED_OUT, ());
+    true
 }
 
 /// Login failures as Settings shows them (`login` kind; network kept apart).

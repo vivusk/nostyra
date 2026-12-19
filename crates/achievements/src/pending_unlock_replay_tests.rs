@@ -177,3 +177,58 @@ fn delivered_unlock_joins_the_cached_offline_session() {
     let expected = serde_json::json!([{ "ID": 101, "When": unlock.at_unix }]);
     assert_eq!(json["Unlocks"], expected);
 }
+
+#[test]
+fn guarded_replay_releases_ui_locks_during_http_and_cancels_after_change() {
+    use crate::fake_server_transport::FakeReply;
+    use std::sync::{mpsc, Arc, Mutex};
+    use std::time::{Duration, Instant};
+
+    let (_data, journal) = journal_with(&[entry(PendingKind::Unlock, 101, "Tester")]);
+    let fake = Arc::new(FakeTransport::new());
+    fake.set_reply("awardachievement", FakeReply::Block);
+    let session = Arc::new(Mutex::new(false));
+    let account = Arc::new(Mutex::new(Some(credentials())));
+    let journal_guard = Arc::new(Mutex::new(()));
+    let worker_journal_guard = journal_guard.clone();
+    let worker_journal = journal.clone();
+    let (worker_session, worker_account, worker_fake) =
+        (session.clone(), account.clone(), fake.clone());
+    let (done, finished) = mpsc::channel();
+    std::thread::spawn(move || {
+        let expected = credentials();
+        let summary = replay_pending_unlocks_guarded(
+            &worker_journal,
+            worker_fake.as_ref(),
+            &expected,
+            || {
+                let session = worker_session.lock().unwrap();
+                let account = worker_account.lock().unwrap();
+                if *session || account.as_ref() != Some(&expected) {
+                    return None;
+                }
+                let journal = worker_journal_guard.lock().unwrap();
+                Some((session, account, journal))
+            },
+            None,
+        );
+        done.send(summary).unwrap();
+    });
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while fake.kinds().is_empty() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(!fake.kinds().is_empty(), "request never started");
+    // Both operations must complete before releasing the blocked request.
+    *session.try_lock().expect("Play blocked on HTTP") = true;
+    *account.try_lock().expect("logout blocked on HTTP") = None;
+    assert!(journal_guard.try_lock().is_ok(), "journal blocked on HTTP");
+    fake.release();
+    let summary = finished.recv_timeout(Duration::from_secs(3)).unwrap();
+    assert_eq!(summary.delivered, 0);
+    assert_eq!(
+        journal.list().len(),
+        1,
+        "cancelled replay must retain the entry"
+    );
+}

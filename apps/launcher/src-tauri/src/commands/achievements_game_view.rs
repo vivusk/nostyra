@@ -52,16 +52,49 @@ pub async fn game_achievements(
         let state = app.state::<AppState>();
         let target = GameDataTarget::load(&state, game_id)?;
         let data_root = &state.paths.data_root;
+        let config_root = data_root.clone();
+        #[cfg(not(target_os = "android"))]
         let logged_in = matches!(achievements::load_credentials(data_root), Ok(Some(_)));
-        let (config, _) = resolve_global_only(&global_config_path(data_root));
-        Ok(build_game_view(
+        #[cfg(target_os = "android")]
+        let credentials = crate::android_ra_credentials::load(&app).ok().flatten();
+        #[cfg(target_os = "android")]
+        let logged_in = credentials.is_some();
+        #[cfg(target_os = "android")]
+        let scoped_root = credentials
+            .as_ref()
+            .map(|c| crate::android_ra_credentials::account_root(data_root, &c.user));
+        #[cfg(target_os = "android")]
+        let data_root = scoped_root.as_deref().unwrap_or(data_root);
+        #[cfg(target_os = "android")]
+        if let Some(root) = scoped_root.as_deref() {
+            if let Err(error) = crate::asset_scope_dirs::allow_badge_cache_dir(&app, root) {
+                tracing::warn!(%error, "cannot allow achievement badge cache");
+            }
+        }
+        Ok(build_game_view_for_roots(
+            &config_root,
             data_root,
             &target,
             logged_in,
-            config.achievements.enabled,
         ))
     })
     .await
+}
+
+/// Configuration belongs to the app root; account data may be stored separately.
+fn build_game_view_for_roots(
+    config_root: &Path,
+    snapshot_root: &Path,
+    target: &GameDataTarget,
+    logged_in: bool,
+) -> GameAchievementsView {
+    let (config, _) = resolve_global_only(&global_config_path(config_root));
+    build_game_view(
+        snapshot_root,
+        target,
+        logged_in,
+        config.achievements.enabled,
+    )
 }
 
 /// The tab's view for one game, without Tauri.

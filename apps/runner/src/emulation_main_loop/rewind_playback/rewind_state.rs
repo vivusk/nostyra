@@ -13,7 +13,7 @@ use crate::emulation_main_loop::save_state_policy::state_refusal;
 
 use crate::frame_pacer::FramePacer;
 use crate::hardcore_gate::{HardcoreGate, REWIND_REFUSED};
-use crate::rewind_ring::RewindRing;
+use rewind_ring::RewindRing;
 
 /// Real frames per capture (measured: see the phase-04 report). Playback steps one
 /// capture per frame, so rewinding runs at this multiple of normal speed.

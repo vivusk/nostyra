@@ -29,12 +29,20 @@ const INITIAL_ROUTE: Route = { page: "home" };
 export function AppShell() {
   useBackendEventSync();
   const { data: setup, isPending } = useSetupState();
+  const android = setup?.android === true;
+
+  useLayoutEffect(() => {
+    if (!android) return;
+    const root = document.documentElement;
+    root.setAttribute("data-android", "");
+    return () => root.removeAttribute("data-android");
+  }, [android]);
 
   if (isPending) return null; // local IPC: resolves within a frame
   if (!setup?.hasFolders || setup.dataFolderChosen === false) return <FirstRunSetupPage />;
   return (
     <NavigationProvider initial={INITIAL_ROUTE}>
-      <ShellLayout />
+      <ShellLayout android={android} />
       {/* Needs `useNavigation` ("Settings" button): inside the provider, unlike the
           dialogs ResumeFlowProvider renders above the shell. */}
       <BiosRequiredDialog />
@@ -42,7 +50,7 @@ export function AppShell() {
   );
 }
 
-function ShellLayout() {
+function ShellLayout({ android }: { android: boolean }) {
   const { route, navigate, scrollRef, library, updateLibrary } = useNavigation();
   const { data: summary } = useLibrarySummary();
   const { data: systems = [] } = useLibrarySystems();
@@ -67,7 +75,7 @@ function ShellLayout() {
   }, [route, scrollRef]);
 
   return (
-    <div className="flex h-full">
+    <div className="flex h-full flex-col-reverse md:flex-row">
       <SidebarNavigation
         currentPage={rootPageOf(route)}
         onNavigate={openPage}
@@ -76,10 +84,10 @@ function ShellLayout() {
         activeSystem={library.system}
         onOpenSystem={openSystem}
       />
-      <main ref={scrollRef} className="relative min-w-0 flex-1 overflow-y-auto px-10 pt-8 pb-14">
+      <main ref={scrollRef} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto px-4 pt-5 pb-8 md:px-10 md:pt-8 md:pb-14 phone:px-f21 phone:pt-f21 phone:pb-f34">
         <ReconnectFoldersBanner />
         <PendingSavesBanner />
-        <UpdateAvailableBanner />
+        {!android && <UpdateAvailableBanner />}
         <RoutedPage route={route} />
       </main>
       <LaunchingOverlay />

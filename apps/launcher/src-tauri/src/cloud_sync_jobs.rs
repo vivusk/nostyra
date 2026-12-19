@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use cloud_sync::{RequestBudget, SyncOptions, SyncScope, SyncUnit, SyncUnitError};
 
-use crate::app_events::CLOUD_STATUS_CHANGED;
+use crate::app_events::{CLOUD_POST_SESSION_SYNC, CLOUD_STATUS_CHANGED};
 use crate::app_state::unix_now;
 use crate::cloud_game_result::{error_kind, game_result, ErrorKind, SyncGameResult};
 use crate::cloud_game_sync::{sync_units, CloudCtx, CloudHost, UnitResult};
@@ -52,7 +52,8 @@ pub fn run_game_job<H: CloudHost>(
     } else {
         &request.account
     };
-    let unit_is_current = |unit: &SyncUnit| host.unit_is_current(&[request.game_id], unit);
+    let unit_is_current =
+        |unit: &SyncUnit| host.unit_is_current(&[request.game_id], unit, &account.account_key);
     let results = if kind == JobKind::PrePlay {
         sync_units(
             &ctx,
@@ -161,18 +162,44 @@ pub fn run_within_budget<H: CloudHost>(
     }
 }
 
-/// Background push / resolution on its own thread (post-session push).
-pub fn spawn_game_job<H: CloudHost>(host: H, kind: JobKind, request: GameSyncRequest) {
+/// Syncs the saves from the finished session and reports its result to the launcher.
+pub fn spawn_post_session_job<H: CloudHost>(host: H, request: GameSyncRequest, sync_id: u32) {
+    let worker = host.clone();
+    let game_id = request.game_id;
     let spawned = std::thread::Builder::new()
         .name("cloud-push".into())
-        .spawn(move || {
-            let deadline = Instant::now() + BACKGROUND_CLAIM_WAIT;
-            let stop = Arc::new(AtomicBool::new(false));
-            run_game_job(&host, kind, deadline, stop, &request);
-        });
+        .spawn(move || run_post_session_job(&worker, &request, sync_id));
     if let Err(err) = spawned {
         tracing::warn!(target: "cloud_sync", %err, "cannot start the cloud push");
+        let result = SyncGameResult::Skipped {
+            reason: "Could not start cloud sync".into(),
+        };
+        notify_post_session(&host, game_id, sync_id, Some(&result));
     }
+}
+
+pub(crate) fn run_post_session_job(host: &impl CloudHost, request: &GameSyncRequest, sync_id: u32) {
+    notify_post_session(host, request.game_id, sync_id, None);
+    let result = run_game_job(
+        host,
+        JobKind::Push,
+        Instant::now() + BACKGROUND_CLAIM_WAIT,
+        Arc::new(AtomicBool::new(false)),
+        request,
+    );
+    notify_post_session(host, request.game_id, sync_id, Some(&result));
+}
+
+pub fn notify_post_session(
+    host: &impl CloudHost,
+    game_id: i64,
+    sync_id: u32,
+    result: Option<&SyncGameResult>,
+) {
+    host.notify(
+        CLOUD_POST_SESSION_SYNC,
+        serde_json::json!({ "gameId": game_id, "syncId": sync_id, "result": result }),
+    );
 }
 
 /// A library pass on its own thread, recorded in the status when it ends. `request`

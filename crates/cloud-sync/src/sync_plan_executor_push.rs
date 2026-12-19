@@ -36,14 +36,25 @@ impl UnitRun<'_, '_> {
         applied: &AppliedLocal,
         cloud_backups: &BTreeMap<String, RemoteBlobRef>,
     ) -> Result<Step, SyncUnitError> {
-        let index = match read_index_or_reset(self.ctx.provider) {
-            Ok(index) => Some(index),
-            Err(err) if err.is_transient() || err == CloudError::AuthExpired => {
-                return Err(err.into())
-            }
-            Err(err) => {
-                tracing::warn!(target: "cloud_sync", "{}: index unusable: {err}", self.key);
-                None
+        // A pull-only workload can reuse the pass's repair check for this generation.
+        let index_already_checked = plan.push.is_empty()
+            && plan.delete_remote.is_empty()
+            && remote
+                .planned
+                .as_ref()
+                .is_some_and(|manifest| self.index_clean_generation == Some(manifest.generation));
+        let index = if index_already_checked {
+            None
+        } else {
+            match read_index_or_reset(self.ctx.provider) {
+                Ok(index) => Some(index),
+                Err(err) if err.is_transient() || err == CloudError::AuthExpired => {
+                    return Err(err.into())
+                }
+                Err(err) => {
+                    tracing::warn!(target: "cloud_sync", "{}: index unusable: {err}", self.key);
+                    None
+                }
             }
         };
         let repairs = repairable(index.as_ref(), &self.key, remote.planned.as_ref(), snapshot);
@@ -51,7 +62,14 @@ impl UnitRun<'_, '_> {
         uploads.extend(repairs.into_iter().filter(|path| !plan.push.contains(path)));
         if uploads.is_empty() && plan.delete_remote.is_empty() {
             if let Some(manifest) = &remote.planned {
-                let next = next_base(manifest, snapshot, applied, base, BTreeMap::new());
+                let next = next_base(
+                    manifest,
+                    snapshot,
+                    applied,
+                    base,
+                    BTreeMap::new(),
+                    remote.revision_for_base(),
+                );
                 self.ctx.bases.save(self.unit, &next)?;
             }
             return Ok(Step::Done);
@@ -108,15 +126,22 @@ impl UnitRun<'_, '_> {
         self.check_cancel()?;
         let bytes = manifest.encode(now)?;
         let path = format!("{}{MANIFEST_FILE}", self.prefix);
-        match self.ctx.provider.write(&path, &bytes, remote.rev.as_ref()) {
-            Ok(_) => {}
+        let revision = match self.ctx.provider.write(&path, &bytes, remote.rev.as_ref()) {
+            Ok(revision) => revision,
             Err(CloudError::RevMismatch) => return Ok(Step::Restart),
             Err(err) => return Err(err.into()),
-        }
+        };
         self.outcome.committed_generation = Some(generation);
         self.outcome.pushed.clone_from(&plan.push);
         self.outcome.deleted_remote.clone_from(&plan.delete_remote);
-        let next = next_base(&manifest, snapshot, applied, base, BTreeMap::new());
+        let next = next_base(
+            &manifest,
+            snapshot,
+            applied,
+            base,
+            BTreeMap::new(),
+            Some(&revision),
+        );
         self.ctx.bases.save(self.unit, &next)?;
         self.finish_commit(&manifest, remote, index, now);
         Ok(Step::Done)

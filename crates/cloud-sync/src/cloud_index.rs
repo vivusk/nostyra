@@ -37,6 +37,13 @@ pub struct IndexEntry {
     pub repair: Vec<RepairRef>,
 }
 
+impl IndexEntry {
+    /// Whether this unit has a different generation or a pending repair.
+    pub fn needs_sync(&self, base_generation: Option<u64>) -> bool {
+        !self.repair.is_empty() || base_generation != Some(self.generation)
+    }
+}
+
 /// `index.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CloudIndex {
@@ -128,9 +135,7 @@ pub fn changed_units(index: &CloudIndex, bases: &BTreeMap<String, u64>) -> Vec<S
     index
         .units
         .iter()
-        .filter(|(key, entry)| {
-            !entry.repair.is_empty() || bases.get(key.as_str()) != Some(&entry.generation)
-        })
+        .filter(|(key, entry)| entry.needs_sync(bases.get(key.as_str()).copied()))
         .map(|(key, _)| key.clone())
         .collect()
 }

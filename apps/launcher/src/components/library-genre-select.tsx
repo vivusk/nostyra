@@ -16,12 +16,12 @@ export function LibraryGenreSelect({ value, onChange }: LibraryGenreSelectProps)
   }, [genres, value, onChange]);
   if (!genres || genres.length === 0) return null;
   return (
-    <label className="flex h-10 items-center gap-2 rounded-[20px] border border-border-strong px-4 text-sm text-text-soft">
+    <label className="phone:library-select-field flex h-10 items-center gap-2 rounded-[20px] border border-border-strong px-4 text-sm text-text-soft">
       Genre
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="max-w-48 cursor-pointer border-0 bg-transparent font-body text-sm font-bold text-text outline-none"
+        className="phone:library-select-value max-w-48 cursor-pointer border-0 bg-transparent font-body text-sm font-bold text-text outline-none"
       >
         <option value="" className="bg-surface-raised">
           All

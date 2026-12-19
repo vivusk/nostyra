@@ -71,9 +71,11 @@ export interface CoreSetupStatus {
 
 export interface SetupState {
   hasFolders: boolean;
+  android?: boolean;
   cores: CoreSetupStatus[];
   datMissing: boolean;
   dataRoot: string;
+  dataFolderChangeSupported?: boolean;
   scanning: boolean;
   artworkFetching: boolean;
   coreDownloading: boolean;

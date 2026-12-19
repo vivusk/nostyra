@@ -56,6 +56,7 @@ export const cloudCommands = {
   setLocalFolder: (path: string) => invoke<CloudStatus>("cloud_set_local_folder", { path }),
   /** Browser sign-in; rejects with `cloud_unavailable` until the provider ships. */
   signIn: (provider: CloudProviderId) => invoke<CloudStatus>("cloud_sign_in", { provider }),
+  confirmAndroidAccount: () => invoke<CloudStatus>("cloud_confirm_android_account"),
   cancelSignIn: () => invoke<void>("cloud_cancel_sign_in"),
   /** Saves stay in the cloud and on this PC; the provider goes back to off. */
   signOut: () => invoke<CloudStatus>("cloud_sign_out"),

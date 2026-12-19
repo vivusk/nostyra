@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::cloud_storage_provider::Rev;
 use crate::cloud_sync_error::CloudSyncError;
 use crate::content_hash::sha256_hex;
 use crate::sync_manifest::RemoteManifest;
@@ -29,6 +30,9 @@ pub struct BaseManifest {
     /// The remote manifest as last synced (generation, writer, entries + blob refs).
     /// Its live entries' shas are the base content of every file.
     pub manifest: RemoteManifest,
+    /// Revision whose complete manifest matches `manifest`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) remote_rev: Option<Rev>,
     /// Local stat per path at that sync. A missing stat (cleared) forces a re-hash.
     #[serde(default)]
     pub local: BTreeMap<String, LocalStat>,
@@ -50,6 +54,7 @@ impl BaseManifest {
     pub fn new(manifest: RemoteManifest) -> Self {
         Self {
             manifest,
+            remote_rev: None,
             local: BTreeMap::new(),
             backup_remote_on_push: BTreeMap::new(),
         }

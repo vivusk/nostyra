@@ -39,23 +39,30 @@ pub struct LibrarySystem {
     pub count: i64,
 }
 
-/// Every registry system, in registry order (SNES first).
+/// The systems available in this edition, with the core each one uses.
 #[tauri::command]
 pub fn get_systems() -> Vec<SystemView> {
     system_catalog::ALL_SYSTEMS
         .iter()
-        .map(|spec| SystemView {
-            id: spec.id,
-            display_name: spec.display_name,
-            short_label: spec.short_label,
-            extensions: spec.extensions,
-            pad_actions: spec.pad_actions,
-            pad_labels: spec
-                .pad_labels
-                .iter()
-                .map(|&(action, label)| PadLabelView { action, label })
-                .collect(),
-            core_id: spec.default_core_id,
+        .filter_map(|spec| {
+            let core_id = if cfg!(target_os = "android") {
+                system_catalog::android_core_id(spec.id)?
+            } else {
+                spec.default_core_id
+            };
+            Some(SystemView {
+                id: spec.id,
+                display_name: spec.display_name,
+                short_label: spec.short_label,
+                extensions: spec.extensions,
+                pad_actions: spec.pad_actions,
+                pad_labels: spec
+                    .pad_labels
+                    .iter()
+                    .map(|&(action, label)| PadLabelView { action, label })
+                    .collect(),
+                core_id,
+            })
         })
         .collect()
 }

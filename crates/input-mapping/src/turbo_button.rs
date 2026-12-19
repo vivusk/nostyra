@@ -15,10 +15,14 @@ use crate::joypad_state_snapshot::{JoypadButton, JoypadStateSnapshot};
 /// "confirm" handlers) see every one.
 pub const TURBO_HALF_PERIOD_FRAMES: u64 = 3;
 
+pub(crate) fn turbo_pressed(elapsed_frames: u64) -> bool {
+    (elapsed_frames / TURBO_HALF_PERIOD_FRAMES).is_multiple_of(2)
+}
+
 /// Player 1 auto-fire of RetroPad A; off at session start.
 #[derive(Debug, Default)]
 pub struct TurboButton {
-    enabled: bool,
+    started_at: Option<u64>,
     /// Real-timeline frames since start, shared with the runner's frame hooks.
     frames: Rc<Cell<u64>>,
 }
@@ -26,13 +30,12 @@ pub struct TurboButton {
 impl TurboButton {
     /// Switches auto-fire on/off; returns the new state. Starts each "on" with a press.
     pub fn toggle(&mut self) -> bool {
-        self.enabled = !self.enabled;
-        self.frames.set(0);
-        self.enabled
+        self.started_at = self.started_at.is_none().then(|| self.frame());
+        self.is_enabled()
     }
 
     pub fn is_enabled(&self) -> bool {
-        self.enabled
+        self.started_at.is_some()
     }
 
     /// Counter the runner increments once per real-timeline frame.
@@ -40,9 +43,16 @@ impl TurboButton {
         Rc::clone(&self.frames)
     }
 
+    pub(crate) fn frame(&self) -> u64 {
+        self.frames.get()
+    }
+
     /// ORs A into port 0 when auto-fire is on and the phase is "pressed".
     pub(crate) fn press_into(&self, snapshot: &mut JoypadStateSnapshot) {
-        if self.enabled && (self.frames.get() / TURBO_HALF_PERIOD_FRAMES).is_multiple_of(2) {
+        if self
+            .started_at
+            .is_some_and(|start| turbo_pressed(self.frame().wrapping_sub(start)))
+        {
             snapshot.press_mask(0, JoypadButton::A.mask());
         }
     }
@@ -83,7 +93,7 @@ mod tests {
         let clock = turbo.frame_clock();
         clock.set(4); // would be a release frame
         turbo.toggle();
-        assert_eq!(clock.get(), 0);
+        assert_eq!(clock.get(), 4, "keyboard turbo shares this clock");
         assert!(a_pressed(&turbo));
         let mut snapshot = JoypadStateSnapshot::default();
         turbo.press_into(&mut snapshot);

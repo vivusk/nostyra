@@ -23,6 +23,8 @@ pub const RA_LOGGED_OUT: &str = "ra-logged-out";
 pub const CLOUD_SYNC_PROGRESS: &str = "cloud-sync-progress";
 /// Cloud status / a game's sync state changed: `{ gameId? }` (refetch `cloud_status`).
 pub const CLOUD_STATUS_CHANGED: &str = "cloud-status-changed";
+/// After a game exits: `{ gameId, syncId, result }` (`null` while syncing).
+pub const CLOUD_POST_SESSION_SYNC: &str = "cloud-post-session-sync";
 /// Browser sign-in started, waiting for the redirect (HTTP providers, phases 04–06).
 #[allow(dead_code)]
 pub const CLOUD_SIGN_IN_WAITING: &str = "cloud-sign-in-waiting";

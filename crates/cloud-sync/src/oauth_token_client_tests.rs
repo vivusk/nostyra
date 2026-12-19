@@ -118,6 +118,48 @@ fn new_session(
     (session, http, rotated)
 }
 
+#[test]
+fn platform_session_clears_the_rejected_token_before_one_retry() {
+    let http = Arc::new(FakeHttpTransport::new());
+    let invalidations = Arc::new(Mutex::new(Vec::new()));
+    let seen = invalidations.clone();
+    let session = OAuthSession::with_platform_token_source(
+        endpoints(),
+        http.clone(),
+        Box::new(move |_, invalidated| {
+            seen.lock()
+                .unwrap()
+                .push(invalidated.map(|value| value.expose().to_string()));
+            Ok(AccessToken {
+                value: SecretString::new(if invalidated.is_some() {
+                    "next"
+                } else {
+                    "first"
+                }),
+                expires_at: Instant::now() + Duration::from_secs(300),
+            })
+        }),
+    );
+    http.push_json(401, "{}");
+    http.push_json(200, "{}");
+    let reply = session
+        .authorized(RequestBudget::BACKGROUND, |bearer| {
+            get(http.as_ref(), bearer)
+        })
+        .unwrap();
+    assert_eq!(reply.status, 200);
+    assert_eq!(
+        *invalidations.lock().unwrap(),
+        [None, Some("first".to_string())]
+    );
+    let auth: Vec<_> = http
+        .requests()
+        .iter()
+        .filter_map(|r| r.header("authorization").map(str::to_string))
+        .collect();
+    assert_eq!(auth, ["Bearer first", "Bearer next"]);
+}
+
 fn get(http: &dyn HttpTransport, bearer: &str) -> Result<HttpReply, CloudError> {
     http.send(HttpRequest {
         method: HttpMethod::Get,

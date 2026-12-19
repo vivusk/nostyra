@@ -10,6 +10,7 @@ publish = false
 # Distinct lib name: a bin and lib sharing a name collide on Windows (PDB files).
 [lib]
 name = "nostyra_launcher_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build.workspace = true
@@ -66,3 +67,8 @@ system-catalog = { workspace = true, features = ["test-fixtures"] }
 
 [lints]
 workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+rewind-ring.workspace = true
+libretro-host.workspace = true
+jni = "0.21.1"

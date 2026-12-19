@@ -1,3 +1,25 @@
+Nostyra
+Copyright (C) 2026 vivusk
+
+Nostyra is free software: you can redistribute it and/or modify it under the
+terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version. The full licence text follows the additional permissions below.
+
+Additional permissions under GNU GPL version 3 section 7
+
+1. You may convey Nostyra, or a work based on it, together with libretro
+   cores whose licences are not compatible with the GNU GPL version 3 (such
+   as Snes9x, Genesis Plus GX and ProSystem), and Nostyra may load and run
+   such cores through the libretro API, provided each core's own licence
+   terms are met.
+
+2. You may convey Nostyra through app stores (such as Google Play and the
+   Apple App Store) whose terms add restrictions on recipients, provided the
+   Corresponding Source remains available under this licence.
+
+--------------------------------------------------------------------------------
+
                     GNU GENERAL PUBLIC LICENSE
                        Version 3, 29 June 2007
 

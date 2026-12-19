@@ -44,7 +44,7 @@ pub fn game_result(
     let mut conflicts = Vec::new();
     let mut offline = false;
     let mut problem = None;
-    let mut in_use = 0;
+    let mut in_use = false;
     for (unit, result) in units.iter().zip(results) {
         match result {
             UnitResult::Done(outcome) if outcome.status == SyncStatus::NeedsChoice => {
@@ -55,9 +55,13 @@ pub fn game_result(
                 SyncStatus::RemoteInconsistent { .. } => {
                     problem = Some("cloud copy damaged; kept this PC's saves".to_string());
                 }
+                SyncStatus::PushAborted { .. } => {
+                    problem = Some("a save changed during sync".to_string());
+                }
+                SyncStatus::Synced if !outcome.skipped_busy.is_empty() => in_use = true,
                 _ => {}
             },
-            UnitResult::InUse => in_use += 1,
+            UnitResult::InUse => in_use = true,
             UnitResult::Stopped => offline = true,
             UnitResult::Failed(err) => match error_kind(err) {
                 ErrorKind::Offline => offline = true,
@@ -75,7 +79,7 @@ pub fn game_result(
     if let Some(reason) = problem {
         return SyncGameResult::Skipped { reason };
     }
-    if in_use > 0 && in_use == units.len() {
+    if in_use {
         return SyncGameResult::Skipped {
             reason: "in use".to_string(),
         };

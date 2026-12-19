@@ -34,17 +34,19 @@ export interface SettingsCategory {
 }
 
 /** Categories in order, sections filtered by capability, empty categories dropped. */
-export function settingsCategories(caps: SettingsCapabilities): SettingsCategory[] {
+export function settingsCategories(caps: SettingsCapabilities, android = false): SettingsCategory[] {
+  // Android shares the Tauri backend, but uses bundled cores and its own game activity.
+  // The BIOS importer also needs filesystem paths, while Android's picker returns content URIs.
   const all: { id: SettingsCategoryId; label: string; sections: [SettingsSectionId, boolean][] }[] = [
     { id: "library", label: "Library", sections: [["rom-folders", true], ["artwork", true]] },
-    { id: "emulation", label: "Emulation", sections: [["cores", caps.coreDownload], ["bios", true]] },
-    { id: "gameplay", label: "Gameplay", sections: [["gameplay-defaults", true], ["controls", true]] },
+    { id: "emulation", label: "Emulation", sections: [["cores", !android && caps.coreDownload], ["bios", !android]] },
+    { id: "gameplay", label: "Gameplay", sections: [["gameplay-defaults", !android], ["controls", !android]] },
     {
       id: "online",
       label: "Online",
-      sections: [["achievements", caps.achievements], ["cloud-saves", caps.cloudSaves], ["netplay", caps.netplay]],
+      sections: [["achievements", caps.achievements], ["cloud-saves", caps.cloudSaves], ["netplay", !android && caps.netplay]],
     },
-    { id: "app", label: "App", sections: [["data-folder", true], ["updates", caps.updateCheck], ["about", true]] },
+    { id: "app", label: "App", sections: [["data-folder", !android], ["updates", !android && caps.updateCheck], ["about", true]] },
   ];
   return all
     .map(({ id, label, sections }) => ({ id, label, sections: sections.filter(([, on]) => on).map(([s]) => s) }))

@@ -42,8 +42,15 @@ impl UnitRun<'_, '_> {
                 tracing::warn!(target: "cloud_sync", "{}: index not updated: {err}", self.key);
             }
         }
-        let previous = remote.full.as_ref();
-        collect_garbage(self.ctx.provider, &self.prefix, manifest, previous);
+        let interval = self.ctx.provider.blob_gc_interval().get();
+        if manifest.generation.is_multiple_of(interval) && remote.full.is_some() {
+            collect_garbage(
+                self.ctx.provider,
+                &self.prefix,
+                manifest,
+                remote.full.as_ref(),
+            );
+        }
     }
 }
 

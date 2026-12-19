@@ -106,7 +106,7 @@ pub use oauth_sign_in::{
 pub use oauth_token_client::{
     exchange_code, refresh_access_token, AccessToken, TokenGrant, REFRESH_MARGIN,
 };
-pub use oauth_token_session::{OAuthSession, RotatedTokenSink};
+pub use oauth_token_session::{OAuthSession, PlatformTokenSource, RotatedTokenSink};
 pub use secret_string::SecretString;
 pub use sync_manifest::{
     blob_path, FileEntry, RemoteManifest, MANIFEST_FORMAT, TOMBSTONE_MAX_AGE_SECS,

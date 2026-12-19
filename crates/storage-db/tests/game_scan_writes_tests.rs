@@ -203,3 +203,19 @@ fn several_missing_candidates_relink_the_lowest_id() {
     assert_eq!(outcome.relinked[0].game_id, lowest);
     assert_eq!(outcome.relinked[0].old_rom_path, "E:/ROMs/SNES/copy1.sfc");
 }
+
+#[test]
+fn failed_atomic_scan_rolls_back_missing_marks() {
+    let (mut conn, folder) = db_with_folder();
+    upsert_scanned_batch(
+        &mut conn,
+        &[scanned(folder, "a.sfc", "AAA", "Alpha", false)],
+        1,
+    )
+    .unwrap();
+    let path = "E:/ROMs/SNES/a.sfc".to_string();
+    let id = find_game_id_by_rom_path(&conn, &path).unwrap().unwrap();
+    let invalid = scanned(i64::MAX, "bad.sfc", "BBB", "Bad", false);
+    assert!(storage_db::apply_scan_results(&mut conn, &[path], &[invalid], 2).is_err());
+    assert!(!get_game(&conn, id).unwrap().unwrap().missing);
+}

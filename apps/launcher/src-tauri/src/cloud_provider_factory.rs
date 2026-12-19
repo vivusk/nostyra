@@ -71,9 +71,31 @@ pub fn cloud_config(data_root: &Path) -> CloudConfig {
 /// The scope the user's toggles give (per-file cap built in).
 pub fn sync_scope(config: &CloudConfig) -> SyncScope {
     SyncScope {
-        sync_states: config.sync_states,
+        sync_states: cfg!(target_os = "android") || config.sync_states,
+        android: cfg!(target_os = "android"),
         ..SyncScope::default()
     }
+}
+
+pub fn scope_for_unit(mut scope: SyncScope, unit: &cloud_sync::SyncUnit) -> SyncScope {
+    if scope.android {
+        scope.sync_states &= matches!(unit, cloud_sync::SyncUnit::Game { system, .. }
+            if system_catalog::android_core_id(system).is_some_and(system_catalog::android_core_shares_states));
+    }
+    scope
+}
+
+/// Desktop sync supports every system. Android syncs the systems it can play.
+pub fn syncs_system(provider: CloudProviderId, system: &str) -> bool {
+    syncs_system_on_platform(provider, system, cfg!(target_os = "android"))
+}
+
+pub(crate) fn syncs_system_on_platform(
+    provider: CloudProviderId,
+    system: &str,
+    android: bool,
+) -> bool {
+    !android || provider != CloudProviderId::GoogleDrive || system_catalog::plays_on_android(system)
 }
 
 /// The account for `config`, reusing the cached provider while the config and the
@@ -84,6 +106,10 @@ pub fn current_account(
     cloud: &CloudSyncState,
     config: &CloudConfig,
 ) -> AccountState {
+    #[cfg(target_os = "android")]
+    if config.provider == CloudProviderId::GoogleDrive {
+        return crate::android_drive_auth::account(data_root);
+    }
     current_account_with(data_root, cloud, config, || {
         client_credentials(OAuthProvider::GoogleDrive)
     })

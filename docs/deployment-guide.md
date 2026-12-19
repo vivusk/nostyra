@@ -1,6 +1,256 @@
 # Deployment guide — releases
 
+## Android development build
+
+The Android prototype targets ARM64 devices on Android 10 or later. Install Node.js,
+the pinned Rust toolchain with `rustup target add aarch64-linux-android`, Android
+SDK platform 37, NDK 28.2.13676358 and JDK 21. Set `ANDROID_HOME`, `NDK_HOME`,
+`JAVA_HOME` and `CMAKE_TOOLCHAIN_FILE` to the NDK's
+`build/cmake/android.toolchain.cmake`. From `apps/launcher`, run `npm ci`, then
+`npm run tauri -- android build --apk --target aarch64 --debug`. Install the
+result from `src-tauri/gen/android/app/build/outputs/apk/universal/debug/` with
+`adb install -r` on an ARM64 device.
+
+The debug APK uses a debug signing key. Before testing Drive, register the SHA-1
+of the APK you install and application ID `com.nostyra.launcher` as an Android
+OAuth client in the desktop app's Google Cloud project. Store the beta signing
+key outside the repository. For a signed beta build, set
+`NOSTYRA_ANDROID_KEYSTORE` to the absolute path of the keystore and set
+`NOSTYRA_ANDROID_KEYSTORE_PASSWORD`, `NOSTYRA_ANDROID_KEY_ALIAS`, and
+`NOSTYRA_ANDROID_KEY_PASSWORD` in the build environment. Run
+`npm run tauri -- android build --apk --target aarch64` from `apps/launcher`.
+All four values are required together; keep them out of the repository and build
+logs. The pinned core archives and their source revisions are listed in
+`apps/launcher/src-tauri/gen/android/app/cores/NOTICE.txt`.
+
+For Google Play, run `scripts/build-android-release.sh`: it creates the upload key on the
+first run (outside the repository, see the script header), builds the signed AAB and APK
+and copies them to `dist/`. The Play version code is set by hand in
+`apps/launcher/src-tauri/tauri.android.conf.json` (`bundle.android.versionCode`, started at 1):
+raise it by 1 before every upload, since Play rejects a code it has already seen. The manual equivalent is the upload keystore plus
+`npm run tauri -- android build --aab --target aarch64 --ci`. Publish the matching
+source tag with the core notices, patches and build instructions for that bundle.
+The **Release** workflow builds the same bundle as its `android` artifact
+(`Nostyra-<version>-android-arm64.aab`) when the `ANDROID_UPLOAD_KEYSTORE_BASE64`,
+`ANDROID_UPLOAD_KEYSTORE_PASSWORD`, `ANDROID_UPLOAD_KEY_ALIAS` and
+`ANDROID_UPLOAD_KEY_PASSWORD` secrets are set; upload it in Play Console by hand.
+Play App Signing re-signs the app with Google's key, so Drive sign-in on a Play
+install needs its own Android OAuth client with the SHA-1 of the **app signing**
+key (Play Console → Test and release → App integrity), not the upload key.
+The store listing links the privacy policy at `https://nostyra.com/privacy/`.
+
+### Playing on Android
+
+The Android beta supports 13 systems with cores bundled in the ARM64 APK.
+
+| Core | Systems | ROM files |
+| --- | --- | --- |
+| Mesen | NES | `.nes` |
+| Snes9x | SNES | `.sfc`, `.smc` |
+| mGBA | Game Boy, Game Boy Color, Game Boy Advance | `.gb`, `.gbc`, `.gba` |
+| Genesis Plus GX | Mega Drive / Genesis, Master System, Game Gear, SG-1000 | `.md`, `.gen`, `.smd`, `.bin`, `.sms`, `.gg`, `.sg` |
+| Stella, ProSystem | Atari 2600, Atari 7800 | `.a26`, `.a78`, DAT-matched Atari `.bin` |
+| Handy | Atari Lynx | `.lnx`, `.lyx`, BS93 `.o` / `.bll` |
+| PCSX ReARMed | PlayStation | `.cue` with same-folder `.bin` tracks, single `.bin`, `.iso`, `.chd`, `.pbp` |
+
+For PlayStation games with CD audio, keep the original `.cue` and all its
+tracks together or use a single `.chd`. The app temporarily copies disc data
+into its cache for scanning and play, so allow free space for a copy of the largest
+disc. PlayStation defaults to a digital pad with L1/R1 and L2/R2. Tap the portrait **ANALOG** chip or
+choose **Analog pad** in the in-game menu to enable the two touch sticks for this session.
+Tap either stick briefly to press L3 or R3. PlayStation supports memory cards
+and local save states. The core has a built-in HLE BIOS. An optional BIOS dump
+from your own console may improve game compatibility. Android supports single-disc
+launches. The integrated disc picker and multi-disc
+`.m3u` launches are available in the desktop app.
+
+Select or rescan the ROM folder in Settings. Portrait places the game above
+the toolbar and touch controls. Landscape places controls on either side of the
+game. SNES and PlayStation display in 4:3. Other systems keep their original
+aspect ratio within the 4:3 game area.
+
+Open **Menu** to pause, resume, save, load, change the active slot, change game
+speed, or exit. The portrait toolbar also has **Quick save** and **Quick load**
+for the active slot.
+
+SNES and Sega use the same cores as desktop, Snes9x and Genesis Plus GX. Both platforms
+can load each other's slots 0–9 when the state formats match. Each slot consists of
+`slotN.state` and `slotN.json` in `saves/<system>/<rom key> [ID8]/`. These slots are shared
+across Google accounts on the device. Android saves a resume point on clean exit by default. The next Play offers Continue or
+Start fresh according to the resume setting. Android creates local previews for numbered slots and resume points.
+Load from the in-game menu. Other systems have five device-local slots.
+
+Before upgrading from a beta, save in the game's own menu. Android warns once per game
+when it finds old SNES or Sega beta states (including Supafaust, bsnes, BlastEm and
+Gearsystem). These states cannot be loaded. In-game saves remain available. SRAM and
+`rtc.bin` use the desktop formats. Older BlastEm SRAM may have a different layout.
+Android backs up existing Mega Drive SRAM once beside the save as
+`save.srm.before-import-blastem` (with an account suffix for Drive users), without converting it.
+
+A desktop state made with a different Genesis Plus GX FM sound engine may load incorrectly
+on Android. In-progress RetroAchievements tracking does not transfer between platforms.
+Unlocked achievements stay unlocked. See **Settings → About** for core licences.
+
+In SNES portrait mode, hold **Rewind** to step back through recent play at twice
+normal speed with audio muted. Release to resume from that point. The picture
+holds when you reach the oldest capture. Android records up to 32 MiB of history
+while playing at 1x and clears it when you load a save state. RetroAchievements
+softcore treats each rewind step as a state load and resets achievement tracking.
+
+Open **Menu → Game speed** to choose 0.5x, 1x, 2x, 5x, or 10x. Tap **»** to
+toggle unlimited fast-forward. Hold it to fast-forward temporarily, then release
+to restore the previous speed. Audio plays at 1x.
+The highest speeds depend on the core, the game and the device.
+
+Android applies cartridge ROM patches from the selected folder at launch. Keep
+the patches beside their ROM with the same base name. Android follows the same
+[patch order as desktop](user-guide.md#playing), including numbered patches such
+as `.ips1`. Patching uses a temporary copy and keeps the original game's saves.
+RetroAchievements checks the patched ROM first. If the service does not
+recognise it and the original-ROM fallback is enabled in Settings, Android
+tries the original ROM's achievement set in softcore mode.
+
+### Android save sync
+
+Google Drive sync covers all systems playable in the app. On Android, it syncs
+in-game saves, cartridge clocks, Lynx EEPROM and PlayStation memory cards.
+Google Drive automatically syncs numbered slots 0–9 for Snes9x
+and Genesis Plus GX. Local slots are shared across Google accounts.
+Android excludes resume points, web states and states for other cores. Save-state thumbnails stay local on Android and desktop.
+Manual transfer is still planned
+([export and import](https://github.com/vivusk/nostyra/issues/6)). Sync requires Google Play
+services and a registered Android OAuth client in the same Google Cloud project
+as the desktop client. To switch devices, exit the game, wait
+for cloud sync to complete, and check for errors or conflicts before opening
+the game on the other device. Drive interoperability with released desktop
+clients is still being verified.
+
 Nostyra ships as a Windows x64 portable zip on GitHub Releases: <https://github.com/vivusk/nostyra/releases>.
+
+
+### Keeping shared cores in step
+
+Desktop fetches nightly cores. Android pins revisions in the
+[core notices](../apps/launcher/src-tauri/gen/android/app/cores/NOTICE.txt).
+Snes9x reads older snapshots and refuses newer ones. Genesis Plus GX can accept an
+incompatible state of the same fixed length. The desktop test loads the Android
+fixture and checks the test ROM's frame counter to detect layout changes.
+
+Run `cargo test -p nostyra-runner` with the desktop cores installed.
+
+- **older than the Android core** — run `scripts/fetch-snes9x-core.sh` and retest.
+- **snapshot version changed** or **state layout changed** — rebuild the affected Android
+  core following the notices, update the revision and binary hash there and the ZIP hash
+  in `coreArchives` in the app's `build.gradle.kts`. Regenerate the
+  [Snes9x](../test-assets/states/snes9x/README.txt) or
+  [Genesis Plus GX](../test-assets/states/genesis_plus_gx/README.txt) fixtures.
+  Rerun the desktop tests and Android instrumentation before releasing the updated APK.
+
+## Building from source
+
+### Build requirements
+
+Requirements: Rust (version pinned in `rust-toolchain.toml`, installed
+automatically by rustup), CMake on PATH (SDL3 is built from source; on Windows the
+cmake bundled with Visual Studio works via the `CMAKE` env var), Python 3 (only to
+rebuild the test ROM).
+Linux also needs: `libudev-dev libasound2-dev libpulse-dev libpipewire-0.3-dev
+libxkbcommon-dev libwayland-dev` and X11 dev packages.
+
+```sh
+# Fetch the libretro cores into ./cores/ (snes9x = SNES, mesen = NES, mgba = GB/GBC/GBA,
+# pcsx_rearmed = PlayStation, genesis_plus_gx = Mega Drive/Master System/Game Gear/SG-1000,
+# mupen64plus_next = Nintendo 64, flycast = Dreamcast, ppsspp = PSP + its system files in cores/PPSSPP/,
+# melondsds = Nintendo DS, dolphin = GameCube + Wii + its system files in cores/dolphin-emu/,
+# stella = Atari 2600, prosystem = Atari 7800, handy = Atari Lynx, pcee2 = PlayStation 2 (PCSX2; no BIOS
+# is fetched — PS2 games need your own dump, see the PlayStation 2 section). fetch-lrps2-core.* fetches the
+# ParaLLEl PS2 core for evaluation only; Nostyra does not use it.)
+./scripts/fetch-snes9x-core.sh          # Linux / macOS / Git Bash
+./scripts/fetch-mesen-core.sh
+./scripts/fetch-mgba-core.sh
+./scripts/fetch-pcsx-rearmed-core.sh
+./scripts/fetch-genesis-plus-gx-core.sh
+./scripts/fetch-mupen64plus-next-core.sh
+./scripts/fetch-flycast-core.sh
+./scripts/fetch-ppsspp-core.sh
+./scripts/fetch-melondsds-core.sh
+./scripts/fetch-dolphin-core.sh
+./scripts/fetch-stella-core.sh
+./scripts/fetch-prosystem-core.sh
+./scripts/fetch-handy-core.sh
+./scripts/fetch-pcee2-core.sh
+.\scripts\fetch-snes9x-core.ps1         # Windows PowerShell
+.\scripts\fetch-mesen-core.ps1
+.\scripts\fetch-mgba-core.ps1
+.\scripts\fetch-pcsx-rearmed-core.ps1
+.\scripts\fetch-genesis-plus-gx-core.ps1
+.\scripts\fetch-mupen64plus-next-core.ps1
+.\scripts\fetch-flycast-core.ps1
+.\scripts\fetch-ppsspp-core.ps1
+.\scripts\fetch-melondsds-core.ps1
+.\scripts\fetch-dolphin-core.ps1
+.\scripts\fetch-stella-core.ps1
+.\scripts\fetch-prosystem-core.ps1
+.\scripts\fetch-handy-core.ps1
+.\scripts\fetch-pcee2-core.ps1
+
+cargo build --workspace
+cargo test --workspace
+cargo test -p artwork-cache -- --ignored   # optional: one real thumbnail download
+```
+
+### Release (GitHub Actions)
+
+Bump the version and add `docs/release-notes-v<version>.md` on `dev`, push, then run
+Actions → **Release** (`.github/workflows/release.yml`) with the version and a headline. It
+commits `dev`'s tree on `main`, tags `v<version>`, builds the portable zip below and the
+signed + notarized macOS DMG (`scripts/release-macos.sh`), and publishes the GitHub Release with
+both files. Secrets: `MAC_CERT_P12_BASE64`, `MAC_CERT_PASSWORD`, `APPLE_ID`,
+`APPLE_APP_PASSWORD`, `APPLE_TEAM_ID`, optionally `NOSTYRA_GOOGLE_CLIENT_ID` /
+`NOSTYRA_GOOGLE_CLIENT_SECRET`.
+
+### Portable build (Windows, no installer)
+
+```powershell
+.\scripts\build-portable.ps1               # -SkipBuild reuses target\release\*.exe
+```
+
+Writes `dist\Nostyra-<version>-windows-x64-portable.zip`: `Nostyra.exe`,
+`nostyra-runner.exe`, the Visual C++ runtime DLLs the runner needs (copied app-local
+from `System32`), `libretro-database\`, `shaders\`, `licenses\` (Nostyra's GPL-3.0, the rcheevos MIT
+licence, the Noto Sans OFL-1.1 text, the libretro-database `LICENSE` / `SOURCE.txt` and slang-shaders
+`SOURCE.txt`, plus generated notices: `THIRD-PARTY-RUST.txt` from [cargo-about](https://github.com/EmbarkStudios/cargo-about)
+0.9.2 with `about.toml` / `about.hbs`, `THIRD-PARTY-NATIVE.txt` from `scripts/generate-native-notices.ps1` (SDL3,
+glslang, SPIRV-Cross, SQLite, VC++ runtime) and `THIRD-PARTY-NPM.txt` from `scripts/generate-npm-notices.mjs`),
+`RELEASE-NOTES.md` (copied from `docs/release-notes-v<version>.md`, which must exist) and `portable.txt`.
+Needs `cargo install cargo-about --version 0.9.2 --locked --features cli`, Node.js and `npm ci` in
+`apps/launcher`. Users unzip
+and run `Nostyra.exe`. The `portable.txt` marker keeps everything in the folder: data in
+`data\` beside the exe (Settings → Data folder can still move it; that choice is stored
+beside the exe, never in `%APPDATA%`). Cores download on first Play as usual. Needs the
+Microsoft Edge WebView2 Runtime (built into Windows 11 and updated Windows 10); without
+it the launcher shows a message box with the download link instead of closing silently.
+
+### Launcher (Tauri 2 + React)
+
+Also requires Node.js LTS (npm). Linux additionally needs `libwebkit2gtk-4.1-dev
+librsvg2-dev libxdo-dev libssl-dev`.
+
+```sh
+cd apps/launcher
+npm ci && npm run build   # once, and after UI changes, before cargo builds the launcher
+npm run tauri dev         # dev window with hot reload (also builds nostyra-runner)
+npm run typecheck
+```
+
+Workspace cargo commands (`cargo clippy/test --workspace`) work without npm: the
+launcher's `build.rs` creates an empty `apps/launcher/dist/` when missing.
+The launcher looks for `nostyra-runner` next to its own executable; override with
+the `NOSTYRA_RUNNER` env var.
+
+Dev only: in a debug build, run `window.__TAURI_INTERNALS__.invoke("seed_fake_library", { count: 1000 })`
+in the devtools console to insert fake games (capped at 5 000, re-runnable). Remove the
+`seed-library` folder in Settings to clean up. Release builds return an error.
 
 ## Branch model
 - **`dev`** — all daily work (local only, never pushed). Full commit history lives here.
@@ -17,7 +267,8 @@ Nostyra ships as a Windows x64 portable zip on GitHub Releases: <https://github.
 2. Write `docs/release-notes-v<version>.md` (features, systems Stable/Experimental, known limitations, privacy, reporting bugs) and add a `docs/project-changelog.md` entry. Commit on `dev`.
 3. Run the gates (fmt, clippy `-D warnings`, workspace tests, `npm run typecheck` + `npm run build`).
 4. `powershell -File scripts/release.ps1 <version>` — checks the branch, a clean tree, the three versions and the release notes; creates the release commit on `main` with `git commit-tree` (never conflicts; deletions carry over) and the annotated tag `v<version>`. It never pushes.
-5. Build the zip: `powershell -File scripts/build-portable.ps1` (needs `cargo-about` installed and `npm ci` in `apps/launcher`; `dev` has the same tree as the release commit, so the zip matches the tagged source as GPL-3.0 requires). The Google Drive OAuth client (`NOSTYRA_GOOGLE_CLIENT_ID` / `NOSTYRA_GOOGLE_CLIENT_SECRET`, a Google "Desktop app" client of the published Nostyra project, scope `drive.file`) must be in the user environment: the script embeds it at build time and warns when it is missing (that build then has no Google Drive); check with `Select-String -Path targetelease
+5. Build the zip: `powershell -File scripts/build-portable.ps1` (needs `cargo-about` installed and `npm ci` in `apps/launcher`; `dev` has the same tree as the release commit, so the zip matches the tagged source as GPL-3.0 requires). The Google Drive OAuth client (`NOSTYRA_GOOGLE_CLIENT_ID` / `NOSTYRA_GOOGLE_CLIENT_SECRET`, a Google "Desktop app" client of the published Nostyra project, scope `drive.file`) must be in the user environment: the script embeds it at build time and warns when it is missing (that build then has no Google Drive); check with `Select-String -Path target
+elease
 ostyra-launcher.exe -Pattern apps.googleusercontent.com -SimpleMatch -Quiet` style search of the exe. Never commit the client secret (GitHub push protection flags `GOCSPX-`).
 6. Push only main and the tag: `git push origin main v<version>`.
 7. GitHub → Releases → Draft a new release → tag `v<version>`, paste the release notes, attach `dist/Nostyra-<version>-windows-x64-portable.zip`, publish.

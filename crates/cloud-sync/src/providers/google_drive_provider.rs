@@ -93,19 +93,36 @@ impl GoogleDriveProvider {
 }
 
 impl CloudStorageProvider for GoogleDriveProvider {
+    fn blob_gc_interval(&self) -> std::num::NonZeroU64 {
+        // Listing and deleting Drive folders costs extra requests after the commit.
+        std::num::NonZeroU64::new(4).expect("positive cleanup interval")
+    }
+
     fn list(&self, dir: &str) -> Result<Vec<ListEntry>, CloudError> {
         self.list_dir(dir)
     }
 
     fn read(&self, path: &str) -> Result<(Vec<u8>, Rev), CloudError> {
+        self.read_if_changed(path, None)?
+            .ok_or_else(|| CloudError::Other("unexpected unchanged Drive file".into()))
+    }
+
+    fn read_if_changed(
+        &self,
+        path: &str,
+        known: Option<&Rev>,
+    ) -> Result<Option<(Vec<u8>, Rev)>, CloudError> {
         let file = self.existing(path)?;
         if file.size().is_some_and(|size| size > MAX_METADATA_BYTES) {
             return Err(metadata_too_large(path));
         }
         let rev = rev_of(&file)?;
+        if known == Some(&rev) {
+            return Ok(None);
+        }
         let mut out = CappedBuffer::default();
         let download = self.download_to(&file, &mut out);
-        Ok((out.finish(download, path)?, rev))
+        Ok(Some((out.finish(download, path)?, rev)))
     }
 
     fn read_to(&self, path: &str, out: &mut dyn Write) -> Result<Rev, CloudError> {

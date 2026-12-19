@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { CloudStatus, CloudToggleKey } from "../../api/tauri-commands-cloud";
 import { queryKeys } from "../../api/query-keys";
 import { useCloudPassProgress, useCloudSignOut, useCloudSyncNow, useSetCloudToggle } from "../../hooks/use-cloud-queries";
+import { useSetupState } from "../../hooks/use-library-queries";
 import { relativeTimeInSentence } from "../../lib/relative-time";
 import { ConfirmDialog } from "../confirm-dialog";
 import { CLOUD_PROVIDER_NAMES } from "./settings-cloud-provider-picker";
@@ -25,6 +26,7 @@ function resultText(result: string | null): string | null {
 /** Signed in: account, last sync + result, Sync now (pass progress), the toggles,
  *  Sign out (confirm: saves stay in the cloud and on this PC). */
 export function SettingsCloudAccountRow({ status }: { status: CloudStatus }) {
+  const { data: setup } = useSetupState();
   const queryClient = useQueryClient();
   const syncNow = useCloudSyncNow();
   const signOut = useCloudSignOut();
@@ -39,19 +41,28 @@ export function SettingsCloudAccountRow({ status }: { status: CloudStatus }) {
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-3 rounded-control bg-surface-raised px-4 py-2 text-sm">
-        <span className="flex-1 break-all">
-          {CLOUD_PROVIDER_NAMES[status.provider]} · <strong>{account}</strong>
+      <div className="flex flex-wrap items-center gap-3 rounded-control bg-surface-raised px-4 py-2 text-sm phone:settings-inline-action">
+        <span className="flex-1 break-all phone:min-w-0 phone:wrap-anywhere phone:break-normal">
+          <span className="phone:block phone:text-xs phone:text-muted">{CLOUD_PROVIDER_NAMES[status.provider]}</span>
+          <span className="phone:hidden"> · </span>
+          <strong>{account}</strong>
         </span>
         <SettingsButton size="sm" onClick={() => setConfirmSignOut(true)} disabled={signOut.isPending}>
           Sign out
         </SettingsButton>
       </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <SettingsButton onClick={() => syncNow.mutate()} disabled={syncing} className="w-fit">
+      {status.provider === "google_drive" && setup && (
+        <p className="m-0 text-sm text-text-soft">
+          {setup.android
+            ? "Google Drive also syncs slots 0–9 for SNES, Mega Drive, Master System, Game Gear and SG-1000 automatically."
+            : "Google Drive sync covers saves for all desktop systems."}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-3 phone:grid phone:gap-1.5">
+        <SettingsButton onClick={() => syncNow.mutate()} disabled={syncing} className="w-fit phone:w-full">
           {syncing ? "Syncing…" : "Sync now"}
         </SettingsButton>
-        <p className="m-0 text-sm text-text-soft" role="status">
+        <p className="m-0 text-sm text-text-soft phone:text-center phone:text-xs" role="status">
           {progress && progress.total > 0
             ? `Syncing ${Math.min(progress.done + 1, progress.total)} of ${progress.total}…`
             : status.lastSyncAt !== null
@@ -70,7 +81,7 @@ export function SettingsCloudAccountRow({ status }: { status: CloudStatus }) {
       )}
       {status.pendingUnits > 0 && <p className="m-0 text-xs text-muted">{status.pendingUnits} saves wait to upload.</p>}
       <div className="flex flex-col gap-2">
-        {TOGGLES.map(({ key, field, label, help }) => (
+        {TOGGLES.filter(({ field }) => !setup?.android || field !== "syncStates").map(({ key, field, label, help }) => (
           <SettingsToggle
             key={key}
             label={label}

@@ -6,44 +6,69 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use cloud_sync::{
-    changed_units, read_index, scope_maps, snapshot_local_dir, BaseManifest, BaseManifestStore,
-    CloudError, SyncScope, SyncUnit,
+    read_index, scope_maps, snapshot_local_dir, BaseManifest, BaseManifestStore, CloudError,
+    CloudIndex, SyncScope, SyncUnit,
 };
 
 use crate::cloud_provider_factory::CloudAccount;
 
 /// Keys of units changed in the cloud (index generation ≠ base generation, repair
-/// flags) or on this PC (in-scope files differ from the base).
+/// flags) or on this PC (in-scope files differ from the base), with the index
+/// snapshot so the pass can reuse its repair information.
 pub fn changed_or_dirty(
     account: &CloudAccount,
     data_root: &Path,
     scope: SyncScope,
     units: &BTreeMap<String, (SyncUnit, Vec<i64>)>,
-) -> Result<BTreeSet<String>, CloudError> {
+) -> Result<(CloudIndex, BTreeSet<String>), CloudError> {
     let (index, _) = read_index(account.provider.as_ref())?;
     let bases = BaseManifestStore::new(data_root, &account.account_key);
-    let mut generations = BTreeMap::new();
     let mut keys = BTreeSet::new();
     for (key, (unit, _)) in units {
         let base = bases.load(unit).ok().flatten();
-        if let Some(base) = &base {
-            generations.insert(key.clone(), base.manifest.generation);
+        let base_generation = base.as_ref().map(|base| base.manifest.generation);
+        let remote_changed = index
+            .units
+            .get(key)
+            .is_some_and(|entry| entry.needs_sync(base_generation));
+        if remote_changed {
+            keys.insert(key.clone());
+            continue;
         }
-        if local_dirty(unit, base.as_ref(), &scope) {
+        #[cfg(any(target_os = "android", test))]
+        let pending_android_save = scope.android
+            && (crate::android_account_saves::has_snapshot(data_root, &account.account_key, unit)
+                || checkpoint_pending(data_root, unit, &account.account_key));
+        #[cfg(not(any(target_os = "android", test)))]
+        let pending_android_save = false;
+        if pending_android_save || local_dirty(unit, base.as_ref(), &scope) {
             keys.insert(key.clone());
         }
     }
-    keys.extend(
-        changed_units(&index, &generations)
-            .into_iter()
-            .filter(|key| units.contains_key(key)),
-    );
-    Ok(keys)
+    Ok((index, keys))
+}
+
+#[cfg(any(target_os = "android", test))]
+fn checkpoint_pending(data_root: &Path, unit: &SyncUnit, account: &str) -> bool {
+    let SyncUnit::Game {
+        system,
+        content_sha1,
+        ..
+    } = unit
+    else {
+        return false;
+    };
+    let journal =
+        crate::android_account_saves::checkpoint_dir(data_root, system, content_sha1, account);
+    ["pending", "needs-resave", "committed"]
+        .iter()
+        .any(|name| journal.join(name).exists())
 }
 
 /// Whether the unit's in-scope local files differ from its base (no base: any
 /// in-scope file). Unreadable folder = dirty (the sync reports the error).
 pub fn local_dirty(unit: &SyncUnit, base: Option<&BaseManifest>, scope: &SyncScope) -> bool {
+    let scope = &crate::cloud_provider_factory::scope_for_unit(*scope, unit);
     let Ok(snapshot) = snapshot_local_dir(unit.local_dir(), base, scope) else {
         return true;
     };

@@ -72,6 +72,68 @@ fn states_toggle_off_on_one_pc_deletes_nothing_elsewhere() {
 }
 
 #[test]
+fn android_client_preserves_remote_state_and_other_files() {
+    let (_dir, cloud) = local_folder();
+    let (desktop, mut android) = (Pc::new("desktop"), Pc::new("android"));
+    let (desktop_unit, android_unit) = (desktop.game("G"), android.game("G"));
+    desktop.write(&desktop_unit, "save.srm", b"first");
+    desktop.write(&desktop_unit, "rtc.bin", b"clock");
+    desktop.write(&desktop_unit, "pcsx-card2.mcd", b"second card");
+    desktop.write(&desktop_unit, "content.eeprom", b"EEPROM");
+    desktop.write(&desktop_unit, "slot1.state", b"state");
+    desktop.write(&desktop_unit, "other.bin", b"other");
+    desktop.sync_ok(&cloud, &desktop_unit);
+    android.scope = SyncScope {
+        android: true,
+        sync_states: false,
+        ..SyncScope::default()
+    };
+    android.sync_ok(&cloud, &android_unit);
+    assert_eq!(
+        android.read(&android_unit, "save.srm"),
+        Some(b"first".to_vec())
+    );
+    assert_eq!(
+        android.read(&android_unit, "rtc.bin"),
+        Some(b"clock".to_vec())
+    );
+    assert_eq!(android.read(&android_unit, "slot1.state"), None);
+    assert_eq!(
+        android.read(&android_unit, "pcsx-card2.mcd"),
+        Some(b"second card".to_vec())
+    );
+    assert_eq!(
+        android.read(&android_unit, "content.eeprom"),
+        Some(b"EEPROM".to_vec())
+    );
+    android.write(&android_unit, "save.srm", b"second");
+    android.write(&android_unit, "pcsx-card2.mcd", b"updated card");
+    android.write(&android_unit, "content.eeprom", b"updated EEPROM");
+    android.sync_ok(&cloud, &android_unit);
+    desktop.sync_ok(&cloud, &desktop_unit);
+    assert_eq!(
+        desktop.read(&desktop_unit, "save.srm"),
+        Some(b"second".to_vec())
+    );
+    assert_eq!(
+        desktop.read(&desktop_unit, "slot1.state"),
+        Some(b"state".to_vec())
+    );
+    assert_eq!(
+        desktop.read(&desktop_unit, "pcsx-card2.mcd"),
+        Some(b"updated card".to_vec())
+    );
+    assert_eq!(
+        desktop.read(&desktop_unit, "content.eeprom"),
+        Some(b"updated EEPROM".to_vec())
+    );
+    assert_eq!(
+        desktop.read(&desktop_unit, "other.bin"),
+        Some(b"other".to_vec())
+    );
+}
+
+#[test]
 fn ps2_memcards_are_one_shared_unit() {
     let (_dir, cloud) = local_folder();
     let (a, b) = (Pc::new("PC-A"), Pc::new("PC-B"));

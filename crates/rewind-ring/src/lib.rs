@@ -9,12 +9,15 @@
 //! as in RetroArch). Each capture may carry a small raw achievement-progress blob
 //! (M15, only while an achievement session runs), counted in the budget.
 
+#![deny(unsafe_code)]
+
 use std::collections::VecDeque;
 
 use lz4_flex::block::CompressTable;
 use lz4_flex::block::{compress_into_with_table, decompress_into, get_maximum_output_size};
 
-pub(crate) struct RewindRing {
+/// Stores recent emulator states as compressed deltas within a byte budget.
+pub struct RewindRing {
     /// Bytes allowed for `current` + entries (scratch buffers, ~2× a state, not counted).
     budget: usize,
     /// Newest raw state; empty until the first push.
@@ -33,7 +36,8 @@ pub(crate) struct RewindRing {
 }
 
 impl RewindRing {
-    pub(crate) fn new(budget_bytes: usize) -> Self {
+    /// Creates an empty history with the given storage budget in bytes.
+    pub fn new(budget_bytes: usize) -> Self {
         Self {
             budget: budget_bytes,
             current: Vec::new(),
@@ -49,13 +53,12 @@ impl RewindRing {
 
     /// Records `state` as the newest capture. A size change (variable-size core)
     /// restarts the history from `state`.
-    #[cfg(test)]
-    pub(crate) fn push(&mut self, state: &[u8]) {
+    pub fn push(&mut self, state: &[u8]) {
         self.push_with_progress(state, None);
     }
 
     /// [`Self::push`] with the capture's achievement progress.
-    pub(crate) fn push_with_progress(&mut self, state: &[u8], progress: Option<&[u8]>) {
+    pub fn push_with_progress(&mut self, state: &[u8], progress: Option<&[u8]>) {
         let progress = progress.map(Box::<[u8]>::from);
         if self.current.len() != state.len() {
             if !self.current.is_empty() {
@@ -97,7 +100,7 @@ impl RewindRing {
     /// Steps back one capture and returns that state; `None` when no older capture
     /// is left (`current` stays the oldest one) or an entry was corrupt (history
     /// cleared, so garbage is never handed to the core).
-    pub(crate) fn pop(&mut self) -> Option<&[u8]> {
+    pub fn pop(&mut self) -> Option<&[u8]> {
         let entry = self.entries.pop_back()?;
         self.entry_bytes -= entry.len() + blob_len(&self.current_progress);
         self.current_progress = self.progress.pop_back().flatten();
@@ -117,17 +120,17 @@ impl RewindRing {
     }
 
     /// Newest state (after pops: the one rewound to); `None` before the first push.
-    pub(crate) fn current(&self) -> Option<&[u8]> {
+    pub fn current(&self) -> Option<&[u8]> {
         (!self.current.is_empty()).then_some(self.current.as_slice())
     }
 
     /// Achievement progress of the capture [`Self::current`] returns.
-    pub(crate) fn current_progress(&self) -> Option<&[u8]> {
+    pub fn current_progress(&self) -> Option<&[u8]> {
         self.current_progress.as_deref()
     }
 
     /// Forgets all history (slot load, core reset, size change).
-    pub(crate) fn clear(&mut self) {
+    pub fn clear(&mut self) {
         self.current.clear();
         self.entries.clear();
         self.current_progress = None;
@@ -135,13 +138,18 @@ impl RewindRing {
         self.entry_bytes = 0;
     }
 
+    /// Whether there are no older captures to step back to.
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
     /// Delta entries held (= captures that can be popped).
-    pub(crate) fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.entries.len()
     }
 
     /// Bytes counted against the budget: `current` plus all entries.
-    pub(crate) fn bytes_used(&self) -> usize {
+    pub fn bytes_used(&self) -> usize {
         self.current.len() + self.entry_bytes
     }
 

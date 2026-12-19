@@ -1,0 +1,11 @@
+{
+  "identifier": "com.nostyra.launcher",
+  "build": {
+    "beforeDevCommand": "npm run dev"
+  },
+  "bundle": {
+    "android": {
+      "versionCode": 1
+    }
+  }
+}

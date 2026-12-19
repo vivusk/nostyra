@@ -41,9 +41,10 @@ const UNLOCK_FRAMES: &[(&str, Option<u32>, Option<u32>)] = &[
     ("gbc", Some(21), Some(21)),
     ("gba", Some(21), Some(21)),
     ("genesis", Some(21), Some(21)),
-    ("sms", Some(21), Some(20)),
-    ("gg", Some(21), Some(20)),
-    ("sg1000", Some(21), Some(20)),
+    // Genesis Plus GX 51348f6 reaches counter 20 on frame 21 even after reset.
+    ("sms", Some(21), Some(21)),
+    ("gg", Some(21), Some(21)),
+    ("sg1000", Some(21), Some(21)),
     ("psx", None, None),
     ("n64", None, None),
     ("dreamcast", None, None),

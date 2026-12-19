@@ -1,6 +1,6 @@
 //! Cores of the Atari systems (`atari_system_specs`): Stella (2600), ProSystem
-//! (7800), Handy (Lynx). Small software cores from the libretro buildbot, never
-//! bundled; none needs a BIOS (a ProSystem `7800 BIOS (U/E).rom` or a Handy
+//! (7800), Handy (Lynx). Small software cores from the libretro buildbot on
+//! desktop, bundled on Android. None needs a BIOS (a ProSystem `7800 BIOS (U/E).rom` or a Handy
 //! `lynxboot.img` copied into `<data>/system/` by hand is used silently).
 
 use crate::core_spec_types::{CoreSpec, SaveStateQuality, CORE_DEFAULTS};

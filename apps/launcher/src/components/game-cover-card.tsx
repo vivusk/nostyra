@@ -40,7 +40,7 @@ export const GameCoverCard = memo(function GameCoverCard({
         const point = event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : undefined;
         onOpenMenu({ game, trigger: menuTrigger.current, point });
       }}
-      className="group/card flex flex-col gap-2.5"
+      className="group/card flex flex-col gap-2.5 phone:gap-1.5"
     >
       <div className="relative">
         <button
@@ -56,16 +56,16 @@ export const GameCoverCard = memo(function GameCoverCard({
             className={`aspect-[3/4] w-full rounded-card border border-white/5 ${game.missing ? "opacity-40" : ""}`}
           />
         </button>
-        <div className="pointer-events-none absolute top-2.5 left-2.5 flex flex-wrap gap-1.5">
+        <div className="pointer-events-none absolute top-2.5 left-2.5 flex flex-wrap gap-1.5 phone:top-1 phone:left-1 phone:gap-0.5">
           {systemLabel && (
-            <span className="rounded-md bg-black/60 px-2 py-1 text-[11px] font-bold text-[#DAD5FF]">{systemLabel}</span>
+            <span className="rounded-md bg-black/60 px-2 py-1 text-[11px] phone:px-1 phone:py-0.5 phone:text-[9px] font-bold text-[#DAD5FF]">{systemLabel}</span>
           )}
           {game.datName === null && (
-            <span className="rounded-md bg-warning px-2 py-1 text-[11px] font-bold text-[#1A1406]">NEEDS REVIEW</span>
+            <span className="rounded-md bg-warning px-2 py-1 text-[11px] phone:px-1 phone:py-0.5 phone:text-[9px] font-bold text-[#1A1406]">NEEDS REVIEW</span>
           )}
         </div>
         {game.missing && (
-          <span className="pointer-events-none absolute top-2.5 right-2.5 rounded-md bg-black/60 px-2 py-1 text-[11px] font-bold">
+          <span className="pointer-events-none absolute top-2.5 right-2.5 rounded-md phone:top-1 phone:right-1 bg-black/60 px-2 py-1 text-[11px] phone:px-1 phone:py-0.5 phone:text-[9px] font-bold">
             MISSING
           </span>
         )}
@@ -83,8 +83,8 @@ export const GameCoverCard = memo(function GameCoverCard({
           </button>
         )}
       </div>
-      <div className="flex h-10 items-start gap-1">
-        <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-5 font-semibold">{game.title}</span>
+      <div className="flex h-10 items-start gap-1 phone:h-8">
+        <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-5 font-semibold phone:text-xs phone:leading-4">{game.title}</span>
         {onOpenMenu && (
           <button
             ref={menuTrigger}
@@ -99,7 +99,7 @@ export const GameCoverCard = memo(function GameCoverCard({
           </button>
         )}
       </div>
-      <span className="-mt-1.5 h-[18px] truncate text-xs leading-[18px] text-muted">
+      <span className="-mt-1.5 h-[18px] truncate text-xs leading-[18px] text-muted phone:-mt-0.5 phone:h-3.5 phone:text-[11px] phone:leading-[14px]">
         {gameMetaLine(game.region, game.totalPlayS, game.lastPlayedAt)}
       </span>
     </div>

@@ -46,6 +46,9 @@ pub async fn get_resume_info(app: AppHandle, game_id: i64) -> CommandResult<Resu
         let data_root = &state.paths.data_root;
         let target = GameDataTarget::load(&state, game_id)?;
         let (config, _) = target.resolve_with_warnings(data_root);
+        #[cfg(target_os = "android")]
+        let point = android_resume_point(&app, &state, &target)?;
+        #[cfg(not(target_os = "android"))]
         let point = match target.saves_dir(data_root) {
             Some(dir) => {
                 let rule = StateLoadRule::for_game(&state, &target)?;
@@ -57,6 +60,52 @@ pub async fn get_resume_info(app: AppHandle, game_id: i64) -> CommandResult<Resu
         Ok(resume_info(config.resume.mode, point, hardcore))
     })
     .await
+}
+
+#[cfg(target_os = "android")]
+fn android_resume_point(
+    app: &AppHandle,
+    state: &AppState,
+    target: &GameDataTarget,
+) -> CommandResult<Option<ResumePoint>> {
+    let root = &state.paths.data_root;
+    let Some(core) = system_catalog::android_core_id(&target.system) else {
+        return Ok(None);
+    };
+    if system_catalog::android_core_shares_states(core) {
+        let rule = StateLoadRule::for_game(state, target)?;
+        return Ok(target.saves_dir(root).and_then(|dir| {
+            read_resume_point(&dir, current_patch_crc32(&target.rom_path), &rule)
+        }));
+    }
+    let owner = crate::android_drive_auth::owner_key(root)
+        .map_err(|error| crate::command_error::CommandError::new("storage", error.to_string()))?;
+    let dir = crate::android_game_launch::private_state_dir(
+        root,
+        target,
+        owner.as_deref().unwrap_or("local"),
+    );
+    let path = ipc_protocol::state_file(
+        &dir,
+        ipc_protocol::StateSlotId::Auto,
+        ipc_protocol::STATE_FILE_EXT,
+    );
+    let thumbnail = dir.join("auto.png");
+    let thumbnail_path = (thumbnail.is_file()
+        && app.asset_protocol_scope().allow_file(&thumbnail).is_ok())
+    .then(|| thumbnail.to_string_lossy().into_owned());
+    Ok(std::fs::metadata(path)
+        .ok()
+        .filter(|meta| meta.is_file())
+        .and_then(|meta| meta.modified().ok())
+        .map(|modified| ResumePoint {
+            created_at: modified
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |age| age.as_secs() as i64),
+            thumbnail_path,
+            warnings: Vec::new(),
+            incompatible_reason: None,
+        }))
 }
 
 /// The Play facts for `point`; hardcore hides it (Continue never offered).

@@ -113,14 +113,14 @@ impl EmulationApp<'_> {
     }
 }
 
-/// Advances the turbo A phase by one real-timeline frame.
+/// Advances the turbo clock by one real-timeline frame.
 fn next_real_frame(turbo_clock: &Cell<u64>) {
     turbo_clock.set(turbo_clock.get().wrapping_add(1));
 }
 
 /// Real-timeline frame hooks for the normal-speed loop: audio pacing (DRC), the
-/// periodic SRAM flush, rewind captures (with achievement progress), the turbo A
-/// phase and achievements' `do_frame`, which must never see run-ahead's hidden frames.
+/// periodic SRAM flush, rewind captures (with achievement progress), the turbo
+/// clock and achievements' `do_frame`, which must never see run-ahead's hidden frames.
 struct RealTimeline<'a> {
     timing: &'a mut LoopTiming,
     saves: &'a mut GameSaveData,

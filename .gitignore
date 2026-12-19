@@ -5,7 +5,8 @@
 /apps/launcher/node_modules/
 /apps/launcher/dist/
 /apps/launcher/dist-web/
-/apps/launcher/src-tauri/gen/
+/apps/launcher/src-tauri/gen/schemas/
+/apps/launcher/src-tauri/gen/android/app/src/main/assets/
 # Web edition wasm module (scripts/build-web-wasm.*)
 /apps/launcher/src/backend/web/wasm-pkg/
 # Web edition DAT / metadat copy (scripts/copy-web-libretro-database.*)
@@ -25,7 +26,14 @@
 *.sfc
 *.smc
 *.srm
+!/test-assets/saves/android-legacy/*.srm
 *.state
+!/test-assets/states/*/android/slot1.state
+!/test-assets/states/*/desktop/slot1.state
+!/test-assets/states/genesis_plus_gx/gen/android/slot1.state
+!/test-assets/states/genesis_plus_gx/gen/desktop/slot1.state
+!/test-assets/states/genesis_plus_gx/sms/android/slot1.state
+!/test-assets/states/genesis_plus_gx/sms/desktop/slot1.state
 *.state.json
 !/test-assets/roms/nostyra-test.sfc
 
@@ -48,6 +56,7 @@ Thumbs.db
 .vscode/
 .idea/
 *.swp
+AGENTS.md
 
 # Throwaway M16 web-edition spike (phase 00), never shipped
 /spike/

@@ -12,6 +12,7 @@ use walkdir::WalkDir;
 use crate::base_manifest_store::{BaseManifest, LocalStat};
 use crate::cloud_sync_error::CloudSyncError;
 use crate::content_hash::sha256_file;
+use crate::manifest_path_safety::is_safe_relative_path;
 use crate::sync_scope::{is_excluded_dir, SyncScope};
 
 /// One local file.
@@ -30,8 +31,37 @@ pub struct LocalSnapshot {
     pub hashed: usize,
 }
 
+/// Whether every in-scope cloud file still has its recorded local copy.
+/// Missing files (including when states were previously disabled) need planning.
+pub(crate) fn cloud_files_match_base(dir: &Path, base: &BaseManifest, scope: &SyncScope) -> bool {
+    base.manifest.files.iter().all(|(path, entry)| {
+        if entry.deleted_at.is_some() || !scope.in_scope(path, entry.size) {
+            return true;
+        }
+        let Some(recorded) = base.local.get(path).filter(|stat| stat.modified_ms != 0) else {
+            return false;
+        };
+        if !is_safe_relative_path(path) {
+            return false;
+        }
+        let relative = Path::new(path);
+        let parents_are_dirs = relative.ancestors().skip(1).all(|parent| {
+            parent.as_os_str().is_empty()
+                || dir
+                    .join(parent)
+                    .symlink_metadata()
+                    .is_ok_and(|meta| meta.is_dir())
+        });
+        parents_are_dirs
+            && dir
+                .join(relative)
+                .symlink_metadata()
+                .is_ok_and(|meta| meta.is_file() && stat_of(&meta) == *recorded)
+    })
+}
+
 /// Walks `dir` (absent folder = empty snapshot). Symlinks and non-UTF-8 names are
-/// skipped (logged); excluded folders (`User/Cache`) are not entered.
+/// skipped (logged). The Android scope only examines files at the root.
 pub fn snapshot_local_dir(
     dir: &Path,
     base: Option<&BaseManifest>,
@@ -45,7 +75,8 @@ pub fn snapshot_local_dir(
     let walker = walker.filter_entry(|entry| {
         entry.depth() == 0
             || !entry.file_type().is_dir()
-            || relative_path(dir, entry.path()).is_none_or(|rel| !is_excluded_dir(&rel))
+            || (!scope.android
+                && relative_path(dir, entry.path()).is_none_or(|rel| !is_excluded_dir(&rel)))
     });
     for entry in walker {
         let entry = entry.map_err(|err| {

@@ -19,6 +19,7 @@ members = [
     "crates/rom-patch",
     "crates/config-layers",
     "crates/system-catalog",
+    "crates/rewind-ring",
     "crates/disc-image",
     "crates/content-file-source",
     "crates/rom-identity",
@@ -31,7 +32,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.6.4"
+version = "0.7.0"
 edition = "2021"
 rust-version = "1.99"
 license = "GPL-3.0-or-later"
@@ -55,6 +56,7 @@ artwork-cache = { path = "crates/artwork-cache" }
 rom-patch = { path = "crates/rom-patch" }
 config-layers = { path = "crates/config-layers", default-features = false }
 system-catalog = { path = "crates/system-catalog" }
+rewind-ring = { path = "crates/rewind-ring" }
 disc-image = { path = "crates/disc-image" }
 content-file-source = { path = "crates/content-file-source" }
 rom-identity = { path = "crates/rom-identity" }

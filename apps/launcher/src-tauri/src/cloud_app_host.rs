@@ -3,8 +3,10 @@
 //! start pass, Sync now — plus `setup` (startup pass + main window close-wait).
 
 use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use cloud_sync::{Choice, SyncOptions};
+use config_layers::{CloudConfig, CloudProviderId};
 use storage_db::GameListQuery;
 use tauri::{AppHandle, Manager};
 
@@ -15,11 +17,13 @@ use crate::cloud_game_result::SyncGameResult;
 use crate::cloud_game_sync::{CloudCtx, CloudHost};
 use crate::cloud_library_pass::{PassGame, PassRequest};
 use crate::cloud_provider_factory::{
-    cloud_config, current_account, sync_scope, AccountState, CloudAccount,
+    cloud_config, current_account, sync_scope, syncs_system, AccountState, CloudAccount,
 };
-use crate::cloud_sync_jobs::{spawn_game_job, spawn_pass, GameSyncRequest};
-use crate::cloud_sync_state::{CloudSyncState, JobKind};
-use crate::cloud_unit_guard::game_sync_units;
+use crate::cloud_sync_jobs::{
+    notify_post_session, spawn_pass, spawn_post_session_job, GameSyncRequest,
+};
+use crate::cloud_sync_state::CloudSyncState;
+use crate::cloud_unit_guard::account_sync_units;
 use crate::commands::game_data_target::GameDataTarget;
 
 impl CloudHost for AppHandle {
@@ -32,15 +36,24 @@ impl CloudHost for AppHandle {
         }
     }
 
-    fn unit_is_current(&self, game_ids: &[i64], unit: &cloud_sync::SyncUnit) -> bool {
+    fn unit_is_current(
+        &self,
+        game_ids: &[i64],
+        unit: &cloud_sync::SyncUnit,
+        account: &str,
+    ) -> bool {
         let state = self.state::<AppState>();
         let conn = state.db();
         game_ids.iter().any(|&id| {
             let Ok(Some(game)) = storage_db::get_game(&conn, id) else {
                 return false;
             };
-            game_sync_units(&state.paths.data_root, &GameDataTarget::from_game(&game))
-                .is_ok_and(|units| units.contains(unit))
+            account_sync_units(
+                &state.paths.data_root,
+                &GameDataTarget::from_game(&game),
+                account,
+            )
+            .is_ok_and(|units| units.contains(unit))
         })
     }
 
@@ -50,17 +63,12 @@ impl CloudHost for AppHandle {
 }
 
 /// The signed-in account, or the `Skipped` reason the UI shows.
-pub fn ready_account(state: &AppState) -> Result<CloudAccount, SyncGameResult> {
-    ready_account_in(&state.paths.data_root, &state.cloud)
-}
-
-/// [`ready_account`] without the app state (tests).
-pub fn ready_account_in(
+fn ready_account(
     data_root: &Path,
     cloud: &CloudSyncState,
+    config: &CloudConfig,
 ) -> Result<CloudAccount, SyncGameResult> {
-    let config = cloud_config(data_root);
-    let reason = match current_account(data_root, cloud, &config) {
+    let reason = match current_account(data_root, cloud, config) {
         AccountState::Ready(account) => return Ok(account),
         AccountState::Off => "signed out",
         AccountState::NeedsSignIn(reason) => reason,
@@ -94,12 +102,27 @@ pub fn request_for(
     target: &GameDataTarget,
     options: SyncOptions,
 ) -> Result<GameSyncRequest, SyncGameResult> {
-    let account = ready_account_in(data_root, cloud)?;
-    let units = game_sync_units(data_root, target).map_err(skipped)?;
+    let config = cloud_config(data_root);
+    request_with_config(data_root, cloud, game_id, target, options, &config)
+}
+
+fn request_with_config(
+    data_root: &Path,
+    cloud: &CloudSyncState,
+    game_id: i64,
+    target: &GameDataTarget,
+    options: SyncOptions,
+    config: &CloudConfig,
+) -> Result<GameSyncRequest, SyncGameResult> {
+    if !syncs_system(config.provider, &target.system) {
+        return Err(skipped("This system is unavailable for Google Drive sync."));
+    }
+    let account = ready_account(data_root, cloud, config)?;
+    let units = account_sync_units(data_root, target, &account.account_key).map_err(skipped)?;
     Ok(GameSyncRequest {
         game_id,
+        scope: sync_scope(config),
         account,
-        scope: sync_scope(&cloud_config(data_root)),
         units,
         options,
     })
@@ -111,8 +134,13 @@ fn skipped(reason: &str) -> SyncGameResult {
     }
 }
 
-/// Every library game with sync units (`ids` = only these).
-pub fn library_games(state: &AppState, ids: Option<&[i64]>) -> Vec<PassGame> {
+/// Library games eligible for this provider (`ids` = only these).
+fn library_games(
+    state: &AppState,
+    provider: CloudProviderId,
+    account: &str,
+    ids: Option<&[i64]>,
+) -> Vec<PassGame> {
     let games = match storage_db::list_games(&state.db(), &GameListQuery::default()) {
         Ok(games) => games,
         Err(err) => {
@@ -122,10 +150,11 @@ pub fn library_games(state: &AppState, ids: Option<&[i64]>) -> Vec<PassGame> {
     };
     games
         .iter()
+        .filter(|game| syncs_system(provider, &game.platform_id))
         .filter(|game| ids.is_none_or(|ids| ids.contains(&game.id)))
         .filter_map(|game| {
             let target = GameDataTarget::from_game(game);
-            let units = game_sync_units(&state.paths.data_root, &target).ok()?;
+            let units = account_sync_units(&state.paths.data_root, &target, account).ok()?;
             Some(PassGame {
                 game_id: game.id,
                 units,
@@ -136,13 +165,30 @@ pub fn library_games(state: &AppState, ids: Option<&[i64]>) -> Vec<PassGame> {
 
 /// After `finish_session` freed the slot: push the game's units in the background.
 pub fn spawn_push_after_session(app: &AppHandle, game_id: i64) {
+    static NEXT_SYNC_ID: AtomicU32 = AtomicU32::new(0);
     let state = app.state::<AppState>();
-    match game_request(&state, game_id, SyncOptions::both()) {
-        Ok(request) => spawn_game_job(app.clone(), JobKind::Push, request),
-        Err(SyncGameResult::Skipped { reason }) => {
-            tracing::debug!(target: "cloud_sync", game_id, %reason, "no push after the session");
-        }
-        Err(_) => {}
+    let data_root = &state.paths.data_root;
+    let config = cloud_config(data_root);
+    if config.provider == CloudProviderId::Off {
+        return;
+    }
+    let Ok(target) = GameDataTarget::load(&state, game_id) else {
+        return;
+    };
+    if !syncs_system(config.provider, &target.system) {
+        return;
+    }
+    let sync_id = NEXT_SYNC_ID.fetch_add(1, Ordering::Relaxed);
+    match request_with_config(
+        data_root,
+        &state.cloud,
+        game_id,
+        &target,
+        SyncOptions::both(),
+        &config,
+    ) {
+        Ok(request) => spawn_post_session_job(app.clone(), request, sync_id),
+        Err(result) => notify_post_session(app, game_id, sync_id, Some(&result)),
     }
 }
 
@@ -154,17 +200,24 @@ pub fn start_pass(
     choice: Option<Choice>,
 ) -> Result<(), String> {
     let state = app.state::<AppState>();
-    let account = match ready_account(&state) {
+    let config = cloud_config(&state.paths.data_root);
+    let account = match ready_account(&state.paths.data_root, &state.cloud, &config) {
         Ok(account) => account,
         Err(SyncGameResult::Skipped { reason }) => return Err(reason),
         Err(_) => return Err("cloud unavailable".to_string()),
     };
-    let scope = sync_scope(&cloud_config(&state.paths.data_root));
+    let scope = sync_scope(&config);
     let (handle, ids) = (app.clone(), games.map(<[i64]>::to_vec));
+    let account_key = account.account_key.clone();
     // The library enumeration (db + a `read_dir` per game) runs on the pass thread:
     // the startup trigger calls this from the Tauri `setup` hook (cold start, F2).
     spawn_pass(app.clone(), account, scope, move || PassRequest {
-        games: library_games(&handle.state::<AppState>(), ids.as_deref()),
+        games: library_games(
+            &handle.state::<AppState>(),
+            config.provider,
+            &account_key,
+            ids.as_deref(),
+        ),
         choice,
         only_changed: ids.is_none() && choice.is_none(),
     });

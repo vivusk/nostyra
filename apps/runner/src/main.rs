@@ -76,7 +76,6 @@ mod reset_core_tests;
 mod rewind_core_tests;
 #[cfg(test)]
 mod rewind_hardcore_core_tests;
-mod rewind_ring;
 mod rom_soft_patching;
 #[cfg(test)]
 mod run_ahead_core_tests;
@@ -100,6 +99,8 @@ mod sdl_runtime;
 mod sega_real_core_suite_tests;
 mod session_reporter;
 mod shader_resource_dir;
+#[cfg(test)]
+mod shared_state_fixture_core_tests;
 mod sram_persistence;
 mod staged_content_cleanup;
 mod startup_boot_gate;

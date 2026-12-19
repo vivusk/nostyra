@@ -12,7 +12,9 @@ name: Release
 # Secrets: NOSTYRA_GOOGLE_CLIENT_ID, NOSTYRA_GOOGLE_CLIENT_SECRET (optional; without them
 # no Google Drive cloud saves), MAC_CERT_P12_BASE64 (base64 of the Developer ID
 # Application .p12), MAC_CERT_PASSWORD, APPLE_ID, APPLE_APP_PASSWORD
-# (app-specific password), APPLE_TEAM_ID.
+# (app-specific password), APPLE_TEAM_ID. Optional for the Google Play bundle:
+# ANDROID_UPLOAD_KEYSTORE_BASE64 (base64 of the upload keystore), ANDROID_UPLOAD_KEYSTORE_PASSWORD,
+# ANDROID_UPLOAD_KEY_ALIAS, ANDROID_UPLOAD_KEY_PASSWORD.
 #
 # Test build only: `git push origin dev:release-test` builds the zip + signed DMG of that
 # commit (download from the run's Artifacts); no main commit, tag or Release.
@@ -180,6 +182,75 @@ jobs:
         if: always()
         run: security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
 
+  # Signed AAB for Google Play, kept as the run's "android" artifact: upload it in Play Console
+  # by hand. Not attached to the GitHub Release and not needed by publish. Skipped when the
+  # upload keystore secrets are not set.
+  android:
+    needs: prepare
+    if: ${{ !cancelled() && needs.prepare.result != 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+      NOSTYRA_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+      NOSTYRA_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+      NOSTYRA_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+    steps:
+      - name: Check signing secrets
+        id: secrets
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"
+          else echo "::warning::ANDROID_UPLOAD_KEYSTORE_BASE64 is not set: no Play bundle"; fi
+      - uses: actions/checkout@v4
+        if: steps.secrets.outputs.ok
+        with:
+          ref: ${{ env.BUILD_REF }}
+      - uses: actions/setup-node@v4
+        if: steps.secrets.outputs.ok
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: apps/launcher/package-lock.json
+      - uses: actions/setup-java@v4
+        if: steps.secrets.outputs.ok
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        if: steps.secrets.outputs.ok
+      - name: Install Android SDK and Rust target
+        if: steps.secrets.outputs.ok
+        run: |
+          sdkmanager 'platforms;android-37' 'build-tools;37.0.0' 'ndk;28.2.13676358'
+          rustup toolchain install
+          rustup target add aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        if: steps.secrets.outputs.ok
+        with:
+          key: release-android
+      - name: Build signed AAB
+        if: steps.secrets.outputs.ok
+        working-directory: apps/launcher
+        run: |
+          set -euo pipefail
+          export NOSTYRA_ANDROID_KEYSTORE="$RUNNER_TEMP/upload.jks"
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$NOSTYRA_ANDROID_KEYSTORE"
+          export NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          export CMAKE_TOOLCHAIN_FILE="$NDK_HOME/build/cmake/android.toolchain.cmake"
+          npm ci
+          npm run tauri -- android build --aab --target aarch64 --ci
+          rm -f "$NOSTYRA_ANDROID_KEYSTORE"
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp src-tauri/gen/android/app/build/outputs/bundle/universalRelease/app-universal-release.aab \
+            "$GITHUB_WORKSPACE/dist/Nostyra-$version-android-arm64.aab"
+      - uses: actions/upload-artifact@v4
+        if: steps.secrets.outputs.ok
+        with:
+          name: android
+          path: dist/Nostyra-*-android-arm64.aab
+          if-no-files-found: error
+
   publish:
     if: github.event_name == 'workflow_dispatch'
     needs: [windows, macos]
@@ -190,7 +261,7 @@ jobs:
           ref: ${{ env.TAG }}
       - uses: actions/download-artifact@v4
         with:
-          path: assets
+          path: ${{ runner.temp }}/release-assets
           merge-multiple: true
       - name: Create GitHub Release
         env:
@@ -203,4 +274,5 @@ jobs:
           gh release create "$TAG" --verify-tag \
             --title "Nostyra $VERSION — $HEADLINE" \
             --notes-file "$RUNNER_TEMP/notes.md" \
-            assets/*
+            "$RUNNER_TEMP/release-assets/Nostyra-$VERSION-windows-x64-portable.zip" \
+            "$RUNNER_TEMP/release-assets/Nostyra-$VERSION-macos-universal.dmg"

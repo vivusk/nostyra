@@ -35,7 +35,7 @@ export function DetailHeroHeader({ game, backLabel, onBack, sessionGameId, onPla
   const { data: resume } = useResumeInfo(game.id);
 
   return (
-    <header className="relative h-[460px] overflow-hidden" style={{ backgroundColor: tileColor(game.title) }}>
+    <header className="relative h-[460px] overflow-hidden phone:flex phone:h-auto phone:min-h-[225px] phone:flex-col phone:justify-end phone:pt-f55" style={{ backgroundColor: tileColor(game.title) }}>
       {snap ? (
         <img src={snap} alt="" aria-hidden="true" className="absolute inset-0 size-full scale-110 object-cover [filter:blur(18px)_brightness(.55)]" />
       ) : (
@@ -49,31 +49,31 @@ export function DetailHeroHeader({ game, backLabel, onBack, sessionGameId, onPla
       <button
         type="button"
         onClick={onBack}
-        className="absolute top-6 left-10 inline-flex h-11 cursor-pointer items-center gap-2 rounded-[22px] border-0 bg-[rgba(10,10,16,0.6)] px-4 font-body font-semibold text-text"
+        className="absolute top-6 left-10 inline-flex phone:top-f8 phone:left-f21 phone:text-xs h-11 cursor-pointer items-center gap-2 rounded-[22px] border-0 bg-[rgba(10,10,16,0.6)] px-4 font-body font-semibold text-text"
       >
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
           <path d="M15 18l-6-6 6-6" />
         </svg>
         {backLabel}
       </button>
-      <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-end gap-7 bg-[rgba(10,10,16,0.78)] px-10 py-9">
+      <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-end gap-7 bg-[rgba(10,10,16,0.78)] px-10 py-9 phone:relative phone:items-center phone:gap-f13 phone:px-f21 phone:py-f13">
         <CoverImage
           src={assetUrl(game.coverPath, game.coverCheckedAt)}
           title={game.title}
-          className="-mt-[90px] aspect-[3/4] w-[150px] rounded-card border border-white/10"
+          className="-mt-[90px] aspect-[3/4] w-[150px] rounded-card border border-white/10 phone:mt-0 phone:w-[89px] phone:shrink-0"
         />
-        <div className="flex min-w-0 flex-[1_1_360px] flex-col gap-3">
+        <div className="flex min-w-0 flex-[1_1_360px] flex-col gap-3 phone:flex-1 phone:gap-f5">
           <DetailBadges game={game} />
-          <h1 className="m-0 line-clamp-2 font-display text-[52px] leading-tight font-bold tracking-[-0.02em]">{game.title}</h1>
-          {metaLine && <span className="text-text-soft">{metaLine}</span>}
+          <h1 className="m-0 line-clamp-2 font-display text-[52px] leading-tight phone:text-phi-lg font-bold tracking-[-0.02em]">{game.title}</h1>
+          {metaLine && <span className="text-text-soft phone:text-xs">{metaLine}</span>}
         </div>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3 phone:basis-full phone:gap-f8">
           <button
             type="button"
             onClick={onPlay}
             disabled={running || disabledReason !== null}
             title={disabledReason ?? undefined}
-            className="inline-flex h-14 cursor-pointer items-center gap-3 rounded-card border-0 bg-accent-strong px-9 font-body text-[17px] font-bold text-white hover:bg-accent disabled:cursor-default disabled:opacity-60"
+            className="inline-flex h-14 cursor-pointer items-center gap-3 rounded-card border-0 bg-accent-strong px-9 font-body text-[17px] font-bold phone:h-11 phone:grow phone:justify-center phone:gap-2 phone:px-3 phone:text-sm text-white hover:bg-accent disabled:cursor-default disabled:opacity-60"
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <path d="M7 4v16l13-8z" />

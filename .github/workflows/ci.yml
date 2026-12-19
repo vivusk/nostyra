@@ -16,6 +16,38 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  android-smoke:
+    name: Android ARM64 build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: apps/launcher/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK and Rust target
+        run: |
+          sdkmanager 'platforms;android-37' 'build-tools;37.0.0' 'ndk;28.2.13676358'
+          rustup toolchain install
+          rustup target add aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: '. -> target'
+      - name: Build unsigned Android APK
+        working-directory: apps/launcher
+        run: |
+          export NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          export CMAKE_TOOLCHAIN_FILE="$NDK_HOME/build/cmake/android.toolchain.cmake"
+          npm ci
+          npm run tauri -- android build --apk --target aarch64
+
   check:
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}

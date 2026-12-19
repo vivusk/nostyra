@@ -15,7 +15,7 @@
 use std::time::Instant;
 
 use crate::conflict_choice::apply_choice;
-use crate::local_file_snapshot::snapshot_local_dir;
+use crate::local_file_snapshot::{cloud_files_match_base, snapshot_local_dir};
 use crate::remote_case_alias_filter::drop_case_aliases;
 use crate::sync_base_update::next_base;
 use crate::sync_outcome::{
@@ -75,6 +75,7 @@ fn run_with_restart(
             prefix: unit.remote_prefix(),
             staging: &staging,
             outcome: &mut *outcome,
+            index_clean_generation: options.index_clean_generation.filter(|_| attempt == 0),
         };
         let step = run.run(options, attempt == 0, &mut chosen);
         if let Err(err) = staging.discard() {
@@ -106,6 +107,7 @@ pub(crate) struct UnitRun<'a, 'c> {
     pub(crate) prefix: String,
     pub(crate) staging: &'a UnitStaging,
     pub(crate) outcome: &'a mut SyncOutcome,
+    pub(crate) index_clean_generation: Option<u64>,
 }
 
 impl UnitRun<'_, '_> {
@@ -120,9 +122,22 @@ impl UnitRun<'_, '_> {
     ) -> Result<Step, SyncUnitError> {
         self.ctx.progress.set_phase(SyncPhase::Transferring);
         self.check_cancel()?;
-        let mut remote = self.read_remote()?;
         let base = self.ctx.bases.load(self.unit)?;
         let scope = &self.ctx.scope;
+        let pull_only = options.direction == SyncDirection::PullOnly;
+        let known_revision = base.as_ref().and_then(|base| {
+            let revision = base.remote_rev.as_ref()?;
+            (pull_only
+                && options.choice.is_none()
+                && cloud_files_match_base(self.unit.local_dir(), base, scope))
+            .then_some(revision)
+        });
+        let Some(mut remote) = self.read_remote(known_revision)? else {
+            return self.check_cancel().map(|()| Step::Done);
+        };
+        if pull_only && remote.full.is_none() {
+            return self.check_cancel().map(|()| Step::Done);
+        }
         let snapshot = snapshot_local_dir(self.unit.local_dir(), base.as_ref(), scope)?;
         if let Some(planned) = remote.planned.as_mut() {
             drop_case_aliases(planned, &snapshot, base.as_ref(), &self.key);
@@ -141,7 +156,6 @@ impl UnitRun<'_, '_> {
             plan = apply_choice(plan, choice);
         }
         let cloud_backups = cloud_backup_refs(&plan, base.as_ref(), remote.planned.as_ref());
-        let pull_only = options.direction == SyncDirection::PullOnly;
         if let Some(broken) = self.download(&remote, &plan)? {
             return self.remote_inconsistent(&remote, broken, pull_only);
         }
@@ -154,6 +168,7 @@ impl UnitRun<'_, '_> {
                     &applied,
                     base.as_ref(),
                     cloud_backups.clone(),
+                    remote.revision_for_base(),
                 );
                 self.ctx.bases.save(self.unit, &next)?;
             }

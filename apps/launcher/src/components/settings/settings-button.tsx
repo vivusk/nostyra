@@ -13,7 +13,7 @@ interface SettingsButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   padX?: "px-3" | "px-4" | "px-5";
 }
 
-const BASE = "cursor-pointer rounded-control font-body font-bold disabled:cursor-default disabled:opacity-50";
+const BASE = "cursor-pointer rounded-control font-body font-bold disabled:cursor-default disabled:opacity-50 phone:min-h-11 phone:px-3";
 
 const VARIANTS: Record<Variant, string> = {
   primary: "border-0 bg-accent-strong text-white hover:bg-accent",

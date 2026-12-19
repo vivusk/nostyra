@@ -20,8 +20,8 @@ use system_catalog::SaveStateQuality::Deterministic;
 use crate::emulation_main_loop::rewind_playback::rewind_state::REWIND_GRANULARITY;
 use crate::emulation_main_loop::rewind_playback::Rewind;
 use crate::emulation_main_loop::run_ahead::{RealFrameHooks, RunAhead};
-use crate::rewind_ring::RewindRing;
 use crate::run_ahead_core_tests::RunAheadExpectations;
+use rewind_ring::RewindRing;
 
 const CTX: SavestateContext = SavestateContext::RunaheadSameInstance;
 const DEFAULT_BUDGET: usize = 64 << 20;

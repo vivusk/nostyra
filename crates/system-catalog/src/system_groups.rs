@@ -1,6 +1,59 @@
 //! Named groups of systems that other crates branch on, kept here so no crate
 //! outside the registry hard-codes a system id (literal gate).
 
+use crate::{
+    SystemSpec, ATARI2600, ATARI7800, GB, GBA, GBC, GENESIS, GG, LYNX, NES, PSX, SG1000, SMS, SNES,
+};
+
+/// Systems supported by the Android launcher.
+pub const ANDROID_SYSTEMS: &[&SystemSpec] = &[
+    &NES, &SNES, &GB, &GBC, &GBA, &GENESIS, &SMS, &GG, &SG1000, &ATARI2600, &ATARI7800, &LYNX, &PSX,
+];
+
+/// The bundled Android core's library ID and display name.
+pub fn android_core(system_id: &str) -> Option<(&'static str, &'static str)> {
+    let system = ANDROID_SYSTEMS
+        .iter()
+        .find(|system| system.id == system_id)?;
+    let core = crate::core(system.default_core_id)?;
+    Some((core.id, core.display_name))
+}
+
+/// The linked libretro library shipped for this system in the Android app.
+pub fn android_core_id(system_id: &str) -> Option<&'static str> {
+    android_core(system_id).map(|(id, _)| id)
+}
+
+/// Port device for an Android core that can switch to analog during play.
+pub fn android_analog_pad_device(core_id: &str) -> Option<u32> {
+    // PCSX ReARMed advertises DualShock as RETRO_DEVICE_SUBCLASS(ANALOG, 1).
+    (core_id == PSX.default_core_id).then_some((2 << 8) | 5)
+}
+
+/// Android overrides for the bundled core, applied after its shared options.
+pub fn android_core_options(core_id: &str) -> &'static [(&'static str, &'static str)] {
+    if core_id == PSX.default_core_id {
+        &[("pcsx_rearmed_analog_combo", "l3+r3")]
+    } else {
+        &[]
+    }
+}
+
+/// Whether the Android touch UI offers a rewind history for this system.
+pub fn android_rewinds(system_id: &str) -> bool {
+    system_id == SNES.id
+}
+
+/// Whether the bundled Android core can back a rewind session.
+pub fn android_core_rewinds(core_id: &str) -> bool {
+    android_core_id(SNES.id) == Some(core_id)
+}
+
+/// Whether the Android app ships a core for this system.
+pub fn plays_on_android(system_id: &str) -> bool {
+    android_core_id(system_id).is_some()
+}
+
 /// Systems whose games may be listed and played from a single-ROM `.zip` (opt-in
 /// ZIP scanning, PR #1): cartridge systems whose core loads the inner ROM bytes (or,
 /// for Handy, the extracted file). Atari members need a named extension: a zipped
@@ -32,10 +85,63 @@ pub fn has_large_states(system_id: &str) -> bool {
     LARGE_STATE_SYSTEMS.contains(&system_id)
 }
 
+/// Android cores that use the desktop slot layout and serialization format.
+pub fn android_core_shares_states(core_id: &str) -> bool {
+    core_id == SNES.default_core_id || core_id == GENESIS.default_core_id
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::system_specs::system;
+
+    #[test]
+    fn android_rewind_is_snes_only() {
+        for system in ANDROID_SYSTEMS {
+            assert_eq!(
+                android_core_shares_states(android_core_id(system.id).unwrap()),
+                [SNES.id, GENESIS.id, SMS.id, GG.id, SG1000.id].contains(&system.id)
+            );
+            assert_eq!(android_rewinds(system.id), system.id == SNES.id);
+            assert_eq!(
+                android_core_rewinds(android_core_id(system.id).unwrap()),
+                system.id == SNES.id,
+            );
+        }
+    }
+
+    #[test]
+    fn android_uses_its_bundled_cores_for_sega() {
+        assert_eq!(
+            android_core(SNES.id),
+            Some((SNES.default_core_id, "Snes9x"))
+        );
+        for system in [GENESIS, SMS, GG, SG1000] {
+            assert_eq!(
+                android_core(system.id),
+                Some((GENESIS.default_core_id, "Genesis Plus GX"))
+            );
+        }
+        assert_eq!(android_core_id(NES.id), Some(NES.default_core_id));
+        assert_eq!(android_core_id(crate::PSP.id), None);
+        assert!(ANDROID_SYSTEMS
+            .iter()
+            .all(|system| android_core(system.id).is_some()));
+    }
+
+    #[test]
+    fn android_dualshock_is_specific_to_pcsx_rearmed() {
+        let core = android_core_id(PSX.id).unwrap();
+        assert_eq!(android_analog_pad_device(core), Some(517));
+        assert_eq!(
+            android_core_options(core),
+            &[("pcsx_rearmed_analog_combo", "l3+r3")]
+        );
+        for core in [NES.default_core_id, GENESIS.default_core_id] {
+            assert_eq!(android_analog_pad_device(core), None);
+            assert!(android_core_options(core).is_empty());
+        }
+    }
 
     #[test]
     fn groups_name_registry_systems() {

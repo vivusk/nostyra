@@ -2,8 +2,8 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { commands, errorMessage, type LibraryFolder } from "../api/tauri-commands";
 import { queryKeys } from "../api/query-keys";
-import { open } from "../backend";
-import { useStartScan } from "../hooks/use-library-queries";
+import { invoke, open } from "../backend";
+import { useSetupState, useStartScan } from "../hooks/use-library-queries";
 import { useErrorToast } from "./error-toast";
 
 /** First-run "Change…": picks another ROM folder, adds it, then drops the previous
@@ -11,10 +11,19 @@ import { useErrorToast } from "./error-toast";
 export function ChangeRomFolderButton({ current }: { current: LibraryFolder[] }) {
   const queryClient = useQueryClient();
   const startScan = useStartScan();
+  const { data: setup } = useSetupState();
   const { showError } = useErrorToast();
   const [busy, setBusy] = useState(false);
   const change = async () => {
-    const ref = await open({ directory: true, multiple: false, title: "Choose a ROM folder" });
+    let ref: string | string[] | null;
+    try {
+      ref = setup?.android
+        ? await invoke<string | null>("pick_android_rom_tree")
+        : await open({ directory: true, multiple: false, title: "Choose a ROM folder" });
+    } catch (error) {
+      showError("Cannot open ROM folder picker", errorMessage(error));
+      return;
+    }
     if (typeof ref !== "string") return;
     setBusy(true);
     try {

@@ -8,6 +8,7 @@ import {
   type ArtworkFinishedEvent,
   type ArtworkProgressEvent,
   type ArtworkUpdatedEvent,
+  type CloudPostSessionSyncEvent,
   type CloudStatusChangedEvent,
   type CloudSyncProgressEvent,
   type CoreDownloadFinishedEvent,
@@ -27,7 +28,7 @@ import { endNetplayLobby, subscribeNetplayEvents } from "./use-netplay-session";
 
 export function useBackendEventSync() {
   const queryClient = useQueryClient();
-  const { showError, showNotice } = useErrorToast();
+  const { showError, showNotice, showStatus } = useErrorToast();
   // `mutate` is stable across renders: safe as an effect dependency.
   const { mutate: createBugReport } = useCreateBugReport();
 
@@ -80,6 +81,30 @@ export function useBackendEventSync() {
         if (e.payload?.gameId !== undefined || !pass || pass.done < pass.total) return;
         queryClient.setQueryData(queryKeys.cloudPassProgress, null);
         promptConflicts(false);
+      }),
+      listen<CloudPostSessionSyncEvent>(EVENTS.cloudPostSessionSync, ({ payload }) => {
+        const { gameId, syncId, result } = payload;
+        const key = `cloud-sync-${syncId}`;
+        const autoHideMs = 5_000;
+        if (result === null) {
+          showStatus(key, "Syncing saves…", { tone: "notice", autoHideMs: null });
+          return;
+        }
+        if (result.kind === "synced") {
+          showStatus(key, "Saves synced", { tone: "notice", autoHideMs });
+        } else if (result.kind === "conflict") {
+          showStatus(key, "Saves differ between this PC and the cloud", {
+            tone: "notice",
+            autoHideMs,
+            action: {
+              label: "Resolve",
+              onClick: () => void openCloudConflict(queryClient, { showError, showNotice }, gameId),
+            },
+          });
+        } else {
+          const reason = result.kind === "offline" ? "cloud unavailable" : result.reason;
+          showStatus(key, `Saves not synced (${reason})`, { tone: "error", autoHideMs });
+        }
       }),
       listen(EVENTS.cloudClosingWait, () => {
         queryClient.setQueryData(queryKeys.cloudClosingWait, true);
@@ -182,5 +207,5 @@ export function useBackendEventSync() {
         void subscription.then((unlisten) => unlisten());
       }
     };
-  }, [queryClient, showError, showNotice, createBugReport]);
+  }, [queryClient, showError, showNotice, showStatus, createBugReport]);
 }

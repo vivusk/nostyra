@@ -1,0 +1,49 @@
+Android ARM64 libretro cores built 2026-12-12, 2026-12-14 and 2026-12-15 using Android NDK 28.2.13676358.
+The zipped binary checksums are in app/build.gradle.kts; ELF SHA-256 and source:
+Nostyra source and Android build files: https://github.com/vivusk/nostyra
+
+mGBA: https://github.com/libretro/mgba/tree/0756cfb071bf1031b60777cfa02efa360a015c32
+Binary SHA-256 2df84f7f2308ec21f70d09fe38d4dc9bdfe9594e25c3bfffc75a380bd6b15742
+CMake with the NDK Android toolchain, ANDROID_ABI=arm64-v8a, ANDROID_PLATFORM=android-29,
+ANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON, BUILD_LIBRETRO=ON, BUILD_SDL=OFF, BUILD_QT=OFF,
+BUILD_TEST=OFF, BUILD_CINEMA=OFF, BUILD_SUITE=OFF and CMAKE_BUILD_TYPE=Release.
+
+Mesen: https://github.com/libretro/Mesen/tree/db07fcfce64cb09e95b4c61bff39d94c457eeddb
+Binary SHA-256 ac7e435ddddcb3ca9c14f46edad930af7b232aacd897d03434129d817c99b25a
+Built with the Libretro/jni Android.mk and Application.mk using ndk-build,
+APP_ABI=arm64-v8a, APP_PLATFORM=android-29 and APP_SUPPORT_FLEXIBLE_PAGE_SIZES=true.
+
+Snes9x (Snes9x licence, non-commercial): https://github.com/libretro/snes9x/tree/af870e0e46e02c64818d02db221040cc06d4aafc
+Binary SHA-256 abaa6cf645e8f5eb0e19bcc2bce66388825fe8c8d1896caa42f082049ec8813a
+From the unmodified Git source checkout run ndk-build with NDK_PROJECT_PATH="$PWD",
+APP_BUILD_SCRIPT="$PWD/libretro/jni/Android.mk",
+NDK_APPLICATION_MK="$PWD/libretro/jni/Application.mk", APP_ABI=arm64-v8a,
+APP_PLATFORM=android-29 and APP_SUPPORT_FLEXIBLE_PAGE_SIZES=true.
+Save-state snapshot version 14 (shared with the desktop core).
+Nostyra is free of charge on every platform.
+
+Genesis Plus GX (non-commercial): https://github.com/libretro/Genesis-Plus-GX/tree/51348f65738b0c75f4b8b4488fbc67645e3769af
+Binary SHA-256 5b8b7d839d7b671867d2d7167837a097cb9c58fd1d592605b08b0d88c9adec92
+From the unmodified Git source checkout run ndk-build with NDK_PROJECT_PATH="$PWD",
+APP_BUILD_SCRIPT="$PWD/libretro/jni/Android.mk",
+NDK_APPLICATION_MK="$PWD/libretro/jni/Application.mk", APP_ABI=arm64-v8a,
+APP_PLATFORM=android-29 and APP_SUPPORT_FLEXIBLE_PAGE_SIZES=true.
+Save-state header GENPLUS-GX 1.7.6. Nostyra is free of charge on every platform.
+
+Stella: https://github.com/libretro/stella/tree/ba52c43b9eda950eb0c0eec69cda9b17dee8c39b
+Binary SHA-256 378f28eea120c5610b792edf1e3b90324dc20e809ed9bd0260936c1c47ca0c67
+
+ProSystem: https://github.com/libretro/prosystem-libretro/tree/8a88014287c7a01cd568067e5a557d0a2b2a051f
+Binary SHA-256 e3323476d9315a22a78078a0e63a81c477c89918657a227c5dbcd9eb5f935ec8
+
+Handy: https://github.com/libretro/libretro-handy/tree/bc55d462f0b2d6b073ea93dc552ebd73cec60fd1
+Binary SHA-256 670ed92eba4e271f2a292d3c479c65c888a62f0cdf27ace31cb0fc9d904ce9e7
+
+These three cores use the same ARM64 ndk-build settings as Mesen. Their Android
+makefiles are in src/os/libretro/jni (Stella) and jni
+(ProSystem and Handy). NDK_PROJECT_PATH is the respective source checkout root.
+
+PCSX ReARMed: https://github.com/libretro/pcsx_rearmed/tree/e18c57469424764a191275868fa292da5899cb42
+Binary SHA-256 5c30cc728c0ba827215d5046ff9251349acae43230819e270cff1fd4411ff4a1
+Built with the same ndk-build settings, using jni/Android.mk and jni/Application.mk,
+with USE_ASYNC_CDROM=0, USE_ASYNC_GPU=0, USE_ASYNC_SPU=0 and NDRC_THREAD=0.

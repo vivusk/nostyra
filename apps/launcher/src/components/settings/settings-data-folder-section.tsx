@@ -15,6 +15,7 @@ export function SettingsDataFolderSection() {
   const [picked, setPicked] = useState<{ path: string; check: DataFolderCheck } | null>(null);
   // Anything using the data folder blocks the change (the backend checks again).
   const busy = Boolean(setup?.activeGameId != null || setup?.scanning || setup?.artworkFetching || setup?.coreDownloading);
+  const canChange = setup?.dataFolderChangeSupported !== false;
 
   const pick = async () => {
     const path = await open({ directory: true, multiple: false, title: "Choose a data folder" });
@@ -30,12 +31,13 @@ export function SettingsDataFolderSection() {
     <>
       <div className="flex flex-wrap items-center gap-3">
         <p className="m-0 min-w-0 flex-1 text-sm break-all text-text-soft">{setup?.dataRoot}</p>
-        <SettingsButton size="md" onClick={() => void pick()} disabled={busy} className="shrink-0">
+        <SettingsButton size="md" onClick={() => void pick()} disabled={busy || !canChange} className="shrink-0">
           Change…
         </SettingsButton>
       </div>
       <p className="m-0 text-xs text-muted">
         Library database, cores, saves and save states live here.
+        {!canChange && " The data folder is managed by Android."}
         {busy && " Wait for the running game, scan or download to finish to change it."}
       </p>
       {setup?.dataRoot && isInsideAppData(setup.dataRoot) && (

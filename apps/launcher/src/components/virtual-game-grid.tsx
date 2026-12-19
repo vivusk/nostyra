@@ -6,12 +6,9 @@ import { systemLabel, useSystems } from "../hooks/use-system-queries";
 import { GameCoverCard } from "./game-cover-card";
 import type { GameCardMenuRequest } from "./game-card-menu";
 
-/** Grid geometry (mockup: 170 px min card, 22 px column gap, 28 px row gap). */
-const MIN_CARD = 170;
-const COLUMN_GAP = 22;
-const ROW_GAP = 28;
-/** Below the 3:4 tile: gap 10 + two title lines 40 + gap 4 + meta 18 (fixed heights). */
-const CARD_TEXT_HEIGHT = 72;
+/** Text height includes two title lines, metadata and their gaps below the cover. */
+const DESKTOP_GRID = { minCard: 170, columnGap: 22, rowGap: 28, textHeight: 72 };
+const PHONE_GRID = { minCard: 92, columnGap: 13, rowGap: 21, textHeight: 56 };
 
 interface VirtualGameGridProps {
   games: Game[];
@@ -37,6 +34,7 @@ export function VirtualGameGrid({
   const { scrollRef, library, updateLibrary } = useNavigation();
   const gridRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
+  const [compact, setCompact] = useState(false);
   const [scrollMargin, setScrollMargin] = useState(0);
 
   useLayoutEffect(() => {
@@ -45,6 +43,7 @@ export function VirtualGameGrid({
     if (!grid || !scroller) return;
     const measure = () => {
       setWidth(grid.clientWidth);
+      setCompact(getComputedStyle(grid).getPropertyValue("--compact-grid").trim() === "1");
       const offset = grid.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
       setScrollMargin(Math.round(offset));
     };
@@ -52,7 +51,11 @@ export function VirtualGameGrid({
     const observer = new ResizeObserver(measure);
     observer.observe(grid);
     if (headerRef.current) observer.observe(headerRef.current);
-    return () => observer.disconnect();
+    window.addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
   }, [scrollRef, headerRef]);
 
   // Restore the scroll offset once the grid has real geometry (the rows exist), and
@@ -72,9 +75,10 @@ export function VirtualGameGrid({
     // Unmount only: saved once on leave.
   }, []);
 
-  const columns = Math.max(1, Math.floor((width + COLUMN_GAP) / (MIN_CARD + COLUMN_GAP)));
-  const cardWidth = width > 0 ? (width - COLUMN_GAP * (columns - 1)) / columns : MIN_CARD;
-  const rowHeight = Math.round((cardWidth * 4) / 3 + CARD_TEXT_HEIGHT + ROW_GAP);
+  const { minCard, columnGap, rowGap, textHeight } = compact ? PHONE_GRID : DESKTOP_GRID;
+  const columns = Math.max(1, Math.floor((width + columnGap) / (minCard + columnGap)));
+  const cardWidth = width > 0 ? (width - columnGap * (columns - 1)) / columns : minCard;
+  const rowHeight = Math.round((cardWidth * 4) / 3 + textHeight + rowGap);
   const rowCount = Math.ceil(games.length / columns);
 
   const virtualizer = useVirtualizer({
@@ -88,7 +92,7 @@ export function VirtualGameGrid({
   useLayoutEffect(() => virtualizer.measure(), [virtualizer, rowHeight, scrollMargin]);
 
   return (
-    <div ref={gridRef} className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
+    <div ref={gridRef} className="relative w-full phone:[--compact-grid:1]" style={{ height: virtualizer.getTotalSize() }}>
       {virtualizer.getVirtualItems().map((row) => (
         <div
           key={row.key}
@@ -96,7 +100,7 @@ export function VirtualGameGrid({
           style={{
             transform: `translateY(${row.start - scrollMargin}px)`,
             gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-            columnGap: COLUMN_GAP,
+            columnGap,
           }}
         >
           {games.slice(row.index * columns, row.index * columns + columns).map((game) => (

@@ -5,6 +5,45 @@
 #![deny(unsafe_code)]
 
 mod achievements_journal_flush;
+#[cfg(any(target_os = "android", test))]
+mod android_account_saves;
+#[cfg(target_os = "android")]
+mod android_achievements;
+#[cfg(any(target_os = "android", test))]
+mod android_core_change_backup;
+#[cfg(target_os = "android")]
+mod android_drive_auth;
+#[cfg(target_os = "android")]
+mod android_game_launch;
+#[cfg(target_os = "android")]
+#[allow(unsafe_code)]
+mod android_game_session;
+#[cfg(target_os = "android")]
+mod android_library_scan;
+#[cfg(any(target_os = "android", test))]
+mod android_library_scan_core;
+mod android_licence_texts;
+#[cfg(any(target_os = "android", test))]
+mod android_pad_input;
+#[cfg(target_os = "android")]
+mod android_ra_credentials;
+#[cfg(any(target_os = "android", test))]
+mod android_ra_replay;
+#[cfg(target_os = "android")]
+mod android_rom_files;
+mod android_rom_tree;
+#[cfg(any(target_os = "android", test))]
+mod android_save_checkpoint;
+#[cfg(any(target_os = "android", test))]
+mod android_shared_state_files;
+#[cfg(any(target_os = "android", test))]
+mod android_staged_game;
+#[cfg(any(target_os = "android", test))]
+mod android_state_container;
+#[cfg(target_os = "android")]
+mod android_state_slots;
+#[cfg(any(target_os = "android", test))]
+mod android_token_budget;
 mod app_events;
 mod app_state;
 mod asset_scope_dirs;
@@ -63,17 +102,32 @@ use crate::app_state::AppState;
 use crate::commands::achievements_commands;
 use crate::gamepad_capture_state::GamepadCapture;
 
+#[cfg(mobile)]
+#[tauri::mobile_entry_point]
+pub fn mobile_run() {
+    if let Err(error) = run() {
+        tracing::error!(%error, "launcher failed");
+    }
+}
+
 /// Starts the launcher window and blocks until the app exits.
 pub fn run() -> anyhow::Result<()> {
     let started = Instant::now();
     let first_load_logged = AtomicBool::new(false);
     start_launcher_logging();
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(android_rom_tree::init());
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(android_drive_auth::init());
+    builder
         .plugin(tauri_plugin_dialog::init())
         .manage(GamepadCapture::default())
         .manage(achievements_commands::RaAccountCache::default())
         .setup(|app| {
+            #[cfg(target_os = "android")]
+            android_drive_auth::set_app(app.handle());
             let state = AppState::init(app.handle())?;
             // Before any Play: old `<rom key>` save folders get their content id.
             legacy_game_files_migration::migrate_legacy_game_files_at_startup(
@@ -85,7 +139,10 @@ pub fn run() -> anyhow::Result<()> {
             asset_scope_dirs::allow_badge_cache_dir(app.handle(), &state.paths.data_root)?;
             app.manage(state);
             metadata_self_heal::spawn_catalog_warmup(app.handle());
+            #[cfg(not(target_os = "android"))]
             achievements_journal_flush::spawn_startup_flush(app.handle());
+            #[cfg(target_os = "android")]
+            android_ra_replay::start(app.handle());
             cloud_app_host::setup(app.handle());
             Ok(())
         })
