@@ -115,19 +115,160 @@ tries the original ROM's achievement set in softcore mode.
 
 ### Android save sync
 
-Google Drive sync covers all systems playable in the app. On Android, it syncs
-in-game saves, cartridge clocks, Lynx EEPROM and PlayStation memory cards.
-Google Drive automatically syncs numbered slots 0–9 for Snes9x
-and Genesis Plus GX. Local slots are shared across Google accounts.
-Android excludes resume points, web states and states for other cores. Save-state thumbnails stay local on Android and desktop.
-Android currently keeps saves in private storage, so third-party folder sync apps
-cannot access them. [Android Local folder sync](development-roadmap.md#android-local-folder-sync)
-is under consideration. Google Drive sync requires Google Play
-services and a registered Android OAuth client in the same Google Cloud project
-as the desktop client. To switch devices, exit the game, wait
-for cloud sync to complete, and check for errors or conflicts before opening
-the game on the other device. Drive interoperability with released desktop
-clients is still being verified.
+Android keeps live saves in private app storage. Choose one sync destination in
+**Settings → Online → Cloud saves**. Drive requires Google Play services and an
+Android OAuth client registered in the desktop client's Google Cloud project.
+Local folder works on both Android builds through the system folder picker.
+Neither destination syncs games that Android cannot play.
+
+Both cover in-game saves, cartridge clocks, Lynx EEPROM and PlayStation memory cards.
+Android automatically includes numbered slots 0–9 for Snes9x and Genesis Plus GX.
+Enable **Also sync save states** on desktop. Local slots are shared across accounts.
+Android excludes resume points, web states and other cores' states. Thumbnails stay local.
+
+#### Set up a folder with Syncthing
+
+1. In Syncthing, pair dedicated send-and-receive folders on the desktop and phone.
+   Never share a live `saves/` directory. Keep the desktop and Android ROM libraries separate.
+2. In desktop Cloud saves, choose **Local folder** and select the paired parent of
+   `nostyra-cloud/`. The `nostyra-cloud/v1/` layout is for Nostyra only.
+3. On Android, turn off the previous destination, select **Local folder → Choose folder**
+   and pick the corresponding parent. Grant persistent read/write access and confirm
+   the account change. A write probe must succeed. Use **Sync now** on both sides.
+4. Exit the game and let both Nostyra and Syncthing finish before switching devices.
+   On a pending transfer, wait and sync again. If access expires, reselect the same folder.
+   A changed tree ID after moving a folder starts a new sync history. Do not downgrade
+   after setting a Local folder owner. Earlier builds cannot interpret that ownership.
+
+#### Reproduce the SAF measurements
+
+Use an isolated debug installation with a matching signing certificate. Check
+`adb devices`, the package's DEBUGGABLE flag, version and signature before installing.
+Never overwrite a Play installation with a debug build. Generate a fresh fixture on macOS.
+
+```sh
+out=$(mktemp -d)/fixture
+cargo run -p cloud-sync --example generate_cloud_folder_fixture -- "$out" 1000
+cargo test -p cloud-sync document_folder -- --ignored --nocapture
+adb shell mkdir /sdcard/Documents/NostyraBenchmark && \
+  adb push "$out/nostyra-cloud" /sdcard/Documents/NostyraBenchmark/
+```
+
+Use a fresh debug profile on a dedicated test device with no personal data. Stop if
+the directory already exists. In the clean debug app select Documents/NostyraBenchmark
+in Settings. Leave the ROM library empty. **Sync now** skips synthetic IDs, so use
+the [temporary Rust harness](android-folder-benchmark.rs) to reproduce the samples.
+It accepts all fixture IDs and writes test data. Never use it on a personal account.
+
+In a disposable checkout, append this line to `apps/launcher/src-tauri/src/cloud_app_host.rs`.
+
+```rust
+#[cfg(all(target_os = "android", debug_assertions))]
+include!("../../../../docs/android-folder-benchmark.rs");
+```
+
+In the same file replace only `spawn_startup_cloud_sync(&handle, &data_root)` in
+the Android worker with `bench(handle, &data_root)`. In the Android project's
+`SyncTreePlugin.kt`, temporarily replace the entire `val docs = trees.getOrPut…`
+line with these lines to exercise a stalled provider and force generic traversal.
+
+```kotlin
+if (File(activity.dataDir, "p7stall").delete()) Thread.sleep(30000)
+val docs = if (File(activity.dataDir, "p7generic").exists()) SyncDocuments(id, false)
+    else trees.getOrPut(args.uri) { SyncDocuments(id, uri.authority == EXTERNAL) }
+```
+
+Repeat the [debug build](#android-development-build) with the same test package
+and certificate. Set `pkg` to that package. Launch once and wait several minutes
+for the `after` row. Keep the app open without starting other sync jobs.
+
+```sh
+adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1
+adb shell run-as "$pkg" cat p7.log
+```
+
+Direct provider calls time five lists and writes (512 bytes of metadata and a
+fresh 8 KiB blob) per path. The host maps fixture keys to separate private save
+folders. The outer timers include request creation and job scheduling for five
+first pulls (`changed`) and their immediate repeats (`unchanged`), one initial
+pass and five unchanged passes. Expect ten Synced results, 995 initial downloads,
+zero pending or failed units, then Offline on the injected stall and a free job
+slot on the next pass. Discard incomplete runs.
+
+Once the initial pass has populated the local folders, each subsequent launch
+appends only a first and repeat listing. Repeat the following pair five times,
+waiting for a new `list1` row before stopping again.
+
+```sh
+adb shell am force-stop "$pkg"
+adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1
+adb shell run-as "$pkg" cat p7.log
+```
+
+Use the microseconds in `p7.log` for the table. A fresh fixture lists 1,000 entries.
+The original restart samples also included one game from the gameplay check.
+Separately, `adb logcat -d --pid="$(adb shell pidof "$pkg")" | grep 'folder sync job'`
+reports diagnostic timings. The inner game timer starts after claim. Operation
+counts and times accumulate over the cached account, so subtract consecutive totals.
+Discard both temporary source edits and reinstall a clean matching debug build
+before normal use. Never distribute the instrumented APK.
+
+The host fixture took 26.10 s to generate. The host baseline took 10.90 s for 1,000
+full unchanged unit syncs. The Android library scan can skip unchanged units.
+
+**TECNO POVA 7 (LJ6), Android 16, ARM64 debug 0.7.0 code 2, isolated package.**
+Times in ms, five samples per row, nearest-rank p95 (maximum). First listings
+used a fresh app process with the OS still running. The generic path used the same
+shared storage with direct ID resolution disabled. No second writable sync provider
+was selected. Neither path hung during ordinary operations.
+
+| Operation | Median | p95 |
+|---|---:|---:|
+| First listing after process restart, 1,001 entries | 1795.5 | 1935.5 |
+| Immediate repeat, 1,001 entries | 956.8 | 1039.9 |
+| Metadata write | 110.9 | 235.4 |
+| Blob write | 188.7 | 190.9 |
+| Generic listing, 1,000 entries | 990.4 | 1090.5 |
+| Generic metadata write | 172.5 | 253.5 |
+| Generic blob write | 141.6 | 172.8 |
+| Pre-play pull, unchanged | 60.0 | 73.2 |
+| Pre-play pull, one incoming save | 117.5 | 123.1 |
+| Sync now worker, 1,000 unchanged units | 213.7 | 240.4 |
+
+#### Debug device checklist
+
+Pass means the described check succeeded. Open items still need direct verification.
+
+| Check | Result |
+|---|---|
+| macOS ↔ Android over adb | Pass. The phone loaded desktop slot 1 with the project SNES ROM, saved an updated slot and returned it and 2 KiB SRAM. The macOS core booted from SRAM and restored the slot, confirming the counter changed from 0x41 to 0x42 and back to 0x41. |
+| Manifest before blob | Pass. Two pending pulls kept the save. Aging the test observation timestamp produced a damaged-copy result on attempt three. Delivering the blob restored sync. Verify the visible warning on release. |
+| Offline edits | Pass. Both edits triggered a choice. Taking the remote save backed up the local one. Confirm dialog rendering on release. |
+| Syncthing conflict copy | Pass. A hand-made conflict copy stayed on disk and was absent from the provider listing. |
+| Interrupted overwrite | Pass. Force-stopped the isolated package with a one-byte manifest. On restart the journal recovered it and macOS pulled the matching save. |
+| Storage full | Pass with injected ENOSPC at SAF import. QuotaFull preserved the save hash. Settings showed one error and one pending upload. Retry succeeded. Verify explicit low-space wording on release. |
+| Revoke, reselect and turn off | Pass on the sample folders. Banner and reselection worked. Write access was released. When the sync folder was also the ROM folder, persisted permissions changed from read/write to read only. |
+| Owner switches | Folder switch and cancellation passed. Verify pending saves across Drive and folder switches with a registered OAuth package. |
+| Hung provider | Injected 30 s stall returned Offline at 15,003.6 ms. The next scan finished in 223.8 ms without a busy slot. Exit returned to game details while the stalled upload ran in the background. Turning off and choosing another folder after a stall succeeded. |
+| Large library | Pass. Initial 995 pulls took 149 s. Settings opened during the pass. The test process logged zero ANRs or skipped-frame bursts. |
+
+#### Owner release gates
+
+1. **Syncthing — pending owner run.** Pair fresh folders on both Android builds in turn.
+   With a project test ROM, change an in-game save and slot 1 on desktop. Quit, wait for
+   both syncs, then load each on Android. Repeat in reverse. Pause delivery after
+   the manifest, verify the waiting message and unchanged local save, then resume.
+   Edit offline on both sides. Verify the conflict dialog, backup and untouched Syncthing copies.
+2. **Windows — pending owner run.** Repeat both directions using Windows Local folder,
+   check the native folder dialog, save contents and slot compatibility, then repeat
+   delayed delivery and offline conflict resolution.
+3. **Signed release — pending owner run.** Back up and verify saves before changing
+   signatures. A same-package signing change requires uninstalling and deletes app data.
+   Build with `scripts/build-android-release.sh`, install through the intended distribution
+   channel and repeat every row above. Include a populated upgrade with Drive, a reboot
+   before cold listings, a separate writable document provider, a low-space test volume,
+   and a stalled provider while quitting and changing folders. Confirm Play falls back
+   to local saves and the next sync starts immediately.
 
 Nostyra ships as a Windows x64 portable zip on GitHub Releases: <https://github.com/vivusk/nostyra/releases>.
 

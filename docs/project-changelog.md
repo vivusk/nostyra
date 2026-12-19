@@ -4,6 +4,8 @@
 - Branch model: `dev` (local work) → `main` (one commit per release, pushed with tag). `scripts/release.ps1 <version>` creates the release commit with dev's exact tree + annotated tag; never pushes. Guide: `docs/deployment-guide.md`. Repo: https://github.com/vivusk/nostyra.
 
 ## [Unreleased]
+- feat(android): Choose a Local folder in Cloud saves to exchange saves with desktop through a folder sync app. Android keeps the live saves private.
+- fix(cloud-sync): Local folders ignore Syncthing conflict copies and wait for missing save files before reporting a damaged copy.
 - feat(android): Tablets (shortest side ≥ 600 dp) get a left navigation rail, content inset below the status bar, a 2×2 featured picker under the Home hero when the column does not fit, and a 4-column portrait Library grid.
 - feat(android): On tablets the touch controls move to the screen edges in portrait, and stay full size and low beside the game in landscape.
 

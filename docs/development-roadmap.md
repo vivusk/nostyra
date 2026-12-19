@@ -29,12 +29,12 @@ Last updated: 2026-12-19
 | M20 Online co-op (netplay) | Rollback netplay (ggrs 0.13) over WebRTC (matchbox 0.15) for up to 4 players + spectators: self-hosted signaling server `apps/netplay-server` + coturn behind nginx (`deploy/netplay-server`), `netplay-wire` + `netplay-session` crates, 4 input ports + multitap registry, runner frame driver / gates / waiting room / HUD / IPC events, launcher Play online menu + lobby dialog + Settings → Netplay; Yes = SNES, NES, MD / SMS / GG / SG-1000, Atari 2600, GB / GBC / GBA (shared screen); Experimental = PS1, Atari 7800 | Released in v0.6.0 (2026-11-11; VPS deployed, live 2-PC SNES test passed; remaining manual checks B–L pending) → plans/261109-2112-m20-netplay-rollback (local) |
 | M20b Netplay web peers | Web edition joins the same rooms (wasm build of the pure `netplay-session` part + browser WebRTC + EmulatorJS state hooks); relay-only via a patched matchbox (`ice_transport_policy`); spectators introduced to the host only (custom signaling topology); TURNS on 5349; reconnect / mid-session join | Backlog |
 | M16b Web edition follow-up | N64 / NDS / PSP on the web (PSP needs COOP/COEP threads), PS1 multi-disc switching in the browser | Backlog |
-| Android Local folder sync | Local folder provider over the Storage Access Framework, reusing `cloud-sync`, so a third-party folder sync app can carry saves between desktop and Android ([details](#android-local-folder-sync), issue #6) | Proposed |
+| Android Local folder sync | Local folder provider over the Storage Access Framework, reusing `cloud-sync`, so a third-party folder sync app can carry saves between desktop and Android ([details](#android-local-folder-sync), issue #6) | implemented, owner device gates pending |
 | Later | Big Picture & Deck (spatial-nav UI, `--big-picture`, Flatpak, gamescope / Steam Deck, runner packaging) — deferred by user 2026-10-18; web edition cloud saves (after M19) | Backlog |
 
 ## Android Local folder sync
 
-**Proposed for Google Play and the GitHub APK.** No release date. See
+**Implemented for both Android builds.** Owner device checks are pending. See
 [current Android sync support](deployment-guide.md#android-save-sync).
 
 [Issue #6](https://github.com/vivusk/nostyra/issues/6) began as a request for flat,
@@ -44,7 +44,7 @@ they asked to choose a folder accessible to that app, at least in the APK.
 
 ### Player workflow
 
-Keep app storage as the default. Allow one sync destination at a time.
+App storage remains the default. Only one sync destination can be active.
 
 1. On desktop, choose **Local folder** in cloud sync settings and select a dedicated
    folder managed by Syncthing or another sync client.
@@ -61,48 +61,27 @@ deliver only part of a save and its companion files.
 
 ### Implementation
 
-- Add an Android [CloudStorageProvider](../crates/cloud-sync/src/cloud_storage_provider.rs)
-  for Local folder. Match the [desktop provider](../crates/cloud-sync/src/providers/local_folder_provider.rs)
-  layout, revision checks, metadata limits and streaming operations. Keep the desktop
-  storage format and setup unchanged.
-- Use [Storage Access Framework](https://developer.android.com/training/data-storage/shared/documents-files)
-  on both builds. Follow `RomTreePlugin.kt` and `RomDocuments.kt` with a separate persistent
-  read/write grant. Verify access, handle revoked grants and offer reselection without
-  requesting [all-files access](https://support.google.com/googleplay/android-developer/answer/10467955?hl=en).
-  Keep native core paths and the Data folder private. Only the provider uses the tree URI.
-- Reuse `cloud-sync` for three-way planning, staged verification, backups, conflicts,
-  tombstones and retries. Reuse Android `SyncScope` and `scope_for_unit` for eligibility.
-  Extend the Drive-only system filter in `cloud_provider_factory.rs` to Local folder.
-  Test that Android leaves desktop-only data untouched.
+- Android uses a persisted read/write grant from the system picker. A write probe verifies
+  access. Each call has a timeout and a watchdog replaces a stalled worker. Play falls
+  back to local saves after 15 seconds.
+- The provider and the tree authority plus document ID identify the save owner. Picking
+  the same tree restores the sync base. A new ID after moving or renaming the folder
+  requires confirmation and first sync. Android retains pending saves per owner.
+- The [document provider](../crates/cloud-sync/src/providers/document_folder_provider.rs)
+  journals metadata before overwriting it. Recovery replays interrupted writes and
+  preserves unrelated edits. Both folder providers ignore Syncthing conflict copies.
+- If a manifest arrives before its blobs, the local files and base stay untouched.
+  Three observations at the same manifest revision spanning at least ten minutes
+  trigger a damaged-copy warning and allow repair during a full sync.
 
 ### Checks before release
 
-- **Out-of-order delivery.** The [pull executor](../crates/cloud-sync/src/sync_plan_executor_pull.rs)
-  stages downloads before applying changes. A missing or corrupt blob causes a manifest
-  revision check. A changed revision restarts the plan. An unchanged revision yields
-  `RemoteInconsistent` and can flag repair in the index outside `PullOnly`. For both
-  Local folder providers, test manifest-first delivery and add bounded retries for late
-  blobs before flagging repair. Preserve local files and the sync base while waiting.
-  Verify recovery when the blob arrives and a visible error for persistent corruption.
-- **Conflict copies.** Desktop `is_client_artifact` misses Syncthing's `.sync-conflict-*`
-  names. Share the filter across both providers and test that listing and garbage
-  collection ignore those copies without deleting them.
-- **Ownership.** `cloud_set_local_folder` rejects Android. `android_game_launch.rs` reads
-  the owner from `android_drive_auth.rs`, which hardcodes Google Drive in owner lookup
-  and switch recovery. Introduce a stable per-folder identity and provider-aware ownership.
-  Desktop hashes the canonical folder path (`local_folder_account_id`). Android only has
-  a tree URI, so define where the identity comes from. Reselecting the same folder must
-  give the same identity, or the sync base is lost and every game reconciles again.
-  Reuse `android_account_saves.rs` snapshots and switch journal. Test first setup, Drive
-  ↔ folder, folder ↔ folder, revoked access and interrupted switches with pending saves.
-  Never publish another account's saves automatically.
-- **Pre-play deadline.** Local providers return `None` from `budgeted`, so a pull has
-  no deadline. A slow document provider could hold the launch screen. Add a time limit
-  or a way to skip the pull, and never block play.
-- **Device tests.** Measure cold and repeat listing, small writes and pre-play latency
-  on a large library. Test interrupted metadata replacement and low storage. Round-trip
-  an in-game save and a compatible state slot through Syncthing on both Android builds
-  with Windows and macOS. Verify conflict handling after offline edits on both devices.
+See [device measurements and release gates](deployment-guide.md#android-save-sync).
+The TECNO LJ6 debug run met the 1 s unchanged and 2 s changed pre-play targets
+(p95 73 ms and 123 ms) and the 30 s unchanged library target (240 ms for 1,000 units).
+A forced stall fell back at 15.004 s. Measure deadline overhead again on release,
+including the grant lookup, and check first-sync throughput (995 imports took 149 s).
+Repeat the checklist with Syncthing, Windows and the signed release build.
 
 ## Milestone Exit Criteria
 - **M0**: Play a SNES test ROM 10 min on Win/macOS/Linux: no crackle, no stutter, save/load state works, SRAM persists.

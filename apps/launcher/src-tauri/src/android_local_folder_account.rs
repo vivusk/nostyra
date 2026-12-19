@@ -132,7 +132,12 @@ mod mobile {
                 uri: uri.into(),
                 label: binding.label,
             };
-            document_folder_account(Arc::new(tree), &binding.id, root, &scratch(app)?)
+            let mut account =
+                document_folder_account(Arc::new(tree), &binding.id, root, &scratch(app)?)?;
+            account.provider = Arc::new(cloud_sync::providers::timed_provider::TimedProvider::new(
+                account.provider,
+            ));
+            Ok(account)
         })
     }
 

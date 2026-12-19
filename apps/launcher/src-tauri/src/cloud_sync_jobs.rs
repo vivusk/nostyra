@@ -44,6 +44,7 @@ pub fn run_game_job<H: CloudHost>(
     let Some(guard) = ctx.cloud.claim(kind, deadline, stop) else {
         return SyncGameResult::Offline;
     };
+    let started = Instant::now();
     let units = &request.units;
     let pre_play_account;
     let account = if kind == JobKind::PrePlay {
@@ -67,6 +68,7 @@ pub fn run_game_job<H: CloudHost>(
     } else {
         sync_units_yielding(&ctx, &guard, request, unit_is_current)
     };
+    account.provider.log_job(started.elapsed());
     drop(guard);
     let result = game_result(account, units, &results);
     record_game_result(ctx.cloud, request.game_id, &result, &results);

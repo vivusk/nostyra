@@ -185,3 +185,31 @@ fn streaming_and_scratch_lifetime() {
     drop(p);
     assert!(!sub.exists());
 }
+
+#[test]
+#[ignore = "1,000-unit document folder baseline"]
+fn unchanged_document_folder_baseline() {
+    let (_dir, _, provider) = setup();
+    let pc = crate::sync_test_harness::Pc::new("Phone");
+    let units: Vec<_> = (0..1000)
+        .map(|n| {
+            let unit = crate::SyncUnit::game(
+                system_catalog::SNES.id,
+                &format!("{n:040x}"),
+                pc.root().join(format!("Fixture-{n}")),
+            )
+            .unwrap();
+            pc.write(&unit, ipc_protocol::SRAM_FILE_NAME, &[n as u8; 8192]);
+            pc.sync_ok(&provider, &unit);
+            unit
+        })
+        .collect();
+    let start = Instant::now();
+    for unit in units {
+        pc.sync_ok(&provider, &unit);
+    }
+    eprintln!(
+        "1,000 unchanged full unit syncs over FsDocumentTree in {:?}",
+        start.elapsed()
+    );
+}

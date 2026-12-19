@@ -64,6 +64,19 @@ pub fn run_pass<H: CloudHost>(
     scope: SyncScope,
     request: PassRequest,
 ) -> PassSummary {
+    let started = Instant::now();
+    let summary = run_pass_inner(host, account, scope, request);
+    // Include the index scan even when it fails or the claim times out.
+    account.provider.log_job(started.elapsed());
+    summary
+}
+
+fn run_pass_inner<H: CloudHost>(
+    host: &H,
+    account: &CloudAccount,
+    scope: SyncScope,
+    request: PassRequest,
+) -> PassSummary {
     let ctx = host.ctx();
     let mut summary = PassSummary::default();
     // The change scan (index read + stat scan) runs before the claim: it only reads,

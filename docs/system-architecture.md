@@ -54,12 +54,18 @@ The catalog flag `android_core_shares_states` selects desktop slot files in the 
 save folder for Snes9x (SNES) and Genesis Plus GX (Sega). Other systems use
 account-specific containers under `android-states/`.
 
-Cartridge save and RTC writes use a recoverable checkpoint before Google Drive sync.
-Drive covers in-game saves across supported systems, including clocks, Lynx EEPROM
+Cartridge save and RTC writes use a recoverable checkpoint before sync.
+Android uses one destination at a time. Google Drive and Local folder both cover in-game saves across supported systems, including clocks, Lynx EEPROM
 and PlayStation memory cards. Android automatically syncs numbered slots 0–9
 for Snes9x and Genesis Plus GX. Local slots are shared across accounts. Resume points, web states and
 other cores’ states stay outside Android sync. Google Play services
-authorizes each account and Android Keystore protects RetroAchievements credentials.
+authorizes Drive accounts and Android Keystore protects RetroAchievements credentials.
+
+For Local folder, `SyncTreePlugin.kt` runs document operations on a background executor.
+`android_sync_tree.rs` transfers data through private scratch files. The Rust document
+provider journals metadata replacements before truncation. The save owner includes
+the provider and a stable identity, so confirming a switch preserves pending saves
+for the previous owner. See [Android save sync](deployment-guide.md#android-save-sync).
 
 ## 2. Repository Layout (Cargo workspace)
 

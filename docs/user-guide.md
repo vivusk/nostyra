@@ -26,7 +26,7 @@ over your Nostyra folder; your games, saves and settings are kept. The check is 
 most once a day, with the user agent `Nostyra/<version>` and nothing else (see [Privacy](../README.md#privacy));
 `NOSTYRA_OFFLINE=1` turns it off.
 
-**Cloud saves** (desktop, Experimental). **Settings → Cloud saves** syncs saves for all desktop systems through
+**Cloud saves** (desktop and Android, experimental). **Settings → Cloud saves** syncs saves for all desktop systems through
 **Google Drive** (sign in in your browser; Nostyra only sees the files it creates, in a visible **Nostyra**
 folder). **Local folder** sync supports all systems through a folder your OneDrive / Dropbox desktop app
 (or a network share) already syncs (Nostyra keeps its copy in `<folder>/nostyra-cloud/`).
@@ -34,7 +34,7 @@ Saves download before a game starts and upload after you quit. The launcher show
 and dismisses the result after 5 seconds. There is also a background pass at start
 (**Sync when Nostyra starts**) and **Sync now**; a slow or missing folder never holds a game more than ~15 s.
 On desktop, **Also sync save states** (default on) adds slots and the resume point.
-Android automatically syncs compatible slots with the connected Google Drive account. Local slots are shared across accounts.
+Android automatically syncs compatible slots with the selected destination. Local slots are shared across accounts.
 Android syncs slots 0–9 for SNES, Mega Drive / Genesis, Master System, Game Gear and SG-1000.
 Resume points, web states and save states for other systems are excluded on Android. PS2 memory cards sync with any PS2 game
 through Google Drive or Local folder. Per-game settings and files over 256 MiB do not sync. A save changed on both PCs opens a dialog
@@ -42,6 +42,18 @@ through Google Drive or Local folder. Per-game settings and files over 256 MiB d
 game). OneDrive / Dropbox sign-in is in the picker but not available yet. Builds from source get Google Drive only
 when `NOSTYRA_GOOGLE_CLIENT_ID` / `NOSTYRA_GOOGLE_CLIENT_SECRET` (a Google "Desktop app" OAuth client) are set at build
 or run time.
+
+**Share saves with Android through a folder**
+
+1. Pair two dedicated folders in a sync app such as Syncthing. Keep your live desktop `saves/` folder outside the pair.
+2. Choose **Local folder** on desktop. Select the paired folder that will contain `nostyra-cloud/`.
+3. On Android, open **Settings → Online → Cloud saves**. Turn off the current destination if necessary.
+   Select **Local folder → Choose folder** and grant read and write access to the paired folder.
+   Confirm any change of save owner. Android keeps the working saves in app storage even with sync off.
+4. After quitting, let Nostyra and then the sync app finish before playing on another device.
+   If files are still arriving, wait and press **Sync now**. If access expires, choose the same folder again.
+
+Only Nostyra understands the folder format. Android skips games it cannot play.
 
 ## Nostyra Online (web edition)
 
@@ -534,7 +546,7 @@ Played by **Genesis Plus GX** (non-commercial licence). The desktop app offers i
 on the first Play or in Settings → Emulator cores. No BIOS is needed.
 The Android beta bundles the same Genesis Plus GX core and can load compatible desktop
 [save states](deployment-guide.md#playing-on-android) in slots 0–9 and vice versa.
-To share these slots through Google Drive, connect Google Drive on Android and enable **Also sync save states** on desktop.
+To share slots, use Google Drive or Local folder on both devices and enable **Also sync save states** on desktop.
 
 - **Game files**: Mega Drive / Genesis `.md` (No-Intro), `.gen`, `.smd` (copier dumps) and `.bin`;
   Master System `.sms`, Game Gear `.gg`, SG-1000 `.sg`. Keep the 8-bit extensions: the core picks the
