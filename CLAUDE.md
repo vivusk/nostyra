@@ -13,7 +13,7 @@
 
 - Every Nostyra edition stays free, including Android and iOS. Allow no ads, in-app purchases, subscriptions, paid tiers, Pro editions or in-app donation buttons.
 - Snes9x and Genesis Plus GX prohibit commercial use. The additional permissions in [LICENSE](LICENSE) under GPLv3 §7 require compliance with each core's license.
-- Keep Nintendo, Sega, Sony and Atari trademarks, brand names, logos, console images and game screenshots out of every Google Play and App Store listing. Use system names only to describe compatibility in the app and documentation.
+- Keep Nintendo, Sega, Sony and Atari logos, console images and game screenshots out of every Google Play and App Store listing, and keep their names out of the app name, short description, icon, feature graphic and screenshots. The full description may end with one plain-text compatibility line naming the supported systems, followed by a statement that Nostyra is not affiliated with or endorsed by those companies. Use system names elsewhere only to describe compatibility in the app and documentation.
 - Never distribute ROMs or BIOS files or suggest ROM download sources.
 - For store listing screenshots, use only project-authored ROMs from `test-assets/roms` or homebrew with permission.
 - Obtain the project owner's approval before changing any of these rules.
