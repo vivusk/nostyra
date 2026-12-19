@@ -35,8 +35,9 @@ shaders, soft patches (IPS / UPS / BPS), RetroAchievements (softcore), online co
   [v0.7.0 release notes](docs/release-notes-v0.7.0.md). Windows may show "Windows protected your PC" because
   the exe is not code-signed yet: click **More info → Run anyway**.
 - **Web:** [nostyra.com/play](https://nostyra.com/play) in desktop Chrome or Edge. Nothing is uploaded.
-- **Android (beta, ARM64):** build it yourself, see the
-  [Android build](docs/deployment-guide.md#android-development-build). [Google Drive sync](docs/deployment-guide.md#android-save-sync) can include SNES and Sega save slots 0–9.
+- **Android (beta, ARM64, Android 10+):** in closed testing on Google Play. Meanwhile, install the test APK from
+  [GitHub Releases](https://github.com/vivusk/nostyra/releases) (see its release notes before switching to the Play
+  version later) or [build it yourself](docs/deployment-guide.md#android-development-build). [Google Drive sync](docs/deployment-guide.md#android-save-sync) can include SNES and Sega save slots 0–9.
 
 Nostyra never includes games or BIOS files: use games you own and a BIOS dumped from your own console.
 
