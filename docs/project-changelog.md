@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+## 2026-12-19 — v0.7.0
+- Release v0.7.0 (`docs/release-notes-v0.7.0.md`): desktop Windows zip + macOS DMG; Android signed AAB/APK built locally with `scripts/build-android-release.sh` (versionCode 1, not on GitHub Releases).
+- feat(cloud-sync): Google Drive syncs saves for every desktop system (previously NES, SNES, GBA), PS2 memory cards included.
+- feat(launcher): Show the upload status after a game closes ("Syncing saves…", "Saves synced", conflict with **Resolve**).
+- perf(cloud-sync): Skip checks and transfers for unchanged saves.
+- feat(input): Hold either Shift with a bound gameplay key to repeat that input on desktop.
+- build(android): Drop Android TV, keep the game on screen size / UI mode changes, exclude RetroAchievements credentials from Android backup, route Back on Android 16+ through EXIT so the resume point is saved.
 - feat(android): Google Drive can sync SNES and Sega slots 0–9. Turn on **Also sync save states** for each Google account.
 - feat(android): Hold Rewind in the SNES portrait toolbar to step back through recent gameplay.
 - feat(android): SNES runs on Snes9x and Sega cartridge systems on Genesis Plus GX, the desktop cores.

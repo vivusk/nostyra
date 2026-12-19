@@ -1,6 +1,6 @@
 # Nostyra — Development Roadmap
 
-Last updated: 2026-12-14
+Last updated: 2026-12-19
 
 | Milestone | Scope | Status |
 |-----------|-------|--------|

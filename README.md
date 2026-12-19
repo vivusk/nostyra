@@ -32,7 +32,7 @@ shaders, soft patches (IPS / UPS / BPS), RetroAchievements (softcore), online co
 
 - **Windows / macOS:** download the portable ZIP (Windows x64) or the signed DMG (macOS) from
   [GitHub Releases](https://github.com/vivusk/nostyra/releases) only. Latest:
-  [v0.6.4 release notes](docs/release-notes-v0.6.4.md). Windows may show "Windows protected your PC" because
+  [v0.7.0 release notes](docs/release-notes-v0.7.0.md). Windows may show "Windows protected your PC" because
   the exe is not code-signed yet: click **More info → Run anyway**.
 - **Web:** [nostyra.com/play](https://nostyra.com/play) in desktop Chrome or Edge. Nothing is uploaded.
 - **Android (beta, ARM64):** build it yourself, see the

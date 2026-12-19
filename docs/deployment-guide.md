@@ -25,7 +25,9 @@ logs. The pinned core archives and their source revisions are listed in
 
 For Google Play, run `scripts/build-android-release.sh`: it creates the upload key on the
 first run (outside the repository, see the script header), builds the signed AAB and APK
-and copies them to `dist/`. The manual equivalent is the upload keystore plus
+and copies them to `dist/`. The Play version code is set by hand in
+`apps/launcher/src-tauri/tauri.android.conf.json` (`bundle.android.versionCode`, started at 1):
+raise it by 1 before every upload, since Play rejects a code it has already seen. The manual equivalent is the upload keystore plus
 `npm run tauri -- android build --aab --target aarch64 --ci`. Publish the matching
 source tag with the core notices, patches and build instructions for that bundle.
 The **Release** workflow builds the same bundle as its `android` artifact
