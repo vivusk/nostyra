@@ -17,6 +17,7 @@ pub fn invoke_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         crate::android_licence_texts::list_android_licences,
         crate::android_licence_texts::read_android_licence,
         crate::android_rom_tree::pick_android_rom_tree,
+        crate::android_sync_tree::pick_android_sync_tree,
         library_commands::get_setup_state,
         library_commands::list_library_folders,
         library_commands::add_library_folder,

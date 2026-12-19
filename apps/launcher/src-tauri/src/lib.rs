@@ -42,6 +42,9 @@ mod android_staged_game;
 mod android_state_container;
 #[cfg(target_os = "android")]
 mod android_state_slots;
+mod android_sync_tree;
+#[cfg(any(target_os = "android", test))]
+mod android_sync_tree_replies;
 #[cfg(any(target_os = "android", test))]
 mod android_token_budget;
 mod app_events;
@@ -118,7 +121,9 @@ pub fn run() -> anyhow::Result<()> {
 
     let builder = tauri::Builder::default();
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(android_rom_tree::init());
+    let builder = builder
+        .plugin(android_rom_tree::init())
+        .plugin(android_sync_tree::init());
     #[cfg(target_os = "android")]
     let builder = builder.plugin(android_drive_auth::init());
     builder
