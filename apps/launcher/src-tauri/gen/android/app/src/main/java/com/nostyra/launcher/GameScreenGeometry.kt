@@ -18,6 +18,9 @@ internal data class ScreenFrame(
     val scale: Float,
     /** Scale of vertical positions; below [scale] when the controls are compressed to fit the height. */
     val yScale: Float = scale,
+    /** Portrait tablets: controls left of the zone's middle move this far left, those right of
+     *  it this far right, so the D-pad and face buttons sit under the thumbs at the edges. */
+    val spread: Float = 0f,
 )
 
 internal const val PORTRAIT_WIDTH = 390f
@@ -31,6 +34,12 @@ private const val GAME_ASPECT = 4f / 3f
 private const val RAIL_FILL = .9f
 /** How far control sizes may outgrow the height before positions are compressed. */
 private const val RAIL_SQUEEZE = 1.04f
+/** Shortest side, in dp, from which a screen is a tablet. */
+private const val TABLET_DP = 600f
+/** Tablets: the game shrinks before the landscape controls drop below this scale. */
+private const val TABLET_MIN_SCALE = 1f
+
+private fun isTablet(width: Int, height: Int, density: Float) = minOf(width, height) / density >= TABLET_DP
 
 // safe and gesture boxes carry an inset distance on each edge.
 internal fun portraitFrame(width: Int, height: Int, safe: Box, density: Float): ScreenFrame {
@@ -52,7 +61,9 @@ internal fun portraitFrame(width: Int, height: Int, safe: Box, density: Float): 
     val toolbar = Box(content.left, toolbarTop, content.right, toolbarTop + toolbarHeight)
     val padHeight = sectionHeight * scale
     val zone = centeredBox(content, PORTRAIT_WIDTH * density * scale, padHeight, content.bottom - padHeight)
-    return ScreenFrame(game, toolbar, mapOf(Zone.PORTRAIT to zone), scale)
+    // A tablet is held at its lower sides: the D-pad and face buttons go to the edges.
+    val spread = if (isTablet(width, height, density)) zone.left - content.left else 0f
+    return ScreenFrame(game, toolbar, mapOf(Zone.PORTRAIT to zone), scale, spread = spread)
 }
 
 internal fun landscapeFrame(
@@ -64,7 +75,8 @@ internal fun landscapeFrame(
 ): ScreenFrame {
     val content = contentBox(width, height, safe)
     val fullGameWidth = content.height * GAME_ASPECT
-    val railFloor = RAIL_WIDTH * density * MIN_SCALE / RAIL_FILL
+    val tablet = isTablet(width, height, density)
+    val railFloor = RAIL_WIDTH * density * (if (tablet) TABLET_MIN_SCALE else MIN_SCALE) / RAIL_FILL
     val gameWidth = if ((content.width - fullGameWidth) / 2 >= railFloor) fullGameWidth else {
         maxOf(content.width - 2 * railFloor, content.width / 3).coerceAtMost(fullGameWidth)
     }
@@ -85,9 +97,13 @@ internal fun landscapeFrame(
     val yScale = minOf(scale, heightScale)
     val zoneWidth = RAIL_WIDTH * density * scale
     val zoneHeight = RAIL_HEIGHT * density * yScale
+    // Phones center the controls; a tablet is gripped low, so they end level with the game's
+    // bottom edge (the screen's bottom when the game fills the height).
+    val zoneTop = if (!tablet) null else
+        (minOf(game.bottom, controlArea.bottom) - zoneHeight).coerceAtLeast(controlArea.top)
     return ScreenFrame(game, null, mapOf(
-        Zone.LEFT_RAIL to centeredBox(leftRail, zoneWidth, zoneHeight),
-        Zone.RIGHT_RAIL to centeredBox(rightRail, zoneWidth, zoneHeight),
+        Zone.LEFT_RAIL to centeredBox(leftRail, zoneWidth, zoneHeight, zoneTop ?: centeredTop(leftRail, zoneHeight)),
+        Zone.RIGHT_RAIL to centeredBox(rightRail, zoneWidth, zoneHeight, zoneTop ?: centeredTop(rightRail, zoneHeight)),
     ), scale, yScale)
 }
 
@@ -98,8 +114,14 @@ internal fun ScreenFrame.placementBox(place: Placement, density: Float, hitPad: 
     // Sizes follow scale; centers follow yScale, which is smaller when the rail is compressed.
     val centerY = zone.top + (place.y + place.h / 2) * yScale * density
     val halfHeight = (place.h / 2 + if (hitPad) place.hitPadY else 0f) * unit
-    return Box(zone.left + place.x * unit, centerY - halfHeight,
-        zone.left + (place.x + place.w) * unit, centerY + halfHeight)
+    val offset = place.x + place.w / 2 - zone.width / unit / 2
+    val shift = when {
+        offset < -.5f -> -spread
+        offset > .5f -> spread
+        else -> 0f
+    }
+    val left = zone.left + place.x * unit + shift
+    return Box(left, centerY - halfHeight, left + place.w * unit, centerY + halfHeight)
 }
 
 private fun contentBox(width: Int, height: Int, insets: Box): Box {
@@ -109,11 +131,13 @@ private fun contentBox(width: Int, height: Int, insets: Box): Box {
         (height - insets.bottom).coerceIn(top, height.toFloat()))
 }
 
+private fun centeredTop(area: Box, height: Float) = area.top + (area.height - height) / 2
+
 private fun centeredBox(
     area: Box,
     width: Float,
     height: Float,
-    top: Float = area.top + (area.height - height) / 2,
+    top: Float = centeredTop(area, height),
 ): Box {
     val left = area.left + (area.width - width) / 2
     return Box(left, top, left + width, top + height)

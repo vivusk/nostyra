@@ -31,7 +31,7 @@ class GameScreenGeometryTest {
         assertEquals(left.left - 30, cutout.game.left - left.right, .001f)
         val tablet = landscapeFrame(1024, 768, Box.ZERO, 1f)
         assertTrue(tablet.game.height < 768)
-        assertEquals(.85f, tablet.scale, .001f)
+        assertEquals(1f, tablet.scale, .001f)
 
         val gestures = landscapeFrame(844, 390, Box.ZERO, 1f, Box(0f, 0f, 0f, 20f))
         assertTrue(gestures.zones.values.all { it.bottom <= 370.001f })
@@ -61,6 +61,35 @@ class GameScreenGeometryTest {
         assertEquals(894f - right.right, right.left - frame.game.right, .001f)
     }
 
+    @Test fun portraitTabletMovesTheControlClustersToTheEdges() {
+        // Xiaomi Pad 6 class: 720x1152 dp.
+        val frame = portraitFrame(720, 1152, Box(0f, 24f, 0f, 24f), 1f)
+        val zone = frame.zones.getValue(Zone.PORTRAIT)
+        assertEquals(zone.left, frame.spread, .001f)
+        val layout = padLayout(PadKind.SNES, portrait = true).associateBy { it.control }
+        fun box(control: PadControl) = frame.placementBox(layout.getValue(control), 1f)
+        assertEquals(0f, box(PadControl.L).left, .001f)
+        assertEquals(720f, box(PadControl.R).right, .001f)
+        assertTrue(box(PadControl.DPAD).left < 40f)
+        assertTrue(720f - box(PadControl.A).right < 40f)
+        // Centered controls stay centered.
+        val fastForward = box(PadControl.FAST_FORWARD)
+        assertEquals(360f, (fastForward.left + fastForward.right) / 2, .001f)
+        // Phones keep the centered pad.
+        assertEquals(0f, portraitFrame(390, 844, Box(0f, 54f, 0f, 34f), 1f).spread, .001f)
+    }
+
+    @Test fun landscapeTabletKeepsFullSizeControlsLowBesideTheGame() {
+        val frame = landscapeFrame(1152, 720, Box.ZERO, 1f)
+        assertEquals(1f, frame.scale, .001f)
+        assertEquals(180f, frame.game.left, .5f)
+        for (zone in frame.zones.values) assertEquals(frame.game.bottom, zone.bottom, .001f)
+        // Phones keep the rails centered on the height.
+        val phone = landscapeFrame(844, 390, Box.ZERO, 1f)
+        val rail = phone.zones.getValue(Zone.LEFT_RAIL)
+        assertEquals(390f - rail.bottom, rail.top, .001f)
+    }
+
     @Test fun widthLimitsScaleOnNarrowPortraitAndSplitScreenRetainsGame() {
         val narrow = portraitFrame(320, 568, Box(0f, 20f, 0f, 0f), 1f)
         assertEquals(320f / 390f, narrow.scale, .001f)
@@ -77,9 +106,10 @@ class GameScreenGeometryTest {
             Triple(360, 800, Box(0f, 24f, 0f, 48f)),
             Triple(320, 568, Box(0f, 20f, 0f, 0f)),
             Triple(800, 1280, Box(0f, 24f, 0f, 48f)),
+            Triple(720, 1152, Box(0f, 24f, 0f, 24f)),
         )
         for ((w, h, safe) in portraits) assertFrame(portraitFrame(w, h, safe, 1f), w, h)
-        val landscapes = listOf(844 to 390, 800 to 360, 1024 to 768, 1280 to 800, 640 to 360)
+        val landscapes = listOf(844 to 390, 800 to 360, 1024 to 768, 1280 to 800, 1152 to 720, 640 to 360)
         for ((w, h) in landscapes) assertFrame(landscapeFrame(w, h, Box.ZERO, 1f), w, h)
         val safe = Box(30f, 0f, 0f, 0f)
         assertFrame(landscapeFrame(915, 412, safe, 1f, safe.copy(bottom = 20f)), 915, 412)

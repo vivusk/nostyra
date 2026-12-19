@@ -4,6 +4,8 @@
 - Branch model: `dev` (local work) → `main` (one commit per release, pushed with tag). `scripts/release.ps1 <version>` creates the release commit with dev's exact tree + annotated tag; never pushes. Guide: `docs/deployment-guide.md`. Repo: https://github.com/vivusk/nostyra.
 
 ## [Unreleased]
+- feat(android): Tablets (shortest side ≥ 600 dp) get a left navigation rail, content inset below the status bar, a 2×2 featured picker under the Home hero when the column does not fit, and a 4-column portrait Library grid.
+- feat(android): On tablets the touch controls move to the screen edges in portrait, and stay full size and low beside the game in landscape.
 
 ## 2026-12-19 — v0.7.0
 - Release v0.7.0 (`docs/release-notes-v0.7.0.md`): desktop Windows zip + macOS DMG; Android signed AAB/APK built locally with `scripts/build-android-release.sh` (versionCode 1); the APK is also attached to the GitHub release as a test build.
