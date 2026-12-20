@@ -1,6 +1,32 @@
 #!/bin/bash
 # Build both arm64 slices from the Android pins. Only --pin updates checked-in files.
 set -euo pipefail
+check_pin_notice() {
+  local notice=$1 repo=$2 rev=$3 device_hash=$4 simulator_hash=$5
+  local url="https://github.com/libretro/$repo/tree/$rev"
+  if ! awk -v url="$url" -v device="ios-arm64 SHA-256 $device_hash" \
+      -v simulator="ios-arm64-simulator SHA-256 $simulator_hash" '
+    $NF == url { section = 1; next }
+    /^$/ || /github[.]com\/libretro\/.*\/tree\// { section = 0 }
+    section && $0 == device { found_device = 1 }
+    section && $0 == simulator { found_simulator = 1 }
+    END { exit !(found_device && found_simulator) }
+  ' "$notice"; then
+    printf 'Update %s with:\n%s\nios-arm64 SHA-256 %s\nios-arm64-simulator SHA-256 %s\n' \
+      "$notice" "$url" "$device_hash" "$simulator_hash" >&2
+    return 1
+  fi
+}
+
+if [[ ${1:-} == --check-notice ]]; then
+  if [[ $# -ne 6 ]]; then
+    echo "Usage: $0 --check-notice <notice> <repo> <revision> <device-hash> <simulator-hash>" >&2
+    exit 2
+  fi
+  check_pin_notice "$2" "$3" "$4" "$5" "$6"
+  exit
+fi
+
 root=$(cd "$(dirname "$0")/../apps/launcher/src-tauri" && pwd)
 pins=$root/ios-cores
 work=$(mktemp -d)
@@ -60,7 +86,14 @@ build_slice() {
   xcrun vtool -show-build "$bin" | grep "minos 16\.0$"
   otool -L "$bin"
   otool -l "$bin" | grep -c LC_ENCRYPTION || true
-  shasum -a 256 "$bin"
+  local hash
+  hash=$(shasum -a 256 "$bin")
+  echo "$hash"
+  if [[ $sdk == iphoneos ]]; then
+    hash_iphoneos=${hash%% *}
+  else
+    hash_iphonesimulator=${hash%% *}
+  fi
   cat >"$dst/Info.plist" <<PLIST
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>com.nostyra.launcher.core.${id//_/-}</string>
@@ -101,6 +134,7 @@ for id in "$@"; do
   cd "$out"
   shasum -a 256 "$id.zip"
   if [[ $pin == yes ]]; then
+    check_pin_notice "$pins/NOTICE.txt" "$repo" "$rev" "$hash_iphoneos" "$hash_iphonesimulator" || exit 1
     cp "$id.zip" "$pins/"
     cd "$pins"
     {

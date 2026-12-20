@@ -4,6 +4,8 @@
 - Branch model: `dev` (local work) → `main` (one commit per release, pushed with tag). `scripts/release.ps1 <version>` creates the release commit with dev's exact tree + annotated tag; never pushes. Guide: `docs/deployment-guide.md`. Repo: https://github.com/vivusk/nostyra.
 
 ## [Unreleased]
+- fix(ios): Use opaque App Store icons, include third-party notices in the release bundle, declare RetroAchievements data and timestamp API use, and check core pin notices before updating checksums.
+- fix(cloud-sync): Refer to the local copy as “this device” on Android and iOS.
 - fix(ios): Keep playing after periodic save errors, save once when leaving the foreground, restore held controller inputs on Resume, and stop rewind promptly when released.
 - fix(ios): Keep drawable waits off the emulation thread, restore video after closing the menu, and prefill audio before playback resumes.
 - fix(ios): Keep the same save owner when reselecting a Local folder and retry unfinished cloud uploads when returning to the app.

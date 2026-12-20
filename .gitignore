@@ -44,6 +44,11 @@
 /.claude/
 .env
 .env.*
+signing.env
+*.p8
+*.p12
+*.mobileprovision
+/apps/launcher/src-tauri/ios-notices/
 # Deploy template without secrets (M20 netplay server).
 !/deploy/netplay-server/.env.example
 *.log

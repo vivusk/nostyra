@@ -177,6 +177,9 @@ Repeat the checklist with Syncthing, Windows and the signed release build.
 - **Later — Big Picture & Deck** (criterion kept for when it is picked up): full launcher + game session on Steam Deck Game Mode using only a controller.
 
 ## Follow-ups
+
+- Bundle Rust and npm dependency notices and bundled data licences for Android via its Gradle assets and Kotlin licence picker.
+- Omit the unused shader assets from the iOS bundle.
 - M2: manual checks (60 fps at 1 000 / 2 000 seeded games, WebView2 memory-cache reuse, offline runs, visual pass vs mockup, macOS/Linux); optional online provider (ScreenScraper) for descriptions and missing covers; cross-region cover fallback.
 - M3: manual checklist (`plans/261018-1456-m3-play-features/reports/m3-manual-test-report.md`: crt-easymode 60 fps at 1080p on dev GPU + iGPU, preset-switch hitch, 10 min run-ahead 1 without crackle, run-ahead 2 emulate time in a real game, rewind ≥ 60 s in a real game, pause menu pad/keyboard pass, launcher flows, installed NSIS bundle check); CI on 3 OS with the glslang/SPIRV-Cross C++ build; macOS/Linux shader feature sets. Packaging `nostyra-runner` into the installer moved to Later (Big Picture & Deck).
 - M3 backlog: preemptive frames / second-instance run-ahead, core options (`GET_VARIABLE`), live launcher→runner commands, reversed audio while rewinding, shader parameter editing. Done in M4: input remapping, auto-save/resume on exit, core "Reset game" menu item.

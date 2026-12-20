@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type Ref } from "react";
 import type { ConflictChoice } from "../api/tauri-commands-cloud";
 import { useGameDetail } from "../hooks/use-game-detail-queries";
+import { useSetupState } from "../hooks/use-library-queries";
+import { deviceNoun } from "../lib/platform-flags";
 
 const BUTTON = "h-11 cursor-pointer rounded-control px-5 font-body font-bold";
 
@@ -17,6 +19,9 @@ interface CloudBulkConflictDialogProps {
 /** After Sync now / the startup pass left several conflicts: one answer for all
  *  (This PC / Cloud), or the per-game list. Focus starts on "This PC for all". */
 export function CloudBulkConflictDialog({ gameIds, onChooseAll, onPickGame, onClose }: CloudBulkConflictDialogProps) {
+  const { data: setup } = useSetupState();
+  const device = deviceNoun(setup);
+  const deviceLabel = device.replace(/^t/, "T");
   const dialogRef = useRef<HTMLDialogElement>(null);
   const firstRef = useRef<HTMLButtonElement>(null);
   const [perGame, setPerGame] = useState(false);
@@ -47,7 +52,7 @@ export function CloudBulkConflictDialog({ gameIds, onChooseAll, onPickGame, onCl
           </ul>
         ) : (
           <p className="m-0 leading-relaxed text-text-soft">
-            These games were saved both on this PC and in the cloud since the last sync. Pick which copy to keep;
+            These games were saved both on {device} and in the cloud since the last sync. Pick which copy to keep;
             the other copy is kept in a backup.
           </p>
         )}
@@ -77,7 +82,7 @@ export function CloudBulkConflictDialog({ gameIds, onChooseAll, onPickGame, onCl
                 onClick={() => onChooseAll("keepLocal")}
                 className={`${BUTTON} border-0 bg-accent-strong text-white hover:bg-accent`}
               >
-                This PC for all
+                {deviceLabel} for all
               </button>
             </>
           )}

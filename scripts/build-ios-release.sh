@@ -16,7 +16,7 @@
 #     APPLE_API_KEY_PATH=AuthKey_<key-id>.p8   (absolute path or relative to $NOSTYRA_IOS_SECRETS_DIR)
 #
 # This script only builds and verifies the IPA; it never uploads to App Store Connect.
-# Requires: macOS, Xcode with iOS SDK, Node.js, rustup (aarch64-apple-ios).
+# Requires: macOS, Xcode with iOS SDK, Node.js, rustup (aarch64-apple-ios), cargo-about 0.9.2.
 # Env overrides: NOSTYRA_IOS_SECRETS_DIR.
 set -euo pipefail
 
@@ -94,8 +94,27 @@ fi
 echo "▸ Verifying pinned iOS core checksums"
 (cd "$CORES_DIR" && shasum -a 256 -c checksums.txt)
 
+VERIFY_TMP=$(mktemp -d)
+trap 'rm -rf "$VERIFY_TMP"' EXIT
+
+notice_files=(
+    THIRD-PARTY-RUST.txt THIRD-PARTY-NPM.txt LICENSE-rcheevos.txt
+    LICENSE-libretro-database.txt LICENSE-slang-shaders.txt
+)
+NOTICES_CONFIG="$VERIFY_TMP/ios-notices.json"
+node -e '
+    const resources = Object.fromEntries(process.argv.slice(1).map(name => [
+        `ios-notices/${name}`, `core-notices/${name}`,
+    ]));
+    console.log(JSON.stringify({ bundle: { resources } }));
+' "${notice_files[@]}" > "$NOTICES_CONFIG"
+
+echo "▸ Generating iOS release notices"
+(cd apps/launcher && npm ci)
+bash "$ROOT/scripts/generate-ios-notices.sh"
+
 echo "▸ Building App Store IPA"
-(cd apps/launcher && npm ci && npm run tauri -- ios build --export-method app-store-connect)
+(cd apps/launcher && npm run tauri -- ios build --export-method app-store-connect --config "$NOTICES_CONFIG")
 
 IPA="$BUILD_OUT/arm64/Nostyra.ipa"
 [ -f "$IPA" ] || IPA=$(find "$BUILD_OUT" -maxdepth 3 -name "*.ipa" | head -1 || true)
@@ -106,8 +125,6 @@ ARCHIVE="$BUILD_OUT/nostyra-launcher_iOS.xcarchive"
 [ -d "$ARCHIVE/dSYMs" ] || { echo "  ✗ dSYMs not found under $BUILD_OUT"; exit 1; }
 
 echo "▸ Verifying IPA contents and signature"
-VERIFY_TMP=$(mktemp -d)
-trap 'rm -rf "$VERIFY_TMP"' EXIT
 unzip -q "$IPA" -d "$VERIFY_TMP"
 
 APP_BUNDLE=$(find "$VERIFY_TMP/Payload" -maxdepth 1 -name "*.app" | head -1 || true)
@@ -130,6 +147,12 @@ echo "  ✓ Info.plist ITSAppUsesNonExemptEncryption = false"
 [ -f "$APP_BUNDLE/PrivacyInfo.xcprivacy" ] \
     || { echo "  ✗ PrivacyInfo.xcprivacy missing from app bundle"; exit 1; }
 echo "  ✓ PrivacyInfo.xcprivacy present"
+
+for notice in "${notice_files[@]}"; do
+    [ -s "$APP_BUNDLE/assets/core-notices/$notice" ] \
+        || { echo "  ✗ $notice missing or empty in app bundle"; exit 1; }
+done
+echo "  ✓ release licence notices present"
 
 EXEC_NAME=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP_BUNDLE/Info.plist")
 BINARY="$APP_BUNDLE/$EXEC_NAME"

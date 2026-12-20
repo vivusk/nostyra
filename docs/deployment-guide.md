@@ -351,6 +351,11 @@ cargo build -p nostyra-launcher --target aarch64-apple-ios
    Never commit `.p8`, `.p12`, `.mobileprovision`, or `signing.env`.
 3. **Build and verify locally:**
 
+   Install `cargo-about` 0.9.2 with `cargo install cargo-about --version 0.9.2 --locked --features cli`.
+   The release script generates Rust, npm, rcheevos, game database and shader notices under
+   `apps/launcher/src-tauri/ios-notices/` and verifies them in the IPA. They appear in
+   **Settings → App → About → Open-source licences**. Development builds need no generated notices.
+
    ```sh
    bash scripts/build-ios-release.sh
    ```
