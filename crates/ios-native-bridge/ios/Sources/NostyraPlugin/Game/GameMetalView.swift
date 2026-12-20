@@ -22,7 +22,12 @@ final class GameMetalView: UIView {
     private var isSurfaceReady = false
 
     // Accessed only on the emulation thread.
-    private var texture: MTLTexture?
+    private struct FrameSlot {
+        var texture: MTLTexture?
+        var reader: MTLCommandBuffer?
+    }
+    private var frames = Array(repeating: FrameSlot(), count: 3)
+    private var nextFrame = 0
 
     override init(frame: CGRect) {
         let gpu = MTLCreateSystemDefaultDevice()
@@ -86,7 +91,15 @@ final class GameMetalView: UIView {
         sizeLock.unlock()
         guard ready, viewW > 0, viewH > 0 else { return }
 
-        if texture == nil || texture?.width != width || texture?.height != height {
+        // CPU uploads to shared memory are outside Metal's command ordering.
+        // Drop video instead of stalling emulation when the GPU is three frames behind.
+        let index = nextFrame
+        if let reader = frames[index].reader {
+            guard reader.status == .completed || reader.status == .error else { return }
+            frames[index].reader = nil
+        }
+        let texture = frames[index].texture
+        if texture?.width != width || texture?.height != height {
             let desc = MTLTextureDescriptor.texture2DDescriptor(
                 pixelFormat: .bgra8Unorm,
                 width: width,
@@ -95,9 +108,9 @@ final class GameMetalView: UIView {
             )
             desc.usage = [.shaderRead]
             desc.storageMode = .shared
-            texture = device.makeTexture(descriptor: desc)
+            frames[index].texture = device.makeTexture(descriptor: desc)
         }
-        guard let source = texture else { return }
+        guard let source = frames[index].texture else { return }
         source.replace(
             region: MTLRegionMake2D(0, 0, width, height),
             mipmapLevel: 0,
@@ -140,6 +153,8 @@ final class GameMetalView: UIView {
             encoder.endEncoding()
 
             commandBuffer.present(drawable)
+            frames[index].reader = commandBuffer
+            nextFrame = (index + 1) % frames.count
             commandBuffer.commit()
         }
     }

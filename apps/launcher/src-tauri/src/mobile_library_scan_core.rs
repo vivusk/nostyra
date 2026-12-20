@@ -1,6 +1,6 @@
-//! Storage-independent document provider seam for the Android library scanner.
+//! Storage-independent document provider seam for the mobile library scanner.
 use crate::mobile_staged_game::{accepts_extension, StagedGame};
-use game_library::SystemCatalogs;
+use game_library::{ScanFailure, ScanSummary, SystemCatalogs};
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},
@@ -9,7 +9,7 @@ use std::{
         Mutex,
     },
 };
-use storage_db::{Connection, LibraryFolder, RelinkedGame};
+use storage_db::{Connection, LibraryFolder};
 
 #[derive(Clone, Debug, serde::Deserialize)]
 pub struct Document {
@@ -24,12 +24,6 @@ pub trait DocumentProvider {
     fn stage(&self, uri: &str, limit: u64) -> Result<PathBuf, String>;
 }
 
-#[derive(Default)]
-pub struct Outcome {
-    pub errors: Vec<String>,
-    pub relinked: Vec<RelinkedGame>,
-}
-
 /// Complete discovery for all readable trees before relinking any files.
 pub fn scan<P: DocumentProvider>(
     provider: &P,
@@ -38,8 +32,8 @@ pub fn scan<P: DocumentProvider>(
     catalogs: &SystemCatalogs,
     cancel: &AtomicBool,
     now: i64,
-) -> Result<Outcome, String> {
-    let mut outcome = Outcome::default();
+) -> Result<ScanSummary, String> {
+    let mut outcome = ScanSummary::default();
     let mut listings = Vec::new();
     for folder in folders {
         if cancel.load(Ordering::Relaxed) {
@@ -47,7 +41,7 @@ pub fn scan<P: DocumentProvider>(
         }
         match provider.list(&folder.path) {
             Ok(files) => listings.push((folder, files)),
-            Err(error) => outcome.errors.push(format!("{}: {error}", folder.path)),
+            Err(error) => outcome.folder_errors.push((folder.path.clone(), error)),
         }
     }
     if cancel.load(Ordering::Relaxed) {
@@ -66,14 +60,17 @@ pub fn scan<P: DocumentProvider>(
             let Some(ext) = extension(doc) else {
                 continue;
             };
-            if hidden_tracks.contains(&doc.uri)
-                || !crate::mobile_platform_catalog::MOBILE_SYSTEMS
-                    .iter()
-                    .any(|system| {
-                        accepts_extension(system, ext)
-                            && doc.size.is_none_or(|size| system.accepts_size(size))
-                    })
+            if hidden_tracks.contains(&doc.uri) {
+                continue;
+            }
+            if !crate::mobile_platform_catalog::MOBILE_SYSTEMS
+                .iter()
+                .any(|system| {
+                    accepts_extension(system, ext)
+                        && doc.size.is_none_or(|size| system.accepts_size(size))
+                })
             {
+                outcome.skipped += 1;
                 continue;
             }
             let siblings = if ext.eq_ignore_ascii_case("cue") {
@@ -93,7 +90,10 @@ pub fn scan<P: DocumentProvider>(
             }) {
                 Ok(staged) => staged,
                 Err(error) => {
-                    outcome.errors.push(format!("{}: {error}", doc.name));
+                    outcome.failures.push(ScanFailure {
+                        path: doc.name.clone().into(),
+                        reason: error,
+                    });
                     continue;
                 }
             };
@@ -102,8 +102,11 @@ pub fn scan<P: DocumentProvider>(
                     hidden_tracks.extend(staged.members.iter().cloned());
                     games.push(game);
                 }
-                Ok(None) => (),
-                Err(error) => outcome.errors.push(format!("{}: {error}", doc.name)),
+                Ok(None) => outcome.skipped += 1,
+                Err(error) => outcome.failures.push(ScanFailure {
+                    path: doc.name.clone().into(),
+                    reason: error,
+                }),
             }
         }
     }
@@ -124,7 +127,11 @@ pub fn scan<P: DocumentProvider>(
     }
     let result = storage_db::apply_scan_results(&mut db, &missing, &games, now)
         .map_err(|e| e.to_string())?;
-    outcome.relinked.extend(result.relinked);
+    outcome.added = result.inserted;
+    outcome.updated = result.updated;
+    outcome.missing = missing.len();
+    outcome.relinked = result.relinked.len();
+    outcome.relinked_games = result.relinked;
     Ok(outcome)
 }
 
@@ -242,7 +249,7 @@ mod tests {
         db: &Mutex<Connection>,
         folders: &[LibraryFolder],
         catalogs: &SystemCatalogs,
-    ) -> Outcome {
+    ) -> ScanSummary {
         scan(provider, db, folders, catalogs, &AtomicBool::new(false), 0).unwrap()
     }
     #[test]
@@ -275,7 +282,8 @@ mod tests {
         }
         provider.folders.insert("content://a".into(), Ok(documents));
         provider.folders.insert("content://b".into(), Ok(vec![]));
-        assert!(run(&provider, &db, &folders, &catalogs).errors.is_empty());
+        let summary = run(&provider, &db, &folders, &catalogs);
+        assert!(summary.folder_errors.is_empty() && summary.failures.is_empty());
         let found = games(&db);
         assert_eq!(found.len(), systems.len());
         for (ext, system) in systems {
@@ -309,7 +317,8 @@ mod tests {
             .folders
             .insert("content://a".into(), Ok(vec![bin, cue]));
         provider.folders.insert("content://b".into(), Ok(vec![]));
-        assert!(run(&provider, &db, &folders, &catalogs).errors.is_empty());
+        let summary = run(&provider, &db, &folders, &catalogs);
+        assert!(summary.folder_errors.is_empty() && summary.failures.is_empty());
         let found = games(&db);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].rom_path, "cue");
@@ -383,11 +392,17 @@ mod tests {
         p.files
             .insert("bad".into(), Err("too large or unreadable".into()));
         let result = run(&p, &db, &folders, &catalogs);
-        assert_eq!(result.errors.len(), 1);
+        assert_eq!(result.added, 2);
+        assert_eq!(result.failures.len(), 1);
+        assert_eq!(result.failures[0].path, Path::new("bad.gba"));
+        assert!(result.folder_errors.is_empty());
         assert_eq!(games(&db).len(), 2);
         p.folders
             .insert("content://b".into(), Err("incomplete listing".into()));
-        run(&p, &db, &folders, &catalogs);
+        let retry = run(&p, &db, &folders, &catalogs);
+        assert_eq!(retry.folder_errors.len(), 1);
+        assert_eq!(retry.failures.len(), 1);
+        assert_eq!(retry.missing, 0);
         assert_eq!(games(&db).len(), 2);
     }
     #[test]
@@ -409,7 +424,9 @@ mod tests {
             p.folders.insert("content://a".into(), Ok(vec![]));
             p.folders
                 .insert("content://b".into(), Ok(vec![document("new", "game.nes")]));
-            run(&p, &db, &folders, &catalogs);
+            let moved = run(&p, &db, &folders, &catalogs);
+            assert_eq!((moved.relinked, moved.added), (1, 0));
+            assert_eq!(moved.relinked_games[0].game_id, original.id);
             let updated = games(&db);
             assert_eq!(updated.len(), 1);
             assert_eq!(updated[0].id, original.id);

@@ -41,31 +41,21 @@ impl DocumentProvider for Provider<'_> {
         stage_file_up_to(self.0, uri, limit)
     }
 }
-pub fn scan(app: &AppHandle, state: &AppState, cancel: &AtomicBool) -> Result<(), String> {
+pub fn scan(
+    app: &AppHandle,
+    state: &AppState,
+    cancel: &AtomicBool,
+) -> Result<game_library::ScanSummary, String> {
     let plugin = app
         .try_state::<PluginHandle<tauri::Wry>>()
         .ok_or("Folder provider unavailable")?;
     let folders = storage_db::list_library_folders(&state.db()).map_err(|e| e.to_string())?;
-    let outcome = mobile_library_scan_core::scan(
+    mobile_library_scan_core::scan(
         &Provider(&plugin),
         &state.db,
         &folders,
         &state.catalogs,
         cancel,
         unix_now(),
-    )?;
-    if !outcome.relinked.is_empty() {
-        let session = crate::app_state::lock(&state.session);
-        crate::relinked_game_files::migrate_relinked_game_files(
-            &state.paths.data_root,
-            &state.db(),
-            &outcome.relinked,
-            session.as_ref().map(|active| active.game_id),
-        );
-    }
-    if outcome.errors.is_empty() {
-        Ok(())
-    } else {
-        Err(outcome.errors.join("\n"))
-    }
+    )
 }

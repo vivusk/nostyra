@@ -82,10 +82,43 @@ final class DriveTokenKeychain {
         return token
     }
 
+    // A switch awaiting confirmation survives in Keychain but not in memory.
+    // Query account attributes only, never copy the stored credentials.
+    func prune(keeping accounts: Set<String>) throws {
+        lock.lock()
+        defer { lock.unlock() }
+
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitAll,
+        ]
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return }
+        guard status == errSecSuccess else {
+            throw DriveTokenKeychainError.keychainStatus(status)
+        }
+        guard let rows = result as? [[String: Any]] else {
+            throw DriveTokenKeychainError.decodingFailed
+        }
+        for row in rows {
+            guard let id = row[kSecAttrAccount as String] as? String else {
+                throw DriveTokenKeychainError.decodingFailed
+            }
+            if !accounts.contains(id) { try deleteLocked(accountId: id) }
+        }
+    }
+
     func clear(accountId: String) throws {
         lock.lock()
         defer { lock.unlock() }
 
+        try deleteLocked(accountId: accountId)
+    }
+
+    private func deleteLocked(accountId: String) throws {
         let status = SecItemDelete(baseQuery(accountId: accountId) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw DriveTokenKeychainError.keychainStatus(status)

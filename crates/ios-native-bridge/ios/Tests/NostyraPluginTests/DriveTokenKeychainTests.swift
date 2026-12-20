@@ -5,6 +5,22 @@ final class DriveTokenKeychainTests: XCTestCase {
         DriveTokenKeychain(service: "com.nostyra.launcher.test.drive.\(UUID().uuidString)")
     }
 
+    func testInterruptedSwitchAndSignOut() throws {
+        let store = makeStore()
+        defer { try? store.prune(keeping: []) }
+        for id in ["active", "pending", "interrupted"] {
+            try store.save(accountId: id, token: "token-" + id)
+        }
+        try store.prune(keeping: ["active", "pending"])
+        XCTAssertNil(try store.load(accountId: "interrupted"))
+        XCTAssertEqual(try store.load(accountId: "active"), "token-active")
+        XCTAssertEqual(try store.load(accountId: "pending"), "token-pending")
+        try store.prune(keeping: [])
+        XCTAssertNil(try store.load(accountId: "active"))
+        XCTAssertNil(try store.load(accountId: "pending"))
+        XCTAssertNoThrow(try store.prune(keeping: []))
+    }
+
     func testSaveLoadOverwriteAndClearPerAccount() throws {
         let store = makeStore()
         defer {

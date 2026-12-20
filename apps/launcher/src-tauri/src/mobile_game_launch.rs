@@ -29,6 +29,8 @@ struct Launch<'a> {
     resume: bool,
     auto_save: bool,
     rom: String,
+    #[cfg(all(target_os = "ios", feature = "ios-bench"))]
+    benchmark_id: String,
     system: String,
     save: String,
     journal: String,
@@ -176,6 +178,12 @@ pub fn start(app: &AppHandle, game_id: i64, resume: bool) -> CommandResult<()> {
             system_label: system.short_label,
             rewind: system_catalog::mobile_rewinds(system.id),
             rom: rom.to_string_lossy().into_owned(),
+            #[cfg(all(target_os = "ios", feature = "ios-bench"))]
+            benchmark_id: game
+                .serial
+                .as_deref()
+                .filter(|serial| !serial.trim().is_empty())
+                .map_or_else(|| format!("game-{game_id}"), str::to_owned),
             system: system_dir.to_string_lossy().into_owned(),
             save: save.to_string_lossy().into_owned(),
             journal: journal.to_string_lossy().into_owned(),

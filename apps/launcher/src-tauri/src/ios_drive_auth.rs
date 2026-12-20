@@ -3,10 +3,9 @@
 //! them directly via `FakeHttpTransport` without iOS/mobile plugin types.
 
 use cloud_sync::{
-    exchange_code,
-    providers::google_drive_account::google_drive_endpoints,
-    random_state, refresh_access_token, revoke, ClientCredentials, CloudError, HttpTransport,
-    OAuthEndpoints, PkcePair, RequestBudget, SecretString, TokenGrant,
+    exchange_code, providers::google_drive_account::google_drive_endpoints, random_state,
+    refresh_access_token, revoke, ClientCredentials, CloudError, HttpTransport, OAuthEndpoints,
+    PkcePair, RequestBudget, SecretString, TokenGrant,
 };
 
 const GOOGLE_CLIENT_SUFFIX: &str = ".apps.googleusercontent.com";
@@ -73,8 +72,8 @@ pub fn build_authorize_request(
         .ok_or_else(|| CloudError::Other("Invalid Google iOS OAuth client ID.".into()))?;
     let pkce = PkcePair::generate()
         .map_err(|_| CloudError::Other("Cannot initialize OAuth PKCE.".into()))?;
-    let state = random_state()
-        .map_err(|_| CloudError::Other("Cannot initialize OAuth state.".into()))?;
+    let state =
+        random_state().map_err(|_| CloudError::Other("Cannot initialize OAuth state.".into()))?;
     let endpoints = ios_endpoints(credentials.clone());
     let url = endpoints.authorization_url(&redirect_uri, &pkce.challenge, &state);
     Ok(AuthorizeRequest {
@@ -271,7 +270,9 @@ mod ios {
                     token: token.expose(),
                 },
             )
-            .map_err(|_| CloudError::Other("Cannot store Google Drive token in Keychain.".into()))?;
+            .map_err(|_| {
+                CloudError::Other("Cannot store Google Drive token in Keychain.".into())
+            })?;
         Ok(())
     }
 
@@ -282,19 +283,34 @@ mod ios {
         let reply: LoadTokenReply = plugin(app)?
             .run_mobile_plugin("loadDriveToken", AccountIdArgs { account_id })
             .map_err(|_| CloudError::AuthExpired)?;
-        Ok(reply
-            .token
-            .filter(|t| !t.is_empty())
-            .map(SecretString::new))
+        Ok(reply.token.filter(|t| !t.is_empty()).map(SecretString::new))
     }
 
-    fn clear_drive_token(app: &AppHandle, account_id: &str) {
-        if let Ok(p) = plugin(app) {
-            let _ = p.run_mobile_plugin::<serde_json::Value>(
-                "clearDriveToken",
-                AccountIdArgs { account_id },
-            );
-        }
+    // Synchronize Keychain writes from a late, timed-out refresh with sign-out.
+    static TOKEN_MUTATION: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn prune_tokens(app: &AppHandle, accounts: Vec<String>) -> Result<(), CloudError> {
+        let _guard = crate::app_state::lock(&TOKEN_MUTATION);
+        plugin(app)?
+            .run_mobile_plugin::<serde_json::Value>(
+                "pruneDriveTokens",
+                serde_json::json!({ "accounts": accounts }),
+            )
+            .map_err(|_| {
+                CloudError::Other("Cannot remove Google Drive tokens. Try again.".into())
+            })?;
+        Ok(())
+    }
+
+    /// Called with account mutations locked. Never prune on a binding read error.
+    pub fn recover_tokens(app: &AppHandle, root: &Path) -> Result<(), CloudError> {
+        let keep = saves::selected(root)?
+            .into_iter()
+            .chain(saves::pending())
+            .filter(|binding| binding.provider == CloudProviderId::GoogleDrive)
+            .map(|binding| binding.id)
+            .collect();
+        prune_tokens(app, keep)
     }
 
     /// Interactive sign-in via `ASWebAuthenticationSession` + PKCE.
@@ -303,7 +319,9 @@ mod ios {
         state: &crate::app_state::AppState,
     ) -> Result<(), SignInFailure> {
         let credentials = ios_google_credentials().ok_or_else(|| {
-            CloudError::Other("Google Drive sign-in is missing its OAuth client configuration.".into())
+            CloudError::Other(
+                "Google Drive sign-in is missing its OAuth client configuration.".into(),
+            )
         })?;
         let transport = crate::cloud_google_drive_account::cloud_http_transport();
         let saved_id = std::cell::RefCell::new(None::<String>);
@@ -345,7 +363,7 @@ mod ios {
         );
         if matches!(result, Err(SignInFailure::Cloud(_))) {
             if let Some(account_id) = saved_id.into_inner() {
-                clear_token_if_unused(app, &state.paths.data_root, &account_id);
+                clear_token_if_unused(app, &state.paths.data_root, &account_id)?;
             }
         }
         result
@@ -397,18 +415,18 @@ mod ios {
             let account_id = account_id.clone();
             let credentials = creds_for_source.clone();
             crate::mobile_token_budget::run(&in_flight, budget, move |cancelled| {
-                let refresh = load_drive_token(&app, &account_id)?.ok_or(CloudError::AuthExpired)?;
+                let refresh =
+                    load_drive_token(&app, &account_id)?.ok_or(CloudError::AuthExpired)?;
                 if cancelled.load(std::sync::atomic::Ordering::SeqCst) {
                     return Err(CloudError::Offline);
                 }
-                let grant = refresh_ios_token(
-                    transport.as_ref(),
-                    credentials,
-                    &refresh,
-                    budget,
-                )?;
+                let grant = refresh_ios_token(transport.as_ref(), credentials, &refresh, budget)?;
                 if let Some(rotated) = grant.refresh_token.filter(|new| *new != refresh) {
-                    let _ = save_drive_token(&app, &account_id, &rotated);
+                    let _guard = crate::app_state::lock(&TOKEN_MUTATION);
+                    if cancelled.load(std::sync::atomic::Ordering::SeqCst) {
+                        return Err(CloudError::Offline);
+                    }
+                    save_drive_token(&app, &account_id, &rotated)?;
                 }
                 if cancelled.load(std::sync::atomic::Ordering::SeqCst) {
                     return Err(CloudError::Offline);
@@ -421,8 +439,12 @@ mod ios {
         mobile_drive_account::build_account(binding, endpoints, transport, source)
     }
 
-    /// Revokes (best effort) and removes the stored refresh token for `account_id`.
-    pub fn revoke_and_clear(app: &AppHandle, account_id: &str) {
+    pub fn clear_all_tokens(app: &AppHandle) -> Result<(), CloudError> {
+        prune_tokens(app, vec![])
+    }
+
+    /// Remote revocation is best effort. Local deletion must succeed separately.
+    pub fn revoke_account(app: &AppHandle, account_id: &str) {
         if let (Some(credentials), Ok(Some(refresh))) =
             (ios_google_credentials(), load_drive_token(app, account_id))
         {
@@ -431,19 +453,27 @@ mod ios {
                 tracing::debug!(target: "cloud_sync", %err, "Google Drive token revoke failed");
             }
         }
-        clear_drive_token(app, account_id);
     }
 
     /// Clears a Keychain token if it does not belong to the active selected account.
-    pub fn clear_token_if_unused(app: &AppHandle, root: &Path, account_id: &str) {
-        let active = saves::selected(root)
-            .ok()
-            .flatten()
+    pub fn clear_token_if_unused(
+        app: &AppHandle,
+        root: &Path,
+        account_id: &str,
+    ) -> Result<(), CloudError> {
+        let active = saves::selected(root)?
             .filter(|b| b.provider == CloudProviderId::GoogleDrive)
             .map(|b| b.id);
         if active.as_deref() != Some(account_id) {
-            clear_drive_token(app, account_id);
+            let _guard = crate::app_state::lock(&TOKEN_MUTATION);
+            plugin(app)?
+                .run_mobile_plugin::<serde_json::Value>(
+                    "clearDriveToken",
+                    AccountIdArgs { account_id },
+                )
+                .map_err(|_| CloudError::Other("Cannot remove Google Drive token.".into()))?;
         }
+        Ok(())
     }
 }
 

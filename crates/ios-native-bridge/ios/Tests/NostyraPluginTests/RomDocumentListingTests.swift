@@ -1,6 +1,24 @@
 import XCTest
 
 final class RomDocumentListingTests: XCTestCase {
+    func testRemovesOnlyAbandonedStagingEntries() throws {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? manager.removeItem(at: root) }
+        let folder = root.appendingPathComponent("staged")
+        let play = folder.appendingPathComponent(UUID().uuidString + ".play")
+        try manager.createDirectory(at: play, withIntermediateDirectories: true)
+        try Data([1]).write(to: play.appendingPathComponent("content.rom"))
+        let temp = folder.appendingPathComponent(UUID().uuidString + ".tmp")
+        try Data([2]).write(to: temp)
+        let keep = ["unrelated.play", UUID().uuidString + ".play", UUID().uuidString + ".other"]
+        for file in keep { try Data().write(to: folder.appendingPathComponent(file)) }
+        let link = folder.appendingPathComponent(UUID().uuidString + ".play")
+        try manager.createSymbolicLink(at: link, withDestinationURL: root)
+        RomFileStaging.removeOrphans(in: folder)
+        XCTAssertEqual(Set(try manager.contentsOfDirectory(atPath: folder.path)), Set(keep + [link.lastPathComponent]))
+    }
+
     func testRecursiveScanSiblingsAndLimits() throws {
         let manager = FileManager.default
         let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)

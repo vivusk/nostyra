@@ -28,6 +28,9 @@ pub struct CloudStatusView {
     pub provider: CloudProviderId,
     /// The provider is built into this version (HTTP providers: phases 04–06).
     pub provider_available: bool,
+    /// Whether this iOS build has a configured Google OAuth client.
+    #[cfg(target_os = "ios")]
+    pub google_drive_available: bool,
     pub account_label: Option<String>,
     /// `provider != off && !needs_sign_in` (Local folder: configured + reachable).
     pub signed_in: bool,
@@ -72,6 +75,8 @@ pub fn status_view(
     CloudStatusView {
         provider: config.provider,
         provider_available: available,
+        #[cfg(target_os = "ios")]
+        google_drive_available: crate::ios_drive_auth::ios_google_credentials().is_some(),
         account_label: label,
         signed_in: config.provider != CloudProviderId::Off && !needs_sign_in,
         needs_sign_in,

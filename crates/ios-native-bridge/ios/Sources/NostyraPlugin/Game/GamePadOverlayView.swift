@@ -85,11 +85,9 @@ final class GamePadOverlayView: UIView {
             addSubview(right)
         }
 
-        for control in PadControl.allCases {
+        for control in profile.controls {
             switch control {
             case .dpad, .stickL, .stickR:
-                continue
-            case .l2, .r2 where profile.kind != .ps1:
                 continue
             case .menu:
                 let view = PadButtonView(control: .menu, label: "Menu", accent: profile.accent, symbolName: "line.3.horizontal")

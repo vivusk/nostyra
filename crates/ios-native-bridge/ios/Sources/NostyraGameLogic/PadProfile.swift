@@ -11,6 +11,13 @@ public struct PadProfile: Equatable, Sendable {
     public let accent: UInt32
     public let displayAspect: Float?
 
+    /// Build each control once, including buttons visible only after rotation.
+    public var controls: [PadControl] {
+        let placements = padLayout(kind: kind, portrait: true) + padLayout(kind: kind, portrait: false)
+        let used = Set(placements.map(\.control))
+        return PadControl.allCases.filter(used.contains)
+    }
+
     public init(kind: PadKind, label: String?, accent: UInt32, displayAspect: Float?) {
         self.kind = kind
         self.label = label

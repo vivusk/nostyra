@@ -261,6 +261,9 @@ final class GameEmulationThread {
         let frameClock = GameFrameClock()
 
         defer {
+            #if DEBUG
+            let audioUnderruns = audio.underrunCount
+            #endif
             audio.stop()
             if opened {
                 var saved = false
@@ -300,7 +303,7 @@ final class GameEmulationThread {
                 let avgFps = Double(renderedFrames) / max(0.001, secs)
                 NSLog(
                     "Nostyra session ended: frames=%d avgFps=%.2f audioUnderruns=%d",
-                    renderedFrames, avgFps, audio.underrunCount
+                    renderedFrames, avgFps, audioUnderruns
                 )
             }
             #endif

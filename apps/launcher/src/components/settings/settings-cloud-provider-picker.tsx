@@ -26,7 +26,10 @@ export function SettingsCloudProviderPicker({ status }: { status: CloudStatus })
   const [choice, setChoice] = useState<CloudProviderId>(ORDER.includes(status.provider) ? status.provider : "off");
   const locked = status.signedIn;
   const busy = useSetupBusy();
-  const selected = locked ? status.provider : choice;
+  const options = status.googleDriveAvailable === false && !locked
+    ? ORDER.filter((id) => id !== "google_drive")
+    : ORDER;
+  const selected = locked ? status.provider : options.includes(choice) ? choice : "off";
   // "Sign in again" banner already offers the fix for the configured provider.
   const showSetup = !locked && !(status.needsSignIn && selected === status.provider);
 
@@ -40,7 +43,7 @@ export function SettingsCloudProviderPicker({ status }: { status: CloudStatus })
           onChange={(e) => setChoice(e.target.value as CloudProviderId)}
           className="h-11 max-w-full rounded-control border border-border-strong bg-surface-raised px-3 font-body text-sm text-text disabled:opacity-60"
         >
-          {ORDER.map((id) => (
+          {options.map((id) => (
             <option key={id} value={id}>
               {CLOUD_PROVIDER_NAMES[id]}
             </option>

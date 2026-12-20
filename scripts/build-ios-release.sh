@@ -116,15 +116,9 @@ APP_BUNDLE=$(find "$VERIFY_TMP/Payload" -maxdepth 1 -name "*.app" | head -1 || t
 codesign --verify --deep --strict "$APP_BUNDLE"
 echo "  ✓ codesign --verify --deep --strict"
 
-ENTITLEMENTS=$(codesign -d --entitlements - --xml "$APP_BUNDLE" 2>/dev/null | plutil -p - 2>/dev/null || true)
-if echo "$ENTITLEMENTS" | grep -Eq '"(com\.apple\.security\.)?get-task-allow" => (1|true)'; then
-    echo "  ✗ release bundle has get-task-allow=true"
-    exit 1
-fi
-if echo "$ENTITLEMENTS" | grep -q "dynamic-codesigning"; then
-    echo "  ✗ release bundle has dynamic-codesigning entitlement"
-    exit 1
-fi
+# Distribution signatures may have only DER entitlements. Let codesign decode
+# the active representation and fail on either extraction or validation errors.
+codesign -d --entitlements - "$APP_BUNDLE" | awk -f "$ROOT/scripts/check-ios-entitlements.awk"
 echo "  ✓ entitlements clean (no get-task-allow, no dynamic-codesigning)"
 
 if ! plutil -p "$APP_BUNDLE/Info.plist" | grep -Eq '"ITSAppUsesNonExemptEncryption" => (0|false)'; then

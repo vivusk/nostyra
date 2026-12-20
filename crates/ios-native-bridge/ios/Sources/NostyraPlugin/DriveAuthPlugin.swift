@@ -18,6 +18,10 @@ private struct SaveDriveTokenArgs: Decodable {
     let token: String
 }
 
+private struct RetainDriveAccounts: Decodable {
+    let accounts: [String]
+}
+
 private struct DriveAccountArgs: Decodable {
     let accountId: String
 }
@@ -105,6 +109,18 @@ extension NostyraPlugin: ASWebAuthenticationPresentationContextProviding {
                 invoke.resolve(LoadDriveTokenReply(token: token))
             } catch {
                 invoke.reject("Cannot read Google Drive token.")
+            }
+        }
+    }
+
+    @objc func pruneDriveTokens(_ invoke: Invoke) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let args = try invoke.parseArgs(RetainDriveAccounts.self)
+                try self.driveTokens.prune(keeping: Set(args.accounts))
+                invoke.resolve([String: Bool]())
+            } catch {
+                invoke.reject("Cannot clean up Google Drive tokens.")
             }
         }
     }

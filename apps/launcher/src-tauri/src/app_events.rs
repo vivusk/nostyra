@@ -63,7 +63,6 @@ pub struct ScanFinishedPayload {
 }
 
 /// Scan problems listed in the "files not added" dialog at most.
-#[cfg(any(not(mobile), test))]
 pub const MAX_SCAN_PROBLEMS: usize = 100;
 
 /// One file a scan could not add, with a readable reason.

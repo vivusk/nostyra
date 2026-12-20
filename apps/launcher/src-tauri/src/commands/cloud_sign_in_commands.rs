@@ -102,16 +102,20 @@ pub async fn cloud_sign_in(
             ));
         }
         let pending = crate::mobile_save_owner::pending();
+        #[cfg(target_os = "ios")]
+        if let Some(binding) = pending
+            .as_ref()
+            .filter(|b| b.provider == CloudProviderId::GoogleDrive)
+        {
+            crate::ios_drive_auth::clear_token_if_unused(&app, &state.paths.data_root, &binding.id)
+                .map_err(|e| CommandError::new("storage", e.to_string()))?;
+        }
         crate::mobile_save_owner::clear_pending();
         crate::mobile_local_folder_account::release_if_unused(
             &app,
             &state,
             pending.as_ref().and_then(|b| b.uri.clone()),
         );
-        #[cfg(target_os = "ios")]
-        if let Some(binding) = pending.filter(|b| b.provider == CloudProviderId::GoogleDrive) {
-            crate::ios_drive_auth::clear_token_if_unused(&app, &state.paths.data_root, &binding.id);
-        }
         #[cfg(target_os = "android")]
         let sign_in_result = crate::android_drive_auth::sign_in(&app, &state);
         #[cfg(target_os = "ios")]
@@ -169,8 +173,8 @@ pub async fn cloud_confirm_android_account(app: AppHandle) -> CommandResult<Clou
             old.as_ref().and_then(|b| b.uri.clone()),
         );
         #[cfg(target_os = "ios")]
-        if let Some(binding) = old.filter(|b| b.provider == CloudProviderId::GoogleDrive) {
-            crate::ios_drive_auth::clear_token_if_unused(&app, &state.paths.data_root, &binding.id);
+        if crate::ios_drive_auth::recover_tokens(&app, &state.paths.data_root).is_err() {
+            tracing::warn!(target: "cloud_sync", "Drive Keychain cleanup deferred until next launch");
         }
         *lock(&state.cloud.account) = None;
         *state.cloud.status() = CloudStatus::default();
@@ -238,16 +242,20 @@ pub async fn cloud_cancel_sign_in(app: AppHandle) -> CommandResult<()> {
         let _guard = crate::mobile_save_owner::lock_account_mutation();
         let state = app.state::<AppState>();
         let pending = crate::mobile_save_owner::pending();
+        #[cfg(target_os = "ios")]
+        if let Some(binding) = pending
+            .as_ref()
+            .filter(|b| b.provider == CloudProviderId::GoogleDrive)
+        {
+            crate::ios_drive_auth::clear_token_if_unused(&app, &state.paths.data_root, &binding.id)
+                .map_err(|e| CommandError::new("storage", e.to_string()))?;
+        }
         crate::mobile_save_owner::clear_pending();
         crate::mobile_local_folder_account::release_if_unused(
             &app,
             &state,
             pending.as_ref().and_then(|b| b.uri.clone()),
         );
-        #[cfg(target_os = "ios")]
-        if let Some(binding) = pending.filter(|b| b.provider == CloudProviderId::GoogleDrive) {
-            crate::ios_drive_auth::clear_token_if_unused(&app, &state.paths.data_root, &binding.id);
-        }
         Ok(())
     })
     .await
@@ -286,6 +294,19 @@ pub async fn cloud_sign_out(app: AppHandle) -> CommandResult<CloudStatusView> {
                 .ok()
                 .flatten();
             let pending = crate::mobile_save_owner::pending();
+            #[cfg(target_os = "ios")]
+            {
+                if let Some(binding) = old.as_ref().filter(|b| b.provider == CloudProviderId::GoogleDrive) {
+                    crate::ios_drive_auth::revoke_account(&app, &binding.id);
+                }
+                if let Some(binding) =
+                    pending.as_ref().filter(|b| b.provider == CloudProviderId::GoogleDrive)
+                {
+                    crate::ios_drive_auth::revoke_account(&app, &binding.id);
+                }
+                crate::ios_drive_auth::clear_all_tokens(&app)
+                    .map_err(|e| CommandError::new("storage", e.to_string()))?;
+            }
             crate::mobile_save_owner::clear_selected(data_root).map_err(sign_in_removal_error)?;
             crate::mobile_local_folder_account::release_if_unused(
                 &app,
@@ -297,17 +318,6 @@ pub async fn cloud_sign_out(app: AppHandle) -> CommandResult<CloudStatusView> {
                 &state,
                 pending.as_ref().and_then(|b| b.uri.clone()),
             );
-            #[cfg(target_os = "ios")]
-            {
-                if let Some(binding) = old.filter(|b| b.provider == CloudProviderId::GoogleDrive) {
-                    crate::ios_drive_auth::revoke_and_clear(&app, &binding.id);
-                }
-                if let Some(binding) =
-                    pending.filter(|b| b.provider == CloudProviderId::GoogleDrive)
-                {
-                    crate::ios_drive_auth::revoke_and_clear(&app, &binding.id);
-                }
-            }
         }
         let off = Value::from(CloudProviderId::Off.as_str());
         set_layer_value(&global_config_path(data_root), "cloud.provider", Some(off))?;

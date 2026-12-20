@@ -7,6 +7,7 @@ public struct GameLaunchArgs: Decodable, Sendable {
     public let rewind: Bool
     public let resume: Bool
     public let autoSave: Bool
+    public let benchmarkId: String?
     public let rom: String
     public let system: String
     public let save: String
@@ -20,6 +21,7 @@ public struct GameLaunchArgs: Decodable, Sendable {
         rewind: Bool = false,
         resume: Bool = false,
         autoSave: Bool = true,
+        benchmarkId: String? = nil,
         rom: String,
         system: String,
         save: String,
@@ -32,6 +34,7 @@ public struct GameLaunchArgs: Decodable, Sendable {
         self.rewind = rewind
         self.resume = resume
         self.autoSave = autoSave
+        self.benchmarkId = benchmarkId
         self.rom = rom
         self.system = system
         self.save = save

@@ -4,19 +4,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use game_library::read_scan_options;
-#[cfg(any(not(mobile), test))]
 use game_library::ScanSummary;
 #[cfg(not(mobile))]
 use game_library::{scan_library_with_options, ScanProgress};
 use tauri::{AppHandle, Manager, State};
 
 use crate::app_events::{emit, ScanFinishedPayload, ScanProgressPayload, SCAN_FINISHED};
-#[cfg(any(not(mobile), test))]
 use crate::app_events::{ScanProblem, MAX_SCAN_PROBLEMS};
 use crate::app_state::{lock, AppState};
 use crate::command_error::CommandResult;
 use crate::commands::artwork_auto_fetch_hook::maybe_start_artwork_fetch;
-#[cfg(not(mobile))]
 use crate::relinked_game_files::migrate_relinked_game_files;
 #[cfg(not(mobile))]
 use crate::{app_events::SCAN_PROGRESS, app_state::unix_now};
@@ -110,12 +107,7 @@ fn scan_all_folders(
     errors: &mut Vec<String>,
 ) {
     #[cfg(mobile)]
-    {
-        if let Err(error) = crate::mobile_library_scan::scan(app, state, cancel) {
-            errors.push(error);
-        }
-        let _ = total;
-    }
+    let result = crate::mobile_library_scan::scan(app, state, cancel);
     #[cfg(not(mobile))]
     let folders = match storage_db::list_library_folders(&state.db()) {
         Ok(folders) => folders,
@@ -125,7 +117,7 @@ fn scan_all_folders(
         }
     };
     #[cfg(not(mobile))]
-    {
+    let result = {
         let report = |progress: &ScanProgress| {
             let payload = ScanProgressPayload {
                 folder_path: progress.folder_path.clone(),
@@ -143,7 +135,7 @@ fn scan_all_folders(
                 return;
             }
         };
-        let summary = match scan_library_with_options(
+        scan_library_with_options(
             &state.db,
             &folders,
             &state.catalogs,
@@ -151,34 +143,34 @@ fn scan_all_folders(
             &report,
             cancel,
             options,
-        ) {
-            Ok(summary) => summary,
-            Err(err) => {
-                tracing::warn!(%err, "library scan failed");
-                errors.push(err.to_string());
-                return;
-            }
-        };
-        for (folder, error) in &summary.folder_errors {
-            tracing::warn!(%folder, %error, "folder scan failed");
-            errors.push(folder_error(folder, error));
+        )
+    };
+    let summary = match result {
+        Ok(summary) => summary,
+        Err(err) => {
+            tracing::warn!(%err, "library scan failed");
+            errors.push(err.to_string());
+            return;
         }
-        add_summary(total, &summary);
-        if !summary.relinked_games.is_empty() {
-            // Session lock held for the whole move: Play cannot start a game mid-move.
-            let session = lock(&state.session);
-            migrate_relinked_game_files(
-                &state.paths.data_root,
-                &state.db(),
-                &summary.relinked_games,
-                session.as_ref().map(|s| s.game_id),
-            );
-        }
+    };
+    for (folder, error) in &summary.folder_errors {
+        tracing::warn!(%folder, %error, "folder scan failed");
+        errors.push(folder_error(folder, error));
+    }
+    add_summary(total, &summary);
+    if !summary.relinked_games.is_empty() {
+        // Session lock held for the whole move: Play cannot start a game mid-move.
+        let session = lock(&state.session);
+        migrate_relinked_game_files(
+            &state.paths.data_root,
+            &state.db(),
+            &summary.relinked_games,
+            session.as_ref().map(|s| s.game_id),
+        );
     }
 }
 
 /// "E:\ROMs: library folder not found…" — the folder is named even when the error is not.
-#[cfg(any(not(mobile), test))]
 fn folder_error(folder: &str, error: &str) -> String {
     if error.contains(folder) {
         error.to_string()
@@ -187,7 +179,6 @@ fn folder_error(folder: &str, error: &str) -> String {
     }
 }
 
-#[cfg(any(not(mobile), test))]
 fn add_summary(total: &mut ScanFinishedPayload, summary: &ScanSummary) {
     total.added += summary.added;
     total.updated += summary.updated;

@@ -23,5 +23,8 @@ final class NostyraPlugin: Plugin {
 }
 
 @_cdecl("init_plugin_nostyra")
-public func initPlugin() -> Plugin { NostyraPlugin() }
+public func initPlugin() -> Plugin {
+    _ = RomFileStaging.cache
+    return NostyraPlugin()
+}
 #endif

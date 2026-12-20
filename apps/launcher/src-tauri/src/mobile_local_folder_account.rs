@@ -154,6 +154,10 @@ mod mobile {
             if saves::recover_switch(&state.paths.data_root).is_err() {
                 return;
             }
+            #[cfg(target_os = "ios")]
+            if crate::ios_drive_auth::recover_tokens(app, &state.paths.data_root).is_err() {
+                tracing::warn!(target: "cloud_sync", "Drive Keychain cleanup deferred until next launch");
+            }
             if let Ok(uris) = tree::persisted(app) {
                 for uri in uris {
                     release_if_unused(app, &state, Some(uri));
@@ -245,18 +249,21 @@ mod mobile {
             state.cloud.stop_running();
             let old = saves::selected(&state.paths.data_root).ok().flatten();
             let pending = saves::pending();
+            #[cfg(target_os = "ios")]
+            if let Some(binding) = pending.as_ref().filter(|b| b.provider == CloudProviderId::GoogleDrive) {
+                if let Err(error) = crate::ios_drive_auth::clear_token_if_unused(
+                    &app,
+                    &state.paths.data_root,
+                    &binding.id,
+                ) {
+                    release_if_unused(&app, &state, Some(uri));
+                    return Err(CommandError::new("storage", error.to_string()));
+                }
+            }
             saves::clear_pending();
             let pending_uri = pending.as_ref().and_then(|b| b.uri.clone());
             if pending_uri.as_deref() != Some(uri.as_str()) {
                 release_if_unused(&app, &state, pending_uri);
-            }
-            #[cfg(target_os = "ios")]
-            if let Some(binding) = pending.filter(|b| b.provider == CloudProviderId::GoogleDrive) {
-                crate::ios_drive_auth::clear_token_if_unused(
-                    &app,
-                    &state.paths.data_root,
-                    &binding.id,
-                );
             }
             let result = if state.cloud.wait_for_no_job(Duration::from_secs(15)) {
                 choose(&app, &state, &uri)
@@ -272,12 +279,8 @@ mod mobile {
             result?;
             release_if_unused(&app, &state, old.as_ref().and_then(|b| b.uri.clone()));
             #[cfg(target_os = "ios")]
-            if let Some(binding) = old.filter(|b| b.provider == CloudProviderId::GoogleDrive) {
-                crate::ios_drive_auth::clear_token_if_unused(
-                    &app,
-                    &state.paths.data_root,
-                    &binding.id,
-                );
+            if crate::ios_drive_auth::recover_tokens(&app, &state.paths.data_root).is_err() {
+                tracing::warn!(target: "cloud_sync", "Drive Keychain cleanup deferred until next launch");
             }
             *lock(&state.cloud.account) = None;
             *state.cloud.status() = CloudStatus::default();

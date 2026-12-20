@@ -10,6 +10,8 @@ export interface CloudStatus {
   provider: CloudProviderId;
   /** The provider is built into this version (Google Drive / OneDrive / Dropbox come later). */
   providerAvailable: boolean;
+  /** Present on iOS builds. */
+  googleDriveAvailable?: boolean;
   accountLabel: string | null;
   /** `provider != off && !needsSignIn` (a reachable Local folder counts as signed in). */
   signedIn: boolean;

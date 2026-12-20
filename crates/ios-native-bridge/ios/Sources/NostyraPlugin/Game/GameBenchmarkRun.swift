@@ -5,7 +5,7 @@ import NostyraFFI
 import UIKit
 
 /// Records a timed gameplay benchmark (default 10 minutes) and writes a JSON report
-/// into `Documents/ps1-bench-<title>-<timestamp>.json`.
+/// into `Documents/ps1-bench-<benchmark-id>-<timestamp>.json`.
 /// Always compiled into `NostyraPlugin`, but only surfaced in the UI when
 /// `nostyra_game_bench_available()` returns `true` (built with cargo feature `ios-bench`).
 final class GameBenchmarkRun {
@@ -16,7 +16,7 @@ final class GameBenchmarkRun {
         let iosVersion: String
         let core: String
         let system: String
-        let romStem: String
+        let benchmarkId: String
         let startedAt: String
         let finishedAt: String
         let targetDurationS: Double
@@ -41,7 +41,7 @@ final class GameBenchmarkRun {
             case iosVersion = "ios_version"
             case core
             case system
-            case romStem = "rom_stem"
+            case benchmarkId = "benchmark_id"
             case startedAt = "started_at"
             case finishedAt = "finished_at"
             case targetDurationS = "target_duration_s"
@@ -76,7 +76,7 @@ final class GameBenchmarkRun {
     private let initialAudioUnderruns: Int
     private let core: String
     private let system: String
-    private let romStem: String
+    private let benchmarkId: String
     private let fps: Double
 
     init(
@@ -92,10 +92,9 @@ final class GameBenchmarkRun {
         self.initialAudioUnderruns = initialAudioUnderruns
         self.core = args.core
         self.system = args.systemLabel
-        let rawStem = URL(fileURLWithPath: args.rom)
-            .deletingPathExtension()
-            .lastPathComponent
-        self.romStem = Self.sanitizeFilenameComponent(rawStem)
+        // All staged ROMs share the same basename. Rust supplies the disc serial
+        // or a stable local library alias for games without one.
+        self.benchmarkId = Self.sanitizeFilenameComponent(args.benchmarkId ?? "game")
         self.fps = fps
     }
 
@@ -154,7 +153,7 @@ final class GameBenchmarkRun {
             iosVersion: UIDevice.current.systemVersion,
             core: core,
             system: system,
-            romStem: romStem,
+            benchmarkId: benchmarkId,
             startedAt: iso.string(from: startedAtDate),
             finishedAt: iso.string(from: finishedAtDate),
             targetDurationS: durationSeconds,
@@ -176,7 +175,7 @@ final class GameBenchmarkRun {
         )
 
         let timestamp = Self.fileTimestamp(finishedAtDate)
-        let fileName = "ps1-bench-\(romStem)-\(timestamp).json"
+        let fileName = "ps1-bench-\(benchmarkId)-\(timestamp).json"
         let outputURL = documentsDirectory.appendingPathComponent(fileName)
 
         let encoder = JSONEncoder()

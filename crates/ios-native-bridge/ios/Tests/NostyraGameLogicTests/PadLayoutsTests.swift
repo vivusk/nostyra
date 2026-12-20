@@ -32,6 +32,19 @@ final class PadLayoutsTests: XCTestCase {
         }
     }
 
+    func testPlayStationTriggersAreBuiltAndPlacedInBothOrientations() {
+        let ps1 = padProfile(core: "pcsx-rearmed", systemLabel: nil)
+        let snes = padProfile(core: "snes9x", systemLabel: nil)
+        for trigger in [PadControl.l2, .r2] {
+            XCTAssertTrue(ps1.controls.contains(trigger))
+            XCTAssertNotNil(trigger.bit)
+            XCTAssertFalse(snes.controls.contains(trigger))
+            for portrait in [false, true] {
+                XCTAssertTrue(padLayout(kind: ps1.kind, portrait: portrait).contains { $0.control == trigger })
+            }
+        }
+    }
+
     func testPadProfileMapsCoreIdsAndPaths() {
         let snes = padProfile(core: "snes9x", systemLabel: "SNES")
         XCTAssertEqual(snes.kind, .snes)
