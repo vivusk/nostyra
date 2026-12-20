@@ -131,8 +131,8 @@ check (Check now still asks when clicked), or set `NOSTYRA_OFFLINE=1` to stop ev
 Cloud saves have no Nostyra server. With **Google Drive** (only while signed in) the browser signs in at
 `accounts.google.com` (on iOS, via `ASWebAuthenticationSession` with PKCE), then Nostyra uses `oauth2.googleapis.com` and `www.googleapis.com` to move the save files and
 file lists of your games and reads your account name / email once to show who is signed in; on desktop the sign-in is kept in
-`<data folder>/cloud/refresh-token.bin` (encrypted with Windows DPAPI on Windows); on iOS the refresh token is stored in the device Keychain (`AfterFirstUnlockThisDeviceOnly`, excluded from iCloud Keychain sync and device backups) with no token file in the app container; **Sign out** revokes it
-and deletes the stored token. A **Local folder** contacts no server: Nostyra copies files between `<data folder>` and the
+`<data folder>/cloud/refresh-token.bin` (encrypted with Windows DPAPI on Windows); on iOS the refresh token is stored in the device Keychain (`AfterFirstUnlockThisDeviceOnly`, excluded from iCloud Keychain sync and device backups) with no token file in the app container; **Sign out** deletes the stored token from this device.
+To disconnect all devices, remove Nostyra's access in Google Account → Security → Third-party apps & services. A **Local folder** contacts no server: Nostyra copies files between `<data folder>` and the
 folder you chose (via a security-scoped bookmark on iOS, e.g. iCloud Drive or On My iPhone), and your own sync app moves them. `<data folder>/cloud/` holds the sync state (last-synced file lists,
 backups, a random device id and your device name, which your other devices show in the conflict dialog).
 

@@ -99,6 +99,25 @@ mod mobile {
             .map_err(|_| CloudError::Other("Cannot open sync cache.".into()))
     }
     const LOST: &str = "Nostyra can no longer access the sync folder. Choose it again.";
+    fn check_tree(
+        app: &AppHandle,
+        uri: &str,
+        _selected: Option<&saves::OwnerBinding>,
+    ) -> Result<crate::mobile_sync_tree_replies::Grant, CloudError> {
+        #[cfg(target_os = "ios")]
+        {
+            let identity = _selected
+                .filter(|binding| {
+                    binding.provider == CloudProviderId::LocalFolder
+                        && binding.uri.as_deref() == Some(uri)
+                })
+                .map(|binding| binding.id.as_str());
+            tree::check(app, uri, identity)
+        }
+        #[cfg(target_os = "android")]
+        tree::check(app, uri)
+    }
+
     pub fn account(root: &Path, cloud: &CloudSyncState, uri: &str, refresh: bool) -> AccountState {
         let Some(app) = APP.get() else {
             return AccountState::NeedsSignIn(LOST);
@@ -123,7 +142,9 @@ mod mobile {
                 AccountState::NeedsSignIn("Finish switching accounts before syncing."),
             );
         }
-        if refresh && !matches!(tree::check(app,uri),Ok(g) if g.granted && g.identity==binding.id) {
+        if refresh
+            && !matches!(check_tree(app, uri, Some(&binding)), Ok(g) if g.granted && g.identity == binding.id)
+        {
             return forget(cloud, AccountState::NeedsSignIn(LOST));
         }
         cached_folder(cloud, &binding.id, uri, || {
@@ -205,20 +226,25 @@ mod mobile {
             return crate::ios_drive_auth::confirm_change(app, state);
         };
         let uri = binding.uri.ok_or(CloudError::AuthExpired)?;
-        if !matches!(tree::check(app,&uri),Ok(g) if g.granted && g.identity==binding.id) {
+        if !matches!(check_tree(app, &uri, None), Ok(g) if g.granted && g.identity == binding.id) {
             return Err(CloudError::Other(LOST.into()));
         }
         saves::confirm_switch(&state.paths.data_root, &state.db())?;
         Ok(())
     }
-    fn choose(app: &AppHandle, state: &AppState, uri: &str) -> CommandResult<()> {
+    fn choose(
+        app: &AppHandle,
+        state: &AppState,
+        uri: &str,
+        selected: Option<&saves::OwnerBinding>,
+    ) -> CommandResult<()> {
         if lock(&state.session).is_some() {
             return Err(CommandError::new(
                 "busy",
                 "Close the game before switching accounts.",
             ));
         }
-        let grant = tree::check(app, uri)
+        let grant = check_tree(app, uri, selected)
             .ok()
             .filter(|g| g.granted)
             .ok_or_else(|| CommandError::invalid(LOST))?;
@@ -285,7 +311,7 @@ mod mobile {
                 release_if_unused(&app, &state, pending_uri);
             }
             let result = if state.cloud.wait_for_no_job(Duration::from_secs(15)) {
-                choose(&app, &state, &uri)
+                choose(&app, &state, &uri, old.as_ref())
             } else {
                 Err(CommandError::new(
                     "busy",

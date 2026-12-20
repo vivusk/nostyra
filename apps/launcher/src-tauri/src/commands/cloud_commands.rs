@@ -106,8 +106,8 @@ pub async fn cloud_status(app: AppHandle) -> CommandResult<CloudStatusView> {
 }
 
 /// Chooses the Local folder provider over `path` (must exist, be writable and lie
-/// outside the data folder). A stored OAuth sign-in is revoked + deleted first: it
-/// would otherwise stay valid on disk with nothing using it.
+/// outside the data folder). Deletes any stored OAuth sign-in on this device
+/// so unused credentials do not stay on disk.
 #[tauri::command]
 pub async fn cloud_set_local_folder(
     app: AppHandle,

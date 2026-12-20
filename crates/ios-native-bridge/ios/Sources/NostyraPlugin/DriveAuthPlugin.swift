@@ -61,28 +61,30 @@ extension NostyraPlugin: ASWebAuthenticationPresentationContextProviding {
                 invoke.reject("Sign-in is already in progress.")
                 return
             }
+            var finished = false
             let session = ASWebAuthenticationSession(
                 url: authURL,
                 callbackURLScheme: args.callbackScheme
             ) { [weak self] callbackURL, error in
                 DispatchQueue.main.async {
+                    guard !finished else { return }
+                    finished = true
                     self?.activeAuthSession = nil
+                    if let callbackURL = callbackURL {
+                        invoke.resolve(WebAuthReply(callbackUrl: callbackURL.absoluteString, cancelled: false))
+                    } else if let authError = error as? ASWebAuthenticationSessionError,
+                              authError.code == .canceledLogin {
+                        invoke.resolve(WebAuthReply(callbackUrl: nil, cancelled: true))
+                    } else {
+                        invoke.reject("Google sign-in failed.")
+                    }
                 }
-                if let callbackURL = callbackURL {
-                    invoke.resolve(WebAuthReply(callbackUrl: callbackURL.absoluteString, cancelled: false))
-                    return
-                }
-                if let authError = error as? ASWebAuthenticationSessionError,
-                   authError.code == .canceledLogin {
-                    invoke.resolve(WebAuthReply(callbackUrl: nil, cancelled: true))
-                    return
-                }
-                invoke.reject("Google sign-in failed.")
             }
             session.prefersEphemeralWebBrowserSession = false
             session.presentationContextProvider = self
             self.activeAuthSession = session
-            if !session.start() {
+            if !session.start() && !finished {
+                finished = true
                 self.activeAuthSession = nil
                 invoke.reject("Cannot start sign-in session.")
             }

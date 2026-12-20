@@ -24,6 +24,7 @@ pub(crate) const IOS_FFI_EXPORTS: &[(&str, bool)] = &[
     ("nostyra_game_sticks", false),
     ("nostyra_game_bench_available", false),
     ("nostyra_game_frame_timing", false),
+    ("nostyra_app_will_enter_foreground", false),
     ("nostyra_background_work_expired", false),
     ("nostyra_game_take_core_messages", true),
     ("nostyra_game_system_ram", true),

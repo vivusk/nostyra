@@ -165,6 +165,7 @@ targets:
       - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/RaCacheCipher.swift
       - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/DriveTokenKeychain.swift
       - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/SyncBookmarkStore.swift
+      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/SyncFolderIdentity.swift
       - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/SyncTreeIo.swift
       - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/Game/GameAudioRingBuffer.swift
       - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraGameLogic

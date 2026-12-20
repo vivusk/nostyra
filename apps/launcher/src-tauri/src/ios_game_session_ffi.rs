@@ -214,3 +214,8 @@ export!(nostyra_background_work_expired(task_id: u64) -> (), {
     crate::ios_sync_tree::background_work_expired(task_id);
     Ok(())
 });
+
+export!(nostyra_app_will_enter_foreground() -> (), {
+    crate::cloud_app_host::on_app_foreground();
+    Ok(())
+});

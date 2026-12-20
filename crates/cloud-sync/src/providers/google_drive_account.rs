@@ -37,9 +37,8 @@ pub fn google_drive_endpoints(credentials: ClientCredentials) -> OAuthEndpoints 
         ],
         client_id: credentials.client_id,
         client_secret: credentials.client_secret,
-        revoke: TokenRevoke::FormToken {
-            url: "https://oauth2.googleapis.com/revoke".into(),
-        },
+        // Google's grant belongs to the project, so revocation disconnects all devices.
+        revoke: TokenRevoke::Unsupported,
     }
 }
 
@@ -136,6 +135,15 @@ mod tests {
     use super::*;
     use crate::{fake_http_transport::FakeHttpTransport, SecretString};
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn google_endpoints_disable_project_wide_revocation() {
+        let endpoints = google_drive_endpoints(ClientCredentials {
+            client_id: "test".into(),
+            client_secret: None,
+        });
+        assert!(matches!(endpoints.revoke, TokenRevoke::Unsupported));
+    }
 
     #[test]
     fn permission_id_must_match_before_drive_access() {

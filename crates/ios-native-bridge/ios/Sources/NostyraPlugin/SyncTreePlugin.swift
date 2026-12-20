@@ -13,6 +13,7 @@ private struct SyncTreeArgs: Decodable {
     let keepRead: Bool?
     let limit: UInt64?
     let timeoutMs: UInt64?
+    let selectedIdentity: String?
 }
 
 private struct SyncChoiceReply: Encodable {
@@ -115,7 +116,7 @@ extension NostyraPlugin {
                     invoke.resolve(SyncErrorReply(error: SyncTreeError.denied.rawValue))
                     return
                 }
-                let grant = self.syncFolders.check(uri)
+                let grant = self.syncFolders.check(uri, selectedIdentity: args.selectedIdentity)
                 invoke.resolve(SyncGrantReply(
                     identity: grant.identity,
                     label: grant.label,

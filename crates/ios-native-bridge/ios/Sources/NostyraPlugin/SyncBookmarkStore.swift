@@ -18,6 +18,10 @@ struct SyncBookmarkStore {
         directory.appendingPathComponent(id.uuidString + ".bookmark")
     }
 
+    private func identityFile(_ id: UUID) -> URL {
+        directory.appendingPathComponent(id.uuidString + ".identity")
+    }
+
     func save(_ root: URL) throws -> String {
         let scoped = root.startAccessingSecurityScopedResource()
         defer { if scoped { root.stopAccessingSecurityScopedResource() } }
@@ -54,19 +58,21 @@ struct SyncBookmarkStore {
 
     func remove(_ uri: String) throws {
         let id = try parseId(uri)
-        let file = bookmarkFile(id)
-        if FileManager.default.fileExists(atPath: file.path) {
-            try FileManager.default.removeItem(at: file)
+        for file in [bookmarkFile(id), identityFile(id)] {
+            if FileManager.default.fileExists(atPath: file.path) {
+                try FileManager.default.removeItem(at: file)
+            }
         }
     }
 
-    func check(_ uri: String) -> (identity: String, label: String, granted: Bool) {
+    func check(_ uri: String, selectedIdentity: String? = nil) -> (identity: String, label: String, granted: Bool) {
         guard let id = try? parseId(uri) else {
             return (identity: "", label: "", granted: false)
         }
         let file = bookmarkFile(id)
+        let sidecar = identityFile(id)
         guard let (root, stale) = try? resolve(file) else {
-            return (identity: id.uuidString, label: "", granted: false)
+            return (identity: SyncFolderIdentity.cachedIdentity(at: sidecar) ?? "", label: "", granted: false)
         }
         let scoped = root.startAccessingSecurityScopedResource()
         defer { if scoped { root.stopAccessingSecurityScopedResource() } }
@@ -76,10 +82,14 @@ struct SyncBookmarkStore {
                 try? refreshed.write(to: file, options: .atomic)
             }
         }
+        let identity = isDir ? try? SyncFolderIdentity.resolve(
+            root: root, bookmarkId: id, sidecar: sidecar, deadline: Date().addingTimeInterval(5),
+            selectedIdentity: selectedIdentity
+        ) : nil
         return (
-            identity: id.uuidString,
+            identity: identity ?? SyncFolderIdentity.cachedIdentity(at: sidecar) ?? "",
             label: root.lastPathComponent,
-            granted: isDir
+            granted: identity != nil
         )
     }
 

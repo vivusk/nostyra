@@ -47,7 +47,7 @@ through Google Drive or Local folder. Per-game settings and files over 256 MiB d
 (**This PC** / **Cloud** / **Play without syncing**); the other copy goes to `<data folder>/cloud/backups/` (last 5 per
 game). Builds from source get Google Drive only
 when `NOSTYRA_GOOGLE_CLIENT_ID` / `NOSTYRA_GOOGLE_CLIENT_SECRET` (desktop) or `NOSTYRA_GOOGLE_IOS_CLIENT_ID` (iOS) are set at build
-time.
+time. **Sign out** removes the sign-in on this device. To disconnect all devices, remove Nostyra's access in Google Account → Security → Third-party apps & services.
 
 **Share saves with Android or iOS through a folder**
 

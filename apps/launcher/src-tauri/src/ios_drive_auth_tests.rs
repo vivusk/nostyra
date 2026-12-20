@@ -129,18 +129,9 @@ fn exchange_and_refresh_send_no_client_secret() {
     .unwrap_err();
     assert_eq!(err, CloudError::AuthExpired);
 
-    // Revoke sends token without client_secret.
-    transport.push_json(200, "{}");
-    revoke_ios_token(
-        &transport,
-        test_creds(),
-        grant.refresh_token.as_ref().unwrap(),
-    )
-    .unwrap();
-
     let requests = transport.requests();
-    assert_eq!(requests.len(), 4);
-    for req in &requests[..3] {
+    assert_eq!(requests.len(), 3);
+    for req in &requests {
         let body = String::from_utf8_lossy(&req.body);
         assert!(
             !body.contains("client_secret"),
@@ -148,7 +139,4 @@ fn exchange_and_refresh_send_no_client_secret() {
         );
         assert!(body.contains("client_id=1234567890-abcdef.apps.googleusercontent.com"));
     }
-    let revoke_body = String::from_utf8_lossy(&requests[3].body);
-    assert!(revoke_body.contains("token=ref-1"));
-    assert!(!revoke_body.contains("client_secret"));
 }

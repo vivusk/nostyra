@@ -62,6 +62,7 @@
 		9D36367673098E3E99C8B59D /* libapp.a in Frameworks */ = {isa = PBXBuildFile; fileRef = E7EEC8E5FDAF58238FCD36B5 /* libapp.a */; };
 		9D760F1F67E429093788D108 /* nostyra-test.nes in Resources */ = {isa = PBXBuildFile; fileRef = 635C1F79D8419EDA356A8BB9 /* nostyra-test.nes */; };
 		9D8E2F5212DEB12746DA0AC4 /* BundledCoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2FD054D37FD75534DF4F685 /* BundledCoreTests.swift */; };
+		9DD09CC7D1D32B990A5D383F /* SyncFolderIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E2CD87A47ED250B092375B0 /* SyncFolderIdentity.swift */; };
 		9F21B14F566C02BC098C03F3 /* nostyra-test.sfc in Resources */ = {isa = PBXBuildFile; fileRef = A795019C1739886B858B21CF /* nostyra-test.sfc */; };
 		A4BF6ABE9B4EFF2D7E906792 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 17778216C7163CDFA586B68B /* Metal.framework */; };
 		AD97A81851663578CA9D6327 /* stella_libretro.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = C9C75281C07B38A0D0BB1FB4 /* stella_libretro.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
@@ -204,6 +205,7 @@
 		49FA2CA0866B97EBFB519842 /* GameSpeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameSpeed.swift; sourceTree = "<group>"; };
 		4CC098A9FDF391971928FD7A /* nostyra-test.gb */ = {isa = PBXFileReference; path = "nostyra-test.gb"; sourceTree = "<group>"; };
 		4E0EACEEC1BCF9AACBD175A2 /* gearsystem-sms.srm */ = {isa = PBXFileReference; path = "gearsystem-sms.srm"; sourceTree = "<group>"; };
+		4E2CD87A47ED250B092375B0 /* SyncFolderIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncFolderIdentity.swift; sourceTree = "<group>"; };
 		4FA48F426877F150A28016FB /* missing_game_removal_commands.rs */ = {isa = PBXFileReference; path = missing_game_removal_commands.rs; sourceTree = "<group>"; };
 		5068142D2D7E20993D3D02C0 /* RaKeychainStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RaKeychainStoreTests.swift; sourceTree = "<group>"; };
 		50AF898011EF2E45136C3CA6 /* main.rs */ = {isa = PBXFileReference; path = main.rs; sourceTree = "<group>"; };
@@ -242,6 +244,7 @@
 		6E8D5A443A1AFAC2D072E5FC /* scan_commands.rs */ = {isa = PBXFileReference; path = scan_commands.rs; sourceTree = "<group>"; };
 		6EA72EE218BEDE6F45B6A9B2 /* gamepad_capture_thread.rs */ = {isa = PBXFileReference; path = gamepad_capture_thread.rs; sourceTree = "<group>"; };
 		6F51762B60A987CBBD25BEFB /* artwork_commands.rs */ = {isa = PBXFileReference; path = artwork_commands.rs; sourceTree = "<group>"; };
+		6FAD09CDB8CB79D572267E3F /* mobile_launch_phase.rs */ = {isa = PBXFileReference; path = mobile_launch_phase.rs; sourceTree = "<group>"; };
 		732431FAC5FD06D7C0F79D00 /* nostyra-test.sms */ = {isa = PBXFileReference; path = "nostyra-test.sms"; sourceTree = "<group>"; };
 		739B54CBECECC131FB444BFB /* nostyra-test.a78 */ = {isa = PBXFileReference; path = "nostyra-test.a78"; sourceTree = "<group>"; };
 		751A1F942671C4600416E2D4 /* android_game_session_jni.rs */ = {isa = PBXFileReference; path = android_game_session_jni.rs; sourceTree = "<group>"; };
@@ -599,6 +602,7 @@
 				F567F8824450C5FC839793DE /* mobile_frame_timing.rs */,
 				DB49E5F297B59856C15CC663 /* mobile_game_launch.rs */,
 				6BC81A4C6377E6D39D6F6783 /* mobile_game_session.rs */,
+				6FAD09CDB8CB79D572267E3F /* mobile_launch_phase.rs */,
 				C6979E4C197483E859C09EF4 /* mobile_library_scan_core.rs */,
 				89EAA196EA288CC90AB687AD /* mobile_library_scan.rs */,
 				66B5F7BFC96BA98058980DAE /* mobile_local_folder_account.rs */,
@@ -698,6 +702,7 @@
 				A91F68F44CF5747A9E7EBEE0 /* RomDocumentListing.swift */,
 				7819462DE3267DAD7EEDF11E /* RomFileStaging.swift */,
 				6133978E394FB58C6B7E3922 /* SyncBookmarkStore.swift */,
+				4E2CD87A47ED250B092375B0 /* SyncFolderIdentity.swift */,
 				9F30B38381D64843E6B74C2A /* SyncTreeIo.swift */,
 			);
 			name = NostyraPlugin;
@@ -1054,6 +1059,7 @@
 				58B4611795D56E10FCD8E482 /* SharedCoreStateTests.swift in Sources */,
 				54CF2AD17E5BA0BDDDDA7633 /* SyncBookmarkStore.swift in Sources */,
 				17037AC3210424663E059A6A /* SyncBookmarkStoreTests.swift in Sources */,
+				9DD09CC7D1D32B990A5D383F /* SyncFolderIdentity.swift in Sources */,
 				CD9017BE3DDA84B38366E501 /* SyncTreeIo.swift in Sources */,
 				81E94E7DF23B7DACBFAB1DBF /* SyncTreeIoTests.swift in Sources */,
 			);

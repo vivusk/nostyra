@@ -297,8 +297,31 @@ fn spawn_startup_cloud_sync(app: &AppHandle, data_root: &Path) {
     }
 }
 
+#[cfg(target_os = "ios")]
+static FOREGROUND_APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
+
+/// Retry unfinished saves under the same rules as the cold-start pass.
+#[cfg(target_os = "ios")]
+pub fn on_app_foreground() {
+    let Some(app) = FOREGROUND_APP.get() else {
+        return;
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        if state.cloud.account_changing.load(Ordering::SeqCst)
+            || !state.cloud.wait_for_no_job(std::time::Duration::ZERO)
+        {
+            return;
+        }
+        crate::mobile_local_folder_account::recover_grants(app);
+        spawn_startup_cloud_sync(app, &state.paths.data_root);
+    });
+}
+
 /// `lib.rs` setup hook: startup pass + close-wait on the main window.
 pub fn setup(app: &AppHandle) {
+    #[cfg(target_os = "ios")]
+    let _ = FOREGROUND_APP.set(app.clone());
     let data_root = app.state::<AppState>().paths.data_root.clone();
     #[cfg(mobile)]
     {

@@ -261,9 +261,8 @@ pub async fn cloud_cancel_sign_in(app: AppHandle) -> CommandResult<()> {
     .await
 }
 
-/// Turns cloud saves off for this PC: any stored OAuth account is deleted, whichever
-/// provider is picked (Google: the refresh token is revoked first, best effort), the Local folder path is kept for an
-/// easy re-pick. Saves stay on this PC and in the cloud; base manifests stay too, so
+/// Turns cloud saves off for this device and deletes local OAuth credentials. The
+/// Google grant stays active on other devices. Saves and base manifests stay, so
 /// signing in to the same account again resumes without conflicts.
 #[tauri::command]
 pub async fn cloud_sign_out(app: AppHandle) -> CommandResult<CloudStatusView> {
@@ -296,14 +295,6 @@ pub async fn cloud_sign_out(app: AppHandle) -> CommandResult<CloudStatusView> {
             let pending = crate::mobile_save_owner::pending();
             #[cfg(target_os = "ios")]
             {
-                if let Some(binding) = old.as_ref().filter(|b| b.provider == CloudProviderId::GoogleDrive) {
-                    crate::ios_drive_auth::revoke_account(&app, &binding.id);
-                }
-                if let Some(binding) =
-                    pending.as_ref().filter(|b| b.provider == CloudProviderId::GoogleDrive)
-                {
-                    crate::ios_drive_auth::revoke_account(&app, &binding.id);
-                }
                 crate::ios_drive_auth::clear_all_tokens(&app)
                     .map_err(|e| CommandError::new("storage", e.to_string()))?;
             }

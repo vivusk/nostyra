@@ -31,7 +31,7 @@ struct RomDocumentListing: Encodable {
                     errorHandler: { _, _ in failed = true; return false }
                 ) else { throw RomFolderError.unavailable }
                 for case let file as URL in entries {
-                    let values = try file.resourceValues(forKeys: keys)
+                    guard let values = try? file.resourceValues(forKeys: keys) else { continue }
                     guard values.isSymbolicLink != true else { entries.skipDescendants(); continue }
                     guard values.isRegularFile == true else { continue }
                     var name = file.lastPathComponent

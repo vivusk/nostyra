@@ -4,8 +4,8 @@
 
 use cloud_sync::{
     exchange_code, providers::google_drive_account::google_drive_endpoints, random_state,
-    refresh_access_token, revoke, ClientCredentials, CloudError, HttpTransport, OAuthEndpoints,
-    PkcePair, RequestBudget, SecretString, TokenGrant,
+    refresh_access_token, ClientCredentials, CloudError, HttpTransport, OAuthEndpoints, PkcePair,
+    RequestBudget, SecretString, TokenGrant,
 };
 
 const GOOGLE_CLIENT_SUFFIX: &str = ".apps.googleusercontent.com";
@@ -192,16 +192,6 @@ pub fn refresh_ios_token(
     refresh_access_token(transport, &endpoints, refresh_token, budget)
 }
 
-/// Best-effort revocation of an iOS refresh token.
-pub fn revoke_ios_token(
-    transport: &dyn HttpTransport,
-    credentials: ClientCredentials,
-    refresh_token: &SecretString,
-) -> Result<(), CloudError> {
-    let endpoints = ios_endpoints(credentials);
-    revoke(transport, &endpoints, refresh_token)
-}
-
 #[cfg(target_os = "ios")]
 pub use ios::*;
 
@@ -289,6 +279,7 @@ mod ios {
     // Synchronize Keychain writes from a late, timed-out refresh with sign-out.
     static TOKEN_MUTATION: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+    // Revoking the Google grant would disconnect the other devices in this project.
     fn prune_tokens(app: &AppHandle, accounts: Vec<String>) -> Result<(), CloudError> {
         let _guard = crate::app_state::lock(&TOKEN_MUTATION);
         plugin(app)?
@@ -443,18 +434,6 @@ mod ios {
 
     pub fn clear_all_tokens(app: &AppHandle) -> Result<(), CloudError> {
         prune_tokens(app, vec![])
-    }
-
-    /// Remote revocation is best effort. Local deletion must succeed separately.
-    pub fn revoke_account(app: &AppHandle, account_id: &str) {
-        if let (Some(credentials), Ok(Some(refresh))) =
-            (ios_google_credentials(), load_drive_token(app, account_id))
-        {
-            let transport = crate::cloud_google_drive_account::cloud_http_transport();
-            if let Err(err) = revoke_ios_token(transport.as_ref(), credentials, &refresh) {
-                tracing::debug!(target: "cloud_sync", %err, "Google Drive token revoke failed");
-            }
-        }
     }
 
     /// Clears a Keychain token if it does not belong to the active selected account.

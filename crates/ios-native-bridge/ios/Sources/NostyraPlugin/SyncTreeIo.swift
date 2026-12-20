@@ -17,6 +17,7 @@ struct SyncTreeEntry: Encodable, Equatable {
 /// Uses `NSFileCoordinator` for iCloud Drive / File Provider safety, respects
 /// operation deadlines, and replaces target files atomically via `replaceItemAt`.
 enum SyncTreeIo {
+    private static let temporaryPrefix = ".nostyra-tmp-"
     private static let chunkSize = 65_536
     private static let defaultBundleId = "com.nostyra.launcher"
 
@@ -108,7 +109,13 @@ enum SyncTreeIo {
         }
     }
 
-    private static func withCoordinator<T>(
+    private static func cleanupDeadline(within deadline: Date) -> Date {
+        let now = Date()
+        // Leave the primary operation time for its own coordination even on short deadlines.
+        return now.addingTimeInterval(min(0.25, deadline.timeIntervalSince(now) / 4))
+    }
+
+    static func withCoordinator<T>(
         deadline: Date,
         _ work: (NSFileCoordinator) throws -> T
     ) throws -> T {
@@ -138,9 +145,9 @@ enum SyncTreeIo {
 
     static func list(root: URL, path: String, deadline: Date) throws -> [SyncTreeEntry] {
         let target = try resolvePath(path, under: root)
-        return try withCoordinator(deadline: deadline) { coordinator in
+        let (entries, temporaryFiles) = try withCoordinator(deadline: deadline) { coordinator in
             var coordError: NSError?
-            var result: Result<[SyncTreeEntry], Error>?
+            var result: Result<([SyncTreeEntry], [URL]), Error>?
             coordinator.coordinate(readingItemAt: target, options: [], error: &coordError) { url in
                 result = Result {
                     try checkDeadline(deadline)
@@ -157,9 +164,14 @@ enum SyncTreeIo {
                         options: []
                     )
                     var entries: [SyncTreeEntry] = []
+                    var temporaryFiles: [URL] = []
                     entries.reserveCapacity(children.count)
                     for child in children {
                         try checkDeadline(deadline)
+                        if child.lastPathComponent.hasPrefix(temporaryPrefix) {
+                            temporaryFiles.append(child)
+                            continue
+                        }
                         let values = try? child.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
                         if values?.isSymbolicLink == true {
                             continue
@@ -169,7 +181,7 @@ enum SyncTreeIo {
                             dir: values?.isDirectory == true
                         ))
                     }
-                    return entries
+                    return (entries, temporaryFiles)
                 }
             }
             if let coordError = coordError {
@@ -180,6 +192,8 @@ enum SyncTreeIo {
             }
             return try result.get()
         }
+        sweepStaleTemps(temporaryFiles, deadline: cleanupDeadline(within: deadline))
+        return entries
     }
 
     static func exportFile(
@@ -256,6 +270,7 @@ enum SyncTreeIo {
         guard target.resolvingSymlinksInPath().standardizedFileURL != rootStd else {
             throw SyncTreeError.denied
         }
+        sweepStaleTemps(in: target.deletingLastPathComponent(), deadline: cleanupDeadline(within: deadline))
         return try withCoordinator(deadline: deadline) { coordinator in
             var coordError: NSError?
             var result: Result<UInt64, Error>?
@@ -264,7 +279,7 @@ enum SyncTreeIo {
                     try checkDeadline(deadline)
                     let parent = url.deletingLastPathComponent()
                     try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
-                    let tempURL = parent.appendingPathComponent(".nostyra-tmp-\(UUID().uuidString)")
+                    let tempURL = parent.appendingPathComponent(temporaryPrefix + UUID().uuidString)
                     let reader = try FileHandle(forReadingFrom: source)
                     defer { try? reader.close() }
                     if !FileManager.default.createFile(atPath: tempURL.path, contents: nil) {
@@ -307,29 +322,71 @@ enum SyncTreeIo {
         }
     }
 
+    private static func sweepStaleTemps(in directory: URL, deadline: Date) {
+        let candidates: [URL] = (try? withCoordinator(deadline: deadline) { coordinator in
+            var children: [URL] = []
+            coordinator.coordinate(readingItemAt: directory, options: [], error: nil) { url in
+                guard Date() < deadline else { return }
+                children = (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)) ?? []
+            }
+            return children
+        }) ?? []
+        sweepStaleTemps(candidates, deadline: deadline)
+    }
+
+    private static func isStaleTemp(_ url: URL, before cutoff: Date) -> Bool {
+        guard url.lastPathComponent.hasPrefix(temporaryPrefix),
+              let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+              attrs[.type] as? FileAttributeType == .typeRegular,
+              let modified = attrs[.modificationDate] as? Date else { return false }
+        return modified < cutoff
+    }
+
+    private static func sweepStaleTemps(_ candidates: [URL], deadline: Date) {
+        let cutoff = Date().addingTimeInterval(-3600)
+        for candidate in candidates {
+            guard Date() < deadline else { return }
+            guard isStaleTemp(candidate, before: cutoff) else { continue }
+            try? coordinateDeletion(at: candidate, deadline: deadline) { url in
+                // The provider may have replaced or updated this file before coordination.
+                if isStaleTemp(url, before: cutoff) {
+                    try FileManager.default.removeItem(at: url)
+                }
+            }
+        }
+    }
+
     static func delete(root: URL, path: String, recursive: Bool, deadline: Date) throws {
         let target = try resolvePath(path, under: root)
         let rootStd = root.resolvingSymlinksInPath().standardizedFileURL
         guard target.resolvingSymlinksInPath().standardizedFileURL != rootStd else {
             throw SyncTreeError.denied
         }
+        try coordinateDeletion(at: target, deadline: deadline) { url in
+            var isDir: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) else {
+                return
+            }
+            if isDir.boolValue && !recursive {
+                let contents = try FileManager.default.contentsOfDirectory(atPath: url.path)
+                if !contents.isEmpty {
+                    throw SyncTreeError.io
+                }
+            }
+            try FileManager.default.removeItem(at: url)
+        }
+    }
+
+    private static func coordinateDeletion(
+        at target: URL, deadline: Date, _ remove: (URL) throws -> Void
+    ) throws {
         try withCoordinator(deadline: deadline) { coordinator in
             var coordError: NSError?
             var result: Result<Void, Error>?
             coordinator.coordinate(writingItemAt: target, options: .forDeleting, error: &coordError) { url in
                 result = Result {
                     try checkDeadline(deadline)
-                    var isDir: ObjCBool = false
-                    guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) else {
-                        return
-                    }
-                    if isDir.boolValue && !recursive {
-                        let contents = try FileManager.default.contentsOfDirectory(atPath: url.path)
-                        if !contents.isEmpty {
-                            throw SyncTreeError.io
-                        }
-                    }
-                    try FileManager.default.removeItem(at: url)
+                    try remove(url)
                 }
             }
             if let coordError = coordError {

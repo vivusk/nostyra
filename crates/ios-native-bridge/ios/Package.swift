@@ -21,6 +21,7 @@ let package = Package(
             ],
             exclude: ["Game/GameShaders.metal"]
         ),
+        .testTarget(name: "NostyraPluginHostTests", dependencies: ["NostyraPlugin"]),
         .testTarget(
             name: "NostyraGameLogicTests",
             dependencies: ["NostyraGameLogic"]

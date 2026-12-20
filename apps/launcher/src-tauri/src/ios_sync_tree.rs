@@ -1,5 +1,6 @@
 //! iOS security-scoped bookmark adapter (`nostyra-sync://`) and background-task
-//! grace period for post-session save push. All synchronous plugin calls must run
+//! grace period for post-session save push. Folder identity comes from a marker
+//! in the selected directory and survives replacing a bookmark. Plugin calls run
 //! off the main thread.
 
 use crate::app_state::lock;
@@ -37,8 +38,16 @@ pub fn persisted(app: &AppHandle) -> Result<Vec<String>, CloudError> {
     Ok(call::<Trees>(app, "persistedSyncTrees", json!({}))?.uris)
 }
 
-pub fn check(app: &AppHandle, uri: &str) -> Result<Grant, CloudError> {
-    call(app, "checkSyncTree", json!({ "uri": uri }))
+pub fn check(
+    app: &AppHandle,
+    uri: &str,
+    selected_identity: Option<&str>,
+) -> Result<Grant, CloudError> {
+    call(
+        app,
+        "checkSyncTree",
+        json!({ "uri": uri, "selectedIdentity": selected_identity }),
+    )
 }
 
 pub fn release(app: &AppHandle, uri: &str, keep_read: bool) -> Result<(), CloudError> {

@@ -290,15 +290,21 @@ iOS keeps live saves in app-private storage (`Application Support`). Choose one 
   the same Cloud project), with bundle ID `com.nostyra.launcher`. No client secret is used on iOS.
   Sign-in runs through `ASWebAuthenticationSession` with PKCE (`com.googleusercontent.apps.<client-id-prefix>:/oauth2redirect`),
   and the refresh token is stored in the iOS Keychain (`com.nostyra.launcher.google-drive`,
-  `AfterFirstUnlockThisDeviceOnly`). Sign out revokes the token and removes it from Keychain.
+  `AfterFirstUnlockThisDeviceOnly`). Sign out removes the token from this device's Keychain.
+  To disconnect all devices, remove Nostyra's access in Google Account → Security → Third-party apps & services.
 - **Local folder:** opens the iOS Files picker and persists access with a security-scoped bookmark
-  (`nostyra-sync://<uuid>` under `Application Support/sync-bookmarks/`). Reads and writes use
-  `NSFileCoordinator` and atomic `replaceItemAt`. iCloud Drive and On My iPhone are recommended;
+  (`nostyra-sync://<uuid>` under `Application Support/sync-bookmarks/`). The
+  `nostyra-cloud/folder-id` marker keeps the save owner stable when you choose the same folder again.
+  If two pre-release installations already used the same folder, each keeps its active local owner
+  while the bookmark is retained. After disconnecting or losing its bookmark, the installation
+  that did not create the marker uses the marker's owner when it reconnects.
+  Reads and writes use `NSFileCoordinator` and atomic `replaceItemAt`. iCloud Drive and On My iPhone are recommended;
   third-party File Providers that do not fully support bookmarks or file coordination may fail with
   an access error.
 - **Post-session push:** exiting a game triggers an immediate foreground push wrapped in
   `UIApplication.beginBackgroundTask` as a grace period if you leave the app; if the grace period
-  expires, the push cancels cleanly and retries on the next app launch.
+  expires, the push cancels cleanly. With **Sync when Nostyra starts** enabled, the next startup or
+  return to the app runs a library sync pass if no game or sync job is active.
 
 #### iOS development build
 

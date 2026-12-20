@@ -24,7 +24,7 @@ final class SyncBookmarkStoreTests: XCTestCase {
         let grant = store.check(uriA)
         XCTAssertTrue(grant.granted)
         XCTAssertEqual(grant.label, "CloudA")
-        XCTAssertFalse(grant.identity.isEmpty)
+        XCTAssertEqual(grant.identity, String(uriA.dropFirst(SyncBookmarkStore.scheme.count)))
 
         try store.access(uriA) { url in
             XCTAssertEqual(url.lastPathComponent, "CloudA")
@@ -34,6 +34,11 @@ final class SyncBookmarkStoreTests: XCTestCase {
         XCTAssertEqual(store.list(), [uriB])
         XCTAssertFalse(store.check(uriA).granted)
         XCTAssertThrowsError(try store.access(uriA) { _ in true })
+
+        let replacement = try store.save(folderA)
+        XCTAssertNotEqual(replacement, uriA)
+        XCTAssertTrue(store.check(replacement).granted)
+        XCTAssertEqual(store.check(replacement).identity, grant.identity)
 
         // Removing a missing bookmark or rejecting invalid URIs.
         XCTAssertNoThrow(try store.remove(uriA))
