@@ -340,7 +340,7 @@ cargo build -p nostyra-launcher --target aarch64-apple-ios
 
    ```sh
    APPLE_DEVELOPMENT_TEAM=<10-char-team-id>
-   # Optional: Google Drive iOS OAuth client ID (public client, PKCE, no client secret)
+   # Google Drive iOS OAuth client ID (public client, PKCE, no client secret)
    NOSTYRA_GOOGLE_IOS_CLIENT_ID=<prefix>.apps.googleusercontent.com
    # Optional: App Store Connect API key for non-interactive signing
    # APPLE_API_KEY=<key-id>
@@ -360,25 +360,38 @@ cargo build -p nostyra-launcher --target aarch64-apple-ios
    bash scripts/build-ios-release.sh
    ```
 
-   The script unsets any inherited desktop `NOSTYRA_GOOGLE_CLIENT_ID` /
-   `NOSTYRA_GOOGLE_CLIENT_SECRET`, verifies pinned core checksums, builds the App Store IPA via
-   `tauri ios build --export-method app-store-connect`, verifies `codesign --verify --deep --strict`,
-   checks entitlements (no `get-task-allow`, no `dynamic-codesigning`), checks
-   `ITSAppUsesNonExemptEncryption = false` and `PrivacyInfo.xcprivacy`, confirms neither the
-   `ios-bench` sentinel nor any desktop OAuth secret (`GOCSPX-`) nor `nostyra-test*` ROMs are in
-   the bundle, checks the exact set of bundled core frameworks, and writes:
+   The script runs the entitlement tests and requires a positive build number, a clean Git tree,
+   and the iOS Drive client ID. Set `NOSTYRA_IOS_ALLOW_DIRTY=1` to deliberately build a dirty tree
+   or `NOSTYRA_IOS_ALLOW_NO_DRIVE=1` to build without Drive. The script warns when an override
+   takes effect and records both settings in the build info.
+
+   The script clears inherited desktop OAuth credentials, verifies pinned core checksums, and
+   deletes `apps/launcher/src-tauri/gen/apple/build/` before each build. It accepts the IPA and
+   archive only at their expected output paths. It checks the signature, team, version, build
+   number, bundle identifier, exact application entitlement identifier, and release entitlements.
+   It also checks export compliance, the privacy manifest, licence notices, pinned core
+   frameworks, and the configured iOS Drive client ID. Debug achievement symbols, the
+   `ios-bench` sentinel, desktop OAuth secrets, and test ROMs fail verification.
+   Run `bash scripts/test-ios-release-checks.sh` on macOS to exercise the metadata and
+   binary checks with unsigned fixtures.
+
+   The script publishes the verified IPA after its checksum, dSYMs, and build info are in place.
+   The verified output contains:
+
    - `dist/Nostyra-<version>-ios.ipa` + `.sha256`
    - `dist/Nostyra-<version>-ios-dSYMs.zip`
+   - `dist/Nostyra-<version>-ios.build-info.txt` with the version, build number, commit, branch,
+     dirty state, UTC timestamp, release overrides, and IPA SHA-256.
 4. **Upload by hand:**
-   - Open **Apple Transporter**, drag `dist/Nostyra-<version>-ios.ipa`, and click **Deliver**; or
-   - Open **Xcode → Window → Organizer** and distribute the archive under
-     `apps/launcher/src-tauri/gen/apple/build/nostyra-launcher_iOS.xcarchive`.
    - Optional pre-upload check with an App Store Connect API key:
 
      ```sh
      xcrun altool --validate-app --type ios -f dist/Nostyra-<version>-ios.ipa \
        --apiKey <KEY_ID> --apiIssuer <ISSUER_ID>
      ```
+   - Open **Apple Transporter**, drag the verified `dist/Nostyra-<version>-ios.ipa`, and click **Deliver**.
+     If using **Xcode → Window → Organizer**, distribute only the archive produced by this run at
+     `apps/launcher/src-tauri/gen/apple/build/nostyra-launcher_iOS.xcarchive`.
 
 **Export compliance:** `Info.plist` sets `ITSAppUsesNonExemptEncryption = false`. Nostyra only uses
 standard HTTPS (TLS) for optional user-initiated authentication/sync and local AES-GCM encryption to

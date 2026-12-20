@@ -18,6 +18,8 @@ state == "value" {
     if (!/^\t\t\[[[:alpha:]]+\]/) reject("missing typed value")
     if (key == "application-identifier") {
         if (!/^\t\t\[String\] .+/) reject("invalid application identifier")
+        if (expected_app_id != "" && $0 != "\t\t[String] " expected_app_id)
+            reject("application identifier does not match the release team and bundle")
         identified = 1
     }
     if (key ~ /(^|\.)get-task-allow$/ && $0 != "\t\t[Bool] false")
