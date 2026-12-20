@@ -69,6 +69,11 @@ export interface CoreSetupStatus {
   systems: string[];
 }
 
+export interface DesktopSetup {
+  dataChosen: boolean;
+  unavailable: LibraryFolder[];
+}
+
 export interface SetupState {
   hasFolders: boolean;
   android?: boolean;
@@ -80,8 +85,7 @@ export interface SetupState {
   artworkFetching: boolean;
   coreDownloading: boolean;
   activeGameId: number | null;
-  /** Web only: false until the first-run Data folder step is answered (the desktop
-   *  never sets it: its data root needs no choice up front). */
+  /** Web only. Desktop checks its data location and saved paths via desktopSetup. */
   dataFolderChosen?: boolean;
 }
 
@@ -116,6 +120,7 @@ export function errorMessage(error: unknown): string {
 }
 
 export const commands = {
+  desktopSetup: () => invoke<DesktopSetup>("desktop_setup"),
   getSetupState: () => invoke<SetupState>("get_setup_state"),
   listLibraryFolders: () => invoke<LibraryFolder[]>("list_library_folders"),
   addLibraryFolder: (path: string) => invoke<LibraryFolder>("add_library_folder", { path }),

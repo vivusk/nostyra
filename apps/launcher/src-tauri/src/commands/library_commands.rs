@@ -131,6 +131,36 @@ pub fn library_summary(state: State<'_, AppState>) -> CommandResult<LibrarySumma
     Ok(storage_db::library_summary(&state.db())?)
 }
 
+/// Check saved paths once on startup, outside the frequently refreshed setup state.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopSetup {
+    data_chosen: bool,
+    unavailable: Vec<LibraryFolder>,
+}
+
+#[tauri::command]
+pub async fn desktop_setup(state: State<'_, AppState>) -> CommandResult<DesktopSetup> {
+    let folders = storage_db::list_library_folders(&state.db())?;
+    let root = state.paths.data_root.clone();
+    super::blocking::run_blocking(move || {
+        let chosen = ipc_protocol::data_location_file()
+            .and_then(|file| ipc_protocol::read_data_location(&file));
+        Ok(check_setup(&root, chosen.as_deref(), folders))
+    })
+    .await
+}
+
+fn check_setup(root: &Path, chosen: Option<&Path>, folders: Vec<LibraryFolder>) -> DesktopSetup {
+    DesktopSetup {
+        data_chosen: !folders.is_empty() || chosen == Some(root),
+        unavailable: folders
+            .into_iter()
+            .filter(|f| std::fs::read_dir(&f.path).is_err())
+            .collect(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -144,5 +174,27 @@ mod tests {
         let cores = core_setup_statuses(empty.path());
         assert_eq!(cores.len(), system_catalog::CORES.len());
         assert!(cores.iter().all(|core| !core.installed));
+    }
+
+    #[test]
+    fn resume_setup_after_restart_and_only_reconnect_unavailable_paths() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        assert!(!check_setup(root, None, vec![]).data_chosen);
+        assert!(check_setup(root, Some(root), vec![]).data_chosen);
+        let folder = |id, path: &Path| LibraryFolder {
+            id,
+            path: path.display().to_string(),
+            added_at: 0,
+        };
+        let valid = check_setup(root, None, vec![folder(1, root)]);
+        assert!(valid.data_chosen && valid.unavailable.is_empty());
+        let mixed = check_setup(
+            root,
+            None,
+            vec![folder(1, root), folder(2, &root.join("gone"))],
+        );
+        assert_eq!(mixed.unavailable.len(), 1);
+        assert_eq!(mixed.unavailable[0].id, 2);
     }
 }

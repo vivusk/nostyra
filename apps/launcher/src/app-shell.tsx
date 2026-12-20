@@ -1,9 +1,11 @@
-import { useLayoutEffect } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { commands } from "./api/tauri-commands";
+import { useLayoutEffect, useState } from "react";
 import { BiosRequiredDialog } from "./components/bios-required-dialog";
 import { WebPlayerControls } from "./components/gameplay/web-player-controls";
 import { LaunchingOverlay } from "./components/launching-overlay";
 import { NetplayLobbyHost } from "./components/netplay/netplay-lobby-dialog";
-import { capabilities } from "./backend";
+import { capabilities, edition } from "./backend";
 import { PendingSavesBanner } from "./components/pending-saves-banner";
 import { ReconnectFoldersBanner } from "./components/reconnect-folders-banner";
 import { ScanProblemsHost } from "./components/scan-problems-dialog";
@@ -31,6 +33,15 @@ export function AppShell() {
   const { data: setup, isPending } = useSetupState();
   const android = setup?.android === true;
 
+  const [skipMissing, setSkipMissing] = useState(false);
+  const desktop = edition === "desktop" && !!setup && !android;
+  const paths = useQuery({
+    queryKey: ["desktop-setup"],
+    queryFn: commands.desktopSetup,
+    enabled: desktop,
+    staleTime: Infinity,
+  });
+
   useLayoutEffect(() => {
     if (!android) return;
     const root = document.documentElement;
@@ -38,7 +49,11 @@ export function AppShell() {
     return () => root.removeAttribute("data-android");
   }, [android]);
 
-  if (isPending) return null; // local IPC: resolves within a frame
+  if (isPending || (desktop && paths.isPending)) return null;
+  if (desktop && (!setup.hasFolders || (!skipMissing && paths.data?.unavailable.length))) {
+    return <FirstRunSetupPage desktop={paths.data ?? { dataChosen: false, unavailable: [] }}
+      onSkip={() => setSkipMissing(true)} />;
+  }
   if (!setup?.hasFolders || setup.dataFolderChosen === false) return <FirstRunSetupPage />;
   return (
     <NavigationProvider initial={INITIAL_ROUTE}>

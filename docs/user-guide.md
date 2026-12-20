@@ -139,6 +139,17 @@ shows "Bug report saved — attach it to your GitHub issue". Any `token` / `pass
 room code, room token, ICE server list / relay credential or `candidate` line, is scrubbed from the copied logs
 as a safety net. **Open logs folder** opens `logs/` itself.
 
+## First launch on desktop
+
+1. **Data folder**. Select **Continue** to use the suggested location (the `data` folder beside
+   `Nostyra.exe` in the Windows portable ZIP, or `~/Documents/Nostyra` on a new macOS install).
+   To reuse a previous library, choose **Browse…** and select the folder containing `nostyra.db`
+   and `artwork/`. **Use folder and restart** opens that library in place, including its cached
+   artwork, saves and settings. Keep that folder when removing the older app.
+2. **ROM folder**. If all saved folders are readable, Nostyra opens the library automatically.
+   For a new library, choose **Choose ROM folder** to start scanning. If a saved folder is
+   unavailable, use **Change…** to reconnect it or **Skip for now** to keep its path for next time.
+
 ## Your ROM folder
 
 Add one folder (or several) in the launcher. Organise it any way you like: `ROM/SNES`,
@@ -216,7 +227,7 @@ from slot N and make it current; an empty or incompatible slot shows an error an
 game starts normally; not combinable with `--state-slot`), `--load-state auto` (start
 from the resume point; "Resumed", or "Could not resume" and a normal start),
 `--data-dir DIR`.
-Saves live in the data folder. A new install uses `Documents\Nostyra` (`~/Documents/Nostyra` on
+Saves live in the data folder. Windows portable defaults to `./data`. Other new desktop installs use `Documents\Nostyra` (`~/Documents/Nostyra` on
 macOS / Linux); an install made by v0.2.0 or earlier keeps its old folder (`%APPDATA%\Nostyra\data`) as long as
 its library database is there — nothing is moved for you. Settings → Data folder → Change… picks another
 folder, optionally moving the data there, and restarts. The web edition (Nostyra Online) can share this
