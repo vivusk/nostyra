@@ -40,7 +40,7 @@ export function LocalFolderPicker({ current, label = "Choose folder…" }: { cur
       <p className="m-0 text-xs text-muted">
         {android
           ? "Choose the folder your sync app (for example Syncthing) shares with your PC. It should contain nostyra-cloud. Only Nostyra’s save sync format is stored there. Let the app finish syncing before switching devices."
-          : "Use a folder your Drive / OneDrive / Dropbox app syncs; keep its files available offline."}
+          : "Choose a folder shared across devices by your sync app. Keep its files available offline."}
       </p>
       {error && <p role="alert" className="m-0 text-sm text-warning">{errorMessage(error)}</p>}
       {accountSwitch.dialog && (

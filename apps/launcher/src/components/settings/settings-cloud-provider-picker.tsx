@@ -17,15 +17,12 @@ export const CLOUD_PROVIDER_NAMES: Record<CloudProviderId, string> = {
   local_folder: "Local folder",
 };
 
-const ORDER: CloudProviderId[] = ["off", "google_drive", "onedrive", "dropbox", "local_folder"];
+const ORDER: CloudProviderId[] = ["off", "google_drive", "local_folder"];
 
-/** Provider select + what the choice needs: the folder picker (Local folder) or the
- *  browser sign-in with its waiting state and Cancel (Google Drive / OneDrive /
- *  Dropbox; "not available in this version yet" until their providers ship).
- *  Locked while signed in: Sign out first to switch. */
+/** Sign out before switching between Google Drive and a local folder. */
 export function SettingsCloudProviderPicker({ status }: { status: CloudStatus }) {
   const { data: setup } = useSetupState();
-  const [choice, setChoice] = useState<CloudProviderId>(status.provider);
+  const [choice, setChoice] = useState<CloudProviderId>(ORDER.includes(status.provider) ? status.provider : "off");
   const locked = status.signedIn;
   const busy = useSetupBusy();
   const selected = locked ? status.provider : choice;
@@ -42,7 +39,7 @@ export function SettingsCloudProviderPicker({ status }: { status: CloudStatus })
           onChange={(e) => setChoice(e.target.value as CloudProviderId)}
           className="h-11 max-w-full rounded-control border border-border-strong bg-surface-raised px-3 font-body text-sm text-text disabled:opacity-60"
         >
-          {ORDER.filter((id) => !setup?.android || id === "off" || id === "google_drive" || id === "local_folder").map((id) => (
+          {ORDER.map((id) => (
             <option key={id} value={id}>
               {CLOUD_PROVIDER_NAMES[id]}
             </option>

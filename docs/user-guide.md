@@ -39,7 +39,7 @@ Android syncs slots 0–9 for SNES, Mega Drive / Genesis, Master System, Game Ge
 Resume points, web states and save states for other systems are excluded on Android. PS2 memory cards sync with any PS2 game
 through Google Drive or Local folder. Per-game settings and files over 256 MiB do not sync. A save changed on both PCs opens a dialog
 (**This PC** / **Cloud** / **Play without syncing**); the other copy goes to `<data folder>/cloud/backups/` (last 5 per
-game). OneDrive / Dropbox sign-in is in the picker but not available yet. Builds from source get Google Drive only
+game). Builds from source get Google Drive only
 when `NOSTYRA_GOOGLE_CLIENT_ID` / `NOSTYRA_GOOGLE_CLIENT_SECRET` (a Google "Desktop app" OAuth client) are set at build
 or run time.
 
