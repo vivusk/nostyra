@@ -58,7 +58,7 @@ pub(crate) fn probe(
 
 /// Do not drop access to the selected tree or a ROM library.
 pub(crate) fn release_mode(root: &Path, uri: &str, library: bool) -> Option<bool> {
-    let active = crate::android_save_owner::selected(root)
+    let active = crate::mobile_save_owner::selected(root)
         .ok()?
         .and_then(|b| b.uri);
     (active.as_deref() != Some(uri)).then_some(library)
@@ -68,7 +68,6 @@ pub(crate) fn release_mode(root: &Path, uri: &str, library: bool) -> Option<bool
 mod mobile {
     use super::*;
     use crate::{
-        android_save_owner as saves,
         android_sync_tree::{self as tree, AndroidSyncTree},
         app_events::{emit, CLOUD_STATUS_CHANGED},
         app_state::{lock, AppState},
@@ -79,6 +78,7 @@ mod mobile {
             blocking::run_blocking,
             cloud_commands::{current_status, CloudStatusView},
         },
+        mobile_save_owner as saves,
     };
     use std::{
         sync::{Arc, OnceLock},

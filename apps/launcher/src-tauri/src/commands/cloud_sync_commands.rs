@@ -123,7 +123,7 @@ pub async fn cloud_sync_now(app: AppHandle) -> CommandResult<()> {
 
 /// Include the Android grant lookup in the pre-play deadline.
 fn play_budget(start: Instant) -> std::time::Duration {
-    if cfg!(target_os = "android") {
+    if cfg!(mobile) {
         PRE_PLAY_BUDGET.saturating_sub(start.elapsed())
     } else {
         PRE_PLAY_BUDGET

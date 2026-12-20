@@ -2,25 +2,45 @@
 import MetalKit
 import CoreImage
 
-private typealias Present = @convention(c) (
-    UnsafePointer<Int32>, UInt32, UInt32, UnsafePointer<Int16>, Int, Double
-) -> Bool
+import NostyraFFI
 
-@_silgen_name("nostyra_spike_run")
-private func run(_ core: UnsafePointer<CChar>, _ rom: UnsafePointer<CChar>,
-                 _ present: Present) -> Bool
-
-private func presentFrame(_ pixels: UnsafePointer<Int32>, _ w: UInt32, _ h: UInt32,
-                          _ samples: UnsafePointer<Int16>, _ count: Int, _ rate: Double) -> Bool {
-    guard let stream = Thread.current.threadDictionary["stream"] as? SpikeStream,
-          !Thread.current.isCancelled else { return false }
-    return autoreleasepool {
-        stream.audio.push(samples, count, rate)
-        if w > 0 && h > 0 {
-            stream.render(pixels, Int(w), Int(h))
+private func run(_ core: String, _ rom: String, _ stream: SpikeStream) {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("spike")
+    defer {
+        nostyra_game_close(0, 0)
+        stream.audio.stop()
+        if let error = nostyra_game_take_error() {
+            nostyra_string_free(error)
+            NSLog("Spike session failed")
         }
-        return true
     }
+    guard nostyra_game_open(core, rom, root.appendingPathComponent("system").path,
+                            root.appendingPathComponent("save").path,
+                            root.appendingPathComponent("journal").path,
+                            root.appendingPathComponent("states").path) else { return }
+    let rate = nostyra_game_sample_rate()
+    let interval = 1 / nostyra_game_fps()
+    var deadline = CACurrentMediaTime()
+    var frames = 0
+    while !Thread.current.isCancelled && nostyra_game_frame(0, true, true) {
+        autoreleasepool {
+            var count = 0
+            if let audio = nostyra_game_audio(&count) {
+                stream.audio.push(audio, count, rate)
+            }
+            var w: UInt32 = 0, h: UInt32 = 0
+            if let pixels = nostyra_game_pixels(&w, &h) {
+                stream.render(pixels, Int(w), Int(h))
+                if frames == 0 { NSLog("Spike frame %ux%u, %d samples", w, h, count) }
+            }
+        }
+        frames += 1
+        deadline += interval
+        let now = CACurrentMediaTime()
+        if deadline > now { Thread.sleep(forTimeInterval: deadline - now) }
+        else if now - deadline > interval { deadline = now }
+    }
+    nostyra_game_flush()
 }
 
 private final class SpikeStream {
@@ -43,7 +63,7 @@ private final class SpikeStream {
         view.contentMode = .scaleAspectFit
     }
 
-    func render(_ pixels: UnsafePointer<Int32>, _ w: Int, _ h: Int) {
+    func render(_ pixels: UnsafePointer<UInt32>, _ w: Int, _ h: Int) {
         if texture?.width != w || texture?.height != h {
             texture = device.makeTexture(descriptor: .texture2DDescriptor(
                 pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false))
@@ -86,11 +106,7 @@ final class SpikeScreen: UIViewController {
         super.viewDidAppear(animated)
         guard worker == nil, let core = SpikePaths.core, let rom = SpikePaths.rom else { return }
         let thread = Thread { [stream] in
-            Thread.current.threadDictionary["stream"] = stream
-            let ok = core.withCString { path in rom.withCString { run(path, $0, presentFrame) } }
-            if !ok { NSLog("Unable to open the spike core") }
-            stream.audio.stop()
-            Thread.current.threadDictionary.removeObject(forKey: "stream")
+            run(core, rom, stream)
         }
         thread.name = "nostyra-emulation"
         worker = thread

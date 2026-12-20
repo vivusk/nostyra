@@ -107,8 +107,11 @@ pub async fn cloud_set_local_folder(
     app: AppHandle,
     path: String,
 ) -> CommandResult<CloudStatusView> {
+    if cfg!(target_os = "ios") {
+        return Err(CommandError::invalid("Not available on iOS yet"));
+    }
     #[cfg(target_os = "android")]
-    return crate::android_local_folder_account::set_local_folder_command(app, path).await;
+    return crate::mobile_local_folder_account::set_local_folder_command(app, path).await;
     #[cfg(not(target_os = "android"))]
     run_blocking(move || {
         let state = app.state::<AppState>();

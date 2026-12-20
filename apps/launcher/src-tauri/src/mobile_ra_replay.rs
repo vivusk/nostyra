@@ -1,14 +1,17 @@
 //! Retry offline RetroAchievements awards without starting another game.
-use achievements::{Credentials, PendingJournal, ReplaySummary, ServerTransport};
+use achievements::{Credentials, PendingJournal};
+#[cfg(any(test, all(target_os = "android", debug_assertions)))]
+use achievements::{ReplaySummary, ServerTransport};
+#[cfg(any(test, all(target_os = "android", debug_assertions)))]
 use std::path::Path;
-#[cfg(target_os = "android")]
+#[cfg(mobile)]
 use std::sync::{Mutex, MutexGuard};
 
 // Android session observations and replay commits both touch the same journal.
 // Network calls never hold this lock.
-#[cfg(target_os = "android")]
+#[cfg(mobile)]
 static JOURNAL_LOCK: Mutex<()> = Mutex::new(());
-#[cfg(target_os = "android")]
+#[cfg(mobile)]
 pub fn lock_journal() -> MutexGuard<'static, ()> {
     JOURNAL_LOCK
         .lock()
@@ -20,6 +23,7 @@ pub fn same_login(current: Option<&Credentials>, expected: &Credentials) -> bool
     current == Some(expected)
 }
 
+#[cfg(any(test, all(target_os = "android", debug_assertions)))]
 pub fn replay_for(
     account_root: &Path,
     credentials: &Credentials,
@@ -28,7 +32,7 @@ pub fn replay_for(
     achievements::replay_pending_unlocks(&PendingJournal::new(account_root), transport, credentials)
 }
 
-#[cfg(target_os = "android")]
+#[cfg(mobile)]
 pub fn start(app: &tauri::AppHandle) {
     if std::env::var("NOSTYRA_OFFLINE").is_ok_and(|value| value == "1") {
         return;
@@ -45,7 +49,7 @@ pub fn start(app: &tauri::AppHandle) {
     }
 }
 
-#[cfg(target_os = "android")]
+#[cfg(mobile)]
 fn replay_current(app: &tauri::AppHandle) {
     use std::sync::Arc;
     use tauri::Manager;
@@ -54,8 +58,8 @@ fn replay_current(app: &tauri::AppHandle) {
     // Snapshot credentials under the lock, then let Play and logout proceed while
     // the network request runs. A fresh guard validates both again before writes.
     let credentials = {
-        let guard = crate::android_ra_credentials::lock_credentials();
-        let result = crate::android_ra_credentials::load(app);
+        let guard = crate::mobile_ra_credentials::lock_credentials();
+        let result = crate::mobile_ra_credentials::load(app);
         drop(guard);
         let Ok(Some(credentials)) = result else {
             return;
@@ -63,11 +67,11 @@ fn replay_current(app: &tauri::AppHandle) {
         credentials
     };
     let root =
-        crate::android_ra_credentials::account_root(&state.paths.data_root, &credentials.user);
+        crate::mobile_ra_credentials::account_root(&state.paths.data_root, &credentials.user);
     let network = achievements::UreqTransport::new(
         &crate::commands::achievements_commands::launcher_user_agent(),
     );
-    let codec = Arc::new(crate::android_ra_credentials::CacheCodec(app.clone()));
+    let codec = Arc::new(crate::mobile_ra_credentials::CacheCodec(app.clone()));
     let summary = achievements::replay_pending_unlocks_guarded(
         &PendingJournal::new(&root),
         &network,
@@ -77,8 +81,8 @@ fn replay_current(app: &tauri::AppHandle) {
             if session.is_some() {
                 return None;
             }
-            let credentials_guard = crate::android_ra_credentials::lock_credentials();
-            if !matches!(crate::android_ra_credentials::load(app),
+            let credentials_guard = crate::mobile_ra_credentials::lock_credentials();
+            if !matches!(crate::mobile_ra_credentials::load(app),
                 Ok(Some(ref current)) if current == &credentials)
             {
                 return None;

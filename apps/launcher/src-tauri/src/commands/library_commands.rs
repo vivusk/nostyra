@@ -60,16 +60,16 @@ pub fn get_setup_state(state: State<'_, AppState>) -> CommandResult<SetupState> 
         has_folders,
         android: cfg!(target_os = "android"),
         cores: core_setup_statuses(&state.paths.cores_dir),
-        #[cfg(target_os = "android")]
+        #[cfg(mobile)]
         dat_missing: state.catalogs.dat_missing_for(&[
             system_catalog::NES.id,
             system_catalog::SNES.id,
             system_catalog::GBA.id,
         ]),
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(mobile))]
         dat_missing: state.catalogs.any_dat_missing(),
         data_root: state.paths.data_root.to_string_lossy().into_owned(),
-        data_folder_change_supported: !cfg!(target_os = "android"),
+        data_folder_change_supported: !cfg!(mobile),
         scanning: lock(&state.scan_cancel).is_some(),
         artwork_fetching: lock(&state.artwork_cancel).is_some(),
         core_downloading: lock(&state.core_download).is_some(),

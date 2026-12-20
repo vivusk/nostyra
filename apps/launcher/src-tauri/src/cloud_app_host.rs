@@ -168,15 +168,15 @@ pub fn spawn_push_after_session(app: &AppHandle, game_id: i64) {
     push_if_current(app, game_id, |_| true);
 }
 
-#[cfg(any(target_os = "android", test))]
+#[cfg(any(mobile, test))]
 pub(crate) fn defer_push(
     root: std::path::PathBuf,
-    destination: crate::android_save_owner::OwnerBinding,
+    destination: crate::mobile_save_owner::OwnerBinding,
     work: impl FnOnce(&dyn Fn(&CloudAccount) -> bool) + Send + 'static,
 ) {
     tauri::async_runtime::spawn_blocking(move || {
         let current = || {
-            crate::android_save_owner::selected(&root)
+            crate::mobile_save_owner::selected(&root)
                 .ok()
                 .flatten()
                 .as_ref()
@@ -188,11 +188,11 @@ pub(crate) fn defer_push(
     });
 }
 
-#[cfg(target_os = "android")]
-pub fn spawn_android_push(
+#[cfg(mobile)]
+pub fn spawn_mobile_push(
     app: &AppHandle,
     game_id: i64,
-    destination: crate::android_save_owner::OwnerBinding,
+    destination: crate::mobile_save_owner::OwnerBinding,
 ) {
     let handle = app.clone();
     let root = app.state::<AppState>().paths.data_root.clone();
@@ -289,15 +289,16 @@ fn spawn_startup_cloud_sync(app: &AppHandle, data_root: &Path) {
 /// `lib.rs` setup hook: startup pass + close-wait on the main window.
 pub fn setup(app: &AppHandle) {
     let data_root = app.state::<AppState>().paths.data_root.clone();
-    #[cfg(target_os = "android")]
+    #[cfg(mobile)]
     {
         let handle = app.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            crate::android_local_folder_account::recover_grants(&handle);
+            #[cfg(target_os = "android")]
+            crate::mobile_local_folder_account::recover_grants(&handle);
             spawn_startup_cloud_sync(&handle, &data_root)
         });
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(mobile))]
     spawn_startup_cloud_sync(app, &data_root);
     let Some(window) = app.get_webview_window("main") else {
         tracing::warn!("no main window: cloud close-wait not installed");

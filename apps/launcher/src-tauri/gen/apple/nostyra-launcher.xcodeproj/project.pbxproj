@@ -53,12 +53,12 @@
 /* Begin PBXFileReference section */
 		0567382CF24A951056CDA13E /* memory_card_import.rs */ = {isa = PBXFileReference; path = memory_card_import.rs; sourceTree = "<group>"; };
 		07A28634EB787151E2BDBC14 /* gamepad_capture_filter.rs */ = {isa = PBXFileReference; path = gamepad_capture_filter.rs; sourceTree = "<group>"; };
+		0B57640FE97BCE74B89C491F /* mobile_save_owner_tests.rs */ = {isa = PBXFileReference; path = mobile_save_owner_tests.rs; sourceTree = "<group>"; };
 		0D3B4EE327D587CA4E59370D /* cloud_close_wait.rs */ = {isa = PBXFileReference; path = cloud_close_wait.rs; sourceTree = "<group>"; };
 		0E057F434C9D72784B7C7D11 /* bindings.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = bindings.h; sourceTree = "<group>"; };
 		10C3217C65FC431CE63AF2EA /* system_catalog_commands.rs */ = {isa = PBXFileReference; path = system_catalog_commands.rs; sourceTree = "<group>"; };
 		1278B48701AC3A8E2D1C05B0 /* cloud_sync_jobs.rs */ = {isa = PBXFileReference; path = cloud_sync_jobs.rs; sourceTree = "<group>"; };
 		1288BDFA5C7F00F355B023E7 /* cloud_game_sync.rs */ = {isa = PBXFileReference; path = cloud_game_sync.rs; sourceTree = "<group>"; };
-		12FDB2DB0EADB06E6A52600B /* android_state_slots.rs */ = {isa = PBXFileReference; path = android_state_slots.rs; sourceTree = "<group>"; };
 		133510F6BD2CCDAD93788261 /* netplay_room_flow_tests.rs */ = {isa = PBXFileReference; path = netplay_room_flow_tests.rs; sourceTree = "<group>"; };
 		139EADB526F34DF7746C0653 /* android_sync_tree.rs */ = {isa = PBXFileReference; path = android_sync_tree.rs; sourceTree = "<group>"; };
 		1448EAA1EFE00B4ADA929E88 /* cloud_commands.rs */ = {isa = PBXFileReference; path = cloud_commands.rs; sourceTree = "<group>"; };
@@ -70,24 +70,31 @@
 		1A299C0FF3882410DC5B33A4 /* command_error.rs */ = {isa = PBXFileReference; path = command_error.rs; sourceTree = "<group>"; };
 		1A32B64E18AB37174B70CF6B /* game_data_target.rs */ = {isa = PBXFileReference; path = game_data_target.rs; sourceTree = "<group>"; };
 		1A76661016F69B600A944D76 /* runner_config_parity_atari_tests.rs */ = {isa = PBXFileReference; path = runner_config_parity_atari_tests.rs; sourceTree = "<group>"; };
+		1A7CD4AC78CA87FB1259EFEF /* mobile_ra_credentials.rs */ = {isa = PBXFileReference; path = mobile_ra_credentials.rs; sourceTree = "<group>"; };
 		1AD3DF74360DBD1D35FBE469 /* update_release_rules.rs */ = {isa = PBXFileReference; path = update_release_rules.rs; sourceTree = "<group>"; };
 		1AE4DD11BB24DEB265F48138 /* netplay_room_flow.rs */ = {isa = PBXFileReference; path = netplay_room_flow.rs; sourceTree = "<group>"; };
 		1C36D0BC9952FF6ACE0BFBAF /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = assets; sourceTree = SOURCE_ROOT; };
+		1C46F498051808B920FE1885 /* mobile_save_checkpoint.rs */ = {isa = PBXFileReference; path = mobile_save_checkpoint.rs; sourceTree = "<group>"; };
 		1EFC15F89B854D28205C6C0A /* legacy_game_files_migration_tests.rs */ = {isa = PBXFileReference; path = legacy_game_files_migration_tests.rs; sourceTree = "<group>"; };
 		208860F08009885C9F2975E8 /* bios_commands.rs */ = {isa = PBXFileReference; path = bios_commands.rs; sourceTree = "<group>"; };
 		211894E4AB7795CA0A3D6C04 /* update_check_settings.rs */ = {isa = PBXFileReference; path = update_check_settings.rs; sourceTree = "<group>"; };
+		21C60875979FC023347B75B4 /* state.rs */ = {isa = PBXFileReference; path = state.rs; sourceTree = "<group>"; };
 		220749FBF346029EF08ED0A6 /* HarnessSmokeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HarnessSmokeTests.swift; sourceTree = "<group>"; };
 		25AE3E99E2EBCAD6FF5E0824 /* achievements_game_view.rs */ = {isa = PBXFileReference; path = achievements_game_view.rs; sourceTree = "<group>"; };
+		27DD81A9573AEE65E0C987AA /* rewind.rs */ = {isa = PBXFileReference; path = rewind.rs; sourceTree = "<group>"; };
 		280F3AC71C59D7B1622ABED8 /* achievements_snapshot_rows.rs */ = {isa = PBXFileReference; path = achievements_snapshot_rows.rs; sourceTree = "<group>"; };
 		29A3D557C6C8A4AB496A9892 /* update_check_status_tests.rs */ = {isa = PBXFileReference; path = update_check_status_tests.rs; sourceTree = "<group>"; };
+		2AA7F6C3BA4C3337951E7DEF /* mobile_ra_replay.rs */ = {isa = PBXFileReference; path = mobile_ra_replay.rs; sourceTree = "<group>"; };
 		2ACE3306B3DABBBBD27A4471 /* artwork_job_accounting.rs */ = {isa = PBXFileReference; path = artwork_job_accounting.rs; sourceTree = "<group>"; };
 		2B0E49CF6927AFBC93DD9FBC /* update_check_status.rs */ = {isa = PBXFileReference; path = update_check_status.rs; sourceTree = "<group>"; };
 		2B676B1F9EB65E84AACEC30E /* artwork_work_list.rs */ = {isa = PBXFileReference; path = artwork_work_list.rs; sourceTree = "<group>"; };
 		2B69AA003B9386A03189C712 /* lib.rs */ = {isa = PBXFileReference; path = lib.rs; sourceTree = "<group>"; };
 		2E55A88278ABC2B1F938E82C /* home_commands.rs */ = {isa = PBXFileReference; path = home_commands.rs; sourceTree = "<group>"; };
+		2FEE1A3D59CE9099A4FFFFCD /* mobile_core_change_backup.rs */ = {isa = PBXFileReference; path = mobile_core_change_backup.rs; sourceTree = "<group>"; };
 		312F4F339665DEC1542ED13C /* snes9x_libretro.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = snes9x_libretro.xcframework; sourceTree = "<group>"; };
 		31F075AD70DAAFCB2E405A4F /* update_check_commands.rs */ = {isa = PBXFileReference; path = update_check_commands.rs; sourceTree = "<group>"; };
 		320A4BA830B472D058F5B683 /* runner_config_parity_system_tests.rs */ = {isa = PBXFileReference; path = runner_config_parity_system_tests.rs; sourceTree = "<group>"; };
+		3221EFE24CB5E1516C961C85 /* mobile_shared_state_files.rs */ = {isa = PBXFileReference; path = mobile_shared_state_files.rs; sourceTree = "<group>"; };
 		329DBD05468CFFEEB40FEC59 /* netplay_room_api.rs */ = {isa = PBXFileReference; path = netplay_room_api.rs; sourceTree = "<group>"; };
 		33B565BCD13C6F6EC601FDE4 /* legacy_game_files_migration.rs */ = {isa = PBXFileReference; path = legacy_game_files_migration.rs; sourceTree = "<group>"; };
 		3443DA525A5F794E4FF4406E /* missing_game_removal_commands_tests.rs */ = {isa = PBXFileReference; path = missing_game_removal_commands_tests.rs; sourceTree = "<group>"; };
@@ -95,75 +102,77 @@
 		357F459A1410247B39F0E920 /* relinked_game_files_tests.rs */ = {isa = PBXFileReference; path = relinked_game_files_tests.rs; sourceTree = "<group>"; };
 		359AAD25612EBE8F01C4D775 /* game_detail_commands.rs */ = {isa = PBXFileReference; path = game_detail_commands.rs; sourceTree = "<group>"; };
 		35E7FE8CD0F492E6948F3FFA /* input_config_view.rs */ = {isa = PBXFileReference; path = input_config_view.rs; sourceTree = "<group>"; };
+		39778F1CC64DC34CC6D8E1CE /* mobile_rom_files.rs */ = {isa = PBXFileReference; path = mobile_rom_files.rs; sourceTree = "<group>"; };
 		398A2EFAB0A113DA7DAC1A41 /* netplay_room_flow_join_tests.rs */ = {isa = PBXFileReference; path = netplay_room_flow_join_tests.rs; sourceTree = "<group>"; };
 		3A251B8F3C3C2D677C8DBDDB /* cloud_google_drive_account.rs */ = {isa = PBXFileReference; path = cloud_google_drive_account.rs; sourceTree = "<group>"; };
 		3A8B3632DEFE2031B7D46C45 /* cloud_android_folder_flow_tests.rs */ = {isa = PBXFileReference; path = cloud_android_folder_flow_tests.rs; sourceTree = "<group>"; };
+		3BB923A73BB3F0037B0B0E5C /* mobile_pad_input.rs */ = {isa = PBXFileReference; path = mobile_pad_input.rs; sourceTree = "<group>"; };
 		3BD79129CD7B3698CBDCC1A2 /* cloud_unit_guard_tests.rs */ = {isa = PBXFileReference; path = cloud_unit_guard_tests.rs; sourceTree = "<group>"; };
-		3F3237E1A5360A294B0248D4 /* android_save_owner_tests.rs */ = {isa = PBXFileReference; path = android_save_owner_tests.rs; sourceTree = "<group>"; };
 		3F8D2678A08249EE2089FFB0 /* runner_config_parity_tests.rs */ = {isa = PBXFileReference; path = runner_config_parity_tests.rs; sourceTree = "<group>"; };
 		42DF924672E029AF6D9965DD /* resume_point_tests.rs */ = {isa = PBXFileReference; path = resume_point_tests.rs; sourceTree = "<group>"; };
 		439B309235B57DBAE29FAA1E /* bios_sidecar_import.rs */ = {isa = PBXFileReference; path = bios_sidecar_import.rs; sourceTree = "<group>"; };
-		4610FEDF07DDFBF91BAA0ADE /* android_ra_credentials.rs */ = {isa = PBXFileReference; path = android_ra_credentials.rs; sourceTree = "<group>"; };
 		47FE7FE345F97D92E654A4C7 /* input_catalog_commands.rs */ = {isa = PBXFileReference; path = input_catalog_commands.rs; sourceTree = "<group>"; };
 		481DB5A8E14476BE09A8D727 /* dev_seed_commands.rs */ = {isa = PBXFileReference; path = dev_seed_commands.rs; sourceTree = "<group>"; };
-		4C5DEF1C82F79AFE32461BFB /* android_save_checkpoint.rs */ = {isa = PBXFileReference; path = android_save_checkpoint.rs; sourceTree = "<group>"; };
+		488708B25C9CBF97EFF23AE1 /* state.rs */ = {isa = PBXFileReference; path = state.rs; sourceTree = "<group>"; };
 		4FA48F426877F150A28016FB /* missing_game_removal_commands.rs */ = {isa = PBXFileReference; path = missing_game_removal_commands.rs; sourceTree = "<group>"; };
 		50AF898011EF2E45136C3CA6 /* main.rs */ = {isa = PBXFileReference; path = main.rs; sourceTree = "<group>"; };
 		51DB97F70473276EDA91EBAC /* cloud_game_result.rs */ = {isa = PBXFileReference; path = cloud_game_result.rs; sourceTree = "<group>"; };
+		53816881F81150B37A83E18B /* rewind.rs */ = {isa = PBXFileReference; path = rewind.rs; sourceTree = "<group>"; };
 		56A730F01998881DEC922D5B /* app_events.rs */ = {isa = PBXFileReference; path = app_events.rs; sourceTree = "<group>"; };
 		581B82F185117518B2A2132A /* cloud_test_harness.rs */ = {isa = PBXFileReference; path = cloud_test_harness.rs; sourceTree = "<group>"; };
 		588AA8F5487ADCB282DC501F /* data_folder_move.rs */ = {isa = PBXFileReference; path = data_folder_move.rs; sourceTree = "<group>"; };
 		5A2AEAA43FE9845DE8331D5C /* ps2_bios_import.rs */ = {isa = PBXFileReference; path = ps2_bios_import.rs; sourceTree = "<group>"; };
 		5A63F82147135B01FF13B296 /* cloud_library_pass_tests.rs */ = {isa = PBXFileReference; path = cloud_library_pass_tests.rs; sourceTree = "<group>"; };
+		5BFCFFE8B47F7B3C55459B99 /* mobile_state_container.rs */ = {isa = PBXFileReference; path = mobile_state_container.rs; sourceTree = "<group>"; };
 		5D08EDF3330FD564E34846EB /* android_drive_auth.rs */ = {isa = PBXFileReference; path = android_drive_auth.rs; sourceTree = "<group>"; };
 		5E21F038A3BDD6783E430B39 /* asset_scope_dirs.rs */ = {isa = PBXFileReference; path = asset_scope_dirs.rs; sourceTree = "<group>"; };
+		5E6E7447275F6790766C4A01 /* mobile_state_slots.rs */ = {isa = PBXFileReference; path = mobile_state_slots.rs; sourceTree = "<group>"; };
 		611DF589C7783EE47510D66B /* resume_point_web_files_tests.rs */ = {isa = PBXFileReference; path = resume_point_web_files_tests.rs; sourceTree = "<group>"; };
 		61C014BB1647C650D31D5887 /* log_commands.rs */ = {isa = PBXFileReference; path = log_commands.rs; sourceTree = "<group>"; };
 		62510E24307F421AA957B8E2 /* nostyra-launcher_iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "nostyra-launcher_iOS.entitlements"; sourceTree = "<group>"; };
-		6692550B4A07433D394616D5 /* android_shared_state_files.rs */ = {isa = PBXFileReference; path = android_shared_state_files.rs; sourceTree = "<group>"; };
+		66B5F7BFC96BA98058980DAE /* mobile_local_folder_account.rs */ = {isa = PBXFileReference; path = mobile_local_folder_account.rs; sourceTree = "<group>"; };
 		6893578FB4EFA4A08FA64A35 /* gamepad_capture_commands.rs */ = {isa = PBXFileReference; path = gamepad_capture_commands.rs; sourceTree = "<group>"; };
 		69DAF38255ABA6C91D5E2B21 /* metadata_self_heal.rs */ = {isa = PBXFileReference; path = metadata_self_heal.rs; sourceTree = "<group>"; };
-		69DAFE7066B9E26F03DF9FCF /* android_game_session.rs */ = {isa = PBXFileReference; path = android_game_session.rs; sourceTree = "<group>"; };
 		6B45C68CE0EB3166650B51CA /* bios_region_views.rs */ = {isa = PBXFileReference; path = bios_region_views.rs; sourceTree = "<group>"; };
-		6C0F00B6E542DBE2B44FF448 /* android_core_change_backup.rs */ = {isa = PBXFileReference; path = android_core_change_backup.rs; sourceTree = "<group>"; };
+		6BC81A4C6377E6D39D6F6783 /* mobile_game_session.rs */ = {isa = PBXFileReference; path = mobile_game_session.rs; sourceTree = "<group>"; };
 		6D286F4B0F8BB877BBF26A6C /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
 		6D73811BBCFB3E60E9CFF779 /* gamepad_capture_state_tests.rs */ = {isa = PBXFileReference; path = gamepad_capture_state_tests.rs; sourceTree = "<group>"; };
 		6DB641699FBDD82FFB2C06D0 /* resume_point.rs */ = {isa = PBXFileReference; path = resume_point.rs; sourceTree = "<group>"; };
 		6E8D5A443A1AFAC2D072E5FC /* scan_commands.rs */ = {isa = PBXFileReference; path = scan_commands.rs; sourceTree = "<group>"; };
 		6EA72EE218BEDE6F45B6A9B2 /* gamepad_capture_thread.rs */ = {isa = PBXFileReference; path = gamepad_capture_thread.rs; sourceTree = "<group>"; };
 		6F51762B60A987CBBD25BEFB /* artwork_commands.rs */ = {isa = PBXFileReference; path = artwork_commands.rs; sourceTree = "<group>"; };
-		6F5FCD623B37F689D512506F /* android_token_budget.rs */ = {isa = PBXFileReference; path = android_token_budget.rs; sourceTree = "<group>"; };
-		7377F4EB38765EC120A53069 /* android_sync_tree_replies.rs */ = {isa = PBXFileReference; path = android_sync_tree_replies.rs; sourceTree = "<group>"; };
+		751A1F942671C4600416E2D4 /* android_game_session_jni.rs */ = {isa = PBXFileReference; path = android_game_session_jni.rs; sourceTree = "<group>"; };
 		753977DB811E17FF43EC8045 /* CoreImage.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreImage.framework; path = System/Library/Frameworks/CoreImage.framework; sourceTree = SDKROOT; };
-		78238B4E8655DDF40040479B /* android_achievements.rs */ = {isa = PBXFileReference; path = android_achievements.rs; sourceTree = "<group>"; };
 		782C33317AF7DB6D6554799C /* core_resolution.rs */ = {isa = PBXFileReference; path = core_resolution.rs; sourceTree = "<group>"; };
 		79051D35471FFDDAC98476D6 /* netplay_eligibility_view.rs */ = {isa = PBXFileReference; path = netplay_eligibility_view.rs; sourceTree = "<group>"; };
 		79662D2143170C7AE79CC9D2 /* bug_report_zip.rs */ = {isa = PBXFileReference; path = bug_report_zip.rs; sourceTree = "<group>"; };
 		7A10AA6F7763584F6CEF7B5F /* runner_config_parity_ps2_tests.rs */ = {isa = PBXFileReference; path = runner_config_parity_ps2_tests.rs; sourceTree = "<group>"; };
-		7A2A937800AF960A116E63C6 /* android_account_saves.rs */ = {isa = PBXFileReference; path = android_account_saves.rs; sourceTree = "<group>"; };
 		7B5D7C495B8572300600B60D /* game_rom_removal.rs */ = {isa = PBXFileReference; path = game_rom_removal.rs; sourceTree = "<group>"; };
-		7B906851E24D0C4F3FC90F53 /* android_save_owner.rs */ = {isa = PBXFileReference; path = android_save_owner.rs; sourceTree = "<group>"; };
 		7C32A628CF85E227990B578E /* play_launch_builder.rs */ = {isa = PBXFileReference; path = play_launch_builder.rs; sourceTree = "<group>"; };
+		7E1542772082E0BC26D337BA /* mobile_sync_tree_replies.rs */ = {isa = PBXFileReference; path = mobile_sync_tree_replies.rs; sourceTree = "<group>"; };
 		7EB0A4038EC10978511DA75F /* cloud_oauth_account_cleanup.rs */ = {isa = PBXFileReference; path = cloud_oauth_account_cleanup.rs; sourceTree = "<group>"; };
 		814B654536D0373D8ABDD3EB /* update_release_types.rs */ = {isa = PBXFileReference; path = update_release_types.rs; sourceTree = "<group>"; };
 		817F03D2F07722A0F67F8734 /* cloud_sync_commands.rs */ = {isa = PBXFileReference; path = cloud_sync_commands.rs; sourceTree = "<group>"; };
-		82F727217010A3252B74FA0D /* android_library_scan_core.rs */ = {isa = PBXFileReference; path = android_library_scan_core.rs; sourceTree = "<group>"; };
+		81DDB158A591F9AFFAF31DEF /* mobile_staged_game.rs */ = {isa = PBXFileReference; path = mobile_staged_game.rs; sourceTree = "<group>"; };
 		83DE4305B85BBA33546B0FC0 /* achievements_game_view_tests.rs */ = {isa = PBXFileReference; path = achievements_game_view_tests.rs; sourceTree = "<group>"; };
 		8584480AD7553A53BDC44B8A /* log_secret_scrub_tests.rs */ = {isa = PBXFileReference; path = log_secret_scrub_tests.rs; sourceTree = "<group>"; };
-		881ACBE4122D27E0A018DC67 /* android_staged_game.rs */ = {isa = PBXFileReference; path = android_staged_game.rs; sourceTree = "<group>"; };
+		88032E875E7088EC170E61E4 /* ios_ffi_header_parity_tests.rs */ = {isa = PBXFileReference; path = ios_ffi_header_parity_tests.rs; sourceTree = "<group>"; };
 		8858618FF3DA675326D8D2FE /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
 		88A892625527CEF40D124994 /* achievements_journal_flush_tests.rs */ = {isa = PBXFileReference; path = achievements_journal_flush_tests.rs; sourceTree = "<group>"; };
 		88BBF7E197CFD72CB1459F74 /* log_secret_scrub.rs */ = {isa = PBXFileReference; path = log_secret_scrub.rs; sourceTree = "<group>"; };
+		89EAA196EA288CC90AB687AD /* mobile_library_scan.rs */ = {isa = PBXFileReference; path = mobile_library_scan.rs; sourceTree = "<group>"; };
 		8C285EC06AE8199AE8F22A31 /* app_state.rs */ = {isa = PBXFileReference; path = app_state.rs; sourceTree = "<group>"; };
 		8C5BB7C31CD8F43CF6EFC457 /* cloud_sync_flow_tests.rs */ = {isa = PBXFileReference; path = cloud_sync_flow_tests.rs; sourceTree = "<group>"; };
 		8E72D4B8F3718F67CDB8C25E /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		8E740EC49C673E974E759D5B /* ios_game_session_ffi.rs */ = {isa = PBXFileReference; path = ios_game_session_ffi.rs; sourceTree = "<group>"; };
 		8E8D46A81A8DF4A69EBE1647 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
+		8F2C1861CEAC679C541EC938 /* mobile_platform_catalog.rs */ = {isa = PBXFileReference; path = mobile_platform_catalog.rs; sourceTree = "<group>"; };
 		8F654E1B1DAACA98DA1E1DA7 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		8FBEA61D0E213C7F9B298893 /* update_release_rules_tests.rs */ = {isa = PBXFileReference; path = update_release_rules_tests.rs; sourceTree = "<group>"; };
 		8FCF1580C6384F8008E4775A /* library_commands.rs */ = {isa = PBXFileReference; path = library_commands.rs; sourceTree = "<group>"; };
 		8FDB402443439F50521579C3 /* achievements_commands.rs */ = {isa = PBXFileReference; path = achievements_commands.rs; sourceTree = "<group>"; };
-		8FFE8C47BD9782C757F72F80 /* rewind_jni.rs */ = {isa = PBXFileReference; path = rewind_jni.rs; sourceTree = "<group>"; };
 		90BCB65C588E0BFD3622494C /* cloud_app_host.rs */ = {isa = PBXFileReference; path = cloud_app_host.rs; sourceTree = "<group>"; };
+		91A121CB43A0BAADCCCF39E0 /* pad.rs */ = {isa = PBXFileReference; path = pad.rs; sourceTree = "<group>"; };
 		92296A8954B60E5C73030B7C /* metadata_self_heal_tests.rs */ = {isa = PBXFileReference; path = metadata_self_heal_tests.rs; sourceTree = "<group>"; };
 		940E31044EEE936739F9C5BC /* update_release_feed_tests.rs */ = {isa = PBXFileReference; path = update_release_feed_tests.rs; sourceTree = "<group>"; };
 		955EFF929E4E3D76CDD566E5 /* netplay_settings.rs */ = {isa = PBXFileReference; path = netplay_settings.rs; sourceTree = "<group>"; };
@@ -177,21 +186,20 @@
 		9D454DA8FF820832A704BA65 /* netplay_commands.rs */ = {isa = PBXFileReference; path = netplay_commands.rs; sourceTree = "<group>"; };
 		A1BC1F6F6CABA455AF97C1C0 /* bios_commands_tests.rs */ = {isa = PBXFileReference; path = bios_commands_tests.rs; sourceTree = "<group>"; };
 		A3AA17C5F1DBC98EF987EBE2 /* memory_card_commands.rs */ = {isa = PBXFileReference; path = memory_card_commands.rs; sourceTree = "<group>"; };
+		A77675593B9297232BAFC046 /* mobile_save_owner.rs */ = {isa = PBXFileReference; path = mobile_save_owner.rs; sourceTree = "<group>"; };
 		AB4DE00D0C766F0C86DB104A /* data_folder_commands.rs */ = {isa = PBXFileReference; path = data_folder_commands.rs; sourceTree = "<group>"; };
-		ABDCFA98511738733354E58F /* android_pad_input.rs */ = {isa = PBXFileReference; path = android_pad_input.rs; sourceTree = "<group>"; };
-		AC8F52C67DACFC1FBF76971E /* state_jni.rs */ = {isa = PBXFileReference; path = state_jni.rs; sourceTree = "<group>"; };
 		AE7ECBEA9790EFD92493A1AC /* cloud_google_drive_account_tests.rs */ = {isa = PBXFileReference; path = cloud_google_drive_account_tests.rs; sourceTree = "<group>"; };
 		B04DB9C3B9DEAFF526DEC378 /* bug_report_system_info.rs */ = {isa = PBXFileReference; path = bug_report_system_info.rs; sourceTree = "<group>"; };
 		B06868CCCA27A6B23C8C4917 /* cloud_android_folder_probe_tests.rs */ = {isa = PBXFileReference; path = cloud_android_folder_probe_tests.rs; sourceTree = "<group>"; };
-		B094970BAB77C97C0D4B77BA /* android_state_container.rs */ = {isa = PBXFileReference; path = android_state_container.rs; sourceTree = "<group>"; };
 		B43F80119DF5C01D72525458 /* update_release_feed.rs */ = {isa = PBXFileReference; path = update_release_feed.rs; sourceTree = "<group>"; };
 		B6343F01EAB2437454768521 /* gamepad_capture_state.rs */ = {isa = PBXFileReference; path = gamepad_capture_state.rs; sourceTree = "<group>"; };
+		B6E5163D76B86E0735D520F4 /* mobile_token_budget.rs */ = {isa = PBXFileReference; path = mobile_token_budget.rs; sourceTree = "<group>"; };
 		B6E562E231FDF204D54D0BA4 /* resume_commands.rs */ = {isa = PBXFileReference; path = resume_commands.rs; sourceTree = "<group>"; };
 		B8543CA7CA7138D3923D038D /* update_check_settings_tests.rs */ = {isa = PBXFileReference; path = update_check_settings_tests.rs; sourceTree = "<group>"; };
 		B90C91B20650B4CFA4CCF0FA /* achievements_journal_flush.rs */ = {isa = PBXFileReference; path = achievements_journal_flush.rs; sourceTree = "<group>"; };
+		BA336B62B563AA461C44E248 /* rewind.rs */ = {isa = PBXFileReference; path = rewind.rs; sourceTree = "<group>"; };
 		BAFD6BB9D92FD188B2377D6B /* achievements_mode_tests.rs */ = {isa = PBXFileReference; path = achievements_mode_tests.rs; sourceTree = "<group>"; };
 		BC6114C3189412DE3ACCBCD2 /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
-		BCAC28B1A879719AC6DE3C5B /* android_library_scan.rs */ = {isa = PBXFileReference; path = android_library_scan.rs; sourceTree = "<group>"; };
 		BD54A7765C1D43A768E6D3DC /* cloud_sync_state_tests.rs */ = {isa = PBXFileReference; path = cloud_sync_state_tests.rs; sourceTree = "<group>"; };
 		BD6EC1F40525CF6B74EAD55B /* artwork_fetch_job.rs */ = {isa = PBXFileReference; path = artwork_fetch_job.rs; sourceTree = "<group>"; };
 		C0534DA48004B235524914B8 /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
@@ -199,22 +207,23 @@
 		C22C853B9600D2271625CD63 /* cloud_commands_tests.rs */ = {isa = PBXFileReference; path = cloud_commands_tests.rs; sourceTree = "<group>"; };
 		C386F1DBC009BF33A9B501B0 /* play_session_worker_tests.rs */ = {isa = PBXFileReference; path = play_session_worker_tests.rs; sourceTree = "<group>"; };
 		C4042BBCA539D19294AB6280 /* state_load_rule.rs */ = {isa = PBXFileReference; path = state_load_rule.rs; sourceTree = "<group>"; };
+		C6979E4C197483E859C09EF4 /* mobile_library_scan_core.rs */ = {isa = PBXFileReference; path = mobile_library_scan_core.rs; sourceTree = "<group>"; };
 		CC05825A07AE0F6502026FEA /* data_folder_move_tests.rs */ = {isa = PBXFileReference; path = data_folder_move_tests.rs; sourceTree = "<group>"; };
 		CC40335E30FE797D5C77C879 /* cloud_play_guard_tests.rs */ = {isa = PBXFileReference; path = cloud_play_guard_tests.rs; sourceTree = "<group>"; };
 		CE17B55591E0E9BBBCADBAFE /* cloud_sign_in_commands.rs */ = {isa = PBXFileReference; path = cloud_sign_in_commands.rs; sourceTree = "<group>"; };
 		CFC9C7609E315C3586C9F891 /* netplay_room_flow_fake_api.rs */ = {isa = PBXFileReference; path = netplay_room_flow_fake_api.rs; sourceTree = "<group>"; };
 		D23B0FDCB94F7D70DA4C486B /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
 		D272C76A1449D18A1B72D84A /* runner_config_parity_gc_wii_tests.rs */ = {isa = PBXFileReference; path = runner_config_parity_gc_wii_tests.rs; sourceTree = "<group>"; };
-		D3A5222875EBAC626AD04B2B /* android_ra_replay.rs */ = {isa = PBXFileReference; path = android_ra_replay.rs; sourceTree = "<group>"; };
 		D3C59DD8069BDCB682072C4F /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
 		D3E0FB1F5FF446522F95C50F /* save_state_web_files_tests.rs */ = {isa = PBXFileReference; path = save_state_web_files_tests.rs; sourceTree = "<group>"; };
 		D4C7657C6E65F965FB83A48F /* startup_error_dialog.rs */ = {isa = PBXFileReference; path = startup_error_dialog.rs; sourceTree = "<group>"; };
-		D6D77258489CA2B496CEB596 /* ios_spike_ffi.rs */ = {isa = PBXFileReference; path = ios_spike_ffi.rs; sourceTree = "<group>"; };
 		D861F01DD51FAA18D46E09BE /* cloud_job_guard.rs */ = {isa = PBXFileReference; path = cloud_job_guard.rs; sourceTree = "<group>"; };
+		D8F56C4A0385D0CC12CF9673 /* mobile_account_saves.rs */ = {isa = PBXFileReference; path = mobile_account_saves.rs; sourceTree = "<group>"; };
 		D93CAD16B9D2A601A670EA7A /* runner_binary_path.rs */ = {isa = PBXFileReference; path = runner_binary_path.rs; sourceTree = "<group>"; };
 		DA94E397E9CAE3EFFA1A5188 /* cloud_library_pass.rs */ = {isa = PBXFileReference; path = cloud_library_pass.rs; sourceTree = "<group>"; };
-		DB0DF7173AF0881FCDBB9C47 /* android_rom_files.rs */ = {isa = PBXFileReference; path = android_rom_files.rs; sourceTree = "<group>"; };
+		DB49E5F297B59856C15CC663 /* mobile_game_launch.rs */ = {isa = PBXFileReference; path = mobile_game_launch.rs; sourceTree = "<group>"; };
 		DCC7A99DAC22526404551273 /* NostyraPluginTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = NostyraPluginTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		DE7D7F6E83EF819388B07CB4 /* ios_ffi_export_names.rs */ = {isa = PBXFileReference; path = ios_ffi_export_names.rs; sourceTree = "<group>"; };
 		DFA5AF30A0E1441E78586ED8 /* core_commands.rs */ = {isa = PBXFileReference; path = core_commands.rs; sourceTree = "<group>"; };
 		E0CF9C04E28DCC268526A1FD /* command_handlers.rs */ = {isa = PBXFileReference; path = command_handlers.rs; sourceTree = "<group>"; };
 		E224AADD1A066458A770B619 /* SpikePaths.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpikePaths.swift; sourceTree = "<group>"; };
@@ -222,16 +231,16 @@
 		E2587D72FE92AE2CA5B3F025 /* cloud_sync_state.rs */ = {isa = PBXFileReference; path = cloud_sync_state.rs; sourceTree = "<group>"; };
 		E30B80E0E004EAEC52682394 /* save_state_commands.rs */ = {isa = PBXFileReference; path = save_state_commands.rs; sourceTree = "<group>"; };
 		E4784AC4FABC821EBCD6027F /* achievements_commands_tests.rs */ = {isa = PBXFileReference; path = achievements_commands_tests.rs; sourceTree = "<group>"; };
+		E5814AB7A18FD75E00AC6084 /* mobile_achievements.rs */ = {isa = PBXFileReference; path = mobile_achievements.rs; sourceTree = "<group>"; };
 		E62DC81E5A33F142A191DCE0 /* game_removal_plan.rs */ = {isa = PBXFileReference; path = game_removal_plan.rs; sourceTree = "<group>"; };
 		E7EEC8E5FDAF58238FCD36B5 /* libapp.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libapp.a; sourceTree = "<group>"; };
-		E89AE42382F78CC41AC91053 /* android_game_launch.rs */ = {isa = PBXFileReference; path = android_game_launch.rs; sourceTree = "<group>"; };
 		E974A1C342BB74075D897F6A /* achievements_mode.rs */ = {isa = PBXFileReference; path = achievements_mode.rs; sourceTree = "<group>"; };
-		EC1B4D2D641C6DB5486DD13F /* pad_jni.rs */ = {isa = PBXFileReference; path = pad_jni.rs; sourceTree = "<group>"; };
 		EC918E23FCE3F53CF5E516FB /* bios_required_check.rs */ = {isa = PBXFileReference; path = bios_required_check.rs; sourceTree = "<group>"; };
+		EE4216BC1DA26BB37A673658 /* pad.rs */ = {isa = PBXFileReference; path = pad.rs; sourceTree = "<group>"; };
 		EE91FCC18E13AC43F1ADACF4 /* shader_presets_dir.rs */ = {isa = PBXFileReference; path = shader_presets_dir.rs; sourceTree = "<group>"; };
 		EF988BAF1BAF963AA1049896 /* cloud_provider_factory.rs */ = {isa = PBXFileReference; path = cloud_provider_factory.rs; sourceTree = "<group>"; };
+		F0690F0B11A7748A25BC904A /* pad.rs */ = {isa = PBXFileReference; path = pad.rs; sourceTree = "<group>"; };
 		F2EA534C5BAB32D51D4FDE2F /* blocking.rs */ = {isa = PBXFileReference; path = blocking.rs; sourceTree = "<group>"; };
-		F3ED706CEF01ACDAADACC037 /* android_local_folder_account.rs */ = {isa = PBXFileReference; path = android_local_folder_account.rs; sourceTree = "<group>"; };
 		F41EF21DA7A6A99E87FA857D /* nostyra-launcher_iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "nostyra-launcher_iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		F42174398EB9FBCA1D00A3A8 /* bios_import.rs */ = {isa = PBXFileReference; path = bios_import.rs; sourceTree = "<group>"; };
 		F5C3AF0BDBF5B5D44A6FBE07 /* play_commands.rs */ = {isa = PBXFileReference; path = play_commands.rs; sourceTree = "<group>"; };
@@ -276,6 +285,16 @@
 				0E057F434C9D72784B7C7D11 /* bindings.h */,
 			);
 			path = bindings;
+			sourceTree = "<group>";
+		};
+		13D094E27B416B9548B7BB91 /* android_game_session_jni */ = {
+			isa = PBXGroup;
+			children = (
+				F0690F0B11A7748A25BC904A /* pad.rs */,
+				27DD81A9573AEE65E0C987AA /* rewind.rs */,
+				21C60875979FC023347B75B4 /* state.rs */,
+			);
+			path = android_game_session_jni;
 			sourceTree = "<group>";
 		};
 		1E4ED2EAB7B656E1273A6988 /* log_secret_scrub */ = {
@@ -334,31 +353,11 @@
 			children = (
 				88A892625527CEF40D124994 /* achievements_journal_flush_tests.rs */,
 				B90C91B20650B4CFA4CCF0FA /* achievements_journal_flush.rs */,
-				7A2A937800AF960A116E63C6 /* android_account_saves.rs */,
-				78238B4E8655DDF40040479B /* android_achievements.rs */,
-				6C0F00B6E542DBE2B44FF448 /* android_core_change_backup.rs */,
 				5D08EDF3330FD564E34846EB /* android_drive_auth.rs */,
-				E89AE42382F78CC41AC91053 /* android_game_launch.rs */,
-				69DAFE7066B9E26F03DF9FCF /* android_game_session.rs */,
-				82F727217010A3252B74FA0D /* android_library_scan_core.rs */,
-				BCAC28B1A879719AC6DE3C5B /* android_library_scan.rs */,
+				751A1F942671C4600416E2D4 /* android_game_session_jni.rs */,
 				98288EB2030D298CB8E4189A /* android_licence_texts.rs */,
-				F3ED706CEF01ACDAADACC037 /* android_local_folder_account.rs */,
-				ABDCFA98511738733354E58F /* android_pad_input.rs */,
-				4610FEDF07DDFBF91BAA0ADE /* android_ra_credentials.rs */,
-				D3A5222875EBAC626AD04B2B /* android_ra_replay.rs */,
-				DB0DF7173AF0881FCDBB9C47 /* android_rom_files.rs */,
 				14F20D10CFB450126F6704A4 /* android_rom_tree.rs */,
-				4C5DEF1C82F79AFE32461BFB /* android_save_checkpoint.rs */,
-				3F3237E1A5360A294B0248D4 /* android_save_owner_tests.rs */,
-				7B906851E24D0C4F3FC90F53 /* android_save_owner.rs */,
-				6692550B4A07433D394616D5 /* android_shared_state_files.rs */,
-				881ACBE4122D27E0A018DC67 /* android_staged_game.rs */,
-				B094970BAB77C97C0D4B77BA /* android_state_container.rs */,
-				12FDB2DB0EADB06E6A52600B /* android_state_slots.rs */,
-				7377F4EB38765EC120A53069 /* android_sync_tree_replies.rs */,
 				139EADB526F34DF7746C0653 /* android_sync_tree.rs */,
-				6F5FCD623B37F689D512506F /* android_token_budget.rs */,
 				56A730F01998881DEC922D5B /* app_events.rs */,
 				8C285EC06AE8199AE8F22A31 /* app_state.rs */,
 				5E21F038A3BDD6783E430B39 /* asset_scope_dirs.rs */,
@@ -396,7 +395,9 @@
 				6D73811BBCFB3E60E9CFF779 /* gamepad_capture_state_tests.rs */,
 				B6343F01EAB2437454768521 /* gamepad_capture_state.rs */,
 				6EA72EE218BEDE6F45B6A9B2 /* gamepad_capture_thread.rs */,
-				D6D77258489CA2B496CEB596 /* ios_spike_ffi.rs */,
+				DE7D7F6E83EF819388B07CB4 /* ios_ffi_export_names.rs */,
+				88032E875E7088EC170E61E4 /* ios_ffi_header_parity_tests.rs */,
+				8E740EC49C673E974E759D5B /* ios_game_session_ffi.rs */,
 				1EFC15F89B854D28205C6C0A /* legacy_game_files_migration_tests.rs */,
 				33B565BCD13C6F6EC601FDE4 /* legacy_game_files_migration.rs */,
 				2B69AA003B9386A03189C712 /* lib.rs */,
@@ -405,6 +406,28 @@
 				50AF898011EF2E45136C3CA6 /* main.rs */,
 				92296A8954B60E5C73030B7C /* metadata_self_heal_tests.rs */,
 				69DAF38255ABA6C91D5E2B21 /* metadata_self_heal.rs */,
+				D8F56C4A0385D0CC12CF9673 /* mobile_account_saves.rs */,
+				E5814AB7A18FD75E00AC6084 /* mobile_achievements.rs */,
+				2FEE1A3D59CE9099A4FFFFCD /* mobile_core_change_backup.rs */,
+				DB49E5F297B59856C15CC663 /* mobile_game_launch.rs */,
+				6BC81A4C6377E6D39D6F6783 /* mobile_game_session.rs */,
+				C6979E4C197483E859C09EF4 /* mobile_library_scan_core.rs */,
+				89EAA196EA288CC90AB687AD /* mobile_library_scan.rs */,
+				66B5F7BFC96BA98058980DAE /* mobile_local_folder_account.rs */,
+				3BB923A73BB3F0037B0B0E5C /* mobile_pad_input.rs */,
+				8F2C1861CEAC679C541EC938 /* mobile_platform_catalog.rs */,
+				1A7CD4AC78CA87FB1259EFEF /* mobile_ra_credentials.rs */,
+				2AA7F6C3BA4C3337951E7DEF /* mobile_ra_replay.rs */,
+				39778F1CC64DC34CC6D8E1CE /* mobile_rom_files.rs */,
+				1C46F498051808B920FE1885 /* mobile_save_checkpoint.rs */,
+				0B57640FE97BCE74B89C491F /* mobile_save_owner_tests.rs */,
+				A77675593B9297232BAFC046 /* mobile_save_owner.rs */,
+				3221EFE24CB5E1516C961C85 /* mobile_shared_state_files.rs */,
+				81DDB158A591F9AFFAF31DEF /* mobile_staged_game.rs */,
+				5BFCFFE8B47F7B3C55459B99 /* mobile_state_container.rs */,
+				5E6E7447275F6790766C4A01 /* mobile_state_slots.rs */,
+				7E1542772082E0BC26D337BA /* mobile_sync_tree_replies.rs */,
+				B6E5163D76B86E0735D520F4 /* mobile_token_budget.rs */,
 				357F459A1410247B39F0E920 /* relinked_game_files_tests.rs */,
 				C1B4686F2D92C1535837AC05 /* relinked_game_files.rs */,
 				D93CAD16B9D2A601A670EA7A /* runner_binary_path.rs */,
@@ -419,12 +442,23 @@
 				8FBEA61D0E213C7F9B298893 /* update_release_rules_tests.rs */,
 				1AD3DF74360DBD1D35FBE469 /* update_release_rules.rs */,
 				814B654536D0373D8ABDD3EB /* update_release_types.rs */,
-				8E3991DDD62358723FAA13CB /* android_game_session */,
+				13D094E27B416B9548B7BB91 /* android_game_session_jni */,
 				FD62C5845CD9D961B1D5FDCF /* commands */,
+				BF92C9CD29CAC10F2F4A0C08 /* ios_game_session_ffi */,
 				1E4ED2EAB7B656E1273A6988 /* log_secret_scrub */,
+				7F042719B7D0668600A26F33 /* mobile_game_session */,
 			);
 			name = src;
 			path = ../../src;
+			sourceTree = "<group>";
+		};
+		7F042719B7D0668600A26F33 /* mobile_game_session */ = {
+			isa = PBXGroup;
+			children = (
+				EE4216BC1DA26BB37A673658 /* pad.rs */,
+				BA336B62B563AA461C44E248 /* rewind.rs */,
+			);
+			path = mobile_game_session;
 			sourceTree = "<group>";
 		};
 		8AC11B1B0C6C62B23E4BE47D /* Sources */ = {
@@ -435,14 +469,14 @@
 			path = Sources;
 			sourceTree = "<group>";
 		};
-		8E3991DDD62358723FAA13CB /* android_game_session */ = {
+		BF92C9CD29CAC10F2F4A0C08 /* ios_game_session_ffi */ = {
 			isa = PBXGroup;
 			children = (
-				EC1B4D2D641C6DB5486DD13F /* pad_jni.rs */,
-				8FFE8C47BD9782C757F72F80 /* rewind_jni.rs */,
-				AC8F52C67DACFC1FBF76971E /* state_jni.rs */,
+				91A121CB43A0BAADCCCF39E0 /* pad.rs */,
+				53816881F81150B37A83E18B /* rewind.rs */,
+				488708B25C9CBF97EFF23AE1 /* state.rs */,
 			);
-			path = android_game_session;
+			path = ios_game_session_ffi;
 			sourceTree = "<group>";
 		};
 		C4BB7C5EB4C3D38E9B6186B9 /* NostyraPlugin */ = {
@@ -561,18 +595,18 @@
 			path = commands;
 			sourceTree = "<group>";
 		};
-		"TEMP_07295913-F8E6-4E6D-9B60-52354CEE7AF4" /* x86_64 */ = {
-			isa = PBXGroup;
-			children = (
-			);
-			path = x86_64;
-			sourceTree = "<group>";
-		};
-		"TEMP_B75BEA92-8EDA-4B55-869F-55CED48A34E9" /* arm64 */ = {
+		"TEMP_2DCC96FD-8A42-4882-996A-4390618F4CE3" /* arm64 */ = {
 			isa = PBXGroup;
 			children = (
 			);
 			path = arm64;
+			sourceTree = "<group>";
+		};
+		"TEMP_572857B3-A013-4D69-B04C-B195229C50BA" /* x86_64 */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = x86_64;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -753,6 +787,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.nostyra.launcher.tests;
 				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "../../../../../crates/ios-native-bridge/ios/Sources/NostyraFFI/include/nostyra_game.h";
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Nostyra.app/Nostyra";
 			};
@@ -771,6 +806,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.nostyra.launcher.tests;
 				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "../../../../../crates/ios-native-bridge/ios/Sources/NostyraFFI/include/nostyra_game.h";
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Nostyra.app/Nostyra";
 			};
@@ -897,7 +933,7 @@
 				);
 				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
 				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
-				OTHER_LDFLAGS = "$(inherited) -Wl,-u,_nostyra_spike_abi";
+				OTHER_LDFLAGS = "$(inherited) -Wl,-u,_nostyra_game_open";
 				PRODUCT_BUNDLE_IDENTIFIER = com.nostyra.launcher;
 				PRODUCT_NAME = Nostyra;
 				SDKROOT = iphoneos;

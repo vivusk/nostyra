@@ -10,8 +10,8 @@ use cloud_sync::{AccessToken, CloudError, SecretString};
 use serde::{Deserialize, Serialize};
 use tauri::{plugin::PluginHandle, Manager, Runtime};
 
-use crate::android_save_owner::{self as saves, Adoption, OwnerBinding};
 use crate::cloud_provider_factory::{AccountState, CloudAccount};
+use crate::mobile_save_owner::{self as saves, Adoption, OwnerBinding};
 use cloud_sync::{
     providers::{
         google_drive_account::{
@@ -98,14 +98,14 @@ pub fn account(root: &Path) -> AccountState {
     let token_transport = transport.clone();
     let account_id = binding.id.clone();
     let email = binding.label.clone();
-    let in_flight = crate::android_token_budget::process_limiter();
+    let in_flight = crate::mobile_token_budget::process_limiter();
     let source = Box::new(move |budget, invalidated: Option<&SecretString>| {
         let app = app.clone();
         let email = email.clone();
         let transport = token_transport.clone();
         let account_id = account_id.clone();
         let invalidated = invalidated.cloned();
-        crate::android_token_budget::run(&in_flight, budget, move |cancelled| {
+        crate::mobile_token_budget::run(&in_flight, budget, move |cancelled| {
             if let Some(token) = invalidated {
                 let handle = app.state::<DriveAuth<tauri::Wry>>();
                 let _: serde_json::Value = handle

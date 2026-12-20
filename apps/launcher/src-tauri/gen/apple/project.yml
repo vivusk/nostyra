@@ -78,7 +78,7 @@ targets:
         EXCLUDED_ARCHS[sdk=iphoneos*]: x86_64
       configs:
         debug:
-          OTHER_LDFLAGS: "$(inherited) -Wl,-u,_nostyra_spike_abi"
+          OTHER_LDFLAGS: "$(inherited) -Wl,-u,_nostyra_game_open"
       groups: [app]
     dependencies:
       - framework: snes9x_libretro.xcframework
@@ -135,5 +135,6 @@ targets:
         DEVELOPMENT_TEAM: $(APPLE_DEVELOPMENT_TEAM)
         PRODUCT_BUNDLE_IDENTIFIER: com.nostyra.launcher.tests
         GENERATE_INFOPLIST_FILE: YES
+        SWIFT_OBJC_BRIDGING_HEADER: "../../../../../crates/ios-native-bridge/ios/Sources/NostyraFFI/include/nostyra_game.h"
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Nostyra.app/Nostyra"
         BUNDLE_LOADER: "$(TEST_HOST)"

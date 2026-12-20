@@ -1,7 +1,7 @@
 //! Android save-state layout is chosen once per session.
 use crate::{
-    android_shared_state_files as shared,
-    android_state_container::{self as legacy, MAX_STATE, SLOT_COUNT},
+    mobile_shared_state_files as shared,
+    mobile_state_container::{self as legacy, MAX_STATE, SLOT_COUNT},
 };
 use ipc_protocol::{
     state_file, state_slot_file, StateSidecar, StateSlotId, MAX_STATE_SLOT, STATE_FILE_EXT,
@@ -33,7 +33,7 @@ impl StateSlots {
         rom: &Path,
         name: &str,
     ) -> io::Result<Self> {
-        if system_catalog::android_core_shares_states(id) {
+        if system_catalog::mobile_core_shares_states(id) {
             return Ok(Self::Shared {
                 directory: save.into(),
                 strict: system_catalog::core(id).is_some_and(|spec| spec.strict_state_version),
@@ -158,7 +158,7 @@ impl StateSlots {
             Self::Legacy { directory, content } => {
                 let (header, state) = legacy::read(
                     &state_file(directory, slot, STATE_FILE_EXT),
-                    &slot.to_string(),
+                    slot.to_string(),
                 )?;
                 if header.core_name != info.name {
                     return Err("This state was saved with a different emulator core.".into());

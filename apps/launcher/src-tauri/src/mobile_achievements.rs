@@ -54,9 +54,7 @@ impl Session {
         let transport = Arc::new(achievements::OfflineCacheTransport::with_codec(
             network,
             &launch.root,
-            Arc::new(crate::android_ra_credentials::CacheCodec(
-                launch.app.clone(),
-            )),
+            Arc::new(crate::mobile_ra_credentials::CacheCodec(launch.app.clone())),
         ));
         let identity = (launch.app.clone(), launch.credentials.clone());
         let mut session = Self::with_transport(
@@ -96,8 +94,8 @@ impl Session {
             deferred: Some(request),
             original_rom_hash: None,
             retrying_original_rom: false,
-            root: root,
-            content_id: content_id,
+            root,
+            content_id,
             user: credentials.user,
             journal,
             notices: Vec::new(),
@@ -160,7 +158,7 @@ impl Session {
         }
         self.client.complete_ready_requests();
         let observations = self.client.drain_request_observations();
-        let journal_guard = crate::android_ra_replay::lock_journal();
+        let journal_guard = crate::mobile_ra_replay::lock_journal();
         for observation in observations {
             match observation {
                 RequestObservation::Sent(t) => {
@@ -289,7 +287,7 @@ impl Session {
             let state = app.state::<crate::app_state::AppState>();
             let network =
                 UreqTransport::new(&crate::commands::achievements_commands::launcher_user_agent());
-            let codec = Arc::new(crate::android_ra_credentials::CacheCodec(app.clone()));
+            let codec = Arc::new(crate::mobile_ra_credentials::CacheCodec(app.clone()));
             let summary = achievements::replay_pending_unlocks_guarded(
                 &PendingJournal::new(&root),
                 &network,
@@ -299,13 +297,13 @@ impl Session {
                     if session.is_none() || !alive.load(Ordering::Acquire) {
                         return None;
                     }
-                    let credential_guard = crate::android_ra_credentials::lock_credentials();
-                    if !matches!(crate::android_ra_credentials::load(&app),
+                    let credential_guard = crate::mobile_ra_credentials::lock_credentials();
+                    if !matches!(crate::mobile_ra_credentials::load(&app),
                         Ok(Some(ref current)) if current == &expected)
                     {
                         return None;
                     }
-                    let journal_guard = crate::android_ra_replay::lock_journal();
+                    let journal_guard = crate::mobile_ra_replay::lock_journal();
                     Some((session, credential_guard, journal_guard))
                 },
                 Some(codec),
@@ -413,7 +411,7 @@ impl Drop for Session {
     }
 }
 
-#[cfg(debug_assertions)]
+#[cfg(all(debug_assertions, target_os = "android"))]
 #[allow(unsafe_code)] // JNI export is used only by instrumentation tests.
 mod android_fixture_test {
     use super::*;
@@ -608,7 +606,7 @@ mod android_fixture_test {
         // Restart the launcher offline and retry without starting another game.
         let background_transport = achievements::OfflineCacheTransport::new(fake.clone(), root);
         let offline_summary =
-            crate::android_ra_replay::replay_for(root, &credentials, &background_transport);
+            crate::mobile_ra_replay::replay_for(root, &credentials, &background_transport);
         if offline_summary.delivered != 0 || journal.list().len() != 1 {
             return Err("offline startup lost pending unlock".into());
         }
@@ -622,7 +620,7 @@ mod android_fixture_test {
             user: "Other".into(),
             token: "other".into(),
         };
-        crate::android_ra_replay::replay_for(root, &other, &background_transport);
+        crate::mobile_ra_replay::replay_for(root, &other, &background_transport);
         let after = fake
             .kinds()
             .iter()
@@ -658,7 +656,7 @@ mod android_fixture_test {
         }
         fake.respond("awardachievement", 200, r#"{"Success":true,"Score":15,"SoftcoreScore":8,"AchievementID":0,"AchievementsRemaining":1}"#);
         let resumed_transport = achievements::OfflineCacheTransport::new(fake.clone(), root);
-        let summary = crate::android_ra_replay::replay_for(root, &credentials, &resumed_transport);
+        let summary = crate::mobile_ra_replay::replay_for(root, &credentials, &resumed_transport);
         if summary.delivered != 1 || !journal.list().is_empty() {
             return Err(format!("pending unlock did not replay: {summary:?}"));
         }
@@ -667,7 +665,7 @@ mod android_fixture_test {
             .iter()
             .filter(|kind| *kind == "awardachievement")
             .count();
-        crate::android_ra_replay::replay_for(root, &credentials, &resumed_transport);
+        crate::mobile_ra_replay::replay_for(root, &credentials, &resumed_transport);
         if fake
             .kinds()
             .iter()

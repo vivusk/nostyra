@@ -1,5 +1,5 @@
 use super::*;
-use crate::android_local_folder_account::{probe, release_mode};
+use crate::mobile_local_folder_account::{probe, release_mode};
 use cloud_sync::{CloudError, DocumentTree, ListEntry};
 use std::path::Path;
 
@@ -33,7 +33,7 @@ fn probe_and_grant_policy() {
     let h = TestHost::new("android");
     let dir = tempfile::tempdir().unwrap();
     let tree = Arc::new(FsDocumentTree::new(dir.path()));
-    use crate::android_save_owner::*;
+    use crate::mobile_save_owner::*;
     let _guard = lock_account_mutation();
     let db = storage_db::open_in_memory_database().unwrap();
     let existing = OwnerBinding {
@@ -51,7 +51,7 @@ fn probe_and_grant_policy() {
     let config = || fs::read(config_layers::global_config_path(h.root())).unwrap();
     let before = config();
     let check = || {
-        crate::android_local_folder_account::probe_then_adopt(
+        crate::mobile_local_folder_account::probe_then_adopt(
             tree.as_ref(),
             Ok(h.root().to_owned()),
             Instant::now() + Duration::from_millis(100),
@@ -98,7 +98,7 @@ fn probe_and_grant_policy() {
 
 #[test]
 fn abandoned_grant_after_restart_keeps_selected_folder_and_rom_read() {
-    use crate::android_save_owner::*;
+    use crate::mobile_save_owner::*;
     let _guard = lock_account_mutation();
     let host = TestHost::new("android");
     let root = host.root();
@@ -131,7 +131,7 @@ fn abandoned_grant_after_restart_keeps_selected_folder_and_rom_read() {
 
 #[test]
 fn exit_does_not_wait_for_grant_check_or_push_after_switch() {
-    use crate::android_save_owner::*;
+    use crate::mobile_save_owner::*;
     let _guard = lock_account_mutation();
     let host = TestHost::new("android");
     let root = host.root();

@@ -45,8 +45,8 @@ pub fn get_systems() -> Vec<SystemView> {
     system_catalog::ALL_SYSTEMS
         .iter()
         .filter_map(|spec| {
-            let core_id = if cfg!(target_os = "android") {
-                system_catalog::android_core_id(spec.id)?
+            let core_id = if cfg!(mobile) {
+                crate::mobile_platform_catalog::mobile_core_id(spec.id)?
             } else {
                 spec.default_core_id
             };

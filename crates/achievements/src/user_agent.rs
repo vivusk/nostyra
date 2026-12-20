@@ -94,7 +94,7 @@ fn os_name_and_version() -> (&'static str, Option<(u32, u32)>) {
 }
 
 /// `"6.5.0-27-generic"` → `(6, 5)`.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg(any(test, target_os = "linux", target_os = "macos"))]
 fn major_minor(version: &str) -> Option<(u32, u32)> {
     let mut parts = version.trim().split(|c: char| !c.is_ascii_digit());
     let major = parts.next()?.parse().ok()?;

@@ -1,6 +1,6 @@
 use super::*;
 use crate::cloud_provider_factory::cloud_config;
-use crate::cloud_unit_guard::{android_save_dir, game_sync_units};
+use crate::cloud_unit_guard::{game_sync_units, mobile_save_dir};
 use crate::commands::game_data_target::GameDataTarget;
 use std::fs;
 
@@ -94,10 +94,10 @@ fn first_setup_requires_idle_session_then_adopts_and_reselects() {
     let root = dir.path();
     let (db, target) = game(system_catalog::LYNX.id);
     let saves = target.saves_dir(root).unwrap();
-    let local = android_save_dir(saves.clone(), &target.system, "local");
+    let local = mobile_save_dir(saves.clone(), &target.system, "local");
     fs::create_dir_all(&local).unwrap();
     fs::write(local.join("save.srm"), b"local").unwrap();
-    let assigned = android_save_dir(saves, &target.system, &drive().key());
+    let assigned = mobile_save_dir(saves, &target.system, &drive().key());
     assert!(adopt(root, &db, true, drive()).is_err());
     assert!(!assigned.exists() && owner(root).unwrap().is_none());
     assert_eq!(

@@ -1,28 +1,10 @@
 //! Runtime port changes on the emulation thread.
-use super::{fail, GameSession, SESSION};
+use super::{fail, SESSION};
 use jni::{
     objects::JClass,
     sys::{jboolean, jint, JNI_FALSE, JNI_TRUE},
     JNIEnv,
 };
-use libretro_host::RETRO_DEVICE_JOYPAD;
-
-impl GameSession {
-    pub(super) fn restore_pad_device(&mut self) {
-        let Some(device) = self.analog_device else {
-            return;
-        };
-        // PCSX retains its protocol state in the save. Replug from a known digital
-        // device to reset a restored pad's mode before sending the toggle.
-        self.core
-            .set_controller_port_devices(&[RETRO_DEVICE_JOYPAD]);
-        if self.analog {
-            self.core.set_controller_port_devices(&[device]);
-            self.dual_shock.replug();
-        }
-    }
-}
-
 #[no_mangle]
 pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeAnalogPad(
     mut env: JNIEnv,
@@ -32,16 +14,7 @@ pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeAnalogPad(
     let result = SESSION.with(|session| {
         let mut session = session.borrow_mut();
         let game = session.as_mut().ok_or("No active game.")?;
-        if game.analog_device.is_none() {
-            return Ok(JNI_FALSE);
-        }
-        let enabled = enabled == JNI_TRUE;
-        if game.analog != enabled {
-            game.analog = enabled;
-            game.sticks = [0; 4];
-            game.restore_pad_device();
-        }
-        Ok(JNI_TRUE)
+        Ok(game.analog_pad(enabled == JNI_TRUE).into())
     });
     result.unwrap_or_else(|error: &str| {
         fail(&mut env, error.into());
@@ -60,7 +33,7 @@ pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeSticks(
 ) {
     SESSION.with(|session| {
         if let Some(game) = session.borrow_mut().as_mut() {
-            game.sticks = [lx, ly, rx, ry].map(|v| v.clamp(-32767, 32767) as i16);
+            game.sticks([lx, ly, rx, ry]);
         } else {
             fail(&mut env, "No active game.".into());
         }

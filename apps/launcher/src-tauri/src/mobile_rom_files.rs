@@ -1,6 +1,6 @@
 //! Load ROMs and their sidecar patches through the selected Android document tree.
 
-use crate::{android_library_scan_core::Document, android_staged_game::ROM_LIMIT};
+use crate::{mobile_library_scan_core::Document, mobile_staged_game::ROM_LIMIT};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,

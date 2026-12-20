@@ -70,8 +70,8 @@ pub fn cloud_config(data_root: &Path) -> CloudConfig {
 /// The scope the user's toggles give (per-file cap built in).
 pub fn sync_scope(config: &CloudConfig) -> SyncScope {
     SyncScope {
-        sync_states: cfg!(target_os = "android") || config.sync_states,
-        android: cfg!(target_os = "android"),
+        sync_states: cfg!(mobile) || config.sync_states,
+        android: cfg!(mobile),
         ..SyncScope::default()
     }
 }
@@ -79,14 +79,14 @@ pub fn sync_scope(config: &CloudConfig) -> SyncScope {
 pub fn scope_for_unit(mut scope: SyncScope, unit: &cloud_sync::SyncUnit) -> SyncScope {
     if scope.android {
         scope.sync_states &= matches!(unit, cloud_sync::SyncUnit::Game { system, .. }
-            if system_catalog::android_core_id(system).is_some_and(system_catalog::android_core_shares_states));
+            if crate::mobile_platform_catalog::mobile_core_id(system).is_some_and(system_catalog::mobile_core_shares_states));
     }
     scope
 }
 
 /// Desktop sync supports every system. Android syncs the systems it can play.
 pub fn syncs_system(provider: CloudProviderId, system: &str) -> bool {
-    syncs_system_on_platform(provider, system, cfg!(target_os = "android"))
+    syncs_system_on_platform(provider, system, cfg!(mobile))
 }
 
 pub(crate) fn syncs_system_on_platform(
@@ -94,7 +94,7 @@ pub(crate) fn syncs_system_on_platform(
     system: &str,
     android: bool,
 ) -> bool {
-    !android || system_catalog::plays_on_android(system)
+    !android || crate::mobile_platform_catalog::plays_on_mobile(system)
 }
 
 /// The account for `config`, reusing the cached provider while the config and the
@@ -111,12 +111,15 @@ pub fn current_account(
     }
     #[cfg(target_os = "android")]
     if config.provider == CloudProviderId::LocalFolder {
-        return crate::android_local_folder_account::account(
+        return crate::mobile_local_folder_account::account(
             data_root,
             cloud,
             &config.local_folder,
             true,
         );
+    }
+    if cfg!(target_os = "ios") {
+        return AccountState::Unavailable(config.provider);
     }
     current_account_with(data_root, cloud, config, google_credentials)
 }

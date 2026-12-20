@@ -1,5 +1,5 @@
 //! Storage-independent document provider seam for the Android library scanner.
-use crate::android_staged_game::{accepts_extension, StagedGame};
+use crate::mobile_staged_game::{accepts_extension, StagedGame};
 use game_library::SystemCatalogs;
 use std::{
     collections::HashSet,
@@ -67,10 +67,12 @@ pub fn scan<P: DocumentProvider>(
                 continue;
             };
             if hidden_tracks.contains(&doc.uri)
-                || !system_catalog::ANDROID_SYSTEMS.iter().any(|system| {
-                    accepts_extension(system, ext)
-                        && doc.size.is_none_or(|size| system.accepts_size(size))
-                })
+                || !crate::mobile_platform_catalog::MOBILE_SYSTEMS
+                    .iter()
+                    .any(|system| {
+                        accepts_extension(system, ext)
+                            && doc.size.is_none_or(|size| system.accepts_size(size))
+                    })
             {
                 continue;
             }
@@ -138,7 +140,7 @@ fn identify(
     catalogs: &SystemCatalogs,
 ) -> Result<Option<storage_db::ScannedGame>, String> {
     let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
-    let systems = system_catalog::ANDROID_SYSTEMS;
+    let systems = crate::mobile_platform_catalog::MOBILE_SYSTEMS;
     let system =
         match system_catalog::classify_among(systems, ext, size, path, &disc_image::DiscImageProbe)
         {
@@ -340,10 +342,10 @@ mod tests {
         std::fs::write(unit.local_dir().join("save.srm"), b"pending-a").unwrap();
         storage_db::remove_library_folder(&mut db.lock().unwrap(), folders[0].id).unwrap();
         assert!(games(&db).is_empty());
-        crate::android_account_saves::begin_switch(root.path(), "a", "b").unwrap();
-        crate::android_account_saves::stage_library(root.path(), "a", &db.lock().unwrap()).unwrap();
-        crate::android_account_saves::mark_prepared(root.path()).unwrap();
-        crate::android_account_saves::recover_switch(root.path(), "b").unwrap();
+        crate::mobile_account_saves::begin_switch(root.path(), "a", "b").unwrap();
+        crate::mobile_account_saves::stage_library(root.path(), "a", &db.lock().unwrap()).unwrap();
+        crate::mobile_account_saves::mark_prepared(root.path()).unwrap();
+        crate::mobile_account_saves::recover_switch(root.path(), "b").unwrap();
         std::fs::write(unit.local_dir().join("save.srm"), b"progress-b").unwrap();
         let readded =
             storage_db::add_library_folder(&db.lock().unwrap(), "content://a", 1).unwrap();
@@ -355,7 +357,7 @@ mod tests {
             .unwrap()
             .remove(0);
         assert_eq!(readded_unit.key(), unit.key());
-        assert!(crate::android_account_saves::restore(root.path(), "a", &readded_unit).unwrap());
+        assert!(crate::mobile_account_saves::restore(root.path(), "a", &readded_unit).unwrap());
         assert_eq!(
             std::fs::read(readded_unit.local_dir().join("save.srm")).unwrap(),
             b"pending-a"

@@ -3,17 +3,23 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use game_library::{read_scan_options, scan_library_with_options, ScanProgress, ScanSummary};
+use game_library::read_scan_options;
+#[cfg(any(not(mobile), test))]
+use game_library::ScanSummary;
+#[cfg(not(mobile))]
+use game_library::{scan_library_with_options, ScanProgress};
 use tauri::{AppHandle, Manager, State};
 
-use crate::app_events::{
-    emit, ScanFinishedPayload, ScanProblem, ScanProgressPayload, MAX_SCAN_PROBLEMS, SCAN_FINISHED,
-    SCAN_PROGRESS,
-};
-use crate::app_state::{lock, unix_now, AppState};
+use crate::app_events::{emit, ScanFinishedPayload, ScanProgressPayload, SCAN_FINISHED};
+#[cfg(any(not(mobile), test))]
+use crate::app_events::{ScanProblem, MAX_SCAN_PROBLEMS};
+use crate::app_state::{lock, AppState};
 use crate::command_error::CommandResult;
 use crate::commands::artwork_auto_fetch_hook::maybe_start_artwork_fetch;
+#[cfg(not(mobile))]
 use crate::relinked_game_files::migrate_relinked_game_files;
+#[cfg(not(mobile))]
+use crate::{app_events::SCAN_PROGRESS, app_state::unix_now};
 
 #[tauri::command]
 pub fn get_scan_zip_archives(state: State<'_, AppState>) -> CommandResult<bool> {
@@ -103,15 +109,14 @@ fn scan_all_folders(
     total: &mut ScanFinishedPayload,
     errors: &mut Vec<String>,
 ) {
-    #[cfg(target_os = "android")]
+    #[cfg(mobile)]
     {
-        if let Err(error) = crate::android_library_scan::scan(app, state, cancel) {
+        if let Err(error) = crate::mobile_library_scan::scan(app, state, cancel) {
             errors.push(error);
         }
         let _ = total;
-        return;
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(mobile))]
     let folders = match storage_db::list_library_folders(&state.db()) {
         Ok(folders) => folders,
         Err(err) => {
@@ -119,7 +124,7 @@ fn scan_all_folders(
             return;
         }
     };
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(mobile))]
     {
         let report = |progress: &ScanProgress| {
             let payload = ScanProgressPayload {
@@ -173,6 +178,7 @@ fn scan_all_folders(
 }
 
 /// "E:\ROMs: library folder not found…" — the folder is named even when the error is not.
+#[cfg(any(not(mobile), test))]
 fn folder_error(folder: &str, error: &str) -> String {
     if error.contains(folder) {
         error.to_string()
@@ -181,6 +187,7 @@ fn folder_error(folder: &str, error: &str) -> String {
     }
 }
 
+#[cfg(any(not(mobile), test))]
 fn add_summary(total: &mut ScanFinishedPayload, summary: &ScanSummary) {
     total.added += summary.added;
     total.updated += summary.updated;

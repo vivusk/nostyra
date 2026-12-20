@@ -53,19 +53,19 @@ pub async fn game_achievements(
         let target = GameDataTarget::load(&state, game_id)?;
         let data_root = &state.paths.data_root;
         let config_root = data_root.clone();
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(mobile))]
         let logged_in = matches!(achievements::load_credentials(data_root), Ok(Some(_)));
-        #[cfg(target_os = "android")]
-        let credentials = crate::android_ra_credentials::load(&app).ok().flatten();
-        #[cfg(target_os = "android")]
+        #[cfg(mobile)]
+        let credentials = crate::mobile_ra_credentials::load(&app).ok().flatten();
+        #[cfg(mobile)]
         let logged_in = credentials.is_some();
-        #[cfg(target_os = "android")]
+        #[cfg(mobile)]
         let scoped_root = credentials
             .as_ref()
-            .map(|c| crate::android_ra_credentials::account_root(data_root, &c.user));
-        #[cfg(target_os = "android")]
+            .map(|c| crate::mobile_ra_credentials::account_root(data_root, &c.user));
+        #[cfg(mobile)]
         let data_root = scoped_root.as_deref().unwrap_or(data_root);
-        #[cfg(target_os = "android")]
+        #[cfg(mobile)]
         if let Some(root) = scoped_root.as_deref() {
             if let Err(error) = crate::asset_scope_dirs::allow_badge_cache_dir(&app, root) {
                 tracing::warn!(%error, "cannot allow achievement badge cache");

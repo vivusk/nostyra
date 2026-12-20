@@ -127,7 +127,7 @@ pub async fn change_data_folder(
 }
 
 fn ensure_data_folder_change_supported() -> CommandResult<()> {
-    if cfg!(target_os = "android") {
+    if cfg!(mobile) {
         return Err(CommandError::invalid(
             "Changing the data folder is not available on Android.",
         ));

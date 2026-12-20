@@ -3,6 +3,7 @@
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
+#[cfg(not(mobile))]
 pub const SCAN_PROGRESS: &str = "scan-progress";
 pub const SCAN_FINISHED: &str = "scan-finished";
 pub const CORE_DOWNLOAD_PROGRESS: &str = "core-download-progress";
@@ -54,7 +55,7 @@ pub struct ScanFinishedPayload {
     pub relinked: usize,
     pub skipped: usize,
     pub failed_files: usize,
-    /// Why files were not added (first [`MAX_SCAN_PROBLEMS`]; `failed_files` counts all).
+    /// Why files were not added (first `MAX_SCAN_PROBLEMS`; `failed_files` counts all).
     pub failures: Vec<ScanProblem>,
     pub cancelled: bool,
     /// A folder that could not be scanned at all (e.g. drive unplugged).
@@ -62,6 +63,7 @@ pub struct ScanFinishedPayload {
 }
 
 /// Scan problems listed in the "files not added" dialog at most.
+#[cfg(any(not(mobile), test))]
 pub const MAX_SCAN_PROBLEMS: usize = 100;
 
 /// One file a scan could not add, with a readable reason.

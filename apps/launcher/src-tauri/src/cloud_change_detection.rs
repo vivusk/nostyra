@@ -37,11 +37,11 @@ pub fn changed_or_dirty(
             keys.insert(key.clone());
             continue;
         }
-        #[cfg(any(target_os = "android", test))]
+        #[cfg(any(mobile, test))]
         let pending_android_save = scope.android
-            && (crate::android_account_saves::has_snapshot(data_root, &account.account_key, unit)
+            && (crate::mobile_account_saves::has_snapshot(data_root, &account.account_key, unit)
                 || checkpoint_pending(data_root, unit, &account.account_key));
-        #[cfg(not(any(target_os = "android", test)))]
+        #[cfg(not(any(mobile, test)))]
         let pending_android_save = false;
         if pending_android_save || local_dirty(unit, base.as_ref(), &scope) {
             keys.insert(key.clone());
@@ -50,7 +50,7 @@ pub fn changed_or_dirty(
     Ok((index, keys))
 }
 
-#[cfg(any(target_os = "android", test))]
+#[cfg(any(mobile, test))]
 fn checkpoint_pending(data_root: &Path, unit: &SyncUnit, account: &str) -> bool {
     let SyncUnit::Game {
         system,
@@ -61,7 +61,7 @@ fn checkpoint_pending(data_root: &Path, unit: &SyncUnit, account: &str) -> bool 
         return false;
     };
     let journal =
-        crate::android_account_saves::checkpoint_dir(data_root, system, content_sha1, account);
+        crate::mobile_account_saves::checkpoint_dir(data_root, system, content_sha1, account);
     ["pending", "needs-resave", "committed"]
         .iter()
         .any(|name| journal.join(name).exists())

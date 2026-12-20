@@ -46,9 +46,9 @@ pub async fn get_resume_info(app: AppHandle, game_id: i64) -> CommandResult<Resu
         let data_root = &state.paths.data_root;
         let target = GameDataTarget::load(&state, game_id)?;
         let (config, _) = target.resolve_with_warnings(data_root);
-        #[cfg(target_os = "android")]
+        #[cfg(mobile)]
         let point = android_resume_point(&app, &state, &target)?;
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(mobile))]
         let point = match target.saves_dir(data_root) {
             Some(dir) => {
                 let rule = StateLoadRule::for_game(&state, &target)?;
@@ -62,25 +62,25 @@ pub async fn get_resume_info(app: AppHandle, game_id: i64) -> CommandResult<Resu
     .await
 }
 
-#[cfg(target_os = "android")]
+#[cfg(mobile)]
 fn android_resume_point(
     app: &AppHandle,
     state: &AppState,
     target: &GameDataTarget,
 ) -> CommandResult<Option<ResumePoint>> {
     let root = &state.paths.data_root;
-    let Some(core) = system_catalog::android_core_id(&target.system) else {
+    let Some(core) = crate::mobile_platform_catalog::mobile_core_id(&target.system) else {
         return Ok(None);
     };
-    if system_catalog::android_core_shares_states(core) {
+    if system_catalog::mobile_core_shares_states(core) {
         let rule = StateLoadRule::for_game(state, target)?;
         return Ok(target.saves_dir(root).and_then(|dir| {
             read_resume_point(&dir, current_patch_crc32(&target.rom_path), &rule)
         }));
     }
-    let owner = crate::android_save_owner::owner_key(root)
+    let owner = crate::mobile_save_owner::owner_key(root)
         .map_err(|error| crate::command_error::CommandError::new("storage", error.to_string()))?;
-    let dir = crate::android_game_launch::private_state_dir(
+    let dir = crate::mobile_game_launch::private_state_dir(
         root,
         target,
         owner.as_deref().unwrap_or("local"),

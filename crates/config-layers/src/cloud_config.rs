@@ -87,8 +87,9 @@ pub(crate) const CLOUD_KEY_CHECKS: [KeyCheck; 4] = [
         v.as_str().and_then(CloudProviderId::parse).is_some()
     }),
     ("cloud", "local_folder", |v: &Value| {
-        v.as_str()
-            .is_some_and(|path| valid_folder(path, cfg!(target_os = "android")))
+        v.as_str().is_some_and(|path| {
+            valid_folder(path, cfg!(any(target_os = "android", target_os = "ios")))
+        })
     }),
     ("cloud", "sync_states", |v: &Value| v.is_bool()),
     ("cloud", "sync_on_start", |v: &Value| v.is_bool()),

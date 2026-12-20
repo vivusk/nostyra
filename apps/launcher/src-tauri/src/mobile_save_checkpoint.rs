@@ -98,6 +98,7 @@ pub fn replace_pair(
     checkpoint_inner(save_dir, journal_dir, regions, true, &mut |_| Ok(()))
 }
 
+#[cfg(test)]
 fn checkpoint_with(
     save_dir: &Path,
     journal_dir: &Path,

@@ -4,7 +4,7 @@ pub use mobile::*;
 
 #[cfg(target_os = "android")]
 mod mobile {
-    use crate::android_sync_tree_replies::*;
+    use crate::mobile_sync_tree_replies::*;
     use cloud_sync::{CloudError, DocumentTree, ListEntry};
     use serde::de::DeserializeOwned;
     use serde_json::{json, Value};
@@ -142,8 +142,8 @@ mod mobile {
 #[tauri::command]
 pub async fn pick_android_sync_tree(app: tauri::AppHandle) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        crate::android_local_folder_account::recover_grants(&app);
-        mobile::call::<crate::android_sync_tree_replies::Choice>(
+        crate::mobile_local_folder_account::recover_grants(&app);
+        mobile::call::<crate::mobile_sync_tree_replies::Choice>(
             &app,
             "chooseSyncTree",
             serde_json::json!({}),

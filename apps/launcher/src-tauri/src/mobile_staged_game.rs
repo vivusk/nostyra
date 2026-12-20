@@ -1,6 +1,6 @@
 //! App-owned copies of SAF files. Native disc readers need a regular path and
 //! CUE sheets need their tracks under the names referenced in the sheet.
-use crate::android_library_scan_core::Document;
+use crate::mobile_library_scan_core::Document;
 use std::{
     collections::{HashMap, HashSet},
     fs,

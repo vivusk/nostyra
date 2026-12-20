@@ -1,12 +1,12 @@
 //! Android Play entry point. The selected SAF ROM is staged and reidentified.
 use crate::{
-    android_rom_files,
-    android_staged_game::{accepts_extension, StagedGame},
     app_events::{emit, SessionEndedPayload, SessionPayload, SESSION_ENDED, SESSION_STARTED},
     app_state::{lock, ActiveSession, AppState},
-    cloud_unit_guard::{android_save_dir, clear_units_for_play, session_unit_keys},
+    cloud_unit_guard::{clear_units_for_play, mobile_save_dir, session_unit_keys},
     command_error::{CommandError, CommandResult},
     commands::game_data_target::GameDataTarget,
+    mobile_rom_files,
+    mobile_staged_game::{accepts_extension, StagedGame},
 };
 use serde::Serialize;
 use std::sync::{Mutex, OnceLock};
@@ -47,7 +47,7 @@ pub fn start(app: &AppHandle, game_id: i64, resume: bool) -> CommandResult<()> {
     }
     let system = system_catalog::system(&game.platform_id)
         .ok_or_else(|| CommandError::invalid("Unknown system"))?;
-    let Some(core) = system_catalog::android_core_id(system.id) else {
+    let Some(core) = crate::mobile_platform_catalog::mobile_core_id(system.id) else {
         return Err(CommandError::invalid(
             "This system is unavailable on Android.",
         ));
@@ -59,8 +59,10 @@ pub fn start(app: &AppHandle, game_id: i64, resume: bool) -> CommandResult<()> {
     }
     let keys = session_unit_keys(&target);
     clear_units_for_play(&state.cloud, &keys);
-    let plugin = app.state::<PluginHandle<tauri::Wry>>();
-    let siblings = android_rom_files::list_siblings(plugin.inner(), &game.rom_path);
+    let plugin = app
+        .try_state::<PluginHandle<tauri::Wry>>()
+        .ok_or_else(|| CommandError::invalid("Not available on iOS yet"))?;
+    let siblings = mobile_rom_files::list_siblings(plugin.inner(), &game.rom_path);
     let disc = system.media == system_catalog::Media::Disc;
     if disc && siblings.is_err() {
         return Err(CommandError::invalid(
@@ -76,7 +78,7 @@ pub fn start(app: &AppHandle, game_id: i64, resume: bool) -> CommandResult<()> {
     let files = siblings
         .as_ref()
         .map_or_else(|_| Default::default(), |files| files.files());
-    let stage = |uri: &str, limit| android_rom_files::stage_file_up_to(plugin.inner(), uri, limit);
+    let stage = |uri: &str, limit| mobile_rom_files::stage_file_up_to(plugin.inner(), uri, limit);
     let staged = StagedGame::new(&game.rom_path, extension, &files, stage)
         .map_err(|error| CommandError::new("storage", error))?;
     let rom = staged.rom.clone();
@@ -90,21 +92,21 @@ pub fn start(app: &AppHandle, game_id: i64, resume: bool) -> CommandResult<()> {
         let save = target
             .saves_dir(&state.paths.data_root)
             .ok_or_else(|| CommandError::invalid("No game save folder"))?;
-        let owner = crate::android_save_owner::owner_key(&state.paths.data_root)
+        let owner = crate::mobile_save_owner::owner_key(&state.paths.data_root)
             .map_err(|error| CommandError::new("storage", error.to_string()))?;
         let account = owner.as_deref().unwrap_or("local");
-        let save = android_save_dir(save, system.id, account);
+        let save = mobile_save_dir(save, system.id, account);
         if let Some(owner) = owner.as_deref() {
             let units = crate::cloud_unit_guard::game_sync_units(&state.paths.data_root, &target)
                 .map_err(CommandError::invalid)?;
             for unit in units {
-                crate::android_account_saves::restore(&state.paths.data_root, owner, &unit)
+                crate::mobile_account_saves::restore(&state.paths.data_root, owner, &unit)
                     .map_err(|_| {
                         CommandError::new("storage", "Cannot restore this account's save.")
                     })?;
             }
         }
-        let journal = crate::android_account_saves::checkpoint_dir(
+        let journal = crate::mobile_account_saves::checkpoint_dir(
             &state.paths.data_root,
             system.id,
             &game.sha1,
@@ -115,7 +117,7 @@ pub fn start(app: &AppHandle, game_id: i64, resume: bool) -> CommandResult<()> {
             &config_layers::global_config_path(&state.paths.data_root),
         );
         let credentials = if config.achievements.enabled {
-            crate::android_ra_credentials::load(app).ok().flatten()
+            crate::mobile_ra_credentials::load(app).ok().flatten()
         } else {
             None
         };
@@ -128,13 +130,13 @@ pub fn start(app: &AppHandle, game_id: i64, resume: bool) -> CommandResult<()> {
         let (mut patch_notice, original_rom_hash) = if disc {
             (None, None)
         } else {
-            android_rom_files::apply_patches(plugin.inner(), siblings, &rom, fallback_console)
+            mobile_rom_files::apply_patches(plugin.inner(), siblings, &rom, fallback_console)
         };
         if system.id == system_catalog::GENESIS.id
-            && crate::android_core_change_backup::preserve(&save, &journal, account)
+            && crate::mobile_core_change_backup::preserve(&save, &journal, account)
                 .map_err(|e| CommandError::new("storage", e.to_string()))?
         {
-            let notice = crate::android_core_change_backup::NOTICE;
+            let notice = crate::mobile_core_change_backup::NOTICE;
             patch_notice = Some(match patch_notice {
                 Some(patch) => format!("{patch}\n{notice}"),
                 None => notice.to_owned(),
@@ -142,9 +144,9 @@ pub fn start(app: &AppHandle, game_id: i64, resume: bool) -> CommandResult<()> {
         }
         let achievements = credentials.and_then(|credentials| {
             let request = achievements::hash_request(system, &rom, None).ok()?;
-            Some(crate::android_achievements::Launch {
+            Some(crate::mobile_achievements::Launch {
                 app: app.clone(),
-                root: crate::android_ra_credentials::account_root(
+                root: crate::mobile_ra_credentials::account_root(
                     &state.paths.data_root,
                     &credentials.user,
                 ),
@@ -154,7 +156,7 @@ pub fn start(app: &AppHandle, game_id: i64, resume: bool) -> CommandResult<()> {
                 original_rom_hash,
             })
         });
-        crate::android_achievements::prepare(achievements);
+        crate::mobile_achievements::prepare(achievements);
         let system_dir = ipc_protocol::system_dir(&state.paths.data_root);
         *slot = Some(ActiveSession {
             game_id,
@@ -171,7 +173,7 @@ pub fn start(app: &AppHandle, game_id: i64, resume: bool) -> CommandResult<()> {
             auto_save: resume_config.auto_save,
             core,
             system_label: system.short_label,
-            rewind: system_catalog::android_rewinds(system.id),
+            rewind: system_catalog::mobile_rewinds(system.id),
             rom: rom.to_string_lossy().into_owned(),
             system: system_dir.to_string_lossy().into_owned(),
             save: save.to_string_lossy().into_owned(),
@@ -186,7 +188,7 @@ pub fn start(app: &AppHandle, game_id: i64, resume: bool) -> CommandResult<()> {
         Ok(())
     })();
     if result.is_err() {
-        crate::android_achievements::prepare(None);
+        crate::mobile_achievements::prepare(None);
         *slot = None;
         lock(active()).take();
     }
@@ -213,7 +215,7 @@ pub fn finished(started_at: i64, duration_s: i64) {
     }
     let mut slot = lock(&state.session);
     // Capture the destination before releasing the session to account changes.
-    let destination = crate::android_save_owner::selected(&state.paths.data_root)
+    let destination = crate::mobile_save_owner::selected(&state.paths.data_root)
         .ok()
         .flatten();
     if slot.as_ref().is_some_and(|s| s.game_id == game_id) {
@@ -222,7 +224,7 @@ pub fn finished(started_at: i64, duration_s: i64) {
     drop(slot);
     drop(staged);
     if let Some(destination) = destination {
-        crate::cloud_app_host::spawn_android_push(&app, game_id, destination);
+        crate::cloud_app_host::spawn_mobile_push(&app, game_id, destination);
     }
     emit(
         &app,

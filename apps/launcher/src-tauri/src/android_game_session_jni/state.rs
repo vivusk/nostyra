@@ -34,19 +34,7 @@ pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeState(
     slot: jint,
     load: jboolean,
 ) -> jint {
-    with_session(&mut env, |game| {
-        if load == JNI_TRUE {
-            game.slots.load(slot, &mut game.core)?;
-            game.restore_pad_device();
-            game.clear_rewind();
-            if let Some(achievements) = &mut game.achievements {
-                achievements.state_loaded();
-            }
-        } else {
-            game.slots.save(slot, &mut game.core)?;
-        }
-        Ok(game.slots.occupied())
-    })
+    with_session(&mut env, |game| game.state(slot, load == JNI_TRUE))
 }
 
 #[no_mangle]
@@ -54,10 +42,7 @@ pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeStateSlotRang
     mut env: JNIEnv,
     _: JClass,
 ) -> jint {
-    with_session(&mut env, |game| {
-        let (first, last) = game.slots.range();
-        Ok((jint::from(first) << 8) | jint::from(last))
-    })
+    with_session(&mut env, |game| Ok(game.range()))
 }
 
 #[no_mangle]

@@ -1,5 +1,5 @@
 //! Offline ownership of Android saves, independent of sign-in or folder access.
-use crate::{android_account_saves as saves, app_state::lock};
+use crate::{app_state::lock, mobile_account_saves as saves};
 use cloud_sync::{account_key, CloudError};
 use config_layers::{global_config_path, set_layer_values, CloudProviderId, Value};
 use serde::{Deserialize, Serialize};
@@ -94,7 +94,7 @@ fn store_binding(path: &Path, binding: &OwnerBinding) -> Result<(), CloudError> 
     let bytes = serde_json::to_vec(binding).map_err(|_| CloudError::AuthExpired)?;
     config_layers::write_atomically(path, &bytes).map_err(|_| CloudError::AuthExpired)?;
     let parent = path.parent().ok_or(CloudError::AuthExpired)?;
-    crate::android_save_checkpoint::sync_dir(parent).map_err(|_| CloudError::AuthExpired)
+    crate::mobile_save_checkpoint::sync_dir(parent).map_err(|_| CloudError::AuthExpired)
 }
 
 fn select_in_config(root: &Path, binding: &OwnerBinding) -> Result<(), CloudError> {
@@ -223,5 +223,5 @@ pub fn clear_selected(root: &Path) -> io::Result<()> {
 }
 
 #[cfg(test)]
-#[path = "android_save_owner_tests.rs"]
+#[path = "mobile_save_owner_tests.rs"]
 mod tests;

@@ -44,12 +44,12 @@ fn detail_view(state: &AppState, game_id: i64) -> CommandResult<Option<GameDetai
         || detail.game.rom_path.clone(),
         |n| n.to_string_lossy().into_owned(),
     );
-    #[cfg(target_os = "android")]
+    #[cfg(mobile)]
     let (core_name, core_version) = (
-        system_catalog::android_core(&detail.game.platform_id).map(|(_, name)| name),
+        crate::mobile_platform_catalog::mobile_core(&detail.game.platform_id).map(|(_, name)| name),
         None,
     );
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(mobile))]
     let (core_name, core_version) = match system_catalog::core_for_system(&detail.game.platform_id)
     {
         Some(core) => (

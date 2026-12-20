@@ -45,12 +45,22 @@ nostyra.com/play (static files, Chrome / Edge)
   desktop `nostyra.db` and artwork cache (the web has its own DB and cache in OPFS). No lock between
   the editions (atomic writes, last write wins); one web tab via Web Lock `nostyra-online`.
 
-### 1.2 Android beta
+### 1.2 Mobile sessions
+
+Android uses JNI in `android_game_session_jni`. The iOS prototype calls the C ABI
+in `ios_game_session_ffi` through the Swift package's `NostyraFFI` target.
+Both use `mobile_game_session` on a single emulation thread. The session owns
+the core, state slots, rewind history, input and achievement processing.
+Swift consumes borrowed BGRA pixels and interleaved stereo samples before
+the next frame. It frees owned error and notice strings with `nostyra_string_free`.
+Both platforms preserve the `android-accounts` and `android-states` directory names.
+
+#### Android beta
 
 The Tauri launcher uses Android's Storage Access Framework to scan selected ROM
 folders. A native Android activity hosts the libretro session in the app process.
 Android bundles ARM64 builds of the desktop defaults for every supported system.
-The catalog flag `android_core_shares_states` selects desktop slot files in the game's
+The catalog flag `mobile_core_shares_states` selects desktop slot files in the game's
 save folder for Snes9x (SNES) and Genesis Plus GX (Sega). Other systems use
 account-specific containers under `android-states/`.
 

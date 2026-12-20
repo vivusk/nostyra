@@ -4,53 +4,16 @@
 
 #![deny(unsafe_code)]
 
+#[cfg(any(not(mobile), test))]
 mod achievements_journal_flush;
-#[cfg(any(target_os = "android", test))]
-mod android_account_saves;
-#[cfg(target_os = "android")]
-mod android_achievements;
-#[cfg(any(target_os = "android", test))]
-mod android_core_change_backup;
 #[cfg(target_os = "android")]
 mod android_drive_auth;
 #[cfg(target_os = "android")]
-mod android_game_launch;
-#[cfg(target_os = "android")]
 #[allow(unsafe_code)]
-mod android_game_session;
-#[cfg(target_os = "android")]
-mod android_library_scan;
-#[cfg(any(target_os = "android", test))]
-mod android_library_scan_core;
+mod android_game_session_jni;
 mod android_licence_texts;
-#[cfg(any(target_os = "android", test))]
-mod android_local_folder_account;
-#[cfg(any(target_os = "android", test))]
-mod android_pad_input;
-#[cfg(target_os = "android")]
-mod android_ra_credentials;
-#[cfg(any(target_os = "android", test))]
-mod android_ra_replay;
-#[cfg(target_os = "android")]
-mod android_rom_files;
 mod android_rom_tree;
-#[cfg(any(target_os = "android", test))]
-mod android_save_checkpoint;
-#[cfg(any(target_os = "android", test))]
-mod android_save_owner;
-#[cfg(any(target_os = "android", test))]
-mod android_shared_state_files;
-#[cfg(any(target_os = "android", test))]
-mod android_staged_game;
-#[cfg(any(target_os = "android", test))]
-mod android_state_container;
-#[cfg(target_os = "android")]
-mod android_state_slots;
 mod android_sync_tree;
-#[cfg(any(target_os = "android", test))]
-mod android_sync_tree_replies;
-#[cfg(any(target_os = "android", test))]
-mod android_token_budget;
 mod app_events;
 mod app_state;
 mod asset_scope_dirs;
@@ -74,6 +37,7 @@ mod cloud_unit_guard;
 mod command_error;
 mod command_handlers;
 mod commands;
+#[cfg(any(not(target_os = "android"), test))]
 mod dat_file_path;
 mod data_folder_move;
 #[cfg(not(target_os = "ios"))]
@@ -84,6 +48,51 @@ mod gamepad_capture_thread;
 mod legacy_game_files_migration;
 mod log_secret_scrub;
 mod metadata_self_heal;
+#[cfg(any(mobile, test))]
+// Account switching is wired to Android until the iOS sync providers land.
+#[cfg_attr(target_os = "ios", allow(dead_code))]
+mod mobile_account_saves;
+#[cfg(mobile)]
+mod mobile_achievements;
+#[cfg(any(mobile, test))]
+mod mobile_core_change_backup;
+#[cfg(mobile)]
+mod mobile_game_launch;
+#[cfg(mobile)]
+mod mobile_game_session;
+#[cfg(mobile)]
+mod mobile_library_scan;
+#[cfg(any(mobile, test))]
+mod mobile_library_scan_core;
+#[cfg(any(target_os = "android", test))]
+mod mobile_local_folder_account;
+#[cfg(any(mobile, test))]
+mod mobile_pad_input;
+mod mobile_platform_catalog;
+#[cfg(mobile)]
+mod mobile_ra_credentials;
+#[cfg(any(mobile, test))]
+mod mobile_ra_replay;
+#[cfg(mobile)]
+mod mobile_rom_files;
+#[cfg(any(mobile, test))]
+mod mobile_save_checkpoint;
+#[cfg(any(mobile, test))]
+// Account switching is wired to Android until the iOS sync providers land.
+#[cfg_attr(target_os = "ios", allow(dead_code))]
+mod mobile_save_owner;
+#[cfg(any(mobile, test))]
+mod mobile_shared_state_files;
+#[cfg(any(mobile, test))]
+mod mobile_staged_game;
+#[cfg(any(mobile, test))]
+mod mobile_state_container;
+#[cfg(mobile)]
+mod mobile_state_slots;
+#[cfg(any(target_os = "android", test))]
+mod mobile_sync_tree_replies;
+#[cfg(any(target_os = "android", test))]
+mod mobile_token_budget;
 mod relinked_game_files;
 pub mod runner_binary_path;
 mod shader_presets_dir;
@@ -113,9 +122,13 @@ use crate::app_state::AppState;
 use crate::commands::achievements_commands;
 use crate::gamepad_capture_state::GamepadCapture;
 
-#[cfg(all(target_os = "ios", debug_assertions))]
+#[cfg(any(target_os = "ios", test))]
+mod ios_ffi_export_names;
+#[cfg(test)]
+mod ios_ffi_header_parity_tests;
+#[cfg(target_os = "ios")]
 #[allow(unsafe_code)]
-mod ios_spike_ffi;
+mod ios_game_session_ffi;
 
 #[cfg(mobile)]
 #[tauri::mobile_entry_point]
@@ -148,7 +161,7 @@ pub fn run() -> anyhow::Result<()> {
             #[cfg(target_os = "android")]
             {
                 android_drive_auth::set_app(app.handle());
-                android_local_folder_account::set_app(app.handle());
+                mobile_local_folder_account::set_app(app.handle());
             }
             let state = AppState::init(app.handle())?;
             // Before any Play: old `<rom key>` save folders get their content id.
@@ -161,10 +174,10 @@ pub fn run() -> anyhow::Result<()> {
             asset_scope_dirs::allow_badge_cache_dir(app.handle(), &state.paths.data_root)?;
             app.manage(state);
             metadata_self_heal::spawn_catalog_warmup(app.handle());
-            #[cfg(not(target_os = "android"))]
+            #[cfg(not(mobile))]
             achievements_journal_flush::spawn_startup_flush(app.handle());
-            #[cfg(target_os = "android")]
-            android_ra_replay::start(app.handle());
+            #[cfg(mobile)]
+            mobile_ra_replay::start(app.handle());
             cloud_app_host::setup(app.handle());
             Ok(())
         })

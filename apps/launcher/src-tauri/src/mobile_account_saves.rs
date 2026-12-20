@@ -7,10 +7,10 @@ use std::path::{Path, PathBuf};
 use cloud_sync::SyncUnit;
 use serde::{Deserialize, Serialize};
 
-use crate::android_save_checkpoint::sync_dir;
-#[cfg(any(target_os = "android", test))]
-use crate::cloud_unit_guard::android_save_dir;
+#[cfg(any(mobile, test))]
+use crate::cloud_unit_guard::mobile_save_dir;
 use crate::cloud_unit_guard::uses_android_account_save_dir;
+use crate::mobile_save_checkpoint::sync_dir;
 
 #[derive(Serialize, Deserialize)]
 struct SavePair {
@@ -68,8 +68,8 @@ pub fn stage(root: &Path, account: &str, unit: &SyncUnit) -> io::Result<()> {
         return Ok(());
     }
     let journal = journal_path(root, unit);
-    super::android_save_checkpoint::recover(unit.local_dir(), &journal)?;
-    if super::android_save_checkpoint::needs_resave(&journal) {
+    super::mobile_save_checkpoint::recover(unit.local_dir(), &journal)?;
+    if super::mobile_save_checkpoint::needs_resave(&journal) {
         return Err(io::Error::other(
             "Save was interrupted. Play and save again before switching accounts.",
         ));
@@ -94,7 +94,7 @@ pub fn stage_library(root: &Path, account: &str, db: &storage_db::Connection) ->
     let games = storage_db::list_games_including_detached(db).map_err(io::Error::other)?;
     let mut seen = std::collections::BTreeSet::new();
     for game in games {
-        if !system_catalog::plays_on_android(&game.platform_id)
+        if !crate::mobile_platform_catalog::plays_on_mobile(&game.platform_id)
             || uses_android_account_save_dir(&game.platform_id)
         {
             continue;
@@ -113,7 +113,7 @@ pub fn stage_library(root: &Path, account: &str, db: &storage_db::Connection) ->
 }
 
 /// First sync setup adopts saves made before the phone had a cloud save owner.
-#[cfg(any(target_os = "android", test))]
+#[cfg(any(mobile, test))]
 pub fn adopt_local_saves(
     root: &Path,
     account: &str,
@@ -128,8 +128,8 @@ pub fn adopt_local_saves(
         target.missing = false;
         if let Some(dir) = target.saves_dir(root) {
             let journal = checkpoint_dir(root, &target.system, &target.content_sha1, "local");
-            let local = android_save_dir(dir.clone(), &target.system, "local");
-            let assigned = android_save_dir(dir, &target.system, account);
+            let local = mobile_save_dir(dir.clone(), &target.system, "local");
+            let assigned = mobile_save_dir(dir, &target.system, account);
             adopt_local_save(&local, &assigned, &journal)?;
         }
     }
@@ -137,8 +137,8 @@ pub fn adopt_local_saves(
 }
 
 fn adopt_local_save(local: &Path, assigned: &Path, journal: &Path) -> io::Result<()> {
-    super::android_save_checkpoint::recover(local, journal)?;
-    if super::android_save_checkpoint::needs_resave(journal) {
+    super::mobile_save_checkpoint::recover(local, journal)?;
+    if super::mobile_save_checkpoint::needs_resave(journal) {
         return Err(io::Error::other(
             "Play and save again before enabling cloud saves.",
         ));
@@ -282,8 +282,8 @@ pub fn snapshot(root: &Path, account: &str, unit: &SyncUnit) -> io::Result<()> {
         return Ok(());
     }
     let journal = journal_path(root, unit);
-    super::android_save_checkpoint::recover(unit.local_dir(), &journal)?;
-    if super::android_save_checkpoint::needs_resave(&journal) {
+    super::mobile_save_checkpoint::recover(unit.local_dir(), &journal)?;
+    if super::mobile_save_checkpoint::needs_resave(&journal) {
         return Err(io::Error::other(
             "Save was interrupted. Play and save again before switching accounts.",
         ));
@@ -313,7 +313,7 @@ pub fn restore(root: &Path, account: &str, unit: &SyncUnit) -> io::Result<bool> 
         Err(error) => return Err(error),
     };
     let pair: SavePair = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
-    super::android_save_checkpoint::replace_pair(
+    super::mobile_save_checkpoint::replace_pair(
         unit.local_dir(),
         &journal_path(root, unit),
         [pair.sram.as_deref(), pair.rtc.as_deref()],
@@ -464,7 +464,7 @@ mod tests {
         snapshot(root.path(), "account-a", &unit).unwrap();
         fs::write(save.join("save.srm"), b"cloud-b").unwrap();
         // Simulate process death after the file transaction but before snapshot deletion.
-        super::super::android_save_checkpoint::replace_pair(
+        super::super::mobile_save_checkpoint::replace_pair(
             &save,
             &journal_path(root.path(), &unit),
             [Some(b"pending-a"), None],

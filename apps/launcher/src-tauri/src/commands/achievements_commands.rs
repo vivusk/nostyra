@@ -8,9 +8,11 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use achievements::{
-    delete_credentials, load_credentials, login_with_password, save_credentials, Credentials,
-    LoginError, Password, ServerTransport, UreqTransport, TOKEN_ENV, USER_ENV,
+    delete_credentials, load_credentials, login_with_password, Credentials, LoginError, Password,
+    UreqTransport, TOKEN_ENV, USER_ENV,
 };
+#[cfg(any(not(mobile), test))]
+use achievements::{save_credentials, ServerTransport};
 use config_layers::global_config_path;
 use runner_session::AchievementUpdate;
 use serde::Serialize;
@@ -46,12 +48,15 @@ pub async fn ra_login(
 ) -> CommandResult<RaAccount> {
     // Wrapped at once: the copy is overwritten when dropped (best effort).
     let password = Password::new(password);
+    if cfg!(target_os = "ios") {
+        return Err(CommandError::invalid("Not available on iOS yet"));
+    }
     run_blocking(move || {
         let state = app.state::<AppState>();
         let transport = UreqTransport::new(&launcher_user_agent());
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(mobile))]
         let account = login_and_store(&state.paths.data_root, &transport, &username, &password)?;
-        #[cfg(target_os = "android")]
+        #[cfg(mobile)]
         let account = {
             let name = username.trim();
             if name.is_empty() {
@@ -60,8 +65,8 @@ pub async fn ra_login(
                 ));
             }
             let success = login_with_password(&transport, name, &password).map_err(login_error)?;
-            let _credentials_guard = crate::android_ra_credentials::lock_credentials();
-            crate::android_ra_credentials::save(
+            let _credentials_guard = crate::mobile_ra_credentials::lock_credentials();
+            crate::mobile_ra_credentials::save(
                 &app,
                 &Credentials {
                     user: success.username.clone(),
@@ -88,10 +93,10 @@ pub async fn ra_login(
 pub async fn ra_logout(app: AppHandle) -> CommandResult<()> {
     run_blocking(move || {
         let state = app.state::<AppState>();
-        #[cfg(target_os = "android")]
-        let _credentials_guard = crate::android_ra_credentials::lock_credentials();
-        #[cfg(target_os = "android")]
-        crate::android_ra_credentials::clear(&app).map_err(|e| CommandError::new("storage", e))?;
+        #[cfg(mobile)]
+        let _credentials_guard = crate::mobile_ra_credentials::lock_credentials();
+        #[cfg(mobile)]
+        crate::mobile_ra_credentials::clear(&app).map_err(|e| CommandError::new("storage", e))?;
         delete_credentials(&state.paths.data_root).map_err(storage_error)?;
         *lock(&app.state::<RaAccountCache>().0) = None;
         tracing::info!("RetroAchievements logout");
@@ -105,14 +110,14 @@ pub async fn ra_logout(app: AppHandle) -> CommandResult<()> {
 pub fn ra_account(app: AppHandle) -> Option<RaAccount> {
     let state = app.state::<AppState>();
     let cached = lock(&app.state::<RaAccountCache>().0).clone();
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(mobile))]
     {
         stored_account(&state.paths.data_root, cached)
     }
-    #[cfg(target_os = "android")]
+    #[cfg(mobile)]
     {
         let _ = state;
-        crate::android_ra_credentials::load(&app)
+        crate::mobile_ra_credentials::load(&app)
             .ok()
             .flatten()
             .map(|credentials| {
@@ -137,6 +142,7 @@ pub fn launcher_user_agent() -> String {
 }
 
 /// Login + credentials write, without Tauri (tests use the fake transport).
+#[cfg(any(not(mobile), test))]
 pub fn login_and_store(
     data_root: &Path,
     transport: &dyn ServerTransport,
@@ -164,6 +170,7 @@ pub fn login_and_store(
 }
 
 /// The account in the credentials file; cached points only for the same user.
+#[cfg(any(not(mobile), test))]
 pub fn stored_account(data_root: &Path, cached: Option<RaAccount>) -> Option<RaAccount> {
     let credentials = match load_credentials(data_root) {
         Ok(credentials) => credentials?,
@@ -214,8 +221,8 @@ pub fn on_achievement_update(app: &AppHandle, game_id: i64, update: &Achievement
 /// The server rejected the stored token: delete it and tell the UI.
 pub fn handle_login_expired(app: &AppHandle) {
     let state = app.state::<AppState>();
-    #[cfg(target_os = "android")]
-    if let Err(err) = crate::android_ra_credentials::clear(app) {
+    #[cfg(mobile)]
+    if let Err(err) = crate::mobile_ra_credentials::clear(app) {
         tracing::warn!(%err, "cannot delete encrypted achievements login");
     }
     if let Err(err) = delete_credentials(&state.paths.data_root) {
@@ -227,14 +234,14 @@ pub fn handle_login_expired(app: &AppHandle) {
 }
 
 /// Clear an expired Android login only when the same token is still active.
-#[cfg(target_os = "android")]
+#[cfg(mobile)]
 pub fn expire_android_if_current(app: &AppHandle, expected: &Credentials) -> bool {
-    let _guard = crate::android_ra_credentials::lock_credentials();
-    let current = crate::android_ra_credentials::load(app).ok().flatten();
-    if !crate::android_ra_replay::same_login(current.as_ref(), expected) {
+    let _guard = crate::mobile_ra_credentials::lock_credentials();
+    let current = crate::mobile_ra_credentials::load(app).ok().flatten();
+    if !crate::mobile_ra_replay::same_login(current.as_ref(), expected) {
         return false;
     }
-    if let Err(error) = crate::android_ra_credentials::clear(app) {
+    if let Err(error) = crate::mobile_ra_credentials::clear(app) {
         tracing::warn!(%error, "cannot clear expired achievements login");
         return false;
     }

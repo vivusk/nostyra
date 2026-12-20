@@ -1,9 +1,9 @@
 //! Android SAF adapter for the library scanner.
 use crate::{
-    android_library_scan_core::{self, Document, DocumentProvider},
-    android_rom_files::stage_file_up_to,
-    android_staged_game::accepts_extension,
     app_state::{unix_now, AppState},
+    mobile_library_scan_core::{self, Document, DocumentProvider},
+    mobile_rom_files::stage_file_up_to,
+    mobile_staged_game::accepts_extension,
 };
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::atomic::AtomicBool};
@@ -21,7 +21,7 @@ struct Listing {
 struct Provider<'a>(&'a PluginHandle<tauri::Wry>);
 impl DocumentProvider for Provider<'_> {
     fn list(&self, uri: &str) -> Result<Vec<Document>, String> {
-        let extensions = system_catalog::ANDROID_SYSTEMS
+        let extensions = crate::mobile_platform_catalog::MOBILE_SYSTEMS
             .iter()
             .flat_map(|system| {
                 system
@@ -42,9 +42,11 @@ impl DocumentProvider for Provider<'_> {
     }
 }
 pub fn scan(app: &AppHandle, state: &AppState, cancel: &AtomicBool) -> Result<(), String> {
-    let plugin = app.state::<PluginHandle<tauri::Wry>>();
+    let plugin = app
+        .try_state::<PluginHandle<tauri::Wry>>()
+        .ok_or("Not available on iOS yet")?;
     let folders = storage_db::list_library_folders(&state.db()).map_err(|e| e.to_string())?;
-    let outcome = android_library_scan_core::scan(
+    let outcome = mobile_library_scan_core::scan(
         &Provider(&plugin),
         &state.db,
         &folders,

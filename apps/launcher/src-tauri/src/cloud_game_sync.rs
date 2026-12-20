@@ -87,11 +87,15 @@ pub fn sync_units(
             results.push(UnitResult::Stopped);
             continue;
         }
-        #[cfg(target_os = "android")]
+        #[cfg(mobile)]
         {
             let config = crate::cloud_provider_factory::cloud_config(ctx.data_root);
+            #[cfg(target_os = "ios")]
+            let current =
+                crate::cloud_provider_factory::current_account(ctx.data_root, ctx.cloud, &config);
+            #[cfg(target_os = "android")]
             let current = if config.provider == config_layers::CloudProviderId::LocalFolder {
-                crate::android_local_folder_account::account(
+                crate::mobile_local_folder_account::account(
                     ctx.data_root,
                     ctx.cloud,
                     &config.local_folder,
@@ -107,10 +111,10 @@ pub fn sync_units(
                 continue;
             }
         }
-        #[cfg(any(target_os = "android", test))]
+        #[cfg(any(mobile, test))]
         if scope.android {
             if let Err(error) =
-                crate::android_account_saves::restore(ctx.data_root, &account.account_key, unit)
+                crate::mobile_account_saves::restore(ctx.data_root, &account.account_key, unit)
             {
                 guard.leave_unit();
                 results.push(UnitResult::Failed(SyncUnitError::Cloud(CloudError::Other(
@@ -124,14 +128,14 @@ pub fn sync_units(
                 ..
             } = unit
             {
-                let journal = crate::android_account_saves::checkpoint_dir(
+                let journal = crate::mobile_account_saves::checkpoint_dir(
                     ctx.data_root,
                     system,
                     content_sha1,
                     &account.account_key,
                 );
                 if let Err(error) =
-                    crate::android_save_checkpoint::recover(unit.local_dir(), &journal)
+                    crate::mobile_save_checkpoint::recover(unit.local_dir(), &journal)
                 {
                     guard.leave_unit();
                     results.push(UnitResult::Failed(SyncUnitError::Cloud(CloudError::Other(

@@ -6,5 +6,5 @@ let package = Package(
     platforms: [.iOS(.v16)],
     products: [.library(name: "ios-native-bridge", type: .static, targets: ["NostyraPlugin"])],
     dependencies: [.package(name: "Tauri", path: "../.tauri/tauri-api")],
-    targets: [.target(name: "NostyraPlugin", dependencies: ["Tauri"])]
+    targets: [.target(name: "NostyraFFI"), .target(name: "NostyraPlugin", dependencies: ["Tauri", "NostyraFFI"])]
 )

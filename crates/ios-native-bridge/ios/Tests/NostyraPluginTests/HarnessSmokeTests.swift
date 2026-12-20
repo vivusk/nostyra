@@ -1,12 +1,35 @@
 import XCTest
 import Security
 
-@_silgen_name("nostyra_spike_abi")
-private func launcherABI() -> UInt32
-
 final class HarnessSmokeTests: XCTestCase {
+    func testGameSession() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        XCTAssertFalse(nostyra_game_open(nil, nil, nil, nil, nil, nil))
+        nostyra_string_free(try XCTUnwrap(nostyra_game_take_error()))
+        XCTAssertNil(nostyra_game_take_error())
+        let core = try XCTUnwrap(SpikePaths.core)
+        let rom = try XCTUnwrap(SpikePaths.rom)
+        defer { nostyra_game_close(0, 0) }
+        guard nostyra_game_open(core, rom, root.appendingPathComponent("system").path,
+                                root.appendingPathComponent("save").path,
+                                root.appendingPathComponent("journal").path,
+                                root.appendingPathComponent("states").path) else {
+            return XCTFail("Unable to load the bundled test game")
+        }
+        XCTAssertGreaterThan(nostyra_game_fps(), 0)
+        XCTAssertGreaterThan(nostyra_game_sample_rate(), 0)
+        var width: UInt32 = 0, height: UInt32 = 0, count = 0
+        for _ in 0..<30 { XCTAssertTrue(nostyra_game_frame(0, true, true)) }
+        XCTAssertNotNil(nostyra_game_pixels(&width, &height))
+        XCTAssertGreaterThan(width * height, 0)
+        XCTAssertNotNil(nostyra_game_audio(&count))
+        XCTAssertGreaterThan(count, 0)
+        XCTAssertTrue(nostyra_game_flush())
+        XCTAssertNil(nostyra_game_take_error())
+    }
+
     func testHostedPlugin() throws {
-        XCTAssertEqual(launcherABI(), 1)
         XCTAssertNotNil(SpikePaths.rom)
         let path = try XCTUnwrap(SpikePaths.core)
         let core = try XCTUnwrap(dlopen(path, RTLD_NOW | RTLD_LOCAL))

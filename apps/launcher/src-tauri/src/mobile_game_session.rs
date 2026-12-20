@@ -1,22 +1,18 @@
-//! JNI entry points run on the Android emulation thread, which owns the core.
+//! Both native frontends call on one emulation thread, which owns the core.
 use crate::{
-    android_pad_input::{DualShockInput, PadInput},
-    android_save_checkpoint,
-    android_state_slots::StateSlots,
+    mobile_pad_input::{DualShockInput, PadInput},
+    mobile_save_checkpoint,
+    mobile_state_slots::StateSlots,
 };
 
-mod pad_jni;
-mod rewind_jni;
-mod state_jni;
-use jni::{
-    objects::{JClass, JString},
-    sys::{jboolean, jdouble, jint, jintArray, jlong, jshortArray, JNI_FALSE, JNI_TRUE},
-    JNIEnv,
-};
+mod pad;
+mod rewind;
 use libretro_host::{
     AudioSink, AvEnable, CoreSession, InputSource, PixelFormat, SessionConfig, VideoFrame,
     VideoSink,
 };
+#[cfg(target_os = "android")]
+pub(crate) use rewind::Step;
 use std::{
     cell::RefCell,
     path::{Path, PathBuf},
@@ -26,14 +22,14 @@ use std::{
 
 static SESSION_OWNER: Mutex<Option<ThreadId>> = Mutex::new(None);
 
-thread_local! { static SESSION: RefCell<Option<GameSession>> = const { RefCell::new(None) }; }
+thread_local! { pub(crate) static SESSION: RefCell<Option<GameSession>> = const { RefCell::new(None) }; }
 
 #[derive(Default)]
-struct Output {
-    pixels: Vec<i32>,
-    width: u32,
-    height: u32,
-    audio: Vec<i16>,
+pub(crate) struct Output {
+    pub(crate) pixels: Vec<i32>,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) audio: Vec<i16>,
 }
 impl VideoSink for Output {
     fn frame(&mut self, frame: &VideoFrame<'_>) {
@@ -84,21 +80,21 @@ impl InputSource for PadInput {
         PadInput::state(self, port, device, index, id)
     }
 }
-struct GameSession {
-    achievements: Option<crate::android_achievements::Session>,
-    core: CoreSession,
-    output: Output,
-    slots: StateSlots,
+pub(crate) struct GameSession {
+    achievements: Option<crate::mobile_achievements::Session>,
+    pub(crate) core: CoreSession,
+    pub(crate) output: Output,
+    pub(crate) slots: StateSlots,
     save_dir: PathBuf,
     journal_dir: PathBuf,
     last: [Option<Vec<u8>>; 2],
-    recovered: bool,
+    pub(crate) recovered: bool,
     sticks: [i16; 4],
     analog: bool,
     analog_device: Option<u32>,
     dual_shock: DualShockInput,
     rewind_supported: bool,
-    rewind: Option<rewind_jni::History>,
+    rewind: Option<rewind::History>,
     rewind_preview: bool,
 }
 impl GameSession {
@@ -111,27 +107,30 @@ impl GameSession {
         states: PathBuf,
     ) -> Result<Self, String> {
         std::fs::create_dir_all(system).map_err(|e| e.to_string())?;
-        let recovered = android_save_checkpoint::recover(save, journal)
+        let recovered = mobile_save_checkpoint::recover(save, journal)
             .map_err(|e| e.to_string())?
-            || android_save_checkpoint::needs_resave(journal);
+            || mobile_save_checkpoint::needs_resave(journal);
         std::fs::create_dir_all(save).map_err(|e| e.to_string())?;
         let core_id = core
             .file_stem()
             .and_then(|stem| stem.to_str())
-            .and_then(|stem| stem.strip_prefix("libnostyra_"));
+            .and_then(|stem| {
+                stem.strip_prefix("libnostyra_")
+                    .or_else(|| stem.strip_suffix("_libretro"))
+            });
         // Direct JNI opens can bypass the launcher and its one-time notice.
         if core_id == Some(system_catalog::GENESIS.default_core_id)
-            && !crate::android_game_launch::has_active_launch()
+            && !crate::mobile_game_launch::has_active_launch()
             && rom
                 .extension()
                 .and_then(|ext| ext.to_str())
                 .is_some_and(|ext| system_catalog::GENESIS.extensions.contains(&ext))
         {
-            crate::android_core_change_backup::preserve(save, journal, "local")
+            crate::mobile_core_change_backup::preserve(save, journal, "local")
                 .map_err(|e| e.to_string())?;
         }
-        let rewind_supported = core_id.is_some_and(system_catalog::android_core_rewinds);
-        let analog_device = core_id.and_then(system_catalog::android_analog_pad_device);
+        let rewind_supported = core_id.is_some_and(system_catalog::mobile_core_rewinds);
+        let analog_device = core_id.and_then(system_catalog::mobile_analog_pad_device);
         let core_options: Vec<_> = core_id
             .and_then(system_catalog::core)
             .into_iter()
@@ -139,7 +138,7 @@ impl GameSession {
             .chain(
                 core_id
                     .into_iter()
-                    .flat_map(system_catalog::android_core_options),
+                    .flat_map(system_catalog::mobile_core_options),
             )
             .map(|&(name, value)| (name.to_owned(), value.to_owned()))
             .collect();
@@ -173,8 +172,8 @@ impl GameSession {
             &core.core_info().name,
         )
         .map_err(|e| e.to_string())?;
-        let achievements = crate::android_achievements::take()
-            .and_then(|launch| crate::android_achievements::Session::new(launch, &core));
+        let achievements = crate::mobile_achievements::take()
+            .and_then(|launch| crate::mobile_achievements::Session::new(launch, &core));
         Ok(Self {
             achievements,
             core,
@@ -193,13 +192,13 @@ impl GameSession {
             rewind_preview: false,
         })
     }
-    fn flush(&mut self) -> Result<(), String> {
+    pub(crate) fn flush(&mut self) -> Result<(), String> {
         let sram = self.core.save_ram_mut().map(|region| region.to_vec());
         let current = [sram, self.core.rtc_mut().map(|region| region.to_vec())];
         if current == self.last {
             return Ok(());
         }
-        android_save_checkpoint::checkpoint(
+        mobile_save_checkpoint::checkpoint(
             &self.save_dir,
             &self.journal_dir,
             [current[0].as_deref(), current[1].as_deref()],
@@ -225,71 +224,37 @@ fn load_region(path: &Path, region: &mut [u8]) -> Result<(), String> {
         Err(e) => Err(e.to_string()),
     }
 }
-fn string(env: &mut JNIEnv<'_>, value: JString<'_>) -> Result<PathBuf, String> {
-    env.get_string(&value)
-        .map(|s| PathBuf::from(String::from(s)))
-        .map_err(|e| e.to_string())
-}
-fn fail(env: &mut JNIEnv<'_>, error: String) {
-    let _ = env.throw_new("java/lang/IllegalStateException", error);
-}
 
-#[no_mangle]
-pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeOpen(
-    mut env: JNIEnv,
-    _: JClass,
-    core: JString,
-    rom: JString,
-    system: JString,
-    save: JString,
-    journal: JString,
-    states: JString,
-) -> jboolean {
-    let result = (|| {
-        let mut owner = SESSION_OWNER
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        if owner.is_some() {
+pub(crate) fn open(
+    core: PathBuf,
+    rom: PathBuf,
+    system: PathBuf,
+    save: PathBuf,
+    journal: PathBuf,
+    states: PathBuf,
+) -> Result<(), String> {
+    let mut owner = SESSION_OWNER
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    if owner.is_some() {
+        return Err("Session already open".into());
+    }
+    *owner = Some(std::thread::current().id());
+    drop(owner);
+    SESSION.with(|s| {
+        let mut s = s.borrow_mut();
+        if s.is_some() {
             return Err("Session already open".into());
         }
-        *owner = Some(std::thread::current().id());
-        drop(owner);
-        let core = string(&mut env, core)?;
-        let rom = string(&mut env, rom)?;
-        let system = string(&mut env, system)?;
-        let save = string(&mut env, save)?;
-        let journal = string(&mut env, journal)?;
-        let states = string(&mut env, states)?;
-        SESSION.with(|s| {
-            let mut s = s.borrow_mut();
-            if s.is_some() {
-                return Err("Session already open".into());
-            }
-            *s = Some(GameSession::open(
-                &core, &rom, &system, &save, &journal, states,
-            )?);
-            Ok(())
-        })
-    })();
-    match result {
-        Ok(()) => JNI_TRUE,
-        Err(e) => {
-            fail(&mut env, e);
-            JNI_FALSE
-        }
-    }
+        *s = Some(GameSession::open(
+            &core, &rom, &system, &save, &journal, states,
+        )?);
+        Ok(())
+    })
 }
-#[no_mangle]
-pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeFrame(
-    mut env: JNIEnv,
-    _: JClass,
-    buttons: jint,
-    video: jboolean,
-    audio: jboolean,
-) -> jintArray {
-    let video = video == JNI_TRUE;
-    let audio_enabled = audio == JNI_TRUE;
-    let result = SESSION.with(|s| {
+
+pub(crate) fn frame(buttons: u32, video: bool, audio_enabled: bool) -> Result<(), String> {
+    SESSION.with(|s| {
         let mut s = s.borrow_mut();
         let s = s.as_mut().ok_or("No active session")?;
         s.core.set_av_enable(AvEnable {
@@ -300,9 +265,9 @@ pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeFrame(
         audio.0.clear();
         let mut input = PadInput {
             buttons: if s.analog {
-                s.dual_shock.buttons_for_frame(buttons as u32)
+                s.dual_shock.buttons_for_frame(buttons)
             } else {
-                buttons as u32
+                buttons
             },
             sticks: s.sticks,
             analog: s.analog,
@@ -314,54 +279,20 @@ pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeFrame(
         if let Some(achievements) = s.achievements.as_mut().filter(|_| !preview) {
             achievements.frame(&s.core);
         }
-        Ok::<_, &str>(())
-    });
-    if let Err(e) = result {
-        fail(&mut env, e.into());
-        return std::ptr::null_mut();
-    }
-    if !video {
-        return std::ptr::null_mut();
-    }
-    SESSION.with(|s| {
-        let s = s.borrow();
-        let output = &s.as_ref().unwrap().output;
-        match env.new_int_array(output.pixels.len() as i32).and_then(|a| {
-            env.set_int_array_region(&a, 0, &output.pixels)?;
-            Ok(a)
-        }) {
-            Ok(a) => a.into_raw(),
-            Err(_) => std::ptr::null_mut(),
-        }
+        Ok(())
     })
 }
-#[no_mangle]
-pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeAchievementNotice(
-    mut env: JNIEnv,
-    _: JClass,
-) -> jni::sys::jstring {
-    let notice = SESSION.with(|s| {
+pub(crate) fn notice() -> Option<String> {
+    SESSION.with(|s| {
         s.borrow_mut().as_mut().and_then(|session| {
             session
                 .achievements
                 .as_mut()
                 .and_then(|achievements| achievements.take_notice())
         })
-    });
-    match notice {
-        Some(notice) => env
-            .new_string(notice)
-            .map(|s| s.into_raw())
-            .unwrap_or(std::ptr::null_mut()),
-        None => std::ptr::null_mut(),
-    }
+    })
 }
-
-#[no_mangle]
-pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeAchievementIdle(
-    _: JNIEnv,
-    _: JClass,
-) {
+pub(crate) fn idle() {
     SESSION.with(|s| {
         if let Some(achievements) = s
             .borrow_mut()
@@ -380,102 +311,8 @@ impl AudioSink for AudioProxy {
         self.0.extend_from_slice(&s[..n]);
     }
 }
-#[no_mangle]
-pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeRecovered(
-    _: JNIEnv,
-    _: JClass,
-) -> jboolean {
-    SESSION.with(|session| {
-        if session.borrow().as_ref().is_some_and(|game| game.recovered) {
-            JNI_TRUE
-        } else {
-            JNI_FALSE
-        }
-    })
-}
-#[no_mangle]
-pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeWidth(
-    _: JNIEnv,
-    _: JClass,
-) -> jint {
-    SESSION.with(|s| s.borrow().as_ref().map_or(0, |s| s.output.width as jint))
-}
-#[no_mangle]
-pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeHeight(
-    _: JNIEnv,
-    _: JClass,
-) -> jint {
-    SESSION.with(|s| s.borrow().as_ref().map_or(0, |s| s.output.height as jint))
-}
-#[no_mangle]
-pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeFps(
-    _: JNIEnv,
-    _: JClass,
-) -> jdouble {
-    SESSION.with(|s| {
-        s.borrow()
-            .as_ref()
-            .map_or(60.0, |s| s.core.av_info().timing.fps)
-    })
-}
-#[no_mangle]
-pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeRate(
-    _: JNIEnv,
-    _: JClass,
-) -> jdouble {
-    SESSION.with(|s| {
-        s.borrow()
-            .as_ref()
-            .map_or(48000.0, |s| s.core.av_info().timing.sample_rate)
-    })
-}
-#[no_mangle]
-pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeAudio(
-    env: JNIEnv,
-    _: JClass,
-) -> jshortArray {
-    SESSION.with(|s| {
-        let s = s.borrow();
-        let Some(s) = s.as_ref() else {
-            return std::ptr::null_mut();
-        };
-        match env
-            .new_short_array(s.output.audio.len() as i32)
-            .and_then(|a| {
-                env.set_short_array_region(&a, 0, &s.output.audio)?;
-                Ok(a)
-            }) {
-            Ok(a) => a.into_raw(),
-            Err(_) => std::ptr::null_mut(),
-        }
-    })
-}
-#[no_mangle]
-pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeFlush(
-    mut env: JNIEnv,
-    _: JClass,
-) -> jboolean {
-    let r = SESSION.with(|s| {
-        s.borrow_mut()
-            .as_mut()
-            .ok_or("No active session".to_string())?
-            .flush()
-    });
-    match r {
-        Ok(()) => JNI_TRUE,
-        Err(e) => {
-            fail(&mut env, e);
-            JNI_FALSE
-        }
-    }
-}
-#[no_mangle]
-pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeClose(
-    _: JNIEnv,
-    _: JClass,
-    started_at: jlong,
-    duration_s: jlong,
-) {
+
+pub(crate) fn close(started_at: i64, duration_s: i64) {
     let mut owner = SESSION_OWNER
         .lock()
         .unwrap_or_else(|error| error.into_inner());
@@ -487,5 +324,24 @@ pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeClose(
     });
     *owner = None;
     drop(owner);
-    crate::android_game_launch::finished(started_at, duration_s);
+    crate::mobile_game_launch::finished(started_at, duration_s);
+}
+impl GameSession {
+    pub(crate) fn state(&mut self, slot: i32, load: bool) -> Result<i32, String> {
+        if load {
+            self.slots.load(slot, &mut self.core)?;
+            self.restore_pad_device();
+            self.clear_rewind();
+            if let Some(achievements) = &mut self.achievements {
+                achievements.state_loaded();
+            }
+        } else {
+            self.slots.save(slot, &mut self.core)?;
+        }
+        Ok(self.slots.occupied())
+    }
+    pub(crate) fn range(&self) -> i32 {
+        let (first, last) = self.slots.range();
+        (i32::from(first) << 8) | i32::from(last)
+    }
 }

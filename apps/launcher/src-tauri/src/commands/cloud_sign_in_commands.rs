@@ -37,6 +37,9 @@ pub async fn cloud_sign_in(
     app: AppHandle,
     provider: CloudProviderId,
 ) -> CommandResult<CloudStatusView> {
+    if cfg!(target_os = "ios") {
+        return Err(CommandError::invalid("Not available on iOS yet"));
+    }
     let credentials = match provider {
         CloudProviderId::GoogleDrive => google_credentials(),
         _ => None,
@@ -83,9 +86,9 @@ pub async fn cloud_sign_in(
         return Err(sign_in_refusal(provider));
     }
     run_blocking(move || {
-        let _account_guard = crate::android_save_owner::lock_account_mutation();
+        let _account_guard = crate::mobile_save_owner::lock_account_mutation();
         let state = app.state::<AppState>();
-        let _change = crate::android_save_owner::AccountChangeGuard::begin(&state.cloud);
+        let _change = crate::mobile_save_owner::AccountChangeGuard::begin(&state.cloud);
         state.cloud.stop_running();
         if !state
             .cloud
@@ -96,9 +99,9 @@ pub async fn cloud_sign_in(
                 "Wait for the current cloud sync to stop.",
             ));
         }
-        let pending = crate::android_save_owner::pending().and_then(|b| b.uri);
-        crate::android_save_owner::clear_pending();
-        crate::android_local_folder_account::release_if_unused(&app, &state, pending);
+        let pending = crate::mobile_save_owner::pending().and_then(|b| b.uri);
+        crate::mobile_save_owner::clear_pending();
+        crate::mobile_local_folder_account::release_if_unused(&app, &state, pending);
         crate::android_drive_auth::sign_in(&app, &state).map_err(|error| match error {
             crate::android_drive_auth::SignInFailure::Cloud(error) => {
                 CommandError::new("cloud_sign_in", error.to_string())
@@ -120,9 +123,9 @@ pub async fn cloud_sign_in(
 pub async fn cloud_confirm_android_account(app: AppHandle) -> CommandResult<CloudStatusView> {
     #[cfg(target_os = "android")]
     return run_blocking(move || {
-        let _account_guard = crate::android_save_owner::lock_account_mutation();
+        let _account_guard = crate::mobile_save_owner::lock_account_mutation();
         let state = app.state::<AppState>();
-        let _change = crate::android_save_owner::AccountChangeGuard::begin(&state.cloud);
+        let _change = crate::mobile_save_owner::AccountChangeGuard::begin(&state.cloud);
         state.cloud.stop_running();
         if !state
             .cloud
@@ -140,14 +143,14 @@ pub async fn cloud_confirm_android_account(app: AppHandle) -> CommandResult<Clou
                 "Close the game before switching accounts.",
             ));
         }
-        let old = crate::android_save_owner::selected(&state.paths.data_root)
+        let old = crate::mobile_save_owner::selected(&state.paths.data_root)
             .ok()
             .flatten()
             .and_then(|b| b.uri);
-        crate::android_local_folder_account::confirm_pending(&app, &state)
+        crate::mobile_local_folder_account::confirm_pending(&app, &state)
             .map_err(|error| CommandError::new("cloud_sign_in", error.to_string()))?;
         drop(session);
-        crate::android_local_folder_account::release_if_unused(&app, &state, old);
+        crate::mobile_local_folder_account::release_if_unused(&app, &state, old);
         *lock(&state.cloud.account) = None;
         *state.cloud.status() = CloudStatus::default();
         drop(_change);
@@ -210,10 +213,10 @@ pub fn cloud_cancel_sign_in(state: tauri::State<'_, AppState>) {
 #[tauri::command]
 pub async fn cloud_cancel_sign_in(app: AppHandle) -> CommandResult<()> {
     run_blocking(move || {
-        let _guard = crate::android_save_owner::lock_account_mutation();
-        let pending = crate::android_save_owner::pending().and_then(|b| b.uri);
-        crate::android_save_owner::clear_pending();
-        crate::android_local_folder_account::release_if_unused(
+        let _guard = crate::mobile_save_owner::lock_account_mutation();
+        let pending = crate::mobile_save_owner::pending().and_then(|b| b.uri);
+        crate::mobile_save_owner::clear_pending();
+        crate::mobile_local_folder_account::release_if_unused(
             &app,
             &app.state::<AppState>(),
             pending,
@@ -231,10 +234,10 @@ pub async fn cloud_cancel_sign_in(app: AppHandle) -> CommandResult<()> {
 pub async fn cloud_sign_out(app: AppHandle) -> CommandResult<CloudStatusView> {
     run_blocking(move || {
         #[cfg(target_os = "android")]
-        let _account_guard = crate::android_save_owner::lock_account_mutation();
+        let _account_guard = crate::mobile_save_owner::lock_account_mutation();
         let state = app.state::<AppState>();
         #[cfg(target_os = "android")]
-        let _change = crate::android_save_owner::AccountChangeGuard::begin(&state.cloud);
+        let _change = crate::mobile_save_owner::AccountChangeGuard::begin(&state.cloud);
         let data_root = &state.paths.data_root;
         let provider = cloud_config(data_root).provider;
         // Whatever provider is picked: a Google token left by an earlier pick goes too.
@@ -246,11 +249,11 @@ pub async fn cloud_sign_out(app: AppHandle) -> CommandResult<CloudStatusView> {
             if !state.cloud.wait_for_no_job(std::time::Duration::from_secs(15)) {
                 return Err(CommandError::new("busy", "Wait for the current cloud sync to stop."));
             }
-            let old=crate::android_save_owner::selected(data_root).ok().flatten().and_then(|b|b.uri);
-            let pending=crate::android_save_owner::pending().and_then(|b|b.uri);
-            crate::android_save_owner::clear_selected(data_root).map_err(sign_in_removal_error)?;
-            crate::android_local_folder_account::release_if_unused(&app,&state,old);
-            crate::android_local_folder_account::release_if_unused(&app,&state,pending);
+            let old=crate::mobile_save_owner::selected(data_root).ok().flatten().and_then(|b|b.uri);
+            let pending=crate::mobile_save_owner::pending().and_then(|b|b.uri);
+            crate::mobile_save_owner::clear_selected(data_root).map_err(sign_in_removal_error)?;
+            crate::mobile_local_folder_account::release_if_unused(&app,&state,old);
+            crate::mobile_local_folder_account::release_if_unused(&app,&state,pending);
         }
         let off = Value::from(CloudProviderId::Off.as_str());
         set_layer_value(&global_config_path(data_root), "cloud.provider", Some(off))?;

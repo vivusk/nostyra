@@ -26,7 +26,9 @@ struct Stored {
 }
 
 pub fn save(app: &AppHandle, credentials: &Credentials) -> Result<(), String> {
-    let plugin = app.state::<PluginHandle<tauri::Wry>>();
+    let plugin = app
+        .try_state::<PluginHandle<tauri::Wry>>()
+        .ok_or("Not available on iOS yet")?;
     let _: serde_json::Value = plugin
         .run_mobile_plugin(
             "saveRaCredentials",
@@ -40,7 +42,9 @@ pub fn save(app: &AppHandle, credentials: &Credentials) -> Result<(), String> {
 }
 
 pub fn load(app: &AppHandle) -> Result<Option<Credentials>, String> {
-    let plugin = app.state::<PluginHandle<tauri::Wry>>();
+    let plugin = app
+        .try_state::<PluginHandle<tauri::Wry>>()
+        .ok_or("Not available on iOS yet")?;
     let stored: Stored = plugin
         .run_mobile_plugin("loadRaCredentials", ())
         .map_err(|_| "Cannot read RetroAchievements credentials".to_owned())?;
@@ -53,7 +57,9 @@ pub fn load(app: &AppHandle) -> Result<Option<Credentials>, String> {
 }
 
 pub fn clear(app: &AppHandle) -> Result<(), String> {
-    let plugin = app.state::<PluginHandle<tauri::Wry>>();
+    let plugin = app
+        .try_state::<PluginHandle<tauri::Wry>>()
+        .ok_or("Not available on iOS yet")?;
     let _: serde_json::Value = plugin
         .run_mobile_plugin("clearRaCredentials", ())
         .map_err(|_| "Cannot remove RetroAchievements credentials".to_owned())?;
@@ -90,7 +96,10 @@ impl achievements::OfflineCacheCodec for CacheCodec {
 impl CacheCodec {
     fn transform(&self, command: &str, bytes: &[u8]) -> std::io::Result<Vec<u8>> {
         let data = std::str::from_utf8(bytes).map_err(std::io::Error::other)?;
-        let plugin = self.0.state::<PluginHandle<tauri::Wry>>();
+        let plugin = self
+            .0
+            .try_state::<PluginHandle<tauri::Wry>>()
+            .ok_or_else(|| std::io::Error::other("Not available on iOS yet"))?;
         let result: CacheData = plugin
             .run_mobile_plugin(
                 command,

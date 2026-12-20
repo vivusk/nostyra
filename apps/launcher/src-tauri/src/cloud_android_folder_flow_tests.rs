@@ -1,5 +1,4 @@
 use crate::{
-    android_account_saves::snapshot,
     cloud_game_result::SyncGameResult::{self, *},
     cloud_provider_factory::{
         cached_folder, document_folder_account, local_folder, AccountState, CloudAccount,
@@ -7,6 +6,7 @@ use crate::{
     cloud_sync_jobs::{run_game_job, run_within_budget},
     cloud_sync_state::JobKind,
     cloud_test_harness::{fake_account, ps2_system, TestHost, SHA1_A, SHA1_B},
+    mobile_account_saves::snapshot,
 };
 use cloud_sync::{
     providers::{

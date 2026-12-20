@@ -28,7 +28,7 @@ pub fn uses_shared_ps2_memcards(system: &str) -> bool {
 /// The sync units of a game: its save folder (when it has a content id and a ROM to
 /// key the folder on) + the shared PS2 memory cards for PS2 games. `Err(reason)`
 /// when the game has no unit of its own.
-#[cfg(any(target_os = "android", test))]
+#[cfg(any(mobile, test))]
 pub fn game_sync_units(
     data_root: &Path,
     target: &GameDataTarget,
@@ -41,11 +41,7 @@ pub fn account_sync_units(
     target: &GameDataTarget,
     account: &str,
 ) -> Result<Vec<SyncUnit>, &'static str> {
-    game_sync_units_at(
-        data_root,
-        target,
-        cfg!(target_os = "android").then_some(account),
-    )
+    game_sync_units_at(data_root, target, cfg!(mobile).then_some(account))
 }
 
 fn game_sync_units_at(
@@ -55,7 +51,7 @@ fn game_sync_units_at(
 ) -> Result<Vec<SyncUnit>, &'static str> {
     let dir = target.saves_dir(data_root).ok_or("no save folder")?;
     let dir = match android_account {
-        Some(account) => android_save_dir(dir, &target.system, account),
+        Some(account) => mobile_save_dir(dir, &target.system, account),
         None => dir,
     };
     let unit = SyncUnit::game(&target.system, &target.content_sha1, dir).ok_or("no content id")?;
@@ -104,7 +100,8 @@ pub fn uses_android_account_save_dir(system: &str) -> bool {
     system == system_catalog::PSX.id || system == system_catalog::LYNX.id
 }
 
-pub fn android_save_dir(dir: PathBuf, system: &str, account: &str) -> PathBuf {
+// Keep android-accounts on both platforms to preserve the original save layout.
+pub fn mobile_save_dir(dir: PathBuf, system: &str, account: &str) -> PathBuf {
     if uses_android_account_save_dir(system) {
         dir.join("android-accounts").join(account)
     } else {

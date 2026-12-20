@@ -3,7 +3,7 @@ use config_layers::write_atomically;
 use std::{fs, io, path::Path};
 
 const BACKUP: &str = "save.srm.before-import-blastem";
-#[cfg(target_os = "android")]
+#[cfg(mobile)]
 pub const NOTICE: &str = "Saves made with the earlier Android beta core may not load. A backup was kept next to the save.";
 
 pub fn preserve(save: &Path, journal: &Path, account: &str) -> io::Result<bool> {
@@ -18,7 +18,7 @@ pub fn preserve(save: &Path, journal: &Path, account: &str) -> io::Result<bool> 
     if marker.try_exists()? {
         return Ok(false);
     }
-    crate::android_save_checkpoint::recover(save, journal)?;
+    crate::mobile_save_checkpoint::recover(save, journal)?;
     let source = save.join(ipc_protocol::SRAM_FILE_NAME);
     let present = source.try_exists()?;
     let backup = save.join(format!("{BACKUP}{suffix}"));
