@@ -1,8 +1,14 @@
 {
   "build": {
-    "beforeDevCommand": "npm run dev"
+    "beforeDevCommand": "bash ../../scripts/unpack-ios-cores.sh && npm run dev",
+    "beforeBuildCommand": "bash ../../scripts/unpack-ios-cores.sh && npm run build"
   },
   "bundle": {
+    "resources": {
+      "ios-cores/NOTICE.txt": "core-notices/NOTICE.txt",
+      "gen/android/app/cores/LICENSE-*.txt": "core-notices/",
+      "../../../LICENSE": "core-notices/LICENSE-Nostyra.txt"
+    },
     "iOS": {
       "minimumSystemVersion": "16.0"
     }

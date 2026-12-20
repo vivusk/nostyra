@@ -11,6 +11,7 @@ mod android_drive_auth;
 #[cfg(target_os = "android")]
 #[allow(unsafe_code)]
 mod android_game_session_jni;
+#[cfg_attr(target_os = "ios", path = "ios_licence_texts.rs")]
 mod android_licence_texts;
 mod android_rom_tree;
 mod android_sync_tree;
@@ -56,6 +57,8 @@ mod mobile_account_saves;
 mod mobile_achievements;
 #[cfg(any(mobile, test))]
 mod mobile_core_change_backup;
+#[cfg(any(mobile, test))]
+mod mobile_core_library_id;
 #[cfg(mobile)]
 mod mobile_game_launch;
 #[cfg(mobile)]

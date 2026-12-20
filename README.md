@@ -20,9 +20,10 @@ you like: every file is identified by its content, and moving or renaming a ROM 
 | GameCube / Wii | Dolphin (OpenGL) | ✅ | | |
 | PlayStation 2 | PCEE2 / PCSX2 (your own BIOS) | ✅ | | |
 
-Android bundles ARM64 builds of the same cores for the systems it supports. SNES and Sega save states
-use the desktop format. See the
-[Android core list](apps/launcher/src-tauri/gen/android/app/cores/NOTICE.txt).
+Android and the development iOS build bundle ARM64 cores from the same source revisions.
+SNES and Sega save states use the desktop format. See the
+[Android core list](apps/launcher/src-tauri/gen/android/app/cores/NOTICE.txt) and
+[iOS core list](apps/launcher/src-tauri/ios-cores/NOTICE.txt).
 
 **Features:** save states with thumbnails and a resume point, rewind, fast-forward, run-ahead, CRT / LCD
 shaders, soft patches (IPS / UPS / BPS), RetroAchievements (softcore), online co-op with rollback for up to

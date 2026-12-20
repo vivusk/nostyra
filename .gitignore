@@ -68,3 +68,4 @@ AGENTS.md
 /apps/launcher/src-tauri/gen/apple/*.xcframework/
 /crates/ios-native-bridge/.tauri/
 /crates/ios-native-bridge/ios/.build/
+/apps/launcher/src-tauri/gen/apple/cores-build/

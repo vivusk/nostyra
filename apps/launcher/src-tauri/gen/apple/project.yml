@@ -81,7 +81,35 @@ targets:
           OTHER_LDFLAGS: "$(inherited) -Wl,-u,_nostyra_game_open"
       groups: [app]
     dependencies:
-      - framework: snes9x_libretro.xcframework
+      - framework: cores-build/genesis_plus_gx_libretro.xcframework
+        embed: true
+        codeSign: true
+        link: false
+      - framework: cores-build/handy_libretro.xcframework
+        embed: true
+        codeSign: true
+        link: false
+      - framework: cores-build/mesen_libretro.xcframework
+        embed: true
+        codeSign: true
+        link: false
+      - framework: cores-build/mgba_libretro.xcframework
+        embed: true
+        codeSign: true
+        link: false
+      - framework: cores-build/pcsx-rearmed_libretro.xcframework
+        embed: true
+        codeSign: true
+        link: false
+      - framework: cores-build/prosystem_libretro.xcframework
+        embed: true
+        codeSign: true
+        link: false
+      - framework: cores-build/snes9x_libretro.xcframework
+        embed: true
+        codeSign: true
+        link: false
+      - framework: cores-build/stella_libretro.xcframework
         embed: true
         codeSign: true
         link: false
@@ -97,6 +125,9 @@ targets:
       - sdk: UIKit.framework
       - sdk: WebKit.framework
     preBuildScripts:
+      - name: Unpack Nostyra cores
+        script: bash "$SRCROOT/../../../../../scripts/unpack-ios-cores.sh"
+        basedOnDependencyAnalysis: false
       - script: |
           set -eu
           # Standalone XCTest has no Tauri CLI options server.
@@ -119,7 +150,9 @@ targets:
       - name: Debug ROM
         script: |
           if [ "$CONFIGURATION" = debug ]; then
-            cp "$SRCROOT/../../../../../test-assets/roms/nostyra-test.sfc" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/"
+            for suffix in .sfc .nes .gba .gen .a26 .a78 .lnx -psx.cue -psx.bin; do
+              cp "$SRCROOT/../../../../../test-assets/roms/nostyra-test$suffix" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/"
+            done
           fi
         basedOnDependencyAnalysis: false
   NostyraPluginTests:

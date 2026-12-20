@@ -111,13 +111,7 @@ impl GameSession {
             .map_err(|e| e.to_string())?
             || mobile_save_checkpoint::needs_resave(journal);
         std::fs::create_dir_all(save).map_err(|e| e.to_string())?;
-        let core_id = core
-            .file_stem()
-            .and_then(|stem| stem.to_str())
-            .and_then(|stem| {
-                stem.strip_prefix("libnostyra_")
-                    .or_else(|| stem.strip_suffix("_libretro"))
-            });
+        let core_id = crate::mobile_core_library_id::core_id_from_library_path(core);
         // Direct JNI opens can bypass the launcher and its one-time notice.
         if core_id == Some(system_catalog::GENESIS.default_core_id)
             && !crate::mobile_game_launch::has_active_launch()

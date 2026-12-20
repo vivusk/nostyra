@@ -1,0 +1,54 @@
+Nostyra iOS arm64 libretro cores, built 2026-12-20 with Xcode 27.2 and iOS SDK 27.2.
+See checksums.txt for ZIP SHA-256. Each ZIP contains device and simulator slices.
+Nostyra source, build scripts and licence: https://github.com/vivusk/nostyra
+Source archives are the unmodified revisions below. Run the commands at the repository root.
+Snes9x and Genesis Plus GX are non-commercial. All editions of Nostyra are free.
+PCSX ReARMed uses the interpreter with DYNAREC, NDRC_THREAD and USE_ASYNC_CDROM/GPU/SPU disabled.
+
+Snes9x (Snes9x licence, non-commercial): https://github.com/libretro/snes9x/tree/af870e0e46e02c64818d02db221040cc06d4aafc
+bash scripts/build-ios-cores.sh snes9x
+ios-arm64 SHA-256 a551be747ac90f1a1d17597462752ca2b89d1e6d9ec1224d3c81360a4f676464
+ios-arm64-simulator SHA-256 5d0f36957665bc253d75f8a559185137918b3dc03fa498b9fab630c85e76e3c7
+reproducible: yes
+
+Mesen: https://github.com/libretro/Mesen/tree/db07fcfce64cb09e95b4c61bff39d94c457eeddb
+bash scripts/build-ios-cores.sh mesen
+ios-arm64 SHA-256 8458a9fefde75c51287acf4a2c2a83d8b6bab8f61fbc657785d19119a508a4ec
+ios-arm64-simulator SHA-256 58ab41b3e46c33f4dcc0a988111df8a7ac5563744d9c940bd6079129b3a55915
+reproducible: yes
+
+mGBA: https://github.com/libretro/mgba/tree/0756cfb071bf1031b60777cfa02efa360a015c32
+bash scripts/build-ios-cores.sh mgba
+ios-arm64 SHA-256 874a3e83f8e5b308be22a61687794518f2b0f906e8a59ba43a1bbea76265d519
+ios-arm64-simulator SHA-256 436c281630c884c0084dd2712dffb6c4a98f0c7557617e52b4b8bf2dc7cc5b04
+reproducible: yes
+
+Genesis Plus GX (non-commercial): https://github.com/libretro/Genesis-Plus-GX/tree/51348f65738b0c75f4b8b4488fbc67645e3769af
+bash scripts/build-ios-cores.sh genesis_plus_gx
+ios-arm64 SHA-256 5e68c9d96e3a48dbfbee4502c8c28583be5de5dd01c6339bd09b8bde607fdd38
+ios-arm64-simulator SHA-256 fbfd0bec1c7cee900d1484ef79359fc050d46c078b2da6fcb7f3249b12527bed
+reproducible: yes
+
+Stella: https://github.com/libretro/stella/tree/ba52c43b9eda950eb0c0eec69cda9b17dee8c39b
+bash scripts/build-ios-cores.sh stella
+ios-arm64 SHA-256 88287ba4f90b80c9e76ff7b4e57450ce80f7f045b7708cfd7b211bb5ae60c627
+ios-arm64-simulator SHA-256 c6fce10d2eb6e01a9ea25647dbdfb0854e16a4e2c39f77016447bd72c3d511c2
+reproducible: yes
+
+ProSystem: https://github.com/libretro/prosystem-libretro/tree/8a88014287c7a01cd568067e5a557d0a2b2a051f
+bash scripts/build-ios-cores.sh prosystem
+ios-arm64 SHA-256 7c042a46ffab1c0a909aa5366401e302b1d79f18b2872f2436771747fcaba9d2
+ios-arm64-simulator SHA-256 0791c73d7ed16c54c14c0212fb4cf299279dc53ca59e7c9080003fc80e3d4f94
+reproducible: yes
+
+Handy: https://github.com/libretro/libretro-handy/tree/bc55d462f0b2d6b073ea93dc552ebd73cec60fd1
+bash scripts/build-ios-cores.sh handy
+ios-arm64 SHA-256 700185e86acad04599345af33544ba820bea9067e8d0d5aac683c9cca632be00
+ios-arm64-simulator SHA-256 f278b488f4918a12d02928345ca1dc9a281b3173cb9df0e4ef7ef328d61f5a91
+reproducible: yes
+
+PCSX ReARMed: https://github.com/libretro/pcsx_rearmed/tree/e18c57469424764a191275868fa292da5899cb42
+bash scripts/build-ios-cores.sh pcsx-rearmed
+ios-arm64 SHA-256 f15fdf330da8a70623d0c8cd834e2ebad6da3ab1a07fac97231b55d4663b57d5
+ios-arm64-simulator SHA-256 f860150ad5c23cb5dbfc17bba1bfd691aff644982fc4bc19ba2f4afc784ae845
+reproducible: no

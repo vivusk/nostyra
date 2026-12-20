@@ -4,7 +4,7 @@ import { listAndroidLicences, readAndroidLicence } from "../../api/tauri-command
 import { licenceFiles } from "../../lib/licence-file-labels";
 import { SettingsButton } from "./settings-button";
 
-export function SettingsAndroidLicences() {
+export function SettingsBundledCoreLicences() {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const files = useQuery({

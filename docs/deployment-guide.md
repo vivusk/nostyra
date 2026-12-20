@@ -280,6 +280,22 @@ Pass means the described check succeeded. Open items still need direct verificat
 Nostyra ships as a Windows x64 portable zip on GitHub Releases: <https://github.com/vivusk/nostyra/releases>.
 
 
+### Bundled iOS cores
+
+The iOS build uses the [pinned XCFrameworks](../apps/launcher/src-tauri/ios-cores/NOTICE.txt).
+Each contains arm64 slices for iOS 16 and the Apple Silicon simulator. PCSX ReARMed uses
+the interpreter. From the repository root, run `bash scripts/unpack-ios-cores.sh`
+before opening Xcode on a fresh checkout. The Tauri CLI does this automatically.
+The script checks ZIP hashes and extracts to `gen/apple/cores-build`. Xcode signs the
+selected frameworks on copy. The app includes the Android core licence files alongside
+the iOS notices in Settings → About → Open-source licences.
+
+To rebuild from source, install Xcode and CMake and run
+`bash scripts/build-ios-cores.sh --out "$(mktemp -d)"` at the repository root.
+Append one or more core IDs to limit the build. The script downloads the exact
+Android source revisions and prints binary and ZIP hashes. Compare the binary hashes
+with the notices using the same Xcode and SDK. ZIP metadata can vary.
+
 ### Keeping shared cores in step
 
 Desktop fetches nightly cores. Android pins revisions in the
@@ -287,6 +303,11 @@ Desktop fetches nightly cores. Android pins revisions in the
 Snes9x reads older snapshots and refuses newer ones. Genesis Plus GX can accept an
 incompatible state of the same fixed length. The desktop test loads the Android
 fixture and checks the test ROM's frame counter to detect layout changes.
+
+After updating an Android source pin, run `bash scripts/build-ios-cores.sh --pin <core-id>`
+and update the iOS notices with the source, toolchain, binary hashes and clean rebuild
+result. Commit the updated ZIP, notices and checksums together. Rebuild the iOS app
+and run the hosted BundledCoreTests on a device before releasing.
 
 Run `cargo test -p nostyra-runner` with the desktop cores installed.
 
