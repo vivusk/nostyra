@@ -425,8 +425,10 @@ Color, Game Boy Advance, Mega Drive / Genesis, Master System, Game Gear, SG-1000
 Nintendo 64, Dreamcast, PSP, Nintendo DS, Atari 2600, Atari 7800 and Atari Lynx. Built on rcheevos v12.5.0 (the library RetroArch uses).
 
 - **Log in once**: Settings → RetroAchievements → username + password. The password is used once to get a
-  login token and is never stored (see [Privacy](../README.md#privacy): the token file is **not encrypted**). Log out
-  deletes it. When RA rejects the token later the game shows "please log in again in Settings" and the
+  login token and is never stored (see [Privacy](../README.md#privacy): on desktop the token file is
+  **not encrypted**; on iOS the token and offline cache key live in the device Keychain with
+  `ThisDeviceOnly`, so restoring a backup onto a new iPhone or iPad requires logging in again; on Android
+  they are encrypted with Android Keystore). Log out deletes the login and the account's cached data. When RA rejects the token later the game shows "please log in again in Settings" and the
   launcher shows you logged out. Settings also has toggles for achievements on / off, the unlock sound, leaderboard pop-ups
   and "Use original ROM achievements for patched games (softcore)" (`[achievements]` in `global.toml`, global only).
 - **Softcore only for now**: every unlock is a softcore unlock; save states, rewind, run-ahead, fast-forward

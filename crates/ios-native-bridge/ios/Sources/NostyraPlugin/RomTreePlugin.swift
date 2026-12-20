@@ -9,6 +9,24 @@ private struct DocumentArgs: Decodable {
     let limit: UInt64?
 }
 
+private struct RaCredentialArgs: Decodable {
+    let user: String
+    let token: String
+}
+
+private struct RaCredentialsReply: Encodable {
+    let user: String?
+    let token: String?
+}
+
+private struct RaCacheArgs: Decodable {
+    let data: String
+}
+
+private struct RaCacheReply: Encodable {
+    let data: String
+}
+
 extension NostyraPlugin: UIDocumentPickerDelegate {
     @objc func chooseTree(_ invoke: Invoke) {
         DispatchQueue.main.async {
@@ -64,6 +82,64 @@ extension NostyraPlugin: UIDocumentPickerDelegate {
         perform(invoke) { args in
             try self.folders.remove(args.uri)
             return true
+        }
+    }
+
+    @objc func saveRaCredentials(_ invoke: Invoke) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let args = try invoke.parseArgs(RaCredentialArgs.self)
+                try self.raCredentials.save(user: args.user, token: args.token)
+                invoke.resolve([String: Bool]())
+            } catch {
+                invoke.reject("Cannot securely store RetroAchievements credentials")
+            }
+        }
+    }
+
+    @objc func loadRaCredentials(_ invoke: Invoke) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let creds = try self.raCredentials.load()
+                invoke.resolve(RaCredentialsReply(user: creds?.user, token: creds?.token))
+            } catch {
+                invoke.reject("Cannot read RetroAchievements credentials")
+            }
+        }
+    }
+
+    @objc func clearRaCredentials(_ invoke: Invoke) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                try self.raCredentials.clear()
+                invoke.resolve([String: Bool]())
+            } catch {
+                invoke.reject("Cannot remove RetroAchievements credentials")
+            }
+        }
+    }
+
+    @objc func encryptRaCache(_ invoke: Invoke) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let args = try invoke.parseArgs(RaCacheArgs.self)
+                let encrypted = try self.raCacheCipher.encrypt(args.data)
+                invoke.resolve(RaCacheReply(data: encrypted))
+            } catch {
+                invoke.reject("Cannot encrypt achievement cache")
+            }
+        }
+    }
+
+    @objc func decryptRaCache(_ invoke: Invoke) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let args = try invoke.parseArgs(RaCacheArgs.self)
+                let decrypted = try self.raCacheCipher.decrypt(args.data)
+                invoke.resolve(RaCacheReply(data: decrypted))
+            } catch {
+                invoke.reject("Cannot decrypt achievement cache")
+            }
         }
     }
 

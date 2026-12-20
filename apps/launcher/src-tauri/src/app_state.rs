@@ -101,8 +101,18 @@ impl AppState {
             .context("cannot determine mobile app data folder")?;
         #[cfg(mobile)]
         std::fs::create_dir_all(&data_root).context("cannot create mobile app data folder")?;
-        let conn = storage_db::open_database(&data_root.join("nostyra.db"))
-            .context("cannot open the library database")?;
+        let db_path = data_root.join("nostyra.db");
+        #[cfg(target_os = "ios")]
+        let fresh_install = !db_path.exists();
+        let conn =
+            storage_db::open_database(&db_path).context("cannot open the library database")?;
+        // Keychain items can survive uninstall/reinstall on iOS; clear stale credentials on a fresh DB.
+        #[cfg(target_os = "ios")]
+        if fresh_install {
+            if let Err(err) = crate::mobile_ra_credentials::clear(app) {
+                tracing::warn!(%err, "cannot clear stale RetroAchievements credentials on fresh install");
+            }
+        }
         match runner_session::import_pending_sessions(&conn, &data_root) {
             Ok(summary) => tracing::info!(?summary, "imported pending play sessions"),
             Err(err) => tracing::warn!(%err, "pending play sessions not imported"),

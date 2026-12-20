@@ -26,6 +26,7 @@ pub(crate) const IOS_FFI_EXPORTS: &[(&str, bool)] = &[
     ("nostyra_game_frame_timing", false),
     ("nostyra_game_take_core_messages", true),
     ("nostyra_game_system_ram", true),
+    ("nostyra_test_achievement_run", true),
 ];
 #[cfg(target_os = "ios")]
 pub(crate) const fn listed(name: &str) -> bool {

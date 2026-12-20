@@ -3,6 +3,8 @@ import Tauri
 
 final class NostyraPlugin: Plugin {
     let folders = RomBookmarkStore()
+    let raCredentials = RaKeychainStore()
+    let raCacheCipher = RaCacheCipher()
     var pendingPicker: Invoke?
 }
 

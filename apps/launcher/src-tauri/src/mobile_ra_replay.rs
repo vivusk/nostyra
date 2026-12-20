@@ -1,8 +1,8 @@
 //! Retry offline RetroAchievements awards without starting another game.
 use achievements::{Credentials, PendingJournal};
-#[cfg(any(test, all(target_os = "android", debug_assertions)))]
+#[cfg(any(test, all(mobile, debug_assertions)))]
 use achievements::{ReplaySummary, ServerTransport};
-#[cfg(any(test, all(target_os = "android", debug_assertions)))]
+#[cfg(any(test, all(mobile, debug_assertions)))]
 use std::path::Path;
 #[cfg(mobile)]
 use std::sync::{Mutex, MutexGuard};
@@ -23,7 +23,7 @@ pub fn same_login(current: Option<&Credentials>, expected: &Credentials) -> bool
     current == Some(expected)
 }
 
-#[cfg(any(test, all(target_os = "android", debug_assertions)))]
+#[cfg(any(test, all(mobile, debug_assertions)))]
 pub fn replay_for(
     account_root: &Path,
     credentials: &Credentials,
@@ -39,7 +39,7 @@ pub fn start(app: &tauri::AppHandle) {
     }
     let app = app.clone();
     if let Err(error) = std::thread::Builder::new()
-        .name("android-ra-replay".into())
+        .name("mobile-ra-replay".into())
         .spawn(move || loop {
             replay_current(&app);
             std::thread::sleep(std::time::Duration::from_secs(30));

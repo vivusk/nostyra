@@ -48,9 +48,6 @@ pub async fn ra_login(
 ) -> CommandResult<RaAccount> {
     // Wrapped at once: the copy is overwritten when dropped (best effort).
     let password = Password::new(password);
-    if cfg!(target_os = "ios") {
-        return Err(CommandError::invalid("Not available on iOS yet"));
-    }
     run_blocking(move || {
         let state = app.state::<AppState>();
         let transport = UreqTransport::new(&launcher_user_agent());
@@ -66,6 +63,7 @@ pub async fn ra_login(
             }
             let success = login_with_password(&transport, name, &password).map_err(login_error)?;
             let _credentials_guard = crate::mobile_ra_credentials::lock_credentials();
+            let previous = crate::mobile_ra_credentials::load(&app).ok().flatten();
             crate::mobile_ra_credentials::save(
                 &app,
                 &Credentials {
@@ -74,6 +72,15 @@ pub async fn ra_login(
                 },
             )
             .map_err(|e| CommandError::new("storage", e))?;
+            if let Some(prev) = previous {
+                if !prev.user.eq_ignore_ascii_case(&success.username) {
+                    let prev_root = crate::mobile_ra_credentials::account_root(
+                        &state.paths.data_root,
+                        &prev.user,
+                    );
+                    let _ = delete_credentials(&prev_root);
+                }
+            }
             // Remove any legacy plaintext login and cached login response.
             delete_credentials(&state.paths.data_root).map_err(storage_error)?;
             RaAccount {
@@ -94,9 +101,23 @@ pub async fn ra_logout(app: AppHandle) -> CommandResult<()> {
     run_blocking(move || {
         let state = app.state::<AppState>();
         #[cfg(mobile)]
-        let _credentials_guard = crate::mobile_ra_credentials::lock_credentials();
-        #[cfg(mobile)]
-        crate::mobile_ra_credentials::clear(&app).map_err(|e| CommandError::new("storage", e))?;
+        {
+            let _credentials_guard = crate::mobile_ra_credentials::lock_credentials();
+            let previous = crate::mobile_ra_credentials::load(&app).ok().flatten();
+            crate::mobile_ra_credentials::clear(&app)
+                .map_err(|e| CommandError::new("storage", e))?;
+            if let Some(credentials) = previous {
+                let account_dir = crate::mobile_ra_credentials::account_root(
+                    &state.paths.data_root,
+                    &credentials.user,
+                );
+                if let Err(err) = std::fs::remove_dir_all(&account_dir) {
+                    if err.kind() != std::io::ErrorKind::NotFound {
+                        tracing::warn!(%err, "cannot remove RetroAchievements account cache");
+                    }
+                }
+            }
+        }
         delete_credentials(&state.paths.data_root).map_err(storage_error)?;
         *lock(&app.state::<RaAccountCache>().0) = None;
         tracing::info!("RetroAchievements logout");
@@ -244,6 +265,12 @@ pub fn expire_android_if_current(app: &AppHandle, expected: &Credentials) -> boo
     if let Err(error) = crate::mobile_ra_credentials::clear(app) {
         tracing::warn!(%error, "cannot clear expired achievements login");
         return false;
+    }
+    let state = app.state::<AppState>();
+    let account_dir =
+        crate::mobile_ra_credentials::account_root(&state.paths.data_root, &expected.user);
+    if let Err(err) = delete_credentials(&account_dir) {
+        tracing::warn!(%err, "cannot clear expired achievements offline cache");
     }
     *lock(&app.state::<RaAccountCache>().0) = None;
     emit(app, RA_LOGGED_OUT, ());

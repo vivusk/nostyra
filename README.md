@@ -97,10 +97,14 @@ Network use is optional: everything but downloads, achievements, cloud saves and
 
 RetroAchievements is optional and off until you log in (Settings → RetroAchievements).
 Your password is sent once to retroachievements.org to get a login token and is never
-stored. The username and token are saved **unencrypted** in
+stored. On desktop, the username and token are saved **unencrypted** in
 `<data folder>/achievements/credentials.json`: anyone who can read files of your PC account
 can read the token (it is not your password and can be revoked by changing your RA
-password). Log out deletes the file. The launcher hands the token to the game runner through
+password). On iOS, the username and token are stored in the device Keychain
+(`ThisDeviceOnly`: excluded from iCloud Keychain sync and device backups), and the offline
+answer cache is encrypted with a separate Keychain key (AES-GCM); no `credentials.json` is
+written. On Android, the username, token, and offline answer cache are encrypted with a
+device-bound Android Keystore key. Log out deletes the stored login and the account's cache. The launcher hands the token to the game runner through
 environment variables (not the command line). While logged in, the runner sends your
 unlocks, leaderboard entries and rich presence to RetroAchievements; unlocks earned offline
 wait in `<data folder>/achievements/pending/` and are sent the next time you play or start the

@@ -2,10 +2,12 @@
 import UIKit
 
 /// Non-blocking top banner for patch notices, legacy-state/core-change notices,
-/// save-state feedback, and recovered-save messages.
+/// save-state feedback, recovered-save messages, and RetroAchievements notices.
 final class GameNoticeBanner: UIView {
     private let label = UILabel()
     private var dismissTimer: Timer?
+    private var queue: [(message: String, duration: TimeInterval)] = []
+    private var showing = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -40,14 +42,37 @@ final class GameNoticeBanner: UIView {
     }
 
     func show(_ message: String, duration: TimeInterval = 3.5) {
+        guard !message.isEmpty else { return }
+        if showing {
+            queue.append((message, duration))
+            return
+        }
+        presentNext(message: message, duration: duration)
+    }
+
+    private func presentNext(message: String, duration: TimeInterval) {
+        showing = true
         dismissTimer?.invalidate()
         label.text = message
         UIView.animate(withDuration: 0.2) {
             self.alpha = 1
         }
         dismissTimer = Timer.scheduledTimer(withTimeInterval: duration, repeats: false) { [weak self] _ in
-            UIView.animate(withDuration: 0.25) {
-                self?.alpha = 0
+            guard let self else { return }
+            if !self.queue.isEmpty {
+                let next = self.queue.removeFirst()
+                self.presentNext(message: next.message, duration: next.duration)
+            } else {
+                UIView.animate(withDuration: 0.25, animations: {
+                    self.alpha = 0
+                }, completion: { _ in
+                    if !self.queue.isEmpty {
+                        let next = self.queue.removeFirst()
+                        self.presentNext(message: next.message, duration: next.duration)
+                    } else {
+                        self.showing = false
+                    }
+                })
             }
         }
     }

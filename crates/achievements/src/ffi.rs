@@ -23,6 +23,8 @@ mod raw_client_runtime;
 mod raw_hash;
 mod raw_memory_regions;
 mod server_callback;
+#[cfg(target_os = "ios")]
+mod ios_version;
 #[cfg(windows)]
 mod windows_version;
 
@@ -40,6 +42,8 @@ pub use raw_hash::{generate_hash, HashReaders};
 pub use raw_memory_regions::lookup_installed;
 pub use raw_memory_regions::{CoreMemoryLookup, RawMemoryRegions};
 pub use server_callback::PendingCallback;
+#[cfg(target_os = "ios")]
+pub use ios_version::ios_version;
 #[cfg(windows)]
 pub use windows_version::windows_version;
 

@@ -224,6 +224,17 @@ impl Session {
                             "RetroAchievements: using the original ROM's achievements (softcore)."
                                 .into(),
                         );
+                    } else {
+                        let summary = self.client.user_game_summary();
+                        if summary.num_core_achievements > 0 {
+                            self.notices.push(format!(
+                                "RetroAchievements active ({} of {} unlocked, softcore)",
+                                summary.num_unlocked_achievements, summary.num_core_achievements
+                            ));
+                        } else {
+                            self.notices
+                                .push("RetroAchievements active (softcore).".into());
+                        }
                     }
                     refresh = true;
                 }
@@ -411,19 +422,14 @@ impl Drop for Session {
     }
 }
 
-#[cfg(all(debug_assertions, target_os = "android"))]
-#[allow(unsafe_code)] // JNI export is used only by instrumentation tests.
-mod android_fixture_test {
+#[cfg(all(debug_assertions, mobile))]
+pub(crate) mod fixture_test {
     use super::*;
     use achievements::{FakeTransport, ServerTransport};
-    use jni::{
-        objects::{JClass, JString},
-        JNIEnv,
-    };
     use libretro_host::{NullAudioSink, NullInputSource, NullVideoSink, SessionConfig};
     use std::{path::Path, time::Duration};
 
-    fn run_fixture(
+    pub(crate) fn run_fixture(
         core_file: &Path,
         rom: &Path,
         fixtures: &Path,
@@ -677,6 +683,16 @@ mod android_fixture_test {
         }
         Ok(())
     }
+}
+
+#[cfg(all(debug_assertions, target_os = "android"))]
+#[allow(unsafe_code)] // JNI export is used only by instrumentation tests.
+mod android_fixture_test {
+    use jni::{
+        objects::{JClass, JString},
+        JNIEnv,
+    };
+    use std::path::Path;
 
     #[no_mangle]
     pub extern "system" fn Java_com_nostyra_launcher_AchievementTestDriver_run(
@@ -699,7 +715,7 @@ mod android_fixture_test {
             let fixtures = arg(fixtures)?;
             let root = arg(root)?;
             let system = arg(system)?;
-            run_fixture(
+            super::fixture_test::run_fixture(
                 Path::new(&core),
                 Path::new(&rom),
                 Path::new(&fixtures),

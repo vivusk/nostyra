@@ -452,7 +452,7 @@ final class GameEmulationThread {
                 }
                 activeBenchmark?.setPaused(true)
                 nostyra_game_achievement_idle()
-                if let ptr = nostyra_game_achievement_notice() {
+                while let ptr = nostyra_game_achievement_notice() {
                     let msg = String(cString: ptr)
                     nostyra_string_free(ptr)
                     if !msg.isEmpty { onNotice?(msg) }
@@ -520,7 +520,7 @@ final class GameEmulationThread {
 
             updateActiveBenchmark(&activeBenchmark)
 
-            if let ptr = nostyra_game_achievement_notice() {
+            while let ptr = nostyra_game_achievement_notice() {
                 let msg = String(cString: ptr)
                 nostyra_string_free(ptr)
                 if !msg.isEmpty { onNotice?(msg) }

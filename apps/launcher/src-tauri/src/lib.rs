@@ -131,6 +131,9 @@ use crate::app_state::AppState;
 use crate::commands::achievements_commands;
 use crate::gamepad_capture_state::GamepadCapture;
 
+#[cfg(all(target_os = "ios", debug_assertions))]
+#[allow(unsafe_code)]
+mod ios_achievement_test_ffi;
 #[cfg(any(target_os = "ios", test))]
 mod ios_ffi_export_names;
 #[cfg(test)]

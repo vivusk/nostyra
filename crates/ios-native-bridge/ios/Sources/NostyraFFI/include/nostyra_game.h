@@ -48,4 +48,5 @@ bool nostyra_game_frame_timing(NostyraFrameTiming * out);
 #if DEBUG
 char * nostyra_game_take_core_messages(void);
 const uint8_t * nostyra_game_system_ram(size_t * len);
+char * nostyra_test_achievement_run(const char * core, const char * rom, const char * fixtures, const char * root, const char * system);
 #endif
