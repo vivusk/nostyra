@@ -62,3 +62,9 @@ AGENTS.md
 /spike/
 # Playwright browser profiles of local smoke runs
 /pw-profile-*/
+
+# Tauri iOS local build products
+/apps/launcher/src-tauri/gen/apple/assets/
+/apps/launcher/src-tauri/gen/apple/*.xcframework/
+/crates/ios-native-bridge/.tauri/
+/crates/ios-native-bridge/ios/.build/

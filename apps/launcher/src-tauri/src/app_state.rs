@@ -91,16 +91,16 @@ impl AppState {
     /// launcher was closed. Catalogs load lazily (missing/corrupt files → empty index).
     pub fn init(app: &AppHandle) -> anyhow::Result<Self> {
         // Settings → Data folder choice, else the default (see ipc_protocol::data_root).
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(mobile))]
         let data_root =
             ipc_protocol::data_root().context("cannot determine the user data folder")?;
-        #[cfg(target_os = "android")]
+        #[cfg(mobile)]
         let data_root = app
             .path()
             .app_data_dir()
-            .context("cannot determine Android app data folder")?;
-        #[cfg(target_os = "android")]
-        std::fs::create_dir_all(&data_root).context("cannot create Android app data folder")?;
+            .context("cannot determine mobile app data folder")?;
+        #[cfg(mobile)]
+        std::fs::create_dir_all(&data_root).context("cannot create mobile app data folder")?;
         let conn = storage_db::open_database(&data_root.join("nostyra.db"))
             .context("cannot open the library database")?;
         match runner_session::import_pending_sessions(&conn, &data_root) {

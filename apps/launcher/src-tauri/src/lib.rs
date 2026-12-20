@@ -76,8 +76,10 @@ mod command_handlers;
 mod commands;
 mod dat_file_path;
 mod data_folder_move;
+#[cfg(not(target_os = "ios"))]
 mod gamepad_capture_filter;
 mod gamepad_capture_state;
+#[cfg(not(target_os = "ios"))]
 mod gamepad_capture_thread;
 mod legacy_game_files_migration;
 mod log_secret_scrub;
@@ -111,6 +113,10 @@ use crate::app_state::AppState;
 use crate::commands::achievements_commands;
 use crate::gamepad_capture_state::GamepadCapture;
 
+#[cfg(all(target_os = "ios", debug_assertions))]
+#[allow(unsafe_code)]
+mod ios_spike_ffi;
+
 #[cfg(mobile)]
 #[tauri::mobile_entry_point]
 pub fn mobile_run() {
@@ -126,6 +132,8 @@ pub fn run() -> anyhow::Result<()> {
     start_launcher_logging();
 
     let builder = tauri::Builder::default();
+    #[cfg(target_os = "ios")]
+    let builder = builder.plugin(ios_native_bridge::init());
     #[cfg(target_os = "android")]
     let builder = builder
         .plugin(android_rom_tree::init())

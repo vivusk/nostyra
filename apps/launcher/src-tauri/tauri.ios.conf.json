@@ -1,0 +1,10 @@
+{
+  "build": {
+    "beforeDevCommand": "npm run dev"
+  },
+  "bundle": {
+    "iOS": {
+      "minimumSystemVersion": "16.0"
+    }
+  }
+}

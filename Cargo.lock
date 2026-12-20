@@ -3203,6 +3203,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ios-native-bridge"
+version = "0.7.0"
+dependencies = [
+ "tauri",
+ "tauri-plugin",
+]
+
+[[package]]
 name = "ipc-protocol"
 version = "0.7.0"
 dependencies = [
@@ -4237,6 +4245,7 @@ dependencies = [
  "disc-image",
  "game-library",
  "http-download-util",
+ "ios-native-bridge",
  "ipc-protocol",
  "jni 0.21.1",
  "libretro-host",

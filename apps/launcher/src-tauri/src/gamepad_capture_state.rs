@@ -13,8 +13,32 @@ use std::time::Duration;
 
 use crate::app_state::lock;
 use crate::command_error::{CommandError, CommandResult};
-use crate::gamepad_capture_filter::LabelStyle;
-use crate::gamepad_capture_thread::{run_capture, CapturedInput};
+#[cfg(not(target_os = "ios"))]
+use crate::gamepad_capture_thread::run_capture;
+use serde::Serialize;
+
+/// Which printed labels the UI shows: decided by the last captured pad.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LabelStyle {
+    #[default]
+    Xbox,
+    #[cfg(not(target_os = "ios"))]
+    Sony,
+}
+
+/// What a capture returns: the pressed input and the label style of its pad.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CapturedInput {
+    pub input: &'static str,
+    pub label_style: LabelStyle,
+}
+
+#[cfg(target_os = "ios")]
+fn run_capture(_: Duration, _: &AtomicBool) -> Result<Option<CapturedInput>, String> {
+    Err("Controls editor gamepad capture is unavailable on iOS".into())
+}
 
 /// Longest `play_game` waits for a cancelled capture to release SDL (normally
 /// one 50 ms poll slice plus SDL quit).
