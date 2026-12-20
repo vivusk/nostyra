@@ -401,8 +401,16 @@ protect on-device cached data, which qualifies as exempt under Apple's encryptio
 - Create the iOS app record with bundle ID `com.nostyra.launcher` and primary category **Games**.
 - **Pricing and Availability:** Free in all territories; **uncheck "Make this app available on Mac"**
   (macOS ships as its own signed DMG). No in-app purchases, no ads, no subscriptions.
-- **Age Rating, App Privacy, and Export Compliance:** complete using the draft in
-  [app-store-listing.md](app-store-listing.md).
+- Complete [Age Rating](app-store-listing.md#age-rating-app-store-connect-questionnaire),
+  [App Privacy](app-store-listing.md#app-privacy-app-store-connect-answers), and
+  [export compliance](app-store-listing.md#app-review-notes) using the listing answers.
+- Use version **0.7.0** for internal TestFlight and increment `bundle.iOS.bundleVersion` on every upload.
+  Paste the [What to Test text](app-store-listing.md#what-to-test-testflight) into the build's test information.
+- Ship the first App Store version with the next version bump. Include an iOS section in that release's
+  `docs/release-notes-v<version>.md` covering changes since the previous release. Keep the published
+  [0.7.0 release notes](release-notes-v0.7.0.md) as released. Introduce iOS features in the first App Store
+  version's description. Use the corresponding release notes for **What's New in This Version**, which is
+  available starting with the first update. [Apple platform version information](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information).
 - **Privacy Policy URL:** `https://nostyra.com/privacy/` — external dependency: ensure the iOS
   privacy section is published in the separate `nostyra-web` repository before submitting for review.
 - **Listing & screenshots:** follow [app-store-listing.md](app-store-listing.md) and the **Free
@@ -424,7 +432,7 @@ the interpreter. From the repository root, run `bash scripts/unpack-ios-cores.sh
 before opening Xcode on a fresh checkout. The Tauri CLI does this automatically.
 The script checks ZIP hashes and extracts to `gen/apple/cores-build`. Xcode signs the
 selected frameworks on copy. The app includes the Android core licence files alongside
-the iOS notices in Settings → About → Open-source licences.
+the iOS notices in Settings → App → About → Open-source licences.
 
 To rebuild from source, install Xcode and CMake and run
 `bash scripts/build-ios-cores.sh --out "$(mktemp -d)"` at the repository root.

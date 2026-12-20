@@ -22,7 +22,8 @@ to report bugs.
 purchases) or build from source (see [iOS development build](deployment-guide.md#ios-development-build)).
 Add a ROM folder from the Files app in **Settings → Library → ROM folders**; Nostyra keeps saves in
 app-private storage and optionally syncs them via Google Drive or a shared Files folder (such as iCloud Drive).
-On iPhone, toggling the hardware silent switch mutes game audio.
+On iPhone, toggling the hardware silent switch mutes game audio. To view the bundled licences, open
+**Settings → App → About → Open-source licences**.
 
 **Updates.** When a newer release with the Windows portable zip is out, the launcher shows a banner at the
 top of the window: **Open release page**, **Skip this version** (hidden for good, a later version shows
@@ -32,7 +33,7 @@ over your Nostyra folder; your games, saves and settings are kept. The check is 
 most once a day, with the user agent `Nostyra/<version>` and nothing else (see [Privacy](../README.md#privacy));
 `NOSTYRA_OFFLINE=1` turns it off.
 
-**Cloud saves** (desktop, Android, and iOS, experimental). **Settings → Cloud saves** syncs saves for all desktop systems through
+**Cloud saves** (desktop, Android, and iOS, experimental). **Settings → Online → Cloud saves** syncs saves for all desktop systems through
 **Google Drive** (sign in in your browser; on iOS, via the system sign-in sheet; Nostyra only sees the files it creates, in a visible **Nostyra**
 folder). **Local folder** sync supports all systems through a folder your OneDrive / Dropbox / iCloud Drive desktop app
 (or a network share, or an iCloud Drive / On My iPhone folder in Files on iOS) already syncs (Nostyra keeps its copy in `<folder>/nostyra-cloud/`).
@@ -159,7 +160,7 @@ as a safety net. **Open logs folder** opens `logs/` itself.
 ## Your ROM folder
 
 **iPhone and iPad.** Tap **Choose folder** and select a folder in Files. Use
-**Settings → ROM folders → Add ROM folder** for additional folders. Nostyra remembers
+**Settings → Library → ROM folders → Add ROM folder** for additional folders. Nostyra remembers
 each folder and scans its subfolders. Keep external drives connected while scanning
 or playing. Scanning iCloud Drive can download games, so allow time and free space.
 
@@ -430,7 +431,7 @@ version, or on another disc or revision of the game) shows the reason and only S
 Color, Game Boy Advance, Mega Drive / Genesis, Master System, Game Gear, SG-1000, PlayStation, PlayStation 2,
 Nintendo 64, Dreamcast, PSP, Nintendo DS, Atari 2600, Atari 7800 and Atari Lynx. Built on rcheevos v12.5.0 (the library RetroArch uses).
 
-- **Log in once**: Settings → RetroAchievements → username + password. The password is used once to get a
+- **Log in once**: Settings → Online → RetroAchievements → username + password. The password is used once to get a
   login token and is never stored (see [Privacy](../README.md#privacy): on desktop the token file is
   **not encrypted**; on iOS the token and offline cache key live in the device Keychain with
   `ThisDeviceOnly`, so restoring a backup onto a new iPhone or iPad requires logging in again; on Android
@@ -466,7 +467,7 @@ Nintendo 64, Dreamcast, PSP, Nintendo DS, Atari 2600, Atari 7800 and Atari Lynx.
   patched bytes. Translations registered on RA load their own set directly. If RA does not know the patched
   game, Nostyra retries once with the original ROM's hash and, when that works, shows "RetroAchievements:
   patched ROM not recognised — using the original ROM's achievements (softcore)" (always softcore; on by
-  default, Settings → RetroAchievements → "Use original ROM achievements for patched games (softcore)",
+  default, Settings → Online → RetroAchievements → "Use original ROM achievements for patched games (softcore)",
   `[achievements] patched_rom_fallback`). Achievements may misfire if the patch changes game memory (text
   engines, expanded ROMs): wrong or missed unlocks go to your account (reset them on the RA site). Whether RA's
   rules allow this for patched games is not verified; turn the toggle off if unsure. Off, or if the original

@@ -178,6 +178,7 @@ Repeat the checklist with Syncthing, Windows and the signed release build.
 
 ## Follow-ups
 
+- Add the category to every Settings path in the desktop and general sections of the user guide.
 - Bundle Rust and npm dependency notices and bundled data licences for Android via its Gradle assets and Kotlin licence picker.
 - Omit the unused shader assets from the iOS bundle.
 - M2: manual checks (60 fps at 1 000 / 2 000 seeded games, WebView2 memory-cache reuse, offline runs, visual pass vs mockup, macOS/Linux); optional online provider (ScreenScraper) for descriptions and missing covers; cross-region cover fallback.
