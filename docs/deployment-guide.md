@@ -314,13 +314,13 @@ same Google Cloud project as desktop/Android, then export its client ID before b
 
 ```sh
 export APPLE_DEVELOPMENT_TEAM=<your-team-id>
-export NOSTYRA_GOOGLE_IOS_CLIENT_ID=<prefix>.apps.googleusercontent.com
+export TAURI_NOSTYRA_GOOGLE_IOS_CLIENT_ID=<prefix>.apps.googleusercontent.com
 cd apps/launcher && npm ci && npm run tauri -- ios build --debug
 ```
 
-If `NOSTYRA_GOOGLE_IOS_CLIENT_ID` is unset at build time, Google Drive reports unavailable while
-Local folder sync remains usable. Release builds read `NOSTYRA_GOOGLE_IOS_CLIENT_ID` from
-`signing.env`.
+The `TAURI_` prefix lets Tauri forward the ID to Xcode's Rust build. Without an iOS client ID,
+Google Drive reports unavailable while Local folder sync remains usable. The release script reads
+`NOSTYRA_GOOGLE_IOS_CLIENT_ID` from `signing.env` and exports it with the prefix.
 
 #### iOS release (local build, manual upload)
 

@@ -93,6 +93,7 @@ else
     echo "  signing: Xcode automatic signing"
 fi
 
+unset TAURI_NOSTYRA_GOOGLE_IOS_CLIENT_ID
 DRIVE_CONFIGURED=yes
 if [ -z "${NOSTYRA_GOOGLE_IOS_CLIENT_ID:-}" ]; then
     if [ "${NOSTYRA_IOS_ALLOW_NO_DRIVE:-0}" != 1 ]; then
@@ -102,7 +103,8 @@ if [ -z "${NOSTYRA_GOOGLE_IOS_CLIENT_ID:-}" ]; then
     DRIVE_CONFIGURED=no
     echo "  ⚠ NOSTYRA_IOS_ALLOW_NO_DRIVE=1: this build has no Google Drive cloud saves"
 else
-    export NOSTYRA_GOOGLE_IOS_CLIENT_ID
+    # Tauri forwards TAURI-prefixed variables to the Xcode Rust build.
+    export TAURI_NOSTYRA_GOOGLE_IOS_CLIENT_ID="$NOSTYRA_GOOGLE_IOS_CLIENT_ID"
     echo "  Google Drive: iOS OAuth client ID configured"
 fi
 

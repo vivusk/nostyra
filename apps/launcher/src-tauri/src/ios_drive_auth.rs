@@ -12,11 +12,13 @@ const GOOGLE_CLIENT_SUFFIX: &str = ".apps.googleusercontent.com";
 const REVERSED_GOOGLE_PREFIX: &str = "com.googleusercontent.apps.";
 const REDIRECT_PATH: &str = ":/oauth2redirect";
 
-/// Built-in iOS OAuth client credentials from `NOSTYRA_GOOGLE_IOS_CLIENT_ID`.
-/// Never falls back to desktop `NOSTYRA_GOOGLE_CLIENT_ID` / `_SECRET`; iOS
-/// public clients never carry a client secret.
+/// Tauri forwards the prefixed public client ID to Xcode. Direct Cargo builds
+/// can still set the unprefixed iOS variable.
 pub fn ios_google_credentials() -> Option<ClientCredentials> {
-    ios_google_credentials_from(option_env!("NOSTYRA_GOOGLE_IOS_CLIENT_ID"))
+    ios_google_credentials_from(
+        option_env!("TAURI_NOSTYRA_GOOGLE_IOS_CLIENT_ID")
+            .or(option_env!("NOSTYRA_GOOGLE_IOS_CLIENT_ID")),
+    )
 }
 
 pub(crate) fn ios_google_credentials_from(raw: Option<&str>) -> Option<ClientCredentials> {
