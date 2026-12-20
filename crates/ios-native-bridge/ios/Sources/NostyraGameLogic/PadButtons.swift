@@ -44,7 +44,8 @@ public func dpadMask(x: Float, y: Float, width: Float, height: Float) -> UInt32 
 public final class GameControlState: @unchecked Sendable {
     private let lock = NSLock()
     private var sources: [String: UInt32] = [:]
-    private var axes: [Int32] = [0, 0, 0, 0]
+    private var touchAxes: [Int32] = [0, 0, 0, 0]
+    private var controllerAxes: [String: [Int32]] = [:]
 
     public init() {}
 
@@ -75,28 +76,51 @@ public final class GameControlState: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         sources.removeAll()
-        axes = [0, 0, 0, 0]
+        touchAxes = [0, 0, 0, 0]
+        controllerAxes.removeAll()
     }
 
     public func clearTouch() {
         lock.lock()
         defer { lock.unlock() }
         sources = sources.filter { !$0.key.hasPrefix("touch:") }
-        axes = [0, 0, 0, 0]
+        touchAxes = [0, 0, 0, 0]
     }
 
     public func setTouchStick(right: Bool, x: Int32, y: Int32) {
         lock.lock()
         defer { lock.unlock() }
         let index = right ? 2 : 0
-        axes[index] = x
-        axes[index + 1] = y
+        touchAxes[index] = x
+        touchAxes[index + 1] = y
+    }
+
+    public func setControllerSticks(source: String, lx: Int32, ly: Int32, rx: Int32, ry: Int32) {
+        lock.lock()
+        defer { lock.unlock() }
+        if lx == 0 && ly == 0 && rx == 0 && ry == 0 {
+            controllerAxes.removeValue(forKey: source)
+        } else {
+            controllerAxes[source] = [lx, ly, rx, ry]
+        }
+    }
+
+    public func clearControllerSticks(source: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        controllerAxes.removeValue(forKey: source)
     }
 
     public func sticks() -> (lx: Int32, ly: Int32, rx: Int32, ry: Int32) {
         lock.lock()
         defer { lock.unlock() }
-        return (axes[0], axes[1], axes[2], axes[3])
+        var result = touchAxes
+        for axes in controllerAxes.values {
+            for i in 0..<4 where abs(axes[i]) > abs(result[i]) {
+                result[i] = axes[i]
+            }
+        }
+        return (result[0], result[1], result[2], result[3])
     }
 
     public func buttons() -> UInt32 {

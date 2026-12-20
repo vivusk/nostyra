@@ -385,13 +385,22 @@ from that file. The launcher window cannot capture keys that WebView2 keeps for 
 
 **iOS controls:** On iPhone and iPad, tapping Play opens the native fullscreen
 game screen with on-screen multi-touch controls adapted to portrait, landscape,
-and tablet layouts (with light haptic feedback and thumb-slide support across
-buttons). Use the toolbar (portrait) or rail buttons (landscape) to Pause,
-Resume, or Exit. Connecting a Bluetooth MFi, Xbox, or PlayStation controller
-maps the standard gamepad layout automatically and hides the on-screen touch
-controls; the controller Home button toggles pause. Audio uses the `.ambient`
-session category, so flipping the silent switch mutes game sound, and incoming
-calls or unplugging headphones pause the game automatically.
+and tablet layouts (including Split View on iPad, with light haptic feedback and
+thumb-slide support across buttons). Use the portrait toolbar or landscape rail
+buttons for Quick save, Quick load, Fast-forward (tap to toggle or hold while
+playing), Rewind (SNES, hold in the toolbar or open from the menu), and the
+in-game Menu sheet (Resume, Save state, Load state, Save slot picker with
+thumbnails and timestamps, Game speed `0.5x`–`10x`, and Exit). SNES and Sega
+save states use the shared desktop/Android slot format and appear in the
+launcher's Save states tab. On PlayStation, toggle **ANALOG** in the toolbar or
+in-game menu to switch between digital and DualShock analog mode with dual
+on-screen sticks (tap a stick for L3/R3). Connecting a Bluetooth MFi, Xbox, or
+PlayStation controller maps buttons, L3/R3, and both analog thumbsticks
+automatically and hides the on-screen touch controls; the controller Home button
+opens or closes the in-game menu. Audio uses the `.ambient` session category, so
+flipping the silent switch mutes game sound, and incoming calls, backgrounding,
+or unplugging headphones pause the game, flush battery saves, and write a resume
+point automatically.
 
 ### Resume
 

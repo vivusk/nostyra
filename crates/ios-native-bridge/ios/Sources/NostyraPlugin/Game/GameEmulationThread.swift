@@ -14,15 +14,27 @@ final class GameEmulationThread {
 
     private enum Command {
         case flush(DispatchSemaphore?)
+        case flushAndAutoSave(DispatchSemaphore?)
+        case saveState(Int32)
+        case loadState(Int32)
+        case rewindStep((Bool) -> Void)
         case exit(DispatchSemaphore?)
     }
 
     private let args: GameLaunchArgs
     private let corePath: String
+    private let profileKind: PadKind
     private let displayAspect: Float?
     private let controls: GameControlState
     private let videoView: GameMetalView
     private let audio: GameAudioOutput
+
+    let states: GameStateCommands
+    let speed = GameSpeed()
+    let analog = GameAnalogState()
+    private(set) lazy var rewind = GameRewindState { [weak self] in
+        self?.onRewindAvailabilityChanged?()
+    }
 
     private let stateLock = NSLock()
     private var isRunning = false
@@ -38,6 +50,7 @@ final class GameEmulationThread {
     var onOpenResult: ((OpenResult) -> Void)?
     var onNotice: ((String) -> Void)?
     var onSaveBlockedChanged: ((Bool) -> Void)?
+    var onRewindAvailabilityChanged: (() -> Void)?
     var onFinish: (() -> Void)?
 
     var renderedFrames: Int {
@@ -64,6 +77,7 @@ final class GameEmulationThread {
     init(
         args: GameLaunchArgs,
         corePath: String,
+        profileKind: PadKind,
         displayAspect: Float?,
         controls: GameControlState,
         videoView: GameMetalView,
@@ -71,10 +85,12 @@ final class GameEmulationThread {
     ) {
         self.args = args
         self.corePath = corePath
+        self.profileKind = profileKind
         self.displayAspect = displayAspect
         self.controls = controls
         self.videoView = videoView
         self.audio = audio
+        self.states = GameStateCommands(statesPath: args.states)
     }
 
     func start() {
@@ -115,6 +131,32 @@ final class GameEmulationThread {
         commands.append(.flush(sem))
         stateLock.unlock()
         return sem.wait(timeout: .now() + timeout) == .success
+    }
+
+    /// Flushes battery SRAM first, then writes the resume state if `autoSave` is enabled.
+    @discardableResult
+    func flushAndAutoSaveSync(timeout: TimeInterval = 3.0) -> Bool {
+        let sem = DispatchSemaphore(value: 0)
+        stateLock.lock()
+        guard isRunning else {
+            stateLock.unlock()
+            return false
+        }
+        commands.append(.flushAndAutoSave(sem))
+        stateLock.unlock()
+        return sem.wait(timeout: .now() + timeout) == .success
+    }
+
+    func queueSaveState(slot: Int32) {
+        enqueue(.saveState(slot))
+    }
+
+    func queueLoadState(slot: Int32) {
+        enqueue(.loadState(slot))
+    }
+
+    func queueRewindStep(completion: @escaping (Bool) -> Void) {
+        enqueue(.rewindStep(completion))
     }
 
     func requestExit() {
@@ -158,8 +200,33 @@ final class GameEmulationThread {
         }
         let reason = takeFFIError(fallback: "Storage write failed.")
         setSaveBlocked(true)
-        onNotice?("Could not save: \(reason). Tap Exit to retry.")
+        onNotice?("Could not save: \(reason). Open Menu → Exit game to retry.")
         return false
+    }
+
+    private func saveResumePointIfEnabled() {
+        guard args.autoSave && renderedFrames > 0 else { return }
+        do {
+            _ = try states.save(slot: GameStateCommands.resumeSlot)
+        } catch {
+            onNotice?("Could not save resume point: \(error.localizedDescription)")
+        }
+    }
+
+    private func renderCurrentPixels() -> Bool {
+        var width: UInt32 = 0
+        var height: UInt32 = 0
+        guard let pixels = nostyra_game_pixels(&width, &height), width > 0, height > 0 else {
+            return false
+        }
+        states.rememberFrame(pixels: pixels, width: Int(width), height: Int(height))
+        videoView.render(
+            pixels: pixels,
+            width: Int(width),
+            height: Int(height),
+            displayAspect: displayAspect
+        )
+        return true
     }
 
     private func runLoop() {
@@ -177,6 +244,7 @@ final class GameEmulationThread {
         var opened = false
         var startedAt: Int64 = 0
         var playNanos: UInt64 = 0
+        let frameClock = GameFrameClock()
 
         defer {
             audio.stop()
@@ -190,7 +258,7 @@ final class GameEmulationThread {
                         while true {
                             if let cmd = pollCommand() {
                                 switch cmd {
-                                case .flush(let sem):
+                                case .flush(let sem), .flushAndAutoSave(let sem):
                                     let ok = flushCartridge()
                                     sem?.signal()
                                     if ok { saved = true }
@@ -198,6 +266,10 @@ final class GameEmulationThread {
                                     let ok = flushCartridge()
                                     sem?.signal()
                                     if ok { saved = true }
+                                case .rewindStep(let cb):
+                                    cb(false)
+                                case .saveState, .loadState:
+                                    break
                                 }
                                 if saved { break }
                             }
@@ -225,8 +297,12 @@ final class GameEmulationThread {
             stateLock.unlock()
             for cmd in remaining {
                 switch cmd {
-                case .flush(let sem), .exit(let sem):
+                case .flush(let sem), .flushAndAutoSave(let sem), .exit(let sem):
                     sem?.signal()
+                case .rewindStep(let cb):
+                    cb(false)
+                case .saveState, .loadState:
+                    break
                 }
             }
             onFinish?()
@@ -246,6 +322,27 @@ final class GameEmulationThread {
         }
         opened = true
 
+        rewind.open(requested: args.rewind)
+        if args.resume {
+            if let stale = nostyra_game_take_error() { nostyra_string_free(stale) }
+            _ = nostyra_game_state(GameStateCommands.resumeSlot, true)
+            if let errPtr = nostyra_game_take_error() {
+                let msg = String(cString: errPtr)
+                nostyra_string_free(errPtr)
+                if !msg.isEmpty {
+                    onNotice?("Could not resume: \(msg)")
+                }
+            }
+        }
+        states.refresh()
+        if let noticePtr = nostyra_game_state_notice() {
+            let msg = String(cString: noticePtr)
+            nostyra_string_free(noticePtr)
+            if !msg.isEmpty {
+                onNotice?(msg)
+            }
+        }
+
         let rawFps = nostyra_game_fps()
         let fps = (rawFps.isFinite && rawFps > 1 && rawFps <= 240) ? rawFps : 60.0
         let sampleRate = nostyra_game_sample_rate()
@@ -257,20 +354,47 @@ final class GameEmulationThread {
             onNotice?("An interrupted save was restored.")
         }
 
-        let frameNanos = UInt64((1_000_000_000.0 / fps).rounded())
-        let frameTicks = nanosToTicks(frameNanos)
-        let maxCatchupTicks = frameTicks * 3
         let flushIntervalNanos: UInt64 = 5_000_000_000
 
         var audioPlaying = false
-        var deadlineTicks: UInt64 = 0
         var lastFlushTicks = mach_absolute_time()
+        var lastPictureNanos: UInt64 = 0
 
         while !Thread.current.isCancelled {
-            if let cmd = pollCommand() {
+            while let cmd = pollCommand() {
                 switch cmd {
+                case .saveState(let slot):
+                    onNotice?(states.perform(slot: slot, load: false))
+                case .loadState(let slot):
+                    if audioPlaying {
+                        audio.pause()
+                        audioPlaying = false
+                    }
+                    onNotice?(states.perform(slot: slot, load: true))
+                    frameClock.reset()
+                case .rewindStep(let completion):
+                    if audioPlaying {
+                        audio.pause()
+                        audioPlaying = false
+                    }
+                    nostyra_game_achievement_idle()
+                    let restored = rewind.step()
+                    if restored {
+                        _ = renderCurrentPixels()
+                    }
+                    frameClock.reset()
+                    completion(restored)
                 case .flush(let sem):
                     _ = flushCartridge()
+                    sem?.signal()
+                case .flushAndAutoSave(let sem):
+                    if audioPlaying {
+                        audio.pause()
+                        audioPlaying = false
+                    }
+                    if flushCartridge() {
+                        saveResumePointIfEnabled()
+                    }
                     sem?.signal()
                 case .exit(let sem):
                     if audioPlaying {
@@ -278,6 +402,9 @@ final class GameEmulationThread {
                         audioPlaying = false
                     }
                     let ok = flushCartridge()
+                    if ok {
+                        saveResumePointIfEnabled()
+                    }
                     sem?.signal()
                     if ok {
                         return
@@ -286,7 +413,7 @@ final class GameEmulationThread {
             }
 
             if isPaused || waitingForSaveRetry {
-                deadlineTicks = 0
+                frameClock.reset()
                 if audioPlaying {
                     audio.pause()
                     audioPlaying = false
@@ -301,49 +428,59 @@ final class GameEmulationThread {
                 continue
             }
 
-            if !audioPlaying {
+            let rewinding = rewind.active
+            let rate = rewinding ? PlaybackSpeed.normal : speed.current
+            let normalAudio = !rewinding && rate == .normal
+
+            if normalAudio && !audioPlaying {
                 audio.start()
                 audioPlaying = true
+            } else if !normalAudio && audioPlaying {
+                audio.pause()
+                audioPlaying = false
             }
 
-            let frameStart = mach_absolute_time()
-            if deadlineTicks == 0 || frameStart > deadlineTicks + maxCatchupTicks {
-                deadlineTicks = frameStart
-            }
-            let dropVideo = frameStart > deadlineTicks + frameTicks
+            let frameStartTicks = mach_absolute_time()
+            let frameStartNanos = ticksToNanos(frameStartTicks)
 
             os_signpost(.begin, log: Self.signpostLog, name: "Frame")
-            let buttons = controls.buttons()
-            let ok = nostyra_game_frame(buttons, !dropVideo, true)
-            if !ok {
-                os_signpost(.end, log: Self.signpostLog, name: "Frame")
-                let err = takeFFIError(fallback: "Game core stopped unexpectedly.")
-                onNotice?(err)
-                return
+            let presentedVideo: Bool
+            if rewinding {
+                nostyra_game_achievement_idle()
+                presentedVideo = rewind.step()
+            } else {
+                let renderVideo = normalAudio || (frameStartNanos >= lastPictureNanos + rate.previewIntervalNanos)
+                if profileKind == .ps1 {
+                    analog.beforeFrame(controls: controls)
+                }
+                let buttons = controls.buttons()
+                let ok = nostyra_game_frame(buttons, renderVideo, normalAudio)
+                if !ok {
+                    os_signpost(.end, log: Self.signpostLog, name: "Frame")
+                    let err = takeFFIError(fallback: "Game core stopped unexpectedly.")
+                    onNotice?(err)
+                    return
+                }
+                rewind.afterFrame(rate: rate)
+                if startedAt == 0 {
+                    startedAt = Int64(Date().timeIntervalSince1970)
+                }
+                stateLock.lock()
+                _renderedFrames += 1
+                stateLock.unlock()
+                presentedVideo = renderVideo
             }
 
-            if startedAt == 0 {
-                startedAt = Int64(Date().timeIntervalSince1970)
-            }
-            stateLock.lock()
-            _renderedFrames += 1
-            stateLock.unlock()
-
-            var sampleCount: Int = 0
-            if let audioPtr = nostyra_game_audio(&sampleCount), sampleCount > 0 {
-                audio.push(audioPtr, count: sampleCount)
+            if normalAudio {
+                var sampleCount: Int = 0
+                if let audioPtr = nostyra_game_audio(&sampleCount), sampleCount > 0 {
+                    audio.push(audioPtr, count: sampleCount)
+                }
             }
 
-            if !dropVideo {
-                var width: UInt32 = 0
-                var height: UInt32 = 0
-                if let pixels = nostyra_game_pixels(&width, &height), width > 0, height > 0 {
-                    videoView.render(
-                        pixels: pixels,
-                        width: Int(width),
-                        height: Int(height),
-                        displayAspect: displayAspect
-                    )
+            if presentedVideo {
+                if renderCurrentPixels() {
+                    lastPictureNanos = frameStartNanos
                 }
             }
             os_signpost(.end, log: Self.signpostLog, name: "Frame")
@@ -354,20 +491,22 @@ final class GameEmulationThread {
                 if !msg.isEmpty { onNotice?(msg) }
             }
 
-            let nowAfterFrame = mach_absolute_time()
-            if ticksToNanos(nowAfterFrame - lastFlushTicks) >= flushIntervalNanos {
+            let nowAfterTicks = mach_absolute_time()
+            if !rewinding && ticksToNanos(nowAfterTicks - lastFlushTicks) >= flushIntervalNanos {
                 _ = flushCartridge()
-                lastFlushTicks = nowAfterFrame
+                lastFlushTicks = nowAfterTicks
             }
 
-            deadlineTicks += frameTicks
-            let nowBeforeWait = mach_absolute_time()
-            if deadlineTicks > nowBeforeWait {
-                mach_wait_until(deadlineTicks)
+            let intervalNanos = rate.frameIntervalNanos(fps: fps)
+            let nowNanos = ticksToNanos(mach_absolute_time())
+            let waitNanos = frameClock.waitNanos(started: frameStartNanos, now: nowNanos, frameInterval: intervalNanos)
+            if waitNanos > 0 {
+                let targetTicks = mach_absolute_time() &+ nanosToTicks(waitNanos)
+                mach_wait_until(targetTicks)
             }
-            let frameEnd = mach_absolute_time()
-            if frameEnd > frameStart {
-                playNanos += ticksToNanos(frameEnd - frameStart)
+            let frameEndTicks = mach_absolute_time()
+            if frameEndTicks > frameStartTicks {
+                playNanos += ticksToNanos(frameEndTicks - frameStartTicks)
             }
         }
     }

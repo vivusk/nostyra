@@ -307,7 +307,18 @@ fixture and checks the test ROM's frame counter to detect layout changes.
 After updating an Android source pin, run `bash scripts/build-ios-cores.sh --pin <core-id>`
 and update the iOS notices with the source, toolchain, binary hashes and clean rebuild
 result. Commit the updated ZIP, notices and checksums together. Rebuild the iOS app
-and run the hosted BundledCoreTests on a device before releasing.
+and run the hosted `BundledCoreTests`, `SharedCoreStateTests`, and `PlayStationCoreTests`
+suites on a device before releasing:
+
+```sh
+cd apps/launcher/src-tauri/gen/apple
+xcodebuild test NOSTYRA_XCTEST=YES SKIP_COPYING_TEST_FRAMEWORKS=NO \
+  -project nostyra-launcher.xcodeproj -scheme nostyra-launcher_iOS \
+  -destination 'platform=iOS,name=<device>' \
+  -only-testing:NostyraPluginTests/BundledCoreTests \
+  -only-testing:NostyraPluginTests/SharedCoreStateTests \
+  -only-testing:NostyraPluginTests/PlayStationCoreTests
+```
 
 Run `cargo test -p nostyra-runner` with the desktop cores installed.
 

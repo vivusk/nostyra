@@ -156,6 +156,10 @@ targets:
       - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/RomDocumentListing.swift
       - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/RomFileStaging.swift
       - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/Game/GameAudioRingBuffer.swift
+      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraGameLogic
+      - path: ../../../../../test-assets/states
+        buildPhase: resources
+        type: folder
       - path: ../../../../../test-assets/roms/nostyra-test.sfc
         buildPhase: resources
       - path: ../../../../../test-assets/roms/nostyra-test.nes

@@ -3,11 +3,13 @@ import Foundation
 import GameController
 import NostyraGameLogic
 
-/// Bridges MFi / Xbox / PlayStation Bluetooth controllers via `GCController` to `GameControlState`.
+/// Bridges MFi / Xbox / PlayStation Bluetooth controllers via `GCController` to `GameControlState`,
+/// including digital buttons, L3/R3, and dual analog thumbsticks.
 final class GameControllerInput {
     private let controls: GameControlState
+    private let isAnalogEnabled: () -> Bool
     private let onConnectionChanged: (Bool) -> Void
-    private let onPauseToggle: () -> Void
+    private let onMenuToggle: () -> Void
     private var observers: [NSObjectProtocol] = []
 
     var hasConnectedController: Bool {
@@ -16,12 +18,14 @@ final class GameControllerInput {
 
     init(
         controls: GameControlState,
+        isAnalogEnabled: @escaping () -> Bool,
         onConnectionChanged: @escaping (Bool) -> Void,
-        onPauseToggle: @escaping () -> Void
+        onMenuToggle: @escaping () -> Void
     ) {
         self.controls = controls
+        self.isAnalogEnabled = isAnalogEnabled
         self.onConnectionChanged = onConnectionChanged
-        self.onPauseToggle = onPauseToggle
+        self.onMenuToggle = onMenuToggle
         registerObservers()
         for controller in GCController.controllers() {
             attach(controller)
@@ -41,7 +45,9 @@ final class GameControllerInput {
         for controller in GCController.controllers() {
             controller.extendedGamepad?.valueChangedHandler = nil
             controller.extendedGamepad?.buttonHome?.pressedChangedHandler = nil
-            controls.set(source: sourceKey(for: controller), mask: 0)
+            let key = sourceKey(for: controller)
+            controls.set(source: key, mask: 0)
+            controls.clearControllerSticks(source: key)
         }
     }
 
@@ -63,7 +69,9 @@ final class GameControllerInput {
             queue: .main
         ) { [weak self] notification in
             guard let self, let controller = notification.object as? GCController else { return }
-            self.controls.set(source: self.sourceKey(for: controller), mask: 0)
+            let key = self.sourceKey(for: controller)
+            self.controls.set(source: key, mask: 0)
+            self.controls.clearControllerSticks(source: key)
             self.onConnectionChanged(self.hasConnectedController)
         })
     }
@@ -72,21 +80,50 @@ final class GameControllerInput {
         "controller:\(ObjectIdentifier(controller).hashValue)"
     }
 
+    func refresh() {
+        for controller in GCController.controllers() {
+            guard let pad = controller.extendedGamepad else { continue }
+            update(controller: controller, gamepad: pad)
+        }
+    }
+
+    private func update(controller: GCController, gamepad: GCExtendedGamepad) {
+        let key = sourceKey(for: controller)
+        let analogEnabled = isAnalogEnabled()
+        controls.set(source: key, mask: Self.bitmask(from: gamepad, analogEnabled: analogEnabled))
+        let (lx, ly, rx, ry) = Self.sticks(from: gamepad)
+        controls.setControllerSticks(source: key, lx: lx, ly: ly, rx: rx, ry: ry)
+    }
+
     private func attach(_ controller: GCController) {
         guard let pad = controller.extendedGamepad else { return }
-        let key = sourceKey(for: controller)
-        pad.valueChangedHandler = { [weak self] gamepad, _ in
-            guard let self else { return }
-            self.controls.set(source: key, mask: Self.bitmask(from: gamepad))
+        pad.valueChangedHandler = { [weak self, weak controller] gamepad, _ in
+            guard let self, let controller else { return }
+            self.update(controller: controller, gamepad: gamepad)
         }
         pad.buttonHome?.pressedChangedHandler = { [weak self] _, _, pressed in
             if pressed {
-                DispatchQueue.main.async { self?.onPauseToggle() }
+                DispatchQueue.main.async { self?.onMenuToggle() }
             }
         }
     }
 
-    private static func bitmask(from pad: GCExtendedGamepad) -> UInt32 {
+    private static func axisToInt32(_ value: Float) -> Int32 {
+        let clamped = max(-1.0, min(1.0, value))
+        if abs(clamped) <= 0.08 { return 0 }
+        return Int32((clamped * Float(stickMax)).rounded())
+    }
+
+    private static func sticks(from pad: GCExtendedGamepad) -> (Int32, Int32, Int32, Int32) {
+        // GCController Y axis is +1 up / -1 down; libretro analog Y is -32767 up / +32767 down.
+        let lx = axisToInt32(pad.leftThumbstick.xAxis.value)
+        let ly = axisToInt32(-pad.leftThumbstick.yAxis.value)
+        let rx = axisToInt32(pad.rightThumbstick.xAxis.value)
+        let ry = axisToInt32(-pad.rightThumbstick.yAxis.value)
+        return (lx, ly, rx, ry)
+    }
+
+    private static func bitmask(from pad: GCExtendedGamepad, analogEnabled: Bool) -> UInt32 {
         var mask: UInt32 = 0
         // Face buttons follow physical Nintendo/SNES positions (same as Android KeyEvent mapping):
         // South (A on Xbox / Cross on PS) -> libretro B (bit 0)
@@ -109,16 +146,16 @@ final class GameControllerInput {
         if pad.buttonMenu.isPressed { mask |= PadButtonBit.start.mask }
 
         let stickDeadzone: Float = 0.35
-        if pad.dpad.up.isPressed || pad.leftThumbstick.yAxis.value > stickDeadzone {
+        if pad.dpad.up.isPressed || (!analogEnabled && pad.leftThumbstick.yAxis.value > stickDeadzone) {
             mask |= PadButtonBit.up.mask
         }
-        if pad.dpad.down.isPressed || pad.leftThumbstick.yAxis.value < -stickDeadzone {
+        if pad.dpad.down.isPressed || (!analogEnabled && pad.leftThumbstick.yAxis.value < -stickDeadzone) {
             mask |= PadButtonBit.down.mask
         }
-        if pad.dpad.left.isPressed || pad.leftThumbstick.xAxis.value < -stickDeadzone {
+        if pad.dpad.left.isPressed || (!analogEnabled && pad.leftThumbstick.xAxis.value < -stickDeadzone) {
             mask |= PadButtonBit.left.mask
         }
-        if pad.dpad.right.isPressed || pad.leftThumbstick.xAxis.value > stickDeadzone {
+        if pad.dpad.right.isPressed || (!analogEnabled && pad.leftThumbstick.xAxis.value > stickDeadzone) {
             mask |= PadButtonBit.right.mask
         }
         return mask

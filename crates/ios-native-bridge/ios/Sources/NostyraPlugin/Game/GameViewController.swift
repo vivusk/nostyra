@@ -3,8 +3,11 @@ import NostyraGameLogic
 import UIKit
 
 /// Fullscreen native game view controller hosting Metal video, audio, touch controls,
-/// hardware gamepad input, pause/exit overlay, and iOS foreground/background lifecycle.
+/// hardware gamepad input, in-game menu sheet, slot picker, SNES rewind, fast-forward,
+/// PS1 dual analog sticks, and iOS foreground/background lifecycle.
 final class GameViewController: UIViewController {
+    private static let fastForwardTapTimeoutMs: Int64 = 400
+
     private let args: GameLaunchArgs
     private let corePath: String
     private let profile: PadProfile
@@ -16,6 +19,7 @@ final class GameViewController: UIViewController {
     private lazy var emulation = GameEmulationThread(
         args: args,
         corePath: corePath,
+        profileKind: profile.kind,
         displayAspect: profile.displayAspect,
         controls: controls,
         videoView: videoView,
@@ -23,28 +27,42 @@ final class GameViewController: UIViewController {
     )
     private lazy var toolbar = GameToolbarView(
         profile: profile,
-        onPauseToggle: { [weak self] in self?.togglePause() },
-        onExit: { [weak self] in self?.requestExit() }
+        onQuickSave: { [weak self] in self?.quickSave() },
+        onQuickLoad: { [weak self] in self?.quickLoad() },
+        onMenu: { [weak self] in self?.openMenu() },
+        onToggleAnalog: { [weak self] in self?.toggleAnalog() },
+        onRewindHold: { [weak self] held in self?.holdRewind(held) }
     )
     private lazy var padOverlay = GamePadOverlayView(
         profile: profile,
         controls: controls,
-        onPauseTap: { [weak self] in self?.togglePause() },
-        onExitTap: { [weak self] in self?.requestExit() }
+        onMenuTap: { [weak self] in self?.openMenu() },
+        onQuickSaveTap: { [weak self] in self?.quickSave() },
+        onQuickLoadTap: { [weak self] in self?.quickLoad() },
+        onFastForwardPress: { [weak self] in self?.pressFastForward() },
+        onFastForwardRelease: { [weak self] heldMs in self?.releaseFastForward(heldMillis: heldMs) },
+        onFastForwardCancel: { [weak self] in self?.cancelFastForward() }
     )
+    private lazy var rewindOverlay = GameRewindOverlay(
+        onStepBack: { [weak self] completion in
+            self?.emulation.queueRewindStep(completion: completion)
+        },
+        onResumeHere: { [weak self] in
+            self?.resumeGame()
+        }
+    )
+    private let noticeBanner = GameNoticeBanner()
     private var controllerInput: GameControllerInput?
 
-    private let pauseOverlay = UIView()
-    private let pauseTitleLabel = UILabel()
-    private let resumeButton = UIButton(type: .system)
-    private let pauseExitButton = UIButton(type: .system)
-    private let toastLabel = UILabel()
+    private let saveRetryOverlay = UIView()
+    private let saveRetryLabel = UILabel()
+    private let saveRetryExitButton = UIButton(type: .system)
 
     private var lifecycleObservers: [NSObjectProtocol] = []
     private var launched = false
     private var launchReported = false
     private var exiting = false
-    private var toastTimer: Timer?
+    private var menuOpen = false
 
     override var prefersHomeIndicatorAutoHidden: Bool { true }
     override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { .all }
@@ -68,7 +86,6 @@ final class GameViewController: UIViewController {
     }
 
     deinit {
-        toastTimer?.invalidate()
         let center = NotificationCenter.default
         for token in lifecycleObservers {
             center.removeObserver(token)
@@ -84,22 +101,32 @@ final class GameViewController: UIViewController {
         view.addSubview(videoView)
         view.addSubview(padOverlay)
         view.addSubview(toolbar)
-        setupPauseOverlay()
-        setupToast()
+        view.addSubview(rewindOverlay)
+        setupSaveRetryOverlay()
+        setupNoticeBanner()
 
         audio.onInterrupt = { [weak self] in
             DispatchQueue.main.async {
-                self?.pauseGame(showOverlay: true)
+                self?.openMenu()
             }
         }
 
         controllerInput = GameControllerInput(
             controls: controls,
+            isAnalogEnabled: { [weak self] in
+                guard let self, self.profile.kind == .ps1 else { return false }
+                return self.emulation.analog.enabled
+            },
             onConnectionChanged: { [weak self] _ in
                 self?.view.setNeedsLayout()
             },
-            onPauseToggle: { [weak self] in
-                self?.togglePause()
+            onMenuToggle: { [weak self] in
+                guard let self else { return }
+                if let presented = self.presentedViewController {
+                    presented.dismiss(animated: true)
+                } else {
+                    self.openMenu()
+                }
             }
         )
 
@@ -113,7 +140,7 @@ final class GameViewController: UIViewController {
         launched = true
         UIApplication.shared.isIdleTimerDisabled = true
         if let patchNotice = args.patchNotice, !patchNotice.isEmpty {
-            showToast(patchNotice)
+            noticeBanner.show(patchNotice)
         }
         emulation.start()
     }
@@ -161,13 +188,15 @@ final class GameViewController: UIViewController {
         }
         padOverlay.frame = bounds
         padOverlay.applyLayout(layout, touchHidden: touchHidden)
-        pauseOverlay.frame = bounds
+        rewindOverlay.frame = bounds
+        saveRetryOverlay.frame = bounds
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
         padOverlay.cancelAllTouches()
         controls.clearTouch()
+        cancelHoldActions()
         coordinator.animate(alongsideTransition: { _ in
             self.view.setNeedsLayout()
             self.view.layoutIfNeeded()
@@ -195,21 +224,22 @@ final class GameViewController: UIViewController {
 
         emulation.onNotice = { [weak self] message in
             DispatchQueue.main.async {
-                self?.showToast(message)
+                self?.noticeBanner.show(message)
+            }
+        }
+
+        emulation.onRewindAvailabilityChanged = { [weak self] in
+            DispatchQueue.main.async {
+                self?.refreshRewindUI()
             }
         }
 
         emulation.onSaveBlockedChanged = { [weak self] blocked in
             DispatchQueue.main.async {
                 guard let self else { return }
+                self.saveRetryOverlay.isHidden = !blocked
                 if blocked {
-                    self.pauseTitleLabel.text = "Save failed — tap Exit to retry"
-                    self.resumeButton.isHidden = true
-                    self.pauseOverlay.isHidden = false
                     UIApplication.shared.isIdleTimerDisabled = false
-                } else {
-                    self.pauseTitleLabel.text = "Paused"
-                    self.resumeButton.isHidden = false
                 }
             }
         }
@@ -219,7 +249,13 @@ final class GameViewController: UIViewController {
                 guard let self else { return }
                 UIApplication.shared.isIdleTimerDisabled = false
                 self.controllerInput?.stop()
-                if self.presentingViewController != nil {
+                if self.presentedViewController != nil {
+                    self.dismiss(animated: false) {
+                        if self.presentingViewController != nil {
+                            self.dismiss(animated: true)
+                        }
+                    }
+                } else if self.presentingViewController != nil {
                     self.dismiss(animated: true)
                 }
             }
@@ -232,36 +268,157 @@ final class GameViewController: UIViewController {
         onLaunchResult(result)
     }
 
-    // MARK: - Pause / Resume / Exit
+    // MARK: - Menu, Slot Picker, Rewind, Fast-forward, Analog
 
-    private func togglePause() {
-        if emulation.waitingForSaveRetry {
-            return
-        }
-        if emulation.isPaused {
-            resumeGame()
-        } else {
-            pauseGame(showOverlay: true)
-        }
+    private func openMenu() {
+        guard !menuOpen, presentedViewController == nil, !emulation.waitingForSaveRetry else { return }
+        menuOpen = true
+        pauseForUI()
+
+        let menuState = GameMenuState(
+            label: profile.label,
+            slot: emulation.states.selected,
+            slotSaved: emulation.states.selectedSaved,
+            speed: emulation.speed.base,
+            analog: profile.kind == .ps1 ? emulation.analog.enabled : nil,
+            rewindAvailable: emulation.rewind.available
+        )
+
+        let actions = GameMenuActions(
+            resume: { [weak self] in
+                self?.menuOpen = false
+                self?.resumeGame()
+            },
+            save: { [weak self] in
+                guard let self else { return }
+                self.menuOpen = false
+                self.emulation.queueSaveState(slot: self.emulation.states.selected)
+                self.resumeGame()
+            },
+            load: { [weak self] in
+                guard let self else { return }
+                self.menuOpen = false
+                self.emulation.queueLoadState(slot: self.emulation.states.selected)
+                self.resumeGame()
+            },
+            pickSlot: { [weak self] in
+                self?.menuOpen = false
+                self?.openSlotPicker()
+            },
+            selectSpeed: { [weak self] speed in
+                guard let self else { return }
+                self.emulation.speed.select(speed)
+                self.refreshSpeedUI()
+            },
+            toggleAnalog: { [weak self] in
+                self?.toggleAnalog()
+            },
+            openRewind: { [weak self] in
+                self?.menuOpen = false
+                self?.openRewindOverlay()
+            },
+            exit: { [weak self] in
+                self?.menuOpen = false
+                self?.requestExit()
+            }
+        )
+
+        let sheet = GameMenuSheetViewController(state: menuState, actions: actions)
+        present(sheet, animated: true)
     }
 
-    private func pauseGame(showOverlay: Bool) {
+    private func openSlotPicker() {
+        let entries = emulation.states.slotEntries()
+        let picker = GameSlotPickerViewController(
+            systemLabel: profile.label,
+            slots: entries,
+            selectedSlot: emulation.states.selected,
+            onSelect: { [weak self] slot in
+                self?.emulation.states.select(slot: slot)
+            },
+            onClose: { [weak self] in
+                self?.openMenu()
+            }
+        )
+        present(picker, animated: true)
+    }
+
+    private func openRewindOverlay() {
+        guard emulation.rewind.available else {
+            resumeGame()
+            return
+        }
+        pauseForUI()
+        rewindOverlay.show()
+    }
+
+    private func quickSave() {
+        guard !emulation.waitingForSaveRetry else { return }
+        emulation.queueSaveState(slot: emulation.states.selected)
+    }
+
+    private func quickLoad() {
+        guard !emulation.waitingForSaveRetry else { return }
+        emulation.queueLoadState(slot: emulation.states.selected)
+    }
+
+    private func pressFastForward() {
+        emulation.speed.press()
+        refreshSpeedUI()
+    }
+
+    private func releaseFastForward(heldMillis: Int64) {
+        emulation.speed.release(heldMillis: heldMillis, tapTimeoutMillis: Self.fastForwardTapTimeoutMs)
+        refreshSpeedUI()
+    }
+
+    private func cancelFastForward() {
+        emulation.speed.cancelHold()
+        refreshSpeedUI()
+    }
+
+    private func holdRewind(_ held: Bool) {
+        emulation.rewind.hold(held)
+        refreshRewindUI()
+    }
+
+    private func toggleAnalog() {
+        padOverlay.cancelAllTouches()
+        controls.clearTouch()
+        cancelHoldActions()
+        let next = !emulation.analog.enabled
+        emulation.analog.enabled = next
+        toolbar.showAnalog(next)
+        padOverlay.showAnalog(next)
+        controllerInput?.refresh()
+    }
+
+    private func cancelHoldActions() {
+        emulation.speed.cancelHold()
+        emulation.rewind.hold(false)
+        refreshSpeedUI()
+        refreshRewindUI()
+    }
+
+    private func refreshSpeedUI() {
+        padOverlay.showFastForward(emulation.speed.fastForward)
+    }
+
+    private func refreshRewindUI() {
+        toolbar.showRewind(available: emulation.rewind.available, held: emulation.rewind.active)
+    }
+
+    private func pauseForUI() {
         emulation.setPaused(true)
         padOverlay.cancelAllTouches()
         controls.clear()
-        toolbar.setPaused(true)
+        cancelHoldActions()
         UIApplication.shared.isIdleTimerDisabled = false
-        if showOverlay {
-            pauseTitleLabel.text = emulation.waitingForSaveRetry ? "Save failed — tap Exit to retry" : "Paused"
-            resumeButton.isHidden = emulation.waitingForSaveRetry
-            pauseOverlay.isHidden = false
-        }
     }
 
     private func resumeGame() {
         guard !emulation.waitingForSaveRetry else { return }
-        pauseOverlay.isHidden = true
-        toolbar.setPaused(false)
+        rewindOverlay.hide()
         emulation.setPaused(false)
         UIApplication.shared.isIdleTimerDisabled = true
     }
@@ -269,6 +426,7 @@ final class GameViewController: UIViewController {
     private func requestExit() {
         padOverlay.cancelAllTouches()
         controls.clear()
+        cancelHoldActions()
         if !exiting || emulation.waitingForSaveRetry {
             exiting = true
             emulation.requestExit()
@@ -286,8 +444,8 @@ final class GameViewController: UIViewController {
             queue: .main
         ) { [weak self] _ in
             guard let self else { return }
-            self.pauseGame(showOverlay: true)
-            self.emulation.flushSync(timeout: 2.0)
+            self.pauseForUI()
+            self.flushAndAutoSaveInBackgroundTask()
         })
 
         lifecycleObservers.append(center.addObserver(
@@ -296,19 +454,7 @@ final class GameViewController: UIViewController {
             queue: .main
         ) { [weak self] _ in
             guard let self else { return }
-            let app = UIApplication.shared
-            var taskId = UIBackgroundTaskIdentifier.invalid
-            taskId = app.beginBackgroundTask(withName: "nostyra-save-flush") {
-                if taskId != .invalid {
-                    app.endBackgroundTask(taskId)
-                    taskId = .invalid
-                }
-            }
-            self.emulation.flushSync(timeout: 2.0)
-            if taskId != .invalid {
-                app.endBackgroundTask(taskId)
-                taskId = .invalid
-            }
+            self.flushAndAutoSaveInBackgroundTask()
         })
 
         lifecycleObservers.append(center.addObserver(
@@ -317,18 +463,35 @@ final class GameViewController: UIViewController {
             queue: .main
         ) { [weak self] _ in
             guard let self, self.launched else { return }
-            // Stay paused after returning from background/interruption; user taps Resume.
-            if self.emulation.isPaused {
-                self.pauseOverlay.isHidden = false
+            // Stay paused after returning from background/interruption; present menu so user taps Resume.
+            if self.emulation.isPaused && !self.menuOpen && self.presentedViewController == nil && self.rewindOverlay.isHidden && !self.emulation.waitingForSaveRetry {
+                self.openMenu()
             }
         })
     }
 
-    // MARK: - Pause Overlay & Toast UI
+    private func flushAndAutoSaveInBackgroundTask() {
+        let app = UIApplication.shared
+        var taskId = UIBackgroundTaskIdentifier.invalid
+        taskId = app.beginBackgroundTask(withName: "nostyra-save-flush") {
+            if taskId != .invalid {
+                app.endBackgroundTask(taskId)
+                taskId = .invalid
+            }
+        }
+        // Flush battery SRAM first, then write resume point while still within background budget.
+        emulation.flushAndAutoSaveSync(timeout: 3.0)
+        if taskId != .invalid {
+            app.endBackgroundTask(taskId)
+            taskId = .invalid
+        }
+    }
 
-    private func setupPauseOverlay() {
-        pauseOverlay.backgroundColor = UIColor(white: 0, alpha: 0.72)
-        pauseOverlay.isHidden = true
+    // MARK: - Save-Retry Overlay & Notice Banner
+
+    private func setupSaveRetryOverlay() {
+        saveRetryOverlay.backgroundColor = UIColor(white: 0, alpha: 0.78)
+        saveRetryOverlay.isHidden = true
 
         let card = UIStackView()
         card.axis = .vertical
@@ -340,79 +503,45 @@ final class GameViewController: UIViewController {
         card.layer.cornerRadius = 16
         card.translatesAutoresizingMaskIntoConstraints = false
 
-        pauseTitleLabel.text = "Paused"
-        pauseTitleLabel.font = UIFont.systemFont(ofSize: 18, weight: .bold)
-        pauseTitleLabel.textColor = PadStyle.color(PadStyle.text)
-        pauseTitleLabel.textAlignment = .center
-        pauseTitleLabel.numberOfLines = 0
+        saveRetryLabel.text = "Save failed — tap Retry Exit to save again"
+        saveRetryLabel.font = UIFont.systemFont(ofSize: 16, weight: .bold)
+        saveRetryLabel.textColor = PadStyle.color(PadStyle.text)
+        saveRetryLabel.textAlignment = .center
+        saveRetryLabel.numberOfLines = 0
 
-        configureOverlayButton(resumeButton, title: "Resume", background: PadStyle.color(profile.accent))
-        resumeButton.addTarget(self, action: #selector(handleResumeTap), for: .touchUpInside)
+        saveRetryExitButton.setTitle("Retry Exit", for: .normal)
+        saveRetryExitButton.setTitleColor(PadStyle.color(PadStyle.text), for: .normal)
+        saveRetryExitButton.titleLabel?.font = UIFont.systemFont(ofSize: 16, weight: .semibold)
+        saveRetryExitButton.backgroundColor = PadStyle.color(0xffff7a85)
+        saveRetryExitButton.layer.cornerRadius = 10
+        saveRetryExitButton.addTarget(self, action: #selector(handleRetryExitTap), for: .touchUpInside)
 
-        configureOverlayButton(pauseExitButton, title: "Exit game", background: PadStyle.color(PadStyle.control))
-        pauseExitButton.addTarget(self, action: #selector(handleExitTap), for: .touchUpInside)
-
-        card.addArrangedSubview(pauseTitleLabel)
-        card.addArrangedSubview(resumeButton)
-        card.addArrangedSubview(pauseExitButton)
-        pauseOverlay.addSubview(card)
-        view.addSubview(pauseOverlay)
+        card.addArrangedSubview(saveRetryLabel)
+        card.addArrangedSubview(saveRetryExitButton)
+        saveRetryOverlay.addSubview(card)
+        view.addSubview(saveRetryOverlay)
 
         NSLayoutConstraint.activate([
-            card.centerXAnchor.constraint(equalTo: pauseOverlay.centerXAnchor),
-            card.centerYAnchor.constraint(equalTo: pauseOverlay.centerYAnchor),
+            card.centerXAnchor.constraint(equalTo: saveRetryOverlay.centerXAnchor),
+            card.centerYAnchor.constraint(equalTo: saveRetryOverlay.centerYAnchor),
             card.widthAnchor.constraint(greaterThanOrEqualToConstant: 240),
-            card.widthAnchor.constraint(lessThanOrEqualTo: pauseOverlay.widthAnchor, constant: -48),
-            resumeButton.heightAnchor.constraint(equalToConstant: 44),
-            pauseExitButton.heightAnchor.constraint(equalToConstant: 44),
+            card.widthAnchor.constraint(lessThanOrEqualTo: saveRetryOverlay.widthAnchor, constant: -48),
+            saveRetryExitButton.heightAnchor.constraint(equalToConstant: 44),
         ])
     }
 
-    private func configureOverlayButton(_ button: UIButton, title: String, background: UIColor) {
-        button.setTitle(title, for: .normal)
-        button.setTitleColor(PadStyle.color(PadStyle.text), for: .normal)
-        button.titleLabel?.font = UIFont.systemFont(ofSize: 16, weight: .semibold)
-        button.backgroundColor = background
-        button.layer.cornerRadius = 10
-    }
-
-    private func setupToast() {
-        toastLabel.backgroundColor = UIColor(white: 0.08, alpha: 0.92)
-        toastLabel.textColor = PadStyle.color(PadStyle.text)
-        toastLabel.font = UIFont.systemFont(ofSize: 13, weight: .medium)
-        toastLabel.textAlignment = .center
-        toastLabel.numberOfLines = 0
-        toastLabel.layer.cornerRadius = 10
-        toastLabel.clipsToBounds = true
-        toastLabel.alpha = 0
-        toastLabel.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(toastLabel)
+    private func setupNoticeBanner() {
+        noticeBanner.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(noticeBanner)
 
         NSLayoutConstraint.activate([
-            toastLabel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
-            toastLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            toastLabel.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, constant: -32),
+            noticeBanner.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
+            noticeBanner.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            noticeBanner.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, constant: -32),
         ])
     }
 
-    private func showToast(_ message: String) {
-        toastTimer?.invalidate()
-        toastLabel.text = "  \(message)  "
-        UIView.animate(withDuration: 0.2) {
-            self.toastLabel.alpha = 1
-        }
-        toastTimer = Timer.scheduledTimer(withTimeInterval: 3.5, repeats: false) { [weak self] _ in
-            UIView.animate(withDuration: 0.25) {
-                self?.toastLabel.alpha = 0
-            }
-        }
-    }
-
-    @objc private func handleResumeTap() {
-        resumeGame()
-    }
-
-    @objc private func handleExitTap() {
+    @objc private func handleRetryExitTap() {
         requestExit()
     }
 }
