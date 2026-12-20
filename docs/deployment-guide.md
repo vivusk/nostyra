@@ -1,5 +1,12 @@
 # Deployment guide — releases
 
+## Google Drive in macOS debug builds
+
+When no Google client ID is configured at runtime or build time, the macOS debug
+launcher reads `~/Documents/nostyra-google-oauth.txt`. Set `NOSTYRA_GOOGLE_CLIENT_ID`
+and `NOSTYRA_GOOGLE_CLIENT_SECRET` there as two unquoted `NAME=value` lines.
+Keep the file private and outside the repository. Release builds ignore it.
+
 ## Android development build
 
 The Android prototype targets ARM64 devices on Android 10 or later. Install Node.js,

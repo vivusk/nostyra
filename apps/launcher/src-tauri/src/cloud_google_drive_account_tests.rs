@@ -15,6 +15,28 @@ use super::*;
 use crate::cloud_provider_factory::{cloud_config, current_account_with};
 use crate::cloud_sync_state::CloudSyncState;
 
+#[cfg(all(target_os = "macos", debug_assertions))]
+#[test]
+fn debug_google_file_requires_both_fields_and_ignores_other_lines() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("oauth.txt");
+    assert!(debug_google_credentials(&file).is_none());
+    std::fs::write(
+        &file,
+        "NOSTYRA_GOOGLE_CLIENT_ID=test\nNOSTYRA_GOOGLE_CLIENT_SECRET=  ",
+    )
+    .unwrap();
+    assert!(debug_google_credentials(&file).is_none());
+    std::fs::write(
+        &file,
+        "OTHER=ignored\r\nNOSTYRA_GOOGLE_CLIENT_SECRET=a=b\r\nNOSTYRA_GOOGLE_CLIENT_ID=test\r\n",
+    )
+    .unwrap();
+    let client = debug_google_credentials(&file).unwrap();
+    assert_eq!(client.client_id, "test");
+    assert_eq!(client.client_secret.unwrap().expose(), "a=b");
+}
+
 fn credentials() -> ClientCredentials {
     ClientCredentials {
         client_id: "cid.apps.googleusercontent.com".into(),

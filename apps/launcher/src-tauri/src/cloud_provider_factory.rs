@@ -9,8 +9,7 @@ use std::sync::Arc;
 
 use cloud_sync::providers::local_folder_provider::LocalFolderProvider;
 use cloud_sync::{
-    account_key, client_credentials, local_folder_account_id, ClientCredentials,
-    CloudStorageProvider, OAuthProvider, SyncScope,
+    account_key, local_folder_account_id, ClientCredentials, CloudStorageProvider, SyncScope,
 };
 use config_layers::{
     global_config_path, resolve_layers_with_warnings, CloudConfig, CloudProviderId,
@@ -18,7 +17,7 @@ use config_layers::{
 
 use crate::app_state::lock;
 use crate::cloud_google_drive_account::{
-    cloud_http_transport, google_account_id, google_drive_account,
+    cloud_http_transport, google_account_id, google_credentials, google_drive_account,
 };
 use crate::cloud_sync_state::CloudSyncState;
 
@@ -119,9 +118,7 @@ pub fn current_account(
             true,
         );
     }
-    current_account_with(data_root, cloud, config, || {
-        client_credentials(OAuthProvider::GoogleDrive)
-    })
+    current_account_with(data_root, cloud, config, google_credentials)
 }
 
 /// [`current_account`] with injected Google credentials (tests).

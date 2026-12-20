@@ -1,8 +1,6 @@
 //! Google Drive in the launcher: the signed-in account from `<data>/cloud/account.json`
 //! and the DPAPI `refresh-token.bin` → a `GoogleDriveProvider`; the browser sign-in
-//! (loopback + PKCE, `about` for the label) and storing its result. Available only
-//! when a client id is configured (`NOSTYRA_GOOGLE_CLIENT_ID` until phase 09 commits
-//! the production one).
+//! (loopback + PKCE, `about` for the label) and storing its result.
 
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
@@ -23,6 +21,38 @@ use crate::cloud_provider_factory::{AccountState, CloudAccount};
 pub const GOOGLE_SIGN_IN_NEEDED: &str = "Sign in to Google Drive.";
 /// The stored sign-in cannot be used any more (token file gone / undecryptable).
 pub const SIGN_IN_AGAIN: &str = "Sign in again.";
+
+/// Use the same OAuth client for sign-in, refresh and revocation.
+pub fn google_credentials() -> Option<ClientCredentials> {
+    let configured = cloud_sync::client_credentials(OAuthProvider::GoogleDrive);
+    #[cfg(all(target_os = "macos", debug_assertions))]
+    if configured.is_none() {
+        return debug_google_credentials(
+            &std::env::home_dir()?.join("Documents/nostyra-google-oauth.txt"),
+        );
+    }
+    configured
+}
+
+// Read only the two expected fields at runtime. Never source shell code or embed
+// the developer's file in a build artifact.
+#[cfg(all(target_os = "macos", debug_assertions))]
+fn debug_google_credentials(path: &Path) -> Option<ClientCredentials> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let field = |key: &str| {
+        text.lines()
+            .filter_map(|line| line.split_once('='))
+            .find(|(name, _)| name.trim() == key)
+            .map(|(_, value)| value.trim())
+            .filter(|value| !value.is_empty())
+    };
+    Some(ClientCredentials {
+        client_id: field("NOSTYRA_GOOGLE_CLIENT_ID")?.to_owned(),
+        client_secret: Some(cloud_sync::SecretString::new(
+            field("NOSTYRA_GOOGLE_CLIENT_SECRET")?.to_owned(),
+        )),
+    })
+}
 
 /// The shared HTTPS client for cloud calls (same User-Agent / offline switch as
 /// `AppState::http`).

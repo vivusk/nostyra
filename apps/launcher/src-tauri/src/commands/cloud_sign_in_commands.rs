@@ -12,8 +12,6 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use cloud_sync::SignInError;
-#[cfg(not(target_os = "android"))]
-use cloud_sync::{client_credentials, OAuthProvider};
 use config_layers::{global_config_path, set_layer_value, CloudProviderId, Value};
 use tauri::{AppHandle, Manager};
 
@@ -21,7 +19,7 @@ use crate::app_events::{emit, CLOUD_STATUS_CHANGED};
 use crate::app_state::{lock, AppState};
 #[cfg(not(target_os = "android"))]
 use crate::cloud_google_drive_account::{
-    cloud_http_transport, google_sign_in, store_google_sign_in,
+    cloud_http_transport, google_credentials, google_sign_in, store_google_sign_in,
 };
 #[cfg(not(target_os = "android"))]
 use crate::cloud_oauth_account_cleanup::forget_oauth_account;
@@ -40,7 +38,7 @@ pub async fn cloud_sign_in(
     provider: CloudProviderId,
 ) -> CommandResult<CloudStatusView> {
     let credentials = match provider {
-        CloudProviderId::GoogleDrive => client_credentials(OAuthProvider::GoogleDrive),
+        CloudProviderId::GoogleDrive => google_credentials(),
         _ => None,
     }
     .ok_or_else(|| sign_in_refusal(provider))?;
@@ -175,6 +173,11 @@ pub fn sign_in_refusal(provider: CloudProviderId) -> CommandError {
         CloudProviderId::LocalFolder => {
             CommandError::invalid("The Local folder needs no sign-in: choose the folder.")
         }
+        #[cfg(not(target_os = "android"))]
+        CloudProviderId::GoogleDrive => CommandError::new(
+            "cloud_unavailable",
+            "Google Drive sign-in is missing its OAuth client configuration.",
+        ),
         http => CommandError::new(
             "cloud_unavailable",
             format!(

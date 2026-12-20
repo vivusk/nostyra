@@ -8,11 +8,10 @@ use std::path::Path;
 
 use cloud_sync::providers::google_drive_account::google_drive_endpoints;
 use cloud_sync::{
-    client_credentials, delete_account_files, load_account, ClientCredentials, HttpTransport,
-    OAuthProvider,
+    delete_account_files, load_account, ClientCredentials, HttpTransport, OAuthProvider,
 };
 
-use crate::cloud_google_drive_account::cloud_http_transport;
+use crate::cloud_google_drive_account::{cloud_http_transport, google_credentials};
 
 /// Revokes and deletes any stored OAuth account (no account = nothing to do, no
 /// network call).
@@ -20,7 +19,7 @@ pub fn forget_oauth_account(data_root: &Path) -> std::io::Result<()> {
     forget_oauth_account_with(
         data_root,
         cloud_http_transport().as_ref(),
-        client_credentials(OAuthProvider::GoogleDrive),
+        google_credentials(),
     )
 }
 
