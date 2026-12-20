@@ -118,6 +118,7 @@ targets:
       - framework: libapp.a
         embed: false
       - sdk: CoreGraphics.framework
+      - sdk: GameController.framework
       - sdk: Metal.framework
       - sdk: MetalKit.framework
       - sdk: QuartzCore.framework
@@ -146,24 +147,49 @@ targets:
         outputFiles:
           - $(SRCROOT)/Externals/x86_64/${CONFIGURATION}/libapp.a
           - $(SRCROOT)/Externals/arm64/${CONFIGURATION}/libapp.a
-    postBuildScripts:
-      - name: Debug ROM
-        script: |
-          if [ "$CONFIGURATION" = debug ]; then
-            for suffix in .sfc .nes .gba .gen .a26 .a78 .lnx -psx.cue -psx.bin; do
-              cp "$SRCROOT/../../../../../test-assets/roms/nostyra-test$suffix" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/"
-            done
-          fi
-        basedOnDependencyAnalysis: false
   NostyraPluginTests:
     type: bundle.unit-test
     platform: iOS
     sources:
       - path: ../../../../../crates/ios-native-bridge/ios/Tests/NostyraPluginTests
-      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/SpikePaths.swift
       - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/RomBookmarkStore.swift
       - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/RomDocumentListing.swift
       - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/RomFileStaging.swift
+      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/Game/GameAudioRingBuffer.swift
+      - path: ../../../../../test-assets/roms/nostyra-test.sfc
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test.nes
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test.gb
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test.gbc
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test.gba
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test.gen
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test.sms
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test.gg
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test.sg
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test.a26
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test.a78
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test.lnx
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test-psx.cue
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test-psx.bin
+        buildPhase: resources
+      - path: ../../../../../test-assets/saves/android-legacy/blastem-gen.srm
+        buildPhase: resources
+      - path: ../../../../../test-assets/saves/android-legacy/gearsystem-sms.srm
+        buildPhase: resources
+      - path: ../../../../../test-assets/saves/android-legacy/gearsystem-gg.srm
+        buildPhase: resources
     dependencies:
       - target: nostyra-launcher_iOS
     settings:

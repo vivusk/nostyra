@@ -47,13 +47,32 @@ nostyra.com/play (static files, Chrome / Edge)
 
 ### 1.2 Mobile sessions
 
-Android uses JNI in `android_game_session_jni`. The iOS prototype calls the C ABI
-in `ios_game_session_ffi` through the Swift package's `NostyraFFI` target.
+Android uses JNI in `android_game_session_jni`. iOS calls the C ABI
+in `ios_game_session_ffi` through the Swift package's `NostyraFFI` target
+(`crates/ios-native-bridge/ios/`).
 Both use `mobile_game_session` on a single emulation thread. The session owns
 the core, state slots, rewind history, input and achievement processing.
 Swift consumes borrowed BGRA pixels and interleaved stereo samples before
 the next frame. It frees owned error and notice strings with `nostyra_string_free`.
 Both platforms preserve the `android-accounts` and `android-states` directory names.
+
+#### iOS native game screen
+
+`crates/ios-native-bridge/ios/` splits pure layout/input geometry (`NostyraGameLogic`,
+tested on macOS via `swift test`) from UIKit integration (`NostyraPlugin`).
+`startGame` presents `GameViewController` fullscreen over the Tauri WebView.
+`GameEmulationThread` (QoS `.userInteractive`) owns all `nostyra_game_*` calls,
+paces frames with `mach_absolute_time`/`mach_wait_until` against `nostyra_game_fps()`
+(avoiding 120 Hz/50 Hz drift from `CADisplayLink`), drops video while keeping audio
+when >1 frame behind, and blits BGRA textures directly to a `CAMetalLayer`
+(`GameMetalView`, nearest-neighbor sampler) without touching UIKit off the main thread.
+`GameAudioOutput` feeds `AVAudioEngine` + `AVAudioSourceNode` from a ~100 ms ring
+buffer (`GameAudioRingBuffer`) using `.ambient` session category (respects the mute
+switch) and pauses on interruptions or headphone disconnects. On `willResignActive`
+and `didEnterBackground`, gameplay pauses and checkpoints synchronously via
+`nostyra_game_flush()`. Touch controls (`GamePadOverlayView`) share the Android
+portrait/landscape/tablet geometry and hide automatically when a `GCController`
+gamepad connects.
 
 #### Android beta
 

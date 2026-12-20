@@ -383,6 +383,16 @@ warning; an input used by both a shortcut and a game button goes to the shortcut
 from that file. The launcher window cannot capture keys that WebView2 keeps for itself
 (F10, Alt, the Windows key): bind those by editing `global.toml`.
 
+**iOS controls:** On iPhone and iPad, tapping Play opens the native fullscreen
+game screen with on-screen multi-touch controls adapted to portrait, landscape,
+and tablet layouts (with light haptic feedback and thumb-slide support across
+buttons). Use the toolbar (portrait) or rail buttons (landscape) to Pause,
+Resume, or Exit. Connecting a Bluetooth MFi, Xbox, or PlayStation controller
+maps the standard gamepad layout automatically and hides the on-screen touch
+controls; the controller Home button toggles pause. Audio uses the `.ambient`
+session category, so flipping the silent switch mutes game sound, and incoming
+calls or unplugging headphones pause the game automatically.
+
 ### Resume
 
 When you quit a game (pause menu Quit, closing the window or Alt+F4, even while

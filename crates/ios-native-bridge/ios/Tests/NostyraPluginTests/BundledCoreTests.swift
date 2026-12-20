@@ -20,10 +20,11 @@ final class BundledCoreTests: XCTestCase {
             add(attachment)
         }
         // Keep UIKit responsive while one worker thread owns each session.
-        try await Task.detached { try Self.runCores() }.value
+        let testBundle = Bundle(for: Self.self)
+        try await Task.detached { try Self.runCores(testBundle: testBundle) }.value
     }
 
-    private static func runCores() throws {
+    private static func runCores(testBundle: Bundle) throws {
         let frameworks = try XCTUnwrap(Bundle.main.privateFrameworksURL)
         let assets = try XCTUnwrap(Bundle.main.resourceURL).appendingPathComponent("assets/core-notices")
         let files = try FileManager.default.contentsOfDirectory(atPath: assets.path)
@@ -37,7 +38,7 @@ final class BundledCoreTests: XCTestCase {
             XCTAssertTrue(files.contains("LICENSE-\(id).txt"))
             let name = "\(id)_libretro"
             let core = frameworks.appendingPathComponent("\(name).framework/\(name)")
-            let rom = try XCTUnwrap(Bundle.main.resourceURL).appendingPathComponent("nostyra-test\(suffix)")
+            let rom = try XCTUnwrap(testBundle.resourceURL).appendingPathComponent("nostyra-test\(suffix)")
             let root = FileManager.default.temporaryDirectory.appendingPathComponent(id + UUID().uuidString)
             defer {
                 nostyra_game_close(0, 0)

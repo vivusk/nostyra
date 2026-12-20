@@ -1,3 +1,4 @@
+#if os(iOS)
 import Tauri
 
 final class NostyraPlugin: Plugin {
@@ -7,3 +8,4 @@ final class NostyraPlugin: Plugin {
 
 @_cdecl("init_plugin_nostyra")
 public func initPlugin() -> Plugin { NostyraPlugin() }
+#endif

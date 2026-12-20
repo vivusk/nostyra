@@ -1,3 +1,4 @@
+#if os(iOS)
 import Tauri
 import UIKit
 import UniformTypeIdentifiers
@@ -67,6 +68,34 @@ extension NostyraPlugin: UIDocumentPickerDelegate {
     }
 
     @objc func startGame(_ invoke: Invoke) {
-        invoke.reject("Game screen not implemented yet.")
+        let args: GameLaunchArgs
+        do {
+            args = try invoke.parseArgs(GameLaunchArgs.self)
+        } catch {
+            invoke.reject("Invalid game launch arguments.")
+            return
+        }
+        guard let corePath = args.resolvedCorePath(),
+              FileManager.default.fileExists(atPath: corePath) else {
+            invoke.reject("The core for this system is unavailable.")
+            return
+        }
+        DispatchQueue.main.async {
+            guard let parent = self.manager.viewController,
+                  parent.presentedViewController == nil else {
+                invoke.reject("Close the current dialog first.")
+                return
+            }
+            let controller = GameViewController(args: args, corePath: corePath) { result in
+                switch result {
+                case .success:
+                    invoke.resolve([String: Bool]())
+                case .failure(let error):
+                    invoke.reject(error.localizedDescription)
+                }
+            }
+            parent.present(controller, animated: true)
+        }
     }
 }
+#endif

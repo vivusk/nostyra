@@ -49,7 +49,7 @@ pub(crate) fn start_game(
     {
         if netplay.is_some() || matches!(load_state, Some(StateSlotId::Numbered(_))) {
             return Err(CommandError::invalid(
-                "Launching numbered save states and online play are unavailable on Android.",
+                "Launching numbered save states and online play are unavailable on mobile.",
             ));
         }
         return crate::mobile_game_launch::start(

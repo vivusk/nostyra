@@ -2,14 +2,23 @@ import XCTest
 import Security
 
 final class HarnessSmokeTests: XCTestCase {
+    private var snesCorePath: String? {
+        Bundle.main.privateFrameworksURL?
+            .appendingPathComponent("snes9x_libretro.framework/snes9x_libretro").path
+    }
+
+    private var snesRomPath: String? {
+        Bundle(for: Self.self).path(forResource: "nostyra-test", ofType: "sfc")
+    }
+
     func testGameSession() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         XCTAssertFalse(nostyra_game_open(nil, nil, nil, nil, nil, nil))
         nostyra_string_free(try XCTUnwrap(nostyra_game_take_error()))
         XCTAssertNil(nostyra_game_take_error())
-        let core = try XCTUnwrap(SpikePaths.core)
-        let rom = try XCTUnwrap(SpikePaths.rom)
+        let core = try XCTUnwrap(snesCorePath)
+        let rom = try XCTUnwrap(snesRomPath)
         defer { nostyra_game_close(0, 0) }
         guard nostyra_game_open(core, rom, root.appendingPathComponent("system").path,
                                 root.appendingPathComponent("save").path,
@@ -30,8 +39,8 @@ final class HarnessSmokeTests: XCTestCase {
     }
 
     func testHostedPlugin() throws {
-        XCTAssertNotNil(SpikePaths.rom)
-        let path = try XCTUnwrap(SpikePaths.core)
+        XCTAssertNotNil(snesRomPath)
+        let path = try XCTUnwrap(snesCorePath)
         let core = try XCTUnwrap(dlopen(path, RTLD_NOW | RTLD_LOCAL))
         defer { dlclose(core) }
         XCTAssertNotNil(dlsym(core, "retro_run"))

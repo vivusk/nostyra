@@ -163,6 +163,7 @@ pub fn start(app: &AppHandle, game_id: i64, resume: bool) -> CommandResult<()> {
             unit_keys: keys,
             control: None,
         });
+        drop(slot);
         *lock(active()) = Some((app.clone(), game_id, staged));
         let resume_config = target
             .resolve_with_warnings(&state.paths.data_root)
@@ -189,7 +190,10 @@ pub fn start(app: &AppHandle, game_id: i64, resume: bool) -> CommandResult<()> {
     })();
     if result.is_err() {
         crate::mobile_achievements::prepare(None);
-        *slot = None;
+        let mut slot = lock(&state.session);
+        if slot.as_ref().is_some_and(|s| s.game_id == game_id) {
+            *slot = None;
+        }
         lock(active()).take();
     }
     result
@@ -210,7 +214,7 @@ pub fn finished(started_at: i64, duration_s: i64) {
             source_key: None,
         };
         if let Err(err) = storage_db::record_play_session(&state.db(), &session) {
-            tracing::warn!(game_id, %err, "cannot record Android play session");
+            tracing::warn!(game_id, %err, "cannot record mobile play session");
         }
     }
     let mut slot = lock(&state.session);
