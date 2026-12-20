@@ -280,6 +280,42 @@ Pass means the described check succeeded. Open items still need direct verificat
 Nostyra ships as a Windows x64 portable zip on GitHub Releases: <https://github.com/vivusk/nostyra/releases>.
 
 
+### iOS save sync
+
+iOS keeps live saves in app-private storage (`Application Support`). Choose one sync destination in
+**Settings → Online → Cloud saves**:
+
+- **Google Drive:** uses an **iOS** OAuth client registered in the **same Google Cloud project** as
+  the desktop and Android clients (required because the `drive.file` scope only sees files created by
+  the same Cloud project), with bundle ID `com.nostyra.launcher`. No client secret is used on iOS.
+  Sign-in runs through `ASWebAuthenticationSession` with PKCE (`com.googleusercontent.apps.<client-id-prefix>:/oauth2redirect`),
+  and the refresh token is stored in the iOS Keychain (`com.nostyra.launcher.google-drive`,
+  `AfterFirstUnlockThisDeviceOnly`). Sign out revokes the token and removes it from Keychain.
+- **Local folder:** opens the iOS Files picker and persists access with a security-scoped bookmark
+  (`nostyra-sync://<uuid>` under `Application Support/sync-bookmarks/`). Reads and writes use
+  `NSFileCoordinator` and atomic `replaceItemAt`. iCloud Drive and On My iPhone are recommended;
+  third-party File Providers that do not fully support bookmarks or file coordination may fail with
+  an access error.
+- **Post-session push:** exiting a game triggers an immediate foreground push wrapped in
+  `UIApplication.beginBackgroundTask` as a grace period if you leave the app; if the grace period
+  expires, the push cancels cleanly and retries on the next app launch.
+
+#### iOS development build
+
+Create an **iOS** OAuth 2.0 Client ID in Google Cloud Console (APIs & Services → Credentials → Create
+Credentials → OAuth client ID → Application type: **iOS**, Bundle ID: `com.nostyra.launcher`) in the
+same Google Cloud project as desktop/Android, then export its client ID before building:
+
+```sh
+export APPLE_DEVELOPMENT_TEAM=<your-team-id>
+export NOSTYRA_GOOGLE_IOS_CLIENT_ID=<prefix>.apps.googleusercontent.com
+cd apps/launcher && npm ci && npm run tauri -- ios build --debug
+```
+
+If `NOSTYRA_GOOGLE_IOS_CLIENT_ID` is unset at build time, Google Drive reports unavailable while
+Local folder sync remains usable. Release builds read `NOSTYRA_GOOGLE_IOS_CLIENT_ID` from
+`signing.env`.
+
 ### Bundled iOS cores
 
 The iOS build uses the [pinned XCFrameworks](../apps/launcher/src-tauri/ios-cores/NOTICE.txt).

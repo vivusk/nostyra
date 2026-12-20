@@ -1,11 +1,11 @@
 //! Sync only through the persisted tree, keeping private saves and journals app-local.
-#[cfg(target_os = "android")]
+#[cfg(mobile)]
 use crate::{
     cloud_provider_factory::{cached_folder, AccountState},
     cloud_sync_state::CloudSyncState,
 };
 use cloud_sync::{providers::local_folder_provider::LOCAL_FOLDER_SUBDIR, CloudError, DocumentTree};
-#[cfg(target_os = "android")]
+#[cfg(mobile)]
 use config_layers::CloudProviderId;
 use std::{
     hash::{BuildHasher, RandomState},
@@ -13,7 +13,7 @@ use std::{
     time::Instant,
 };
 
-#[cfg(target_os = "android")]
+#[cfg(mobile)]
 pub use mobile::*;
 
 pub(crate) fn probe_then_adopt<T>(
@@ -64,11 +64,14 @@ pub(crate) fn release_mode(root: &Path, uri: &str, library: bool) -> Option<bool
     (active.as_deref() != Some(uri)).then_some(library)
 }
 
-#[cfg(target_os = "android")]
+#[cfg(mobile)]
 mod mobile {
     use super::*;
+    #[cfg(target_os = "android")]
+    use crate::android_sync_tree::{self as tree, AndroidSyncTree as MobileSyncTree};
+    #[cfg(target_os = "ios")]
+    use crate::ios_sync_tree::{self as tree, IosSyncTree as MobileSyncTree};
     use crate::{
-        android_sync_tree::{self as tree, AndroidSyncTree},
         app_events::{emit, CLOUD_STATUS_CHANGED},
         app_state::{lock, AppState},
         cloud_provider_factory::{document_folder_account, forget},
@@ -127,7 +130,7 @@ mod mobile {
             if !refresh {
                 return Err(CloudError::AuthExpired);
             }
-            let tree = AndroidSyncTree {
+            let tree = MobileSyncTree {
                 app: app.clone(),
                 uri: uri.into(),
                 label: binding.label,
@@ -173,7 +176,10 @@ mod mobile {
     pub fn confirm_pending(app: &AppHandle, state: &AppState) -> Result<(), CloudError> {
         let Some(binding) = saves::pending().filter(|b| b.provider == CloudProviderId::LocalFolder)
         else {
+            #[cfg(target_os = "android")]
             return crate::android_drive_auth::confirm_change(app, state);
+            #[cfg(target_os = "ios")]
+            return crate::ios_drive_auth::confirm_change(app, state);
         };
         let uri = binding.uri.ok_or(CloudError::AuthExpired)?;
         if !matches!(tree::check(app,&uri),Ok(g) if g.granted && g.identity==binding.id) {
@@ -193,7 +199,7 @@ mod mobile {
             .ok()
             .filter(|g| g.granted)
             .ok_or_else(|| CommandError::invalid(LOST))?;
-        let tree = AndroidSyncTree {
+        let tree = MobileSyncTree {
             app: app.clone(),
             uri: uri.into(),
             label: grant.label.clone(),
@@ -237,14 +243,20 @@ mod mobile {
             let state = app.state::<AppState>();
             let _change = saves::AccountChangeGuard::begin(&state.cloud);
             state.cloud.stop_running();
-            let old = saves::selected(&state.paths.data_root)
-                .ok()
-                .flatten()
-                .and_then(|b| b.uri);
-            let pending = saves::pending().and_then(|b| b.uri);
+            let old = saves::selected(&state.paths.data_root).ok().flatten();
+            let pending = saves::pending();
             saves::clear_pending();
-            if pending.as_deref() != Some(uri.as_str()) {
-                release_if_unused(&app, &state, pending);
+            let pending_uri = pending.as_ref().and_then(|b| b.uri.clone());
+            if pending_uri.as_deref() != Some(uri.as_str()) {
+                release_if_unused(&app, &state, pending_uri);
+            }
+            #[cfg(target_os = "ios")]
+            if let Some(binding) = pending.filter(|b| b.provider == CloudProviderId::GoogleDrive) {
+                crate::ios_drive_auth::clear_token_if_unused(
+                    &app,
+                    &state.paths.data_root,
+                    &binding.id,
+                );
             }
             let result = if state.cloud.wait_for_no_job(Duration::from_secs(15)) {
                 choose(&app, &state, &uri)
@@ -258,7 +270,15 @@ mod mobile {
                 release_if_unused(&app, &state, Some(uri));
             }
             result?;
-            release_if_unused(&app, &state, old);
+            release_if_unused(&app, &state, old.as_ref().and_then(|b| b.uri.clone()));
+            #[cfg(target_os = "ios")]
+            if let Some(binding) = old.filter(|b| b.provider == CloudProviderId::GoogleDrive) {
+                crate::ios_drive_auth::clear_token_if_unused(
+                    &app,
+                    &state.paths.data_root,
+                    &binding.id,
+                );
+            }
             *lock(&state.cloud.account) = None;
             *state.cloud.status() = CloudStatus::default();
             emit(&app, CLOUD_STATUS_CHANGED, serde_json::json!({}));

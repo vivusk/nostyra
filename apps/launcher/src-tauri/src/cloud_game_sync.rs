@@ -90,10 +90,6 @@ pub fn sync_units(
         #[cfg(mobile)]
         {
             let config = crate::cloud_provider_factory::cloud_config(ctx.data_root);
-            #[cfg(target_os = "ios")]
-            let current =
-                crate::cloud_provider_factory::current_account(ctx.data_root, ctx.cloud, &config);
-            #[cfg(target_os = "android")]
             let current = if config.provider == config_layers::CloudProviderId::LocalFolder {
                 crate::mobile_local_folder_account::account(
                     ctx.data_root,

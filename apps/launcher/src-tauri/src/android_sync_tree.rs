@@ -140,7 +140,7 @@ mod mobile {
 
 #[cfg(target_os = "android")]
 #[tauri::command]
-pub async fn pick_android_sync_tree(app: tauri::AppHandle) -> Result<Option<String>, String> {
+pub async fn pick_mobile_sync_tree(app: tauri::AppHandle) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         crate::mobile_local_folder_account::recover_grants(&app);
         mobile::call::<crate::mobile_sync_tree_replies::Choice>(
@@ -155,8 +155,8 @@ pub async fn pick_android_sync_tree(app: tauri::AppHandle) -> Result<Option<Stri
     .map_err(|_| "Sync folder picker unavailable".to_owned())?
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(mobile))]
 #[tauri::command]
-pub async fn pick_android_sync_tree() -> Result<Option<String>, String> {
-    Err("Android folder picker is unavailable on this platform".into())
+pub async fn pick_mobile_sync_tree() -> Result<Option<String>, String> {
+    Err("Mobile folder picker is unavailable on this platform".into())
 }

@@ -35,6 +35,7 @@ extension NostyraPlugin: UIDocumentPickerDelegate {
                 invoke.reject("Close the current dialog first.")
                 return
             }
+            self.pendingPickerKind = .rom
             self.pendingPicker = invoke
             let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)
             picker.delegate = self
@@ -43,11 +44,19 @@ extension NostyraPlugin: UIDocumentPickerDelegate {
     }
 
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        if pendingPickerKind == .sync {
+            finishSyncPicker(urls: nil)
+            return
+        }
         pendingPicker?.resolve([String: String]())
         pendingPicker = nil
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        if pendingPickerKind == .sync {
+            finishSyncPicker(urls: urls)
+            return
+        }
         defer { pendingPicker = nil }
         guard let url = urls.first, let uri = try? folders.save(url) else {
             pendingPicker?.reject("Cannot save folder access. Try On My iPhone or iCloud Drive.")

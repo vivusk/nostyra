@@ -74,6 +74,7 @@ pub struct CloudSyncState {
     /// [`CLOSE_IDLE`] / [`CLOSE_WAITING`] / [`CLOSE_DONE`]; no new job once waiting.
     pub closing: AtomicU8,
     /// Cancel flag of a running OAuth sign-in (HTTP providers, phases 04–06).
+    #[cfg_attr(mobile, allow(dead_code))]
     pub sign_in_cancel: Mutex<Option<Arc<AtomicBool>>>,
     /// Block new job claims while an Android account is being changed.
     pub(crate) account_changing: AtomicBool,

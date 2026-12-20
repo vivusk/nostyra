@@ -16,7 +16,7 @@ export function LocalFolderPicker({ current, label = "Choose folder…" }: { cur
   const accountSwitch = useAccountSwitch(setFolder.reset);
   const picker = useMutation({
     mutationFn: () => mobile
-      ? cloudCommands.pickAndroidSyncTree()
+      ? cloudCommands.pickMobileSyncTree()
       : open({ directory: true, multiple: false, title: "Choose the cloud saves folder", defaultPath: current || undefined }),
     onMutate: () => setFolder.reset(),
     onSuccess: (path) => {

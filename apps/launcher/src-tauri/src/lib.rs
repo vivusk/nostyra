@@ -27,9 +27,11 @@ mod cloud_change_detection;
 mod cloud_close_wait;
 mod cloud_game_result;
 mod cloud_game_sync;
+#[cfg_attr(target_os = "ios", allow(dead_code))]
 mod cloud_google_drive_account;
 mod cloud_job_guard;
 mod cloud_library_pass;
+#[cfg_attr(target_os = "ios", allow(dead_code))]
 mod cloud_oauth_account_cleanup;
 mod cloud_provider_factory;
 mod cloud_sync_jobs;
@@ -46,14 +48,16 @@ mod gamepad_capture_filter;
 mod gamepad_capture_state;
 #[cfg(not(target_os = "ios"))]
 mod gamepad_capture_thread;
+#[cfg(any(target_os = "ios", test))]
+mod ios_drive_auth;
 #[cfg(target_os = "ios")]
 mod ios_rom_tree;
+#[cfg(target_os = "ios")]
+mod ios_sync_tree;
 mod legacy_game_files_migration;
 mod log_secret_scrub;
 mod metadata_self_heal;
 #[cfg(any(mobile, test))]
-// Account switching is wired to Android until the iOS sync providers land.
-#[cfg_attr(target_os = "ios", allow(dead_code))]
 mod mobile_account_saves;
 #[cfg(mobile)]
 mod mobile_achievements;
@@ -61,6 +65,8 @@ mod mobile_achievements;
 mod mobile_core_change_backup;
 #[cfg(any(mobile, test))]
 mod mobile_core_library_id;
+#[cfg(mobile)]
+mod mobile_drive_account;
 #[cfg(any(mobile, test))]
 #[cfg_attr(not(all(target_os = "ios", feature = "ios-bench")), allow(dead_code))]
 mod mobile_frame_timing;
@@ -72,7 +78,7 @@ mod mobile_game_session;
 mod mobile_library_scan;
 #[cfg(any(mobile, test))]
 mod mobile_library_scan_core;
-#[cfg(any(target_os = "android", test))]
+#[cfg(any(mobile, test))]
 mod mobile_local_folder_account;
 #[cfg(any(mobile, test))]
 mod mobile_pad_input;
@@ -87,8 +93,6 @@ mod mobile_rom_uri;
 #[cfg(any(mobile, test))]
 mod mobile_save_checkpoint;
 #[cfg(any(mobile, test))]
-// Account switching is wired to Android until the iOS sync providers land.
-#[cfg_attr(target_os = "ios", allow(dead_code))]
 mod mobile_save_owner;
 #[cfg(any(mobile, test))]
 mod mobile_shared_state_files;
@@ -98,9 +102,9 @@ mod mobile_staged_game;
 mod mobile_state_container;
 #[cfg(mobile)]
 mod mobile_state_slots;
-#[cfg(any(target_os = "android", test))]
+#[cfg(any(mobile, test))]
 mod mobile_sync_tree_replies;
-#[cfg(any(target_os = "android", test))]
+#[cfg(any(mobile, test))]
 mod mobile_token_budget;
 mod relinked_game_files;
 pub mod runner_binary_path;
@@ -170,9 +174,9 @@ pub fn run() -> anyhow::Result<()> {
         .manage(GamepadCapture::default())
         .manage(achievements_commands::RaAccountCache::default())
         .setup(|app| {
-            #[cfg(target_os = "android")]
+            #[cfg(mobile)]
             {
-                android_drive_auth::set_app(app.handle());
+                mobile_drive_account::set_app(app.handle());
                 mobile_local_folder_account::set_app(app.handle());
             }
             let state = AppState::init(app.handle())?;

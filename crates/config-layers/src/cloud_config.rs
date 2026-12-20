@@ -103,27 +103,45 @@ pub(crate) fn strip_cloud_section(layer: &mut Table, source: &Path) {
     }
 }
 
-// SAF grants use tree URIs. Desktop clients must still reject relative paths.
-fn valid_folder(path: &str, android: bool) -> bool {
+// Mobile document-tree grants use SAF (`content://`) or iOS bookmark (`nostyra-sync://`) URIs.
+// Desktop clients must still reject relative paths and mobile URIs.
+fn valid_folder(path: &str, mobile: bool) -> bool {
     path.is_empty()
         || Path::new(path).is_absolute()
-        || (android
-            && path
+        || (mobile
+            && (path
                 .strip_prefix("content://")
                 .and_then(|rest| rest.split_once("/tree/"))
                 .is_some_and(|(authority, id)| {
                     !authority.is_empty() && !authority.contains('/') && !id.is_empty()
-                }))
+                })
+                || path.strip_prefix("nostyra-sync://").is_some_and(|id| {
+                    !id.is_empty()
+                        && !id.contains('/')
+                        && !id.contains('\0')
+                        && !id.chars().any(char::is_whitespace)
+                })))
 }
 
 #[cfg(test)]
 #[test]
-fn cloud_config_tree_uri_only_on_android() {
-    let tree = "content://provider/tree/primary%3ASaves";
-    assert!(valid_folder(tree, true));
-    assert!(!valid_folder(tree, false));
-    for invalid in ["content:///tree/id", "content://provider/tree/", "relative"] {
-        assert!(!valid_folder(invalid, true));
+fn cloud_config_tree_uri_only_on_mobile() {
+    let android_tree = "content://provider/tree/primary%3ASaves";
+    assert!(valid_folder(android_tree, true));
+    assert!(!valid_folder(android_tree, false));
+    let ios_tree = "nostyra-sync://550E8400-E29B-41D4-A716-446655440000";
+    assert!(valid_folder(ios_tree, true));
+    assert!(!valid_folder(ios_tree, false));
+    for invalid in [
+        "content:///tree/id",
+        "content://provider/tree/",
+        "nostyra-sync://",
+        "nostyra-sync://id/sub",
+        "nostyra-sync://id with space",
+        "nostyra-folder://id",
+        "relative",
+    ] {
+        assert!(!valid_folder(invalid, true), "expected invalid: {invalid}");
     }
 }
 

@@ -11,13 +11,18 @@ use crate::commands::{
     update_check_commands,
 };
 
+#[cfg(not(target_os = "ios"))]
+use crate::android_sync_tree as sync_tree;
+#[cfg(target_os = "ios")]
+use crate::ios_sync_tree as sync_tree;
+
 /// The handler passed to `tauri::Builder::invoke_handler`.
 pub fn invoke_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         crate::android_licence_texts::list_android_licences,
         crate::android_licence_texts::read_android_licence,
         crate::android_rom_tree::pick_mobile_rom_tree,
-        crate::android_sync_tree::pick_android_sync_tree,
+        sync_tree::pick_mobile_sync_tree,
         library_commands::get_setup_state,
         library_commands::desktop_setup,
         library_commands::list_library_folders,

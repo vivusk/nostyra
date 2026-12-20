@@ -209,3 +209,11 @@ export!(
     nostyra_game_frame_timing(_out: *mut NostyraFrameTiming) -> bool,
     Ok(false)
 );
+
+export!(
+    nostyra_background_work_expired(task_id: u64) -> (),
+    {
+        crate::ios_sync_tree::background_work_expired(task_id);
+        Ok(())
+    }
+);

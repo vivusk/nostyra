@@ -1,6 +1,7 @@
 //! Settings → Cloud saves: status, the Local folder choice, the Detail chip state.
 //! Sign-in lives in `cloud_sign_in_commands`, syncing in `cloud_sync_commands`.
 
+#[cfg(any(not(mobile), test))]
 use std::path::{Path, PathBuf};
 
 use cloud_sync::BaseManifestStore;
@@ -107,12 +108,9 @@ pub async fn cloud_set_local_folder(
     app: AppHandle,
     path: String,
 ) -> CommandResult<CloudStatusView> {
-    if cfg!(target_os = "ios") {
-        return Err(CommandError::invalid("Not available on iOS yet"));
-    }
-    #[cfg(target_os = "android")]
+    #[cfg(mobile)]
     return crate::mobile_local_folder_account::set_local_folder_command(app, path).await;
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(mobile))]
     run_blocking(move || {
         let state = app.state::<AppState>();
         use crate::cloud_oauth_account_cleanup::forget_oauth_account;
@@ -143,6 +141,7 @@ pub fn sign_in_removal_error(err: std::io::Error) -> CommandError {
 }
 
 /// The folder a Local folder account may use.
+#[cfg(any(not(mobile), test))]
 pub fn validate_local_folder(data_root: &Path, path: &str) -> CommandResult<PathBuf> {
     let folder = PathBuf::from(path.trim());
     if !folder.is_absolute() || !folder.is_dir() {

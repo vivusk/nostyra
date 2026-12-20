@@ -4,18 +4,22 @@
 //! client id is configured); OneDrive / Dropbox answer `Unavailable` until their
 //! phases (05–06) land.
 
-use std::path::{Path, PathBuf};
+#[cfg(any(not(target_os = "ios"), test))]
+use std::path::PathBuf;
+use std::path::Path;
 use std::sync::Arc;
 
+#[cfg(any(not(target_os = "ios"), test))]
 use cloud_sync::providers::local_folder_provider::LocalFolderProvider;
-use cloud_sync::{
-    account_key, local_folder_account_id, ClientCredentials, CloudStorageProvider, SyncScope,
-};
+#[cfg(any(not(target_os = "ios"), test))]
+use cloud_sync::{local_folder_account_id, ClientCredentials};
+use cloud_sync::{account_key, CloudStorageProvider, SyncScope};
 use config_layers::{
     global_config_path, resolve_layers_with_warnings, CloudConfig, CloudProviderId,
 };
 
 use crate::app_state::lock;
+#[cfg(any(not(target_os = "ios"), test))]
 use crate::cloud_google_drive_account::{
     cloud_http_transport, google_account_id, google_credentials, google_drive_account,
 };
@@ -109,7 +113,11 @@ pub fn current_account(
     if config.provider == CloudProviderId::GoogleDrive {
         return crate::android_drive_auth::account(data_root);
     }
-    #[cfg(target_os = "android")]
+    #[cfg(target_os = "ios")]
+    if config.provider == CloudProviderId::GoogleDrive {
+        return crate::ios_drive_auth::account(data_root);
+    }
+    #[cfg(mobile)]
     if config.provider == CloudProviderId::LocalFolder {
         return crate::mobile_local_folder_account::account(
             data_root,
@@ -118,13 +126,19 @@ pub fn current_account(
             true,
         );
     }
-    if cfg!(target_os = "ios") {
-        return AccountState::Unavailable(config.provider);
+    #[cfg(target_os = "ios")]
+    {
+        match config.provider {
+            CloudProviderId::Off => forget(cloud, AccountState::Off),
+            other => forget(cloud, AccountState::Unavailable(other)),
+        }
     }
+    #[cfg(not(target_os = "ios"))]
     current_account_with(data_root, cloud, config, google_credentials)
 }
 
 /// [`current_account`] with injected Google credentials (tests).
+#[cfg(any(not(target_os = "ios"), test))]
 pub fn current_account_with(
     data_root: &Path,
     cloud: &CloudSyncState,
@@ -171,6 +185,7 @@ pub(crate) fn cached_account(
 
 /// What tells two accounts of one provider apart (folder path / account id), or the
 /// non-ready state.
+#[cfg(any(not(target_os = "ios"), test))]
 fn account_discriminator(data_root: &Path, config: &CloudConfig) -> Result<String, AccountState> {
     match config.provider {
         CloudProviderId::Off => Err(AccountState::Off),
@@ -189,6 +204,7 @@ pub(crate) fn forget(cloud: &CloudSyncState, state: AccountState) -> AccountStat
 }
 
 /// The Local folder account: folder chosen and present.
+#[cfg(any(not(target_os = "ios"), test))]
 fn local_folder_account(folder: &str) -> AccountState {
     if folder.trim().is_empty() {
         return AccountState::NeedsSignIn("Choose the folder to sync with.");
@@ -201,6 +217,7 @@ fn local_folder_account(folder: &str) -> AccountState {
 }
 
 /// A Local folder account over `folder` (also used by tests).
+#[cfg(any(not(target_os = "ios"), test))]
 pub fn local_folder(folder: &Path) -> CloudAccount {
     let provider = LocalFolderProvider::new(folder);
     CloudAccount {
@@ -224,8 +241,8 @@ pub fn provider_name(id: CloudProviderId) -> &'static str {
     }
 }
 
-/// Android storage over a SAF tree, with a private journal per stable folder identity.
-#[cfg(any(target_os = "android", test))]
+/// Mobile storage over a document tree (Android SAF / iOS bookmark), with a private journal per stable folder identity.
+#[cfg(any(mobile, test))]
 pub(crate) fn document_folder_account(
     tree: Arc<dyn cloud_sync::DocumentTree>,
     identity: &str,
@@ -247,7 +264,7 @@ pub(crate) fn document_folder_account(
     })
 }
 
-#[cfg(any(target_os = "android", test))]
+#[cfg(any(mobile, test))]
 pub(crate) fn cached_folder(
     cloud: &CloudSyncState,
     id: &str,

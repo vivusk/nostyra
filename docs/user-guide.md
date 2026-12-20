@@ -26,34 +26,34 @@ over your Nostyra folder; your games, saves and settings are kept. The check is 
 most once a day, with the user agent `Nostyra/<version>` and nothing else (see [Privacy](../README.md#privacy));
 `NOSTYRA_OFFLINE=1` turns it off.
 
-**Cloud saves** (desktop and Android, experimental). **Settings → Cloud saves** syncs saves for all desktop systems through
-**Google Drive** (sign in in your browser; Nostyra only sees the files it creates, in a visible **Nostyra**
-folder). **Local folder** sync supports all systems through a folder your OneDrive / Dropbox desktop app
-(or a network share) already syncs (Nostyra keeps its copy in `<folder>/nostyra-cloud/`).
-Saves download before a game starts and upload after you quit. The launcher shows the upload status
+**Cloud saves** (desktop, Android, and iOS, experimental). **Settings → Cloud saves** syncs saves for all desktop systems through
+**Google Drive** (sign in in your browser; on iOS, via the system sign-in sheet; Nostyra only sees the files it creates, in a visible **Nostyra**
+folder). **Local folder** sync supports all systems through a folder your OneDrive / Dropbox / iCloud Drive desktop app
+(or a network share, or an iCloud Drive / On My iPhone folder in Files on iOS) already syncs (Nostyra keeps its copy in `<folder>/nostyra-cloud/`).
+Saves download before a game starts and upload after you quit (on iOS, if you leave the app right after quitting, iOS grants a short background grace period and any unfinished upload retries the next time you open Nostyra). The launcher shows the upload status
 and dismisses the result after 5 seconds. There is also a background pass at start
 (**Sync when Nostyra starts**) and **Sync now**; a slow or missing folder never holds a game more than ~15 s.
 On desktop, **Also sync save states** (default on) adds slots and the resume point.
-Android automatically syncs compatible slots with the selected destination. Local slots are shared across accounts.
-Android syncs slots 0–9 for SNES, Mega Drive / Genesis, Master System, Game Gear and SG-1000.
-Resume points, web states and save states for other systems are excluded on Android. PS2 memory cards sync with any PS2 game
-through Google Drive or Local folder. Per-game settings and files over 256 MiB do not sync. A save changed on both PCs opens a dialog
+Android and iOS automatically sync compatible slots with the selected destination. Local slots are shared across accounts.
+Android and iOS sync slots 0–9 for SNES, Mega Drive / Genesis, Master System, Game Gear and SG-1000.
+Resume points, web states and save states for other systems are excluded on mobile. PS2 memory cards sync with any PS2 game
+through Google Drive or Local folder. Per-game settings and files over 256 MiB do not sync. A save changed on both devices opens a dialog
 (**This PC** / **Cloud** / **Play without syncing**); the other copy goes to `<data folder>/cloud/backups/` (last 5 per
 game). Builds from source get Google Drive only
-when `NOSTYRA_GOOGLE_CLIENT_ID` / `NOSTYRA_GOOGLE_CLIENT_SECRET` (a Google "Desktop app" OAuth client) are set at build
-or run time.
+when `NOSTYRA_GOOGLE_CLIENT_ID` / `NOSTYRA_GOOGLE_CLIENT_SECRET` (desktop) or `NOSTYRA_GOOGLE_IOS_CLIENT_ID` (iOS) are set at build
+time.
 
-**Share saves with Android through a folder**
+**Share saves with Android or iOS through a folder**
 
-1. Pair two dedicated folders in a sync app such as Syncthing. Keep your live desktop `saves/` folder outside the pair.
+1. On Android, pair two dedicated folders in a sync app such as Syncthing. On iOS, choose a shared folder in **iCloud Drive** (or **On My iPhone**; third-party Files providers may not support persistent folder bookmarks) and keep its contents downloaded offline on each device. Keep your live desktop `saves/` folder outside the sync folder.
 2. Choose **Local folder** on desktop. Select the paired folder that will contain `nostyra-cloud/`.
-3. On Android, open **Settings → Online → Cloud saves**. Turn off the current destination if necessary.
+3. On Android or iOS, open **Settings → Online → Cloud saves**. Turn off the current destination if necessary.
    Select **Local folder → Choose folder** and grant read and write access to the paired folder.
-   Confirm any change of save owner. Android keeps the working saves in app storage even with sync off.
-4. After quitting, let Nostyra and then the sync app finish before playing on another device.
+   Confirm any change of save owner. Mobile keeps the working saves in app storage even with sync off.
+4. After quitting, let Nostyra and then the sync app (or iCloud Drive) finish before playing on another device.
    If files are still arriving, wait and press **Sync now**. If access expires, choose the same folder again.
 
-Only Nostyra understands the folder format. Android skips games it cannot play.
+Only Nostyra understands the folder format. Mobile skips games it cannot play.
 
 ## Nostyra Online (web edition)
 

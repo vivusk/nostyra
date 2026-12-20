@@ -165,12 +165,28 @@ pub fn run_within_budget<H: CloudHost>(
 }
 
 /// Syncs the saves from the finished session and reports its result to the launcher.
+#[cfg(any(not(target_os = "ios"), test))]
 pub fn spawn_post_session_job<H: CloudHost>(host: H, request: GameSyncRequest, sync_id: u32) {
+    spawn_post_session_job_with(host, request, sync_id, Arc::new(AtomicBool::new(false)), || {});
+}
+
+/// Like [`spawn_post_session_job`] with an external cancel flag and completion hook
+/// (used on iOS to pair with `UIApplication.beginBackgroundTask`).
+pub fn spawn_post_session_job_with<H: CloudHost>(
+    host: H,
+    request: GameSyncRequest,
+    sync_id: u32,
+    stop: Arc<AtomicBool>,
+    on_finish: impl FnOnce() + Send + 'static,
+) {
     let worker = host.clone();
     let game_id = request.game_id;
     let spawned = std::thread::Builder::new()
         .name("cloud-push".into())
-        .spawn(move || run_post_session_job(&worker, &request, sync_id));
+        .spawn(move || {
+            run_post_session_job_with(&worker, &request, sync_id, stop);
+            on_finish();
+        });
     if let Err(err) = spawned {
         tracing::warn!(target: "cloud_sync", %err, "cannot start the cloud push");
         let result = SyncGameResult::Skipped {
@@ -180,13 +196,23 @@ pub fn spawn_post_session_job<H: CloudHost>(host: H, request: GameSyncRequest, s
     }
 }
 
+#[cfg(test)]
 pub(crate) fn run_post_session_job(host: &impl CloudHost, request: &GameSyncRequest, sync_id: u32) {
+    run_post_session_job_with(host, request, sync_id, Arc::new(AtomicBool::new(false)));
+}
+
+pub(crate) fn run_post_session_job_with(
+    host: &impl CloudHost,
+    request: &GameSyncRequest,
+    sync_id: u32,
+    stop: Arc<AtomicBool>,
+) {
     notify_post_session(host, request.game_id, sync_id, None);
     let result = run_game_job(
         host,
         JobKind::Push,
         Instant::now() + BACKGROUND_CLAIM_WAIT,
-        Arc::new(AtomicBool::new(false)),
+        stop,
         request,
     );
     notify_post_session(host, request.game_id, sync_id, Some(&result));

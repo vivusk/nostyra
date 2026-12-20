@@ -19,9 +19,11 @@ use crate::cloud_library_pass::{PassGame, PassRequest};
 use crate::cloud_provider_factory::{
     cloud_config, current_account, sync_scope, syncs_system, AccountState, CloudAccount,
 };
-use crate::cloud_sync_jobs::{
-    notify_post_session, spawn_pass, spawn_post_session_job, GameSyncRequest,
-};
+#[cfg(not(target_os = "ios"))]
+use crate::cloud_sync_jobs::spawn_post_session_job;
+#[cfg(target_os = "ios")]
+use crate::cloud_sync_jobs::spawn_post_session_job_with;
+use crate::cloud_sync_jobs::{notify_post_session, spawn_pass, GameSyncRequest};
 use crate::cloud_sync_state::CloudSyncState;
 use crate::cloud_unit_guard::account_sync_units;
 use crate::commands::game_data_target::GameDataTarget;
@@ -226,6 +228,15 @@ fn push_if_current(app: &AppHandle, game_id: i64, current: impl FnOnce(&CloudAcc
     ) {
         Ok(request) => {
             if current(&request.account) {
+                #[cfg(target_os = "ios")]
+                {
+                    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                    let guard = crate::ios_sync_tree::BackgroundWorkGuard::begin(app, stop.clone());
+                    spawn_post_session_job_with(app.clone(), request, sync_id, stop, move || {
+                        drop(guard);
+                    });
+                }
+                #[cfg(not(target_os = "ios"))]
                 spawn_post_session_job(app.clone(), request, sync_id);
             }
         }
@@ -293,7 +304,6 @@ pub fn setup(app: &AppHandle) {
     {
         let handle = app.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            #[cfg(target_os = "android")]
             crate::mobile_local_folder_account::recover_grants(&handle);
             spawn_startup_cloud_sync(&handle, &data_root)
         });

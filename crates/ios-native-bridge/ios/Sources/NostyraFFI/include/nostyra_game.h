@@ -44,6 +44,7 @@ typedef struct NostyraFrameTiming {
 
 bool nostyra_game_bench_available(void);
 bool nostyra_game_frame_timing(NostyraFrameTiming * out);
+void nostyra_background_work_expired(uint64_t task_id);
 
 #if DEBUG
 char * nostyra_game_take_core_messages(void);

@@ -52,8 +52,8 @@ export type CloudToggleKey = "cloud.sync_states" | "cloud.sync_on_start";
 
 export const cloudCommands = {
   status: () => invoke<CloudStatus>("cloud_status"),
-  pickAndroidSyncTree: () => invoke<string | null>("pick_android_sync_tree"),
-  /** Validate and adopt a desktop directory or Android tree URI. */
+  pickMobileSyncTree: () => invoke<string | null>("pick_mobile_sync_tree"),
+  /** Validate and adopt a desktop directory or mobile document-tree URI. */
   setLocalFolder: (path: string) => invoke<CloudStatus>("cloud_set_local_folder", { path }),
   /** Browser sign-in; rejects with `cloud_unavailable` until the provider ships. */
   signIn: (provider: CloudProviderId) => invoke<CloudStatus>("cloud_sign_in", { provider }),
