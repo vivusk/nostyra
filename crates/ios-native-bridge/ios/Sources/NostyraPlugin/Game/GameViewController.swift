@@ -134,6 +134,11 @@ final class GameViewController: UIViewController {
         registerLifecycleObservers()
     }
 
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        videoView.setNeedsLayout()
+    }
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         guard !launched else { return }
@@ -148,7 +153,9 @@ final class GameViewController: UIViewController {
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         UIApplication.shared.isIdleTimerDisabled = false
-        videoView.markSurfaceDetached()
+        if isBeingDismissed || isMovingFromParent || navigationController?.isBeingDismissed == true {
+            videoView.markSurfaceDetached()
+        }
     }
 
     override func viewDidLayoutSubviews() {

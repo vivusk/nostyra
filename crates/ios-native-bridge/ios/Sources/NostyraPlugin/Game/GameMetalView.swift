@@ -6,7 +6,7 @@ import UIKit
 
 /// Fullscreen Metal video surface backed directly by `CAMetalLayer` (no `MTKView.draw()`).
 /// Main thread updates `drawableSize` / `contentsScale` in `layoutSubviews()`;
-/// the emulation thread uploads pixels and presents directly without touching UIKit.
+/// the presentation thread uploads pixels and presents directly without touching UIKit.
 final class GameMetalView: UIView {
     override class var layerClass: AnyClass { CAMetalLayer.self }
 
@@ -21,7 +21,7 @@ final class GameMetalView: UIView {
     private var drawableHeight: Int = 0
     private var isSurfaceReady = false
 
-    // Accessed only on the emulation thread.
+    // Accessed only on the presentation thread.
     private struct FrameSlot {
         var texture: MTLTexture?
         var reader: MTLCommandBuffer?
@@ -77,7 +77,7 @@ final class GameMetalView: UIView {
         sizeLock.unlock()
     }
 
-    /// Uploads a BGRA8888 frame and presents it immediately on the calling (emulation) thread.
+    /// Uploads a BGRA8888 frame and presents it immediately on the presentation thread.
     /// Does not touch any `UIView` property.
     func render(pixels: UnsafePointer<UInt32>, width: Int, height: Int, displayAspect: Float?) {
         guard width > 0, height > 0 else { return }
@@ -92,7 +92,7 @@ final class GameMetalView: UIView {
         guard ready, viewW > 0, viewH > 0 else { return }
 
         // CPU uploads to shared memory are outside Metal's command ordering.
-        // Drop video instead of stalling emulation when the GPU is three frames behind.
+        // Drop video instead of stalling presentation when the GPU is three frames behind.
         let index = nextFrame
         if let reader = frames[index].reader {
             guard reader.status == .completed || reader.status == .error else { return }

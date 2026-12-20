@@ -5,7 +5,7 @@ import Foundation
 /// Low-latency stereo audio output backed by `AVAudioEngine` + `AVAudioSourceNode`.
 /// Uses `.ambient` session category so the hardware silent switch mutes gameplay.
 final class GameAudioOutput {
-    private let engine = AVAudioEngine()
+    private var engine = AVAudioEngine()
     private let stateLock = NSLock()
     private var ringBuffer: GameAudioRingBuffer?
     private var sourceNode: AVAudioSourceNode?
@@ -14,6 +14,12 @@ final class GameAudioOutput {
     private var observers: [NSObjectProtocol] = []
 
     var onInterrupt: (() -> Void)?
+
+    var isPlaying: Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return running && engine.isRunning
+    }
 
     var underrunCount: Int {
         stateLock.lock()
@@ -44,13 +50,17 @@ final class GameAudioOutput {
             return
         }
         teardownEngineLocked()
-        self.sampleRate = clamped
-        let ring = GameAudioRingBuffer(sampleRate: clamped, milliseconds: 100)
-        self.ringBuffer = ring
+        configureEngineLocked(sampleRate: clamped)
+    }
 
-        guard let format = AVAudioFormat(standardFormatWithSampleRate: clamped, channels: 2) else {
+    private func configureEngineLocked(sampleRate: Double) {
+        self.sampleRate = sampleRate
+        guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2) else {
+            ringBuffer = nil
             return
         }
+        let ring = GameAudioRingBuffer(sampleRate: sampleRate, prefillMilliseconds: 45)
+        ringBuffer = ring
         let node = AVAudioSourceNode(format: format) { _, _, frameCount, audioBufferList -> OSStatus in
             let list = UnsafeMutableAudioBufferListPointer(audioBufferList)
             let frames = Int(frameCount)
@@ -80,10 +90,18 @@ final class GameAudioOutput {
         ring?.write(samples, sampleCount: count)
     }
 
-    func start() {
+    @discardableResult
+    func start() -> Bool {
         stateLock.lock()
         defer { stateLock.unlock() }
-        guard !running, sourceNode != nil else { return }
+        return startLocked()
+    }
+
+    private func startLocked() -> Bool {
+        if running && engine.isRunning { return true }
+        running = false
+        guard sourceNode != nil else { return false }
+        ringBuffer?.clear()
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.ambient, mode: .default, options: [])
@@ -93,8 +111,10 @@ final class GameAudioOutput {
                 try engine.start()
             }
             running = true
+            return true
         } catch {
             NSLog("Nostyra audio start failed: %@", error.localizedDescription)
+            return false
         }
     }
 
@@ -118,9 +138,8 @@ final class GameAudioOutput {
     }
 
     private func teardownEngineLocked() {
-        if engine.isRunning {
-            engine.stop()
-        }
+        running = false
+        engine.stop()
         if let node = sourceNode {
             engine.detach(node)
             sourceNode = nil
@@ -161,18 +180,41 @@ final class GameAudioOutput {
 
         observers.append(center.addObserver(
             forName: .AVAudioEngineConfigurationChange,
-            object: engine,
-            queue: .main
-        ) { [weak self] _ in
-            guard let self else { return }
-            self.stateLock.lock()
-            let wasRunning = self.running
-            self.running = false
-            self.stateLock.unlock()
-            if wasRunning {
-                self.start()
+            object: nil,
+            queue: nil
+        ) { [weak self] notification in
+            guard let changedEngine = notification.object as? AVAudioEngine else { return }
+            // Engine operations can post this notification while stateLock is held.
+            DispatchQueue.main.async { [weak self, weak changedEngine] in
+                guard let self, let changedEngine else { return }
+                self.stateLock.lock()
+                defer { self.stateLock.unlock() }
+                if self.engine === changedEngine && self.running && !changedEngine.isRunning {
+                    _ = self.startLocked()
+                }
             }
         })
+
+        observers.append(center.addObserver(
+            forName: AVAudioSession.mediaServicesWereResetNotification,
+            object: session,
+            queue: .main
+        ) { [weak self] _ in
+            self?.resetEngine()
+        })
+    }
+
+    private func resetEngine() {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        guard sourceNode != nil else { return }
+        let wasRunning = running
+        teardownEngineLocked()
+        engine = AVAudioEngine()
+        configureEngineLocked(sampleRate: sampleRate)
+        if wasRunning {
+            _ = startLocked()
+        }
     }
 }
 #endif

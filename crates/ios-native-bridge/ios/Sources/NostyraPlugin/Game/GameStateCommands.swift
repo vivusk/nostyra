@@ -303,14 +303,10 @@ final class GameRewindState: @unchecked Sendable {
     private static let rewindRestored: Int32 = 1
 
     private let lock = NSLock()
-    private let onAvailabilityChanged: () -> Void
+    var onAvailabilityChanged: (() -> Void)?
     private var _available = false
     private var _held = false
     private var framesSinceCapture = 0
-
-    init(onAvailabilityChanged: @escaping () -> Void) {
-        self.onAvailabilityChanged = onAvailabilityChanged
-    }
 
     var available: Bool {
         lock.lock()
@@ -331,7 +327,7 @@ final class GameRewindState: @unchecked Sendable {
         _available = ok
         _held = false
         lock.unlock()
-        onAvailabilityChanged()
+        onAvailabilityChanged?()
     }
 
     func hold(_ pressed: Bool) {
@@ -345,7 +341,7 @@ final class GameRewindState: @unchecked Sendable {
         _available = false
         _held = false
         lock.unlock()
-        onAvailabilityChanged()
+        onAvailabilityChanged?()
     }
 
     /// Emulation thread only.

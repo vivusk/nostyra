@@ -6,7 +6,13 @@ import os.lock
 public final class GameAudioRingBuffer {
     public let capacitySamples: Int
 
-    private var lock = os_unfair_lock()
+    // Unfair locks require a stable address across render and producer threads.
+    private let lock: UnsafeMutablePointer<os_unfair_lock>
+    private let prefillSamples: Int
+    private var primed = false
+    // Owned by the single consumer. Fold failed lock attempts into the shared counter
+    // once that consumer can acquire the lock again.
+    private var pendingContended = 0
     private let storage: UnsafeMutablePointer<Int16>
     private var readIndex = 0
     private var writeIndex = 0
@@ -15,49 +21,57 @@ public final class GameAudioRingBuffer {
     private var _overrunCount = 0
 
     /// Creates a ring buffer sized for `capacityFrames` stereo frames (`capacityFrames * 2` Int16 samples).
-    public init(capacityFrames: Int) {
+    public init(capacityFrames: Int, prefillSamples: Int = 0) {
         let frames = max(1, capacityFrames)
         self.capacitySamples = frames * 2
+        self.prefillSamples = min(max(0, prefillSamples), frames) & ~1
+        self.lock = .allocate(capacity: 1)
+        self.lock.initialize(to: os_unfair_lock())
         self.storage = .allocate(capacity: self.capacitySamples)
         self.storage.initialize(repeating: 0, count: self.capacitySamples)
     }
 
     /// Creates a ring buffer holding approximately `milliseconds` of stereo audio at `sampleRate`.
-    public convenience init(sampleRate: Double, milliseconds: Double = 100) {
+    public convenience init(sampleRate: Double, milliseconds: Double = 100, prefillMilliseconds: Double = 0) {
         let clampedRate = max(8_000, min(192_000, sampleRate))
         let frames = max(256, Int((clampedRate * milliseconds / 1000.0).rounded()))
-        self.init(capacityFrames: frames)
+        let prefill = min(max(0, prefillMilliseconds), milliseconds / 2)
+        let prefillFrames = Int((clampedRate * prefill / 1000.0).rounded(.up))
+        self.init(capacityFrames: frames, prefillSamples: prefillFrames * 2)
     }
 
     deinit {
         storage.deinitialize(count: capacitySamples)
         storage.deallocate()
+        lock.deinitialize(count: 1)
+        lock.deallocate()
     }
 
     public var availableSamples: Int {
-        os_unfair_lock_lock(&lock)
-        defer { os_unfair_lock_unlock(&lock) }
+        os_unfair_lock_lock(lock)
+        defer { os_unfair_lock_unlock(lock) }
         return count
     }
 
     public var underrunCount: Int {
-        os_unfair_lock_lock(&lock)
-        defer { os_unfair_lock_unlock(&lock) }
+        os_unfair_lock_lock(lock)
+        defer { os_unfair_lock_unlock(lock) }
         return _underrunCount
     }
 
     public var overrunCount: Int {
-        os_unfair_lock_lock(&lock)
-        defer { os_unfair_lock_unlock(&lock) }
+        os_unfair_lock_lock(lock)
+        defer { os_unfair_lock_unlock(lock) }
         return _overrunCount
     }
 
     public func clear() {
-        os_unfair_lock_lock(&lock)
+        os_unfair_lock_lock(lock)
         readIndex = 0
         writeIndex = 0
         count = 0
-        os_unfair_lock_unlock(&lock)
+        primed = false
+        os_unfair_lock_unlock(lock)
     }
 
     /// Writes interleaved stereo Int16 samples. On overrun, oldest samples are discarded.
@@ -66,8 +80,8 @@ public final class GameAudioRingBuffer {
         let incoming = rawCount & ~1
         guard incoming > 0 else { return }
 
-        os_unfair_lock_lock(&lock)
-        defer { os_unfair_lock_unlock(&lock) }
+        os_unfair_lock_lock(lock)
+        defer { os_unfair_lock_unlock(lock) }
 
         if incoming >= capacitySamples {
             let offset = incoming - capacitySamples
@@ -97,6 +111,23 @@ public final class GameAudioRingBuffer {
         count += incoming
     }
 
+    // Return with the lock held only when playback can consume samples.
+    private func beginRead() -> Bool {
+        guard os_unfair_lock_trylock(lock) else {
+            pendingContended += 1
+            return false
+        }
+        _underrunCount += pendingContended
+        pendingContended = 0
+        guard primed || count >= prefillSamples else {
+            os_unfair_lock_unlock(lock)
+            return false
+        }
+        primed = true
+        return true
+    }
+
+    /// Single consumer: use either this method or `readPlanarFloat` on that thread.
     /// Reads `sampleCount` interleaved Int16 samples into `destination`, zero-filling on underrun.
     /// Returns the number of samples actually read from the buffer (excluding silence padding).
     @discardableResult
@@ -104,11 +135,11 @@ public final class GameAudioRingBuffer {
         let requested = rawCount & ~1
         guard requested > 0 else { return 0 }
 
-        guard os_unfair_lock_trylock(&lock) else {
+        guard beginRead() else {
             destination.initialize(repeating: 0, count: requested)
             return 0
         }
-        defer { os_unfair_lock_unlock(&lock) }
+        defer { os_unfair_lock_unlock(lock) }
 
         let available = min(requested, count) & ~1
         if available > 0 {
@@ -130,19 +161,19 @@ public final class GameAudioRingBuffer {
     }
 
     /// Reads `frameCount` stereo frames into non-interleaved Float32 left/right buffers for `AVAudioSourceNode`.
-    /// Never blocks the real-time audio render thread; outputs silence if contended or underrun.
+    /// Single-consumer and non-blocking. Outputs silence during prefill, contention, or underrun.
     public func readPlanarFloat(
         left: UnsafeMutablePointer<Float>,
         right: UnsafeMutablePointer<Float>,
         frameCount: Int
     ) {
         guard frameCount > 0 else { return }
-        guard os_unfair_lock_trylock(&lock) else {
+        guard beginRead() else {
             left.initialize(repeating: 0, count: frameCount)
             right.initialize(repeating: 0, count: frameCount)
             return
         }
-        defer { os_unfair_lock_unlock(&lock) }
+        defer { os_unfair_lock_unlock(lock) }
 
         let scale: Float = 1.0 / 32768.0
         let availableFrames = min(frameCount, count / 2)

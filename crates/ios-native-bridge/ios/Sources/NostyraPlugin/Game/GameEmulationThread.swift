@@ -33,9 +33,7 @@ final class GameEmulationThread {
     let states: GameStateCommands
     let speed = GameSpeed()
     let analog = GameAnalogState()
-    private(set) lazy var rewind = GameRewindState { [weak self] in
-        self?.onRewindAvailabilityChanged?()
-    }
+    let rewind = GameRewindState()
 
     private let stateLock = NSLock()
     private var isRunning = false
@@ -100,6 +98,9 @@ final class GameEmulationThread {
         self.videoView = videoView
         self.audio = audio
         self.states = GameStateCommands(statesPath: args.states)
+        rewind.onAvailabilityChanged = { [weak self] in
+            self?.onRewindAvailabilityChanged?()
+        }
     }
 
     func start() {
@@ -227,14 +228,14 @@ final class GameEmulationThread {
         }
     }
 
-    private func renderCurrentPixels() -> Bool {
+    private func renderCurrentPixels(using presenter: GameFramePresenter) -> Bool {
         var width: UInt32 = 0
         var height: UInt32 = 0
         guard let pixels = nostyra_game_pixels(&width, &height), width > 0, height > 0 else {
             return false
         }
         states.rememberFrame(pixels: pixels, width: Int(width), height: Int(height))
-        videoView.render(
+        presenter.submit(
             pixels: pixels,
             width: Int(width),
             height: Int(height),
@@ -259,12 +260,15 @@ final class GameEmulationThread {
         var startedAt: Int64 = 0
         var playNanos: UInt64 = 0
         let frameClock = GameFrameClock()
+        let presenter = GameFramePresenter(videoView: videoView)
+        presenter.start()
 
         defer {
             #if DEBUG
             let audioUnderruns = audio.underrunCount
             #endif
             audio.stop()
+            presenter.stop()
             if opened {
                 var saved = false
                 while !saved {
@@ -362,7 +366,7 @@ final class GameEmulationThread {
         }
 
         let rawFps = nostyra_game_fps()
-        let fps = (rawFps.isFinite && rawFps > 1 && rawFps <= 240) ? rawFps : 60.0
+        var fps = (rawFps.isFinite && rawFps > 1 && rawFps <= 240) ? rawFps : 60.0
         let sampleRate = nostyra_game_sample_rate()
         let recovered = nostyra_game_recovered()
 
@@ -375,6 +379,7 @@ final class GameEmulationThread {
         let flushIntervalNanos: UInt64 = 5_000_000_000
 
         var audioPlaying = false
+        var nextAudioStartNanos: UInt64 = 0
         var lastFlushTicks = mach_absolute_time()
         var lastPictureNanos: UInt64 = 0
         var activeBenchmark: GameBenchmarkRun?
@@ -399,7 +404,7 @@ final class GameEmulationThread {
                     nostyra_game_achievement_idle()
                     let restored = rewind.step()
                     if restored {
-                        _ = renderCurrentPixels()
+                        _ = renderCurrentPixels(using: presenter)
                     }
                     frameClock.reset()
                     completion(restored)
@@ -468,16 +473,22 @@ final class GameEmulationThread {
             let rate = rewinding ? PlaybackSpeed.normal : speed.current
             let normalAudio = !rewinding && rate == .normal
 
-            if normalAudio && !audioPlaying {
-                audio.start()
-                audioPlaying = true
-            } else if !normalAudio && audioPlaying {
-                audio.pause()
-                audioPlaying = false
-            }
-
             let frameStartTicks = mach_absolute_time()
             let frameStartNanos = ticksToNanos(frameStartTicks)
+            if normalAudio {
+                // An engine reset or interruption may have stopped it between frames.
+                audioPlaying = audio.isPlaying
+                if !audioPlaying && frameStartNanos >= nextAudioStartNanos {
+                    audioPlaying = audio.start()
+                    nextAudioStartNanos = audioPlaying ? 0 : frameStartNanos + 1_000_000_000
+                }
+            } else {
+                if audioPlaying {
+                    audio.pause()
+                    audioPlaying = false
+                }
+                nextAudioStartNanos = 0
+            }
 
             os_signpost(.begin, log: Self.signpostLog, name: "Frame")
             let presentedVideo: Bool
@@ -507,7 +518,7 @@ final class GameEmulationThread {
                 presentedVideo = renderVideo
             }
 
-            if normalAudio {
+            if normalAudio && audioPlaying {
                 var sampleCount: Int = 0
                 if let audioPtr = nostyra_game_audio(&sampleCount), sampleCount > 0 {
                     audio.push(audioPtr, count: sampleCount)
@@ -515,7 +526,7 @@ final class GameEmulationThread {
             }
 
             if presentedVideo {
-                if renderCurrentPixels() {
+                if renderCurrentPixels(using: presenter) {
                     lastPictureNanos = frameStartNanos
                 }
             }
@@ -535,6 +546,11 @@ final class GameEmulationThread {
                 lastFlushTicks = nowAfterTicks
             }
 
+            let reportedFps = nostyra_game_fps()
+            if reportedFps.isFinite && reportedFps > 1 && reportedFps <= 240 && reportedFps != fps {
+                fps = reportedFps
+                frameClock.reset()
+            }
             let intervalNanos = rate.frameIntervalNanos(fps: fps)
             let nowNanos = ticksToNanos(mach_absolute_time())
             let waitNanos = frameClock.waitNanos(started: frameStartNanos, now: nowNanos, frameInterval: intervalNanos)

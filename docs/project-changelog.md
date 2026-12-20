@@ -4,6 +4,7 @@
 - Branch model: `dev` (local work) → `main` (one commit per release, pushed with tag). `scripts/release.ps1 <version>` creates the release commit with dev's exact tree + annotated tag; never pushes. Guide: `docs/deployment-guide.md`. Repo: https://github.com/vivusk/nostyra.
 
 ## [Unreleased]
+- fix(ios): Keep drawable waits off the emulation thread, restore video after closing the menu, and prefill audio before playback resumes.
 - fix(ios): Keep the same save owner when reselecting a Local folder and retry unfinished cloud uploads when returning to the app.
 - fix(cloud-sync): Sign out and switching to a Local folder delete local Google credentials while preserving sign-in on other devices.
 - fix(ios): Keep pending RetroAchievements unlocks on logout, pair session events on fast exits, retry cloud account recovery, and limit the legacy Sega save migration to Android.
