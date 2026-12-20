@@ -21,9 +21,7 @@ pub(super) fn call<T: DeserializeOwned>(
     name: &str,
     args: Value,
 ) -> Result<T, CloudError> {
-    let plugin = app
-        .try_state::<PluginHandle<Wry>>()
-        .ok_or_else(io_error)?;
+    let plugin = app.try_state::<PluginHandle<Wry>>().ok_or_else(io_error)?;
     decode(
         plugin
             .run_mobile_plugin(name, args)
@@ -101,12 +99,21 @@ impl DocumentTree for IosSyncTree {
         source: &Path,
         deadline: Option<Instant>,
     ) -> Result<u64, CloudError> {
-        let size: Size =
-            self.run("syncTreeImport", path, deadline, json!({ "source": source }))?;
+        let size: Size = self.run(
+            "syncTreeImport",
+            path,
+            deadline,
+            json!({ "source": source }),
+        )?;
         Ok(size.size)
     }
 
-    fn delete(&self, path: &str, recursive: bool, deadline: Option<Instant>) -> Result<(), CloudError> {
+    fn delete(
+        &self,
+        path: &str,
+        recursive: bool,
+        deadline: Option<Instant>,
+    ) -> Result<(), CloudError> {
         self.run::<Value>(
             "syncTreeDelete",
             path,
@@ -192,7 +199,8 @@ impl Drop for BackgroundWorkGuard {
         };
         lock(bg_work()).remove(&task_id);
         if let Some(plugin) = self.app.try_state::<PluginHandle<Wry>>() {
-            let _ = plugin.run_mobile_plugin::<Value>("endBackgroundWork", json!({ "id": task_id }));
+            let _ =
+                plugin.run_mobile_plugin::<Value>("endBackgroundWork", json!({ "id": task_id }));
         }
     }
 }

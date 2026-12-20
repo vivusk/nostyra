@@ -17,7 +17,8 @@ fn credentials_never_carry_client_secret() {
     assert!(ios_google_credentials_from(None).is_none());
     assert!(ios_google_credentials_from(Some("")).is_none());
     assert!(ios_google_credentials_from(Some("   ")).is_none());
-    let creds = ios_google_credentials_from(Some("  123-abc.apps.googleusercontent.com  ")).unwrap();
+    let creds =
+        ios_google_credentials_from(Some("  123-abc.apps.googleusercontent.com  ")).unwrap();
     assert_eq!(creds.client_id, "123-abc.apps.googleusercontent.com");
     assert!(creds.client_secret.is_none());
 }
@@ -42,7 +43,9 @@ fn authorize_request_contains_pkce_scope_and_ios_redirect() {
         req.callback_scheme,
         "com.googleusercontent.apps.1234567890-abcdef"
     );
-    assert!(req.url.starts_with("https://accounts.google.com/o/oauth2/v2/auth?"));
+    assert!(req
+        .url
+        .starts_with("https://accounts.google.com/o/oauth2/v2/auth?"));
     assert!(req.url.contains("response_type=code"));
     assert!(req.url.contains("code_challenge_method=S256"));
     assert!(req.url.contains(&format!("state={}", req.state)));
@@ -69,8 +72,7 @@ fn parse_callback_validates_state_and_errors() {
     assert!(!msg.contains("st-1"));
 
     // User cancellation maps cleanly.
-    let denied =
-        "com.googleusercontent.apps.123:/oauth2redirect?error=access_denied&state=st-1";
+    let denied = "com.googleusercontent.apps.123:/oauth2redirect?error=access_denied&state=st-1";
     let err = parse_callback_url(denied, "st-1").unwrap_err();
     assert!(err.to_string().contains("cancelled"));
 
@@ -84,7 +86,10 @@ fn exchange_and_refresh_send_no_client_secret() {
     let transport = FakeHttpTransport::new();
     let creds = test_creds();
     let req = build_authorize_request(&creds).unwrap();
-    let callback = format!("{}?state={}&code=secret-code-1", req.redirect_uri, req.state);
+    let callback = format!(
+        "{}?state={}&code=secret-code-1",
+        req.redirect_uri, req.state
+    );
 
     transport.push_json(
         200,
@@ -126,7 +131,12 @@ fn exchange_and_refresh_send_no_client_secret() {
 
     // Revoke sends token without client_secret.
     transport.push_json(200, "{}");
-    revoke_ios_token(&transport, test_creds(), grant.refresh_token.as_ref().unwrap()).unwrap();
+    revoke_ios_token(
+        &transport,
+        test_creds(),
+        grant.refresh_token.as_ref().unwrap(),
+    )
+    .unwrap();
 
     let requests = transport.requests();
     assert_eq!(requests.len(), 4);

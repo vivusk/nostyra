@@ -167,7 +167,13 @@ pub fn run_within_budget<H: CloudHost>(
 /// Syncs the saves from the finished session and reports its result to the launcher.
 #[cfg(any(not(target_os = "ios"), test))]
 pub fn spawn_post_session_job<H: CloudHost>(host: H, request: GameSyncRequest, sync_id: u32) {
-    spawn_post_session_job_with(host, request, sync_id, Arc::new(AtomicBool::new(false)), || {});
+    spawn_post_session_job_with(
+        host,
+        request,
+        sync_id,
+        Arc::new(AtomicBool::new(false)),
+        || {},
+    );
 }
 
 /// Like [`spawn_post_session_job`] with an external cancel flag and completion hook

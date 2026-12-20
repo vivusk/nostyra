@@ -147,23 +147,42 @@ mod mobile {
     // Android retains grants across process death, whereas confirmation is in
     // memory. Sweep once before the first picker so new picks are never swept.
     pub fn recover_grants(app: &AppHandle) {
-        static START: std::sync::Once = std::sync::Once::new();
-        START.call_once(|| {
-            let _guard = saves::lock_account_mutation();
-            let state = app.state::<AppState>();
-            if saves::recover_switch(&state.paths.data_root).is_err() {
-                return;
-            }
-            #[cfg(target_os = "ios")]
-            if crate::ios_drive_auth::recover_tokens(app, &state.paths.data_root).is_err() {
-                tracing::warn!(target: "cloud_sync", "Drive Keychain cleanup deferred until next launch");
-            }
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        static DONE: AtomicBool = AtomicBool::new(false);
+        static ATTEMPTED: AtomicBool = AtomicBool::new(false);
+        let _guard = saves::lock_account_mutation();
+        if DONE.load(Ordering::Relaxed) {
+            return;
+        }
+        let first = !ATTEMPTED.swap(true, Ordering::Relaxed);
+        let state = app.state::<AppState>();
+        if saves::recover_switch(&state.paths.data_root).is_err() {
+            return;
+        }
+
+        #[cfg(target_os = "ios")]
+        let tokens_recovered =
+            match crate::ios_drive_auth::recover_tokens(app, &state.paths.data_root) {
+                Ok(()) => true,
+                Err(_) => {
+                    tracing::warn!(target: "cloud_sync", "Drive Keychain cleanup will be retried");
+                    false
+                }
+            };
+        #[cfg(target_os = "android")]
+        let tokens_recovered = true;
+
+        if first {
             if let Ok(uris) = tree::persisted(app) {
                 for uri in uris {
                     release_if_unused(app, &state, Some(uri));
                 }
             }
-        });
+        }
+        if tokens_recovered {
+            DONE.store(true, Ordering::Relaxed);
+        }
     }
 
     pub fn release_if_unused(app: &AppHandle, state: &AppState, previous: Option<String>) {

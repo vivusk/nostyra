@@ -95,14 +95,22 @@ pub async fn ra_login(
     .await
 }
 
-/// Logs out: deletes the credentials file (a running game keeps its session).
+/// Clears the stored login. On mobile, the game must be closed first.
 #[tauri::command]
 pub async fn ra_logout(app: AppHandle) -> CommandResult<()> {
     run_blocking(move || {
         let state = app.state::<AppState>();
         #[cfg(mobile)]
         {
+            let session = lock(&state.session);
+            if session.is_some() {
+                return Err(CommandError::new(
+                    "busy",
+                    "Close the game before logging out.",
+                ));
+            }
             let _credentials_guard = crate::mobile_ra_credentials::lock_credentials();
+            let _journal_guard = crate::mobile_ra_replay::lock_journal();
             let previous = crate::mobile_ra_credentials::load(&app).ok().flatten();
             crate::mobile_ra_credentials::clear(&app)
                 .map_err(|e| CommandError::new("storage", e))?;
@@ -111,10 +119,8 @@ pub async fn ra_logout(app: AppHandle) -> CommandResult<()> {
                     &state.paths.data_root,
                     &credentials.user,
                 );
-                if let Err(err) = std::fs::remove_dir_all(&account_dir) {
-                    if err.kind() != std::io::ErrorKind::NotFound {
-                        tracing::warn!(%err, "cannot remove RetroAchievements account cache");
-                    }
+                if let Err(err) = clear_account_cache(&account_dir) {
+                    tracing::warn!(%err, "cannot remove RetroAchievements account cache");
                 }
             }
         }
@@ -124,6 +130,12 @@ pub async fn ra_logout(app: AppHandle) -> CommandResult<()> {
         Ok(())
     })
     .await
+}
+
+#[cfg(any(mobile, test))]
+fn clear_account_cache(account_dir: &Path) -> std::io::Result<()> {
+    // Pending unlocks belong to this account and replay after its next login.
+    delete_credentials(account_dir)
 }
 
 /// The stored login (`None` = logged out), with points when known.

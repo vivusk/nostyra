@@ -3,7 +3,7 @@ use config_layers::write_atomically;
 use std::{fs, io, path::Path};
 
 const BACKUP: &str = "save.srm.before-import-blastem";
-#[cfg(mobile)]
+#[cfg(target_os = "android")]
 pub const NOTICE: &str = "Saves made with the earlier Android beta core may not load. A backup was kept next to the save.";
 
 pub fn preserve(save: &Path, journal: &Path, account: &str) -> io::Result<bool> {

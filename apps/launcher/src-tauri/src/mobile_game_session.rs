@@ -16,7 +16,7 @@ pub(crate) use rewind::Step;
 use std::{
     cell::RefCell,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Mutex, MutexGuard},
     thread::ThreadId,
 };
 
@@ -115,6 +115,7 @@ impl GameSession {
         std::fs::create_dir_all(save).map_err(|e| e.to_string())?;
         let core_id = crate::mobile_core_library_id::core_id_from_library_path(core);
         // Direct JNI opens can bypass the launcher and its one-time notice.
+        #[cfg(target_os = "android")]
         if core_id == Some(system_catalog::GENESIS.default_core_id)
             && !crate::mobile_game_launch::has_active_launch()
             && rom
@@ -321,19 +322,36 @@ impl AudioSink for AudioProxy {
     }
 }
 
+struct CloseSession {
+    owner: Option<MutexGuard<'static, Option<ThreadId>>>,
+    started_at: i64,
+    duration_s: i64,
+}
+
+impl Drop for CloseSession {
+    fn drop(&mut self) {
+        if let Some(mut owner) = self.owner.take() {
+            *owner = None;
+        }
+        crate::mobile_game_launch::finished(self.started_at, self.duration_s);
+    }
+}
+
 pub(crate) fn close(started_at: i64, duration_s: i64) {
-    let mut owner = SESSION_OWNER
+    let owner = SESSION_OWNER
         .lock()
         .unwrap_or_else(|error| error.into_inner());
     if *owner != Some(std::thread::current().id()) {
         return;
     }
+    let _close = CloseSession {
+        owner: Some(owner),
+        started_at,
+        duration_s,
+    };
     SESSION.with(|s| {
         s.borrow_mut().take();
     });
-    *owner = None;
-    drop(owner);
-    crate::mobile_game_launch::finished(started_at, duration_s);
 }
 impl GameSession {
     pub(crate) fn state(&mut self, slot: i32, load: bool) -> Result<i32, String> {

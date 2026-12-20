@@ -61,7 +61,7 @@ mod metadata_self_heal;
 mod mobile_account_saves;
 #[cfg(mobile)]
 mod mobile_achievements;
-#[cfg(any(mobile, test))]
+#[cfg(any(target_os = "android", test))]
 mod mobile_core_change_backup;
 #[cfg(any(mobile, test))]
 mod mobile_core_library_id;
@@ -74,6 +74,8 @@ mod mobile_frame_timing;
 mod mobile_game_launch;
 #[cfg(mobile)]
 mod mobile_game_session;
+#[cfg(any(mobile, test))]
+mod mobile_launch_phase;
 #[cfg(mobile)]
 mod mobile_library_scan;
 #[cfg(any(mobile, test))]

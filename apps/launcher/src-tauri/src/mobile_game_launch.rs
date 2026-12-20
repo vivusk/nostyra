@@ -5,17 +5,29 @@ use crate::{
     cloud_unit_guard::{clear_units_for_play, mobile_save_dir, session_unit_keys},
     command_error::{CommandError, CommandResult},
     commands::game_data_target::GameDataTarget,
+    mobile_launch_phase::{LaunchPhase, PlayTime},
     mobile_rom_files,
     mobile_staged_game::{accepts_extension, StagedGame},
 };
 use serde::Serialize;
-use std::sync::{Mutex, OnceLock};
+use std::{
+    path::Path,
+    sync::{Mutex, OnceLock},
+};
 use tauri::{plugin::PluginHandle, AppHandle, Manager};
 
-static ACTIVE: OnceLock<Mutex<Option<(AppHandle, i64, StagedGame)>>> = OnceLock::new();
-fn active() -> &'static Mutex<Option<(AppHandle, i64, StagedGame)>> {
+struct ActiveLaunch {
+    app: AppHandle,
+    game_id: i64,
+    staged: StagedGame,
+    phase: LaunchPhase,
+}
+
+static ACTIVE: OnceLock<Mutex<Option<ActiveLaunch>>> = OnceLock::new();
+fn active() -> &'static Mutex<Option<ActiveLaunch>> {
     ACTIVE.get_or_init(|| Mutex::new(None))
 }
+#[cfg(target_os = "android")]
 pub fn has_active_launch() -> bool {
     lock(active()).is_some()
 }
@@ -36,6 +48,31 @@ struct Launch<'a> {
     journal: String,
     states: String,
     patch_notice: Option<String>,
+}
+
+#[cfg(target_os = "android")]
+fn core_change_notice(
+    system: &system_catalog::SystemSpec,
+    save: &Path,
+    journal: &Path,
+    account: &str,
+) -> CommandResult<Option<&'static str>> {
+    if system.id != system_catalog::GENESIS.id {
+        return Ok(None);
+    }
+    crate::mobile_core_change_backup::preserve(save, journal, account)
+        .map(|preserved| preserved.then_some(crate::mobile_core_change_backup::NOTICE))
+        .map_err(|e| CommandError::new("storage", e.to_string()))
+}
+
+#[cfg(not(target_os = "android"))]
+fn core_change_notice(
+    _: &system_catalog::SystemSpec,
+    _: &Path,
+    _: &Path,
+    _: &str,
+) -> CommandResult<Option<&'static str>> {
+    Ok(None)
 }
 
 pub fn start(app: &AppHandle, game_id: i64, resume: bool) -> CommandResult<()> {
@@ -84,7 +121,7 @@ pub fn start(app: &AppHandle, game_id: i64, resume: bool) -> CommandResult<()> {
     let staged = StagedGame::new(&game.rom_path, extension, &files, stage)
         .map_err(|error| CommandError::new("storage", error))?;
     let rom = staged.rom.clone();
-    let result = (|| {
+    let launch = (|| -> CommandResult<_> {
         let sha = game_library::game_content_sha1(&rom, system).map_err(CommandError::invalid)?;
         if !sha.eq_ignore_ascii_case(&game.sha1) {
             return Err(CommandError::invalid(
@@ -129,21 +166,19 @@ pub fn start(app: &AppHandle, game_id: i64, resume: bool) -> CommandResult<()> {
         } else {
             None
         };
-        let (mut patch_notice, original_rom_hash) = if disc {
+        let (patch_notice, original_rom_hash) = if disc {
             (None, None)
         } else {
             mobile_rom_files::apply_patches(plugin.inner(), siblings, &rom, fallback_console)
         };
-        if system.id == system_catalog::GENESIS.id
-            && crate::mobile_core_change_backup::preserve(&save, &journal, account)
-                .map_err(|e| CommandError::new("storage", e.to_string()))?
-        {
-            let notice = crate::mobile_core_change_backup::NOTICE;
-            patch_notice = Some(match patch_notice {
-                Some(patch) => format!("{patch}\n{notice}"),
-                None => notice.to_owned(),
-            });
-        }
+        let patch_notice = match (
+            patch_notice,
+            core_change_notice(system, &save, &journal, account)?,
+        ) {
+            (Some(patch), Some(notice)) => Some(format!("{patch}\n{notice}")),
+            (None, Some(notice)) => Some(notice.to_owned()),
+            (patch, None) => patch,
+        };
         let achievements = credentials.and_then(|credentials| {
             let request = achievements::hash_request(system, &rom, None).ok()?;
             Some(crate::mobile_achievements::Launch {
@@ -165,13 +200,18 @@ pub fn start(app: &AppHandle, game_id: i64, resume: bool) -> CommandResult<()> {
             unit_keys: keys,
             control: None,
         });
+        *lock(active()) = Some(ActiveLaunch {
+            app: app.clone(),
+            game_id,
+            staged,
+            phase: LaunchPhase::default(),
+        });
         drop(slot);
-        *lock(active()) = Some((app.clone(), game_id, staged));
         let resume_config = target
             .resolve_with_warnings(&state.paths.data_root)
             .0
             .resume;
-        let launch = Launch {
+        Ok(Launch {
             resume,
             auto_save: resume_config.auto_save,
             core,
@@ -189,28 +229,50 @@ pub fn start(app: &AppHandle, game_id: i64, resume: bool) -> CommandResult<()> {
             journal: journal.to_string_lossy().into_owned(),
             states: states.to_string_lossy().into_owned(),
             patch_notice,
-        };
-        let _: serde_json::Value = plugin
-            .run_mobile_plugin("startGame", launch)
-            .map_err(|e| CommandError::new("session", e.to_string()))?;
-        emit(app, SESSION_STARTED, SessionPayload { game_id });
-        Ok(())
-    })();
-    if result.is_err() {
+        })
+    })()?;
+    if let Err(error) = plugin.run_mobile_plugin::<serde_json::Value>("startGame", launch) {
         crate::mobile_achievements::prepare(None);
         let mut slot = lock(&state.session);
-        if slot.as_ref().is_some_and(|s| s.game_id == game_id) {
-            *slot = None;
-        }
         lock(active()).take();
+        *slot = None;
+        return Err(CommandError::new("session", error.to_string()));
     }
-    result
+
+    let mut active = lock(active());
+    emit(app, SESSION_STARTED, SessionPayload { game_id });
+    if let Some(time) = active.as_mut().and_then(|entry| entry.phase.started()) {
+        let entry = active.take();
+        drop(active);
+        if let Some(entry) = entry {
+            complete(entry, time);
+        }
+    }
+    Ok(())
 }
 
 pub fn finished(started_at: i64, duration_s: i64) {
-    let Some((app, game_id, staged)) = lock(active()).take() else {
+    let mut active = lock(active());
+    let Some(time) = active
+        .as_mut()
+        .and_then(|entry| entry.phase.finished((started_at, duration_s)))
+    else {
         return;
     };
+    let entry = active.take();
+    drop(active);
+    if let Some(entry) = entry {
+        complete(entry, time);
+    }
+}
+
+fn complete(entry: ActiveLaunch, (started_at, duration_s): PlayTime) {
+    let ActiveLaunch {
+        app,
+        game_id,
+        staged,
+        ..
+    } = entry;
     let state = app.state::<AppState>();
     // A launch that never ran a frame must not appear in play history.
     if started_at > 0 {

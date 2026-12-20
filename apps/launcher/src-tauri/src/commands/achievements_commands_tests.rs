@@ -114,3 +114,24 @@ fn runner_env_needs_login_and_enabled_achievements() {
     config_layers::set_layer_value(&global, "achievements.enabled", Some(false.into())).unwrap();
     assert!(runner_login_env(data.path()).is_empty(), "disabled");
 }
+
+#[test]
+fn clear_account_cache_preserves_pending_unlocks() {
+    let root = tempfile::tempdir().unwrap();
+    let pending = root.path().join("achievements/pending");
+    let offline = root.path().join("achievements/offline-cache");
+    std::fs::create_dir_all(&pending).unwrap();
+    std::fs::create_dir_all(&offline).unwrap();
+    std::fs::write(pending.join("unlock.json"), b"pending unlock").unwrap();
+    std::fs::write(offline.join("answer.json"), b"cached answer").unwrap();
+    std::fs::write(credentials_path(root.path()), b"cached credentials").unwrap();
+
+    clear_account_cache(root.path()).unwrap();
+
+    assert_eq!(
+        std::fs::read(pending.join("unlock.json")).unwrap(),
+        b"pending unlock"
+    );
+    assert!(!offline.exists());
+    assert!(!credentials_path(root.path()).exists());
+}

@@ -4,16 +4,16 @@
 //! client id is configured); OneDrive / Dropbox answer `Unavailable` until their
 //! phases (05–06) land.
 
+use std::path::Path;
 #[cfg(any(not(target_os = "ios"), test))]
 use std::path::PathBuf;
-use std::path::Path;
 use std::sync::Arc;
 
 #[cfg(any(not(target_os = "ios"), test))]
 use cloud_sync::providers::local_folder_provider::LocalFolderProvider;
+use cloud_sync::{account_key, CloudStorageProvider, SyncScope};
 #[cfg(any(not(target_os = "ios"), test))]
 use cloud_sync::{local_folder_account_id, ClientCredentials};
-use cloud_sync::{account_key, CloudStorageProvider, SyncScope};
 use config_layers::{
     global_config_path, resolve_layers_with_warnings, CloudConfig, CloudProviderId,
 };

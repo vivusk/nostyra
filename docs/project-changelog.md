@@ -4,6 +4,7 @@
 - Branch model: `dev` (local work) → `main` (one commit per release, pushed with tag). `scripts/release.ps1 <version>` creates the release commit with dev's exact tree + annotated tag; never pushes. Guide: `docs/deployment-guide.md`. Repo: https://github.com/vivusk/nostyra.
 
 ## [Unreleased]
+- fix(ios): Keep pending RetroAchievements unlocks on logout, pair session events on fast exits, retry cloud account recovery, and limit the legacy Sega save migration to Android.
 - feat(ios): Local App Store / TestFlight release pipeline (`scripts/build-ios-release.sh`), privacy manifest (`PrivacyInfo.xcprivacy`), export compliance (`ITSAppUsesNonExemptEncryption = false`), App Store listing draft (`docs/app-store-listing.md`), and release documentation (local build + manual Transporter / Xcode Organizer upload; no iOS GitHub Actions jobs).
 - feat(ios): Cloud saves via Google Drive (`ASWebAuthenticationSession` + PKCE, Keychain refresh token) and Local folder (Files security-scoped bookmarks with `NSFileCoordinator`), with background-task grace period on game exit.
 - feat(ios): RetroAchievements softcore with Keychain-stored credentials (`ThisDeviceOnly`) and AES-GCM encrypted offline cache.

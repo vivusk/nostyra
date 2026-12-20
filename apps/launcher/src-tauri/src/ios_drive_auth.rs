@@ -363,7 +363,9 @@ mod ios {
         );
         if matches!(result, Err(SignInFailure::Cloud(_))) {
             if let Some(account_id) = saved_id.into_inner() {
-                clear_token_if_unused(app, &state.paths.data_root, &account_id)?;
+                if let Err(err) = clear_token_if_unused(app, &state.paths.data_root, &account_id) {
+                    tracing::warn!(target: "cloud_sync", %err, "cannot clean up token after Drive sign-in failure");
+                }
             }
         }
         result
