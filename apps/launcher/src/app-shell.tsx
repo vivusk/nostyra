@@ -1,3 +1,4 @@
+import { isMobile } from "./lib/platform-flags";
 import { useQuery } from "@tanstack/react-query";
 import { commands } from "./api/tauri-commands";
 import { useLayoutEffect, useState } from "react";
@@ -31,10 +32,10 @@ const INITIAL_ROUTE: Route = { page: "home" };
 export function AppShell() {
   useBackendEventSync();
   const { data: setup, isPending } = useSetupState();
-  const android = setup?.android === true;
+  const mobile = isMobile(setup);
 
   const [skipMissing, setSkipMissing] = useState(false);
-  const desktop = edition === "desktop" && !!setup && !android;
+  const desktop = edition === "desktop" && !!setup && !mobile;
   const paths = useQuery({
     queryKey: ["desktop-setup"],
     queryFn: commands.desktopSetup,
@@ -43,11 +44,11 @@ export function AppShell() {
   });
 
   useLayoutEffect(() => {
-    if (!android) return;
+    if (!mobile) return;
     const root = document.documentElement;
-    root.setAttribute("data-android", "");
-    return () => root.removeAttribute("data-android");
-  }, [android]);
+    root.setAttribute("data-mobile", "");
+    return () => root.removeAttribute("data-mobile");
+  }, [mobile]);
 
   if (isPending || (desktop && paths.isPending)) return null;
   if (desktop && (!setup.hasFolders || (!skipMissing && paths.data?.unavailable.length))) {
@@ -57,7 +58,7 @@ export function AppShell() {
   if (!setup?.hasFolders || setup.dataFolderChosen === false) return <FirstRunSetupPage />;
   return (
     <NavigationProvider initial={INITIAL_ROUTE}>
-      <ShellLayout android={android} />
+      <ShellLayout mobile={mobile} />
       {/* Needs `useNavigation` ("Settings" button): inside the provider, unlike the
           dialogs ResumeFlowProvider renders above the shell. */}
       <BiosRequiredDialog />
@@ -65,7 +66,7 @@ export function AppShell() {
   );
 }
 
-function ShellLayout({ android }: { android: boolean }) {
+function ShellLayout({ mobile }: { mobile: boolean }) {
   const { route, navigate, scrollRef, library, updateLibrary } = useNavigation();
   const { data: summary } = useLibrarySummary();
   const { data: systems = [] } = useLibrarySystems();
@@ -102,11 +103,11 @@ function ShellLayout({ android }: { android: boolean }) {
       <main ref={scrollRef} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto px-4 pt-5 pb-8 md:px-10 md:pt-8 md:pb-14 phone:px-f21 phone:pt-f21 phone:pb-f34 tablet:px-8 tablet:pt-8 tablet:pb-10">
         <ReconnectFoldersBanner />
         <PendingSavesBanner />
-        {!android && <UpdateAvailableBanner />}
+        {!mobile && <UpdateAvailableBanner />}
         <RoutedPage route={route} />
       </main>
       <LaunchingOverlay />
-      {capabilities.netplay && <NetplayLobbyHost />}
+      {!mobile && capabilities.netplay && <NetplayLobbyHost />}
       <WebPlayerControls />
       <ScanProblemsHost />
     </div>

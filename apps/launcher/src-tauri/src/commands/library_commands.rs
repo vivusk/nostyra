@@ -16,6 +16,7 @@ use crate::command_error::{CommandError, CommandResult};
 pub struct SetupState {
     pub has_folders: bool,
     pub android: bool,
+    pub ios: bool,
     /// Every registry core and whether it is installed (none is required to finish
     /// setup: a missing core is offered on first Play of its system).
     pub cores: Vec<CoreSetupStatus>,
@@ -44,10 +45,17 @@ pub struct CoreSetupStatus {
 fn core_setup_statuses(cores_dir: &Path) -> Vec<CoreSetupStatus> {
     system_catalog::CORES
         .iter()
+        .filter(|core| {
+            !cfg!(mobile)
+                || core
+                    .systems
+                    .iter()
+                    .any(|id| crate::mobile_platform_catalog::mobile_core_id(id) == Some(core.id))
+        })
         .map(|core| CoreSetupStatus {
             id: core.id,
             display_name: core.display_name,
-            installed: core_manager::installed_core(cores_dir, core.id).is_some(),
+            installed: cfg!(mobile) || core_manager::installed_core(cores_dir, core.id).is_some(),
             systems: core.systems,
         })
         .collect()
@@ -59,8 +67,16 @@ pub fn get_setup_state(state: State<'_, AppState>) -> CommandResult<SetupState> 
     Ok(SetupState {
         has_folders,
         android: cfg!(target_os = "android"),
+        ios: cfg!(target_os = "ios"),
         cores: core_setup_statuses(&state.paths.cores_dir),
-        #[cfg(mobile)]
+        #[cfg(target_os = "ios")]
+        dat_missing: state.catalogs.dat_missing_for(
+            &system_catalog::IOS_SYSTEMS
+                .iter()
+                .map(|system| system.id)
+                .collect::<Vec<_>>(),
+        ),
+        #[cfg(target_os = "android")]
         dat_missing: state.catalogs.dat_missing_for(&[
             system_catalog::NES.id,
             system_catalog::SNES.id,
@@ -88,7 +104,7 @@ pub fn add_library_folder(
     state: State<'_, AppState>,
     path: String,
 ) -> CommandResult<LibraryFolder> {
-    if !(cfg!(target_os = "android") && path.starts_with("content://"))
+    if !(cfg!(mobile) && crate::mobile_rom_uri::is_document_uri(&path))
         && !Path::new(&path).is_dir()
     {
         return Err(CommandError::invalid(format!("Folder not found: {path}")));
@@ -102,7 +118,11 @@ pub fn add_library_folder(
 
 /// Removes a folder: its games are hidden, play history is kept for a re-add.
 #[tauri::command]
-pub fn remove_library_folder(state: State<'_, AppState>, id: i64) -> CommandResult<bool> {
+pub fn remove_library_folder(
+    _app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    id: i64,
+) -> CommandResult<bool> {
     // The scan holds a snapshot of the folder list; removing one under it would make
     // its writes fail. Held for the removal so no scan starts in between.
     let scan = lock(&state.scan_cancel);
@@ -112,7 +132,16 @@ pub fn remove_library_folder(state: State<'_, AppState>, id: i64) -> CommandResu
             "Wait for the scan to finish (or cancel it) before removing a folder.",
         ));
     }
-    Ok(storage_db::remove_library_folder(&mut state.db(), id)?)
+    #[cfg(target_os = "ios")]
+    let folder = storage_db::list_library_folders(&state.db())?
+        .into_iter()
+        .find(|folder| folder.id == id);
+    let removed = storage_db::remove_library_folder(&mut state.db(), id)?;
+    #[cfg(target_os = "ios")]
+    if let Some(folder) = folder.filter(|_| removed) {
+        crate::ios_rom_tree::forget(_app, folder.path);
+    }
+    Ok(removed)
 }
 
 /// Library list; cover/hero paths are absolute (ready for `convertFileSrc`).

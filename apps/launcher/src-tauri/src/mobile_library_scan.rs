@@ -1,4 +1,4 @@
-//! Android SAF adapter for the library scanner.
+//! Mobile document adapter for the library scanner.
 use crate::{
     app_state::{unix_now, AppState},
     mobile_library_scan_core::{self, Document, DocumentProvider},
@@ -44,7 +44,7 @@ impl DocumentProvider for Provider<'_> {
 pub fn scan(app: &AppHandle, state: &AppState, cancel: &AtomicBool) -> Result<(), String> {
     let plugin = app
         .try_state::<PluginHandle<tauri::Wry>>()
-        .ok_or("Not available on iOS yet")?;
+        .ok_or("Folder provider unavailable")?;
     let folders = storage_db::list_library_folders(&state.db()).map_err(|e| e.to_string())?;
     let outcome = mobile_library_scan_core::scan(
         &Provider(&plugin),

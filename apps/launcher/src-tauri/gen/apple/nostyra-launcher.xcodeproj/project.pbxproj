@@ -8,9 +8,11 @@
 
 /* Begin PBXBuildFile section */
 		038DD9F8E22335BB45A62ECD /* mesen_libretro.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 5FF4413ACC7B7710E31FBA6B /* mesen_libretro.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		0806CB07B8B1622F727057F2 /* RomDocumentListing.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91F68F44CF5747A9E7EBEE0 /* RomDocumentListing.swift */; };
 		11EC6226D9C2828D93B9DEAB /* snes9x_libretro.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 312F4F339665DEC1542ED13C /* snes9x_libretro.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		1323C31342DC8FD8DD340A94 /* handy_libretro.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 42FD21E45359AC7736D952A4 /* handy_libretro.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		1B69C5D6BE81007D13E3E0BC /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D23B0FDCB94F7D70DA4C486B /* CoreGraphics.framework */; };
+		2C3A652D389DB7EFD014B4F0 /* RomBookmarkStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220A7E52ECD59DDCCA23571A /* RomBookmarkStore.swift */; };
 		36D17A0232910403E23B136F /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E2460E20F6AB913F42190B41 /* QuartzCore.framework */; };
 		373944C34F9405528F97FBAC /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 8F654E1B1DAACA98DA1E1DA7 /* Assets.xcassets */; };
 		39A45254C3500B2EE45D7870 /* prosystem_libretro.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 67B5D92FA91DAC8B7B7184C7 /* prosystem_libretro.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
@@ -21,6 +23,7 @@
 		5D8B5E2AAC0B8F51DC9F7FB6 /* genesis_plus_gx_libretro.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 32576EEBC602F2C99B3D9478 /* genesis_plus_gx_libretro.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		5F38F46ABD0537531C006D47 /* main.mm in Sources */ = {isa = PBXBuildFile; fileRef = D3C59DD8069BDCB682072C4F /* main.mm */; };
 		755E4F09E08BA421985FCE5D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 8858618FF3DA675326D8D2FE /* LaunchScreen.storyboard */; };
+		829EADA21C33035E09B55BF8 /* RomFileStaging.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7819462DE3267DAD7EEDF11E /* RomFileStaging.swift */; };
 		86511953226561824D4CCEAD /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1611CC34507BA02242135F9C /* MetalKit.framework */; };
 		8656275E79091811D1B5A0E9 /* SpikePaths.swift in Sources */ = {isa = PBXBuildFile; fileRef = E224AADD1A066458A770B619 /* SpikePaths.swift */; };
 		9D36367673098E3E99C8B59D /* libapp.a in Frameworks */ = {isa = PBXBuildFile; fileRef = E7EEC8E5FDAF58238FCD36B5 /* libapp.a */; };
@@ -28,10 +31,12 @@
 		A4BF6ABE9B4EFF2D7E906792 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 17778216C7163CDFA586B68B /* Metal.framework */; };
 		AD97A81851663578CA9D6327 /* stella_libretro.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = C9C75281C07B38A0D0BB1FB4 /* stella_libretro.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		B0252F55C8AB344CB8D40390 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 8E8D46A81A8DF4A69EBE1647 /* Security.framework */; };
+		B041FFB194D60737D0EED98C /* RomDocumentListingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C343656EF7CB2F495B985D4 /* RomDocumentListingTests.swift */; };
 		B7D73C66A4A5B39EAFCB8EB4 /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6D286F4B0F8BB877BBF26A6C /* AVFoundation.framework */; };
 		C0B1618D66AA387CBAD9C5BB /* HarnessSmokeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 220749FBF346029EF08ED0A6 /* HarnessSmokeTests.swift */; };
 		C9F2F4D46AB9D2B5499F7200 /* CoreImage.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 753977DB811E17FF43EC8045 /* CoreImage.framework */; };
 		E263FE28F11829E8FAA702E2 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C0534DA48004B235524914B8 /* UIKit.framework */; };
+		FB54B738B1356C080B217FDF /* RomBookmarkStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 159E60821832DD2F6BCDBC51 /* RomBookmarkStoreTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -71,6 +76,7 @@
 		0B57640FE97BCE74B89C491F /* mobile_save_owner_tests.rs */ = {isa = PBXFileReference; path = mobile_save_owner_tests.rs; sourceTree = "<group>"; };
 		0D3B4EE327D587CA4E59370D /* cloud_close_wait.rs */ = {isa = PBXFileReference; path = cloud_close_wait.rs; sourceTree = "<group>"; };
 		0E057F434C9D72784B7C7D11 /* bindings.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = bindings.h; sourceTree = "<group>"; };
+		102DE103614C34034E40FB83 /* mobile_rom_uri.rs */ = {isa = PBXFileReference; path = mobile_rom_uri.rs; sourceTree = "<group>"; };
 		10C3217C65FC431CE63AF2EA /* system_catalog_commands.rs */ = {isa = PBXFileReference; path = system_catalog_commands.rs; sourceTree = "<group>"; };
 		1278B48701AC3A8E2D1C05B0 /* cloud_sync_jobs.rs */ = {isa = PBXFileReference; path = cloud_sync_jobs.rs; sourceTree = "<group>"; };
 		1288BDFA5C7F00F355B023E7 /* cloud_game_sync.rs */ = {isa = PBXFileReference; path = cloud_game_sync.rs; sourceTree = "<group>"; };
@@ -78,6 +84,7 @@
 		139EADB526F34DF7746C0653 /* android_sync_tree.rs */ = {isa = PBXFileReference; path = android_sync_tree.rs; sourceTree = "<group>"; };
 		1448EAA1EFE00B4ADA929E88 /* cloud_commands.rs */ = {isa = PBXFileReference; path = cloud_commands.rs; sourceTree = "<group>"; };
 		14F20D10CFB450126F6704A4 /* android_rom_tree.rs */ = {isa = PBXFileReference; path = android_rom_tree.rs; sourceTree = "<group>"; };
+		159E60821832DD2F6BCDBC51 /* RomBookmarkStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RomBookmarkStoreTests.swift; sourceTree = "<group>"; };
 		1611CC34507BA02242135F9C /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
 		16916B336AF5EF2ABEA18963 /* save_state_commands_tests.rs */ = {isa = PBXFileReference; path = save_state_commands_tests.rs; sourceTree = "<group>"; };
 		17778216C7163CDFA586B68B /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
@@ -88,6 +95,7 @@
 		1A7CD4AC78CA87FB1259EFEF /* mobile_ra_credentials.rs */ = {isa = PBXFileReference; path = mobile_ra_credentials.rs; sourceTree = "<group>"; };
 		1AD3DF74360DBD1D35FBE469 /* update_release_rules.rs */ = {isa = PBXFileReference; path = update_release_rules.rs; sourceTree = "<group>"; };
 		1AE4DD11BB24DEB265F48138 /* netplay_room_flow.rs */ = {isa = PBXFileReference; path = netplay_room_flow.rs; sourceTree = "<group>"; };
+		1C343656EF7CB2F495B985D4 /* RomDocumentListingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RomDocumentListingTests.swift; sourceTree = "<group>"; };
 		1C36D0BC9952FF6ACE0BFBAF /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = assets; sourceTree = SOURCE_ROOT; };
 		1C46F498051808B920FE1885 /* mobile_save_checkpoint.rs */ = {isa = PBXFileReference; path = mobile_save_checkpoint.rs; sourceTree = "<group>"; };
 		1EFC15F89B854D28205C6C0A /* legacy_game_files_migration_tests.rs */ = {isa = PBXFileReference; path = legacy_game_files_migration_tests.rs; sourceTree = "<group>"; };
@@ -95,6 +103,7 @@
 		211894E4AB7795CA0A3D6C04 /* update_check_settings.rs */ = {isa = PBXFileReference; path = update_check_settings.rs; sourceTree = "<group>"; };
 		21C60875979FC023347B75B4 /* state.rs */ = {isa = PBXFileReference; path = state.rs; sourceTree = "<group>"; };
 		220749FBF346029EF08ED0A6 /* HarnessSmokeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HarnessSmokeTests.swift; sourceTree = "<group>"; };
+		220A7E52ECD59DDCCA23571A /* RomBookmarkStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RomBookmarkStore.swift; sourceTree = "<group>"; };
 		234E68170C31BFBC0CA22724 /* mobile_core_library_id.rs */ = {isa = PBXFileReference; path = mobile_core_library_id.rs; sourceTree = "<group>"; };
 		25AE3E99E2EBCAD6FF5E0824 /* achievements_game_view.rs */ = {isa = PBXFileReference; path = achievements_game_view.rs; sourceTree = "<group>"; };
 		27DD81A9573AEE65E0C987AA /* rewind.rs */ = {isa = PBXFileReference; path = rewind.rs; sourceTree = "<group>"; };
@@ -138,6 +147,7 @@
 		51DB97F70473276EDA91EBAC /* cloud_game_result.rs */ = {isa = PBXFileReference; path = cloud_game_result.rs; sourceTree = "<group>"; };
 		53816881F81150B37A83E18B /* rewind.rs */ = {isa = PBXFileReference; path = rewind.rs; sourceTree = "<group>"; };
 		56A730F01998881DEC922D5B /* app_events.rs */ = {isa = PBXFileReference; path = app_events.rs; sourceTree = "<group>"; };
+		56E2E973BEEF06F1118C7A85 /* ios_rom_tree.rs */ = {isa = PBXFileReference; path = ios_rom_tree.rs; sourceTree = "<group>"; };
 		581B82F185117518B2A2132A /* cloud_test_harness.rs */ = {isa = PBXFileReference; path = cloud_test_harness.rs; sourceTree = "<group>"; };
 		588AA8F5487ADCB282DC501F /* data_folder_move.rs */ = {isa = PBXFileReference; path = data_folder_move.rs; sourceTree = "<group>"; };
 		5A2AEAA43FE9845DE8331D5C /* ps2_bios_import.rs */ = {isa = PBXFileReference; path = ps2_bios_import.rs; sourceTree = "<group>"; };
@@ -165,6 +175,7 @@
 		6F51762B60A987CBBD25BEFB /* artwork_commands.rs */ = {isa = PBXFileReference; path = artwork_commands.rs; sourceTree = "<group>"; };
 		751A1F942671C4600416E2D4 /* android_game_session_jni.rs */ = {isa = PBXFileReference; path = android_game_session_jni.rs; sourceTree = "<group>"; };
 		753977DB811E17FF43EC8045 /* CoreImage.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreImage.framework; path = System/Library/Frameworks/CoreImage.framework; sourceTree = SDKROOT; };
+		7819462DE3267DAD7EEDF11E /* RomFileStaging.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RomFileStaging.swift; sourceTree = "<group>"; };
 		782C33317AF7DB6D6554799C /* core_resolution.rs */ = {isa = PBXFileReference; path = core_resolution.rs; sourceTree = "<group>"; };
 		79051D35471FFDDAC98476D6 /* netplay_eligibility_view.rs */ = {isa = PBXFileReference; path = netplay_eligibility_view.rs; sourceTree = "<group>"; };
 		79662D2143170C7AE79CC9D2 /* bug_report_zip.rs */ = {isa = PBXFileReference; path = bug_report_zip.rs; sourceTree = "<group>"; };
@@ -210,6 +221,7 @@
 		A1BC1F6F6CABA455AF97C1C0 /* bios_commands_tests.rs */ = {isa = PBXFileReference; path = bios_commands_tests.rs; sourceTree = "<group>"; };
 		A3AA17C5F1DBC98EF987EBE2 /* memory_card_commands.rs */ = {isa = PBXFileReference; path = memory_card_commands.rs; sourceTree = "<group>"; };
 		A77675593B9297232BAFC046 /* mobile_save_owner.rs */ = {isa = PBXFileReference; path = mobile_save_owner.rs; sourceTree = "<group>"; };
+		A91F68F44CF5747A9E7EBEE0 /* RomDocumentListing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RomDocumentListing.swift; sourceTree = "<group>"; };
 		AB4DE00D0C766F0C86DB104A /* data_folder_commands.rs */ = {isa = PBXFileReference; path = data_folder_commands.rs; sourceTree = "<group>"; };
 		AE7ECBEA9790EFD92493A1AC /* cloud_google_drive_account_tests.rs */ = {isa = PBXFileReference; path = cloud_google_drive_account_tests.rs; sourceTree = "<group>"; };
 		B04DB9C3B9DEAFF526DEC378 /* bug_report_system_info.rs */ = {isa = PBXFileReference; path = bug_report_system_info.rs; sourceTree = "<group>"; };
@@ -376,6 +388,8 @@
 			children = (
 				C2FD054D37FD75534DF4F685 /* BundledCoreTests.swift */,
 				220749FBF346029EF08ED0A6 /* HarnessSmokeTests.swift */,
+				159E60821832DD2F6BCDBC51 /* RomBookmarkStoreTests.swift */,
+				1C343656EF7CB2F495B985D4 /* RomDocumentListingTests.swift */,
 			);
 			name = NostyraPluginTests;
 			path = "../../../../../crates/ios-native-bridge/ios/Tests/NostyraPluginTests";
@@ -432,6 +446,7 @@
 				88032E875E7088EC170E61E4 /* ios_ffi_header_parity_tests.rs */,
 				8E740EC49C673E974E759D5B /* ios_game_session_ffi.rs */,
 				368C3A8E1BB8EE3B4BA9070A /* ios_licence_texts.rs */,
+				56E2E973BEEF06F1118C7A85 /* ios_rom_tree.rs */,
 				1EFC15F89B854D28205C6C0A /* legacy_game_files_migration_tests.rs */,
 				33B565BCD13C6F6EC601FDE4 /* legacy_game_files_migration.rs */,
 				2B69AA003B9386A03189C712 /* lib.rs */,
@@ -454,6 +469,7 @@
 				1A7CD4AC78CA87FB1259EFEF /* mobile_ra_credentials.rs */,
 				2AA7F6C3BA4C3337951E7DEF /* mobile_ra_replay.rs */,
 				39778F1CC64DC34CC6D8E1CE /* mobile_rom_files.rs */,
+				102DE103614C34034E40FB83 /* mobile_rom_uri.rs */,
 				1C46F498051808B920FE1885 /* mobile_save_checkpoint.rs */,
 				0B57640FE97BCE74B89C491F /* mobile_save_owner_tests.rs */,
 				A77675593B9297232BAFC046 /* mobile_save_owner.rs */,
@@ -517,6 +533,9 @@
 		C4BB7C5EB4C3D38E9B6186B9 /* NostyraPlugin */ = {
 			isa = PBXGroup;
 			children = (
+				220A7E52ECD59DDCCA23571A /* RomBookmarkStore.swift */,
+				A91F68F44CF5747A9E7EBEE0 /* RomDocumentListing.swift */,
+				7819462DE3267DAD7EEDF11E /* RomFileStaging.swift */,
 				E224AADD1A066458A770B619 /* SpikePaths.swift */,
 			);
 			name = NostyraPlugin;
@@ -630,14 +649,14 @@
 			path = commands;
 			sourceTree = "<group>";
 		};
-		"TEMP_4563F33B-8CF0-4F5B-8110-70E94834D482" /* arm64 */ = {
+		"TEMP_0D7F5FEA-79DC-4098-A6D8-C6C02F99016D" /* arm64 */ = {
 			isa = PBXGroup;
 			children = (
 			);
 			path = arm64;
 			sourceTree = "<group>";
 		};
-		"TEMP_569027F2-2826-491F-A5F4-927228A2E2D1" /* x86_64 */ = {
+		"TEMP_ED1C31D9-0DFF-418F-960A-E54C48F08F9D" /* x86_64 */ = {
 			isa = PBXGroup;
 			children = (
 			);
@@ -807,6 +826,11 @@
 			files = (
 				9D8E2F5212DEB12746DA0AC4 /* BundledCoreTests.swift in Sources */,
 				C0B1618D66AA387CBAD9C5BB /* HarnessSmokeTests.swift in Sources */,
+				2C3A652D389DB7EFD014B4F0 /* RomBookmarkStore.swift in Sources */,
+				FB54B738B1356C080B217FDF /* RomBookmarkStoreTests.swift in Sources */,
+				0806CB07B8B1622F727057F2 /* RomDocumentListing.swift in Sources */,
+				B041FFB194D60737D0EED98C /* RomDocumentListingTests.swift in Sources */,
+				829EADA21C33035E09B55BF8 /* RomFileStaging.swift in Sources */,
 				8656275E79091811D1B5A0E9 /* SpikePaths.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -878,7 +902,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "nostyra-launcher_iOS/nostyra-launcher_iOS.entitlements";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				DEVELOPMENT_TEAM = "LVJ9374KGW";
+				DEVELOPMENT_TEAM = "$(APPLE_DEVELOPMENT_TEAM)";
 				ENABLE_BITCODE = NO;
 				ENABLE_DEBUG_DYLIB = NO;
 				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
@@ -895,7 +919,7 @@
 				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
 				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
 				PRODUCT_BUNDLE_IDENTIFIER = com.nostyra.launcher;
-				PRODUCT_NAME = "Nostyra";
+				PRODUCT_NAME = Nostyra;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				VALID_ARCHS = arm64;
@@ -975,7 +999,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "nostyra-launcher_iOS/nostyra-launcher_iOS.entitlements";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				DEVELOPMENT_TEAM = "LVJ9374KGW";
+				DEVELOPMENT_TEAM = "$(APPLE_DEVELOPMENT_TEAM)";
 				ENABLE_BITCODE = NO;
 				ENABLE_DEBUG_DYLIB = NO;
 				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
@@ -993,7 +1017,7 @@
 				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
 				OTHER_LDFLAGS = "$(inherited) -Wl,-u,_nostyra_game_open";
 				PRODUCT_BUNDLE_IDENTIFIER = com.nostyra.launcher;
-				PRODUCT_NAME = "Nostyra";
+				PRODUCT_NAME = Nostyra;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				VALID_ARCHS = arm64;

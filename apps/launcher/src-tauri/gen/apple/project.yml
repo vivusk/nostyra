@@ -161,6 +161,9 @@ targets:
     sources:
       - path: ../../../../../crates/ios-native-bridge/ios/Tests/NostyraPluginTests
       - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/SpikePaths.swift
+      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/RomBookmarkStore.swift
+      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/RomDocumentListing.swift
+      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/RomFileStaging.swift
     dependencies:
       - target: nostyra-launcher_iOS
     settings:

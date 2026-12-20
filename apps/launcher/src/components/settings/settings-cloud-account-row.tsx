@@ -1,3 +1,4 @@
+import { isMobile } from "../../lib/platform-flags";
 import { useAccountSwitch } from "../../hooks/use-account-switch";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -26,7 +27,7 @@ function resultText(result: string | null): string | null {
 }
 
 /** Signed in: account, last sync + result, Sync now (pass progress), the toggles,
- *  Sign out (confirm: saves stay in the cloud and on this PC). */
+ *  Sign out (confirm: saves stay in the cloud and on this device). */
 export function SettingsCloudAccountRow({ status }: { status: CloudStatus }) {
   const { data: setup } = useSetupState();
   const queryClient = useQueryClient();
@@ -38,8 +39,8 @@ export function SettingsCloudAccountRow({ status }: { status: CloudStatus }) {
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const syncing = status.syncing || syncNow.isPending || progress !== null;
   const folder = status.provider === "local_folder";
-  const androidFolder = folder && setup?.android;
-  const account = folder && setup && !setup.android
+  const mobileFolder = folder && isMobile(setup);
+  const account = folder && setup && !isMobile(setup)
     ? status.localFolder
     : status.accountLabel ?? CLOUD_PROVIDER_NAMES[status.provider];
   const result = resultText(status.lastResult);
@@ -54,12 +55,12 @@ export function SettingsCloudAccountRow({ status }: { status: CloudStatus }) {
           <strong>{account}</strong>
         </span>
         <SettingsButton size="sm" onClick={() => setConfirmSignOut(true)} disabled={!setup || signOut.isPending || turnOff.pending}>
-          {androidFolder ? "Turn off" : "Sign out"}
+          {mobileFolder ? "Turn off" : "Sign out"}
         </SettingsButton>
       </div>
-      {setup && (setup.android || status.provider === "google_drive") && (
+      {setup && (isMobile(setup) || status.provider === "google_drive") && (
         <p className="m-0 text-sm text-text-soft">
-          {setup.android
+          {isMobile(setup)
             ? "Nostyra also syncs slots 0–9 for SNES, Mega Drive, Master System, Game Gear and SG-1000 automatically."
             : "Google Drive sync covers saves for all desktop systems."}
         </p>
@@ -87,7 +88,7 @@ export function SettingsCloudAccountRow({ status }: { status: CloudStatus }) {
       )}
       {status.pendingUnits > 0 && <p className="m-0 text-xs text-muted">{status.pendingUnits} saves wait to upload.</p>}
       <div className="flex flex-col gap-2">
-        {TOGGLES.filter(({ field }) => !setup?.android || field !== "syncStates").map(({ key, field, label, help }) => (
+        {TOGGLES.filter(({ field }) => !isMobile(setup) || field !== "syncStates").map(({ key, field, label, help }) => (
           <SettingsToggle
             key={key}
             label={label}
@@ -100,14 +101,14 @@ export function SettingsCloudAccountRow({ status }: { status: CloudStatus }) {
       </div>
       {confirmSignOut && (
         <ConfirmDialog
-          title={androidFolder ? "Stop syncing with this folder?" : `Sign out of ${CLOUD_PROVIDER_NAMES[status.provider]}?`}
-          confirmLabel={androidFolder ? "Turn off" : "Sign out"}
-          onConfirm={() => setup?.android ? turnOff.run(() => signOut.mutateAsync()) : signOut.mutate()}
+          title={mobileFolder ? "Stop syncing with this folder?" : `Sign out of ${CLOUD_PROVIDER_NAMES[status.provider]}?`}
+          confirmLabel={mobileFolder ? "Turn off" : "Sign out"}
+          onConfirm={() => isMobile(setup) ? turnOff.run(() => signOut.mutateAsync()) : signOut.mutate()}
           onClose={() => setConfirmSignOut(false)}
         >
-          {androidFolder
+          {mobileFolder
             ? "Saves stay on this device and in the folder."
-            : "Saves stay in your cloud and on this PC. Cloud saves stop syncing until you sign in again."}
+            : "Saves stay in your cloud and on this device. Cloud saves stop syncing until you sign in again."}
         </ConfirmDialog>
       )}
     </div>

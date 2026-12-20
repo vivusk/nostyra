@@ -1,3 +1,4 @@
+import { isMobile } from "../../lib/platform-flags";
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "../../api/query-keys";
@@ -54,8 +55,8 @@ export function SaveStatesTab({ game }: { game: GameDetail }) {
 
   const running = session?.gameId === game.id;
   // Same rules as the hero Play button.
-  const android = useSetupState().data?.android;
-  const loadDisabledReason = android ? "Load this state from the in-game menu"
+  const mobile = isMobile(useSetupState().data);
+  const loadDisabledReason = mobile ? "Load this state from the in-game menu"
     : game.missing
     ? "The ROM file is missing"
     : running ? "The game is running"
@@ -75,7 +76,7 @@ export function SaveStatesTab({ game }: { game: GameDetail }) {
       </div>
       {states.length === 0 ? (
         <p className="m-0 max-w-[720px] rounded-[14px] border border-dashed border-[#33333D] bg-surface p-7 leading-relaxed text-text-soft phone:p-f21">
-          {android
+          {mobile
             ? "No shared save states yet. Systems that share states with desktop list them here; other systems keep them in the in-game menu."
             : "No save states yet. Press F1 in-game or use the pause menu (Esc)."}
         </p>
@@ -93,7 +94,7 @@ export function SaveStatesTab({ game }: { game: GameDetail }) {
           ))}
         </div>
       )}
-      {capabilities.memoryCards && <MemoryCardsPanel gameId={game.id} running={running} missing={game.missing} />}
+      {!mobile && capabilities.memoryCards && <MemoryCardsPanel gameId={game.id} running={running} missing={game.missing} />}
       {confirmSlot !== null && (
         <ConfirmDialog
           title={`Delete ${saveSlotLabel(confirmSlot).toLowerCase()}?`}

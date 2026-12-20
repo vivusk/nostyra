@@ -1,4 +1,5 @@
 {
+  "app": { "windows": [{ "label": "main", "title": "Nostyra", "backgroundColor": "#0F0F12" }] },
   "build": {
     "beforeDevCommand": "bash ../../scripts/unpack-ios-cores.sh && npm run dev",
     "beforeBuildCommand": "bash ../../scripts/unpack-ios-cores.sh && npm run build"

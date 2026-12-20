@@ -1,4 +1,6 @@
-import { invoke, open } from "../backend";
+import { isMobile } from "../lib/platform-flags";
+import { pickMobileRomTree } from "../api/tauri-commands-folders";
+import { open } from "../backend";
 import { errorMessage } from "../api/tauri-commands";
 import { useSetupState } from "../hooks/use-library-queries";
 import { useAddLibraryFolder } from "../hooks/use-library-queries";
@@ -12,8 +14,8 @@ export function AddFolderButton({ label = "Add ROM folder" }: { label?: string }
   const { showError } = useErrorToast();
   const pick = async () => {
     try {
-      const path = setup?.android
-        ? await invoke<string | null>("pick_android_rom_tree")
+      const path = isMobile(setup)
+        ? await pickMobileRomTree()
         : await open({ directory: true, multiple: false, title: "Choose a ROM folder" });
       if (typeof path === "string") addFolder.mutate(path);
     } catch (error) {

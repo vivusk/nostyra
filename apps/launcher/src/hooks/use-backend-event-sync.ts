@@ -1,5 +1,6 @@
 // Subscribes once (in AppShell) to every backend event and folds it into the
 // TanStack Query cache, so components only read queries.
+import { scanErrorLabels } from "../lib/rom-folder-label";
 import { useEffect } from "react";
 import { capabilities, listen, type Unlisten } from "../backend";
 import { useQueryClient } from "@tanstack/react-query";
@@ -118,7 +119,7 @@ export function useBackendEventSync() {
       listen<ScanFinishedEvent>(EVENTS.scanFinished, (e) => {
         queryClient.setQueryData(queryKeys.scanProgress, null);
         refreshLibrary();
-        if (e.payload.error) showError("Library scan failed", e.payload.error);
+        if (e.payload.error) showError("Library scan failed", scanErrorLabels(e.payload.error));
         const notAdded = e.payload.failedFiles;
         queryClient.setQueryData(queryKeys.scanProblems, e.payload.failures);
         if (notAdded > 0) {

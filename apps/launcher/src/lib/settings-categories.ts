@@ -34,19 +34,19 @@ export interface SettingsCategory {
 }
 
 /** Categories in order, sections filtered by capability, empty categories dropped. */
-export function settingsCategories(caps: SettingsCapabilities, android = false): SettingsCategory[] {
-  // Android shares the Tauri backend, but uses bundled cores and its own game activity.
-  // The BIOS importer also needs filesystem paths, while Android's picker returns content URIs.
+export function settingsCategories(caps: SettingsCapabilities, mobile = false): SettingsCategory[] {
+  // Mobile shares the Tauri backend, but uses bundled cores and its own game activity.
+  // The BIOS importer also needs filesystem paths, while mobile pickers return document URIs.
   const all: { id: SettingsCategoryId; label: string; sections: [SettingsSectionId, boolean][] }[] = [
     { id: "library", label: "Library", sections: [["rom-folders", true], ["artwork", true]] },
-    { id: "emulation", label: "Emulation", sections: [["cores", !android && caps.coreDownload], ["bios", !android]] },
-    { id: "gameplay", label: "Gameplay", sections: [["gameplay-defaults", !android], ["controls", !android]] },
+    { id: "emulation", label: "Emulation", sections: [["cores", !mobile && caps.coreDownload], ["bios", !mobile]] },
+    { id: "gameplay", label: "Gameplay", sections: [["gameplay-defaults", !mobile], ["controls", !mobile]] },
     {
       id: "online",
       label: "Online",
-      sections: [["achievements", caps.achievements], ["cloud-saves", caps.cloudSaves], ["netplay", !android && caps.netplay]],
+      sections: [["achievements", caps.achievements], ["cloud-saves", caps.cloudSaves], ["netplay", !mobile && caps.netplay]],
     },
-    { id: "app", label: "App", sections: [["data-folder", !android], ["updates", !android && caps.updateCheck], ["about", true]] },
+    { id: "app", label: "App", sections: [["data-folder", !mobile], ["updates", !mobile && caps.updateCheck], ["about", true]] },
   ];
   return all
     .map(({ id, label, sections }) => ({ id, label, sections: sections.filter(([, on]) => on).map(([s]) => s) }))

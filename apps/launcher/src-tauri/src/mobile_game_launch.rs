@@ -1,4 +1,4 @@
-//! Android Play entry point. The selected SAF ROM is staged and reidentified.
+//! Mobile Play entry point. The selected ROM is staged and reidentified.
 use crate::{
     app_events::{emit, SessionEndedPayload, SessionPayload, SESSION_ENDED, SESSION_STARTED},
     app_state::{lock, ActiveSession, AppState},
@@ -49,7 +49,7 @@ pub fn start(app: &AppHandle, game_id: i64, resume: bool) -> CommandResult<()> {
         .ok_or_else(|| CommandError::invalid("Unknown system"))?;
     let Some(core) = crate::mobile_platform_catalog::mobile_core_id(system.id) else {
         return Err(CommandError::invalid(
-            "This system is unavailable on Android.",
+            "This system is unavailable on this device.",
         ));
     };
     let target = GameDataTarget::from_game(&game);
@@ -61,7 +61,7 @@ pub fn start(app: &AppHandle, game_id: i64, resume: bool) -> CommandResult<()> {
     clear_units_for_play(&state.cloud, &keys);
     let plugin = app
         .try_state::<PluginHandle<tauri::Wry>>()
-        .ok_or_else(|| CommandError::invalid("Not available on iOS yet"))?;
+        .ok_or_else(|| CommandError::invalid("Folder provider unavailable"))?;
     let siblings = mobile_rom_files::list_siblings(plugin.inner(), &game.rom_path);
     let disc = system.media == system_catalog::Media::Disc;
     if disc && siblings.is_err() {

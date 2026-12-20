@@ -1,3 +1,4 @@
+import { isMobile } from "../../lib/platform-flags";
 import { useState } from "react";
 import { LocalFolderPicker } from "./settings-cloud-local-folder-picker";
 import { errorMessage } from "../../api/tauri-commands";
@@ -46,7 +47,7 @@ export function SettingsCloudProviderPicker({ status }: { status: CloudStatus })
           ))}
         </select>
       </SettingRow>
-      {locked && <p className="m-0 text-xs text-muted">{setup?.android && selected === "local_folder" ? "Turn off sync to choose another provider." : "Sign out to choose another provider."}</p>}
+      {locked && <p className="m-0 text-xs text-muted">{isMobile(setup) && selected === "local_folder" ? "Turn off sync to choose another provider." : "Sign out to choose another provider."}</p>}
       {showSetup && selected === "local_folder" && <LocalFolderPicker current={status.localFolder} />}
       {showSetup && selected !== "off" && selected !== "local_folder" && <SignInButton provider={selected} />}
       {!locked && selected === "off" && status.provider !== "off" && <TurnOffButton status={status} />}
@@ -70,12 +71,12 @@ function TurnOffButton({ status }: { status: CloudStatus }) {
         <ConfirmDialog
           title={`Stop syncing with ${CLOUD_PROVIDER_NAMES[status.provider]}?`}
           confirmLabel="Turn off"
-          onConfirm={() => setup?.android ? turnOff.run(() => signOut.mutateAsync()) : signOut.mutate()}
+          onConfirm={() => isMobile(setup) ? turnOff.run(() => signOut.mutateAsync()) : signOut.mutate()}
           onClose={() => setConfirm(false)}
         >
-          {setup?.android
+          {isMobile(setup)
             ? "Saves stay on this device and in your sync destination."
-            : "Saves stay in your cloud and on this PC. Cloud saves stop syncing until you sign in again."}
+            : "Saves stay in your cloud and on this device. Cloud saves stop syncing until you sign in again."}
         </ConfirmDialog>
       )}
     </>
@@ -91,8 +92,8 @@ export function SignInButton({ provider, label = "Sign in" }: { provider: CloudP
     return (
       <div role="status" className="flex flex-wrap items-center gap-3 text-sm text-text-soft">
         <span aria-hidden="true" className="size-4 animate-spin rounded-full border-2 border-accent border-t-transparent" />
-        {setup?.android ? "Finish signing in with Google" : "Finish signing in in your browser"}
-        {!setup?.android && <SettingsButton onClick={() => void cloudCommands.cancelSignIn()} className="w-fit">
+        {isMobile(setup) ? "Finish signing in with Google" : "Finish signing in in your browser"}
+        {!isMobile(setup) && <SettingsButton onClick={() => void cloudCommands.cancelSignIn()} className="w-fit">
           Cancel
         </SettingsButton>}
       </div>
@@ -101,7 +102,7 @@ export function SignInButton({ provider, label = "Sign in" }: { provider: CloudP
   return (
     <div className="flex flex-col gap-2">
       <SettingsButton variant="primary" disabled={!setup || accountSwitch.pending}
-        onClick={() => setup?.android ? accountSwitch.run(() => signIn.mutateAsync(provider)) : signIn.mutate(provider)} className="w-fit phone:w-full">
+        onClick={() => isMobile(setup) ? accountSwitch.run(() => signIn.mutateAsync(provider)) : signIn.mutate(provider)} className="w-fit phone:w-full">
         {label} with {CLOUD_PROVIDER_NAMES[provider]}
       </SettingsButton>
       {signIn.isError && !accountSwitch.dialog && (

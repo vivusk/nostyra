@@ -46,6 +46,8 @@ mod gamepad_capture_filter;
 mod gamepad_capture_state;
 #[cfg(not(target_os = "ios"))]
 mod gamepad_capture_thread;
+#[cfg(target_os = "ios")]
+mod ios_rom_tree;
 mod legacy_game_files_migration;
 mod log_secret_scrub;
 mod metadata_self_heal;
@@ -78,6 +80,7 @@ mod mobile_ra_credentials;
 mod mobile_ra_replay;
 #[cfg(mobile)]
 mod mobile_rom_files;
+mod mobile_rom_uri;
 #[cfg(any(mobile, test))]
 mod mobile_save_checkpoint;
 #[cfg(any(mobile, test))]
@@ -149,7 +152,7 @@ pub fn run() -> anyhow::Result<()> {
 
     let builder = tauri::Builder::default();
     #[cfg(target_os = "ios")]
-    let builder = builder.plugin(ios_native_bridge::init());
+    let builder = builder.plugin(ios_rom_tree::init());
     #[cfg(target_os = "android")]
     let builder = builder
         .plugin(android_rom_tree::init())

@@ -1,3 +1,4 @@
+import { isMobile } from "../../lib/platform-flags";
 import { AddFolderButton } from "../add-folder-button";
 import { LastScanProblemsLink } from "../scan-problems-dialog";
 import { useLibraryFolders, useRemoveLibraryFolder, useScanProgress, useSetupState, useStartScan } from "../../hooks/use-library-queries";
@@ -17,7 +18,7 @@ export function SettingsRomFoldersSection() {
     <>
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
         {folders.map((folder) => {
-          const label = setup?.android ? romFolderLabel(folder.path) : folder.path;
+          const label = isMobile(setup) ? romFolderLabel(folder.path) : folder.path;
           return (
             <li key={folder.id} className="flex items-center gap-3 rounded-control bg-surface-raised px-4 py-2 text-sm phone:settings-inline-action">
               <span className="flex-1 break-all phone:wrap-anywhere phone:break-normal">{label}</span>
@@ -29,7 +30,7 @@ export function SettingsRomFoldersSection() {
         })}
       </ul>
       <p className="m-0 text-xs text-muted">Removing a folder hides its games; play history comes back if you add it again.</p>
-      {!setup?.android && <SettingsZipScan />}
+      {!isMobile(setup) && <SettingsZipScan />}
       <LastScanProblemsLink />
       <div className="flex flex-wrap gap-3 phone:settings-action-pair">
         <AddFolderButton />

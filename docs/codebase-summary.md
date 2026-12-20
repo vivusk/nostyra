@@ -9,7 +9,8 @@
 | `crates/hw-render-gl` | OpenGL backend for cores that render on the GPU: hidden SDL3 GL context, framebuffer, readback |
 | `crates/cloud-sync` | Save manifests, backups, three-way sync, Google Drive and Local folder providers for desktop paths and Android document trees |
 | `apps/launcher/src-tauri/src/mobile_game_session.rs` | Shared Android and iOS session, input, states, save checkpoints and rewind |
-| `crates/ios-native-bridge` | Tauri plugin and SwiftPM C header for the iOS game session |
+| `crates/ios-native-bridge` | Swift plugin for Files, security-scoped ROM bookmarks, coordinated staging and the iOS game session C interface |
+| `apps/launcher/src-tauri/src/mobile_library_scan.rs` | Android and iOS document trees feed the shared scanner through the native plugin, using the platform catalog and bundled DATs |
 | `apps/launcher/src-tauri/src/mobile_local_folder_account.rs` | Verifies folder access and connects the Android SAF bridge to the active save owner |
 | `crates/rewind-ring` | Memory-capped save-state history for rewind on desktop and Android |
 | `crates/audio-output` | SDL3 audio with dynamic rate control |

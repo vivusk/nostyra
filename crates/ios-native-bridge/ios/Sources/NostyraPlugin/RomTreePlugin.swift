@@ -1,0 +1,72 @@
+import Tauri
+import UIKit
+import UniformTypeIdentifiers
+
+private struct DocumentArgs: Decodable {
+    let uri: String
+    let extensions: [String]?
+    let limit: UInt64?
+}
+
+extension NostyraPlugin: UIDocumentPickerDelegate {
+    @objc func chooseTree(_ invoke: Invoke) {
+        DispatchQueue.main.async {
+            guard self.pendingPicker == nil, let parent = self.manager.viewController,
+                  parent.presentedViewController == nil else {
+                invoke.reject("Close the current dialog first.")
+                return
+            }
+            self.pendingPicker = invoke
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)
+            picker.delegate = self
+            parent.present(picker, animated: true)
+        }
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        pendingPicker?.resolve([String: String]())
+        pendingPicker = nil
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        defer { pendingPicker = nil }
+        guard let url = urls.first, let uri = try? folders.save(url) else {
+            pendingPicker?.reject("Cannot save folder access. Try On My iPhone or iCloud Drive.")
+            return
+        }
+        pendingPicker?.resolve(["uri": uri, "label": url.lastPathComponent])
+    }
+
+    private func perform<T: Encodable>(_ invoke: Invoke, _ work: @escaping (DocumentArgs) throws -> T) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            do { invoke.resolve(try work(invoke.parseArgs(DocumentArgs.self))) }
+            catch { invoke.reject((error as? RomFolderError ?? .unavailable).rawValue) }
+        }
+    }
+
+    @objc func listTree(_ invoke: Invoke) {
+        perform(invoke) { try RomDocumentListing.list(self.folders, uri: $0.uri, extensions: $0.extensions ?? []) }
+    }
+
+    @objc func listRomSiblings(_ invoke: Invoke) {
+        perform(invoke) { try RomDocumentListing.list(self.folders, uri: $0.uri, extensions: nil) }
+    }
+
+    @objc func stageFile(_ invoke: Invoke) {
+        perform(invoke) { args in
+            let file = try RomFileStaging.stage(self.folders, uri: args.uri, limit: args.limit ?? 0)
+            return ["path": file.path]
+        }
+    }
+
+    @objc func removeTree(_ invoke: Invoke) {
+        perform(invoke) { args in
+            try self.folders.remove(args.uri)
+            return true
+        }
+    }
+
+    @objc func startGame(_ invoke: Invoke) {
+        invoke.reject("Game screen not implemented yet.")
+    }
+}

@@ -77,6 +77,7 @@ export interface DesktopSetup {
 export interface SetupState {
   hasFolders: boolean;
   android?: boolean;
+  ios?: boolean;
   cores: CoreSetupStatus[];
   datMissing: boolean;
   dataRoot: string;

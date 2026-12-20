@@ -7,6 +7,9 @@ import { DETAIL_TABS, DetailTabs, detailTabPanelId, type DetailTab } from "../co
 import { EditMetadataDialog } from "../components/detail/edit-metadata-dialog";
 import { GameSettingsTab } from "../components/detail/game-settings-tab";
 import { SaveStatesTab } from "../components/detail/save-states-tab";
+import { edition } from "../backend";
+import { useSetupState } from "../hooks/use-library-queries";
+import { gameActions } from "../lib/platform-flags";
 import { useGameDetail } from "../hooks/use-game-detail-queries";
 import { useGameSession } from "../hooks/use-game-session";
 import { usePlayGame } from "../hooks/use-play-game";
@@ -19,6 +22,8 @@ export function GameDetailPage({ gameId }: { gameId: number }) {
   const { back, previous } = useNavigation();
   const { data: game, isPending, isError } = useGameDetail(gameId);
   const { data: session } = useGameSession();
+  const { settings } = gameActions(edition, useSetupState().data);
+  const tabs = settings ? DETAIL_TABS : DETAIL_TABS.filter((name) => name !== "Settings");
   const play = usePlayGame();
   const [tab, setTab] = useState<DetailTab>("Overview");
   const [editing, setEditing] = useState(false);
@@ -47,16 +52,16 @@ export function GameDetailPage({ gameId }: { gameId: number }) {
         sessionGameId={session?.gameId ?? null}
         onPlay={() => play(game.id)}
       />
-      <DetailTabs value={tab} onChange={setTab} />
+      <DetailTabs tabs={tabs} value={tab} onChange={setTab} />
       <div className="flex max-w-[1360px] flex-wrap gap-10 px-10 pt-8 pb-14 phone:gap-f34 phone:px-f21 phone:pt-f21 phone:pb-f34">
         <div
           id={detailTabPanelId}
           role="tabpanel"
-          aria-labelledby={`detail-tab-${DETAIL_TABS.indexOf(tab)}`}
+          aria-labelledby={`detail-tab-${tabs.indexOf(tab)}`}
           className="flex min-w-0 flex-[999_1_560px] flex-col gap-8 phone:gap-f21">
           {tab === "Overview" && <DetailAboutSection description={game.metadata?.description ?? null} />}
           {tab === "Save states" && <SaveStatesTab game={game} />}
-          {tab === "Settings" && <GameSettingsTab gameId={game.id} platformId={game.platformId} />}
+          {settings && tab === "Settings" && <GameSettingsTab gameId={game.id} platformId={game.platformId} />}
           {tab === "Achievements" && <AchievementsTab gameId={game.id} />}
         </div>
         <DetailInfoPanel game={game} onEdit={() => setEditing(true)} onRemoved={back} />

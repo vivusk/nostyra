@@ -152,6 +152,17 @@ as a safety net. **Open logs folder** opens `logs/` itself.
 
 ## Your ROM folder
 
+**iPhone and iPad.** Tap **Choose folder** and select a folder in Files. Use
+**Settings → ROM folders → Add ROM folder** for additional folders. Nostyra remembers
+each folder and scans its subfolders. Keep external drives connected while scanning
+or playing. Scanning iCloud Drive can download games, so allow time and free space.
+
+If a folder becomes unavailable, reconnect the drive or sign in to its provider
+in Files and tap **Rescan library**. If access has expired, remove the folder from
+Nostyra and choose it again. Removing it leaves the original files intact.
+Some providers cannot keep folder access between launches. Try **On My iPhone**,
+**On My iPad** or **iCloud Drive** instead.
+
 Add one folder (or several) in the launcher. Organise it any way you like: `ROM/SNES`,
 `ROM/NES`, `ROM/Favorites`, everything mixed — folder names are never used. Each file is
 classified by its extension and content: `.sfc` / `.smc` = Super Nintendo, `.nes` with an

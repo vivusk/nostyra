@@ -3,17 +3,17 @@
 
 @custom-variant phone {
   @media (max-width: 599px), (max-height: 599px) {
-    &:where([data-android] *) {
+    &:where([data-mobile] *) {
       @slot;
     }
   }
 }
 
-/* Android tablets (both sides ≥ 600 px): navigation rail, desktop type scale.
+/* Mobile tablets (both sides ≥ 600 px): navigation rail, desktop type scale.
    Declared after `md`, so its utilities win over `md:` ones. */
 @custom-variant tablet {
   @media (min-width: 600px) and (min-height: 600px) {
-    &:where([data-android] *) {
+    &:where([data-mobile] *) {
       @slot;
     }
   }
@@ -89,6 +89,11 @@
   body,
   #root {
     height: 100%;
+  }
+
+  html[data-mobile] #root {
+    padding: env(safe-area-inset-top) env(safe-area-inset-right)
+      env(safe-area-inset-bottom) env(safe-area-inset-left);
   }
 
   /* The app scrolls inside <main> only. Without this, WebKit (macOS) chains a scroll
