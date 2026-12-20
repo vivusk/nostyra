@@ -100,6 +100,9 @@ final class GameMenuSheetViewController: UIViewController {
             stack.addArrangedSubview(row)
         }
         stack.addArrangedSubview(buildSpeedSection())
+        if state.benchmarkAvailable {
+            stack.addArrangedSubview(buildBenchmarkRow())
+        }
 
         let divider = UIView()
         divider.backgroundColor = PadStyle.color(PadStyle.border)
@@ -388,6 +391,54 @@ final class GameMenuSheetViewController: UIViewController {
         return section
     }
 
+    private func buildBenchmarkRow() -> UIView {
+        let row = UIControl()
+        row.backgroundColor = PadStyle.color(PadStyle.control)
+        row.layer.cornerRadius = 13
+        row.heightAnchor.constraint(equalToConstant: 52).isActive = true
+
+        let icon = UIImageView(image: UIImage(
+            systemName: "timer",
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)
+        ))
+        icon.tintColor = Self.accent
+
+        let title = UILabel()
+        title.font = UIFont.systemFont(ofSize: 14, weight: .semibold)
+        title.textColor = PadStyle.color(PadStyle.text)
+
+        if let remaining = state.benchmarkRemainingSeconds {
+            let secs = max(0, Int(remaining.rounded(.up)))
+            title.text = String(format: "Benchmark running (%dm %02ds left)", secs / 60, secs % 60)
+            row.isEnabled = false
+            row.alpha = 0.6
+        } else {
+            title.text = "Benchmark 10 min"
+            row.addTarget(self, action: #selector(handleBenchmark), for: .touchUpInside)
+        }
+
+        let chevron = UIImageView(image: UIImage(
+            systemName: "chevron.right",
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
+        ))
+        chevron.tintColor = PadStyle.color(PadStyle.arrow)
+
+        let inner = UIStackView(arrangedSubviews: [icon, title, UIView(), chevron])
+        inner.axis = .horizontal
+        inner.alignment = .center
+        inner.spacing = 10
+        inner.isUserInteractionEnabled = false
+        inner.translatesAutoresizingMaskIntoConstraints = false
+        row.addSubview(inner)
+
+        NSLayoutConstraint.activate([
+            inner.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 14),
+            inner.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -14),
+            inner.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+        ])
+        return row
+    }
+
     private func buildExitButton() -> UIView {
         let button = UIButton(type: .system)
         var config = UIButton.Configuration.filled()
@@ -494,6 +545,13 @@ final class GameMenuSheetViewController: UIViewController {
         if let current = state.analog {
             state.analog = !current
             applyState()
+        }
+    }
+
+    @objc private func handleBenchmark() {
+        didInvokeTerminalAction = true
+        dismiss(animated: true) { [actions] in
+            actions.startBenchmark()
         }
     }
 

@@ -61,6 +61,9 @@ mod mobile_achievements;
 mod mobile_core_change_backup;
 #[cfg(any(mobile, test))]
 mod mobile_core_library_id;
+#[cfg(any(mobile, test))]
+#[cfg_attr(not(all(target_os = "ios", feature = "ios-bench")), allow(dead_code))]
+mod mobile_frame_timing;
 #[cfg(mobile)]
 mod mobile_game_launch;
 #[cfg(mobile)]

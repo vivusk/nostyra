@@ -281,7 +281,9 @@ final class GameViewController: UIViewController {
             slotSaved: emulation.states.selectedSaved,
             speed: emulation.speed.base,
             analog: profile.kind == .ps1 ? emulation.analog.enabled : nil,
-            rewindAvailable: emulation.rewind.available
+            rewindAvailable: emulation.rewind.available,
+            benchmarkAvailable: GameBenchmarkRun.isAvailable,
+            benchmarkRemainingSeconds: emulation.benchmarkRemainingSeconds
         )
 
         let actions = GameMenuActions(
@@ -316,6 +318,13 @@ final class GameViewController: UIViewController {
             openRewind: { [weak self] in
                 self?.menuOpen = false
                 self?.openRewindOverlay()
+            },
+            startBenchmark: { [weak self] in
+                guard let self else { return }
+                self.menuOpen = false
+                self.emulation.startBenchmark()
+                self.refreshSpeedUI()
+                self.resumeGame()
             },
             exit: { [weak self] in
                 self?.menuOpen = false

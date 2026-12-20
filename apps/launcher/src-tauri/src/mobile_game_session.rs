@@ -96,6 +96,8 @@ pub(crate) struct GameSession {
     rewind_supported: bool,
     rewind: Option<rewind::History>,
     rewind_preview: bool,
+    #[cfg(feature = "ios-bench")]
+    pub(crate) frame_timing: crate::mobile_frame_timing::FrameTimingHistogram,
 }
 impl GameSession {
     fn open(
@@ -168,6 +170,11 @@ impl GameSession {
         .map_err(|e| e.to_string())?;
         let achievements = crate::mobile_achievements::take()
             .and_then(|launch| crate::mobile_achievements::Session::new(launch, &core));
+        #[cfg(feature = "ios-bench")]
+        let frame_timing = {
+            tracing::info!("nostyra-ios-bench-enabled");
+            crate::mobile_frame_timing::FrameTimingHistogram::new(core.av_info().timing.fps)
+        };
         Ok(Self {
             achievements,
             core,
@@ -184,6 +191,8 @@ impl GameSession {
             rewind_supported,
             rewind: None,
             rewind_preview: false,
+            #[cfg(feature = "ios-bench")]
+            frame_timing,
         })
     }
     pub(crate) fn flush(&mut self) -> Result<(), String> {
@@ -266,7 +275,13 @@ pub(crate) fn frame(buttons: u32, video: bool, audio_enabled: bool) -> Result<()
             sticks: s.sticks,
             analog: s.analog,
         };
+        #[cfg(feature = "ios-bench")]
+        let run_started = std::time::Instant::now();
         let result = s.core.run_frame(&mut s.output, &mut audio, &mut input);
+        #[cfg(feature = "ios-bench")]
+        if result.is_ok() {
+            s.frame_timing.record(run_started.elapsed());
+        }
         s.output.audio = audio.0;
         result.map_err(|_| "Core failed")?;
         let preview = std::mem::take(&mut s.rewind_preview);

@@ -12,6 +12,9 @@ publish = false
 name = "nostyra_launcher_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+ios-bench = []
+
 [build-dependencies]
 tauri-build.workspace = true
 

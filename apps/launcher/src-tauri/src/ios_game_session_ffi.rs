@@ -160,3 +160,52 @@ export!(
     nostyra_game_achievement_idle() -> (),
     { game::idle(); Ok(()) }
 );
+
+#[repr(C)]
+pub(crate) struct NostyraFrameTiming {
+    count: u64,
+    mean_us: f64,
+    p50_us: u64,
+    p95_us: u64,
+    p99_us: u64,
+    max_us: u64,
+    over_budget_count: u64,
+    budget_us: u64,
+}
+
+export!(
+    nostyra_game_bench_available() -> bool,
+    Ok(cfg!(feature = "ios-bench"))
+);
+
+#[cfg(feature = "ios-bench")]
+export!(
+    nostyra_game_frame_timing(out: *mut NostyraFrameTiming) -> bool,
+    session(|s| {
+        if out.is_null() {
+            return Err("Missing timing output".into());
+        }
+        let summary = s.frame_timing.take_summary();
+        let value = NostyraFrameTiming {
+            count: summary.count,
+            mean_us: summary.mean_us,
+            p50_us: summary.p50_us,
+            p95_us: summary.p95_us,
+            p99_us: summary.p99_us,
+            max_us: summary.max_us,
+            over_budget_count: summary.over_budget_count,
+            budget_us: summary.budget_us,
+        };
+        // SAFETY: Swift supplies a writable NostyraFrameTiming pointer.
+        unsafe {
+            out.write(value);
+        }
+        Ok(true)
+    })
+);
+
+#[cfg(not(feature = "ios-bench"))]
+export!(
+    nostyra_game_frame_timing(_out: *mut NostyraFrameTiming) -> bool,
+    Ok(false)
+);

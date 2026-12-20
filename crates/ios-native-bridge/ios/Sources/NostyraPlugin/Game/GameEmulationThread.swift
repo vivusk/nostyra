@@ -18,6 +18,7 @@ final class GameEmulationThread {
         case saveState(Int32)
         case loadState(Int32)
         case rewindStep((Bool) -> Void)
+        case startBenchmark(TimeInterval)
         case exit(DispatchSemaphore?)
     }
 
@@ -42,6 +43,7 @@ final class GameEmulationThread {
     private var commands: [Command] = []
     private var _renderedFrames: Int = 0
     private var _waitingForSaveRetry = false
+    private var _benchmarkRemainingSeconds: TimeInterval?
 
     private var thread: Thread?
 
@@ -70,6 +72,13 @@ final class GameEmulationThread {
     var isPaused: Bool {
         stateLock.lock()
         let v = paused
+        stateLock.unlock()
+        return v
+    }
+
+    var benchmarkRemainingSeconds: TimeInterval? {
+        stateLock.lock()
+        let v = _benchmarkRemainingSeconds
         stateLock.unlock()
         return v
     }
@@ -157,6 +166,11 @@ final class GameEmulationThread {
 
     func queueRewindStep(completion: @escaping (Bool) -> Void) {
         enqueue(.rewindStep(completion))
+    }
+
+    func startBenchmark(durationSeconds: TimeInterval = GameBenchmarkRun.defaultDurationSeconds) {
+        speed.select(.normal)
+        enqueue(.startBenchmark(durationSeconds))
     }
 
     func requestExit() {
@@ -268,7 +282,7 @@ final class GameEmulationThread {
                                     if ok { saved = true }
                                 case .rewindStep(let cb):
                                     cb(false)
-                                case .saveState, .loadState:
+                                case .saveState, .loadState, .startBenchmark:
                                     break
                                 }
                                 if saved { break }
@@ -292,6 +306,7 @@ final class GameEmulationThread {
             #endif
             stateLock.lock()
             isRunning = false
+            _benchmarkRemainingSeconds = nil
             let remaining = commands
             commands.removeAll()
             stateLock.unlock()
@@ -301,7 +316,7 @@ final class GameEmulationThread {
                     sem?.signal()
                 case .rewindStep(let cb):
                     cb(false)
-                case .saveState, .loadState:
+                case .saveState, .loadState, .startBenchmark:
                     break
                 }
             }
@@ -359,6 +374,7 @@ final class GameEmulationThread {
         var audioPlaying = false
         var lastFlushTicks = mach_absolute_time()
         var lastPictureNanos: UInt64 = 0
+        var activeBenchmark: GameBenchmarkRun?
 
         while !Thread.current.isCancelled {
             while let cmd = pollCommand() {
@@ -384,6 +400,22 @@ final class GameEmulationThread {
                     }
                     frameClock.reset()
                     completion(restored)
+                case .startBenchmark(let durationSeconds):
+                    guard GameBenchmarkRun.isAvailable else { break }
+                    var discard = NostyraFrameTiming()
+                    _ = nostyra_game_frame_timing(&discard)
+                    let run = GameBenchmarkRun(
+                        args: args,
+                        fps: fps,
+                        durationSeconds: durationSeconds,
+                        initialAudioUnderruns: audio.underrunCount
+                    )
+                    activeBenchmark = run
+                    stateLock.lock()
+                    _benchmarkRemainingSeconds = run.remainingSeconds()
+                    stateLock.unlock()
+                    let mins = Int((durationSeconds / 60.0).rounded())
+                    onNotice?("Benchmark started (\(mins) min) — play normally")
                 case .flush(let sem):
                     _ = flushCartridge()
                     sem?.signal()
@@ -418,6 +450,7 @@ final class GameEmulationThread {
                     audio.pause()
                     audioPlaying = false
                 }
+                activeBenchmark?.setPaused(true)
                 nostyra_game_achievement_idle()
                 if let ptr = nostyra_game_achievement_notice() {
                     let msg = String(cString: ptr)
@@ -485,6 +518,8 @@ final class GameEmulationThread {
             }
             os_signpost(.end, log: Self.signpostLog, name: "Frame")
 
+            updateActiveBenchmark(&activeBenchmark)
+
             if let ptr = nostyra_game_achievement_notice() {
                 let msg = String(cString: ptr)
                 nostyra_string_free(ptr)
@@ -509,6 +544,36 @@ final class GameEmulationThread {
                 playNanos += ticksToNanos(frameEndTicks - frameStartTicks)
             }
         }
+    }
+
+    private func updateActiveBenchmark(_ activeBenchmark: inout GameBenchmarkRun?) {
+        guard let bench = activeBenchmark else { return }
+        bench.setPaused(false)
+        let remaining = bench.remainingSeconds()
+        stateLock.lock()
+        _benchmarkRemainingSeconds = remaining
+        stateLock.unlock()
+        guard remaining <= 0 else { return }
+
+        var timing = NostyraFrameTiming()
+        if nostyra_game_frame_timing(&timing) {
+            do {
+                let url = try bench.finishAndWrite(
+                    timing: timing,
+                    finalAudioUnderruns: audio.underrunCount
+                )
+                let p95Ms = Double(timing.p95_us) / 1000.0
+                onNotice?(String(format: "Benchmark saved: %@ (p95 %.2f ms)", url.lastPathComponent, p95Ms))
+            } catch {
+                onNotice?("Benchmark save failed: \(error.localizedDescription)")
+            }
+        } else {
+            onNotice?("Benchmark failed: frame timing unavailable")
+        }
+        activeBenchmark = nil
+        stateLock.lock()
+        _benchmarkRemainingSeconds = nil
+        stateLock.unlock()
     }
 }
 #endif

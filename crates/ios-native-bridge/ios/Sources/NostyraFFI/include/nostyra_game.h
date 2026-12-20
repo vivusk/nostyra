@@ -31,6 +31,20 @@ int32_t nostyra_game_rewind_step(void);
 bool nostyra_game_analog_pad(bool enabled);
 void nostyra_game_sticks(int32_t lx, int32_t ly, int32_t rx, int32_t ry);
 
+typedef struct NostyraFrameTiming {
+    uint64_t count;
+    double mean_us;
+    uint64_t p50_us;
+    uint64_t p95_us;
+    uint64_t p99_us;
+    uint64_t max_us;
+    uint64_t over_budget_count;
+    uint64_t budget_us;
+} NostyraFrameTiming;
+
+bool nostyra_game_bench_available(void);
+bool nostyra_game_frame_timing(NostyraFrameTiming * out);
+
 #if DEBUG
 char * nostyra_game_take_core_messages(void);
 const uint8_t * nostyra_game_system_ram(size_t * len);

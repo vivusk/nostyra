@@ -11,6 +11,8 @@ struct GameMenuState {
     var speed: PlaybackSpeed
     var analog: Bool?
     var rewindAvailable: Bool
+    var benchmarkAvailable: Bool
+    var benchmarkRemainingSeconds: TimeInterval?
 }
 
 /// Callbacks triggered by `GameMenuSheetViewController`.
@@ -22,6 +24,7 @@ struct GameMenuActions {
     let selectSpeed: (PlaybackSpeed) -> Void
     let toggleAnalog: () -> Void
     let openRewind: () -> Void
+    let startBenchmark: () -> Void
     let exit: () -> Void
 }
 #endif
