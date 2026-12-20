@@ -11,7 +11,8 @@
       "../../../LICENSE": "core-notices/LICENSE-Nostyra.txt"
     },
     "iOS": {
-      "minimumSystemVersion": "16.0"
+      "minimumSystemVersion": "16.0",
+      "bundleVersion": "1"
     }
   }
 }

@@ -4,6 +4,10 @@
 - Branch model: `dev` (local work) → `main` (one commit per release, pushed with tag). `scripts/release.ps1 <version>` creates the release commit with dev's exact tree + annotated tag; never pushes. Guide: `docs/deployment-guide.md`. Repo: https://github.com/vivusk/nostyra.
 
 ## [Unreleased]
+- feat(ios): Local App Store / TestFlight release pipeline (`scripts/build-ios-release.sh`), privacy manifest (`PrivacyInfo.xcprivacy`), export compliance (`ITSAppUsesNonExemptEncryption = false`), App Store listing draft (`docs/app-store-listing.md`), and release documentation (local build + manual Transporter / Xcode Organizer upload; no iOS GitHub Actions jobs).
+- feat(ios): Cloud saves via Google Drive (`ASWebAuthenticationSession` + PKCE, Keychain refresh token) and Local folder (Files security-scoped bookmarks with `NSFileCoordinator`), with background-task grace period on game exit.
+- feat(ios): RetroAchievements softcore with Keychain-stored credentials (`ThisDeviceOnly`) and AES-GCM encrypted offline cache.
+- feat(ios): Native Swift/UIKit/Metal game screen, `AVAudioEngine` (`.ambient` silent-switch support), touch + `GCController` controls, in-game menu, shared SNES/Sega save states, SNES rewind, fast-forward, PS1 analog sticks, and 8 bundled ARM64 core frameworks.
 - feat(android): Choose a Local folder in Cloud saves to exchange saves with desktop through a folder sync app. Android keeps the live saves private.
 - fix(cloud-sync): Local folders ignore Syncthing conflict copies and wait for missing save files before reporting a damaged copy.
 - feat(android): Tablets (shortest side ≥ 600 dp) get a left navigation rail, content inset below the status bar, a 2×2 featured picker under the Home hero when the column does not fit, and a 4-column portrait Library grid.

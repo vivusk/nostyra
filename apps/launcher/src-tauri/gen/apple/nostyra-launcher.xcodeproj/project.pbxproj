@@ -78,6 +78,7 @@
 		C9F2F4D46AB9D2B5499F7200 /* CoreImage.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 753977DB811E17FF43EC8045 /* CoreImage.framework */; };
 		CD9017BE3DDA84B38366E501 /* SyncTreeIo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F30B38381D64843E6B74C2A /* SyncTreeIo.swift */; };
 		CF0197E7057C598E9AB13659 /* CartridgeCoresTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5AB5653004EEB9BBCBEBAFF /* CartridgeCoresTests.swift */; };
+		CF750B3F7D4C4F3CC78F5591 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = DFFC754F08A6FDB5BFF106AC /* PrivacyInfo.xcprivacy */; };
 		E263FE28F11829E8FAA702E2 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C0534DA48004B235524914B8 /* UIKit.framework */; };
 		F3866CE36A92A5E43C5475F2 /* gearsystem-sms.srm in Resources */ = {isa = PBXBuildFile; fileRef = 4E0EACEEC1BCF9AACBD175A2 /* gearsystem-sms.srm */; };
 		F632ECA41AEE582605B689A0 /* GameScreenGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F8246ABE6029BDB7C62471B /* GameScreenGeometry.swift */; };
@@ -358,6 +359,7 @@
 		DE7D7F6E83EF819388B07CB4 /* ios_ffi_export_names.rs */ = {isa = PBXFileReference; path = ios_ffi_export_names.rs; sourceTree = "<group>"; };
 		DE8A5DF6CB2BA68DCD8D2FF8 /* PadLayouts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadLayouts.swift; sourceTree = "<group>"; };
 		DFA5AF30A0E1441E78586ED8 /* core_commands.rs */ = {isa = PBXFileReference; path = core_commands.rs; sourceTree = "<group>"; };
+		DFFC754F08A6FDB5BFF106AC /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		E0CF9C04E28DCC268526A1FD /* command_handlers.rs */ = {isa = PBXFileReference; path = command_handlers.rs; sourceTree = "<group>"; };
 		E2460E20F6AB913F42190B41 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
 		E2587D72FE92AE2CA5B3F025 /* cloud_sync_state.rs */ = {isa = PBXFileReference; path = cloud_sync_state.rs; sourceTree = "<group>"; };
@@ -731,6 +733,7 @@
 				1C36D0BC9952FF6ACE0BFBAF /* assets */,
 				8F654E1B1DAACA98DA1E1DA7 /* Assets.xcassets */,
 				8858618FF3DA675326D8D2FE /* LaunchScreen.storyboard */,
+				DFFC754F08A6FDB5BFF106AC /* PrivacyInfo.xcprivacy */,
 				7B907841BCDF97EA41C7F3C3 /* states */,
 				79227EB5EAD83546415B95BC /* android-legacy */,
 				4301D0819450AC4F6139E7EE /* Externals */,
@@ -837,18 +840,18 @@
 			path = commands;
 			sourceTree = "<group>";
 		};
-		"TEMP_7CB1B6D9-CAF7-4437-8D35-BD752E88D90D" /* arm64 */ = {
-			isa = PBXGroup;
-			children = (
-			);
-			path = arm64;
-			sourceTree = "<group>";
-		};
-		"TEMP_C990A581-CFAC-4AAA-A86B-54FB2790500A" /* x86_64 */ = {
+		"TEMP_3FB3568B-FE6A-4742-B4D6-4A0AB469F390" /* x86_64 */ = {
 			isa = PBXGroup;
 			children = (
 			);
 			path = x86_64;
+			sourceTree = "<group>";
+		};
+		"TEMP_C19AA283-B544-4D27-801C-22167F6638FE" /* arm64 */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = arm64;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -939,6 +942,7 @@
 			files = (
 				373944C34F9405528F97FBAC /* Assets.xcassets in Resources */,
 				755E4F09E08BA421985FCE5D /* LaunchScreen.storyboard in Resources */,
+				CF750B3F7D4C4F3CC78F5591 /* PrivacyInfo.xcprivacy in Resources */,
 				419C773DF1685BF6BCDA57B7 /* assets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1139,7 +1143,7 @@
 				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
 				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
 				PRODUCT_BUNDLE_IDENTIFIER = com.nostyra.launcher;
-				PRODUCT_NAME = Nostyra;
+				PRODUCT_NAME = "Nostyra";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				VALID_ARCHS = arm64;
@@ -1237,7 +1241,7 @@
 				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
 				OTHER_LDFLAGS = "$(inherited) -Wl,-u,_nostyra_game_open -Wl,-u,_nostyra_test_achievement_run";
 				PRODUCT_BUNDLE_IDENTIFIER = com.nostyra.launcher;
-				PRODUCT_NAME = Nostyra;
+				PRODUCT_NAME = "Nostyra";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				VALID_ARCHS = arm64;

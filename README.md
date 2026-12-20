@@ -5,22 +5,22 @@
 Free, open-source retro game launcher and libretro frontend. Point it at one ROM folder, organised any way
 you like: every file is identified by its content, and moving or renaming a ROM keeps its history and saves.
 
-| System | Core (desktop) | Desktop | Web | Android |
-|---|---|:-:|:-:|:-:|
-| SNES | Snes9x | ✅ | ✅ | ✅ |
-| NES | Mesen | ✅ | ✅ | ✅ |
-| Game Boy / Color / Advance | mGBA | ✅ | ✅ | ✅ |
-| Mega Drive / Genesis, Master System, Game Gear, SG-1000 | Genesis Plus GX | ✅ | ✅ | ✅ |
-| PlayStation | PCSX ReARMed | ✅ | ✅ | ✅ |
-| Atari 2600 / 7800 / Lynx | Stella / ProSystem / Handy | ✅ | ✅ | ✅ |
-| Nintendo 64 | Mupen64Plus-Next (OpenGL) | ✅ | | |
-| Nintendo DS | melonDS DS | ✅ | | |
-| PSP | PPSSPP (OpenGL) | ✅ | | |
-| Dreamcast | Flycast (OpenGL) | ✅ | | |
-| GameCube / Wii | Dolphin (OpenGL) | ✅ | | |
-| PlayStation 2 | PCEE2 / PCSX2 (your own BIOS) | ✅ | | |
+| System | Core (desktop) | Desktop | Web | Android | iOS |
+|---|---|:-:|:-:|:-:|:-:|
+| SNES | Snes9x | ✅ | ✅ | ✅ | ✅ |
+| NES | Mesen | ✅ | ✅ | ✅ | ✅ |
+| Game Boy / Color / Advance | mGBA | ✅ | ✅ | ✅ | ✅ |
+| Mega Drive / Genesis, Master System, Game Gear, SG-1000 | Genesis Plus GX | ✅ | ✅ | ✅ | ✅ |
+| PlayStation | PCSX ReARMed | ✅ | ✅ | ✅ | ✅ |
+| Atari 2600 / 7800 / Lynx | Stella / ProSystem / Handy | ✅ | ✅ | ✅ | ✅ |
+| Nintendo 64 | Mupen64Plus-Next (OpenGL) | ✅ | | | |
+| Nintendo DS | melonDS DS | ✅ | | | |
+| PSP | PPSSPP (OpenGL) | ✅ | | | |
+| Dreamcast | Flycast (OpenGL) | ✅ | | | |
+| GameCube / Wii | Dolphin (OpenGL) | ✅ | | | |
+| PlayStation 2 | PCEE2 / PCSX2 (your own BIOS) | ✅ | | | |
 
-Android and the development iOS build bundle ARM64 cores from the same source revisions.
+Android and iOS bundle ARM64 cores from the same source revisions.
 SNES and Sega save states use the desktop format. See the
 [Android core list](apps/launcher/src-tauri/gen/android/app/cores/NOTICE.txt) and
 [iOS core list](apps/launcher/src-tauri/ios-cores/NOTICE.txt).
@@ -39,6 +39,9 @@ shaders, soft patches (IPS / UPS / BPS), RetroAchievements (softcore), online co
 - **Android (beta, ARM64, Android 10+):** in closed testing on Google Play. Meanwhile, install the test APK from
   [GitHub Releases](https://github.com/vivusk/nostyra/releases) (see its release notes before switching to the Play
   version later) or [build it yourself](docs/deployment-guide.md#android-development-build). [Google Drive sync](docs/deployment-guide.md#android-save-sync) can include SNES and Sega save slots 0–9.
+- **iOS (iPhone and iPad, iOS 16+):** built locally for TestFlight / App Store (free, no ads or in-app purchases),
+  or [build it yourself](docs/deployment-guide.md#ios-development-build). [iOS save sync](docs/deployment-guide.md#ios-save-sync)
+  supports Google Drive and Local folders (such as iCloud Drive) and includes SNES and Sega save slots 0–9.
 
 Nostyra never includes games or BIOS files: use games you own and a BIOS dumped from your own console.
 
@@ -67,8 +70,9 @@ Genesis Plus GX, ProSystem) as long as each core's own terms are met, and it may
 stores such as Google Play and the Apple App Store. Snes9x and Genesis Plus GX forbid commercial use, so every
 Nostyra edition stays free: no price, ads, in-app purchases or paid tiers.
 
-- **Cores:** desktop downloads them from the libretro buildbot on first use; the Android APK bundles ARM64 builds of the same cores
-  ([sources and licences](apps/launcher/src-tauri/gen/android/app/cores/NOTICE.txt)). Licences: Snes9x and
+- **Cores:** desktop downloads them from the libretro buildbot on first use; Android and iOS bundle ARM64 builds of the same cores
+  ([Android sources and licences](apps/launcher/src-tauri/gen/android/app/cores/NOTICE.txt),
+  [iOS sources and licences](apps/launcher/src-tauri/ios-cores/NOTICE.txt)). Licences: Snes9x and
   Genesis Plus GX non-commercial; Mesen, melonDS DS, PCEE2 GPL-3.0(-or-later); PCSX ReARMed, Mupen64Plus-Next,
   Flycast, PPSSPP, Dolphin, Stella GPL-2.0-or-later; ProSystem GPL-2.0; mGBA MPL-2.0; Handy zlib. PPSSPP's and
   Dolphin's system files come from the buildbot with the core and are never bundled.

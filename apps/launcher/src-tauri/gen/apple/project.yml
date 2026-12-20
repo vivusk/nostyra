@@ -41,9 +41,14 @@ targets:
         buildPhase: resources
         type: folder
       - path: LaunchScreen.storyboard
+      - path: PrivacyInfo.xcprivacy
+        buildPhase: resources
     info:
       path: nostyra-launcher_iOS/Info.plist
       properties:
+        CFBundleDisplayName: Nostyra
+        ITSAppUsesNonExemptEncryption: false
+        LSApplicationCategoryType: public.app-category.games
         LSRequiresIPhoneOS: true
         UILaunchStoryboardName: LaunchScreen
         UIRequiredDeviceCapabilities: [arm64, metal]
@@ -57,7 +62,7 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         CFBundleShortVersionString: 0.7.0
-        CFBundleVersion: "0.7.0"
+        CFBundleVersion: "1"
     entitlements:
       path: nostyra-launcher_iOS/nostyra-launcher_iOS.entitlements
     scheme:

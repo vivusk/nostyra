@@ -74,6 +74,18 @@ and `didEnterBackground`, gameplay pauses and checkpoints synchronously via
 portrait/landscape/tablet geometry and hide automatically when a `GCController`
 gamepad connects.
 
+#### iOS packaging, privacy & release
+
+`apps/launcher/src-tauri/gen/apple/PrivacyInfo.xcprivacy` declares `NSPrivacyTracking = false`,
+empty `NSPrivacyCollectedDataTypes`, and the four empirically used required-reason API categories
+(`FileTimestamp` `C617.1`, `SystemBootTime` `35F9.1`, `DiskSpace` `E174.1`, `UserDefaults` `CA92.1`).
+`Info.plist` sets `ITSAppUsesNonExemptEncryption = false` (standard HTTPS + local AES-GCM cache
+protection only), `UIRequiredDeviceCapabilities = [arm64, metal]`, and `CFBundleDisplayName = Nostyra`;
+release entitlements are empty (`<dict/>`). iOS releases are built locally with
+`scripts/build-ios-release.sh` (verifying signatures, entitlements, core pins, and absence of
+`ios-bench` / desktop OAuth secrets / test ROMs) and uploaded manually via Transporter or Xcode
+Organizer; GitHub Actions workflows never build iOS.
+
 #### Android beta
 
 The Tauri launcher uses Android's Storage Access Framework to scan selected ROM

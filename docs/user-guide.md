@@ -15,8 +15,14 @@ Everything about installing and playing. The short overview is in the [README](.
    then click **Run anyway**.
 
 Needs Windows 10 / 11 x64 and the Microsoft Edge WebView2 Runtime (built into Windows 11 and updated
-Windows 10). See the [release notes](release-notes-v0.5.0.md) for requirements, known limits and how
+Windows 10). See the [release notes](release-notes-v0.7.0.md) for requirements, known limits and how
 to report bugs.
+
+**iOS (iPhone and iPad, iOS 16+):** install from TestFlight / the App Store (free, no ads or in-app
+purchases) or build from source (see [iOS development build](deployment-guide.md#ios-development-build)).
+Add a ROM folder from the Files app in **Settings → Library → ROM folders**; Nostyra keeps saves in
+app-private storage and optionally syncs them via Google Drive or a shared Files folder (such as iCloud Drive).
+On iPhone, toggling the hardware silent switch mutes game audio.
 
 **Updates.** When a newer release with the Windows portable zip is out, the launcher shows a banner at the
 top of the window: **Open release page**, **Skip this version** (hidden for good, a later version shows

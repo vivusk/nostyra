@@ -316,6 +316,82 @@ If `NOSTYRA_GOOGLE_IOS_CLIENT_ID` is unset at build time, Google Drive reports u
 Local folder sync remains usable. Release builds read `NOSTYRA_GOOGLE_IOS_CLIENT_ID` from
 `signing.env`.
 
+#### iOS release (local build, manual upload)
+
+iOS is **never** built on GitHub Actions (`.github/workflows/release.yml` and `.github/workflows/ci.yml`
+do not include iOS jobs). Because there is no iOS CI, run a quick compile check before every release:
+
+```sh
+cargo build -p nostyra-launcher --target aarch64-apple-ios
+```
+
+1. **Bump build number:** increment `bundle.iOS.bundleVersion` by 1 in
+   `apps/launcher/src-tauri/tauri.ios.conf.json` before every new TestFlight or App Store upload
+   (matching the `bundle.android.versionCode` convention).
+2. **Prepare signing secrets outside the repository:** create
+   `~/Shinra/importances/nostyra/ios/signing.env` (`chmod 600`; override directory with
+   `NOSTYRA_IOS_SECRETS_DIR`):
+
+   ```sh
+   APPLE_DEVELOPMENT_TEAM=<10-char-team-id>
+   # Optional: Google Drive iOS OAuth client ID (public client, PKCE, no client secret)
+   NOSTYRA_GOOGLE_IOS_CLIENT_ID=<prefix>.apps.googleusercontent.com
+   # Optional: App Store Connect API key for non-interactive signing
+   # APPLE_API_KEY=<key-id>
+   # APPLE_API_ISSUER=<issuer-uuid>
+   # APPLE_API_KEY_PATH=AuthKey_<key-id>.p8
+   ```
+
+   Never commit `.p8`, `.p12`, `.mobileprovision`, or `signing.env`.
+3. **Build and verify locally:**
+
+   ```sh
+   bash scripts/build-ios-release.sh
+   ```
+
+   The script unsets any inherited desktop `NOSTYRA_GOOGLE_CLIENT_ID` /
+   `NOSTYRA_GOOGLE_CLIENT_SECRET`, verifies pinned core checksums, builds the App Store IPA via
+   `tauri ios build --export-method app-store-connect`, verifies `codesign --verify --deep --strict`,
+   checks entitlements (no `get-task-allow`, no `dynamic-codesigning`), checks
+   `ITSAppUsesNonExemptEncryption = false` and `PrivacyInfo.xcprivacy`, confirms neither the
+   `ios-bench` sentinel nor any desktop OAuth secret (`GOCSPX-`) nor `nostyra-test*` ROMs are in
+   the bundle, checks the exact set of bundled core frameworks, and writes:
+   - `dist/Nostyra-<version>-ios.ipa` + `.sha256`
+   - `dist/Nostyra-<version>-ios-dSYMs.zip`
+4. **Upload by hand:**
+   - Open **Apple Transporter**, drag `dist/Nostyra-<version>-ios.ipa`, and click **Deliver**; or
+   - Open **Xcode → Window → Organizer** and distribute the archive under
+     `apps/launcher/src-tauri/gen/apple/build/nostyra-launcher_iOS.xcarchive`.
+   - Optional pre-upload check with an App Store Connect API key:
+
+     ```sh
+     xcrun altool --validate-app --type ios -f dist/Nostyra-<version>-ios.ipa \
+       --apiKey <KEY_ID> --apiIssuer <ISSUER_ID>
+     ```
+
+**Export compliance:** `Info.plist` sets `ITSAppUsesNonExemptEncryption = false`. Nostyra only uses
+standard HTTPS (TLS) for optional user-initiated authentication/sync and local AES-GCM encryption to
+protect on-device cached data, which qualifies as exempt under Apple's encryption export regulations.
+
+**App Store Connect manual checklist:**
+- Create the iOS app record with bundle ID `com.nostyra.launcher` and primary category **Games**.
+- **Pricing and Availability:** Free in all territories; **uncheck "Make this app available on Mac"**
+  (macOS ships as its own signed DMG). No in-app purchases, no ads, no subscriptions.
+- **Age Rating, App Privacy, and Export Compliance:** complete using the draft in
+  [app-store-listing.md](app-store-listing.md).
+- **Privacy Policy URL:** `https://nostyra.com/privacy/` — external dependency: ensure the iOS
+  privacy section is published in the separate `nostyra-web` repository before submitting for review.
+- **Listing & screenshots:** follow [app-store-listing.md](app-store-listing.md) and the **Free
+  forever** rules in `CLAUDE.md` (screenshots only from `test-assets/roms`, no third-party brand
+  logos or hardware images).
+- **App Review notes:** explain that Nostyra is an open-source emulator under Guideline 4.7 with no
+  bundled or downloadable games, and attach/point reviewers to a self-authored GPLv3 test ROM from
+  `test-assets/roms/` (e.g. `nostyra-test.sfc`).
+- **Internal TestFlight matrix before review:** install on iPhone 11 Pro, iPhone Air, and iPad Pro
+  M1; on each device verify adding a ROM folder, playing one game per bundled core, save states,
+  Google Drive sync round-trip, RetroAchievements login, silent switch muting audio (iPhone), and
+  Split View + rotation (iPad).
+
 ### Bundled iOS cores
 
 The iOS build uses the [pinned XCFrameworks](../apps/launcher/src-tauri/ios-cores/NOTICE.txt).
@@ -427,7 +503,9 @@ commits `dev`'s tree on `main`, tags `v<version>`, builds the portable zip below
 signed + notarized macOS DMG (`scripts/release-macos.sh`), and publishes the GitHub Release with
 both files. Secrets: `MAC_CERT_P12_BASE64`, `MAC_CERT_PASSWORD`, `APPLE_ID`,
 `APPLE_APP_PASSWORD`, `APPLE_TEAM_ID`, optionally `NOSTYRA_GOOGLE_CLIENT_ID` /
-`NOSTYRA_GOOGLE_CLIENT_SECRET`.
+`NOSTYRA_GOOGLE_CLIENT_SECRET`. The Release workflow does **not** build iOS; build iOS releases
+locally with `scripts/build-ios-release.sh` and upload them by hand (see
+[iOS release](#ios-release-local-build-manual-upload)).
 
 ### Portable build (Windows, no installer)
 
