@@ -14,7 +14,7 @@ final class GameEmulationThread {
 
     private enum Command {
         case flush(DispatchSemaphore?)
-        case flushAndAutoSave(DispatchSemaphore?)
+        case flushAndAutoSave((Bool) -> Void)
         case saveState(Int32)
         case loadState(Int32)
         case rewindStep((Bool) -> Void)
@@ -41,6 +41,7 @@ final class GameEmulationThread {
     private var commands: [Command] = []
     private var _renderedFrames: Int = 0
     private var _waitingForSaveRetry = false
+    private var periodicFlushFailing = false
     private var _benchmarkRemainingSeconds: TimeInterval?
 
     private var thread: Thread?
@@ -143,18 +144,16 @@ final class GameEmulationThread {
         return sem.wait(timeout: .now() + timeout) == .success
     }
 
-    /// Flushes battery SRAM first, then writes the resume state if `autoSave` is enabled.
-    @discardableResult
-    func flushAndAutoSaveSync(timeout: TimeInterval = 3.0) -> Bool {
-        let sem = DispatchSemaphore(value: 0)
+    /// Completes on the emulation thread, or immediately if the session has ended.
+    func flushAndAutoSave(completion: @escaping (Bool) -> Void) {
         stateLock.lock()
         guard isRunning else {
             stateLock.unlock()
-            return false
+            completion(false)
+            return
         }
-        commands.append(.flushAndAutoSave(sem))
+        commands.append(.flushAndAutoSave(completion))
         stateLock.unlock()
-        return sem.wait(timeout: .now() + timeout) == .success
     }
 
     func queueSaveState(slot: Int32) {
@@ -208,23 +207,36 @@ final class GameEmulationThread {
         return message.isEmpty ? fallback : message
     }
 
-    private func flushCartridge() -> Bool {
+    private func flushCartridge(blocking: Bool) -> Bool {
         if nostyra_game_flush() {
-            setSaveBlocked(false)
+            periodicFlushFailing = false
+            if blocking {
+                setSaveBlocked(false)
+            }
             return true
         }
-        let reason = takeFFIError(fallback: "Storage write failed.")
-        setSaveBlocked(true)
-        onNotice?("Could not save: \(reason). Open Menu → Exit game to retry.")
+        let reason = takeFFIError(fallback: "Storage write failed")
+        if blocking {
+            setSaveBlocked(true)
+            onNotice?("Could not save: \(reason). Tap \(Self.saveRetryExitTitle) to try again.")
+        } else if !periodicFlushFailing {
+            periodicFlushFailing = true
+            onNotice?("Could not save: \(reason). Nostyra will keep trying.")
+        }
         return false
     }
 
-    private func saveResumePointIfEnabled() {
-        guard args.autoSave && renderedFrames > 0 else { return }
+    static let saveRetryExitTitle = "Retry Exit"
+
+    @discardableResult
+    private func saveResumePointIfEnabled() -> Bool {
+        guard args.autoSave && renderedFrames > 0 else { return true }
         do {
             _ = try states.save(slot: GameStateCommands.resumeSlot)
+            return true
         } catch {
             onNotice?("Could not save resume point: \(error.localizedDescription)")
+            return false
         }
     }
 
@@ -272,21 +284,19 @@ final class GameEmulationThread {
             if opened {
                 var saved = false
                 while !saved {
-                    if flushCartridge() {
+                    if flushCartridge(blocking: true) {
                         saved = true
                     } else {
                         // Keep core memory alive until user retries Exit or Flush.
                         while true {
                             if let cmd = pollCommand() {
                                 switch cmd {
-                                case .flush(let sem), .flushAndAutoSave(let sem):
-                                    let ok = flushCartridge()
+                                case .flush(let sem), .exit(let sem):
+                                    let ok = flushCartridge(blocking: true)
                                     sem?.signal()
                                     if ok { saved = true }
-                                case .exit(let sem):
-                                    let ok = flushCartridge()
-                                    sem?.signal()
-                                    if ok { saved = true }
+                                case .flushAndAutoSave(let completion):
+                                    completion(false)
                                 case .rewindStep(let cb):
                                     cb(false)
                                 case .saveState, .loadState, .startBenchmark:
@@ -319,8 +329,10 @@ final class GameEmulationThread {
             stateLock.unlock()
             for cmd in remaining {
                 switch cmd {
-                case .flush(let sem), .flushAndAutoSave(let sem), .exit(let sem):
+                case .flush(let sem), .exit(let sem):
                     sem?.signal()
+                case .flushAndAutoSave(let completion):
+                    completion(false)
                 case .rewindStep(let cb):
                     cb(false)
                 case .saveState, .loadState, .startBenchmark:
@@ -425,23 +437,20 @@ final class GameEmulationThread {
                     let mins = Int((durationSeconds / 60.0).rounded())
                     onNotice?("Benchmark started (\(mins) min) — play normally")
                 case .flush(let sem):
-                    _ = flushCartridge()
+                    _ = flushCartridge(blocking: true)
                     sem?.signal()
-                case .flushAndAutoSave(let sem):
+                case .flushAndAutoSave(let completion):
                     if audioPlaying {
                         audio.pause()
                         audioPlaying = false
                     }
-                    if flushCartridge() {
-                        saveResumePointIfEnabled()
-                    }
-                    sem?.signal()
+                    completion(flushCartridge(blocking: false) && saveResumePointIfEnabled())
                 case .exit(let sem):
                     if audioPlaying {
                         audio.pause()
                         audioPlaying = false
                     }
-                    let ok = flushCartridge()
+                    let ok = flushCartridge(blocking: true)
                     if ok {
                         saveResumePointIfEnabled()
                     }
@@ -542,7 +551,7 @@ final class GameEmulationThread {
 
             let nowAfterTicks = mach_absolute_time()
             if !rewinding && ticksToNanos(nowAfterTicks - lastFlushTicks) >= flushIntervalNanos {
-                _ = flushCartridge()
+                _ = flushCartridge(blocking: false)
                 lastFlushTicks = nowAfterTicks
             }
 

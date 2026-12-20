@@ -59,6 +59,8 @@ final class GameViewController: UIViewController {
     private let saveRetryExitButton = UIButton(type: .system)
 
     private var lifecycleObservers: [NSObjectProtocol] = []
+    private var backgroundSaveInFlight = false
+    private var savedSinceResign = false
     private var launched = false
     private var launchReported = false
     private var exiting = false
@@ -435,6 +437,7 @@ final class GameViewController: UIViewController {
     private func resumeGame() {
         guard !emulation.waitingForSaveRetry else { return }
         rewindOverlay.hide()
+        controllerInput?.refresh()
         emulation.setPaused(false)
         UIApplication.shared.isIdleTimerDisabled = true
     }
@@ -478,7 +481,9 @@ final class GameViewController: UIViewController {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            guard let self, self.launched else { return }
+            guard let self else { return }
+            self.savedSinceResign = false
+            guard self.launched else { return }
             // Stay paused after returning from background/interruption; present menu so user taps Resume.
             if self.emulation.isPaused && !self.menuOpen && self.presentedViewController == nil && self.rewindOverlay.isHidden && !self.emulation.waitingForSaveRetry {
                 self.openMenu()
@@ -487,19 +492,28 @@ final class GameViewController: UIViewController {
     }
 
     private func flushAndAutoSaveInBackgroundTask() {
+        guard !savedSinceResign else { return }
+        savedSinceResign = true
+        guard !backgroundSaveInFlight else { return }
+        backgroundSaveInFlight = true
+
         let app = UIApplication.shared
         var taskId = UIBackgroundTaskIdentifier.invalid
-        taskId = app.beginBackgroundTask(withName: "nostyra-save-flush") {
+        var finished = false
+        // Expiration and save completion both finalize on the main queue.
+        let finish: () -> Void = { [weak self] in
+            guard !finished else { return }
+            finished = true
             if taskId != .invalid {
-                app.endBackgroundTask(taskId)
+                let activeTask = taskId
                 taskId = .invalid
+                app.endBackgroundTask(activeTask)
             }
+            self?.backgroundSaveInFlight = false
         }
-        // Flush battery SRAM first, then write resume point while still within background budget.
-        emulation.flushAndAutoSaveSync(timeout: 3.0)
-        if taskId != .invalid {
-            app.endBackgroundTask(taskId)
-            taskId = .invalid
+        taskId = app.beginBackgroundTask(withName: "nostyra-save-flush", expirationHandler: finish)
+        emulation.flushAndAutoSave { _ in
+            DispatchQueue.main.async(execute: finish)
         }
     }
 
@@ -519,13 +533,13 @@ final class GameViewController: UIViewController {
         card.layer.cornerRadius = 16
         card.translatesAutoresizingMaskIntoConstraints = false
 
-        saveRetryLabel.text = "Save failed — tap Retry Exit to save again"
+        saveRetryLabel.text = "Save failed. Tap \(GameEmulationThread.saveRetryExitTitle) to save again."
         saveRetryLabel.font = UIFont.systemFont(ofSize: 16, weight: .bold)
         saveRetryLabel.textColor = PadStyle.color(PadStyle.text)
         saveRetryLabel.textAlignment = .center
         saveRetryLabel.numberOfLines = 0
 
-        saveRetryExitButton.setTitle("Retry Exit", for: .normal)
+        saveRetryExitButton.setTitle(GameEmulationThread.saveRetryExitTitle, for: .normal)
         saveRetryExitButton.setTitleColor(PadStyle.color(PadStyle.text), for: .normal)
         saveRetryExitButton.titleLabel?.font = UIFont.systemFont(ofSize: 16, weight: .semibold)
         saveRetryExitButton.backgroundColor = PadStyle.color(0xffff7a85)

@@ -18,6 +18,7 @@ final class GameRewindOverlay: UIView {
     private let resumeButton = UIButton(type: .system)
 
     private var repeatTimer: Timer?
+    private var stepPending = false
     private var stepsRewound = 0
     private var exhausted = false
 
@@ -136,9 +137,13 @@ final class GameRewindOverlay: UIView {
     }
 
     private func triggerStep() {
+        guard !stepPending else { return }
+        stepPending = true
         onStepBack { [weak self] restored in
             DispatchQueue.main.async {
                 guard let self else { return }
+                self.stepPending = false
+                guard !self.isHidden else { return }
                 if restored {
                     self.stepsRewound += 1
                     self.exhausted = false
