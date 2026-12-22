@@ -4,7 +4,7 @@
   },
   "bundle": {
     "android": {
-      "versionCode": 3
+      "versionCode": 4
     }
   }
 }
