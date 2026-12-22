@@ -7,6 +7,7 @@
 
 ## 2026-12-22 — v0.7.1
 - Release v0.7.1 (`docs/release-notes-v0.7.1.md`).
+- feat(mobile): On landscape tablets the D-pad and face buttons are centered two fifths up from the bottom of the screen instead of level with the bottom of the game.
 - fix(ios): Give the app icon more space around the logo.
 - build(ios): The release script accepts the build number Xcode picks from App Store Connect, so uploads need no manual bump.
 - feat(mobile): The Android and iOS app icons follow the system light or dark mode (white or near-black background; iOS 18 or later).

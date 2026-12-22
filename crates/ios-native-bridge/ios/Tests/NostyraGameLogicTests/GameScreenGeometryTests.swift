@@ -74,12 +74,16 @@ final class GameScreenGeometryTests: XCTestCase {
         XCTAssertEqual(portraitFrame(width: 390, height: 844, safe: Box(left: 0, top: 54, right: 0, bottom: 34), density: 1).spread, 0, accuracy: 0.001)
     }
 
-    func testLandscapeTabletKeepsFullSizeControlsLowBesideTheGame() {
+    func testLandscapeTabletCentersTheThumbControlsTwoFifthsUpFromTheBottom() {
         let frame = landscapeFrame(width: 1152, height: 720, safe: .zero, density: 1)
         XCTAssertEqual(frame.scale, 1, accuracy: 0.001)
         XCTAssertEqual(frame.game.left, 180, accuracy: 0.5)
-        for zone in frame.zones.values {
-            XCTAssertEqual(zone.bottom, frame.game.bottom, accuracy: 0.001)
+        for (width, height) in [(1152, 720), (1376, 1032), (1024, 768), (960, 600)] {
+            let frame = landscapeFrame(width: width, height: height, safe: .zero, density: 1)
+            let layout = Dictionary(uniqueKeysWithValues: padLayout(kind: .snes, portrait: false).map { ($0.control, $0) })
+            func box(_ control: PadControl) -> Box { frame.placementBox(layout[control]!, density: 1) }
+            XCTAssertEqual((box(.dpad).top + box(.dpad).bottom) / 2, 0.6 * Float(height), accuracy: 0.01)
+            XCTAssertEqual((box(.x).top + box(.b).bottom) / 2, 0.6 * Float(height), accuracy: 0.01)
         }
         let phone = landscapeFrame(width: 844, height: 390, safe: .zero, density: 1)
         let rail = phone.zones[.leftRail]!

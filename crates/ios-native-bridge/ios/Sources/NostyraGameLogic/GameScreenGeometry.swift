@@ -94,6 +94,11 @@ private let railSqueeze: Float = 1.04
 private let tabletPoints: Float = 600
 /// Tablets: the game shrinks before the landscape controls drop below this scale.
 private let tabletMinScale: Float = 1.0
+/// Landscape tablets: the D-pad and face buttons are centered at this share of the screen height
+/// from the top, two fifths up from the bottom, where the thumbs rest.
+private let tabletThumbLine: Float = 0.6
+/// Center of the D-pad and face buttons in the SNES rail layout (PlayStation sits 8 lower).
+private let railThumbCenter: Float = 269
 
 private func isTablet(width: Int, height: Int, density: Float) -> Bool {
     Float(min(width, height)) / density >= tabletPoints
@@ -176,9 +181,10 @@ public func landscapeFrame(
     let yScale = min(scale, heightScale)
     let zoneWidth = railWidth * density * scale
     let zoneHeight = railHeight * density * yScale
-    // Phones center the controls; a tablet is gripped low, so they end level with the game's bottom edge.
+    // Phones center the controls; a tablet is gripped a little below its middle.
+    let thumbTop = Float(height) * tabletThumbLine - railThumbCenter * density * yScale
     let zoneTop: Float? = tablet
-        ? max(min(game.bottom, controlArea.bottom) - zoneHeight, controlArea.top)
+        ? max(min(thumbTop, controlArea.bottom - zoneHeight), controlArea.top)
         : nil
     return ScreenFrame(
         game: game,

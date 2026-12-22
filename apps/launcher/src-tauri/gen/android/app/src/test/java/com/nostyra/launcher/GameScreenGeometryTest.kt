@@ -79,11 +79,17 @@ class GameScreenGeometryTest {
         assertEquals(0f, portraitFrame(390, 844, Box(0f, 54f, 0f, 34f), 1f).spread, .001f)
     }
 
-    @Test fun landscapeTabletKeepsFullSizeControlsLowBesideTheGame() {
+    @Test fun landscapeTabletCentersTheThumbControlsTwoFifthsUpFromTheBottom() {
         val frame = landscapeFrame(1152, 720, Box.ZERO, 1f)
         assertEquals(1f, frame.scale, .001f)
         assertEquals(180f, frame.game.left, .5f)
-        for (zone in frame.zones.values) assertEquals(frame.game.bottom, zone.bottom, .001f)
+        for ((width, height) in listOf(1152 to 720, 1376 to 1032, 1024 to 768, 960 to 600)) {
+            val tablet = landscapeFrame(width, height, Box.ZERO, 1f)
+            val layout = padLayout(PadKind.SNES, portrait = false).associateBy { it.control }
+            fun box(control: PadControl) = tablet.placementBox(layout.getValue(control), 1f)
+            assertEquals(.6f * height, (box(PadControl.DPAD).top + box(PadControl.DPAD).bottom) / 2, .01f)
+            assertEquals(.6f * height, (box(PadControl.X).top + box(PadControl.B).bottom) / 2, .01f)
+        }
         // Phones keep the rails centered on the height.
         val phone = landscapeFrame(844, 390, Box.ZERO, 1f)
         val rail = phone.zones.getValue(Zone.LEFT_RAIL)

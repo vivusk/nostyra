@@ -38,6 +38,11 @@ private const val RAIL_SQUEEZE = 1.04f
 private const val TABLET_DP = 600f
 /** Tablets: the game shrinks before the landscape controls drop below this scale. */
 private const val TABLET_MIN_SCALE = 1f
+/** Landscape tablets: the D-pad and face buttons are centered at this share of the screen height
+ *  from the top, two fifths up from the bottom, where the thumbs rest. */
+private const val TABLET_THUMB_LINE = .6f
+/** Center of the D-pad and face buttons in the SNES rail layout (PlayStation sits 8 lower). */
+private const val RAIL_THUMB_CENTER = 269f
 
 private fun isTablet(width: Int, height: Int, density: Float) = minOf(width, height) / density >= TABLET_DP
 
@@ -97,10 +102,10 @@ internal fun landscapeFrame(
     val yScale = minOf(scale, heightScale)
     val zoneWidth = RAIL_WIDTH * density * scale
     val zoneHeight = RAIL_HEIGHT * density * yScale
-    // Phones center the controls; a tablet is gripped low, so they end level with the game's
-    // bottom edge (the screen's bottom when the game fills the height).
+    // Phones center the controls; a tablet is gripped a little below its middle.
+    val thumbTop = height * TABLET_THUMB_LINE - RAIL_THUMB_CENTER * density * yScale
     val zoneTop = if (!tablet) null else
-        (minOf(game.bottom, controlArea.bottom) - zoneHeight).coerceAtLeast(controlArea.top)
+        minOf(thumbTop, controlArea.bottom - zoneHeight).coerceAtLeast(controlArea.top)
     return ScreenFrame(game, null, mapOf(
         Zone.LEFT_RAIL to centeredBox(leftRail, zoneWidth, zoneHeight, zoneTop ?: centeredTop(leftRail, zoneHeight)),
         Zone.RIGHT_RAIL to centeredBox(rightRail, zoneWidth, zoneHeight, zoneTop ?: centeredTop(rightRail, zoneHeight)),
