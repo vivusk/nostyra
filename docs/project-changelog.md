@@ -7,6 +7,8 @@
 
 ## 2026-12-22 — v0.7.1
 - Release v0.7.1 (`docs/release-notes-v0.7.1.md`).
+- fix(ios): Tapping the search box or another text field no longer leaves the whole app zoomed in.
+- fix(mobile): Game details show the real file name instead of a percent-encoded one (`Ember%20Ronin.gba`).
 - feat(mobile): On landscape tablets the D-pad and face buttons are centered two fifths up from the bottom of the screen instead of level with the bottom of the game.
 - fix(ios): Give the app icon more space around the logo.
 - build(ios): The release script accepts the build number Xcode picks from App Store Connect, so uploads need no manual bump.

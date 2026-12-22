@@ -37,6 +37,7 @@ rayon.workspace = true
 rom-patch.workspace = true
 runner-session.workspace = true
 # Update checker: GitHub release tag vs CARGO_PKG_VERSION.
+percent-encoding.workspace = true
 semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
