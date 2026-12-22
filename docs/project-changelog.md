@@ -4,6 +4,7 @@
 - Branch model: `dev` (local work) → `main` (one commit per release, pushed with tag). `scripts/release.ps1 <version>` creates the release commit with dev's exact tree + annotated tag; never pushes. Guide: `docs/deployment-guide.md`. Repo: https://github.com/vivusk/nostyra.
 
 ## [Unreleased]
+- fix(ios): Local folder sync can read from the chosen folder again instead of pausing and asking for the folder on every sync.
 - docs(ios): Record the App Privacy and Age Rating answers, correct iOS settings paths, and prepare the TestFlight test instructions.
 - fix(ios): Export from a fresh archive, verify the release identity and Drive configuration, and record build provenance for the IPA.
 - fix(ios): Use opaque App Store icons, include third-party notices in the release bundle, declare RetroAchievements data and timestamp API use, and check core pin notices before updating checksums.

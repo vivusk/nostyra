@@ -36,7 +36,16 @@ enum SyncTreeIo {
     static func validateScratchFile(_ path: String, in scratchDir: URL) throws -> URL {
         try FileManager.default.createDirectory(at: scratchDir, withIntermediateDirectories: true)
         let scratch = scratchDir.resolvingSymlinksInPath().standardizedFileURL
-        let candidate = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL
+        // An export destination does not exist yet, and Foundation maps /private/var to /var only
+        // for existing paths. Resolve the parent, which exists, so both sides compare equal.
+        let file = URL(fileURLWithPath: path)
+        let name = file.lastPathComponent
+        guard name != "..", name != "." else { throw SyncTreeError.denied }
+        let candidate = file.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
+            .appendingPathComponent(name)
+        if (try? candidate.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true {
+            throw SyncTreeError.denied
+        }
         guard candidate.pathComponents.starts(with: scratch.pathComponents),
               candidate.pathComponents.count > scratch.pathComponents.count else {
             throw SyncTreeError.denied
