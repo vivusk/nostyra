@@ -48,4 +48,5 @@ export const desktopOnlyCommands: CommandTable = {
   netplay_room_status: desktopOnly,
   quit_session: desktopOnly,
   open_netplay_privacy: desktopOnly,
+  open_privacy_policy: desktopOnly,
 };

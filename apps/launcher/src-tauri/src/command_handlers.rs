@@ -7,8 +7,8 @@ use crate::commands::{
     data_folder_commands, dev_seed_commands, game_detail_commands, gamepad_capture_commands,
     gameplay_config_commands, home_commands, input_catalog_commands, library_commands,
     log_commands, memory_card_commands, missing_game_removal_commands, netplay_commands,
-    play_commands, resume_commands, save_state_commands, scan_commands, system_catalog_commands,
-    update_check_commands,
+    play_commands, privacy_policy_commands, resume_commands, save_state_commands, scan_commands,
+    system_catalog_commands, update_check_commands,
 };
 
 #[cfg(not(target_os = "ios"))]
@@ -88,6 +88,7 @@ pub fn invoke_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         data_folder_commands::check_data_folder,
         data_folder_commands::change_data_folder,
         dev_seed_commands::seed_fake_library,
+        privacy_policy_commands::open_privacy_policy,
         log_commands::open_logs_folder,
         log_commands::create_bug_report,
         update_check_commands::get_update_status,

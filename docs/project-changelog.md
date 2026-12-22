@@ -4,6 +4,7 @@
 - Branch model: `dev` (local work) → `main` (one commit per release, pushed with tag). `scripts/release.ps1 <version>` creates the release commit with dev's exact tree + annotated tag; never pushes. Guide: `docs/deployment-guide.md`. Repo: https://github.com/vivusk/nostyra.
 
 ## [Unreleased]
+- feat(launcher): Settings → App → About links to the privacy policy.
 - fix(ios): Local folder sync can read from the chosen folder again instead of pausing and asking for the folder on every sync.
 - fix(ios): Download the sync folder marker from iCloud when choosing a Local folder, say when it is still downloading, and log folder picker failures.
 - docs(ios): Record the App Privacy and Age Rating answers, correct iOS settings paths, and prepare the TestFlight test instructions.

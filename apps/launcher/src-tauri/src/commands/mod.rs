@@ -47,6 +47,7 @@ mod netplay_settings;
 pub mod play_commands;
 mod play_launch_builder;
 mod play_session_worker;
+pub mod privacy_policy_commands;
 mod ps2_bios_import;
 pub mod resume_commands;
 mod resume_point;

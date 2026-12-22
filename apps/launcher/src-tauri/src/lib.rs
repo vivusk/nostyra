@@ -173,6 +173,12 @@ pub fn run() -> anyhow::Result<()> {
     let builder = builder.plugin(android_drive_auth::init());
     builder
         .plugin(tauri_plugin_dialog::init())
+        // Rust-side use only: no link interception, no capability for the UI.
+        .plugin(
+            tauri_plugin_opener::Builder::new()
+                .open_js_links_on_click(false)
+                .build(),
+        )
         .manage(GamepadCapture::default())
         .manage(achievements_commands::RaAccountCache::default())
         .setup(|app| {

@@ -149,4 +149,6 @@ export const commands = {
   playGame: (gameId: number, loadState?: StateSlotId) =>
     invoke<void>("play_game", { gameId, loadState: loadState ?? null }),
   getActiveSession: () => invoke<number | null>("get_active_session"),
+  /** nostyra.com/privacy/ in the system browser (Settings → About). */
+  openPrivacyPolicy: () => invoke<void>("open_privacy_policy"),
 };

@@ -92,7 +92,7 @@ purchases, chat, social features or in-app browser.
 |---|---|---|
 | In-App Controls | Parental Controls | No |
 | In-App Controls | Age Assurance | No |
-| Capabilities | Unrestricted Web Access | No (Google sign-in uses the system authentication sheet; the app has no browser and no tappable external links) |
+| Capabilities | Unrestricted Web Access | No (Google sign-in uses the system authentication sheet; the app has no browser; its only external link opens the privacy policy in Safari) |
 | Capabilities | User-Generated Content | No |
 | Capabilities | Social Media | No |
 | Capabilities | Social Media Disabled for Users Under 13 | Not applicable (no social media features) |
