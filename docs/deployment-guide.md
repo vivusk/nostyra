@@ -406,7 +406,7 @@ protect on-device cached data, which qualifies as exempt under Apple's encryptio
 - Complete [Age Rating](app-store-listing.md#age-rating-app-store-connect-questionnaire),
   [App Privacy](app-store-listing.md#app-privacy-app-store-connect-answers), and
   [export compliance](app-store-listing.md#app-review-notes) using the listing answers.
-- Use version **0.7.0** for internal TestFlight and let the export pick the build number.
+- Use version **0.7.1** for internal TestFlight and let the export pick the build number.
   Paste the [What to Test text](app-store-listing.md#what-to-test-testflight) into the build's test information.
 - Ship the first App Store version with the next version bump. Include an iOS section in that release's
   `docs/release-notes-v<version>.md` covering changes since the previous release. Keep the published

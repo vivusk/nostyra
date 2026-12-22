@@ -15,7 +15,7 @@ Everything about installing and playing. The short overview is in the [README](.
    then click **Run anyway**.
 
 Needs Windows 10 / 11 x64 and the Microsoft Edge WebView2 Runtime (built into Windows 11 and updated
-Windows 10). See the [release notes](release-notes-v0.7.0.md) for requirements, known limits and how
+Windows 10). See the [release notes](release-notes-v0.7.1.md) for requirements, known limits and how
 to report bugs.
 
 **iOS (iPhone and iPad, iOS 16+):** install from TestFlight / the App Store (free, no ads or in-app

@@ -4,6 +4,9 @@
 - Branch model: `dev` (local work) → `main` (one commit per release, pushed with tag). `scripts/release.ps1 <version>` creates the release commit with dev's exact tree + annotated tag; never pushes. Guide: `docs/deployment-guide.md`. Repo: https://github.com/vivusk/nostyra.
 
 ## [Unreleased]
+
+## 2026-12-22 — v0.7.1
+- Release v0.7.1 (`docs/release-notes-v0.7.1.md`).
 - fix(ios): Give the app icon more space around the logo.
 - build(ios): The release script accepts the build number Xcode picks from App Store Connect, so uploads need no manual bump.
 - feat(mobile): The Android and iOS app icons follow the system light or dark mode (white or near-black background; iOS 18 or later).
