@@ -331,9 +331,11 @@ do not include iOS jobs). Because there is no iOS CI, run a quick compile check 
 cargo build -p nostyra-launcher --target aarch64-apple-ios
 ```
 
-1. **Bump build number:** increment `bundle.iOS.bundleVersion` by 1 in
-   `apps/launcher/src-tauri/tauri.ios.conf.json` before every new TestFlight or App Store upload
-   (matching the `bundle.android.versionCode` convention).
+1. **Build number:** leave `bundle.iOS.bundleVersion` in `apps/launcher/src-tauri/tauri.ios.conf.json`
+   alone. When App Store Connect already has that build number for the version, Xcode picks the next
+   free one while exporting the IPA. This needs a network connection and an Xcode account (or the API
+   key below) with access to the app. The script prints the final number and records it in the build
+   info. Only uploaded builds count: rebuilding before an upload gives the same number again.
 2. **Prepare signing secrets outside the repository:** create
    `~/Shinra/importances/nostyra/ios/signing.env` (`chmod 600`; override directory with
    `NOSTYRA_IOS_SECRETS_DIR`):
@@ -404,7 +406,7 @@ protect on-device cached data, which qualifies as exempt under Apple's encryptio
 - Complete [Age Rating](app-store-listing.md#age-rating-app-store-connect-questionnaire),
   [App Privacy](app-store-listing.md#app-privacy-app-store-connect-answers), and
   [export compliance](app-store-listing.md#app-review-notes) using the listing answers.
-- Use version **0.7.0** for internal TestFlight and increment `bundle.iOS.bundleVersion` on every upload.
+- Use version **0.7.0** for internal TestFlight and let the export pick the build number.
   Paste the [What to Test text](app-store-listing.md#what-to-test-testflight) into the build's test information.
 - Ship the first App Store version with the next version bump. Include an iOS section in that release's
   `docs/release-notes-v<version>.md` covering changes since the previous release. Keep the published

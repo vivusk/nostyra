@@ -35,7 +35,7 @@ SECRETS="${NOSTYRA_IOS_SECRETS_DIR:-$HOME/Shinra/importances/nostyra/ios}"
 SIGNING_ENV="$SECRETS/signing.env"
 command -v node >/dev/null || { echo "  ✗ node not found"; exit 1; }
 VERSION=$(node -p "require('./apps/launcher/src-tauri/tauri.conf.json').version")
-BUILD_NUMBER=$(node -p "require('./apps/launcher/src-tauri/tauri.ios.conf.json').bundle.iOS.bundleVersion || ''")
+MIN_BUILD_NUMBER=$(node -p "require('./apps/launcher/src-tauri/tauri.ios.conf.json').bundle.iOS.bundleVersion || ''")
 DIST="$ROOT/dist"
 APPLE_GEN="$ROOT/apps/launcher/src-tauri/gen/apple"
 BUILD_OUT="$APPLE_GEN/build"
@@ -43,9 +43,9 @@ CORES_DIR="$ROOT/apps/launcher/src-tauri/ios-cores"
 NAME="Nostyra-$VERSION-ios"
 BUNDLE_ID=com.nostyra.launcher
 
-echo "▸ Checking prerequisites (version $VERSION, build ${BUILD_NUMBER:-unset})"
+echo "▸ Checking prerequisites (version $VERSION, build ${MIN_BUILD_NUMBER:-unset} or higher)"
 bash "$ROOT/scripts/test-ios-entitlements.sh"
-[[ "$BUILD_NUMBER" =~ ^[1-9][0-9]*$ ]] || { echo "  ✗ bundle.iOS.bundleVersion must be a positive integer"; exit 1; }
+[[ "$MIN_BUILD_NUMBER" =~ ^[1-9][0-9]*$ ]] || { echo "  ✗ bundle.iOS.bundleVersion must be a positive integer"; exit 1; }
 command -v xcodebuild >/dev/null || { echo "  ✗ xcodebuild not found (install Xcode)"; exit 1; }
 command -v npm >/dev/null || { echo "  ✗ npm not found"; exit 1; }
 command -v cargo >/dev/null || export PATH="$(dirname "$(rustup which cargo)"):$PATH"
@@ -198,8 +198,10 @@ codesign -d --entitlements - "$APP_BUNDLE" |
     awk -v expected_app_id="$APPLE_DEVELOPMENT_TEAM.$BUNDLE_ID" -f "$ROOT/scripts/check-ios-entitlements.awk"
 echo "  ✓ entitlements clean (no get-task-allow, no dynamic-codesigning)"
 
-check_ios_metadata "$APP_BUNDLE/Info.plist" "$VERSION" "$BUILD_NUMBER" "$BUNDLE_ID"
-echo "  ✓ version, build number, bundle identifier and signing team match"
+check_ios_metadata "$APP_BUNDLE/Info.plist" "$VERSION" "$MIN_BUILD_NUMBER" "$BUNDLE_ID"
+BUILD_NUMBER=$(plist_value "$APP_BUNDLE/Info.plist" CFBundleVersion)
+echo "  ✓ version, bundle identifier and signing team match"
+echo "  ✓ build number $BUILD_NUMBER"
 
 if ! plutil -p "$APP_BUNDLE/Info.plist" | grep -Eq '"ITSAppUsesNonExemptEncryption" => (0|false)'; then
     echo "  ✗ Info.plist missing ITSAppUsesNonExemptEncryption = false"
@@ -282,7 +284,7 @@ mv -f "$OUTPUT_TMP/$NAME.ipa.sha256" "$DSYMS_ZIP" "$BUILD_INFO" "$DIST/"
 mv -f "$OUTPUT_TMP/$NAME.ipa" "$DIST/$NAME.ipa"
 
 echo ""
-echo "✓ $DIST/$NAME.ipa"
+echo "✓ $DIST/$NAME.ipa (version $VERSION, build $BUILD_NUMBER)"
 echo "✓ $DIST/$NAME.ipa.sha256"
 echo "✓ $DIST/$NAME.build-info.txt"
 echo "✓ $DIST/$NAME-dSYMs.zip"

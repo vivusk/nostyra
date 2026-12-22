@@ -5,6 +5,7 @@
 
 ## [Unreleased]
 - fix(ios): Give the app icon more space around the logo.
+- build(ios): The release script accepts the build number Xcode picks from App Store Connect, so uploads need no manual bump.
 - feat(mobile): The Android and iOS app icons follow the system light or dark mode (white or near-black background; iOS 18 or later).
 - feat(launcher): Settings → App → About links to the privacy policy.
 - fix(ios): Local folder sync can read from the chosen folder again instead of pausing and asking for the folder on every sync.

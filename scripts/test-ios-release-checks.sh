@@ -29,7 +29,11 @@ EOF
 
 check_ios_metadata "$plist" 0.7.0 4 com.nostyra.launcher
 reject "App version does not match" check_ios_metadata "$plist" 0.8.0 4 com.nostyra.launcher
-reject "Build number does not match" check_ios_metadata "$plist" 0.7.0 5 com.nostyra.launcher
+check_ios_metadata "$plist" 0.7.0 1 com.nostyra.launcher
+reject "Build number 4 is not" check_ios_metadata "$plist" 0.7.0 5 com.nostyra.launcher
+check_ios_build_number 10 9
+reject "Build number 1.2 is not" check_ios_build_number 1.2 1
+reject "Build number  is not" check_ios_build_number "" 1
 reject "Bundle identifier does not match" check_ios_metadata "$plist" 0.7.0 4 com.nostyra.other
 require_equal "Signing team" TEAM TEAM
 reject "Signing team does not match" require_equal "Signing team" OLDTEAM TEAM
