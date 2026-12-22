@@ -4,6 +4,8 @@
 - Branch model: `dev` (local work) → `main` (one commit per release, pushed with tag). `scripts/release.ps1 <version>` creates the release commit with dev's exact tree + annotated tag; never pushes. Guide: `docs/deployment-guide.md`. Repo: https://github.com/vivusk/nostyra.
 
 ## [Unreleased]
+- fix(ios): Give the app icon more space around the logo.
+- feat(mobile): The Android and iOS app icons follow the system light or dark mode (white or near-black background; iOS 18 or later).
 - feat(launcher): Settings → App → About links to the privacy policy.
 - fix(ios): Local folder sync can read from the chosen folder again instead of pausing and asking for the folder on every sync.
 - fix(ios): Download the sync folder marker from iCloud when choosing a Local folder, say when it is still downloading, and log folder picker failures.
