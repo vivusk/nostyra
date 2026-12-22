@@ -12,6 +12,9 @@ pub struct Grant {
     pub identity: String,
     pub label: String,
     pub granted: bool,
+    /// iOS only: iCloud has not delivered the folder marker yet.
+    #[serde(default)]
+    pub downloading: bool,
 }
 
 #[derive(Deserialize)]
@@ -92,6 +95,10 @@ mod tests {
         assert!(decode::<Choice>(json!({"uri":null}))?.uri.is_none());
         let grant: Grant = decode(json!({"identity":"a/b","label":"b","granted":true}))?;
         assert!(grant.granted && grant.label == "b" && grant.identity == "a/b");
+        assert!(!grant.downloading);
+        let grant: Grant =
+            decode(json!({"identity":"","label":"b","granted":false,"downloading":true}))?;
+        assert!(grant.downloading && !grant.granted);
         let list: Listing = decode(json!({"entries":[{"name":"a","dir":true}]}))?;
         let entry = ListEntry::from(list.entries.into_iter().next().ok_or_else(io_error)?);
         assert!(entry.is_dir && entry.name == "a");

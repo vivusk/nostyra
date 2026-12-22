@@ -65,14 +65,16 @@ struct SyncBookmarkStore {
         }
     }
 
-    func check(_ uri: String, selectedIdentity: String? = nil) -> (identity: String, label: String, granted: Bool) {
+    func check(_ uri: String, selectedIdentity: String? = nil)
+        -> (identity: String, label: String, granted: Bool, downloading: Bool) {
         guard let id = try? parseId(uri) else {
-            return (identity: "", label: "", granted: false)
+            return (identity: "", label: "", granted: false, downloading: false)
         }
         let file = bookmarkFile(id)
         let sidecar = identityFile(id)
         guard let (root, stale) = try? resolve(file) else {
-            return (identity: SyncFolderIdentity.cachedIdentity(at: sidecar) ?? "", label: "", granted: false)
+            return (identity: SyncFolderIdentity.cachedIdentity(at: sidecar) ?? "", label: "",
+                    granted: false, downloading: false)
         }
         let scoped = root.startAccessingSecurityScopedResource()
         defer { if scoped { root.stopAccessingSecurityScopedResource() } }
@@ -82,14 +84,23 @@ struct SyncBookmarkStore {
                 try? refreshed.write(to: file, options: .atomic)
             }
         }
-        let identity = isDir ? try? SyncFolderIdentity.resolve(
-            root: root, bookmarkId: id, sidecar: sidecar, deadline: Date().addingTimeInterval(5),
-            selectedIdentity: selectedIdentity
-        ) : nil
+        var identity: String?
+        var downloading = false
+        if isDir {
+            do {
+                identity = try SyncFolderIdentity.resolve(
+                    root: root, bookmarkId: id, sidecar: sidecar, deadline: Date().addingTimeInterval(10),
+                    selectedIdentity: selectedIdentity
+                )
+            } catch {
+                downloading = error as? SyncTreeError == .notDownloaded
+            }
+        }
         return (
             identity: identity ?? SyncFolderIdentity.cachedIdentity(at: sidecar) ?? "",
             label: root.lastPathComponent,
-            granted: identity != nil
+            granted: identity != nil,
+            downloading: downloading
         )
     }
 

@@ -99,6 +99,25 @@ mod mobile {
             .map_err(|_| CloudError::Other("Cannot open sync cache.".into()))
     }
     const LOST: &str = "Nostyra can no longer access the sync folder. Choose it again.";
+    const DOWNLOADING: &str =
+        "This folder is still downloading from iCloud. Check your connection, then choose it again.";
+    /// Why a folder check failed, logged without the folder name or path.
+    fn denied(check: &Result<crate::mobile_sync_tree_replies::Grant, CloudError>) -> &'static str {
+        match check {
+            Ok(grant) if grant.downloading => {
+                tracing::warn!(target: "cloud_sync", "sync folder marker is not downloaded yet");
+                DOWNLOADING
+            }
+            Ok(grant) => {
+                tracing::warn!(target: "cloud_sync", granted = grant.granted, "sync folder check refused");
+                LOST
+            }
+            Err(error) => {
+                tracing::warn!(target: "cloud_sync", %error, "sync folder check failed");
+                LOST
+            }
+        }
+    }
     fn check_tree(
         app: &AppHandle,
         uri: &str,
@@ -142,10 +161,11 @@ mod mobile {
                 AccountState::NeedsSignIn("Finish switching accounts before syncing."),
             );
         }
-        if refresh
-            && !matches!(check_tree(app, uri, Some(&binding)), Ok(g) if g.granted && g.identity == binding.id)
-        {
-            return forget(cloud, AccountState::NeedsSignIn(LOST));
+        if refresh {
+            let check = check_tree(app, uri, Some(&binding));
+            if !matches!(&check, Ok(g) if g.granted && g.identity == binding.id) {
+                return forget(cloud, AccountState::NeedsSignIn(denied(&check)));
+            }
         }
         cached_folder(cloud, &binding.id, uri, || {
             if !refresh {
@@ -226,8 +246,9 @@ mod mobile {
             return crate::ios_drive_auth::confirm_change(app, state);
         };
         let uri = binding.uri.ok_or(CloudError::AuthExpired)?;
-        if !matches!(check_tree(app, &uri, None), Ok(g) if g.granted && g.identity == binding.id) {
-            return Err(CloudError::Other(LOST.into()));
+        let check = check_tree(app, &uri, None);
+        if !matches!(&check, Ok(g) if g.granted && g.identity == binding.id) {
+            return Err(CloudError::Other(denied(&check).into()));
         }
         saves::confirm_switch(&state.paths.data_root, &state.db())?;
         Ok(())
@@ -244,10 +265,10 @@ mod mobile {
                 "Close the game before switching accounts.",
             ));
         }
-        let grant = check_tree(app, uri, selected)
-            .ok()
-            .filter(|g| g.granted)
-            .ok_or_else(|| CommandError::invalid(LOST))?;
+        let grant = match check_tree(app, uri, selected) {
+            Ok(grant) if grant.granted => grant,
+            check => return Err(CommandError::invalid(denied(&check))),
+        };
         let tree = MobileSyncTree {
             app: app.clone(),
             uri: uri.into(),

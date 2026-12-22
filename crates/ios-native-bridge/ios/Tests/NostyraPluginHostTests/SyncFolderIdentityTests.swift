@@ -78,9 +78,28 @@ final class SyncFolderIdentityTests: XCTestCase {
         try fm.createDirectory(at: parent, withIntermediateDirectories: true)
         try Data().write(to: parent.appendingPathComponent(".folder-id.icloud"))
         XCTAssertThrowsError(try resolve()) { error in
-            XCTAssertEqual(error as? SyncTreeError, .io)
+            XCTAssertEqual(error as? SyncTreeError, .notDownloaded)
         }
         XCTAssertFalse(fm.fileExists(atPath: marker.path))
         XCTAssertFalse(fm.fileExists(atPath: sidecar.path))
+    }
+
+    func testPendingDownloadIsRequestedOnceAndAwaited() throws {
+        var starts = 0
+        var polls = 0
+        try SyncFolderIdentity.waitForDownload(
+            until: Date().addingTimeInterval(5), pollInterval: 0.001,
+            isPending: { polls += 1; return polls < 4 }, start: { starts += 1 }
+        )
+        XCTAssertEqual(starts, 1)
+        XCTAssertEqual(polls, 4)
+    }
+
+    func testDownloadThatNeverFinishesReportsNotDownloaded() {
+        XCTAssertThrowsError(try SyncFolderIdentity.waitForDownload(
+            until: Date().addingTimeInterval(0.02), pollInterval: 0.001, isPending: { true }, start: {}
+        )) { error in
+            XCTAssertEqual(error as? SyncTreeError, .notDownloaded)
+        }
     }
 }

@@ -143,7 +143,10 @@ pub async fn pick_mobile_sync_tree(app: tauri::AppHandle) -> Result<Option<Strin
         crate::mobile_local_folder_account::recover_grants(&app);
         call::<Choice>(&app, "chooseSyncTree", json!({}))
             .map(|choice| choice.uri)
-            .map_err(|e| e.to_string())
+            .map_err(|error| {
+                tracing::warn!(target: "cloud_sync", %error, "sync folder picker failed");
+                error.to_string()
+            })
     })
     .await
     .map_err(|_| "Sync folder picker unavailable".to_owned())?

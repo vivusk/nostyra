@@ -14,7 +14,12 @@ enum SyncFolderIdentity {
         }
 
         let marker = try SyncTreeIo.resolvePath("nostyra-cloud/folder-id", under: root)
-        try requireDownloaded(marker)
+        // Leave time to read the marker once it arrives.
+        try waitForDownload(
+            until: deadline.addingTimeInterval(-1),
+            isPending: { isDownloadPending(marker) },
+            start: { try FileManager.default.startDownloadingUbiquitousItem(at: marker) }
+        )
         let existing: String?
         do {
             existing = try SyncTreeIo.withCoordinator(deadline: deadline) { coordinator in
@@ -85,11 +90,29 @@ enum SyncFolderIdentity {
     }
 
     private static func requireDownloaded(_ url: URL) throws {
+        if isDownloadPending(url) { throw SyncTreeError.notDownloaded }
+    }
+
+    private static func isDownloadPending(_ url: URL) -> Bool {
         let placeholder = url.deletingLastPathComponent().appendingPathComponent(".folder-id.icloud")
-        let values = try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
-        if FileManager.default.fileExists(atPath: placeholder.path)
-            || values?.ubiquitousItemDownloadingStatus.map({ $0 != .current }) == true {
-            throw SyncTreeError.io
+        // URL caches resource values, which would hide the end of a download while polling.
+        var fresh = url
+        fresh.removeAllCachedResourceValues()
+        let values = try? fresh.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
+        return FileManager.default.fileExists(atPath: placeholder.path)
+            || values?.ubiquitousItemDownloadingStatus.map({ $0 != .current }) == true
+    }
+
+    /// iCloud does not fetch the marker by itself, so request it before waiting.
+    static func waitForDownload(
+        until deadline: Date, pollInterval: TimeInterval = 0.1,
+        isPending: () -> Bool, start: () throws -> Void
+    ) throws {
+        guard isPending() else { return }
+        do { try start() } catch { throw SyncTreeError.notDownloaded }
+        while isPending() {
+            guard Date() < deadline else { throw SyncTreeError.notDownloaded }
+            Thread.sleep(forTimeInterval: pollInterval)
         }
     }
 }

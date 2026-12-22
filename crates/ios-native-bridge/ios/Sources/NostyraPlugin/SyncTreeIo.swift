@@ -5,6 +5,7 @@ enum SyncTreeError: String, Error, Equatable {
     case denied = "denied"
     case full = "full"
     case timeout = "timeout"
+    case notDownloaded = "not_downloaded"
     case io = "io"
 }
 

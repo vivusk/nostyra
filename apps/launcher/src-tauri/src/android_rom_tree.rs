@@ -28,9 +28,13 @@ pub fn init<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
 pub async fn pick_mobile_rom_tree(app: tauri::AppHandle) -> Result<Option<TreeResponse>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let plugin = app.state::<PluginHandle<tauri::Wry>>();
-        let response: TreeResponse = plugin
-            .run_mobile_plugin("chooseTree", ())
-            .map_err(|error| error.to_string())?;
+        let response: TreeResponse =
+            plugin
+                .run_mobile_plugin("chooseTree", ())
+                .map_err(|error| {
+                    tracing::warn!(%error, "ROM folder picker failed");
+                    error.to_string()
+                })?;
         Ok(response.uri.is_some().then_some(response))
     })
     .await

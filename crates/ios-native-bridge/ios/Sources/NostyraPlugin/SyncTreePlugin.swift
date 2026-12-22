@@ -28,6 +28,7 @@ private struct SyncGrantReply: Encodable {
     let identity: String
     let label: String
     let granted: Bool
+    let downloading: Bool
 }
 
 private struct SyncListingReply: Encodable {
@@ -120,7 +121,8 @@ extension NostyraPlugin {
                 invoke.resolve(SyncGrantReply(
                     identity: grant.identity,
                     label: grant.label,
-                    granted: grant.granted
+                    granted: grant.granted,
+                    downloading: grant.downloading
                 ))
             } catch {
                 invoke.resolve(SyncErrorReply(error: SyncTreeIo.mapError(error).rawValue))
