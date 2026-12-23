@@ -42,6 +42,12 @@ impl SdlGlProvider {
     /// not stable on the pinned toolchain).
     fn sdl(&self) -> Result<&Sdl, String> {
         if self.sdl.get().is_none() {
+            // SDL turns SIGINT / SIGTERM into Quit in its pump, which macOS runs bypass
+            // while SDL video is up (`next_queued_event`): keep the default handlers, or
+            // the process would ignore both. Must be set before SDL's events start.
+            if cfg!(target_os = "macos") {
+                sdl3::hint::set("SDL_NO_SIGNAL_HANDLERS", "1");
+            }
             let sdl = sdl3::init().map_err(|e| format!("SDL init failed: {e}"))?;
             let _ = self.sdl.set(sdl);
         }

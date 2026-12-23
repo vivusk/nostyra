@@ -6,7 +6,8 @@
 //! loop (`SDL_WINDOWS_ENABLE_MESSAGELOOP=0`): winit's loop dispatches every message
 //! of this thread, the hidden window's included. [`SdlRuntime::pump`] still pumps
 //! SDL's own event queue (gamepad hotplug, buttons/axes, SIGINT quit) on the main
-//! thread before each emulated frame.
+//! thread before each emulated frame. On macOS with an OpenGL core it must not let SDL
+//! run the Cocoa event loop (see `bypass_cocoa_pump`).
 
 use input_mapping::JoypadInputSource;
 use sdl3::event::Event;
@@ -24,6 +25,8 @@ pub fn set_process_hints() {
 
 pub struct SdlRuntime {
     _sdl: Sdl,
+    /// For [`GamepadSubsystem::update`] when SDL's own pump is bypassed.
+    gamepad: GamepadSubsystem,
     audio: Option<AudioSubsystem>,
     event_pump: EventPump,
 }
@@ -43,6 +46,7 @@ impl SdlRuntime {
         Ok((
             Self {
                 _sdl: sdl,
+                gamepad: gamepad.clone(),
                 audio,
                 event_pump,
             },
@@ -59,7 +63,8 @@ impl SdlRuntime {
     /// Returns true if SDL asked to quit.
     pub fn pump(&mut self, input: &mut JoypadInputSource) -> bool {
         let mut quit = false;
-        for event in self.event_pump.poll_iter() {
+        let bypass_cocoa = self.bypass_cocoa_pump();
+        while let Some(event) = self.next_event(bypass_cocoa) {
             match event {
                 Event::GamepadAdded { which, .. } => input.gamepads_mut().on_added(which),
                 Event::GamepadRemoved { which, .. } => input.gamepads_mut().on_removed(which),
@@ -77,5 +82,24 @@ impl SdlRuntime {
             }
         }
         quit
+    }
+
+    /// True when SDL's pump would run the Cocoa event loop (macOS with an OpenGL core):
+    /// `pump` runs inside a winit handler, where a nested Cocoa event aborts the process.
+    /// Reads the pads here, as SDL's pump would have done.
+    fn bypass_cocoa_pump(&self) -> bool {
+        let bypass = cfg!(target_os = "macos") && hw_render_gl::sdl_video_active();
+        if bypass {
+            self.gamepad.update();
+        }
+        bypass
+    }
+
+    fn next_event(&mut self, bypass_cocoa: bool) -> Option<Event> {
+        if bypass_cocoa {
+            hw_render_gl::next_queued_event(&mut self.event_pump)
+        } else {
+            self.event_pump.poll_event()
+        }
     }
 }

@@ -66,7 +66,8 @@ fn gl_headless_smoke_is_not_black() {
         eprintln!("skipped: {} not built yet", rom.display());
         return;
     }
-    if !gl_test_gate() {
+    // The gate cannot probe from a macOS test thread; there exit code 6 means no OpenGL.
+    if !cfg!(target_os = "macos") && !gl_test_gate() {
         return;
     }
     let data = scratch("n64-gl-smoke");
@@ -74,10 +75,53 @@ fn gl_headless_smoke_is_not_black() {
     let args = ["--system", system, "--headless-frames", "120"];
     let out = runner(&core, &rom, &data, &args);
     let stderr = String::from_utf8_lossy(&out.stderr);
+    if cfg!(target_os = "macos") && out.status.code() == Some(ipc_protocol::EXIT_GRAPHICS) {
+        eprintln!("skipped: no OpenGL 3.3 here");
+        return;
+    }
     assert_eq!(out.status.code(), Some(0), "{stderr}");
     let line = result_line(&out);
     assert!(
         line.starts_with("frames=120 ") && line.contains(" nonblack=true "),
         "{line}"
     );
+}
+
+/// A real game window with an OpenGL core stays up. SDL's pump once ran the Cocoa
+/// event loop inside a winit handler, which aborted the runner on its first redraws.
+#[cfg(target_os = "macos")]
+#[test]
+fn windowed_gl_core_survives_the_macos_event_loop() {
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    let Some(core) = n64_core() else { return };
+    let rom = repo("test-assets/roms/nostyra-test.z64");
+    let data = scratch("n64-gl-window");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_nostyra-runner"))
+        .arg("--core")
+        .arg(&core)
+        .arg("--rom")
+        .arg(&rom)
+        .arg("--data-dir")
+        .arg(&data)
+        .args(["--system", system_catalog::NINTENDO_64.id])
+        .env("SDL_AUDIO_DRIVER", "dummy") // the test ROM beeps
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(8) {
+        if let Some(status) = child.try_wait().unwrap() {
+            if status.code() == Some(ipc_protocol::EXIT_GRAPHICS) {
+                eprintln!("skipped: no OpenGL 3.3 here");
+                return;
+            }
+            panic!("the runner ended by itself: {status}");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    child.kill().unwrap();
+    child.wait().unwrap();
 }
