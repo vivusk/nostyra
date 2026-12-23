@@ -39,7 +39,8 @@ shaders, soft patches (IPS / UPS / BPS), RetroAchievements (softcore), online co
 - **Android (beta, ARM64, Android 10+):** in closed testing on Google Play. Meanwhile, install the test APK from
   [GitHub Releases](https://github.com/vivusk/nostyra/releases) (see its release notes before switching to the Play
   version later) or [build it yourself](docs/deployment-guide.md#android-development-build). [Google Drive sync](docs/deployment-guide.md#android-save-sync) can include SNES and Sega save slots 0–9.
-- **iOS (iPhone and iPad, iOS 16+):** built locally for TestFlight / App Store (free, no ads or in-app purchases),
+- **iOS (iPhone and iPad, iOS 16+):** install from the
+  [App Store](https://apps.apple.com/app/nostyra/id6849864456) (free, no ads or in-app purchases),
   or [build it yourself](docs/deployment-guide.md#ios-development-build). [iOS save sync](docs/deployment-guide.md#ios-save-sync)
   supports Google Drive and Local folders (such as iCloud Drive) and includes SNES and Sega save slots 0–9.
 
