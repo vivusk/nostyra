@@ -4,11 +4,11 @@
 - Branch model: `dev` (local work) → `main` (one commit per release, pushed with tag). `scripts/release.ps1 <version>` creates the release commit with dev's exact tree + annotated tag; never pushes. Guide: `docs/deployment-guide.md`. Repo: https://github.com/vivusk/nostyra.
 
 ## [Unreleased]
+
+## 2026-12-23 — v0.7.1
+- Release v0.7.1 (`docs/release-notes-v0.7.1.md`).
 - fix(macos): Nintendo 64 games no longer quit right after starting. The runner aborted on every core that draws with OpenGL.
 - fix(macos): Nintendo 64 games show their picture instead of a black screen.
-
-## 2026-12-22 — v0.7.1
-- Release v0.7.1 (`docs/release-notes-v0.7.1.md`).
 - fix(ios): Tapping the search box or another text field no longer leaves the whole app zoomed in.
 - fix(mobile): Game details show the real file name instead of a percent-encoded one (`Ember%20Ronin.gba`).
 - feat(mobile): On landscape tablets the D-pad and face buttons are centered two fifths up from the bottom of the screen instead of level with the bottom of the game.
