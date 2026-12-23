@@ -60,6 +60,11 @@ echo "▸ Building universal Nostyra.app"
 [ -d "$APP" ] || { echo "  ✗ $APP not found after build"; exit 1; }
 # The launcher spawns nostyra-runner from beside its own executable.
 cp "$RUNNER" "$APP/Contents/MacOS/nostyra-runner"
+# Newer Xcodes link the Intel slice to @rpath/libswiftCoreMedia.dylib without any rpath, so
+# it dies at launch. Point it at the system Swift libraries (must happen before signing).
+for bin in nostyra-launcher nostyra-runner; do
+    install_name_tool -add_rpath /usr/lib/swift "$APP/Contents/MacOS/$bin"
+done
 
 echo "▸ Signing (Developer ID + hardened runtime, inside-out)"
 codesign --force --timestamp --options runtime --entitlements "$RUNNER_ENTITLEMENTS" \
@@ -67,6 +72,15 @@ codesign --force --timestamp --options runtime --entitlements "$RUNNER_ENTITLEME
 codesign --force --timestamp --options runtime --sign "$DEV_ID" "$APP"
 codesign --verify --strict --deep --verbose=2 "$APP" 2>&1 | sed 's/^/  /'
 lipo -info "$APP/Contents/MacOS/nostyra-launcher" "$APP/Contents/MacOS/nostyra-runner" | sed 's/^/  /'
+# Start both slices: a missing library only shows at launch. An Apple Silicon Mac needs
+# Rosetta for the Intel one; an Intel Mac cannot run the arm64 one.
+for arch in x86_64 arm64; do
+    if arch "-$arch" /usr/bin/true 2>/dev/null; then
+        arch "-$arch" "$APP/Contents/MacOS/nostyra-runner" --version | sed "s/^/  $arch: /"
+    else
+        echo "  ⚠ $arch slice not started: this Mac cannot run it"
+    fi
+done
 
 notarize() { # $1 = file to submit
     local log; log=$(mktemp)
