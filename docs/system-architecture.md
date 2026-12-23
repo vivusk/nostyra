@@ -45,21 +45,68 @@ nostyra.com/play (static files, Chrome / Edge)
   desktop `nostyra.db` and artwork cache (the web has its own DB and cache in OPFS). No lock between
   the editions (atomic writes, last write wins); one web tab via Web Lock `nostyra-online`.
 
-### 1.2 Android beta
+### 1.2 Mobile sessions
+
+Android uses JNI in `android_game_session_jni`. iOS calls the C ABI
+in `ios_game_session_ffi` through the Swift package's `NostyraFFI` target
+(`crates/ios-native-bridge/ios/`).
+Both use `mobile_game_session` on a single emulation thread. The session owns
+the core, state slots, rewind history, input and achievement processing.
+Swift consumes borrowed BGRA pixels and interleaved stereo samples before
+the next frame. It frees owned error and notice strings with `nostyra_string_free`.
+Both platforms preserve the `android-accounts` and `android-states` directory names.
+
+#### iOS native game screen
+
+`crates/ios-native-bridge/ios/` splits pure layout/input geometry (`NostyraGameLogic`,
+tested on macOS via `swift test`) from UIKit integration (`NostyraPlugin`).
+`startGame` presents `GameViewController` fullscreen over the Tauri WebView.
+`GameEmulationThread` (QoS `.userInteractive`) owns all `nostyra_game_*` calls,
+paces frames with `mach_absolute_time`/`mach_wait_until` against `nostyra_game_fps()`
+(avoiding 120 Hz/50 Hz drift from `CADisplayLink`), drops video while keeping audio
+when >1 frame behind, and blits BGRA textures directly to a `CAMetalLayer`
+(`GameMetalView`, nearest-neighbor sampler) without touching UIKit off the main thread.
+`GameAudioOutput` feeds `AVAudioEngine` + `AVAudioSourceNode` from a ~100 ms ring
+buffer (`GameAudioRingBuffer`) using `.ambient` session category (respects the mute
+switch) and pauses on interruptions or headphone disconnects. On `willResignActive`
+and `didEnterBackground`, gameplay pauses and checkpoints synchronously via
+`nostyra_game_flush()`. Touch controls (`GamePadOverlayView`) share the Android
+portrait/landscape/tablet geometry and hide automatically when a `GCController`
+gamepad connects.
+
+#### iOS packaging, privacy & release
+
+`apps/launcher/src-tauri/gen/apple/PrivacyInfo.xcprivacy` declares `NSPrivacyTracking = false`,
+empty `NSPrivacyCollectedDataTypes`, and the four empirically used required-reason API categories
+(`FileTimestamp` `C617.1`, `SystemBootTime` `35F9.1`, `DiskSpace` `E174.1`, `UserDefaults` `CA92.1`).
+`Info.plist` sets `ITSAppUsesNonExemptEncryption = false` (standard HTTPS + local AES-GCM cache
+protection only), `UIRequiredDeviceCapabilities = [arm64, metal]`, and `CFBundleDisplayName = Nostyra`;
+release entitlements are empty (`<dict/>`). iOS releases are built locally with
+`scripts/build-ios-release.sh` (verifying signatures, entitlements, core pins, and absence of
+`ios-bench` / desktop OAuth secrets / test ROMs) and uploaded manually via Transporter or Xcode
+Organizer; GitHub Actions workflows never build iOS.
+
+#### Android beta
 
 The Tauri launcher uses Android's Storage Access Framework to scan selected ROM
 folders. A native Android activity hosts the libretro session in the app process.
 Android bundles ARM64 builds of the desktop defaults for every supported system.
-The catalog flag `android_core_shares_states` selects desktop slot files in the game's
+The catalog flag `mobile_core_shares_states` selects desktop slot files in the game's
 save folder for Snes9x (SNES) and Genesis Plus GX (Sega). Other systems use
 account-specific containers under `android-states/`.
 
-Cartridge save and RTC writes use a recoverable checkpoint before Google Drive sync.
-Drive covers in-game saves across supported systems, including clocks, Lynx EEPROM
+Cartridge save and RTC writes use a recoverable checkpoint before sync.
+Android uses one destination at a time. Google Drive and Local folder both cover in-game saves across supported systems, including clocks, Lynx EEPROM
 and PlayStation memory cards. Android automatically syncs numbered slots 0–9
 for Snes9x and Genesis Plus GX. Local slots are shared across accounts. Resume points, web states and
 other cores’ states stay outside Android sync. Google Play services
-authorizes each account and Android Keystore protects RetroAchievements credentials.
+authorizes Drive accounts and Android Keystore protects RetroAchievements credentials.
+
+For Local folder, `SyncTreePlugin.kt` runs document operations on a background executor.
+`android_sync_tree.rs` transfers data through private scratch files. The Rust document
+provider journals metadata replacements before truncation. The save owner includes
+the provider and a stable identity, so confirming a switch preserves pending saves
+for the previous owner. See [Android save sync](deployment-guide.md#android-save-sync).
 
 ## 2. Repository Layout (Cargo workspace)
 
@@ -927,7 +974,7 @@ Chrome swap files (`*.crswap`, `ipc_protocol::is_browser_swap_file`) are what an
 
 ## 7. Platform Notes
 - **Windows**: DX12/Vulkan via wgpu; MSI/NSIS via Tauri bundler.
-- **OpenGL cores (M10)**: need an OpenGL 3.3 driver (the hidden GL context may sit on an iGPU of a hybrid laptop: CPU readback cost only). macOS has no 3.x compatibility profile, and Mupen asks for a compat context → GLideN64 likely fails there (open question: map to a 3.3 core forward-compatible context); SDL windows are main-thread only on macOS, so the in-binary GL suite skips there. Linux CI runs the GL tests on Mesa llvmpipe (`SDL_VIDEO_DRIVER=offscreen`, `NOSTYRA_REQUIRE_GL=1`).
+- **OpenGL cores (M10)**: need an OpenGL 3.3 driver (the hidden GL context may sit on an iGPU of a hybrid laptop: CPU readback cost only). macOS has no 3.x compatibility profile: Mupen gets a core profile there (OpenGL 4.1 on Metal). Two macOS-only workarounds: the runner reads SDL's event queue without pumping Cocoa while SDL video is active (`sdl_event_queue`; a pump inside a winit handler aborts the process), and `gl_vertex_attrib_fix` gives an enabled attribute without a buffer a default pointer (GLideN64 leaves one, and Apple's driver then rejects the draw: black screen). SDL windows are main-thread only on macOS, so the in-binary GL suite skips there; the N64 process tests (`runner_n64_gl_tests`) do run on a Mac that has the core. Linux CI runs the GL tests on Mesa llvmpipe (`SDL_VIDEO_DRIVER=offscreen`, `NOSTYRA_REQUIRE_GL=1`).
 - **PCEE2 tests (M18)**: every real-core PS2 suite needs the user's BIOS (`NOSTYRA_PS2_BIOS_DIR`), so none runs in CI on any OS; with GL refused the suites take the core's readback path. Linux / macOS builds of the core exist on the buildbot (`fetch-pcee2-core.sh`) but are untested; Windows is the only verified target so far.
 - **Dolphin tests (M14)**: Null-renderer suites (`dolphin_renderer=Null`: boot, MEM1 field counter, pad words, audio, clean state refusal) run on every OS; the GL suites (pixels and every state / slot / guard / strict-version / content-tag / resume suite) are GL-gated, so they run on Linux CI (llvmpipe) and a dev GPU but **not on Windows CI** (no GL 3.3 there; accepted) and not on macOS (SDL main-thread limit). Suites stay in-process in the runner test binary (keep-loaded makes several Dolphin sessions per process safe); process tests that spawn a Dolphin runner use `support::output_within` (deadline, kill on timeout). macOS arm64 JIT needs the `allow-jit` entitlement for a hardened runner (unverified).
 - **macOS**: Metal; universal or per-arch builds; cores must be signed/notarized.

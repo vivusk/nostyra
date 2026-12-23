@@ -12,32 +12,33 @@ export type DetailTab = (typeof ALL_TABS)[number];
 export const detailTabPanelId = "detail-tab-panel";
 
 interface DetailTabsProps {
+  tabs: readonly DetailTab[];
   value: DetailTab;
   onChange: (tab: DetailTab) => void;
 }
 
 /** ARIA tablist: Left/Right (and Home/End) move between tabs; the active tab has a
  *  3 px accent underline (mockup). Panels use `detailTabPanelId`. */
-export function DetailTabs({ value, onChange }: DetailTabsProps) {
+export function DetailTabs({ tabs, value, onChange }: DetailTabsProps) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const current = DETAIL_TABS.indexOf(value);
-    const last = DETAIL_TABS.length - 1;
+    const current = tabs.indexOf(value);
+    const last = tabs.length - 1;
     const next =
-      e.key === "ArrowRight" ? (current + 1) % DETAIL_TABS.length
-      : e.key === "ArrowLeft" ? (current + last) % DETAIL_TABS.length
+      e.key === "ArrowRight" ? (current + 1) % tabs.length
+      : e.key === "ArrowLeft" ? (current + last) % tabs.length
       : e.key === "Home" ? 0
       : e.key === "End" ? last
       : null;
     if (next === null) return;
     e.preventDefault();
-    onChange(DETAIL_TABS[next]);
+    onChange(tabs[next]);
     refs.current[next]?.focus();
   };
 
   return (
     <div role="tablist" aria-label="Game sections" onKeyDown={onKeyDown} className="flex flex-wrap gap-8 border-b border-[#22222A] px-10 phone:launcher-scroll-row phone:gap-f5 phone:px-f21">
-      {DETAIL_TABS.map((tab, index) => {
+      {tabs.map((tab, index) => {
         const active = tab === value;
         return (
           <button

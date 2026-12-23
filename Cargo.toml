@@ -5,6 +5,7 @@ members = [
     # Netplay signaling server (M20): deployed on the VPS, never shipped in the portable zip.
     "apps/netplay-server",
     "apps/launcher/src-tauri",
+    "crates/ios-native-bridge",
     "crates/libretro-host",
     "crates/video-renderer",
     "crates/audio-output",
@@ -32,13 +33,14 @@ members = [
 ]
 
 [workspace.package]
-version = "0.7.0"
+version = "0.7.1"
 edition = "2021"
 rust-version = "1.99"
 license = "GPL-3.0-or-later"
 
 # Shared versions; crates opt in with `dep.workspace = true`.
 [workspace.dependencies]
+ios-native-bridge = { path = "crates/ios-native-bridge" }
 libretro-host = { path = "crates/libretro-host" }
 video-renderer = { path = "crates/video-renderer" }
 audio-output = { path = "crates/audio-output" }

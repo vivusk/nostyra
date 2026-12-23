@@ -2,7 +2,7 @@
 //! (`Transferring`), then one backup-by-rename + rename-into-place pass
 //! (`Applying`). A missing / corrupt blob aborts the pull before any local change:
 //! the manifest is re-read once — moved (another PC committed, GC may have removed
-//! blobs under this lagging reader) → restart; unchanged → `RemoteInconsistent` and
+//! blobs under this lagging reader) → restart; unchanged → wait for late blobs or set
 //! a `repair` flag on the unit's `index.json` entry.
 
 use crate::cloud_index::{update_index, IndexEntry, RepairRef};
@@ -63,6 +63,11 @@ impl UnitRun<'_, '_> {
     ) -> Result<Step, SyncUnitError> {
         if self.current_rev()? != remote.rev {
             return Ok(Step::Restart);
+        }
+        if crate::late_blob_wait::observe(self.ctx, self.unit, remote.rev.as_ref(), &broken)? {
+            let paths = broken.into_iter().map(|item| item.path).collect();
+            self.outcome.status = SyncStatus::RemotePending { paths };
+            return Ok(Step::Done);
         }
         if !pull_only {
             self.flag_repair(remote, &broken);

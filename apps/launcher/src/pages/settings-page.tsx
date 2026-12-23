@@ -1,3 +1,4 @@
+import { isMobile } from "../lib/platform-flags";
 import { useEffect } from "react";
 import { capabilities } from "../backend";
 import { SettingsCategoryNav } from "../components/settings/settings-category-nav";
@@ -14,7 +15,7 @@ import { PageHeader } from "./page-header";
 export function SettingsPage() {
   const { route, navigate } = useNavigation();
   const { data: setup } = useSetupState();
-  const categories = settingsCategories(capabilities, setup?.android);
+  const categories = settingsCategories(capabilities, isMobile(setup));
   const active = resolveSettingsCategory(
     route.page === "settings" ? route.category : null,
     readLastSettingsCategory(),

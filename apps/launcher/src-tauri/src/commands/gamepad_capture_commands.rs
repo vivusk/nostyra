@@ -10,9 +10,7 @@ use tauri::{AppHandle, Manager, State};
 use crate::app_state::{lock, AppState};
 use crate::command_error::CommandResult;
 use crate::commands::blocking::run_blocking;
-use crate::gamepad_capture_filter::LabelStyle;
-use crate::gamepad_capture_state::GamepadCapture;
-use crate::gamepad_capture_thread::CapturedInput;
+use crate::gamepad_capture_state::{CapturedInput, GamepadCapture, LabelStyle};
 
 /// Upper bound of one capture (the UI waits 5 s); longer requests are clamped.
 pub const MAX_CAPTURE_MS: u64 = 10_000;

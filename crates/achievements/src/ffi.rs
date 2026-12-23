@@ -15,6 +15,8 @@ mod hash_cd_reader;
 #[allow(dead_code)]
 mod hash_ffi;
 mod hash_file_reader;
+#[cfg(target_os = "ios")]
+mod ios_version;
 #[allow(dead_code)]
 mod libretro_ffi;
 mod option_rules;
@@ -33,6 +35,8 @@ pub use api_calls::{error_text, login_request, parse_login_response};
 pub use api_replay_calls::{
     award_request, parse_award_response, parse_submit_response, submit_request,
 };
+#[cfg(target_os = "ios")]
+pub use ios_version::ios_version;
 pub use option_rules::rc_setting_allowed;
 pub use raw_client::RawClient;
 pub use raw_hash::{generate_hash, HashReaders};

@@ -44,6 +44,7 @@ pub fn run_game_job<H: CloudHost>(
     let Some(guard) = ctx.cloud.claim(kind, deadline, stop) else {
         return SyncGameResult::Offline;
     };
+    let started = Instant::now();
     let units = &request.units;
     let pre_play_account;
     let account = if kind == JobKind::PrePlay {
@@ -67,6 +68,7 @@ pub fn run_game_job<H: CloudHost>(
     } else {
         sync_units_yielding(&ctx, &guard, request, unit_is_current)
     };
+    account.provider.log_job(started.elapsed());
     drop(guard);
     let result = game_result(account, units, &results);
     record_game_result(ctx.cloud, request.game_id, &result, &results);
@@ -163,12 +165,34 @@ pub fn run_within_budget<H: CloudHost>(
 }
 
 /// Syncs the saves from the finished session and reports its result to the launcher.
+#[cfg(any(not(target_os = "ios"), test))]
 pub fn spawn_post_session_job<H: CloudHost>(host: H, request: GameSyncRequest, sync_id: u32) {
+    spawn_post_session_job_with(
+        host,
+        request,
+        sync_id,
+        Arc::new(AtomicBool::new(false)),
+        || {},
+    );
+}
+
+/// Like [`spawn_post_session_job`] with an external cancel flag and completion hook
+/// (used on iOS to pair with `UIApplication.beginBackgroundTask`).
+pub fn spawn_post_session_job_with<H: CloudHost>(
+    host: H,
+    request: GameSyncRequest,
+    sync_id: u32,
+    stop: Arc<AtomicBool>,
+    on_finish: impl FnOnce() + Send + 'static,
+) {
     let worker = host.clone();
     let game_id = request.game_id;
     let spawned = std::thread::Builder::new()
         .name("cloud-push".into())
-        .spawn(move || run_post_session_job(&worker, &request, sync_id));
+        .spawn(move || {
+            run_post_session_job_with(&worker, &request, sync_id, stop);
+            on_finish();
+        });
     if let Err(err) = spawned {
         tracing::warn!(target: "cloud_sync", %err, "cannot start the cloud push");
         let result = SyncGameResult::Skipped {
@@ -178,13 +202,23 @@ pub fn spawn_post_session_job<H: CloudHost>(host: H, request: GameSyncRequest, s
     }
 }
 
+#[cfg(test)]
 pub(crate) fn run_post_session_job(host: &impl CloudHost, request: &GameSyncRequest, sync_id: u32) {
+    run_post_session_job_with(host, request, sync_id, Arc::new(AtomicBool::new(false)));
+}
+
+pub(crate) fn run_post_session_job_with(
+    host: &impl CloudHost,
+    request: &GameSyncRequest,
+    sync_id: u32,
+    stop: Arc<AtomicBool>,
+) {
     notify_post_session(host, request.game_id, sync_id, None);
     let result = run_game_job(
         host,
         JobKind::Push,
         Instant::now() + BACKGROUND_CLAIM_WAIT,
-        Arc::new(AtomicBool::new(false)),
+        stop,
         request,
     );
     notify_post_session(host, request.game_id, sync_id, Some(&result));
@@ -213,7 +247,7 @@ where
         .name("cloud-pass".into())
         .spawn(move || {
             let summary = run_pass(&host, &account, scope, request());
-            record_pass(host.ctx().cloud, &summary);
+            record_pass(host.ctx().cloud, &account, &summary);
             host.notify(CLOUD_STATUS_CHANGED, serde_json::json!({}));
         });
     if let Err(err) = spawned {
@@ -258,8 +292,15 @@ pub fn record_game_result(
 }
 
 /// Stores a pass summary.
-pub fn record_pass(cloud: &CloudSyncState, summary: &PassSummary) {
+pub fn record_pass(cloud: &CloudSyncState, account: &CloudAccount, summary: &PassSummary) {
     let mut status = cloud.status();
+    // Account switches clear the provider before resetting status. Holding the
+    // status lock here keeps a late scan from overwriting that reset.
+    if summary.android_folder_scan_failed
+        && !crate::cloud_provider_factory::check_provider(cloud, account, summary.sign_in_expired)
+    {
+        return;
+    }
     if summary.not_started {
         status.last_result = Some("busy".to_string());
         return;
@@ -279,6 +320,8 @@ pub fn record_pass(cloud: &CloudSyncState, summary: &PassSummary) {
         "sign in again".to_string()
     } else if summary.offline {
         "offline".to_string()
+    } else if summary.waiting_for_sync_app {
+        "waiting for sync app".to_string()
     } else if !summary.conflict_games.is_empty() {
         format!("conflicts: {}", summary.conflict_games.len())
     } else if !summary.errors.is_empty() {

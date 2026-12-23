@@ -91,18 +91,28 @@ impl AppState {
     /// launcher was closed. Catalogs load lazily (missing/corrupt files → empty index).
     pub fn init(app: &AppHandle) -> anyhow::Result<Self> {
         // Settings → Data folder choice, else the default (see ipc_protocol::data_root).
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(mobile))]
         let data_root =
             ipc_protocol::data_root().context("cannot determine the user data folder")?;
-        #[cfg(target_os = "android")]
+        #[cfg(mobile)]
         let data_root = app
             .path()
             .app_data_dir()
-            .context("cannot determine Android app data folder")?;
-        #[cfg(target_os = "android")]
-        std::fs::create_dir_all(&data_root).context("cannot create Android app data folder")?;
-        let conn = storage_db::open_database(&data_root.join("nostyra.db"))
-            .context("cannot open the library database")?;
+            .context("cannot determine mobile app data folder")?;
+        #[cfg(mobile)]
+        std::fs::create_dir_all(&data_root).context("cannot create mobile app data folder")?;
+        let db_path = data_root.join("nostyra.db");
+        #[cfg(target_os = "ios")]
+        let fresh_install = !db_path.exists();
+        let conn =
+            storage_db::open_database(&db_path).context("cannot open the library database")?;
+        // Keychain items can survive uninstall/reinstall on iOS; clear stale credentials on a fresh DB.
+        #[cfg(target_os = "ios")]
+        if fresh_install {
+            if let Err(err) = crate::mobile_ra_credentials::clear(app) {
+                tracing::warn!(%err, "cannot clear stale RetroAchievements credentials on fresh install");
+            }
+        }
         match runner_session::import_pending_sessions(&conn, &data_root) {
             Ok(summary) => tracing::info!(?summary, "imported pending play sessions"),
             Err(err) => tracing::warn!(%err, "pending play sessions not imported"),

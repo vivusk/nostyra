@@ -55,9 +55,13 @@ fn sanitize(text: &str) -> String {
     }
 }
 
-/// `Windows 10.0`, `Linux 6.5`, `macOS 14.4`; version omitted when unknown.
+/// `Windows 10.0`, `Linux 6.5`, `macOS 14.4`, `iOS 17.5`; version omitted when unknown.
 fn os_clause() -> String {
     let (name, version) = os_name_and_version();
+    format_os_clause(name, version)
+}
+
+fn format_os_clause(name: &str, version: Option<(u32, u32)>) -> String {
     match version {
         Some((major, minor)) => format!("{name} {major}.{minor}"),
         None => name.to_owned(),
@@ -88,13 +92,21 @@ fn os_name_and_version() -> (&'static str, Option<(u32, u32)>) {
     ("macOS", version)
 }
 
-#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+#[cfg(target_os = "ios")]
+fn os_name_and_version() -> (&'static str, Option<(u32, u32)>) {
+    (
+        "iOS",
+        crate::ffi::ios_version().as_deref().and_then(major_minor),
+    )
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos", target_os = "ios")))]
 fn os_name_and_version() -> (&'static str, Option<(u32, u32)>) {
     (std::env::consts::OS, None)
 }
 
 /// `"6.5.0-27-generic"` → `(6, 5)`.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "ios"))]
 fn major_minor(version: &str) -> Option<(u32, u32)> {
     let mut parts = version.trim().split(|c: char| !c.is_ascii_digit());
     let major = parts.next()?.parse().ok()?;
@@ -124,6 +136,8 @@ mod tests {
         assert!(!os.is_empty() && !ua.contains("RetroArch"), "{ua}");
         #[cfg(windows)]
         assert!(os.starts_with("Windows ") && os.contains('.'), "{os}");
+        #[cfg(target_os = "ios")]
+        assert!(os.starts_with("iOS ") && os.contains('.'), "{os}");
     }
 
     #[test]
@@ -132,7 +146,10 @@ mod tests {
         assert_eq!(sanitize("  "), "unknown");
         assert_eq!(sanitize("v1.2-rc3"), "v1.2-rc3");
         assert_eq!(major_minor("6.5.0-27-generic"), Some((6, 5)));
+        assert_eq!(major_minor("18.3.1"), Some((18, 3)));
         assert_eq!(major_minor("14"), Some((14, 0)));
         assert_eq!(major_minor(""), None);
+        assert_eq!(format_os_clause("iOS", major_minor("17.5.1")), "iOS 17.5");
+        assert_eq!(format_os_clause("iOS", None), "iOS");
     }
 }

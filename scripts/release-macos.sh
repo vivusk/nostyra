@@ -19,7 +19,7 @@ cd "$(dirname "$0")/.."
 ROOT=$(pwd)
 
 TEAM="${NOSTYRA_TEAM_ID:-LVJ9374KGW}"
-PROFILE="${NOSTYRA_NOTARY_PROFILE:-macxa}"
+PROFILE="${NOSTYRA_NOTARY_PROFILE:-mac-mini-m4-pro-apps}"
 RUNNER_ENTITLEMENTS="apps/launcher/src-tauri/entitlements/nostyra-runner-macos.entitlements"
 VERSION=$(node -p "require('./apps/launcher/src-tauri/tauri.conf.json').version")
 DIST="$ROOT/dist"

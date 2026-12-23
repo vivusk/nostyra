@@ -7,7 +7,12 @@
 | `crates/libretro-host` | core loading + hand-written libretro FFI |
 | `crates/video-renderer` | wgpu frame presentation |
 | `crates/hw-render-gl` | OpenGL backend for cores that render on the GPU: hidden SDL3 GL context, framebuffer, readback |
-| `crates/rewind-ring` | Memory-capped save-state history for rewind on desktop and Android |
+| `crates/cloud-sync` | Save manifests, backups, three-way sync, Google Drive and Local folder providers for desktop paths, Android document trees, and iOS security-scoped folders |
+| `apps/launcher/src-tauri/src/mobile_game_session.rs` | Shared Android and iOS session, input, states, save checkpoints and rewind |
+| `crates/ios-native-bridge` | Swift plugin for Files, security-scoped ROM/sync bookmarks, coordinated staging, Keychain storage (RA + Drive), native Metal/UIKit game screen, and the iOS game session C interface |
+| `apps/launcher/src-tauri/src/mobile_library_scan.rs` | Android and iOS document trees feed the shared scanner through the native plugin, using the platform catalog and bundled DATs |
+| `apps/launcher/src-tauri/src/mobile_local_folder_account.rs` | Verifies folder access and connects the Android SAF / iOS Files sync bridge to the active save owner |
+| `crates/rewind-ring` | Memory-capped save-state history for rewind on desktop, Android, and iOS |
 | `crates/audio-output` | SDL3 audio with dynamic rate control |
 | `crates/input-mapping` | SDL3 gamepad/keyboard → libretro joypad + analog sticks, pointer state (DS touch screen, Wii Remote pointer) |
 | `crates/storage-db` | launcher SQLite database: schema migrations + repositories |

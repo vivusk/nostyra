@@ -7,17 +7,24 @@ use crate::commands::{
     data_folder_commands, dev_seed_commands, game_detail_commands, gamepad_capture_commands,
     gameplay_config_commands, home_commands, input_catalog_commands, library_commands,
     log_commands, memory_card_commands, missing_game_removal_commands, netplay_commands,
-    play_commands, resume_commands, save_state_commands, scan_commands, system_catalog_commands,
-    update_check_commands,
+    play_commands, privacy_policy_commands, resume_commands, save_state_commands, scan_commands,
+    system_catalog_commands, update_check_commands,
 };
+
+#[cfg(not(target_os = "ios"))]
+use crate::android_sync_tree as sync_tree;
+#[cfg(target_os = "ios")]
+use crate::ios_sync_tree as sync_tree;
 
 /// The handler passed to `tauri::Builder::invoke_handler`.
 pub fn invoke_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         crate::android_licence_texts::list_android_licences,
         crate::android_licence_texts::read_android_licence,
-        crate::android_rom_tree::pick_android_rom_tree,
+        crate::android_rom_tree::pick_mobile_rom_tree,
+        sync_tree::pick_mobile_sync_tree,
         library_commands::get_setup_state,
+        library_commands::desktop_setup,
         library_commands::list_library_folders,
         library_commands::add_library_folder,
         library_commands::remove_library_folder,
@@ -81,6 +88,7 @@ pub fn invoke_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         data_folder_commands::check_data_folder,
         data_folder_commands::change_data_folder,
         dev_seed_commands::seed_fake_library,
+        privacy_policy_commands::open_privacy_policy,
         log_commands::open_logs_folder,
         log_commands::create_bug_report,
         update_check_commands::get_update_status,

@@ -33,3 +33,11 @@ mod google_drive_test_support;
 mod google_drive_transfer_tests;
 #[cfg(test)]
 mod google_drive_upload_tests;
+
+pub mod document_folder_provider;
+mod document_folder_scratch;
+mod document_folder_write_intent;
+pub mod document_tree;
+#[cfg(any(test, feature = "test-support"))]
+pub mod fs_document_tree;
+pub mod timed_provider;

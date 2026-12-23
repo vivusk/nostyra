@@ -1,5 +1,6 @@
 // Subscribes once (in AppShell) to every backend event and folds it into the
 // TanStack Query cache, so components only read queries.
+import { scanErrorLabels } from "../lib/rom-folder-label";
 import { useEffect } from "react";
 import { capabilities, listen, type Unlisten } from "../backend";
 import { useQueryClient } from "@tanstack/react-query";
@@ -22,6 +23,8 @@ import { queryKeys, type GameSessionState } from "../api/query-keys";
 import { useErrorToast } from "../components/error-toast";
 import { refreshAccountViews } from "./use-achievements-queries";
 import { openCloudConflict, refreshCloudViews } from "./use-cloud-queries";
+import { commands, type SetupState } from "../api/tauri-commands";
+import { deviceNoun } from "../lib/platform-flags";
 import { cloudCommands } from "../api/tauri-commands-cloud";
 import { useCreateBugReport } from "./use-bug-report";
 import { endNetplayLobby, subscribeNetplayEvents } from "./use-netplay-session";
@@ -57,14 +60,21 @@ export function useBackendEventSync() {
     // `skipIfSyncing`: the startup pass may have ended before these listeners existed
     // (its events are lost), so on mount the status is read once; a pass still running
     // reports its own end through the live events.
+    const conflictMessage = (setup?: SetupState) =>
+      `Saves differ between ${deviceNoun(setup)} and the cloud`;
     const promptConflicts = (skipIfSyncing: boolean) => {
-      void cloudCommands.status().then((status) => {
+      void cloudCommands.status().then(async (status) => {
         queryClient.setQueryData(queryKeys.cloudStatus, status);
         if (disposed || (skipIfSyncing && status.syncing)) return;
         const games = status.conflictGames;
         if (games.length >= 2) queryClient.setQueryData(queryKeys.cloudBulkPrompt, games);
         else if (games.length === 1) {
-          showNotice("Saves differ between this PC and the cloud", {
+          const setup = await queryClient.ensureQueryData({
+            queryKey: queryKeys.setup,
+            queryFn: commands.getSetupState,
+          }).catch(() => undefined);
+          if (disposed) return;
+          showNotice(conflictMessage(setup), {
             label: "Resolve",
             onClick: () => void openCloudConflict(queryClient, { showError, showNotice }, games[0]),
           });
@@ -93,7 +103,7 @@ export function useBackendEventSync() {
         if (result.kind === "synced") {
           showStatus(key, "Saves synced", { tone: "notice", autoHideMs });
         } else if (result.kind === "conflict") {
-          showStatus(key, "Saves differ between this PC and the cloud", {
+          showStatus(key, conflictMessage(queryClient.getQueryData<SetupState>(queryKeys.setup)), {
             tone: "notice",
             autoHideMs,
             action: {
@@ -118,7 +128,7 @@ export function useBackendEventSync() {
       listen<ScanFinishedEvent>(EVENTS.scanFinished, (e) => {
         queryClient.setQueryData(queryKeys.scanProgress, null);
         refreshLibrary();
-        if (e.payload.error) showError("Library scan failed", e.payload.error);
+        if (e.payload.error) showError("Library scan failed", scanErrorLabels(e.payload.error));
         const notAdded = e.payload.failedFiles;
         queryClient.setQueryData(queryKeys.scanProblems, e.payload.failures);
         if (notAdded > 0) {

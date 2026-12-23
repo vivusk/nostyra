@@ -95,8 +95,8 @@ pub fn sign_in_within(
     })
 }
 
-/// Signs out: best-effort revoke of the stored token, then deletes `account.json`
-/// and `refresh-token.bin`. Cloud data and local saves stay.
+/// Deletes `account.json` and `refresh-token.bin`, attempting revocation first
+/// when enabled by the provider. Google sign-out is local. Cloud data and saves stay.
 pub fn sign_out(
     data_root: &Path,
     transport: &dyn HttpTransport,

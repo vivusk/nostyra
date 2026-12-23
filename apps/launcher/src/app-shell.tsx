@@ -1,9 +1,12 @@
-import { useLayoutEffect } from "react";
+import { isMobile } from "./lib/platform-flags";
+import { useQuery } from "@tanstack/react-query";
+import { commands } from "./api/tauri-commands";
+import { useLayoutEffect, useState } from "react";
 import { BiosRequiredDialog } from "./components/bios-required-dialog";
 import { WebPlayerControls } from "./components/gameplay/web-player-controls";
 import { LaunchingOverlay } from "./components/launching-overlay";
 import { NetplayLobbyHost } from "./components/netplay/netplay-lobby-dialog";
-import { capabilities } from "./backend";
+import { capabilities, edition } from "./backend";
 import { PendingSavesBanner } from "./components/pending-saves-banner";
 import { ReconnectFoldersBanner } from "./components/reconnect-folders-banner";
 import { ScanProblemsHost } from "./components/scan-problems-dialog";
@@ -29,20 +32,33 @@ const INITIAL_ROUTE: Route = { page: "home" };
 export function AppShell() {
   useBackendEventSync();
   const { data: setup, isPending } = useSetupState();
-  const android = setup?.android === true;
+  const mobile = isMobile(setup);
+
+  const [skipMissing, setSkipMissing] = useState(false);
+  const desktop = edition === "desktop" && !!setup && !mobile;
+  const paths = useQuery({
+    queryKey: ["desktop-setup"],
+    queryFn: commands.desktopSetup,
+    enabled: desktop,
+    staleTime: Infinity,
+  });
 
   useLayoutEffect(() => {
-    if (!android) return;
+    if (!mobile) return;
     const root = document.documentElement;
-    root.setAttribute("data-android", "");
-    return () => root.removeAttribute("data-android");
-  }, [android]);
+    root.setAttribute("data-mobile", "");
+    return () => root.removeAttribute("data-mobile");
+  }, [mobile]);
 
-  if (isPending) return null; // local IPC: resolves within a frame
+  if (isPending || (desktop && paths.isPending)) return null;
+  if (desktop && (!setup.hasFolders || (!skipMissing && paths.data?.unavailable.length))) {
+    return <FirstRunSetupPage desktop={paths.data ?? { dataChosen: false, unavailable: [] }}
+      onSkip={() => setSkipMissing(true)} />;
+  }
   if (!setup?.hasFolders || setup.dataFolderChosen === false) return <FirstRunSetupPage />;
   return (
     <NavigationProvider initial={INITIAL_ROUTE}>
-      <ShellLayout android={android} />
+      <ShellLayout mobile={mobile} />
       {/* Needs `useNavigation` ("Settings" button): inside the provider, unlike the
           dialogs ResumeFlowProvider renders above the shell. */}
       <BiosRequiredDialog />
@@ -50,7 +66,7 @@ export function AppShell() {
   );
 }
 
-function ShellLayout({ android }: { android: boolean }) {
+function ShellLayout({ mobile }: { mobile: boolean }) {
   const { route, navigate, scrollRef, library, updateLibrary } = useNavigation();
   const { data: summary } = useLibrarySummary();
   const { data: systems = [] } = useLibrarySystems();
@@ -75,7 +91,7 @@ function ShellLayout({ android }: { android: boolean }) {
   }, [route, scrollRef]);
 
   return (
-    <div className="flex h-full flex-col-reverse md:flex-row">
+    <div className="flex h-full flex-col-reverse md:flex-row tablet:flex-row">
       <SidebarNavigation
         currentPage={rootPageOf(route)}
         onNavigate={openPage}
@@ -84,14 +100,14 @@ function ShellLayout({ android }: { android: boolean }) {
         activeSystem={library.system}
         onOpenSystem={openSystem}
       />
-      <main ref={scrollRef} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto px-4 pt-5 pb-8 md:px-10 md:pt-8 md:pb-14 phone:px-f21 phone:pt-f21 phone:pb-f34">
+      <main ref={scrollRef} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto px-4 pt-5 pb-8 md:px-10 md:pt-8 md:pb-14 phone:px-f21 phone:pt-f21 phone:pb-f34 tablet:px-8 tablet:pt-8 tablet:pb-10">
         <ReconnectFoldersBanner />
         <PendingSavesBanner />
-        {!android && <UpdateAvailableBanner />}
+        {!mobile && <UpdateAvailableBanner />}
         <RoutedPage route={route} />
       </main>
       <LaunchingOverlay />
-      {capabilities.netplay && <NetplayLobbyHost />}
+      {!mobile && capabilities.netplay && <NetplayLobbyHost />}
       <WebPlayerControls />
       <ScanProblemsHost />
     </div>

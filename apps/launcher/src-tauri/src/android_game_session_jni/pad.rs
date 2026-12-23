@@ -1,0 +1,75 @@
+//! Runtime port changes on the emulation thread.
+use super::{fail, SESSION};
+use jni::{
+    objects::JClass,
+    sys::{jboolean, jint, JNI_FALSE, JNI_TRUE},
+    JNIEnv,
+};
+#[no_mangle]
+pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeAnalogPad(
+    mut env: JNIEnv,
+    _: JClass,
+    enabled: jboolean,
+) -> jboolean {
+    let result = SESSION.with(|session| {
+        let mut session = session.borrow_mut();
+        let game = session.as_mut().ok_or("No active game.")?;
+        Ok(game.analog_pad(enabled == JNI_TRUE).into())
+    });
+    result.unwrap_or_else(|error: &str| {
+        fail(&mut env, error.into());
+        JNI_FALSE
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeSticks(
+    mut env: JNIEnv,
+    _: JClass,
+    lx: jint,
+    ly: jint,
+    rx: jint,
+    ry: jint,
+) {
+    SESSION.with(|session| {
+        if let Some(game) = session.borrow_mut().as_mut() {
+            game.sticks([lx, ly, rx, ry]);
+        } else {
+            fail(&mut env, "No active game.".into());
+        }
+    });
+}
+
+#[cfg(debug_assertions)]
+#[no_mangle]
+pub extern "system" fn Java_com_nostyra_launcher_GameSessionTestDriver_takeCoreMessages(
+    env: JNIEnv,
+    _: JClass,
+) -> jni::sys::jstring {
+    let messages = SESSION.with(|session| {
+        session
+            .borrow_mut()
+            .as_mut()
+            .map_or_else(String::new, |game| {
+                game.core.take_core_messages().join("\n")
+            })
+    });
+    env.new_string(messages)
+        .map_or(std::ptr::null_mut(), jni::objects::JString::into_raw)
+}
+
+#[cfg(debug_assertions)]
+#[no_mangle]
+pub extern "system" fn Java_com_nostyra_launcher_GameSessionTestDriver_systemRam(
+    env: JNIEnv,
+    _: JClass,
+) -> jni::sys::jbyteArray {
+    SESSION.with(|session| {
+        session
+            .borrow_mut()
+            .as_mut()
+            .and_then(|game| game.core.system_ram())
+            .and_then(|bytes| env.byte_array_from_slice(bytes).ok())
+            .map_or(std::ptr::null_mut(), jni::objects::JByteArray::into_raw)
+    })
+}

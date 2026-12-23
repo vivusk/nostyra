@@ -10,6 +10,8 @@ import { cloudCommands, type CloudConflict, type CloudStatus, type ConflictChoic
 import { queryKeys } from "../api/query-keys";
 import { useErrorToast } from "../components/error-toast";
 import { refreshCloudViews } from "./use-cloud-queries";
+import { useSetupState } from "./use-library-queries";
+import { deviceNoun } from "../lib/platform-flags";
 
 /** The dialog answer: a choice, play without syncing, or cancel the Play. */
 export type PrePlayAnswer = ConflictChoice | "skip" | "cancel";
@@ -31,7 +33,6 @@ export function useSyncBeforePlay() {
   return useContext(CloudPrePlayContext);
 }
 
-const OFFLINE_NOTICE = "Cloud unreachable — playing with this PC's saves; they upload later";
 /** The backend answers within its 15 s budget; this only guards a lost IPC answer. */
 const UI_GUARD_MS = 16_000;
 const SYNC_OVERLAY_DELAY_MS = 300;
@@ -48,17 +49,19 @@ function withGuard<T>(promise: Promise<T>): Promise<T | null> {
 /** State + function behind `CloudPrePlayContext`; the provider renders the dialog. */
 export function useCloudPrePlayState() {
   const queryClient = useQueryClient();
+  const { data: setup } = useSetupState();
+  const device = deviceNoun(setup);
   const { showNotice } = useErrorToast();
   const [pending, setPending] = useState<PrePlayConflict | null>(null);
 
   const report = useCallback(
     (result: SyncGameResult | null) => {
-      if (result === null || result.kind === "offline") showNotice(OFFLINE_NOTICE);
+      if (result === null || result.kind === "offline") showNotice(`Cloud unreachable — playing with ${device}'s saves; they upload later`);
       else if (result.kind === "skipped" && !["in use", "signed out", "no content id"].includes(result.reason)) {
         showNotice(`Saves not synced: ${result.reason}`);
       }
     },
-    [showNotice],
+    [device, showNotice],
   );
 
   /** Shows the overlay if the check or pull takes long enough to notice. */
@@ -70,14 +73,14 @@ export function useCloudPrePlayState() {
       try {
         return await withGuard(run());
       } catch (error) {
-        console.warn("cloud pre-play sync failed; playing with this PC's saves", error);
+        console.warn(`cloud pre-play sync failed; playing with ${device}'s saves`, error);
         return null;
       } finally {
         clearTimeout(overlay);
         queryClient.setQueryData(queryKeys.cloudPrePlay, null);
       }
     },
-    [queryClient],
+    [device, queryClient],
   );
 
   const syncBeforePlay = useCallback<SyncBeforePlay>(
@@ -97,14 +100,14 @@ export function useCloudPrePlayState() {
         setPending(null);
         if (answer === "cancel") return false;
         result = answer === "skip" ? { kind: "synced" } : await step(gameId, () => cloudCommands.resolveConflict(gameId, answer, true));
-        if (result?.kind === "conflict") showNotice("Saves still differ — playing with this PC's saves");
+        if (result?.kind === "conflict") showNotice(`Saves still differ — playing with ${device}'s saves`);
       }
       report(result);
       refreshCloudViews(queryClient);
       void queryClient.invalidateQueries({ queryKey: queryKeys.saveStates(gameId) });
       return true;
     },
-    [queryClient, step, report, showNotice],
+    [device, queryClient, step, report, showNotice],
   );
 
   return { syncBeforePlay, pending };

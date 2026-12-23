@@ -16,6 +16,7 @@ use crate::command_error::{CommandError, CommandResult};
 pub struct SetupState {
     pub has_folders: bool,
     pub android: bool,
+    pub ios: bool,
     /// Every registry core and whether it is installed (none is required to finish
     /// setup: a missing core is offered on first Play of its system).
     pub cores: Vec<CoreSetupStatus>,
@@ -44,10 +45,17 @@ pub struct CoreSetupStatus {
 fn core_setup_statuses(cores_dir: &Path) -> Vec<CoreSetupStatus> {
     system_catalog::CORES
         .iter()
+        .filter(|core| {
+            !cfg!(mobile)
+                || core
+                    .systems
+                    .iter()
+                    .any(|id| crate::mobile_platform_catalog::mobile_core_id(id) == Some(core.id))
+        })
         .map(|core| CoreSetupStatus {
             id: core.id,
             display_name: core.display_name,
-            installed: core_manager::installed_core(cores_dir, core.id).is_some(),
+            installed: cfg!(mobile) || core_manager::installed_core(cores_dir, core.id).is_some(),
             systems: core.systems,
         })
         .collect()
@@ -59,17 +67,25 @@ pub fn get_setup_state(state: State<'_, AppState>) -> CommandResult<SetupState> 
     Ok(SetupState {
         has_folders,
         android: cfg!(target_os = "android"),
+        ios: cfg!(target_os = "ios"),
         cores: core_setup_statuses(&state.paths.cores_dir),
+        #[cfg(target_os = "ios")]
+        dat_missing: state.catalogs.dat_missing_for(
+            &system_catalog::IOS_SYSTEMS
+                .iter()
+                .map(|system| system.id)
+                .collect::<Vec<_>>(),
+        ),
         #[cfg(target_os = "android")]
         dat_missing: state.catalogs.dat_missing_for(&[
             system_catalog::NES.id,
             system_catalog::SNES.id,
             system_catalog::GBA.id,
         ]),
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(mobile))]
         dat_missing: state.catalogs.any_dat_missing(),
         data_root: state.paths.data_root.to_string_lossy().into_owned(),
-        data_folder_change_supported: !cfg!(target_os = "android"),
+        data_folder_change_supported: !cfg!(mobile),
         scanning: lock(&state.scan_cancel).is_some(),
         artwork_fetching: lock(&state.artwork_cancel).is_some(),
         core_downloading: lock(&state.core_download).is_some(),
@@ -88,7 +104,7 @@ pub fn add_library_folder(
     state: State<'_, AppState>,
     path: String,
 ) -> CommandResult<LibraryFolder> {
-    if !(cfg!(target_os = "android") && path.starts_with("content://"))
+    if !(cfg!(mobile) && crate::mobile_rom_uri::is_document_uri(&path))
         && !Path::new(&path).is_dir()
     {
         return Err(CommandError::invalid(format!("Folder not found: {path}")));
@@ -102,7 +118,11 @@ pub fn add_library_folder(
 
 /// Removes a folder: its games are hidden, play history is kept for a re-add.
 #[tauri::command]
-pub fn remove_library_folder(state: State<'_, AppState>, id: i64) -> CommandResult<bool> {
+pub fn remove_library_folder(
+    _app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    id: i64,
+) -> CommandResult<bool> {
     // The scan holds a snapshot of the folder list; removing one under it would make
     // its writes fail. Held for the removal so no scan starts in between.
     let scan = lock(&state.scan_cancel);
@@ -112,7 +132,16 @@ pub fn remove_library_folder(state: State<'_, AppState>, id: i64) -> CommandResu
             "Wait for the scan to finish (or cancel it) before removing a folder.",
         ));
     }
-    Ok(storage_db::remove_library_folder(&mut state.db(), id)?)
+    #[cfg(target_os = "ios")]
+    let folder = storage_db::list_library_folders(&state.db())?
+        .into_iter()
+        .find(|folder| folder.id == id);
+    let removed = storage_db::remove_library_folder(&mut state.db(), id)?;
+    #[cfg(target_os = "ios")]
+    if let Some(folder) = folder.filter(|_| removed) {
+        crate::ios_rom_tree::forget(_app, folder.path);
+    }
+    Ok(removed)
 }
 
 /// Library list; cover/hero paths are absolute (ready for `convertFileSrc`).
@@ -131,6 +160,36 @@ pub fn library_summary(state: State<'_, AppState>) -> CommandResult<LibrarySumma
     Ok(storage_db::library_summary(&state.db())?)
 }
 
+/// Check saved paths once on startup, outside the frequently refreshed setup state.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopSetup {
+    data_chosen: bool,
+    unavailable: Vec<LibraryFolder>,
+}
+
+#[tauri::command]
+pub async fn desktop_setup(state: State<'_, AppState>) -> CommandResult<DesktopSetup> {
+    let folders = storage_db::list_library_folders(&state.db())?;
+    let root = state.paths.data_root.clone();
+    super::blocking::run_blocking(move || {
+        let chosen = ipc_protocol::data_location_file()
+            .and_then(|file| ipc_protocol::read_data_location(&file));
+        Ok(check_setup(&root, chosen.as_deref(), folders))
+    })
+    .await
+}
+
+fn check_setup(root: &Path, chosen: Option<&Path>, folders: Vec<LibraryFolder>) -> DesktopSetup {
+    DesktopSetup {
+        data_chosen: !folders.is_empty() || chosen == Some(root),
+        unavailable: folders
+            .into_iter()
+            .filter(|f| std::fs::read_dir(&f.path).is_err())
+            .collect(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -144,5 +203,27 @@ mod tests {
         let cores = core_setup_statuses(empty.path());
         assert_eq!(cores.len(), system_catalog::CORES.len());
         assert!(cores.iter().all(|core| !core.installed));
+    }
+
+    #[test]
+    fn resume_setup_after_restart_and_only_reconnect_unavailable_paths() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        assert!(!check_setup(root, None, vec![]).data_chosen);
+        assert!(check_setup(root, Some(root), vec![]).data_chosen);
+        let folder = |id, path: &Path| LibraryFolder {
+            id,
+            path: path.display().to_string(),
+            added_at: 0,
+        };
+        let valid = check_setup(root, None, vec![folder(1, root)]);
+        assert!(valid.data_chosen && valid.unavailable.is_empty());
+        let mixed = check_setup(
+            root,
+            None,
+            vec![folder(1, root), folder(2, &root.join("gone"))],
+        );
+        assert_eq!(mixed.unavailable.len(), 1);
+        assert_eq!(mixed.unavailable[0].id, 2);
     }
 }

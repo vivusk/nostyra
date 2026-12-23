@@ -4,59 +4,34 @@
 
 #![deny(unsafe_code)]
 
+#[cfg(any(not(mobile), test))]
 mod achievements_journal_flush;
-#[cfg(any(target_os = "android", test))]
-mod android_account_saves;
-#[cfg(target_os = "android")]
-mod android_achievements;
-#[cfg(any(target_os = "android", test))]
-mod android_core_change_backup;
 #[cfg(target_os = "android")]
 mod android_drive_auth;
 #[cfg(target_os = "android")]
-mod android_game_launch;
-#[cfg(target_os = "android")]
 #[allow(unsafe_code)]
-mod android_game_session;
-#[cfg(target_os = "android")]
-mod android_library_scan;
-#[cfg(any(target_os = "android", test))]
-mod android_library_scan_core;
+mod android_game_session_jni;
+#[cfg_attr(target_os = "ios", path = "ios_licence_texts.rs")]
 mod android_licence_texts;
-#[cfg(any(target_os = "android", test))]
-mod android_pad_input;
-#[cfg(target_os = "android")]
-mod android_ra_credentials;
-#[cfg(any(target_os = "android", test))]
-mod android_ra_replay;
-#[cfg(target_os = "android")]
-mod android_rom_files;
 mod android_rom_tree;
-#[cfg(any(target_os = "android", test))]
-mod android_save_checkpoint;
-#[cfg(any(target_os = "android", test))]
-mod android_shared_state_files;
-#[cfg(any(target_os = "android", test))]
-mod android_staged_game;
-#[cfg(any(target_os = "android", test))]
-mod android_state_container;
-#[cfg(target_os = "android")]
-mod android_state_slots;
-#[cfg(any(target_os = "android", test))]
-mod android_token_budget;
+mod android_sync_tree;
 mod app_events;
 mod app_state;
 mod asset_scope_dirs;
 mod bug_report_system_info;
 mod bug_report_zip;
+#[cfg(test)]
+mod cloud_android_folder_flow_tests;
 mod cloud_app_host;
 mod cloud_change_detection;
 mod cloud_close_wait;
 mod cloud_game_result;
 mod cloud_game_sync;
+#[cfg_attr(target_os = "ios", allow(dead_code))]
 mod cloud_google_drive_account;
 mod cloud_job_guard;
 mod cloud_library_pass;
+#[cfg_attr(target_os = "ios", allow(dead_code))]
 mod cloud_oauth_account_cleanup;
 mod cloud_provider_factory;
 mod cloud_sync_jobs;
@@ -65,14 +40,74 @@ mod cloud_unit_guard;
 mod command_error;
 mod command_handlers;
 mod commands;
+#[cfg(any(not(target_os = "android"), test))]
 mod dat_file_path;
 mod data_folder_move;
+#[cfg(not(target_os = "ios"))]
 mod gamepad_capture_filter;
 mod gamepad_capture_state;
+#[cfg(not(target_os = "ios"))]
 mod gamepad_capture_thread;
+#[cfg(any(target_os = "ios", test))]
+mod ios_drive_auth;
+#[cfg(target_os = "ios")]
+mod ios_rom_tree;
+#[cfg(target_os = "ios")]
+mod ios_sync_tree;
 mod legacy_game_files_migration;
 mod log_secret_scrub;
 mod metadata_self_heal;
+#[cfg(any(mobile, test))]
+mod mobile_account_saves;
+#[cfg(mobile)]
+mod mobile_achievements;
+#[cfg(any(target_os = "android", test))]
+mod mobile_core_change_backup;
+#[cfg(any(mobile, test))]
+mod mobile_core_library_id;
+#[cfg(mobile)]
+mod mobile_drive_account;
+#[cfg(any(mobile, test))]
+#[cfg_attr(not(all(target_os = "ios", feature = "ios-bench")), allow(dead_code))]
+mod mobile_frame_timing;
+#[cfg(mobile)]
+mod mobile_game_launch;
+#[cfg(mobile)]
+mod mobile_game_session;
+#[cfg(any(mobile, test))]
+mod mobile_launch_phase;
+#[cfg(mobile)]
+mod mobile_library_scan;
+#[cfg(any(mobile, test))]
+mod mobile_library_scan_core;
+#[cfg(any(mobile, test))]
+mod mobile_local_folder_account;
+#[cfg(any(mobile, test))]
+mod mobile_pad_input;
+mod mobile_platform_catalog;
+#[cfg(mobile)]
+mod mobile_ra_credentials;
+#[cfg(any(mobile, test))]
+mod mobile_ra_replay;
+#[cfg(mobile)]
+mod mobile_rom_files;
+mod mobile_rom_uri;
+#[cfg(any(mobile, test))]
+mod mobile_save_checkpoint;
+#[cfg(any(mobile, test))]
+mod mobile_save_owner;
+#[cfg(any(mobile, test))]
+mod mobile_shared_state_files;
+#[cfg(any(mobile, test))]
+mod mobile_staged_game;
+#[cfg(any(mobile, test))]
+mod mobile_state_container;
+#[cfg(mobile)]
+mod mobile_state_slots;
+#[cfg(any(mobile, test))]
+mod mobile_sync_tree_replies;
+#[cfg(any(mobile, test))]
+mod mobile_token_budget;
 mod relinked_game_files;
 pub mod runner_binary_path;
 mod shader_presets_dir;
@@ -102,6 +137,17 @@ use crate::app_state::AppState;
 use crate::commands::achievements_commands;
 use crate::gamepad_capture_state::GamepadCapture;
 
+#[cfg(all(target_os = "ios", debug_assertions))]
+#[allow(unsafe_code)]
+mod ios_achievement_test_ffi;
+#[cfg(any(target_os = "ios", test))]
+mod ios_ffi_export_names;
+#[cfg(test)]
+mod ios_ffi_header_parity_tests;
+#[cfg(target_os = "ios")]
+#[allow(unsafe_code)]
+mod ios_game_session_ffi;
+
 #[cfg(mobile)]
 #[tauri::mobile_entry_point]
 pub fn mobile_run() {
@@ -117,17 +163,30 @@ pub fn run() -> anyhow::Result<()> {
     start_launcher_logging();
 
     let builder = tauri::Builder::default();
+    #[cfg(target_os = "ios")]
+    let builder = builder.plugin(ios_rom_tree::init());
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(android_rom_tree::init());
+    let builder = builder
+        .plugin(android_rom_tree::init())
+        .plugin(android_sync_tree::init());
     #[cfg(target_os = "android")]
     let builder = builder.plugin(android_drive_auth::init());
     builder
         .plugin(tauri_plugin_dialog::init())
+        // Rust-side use only: no link interception, no capability for the UI.
+        .plugin(
+            tauri_plugin_opener::Builder::new()
+                .open_js_links_on_click(false)
+                .build(),
+        )
         .manage(GamepadCapture::default())
         .manage(achievements_commands::RaAccountCache::default())
         .setup(|app| {
-            #[cfg(target_os = "android")]
-            android_drive_auth::set_app(app.handle());
+            #[cfg(mobile)]
+            {
+                mobile_drive_account::set_app(app.handle());
+                mobile_local_folder_account::set_app(app.handle());
+            }
             let state = AppState::init(app.handle())?;
             // Before any Play: old `<rom key>` save folders get their content id.
             legacy_game_files_migration::migrate_legacy_game_files_at_startup(
@@ -139,10 +198,10 @@ pub fn run() -> anyhow::Result<()> {
             asset_scope_dirs::allow_badge_cache_dir(app.handle(), &state.paths.data_root)?;
             app.manage(state);
             metadata_self_heal::spawn_catalog_warmup(app.handle());
-            #[cfg(not(target_os = "android"))]
+            #[cfg(not(mobile))]
             achievements_journal_flush::spawn_startup_flush(app.handle());
-            #[cfg(target_os = "android")]
-            android_ra_replay::start(app.handle());
+            #[cfg(mobile)]
+            mobile_ra_replay::start(app.handle());
             cloud_app_host::setup(app.handle());
             Ok(())
         })

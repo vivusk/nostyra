@@ -16,8 +16,12 @@ mod gl_context_setup;
 mod gl_frame_readback;
 mod gl_offscreen_context;
 mod gl_target_resize;
+#[cfg(target_os = "macos")]
+mod gl_vertex_attrib_fix;
+mod sdl_event_queue;
 mod sdl_gl_provider;
 
 pub use gl_context_probe::probe_gl_context;
 pub use gl_offscreen_context::GlOffscreenContext;
+pub use sdl_event_queue::{next_queued_event, sdl_video_active};
 pub use sdl_gl_provider::SdlGlProvider;

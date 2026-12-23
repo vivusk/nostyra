@@ -1,4 +1,4 @@
-// Cloud saves commands (src-tauri/src/commands/cloud_*_commands.rs). Desktop only:
+// Cloud saves commands (src-tauri/src/commands/cloud_*_commands.rs). Desktop and Android:
 // the web table answers the status queries with "off" and rejects the actions
 // (`backend/web/desktop-only`); the UI never calls them unless `capabilities.cloudSaves`.
 import { invoke } from "../backend";
@@ -10,6 +10,8 @@ export interface CloudStatus {
   provider: CloudProviderId;
   /** The provider is built into this version (Google Drive / OneDrive / Dropbox come later). */
   providerAvailable: boolean;
+  /** Present on iOS builds. */
+  googleDriveAvailable?: boolean;
   accountLabel: string | null;
   /** `provider != off && !needsSignIn` (a reachable Local folder counts as signed in). */
   signedIn: boolean;
@@ -52,7 +54,8 @@ export type CloudToggleKey = "cloud.sync_states" | "cloud.sync_on_start";
 
 export const cloudCommands = {
   status: () => invoke<CloudStatus>("cloud_status"),
-  /** Local folder provider over `path` (rejects with `invalid` + a readable reason). */
+  pickMobileSyncTree: () => invoke<string | null>("pick_mobile_sync_tree"),
+  /** Validate and adopt a desktop directory or mobile document-tree URI. */
   setLocalFolder: (path: string) => invoke<CloudStatus>("cloud_set_local_folder", { path }),
   /** Browser sign-in; rejects with `cloud_unavailable` until the provider ships. */
   signIn: (provider: CloudProviderId) => invoke<CloudStatus>("cloud_sign_in", { provider }),

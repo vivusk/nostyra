@@ -16,15 +16,12 @@ class MainActivity : TauriActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     CatalogAssets.install(this)
-    val phone = resources.configuration.smallestScreenWidthDp in 1..599
-    if (phone) {
-      val darkBars = SystemBarStyle.dark(Color.TRANSPARENT)
-      enableEdgeToEdge(statusBarStyle = darkBars, navigationBarStyle = darkBars)
-    } else {
-      enableEdgeToEdge()
-    }
+    // Phones and tablets: dark bars over the launcher's own background, content inset
+    // below the status bar and above the navigation bar.
+    val darkBars = SystemBarStyle.dark(Color.TRANSPARENT)
+    enableEdgeToEdge(statusBarStyle = darkBars, navigationBarStyle = darkBars)
     super.onCreate(savedInstanceState)
-    if (phone) insetLauncherContent()
+    insetLauncherContent()
   }
 
   private fun insetLauncherContent() {

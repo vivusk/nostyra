@@ -159,6 +159,7 @@ impl UnitRun<'_, '_> {
         if let Some(broken) = self.download(&remote, &plan)? {
             return self.remote_inconsistent(&remote, broken, pull_only);
         }
+        crate::late_blob_wait::clear_on_success(self.ctx, self.unit)?;
         let applied = self.apply_pull(&plan)?;
         if let Some(manifest) = &remote.planned {
             if pull_only || applied.changed_anything() || !cloud_backups.is_empty() {

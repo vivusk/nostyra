@@ -6,9 +6,9 @@
 
 use std::collections::HashSet;
 
+use crate::gamepad_capture_state::LabelStyle;
 use config_layers::RESERVED_GAMEPAD_INPUTS;
 use sdl3::gamepad::{Axis, Button, GamepadType};
-use serde::Serialize;
 
 /// SDL button → our positional name (`config_layers::GAMEPAD_INPUT_NAMES`
 /// minus the two triggers, which are axes in SDL).
@@ -44,15 +44,6 @@ pub const TRIGGER_NAMES: [(Axis, &str); 2] = [
 
 /// Half of the SDL trigger range (0..=32767), same rule as the runner.
 pub const TRIGGER_PRESS_THRESHOLD: i16 = i16::MAX / 2;
-
-/// Which printed labels the UI shows: decided by the last captured pad.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum LabelStyle {
-    #[default]
-    Xbox,
-    Sony,
-}
 
 impl LabelStyle {
     /// Sony labels for PlayStation pads, Xbox labels for everything else.

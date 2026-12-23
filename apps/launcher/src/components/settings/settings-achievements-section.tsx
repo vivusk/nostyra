@@ -1,3 +1,4 @@
+import { isMobile } from "../../lib/platform-flags";
 import type { RaAccount } from "../../api/tauri-commands-achievements";
 import type { GameplayConfigKey } from "../../api/tauri-commands-gameplay";
 import { useAchievementsCapabilities, useRaAccount, useRaLogout } from "../../hooks/use-achievements-queries";
@@ -41,22 +42,22 @@ export function SettingsAchievementsSection() {
   const { data: capabilities } = useAchievementsCapabilities();
   const { data: view } = useGameplayConfig(null);
   const setValue = useSetGameplayConfigValue();
-  const android = setup?.android === true;
-  const toggles = TOGGLES.filter((toggle) => !android || !toggle.desktopOnly);
-  if (!android && capabilities?.hardcoreUi) toggles.push(HARDCORE);
+  const mobile = isMobile(setup);
+  const toggles = TOGGLES.filter((toggle) => !mobile || !toggle.desktopOnly);
+  if (!mobile && capabilities?.hardcoreUi) toggles.push(HARDCORE);
 
   return (
     <>
       {isPending ? null : account ? <AccountLine account={account} /> : <SettingsAchievementsLoginForm />}
       <SettingsHelp
-        more={android ? undefined : (
+        more={mobile ? undefined : (
           <>
             The token is in &lt;data folder&gt;/achievements/credentials.json — anyone with access to this PC
             account can read it; Log out deletes it.
           </>
         )}
       >
-        {android
+        {mobile
           ? "Your password is used once and never stored. Your login token is encrypted on this device."
           : "Your password is used once and never stored; your login token is saved unencrypted on this PC."}
       </SettingsHelp>

@@ -10,25 +10,17 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use crate::gamepad_capture_state::{CapturedInput, LabelStyle};
 use sdl3::event::Event;
 use sdl3::gamepad::Gamepad;
 use sdl3::GamepadSubsystem;
-use serde::Serialize;
 
 use crate::gamepad_capture_filter::{
-    CaptureFilter, LabelStyle, BUTTON_NAMES, TRIGGER_NAMES, TRIGGER_PRESS_THRESHOLD,
+    CaptureFilter, BUTTON_NAMES, TRIGGER_NAMES, TRIGGER_PRESS_THRESHOLD,
 };
 
 /// Longest wait between cancel / deadline checks.
 const POLL_SLICE: Duration = Duration::from_millis(50);
-
-/// What a capture returns: the pressed input and the label style of its pad.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CapturedInput {
-    pub input: &'static str,
-    pub label_style: LabelStyle,
-}
 
 /// One capture on the current (dedicated) thread; SDL quits when it returns.
 pub(crate) fn run_capture(

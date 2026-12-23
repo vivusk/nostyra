@@ -5,6 +5,7 @@ Last updated: 2026-12-19
 | Milestone | Scope | Status |
 |-----------|-------|--------|
 | Android ARM64 beta | Local library and play for 12 cartridge systems plus PlayStation, touch and gamepad controls, local save states, RetroAchievements softcore, Google Drive sync for in-game saves on all supported systems and optional save state sync for SNES and Sega | Implemented in development builds. See [Android build guide](deployment-guide.md#android-development-build). |
+| iOS App Store edition (iPhone + iPad) | Free iOS 16+ Tauri 2 launcher + native Swift/UIKit/Metal game screen with 8 bundled ARM64 core frameworks (13 systems; PS1 subject to A13 benchmark), Files security-scoped ROM folders, touch & `GCController` controls, shared SNES/Sega save states, SNES rewind, RetroAchievements softcore (Keychain + AES-GCM cache), Google Drive (`ASWebAuthenticationSession` + PKCE) and Local folder cloud sync, privacy manifest, and local App Store IPA build script (`scripts/build-ios-release.sh`) | Implemented; manual TestFlight / App Store Connect checks and Phase 7 A13 PS1 benchmark pending. See [iOS release guide](deployment-guide.md#ios-release-local-build-manual-upload). |
 | M0 Runner spike | libretro host + Snes9x, wgpu video, SDL3 audio/input, save state, SRAM | Implemented (phases 01-06); exit criteria pending manual 3-OS test + CI |
 | M1 Library | Tauri launcher, scanner, hashing, No-Intro DAT, SQLite, grid, launch runner via IPC | Done on Windows (2026-10-18; macOS/Linux + CI run pending) → plans/261017-1831-m1-library-launcher (local) |
 | M2 Metadata & UI | libretro-thumbnails art cache, offline metadat metadata, Epic-style Home/Library/Detail | Implemented on Windows (2026-10-18; automated exit checks pass, manual perf/offline/visual checks pending) → plans/261018-0916-m2-metadata-and-ui (local) |
@@ -29,7 +30,59 @@ Last updated: 2026-12-19
 | M20 Online co-op (netplay) | Rollback netplay (ggrs 0.13) over WebRTC (matchbox 0.15) for up to 4 players + spectators: self-hosted signaling server `apps/netplay-server` + coturn behind nginx (`deploy/netplay-server`), `netplay-wire` + `netplay-session` crates, 4 input ports + multitap registry, runner frame driver / gates / waiting room / HUD / IPC events, launcher Play online menu + lobby dialog + Settings → Netplay; Yes = SNES, NES, MD / SMS / GG / SG-1000, Atari 2600, GB / GBC / GBA (shared screen); Experimental = PS1, Atari 7800 | Released in v0.6.0 (2026-11-11; VPS deployed, live 2-PC SNES test passed; remaining manual checks B–L pending) → plans/261109-2112-m20-netplay-rollback (local) |
 | M20b Netplay web peers | Web edition joins the same rooms (wasm build of the pure `netplay-session` part + browser WebRTC + EmulatorJS state hooks); relay-only via a patched matchbox (`ice_transport_policy`); spectators introduced to the host only (custom signaling topology); TURNS on 5349; reconnect / mid-session join | Backlog |
 | M16b Web edition follow-up | N64 / NDS / PSP on the web (PSP needs COOP/COEP threads), PS1 multi-disc switching in the browser | Backlog |
+| Android Local folder sync | Local folder provider over the Storage Access Framework, reusing `cloud-sync`, so a third-party folder sync app can carry saves between desktop and Android ([details](#android-local-folder-sync), issue #6) | implemented, owner device gates pending |
 | Later | Big Picture & Deck (spatial-nav UI, `--big-picture`, Flatpak, gamescope / Steam Deck, runner packaging) — deferred by user 2026-10-18; web edition cloud saves (after M19) | Backlog |
+
+## Android Local folder sync
+
+**Implemented for both Android builds.** Owner device checks are pending. See
+[current Android sync support](deployment-guide.md#android-save-sync).
+
+[Issue #6](https://github.com/vivusk/nostyra/issues/6) began as a request for flat,
+ROM-named saves. The player uses an Android app to sync folders with a private server.
+Manual transfers interrupt that workflow. In the [December 19 follow-up](https://github.com/vivusk/nostyra/issues/6#issuecomment-7866886250),
+they asked to choose a folder accessible to that app, at least in the APK.
+
+### Player workflow
+
+App storage remains the default. Only one sync destination can be active.
+
+1. On desktop, choose **Local folder** in cloud sync settings and select a dedicated
+   folder managed by Syncthing or another sync client.
+2. On Android, pair the corresponding folder in the sync client. Select that folder
+   through the system picker in Nostyra's **Local folder** settings.
+3. Nostyra pulls before play and pushes after exit. Let the external client finish
+   transferring changes before switching devices. No manual export or import is needed.
+
+Both devices select the parent of `nostyra-cloud/v1/`. This directory holds the index,
+manifests and blobs used by desktop Local folder sync. It supports Nostyra-to-Nostyra
+transfers only. Flat files for other emulators remain out of scope. Never pair the live
+desktop `saves/` directory. A sync client could overwrite a running game's files or
+deliver only part of a save and its companion files.
+
+### Implementation
+
+- Android uses a persisted read/write grant from the system picker. A write probe verifies
+  access. Each call has a timeout and a watchdog replaces a stalled worker. Play falls
+  back to local saves after 15 seconds.
+- The provider and the tree authority plus document ID identify the save owner. Picking
+  the same tree restores the sync base. A new ID after moving or renaming the folder
+  requires confirmation and first sync. Android retains pending saves per owner.
+- The [document provider](../crates/cloud-sync/src/providers/document_folder_provider.rs)
+  journals metadata before overwriting it. Recovery replays interrupted writes and
+  preserves unrelated edits. Both folder providers ignore Syncthing conflict copies.
+- If a manifest arrives before its blobs, the local files and base stay untouched.
+  Three observations at the same manifest revision spanning at least ten minutes
+  trigger a damaged-copy warning and allow repair during a full sync.
+
+### Checks before release
+
+See [device measurements and release gates](deployment-guide.md#android-save-sync).
+The TECNO LJ6 debug run met the 1 s unchanged and 2 s changed pre-play targets
+(p95 73 ms and 123 ms) and the 30 s unchanged library target (240 ms for 1,000 units).
+A forced stall fell back at 15.004 s. Measure deadline overhead again on release,
+including the grant lookup, and check first-sync throughput (995 imports took 149 s).
+Repeat the checklist with Syncthing, Windows and the signed release build.
 
 ## Milestone Exit Criteria
 - **M0**: Play a SNES test ROM 10 min on Win/macOS/Linux: no crackle, no stutter, save/load state works, SRAM persists.
@@ -124,6 +177,10 @@ Last updated: 2026-12-19
 - **Later — Big Picture & Deck** (criterion kept for when it is picked up): full launcher + game session on Steam Deck Game Mode using only a controller.
 
 ## Follow-ups
+
+- Add the category to every Settings path in the desktop and general sections of the user guide.
+- Bundle Rust and npm dependency notices and bundled data licences for Android via its Gradle assets and Kotlin licence picker.
+- Omit the unused shader assets from the iOS bundle.
 - M2: manual checks (60 fps at 1 000 / 2 000 seeded games, WebView2 memory-cache reuse, offline runs, visual pass vs mockup, macOS/Linux); optional online provider (ScreenScraper) for descriptions and missing covers; cross-region cover fallback.
 - M3: manual checklist (`plans/261018-1456-m3-play-features/reports/m3-manual-test-report.md`: crt-easymode 60 fps at 1080p on dev GPU + iGPU, preset-switch hitch, 10 min run-ahead 1 without crackle, run-ahead 2 emulate time in a real game, rewind ≥ 60 s in a real game, pause menu pad/keyboard pass, launcher flows, installed NSIS bundle check); CI on 3 OS with the glslang/SPIRV-Cross C++ build; macOS/Linux shader feature sets. Packaging `nostyra-runner` into the installer moved to Later (Big Picture & Deck).
 - M3 backlog: preemptive frames / second-instance run-ahead, core options (`GET_VARIABLE`), live launcher→runner commands, reversed audio while rewinding, shader parameter editing. Done in M4: input remapping, auto-save/resume on exit, core "Reset game" menu item.

@@ -5,24 +5,25 @@
 Free, open-source retro game launcher and libretro frontend. Point it at one ROM folder, organised any way
 you like: every file is identified by its content, and moving or renaming a ROM keeps its history and saves.
 
-| System | Core (desktop) | Desktop | Web | Android |
-|---|---|:-:|:-:|:-:|
-| SNES | Snes9x | ✅ | ✅ | ✅ |
-| NES | Mesen | ✅ | ✅ | ✅ |
-| Game Boy / Color / Advance | mGBA | ✅ | ✅ | ✅ |
-| Mega Drive / Genesis, Master System, Game Gear, SG-1000 | Genesis Plus GX | ✅ | ✅ | ✅ |
-| PlayStation | PCSX ReARMed | ✅ | ✅ | ✅ |
-| Atari 2600 / 7800 / Lynx | Stella / ProSystem / Handy | ✅ | ✅ | ✅ |
-| Nintendo 64 | Mupen64Plus-Next (OpenGL) | ✅ | | |
-| Nintendo DS | melonDS DS | ✅ | | |
-| PSP | PPSSPP (OpenGL) | ✅ | | |
-| Dreamcast | Flycast (OpenGL) | ✅ | | |
-| GameCube / Wii | Dolphin (OpenGL) | ✅ | | |
-| PlayStation 2 | PCEE2 / PCSX2 (your own BIOS) | ✅ | | |
+| System | Core (desktop) | Desktop | Web | Android | iOS |
+|---|---|:-:|:-:|:-:|:-:|
+| SNES | Snes9x | ✅ | ✅ | ✅ | ✅ |
+| NES | Mesen | ✅ | ✅ | ✅ | ✅ |
+| Game Boy / Color / Advance | mGBA | ✅ | ✅ | ✅ | ✅ |
+| Mega Drive / Genesis, Master System, Game Gear, SG-1000 | Genesis Plus GX | ✅ | ✅ | ✅ | ✅ |
+| PlayStation | PCSX ReARMed | ✅ | ✅ | ✅ | ✅ |
+| Atari 2600 / 7800 / Lynx | Stella / ProSystem / Handy | ✅ | ✅ | ✅ | ✅ |
+| Nintendo 64 | Mupen64Plus-Next (OpenGL) | ✅ | | | |
+| Nintendo DS | melonDS DS | ✅ | | | |
+| PSP | PPSSPP (OpenGL) | ✅ | | | |
+| Dreamcast | Flycast (OpenGL) | ✅ | | | |
+| GameCube / Wii | Dolphin (OpenGL) | ✅ | | | |
+| PlayStation 2 | PCEE2 / PCSX2 (your own BIOS) | ✅ | | | |
 
-Android bundles ARM64 builds of the same cores for the systems it supports. SNES and Sega save states
-use the desktop format. See the
-[Android core list](apps/launcher/src-tauri/gen/android/app/cores/NOTICE.txt).
+Android and iOS bundle ARM64 cores from the same source revisions.
+SNES and Sega save states use the desktop format. See the
+[Android core list](apps/launcher/src-tauri/gen/android/app/cores/NOTICE.txt) and
+[iOS core list](apps/launcher/src-tauri/ios-cores/NOTICE.txt).
 
 **Features:** save states with thumbnails and a resume point, rewind, fast-forward, run-ahead, CRT / LCD
 shaders, soft patches (IPS / UPS / BPS), RetroAchievements (softcore), online co-op with rollback for up to
@@ -32,11 +33,15 @@ shaders, soft patches (IPS / UPS / BPS), RetroAchievements (softcore), online co
 
 - **Windows / macOS:** download the portable ZIP (Windows x64) or the signed DMG (macOS) from
   [GitHub Releases](https://github.com/vivusk/nostyra/releases) only. Latest:
-  [v0.7.0 release notes](docs/release-notes-v0.7.0.md). Windows may show "Windows protected your PC" because
+  [v0.7.1 release notes](docs/release-notes-v0.7.1.md). Windows may show "Windows protected your PC" because
   the exe is not code-signed yet: click **More info → Run anyway**.
 - **Web:** [nostyra.com/play](https://nostyra.com/play) in desktop Chrome or Edge. Nothing is uploaded.
-- **Android (beta, ARM64):** build it yourself, see the
-  [Android build](docs/deployment-guide.md#android-development-build). [Google Drive sync](docs/deployment-guide.md#android-save-sync) can include SNES and Sega save slots 0–9.
+- **Android (beta, ARM64, Android 10+):** in closed testing on Google Play. Meanwhile, install the test APK from
+  [GitHub Releases](https://github.com/vivusk/nostyra/releases) (see its release notes before switching to the Play
+  version later) or [build it yourself](docs/deployment-guide.md#android-development-build). [Google Drive sync](docs/deployment-guide.md#android-save-sync) can include SNES and Sega save slots 0–9.
+- **iOS (iPhone and iPad, iOS 16+):** built locally for TestFlight / App Store (free, no ads or in-app purchases),
+  or [build it yourself](docs/deployment-guide.md#ios-development-build). [iOS save sync](docs/deployment-guide.md#ios-save-sync)
+  supports Google Drive and Local folders (such as iCloud Drive) and includes SNES and Sega save slots 0–9.
 
 Nostyra never includes games or BIOS files: use games you own and a BIOS dumped from your own console.
 
@@ -65,8 +70,9 @@ Genesis Plus GX, ProSystem) as long as each core's own terms are met, and it may
 stores such as Google Play and the Apple App Store. Snes9x and Genesis Plus GX forbid commercial use, so every
 Nostyra edition stays free: no price, ads, in-app purchases or paid tiers.
 
-- **Cores:** desktop downloads them from the libretro buildbot on first use; the Android APK bundles ARM64 builds of the same cores
-  ([sources and licences](apps/launcher/src-tauri/gen/android/app/cores/NOTICE.txt)). Licences: Snes9x and
+- **Cores:** desktop downloads them from the libretro buildbot on first use; Android and iOS bundle ARM64 builds of the same cores
+  ([Android sources and licences](apps/launcher/src-tauri/gen/android/app/cores/NOTICE.txt),
+  [iOS sources and licences](apps/launcher/src-tauri/ios-cores/NOTICE.txt)). Licences: Snes9x and
   Genesis Plus GX non-commercial; Mesen, melonDS DS, PCEE2 GPL-3.0(-or-later); PCSX ReARMed, Mupen64Plus-Next,
   Flycast, PPSSPP, Dolphin, Stella GPL-2.0-or-later; ProSystem GPL-2.0; mGBA MPL-2.0; Handy zlib. PPSSPP's and
   Dolphin's system files come from the buildbot with the core and are never bundled.
@@ -95,10 +101,14 @@ Network use is optional: everything but downloads, achievements, cloud saves and
 
 RetroAchievements is optional and off until you log in (Settings → RetroAchievements).
 Your password is sent once to retroachievements.org to get a login token and is never
-stored. The username and token are saved **unencrypted** in
+stored. On desktop, the username and token are saved **unencrypted** in
 `<data folder>/achievements/credentials.json`: anyone who can read files of your PC account
 can read the token (it is not your password and can be revoked by changing your RA
-password). Log out deletes the file. The launcher hands the token to the game runner through
+password). On iOS, the username and token are stored in the device Keychain
+(`ThisDeviceOnly`: excluded from iCloud Keychain sync and device backups), and the offline
+answer cache is encrypted with a separate Keychain key (AES-GCM); no `credentials.json` is
+written. On Android, the username, token, and offline answer cache are encrypted with a
+device-bound Android Keystore key. Log out deletes the stored login and the account's cache. The launcher hands the token to the game runner through
 environment variables (not the command line). While logged in, the runner sends your
 unlocks, leaderboard entries and rich presence to RetroAchievements; unlocks earned offline
 wait in `<data folder>/achievements/pending/` and are sent the next time you play or start the
@@ -119,12 +129,12 @@ identifiers, ROM, library or account data. The answer is kept in the local libra
 check (Check now still asks when clicked), or set `NOSTYRA_OFFLINE=1` to stop every request. The update check sends nothing else.
 
 Cloud saves have no Nostyra server. With **Google Drive** (only while signed in) the browser signs in at
-`accounts.google.com`, then Nostyra uses `oauth2.googleapis.com` and `www.googleapis.com` to move the save files and
-file lists of your games and reads your account name / email once to show who is signed in; the sign-in is kept in
-`<data folder>/cloud/refresh-token.bin`, encrypted with Windows DPAPI for your Windows user; **Sign out** revokes it
-and deletes the file. A **Local folder** contacts no server: Nostyra copies files between `<data folder>` and the
-folder you chose, and your own sync app moves them. `<data folder>/cloud/` holds the sync state (last-synced file lists,
-backups, a random device id and your PC name, which your other PCs show in the conflict dialog).
+`accounts.google.com` (on iOS, via `ASWebAuthenticationSession` with PKCE), then Nostyra uses `oauth2.googleapis.com` and `www.googleapis.com` to move the save files and
+file lists of your games and reads your account name / email once to show who is signed in; on desktop the sign-in is kept in
+`<data folder>/cloud/refresh-token.bin` (encrypted with Windows DPAPI on Windows); on iOS the refresh token is stored in the device Keychain (`AfterFirstUnlockThisDeviceOnly`, excluded from iCloud Keychain sync and device backups) with no token file in the app container; **Sign out** deletes the stored token from this device.
+To disconnect all devices, remove Nostyra's access in Google Account → Security → Third-party apps & services. A **Local folder** contacts no server: Nostyra copies files between `<data folder>` and the
+folder you chose (via a security-scoped bookmark on iOS, e.g. iCloud Drive or On My iPhone), and your own sync app moves them. `<data folder>/cloud/` holds the sync state (last-synced file lists,
+backups, a random device id and your device name, which your other devices show in the conflict dialog).
 
 Online co-op (netplay, desktop only, nothing happens until you pick **Play online**):
 - **Everyone in the room — players and spectators — may learn your IP address.** The PCs connect to each

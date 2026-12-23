@@ -264,7 +264,7 @@ fn startup_pass_reports_unfinished_checkpoint_even_when_save_matches_base() {
 
 #[test]
 fn account_switch_preserves_offline_pending_after_new_account_conflict() {
-    use crate::android_account_saves::snapshot;
+    use crate::mobile_account_saves::snapshot;
     let cloud_a = Arc::new(FakeCloudProvider::new());
     let cloud_b = Arc::new(FakeCloudProvider::new());
     let mut account_a = fake_account(&cloud_a);

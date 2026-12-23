@@ -31,6 +31,7 @@ export const desktopOnlyCommands: CommandTable = {
   open_update_release_page: desktopOnly,
   // Cloud saves: off on the web (the UI never calls these; capability `cloudSaves`).
   cloud_status: desktopOnly,
+  pick_mobile_sync_tree: desktopOnly,
   cloud_set_local_folder: desktopOnly,
   cloud_sign_in: desktopOnly,
   cloud_confirm_android_account: desktopOnly,
@@ -47,4 +48,5 @@ export const desktopOnlyCommands: CommandTable = {
   netplay_room_status: desktopOnly,
   quit_session: desktopOnly,
   open_netplay_privacy: desktopOnly,
+  open_privacy_policy: desktopOnly,
 };

@@ -23,6 +23,7 @@ pub fn changed_or_dirty(
 ) -> Result<(CloudIndex, BTreeSet<String>), CloudError> {
     let (index, _) = read_index(account.provider.as_ref())?;
     let bases = BaseManifestStore::new(data_root, &account.account_key);
+    let waits_for_blobs = account.provider.late_blob_policy().is_some();
     let mut keys = BTreeSet::new();
     for (key, (unit, _)) in units {
         let base = bases.load(unit).ok().flatten();
@@ -31,15 +32,16 @@ pub fn changed_or_dirty(
             .units
             .get(key)
             .is_some_and(|entry| entry.needs_sync(base_generation));
-        if remote_changed {
+        // A game job can see the manifest before either the index or its blobs.
+        if remote_changed || (waits_for_blobs && bases.late_blob_path(unit).exists()) {
             keys.insert(key.clone());
             continue;
         }
-        #[cfg(any(target_os = "android", test))]
+        #[cfg(any(mobile, test))]
         let pending_android_save = scope.android
-            && (crate::android_account_saves::has_snapshot(data_root, &account.account_key, unit)
+            && (crate::mobile_account_saves::has_snapshot(data_root, &account.account_key, unit)
                 || checkpoint_pending(data_root, unit, &account.account_key));
-        #[cfg(not(any(target_os = "android", test)))]
+        #[cfg(not(any(mobile, test)))]
         let pending_android_save = false;
         if pending_android_save || local_dirty(unit, base.as_ref(), &scope) {
             keys.insert(key.clone());
@@ -48,7 +50,7 @@ pub fn changed_or_dirty(
     Ok((index, keys))
 }
 
-#[cfg(any(target_os = "android", test))]
+#[cfg(any(mobile, test))]
 fn checkpoint_pending(data_root: &Path, unit: &SyncUnit, account: &str) -> bool {
     let SyncUnit::Game {
         system,
@@ -59,7 +61,7 @@ fn checkpoint_pending(data_root: &Path, unit: &SyncUnit, account: &str) -> bool 
         return false;
     };
     let journal =
-        crate::android_account_saves::checkpoint_dir(data_root, system, content_sha1, account);
+        crate::mobile_account_saves::checkpoint_dir(data_root, system, content_sha1, account);
     ["pending", "needs-resave", "committed"]
         .iter()
         .any(|name| journal.join(name).exists())

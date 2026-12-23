@@ -39,7 +39,11 @@ pub struct PassSummary {
     pub clean_games: BTreeSet<i64>,
     pub errors: BTreeMap<i64, String>,
     pub offline: bool,
+    /// At least one manifest arrived before its blobs.
+    pub waiting_for_sync_app: bool,
     pub sign_in_expired: bool,
+    /// The pre-claim scan may outlive a folder switch. Validate at publication.
+    pub(crate) android_folder_scan_failed: bool,
     /// The job slot could not be taken (another sync ran too long / closing).
     pub not_started: bool,
 }
@@ -55,6 +59,19 @@ pub struct PassRequest {
 
 /// Runs a pass inside its own job (blocking; call from a worker thread).
 pub fn run_pass<H: CloudHost>(
+    host: &H,
+    account: &CloudAccount,
+    scope: SyncScope,
+    request: PassRequest,
+) -> PassSummary {
+    let started = Instant::now();
+    let summary = run_pass_inner(host, account, scope, request);
+    // Include the index scan even when it fails or the claim times out.
+    account.provider.log_job(started.elapsed());
+    summary
+}
+
+fn run_pass_inner<H: CloudHost>(
     host: &H,
     account: &CloudAccount,
     scope: SyncScope,
@@ -76,6 +93,11 @@ pub fn run_pass<H: CloudHost>(
             ),
             Err(err) => {
                 tracing::warn!(target: "cloud_sync", error = %err, "cloud index unreadable");
+                if scope.android && matches!(err, cloud_sync::CloudError::AuthExpired) {
+                    summary.sign_in_expired = true;
+                }
+                summary.android_folder_scan_failed =
+                    scope.android && account.provider.late_blob_policy().is_some();
                 summary.offline = true;
                 return summary;
             }
@@ -117,6 +139,22 @@ pub fn run_pass<H: CloudHost>(
             Some(UnitResult::Done(outcome)) if outcome.status == SyncStatus::NeedsChoice => {
                 summary.conflict_games.extend(&games);
                 dirty_games.extend(&games);
+            }
+            Some(UnitResult::Done(outcome))
+                if matches!(
+                    outcome.status,
+                    SyncStatus::RemotePending { .. } | SyncStatus::RemoteInconsistent { .. }
+                ) =>
+            {
+                summary.pending_units += 1;
+                dirty_games.extend(&games);
+                if matches!(outcome.status, SyncStatus::RemotePending { .. }) {
+                    summary.waiting_for_sync_app = true;
+                } else {
+                    for game in &games {
+                        summary.errors.insert(*game, "cloud copy damaged".into());
+                    }
+                }
             }
             Some(UnitResult::Done(_)) => summary.synced_units += 1,
             // Cancelled for a pre-play pull (not stopped): later units still go.
@@ -171,3 +209,7 @@ fn unit_owners(games: &[PassGame]) -> BTreeMap<String, (SyncUnit, Vec<i64>)> {
     }
     units
 }
+
+#[cfg(test)]
+#[path = "cloud_library_pass_tests.rs"]
+mod tests;

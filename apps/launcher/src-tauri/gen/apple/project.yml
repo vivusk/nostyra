@@ -1,0 +1,221 @@
+name: nostyra-launcher
+options:
+  bundleIdPrefix: com.nostyra.launcher
+  deploymentTarget:
+    iOS: 16.0
+fileGroups: [../../src]
+configs:
+  debug: debug
+  release: release
+settingGroups:
+  app:
+    base:
+      PRODUCT_NAME: Nostyra
+      PRODUCT_BUNDLE_IDENTIFIER: com.nostyra.launcher
+targetTemplates:
+  app:
+    type: application
+    sources:
+      - path: Sources
+    scheme:
+      environmentVariables:
+        RUST_BACKTRACE: full
+        RUST_LOG: info
+    settings:
+      groups: [app]
+targets:
+  nostyra-launcher_iOS:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: Assets.xcassets
+      # Exclude built static libs: regenerating with xcodegen after a build
+      # otherwise turns the per-configuration libapp.a copies into colliding
+      # resources ("Multiple commands produce …/libapp.a"). They are linked
+      # via LIBRARY_SEARCH_PATHS, never bundled as resources.
+      - path: Externals
+        excludes: ["**/*.a"]
+      - path: nostyra-launcher_iOS
+      - path: assets
+        buildPhase: resources
+        type: folder
+      - path: LaunchScreen.storyboard
+      - path: PrivacyInfo.xcprivacy
+        buildPhase: resources
+    info:
+      path: nostyra-launcher_iOS/Info.plist
+      properties:
+        CFBundleDisplayName: Nostyra
+        ITSAppUsesNonExemptEncryption: false
+        LSApplicationCategoryType: public.app-category.games
+        LSRequiresIPhoneOS: true
+        UILaunchStoryboardName: LaunchScreen
+        UIRequiredDeviceCapabilities: [arm64, metal]
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        CFBundleShortVersionString: 0.7.0
+        CFBundleVersion: "1"
+    entitlements:
+      path: nostyra-launcher_iOS/nostyra-launcher_iOS.entitlements
+    scheme:
+      testTargets: [NostyraPluginTests]
+      environmentVariables:
+        RUST_BACKTRACE: full
+        RUST_LOG: info
+    settings:
+      base:
+        DEVELOPMENT_TEAM: $(APPLE_DEVELOPMENT_TEAM)
+        ENABLE_DEBUG_DYLIB: NO
+        ENABLE_BITCODE: false
+        ARCHS: [arm64]
+        VALID_ARCHS: arm64
+        LIBRARY_SEARCH_PATHS[arch=x86_64]: $(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)
+        LIBRARY_SEARCH_PATHS[arch=arm64]: $(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)
+        ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES: true
+        EXCLUDED_ARCHS[sdk=iphoneos*]: x86_64
+      configs:
+        debug:
+          OTHER_LDFLAGS: "$(inherited) -Wl,-u,_nostyra_game_open -Wl,-u,_nostyra_test_achievement_run"
+      groups: [app]
+    dependencies:
+      - framework: cores-build/genesis_plus_gx_libretro.xcframework
+        embed: true
+        codeSign: true
+        link: false
+      - framework: cores-build/handy_libretro.xcframework
+        embed: true
+        codeSign: true
+        link: false
+      - framework: cores-build/mesen_libretro.xcframework
+        embed: true
+        codeSign: true
+        link: false
+      - framework: cores-build/mgba_libretro.xcframework
+        embed: true
+        codeSign: true
+        link: false
+      - framework: cores-build/pcsx-rearmed_libretro.xcframework
+        embed: true
+        codeSign: true
+        link: false
+      - framework: cores-build/prosystem_libretro.xcframework
+        embed: true
+        codeSign: true
+        link: false
+      - framework: cores-build/snes9x_libretro.xcframework
+        embed: true
+        codeSign: true
+        link: false
+      - framework: cores-build/stella_libretro.xcframework
+        embed: true
+        codeSign: true
+        link: false
+      - sdk: AuthenticationServices.framework
+      - sdk: AVFoundation.framework
+      - sdk: CoreImage.framework
+      - framework: libapp.a
+        embed: false
+      - sdk: CoreGraphics.framework
+      - sdk: GameController.framework
+      - sdk: Metal.framework
+      - sdk: MetalKit.framework
+      - sdk: QuartzCore.framework
+      - sdk: Security.framework
+      - sdk: UIKit.framework
+      - sdk: WebKit.framework
+    preBuildScripts:
+      - name: Unpack Nostyra cores
+        script: bash "$SRCROOT/../../../../../scripts/unpack-ios-cores.sh"
+        basedOnDependencyAnalysis: false
+      - script: |
+          set -eu
+          # Standalone XCTest has no Tauri CLI options server.
+          if [ "${NOSTYRA_XCTEST:-}" = YES ] && [ "$CONFIGURATION" = debug ]; then
+            target=aarch64-apple-ios
+            if [ "$PLATFORM_NAME" = iphonesimulator ]; then target="$target-sim"; fi
+            cd "$SRCROOT/../.."
+            cargo build --lib --target "$target" --features tauri/custom-protocol
+            mkdir -p "$SRCROOT/Externals/arm64/debug"
+            cp "../../../target/$target/debug/libnostyra_launcher_lib.a" "$SRCROOT/Externals/arm64/debug/libapp.a"
+            exit 0
+          fi
+          npm run -- tauri ios xcode-script -v --platform "${PLATFORM_DISPLAY_NAME:?}" --sdk-root "${SDKROOT:?}" --framework-search-paths "${FRAMEWORK_SEARCH_PATHS:?}" --header-search-paths "${HEADER_SEARCH_PATHS:?}" --gcc-preprocessor-definitions "${GCC_PREPROCESSOR_DEFINITIONS:-}" --configuration "${CONFIGURATION:?}" ${FORCE_COLOR:-} ${ARCHS:?}
+        name: Build Rust Code
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(SRCROOT)/Externals/x86_64/${CONFIGURATION}/libapp.a
+          - $(SRCROOT)/Externals/arm64/${CONFIGURATION}/libapp.a
+  NostyraPluginTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: ../../../../../crates/ios-native-bridge/ios/Tests/NostyraPluginTests
+      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/RomBookmarkStore.swift
+      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/RomDocumentListing.swift
+      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/RomFileStaging.swift
+      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/RaKeychainStore.swift
+      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/RaCacheCipher.swift
+      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/DriveTokenKeychain.swift
+      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/SyncBookmarkStore.swift
+      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/SyncFolderIdentity.swift
+      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/SyncTreeIo.swift
+      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/Game/GameAudioRingBuffer.swift
+      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraGameLogic
+      - path: ../../../../../test-assets/achievements
+        buildPhase: resources
+        type: folder
+      - path: ../../../../../test-assets/states
+        buildPhase: resources
+        type: folder
+      - path: ../../../../../test-assets/roms/nostyra-test.sfc
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test.nes
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test.gb
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test.gbc
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test.gba
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test.gen
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test.sms
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test.gg
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test.sg
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test.a26
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test.a78
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test.lnx
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test-psx.cue
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test-psx.bin
+        buildPhase: resources
+      - path: ../../../../../test-assets/saves/android-legacy/blastem-gen.srm
+        buildPhase: resources
+      - path: ../../../../../test-assets/saves/android-legacy/gearsystem-sms.srm
+        buildPhase: resources
+      - path: ../../../../../test-assets/saves/android-legacy/gearsystem-gg.srm
+        buildPhase: resources
+    dependencies:
+      - target: nostyra-launcher_iOS
+    settings:
+      base:
+        DEVELOPMENT_TEAM: $(APPLE_DEVELOPMENT_TEAM)
+        PRODUCT_BUNDLE_IDENTIFIER: com.nostyra.launcher.tests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_OBJC_BRIDGING_HEADER: "../../../../../crates/ios-native-bridge/ios/Sources/NostyraFFI/include/nostyra_game.h"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Nostyra.app/Nostyra"
+        BUNDLE_LOADER: "$(TEST_HOST)"

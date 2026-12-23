@@ -12,6 +12,7 @@ use crate::asset_scope_dirs::with_absolute_art;
 use crate::command_error::{CommandError, CommandResult};
 use crate::commands::blocking::run_blocking;
 use crate::commands::netplay_eligibility_view::{netplay_support_of, NetplayGameView};
+use crate::mobile_rom_uri::display_file_name;
 
 /// `GameDetail` (game with absolute art paths, metadata, stats) plus display extras.
 #[derive(Debug, Serialize)]
@@ -40,16 +41,13 @@ fn detail_view(state: &AppState, game_id: i64) -> CommandResult<Option<GameDetai
         return Ok(None);
     };
     detail.game = with_absolute_art(detail.game, &state.paths.artwork_dir);
-    let rom_file_name = Path::new(&detail.game.rom_path).file_name().map_or_else(
-        || detail.game.rom_path.clone(),
-        |n| n.to_string_lossy().into_owned(),
-    );
-    #[cfg(target_os = "android")]
+    let rom_file_name = display_file_name(&detail.game.rom_path);
+    #[cfg(mobile)]
     let (core_name, core_version) = (
-        system_catalog::android_core(&detail.game.platform_id).map(|(_, name)| name),
+        crate::mobile_platform_catalog::mobile_core(&detail.game.platform_id).map(|(_, name)| name),
         None,
     );
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(mobile))]
     let (core_name, core_version) = match system_catalog::core_for_system(&detail.game.platform_id)
     {
         Some(core) => (

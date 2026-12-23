@@ -9,6 +9,10 @@ import type { GameCardMenuRequest } from "./game-card-menu";
 /** Text height includes two title lines, metadata and their gaps below the cover. */
 const DESKTOP_GRID = { minCard: 170, columnGap: 22, rowGap: 28, textHeight: 72 };
 const PHONE_GRID = { minCard: 92, columnGap: 13, rowGap: 21, textHeight: 56 };
+/** Android tablets: desktop card text, smaller covers (4 columns portrait, ~7 landscape). */
+const TABLET_GRID = { minCard: 125, columnGap: 16, rowGap: 24, textHeight: 72 };
+const GRIDS = { phone: PHONE_GRID, tablet: TABLET_GRID, desktop: DESKTOP_GRID };
+type GridSize = keyof typeof GRIDS;
 
 interface VirtualGameGridProps {
   games: Game[];
@@ -34,7 +38,7 @@ export function VirtualGameGrid({
   const { scrollRef, library, updateLibrary } = useNavigation();
   const gridRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
-  const [compact, setCompact] = useState(false);
+  const [gridSize, setGridSize] = useState<GridSize>("desktop");
   const [scrollMargin, setScrollMargin] = useState(0);
 
   useLayoutEffect(() => {
@@ -43,7 +47,8 @@ export function VirtualGameGrid({
     if (!grid || !scroller) return;
     const measure = () => {
       setWidth(grid.clientWidth);
-      setCompact(getComputedStyle(grid).getPropertyValue("--compact-grid").trim() === "1");
+      const size = getComputedStyle(grid).getPropertyValue("--grid-size").trim();
+      setGridSize(size === "phone" || size === "tablet" ? size : "desktop");
       const offset = grid.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
       setScrollMargin(Math.round(offset));
     };
@@ -75,7 +80,7 @@ export function VirtualGameGrid({
     // Unmount only: saved once on leave.
   }, []);
 
-  const { minCard, columnGap, rowGap, textHeight } = compact ? PHONE_GRID : DESKTOP_GRID;
+  const { minCard, columnGap, rowGap, textHeight } = GRIDS[gridSize];
   const columns = Math.max(1, Math.floor((width + columnGap) / (minCard + columnGap)));
   const cardWidth = width > 0 ? (width - columnGap * (columns - 1)) / columns : minCard;
   const rowHeight = Math.round((cardWidth * 4) / 3 + textHeight + rowGap);
@@ -92,7 +97,7 @@ export function VirtualGameGrid({
   useLayoutEffect(() => virtualizer.measure(), [virtualizer, rowHeight, scrollMargin]);
 
   return (
-    <div ref={gridRef} className="relative w-full phone:[--compact-grid:1]" style={{ height: virtualizer.getTotalSize() }}>
+    <div ref={gridRef} className="relative w-full phone:[--grid-size:phone] tablet:[--grid-size:tablet]" style={{ height: virtualizer.getTotalSize() }}>
       {virtualizer.getVirtualItems().map((row) => (
         <div
           key={row.key}

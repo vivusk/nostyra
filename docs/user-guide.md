@@ -15,8 +15,15 @@ Everything about installing and playing. The short overview is in the [README](.
    then click **Run anyway**.
 
 Needs Windows 10 / 11 x64 and the Microsoft Edge WebView2 Runtime (built into Windows 11 and updated
-Windows 10). See the [release notes](release-notes-v0.5.0.md) for requirements, known limits and how
+Windows 10). See the [release notes](release-notes-v0.7.1.md) for requirements, known limits and how
 to report bugs.
+
+**iOS (iPhone and iPad, iOS 16+):** install from TestFlight / the App Store (free, no ads or in-app
+purchases) or build from source (see [iOS development build](deployment-guide.md#ios-development-build)).
+Add a ROM folder from the Files app in **Settings → Library → ROM folders**; Nostyra keeps saves in
+app-private storage and optionally syncs them via Google Drive or a shared Files folder (such as iCloud Drive).
+On iPhone, toggling the hardware silent switch mutes game audio. To view the bundled licences, open
+**Settings → App → About → Open-source licences**.
 
 **Updates.** When a newer release with the Windows portable zip is out, the launcher shows a banner at the
 top of the window: **Open release page**, **Skip this version** (hidden for good, a later version shows
@@ -26,22 +33,34 @@ over your Nostyra folder; your games, saves and settings are kept. The check is 
 most once a day, with the user agent `Nostyra/<version>` and nothing else (see [Privacy](../README.md#privacy));
 `NOSTYRA_OFFLINE=1` turns it off.
 
-**Cloud saves** (desktop, Experimental). **Settings → Cloud saves** syncs saves for all desktop systems through
-**Google Drive** (sign in in your browser; Nostyra only sees the files it creates, in a visible **Nostyra**
-folder). **Local folder** sync supports all systems through a folder your OneDrive / Dropbox desktop app
-(or a network share) already syncs (Nostyra keeps its copy in `<folder>/nostyra-cloud/`).
-Saves download before a game starts and upload after you quit. The launcher shows the upload status
+**Cloud saves** (desktop, Android, and iOS, experimental). **Settings → Online → Cloud saves** syncs saves for all desktop systems through
+**Google Drive** (sign in in your browser; on iOS, via the system sign-in sheet; Nostyra only sees the files it creates, in a visible **Nostyra**
+folder). **Local folder** sync supports all systems through a folder your OneDrive / Dropbox / iCloud Drive desktop app
+(or a network share, or an iCloud Drive / On My iPhone folder in Files on iOS) already syncs (Nostyra keeps its copy in `<folder>/nostyra-cloud/`).
+Saves download before a game starts and upload after you quit (on iOS, if you leave the app right after quitting, iOS grants a short background grace period and any unfinished upload retries the next time you open Nostyra). The launcher shows the upload status
 and dismisses the result after 5 seconds. There is also a background pass at start
 (**Sync when Nostyra starts**) and **Sync now**; a slow or missing folder never holds a game more than ~15 s.
 On desktop, **Also sync save states** (default on) adds slots and the resume point.
-Android automatically syncs compatible slots with the connected Google Drive account. Local slots are shared across accounts.
-Android syncs slots 0–9 for SNES, Mega Drive / Genesis, Master System, Game Gear and SG-1000.
-Resume points, web states and save states for other systems are excluded on Android. PS2 memory cards sync with any PS2 game
-through Google Drive or Local folder. Per-game settings and files over 256 MiB do not sync. A save changed on both PCs opens a dialog
+Android and iOS automatically sync compatible slots with the selected destination. Local slots are shared across accounts.
+Android and iOS sync slots 0–9 for SNES, Mega Drive / Genesis, Master System, Game Gear and SG-1000.
+Resume points, web states and save states for other systems are excluded on mobile. PS2 memory cards sync with any PS2 game
+through Google Drive or Local folder. Per-game settings and files over 256 MiB do not sync. A save changed on both devices opens a dialog
 (**This PC** / **Cloud** / **Play without syncing**); the other copy goes to `<data folder>/cloud/backups/` (last 5 per
-game). OneDrive / Dropbox sign-in is in the picker but not available yet. Builds from source get Google Drive only
-when `NOSTYRA_GOOGLE_CLIENT_ID` / `NOSTYRA_GOOGLE_CLIENT_SECRET` (a Google "Desktop app" OAuth client) are set at build
-or run time.
+game). Builds from source get Google Drive only
+when `NOSTYRA_GOOGLE_CLIENT_ID` / `NOSTYRA_GOOGLE_CLIENT_SECRET` (desktop) or `NOSTYRA_GOOGLE_IOS_CLIENT_ID` (iOS) are set at build
+time. **Sign out** removes the sign-in on this device. To disconnect all devices, remove Nostyra's access in Google Account → Security → Third-party apps & services.
+
+**Share saves with Android or iOS through a folder**
+
+1. On Android, pair two dedicated folders in a sync app such as Syncthing. On iOS, choose a shared folder in **iCloud Drive** (or **On My iPhone**; third-party Files providers may not support persistent folder bookmarks) and keep its contents downloaded offline on each device. Keep your live desktop `saves/` folder outside the sync folder.
+2. Choose **Local folder** on desktop. Select the paired folder that will contain `nostyra-cloud/`.
+3. On Android or iOS, open **Settings → Online → Cloud saves**. Turn off the current destination if necessary.
+   Select **Local folder → Choose folder** and grant read and write access to the paired folder.
+   Confirm any change of save owner. Mobile keeps the working saves in app storage even with sync off.
+4. After quitting, let Nostyra and then the sync app (or iCloud Drive) finish before playing on another device.
+   If files are still arriving, wait and press **Sync now**. If access expires, choose the same folder again.
+
+Only Nostyra understands the folder format. Mobile skips games it cannot play.
 
 ## Nostyra Online (web edition)
 
@@ -127,7 +146,29 @@ shows "Bug report saved — attach it to your GitHub issue". Any `token` / `pass
 room code, room token, ICE server list / relay credential or `candidate` line, is scrubbed from the copied logs
 as a safety net. **Open logs folder** opens `logs/` itself.
 
+## First launch on desktop
+
+1. **Data folder**. Select **Continue** to use the suggested location (the `data` folder beside
+   `Nostyra.exe` in the Windows portable ZIP, or `~/Documents/Nostyra` on a new macOS install).
+   To reuse a previous library, choose **Browse…** and select the folder containing `nostyra.db`
+   and `artwork/`. **Use folder and restart** opens that library in place, including its cached
+   artwork, saves and settings. Keep that folder when removing the older app.
+2. **ROM folder**. If all saved folders are readable, Nostyra opens the library automatically.
+   For a new library, choose **Choose ROM folder** to start scanning. If a saved folder is
+   unavailable, use **Change…** to reconnect it or **Skip for now** to keep its path for next time.
+
 ## Your ROM folder
+
+**iPhone and iPad.** Tap **Choose folder** and select a folder in Files. Use
+**Settings → Library → ROM folders → Add ROM folder** for additional folders. Nostyra remembers
+each folder and scans its subfolders. Keep external drives connected while scanning
+or playing. Scanning iCloud Drive can download games, so allow time and free space.
+
+If a folder becomes unavailable, reconnect the drive or sign in to its provider
+in Files and tap **Rescan library**. If access has expired, remove the folder from
+Nostyra and choose it again. Removing it leaves the original files intact.
+Some providers cannot keep folder access between launches. Try **On My iPhone**,
+**On My iPad** or **iCloud Drive** instead.
 
 Add one folder (or several) in the launcher. Organise it any way you like: `ROM/SNES`,
 `ROM/NES`, `ROM/Favorites`, everything mixed — folder names are never used. Each file is
@@ -204,7 +245,7 @@ from slot N and make it current; an empty or incompatible slot shows an error an
 game starts normally; not combinable with `--state-slot`), `--load-state auto` (start
 from the resume point; "Resumed", or "Could not resume" and a normal start),
 `--data-dir DIR`.
-Saves live in the data folder. A new install uses `Documents\Nostyra` (`~/Documents/Nostyra` on
+Saves live in the data folder. Windows portable defaults to `./data`. Other new desktop installs use `Documents\Nostyra` (`~/Documents/Nostyra` on
 macOS / Linux); an install made by v0.2.0 or earlier keeps its old folder (`%APPDATA%\Nostyra\data`) as long as
 its library database is there — nothing is moved for you. Settings → Data folder → Change… picks another
 folder, optionally moving the data there, and restarts. The web edition (Nostyra Online) can share this
@@ -349,6 +390,25 @@ warning; an input used by both a shortcut and a game button goes to the shortcut
 from that file. The launcher window cannot capture keys that WebView2 keeps for itself
 (F10, Alt, the Windows key): bind those by editing `global.toml`.
 
+**iOS controls:** On iPhone and iPad, tapping Play opens the native fullscreen
+game screen with on-screen multi-touch controls adapted to portrait, landscape,
+and tablet layouts (including Split View on iPad, with light haptic feedback and
+thumb-slide support across buttons). Use the portrait toolbar or landscape rail
+buttons for Quick save, Quick load, Fast-forward (tap to toggle or hold while
+playing), Rewind (SNES, hold in the toolbar or open from the menu), and the
+in-game Menu sheet (Resume, Save state, Load state, Save slot picker with
+thumbnails and timestamps, Game speed `0.5x`–`10x`, and Exit). SNES and Sega
+save states use the shared desktop/Android slot format and appear in the
+launcher's Save states tab. On PlayStation, toggle **ANALOG** in the toolbar or
+in-game menu to switch between digital and DualShock analog mode with dual
+on-screen sticks (tap a stick for L3/R3). Connecting a Bluetooth MFi, Xbox, or
+PlayStation controller maps buttons, L3/R3, and both analog thumbsticks
+automatically and hides the on-screen touch controls; the controller Home button
+opens or closes the in-game menu. Audio uses the `.ambient` session category, so
+flipping the silent switch mutes game sound, and incoming calls, backgrounding,
+or unplugging headphones pause the game, flush battery saves, and write a resume
+point automatically.
+
 ### Resume
 
 When you quit a game (pause menu Quit, closing the window or Alt+F4, even while
@@ -371,9 +431,11 @@ version, or on another disc or revision of the game) shows the reason and only S
 Color, Game Boy Advance, Mega Drive / Genesis, Master System, Game Gear, SG-1000, PlayStation, PlayStation 2,
 Nintendo 64, Dreamcast, PSP, Nintendo DS, Atari 2600, Atari 7800 and Atari Lynx. Built on rcheevos v12.5.0 (the library RetroArch uses).
 
-- **Log in once**: Settings → RetroAchievements → username + password. The password is used once to get a
-  login token and is never stored (see [Privacy](../README.md#privacy): the token file is **not encrypted**). Log out
-  deletes it. When RA rejects the token later the game shows "please log in again in Settings" and the
+- **Log in once**: Settings → Online → RetroAchievements → username + password. The password is used once to get a
+  login token and is never stored (see [Privacy](../README.md#privacy): on desktop the token file is
+  **not encrypted**; on iOS the token and offline cache key live in the device Keychain with
+  `ThisDeviceOnly`, so restoring a backup onto a new iPhone or iPad requires logging in again; on Android
+  they are encrypted with Android Keystore). Log out deletes the login and the account's cached data. When RA rejects the token later the game shows "please log in again in Settings" and the
   launcher shows you logged out. Settings also has toggles for achievements on / off, the unlock sound, leaderboard pop-ups
   and "Use original ROM achievements for patched games (softcore)" (`[achievements]` in `global.toml`, global only).
 - **Softcore only for now**: every unlock is a softcore unlock; save states, rewind, run-ahead, fast-forward
@@ -405,7 +467,7 @@ Nintendo 64, Dreamcast, PSP, Nintendo DS, Atari 2600, Atari 7800 and Atari Lynx.
   patched bytes. Translations registered on RA load their own set directly. If RA does not know the patched
   game, Nostyra retries once with the original ROM's hash and, when that works, shows "RetroAchievements:
   patched ROM not recognised — using the original ROM's achievements (softcore)" (always softcore; on by
-  default, Settings → RetroAchievements → "Use original ROM achievements for patched games (softcore)",
+  default, Settings → Online → RetroAchievements → "Use original ROM achievements for patched games (softcore)",
   `[achievements] patched_rom_fallback`). Achievements may misfire if the patch changes game memory (text
   engines, expanded ROMs): wrong or missed unlocks go to your account (reset them on the RA site). Whether RA's
   rules allow this for patched games is not verified; turn the toggle off if unsure. Off, or if the original
@@ -534,7 +596,7 @@ Played by **Genesis Plus GX** (non-commercial licence). The desktop app offers i
 on the first Play or in Settings → Emulator cores. No BIOS is needed.
 The Android beta bundles the same Genesis Plus GX core and can load compatible desktop
 [save states](deployment-guide.md#playing-on-android) in slots 0–9 and vice versa.
-To share these slots through Google Drive, connect Google Drive on Android and enable **Also sync save states** on desktop.
+To share slots, use Google Drive or Local folder on both devices and enable **Also sync save states** on desktop.
 
 - **Game files**: Mega Drive / Genesis `.md` (No-Intro), `.gen`, `.smd` (copier dumps) and `.bin`;
   Master System `.sms`, Game Gear `.gg`, SG-1000 `.sg`. Keep the 8-bit extensions: the core picks the

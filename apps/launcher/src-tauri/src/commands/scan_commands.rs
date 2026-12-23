@@ -3,17 +3,20 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use game_library::{read_scan_options, scan_library_with_options, ScanProgress, ScanSummary};
+use game_library::read_scan_options;
+use game_library::ScanSummary;
+#[cfg(not(mobile))]
+use game_library::{scan_library_with_options, ScanProgress};
 use tauri::{AppHandle, Manager, State};
 
-use crate::app_events::{
-    emit, ScanFinishedPayload, ScanProblem, ScanProgressPayload, MAX_SCAN_PROBLEMS, SCAN_FINISHED,
-    SCAN_PROGRESS,
-};
-use crate::app_state::{lock, unix_now, AppState};
+use crate::app_events::{emit, ScanFinishedPayload, ScanProgressPayload, SCAN_FINISHED};
+use crate::app_events::{ScanProblem, MAX_SCAN_PROBLEMS};
+use crate::app_state::{lock, AppState};
 use crate::command_error::CommandResult;
 use crate::commands::artwork_auto_fetch_hook::maybe_start_artwork_fetch;
 use crate::relinked_game_files::migrate_relinked_game_files;
+#[cfg(not(mobile))]
+use crate::{app_events::SCAN_PROGRESS, app_state::unix_now};
 
 #[tauri::command]
 pub fn get_scan_zip_archives(state: State<'_, AppState>) -> CommandResult<bool> {
@@ -103,15 +106,9 @@ fn scan_all_folders(
     total: &mut ScanFinishedPayload,
     errors: &mut Vec<String>,
 ) {
-    #[cfg(target_os = "android")]
-    {
-        if let Err(error) = crate::android_library_scan::scan(app, state, cancel) {
-            errors.push(error);
-        }
-        let _ = total;
-        return;
-    }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(mobile)]
+    let result = crate::mobile_library_scan::scan(app, state, cancel);
+    #[cfg(not(mobile))]
     let folders = match storage_db::list_library_folders(&state.db()) {
         Ok(folders) => folders,
         Err(err) => {
@@ -119,8 +116,8 @@ fn scan_all_folders(
             return;
         }
     };
-    #[cfg(not(target_os = "android"))]
-    {
+    #[cfg(not(mobile))]
+    let result = {
         let report = |progress: &ScanProgress| {
             let payload = ScanProgressPayload {
                 folder_path: progress.folder_path.clone(),
@@ -138,7 +135,7 @@ fn scan_all_folders(
                 return;
             }
         };
-        let summary = match scan_library_with_options(
+        scan_library_with_options(
             &state.db,
             &folders,
             &state.catalogs,
@@ -146,29 +143,30 @@ fn scan_all_folders(
             &report,
             cancel,
             options,
-        ) {
-            Ok(summary) => summary,
-            Err(err) => {
-                tracing::warn!(%err, "library scan failed");
-                errors.push(err.to_string());
-                return;
-            }
-        };
-        for (folder, error) in &summary.folder_errors {
-            tracing::warn!(%folder, %error, "folder scan failed");
-            errors.push(folder_error(folder, error));
+        )
+    };
+    let summary = match result {
+        Ok(summary) => summary,
+        Err(err) => {
+            tracing::warn!(%err, "library scan failed");
+            errors.push(err.to_string());
+            return;
         }
-        add_summary(total, &summary);
-        if !summary.relinked_games.is_empty() {
-            // Session lock held for the whole move: Play cannot start a game mid-move.
-            let session = lock(&state.session);
-            migrate_relinked_game_files(
-                &state.paths.data_root,
-                &state.db(),
-                &summary.relinked_games,
-                session.as_ref().map(|s| s.game_id),
-            );
-        }
+    };
+    for (folder, error) in &summary.folder_errors {
+        tracing::warn!(%folder, %error, "folder scan failed");
+        errors.push(folder_error(folder, error));
+    }
+    add_summary(total, &summary);
+    if !summary.relinked_games.is_empty() {
+        // Session lock held for the whole move: Play cannot start a game mid-move.
+        let session = lock(&state.session);
+        migrate_relinked_game_files(
+            &state.paths.data_root,
+            &state.db(),
+            &summary.relinked_games,
+            session.as_ref().map(|s| s.game_id),
+        );
     }
 }
 

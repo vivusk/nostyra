@@ -61,6 +61,10 @@ impl FakeCloudProvider {
 }
 
 impl CloudStorageProvider for FakeCloudProvider {
+    fn late_blob_policy(&self) -> Option<crate::LateBlobPolicy> {
+        self.lock().policy
+    }
+
     fn list(&self, dir: &str) -> Result<Vec<ListEntry>, CloudError> {
         self.begin(FakeOp::List, dir)?;
         let prefix = if dir.is_empty() {

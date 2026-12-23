@@ -1,5 +1,12 @@
 # Deployment guide — releases
 
+## Google Drive in macOS debug builds
+
+When no Google client ID is configured at runtime or build time, the macOS debug
+launcher reads `~/Documents/nostyra-google-oauth.txt`. Set `NOSTYRA_GOOGLE_CLIENT_ID`
+and `NOSTYRA_GOOGLE_CLIENT_SECRET` there as two unquoted `NAME=value` lines.
+Keep the file private and outside the repository. Release builds ignore it.
+
 ## Android development build
 
 The Android prototype targets ARM64 devices on Android 10 or later. Install Node.js,
@@ -27,7 +34,10 @@ For Google Play, run `scripts/build-android-release.sh`: it creates the upload k
 first run (outside the repository, see the script header), builds the signed AAB and APK
 and copies them to `dist/`. The Play version code is set by hand in
 `apps/launcher/src-tauri/tauri.android.conf.json` (`bundle.android.versionCode`, started at 1):
-raise it by 1 before every upload, since Play rejects a code it has already seen. The manual equivalent is the upload keystore plus
+raise it by 1 before every upload, since Play rejects a code it has already seen. The script also
+writes `dist/Nostyra-<version>-android-arm64-native-debug-symbols.zip`; upload it for each new
+version in Play Console (App bundle explorer → the version → Downloads → Native debug symbols)
+so native crashes and ANRs show function names. The manual equivalent is the upload keystore plus
 `npm run tauri -- android build --aab --target aarch64 --ci`. Publish the matching
 source tag with the core notices, patches and build instructions for that bundle.
 The **Release** workflow builds the same bundle as its `android` artifact
@@ -112,21 +122,325 @@ tries the original ROM's achievement set in softcore mode.
 
 ### Android save sync
 
-Google Drive sync covers all systems playable in the app. On Android, it syncs
-in-game saves, cartridge clocks, Lynx EEPROM and PlayStation memory cards.
-Google Drive automatically syncs numbered slots 0–9 for Snes9x
-and Genesis Plus GX. Local slots are shared across Google accounts.
-Android excludes resume points, web states and states for other cores. Save-state thumbnails stay local on Android and desktop.
-Manual transfer is still planned
-([export and import](https://github.com/vivusk/nostyra/issues/6)). Sync requires Google Play
-services and a registered Android OAuth client in the same Google Cloud project
-as the desktop client. To switch devices, exit the game, wait
-for cloud sync to complete, and check for errors or conflicts before opening
-the game on the other device. Drive interoperability with released desktop
-clients is still being verified.
+Android keeps live saves in private app storage. Choose one sync destination in
+**Settings → Online → Cloud saves**. Drive requires Google Play services and an
+Android OAuth client registered in the desktop client's Google Cloud project.
+Local folder works on both Android builds through the system folder picker.
+Neither destination syncs games that Android cannot play.
+
+Both cover in-game saves, cartridge clocks, Lynx EEPROM and PlayStation memory cards.
+Android automatically includes numbered slots 0–9 for Snes9x and Genesis Plus GX.
+Enable **Also sync save states** on desktop. Local slots are shared across accounts.
+Android excludes resume points, web states and other cores' states. Thumbnails stay local.
+
+#### Set up a folder with Syncthing
+
+1. In Syncthing, pair dedicated send-and-receive folders on the desktop and phone.
+   Never share a live `saves/` directory. Keep the desktop and Android ROM libraries separate.
+2. In desktop Cloud saves, choose **Local folder** and select the paired parent of
+   `nostyra-cloud/`. The `nostyra-cloud/v1/` layout is for Nostyra only.
+3. On Android, turn off the previous destination, select **Local folder → Choose folder**
+   and pick the corresponding parent. Grant persistent read/write access and confirm
+   the account change. A write probe must succeed. Use **Sync now** on both sides.
+4. Exit the game and let both Nostyra and Syncthing finish before switching devices.
+   On a pending transfer, wait and sync again. If access expires, reselect the same folder.
+   A changed tree ID after moving a folder starts a new sync history. Do not downgrade
+   after setting a Local folder owner. Earlier builds cannot interpret that ownership.
+
+#### Reproduce the SAF measurements
+
+Use an isolated debug installation with a matching signing certificate. Check
+`adb devices`, the package's DEBUGGABLE flag, version and signature before installing.
+Never overwrite a Play installation with a debug build. Generate a fresh fixture on macOS.
+
+```sh
+out=$(mktemp -d)/fixture
+cargo run -p cloud-sync --example generate_cloud_folder_fixture -- "$out" 1000
+cargo test -p cloud-sync document_folder -- --ignored --nocapture
+adb shell mkdir /sdcard/Documents/NostyraBenchmark && \
+  adb push "$out/nostyra-cloud" /sdcard/Documents/NostyraBenchmark/
+```
+
+Use a fresh debug profile on a dedicated test device with no personal data. Stop if
+the directory already exists. In the clean debug app select Documents/NostyraBenchmark
+in Settings. Leave the ROM library empty. **Sync now** skips synthetic IDs, so use
+the [temporary Rust harness](android-folder-benchmark.rs) to reproduce the samples.
+It accepts all fixture IDs and writes test data. Never use it on a personal account.
+
+In a disposable checkout, append this line to `apps/launcher/src-tauri/src/cloud_app_host.rs`.
+
+```rust
+#[cfg(all(target_os = "android", debug_assertions))]
+include!("../../../../docs/android-folder-benchmark.rs");
+```
+
+In the same file replace only `spawn_startup_cloud_sync(&handle, &data_root)` in
+the Android worker with `bench(handle, &data_root)`. In the Android project's
+`SyncTreePlugin.kt`, temporarily replace the entire `val docs = trees.getOrPut…`
+line with these lines to exercise a stalled provider and force generic traversal.
+
+```kotlin
+if (File(activity.dataDir, "p7stall").delete()) Thread.sleep(30000)
+val docs = if (File(activity.dataDir, "p7generic").exists()) SyncDocuments(id, false)
+    else trees.getOrPut(args.uri) { SyncDocuments(id, uri.authority == EXTERNAL) }
+```
+
+Repeat the [debug build](#android-development-build) with the same test package
+and certificate. Set `pkg` to that package. Launch once and wait several minutes
+for the `after` row. Keep the app open without starting other sync jobs.
+
+```sh
+adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1
+adb shell run-as "$pkg" cat p7.log
+```
+
+Direct provider calls time five lists and writes (512 bytes of metadata and a
+fresh 8 KiB blob) per path. The host maps fixture keys to separate private save
+folders. The outer timers include request creation and job scheduling for five
+first pulls (`changed`) and their immediate repeats (`unchanged`), one initial
+pass and five unchanged passes. Expect ten Synced results, 995 initial downloads,
+zero pending or failed units, then Offline on the injected stall and a free job
+slot on the next pass. Discard incomplete runs.
+
+Once the initial pass has populated the local folders, each subsequent launch
+appends only a first and repeat listing. Repeat the following pair five times,
+waiting for a new `list1` row before stopping again.
+
+```sh
+adb shell am force-stop "$pkg"
+adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1
+adb shell run-as "$pkg" cat p7.log
+```
+
+Use the microseconds in `p7.log` for the table. A fresh fixture lists 1,000 entries.
+The original restart samples also included one game from the gameplay check.
+Separately, `adb logcat -d --pid="$(adb shell pidof "$pkg")" | grep 'folder sync job'`
+reports diagnostic timings. The inner game timer starts after claim. Operation
+counts and times accumulate over the cached account, so subtract consecutive totals.
+Discard both temporary source edits and reinstall a clean matching debug build
+before normal use. Never distribute the instrumented APK.
+
+The host fixture took 26.10 s to generate. The host baseline took 10.90 s for 1,000
+full unchanged unit syncs. The Android library scan can skip unchanged units.
+
+**TECNO POVA 7 (LJ6), Android 16, ARM64 debug 0.7.0 code 2, isolated package.**
+Times in ms, five samples per row, nearest-rank p95 (maximum). First listings
+used a fresh app process with the OS still running. The generic path used the same
+shared storage with direct ID resolution disabled. No second writable sync provider
+was selected. Neither path hung during ordinary operations.
+
+| Operation | Median | p95 |
+|---|---:|---:|
+| First listing after process restart, 1,001 entries | 1795.5 | 1935.5 |
+| Immediate repeat, 1,001 entries | 956.8 | 1039.9 |
+| Metadata write | 110.9 | 235.4 |
+| Blob write | 188.7 | 190.9 |
+| Generic listing, 1,000 entries | 990.4 | 1090.5 |
+| Generic metadata write | 172.5 | 253.5 |
+| Generic blob write | 141.6 | 172.8 |
+| Pre-play pull, unchanged | 60.0 | 73.2 |
+| Pre-play pull, one incoming save | 117.5 | 123.1 |
+| Sync now worker, 1,000 unchanged units | 213.7 | 240.4 |
+
+#### Debug device checklist
+
+Pass means the described check succeeded. Open items still need direct verification.
+
+| Check | Result |
+|---|---|
+| macOS ↔ Android over adb | Pass. The phone loaded desktop slot 1 with the project SNES ROM, saved an updated slot and returned it and 2 KiB SRAM. The macOS core booted from SRAM and restored the slot, confirming the counter changed from 0x41 to 0x42 and back to 0x41. |
+| Manifest before blob | Pass. Two pending pulls kept the save. Aging the test observation timestamp produced a damaged-copy result on attempt three. Delivering the blob restored sync. Verify the visible warning on release. |
+| Offline edits | Pass. Both edits triggered a choice. Taking the remote save backed up the local one. Confirm dialog rendering on release. |
+| Syncthing conflict copy | Pass. A hand-made conflict copy stayed on disk and was absent from the provider listing. |
+| Interrupted overwrite | Pass. Force-stopped the isolated package with a one-byte manifest. On restart the journal recovered it and macOS pulled the matching save. |
+| Storage full | Pass with injected ENOSPC at SAF import. QuotaFull preserved the save hash. Settings showed one error and one pending upload. Retry succeeded. Verify explicit low-space wording on release. |
+| Revoke, reselect and turn off | Pass on the sample folders. Banner and reselection worked. Write access was released. When the sync folder was also the ROM folder, persisted permissions changed from read/write to read only. |
+| Owner switches | Folder switch and cancellation passed. Verify pending saves across Drive and folder switches with a registered OAuth package. |
+| Hung provider | Injected 30 s stall returned Offline at 15,003.6 ms. The next scan finished in 223.8 ms without a busy slot. Exit returned to game details while the stalled upload ran in the background. Turning off and choosing another folder after a stall succeeded. |
+| Large library | Pass. Initial 995 pulls took 149 s. Settings opened during the pass. The test process logged zero ANRs or skipped-frame bursts. |
+
+#### Owner release gates
+
+1. **Syncthing — pending owner run.** Pair fresh folders on both Android builds in turn.
+   With a project test ROM, change an in-game save and slot 1 on desktop. Quit, wait for
+   both syncs, then load each on Android. Repeat in reverse. Pause delivery after
+   the manifest, verify the waiting message and unchanged local save, then resume.
+   Edit offline on both sides. Verify the conflict dialog, backup and untouched Syncthing copies.
+2. **Windows — pending owner run.** Repeat both directions using Windows Local folder,
+   check the native folder dialog, save contents and slot compatibility, then repeat
+   delayed delivery and offline conflict resolution.
+3. **Signed release — pending owner run.** Back up and verify saves before changing
+   signatures. A same-package signing change requires uninstalling and deletes app data.
+   Build with `scripts/build-android-release.sh`, install through the intended distribution
+   channel and repeat every row above. Include a populated upgrade with Drive, a reboot
+   before cold listings, a separate writable document provider, a low-space test volume,
+   and a stalled provider while quitting and changing folders. Confirm Play falls back
+   to local saves and the next sync starts immediately.
 
 Nostyra ships as a Windows x64 portable zip on GitHub Releases: <https://github.com/vivusk/nostyra/releases>.
 
+
+### iOS save sync
+
+iOS keeps live saves in app-private storage (`Application Support`). Choose one sync destination in
+**Settings → Online → Cloud saves**:
+
+- **Google Drive:** uses an **iOS** OAuth client registered in the **same Google Cloud project** as
+  the desktop and Android clients (required because the `drive.file` scope only sees files created by
+  the same Cloud project), with bundle ID `com.nostyra.launcher`. No client secret is used on iOS.
+  Sign-in runs through `ASWebAuthenticationSession` with PKCE (`com.googleusercontent.apps.<client-id-prefix>:/oauth2redirect`),
+  and the refresh token is stored in the iOS Keychain (`com.nostyra.launcher.google-drive`,
+  `AfterFirstUnlockThisDeviceOnly`). Sign out removes the token from this device's Keychain.
+  To disconnect all devices, remove Nostyra's access in Google Account → Security → Third-party apps & services.
+- **Local folder:** opens the iOS Files picker and persists access with a security-scoped bookmark
+  (`nostyra-sync://<uuid>` under `Application Support/sync-bookmarks/`). The
+  `nostyra-cloud/folder-id` marker keeps the save owner stable when you choose the same folder again.
+  If two pre-release installations already used the same folder, each keeps its active local owner
+  while the bookmark is retained. After disconnecting or losing its bookmark, the installation
+  that did not create the marker uses the marker's owner when it reconnects.
+  Reads and writes use `NSFileCoordinator` and atomic `replaceItemAt`. iCloud Drive and On My iPhone are recommended;
+  third-party File Providers that do not fully support bookmarks or file coordination may fail with
+  an access error.
+- **Post-session push:** exiting a game triggers an immediate foreground push wrapped in
+  `UIApplication.beginBackgroundTask` as a grace period if you leave the app; if the grace period
+  expires, the push cancels cleanly. With **Sync when Nostyra starts** enabled, the next startup or
+  return to the app runs a library sync pass if no game or sync job is active.
+
+#### iOS development build
+
+Create an **iOS** OAuth 2.0 Client ID in Google Cloud Console (APIs & Services → Credentials → Create
+Credentials → OAuth client ID → Application type: **iOS**, Bundle ID: `com.nostyra.launcher`) in the
+same Google Cloud project as desktop/Android, then export its client ID before building:
+
+```sh
+export APPLE_DEVELOPMENT_TEAM=<your-team-id>
+export TAURI_NOSTYRA_GOOGLE_IOS_CLIENT_ID=<prefix>.apps.googleusercontent.com
+cd apps/launcher && npm ci && npm run tauri -- ios build --debug
+```
+
+The `TAURI_` prefix lets Tauri forward the ID to Xcode's Rust build. Without an iOS client ID,
+Google Drive reports unavailable while Local folder sync remains usable. The release script reads
+`NOSTYRA_GOOGLE_IOS_CLIENT_ID` from `signing.env` and exports it with the prefix.
+
+#### iOS release (local build, manual upload)
+
+iOS is **never** built on GitHub Actions (`.github/workflows/release.yml` and `.github/workflows/ci.yml`
+do not include iOS jobs). Because there is no iOS CI, run a quick compile check before every release:
+
+```sh
+cargo build -p nostyra-launcher --target aarch64-apple-ios
+```
+
+1. **Build number:** leave `bundle.iOS.bundleVersion` in `apps/launcher/src-tauri/tauri.ios.conf.json`
+   alone. When App Store Connect already has that build number for the version, Xcode picks the next
+   free one while exporting the IPA. This needs a network connection and an Xcode account (or the API
+   key below) with access to the app. The script prints the final number and records it in the build
+   info. Only uploaded builds count: rebuilding before an upload gives the same number again.
+2. **Prepare signing secrets outside the repository:** create
+   `~/Shinra/importances/nostyra/ios/signing.env` (`chmod 600`; override directory with
+   `NOSTYRA_IOS_SECRETS_DIR`):
+
+   ```sh
+   APPLE_DEVELOPMENT_TEAM=<10-char-team-id>
+   # Google Drive iOS OAuth client ID (public client, PKCE, no client secret)
+   NOSTYRA_GOOGLE_IOS_CLIENT_ID=<prefix>.apps.googleusercontent.com
+   # Optional: App Store Connect API key for non-interactive signing
+   # APPLE_API_KEY=<key-id>
+   # APPLE_API_ISSUER=<issuer-uuid>
+   # APPLE_API_KEY_PATH=AuthKey_<key-id>.p8
+   ```
+
+   Never commit `.p8`, `.p12`, `.mobileprovision`, or `signing.env`.
+3. **Build and verify locally:**
+
+   Install `cargo-about` 0.9.2 with `cargo install cargo-about --version 0.9.2 --locked --features cli`.
+   The release script generates Rust, npm, rcheevos, game database and shader notices under
+   `apps/launcher/src-tauri/ios-notices/` and verifies them in the IPA. They appear in
+   **Settings → App → About → Open-source licences**. Development builds need no generated notices.
+
+   ```sh
+   bash scripts/build-ios-release.sh
+   ```
+
+   The script runs the entitlement tests and requires a positive build number, a clean Git tree,
+   and the iOS Drive client ID. Set `NOSTYRA_IOS_ALLOW_DIRTY=1` to deliberately build a dirty tree
+   or `NOSTYRA_IOS_ALLOW_NO_DRIVE=1` to build without Drive. The script warns when an override
+   takes effect and records both settings in the build info.
+
+   The script clears inherited desktop OAuth credentials, verifies pinned core checksums, and
+   deletes `apps/launcher/src-tauri/gen/apple/build/` before each build. It accepts the IPA and
+   archive only at their expected output paths. It checks the signature, team, version, build
+   number, bundle identifier, exact application entitlement identifier, and release entitlements.
+   It also checks export compliance, the privacy manifest, licence notices, pinned core
+   frameworks, and the configured iOS Drive client ID. Debug achievement symbols, the
+   `ios-bench` sentinel, desktop OAuth secrets, and test ROMs fail verification.
+   Run `bash scripts/test-ios-release-checks.sh` on macOS to exercise the metadata and
+   binary checks with unsigned fixtures.
+
+   The script publishes the verified IPA after its checksum, dSYMs, and build info are in place.
+   The verified output contains:
+
+   - `dist/Nostyra-<version>-ios.ipa` + `.sha256`
+   - `dist/Nostyra-<version>-ios-dSYMs.zip`
+   - `dist/Nostyra-<version>-ios.build-info.txt` with the version, build number, commit, branch,
+     dirty state, UTC timestamp, release overrides, and IPA SHA-256.
+4. **Upload by hand:**
+   - Optional pre-upload check with an App Store Connect API key:
+
+     ```sh
+     xcrun altool --validate-app --type ios -f dist/Nostyra-<version>-ios.ipa \
+       --apiKey <KEY_ID> --apiIssuer <ISSUER_ID>
+     ```
+   - Open **Apple Transporter**, drag the verified `dist/Nostyra-<version>-ios.ipa`, and click **Deliver**.
+     If using **Xcode → Window → Organizer**, distribute only the archive produced by this run at
+     `apps/launcher/src-tauri/gen/apple/build/nostyra-launcher_iOS.xcarchive`.
+
+**Export compliance:** `Info.plist` sets `ITSAppUsesNonExemptEncryption = false`. Nostyra only uses
+standard HTTPS (TLS) for optional user-initiated authentication/sync and local AES-GCM encryption to
+protect on-device cached data, which qualifies as exempt under Apple's encryption export regulations.
+
+**App Store Connect manual checklist:**
+- Create the iOS app record with bundle ID `com.nostyra.launcher` and primary category **Games**.
+- **Pricing and Availability:** Free in all territories; **uncheck "Make this app available on Mac"**
+  (macOS ships as its own signed DMG). No in-app purchases, no ads, no subscriptions.
+- Complete [Age Rating](app-store-listing.md#age-rating-app-store-connect-questionnaire),
+  [App Privacy](app-store-listing.md#app-privacy-app-store-connect-answers), and
+  [export compliance](app-store-listing.md#app-review-notes) using the listing answers.
+- Use version **0.7.1** for internal TestFlight and let the export pick the build number.
+  Paste the [What to Test text](app-store-listing.md#what-to-test-testflight) into the build's test information.
+- Ship the first App Store version with the next version bump. Include an iOS section in that release's
+  `docs/release-notes-v<version>.md` covering changes since the previous release. Keep the published
+  [0.7.0 release notes](release-notes-v0.7.0.md) as released. Introduce iOS features in the first App Store
+  version's description. Use the corresponding release notes for **What's New in This Version**, which is
+  available starting with the first update. [Apple platform version information](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information).
+- **Privacy Policy URL:** `https://nostyra.com/privacy/` — external dependency: ensure the iOS
+  privacy section is published in the separate `nostyra-web` repository before submitting for review.
+- **Listing & screenshots:** follow [app-store-listing.md](app-store-listing.md) and the **Free
+  forever** rules in `CLAUDE.md` (screenshots only from `test-assets/roms`, no third-party brand
+  logos or hardware images).
+- **App Review notes:** explain that Nostyra is an open-source emulator under Guideline 4.7 with no
+  bundled or downloadable games, and attach/point reviewers to a self-authored GPLv3 test ROM from
+  `test-assets/roms/` (e.g. `nostyra-test.sfc`).
+- **Internal TestFlight matrix before review:** install on iPhone 11 Pro, iPhone Air, and iPad Pro
+  M1; on each device verify adding a ROM folder, playing one game per bundled core, save states,
+  Google Drive sync round-trip, RetroAchievements login, silent switch muting audio (iPhone), and
+  Split View + rotation (iPad).
+
+### Bundled iOS cores
+
+The iOS build uses the [pinned XCFrameworks](../apps/launcher/src-tauri/ios-cores/NOTICE.txt).
+Each contains arm64 slices for iOS 16 and the Apple Silicon simulator. PCSX ReARMed uses
+the interpreter. From the repository root, run `bash scripts/unpack-ios-cores.sh`
+before opening Xcode on a fresh checkout. The Tauri CLI does this automatically.
+The script checks ZIP hashes and extracts to `gen/apple/cores-build`. Xcode signs the
+selected frameworks on copy. The app includes the Android core licence files alongside
+the iOS notices in Settings → App → About → Open-source licences.
+
+To rebuild from source, install Xcode and CMake and run
+`bash scripts/build-ios-cores.sh --out "$(mktemp -d)"` at the repository root.
+Append one or more core IDs to limit the build. The script downloads the exact
+Android source revisions and prints binary and ZIP hashes. Compare the binary hashes
+with the notices using the same Xcode and SDK. ZIP metadata can vary.
 
 ### Keeping shared cores in step
 
@@ -135,6 +449,22 @@ Desktop fetches nightly cores. Android pins revisions in the
 Snes9x reads older snapshots and refuses newer ones. Genesis Plus GX can accept an
 incompatible state of the same fixed length. The desktop test loads the Android
 fixture and checks the test ROM's frame counter to detect layout changes.
+
+After updating an Android source pin, run `bash scripts/build-ios-cores.sh --pin <core-id>`
+and update the iOS notices with the source, toolchain, binary hashes and clean rebuild
+result. Commit the updated ZIP, notices and checksums together. Rebuild the iOS app
+and run the hosted `BundledCoreTests`, `SharedCoreStateTests`, and `PlayStationCoreTests`
+suites on a device before releasing:
+
+```sh
+cd apps/launcher/src-tauri/gen/apple
+xcodebuild test NOSTYRA_XCTEST=YES SKIP_COPYING_TEST_FRAMEWORKS=NO \
+  -project nostyra-launcher.xcodeproj -scheme nostyra-launcher_iOS \
+  -destination 'platform=iOS,name=<device>' \
+  -only-testing:NostyraPluginTests/BundledCoreTests \
+  -only-testing:NostyraPluginTests/SharedCoreStateTests \
+  -only-testing:NostyraPluginTests/PlayStationCoreTests
+```
 
 Run `cargo test -p nostyra-runner` with the desktop cores installed.
 
@@ -207,7 +537,9 @@ commits `dev`'s tree on `main`, tags `v<version>`, builds the portable zip below
 signed + notarized macOS DMG (`scripts/release-macos.sh`), and publishes the GitHub Release with
 both files. Secrets: `MAC_CERT_P12_BASE64`, `MAC_CERT_PASSWORD`, `APPLE_ID`,
 `APPLE_APP_PASSWORD`, `APPLE_TEAM_ID`, optionally `NOSTYRA_GOOGLE_CLIENT_ID` /
-`NOSTYRA_GOOGLE_CLIENT_SECRET`.
+`NOSTYRA_GOOGLE_CLIENT_SECRET`. The Release workflow does **not** build iOS; build iOS releases
+locally with `scripts/build-ios-release.sh` and upload them by hand (see
+[iOS release](#ios-release-local-build-manual-upload)).
 
 ### Portable build (Windows, no installer)
 

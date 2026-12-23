@@ -14,6 +14,9 @@ import { boot } from "./backend";
 import { AlreadyOpenScreen } from "./components/already-open-screen";
 import { ErrorToastProvider } from "./components/error-toast";
 import { ResumeFlowProvider } from "./components/resume-flow-provider";
+import { preventIosFocusZoom } from "./lib/ios-focus-zoom";
+
+preventIosFocusZoom();
 
 const queryClient = new QueryClient();
 

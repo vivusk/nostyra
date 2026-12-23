@@ -27,6 +27,8 @@ pub struct GlOffscreenContext {
     width: u32,
     height: u32,
     bottom_up: bool,
+    #[cfg(target_os = "macos")]
+    core_profile: bool,
     // Drop order: GL objects are deleted in `Drop`, then the context, window, video.
     gl_ctx: GLContext,
     window: Window,
@@ -88,6 +90,8 @@ impl GlOffscreenContext {
             width,
             height,
             bottom_up: request.bottom_left_origin,
+            #[cfg(target_os = "macos")]
+            core_profile: request.kind != libretro_host::HwContextKind::OpenGl,
             gl_ctx,
             window,
             _video: video,
@@ -112,6 +116,12 @@ impl HwRenderContext for GlOffscreenContext {
     }
 
     fn proc_address(&self, name: &CStr) -> *const c_void {
+        #[cfg(target_os = "macos")]
+        if self.core_profile {
+            if let Some(f) = crate::gl_vertex_attrib_fix::replacement(name) {
+                return f;
+            }
+        }
         proc_address(name)
     }
 

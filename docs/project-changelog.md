@@ -5,8 +5,39 @@
 
 ## [Unreleased]
 
+## 2026-12-23 — v0.7.1
+- Release v0.7.1 (`docs/release-notes-v0.7.1.md`).
+- fix(macos): Nintendo 64 games no longer quit right after starting. The runner aborted on every core that draws with OpenGL.
+- fix(macos): Nintendo 64 games show their picture instead of a black screen.
+- fix(ios): Tapping the search box or another text field no longer leaves the whole app zoomed in.
+- fix(mobile): Game details show the real file name instead of a percent-encoded one (`Ember%20Ronin.gba`).
+- feat(mobile): On landscape tablets the D-pad and face buttons are centered two fifths up from the bottom of the screen instead of level with the bottom of the game.
+- fix(ios): Give the app icon more space around the logo.
+- build(ios): The release script accepts the build number Xcode picks from App Store Connect, so uploads need no manual bump.
+- feat(mobile): The Android and iOS app icons follow the system light or dark mode (white or near-black background; iOS 18 or later).
+- feat(launcher): Settings → App → About links to the privacy policy.
+- fix(ios): Local folder sync can read from the chosen folder again instead of pausing and asking for the folder on every sync.
+- fix(ios): Download the sync folder marker from iCloud when choosing a Local folder, say when it is still downloading, and log folder picker failures.
+- docs(ios): Record the App Privacy and Age Rating answers, correct iOS settings paths, and prepare the TestFlight test instructions.
+- fix(ios): Export from a fresh archive, verify the release identity and Drive configuration, and record build provenance for the IPA.
+- fix(ios): Use opaque App Store icons, include third-party notices in the release bundle, declare RetroAchievements data and timestamp API use, and check core pin notices before updating checksums.
+- fix(cloud-sync): Refer to the local copy as “this device” on Android and iOS.
+- fix(ios): Keep playing after periodic save errors, save once when leaving the foreground, restore held controller inputs on Resume, and stop rewind promptly when released.
+- fix(ios): Keep drawable waits off the emulation thread, restore video after closing the menu, and prefill audio before playback resumes.
+- fix(ios): Keep the same save owner when reselecting a Local folder and retry unfinished cloud uploads when returning to the app.
+- fix(cloud-sync): Sign out and switching to a Local folder delete local Google credentials while preserving sign-in on other devices.
+- fix(ios): Keep pending RetroAchievements unlocks on logout, pair session events on fast exits, retry cloud account recovery, and limit the legacy Sega save migration to Android.
+- feat(ios): Local App Store / TestFlight release pipeline (`scripts/build-ios-release.sh`), privacy manifest (`PrivacyInfo.xcprivacy`), export compliance (`ITSAppUsesNonExemptEncryption = false`), App Store listing draft (`docs/app-store-listing.md`), and release documentation (local build + manual Transporter / Xcode Organizer upload; no iOS GitHub Actions jobs).
+- feat(ios): Cloud saves via Google Drive (`ASWebAuthenticationSession` + PKCE, Keychain refresh token) and Local folder (Files security-scoped bookmarks with `NSFileCoordinator`), with background-task grace period on game exit.
+- feat(ios): RetroAchievements softcore with Keychain-stored credentials (`ThisDeviceOnly`) and AES-GCM encrypted offline cache.
+- feat(ios): Native Swift/UIKit/Metal game screen, `AVAudioEngine` (`.ambient` silent-switch support), touch + `GCController` controls, in-game menu, shared SNES/Sega save states, SNES rewind, fast-forward, PS1 analog sticks, and 8 bundled ARM64 core frameworks.
+- feat(android): Choose a Local folder in Cloud saves to exchange saves with desktop through a folder sync app. Android keeps the live saves private.
+- fix(cloud-sync): Local folders ignore Syncthing conflict copies and wait for missing save files before reporting a damaged copy.
+- feat(android): Tablets (shortest side ≥ 600 dp) get a left navigation rail, content inset below the status bar, a 2×2 featured picker under the Home hero when the column does not fit, and a 4-column portrait Library grid.
+- feat(android): On tablets the touch controls move to the screen edges in portrait, and stay full size and low beside the game in landscape.
+
 ## 2026-12-19 — v0.7.0
-- Release v0.7.0 (`docs/release-notes-v0.7.0.md`): desktop Windows zip + macOS DMG; Android signed AAB/APK built locally with `scripts/build-android-release.sh` (versionCode 1, not on GitHub Releases).
+- Release v0.7.0 (`docs/release-notes-v0.7.0.md`): desktop Windows zip + macOS DMG; Android signed AAB/APK built locally with `scripts/build-android-release.sh` (versionCode 1); the APK is also attached to the GitHub release as a test build.
 - feat(cloud-sync): Google Drive syncs saves for every desktop system (previously NES, SNES, GBA), PS2 memory cards included.
 - feat(launcher): Show the upload status after a game closes ("Syncing saves…", "Saves synced", conflict with **Resolve**).
 - perf(cloud-sync): Skip checks and transfers for unchanged saves.

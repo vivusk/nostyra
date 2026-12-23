@@ -1,6 +1,7 @@
 import { LibraryScanningNotice, useScanActive } from "../components/library-scanning-notice";
 import { useCallback, useDeferredValue, useEffect, useRef, useState } from "react";
 import type { Game } from "../api/tauri-commands";
+import { gameActions } from "../lib/platform-flags";
 import { edition } from "../backend";
 import { ArtworkStatusBanner } from "../components/artwork-status-banner";
 import { ConfirmDialog } from "../components/confirm-dialog";
@@ -144,7 +145,7 @@ export function LibraryPage({ focusSearch = false }: { focusSearch?: boolean }) 
           sessionBusy={Boolean(session)}
           onOpen={onOpen}
           onPlay={onPlay}
-          onOpenMenu={edition === "desktop" ? onOpenMenu : undefined}
+          onOpenMenu={gameActions(edition, setup).desktop ? onOpenMenu : undefined}
           menuGameId={gameMenu?.game.id}
           headerRef={headerRef}
         />

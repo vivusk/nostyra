@@ -45,10 +45,11 @@ impl From<ConflictChoice> for Choice {
 #[tauri::command]
 pub async fn cloud_sync_game(app: AppHandle, game_id: i64) -> CommandResult<SyncGameResult> {
     run_blocking(move || {
+        let start = Instant::now();
         let state = app.state::<AppState>();
         Ok(
             match game_request(&state, game_id, SyncOptions::pull_only()) {
-                Ok(request) => run_within_budget(&app, request, PRE_PLAY_BUDGET),
+                Ok(request) => run_within_budget(&app, request, play_budget(start)),
                 Err(skipped) => skipped,
             },
         )
@@ -77,13 +78,14 @@ pub async fn cloud_resolve_conflict(
     before_play: bool,
 ) -> CommandResult<SyncGameResult> {
     run_blocking(move || {
+        let start = Instant::now();
         let state = app.state::<AppState>();
         let request = match game_request(&state, game_id, resolve_options(choice, before_play)) {
             Ok(request) => request,
             Err(skipped) => return Ok(skipped),
         };
         if before_play {
-            return Ok(run_within_budget(&app, request, PRE_PLAY_BUDGET));
+            return Ok(run_within_budget(&app, request, play_budget(start)));
         }
         let deadline = Instant::now() + BACKGROUND_CLAIM_WAIT;
         let stop = Arc::new(AtomicBool::new(false));
@@ -117,4 +119,13 @@ pub async fn cloud_resolve_all(app: AppHandle, choice: ConflictChoice) -> Comman
 #[tauri::command]
 pub async fn cloud_sync_now(app: AppHandle) -> CommandResult<()> {
     run_blocking(move || start_pass(&app, None, None).map_err(CommandError::invalid)).await
+}
+
+/// Include the Android grant lookup in the pre-play deadline.
+fn play_budget(start: Instant) -> std::time::Duration {
+    if cfg!(mobile) {
+        PRE_PLAY_BUDGET.saturating_sub(start.elapsed())
+    } else {
+        PRE_PLAY_BUDGET
+    }
 }

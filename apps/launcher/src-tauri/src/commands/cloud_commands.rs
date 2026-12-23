@@ -1,16 +1,17 @@
 //! Settings → Cloud saves: status, the Local folder choice, the Detail chip state.
 //! Sign-in lives in `cloud_sign_in_commands`, syncing in `cloud_sync_commands`.
 
+#[cfg(any(not(mobile), test))]
 use std::path::{Path, PathBuf};
 
 use cloud_sync::BaseManifestStore;
-use config_layers::{global_config_path, set_layer_values, CloudConfig, CloudProviderId, Value};
+use config_layers::{CloudConfig, CloudProviderId};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
 use crate::app_state::AppState;
 use crate::cloud_change_detection::local_dirty;
-use crate::cloud_oauth_account_cleanup::forget_oauth_account;
+
 use crate::cloud_provider_factory::{
     cloud_config, current_account, provider_name, sync_scope, syncs_system, AccountState,
 };
@@ -27,6 +28,9 @@ pub struct CloudStatusView {
     pub provider: CloudProviderId,
     /// The provider is built into this version (HTTP providers: phases 04–06).
     pub provider_available: bool,
+    /// Whether this iOS build has a configured Google OAuth client.
+    #[cfg(target_os = "ios")]
+    pub google_drive_available: bool,
     pub account_label: Option<String>,
     /// `provider != off && !needs_sign_in` (Local folder: configured + reachable).
     pub signed_in: bool,
@@ -62,11 +66,17 @@ pub fn status_view(
             (None, Some(reason), false)
         }
     };
-    let reason = reason.or_else(|| status.auth_expired.then(|| "Sign in again.".to_string()));
+    let expired = match config.provider {
+        CloudProviderId::LocalFolder => "Choose the folder again.",
+        _ => "Sign in again.",
+    };
+    let reason = reason.or_else(|| status.auth_expired.then(|| expired.to_string()));
     let needs_sign_in = config.provider != CloudProviderId::Off && reason.is_some();
     CloudStatusView {
         provider: config.provider,
         provider_available: available,
+        #[cfg(target_os = "ios")]
+        google_drive_available: crate::ios_drive_auth::ios_google_credentials().is_some(),
         account_label: label,
         signed_in: config.provider != CloudProviderId::Off && !needs_sign_in,
         needs_sign_in,
@@ -96,21 +106,20 @@ pub async fn cloud_status(app: AppHandle) -> CommandResult<CloudStatusView> {
 }
 
 /// Chooses the Local folder provider over `path` (must exist, be writable and lie
-/// outside the data folder). A stored OAuth sign-in is revoked + deleted first: it
-/// would otherwise stay valid on disk with nothing using it.
+/// outside the data folder). Deletes any stored OAuth sign-in on this device
+/// so unused credentials do not stay on disk.
 #[tauri::command]
 pub async fn cloud_set_local_folder(
     app: AppHandle,
     path: String,
 ) -> CommandResult<CloudStatusView> {
-    if cfg!(target_os = "android") {
-        return Err(CommandError::new(
-            "cloud_unavailable",
-            "Local folder sync is unavailable on Android.",
-        ));
-    }
+    #[cfg(mobile)]
+    return crate::mobile_local_folder_account::set_local_folder_command(app, path).await;
+    #[cfg(not(mobile))]
     run_blocking(move || {
         let state = app.state::<AppState>();
+        use crate::cloud_oauth_account_cleanup::forget_oauth_account;
+        use config_layers::{global_config_path, set_layer_values, Value};
         let folder = validate_local_folder(&state.paths.data_root, &path)?;
         forget_oauth_account(&state.paths.data_root).map_err(sign_in_removal_error)?;
         let entries = [
@@ -137,6 +146,7 @@ pub fn sign_in_removal_error(err: std::io::Error) -> CommandError {
 }
 
 /// The folder a Local folder account may use.
+#[cfg(any(not(mobile), test))]
 pub fn validate_local_folder(data_root: &Path, path: &str) -> CommandResult<PathBuf> {
     let folder = PathBuf::from(path.trim());
     if !folder.is_absolute() || !folder.is_dir() {

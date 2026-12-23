@@ -3,7 +3,8 @@ import type { GameDetail } from "../../api/tauri-commands-artwork";
 import { useArtworkProgress, useStartArtworkFetch } from "../../hooks/use-artwork-queries";
 import { capabilities, edition } from "../../backend";
 import { useRevealRomInFolder } from "../../hooks/use-game-detail-queries";
-import { useRemoveMissingGames } from "../../hooks/use-library-queries";
+import { gameActions } from "../../lib/platform-flags";
+import { useRemoveMissingGames, useSetupState } from "../../hooks/use-library-queries";
 import { formatDateTime, formatPlayTime } from "../../lib/game-display";
 import { MISSING_REMOVAL_WARNING } from "../../lib/missing-game-removal-text";
 import { ConfirmDialog } from "../confirm-dialog";
@@ -37,6 +38,7 @@ interface DetailInfoPanelProps {
  *  (Edit metadata, Open folder, Fetch artwork — the latter only for No-Intro-matched
  *  games, which have a name to look up — and game removal). */
 export function DetailInfoPanel({ game, onEdit, onRemoved }: DetailInfoPanelProps) {
+  const { desktop } = gameActions(edition, useSetupState().data);
   const meta = game.metadata;
   const reveal = useRevealRomInFolder();
   const remove = useRemoveMissingGames();
@@ -66,7 +68,7 @@ export function DetailInfoPanel({ game, onEdit, onRemoved }: DetailInfoPanelProp
         <button type="button" onClick={onEdit} className={BUTTON}>
           Edit metadata
         </button>
-        {capabilities.revealInFolder && (
+        {desktop && capabilities.revealInFolder && (
           <button type="button" onClick={() => reveal.mutate(game.id)} disabled={game.missing} className={BUTTON}>
             Open folder
           </button>
@@ -76,7 +78,7 @@ export function DetailInfoPanel({ game, onEdit, onRemoved }: DetailInfoPanelProp
             {fetching ? "Fetching artwork…" : "Fetch artwork"}
           </button>
         )}
-        {edition === "desktop" ? (
+        {desktop ? (
           <button type="button" onClick={() => setConfirmRemove(true)} className={DANGER_BUTTON}>
             Delete game
           </button>
@@ -94,7 +96,7 @@ export function DetailInfoPanel({ game, onEdit, onRemoved }: DetailInfoPanelProp
       {game.datName !== null && nothingFound && !fetching && (
         <p className="m-0 pt-2 text-xs text-muted">No artwork found for this game.</p>
       )}
-      {confirmRemove && (edition === "desktop" ? (
+      {confirmRemove && (desktop ? (
         <DeleteGameDialog game={game} onClose={() => setConfirmRemove(false)} onDeleted={onRemoved} />
       ) : (
         <ConfirmDialog

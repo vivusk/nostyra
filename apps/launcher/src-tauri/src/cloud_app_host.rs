@@ -19,9 +19,11 @@ use crate::cloud_library_pass::{PassGame, PassRequest};
 use crate::cloud_provider_factory::{
     cloud_config, current_account, sync_scope, syncs_system, AccountState, CloudAccount,
 };
-use crate::cloud_sync_jobs::{
-    notify_post_session, spawn_pass, spawn_post_session_job, GameSyncRequest,
-};
+#[cfg(not(target_os = "ios"))]
+use crate::cloud_sync_jobs::spawn_post_session_job;
+#[cfg(target_os = "ios")]
+use crate::cloud_sync_jobs::spawn_post_session_job_with;
+use crate::cloud_sync_jobs::{notify_post_session, spawn_pass, GameSyncRequest};
 use crate::cloud_sync_state::CloudSyncState;
 use crate::cloud_unit_guard::account_sync_units;
 use crate::commands::game_data_target::GameDataTarget;
@@ -115,7 +117,7 @@ fn request_with_config(
     config: &CloudConfig,
 ) -> Result<GameSyncRequest, SyncGameResult> {
     if !syncs_system(config.provider, &target.system) {
-        return Err(skipped("This system is unavailable for Google Drive sync."));
+        return Err(skipped("This system is unavailable for cloud sync."));
     }
     let account = ready_account(data_root, cloud, config)?;
     let units = account_sync_units(data_root, target, &account.account_key).map_err(skipped)?;
@@ -165,6 +167,43 @@ fn library_games(
 
 /// After `finish_session` freed the slot: push the game's units in the background.
 pub fn spawn_push_after_session(app: &AppHandle, game_id: i64) {
+    push_if_current(app, game_id, |_| true);
+}
+
+#[cfg(any(mobile, test))]
+pub(crate) fn defer_push(
+    root: std::path::PathBuf,
+    destination: crate::mobile_save_owner::OwnerBinding,
+    work: impl FnOnce(&dyn Fn(&CloudAccount) -> bool) + Send + 'static,
+) {
+    tauri::async_runtime::spawn_blocking(move || {
+        let current = || {
+            crate::mobile_save_owner::selected(&root)
+                .ok()
+                .flatten()
+                .as_ref()
+                == Some(&destination)
+        };
+        if current() {
+            work(&|account| account.account_key == destination.key() && current());
+        }
+    });
+}
+
+#[cfg(mobile)]
+pub fn spawn_mobile_push(
+    app: &AppHandle,
+    game_id: i64,
+    destination: crate::mobile_save_owner::OwnerBinding,
+) {
+    let handle = app.clone();
+    let root = app.state::<AppState>().paths.data_root.clone();
+    defer_push(root, destination, move |current| {
+        push_if_current(&handle, game_id, current)
+    });
+}
+
+fn push_if_current(app: &AppHandle, game_id: i64, current: impl FnOnce(&CloudAccount) -> bool) {
     static NEXT_SYNC_ID: AtomicU32 = AtomicU32::new(0);
     let state = app.state::<AppState>();
     let data_root = &state.paths.data_root;
@@ -187,7 +226,20 @@ pub fn spawn_push_after_session(app: &AppHandle, game_id: i64) {
         SyncOptions::both(),
         &config,
     ) {
-        Ok(request) => spawn_post_session_job(app.clone(), request, sync_id),
+        Ok(request) => {
+            if current(&request.account) {
+                #[cfg(target_os = "ios")]
+                {
+                    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                    let guard = crate::ios_sync_tree::BackgroundWorkGuard::begin(app, stop.clone());
+                    spawn_post_session_job_with(app.clone(), request, sync_id, stop, move || {
+                        drop(guard);
+                    });
+                }
+                #[cfg(not(target_os = "ios"))]
+                spawn_post_session_job(app.clone(), request, sync_id);
+            }
+        }
         Err(result) => notify_post_session(app, game_id, sync_id, Some(&result)),
     }
 }
@@ -245,9 +297,41 @@ fn spawn_startup_cloud_sync(app: &AppHandle, data_root: &Path) {
     }
 }
 
+#[cfg(target_os = "ios")]
+static FOREGROUND_APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
+
+/// Retry unfinished saves under the same rules as the cold-start pass.
+#[cfg(target_os = "ios")]
+pub fn on_app_foreground() {
+    let Some(app) = FOREGROUND_APP.get() else {
+        return;
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        if state.cloud.account_changing.load(Ordering::SeqCst)
+            || !state.cloud.wait_for_no_job(std::time::Duration::ZERO)
+        {
+            return;
+        }
+        crate::mobile_local_folder_account::recover_grants(app);
+        spawn_startup_cloud_sync(app, &state.paths.data_root);
+    });
+}
+
 /// `lib.rs` setup hook: startup pass + close-wait on the main window.
 pub fn setup(app: &AppHandle) {
+    #[cfg(target_os = "ios")]
+    let _ = FOREGROUND_APP.set(app.clone());
     let data_root = app.state::<AppState>().paths.data_root.clone();
+    #[cfg(mobile)]
+    {
+        let handle = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            crate::mobile_local_folder_account::recover_grants(&handle);
+            spawn_startup_cloud_sync(&handle, &data_root)
+        });
+    }
+    #[cfg(not(mobile))]
     spawn_startup_cloud_sync(app, &data_root);
     let Some(window) = app.get_webview_window("main") else {
         tracing::warn!("no main window: cloud close-wait not installed");

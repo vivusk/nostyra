@@ -4,21 +4,24 @@
 //! client id is configured); OneDrive / Dropbox answer `Unavailable` until their
 //! phases (05–06) land.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(any(not(target_os = "ios"), test))]
+use std::path::PathBuf;
 use std::sync::Arc;
 
+#[cfg(any(not(target_os = "ios"), test))]
 use cloud_sync::providers::local_folder_provider::LocalFolderProvider;
-use cloud_sync::{
-    account_key, client_credentials, local_folder_account_id, ClientCredentials,
-    CloudStorageProvider, OAuthProvider, SyncScope,
-};
+use cloud_sync::{account_key, CloudStorageProvider, SyncScope};
+#[cfg(any(not(target_os = "ios"), test))]
+use cloud_sync::{local_folder_account_id, ClientCredentials};
 use config_layers::{
     global_config_path, resolve_layers_with_warnings, CloudConfig, CloudProviderId,
 };
 
 use crate::app_state::lock;
+#[cfg(any(not(target_os = "ios"), test))]
 use crate::cloud_google_drive_account::{
-    cloud_http_transport, google_account_id, google_drive_account,
+    cloud_http_transport, google_account_id, google_credentials, google_drive_account,
 };
 use crate::cloud_sync_state::CloudSyncState;
 
@@ -71,8 +74,8 @@ pub fn cloud_config(data_root: &Path) -> CloudConfig {
 /// The scope the user's toggles give (per-file cap built in).
 pub fn sync_scope(config: &CloudConfig) -> SyncScope {
     SyncScope {
-        sync_states: cfg!(target_os = "android") || config.sync_states,
-        android: cfg!(target_os = "android"),
+        sync_states: cfg!(mobile) || config.sync_states,
+        android: cfg!(mobile),
         ..SyncScope::default()
     }
 }
@@ -80,22 +83,22 @@ pub fn sync_scope(config: &CloudConfig) -> SyncScope {
 pub fn scope_for_unit(mut scope: SyncScope, unit: &cloud_sync::SyncUnit) -> SyncScope {
     if scope.android {
         scope.sync_states &= matches!(unit, cloud_sync::SyncUnit::Game { system, .. }
-            if system_catalog::android_core_id(system).is_some_and(system_catalog::android_core_shares_states));
+            if crate::mobile_platform_catalog::mobile_core_id(system).is_some_and(system_catalog::mobile_core_shares_states));
     }
     scope
 }
 
 /// Desktop sync supports every system. Android syncs the systems it can play.
 pub fn syncs_system(provider: CloudProviderId, system: &str) -> bool {
-    syncs_system_on_platform(provider, system, cfg!(target_os = "android"))
+    syncs_system_on_platform(provider, system, cfg!(mobile))
 }
 
 pub(crate) fn syncs_system_on_platform(
-    provider: CloudProviderId,
+    _provider: CloudProviderId,
     system: &str,
     android: bool,
 ) -> bool {
-    !android || provider != CloudProviderId::GoogleDrive || system_catalog::plays_on_android(system)
+    !android || crate::mobile_platform_catalog::plays_on_mobile(system)
 }
 
 /// The account for `config`, reusing the cached provider while the config and the
@@ -110,12 +113,32 @@ pub fn current_account(
     if config.provider == CloudProviderId::GoogleDrive {
         return crate::android_drive_auth::account(data_root);
     }
-    current_account_with(data_root, cloud, config, || {
-        client_credentials(OAuthProvider::GoogleDrive)
-    })
+    #[cfg(target_os = "ios")]
+    if config.provider == CloudProviderId::GoogleDrive {
+        return crate::ios_drive_auth::account(data_root);
+    }
+    #[cfg(mobile)]
+    if config.provider == CloudProviderId::LocalFolder {
+        return crate::mobile_local_folder_account::account(
+            data_root,
+            cloud,
+            &config.local_folder,
+            true,
+        );
+    }
+    #[cfg(target_os = "ios")]
+    {
+        match config.provider {
+            CloudProviderId::Off => forget(cloud, AccountState::Off),
+            other => forget(cloud, AccountState::Unavailable(other)),
+        }
+    }
+    #[cfg(not(target_os = "ios"))]
+    current_account_with(data_root, cloud, config, google_credentials)
 }
 
 /// [`current_account`] with injected Google credentials (tests).
+#[cfg(any(not(target_os = "ios"), test))]
 pub fn current_account_with(
     data_root: &Path,
     cloud: &CloudSyncState,
@@ -134,14 +157,22 @@ pub fn current_account_with(
         Err(state) => return forget(cloud, state),
     };
     let key = (config.provider, discriminator);
+    cached_account(cloud, key, || match google {
+        Some(credentials) => google_drive_account(data_root, credentials, cloud_http_transport()),
+        None => local_folder_account(&config.local_folder),
+    })
+}
+
+pub(crate) fn cached_account(
+    cloud: &CloudSyncState,
+    key: (CloudProviderId, String),
+    build: impl FnOnce() -> AccountState,
+) -> AccountState {
     let mut cached = lock(&cloud.account);
     if let Some(entry) = cached.as_ref().filter(|entry| entry.key == key) {
         return AccountState::Ready(entry.account.clone());
     }
-    let state = match google {
-        Some(credentials) => google_drive_account(data_root, credentials, cloud_http_transport()),
-        None => local_folder_account(&config.local_folder),
-    };
+    let state = build();
     *cached = match &state {
         AccountState::Ready(account) => Some(CachedAccount {
             key,
@@ -154,6 +185,7 @@ pub fn current_account_with(
 
 /// What tells two accounts of one provider apart (folder path / account id), or the
 /// non-ready state.
+#[cfg(any(not(target_os = "ios"), test))]
 fn account_discriminator(data_root: &Path, config: &CloudConfig) -> Result<String, AccountState> {
     match config.provider {
         CloudProviderId::Off => Err(AccountState::Off),
@@ -166,12 +198,13 @@ fn account_discriminator(data_root: &Path, config: &CloudConfig) -> Result<Strin
     }
 }
 
-fn forget(cloud: &CloudSyncState, state: AccountState) -> AccountState {
+pub(crate) fn forget(cloud: &CloudSyncState, state: AccountState) -> AccountState {
     *lock(&cloud.account) = None;
     state
 }
 
 /// The Local folder account: folder chosen and present.
+#[cfg(any(not(target_os = "ios"), test))]
 fn local_folder_account(folder: &str) -> AccountState {
     if folder.trim().is_empty() {
         return AccountState::NeedsSignIn("Choose the folder to sync with.");
@@ -184,6 +217,7 @@ fn local_folder_account(folder: &str) -> AccountState {
 }
 
 /// A Local folder account over `folder` (also used by tests).
+#[cfg(any(not(target_os = "ios"), test))]
 pub fn local_folder(folder: &Path) -> CloudAccount {
     let provider = LocalFolderProvider::new(folder);
     CloudAccount {
@@ -205,4 +239,60 @@ pub fn provider_name(id: CloudProviderId) -> &'static str {
         CloudProviderId::Dropbox => "Dropbox",
         CloudProviderId::LocalFolder => "Local folder",
     }
+}
+
+/// Mobile storage over a document tree (Android SAF / iOS bookmark), with a private journal per stable folder identity.
+#[cfg(any(mobile, test))]
+pub(crate) fn document_folder_account(
+    tree: Arc<dyn cloud_sync::DocumentTree>,
+    identity: &str,
+    root: &Path,
+    scratch: &Path,
+) -> Result<CloudAccount, cloud_sync::CloudError> {
+    let key = account_key(CloudProviderId::LocalFolder.as_str(), identity);
+    let label = tree.label();
+    let provider = cloud_sync::DocumentFolderProvider::new(
+        tree,
+        scratch,
+        root.join("cloud/saf-intents").join(&key),
+        &cloud_sync::current_computer_name(),
+    )?;
+    Ok(CloudAccount {
+        provider: Arc::new(provider),
+        account_key: key,
+        label,
+    })
+}
+
+#[cfg(any(mobile, test))]
+pub(crate) fn cached_folder(
+    cloud: &CloudSyncState,
+    id: &str,
+    uri: &str,
+    build: impl FnOnce() -> Result<CloudAccount, cloud_sync::CloudError>,
+) -> AccountState {
+    let key = (CloudProviderId::LocalFolder, format!("{id}\0{uri}"));
+    cached_account(cloud, key, || match build() {
+        Ok(a) => AccountState::Ready(a),
+        Err(_) => AccountState::NeedsSignIn("Cannot prepare the sync folder. Choose it again."),
+    })
+}
+
+/// An index scan can finish after another account has replaced its provider.
+pub(crate) fn check_provider(
+    cloud: &CloudSyncState,
+    account: &CloudAccount,
+    invalidate: bool,
+) -> bool {
+    let mut slot = lock(&cloud.account);
+    if slot
+        .as_ref()
+        .is_some_and(|cached| Arc::ptr_eq(&cached.account.provider, &account.provider))
+    {
+        if invalidate {
+            *slot = None;
+        }
+        return true;
+    }
+    false
 }

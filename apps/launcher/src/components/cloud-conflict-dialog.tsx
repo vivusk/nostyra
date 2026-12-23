@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
 import type { CloudConflict, ConflictChoice } from "../api/tauri-commands-cloud";
 import { useGameDetail } from "../hooks/use-game-detail-queries";
+import { useSetupState } from "../hooks/use-library-queries";
+import { deviceNoun } from "../lib/platform-flags";
 import { cloudFileLabels } from "../lib/cloud-file-labels";
 import { relativeTimeInSentence } from "../lib/relative-time";
 
@@ -22,6 +24,9 @@ interface CloudConflictDialogProps {
  *  conflicted files by friendly name, Keep this PC / Use cloud / skip. Neither choice
  *  loses data: the other copy goes to a backup. Focus starts on Keep this PC. */
 export function CloudConflictDialog({ gameId, conflict, skipLabel, onChoose, onSkip, onClose }: CloudConflictDialogProps) {
+  const { data: setup } = useSetupState();
+  const localDevice = deviceNoun(setup);
+  const deviceLabel = localDevice.replace(/^t/, "T");
   const dialogRef = useRef<HTMLDialogElement>(null);
   const keepRef = useRef<HTMLButtonElement>(null);
   const { data: game } = useGameDetail(gameId);
@@ -54,7 +59,7 @@ export function CloudConflictDialog({ gameId, conflict, skipLabel, onChoose, onS
         ) : (
           <>
             <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-              <dt className="font-bold">This PC</dt>
+              <dt className="font-bold">{deviceLabel}</dt>
               <dd className="m-0 text-text-soft">saved {when(conflict.localTime)}</dd>
               <dt className="font-bold">Cloud</dt>
               <dd className="m-0 text-text-soft">
@@ -92,7 +97,7 @@ export function CloudConflictDialog({ gameId, conflict, skipLabel, onChoose, onS
             onClick={() => onChoose("keepLocal")}
             className={`${BUTTON} border-0 bg-accent-strong text-white hover:bg-accent`}
           >
-            Keep this PC
+            Keep {localDevice}
           </button>
         </div>
       </div>

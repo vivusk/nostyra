@@ -23,6 +23,14 @@ pub struct ListEntry {
 
 /// One sync account's remote storage.
 pub trait CloudStorageProvider: Send + Sync {
+    /// Emit optional account I/O totals at the end of a job.
+    fn log_job(&self, _elapsed: std::time::Duration) {}
+
+    /// External clients may deliver a manifest before its blobs.
+    fn late_blob_policy(&self) -> Option<crate::LateBlobPolicy> {
+        None
+    }
+
     /// Children of `dir` (`""` = root). A missing folder is `NotFound`.
     fn list(&self, dir: &str) -> Result<Vec<ListEntry>, CloudError>;
 
@@ -73,7 +81,7 @@ pub trait CloudStorageProvider: Send + Sync {
 
     /// The same account with every request (token refresh included) held to
     /// `budget`, e.g. the pre-play deadline: a view sharing sign-in and caches.
-    /// `None` = no network calls (local providers): use `self` as is.
+    /// `None` = no budget support: use `self` as is.
     fn budgeted(&self, _budget: RequestBudget) -> Option<Arc<dyn CloudStorageProvider>> {
         None
     }

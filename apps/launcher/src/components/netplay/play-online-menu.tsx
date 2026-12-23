@@ -1,3 +1,5 @@
+import { isMobile } from "../../lib/platform-flags";
+import { useSetupState } from "../../hooks/use-library-queries";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { GameDetail } from "../../api/tauri-commands-artwork";
@@ -70,7 +72,8 @@ export function PlayOnlineMenu({ game, sessionRunning }: { game: GameDetail; ses
     };
   }, [open]);
 
-  if (!visible) return null;
+  const mobile = isMobile(useSetupState().data);
+  if (mobile || !visible) return null;
   const choose = (next: MenuDialog) => () => {
     setOpen(false);
     setDialog(next);

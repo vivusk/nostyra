@@ -22,7 +22,9 @@ mod content_hash;
 mod device_identity;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fake_http_transport;
+mod folder_client_artifacts;
 pub mod http_transport;
+mod late_blob_wait;
 mod local_file_snapshot;
 mod local_save_backups;
 mod manifest_path_safety;
@@ -35,12 +37,17 @@ mod oauth_sign_in;
 mod oauth_token_client;
 mod oauth_token_session;
 pub mod providers;
+pub use providers::{
+    document_folder_provider::DocumentFolderProvider, document_tree::DocumentTree,
+};
 mod remote_blob_gc;
 mod remote_case_alias_filter;
 mod secret_string;
 mod sync_base_update;
 mod sync_commit_finish;
 mod sync_download;
+#[cfg(test)]
+mod sync_executor_document_folder_tests;
 mod sync_manifest;
 mod sync_outcome;
 mod sync_plan_executor;
@@ -64,6 +71,8 @@ mod sync_executor_cancel_tests;
 mod sync_executor_fault_tests;
 #[cfg(test)]
 mod sync_executor_gc_tests;
+#[cfg(test)]
+mod sync_executor_late_blob_tests;
 #[cfg(test)]
 mod sync_executor_pull_only_tests;
 #[cfg(test)]
@@ -91,6 +100,7 @@ pub use conflict_choice::{apply_choice, Choice};
 pub use content_hash::{sha256_file, sha256_hex};
 pub use device_identity::{current_computer_name, device_file, DeviceIdentity};
 pub use http_transport::{HttpTransport, RequestBudget};
+pub use late_blob_wait::LateBlobPolicy;
 pub use local_file_snapshot::{snapshot_local_dir, LocalFile, LocalSnapshot};
 pub use local_save_backups::{unit_backups_dir, BackupSide, BACKUPS_KEPT_PER_UNIT};
 pub use oauth_endpoints::{

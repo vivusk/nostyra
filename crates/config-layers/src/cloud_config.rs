@@ -87,8 +87,9 @@ pub(crate) const CLOUD_KEY_CHECKS: [KeyCheck; 4] = [
         v.as_str().and_then(CloudProviderId::parse).is_some()
     }),
     ("cloud", "local_folder", |v: &Value| {
-        v.as_str()
-            .is_some_and(|path| path.is_empty() || Path::new(path).is_absolute())
+        v.as_str().is_some_and(|path| {
+            valid_folder(path, cfg!(any(target_os = "android", target_os = "ios")))
+        })
     }),
     ("cloud", "sync_states", |v: &Value| v.is_bool()),
     ("cloud", "sync_on_start", |v: &Value| v.is_bool()),
@@ -99,6 +100,48 @@ pub(crate) fn strip_cloud_section(layer: &mut Table, source: &Path) {
     if layer.remove(CLOUD_SECTION).is_some() {
         tracing::warn!(layer = %source.display(),
             "[cloud] is a global setting; ignored in this layer");
+    }
+}
+
+// Mobile document-tree grants use SAF (`content://`) or iOS bookmark (`nostyra-sync://`) URIs.
+// Desktop clients must still reject relative paths and mobile URIs.
+fn valid_folder(path: &str, mobile: bool) -> bool {
+    path.is_empty()
+        || Path::new(path).is_absolute()
+        || (mobile
+            && (path
+                .strip_prefix("content://")
+                .and_then(|rest| rest.split_once("/tree/"))
+                .is_some_and(|(authority, id)| {
+                    !authority.is_empty() && !authority.contains('/') && !id.is_empty()
+                })
+                || path.strip_prefix("nostyra-sync://").is_some_and(|id| {
+                    !id.is_empty()
+                        && !id.contains('/')
+                        && !id.contains('\0')
+                        && !id.chars().any(char::is_whitespace)
+                })))
+}
+
+#[cfg(test)]
+#[test]
+fn cloud_config_tree_uri_only_on_mobile() {
+    let android_tree = "content://provider/tree/primary%3ASaves";
+    assert!(valid_folder(android_tree, true));
+    assert!(!valid_folder(android_tree, false));
+    let ios_tree = "nostyra-sync://550E8400-E29B-41D4-A716-446655440000";
+    assert!(valid_folder(ios_tree, true));
+    assert!(!valid_folder(ios_tree, false));
+    for invalid in [
+        "content:///tree/id",
+        "content://provider/tree/",
+        "nostyra-sync://",
+        "nostyra-sync://id/sub",
+        "nostyra-sync://id with space",
+        "nostyra-folder://id",
+        "relative",
+    ] {
+        assert!(!valid_folder(invalid, true), "expected invalid: {invalid}");
     }
 }
 

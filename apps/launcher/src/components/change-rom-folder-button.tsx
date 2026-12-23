@@ -1,8 +1,10 @@
+import { isMobile } from "../lib/platform-flags";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { commands, errorMessage, type LibraryFolder } from "../api/tauri-commands";
 import { queryKeys } from "../api/query-keys";
-import { invoke, open } from "../backend";
+import { pickMobileRomTree } from "../api/tauri-commands-folders";
+import { open } from "../backend";
 import { useSetupState, useStartScan } from "../hooks/use-library-queries";
 import { useErrorToast } from "./error-toast";
 
@@ -17,8 +19,8 @@ export function ChangeRomFolderButton({ current }: { current: LibraryFolder[] })
   const change = async () => {
     let ref: string | string[] | null;
     try {
-      ref = setup?.android
-        ? await invoke<string | null>("pick_android_rom_tree")
+      ref = isMobile(setup)
+        ? await pickMobileRomTree()
         : await open({ directory: true, multiple: false, title: "Choose a ROM folder" });
     } catch (error) {
       showError("Cannot open ROM folder picker", errorMessage(error));

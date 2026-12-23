@@ -102,23 +102,25 @@ fn signed_out_or_no_content_id_is_skipped() {
 }
 
 #[test]
-fn google_drive_syncs_all_systems_playable_on_each_platform() {
+fn providers_sync_all_systems_playable_on_each_platform() {
     use system_catalog::{ALL_SYSTEMS, ANDROID_SYSTEMS};
 
-    for system in ALL_SYSTEMS {
-        assert!(
-            syncs_system_on_platform(CloudProviderId::GoogleDrive, system.id, false),
-            "{}",
-            system.id
-        );
-        assert_eq!(
-            syncs_system_on_platform(CloudProviderId::GoogleDrive, system.id, true),
-            ANDROID_SYSTEMS
-                .iter()
-                .any(|playable| playable.id == system.id),
-            "{}",
-            system.id
-        );
+    for provider in [CloudProviderId::GoogleDrive, CloudProviderId::LocalFolder] {
+        for system in ALL_SYSTEMS {
+            assert!(
+                syncs_system_on_platform(provider, system.id, false),
+                "{}",
+                system.id
+            );
+            assert_eq!(
+                syncs_system_on_platform(provider, system.id, true),
+                ANDROID_SYSTEMS
+                    .iter()
+                    .any(|playable| playable.id == system.id),
+                "{}",
+                system.id
+            );
+        }
     }
 }
 

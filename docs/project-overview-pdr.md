@@ -14,7 +14,7 @@ Nostyra is a free, open-source, cross-platform retro game launcher + emulation f
 |---|------|---------|
 | G1 | Modern, polished library UX (Epic style) | Library of 1,000 games scrolls at 60 fps; cold start < 1.5 s |
 | G2 | Low-latency, smooth emulation | No audio crackle / frame stutter on 60 Hz and VRR displays; run-ahead available |
-| G3 | Cross-platform | Windows 10+, macOS 12+ (arm64 + x64), Linux (x64), Steam Deck |
+| G3 | Cross-platform | Windows 10+, macOS 12+ (arm64 + x64), Linux (x64), Android 10+ (arm64), iOS 16+ (iPhone & iPad), Steam Deck |
 | G4 | Controller-first option | Big Picture mode fully navigable by gamepad (deferred to Later, 2026-10-18) |
 | G5 | Multi-system ready | Adding a new system = add core + platform data, no core-specific code |
 
@@ -30,7 +30,7 @@ Nostyra is a free, open-source, cross-platform retro game launcher + emulation f
 
 - Every Nostyra edition stays free, including Android and iOS. Allow no ads, in-app purchases, subscriptions, paid tiers, Pro editions or in-app donation buttons.
 - Snes9x and Genesis Plus GX prohibit commercial use. The additional permissions in [LICENSE](../LICENSE) under GPLv3 §7 require compliance with each core's license.
-- Keep Nintendo, Sega, Sony and Atari trademarks, brand names, logos, console images and game screenshots out of every Google Play and App Store listing. Use system names only to describe compatibility in the app and documentation.
+- Keep Nintendo, Sega, Sony and Atari logos, console images and game screenshots out of every Google Play and App Store listing, and keep their names out of the app name, short description, icon, feature graphic and screenshots. The full description may end with one plain-text compatibility line naming the supported systems, followed by a statement that Nostyra is not affiliated with or endorsed by those companies. Use system names elsewhere only to describe compatibility in the app and documentation.
 - Never distribute ROMs or BIOS files or suggest ROM download sources.
 - For store listing screenshots, use only project-authored ROMs from `test-assets/roms` or homebrew with permission.
 - Obtain the project owner's approval before changing any of these rules.
@@ -61,7 +61,7 @@ Nostyra is a free, open-source, cross-platform retro game launcher + emulation f
 
 ### Non-commercial cores
 
-Snes9x and Genesis Plus GX prohibit commercial use. The additional permissions under GPLv3 §7 in [LICENSE](../LICENSE) allow Nostyra to ship and load these cores under their respective license terms. Desktop downloads them from the libretro buildbot at runtime. Android bundles the cores and their licenses in the APK. Read each license in Settings → About.
+Snes9x and Genesis Plus GX prohibit commercial use. The additional permissions under GPLv3 §7 in [LICENSE](../LICENSE) allow Nostyra to ship and load these cores under their respective license terms. Desktop downloads them from the libretro buildbot at runtime. Android and iOS bundle the cores and their licenses in the app package. Read each license in Settings → About.
 
 ### Other desktop cores
 

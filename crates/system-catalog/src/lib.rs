@@ -125,10 +125,10 @@ pub use rom_header_rules::{
 };
 pub use sega_system_specs::{GENESIS, GG, SG1000, SMS};
 pub use system_groups::{
-    android_analog_pad_device, android_core, android_core_id, android_core_options,
-    android_core_rewinds, android_core_shares_states, android_rewinds, has_large_states,
-    plays_from_zip_archive, plays_on_android, ANDROID_SYSTEMS, LARGE_STATE_SYSTEMS,
-    ZIP_ARCHIVE_SYSTEMS,
+    android_core, android_core_id, has_large_states, ios_core, ios_core_id,
+    mobile_analog_pad_device, mobile_core_options, mobile_core_rewinds, mobile_core_shares_states,
+    mobile_rewinds, plays_from_zip_archive, plays_on_android, plays_on_ios, ANDROID_SYSTEMS,
+    IOS_SYSTEMS, LARGE_STATE_SYSTEMS, ZIP_ARCHIVE_SYSTEMS,
 };
 pub use system_specs::{system, AnalogSticks, SystemSpec, ALL_SYSTEMS, DISPLAY_ORDER, NES, SNES};
 pub use touch_screen_rule::{touch_rect, TouchRect, TouchScreenRule};

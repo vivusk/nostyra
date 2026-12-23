@@ -44,6 +44,11 @@
 /.claude/
 .env
 .env.*
+signing.env
+*.p8
+*.p12
+*.mobileprovision
+/apps/launcher/src-tauri/ios-notices/
 # Deploy template without secrets (M20 netplay server).
 !/deploy/netplay-server/.env.example
 *.log
@@ -62,3 +67,10 @@ AGENTS.md
 /spike/
 # Playwright browser profiles of local smoke runs
 /pw-profile-*/
+
+# Tauri iOS local build products
+/apps/launcher/src-tauri/gen/apple/assets/
+/apps/launcher/src-tauri/gen/apple/*.xcframework/
+/crates/ios-native-bridge/.tauri/
+/crates/ios-native-bridge/ios/.build/
+/apps/launcher/src-tauri/gen/apple/cores-build/
