@@ -4313,6 +4313,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nostyra-snes"
+version = "0.7.1"
+dependencies = [
+ "chrono",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "nu-ansi-term"
 version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

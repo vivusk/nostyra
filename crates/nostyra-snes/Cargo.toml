@@ -1,0 +1,21 @@
+[package]
+name = "nostyra-snes"
+description = "Nostyra's own SNES emulator core (libretro API), written from scratch for speed."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+# cdylib: the libretro core; rlib: tests and the benchmark example.
+name = "nostyra_snes_libretro"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# The local time for cartridges with a clock.
+chrono.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

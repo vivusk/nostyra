@@ -118,6 +118,7 @@ nostyra/
 │   └── netplay-server/        # bin: signaling server (rooms, tokens, TURN creds, matchbox WS); VPS only [M20]
 ├── crates/
 │   ├── libretro-host/         # libretro FFI, core loading, callbacks           [M0]
+│   ├── nostyra-snes/          # our own SNES core as a libretro cdylib (experimental, not in the registry); see §3.9
 │   ├── video-renderer/        # wgpu frame upload, scaling, shaders             [M0/M3]
 │   ├── hw-render-gl/          # OpenGL backend of the hw-render API: hidden SDL3 GL context, FBO, readback [M10]
 │   ├── audio-output/          # SDL3 audio stream, resampler, DRC               [M0]
@@ -312,6 +313,17 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
   `play-online-desktop-only-dialog.tsx` (link to `DESKTOP_DOWNLOAD_URL`, nostyra.com/download) instead of the
   menu; no netplay command is ever called. `netplay-wire` and the pure part of
   `netplay-session` build for wasm32 so a later web peer (M20b) can join the same rooms.
+
+### 3.9 Own SNES core (`crates/nostyra-snes`)
+- Loaded like any other core (`nostyra-runner --core`); not in the core registry yet. `Console` is safe Rust, `libretro_api` is the only unsafe module.
+- Event driven: the CPU runs to the next scanline event (IRQ, DRAM refresh, HBlank, line end). Sound, picture and cartridge chips catch up at events or when the CPU touches them. Loops that only wait are skipped (`idle_loop.rs`, `Apu::skip_idle_loop`).
+- Timing that games depend on; each has a regression test:
+  - The SPC700 runs an instruction only once its port access is due. Star Ocean's music upload has a cycle or two to spare.
+  - Key-on and key-off are looked at on every second sample, and a key-on wins (Super Robot Wars 4 writes the key-on before it takes back the key-off).
+  - An idle loop is not skipped if a timer moved during its last pass; otherwise drivers that rearm the timer play too slowly.
+  - HDMA channels enabled inside the frame go on from their registers (Yoshi's Island).
+- Cartridge chips (`src/chips`) reach the console only through `chips/mod.rs`. Tables are calculated, not dumped; chips whose program cannot be replaced take the user's firmware file.
+- Written from hardware documentation. Snes9x is compared only from the outside (picture, sound, speed, save-state memory); its code is not used.
 
 ## 4. Launcher ↔ Runner IPC (M1)
 Contract in `crates/ipc-protocol`; launcher side in `crates/runner-session` (Tauri-free).

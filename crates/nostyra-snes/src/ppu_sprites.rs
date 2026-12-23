@@ -1,0 +1,215 @@
+//! Sprite evaluation and drawing with the hardware's per-line limits.
+
+use crate::ppu::Ppu;
+use crate::ppu_line::{LayerLine, HALF_MARGIN};
+use crate::ppu_tiles::{opaque_mask, tile_row};
+
+const MAX_SPRITES: usize = 32;
+const MAX_TILES: usize = 34;
+/// Width and height for each size setting: small, then large.
+const SIZES: [[(u16, u16); 2]; 8] = [
+    [(8, 8), (16, 16)],
+    [(8, 8), (32, 32)],
+    [(8, 8), (64, 64)],
+    [(16, 16), (32, 32)],
+    [(16, 16), (64, 64)],
+    [(32, 32), (64, 64)],
+    [(16, 32), (32, 64)],
+    [(16, 32), (32, 32)],
+];
+const RANGE_OVER: u8 = 0x40;
+const TIME_OVER: u8 = 0x80;
+/// Sprite palettes 4-7 take part in colour math, 0-3 never do.
+const MATH_PALETTES: u8 = 4;
+
+/// Top line and height of every sprite, rebuilt only after OAM or size changes, so a line
+/// finds its sprites with one vectorisable pass.
+pub struct SpriteRows {
+    pub stale: bool,
+    tops: [u8; 128],
+    heights: [u8; 128],
+}
+
+impl Default for SpriteRows {
+    fn default() -> Self {
+        Self {
+            stale: true,
+            tops: [0; 128],
+            heights: [0; 128],
+        }
+    }
+}
+
+struct Sprite {
+    x: i16,
+    row: u16,
+    width: u16,
+    height: u16,
+    tile: u16,
+    attributes: u8,
+}
+
+impl Ppu {
+    fn sprite(&self, index: usize, line: u16) -> Option<Sprite> {
+        let [x, y, tile, attributes] = std::array::from_fn(|i| self.oam[index * 4 + i]);
+        let extra = self.oam[512 + index / 4] >> (index % 4 * 2);
+        let (width, height) = SIZES[usize::from(self.obj_select >> 5)][usize::from(extra >> 1 & 1)];
+        let interlaced = self.display_settings & 2 != 0;
+        let shown_height = if interlaced { height / 2 } else { height };
+        let row = (line - 1).wrapping_sub(u16::from(y)) & 0xFF;
+        if row >= shown_height {
+            return None;
+        }
+        let x = i16::from(x) - i16::from(extra & 1) * 256;
+        // X = -256 counts as on screen, a known hardware oddity.
+        if x > -256 && x + width as i16 <= 0 {
+            return None;
+        }
+        let row = if interlaced {
+            row * 2 + u16::from(self.odd_field)
+        } else {
+            row
+        };
+        Some(Sprite {
+            x,
+            row,
+            width,
+            height,
+            tile: u16::from(tile),
+            attributes,
+        })
+    }
+
+    /// Which sprites touch the current line, one byte each.
+    fn sprites_on_line(&mut self) -> [u8; 128] {
+        if self.sprite_rows.stale {
+            let interlaced = self.display_settings & 2 != 0;
+            for index in 0..128 {
+                let large = self.oam[512 + index / 4] >> (index % 4 * 2 + 1) & 1;
+                let height = SIZES[usize::from(self.obj_select >> 5)][usize::from(large)].1 as u8;
+                self.sprite_rows.tops[index] = self.oam[index * 4 + 1];
+                self.sprite_rows.heights[index] = if interlaced { height / 2 } else { height };
+            }
+            self.sprite_rows.stale = false;
+        }
+        let row = (self.line - 1) as u8;
+        let mut hits = [0; 128];
+        let sprites = self.sprite_rows.tops.iter().zip(&self.sprite_rows.heights);
+        for (hit, (&top, &height)) in hits.iter_mut().zip(sprites) {
+            *hit = u8::from(row.wrapping_sub(top) < height);
+        }
+        hits
+    }
+
+    /// Draws the sprite line into a cleared buffer; false if it stayed empty. `depths` maps
+    /// sprite priority 0-3 to a depth; `plain` and `math` are the layer ids for palettes
+    /// without and with colour math.
+    pub fn draw_sprites(
+        &mut self,
+        depths: [u8; 4],
+        plain: u8,
+        math: u8,
+        line: &mut LayerLine,
+    ) -> bool {
+        let hits = self.sprites_on_line();
+        if hits == [0; 128] {
+            return false;
+        }
+        line.clear();
+        let first = if self.oam_rotate {
+            usize::from(self.oam_reload >> 1 & 0x7F)
+        } else {
+            0
+        };
+        let mut found = [0u8; MAX_SPRITES];
+        let mut count = 0;
+        for i in 0..128 {
+            let index = (first + i) & 127;
+            if hits[index] == 0 || self.sprite(index, self.line).is_none() {
+                continue;
+            }
+            if count == MAX_SPRITES {
+                self.sprite_overflow |= RANGE_OVER;
+                break;
+            }
+            found[count] = index as u8;
+            count += 1;
+        }
+        // Tiles are fetched last sprite first, so the limit drops the front sprites, and
+        // drawing in the same order leaves the front sprites on top.
+        let mut tiles = 0;
+        for &index in found[..count].iter().rev() {
+            let Some(sprite) = self.sprite(usize::from(index), self.line) else {
+                continue;
+            };
+            let palette = sprite.attributes >> 1 & 7;
+            let layer = if palette >= MATH_PALETTES {
+                math
+            } else {
+                plain
+            };
+            let depth = depths[usize::from(sprite.attributes >> 4 & 3)] | layer;
+            for column in 0..sprite.width / 8 {
+                let x = sprite.x + (column * 8) as i16;
+                if x <= -8 && sprite.x != -256 || x >= 256 {
+                    continue;
+                }
+                if tiles == MAX_TILES {
+                    self.sprite_overflow |= TIME_OVER;
+                    return true;
+                }
+                tiles += 1;
+                if x > -8 {
+                    self.draw_sprite_tile(&sprite, column, x, 128 + palette * 16, depth, line);
+                }
+            }
+        }
+        true
+    }
+
+    fn draw_sprite_tile(
+        &self,
+        sprite: &Sprite,
+        column: u16,
+        x: i16,
+        palette: u8,
+        depth: u8,
+        line: &mut LayerLine,
+    ) {
+        let (h_flip, v_flip) = (sprite.attributes & 0x40 != 0, sprite.attributes & 0x80 != 0);
+        let column = if h_flip {
+            sprite.width / 8 - 1 - column
+        } else {
+            column
+        };
+        let row = match (v_flip, sprite.width == sprite.height) {
+            (false, _) => sprite.row,
+            (true, true) => sprite.height - 1 - sprite.row,
+            // Tall sprites flip each square half on its own.
+            (true, false) => sprite.row ^ (sprite.width - 1),
+        };
+        // Tile numbers wrap inside a 16×16 block of tiles.
+        let tile = sprite.tile.wrapping_add(row / 8 * 16) & 0xF0 | (sprite.tile + column) & 0xF;
+        let mut base = u16::from(self.obj_select & 7) << 14;
+        if sprite.attributes & 1 != 0 {
+            base = base.wrapping_add((u16::from(self.obj_select >> 3 & 3) + 1) << 13);
+        }
+        let at = base.wrapping_add(tile * 32).wrapping_add(row % 8 * 2);
+        let pixels = tile_row::<4>(&self.vram, at, h_flip);
+        if pixels == 0 {
+            return;
+        }
+        let mask = opaque_mask(pixels);
+        let start = (HALF_MARGIN as i16 + x) as usize;
+        let spread = |value: u8| u64::from_le_bytes([value; 8]) & mask;
+        merge(&mut line.colors, start, pixels + spread(palette), mask);
+        merge(&mut line.depths, start, spread(depth), mask);
+    }
+}
+
+fn merge(buffer: &mut [u8], start: usize, value: u64, mask: u64) {
+    let target = &mut buffer[start..start + 8];
+    let mut old = [0; 8];
+    old.copy_from_slice(target);
+    target.copy_from_slice(&(u64::from_le_bytes(old) & !mask | value).to_le_bytes());
+}

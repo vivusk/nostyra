@@ -4,6 +4,7 @@
 - Branch model: `dev` (local work) → `main` (one commit per release, pushed with tag). `scripts/release.ps1 <version>` creates the release commit with dev's exact tree + annotated tag; never pushes. Guide: `docs/deployment-guide.md`. Repo: https://github.com/vivusk/nostyra.
 
 ## [Unreleased]
+- feat(nostyra-snes): Our own SNES core in Rust, written from scratch to replace Snes9x (`crates/nostyra-snes`). Experimental: the apps do not offer it yet, Snes9x stays the SNES core. With frame skip it runs 2.05x to 3.60x as fast as Snes9x in 10 of 12 test games; Star Ocean reaches 1.86x and Yoshi's Island 1.42x. With every frame drawn it is 0.88x to 1.45x.
 
 ## 2026-12-23 — v0.7.1
 - Release v0.7.1 (`docs/release-notes-v0.7.1.md`).
