@@ -26,11 +26,10 @@ impl WaitLoop {
     }
 
     /// The program jumped back. Returns the time, which is later if iterations were skipped.
-    #[inline(always)]
-    pub fn closed(&mut self, registers: Registers, clock: u64, bus: &mut Bus) -> u64 {
+    #[inline]
+    pub fn closed(&mut self, registers: Registers, clock: u64, end: u64) -> u64 {
         let mut clock = clock;
         if !self.disturbed && self.registers == registers {
-            let end = bus.next_event.min(bus.steady_until);
             let period = clock - self.clock;
             if period > 0 && end > clock {
                 clock += (end - clock) / period * period;
@@ -39,8 +38,17 @@ impl WaitLoop {
         self.registers = registers;
         self.clock = clock;
         self.disturbed = false;
-        bus.steady_until = NEVER;
         clock
+    }
+}
+
+impl Bus {
+    /// The program jumped back: skips repetitions of a loop that only waits.
+    #[inline(never)]
+    pub fn close_loop(&mut self, registers: Registers, clock: u64) -> u64 {
+        let end = self.next_event.min(self.steady_until);
+        self.steady_until = NEVER;
+        self.wait.closed(registers, clock, end)
     }
 }
 

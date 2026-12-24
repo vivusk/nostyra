@@ -62,6 +62,11 @@ impl Synth {
         }
     }
 
+    /// Nobody would hear changes of this channel.
+    pub fn is_silent(&self, channel: usize) -> bool {
+        self.muted || self.gains[channel] == [0; 2]
+    }
+
     /// Time jumped to `clock`: go on from the end of what was played.
     pub fn resume(&mut self, clock: u64) {
         self.origin = self.origin.wrapping_add(clock.wrapping_sub(self.end));

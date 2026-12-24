@@ -12,7 +12,12 @@ pub struct SpriteRows {
     rows: [[u8; PER_LINE]; HEIGHT],
     /// Fingerprint of all sprites on each line.
     pub prints: [u64; HEIGHT],
+    /// How long each line's sprites hold up drawing, or `UNKNOWN`, for this fine scroll.
+    delays: [u8; HEIGHT],
+    delays_scroll: u8,
 }
+
+const UNKNOWN: u8 = 255;
 
 impl Default for SpriteRows {
     fn default() -> Self {
@@ -21,6 +26,8 @@ impl Default for SpriteRows {
             counts: [0; HEIGHT],
             rows: [[0; PER_LINE]; HEIGHT],
             prints: [0; HEIGHT],
+            delays: [UNKNOWN; HEIGHT],
+            delays_scroll: 0,
         }
     }
 }
@@ -51,6 +58,7 @@ impl Ppu {
         self.sprites.stale = false;
         self.sprites.counts.fill(0);
         self.sprites.prints.fill(0);
+        self.sprites.delays.fill(UNKNOWN);
         let height = if self.lcdc & TALL_SPRITES != 0 { 16 } else { 8 };
         for index in 0..40 {
             let sprite = self.sprite(index);
@@ -93,9 +101,19 @@ impl Ppu {
 
     /// Clocks by which the sprites of a line make drawing longer.
     pub fn sprite_delay(&mut self, line: u8) -> u64 {
-        self.sprite_delays(line)
-            .map(|(_, delay)| delay as u64)
-            .sum()
+        self.refresh_sprites();
+        let scroll = self.scx & 7;
+        if self.sprites.delays_scroll != scroll {
+            self.sprites.delays_scroll = scroll;
+            self.sprites.delays.fill(UNKNOWN);
+        }
+        let line_at = usize::from(line);
+        if self.sprites.delays[line_at] == UNKNOWN {
+            // At most 11 for each of the ten sprites.
+            let delay: i32 = self.sprite_delays(line).map(|(_, delay)| delay).sum();
+            self.sprites.delays[line_at] = delay as u8;
+        }
+        self.sprites.delays[line_at].into()
     }
 
     /// Left edge of each sprite of a line, and the clocks it holds up drawing.

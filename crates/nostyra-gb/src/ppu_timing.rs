@@ -526,11 +526,34 @@ impl Ppu {
         }
     }
 
+    /// `settle` and `schedule` for the most frequent case by far: only the pauses between
+    /// lines matter, and one has just begun. False if it is not that simple.
+    fn pause_begins(&mut self, clock: u64) -> bool {
+        let due = self.beam.next_change;
+        // The program may have seen the interrupt already, by reading the flags.
+        if self.stat != ON_HBLANK || self.beam.seen >= due || clock >= due + SHORTEST_DRAW {
+            return false;
+        }
+        let dot = self.advance(clock);
+        let line = self.beam.line;
+        if line >= VBLANK_LINE || dot < self.draw_end(line) {
+            return false;
+        }
+        self.beam.raised |= STAT_IRQ;
+        self.beam.level = true;
+        self.beam.seen = clock;
+        self.fix_draw_end(dot);
+        self.beam.next_change = self.beam.start + self.next_change_after(line, dot);
+        true
+    }
+
     /// Runs what is due at `clock`. True if the picture is complete.
     pub fn run_events(&mut self, clock: u64) -> bool {
         if clock >= self.beam.next_change {
-            self.settle(clock);
-            self.schedule(clock);
+            if !self.pause_begins(clock) {
+                self.settle(clock);
+                self.schedule(clock);
+            }
         }
         if clock < self.beam.next_vblank {
             return false;

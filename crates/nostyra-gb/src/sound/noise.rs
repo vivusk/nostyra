@@ -91,7 +91,7 @@ impl Noise {
         }
         let period = self.period();
         let short = self.control & 8 != 0;
-        if synth.muted || self.envelope.volume == 0 {
+        if synth.is_silent(3) || self.envelope.volume == 0 {
             let after = time - self.timer;
             let mut steps = 1 + after / period;
             while steps > 0 {

@@ -111,7 +111,7 @@ impl Wave {
             self.timer -= time;
             return;
         }
-        if synth.muted || self.volume == 0 || period < ULTRASONIC {
+        if synth.is_silent(2) || self.volume == 0 || period < ULTRASONIC {
             let after = time - self.timer;
             self.position = (u32::from(self.position) + 1 + after / period) as u8 & 31;
             self.timer = period - after % period;

@@ -93,7 +93,7 @@ impl Square {
             self.timer -= time;
             return;
         }
-        if synth.muted || self.envelope.volume == 0 || period < ULTRASONIC {
+        if synth.is_silent(channel) || self.envelope.volume == 0 || period < ULTRASONIC {
             let after = time - self.timer;
             self.position = (self.position as u32 + 1 + after / period) as u8 & 7;
             self.timer = period - after % period;

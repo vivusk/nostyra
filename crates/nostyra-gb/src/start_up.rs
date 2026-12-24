@@ -105,6 +105,5 @@ fn registers(af: u16, bc: u16, de: u16, hl: u16) -> Registers {
         hl,
         sp: 0xFFFE,
         pc: 0x100,
-        enabling: false,
     }
 }

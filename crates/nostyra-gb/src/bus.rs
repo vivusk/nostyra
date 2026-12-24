@@ -3,6 +3,7 @@
 
 use crate::cartridge::{Cartridge, ROM_BANK};
 use crate::copy_units::{BlockCopy, SpriteCopy};
+use crate::idle_loop::WaitLoop;
 use crate::mapper::{Mapper, RamWindow};
 use crate::ppu::Ppu;
 use crate::ppu_timing::NEVER;
@@ -42,6 +43,10 @@ pub struct Bus {
     pub frame_done: bool,
     /// Values read since the last look may change by themselves after this time.
     pub steady_until: u64,
+    /// The last loop of the program, in case it only waits.
+    pub wait: WaitLoop,
+    /// The instruction after EI is running.
+    pub enabling: bool,
 
     pub irq_flags: u8,
     pub irq_enable: u8,
@@ -90,6 +95,8 @@ impl Bus {
             frame_end: 0,
             frame_done: false,
             steady_until: NEVER,
+            wait: WaitLoop::new(),
+            enabling: false,
             irq_flags: 0,
             irq_enable: 0,
             ime: false,

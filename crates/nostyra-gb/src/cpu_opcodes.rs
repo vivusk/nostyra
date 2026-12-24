@@ -6,7 +6,7 @@
 
 use crate::bus::Bus;
 use crate::cpu_registers::{Flags, Registers};
-use crate::idle_loop::{count_down, WaitLoop};
+use crate::idle_loop::count_down;
 
 /// Why `run` came back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,12 +35,10 @@ pub fn run(registers: &mut Registers, bus: &mut Bus, repeat_byte: bool) -> Stop 
         mut hl,
         mut sp,
         mut pc,
-        mut enabling,
     } = *registers;
     let mut clock = bus.clock;
     let cycle = bus.cycle;
-    let mut wait = WaitLoop::new();
-    let mut stop = Stop::Event;
+    bus.wait.disturbed = true;
 
     macro_rules! registers {
         () => {
@@ -52,7 +50,6 @@ pub fn run(registers: &mut Registers, bus: &mut Bus, repeat_byte: bool) -> Stop 
                 hl,
                 sp,
                 pc,
-                enabling,
             }
         };
     }
@@ -181,7 +178,7 @@ pub fn run(registers: &mut Registers, bus: &mut Bus, repeat_byte: bool) -> Stop 
     macro_rules! write {
         ($address:expr, $value:expr) => {{
             let (address, value): (u16, u8) = ($address, $value);
-            wait.disturbed = true;
+            bus.wait.disturbed = true;
             clock = bus.write(address, value, clock) + cycle;
         }};
     }
@@ -215,7 +212,7 @@ pub fn run(registers: &mut Registers, bus: &mut Bus, repeat_byte: bool) -> Stop 
     macro_rules! go_back {
         ($target:expr) => {{
             pc = $target;
-            clock = wait.closed(registers!(), clock, bus);
+            clock = bus.close_loop(registers!(), clock);
         }};
     }
     macro_rules! jump_relative {
@@ -279,7 +276,7 @@ pub fn run(registers: &mut Registers, bus: &mut Bus, repeat_byte: bool) -> Stop 
     if !repeat_byte {
         pc = pc.wrapping_add(1);
     }
-    loop {
+    let stop = loop {
         match opcode {
             0x00 => {}
             0x40 => {}
@@ -730,7 +727,11 @@ pub fn run(registers: &mut Registers, bus: &mut Bus, repeat_byte: bool) -> Stop 
             0xcb => {
                 let opcode = fetch!();
                 let memory = opcode & 7 == 6;
-                let value = if memory { read!(hl) } else { registers!().get(opcode) };
+                let value = if memory {
+                    read!(hl)
+                } else {
+                    registers!().get(opcode)
+                };
                 let result;
                 (flags, result) = flags.prefixed(opcode, value);
                 // BIT only looks.
@@ -752,34 +753,30 @@ pub fn run(registers: &mut Registers, bus: &mut Bus, repeat_byte: bool) -> Stop 
             }
             0xf3 => {
                 bus.ime = false;
-                enabling = false;
+                bus.enabling = false;
                 bus.reschedule();
             }
             0xfb => {
-                if !bus.ime && !enabling {
-                    stop = Stop::EnableInterrupts;
-                    break;
+                if !bus.ime && !bus.enabling {
+                    break Stop::EnableInterrupts;
                 }
             }
             0x76 => {
-                stop = Stop::Halt;
-                break;
+                break Stop::Halt;
             }
             0x10 => {
                 pc = pc.wrapping_add(1);
-                stop = Stop::Sleep;
-                break;
+                break Stop::Sleep;
             }
             0xd3 | 0xdb | 0xdd | 0xe3 | 0xe4 | 0xeb | 0xec | 0xed | 0xf4 | 0xfc | 0xfd => {
-                stop = Stop::Hang;
-                break;
+                break Stop::Hang;
             }
         }
         if clock >= bus.next_event {
-            break;
+            break Stop::Event;
         }
         opcode = fetch!();
-    }
+    };
     *registers = registers!();
     bus.clock = clock;
     stop

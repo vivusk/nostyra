@@ -103,12 +103,12 @@ impl Console {
             Stop::Hang => self.hung = true,
             Stop::EnableInterrupts => {
                 // One more instruction, then interrupts are on, unless it was DI.
-                self.cpu.enabling = true;
+                bus.enabling = true;
                 bus.single_step = true;
                 bus.reschedule();
                 let stop = run(&mut self.cpu, bus, false);
                 bus.single_step = false;
-                if std::mem::take(&mut self.cpu.enabling) {
+                if std::mem::take(&mut bus.enabling) {
                     self.bus.ime = true;
                 }
                 self.bus.reschedule();

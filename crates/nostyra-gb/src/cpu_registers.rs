@@ -16,8 +16,6 @@ pub struct Registers {
     pub hl: u16,
     pub sp: u16,
     pub pc: u16,
-    /// The instruction after EI is running.
-    pub enabling: bool,
 }
 
 impl StateItem for Registers {
