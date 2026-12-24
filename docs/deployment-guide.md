@@ -529,6 +529,43 @@ cargo test --workspace
 cargo test -p artwork-cache -- --ignored   # optional: one real thumbnail download
 ```
 
+### Linux from source
+
+There is no Linux package. With the packages listed above (the launcher also needs those under
+[Launcher](#launcher-tauri-2--react)):
+
+```sh
+cargo build --release -p nostyra-runner -p nostyra-snes -p nostyra-nes -p nostyra-gb \
+  -p nostyra-gba -p nostyra-sega -p nostyra-atari -p nostyra-lynx
+cd apps/launcher && npm ci && npx tauri build --no-bundle
+../../target/release/nostyra-launcher
+```
+
+The launcher finds the runner and Nostyra's own cores (`lib<stem>.so`) beside it in `target/release/`.
+Build it with `tauri build`: a plain `cargo build` of the launcher makes a dev build that waits for the
+dev server at `localhost:1420`.
+
+### Nostyra's own cores in a release
+
+The cores written for Nostyra (GPL-3.0-or-later) are built from this repository and ship inside the
+desktop app; all other cores are downloaded on first use. `scripts/own-cores.txt` lists them, one
+`<cargo package> <library stem>` per line, and the packaging scripts build, copy and count what it
+lists: a new core needs one more line there. The launcher looks beside its executable, then in
+`../Frameworks` (`bundled_core_path.rs`).
+
+| Core | Library stem | arm64 (bytes) | macOS universal (bytes) |
+| --- | --- | ---: | ---: |
+| Nostyra SNES | `nostyra_snes_libretro` | 1,126,032 | 2,354,832 |
+| Nostyra NES | `nostyra_nes_libretro` | 686,368 | 1,374,864 |
+| Nostyra GB | `nostyra_gb_libretro` | 534,800 | 1,075,472 |
+| Nostyra GBA | `nostyra_gba_libretro` | 767,776 | 1,554,208 |
+| Nostyra Sega | `nostyra_sega_libretro` | 1,909,712 | 3,761,104 |
+| Nostyra Atari | `nostyra_atari_libretro` | 838,944 | 1,690,944 |
+| Nostyra Lynx | `nostyra_lynx_libretro` | 516,096 | 1,040,384 |
+| **Total** | | **6,379,728** | **12,851,808** |
+
+Measured on macOS with 0.7.1 release builds, before signing (2026-12-24).
+
 ### Release (GitHub Actions)
 
 Bump the version and add `docs/release-notes-v<version>.md` on `dev`, push, then run
@@ -541,14 +578,26 @@ both files. Secrets: `MAC_CERT_P12_BASE64`, `MAC_CERT_PASSWORD`, `APPLE_ID`,
 locally with `scripts/build-ios-release.sh` and upload them by hand (see
 [iOS release](#ios-release-local-build-manual-upload)).
 
+### macOS app and DMG
+
+`scripts/release-macos.sh` builds the universal (Apple Silicon + Intel) `Nostyra.app`, signs it with the
+Developer ID, has Apple notarize it and packs `dist/Nostyra-<version>-macos-universal.dmg`; its header lists
+the one-time setup. The runner sits in `Contents/MacOS`, Nostyra's own cores in `Contents/Frameworks`. The
+script signs each core before the app, stops when a core is missing or not universal, and loads every core
+once per architecture the Mac can run.
+
+`SKIP_NOTARIZE=1` signs only. `SKIP_SIGN=1` needs no certificate: it stops at the unsigned app in
+`target/universal-apple-darwin/release/bundle/macos/` and leaves `dist/` alone, for a check on this Mac.
+
 ### Portable build (Windows, no installer)
 
 ```powershell
-.\scripts\build-portable.ps1               # -SkipBuild reuses target\release\*.exe
+.\scripts\build-portable.ps1               # -SkipBuild reuses target\release\*.exe and the core DLLs
 ```
 
 Writes `dist\Nostyra-<version>-windows-x64-portable.zip`: `Nostyra.exe`,
-`nostyra-runner.exe`, the Visual C++ runtime DLLs the runner needs (copied app-local
+`nostyra-runner.exe`, [Nostyra's own cores](#nostyras-own-cores-in-a-release)
+(`nostyra_*_libretro.dll`), the Visual C++ runtime DLLs the runner needs (copied app-local
 from `System32`), `libretro-database\`, `shaders\`, `licenses\` (Nostyra's GPL-3.0, the rcheevos MIT
 licence, the Noto Sans OFL-1.1 text, the libretro-database `LICENSE` / `SOURCE.txt` and slang-shaders
 `SOURCE.txt`, plus generated notices: `THIRD-PARTY-RUST.txt` from [cargo-about](https://github.com/EmbarkStudios/cargo-about)
@@ -559,7 +608,7 @@ Needs `cargo install cargo-about --version 0.9.2 --locked --features cli`, Node.
 `apps/launcher`. Users unzip
 and run `Nostyra.exe`. The `portable.txt` marker keeps everything in the folder: data in
 `data\` beside the exe (Settings → Data folder can still move it; that choice is stored
-beside the exe, never in `%APPDATA%`). Cores download on first Play as usual. Needs the
+beside the exe, never in `%APPDATA%`). All other cores download on first Play as usual. Needs the
 Microsoft Edge WebView2 Runtime (built into Windows 11 and updated Windows 10); without
 it the launcher shows a message box with the download link instead of closing silently.
 
@@ -571,7 +620,7 @@ librsvg2-dev libxdo-dev libssl-dev`.
 ```sh
 cd apps/launcher
 npm ci && npm run build   # once, and after UI changes, before cargo builds the launcher
-npm run tauri dev         # dev window with hot reload (also builds nostyra-runner)
+npm run tauri dev         # dev window with hot reload (also builds nostyra-runner and Nostyra's cores)
 npm run typecheck
 ```
 

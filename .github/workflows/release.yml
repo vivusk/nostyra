@@ -113,6 +113,12 @@ jobs:
       - name: Build portable zip
         shell: pwsh
         run: ./scripts/build-portable.ps1
+      - name: List the Nostyra cores in the zip
+        shell: pwsh
+        run: |
+          $zip = [IO.Compression.ZipFile]::OpenRead((Get-Item dist/Nostyra-*-windows-x64-portable.zip).FullName)
+          $zip.Entries | Where-Object Name -like 'nostyra_*_libretro.dll' | Format-Table FullName, Length
+          $zip.Dispose()
       - uses: actions/upload-artifact@v4
         with:
           name: windows
@@ -173,6 +179,8 @@ jobs:
 
       - name: Build, sign, notarize DMG
         run: bash scripts/release-macos.sh
+      - name: List the Nostyra cores in the app
+        run: ls -l target/universal-apple-darwin/release/bundle/macos/Nostyra.app/Contents/Frameworks
       - uses: actions/upload-artifact@v4
         with:
           name: macos

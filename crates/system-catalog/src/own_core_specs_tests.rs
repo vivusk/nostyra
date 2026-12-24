@@ -58,6 +58,26 @@ fn own_cores_are_bundled_trials_without_quirks_of_the_old_cores() {
     }
 }
 
+/// The packaging scripts build and count only what this file lists, so a core missing
+/// there would be left out of a release without an error.
+#[test]
+fn packaging_list_names_every_bundled_core() {
+    let mut listed: Vec<_> = include_str!("../../../scripts/own-cores.txt")
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(|line| line.split_whitespace().nth(1).unwrap_or(line))
+        .collect();
+    let mut bundled: Vec<_> = CORES
+        .into_iter()
+        .filter(|core| core.source == CoreSource::Bundled)
+        .map(|core| core.library_stem)
+        .collect();
+    listed.sort_unstable();
+    bundled.sort_unstable();
+    assert_eq!(listed, bundled, "scripts/own-cores.txt and CORES differ");
+}
+
 #[test]
 fn only_three_own_cores_change_where_in_game_saves_go() {
     let special = |core: &&CoreSpec| {

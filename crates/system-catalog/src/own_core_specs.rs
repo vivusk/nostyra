@@ -1,6 +1,6 @@
 //! The cores we write ourselves (`crates/nostyra-*`): built and shipped with the app,
 //! offered beside the default core of each system they play. Adding one is one
-//! [`CoreSpec`] here plus its place in `CORES`.
+//! [`CoreSpec`] here plus its place in `CORES` and its line in `scripts/own-cores.txt`.
 
 use crate::core_spec_types::{CoreSource, CoreSpec, SaveRamMirror, CORE_DEFAULTS};
 use crate::netplay_core_multitap::{GENESIS_PLUS_GX_MULTITAP, MESEN_MULTITAP, SNES9X_MULTITAP};

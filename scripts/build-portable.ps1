@@ -1,13 +1,14 @@
 # Builds the Windows portable copy: .\dist\Nostyra-<version>-windows-x64-portable.zip
 # (download, unzip, run Nostyra.exe; no installer). Layout beside the exes is what an
 # unbundled Tauri app reads as its resource dir: libretro-database\ and shaders\, plus
-# the Visual C++ runtime DLLs the runner needs.
+# the Visual C++ runtime DLLs the runner needs and Nostyra's own emulator cores (the DLLs
+# of scripts\own-cores.txt; the launcher looks for them beside its exe).
 # portable.txt makes both exes keep their data in .\data\ (ipc_protocol::portable_dir).
 # Needs the WebView2 runtime on the target PC (Windows 11; Windows 10 since 2021).
 # Licence notices need cargo-about 0.9.2 (`cargo install cargo-about --version 0.9.2
 # --locked --features cli`), Node.js and apps\launcher\node_modules (npm ci).
 param(
-    # Reuse target\release\*.exe from an earlier build.
+    # Reuse target\release\*.exe and the core DLLs from an earlier build.
     [switch]$SkipBuild
 )
 $ErrorActionPreference = 'Stop'
@@ -21,6 +22,15 @@ $release = Join-Path $repoRoot 'target\release'
 $database = Join-Path $repoRoot 'third-party\libretro-database'
 $releaseNotes = Join-Path $repoRoot "docs\release-notes-v$($conf.version).md"
 if (-not (Test-Path $releaseNotes)) { throw "missing $releaseNotes (write the release notes first)" }
+# Our own cores: "<cargo package> <library stem>" per line, # = comment.
+$ownCores = @(Get-Content (Join-Path $PSScriptRoot 'own-cores.txt') |
+    ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') } |
+    ForEach-Object {
+        $package, $stem = $_ -split '\s+'
+        if (-not $stem) { throw "own-cores.txt: no library stem for '$package'" }
+        [pscustomobject]@{ Package = $package; Dll = "$stem.dll" }
+    })
+if ($ownCores.Count -eq 0) { throw 'own-cores.txt lists no core' }
 if (-not (Get-Command cargo-about -ErrorAction SilentlyContinue)) {
     throw 'cargo-about not found: cargo install cargo-about --version 0.9.2 --locked --features cli'
 }
@@ -46,6 +56,9 @@ if (-not $SkipBuild) {
     try {
         cargo build --release -p nostyra-runner
         if ($LASTEXITCODE -ne 0) { throw 'runner build failed' }
+        $corePackages = $ownCores | ForEach-Object { '-p', $_.Package }
+        cargo build --release @corePackages
+        if ($LASTEXITCODE -ne 0) { throw 'core build failed' }
         Push-Location 'apps\launcher'
         # --no-bundle: release exe + frontend only, no MSI/NSIS.
         npx tauri build --no-bundle
@@ -67,6 +80,14 @@ New-Item -ItemType Directory -Force (Join-Path $stage 'libretro-database') | Out
 
 Copy-Item (Join-Path $release 'nostyra-launcher.exe') (Join-Path $stage 'Nostyra.exe')
 Copy-Item (Join-Path $release 'nostyra-runner.exe') $stage
+foreach ($core in $ownCores) {
+    $source = Join-Path $release $core.Dll
+    if (-not (Test-Path $source)) { throw "missing $source (build without -SkipBuild)" }
+    Copy-Item $source $stage
+}
+$copied = @(Get-ChildItem $stage -Filter '*_libretro.dll')
+if ($copied.Count -ne $ownCores.Count) { throw "$($copied.Count) cores in $stage, expected $($ownCores.Count)" }
+$copied | ForEach-Object { Write-Host "core: $($_.Name) ($($_.Length) bytes)" }
 # The runner (C++ deps) links the Visual C++ runtime dynamically; a fresh Windows may
 # lack it, so ship it app-local (redistributable files, loaded from the exe folder).
 # The launcher links it statically (tauri-build) and needs only the built-in UCRT.
@@ -79,8 +100,9 @@ foreach ($dll in 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll') {
 Get-ChildItem $database -File | Copy-Item -Destination (Join-Path $stage 'libretro-database')
 Copy-Item -Recurse (Join-Path $database 'metadat') (Join-Path $stage 'libretro-database\metadat')
 Copy-Item -Recurse (Join-Path $repoRoot 'third-party\slang-shaders') (Join-Path $stage 'shaders')
-# Licence texts that must travel with the binaries: Nostyra itself, rcheevos (MIT, compiled
-# into the runner and launcher) and the Noto Sans fonts (OFL-1.1, embedded in the runner).
+# Licence texts that must travel with the binaries: Nostyra itself with its cores, rcheevos
+# (MIT, compiled into the runner and launcher) and the Noto Sans fonts (OFL-1.1, embedded in
+# the runner).
 $licenses = Join-Path $stage 'licenses'
 New-Item -ItemType Directory -Force $licenses | Out-Null
 Copy-Item (Join-Path $repoRoot 'LICENSE') (Join-Path $licenses 'Nostyra-GPL-3.0.txt')
@@ -108,9 +130,9 @@ Copy-Item $releaseNotes (Join-Path $stage 'RELEASE-NOTES.md')
 Set-Content -Encoding utf8 (Join-Path $stage 'portable.txt') @'
 Nostyra portable copy.
 
-This file keeps Nostyra in this folder: your library, saves, save states, cores and
-settings live in the "data" folder next to Nostyra.exe. Copy or move the whole folder
-to take everything with you. Delete this file to use %APPDATA%\Nostyra\data instead.
+This file keeps Nostyra in this folder: your library, saves, save states, downloaded
+cores and settings live in the "data" folder next to Nostyra.exe. Copy or move the whole
+folder to take everything with you. Delete this file to use %APPDATA%\Nostyra\data instead.
 
 Needs the Microsoft Edge WebView2 Runtime (built into Windows 11 and updated Windows 10):
 https://go.microsoft.com/fwlink/p/?LinkId=2124703

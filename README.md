@@ -70,7 +70,8 @@ Genesis Plus GX, ProSystem) as long as each core's own terms are met, and it may
 stores such as Google Play and the Apple App Store. Snes9x and Genesis Plus GX forbid commercial use, so every
 Nostyra edition stays free: no price, ads, in-app purchases or paid tiers.
 
-- **Cores:** desktop downloads them from the libretro buildbot on first use; Android and iOS bundle ARM64 builds of the same cores
+- **Cores:** Nostyra's own cores (GPL-3.0-or-later) come with the desktop app, which downloads all other cores
+  from the libretro buildbot on first use; Android and iOS bundle ARM64 builds of those other cores
   ([Android sources and licences](apps/launcher/src-tauri/gen/android/app/cores/NOTICE.txt),
   [iOS sources and licences](apps/launcher/src-tauri/ios-cores/NOTICE.txt)). Licences: Snes9x and
   Genesis Plus GX non-commercial; Mesen, melonDS DS, PCEE2 GPL-3.0(-or-later); PCSX ReARMed, Mupen64Plus-Next,

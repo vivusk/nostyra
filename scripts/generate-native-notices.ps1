@@ -82,8 +82,11 @@ shaders\ - CRT / LCD presets from libretro/slang-shaders, unmodified, each file 
 Noto Sans fonts (embedded in nostyra-runner.exe) - SIL OFL-1.1: NotoSans-OFL-1.1.txt.
 Third-party Rust crates: THIRD-PARTY-RUST.txt. Launcher web UI (npm packages):
   THIRD-PARTY-NPM.txt.
-Emulator cores, their system files, BIOS files and games are not included; cores are
-downloaded from the libretro buildbot on first use, each under its own licence.
+nostyra_*_libretro.dll - Nostyra's own emulator cores, part of Nostyra
+  (GPL-3.0-or-later): see Nostyra-GPL-3.0.txt.
+No other emulator core (such as Snes9x or Genesis Plus GX) is included: those are
+downloaded from the libretro buildbot on first use, each under its own licence. Core
+system files, BIOS files and games are not included either.
 '@)
 
 $dir = Split-Path -Parent $OutFile

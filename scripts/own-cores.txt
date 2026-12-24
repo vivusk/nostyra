@@ -1,0 +1,13 @@
+# Nostyra's own emulator cores: built from this repository and shipped with the app.
+# Read by the packaging scripts. One core per line, two words separated by spaces:
+#   <cargo package> <library stem>
+# The stem is the package's [lib] name and CoreSpec.library_stem in crates/system-catalog;
+# the built file is lib<stem>.dylib / lib<stem>.so / <stem>.dll.
+# Readers skip empty lines and lines starting with #, and must accept CRLF line ends.
+nostyra-snes nostyra_snes_libretro
+nostyra-nes nostyra_nes_libretro
+nostyra-gb nostyra_gb_libretro
+nostyra-gba nostyra_gba_libretro
+nostyra-sega nostyra_sega_libretro
+nostyra-atari nostyra_atari_libretro
+nostyra-lynx nostyra_lynx_libretro
