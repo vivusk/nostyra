@@ -196,7 +196,7 @@ impl Video8 {
         if self.registers[0] & 0x10 == 0 || self.line_done {
             return end;
         }
-        let counter = if line < height {
+        let counter = if line < height || line == all - 1 {
             u16::from(self.line_counter) + 1
         } else {
             all - line + u16::from(self.registers[10])

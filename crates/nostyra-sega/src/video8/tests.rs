@@ -77,3 +77,29 @@ fn a_line_shows_what_was_written_before_it_began() {
         assert!(!is_white(&video, 4));
     }
 }
+
+#[test]
+fn no_interrupt_comes_before_it_is_expected() {
+    // The program changes the distance of the line interrupts in some line, also the last.
+    for change in [3, 191, 192, 193, 260, 261] {
+        let mut video = picture();
+        command(&mut video, 0x14, 0x80, 0);
+        command(&mut video, 16, 0x8A, 0);
+        let expected = std::cell::Cell::new(0);
+        for number in 0..3 {
+            frame(&mut video, |video, line| {
+                let now = number * video.lines_per_frame() + line;
+                if video.line_done {
+                    assert!(now >= expected.get(), "{now}, not {expected:?}");
+                    video.line_done = false;
+                    expected.set(0);
+                }
+                if line == change {
+                    command(video, [100, 30][usize::from(number) % 2], 0x8A, 0);
+                    expected.set(0);
+                }
+                expected.set(expected.get().max(now + video.lines_until_event()));
+            });
+        }
+    }
+}
