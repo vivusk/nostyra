@@ -97,6 +97,31 @@ impl Ppu {
         fetched
     }
 
+    /// Whether the whole line at `v` comes from the banks that are shown now: it has no tile
+    /// that switches to the other ones.
+    #[inline(always)]
+    pub(crate) fn same_banks_all_along(&self, v: u16) -> bool {
+        let Source::Latched {
+            first_line_only, ..
+        } = self.source
+        else {
+            return false;
+        };
+        let half = usize::from(self.control & BACKGROUND_TABLE != 0);
+        if half == 0 && first_line_only && v >> 12 != 0 {
+            return true;
+        }
+        let switch = if self.latches[half] == 0 { 0xFE } else { 0xFD };
+        let row = usize::from(v & 0x3E0);
+        [v, v ^ 0x400].iter().all(|v| {
+            let start = self.nametables[usize::from(v >> 10 & 3)] as usize + row;
+            let tiles = self.memory.get(start..start + 32).unwrap_or(&[]);
+            !tiles
+                .iter()
+                .fold(false, |found, &tile| found | (tile == switch))
+        })
+    }
+
     /// The upper half of a tile was fetched from here.
     #[inline(always)]
     pub(crate) fn watch_fetch(&mut self, pattern: u16) {

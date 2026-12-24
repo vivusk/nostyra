@@ -302,7 +302,7 @@ impl Ppu {
 
     /// Opaque background pixels from column `x` on, the first in the highest bit, on the
     /// line that starts at `v`.
-    fn background_shape(&self, v: u16, x: u8) -> u8 {
+    pub(crate) fn background_shape(&self, v: u16, x: u8) -> u8 {
         let x = u16::from(x) + u16::from(self.fine_x);
         let table = u16::from(self.control & BACKGROUND_TABLE) << 8;
         let shape = |v: u16| {
@@ -316,8 +316,10 @@ impl Ppu {
         (both << (x % 8) >> 8) as u8
     }
 
-    /// The column where sprite 0 meets the background on the line that starts at `v`.
-    pub(crate) fn hit_column(&self, sprite: Fetched, v: u16) -> Option<u8> {
+    /// The column where sprite 0 meets the background, whose opaque pixels from a column on
+    /// `background` tells.
+    #[inline(always)]
+    pub(crate) fn hit_column(&self, sprite: Fetched, background: impl Fn(u8) -> u8) -> Option<u8> {
         if self.mask & RENDERING != RENDERING {
             return None;
         }
@@ -336,7 +338,7 @@ impl Ppu {
         if shape == 0 {
             return None;
         }
-        shape &= self.background_shape(v, x);
+        shape &= background(x);
         (shape != 0).then(|| x + shape.leading_zeros() as u8)
     }
 }

@@ -11,6 +11,8 @@ enum Hit {
     Never,
     /// The line is half drawn, or the board interferes: only drawing it tells.
     Unknown,
+    /// As above, but not at this dot or earlier.
+    After(i32),
 }
 
 impl Ppu {
@@ -37,7 +39,8 @@ impl Ppu {
         match self.next_hit() {
             Hit::At(dot) => at > dot,
             Hit::Never => false,
-            Hit::Unknown => {
+            Hit::After(dot) if at <= dot => false,
+            Hit::Unknown | Hit::After(_) => {
                 self.advance(at);
                 self.sprite_hit
             }
@@ -62,6 +65,7 @@ impl Ppu {
             match self.next_hit() {
                 Hit::At(dot) if dot >= at => next = next.min(dot + 1),
                 Hit::Unknown => return at + 1,
+                Hit::After(dot) => next = next.min(dot.max(at) + 1),
                 _ => {}
             }
         }
@@ -90,7 +94,7 @@ impl Ppu {
         match hit {
             Hit::At(dot) => self.next_hit = Some(dot),
             Hit::Never => self.next_hit = Some(NEVER),
-            Hit::Unknown => {}
+            Hit::Unknown | Hit::After(_) => {}
         }
         hit
     }
@@ -107,7 +111,14 @@ impl Ppu {
         // The next line to be drawn from its start, and where it starts.
         let dot = self.pos - self.line_start;
         let (first, v) = match dot {
-            _ if !self.source.simple() => return Hit::Unknown,
+            // Which tiles there are only shows when they are fetched.
+            _ if !self.source.simple() => {
+                return match line {
+                    _ if self.sprites.zero => Hit::Unknown,
+                    _ if line >= bottom => Hit::Never,
+                    _ => Hit::After(self.pre_render + (line.max(top - 1) + 1) * LINE),
+                };
+            }
             _ if self.pos <= self.pre_render + 280 => (0, self.t),
             0 | 337.. => match self.line_v {
                 Some(v) => (line + i32::from(self.pos != self.line_start), v),
@@ -130,7 +141,7 @@ impl Ppu {
                 fetched if self.sprites.fetched > 0 => fetched,
                 _ => self.sprite_zero(line as usize),
             };
-            if let Some(column) = self.hit_column(sprite, v) {
+            if let Some(column) = self.hit_column(sprite, |x| self.background_shape(v, x)) {
                 let start = self.pre_render + (line + 1) * LINE;
                 return Hit::At(start + i32::from(column) + 1);
             }

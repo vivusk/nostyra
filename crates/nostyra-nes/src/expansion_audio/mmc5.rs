@@ -22,7 +22,11 @@ pub struct Mmc5Sound {
 state_fields!(Mmc5Sound: pulses, sample, next_quarter);
 
 impl Chip for Mmc5Sound {
-    fn write(&mut self, address: u16, value: u8, _clock: i32) {
+    fn write(&mut self, address: u16, value: u8, clock: i32) {
+        // Silent ones may be behind.
+        for pulse in &mut self.pulses {
+            pulse.skip_to(clock);
+        }
         match address {
             0x5000..=0x5007 if address & 3 != 1 => {
                 self.pulses[usize::from(address >> 2 & 1)].write(address & 3, value);
@@ -43,8 +47,11 @@ impl Chip for Mmc5Sound {
     }
 
     fn next(&self) -> i32 {
-        let [first, second] = &self.pulses;
-        first.next.min(second.next).min(self.next_quarter)
+        let audible = self
+            .pulses
+            .iter()
+            .filter(|pulse| pulse.volume(false, false) > 0);
+        audible.fold(self.next_quarter, |next, pulse| pulse.next.min(next))
     }
 
     fn step(&mut self) {

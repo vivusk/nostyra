@@ -2,7 +2,8 @@
 //! and whole lines at once.
 
 use crate::ppu::*;
-use crate::ppu_line_cache::Drawn;
+use crate::ppu_line_cache::{tile_pixels, Drawn};
+use crate::ppu_sprites::SpriteRow;
 
 /// Dots of a line at which its parts begin.
 const PICTURE_END: i32 = 257;
@@ -80,12 +81,13 @@ impl Ppu {
         let Some(line) = line else {
             return;
         };
-        if !self.source.simple() {
-            self.walk_line(line, v);
+        if !self.source.simple() && !self.same_banks_all_along(v) {
+            self.tile_line(line, v);
             return;
         }
         if self.sprites.zero && !self.sprite_hit {
-            if let Some(x) = self.hit_column(self.sprites.slots[0], v) {
+            let shape = |x| self.background_shape(v, x);
+            if let Some(x) = self.hit_column(self.sprites.slots[0], shape) {
                 self.sprite_hit = true;
                 self.next_hit = Some(self.hit_dot(x));
             }
@@ -156,7 +158,14 @@ impl Ppu {
                 background[..8].fill(0);
             }
         }
+        self.draw_sprites(line, &row, &background);
+    }
+
+    /// Puts merged sprites over a line whose background is drawn.
+    #[inline(always)]
+    fn draw_sprites(&mut self, line: usize, row: &SpriteRow, background: &[u8; WIDTH + 8]) {
         let colors = self.cache.sprite_colors();
+        let out = &mut self.pixels[line * WIDTH..][..WIDTH];
         for sprite in &self.sprites.slots[..self.sprites.count] {
             let from = usize::from(sprite.x);
             let to = (from + 8).min(WIDTH);
@@ -169,11 +178,58 @@ impl Ppu {
         }
     }
 
-    /// A whole line on boards that watch every fetch.
-    fn walk_line(&mut self, line: usize, v: u16) {
-        self.line_v = Some(v);
-        self.rebuild_shifters();
-        // `picture_dots` moves `v` itself; the caller sets the same value again.
-        self.picture_dots(Some(line), 1, PICTURE_END);
+    /// A whole line on boards that have a say in every fetch, tile by tile.
+    fn tile_line(&mut self, line: usize, v: u16) {
+        /// The PPU fetches one more than it can show.
+        const TILES: usize = 34;
+        let zero = self.sprites.zero && !self.sprite_hit;
+        if !self.render && !zero && !self.source.latched() {
+            return;
+        }
+        let mut tiles = [0; TILES * 8];
+        let mut at = v;
+        for (column, pixels) in tiles.as_chunks_mut::<8>().0.iter_mut().enumerate() {
+            let tile = self.fetch_tile(at, column as i32, line as i32);
+            *pixels = tile_pixels(tile.low, tile.high, tile.palette).to_le_bytes();
+            at = step_x(at, 1);
+        }
+        let shown = &tiles[usize::from(self.fine_x)..];
+        if zero {
+            let shape = |x: u8| {
+                let pixels = &shown[usize::from(x)..][..8];
+                pixels
+                    .iter()
+                    .fold(0, |bits, &pixel| bits << 1 | u8::from(pixel != 0))
+            };
+            if let Some(x) = self.hit_column(self.sprites.slots[0], shape) {
+                self.sprite_hit = true;
+                self.next_hit = Some(self.hit_dot(x));
+            }
+        }
+        if !self.render {
+            return;
+        }
+        self.drawn[line] = None;
+        let mut background = [0; WIDTH + 8];
+        if self.mask & SHOW_BACKGROUND != 0 {
+            let left = if self.mask & BACKGROUND_LEFT != 0 {
+                0
+            } else {
+                8
+            };
+            background[left..WIDTH].copy_from_slice(&shown[left..WIDTH]);
+        }
+        let out = &mut self.pixels[line * WIDTH..][..WIDTH];
+        for (out, &index) in out.iter_mut().zip(&background) {
+            *out = self.cache.color(index.into());
+        }
+        if self.sprites.count > 0 && self.mask & SHOW_SPRITES != 0 {
+            let mut row = [0; WIDTH + 8];
+            self.merge_sprites(&mut row);
+            if self.mask & SPRITES_LEFT == 0 {
+                row[..8].fill(0);
+            }
+            self.draw_sprites(line, &row, &background);
+        }
     }
 }
