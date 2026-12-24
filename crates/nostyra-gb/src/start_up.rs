@@ -6,6 +6,8 @@ use crate::cpu_registers::{Flags, Registers};
 use crate::ppu::LCD_ON;
 use crate::ppu_timing::{FRAME, LINE, VBLANK_IRQ};
 
+/// The logo in the cartridge's header.
+const LOGO: std::ops::Range<usize> = 0x104..0x134;
 /// Clocks the start-up program ran; long enough for its chime to fade away.
 const POWER_ON_TIME: u64 = 80 * FRAME;
 /// Counter behind the divider when the game takes over.
@@ -34,7 +36,12 @@ impl Console {
         let next = ((counter >> 13) + 1) << 13;
         bus.sound.set_next_tick(bus.timer.time_of(next));
         bus.irq_flags = VBLANK_IRQ;
-        if !color {
+        if color {
+            // The logo was read to this place to check it. Super Mario Bros. Deluxe takes
+            // a byte of it for a flag of its own before it writes there.
+            let (logo, hram) = (&bus.mem[LOGO], &mut bus.hram[..LOGO.len()]);
+            hram.copy_from_slice(logo);
+        } else {
             self.show_logo();
         }
         let bus = &mut self.bus;
@@ -82,7 +89,7 @@ impl Console {
     /// The logo from the cartridge's header, twice as large, in the middle of the screen.
     fn show_logo(&mut self) {
         let ppu = &mut self.bus.ppu;
-        for (i, &byte) in self.bus.mem[0x104..0x134].iter().enumerate() {
+        for (i, &byte) in self.bus.mem[LOGO].iter().enumerate() {
             for (half, bits) in [byte >> 4, byte & 0xF].into_iter().enumerate() {
                 let wide = (0..4).fold(0, |wide, bit| wide | ((bits >> bit & 1) * 3) << (2 * bit));
                 let at = 0x10 + 8 * i + 4 * half;
@@ -105,5 +112,22 @@ fn registers(af: u16, bc: u16, de: u16, hl: u16) -> Registers {
         hl,
         sp: 0xFFFE,
         pc: 0x100,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::test_programs::console;
+
+    #[test]
+    fn the_color_leaves_the_logo_in_high_ram() {
+        let logo: Vec<u8> = (1..=48).collect();
+        let color = console(0, 0, true, 0x8000, &[(0x104, &logo)]);
+        assert_eq!(color.bus.hram[..48], logo);
+        assert_eq!(color.bus.hram[48..], [0; 79]);
+        assert_eq!(
+            console(0, 0, false, 0x8000, &[(0x104, &logo)]).bus.hram,
+            [0; 127]
+        );
     }
 }
