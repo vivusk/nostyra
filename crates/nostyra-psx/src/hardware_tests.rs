@@ -1,21 +1,21 @@
 //! Compares with what real consoles do. The test programs and their logs are not part of
 //! this repository: set `PSX_TEST_PROGRAMS` to a folder with a release of
-//! github.com/JaCzekanski/ps1-tests. Without it there is nothing to do.
-#![allow(clippy::unwrap_used)] // helpers outside #[test] functions
+//! github.com/JaCzekanski/ps1-tests, and run the tests with `--ignored`.
+#![allow(clippy::unwrap_used, clippy::expect_used)] // helpers outside #[test] functions
 
 use std::path::PathBuf;
 
 use crate::console::Console;
 use crate::gte::Gte;
 
-fn file(name: &str) -> Option<PathBuf> {
-    let folder = std::env::var("PSX_TEST_PROGRAMS").ok()?;
-    Some(PathBuf::from(folder).join(name))
+fn file(name: &str) -> PathBuf {
+    let folder = std::env::var("PSX_TEST_PROGRAMS").expect("PSX_TEST_PROGRAMS is not set");
+    PathBuf::from(folder).join(name)
 }
 
 /// Runs a program until it says that it is done, and returns what it printed.
-fn output(name: &str) -> Option<String> {
-    let program = std::fs::read(file(name)?).unwrap();
+fn output(name: &str) -> String {
+    let program = std::fs::read(file(name)).unwrap();
     let mut console = Console::new(false);
     console.printed = Some(Vec::new());
     assert!(console.start_program(&program));
@@ -29,15 +29,14 @@ fn output(name: &str) -> Option<String> {
     if std::env::var("PSX_TEST_SHOW").is_ok() {
         println!("{text}");
     }
-    Some(text)
+    text
 }
 
 /// Every command with random registers: 1150 results of a real GTE.
 #[test]
+#[ignore = "needs the test programs, see above"]
 fn gte_results_are_those_of_the_hardware() {
-    let Some(path) = file("gte-fuzz/gte_valid_0xc0ffee_50.log") else {
-        return;
-    };
+    let path = file("gte-fuzz/gte_valid_0xc0ffee_50.log");
     let mut gte = Gte::default();
     let mut wrong = Vec::new();
     let mut name = String::new();
@@ -77,6 +76,7 @@ fn gte_results_are_those_of_the_hardware() {
 
 /// Programs that judge themselves.
 #[test]
+#[ignore = "needs the test programs, see above"]
 fn test_programs_pass() {
     let mut failed = Vec::new();
     for name in [
@@ -85,7 +85,7 @@ fn test_programs_pass() {
         "gte/test-all/test-all.exe",
         "dma/otc-test/otc-test.exe",
     ] {
-        let Some(text) = output(name) else { return };
+        let text = output(name);
         failed.extend(
             text.lines()
                 .filter(|line| line.contains("fail"))
@@ -98,9 +98,12 @@ fn test_programs_pass() {
     assert!(failed.is_empty(), "{failed:#?}");
 }
 
-/// Video memory after programs that draw. The numbers were taken when a comparison with
-/// pictures from the hardware showed no difference in what the programs draw.
+/// Video memory after programs that draw. The numbers were taken when a comparison with the
+/// `vram.png` of each program, from a real console, showed no difference but these: `lines`
+/// has 64 pixels of other colours, in pieces of a line that starts with colour 0, and in
+/// `transparency` the console's memory is white where the program draws nothing.
 #[test]
+#[ignore = "needs the test programs, see above"]
 fn pictures_are_those_of_the_hardware() {
     let mut wrong = Vec::new();
     for (name, expected) in [
@@ -111,14 +114,12 @@ fn pictures_are_those_of_the_hardware() {
         ("clipping", 0xd2848b88ad6376a5),
         ("transparency", 0x1d8d521c86b6c325),
         ("uv-interpolation", 0xb61825f4d5bba173),
-        ("texture-flip", 0xf485a2728e44756d),
+        ("texture-flip", 0xbfdca026d129668f),
         ("texture-overflow", 0x7096f4fdf06e3ed9),
         ("clut-cache", 0x40ad1698e04168a7),
         ("vram-to-vram-overlap", 0xca5c06cda89f505d),
     ] {
-        let Some(path) = file(&format!("gpu/{name}/{name}.exe")) else {
-            return;
-        };
+        let path = file(&format!("gpu/{name}/{name}.exe"));
         let mut console = Console::new(false);
         assert!(console.start_program(&std::fs::read(path).unwrap()));
         for _ in 0..200 {

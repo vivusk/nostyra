@@ -49,6 +49,14 @@ pub fn state(console: &mut Console) -> Vec<u8> {
     state
 }
 
+/// A console without a BIOS and without interrupts, for tests that bring their own code.
+pub fn bare_console() -> Console {
+    let mut console = Console::new(false);
+    console.has_own_bios = false;
+    console.write_cop0(12, 0);
+    console
+}
+
 const CODE: u32 = 0x8001_0000;
 const CODE_WORDS: u32 = 0x1000;
 

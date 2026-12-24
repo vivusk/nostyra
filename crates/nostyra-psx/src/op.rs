@@ -199,9 +199,9 @@ fn into(register: u8) -> u8 {
 }
 
 /// Decodes an opcode. `before` and `behind` are its neighbours; `has_bios` says that the
-/// built-in BIOS may have calls here. Where the opcode lies does not matter, because the same
-/// memory is seen at several addresses.
-pub fn decode(opcode: u32, before: u32, behind: u32, has_bios: bool) -> Op {
+/// built-in BIOS may have calls here, and `is_last` that memory ends behind the opcode. The
+/// address does not matter, because the same memory is seen at several ones.
+pub fn decode(opcode: u32, before: u32, behind: u32, has_bios: bool, is_last: bool) -> Op {
     use Kind::*;
     let (s, t, d) = (rs(opcode), rt(opcode), rd(opcode));
     let op = |kind, a, b, c, imm| Op::new(kind, a, b, into(c), imm);
@@ -209,7 +209,8 @@ pub fn decode(opcode: u32, before: u32, behind: u32, has_bios: bool) -> Op {
     let raise = |code: u8| Op::new(Raise, code, 0, NOWHERE, 0);
     let loaded = delayed_register(opcode);
     let in_slot = is_jump(before);
-    if in_slot && is_jump(opcode) {
+    // What is behind the end of memory is not in the block, and may change unnoticed.
+    if in_slot && is_jump(opcode) || is_last && (is_jump(opcode) || loaded != 0) {
         return op(Careful, 0, 0, 0, 0);
     }
     if loaded != 0 {

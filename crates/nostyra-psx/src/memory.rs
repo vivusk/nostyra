@@ -80,6 +80,13 @@ impl Memory {
         }
     }
 
+    /// Whether an access goes to RAM without further ado.
+    #[inline(always)]
+    fn is_near<S: Size>(&self, address: u32) -> bool {
+        // RAM is seen at 0, 0x80000000 and 0xA0000000, but not at 0x20000000.
+        (address | self.isolate) & off_path::<S>() == 0 && address >> 29 != 1
+    }
+
     pub fn word(&self, address: u32) -> u32 {
         Word::read(&self.ram[..], address as usize & (RAM - 4))
     }
@@ -98,7 +105,7 @@ impl Console {
     /// `self.clock`. The error is the number of an exception.
     #[inline(always)]
     pub(crate) fn load<S: Size>(&mut self, address: u32, now: u64) -> Result<u32, u32> {
-        if (address | self.memory.isolate) & off_path::<S>() == 0 {
+        if self.memory.is_near::<S>(address) {
             self.clock += RAM_WAIT;
             let at = address as usize & (RAM - S::BYTES as usize);
             return Ok(S::read(&self.memory.ram[..], at));
@@ -108,7 +115,7 @@ impl Console {
 
     #[inline(always)]
     pub(crate) fn store<S: Size>(&mut self, address: u32, value: u32, now: u64) -> Result<(), u32> {
-        if (address | self.memory.isolate) & off_path::<S>() == 0 {
+        if self.memory.is_near::<S>(address) {
             let at = address as usize & (RAM - S::BYTES as usize);
             S::write(&mut self.memory.ram[..], at, value);
             self.code.written(at);

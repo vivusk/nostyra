@@ -2,7 +2,7 @@
 
 use crate::cdrom::Cdrom;
 use crate::code::Code;
-use crate::cpu::{cop0, exception, Cpu, Jump, Pending, Place};
+use crate::cpu::{cop0, exception, Cpu, Pending, Place};
 use crate::disc::Discs;
 use crate::dma::{Dma, CHANNELS};
 use crate::gpu::Gpu;
@@ -15,6 +15,9 @@ use crate::scan_out::View;
 use crate::serial::Serial;
 use crate::startup::Rom;
 use crate::timers::Timers;
+
+/// How many words at the start of RAM belong to the BIOS.
+const BIOS_WORDS: usize = 0x1_0000 / 4;
 
 pub struct Console {
     pub(crate) cpu: Cpu,
@@ -111,10 +114,10 @@ impl Console {
         console
     }
 
-    /// Whether calls into the built-in BIOS may stand at an address: only in the part of RAM
-    /// that belongs to it.
-    pub(crate) fn has_built_in_bios(&self, pc: u32) -> bool {
-        self.has_own_bios && pc & 0x1FFF_0000 == 0
+    /// Whether calls into the built-in BIOS may stand at an index from
+    /// [`code_index`](crate::code::code_index): only in the part of RAM that belongs to it.
+    pub(crate) fn has_built_in_bios(&self, at: usize) -> bool {
+        self.has_own_bios && at < BIOS_WORDS
     }
 
     /// Runs until the next picture is complete.
@@ -159,11 +162,7 @@ impl Console {
             self.cpu.r[usize::from(register & 63)] = value;
         }
         let pc = self.cpu.pc;
-        let jump = self.cpu.in_slot.then_some(Jump {
-            next: self.cpu.slot_next,
-            taken: true,
-        });
-        self.cpu.in_slot = false;
+        let jump = self.take_slot();
         // A command for the GTE has started already, although the handler will see its
         // address as the place to return to.
         if crate::code::code_index(pc).is_some() {

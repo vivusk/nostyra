@@ -1,6 +1,6 @@
 //! GP0: drawing commands.
 
-use crate::gpu::{status, Gpu, Phase};
+use crate::gpu::{status, Gpu, Phase, MOST_WORK};
 use crate::paint::{pack, shade, texture, Paint, HEIGHT, WIDTH};
 use crate::shapes::{Canvas, Corner};
 
@@ -60,8 +60,18 @@ impl Gpu {
             return;
         }
         self.received = 0;
-        let time = self.run_command();
-        self.busy_until = self.busy_until.max(now) + time;
+        let is_swamped = self.busy_until > now + MOST_WORK - (1 << 22);
+        let time =
+            if is_swamped && matches!(self.command[0] >> 24, 0x02 | 0x20..=0x3F | 0x60..=0x9F) {
+                0
+            } else {
+                self.run_command()
+            };
+        self.add_work(time, now);
+    }
+
+    fn add_work(&mut self, time: u64, now: u64) {
+        self.busy_until = (self.busy_until.max(now) + time).min(now + MOST_WORK);
     }
 
     /// Runs a complete command and returns how long it takes.
@@ -295,19 +305,22 @@ impl Gpu {
         self.received += 1;
         if self.received > u32::from(is_smooth) {
             let time = self.draw_line();
-            self.busy_until = self.busy_until.max(now) + time;
+            self.add_work(time, now);
         }
     }
 }
 
-/// Measured on the hardware with large shapes.
+/// Measured on the hardware with large shapes, but for textures with 8 bits: those are
+/// between the others, as they need half as much from video memory as those with 15.
 fn time_for(pixels: u32, paint: &Paint) -> u64 {
     let pixels = u64::from(pixels);
-    if paint.texture != texture::NONE {
-        pixels
-    } else if paint.blends || paint.checks_mask {
-        pixels * 3 / 4
-    } else {
-        pixels / 2
-    }
+    let time = match paint.texture {
+        texture::NONE if paint.blends || paint.checks_mask => pixels * 3 / 4,
+        texture::NONE => pixels / 2,
+        texture::FOUR_BITS => pixels,
+        texture::EIGHT_BITS => pixels * 4 / 3,
+        _ => pixels * 8 / 3,
+    };
+    // The display takes its share.
+    time + time / 18
 }

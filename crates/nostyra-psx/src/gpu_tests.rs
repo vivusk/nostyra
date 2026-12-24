@@ -111,3 +111,24 @@ fn skipped_and_muted_frames_do_not_change_the_state() {
         assert!(all == other, "seed {seed}: pictures");
     });
 }
+
+/// `gpu/texture-flip` of ps1-tests on a real console: a rectangle that is flipped in x
+/// starts at the odd one of its first two texels.
+#[test]
+fn flipped_rectangles_start_at_an_odd_texel() {
+    let mut console = console(1);
+    let texture = [0xA000_0000, 256 << 16 | 512, 1 << 16 | 64];
+    let pixels = (0..32).map(|i| (0x101 + 2 * i) << 16 | (0x100 + 2 * i));
+    console.write_gpu(texture.into_iter().chain(pixels), 0);
+    for (flips, first, expected) in [
+        (0, 16, [0x110, 0x111, 0x112]),
+        (1 << 12, 16, [0x111, 0x110, 0x10F]),
+        (1 << 12, 17, [0x111, 0x110, 0x10F]),
+    ] {
+        let page = 0xE100_0000 | flips | 2 << 7 | 1 << 4 | 8;
+        let rectangle = [0x6500_0000, 0, first, 1 << 16 | 3];
+        console.write_gpu([0xE300_0000, 0xE407_FFFF, page], 0);
+        console.write_gpu(rectangle, 0);
+        assert_eq!(console.vram()[..3], expected, "{flips:x} {first}");
+    }
+}

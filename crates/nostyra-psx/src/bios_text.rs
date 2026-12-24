@@ -1,7 +1,7 @@
 //! Memory, string, number and printing functions of the built-in BIOS, with the bugs that
 //! the documentation knows of.
 
-use crate::bios::{place, reg};
+use crate::bios::{place, reg, PRINT_TIME};
 use crate::console::Console;
 use crate::memory::RAM;
 
@@ -12,14 +12,26 @@ fn is_blank(byte: u8) -> bool {
     matches!(byte, 9..=13 | 32)
 }
 
+/// The longest that `printf` takes, in processor cycles.
+const LONGEST_PRINT: u64 = 1 << 22;
+/// What it takes to look at a character.
+const LOOK_TIME: u64 = 4;
+
 impl Console {
-    fn length_of(&self, text: u32) -> u32 {
-        (0..LONGEST)
+    fn length_of(&mut self, text: u32) -> u32 {
+        let length = (0..LONGEST)
             .find(|&i| self.peek8(text.wrapping_add(i)) == 0)
-            .unwrap_or(LONGEST)
+            .unwrap_or(LONGEST);
+        self.look_at(length);
+        length
     }
 
-    pub(crate) fn text(&self, address: u32) -> Vec<u8> {
+    /// Lets the time pass that it takes to go through characters.
+    fn look_at(&mut self, count: u32) {
+        self.clock += u64::from(count) * LOOK_TIME;
+    }
+
+    pub(crate) fn text(&mut self, address: u32) -> Vec<u8> {
         (0..self.length_of(address))
             .map(|i| self.peek8(address.wrapping_add(i)))
             .collect()
@@ -37,12 +49,29 @@ impl Console {
         self.peek8(address.wrapping_add(offset))
     }
 
-    /// Whether a text has a character. The end does not count.
-    fn has(&self, list: u32, byte: u8) -> bool {
-        (0..LONGEST)
-            .map(|i| self.byte(list, i))
-            .take_while(|&other| other != 0)
-            .any(|other| other == byte)
+    /// Which characters a text has. The end does not count.
+    fn characters(&mut self, list: u32) -> [bool; 256] {
+        let mut found = [false; 256];
+        for i in 0..self.length_of(list) {
+            found[usize::from(self.byte(list, i))] = true;
+        }
+        found
+    }
+
+    /// The place of the first or last of `length` characters that is `wanted`, or 0.
+    fn find_byte(&mut self, text: u32, length: u32, wanted: u8, from_end: bool) -> u32 {
+        let mut found = (0..length).filter(|&i| self.byte(text, i) == wanted);
+        let found = if from_end {
+            found.next_back()
+        } else {
+            found.next()
+        };
+        self.look_at(match found {
+            Some(i) if from_end => length - i,
+            Some(i) => i,
+            None => length,
+        });
+        found.map_or(0, |i| text.wrapping_add(i))
     }
 
     pub(crate) fn text_function(&mut self, number: u32) {
@@ -95,7 +124,8 @@ impl Console {
                 if a == 0 || b == 0 {
                     return self.give(0);
                 }
-                self.copy(a, b, self.length_of(b) + 1);
+                let length = self.length_of(b);
+                self.copy(a, b, length + 1);
                 a
             }
             0x1A => {
@@ -111,17 +141,11 @@ impl Console {
             0x1B => self.length_of(a),
             0x1C..=0x1F => {
                 let length = if a == 0 { 0 } else { self.length_of(a) + 1 };
-                let mut found = (0..length).filter(|&i| self.byte(a, i) == b as u8);
-                let place = if number & 1 == 0 {
-                    found.next()
-                } else {
-                    found.next_back()
-                };
-                place.map_or(0, |i| a.wrapping_add(i))
+                self.find_byte(a, length, b as u8, number & 1 != 0)
             }
             0x20 => {
-                let length = self.length_of(a);
-                match (0..length).find(|&i| self.has(b, self.byte(a, i))) {
+                let (length, list) = (self.length_of(a), self.characters(b));
+                match (0..length).find(|&i| list[usize::from(self.byte(a, i))]) {
                     Some(i) => a.wrapping_add(i),
                     None if length == 0 => 0,
                     None => a,
@@ -129,9 +153,9 @@ impl Console {
             }
             0x21 | 0x22 => {
                 let wanted = number == 0x22;
-                let length = self.length_of(a);
+                let (length, list) = (self.length_of(a), self.characters(b));
                 (0..length)
-                    .find(|&i| self.has(b, self.byte(a, i)) == wanted)
+                    .find(|&i| list[usize::from(self.byte(a, i))] == wanted)
                     .unwrap_or(length)
             }
             0x23 => self.next_token(a, b),
@@ -177,17 +201,15 @@ impl Console {
                     return self.give(0);
                 }
                 // The difference is that of the bytes behind the ones that differ.
-                (0..c)
-                    .find(|&i| self.byte(a, i) != self.byte(b, i))
-                    .map_or(0, |i| {
-                        u32::from(self.byte(a, i + 1)).wrapping_sub(self.byte(b, i + 1).into())
-                    })
+                let differs = (0..c).find(|&i| self.byte(a, i) != self.byte(b, i));
+                self.look_at(differs.unwrap_or(c));
+                differs.map_or(0, |i| {
+                    u32::from(self.byte(a, i + 1)).wrapping_sub(self.byte(b, i + 1).into())
+                })
             }
             0x2E => {
                 let length = if a != 0 && valid_length { c } else { 0 };
-                (0..length)
-                    .find(|&i| self.byte(a, i) == b as u8)
-                    .map_or(0, |i| a.wrapping_add(i))
+                self.find_byte(a, length, b as u8, false)
             }
             0x2F => {
                 let next = self
@@ -218,7 +240,7 @@ impl Console {
         self.poke32(buffer.wrapping_add(0x2C), r[reg::GP]);
     }
 
-    fn compare_texts(&self, a: u32, b: u32, most: u32) -> u32 {
+    fn compare_texts(&mut self, a: u32, b: u32, most: u32) -> u32 {
         match (a, b) {
             (0, 0) => return 0,
             (0, _) => return u32::MAX,
@@ -227,6 +249,7 @@ impl Console {
         }
         for i in 0..most {
             let (x, y) = (self.byte(a, i), self.byte(b, i));
+            self.look_at(1);
             if x != y {
                 return (i32::from(x as i8) - i32::from(y as i8)) as u32;
             }
@@ -249,8 +272,9 @@ impl Console {
             return 0;
         }
         let length = self.length_of(start);
+        let marks = self.characters(list);
         let end = (0..length)
-            .find(|&i| self.has(list, self.byte(start, i)))
+            .find(|&i| marks[usize::from(self.byte(start, i))])
             .unwrap_or(length);
         let mut next = start.wrapping_add(end);
         if end < length {
@@ -258,7 +282,7 @@ impl Console {
             next = next.wrapping_add(1);
             // Only a list of one character skips more of the same.
             if self.length_of(list) == 1 {
-                while self.peek8(next) != 0 && self.has(list, self.peek8(next)) {
+                while marks[usize::from(self.peek8(next))] {
                     next = next.wrapping_add(1);
                 }
             }
@@ -268,7 +292,7 @@ impl Console {
     }
 
     /// Does not go back after a match that breaks off, just like the original.
-    fn find_text(&self, text: u32, wanted: u32) -> u32 {
+    fn find_text(&mut self, text: u32, wanted: u32) -> u32 {
         let mut at = text;
         for _ in 0..LONGEST {
             if self.peek8(at) == 0 {
@@ -278,6 +302,7 @@ impl Console {
             while self.byte(wanted, i) != 0 && self.byte(at, i) == self.byte(wanted, i) {
                 i += 1;
             }
+            self.look_at(i + 1);
             if self.byte(wanted, i) == 0 {
                 return at;
             }
@@ -288,7 +313,7 @@ impl Console {
 
     /// Reads a number and returns it with the address behind it. `octal` is the letter that
     /// stands in front of octal numbers.
-    fn number(&self, text: u32, base: u32, signed: bool, octal: u8) -> (u32, u32) {
+    fn number(&mut self, text: u32, base: u32, signed: bool, octal: u8) -> (u32, u32) {
         let mut at = text;
         for _ in 0..LONGEST {
             if !is_blank(self.peek8(at)) {
@@ -310,6 +335,8 @@ impl Console {
             base = 8;
             at = at.wrapping_add(1);
         }
+        self.look_at(at.wrapping_sub(text));
+        let start = at;
         let mut value = 0u32;
         for _ in 0..LONGEST {
             match digit(self.peek8(at)) {
@@ -320,6 +347,7 @@ impl Console {
             }
             at = at.wrapping_add(1);
         }
+        self.look_at(at.wrapping_sub(start));
         (
             if is_negative {
                 value.wrapping_neg()
@@ -362,8 +390,14 @@ impl Console {
         }
     }
 
+    fn print_bytes(&mut self, bytes: &[u8]) {
+        bytes.iter().for_each(|&byte| self.print_byte(byte));
+        self.clock += bytes.len() as u64 * PRINT_TIME;
+    }
+
     /// `printf`.
     pub(crate) fn print_formatted(&mut self) {
+        let start = self.clock;
         let mut at = self.arg(0);
         let mut used = 1;
         let mut next = |console: &Self| {
@@ -372,42 +406,40 @@ impl Console {
             value
         };
         for _ in 0..LONGEST {
+            // A damaged format could go on for a very long time.
+            if self.clock - start > LONGEST_PRINT {
+                break;
+            }
             let byte = self.peek8(at);
             at = at.wrapping_add(1);
             match byte {
                 0 => break,
                 b'%' => {}
                 _ => {
-                    self.print_byte(byte);
+                    self.print_bytes(&[byte]);
                     continue;
                 }
             }
             let (mut left, mut zeros, mut sign, mut alternate) = (false, false, None, false);
-            let mut code = self.peek8(at);
-            loop {
+            let mut width = 0i32;
+            let mut code;
+            // Flags may also stand behind the width.
+            for i in 0.. {
+                code = self.peek8(at);
                 match code {
                     b'-' => left = true,
-                    b'0' => zeros = true,
+                    b'0' if width == 0 => zeros = true,
+                    b'0'..=b'9' => width = (width * 10 + i32::from(code - b'0')).min(1000),
+                    b'*' => width = next(self) as i32,
                     b'+' | b' ' => sign = Some(code),
                     b'#' => alternate = true,
                     _ => break,
                 }
+                if i > 100 {
+                    break;
+                }
                 at = at.wrapping_add(1);
-                code = self.peek8(at);
             }
-            let mut read_size = |console: &Self, next: &mut dyn FnMut(&Self) -> u32| {
-                if console.peek8(at) == b'*' {
-                    at = at.wrapping_add(1);
-                    return next(console) as i32;
-                }
-                let mut size = 0i32;
-                while let digit @ b'0'..=b'9' = console.peek8(at) {
-                    size = (size * 10 + i32::from(digit - b'0')).min(1000);
-                    at = at.wrapping_add(1);
-                }
-                size
-            };
-            let mut width = read_size(self, &mut next);
             if width < 0 {
                 left = true;
                 width = width.saturating_neg();
@@ -415,19 +447,16 @@ impl Console {
             let mut most = None;
             if self.peek8(at) == b'.' {
                 at = at.wrapping_add(1);
-                let mut read_size = |console: &Self, next: &mut dyn FnMut(&Self) -> u32| {
-                    if console.peek8(at) == b'*' {
-                        at = at.wrapping_add(1);
-                        return next(console) as i32;
-                    }
-                    let mut size = 0i32;
-                    while let digit @ b'0'..=b'9' = console.peek8(at) {
-                        size = (size * 10 + i32::from(digit - b'0')).min(1000);
-                        at = at.wrapping_add(1);
-                    }
-                    size
-                };
-                most = Some(read_size(self, &mut next).clamp(0, 1000) as usize);
+                let mut size = 0i32;
+                if self.peek8(at) == b'*' {
+                    at = at.wrapping_add(1);
+                    size = next(self) as i32;
+                }
+                while let digit @ b'0'..=b'9' = self.peek8(at) {
+                    size = (size.clamp(0, 1000) * 10 + i32::from(digit - b'0')).min(1000);
+                    at = at.wrapping_add(1);
+                }
+                most = Some(size.clamp(0, 1000) as usize);
             }
             let mut half = false;
             while let kind @ (b'h' | b'l' | b'L') = self.peek8(at) {
@@ -493,15 +522,14 @@ impl Console {
                 _ => vec![code],
             };
             let padding = (width.min(1000) as usize).saturating_sub(prefix.len() + body.len());
-            if !left {
-                (0..padding).for_each(|_| self.print_byte(b' '));
-            }
-            prefix
-                .iter()
-                .chain(&body)
-                .for_each(|&byte| self.print_byte(byte));
-            if left {
-                (0..padding).for_each(|_| self.print_byte(b' '));
+            let padding = vec![b' '; padding];
+            let parts = if left {
+                [prefix, body, padding]
+            } else {
+                [padding, prefix, body]
+            };
+            for part in parts {
+                self.print_bytes(&part);
             }
         }
     }

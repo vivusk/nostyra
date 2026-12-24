@@ -74,7 +74,7 @@ impl Console {
                 }
             }
             0x1F80_1810 => {
-                self.write_gpu([word], now);
+                self.send_to_gpu(word, now);
                 // Pixels may be ready now that a transfer waits for.
                 if self.dma.channels[channel::GPU].due == u64::MAX {
                     self.serve_dma(channel::GPU, now);

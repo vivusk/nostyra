@@ -134,15 +134,21 @@ impl Console {
                     }
                 }
             }
-            (_, 4) => {
-                let was = self.dma.interrupts();
-                let flags = self.dma.interrupt & 0x7F00_0000 & !value;
-                self.dma.interrupt = value & 0x00FF_803F | flags;
-                if !was && self.dma.interrupts() {
-                    self.interrupts.request(line::DMA);
-                }
-            }
+            (_, 4) => self.change_dma_interrupt(|interrupt| {
+                let flags = *interrupt & 0x7F00_0000 & !value;
+                *interrupt = value & 0x00FF_803F | flags;
+            }),
             _ => {}
+        }
+    }
+
+    /// Every change of the interrupt register: the processor hears of it when the summary
+    /// of all its bits goes from 0 to 1.
+    fn change_dma_interrupt(&mut self, change: impl FnOnce(&mut u32)) {
+        let was = self.dma.interrupts();
+        change(&mut self.dma.interrupt);
+        if !was && self.dma.interrupts() {
+            self.interrupts.request(line::DMA);
         }
     }
 
@@ -165,17 +171,15 @@ impl Console {
     }
 
     fn finish_dma(&mut self, n: usize) {
-        let was = self.dma.interrupts();
         let channel = &mut self.dma.channels[n];
         channel.control &= !(control::BUSY | control::FORCED);
         channel.due = NEVER;
         channel.is_over = false;
-        if self.dma.interrupt >> (16 + n) & 1 != 0 && self.dma.interrupt & 1 << 23 != 0 {
-            self.dma.interrupt |= 1 << (24 + n);
-        }
-        if !was && self.dma.interrupts() {
-            self.interrupts.request(line::DMA);
-        }
+        self.change_dma_interrupt(|interrupt| {
+            if *interrupt >> (16 + n) & 1 != 0 && *interrupt & 1 << 23 != 0 {
+                *interrupt |= 1 << (24 + n);
+            }
+        });
     }
 
     /// All data has moved; the transfer ends after `time`.
@@ -333,7 +337,7 @@ impl Console {
             // Any address outside of memory ends the list, not just the usual mark.
             if next & 0x80_0000 != 0 {
                 if next != 0xFF_FFFF {
-                    self.dma.interrupt |= 1 << 15;
+                    self.change_dma_interrupt(|interrupt| *interrupt |= 1 << 15);
                 }
                 return self.end_dma_after(channel::GPU, now, time);
             }

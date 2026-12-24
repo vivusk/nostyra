@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use disc_image::iso9660_root::PrimaryVolume;
+use disc_image::iso9660_root::{read_extent, PrimaryVolume};
 use disc_image::playstation_disc_id::{region, DiscRegion};
 use disc_image::{open_cd_images, CdImage, DiscReader, RawSector};
 
@@ -39,8 +39,9 @@ impl Disc {
     }
 }
 
-/// A hash (FNV-1a) of what tells discs apart: the volume descriptor, or where the songs
-/// start.
+/// A hash (FNV-1a) of what tells discs apart: the volume descriptor and the settings for the
+/// start, or where the songs start. Images of the same disc can have other tracks behind the
+/// first one, or none, so those do not count if there is data.
 fn identity(image: &mut CdImage) -> u64 {
     let mut hash = 0xCBF2_9CE4_8422_2325_u64;
     let mut mix = |bytes: &[u8]| {
@@ -48,9 +49,15 @@ fn identity(image: &mut CdImage) -> u64 {
             hash = (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01B3);
         }
     };
-    mix(&[image.tracks().len() as u8]);
     match image.read_user_data(16) {
-        Ok(sector) if image.tracks()[0].is_data => mix(&sector),
+        Ok(sector) if image.tracks()[0].is_data => {
+            mix(&sector);
+            if let Ok(volume) = PrimaryVolume::read(image) {
+                if let Ok(Some(settings)) = volume.find_root_file(image, "SYSTEM.CNF") {
+                    mix(&read_extent(image, settings, 0x800).unwrap_or_default());
+                }
+            }
+        }
         _ => image
             .tracks()
             .iter()

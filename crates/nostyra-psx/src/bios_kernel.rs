@@ -38,13 +38,17 @@ mod event {
 /// Event classes by interrupt line, for the last handler of all.
 const LINE_CLASSES: [u32; 11] = [1, 2, 3, 4, 5, 6, 6, 8, 11, 9, 10];
 
+/// Larger tables do not fit into the kernel's memory. A damaged one may say anything.
+const MOST_EVENTS: u32 = 0x100;
+const MOST_THREADS: u32 = 0x20;
+
 const INTERRUPT_STATUS: u32 = 0x1F80_1070;
 const INTERRUPT_MASK: u32 = 0x1F80_1074;
 
 impl Console {
     /// Makes new control blocks. All events, threads and handlers are lost.
     pub(crate) fn configure(&mut self, events: u32, threads: u32, stack: u32) {
-        let (events, threads) = (events.min(0x100), threads.clamp(1, 0x20));
+        let (events, threads) = (events.min(MOST_EVENTS), threads.clamp(1, MOST_THREADS));
         for (i, value) in [events, threads, stack].into_iter().enumerate() {
             self.poke32(place::CONFIGURATION + 4 * i as u32, value);
         }
@@ -66,8 +70,8 @@ impl Console {
             self.poke32(table + 4, size);
         }
         for i in 0..threads {
-            let block = self.peek32(place::THREADS) + i * thread::SIZE;
-            self.poke32(block, thread::FREE);
+            let threads = self.peek32(place::THREADS);
+            self.poke_in(threads, i * thread::SIZE, thread::FREE);
         }
         let first = self.peek32(place::THREADS);
         self.poke32(first, thread::USED);
@@ -107,18 +111,24 @@ impl Console {
 
     /// The number of a free event or thread, or -1.
     pub(crate) fn find_free_slot(&mut self, table: u32) {
-        let (size, state, free) = if table == place::EVENTS {
-            (event::SIZE, event::STATUS, event::FREE)
+        let (size, state, free, most) = if table == place::EVENTS {
+            (event::SIZE, event::STATUS, event::FREE, MOST_EVENTS)
         } else {
-            (thread::SIZE, 0, thread::FREE)
+            (thread::SIZE, 0, thread::FREE, MOST_THREADS)
         };
         let (first, length) = (self.peek32(table), self.peek32(table + 4));
-        let slot = (0..length / size).find(|n| self.peek32(first + n * size + state) == free);
+        let slot =
+            (0..most.min(length / size)).find(|n| self.peek_in(first, n * size + state) == free);
         self.give(slot.unwrap_or(u32::MAX));
     }
 
+    /// The start of the list of handlers with a priority from 0 to 3.
+    fn chain(&self, priority: u32) -> u32 {
+        self.peek32(place::CHAINS).wrapping_add(8 * priority)
+    }
+
     pub(crate) fn enqueue_handler(&mut self, priority: u32, element: u32) {
-        let chain = self.peek32(place::CHAINS) + 8 * (priority & 3);
+        let chain = self.chain(priority & 3);
         let next = self.peek32(chain);
         self.poke32(element, next);
         self.poke32(chain, element);
@@ -126,7 +136,7 @@ impl Console {
     }
 
     pub(crate) fn dequeue_handler(&mut self, priority: u32, element: u32) {
-        let mut link = self.peek32(place::CHAINS) + 8 * (priority & 3);
+        let mut link = self.chain(priority & 3);
         // The original finds only the first one. Finding it anyway hurts nobody.
         for _ in 0..64 {
             let next = self.peek32(link);
@@ -150,13 +160,13 @@ impl Console {
     /// Saves the registers of the running thread, which goes on at `pc`.
     fn save_thread(&mut self, block: u32, pc: u32) {
         for i in 1..32 {
-            self.poke32(block + thread::REGISTERS + 4 * i, self.cpu.r[i as usize]);
+            self.poke_in(block, thread::REGISTERS + 4 * i, self.cpu.r[i as usize]);
         }
-        self.poke32(block + thread::PC, pc);
-        self.poke32(block + thread::HI, self.cpu.hi);
-        self.poke32(block + thread::LO, self.cpu.lo);
-        self.poke32(block + thread::STATUS, self.cpu.status());
-        self.poke32(block + thread::CAUSE, self.cpu.cop0[cop0::CAUSE]);
+        self.poke_in(block, thread::PC, pc);
+        self.poke_in(block, thread::HI, self.cpu.hi);
+        self.poke_in(block, thread::LO, self.cpu.lo);
+        self.poke_in(block, thread::STATUS, self.cpu.status());
+        self.poke_in(block, thread::CAUSE, self.cpu.cop0[cop0::CAUSE]);
     }
 
     /// Goes on with the current thread.
@@ -165,14 +175,14 @@ impl Console {
         for i in 1..32 {
             // Register 26 is what the way back runs over.
             if i != 26 {
-                self.cpu.r[i as usize] = self.peek32(block + thread::REGISTERS + 4 * i);
+                self.cpu.r[i as usize] = self.peek_in(block, thread::REGISTERS + 4 * i);
             }
         }
-        self.cpu.hi = self.peek32(block + thread::HI);
-        self.cpu.lo = self.peek32(block + thread::LO);
-        let pc = self.peek32(block + thread::PC);
+        self.cpu.hi = self.peek_in(block, thread::HI);
+        self.cpu.lo = self.peek_in(block, thread::LO);
+        let pc = self.peek_in(block, thread::PC);
         self.cpu.r[26] = pc;
-        self.write_cop0(cop0::STATUS as u8, self.peek32(block + thread::STATUS));
+        self.write_cop0(cop0::STATUS as u8, self.peek_in(block, thread::STATUS));
         self.cpu.pop_status();
         self.cpu.pc = pc;
         self.clock += 40;
@@ -184,7 +194,7 @@ impl Console {
             stub::EXCEPTION => self.handle_exception(),
             stub::AFTER_CHECK => {
                 let element = self.cpu.r[reg::S0 + 1];
-                let handler = self.peek32(element + 4);
+                let handler = self.peek_in(element, 4);
                 let result = self.cpu.r[reg::V0];
                 if result != 0 && handler != 0 {
                     self.cpu.r[reg::A0] = result;
@@ -222,6 +232,7 @@ impl Console {
             }
             stub::PORT_HANDLER => self.handle_ports(),
             stub::PORT_NEXT => self.tell_about_card(),
+            stub::AFTER_COMPARE => self.go_on_comparing(),
             stub::SET_PAD_OUTPUT => {
                 for i in 0..4 {
                     self.poke32(place::PAD_OUTPUT + 4 * i as u32, self.arg(i));
@@ -270,7 +281,7 @@ impl Console {
     /// four registers and used two of them.
     fn handle_exception(&mut self) {
         let block = self.current_thread();
-        let [v0, v1] = [8, 12].map(|offset| self.peek32(block + thread::REGISTERS + offset));
+        let [v0, v1] = [8, 12].map(|offset| self.peek_in(block, thread::REGISTERS + offset));
         self.cpu.r[reg::V0] = v0;
         self.cpu.r[reg::V1] = v1;
         let mut pc = self.cpu.cop0[cop0::EPC];
@@ -298,18 +309,18 @@ impl Console {
         for _ in 0..64 {
             let element = self.cpu.r[reg::S0 + 1];
             if element != 0 {
-                let check = self.peek32(element + 8);
+                let check = self.peek_in(element, 8);
                 if check != 0 {
                     return self.call(check, stub::AFTER_CHECK);
                 }
                 self.cpu.r[reg::S0 + 1] = self.peek32(element);
                 continue;
             }
-            self.cpu.r[reg::S0] += 1;
+            self.cpu.r[reg::S0] = self.cpu.r[reg::S0].wrapping_add(1);
             if self.cpu.r[reg::S0] >= 4 {
                 break;
             }
-            let chain = self.peek32(place::CHAINS) + 8 * self.cpu.r[reg::S0];
+            let chain = self.chain(self.cpu.r[reg::S0]);
             self.cpu.r[reg::S0 + 1] = self.peek32(chain);
         }
         let exit = self.peek32(place::EXIT);
@@ -333,7 +344,7 @@ impl Console {
     fn handle_syscall(&mut self) {
         self.give(0);
         let block = self.current_thread();
-        let cause = self.peek32(block + thread::CAUSE) >> 2 & 31;
+        let cause = self.peek_in(block, thread::CAUSE) >> 2 & 31;
         if cause == exception::INTERRUPT {
             return;
         }
@@ -341,18 +352,18 @@ impl Console {
             self.cpu.r[reg::RA] = stub_address(stub::UNRESOLVED);
             return self.deliver_event(0xF000_0010, 0x1000, 0);
         }
-        let register = |i: u32| block + thread::REGISTERS + 4 * i;
-        let pc = self.peek32(block + thread::PC);
-        self.poke32(block + thread::PC, pc.wrapping_add(4));
-        let status = self.peek32(block + thread::STATUS);
+        let register = |i: u32| block.wrapping_add(thread::REGISTERS + 4 * i);
+        let pc = self.peek_in(block, thread::PC);
+        self.poke_in(block, thread::PC, pc.wrapping_add(4));
+        let status = self.peek_in(block, thread::STATUS);
         match self.peek32(register(4)) {
             0 => {}
             1 => {
                 let was_on = status & 0x404 == 0x404;
                 self.poke32(register(2), was_on.into());
-                self.poke32(block + thread::STATUS, status & !0x404);
+                self.poke_in(block, thread::STATUS, status & !0x404);
             }
-            2 => self.poke32(block + thread::STATUS, status | 0x404),
+            2 => self.poke_in(block, thread::STATUS, status | 0x404),
             3 => {
                 let next = self.peek32(register(5));
                 self.poke32(register(2), 1);
@@ -388,8 +399,9 @@ impl Console {
     }
 
     fn event_block(&self, handle: u32) -> Option<u32> {
-        let offset = (handle & 0xFFFF) * event::SIZE;
-        (offset < self.peek32(place::EVENTS + 4)).then(|| self.peek32(place::EVENTS) + offset)
+        let n = handle & 0xFFFF;
+        let count = (self.peek32(place::EVENTS + 4) / event::SIZE).min(MOST_EVENTS);
+        (n < count).then(|| self.peek32(place::EVENTS).wrapping_add(n * event::SIZE))
     }
 
     /// Goes through the events from `first` on, and returns when all are done.
@@ -399,17 +411,17 @@ impl Console {
         while let Some(block) = self.event_block(n) {
             n += 1;
             self.clock += 8;
-            if self.peek32(block + event::STATUS) != event::BUSY
-                || self.peek32(block + event::CLASS) != class
-                || self.peek32(block + event::SPEC) != spec
+            if self.peek_in(block, event::STATUS) != event::BUSY
+                || self.peek_in(block, event::CLASS) != class
+                || self.peek_in(block, event::SPEC) != spec
             {
                 continue;
             }
-            if self.peek32(block + event::MODE) != event::CALLS {
-                self.poke32(block + event::STATUS, event::READY);
+            if self.peek_in(block, event::MODE) != event::CALLS {
+                self.poke_in(block, event::STATUS, event::READY);
                 continue;
             }
-            let function = self.peek32(block + event::FUNCTION);
+            let function = self.peek_in(block, event::FUNCTION);
             if function != 0 {
                 let sp = self.cpu.r[reg::SP].wrapping_sub(0x20);
                 self.cpu.r[reg::SP] = sp;
@@ -431,12 +443,12 @@ impl Console {
         let mut n = 0;
         while let Some(block) = self.event_block(n) {
             n += 1;
-            if self.peek32(block + event::STATUS) == event::BUSY
-                && self.peek32(block + event::CLASS) == class
-                && self.peek32(block + event::SPEC) == spec
-                && self.peek32(block + event::MODE) != event::CALLS
+            if self.peek_in(block, event::STATUS) == event::BUSY
+                && self.peek_in(block, event::CLASS) == class
+                && self.peek_in(block, event::SPEC) == spec
+                && self.peek_in(block, event::MODE) != event::CALLS
             {
-                self.poke32(block + event::STATUS, event::READY);
+                self.poke_in(block, event::STATUS, event::READY);
             }
         }
     }
@@ -444,10 +456,10 @@ impl Console {
     pub(crate) fn event_function(&mut self, number: u32, pc: u32) {
         let handle = self.arg(0);
         let block = self.event_block(handle);
-        let status = block.map_or(event::FREE, |block| self.peek32(block + event::STATUS));
+        let status = block.map_or(event::FREE, |block| self.peek_in(block, event::STATUS));
         let set = |console: &mut Self, status| {
             if let Some(block) = block {
-                console.poke32(block + event::STATUS, status);
+                console.poke_in(block, event::STATUS, status);
             }
         };
         match number {
@@ -456,19 +468,19 @@ impl Console {
                 let mut n = 0;
                 while let Some(block) = self.event_block(n) {
                     n += 1;
-                    if self.peek32(block + event::STATUS) == event::READY
-                        && self.peek32(block + event::CLASS) == self.arg(0)
-                        && self.peek32(block + event::SPEC) == self.arg(1)
-                        && self.peek32(block + event::MODE) != event::CALLS
+                    if self.peek_in(block, event::STATUS) == event::READY
+                        && self.peek_in(block, event::CLASS) == self.arg(0)
+                        && self.peek_in(block, event::SPEC) == self.arg(1)
+                        && self.peek_in(block, event::MODE) != event::CALLS
                     {
-                        self.poke32(block + event::STATUS, event::BUSY);
+                        self.poke_in(block, event::STATUS, event::BUSY);
                     }
                 }
             }
             0x08 => {
                 let mut n = 0;
                 while let Some(block) = self.event_block(n) {
-                    if self.peek32(block + event::STATUS) == event::FREE {
+                    if self.peek_in(block, event::STATUS) == event::FREE {
                         for (offset, value) in [
                             (event::CLASS, self.arg(0)),
                             (event::STATUS, event::DISABLED),
@@ -476,7 +488,7 @@ impl Console {
                             (event::MODE, self.arg(2)),
                             (event::FUNCTION, self.arg(3)),
                         ] {
-                            self.poke32(block + offset, value);
+                            self.poke_in(block, offset, value);
                         }
                         return self.give(event::HANDLE | n);
                     }
@@ -505,20 +517,20 @@ impl Console {
 
     pub(crate) fn thread_function(&mut self, number: u32) {
         let threads = self.peek32(place::THREADS);
-        let count = self.peek32(place::THREADS + 4) / thread::SIZE;
+        let count = (self.peek32(place::THREADS + 4) / thread::SIZE).min(MOST_THREADS);
         if number == 0x0E {
             for i in 0..count {
-                let block = threads + i * thread::SIZE;
+                let block = threads.wrapping_add(i * thread::SIZE);
                 if self.peek32(block) == thread::FREE {
                     self.poke32(block, thread::USED);
-                    self.poke32(block + 4, 0x1000);
-                    self.poke32(block + thread::PC, self.arg(0));
+                    self.poke_in(block, 4, 0x1000);
+                    self.poke_in(block, thread::PC, self.arg(0));
                     for (register, value) in [
                         (reg::SP, self.arg(1)),
                         (reg::FP, self.arg(1)),
                         (reg::GP, self.arg(2)),
                     ] {
-                        self.poke32(block + thread::REGISTERS + 4 * register as u32, value);
+                        self.poke_in(block, thread::REGISTERS + 4 * register as u32, value);
                     }
                     return self.give(thread::HANDLE | i);
                 }
@@ -530,7 +542,7 @@ impl Console {
         if i >= count {
             return;
         }
-        let block = threads + i * thread::SIZE;
+        let block = threads.wrapping_add(i * thread::SIZE);
         if number == 0x0F {
             return self.poke32(block, thread::FREE);
         }

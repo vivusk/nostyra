@@ -34,6 +34,10 @@ impl Console {
         }
         let size = ((size + 3) & !3).max(4);
         let (mut block, end) = (self.peek32(heap), self.peek32(heap + 4));
+        // A damaged one could reach over the end of all addresses.
+        if end > u32::MAX - 8 || end.wrapping_sub(block) > RAM as u32 {
+            return 0;
+        }
         while block < end {
             self.clock += 10;
             let header = self.peek32(block);
@@ -44,6 +48,7 @@ impl Console {
             if header & FREE != 0 {
                 // Free neighbours become one block.
                 loop {
+                    self.clock += 10;
                     let behind = block + 4 + length;
                     let next = self.peek32(behind);
                     if behind >= end || next & FREE == 0 || next & !3 > end - behind {

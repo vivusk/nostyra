@@ -1,9 +1,9 @@
-//! Files on discs and memory cards in the built-in BIOS, and starting programs from them.
+//! Files on discs and memory cards in the built-in BIOS.
 
-use disc_image::iso9660_root::{read_extent, Extent};
+use disc_image::iso9660_root::{search_dir, Extent};
 use disc_image::DiscReader;
 
-use crate::bios::{place, reg, stub, stub_address};
+use crate::bios::{place, reg};
 use crate::card::Card;
 use crate::console::Console;
 
@@ -45,9 +45,11 @@ const DEVICE_COUNT: u32 = 10;
 const BLOCK: u32 = 0x2000;
 const BLOCKS: u32 = 15;
 const NAME_LENGTH: usize = 20;
+/// What a search remembers of its pattern.
+const PATTERN_LENGTH: usize = 0x24;
+/// Stands for the port of a card in a search on the disc.
+const SEARCH_ON_DISC: u32 = 0x100;
 const FAILURE: u32 = u32::MAX;
-/// No program is larger.
-const MAX_PROGRAM: usize = 0x20_0800;
 
 /// Devices in the order of their control blocks.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -172,10 +174,10 @@ impl Card {
     }
 }
 
-struct Path {
+pub(crate) struct Path {
     device: Device,
     port: u32,
-    name: Vec<u8>,
+    pub(crate) name: Vec<u8>,
 }
 
 impl Console {
@@ -198,7 +200,7 @@ impl Console {
                 text += 1;
             }
             for (offset, value) in [(0, texts[0]), (4, flags), (8, sector), (0xC, texts[1])] {
-                self.poke32(block + offset, value);
+                self.poke_in(block, offset, value);
             }
         }
         for n in 0..file::COUNT {
@@ -206,9 +208,9 @@ impl Console {
         }
         for n in 0..2 {
             let block = place::FILE_BLOCKS + n * file::SIZE;
-            self.poke32(block + file::MODE, n + 1);
-            self.poke32(block + file::FLAGS, 1);
-            self.poke32(block + file::DEVICE, place::DEVICE_BLOCKS);
+            self.poke_in(block, file::MODE, n + 1);
+            self.poke_in(block, file::FLAGS, 1);
+            self.poke_in(block, file::DEVICE, place::DEVICE_BLOCKS);
         }
     }
 
@@ -224,7 +226,7 @@ impl Console {
         self.give(result);
     }
 
-    fn parse_path(&self, address: u32) -> Option<Path> {
+    pub(crate) fn parse_path(&self, address: u32) -> Option<Path> {
         let text = self.read_text(address, 0x80);
         let colon = text.iter().position(|&byte| byte == b':')?;
         let (device, name) = (&text[..colon], &text[colon + 1..]);
@@ -247,7 +249,7 @@ impl Console {
 
     fn file_block(&self, handle: u32) -> Option<u32> {
         let block = place::FILE_BLOCKS + handle.min(file::COUNT) * file::SIZE;
-        (handle < file::COUNT && self.peek32(block + file::MODE) != 0).then_some(block)
+        (handle < file::COUNT && self.peek_in(block, file::MODE) != 0).then_some(block)
     }
 
     fn device_of(&self, block: u32) -> Device {
@@ -270,7 +272,7 @@ impl Console {
     }
 
     /// A file on the disc; names without a leading backslash start in the current directory.
-    fn find_on_disc(&mut self, name: &[u8]) -> Option<Extent> {
+    pub(crate) fn find_on_disc(&mut self, name: &[u8]) -> Option<Extent> {
         let mut path = if name.first() == Some(&b'\\') {
             Vec::new()
         } else {
@@ -292,6 +294,30 @@ impl Console {
         volume.find_path(image, &parts).ok().flatten()
     }
 
+    /// File number `n` in a directory of the disc whose name fits.
+    fn search_disc(&mut self, path: &[u8], n: u32) -> Option<(Vec<u8>, Extent)> {
+        let start = path.iter().rposition(|&byte| byte == b'\\');
+        let (folder, pattern) = match start {
+            Some(at) => (&path[..at.max(1)], &path[at + 1..]),
+            None => (&[][..], path),
+        };
+        let folder = self.find_on_disc(folder)?;
+        let plain = |name: &[u8]| {
+            let name = name.split(|&byte| byte == b';').next().unwrap_or(name);
+            name.to_ascii_uppercase()
+        };
+        let pattern = plain(pattern);
+        let mut passed = 0;
+        let mut accepts = |name: &[u8]| {
+            // The first two are the directory itself and the one above.
+            let is_it = name.len() > 1 && matches(&pattern, &plain(name));
+            passed += u32::from(is_it);
+            is_it && passed > n
+        };
+        let image = &mut self.discs.current_mut()?.image;
+        search_dir(image, folder, &mut accepts).ok().flatten()
+    }
+
     pub(crate) fn file_function(&mut self, number: u32, pc: u32) {
         if let Some(port) = self.card_of_function(number) {
             if self.waits_for_card(port) {
@@ -311,7 +337,7 @@ impl Console {
             }
             0x36 => match self.file_block(self.arg(0)) {
                 Some(block) => {
-                    self.poke32(block + file::MODE, 0);
+                    self.poke_in(block, file::MODE, 0);
                     self.give(self.arg(0));
                 }
                 None => self.fail(error::HANDLE, FAILURE),
@@ -347,7 +373,7 @@ impl Console {
             0x55 => {
                 let reason = self
                     .file_block(self.arg(0))
-                    .map_or(FAILURE, |block| self.peek32(block + file::ERROR));
+                    .map_or(FAILURE, |block| self.peek_in(block, file::ERROR));
                 self.give(reason);
             }
             _ => {
@@ -367,7 +393,7 @@ impl Console {
             0x34 | 0x35 => {
                 let block = self.file_block(self.arg(0))?;
                 let is_card = self.device_of(block) == Device::Card;
-                is_card.then(|| self.peek32(block + file::PORT))
+                is_card.then(|| self.peek_in(block, file::PORT))
             }
             _ => None,
         }
@@ -423,7 +449,7 @@ impl Console {
             (file::START, start),
             (file::NUMBER, handle),
         ] {
-            self.poke32(block + offset, value);
+            self.poke_in(block, offset, value);
         }
         self.give(handle);
     }
@@ -434,23 +460,23 @@ impl Console {
         };
         let base = match self.arg(2) {
             0 => 0,
-            1 => self.peek32(block + file::POSITION),
+            1 => self.peek_in(block, file::POSITION),
             _ => return self.fail(error::POSITION, FAILURE),
         };
         let position = base.wrapping_add(self.arg(1));
-        self.poke32(block + file::POSITION, position);
+        self.poke_in(block, file::POSITION, position);
         self.give(position);
     }
 
     /// What a transfer needs to know: the sectors, and how much there is.
     fn prepare_transfer(&mut self, block: u32, length: u32, sector: u32) -> Option<(u32, u32)> {
-        let position = self.peek32(block + file::POSITION);
+        let position = self.peek_in(block, file::POSITION);
         let end = self
             .peek32(block + file::LENGTH)
             .checked_next_multiple_of(sector)
             .unwrap_or(0);
         if position >= end || !(position | length).is_multiple_of(sector) {
-            self.poke32(block + file::ERROR, error::POSITION);
+            self.poke_in(block, file::ERROR, error::POSITION);
             self.fail(error::POSITION, FAILURE);
             return None;
         }
@@ -459,11 +485,11 @@ impl Console {
 
     /// The transfer is over: moves on, and tells programs that did not wait.
     fn end_transfer(&mut self, handle: u32, block: u32, position: u32, length: u32) {
-        self.poke32(block + file::POSITION, position + length);
+        self.poke_in(block, file::POSITION, position.wrapping_add(length));
         if self.device_of(block) == Device::Card
-            && self.peek32(block + file::MODE) & mode::DOES_NOT_WAIT != 0
+            && self.peek_in(block, file::MODE) & mode::DOES_NOT_WAIT != 0
         {
-            let port = self.peek32(block + file::PORT);
+            let port = self.peek_in(block, file::PORT);
             self.announce_card_file(port, handle);
             return self.give(0);
         }
@@ -474,7 +500,7 @@ impl Console {
         let Some(block) = self.file_block(handle) else {
             return self.fail(error::HANDLE, FAILURE);
         };
-        let start = self.peek32(block + file::START);
+        let start = self.peek_in(block, file::START);
         match self.device_of(block) {
             // Nobody types.
             Device::Console => self.give(0),
@@ -484,7 +510,7 @@ impl Console {
                 };
                 let first = start.wrapping_add(position / 0x800);
                 if !self.read_disc(first, length / 0x800, target) {
-                    self.poke32(block + file::ERROR, error::GENERAL);
+                    self.poke_in(block, file::ERROR, error::GENERAL);
                     return self.fail(error::GENERAL, FAILURE);
                 }
                 self.end_transfer(handle, block, position, length);
@@ -493,7 +519,7 @@ impl Console {
                 let Some((position, length)) = self.prepare_transfer(block, length, 0x80) else {
                     return;
                 };
-                let port = self.peek32(block + file::PORT);
+                let port = self.peek_in(block, file::PORT);
                 for offset in (0..length).step_by(0x80) {
                     let found = self.card(port).and_then(|card| {
                         let sector = card.sector_of(start, position + offset)?;
@@ -529,8 +555,8 @@ impl Console {
                 let Some((position, length)) = self.prepare_transfer(block, length, 0x80) else {
                     return;
                 };
-                let start = self.peek32(block + file::START);
-                let port = self.peek32(block + file::PORT);
+                let start = self.peek_in(block, file::START);
+                let port = self.peek_in(block, file::PORT);
                 for offset in (0..length).step_by(0x80) {
                     let mut content = [0; 0x80];
                     for (i, byte) in content.iter_mut().enumerate() {
@@ -557,7 +583,7 @@ impl Console {
     }
 
     /// Reads sectors of user data at once, without the time that the drive takes.
-    fn read_disc(&mut self, first: u32, count: u32, target: u32) -> bool {
+    pub(crate) fn read_disc(&mut self, first: u32, count: u32, target: u32) -> bool {
         if self.cdrom.is_open {
             return false;
         }
@@ -629,17 +655,14 @@ impl Console {
             return self.give(0);
         };
         let entry = self.arg(1);
-        if path.device == Device::Disc {
-            let Some(extent) = self.find_on_disc(&path.name) else {
-                return self.give(0);
-            };
-            let name = path.name.rsplit(|&byte| byte == b'\\').next();
-            self.poke32(place::SEARCH, 0);
-            return self.give_entry(entry, name.unwrap_or(&[]), 0, extent.size, extent.lba);
-        }
         self.poke32(place::SEARCH, 1);
-        self.poke32(place::SEARCH + 4, path.port);
-        let length = path.name.len().min(NAME_LENGTH + 1);
+        let port = if path.device == Device::Disc {
+            SEARCH_ON_DISC
+        } else {
+            path.port
+        };
+        self.poke32(place::SEARCH + 4, port);
+        let length = path.name.len().min(PATTERN_LENGTH);
         self.poke_bytes(place::SEARCH + 8, &path.name[..length]);
         self.poke8(place::SEARCH + 8 + length as u32, 0);
         self.find_next(entry);
@@ -648,7 +671,18 @@ impl Console {
     fn find_next(&mut self, entry: u32) {
         let from = self.peek32(place::SEARCH);
         let port = self.peek32(place::SEARCH + 4);
-        let pattern = self.read_text(place::SEARCH + 8, NAME_LENGTH + 1);
+        let pattern = self.read_text(place::SEARCH + 8, PATTERN_LENGTH);
+        if port == SEARCH_ON_DISC {
+            let found = from
+                .checked_sub(1)
+                .and_then(|n| self.search_disc(&pattern, n));
+            let Some((name, extent)) = found else {
+                self.poke32(place::SEARCH, 0);
+                return self.give(0);
+            };
+            self.poke32(place::SEARCH, from.wrapping_add(1));
+            return self.give_entry(entry, &name, 0, extent.size, extent.lba);
+        }
         let finds_deleted = self.peek32(place::CARD_FIND_MODE) != 0;
         let state = if finds_deleted {
             block::FREE | 1
@@ -684,206 +718,6 @@ impl Console {
             self.poke32(entry.wrapping_add(offset), value);
         }
         self.give(entry);
-    }
-
-    /// Functions for the disc drive, and for programs on discs.
-    pub(crate) fn disc_function(&mut self, number: u32, pc: u32) {
-        match number {
-            0x41 | 0x42 => {
-                let (name, target) = (self.arg(0), self.arg(1));
-                let is_loaded = self.load_program(name, target, number == 0x42);
-                self.give(is_loaded.into());
-            }
-            0x43 => {
-                let (header, parameters) = (self.arg(0), [self.arg(1), self.arg(2)]);
-                self.execute(header, parameters);
-            }
-            0x51 => self.load_and_execute(pc),
-            0xA4 => {
-                let extent = self
-                    .parse_path(self.arg(0))
-                    .and_then(|path| self.find_on_disc(&path.name));
-                self.give(extent.map_or(FAILURE, |extent| extent.lba));
-            }
-            0xA5 => {
-                let (count, sector, target) = (self.arg(0), self.arg(1), self.arg(2));
-                let is_read = self.read_disc(sector, count, target);
-                self.give(if is_read { count } else { FAILURE });
-            }
-            0xA6 => {
-                let status = self.cdrom.status();
-                self.cdrom.was_open = self.cdrom.is_open;
-                self.give(status.into());
-            }
-            0x78 => {
-                let position = [0, 1, 2].map(|i| self.peek8(self.arg(0).wrapping_add(i)));
-                let [m, s, f] = position.map(|n| u32::from(n >> 4) * 10 + u32::from(n & 15));
-                self.cdrom.target = (m * 60 + s) * 75 + f;
-                self.tell_about_disc(&[0x20]);
-            }
-            0x7C => {
-                let status = self.cdrom.status();
-                self.cdrom.was_open = self.cdrom.is_open;
-                self.poke8(self.arg(0), status);
-                self.tell_about_disc(&[0x20]);
-            }
-            0x7E => {
-                let (count, target) = (self.arg(0), self.arg(1));
-                let first = self.cdrom.target.saturating_sub(150);
-                let is_read = self.read_disc(first, count, target);
-                self.tell_about_disc(if is_read {
-                    &[0x20, 0x80, 0x10]
-                } else {
-                    &[0x8000]
-                });
-            }
-            _ => self.tell_about_disc(&[0x20]),
-        }
-    }
-
-    /// Marks events as delivered; none of them calls the program.
-    fn tell_about_disc(&mut self, specs: &[u32]) {
-        for &spec in specs {
-            self.mark_event(0xF000_0003, spec);
-        }
-        self.give(1);
-    }
-
-    /// Loads a program's header, and the program itself. The part of the header that
-    /// programs know goes to `target`.
-    fn load_program(&mut self, name: u32, target: u32, with_body: bool) -> bool {
-        let Some(path) = self.parse_path(name) else {
-            return false;
-        };
-        let Some(content) = self.read_program(&path.name) else {
-            return false;
-        };
-        self.poke_bytes(target, &content[0x10..0x4C]);
-        if with_body {
-            self.place_program(&content);
-            self.code.tags.fill(u32::MAX);
-        }
-        true
-    }
-
-    fn read_program(&mut self, name: &[u8]) -> Option<Vec<u8>> {
-        let extent = self.find_on_disc(name)?;
-        let image = &mut self.discs.current_mut()?.image;
-        let content = read_extent(image, extent, MAX_PROGRAM).ok()?;
-        (content.len() >= 0x800 && content.starts_with(b"PS-X EXE")).then_some(content)
-    }
-
-    /// Calls a loaded program.
-    fn execute(&mut self, header: u32, [first, second]: [u32; 2]) {
-        let field = |console: &Self, offset| console.peek32(header.wrapping_add(offset));
-        for (offset, register) in [
-            (0x28, reg::SP),
-            (0x2C, reg::FP),
-            (0x30, reg::GP),
-            (0x34, reg::RA),
-            (0x38, reg::S0),
-        ] {
-            self.poke32(header.wrapping_add(offset), self.cpu.r[register]);
-        }
-        let (clear, size) = (field(self, 0x18), field(self, 0x1C));
-        self.fill(clear, 0, size);
-        if field(self, 0x20) != 0 {
-            let stack = field(self, 0x20).wrapping_add(field(self, 0x24));
-            self.cpu.r[reg::SP] = stack;
-            self.cpu.r[reg::FP] = stack;
-        }
-        self.cpu.r[reg::GP] = field(self, 4);
-        self.cpu.r[reg::S0] = header;
-        self.cpu.r[reg::A0] = first;
-        self.cpu.r[reg::A0 + 1] = second;
-        let start = field(self, 0);
-        self.call(start, stub::PROGRAM_DONE);
-    }
-
-    /// The program that `execute` called has returned.
-    pub(crate) fn return_from_program(&mut self) {
-        let header = self.cpu.r[reg::S0];
-        for (offset, register) in [
-            (0x28, reg::SP),
-            (0x2C, reg::FP),
-            (0x30, reg::GP),
-            (0x34, reg::RA),
-            (0x38, reg::S0),
-        ] {
-            self.cpu.r[register] = self.peek32(header.wrapping_add(offset));
-        }
-        self.cpu.pc = self.cpu.r[reg::RA];
-        self.give(1);
-    }
-
-    fn load_and_execute(&mut self, pc: u32) {
-        let (name, base, offset) = (self.arg(0), self.arg(1), self.arg(2));
-        let header = place::PROGRAM_HEADER;
-        if !self.load_program(name, header, true) {
-            return self.halt(pc);
-        }
-        self.allow_interrupts();
-        self.poke32(header + 0x20, base);
-        self.poke32(header + 0x24, offset);
-        self.execute(header, [1, 0]);
-        self.cpu.r[reg::RA] = stub_address(stub::LOST);
-    }
-
-    /// Starts the program that the disc in the drive names.
-    pub(crate) fn start_disc(&mut self) -> Result<(), String> {
-        let mut name = b"PSX.EXE".to_vec();
-        let mut settings = [0x10, 4, 0x801F_FF00];
-        if let Some(extent) = self.find_on_disc(b"\\SYSTEM.CNF") {
-            let image = self.discs.current_mut().map(|disc| &mut disc.image);
-            let text = image.and_then(|image| read_extent(image, extent, 0x800).ok());
-            let text = String::from_utf8_lossy(&text.unwrap_or_default()).into_owned();
-            for text in text.lines() {
-                let Some((key, value)) = text.split_once('=') else {
-                    continue;
-                };
-                let value = value.trim();
-                let number = u32::from_str_radix(
-                    value
-                        .split(|c: char| !c.is_ascii_hexdigit())
-                        .next()
-                        .unwrap_or(""),
-                    16,
-                );
-                match (key.trim().to_ascii_uppercase().as_str(), number) {
-                    ("BOOT", _) => {
-                        let mut words = value.splitn(2, [' ', '\t']);
-                        let path = words.next().unwrap_or("");
-                        let path = path.split_once(':').map_or(path, |(_, path)| path);
-                        name = [b"\\", path.trim_start_matches('\\').as_bytes()].concat();
-                        let rest = words.next().unwrap_or("").trim();
-                        let length = rest.len().min(0x7F);
-                        self.poke_bytes(place::PROGRAM_ARGUMENTS, &rest.as_bytes()[..length]);
-                    }
-                    ("EVENT", Ok(number)) => settings[0] = number,
-                    ("TCB", Ok(number)) => settings[1] = number,
-                    ("STACK", Ok(number)) => settings[2] = number,
-                    _ => {}
-                }
-            }
-        }
-        let content = self.read_program(&name).ok_or_else(|| {
-            format!(
-                "The disc has no program to start ({}).",
-                String::from_utf8_lossy(&name)
-            )
-        })?;
-        let [events, threads, stack] = settings;
-        self.configure(events, threads, stack);
-        self.place_program(&content);
-        let header = place::PROGRAM_HEADER;
-        self.poke_bytes(header, &content[0x10..0x4C]);
-        if self.peek32(header + 0x20) == 0 || stack != 0 {
-            self.poke32(header + 0x20, stack);
-            self.poke32(header + 0x24, 0);
-        }
-        self.execute(header, [1, 0]);
-        self.cpu.r[reg::RA] = stub_address(stub::LOST);
-        Ok(())
     }
 }
 

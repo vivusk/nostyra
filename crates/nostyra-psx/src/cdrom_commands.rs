@@ -18,7 +18,11 @@ mod error {
 /// Second answers that no command number stands for.
 const SPIN_UP_TIME: u64 = 33_868_800;
 const INIT_TIME: u64 = 900_000;
+const ID_TIME: u64 = 0x4A00;
 const INIT_DELAY: u64 = 0x13CCE - 0xC4E1;
+
+/// Stands for the command that looked for it.
+const NO_SUCH_SESSION: u8 = 0xFF;
 
 /// Sectors that the head passes sooner than it jumps over them.
 const SHORT_WAY: u32 = 24;
@@ -114,7 +118,11 @@ impl Console {
             return Some(drive.refuse(error::COUNT));
         }
         let Some(disc) = self.discs.current().filter(|_| !drive.is_open) else {
-            return Some(if needs_disc(command) {
+            // It finds out first that there is none.
+            return Some(if command == 0x1A && !drive.is_open {
+                drive.finish_later(now + ID_TIME);
+                drive.acknowledge()
+            } else if needs_disc(command) {
                 drive.refuse(error::NOT_NOW)
             } else {
                 self.run_command_without_disc(now)?
@@ -236,7 +244,12 @@ impl Console {
                 _ if matches!(drive.activity, activity::READING | activity::PLAYING) => {
                     return Some(drive.refuse(error::NOT_NOW));
                 }
-                _ => drive.finish_later(now + SPIN_UP_TIME),
+                session => {
+                    drive.finish_later(now + SPIN_UP_TIME);
+                    if session > 1 {
+                        drive.second = NO_SUCH_SESSION;
+                    }
+                }
             },
             0x13 => {
                 let [first, last] = [tracks.first(), tracks.last()]
@@ -269,7 +282,7 @@ impl Console {
                 drive.seek(position, activity::NONE, now);
                 drive.finish_later(NEVER);
             }
-            0x1A => drive.finish_later(now + 0x4A00),
+            0x1A => drive.finish_later(now + ID_TIME),
             0x1E => {
                 drive.rest();
                 drive.finish_later(now + SPIN_UP_TIME);
@@ -357,7 +370,7 @@ impl Console {
         let drive = &mut self.cdrom;
         match command {
             0x08 => drive.has_motor_on = false,
-            0x12 if drive.parameters[0] > 1 => {
+            NO_SUCH_SESSION => {
                 return Answer::new(
                     kind::ERROR,
                     &[stat::MOTOR | stat::SEEK_ERROR, error::COMMAND],
@@ -437,10 +450,17 @@ impl Console {
             activity::READING => {
                 let frame = drive.position;
                 let takes_audio = drive.mode & mode::AUDIO_SECTORS != 0;
-                if frame >= lead_out || !takes_audio && !is_on_data {
+                let (bit, reason) = if frame >= lead_out {
+                    (stat::SEEK_ERROR, error::SEEK)
+                } else if !takes_audio && !is_on_data {
+                    (stat::ERROR, error::COMMAND)
+                } else {
+                    (0, 0)
+                };
+                if bit != 0 {
                     drive.rest();
-                    let status = drive.status() | stat::SEEK_ERROR;
-                    drive.notify(kind::ERROR, &[status, error::SEEK]);
+                    let status = drive.status() | bit;
+                    drive.notify(kind::ERROR, &[status, reason]);
                     return;
                 }
                 drive.due += time;

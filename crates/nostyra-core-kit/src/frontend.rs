@@ -35,6 +35,15 @@ impl Host {
         unsafe { callback(command, std::ptr::from_mut(value).cast()) }
     }
 
+    /// The same for a list that the frontend goes through up to its end mark.
+    fn environment_list<T>(&self, command: c_uint, list: &mut [T]) -> bool {
+        let Some(callback) = self.environment else {
+            return false;
+        };
+        // SAFETY: as in `environment`; the pointer is valid for every element.
+        unsafe { callback(command, list.as_mut_ptr().cast()) }
+    }
+
     /// One of the frontend's directories.
     fn directory(&self, command: c_uint) -> Option<PathBuf> {
         let mut directory: *const c_char = std::ptr::null();
@@ -147,7 +156,9 @@ impl<M: Machine> Frontend<M> {
                 value: value.as_ptr(),
             });
             let mut list: Vec<Variable> = options.chain([end]).collect();
-            self.host.environment(ENV_SET_VARIABLES, &mut list[0]);
+            // The frontend goes on from the first one to the end, so it needs a pointer that
+            // is good for the whole list.
+            self.host.environment_list(ENV_SET_VARIABLES, &mut list[..]);
         }
     }
 

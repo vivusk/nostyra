@@ -324,7 +324,6 @@ impl Console {
                     *byte = self.peek8(address.wrapping_add(i as u32));
                 }
                 if let Some(card) = self.card(port) {
-                    card.flags &= !NEW;
                     card.sector_mut(sector).copy_from_slice(&content);
                 }
                 (DONE, low)

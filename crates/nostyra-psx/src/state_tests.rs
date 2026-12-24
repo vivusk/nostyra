@@ -52,6 +52,10 @@ fn damaged_states_do_no_harm() {
                     console.run_frame();
                     stir(&mut console, &mut Random(frame));
                 }
+                // What came of it is a state like any other.
+                let after = state(&mut console);
+                assert!(console.load_state(&after));
+                assert!(state(&mut console) == after, "seed {seed}: changed");
             }
         }
         assert!(!console.load_state(&saved[..saved.len() - 1]));

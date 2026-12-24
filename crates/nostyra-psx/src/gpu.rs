@@ -69,6 +69,13 @@ pub struct Gpu {
 state_fields!(Gpu: beam, status, latch, busy_until, phase, command, received, transfer, window,
     area, offset, flips, clut, clut_place, has_large_memory, display, draws_odd_lines);
 
+/// The GPU never has more to do than this, about four seconds in processor cycles. So much
+/// only comes together when a program does not look whether anything is done. Then commands
+/// are lost, as they are on the hardware much sooner.
+pub const MOST_WORK: u64 = 1 << 27;
+/// A processor that is so far ahead of the GPU, about a picture, has to wait.
+const CPU_LEAD: u64 = 1 << 19;
+
 pub mod status {
     pub const DISPLAY_OFF: u32 = 1 << 23;
     pub const INTERRUPT: u32 = 1 << 24;
@@ -213,8 +220,7 @@ impl Gpu {
     pub fn repair(&mut self, now: u64) {
         self.status &= status::KEPT;
         self.received = self.received.min(15);
-        // Programs can queue a lot of work.
-        self.busy_until = self.busy_until.min(now + (1 << 40));
+        self.busy_until = self.busy_until.min(now + 2 * MOST_WORK);
         self.transfer.repair();
         self.beam.repair(now);
     }
@@ -230,6 +236,15 @@ impl Console {
         if !was & self.gpu.status & status::INTERRUPT != 0 {
             self.interrupts.request(line::GPU);
         }
+    }
+
+    /// A word that the program itself sends. On the hardware it would be lost if too many
+    /// are waiting already; here the program waits.
+    pub(crate) fn send_to_gpu(&mut self, word: u32, now: u64) {
+        let ready = self.gpu.busy_until().saturating_sub(CPU_LEAD);
+        let wait = ready.saturating_sub(now).min(CPU_LEAD);
+        self.clock += wait;
+        self.write_gpu([word], now + wait);
     }
 
     pub(crate) fn write_gpu_control(&mut self, word: u32, now: u64) {

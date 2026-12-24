@@ -168,7 +168,7 @@ fn songs_play_with_reports_and_end() {
     // Songs cannot be read as data.
     bench.go_to(DATA + SONG);
     bench.command(6, &[]);
-    assert_eq!(bench.answer().unwrap(), (kind::ERROR, vec![6, 4]));
+    assert_eq!(bench.answer().unwrap(), (kind::ERROR, vec![3, 0x40]));
 }
 
 #[test]
@@ -219,4 +219,70 @@ fn states_bring_their_disc_along() {
     assert!(!empty.load_state(&saved));
     assert!(empty.message.take().unwrap().contains("another disc"));
     assert!(state(&mut empty) == before);
+}
+
+/// A whole sector without asking for each one anew: the request stays on.
+#[test]
+fn the_request_for_data_goes_on_with_the_next_sector() {
+    let mut bench = Bench::new();
+    bench.command(0xE, &[0x20]);
+    bench.go_to(30);
+    bench.command(6, &[]);
+    for sector in 30..33 {
+        assert_eq!(bench.answer().unwrap().0, kind::DATA);
+        bench.write(0, 3, 0x80);
+        let raw = bench.raw(sector);
+        let mut data: Vec<u8> = (0..0x10).map(|_| bench.read(2)).collect();
+        // In the middle of a sector the same request changes nothing.
+        bench.write(0, 3, 0x80);
+        assert_eq!(bench.read(0) & 0x40, 0x40);
+        data.extend((0x10..0x924).map(|_| bench.read(2)));
+        assert!(data == raw[12..], "{sector}");
+        assert_eq!(bench.read(0) & 0x40, 0, "nothing is left");
+    }
+}
+
+#[test]
+fn an_empty_drive_says_so() {
+    let mut bench = Bench::new();
+    bench.console.discs = Discs::default();
+    bench.console.cdrom = crate::cdrom::Cdrom::new(false);
+    let (kind, bytes) = bench.long_command(0x1A, &[]);
+    assert_eq!(
+        (kind, &bytes[..]),
+        (kind::ERROR, &[8, 0x40, 0, 0, 0, 0, 0, 0][..])
+    );
+}
+
+#[test]
+fn a_session_that_is_not_there_stays_away() {
+    let mut bench = Bench::new();
+    assert_eq!(bench.long_command(0x12, &[1]), (kind::COMPLETE, vec![2]));
+    assert_eq!(bench.command(0x12, &[2]).0, kind::ACKNOWLEDGE);
+    // Another command in between has parameters of its own.
+    assert_eq!(bench.command(0x14, &[1]).0, kind::ACKNOWLEDGE);
+    assert_eq!(bench.answer().unwrap(), (kind::ERROR, vec![6, 0x40]));
+}
+
+/// A disc is the same disc as a sheet with songs, as its data track alone and as an image
+/// without a sheet.
+#[test]
+fn a_disc_is_known_whatever_the_image_is_like() {
+    let open = |name: &str| {
+        crate::test_disc::with_discs(|path| Discs::open(&path.with_file_name(name)).unwrap())
+    };
+    let sheet = open("0.cue");
+    let alone = open("alone.cue");
+    let bare = open("bare.bin");
+    assert_eq!(sheet.current().unwrap().image.tracks().len(), 3);
+    assert_eq!(alone.current().unwrap().image.tracks().len(), 1);
+    assert_eq!(sheet.id(), alone.id());
+    assert_eq!(sheet.id(), bare.id());
+    assert_ne!(sheet.id(), open("1.cue").id());
+
+    let mut one = Bench::new();
+    one.console.discs = open("0.cue");
+    let saved = state(&mut one.console);
+    one.console.discs = open("bare.bin");
+    assert!(one.console.load_state(&saved));
 }

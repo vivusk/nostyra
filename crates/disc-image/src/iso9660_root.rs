@@ -72,6 +72,17 @@ pub fn find_in_dir(
     dir: Extent,
     name: &str,
 ) -> Result<Option<Extent>, DiscError> {
+    let mut is_it = |id: &[u8]| same_name(id, name);
+    Ok(search_dir(reader, dir, &mut is_it)?.map(|(_, extent)| extent))
+}
+
+/// Offers the names in the directory at `dir` (as on the disc, with `;1`) to `accepts` until
+/// it takes one.
+pub fn search_dir(
+    reader: &mut dyn DiscReader,
+    dir: Extent,
+    accepts: &mut dyn FnMut(&[u8]) -> bool,
+) -> Result<Option<(Vec<u8>, Extent)>, DiscError> {
     let sectors = dir.size.div_ceil(SECTOR_DATA_BYTES as u32);
     for i in 0..sectors.min(MAX_DIR_SECTORS) {
         let sector = reader.read_user_data(dir.lba.saturating_add(i))?;
@@ -82,8 +93,8 @@ pub fn find_in_dir(
             if record.len() >= 33 {
                 let name_len = usize::from(record[32]);
                 let id = record.get(33..33 + name_len).unwrap_or(&[]);
-                if same_name(id, name) {
-                    return Ok(Some(record_extent(record)));
+                if accepts(id) {
+                    return Ok(Some((id.to_vec(), record_extent(record))));
                 }
             }
             pos += usize::from(sector[pos]);

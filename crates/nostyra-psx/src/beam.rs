@@ -239,7 +239,10 @@ impl Beam {
         self.remainder %= self.standard().video as u32;
         // Beyond the last line, too, after a change of the video mode.
         self.anchor_line = self.anchor_line.min(0x3FF);
-        self.lines_before = self.lines_before.min(1 << 40);
+        if self.lines_before > 1 << 48 {
+            // Not at the limit, or the next line would be beyond it again.
+            self.lines_before = 0;
+        }
         if !matches!(self.divider, 4 | 5 | 7 | 8 | 10) {
             self.divider = 10;
         }

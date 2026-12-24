@@ -110,6 +110,8 @@ impl SavedState for Console {
 
 /// No picture takes longer, in processor cycles.
 const LONGEST_PICTURE: u64 = 1 << 20;
+/// Nothing is due later than this.
+const LONGEST_WAIT: u64 = 1 << 32;
 /// No instruction and no transfer stops the processor for longer.
 const LONGEST_STALL: u64 = 1 << 22;
 
@@ -117,7 +119,9 @@ impl Console {
     /// Restores what is not saved, and brings values of a damaged file back into reach.
     fn after_loading(&mut self) {
         // Far away from the end, so that times can be added.
-        self.clock = self.clock.min(1 << 60);
+        if self.clock > 1 << 60 {
+            self.clock = 1 << 59;
+        }
         let clock = self.clock;
         let cpu = &mut self.cpu;
         cpu.r[0] = 0;
@@ -147,11 +151,17 @@ impl Console {
             .chain([self.mdec.time()]);
         for due in due {
             // What has nothing to do is due at the end of time.
-            *due = if *due > clock + (1 << 32) {
+            *due = if *due > clock + LONGEST_WAIT {
                 u64::MAX
             } else {
                 (*due).max(earliest)
             };
+        }
+        // Answers of the drive can wait for the program as long as it likes.
+        for due in self.cdrom.answer_times() {
+            if *due > clock + LONGEST_WAIT {
+                *due = u64::MAX;
+            }
         }
         self.schedule();
     }

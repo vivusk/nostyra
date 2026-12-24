@@ -48,7 +48,8 @@ impl Console {
             let now = self.clock + u64::from(count);
             let load = std::mem::take(&mut self.cpu.pending);
             let opcode = self.fetch_opcode(pc, now);
-            if let (Ok(opcode), true) = (opcode, self.has_built_in_bios(pc)) {
+            let has_bios = code_index(pc).is_some_and(|at| self.has_built_in_bios(at));
+            if let (Ok(opcode), true) = (opcode, has_bios) {
                 if opcode >> 26 == 0x3F {
                     self.cpu.r[usize::from(load.register & 63)] = load.value;
                     self.clock += u64::from(count) + 1;

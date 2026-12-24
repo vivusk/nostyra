@@ -14,7 +14,8 @@ impl Console {
     pub(crate) fn run_block(&mut self) {
         let start = self.cpu.pc;
         let Some(at) = code_index(start) else {
-            return self.run_plain(start, 0, 1, None);
+            let slot = self.take_slot();
+            return self.run_plain(start, 0, 1, slot);
         };
         let mut length = self.code.run(at);
         if length == 0 {
@@ -27,14 +28,21 @@ impl Console {
         self.run_ops(start, at, length);
     }
 
+    /// The jump that the next instruction is in the slot of, if a long chain was interrupted.
+    pub(crate) fn take_slot(&mut self) -> Option<Jump> {
+        std::mem::take(&mut self.cpu.in_slot).then_some(Jump {
+            next: self.cpu.slot_next,
+            taken: true,
+        })
+    }
+
     /// Finishes a load that the last block left behind. False if the slow way had to run the
     /// block, because its first instruction can tell the difference.
     fn settle_pending(&mut self, start: u32, length: u32) -> bool {
         let Pending { register, value } = self.cpu.pending;
-        if self.cpu.in_slot {
-            self.cpu.in_slot = false;
-            let next = self.cpu.slot_next;
-            self.run_plain(start, 0, 1, Some(Jump { next, taken: true }));
+        let slot = self.take_slot();
+        if slot.is_some() {
+            self.run_plain(start, 0, 1, slot);
             return false;
         }
         if self.is_plain || touches(self.opcode_at(start), register) {

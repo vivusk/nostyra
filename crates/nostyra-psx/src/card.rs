@@ -50,11 +50,13 @@ impl Card {
             buffer: [0; SECTOR],
         };
         card.format();
+        card.flags = NEW;
         card
     }
 
     /// Writes an empty directory.
     pub fn format(&mut self) {
+        self.flags &= !NEW;
         for (n, frame) in self.data[..0x2000]
             .as_chunks_mut::<SECTOR>()
             .0
@@ -90,7 +92,9 @@ impl Card {
         &self.data[at..at + SECTOR]
     }
 
+    /// For writing. That makes the card one that the console knows.
     pub fn sector_mut(&mut self, n: u32) -> &mut [u8] {
+        self.flags &= !NEW;
         let at = (n & (SECTORS - 1)) as usize * SECTOR;
         &mut self.data[at..at + SECTOR]
     }

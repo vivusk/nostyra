@@ -147,6 +147,10 @@ fn files() -> MemoryFiles {
         files.insert(format!("discs/{number}"), image(number));
         files.insert(format!("discs/{number}.cue"), sheet.into_bytes());
     }
+    // The first one once more, with nothing but its data track.
+    let sheet = "FILE \"0\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n";
+    files.insert("discs/alone.cue", sheet.as_bytes().to_vec());
+    files.insert("discs/bare.bin", image(0));
     files.insert("discs/all.m3u", b"0.cue\n1.cue\n".to_vec());
     files
 }

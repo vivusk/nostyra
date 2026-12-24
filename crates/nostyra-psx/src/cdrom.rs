@@ -258,7 +258,7 @@ impl Cdrom {
     }
 
     pub fn has_data(&self) -> bool {
-        self.wants_data && self.loaded != NO_SECTOR
+        self.wants_data && self.loaded != NO_SECTOR && self.loaded_at < self.data_length()
     }
 
     fn data_length(&self) -> u32 {
@@ -283,9 +283,14 @@ impl Cdrom {
         self.is_fresh = false;
     }
 
-    /// The times of what is under way, to bring damaged ones back into reach.
-    pub fn times(&mut self) -> [&mut u64; 3] {
-        [&mut self.command_due, &mut self.second_due, &mut self.due]
+    /// The time of the next sector, to bring a damaged one back into reach.
+    pub fn times(&mut self) -> [&mut u64; 1] {
+        [&mut self.due]
+    }
+
+    /// The same for the answers that are under way.
+    pub fn answer_times(&mut self) -> [&mut u64; 2] {
+        [&mut self.command_due, &mut self.second_due]
     }
 
     /// Brings values of a damaged state back into reach.
@@ -372,7 +377,7 @@ impl Console {
                 let had = std::mem::replace(&mut drive.wants_data, value & 0x80 != 0);
                 if !drive.wants_data {
                     drive.drop_data();
-                } else if drive.loaded == NO_SECTOR && (!had || drive.is_fresh) {
+                } else if drive.loaded == NO_SECTOR && !had || !drive.has_data() && drive.is_fresh {
                     drive.loaded = drive.announced;
                     drive.loaded_at = 0;
                     drive.loaded_whole = drive.has_whole_sectors;
@@ -416,7 +421,7 @@ impl Console {
     pub(crate) fn next_data_byte(&mut self) -> u8 {
         let drive = &mut self.cdrom;
         let frame = drive.loaded;
-        if !drive.has_data() && drive.loaded_at == 0 {
+        if !drive.wants_data || drive.loaded == NO_SECTOR {
             return 0;
         }
         let length = drive.data_length();

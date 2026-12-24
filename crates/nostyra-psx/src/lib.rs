@@ -13,6 +13,8 @@ mod bios_files;
 mod bios_heap;
 mod bios_kernel;
 mod bios_ports;
+mod bios_programs;
+mod bios_sort;
 #[cfg(test)]
 mod bios_tests;
 mod bios_text;
@@ -24,6 +26,10 @@ mod cdrom_tests;
 mod code;
 pub mod console;
 mod cpu;
+#[cfg(test)]
+mod cpu_tests;
+#[cfg(test)]
+mod device_tests;
 mod disc;
 mod dma;
 mod gpu;

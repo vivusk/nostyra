@@ -37,7 +37,7 @@ pub struct Code {
 #[inline(always)]
 pub fn code_index(pc: u32) -> Option<usize> {
     let physical = pc & 0x1FFF_FFFF;
-    if pc & 0x5F80_0003 == 0 {
+    if pc & 0x5F80_0003 == 0 && pc >> 29 != 1 {
         Some((physical as usize & (RAM - 1)) >> 2)
     } else if matches!(pc >> 29, 0 | 4 | 5) && physical >> 19 == 0x1FC0_0000 >> 19 && pc & 3 == 0 {
         Some(RAM_OPS + ((physical as usize & (ROM - 1)) >> 2))
@@ -127,14 +127,15 @@ impl Console {
     #[inline(never)]
     pub(crate) fn decode_block(&mut self, start: u32, at: usize) -> u32 {
         let region_end = if at < RAM_OPS { RAM_OPS } else { OPS };
-        let has_bios = self.has_built_in_bios(start);
         let mut before = self.opcode_at(start.wrapping_sub(4));
         let mut opcode = self.opcode_at(start);
         let mut length = 0;
         let mut in_slot = false;
         loop {
             let behind = self.opcode_at(start.wrapping_add(4 * length as u32 + 4));
-            self.code.ops[at + length] = decode(opcode, before, behind, has_bios);
+            let is_last = at + length + 1 == region_end;
+            let has_bios = self.has_built_in_bios(at + length);
+            self.code.ops[at + length] = decode(opcode, before, behind, has_bios, is_last);
             length += 1;
             let jumps = is_jump(opcode);
             if in_slot

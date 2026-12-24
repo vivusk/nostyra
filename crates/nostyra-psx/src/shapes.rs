@@ -159,7 +159,7 @@ impl Canvas<'_> {
     /// around.
     pub fn rectangle(
         &mut self,
-        corner: Corner,
+        mut corner: Corner,
         size: [i32; 2],
         flips: [bool; 2],
         paint: &Paint,
@@ -170,6 +170,10 @@ impl Canvas<'_> {
         let end = (corner.y + size[1]).min(self.lines[1] + 1);
         if left >= right || first >= end {
             return 0;
+        }
+        if flips[0] {
+            // The hardware takes texels in pairs, and starts with the odd one.
+            corner.place[0] |= 1;
         }
         let way = flips.map(|flips| if flips { -1 } else { 1 });
         let base = corner

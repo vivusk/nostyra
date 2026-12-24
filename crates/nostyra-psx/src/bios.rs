@@ -67,6 +67,7 @@ pub mod place {
     pub const AUTO_CLEARS: u32 = VARIABLES + 0x34;
     pub const TOKEN: u32 = VARIABLES + 0x64;
     pub const DEFAULT_EXIT: u32 = VARIABLES + 0x70;
+    pub const KERNEL_NAME: u32 = VARIABLES + 0x380;
     /// Elements of the handler chains.
     pub const ELEMENTS: u32 = VARIABLES + 0xA0;
     pub const TOKEN_BUFFER: u32 = VARIABLES + 0x200;
@@ -128,6 +129,7 @@ pub mod stub {
     pub const PORT_CHECK: u32 = 0x30B;
     pub const PORT_HANDLER: u32 = 0x30C;
     pub const PORT_NEXT: u32 = 0x30D;
+    pub const AFTER_COMPARE: u32 = 0x30E;
     /// Functions that programs find by their distance from ChangeClearPad.
     pub const SET_PAD_OUTPUT: u32 = 0x320;
     pub const ENABLE_PADS: u32 = 0x321;
@@ -137,6 +139,9 @@ pub mod stub {
     pub const TIMER_DONE: u32 = 0x318;
     pub const LAST: u32 = 0x3FF;
 }
+
+/// What it takes to print a character.
+pub const PRINT_TIME: u64 = 100;
 
 /// The opcode of a call into the BIOS.
 const TRAP: u32 = 0x3F << 26;
@@ -266,6 +271,7 @@ impl Console {
             self.poke32(pad + offset, TRAP | number);
         }
         self.install_devices();
+        self.poke_bytes(place::KERNEL_NAME, b"Nostyra built-in BIOS\0");
 
         self.poke32(place::RAM_MEGABYTES, 2);
         self.poke32(place::RAM_MEGABYTES + 8, 0xFF);
@@ -395,9 +401,18 @@ impl Console {
                 self.give(0);
             }
             0x4A => {
-                for i in 0..self.arg(1).min(0x10_0000) {
-                    let word = self.peek32(self.arg(0).wrapping_add(4 * i));
+                let (start, source, count) = (self.clock, self.arg(0), self.arg(1));
+                for i in 0..count {
+                    if self.clock - start > 0x8000 {
+                        // The rest after a look at the interrupts.
+                        self.cpu.r[reg::A0] = source.wrapping_add(4 * i);
+                        self.cpu.r[reg::A0 + 1] = count - i;
+                        self.cpu.pc = pc;
+                        return;
+                    }
+                    let word = self.peek32(source.wrapping_add(4 * i));
                     self.poke_io(0x1F80_1810, word);
+                    self.clock += 10;
                 }
                 self.give(0);
             }
@@ -407,11 +422,12 @@ impl Console {
                     self.poke_io(0x1F80_1810, word);
                 }
                 let source = self.arg(4);
-                for i in 0..(width * height).div_ceil(2).min(0x4_0000) {
+                let count = (width * height).div_ceil(2).min(0x4_0000);
+                for i in 0..count {
                     let word = self.peek32(source.wrapping_add(4 * i));
                     self.poke_io(0x1F80_1810, word);
                 }
-                self.clock += u64::from(width * height);
+                self.clock += u64::from(count) * 2;
                 self.give(0);
             }
             0x4B => {
@@ -456,15 +472,35 @@ impl Console {
                 let value = match self.arg(0) {
                     0 => 0x1995_1204,
                     1 => 3,
+                    2 => place::KERNEL_NAME,
                     5 => self.peek32(place::RAM_MEGABYTES) << 10,
+                    7 => 0x400,
+                    9 => 0x200,
+                    12..=14 => 1,
                     _ => 0,
                 };
                 self.give(value);
             }
             0x4F | 0x50 | 0x52 | 0x53 | 0x9A | 0x9B => self.halt(pc),
             0xB5.. => self.cpu.pc = 0,
-            0x0A..=0x32 => self.text_function(number),
-            _ => self.give(0),
+            0x31 => {
+                let array = [self.arg(0), self.arg(1), self.arg(2)];
+                self.sort(array, self.arg(3));
+            }
+            0x35 | 0x36 => self.search(number == 0x36),
+            0x0A..=0x30 | 0x32 => self.text_function(number),
+            // They do nothing, or nothing that a program could tell.
+            0x54..=0x5B
+            | 0x70..=0x93
+            | 0x96..=0x99
+            | 0xA2
+            | 0xA3
+            | 0xA7..=0xAA
+            | 0xAE
+            | 0xB0
+            | 0xB1
+            | 0xB3 => self.give(0),
+            _ => self.miss('A', number),
         }
     }
 
@@ -499,16 +535,22 @@ impl Console {
                 }
                 while let byte @ 1.. = self.peek8(text) {
                     self.print_byte(byte);
+                    self.clock += PRINT_TIME;
                     text = text.wrapping_add(1);
                 }
             }
             // There is no font; its place is empty.
-            0x51 => self.give(0xBFC6_6000),
+            0x51 => {
+                self.miss('B', number);
+                self.give(0xBFC6_6000);
+            }
             0x56 => self.give(place::C_TABLE),
             0x57 => self.give(place::B_TABLE),
             0x1A..=0x1F | 0x21..=0x23 | 0x2A | 0x2B | 0x52 | 0x5A => self.halt(pc),
             0x11 | 0x24..=0x29 | 0x2C..=0x31 | 0x5E.. => self.cpu.pc = 0,
-            _ => self.give(0),
+            // Nobody types.
+            0x3C | 0x3E => self.give(0),
+            _ => self.miss('B', number),
         }
     }
 
@@ -539,8 +581,16 @@ impl Console {
             0x1A => self.poke32(place::CARD_FIND_MODE, self.arg(0)),
             0x1D => self.give(self.peek32(place::CARD_FIND_MODE)),
             0x1E.. => self.cpu.pc = 0,
-            _ => self.give(0),
+            _ => self.miss('C', number),
         }
+    }
+
+    /// A function that is not there. Whoever looks at what programs print will see it.
+    fn miss(&mut self, table: char, number: u32) {
+        if let Some(printed) = &mut self.printed {
+            printed.extend(format!("\nmissing call: {table}({number:02X})\n").bytes());
+        }
+        self.give(0);
     }
 
     /// The program is over, or lost: nothing but interrupts from here on.
@@ -607,6 +657,15 @@ impl Console {
 
     pub(crate) fn peek32(&self, address: u32) -> u32 {
         self.peek::<Word>(address)
+    }
+
+    /// A field of a block whose address may be anything.
+    pub(crate) fn peek_in(&self, block: u32, offset: u32) -> u32 {
+        self.peek32(block.wrapping_add(offset))
+    }
+
+    pub(crate) fn poke_in(&mut self, block: u32, offset: u32, value: u32) {
+        self.poke32(block.wrapping_add(offset), value);
     }
 
     pub(crate) fn peek16(&self, address: u32) -> u16 {
