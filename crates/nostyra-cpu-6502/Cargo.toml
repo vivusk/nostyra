@@ -1,0 +1,11 @@
+[package]
+name = "nostyra-cpu-6502"
+description = "A fast interpreter for the 6502 family (NMOS), for any machine built around one."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true

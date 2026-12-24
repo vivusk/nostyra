@@ -4238,6 +4238,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "nostyra-cpu-6502"
+version = "0.7.1"
+
+[[package]]
 name = "nostyra-launcher"
 version = "0.7.1"
 dependencies = [

@@ -34,6 +34,8 @@ members = [
     "crates/nostyra-core-kit",
     # Our own SNES libretro core (cdylib), loaded like any other core.
     "crates/nostyra-snes",
+    # The 6502 for our cores of machines built around one.
+    "crates/nostyra-cpu-6502",
 ]
 
 [workspace.package]
@@ -63,6 +65,7 @@ rom-patch = { path = "crates/rom-patch" }
 config-layers = { path = "crates/config-layers", default-features = false }
 system-catalog = { path = "crates/system-catalog" }
 nostyra-core-kit = { path = "crates/nostyra-core-kit" }
+nostyra-cpu-6502 = { path = "crates/nostyra-cpu-6502" }
 rewind-ring = { path = "crates/rewind-ring" }
 disc-image = { path = "crates/disc-image" }
 content-file-source = { path = "crates/content-file-source" }
