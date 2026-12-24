@@ -52,12 +52,12 @@ impl Console {
             0x60..=0x9E => {
                 self.run_timers(clock);
                 self.sound.write(register, value, clock);
-                self.attention();
+                self.timers_changed();
             }
             0xA0..=0xA6 => {
                 self.run_timers(clock);
                 self.sound.feed(register, &value.to_le_bytes());
-                self.attention();
+                self.timers_changed();
             }
             0xB0..=0xDE => self.write_dma(register, value, clock),
             0x100..=0x10E => {
@@ -106,7 +106,7 @@ impl Console {
         if matches!(register, 0xA0 | 0xA4) {
             self.run_timers(clock);
             self.sound.feed(register, &value.to_le_bytes());
-            self.attention();
+            self.timers_changed();
             return;
         }
         // Reload and start of a timer arrive together, addresses of a DMA before its start.
@@ -122,12 +122,12 @@ impl Console {
             0x60..=0x9E => {
                 self.run_timers(clock);
                 self.sound.write_byte(register, value, clock);
-                self.attention();
+                self.timers_changed();
             }
             0xA0..=0xA6 => {
                 self.run_timers(clock);
                 self.sound.feed(register, &[value]);
-                self.attention();
+                self.timers_changed();
             }
             0x202 => self.write_io(even, u16::from(value) << half, clock),
             0x300 if half == 0 => self.post_flag |= value & 1,

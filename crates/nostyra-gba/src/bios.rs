@@ -59,6 +59,7 @@ impl Console {
         self.enter(0x0800_0000);
         self.choose_fetch();
         self.show_gpio();
+        self.schedule_video();
         self.reschedule();
     }
 

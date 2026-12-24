@@ -139,6 +139,9 @@ impl Console {
                 timer.run_to(clock)
             };
             carried = overflows;
+            if overflows > 0 {
+                self.timers_due = 0;
+            }
             if overflows > 0 && self.timers.all[index].interrupts() {
                 self.request(IRQ_TIMER << index, clock);
             }
@@ -173,12 +176,12 @@ impl Console {
         } else if timer.shift() != old_shift {
             timer.since = clock;
         }
-        self.attention();
+        self.timers_changed();
     }
 
     pub(crate) fn write_timer_reload(&mut self, index: usize, value: u16, clock: u64) {
         self.run_timers(clock + WRITE);
         self.timers.all[index].reload = value;
-        self.attention();
+        self.timers_changed();
     }
 }

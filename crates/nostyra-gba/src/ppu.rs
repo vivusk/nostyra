@@ -339,7 +339,6 @@ impl Console {
 
     /// Interrupts, DMA and the end of the frame, in order, up to the present.
     pub(crate) fn run_video_events(&mut self, clock: u64) {
-        self.schedule_video();
         while self.ppu.next_event <= clock {
             let at = self.ppu.next_event;
             self.ppu.handled = at;

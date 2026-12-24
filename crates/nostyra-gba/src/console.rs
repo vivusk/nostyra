@@ -77,6 +77,8 @@ pub struct Console {
     pub(crate) key_control: u16,
     pub(crate) post_flag: u8,
     pub(crate) timers: Timers,
+    /// When the timers next have to be looked at. Zero: not worked out yet.
+    pub(crate) timers_due: u64,
     pub(crate) dma: Dma,
     pub(crate) ppu: Ppu,
     pub(crate) sound: Sound,
@@ -109,6 +111,7 @@ impl Console {
             key_control: 0,
             post_flag: 0,
             timers: Timers::default(),
+            timers_due: 0,
             dma: Dma::default(),
             ppu: Ppu::new(),
             sound: Sound::new(),
@@ -131,6 +134,7 @@ impl Console {
         (self.wait_control, self.halted, self.key_control) = (0, false, 0);
         self.irq = Interrupts::default();
         self.timers = Timers::default();
+        self.timers_due = 0;
         self.dma = Dma::default();
         self.ppu.reset();
         self.sound.reset();
@@ -179,8 +183,13 @@ impl Console {
     /// Everything that happens by itself up to the present.
     fn run_events(&mut self) {
         let clock = self.time.clock;
-        self.run_timers(clock);
-        self.run_video_events(clock);
+        if clock >= self.timers_due {
+            self.run_timers(clock);
+            self.timers_due = 0;
+        }
+        if clock >= self.ppu.next_event() {
+            self.run_video_events(clock);
+        }
         if self.serial.is_done(clock) {
             self.request(IRQ_SERIAL, clock);
         }
@@ -191,18 +200,22 @@ impl Console {
     }
 
     pub(crate) fn reschedule(&mut self) {
+        let clock = self.time.clock;
+        if self.timers_due == 0 {
+            self.timers_due = self.timers.next_event(&self.sound, &self.dma);
+        }
         let mut next = self
             .ppu
             .next_event()
-            .min(self.timers.next_event(&self.sound, &self.dma))
+            .min(self.timers_due)
             .min(self.serial.done_at)
-            .min(self.dma.next_start());
+            .min(self.dma.next_start(clock));
         let wanted = self.halted || self.irq.master && !self.cpu.irq_off;
         if self.irq.has_request && wanted {
             next = next.min(self.irq.seen_at);
         }
         // What is due already is not waited for again.
-        self.next_event = next.max(self.time.clock + 1);
+        self.next_event = next.max(clock + 1);
     }
 
     /// Stops the processor after this instruction: something changed that events or the
@@ -210,6 +223,12 @@ impl Console {
     #[inline(always)]
     pub(crate) fn attention(&mut self) {
         self.next_event = 0;
+    }
+
+    /// The timers, or what waits for their overflows, changed.
+    pub(crate) fn timers_changed(&mut self) {
+        self.timers_due = 0;
+        self.attention();
     }
 
     pub(crate) fn request(&mut self, interrupt: u16, clock: u64) {

@@ -95,6 +95,7 @@ impl Console {
         self.set_wait_states();
         self.enter(pc);
         self.choose_fetch();
-        self.next_event = 0;
+        self.schedule_video();
+        self.timers_changed();
     }
 }

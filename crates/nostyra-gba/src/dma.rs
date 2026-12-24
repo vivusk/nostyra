@@ -97,9 +97,10 @@ impl Dma {
         self.channels.iter().any(|channel| channel.start <= clock)
     }
 
-    pub fn next_start(&self) -> u64 {
+    /// The next start after the present; what is due already is seen by `is_due`.
+    pub fn next_start(&self, clock: u64) -> u64 {
         let starts = self.channels.iter().map(|channel| channel.start);
-        starts.min().unwrap_or(NEVER)
+        starts.filter(|&start| start > clock).min().unwrap_or(NEVER)
     }
 
     /// Which of the two sound buffers a channel waits to fill.
@@ -125,6 +126,18 @@ impl Dma {
                 channel.start = channel.start.min(clock + START_DELAY);
             }
         }
+    }
+}
+
+/// How many units an address stays within its 128 KiB.
+fn units_to_border(address: u32, step: u32, size: u32) -> u32 {
+    let inside = address & 0x1_FFFF;
+    if step == size {
+        (0x2_0000 - inside) / size
+    } else if step == 0 {
+        u32::MAX
+    } else {
+        inside / size + 1
     }
 }
 
@@ -167,7 +180,8 @@ impl Console {
                         self.dma.channels[index].begin(clock);
                     }
                 }
-                self.attention();
+                self.schedule_video();
+                self.timers_changed();
             }
         }
     }
@@ -215,7 +229,8 @@ impl Console {
     pub(crate) fn start_sound_dma(&mut self, fifo: usize, clock: u64) {
         let address = 0x0400_00A0 + 4 * fifo as u32;
         for channel in &mut self.dma.channels[1..3] {
-            if channel.waits_for(Trigger::Special) && channel.target & !3 == address {
+            let feeds = channel.waits_for(Trigger::Special) && channel.target & !3 == address;
+            if feeds && channel.start == NEVER {
                 channel.begin(clock);
                 channel.left = 4;
             }
@@ -259,13 +274,26 @@ impl Console {
             if index == 3 && channel.to >> 24 == 0xD {
                 self.backup.expect_bits(channel.left);
             }
+        } else if source.cartridge && channel.from & 0x1_FFFF == 0 {
+            // The cartridge's address counter has 16 bits.
+            let extra = if words {
+                source.long - source.next_long
+            } else {
+                source.short - source.next_short
+            };
+            self.time.clock += u64::from(extra);
         }
         let channel = &mut self.dma.channels[index];
         channel.fresh = false;
         let end = self.next_event.max(self.time.clock + 1);
         let fitting = (end - self.time.clock).div_ceil(next);
-        let count = u64::from(channel.left).min(fitting) as u32;
         let (from, to) = (channel.from, channel.to);
+        // Other memory has other times, so blocks end at borders.
+        let left = channel.left;
+        let count = u64::from(left).min(fitting) as u32;
+        let count = count
+            .min(units_to_border(from, from_step, size))
+            .min(units_to_border(to, to_step, size));
         channel.left -= count;
         channel.from = from.wrapping_add(from_step.wrapping_mul(count));
         channel.to = to.wrapping_add(to_step.wrapping_mul(count));
@@ -341,10 +369,10 @@ impl Console {
             }
         } else {
             channel.control &= !ON;
+            self.timers_changed();
         }
         if control & INTERRUPTS != 0 {
             self.request(IRQ_DMA << index, clock);
         }
-        self.attention();
     }
 }
