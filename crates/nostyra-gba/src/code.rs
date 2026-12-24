@@ -90,7 +90,7 @@ const PAGE_BITS: u32 = 10;
 /// Decoded pages are thrown away when there are more than this many places (64 MiB).
 const MOST: usize = 4 << 20;
 /// Code of this many bytes shares one mark in `marks`.
-pub const MARK_BITS: u32 = 7;
+pub const MARK_BITS: u32 = 4;
 
 /// How opcodes arrive from the memory that the program runs in.
 #[derive(Clone, Copy, Debug, Default)]

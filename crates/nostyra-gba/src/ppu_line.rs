@@ -4,6 +4,8 @@
 //! on), two marks for the colour effects, and its rank, which grows with the priority. A
 //! transparent pixel is 0. Laying one layer over another is then one maximum per pixel.
 
+use std::array;
+
 use crate::console::{Console, HEIGHT, WIDTH};
 use crate::memory::{OAM, PALETTE, ROM, VRAM};
 use crate::ppu::{Affine, Registers, FORCED_BLANK, SPRITES_ON};
@@ -322,14 +324,10 @@ fn choose(old: u32, new: u32, condition: u16) -> u32 {
     old & !mask | new & mask
 }
 
-/// The colours of a row.
+/// The colours of a group of pixels.
 #[inline(always)]
-fn look_up(row: &Row, colors: &[u32; 512]) -> [u32; WIDTH] {
-    let mut result = [0; WIDTH];
-    for (result, &pixel) in result.iter_mut().zip(row) {
-        *result = colors[usize::from(pixel & 0x1FF)];
-    }
-    result
+fn look_up(pixels: &[u16; GROUP], colors: &[u32; 512]) -> [u32; GROUP] {
+    pixels.map(|pixel| colors[usize::from(pixel & 0x1FF)])
 }
 
 impl Console {
@@ -380,11 +378,11 @@ impl Console {
             };
             let special = stack_layers(r, parts, vram, oam, line, drawn);
             if let Some(special) = special {
-                finish_special(drawn, &special, &ppu.spread, out);
+                finish_special(drawn, &special, &ppu.colors.spread, out);
                 return;
             }
         }
-        finish(drawn, &ppu.spread, out);
+        finish(drawn, &ppu.colors, out);
     }
 }
 
@@ -574,34 +572,69 @@ fn weights(strength: [u16; 2]) -> [u32; 2] {
     [strength[0] & 31, strength[0] >> 8].map(|weight| u32::from(weight.min(16)))
 }
 
+/// The palette twice: to calculate with (see [`spread`]), and as it goes into the picture.
+pub struct Colors {
+    spread: [u32; 512],
+    plain: [u32; 512],
+}
+
+impl Colors {
+    pub const fn new() -> Self {
+        Self {
+            spread: [0; 512],
+            plain: [0; 512],
+        }
+    }
+
+    pub fn set(&mut self, index: usize, color: u16) {
+        self.spread[index] = spread(color);
+        self.plain[index] = to_xrgb(spread(color));
+    }
+}
+
+/// Pixels that are finished together.
+const GROUP: usize = 16;
+
 /// From layers to colours.
 #[inline(never)]
-fn finish(drawn: &Drawn, colors: &[u32; 512], out: &mut [u32; WIDTH]) {
-    let color = |pixel: u16| colors[usize::from(pixel & 0x1FF)];
-    let stack = &drawn.stack;
+fn finish(drawn: &Drawn, colors: &Colors, out: &mut [u32; WIDTH]) {
+    let [top, second] =
+        [&drawn.stack.top, &drawn.stack.second].map(|row| row.as_chunks::<GROUP>().0);
     let light = u32::from(drawn.strength[1].min(16));
     let brighter = drawn.key.blend >> 6 & 3 == 2;
-    match drawn.finish {
-        Finish::Mix => {
-            let weights = weights(drawn.strength);
-            let [top, second] = [&stack.top, &stack.second].map(|row| look_up(row, colors));
-            for x in 0..WIDTH {
-                let both = stack.top[x] >> 9 & stack.second[x] >> 10 & 1;
-                let mixed = blend(top[x], second[x], weights);
-                out[x] = to_xrgb(choose(top[x], mixed, both));
+    let weights = weights(drawn.strength);
+    let out = out.as_chunks_mut::<GROUP>().0;
+    for ((out, top), second) in out.iter_mut().zip(top).zip(second) {
+        // Which pixels are more than a colour of the palette: often none.
+        let mut effects = [0; GROUP];
+        match drawn.finish {
+            Finish::Mix => {
+                for ((effect, top), second) in effects.iter_mut().zip(top).zip(second) {
+                    *effect = top >> 9 & second >> 10 & 1;
+                }
             }
+            Finish::Light if light != 0 => {
+                for (effect, top) in effects.iter_mut().zip(top) {
+                    *effect = top >> 9 & 1;
+                }
+            }
+            _ => {}
         }
-        Finish::Light if light != 0 => {
-            let top = look_up(&stack.top, colors);
-            for ((out, &color), &pixel) in out.iter_mut().zip(&top).zip(&stack.top) {
-                let lit = change_light(color, light, brighter);
-                *out = to_xrgb(choose(color, lit, pixel >> 9 & 1));
+        if effects.iter().fold(0, |any, effect| any | effect) == 0 {
+            for (out, &pixel) in out.iter_mut().zip(top) {
+                *out = colors.plain[usize::from(pixel & 0x1FF)];
             }
+            continue;
         }
-        _ => {
-            for (out, &pixel) in out.iter_mut().zip(&stack.top) {
-                *out = to_xrgb(color(pixel));
-            }
+        let own = look_up(top, &colors.spread);
+        let changed = if drawn.finish == Finish::Mix {
+            let below = look_up(second, &colors.spread);
+            array::from_fn(|x| blend(own[x], below[x], weights))
+        } else {
+            own.map(|color| change_light(color, light, brighter))
+        };
+        for x in 0..GROUP {
+            out[x] = to_xrgb(choose(own[x], changed[x], effects[x]));
         }
     }
 }

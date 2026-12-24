@@ -8,7 +8,7 @@ use nostyra_core_kit::state_fields;
 use crate::console::{Console, HEIGHT, IRQ_HBLANK, IRQ_VBLANK, IRQ_VCOUNT, WIDTH};
 use crate::dma::Trigger;
 use crate::memory::{OAM, PALETTE, ROM, VRAM};
-use crate::ppu_line::{spread, Changes, Drawn, KeptRow, BANKS, BLOCK_BITS};
+use crate::ppu_line::{Changes, Colors, Drawn, KeptRow, BANKS, BLOCK_BITS};
 use crate::ppu_sprites::Sprites;
 
 pub const LINE: u64 = 1232;
@@ -95,7 +95,7 @@ pub struct Ppu {
     pub drawing: bool,
     pub pixels: Box<[u32]>,
     /// The palette in the form of `ppu_line`: backgrounds, then sprites.
-    pub spread: Box<[u32; 512]>,
+    pub colors: Box<Colors>,
     pub sprites: Sprites,
     /// What the lines in `pixels` were made from: they stay if that is still the same.
     pub lines: Box<[Drawn; HEIGHT]>,
@@ -117,7 +117,7 @@ impl Ppu {
             next_event: 0,
             drawing: true,
             pixels: vec![0xFF_FFFF; WIDTH * HEIGHT].into_boxed_slice(),
-            spread: Box::new([0; 512]),
+            colors: Box::new(Colors::new()),
             sprites: Sprites::new(),
             lines: Box::new([Drawn::new(); HEIGHT]),
             rows: vec![[KeptRow::EMPTY; 4]; HEIGHT].into_boxed_slice(),
@@ -463,7 +463,7 @@ impl Console {
                     .mark(banks + first / 16, banks + (last - 1) / 16);
                 for index in first..last {
                     let [low, high] = [0, 1].map(|i| self.memory[PALETTE + 2 * index + i]);
-                    self.ppu.spread[index] = spread(u16::from_le_bytes([low, high]));
+                    self.ppu.colors.set(index, u16::from_le_bytes([low, high]));
                 }
             }
             _ => {
