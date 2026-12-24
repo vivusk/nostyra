@@ -8,7 +8,7 @@ use nostyra_cpu_6502::Cpu;
 
 use crate::apu::Apu;
 use crate::banks::{Banks, Sizes};
-use crate::boards::{board, Board, Timer};
+use crate::boards::{board, chr_ram_size, ram_sizes, Board, Timer};
 use crate::cartridge::{Cartridge, Region};
 use crate::clock::Clocks;
 use crate::controllers::Controllers;
@@ -41,6 +41,8 @@ pub struct Bus {
     pub(crate) clocks: Clocks,
     pub(crate) timer: Timer,
     pub(crate) has_conflicts: bool,
+    pub(crate) wants_ppu: bool,
+    pub(crate) battery_size: usize,
     /// CPU clock (or, for boards that count rises, nothing) up to which the board counted.
     pub(crate) board_clock: i32,
     /// The processor's deadline, and its clock when it stopped there.
@@ -73,16 +75,17 @@ impl Console {
         let board = board(cart)?;
         let (battery, work) = ram_sizes(cart);
         let map = MemoryMap::new(cart.prg, battery, work);
+        let chr_ram = chr_ram_size(cart);
         let banks = Banks::new(Sizes {
             prg_ram: map.ram_pages(),
             prg_rom: map.rom_pages(),
             chr_rom: cart.chr.len().div_ceil(PAGE) as u32,
-            chr_ram: cart.chr_ram.div_ceil(PAGE) as u32,
+            chr_ram: chr_ram.div_ceil(PAGE) as u32,
             mirroring: cart.mirroring,
         });
         let ntsc = cart.region == Region::Ntsc;
-        let mut ppu = Ppu::new(cart.chr, cart.chr_ram, !ntsc, ntsc);
-        ppu.rises.watched = board.timer() == Timer::Rises;
+        let mut ppu = Ppu::new(cart.chr, chr_ram, !ntsc, ntsc);
+        ppu.rises.watched = board.timer();
         let mut console = Self {
             cpu: Cpu::default(),
             bus: Bus {
@@ -90,10 +93,12 @@ impl Console {
                 apu: Apu::new(cpu_hz(cart.region), cart.region == Region::Pal),
                 timer: board.timer(),
                 has_conflicts: board.has_conflicts(),
+                wants_ppu: board.wants_ppu(),
+                battery_size: 0,
                 board,
                 banks,
                 map,
-                expansion: Expansion::default(),
+                expansion: Expansion::new(cart),
                 controllers: Controllers::default(),
                 region: cart.region,
                 clocks: match cart.region {
@@ -112,6 +117,7 @@ impl Console {
                 idle: IdleLoop::default(),
             },
         };
+        console.bus.battery_size = console.bus.battery_ram().len();
         console.bus.show_banks();
         console.cpu.zero = 1;
         // The console starts where the PPU begins its first picture.
@@ -181,7 +187,9 @@ impl Console {
     }
 
     pub fn set_muted(&mut self, muted: bool) {
-        self.bus.apu.set_muted(muted);
+        if self.bus.apu.set_muted(muted) {
+            self.bus.expansion.restart();
+        }
     }
 
     pub fn audio(&mut self) -> &mut Vec<i16> {
@@ -197,7 +205,7 @@ impl Console {
     }
 
     pub fn battery_ram(&mut self) -> &mut [u8] {
-        self.bus.map.battery_ram()
+        self.bus.battery_ram()
     }
 
     /// See [`Controllers::hold`].
@@ -206,17 +214,15 @@ impl Console {
     }
 }
 
-/// Cartridge RAM with and without battery.
-fn ram_sizes(cart: &Cartridge<'_>) -> (usize, usize) {
-    const USUAL: usize = 0x2000;
-    match cart.ram {
-        Some(sizes) => sizes,
-        None if cart.battery => (USUAL, 0),
-        None => (0, USUAL),
-    }
-}
-
 impl Bus {
+    /// What the battery keeps.
+    pub(crate) fn battery_ram(&mut self) -> &mut [u8] {
+        match self.board.chip_ram() {
+            Some(ram) => ram,
+            None => self.map.battery_ram(),
+        }
+    }
+
     /// Whether anything pulls the IRQ line. Only as new as the last `sync_events`.
     #[inline(always)]
     pub(crate) fn irq(&self) -> bool {
@@ -252,7 +258,7 @@ impl Bus {
                     self.board_clock = clock;
                 }
             }
-            Timer::Rises => {
+            Timer::Rises | Timer::Lines => {
                 let dot = self.clocks.dot(clock).min(self.ppu.frame_dots);
                 self.ppu.count_rises(dot);
                 let rises = std::mem::take(&mut self.ppu.rises.count);
@@ -325,7 +331,10 @@ impl Bus {
         }
         next = next.min(self.apu.next_event().saturating_add(2));
         if self.timer != Timer::None && !self.board.irq() {
-            next = next.min(self.board_irq_at().saturating_add(1));
+            next = next.min(
+                self.board_irq_at()
+                    .saturating_add(1 + self.board.irq_delay()),
+            );
         }
         self.next_event = next.min(self.nmi_at.saturating_add(1));
     }
@@ -335,11 +344,25 @@ impl Bus {
             return NEVER;
         };
         match self.timer {
-            Timer::Rises => match self.ppu.time_of_rise(steps) {
+            Timer::Rises | Timer::Lines => match self.ppu.time_of_rise(steps) {
                 Some(dot) => self.clocks.clock(dot),
                 None => NEVER,
             },
             _ => self.board_clock.saturating_add_unsigned(steps),
+        }
+    }
+
+    /// The board may count something else now.
+    pub(crate) fn check_timer(&mut self, clock: i32) {
+        let timer = self.board.timer();
+        if timer != self.timer {
+            self.sync_board(clock);
+            self.ppu
+                .count_rises(self.clocks.dot(clock).min(self.ppu.frame_dots));
+            self.ppu.rises.restart(self.clocks.dot(clock));
+            self.ppu.rises.watched = timer;
+            self.timer = timer;
+            self.board_clock = clock;
         }
     }
 
@@ -356,6 +379,9 @@ impl Bus {
         self.sync_all(self.clock);
         let dots = self.ppu.frame_dots;
         self.ppu.finish_frame();
+        if self.timer == Timer::Lines {
+            self.board.picture_over();
+        }
         let cycles = self.clocks.finish_frame(dots);
         self.clock -= cycles;
         self.board_clock -= cycles;
@@ -364,6 +390,7 @@ impl Bus {
         }
         self.parity ^= cycles & 1;
         self.apu.finish_frame(cycles);
+        self.expansion.finish_frame(cycles);
         self.vblank_seen = false;
         self.idle.dirty = true;
     }

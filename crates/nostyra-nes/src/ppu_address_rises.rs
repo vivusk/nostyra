@@ -1,6 +1,7 @@
 //! Address line 12, which the MMC3 and its relatives watch to count scanlines: it goes up
 //! when the PPU turns from the left half of the pattern memory to the right one.
 
+use crate::boards::Timer;
 use crate::ppu::*;
 
 /// Dots in a line at which the line goes up if only the sprites, or only the background,
@@ -9,20 +10,36 @@ const SPRITES_RISE: i32 = 260;
 const BACKGROUND_RISE: i32 = 324;
 /// The first tile of all.
 const FIRST_RISE: i32 = 4;
+/// By then the MMC5 has seen the PPU read the same address three times: a new line.
+const LINE_SEEN: i32 = 4;
 /// Dots from one sprite's fetches to the next one's.
 const SLOT: i32 = 8;
 const NEVER: u8 = 0xFF;
 
-#[derive(Default)]
 pub struct Rises {
-    /// Whether the board cares.
-    pub watched: bool,
+    /// What the board counts, if it is something here.
+    pub watched: Timer,
     /// Rises before this dot are in `count`, which the console takes away.
     pos: i32,
     pub count: u32,
 }
 
+impl Default for Rises {
+    fn default() -> Self {
+        Self {
+            watched: Timer::None,
+            pos: 0,
+            count: 0,
+        }
+    }
+}
+
 impl Rises {
+    /// Forgets what was counted and starts at a dot.
+    pub fn restart(&mut self, dot: i32) {
+        (self.pos, self.count) = (dot, 0);
+    }
+
     pub fn start_frame(&mut self) {
         self.pos = 0;
     }
@@ -38,7 +55,7 @@ impl Ppu {
     /// Counts the rises before the dot `until`. The picture may lag behind.
     #[inline(always)]
     pub fn count_rises(&mut self, until: i32) {
-        if self.rises.watched {
+        if matches!(self.rises.watched, Timer::Rises | Timer::Lines) {
             self.count_watched_rises(until);
         }
     }
@@ -84,6 +101,12 @@ impl Ppu {
 
     #[inline(always)]
     fn line_rises(&mut self, start: i32) -> LineRises {
+        if self.rises.watched == Timer::Lines {
+            return LineRises {
+                dots: [LINE_SEEN; 4],
+                count: usize::from(start > self.pre_render),
+            };
+        }
         if self.control & TALL_SPRITES != 0 {
             return self.tall_line_rises(start);
         }
@@ -151,7 +174,7 @@ impl Ppu {
     pub(crate) fn address_changed(&mut self, before: u16) {
         const LINE_12: u16 = 0x1000;
         let fetching = self.rendering() && self.pos >= self.pre_render;
-        if self.rises.watched && !fetching && !before & self.v & LINE_12 != 0 {
+        if self.rises.watched == Timer::Rises && !fetching && !before & self.v & LINE_12 != 0 {
             self.rises.count += 1;
         }
     }

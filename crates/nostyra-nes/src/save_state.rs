@@ -53,13 +53,13 @@ impl SavedState for Console {
     }
 
     fn battery_ram_size(&self) -> usize {
-        self.bus.map.battery_size()
+        self.bus.battery_size
     }
 
     fn sync_state(&mut self, codec: &mut StateCodec<'_>, battery_ram: usize) {
         let bus = &mut self.bus;
         codec.bytes(bus.map.work_ram());
-        codec.battery_ram(bus.map.battery_ram(), battery_ram);
+        codec.battery_ram(bus.battery_ram(), battery_ram);
         codec.bytes(bus.map.other_ram());
         codec.bytes(bus.ppu.own_nametables());
         codec.bytes(bus.ppu.chr_ram());
@@ -105,7 +105,11 @@ impl Console {
             bus.nmi_at = bus.nmi_at.clamp(bus.clock - FRAME_CYCLES, bus.clock);
         }
         bus.vblank_seen = false;
+        bus.board.repair();
+        bus.timer = bus.board.timer();
+        bus.ppu.rises.watched = bus.timer;
         bus.apu.repair_state(bus.clock);
+        bus.expansion.repair(bus.clock);
         bus.ppu.repair_state();
         bus.show_banks();
         bus.idle.dirty = true;

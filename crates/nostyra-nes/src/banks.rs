@@ -12,6 +12,9 @@ pub const WRITABLE: u32 = 1 << 31;
 /// It may, but the board has to see it.
 pub const WATCHED: u32 = 1 << 30;
 
+/// Beyond all memory.
+const UNMAPPED_CHR: u32 = 1 << 20;
+
 /// Pages of 1 KiB in PPU memory: four nametables, then two for the MMC5, then CHR.
 pub const EXTRA_RAM_PAGE: u32 = 4;
 pub const FILL_PAGE: u32 = 5;
@@ -77,14 +80,21 @@ impl Banks {
         }
     }
 
+    /// A page of RAM, or the same page read-only.
+    pub fn protected(&self, page: u32, protect: bool) -> u32 {
+        if protect && page != UNMAPPED_PAGE {
+            page & !WRITABLE
+        } else {
+            page
+        }
+    }
+
     pub fn no_ram(&mut self) {
         self.prg[0] = UNMAPPED_PAGE;
     }
 
     pub fn protect_ram(&mut self) {
-        if self.prg[0] != UNMAPPED_PAGE {
-            self.prg[0] &= !WRITABLE;
-        }
+        self.prg[0] = self.protected(self.prg[0], true);
     }
 
     /// Negative banks count from the end.
@@ -144,6 +154,13 @@ impl Banks {
     pub fn chr8(&mut self, bank: u32) {
         for i in 0..8 {
             self.chr1(i, bank * 8 + i as u32);
+        }
+    }
+
+    /// Nothing answers the PPU.
+    pub fn no_chr(&mut self) {
+        for slot in 0..8 {
+            self.set_chr(slot, UNMAPPED_CHR);
         }
     }
 

@@ -123,7 +123,7 @@ impl Ppu {
             sprite_chr: [0; 8],
             nametables: [0; 4],
             source: Source::Plain,
-            latches: [0; 2],
+            latches: [1; 2],
             palette: [0; 32],
             oam: [0; 256],
             oam_address: 0,

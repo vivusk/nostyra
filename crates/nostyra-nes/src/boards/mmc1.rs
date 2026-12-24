@@ -1,38 +1,32 @@
 //! MMC1 (SxROM): a register that is filled bit by bit.
 
-use nostyra_core_kit::{state_fields, StateCodec, StateItem};
+use nostyra_core_kit::state_fields;
 
 use super::Board;
 use crate::banks::Banks;
 use crate::cartridge::Cartridge;
 
 pub struct Mmc1 {
-    registers: Registers,
-    /// Mapper 155: the first version of the chip cannot switch its RAM off.
-    always_ram: bool,
-}
-
-struct Registers {
     /// The bits so far below a 1 that marks how many there are.
     shift: u8,
     control: u8,
     chr: [u8; 2],
     prg: u8,
+    /// Mapper 155: the first version of the chip cannot switch its RAM off.
+    always_ram: bool,
 }
 
-state_fields!(Registers: shift, control, chr, prg);
+state_fields!(Mmc1: shift, control, chr, prg);
 
 const EMPTY: u8 = 0x10;
 
 impl Mmc1 {
     pub fn new(cart: &Cartridge<'_>) -> Self {
         Self {
-            registers: Registers {
-                shift: EMPTY,
-                control: 0x0C,
-                chr: [0; 2],
-                prg: 0,
-            },
+            shift: EMPTY,
+            control: 0x0C,
+            chr: [0; 2],
+            prg: 0,
             always_ram: cart.mapper == 155,
         }
     }
@@ -43,11 +37,11 @@ impl Board for Mmc1 {
         if address < 0x8000 {
             return;
         }
-        let r = &mut self.registers;
         // Of two writes in a row, as read-modify-write instructions make, it takes the first.
         if again {
             return;
         }
+        let r = self;
         if value & 0x80 != 0 {
             r.shift = EMPTY;
             r.control |= 0x0C;
@@ -68,7 +62,7 @@ impl Board for Mmc1 {
     }
 
     fn banks(&self, banks: &mut Banks) {
-        let r = &self.registers;
+        let r = self;
         let [first, second] = r.chr.map(u32::from);
         if r.control & 0x10 != 0 {
             banks.chr4(0, first);
@@ -111,8 +105,7 @@ impl Board for Mmc1 {
         }
     }
 
-    fn sync(&mut self, codec: &mut StateCodec<'_>) {
-        self.registers.sync(codec);
-        self.registers.shift = self.registers.shift & 0x1F | u8::from(self.registers.shift == 0);
+    fn repair(&mut self) {
+        self.shift = self.shift & 0x1F | u8::from(self.shift & 0x1F == 0);
     }
 }

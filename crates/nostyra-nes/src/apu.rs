@@ -389,11 +389,19 @@ impl Apu {
     }
 
     /// Sound on or off. The channels run either way.
-    pub fn set_muted(&mut self, muted: bool) {
-        if self.synth.muted != muted {
+    /// True if that is a change: the sound then starts from silence.
+    pub fn set_muted(&mut self, muted: bool) -> bool {
+        let changes = self.synth.muted != muted;
+        if changes {
             self.synth.muted = muted;
-            self.synth.restart();
+            self.restart_sound();
         }
+        changes
+    }
+
+    fn restart_sound(&mut self) {
+        self.synth.restart();
+        (self.pulse_level, self.other_level) = (0, 0);
     }
 
     /// After loading a state, which may be damaged; the console's clock is `now`.
@@ -421,7 +429,7 @@ impl Apu {
             .step
             .min(if self.frame.five_steps { 4 } else { 5 });
         self.frame.start = self.frame.start.clamp(self.clock - LONGEST, self.clock + 8);
-        self.synth.restart();
+        self.restart_sound();
     }
 }
 

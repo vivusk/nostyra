@@ -1,14 +1,11 @@
-//! MMC3 (TxROM), which counts scanlines by watching the PPU's address lines.
+//! MMC3 (TxROM), which counts scanlines by watching the PPU's address lines, and boards that
+//! add something to it.
 
-use nostyra_core_kit::{state_fields, StateCodec, StateItem};
+use nostyra_core_kit::state_fields;
 
 use super::{Board, Timer};
 use crate::banks::Banks;
 use crate::cartridge::Cartridge;
-
-pub struct Mmc3 {
-    registers: Registers,
-}
 
 /// The scanline counter.
 #[derive(Default)]
@@ -64,64 +61,140 @@ impl Counter {
     }
 }
 
-struct Registers {
+pub struct Mmc3 {
     select: u8,
     banks: [u8; 8],
     horizontal: bool,
     counter: Counter,
+    /// The game's part of a cartridge with several, or whatever else a board adds.
+    outer: u8,
+    mapper: u16,
 }
 
-state_fields!(Registers: select, banks, horizontal, counter);
+state_fields!(Mmc3: select, banks, horizontal, counter, outer);
 
 impl Mmc3 {
-    pub fn new(_cart: &Cartridge<'_>) -> Self {
+    pub fn new(cart: &Cartridge<'_>) -> Self {
         Self {
-            registers: Registers {
-                select: 0,
-                banks: [0, 2, 4, 5, 6, 7, 0, 1],
-                horizontal: false,
-                counter: Counter::default(),
+            select: 0,
+            banks: [0, 2, 4, 5, 6, 7, 0, 1],
+            horizontal: false,
+            counter: Counter::default(),
+            outer: 0,
+            mapper: cart.mapper,
+        }
+    }
+
+    /// The part of the PRG ROM that the game can reach: first bank and how many, less one.
+    fn prg_part(&self) -> (i32, i32) {
+        let outer = i32::from(self.outer);
+        match self.mapper {
+            37 => match outer & 7 {
+                0..=2 => (0, 7),
+                3 => (8, 7),
+                4..=6 => (0x10, 0xF),
+                _ => (0x18, 7),
             },
+            44 if outer & 7 >= 6 => (0x60, 0x1F),
+            44 => ((outer & 7) << 4, 0xF),
+            47 => ((outer & 1) << 4, 0xF),
+            // All six or seven bits; the console wraps them around at the ROM's end.
+            _ => (0, 0xFF),
+        }
+    }
+
+    fn chr_page(&self, bank: u32, banks: &Banks) -> u32 {
+        let outer = u32::from(self.outer);
+        // Some boards have RAM in place of some of the ROM's banks.
+        let ram = match self.mapper {
+            74 => bank & !1 == 8,
+            119 => bank & 0xC0 == 0x40,
+            191 => bank & 0x80 != 0,
+            192 => bank & !3 == 8,
+            194 => bank & !1 == 0,
+            _ => false,
+        };
+        if ram {
+            return banks.chr_ram_page(bank);
+        }
+        banks.chr_page(match self.mapper {
+            37 => bank & 0x7F | (outer & 4) << 5,
+            44 if outer & 7 >= 6 => bank | 0x300,
+            44 => bank & 0x7F | (outer & 7) << 7,
+            47 => bank & 0x7F | (outer & 1) << 7,
+            118 => bank & 0x7F,
+            119 => bank & 0x3F,
+            245 => bank & 7,
+            _ => bank,
+        })
+    }
+
+    fn prg(&self, banks: &mut Banks) {
+        let (first, last) = self.prg_part();
+        let bank = |bank: i32| first | bank & last;
+        let [low, high] = [self.banks[6], self.banks[7]].map(i32::from);
+        let (at_8000, at_c000) = if self.select & 0x40 != 0 {
+            (2, 0)
+        } else {
+            (0, 2)
+        };
+        banks.prg8(at_8000, bank(low));
+        banks.prg8(1, bank(high));
+        if last == 0xFF {
+            banks.prg8(at_c000, -2);
+            banks.prg8(3, -1);
+        } else {
+            banks.prg8(at_c000, bank(-2));
+            banks.prg8(3, bank(-1));
+        }
+        if self.mapper == 245 {
+            // The CHR has only RAM; one of its lines selects a half of the ROM.
+            let half = i32::from(self.banks[0] & 2) << 5;
+            banks.prg8(at_8000, half | low & 0x3F);
+            banks.prg8(1, half | high & 0x3F);
+            banks.prg8(at_c000, half | 0x3E);
+            banks.prg8(3, half | 0x3F);
         }
     }
 }
 
 impl Board for Mmc3 {
     fn write(&mut self, address: u16, value: u8, _again: bool) {
-        let r = &mut self.registers;
         match address & 0xE001 {
-            0x8000 => r.select = value,
-            0x8001 => r.banks[usize::from(r.select & 7)] = value,
-            0xA000 => r.horizontal = value & 1 != 0,
+            0x6000 | 0x6001 if matches!(self.mapper, 37 | 47) => self.outer = value,
+            0x8000 => self.select = value,
+            0x8001 => self.banks[usize::from(self.select & 7)] = value,
+            0xA000 => self.horizontal = value & 1 != 0,
+            0xA001 if self.mapper == 44 => self.outer = value,
             // Write protection for the RAM: no game needs it, some with an MMC6 in the same
             // mapper number would lose their RAM.
             0xA001 => {}
-            0xC000.. => r.counter.write(address, value),
+            0xC000.. => self.counter.write(address, value),
             _ => {}
         }
     }
 
     fn banks(&self, banks: &mut Banks) {
-        let r = &self.registers;
-        let [a, b, c, d, e, f, first, second] = r.banks.map(u32::from);
+        let [a, b, c, d, e, f, ..] = self.banks.map(u32::from);
         // Two big banks and four small ones; which half has which can be swapped.
-        let swap = if r.select & 0x80 != 0 { 4 } else { 0 };
-        for (slot, bank) in [a & !1, a | 1, b & !1, b | 1, c, d, e, f]
-            .into_iter()
-            .enumerate()
-        {
-            banks.chr1(slot ^ swap, bank);
+        let swap = if self.select & 0x80 != 0 { 4 } else { 0 };
+        let small = [a & !1, a | 1, b & !1, b | 1, c, d, e, f];
+        for (slot, bank) in small.into_iter().enumerate() {
+            banks.set_chr(slot ^ swap, self.chr_page(bank, banks));
         }
-        let (at_8000, at_c000) = if r.select & 0x40 != 0 { (2, 0) } else { (0, 2) };
-        banks.prg8(at_8000, first as i32);
-        banks.prg8(1, second as i32);
-        banks.prg8(at_c000, -2);
-        banks.prg8(3, -1);
-        banks.mirror_horizontally(r.horizontal);
-    }
-
-    fn sync(&mut self, codec: &mut StateCodec<'_>) {
-        self.registers.sync(codec);
+        self.prg(banks);
+        match self.mapper {
+            37 | 47 => banks.no_ram(),
+            // The highest line of the CHR banks goes to the nametables instead.
+            118 => {
+                for table in 0..4 {
+                    banks.nametables[table] = small[table ^ swap] >> 7 & 1;
+                }
+                return;
+            }
+            _ => {}
+        }
+        banks.mirror_horizontally(self.horizontal);
     }
 
     fn timer(&self) -> Timer {
@@ -129,14 +202,14 @@ impl Board for Mmc3 {
     }
 
     fn count(&mut self, steps: u32) {
-        self.registers.counter.count(steps);
+        self.counter.count(steps);
     }
 
     fn steps_to_irq(&self) -> Option<u32> {
-        self.registers.counter.steps_to_irq()
+        self.counter.steps_to_irq()
     }
 
     fn irq(&self) -> bool {
-        self.registers.counter.irq()
+        self.counter.irq()
     }
 }

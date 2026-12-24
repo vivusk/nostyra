@@ -167,7 +167,7 @@ impl Bus {
 
     fn read_board(&mut self, address: u16, clock: i32) -> Option<u8> {
         self.sync_board(clock);
-        if self.board.wants_ppu() {
+        if self.wants_ppu {
             self.sync_ppu(clock);
             let value = self
                 .board
@@ -181,7 +181,10 @@ impl Bus {
         if self.timer != Timer::None {
             self.replan(clock);
         }
-        value.or_else(|| self.expansion.read(address))
+        value.or_else(|| {
+            self.sync_apu(clock);
+            self.expansion.read(address)
+        })
     }
 
     #[inline(never)]
@@ -217,6 +220,12 @@ impl Bus {
         self.sync_ppu(clock);
         let nmi_was_on = self.ppu.control & NMI_ON != 0;
         self.ppu.write_register(address, value);
+        if self.wants_ppu && address & 7 < 2 {
+            self.sync_board(clock);
+            let access = PpuAccess::Write(0x2000 | address & 7, value);
+            self.board.ppu_access(access, &mut self.ppu);
+            self.show_banks();
+        }
         if address & 7 == 0 && self.vblank_seen {
             // Allowing the NMI during the vertical blank causes one at once.
             let vblank = self.ppu.vblank && self.ppu.pos <= self.ppu.pre_render;
@@ -231,7 +240,7 @@ impl Bus {
     /// The PPU will reach some things earlier or later than planned.
     #[inline(always)]
     fn ppu_changed(&mut self, clock: i32) {
-        if self.timer == Timer::Rises {
+        if matches!(self.timer, Timer::Rises | Timer::Lines) {
             self.sync_board(clock);
             self.replan(clock);
         }
@@ -247,14 +256,15 @@ impl Bus {
         self.sync_board(clock);
         if self.expansion.is_some() {
             self.sync_apu(clock);
-            self.expansion.write(address, value);
+            self.expansion.write(address, value, clock);
         }
-        if self.board.wants_ppu() {
+        if self.wants_ppu {
             self.sync_ppu(clock);
             self.board
                 .ppu_access(PpuAccess::Write(address, value), &mut self.ppu);
         }
         self.board.write(address, value, again);
+        self.check_timer(clock);
         self.board.banks(&mut self.banks);
         self.map.install(&self.banks);
         if self.ppu.sees_other_banks(&self.banks) {

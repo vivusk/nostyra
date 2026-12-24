@@ -142,10 +142,6 @@ impl MemoryMap {
         &mut self.memory[0x100 | usize::from(pointer)]
     }
 
-    pub fn battery_size(&self) -> usize {
-        self.battery
-    }
-
     pub fn work_ram(&mut self) -> &mut [u8] {
         &mut self.memory[..WORK_RAM]
     }
