@@ -399,12 +399,31 @@ impl Ppu {
                 return near;
             }
         }
-        for at in [SEARCH, 8, 12, DRAW] {
-            if at > dot {
-                return at;
-            }
+        let visible = line < VBLANK_LINE;
+        if self.stat == ON_HBLANK && !(visible && dot < self.draw_end(line)) {
+            // The signal falls with the line; only where it rises again matters.
+            return if line + 1 < VBLANK_LINE {
+                LINE + self.draw_end(line + 1)
+            } else {
+                u64::from(LINES - line) * LINE
+            };
         }
-        if line < VBLANK_LINE {
+        let has = |source: u8| self.stat & source != 0;
+        let on_line = has(ON_LINE) && (line == self.lyc || line == LINES - 1);
+        let begins = on_line
+            || has(ON_VBLANK) && line == VBLANK_LINE
+            || has(ON_SEARCH) && line <= VBLANK_LINE;
+        if dot < SEARCH && begins {
+            return SEARCH;
+        }
+        let on_last = on_line && line == LINES - 1;
+        if dot < 8 && (on_last || has(ON_SEARCH) && line == 0) {
+            return 8;
+        }
+        if dot < 12 && on_last {
+            return 12;
+        }
+        if visible && has(ON_HBLANK) {
             let end = self.draw_end(line);
             if end > dot {
                 return end;
@@ -422,6 +441,9 @@ impl Ppu {
             self.follow_level(clock);
         }
         let dot = self.advance(clock);
+        if self.stat == ON_HBLANK {
+            self.beam.level = self.level_at(self.beam.line, dot);
+        }
         self.fix_draw_end(dot);
         self.beam.seen = clock;
     }
@@ -454,7 +476,8 @@ impl Ppu {
                 dot -= LINE;
             }
             let level = self.level_at(line, dot);
-            if level && !self.beam.level {
+            // With the pauses alone the falls in between are left out.
+            if level && (!self.beam.level || self.stat == ON_HBLANK) {
                 self.beam.raised |= STAT_IRQ;
             }
             self.beam.level = level;

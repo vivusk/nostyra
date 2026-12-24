@@ -2,7 +2,7 @@
 //! games start right after it.
 
 use crate::console::Console;
-use crate::cpu_registers::Registers;
+use crate::cpu_registers::{Flags, Registers};
 use crate::ppu::LCD_ON;
 use crate::ppu_timing::{FRAME, LINE, VBLANK_IRQ};
 
@@ -97,12 +97,14 @@ impl Console {
 }
 
 fn registers(af: u16, bc: u16, de: u16, hl: u16) -> Registers {
-    let mut registers = Registers::default();
-    registers.a = (af >> 8) as u8;
-    (registers.sp, registers.pc) = (0xFFFE, 0x100);
-    registers.set_flags(af as u8);
-    registers.set_bc(bc);
-    registers.set_de(de);
-    registers.set_hl(hl);
-    registers
+    Registers {
+        a: (af >> 8) as u8,
+        flags: Flags::from_byte(af as u8),
+        bc,
+        de,
+        hl,
+        sp: 0xFFFE,
+        pc: 0x100,
+        enabling: false,
+    }
 }

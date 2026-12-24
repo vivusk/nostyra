@@ -47,7 +47,7 @@ fn mooneye(path: &Path, color: bool) -> bool {
         console.run_frame(0, false);
         let cpu = &console.cpu;
         if console.bus.serial.sent.ends_with(&[3, 5, 8, 13, 21, 34])
-            || (cpu.bc(), cpu.de(), cpu.hl()) == (0x0305, 0x080D, 0x1522)
+            || (cpu.bc, cpu.de, cpu.hl) == (0x0305, 0x080D, 0x1522)
         {
             return true;
         }

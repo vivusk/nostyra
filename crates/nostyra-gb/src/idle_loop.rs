@@ -27,16 +27,16 @@ impl WaitLoop {
 
     /// The program jumped back. Returns the time, which is later if iterations were skipped.
     #[inline(always)]
-    pub fn closed(&mut self, registers: &Registers, clock: u64, bus: &mut Bus) -> u64 {
+    pub fn closed(&mut self, registers: Registers, clock: u64, bus: &mut Bus) -> u64 {
         let mut clock = clock;
-        if !self.disturbed && self.registers == *registers {
+        if !self.disturbed && self.registers == registers {
             let end = bus.next_event.min(bus.steady_until);
             let period = clock - self.clock;
             if period > 0 && end > clock {
                 clock += (end - clock) / period * period;
             }
         }
-        self.registers = *registers;
+        self.registers = registers;
         self.clock = clock;
         self.disturbed = false;
         bus.steady_until = NEVER;

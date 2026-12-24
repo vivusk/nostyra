@@ -6,6 +6,20 @@ use super::envelope::{Envelope, Length};
 use super::synth::{level, Synth};
 
 const FULL: u16 = 0x7FFF;
+/// Steps that can be taken at once in either length.
+const BATCH: u32 = 6;
+
+/// The register after up to `BATCH` steps. Each step moves all bits down and puts the
+/// difference of the two lowest in at the top; for short noise also into bit 6.
+fn shifted(bits: u16, steps: u32, short: bool) -> u16 {
+    let new = (bits ^ bits >> 1) & ((1 << steps) - 1);
+    let moved = bits >> steps | new << (15 - steps);
+    if short {
+        moved & !0x7F | (bits & 0x7F) >> steps | new << (7 - steps)
+    } else {
+        moved
+    }
+}
 
 pub struct Noise {
     pub enabled: bool,
@@ -77,31 +91,34 @@ impl Noise {
         }
         let period = self.period();
         let short = self.control & 8 != 0;
-        let mut bits = self.bits;
-        let mut shift = || {
-            let new = (bits ^ bits >> 1) & 1;
-            bits = bits >> 1 | new << 14;
-            if short {
-                bits = bits & !0x40 | new << 6;
-            }
-            bits
-        };
         if synth.muted || self.envelope.volume == 0 {
             let after = time - self.timer;
-            for _ in 0..=after / period {
-                shift();
+            let mut steps = 1 + after / period;
+            while steps > 0 {
+                let few = steps.min(BATCH);
+                self.bits = shifted(self.bits, few, short);
+                steps -= few;
             }
             self.timer = period - after % period;
-        } else {
-            let levels = [level(self.envelope.volume), level(0)];
-            let mut at = from + u64::from(self.timer);
-            while at <= to {
-                synth.set(3, at, levels[usize::from(shift() & 1)]);
-                at += u64::from(period);
-            }
-            self.timer = (at - to) as u32;
+            return;
         }
-        self.bits = bits;
+        let levels = [level(self.envelope.volume), level(0)];
+        let mut at = from + u64::from(self.timer);
+        while at <= to {
+            let few = (((to - at) / u64::from(period)) as u32 + 1).min(BATCH);
+            // Bit 0 is what comes out, so the next steps are already in the register. Only
+            // where it changes there is something to do.
+            let mut changes = (self.bits ^ self.bits >> 1) & ((1 << few) - 1);
+            while changes != 0 {
+                let step = changes.trailing_zeros();
+                let new = self.bits >> (step + 1) & 1;
+                synth.set(3, at + u64::from(step * period), levels[usize::from(new)]);
+                changes &= changes - 1;
+            }
+            self.bits = shifted(self.bits, few, short);
+            at += u64::from(few * period);
+        }
+        self.timer = (at - to) as u32;
     }
 
     pub fn write(&mut self, register: u8, value: u8, between: bool) {

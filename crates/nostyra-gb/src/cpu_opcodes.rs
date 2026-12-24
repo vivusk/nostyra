@@ -5,7 +5,7 @@
 //! cycle: it takes place at `clock`, which then moves on.
 
 use crate::bus::Bus;
-use crate::cpu_registers::Registers;
+use crate::cpu_registers::{Flags, Registers};
 use crate::idle_loop::{count_down, WaitLoop};
 
 /// Why `run` came back.
@@ -25,11 +25,150 @@ pub enum Stop {
 /// Runs instructions, at least one, until the next event. `repeat_byte` reads the first
 /// opcode without moving on, which is what a HALT that does not sleep causes.
 pub fn run(registers: &mut Registers, bus: &mut Bus, repeat_byte: bool) -> Stop {
-    let mut r = *registers;
+    // Variables of their own, whose address nobody takes: only then does the compiler keep
+    // them in the computer's registers.
+    let Registers {
+        mut a,
+        mut flags,
+        mut bc,
+        mut de,
+        mut hl,
+        mut sp,
+        mut pc,
+        mut enabling,
+    } = *registers;
     let mut clock = bus.clock;
     let cycle = bus.cycle;
     let mut wait = WaitLoop::new();
     let mut stop = Stop::Event;
+
+    macro_rules! registers {
+        () => {
+            Registers {
+                a,
+                flags,
+                bc,
+                de,
+                hl,
+                sp,
+                pc,
+                enabling,
+            }
+        };
+    }
+    macro_rules! get {
+        (a) => {
+            a
+        };
+        (b) => {
+            (bc >> 8) as u8
+        };
+        (c) => {
+            bc as u8
+        };
+        (d) => {
+            (de >> 8) as u8
+        };
+        (e) => {
+            de as u8
+        };
+        (h) => {
+            (hl >> 8) as u8
+        };
+        (l) => {
+            hl as u8
+        };
+    }
+    macro_rules! set {
+        (a, $value:expr) => {
+            a = $value
+        };
+        (b, $value:expr) => {
+            set!(high bc, $value)
+        };
+        (c, $value:expr) => {
+            set!(low bc, $value)
+        };
+        (d, $value:expr) => {
+            set!(high de, $value)
+        };
+        (e, $value:expr) => {
+            set!(low de, $value)
+        };
+        (h, $value:expr) => {
+            set!(high hl, $value)
+        };
+        (l, $value:expr) => {
+            set!(low hl, $value)
+        };
+        (high $pair:ident, $value:expr) => {{
+            let value: u8 = $value;
+            $pair = $pair & 0xFF | u16::from(value) << 8;
+        }};
+        (low $pair:ident, $value:expr) => {{
+            let value: u8 = $value;
+            $pair = $pair & 0xFF00 | u16::from(value);
+        }};
+    }
+    // Arithmetic with A.
+    macro_rules! calculate {
+        ($flags:expr) => {{
+            flags = $flags;
+            a = flags.result;
+        }};
+    }
+    macro_rules! add {
+        ($value:expr) => {
+            calculate!(Flags::add(a, $value, 0))
+        };
+    }
+    macro_rules! adc {
+        ($value:expr) => {
+            calculate!(Flags::add(a, $value, flags.carry))
+        };
+    }
+    macro_rules! sub {
+        ($value:expr) => {
+            calculate!(Flags::subtract(a, $value, 0))
+        };
+    }
+    macro_rules! sbc {
+        ($value:expr) => {
+            calculate!(Flags::subtract(a, $value, flags.carry))
+        };
+    }
+    macro_rules! and {
+        ($value:expr) => {
+            calculate!(Flags::logic(a & $value, 0x10))
+        };
+    }
+    macro_rules! or {
+        ($value:expr) => {
+            calculate!(Flags::logic(a | $value, 0))
+        };
+    }
+    macro_rules! xor {
+        ($value:expr) => {
+            calculate!(Flags::logic(a ^ $value, 0))
+        };
+    }
+    macro_rules! cp {
+        ($value:expr) => {
+            flags = Flags::subtract(a, $value, 0)
+        };
+    }
+    macro_rules! inc {
+        ($register:ident) => {{
+            flags = flags.increment(get!($register));
+            set!($register, flags.result);
+        }};
+    }
+    macro_rules! dec {
+        ($register:ident) => {{
+            flags = flags.decrement(get!($register));
+            set!($register, flags.result);
+        }};
+    }
 
     macro_rules! read {
         ($address:expr) => {{
@@ -48,8 +187,8 @@ pub fn run(registers: &mut Registers, bus: &mut Bus, repeat_byte: bool) -> Stop 
     }
     macro_rules! fetch {
         () => {{
-            let value = read!(r.pc);
-            r.pc = r.pc.wrapping_add(1);
+            let value = read!(pc);
+            pc = pc.wrapping_add(1);
             value
         }};
     }
@@ -61,22 +200,22 @@ pub fn run(registers: &mut Registers, bus: &mut Bus, repeat_byte: bool) -> Stop 
     }
     macro_rules! push {
         ($value:expr) => {{
-            r.sp = r.sp.wrapping_sub(1);
-            write!(r.sp, $value);
+            sp = sp.wrapping_sub(1);
+            write!(sp, $value);
         }};
     }
     macro_rules! pop {
         () => {{
-            let value = read!(r.sp);
-            r.sp = r.sp.wrapping_add(1);
+            let value = read!(sp);
+            sp = sp.wrapping_add(1);
             value
         }};
     }
     // Going back may close a loop that only waits.
     macro_rules! go_back {
         ($target:expr) => {{
-            r.pc = $target;
-            clock = wait.closed(&r, clock, bus);
+            pc = $target;
+            clock = wait.closed(registers!(), clock, bus);
         }};
     }
     macro_rules! jump_relative {
@@ -84,14 +223,16 @@ pub fn run(registers: &mut Registers, bus: &mut Bus, repeat_byte: bool) -> Stop 
             let offset = fetch!() as i8;
             if $condition {
                 clock += cycle;
-                let target = r.pc.wrapping_add_signed(offset.into());
+                let target = pc.wrapping_add_signed(offset.into());
                 if offset == -3 || offset == -5 {
-                    clock = count_down(&mut r, target, clock, bus);
+                    let mut counted = registers!();
+                    clock = count_down(&mut counted, target, clock, bus);
+                    Registers { a, bc, de, hl, .. } = counted;
                 }
                 if offset < 0 {
                     go_back!(target);
                 } else {
-                    r.pc = target;
+                    pc = target;
                 }
             }
         }};
@@ -101,10 +242,10 @@ pub fn run(registers: &mut Registers, bus: &mut Bus, repeat_byte: bool) -> Stop 
             let target = fetch_word!();
             if $condition {
                 clock += cycle;
-                if target < r.pc {
+                if target < pc {
                     go_back!(target);
                 } else {
-                    r.pc = target;
+                    pc = target;
                 }
             }
         }};
@@ -112,10 +253,10 @@ pub fn run(registers: &mut Registers, bus: &mut Bus, repeat_byte: bool) -> Stop 
     macro_rules! call_to {
         ($target:expr) => {{
             clock += cycle;
-            let [low, high] = r.pc.to_le_bytes();
+            let [low, high] = pc.to_le_bytes();
             push!(high);
             push!(low);
-            r.pc = $target;
+            pc = $target;
         }};
     }
     macro_rules! call {
@@ -129,357 +270,357 @@ pub fn run(registers: &mut Registers, bus: &mut Bus, repeat_byte: bool) -> Stop 
     macro_rules! ret {
         () => {{
             let low = pop!();
-            r.pc = u16::from_le_bytes([low, pop!()]);
+            pc = u16::from_le_bytes([low, pop!()]);
             clock += cycle;
         }};
     }
 
-    let mut opcode = read!(r.pc);
+    let mut opcode = read!(pc);
     if !repeat_byte {
-        r.pc = r.pc.wrapping_add(1);
+        pc = pc.wrapping_add(1);
     }
     loop {
         match opcode {
             0x00 => {}
             0x40 => {}
-            0x41 => r.b = r.c,
-            0x42 => r.b = r.d,
-            0x43 => r.b = r.e,
-            0x44 => r.b = r.h,
-            0x45 => r.b = r.l,
-            0x46 => r.b = read!(r.hl()),
-            0x47 => r.b = r.a,
-            0x48 => r.c = r.b,
+            0x41 => set!(b, get!(c)),
+            0x42 => set!(b, get!(d)),
+            0x43 => set!(b, get!(e)),
+            0x44 => set!(b, get!(h)),
+            0x45 => set!(b, get!(l)),
+            0x46 => set!(b, read!(hl)),
+            0x47 => set!(b, a),
+            0x48 => set!(c, get!(b)),
             0x49 => {}
-            0x4a => r.c = r.d,
-            0x4b => r.c = r.e,
-            0x4c => r.c = r.h,
-            0x4d => r.c = r.l,
-            0x4e => r.c = read!(r.hl()),
-            0x4f => r.c = r.a,
-            0x50 => r.d = r.b,
-            0x51 => r.d = r.c,
+            0x4a => set!(c, get!(d)),
+            0x4b => set!(c, get!(e)),
+            0x4c => set!(c, get!(h)),
+            0x4d => set!(c, get!(l)),
+            0x4e => set!(c, read!(hl)),
+            0x4f => set!(c, a),
+            0x50 => set!(d, get!(b)),
+            0x51 => set!(d, get!(c)),
             0x52 => {}
-            0x53 => r.d = r.e,
-            0x54 => r.d = r.h,
-            0x55 => r.d = r.l,
-            0x56 => r.d = read!(r.hl()),
-            0x57 => r.d = r.a,
-            0x58 => r.e = r.b,
-            0x59 => r.e = r.c,
-            0x5a => r.e = r.d,
+            0x53 => set!(d, get!(e)),
+            0x54 => set!(d, get!(h)),
+            0x55 => set!(d, get!(l)),
+            0x56 => set!(d, read!(hl)),
+            0x57 => set!(d, a),
+            0x58 => set!(e, get!(b)),
+            0x59 => set!(e, get!(c)),
+            0x5a => set!(e, get!(d)),
             0x5b => {}
-            0x5c => r.e = r.h,
-            0x5d => r.e = r.l,
-            0x5e => r.e = read!(r.hl()),
-            0x5f => r.e = r.a,
-            0x60 => r.h = r.b,
-            0x61 => r.h = r.c,
-            0x62 => r.h = r.d,
-            0x63 => r.h = r.e,
+            0x5c => set!(e, get!(h)),
+            0x5d => set!(e, get!(l)),
+            0x5e => set!(e, read!(hl)),
+            0x5f => set!(e, a),
+            0x60 => set!(h, get!(b)),
+            0x61 => set!(h, get!(c)),
+            0x62 => set!(h, get!(d)),
+            0x63 => set!(h, get!(e)),
             0x64 => {}
-            0x65 => r.h = r.l,
-            0x66 => r.h = read!(r.hl()),
-            0x67 => r.h = r.a,
-            0x68 => r.l = r.b,
-            0x69 => r.l = r.c,
-            0x6a => r.l = r.d,
-            0x6b => r.l = r.e,
-            0x6c => r.l = r.h,
+            0x65 => set!(h, get!(l)),
+            0x66 => set!(h, read!(hl)),
+            0x67 => set!(h, a),
+            0x68 => set!(l, get!(b)),
+            0x69 => set!(l, get!(c)),
+            0x6a => set!(l, get!(d)),
+            0x6b => set!(l, get!(e)),
+            0x6c => set!(l, get!(h)),
             0x6d => {}
-            0x6e => r.l = read!(r.hl()),
-            0x6f => r.l = r.a,
-            0x70 => write!(r.hl(), r.b),
-            0x71 => write!(r.hl(), r.c),
-            0x72 => write!(r.hl(), r.d),
-            0x73 => write!(r.hl(), r.e),
-            0x74 => write!(r.hl(), r.h),
-            0x75 => write!(r.hl(), r.l),
-            0x77 => write!(r.hl(), r.a),
-            0x78 => r.a = r.b,
-            0x79 => r.a = r.c,
-            0x7a => r.a = r.d,
-            0x7b => r.a = r.e,
-            0x7c => r.a = r.h,
-            0x7d => r.a = r.l,
-            0x7e => r.a = read!(r.hl()),
+            0x6e => set!(l, read!(hl)),
+            0x6f => set!(l, a),
+            0x70 => write!(hl, get!(b)),
+            0x71 => write!(hl, get!(c)),
+            0x72 => write!(hl, get!(d)),
+            0x73 => write!(hl, get!(e)),
+            0x74 => write!(hl, get!(h)),
+            0x75 => write!(hl, get!(l)),
+            0x77 => write!(hl, a),
+            0x78 => a = get!(b),
+            0x79 => a = get!(c),
+            0x7a => a = get!(d),
+            0x7b => a = get!(e),
+            0x7c => a = get!(h),
+            0x7d => a = get!(l),
+            0x7e => a = read!(hl),
             0x7f => {}
-            0x80 => r.add(r.b),
-            0x81 => r.add(r.c),
-            0x82 => r.add(r.d),
-            0x83 => r.add(r.e),
-            0x84 => r.add(r.h),
-            0x85 => r.add(r.l),
+            0x80 => add!(get!(b)),
+            0x81 => add!(get!(c)),
+            0x82 => add!(get!(d)),
+            0x83 => add!(get!(e)),
+            0x84 => add!(get!(h)),
+            0x85 => add!(get!(l)),
             0x86 => {
-                let value = read!(r.hl());
-                r.add(value);
+                let value = read!(hl);
+                add!(value);
             }
-            0x87 => r.add(r.a),
+            0x87 => add!(a),
             0xc6 => {
                 let value = fetch!();
-                r.add(value);
+                add!(value);
             }
-            0x88 => r.adc(r.b),
-            0x89 => r.adc(r.c),
-            0x8a => r.adc(r.d),
-            0x8b => r.adc(r.e),
-            0x8c => r.adc(r.h),
-            0x8d => r.adc(r.l),
+            0x88 => adc!(get!(b)),
+            0x89 => adc!(get!(c)),
+            0x8a => adc!(get!(d)),
+            0x8b => adc!(get!(e)),
+            0x8c => adc!(get!(h)),
+            0x8d => adc!(get!(l)),
             0x8e => {
-                let value = read!(r.hl());
-                r.adc(value);
+                let value = read!(hl);
+                adc!(value);
             }
-            0x8f => r.adc(r.a),
+            0x8f => adc!(a),
             0xce => {
                 let value = fetch!();
-                r.adc(value);
+                adc!(value);
             }
-            0x90 => r.sub(r.b),
-            0x91 => r.sub(r.c),
-            0x92 => r.sub(r.d),
-            0x93 => r.sub(r.e),
-            0x94 => r.sub(r.h),
-            0x95 => r.sub(r.l),
+            0x90 => sub!(get!(b)),
+            0x91 => sub!(get!(c)),
+            0x92 => sub!(get!(d)),
+            0x93 => sub!(get!(e)),
+            0x94 => sub!(get!(h)),
+            0x95 => sub!(get!(l)),
             0x96 => {
-                let value = read!(r.hl());
-                r.sub(value);
+                let value = read!(hl);
+                sub!(value);
             }
-            0x97 => r.sub(r.a),
+            0x97 => sub!(a),
             0xd6 => {
                 let value = fetch!();
-                r.sub(value);
+                sub!(value);
             }
-            0x98 => r.sbc(r.b),
-            0x99 => r.sbc(r.c),
-            0x9a => r.sbc(r.d),
-            0x9b => r.sbc(r.e),
-            0x9c => r.sbc(r.h),
-            0x9d => r.sbc(r.l),
+            0x98 => sbc!(get!(b)),
+            0x99 => sbc!(get!(c)),
+            0x9a => sbc!(get!(d)),
+            0x9b => sbc!(get!(e)),
+            0x9c => sbc!(get!(h)),
+            0x9d => sbc!(get!(l)),
             0x9e => {
-                let value = read!(r.hl());
-                r.sbc(value);
+                let value = read!(hl);
+                sbc!(value);
             }
-            0x9f => r.sbc(r.a),
+            0x9f => sbc!(a),
             0xde => {
                 let value = fetch!();
-                r.sbc(value);
+                sbc!(value);
             }
-            0xa0 => r.and(r.b),
-            0xa1 => r.and(r.c),
-            0xa2 => r.and(r.d),
-            0xa3 => r.and(r.e),
-            0xa4 => r.and(r.h),
-            0xa5 => r.and(r.l),
+            0xa0 => and!(get!(b)),
+            0xa1 => and!(get!(c)),
+            0xa2 => and!(get!(d)),
+            0xa3 => and!(get!(e)),
+            0xa4 => and!(get!(h)),
+            0xa5 => and!(get!(l)),
             0xa6 => {
-                let value = read!(r.hl());
-                r.and(value);
+                let value = read!(hl);
+                and!(value);
             }
-            0xa7 => r.and(r.a),
+            0xa7 => and!(a),
             0xe6 => {
                 let value = fetch!();
-                r.and(value);
+                and!(value);
             }
-            0xa8 => r.xor(r.b),
-            0xa9 => r.xor(r.c),
-            0xaa => r.xor(r.d),
-            0xab => r.xor(r.e),
-            0xac => r.xor(r.h),
-            0xad => r.xor(r.l),
+            0xa8 => xor!(get!(b)),
+            0xa9 => xor!(get!(c)),
+            0xaa => xor!(get!(d)),
+            0xab => xor!(get!(e)),
+            0xac => xor!(get!(h)),
+            0xad => xor!(get!(l)),
             0xae => {
-                let value = read!(r.hl());
-                r.xor(value);
+                let value = read!(hl);
+                xor!(value);
             }
-            0xaf => r.xor(r.a),
+            0xaf => xor!(a),
             0xee => {
                 let value = fetch!();
-                r.xor(value);
+                xor!(value);
             }
-            0xb0 => r.or(r.b),
-            0xb1 => r.or(r.c),
-            0xb2 => r.or(r.d),
-            0xb3 => r.or(r.e),
-            0xb4 => r.or(r.h),
-            0xb5 => r.or(r.l),
+            0xb0 => or!(get!(b)),
+            0xb1 => or!(get!(c)),
+            0xb2 => or!(get!(d)),
+            0xb3 => or!(get!(e)),
+            0xb4 => or!(get!(h)),
+            0xb5 => or!(get!(l)),
             0xb6 => {
-                let value = read!(r.hl());
-                r.or(value);
+                let value = read!(hl);
+                or!(value);
             }
-            0xb7 => r.or(r.a),
+            0xb7 => or!(a),
             0xf6 => {
                 let value = fetch!();
-                r.or(value);
+                or!(value);
             }
-            0xb8 => r.cp(r.b),
-            0xb9 => r.cp(r.c),
-            0xba => r.cp(r.d),
-            0xbb => r.cp(r.e),
-            0xbc => r.cp(r.h),
-            0xbd => r.cp(r.l),
+            0xb8 => cp!(get!(b)),
+            0xb9 => cp!(get!(c)),
+            0xba => cp!(get!(d)),
+            0xbb => cp!(get!(e)),
+            0xbc => cp!(get!(h)),
+            0xbd => cp!(get!(l)),
             0xbe => {
-                let value = read!(r.hl());
-                r.cp(value);
+                let value = read!(hl);
+                cp!(value);
             }
-            0xbf => r.cp(r.a),
+            0xbf => cp!(a),
             0xfe => {
                 let value = fetch!();
-                r.cp(value);
+                cp!(value);
             }
-            0x04 => r.b = r.inc(r.b),
-            0x05 => r.b = r.dec(r.b),
-            0x06 => r.b = fetch!(),
-            0x0c => r.c = r.inc(r.c),
-            0x0d => r.c = r.dec(r.c),
-            0x0e => r.c = fetch!(),
-            0x14 => r.d = r.inc(r.d),
-            0x15 => r.d = r.dec(r.d),
-            0x16 => r.d = fetch!(),
-            0x1c => r.e = r.inc(r.e),
-            0x1d => r.e = r.dec(r.e),
-            0x1e => r.e = fetch!(),
-            0x24 => r.h = r.inc(r.h),
-            0x25 => r.h = r.dec(r.h),
-            0x26 => r.h = fetch!(),
-            0x2c => r.l = r.inc(r.l),
-            0x2d => r.l = r.dec(r.l),
-            0x2e => r.l = fetch!(),
+            0x04 => inc!(b),
+            0x05 => dec!(b),
+            0x06 => set!(b, fetch!()),
+            0x0c => inc!(c),
+            0x0d => dec!(c),
+            0x0e => set!(c, fetch!()),
+            0x14 => inc!(d),
+            0x15 => dec!(d),
+            0x16 => set!(d, fetch!()),
+            0x1c => inc!(e),
+            0x1d => dec!(e),
+            0x1e => set!(e, fetch!()),
+            0x24 => inc!(h),
+            0x25 => dec!(h),
+            0x26 => set!(h, fetch!()),
+            0x2c => inc!(l),
+            0x2d => dec!(l),
+            0x2e => set!(l, fetch!()),
             0x34 => {
-                let value = read!(r.hl());
-                let value = r.inc(value);
-                write!(r.hl(), value);
+                let value = read!(hl);
+                flags = flags.increment(value);
+                write!(hl, flags.result);
             }
             0x35 => {
-                let value = read!(r.hl());
-                let value = r.dec(value);
-                write!(r.hl(), value);
+                let value = read!(hl);
+                flags = flags.decrement(value);
+                write!(hl, flags.result);
             }
             0x36 => {
                 let value = fetch!();
-                write!(r.hl(), value);
+                write!(hl, value);
             }
-            0x3c => r.a = r.inc(r.a),
-            0x3d => r.a = r.dec(r.a),
-            0x3e => r.a = fetch!(),
+            0x3c => inc!(a),
+            0x3d => dec!(a),
+            0x3e => a = fetch!(),
             0x01 => {
-                r.c = fetch!();
-                r.b = fetch!();
+                set!(c, fetch!());
+                set!(b, fetch!());
             }
             0x03 => {
-                r.set_bc(r.bc().wrapping_add(1));
+                bc = bc.wrapping_add(1);
                 clock += cycle;
             }
             0x0b => {
-                r.set_bc(r.bc().wrapping_sub(1));
+                bc = bc.wrapping_sub(1);
                 clock += cycle;
             }
             0x09 => {
-                r.add_hl(r.bc());
+                (flags, hl) = flags.add_words(hl, bc);
                 clock += cycle;
             }
             0xc1 => {
-                r.c = pop!();
-                r.b = pop!();
+                set!(c, pop!());
+                set!(b, pop!());
             }
             0xc5 => {
                 clock += cycle;
-                push!(r.b);
-                push!(r.c);
+                push!(get!(b));
+                push!(get!(c));
             }
             0x11 => {
-                r.e = fetch!();
-                r.d = fetch!();
+                set!(e, fetch!());
+                set!(d, fetch!());
             }
             0x13 => {
-                r.set_de(r.de().wrapping_add(1));
+                de = de.wrapping_add(1);
                 clock += cycle;
             }
             0x1b => {
-                r.set_de(r.de().wrapping_sub(1));
+                de = de.wrapping_sub(1);
                 clock += cycle;
             }
             0x19 => {
-                r.add_hl(r.de());
+                (flags, hl) = flags.add_words(hl, de);
                 clock += cycle;
             }
             0xd1 => {
-                r.e = pop!();
-                r.d = pop!();
+                set!(e, pop!());
+                set!(d, pop!());
             }
             0xd5 => {
                 clock += cycle;
-                push!(r.d);
-                push!(r.e);
+                push!(get!(d));
+                push!(get!(e));
             }
             0x21 => {
-                r.l = fetch!();
-                r.h = fetch!();
+                set!(l, fetch!());
+                set!(h, fetch!());
             }
             0x23 => {
-                r.set_hl(r.hl().wrapping_add(1));
+                hl = hl.wrapping_add(1);
                 clock += cycle;
             }
             0x2b => {
-                r.set_hl(r.hl().wrapping_sub(1));
+                hl = hl.wrapping_sub(1);
                 clock += cycle;
             }
             0x29 => {
-                r.add_hl(r.hl());
+                (flags, hl) = flags.add_words(hl, hl);
                 clock += cycle;
             }
             0xe1 => {
-                r.l = pop!();
-                r.h = pop!();
+                set!(l, pop!());
+                set!(h, pop!());
             }
             0xe5 => {
                 clock += cycle;
-                push!(r.h);
-                push!(r.l);
+                push!(get!(h));
+                push!(get!(l));
             }
-            0x31 => r.sp = fetch_word!(),
+            0x31 => sp = fetch_word!(),
             0x33 => {
-                r.sp = r.sp.wrapping_add(1);
+                sp = sp.wrapping_add(1);
                 clock += cycle;
             }
             0x3b => {
-                r.sp = r.sp.wrapping_sub(1);
+                sp = sp.wrapping_sub(1);
                 clock += cycle;
             }
             0x39 => {
-                r.add_hl(r.sp);
+                (flags, hl) = flags.add_words(hl, sp);
                 clock += cycle;
             }
-            0x20 => jump_relative!(!r.is_zero()),
-            0xc2 => jump!(!r.is_zero()),
-            0xc4 => call!(!r.is_zero()),
+            0x20 => jump_relative!(!flags.is_zero()),
+            0xc2 => jump!(!flags.is_zero()),
+            0xc4 => call!(!flags.is_zero()),
             0xc0 => {
                 clock += cycle;
-                if !r.is_zero() {
+                if !flags.is_zero() {
                     ret!();
                 }
             }
-            0x28 => jump_relative!(r.is_zero()),
-            0xca => jump!(r.is_zero()),
-            0xcc => call!(r.is_zero()),
+            0x28 => jump_relative!(flags.is_zero()),
+            0xca => jump!(flags.is_zero()),
+            0xcc => call!(flags.is_zero()),
             0xc8 => {
                 clock += cycle;
-                if r.is_zero() {
+                if flags.is_zero() {
                     ret!();
                 }
             }
-            0x30 => jump_relative!(r.carry == 0),
-            0xd2 => jump!(r.carry == 0),
-            0xd4 => call!(r.carry == 0),
+            0x30 => jump_relative!(flags.carry == 0),
+            0xd2 => jump!(flags.carry == 0),
+            0xd4 => call!(flags.carry == 0),
             0xd0 => {
                 clock += cycle;
-                if r.carry == 0 {
+                if flags.carry == 0 {
                     ret!();
                 }
             }
-            0x38 => jump_relative!(r.carry != 0),
-            0xda => jump!(r.carry != 0),
-            0xdc => call!(r.carry != 0),
+            0x38 => jump_relative!(flags.carry != 0),
+            0xda => jump!(flags.carry != 0),
+            0xdc => call!(flags.carry != 0),
             0xd8 => {
                 clock += cycle;
-                if r.carry != 0 {
+                if flags.carry != 0 {
                     ret!();
                 }
             }
@@ -491,47 +632,53 @@ pub fn run(registers: &mut Registers, bus: &mut Bus, repeat_byte: bool) -> Stop 
             0xef => call_to!(0x28),
             0xf7 => call_to!(0x30),
             0xff => call_to!(0x38),
-            0x02 => write!(r.bc(), r.a),
-            0x12 => write!(r.de(), r.a),
-            0x0a => r.a = read!(r.bc()),
-            0x1a => r.a = read!(r.de()),
+            0x02 => write!(bc, a),
+            0x12 => write!(de, a),
+            0x0a => a = read!(bc),
+            0x1a => a = read!(de),
             0x22 => {
-                let address = r.hl();
-                r.set_hl(address.wrapping_add(1));
-                write!(address, r.a);
+                let address = hl;
+                hl = address.wrapping_add(1);
+                write!(address, a);
             }
             0x32 => {
-                let address = r.hl();
-                r.set_hl(address.wrapping_sub(1));
-                write!(address, r.a);
+                let address = hl;
+                hl = address.wrapping_sub(1);
+                write!(address, a);
             }
             0x2a => {
-                let address = r.hl();
-                r.set_hl(address.wrapping_add(1));
-                r.a = read!(address);
+                let address = hl;
+                hl = address.wrapping_add(1);
+                a = read!(address);
             }
             0x3a => {
-                let address = r.hl();
-                r.set_hl(address.wrapping_sub(1));
-                r.a = read!(address);
+                let address = hl;
+                hl = address.wrapping_sub(1);
+                a = read!(address);
             }
             0x08 => {
                 let address = fetch_word!();
-                let [low, high] = r.sp.to_le_bytes();
+                let [low, high] = sp.to_le_bytes();
                 write!(address, low);
                 write!(address.wrapping_add(1), high);
             }
-            0x07 => r.rotate_a(r.a >> 7, 0),
-            0x17 => r.rotate_a(r.carry, 0),
-            0x0f => r.rotate_a(r.a & 1, 1),
-            0x1f => r.rotate_a(r.carry, 1),
-            0x27 => r.decimal_adjust(),
-            0x2f => r.complement(),
-            0x37 => r.set_carry(1),
-            0x3f => r.set_carry(r.carry ^ 1),
+            0x07 => (flags, a) = Flags::rotate_a(a, a >> 7, 0),
+            0x17 => (flags, a) = Flags::rotate_a(a, flags.carry, 0),
+            0x0f => (flags, a) = Flags::rotate_a(a, a & 1, 1),
+            0x1f => (flags, a) = Flags::rotate_a(a, flags.carry, 1),
+            0x27 => {
+                flags = flags.decimal_adjust(a);
+                a = flags.result;
+            }
+            0x2f => {
+                a = !a;
+                flags = flags.complemented();
+            }
+            0x37 => flags = flags.with_carry(1),
+            0x3f => flags = flags.with_carry(flags.carry ^ 1),
             0x18 => jump_relative!(true),
             0xc3 => jump!(true),
-            0xe9 => r.pc = r.hl(),
+            0xe9 => pc = hl,
             0xcd => call!(true),
             0xc9 => ret!(),
             0xd9 => {
@@ -541,68 +688,75 @@ pub fn run(registers: &mut Registers, bus: &mut Bus, repeat_byte: bool) -> Stop 
             }
             0xe0 => {
                 let address = 0xFF00 | u16::from(fetch!());
-                write!(address, r.a);
+                write!(address, a);
             }
             0xf0 => {
                 let address = 0xFF00 | u16::from(fetch!());
-                r.a = read!(address);
+                a = read!(address);
             }
-            0xe2 => write!(0xFF00 | u16::from(r.c), r.a),
-            0xf2 => r.a = read!(0xFF00 | u16::from(r.c)),
+            0xe2 => write!(0xFF00 | u16::from(get!(c)), a),
+            0xf2 => a = read!(0xFF00 | u16::from(get!(c))),
             0xea => {
                 let address = fetch_word!();
-                write!(address, r.a);
+                write!(address, a);
             }
             0xfa => {
                 let address = fetch_word!();
-                r.a = read!(address);
+                a = read!(address);
             }
             0xf1 => {
-                let flags = pop!();
-                r.set_flags(flags);
-                r.a = pop!();
+                flags = Flags::from_byte(pop!());
+                a = pop!();
             }
             0xf5 => {
                 clock += cycle;
-                push!(r.a);
-                push!(r.flags());
+                push!(a);
+                push!(flags.to_byte());
             }
             0xe8 => {
                 let offset = fetch!();
-                r.sp = r.sp_plus(offset);
+                (flags, sp) = Flags::add_to_sp(sp, offset);
                 clock += 2 * cycle;
             }
             0xf8 => {
                 let offset = fetch!();
-                let sum = r.sp_plus(offset);
-                r.set_hl(sum);
+                (flags, hl) = Flags::add_to_sp(sp, offset);
                 clock += cycle;
             }
             0xf9 => {
-                r.sp = r.hl();
+                sp = hl;
                 clock += cycle;
             }
             0xcb => {
                 let opcode = fetch!();
                 let memory = opcode & 7 == 6;
-                let value = if memory { read!(r.hl()) } else { r.get(opcode) };
-                let result = r.prefixed(opcode, value);
+                let value = if memory { read!(hl) } else { registers!().get(opcode) };
+                let result;
+                (flags, result) = flags.prefixed(opcode, value);
                 // BIT only looks.
                 if opcode & 0xC0 != 0x40 {
                     if memory {
-                        write!(r.hl(), result);
+                        write!(hl, result);
                     } else {
-                        r.set(opcode, result);
+                        match opcode & 7 {
+                            0 => set!(b, result),
+                            1 => set!(c, result),
+                            2 => set!(d, result),
+                            3 => set!(e, result),
+                            4 => set!(h, result),
+                            5 => set!(l, result),
+                            _ => a = result,
+                        }
                     }
                 }
             }
             0xf3 => {
                 bus.ime = false;
-                r.enabling = false;
+                enabling = false;
                 bus.reschedule();
             }
             0xfb => {
-                if !bus.ime && !r.enabling {
+                if !bus.ime && !enabling {
                     stop = Stop::EnableInterrupts;
                     break;
                 }
@@ -612,7 +766,7 @@ pub fn run(registers: &mut Registers, bus: &mut Bus, repeat_byte: bool) -> Stop 
                 break;
             }
             0x10 => {
-                r.pc = r.pc.wrapping_add(1);
+                pc = pc.wrapping_add(1);
                 stop = Stop::Sleep;
                 break;
             }
@@ -626,7 +780,7 @@ pub fn run(registers: &mut Registers, bus: &mut Bus, repeat_byte: bool) -> Stop 
         }
         opcode = fetch!();
     }
-    *registers = r;
+    *registers = registers!();
     bus.clock = clock;
     stop
 }
