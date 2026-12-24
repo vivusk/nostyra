@@ -56,6 +56,13 @@ pub fn state(console: &mut Console) -> Vec<u8> {
     state
 }
 
+/// How many random programs to try: `NOSTYRA_GBA_SEEDS`, or what takes a few seconds.
+pub fn seeds() -> std::ops::Range<u32> {
+    let usual = if cfg!(debug_assertions) { 24 } else { 1500 };
+    let wanted = std::env::var("NOSTYRA_GBA_SEEDS").map(|count| count.parse().unwrap());
+    0..wanted.unwrap_or(usual)
+}
+
 pub struct Random(pub u32);
 
 impl Random {
@@ -71,9 +78,17 @@ impl Random {
 
 /// Where programs lie in memory.
 const ORIGIN: u32 = 0x0800_00C0;
-/// A Thumb routine in RAM that the program changes while it runs.
-const ROUTINE: u32 = 0x0300_0800;
+/// Thumb routines in RAM and in video memory that the program changes while it runs.
+const ROUTINES: [u32; 2] = [0x0300_0800, 0x0601_7F00];
 const ROUTINE_LENGTH: u32 = 16;
+/// An ARM routine in RAM that waits for a line. It counts its rounds in memory if the opcode
+/// at `CHOICE` is a store.
+const WAITING: u32 = 0x0300_0900;
+const CHOICE: u32 = WAITING + 8;
+const STORE: u32 = 0xE588_7600; // STR R7,[R8,#0x600]
+const NOTHING: u32 = 0xE1A0_0000;
+/// Where loops count, from R8.
+const COUNTER: u32 = 0x604;
 
 const ALWAYS: u32 = 14 << 28;
 
@@ -103,6 +118,152 @@ impl Writer<'_> {
 
     fn low(&mut self) -> u32 {
         self.random.below(8)
+    }
+
+    /// STRH or LDRH `register`,[`base`,#`place`].
+    fn halfword(&mut self, loads: bool, register: u32, base: u32, place: u32) {
+        let split = (place & 0xF0) << 4 | place & 15;
+        self.code.push(
+            ALWAYS | 0x01C0_00B0 | u32::from(loads) << 20 | base << 16 | register << 12 | split,
+        );
+    }
+
+    /// Writes a word to an address.
+    fn write(&mut self, address: u32, value: u32) {
+        self.set(6, address);
+        self.set(7, value);
+        self.code.push(ALWAYS | 0x0586_7000);
+    }
+
+    fn call(&mut self, address: u32) {
+        self.set(6, address);
+        // MOV LR,PC; BX R6.
+        self.code
+            .extend([ALWAYS | 0x01A0_E00F, ALWAYS | 0x012F_FF16]);
+    }
+
+    /// A loop that counts in memory, around one that goes round a few times or many. At the
+    /// ends of both, all registers are what they were a round ago.
+    fn nested_loops(&mut self) {
+        let rounds = 1 + self.random.below(60);
+        let inner = 1 + self.random.below(3) * self.random.below(60);
+        let counter = 0x8_0000 | COUNTER;
+        self.code
+            .extend([0xE3A0_0000, ALWAYS | 0x0580_0000 | counter]); // MOV R0,#0; STR
+        let start = self.code.len();
+        self.code.extend([
+            ALWAYS | 0x0590_0000 | counter, // LDR R0,[R8,#n]
+            0xE280_0001,                    // ADD R0,R0,#1
+            ALWAYS | 0x0580_0000 | counter, // STR R0,[R8,#n]
+            0xE3A0_0000,                    // MOV R0,#0
+            0xE3A0_1000 | inner,            // MOV R1,#n
+            0xE251_1001,                    // SUBS R1,R1,#1
+        ]);
+        self.code.push(0x1AFF_FFFD); // BNE to SUBS
+        self.code.extend([
+            ALWAYS | 0x0590_0000 | counter,
+            0xE350_0000 | rounds, // CMP R0,#n
+            0xE3A0_0000,          // MOV R0,#0
+        ]);
+        let back = (start as u32).wrapping_sub(self.code.len() as u32 + 2) & 0xFF_FFFF;
+        self.code.push(0x1A00_0000 | back);
+    }
+
+    /// The same in Thumb, with an inner loop that ends in the middle.
+    fn nested_loops_in_thumb(&mut self) {
+        self.write(0x0300_1000 + COUNTER, 0);
+        self.set(1, 0x0300_1000 + COUNTER);
+        let rounds = 1 + self.random.below(60);
+        self.code.extend([
+            0xE3A0_2000 | rounds, // MOV R2,#n
+            0xE3A0_3000,          // MOV R3,#0
+            0xE28F_0001,          // ADD R0,PC,#1
+            0xE12F_FF10,          // BX R0
+            0x3001_6808,          // outer: LDR R0,[R1]; ADD R0,#1
+            0x2000_6008,          // STR R0,[R1]; MOV R0,#0
+            0x2400_4280,          // CMP R0,R0; MOV R4,#0
+            0x406C_2501,          // MOV R5,#1; inner: EOR R4,R5
+            0xE7FC_D000,          // BEQ behind the loop; B inner
+            0x4293_680B,          // LDR R3,[R1]; CMP R3,R2
+            0x2300_D002,          // BEQ to the end; MOV R3,#0
+            0x46C0_E7F0,          // B outer
+            0x46C0_4778,          // BX PC; NOP
+        ]);
+    }
+
+    /// The routine that waits, with a store in its loop or without.
+    fn wait_in_ram(&mut self) {
+        let choice = [STORE, NOTHING][self.random.below(2) as usize];
+        self.write(CHOICE, choice);
+        self.call(WAITING);
+    }
+
+    /// Starts a tone that ends by itself, and waits for that.
+    fn wait_for_silence(&mut self) {
+        let length = 62 + self.random.below(2);
+        for (place, value) in [(0x62, 0xF000 | length), (0x64, 0xC400)] {
+            self.set(0, value);
+            self.halfword(false, 0, 12, place);
+        }
+        self.halfword(true, 0, 12, 0x84);
+        self.code.extend([0xE310_0001, 0x1AFF_FFFC]); // TST R0,#1; BNE to LDRH
+    }
+
+    /// Another start and speed for a timer, or only another way to count.
+    fn change_timer(&mut self) {
+        let timer = 0x0400_0100 + 4 * (1 + self.random.below(3));
+        // Not so fast that the program never gets to do anything.
+        let reload = self.random.below(0x1_0000) & 0xF7FF;
+        let control = 0x80 | self.random.next() & 0xC7;
+        if self.random.below(2) == 0 {
+            self.write(timer, control << 16 | reload);
+        } else {
+            self.set(6, timer);
+            self.set(7, control);
+            self.halfword(false, 7, 6, 2);
+        }
+    }
+
+    /// Starts a DMA channel, or changes one while it is on. Data lands where no code is.
+    fn change_dma(&mut self) {
+        let channel = 0x0400_00B0 + 12 * self.random.below(4);
+        let mut control = 0x8000 | self.random.next() >> 8 & 0x77E0;
+        if control & 0x240 == 0x200 {
+            // Repeated without end it would walk through all memory: back to its start.
+            control |= 0x60;
+        }
+        if self.random.below(4) == 0 {
+            self.set(6, channel);
+            self.set(7, control);
+            self.halfword(false, 7, 6, 10);
+            return;
+        }
+        if self.random.below(4) != 0 {
+            self.write(channel + 8, 0);
+        }
+        let sources = [
+            0x0200_4000,
+            0x0300_4000,
+            0x0600_4000,
+            0x0800_0000,
+            0x0C00_0800,
+        ];
+        let targets = [
+            0x0200_8000,
+            0x0203_FC00,
+            0x0300_4000,
+            0x0501_0000,
+            0x0600_1000,
+            0x0600_C000,
+            0x0701_0000,
+        ];
+        let source = sources[self.random.below(5) as usize] + self.random.below(0x800);
+        let kinds = if self.is_calm { 3 } else { 7 };
+        let target = targets[self.random.below(kinds) as usize] + self.random.below(0x800);
+        let count = 1 + self.random.below(0x180);
+        self.write(channel, source);
+        self.write(channel + 4, target);
+        self.write(channel + 8, control << 16 | count);
     }
 
     /// Everything below 0x4400 calculates with R0 to R7; the rest is loads and stores on
@@ -186,7 +347,7 @@ impl Writer<'_> {
     }
 
     fn step(&mut self) {
-        match self.random.below(13) {
+        match self.random.below(19) {
             0..=2 => self.calculation(),
             3 => self.thumb(),
             // LDR, STR, LDRB, STRB with [R8,#n].
@@ -202,9 +363,7 @@ impl Writer<'_> {
             6 | 7 => {
                 let base = 9 + self.random.below(3);
                 let (rd, place) = (self.low(), self.random.below(0x80) * 2);
-                let split = (place & 0xF0) << 4 | place & 15;
-                self.code
-                    .push(ALWAYS | 0x01C0_00B0 | base << 16 | rd << 12 | split);
+                self.halfword(false, rd, base, place);
             }
             // Video registers: anything but the interrupts of DISPSTAT.
             8 => {
@@ -224,8 +383,7 @@ impl Writer<'_> {
                     let control = self.control();
                     self.set(rd, control);
                 }
-                let split = (place & 0xF0) << 4 | place & 15;
-                self.code.push(ALWAYS | 0x01CC_00B0 | rd << 12 | split);
+                self.halfword(false, rd, 12, place);
             }
             // Wait for a line: LDRH R0,[R12,#6]; TST R0,#n; BNE.
             9 => {
@@ -246,6 +404,12 @@ impl Writer<'_> {
                 ]);
             }
             11 => self.changed_routine(),
+            12 if self.random.below(2) == 0 => self.nested_loops(),
+            12 => self.nested_loops_in_thumb(),
+            13 => self.wait_in_ram(),
+            14 => self.wait_for_silence(),
+            15 => self.change_timer(),
+            16 | 17 => self.change_dma(),
             // A sound register, or four samples: STRH or STR with an address of its own.
             _ => {
                 let place = 0x60 + 2 * self.random.below(0x24);
@@ -264,9 +428,10 @@ impl Writer<'_> {
         }
     }
 
-    /// Writes one or two opcodes of the routine in RAM, then calls it.
+    /// Writes one or two opcodes of a routine, then calls it.
     fn changed_routine(&mut self) {
-        let place = ROUTINE + 2 * self.random.below(ROUTINE_LENGTH - 1);
+        let routine = ROUTINES[self.random.below(2) as usize];
+        let place = routine + 2 * self.random.below(ROUTINE_LENGTH - 1);
         let opcodes = self.routine_opcodes();
         self.set(6, place);
         self.set(7, opcodes);
@@ -275,10 +440,7 @@ impl Writer<'_> {
         } else {
             self.code.push(ALWAYS | 0x01C6_70B0); // STRH R7,[R6]
         }
-        self.set(6, ROUTINE | 1);
-        // MOV LR,PC; BX R6.
-        self.code
-            .extend([ALWAYS | 0x01A0_E00F, ALWAYS | 0x012F_FF16]);
+        self.call(routine | 1);
     }
 }
 
@@ -294,7 +456,7 @@ pub fn noisy_console(mark: &[u8], seed: u32) -> Console {
     console
 }
 
-/// A program that does random things for ever, with interrupts at every HBlank and VBlank.
+/// A program that does random things for ever, with interrupts at every VBlank and mostly HBlank.
 fn random_program(random: &mut Random, is_calm: bool) -> Vec<u32> {
     // At the front: the interrupt handler. LDRH R1,[R0,#0x202] by way of R0 = 0x4000200;
     // acknowledge; count in RAM; the count becomes a scroll offset; BX LR.
@@ -325,15 +487,27 @@ fn random_program(random: &mut Random, is_calm: bool) -> Vec<u32> {
     writer.set(0, 0x0300_7FFC);
     writer.set(1, ORIGIN + 4);
     writer.code.push(ALWAYS | 0x0580_1000);
-    for place in 0..ROUTINE_LENGTH / 2 {
-        writer.set(0, ROUTINE + 4 * place);
-        let opcodes = writer.routine_opcodes();
-        writer.set(1, opcodes);
-        writer.code.push(ALWAYS | 0x0580_1000);
+    for routine in ROUTINES {
+        for place in 0..ROUTINE_LENGTH / 2 {
+            let opcodes = writer.routine_opcodes();
+            writer.write(routine + 4 * place, opcodes);
+        }
+        writer.write(routine + 2 * ROUTINE_LENGTH, 0x4770_4770); // BX LR
     }
-    writer.set(0, ROUTINE + 2 * ROUTINE_LENGTH);
-    writer.set(1, 0x4770_4770); // BX LR
-    writer.code.push(ALWAYS | 0x0580_1000);
+    let waiting = [
+        0xE598_7600, // LDR R7,[R8,#0x600]
+        0xE287_7001, // ADD R7,R7,#1
+        NOTHING,     // or STORE
+        0xE3A0_7000, // MOV R7,#0
+        0xE1DC_00B6, // LDRH R0,[R12,#6]
+        0xE310_0004, // TST R0,#4
+        0xE3A0_0000, // MOV R0,#0
+        0x1AFF_FFF7, // BNE to the start
+        0xE12F_FF1E, // BX LR
+    ];
+    for (address, opcode) in (WAITING..).step_by(4).zip(waiting) {
+        writer.write(address, opcode);
+    }
     // DISPSTAT, IE, IME, and a fast cartridge or a slow one.
     writer.set(12, 0x0400_0000);
     let waits = if writer.random.below(2) == 0 {
@@ -343,16 +517,25 @@ fn random_program(random: &mut Random, is_calm: bool) -> Vec<u32> {
     };
     let control = writer.control();
     let effects = writer.random.below(0x4000);
+    // The sample channels play by timer 0 or 1, and timers and DMA may interrupt.
+    let mixer = 0x330E | writer.random.next() & 0x4400;
+    let interrupts = [3, 0xF7B][writer.random.below(2) as usize];
+    let at_hblank = u32::from(writer.random.below(4) != 0) << 4;
     for (address, value) in [
         (0x0400_0000, control),
-        (0x0400_0004, 0x18),
+        (0x0400_0004, 8 | at_hblank),
         (0x0400_0050, effects),
         // All sound channels, and a timer that drives the samples.
         (0x0400_0084, 0x80),
         (0x0400_0080, 0xFF77),
-        (0x0400_0082, 0x330E),
+        (0x0400_0082, mixer),
         (0x0400_0100, 0x0080_FE00),
-        (0x0400_0200, 3),
+        // Zero units would be the most of all.
+        (0x0400_00B8, 0x40),
+        (0x0400_00C4, 0x40),
+        (0x0400_00D0, 0x40),
+        (0x0400_00DC, 0x40),
+        (0x0400_0200, interrupts),
         (0x0400_0204, waits),
         (0x0400_0208, 1),
     ] {
@@ -370,7 +553,7 @@ fn random_program(random: &mut Random, is_calm: bool) -> Vec<u32> {
     for step in 0..120 {
         if step % 20 == 0 {
             for (register, base, size) in [
-                (9, 0x0600_0000, 0x1_7F00),
+                (9, 0x0600_0000, 0x1_7E00),
                 (10, 0x0500_0000, 0x300),
                 (11, 0x0700_0000, 0x300),
             ] {

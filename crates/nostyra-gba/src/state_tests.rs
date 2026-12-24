@@ -6,7 +6,7 @@ use nostyra_core_kit::{SavedState, StateCodec};
 use crate::cartridge::Cartridge;
 use crate::console::Console;
 use crate::save_state::VERSION;
-use crate::test_programs::{console, noisy_console, state, Random};
+use crate::test_programs::{console, noisy_console, seeds, state, Random};
 
 /// What each version saves. Only add rows: a changed one means that states made by a release
 /// can no longer be read. New or changed fields belong behind `since` with a new `VERSION`.
@@ -29,7 +29,7 @@ const MEMORIES: [&[u8]; 4] = [b"SRAM_V113", b"FLASH_V126", b"FLASH1M_V102", b"EE
 
 #[test]
 fn a_loaded_state_goes_on_as_the_console_did() {
-    for (seed, memory) in (0..12).zip(MEMORIES.iter().cycle()) {
+    for (seed, memory) in seeds().zip(MEMORIES.iter().cycle()) {
         let mut console = noisy_console(memory, seed);
         console.battery_ram().fill(0x3C);
         for frame in 0..3 {
@@ -57,27 +57,42 @@ fn a_loaded_state_goes_on_as_the_console_did() {
 
 #[test]
 fn damaged_states_do_no_harm() {
-    let mut random = Random(99);
-    let mut console = noisy_console(b"EEPROM_V124", 7);
-    console.run_frame(0, true);
-    let saved = state(&mut console);
-    // Memories fill most of it. What counts lies behind them.
-    let rest = saved.len() - 0x2400;
-    for _ in 0..150 {
-        let mut damaged = saved.clone();
-        for _ in 0..1 + random.below(12) {
-            let place = rest + random.below(0x2400) as usize;
-            damaged[place] = [0, 0xFF, 0x80, random.next() as u8][random.below(4) as usize];
+    for (seed, memory) in seeds().zip(MEMORIES.iter().cycle()) {
+        let mut random = Random(seed * 99 + 1);
+        let mut console = noisy_console(memory, seed);
+        console.backup.expect_bits(17);
+        for _ in 0..random.below(3) {
+            console.run_frame(0, true);
         }
-        if console.load_state(&damaged) {
-            console.run_frame(0x3FF, true);
-            console.run_frame(0, false);
-            console.audio().clear();
+        let saved = state(&mut console);
+        // Memories fill most of it: what counts is between video and backup memory, and
+        // behind that.
+        let front = 16 + 0x6_0800;
+        let small = saved.len() - front - console.battery_ram().len();
+        for _ in 0..6 {
+            let mut damaged = saved.clone();
+            for _ in 0..1 + random.below(12) {
+                let place = random.below(small as u32) as usize;
+                let place = if random.below(2) == 0 {
+                    front + place
+                } else {
+                    saved.len() - 1 - place
+                };
+                damaged[place] = [0, 0xFF, 0x80, random.next() as u8][random.below(4) as usize];
+            }
+            if console.load_state(&damaged) {
+                for renders in [true, false, true] {
+                    console.audio().clear();
+                    console.run_frame(0x3FF, renders);
+                    let samples = console.audio().len() / 2;
+                    assert!(samples < 4400, "seed {seed}: {samples} samples in a frame");
+                }
+            }
         }
+        assert!(!console.load_state(&saved[..saved.len() - 1]));
+        assert!(console.load_state(&saved));
+        assert!(state(&mut console) == saved, "seed {seed}");
     }
-    assert!(!console.load_state(&saved[..saved.len() - 1]));
-    assert!(console.load_state(&saved));
-    assert!(state(&mut console) == saved);
 }
 
 #[test]

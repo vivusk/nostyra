@@ -266,7 +266,7 @@ impl Backup {
             let eeprom = &mut self.eeprom;
             // The cartridge does not change, even if the state is older than what is known.
             // And frontends rely on states that never get larger.
-            if known != 0 {
+            if known != 0 || !matches!(eeprom.address_bits, 6 | 14) {
                 eeprom.address_bits = known;
             }
             eeprom.received = eeprom.received.min(2 + 14 + DATA_BITS as u8);

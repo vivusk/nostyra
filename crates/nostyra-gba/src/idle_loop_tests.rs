@@ -5,32 +5,31 @@ use crate::test_programs::{both_ways, console, set, word, STOP};
 /// The registers are the same at each end of the inner loop, which goes round once.
 #[test]
 fn a_loop_around_a_loop_keeps_its_effects() {
-    let ends_below = [
+    let arm = [
+        0xE3A0_1402, // MOV R1,#0x2000000
+        0xE591_0000, // outer: LDR R0,[R1]
+        0xE280_0001, // ADD R0,R0,#1
+        0xE581_0000, // STR R0,[R1]
+        0xE3A0_0000, // MOV R0,#0
         0xE3A0_4002, // MOV R4,#2
         0xE254_4001, // inner: SUBS R4,R4,#1
         0x1AFF_FFFD, // BNE inner
-        0xE1A0_0000,
+        0xEAFF_FFF7, // B outer
     ];
-    let ends_in_the_middle = [
-        0xE3A0_4000, // MOV R4,#0
-        0xE234_4001, // inner: EORS R4,R4,#1
-        0x0A00_0000, // BEQ behind the loop
-        0xEAFF_FFFC, // B inner
+    // The inner loop ends in the middle.
+    let thumb = [
+        0xE3A0_1402, // MOV R1,#0x2000000
+        0xE28F_0001, // ADD R0,PC,#1
+        0xE12F_FF10, // BX R0
+        0x3001_6808, // outer: LDR R0,[R1]; ADD R0,#1
+        0x2000_6008, // STR R0,[R1]; MOV R0,#0
+        0x2400_4280, // CMP R0,R0; MOV R4,#0
+        0x406C_2501, // MOV R5,#1; inner: EOR R4,R5
+        0xE7FC_D000, // BEQ behind the loop; B inner
+        0x46C0_E7F4, // B outer
     ];
-    for inner in [ends_below, ends_in_the_middle] {
-        let code = [
-            &[
-                0xE3A0_1402, // MOV R1,#0x2000000
-                0xE591_0000, // outer: LDR R0,[R1]
-                0xE280_0001, // ADD R0,R0,#1
-                0xE581_0000, // STR R0,[R1]
-                0xE3A0_0000, // MOV R0,#0
-            ][..],
-            &inner,
-            &[0xEAFF_FFF6], // B outer
-        ]
-        .concat();
-        let [fast, plain] = both_ways(&code, 4).map(|mut m| word(&mut m, 0));
+    for code in [&arm[..], &thumb] {
+        let [fast, plain] = both_ways(code, 4).map(|mut m| word(&mut m, 0));
         assert!(plain > 1000);
         assert_eq!(fast, plain);
     }
