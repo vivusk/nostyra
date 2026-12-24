@@ -7,7 +7,7 @@ use crate::apu_channels::{Length, Noise, Pulse, Triangle};
 use crate::apu_dmc::Dmc;
 use crate::console::NEVER;
 use crate::expansion_audio::Expansion;
-use crate::synth::Synth;
+use crate::synth::{Source, Synth};
 
 /// The loudest the console itself gets.
 const FULL_SCALE: f64 = 24_000.0;
@@ -85,9 +85,6 @@ pub struct Apu {
     /// Clocks at which fetches for the sample channel try to stop the CPU; `NEVER` if none.
     pub halts: [i32; 2],
     pub synth: Synth,
-    /// Level of the two groups of channels as last told to the synthesizer.
-    pulse_level: i32,
-    other_level: i32,
     pulse_levels: [i32; 31],
     other_levels: Box<[i32; 203]>,
 }
@@ -109,8 +106,6 @@ impl Apu {
             clock: 0,
             halts: [NEVER; 2],
             synth: Synth::new(cpu_hz),
-            pulse_level: 0,
-            other_level: 0,
             pulse_levels: std::array::from_fn(|sum| mix(95.88, 8128.0, sum)),
             other_levels: Box::new(std::array::from_fn(|sum| mix(163.67, 24_329.0, sum))),
         }
@@ -200,8 +195,7 @@ impl Apu {
     #[inline(always)]
     fn set_pulse_level(&mut self, clock: i32, sum: u8) {
         let level = self.pulse_levels[usize::from(sum.min(30))];
-        self.synth.step(clock, level - self.pulse_level);
-        self.pulse_level = level;
+        self.synth.set(Source::Pulses, clock, level);
     }
 
     fn run_pulses(&mut self, end: i32) {
@@ -215,7 +209,7 @@ impl Apu {
             out(&self.pulses[1], volumes[1]),
         ];
         self.set_pulse_level(self.clock, levels[0] + levels[1]);
-        if !self.synth.muted {
+        if !self.synth.muted() {
             let mut edges = [(i32::MAX, 0); 2];
             for channel in 0..2 {
                 if volumes[channel] > 0 {
@@ -252,12 +246,11 @@ impl Apu {
             + 2 * usize::from(noise & 0xF)
             + usize::from(self.dmc.level);
         let level = self.other_levels[sum.min(202)];
-        self.synth.step(clock, level - self.other_level);
-        self.other_level = level;
+        self.synth.set(Source::Others, clock, level);
     }
 
     fn run_others(&mut self, end: i32, read: &dyn Fn(u16) -> u8) {
-        let noise_volume = if self.synth.muted {
+        let noise_volume = if self.synth.muted() {
             0
         } else {
             self.noise.volume()
@@ -265,7 +258,7 @@ impl Apu {
         if self.dmc.wants_byte() {
             self.fetch_sample(read);
         }
-        let triangle = self.triangle.runs() && !self.synth.muted;
+        let triangle = self.triangle.runs() && !self.synth.muted();
         let dmc = self.dmc.plays();
         self.set_other_level(self.clock, noise_volume);
         loop {
@@ -414,22 +407,6 @@ impl Apu {
         }
     }
 
-    /// Sound on or off. The channels run either way.
-    /// True if that is a change: the sound then starts from silence.
-    pub fn set_muted(&mut self, muted: bool) -> bool {
-        let changes = self.synth.muted != muted;
-        if changes {
-            self.synth.muted = muted;
-            self.restart_sound();
-        }
-        changes
-    }
-
-    fn restart_sound(&mut self) {
-        self.synth.restart();
-        (self.pulse_level, self.other_level) = (0, 0);
-    }
-
     /// After loading a state, which may be damaged; the console's clock is `now`.
     pub fn repair_state(&mut self, now: i32) {
         const LONGEST: i32 = 0x1_0000;
@@ -460,7 +437,7 @@ impl Apu {
         self.frame.start = self.frame.start.clamp(self.clock - LONGEST, self.clock + 8);
         // A step that should be over already would never come.
         self.frame.start += (self.clock - self.frame.next(self.pal)).max(0);
-        self.restart_sound();
+        self.synth.state_loaded();
     }
 }
 

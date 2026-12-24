@@ -2,7 +2,7 @@
 
 use nostyra_core_kit::state_fields;
 
-use super::{repair_next, Chip};
+use super::{repair_timer, Chip};
 
 /// CPU cycles that the chip spends on a voice before it goes on to the next.
 const TURN: i32 = 15;
@@ -130,8 +130,8 @@ impl Chip for Namco163Sound {
         Some(&mut self.ram)
     }
 
-    fn repair(&mut self, now: i32) {
-        repair_next(&mut self.next, now);
+    fn repair(&mut self, clock: i32) {
+        repair_timer(&mut self.next, clock);
         self.address &= 0x7F;
         self.voice &= 7;
         self.outputs = self.outputs.map(|output| output.clamp(-120, 105));

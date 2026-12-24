@@ -229,9 +229,7 @@ impl Console {
     }
 
     pub fn set_muted(&mut self, muted: bool) {
-        if self.bus.apu.set_muted(muted) {
-            self.bus.expansion.restart();
-        }
+        self.bus.apu.synth.set_muted(muted);
     }
 
     pub fn audio(&mut self) -> &mut Vec<i16> {

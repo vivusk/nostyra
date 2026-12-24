@@ -3,7 +3,7 @@
 use nostyra_core_kit::state_fields;
 
 use super::vrc7_tables::{waves, INSTRUMENTS, KEY_SCALE, MULTIPLES, PATTERNS};
-use super::{repair_next, Chip};
+use super::{repair_timer, Chip};
 
 /// CPU cycles per sample of the chip.
 const SAMPLE: i32 = 36;
@@ -268,8 +268,8 @@ impl Chip for Vrc7Sound {
         self.next -= cycles;
     }
 
-    fn repair(&mut self, now: i32) {
-        repair_next(&mut self.next, now);
+    fn repair(&mut self, clock: i32) {
+        repair_timer(&mut self.next, clock);
         for voice in &mut self.voices {
             voice.octave &= 7;
             voice.frequency &= 0x1FF;

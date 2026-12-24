@@ -3,7 +3,7 @@
 
 use nostyra_core_kit::state_fields;
 
-use super::{repair_next, Chip};
+use super::{repair_timer, repair_voice, Chip};
 use crate::apu_channels::Pulse;
 
 /// CPU cycles between the clocks of envelopes and lengths.
@@ -84,11 +84,11 @@ impl Chip for Mmc5Sound {
         }
     }
 
-    fn repair(&mut self, now: i32) {
-        repair_next(&mut self.next_quarter, now);
+    fn repair(&mut self, clock: i32) {
+        repair_timer(&mut self.next_quarter, clock);
         for pulse in &mut self.pulses {
             pulse.repair();
-            repair_next(&mut pulse.next, now);
+            repair_voice(&mut pulse.next, clock);
         }
     }
 }

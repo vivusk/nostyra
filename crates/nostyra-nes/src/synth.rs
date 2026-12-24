@@ -3,6 +3,9 @@
 //! The channels make square-edged waves far finer than the output rate. Each edge is added
 //! as a short band-limited step at its exact time; adding everything up gives the samples.
 //! Whole numbers only, so that the sound is the same on every platform.
+//!
+//! Nothing here is in a save state. The output goes on from where it was when a state is
+//! loaded, and the next levels are steps from there: none, if it is the same moment.
 
 use std::f64::consts::PI;
 use std::sync::OnceLock;
@@ -20,6 +23,14 @@ const CUTOFF: f64 = 0.82;
 const LENGTH: usize = 2048;
 /// The console's output lets no direct current through: about 30 Hz.
 const HIGH_PASS: u32 = 8;
+
+/// What is added up.
+#[derive(Clone, Copy)]
+pub enum Source {
+    Pulses,
+    Others,
+    Expansion,
+}
 
 type Steps = [[i32; TAPS]; PHASES];
 
@@ -57,10 +68,16 @@ pub struct Synth {
     /// Samples per CPU cycle and the place of clock 0 in `changes`, both as 32.32.
     rate: u64,
     origin: u64,
+    /// `origin` after the last frame that was heard.
+    heard_origin: u64,
+    /// As last set for each source.
+    levels: [i32; 3],
+    /// A state was loaded after the last frame that was heard.
+    loaded: bool,
     level: i32,
     /// The slow average that the high pass takes away, with `HIGH_PASS` more bits.
     average: i32,
-    pub muted: bool,
+    muted: bool,
     pub samples: Vec<i16>,
 }
 
@@ -71,6 +88,9 @@ impl Synth {
             changes: Box::new([0; LENGTH]),
             rate: (SAMPLE_RATE / cpu_hz * (1u64 << 32) as f64) as u64,
             origin: 0,
+            heard_origin: 0,
+            levels: [0; 3],
+            loaded: false,
             level: 0,
             average: 0,
             muted: false,
@@ -78,19 +98,55 @@ impl Synth {
         }
     }
 
-    /// The level changes by `by` at this clock of the frame.
     #[inline(always)]
-    pub fn step(&mut self, clock: i32, by: i32) {
-        if self.muted || by == 0 {
+    pub fn muted(&self) -> bool {
+        self.muted
+    }
+
+    /// Sound on or off. While it is off, everything here stays as it was last heard.
+    pub fn set_muted(&mut self, muted: bool) {
+        if self.muted && !muted {
+            if self.loaded {
+                // Back where it stopped, or somewhere else altogether.
+                self.origin = self.heard_origin;
+            } else {
+                // The sound of the frames in between is missing: start from silence.
+                self.changes.fill(0);
+                self.levels = [0; 3];
+                (self.level, self.average) = (0, 0);
+            }
+        }
+        self.muted = muted;
+    }
+
+    #[cfg(test)]
+    pub fn level_of(&self, source: Source) -> i32 {
+        self.levels[source as usize]
+    }
+
+    pub fn state_loaded(&mut self) {
+        self.loaded = true;
+    }
+
+    /// The level of a source from this clock of the frame on.
+    #[inline(always)]
+    pub fn set(&mut self, source: Source, clock: i32, level: i32) {
+        if self.muted {
+            return;
+        }
+        let by = level - self.levels[source as usize];
+        if by == 0 {
             return;
         }
         let at = self.origin + clock.max(0) as u64 * self.rate;
         let sample = (at >> 32) as usize;
         let phase = (at as u32 >> (32 - PHASES.ilog2())) as usize;
+        // If a damaged state leaves no room, the level is set later.
         if let Some(changes) = self.changes.get_mut(sample..sample + TAPS) {
             for (change, tap) in changes.iter_mut().zip(&self.steps[phase]) {
                 *change += tap * by;
             }
+            self.levels[source as usize] = level;
         }
     }
 
@@ -103,6 +159,7 @@ impl Synth {
         if self.muted {
             return;
         }
+        (self.heard_origin, self.loaded) = (self.origin, false);
         for change in &self.changes[..done] {
             self.level += change;
             let out = (self.level >> SCALE) - (self.average >> HIGH_PASS);
@@ -112,13 +169,6 @@ impl Synth {
         }
         self.changes.copy_within(done.., 0);
         self.changes[LENGTH - done..].fill(0);
-    }
-
-    /// Goes on from here without a click: after loading a state, or when sound comes back.
-    pub fn restart(&mut self) {
-        self.changes.fill(0);
-        self.level = 0;
-        self.average = 0;
     }
 }
 
@@ -132,7 +182,7 @@ mod tests {
     #[test]
     fn a_step_arrives_whole_and_fades() {
         let mut synth = Synth::new(CPU);
-        synth.step(1000, 10_000);
+        synth.set(Source::Pulses, 1000, 10_000);
         synth.finish_frame(FRAME);
         let left: Vec<i16> = synth.samples.iter().step_by(2).copied().collect();
         assert_eq!(left.len(), 798);
@@ -155,7 +205,11 @@ mod tests {
                     synth.finish_frame(frame);
                     start += frame;
                 }
-                synth.step(at - start, if i % 2 == 0 { 5000 } else { -5000 });
+                synth.set(
+                    Source::Pulses,
+                    at - start,
+                    if i % 2 == 0 { 5000 } else { 0 },
+                );
             }
             synth.finish_frame(frame);
             synth.samples
@@ -163,5 +217,20 @@ mod tests {
         let (a, b) = (run(FRAME), run(10_000));
         let count = a.len().min(b.len()) - 100;
         assert_eq!(a[..count], b[..count]);
+    }
+
+    /// Only damaged states bring the clock that far. The step must not be missing for ever.
+    #[test]
+    fn a_step_without_room_is_made_up_for() {
+        let mut synth = Synth::new(CPU);
+        synth.set(Source::Pulses, 10 * FRAME, 10_000);
+        synth.finish_frame(FRAME);
+        assert_eq!(synth.level, 0);
+        synth.set(Source::Pulses, 1000, 10_000);
+        synth.finish_frame(FRAME);
+        assert_eq!(synth.level >> SCALE, 10_000);
+        synth.set(Source::Pulses, 1000, 0);
+        synth.finish_frame(FRAME);
+        assert_eq!(synth.level, 0);
     }
 }

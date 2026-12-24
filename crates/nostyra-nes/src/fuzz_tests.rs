@@ -261,7 +261,7 @@ fn vary(file: &mut [u8], random: &mut Random) {
 
 /// Runs a test with a few random programs, or as many as `NES_FUZZ_SEEDS` says: some hundreds
 /// before a release, with `--release`. The first has the plain header.
-fn each_board(test: impl Fn(&str, &[u8], &mut Random) + Sync) {
+pub fn each_board(test: impl Fn(&str, &[u8], &mut Random) + Sync) {
     let seeds = std::env::var("NES_FUZZ_SEEDS").map_or(2, |seeds| seeds.parse().unwrap());
     let next = std::sync::atomic::AtomicUsize::new(0);
     let work = || loop {
