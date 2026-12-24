@@ -53,7 +53,8 @@ impl Vdp {
             self.cut_off = false;
             SpriteList::default()
         };
-        if self.drawing {
+        // After the end of its own picture, a frame that is not shown may have come to the next.
+        if self.drawing || self.picture_end > 0 {
             self.draw_line(line, &sprites);
         }
     }

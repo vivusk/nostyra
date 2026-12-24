@@ -124,3 +124,22 @@ fn a_still_picture_follows_every_register() {
         assert_eq!(left(&vdp), [expected, 0xFF_FFFF]);
     }
 }
+
+#[test]
+fn a_hidden_frame_draws_the_lines_it_has_of_the_next_picture() {
+    let mut vdp = Vdp::new(false);
+    for command in [0x8004, 0x8144, 0x8C81, 0x8F02] {
+        vdp.write_control(command, 0);
+    }
+    let end = vdp.catch_up_within_picture(262 * LINE).unwrap();
+    vdp.rebase(end);
+    // The backdrop turns white; a long copy takes a hidden frame to line 50 of the next one.
+    for command in [0xC000, 0] {
+        vdp.write_control(command, 0);
+    }
+    vdp.write_data(0x0EEE, 0);
+    vdp.drawing = false;
+    vdp.catch_up((262 + 38 + 50) * LINE);
+    let line = |line: usize| vdp.pixels()[WIDTH * line];
+    assert_eq!([line(49), line(100)], [0xFF_FFFF, 0]);
+}
