@@ -76,6 +76,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     console.keep_printed_text();
     let goes_through_states = std::env::var_os("PLAY_STATES").is_some();
+    if std::env::var_os("PLAY_SLOW").is_some() {
+        console.skip_nothing();
+    }
     let sound_path = std::env::var_os("PLAY_SOUND");
     let mut sound = sound_path.as_ref().map(|_| Vec::new());
     let mut input = Input::NONE;

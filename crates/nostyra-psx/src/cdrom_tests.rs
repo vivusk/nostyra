@@ -5,8 +5,8 @@ use nostyra_core_kit::SavedState;
 use crate::cdrom::kind;
 use crate::console::Console;
 use crate::disc::Discs;
-use crate::test_disc::{DATA, MIXED, SONG};
-use crate::test_programs::{console_with_discs, state};
+use crate::test_disc::{self, DATA, MIXED, SONG};
+use crate::test_programs::{console_with_discs, for_each_seed, state, use_devices, Random};
 
 const DRIVE: u32 = 0x1F80_1800;
 
@@ -285,4 +285,44 @@ fn a_disc_is_known_whatever_the_image_is_like() {
     let saved = state(&mut one.console);
     one.console.discs = open("bare.bin");
     assert!(one.console.load_state(&saved));
+}
+
+/// Whatever is wrong with the files, the console goes on, and says what a state needs.
+#[test]
+fn damaged_discs_do_no_harm() {
+    for_each_seed(|seed| {
+        let mut random = Random(seed + 4000);
+        for _ in 0..4 {
+            let damage = |image: &mut Vec<u8>, sheet: &mut Vec<u8>| {
+                // What the start reads lies at the beginning.
+                for _ in 0..random.below(60) {
+                    let sector = [16, 18, 19, 20, random.below(300)][random.below(5) as usize];
+                    let place = (sector * 2352 + random.below(400)) as usize;
+                    image[place] = [0, 0xFF, 0x80, random.next() as u8][random.below(4) as usize];
+                }
+                match random.below(6) {
+                    0 => image.truncate(random.below(image.len() as u32) as usize),
+                    1 => image.truncate(random.below(3) as usize),
+                    2 | 3 => {
+                        let place = random.below(sheet.len() as u32) as usize;
+                        sheet[place] = b"0 9:\n\"A"[random.below(7) as usize];
+                    }
+                    _ => {}
+                }
+            };
+            let open = |path: &std::path::Path| Console::open(path, &|_| None, false);
+            let Ok(mut console) = test_disc::with_damage(damage, open) else {
+                continue;
+            };
+            for frame in 0..40 {
+                console.run_frame();
+                if frame > 20 {
+                    use_devices(&mut console, &mut random);
+                }
+            }
+            let saved = state(&mut console);
+            assert!(console.load_state(&saved), "seed {seed}");
+            assert!(state(&mut console) == saved, "seed {seed}");
+        }
+    });
 }

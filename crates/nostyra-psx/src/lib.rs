@@ -40,6 +40,9 @@ mod gpu_tests;
 mod gte;
 #[cfg(test)]
 mod hardware_tests;
+mod idle_loop;
+#[cfg(test)]
+mod idle_loop_tests;
 mod interrupts;
 mod io;
 mod libretro_core;

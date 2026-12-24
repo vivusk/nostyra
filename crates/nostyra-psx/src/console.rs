@@ -7,6 +7,7 @@ use crate::disc::Discs;
 use crate::dma::{Dma, CHANNELS};
 use crate::gpu::Gpu;
 use crate::gte::Gte;
+use crate::idle_loop::Waiting;
 use crate::interrupts::{line, Interrupts};
 use crate::mdec::Mdec;
 use crate::memory::Memory;
@@ -69,6 +70,7 @@ pub struct Console {
     pub(crate) message: Option<String>,
     /// Everything runs in the plain interpreter, for comparison.
     pub(crate) is_plain: bool,
+    pub(crate) waiting: Waiting,
     /// The last picture that was asked for, and its size.
     pub(crate) picture: Vec<u32>,
     pub(crate) view: View,
@@ -112,6 +114,7 @@ impl Console {
             program: Vec::new(),
             message: None,
             is_plain: false,
+            waiting: Waiting::new(),
             picture: Vec::new(),
             view: View::default(),
             audio: Vec::new(),
@@ -147,8 +150,17 @@ impl Console {
                     return;
                 }
             }
+            let start = self.cpu.pc;
             self.run_block();
+            if self.cpu.pc <= start {
+                self.notice_round();
+            }
         }
+    }
+
+    /// Runs every round of loops that only wait, for comparison.
+    pub fn skip_nothing(&mut self) {
+        self.waiting.is_off = true;
     }
 
     /// Video memory, 1024 pixels per line.
@@ -202,6 +214,7 @@ impl Console {
 
     /// Handles events up to `now`, in their order.
     fn run_events(&mut self, now: u64) {
+        self.waiting.forget();
         loop {
             let time = self.next_device_event();
             if time > now {

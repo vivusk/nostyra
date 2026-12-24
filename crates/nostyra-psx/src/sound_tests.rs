@@ -25,7 +25,7 @@ const HALL: [u16; 32] = [
     0x09C2, 0x05C1, 0x05C0, 0x041A, 0x0274, 0x013A, 0x8000, 0x8000,
 ];
 
-fn write(console: &mut Console, register: u32, value: u16) {
+pub(crate) fn write(console: &mut Console, register: u32, value: u16) {
     let now = console.clock;
     console.write_io(SPU + register, value.into(), 2, now);
 }
@@ -48,14 +48,20 @@ fn left(sound: &[i16]) -> Vec<i32> {
 }
 
 /// A block of samples that are all the same, before `shift`.
-fn flat_block(console: &mut Console, address: usize, flags: u16, shift: u16, nibble: u16) {
+pub(crate) fn flat_block(
+    console: &mut Console,
+    address: usize,
+    flags: u16,
+    shift: u16,
+    nibble: u16,
+) {
     let at = address / 2;
     console.spu.ram[at] = flags << 8 | shift;
     console.spu.ram[at + 1..at + 8].fill(nibble * 0x1111);
 }
 
 /// Voice `n` at full volume, without a slow start, at 44100 Hz.
-fn prepare(console: &mut Console, n: u32, address: u32) {
+pub(crate) fn prepare(console: &mut Console, n: u32, address: u32) {
     for (register, value) in [
         (0, 0x3FFF),
         (2, 0x3FFF),

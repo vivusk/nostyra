@@ -78,6 +78,11 @@ impl Code {
         }
     }
 
+    /// Whether instructions near a place in RAM are decoded.
+    pub fn has_code(&self, at: usize) -> bool {
+        self.marks[(at & (RAM - 1)) >> 6]
+    }
+
     /// Forgets instructions and all that depends on them.
     #[inline(never)]
     fn forget(&mut self, at: usize, count: usize) {

@@ -162,3 +162,21 @@ pub fn with_discs<R>(open: impl FnOnce(&Path) -> R) -> R {
     let files = FILES.get_or_init(files).clone();
     with_source(Rc::new(files), || open(Path::new("discs/all.m3u")))
 }
+
+/// Opens the first disc with its files changed by `damage`: the image and the cue sheet.
+#[cfg(test)]
+pub fn with_damage<R>(
+    damage: impl FnOnce(&mut Vec<u8>, &mut Vec<u8>),
+    open: impl FnOnce(&Path) -> R,
+) -> R {
+    static IMAGE: OnceLock<Vec<u8>> = OnceLock::new();
+    let mut image = IMAGE.get_or_init(|| image(0)).clone();
+    let mut sheet = b"FILE \"0\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n  \
+        TRACK 02 AUDIO\n    INDEX 00 00:03:15\n    INDEX 01 00:03:30\n"
+        .to_vec();
+    damage(&mut image, &mut sheet);
+    let mut files = MemoryFiles::new();
+    files.insert("discs/0", image);
+    files.insert("discs/0.cue", sheet);
+    with_source(Rc::new(files), || open(Path::new("discs/0.cue")))
+}

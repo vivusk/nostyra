@@ -127,6 +127,7 @@ impl Console {
         cpu.gte_ready = cpu.gte_ready.min(clock + 64);
         self.memory.set_isolation(self.cpu.status());
         self.code.forget_all();
+        self.waiting.forget();
 
         self.gpu.repair(clock);
         self.timers.repair(&self.gpu.beam, clock);

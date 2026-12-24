@@ -209,7 +209,7 @@ pub fn stir(console: &mut Console, random: &mut Random) {
 }
 
 /// Gives the drive, the serial port and the video decoder something to do.
-fn use_devices(console: &mut Console, random: &mut Random) {
+pub fn use_devices(console: &mut Console, random: &mut Random) {
     let now = console.clock;
     let drive = 0x1F80_1800;
     if random.below(12) == 0 {
