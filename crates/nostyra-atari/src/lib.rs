@@ -9,6 +9,8 @@ mod cart2600;
 mod cart7800;
 pub mod console2600;
 pub mod console7800;
+#[cfg(test)]
+mod console_tests;
 pub mod controls2600;
 mod controls7800;
 #[cfg(test)]

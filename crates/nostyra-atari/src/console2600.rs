@@ -29,6 +29,8 @@ pub struct Console2600 {
     pub is_pal: bool,
     /// Lines in a frame, as the game makes them.
     pub lines: i32,
+    /// Processor clocks that the last frame took.
+    pub frame_clocks: i32,
 }
 
 pub struct Bus {
@@ -91,6 +93,7 @@ impl Console2600 {
             },
             is_pal: false,
             lines: 262,
+            frame_clocks: 0,
         };
         console.cpu.zero = 1;
         console.reset();
@@ -116,7 +119,7 @@ impl Console2600 {
         bus.deadline = MOST_LINES * LINE / SPEED;
         let clock = bus.clock;
         bus.clock = self.cpu.run(bus, clock);
-        bus.finish_frame();
+        self.frame_clocks = bus.finish_frame();
     }
 
     /// Plays without a picture to find out what the game is like.
@@ -143,7 +146,7 @@ struct Trial {
 }
 
 impl Bus {
-    fn finish_frame(&mut self) {
+    fn finish_frame(&mut self) -> i32 {
         let time = self.tia.finish_frame(self.clock * SPEED);
         let clocks = time / SPEED;
         self.clock -= clocks;
@@ -152,6 +155,7 @@ impl Bus {
         if let Some(dpc) = &mut self.cart.dpc {
             dpc.finish_frame(clocks);
         }
+        clocks
     }
 
     #[inline(always)]
@@ -170,7 +174,9 @@ impl Bus {
     #[cold]
     fn write_sync(&mut self, register: u16, value: u8, clock: i32) {
         if self.tia.frame_over {
-            self.deadline = self.tia.frame_end() / SPEED;
+            // Only ever sooner: programs that write in every line, or keep starting lines anew,
+            // would put off the end for ever.
+            self.deadline = self.deadline.min(self.tia.frame_end() / SPEED);
         }
         if register == 1 {
             self.controls.blank(value, clock);
