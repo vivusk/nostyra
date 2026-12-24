@@ -4,14 +4,15 @@
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
-use system_catalog::{cores_for_system, SystemSpec, DISPLAY_ORDER};
+use system_catalog::{cores_for_system, CoreSpec, SystemSpec, DISPLAY_ORDER};
 use tauri::{AppHandle, Manager};
 
 use crate::app_state::AppState;
 use crate::bundled_core_path::bundled_core_dirs;
 use crate::command_error::{CommandError, CommandResult};
 use crate::commands::blocking::run_blocking;
-use crate::commands::core_resolution::{chosen_core_in, core_by_id, is_usable_in};
+use crate::commands::core_resolution::{core_by_id, is_usable_in, resolve_choice};
+use crate::mobile_platform_catalog::mobile_cores_for_system;
 
 /// The core choice of one system.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -50,15 +51,17 @@ pub struct CoreOption {
     pub available: bool,
 }
 
-/// Systems with a choice of cores, in display order (none on mobile yet).
+/// Systems with a choice of cores, in display order.
 #[tauri::command]
 pub async fn get_core_choices(app: AppHandle) -> CommandResult<Vec<SystemCoreChoice>> {
-    if cfg!(mobile) {
-        return Ok(Vec::new());
-    }
     run_blocking(move || {
         let state = app.state::<AppState>();
-        core_choices_in(&state.paths.data_root, &bundled_core_dirs())
+        let data_root = &state.paths.data_root;
+        Ok(if cfg!(mobile) {
+            mobile_core_choices(data_root)
+        } else {
+            core_choices_in(data_root, &bundled_core_dirs())
+        })
     })
     .await
 }
@@ -72,49 +75,66 @@ pub async fn set_core_choice(
 ) -> CommandResult<()> {
     run_blocking(move || {
         let state = app.state::<AppState>();
-        store_choice(
-            &state.paths.data_root,
-            &bundled_core_dirs(),
-            &system_id,
-            &core_id,
-        )?;
+        let data_root = &state.paths.data_root;
+        if cfg!(mobile) {
+            store_mobile_choice(data_root, &system_id, &core_id)?;
+        } else {
+            store_choice(data_root, &bundled_core_dirs(), &system_id, &core_id)?;
+        }
         tracing::info!(system_id, core_id, "core chosen");
         Ok(())
     })
     .await
 }
 
-fn core_choices_in(
-    data_root: &Path,
-    bundled_dirs: &[PathBuf],
-) -> CommandResult<Vec<SystemCoreChoice>> {
-    let mut choices = Vec::new();
-    for system in DISPLAY_ORDER {
-        let choice = system_choice(data_root, bundled_dirs, system)?;
-        if choice.options.len() >= 2 || choice.unavailable.is_some() {
-            choices.push(choice);
-        }
-    }
-    Ok(choices)
+/// A core and whether this device can use it.
+type OfferedCore = (&'static CoreSpec, bool);
+
+fn core_choices_in(data_root: &Path, bundled_dirs: &[PathBuf]) -> Vec<SystemCoreChoice> {
+    choices_from(data_root, |system| {
+        let cores = cores_for_system(system.id).into_iter();
+        cores
+            .map(|core| (core, is_usable_in(bundled_dirs, core)))
+            .collect()
+    })
 }
 
+/// The mobile app offers what it ships and nothing else.
+fn mobile_core_choices(data_root: &Path) -> Vec<SystemCoreChoice> {
+    choices_from(data_root, |system| {
+        let cores = mobile_cores_for_system(system.id).into_iter();
+        cores.map(|core| (core, true)).collect()
+    })
+}
+
+fn choices_from(
+    data_root: &Path,
+    cores_of: impl Fn(&SystemSpec) -> Vec<OfferedCore>,
+) -> Vec<SystemCoreChoice> {
+    DISPLAY_ORDER
+        .iter()
+        .filter_map(|system| system_choice(data_root, system, &cores_of(system)))
+        .filter(|choice| choice.options.len() >= 2 || choice.unavailable.is_some())
+        .collect()
+}
+
+/// `cores`: default core first; `None` when there is none (system not on this platform).
 fn system_choice(
     data_root: &Path,
-    bundled_dirs: &[PathBuf],
     system: &'static SystemSpec,
-) -> CommandResult<SystemCoreChoice> {
-    let resolution = chosen_core_in(data_root, bundled_dirs, system.id)?;
-    let options = cores_for_system(system.id)
-        .into_iter()
-        .map(|core| CoreOption {
-            core_id: core.id,
-            display_name: core.display_name,
-            is_default: core.id == system.default_core_id,
-            experimental: core.experimental,
-            available: is_usable_in(bundled_dirs, core),
-        })
-        .collect();
-    Ok(SystemCoreChoice {
+    cores: &[OfferedCore],
+) -> Option<SystemCoreChoice> {
+    let (default, _) = cores.first()?;
+    let usable = |wanted: &CoreSpec| cores.iter().any(|(core, ok)| core.id == wanted.id && *ok);
+    let resolution = resolve_choice(data_root, system.id, default, usable);
+    let options = cores.iter().map(|&(core, available)| CoreOption {
+        core_id: core.id,
+        display_name: core.display_name,
+        is_default: core.id == default.id,
+        experimental: core.experimental,
+        available,
+    });
+    Some(SystemCoreChoice {
         system_id: system.id,
         system_name: system.display_name,
         stored_core_id: config_layers::read_core_choice(data_root, system.id),
@@ -123,16 +143,32 @@ fn system_choice(
             display_name: fallback.wanted_label(),
             id: fallback.wanted_id,
         }),
-        options,
+        options: options.collect(),
     })
 }
 
-/// Only a registry core that plays the system and is usable here is ever written.
 fn store_choice(
     data_root: &Path,
     bundled_dirs: &[PathBuf],
     system_id: &str,
     core_id: &str,
+) -> CommandResult<()> {
+    let usable = |core: &CoreSpec| is_usable_in(bundled_dirs, core);
+    store_usable_choice(data_root, system_id, core_id, usable)
+}
+
+fn store_mobile_choice(data_root: &Path, system_id: &str, core_id: &str) -> CommandResult<()> {
+    let shipped = mobile_cores_for_system(system_id);
+    let usable = |core: &CoreSpec| shipped.iter().any(|own| own.id == core.id);
+    store_usable_choice(data_root, system_id, core_id, usable)
+}
+
+/// Only a registry core that plays the system and is usable here is ever written.
+fn store_usable_choice(
+    data_root: &Path,
+    system_id: &str,
+    core_id: &str,
+    usable: impl Fn(&CoreSpec) -> bool,
 ) -> CommandResult<()> {
     let core = core_by_id(core_id)?;
     if !core.systems.contains(&system_id) {
@@ -141,7 +177,7 @@ fn store_choice(
             core.display_name
         )));
     }
-    if !is_usable_in(bundled_dirs, core) {
+    if !usable(core) {
         return Err(CommandError::invalid(format!(
             "The {} core is not available on this device.",
             core.display_name

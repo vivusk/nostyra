@@ -1,7 +1,8 @@
-//! Desktop-compatible numbered slots and resume points.
+//! Desktop-compatible numbered slots and resume points. `prefix`: the core's
+//! `state_stem_prefix`, which keeps the files of two cores apart.
 use ipc_protocol::{
-    state_file, state_slot_file, StateSidecar, StateSlotId, MAX_STATE_SLOT, SIDECAR_FILE_EXT,
-    STATE_FILE_EXT, THUMBNAIL_FILE_EXT,
+    state_file_for, StateSidecar, StateSlotId, MAX_STATE_SLOT, SIDECAR_FILE_EXT, STATE_FILE_EXT,
+    THUMBNAIL_FILE_EXT,
 };
 use std::{
     fs::{self, File},
@@ -13,6 +14,7 @@ const DETAILS: &str = "This save state has no readable details.";
 
 pub fn write(
     dir: &Path,
+    prefix: &str,
     slot: StateSlotId,
     header: &StateSidecar,
     state: &[u8],
@@ -20,18 +22,27 @@ pub fn write(
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let json = serde_json::to_vec_pretty(header).map_err(|e| e.to_string())?;
     for (ext, data) in [(SIDECAR_FILE_EXT, json.as_slice()), (STATE_FILE_EXT, state)] {
-        config_layers::write_atomically(&state_file(dir, slot, ext), data)
+        config_layers::write_atomically(&state_file_for(dir, prefix, slot, ext), data)
             .map_err(|_| "Could not write the state file.")?;
     }
-    let _ = fs::remove_file(state_file(dir, slot, THUMBNAIL_FILE_EXT));
+    let _ = fs::remove_file(state_file_for(dir, prefix, slot, THUMBNAIL_FILE_EXT));
     Ok(())
 }
-pub fn read(dir: &Path, slot: StateSlotId, max: usize) -> Result<(StateSidecar, Vec<u8>), String> {
-    let file = File::open(state_file(dir, slot, STATE_FILE_EXT)).map_err(|e| match e.kind() {
-        io::ErrorKind::NotFound => format!("Slot {slot} is empty."),
-        _ => "Could not open the state file.".into(),
-    })?;
-    let meta = File::open(state_file(dir, slot, SIDECAR_FILE_EXT)).map_err(|_| DETAILS)?;
+pub fn read(
+    dir: &Path,
+    prefix: &str,
+    slot: StateSlotId,
+    max: usize,
+) -> Result<(StateSidecar, Vec<u8>), String> {
+    let file =
+        File::open(state_file_for(dir, prefix, slot, STATE_FILE_EXT)).map_err(|e| {
+            match e.kind() {
+                io::ErrorKind::NotFound => format!("Slot {slot} is empty."),
+                _ => "Could not open the state file.".into(),
+            }
+        })?;
+    let meta =
+        File::open(state_file_for(dir, prefix, slot, SIDECAR_FILE_EXT)).map_err(|_| DETAILS)?;
     let header: StateSidecar =
         serde_json::from_reader(io::BufReader::new(meta.take(4 * 1024 * 1024)))
             .map_err(|_| DETAILS)?;
@@ -48,9 +59,11 @@ pub fn read(dir: &Path, slot: StateSlotId, max: usize) -> Result<(StateSidecar, 
     }
     Ok((header, bytes))
 }
-pub fn occupied(dir: &Path) -> i32 {
+pub fn occupied(dir: &Path, prefix: &str) -> i32 {
     (0..=MAX_STATE_SLOT)
-        .filter(|s| state_slot_file(dir, *s, STATE_FILE_EXT).is_file())
+        .filter(|s| {
+            state_file_for(dir, prefix, StateSlotId::Numbered(*s), STATE_FILE_EXT).is_file()
+        })
         .fold(0, |mask, s| mask | (1 << s))
 }
 #[test]
@@ -58,7 +71,7 @@ fn desktop_slots() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     assert_eq!(
-        read(dir, StateSlotId::Numbered(0), 3).unwrap_err(),
+        read(dir, "", StateSlotId::Numbered(0), 3).unwrap_err(),
         "Slot 0 is empty."
     );
     let body = b"abc";
@@ -70,23 +83,72 @@ fn desktop_slots() {
     };
     fs::write(dir.join("slot3.png"), body).unwrap();
     for slot in [0, 3] {
-        write(dir, StateSlotId::Numbered(slot), &header, body).unwrap()
+        write(dir, "", StateSlotId::Numbered(slot), &header, body).unwrap()
     }
     assert!(!dir.join("slot3.png").exists());
-    write(dir, StateSlotId::Auto, &header, body).unwrap();
+    write(dir, "", StateSlotId::Auto, &header, body).unwrap();
     assert!(dir.join("auto.state").is_file());
     assert!(dir.join("auto.json").is_file());
-    assert_eq!(read(dir, StateSlotId::Auto, 3).unwrap().1, body);
-    assert_eq!(occupied(dir), 9);
-    let (meta, state) = read(dir, StateSlotId::Numbered(3), 3).unwrap();
+    assert_eq!(read(dir, "", StateSlotId::Auto, 3).unwrap().1, body);
+    assert_eq!(occupied(dir, ""), 9);
+    let (meta, state) = read(dir, "", StateSlotId::Numbered(3), 3).unwrap();
     assert_eq!(meta.sram_crc32, Some(1));
     assert!(meta.build.is_none());
     assert_eq!(state, body);
-    assert_eq!(read(dir, StateSlotId::Numbered(3), 2).unwrap_err(), DAMAGED);
+    assert_eq!(
+        read(dir, "", StateSlotId::Numbered(3), 2).unwrap_err(),
+        DAMAGED
+    );
     for bad in ["abd", "ab"] {
         fs::write(dir.join("slot3.state"), bad).unwrap();
-        assert_eq!(read(dir, StateSlotId::Numbered(3), 3).unwrap_err(), DAMAGED);
+        assert_eq!(
+            read(dir, "", StateSlotId::Numbered(3), 3).unwrap_err(),
+            DAMAGED
+        );
     }
     fs::remove_file(dir.join("slot3.json")).unwrap();
-    assert_eq!(read(dir, StateSlotId::Numbered(3), 3).unwrap_err(), DETAILS);
+    assert_eq!(
+        read(dir, "", StateSlotId::Numbered(3), 3).unwrap_err(),
+        DETAILS
+    );
+}
+
+#[test]
+fn mobile_states_of_two_cores_do_not_overwrite_each_other() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let default = system_catalog::core_for_system(system_catalog::SNES.id).unwrap();
+    let cores = [default, &system_catalog::NOSTYRA_SNES];
+    let body = |core: &system_catalog::CoreSpec| core.id.as_bytes().to_vec();
+    for slot in [StateSlotId::Numbered(2), StateSlotId::Auto] {
+        for core in cores {
+            let state = body(core);
+            let header = StateSidecar {
+                core_name: core.id.into(),
+                state_len: Some(state.len() as u64),
+                state_crc32: Some(crc32fast::hash(&state)),
+                ..Default::default()
+            };
+            write(dir, core.state_stem_prefix, slot, &header, &state).unwrap();
+        }
+        for core in cores {
+            let (header, state) = read(dir, core.state_stem_prefix, slot, 64).unwrap();
+            assert_eq!((header.core_name.as_str(), state), (core.id, body(core)));
+        }
+    }
+    for name in ["slot2", "nostyra-slot2", "auto", "nostyra-auto"] {
+        for ext in ["state", "json"] {
+            assert!(dir.join(format!("{name}.{ext}")).is_file(), "{name}.{ext}");
+        }
+    }
+    fs::remove_file(dir.join("slot2.state")).unwrap();
+    assert_eq!(occupied(dir, ""), 0);
+    assert_eq!(occupied(dir, cores[1].state_stem_prefix), 1 << 2);
+    // A new state drops the picture of the old one, and only its own.
+    for name in ["slot3.png", "nostyra-slot3.png"] {
+        fs::write(dir.join(name), b"png").unwrap();
+    }
+    let slot = StateSlotId::Numbered(3);
+    write(dir, "nostyra-", slot, &StateSidecar::default(), b"x").unwrap();
+    assert!(dir.join("slot3.png").is_file() && !dir.join("nostyra-slot3.png").exists());
 }

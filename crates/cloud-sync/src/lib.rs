@@ -74,6 +74,8 @@ mod sync_executor_gc_tests;
 #[cfg(test)]
 mod sync_executor_late_blob_tests;
 #[cfg(test)]
+mod sync_executor_phone_tests;
+#[cfg(test)]
 mod sync_executor_pull_only_tests;
 #[cfg(test)]
 mod sync_executor_race_tests;
@@ -126,7 +128,7 @@ pub use sync_outcome::{
 };
 pub use sync_plan_executor::{sync_unit, MANIFEST_FILE};
 pub use sync_progress::{SyncPhase, SyncProgress};
-pub use sync_scope::{SyncScope, MAX_SYNC_FILE_BYTES};
+pub use sync_scope::{LateName, SyncScope, MAX_SYNC_FILE_BYTES};
 pub use sync_scope_maps::{scope_maps, ScopedMaps};
 pub use sync_staging::is_safe_relative_path;
 pub use sync_unit::{SyncUnit, PS2_MEMCARDS_UNIT_KEY};

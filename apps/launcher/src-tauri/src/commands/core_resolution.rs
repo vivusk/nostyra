@@ -14,6 +14,7 @@ use system_catalog::{CoreSource, CoreSpec};
 
 use crate::bundled_core_path::{bundled_core_dirs, bundled_core_in, bundled_core_path};
 use crate::command_error::{CommandError, CommandResult};
+use crate::mobile_platform_catalog::chosen_mobile_core;
 
 /// The core that plays a system on this device.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,6 +22,16 @@ pub struct CoreResolution {
     pub core: &'static CoreSpec,
     /// Set when the user chose another core that cannot be used here.
     pub fallback: Option<CoreFallback>,
+}
+
+impl CoreResolution {
+    /// `core` plays as asked.
+    fn of(core: &'static CoreSpec) -> Self {
+        Self {
+            core,
+            fallback: None,
+        }
+    }
 }
 
 /// The chosen core that cannot be used, and why.
@@ -74,11 +85,11 @@ pub fn chosen_core_for_platform(
     platform_id: &str,
 ) -> CommandResult<CoreResolution> {
     if cfg!(mobile) {
-        // The mobile apps carry no core of ours yet and have their own core table.
-        return default_core_for_platform(platform_id).map(|core| CoreResolution {
-            core,
-            fallback: None,
-        });
+        // A system the mobile app cannot play still has files made on other devices.
+        return match chosen_mobile_core(data_root, platform_id) {
+            Some(resolution) => Ok(resolution),
+            None => default_core_for_platform(platform_id).map(CoreResolution::of),
+        };
     }
     chosen_core_in(data_root, &bundled_core_dirs(), platform_id)
 }
@@ -90,32 +101,36 @@ pub(super) fn chosen_core_in(
     platform_id: &str,
 ) -> CommandResult<CoreResolution> {
     let default = default_core_for_platform(platform_id)?;
+    let usable = |core: &CoreSpec| is_usable_in(bundled_dirs, core);
+    Ok(resolve_choice(data_root, platform_id, default, usable))
+}
+
+/// The stored choice for `platform_id`, or `default` when there is none or this device
+/// cannot use it (`usable`).
+pub(crate) fn resolve_choice(
+    data_root: &Path,
+    platform_id: &str,
+    default: &'static CoreSpec,
+    usable: impl Fn(&CoreSpec) -> bool,
+) -> CoreResolution {
     let Some(wanted_id) = config_layers::read_core_choice(data_root, platform_id) else {
-        return Ok(CoreResolution {
-            core: default,
-            fallback: None,
-        });
+        return CoreResolution::of(default);
     };
     let wanted = system_catalog::core(&wanted_id);
     let reason = match wanted {
         None => CoreFallbackReason::Unknown,
         Some(spec) if !spec.systems.contains(&platform_id) => CoreFallbackReason::NotForSystem,
-        Some(spec) if !is_usable_in(bundled_dirs, spec) => CoreFallbackReason::FileMissing,
-        Some(core) => {
-            return Ok(CoreResolution {
-                core,
-                fallback: None,
-            })
-        }
+        Some(spec) if !usable(spec) => CoreFallbackReason::FileMissing,
+        Some(core) => return CoreResolution::of(core),
     };
-    Ok(CoreResolution {
+    CoreResolution {
         core: default,
         fallback: Some(CoreFallback {
             wanted_id,
             wanted_name: wanted.map(|spec| spec.display_name),
             reason,
         }),
-    })
+    }
 }
 
 /// Whether the user may choose `spec` on this device: a downloadable core always (a

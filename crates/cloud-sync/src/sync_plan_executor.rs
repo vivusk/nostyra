@@ -164,6 +164,7 @@ impl UnitRun<'_, '_> {
         if let Some(manifest) = &remote.planned {
             if pull_only || applied.changed_anything() || !cloud_backups.is_empty() {
                 let next = next_base(
+                    scope,
                     manifest,
                     &snapshot,
                     &applied,

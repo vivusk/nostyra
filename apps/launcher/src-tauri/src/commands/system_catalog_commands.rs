@@ -1,11 +1,14 @@
 //! The system registry as the UI sees it: every system (labels, extensions, pad
 //! actions, core) and the systems the library has games of (Library filter pills).
 
+use std::path::Path;
+
 use serde::Serialize;
 use tauri::State;
 
 use crate::app_state::AppState;
 use crate::command_error::CommandResult;
+use crate::mobile_platform_catalog::chosen_mobile_core;
 
 /// One registry system.
 #[derive(Debug, Serialize)]
@@ -41,12 +44,16 @@ pub struct LibrarySystem {
 
 /// The systems available in this edition, with the core each one uses.
 #[tauri::command]
-pub fn get_systems() -> Vec<SystemView> {
+pub fn get_systems(state: State<'_, AppState>) -> Vec<SystemView> {
+    system_views(&state.paths.data_root)
+}
+
+fn system_views(data_root: &Path) -> Vec<SystemView> {
     system_catalog::ALL_SYSTEMS
         .iter()
         .filter_map(|spec| {
             let core_id = if cfg!(mobile) {
-                crate::mobile_platform_catalog::mobile_core_id(spec.id)?
+                chosen_mobile_core(data_root, spec.id)?.core.id
             } else {
                 spec.default_core_id
             };
@@ -144,7 +151,7 @@ mod tests {
 
     #[test]
     fn systems_carry_their_button_names() {
-        let systems = get_systems();
+        let systems = system_views(Path::new("unused"));
         let view = |id: &str| systems.iter().find(|s| s.id == id).unwrap();
         let genesis = view(system_catalog::GENESIS.id);
         assert_eq!(genesis.pad_labels.len(), 7);
@@ -163,7 +170,7 @@ mod tests {
     #[test]
     fn gamecube_wii_and_ps2_rows_carry_the_registry_labels() {
         // Controls rows = the runner's pad actions, labels as the registry names them.
-        let systems = get_systems();
+        let systems = system_views(Path::new("unused"));
         for spec in [system_catalog::GC, system_catalog::WII, system_catalog::PS2] {
             let view = systems.iter().find(|s| s.id == spec.id).unwrap();
             assert_eq!(view.pad_actions, spec.pad_actions, "{}", spec.id);

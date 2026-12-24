@@ -193,3 +193,38 @@ fn cleared_stat_with_remote_sha_and_changed_file_is_a_plain_push() {
     assert_eq!(plan.push, ["save.srm"]);
     assert!(plan.conflicts.is_empty());
 }
+
+#[test]
+fn files_new_to_the_phone_scope_are_pulled_and_never_deleted_in_the_cloud() {
+    let late = ["nostyra-slot3.state", "rtc.nostyra.bin"];
+    let files = [
+        ("save.srm", Some(("s", true)), 1),
+        (late[0], Some(("t", true)), 1),
+        (late[1], Some(("c", true)), 1),
+    ];
+    let remote = manifest(3, ME, &files);
+    let phone = SyncScope {
+        android: true,
+        sync_states: false,
+        own_core_states: true,
+        ..scope()
+    };
+    // Written while both files were out of scope: listed, never downloaded.
+    let old = base(remote.clone());
+    let local = snapshot(&[("save.srm", "s", 1)]);
+    let plan = plan_sync(&local, Some(&old), Some(&remote), &phone);
+    assert_eq!(plan.pull, late);
+    assert!(plan.delete_remote.is_empty() && plan.conflicts.is_empty());
+    // A different local file is a question, not an overwrite of the cloud's.
+    let local = snapshot(&[("save.srm", "s", 1), (late[1], "mine", 1)]);
+    let plan = plan_sync(&local, Some(&old), Some(&remote), &phone);
+    let asked = Outcome::Conflict(ConflictKind::BothChanged);
+    assert_eq!(outcome(&plan, late[1]), asked);
+    assert!(plan.push.is_empty());
+    // Written with them in scope: missing now means deleted here.
+    let mut known = old;
+    known.late_names = phone.late_names();
+    let local = snapshot(&[("save.srm", "s", 1)]);
+    let plan = plan_sync(&local, Some(&known), Some(&remote), &phone);
+    assert_eq!(plan.delete_remote, late);
+}

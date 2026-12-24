@@ -52,7 +52,11 @@ fn detail_view(state: &AppState, game_id: i64) -> CommandResult<Option<GameDetai
         chosen_core_for_platform(&state.paths.data_root, &detail.game.platform_id).ok();
     #[cfg(mobile)]
     let (core_name, core_version) = (
-        crate::mobile_platform_catalog::mobile_core(&detail.game.platform_id).map(|(_, name)| name),
+        // No name for a system this app does not play.
+        crate::mobile_platform_catalog::plays_on_mobile(&detail.game.platform_id)
+            .then_some(resolution.as_ref())
+            .flatten()
+            .map(|resolution| resolution.core.display_name),
         None,
     );
     #[cfg(not(mobile))]

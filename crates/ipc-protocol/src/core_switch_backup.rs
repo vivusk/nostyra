@@ -4,7 +4,8 @@
 //!
 //! The copies are named `<file>.before-import-<core id>[-<account>]`: cloud sync leaves
 //! such names out in every version of the app. Nobody who stays with the default core
-//! gets any, and nothing here overwrites or removes a file.
+//! gets any, except on a device where another core played before the first sign-in: each
+//! account gets one then. Nothing here overwrites or removes a file.
 
 use std::fs;
 use std::io;
@@ -41,7 +42,8 @@ pub struct CoreSwitchBackup {
 /// Copies every in-game save file of `saves_dir` that has no copy for `core_id` yet, if
 /// `core_id` is not the system's default core, or one of `other_core_ids` (the system's
 /// other cores) has played the game before. `account`: the copies belong to this
-/// account, for devices where several share the folder.
+/// account, for devices where several share the folder. What another core did there before
+/// the first sign-in counts for every account: whose save it became cannot be told.
 ///
 /// After an error the other files are still copied; the failed one is tried again the
 /// next time. The core may be started all the same, so its marker is left then, too, if
@@ -57,20 +59,21 @@ pub fn backup_before_core_switch(
     other_core_ids: &[&str],
     account: Option<&str>,
 ) -> io::Result<CoreSwitchBackup> {
-    let suffix = |id: &str| match account {
+    let suffix = |id: &str, account: Option<&str>| match account {
         Some(account) => format!(".before-import-{id}-{account}"),
         None => format!(".before-import-{id}"),
     };
     let names = file_names(saves_dir)?;
-    let played = |id: &str| {
-        let suffix = suffix(id);
+    let played = |id: &str, account: Option<&str>| {
+        let suffix = suffix(id, account);
         names.iter().any(|name| name.ends_with(&suffix))
     };
-    if core_id == default_core_id && !other_core_ids.iter().any(|id| played(id)) {
+    let mut others = other_core_ids.iter();
+    if core_id == default_core_id && !others.any(|id| played(id, account) || played(id, None)) {
         return Ok(CoreSwitchBackup::default());
     }
-    let first_start = !played(core_id);
-    let suffix = suffix(core_id);
+    let first_start = !played(core_id, account);
+    let suffix = suffix(core_id, account);
     let marker = saves_dir.join(format!("{NO_SAVE}{suffix}"));
     let saves: Vec<&String> = names.iter().filter(|name| is_save_file(name)).collect();
     if saves.is_empty() && first_start {

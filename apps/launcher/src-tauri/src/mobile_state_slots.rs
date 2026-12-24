@@ -17,6 +17,8 @@ use std::{
 pub enum StateSlots {
     Shared {
         directory: PathBuf,
+        /// `CoreSpec::state_stem_prefix`.
+        prefix: &'static str,
         strict: bool,
         notice: Option<String>,
     },
@@ -34,10 +36,12 @@ impl StateSlots {
         name: &str,
     ) -> io::Result<Self> {
         if system_catalog::mobile_core_shares_states(id) {
+            let spec = system_catalog::core(id);
             return Ok(Self::Shared {
                 directory: save.into(),
-                strict: system_catalog::core(id).is_some_and(|spec| spec.strict_state_version),
-                notice: legacy::legacy_notice(&directory, name),
+                prefix: spec.map_or("", |spec| spec.state_stem_prefix),
+                strict: spec.is_some_and(|spec| spec.strict_state_version),
+                notice: legacy::notice_for_core(spec, &directory, name),
             });
         }
         let mut file = File::open(rom)?;
@@ -91,7 +95,9 @@ impl StateSlots {
     }
     pub fn occupied(&self) -> i32 {
         match self {
-            Self::Shared { directory, .. } => shared::occupied(directory),
+            Self::Shared {
+                directory, prefix, ..
+            } => shared::occupied(directory, prefix),
             Self::Legacy { directory, .. } => (0..=SLOT_COUNT)
                 .filter(|slot| state_slot_file(directory, *slot, STATE_FILE_EXT).is_file())
                 .fold(0, |mask, slot| mask | (1 << slot)),
@@ -115,13 +121,15 @@ impl StateSlots {
         };
 
         match self {
-            Self::Shared { directory, .. } => {
+            Self::Shared {
+                directory, prefix, ..
+            } => {
                 sidecar.created_at = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .unwrap_or_default()
                     .as_secs();
                 sidecar.sram_crc32 = core.save_ram_mut().map(|ram| crc32fast::hash(ram));
-                shared::write(directory, slot, &sidecar, &bytes)
+                shared::write(directory, prefix, slot, &sidecar, &bytes)
             }
             Self::Legacy { directory, content } => {
                 sidecar.content_tag = Some(content.clone());
@@ -139,9 +147,12 @@ impl StateSlots {
         let info = core.core_info();
         let state = match self {
             Self::Shared {
-                directory, strict, ..
+                directory,
+                prefix,
+                strict,
+                ..
             } => {
-                let (header, state) = shared::read(directory, slot, MAX_STATE)?;
+                let (header, state) = shared::read(directory, prefix, slot, MAX_STATE)?;
                 if header.core_name != info.name {
                     return Err(format!(
                         "This state was made with {}. This game now uses {}.",

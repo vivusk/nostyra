@@ -78,3 +78,24 @@ fn local_folder_account_id_follows_the_folder() {
         assert_eq!(id, local_folder_account_id(&upper));
     }
 }
+
+#[test]
+fn late_names_are_optional_and_written_by_phones_only() {
+    let manifest = RemoteManifest::empty("dev", "PC");
+    let desktop = serde_json::to_value(BaseManifest::new(manifest.clone())).unwrap();
+    assert!(desktop.get("late_names").is_none(), "{desktop}");
+    let old: BaseManifest = serde_json::from_value(desktop).unwrap();
+    assert!(old.late_names.is_empty());
+    assert!(old.knows("save.srm") && old.knows("rtc.bin"));
+    assert!(!old.knows("nostyra-slot1.state") && !old.knows("rtc.nostyra.bin"));
+
+    let mut phone = BaseManifest::new(manifest);
+    phone.late_names = [LateName::OwnCoreSlots, LateName::OwnCoreClock].into();
+    let json = serde_json::to_value(&phone).unwrap();
+    assert_eq!(
+        json["late_names"],
+        serde_json::json!(["own-core-slots", "own-core-clock"])
+    );
+    assert_eq!(serde_json::from_value::<BaseManifest>(json).unwrap(), phone);
+    assert!(phone.knows("nostyra-slot1.state") && !phone.knows("slot1.state"));
+}

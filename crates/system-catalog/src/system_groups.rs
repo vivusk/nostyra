@@ -2,13 +2,32 @@
 //! outside the registry hard-codes a system id (literal gate).
 
 use crate::{
-    SystemSpec, ATARI2600, ATARI7800, GB, GBA, GBC, GENESIS, GG, LYNX, NES, PSX, SG1000, SMS, SNES,
+    CoreSource, CoreSpec, SystemSpec, ATARI2600, ATARI7800, GB, GBA, GBC, GENESIS, GG, LYNX, NES,
+    NOSTYRA_ATARI, NOSTYRA_GB, NOSTYRA_GBA, NOSTYRA_LYNX, NOSTYRA_NES, NOSTYRA_SEGA, NOSTYRA_SNES,
+    PSX, SG1000, SMS, SNES,
 };
 
 /// Systems supported by the Android launcher.
 pub const ANDROID_SYSTEMS: &[&SystemSpec] = &[
     &NES, &SNES, &GB, &GBC, &GBA, &GENESIS, &SMS, &GG, &SG1000, &ATARI2600, &ATARI7800, &LYNX, &PSX,
 ];
+
+/// Our own cores shipped with the Android app beside the default ones.
+pub const ANDROID_OWN_CORES: &[&CoreSpec] = &[
+    &NOSTYRA_SNES,
+    &NOSTYRA_NES,
+    &NOSTYRA_GB,
+    &NOSTYRA_GBA,
+    &NOSTYRA_SEGA,
+    &NOSTYRA_ATARI,
+    &NOSTYRA_LYNX,
+];
+
+/// Every core the Android app has for this system, the default core first (empty: the
+/// system is not on Android).
+pub fn android_cores_for_system(system_id: &str) -> Vec<&'static CoreSpec> {
+    cores_shipped(ANDROID_SYSTEMS, ANDROID_OWN_CORES, system_id)
+}
 
 /// The bundled Android core's library ID and display name.
 pub fn android_core(system_id: &str) -> Option<(&'static str, &'static str)> {
@@ -17,6 +36,14 @@ pub fn android_core(system_id: &str) -> Option<(&'static str, &'static str)> {
 
 /// Candidate systems bundled for iOS.
 pub const IOS_SYSTEMS: &[&SystemSpec] = ANDROID_SYSTEMS;
+
+/// Our own cores shipped with the iOS app (none yet).
+pub const IOS_OWN_CORES: &[&CoreSpec] = &[];
+
+/// Every core the iOS app has for this system, the default core first.
+pub fn ios_cores_for_system(system_id: &str) -> Vec<&'static CoreSpec> {
+    cores_shipped(IOS_SYSTEMS, IOS_OWN_CORES, system_id)
+}
 
 /// ID and display name of the bundled iOS core.
 pub fn ios_core(system_id: &str) -> Option<(&'static str, &'static str)> {
@@ -35,6 +62,19 @@ fn bundled(systems: &[&SystemSpec], system_id: &str) -> Option<(&'static str, &'
     let system = systems.iter().find(|system| system.id == system_id)?;
     let core = crate::core(system.default_core_id)?;
     Some((core.id, core.display_name))
+}
+
+fn cores_shipped(
+    systems: &[&SystemSpec],
+    own_cores: &[&'static CoreSpec],
+    system_id: &str,
+) -> Vec<&'static CoreSpec> {
+    let Some(default) = bundled(systems, system_id).and_then(|(id, _)| crate::core(id)) else {
+        return Vec::new();
+    };
+    let own = own_cores.iter().copied();
+    let own = own.filter(|core| core.systems.contains(&system_id));
+    std::iter::once(default).chain(own).collect()
 }
 
 /// The linked libretro library shipped for this system in the Android app.
@@ -64,7 +104,7 @@ pub fn mobile_rewinds(system_id: &str) -> bool {
 
 /// Whether the bundled Android core can back a rewind session.
 pub fn mobile_core_rewinds(core_id: &str) -> bool {
-    SNES.default_core_id == core_id
+    core_id == SNES.default_core_id || core_id == NOSTYRA_SNES.id
 }
 
 /// Whether the Android app ships a core for this system.
@@ -103,15 +143,18 @@ pub fn has_large_states(system_id: &str) -> bool {
     LARGE_STATE_SYSTEMS.contains(&system_id)
 }
 
-/// Android cores that use the desktop slot layout and serialization format.
+/// Mobile cores that use the desktop slot layout and serialization format. Ours do on
+/// every platform; their file names carry `CoreSpec::state_stem_prefix`.
 pub fn mobile_core_shares_states(core_id: &str) -> bool {
-    core_id == SNES.default_core_id || core_id == GENESIS.default_core_id
+    core_id == SNES.default_core_id
+        || core_id == GENESIS.default_core_id
+        || crate::core(core_id).is_some_and(|core| core.source == CoreSource::Bundled)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::system_specs::system;
+    use crate::{system_specs::system, CORES};
 
     #[test]
     fn ios_core_mapping() {
@@ -134,6 +177,36 @@ mod tests {
                 system.id == SNES.id,
             );
         }
+    }
+
+    #[test]
+    fn android_offers_our_cores_after_the_default_one() {
+        let ids = |system: &str| -> Vec<&str> {
+            let cores = android_cores_for_system(system);
+            cores.iter().map(|core| core.id).collect()
+        };
+        for system in ANDROID_SYSTEMS {
+            let shipped = ids(system.id);
+            assert_eq!(shipped[0], system.default_core_id);
+            let own = CORES.iter().filter(|core| {
+                core.source == CoreSource::Bundled && core.systems.contains(&system.id)
+            });
+            let own: Vec<&str> = own.map(|core| core.id).collect();
+            assert_eq!(shipped[1..], own, "{}", system.id);
+            assert_eq!(own.is_empty(), system.id == PSX.id);
+            // Until they are built for iOS, that app has the default cores only.
+            assert_eq!(ios_cores_for_system(system.id).len(), 1);
+        }
+        assert!(ids(crate::PSP.id).is_empty());
+    }
+
+    #[test]
+    fn our_cores_share_states_and_only_the_snes_one_rewinds() {
+        for core in ANDROID_OWN_CORES {
+            assert!(mobile_core_shares_states(core.id), "{}", core.id);
+            assert_eq!(mobile_core_rewinds(core.id), core.id == NOSTYRA_SNES.id);
+        }
+        assert!(!mobile_core_shares_states("no-such-core"));
     }
 
     #[test]

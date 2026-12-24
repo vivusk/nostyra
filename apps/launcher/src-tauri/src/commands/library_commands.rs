@@ -53,10 +53,10 @@ fn core_setup_statuses(cores_dir: &Path) -> Vec<CoreSetupStatus> {
         .iter()
         .filter(|core| {
             !cfg!(mobile)
-                || core
-                    .systems
-                    .iter()
-                    .any(|id| crate::mobile_platform_catalog::mobile_core_id(id) == Some(core.id))
+                || core.systems.iter().any(|id| {
+                    let shipped = crate::mobile_platform_catalog::mobile_cores_for_system(id);
+                    shipped.iter().any(|own| own.id == core.id)
+                })
         })
         .map(|core| CoreSetupStatus {
             id: core.id,

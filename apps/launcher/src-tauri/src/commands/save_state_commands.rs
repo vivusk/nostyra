@@ -6,7 +6,7 @@
 //! but marked not loadable (`achievements_mode`).
 
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use ipc_protocol::{
@@ -44,6 +44,17 @@ pub struct SaveStateSlot {
     pub incompatible_reason: Option<String>,
 }
 
+/// The folder a session of `target` keeps its states in on this device.
+fn states_dir(data_root: &Path, target: &GameDataTarget) -> CommandResult<Option<PathBuf>> {
+    #[cfg(mobile)]
+    return crate::mobile_resume_location::session_saves_dir(data_root, target, || {
+        crate::mobile_save_owner::owner_key(data_root)
+    })
+    .map_err(|error| CommandError::new("storage", error.to_string()));
+    #[cfg(not(mobile))]
+    Ok(target.saves_dir(data_root))
+}
+
 /// Used slots of `game_id`: the resume point first, then numbered slots lowest
 /// first. A game without a usable ROM path has none.
 #[tauri::command]
@@ -51,7 +62,7 @@ pub async fn list_save_states(app: AppHandle, game_id: i64) -> CommandResult<Vec
     run_blocking(move || {
         let state = app.state::<AppState>();
         let target = GameDataTarget::load(&state, game_id)?;
-        let Some(dir) = target.saves_dir(&state.paths.data_root) else {
+        let Some(dir) = states_dir(&state.paths.data_root, &target)? else {
             return Ok(Vec::new());
         };
         let mut slots = list_slots(&dir, &StateLoadRule::for_game(&state, &target)?);
@@ -77,7 +88,7 @@ pub async fn delete_save_state(
         let slot = validated(slot)?;
         let state = app.state::<AppState>();
         let target = GameDataTarget::load(&state, game_id)?;
-        let Some(dir) = target.saves_dir(&state.paths.data_root) else {
+        let Some(dir) = states_dir(&state.paths.data_root, &target)? else {
             return Err(CommandError::invalid(
                 "The ROM file was not found. Rescan your library.",
             ));

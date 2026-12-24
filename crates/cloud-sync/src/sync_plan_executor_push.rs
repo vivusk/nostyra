@@ -63,6 +63,7 @@ impl UnitRun<'_, '_> {
         if uploads.is_empty() && plan.delete_remote.is_empty() {
             if let Some(manifest) = &remote.planned {
                 let next = next_base(
+                    &self.ctx.scope,
                     manifest,
                     snapshot,
                     applied,
@@ -135,6 +136,7 @@ impl UnitRun<'_, '_> {
         self.outcome.pushed.clone_from(&plan.push);
         self.outcome.deleted_remote.clone_from(&plan.delete_remote);
         let next = next_base(
+            &self.ctx.scope,
             &manifest,
             snapshot,
             applied,

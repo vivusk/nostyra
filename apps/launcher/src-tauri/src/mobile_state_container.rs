@@ -5,6 +5,7 @@ use std::{
     io::{self, Read},
     path::Path,
 };
+use system_catalog::{CoreSource, CoreSpec};
 pub const SLOT_COUNT: u8 = 5;
 const MAGIC: &[u8] = b"NSTYA\x01";
 pub const MAX_STATE: usize = 32 * 1024 * 1024;
@@ -52,7 +53,17 @@ fn decode(file: &[u8]) -> Option<(StateSidecar, &[u8])> {
     .then_some((header, state))
 }
 
-pub fn legacy_notice(dir: &Path, current: &str) -> Option<String> {
+/// The message about beta states when `core` opens a game with the container folder `dir`.
+/// Never for our cores: what is in there was made by the system's default core, which
+/// still loads it.
+pub fn notice_for_core(core: Option<&CoreSpec>, dir: &Path, name: &str) -> Option<String> {
+    if core.is_some_and(|core| core.source == CoreSource::Bundled) {
+        return None;
+    }
+    legacy_notice(dir, name)
+}
+
+fn legacy_notice(dir: &Path, current: &str) -> Option<String> {
     let marker = dir.join("legacy-notice-shown");
     if marker.exists() {
         return None;
@@ -107,4 +118,34 @@ fn notices_once() {
     assert!(legacy_notice(bad.path(), "new")
         .unwrap()
         .contains("another core"));
+}
+
+#[test]
+fn mobile_no_beta_notice_for_own_cores() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let body = b"state of the default core";
+    let header = StateSidecar {
+        core_name: "Mesen".into(),
+        state_len: Some(body.len() as u64),
+        state_crc32: Some(crc32fast::hash(body)),
+        ..Default::default()
+    };
+    let file = encode(&header, body).unwrap();
+    fs::write(dir.join("slot1.state"), &file).unwrap();
+    let own = &system_catalog::NOSTYRA_NES;
+    assert_eq!(notice_for_core(Some(own), dir, own.id), None);
+    assert!(!dir.join("legacy-notice-shown").exists());
+    assert_eq!(fs::read(dir.join("slot1.state")).unwrap(), file);
+    assert_eq!(fs::read_dir(dir).unwrap().count(), 1);
+
+    // A default core that moved to the desktop files still reports its beta states.
+    let snes = system_catalog::core_for_system(system_catalog::SNES.id);
+    let notice = notice_for_core(snes, dir, "Snes9x").unwrap();
+    assert!(
+        notice.starts_with("1 ") && notice.contains("Mesen"),
+        "{notice}"
+    );
+    assert!(dir.join("legacy-notice-shown").exists());
+    assert_eq!(notice_for_core(snes, dir, "Snes9x"), None, "once");
 }

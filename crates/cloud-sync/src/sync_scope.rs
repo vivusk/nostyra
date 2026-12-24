@@ -3,10 +3,14 @@
 //! out of scope is never pushed, pulled or tombstoned on either side — a states
 //! toggle switched off on one PC never deletes states on another.
 
+use std::collections::BTreeSet;
+
 use ipc_protocol::{
-    is_browser_swap_file, StateSlotId, MAX_STATE_SLOT, OWN_CORE_STATE_PREFIX, STATE_SLOT_FILE_EXTS,
-    WEB_STATE_PREFIX,
+    is_browser_swap_file, StateSlotId, CONTENT_EEPROM_FILE_NAME, MAX_STATE_SLOT,
+    OWN_CLOCK_FILE_NAME, OWN_CORE_STATE_PREFIX, RTC_FILE_NAME, SRAM_FILE_NAME,
+    STATE_SLOT_FILE_EXTS, WEB_STATE_PREFIX,
 };
+use serde::{Deserialize, Serialize};
 
 /// Files larger than this are never uploaded or downloaded (skipped + logged).
 pub const MAX_SYNC_FILE_BYTES: u64 = 256 * 1024 * 1024;
@@ -22,6 +26,10 @@ pub struct SyncScope {
     pub sync_states: bool,
     /// Android restricts sync to in-game saves and compatible numbered slots.
     pub android: bool,
+    /// Read only with `android`: the numbered slots of our own cores
+    /// (`nostyra-slotN.*`), which play the same everywhere, whatever `sync_states` says
+    /// about the slots of the system's default core.
+    pub own_core_states: bool,
     /// Per-file size cap ([`MAX_SYNC_FILE_BYTES`]; smaller in tests).
     pub max_file_bytes: u64,
 }
@@ -31,6 +39,7 @@ impl Default for SyncScope {
         Self {
             sync_states: true,
             android: false,
+            own_core_states: false,
             max_file_bytes: MAX_SYNC_FILE_BYTES,
         }
     }
@@ -53,16 +62,14 @@ impl SyncScope {
             return true;
         }
         if self.android {
-            if self.sync_states && is_numbered_slot(path) {
-                return false;
-            }
-            return !matches!(
-                path,
-                ipc_protocol::SRAM_FILE_NAME
-                    | ipc_protocol::RTC_FILE_NAME
-                    | "content.eeprom"
-                    | "pcsx-card2.mcd"
-            );
+            let included = match LateName::of(path) {
+                Some(group) => self.includes(group),
+                None => matches!(
+                    path,
+                    SRAM_FILE_NAME | RTC_FILE_NAME | CONTENT_EEPROM_FILE_NAME | "pcsx-card2.mcd"
+                ),
+            };
+            return !included;
         }
         if is_excluded_dir(path) {
             return true;
@@ -77,6 +84,54 @@ impl SyncScope {
             return true;
         }
         !self.sync_states && !path.contains('/') && is_state_slot_file(name)
+    }
+
+    /// Whether the Android scope covers the files of `group`.
+    fn includes(&self, group: LateName) -> bool {
+        match group {
+            LateName::Slots => self.sync_states,
+            LateName::OwnCoreSlots => self.own_core_states,
+            LateName::OwnCoreClock => true,
+        }
+    }
+
+    /// The late groups this scope covers (none on desktop, whose base does not use them).
+    pub(crate) fn late_names(&self) -> BTreeSet<LateName> {
+        LateName::ALL
+            .into_iter()
+            .filter(|group| self.android && self.includes(*group))
+            .collect()
+    }
+}
+
+/// Files that joined the Android scope after its first version, or join it by a setting.
+/// A phone's base lists every file of the cloud, so for these it must also record whether
+/// they were in scope: only then does a missing local file mean "deleted here"
+/// (`BaseManifest::knows`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LateName {
+    /// `slotN.*`
+    Slots,
+    /// `nostyra-slotN.*`
+    OwnCoreSlots,
+    /// `rtc.nostyra.bin`
+    OwnCoreClock,
+}
+
+impl LateName {
+    const ALL: [Self; 3] = [Self::Slots, Self::OwnCoreSlots, Self::OwnCoreClock];
+
+    /// The group of `path`, if it is in one.
+    pub(crate) fn of(path: &str) -> Option<Self> {
+        if path == OWN_CLOCK_FILE_NAME {
+            Some(Self::OwnCoreClock)
+        } else if is_numbered_slot(path) {
+            Some(Self::Slots)
+        } else {
+            let own = path.strip_prefix(OWN_CORE_STATE_PREFIX)?;
+            is_numbered_slot(own).then_some(Self::OwnCoreSlots)
+        }
     }
 }
 
@@ -94,7 +149,7 @@ pub(crate) fn is_state_thumbnail(path: &str) -> bool {
     !path.contains('/') && path.ends_with(".png") && is_state_slot_file(path)
 }
 
-pub(crate) fn is_numbered_slot(path: &str) -> bool {
+fn is_numbered_slot(path: &str) -> bool {
     path.starts_with("slot") && is_state_slot_file(path)
 }
 
@@ -198,6 +253,51 @@ mod tests {
             "android-accounts/local/content.eeprom",
         ] {
             assert!(!scope.in_scope(path, 10), "{path}");
+        }
+    }
+
+    #[test]
+    fn android_flags_cover_their_own_slots_only() {
+        // (path, with sync_states only, with own_core_states only)
+        let table = [
+            ("save.srm", true, true),
+            ("rtc.nostyra.bin", true, true),
+            ("slot1.state", true, false),
+            ("slot1.json", true, false),
+            ("nostyra-slot1.state", false, true),
+            ("nostyra-slot9.json", false, true),
+            ("nostyra-slot1.png", false, false),
+            ("slot1.png", false, false),
+            ("nostyra-slot10.state", false, false),
+            ("nostyra-auto.state", false, false),
+            ("nostyra-web-slot1.state", false, false),
+            ("nostyra-nostyra-slot1.state", false, false),
+            ("nested/nostyra-slot1.state", false, false),
+            ("content.eeprom256", false, false),
+            ("rtc.nostyra.bin.before-import-snes9x", false, false),
+        ];
+        let scope = |sync_states, own_core_states| SyncScope {
+            android: true,
+            sync_states,
+            own_core_states,
+            ..SyncScope::default()
+        };
+        for (path, slots, own) in table {
+            assert_eq!(scope(true, false).in_scope(path, 1), slots, "{path}");
+            assert_eq!(scope(false, true).in_scope(path, 1), own, "{path}");
+        }
+        use LateName::{OwnCoreClock, OwnCoreSlots, Slots};
+        assert_eq!(
+            scope(true, false).late_names(),
+            [Slots, OwnCoreClock].into()
+        );
+        assert_eq!(
+            scope(false, true).late_names(),
+            [OwnCoreSlots, OwnCoreClock].into()
+        );
+        assert!(SyncScope::default().late_names().is_empty(), "desktop");
+        for path in ["save.srm", "rtc.bin", "content.eeprom", "slot10.state"] {
+            assert_eq!(LateName::of(path), None, "{path}");
         }
     }
 }

@@ -74,8 +74,12 @@ mod mobile_drive_account;
 mod mobile_frame_timing;
 #[cfg(mobile)]
 mod mobile_game_launch;
+#[cfg(any(mobile, test))]
+mod mobile_game_saves;
 #[cfg(mobile)]
 mod mobile_game_session;
+#[cfg(any(mobile, test))]
+mod mobile_launch_notice;
 #[cfg(any(mobile, test))]
 mod mobile_launch_phase;
 #[cfg(mobile)]
@@ -91,6 +95,8 @@ mod mobile_platform_catalog;
 mod mobile_ra_credentials;
 #[cfg(any(mobile, test))]
 mod mobile_ra_replay;
+#[cfg(any(mobile, test))]
+mod mobile_resume_location;
 #[cfg(mobile)]
 mod mobile_rom_files;
 mod mobile_rom_uri;
@@ -98,6 +104,8 @@ mod mobile_rom_uri;
 mod mobile_save_checkpoint;
 #[cfg(any(mobile, test))]
 mod mobile_save_owner;
+#[cfg(any(mobile, test))]
+mod mobile_save_pair;
 #[cfg(any(mobile, test))]
 mod mobile_shared_state_files;
 #[cfg(any(mobile, test))]

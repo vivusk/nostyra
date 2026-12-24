@@ -5,7 +5,10 @@ use crate::{
     cloud_unit_guard::{clear_units_for_play, mobile_save_dir, session_unit_keys},
     command_error::{CommandError, CommandResult},
     commands::game_data_target::GameDataTarget,
+    mobile_launch_notice::launch_notice,
     mobile_launch_phase::{LaunchPhase, PlayTime},
+    mobile_platform_catalog::chosen_mobile_core,
+    mobile_resume_location::{private_state_dir, LOCAL_ACCOUNT},
     mobile_rom_files,
     mobile_staged_game::{accepts_extension, StagedGame},
 };
@@ -86,7 +89,8 @@ pub fn start(app: &AppHandle, game_id: i64, resume: bool) -> CommandResult<()> {
     }
     let system = system_catalog::system(&game.platform_id)
         .ok_or_else(|| CommandError::invalid("Unknown system"))?;
-    let Some(core) = crate::mobile_platform_catalog::mobile_core_id(system.id) else {
+    let resolution = chosen_mobile_core(&state.paths.data_root, system.id);
+    let Some(resolution) = resolution else {
         return Err(CommandError::invalid(
             "This system is unavailable on this device.",
         ));
@@ -121,6 +125,8 @@ pub fn start(app: &AppHandle, game_id: i64, resume: bool) -> CommandResult<()> {
     let staged = StagedGame::new(&game.rom_path, extension, &files, stage)
         .map_err(|error| CommandError::new("storage", error))?;
     let rom = staged.rom.clone();
+    // Kept only when the game starts: a notice nobody saw is shown the next time.
+    let mut seen_fallbacks = lock(&state.seen_core_fallbacks).clone();
     let launch = (|| -> CommandResult<_> {
         let sha = game_library::game_content_sha1(&rom, system).map_err(CommandError::invalid)?;
         if !sha.eq_ignore_ascii_case(&game.sha1) {
@@ -133,7 +139,7 @@ pub fn start(app: &AppHandle, game_id: i64, resume: bool) -> CommandResult<()> {
             .ok_or_else(|| CommandError::invalid("No game save folder"))?;
         let owner = crate::mobile_save_owner::owner_key(&state.paths.data_root)
             .map_err(|error| CommandError::new("storage", error.to_string()))?;
-        let account = owner.as_deref().unwrap_or("local");
+        let account = owner.as_deref().unwrap_or(LOCAL_ACCOUNT);
         let save = mobile_save_dir(save, system.id, account);
         if let Some(owner) = owner.as_deref() {
             let units = crate::cloud_unit_guard::game_sync_units(&state.paths.data_root, &target)
@@ -171,14 +177,13 @@ pub fn start(app: &AppHandle, game_id: i64, resume: bool) -> CommandResult<()> {
         } else {
             mobile_rom_files::apply_patches(plugin.inner(), siblings, &rom, fallback_console)
         };
-        let patch_notice = match (
+        let patch_notice = launch_notice(
             patch_notice,
             core_change_notice(system, &save, &journal, account)?,
-        ) {
-            (Some(patch), Some(notice)) => Some(format!("{patch}\n{notice}")),
-            (None, Some(notice)) => Some(notice.to_owned()),
-            (patch, None) => patch,
-        };
+            &mut seen_fallbacks,
+            system.id,
+            &resolution,
+        );
         let achievements = credentials.and_then(|credentials| {
             let request = achievements::hash_request(system, &rom, None).ok()?;
             Some(crate::mobile_achievements::Launch {
@@ -214,7 +219,7 @@ pub fn start(app: &AppHandle, game_id: i64, resume: bool) -> CommandResult<()> {
         Ok(Launch {
             resume,
             auto_save: resume_config.auto_save,
-            core,
+            core: resolution.core.id,
             system_label: system.short_label,
             rewind: system_catalog::mobile_rewinds(system.id),
             rom: rom.to_string_lossy().into_owned(),
@@ -239,6 +244,7 @@ pub fn start(app: &AppHandle, game_id: i64, resume: bool) -> CommandResult<()> {
         return Err(CommandError::new("session", error.to_string()));
     }
 
+    *lock(&state.seen_core_fallbacks) = seen_fallbacks;
     let mut active = lock(active());
     emit(app, SESSION_STARTED, SessionPayload { game_id });
     if let Some(time) = active.as_mut().and_then(|entry| entry.phase.started()) {
@@ -313,15 +319,4 @@ fn complete(entry: ActiveLaunch, (started_at, duration_s): PlayTime) {
             error: None,
         },
     );
-}
-
-pub(crate) fn private_state_dir(
-    root: &std::path::Path,
-    target: &GameDataTarget,
-    account: &str,
-) -> std::path::PathBuf {
-    root.join("android-states")
-        .join(account)
-        .join(&target.system)
-        .join(&target.content_sha1)
 }

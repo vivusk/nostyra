@@ -1,18 +1,94 @@
-//! Transactional local checkpoint for cartridge memory and clock.
+//! Transactional local checkpoint for a game's in-game save files.
 //!
 //! The journal belongs outside the synchronized game directory. A marker is made
-//! durable only after both old versions are preserved; recovery is idempotent.
+//! durable only after the old versions of all files are preserved; it names them, so
+//! recovery needs no core. Recovery is idempotent.
 
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::Path;
+use std::time::{Duration, SystemTime};
 
 use config_layers::write_atomically;
+use ipc_protocol::{CONTENT_EEPROM_FILE_NAME, OWN_CLOCK_FILE_NAME, RTC_FILE_NAME, SRAM_FILE_NAME};
+use serde::{Deserialize, Serialize};
 
-const FILES: [&str; 2] = [ipc_protocol::SRAM_FILE_NAME, ipc_protocol::RTC_FILE_NAME];
+/// Files of a marker written by app versions that knew only these: one flag byte each.
+const TWO_BYTE_MARKER_FILES: [&str; 2] = [SRAM_FILE_NAME, RTC_FILE_NAME];
+/// Endings of the files that hold a second copy of battery RAM, named after the ROM
+/// (`SaveRamMirror`).
+const MIRROR_ENDINGS: [&str; 2] = [".eeprom128", ".eeprom256"];
+
+/// New contents of one file in the save folder; `bytes: None` removes it.
+#[derive(Debug, Clone, Copy)]
+pub struct SaveFile<'a> {
+    pub name: &'a str,
+    pub bytes: Option<&'a [u8]>,
+    /// File time to give it (milliseconds since 1970), when it is an older version put
+    /// back: which of two copies of a save counts depends on it (`battery_save_source`).
+    pub modified_ms: Option<u64>,
+}
+
+impl<'a> SaveFile<'a> {
+    /// A save written now.
+    pub fn new(name: &'a str, bytes: &'a [u8]) -> Self {
+        Self {
+            name,
+            bytes: Some(bytes),
+            modified_ms: None,
+        }
+    }
+}
+
+/// One file of the marker: how it was before the checkpoint.
+#[derive(Debug, Serialize, Deserialize)]
+struct Preserved {
+    name: String,
+    /// `false`: there was no such file.
+    existed: bool,
+    modified_ms: Option<u64>,
+}
+
+/// Whether `name` is a plain file name with one of [`MIRROR_ENDINGS`].
+pub fn is_mirror_name(name: &str) -> bool {
+    !name.starts_with('.')
+        && !name.contains(['/', '\\', ':', '\0'])
+        && MIRROR_ENDINGS.iter().any(|ending| name.ends_with(ending))
+}
+
+/// The marker is only trusted with names that a checkpoint writes: nothing in it may
+/// lead to another file.
+fn check_name(name: &str) -> io::Result<()> {
+    let known = [
+        SRAM_FILE_NAME,
+        RTC_FILE_NAME,
+        CONTENT_EEPROM_FILE_NAME,
+        OWN_CLOCK_FILE_NAME,
+    ];
+    if known.contains(&name) || is_mirror_name(name) {
+        Ok(())
+    } else {
+        Err(invalid_marker())
+    }
+}
+
+fn invalid_marker() -> io::Error {
+    io::Error::new(ErrorKind::InvalidData, "invalid save checkpoint marker")
+}
 
 pub fn needs_resave(journal_dir: &Path) -> bool {
     journal_dir.join("needs-resave").exists()
+}
+
+/// Drops the "play and save again" flag once the save on disk is known to be whole.
+/// Keeps it while a checkpoint still has to be recovered.
+pub fn clear_needs_resave(journal_dir: &Path) -> io::Result<()> {
+    let unfinished = |name| journal_dir.join(name).try_exists();
+    if unfinished("pending")? || unfinished("committed")? || !needs_resave(journal_dir) {
+        return Ok(());
+    }
+    fs::remove_file(journal_dir.join("needs-resave"))?;
+    sync_dir(journal_dir)
 }
 
 /// Persist directory entries before advancing the checkpoint or account journal.
@@ -28,7 +104,7 @@ pub(super) fn sync_dir(path: &Path) -> io::Result<()> {
     }
 }
 
-fn read_optional(path: &Path) -> io::Result<Option<Vec<u8>>> {
+pub(super) fn read_optional(path: &Path) -> io::Result<Option<Vec<u8>>> {
     match fs::read(path) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
@@ -36,42 +112,81 @@ fn read_optional(path: &Path) -> io::Result<Option<Vec<u8>>> {
     }
 }
 
+/// File time in milliseconds since 1970 (`None`: no such file, or no time to read).
+pub(super) fn modified_ms(path: &Path) -> Option<u64> {
+    let modified = fs::metadata(path).and_then(|meta| meta.modified()).ok()?;
+    let age = modified.duration_since(SystemTime::UNIX_EPOCH).ok()?;
+    u64::try_from(age.as_millis()).ok()
+}
+
+/// Writes `bytes` with the file time `modified_ms`. A file system that refuses the time
+/// must not keep the player from the save, so that is only logged.
+fn put(target: &Path, bytes: &[u8], modified_ms: Option<u64>) -> io::Result<()> {
+    write_atomically(target, bytes)?;
+    let time =
+        modified_ms.and_then(|ms| SystemTime::UNIX_EPOCH.checked_add(Duration::from_millis(ms)));
+    if let Some(time) = time {
+        let file = fs::OpenOptions::new().write(true).open(target)?;
+        if let Err(error) = file.set_modified(time) {
+            tracing::warn!(%error, "cannot restore the time of a save file");
+        }
+        file.sync_all()?;
+    }
+    Ok(())
+}
+
+fn remove_optional(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+fn parse_marker(marker: &[u8]) -> io::Result<Vec<Preserved>> {
+    if marker.len() == TWO_BYTE_MARKER_FILES.len() && marker.iter().all(|flag| *flag <= 1) {
+        let files = TWO_BYTE_MARKER_FILES.iter().zip(marker);
+        return Ok(files
+            .map(|(name, flag)| Preserved {
+                name: (*name).to_owned(),
+                existed: *flag == 1,
+                modified_ms: None,
+            })
+            .collect());
+    }
+    let files: Vec<Preserved> = serde_json::from_slice(marker).map_err(|_| invalid_marker())?;
+    files.iter().try_for_each(|file| check_name(&file.name))?;
+    Ok(files)
+}
+
 /// Restores a checkpoint interrupted before its commit marker was removed.
 /// Call before loading a core or starting a cloud sync for this game.
 pub fn recover(save_dir: &Path, journal_dir: &Path) -> io::Result<bool> {
     if journal_dir.join("committed").exists() {
         for name in ["pending", "needs-resave", "committed"] {
-            match fs::remove_file(journal_dir.join(name)) {
-                Err(error) if error.kind() != ErrorKind::NotFound => return Err(error),
-                _ => {}
-            }
+            remove_optional(&journal_dir.join(name))?;
             sync_dir(journal_dir)?;
         }
         return Ok(false);
     }
     let marker = journal_dir.join("pending");
-    let flags = match read_optional(&marker)? {
-        None => return Ok(false),
-        Some(flags) if flags.len() == FILES.len() && flags.iter().all(|b| *b <= 1) => flags,
-        Some(_) => {
-            return Err(io::Error::new(
-                ErrorKind::InvalidData,
-                "invalid save checkpoint marker",
-            ))
-        }
+    let Some(bytes) = read_optional(&marker)? else {
+        return Ok(false);
     };
+    // Read everything first: a journal that is not whole must not touch the saves.
+    let mut old = Vec::new();
+    for file in parse_marker(&bytes)? {
+        let kept = journal_dir.join(&file.name);
+        let bytes = file.existed.then(|| fs::read(kept)).transpose()?;
+        old.push((file, bytes));
+    }
     write_atomically(&journal_dir.join("needs-resave"), b"1")?;
     sync_dir(journal_dir)?;
     fs::create_dir_all(save_dir)?;
-    for (index, name) in FILES.iter().enumerate() {
-        let target = save_dir.join(name);
-        if flags[index] == 1 {
-            let old = fs::read(journal_dir.join(name))?;
-            write_atomically(&target, &old)?;
-        } else if let Err(error) = fs::remove_file(target) {
-            if error.kind() != ErrorKind::NotFound {
-                return Err(error);
-            }
+    for (file, bytes) in &old {
+        let target = save_dir.join(&file.name);
+        match bytes {
+            Some(bytes) => put(&target, bytes, file.modified_ms)?,
+            None => remove_optional(&target)?,
         }
     }
     sync_dir(save_dir)?;
@@ -80,289 +195,74 @@ pub fn recover(save_dir: &Path, journal_dir: &Path) -> io::Result<bool> {
     Ok(true)
 }
 
-/// Replaces only the provided regions. The previous pair survives an interrupted write.
-/// The caller serializes access and retries if an error is returned.
-pub fn checkpoint(
-    save_dir: &Path,
-    journal_dir: &Path,
-    regions: [Option<&[u8]>; 2],
-) -> io::Result<()> {
-    checkpoint_inner(save_dir, journal_dir, regions, false, &mut |_| Ok(()))
+/// Writes (or removes) `files` together; other files stay as they are. All previous
+/// versions survive an interrupted write. The caller serializes access and retries if an
+/// error is returned.
+pub fn checkpoint(save_dir: &Path, journal_dir: &Path, files: &[SaveFile<'_>]) -> io::Result<()> {
+    checkpoint_steps(save_dir, journal_dir, files, &mut |_, _| Ok(()))
 }
 
-pub fn replace_pair(
+/// [`checkpoint`], calling `step(what, file name)` after each step that a crash could
+/// follow (the name is empty for steps of the whole set).
+fn checkpoint_steps(
     save_dir: &Path,
     journal_dir: &Path,
-    regions: [Option<&[u8]>; 2],
+    files: &[SaveFile<'_>],
+    step: &mut impl FnMut(&str, &str) -> io::Result<()>,
 ) -> io::Result<()> {
-    checkpoint_inner(save_dir, journal_dir, regions, true, &mut |_| Ok(()))
-}
-
-#[cfg(test)]
-fn checkpoint_with(
-    save_dir: &Path,
-    journal_dir: &Path,
-    regions: [Option<&[u8]>; 2],
-    step: &mut impl FnMut(&str) -> io::Result<()>,
-) -> io::Result<()> {
-    checkpoint_inner(save_dir, journal_dir, regions, false, step)
-}
-
-fn checkpoint_inner(
-    save_dir: &Path,
-    journal_dir: &Path,
-    regions: [Option<&[u8]>; 2],
-    remove_missing: bool,
-    step: &mut impl FnMut(&str) -> io::Result<()>,
-) -> io::Result<()> {
+    files.iter().try_for_each(|file| check_name(file.name))?;
     fs::create_dir_all(save_dir)?;
     fs::create_dir_all(journal_dir)?;
     recover(save_dir, journal_dir)?;
     write_atomically(&journal_dir.join("needs-resave"), b"1")?;
     sync_dir(journal_dir)?;
-    let mut flags = [0u8; 2];
-    for (index, name) in FILES.iter().enumerate() {
-        if let Some(bytes) = read_optional(&save_dir.join(name))? {
-            write_atomically(&journal_dir.join(name), &bytes)?;
-            step(if index == 0 {
-                "backup-save"
-            } else {
-                "backup-rtc"
-            })?;
-            flags[index] = 1;
+    let mut preserved = Vec::new();
+    for file in files {
+        let current = save_dir.join(file.name);
+        let old = read_optional(&current)?;
+        if let Some(bytes) = &old {
+            write_atomically(&journal_dir.join(file.name), bytes)?;
+            step("backup", file.name)?;
         }
+        preserved.push(Preserved {
+            name: file.name.to_owned(),
+            existed: old.is_some(),
+            modified_ms: modified_ms(&current),
+        });
     }
+    let marker = serde_json::to_vec(&preserved).map_err(io::Error::other)?;
     sync_dir(journal_dir)?;
-    step("backup-sync")?;
-    write_atomically(&journal_dir.join("pending"), &flags)?;
-    step("marker-write")?;
+    step("backup-sync", "")?;
+    write_atomically(&journal_dir.join("pending"), &marker)?;
+    step("marker-write", "")?;
     sync_dir(journal_dir)?;
-    step("marker-sync")?;
-    for (index, name) in FILES.iter().enumerate() {
-        if let Some(bytes) = regions[index] {
-            write_atomically(&save_dir.join(name), bytes)?;
-            step(if index == 0 {
-                "save-write"
-            } else {
-                "rtc-write"
-            })?;
-        } else if remove_missing {
-            match fs::remove_file(save_dir.join(name)) {
-                Err(error) if error.kind() != ErrorKind::NotFound => return Err(error),
-                _ => {}
-            }
+    step("marker-sync", "")?;
+    for file in files {
+        let target = save_dir.join(file.name);
+        match file.bytes {
+            Some(bytes) => put(&target, bytes, file.modified_ms)?,
+            None => remove_optional(&target)?,
         }
+        step("write", file.name)?;
     }
     sync_dir(save_dir)?;
-    step("save-sync")?;
+    step("save-sync", "")?;
     write_atomically(&journal_dir.join("committed"), b"1")?;
     sync_dir(journal_dir)?;
     fs::remove_file(journal_dir.join("pending"))?;
-    step("marker-remove")?;
+    step("marker-remove", "")?;
     sync_dir(journal_dir)?;
     fs::remove_file(journal_dir.join("needs-resave"))?;
     sync_dir(journal_dir)?;
     fs::remove_file(journal_dir.join("committed"))?;
     sync_dir(journal_dir)?;
-    step("commit-sync")
+    step("commit-sync", "")
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+#[path = "mobile_save_checkpoint_tests.rs"]
+mod tests;
 
-    #[test]
-    fn interrupted_pair_keeps_resave_flag_until_next_successful_checkpoint() {
-        let root = tempfile::tempdir().unwrap();
-        let save = root.path().join("save");
-        let journal = root.path().join("journal");
-        checkpoint(&save, &journal, [Some(b"old"), Some(b"clock")]).unwrap();
-        let result = checkpoint_with(
-            &save,
-            &journal,
-            [Some(b"new"), Some(b"new-clock")],
-            &mut |step| {
-                if step == "save-write" {
-                    Err(io::Error::other("interrupted"))
-                } else {
-                    Ok(())
-                }
-            },
-        );
-        assert!(result.is_err());
-        assert!(recover(&save, &journal).unwrap());
-        assert!(needs_resave(&journal));
-        assert!(!recover(&save, &journal).unwrap());
-        assert!(needs_resave(&journal));
-        assert_eq!(fs::read(save.join("save.srm")).unwrap(), b"old");
-        assert_eq!(fs::read(save.join("rtc.bin")).unwrap(), b"clock");
-        checkpoint(&save, &journal, [Some(b"new"), Some(b"new-clock")]).unwrap();
-        assert!(!needs_resave(&journal));
-    }
-
-    #[test]
-    fn committed_pair_recovers_after_exit_before_cloud_enqueue() {
-        let root = tempfile::tempdir().unwrap();
-        let save = root.path().join("save");
-        let journal = root.path().join("journal");
-        checkpoint(&save, &journal, [Some(b"old"), Some(b"old-clock")]).unwrap();
-        let result = checkpoint_with(
-            &save,
-            &journal,
-            [Some(b"new"), Some(b"new-clock")],
-            &mut |step| {
-                if step == "marker-remove" {
-                    Err(io::Error::other("killed before enqueue"))
-                } else {
-                    Ok(())
-                }
-            },
-        );
-        assert!(result.is_err());
-        assert!(!recover(&save, &journal).unwrap());
-        assert!(!journal.join("needs-resave").exists());
-        assert!(!journal.join("committed").exists());
-        assert_eq!(fs::read(save.join("save.srm")).unwrap(), b"new");
-        assert_eq!(fs::read(save.join("rtc.bin")).unwrap(), b"new-clock");
-    }
-
-    #[test]
-    fn interruption_at_each_boundary_preserves_a_complete_pair_and_allows_retry() {
-        for boundary in [
-            "backup-save",
-            "backup-rtc",
-            "backup-sync",
-            "marker-write",
-            "marker-sync",
-            "save-write",
-            "rtc-write",
-            "save-sync",
-            "marker-remove",
-            "commit-sync",
-        ] {
-            let root = tempfile::tempdir().unwrap();
-            let save = root.path().join("save");
-            let journal = root.path().join("journal");
-            checkpoint(&save, &journal, [Some(b"old"), Some(b"old-clock")]).unwrap();
-            let result = checkpoint_with(
-                &save,
-                &journal,
-                [Some(b"new"), Some(b"new-clock")],
-                &mut |step| {
-                    if step == boundary {
-                        Err(io::Error::other("injected failure"))
-                    } else {
-                        Ok(())
-                    }
-                },
-            );
-            assert!(result.is_err(), "{boundary}");
-            recover(&save, &journal).unwrap();
-            let contents = (
-                fs::read(save.join("save.srm")).unwrap(),
-                fs::read(save.join("rtc.bin")).unwrap(),
-            );
-            let expected = if boundary == "marker-remove" || boundary == "commit-sync" {
-                (b"new".as_slice(), b"new-clock".as_slice())
-            } else {
-                (b"old".as_slice(), b"old-clock".as_slice())
-            };
-            assert_eq!(
-                (contents.0.as_slice(), contents.1.as_slice()),
-                expected,
-                "{boundary}"
-            );
-            checkpoint(&save, &journal, [Some(b"retry"), Some(b"retry-clock")]).unwrap();
-            assert_eq!(fs::read(save.join("save.srm")).unwrap(), b"retry");
-            assert_eq!(fs::read(save.join("rtc.bin")).unwrap(), b"retry-clock");
-        }
-    }
-
-    #[test]
-    fn failed_temporary_file_creation_keeps_save_and_allows_retry() {
-        let root = tempfile::tempdir().unwrap();
-        let save = root.path().join("save");
-        let journal = root.path().join("journal");
-        checkpoint(&save, &journal, [Some(b"old"), Some(b"old-clock")]).unwrap();
-        let result = checkpoint_with(
-            &save,
-            &journal,
-            [Some(b"new"), Some(b"new-clock")],
-            &mut |step| {
-                if step == "marker-sync" {
-                    fs::create_dir(save.join("save.srm.tmp"))?;
-                }
-                Ok(())
-            },
-        );
-        assert!(result.is_err());
-        assert_eq!(fs::read(save.join("save.srm")).unwrap(), b"old");
-        assert_eq!(fs::read(save.join("rtc.bin")).unwrap(), b"old-clock");
-        fs::remove_dir(save.join("save.srm.tmp")).unwrap();
-        assert!(recover(&save, &journal).unwrap());
-        checkpoint(&save, &journal, [Some(b"new"), Some(b"new-clock")]).unwrap();
-        assert_eq!(fs::read(save.join("save.srm")).unwrap(), b"new");
-        assert_eq!(fs::read(save.join("rtc.bin")).unwrap(), b"new-clock");
-    }
-
-    #[test]
-    fn failed_second_atomic_write_recovers_previous_pair_then_retries() {
-        let root = tempfile::tempdir().unwrap();
-        let save = root.path().join("save");
-        let journal = root.path().join("journal");
-        checkpoint(&save, &journal, [Some(b"old"), Some(b"old-clock")]).unwrap();
-        let result = checkpoint_with(
-            &save,
-            &journal,
-            [Some(b"new"), Some(b"new-clock")],
-            &mut |step| {
-                if step == "save-write" {
-                    fs::remove_file(save.join("rtc.bin"))?;
-                    fs::create_dir(save.join("rtc.bin"))?;
-                }
-                Ok(())
-            },
-        );
-        assert!(result.is_err());
-        assert_eq!(fs::read(save.join("save.srm")).unwrap(), b"new");
-        fs::remove_dir(save.join("rtc.bin")).unwrap();
-        assert!(recover(&save, &journal).unwrap());
-        assert_eq!(fs::read(save.join("save.srm")).unwrap(), b"old");
-        assert_eq!(fs::read(save.join("rtc.bin")).unwrap(), b"old-clock");
-        checkpoint(&save, &journal, [Some(b"new"), Some(b"new-clock")]).unwrap();
-        assert_eq!(fs::read(save.join("rtc.bin")).unwrap(), b"new-clock");
-    }
-
-    #[test]
-    fn interrupted_pair_restores_both_and_is_idempotent() {
-        let root = tempfile::tempdir().unwrap();
-        let save = root.path().join("save");
-        let journal = root.path().join("journal");
-        fs::create_dir_all(&save).unwrap();
-        fs::create_dir_all(&journal).unwrap();
-        fs::write(save.join("save.srm"), b"new").unwrap();
-        fs::write(save.join("rtc.bin"), b"old-clock").unwrap();
-        fs::write(journal.join("save.srm"), b"old").unwrap();
-        fs::write(journal.join("rtc.bin"), b"old-clock").unwrap();
-        fs::write(journal.join("pending"), [1, 1]).unwrap();
-        assert!(recover(&save, &journal).unwrap());
-        assert_eq!(fs::read(save.join("save.srm")).unwrap(), b"old");
-        assert_eq!(fs::read(save.join("rtc.bin")).unwrap(), b"old-clock");
-        assert!(!recover(&save, &journal).unwrap());
-    }
-
-    #[test]
-    fn restores_missing_and_preserves_committed_pair() {
-        let root = tempfile::tempdir().unwrap();
-        let save = root.path().join("save");
-        let journal = root.path().join("journal");
-        checkpoint(&save, &journal, [Some(b"one"), Some(b"clock")]).unwrap();
-        assert!(!recover(&save, &journal).unwrap());
-        assert_eq!(fs::read(save.join("save.srm")).unwrap(), b"one");
-        fs::write(journal.join("pending"), [0, 1]).unwrap();
-        fs::write(journal.join("rtc.bin"), b"old").unwrap();
-        recover(&save, &journal).unwrap();
-        assert!(!save.join("save.srm").exists());
-        assert_eq!(fs::read(save.join("rtc.bin")).unwrap(), b"old");
-    }
-}
+#[cfg(test)]
+#[path = "mobile_save_checkpoint_named_files_tests.rs"]
+mod named_files_tests;

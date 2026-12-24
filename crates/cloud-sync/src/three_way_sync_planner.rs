@@ -99,14 +99,12 @@ pub fn plan_sync(
     if effective_base(&maps, base, remote).is_none() {
         maps.forget_base();
     }
-    // While Android syncs only battery saves, the base still records remote
-    // slots. A slot never mirrored locally must not look like a deletion
-    // (or an uncontested overwrite) when the user enables state sync.
-    if scope.android && scope.sync_states {
+    // An Android base also records cloud files that were out of its scope. One that was
+    // never mirrored locally must not look like a deletion (or an uncontested overwrite)
+    // once it is in scope.
+    if scope.android {
         if let Some(base) = base {
-            maps.base.retain(|path, _| {
-                !crate::sync_scope::is_numbered_slot(path) || base.local.contains_key(path)
-            });
+            maps.base.retain(|path, _| base.knows(path));
         }
     }
     let mut plan = SyncPlan {

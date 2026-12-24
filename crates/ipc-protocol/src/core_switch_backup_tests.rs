@@ -129,6 +129,24 @@ fn accounts_sharing_a_folder_have_copies_of_their_own() {
     );
 }
 
+/// The first sign-in keeps the shared folder in use for the new account.
+#[test]
+fn a_core_change_after_the_first_sign_in_is_covered() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    open(dir, NEW, None);
+    write(dir, SRAM_FILE_NAME, "from the new core");
+    let copy = "save.srm.before-import-old_core-a";
+    assert_eq!(open(dir, DEFAULT, Some("a")), [copy]);
+    assert_eq!(read(dir, copy), "from the new core");
+    assert!(open(dir, DEFAULT, Some("a")).is_empty(), "only once");
+
+    // The core's own copies from before the sign-in are not the account's.
+    let backup = backup_before_core_switch(dir, NEW, DEFAULT, &[DEFAULT], Some("a")).unwrap();
+    assert!(backup.first_start);
+    assert_eq!(made(backup.copies), ["save.srm.before-import-new_core-a"]);
+}
+
 /// One file cannot be copied: the others are, and the next start tries again.
 #[test]
 fn an_error_does_not_stop_the_other_copies() {

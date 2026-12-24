@@ -11,12 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::cloud_unit_guard::mobile_save_dir;
 use crate::cloud_unit_guard::uses_android_account_save_dir;
 use crate::mobile_save_checkpoint::sync_dir;
-
-#[derive(Serialize, Deserialize)]
-struct SavePair {
-    sram: Option<Vec<u8>>,
-    rtc: Option<Vec<u8>>,
-}
+use crate::mobile_save_pair::SavePair;
 
 #[derive(Serialize, Deserialize)]
 pub struct SwitchJournal {
@@ -74,10 +69,7 @@ pub fn stage(root: &Path, account: &str, unit: &SyncUnit) -> io::Result<()> {
             "Save was interrupted. Play and save again before switching accounts.",
         ));
     }
-    let pair = SavePair {
-        sram: read_optional(&unit.local_dir().join(ipc_protocol::SRAM_FILE_NAME))?,
-        rtc: read_optional(&unit.local_dir().join(ipc_protocol::RTC_FILE_NAME))?,
-    };
+    let pair = SavePair::capture(unit.local_dir())?;
     let path = switch_dir(root).join(format!("{}.json", unit.key()));
     let parent = path
         .parent()
@@ -136,7 +128,7 @@ pub fn adopt_local_saves(
     Ok(())
 }
 
-fn adopt_local_save(local: &Path, assigned: &Path, journal: &Path) -> io::Result<()> {
+pub(crate) fn adopt_local_save(local: &Path, assigned: &Path, journal: &Path) -> io::Result<()> {
     super::mobile_save_checkpoint::recover(local, journal)?;
     if super::mobile_save_checkpoint::needs_resave(journal) {
         return Err(io::Error::other(
@@ -146,6 +138,7 @@ fn adopt_local_save(local: &Path, assigned: &Path, journal: &Path) -> io::Result
     let scope = cloud_sync::SyncScope {
         android: true,
         sync_states: false,
+        own_core_states: true,
         ..Default::default()
     };
     let files = match fs::read_dir(local) {
@@ -258,18 +251,11 @@ pub fn checkpoint_dir(root: &Path, system: &str, content_sha1: &str, account: &s
         .join("android-checkpoints")
         .join(system)
         .join(content_sha1);
-    if system == system_catalog::PSX.id {
+    // Beside the save folder: one account's journal must not go into another's folder.
+    if uses_android_account_save_dir(system) {
         dir.join(account)
     } else {
         dir
-    }
-}
-
-fn read_optional(path: &Path) -> io::Result<Option<Vec<u8>>> {
-    match fs::read(path) {
-        Ok(bytes) => Ok(Some(bytes)),
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
     }
 }
 
@@ -288,10 +274,7 @@ pub fn snapshot(root: &Path, account: &str, unit: &SyncUnit) -> io::Result<()> {
             "Save was interrupted. Play and save again before switching accounts.",
         ));
     }
-    let pair = SavePair {
-        sram: read_optional(&unit.local_dir().join(ipc_protocol::SRAM_FILE_NAME))?,
-        rtc: read_optional(&unit.local_dir().join(ipc_protocol::RTC_FILE_NAME))?,
-    };
+    let pair = SavePair::capture(unit.local_dir())?;
     let bytes = serde_json::to_vec(&pair).map_err(io::Error::other)?;
     let parent = path
         .parent()
@@ -313,166 +296,16 @@ pub fn restore(root: &Path, account: &str, unit: &SyncUnit) -> io::Result<bool> 
         Err(error) => return Err(error),
     };
     let pair: SavePair = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
-    super::mobile_save_checkpoint::replace_pair(
-        unit.local_dir(),
-        &journal_path(root, unit),
-        [pair.sram.as_deref(), pair.rtc.as_deref()],
-    )?;
+    pair.restore(unit.local_dir(), &journal_path(root, unit))?;
     fs::remove_file(&path)?;
     sync_parent(&path)?;
     Ok(true)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+#[path = "mobile_account_saves_tests.rs"]
+mod tests;
 
-    #[test]
-    fn first_sign_in_copies_local_core_saves_without_overwriting_account_saves() {
-        let root = tempfile::tempdir().unwrap();
-        let local = root.path().join("local");
-        let assigned = root.path().join("owner");
-        fs::create_dir(&local).unwrap();
-        fs::create_dir(&assigned).unwrap();
-        fs::write(local.join("save.srm"), b"local card").unwrap();
-        fs::write(local.join("pcsx-card2.mcd"), b"second card").unwrap();
-        fs::write(local.join("content.eeprom"), b"eeprom").unwrap();
-        fs::write(local.join("slot1.state"), b"local state").unwrap();
-        fs::write(assigned.join("save.srm"), b"account card").unwrap();
-
-        adopt_local_save(&local, &assigned, &root.path().join("journal")).unwrap();
-
-        assert_eq!(
-            fs::read(assigned.join("save.srm")).unwrap(),
-            b"account card"
-        );
-        assert_eq!(
-            fs::read(assigned.join("pcsx-card2.mcd")).unwrap(),
-            b"second card"
-        );
-        assert_eq!(
-            fs::read(assigned.join("content.eeprom")).unwrap(),
-            b"eeprom"
-        );
-        assert!(!assigned.join("slot1.state").exists());
-        assert!(local.join("content.eeprom").is_file());
-    }
-
-    #[test]
-    fn failed_switch_does_not_publish_stale_snapshots_on_retry() {
-        let root = tempfile::tempdir().unwrap();
-        let first_dir = root.path().join("first");
-        let second_dir = root.path().join("second");
-        fs::create_dir_all(&first_dir).unwrap();
-        fs::create_dir_all(&second_dir).unwrap();
-        let first = SyncUnit::game(
-            "gba",
-            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            first_dir.clone(),
-        )
-        .unwrap();
-        let second = SyncUnit::game(
-            "gba",
-            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-            second_dir.clone(),
-        )
-        .unwrap();
-        fs::write(first_dir.join("save.srm"), b"old-a").unwrap();
-        begin_switch(root.path(), "account-a", "account-b").unwrap();
-        stage(root.path(), "account-a", &first).unwrap();
-        let bad_journal = journal_path(root.path(), &second);
-        fs::create_dir_all(&bad_journal).unwrap();
-        fs::write(bad_journal.join("needs-resave"), b"1").unwrap();
-        assert!(stage(root.path(), "account-a", &second).is_err());
-        recover_switch(root.path(), "account-a").unwrap();
-        assert!(!has_snapshot(root.path(), "account-a", &first));
-        fs::write(first_dir.join("save.srm"), b"new-a").unwrap();
-        fs::remove_file(bad_journal.join("needs-resave")).unwrap();
-        begin_switch(root.path(), "account-a", "account-b").unwrap();
-        stage(root.path(), "account-a", &first).unwrap();
-        stage(root.path(), "account-a", &second).unwrap();
-        mark_prepared(root.path()).unwrap();
-        // Owner is already B after a crash between owner and account writes.
-        recover_switch(root.path(), "account-b").unwrap();
-        fs::write(first_dir.join("save.srm"), b"b-progress").unwrap();
-        assert!(restore(root.path(), "account-a", &first).unwrap());
-        assert_eq!(fs::read(first_dir.join("save.srm")).unwrap(), b"new-a");
-    }
-
-    #[test]
-    fn prepared_switch_with_old_owner_rolls_back_and_new_owner_rolls_forward() {
-        let root = tempfile::tempdir().unwrap();
-        let save = root.path().join("save");
-        fs::create_dir_all(&save).unwrap();
-        let unit = SyncUnit::game(
-            "gba",
-            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            save.clone(),
-        )
-        .unwrap();
-        fs::write(save.join("save.srm"), b"a").unwrap();
-        begin_switch(root.path(), "account-a", "account-b").unwrap();
-        stage(root.path(), "account-a", &unit).unwrap();
-        mark_prepared(root.path()).unwrap();
-        recover_switch(root.path(), "account-a").unwrap();
-        assert!(!has_snapshot(root.path(), "account-a", &unit));
-        begin_switch(root.path(), "account-a", "account-b").unwrap();
-        stage(root.path(), "account-a", &unit).unwrap();
-        mark_prepared(root.path()).unwrap();
-        recover_switch(root.path(), "account-b").unwrap();
-        assert!(has_snapshot(root.path(), "account-a", &unit));
-        assert!(read_switch(root.path()).unwrap().is_none());
-    }
-    #[test]
-    fn pending_save_survives_two_account_switches_and_empty_files() {
-        let root = tempfile::tempdir().unwrap();
-        let save = root.path().join("saves");
-        fs::create_dir_all(&save).unwrap();
-        let unit = SyncUnit::game(
-            "gba",
-            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            save.clone(),
-        )
-        .unwrap();
-        fs::write(save.join("save.srm"), b"pending-a").unwrap();
-        snapshot(root.path(), "account-a", &unit).unwrap();
-        fs::write(save.join("save.srm"), b"cloud-b").unwrap();
-        fs::write(save.join("rtc.bin"), b"clock-b").unwrap();
-        snapshot(root.path(), "account-b", &unit).unwrap();
-        // A stale snapshot must not be overwritten by B's files.
-        snapshot(root.path(), "account-a", &unit).unwrap();
-        assert!(restore(root.path(), "account-a", &unit).unwrap());
-        assert_eq!(fs::read(save.join("save.srm")).unwrap(), b"pending-a");
-        assert!(!save.join("rtc.bin").exists());
-        assert!(restore(root.path(), "account-b", &unit).unwrap());
-        assert_eq!(fs::read(save.join("save.srm")).unwrap(), b"cloud-b");
-        assert_eq!(fs::read(save.join("rtc.bin")).unwrap(), b"clock-b");
-    }
-
-    #[test]
-    fn restore_can_repeat_after_checkpoint_committed_before_snapshot_removal() {
-        let root = tempfile::tempdir().unwrap();
-        let save = root.path().join("saves");
-        fs::create_dir_all(&save).unwrap();
-        let unit = SyncUnit::game(
-            "gba",
-            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            save.clone(),
-        )
-        .unwrap();
-        fs::write(save.join("save.srm"), b"pending-a").unwrap();
-        snapshot(root.path(), "account-a", &unit).unwrap();
-        fs::write(save.join("save.srm"), b"cloud-b").unwrap();
-        // Simulate process death after the file transaction but before snapshot deletion.
-        super::super::mobile_save_checkpoint::replace_pair(
-            &save,
-            &journal_path(root.path(), &unit),
-            [Some(b"pending-a"), None],
-        )
-        .unwrap();
-        assert!(has_snapshot(root.path(), "account-a", &unit));
-        assert!(restore(root.path(), "account-a", &unit).unwrap());
-        assert_eq!(fs::read(save.join("save.srm")).unwrap(), b"pending-a");
-        assert!(!has_snapshot(root.path(), "account-a", &unit));
-    }
-}
+#[cfg(test)]
+#[path = "mobile_account_saves_own_core_tests.rs"]
+mod own_core_tests;

@@ -56,6 +56,26 @@ Swift consumes borrowed BGRA pixels and interleaved stereo samples before
 the next frame. It frees owned error and notice strings with `nostyra_string_free`.
 Both platforms preserve the `android-accounts` and `android-states` directory names.
 
+The core of a session is the user's choice for the system
+(`mobile_platform_catalog::chosen_mobile_core`), limited to what the app ships:
+`ANDROID_OWN_CORES` lists our cores for Android, `IOS_OWN_CORES` is still empty. A choice
+this device does not have stays stored, the default core plays and the start message says
+so once. Our cores use the desktop files on every platform: `nostyra-slotN.*` and
+`nostyra-auto.*` in the save folder, never a container.
+
+- `mobile_game_saves` applies the desktop save rules (§3.9) to a session: file names of the core,
+  the newer of `save.srm` and an EEPROM mirror, a copy before another core plays
+  (`<file>.before-import-<core>[-<account>]`, with the account where accounts share the folder;
+  another core's copies from before the first sign-in count for every account).
+- `mobile_save_checkpoint` writes these files together. Its `pending` marker is JSON with the
+  name, presence and time of every file, so recovery needs no core and puts the old times back
+  (the newer copy of a save wins, so times are data). The two-byte marker of earlier versions
+  is still read. An older app version refuses a JSON marker and loses nothing.
+- An interrupted checkpoint blocks sync until the game is saved again. A core that writes its
+  save by itself (Handy, Mesen with an EEPROM) lifts the block with a clean exit.
+- The ROM is staged as `content.<ext>`, so our NES and Atari cores cannot see a `(Europe)` in
+  its file name. They go by the header (NES 2.0) or the picture (Atari) alone.
+
 #### iOS native game screen
 
 `crates/ios-native-bridge/ios/` splits pure layout/input geometry (`NostyraGameLogic`,
@@ -92,14 +112,18 @@ The Tauri launcher uses Android's Storage Access Framework to scan selected ROM
 folders. A native Android activity hosts the libretro session in the app process.
 Android bundles ARM64 builds of the desktop defaults for every supported system.
 The catalog flag `mobile_core_shares_states` selects desktop slot files in the game's
-save folder for Snes9x (SNES) and Genesis Plus GX (Sega). Other systems use
+save folder for Snes9x (SNES), Genesis Plus GX (Sega) and our own cores. The other cores use
 account-specific containers under `android-states/`.
 
 Cartridge save and RTC writes use a recoverable checkpoint before sync.
 Android uses one destination at a time. Google Drive and Local folder both cover in-game saves across supported systems, including clocks, Lynx EEPROM
 and PlayStation memory cards. Android automatically syncs numbered slots 0–9
-for Snes9x and Genesis Plus GX. Local slots are shared across accounts. Resume points, web states and
-other cores’ states stay outside Android sync. Google Play services
+for Snes9x and Genesis Plus GX, and those of our own cores (`nostyra-slotN.*`) for every system
+they play, whichever core is chosen. Local slots are shared across accounts, except for Lynx,
+whose save folder is per account. Resume points, web states and other cores’ states stay outside
+Android sync. A phone's base manifest also lists cloud files that were out of its scope; its
+`late_names` field records which groups were in scope, so a file it has never downloaded is
+pulled, not deleted in the cloud (`BaseManifest::knows`). Google Play services
 authorizes Drive accounts and Android Keystore protects RetroAchievements credentials.
 
 For Local folder, `SyncTreePlugin.kt` runs document operations on a background executor.

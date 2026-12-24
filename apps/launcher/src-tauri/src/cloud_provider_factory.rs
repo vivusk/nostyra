@@ -80,10 +80,21 @@ pub fn sync_scope(config: &CloudConfig) -> SyncScope {
     }
 }
 
+/// `scope` for one unit. On a phone it depends on the cores the app ships for the system,
+/// never on the one chosen now: choosing another core must not hide files from the sync.
 pub fn scope_for_unit(mut scope: SyncScope, unit: &cloud_sync::SyncUnit) -> SyncScope {
     if scope.android {
-        scope.sync_states &= matches!(unit, cloud_sync::SyncUnit::Game { system, .. }
-            if crate::mobile_platform_catalog::mobile_core_id(system).is_some_and(system_catalog::mobile_core_shares_states));
+        let system = match unit {
+            cloud_sync::SyncUnit::Game { system, .. } => Some(system.as_str()),
+            _ => None,
+        };
+        let default = system.and_then(crate::mobile_platform_catalog::mobile_core_id);
+        scope.sync_states &= default.is_some_and(system_catalog::mobile_core_shares_states);
+        scope.own_core_states = system.is_some_and(|system| {
+            let shipped = crate::mobile_platform_catalog::mobile_cores_for_system(system);
+            let mut shipped = shipped.iter();
+            shipped.any(|core| core.source == system_catalog::CoreSource::Bundled)
+        });
     }
     scope
 }
@@ -295,4 +306,51 @@ pub(crate) fn check_provider(
         return true;
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cloud_sync::SyncUnit;
+    use system_catalog::{ANDROID_SYSTEMS, NES, PSX, SNES};
+
+    #[test]
+    fn mobile_scope_for_unit_table() {
+        let phone = SyncScope {
+            android: true,
+            ..SyncScope::default()
+        };
+        let sha1 = "6b47bb75d16514b6a476aa0c73a683a2a4c18765";
+        let scope = |system: &str| {
+            let unit = SyncUnit::game(system, sha1, PathBuf::from("saves")).unwrap();
+            scope_for_unit(phone, &unit)
+        };
+        let covers = |system: &str, file: &str| scope(system).in_scope(file, 1);
+        // (system, slots of the default core, slots of our core)
+        for (system, slots, own) in [
+            (SNES.id, true, true),
+            (NES.id, false, true),
+            (PSX.id, false, false),
+        ] {
+            assert_eq!(covers(system, "slot1.state"), slots, "{system}");
+            assert_eq!(covers(system, "nostyra-slot1.state"), own, "{system}");
+            assert_eq!(covers(system, "nostyra-slot1.json"), own, "{system}");
+            assert!(!covers(system, "nostyra-auto.state"), "{system}");
+            assert!(covers(system, "save.srm") && covers(system, "rtc.nostyra.bin"));
+        }
+        // The scope has no way to see the chosen core, so with `nostyra_nes` chosen
+        // `slot1.state` of a NES game stays out as above.
+        let own = ANDROID_SYSTEMS.iter();
+        assert_eq!(
+            own.filter(|system| scope(system.id).own_core_states)
+                .count(),
+            12
+        );
+        let cards = SyncUnit::ps2_memcards(Path::new("data"));
+        assert!(!scope_for_unit(phone, &cards).own_core_states);
+        // Desktop: untouched.
+        let unit = SyncUnit::game(NES.id, sha1, PathBuf::from("saves")).unwrap();
+        let desktop = scope_for_unit(SyncScope::default(), &unit);
+        assert_eq!(desktop, SyncScope::default());
+    }
 }

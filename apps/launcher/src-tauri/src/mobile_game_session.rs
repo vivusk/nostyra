@@ -1,5 +1,6 @@
 //! Both native frontends call on one emulation thread, which owns the core.
 use crate::{
+    mobile_game_saves::GameSaves,
     mobile_pad_input::{DualShockInput, PadInput},
     mobile_save_checkpoint,
     mobile_state_slots::StateSlots,
@@ -85,9 +86,9 @@ pub(crate) struct GameSession {
     pub(crate) core: CoreSession,
     pub(crate) output: Output,
     pub(crate) slots: StateSlots,
-    save_dir: PathBuf,
-    journal_dir: PathBuf,
-    last: [Option<Vec<u8>>; 2],
+    saves: GameSaves,
+    /// The core failed in a frame: what it left on disk may not be whole.
+    core_failed: bool,
     pub(crate) recovered: bool,
     sticks: [i16; 4],
     analog: bool,
@@ -139,6 +140,13 @@ impl GameSession {
             )
             .map(|&(name, value)| (name.to_owned(), value.to_owned()))
             .collect();
+        let mut saves = GameSaves::prepare(
+            save,
+            journal,
+            core_id.and_then(system_catalog::core),
+            rom,
+            crate::mobile_resume_location::account_of_state_dir(&states),
+        );
         let mut core = CoreSession::load(SessionConfig {
             core_path: core,
             rom_path: rom,
@@ -152,14 +160,11 @@ impl GameSession {
             stage_content: false,
         })
         .map_err(|e| e.to_string())?;
-        let mut last: [Option<Vec<u8>>; 2] = [None, None];
         if let Some(region) = core.save_ram_mut() {
-            load_region(&save.join(ipc_protocol::SRAM_FILE_NAME), region)?;
-            last[0] = Some(region.to_vec());
+            saves.load_save(region)?;
         }
         if let Some(region) = core.rtc_mut() {
-            load_region(&save.join(ipc_protocol::RTC_FILE_NAME), region)?;
-            last[1] = Some(region.to_vec());
+            saves.load_clock(region)?;
         }
         let slots = StateSlots::open(
             core_id.unwrap_or_default(),
@@ -181,9 +186,8 @@ impl GameSession {
             core,
             output: Output::default(),
             slots,
-            save_dir: save.to_owned(),
-            journal_dir: journal.to_owned(),
-            last,
+            saves,
+            core_failed: false,
             recovered,
             sticks: [0; 4],
             analog: false,
@@ -197,35 +201,25 @@ impl GameSession {
         })
     }
     pub(crate) fn flush(&mut self) -> Result<(), String> {
-        let sram = self.core.save_ram_mut().map(|region| region.to_vec());
-        let current = [sram, self.core.rtc_mut().map(|region| region.to_vec())];
-        if current == self.last {
-            return Ok(());
-        }
-        mobile_save_checkpoint::checkpoint(
-            &self.save_dir,
-            &self.journal_dir,
-            [current[0].as_deref(), current[1].as_deref()],
-        )
-        .map_err(|e| e.to_string())?;
-        self.last = current;
-        Ok(())
+        let save = self.core.save_ram_mut().map(|region| region.to_vec());
+        let clock = self.core.rtc_mut().map(|region| region.to_vec());
+        self.saves.flush(save, clock)
     }
-}
-fn load_region(path: &Path, region: &mut [u8]) -> Result<(), String> {
-    match std::fs::read(path) {
-        Ok(saved) => {
-            if saved.len() > region.len() {
-                return Err(format!(
-                    "save file is larger than core memory: {}",
-                    path.display()
-                ));
-            }
-            region[..saved.len()].copy_from_slice(&saved);
-            Ok(())
+
+    /// Unloads the core, which may write save files of its own, then finishes the saves.
+    fn finish(self) {
+        let Self {
+            achievements,
+            core,
+            saves,
+            core_failed,
+            ..
+        } = self;
+        drop(achievements);
+        drop(core);
+        if !core_failed {
+            saves.closed();
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e.to_string()),
     }
 }
 
@@ -284,6 +278,7 @@ pub(crate) fn frame(buttons: u32, video: bool, audio_enabled: bool) -> Result<()
             s.frame_timing.record(run_started.elapsed());
         }
         s.output.audio = audio.0;
+        s.core_failed |= result.is_err();
         result.map_err(|_| "Core failed")?;
         let preview = std::mem::take(&mut s.rewind_preview);
         if let Some(achievements) = s.achievements.as_mut().filter(|_| !preview) {
@@ -349,9 +344,10 @@ pub(crate) fn close(started_at: i64, duration_s: i64) {
         started_at,
         duration_s,
     };
-    SESSION.with(|s| {
-        s.borrow_mut().take();
-    });
+    let session = SESSION.with(|s| s.borrow_mut().take());
+    if let Some(session) = session {
+        session.finish();
+    }
 }
 impl GameSession {
     pub(crate) fn state(&mut self, slot: i32, load: bool) -> Result<i32, String> {

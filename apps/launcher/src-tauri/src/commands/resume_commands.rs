@@ -17,6 +17,8 @@ use crate::commands::resume_point::{
     current_patch_crc32, read_resume_point, ResumePoint, ResumeWarning,
 };
 use crate::commands::state_load_rule::StateLoadRule;
+#[cfg(mobile)]
+use crate::mobile_resume_location::{resume_location, ResumeLocation};
 
 /// Everything the Play button needs to choose between plain launch, direct
 /// Continue and the Resume dialog.
@@ -69,22 +71,23 @@ fn android_resume_point(
     target: &GameDataTarget,
 ) -> CommandResult<Option<ResumePoint>> {
     let root = &state.paths.data_root;
-    let Some(core) = crate::mobile_platform_catalog::mobile_core_id(&target.system) else {
+    let Some(chosen) = crate::mobile_platform_catalog::chosen_mobile_core(root, &target.system)
+    else {
         return Ok(None);
     };
-    if system_catalog::mobile_core_shares_states(core) {
-        let rule = StateLoadRule::for_game(state, target)?;
-        return Ok(target.saves_dir(root).and_then(|dir| {
-            read_resume_point(&dir, current_patch_crc32(&target.rom_path), &rule)
-        }));
-    }
-    let owner = crate::mobile_save_owner::owner_key(root)
-        .map_err(|error| crate::command_error::CommandError::new("storage", error.to_string()))?;
-    let dir = crate::mobile_game_launch::private_state_dir(
-        root,
-        target,
-        owner.as_deref().unwrap_or("local"),
-    );
+    let location = resume_location(root, target, chosen.core, || {
+        crate::mobile_save_owner::owner_key(root)
+    })
+    .map_err(|error| crate::command_error::CommandError::new("storage", error.to_string()))?;
+    let dir = match location {
+        None => return Ok(None),
+        Some(ResumeLocation::Files(dir)) => {
+            let rule = StateLoadRule::for_game(state, target)?;
+            let patch = current_patch_crc32(&target.rom_path);
+            return Ok(read_resume_point(&dir, patch, &rule));
+        }
+        Some(ResumeLocation::Container(dir)) => dir,
+    };
     let path = ipc_protocol::state_file(
         &dir,
         ipc_protocol::StateSlotId::Auto,

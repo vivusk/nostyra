@@ -10,6 +10,7 @@ use crate::base_manifest_store::{BaseManifest, LocalStat, RemoteBlobRef};
 use crate::cloud_storage_provider::Rev;
 use crate::local_file_snapshot::LocalSnapshot;
 use crate::sync_manifest::RemoteManifest;
+use crate::sync_scope::SyncScope;
 use crate::sync_staging::is_safe_relative_path;
 
 /// What the apply pass did to the local folder.
@@ -35,8 +36,11 @@ impl AppliedLocal {
 /// Skipped paths keep their old base entry (or none) so the next sync pulls them
 /// again; such a base then claims one generation below `manifest`, so the planner
 /// still trusts it (remote newer) instead of reading the mixed refs as "not my
-/// commit".
+/// commit". On a phone, an old entry of a file that was out of scope back then is dropped
+/// instead: this base records the file as in scope, and the entry would then turn the file
+/// that could not be written into one deleted here.
 pub(crate) fn next_base(
+    scope: &SyncScope,
     manifest: &RemoteManifest,
     snapshot: &LocalSnapshot,
     applied: &AppliedLocal,
@@ -45,11 +49,13 @@ pub(crate) fn next_base(
     revision: Option<&Rev>,
 ) -> BaseManifest {
     let mut base = BaseManifest::new(manifest.clone());
+    base.late_names = scope.late_names();
     // Same view as the planner's remote: entries with unsafe paths are never based on.
     base.manifest
         .files
         .retain(|path, _| is_safe_relative_path(path));
     for path in &applied.skipped {
+        let old = old.filter(|old| !scope.android || old.knows(path));
         match old.and_then(|old| old.manifest.files.get(path)) {
             Some(entry) => base.manifest.files.insert(path.clone(), entry.clone()),
             None => base.manifest.files.remove(path),
@@ -136,6 +142,7 @@ mod tests {
             ..AppliedLocal::default()
         };
         let base = next_base(
+            &SyncScope::default(),
             &manifest,
             &snapshot,
             &applied,
