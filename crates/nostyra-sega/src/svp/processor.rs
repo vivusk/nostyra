@@ -48,8 +48,9 @@ pub struct Processor {
     part: u8,
     /// Where the last short jump back went, and the accumulator and pointers then.
     last: (u16, u32, [u8; 8]),
-    /// What everything was like if these were already the same the time before.
-    idle: Option<(Registers, Ports)>,
+    /// What everything was like if these were already the same the time before, and how
+    /// many steps were left then.
+    idle: Option<(Registers, Ports, i32)>,
 }
 
 state_fields!(Registers: x, y, a, status, negative, zero, pointers, stack, depth);
@@ -83,35 +84,41 @@ impl Processor {
     /// Repairs values from a damaged state.
     pub fn limit(&mut self) {
         self.registers.depth %= 6;
-        self.set_status(self.status());
+        self.registers.status &= !(ZERO | NEGATIVE);
+        self.set_part();
     }
 
     pub fn run(&mut self, outside: &mut Controller, steps: i32) {
         // The other side may have written something.
         self.idle = None;
-        for _ in 0..steps {
+        let mut left = steps;
+        while left > 0 {
             let from = self.pc;
             self.step(outside);
-            if from.wrapping_sub(self.pc) < LONGEST && self.waits(outside) {
-                return;
+            left -= 1;
+            if from.wrapping_sub(self.pc) < LONGEST {
+                if let Some(length) = self.waits(outside, left) {
+                    // Leave out whole passes, so that the program is where it would be.
+                    left %= length;
+                }
             }
         }
     }
 
     /// Whether everything is as it was when the program last came here. It will then stay in
-    /// this loop until the 68000 writes something.
-    fn waits(&mut self, outside: &mut Controller) -> bool {
+    /// this loop, of so many steps, until the 68000 writes something.
+    fn waits(&mut self, outside: &mut Controller, left: i32) -> Option<i32> {
         let last = (self.pc, self.registers.a, self.registers.pointers);
         if self.last != last {
             self.last = last;
             self.idle = None;
-            return false;
+            return None;
         }
-        let now = Some((self.registers, outside.ports));
-        let same = !self.changed && !outside.changed && self.idle == now;
+        let changed = self.changed || outside.changed || !crate::skipping();
         (self.changed, outside.changed) = (false, false);
-        self.idle = now;
-        same
+        let old = self.idle.replace((self.registers, outside.ports, left))?;
+        let same = !changed && (old.0, old.1) == (self.registers, outside.ports);
+        same.then_some(old.2 - left)
     }
 
     #[inline(always)]
@@ -279,8 +286,12 @@ impl Processor {
         registers.status = value & !(ZERO | NEGATIVE);
         registers.negative = u32::from(value & NEGATIVE) << 16;
         registers.zero = u32::from(value & ZERO == 0);
-        // The lowest three bits make pointers go round in a part of the memory.
-        self.part = match value & 7 {
+        self.set_part();
+    }
+
+    /// The lowest three bits make pointers go round in a part of the memory.
+    fn set_part(&mut self) {
+        self.part = match self.registers.status & 7 {
             0 => 0xFF,
             bits => (1 << bits) - 1,
         };

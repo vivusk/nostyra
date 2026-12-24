@@ -104,3 +104,30 @@ fn skipping_a_waiting_loop_ends_with_the_next_message() {
         assert_eq!(pieces.read(MESSAGE, now + 300), number as u16 + 1);
     }
 }
+
+#[test]
+fn a_waiting_chip_is_where_it_would_be_without_skipping() {
+    // Reads the status and does nothing for a while, for ever.
+    let mut program = vec![0x0038];
+    program.extend([0x0012; 20]);
+    program.extend([0x4C00, 0x0400]);
+    let state = |chip: &mut Svp, now: i32| {
+        let mut bytes = vec![0; 0x3_0000];
+        chip.sync(&mut StateCodec::save(&mut bytes, 0, 1), now);
+        bytes
+    };
+    let (mut skipping, mut slow, mut loaded) = (chip(&program), chip(&program), chip(&program));
+    for now in (0..30_000).step_by(180) {
+        skipping.read(STATUS, now);
+        crate::NO_SKIPPING.set(true);
+        slow.read(STATUS, now);
+        crate::NO_SKIPPING.set(false);
+        let expected = state(&mut slow, now);
+        assert!(state(&mut skipping, now) == expected, "at {now}");
+        // A loaded chip does not know that it was waiting.
+        loaded.read(STATUS, now);
+        assert!(state(&mut loaded, now) == expected, "loaded, at {now}");
+        loaded = chip(&program);
+        loaded.sync(&mut StateCodec::load(&expected, 0, 1), now);
+    }
+}
