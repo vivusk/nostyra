@@ -74,4 +74,27 @@ pub trait Bus {
     fn irq_enabled(&mut self, clock: i32, after_next: bool) {
         let _ = (clock, after_next);
     }
+
+    /// The program forbade IRQs, but the processor had looked for one just before: one that
+    /// was waiting by then still comes, right after this instruction, which ends at `clock`.
+    #[inline(always)]
+    fn irq_disabled(&mut self, clock: i32) {
+        let _ = clock;
+    }
+
+    /// A branch within a page was taken. The processor looks for interrupts two cycles
+    /// before its end, not one: a deadline of `clock` can wait for the next instruction.
+    #[inline(always)]
+    fn branched(&mut self, clock: i32) {
+        let _ = clock;
+    }
+
+    /// The processor enters a handler, by itself or with BRK, and is about to read its
+    /// address at `clock - 1` and `clock`. An NMI that arrived meanwhile takes over by
+    /// returning its own vector. The first instruction of the handler always runs.
+    #[inline(always)]
+    fn vector(&mut self, vector: u16, clock: i32) -> u16 {
+        let _ = clock;
+        vector
+    }
 }

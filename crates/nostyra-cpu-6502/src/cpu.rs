@@ -61,6 +61,7 @@ impl Cpu {
         self.push_word(bus, self.pc, clock + 3);
         self.push(bus, self.status() | extra, clock + 5);
         self.irq_off = true;
+        let vector = bus.vector(vector, clock + 7);
         self.pc = read_vector(bus, vector, clock + 7);
         clock + 7
     }
@@ -126,6 +127,8 @@ impl Cpu {
         self.set_status(status);
         if was_off && !self.irq_off {
             bus.irq_enabled(clock + 4, true);
+        } else if !was_off && self.irq_off {
+            bus.irq_disabled(clock + 4);
         }
         clock + 4
     }

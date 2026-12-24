@@ -108,7 +108,12 @@ impl Cpu {
         }
         let distance = (word >> 8) as i8;
         self.pc = next.wrapping_add_signed(distance.into());
-        let clock = clock + 3 + i32::from((self.pc ^ next) & 0xFF00 != 0);
+        let clock = if (self.pc ^ next) & 0xFF00 != 0 {
+            clock + 4
+        } else {
+            bus.branched(clock + 3);
+            clock + 3
+        };
         if distance < 0 {
             bus.jumped_back(*self, clock)
         } else {

@@ -246,7 +246,13 @@ impl Cpu {
             0x75 => op!(adc::<B>, zpx),
             0x76 => modify!(ror, zpx),
             0x77 => modify_then!(ror, adc::<B>, zpx),
-            0x78 => implied!(self.irq_off = true),
+            0x78 => {
+                self.pc = self.pc.wrapping_add(1);
+                if !std::mem::replace(&mut self.irq_off, true) {
+                    bus.irq_disabled(clock + 2);
+                }
+                clock + 2
+            }
             0x79 => op!(adc::<B>, aby),
             0x7B => modify_then!(ror, adc::<B>, aby),
             0x7D => op!(adc::<B>, abx),
