@@ -1,6 +1,7 @@
 // Events pushed by the backend (src-tauri/src/app_events.rs).
 import type { ScanProgress } from "./tauri-commands";
 import type { SyncGameResult } from "./tauri-commands-cloud";
+import type { CoreFallbackReason } from "./tauri-commands-core-choice";
 
 export const EVENTS = {
   scanProgress: "scan-progress",
@@ -26,6 +27,9 @@ export const EVENTS = {
   cloudClosingWait: "cloud-closing-wait",
   /** Online session news from the runner (`NetplayEventPayload`). */
   netplayEvent: "netplay-event",
+  /** Play used the default core: the chosen one is not available here
+   *  (`CoreFallbackNoticeEvent`; once per system and core in one run of the app). */
+  coreFallbackNotice: "core-fallback-notice",
 } as const;
 
 export interface CloudSyncProgressEvent {
@@ -42,6 +46,14 @@ export interface CloudPostSessionSyncEvent {
   gameId: number;
   syncId: number;
   result: SyncGameResult | null;
+}
+
+export interface CoreFallbackNoticeEvent {
+  systemName: string;
+  /** The chosen core's name, or the stored id when this version does not know it. */
+  wantedName: string;
+  usedName: string;
+  reason: CoreFallbackReason;
 }
 
 export type ScanProgressEvent = ScanProgress;

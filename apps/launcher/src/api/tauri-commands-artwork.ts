@@ -1,6 +1,7 @@
 // Typed wrappers for the M2 commands: game detail, favorites, metadata edits, home
 // data and the artwork job (src-tauri/src/commands/{game_detail,home,artwork}_commands.rs).
 import { invoke } from "../backend";
+import type { CoreFallback } from "./tauri-commands-core-choice";
 import type { ArtworkProgressEvent } from "./tauri-events";
 import type { Game } from "./tauri-commands";
 
@@ -39,6 +40,9 @@ export interface GameDetail extends Game {
   romFileName: string;
   coreName: string | null;
   coreVersion: string | null;
+  /** The core the user chose when it cannot be used here (`coreName` plays instead).
+   *  Absent on the web (one core per system). */
+  coreFallback?: CoreFallback | null;
   artwork: ArtworkRecord[];
   /** Play online facts. On the web these are the desktop app's (the browser cannot
    *  play online: Play online opens a "desktop app only" notice). */

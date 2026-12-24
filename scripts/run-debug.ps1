@@ -1,4 +1,4 @@
-# Rebuilds the debug launcher + runner and starts the debug launcher.
+# Rebuilds the debug launcher + runner + Nostyra cores and starts the debug launcher.
 # From the repo root:  .\scripts\run-debug.ps1
 # The launcher goes through `tauri build --debug` (not plain cargo build): that enables
 # tauri's `custom-protocol` feature so the exe serves the embedded frontend; a plain
@@ -33,8 +33,8 @@ Push-Location $repoRoot
 # into errors, so judge the tools by their exit codes only.
 $ErrorActionPreference = 'Continue'
 try {
-    cargo build -p nostyra-runner
-    if ($LASTEXITCODE -ne 0) { throw 'runner build failed' }
+    cargo build -p nostyra-runner -p nostyra-snes -p nostyra-nes -p nostyra-gb -p nostyra-gba -p nostyra-sega -p nostyra-atari -p nostyra-lynx
+    if ($LASTEXITCODE -ne 0) { throw 'runner or core build failed' }
     Push-Location $launcherDir
     # --no-bundle: exe only, no MSI/NSIS.
     npx tauri build --debug --no-bundle

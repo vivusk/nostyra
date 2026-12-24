@@ -13,6 +13,7 @@ import { ScanProblemsHost } from "./components/scan-problems-dialog";
 import { SidebarNavigation } from "./components/sidebar-navigation";
 import { UpdateAvailableBanner } from "./components/update-available-banner";
 import { useBackendEventSync } from "./hooks/use-backend-event-sync";
+import { useCoreFallbackNotice } from "./hooks/use-core-fallback-notice";
 import { useLibrarySummary, useSetupState } from "./hooks/use-library-queries";
 import { useLibrarySystems } from "./hooks/use-system-queries";
 import { rootPageOf, useNavigation } from "./navigation/navigation-context";
@@ -31,6 +32,7 @@ const INITIAL_ROUTE: Route = { page: "home" };
 /** First-run setup until a library folder exists; then sidebar + routed pages. */
 export function AppShell() {
   useBackendEventSync();
+  useCoreFallbackNotice();
   const { data: setup, isPending } = useSetupState();
   const mobile = isMobile(setup);
 

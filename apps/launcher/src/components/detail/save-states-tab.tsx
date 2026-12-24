@@ -14,12 +14,14 @@ import { ConfirmDialog } from "../confirm-dialog";
 import { useErrorToast } from "../error-toast";
 import { capabilities } from "../../backend";
 import { MemoryCardsPanel } from "./memory-cards-panel";
+import { OtherCoreStatesNote } from "./other-core-states-note";
 import { SaveStateCard } from "./save-state-card";
 
 /** Detail → Save states: the resume point card first (written on quit; Continue plays
  *  from it), then the used slots (the runner writes them; the list refreshes when a
  *  session ends). Load = play from that slot, after the cloud pre-play pull (desktop,
- *  signed in) and a refreshed list; Delete asks first. The cloud chip sits by the title. */
+ *  signed in) and a refreshed list; Delete asks first. The cloud chip sits by the title;
+ *  a note below the list counts the states another core has kept. */
 export function SaveStatesTab({ game }: { game: GameDetail }) {
   const { data: states, isError } = useSaveStates(game.id);
   const { data: session } = useGameSession();
@@ -94,6 +96,7 @@ export function SaveStatesTab({ game }: { game: GameDetail }) {
           ))}
         </div>
       )}
+      {!mobile && <OtherCoreStatesNote game={game} />}
       {!mobile && capabilities.memoryCards && <MemoryCardsPanel gameId={game.id} running={running} missing={game.missing} />}
       {confirmSlot !== null && (
         <ConfirmDialog

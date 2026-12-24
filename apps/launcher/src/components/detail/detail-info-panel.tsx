@@ -5,6 +5,7 @@ import { capabilities, edition } from "../../backend";
 import { useRevealRomInFolder } from "../../hooks/use-game-detail-queries";
 import { gameActions } from "../../lib/platform-flags";
 import { useRemoveMissingGames, useSetupState } from "../../hooks/use-library-queries";
+import { detailFallbackText } from "../../lib/core-choice-text";
 import { formatDateTime, formatPlayTime } from "../../lib/game-display";
 import { MISSING_REMOVAL_WARNING } from "../../lib/missing-game-removal-text";
 import { ConfirmDialog } from "../confirm-dialog";
@@ -54,6 +55,11 @@ export function DetailInfoPanel({ game, onEdit, onRemoved }: DetailInfoPanelProp
       <Row label="Play time">{game.stats.totalPlayS > 0 ? formatPlayTime(game.stats.totalPlayS) : "Not played"}</Row>
       <Row label="Last played">{game.stats.lastPlayedAt !== null ? formatDateTime(game.stats.lastPlayedAt) : "Never"}</Row>
       <Row label="Core">{[game.coreName, game.coreVersion].filter(Boolean).join(" ")}</Row>
+      {game.coreFallback && (
+        <p className="m-0 border-b border-[#22222A] py-3 text-xs text-warning phone:py-2">
+          {detailFallbackText(game.coreName, game.coreFallback)}
+        </p>
+      )}
       {meta?.developer && <Row label="Developer">{meta.developer}</Row>}
       {meta?.publisher && <Row label="Publisher">{meta.publisher}</Row>}
       {game.region && <Row label="Region">{game.region}</Row>}

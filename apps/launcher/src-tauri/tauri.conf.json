@@ -6,7 +6,7 @@
   "build": {
     "devUrl": "http://localhost:1420",
     "frontendDist": "../dist",
-    "beforeDevCommand": "cargo build -p nostyra-runner && npm run dev",
+    "beforeDevCommand": "cargo build -p nostyra-runner -p nostyra-snes -p nostyra-nes -p nostyra-gb -p nostyra-gba -p nostyra-sega -p nostyra-atari -p nostyra-lynx && npm run dev",
     "beforeBuildCommand": "npm run build"
   },
   "app": {

@@ -1,0 +1,103 @@
+// node --test: select options and texts of the core chosen per system.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  coreSelectChoices,
+  detailFallbackText,
+  fallbackNoticeText,
+  otherCoreStatesText,
+  selectedCoreId,
+  unavailableCoreText,
+} from "./core-choice-text.ts";
+
+const snes9x = { coreId: "snes9x", displayName: "Snes9x", isDefault: true, experimental: false, available: true };
+const own = { coreId: "nostyra_snes", displayName: "Nostyra SNES", isDefault: false, experimental: true, available: true };
+const never = {
+  systemId: "snes",
+  systemName: "Super Nintendo",
+  storedCoreId: null,
+  effectiveCoreId: "snes9x",
+  unavailable: null,
+  options: [snes9x, own],
+};
+
+test("never chosen: the default core is selected", () => {
+  assert.equal(selectedCoreId(never), "snes9x");
+  assert.deepEqual(coreSelectChoices(never), [
+    { value: "snes9x", label: "Snes9x (default)", disabled: false },
+    { value: "nostyra_snes", label: "Nostyra SNES (Experimental)", disabled: false },
+  ]);
+  assert.equal(unavailableCoreText(never), undefined);
+});
+
+test("missing file: the stored core stays selected, disabled", () => {
+  const missing = {
+    ...never,
+    storedCoreId: "nostyra_snes",
+    unavailable: { id: "nostyra_snes", displayName: "Nostyra SNES" },
+    options: [snes9x, { ...own, available: false }],
+  };
+  assert.equal(selectedCoreId(missing), "nostyra_snes");
+  assert.deepEqual(coreSelectChoices(missing)[1], {
+    value: "nostyra_snes",
+    label: "Nostyra SNES — not available",
+    disabled: true,
+  });
+  assert.equal(coreSelectChoices(missing).length, 2);
+  assert.equal(
+    unavailableCoreText(missing),
+    "Chosen: Nostyra SNES — not available on this device. Using Snes9x.",
+  );
+});
+
+test("unknown stored id: added as a disabled option", () => {
+  const unknown = { ...never, storedCoreId: "future", unavailable: { id: "future", displayName: "future" } };
+  assert.equal(selectedCoreId(unknown), "future");
+  assert.deepEqual(coreSelectChoices(unknown)[2], { value: "future", label: "future — not available", disabled: true });
+});
+
+test("Play notice", () => {
+  const notice = { systemName: "Super Nintendo", wantedName: "Nostyra SNES", usedName: "Snes9x" };
+  assert.equal(
+    fallbackNoticeText({ ...notice, reason: "file-missing" }),
+    "Nostyra SNES is not available on this device. Playing with Snes9x instead. " +
+      "Nostyra SNES save states are kept and will be back when the core is available.",
+  );
+  assert.equal(
+    fallbackNoticeText({ ...notice, reason: "not-for-system" }),
+    "Nostyra SNES is not available on this device. Playing with Snes9x instead.",
+  );
+});
+
+test("Detail fallback line", () => {
+  const fallback = { wantedId: "nostyra_snes", wantedName: "Nostyra SNES", reason: "file-missing" } as const;
+  assert.equal(
+    detailFallbackText("Snes9x (libretro)", fallback),
+    "Playing with Snes9x — Nostyra SNES is not available on this device",
+  );
+  assert.equal(
+    detailFallbackText("Snes9x (libretro)", { wantedId: "future", wantedName: null, reason: "unknown" }),
+    "Playing with Snes9x — future is not available on this device",
+  );
+});
+
+test("states kept by another core", () => {
+  assert.equal(
+    otherCoreStatesText({ coreName: "Snes9x", count: 3 }, "SNES", never),
+    "3 save states from Snes9x are kept. Switch the SNES core in Settings → Emulator cores to use them.",
+  );
+  assert.equal(
+    otherCoreStatesText({ coreName: "Snes9x", count: 1 }, "SNES", undefined),
+    "1 save state from Snes9x is kept. Switch the SNES core in Settings → Emulator cores to use it.",
+  );
+  // The same whether the missing core is still the chosen one or Snes9x was picked since.
+  const options = [snes9x, { ...own, available: false }];
+  const chosen = { ...never, storedCoreId: "nostyra_snes", unavailable: { id: "nostyra_snes", displayName: "Nostyra SNES" }, options };
+  const pickedSince = { ...never, storedCoreId: "snes9x", options };
+  for (const choice of [chosen, pickedSince]) {
+    assert.equal(
+      otherCoreStatesText({ coreName: "Nostyra SNES", count: 2 }, "SNES", choice),
+      "2 save states from Nostyra SNES are kept. They will be back when the core is available.",
+    );
+  }
+});

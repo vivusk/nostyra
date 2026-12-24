@@ -4,11 +4,10 @@ import { useGameDetail } from "../hooks/use-game-detail-queries";
 import { assetUrl, useResolvedAsset } from "../lib/asset-url";
 import { relativeTimeInSentence } from "../lib/relative-time";
 
-const WARNING_TEXT: Record<ResumeWarning, string> = {
+const WARNING_TEXT: Record<Exclude<ResumeWarning, "state-incompatible">, string> = {
   "sram-newer": "Your in-game save is newer than this resume point",
   "patch-changed": "The ROM patch changed",
   "core-version-changed": "Core version changed",
-  "state-incompatible": "Made by another core version",
 };
 
 const BUTTON = "h-11 cursor-pointer rounded-control px-3 text-sm font-body font-bold whitespace-nowrap sm:px-5 sm:text-base";
@@ -36,7 +35,7 @@ export function ResumeDialog({ gameId, info, onContinue, onStartFresh, onClose }
   const incompatible = info.warnings.includes("state-incompatible");
   const warningText = (warning: ResumeWarning) =>
     warning === "state-incompatible"
-      ? `${info.incompatibleReason ?? WARNING_TEXT[warning]} — cannot load`
+      ? `${info.incompatibleReason ?? "This resume point does not fit the current core"} — cannot load`
       : WARNING_TEXT[warning];
   const thumbnail = useResolvedAsset(assetUrl(info.thumbnailPath, info.createdAt));
   const savedAt = info.createdAt !== null ? relativeTimeInSentence(info.createdAt) : null;

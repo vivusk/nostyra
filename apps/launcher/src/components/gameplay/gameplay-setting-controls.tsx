@@ -21,7 +21,7 @@ export function SelectControl<V>({ controlId, choices, value, onChange }: Choice
       className="h-10 max-w-80 cursor-pointer truncate rounded-control border border-border-strong bg-surface-raised px-3 font-body text-sm font-semibold text-text outline-none focus:border-accent"
     >
       {choices.map((choice, index) => (
-        <option key={choice.label} value={index} className="bg-surface-raised">
+        <option key={choice.label} value={index} disabled={choice.disabled} className="bg-surface-raised">
           {choice.label}
         </option>
       ))}

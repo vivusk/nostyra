@@ -16,6 +16,8 @@ export const queryKeys = {
   gamesRoot: ["games"] as const,
   games: (query: GameListQuery) => ["games", query] as const,
   coreStatus: ["core-status"] as const,
+  /** The core chosen for each system (Settings → Emulator cores). */
+  coreChoices: ["core-choices"] as const,
   /** Live scan progress (null = idle), seeded by get_scan_progress, updated by events. */
   scanProgress: ["scan-progress"] as const,
   scanZipArchives: ["scan-zip-archives"] as const,
@@ -37,6 +39,8 @@ export const queryKeys = {
   gameplayConfig: (gameId: number | null) => ["gameplay-config", gameId] as const,
   saveStatesRoot: ["save-states"] as const,
   saveStates: (gameId: number) => ["save-states", gameId] as const,
+  /** Under the game's save states: refreshed whenever they are. */
+  otherCoreStates: (gameId: number) => ["save-states", gameId, "other-cores"] as const,
   /** Binding names, labels and defaults (static for the app's lifetime). */
   inputCatalog: ["input-catalog"] as const,
   /** Label style of the last captured pad. */

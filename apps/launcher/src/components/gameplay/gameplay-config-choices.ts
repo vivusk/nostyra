@@ -6,6 +6,8 @@ import type { GameplayConfig, ResumeMode, VideoScaling } from "../../api/tauri-c
 export interface Choice<V> {
   value: V | null;
   label: string;
+  /** Shown but not selectable (`SelectControl` only). */
+  disabled?: boolean;
 }
 
 const SHADER_NONE = "none";

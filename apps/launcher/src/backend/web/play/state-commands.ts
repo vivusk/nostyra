@@ -15,7 +15,7 @@ import { resolveGameConfig, resumeSettings } from "../player/game-config";
 import { openRomFolder } from "../player/rom-files";
 import { deleteWebState, listWebStates, readWebStateSidecar, webStateFiles } from "../player/web-state-slots";
 import { splitRomPath } from "../scan/scan-paths";
-import { commandError, type CommandTable } from "../web-command-table";
+import { commandError, constant, type CommandTable } from "../web-command-table";
 
 interface Target {
   game: NonNullable<Awaited<ReturnType<typeof getGame>>>;
@@ -91,5 +91,7 @@ export const stateCommands: CommandTable = {
       throw commandError("storage", `Cannot delete the save: ${String(error)}`);
     });
   },
+  // One core per system on the web; the desktop's own states are not counted here.
+  get_other_core_states: constant([]),
   get_resume_info: ({ gameId }) => resumeInfo(Number(gameId)),
 };

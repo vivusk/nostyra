@@ -65,6 +65,10 @@ export interface CoreSetupStatus {
   id: string;
   displayName: string;
   installed: boolean;
+  /** Shipped with the app: never offered for download. */
+  bundled: boolean;
+  /** Still being tested (the Nostyra cores). */
+  experimental: boolean;
   /** System ids it plays. */
   systems: string[];
 }
