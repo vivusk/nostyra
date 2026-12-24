@@ -14,6 +14,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 nostyra-core-kit.workspace = true
+nostyra-gb-sound.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

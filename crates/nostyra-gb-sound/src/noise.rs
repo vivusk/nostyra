@@ -3,9 +3,11 @@
 use nostyra_core_kit::state_fields;
 
 use super::envelope::{Envelope, Length};
-use super::synth::{level, Synth};
+use super::synth::Synth;
 
 const FULL: u16 = 0x7FFF;
+/// The longest period, in clocks: divider 7 with the largest shift.
+const LONGEST: u32 = (16 * 7) << 15;
 /// Steps that can be taken at once in either length.
 const BATCH: u32 = 6;
 
@@ -48,7 +50,13 @@ impl Default for Noise {
 impl Noise {
     /// For states from damaged files.
     pub fn repair_times(&mut self) {
-        self.timer = self.timer.min(1 << 21);
+        self.timer = self.timer.min(LONGEST);
+    }
+
+    /// For states from damaged files.
+    pub fn repair(&mut self) {
+        self.envelope.repair();
+        self.bits &= FULL;
     }
 
     fn period(&self) -> u32 {
@@ -72,9 +80,9 @@ impl Noise {
         }
     }
 
-    pub fn output(&self) -> i32 {
+    pub fn output(&self, synth: &Synth) -> i32 {
         if self.envelope.converter_on() {
-            level(self.digital())
+            synth.level(self.digital())
         } else {
             0
         }
@@ -102,7 +110,7 @@ impl Noise {
             self.timer = period - after % period;
             return;
         }
-        let levels = [level(self.envelope.volume), level(0)];
+        let levels = [self.envelope.volume, 0].map(|volume| synth.level(volume));
         let mut at = from + u64::from(self.timer);
         while at <= to {
             let few = (((to - at) / u64::from(period)) as u32 + 1).min(BATCH);

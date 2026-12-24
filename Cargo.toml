@@ -38,8 +38,11 @@ members = [
     "crates/nostyra-cpu-6502",
     # Our own NES libretro core.
     "crates/nostyra-nes",
-    # Our own Game Boy / Game Boy Color core.
+    # Our own Game Boy / Game Boy Color core, and its sound chip.
     "crates/nostyra-gb",
+    "crates/nostyra-gb-sound",
+    # Our own Game Boy Advance core.
+    "crates/nostyra-gba",
     # Our own Mega Drive, Master System, Game Gear and SG-1000 core.
     "crates/nostyra-sega",
 ]
@@ -71,6 +74,7 @@ rom-patch = { path = "crates/rom-patch" }
 config-layers = { path = "crates/config-layers", default-features = false }
 system-catalog = { path = "crates/system-catalog" }
 nostyra-core-kit = { path = "crates/nostyra-core-kit" }
+nostyra-gb-sound = { path = "crates/nostyra-gb-sound" }
 nostyra-cpu-6502 = { path = "crates/nostyra-cpu-6502" }
 rewind-ring = { path = "crates/rewind-ring" }
 disc-image = { path = "crates/disc-image" }
@@ -212,6 +216,12 @@ codegen-units = 1
 codegen-units = 1
 
 [profile.release.package.nostyra-gb]
+codegen-units = 1
+
+[profile.release.package.nostyra-gb-sound]
+codegen-units = 1
+
+[profile.release.package.nostyra-gba]
 codegen-units = 1
 
 [profile.release.package.nostyra-sega]
