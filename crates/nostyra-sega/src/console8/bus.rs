@@ -126,6 +126,13 @@ impl Bus8 {
         self.tap_position &= 3;
     }
 
+    #[cfg(test)]
+    pub(super) fn forget_sound(&mut self) {
+        if let Some(fm) = &mut self.fm {
+            fm.forget_sound();
+        }
+    }
+
     pub(super) fn sync(&mut self, codec: &mut StateCodec<'_>, now: i32) {
         self.sync_fields(codec);
         self.video.sync(codec);

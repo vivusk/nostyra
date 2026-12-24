@@ -53,6 +53,17 @@ impl SavedState for Console {
     }
 }
 
+#[cfg(test)]
+impl Console {
+    /// Clears what only the ear notices: it stands still while nobody listens.
+    pub fn forget_sound(&mut self) {
+        match self {
+            Self::EightBit(console) => console.forget_sound(),
+            Self::MegaDrive(console) => console.forget_sound(),
+        }
+    }
+}
+
 impl Machine for Console {
     const NAME: &'static CStr = c"nostyra_sega";
     const CORE_VERSION: &'static CStr =

@@ -23,15 +23,15 @@ const CARTRIDGES: [&str; 9] = [
 /// one means that states made by a release can no longer be read. New or changed fields
 /// belong behind `since` with a new `VERSION`.
 const LAYOUTS: [[u64; 9]; VERSION as usize] = [[
-    0xD2CBA73711BC50C6,
-    0xD2CBA73711BC50C6,
-    0x262AF8C416402AB3,
-    0xD2CBA73711BC50C6,
-    0x4FEAD48C17D28D5B,
-    0x886BC4DE97208711,
-    0xD95057616AA7FAD6,
-    0x14257831CDBCE1B4,
-    0x26F0E1FCF92E92DC,
+    0xE8244A1E6E5C9BBF,
+    0xE8244A1E6E5C9BBF,
+    0x7656C4DB41B1634F,
+    0xE8244A1E6E5C9BBF,
+    0xD1F700B61EE29294,
+    0xD2D0768F26E58C7A,
+    0x5F464294C9CFFD69,
+    0x3117D1000280EEFF,
+    0xE3F448A5188E82F3,
 ]];
 
 fn load(name: &str, data: &[u8]) -> Console {

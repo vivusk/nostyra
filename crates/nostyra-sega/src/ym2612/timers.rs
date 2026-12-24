@@ -19,12 +19,15 @@ struct Timer {
 state_fields!(Timer: period, running, enabled, flag, next);
 
 impl Timer {
-    fn catch_up(&mut self, now: i32) {
-        if self.running && now >= self.next {
+    /// Returns whether it has gone over.
+    fn catch_up(&mut self, now: i32) -> bool {
+        let over = self.running && now >= self.next;
+        if over {
             let length = self.period * SAMPLE;
             self.next += ((now - self.next) / length + 1) * length;
             self.flag |= self.enabled;
         }
+        over
     }
 
     fn next_flag(&self) -> i32 {
@@ -42,9 +45,11 @@ pub(super) struct Timers {
     b: Timer,
     /// Upper eight and lower two bits of timer A.
     a_value: u16,
+    /// Timer A has gone over, but channel 3 has not heard of it yet.
+    pub(super) unheard: bool,
 }
 
-state_fields!(Timers: a, b, a_value);
+state_fields!(Timers: a, b, a_value, unheard);
 
 impl Default for Timers {
     fn default() -> Self {
@@ -56,13 +61,14 @@ impl Default for Timers {
             a: timer(0x400),
             b: timer(0x1000),
             a_value: 0,
+            unheard: false,
         }
     }
 }
 
 impl Timers {
     pub(super) fn catch_up(&mut self, now: i32) {
-        self.a.catch_up(now);
+        self.unheard |= self.a.catch_up(now);
         self.b.catch_up(now);
     }
 
@@ -74,10 +80,12 @@ impl Timers {
         self.a.next_flag().min(self.b.next_flag())
     }
 
-    /// How many samples from `clock` on timer A overflows.
+    /// How many samples from `clock` on channel 3 hears of an overflow of timer A.
     pub(super) fn samples_until_overflow(&self, clock: i32) -> i32 {
-        if self.a.running {
-            ((self.a.next - clock) / SAMPLE).max(1)
+        if self.unheard {
+            1
+        } else if self.a.running {
+            ((self.a.next - clock + SAMPLE - 1) / SAMPLE).max(1)
         } else {
             i32::MAX
         }
@@ -108,8 +116,8 @@ impl Timers {
     }
 
     pub(super) fn rebase(&mut self, clocks: i32) {
+        self.catch_up(clocks);
         for timer in [&mut self.a, &mut self.b] {
-            timer.catch_up(clocks);
             timer.next = if timer.running {
                 timer.next - clocks
             } else {

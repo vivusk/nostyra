@@ -205,6 +205,11 @@ impl MegaDrive {
         self.bus.memory.work_ram()
     }
 
+    #[cfg(test)]
+    pub fn forget_sound(&mut self) {
+        self.bus.sound.chips().ym.forget_sound();
+    }
+
     pub fn sync_state(&mut self, codec: &mut StateCodec<'_>, battery_ram: usize) {
         let bus = &mut self.bus;
         bus.memory.sync(codec, battery_ram);

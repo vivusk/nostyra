@@ -98,13 +98,14 @@ pub(super) struct Channel {
     pub(super) stale: bool,
     /// Attenuation by the slow oscillator.
     dimmed: u16,
-    /// Last two waves of the first operator and the last one of the second: only the ear
-    /// notices.
+    /// Last two waves of the first operator and the last one of the second. Only the ear
+    /// notices: they stand still while nobody listens.
     before: [i32; 2],
     second: i32,
 }
 
-state_fields!(Channel: operators, frequencies, algorithm, feedback, sides, tremolo, vibrato);
+state_fields!(Channel: operators, frequencies, algorithm, feedback, sides, tremolo, vibrato,
+    before, second);
 
 impl Channel {
     pub(super) fn new() -> Self {
@@ -317,6 +318,11 @@ impl Channel {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn forget_sound(&mut self) {
+        (self.before, self.second) = ([0; 2], 0);
+    }
+
     /// Repairs values from a damaged state.
     pub(super) fn limit(&mut self) {
         self.stale = true;
@@ -329,6 +335,8 @@ impl Channel {
             operator.multiple &= 0xF;
             operator.key_scale &= 3;
         }
-        (self.before, self.second) = ([0; 2], 0);
+        for wave in self.before.iter_mut().chain([&mut self.second]) {
+            *wave = (*wave).clamp(-PEAK - 1, PEAK);
+        }
     }
 }

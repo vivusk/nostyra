@@ -13,6 +13,10 @@ impl Ym2612 {
             return;
         }
         self.busy_until = now + BUSY;
+        if self.special_mode == 2 {
+            // Channel 3 hears of every overflow of the timer.
+            self.run(now, listening);
+        }
         match self.address {
             0x24..=0x26 => self.timers.write(self.address as u8, value, now),
             0x27 => {
@@ -20,6 +24,8 @@ impl Ym2612 {
                     self.run(now, listening);
                     self.special_mode = value >> 6;
                     self.update_channel_3();
+                    self.timers.catch_up(now);
+                    self.timers.unheard = false;
                 }
                 self.timers.write_control(value, now);
             }

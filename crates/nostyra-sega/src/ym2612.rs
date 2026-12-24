@@ -47,9 +47,9 @@ pub struct Ym2612 {
     dac: u8,
     dac_on: bool,
 
-    /// Only for the ear: the level played now and changes that are still to come, with
+    /// Only for the ear: the sample played now and changes that are still to come, with
     /// their time.
-    dac_level: i32,
+    dac_heard: u8,
     dac_changes: Vec<(i32, u8)>,
     pub samples: Vec<[i32; 2]>,
 }
@@ -75,7 +75,7 @@ impl Ym2612 {
             lfo_left: LFO_PERIODS[0],
             dac: 0x80,
             dac_on: false,
-            dac_level: 0,
+            dac_heard: 0x80,
             dac_changes: Vec::new(),
             samples: Vec::with_capacity(2048),
         }
@@ -97,6 +97,7 @@ impl Ym2612 {
             *at -= clocks;
         }
         self.timers.rebase(clocks);
+        self.timers.unheard &= self.special_mode == 2;
     }
 
     pub fn status(&mut self, now: i32, listening: bool) -> u8 {
@@ -126,18 +127,17 @@ impl Ym2612 {
             if self.lfo & 8 != 0 {
                 count = count.min(self.lfo_left);
             }
-            let mut key_channel_3 = false;
             if self.special_mode == 2 {
-                // Timer A presses the keys of channel 3.
-                let until = self.timers.samples_until_overflow(self.clock);
-                key_channel_3 = until <= count;
-                count = count.min(until);
+                count = count.min(self.timers.samples_until_overflow(self.clock));
             }
             self.run_block(count, listening);
             left -= count;
-            if key_channel_3 {
+            if self.special_mode == 2 {
+                // Timer A presses the keys of channel 3.
                 self.timers.catch_up(self.clock);
-                self.channels[2].press_all();
+                if std::mem::take(&mut self.timers.unheard) {
+                    self.channels[2].press_all();
+                }
             }
         }
     }
@@ -160,7 +160,7 @@ impl Ym2612 {
             self.play_dac(first);
         } else {
             self.dac_changes.clear();
-            self.dac_level = dac_level(self.dac);
+            self.dac_heard = self.dac;
         }
         self.clock += count * SAMPLE;
         if self.lfo & 8 != 0 {
@@ -187,17 +187,18 @@ impl Ym2612 {
                 if at > time {
                     break;
                 }
-                self.dac_level = dac_level(value);
+                self.dac_heard = value;
                 used += 1;
             }
             let same = match self.dac_changes.get(used) {
                 Some(&(at, _)) => ((at - time + SAMPLE - 1) / SAMPLE).max(1) as usize,
                 None => usize::MAX,
             };
-            if self.dac_on && self.dac_level != 0 {
+            let level = dac_level(self.dac_heard);
+            if self.dac_on && level != 0 {
                 for sample in out.by_ref().take(same) {
-                    sample[0] += self.dac_level & left;
-                    sample[1] += self.dac_level & right;
+                    sample[0] += level & left;
+                    sample[1] += level & right;
                 }
             } else if same > out.len() {
                 break;
@@ -209,9 +210,38 @@ impl Ym2612 {
         self.dac_changes.drain(..used);
     }
 
+    /// Clears what only the ear notices.
+    #[cfg(test)]
+    pub fn forget_sound(&mut self) {
+        for channel in &mut self.channels {
+            channel.forget_sound();
+        }
+        self.dac_heard = 0;
+        self.dac_changes.clear();
+    }
+
+    /// What the next samples get from the program, so that a loaded state sounds the same.
+    /// No program is further ahead.
+    fn dac_ahead(&self) -> [u8; 3] {
+        let mut value = self.dac_heard;
+        let mut changes = self.dac_changes.iter().peekable();
+        [0, 1, 2].map(|sample| {
+            let time = self.clock + sample * SAMPLE;
+            while let Some(&(_, new)) = changes.next_if(|(at, _)| *at <= time) {
+                value = new;
+            }
+            value
+        })
+    }
+
     /// A long copy may have taken `now` far into the next frame, which starts at 0.
     pub fn sync(&mut self, codec: &mut StateCodec<'_>, now: i32) {
         StateItem::sync(self, codec);
+        let mut ahead = [0; 3];
+        if !codec.is_loading() {
+            ahead = self.dac_ahead();
+        }
+        codec.field("dac_ahead", &mut ahead);
         if codec.is_loading() {
             self.clock = self.clock.clamp(-2 * SAMPLE, now + SAMPLE);
             // The Z80 may be a little ahead.
@@ -226,8 +256,14 @@ impl Ym2612 {
             for channel in &mut self.channels {
                 channel.limit();
             }
+            self.dac_heard = ahead[0];
             self.dac_changes.clear();
-            self.dac_level = dac_level(self.dac);
+            for (sample, pair) in (1..).zip(ahead.windows(2)) {
+                if pair[0] != pair[1] {
+                    let time = self.clock + sample * SAMPLE;
+                    self.dac_changes.push((time, pair[1]));
+                }
+            }
         }
     }
 }

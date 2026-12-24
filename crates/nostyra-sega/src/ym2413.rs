@@ -41,14 +41,14 @@ pub struct Ym2413 {
     /// Settings of the slots are old.
     stale: bool,
     /// Only for the ear: the last two waves of the modulators, the noise and the level
-    /// played now.
+    /// played now. They stand still or are 0 while nobody listens.
     before: [[i32; 2]; 9],
     noise: u32,
     level: i32,
     samples: Vec<i32>,
 }
 
-state_fields!(Ym2413: registers, address, select, slots, counter, clock);
+state_fields!(Ym2413: registers, address, select, slots, counter, clock, before, noise);
 
 impl Ym2413 {
     pub fn new() -> Self {
@@ -322,6 +322,12 @@ impl Ym2413 {
         }
     }
 
+    /// Clears what only the ear notices.
+    #[cfg(test)]
+    pub fn forget_sound(&mut self) {
+        (self.before, self.noise) = ([[0; 2]; 9], 0);
+    }
+
     pub fn sync(&mut self, codec: &mut StateCodec<'_>, now: i32) {
         StateItem::sync(self, codec);
         if codec.is_loading() {
@@ -331,6 +337,10 @@ impl Ym2413 {
             for slot in &mut self.slots {
                 slot.limit();
             }
+            for wave in self.before.as_flattened_mut() {
+                *wave = (*wave).clamp(-0x2000, 0x1FFF);
+            }
+            self.noise &= 0x7F_FFFF;
             self.stale = true;
         }
     }
