@@ -10,7 +10,7 @@ fn a_game_that_plays_by_the_sound_driver_goes_on() {
     }
     for entry in 0..36 {
         // LDR R1,[R4,#n]; MOV LR,PC; BX R1
-        code.extend([0xE594_1000 | 4 * entry, 0xE1A0_E00F, 0xE12F_FF11]);
+        code.extend([0xE594_1000 + 4 * entry, 0xE1A0_E00F, 0xE12F_FF11]);
     }
     code.extend(set(0, 0x600D));
     code.extend([0xE584_0100, STOP]); // STR R0,[R4,#0x100]
