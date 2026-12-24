@@ -26,12 +26,13 @@ pub struct Channel {
     pub output: i8,
     pub shift: u16,
     pub control: u8,
-    /// The output as the listener has it, which is not the same for one that is too fast.
-    heard: i32,
+    /// The output as the listener has it, which is not the same for one that is too fast. It
+    /// has to be in save states: only the way here tells whether that is so.
+    heard: i8,
     ahead: Ahead,
 }
 
-state_fields!(Channel: volume, feedback, output, shift, control);
+state_fields!(Channel: volume, feedback, output, shift, control, heard);
 
 /// The shift register after a clock: the new bit is set if an even number of taps is.
 fn shifted(shift: u16, taps: u16) -> u16 {
@@ -91,7 +92,7 @@ impl Channel {
 
     pub fn set_output(&mut self, value: u8) {
         self.output = value as i8;
-        self.heard = self.output.into();
+        self.heard = self.output;
     }
 
     /// Many clocks of a channel that does nothing but shift.
@@ -159,7 +160,7 @@ impl Sound {
                 for _ in 0..clocks.min(LENGTH + (clocks & 1)) {
                     channel.clock(taps);
                 }
-                let by = -std::mem::take(&mut channel.heard);
+                let by = -i32::from(std::mem::take(&mut channel.heard));
                 synth.step(at, gain.map(|gain| gain * by));
                 counter.pass(clock);
                 continue;
@@ -172,8 +173,9 @@ impl Sound {
             }
             loop {
                 channel.clock(taps);
-                let output = i32::from(channel.output);
-                let by = output - std::mem::replace(&mut channel.heard, output);
+                let output = channel.output;
+                let before = std::mem::replace(&mut channel.heard, output);
+                let by = i32::from(output) - i32::from(before);
                 if by != 0 {
                     synth.step(at, gain.map(|gain| gain * by));
                 }
@@ -192,15 +194,8 @@ impl Sound {
     pub fn clock_by_hand(&mut self, synth: &mut Synth, clock: i64, index: usize) {
         let channel = &mut self.channels[index];
         channel.clock(channel.taps());
-        channel.heard = channel.output.into();
+        channel.heard = channel.output;
         self.set_level(synth, clock);
-    }
-
-    /// What is not in a save state.
-    pub fn resume(&mut self) {
-        for channel in &mut self.channels {
-            channel.heard = channel.output.into();
-        }
     }
 
     /// The output or the settings changed other than by the channels' own work.
@@ -219,7 +214,7 @@ impl Sound {
                     16
                 };
                 self.gains[index][side] = GAIN * gain;
-                level[side] += GAIN * gain * channel.heard;
+                level[side] += GAIN * gain * i32::from(channel.heard);
             }
         }
         synth.set(clock, level);

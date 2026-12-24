@@ -67,7 +67,6 @@ impl Console {
             bus.update_page_mode();
             bus.idle.dirty = true;
             bus.synth.resume(self.clock);
-            bus.sound.resume();
             bus.sound.set_level(&mut bus.synth, self.clock);
         }
         bus.timers.start(self.clock);

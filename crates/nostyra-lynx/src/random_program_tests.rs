@@ -1,5 +1,6 @@
 //! Random programs, each on four machines: as usual, without skipping loops, reloaded from
-//! its own state after every frame, and left alone until the end. All must hold the same.
+//! its own state after every frame (sometimes after a look ahead), and left alone until the
+//! end. All must hold and play the same.
 //!
 //! `NOSTYRA_LYNX_SEEDS=<n>` tries more programs than the default.
 #![allow(clippy::unwrap_used)] // helpers outside #[test] functions
@@ -67,7 +68,7 @@ fn start_timer(program: &mut Vec<u8>, random: &mut Random, index: u8) {
 
 fn part(program: &mut Vec<u8>, random: &mut Random) {
     let value = random.byte();
-    match random.below(20) {
+    match random.below(21) {
         0 | 1 => {
             let index = if random.chance(2) {
                 TIMERS[random.below(5) as usize]
@@ -152,7 +153,24 @@ fn part(program: &mut Vec<u8>, random: &mut Random) {
         17 => {
             store(program, 0xFFF9, if random.chance(2) { 0x88 } else { 0x08 });
         }
+        18 => silence(program, random),
         _ => sprites(program, random),
+    }
+}
+
+/// Lets a sound channel alternate far above hearing, as games do to silence it.
+fn silence(program: &mut Vec<u8>, random: &mut Random) {
+    let channel = 0xFD20 + 8 * random.below(4) as u16;
+    let settings = [random.byte(), 1, random.byte(), random.byte()];
+    for (at, value) in (0..).zip(settings) {
+        store(program, channel + at, value);
+    }
+    store(program, channel + 4, random.below(12) as u8);
+    store(program, channel + 5, 0x18);
+    // Sometimes it stops after a while; the last output stays.
+    if random.chance(2) {
+        program.extend([0xA2, random.byte(), 0xCA, 0xD0, 0xFD]);
+        store(program, channel + 5, 0);
     }
 }
 
@@ -287,11 +305,19 @@ fn check(seed: u32) {
         if frame % 3 == 0 {
             assert!(usual.pixels() == plain.pixels(), "seed {seed}, {frame}");
         }
+        if frame % 3 == 1 {
+            // What the host does to show the next frame early.
+            reloaded.set_muted(true);
+            reloaded.run_frame(true);
+        }
         assert!(reloaded.load_state(&expected));
+        reloaded.set_muted(false);
     }
     assert!(state(&mut alone) == state(&mut plain), "seed {seed}, alone");
-    let played = std::mem::take(alone.audio());
-    assert!(played == *plain.audio(), "seed {seed}: sound");
+    let expected = std::mem::take(plain.audio());
+    for (name, console) in [("alone", &mut alone), ("reloading", &mut reloaded)] {
+        assert!(*console.audio() == expected, "seed {seed}, {name}: sound");
+    }
 }
 
 #[test]

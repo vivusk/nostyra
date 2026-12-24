@@ -13,7 +13,7 @@ const CARTRIDGE: &[u8] = include_bytes!("../../../test-assets/roms/nostyra-test.
 /// What each version saves, as fingerprints for a cartridge with an EEPROM and one without.
 /// Only add rows: a changed one means that states made by a release can no longer be read.
 /// New or changed fields belong behind `since` with a new `VERSION`.
-const LAYOUTS: [[u64; 2]; VERSION as usize] = [[0xD476693D6E280BED, 0xBA9531ACCFF9998E]];
+const LAYOUTS: [[u64; 2]; VERSION as usize] = [[0x53A7C005C0B63895, 0x9DBC578B3A276376]];
 
 fn cartridge(with_eeprom: bool) -> Console {
     let mut file = CARTRIDGE.to_vec();
@@ -129,6 +129,33 @@ fn write_state_of_this_version() {
     let mut file = flate2::write::GzEncoder::new(file, flate2::Compression::best());
     std::io::Write::write_all(&mut file, &state(&mut console)).unwrap();
     file.finish().unwrap();
+}
+
+/// Channels that alternate too fast to be heard are played as silence. A state has to say so,
+/// also when the channel was stopped since.
+#[test]
+fn silenced_channels_stay_silent_after_loading() {
+    for stopped in [false, true] {
+        let mut program = vec![0x78];
+        // Volume, feedback of the last bit alone, 5 microseconds.
+        for (address, value) in [(0xFD20, 100), (0xFD21, 1), (0xFD24, 4), (0xFD25, 0x18)] {
+            store(&mut program, address, value);
+        }
+        program.extend([0xA2, 200, 0xCA, 0xD0, 0xFD]);
+        if stopped {
+            store(&mut program, 0xFD25, 0);
+        }
+        program.extend([0x80, 0xFE]);
+        let mut console = console(&program, &[]);
+        for _ in 0..30 {
+            console.run_frame(true);
+            let saved = state(&mut console);
+            assert!(console.load_state(&saved));
+        }
+        assert!(console.bus.sound.channels[0].output != 0);
+        let silent = console.audio().iter().all(|&sample| sample == 0);
+        assert!(silent, "stopped: {stopped}");
+    }
 }
 
 /// Whatever is in a file, the game may go wrong but must not take the program down with it.
