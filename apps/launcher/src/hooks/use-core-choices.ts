@@ -1,6 +1,6 @@
 // The core that plays each system: the choices (Settings → Emulator cores), storing one,
 // and the save states other cores have kept for a game.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { queryKeys } from "../api/query-keys";
 import { errorMessage } from "../api/tauri-commands";
 import { coreChoiceCommands, type SystemCoreChoice } from "../api/tauri-commands-core-choice";
@@ -17,13 +17,27 @@ export function useOtherCoreStates(gameId: number) {
   });
 }
 
+/** Refetches what depends on the chosen cores: Settings, Detail, save states, resume info
+ *  and the per-core config layer. */
+export function refreshCoreChoiceViews(queryClient: QueryClient) {
+  return Promise.all(
+    [
+      queryKeys.coreChoices,
+      queryKeys.gameRoot,
+      queryKeys.saveStatesRoot,
+      queryKeys.resumeInfoRoot,
+      queryKeys.gameplayConfigRoot,
+    ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+  );
+}
+
 interface CoreChoiceEdit {
   systemId: string;
   coreId: string;
 }
 
 /** Stores a choice optimistically (rolled back + toast on error), then refetches what
- *  depends on the core: Detail, save states, resume info and the per-core config layer. */
+ *  depends on it. */
 export function useSetCoreChoice() {
   const queryClient = useQueryClient();
   const { showError } = useErrorToast();
@@ -46,15 +60,6 @@ export function useSetCoreChoice() {
       if (context?.previous) queryClient.setQueryData(queryKeys.coreChoices, context.previous);
       showError("Cannot change the core", errorMessage(error));
     },
-    onSettled: () =>
-      Promise.all(
-        [
-          queryKeys.coreChoices,
-          queryKeys.gameRoot,
-          queryKeys.saveStatesRoot,
-          queryKeys.resumeInfoRoot,
-          queryKeys.gameplayConfigRoot,
-        ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
-      ),
+    onSettled: () => refreshCoreChoiceViews(queryClient),
   });
 }

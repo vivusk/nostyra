@@ -99,31 +99,35 @@ fn sync_units_yielding(
     unit_is_current: impl Fn(&SyncUnit) -> bool,
 ) -> Vec<UnitResult> {
     let (account, scope, options) = (&request.account, request.scope, request.options);
-    let mut results = Vec::with_capacity(request.units.len());
-    for unit in &request.units {
-        let result = loop {
-            if !guard.yield_to_play() {
-                break UnitResult::Stopped;
-            }
-            let one = sync_units(
-                ctx,
-                guard,
-                account,
-                scope,
-                std::slice::from_ref(unit),
-                options,
-                &unit_is_current,
-            );
-            let result = one.into_iter().next().unwrap_or(UnitResult::Stopped);
-            let cancelled = matches!(result, UnitResult::Failed(SyncUnitError::Cancelled));
-            if !(cancelled && !guard.stopped() && guard.preempted()) {
-                break result;
-            }
-            tracing::info!(target: "cloud_sync", unit = %unit.key(), "pre-empted by a pre-play pull: retried after it");
-        };
-        results.push(result);
+    let units = request.units.iter();
+    units
+        .map(|unit| sync_unit_yielding(ctx, guard, account, scope, unit, options, &unit_is_current))
+        .collect()
+}
+
+/// One unit of a background job ([`sync_units_yielding`]).
+pub(crate) fn sync_unit_yielding(
+    ctx: &CloudCtx<'_>,
+    guard: &JobGuard<'_>,
+    account: &CloudAccount,
+    scope: SyncScope,
+    unit: &SyncUnit,
+    options: SyncOptions,
+    unit_is_current: impl Fn(&SyncUnit) -> bool,
+) -> UnitResult {
+    loop {
+        if !guard.yield_to_play() {
+            return UnitResult::Stopped;
+        }
+        let units = std::slice::from_ref(unit);
+        let one = sync_units(ctx, guard, account, scope, units, options, &unit_is_current);
+        let result = one.into_iter().next().unwrap_or(UnitResult::Stopped);
+        let cancelled = matches!(result, UnitResult::Failed(SyncUnitError::Cancelled));
+        if !(cancelled && !guard.stopped() && guard.preempted()) {
+            return result;
+        }
+        tracing::info!(target: "cloud_sync", unit = %unit.key(), "pre-empted by a pre-play pull: retried after it");
     }
-    results
 }
 
 /// The pre-play path: the job runs on its own thread; after `budget` its cancel

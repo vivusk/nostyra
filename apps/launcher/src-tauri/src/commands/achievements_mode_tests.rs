@@ -15,6 +15,7 @@ fn config(enabled: bool, hardcore: bool) -> AchievementsConfig {
 fn slot(id: StateSlotId, reason: Option<&str>) -> SaveStateSlot {
     SaveStateSlot {
         slot: id,
+        core_id: "",
         created_at: 1,
         core_name: None,
         core_version: None,

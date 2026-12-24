@@ -1,5 +1,6 @@
 //! Settings → core per system: which cores each system can use, the user's choice, and
-//! storing a new one. The choice counts from the next Play (`core_resolution`).
+//! storing a new one. The choice counts from the next Play (`core_resolution`) and goes to
+//! the user's other devices with the cloud saves (`cloud_core_choice_sync`).
 
 use std::path::{Path, PathBuf};
 
@@ -9,6 +10,8 @@ use tauri::{AppHandle, Manager};
 
 use crate::app_state::AppState;
 use crate::bundled_core_path::bundled_core_dirs;
+use crate::cloud_core_choice_sync::{spawn_sync_after_choice, while_choices_are_idle};
+use crate::cloud_game_sync::CloudHost;
 use crate::command_error::{CommandError, CommandResult};
 use crate::commands::blocking::run_blocking;
 use crate::commands::core_resolution::{core_by_id, is_usable_in, resolve_choice};
@@ -76,12 +79,15 @@ pub async fn set_core_choice(
     run_blocking(move || {
         let state = app.state::<AppState>();
         let data_root = &state.paths.data_root;
-        if cfg!(mobile) {
-            store_mobile_choice(data_root, &system_id, &core_id)?;
-        } else {
-            store_choice(data_root, &bundled_core_dirs(), &system_id, &core_id)?;
-        }
+        while_choices_are_idle(&app.ctx(), || {
+            if cfg!(mobile) {
+                store_mobile_choice(data_root, &system_id, &core_id)
+            } else {
+                store_choice(data_root, &bundled_core_dirs(), &system_id, &core_id)
+            }
+        })?;
         tracing::info!(system_id, core_id, "core chosen");
+        spawn_sync_after_choice(app.clone());
         Ok(())
     })
     .await

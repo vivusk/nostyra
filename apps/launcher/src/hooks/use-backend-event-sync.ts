@@ -22,6 +22,7 @@ import {
 import { queryKeys, type GameSessionState } from "../api/query-keys";
 import { useErrorToast } from "../components/error-toast";
 import { refreshAccountViews } from "./use-achievements-queries";
+import { refreshCoreChoiceViews } from "./use-core-choices";
 import { openCloudConflict, refreshCloudViews } from "./use-cloud-queries";
 import { commands, type SetupState } from "../api/tauri-commands";
 import { deviceNoun } from "../lib/platform-flags";
@@ -116,6 +117,8 @@ export function useBackendEventSync() {
           showStatus(key, `Saves not synced (${reason})`, { tone: "error", autoHideMs });
         }
       }),
+      // Another device's choice arrived with a sync.
+      listen(EVENTS.coreChoicesChanged, () => void refreshCoreChoiceViews(queryClient)),
       listen(EVENTS.cloudClosingWait, () => {
         queryClient.setQueryData(queryKeys.cloudClosingWait, true);
       }),

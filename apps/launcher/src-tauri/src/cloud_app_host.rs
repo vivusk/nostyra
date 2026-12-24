@@ -13,6 +13,7 @@ use tauri::{AppHandle, Manager};
 use crate::app_events::emit;
 use crate::app_state::{lock, AppState};
 use crate::cloud_close_wait::on_close_requested;
+use crate::cloud_core_choice_sync::choices_belong_to;
 use crate::cloud_game_result::SyncGameResult;
 use crate::cloud_game_sync::{CloudCtx, CloudHost};
 use crate::cloud_library_pass::{PassGame, PassRequest};
@@ -44,6 +45,9 @@ impl CloudHost for AppHandle {
         unit: &cloud_sync::SyncUnit,
         account: &str,
     ) -> bool {
+        if unit.is_core_choices() {
+            return choices_belong_to(&self.ctx(), account);
+        }
         let state = self.state::<AppState>();
         let conn = state.db();
         game_ids.iter().any(|&id| {

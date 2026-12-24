@@ -26,6 +26,7 @@ mod cloud_android_folder_flow_tests;
 mod cloud_app_host;
 mod cloud_change_detection;
 mod cloud_close_wait;
+mod cloud_core_choice_sync;
 mod cloud_game_result;
 mod cloud_game_sync;
 #[cfg_attr(target_os = "ios", allow(dead_code))]

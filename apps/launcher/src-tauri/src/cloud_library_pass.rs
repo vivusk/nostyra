@@ -2,6 +2,7 @@
 //! choice): one `index.json` read finds units changed in the cloud, a stat-only scan
 //! (hashes only for files whose size / mtime moved) finds units changed on this PC;
 //! only those units are synced, one at a time. Conflicts are collected, not solved.
+//! The core choices go along as one more unit that belongs to no game.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::AtomicBool;
@@ -12,6 +13,7 @@ use cloud_sync::{Choice, SyncOptions, SyncScope, SyncStatus, SyncUnit, SyncUnitE
 
 use crate::app_events::CLOUD_SYNC_PROGRESS;
 use crate::cloud_change_detection::changed_or_dirty;
+use crate::cloud_core_choice_sync::notify_if_changed;
 use crate::cloud_game_result::{error_kind, ErrorKind};
 use crate::cloud_game_sync::{sync_units, CloudHost, UnitResult};
 use crate::cloud_provider_factory::CloudAccount;
@@ -81,8 +83,10 @@ fn run_pass_inner<H: CloudHost>(
     let mut summary = PassSummary::default();
     // The change scan (index read + stat scan) runs before the claim: it only reads,
     // and a pre-play pull must not wait behind it (it cannot be cancelled).
-    let units = unit_owners(&request.games);
+    let mut units = unit_owners(&request.games);
     let (index, candidates): (_, Vec<_>) = if request.only_changed {
+        let choices = SyncUnit::core_choices(ctx.data_root);
+        units.insert(choices.key(), (choices, Vec::new()));
         match changed_or_dirty(account, ctx.data_root, scope, &units) {
             Ok((index, keys)) => (
                 Some(index),
@@ -132,9 +136,11 @@ fn run_pass_inner<H: CloudHost>(
             .filter(|entry| entry.repair.is_empty())
             .map(|entry| entry.generation);
         let options = options.with_index_clean_generation(known_clean_generation);
-        let result = sync_units(&ctx, &guard, account, scope, &[unit], options, |unit| {
+        let units = std::slice::from_ref(&unit);
+        let result = sync_units(&ctx, &guard, account, scope, units, options, |unit| {
             host.unit_is_current(&games, unit, &account.account_key)
         });
+        notify_if_changed(host, &unit, result.first());
         match result.first() {
             Some(UnitResult::Done(outcome)) if outcome.status == SyncStatus::NeedsChoice => {
                 summary.conflict_games.extend(&games);

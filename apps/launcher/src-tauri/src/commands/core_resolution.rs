@@ -95,7 +95,7 @@ pub fn chosen_core_for_platform(
 }
 
 /// [`chosen_core_for_platform`] with the folders that hold the bundled cores.
-pub(super) fn chosen_core_in(
+pub(crate) fn chosen_core_in(
     data_root: &Path,
     bundled_dirs: &[PathBuf],
     platform_id: &str,
@@ -192,4 +192,4 @@ pub fn core_version(conn: &Connection, spec: &CoreSpec) -> CommandResult<Option<
 
 #[cfg(test)]
 #[path = "core_resolution_tests.rs"]
-pub(super) mod tests;
+pub(crate) mod tests;

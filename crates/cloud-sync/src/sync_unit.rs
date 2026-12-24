@@ -1,12 +1,15 @@
 //! What syncs as one piece: a game's save folder, keyed by system + content sha1
 //! (the folder name depends on the ROM file stem, the content hash does not, so a
 //! renamed ROM on another PC still finds its saves), or a shared folder used by many
-//! games (the PS2 memory cards).
+//! games (the PS2 memory cards), or the user's core choices.
 
 use std::path::{Path, PathBuf};
 
 /// Key of the shared PS2 memory-card unit (`shared/ps2-memcards/` remotely).
 pub const PS2_MEMCARDS_UNIT_KEY: &str = "ps2-memcards";
+/// Key of the core choices unit (`shared/core-choices/` remotely) and name of its local
+/// folder in `<data>/config/` (written by `config_layers::write_core_choice`).
+pub const CORE_CHOICES_UNIT_KEY: &str = "core-choices";
 
 /// One sync unit and the local folder it mirrors.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,6 +54,21 @@ impl SyncUnit {
         }
     }
 
+    /// The core chosen for each system, one small file per system:
+    /// `<data>/config/core-choices/<system>.json`. It belongs to no game, and its conflicts
+    /// are settled without a question ([`crate::ConflictRule::NewerWins`]).
+    pub fn core_choices(data_root: &Path) -> Self {
+        Self::Shared {
+            key: CORE_CHOICES_UNIT_KEY,
+            local_dir: ipc_protocol::config_dir(data_root).join(CORE_CHOICES_UNIT_KEY),
+        }
+    }
+
+    /// Whether this is the [`SyncUnit::core_choices`] unit.
+    pub fn is_core_choices(&self) -> bool {
+        matches!(self, Self::Shared { key, .. } if *key == CORE_CHOICES_UNIT_KEY)
+    }
+
     /// Stable unit key: `<system>/<sha1>` or `shared/<key>`. Names the base manifest
     /// and the local backup folder, so both survive ROM renames.
     pub fn key(&self) -> String {
@@ -82,7 +100,7 @@ impl SyncUnit {
 }
 
 /// A single path segment of ASCII letters, digits, `-` or `_` (never `..` or `/`).
-fn is_plain_name(name: &str) -> bool {
+pub(crate) fn is_plain_name(name: &str) -> bool {
     !name.is_empty()
         && name
             .chars()
@@ -130,5 +148,17 @@ mod tests {
         assert_eq!(unit.remote_prefix(), "shared/ps2-memcards/");
         assert!(unit.local_dir().starts_with(root.join("system")));
         assert!(unit.local_dir().ends_with("memcards"));
+        assert!(!unit.is_core_choices());
+    }
+
+    #[test]
+    fn core_choices_is_a_shared_unit_over_the_choice_files() {
+        let data = tempfile::tempdir().unwrap();
+        let unit = SyncUnit::core_choices(data.path());
+        assert_eq!(unit.key(), "shared/core-choices");
+        assert_eq!(unit.remote_prefix(), "shared/core-choices/");
+        assert!(unit.is_core_choices());
+        config_layers::write_core_choice(data.path(), "snes", "snes9x").unwrap();
+        assert!(unit.local_dir().join("snes.json").is_file());
     }
 }

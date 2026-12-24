@@ -1,5 +1,5 @@
 //! Cloud saves (M19): what a sync unit is (one game's save folder keyed by system +
-//! content sha1, or the shared PS2 memory cards), which files take part
+//! content sha1, the shared PS2 memory cards, or the core choices), which files take part
 //! ([`SyncScope`]), the remote manifest (the commit point: immutable per-generation
 //! blobs, manifest written last), the per-account base manifest (last synced state),
 //! the three-way planner, the executor that applies a plan safely
@@ -40,6 +40,7 @@ pub mod providers;
 pub use providers::{
     document_folder_provider::DocumentFolderProvider, document_tree::DocumentTree,
 };
+mod received_files;
 mod remote_blob_gc;
 mod remote_case_alias_filter;
 mod secret_string;
@@ -67,6 +68,8 @@ mod token_store_files;
 
 #[cfg(test)]
 mod sync_executor_cancel_tests;
+#[cfg(test)]
+mod sync_executor_core_choice_tests;
 #[cfg(test)]
 mod sync_executor_fault_tests;
 #[cfg(test)]
@@ -98,7 +101,7 @@ pub use cloud_index::{
 };
 pub use cloud_storage_provider::{read_optional, CloudStorageProvider, ListEntry, Rev};
 pub use cloud_sync_error::CloudSyncError;
-pub use conflict_choice::{apply_choice, Choice};
+pub use conflict_choice::{apply_choice, Choice, ConflictRule};
 pub use content_hash::{sha256_file, sha256_hex};
 pub use device_identity::{current_computer_name, device_file, DeviceIdentity};
 pub use http_transport::{HttpTransport, RequestBudget};
@@ -131,7 +134,7 @@ pub use sync_progress::{SyncPhase, SyncProgress};
 pub use sync_scope::{LateName, SyncScope, MAX_SYNC_FILE_BYTES};
 pub use sync_scope_maps::{scope_maps, ScopedMaps};
 pub use sync_staging::is_safe_relative_path;
-pub use sync_unit::{SyncUnit, PS2_MEMCARDS_UNIT_KEY};
+pub use sync_unit::{SyncUnit, CORE_CHOICES_UNIT_KEY, PS2_MEMCARDS_UNIT_KEY};
 pub use sync_upload::LARGE_WRITE_BYTES;
 pub use three_way_sync_planner::{effective_base, plan_sync, Conflict, ConflictKind, SyncPlan};
 pub use token_store_files::{

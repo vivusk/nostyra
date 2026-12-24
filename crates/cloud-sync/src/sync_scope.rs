@@ -12,8 +12,13 @@ use ipc_protocol::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::sync_unit::is_plain_name;
+
 /// Files larger than this are never uploaded or downloaded (skipped + logged).
 pub const MAX_SYNC_FILE_BYTES: u64 = 256 * 1024 * 1024;
+
+/// Size cap of a [`SyncScope::only_small_json`] unit (what the reader of a core choice accepts).
+const MAX_SMALL_JSON_BYTES: u64 = 4 * 1024;
 
 /// Dolphin's shader / texture cache inside the save folder: rebuilt on demand.
 const EXCLUDED_DIR: [&str; 2] = ["User", "Cache"];
@@ -30,6 +35,9 @@ pub struct SyncScope {
     /// (`nostyra-slotN.*`), which play the same everywhere, whatever `sync_states` says
     /// about the slots of the system's default core.
     pub own_core_states: bool,
+    /// Only `<plain name>.json` files of at most 4 KiB at the folder root (the core choices);
+    /// the other flags then do not matter.
+    pub only_small_json: bool,
     /// Per-file size cap ([`MAX_SYNC_FILE_BYTES`]; smaller in tests).
     pub max_file_bytes: u64,
 }
@@ -40,6 +48,7 @@ impl Default for SyncScope {
             sync_states: true,
             android: false,
             own_core_states: false,
+            only_small_json: false,
             max_file_bytes: MAX_SYNC_FILE_BYTES,
         }
     }
@@ -53,11 +62,19 @@ impl SyncScope {
 
     /// Whether a file of `size` bytes is over the per-file cap.
     pub fn over_cap(&self, size: u64) -> bool {
-        size > self.max_file_bytes
+        let cap = if self.only_small_json {
+            self.max_file_bytes.min(MAX_SMALL_JSON_BYTES)
+        } else {
+            self.max_file_bytes
+        };
+        size > cap
     }
 
     /// Path-only part of the scope (exclusions + states toggle).
     pub fn excluded_path(&self, path: &str) -> bool {
+        if self.only_small_json {
+            return !path.strip_suffix(".json").is_some_and(is_plain_name);
+        }
         if is_state_thumbnail(path) {
             return true;
         }
@@ -232,6 +249,33 @@ mod tests {
         assert!(scope.in_scope("save.srm", MAX_SYNC_FILE_BYTES));
         assert!(!scope.in_scope("save.srm", MAX_SYNC_FILE_BYTES + 1));
         assert!(is_excluded_dir("User/Cache") && !is_excluded_dir("User"));
+    }
+
+    #[test]
+    fn only_small_json_takes_small_plain_json_files_at_the_root() {
+        let scope = SyncScope {
+            only_small_json: true,
+            sync_states: false,
+            ..SyncScope::default()
+        };
+        // `auto.json` / `slot1.json` are no save states here.
+        for path in ["snes.json", "system_2-x.json", "auto.json", "slot1.json"] {
+            assert!(scope.in_scope(path, MAX_SMALL_JSON_BYTES), "{path}");
+            assert!(!scope.in_scope(path, MAX_SMALL_JSON_BYTES + 1), "{path}");
+        }
+        for path in [
+            "nested/snes.json",
+            ".json",
+            "._snes.json",
+            "snes (1).json",
+            "snes.json.tmp",
+            "snes.conflict-1.json",
+            "snes.txt",
+            "save.srm",
+        ] {
+            assert!(!scope.in_scope(path, 1), "{path}");
+        }
+        assert!(scope.late_names().is_empty());
     }
 
     #[test]

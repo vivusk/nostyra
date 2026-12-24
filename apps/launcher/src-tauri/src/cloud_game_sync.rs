@@ -25,7 +25,8 @@ pub struct CloudCtx<'a> {
 /// Owner of the launcher state that worker threads can carry (`AppHandle`).
 pub trait CloudHost: Clone + Send + Sync + 'static {
     fn ctx(&self) -> CloudCtx<'_>;
-    /// Whether a queued unit still belongs to a game in the library.
+    /// Whether a queued unit still belongs to a game in the library (the core choices
+    /// belong to no game: whether `account` is still the one in use).
     fn unit_is_current(&self, game_ids: &[i64], unit: &SyncUnit, account: &str) -> bool;
     /// A status / progress event for the UI (no-op in tests).
     fn notify(&self, event: &str, payload: serde_json::Value);
@@ -64,9 +65,11 @@ pub fn sync_units(
         }
     };
     let bases = BaseManifestStore::new(ctx.data_root, &account.account_key);
+    let on_phone = scope.android;
     let mut results = Vec::with_capacity(units.len());
     for unit in units {
         let scope = crate::cloud_provider_factory::scope_for_unit(scope, unit);
+        let options = crate::cloud_core_choice_sync::options_for_unit(options, unit);
         let key = unit.key();
         let progress = match guard.enter_unit(ctx.session, &key) {
             Ok(progress) => progress,
@@ -157,7 +160,7 @@ pub fn sync_units(
             progress: &progress,
         };
         let result = sync_unit(&sync, unit, options);
-        if scope.android && matches!(result, Err(SyncUnitError::Cloud(CloudError::AuthExpired))) {
+        if on_phone && matches!(result, Err(SyncUnitError::Cloud(CloudError::AuthExpired))) {
             crate::cloud_provider_factory::check_provider(ctx.cloud, account, true);
         }
         guard.leave_unit();

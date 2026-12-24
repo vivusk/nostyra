@@ -4,7 +4,7 @@ use super::*;
 use crate::commands::core_resolution::chosen_core_in;
 use crate::commands::core_resolution::tests::{add_library, scratch};
 use crate::commands::resume_point::read_resume_point;
-use crate::commands::save_state_commands::{delete_slot_files, list_slots};
+use crate::commands::save_state_commands::{delete_slot_files, list_slots, listed_core_prefix};
 use crate::commands::state_load_rule::StateLoadRule;
 use ipc_protocol::StateSidecar;
 use system_catalog::NOSTYRA_SNES;
@@ -115,6 +115,37 @@ fn deleting_a_save_state_leaves_the_other_cores_files() {
     delete_slot_files(dir, rule("snes9x", true).state_stem_prefix, slot).unwrap();
     assert!(DEFAULT_FILES.iter().all(|name| !dir.join(name).exists()));
     assert!(OWN_FILES.iter().all(|name| dir.join(name).exists()));
+}
+
+/// A choice synced from another device arrives while the list is open.
+#[test]
+fn deleting_from_a_list_of_the_former_core_is_refused() {
+    let (temp, data) = (scratch(), scratch());
+    add_library(data.path(), &NOSTYRA_SNES);
+    let dirs = [data.path().to_path_buf()];
+    let plays = || chosen_core_in(data.path(), &dirs, "snes").unwrap().core;
+    write_states(temp.path());
+    let list = || {
+        let rule = StateLoadRule::for_core(plays(), None, None);
+        list_slots(temp.path(), &rule)
+    };
+    let shown = list().pop().unwrap();
+    assert_eq!(
+        (shown.slot, shown.core_id),
+        (StateSlotId::Numbered(1), "snes9x")
+    );
+
+    config_layers::write_core_choice(data.path(), "snes", "nostyra_snes").unwrap();
+    let refused = listed_core_prefix(Some(plays()), shown.core_id).unwrap_err();
+    assert_eq!(refused.kind, "invalid");
+    // The list read again names the core whose files Delete then takes.
+    let fresh = list().pop().unwrap();
+    let prefix = listed_core_prefix(Some(plays()), fresh.core_id).unwrap();
+    assert_eq!(prefix, NOSTYRA_SNES.state_stem_prefix);
+
+    // An unknown system has no core; its list says so.
+    assert_eq!(listed_core_prefix(None, "").unwrap(), "");
+    assert!(listed_core_prefix(None, "snes9x").is_err());
 }
 
 #[test]

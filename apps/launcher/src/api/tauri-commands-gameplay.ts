@@ -87,6 +87,8 @@ export type StateSlotId = number | "auto";
 export interface SaveStateSlot {
   /** 0–9, or "auto" (the resume point, listed first). */
   slot: StateSlotId;
+  /** The core the state belongs to: the same slot of another core is another state. */
+  coreId: string;
   /** Unix seconds; also the thumbnail cache-buster (`assetUrl(path, createdAt)`). */
   createdAt: number;
   /** Null when the slot's sidecar is missing. */
@@ -129,7 +131,9 @@ export const gameplayCommands = {
     value: GameplayConfig[K] | null,
   ) => invoke<void>("set_gameplay_config_value", { scope, key, value }),
   listSaveStates: (gameId: number) => invoke<SaveStateSlot[]>("list_save_states", { gameId }),
-  /** Removes the slot's state, sidecar and thumbnail. Rejects with kind "busy" while the game runs. */
-  deleteSaveState: (gameId: number, slot: StateSlotId) => invoke<void>("delete_save_state", { gameId, slot }),
+  /** Removes the slot's state, sidecar and thumbnail. `coreId`: from the listed slot; rejects
+   *  when another core plays the game by now, and with kind "busy" while the game runs. */
+  deleteSaveState: (gameId: number, slot: StateSlotId, coreId: string) =>
+    invoke<void>("delete_save_state", { gameId, slot, coreId }),
   getResumeInfo: (gameId: number) => invoke<ResumeInfo>("get_resume_info", { gameId }),
 };

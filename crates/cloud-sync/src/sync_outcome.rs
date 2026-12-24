@@ -6,7 +6,7 @@ use crate::base_manifest_store::BaseManifestStore;
 use crate::cloud_error::CloudError;
 use crate::cloud_storage_provider::CloudStorageProvider;
 use crate::cloud_sync_error::CloudSyncError;
-use crate::conflict_choice::Choice;
+use crate::conflict_choice::{Choice, ConflictRule};
 use crate::device_identity::DeviceIdentity;
 use crate::sync_progress::SyncProgress;
 use crate::sync_scope::SyncScope;
@@ -28,6 +28,8 @@ pub struct SyncOptions {
     pub direction: SyncDirection,
     /// The user's answer to this unit's conflicts; `None` = return them unsolved.
     pub choice: Option<Choice>,
+    /// Who settles this unit's conflicts.
+    pub conflict_rule: ConflictRule,
     pub(crate) index_clean_generation: Option<u64>,
 }
 
@@ -37,6 +39,7 @@ impl SyncOptions {
         Self {
             direction: SyncDirection::Both,
             choice: None,
+            conflict_rule: ConflictRule::AskUser,
             index_clean_generation: None,
         }
     }
@@ -46,6 +49,7 @@ impl SyncOptions {
         Self {
             direction: SyncDirection::PullOnly,
             choice: None,
+            conflict_rule: ConflictRule::AskUser,
             index_clean_generation: None,
         }
     }
@@ -54,6 +58,14 @@ impl SyncOptions {
     pub fn with_choice(self, choice: Choice) -> Self {
         Self {
             choice: Some(choice),
+            ..self
+        }
+    }
+
+    /// Same direction with conflicts settled by `conflict_rule`.
+    pub fn with_conflict_rule(self, conflict_rule: ConflictRule) -> Self {
+        Self {
+            conflict_rule,
             ..self
         }
     }

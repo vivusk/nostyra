@@ -1,6 +1,7 @@
 //! Applies a [`crate::SyncPlan`] to one unit safely. Order per attempt:
 //! 1. read the remote manifest (+ rev; absent = nothing committed yet);
-//! 2. snapshot + plan; conflicts without a choice return **before any write**;
+//! 2. snapshot + plan; conflicts without a choice return **before any write**
+//!    (a [`ConflictRule::NewerWins`] unit settles them itself);
 //! 3. pull: download every pulled file into staging and verify its sha
 //!    (`Transferring`, cancellable), then back up + rename into place
 //!    (`Applying`, ms-scale, not cancellable) — local data is never modified
@@ -14,8 +15,9 @@
 
 use std::time::Instant;
 
-use crate::conflict_choice::apply_choice;
+use crate::conflict_choice::{apply_choice, apply_newer_wins, ConflictRule};
 use crate::local_file_snapshot::{cloud_files_match_base, snapshot_local_dir};
+use crate::received_files::ReceivedFiles;
 use crate::remote_case_alias_filter::drop_case_aliases;
 use crate::sync_base_update::next_base;
 use crate::sync_outcome::{
@@ -66,6 +68,10 @@ fn run_with_restart(
     let key = unit.key();
     let mut chosen = None; // conflicts the choice was given for (first attempt)
     for attempt in 0..=MAX_RESTARTS {
+        let received = match options.conflict_rule {
+            ConflictRule::AskUser => ReceivedFiles::default(),
+            ConflictRule::NewerWins => ReceivedFiles::load(ctx.data_root, &key)?,
+        };
         let staging = UnitStaging::reset(ctx.data_root, &key)
             .map_err(|err| SyncUnitError::io(ctx.data_root, err))?;
         let mut run = UnitRun {
@@ -76,6 +82,7 @@ fn run_with_restart(
             staging: &staging,
             outcome: &mut *outcome,
             index_clean_generation: options.index_clean_generation.filter(|_| attempt == 0),
+            received,
         };
         let step = run.run(options, attempt == 0, &mut chosen);
         if let Err(err) = staging.discard() {
@@ -108,6 +115,8 @@ pub(crate) struct UnitRun<'a, 'c> {
     pub(crate) staging: &'a UnitStaging,
     pub(crate) outcome: &'a mut SyncOutcome,
     pub(crate) index_clean_generation: Option<u64>,
+    /// Always empty with [`ConflictRule::AskUser`].
+    pub(crate) received: ReceivedFiles,
 }
 
 impl UnitRun<'_, '_> {
@@ -144,7 +153,10 @@ impl UnitRun<'_, '_> {
         }
         let mut plan = plan_sync(&snapshot, base.as_ref(), remote.planned.as_ref(), scope);
         self.outcome.skipped_large.clone_from(&plan.skipped_large);
-        if !plan.conflicts.is_empty() {
+        if options.conflict_rule == ConflictRule::NewerWins {
+            let (base, remote) = (base.as_ref(), remote.planned.as_ref());
+            plan = apply_newer_wins(plan, &snapshot, &self.received, base, remote);
+        } else if !plan.conflicts.is_empty() {
             let set = conflict_set(&plan.conflicts, remote.planned.as_ref());
             let answered = first || chosen.as_ref() == Some(&set);
             let Some(choice) = options.choice.filter(|_| answered) else {
@@ -162,6 +174,11 @@ impl UnitRun<'_, '_> {
         crate::late_blob_wait::clear_on_success(self.ctx, self.unit)?;
         let applied = self.apply_pull(&plan)?;
         if let Some(manifest) = &remote.planned {
+            if options.conflict_rule == ConflictRule::NewerWins && !applied.pulled.is_empty() {
+                let root = self.ctx.data_root;
+                self.received
+                    .record(root, &self.key, manifest, &applied.pulled)?;
+            }
             if pull_only || applied.changed_anything() || !cloud_backups.is_empty() {
                 let next = next_base(
                     scope,

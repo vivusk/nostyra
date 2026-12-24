@@ -22,8 +22,8 @@ export function useDeleteSaveState() {
   const queryClient = useQueryClient();
   const { showError } = useErrorToast();
   return useMutation({
-    mutationFn: ({ gameId, slot }: { gameId: number; slot: StateSlotId }) =>
-      gameplayCommands.deleteSaveState(gameId, slot),
+    mutationFn: ({ gameId, slot, coreId }: { gameId: number; slot: StateSlotId; coreId: string }) =>
+      gameplayCommands.deleteSaveState(gameId, slot, coreId),
     onSettled: (_, __, { gameId }) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.saveStates(gameId) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.resumeInfo(gameId) });

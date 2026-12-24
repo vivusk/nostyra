@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "../../api/query-keys";
 import type { GameDetail } from "../../api/tauri-commands-artwork";
-import { gameplayCommands, type StateSlotId } from "../../api/tauri-commands-gameplay";
+import { gameplayCommands, type SaveStateSlot } from "../../api/tauri-commands-gameplay";
 import { saveSlotLabel } from "../../lib/save-slot-label";
 import { useSetupState } from "../../hooks/use-library-queries";
 import { useGameSession, useLaunchGame } from "../../hooks/use-game-session";
@@ -27,14 +27,15 @@ export function SaveStatesTab({ game }: { game: GameDetail }) {
   const { data: session } = useGameSession();
   const { mutate: launch } = useLaunchGame();
   const deleteState = useDeleteSaveState();
-  const [confirmSlot, setConfirmSlot] = useState<StateSlotId | null>(null);
+  // The state as it was listed when Delete was pressed: the list may change under the dialog.
+  const [confirming, setConfirming] = useState<SaveStateSlot | null>(null);
   const queryClient = useQueryClient();
   const syncBeforePlay = useSyncBeforePlay();
   const { showNotice } = useErrorToast();
   // One load at a time: the cloud step may take a few seconds.
   const loading = useRef(false);
 
-  const loadSlot = async (slot: StateSlotId) => {
+  const loadSlot = async ({ slot, coreId }: SaveStateSlot) => {
     if (loading.current) return;
     loading.current = true;
     try {
@@ -45,8 +46,11 @@ export function SaveStatesTab({ game }: { game: GameDetail }) {
         queryFn: () => gameplayCommands.listSaveStates(game.id),
         staleTime: 0,
       });
-      if (fresh.some((state) => state.slot === slot)) launch({ gameId: game.id, loadState: slot });
-      else showNotice(`${saveSlotLabel(slot)} was removed by the cloud sync`);
+      if (fresh.some((state) => state.slot === slot && state.coreId === coreId)) {
+        launch({ gameId: game.id, loadState: slot });
+      } else if (fresh.some((state) => state.coreId !== coreId)) {
+        showNotice("The core of this system has changed: the list now shows its save states");
+      } else showNotice(`${saveSlotLabel(slot)} is no longer in the list: the cloud sync removed it, or the core of this system has changed`);
     } catch (error) {
       console.warn("save states not refreshed; loading the slot", error);
       launch({ gameId: game.id, loadState: slot });
@@ -90,23 +94,23 @@ export function SaveStatesTab({ game }: { game: GameDetail }) {
               state={state}
               loadDisabledReason={loadDisabledReason}
               deleteDisabledReason={deleteDisabledReason}
-              onLoad={() => void loadSlot(state.slot)}
-              onDelete={() => setConfirmSlot(state.slot)}
+              onLoad={() => void loadSlot(state)}
+              onDelete={() => setConfirming(state)}
             />
           ))}
         </div>
       )}
       <OtherCoreStatesNote game={game} />
       {!mobile && capabilities.memoryCards && <MemoryCardsPanel gameId={game.id} running={running} missing={game.missing} />}
-      {confirmSlot !== null && (
+      {confirming !== null && (
         <ConfirmDialog
-          title={`Delete ${saveSlotLabel(confirmSlot).toLowerCase()}?`}
+          title={`Delete ${saveSlotLabel(confirming.slot).toLowerCase()}?`}
           confirmLabel="Delete"
           danger
-          onConfirm={() => deleteState.mutate({ gameId: game.id, slot: confirmSlot })}
-          onClose={() => setConfirmSlot(null)}
+          onConfirm={() => deleteState.mutate({ gameId: game.id, slot: confirming.slot, coreId: confirming.coreId })}
+          onClose={() => setConfirming(null)}
         >
-          {confirmSlot === "auto"
+          {confirming.slot === "auto"
             ? "The next Play starts the game fresh. A new resume point is written when you quit a game."
             : "The save state and its thumbnail are removed from disk. This cannot be undone."}
         </ConfirmDialog>

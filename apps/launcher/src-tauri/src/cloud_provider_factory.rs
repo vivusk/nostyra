@@ -80,9 +80,17 @@ pub fn sync_scope(config: &CloudConfig) -> SyncScope {
     }
 }
 
-/// `scope` for one unit. On a phone it depends on the cores the app ships for the system,
-/// never on the one chosen now: choosing another core must not hide files from the sync.
+/// `scope` for one unit. The core choices are the same few files on every device. For a game
+/// on a phone it depends on the cores the app ships for the system, never on the one chosen
+/// now: choosing another core must not hide files from the sync.
 pub fn scope_for_unit(mut scope: SyncScope, unit: &cloud_sync::SyncUnit) -> SyncScope {
+    if unit.is_core_choices() {
+        return SyncScope {
+            only_small_json: true,
+            android: false,
+            ..scope
+        };
+    }
     if scope.android {
         let system = match unit {
             cloud_sync::SyncUnit::Game { system, .. } => Some(system.as_str()),
@@ -348,6 +356,13 @@ mod tests {
         );
         let cards = SyncUnit::ps2_memcards(Path::new("data"));
         assert!(!scope_for_unit(phone, &cards).own_core_states);
+        // The core choices: the same files on phones and desktops.
+        let choices = SyncUnit::core_choices(Path::new("data"));
+        for device in [phone, SyncScope::default()] {
+            let scope = scope_for_unit(device, &choices);
+            assert!(scope.in_scope("snes.json", 30) && scope.in_scope("later.json", 30));
+            assert!(!scope.in_scope("snes.json", 5000) && !scope.in_scope("save.srm", 30));
+        }
         // Desktop: untouched.
         let unit = SyncUnit::game(NES.id, sha1, PathBuf::from("saves")).unwrap();
         let desktop = scope_for_unit(SyncScope::default(), &unit);

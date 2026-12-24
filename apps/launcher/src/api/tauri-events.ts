@@ -30,6 +30,8 @@ export const EVENTS = {
   /** Play used the default core: the chosen one is not available here
    *  (`CoreFallbackNoticeEvent`; once per system and core in one run of the app). */
   coreFallbackNotice: "core-fallback-notice",
+  /** The cloud sync may have changed the core chosen for some systems (no payload). */
+  coreChoicesChanged: "core-choices-changed",
 } as const;
 
 export interface CloudSyncProgressEvent {

@@ -14,6 +14,7 @@ use ipc_protocol::{
     STATE_SLOT_FILE_EXTS, THUMBNAIL_FILE_EXT,
 };
 use serde::Serialize;
+use system_catalog::CoreSpec;
 use tauri::{AppHandle, Manager};
 
 use crate::app_state::{lock, AppState};
@@ -30,6 +31,9 @@ use crate::commands::state_load_rule::StateLoadRule;
 pub struct SaveStateSlot {
     /// `0..=9`, or `"auto"` for the resume point.
     pub slot: StateSlotId,
+    /// Registry id of the core the state belongs to: Delete sends it back, because the same
+    /// slot number of another core is another state. Empty for an unknown system.
+    pub core_id: &'static str,
     /// Unix seconds: the sidecar's `created_at`, else the state file's mtime. Also
     /// the thumbnail URL's cache-buster (a re-save rewrites the PNG in place).
     pub created_at: i64,
@@ -74,15 +78,17 @@ pub async fn list_save_states(app: AppHandle, game_id: i64) -> CommandResult<Vec
     .await
 }
 
-/// Removes `slotN.*` or `auto.*` (state, sidecar, thumbnail) of the core that plays
-/// the game. Refused (`busy`) while
-/// this game runs or a cloud sync holds its folder: the session lock is held
-/// throughout, so neither Play nor a cloud unit can start mid-delete.
+/// Removes `slotN.*` or `auto.*` (state, sidecar, thumbnail) of `core_id`, the core the
+/// list was made for. Refused when another core plays the game by now (the choice may
+/// arrive from another device while the list is open) and (`busy`) while this game runs or a
+/// cloud sync holds its folder: the session lock is held throughout, so neither Play nor a
+/// cloud unit can start mid-delete.
 #[tauri::command]
 pub async fn delete_save_state(
     app: AppHandle,
     game_id: i64,
     slot: StateSlotId,
+    core_id: String,
 ) -> CommandResult<()> {
     run_blocking(move || {
         let slot = validated(slot)?;
@@ -95,9 +101,7 @@ pub async fn delete_save_state(
         };
         let session = lock(&state.session);
         ensure_unit_idle(session.as_ref(), &state.cloud, game_id, &target)?;
-        let prefix = target
-            .core(&state.paths.data_root)
-            .map_or("", |core| core.state_stem_prefix);
+        let prefix = listed_core_prefix(target.core(&state.paths.data_root), &core_id)?;
         delete_slot_files(&dir, prefix, slot).map_err(|err| {
             CommandError::new("storage", format!("Cannot delete the save: {err}"))
         })?;
@@ -106,6 +110,20 @@ pub async fn delete_save_state(
         Ok(())
     })
     .await
+}
+
+/// The state file prefix of `core`, which plays the game now, if the list the user sees was
+/// made for it.
+pub(super) fn listed_core_prefix(
+    core: Option<&CoreSpec>,
+    listed_core_id: &str,
+) -> CommandResult<&'static str> {
+    if core.map_or("", |core| core.id) != listed_core_id {
+        return Err(CommandError::invalid(
+            "The core of this system has changed. Nothing was deleted; the list now shows the save states of the new core.",
+        ));
+    }
+    Ok(core.map_or("", |core| core.state_stem_prefix))
 }
 
 /// Runner arguments that load `slot` at start (`play_game`: `--load-state 3|auto`),
@@ -156,6 +174,7 @@ fn read_slot(dir: &Path, slot: StateSlotId, rule: &StateLoadRule) -> Option<Save
     let thumbnail = file(THUMBNAIL_FILE_EXT);
     Some(SaveStateSlot {
         slot,
+        core_id: rule.core_id,
         incompatible_reason: sidecar.as_ref().and_then(|s| rule.incompatible_reason(s)),
         created_at: i64::try_from(created_at).unwrap_or(i64::MAX),
         core_name: sidecar.as_ref().map(|s| s.core_name.clone()),

@@ -1,7 +1,8 @@
 use super::*;
 use crate::base_manifest_store::LocalStat;
-use crate::conflict_choice::apply_choice;
+use crate::conflict_choice::{apply_choice, apply_newer_wins};
 use crate::local_file_snapshot::{snapshot_local_dir, LocalFile};
+use crate::received_files::ReceivedFiles;
 use crate::sync_manifest::FileEntry;
 
 /// A side's file: `None` = absent, `Some((sha, live))`, `live = false` = tombstone.
@@ -178,6 +179,96 @@ fn three_way_truth_table() {
             want,
             "{local:?} {base_side:?} {remote:?}"
         );
+    }
+}
+
+#[test]
+fn newer_wins_table() {
+    use Choice::{KeepLocal, UseRemote};
+    use ConflictKind::*;
+    // (local, cloud, local time in ms, cloud time in s, outcome, who won); base = a.
+    let live = Some(("c", true));
+    let gone = Some(("a", false));
+    let rows = [
+        (Some("b"), live, 11_000, 10, BothChanged, Outcome::Push),
+        (Some("b"), live, 9_999, 10, BothChanged, Outcome::Pull),
+        (Some("b"), live, 10_999, 10, BothChanged, Outcome::Pull), // the same second
+        (None, live, 0, 10, LocalDeletedRemoteChanged, Outcome::Pull),
+        (None, live, 0, 0, LocalDeletedRemoteChanged, Outcome::Pull),
+        (
+            Some("b"),
+            gone,
+            11_000,
+            10,
+            LocalChangedRemoteDeleted,
+            Outcome::Push,
+        ),
+        (
+            Some("b"),
+            gone,
+            9_000,
+            10,
+            LocalChangedRemoteDeleted,
+            Outcome::Push,
+        ),
+        (
+            Some("b"),
+            gone,
+            10_000,
+            10,
+            LocalChangedRemoteDeleted,
+            Outcome::Push,
+        ),
+    ];
+    let keep = ("keep", Some(("k", true)), 1);
+    let base = base(manifest(1, ME, &[keep, ("f", Some(("a", true)), 1)]));
+    for (local, cloud, local_ms, cloud_s, kind, want) in rows {
+        let row = format!("{local:?} {cloud:?} {local_ms} {cloud_s}");
+        let mut files = vec![("keep", "k", 1)];
+        files.extend(local.map(|sha| ("f", sha, 1)));
+        let mut snapshot = snapshot(&files);
+        if let Some(file) = snapshot.files.get_mut("f") {
+            file.stat.modified_ms = local_ms;
+        }
+        let mut remote = manifest(2, OTHER, &[keep, ("f", cloud, 1)]);
+        remote.files.get_mut("f").unwrap().modified_at = cloud_s;
+        let plan = plan_sync(&snapshot, Some(&base), Some(&remote), &scope());
+        assert_eq!(outcome(&plan, "f"), Outcome::Conflict(kind), "{row}");
+
+        let nothing_received = ReceivedFiles::default();
+        let solved = apply_newer_wins(
+            plan.clone(),
+            &snapshot,
+            &nothing_received,
+            Some(&base),
+            Some(&remote),
+        );
+        let winner = match want {
+            Outcome::Push => KeepLocal,
+            _ => UseRemote,
+        };
+        assert_eq!(outcome(&solved, "f"), want, "{row}");
+        assert_eq!(solved.from_conflict, [("f".to_string(), winner)].into());
+        assert_eq!(solved.unchanged_remote, winner == UseRemote, "{row}");
+
+        // The same local file, but only downloaded here: never newer.
+        let Some(file) = snapshot.files.get("f").filter(|_| kind == BothChanged) else {
+            continue;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let mut received = ReceivedFiles::default();
+        let source = manifest(1, OTHER, &[("f", Some(("b", true)), 1)]);
+        received
+            .record(
+                dir.path(),
+                "shared/x",
+                &source,
+                &[("f".into(), file.stat)].into(),
+            )
+            .unwrap();
+        let received = ReceivedFiles::load(dir.path(), "shared/x").unwrap();
+        let solved = apply_newer_wins(plan, &snapshot, &received, Some(&base), Some(&remote));
+        assert_eq!(outcome(&solved, "f"), Outcome::Pull, "{row} received");
     }
 }
 

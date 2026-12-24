@@ -45,6 +45,7 @@ async function readSlot(data: DataDir, dir: string, slot: StateSlotId, ejsCore: 
   const thumbnail = await data.readFile(files.thumbnail);
   return {
     slot,
+    coreId: ejsCore,
     createdAt: sidecar?.created_at ?? Math.floor(state.lastModified / 1000),
     coreName: sidecar?.core_name ?? null,
     coreVersion: sidecar?.core_version ?? null,

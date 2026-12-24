@@ -105,7 +105,8 @@ impl UnitRun<'_, '_> {
                 return Ok(Step::Done);
             };
             self.outcome.bytes += size;
-            let modified_at = file.stat.modified_ms / 1000;
+            let received = self.received.changed_at(path, file);
+            let modified_at = received.unwrap_or(file.stat.modified_ms / 1000);
             let entry = FileEntry {
                 sha256: sha,
                 size,

@@ -9,7 +9,7 @@ use tempfile::TempDir;
 
 use crate::base_manifest_store::{account_key, BaseManifest, BaseManifestStore};
 use crate::cloud_storage_provider::CloudStorageProvider;
-use crate::conflict_choice::Choice;
+use crate::conflict_choice::{Choice, ConflictRule};
 use crate::device_identity::DeviceIdentity;
 use crate::local_save_backups::unit_backups_dir;
 use crate::sync_outcome::{SyncContext, SyncOptions, SyncOutcome, SyncStatus, SyncUnitError};
@@ -59,6 +59,39 @@ impl Pc {
 
     pub(crate) fn memcards(&self) -> SyncUnit {
         SyncUnit::ps2_memcards(self.root())
+    }
+
+    /// A device whose scope is the one of the core choices.
+    pub(crate) fn for_core_choices(name: &str) -> Self {
+        let mut pc = Self::new(name);
+        pc.scope.only_small_json = true;
+        pc
+    }
+
+    pub(crate) fn core_choices(&self) -> SyncUnit {
+        SyncUnit::core_choices(self.root())
+    }
+
+    /// The user picks `core` for `system` at `at` (unix seconds).
+    pub(crate) fn choose_core(&self, system: &str, core: &str, at: u64) {
+        config_layers::write_core_choice(self.root(), system, core).unwrap();
+        let path = self.path(&self.core_choices(), &format!("{system}.json"));
+        let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(at);
+        let file = std::fs::File::options().write(true).open(path).unwrap();
+        file.set_modified(time).unwrap();
+    }
+
+    pub(crate) fn chosen_core(&self, system: &str) -> Option<String> {
+        config_layers::read_core_choice(self.root(), system)
+    }
+
+    /// Full sync of the core choices: it always ends `Synced`, never with a question.
+    pub(crate) fn sync_core_choices(&self, provider: &dyn CloudStorageProvider) -> SyncOutcome {
+        let options = SyncOptions::both().with_conflict_rule(ConflictRule::NewerWins);
+        let outcome = self.sync(provider, &self.core_choices(), options).unwrap();
+        assert_eq!(outcome.status, SyncStatus::Synced, "{outcome:?}");
+        assert!(outcome.conflicts.is_empty(), "{outcome:?}");
+        outcome
     }
 
     pub(crate) fn sync(
