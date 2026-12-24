@@ -188,9 +188,10 @@ fn has_ram(rom: &[u8], size: usize) -> bool {
 fn has_processor(rom: &[u8]) -> bool {
     let words = rom[..rom.len().min(KIB)].as_chunks::<4>().0;
     // Filling is not a program.
-    let different: std::collections::HashSet<_> = words.iter().collect();
-    let always = different.iter().filter(|word| word[3] >> 4 == 0xE).count();
-    rom.len() > 16 * KIB && different.len() > 64 && always * 2 > different.len()
+    let different = || words.windows(2).filter(|pair| pair[0] != pair[1]);
+    let count = different().count();
+    let always = different().filter(|pair| pair[0][3] >> 4 == 0xE).count();
+    rom.len() > 16 * KIB && count > 64 && always * 2 > count
 }
 
 /// Commavid's games clear or fill the RAM with stores to where it is written, and nothing of
