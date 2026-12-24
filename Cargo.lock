@@ -4284,6 +4284,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nostyra-nes"
+version = "0.7.1"
+dependencies = [
+ "flate2",
+ "nostyra-core-kit",
+ "nostyra-cpu-6502",
+]
+
+[[package]]
 name = "nostyra-runner"
 version = "0.7.1"
 dependencies = [

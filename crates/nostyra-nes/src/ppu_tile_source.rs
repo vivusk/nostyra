@@ -1,0 +1,140 @@
+//! Boards that do more than switch pattern banks: they watch or answer every single fetch.
+
+use crate::banks::{EXTRA_RAM_PAGE, FIRST_CHR_PAGE};
+use crate::ppu::{Ppu, BACKGROUND_TABLE, PAGE};
+
+/// Where background tiles come from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    Plain,
+    /// MMC2 and MMC4: fetching tile 0xFD or 0xFE switches the half it was fetched from.
+    Latched {
+        /// Page of each half after 0xFD and after 0xFE.
+        pages: [[u32; 2]; 2],
+        /// In the left half only the first line of the tile counts (MMC2).
+        first_line_only: bool,
+    },
+    /// MMC5 with a bank and a palette for every tile, or a split screen.
+    Mmc5 {
+        extended: bool,
+        /// Upper bits of the banks in extended mode.
+        bank_high: u8,
+        split: Option<Split>,
+        chr_pages: u32,
+    },
+}
+
+/// The MMC5's vertical split: columns that come from its own RAM.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Split {
+    pub right_side: bool,
+    pub first_column: u8,
+    pub scroll: u8,
+    /// Bank of 4 KiB.
+    pub bank: u8,
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct Tile {
+    pub low: u8,
+    pub high: u8,
+    pub palette: u8,
+}
+
+impl Source {
+    pub fn latched(&self) -> bool {
+        matches!(self, Self::Latched { .. })
+    }
+}
+
+impl Ppu {
+    /// Fetches the background tile at `v` for `line` of the picture. `column` counts the
+    /// tiles of the line, the partly visible first one being 0.
+    pub(crate) fn fetch_tile(&mut self, v: u16, column: i32, line: i32) -> Tile {
+        let nametable = self.nametables[usize::from(v >> 10 & 3)] as usize;
+        let at = usize::from(v & 0x3FF);
+        let tile = self.byte(nametable + at);
+        let attribute = 0x3C0 | at >> 4 & 0x38 | at >> 2 & 7;
+        let palette = self.byte(nametable + attribute) >> (at >> 4 & 4 | at & 2) & 3;
+        let table = u16::from(self.control & BACKGROUND_TABLE) << 8;
+        let pattern = table | u16::from(tile) << 4 | v >> 12;
+        let mut place = self.offset(pattern);
+        let mut palette = palette;
+        if let Source::Mmc5 {
+            extended,
+            bank_high,
+            split,
+            chr_pages,
+        } = self.source
+        {
+            let extra = EXTRA_RAM_PAGE as usize * PAGE;
+            let bank_start =
+                |bank: u32| (FIRST_CHR_PAGE + bank * 4 % chr_pages.max(1)) as usize * PAGE;
+            let inside = |split: &Split| {
+                let right = column >= i32::from(split.first_column);
+                right == split.right_side && column < 32
+            };
+            if let Some(split) = split.filter(inside) {
+                let y = (usize::from(split.scroll) + line as usize) % 240;
+                let at = y / 8 * 32 + column as usize;
+                let tile = usize::from(self.byte(extra + at));
+                let attribute = 0x3C0 | at >> 4 & 0x38 | at >> 2 & 7;
+                palette = self.byte(extra + attribute) >> (at >> 4 & 4 | at & 2) & 3;
+                place = bank_start(split.bank.into()) + tile * 16 + y % 8;
+            } else if extended {
+                let entry = self.byte(extra + at);
+                let bank = u32::from(bank_high) << 6 | u32::from(entry & 0x3F);
+                palette = entry >> 6;
+                place = bank_start(bank) + usize::from(pattern & 0xFFF);
+            }
+        }
+        let fetched = Tile {
+            low: self.byte(place),
+            high: self.byte(place + 8),
+            palette,
+        };
+        self.watch_fetch(pattern);
+        fetched
+    }
+
+    /// The upper half of a tile was fetched from here.
+    #[inline(always)]
+    pub(crate) fn watch_fetch(&mut self, pattern: u16) {
+        if self.source.latched() {
+            self.switch_latch(pattern);
+        }
+    }
+
+    fn switch_latch(&mut self, pattern: u16) {
+        let Source::Latched {
+            first_line_only, ..
+        } = self.source
+        else {
+            return;
+        };
+        let latch = match pattern & 0x0FF0 {
+            0x0FD0 => 0,
+            0x0FE0 => 1,
+            _ => return,
+        };
+        let half = usize::from(pattern >> 12 & 1);
+        if half == 0 && first_line_only && pattern & 7 != 0 {
+            return;
+        }
+        if self.latches[half] != latch {
+            self.latches[half] = latch;
+            self.show_latched_banks();
+        }
+    }
+
+    pub(crate) fn show_latched_banks(&mut self) {
+        if let Source::Latched { pages, .. } = self.source {
+            for bank in 0..8 {
+                let half = bank / 4;
+                let page = pages[half][usize::from(self.latches[half] & 1)] + bank as u32 % 4;
+                self.chr[bank] = page * PAGE as u32;
+                self.sprite_chr[bank] = self.chr[bank];
+            }
+        }
+    }
+}

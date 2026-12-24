@@ -1,0 +1,370 @@
+//! The whole machine and its event-driven scheduler.
+//!
+//! The CPU runs undisturbed until the next event (vertical blank, an interrupt, a sound
+//! sample to fetch, the end of the frame). Everything else is brought up to date at events
+//! or when the CPU looks at it, never cycle by cycle.
+
+use nostyra_cpu_6502::Cpu;
+
+use crate::apu::Apu;
+use crate::banks::{Banks, Sizes};
+use crate::boards::{board, Board, Timer};
+use crate::cartridge::{Cartridge, Region};
+use crate::clock::Clocks;
+use crate::controllers::Controllers;
+use crate::expansion_audio::Expansion;
+use crate::idle_loop::IdleLoop;
+use crate::memory_map::MemoryMap;
+use crate::ppu::{Ppu, LINE, NMI_ON, PAGE, VBLANK_AT};
+
+pub(crate) const NMI: u16 = 0xFFFA;
+const IRQ: u16 = 0xFFFE;
+
+/// No NMI is waiting.
+pub(crate) const NEVER: i32 = i32::MAX;
+
+pub struct Console {
+    pub(crate) cpu: Cpu,
+    pub(crate) bus: Bus,
+}
+
+/// Everything but the processor.
+pub struct Bus {
+    pub(crate) map: MemoryMap,
+    pub(crate) ppu: Ppu,
+    pub(crate) apu: Apu,
+    pub(crate) board: Box<dyn Board>,
+    pub(crate) banks: Banks,
+    pub(crate) expansion: Expansion,
+    pub(crate) controllers: Controllers,
+    pub(crate) region: Region,
+    pub(crate) clocks: Clocks,
+    pub(crate) timer: Timer,
+    pub(crate) has_conflicts: bool,
+    /// CPU clock (or, for boards that count rises, nothing) up to which the board counted.
+    pub(crate) board_clock: i32,
+    /// The processor's deadline, and its clock when it stopped there.
+    pub(crate) next_event: i32,
+    pub(crate) clock: i32,
+    /// Bit 0: whether clock 0 is an odd cycle since power on.
+    pub(crate) parity: i32,
+    /// When the NMI line went down, until the CPU reacts.
+    pub(crate) nmi_at: i32,
+    /// The last instruction forbade IRQs, too late for one that was waiting.
+    pub(crate) irq_let_through: bool,
+    /// The NMI of this frame's vertical blank is decided.
+    pub(crate) vblank_seen: bool,
+    pub(crate) after_dummy_write: bool,
+    pub(crate) idle: IdleLoop,
+}
+
+/// CPU clock rates.
+pub fn cpu_hz(region: Region) -> f64 {
+    match region {
+        Region::Ntsc => 39_375_000.0 / 22.0,
+        Region::Pal => 26_601_712.5 / 16.0,
+        Region::Dendy => 26_601_712.5 / 15.0,
+    }
+}
+
+impl Console {
+    /// `None` if this core does not know the cartridge's board.
+    pub fn new(cart: &Cartridge<'_>) -> Option<Self> {
+        let board = board(cart)?;
+        let (battery, work) = ram_sizes(cart);
+        let map = MemoryMap::new(cart.prg, battery, work);
+        let banks = Banks::new(Sizes {
+            prg_ram: map.ram_pages(),
+            prg_rom: map.rom_pages(),
+            chr_rom: cart.chr.len().div_ceil(PAGE) as u32,
+            chr_ram: cart.chr_ram.div_ceil(PAGE) as u32,
+            mirroring: cart.mirroring,
+        });
+        let ntsc = cart.region == Region::Ntsc;
+        let mut ppu = Ppu::new(cart.chr, cart.chr_ram, !ntsc, ntsc);
+        ppu.rises.watched = board.timer() == Timer::Rises;
+        let mut console = Self {
+            cpu: Cpu::default(),
+            bus: Bus {
+                ppu,
+                apu: Apu::new(cpu_hz(cart.region), cart.region == Region::Pal),
+                timer: board.timer(),
+                has_conflicts: board.has_conflicts(),
+                board,
+                banks,
+                map,
+                expansion: Expansion::default(),
+                controllers: Controllers::default(),
+                region: cart.region,
+                clocks: match cart.region {
+                    Region::Ntsc => Clocks::new(3, 1),
+                    Region::Pal => Clocks::new(16, 5),
+                    Region::Dendy => Clocks::new(15, 5),
+                },
+                board_clock: 0,
+                next_event: 0,
+                clock: 0,
+                parity: 0,
+                nmi_at: NEVER,
+                irq_let_through: false,
+                vblank_seen: false,
+                after_dummy_write: false,
+                idle: IdleLoop::default(),
+            },
+        };
+        console.bus.show_banks();
+        console.cpu.zero = 1;
+        // The console starts where the PPU begins its first picture.
+        console.bus.clock = console.bus.clocks.clock(console.bus.first_line());
+        console.bus.sync_all(console.bus.clock);
+        console.bus.vblank_seen = true;
+        console.reset();
+        Some(console)
+    }
+
+    /// The reset button: memory and the board's registers survive.
+    pub fn reset(&mut self) {
+        self.bus.sync_all(self.bus.clock);
+        self.bus.ppu.reset();
+        self.bus.apu.reset();
+        self.bus.nmi_at = NEVER;
+        self.bus.idle.dirty = true;
+        let clock = self.bus.clock;
+        self.bus.clock = self.cpu.reset(&mut self.bus, clock);
+        self.bus.plan();
+    }
+
+    pub fn region(&self) -> Region {
+        self.bus.region
+    }
+
+    /// Runs to the end of the picture. Without `render` it is not drawn.
+    pub fn run_frame(&mut self, render: bool) {
+        self.bus.ppu.render = render;
+        let end = self.bus.ppu.frame_dots;
+        loop {
+            self.handle_events();
+            if self.bus.clocks.dot(self.bus.clock) >= end {
+                break;
+            }
+            let clock = self.bus.clock;
+            self.bus.clock = self.cpu.run(&mut self.bus, clock);
+        }
+        self.bus.finish_frame();
+    }
+
+    /// What is due after an instruction: lost cycles, then interrupts.
+    fn handle_events(&mut self) {
+        let bus = &mut self.bus;
+        bus.sync_events();
+        let let_through = std::mem::take(&mut bus.irq_let_through);
+        let interrupt = if bus.nmi_at < bus.clock {
+            bus.nmi_at = NEVER;
+            Some(NMI)
+        } else if (!self.cpu.irq_off || let_through) && bus.irq() {
+            Some(IRQ)
+        } else {
+            None
+        };
+        // Bytes for the sound: the CPU stops in its next instruction.
+        let stolen = std::mem::take(&mut bus.apu.stolen);
+        bus.clock += stolen;
+        bus.idle.dirty |= stolen > 0;
+        if let Some(vector) = interrupt {
+            bus.idle.dirty = true;
+            bus.clock = self.cpu.interrupt(bus, vector, bus.clock);
+        }
+        bus.plan();
+        if interrupt.is_some() {
+            bus.let_one_run(bus.clock);
+        }
+    }
+
+    pub fn set_muted(&mut self, muted: bool) {
+        self.bus.apu.set_muted(muted);
+    }
+
+    pub fn audio(&mut self) -> &mut Vec<i16> {
+        &mut self.bus.apu.synth.samples
+    }
+
+    pub fn pixels(&self) -> &[u32] {
+        &self.bus.ppu.pixels
+    }
+
+    pub fn work_ram(&mut self) -> &mut [u8] {
+        self.bus.map.work_ram()
+    }
+
+    pub fn battery_ram(&mut self) -> &mut [u8] {
+        self.bus.map.battery_ram()
+    }
+
+    /// See [`Controllers::hold`].
+    pub fn hold_buttons(&mut self, pads: [u8; 4], four_players: bool) {
+        self.bus.controllers.hold(pads, four_players);
+    }
+}
+
+/// Cartridge RAM with and without battery.
+fn ram_sizes(cart: &Cartridge<'_>) -> (usize, usize) {
+    const USUAL: usize = 0x2000;
+    match cart.ram {
+        Some(sizes) => sizes,
+        None if cart.battery => (USUAL, 0),
+        None => (0, USUAL),
+    }
+}
+
+impl Bus {
+    /// Whether anything pulls the IRQ line. Only as new as the last `sync_events`.
+    #[inline(always)]
+    pub(crate) fn irq(&self) -> bool {
+        self.apu.irq() || self.timer != Timer::None && self.board.irq()
+    }
+
+    /// Runs the PPU up to `clock`.
+    #[inline(always)]
+    pub(crate) fn sync_ppu(&mut self, clock: i32) {
+        let dot = self.clocks.dot(clock).min(self.ppu.frame_dots);
+        if self.ppu.advance(dot) {
+            self.clocks.skip_dot();
+            let dot = self.clocks.dot(clock).min(self.ppu.frame_dots);
+            self.ppu.advance(dot);
+        }
+    }
+
+    pub(crate) fn sync_apu(&mut self, clock: i32) {
+        let map = &self.map;
+        let read = |address| map.get(address).unwrap_or(0);
+        self.apu.run(clock, &mut self.expansion, &read);
+    }
+
+    /// Lets the board count up to `clock`.
+    #[inline(always)]
+    pub(crate) fn sync_board(&mut self, clock: i32) {
+        match self.timer {
+            Timer::None => {}
+            Timer::Cycles => {
+                let cycles = clock - self.board_clock;
+                if cycles > 0 {
+                    self.board.count(cycles as u32);
+                    self.board_clock = clock;
+                }
+            }
+            Timer::Rises => {
+                let dot = self.clocks.dot(clock).min(self.ppu.frame_dots);
+                self.ppu.count_rises(dot);
+                let rises = std::mem::take(&mut self.ppu.rises.count);
+                if rises > 0 {
+                    self.board.count(rises);
+                }
+            }
+        }
+    }
+
+    pub(crate) fn sync_all(&mut self, clock: i32) {
+        self.sync_ppu(clock);
+        self.sync_apu(clock);
+        self.sync_board(clock);
+    }
+
+    /// Whatever may have caused the event.
+    fn sync_events(&mut self) {
+        let clock = self.clock;
+        // The CPU looks for interrupts a cycle before the end of an instruction.
+        if self.apu.next_event() < clock - 1 {
+            self.sync_apu(clock - 1);
+        }
+        if self.timer != Timer::None {
+            self.sync_board(clock);
+        }
+        let dot = self.clocks.dot(clock);
+        self.see_vblank(clock - 1);
+        if self.ppu.pos <= self.first_line() && dot > self.first_line() {
+            self.sync_ppu(clock);
+            self.idle.dirty = true;
+        }
+    }
+
+    /// Decides whether the vertical blank causes an NMI, if it has begun at `clock`. In the
+    /// cycle in which it begins the program can still take the interrupt back.
+    #[inline(always)]
+    pub(crate) fn see_vblank(&mut self, clock: i32) {
+        if self.vblank_seen {
+            return;
+        }
+        let nmi_at = self.clocks.clock(VBLANK_AT);
+        if nmi_at <= clock {
+            self.sync_ppu(clock + 1);
+            self.vblank_seen = true;
+            self.idle.dirty = true;
+            if self.ppu.vblank && self.ppu.control & NMI_ON != 0 {
+                self.nmi_at = nmi_at;
+            }
+        }
+    }
+
+    /// Whatever happens, an instruction that starts at `clock` still runs.
+    pub(crate) fn let_one_run(&mut self, clock: i32) {
+        self.next_event = self.next_event.max(clock + 1);
+    }
+
+    /// The dot at which the picture begins.
+    fn first_line(&self) -> i32 {
+        self.ppu.pre_render + LINE
+    }
+
+    /// Finds the clock of the next event.
+    pub(crate) fn plan(&mut self) {
+        let mut next = self.clocks.clock(self.ppu.frame_dots);
+        if !self.vblank_seen {
+            next = next.min(self.clocks.clock(VBLANK_AT) + 1);
+        } else if self.ppu.pos <= self.first_line() {
+            next = next.min(self.clocks.clock(self.first_line() + 1));
+        }
+        next = next.min(self.apu.next_event().saturating_add(2));
+        if self.timer != Timer::None && !self.board.irq() {
+            next = next.min(self.board_irq_at().saturating_add(1));
+        }
+        self.next_event = next.min(self.nmi_at.saturating_add(1));
+    }
+
+    fn board_irq_at(&mut self) -> i32 {
+        let Some(steps) = self.board.steps_to_irq() else {
+            return NEVER;
+        };
+        match self.timer {
+            Timer::Rises => match self.ppu.time_of_rise(steps) {
+                Some(dot) => self.clocks.clock(dot),
+                None => NEVER,
+            },
+            _ => self.board_clock.saturating_add_unsigned(steps),
+        }
+    }
+
+    /// Asks the board for its banks and shows them.
+    pub(crate) fn show_banks(&mut self) {
+        self.board.banks(&mut self.banks);
+        self.map.install(&self.banks);
+        if self.ppu.sees_other_banks(&self.banks) {
+            self.ppu.install(&self.banks);
+        }
+    }
+
+    fn finish_frame(&mut self) {
+        self.sync_all(self.clock);
+        let dots = self.ppu.frame_dots;
+        self.ppu.finish_frame();
+        let cycles = self.clocks.finish_frame(dots);
+        self.clock -= cycles;
+        self.board_clock -= cycles;
+        if self.nmi_at != NEVER {
+            self.nmi_at -= cycles;
+        }
+        self.parity ^= cycles & 1;
+        self.apu.finish_frame(cycles);
+        self.vblank_seen = false;
+        self.idle.dirty = true;
+    }
+}

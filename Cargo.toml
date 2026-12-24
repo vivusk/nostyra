@@ -36,6 +36,8 @@ members = [
     "crates/nostyra-snes",
     # The 6502 for our cores of machines built around one.
     "crates/nostyra-cpu-6502",
+    # Our own NES libretro core.
+    "crates/nostyra-nes",
 ]
 
 [workspace.package]
@@ -200,6 +202,9 @@ opt-level = 3
 
 # The SNES core's inner loops span modules: one unit lets them inline freely.
 [profile.release.package.nostyra-snes]
+codegen-units = 1
+
+[profile.release.package.nostyra-nes]
 codegen-units = 1
 
 # Web edition wasm: optimise for size (download size matters more than speed).
