@@ -12,7 +12,7 @@ use crate::idle_loop::IdleLoop;
 use crate::maria::{Maria, LINE};
 use crate::pokey::Pokey;
 use crate::riot::Timer;
-use crate::synth::Synth;
+use crate::synth::{Source, Synth};
 use crate::tia_sound::TiaSound;
 
 /// Clocks per cycle of the processor.
@@ -209,6 +209,13 @@ impl Bus {
             _ => {}
         }
         clock
+    }
+
+    /// Tells the output what the chips are at, which it may have missed: it hears nothing while
+    /// it is muted or a state is loaded.
+    pub fn begin_frame(&mut self) {
+        self.synth.set(Source::Tia, 0, self.tia.level);
+        self.synth.set(Source::Pokey, 0, self.pokey.level);
     }
 
     /// Everything up to `clocks` is over; time starts again there.

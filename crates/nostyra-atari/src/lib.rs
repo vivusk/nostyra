@@ -25,6 +25,8 @@ mod pokey;
 mod riot;
 mod save_state;
 #[cfg(test)]
+mod sound_tests;
+#[cfg(test)]
 mod state_repair_tests;
 #[cfg(test)]
 mod state_tests;

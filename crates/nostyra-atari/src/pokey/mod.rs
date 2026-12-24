@@ -3,7 +3,7 @@
 
 mod polys;
 
-use crate::synth::Synth;
+use crate::synth::{Source, Synth};
 use polys::Polys;
 
 /// Clocks of the two slow bases for the dividers.
@@ -150,9 +150,9 @@ impl Pokey {
     }
 
     fn step(&mut self, clock: i64, synth: &mut Synth) {
-        let level = self.sum() * STEP;
-        synth.step((clock * CLOCK - self.frame) as i32, level - self.level);
-        self.level = level;
+        self.level = self.sum() * STEP;
+        let clock = (clock * CLOCK - self.frame) as i32;
+        synth.set(Source::Pokey, clock, self.level);
     }
 
     fn clock_at(&self, time: i32) -> i64 {

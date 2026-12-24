@@ -2,7 +2,7 @@
 //!
 //! It counts lines of its own, a little longer than those of the picture.
 
-use crate::synth::Synth;
+use crate::synth::{Source, Synth};
 use crate::tia::audio::{self, Channel, POINTS};
 use crate::tia::LINE;
 
@@ -46,9 +46,8 @@ impl TiaSound {
                 0 => self.channels.iter_mut().for_each(Channel::settle),
                 1 => {
                     let volume = self.channels[0].output() + self.channels[1].output();
-                    let level = self.levels[volume];
-                    synth.step(at, level - self.level);
-                    self.level = level;
+                    self.level = self.levels[volume];
+                    synth.set(Source::Tia, at, self.level);
                 }
                 _ => self.channels.iter_mut().for_each(Channel::clock),
             }
@@ -69,7 +68,7 @@ impl TiaSound {
         self.line_start -= clocks;
     }
 
-    /// After loading a state: the level is what it was, so nothing clicks.
+    /// Brings what a damaged state may hold into range.
     pub fn repair(&mut self) {
         self.point %= POINTS.len() as u8;
         self.line_start = self.line_start.clamp(-LINE * CLOCK, LINE * CLOCK);

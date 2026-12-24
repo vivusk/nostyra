@@ -175,7 +175,7 @@ fn frame(console: &mut Console, render: bool, muted: bool) -> Vec<i16> {
             points.iter().copied().map(i16::from).collect()
         }
         Console::Atari7800(console) => {
-            console.bus.synth.mute(muted);
+            console.bus.synth.muted = muted;
             console.run_frame(render);
             std::mem::take(&mut console.bus.synth.samples)
         }
@@ -251,26 +251,33 @@ fn skipped_loops_change_nothing() {
     });
 }
 
+/// As with run-ahead: a frame in silence, and then back to the state from before it.
 #[test]
 fn a_loaded_state_goes_on_the_same() {
     each_cart(|name, new, random| {
-        let (mut first, mut second) = (new(), new());
+        let (mut first, mut second, mut other) = (new(), new(), new());
         for i in 0..100 {
-            new_list(&mut [&mut first, &mut second], random);
+            new_list(&mut [&mut first, &mut second, &mut other], random);
             let sound = frame(&mut first, true, false);
+            assert!(
+                sound == frame(&mut second, true, false),
+                "{name}, frame {i}"
+            );
+            assert!(pixels(&first) == pixels(&second), "{name}, frame {i}");
+            let saved = state(&mut first);
+            assert!(state(&mut second) == saved, "{name}, frame {i}");
             if i % 4 == 0 {
-                let saved = state(&mut first);
+                frame(&mut second, true, true);
                 assert!(second.load_state(&saved));
-                let again = state(&mut second);
+                // This one has not played what came before.
+                assert!(other.load_state(&saved));
+                let again = state(&mut other);
                 let first = again.iter().zip(&saved).position(|(a, b)| a != b);
                 assert_eq!(first, None, "{name}, frame {i}");
             } else {
-                // The 7800's sound fades in again after loading.
-                let again = frame(&mut second, true, false);
-                let fades = matches!(first, Console::Atari7800(_));
-                assert!(sound == again || fades, "{name}, frame {i}");
-                assert!(pixels(&first) == pixels(&second), "{name}, frame {i}");
-                assert!(state(&mut first) == state(&mut second), "{name}, frame {i}");
+                frame(&mut other, true, false);
+                assert!(pixels(&first) == pixels(&other), "{name}, frame {i}");
+                assert!(state(&mut other) == saved, "{name}, frame {i}");
             }
         }
     });

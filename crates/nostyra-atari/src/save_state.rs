@@ -149,7 +149,6 @@ impl Console7800 {
             bus.timer_phase &= 3;
             bus.tia.repair();
             bus.pokey.repair();
-            bus.synth.restart();
         }
     }
 }

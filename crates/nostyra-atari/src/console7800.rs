@@ -103,6 +103,7 @@ impl Console7800 {
         let bus = &mut self.bus;
         bus.maria.render = render;
         bus.idle.dirty = true;
+        bus.begin_frame();
         bus.restart_clock(self.ahead);
         let mut clock = 0;
         let end = television.first + television.picture;

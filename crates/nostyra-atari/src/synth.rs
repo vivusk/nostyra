@@ -4,7 +4,8 @@
 //! as a short band-limited step at its exact time; adding everything up gives the samples.
 //! Whole numbers only, so that the sound is the same on every platform.
 //!
-//! `nostyra-nes` has the same; it belongs into the core kit once that may change.
+//! Nothing here belongs in a save state. Run-ahead and rewinding load one in every frame: the
+//! output then goes on from where it was, and hears of the chips' levels again.
 
 use std::f64::consts::PI;
 use std::sync::OnceLock;
@@ -53,15 +54,25 @@ fn steps() -> &'static Steps {
     })
 }
 
+/// The chips that make sound.
+#[derive(Clone, Copy)]
+pub enum Source {
+    Tia,
+    Pokey,
+}
+
 pub struct Synth {
     steps: &'static Steps,
     changes: Box<[i32; LENGTH]>,
     /// Samples per clock and the place of clock 0 in `changes`, both as 32.32.
     rate: u64,
     origin: u64,
+    /// What each source is at, up to the last change.
+    current: [i32; 2],
     level: i32,
     /// The slow average that the high pass takes away, with `HIGH_PASS` more bits.
     average: i32,
+    /// Nothing is added, and time stands still.
     pub muted: bool,
     pub samples: Vec<i16>,
 }
@@ -73,6 +84,7 @@ impl Synth {
             changes: Box::new([0; LENGTH]),
             rate: (SAMPLE_RATE / clock_hz * (1u64 << 32) as f64) as u64,
             origin: 0,
+            current: [0; 2],
             level: 0,
             average: 0,
             muted: false,
@@ -80,12 +92,14 @@ impl Synth {
         }
     }
 
-    /// The level changes by `by` at this clock of the frame.
+    /// A source is at this level from this clock of the frame on.
     #[inline(always)]
-    pub fn step(&mut self, clock: i32, by: i32) {
+    pub fn set(&mut self, source: Source, clock: i32, level: i32) {
+        let by = level - self.current[source as usize];
         if self.muted || by == 0 {
             return;
         }
+        self.current[source as usize] = level;
         let at = self.origin + clock.max(0) as u64 * self.rate;
         let sample = (at >> 32) as usize;
         let phase = (at as u32 >> (32 - PHASES.ilog2())) as usize;
@@ -99,12 +113,12 @@ impl Synth {
     /// The clock starts again at `clocks` less: everything before is finished. The clock may
     /// already be a little further.
     pub fn finish_frame(&mut self, clocks: i32) {
-        let end = self.origin + clocks.max(0) as u64 * self.rate;
-        let done = ((end >> 32) as usize).min(LENGTH - TAPS);
-        self.origin = end & 0xFFFF_FFFF;
         if self.muted {
             return;
         }
+        let end = self.origin + clocks.max(0) as u64 * self.rate;
+        let done = ((end >> 32) as usize).min(LENGTH - TAPS);
+        self.origin = end & 0xFFFF_FFFF;
         for change in &self.changes[..done] {
             self.level += change;
             let out = (self.level >> SCALE) - (self.average >> HIGH_PASS);
@@ -114,20 +128,6 @@ impl Synth {
         }
         self.changes.copy_within(done.., 0);
         self.changes[LENGTH - done..].fill(0);
-    }
-
-    pub fn mute(&mut self, muted: bool) {
-        if self.muted && !muted {
-            self.restart();
-        }
-        self.muted = muted;
-    }
-
-    /// Goes on from here without a click: after loading a state, or when sound comes back.
-    pub fn restart(&mut self) {
-        self.changes.fill(0);
-        self.level = 0;
-        self.average = 0;
     }
 }
 
@@ -141,7 +141,7 @@ mod tests {
     #[test]
     fn a_step_arrives_whole_and_fades() {
         let mut synth = Synth::new(CPU);
-        synth.step(1000, 10_000);
+        synth.set(Source::Tia, 1000, 10_000);
         synth.finish_frame(FRAME);
         let left: Vec<i16> = synth.samples.iter().step_by(2).copied().collect();
         assert_eq!(left.len(), 798);
@@ -164,7 +164,7 @@ mod tests {
                     synth.finish_frame(frame);
                     start += frame;
                 }
-                synth.step(at - start, if i % 2 == 0 { 5000 } else { -5000 });
+                synth.set(Source::Tia, at - start, if i % 2 == 0 { 5000 } else { 0 });
             }
             synth.finish_frame(frame);
             synth.samples

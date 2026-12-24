@@ -97,7 +97,7 @@ impl Machine for Console {
             }
             Self::Atari7800(console) => {
                 console.bus.controls.pads.copy_from_slice(&input.pads[..4]);
-                console.bus.synth.mute(!outputs.audio);
+                console.bus.synth.muted = !outputs.audio;
                 console.run_frame(outputs.video);
             }
         }
