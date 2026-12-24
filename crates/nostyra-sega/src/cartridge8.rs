@@ -93,7 +93,9 @@ pub fn used_part(ram: &[u8]) -> usize {
         .map_or(0, |at| at + 1)
 }
 
-/// Whether the cartridge's header says that it was sold outside Japan.
+/// Whether the cartridge's header says that it was sold outside Japan. The start-up program
+/// of export consoles refuses headers with another region than 4, while Japanese ones do not
+/// look, so a header with an unused number (like 0) or none at all means Japan.
 fn is_export(rom: &[u8]) -> bool {
     [0x1FF0, 0x3FF0, 0x7FF0].into_iter().any(|at| {
         rom.get(at..at + 16).is_some_and(|header| {
@@ -346,6 +348,18 @@ mod tests {
 
     fn slots(memory: &Memory8) -> [u8; 6] {
         std::array::from_fn(|slot| memory.read(slot as u16 * 0x2000 + 0x1000))
+    }
+
+    #[test]
+    fn a_header_tells_where_a_cartridge_was_sold() {
+        // Region numbers that a Master System outside Japan refuses, then the others.
+        for (region, export) in [(0, false), (3, false), (4, true), (7, true)] {
+            let mut rom = rom(0x8000);
+            rom[0x7FF0..0x7FF8].copy_from_slice(b"TMR SEGA");
+            rom[0x7FFF] = region << 4 | 0xC;
+            assert_eq!(is_export(&rom), export, "region {region}");
+        }
+        assert!(!is_export(&rom(0x8000)));
     }
 
     #[test]

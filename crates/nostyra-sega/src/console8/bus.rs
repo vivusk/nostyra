@@ -98,8 +98,10 @@ impl Bus8 {
 
     pub(super) fn reset(&mut self) {
         self.memory.reset();
-        // The Master System's start-up program leaves this in memory; some games mind.
-        let fill = if self.system == System::Sms { 0xF0 } else { 0 };
+        // Some Master System games mind what the start-up program leaves in memory. No
+        // document tells; this is what the games run with in Genesis Plus GX.
+        let japanese = self.system == System::Sms && !self.memory.export;
+        let fill = if japanese { 0xF0 } else { 0 };
         let ram = self.memory.work_ram();
         ram.fill(fill);
         if self.system == System::Sms {
