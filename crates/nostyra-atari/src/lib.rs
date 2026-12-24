@@ -23,8 +23,12 @@ mod pokey;
 mod riot;
 mod save_state;
 #[cfg(test)]
+mod state_repair_tests;
+#[cfg(test)]
 mod state_tests;
 mod synth;
+#[cfg(test)]
+mod test_programs;
 mod tia;
 mod tia_sound;
 

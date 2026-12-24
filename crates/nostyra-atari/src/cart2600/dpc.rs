@@ -46,10 +46,10 @@ impl Dpc {
         }
     }
 
-    /// Lets the oscillator run up to the access.
-    fn sync(&mut self) {
-        let passed = i64::from((self.now - self.clock).max(0));
-        self.clock = self.now;
+    /// Lets the oscillator run up to a clock.
+    fn run_to(&mut self, clock: i32) {
+        let passed = i64::from((clock - self.clock).max(0));
+        self.clock = self.clock.max(clock);
         self.rest += passed * MUSIC_HZ;
         let ticks = self.rest / CPU_HZ;
         self.rest %= CPU_HZ;
@@ -96,7 +96,7 @@ impl Dpc {
             if index < 4 {
                 return self.random;
             }
-            self.sync();
+            self.run_to(self.now);
             let voices = (0..3).fold(0, |voices, i| {
                 let fetcher = &self.fetchers[5 + i];
                 voices | usize::from(fetcher.music && fetcher.flag) << i
@@ -128,7 +128,7 @@ impl Dpc {
     }
 
     fn write(&mut self, index: usize, function: u16, value: u8) {
-        self.sync();
+        self.run_to(self.now);
         let fetcher = &mut self.fetchers[index];
         match function {
             0 => {
@@ -148,15 +148,19 @@ impl Dpc {
         }
     }
 
+    /// The music catches up, so that the time it is behind never adds up over frames in which
+    /// the program leaves the chip alone.
     pub fn finish_frame(&mut self, clocks: i32) {
+        self.run_to(clocks);
         self.clock -= clocks;
     }
 
+    /// Brings what a damaged state may hold into range.
     pub fn repair(&mut self) {
         for fetcher in &mut self.fetchers {
             fetcher.counter &= 0x7FF;
         }
         self.rest = self.rest.rem_euclid(CPU_HZ);
-        self.clock = self.clock.clamp(-100_000, 0);
+        self.clock = self.clock.clamp(0, 1000);
     }
 }

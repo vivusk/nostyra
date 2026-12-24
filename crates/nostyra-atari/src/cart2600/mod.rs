@@ -196,6 +196,9 @@ impl Cart {
 
     /// Brings what a damaged state may hold into range.
     pub fn repair(&mut self) {
+        if let Some(dpc) = &mut self.dpc {
+            dpc.repair();
+        }
         self.map();
     }
 }
