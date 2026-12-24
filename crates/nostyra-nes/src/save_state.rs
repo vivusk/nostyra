@@ -16,52 +16,20 @@ pub const VERSION: u32 = 1;
 /// A frame takes less than this many CPU cycles.
 const FRAME_CYCLES: i32 = 40_000;
 
-/// A machine with nothing but an opcode that stops the CPU. The CPU keeps to itself whether
-/// that has happened, but here it shows, and can be brought about again.
-struct Stopping;
-
-impl nostyra_cpu_6502::Bus for Stopping {
-    const DECIMAL: bool = false;
-
-    fn deadline(&self) -> i32 {
-        1
-    }
-
-    fn code(&mut self, _pc: u16) -> u32 {
-        0x02
-    }
-
-    fn read(&mut self, _address: u16, _clock: i32) -> u8 {
-        0
-    }
-
-    fn write(&mut self, _address: u16, _value: u8, clock: i32) -> i32 {
-        clock
-    }
-}
-
 struct CpuState<'a>(&'a mut Cpu);
 
 impl StateItem for CpuState<'_> {
     fn sync(&mut self, codec: &mut StateCodec<'_>) {
         let cpu = &mut self.0;
         let mut status = cpu.status();
-        let mut stopped = cpu.clone().interrupt(&mut Stopping, 0xFFFE, 0) == 0;
         codec.field("pc", &mut cpu.pc);
         codec.field("a", &mut cpu.a);
         codec.field("x", &mut cpu.x);
         codec.field("y", &mut cpu.y);
         codec.field("s", &mut cpu.s);
         codec.field("status", &mut status);
-        codec.field("stopped", &mut stopped);
         if codec.is_loading() {
-            let (pc, a, x, y, s) = (cpu.pc, cpu.a, cpu.x, cpu.y, cpu.s);
-            **cpu = Cpu::default();
-            (cpu.pc, cpu.a, cpu.x, cpu.y, cpu.s) = (pc, a, x, y, s);
             cpu.set_status(status);
-            if stopped {
-                cpu.run(&mut Stopping, 0);
-            }
         }
     }
 }
@@ -89,6 +57,9 @@ impl SavedState for Console {
 
     fn sync_state(&mut self, codec: &mut StateCodec<'_>, battery_ram: usize) {
         let bus = &mut self.bus;
+        // A stopped CPU still points to the opcode that did it. Running that once more, before
+        // any interrupt, stops it again.
+        bus.one_more |= self.cpu.carry > 1;
         codec.bytes(bus.map.work_ram());
         codec.battery_ram(bus.battery_ram(), battery_ram);
         codec.bytes(bus.map.other_ram());
