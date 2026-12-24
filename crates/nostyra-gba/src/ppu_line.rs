@@ -373,7 +373,12 @@ impl Console {
         }
         if !same_rows || drawn.finish == Finish::Once {
             let vram = &self.memory[VRAM..PALETTE];
-            let special = stack_layers(r, &ppu.sprites, vram, oam, line, drawn);
+            let parts = Parts {
+                sprites: &ppu.sprites,
+                changes: &ppu.changes,
+                rows: &mut ppu.rows[line],
+            };
+            let special = stack_layers(r, parts, vram, oam, line, drawn);
             if let Some(special) = special {
                 finish_special(drawn, &special, &ppu.spread, out);
                 return;
@@ -391,11 +396,97 @@ struct Special {
     half: Option<Row>,
 }
 
+/// Everything but memory that decides how a background's part of a line looks.
+#[derive(Clone, Copy, PartialEq)]
+struct BackgroundKey {
+    /// Zero if there is nothing yet: a background always has a rank.
+    attributes: u16,
+    control: u16,
+    scroll: [u16; 2],
+    affine: Affine,
+    mosaic: u16,
+}
+
+impl BackgroundKey {
+    const EMPTY: Self = Self {
+        attributes: 0,
+        control: 0,
+        scroll: [0; 2],
+        affine: Affine::EMPTY,
+        mosaic: 0,
+    };
+}
+
+/// A background's part of a line, kept because often only something else changes.
+#[derive(Clone, Copy)]
+pub struct KeptRow {
+    key: BackgroundKey,
+    uses: Uses,
+    /// The number of changes to video memory by then.
+    at: u64,
+    row: Row,
+}
+
+impl KeptRow {
+    pub const EMPTY: Self = Self {
+        key: BackgroundKey::EMPTY,
+        uses: 0,
+        at: 0,
+        row: [0; WIDTH],
+    };
+
+    /// Draws the row again if it is not up to date.
+    #[inline(always)]
+    fn update(
+        &mut self,
+        r: &Registers,
+        vram: &[u8],
+        changes: &Changes,
+        [index, line]: [usize; 2],
+        [attributes, tiled]: [u16; 2],
+    ) {
+        let control = r.backgrounds[index];
+        let is_tiled = tiled >> index & 1 != 0;
+        let mut key = BackgroundKey {
+            attributes,
+            control,
+            ..BackgroundKey::EMPTY
+        };
+        if is_tiled {
+            key.scroll = r.scroll[index];
+        } else {
+            key.affine = r.affine[index - 2];
+        }
+        if control >> 6 & 1 != 0 {
+            key.mosaic = r.mosaic;
+        }
+        let memory = self.uses & ((1 << BANKS) - 1);
+        if self.key == key && !changes.any_since(memory, self.at) {
+            return;
+        }
+        (self.key, self.at, self.uses) = (key, changes.count, 0);
+        let (row, uses) = (&mut self.row, &mut self.uses);
+        if is_tiled {
+            draw_text(r, vram, index, line, attributes, row, uses);
+        } else {
+            row.fill(0);
+            draw_affine(r, vram, index, line, attributes, row, uses);
+        }
+    }
+}
+
+/// The parts of a line that are kept beside its layers.
+struct Parts<'a> {
+    sprites: &'a Sprites,
+    changes: &'a Changes,
+    rows: &'a mut [KeptRow; 4],
+}
+
 /// Draws all layers of a line and lays them over each other.
 #[inline(never)]
 fn stack_layers(
     r: &Registers,
-    sprites: &Sprites,
+    parts: Parts<'_>,
     vram: &[u8],
     oam: &[u8],
     line: usize,
@@ -420,7 +511,7 @@ fn stack_layers(
         uses,
     };
     let sprites_on = r.control & SPRITES_ON != 0;
-    let half_transparent = sprites_on && sprites.draw(r, vram, oam, line, target);
+    let half_transparent = sprites_on && parts.sprites.draw(r, vram, oam, line, target);
     let masks = window_masks(key, &sprite_window);
     let needs_second = blend_mode == 1 || half_transparent;
     *stack = Stack {
@@ -441,19 +532,26 @@ fn stack_layers(
         let priority = r.backgrounds[index] & 3;
         let rank = (1 + (3 - priority) * 5 + (3 - index as u16)) << RANK_BITS;
         let attributes = rank | marks(index);
-        let mut row = [0; WIDTH];
-        if tiled >> index & 1 != 0 {
-            draw_text(r, vram, index, line, attributes, &mut row, uses);
-        } else if r.control & 7 < 3 {
-            draw_affine(r, vram, index, line, attributes, &mut row, uses);
+        let mut bitmap_row;
+        let row = if r.control & 7 < 3 {
+            let kept = &mut parts.rows[index];
+            let place = [index, line];
+            kept.update(r, vram, parts.changes, place, [attributes, tiled]);
+            *uses |= kept.uses;
+            &kept.row
         } else {
-            direct =
-                draw_bitmap(r, vram, line, attributes, &mut row, uses).map(|colors| (colors, rank));
-        }
+            bitmap_row = [0; WIDTH];
+            let colors = draw_bitmap(r, vram, line, attributes, &mut bitmap_row, uses);
+            direct = colors.map(|colors| (colors, rank));
+            &bitmap_row
+        };
         if let Some(masks) = &masks {
+            let mut row = *row;
             cut(&mut row, masks, index as u32);
+            stack.add(&row, needs_second);
+        } else {
+            stack.add(row, needs_second);
         }
-        stack.add(&row, needs_second);
     }
     // With changing light, half transparent sprites need to be told from others.
     let is_mixed = half_transparent && blend_mode >= 2;

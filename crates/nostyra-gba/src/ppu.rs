@@ -8,7 +8,7 @@ use nostyra_core_kit::state_fields;
 use crate::console::{Console, HEIGHT, IRQ_HBLANK, IRQ_VBLANK, IRQ_VCOUNT, WIDTH};
 use crate::dma::Trigger;
 use crate::memory::{OAM, PALETTE, ROM, VRAM};
-use crate::ppu_line::{spread, Changes, Drawn, BANKS, BLOCK_BITS};
+use crate::ppu_line::{spread, Changes, Drawn, KeptRow, BANKS, BLOCK_BITS};
 use crate::ppu_sprites::Sprites;
 
 pub const LINE: u64 = 1232;
@@ -43,6 +43,14 @@ pub struct Affine {
     pub start: [i32; 2],
     /// The start of the line to be drawn next.
     pub at: [i32; 2],
+}
+
+impl Affine {
+    pub const EMPTY: Self = Self {
+        matrix: [0; 4],
+        start: [0; 2],
+        at: [0; 2],
+    };
 }
 
 state_fields!(Affine: matrix, start, at);
@@ -91,6 +99,8 @@ pub struct Ppu {
     pub sprites: Sprites,
     /// What the lines in `pixels` were made from: they stay if that is still the same.
     pub lines: Box<[Drawn; HEIGHT]>,
+    /// The same for each background's part of them.
+    pub rows: Box<[[KeptRow; 4]]>,
     pub changes: Changes,
 }
 
@@ -110,6 +120,7 @@ impl Ppu {
             spread: Box::new([0; 512]),
             sprites: Sprites::new(),
             lines: Box::new([Drawn::new(); HEIGHT]),
+            rows: vec![[KeptRow::EMPTY; 4]; HEIGHT].into_boxed_slice(),
             changes: Changes::new(),
         }
     }
