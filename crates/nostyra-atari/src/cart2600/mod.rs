@@ -7,6 +7,7 @@
 mod cart_tests;
 pub mod detect;
 pub mod dpc;
+mod evidence;
 mod schemes;
 
 use dpc::Dpc;

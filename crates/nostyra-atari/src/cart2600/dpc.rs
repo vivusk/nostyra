@@ -1,6 +1,10 @@
 //! The chip in Pitfall II: eight pointers that fetch graphics, a random number and music.
+//!
+//! From US patent 4,644,495 and Kevin Horton's description of the chip, but for what is noted.
 
-/// How fast the chip's own oscillator runs the music, against the processor's clock.
+/// How fast the chip's own oscillator runs the music, against the processor's clock. Its pitch
+/// differs from one cartridge to the next; 20 kHz is what people who write music for the chip
+/// reckon with.
 const MUSIC_HZ: i64 = 20_000;
 const CPU_HZ: i64 = 1_193_182;
 
@@ -71,7 +75,9 @@ impl Dpc {
         }
     }
 
-    /// Happens with every access that the chip notices.
+    /// Happens with every access that the chip notices. The patent says with every one at all,
+    /// Horton with every read of the number. Which ones do here was found by watching the
+    /// numbers that a test program gets in Stella; only the eel's flashing depends on it.
     pub fn step_random(&mut self) {
         let r = self.random;
         let bit = !(r >> 7 ^ r >> 5 ^ r >> 4 ^ r >> 3) & 1;

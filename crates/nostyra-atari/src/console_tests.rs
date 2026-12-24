@@ -1,7 +1,10 @@
 //! How long frames are, and what stops the processor.
 
+use nostyra_core_kit::Machine;
+
 use crate::cart2600::Scheme;
 use crate::console2600::Console2600;
+use crate::libretro_core::Console;
 use crate::test_programs::{atari_7800, load, play, rom_2600, rom_7800};
 
 /// Processor clocks that frames take, one after the other.
@@ -36,6 +39,59 @@ fn nothing_puts_off_the_end_of_a_frame() {
         code.extend([0x4C, low, high]);
         let clocks = frame_clocks(&code);
         assert!(clocks[0] < 4 * 76, "shift {shift}: {clocks:?}");
+    }
+}
+
+/// Three lines of vertical sync and 259 others, for ever.
+fn picture(start: u16) -> Vec<u8> {
+    let mut code = vec![0xA9, 2, 0x85, 2, 0x85, 0]; // lda #2, sta WSYNC, sta VSYNC
+    code.extend([0x85, 2, 0x85, 2, 0x85, 2, 0xA9, 0, 0x85, 0]);
+    code.extend([0xA2, 0, 0x85, 2, 0xCA, 0xD0, 0xFB]); // ldx #0, sta WSYNC, dex, bne
+    code.extend([0x85, 2, 0x85, 2]);
+    let [low, high] = start.to_le_bytes();
+    code.extend([0x4C, low, high]);
+    code
+}
+
+/// Some games take seconds before their first picture. That says nothing about the television.
+#[test]
+fn a_late_first_picture_is_not_for_pal() {
+    let mut code = vec![0xA9, 8, 0x85, 0x80, 0xA2, 0, 0xA0, 0]; // lda #8, sta 0x80, ldx/ldy #0
+    code.extend([0x88, 0xD0, 0xFD, 0xCA, 0xD0, 0xFA, 0xC6, 0x80, 0xD0, 0xF6]);
+    code.extend(picture(0xF000 + code.len() as u16));
+    // Twice the same bank, in a cartridge that does not say of what kind it is: only a picture
+    // shows that it runs.
+    let Some(mut console) = Console2600::new(&rom_2600(&code).repeat(2), None) else {
+        panic!("not loaded");
+    };
+    assert!(!console.is_pal);
+    assert_eq!(console.lines, 262);
+    let late = (0..300).position(|_| {
+        console.run_frame(false);
+        console.synced
+    });
+    assert!(late > Some(60), "{late:?}");
+}
+
+/// What no television could show does not set the pace either.
+#[test]
+fn the_frame_rate_is_one_that_a_television_has() {
+    let programs: [&[u8]; 3] = [
+        // A sync in every other line.
+        &[
+            0xA9, 2, 0x85, 2, 0x85, 0, 0xA9, 0, 0x85, 2, 0x85, 0, 0x4C, 0, 0xF0,
+        ],
+        // Lines that start anew before they end.
+        &[0xA9, 2, 0x85, 0, 0x85, 3, 0x4C, 4, 0xF0],
+        // Nothing at all.
+        &[0x4C, 0, 0xF0],
+    ];
+    for code in programs {
+        for (name, usual) in [("x.a26", 60.0), ("x (Europe).a26", 50.0)] {
+            let console = load(&rom_2600(code), name);
+            let fps = Console::av_info(console.as_ref()).fps;
+            assert!((fps - usual).abs() < 0.2, "{name} {code:X?}: {fps}");
+        }
     }
 }
 

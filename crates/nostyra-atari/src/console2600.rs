@@ -17,8 +17,14 @@ use crate::tia::{Tia, LINE};
 const SPEED: i32 = 3;
 /// A frame without a vertical sync ends after this many lines.
 const MOST_LINES: i32 = 320;
-/// Frames of a game that are looked at before it starts.
+/// The fewest lines that a television makes a picture of.
+const FEWEST_LINES: i32 = 200;
+/// More lines than this are for PAL.
+const MOST_LINES_NTSC: i32 = 287;
+/// Pictures of a game that are looked at before it starts, and how many frames it has to show
+/// them: some games work for seconds before the first one.
 const TRIAL: usize = 60;
+const TRIAL_FRAMES: usize = 400;
 
 pub const CPU_HZ_NTSC: f64 = 3_579_545.0 / 3.0;
 pub const CPU_HZ_PAL: f64 = 3_546_894.0 / 3.0;
@@ -31,6 +37,8 @@ pub struct Console2600 {
     pub lines: i32,
     /// Processor clocks that the last frame took.
     pub frame_clocks: i32,
+    /// It ended with a vertical sync, not because it lasted too long.
+    pub synced: bool,
 }
 
 pub struct Bus {
@@ -50,24 +58,26 @@ pub struct Bus {
 impl Console2600 {
     /// `None` if the kind of cartridge is not one this core knows.
     pub fn new(rom: &[u8], name: Option<&str>) -> Option<Self> {
-        let (scheme, sure) = match detect(rom) {
-            Verdict::Known(scheme) => (scheme, true),
-            Verdict::Guess(scheme) => (scheme, false),
-            Verdict::Unknown => return None,
+        let (schemes, sure) = match detect(rom) {
+            Verdict::Known(scheme) => (vec![scheme], true),
+            Verdict::Guesses(schemes) => (schemes, false),
         };
-        let trial = Self::with_scheme(rom, scheme).try_out();
-        if !sure && !trial.is_fine {
-            return None;
-        }
+        let (scheme, trial) = schemes
+            .into_iter()
+            .map(|scheme| (scheme, Self::with_scheme(rom, scheme).try_out()))
+            .find(|(_, trial)| sure || trial.is_fine)?;
         let mut console = Self::with_scheme(rom, scheme);
-        console.is_pal = trial.lines > 287 || name.is_some_and(palette::is_pal_name);
-        console.lines = trial.lines;
+        let has_long_frames = trial.lines.is_some_and(|lines| lines > MOST_LINES_NTSC);
+        console.is_pal = has_long_frames || name.is_some_and(palette::is_pal_name);
+        console.lines = trial
+            .lines
+            .unwrap_or(if console.is_pal { 312 } else { 262 });
         console.bus.tia.screen.set_palette(if console.is_pal {
             palette::pal()
         } else {
             palette::ntsc()
         });
-        let (top, height) = if trial.lines > 287 {
+        let (top, height) = if has_long_frames {
             (32, 274)
         } else {
             (25, 228)
@@ -94,6 +104,7 @@ impl Console2600 {
             is_pal: false,
             lines: 262,
             frame_clocks: 0,
+            synced: false,
         };
         console.cpu.zero = 1;
         console.reset();
@@ -119,29 +130,38 @@ impl Console2600 {
         bus.deadline = MOST_LINES * LINE / SPEED;
         let clock = bus.clock;
         bus.clock = self.cpu.run(bus, clock);
+        self.synced = bus.tia.frame_over;
         self.frame_clocks = bus.finish_frame();
     }
 
     /// Plays without a picture to find out what the game is like.
     fn try_out(mut self) -> Trial {
         let mut lines = Vec::with_capacity(TRIAL);
-        for _ in 0..TRIAL {
+        for _ in 0..TRIAL_FRAMES {
             self.run_frame(false);
             self.bus.tia.audio.take();
-            lines.push(self.bus.tia.screen.frame_lines);
+            // Before the first picture, and in between, frames end without a vertical sync.
+            if self.synced {
+                lines.push((self.frame_clocks * SPEED + LINE / 2) / LINE);
+                if lines.len() == TRIAL {
+                    break;
+                }
+            }
         }
         lines.sort_unstable();
-        let usual = lines[TRIAL / 2];
+        let usual = lines.get(lines.len() / 2).copied().unwrap_or(0);
         let steady = lines.iter().filter(|&&l| (l - usual).abs() <= 2).count();
+        let is_picture = (FEWEST_LINES..MOST_LINES).contains(&usual);
         Trial {
-            lines: usual,
-            is_fine: steady > TRIAL / 2 && (200..MOST_LINES).contains(&usual),
+            lines: is_picture.then_some(usual),
+            is_fine: is_picture && steady > TRIAL / 2,
         }
     }
 }
 
 struct Trial {
-    lines: i32,
+    /// What most of the pictures have, if a television could show them.
+    lines: Option<i32>,
     is_fine: bool,
 }
 
