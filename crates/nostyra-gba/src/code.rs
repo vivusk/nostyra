@@ -178,11 +178,6 @@ impl Code {
         }
     }
 
-    /// Puts an instruction behind the one that is being decoded.
-    pub fn set_next(&mut self, at: u32, op: Op) {
-        self.ops[at as usize] = op;
-    }
-
     #[inline(never)]
     fn locate_page(&mut self, address: u32, thumb: bool) -> u32 {
         let page = address & !(PAGE - 1);

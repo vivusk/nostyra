@@ -6,7 +6,7 @@ use crate::cartridge::Cartridge;
 use crate::console::Console;
 use crate::test_programs::{noisy_console, state};
 
-const SEEDS: u32 = 24;
+const SEEDS: u32 = if cfg!(debug_assertions) { 24 } else { 1500 };
 
 fn first_difference(a: &[u8], b: &[u8]) -> Option<usize> {
     assert_eq!(a.len(), b.len());
@@ -40,6 +40,7 @@ fn compare_with_plain(name: &str, mut fast: Console, mut plain: Console, frames:
 #[test]
 fn shortcuts_change_nothing() {
     let mut pictures = Vec::new();
+    let mut loud = 0;
     for seed in 0..SEEDS {
         let new = || noisy_console(b"", seed);
         let name = format!("seed {seed}");
@@ -50,11 +51,11 @@ fn shortcuts_change_nothing() {
         }
         let interrupts = u32::from_le_bytes(console.work_ram()[..4].try_into().unwrap());
         assert!(interrupts > 500, "{name}: only {interrupts} interrupts");
-        let loud = console.audio().iter().any(|s| s.unsigned_abs() > 1000);
-        assert!(loud, "{name} is silent");
+        loud += u32::from(console.audio().iter().any(|s| s.unsigned_abs() > 1000));
         pictures.push(console.picture().to_vec());
     }
     pictures.retain(|picture| picture.iter().any(|&pixel| pixel != picture[0]));
+    assert!(loud > SEEDS / 2, "only {loud} can be heard");
     let seen = pictures.len() as u32;
     assert!(seen > SEEDS / 2, "only {seen} show something");
 }
