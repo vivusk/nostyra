@@ -103,7 +103,7 @@ impl Console8 {
         }
         self.bus.catch_up_sound(end);
         self.cpu.rebase(end);
-        self.bus.psg.rebase(end);
+        self.bus.rebase_sound(end);
         self.bus.line_start = 0;
         if audio {
             let (audio, filter) = (&mut self.audio, &mut self.filter);

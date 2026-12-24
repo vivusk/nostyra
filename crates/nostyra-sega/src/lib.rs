@@ -4,6 +4,7 @@
 mod cartridge8;
 mod console8;
 mod dc_filter;
+mod fm_waves;
 pub mod libretro_core;
 mod m68k;
 mod megadrive;
@@ -14,5 +15,6 @@ mod step_buffer;
 mod system;
 mod vdp;
 mod video8;
+mod ym2413;
 mod ym2612;
 mod z80;

@@ -3,7 +3,8 @@
 use nostyra_core_kit::state_fields;
 
 use super::envelope::{Envelope, EnvelopeClock, SILENT};
-use super::tables::{Waves, DETUNE, TREMOLO, VIBRATO, WAVES};
+use super::tables::{DETUNE, TREMOLO, VIBRATO};
+use crate::fm_waves::{Waves, WAVES};
 
 /// From this attenuation on nothing is left of a wave.
 const INAUDIBLE: u32 = 0x340;

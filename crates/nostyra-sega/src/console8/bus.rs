@@ -9,6 +9,7 @@ use crate::psg::Psg;
 use crate::step_buffer::StepBuffer;
 use crate::system::System;
 use crate::video8::Video8;
+use crate::ym2413::Ym2413;
 use crate::z80::Z80Bus;
 
 /// Bits of a controller, 0 while pressed: up, down, left, right, 1 and 2.
@@ -26,6 +27,8 @@ pub(super) struct Bus8 {
     pub(super) memory: Memory8,
     pub(super) video: Video8,
     pub(super) psg: Psg,
+    /// Japanese Master Systems have a second sound chip.
+    fm: Option<Box<Ym2413>>,
     pub(super) steps: StepBuffer,
     /// Whether the frontend wants sound.
     pub(super) listening: bool,
@@ -53,6 +56,7 @@ impl Bus8 {
     pub(super) fn new(memory: Memory8, video: Video8, psg: Psg, steps: StepBuffer) -> Self {
         Self {
             system: memory.system(),
+            fm: (memory.system() == System::Sms && !memory.export).then(|| Box::new(Ym2413::new())),
             memory,
             video,
             psg,
@@ -79,6 +83,9 @@ impl Bus8 {
         self.memory.work_ram().fill(fill);
         self.video = Video8::new(self.system, self.video.pal);
         self.psg.reset();
+        if let Some(fm) = &mut self.fm {
+            fm.reset();
+        }
         self.io_control = 0xFF;
         self.tap_position = 0;
         self.link = [0x7F, 0xFF, 0, 0xFF, 0];
@@ -96,6 +103,9 @@ impl Bus8 {
         self.sync_fields(codec);
         self.video.sync(codec);
         self.psg.sync(codec, now);
+        if let Some(fm) = &mut self.fm {
+            fm.sync(codec, now);
+        }
     }
 
     pub(super) fn set_pads(&mut self, pads: &[u16; MAX_PORTS], master_tap: bool) {
@@ -113,6 +123,31 @@ impl Bus8 {
 
     pub(super) fn catch_up_sound(&mut self, now: i32) {
         self.psg.run(now, self.listening.then_some(&mut self.steps));
+        if let Some(fm) = &mut self.fm {
+            fm.run(now, self.listening.then_some(&mut self.steps));
+        }
+    }
+
+    pub(super) fn rebase_sound(&mut self, clocks: i32) {
+        self.psg.rebase(clocks);
+        if let Some(fm) = &mut self.fm {
+            fm.rebase(clocks);
+        }
+    }
+
+    fn write_fm(&mut self, port: u8, value: u8, now: i32) {
+        let Some(fm) = &mut self.fm else { return };
+        let mut out = self.listening.then_some(&mut self.steps);
+        match port {
+            0xF0 => fm.write_address(value),
+            0xF1 => fm.write_data(value, now, out),
+            0xF2 => {
+                fm.write_select(value, now, out.as_deref_mut());
+                let ears = if fm.lets_psg_through() { 0xFF } else { 0 };
+                self.psg.write_stereo(ears, now, out);
+            }
+            _ => {}
+        }
     }
 
     /// The first controller port; with a Master Tap the program walks through four
@@ -232,7 +267,10 @@ impl Z80Bus for Bus8 {
                     self.video.read_status()
                 }
             }
-            0xC0.. => self.controllers(port & 1 != 0),
+            0xC0.. => match &self.fm {
+                Some(fm) if port == 0xF2 => fm.select(),
+                _ => self.controllers(port & 1 != 0),
+            },
             _ => 0xFF,
         }
     }
@@ -263,6 +301,7 @@ impl Z80Bus for Bus8 {
                     self.video.write_control(value);
                 }
             }
+            0xF0..=0xF2 => self.write_fm(port, value, now),
             _ => {}
         }
     }
