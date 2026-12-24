@@ -417,6 +417,7 @@ fn the_x1_017_locks_its_ram() {
 
 #[test]
 fn a_stopped_cpu_does_not_answer_interrupts() {
+    use crate::fuzz_tests::NMI_HANDLER;
     // Allows the NMI, then stops.
     let mut console = with(&rom(0, 0, true), &[0xA9, 0x80, 0x8D, 0x00, 0x20, 0x02]);
     for _ in 0..2 {
@@ -428,9 +429,9 @@ fn a_stopped_cpu_does_not_answer_interrupts() {
     assert_eq!(console.cpu.pc, 0x305);
     console.reset();
     // The handler of the NMI, and what the program does until it comes.
-    for at in [0x305, 0x334] {
+    for at in [0x305, NMI_HANDLER.into()] {
         console.work_ram()[at..at + 3].copy_from_slice(&[0x4C, at as u8, 0x03]);
     }
     console.run_frame(true);
-    assert_eq!(console.cpu.pc, 0x334);
+    assert_eq!(console.cpu.pc, NMI_HANDLER);
 }
