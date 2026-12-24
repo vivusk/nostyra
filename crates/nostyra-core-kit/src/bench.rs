@@ -4,7 +4,7 @@
 use std::error::Error;
 use std::time::Instant;
 
-use crate::{Content, Input, Machine, Outputs};
+use crate::{Content, Input, Machine, Outputs, Startup};
 
 const PASSES: usize = 3;
 const START: u16 = 1 << 3;
@@ -29,12 +29,22 @@ pub fn run<M: Machine>() -> Result<(), Box<dyn Error>> {
     let path = args
         .first()
         .ok_or("usage: bench <rom> [warm-up] [frames] [--dump <file.ppm>]")?;
-    let content = Content {
-        data: &std::fs::read(path)?,
-        path: Some(path),
+    let data = if M::LOADS_BY_PATH {
+        Vec::new()
+    } else {
+        std::fs::read(path)?
+    };
+    let startup = Startup {
+        content: Content {
+            data: &data,
+            path: Some(path),
+        },
+        firmware: &|_| None,
+        option: &|_| None,
     };
     let (warm_up, frames) = (number(1, 3000), number(2, 2000));
-    let mut machine = M::load(&content, &|_| None).ok_or("this core cannot run the file")?;
+    let mut machine =
+        M::start(&startup).map_err(|reason| format!("this core cannot run the file. {reason}"))?;
     let step = |machine: &mut M, frame, video| {
         let outputs = Outputs { video, audio: true };
         machine.step(&input(frame), outputs);

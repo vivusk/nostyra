@@ -6,11 +6,15 @@
 //! functions abort on unwinding.
 #![allow(unsafe_code)]
 
-use std::ffi::{c_char, c_uint, c_void, CStr};
-use std::path::Path;
+use std::ffi::{c_char, c_uint, c_void, CStr, CString};
+use std::path::{Path, PathBuf};
 
 use crate::libretro_types::*;
-use crate::{Content, Input, Machine, Memory, Outputs, MAX_PORTS};
+use crate::save_file::SaveFile;
+use crate::{Content, DiscDrive, Input, Machine, Memory, Outputs, Startup, MAX_PORTS};
+
+/// How long messages stay on the screen, in frames.
+const MESSAGE_FRAMES: c_uint = 300;
 
 /// The frontend's callbacks.
 struct Host {
@@ -31,15 +35,59 @@ impl Host {
         unsafe { callback(command, std::ptr::from_mut(value).cast()) }
     }
 
-    /// Reads a firmware file from the frontend's system directory.
-    fn system_file(&self, name: &str) -> Option<Vec<u8>> {
+    /// One of the frontend's directories.
+    fn directory(&self, command: c_uint) -> Option<PathBuf> {
         let mut directory: *const c_char = std::ptr::null();
-        if !self.environment(ENV_GET_SYSTEM_DIRECTORY, &mut directory) || directory.is_null() {
+        if !self.environment(command, &mut directory) || directory.is_null() {
             return None;
         }
         // SAFETY: not null, and the frontend hands out a C string that outlives this call.
         let directory = unsafe { CStr::from_ptr(directory) }.to_str().ok()?;
-        std::fs::read(Path::new(directory).join(name)).ok()
+        Some(Path::new(directory).to_owned())
+    }
+
+    /// Reads a firmware file from the frontend's system directory.
+    fn system_file(&self, name: &str) -> Option<Vec<u8>> {
+        std::fs::read(self.directory(ENV_GET_SYSTEM_DIRECTORY)?.join(name)).ok()
+    }
+
+    fn option(&self, name: &CStr) -> Option<String> {
+        let mut variable = Variable {
+            key: name.as_ptr(),
+            value: std::ptr::null(),
+        };
+        if !self.environment(ENV_GET_VARIABLE, &mut variable) || variable.value.is_null() {
+            return None;
+        }
+        // SAFETY: not null, and the frontend hands out a C string that outlives this call.
+        let value = unsafe { CStr::from_ptr(variable.value) };
+        value.to_str().ok().map(str::to_owned)
+    }
+
+    fn show(&self, message: Option<String>) {
+        let text = message.filter(|text| !text.is_empty());
+        if let Some(text) = text.and_then(|text| CString::new(text).ok()) {
+            let mut message = Message {
+                text: text.as_ptr(),
+                frames: MESSAGE_FRAMES,
+            };
+            self.environment(ENV_SET_MESSAGE, &mut message);
+        }
+    }
+
+    fn read_sticks(&self, port: usize) -> [i16; 4] {
+        let Some(state) = self.input_state else {
+            return [0; 4];
+        };
+        // SAFETY: the frontend's callback takes plain integers.
+        [(0, 0), (0, 1), (1, 0), (1, 1)]
+            .map(|(stick, axis)| unsafe { state(port as c_uint, DEVICE_ANALOG, stick, axis) })
+    }
+
+    fn rumble_function(&self) -> Option<SetRumbleFn> {
+        let mut interface = RumbleInterface { set_state: None };
+        self.environment(ENV_GET_RUMBLE_INTERFACE, &mut interface)
+            .then_some(interface.set_state)?
     }
 
     fn read_pad(&self, port: usize, buttons: c_uint) -> u16 {
@@ -59,6 +107,12 @@ pub struct Frontend<M> {
     host: Host,
     devices: [c_uint; MAX_PORTS],
     machine: Option<M>,
+    save_file: Option<SaveFile>,
+    set_rumble: Option<SetRumbleFn>,
+    /// What the motors were last told to do.
+    rumble: [[u16; 2]; MAX_PORTS],
+    /// What the frontend was last told, for machines that change it.
+    frame_rate: f64,
 }
 
 impl<M: Machine> Frontend<M> {
@@ -74,11 +128,48 @@ impl<M: Machine> Frontend<M> {
             },
             devices: Input::NONE.devices,
             machine: None,
+            save_file: None,
+            set_rumble: None,
+            rumble: [[0; 2]; MAX_PORTS],
+            frame_rate: 0.0,
         }
     }
 
     pub fn set_environment(&mut self, callback: Option<EnvironmentFn>) {
         self.host.environment = callback;
+        if !M::OPTIONS.is_empty() {
+            let end = Variable {
+                key: std::ptr::null(),
+                value: std::ptr::null(),
+            };
+            let options = M::OPTIONS.iter().map(|(key, value)| Variable {
+                key: key.as_ptr(),
+                value: value.as_ptr(),
+            });
+            let mut list: Vec<Variable> = options.chain([end]).collect();
+            self.host.environment(ENV_SET_VARIABLES, &mut list[0]);
+        }
+    }
+
+    /// Gives the frontend the functions to change discs with, for machines that have any.
+    pub fn offer_discs(&mut self, discs: &'static DiskControl) {
+        if M::HAS_DISCS {
+            let mut version: c_uint = 0;
+            let is_new = self
+                .host
+                .environment(ENV_GET_DISK_CONTROL_VERSION, &mut version)
+                && version >= 1;
+            let command = if is_new {
+                ENV_SET_DISK_CONTROL_EXT
+            } else {
+                ENV_SET_DISK_CONTROL
+            };
+            if let Some(callback) = self.host.environment {
+                // SAFETY: the frontend's callback, given the table that libretro.h
+                // documents for the command; frontends only read it.
+                unsafe { callback(command, std::ptr::from_ref(discs).cast_mut().cast()) };
+            }
+        }
     }
 
     pub fn set_video(&mut self, callback: Option<VideoFn>) {
@@ -105,7 +196,7 @@ impl<M: Machine> Frontend<M> {
 
     pub fn deinit(&mut self) {
         self.devices = Input::NONE.devices;
-        self.machine = None;
+        self.unload_game();
     }
 
     pub fn system_info() -> SystemInfo {
@@ -113,13 +204,17 @@ impl<M: Machine> Frontend<M> {
             library_name: M::NAME.as_ptr(),
             library_version: M::CORE_VERSION.as_ptr(),
             valid_extensions: M::EXTENSIONS.as_ptr(),
-            need_fullpath: false,
+            need_fullpath: M::LOADS_BY_PATH,
             block_extract: false,
         }
     }
 
     pub fn av_info(&self) -> SystemAvInfo {
-        let info = M::av_info(self.machine.as_ref());
+        Self::av_info_of(self.machine.as_ref())
+    }
+
+    fn av_info_of(machine: Option<&M>) -> SystemAvInfo {
+        let info = M::av_info(machine);
         SystemAvInfo {
             geometry: GameGeometry {
                 base_width: info.width as c_uint,
@@ -143,7 +238,7 @@ impl<M: Machine> Frontend<M> {
         let Some(game) = (unsafe { game.as_ref() }) else {
             return false;
         };
-        if game.data.is_null() {
+        if game.data.is_null() && !M::LOADS_BY_PATH {
             return false;
         }
         let path = if game.path.is_null() {
@@ -152,24 +247,96 @@ impl<M: Machine> Frontend<M> {
             // SAFETY: not null, so a C string by the contract.
             unsafe { CStr::from_ptr(game.path) }.to_str().ok()
         };
-        let content = Content {
+        let data = if game.data.is_null() {
+            &[]
+        } else {
             // SAFETY: `data` is not null and holds `size` readable bytes by the contract.
-            data: unsafe { std::slice::from_raw_parts(game.data.cast::<u8>(), game.size) },
-            path,
+            unsafe { std::slice::from_raw_parts(game.data.cast::<u8>(), game.size) }
         };
-        let Some(machine) = M::load(&content, &|name| self.host.system_file(name)) else {
-            return false;
+        let startup = Startup {
+            content: Content { data, path },
+            firmware: &|name| self.host.system_file(name),
+            option: &|name| self.host.option(name),
+        };
+        let mut machine = match M::start(&startup) {
+            Ok(machine) => machine,
+            Err(reason) => {
+                self.host.show(Some(reason));
+                return false;
+            }
         };
         let mut format = PIXEL_FORMAT_XRGB8888;
         if !self.host.environment(ENV_SET_PIXEL_FORMAT, &mut format) {
             return false;
         }
+        if let Some((name, memory)) = machine.save_file() {
+            let path = self.host.directory(ENV_GET_SAVE_DIRECTORY);
+            let (file, problem) = SaveFile::open(path.map(|path| path.join(name)), memory);
+            self.host.show(problem);
+            self.save_file = Some(file);
+        }
+        if M::HAS_RUMBLE {
+            self.set_rumble = self.host.rumble_function();
+        }
+        self.host.show(machine.message());
+        self.frame_rate = M::av_info(Some(&machine)).fps;
         self.machine = Some(machine);
         true
     }
 
     pub fn unload_game(&mut self) {
+        if let (Some(file), Some(machine)) = (&mut self.save_file, &mut self.machine) {
+            if let Some((_, memory)) = machine.save_file() {
+                file.write(memory);
+            }
+        }
+        self.save_file = None;
+        self.shake([[0; 2]; MAX_PORTS]);
+        self.set_rumble = None;
         self.machine = None;
+    }
+
+    /// Tells the motors whose strength has changed.
+    fn shake(&mut self, rumble: [[u16; 2]; MAX_PORTS]) {
+        let Some(set_rumble) = self.set_rumble else {
+            return;
+        };
+        for (port, (new, old)) in rumble.iter().zip(&self.rumble).enumerate() {
+            for (motor, (new, old)) in new.iter().zip(old).enumerate() {
+                if new != old {
+                    // SAFETY: the frontend's callback takes plain integers.
+                    unsafe { set_rumble(port as c_uint, motor as c_uint, *new) };
+                }
+            }
+        }
+        self.rumble = rumble;
+    }
+
+    pub fn discs(&mut self) -> Option<&mut dyn DiscDrive> {
+        self.machine.as_mut()?.discs()
+    }
+
+    pub fn set_disc_drive_open(&mut self, open: bool) -> bool {
+        self.discs().is_some_and(|discs| {
+            discs.set_open(open);
+            true
+        })
+    }
+
+    /// # Safety
+    /// `text` must be null or valid for writes of `size` bytes.
+    pub unsafe fn disc_label(&mut self, index: c_uint, text: *mut c_char, size: usize) -> bool {
+        let label = self.discs().and_then(|discs| discs.label(index as usize));
+        let Some(label) = label.and_then(|label| CString::new(label).ok()) else {
+            return false;
+        };
+        let label = label.as_bytes_with_nul();
+        if text.is_null() || label.len() > size {
+            return false;
+        }
+        // SAFETY: not null, and there is room for the text by the contract.
+        unsafe { std::ptr::copy_nonoverlapping(label.as_ptr().cast(), text, label.len()) };
+        true
     }
 
     pub fn reset(&mut self) {
@@ -192,6 +359,11 @@ impl<M: Machine> Frontend<M> {
         for (port, pad) in input.pads[..ports].iter_mut().enumerate() {
             *pad = host.read_pad(port, M::BUTTONS);
         }
+        if M::HAS_STICKS {
+            for (port, sticks) in input.sticks[..ports].iter_mut().enumerate() {
+                *sticks = host.read_sticks(port);
+            }
+        }
         let mut enabled = VIDEO_ENABLED | AUDIO_ENABLED;
         if !host.environment(ENV_GET_AUDIO_VIDEO_ENABLE, &mut enabled) {
             enabled = VIDEO_ENABLED | AUDIO_ENABLED;
@@ -204,6 +376,12 @@ impl<M: Machine> Frontend<M> {
             return;
         };
         machine.step(&input, outputs);
+        host.show(machine.message());
+        if M::CHANGES_FRAME_RATE && M::av_info(Some(machine)).fps != self.frame_rate {
+            let mut info = Self::av_info_of(Some(machine));
+            self.frame_rate = info.timing.fps;
+            host.environment(ENV_SET_SYSTEM_AV_INFO, &mut info);
+        }
         if let Some(video) = host.video {
             let picture = machine.picture();
             assert!(picture.width <= picture.stride);
@@ -225,6 +403,13 @@ impl<M: Machine> Frontend<M> {
             unsafe { audio(samples.as_ptr(), samples.len() / 2) };
         }
         samples.clear();
+        if let (Some(file), Some((_, memory))) = (&mut self.save_file, machine.save_file()) {
+            file.frame_passed(memory);
+        }
+        if M::HAS_RUMBLE {
+            let rumble = machine.rumble();
+            self.shake(rumble);
+        }
     }
 
     pub fn state_size(&mut self) -> usize {
@@ -250,7 +435,12 @@ impl<M: Machine> Frontend<M> {
         }
         // SAFETY: not null and valid for `size` bytes by the contract.
         let buffer = unsafe { std::slice::from_raw_parts(data.cast::<u8>(), size) };
-        self.machine.as_mut().is_some_and(|m| m.load_state(buffer))
+        let Some(machine) = &mut self.machine else {
+            return false;
+        };
+        let is_loaded = machine.load_state(buffer);
+        self.host.show(machine.message());
+        is_loaded
     }
 
     pub fn region(&self) -> c_uint {
