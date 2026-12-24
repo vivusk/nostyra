@@ -19,34 +19,6 @@ const NEGATIVE: u8 = 0x80;
 /// Ticks of a cycle that is not in page mode.
 pub const CYCLE: i64 = 5;
 
-/// For `FETCH_TICKS`: added while the page mode is on.
-pub const PAGED: usize = 0x20;
-const STATES: usize = 0x40;
-/// Ticks for reading an instruction of one to three bytes, by the lower half of its address,
-/// `Cpu::open` (0x10) and `PAGED`. The first byte is only fast if nothing came between, and
-/// bytes at the start of a block of 16 never are.
-static FETCH_TICKS: [[u8; STATES]; 3] = {
-    let mut ticks = [[0; STATES]; 3];
-    let mut at = 0;
-    while at < 3 * STATES {
-        let (bytes, state) = (at / STATES + 1, at % STATES);
-        let (place, open) = (state & 15, state & 0x10 != 0);
-        let mut fast = bytes - 1;
-        if open && place != 0 {
-            fast += 1;
-        }
-        if place + bytes > 16 {
-            fast -= 1;
-        }
-        if state & PAGED == 0 {
-            fast = 0;
-        }
-        ticks[bytes - 1][state] = (CYCLE as usize * bytes - fast) as u8;
-        at += 1;
-    }
-    ticks
-};
-
 /// The registers. Flags are kept the way they are cheapest to set: most are never read.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Cpu {
@@ -77,8 +49,15 @@ impl Cpu {
     pub fn run(&mut self, bus: &mut Bus, mut clock: i64) -> i64 {
         // A copy can live in the host's registers.
         let mut cpu = *self;
-        while clock < bus.deadline {
-            clock = cpu.step(bus, clock);
+        // Writes to MAPCTL end this.
+        if bus.paged {
+            while clock < bus.deadline {
+                clock = cpu.step::<true>(bus, clock);
+            }
+        } else {
+            while clock < bus.deadline {
+                clock = cpu.step::<false>(bus, clock);
+            }
         }
         *self = cpu;
         clock
@@ -108,11 +87,19 @@ impl Cpu {
         clock
     }
 
-    /// Ticks for reading the instruction itself.
+    /// Ticks for reading the instruction itself, `paged` if the page mode is on. The first
+    /// byte is only fast if nothing came between, and bytes at the start of a block of 16
+    /// never are.
     #[inline(always)]
-    pub(crate) fn fetch<const BYTES: usize>(&self, bus: &Bus) -> i64 {
-        let state = usize::from(self.pc & 15) | usize::from(self.open) << 4 | bus.paged;
-        FETCH_TICKS[BYTES - 1][state % STATES].into()
+    pub(crate) fn fetch<const BYTES: u16>(&self, paged: bool) -> i64 {
+        let ticks = CYCLE * i64::from(BYTES);
+        if !paged {
+            return ticks;
+        }
+        let at = self.pc & 15;
+        let first = i64::from(self.open & (at != 0));
+        let next_block = i64::from(BYTES > 1 && at + BYTES > 16);
+        ticks - i64::from(BYTES - 1) - first + next_block
     }
 
     /// Enters the IRQ handler and returns the clock.
@@ -121,7 +108,7 @@ impl Cpu {
     }
 
     pub(crate) fn brk(&mut self, bus: &mut Bus, clock: i64) -> i64 {
-        let clock = clock + self.fetch::<2>(bus);
+        let clock = clock + self.fetch::<2>(bus.paged);
         self.pc = self.pc.wrapping_add(2);
         self.enter_handler(bus, clock, BREAK)
     }

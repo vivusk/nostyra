@@ -141,20 +141,6 @@ impl Bus {
         self.idle.dirty = true;
         // Programs that measure time end with one of these.
         let clock = self.yield_memory(clock);
-        if matches!(address, 0xA0..=0xBF) {
-            // Written most often, for more colors than the hardware has.
-            let clock = clock + CYCLE;
-            self.catch_up(clock);
-            // There are only the four bits of green.
-            let there = if address < 0xB0 { 0x0F } else { 0xFF };
-            self.video.palette[usize::from(address & 0x1F)] = value & there;
-            return clock;
-        }
-        self.write_other(address, value, clock)
-    }
-
-    #[inline(never)]
-    fn write_other(&mut self, address: u8, value: u8, clock: i64) -> i64 {
         let clock = if address < 0x40 {
             (clock + CYCLE + ROUND - 1) & !(ROUND - 1)
         } else {
@@ -219,6 +205,7 @@ impl Bus {
             0x92 => self.video.control = value,
             0x94 => self.video.address = self.video.address & 0xFF00 | u16::from(value),
             0x95 => self.video.address = self.video.address & 0x00FF | u16::from(value) << 8,
+            0xA0..=0xBF => self.video.set_color(address.into(), value),
             _ => {}
         }
         clock

@@ -89,6 +89,13 @@ impl Video {
         self.step = self.step.min(HEIGHT as u8 + 1);
     }
 
+    /// A write to 0xFDA0 to 0xFDBF. There are only the four bits of green.
+    #[inline]
+    pub fn set_color(&mut self, address: u16, value: u8) {
+        let there = if address & 0x10 == 0 { 0x0F } else { 0xFF };
+        self.palette[usize::from(address & 0x1F)] = value & there;
+    }
+
     /// The last complete frame.
     pub fn frame(&self) -> &[Line; HEIGHT] {
         &self.frames.0[usize::from(self.complete)]

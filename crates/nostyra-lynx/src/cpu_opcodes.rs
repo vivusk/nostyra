@@ -34,8 +34,8 @@ impl Cpu {
     fn jump(&mut self, bus: &mut Bus, target: u16, clock: i64) -> i64 {
         let back = target <= self.pc;
         self.pc = target;
-        if back {
-            bus.jumped_back(*self, clock)
+        if back && !bus.loop_works(self.pc) {
+            bus.did_nothing(*self, clock)
         } else {
             clock
         }
@@ -52,8 +52,8 @@ impl Cpu {
         self.pc = next.wrapping_add_signed((distance as i8).into());
         let crossed = (self.pc ^ next) & 0xFF00 != 0;
         let clock = clock + if crossed { 2 * CYCLE } else { CYCLE };
-        if distance >= 0x80 {
-            bus.jumped_back(*self, clock)
+        if distance >= 0x80 && !bus.loop_works(self.pc) {
+            bus.did_nothing(*self, clock)
         } else {
             clock
         }
@@ -61,7 +61,7 @@ impl Cpu {
 
     /// Runs one instruction and returns the clock at its end.
     #[inline(always)]
-    pub(crate) fn step(&mut self, bus: &mut Bus, clock: i64) -> i64 {
+    pub(crate) fn step<const PAGED: bool>(&mut self, bus: &mut Bus, clock: i64) -> i64 {
         let code = bus.code(self.pc);
         let byte = (code >> 8) as u8;
         let word = (code >> 8) as u16;
@@ -69,7 +69,7 @@ impl Cpu {
         // Reads the instruction itself: `$bytes` long.
         macro_rules! fetch {
             ($bytes:literal, open: $open:expr) => {{
-                let clock = clock + self.fetch::<$bytes>(bus);
+                let clock = clock + self.fetch::<$bytes>(PAGED);
                 self.pc = self.pc.wrapping_add($bytes);
                 self.open = $open;
                 clock
@@ -441,18 +441,51 @@ impl Cpu {
             0xFA => pull!(ldx),
             0xFD => op!(adjusted sbc, abx),
             0xFE => modify!(inc, abx),
-            // The last opcode has its own function: then the table has no gap to check for.
-            0xFF => self.aside(bus, clock, |cpu, bus, clock| {
+            // All that is left is named, so that there is no need to check for more.
+            0x07 | 0x17 | 0x27 | 0x37 | 0x47 | 0x57 | 0x67 | 0x77 | 0x87 | 0x97 | 0xA7 | 0xB7
+            | 0xC7 | 0xD7 | 0xE7 | 0xF7 => self.aside(bus, clock, |cpu, bus, clock| {
+                cpu.change_bit(bus, code, clock)
+            }),
+            0x0F | 0x1F | 0x2F | 0x3F | 0x4F | 0x5F | 0x6F | 0x7F | 0x8F | 0x9F | 0xAF | 0xBF
+            | 0xCF | 0xDF | 0xEF | 0xFF => self.aside(bus, clock, |cpu, bus, clock| {
                 cpu.branch_on_bit(bus, code, clock)
             }),
-            _ => self.aside(bus, clock, |cpu, bus, clock| cpu.rare(bus, code, clock)),
+            0x03 | 0x13 | 0x23 | 0x33 | 0x43 | 0x53 | 0x63 | 0x73 | 0x83 | 0x93 | 0xA3 | 0xB3
+            | 0xC3 | 0xD3 | 0xE3 | 0xF3 | 0x0B | 0x1B | 0x2B | 0x3B | 0x4B | 0x5B | 0x6B | 0x7B
+            | 0x8B | 0x9B | 0xAB | 0xBB | 0xCB | 0xDB | 0xEB | 0xFB => {
+                // No interrupt can come right after one of these.
+                let clock = fetch!(1, open: true);
+                bus.uninterruptible_at = clock;
+                clock
+            }
+            0x02 | 0x22 | 0x42 | 0x62 | 0x82 | 0xC2 | 0xE2 | 0x44 | 0x54 | 0xD4 | 0xF4 | 0x5C
+            | 0xDC | 0xFC => self.aside(bus, clock, |cpu, bus, clock| {
+                cpu.do_nothing(bus, code, clock)
+            }),
         }
+    }
+
+    /// RMB, SMB: bit instructions of the Lynx II, like the next.
+    fn change_bit(&mut self, bus: &mut Bus, code: u32, clock: i64) -> i64 {
+        let (opcode, address) = (code as u8, u16::from((code >> 8) as u8));
+        let clock = clock + self.fetch::<2>(bus.paged);
+        self.pc = self.pc.wrapping_add(2);
+        self.open = false;
+        let bit = 1 << (opcode >> 4 & 7);
+        let value = bus.read_ram(address);
+        let value = if opcode & 0x80 == 0 {
+            value & !bit
+        } else {
+            value | bit
+        };
+        bus.write_ram(address, value);
+        clock + 3 * CYCLE
     }
 
     /// BBR, BBS: the look at the zero page comes before the distance is read.
     fn branch_on_bit(&mut self, bus: &mut Bus, code: u32, clock: i64) -> i64 {
         let opcode = code as u8;
-        let clock = clock + self.fetch::<2>(bus) + 2 * CYCLE;
+        let clock = clock + self.fetch::<2>(bus.paged) + 2 * CYCLE;
         self.pc = self.pc.wrapping_add(3);
         let value = bus.read_ram(u16::from((code >> 8) as u8));
         let set = value >> (opcode >> 4 & 7) & 1 != 0;
@@ -460,35 +493,9 @@ impl Cpu {
         self.branch(bus, (code >> 16) as u8, taken, clock)
     }
 
-    /// Bit instructions of the Lynx II, and opcodes that do nothing.
-    fn rare(&mut self, bus: &mut Bus, code: u32, clock: i64) -> i64 {
-        let opcode = code as u8;
-        let address = u16::from((code >> 8) as u8);
-        let bit = 1 << (opcode >> 4 & 7);
-        let (bytes, cycles) = match opcode {
-            // RMB, SMB
-            _ if opcode & 0xF == 7 => {
-                let clock = clock + self.fetch::<2>(bus);
-                self.pc = self.pc.wrapping_add(2);
-                self.open = false;
-                let value = bus.read_ram(address);
-                let value = if opcode & 0x80 == 0 {
-                    value & !bit
-                } else {
-                    value | bit
-                };
-                bus.write_ram(address, value);
-                return clock + 3 * CYCLE;
-            }
-            _ if opcode & 0xF == 0xF => return self.branch_on_bit(bus, code, clock),
-            _ if opcode & 7 == 3 => {
-                // No interrupt can come right after one of these.
-                let clock = clock + self.fetch::<1>(bus);
-                self.pc = self.pc.wrapping_add(1);
-                self.open = true;
-                bus.uninterruptible_at = clock;
-                return clock;
-            }
+    /// Opcodes without a function, except that one stands for the boot ROM's in its area.
+    fn do_nothing(&mut self, bus: &mut Bus, code: u32, clock: i64) -> i64 {
+        let (bytes, cycles) = match code as u8 {
             0x02 => {
                 if let Some(clock) = bus.boot_rom_call(self, clock) {
                     return clock;
@@ -503,9 +510,9 @@ impl Cpu {
         };
         let clock = clock
             + if bytes == 3 {
-                self.fetch::<3>(bus)
+                self.fetch::<3>(bus.paged)
             } else {
-                self.fetch::<2>(bus)
+                self.fetch::<2>(bus.paged)
             };
         self.pc = self.pc.wrapping_add(bytes);
         self.open = cycles == 2;

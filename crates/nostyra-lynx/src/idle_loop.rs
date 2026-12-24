@@ -38,23 +38,23 @@ impl Default for IdleLoop {
 }
 
 impl Bus {
-    /// Called when a jump lands on `cpu.pc` from further down. Returns the clock.
+    /// Called when a jump lands on `pc` from further down. Returns whether the last iteration
+    /// of the loop there did anything; if not, `did_nothing` has to be called.
     #[inline(always)]
-    pub(crate) fn jumped_back(&mut self, cpu: Cpu, clock: i64) -> i64 {
+    pub(crate) fn loop_works(&mut self, pc: u16) -> bool {
         let idle = &mut self.idle;
-        // Most loops do something: find that out before copying any registers.
-        if idle.dirty || idle.cpu.pc != cpu.pc {
+        let works = idle.dirty || idle.cpu.pc != pc;
+        if works {
             idle.dirty = false;
             idle.recorded = false;
-            idle.cpu.pc = cpu.pc;
-            return clock;
+            idle.cpu.pc = pc;
         }
-        self.did_nothing(cpu, clock)
+        works
     }
 
-    /// The last iteration of the loop did not change anything outside the registers.
+    /// The last iteration did not change anything outside the registers. Returns the clock.
     #[inline(never)]
-    fn did_nothing(&mut self, cpu: Cpu, clock: i64) -> i64 {
+    pub(crate) fn did_nothing(&mut self, cpu: Cpu, clock: i64) -> i64 {
         let idle = &mut self.idle;
         if idle.recorded && idle.cpu == cpu {
             return self.skip_iterations(clock);

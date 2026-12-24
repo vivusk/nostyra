@@ -32,6 +32,8 @@ pub struct Synth {
     current: [i32; 2],
     pulses: Box<[Pulse; POSITIONS]>,
     differences: Vec<[i32; 2]>,
+    /// In how many frames, this one included, `differences` can hold something.
+    active: u8,
     /// Time of the first sample in `differences`, in units, and up to which all is final.
     origin: i64,
     end: i64,
@@ -47,6 +49,7 @@ impl Synth {
             current: [0; 2],
             pulses: pulses(),
             differences: vec![[0; 2]; 2048],
+            active: 0,
             origin: 0,
             end: 0,
             sum: [0; 2],
@@ -68,6 +71,8 @@ impl Synth {
         if self.muted || by == [0; 2] {
             return;
         }
+        // Pulses at the very end reach into the next frame.
+        self.active = 2;
         self.current[0] += by[0];
         self.current[1] += by[1];
         let at = (clock * UNITS_PER_TICK - self.origin) as u64;
@@ -101,7 +106,14 @@ impl Synth {
         }
         let start = self.samples.len();
         self.samples.resize(start + 2 * count, 0);
+        self.origin += count as i64 * UNITS;
+        self.end = clock;
         let (mut sum, mut charge) = (self.sum, self.charge);
+        let is_silent = |side: usize| (sum[side] - charge[side]) >> CAPACITOR == 0;
+        if self.active == 0 && is_silent(0) && is_silent(1) {
+            return;
+        }
+        self.active = self.active.saturating_sub(1);
         let frames = self.samples[start..].as_chunks_mut::<2>().0;
         for (frame, difference) in frames.iter_mut().zip(&self.differences) {
             for side in 0..2 {
@@ -112,11 +124,8 @@ impl Synth {
             }
         }
         (self.sum, self.charge) = (sum, charge);
-        // Pulses at the very end reach into the next frame.
         self.differences.copy_within(count..count + TAPS, 0);
         self.differences[TAPS..count + TAPS].fill([0; 2]);
-        self.origin += count as i64 * UNITS;
-        self.end = clock;
     }
 }
 

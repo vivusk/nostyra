@@ -45,6 +45,12 @@ impl Thief {
         if clock < self.next {
             return 0;
         }
+        if self.bursts > 1 && clock < self.next + BURST_DISTANCE {
+            // Nearly always it is just one.
+            self.bursts -= 1;
+            self.next += BURST_DISTANCE;
+            return if processor { BURST } else { BURST_FOR_SUZY };
+        }
         let (due, bursts, next) = self.count(clock, processor);
         (self.bursts, self.next) = (bursts, next);
         due

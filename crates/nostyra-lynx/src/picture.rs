@@ -49,9 +49,13 @@ impl Screen {
             }
             *known = *line;
             let colors = colors(line);
-            let mut row = [0; WIDTH];
-            for (pixels, pens) in row.as_chunks_mut::<2>().0.iter_mut().zip(line.pens) {
-                *pixels = [pens >> 4, pens & 15].map(|pen| colors[usize::from(pen)]);
+            let color = |pen: u8| colors[usize::from(pen & 15)];
+            let mut row = [color(line.pens[0]); WIDTH];
+            // Skies and borders are done with that.
+            if line.pens != [(line.pens[0] & 15) * 0x11; WIDTH / 2] {
+                for (pixels, pens) in row.as_chunks_mut::<2>().0.iter_mut().zip(line.pens) {
+                    *pixels = [color(pens >> 4), color(pens)];
+                }
             }
             // What is a line for the game may be a column for the player.
             match self.rotation {

@@ -8,7 +8,6 @@ use nostyra_core_kit::state_fields;
 
 use crate::boot;
 use crate::cartridge::{Address, Rom};
-use crate::cpu::PAGED;
 use crate::eeprom::Eeprom;
 use crate::idle_loop::IdleLoop;
 use crate::sound::Sound;
@@ -43,8 +42,8 @@ pub struct Bus {
     pub ram: Box<Ram>,
     rom: [u8; boot::ROM_SIZE],
     pub map: u8,
-    /// `PAGED` if reading a program byte after byte saves a tick each, or else 0.
-    pub paged: usize,
+    /// Whether reading a program byte after byte saves a tick each.
+    pub paged: bool,
 
     pub timers: Timers,
     pub sound: Sound,
@@ -98,7 +97,7 @@ impl Bus {
             ram: no_ram(),
             rom: boot::rom(),
             map: 0,
-            paged: PAGED,
+            paged: true,
             timers: Timers::default(),
             sound: Sound::default(),
             video: Video::new(),
@@ -209,6 +208,20 @@ impl Bus {
 
     #[inline(never)]
     fn write_high(&mut self, address: u16, value: u8, clock: i64) -> i64 {
+        // Colors are what is written most often, for more of them than the hardware has.
+        if matches!(address, 0xFDA0..=0xFDBF) && self.map & MIKEY_OFF == 0 {
+            let end = clock + crate::cpu::CYCLE;
+            if clock < self.thief.next && end < self.next_event {
+                self.idle.dirty = true;
+                self.video.set_color(address, value);
+                return end;
+            }
+        }
+        self.write_slowly(address, value, clock)
+    }
+
+    #[inline(never)]
+    fn write_slowly(&mut self, address: u16, value: u8, clock: i64) -> i64 {
         match address {
             0xFC00..=0xFCFF if self.map & SUZY_OFF == 0 => {
                 self.write_suzy(address as u8, value, clock)
@@ -220,7 +233,10 @@ impl Bus {
                 self.idle.dirty = true;
                 self.map = value;
                 self.update_page_mode();
-                clock + crate::cpu::CYCLE
+                let clock = clock + crate::cpu::CYCLE;
+                // `Cpu::run` has to begin anew.
+                self.deadline = clock;
+                clock
             }
             _ => {
                 self.write_ram(address, value);
@@ -230,11 +246,7 @@ impl Bus {
     }
 
     pub fn update_page_mode(&mut self) {
-        self.paged = if self.map & NO_PAGE_MODE == 0 {
-            PAGED
-        } else {
-            0
-        };
+        self.paged = self.map & NO_PAGE_MODE == 0;
     }
 
     #[inline(always)]
