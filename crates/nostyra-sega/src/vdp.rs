@@ -11,6 +11,8 @@ mod lines;
 mod pixels;
 mod ports;
 mod sprites;
+#[cfg(test)]
+mod tests;
 mod timing;
 
 use nostyra_core_kit::{state_fields, StateCodec, StateItem};

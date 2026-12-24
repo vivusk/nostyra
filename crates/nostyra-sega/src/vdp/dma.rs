@@ -87,17 +87,13 @@ impl Vdp {
 
     pub(super) fn fill(&mut self, value: u16, now: i32) {
         let length = self.dma_length();
-        // The word that starts it is written like any other.
-        let start = self.address;
+        // The word that starts it is written like any other; the filling goes on behind it.
         self.store(value);
         if self.code & 0xF == 1 {
-            let step = u32::from(self.registers[15]);
-            let mut address = start;
             for _ in 0..length {
-                self.write_vram_byte(address ^ 1, (value >> 8) as u8);
-                address = (address + step) & 0xFFFF;
+                self.write_vram_byte(self.address ^ 1, (value >> 8) as u8);
+                self.address = (self.address + u32::from(self.registers[15])) & 0x1_FFFF;
             }
-            self.address = address;
         } else {
             for _ in 0..length {
                 self.store(value);
