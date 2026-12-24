@@ -4332,6 +4332,8 @@ dependencies = [
 name = "nostyra-psx"
 version = "0.7.1"
 dependencies = [
+ "content-file-source",
+ "disc-image",
  "nostyra-core-kit",
 ]
 

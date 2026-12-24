@@ -16,7 +16,7 @@ pub const SECTOR_DATA_BYTES: usize = 2048;
 /// Raw CD sector size.
 pub const RAW_SECTOR_BYTES: u64 = 2352;
 /// Sync pattern opening every raw data sector.
-const SYNC: [u8; 12] = [
+pub(crate) const SYNC: [u8; 12] = [
     0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0,
 ];
 

@@ -17,11 +17,16 @@ fn parses_redump_multi_track_sheet() {
             number: 1,
             mode: TrackMode::Mode2Raw,
             area: TrackArea::Single,
-            index01: Some(0)
+            index01: Some(0),
+            index00: None,
+            pregap: 0
         }]
     );
     assert_eq!(sheet.files[1].tracks[0].mode, TrackMode::Audio);
     assert_eq!(sheet.files[1].tracks[0].index01, Some(150));
+    assert_eq!(sheet.files[1].tracks[0].index00, Some(0));
+    let pregap = CueSheet::parse("FILE a BINARY\nTRACK 02 AUDIO\nPREGAP 00:02:00\n");
+    assert_eq!(pregap.files[0].tracks[0].pregap, 150);
 }
 
 #[test]
