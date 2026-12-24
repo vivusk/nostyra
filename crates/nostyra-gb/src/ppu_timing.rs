@@ -1,0 +1,418 @@
+//! Where the beam is, and what follows from it: LY, STAT, interrupts, locked memory.
+//!
+//! A line takes 456 clocks: looking for sprites (mode 2), drawing (mode 3), and a pause
+//! (mode 0) that is shorter the longer drawing took. None of it is stepped through; the
+//! position follows from the time.
+
+use nostyra_core_kit::state_fields;
+
+use crate::ppu::{Ppu, SPRITES_ON, WINDOW_ON};
+
+pub const LINE: u64 = 456;
+pub const LINES: u8 = 154;
+pub const FRAME: u64 = LINE * LINES as u64;
+const VBLANK_LINE: u8 = 144;
+pub const NEVER: u64 = u64::MAX;
+
+/// Clocks into the line at which the search for sprites, then drawing begin.
+const SEARCH: u64 = 4;
+pub const DRAW: u64 = 84;
+/// Drawing takes at least this long.
+const SHORTEST_DRAW: u64 = 172;
+/// LY already shows 0 during most of the last line.
+const EARLY_ZERO: u64 = 4;
+
+pub const VBLANK_IRQ: u8 = 1;
+pub const STAT_IRQ: u8 = 2;
+
+const ON_HBLANK: u8 = 0x08;
+const ON_VBLANK: u8 = 0x10;
+const ON_SEARCH: u8 = 0x20;
+const ON_LINE: u8 = 0x40;
+
+pub struct Beam {
+    pub line: u8,
+    /// Time the line began. The chip has to be on.
+    pub start: u64,
+    /// The first line after switching on does not look for sprites.
+    pub first: bool,
+    /// End of drawing on this line, once settings that still change can no longer move it.
+    pub fixed_end: u16,
+    /// The sources of the STAT interrupt together form one signal; an interrupt comes when
+    /// it rises. This is its level at the time `seen`.
+    pub level: bool,
+    pub seen: u64,
+    pub next_vblank: u64,
+    /// Interrupts that came up and were not collected yet.
+    pub raised: u8,
+    /// Not part of the state: time of the next possible change of the signal, and whether
+    /// anyone waits for it.
+    pub next_change: u64,
+    pub watched: bool,
+}
+
+state_fields!(Beam: line, start, first, fixed_end, level, seen, next_vblank, raised);
+
+impl Default for Beam {
+    fn default() -> Self {
+        Self {
+            line: 0,
+            start: 0,
+            first: false,
+            fixed_end: 0,
+            level: false,
+            seen: 0,
+            next_vblank: NEVER,
+            raised: 0,
+            next_change: NEVER,
+            watched: false,
+        }
+    }
+}
+
+impl Ppu {
+    /// Moves the beam to `clock` and returns how far into the line that is.
+    #[inline]
+    pub fn advance(&mut self, clock: u64) -> u64 {
+        let mut dot = clock.wrapping_sub(self.beam.start);
+        while dot >= LINE && dot < 1 << 40 {
+            self.next_beam_line();
+            dot -= LINE;
+        }
+        dot
+    }
+
+    fn next_beam_line(&mut self) {
+        self.beam.start += LINE;
+        self.beam.first = false;
+        self.beam.fixed_end = 0;
+        if self.beam.line + 1 == LINES {
+            self.complete_lines(VBLANK_LINE);
+            self.restart_picture();
+            self.warming_up = false;
+            self.beam.line = 0;
+        } else {
+            self.beam.line += 1;
+        }
+    }
+
+    pub fn restart_picture(&mut self) {
+        (self.next_line, self.next_x) = (0, 0);
+        self.window_line = 0;
+        (self.window_seen, self.window_reached) = (false, false);
+    }
+
+    pub fn switch_on(&mut self, clock: u64) {
+        self.beam.line = 0;
+        self.beam.start = clock - SEARCH;
+        self.beam.first = true;
+        self.beam.fixed_end = 0;
+        self.beam.seen = clock;
+        self.beam.next_vblank = self.beam.start + u64::from(VBLANK_LINE) * LINE;
+        self.refresh_level(clock);
+    }
+
+    pub fn switch_off(&mut self, clock: u64) {
+        self.beam.line = 0;
+        self.beam.first = false;
+        self.beam.next_vblank = NEVER;
+        self.beam.seen = clock;
+        self.beam.level = false;
+    }
+
+    /// End of drawing on a line, in clocks from its start.
+    pub fn draw_end(&mut self, line: u8) -> u64 {
+        if line == self.beam.line && self.beam.fixed_end != 0 {
+            return u64::from(self.beam.fixed_end);
+        }
+        let mut length = SHORTEST_DRAW + u64::from(self.scx & 7);
+        if self.lcdc & WINDOW_ON != 0 && self.wx <= 166 {
+            let reached = self.window_reached || (self.next_line..=line).contains(&self.wy);
+            length += if reached { 6 } else { 0 };
+        }
+        if self.lcdc & SPRITES_ON != 0 {
+            length += self.sprite_delay(line);
+        }
+        DRAW + length
+    }
+
+    /// Before a register changes: what the rest of the line depends on was read already.
+    fn fix_draw_end(&mut self, dot: u64) {
+        if dot >= DRAW && self.beam.fixed_end == 0 && self.beam.line < VBLANK_LINE {
+            self.beam.fixed_end = self.draw_end(self.beam.line) as u16;
+        }
+    }
+
+    fn mode(&mut self, dot: u64) -> u8 {
+        if self.beam.line >= VBLANK_LINE {
+            return if self.beam.line == VBLANK_LINE && dot < SEARCH {
+                0
+            } else {
+                1
+            };
+        }
+        match dot {
+            0..SEARCH => 0,
+            SEARCH..DRAW if self.beam.first => 0,
+            SEARCH..DRAW => 2,
+            _ if dot < self.draw_end(self.beam.line) => 3,
+            _ => 0,
+        }
+    }
+
+    pub fn read_ly(&mut self, clock: u64) -> u8 {
+        if !self.is_on() {
+            return 0;
+        }
+        let dot = self.advance(clock);
+        if self.beam.line == LINES - 1 && dot >= EARLY_ZERO {
+            0
+        } else {
+            self.beam.line
+        }
+    }
+
+    pub fn read_stat(&mut self, clock: u64) -> u8 {
+        if !self.is_on() {
+            return 0x80 | self.stat | u8::from(self.lyc == 0) << 2;
+        }
+        let dot = self.advance(clock);
+        let equal = line_to_compare(self.beam.line, dot) == Some(self.lyc);
+        0x80 | self.stat | u8::from(equal) << 2 | self.mode(dot)
+    }
+
+    /// When LY or STAT will next read differently.
+    pub fn next_status_change(&mut self, clock: u64) -> u64 {
+        if !self.is_on() {
+            return NEVER;
+        }
+        let dot = self.advance(clock);
+        let end = if self.beam.line < VBLANK_LINE {
+            self.draw_end(self.beam.line)
+        } else {
+            LINE
+        };
+        let next = [SEARCH, 8, 12, DRAW, end, LINE]
+            .into_iter()
+            .find(|&at| at > dot)
+            .unwrap_or(LINE);
+        self.beam.start + next
+    }
+
+    #[inline]
+    pub fn is_video_memory_free(&mut self, clock: u64) -> bool {
+        if !self.is_on() {
+            return true;
+        }
+        let dot = self.advance(clock);
+        self.mode(dot) != 3
+    }
+
+    pub fn is_oam_free(&mut self, clock: u64) -> bool {
+        if !self.is_on() {
+            return true;
+        }
+        let dot = self.advance(clock);
+        self.beam.line >= VBLANK_LINE || dot >= self.draw_end(self.beam.line)
+    }
+
+    /// Time the next pause between lines begins, for copies that wait for it.
+    pub fn next_hblank(&mut self, clock: u64) -> u64 {
+        if !self.is_on() {
+            return NEVER;
+        }
+        let dot = self.advance(clock);
+        let line = self.beam.line;
+        if line < VBLANK_LINE {
+            let end = self.draw_end(line);
+            if dot < end {
+                return self.beam.start + end;
+            }
+        }
+        let (skip, next) = if line + 1 < VBLANK_LINE {
+            (1, line + 1)
+        } else {
+            (LINES - line, 0)
+        };
+        self.beam.start + u64::from(skip) * LINE + self.draw_end(next)
+    }
+
+    /// The same, but not the pause that `clock` may be in.
+    pub fn hblank_after(&mut self, clock: u64) -> u64 {
+        if self.is_on() && self.is_hblank(clock) {
+            let next_line = self.beam.start + LINE;
+            // Only looks ahead: the beam itself must not leave the present.
+            if self.beam.line + 1 < VBLANK_LINE {
+                return next_line + self.draw_end(self.beam.line + 1);
+            }
+            let first = u64::from(LINES - self.beam.line) * LINE;
+            return self.beam.start + first + self.draw_end(0);
+        }
+        self.next_hblank(clock)
+    }
+
+    pub fn is_hblank(&mut self, clock: u64) -> bool {
+        let dot = self.advance(clock);
+        self.beam.line < VBLANK_LINE && dot >= self.draw_end(self.beam.line)
+    }
+
+    /// Level of the interrupt signal at a point of a line.
+    fn level_at(&mut self, line: u8, dot: u64) -> bool {
+        let visible = line < VBLANK_LINE;
+        (self.stat & ON_LINE != 0 && line_to_compare(line, dot) == Some(self.lyc))
+            || (self.stat & ON_VBLANK != 0 && !visible && (line > VBLANK_LINE || dot >= SEARCH))
+            || (self.stat & ON_SEARCH != 0 && line <= VBLANK_LINE && dot < DRAW && {
+                // Nothing is searched on the first line; line 144 begins as if it were.
+                let first = self.beam.first && line == self.beam.line;
+                (visible && !first && (line > 0 || dot >= SEARCH)) || (!visible && dot < SEARCH)
+            })
+            || (self.stat & ON_HBLANK != 0 && visible && dot >= self.draw_end(line))
+    }
+
+    /// The next point after (`line`, `dot`) at which the signal may change, counted from the
+    /// start of `line`.
+    fn next_change_after(&mut self, line: u8, dot: u64) -> u64 {
+        if self.stat & !ON_LINE == 0 {
+            // Only one line matters: skip ahead to it.
+            let end = line_after(self.lyc);
+            if self.lyc >= LINES {
+                return NEVER;
+            }
+            let distance = |to: u8| u64::from((to + LINES - line) % LINES) * LINE;
+            let near = distance(self.lyc);
+            if near > 0 && distance(end) > 0 && self.lyc != 0 {
+                return near;
+            }
+        }
+        for at in [SEARCH, 8, 12, DRAW] {
+            if at > dot {
+                return at;
+            }
+        }
+        if line < VBLANK_LINE {
+            let end = self.draw_end(line);
+            if end > dot {
+                return end;
+            }
+        }
+        LINE
+    }
+
+    /// Follows the interrupt signal up to `clock`.
+    pub fn settle(&mut self, clock: u64) {
+        if !self.is_on() {
+            return;
+        }
+        if clock >= self.beam.next_change || !self.beam.watched {
+            self.follow_level(clock);
+        }
+        let dot = self.advance(clock);
+        self.fix_draw_end(dot);
+        self.beam.seen = clock;
+    }
+
+    fn follow_level(&mut self, clock: u64) {
+        if self.stat == 0 {
+            self.beam.level = false;
+            return;
+        }
+        // The beam may be ahead of what was followed so far.
+        let (mut line, mut start) = (self.beam.line, self.beam.start);
+        while start > self.beam.seen {
+            line = if line == 0 { LINES - 1 } else { line - 1 };
+            start -= LINE;
+        }
+        while self.beam.seen >= start + LINE {
+            line = line_after(line);
+            start += LINE;
+        }
+        let mut dot = self.beam.seen - start;
+        loop {
+            let next = self.next_change_after(line, dot);
+            if next == NEVER || start + next > clock {
+                return;
+            }
+            dot = next;
+            while dot >= LINE {
+                line = line_after(line);
+                start += LINE;
+                dot -= LINE;
+            }
+            let level = self.level_at(line, dot);
+            if level && !self.beam.level {
+                self.beam.raised |= STAT_IRQ;
+            }
+            self.beam.level = level;
+        }
+    }
+
+    /// The signal after a register changed at `clock`.
+    pub fn refresh_level(&mut self, clock: u64) {
+        if !self.is_on() {
+            return;
+        }
+        let dot = self.advance(clock);
+        let level = self.level_at(self.beam.line, dot);
+        if level && !self.beam.level {
+            self.beam.raised |= STAT_IRQ;
+        }
+        self.beam.level = level;
+    }
+
+    /// Works out when the signal can change next, if anyone cares.
+    pub fn schedule(&mut self, clock: u64) {
+        self.beam.next_change = NEVER;
+        if !self.is_on() {
+            return;
+        }
+        self.refresh_level(clock);
+        self.beam.seen = clock;
+        if self.beam.watched && self.stat != 0 {
+            let dot = self.advance(clock);
+            let next = self.next_change_after(self.beam.line, dot);
+            if next != NEVER {
+                self.beam.next_change = self.beam.start + next;
+            }
+        }
+    }
+
+    pub fn next_event(&self) -> u64 {
+        self.beam.next_vblank.min(self.beam.next_change)
+    }
+
+    /// Runs what is due at `clock`. True if the picture is complete.
+    pub fn run_events(&mut self, clock: u64) -> bool {
+        if clock >= self.beam.next_change {
+            self.settle(clock);
+            self.schedule(clock);
+        }
+        if clock < self.beam.next_vblank {
+            return false;
+        }
+        self.beam.next_vblank += FRAME;
+        self.beam.raised |= VBLANK_IRQ;
+        self.advance(clock);
+        self.complete_lines(VBLANK_LINE);
+        true
+    }
+}
+
+fn line_after(line: u8) -> u8 {
+    if line + 1 >= LINES {
+        0
+    } else {
+        line + 1
+    }
+}
+
+/// The line number LYC is compared with. Around a change of LY there is none.
+fn line_to_compare(line: u8, dot: u64) -> Option<u8> {
+    match (line, dot) {
+        (0, _) => Some(0),
+        (_, 0..SEARCH) => None,
+        (153, 4..8) => Some(153),
+        (153, 8..12) => None,
+        (153, _) => Some(0),
+        _ => Some(line),
+    }
+}

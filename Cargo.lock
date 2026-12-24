@@ -4238,6 +4238,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nostyra-gb"
+version = "0.7.1"
+dependencies = [
+ "flate2",
+ "nostyra-core-kit",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "nostyra-launcher"
 version = "0.7.1"
 dependencies = [

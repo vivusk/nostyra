@@ -1,0 +1,32 @@
+//! Nostyra's own Game Boy and Game Boy Color core: a fast emulator behind the libretro API.
+//!
+//! `Console` is the machine and is plain safe Rust; `libretro_core` connects it to the C
+//! boundary in `nostyra-core-kit`.
+#![deny(unsafe_code)]
+
+mod bus;
+mod camera;
+pub mod cartridge;
+mod clock;
+pub mod console;
+mod copy_units;
+mod cpu_opcodes;
+mod cpu_registers;
+#[cfg(test)]
+mod hardware_tests;
+mod huc3;
+mod idle_loop;
+mod io;
+mod libretro_core;
+mod mapper;
+mod ppu;
+mod ppu_line;
+mod ppu_reuse;
+mod ppu_sprites;
+mod ppu_timing;
+mod save_state;
+mod serial;
+mod sound;
+mod start_up;
+mod tilt_sensor;
+mod timer;
