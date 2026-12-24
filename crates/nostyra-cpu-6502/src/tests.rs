@@ -11,6 +11,8 @@ struct Machine<const DECIMAL: bool> {
     branched: Vec<i32>,
     /// The clock at which an NMI takes over a vector.
     nmi_at: i32,
+    /// A write to this address stops the processor until clock 100.
+    waits_at: Option<u16>,
 }
 
 impl<const D: bool> Bus for Machine<D> {
@@ -33,7 +35,11 @@ impl<const D: bool> Bus for Machine<D> {
     fn write(&mut self, address: u16, value: u8, clock: i32) -> i32 {
         self.log.push(('w', address, clock));
         self.memory[usize::from(address)] = value;
-        clock
+        if self.waits_at == Some(address) {
+            100
+        } else {
+            clock
+        }
     }
 
     fn jumped_back(&mut self, cpu: Cpu, clock: i32) -> i32 {
@@ -74,6 +80,7 @@ fn machine<const D: bool>(code: &[u8]) -> (Machine<D>, Cpu) {
         irq_disabled: Vec::new(),
         branched: Vec::new(),
         nmi_at: i32::MAX,
+        waits_at: None,
     };
     let cpu = Cpu {
         pc: 0x0200,
@@ -297,6 +304,33 @@ fn an_nmi_takes_over_a_break() {
     assert_eq!(cpu.pc, 0x0400);
     // The status still says that it was a BRK.
     assert_eq!(bus.memory[0x01FB] & 0x10, 0x10);
+}
+
+/// Games for the Atari 2600 point the stack at a register that makes the processor wait.
+#[test]
+fn pushes_can_stop_the_processor() {
+    let run = |opcode: u8, waits_at: u16| {
+        let (mut bus, mut cpu) = machine::<false>(&[opcode, 0, 3]);
+        bus.waits_at = Some(waits_at);
+        let clock = cpu.run(&mut bus, 0);
+        (clock, bus.log)
+    };
+    // PHA and PHP end with the push.
+    assert_eq!(run(0x48, 0x01FD).0, 100);
+    assert_eq!(run(0x08, 0x01FD).0, 100);
+    assert_eq!(run(0x48, 0x01FC).0, 3);
+    // JSR reads once more afterwards, but writes the second byte without waiting.
+    for waits_at in [0x01FD, 0x01FC] {
+        let (clock, log) = run(0x20, waits_at);
+        assert_eq!(clock, 101);
+        assert_eq!(log, [('w', 0x01FD, 4), ('w', 0x01FC, 5)]);
+    }
+    // BRK reads the handler's address.
+    for waits_at in [0x01FD, 0x01FC, 0x01FB] {
+        let (clock, log) = run(0x00, waits_at);
+        assert_eq!(clock, 102);
+        assert_eq!(log[3..], [('r', 0xFFFE, 101), ('r', 0xFFFF, 102)]);
+    }
 }
 
 #[test]

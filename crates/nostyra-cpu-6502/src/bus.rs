@@ -7,9 +7,10 @@ use crate::Cpu;
 /// Clocks count processor cycles from any origin the machine likes; one passed to an access
 /// is the end of the cycle in which the access happens.
 ///
-/// Left out because no machine can notice them: the extra reads of the opcode stream, of
+/// Left out because hardly any machine notices them: the extra reads of the opcode stream, of
 /// the zero page and of the stack, and the first of the two writes of a read-modify-write
-/// instruction in the zero page.
+/// instruction in the zero page. Only the Atari 2600 has registers there and in the stack's
+/// page: a strobe with such an instruction counts once, with the second write.
 pub trait Bus {
     /// Whether ADC and SBC obey the decimal flag. The NES's 2A03 ignores it.
     const DECIMAL: bool;

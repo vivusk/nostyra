@@ -45,6 +45,8 @@ members = [
     "crates/nostyra-gba",
     # Our own Mega Drive, Master System, Game Gear and SG-1000 core.
     "crates/nostyra-sega",
+    # Our own Atari 2600 and 7800 libretro core.
+    "crates/nostyra-atari",
 ]
 
 [workspace.package]
@@ -213,6 +215,9 @@ opt-level = 3
 codegen-units = 1
 
 [profile.release.package.nostyra-nes]
+codegen-units = 1
+
+[profile.release.package.nostyra-atari]
 codegen-units = 1
 
 [profile.release.package.nostyra-gb]

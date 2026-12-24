@@ -121,11 +121,12 @@ nostyra/
 │   ├── nostyra-core-kit/      # shared by our own cores: libretro boundary, save states, benchmark; see §3.9
 │   ├── nostyra-snes/          # our own SNES core as a libretro cdylib (experimental, not in the registry); see §3.9
 │   ├── nostyra-nes/           # our own NES core as a libretro cdylib (experimental, not in the registry); see §3.10
-│   ├── nostyra-cpu-6502/      # 6502 for our own cores (NES, later Atari); see §3.10
+│   ├── nostyra-cpu-6502/      # 6502 for our own cores (NES, Atari); see §3.10
 │   ├── nostyra-gb/            # our own Game Boy / Color core as a libretro cdylib (experimental, not in the registry); see §3.11
 │   ├── nostyra-gb-sound/      # sound chip shared by nostyra-gb and nostyra-gba
 │   ├── nostyra-gba/           # our own Game Boy Advance core as a libretro cdylib (experimental, not in the registry); see §3.12
 │   ├── nostyra-sega/          # our own Sega 8/16-bit core as a libretro cdylib (experimental, not in the registry); see §3.13
+│   ├── nostyra-atari/         # our own Atari 2600 and 7800 core as a libretro cdylib (experimental, not in the registry); see §3.14
 │   ├── video-renderer/        # wgpu frame upload, scaling, shaders             [M0/M3]
 │   ├── hw-render-gl/          # OpenGL backend of the hw-render API: hidden SDL3 GL context, FBO, readback [M10]
 │   ├── audio-output/          # SDL3 audio stream, resampler, DRC               [M0]
@@ -444,6 +445,30 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - Compared with real games: 25 of them, 13 for the Mega Drive, 6 Master System, 3 Game Gear and 3 SG-1000, a few thousand frames each with random input. Only with self-written programs: multiplayer adapters, six-button pads in play, YM2413 in a Japanese game, serial chips other than Sega's, bank switching of Korean cartridges.
 - Missing: light guns and mouse, PAL detection for 8-bit games other than those by Codemasters, address errors of the 68000, the exact data of fills into palette or scroll memory (the chip takes them from its write queue), cartridges with controller ports whose header has no product number (Micro Machines 96 and Military, Super Skidmarks), Game Gear cartridges with a 93C46 serial chip (World Series Baseball, Majors Pro Baseball: they cannot save), and several Korean boards for the Master System (4-in-1, Janggun, Nemesis).
 - Builds for `wasm32-unknown-unknown` unchanged (about 1.2 MB); not run in a browser yet.
+
+### 3.14 Own Atari core (`crates/nostyra-atari`)
+- Rules for own cores and the shared `nostyra-core-kit`: as in §3.9; the processor is §3.10's `nostyra-cpu-6502` with the decimal mode on. Written from hardware documentation; Stella and ProSystem are compared only from the outside.
+- One core, two consoles (`Console` in `libretro_core.rs`). `.a26` is the 2600 and `.a78` the 7800. For any other name (`.bin`) the content decides: an A78 header, or the signature at the end that the 7800 asks of its cartridges (`cart7800/header.rs`).
+- Shared by both: RIOT's timer (`riot.rs`), TIA's sound channels (`tia/audio.rs`), `idle_loop.rs`. A 7800 in 2600 mode is simply the 2600.
+- 2600 (`console2600.rs`, `src/tia`):
+  - TIA is brought up to date when the processor writes to it, reads a collision, or a line ends. A line is five sets of 160 bits, one per object; collisions and colours come from those, eight pixels at a time (`line_bits.rs`, `draw.rs`). A line that is the same as in the last frame is not drawn again.
+  - A frame ends with the program's VSYNC, so it has as many lines as the program makes. On loading, the game is played without a picture until it has shown 60, or for 400 frames: their usual number of lines decides between NTSC and PAL and sets the frame rate. Frames that ended without a VSYNC do not count, and a number that no television could show is replaced by the standard one. A file name with `(PAL)`, `(Europe)` and the like also means PAL; folders are not looked at.
+  - `cart2600/detect.rs` works out the kind of cartridge from size and code, `schemes.rs` does the switching. Only instructions that a cartridge needs count, and only as far as there are more than chance would give a file of that size (`evidence.rs`). What is not certain is tried out, the most likely kind first, and has to show a steady picture. A cartridge that passes none of this is refused.
+  - Where the rules come from: Kevin Horton's [mapper document](http://blog.kevtris.org/blogfiles/Atari%202600%20Mappers.txt) (F8, F6, F4, FE, E0, 3F, FA, E7, F0, CV, UA, 3E, 0840, SB, EF, DPC), the [bank switching pages](http://www.taswegian.com/WoodgrainWizard/tiki-index.php?page=Bank-Switching) of the Woodgrain Wizard (WD, DF, BF, the other addresses of UA, the marks `TJ3E`, `EFSC` and `BFBF`) and [US patent 4,644,495](https://patents.google.com/patent/US4644495A/en) (DPC). Cartridges with an ARM processor are recognised by the condition field of ARM instructions. Take no rule from another emulator's code.
+  - Found by comparing with Stella from the outside, not in any document: which accesses step DPC's random number. The patent says all of them, Horton only reads of the number. To add a kind, also add it to `CARTS` in `fuzz_tests.rs` and a column to `state_tests.rs`.
+- 7800 (`console7800.rs`, `bus7800.rs`, `src/maria`):
+  - Time is in MARIA's clocks, a quarter of the processor's cycle. The processor runs up to the point in a line where MARIA stops it; `maria/dma.rs` fetches the whole line at once and returns how long that takes. Accesses to TIA and RIOT take half a cycle longer.
+  - MARIA takes no zone after the picture's last line. Lists end there, and in Asteroids the next bytes would ask for an interrupt.
+  - Two pixels of 320B are transparent only if both are off, as the 7800 Software Guide says; in 160B and 320C the two colour bits alone decide, where ProSystem lets the palette's bits hide what is below.
+  - `cart7800/mod.rs` keeps a copy of the 64 KiB address space, because that is what RetroAchievements reads; switched banks are copied into it at the end of a frame.
+  - Cartridges: up to 52 KiB without banks, SuperGame with ROM or RAM at $4000, Activision, Absolute; POKEY at $4000, $440, $450 or $800. Headers disagree about which bit means Activision and which Absolute, so the size decides. Headers that ask for SOUPER, bank sets or RAM only MARIA reads are refused.
+  - No BIOS: the console starts as the BIOS leaves it.
+  - The time for fetching is that of the DMA table in the [7800 Software Guide](https://7800.8bitdev.org/index.php/7800_Software_Guide): 16 clocks for a line (24 for the last one of a zone), 8 or 10 for a header, 3 for a byte, rounded up to the processor's cycle, and 8 more once in a frame. Not included: the guide's cheaper fetches from DMA holes, and the up to 3 clocks that lining up with the processor can take.
+- ProSystem takes no time for MARIA's fetching: a loop that counts gets through 2,507 turns in a frame there whatever the objects are. So Commando, with much on the screen, runs slower here than in ProSystem. That is no error. Without that time this core goes through Commando like ProSystem does.
+- `fuzz_tests.rs` runs random programs on every kind of cartridge of both consoles: with and without drawing and sound, with and without skipping loops, with states loaded on the way, and with damaged states. `random_program_tests.rs` does the same with random instructions, which end up in places that the first kind never reaches. `ATARI_FUZZ_SEEDS` sets the number of programs for each cartridge; run some dozens before a release, with overflow checks: `CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=true ATARI_FUZZ_SEEDS=60 cargo test --release -p nostyra-atari --target-dir target/checked -- fuzz random`.
+- Controls as with Stella and ProSystem (`system-catalog/src/atari_system_specs.rs`). The kit has no analog input, so the D-pad turns the 2600's paddles. Paddles count as plugged in while the game has asked for them within the last second and for no joystick button. Opposite directions cancel each other.
+- Save states: as in §3.9, each console (and the PAL 7800) with a tag of its own, and one fixture per console in `test-assets/states/nostyra_atari` (`cargo test -p nostyra-atari write_states -- --ignored`).
+- Web: builds for `wasm32-unknown-unknown` (567 KB, 126 KB with gzip). Not run in a browser yet.
 
 ## 4. Launcher ↔ Runner IPC (M1)
 Contract in `crates/ipc-protocol`; launcher side in `crates/runner-session` (Tauri-free).
