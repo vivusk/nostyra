@@ -60,6 +60,10 @@ impl SavedState for Console {
             serial,
             gpio
         );
+        if codec.is_loading() {
+            // Clocks are compared and subtracted: keep far away from both ends.
+            self.time.clock = self.time.clock.clamp(crate::console::POWER_ON, 1 << 60);
+        }
         self.backup.sync(codec, battery_ram, self.time.clock);
         self.sound.sync(codec, self.time.clock);
         if codec.is_loading() {
@@ -77,8 +81,6 @@ impl Console {
             _ => SYSTEM,
         };
         self.cpu.c &= 1;
-        // Clocks are compared and subtracted: keep far away from both ends.
-        self.time.clock = self.time.clock.clamp(crate::console::POWER_ON, 1 << 60);
         let clock = self.time.clock;
         self.time.ready = self.time.ready.clamp(clock - 0x1000, clock + 0x1000);
         for timer in &mut self.timers.all {
