@@ -19,7 +19,8 @@ fn run_frame_slowly(console: &mut Console, buttons: u8) {
     console.bus.frame_done = false;
     console.bus.reschedule();
     while !console.bus.frame_done {
-        console.bus.single_step = !console.bus.halted;
+        let asleep = console.bus.halted || console.stopped || console.hung;
+        console.bus.single_step = !asleep;
         console.bus.reschedule();
         console.step();
     }

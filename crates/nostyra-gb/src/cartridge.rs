@@ -59,7 +59,12 @@ impl Cartridge {
         // MMM01 starts up in the last 32 KiB, so that is where its header lies.
         let last = rom.len() - 2 * ROM_BANK;
         let is_mmm01 = |at: usize| has_logo(&rom, at) && matches!(rom[at + 0x147], 0x0B..=0x0D);
-        let header = if is_mmm01(last) { last } else { 0 };
+        let (at_end, at_start) = (is_mmm01(last), is_mmm01(0));
+        if at_start && !at_end {
+            // Read from the cartridge without that in mind, the last 32 KiB came first.
+            rom.rotate_left(2 * ROM_BANK);
+        }
+        let header = if at_start || at_end { last } else { 0 };
         let kind = rom[header + 0x147];
         let chip = match kind {
             0x00 | 0x08 | 0x09 => Chip::None,
@@ -157,5 +162,15 @@ mod tests {
         rom[last + 0x104..last + 0x108].copy_from_slice(&LOGO_START);
         rom[last + 0x147] = 0x0D;
         assert_eq!(Cartridge::parse(&rom).unwrap().chip, Chip::Mmm01);
+    }
+
+    #[test]
+    fn a_menu_at_the_start_of_the_file_goes_to_the_end() {
+        let mut rom = header(0x0D, 2, 0x8_0000);
+        rom[0x104..0x108].copy_from_slice(&LOGO_START);
+        rom[0x8000] = 7;
+        let cartridge = Cartridge::parse(&rom).unwrap();
+        assert_eq!((cartridge.chip, cartridge.ram_size), (Chip::Mmm01, 0x2000));
+        assert_eq!((cartridge.rom[0], cartridge.rom[0x7_8147]), (7, 0x0D));
     }
 }
