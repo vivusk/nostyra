@@ -110,6 +110,9 @@ pub struct Ppu {
     /// What the lines in `pixels` show, if it is only background.
     pub(crate) drawn: [Option<Drawn>; HEIGHT],
     pub(crate) cache: LineCache,
+    /// Draw every line dot by dot.
+    #[cfg(test)]
+    pub(crate) only_dots: bool,
 }
 
 impl Ppu {
@@ -165,6 +168,8 @@ impl Ppu {
             render: true,
             pixels: vec![0; WIDTH * HEIGHT].into_boxed_slice(),
             drawn: [None; HEIGHT],
+            #[cfg(test)]
+            only_dots: false,
         }
     }
 
@@ -210,7 +215,9 @@ impl Ppu {
 
     pub fn install(&mut self, banks: &Banks) {
         self.before_change();
-        let offset = |page: u32| page * PAGE as u32;
+        // Only registers from a damaged state select anything beyond the memory.
+        let last = (self.memory.len() / PAGE) as u32 - 1;
+        let offset = |page: u32| page.min(last) * PAGE as u32;
         self.chr = banks.chr.map(offset);
         self.sprite_chr = banks.sprite_chr.map(offset);
         self.nametables = banks.nametables.map(offset);

@@ -15,6 +15,8 @@ pub mod console;
 mod controllers;
 mod cpu_bus;
 mod expansion_audio;
+#[cfg(test)]
+mod fuzz_tests;
 mod idle_loop;
 mod libretro_core;
 mod memory_map;
@@ -28,4 +30,6 @@ mod ppu_registers;
 mod ppu_sprites;
 mod ppu_tile_source;
 mod save_state;
+#[cfg(test)]
+mod state_tests;
 mod synth;

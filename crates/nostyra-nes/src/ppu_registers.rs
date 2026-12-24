@@ -3,6 +3,7 @@
 //! the picture into pieces for games that wait for a flag.
 
 use crate::ppu::*;
+use crate::ppu_sprites::Fetched;
 
 /// When something about the flags changes.
 enum Hit {
@@ -104,7 +105,8 @@ impl Ppu {
         let bottom = (top + height).min(HEIGHT as i32);
         let line = (self.line_start - self.pre_render) / LINE - 1;
         // The next line to be drawn from its start, and where it starts.
-        let (first, v) = match self.pos - self.line_start {
+        let dot = self.pos - self.line_start;
+        let (first, v) = match dot {
             _ if !self.source.simple() => return Hit::Unknown,
             _ if self.pos <= self.pre_render + 280 => (0, self.t),
             0 | 337.. => match self.line_v {
@@ -119,8 +121,16 @@ impl Ppu {
         };
         let from = first.max(top);
         let mut v = (first..from).fold(v, |v, _| step_y(v));
+        // From dot 257 on the PPU has chosen the sprites of the next line, and fetches them.
+        let chosen = self.pos > self.pre_render + 280 && !(1..=257).contains(&dot);
         for line in from..bottom {
-            if let Some(column) = self.hit_column(line as usize, v) {
+            let sprite = match self.sprites.slots[0] {
+                _ if !chosen || line != first => self.sprite_zero(line as usize),
+                _ if !self.sprites.zero => Fetched::default(),
+                fetched if self.sprites.fetched > 0 => fetched,
+                _ => self.sprite_zero(line as usize),
+            };
+            if let Some(column) = self.hit_column(sprite, v) {
                 let start = self.pre_render + (line + 1) * LINE;
                 return Hit::At(start + i32::from(column) + 1);
             }

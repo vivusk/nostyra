@@ -5,7 +5,6 @@ use nostyra_core_kit::state_fields;
 /// PPU dots per line; the counter thinks in thirds of a CPU cycle.
 const LINE: i32 = 341;
 
-#[derive(Default)]
 pub struct VrcIrq {
     pub latch: u8,
     counter: u8,
@@ -17,6 +16,20 @@ pub struct VrcIrq {
 }
 
 state_fields!(VrcIrq: latch, counter, prescaler, on, on_after_acknowledge, every_cycle, irq);
+
+impl Default for VrcIrq {
+    fn default() -> Self {
+        Self {
+            latch: 0,
+            counter: 0,
+            prescaler: LINE,
+            on: false,
+            on_after_acknowledge: false,
+            every_cycle: false,
+            irq: false,
+        }
+    }
+}
 
 impl VrcIrq {
     pub fn control(&mut self, value: u8) {

@@ -19,6 +19,8 @@ impl Ppu {
         let end = end - self.line_start;
         if dot < PICTURE_END {
             let whole = dot == 0 && end >= PICTURE_END;
+            #[cfg(test)]
+            let whole = whole && !self.only_dots;
             match self.line_v {
                 Some(v) if whole => {
                     self.whole_line(line, v);
@@ -83,7 +85,7 @@ impl Ppu {
             return;
         }
         if self.sprites.zero && !self.sprite_hit {
-            if let Some(x) = self.hit_column(line, v) {
+            if let Some(x) = self.hit_column(self.sprites.slots[0], v) {
                 self.sprite_hit = true;
                 self.next_hit = Some(self.hit_dot(x));
             }

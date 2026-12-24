@@ -239,6 +239,23 @@ impl Ppu {
         }
     }
 
+    #[inline(always)]
+    fn fetched(&self, sprite: [u8; 4], pattern: u16) -> Fetched {
+        let (low, high) = self.sprite_planes(pattern, sprite[2]);
+        Fetched {
+            x: sprite[3],
+            attributes: sprite[2],
+            low,
+            high,
+        }
+    }
+
+    /// Sprite 0 as it would be fetched now for `line`, which is one of its lines.
+    pub(crate) fn sprite_zero(&self, line: usize) -> Fetched {
+        let sprite = self.sprite(0);
+        self.fetched(sprite, self.sprite_pattern(sprite, line))
+    }
+
     /// Fetches sprites for `line` up to slot `until`.
     #[inline(always)]
     pub(crate) fn fetch_sprites(&mut self, line: usize, until: usize) {
@@ -248,13 +265,7 @@ impl Ppu {
             // Sprites that moved since they were found.
             let sprite = self.sprite(number.unwrap_or(63));
             let pattern = self.sprite_pattern(sprite, line);
-            let (low, high) = self.sprite_planes(pattern, sprite[2]);
-            self.sprites.slots[slot] = Fetched {
-                x: sprite[3],
-                attributes: sprite[2],
-                low,
-                high,
-            };
+            self.sprites.slots[slot] = self.fetched(sprite, pattern);
             self.sprites.fetched += 1;
             self.watch_fetch(pattern);
         }
@@ -305,15 +316,13 @@ impl Ppu {
         (both << (x % 8) >> 8) as u8
     }
 
-    /// The column where sprite 0, if it is on `line`, meets the background.
-    pub(crate) fn hit_column(&self, line: usize, v: u16) -> Option<u8> {
+    /// The column where sprite 0 meets the background on the line that starts at `v`.
+    pub(crate) fn hit_column(&self, sprite: Fetched, v: u16) -> Option<u8> {
         if self.mask & RENDERING != RENDERING {
             return None;
         }
-        let sprite = self.sprite(0);
-        let (low, high) = self.sprite_planes(self.sprite_pattern(sprite, line), sprite[2]);
-        let mut shape = low | high;
-        let x = sprite[3];
+        let mut shape = sprite.low | sprite.high;
+        let x = sprite.x;
         if self.mask & (BACKGROUND_LEFT | SPRITES_LEFT) != BACKGROUND_LEFT | SPRITES_LEFT {
             // Nothing hits in the first eight columns.
             shape &= 0xFFu8

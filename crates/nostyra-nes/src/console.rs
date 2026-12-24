@@ -411,7 +411,11 @@ impl Bus {
         }
         let cycles = self.clocks.finish_frame(dots);
         self.clock -= cycles;
-        self.board_clock -= cycles;
+        self.board_clock = if self.timer == Timer::Cycles {
+            self.board_clock - cycles
+        } else {
+            self.clock
+        };
         if self.nmi_at != NEVER {
             self.nmi_at -= cycles;
         }

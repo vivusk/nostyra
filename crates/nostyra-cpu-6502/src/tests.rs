@@ -7,6 +7,10 @@ struct Machine<const DECIMAL: bool> {
     log: Vec<(char, u16, i32)>,
     went_back: Vec<u16>,
     irq_enabled: Vec<(i32, bool)>,
+    irq_disabled: Vec<i32>,
+    branched: Vec<i32>,
+    /// The clock at which an NMI takes over a vector.
+    nmi_at: i32,
 }
 
 impl<const D: bool> Bus for Machine<D> {
@@ -40,6 +44,22 @@ impl<const D: bool> Bus for Machine<D> {
     fn irq_enabled(&mut self, clock: i32, after_next: bool) {
         self.irq_enabled.push((clock, after_next));
     }
+
+    fn irq_disabled(&mut self, clock: i32) {
+        self.irq_disabled.push(clock);
+    }
+
+    fn branched(&mut self, clock: i32) {
+        self.branched.push(clock);
+    }
+
+    fn vector(&mut self, vector: u16, clock: i32) -> u16 {
+        if clock > self.nmi_at {
+            0xFFFA
+        } else {
+            vector
+        }
+    }
 }
 
 fn machine<const D: bool>(code: &[u8]) -> (Machine<D>, Cpu) {
@@ -51,6 +71,9 @@ fn machine<const D: bool>(code: &[u8]) -> (Machine<D>, Cpu) {
         log: Vec::new(),
         went_back: Vec::new(),
         irq_enabled: Vec::new(),
+        irq_disabled: Vec::new(),
+        branched: Vec::new(),
+        nmi_at: i32::MAX,
     };
     let cpu = Cpu {
         pc: 0x0200,
@@ -243,6 +266,37 @@ fn allowing_irqs_is_reported_once() {
     cpu.run(&mut bus, 0);
     assert_eq!(bus.irq_enabled, [(2, true)]);
     assert!(cpu.irq_off);
+}
+
+#[test]
+fn forbidding_irqs_is_reported_once() {
+    let (mut bus, mut cpu) = machine::<false>(&[0x78, 0x78]);
+    bus.deadline = 4;
+    cpu.run(&mut bus, 0);
+    assert_eq!(bus.irq_disabled, [2]);
+    assert!(bus.irq_enabled.is_empty());
+}
+
+#[test]
+fn only_short_taken_branches_are_reported() {
+    // Not taken, taken, then taken into the next page.
+    let (mut bus, mut cpu) = machine::<false>(&[0xF0, 0x00, 0xD0, 0x00, 0xD0, 0x80]);
+    cpu.zero = 1;
+    bus.deadline = 9;
+    assert_eq!(cpu.run(&mut bus, 0), 9);
+    assert_eq!(cpu.pc, 0x0186);
+    assert_eq!(bus.branched, [5]);
+}
+
+#[test]
+fn an_nmi_takes_over_a_break() {
+    let (mut bus, mut cpu) = machine::<false>(&[0x00]);
+    bus.memory[0xFFFA..].copy_from_slice(&[0x00, 0x04, 0, 0, 0x00, 0x05]);
+    bus.nmi_at = 3;
+    cpu.run(&mut bus, 0);
+    assert_eq!(cpu.pc, 0x0400);
+    // The status still says that it was a BRK.
+    assert_eq!(bus.memory[0x01FB] & 0x10, 0x10);
 }
 
 #[test]

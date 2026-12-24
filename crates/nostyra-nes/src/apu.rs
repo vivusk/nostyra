@@ -429,6 +429,8 @@ impl Apu {
             .step
             .min(if self.frame.five_steps { 4 } else { 5 });
         self.frame.start = self.frame.start.clamp(self.clock - LONGEST, self.clock + 8);
+        // A step that should be over already would never come.
+        self.frame.start += (self.clock - self.frame.next(self.pal)).max(0);
         self.restart_sound();
     }
 }
