@@ -120,7 +120,7 @@ impl Vdp {
             } else if sprite == 0 {
                 below & all(0x3F)
             } else {
-                merge(sprite, below) & all(0x3F)
+                cover(sprite, below) & all(0x3F)
             };
             *under = pixels.to_le_bytes();
         }
@@ -180,22 +180,36 @@ const LIGHT: usize = 0x80;
 
 /// Eight pixels with shadows and highlights. What is not raised lies in the shadow; two
 /// colours of the last sprite palette change the brightness instead of covering.
+#[inline]
 fn shade(below: u64, sprites: u64) -> u64 {
-    let (below, sprites) = (below.to_le_bytes(), sprites.to_le_bytes());
-    let pixels: [u8; 8] = std::array::from_fn(|i| {
-        let (under, sprite) = (below[i], sprites[i]);
-        let number = under & 0x3F;
-        let raised = under & RAISED != 0;
-        let shadow = if raised { 0 } else { SHADOW as u8 };
-        let covers = sprite & 0xF != 0 && (sprite & FRONT != 0 || under & FRONT == 0);
-        match sprite & 0x3F {
-            _ if !covers => number | shadow,
-            0x3E if raised => number | LIGHT as u8,
-            0x3E => number,
-            0x3F => number | SHADOW as u8,
-            color if color & 0xF == 0xE || sprite & FRONT != 0 => color,
-            color => color | shadow,
-        }
-    });
-    u64::from_le_bytes(pixels)
+    let number = below & all(0x3F);
+    let raised = with_bit::<7>(below);
+    let shadow = !raised & all(SHADOW as u8);
+    if sprites == 0 {
+        return number | shadow;
+    }
+    let front = with_bit::<6>(sprites);
+    let covers = opaque(sprites) & (front | !with_bit::<6>(below));
+    let color = sprites & all(0x3F);
+    let brighter = equal(color, 0x3E);
+    let darker = equal(color, 0x3F);
+    // The last colour but one of each palette is never in the shadow.
+    let bright = front | equal(color & all(0xF), 0xE);
+    let sprite = color | shadow & !bright;
+    let lit = number | raised & all(LIGHT as u8);
+    let dark = number | all(SHADOW as u8);
+    let covered = select(brighter, lit, select(darker, dark, sprite));
+    select(covers, covered, number | shadow)
+}
+
+/// 0xFF where a pixel has this value. Bit 7 must not be set in either.
+#[inline]
+fn equal(pixels: u64, value: u8) -> u64 {
+    let different = (pixels ^ all(value)) + all(0x7F);
+    !with_bit::<7>(different)
+}
+
+#[inline]
+fn select(mask: u64, yes: u64, no: u64) -> u64 {
+    yes & mask | no & !mask
 }

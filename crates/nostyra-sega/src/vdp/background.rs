@@ -78,7 +78,6 @@ impl Vdp {
             return 0;
         }
         let mut pages = 0;
-        let mut row: Row = [0; WIDTH + 2 * MARGIN];
         let width = self.width();
         let plane_b = Plane {
             table: u32::from(self.registers[4] & 7) << 13,
@@ -98,23 +97,19 @@ impl Vdp {
                 usize::MAX
             },
         };
-        self.draw_plane(line, &plane_b, &mut row, &mut pages);
-        if window.is_empty() {
-            self.draw_plane(line, &plane_a, &mut row, &mut pages);
-        } else if window.len() == width {
-            self.draw_window(line, window, &mut row, &mut pages);
-        } else {
-            let mut both: Row = [0; WIDTH + 2 * MARGIN];
-            self.draw_plane(line, &plane_a, &mut both, &mut pages);
-            both[MARGIN + window.start..MARGIN + window.end].fill(0);
-            self.draw_window(line, window, &mut both, &mut pages);
-            let over = both.as_chunks().0.iter();
-            for (under, over) in row.as_chunks_mut().0.iter_mut().zip(over) {
-                let merged = merge(u64::from_le_bytes(*over), u64::from_le_bytes(*under));
-                *under = merged.to_le_bytes();
-            }
+        let mut below: Row = [0; WIDTH + 2 * MARGIN];
+        let mut above: Row = [0; WIDTH + 2 * MARGIN];
+        self.draw_plane(line, &plane_b, &mut below, &mut pages);
+        if window.len() < width {
+            self.draw_plane(line, &plane_a, &mut above, &mut pages);
         }
-        out[..width].copy_from_slice(&row[MARGIN..MARGIN + width]);
+        self.draw_window(line, window, &mut above, &mut pages);
+        let above = above[MARGIN..].as_chunks().0.iter();
+        let below = below[MARGIN..].as_chunks().0.iter();
+        let both = out[..width].as_chunks_mut().0.iter_mut();
+        for ((out, above), below) in both.zip(above).zip(below) {
+            *out = merge(u64::from_le_bytes(*above), u64::from_le_bytes(*below)).to_le_bytes();
+        }
         pages
     }
 
@@ -134,41 +129,48 @@ impl Vdp {
         }
     }
 
-    /// Draws one tile's row over what is there.
-    #[inline]
-    fn draw_tile(&self, name: u16, line: u32, at: usize, row: &mut Row, pages: &mut u64) {
-        let (number, rows) = if self.double_lines() {
-            (u32::from(name & 0x3FF) << 6, 15)
-        } else {
-            (u32::from(name & 0x7FF) << 5, 7)
-        };
-        let line = if name & 0x1000 != 0 { !line } else { line } & rows;
-        let address = number | line << 2;
-        *pages |= 1 << (address >> 10 & 63);
-        let pattern = self.vram[address as usize >> 2 & 0x3FFF];
-        let raised = (name >> 15) as u8 * RAISED;
-        let under = load(row, at);
-        if pattern == 0 {
-            if raised != 0 {
-                save(row, at, under | all(raised));
-            }
-            return;
-        }
-        let pixels = spread(pattern, name & 0x800 != 0);
-        let look = ((name >> 13 & 3) as u8 * 0x10) | ((name >> 15) as u8 * FRONT);
-        let pixels = (pixels | all(look)) & opaque(pixels) | all(raised);
-        save(row, at, merge(pixels, under));
+    /// One tile's row of eight pixels. `line` counts within the plane.
+    #[inline(always)]
+    fn tile<const DOUBLE: bool>(&self, name: u16, line: u32, pages: &mut u64) -> u64 {
+        let rows = if DOUBLE { 15 } else { 7 };
+        let flip = if name & 0x1000 != 0 { rows } else { 0 };
+        let cell =
+            u32::from(name & (0x7FF >> u8::from(DOUBLE))) * (rows + 1) + (line & rows ^ flip);
+        *pages |= 1 << (cell >> 8 & 63);
+        let pixels = spread(self.vram[cell as usize & 0x3FFF], name & 0x800 != 0);
+        // Palette and, in both upper bits, priority.
+        let priority = (name >> 15) * u16::from(FRONT | RAISED);
+        let look = (name >> 13 & 3) << 4 | priority;
+        pixels | all(look as u8)
     }
 
     fn draw_plane(&self, line: usize, plane: &Plane, row: &mut Row, pages: &mut u64) {
+        match (self.double_lines(), self.registers[11] & 4 != 0) {
+            (false, false) => self.draw_columns::<false, false>(line, plane, row, pages),
+            (false, true) => self.draw_columns::<false, true>(line, plane, row, pages),
+            (true, false) => self.draw_columns::<true, false>(line, plane, row, pages),
+            (true, true) => self.draw_columns::<true, true>(line, plane, row, pages),
+        }
+    }
+
+    /// `COLUMNS`: each column has its own vertical scrolling.
+    fn draw_columns<const DOUBLE: bool, const COLUMNS: bool>(
+        &self,
+        line: usize,
+        plane: &Plane,
+        row: &mut Row,
+        pages: &mut u64,
+    ) {
         let size = self.registers[16];
+        // In columns of two tiles.
         let (width_mask, pitch) = match size & 3 {
-            1 => (63, 64),
-            3 => (127, 128),
-            _ => (31, 32),
+            1 => (31, 32),
+            3 => (63, 64),
+            _ => (15, 16),
         };
         // The bits of the height go into the row's number as they are. A plane has no more
-        // than 8 KiB, so wide ones do not have all of them. Width 2 is not a real one: only the first row shows.
+        // than 8 KiB, so wide ones do not have all of them. Width 2 is not a real one: only
+        // the first row shows.
         let height_mask = (u32::from(size) << 1 & 0x60 | 0x1F)
             & match size & 3 {
                 0 => 0x7F,
@@ -176,36 +178,32 @@ impl Vdp {
                 2 => 0,
                 _ => 0x1F,
             };
-        let shift = u32::from(self.double_lines());
+        let shift = u32::from(DOUBLE);
         let line = (line as u32) << shift | u32::from(self.odd_field) & shift;
-        let columns = self.registers[11] & 4 != 0;
         let fine = usize::from(plane.scroll_x & 15);
-        let count = self.width() / 16;
-        // Tile at the left edge of the column that may be cut off.
-        let first = (!u32::from(plane.scroll_x >> 4)).wrapping_mul(2);
-        for column in 0..=count {
-            if column == 0 && fine == 0 {
-                continue;
-            }
-            let shown = column + usize::from(column == plane.wrong_column && fine != 0);
-            let scroll = match (columns, shown) {
-                (false, _) => self.vsram[plane.number],
-                // The cut off column has no entry of its own.
-                (true, 0) if self.h40() => self.vsram[38] & self.vsram[39],
-                (true, 0) => 0,
-                (true, column) => self.vsram[(column - 1) * 2 + plane.number],
-            };
+        let first = !u32::from(plane.scroll_x >> 4);
+        let table_row = |scroll: u16| {
             let y = line + u32::from(scroll);
-            let tile_line = y >> shift >> 3 & height_mask;
-            let table = plane.table + tile_line * pitch * 2;
-            for half in 0..2 {
-                let tile = (first.wrapping_add(shown as u32 * 2) + half) & width_mask;
-                let address = table + tile * 2;
-                *pages |= 1 << (address >> 10 & 63);
-                let name = self.vram_word(address);
-                let at = column * 16 + fine + half as usize * 8;
-                self.draw_tile(name, y, at, row, pages);
+            let row = y >> shift >> 3 & height_mask;
+            (y, (plane.table >> 2) + row * pitch)
+        };
+        let (mut y, mut table) = table_row(self.vsram[plane.number]);
+        for column in usize::from(fine == 0)..=self.width() / 16 {
+            let shown = column + usize::from(column == plane.wrong_column && fine != 0);
+            if COLUMNS {
+                (y, table) = table_row(match shown {
+                    // The cut off column has no entry of its own.
+                    0 if self.h40() => self.vsram[38] & self.vsram[39],
+                    0 => 0,
+                    column => self.vsram[((column - 1) * 2 + plane.number) & 63],
+                });
             }
+            let cell = table + (first.wrapping_add(shown as u32) & width_mask);
+            *pages |= 1 << (cell >> 8 & 63);
+            let names = self.vram[cell as usize & 0x3FFF];
+            let at = column * 16 + fine;
+            save(row, at, self.tile::<DOUBLE>((names >> 16) as u16, y, pages));
+            save(row, at + 8, self.tile::<DOUBLE>(names as u16, y, pages));
         }
     }
 
@@ -227,7 +225,13 @@ impl Vdp {
         for at in range.step_by(8) {
             let address = table + at as u32 / 4;
             *pages |= 1 << (address >> 10 & 63);
-            self.draw_tile(self.vram_word(address), line, MARGIN + at, row, pages);
+            let name = self.vram_word(address);
+            let pixels = if shift != 0 {
+                self.tile::<true>(name, line, pages)
+            } else {
+                self.tile::<false>(name, line, pages)
+            };
+            save(row, MARGIN + at, pixels);
         }
     }
 }

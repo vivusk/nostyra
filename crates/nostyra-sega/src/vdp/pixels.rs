@@ -38,18 +38,26 @@ pub(super) fn spread(row: u32, flipped: bool) -> u64 {
     pixels = (pixels | pixels << 16) & 0x0000_FFFF_0000_FFFF;
     pixels = (pixels | pixels << 8) & 0x00FF_00FF_00FF_00FF;
     pixels = (pixels | pixels << 4) & all(0x0F);
-    if flipped {
-        pixels
-    } else {
-        pixels.swap_bytes()
-    }
+    // No branch: nothing tells beforehand which tiles are flipped.
+    let keep = u64::from(flipped).wrapping_neg();
+    pixels & keep | pixels.swap_bytes() & !keep
 }
 
-/// `over` on `under`, both with priorities.
+/// A plane on another one, both with [`FRONT`] and [`RAISED`] in all pixels of a tile with
+/// priority. What is transparent in both becomes 0, but may stay raised.
 #[inline]
 pub(super) fn merge(over: u64, under: u64) -> u64 {
-    let shown = opaque(over) & (with_bit::<6>(over) | !with_bit::<6>(under));
-    (over & shown | under & !shown) & all(0x7F) | (over | under) & all(RAISED)
+    let filled = opaque(under);
+    let shown = opaque(over) & (with_bit::<6>(over) | !(with_bit::<6>(under) & filled));
+    let pixels = over & shown | under & filled & !shown;
+    pixels & all(0x7F) | (over | under) & all(RAISED)
+}
+
+/// Sprites on the background; both are 0 where they are transparent.
+#[inline]
+pub(super) fn cover(sprites: u64, under: u64) -> u64 {
+    let shown = opaque(sprites) & (with_bit::<6>(sprites) | !with_bit::<6>(under));
+    sprites & shown | under & !shown
 }
 
 #[inline]
