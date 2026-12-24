@@ -55,6 +55,8 @@ const ALWAYS: u32 = 14 << 28;
 /// R8 to R12 the addresses of memories, R13 a stack in RAM.
 struct Writer<'a> {
     random: &'a mut Random,
+    /// Of the video registers, only the strength of the colour effects changes.
+    is_calm: bool,
     code: Vec<u32>,
 }
 
@@ -95,12 +97,39 @@ impl Writer<'_> {
         }
     }
 
+    /// Two Thumb opcodes that often stand together.
+    fn thumb_pair(&mut self) -> u32 {
+        let (a, b, c) = (self.low(), self.low(), self.low());
+        if self.random.below(2) == 0 {
+            // LSL A,B,#n; LSR or ASR C,A,#n.
+            let first = self.random.below(32) << 6 | b << 3 | a;
+            let second = (1 + self.random.below(2)) << 11 | self.random.below(32) << 6 | a << 3 | c;
+            first | second << 16
+        } else {
+            // SUB, ADD or CMP A,#n; a branch over the next one.
+            let first = (5 + self.random.below(3)) << 11 | a << 8 | self.random.below(256);
+            first | (0xD000 | self.random.below(14) << 8) << 16
+        }
+    }
+
+    fn routine_opcodes(&mut self) -> u32 {
+        if self.random.below(2) == 0 {
+            self.thumb_pair()
+        } else {
+            self.random.below(0x4400) | self.random.below(0x4400) << 16
+        }
+    }
+
     fn thumb(&mut self) {
         // ADD R0,PC,#1; BX R0.
         self.code
             .extend([ALWAYS | 0x028F_0001, ALWAYS | 0x012F_FF10]);
         for _ in 0..4 + self.random.below(12) {
-            let pair = self.thumb_opcode() | self.thumb_opcode() << 16;
+            let pair = if self.random.below(2) == 0 {
+                self.thumb_pair()
+            } else {
+                self.thumb_opcode() | self.thumb_opcode() << 16
+            };
             self.code.push(pair);
         }
         // Room for branches to land in, then BX PC; NOP.
@@ -123,8 +152,12 @@ impl Writer<'_> {
         };
         self.code
             .push(condition << 28 | kind << 21 | flags << 20 | rn << 16 | rd << 12 | operand);
-        if self.random.below(3) == 0 {
-            // A branch over the next one or two.
+        if self.random.below(2) == 0 {
+            // SUBS, ADDS or CMP with a number, and a branch over the next one or two.
+            let kind = [0x25, 0x29, 0x35][self.random.below(3) as usize];
+            let number = self.random.below(0x1000);
+            self.code
+                .push(ALWAYS | kind << 20 | rn << 16 | rd << 12 | number);
             let over = self.random.below(2);
             self.code
                 .push(self.random.below(14) << 28 | 0x0A00_0000 | over);
@@ -145,6 +178,7 @@ impl Writer<'_> {
                     .push(ALWAYS | 0x0588_0000 | kind | rd << 12 | place);
             }
             // STRH to video memory: [R9 to R11,#n].
+            6 | 7 if self.is_calm => self.thumb(),
             6 | 7 => {
                 let base = 9 + self.random.below(3);
                 let (rd, place) = (self.low(), self.random.below(0x80) * 2);
@@ -158,7 +192,12 @@ impl Writer<'_> {
                     0, 8, 10, 12, 14, 16, 18, 20, 22, 32, 34, 40, 44, 64, 68, 72, 74,
                 ];
                 let more = [76, 80, 82, 84];
-                let which = self.random.below(21) as usize;
+                let which = if self.is_calm {
+                    19 + self.random.below(2)
+                } else {
+                    self.random.below(21)
+                };
+                let which = which as usize;
                 let place = places.iter().chain(&more).nth(which).copied().unwrap_or(0);
                 let rd = self.low();
                 if place == 0 {
@@ -208,7 +247,7 @@ impl Writer<'_> {
     /// Writes one or two opcodes of the routine in RAM, then calls it.
     fn changed_routine(&mut self) {
         let place = ROUTINE + 2 * self.random.below(ROUTINE_LENGTH - 1);
-        let opcodes = self.random.below(0x4400) | self.random.below(0x4400) << 16;
+        let opcodes = self.routine_opcodes();
         self.set(6, place);
         self.set(7, opcodes);
         if place & 2 == 0 && self.random.below(2) == 0 {
@@ -226,7 +265,7 @@ impl Writer<'_> {
 /// Runs such a program with something to see in video memory.
 pub fn noisy_console(mark: &[u8], seed: u32) -> Console {
     let mut random = Random(seed * 77 + 5);
-    let mut console = console(mark, &random_program(&mut random));
+    let mut console = console(mark, &random_program(&mut random, seed % 4 == 0));
     for byte in &mut console.memory[VRAM..ROM] {
         // Half of it empty, so that something shows behind the front.
         *byte = random.next() as u8 * random.below(2) as u8;
@@ -236,7 +275,7 @@ pub fn noisy_console(mark: &[u8], seed: u32) -> Console {
 }
 
 /// A program that does random things for ever, with interrupts at every HBlank and VBlank.
-fn random_program(random: &mut Random) -> Vec<u32> {
+fn random_program(random: &mut Random, is_calm: bool) -> Vec<u32> {
     // At the front: the interrupt handler. LDRH R1,[R0,#0x202] by way of R0 = 0x4000200;
     // acknowledge; count in RAM; the count becomes a scroll offset; BX LR.
     let handler = [
@@ -248,11 +287,17 @@ fn random_program(random: &mut Random) -> Vec<u32> {
         ALWAYS | 0x0592_1000, // LDR R1,[R2]
         ALWAYS | 0x0281_1001, // ADD R1,R1,#1
         ALWAYS | 0x0582_1000, // STR R1,[R2]
-        ALWAYS | 0x01C0_11B0, // STRH R1,[R0,#0x10]
+        // STRH R1,[R0,#0x10], or without scrolling NOP.
+        if is_calm {
+            0xE1A0_0000
+        } else {
+            ALWAYS | 0x01C0_11B0
+        },
         ALWAYS | 0x012F_FF1E, // BX LR
     ];
     let mut writer = Writer {
         random,
+        is_calm,
         code: vec![ALWAYS | 0x0A00_0000 | (handler.len() as u32 - 1)],
     };
     writer.code.extend(handler);
@@ -262,7 +307,7 @@ fn random_program(random: &mut Random) -> Vec<u32> {
     writer.code.push(ALWAYS | 0x0580_1000);
     for place in 0..ROUTINE_LENGTH / 2 {
         writer.set(0, ROUTINE + 4 * place);
-        let opcodes = writer.random.below(0x4400) | writer.random.below(0x4400) << 16;
+        let opcodes = writer.routine_opcodes();
         writer.set(1, opcodes);
         writer.code.push(ALWAYS | 0x0580_1000);
     }
@@ -277,9 +322,11 @@ fn random_program(random: &mut Random) -> Vec<u32> {
         0
     };
     let control = writer.control();
+    let effects = writer.random.below(0x4000);
     for (address, value) in [
         (0x0400_0000, control),
         (0x0400_0004, 0x18),
+        (0x0400_0050, effects),
         // All sound channels, and a timer that drives the samples.
         (0x0400_0084, 0x80),
         (0x0400_0080, 0xFF77),
