@@ -28,6 +28,7 @@ pub enum Request {
 }
 
 impl Vdp {
+    /// The low ten bits.
     pub fn read_status(&mut self, now: i32) -> u16 {
         self.catch_up(now);
         self.half_command = false;
@@ -39,8 +40,7 @@ impl Vdp {
         if self.odd_field && self.registers[12] & 2 != 0 {
             status |= ODD_FIELD;
         }
-        // The rest is what was on the bus before.
-        status | 0x3400
+        status
     }
 
     /// Until when reading the status gives the same; it must have just been read.

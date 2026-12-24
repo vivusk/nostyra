@@ -38,7 +38,7 @@ impl M68k {
         if divisor == 0 {
             self.spend(38);
             (self.n, self.z, self.v) = (0, 1, 0);
-            return self.exception(bus, 5, self.pc);
+            return self.exception(bus, 5, self.time.pc);
         }
         let (quotient, remainder) = if SIGNED {
             self.spend(signed_cycles(dividend as i32, divisor as i16));
@@ -71,7 +71,7 @@ impl M68k {
             // Finding a negative value takes a step more.
             self.spend(if value > limit { 28 } else { 30 });
             self.n = i32::from(value) as u32;
-            self.exception(bus, 6, self.pc);
+            self.exception(bus, 6, self.time.pc);
         }
     }
 }

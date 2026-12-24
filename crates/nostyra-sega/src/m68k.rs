@@ -30,8 +30,11 @@ use nostyra_core_kit::state_fields;
 /// Master clocks per cycle.
 pub const CYCLE: i32 = 7;
 
+/// What devices can see of the processor.
 #[derive(Clone, Copy, Default)]
 pub struct Time {
+    /// Behind what the instruction has read of itself so far.
+    pub pc: u32,
     pub clock: i32,
     /// The processor stops after the instruction that reaches this. Devices lower it when
     /// something has to happen earlier.
@@ -68,7 +71,6 @@ const SP: usize = 15;
 pub struct M68k {
     /// D0 to D7, then A0 to A7.
     pub r: [u32; 16],
-    pub pc: u32,
     /// The stack pointer of the mode the processor is not in.
     pub other_sp: u32,
     pub supervisor: bool,
@@ -86,8 +88,8 @@ pub struct M68k {
     idle: IdleLoop,
 }
 
-state_fields!(Time: clock, until);
-state_fields!(M68k: r, pc, other_sp, supervisor, trace, mask, n, z, v, c, x, stopped, time);
+state_fields!(Time: pc, clock, until);
+state_fields!(M68k: r, other_sp, supervisor, trace, mask, n, z, v, c, x, stopped, time);
 
 impl M68k {
     pub fn reset<BUS: M68kBus>(&mut self, bus: &mut BUS) {
@@ -96,7 +98,7 @@ impl M68k {
         self.mask = 7;
         self.stopped = false;
         self.r[SP] = self.read32(bus, 0);
-        self.pc = self.read32(bus, 4) & 0xFF_FFFF;
+        self.time.pc = self.read32(bus, 4) & 0xFF_FFFF;
         self.idle.forget();
     }
 
@@ -144,8 +146,8 @@ impl M68k {
 
     #[inline]
     fn fetch<BUS: M68kBus>(&mut self, bus: &mut BUS) -> u16 {
-        let value = bus.fetch(self.pc, &mut self.time);
-        self.pc = self.pc.wrapping_add(2);
+        let value = bus.fetch(self.time.pc, &mut self.time);
+        self.time.pc = self.time.pc.wrapping_add(2);
         value
     }
 
@@ -242,14 +244,14 @@ impl M68k {
         self.trace = false;
         self.push32(bus, return_to);
         self.push16(bus, sr);
-        self.pc = self.read32(bus, vector * 4) & 0xFF_FFFF;
+        self.time.pc = self.read32(bus, vector * 4) & 0xFF_FFFF;
         self.idle.forget();
     }
 
     fn interrupt<BUS: M68kBus>(&mut self, bus: &mut BUS, level: u8) {
         self.stopped = false;
         self.spend(44);
-        self.exception(bus, 24 + u32::from(level), self.pc);
+        self.exception(bus, 24 + u32::from(level), self.time.pc);
         self.mask = level;
         bus.interrupt_taken(level);
     }

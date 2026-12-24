@@ -28,10 +28,10 @@ impl IdleLoop {
 }
 
 impl M68k {
-    /// A jump from `from` to `self.pc`.
+    /// A jump from `from` to `self.time.pc`.
     #[inline]
     pub(super) fn jumped<BUS: M68kBus>(&mut self, bus: &mut BUS, from: u32) {
-        if from.wrapping_sub(self.pc) <= LONGEST {
+        if from.wrapping_sub(self.time.pc) <= LONGEST {
             self.pass_done(bus);
         }
     }
@@ -41,7 +41,7 @@ impl M68k {
             r: self.r,
             flags: [self.n, self.z, self.v, self.c, self.x],
         };
-        if self.idle.start == self.pc {
+        if self.idle.start == self.time.pc {
             if let Some(limit) = bus.stable_until() {
                 if self.idle.snapshot == snapshot {
                     let length = (self.time.clock - self.idle.clock).max(1);
@@ -53,7 +53,7 @@ impl M68k {
             }
         }
         self.idle = IdleLoop {
-            start: self.pc,
+            start: self.time.pc,
             snapshot,
             clock: self.time.clock,
         };

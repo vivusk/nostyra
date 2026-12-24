@@ -7,7 +7,7 @@ use super::{M68k, M68kBus, CYCLE};
 impl M68k {
     #[inline]
     fn branch_target<BUS: M68kBus, const WORD: bool>(&mut self, bus: &mut BUS, opcode: u16) -> u32 {
-        let base = self.pc;
+        let base = self.time.pc;
         let distance = if WORD {
             i32::from(self.fetch(bus) as i16)
         } else {
@@ -24,8 +24,8 @@ impl M68k {
         let target = self.branch_target::<BUS, WORD>(bus, opcode);
         if self.condition::<CC>() {
             self.spend(10);
-            let from = self.pc;
-            self.pc = target;
+            let from = self.time.pc;
+            self.time.pc = target;
             self.jumped(bus, from);
         } else {
             self.spend(if WORD { 12 } else { 8 });
@@ -35,8 +35,8 @@ impl M68k {
     pub(super) fn op_bsr<BUS: M68kBus, const WORD: bool>(&mut self, bus: &mut BUS, opcode: u16) {
         self.spend(18);
         let target = self.branch_target::<BUS, WORD>(bus, opcode);
-        self.push32(bus, self.pc);
-        self.pc = target;
+        self.push32(bus, self.time.pc);
+        self.time.pc = target;
     }
 
     pub(super) fn op_dbcc<BUS: M68kBus, const CC: u8>(&mut self, bus: &mut BUS, opcode: u16) {
@@ -46,7 +46,7 @@ impl M68k {
         }
         let register = &mut self.r[usize::from(opcode & 7)];
         let mut count = *register as u16;
-        if target.wrapping_add(4) == self.pc && count > 1 {
+        if target.wrapping_add(4) == self.time.pc && count > 1 {
             // The loop is this instruction alone: a delay. Do what fits at once.
             let time = self.time.until - self.time.clock;
             let passes = (time / (10 * CYCLE)).clamp(0, i32::from(count) - 1);
@@ -59,34 +59,34 @@ impl M68k {
             self.spend(14);
         } else {
             self.spend(10);
-            self.pc = target;
+            self.time.pc = target;
         }
     }
 
     pub(super) fn op_jmp<BUS: M68kBus, const M: u8>(&mut self, bus: &mut BUS, opcode: u16) {
         self.spend(const { jump_cycles(M) });
-        let from = self.pc;
-        self.pc = self.address::<BUS, Word, M>(bus, opcode) & 0xFF_FFFF;
+        let from = self.time.pc;
+        self.time.pc = self.address::<BUS, Word, M>(bus, opcode) & 0xFF_FFFF;
         self.jumped(bus, from);
     }
 
     pub(super) fn op_jsr<BUS: M68kBus, const M: u8>(&mut self, bus: &mut BUS, opcode: u16) {
         self.spend(const { 8 + jump_cycles(M) });
         let target = self.address::<BUS, Word, M>(bus, opcode);
-        self.push32(bus, self.pc);
-        self.pc = target & 0xFF_FFFF;
+        self.push32(bus, self.time.pc);
+        self.time.pc = target & 0xFF_FFFF;
     }
 
     pub(super) fn op_rts<BUS: M68kBus>(&mut self, bus: &mut BUS, _: u16) {
         self.spend(16);
-        self.pc = self.pop32(bus) & 0xFF_FFFF;
+        self.time.pc = self.pop32(bus) & 0xFF_FFFF;
     }
 
     pub(super) fn op_rtr<BUS: M68kBus>(&mut self, bus: &mut BUS, _: u16) {
         self.spend(20);
         let ccr = self.pop16(bus);
         self.set_ccr(ccr);
-        self.pc = self.pop32(bus) & 0xFF_FFFF;
+        self.time.pc = self.pop32(bus) & 0xFF_FFFF;
     }
 
     pub(super) fn op_rte<BUS: M68kBus>(&mut self, bus: &mut BUS, _: u16) {
@@ -95,19 +95,19 @@ impl M68k {
         }
         self.spend(20);
         let sr = self.pop16(bus);
-        self.pc = self.pop32(bus) & 0xFF_FFFF;
+        self.time.pc = self.pop32(bus) & 0xFF_FFFF;
         self.set_sr(sr);
     }
 
     pub(super) fn op_trap<BUS: M68kBus>(&mut self, bus: &mut BUS, opcode: u16) {
         self.spend(34);
-        self.exception(bus, 32 + u32::from(opcode & 0xF), self.pc);
+        self.exception(bus, 32 + u32::from(opcode & 0xF), self.time.pc);
     }
 
     pub(super) fn op_trapv<BUS: M68kBus>(&mut self, bus: &mut BUS, _: u16) {
         if self.v >> 31 != 0 {
             self.spend(34);
-            self.exception(bus, 7, self.pc);
+            self.exception(bus, 7, self.time.pc);
         } else {
             self.spend(4);
         }
@@ -154,7 +154,7 @@ impl M68k {
 
     pub(super) fn privilege_violation<BUS: M68kBus>(&mut self, bus: &mut BUS) {
         self.spend(34);
-        self.exception(bus, 8, self.pc.wrapping_sub(2));
+        self.exception(bus, 8, self.time.pc.wrapping_sub(2));
     }
 
     pub(super) fn op_illegal<BUS: M68kBus>(&mut self, bus: &mut BUS, opcode: u16) {
@@ -164,7 +164,7 @@ impl M68k {
             0xF => 11,
             _ => 4,
         };
-        self.exception(bus, vector, self.pc.wrapping_sub(2));
+        self.exception(bus, vector, self.time.pc.wrapping_sub(2));
     }
 }
 

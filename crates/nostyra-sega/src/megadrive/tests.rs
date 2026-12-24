@@ -130,3 +130,41 @@ fn a_team_player_sends_four_controllers_in_turn() {
     }
     assert_eq!(values[7..15], [0xE, 0xF, 0xD, 0xF, 0xF, 0xE, 0xF, 0x7]);
 }
+
+/// Runs a program for one frame; what it left in the first words of RAM.
+fn after_program(program: &[u16]) -> [u16; 4] {
+    let mut rom = vec![0; 0x2_0000];
+    rom[1] = 0xFF;
+    rom[6] = 2;
+    for (at, word) in program.iter().chain(&[0x60FE]).enumerate() {
+        rom[0x200 + at * 2..][..2].copy_from_slice(&word.to_be_bytes());
+    }
+    let mut console = MegaDrive::new(&rom, false).unwrap();
+    console.run_frame(&[0; MAX_PORTS], [Plugged::default(); 2], false, false);
+    std::array::from_fn(|at| {
+        let ram = &console.work_ram()[at * 2..];
+        u16::from_ne_bytes([ram[0], ram[1]])
+    })
+}
+
+#[test]
+fn reading_the_sound_side_without_its_bus_gives_the_next_word() {
+    // The sound processor runs and has the bus: `MOVE.W $A04000,D0`, `MOVE.W D0,$FF0000`.
+    let without = [
+        0x33FC, 0x0100, 0x00A1, 0x1200, 0x3039, 0x00A0, 0x4000, 0x33C0, 0x00FF, 0x0000,
+    ];
+    assert_eq!(after_program(&without)[0], 0x33C0);
+    let mut with = vec![0x33FC, 0x0100, 0x00A1, 0x1100];
+    with.extend(without);
+    assert_eq!(after_program(&with)[0], 0);
+}
+
+#[test]
+fn a_header_can_name_a_serial_chip() {
+    let mut rom = rom(0x10_0000);
+    rom[0x1B0..0x1B4].copy_from_slice(b"RA\xE8\x40");
+    let memory = Memory16::new(&rom);
+    // The chip's data line rests high; there is no ROM to be seen.
+    assert_eq!(memory.read8(0x20_0001), None);
+    assert_eq!(memory.read_cartridge8(0x20_0001) & 1, 1);
+}

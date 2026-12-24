@@ -4,7 +4,7 @@ use super::clock::RefreshClock;
 use super::memory::Memory16;
 use super::pads::{Players, Port};
 use super::sound::Sound;
-use crate::m68k::{M68kBus, Time};
+use crate::m68k::{M68kBus, Time, CYCLE};
 use crate::vdp::{Request, Vdp};
 
 /// Everything around the processor.
@@ -66,46 +66,60 @@ impl Bus {
         }
     }
 
-    fn read_device8(&mut self, address: u32, now: i32) -> u8 {
+    /// Where no device answers, the bus still holds the word that the processor fetched
+    /// last, which is the one behind the instruction.
+    fn left_over(&self, pc: u32) -> u16 {
+        self.memory.read16(pc & 0xFF_FFFE).unwrap_or(0xFFFF)
+    }
+
+    fn read_device8(&mut self, address: u32, now: i32, pc: u32) -> u8 {
+        let left_over = |bus: &Self| bus.left_over(pc).to_be_bytes()[address as usize & 1];
         match address >> 16 & 0xFF {
             0..0x80 if self.memory.is_j_cart(address) => {
                 let pads = self.players.j_cart(self.memory.j_cart_line());
                 self.memory.read_cartridge8(address) | pads[address as usize & 1]
             }
-            0..0x80 => self.memory.read_cartridge8(address),
+            0..0x40 => self.memory.read_cartridge8(address),
             0xA0 => {
                 self.changed = true;
-                self.sound.read_from_68k(address as u16, &self.memory, now)
+                (self.sound.read_from_68k(address as u16, now)).unwrap_or_else(|| left_over(self))
             }
             0xA1 => match address & 0xFF00 {
-                0x0000 => self.read_io(address, now),
+                0x0000 if address & 0xE0 == 0 => self.read_io(address, now),
                 0x1100 if address & 1 == 0 => {
                     self.changed = true;
-                    u8::from(!self.sound.bus_is_free(now))
+                    left_over(self) & 0xFE | u8::from(!self.sound.bus_is_free(now))
                 }
-                _ => 0xFF,
+                _ => left_over(self),
             },
             0xC0..0xE0 => {
-                let word = self.read_vdp(address, now);
+                let word = self.read_vdp(address, now, pc);
                 word.to_be_bytes()[address as usize & 1]
             }
-            _ => 0xFF,
+            _ => left_over(self),
         }
     }
 
-    fn read_device16(&mut self, address: u32, now: i32) -> u16 {
+    fn read_device16(&mut self, address: u32, now: i32, pc: u32) -> u16 {
         match address >> 16 & 0xFF {
-            0xC0..0xE0 => self.read_vdp(address, now),
-            0xA0 => u16::from(self.read_device8(address, now)) * 0x101,
-            0xA1 if address & 0xFF00 == 0 => u16::from(self.read_io(address, now)) * 0x101,
+            0xC0..0xE0 => self.read_vdp(address, now, pc),
+            0xA0 => {
+                self.changed = true;
+                (self.sound.read_from_68k(address as u16, now))
+                    .map_or_else(|| self.left_over(pc), |byte| u16::from(byte) * 0x101)
+            }
+            0xA1 if address & 0xFFE0 == 0 => u16::from(self.read_io(address, now)) * 0x101,
             _ => {
-                let high = self.read_device8(address & !1, now);
-                u16::from_be_bytes([high, self.read_device8(address | 1, now)])
+                let high = self.read_device8(address & !1, now, pc);
+                u16::from_be_bytes([high, self.read_device8(address | 1, now, pc)])
             }
         }
     }
 
-    fn read_vdp(&mut self, address: u32, now: i32) -> u16 {
+    fn read_vdp(&mut self, address: u32, now: i32, pc: u32) -> u16 {
+        if address & 0x07_00E0 != 0 {
+            return self.left_over(pc);
+        }
         match address & 0x1C {
             0x00 => {
                 self.changed = true;
@@ -116,13 +130,13 @@ impl Bus {
                 let status = self.vdp.read_status(now);
                 self.changed |= flags;
                 self.limit = self.limit.min(self.vdp.status_stable(now));
-                status
+                status | self.left_over(pc) & 0xFC00
             }
             0x08 | 0x0C => {
                 self.limit = self.limit.min(now + 1);
                 self.vdp.read_position(now)
             }
-            _ => 0xFFFF,
+            _ => self.left_over(pc),
         }
     }
 
@@ -211,6 +225,11 @@ impl Bus {
     }
 }
 
+/// An access to the sound processor's side takes one cycle longer.
+fn wait_states(address: u32) -> i32 {
+    i32::from(address >> 16 & 0xFF == 0xA0) * CYCLE
+}
+
 impl M68kBus for Bus {
     #[inline]
     fn fetch(&mut self, address: u32, time: &mut Time) -> u16 {
@@ -221,7 +240,11 @@ impl M68kBus for Bus {
     fn read8(&mut self, address: u32, time: &mut Time) -> u8 {
         match self.memory.read8(address) {
             Some(value) => value,
-            None => self.read_device8(address & 0xFF_FFFF, self.clock.now(time.clock)),
+            None => {
+                let now = self.clock.now(time.clock);
+                time.clock += wait_states(address);
+                self.read_device8(address & 0xFF_FFFF, now, time.pc)
+            }
         }
     }
 
@@ -229,7 +252,11 @@ impl M68kBus for Bus {
     fn read16(&mut self, address: u32, time: &mut Time) -> u16 {
         match self.memory.read16(address) {
             Some(value) => value,
-            None => self.read_device16(address & 0xFF_FFFE, self.clock.now(time.clock)),
+            None => {
+                let now = self.clock.now(time.clock);
+                time.clock += wait_states(address);
+                self.read_device16(address & 0xFF_FFFE, now, time.pc)
+            }
         }
     }
 
@@ -239,6 +266,7 @@ impl M68kBus for Bus {
             self.changed |= self.memory.write_ram8(address, value);
         } else {
             self.write_device8(address & 0xFF_FFFF, value, time);
+            time.clock += wait_states(address);
         }
     }
 
@@ -248,6 +276,7 @@ impl M68kBus for Bus {
             self.changed |= self.memory.write_ram16(address, value);
         } else {
             self.write_device16(address & 0xFF_FFFE, value, time);
+            time.clock += wait_states(address);
         }
     }
 

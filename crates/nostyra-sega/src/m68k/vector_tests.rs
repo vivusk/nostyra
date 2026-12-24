@@ -51,7 +51,7 @@ fn load(state: &Value) -> M68k {
     cpu.supervisor = true;
     (cpu.r[SP], cpu.other_sp) = (number("ssp"), number("usp"));
     cpu.set_sr(number("sr") as u16);
-    cpu.pc = number("pc");
+    cpu.time.pc = number("pc");
     cpu
 }
 
@@ -105,7 +105,7 @@ fn check(test: &Value, bus: &mut TestBus) -> Option<Result<(), String>> {
         bus.memory[address] = value;
     }
     for (word, value) in initial["prefetch"].as_array().unwrap().iter().enumerate() {
-        let address = cpu.pc + word as u32 * 2;
+        let address = cpu.time.pc + word as u32 * 2;
         bus.write16(
             address,
             value.as_u64().unwrap() as u16,
@@ -113,7 +113,7 @@ fn check(test: &Value, bus: &mut TestBus) -> Option<Result<(), String>> {
         );
     }
     let name = test["name"].as_str().unwrap();
-    let opcode = bus.read16(cpu.pc, &mut Time::default());
+    let opcode = bus.read16(cpu.time.pc, &mut Time::default());
     if DAMAGED.contains(&name) {
         return None;
     }
@@ -121,7 +121,7 @@ fn check(test: &Value, bus: &mut TestBus) -> Option<Result<(), String>> {
     cpu.step(bus);
     let (flags, any_time) = known_errors(name, &start, &cpu, opcode);
     let wanted = load(end);
-    let seen = |c: &M68k| (c.r, c.other_sp, c.pc & 0xFF_FFFF, c.sr() & !flags);
+    let seen = |c: &M68k| (c.r, c.other_sp, c.time.pc & 0xFF_FFFF, c.sr() & !flags);
     let mut result = Ok(());
     if seen(&cpu) != seen(&wanted) {
         result = Err(format!("{:X?}\n  not {:X?}", seen(&cpu), seen(&wanted)));

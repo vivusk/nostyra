@@ -134,18 +134,17 @@ impl Sound {
         self.chips.write_psg(value, now / Z80_CYCLE);
     }
 
-    pub fn read_from_68k(&mut self, address: u16, memory: &Memory16, now: i32) -> u8 {
+    /// `None` if nothing answers.
+    pub fn read_from_68k(&mut self, address: u16, now: i32) -> Option<u8> {
         if !self.bus_is_free(now) {
-            return 0xFF;
+            return None;
         }
-        match address & 0x7FFF {
+        Some(match address & 0x7FFF {
             address @ 0..0x4000 => self.chips.ram[usize::from(address & 0x1FFF)],
             0x4000..0x6000 => self.chips.read_ym(now),
-            _ => {
-                let _ = memory;
-                0xFF
-            }
-        }
+            0x7F00..0x8000 => return None,
+            _ => 0xFF,
+        })
     }
 
     pub fn write_from_68k(&mut self, address: u16, value: u8, memory: &mut Memory16, now: i32) {

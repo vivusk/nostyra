@@ -85,11 +85,11 @@ impl M68k {
             SHORT => self.fetch(bus) as i16 as u32,
             ABSOLUTE => self.fetch32(bus),
             PC_DISPLACED => {
-                let base = self.pc;
+                let base = self.time.pc;
                 let distance = self.fetch(bus) as i16;
                 base.wrapping_add_signed(distance.into())
             }
-            _ => self.index(bus, self.pc),
+            _ => self.index(bus, self.time.pc),
         }
     }
 

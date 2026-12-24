@@ -78,7 +78,7 @@ fn a_waiting_loop_is_skipped_and_ends_at_the_same_time() {
     let run = |skip: bool| {
         let (mut cpu, mut bus) = start(&program);
         bus.changes_at = 100_000;
-        while cpu.pc != 0x20C {
+        while cpu.time.pc != 0x20C {
             if !skip {
                 cpu.idle.forget();
             }
@@ -102,7 +102,7 @@ fn a_delay_of_one_instruction_takes_its_full_time() {
     // MOVE.W #999,D0; DBRA D0,*; NOP
     let (mut cpu, mut bus) = start(&[0x303C, 999, 0x51C8, 0xFFFE, 0x4E71]);
     cpu.run(&mut bus, 8 * CYCLE);
-    while cpu.pc == 0x204 {
+    while cpu.time.pc == 0x204 {
         cpu.run(&mut bus, cpu.time.clock + 500);
     }
     let after_loop = (8 + 999 * 10 + 14) * CYCLE;
@@ -123,7 +123,7 @@ fn stop_waits_for_an_interrupt() {
     // Entering the routine alone takes longer than this.
     cpu.run(&mut bus, 10_001);
     assert!(!cpu.stopped);
-    assert_eq!((cpu.mask, cpu.pc), (6, 0x300));
+    assert_eq!((cpu.mask, cpu.time.pc), (6, 0x300));
     assert_eq!(cpu.time.clock, 10_000 + 44 * CYCLE);
     // RTE goes to the instruction after STOP.
     assert_eq!(bus.memory[(cpu.r[15] / 2 + 2) as usize], 0x204);
