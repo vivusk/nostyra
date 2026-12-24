@@ -172,9 +172,10 @@ pub fn stir(console: &mut Console, random: &mut Random) {
         console.write_io(address + 8, random.below(0x3000), 4, now);
         console.write_io(address + 4, random.next() & 0x3FF, 4, now);
     }
+    console.write_io(0x1F80_10F0, 0x0888_8888, 4, now);
+    draw(console, random);
     // An ordering table, in data that programs read.
     let words = 1 + random.below(0x80);
-    console.write_io(0x1F80_10F0, 0x0888_8888, 4, now);
     console.write_io(0x1F80_10E0, 0x0002_0000 + 4 * words, 4, now);
     console.write_io(0x1F80_10E4, words, 4, now);
     console.write_io(0x1F80_10E8, 0x1100_0002, 4, now);
@@ -183,4 +184,54 @@ pub fn stir(console: &mut Console, random: &mut Random) {
     console.cpu.pending = Default::default();
     console.cpu.pc = CODE + 4 * random.below(CODE_WORDS);
     console.schedule();
+}
+
+/// Changes the video mode and sends commands to the GPU, some of them cut short.
+fn draw(console: &mut Console, random: &mut Random) {
+    let now = console.clock;
+    let controls = [
+        0x0800_0000 | random.next() & 0x7F,
+        0x0500_0000 | random.next() & 0x7_FFFF,
+        0x0700_0000 | (0x10 + random.below(0x20)) | (0x80 + random.below(0x100)) << 10,
+        0x0400_0000 | random.below(4),
+        0x1000_0000 | random.below(16),
+    ];
+    console.write_gpu_control(controls[random.below(5) as usize], now);
+    console.write_gpu([0xE400_0000 | random.next() & 0x7_FFFF], now);
+    for _ in 0..random.below(12) {
+        console.write_gpu(gpu_command(random), now);
+    }
+    if random.below(3) == 0 {
+        return;
+    }
+    // A list in memory that never ends, so that drawing goes on in the next frames.
+    const LIST: u32 = 0x4_0000;
+    const NODE: u32 = 0x40;
+    let nodes = 1 + random.below(40);
+    for node in 0..nodes {
+        let words = gpu_command(random);
+        let at = 0x8000_0000 | (LIST + node * NODE);
+        let next = LIST + (node + 1) % nodes * NODE;
+        console.poke32(at, (words.len() as u32) << 24 | next);
+        for (i, word) in words.into_iter().enumerate() {
+            console.poke32(at + 4 + 4 * i as u32, word);
+        }
+    }
+    console.write_gpu_control(0x0400_0002, now);
+    console.write_io(0x1F80_10A0, LIST, 4, now);
+    console.write_io(0x1F80_10A8, 0x0100_0401, 4, now);
+}
+
+fn gpu_command(random: &mut Random) -> Vec<u32> {
+    let command = [
+        0x02, 0x20, 0x30, 0x40, 0x60, 0x80, 0xA0, 0xC0, 0xE1, 0xE2, 0xE5, 0xE6,
+    ][random.below(12) as usize];
+    let kind = match command {
+        0x20 | 0x30 | 0x40 | 0x60 => random.next() & 0x1F,
+        _ => 0,
+    };
+    let first = (command | kind) << 24 | random.next() & 0xFF_FFFF;
+    // Small numbers are coordinates and sizes that make sense.
+    let rest = (0..1 + random.below(14)).map(|_| random.next() & 0x00FF_01FF);
+    std::iter::once(first).chain(rest).collect()
 }

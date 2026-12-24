@@ -17,6 +17,9 @@ pub mod console;
 mod cpu;
 mod dma;
 mod gpu;
+mod gpu_commands;
+#[cfg(test)]
+mod gpu_tests;
 mod gte;
 #[cfg(test)]
 mod hardware_tests;
@@ -25,15 +28,19 @@ mod io;
 mod libretro_core;
 mod memory;
 mod op;
+mod paint;
 mod plain;
 #[cfg(test)]
 mod random_program_tests;
 mod run;
 mod save_state;
+mod scan_out;
+mod shapes;
 #[cfg(test)]
 mod state_tests;
 #[cfg(test)]
 mod test_programs;
 mod timers;
+mod transfer;
 #[cfg(test)]
 mod wasm_tests;

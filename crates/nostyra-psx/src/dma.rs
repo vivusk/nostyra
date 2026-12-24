@@ -325,7 +325,7 @@ impl Console {
             let words = header >> 24;
             for i in 1..=words {
                 let word = self.memory.word(base.wrapping_add(i * 4));
-                self.gpu.write_command(word, now + time);
+                self.write_gpu([word], now + time);
             }
             time += u64::from(words) + 8;
             let next = header & 0xFF_FFFF;
@@ -353,7 +353,7 @@ impl Console {
     fn dma_is_ready(&self, n: usize, now: u64) -> bool {
         let _ = now;
         match n {
-            channel::GPU => self.gpu.takes_dma(),
+            channel::GPU => self.gpu.is_ready_for_dma(),
             channel::SPU => true,
             _ => false,
         }
@@ -368,7 +368,7 @@ impl Console {
 
     fn dma_write(&mut self, n: usize, word: u32, now: u64) {
         if n == channel::GPU {
-            self.gpu.write_command(word, now);
+            self.write_gpu([word], now);
         }
     }
 }

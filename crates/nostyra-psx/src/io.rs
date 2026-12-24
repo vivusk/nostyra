@@ -1,6 +1,7 @@
 //! The registers of the devices.
 
 use crate::console::Console;
+use crate::dma::channel;
 
 impl Console {
     /// Reads a register. Events up to `now` have been handled.
@@ -53,7 +54,13 @@ impl Console {
                 self.timers.write(index, register & 0xC, value);
                 self.restart_timer(index, now);
             }
-            0x1F80_1810 => self.gpu.write_command(word, now),
+            0x1F80_1810 => {
+                self.write_gpu([word], now);
+                // Pixels may be ready now that a transfer waits for.
+                if self.dma.channels[channel::GPU].due == u64::MAX {
+                    self.serve_dma(channel::GPU, now);
+                }
+            }
             0x1F80_1814 => self.write_gpu_control(word, now),
             0x1F80_1C00..=0x1F80_1FFF => {
                 let at = (address as usize & 0x3FE) >> 1;
@@ -65,18 +72,5 @@ impl Console {
             _ => {}
         }
         self.schedule();
-    }
-
-    fn write_gpu_control(&mut self, word: u32, now: u64) {
-        // The display settings are the clocks of two timers.
-        for index in 0..2 {
-            self.update_timer(index, now);
-        }
-        self.gpu.write_control(word, now);
-        for index in 0..2 {
-            self.restart_timer(index, now);
-        }
-        self.schedule_video(now);
-        self.serve_dma(crate::dma::channel::GPU, now);
     }
 }

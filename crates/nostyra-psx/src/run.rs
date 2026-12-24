@@ -7,7 +7,7 @@ use crate::cpu::{
     DIVIDE_TIME,
 };
 use crate::memory::{Byte, Half, Word};
-use crate::op::{is_jump, touches, Kind};
+use crate::op::{touches, Kind};
 
 impl Console {
     /// Runs from the current instruction to behind the next jump, or a little less.
@@ -51,6 +51,8 @@ impl Console {
             return self.run_plain(start, 0, length, None);
         }
         let mut next = start.wrapping_add(length * 4);
+        // The instruction in the slot of a jump. Memory does not tell: it may have changed.
+        let mut slot = u32::MAX;
 
         for i in 0..length {
             let op = self.code.op(at + i as usize);
@@ -77,11 +79,12 @@ impl Console {
                 }};
             }
             macro_rules! branch {
-                ($condition:expr) => {
+                ($condition:expr) => {{
+                    slot = i + 1;
                     if $condition {
                         next = start.wrapping_add(i * 4).wrapping_add(op.imm);
                     }
-                };
+                }};
             }
             macro_rules! link {
                 () => {
@@ -90,7 +93,7 @@ impl Console {
             }
             macro_rules! fault {
                 ($code:expr) => {
-                    return self.fault($code, start, i, next)
+                    return self.fault($code, start, i, (slot == i).then_some(next))
                 };
             }
             macro_rules! load {
@@ -129,8 +132,8 @@ impl Console {
 
             match op.kind {
                 Kind::Undecoded | Kind::Careful => {
-                    let slot = self.slot(start, i, next);
-                    return self.run_plain(start, i, length, slot);
+                    let jump = (slot == i).then(|| jump_before(start, i, next));
+                    return self.run_plain(start, i, length, jump);
                 }
                 Kind::Nop => {}
                 Kind::Set => set!(op.imm),
@@ -180,13 +183,21 @@ impl Console {
                 }
                 Kind::MoveToHi => self.cpu.hi = a!(),
                 Kind::MoveToLo => self.cpu.lo = a!(),
-                Kind::Jump => next = start.wrapping_add(i * 4 + 4) & 0xF000_0000 | op.imm,
+                Kind::Jump => {
+                    slot = i + 1;
+                    next = start.wrapping_add(i * 4 + 4) & 0xF000_0000 | op.imm;
+                }
                 Kind::JumpLink => {
+                    slot = i + 1;
                     next = start.wrapping_add(i * 4 + 4) & 0xF000_0000 | op.imm;
                     link!();
                 }
-                Kind::JumpRegister => next = a!(),
+                Kind::JumpRegister => {
+                    slot = i + 1;
+                    next = a!();
+                }
                 Kind::JumpRegisterLink => {
+                    slot = i + 1;
                     next = a!();
                     link!();
                 }
@@ -299,18 +310,9 @@ impl Console {
         self.cpu.pc = next;
     }
 
-    /// The jump that instruction `i` of a block is in the slot of.
-    fn slot(&self, start: u32, i: u32, next: u32) -> Option<Jump> {
-        let pc = start.wrapping_add(i * 4);
-        (i > 0 && is_jump(self.opcode_at(pc.wrapping_sub(4)))).then(|| Jump {
-            next,
-            taken: next != pc.wrapping_add(4),
-        })
-    }
-
     #[cold]
-    fn fault(&mut self, code: u32, start: u32, i: u32, next: u32) {
-        let jump = self.slot(start, i, next);
+    fn fault(&mut self, code: u32, start: u32, i: u32, next: Option<u32>) {
+        let jump = next.map(|next| jump_before(start, i, next));
         let pc = start.wrapping_add(i * 4);
         self.clock += u64::from(i) + 1;
         self.raise(code, Place { pc, jump });
@@ -382,6 +384,14 @@ impl Console {
             2 => self.store::<Half>(address, value, now),
             _ => self.store::<Byte>(address, value, now),
         }
+    }
+}
+
+/// The jump to `next` that has instruction `i` of a block in its slot.
+fn jump_before(start: u32, i: u32, next: u32) -> Jump {
+    Jump {
+        next,
+        taken: next != start.wrapping_add(i * 4 + 4),
     }
 }
 

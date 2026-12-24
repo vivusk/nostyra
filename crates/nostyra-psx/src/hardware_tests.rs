@@ -97,3 +97,42 @@ fn test_programs_pass() {
     }
     assert!(failed.is_empty(), "{failed:#?}");
 }
+
+/// Video memory after programs that draw. The numbers were taken when a comparison with
+/// pictures from the hardware showed no difference in what the programs draw.
+#[test]
+fn pictures_are_those_of_the_hardware() {
+    let mut wrong = Vec::new();
+    for (name, expected) in [
+        ("triangle", 0xa1c558a466507d56),
+        ("quad", 0x6f3c652377236b65),
+        ("lines", 0x802df69519a0ccc8),
+        ("rectangles", 0x36ae789d0f519b54),
+        ("clipping", 0xd2848b88ad6376a5),
+        ("transparency", 0x1d8d521c86b6c325),
+        ("uv-interpolation", 0xb61825f4d5bba173),
+        ("texture-flip", 0xf485a2728e44756d),
+        ("texture-overflow", 0x7096f4fdf06e3ed9),
+        ("clut-cache", 0x40ad1698e04168a7),
+        ("vram-to-vram-overlap", 0xca5c06cda89f505d),
+    ] {
+        let Some(path) = file(&format!("gpu/{name}/{name}.exe")) else {
+            return;
+        };
+        let mut console = Console::new(false);
+        assert!(console.start_program(&std::fs::read(path).unwrap()));
+        for _ in 0..200 {
+            console.run_frame();
+        }
+        let hash = console
+            .vram()
+            .iter()
+            .fold(0xCBF2_9CE4_8422_2325_u64, |hash, &pixel| {
+                (hash ^ u64::from(pixel)).wrapping_mul(0x100_0000_01B3)
+            });
+        if hash != expected {
+            wrong.push(format!("(\"{name}\", {hash:#x}),"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

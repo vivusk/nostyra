@@ -237,7 +237,8 @@ impl Beam {
     pub fn repair(&mut self, now: u64) {
         self.anchor = self.anchor.clamp(now.saturating_sub(1 << 20), now);
         self.remainder %= self.standard().video as u32;
-        self.anchor_line = self.anchor_line.min(self.lines() - 1);
+        // Beyond the last line, too, after a change of the video mode.
+        self.anchor_line = self.anchor_line.min(0x3FF);
         self.lines_before = self.lines_before.min(1 << 40);
         if !matches!(self.divider, 4 | 5 | 7 | 8 | 10) {
             self.divider = 10;

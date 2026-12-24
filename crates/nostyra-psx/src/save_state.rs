@@ -30,6 +30,16 @@ impl SavedState for Console {
     fn sync_state(&mut self, codec: &mut StateCodec<'_>, _battery_ram: usize) {
         codec.bytes(&mut self.memory.ram[..]);
         codec.bytes(&mut self.memory.scratchpad);
+        for pixels in self.gpu.vram.as_chunks_mut::<256>().0 {
+            let mut bytes = [0; 512];
+            for (pair, pixel) in bytes.as_chunks_mut().0.iter_mut().zip(&*pixels) {
+                *pair = pixel.to_le_bytes();
+            }
+            codec.bytes(&mut bytes);
+            for (pair, pixel) in bytes.as_chunks().0.iter().zip(pixels) {
+                *pixel = u16::from_le_bytes(*pair);
+            }
+        }
         // The others are not real.
         for register in &mut self.cpu.r[..32] {
             codec.item(register);

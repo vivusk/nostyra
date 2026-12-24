@@ -7,6 +7,7 @@ use crate::gpu::Gpu;
 use crate::gte::Gte;
 use crate::interrupts::{line, Interrupts};
 use crate::memory::Memory;
+use crate::scan_out::View;
 use crate::timers::Timers;
 
 pub struct Console {
@@ -37,6 +38,9 @@ pub struct Console {
     pub(crate) has_own_bios: bool,
     /// Everything runs in the plain interpreter, for comparison.
     pub(crate) is_plain: bool,
+    /// The last picture that was asked for, and its size.
+    pub(crate) picture: Vec<u32>,
+    pub(crate) view: View,
     /// Finished stereo samples.
     pub(crate) audio: Vec<i16>,
     /// What the program printed, if somebody wants to know.
@@ -65,6 +69,8 @@ impl Console {
             frame_done: false,
             has_own_bios: true,
             is_plain: false,
+            picture: Vec::new(),
+            view: View::default(),
             audio: Vec::new(),
             printed: None,
         };
@@ -92,6 +98,11 @@ impl Console {
             }
             self.run_block();
         }
+    }
+
+    /// Video memory, 1024 pixels per line.
+    pub fn vram(&self) -> &[u16] {
+        &self.gpu.vram[..]
     }
 
     #[cfg(test)]
@@ -211,6 +222,7 @@ impl Console {
             self.gpu.beam.move_anchor(now);
         } else {
             self.is_blank = true;
+            self.gpu.draws_odd_lines = self.gpu.beam.odd;
             self.frame_done = true;
             // Without an end in reach there is no blank, and no interrupt.
             if self.gpu.beam.vertical[1] < self.gpu.beam.lines() {

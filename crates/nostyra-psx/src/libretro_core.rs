@@ -6,10 +6,9 @@ use nostyra_core_kit::{AvInfo, Content, Input, Machine, Memory, Outputs, Picture
 
 use crate::beam::frame_rate;
 use crate::console::Console;
+use crate::scan_out::{View, MAX_HEIGHT, MAX_WIDTH};
 
 const SAMPLE_RATE: u32 = 44_100;
-const MAX_WIDTH: usize = 640;
-const MAX_HEIGHT: usize = 512;
 
 impl Machine for Console {
     const NAME: &'static CStr = c"nostyra_psx";
@@ -46,16 +45,20 @@ impl Machine for Console {
 
     fn reset(&mut self) {}
 
-    fn step(&mut self, _: &Input, _: Outputs) {
+    fn step(&mut self, _: &Input, outputs: Outputs) {
         self.run_frame();
+        if outputs.video {
+            self.view = self.gpu.scan_out(&mut self.picture);
+        }
     }
 
     fn picture(&mut self) -> Picture<'_> {
+        let View { width, height, .. } = self.view;
         Picture {
-            pixels: &[],
-            width: 0,
-            height: 0,
-            stride: 0,
+            pixels: &self.picture,
+            width,
+            height,
+            stride: width,
         }
     }
 
