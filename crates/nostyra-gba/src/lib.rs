@@ -27,6 +27,8 @@ mod idle_loop_tests;
 mod io;
 mod libretro_core;
 mod memory;
+#[cfg(test)]
+mod memory_tests;
 mod ops_arm;
 mod ops_arm_memory;
 mod ops_flow;

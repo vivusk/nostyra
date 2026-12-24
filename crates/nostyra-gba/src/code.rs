@@ -2,8 +2,9 @@
 //!
 //! Opcodes are decoded once and kept, in pages of 1 KiB, separately for ARM and Thumb. A
 //! page has one place per opcode and one more at its end that leads into the next page.
-//! Places start out as [`decode_here`], which replaces itself; a write to memory that holds
-//! code puts it back.
+//! Places start out as [`decode_here`], which replaces itself; a write to RAM that holds code
+//! puts it back. Code anywhere else but in the cartridge and the BIOS is rare, and decoded
+//! every time.
 
 use crate::bios::bios_call;
 use crate::console::Console;
@@ -273,6 +274,9 @@ fn decode_here(console: &mut Console, _: Op, time: Time) -> Time {
         let opcode = console.opcode32(address);
         decode_arm(console, opcode, address)
     };
+    if !matches!(address >> 24, 0 | 2 | 3 | 8..=13) {
+        return console.run_op(op, time);
+    }
     if let Some(offset) = console.ram_offset(address) {
         console.code.marks[offset >> MARK_BITS] = true;
         // Up to the end of a second instruction.

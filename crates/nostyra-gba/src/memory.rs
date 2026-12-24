@@ -99,6 +99,14 @@ impl Console {
         (at < RAM_END).then_some(at)
     }
 
+    /// Where 64 bytes from an address on lie in RAM, unless they start over in the middle.
+    #[inline(always)]
+    pub fn ram_block(&self, address: u32) -> Option<usize> {
+        let region = self.region(address);
+        let at = Self::offset(region, address);
+        (at < RAM_END && address & region.mask <= region.mask.wrapping_sub(63)).then_some(at)
+    }
+
     #[inline(always)]
     fn bytes<const N: usize>(&self, at: usize) -> Option<[u8; N]> {
         self.memory.get(at..at + N)?.try_into().ok()

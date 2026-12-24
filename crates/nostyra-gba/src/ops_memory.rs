@@ -4,7 +4,6 @@
 use crate::code::Op;
 use crate::console::Console;
 use crate::cpu::Time;
-use crate::memory::RAM_END;
 
 pub const WORD: u8 = 0;
 pub const HALF: u8 = 1;
@@ -142,8 +141,8 @@ pub fn load_list(m: &mut Console, address: u32, list: u32, mut time: Time) -> Ti
     let count = list.count_ones();
     let region = m.region(address);
     let mut left = list;
-    match m.ram_offset(address) {
-        Some(at) if at + 64 <= RAM_END => {
+    match m.ram_block(address) {
+        Some(at) => {
             let words = m.memory[at..at + 64].as_chunks::<4>().0;
             for word in words {
                 if left == 0 {
@@ -153,7 +152,7 @@ pub fn load_list(m: &mut Console, address: u32, list: u32, mut time: Time) -> Ti
                 left &= left - 1;
             }
         }
-        _ => {
+        None => {
             let mut address = address;
             while left != 0 {
                 let value = m.read32(address, time.clock);
@@ -174,8 +173,8 @@ pub fn store_list(m: &mut Console, address: u32, list: u32, mut time: Time) -> T
     let region = m.region(address);
     let count = list.count_ones();
     let mut left = list;
-    match m.ram_offset(address) {
-        Some(at) if at + 64 <= RAM_END => {
+    match m.ram_block(address) {
+        Some(at) => {
             let words = m.memory[at..at + 64].as_chunks_mut::<4>().0;
             for word in words {
                 if left == 0 {
@@ -186,7 +185,7 @@ pub fn store_list(m: &mut Console, address: u32, list: u32, mut time: Time) -> T
             }
             m.ram_changed(at, 4 * count.max(1) as usize);
         }
-        _ => {
+        None => {
             while left != 0 {
                 let value = m.cpu.r[left.trailing_zeros() as usize & 15];
                 m.write32(address, value, time.clock);
