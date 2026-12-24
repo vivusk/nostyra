@@ -1,6 +1,9 @@
 //! The backup memories, used as Nintendo's libraries use them.
 
+use nostyra_core_kit::SavedState;
+
 use crate::backup::{Backup, Kind};
+use crate::test_programs::{console, state, STOP};
 
 const LATER: u64 = 1 << 30;
 
@@ -99,4 +102,18 @@ fn eeprom_blocks_lie_forwards_in_the_file() {
         assert_eq!([read(), read(), read(), read()], [0; 4]);
         assert_eq!((0..64).fold(0, |data, _| data << 1 | read()), DATA);
     }
+}
+
+/// Frontends keep the size of a state and count on it never to grow.
+#[test]
+fn an_early_state_does_not_hide_the_size_of_an_eeprom() {
+    let mut console = console(b"EEPROM_V124", &[STOP]);
+    let early = state(&mut console);
+    console.backup.expect_bits(9);
+    assert_eq!(console.battery_ram().len(), 512);
+    let size = console.state_size();
+    assert!(size < early.len());
+    assert!(console.load_state(&early));
+    assert_eq!(console.battery_ram().len(), 512);
+    assert_eq!(console.state_size(), size);
 }

@@ -260,9 +260,15 @@ impl Backup {
     pub fn sync(&mut self, codec: &mut StateCodec<'_>, saved: usize, clock: u64) {
         codec.battery_ram(&mut self.data, saved);
         self.flash.sync(codec);
+        let known = self.eeprom.address_bits;
         self.eeprom.sync(codec);
         if codec.is_loading() {
             let eeprom = &mut self.eeprom;
+            // The cartridge does not change, even if the state is older than what is known.
+            // And frontends rely on states that never get larger.
+            if known != 0 {
+                eeprom.address_bits = known;
+            }
             eeprom.received = eeprom.received.min(2 + 14 + DATA_BITS as u8);
             eeprom.sending = eeprom.sending.min(4 + DATA_BITS as u8);
             eeprom.ready_at = eeprom.ready_at.min(clock.saturating_add(WRITE_TIME));
