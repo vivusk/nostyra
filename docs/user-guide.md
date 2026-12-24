@@ -42,7 +42,8 @@ and dismisses the result after 5 seconds. There is also a background pass at sta
 (**Sync when Nostyra starts**) and **Sync now**; a slow or missing folder never holds a game more than ~15 s.
 On desktop, **Also sync save states** (default on) adds slots and the resume point.
 Android and iOS automatically sync compatible slots with the selected destination. Local slots are shared across accounts.
-Android and iOS sync slots 0–9 for SNES, Mega Drive / Genesis, Master System, Game Gear and SG-1000.
+Android and iOS sync slots 0–9 for SNES, Mega Drive / Genesis, Master System, Game Gear and SG-1000, and those of the
+[Nostyra cores](#choosing-an-emulator-core-experimental) for every system they play.
 Resume points, web states and save states for other systems are excluded on mobile. PS2 memory cards sync with any PS2 game
 through Google Drive or Local folder. Per-game settings and files over 256 MiB do not sync. A save changed on both devices opens a dialog
 (**This PC** / **Cloud** / **Play without syncing**); the other copy goes to `<data folder>/cloud/backups/` (last 5 per
@@ -259,7 +260,8 @@ one folder per game, `saves/<system>/<ROM name> [<ID>]/` (`snes`, `nes`, `gb`, `
 holding `save.srm`, `rtc.bin` (cartridge clock of Game Boy games with one, e.g. Pokémon
 Gold, so the in-game time keeps running while the game is closed) and
 `slotN.state` (+ `.json`, and a `slotN.png` thumbnail of the game picture, without
-on-screen text or shader), plus `auto.state` / `.json` / `.png` for the resume point;
+on-screen text or shader), plus `auto.state` / `.json` / `.png` for the resume point
+(`nostyra-slotN.*` and `nostyra-auto.*` with a [Nostyra core](#choosing-an-emulator-core-experimental));
 `system/` for BIOS files; `temp/staged-content/` holds a short-lived copy of a patched or long-path
 ROM for cores that only open files by path (removed when the game closes). A `save.srm` shorter than the core's save memory loads as is (mGBA
 reports 128 KiB for a GBA game until it first touches its save chip); one longer than it is
@@ -300,12 +302,72 @@ Exit codes: 0 ok, 2 bad arguments, 3 core failed to load, 4 ROM failed to load (
 core's own reason when it gives one, e.g. "ROM isn't valid"; the launcher says "This game file could not be loaded"),
 5 runtime error, 6 the core needs graphics this PC cannot provide (OpenGL 3.3).
 
+### Choosing an emulator core (experimental)
+
+On desktop, Android and iOS, twelve systems have a second emulator core, written for Nostyra. These cores are new and
+still being tested, so the usual core stays the default and nothing changes until you pick another one.
+
+| System | Default core | Nostyra core |
+|---|---|---|
+| SNES | Snes9x | Nostyra SNES |
+| NES | Mesen | Nostyra NES |
+| Game Boy, Game Boy Color | mGBA | Nostyra GB |
+| Game Boy Advance | mGBA | Nostyra GBA |
+| Mega Drive / Genesis, Master System, Game Gear, SG-1000 | Genesis Plus GX | Nostyra Sega |
+| Atari 2600, Atari 7800 | Stella, ProSystem | Nostyra Atari |
+| Atari Lynx | Handy | Nostyra Lynx |
+
+- **Switch**: **Settings → Emulation**, under **Core per system**. The choice is per system, not per game, and counts
+  from the next Play. Nostyra cores come with the app; there is nothing to download.
+- **Go back**: pick the core marked "default" in the same place.
+- **In-game saves are shared**: a save made in the game itself goes on in the other core, both ways.
+- **A backup comes first**: before a game's save meets another core for the first time, Nostyra copies it in the
+  game's save folder as `<file>.before-import-<core>`, for example `save.srm.before-import-nostyra_snes`. There is one
+  copy per core, made the first time only and never renewed. To return to it, quit the game and put the copy in place
+  of the save file (a few NES games by Bandai need more, see below). On phones these copies are inside the app's
+  private storage.
+- **Save states are separate**: slots and the resume point of one core cannot be loaded by the other. They are kept:
+  **Save states** on the game's page says how many the other core has, and they are back when you switch back.
+- **When the chosen core is missing** on a device, the game starts with the default core and Nostyra tells you once.
+  Settings shows "not available". Your choice and the save states are kept for when the core is back.
+- **Several devices**: with cloud saves on, your choice follows to your other devices. If two devices changed the
+  same system, the later change wins without asking. If an older one ever comes back, for example because a device's
+  clock is wrong, pick the core again.
+- **Online co-op**: see [which core plays](#online-co-op-netplay). Both sides need the same Nostyra version.
+
+Known limits:
+
+- **SNES games with a clock in the cartridge** (a handful): each core keeps its own time. The save itself is shared.
+- **Lynx games with the largest save chip** (2 KiB): Handy reads only the first half of the save, so going back to
+  Handy may lose the second half. The first time you go back, the whole save is kept in
+  `content.eeprom.before-import-handy`. Later returns make no new copy: copy `content.eeprom` to another folder
+  yourself first, or stay with Nostyra Lynx (on a phone, always stay with it).
+- **PAL (European) NES and Atari games**: when the game file does not say it is PAL, the Nostyra cores look for
+  `(Europe)`, `(E)` or `(PAL)` in its name. On phones and inside ZIPs they cannot see the name, so such a game may run
+  too fast.
+- **A few Japanese NES games by Bandai** keep their save on a special chip (EEPROM), and Mesen stores it in a file of
+  its own, `<ROM name>.eeprom256` or `.eeprom128`. Nostyra NES keeps that file and `save.srm` the same, and the newer
+  of the two counts. The other one is kept as `<file>.before-import-older`. This matters when you play on several
+  devices:
+  - Phones and the browser sync only `save.srm`, which Mesen neither reads nor writes. Between Mesen on a computer
+    and another device, open the game once with Nostyra NES on that computer and quit, in both directions. On the
+    phone, play these games with Nostyra NES, too.
+  - Do this before you open the game in Mesen: Mesen rewrites its file whenever a game closes, even if you did not
+    save. Its older progress then counts as the newer one.
+  - When a computer downloads both files in one sync, as a new computer does, it may load the older one. The other
+    one is again kept as `<file>.before-import-older`.
+  - To return to a kept copy, quit the game and move both files, `save.srm` and the `.eeprom` one, to another folder.
+    Otherwise the newer of them is loaded again. Then put the copy in the save folder under its name without
+    `.before-import-…` and open the game once with Nostyra NES, which writes both files again.
+- **Older desktop versions of Nostyra** do not know the Nostyra cores' save states. They sync them like any other
+  file, also with **Also sync save states** off, and cannot load them.
+
 ### Gameplay settings (config files)
 
 Plain TOML files under `<data dir>/config/` (`%APPDATA%\Nostyra\data\config` on Windows),
 lowest precedence first: `global.toml`, `system/<system>.toml` (`snes`, `nes`, `gb`, `gbc`, `gba`, `n64`,
 `genesis`, `sms`, `gg`, `sg1000`, `psx`, `ps2`, `dreamcast`, `psp`, `nds`, `gc`, `wii`, `atari2600`, `atari7800`, `lynx`), `core/<core>.toml` (`snes9x`, `mesen`, `mgba` — shared by `gb`, `gbc`
-and `gba`, `mupen64plus-next`, `genesis_plus_gx` — shared by the four Sega systems, `pcsx-rearmed`, `flycast`, `ppsspp`, `melonds_ds`, `dolphin-emu` — shared by `gc` and `wii`, `stella`, `prosystem`, `handy`, `pcee2`), `game/<system>/<ROM name> [<ID>].toml` (same name
+and `gba`, `mupen64plus-next`, `genesis_plus_gx` — shared by the four Sega systems, `pcsx-rearmed`, `flycast`, `ppsspp`, `melonds_ds`, `dolphin-emu` — shared by `gc` and `wii`, `stella`, `prosystem`, `handy`, `pcee2`, and `nostyra_snes`, `nostyra_nes`, `nostyra_gb`, `nostyra_gba`, `nostyra_sega`, `nostyra_atari`, `nostyra_lynx` for the Nostyra cores), `game/<system>/<ROM name> [<ID>].toml` (same name
 as the saves folder). Command-line
 flags beat every file. All files are optional; a bad value is ignored with a warning.
 
@@ -860,7 +922,8 @@ files.
 - **Saves**: the consoles have no battery saves (no `save.srm`): progress is save states. Lynx cartridges with an
   EEPROM save to `saves/lynx/<game> [<ID>]/content.eeprom`, which Handy writes on Reset game and when the game
   closes normally; a crash or a killed runner loses the EEPROM writes of that session. Renaming the ROM or moving
-  the data folder keeps the file (the whole save folder moves).
+  the data folder keeps the file (the whole save folder moves). Nostyra Lynx uses the same file and writes it while
+  you play.
 - **Save states, run-ahead and rewind** work on all three. Stella and Handy show one stale frame right after a
   state load (the next frames are exact). A Lynx state only loads in the Handy version that made it.
 - **Pads**: 2600: B = Fire, Select = Game Select, Start = Game Reset, L / L2 = left difficulty A / B, R / R2 =

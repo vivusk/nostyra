@@ -1,6 +1,6 @@
 # Nostyra — Code Standards
 
-Last updated: 2026-12-24
+Last updated: 2026-12-25
 
 ## Principles
 - YAGNI · KISS · DRY. Build only what the current milestone needs.
@@ -43,16 +43,16 @@ Cores we write ourselves, starting with `crates/nostyra-snes`.
 
 | Core | Systems | Why | Status |
 |---|---|---|---|
-| `nostyra_snes` | SNES | Nearly nothing in common with the NES | In development |
-| `nostyra_nes` | NES | Own video and sound hardware | In development |
-| `nostyra_gb` | Game Boy, Game Boy Color | The Color is an upgraded Game Boy | In development |
-| `nostyra_gba` | Game Boy Advance | Different CPU and video from the Game Boy; its sound chip contains the Game Boy's | In development |
-| `nostyra_sega` | Mega Drive, Master System, Game Gear, SG-1000 | Z80 in all four, video chips of one line | In development |
-| `nostyra_atari` | Atari 2600, Atari 7800 | The 7800 contains the 2600 hardware | In development |
-| `nostyra_lynx` | Atari Lynx | Own video and sound hardware, and a newer CPU (65C02) than the other Atari consoles | In development |
-| `nostyra_psx` | PlayStation | Nothing in common with the other systems | In development |
+| `nostyra_snes` | SNES | Nearly nothing in common with the NES | In the apps, experimental |
+| `nostyra_nes` | NES | Own video and sound hardware | In the apps, experimental |
+| `nostyra_gb` | Game Boy, Game Boy Color | The Color is an upgraded Game Boy | In the apps, experimental |
+| `nostyra_gba` | Game Boy Advance | Different CPU and video from the Game Boy; its sound chip contains the Game Boy's | In the apps, experimental |
+| `nostyra_sega` | Mega Drive, Master System, Game Gear, SG-1000 | Z80 in all four, video chips of one line | In the apps, experimental |
+| `nostyra_atari` | Atari 2600, Atari 7800 | The 7800 contains the 2600 hardware | In the apps, experimental |
+| `nostyra_lynx` | Atari Lynx | Own video and sound hardware, and a newer CPU (65C02) than the other Atari consoles | In the apps, experimental |
+| `nostyra_psx` | PlayStation | Nothing in common with the other systems | In development, not in the apps yet |
 
-Systems not in the table stay on their current libretro cores.
+Systems not in the table stay on their current libretro cores. "In the apps, experimental" means that the user can choose the core in Settings; the system's default core does not change ([Core choice](system-architecture.md#51-systems-classification-and-relink-m6-m7-m8-m9-m10-m11-m12-m13-m14-m17-m18)).
 
 **Shared code**
 - `crates/nostyra-core-kit` has what every core needs: the libretro boundary (`Machine`, `export_libretro_core!`), save states (`SavedState`, `StateCodec`, `state_fields!`), the local time and the benchmark. What only some machines have is off by default in `Machine`: games opened by path, core options, analog sticks, rumble, changing discs, messages, a second save file, a frame rate that changes. The kit knows nothing about any one system.
@@ -65,7 +65,7 @@ Systems not in the table stay on their current libretro cores.
 - Faster than the core it replaces. Measure both with every frame drawn and with frame skip.
 - Runs on Windows, macOS, Linux, Android, iOS and the web (`wasm32-unknown-unknown`), without a JIT.
 - In-game saves (`.srm`) have the same size and layout as in the replaced core and work in both directions. Test both directions.
-- Save states of the replaced core are not converted.
+- Save states of the replaced core are not converted. Ours have file names of their own (`nostyra-slotN.*`), so neither core ever loads or overwrites the other's.
 - Save states are identical on every platform: fixed-size little-endian fields, no pointers or `usize`. The header names the system and the format version, and newer versions of the core still load older states.
 - Naming: crate `nostyra-<family>`, library `nostyra_<family>_libretro`.
 
@@ -75,6 +75,24 @@ Systems not in the table stay on their current libretro cores.
 3. Add `examples/bench.rs` with one call to `nostyra_core_kit::bench::run`.
 4. Keep the fingerprint of every released state version in a test (`StateCodec::describe`, behind the `describe` feature that only `[dev-dependencies]` turn on; see `state_tests.rs`).
 5. Compare with the replaced core: `cargo run --release -p libretro-host --example compare_cores -- <our core> <other core> <rom>`.
+
+**Adding a finished core to the apps** (follow `nostyra_lynx` through the tree). Launcher, runner and UI code read the registry and need no change, unless the core has a save file with a new name (step 2) or needs rules of its own on phones (step 6).
+1. Registry (`crates/system-catalog`): a `CoreSpec` in `own_core_specs.rs` built on `OWN_CORE`, listed in `CORES` (`core_specs.rs`) and exported in `lib.rs`. Say there where its saves differ from the default core's (`save_ram_file`, `save_ram_mirror`, `rtc_file`). `OWN_CORE` offers a core online, so write `netplay: NetplaySupport::No` until step 7 has shown that it does not desync.
+2. Save files with a new name, also those the core writes itself. Without this there is no backup before a core switch, and phones do not sync the file or refuse to save it:
+   - `SAVE_FILES` or `SAVE_ENDINGS` in `crates/ipc-protocol/src/core_switch_backup.rs`;
+   - the phone list in `crates/cloud-sync/src/sync_scope.rs` (`excluded_path`); a name that joins it now also needs a `LateName`. Mirrors stay out of it;
+   - if the app writes the file: `check_name` or `MIRROR_ENDINGS` in `apps/launcher/src-tauri/src/mobile_save_checkpoint.rs`, and, for systems whose save folder the accounts of a phone share, `is_extra` in `mobile_save_pair.rs`.
+
+   `save_file_names_are_the_shared_ones` (`apps/runner/src/runner_core_spec.rs`) fails for a new name in the registry. It cannot see a file that the core writes itself: `pcsx-card2.mcd` of `nostyra_psx` is in the phone list, but not in `SAVE_FILES` yet.
+3. Packages: one line in `scripts/own-cores.txt`. The macOS, Windows, Android and iOS builds read it; a test compares it with the registry.
+4. Development builds: the package in `beforeDevCommand` of `apps/launcher/src-tauri/tauri.conf.json` and in `scripts/run-debug.ps1`, and `[profile.dev.package.<crate>]` with `opt-level = 3` in the root `Cargo.toml` (also for a new shared crate), or it is too slow to play. Release builds: `[profile.release.package.<crate>]` with `codegen-units = 1`, if *Starting a core* has not added it.
+5. Literal gate: the id in the pattern of `scripts/check-system-literals.sh` and `.ps1`.
+6. Phones: `ANDROID_OWN_CORES` in `system_groups.rs` (`IOS_OWN_CORES` is the same list today). iOS: the framework in `gen/apple/project.yml`, then `xcodegen generate` ([iOS cores](deployment-guide.md#bundled-ios-cores)). Name the core in both `NOTICE.txt` files. If it needs another picture shape or pad, `PadProfile.kt` and `PadProfile.swift`; if it can rewind there, `mobile_core_rewinds`. For the PlayStation core also `mobile_analog_pad_device` and `mobile_core_options`, which know only the default core.
+7. Tests that list the cores: `own_core_specs_tests.rs`, `netplay_core_rules_tests.rs`, `hardcore_rules_tests.rs` and the tests in `system_groups.rs`; in the runner `own_cores_real_core_suite_tests.rs`, `cross_core_save_exchange_tests`, `own_cores_netplay_synctest_tests.rs` and `own_cores_achievements_suite_tests.rs`, for a new save file name also `runner_core_spec.rs`; for phones `PadProfileTest.kt`, `PadLayoutsTests.swift`, `OwnCoresTest.kt`, `OwnCoresTests.swift` and `BundledCoreTests.swift`; the framework list in `scripts/test-ios-release-checks.sh`.
+
+   Online play: with `netplay: No` the synctest passes also when the core desyncs. Run it with `NOSTYRA_NETPLAY_SYNCTEST=1` and `--nocapture` and read its lines: every one must say `mismatches=0`. Then remove the `netplay` line from the spec; `own_core_specs_tests.rs` fails until it is gone. A core that desyncs keeps `No`, and that test needs an exception for it.
+8. Achievements: if `SYSTEM_RAM` and `SAVE_RAM` do not cover what rcheevos reads (`consoleinfo.c`), the machine needs a `memory_map`. The PlayStation core will: its scratchpad (0x1F800000, 1 KiB) lies outside main RAM.
+9. Docs: the table above; in the user guide the core table, the netplay table and the `core/<core>.toml` list; the core tables and the Linux build command of the deployment guide; `README.md`.
 
 ## TypeScript / React (M1+)
 - Strict TS, function components, hooks.

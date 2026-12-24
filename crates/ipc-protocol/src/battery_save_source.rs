@@ -1,5 +1,5 @@
 //! Which file holds a game's newest in-game save when it is kept twice: in `save.srm`
-//! (the only one phones and the web edition write) and in a mirror
+//! (the only one the web edition writes and phones sync) and in a mirror
 //! `<content>.<prefix><size>` that another core of the system reads and writes by
 //! itself (`system_catalog::SaveRamMirror`). Neither side always wins: the newer file
 //! does, and the other one is kept as `<file>.before-import-older` before it is

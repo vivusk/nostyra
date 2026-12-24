@@ -593,8 +593,8 @@ dev server at `localhost:1420`.
 The cores written for Nostyra (GPL-3.0-or-later) are built from this repository and ship inside the
 desktop, Android and iOS apps; all other desktop cores are downloaded on first use. `scripts/own-cores.txt` lists them, one
 `<cargo package> <library stem>` per line, and the packaging scripts build, copy and count what it
-lists: a new core needs one more line there and, for iOS, one framework entry in
-`gen/apple/project.yml` ([iOS cores](#bundled-ios-cores)). The launcher looks beside its executable, then in
+lists. Everything else a new core needs is in the [code standards](code-standards.md#own-emulation-cores)
+("Adding a finished core to the apps"). The launcher looks beside its executable, then in
 `../Frameworks` (`bundled_core_path.rs`).
 
 | Core | Library stem | arm64 (bytes) | macOS universal (bytes) |

@@ -1,6 +1,6 @@
 # Nostyra — System Architecture
 
-Last updated: 2026-11-10 · Status: M0–M4 + M6–M20 implemented (Windows; manual checks pending; M16 = web edition, M17 = Atari 2600 / 7800 / Lynx, M18 = PlayStation 2 on PCEE2, M19 = cloud saves, M20 = online co-op netplay, §3.8)
+Last updated: 2026-12-25 · Status: M0–M4 + M6–M20 implemented (Windows; manual checks pending; M16 = web edition, M17 = Atari 2600 / 7800 / Lynx, M18 = PlayStation 2 on PCEE2, M19 = cloud saves, M20 = online co-op netplay, §3.8)
 
 ## 1. High-Level View
 
@@ -56,15 +56,15 @@ Swift consumes borrowed BGRA pixels and interleaved stereo samples before
 the next frame. It frees owned error and notice strings with `nostyra_string_free`.
 Both platforms preserve the `android-accounts` and `android-states` directory names.
 
-The core of a session is the user's choice for the system
-(`mobile_platform_catalog::chosen_mobile_core`), limited to what the app ships:
+The core of a session is the user's choice for the system (§5.1, *Core choice*;
+`mobile_platform_catalog::chosen_mobile_core`), limited to what the app ships:
 `ANDROID_OWN_CORES` and `IOS_OWN_CORES` list our cores in the two apps. A choice
 this device does not have stays stored, the default core plays and the start message says
 so once. Our cores use the desktop files on every platform: `nostyra-slotN.*` and
 `nostyra-auto.*` in the save folder, never a container. The native game screen asks the
 session for the picture file of a slot (`StateSlots::thumbnail`), so pictures follow the same names.
 
-- `mobile_game_saves` applies the desktop save rules (§3.9) to a session: file names of the core,
+- `mobile_game_saves` applies the desktop save rules (§5.1, *One save, two cores*) to a session: file names of the core,
   the newer of `save.srm` and an EEPROM mirror, a copy before another core plays
   (`<file>.before-import-<core>[-<account>]`, with the account where accounts share the folder;
   another core's copies from before the first sign-in count for every account).
@@ -75,7 +75,7 @@ session for the picture file of a slot (`StateSlots::thumbnail`), so pictures fo
 - An interrupted checkpoint blocks sync until the game is saved again. A core that writes its
   save by itself (Handy, Mesen with an EEPROM) lifts the block with a clean exit.
 - The ROM is staged as `content.<ext>`, so our NES and Atari cores cannot see a `(Europe)` in
-  its file name. They go by the header (NES 2.0) or the picture (Atari) alone.
+  its file name. They go by the header (NES 2.0, A78) or, on the 2600, by the length of the picture alone.
 
 #### iOS native game screen
 
@@ -144,14 +144,16 @@ nostyra/
 ├── crates/
 │   ├── libretro-host/         # libretro FFI, core loading, callbacks           [M0]
 │   ├── nostyra-core-kit/      # shared by our own cores: libretro boundary, save states, benchmark; see §3.9
-│   ├── nostyra-snes/          # our own SNES core as a libretro cdylib (experimental, not in the registry); see §3.9
-│   ├── nostyra-nes/           # our own NES core as a libretro cdylib (experimental, not in the registry); see §3.10
+│   ├── nostyra-snes/          # our own SNES core as a libretro cdylib (experimental); see §3.9
+│   ├── nostyra-nes/           # our own NES core as a libretro cdylib (experimental); see §3.10
 │   ├── nostyra-cpu-6502/      # 6502 for our own cores (NES, Atari); see §3.10
-│   ├── nostyra-gb/            # our own Game Boy / Color core as a libretro cdylib (experimental, not in the registry); see §3.11
+│   ├── nostyra-gb/            # our own Game Boy / Color core as a libretro cdylib (experimental); see §3.11
 │   ├── nostyra-gb-sound/      # sound chip shared by nostyra-gb and nostyra-gba
-│   ├── nostyra-gba/           # our own Game Boy Advance core as a libretro cdylib (experimental, not in the registry); see §3.12
-│   ├── nostyra-sega/          # our own Sega 8/16-bit core as a libretro cdylib (experimental, not in the registry); see §3.13
-│   ├── nostyra-atari/         # our own Atari 2600 and 7800 core as a libretro cdylib (experimental, not in the registry); see §3.14
+│   ├── nostyra-gba/           # our own Game Boy Advance core as a libretro cdylib (experimental); see §3.12
+│   ├── nostyra-sega/          # our own Sega 8/16-bit core as a libretro cdylib (experimental); see §3.13
+│   ├── nostyra-atari/         # our own Atari 2600 and 7800 core as a libretro cdylib (experimental); see §3.14
+│   ├── nostyra-lynx/          # our own Atari Lynx core as a libretro cdylib (experimental); see §3.15
+│   ├── nostyra-psx/           # our own PlayStation core as a libretro cdylib (experimental, not in the registry); see §3.16
 │   ├── video-renderer/        # wgpu frame upload, scaling, shaders             [M0/M3]
 │   ├── hw-render-gl/          # OpenGL backend of the hw-render API: hidden SDL3 GL context, FBO, readback [M10]
 │   ├── audio-output/          # SDL3 audio stream, resampler, DRC               [M0]
@@ -363,7 +365,7 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 
 ### 3.9 Own SNES core (`crates/nostyra-snes`)
 - Which systems share a core, and what every own core must meet: [code standards](code-standards.md#own-emulation-cores).
-- Loaded like any other core (`nostyra-runner --core`); not in the core registry yet. `Console` is safe Rust. `libretro_core.rs` describes it to `crates/nostyra-core-kit`, which holds the unsafe C boundary for all our cores: `frontend.rs` keeps the callbacks and the machine behind a lock, `export_libretro_core!` makes the C functions.
+- Loaded like any other core. Ships with the apps and can be chosen beside Snes9x (§5.1, *Core choice*), as our other cores can beside their systems' default ones; only the PlayStation core (§3.16) is not in the registry yet. `Console` is safe Rust. `libretro_core.rs` describes it to `crates/nostyra-core-kit`, which holds the unsafe C boundary for all our cores: `frontend.rs` keeps the callbacks and the machine behind a lock, `export_libretro_core!` makes the C functions.
 - Event driven: the CPU runs to the next scanline event (IRQ, DRAM refresh, HBlank, line end). Sound, picture and cartridge chips catch up at events or when the CPU touches them. Loops that only wait are skipped (`idle_loop.rs`, `Apu::skip_idle_loop`), also across scanline events that cannot disturb them and while the SuperFX works (`waiting.rs`).
 - Shortcuts for speed; each has to give the same result, clock for clock, as the plain way it replaces:
   - SuperFX code from the ROM is decoded once into short blocks (`gsu_decoder.rs`, `gsu_blocks.rs`) that `gsu_steps.rs` runs. Everything unusual goes to the interpreter (`gsu_opcodes.rs`); `gsu_tests.rs` runs random programs through both.
@@ -477,7 +479,7 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - Memory map (§3.9): internal RAM at 0x03000000, external RAM at 0x02000000, save memory at 0x0E000000 (first 64 KiB).
 
 ### 3.13 Own Sega core (`crates/nostyra-sega`)
-- Mega Drive, Master System, Game Gear and SG-1000 in one libretro core, to replace Genesis Plus GX; not in the core registry yet. No Sega CD, no 32X. The file extension names the system (`system.rs`): `md`, `gen`, `smd` and `bin` are Mega Drive, then `sms`, `gg` and `sg`. Files stored by a copier (512 bytes of header, then 16 KiB blocks with the odd bytes first) are recognised by their contents, not by the name, and put in order; a plain ROM behind such a header runs neither here nor in Genesis Plus GX.
+- Mega Drive, Master System, Game Gear and SG-1000 in one libretro core, to replace Genesis Plus GX. No Sega CD, no 32X. The file extension names the system (`system.rs`): `md`, `gen`, `smd` and `bin` are Mega Drive, then `sms`, `gg` and `sg`. Files stored by a copier (512 bytes of header, then 16 KiB blocks with the odd bytes first) are recognised by their contents, not by the name, and put in order; a plain ROM behind such a header runs neither here nor in Genesis Plus GX.
 - Shared by all four: the Z80 (`z80.rs`) and the PSG (`psg.rs`). The three 8-bit systems are `console8.rs` with the video chip `video8.rs`; the Mega Drive is `megadrive.rs` with the 68000 (`m68k.rs`), its video chip (`vdp.rs`) and the YM2612.
 - SVP (`svp.rs`): the signal processor in the cartridge of Virtua Racing, chosen by `SV` at 1C8 in the header. Written from the "SVP doc" by notaz, with help from Tasco Deluxe. Its speed is not documented; 4 master clocks per instruction give the game the same pace as Genesis Plus GX.
 - Event driven: the processor runs to the next interrupt; video, Z80 and sound catch up when something touches them. Loops that only wait or count down are skipped (`z80/idle.rs`, `m68k/idle.rs`, `svp/processor.rs`), without a trace: the state is that of a run that skips nothing.
@@ -540,7 +542,7 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
   - A line of the picture that has the same bytes and colors as in the last frame is not turned into pixels again (`picture.rs`).
   - Sound does work only where a level changes. A channel that only alternates between two levels, every 10 microseconds or faster, cannot be heard, and games silence channels that way: it is played as silence (`sound.rs`), while its registers go on as usual. What the listener hears of a channel is therefore part of a save state; without it every loaded state, and so run-ahead, would click.
 - `random_program_tests.rs` runs random programs on four machines: as usual, without skipping loops, reloaded from its state after every frame (sometimes after a frame of run-ahead), and never drawing. States have to be identical, and so do picture and sound where they are made. `sprite_tests.rs` and `timer_tests.rs` compare with slow, simple models written from the manual, `state_tests.rs` loads damaged states. `NOSTYRA_LYNX_SEEDS` sets the number of cases; run some hundreds before a release (`NOSTYRA_LYNX_SEEDS=500 cargo test --release -p nostyra-lynx`).
-- In-game saves: the EEPROM that the header names (byte 60), as `RETRO_MEMORY_SAVE_RAM`, 128 to 2048 bytes. Handy offers no save memory and writes `<content>.eeprom` to the save directory itself. Our bytes are the same as in that file, for all sizes, with 8-bit and with 16-bit words; checked in both directions with a self-written program. The runner loads and writes `content.eeprom` for this core, the file Handy uses (`CoreSpec.save_ram_file`). Handy loads only the first 1024 bytes of a 2048-byte file, so going back to Handy may lose the second half; the copy made at that switch, `content.eeprom.before-import-handy`, still has it.
+- In-game saves: the EEPROM that the header names (byte 60), as `RETRO_MEMORY_SAVE_RAM`, 128 to 2048 bytes. Handy offers no save memory and writes `<content>.eeprom` to the save directory itself. Our bytes are the same as in that file, for all sizes, with 8-bit and with 16-bit words; checked in both directions with a self-written program. The runner loads and writes `content.eeprom` for this core, the file Handy uses (`CoreSpec.save_ram_file`). Handy loads only the first 1024 bytes of a 2048-byte file, so going back to Handy may lose the second half. The copy made at the first switch back, `content.eeprom.before-import-handy`, still has it; it is never renewed, so what our core saves there after that switch is in no copy.
 - Buttons: A, B, L = Option 1, R = Option 2, Start = Pause. Games that are played upright turn the picture and the D-pad as Handy does. Select, which turns the screen in Handy, does nothing. Opposite directions on the D-pad cancel each other, as the console's cross can only be pushed to one side.
 - `Memory::Work` is the whole 64 KiB of RAM at the console's addresses, also where registers cover it.
 - Save states: as in §3.9, with the tag `NOSTLYNX` and the fixture in `test-assets/states/nostyra_lynx` (`cargo test -p nostyra-lynx write_state -- --ignored`).
@@ -644,9 +646,10 @@ Contract in `crates/ipc-protocol`; launcher side in `crates/runner-session` (Tau
 - Exit codes 0/2/3/4/5/6 (6 = `EXIT_GRAPHICS`, `HostError::HwRenderUnavailable` → `SessionErrorKind::Graphics`, "This system needs OpenGL 3.3 graphics — update the graphics driver."); anything else, a Windows exception or a signal = `crashed`. stderr tail
   (20 lines) kept for error details; 15 s without `Started` = launch timeout (UI only).
 - Core downloads are validated out of process with `nostyra-runner --probe-core <lib>`.
-- Cores (M6): the launcher resolves the core of a game from its system (`system_catalog::core_for_system`);
-  no core is required at first run. Play with the core missing fails with `{ kind: "core_missing", coreId }`
-  and the UI offers the download (install prompt), as does Settings → Emulator cores. `get_core_status` /
+- Cores (M6): the launcher resolves the core of a game from its system and the user's choice for it (§5.1,
+  *Core choice*); no core is required at first run. Play with the core missing fails with `{ kind: "core_missing", coreId }`
+  and the UI offers the download (install prompt), as does Settings → Emulator cores; a core that ships with the
+  app is never downloaded. `get_core_status` /
   `download_core` take a `coreId`; download events carry it (one download at a time). The runner's size
   limits, saves folder and system config layer come from its `SystemSpec`; an unknown `--system` or an
   unclassifiable ROM exits 4 (ROM rejected).
@@ -1104,6 +1107,60 @@ their artwork files first**, or a reused id would show another game's art.
     user's dump; `ps2_bios_test_gate.rs` copies the files that parse as `<stem lower>.bin`, never sidecars) and
     skip with one note otherwise — so they never run in CI (`ci.yml` fetches the core only). No BIOS in the repo,
     ever.
+- **Core choice**: a system can have several cores. `SystemSpec.default_core_id` names the default one; our own
+  cores (`own_core_specs.rs`, §3.9–§3.15) are offered beside it. In `CoreSpec`, `source` says where a core comes from
+  (`Buildbot` = downloaded, `Bundled` = built and shipped with the app: never downloaded, version = app version),
+  `experimental` gives it the badge, and `state_stem_prefix` keeps its state files apart.
+  - *Which core plays*: the launcher asks `core_resolution::chosen_core_for_platform` wherever it needs the core of
+    a game; netplay guests take the host's (§3.8). The runner goes by the library it was given: `core_for_library`
+    finds the spec from the file name, and an unknown name gets the default core's rules and a warning.
+  - *Stored choice* (`config_layers::core_choice_store`): `<data>/config/core-choices/<system>.json`,
+    `{"core":"<core id>"}`, read at every Play. No file = never chosen. Going back to the default writes its id and
+    deletes nothing. On this device only a click in Settings writes a choice (`set_core_choice`), and only a core it
+    can use; the sync puts files from other devices in place as they are.
+  - *Fallback*: resolving only reads. A stored core this device cannot use (unknown id, wrong system, library
+    missing) stays stored, the default core plays, and the player is told once per system and core in one run of the
+    app (event `core-fallback-notice`; on phones the start message). Settings shows it as "not available".
+  - *Library files* of our cores (`<stem>` = `CoreSpec.library_stem`):
+
+    | Platform | Place |
+    |---|---|
+    | Windows | `<stem>.dll` beside `Nostyra.exe` |
+    | macOS | `lib<stem>.dylib` in `Nostyra.app/Contents/Frameworks` |
+    | Linux and dev builds | `lib<stem>.so` / `.dylib` / `<stem>.dll` beside the launcher in `target/<profile>/` |
+    | Android | `libnostyra_<core id>.so` in the APK |
+    | iOS | `<stem>.framework` in the app's `Frameworks` |
+
+    On desktop `bundled_core_path.rs` searches `NOSTYRA_BUNDLED_CORES` (debugging, tests), the launcher's folder, then
+    `../Frameworks`. Packaging: [deployment guide](deployment-guide.md#nostyras-own-cores-in-a-release).
+  - *State files*, all in the game's save folder; no core lists, loads or overwrites another group's. The Detail
+    page says how many the other core has (`get_other_core_states`):
+
+    | Files | Written by |
+    |---|---|
+    | `slotN.*`, `auto.*` | the system's default core (on phones only Snes9x and Genesis Plus GX, §1.2) |
+    | `nostyra-slotN.*`, `nostyra-auto.*` | our own core, on every platform |
+    | `web-slotN.*`, `web-auto.*` | the web edition |
+
+  - *Sync of the choice* (`cloud_core_choice_sync.rs`): the folder is a cloud unit of its own,
+    `shared/core-choices`, limited to `<name>.json` files of at most 4 KiB. It is sent right after a choice and
+    checked with every library pass; `core-choices-changed` refreshes the UI. Files merge one by one, so changes to
+    different systems never meet. For the same system the later change wins without a question
+    (`ConflictRule::NewerWins`, only this unit; in the same second the cloud's), and the losing file goes to the
+    backups. A choice for a core this device lacks is kept and passed on as it is, never replaced by the fallback.
+    Older app versions do not know the unit and leave it alone.
+  - *Later change* means the file time. A pulled file has the time of its download, so
+    `<data>/cloud/received/shared/core-choices.json` records which files only came from the cloud: these never win.
+    An older choice can still win when
+    - the clocks of two devices differ;
+    - `<data>/cloud/` is lost, or a tool that does not keep file times copied the data folder;
+    - a device tries another core, goes back and syncs before an earlier change made offline elsewhere arrives (its
+      file equals the cloud's, so the time of going back is not sent);
+    - the app dies between placing a pulled file and recording it (milliseconds).
+
+    A choice that came from one account also loses to any choice in the next account. In all cases picking the core
+    again settles it.
+  - The web edition has no choice: its catalog (`web-bindings`) lists default cores only.
 - **Battery memory** (runner `sram_persistence`): `SAVE_RAM` → `save.srm`, and `RETRO_MEMORY_RTC` →
   `rtc.bin` when the core keeps a cartridge clock apart from SRAM (mGBA's Game Boy MBC3 games: 48 bytes,
   restored before the first frame so the in-game clock advances by the time the game was closed; GBA
@@ -1127,7 +1184,9 @@ their artwork files first**, or a reused id would show another game's art.
     equal, and every flush writes both. If they differed, the first flush writes both even without new progress,
     and copies the one that lost to `<file>.before-import-older` first (only the latest is kept). If that copy
     fails, the file is not overwritten and the next flush tries again. File times are data here: whoever puts an
-    older version of a save back must give it its old time. Phones and the web edition write only `save.srm`.
+    older version of a save back must give it its old time. The web edition writes only `save.srm`. Phones
+    follow the same rule as the desktop, but sync only `save.srm`: a mirror is named after the ROM file, so each device
+    would add one of its own.
     Mesen never reads that file, and it writes its own at every exit, also without new progress (measured), so
     opening a game in Mesen is enough to make its file the newer one.
     Known limit: a cloud pull gives files the time of their download, one after the other in name order. When
@@ -1139,7 +1198,8 @@ their artwork files first**, or a reused id would show another game's art.
     per file and core, never overwritten or removed, not synced to the cloud. A game without a save gets the
     empty marker `no-save.before-import-<core id>`, so that the way back is backed up; so does one whose only
     copies failed. The player sees "In-game save backed up before first use with <core>" instead of the menu hint,
-    or just "In-game save backed up" when the core has been started before. If a copy fails, a message says so, the
+    or just "In-game save backed up" when that core already has a copy or marker for the game (so the first way back
+    to the default core also says "before first use"). If a copy fails, a message says so, the
     game starts all the same and the next start tries again. `--print-config` makes no copy and gives the core an
     empty save folder.
   - The launcher's `sram-newer` check reads the file the runner would load
@@ -1279,11 +1339,12 @@ Root = `ipc_protocol::data_root()`: the folder chosen in Settings → Data folde
 ```
 <root>/
 ├── nostyra.db    # M1+
-├── cores/        # M1+: downloaded/bundled cores
-├── config/       # M3: global.toml, system/<id>.toml, core/<id>.toml, game/<platform>/<rom> [<ID>].toml
+├── cores/        # M1+: downloaded cores (our own are in the app, §5.1)
+├── config/       # M3: global.toml, system/<id>.toml, core/<id>.toml, game/<platform>/<rom> [<ID>].toml; core-choices/<system>.json = the core chosen for a system (§5.1)
+├── cloud/        # M19: sync state: base/<account>/ (last synced file lists), received/ (core choices that came from the cloud), backups/, device id, sign-in (desktop)
 ├── sessions/pending/ # M1: runner play-session records awaiting import by the launcher; M16: <ms>-web.json from the web edition (rom_path = web:<folder>/<path>, matched by content_sha1 = games.sha1, any case; kept up to 30 days while no game has that sha1, then dropped)
 ├── temp/staged-content/<pid>/ # M9: content.<ext> staged for a path-loading core while a game runs
-├── saves/        # <platform>/<rom> [<ID>]/ = one folder per game (ps2: save states only, M18): save.srm, rtc.bin (cartridge clock, M7), rtc.nostyra.bin (Nostyra SNES), <file>.before-import-<core id> (copy before a core switch), slotN.state + slotN.json {core_name, core_version, created_at, sram_crc32?, rom_patch_crc32?, state_len?, state_crc32?, content_tag? (M14)} + slotN.png thumbnail (clean core frame); auto.* = resume point (M4); M16 web edition files in the same folder: web-slot0..9.* / web-auto.* (never listed, loaded or deleted by the desktop; removing a missing game deletes them with the folder), save.web.srm (web-only SRAM, never read by the desktop); User/ = Dolphin's GCI memory card, Wii NAND and shader cache (gc / wii, M14); content.eeprom = Lynx cartridge EEPROM, written by Handy (M17) and Nostyra Lynx
+├── saves/        # <platform>/<rom> [<ID>]/ = one folder per game (ps2: save states only, M18): save.srm, rtc.bin (cartridge clock, M7), rtc.nostyra.bin (Nostyra SNES), <file>.before-import-<core id> (copy before a core switch), <file>.before-import-older (the older of two NES EEPROM saves), nostyra-slotN.* / nostyra-auto.* (states of our own cores, same format), slotN.state + slotN.json {core_name, core_version, created_at, sram_crc32?, rom_patch_crc32?, state_len?, state_crc32?, content_tag? (M14)} + slotN.png thumbnail (clean core frame); auto.* = resume point (M4); M16 web edition files in the same folder: web-slot0..9.* / web-auto.* (never listed, loaded or deleted by the desktop; removing a missing game deletes them with the folder), save.web.srm (web-only SRAM, never read by the desktop); User/ = Dolphin's GCI memory card, Wii NAND and shader cache (gc / wii, M14); content.eeprom = Lynx cartridge EEPROM, written by Handy (M17) and Nostyra Lynx
 ├── achievements/ # M15: credentials.json {user, token} (plaintext, 0600 on Unix), pending/<ms>-<rand>.json offline journal, games/<sha1>.json runner snapshot for the launcher tab, offline-cache/<user>/ last server answers (login2.json incl. the token, sets/<hash>.json, sessions/<hash>.json; removed on logout / login expiry / account switch)
 ├── cache/achievement-badges/ # M15: <badge>.png, <badge>_lock.png, game_<icon>.png (shared by runner and launcher)
 ├── logs/         # v0.1.0: launcher-<YYYYMMDD-HHMMSS>.log per launcher start, runner-<stamp>-<system>.log per game session (10 MiB cap), nostyra-bug-report-<stamp>.zip; cleanup at every start keeps 10 launcher + 30 runner logs, drops logs > 14 days and zips > 7 days (`ipc_protocol::log_files`); not moved by a data-folder change
