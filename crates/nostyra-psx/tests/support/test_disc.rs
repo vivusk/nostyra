@@ -108,7 +108,8 @@ fn image(number: u8) -> Vec<u8> {
             1,
             (n / 4 % 2) as u8,
             kind,
-            u8::from(is_sound) * (n / 8 % 4) as u8,
+            // Mono and stereo, and both rates.
+            u8::from(is_sound) * [0, 1, 4, 5][n as usize / 8 % 4],
         ];
         sector[16..20].copy_from_slice(&subheader);
         sector[20..24].copy_from_slice(&subheader);

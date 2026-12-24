@@ -466,9 +466,9 @@ impl Console {
                 drive.due += time;
                 drive.passed = frame;
                 drive.position = frame + 1;
-                self.receive_sector(frame);
+                self.receive_sector(frame, now);
             }
-            activity::PLAYING => self.play_sector(lead_out),
+            activity::PLAYING => self.play_sector(lead_out, now),
             _ => drive.due = NEVER,
         }
     }
@@ -485,7 +485,7 @@ impl Console {
     }
 
     /// Hands a sector to the program, or to the sound decoder.
-    fn receive_sector(&mut self, frame: u32) {
+    fn receive_sector(&mut self, frame: u32, now: u64) {
         let is_data = self.keep_header(frame);
         let drive = &mut self.cdrom;
         if is_data {
@@ -494,6 +494,9 @@ impl Console {
             let is_wanted =
                 drive.mode & mode::FILTER == 0 || (file, channel) == (drive.file, drive.channel);
             if is_sound && drive.mode & mode::COMPRESSED_AUDIO != 0 && is_wanted {
+                self.run_spu(now);
+                let sector = self.discs.sector(frame);
+                self.spu.cd.push_compressed(sector[19], &sector[24..]);
                 return;
             }
             if is_sound && drive.mode & mode::FILTER != 0 {
@@ -506,7 +509,7 @@ impl Console {
         drive.announces_sector = true;
     }
 
-    fn play_sector(&mut self, lead_out: u32) {
+    fn play_sector(&mut self, lead_out: u32, now: u64) {
         let frame = self.cdrom.position;
         let report = self.disc_position(frame);
         let last = self.disc_position(self.cdrom.passed);
@@ -523,23 +526,46 @@ impl Console {
         drive.due += drive.sector_time();
         drive.passed = frame;
         drive.has_header = false;
+        let (is_skipping, mode) = (drive.skip != 0, drive.mode);
         drive.position = (frame + 1).saturating_add_signed(drive.skip);
         if drive.position < 150 {
             drive.position = 150;
             drive.skip = 0;
         }
+        // Data makes no sound, and hardly anything is heard of a song while searching.
+        let mut peak = 0;
+        if !is_skipping && !self.is_data_at(frame) {
+            self.run_spu(now);
+            let sector = self.discs.sector(frame);
+            self.spu
+                .cd
+                .push_song(sector, mode & mode::DOUBLE_SPEED != 0);
+            peak = loudest(sector);
+        }
+        let drive = &mut self.cdrom;
         let [track, index, m, s, f, am, as_, af] = report;
         if drive.mode & mode::REPORT != 0 && af & 15 == 0 {
             let status = drive.status();
+            let [low, high] = peak.to_le_bytes();
             let [minute, second, frame] = if af & 0x10 == 0 {
                 [am, as_, af]
             } else {
                 [m, s | 0x80, f]
             };
-            let content = [status, track, index, minute, second, frame, 0, 0];
+            let content = [status, track, index, minute, second, frame, low, high];
             drive.notify(kind::DATA, &content);
         }
     }
+}
+
+/// The highest level of the left side.
+fn loudest(sector: &[u8]) -> u16 {
+    let levels = sector
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|&[low, high, _, _]| i16::from_le_bytes([low, high]).unsigned_abs());
+    levels.max().unwrap_or(0).min(0x7FFF)
 }
 
 impl Cdrom {

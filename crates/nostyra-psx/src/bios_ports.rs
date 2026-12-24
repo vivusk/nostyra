@@ -273,7 +273,7 @@ impl Console {
         let mut buttons = 0;
         for port in 0..2 {
             let buffer = place::OWN_PAD_BUFFERS + 0x24 * port;
-            let is_fine = self.peek8(buffer) == 0 && self.peek8(buffer + 1) == 0x41;
+            let is_fine = self.peek8(buffer) == 0 && matches!(self.peek8(buffer + 1), 0x41 | 0x73);
             let pair = if is_fine {
                 self.peek16(buffer + 2).swap_bytes()
             } else {

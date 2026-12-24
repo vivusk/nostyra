@@ -91,9 +91,12 @@ impl Console {
         for (old, new) in self.ports.iter_mut().zip(&mut fresh.ports) {
             std::mem::swap(&mut old.card.data, &mut new.card.data);
         }
+        fresh.plugged = self.plugged;
+        fresh.plug_in();
         fresh.region = self.region;
         fresh.has_own_bios = self.has_own_bios;
         fresh.is_plain = self.is_plain;
+        fresh.is_audible = self.is_audible;
         fresh.bios_id = self.bios_id;
         fresh.program = std::mem::take(&mut self.program);
         fresh.discs = std::mem::take(&mut self.discs);

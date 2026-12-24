@@ -19,7 +19,6 @@ pub mod reg {
     pub const V0: usize = 2;
     pub const V1: usize = 3;
     pub const A0: usize = 4;
-    pub const T1: usize = 9;
     pub const S0: usize = 16;
     pub const GP: usize = 28;
     pub const SP: usize = 29;
@@ -678,10 +677,6 @@ impl Console {
 
     pub(crate) fn poke32(&mut self, address: u32, value: u32) {
         self.poke::<Word>(address, value);
-    }
-
-    pub(crate) fn poke16(&mut self, address: u32, value: u16) {
-        self.poke::<Half>(address, value.into());
     }
 
     pub(crate) fn poke8(&mut self, address: u32, value: u8) {

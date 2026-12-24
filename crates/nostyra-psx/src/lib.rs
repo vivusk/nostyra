@@ -4,8 +4,6 @@
 //! `Console` is the machine and is plain safe Rust; `libretro_core` connects it to the C
 //! boundary in `nostyra-core-kit`.
 #![deny(unsafe_code)]
-// Names of parts that later stages bring.
-#![allow(dead_code)]
 
 mod beam;
 mod bios;
@@ -19,6 +17,7 @@ mod bios_sort;
 mod bios_tests;
 mod bios_text;
 mod card;
+mod cd_audio;
 mod cdrom;
 mod cdrom_commands;
 #[cfg(test)]
@@ -31,7 +30,9 @@ mod cpu_tests;
 #[cfg(test)]
 mod device_tests;
 mod disc;
+mod disc_sound;
 mod dma;
+mod envelope;
 mod gpu;
 mod gpu_commands;
 #[cfg(test)]
@@ -48,13 +49,21 @@ mod op;
 mod pad;
 mod paint;
 mod plain;
+mod port;
+#[cfg(test)]
+mod port_tests;
 #[cfg(test)]
 mod random_program_tests;
+mod reverb;
 mod run;
 mod save_state;
 mod scan_out;
 mod serial;
 mod shapes;
+mod sound_tables;
+#[cfg(test)]
+mod sound_tests;
+mod spu;
 mod startup;
 #[cfg(test)]
 mod state_tests;
@@ -65,5 +74,6 @@ mod test_disc;
 mod test_programs;
 mod timers;
 mod transfer;
+mod voice;
 #[cfg(test)]
 mod wasm_tests;

@@ -4,6 +4,7 @@ use nostyra_core_kit::{SavedState, StateCodec};
 
 use crate::console::Console;
 use crate::cpu::NOWHERE;
+use crate::port::Port;
 
 /// Goes up by one when a release changes what is saved. Never change or reorder the fields
 /// of a released version: add new ones as `since` the next version. `state_tests` checks it.
@@ -64,16 +65,9 @@ impl SavedState for Console {
         }
         codec.bytes(&mut self.memory.ram[..]);
         codec.bytes(&mut self.memory.scratchpad);
-        for pixels in self.gpu.vram.as_chunks_mut::<256>().0 {
-            let mut bytes = [0; 512];
-            for (pair, pixel) in bytes.as_chunks_mut().0.iter_mut().zip(&*pixels) {
-                *pair = pixel.to_le_bytes();
-            }
-            codec.bytes(&mut bytes);
-            for (pair, pixel) in bytes.as_chunks().0.iter().zip(pixels) {
-                *pixel = u16::from_le_bytes(*pair);
-            }
-        }
+        halfwords(codec, &mut self.gpu.vram[..]);
+        halfwords(codec, &mut self.spu.ram[..]);
+        halfwords(codec, self.spu.cd.waiting());
         // The others are not real.
         for register in &mut self.cpu.r[..32] {
             codec.item(register);
@@ -84,26 +78,25 @@ impl SavedState for Console {
         fields!(codec, self, cpu, clock);
         fields!(codec, self.code, tags, cache_control);
         fields!(
-            codec,
-            self,
-            gte,
-            interrupts,
-            timers,
-            timer_due,
-            dma,
-            gpu,
-            control,
-            sound_registers,
-            mdec,
-            cdrom,
-            serial,
-            ports,
-            region,
-            video_due,
-            is_blank
+            codec, self, gte, interrupts, timers, timer_due, dma, gpu, control, spu, mdec, cdrom,
+            serial, ports, region, video_due, is_blank
         );
         if codec.is_loading() {
             self.after_loading();
+        }
+    }
+}
+
+/// Passes large blocks through quickly. Their length is a multiple of 256.
+fn halfwords(codec: &mut StateCodec<'_>, values: &mut [u16]) {
+    for values in values.as_chunks_mut::<256>().0 {
+        let mut bytes = [0; 512];
+        for (pair, value) in bytes.as_chunks_mut().0.iter_mut().zip(&*values) {
+            *pair = value.to_le_bytes();
+        }
+        codec.bytes(&mut bytes);
+        for (pair, value) in bytes.as_chunks().0.iter().zip(values) {
+            *value = u16::from_le_bytes(*pair);
         }
     }
 }
@@ -142,7 +135,10 @@ impl Console {
         self.video_due = self.video_due.clamp(earliest, clock + LONGEST_PICTURE);
         self.repair_cdrom();
         self.serial.repair();
+        self.ports.iter_mut().for_each(Port::repair);
+        self.plug_in();
         self.mdec.repair(clock);
+        self.spu.repair(clock, earliest);
         let due = self.timer_due.iter_mut();
         let due = due.chain(self.dma.channels.iter_mut().map(|channel| &mut channel.due));
         let due = due

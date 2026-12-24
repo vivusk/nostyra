@@ -78,18 +78,6 @@ impl Code {
         }
     }
 
-    /// Tells of a write to a longer piece of RAM.
-    pub fn written_range(&mut self, start: usize, length: usize) {
-        if length == 0 {
-            return;
-        }
-        for piece in start >> 6..=(start + length - 1) >> 6 {
-            if self.marks.get(piece) == Some(&true) {
-                self.forget(piece << 4, 16);
-            }
-        }
-    }
-
     /// Forgets instructions and all that depends on them.
     #[inline(never)]
     fn forget(&mut self, at: usize, count: usize) {

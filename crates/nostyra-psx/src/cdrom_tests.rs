@@ -10,13 +10,13 @@ use crate::test_programs::{console_with_discs, state};
 
 const DRIVE: u32 = 0x1F80_1800;
 
-struct Bench {
-    console: Console,
+pub(crate) struct Bench {
+    pub console: Console,
 }
 
 impl Bench {
     /// A processor that runs in a circle, so that only the drive does something.
-    fn new() -> Self {
+    pub fn new() -> Self {
         let mut console = console_with_discs(false);
         console.has_own_bios = false;
         console.poke32(0x8001_0000, 0x1000_FFFF);
@@ -60,7 +60,7 @@ impl Bench {
         None
     }
 
-    fn command(&mut self, command: u8, parameters: &[u8]) -> (u8, Vec<u8>) {
+    pub fn command(&mut self, command: u8, parameters: &[u8]) -> (u8, Vec<u8>) {
         for &parameter in parameters {
             self.write(0, 2, parameter);
         }
@@ -74,7 +74,7 @@ impl Bench {
         self.answer().unwrap()
     }
 
-    fn go_to(&mut self, sector: u32) {
+    pub fn go_to(&mut self, sector: u32) {
         let place = disc_image::cd_image::to_msf(sector + 150);
         assert_eq!(self.command(2, &place).0, kind::ACKNOWLEDGE);
     }
@@ -86,7 +86,7 @@ impl Bench {
         (0..length).map(|_| self.read(2)).collect()
     }
 
-    fn raw(&mut self, sector: u32) -> Vec<u8> {
+    pub fn raw(&mut self, sector: u32) -> Vec<u8> {
         self.console.discs.sector(sector + 150).to_vec()
     }
 }

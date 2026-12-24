@@ -69,7 +69,7 @@ const PLACES: [u32; 18] = [
     0xA002_0000,
     0x0002_0200,
     0x1F80_0000,
-    0x1F80_0200,
+    0x1F80_1D80,
     0x1F80_1040,
     0x1F80_1070,
     0x1F80_1080,
@@ -251,6 +251,17 @@ fn use_devices(console: &mut Console, random: &mut Random) {
     console.write_io(0x1F80_104A, 0x1003 | random.below(2) << 13 | 0x10, 2, now);
     console.write_io(0x1F80_104E, 0x88, 2, now);
     console.write_io(0x1F80_1040, [1, 0x81][random.below(2) as usize], 1, now);
+
+    // Voices, whatever their settings are, and a transfer into their memory.
+    for _ in 0..8 {
+        let register = [random.below(0xC0), 0xC0 + random.below(0x40)][random.below(2) as usize];
+        console.write_io(0x1F80_1C00 + 2 * register, random.next(), 2, now);
+    }
+    console.write_io(0x1F80_1D88, random.next(), 4, now);
+    console.write_io(0x1F80_1DAA, 0xC0A5 | random.next() & 0x3F40, 2, now);
+    console.write_io(0x1F80_10C0, 0x1_0000, 4, now);
+    console.write_io(0x1F80_10C4, 0x8_0010, 4, now);
+    console.write_io(0x1F80_10C8, 0x0100_0201, 4, now);
 
     // A command, and transfers in both directions.
     if random.below(2) == 0 {

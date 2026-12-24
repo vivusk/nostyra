@@ -15,7 +15,6 @@ pub mod channel {
     pub const GPU: usize = 2;
     pub const CDROM: usize = 3;
     pub const SPU: usize = 4;
-    pub const PORT: usize = 5;
     pub const ORDERING_TABLE: usize = 6;
 }
 
@@ -30,6 +29,8 @@ mod control {
 
 /// Cycles per word, without what the row changes of the memory cost.
 const WORD_TIME: [u64; CHANNELS] = [1, 1, 1, 24, 4, 20, 1];
+/// The SPU takes 24 halfwords during each sample, so it makes the blocks wait.
+const SOUND_WORD_TIME: u64 = 64;
 
 /// Command lists run ahead of the GPU by this much: about what its buffer holds.
 const LIST_LEAD: u64 = 600;
@@ -159,6 +160,9 @@ impl Console {
             self.dma.channels[n].due = NEVER;
             return;
         }
+        if n == channel::SPU {
+            self.run_spu(now);
+        }
         if self.dma.channels[n].is_over {
             return self.finish_dma(n);
         }
@@ -254,7 +258,12 @@ impl Console {
                 ..
             } = self.dma.channels[n];
             let end = self.move_words(n, base, size, control, now + time);
-            time += u64::from(size) * self.word_time(n) + u64::from(size / 5) + 10;
+            let word_time = if n == channel::SPU {
+                SOUND_WORD_TIME
+            } else {
+                self.word_time(n)
+            };
+            time += u64::from(size) * word_time + u64::from(size / 5) + 10;
             let blocks = (count >> 16).wrapping_sub(1) & 0xFFFF;
             let channel = &mut self.dma.channels[n];
             channel.control &= !control::FORCED;
@@ -278,6 +287,11 @@ impl Console {
             4
         };
         let mut address = base & !3;
+        if n == channel::SPU {
+            let writes = control & control::FROM_RAM != 0;
+            self.move_sound(address, words, step, writes);
+            return address.wrapping_add(step.wrapping_mul(words));
+        }
         if control & control::FROM_RAM != 0 {
             for _ in 0..words {
                 let word = self.memory.word(address);
@@ -360,7 +374,10 @@ impl Console {
             channel::MDEC_IN => self.mdec.is_ready_for_input(),
             channel::MDEC_OUT => self.mdec.is_ready_for_output(now),
             channel::CDROM => self.cdrom.has_data(),
-            channel::SPU => true,
+            channel::SPU => {
+                let writes = self.dma.channels[n].control & control::FROM_RAM != 0;
+                self.spu.is_ready_for_dma(writes)
+            }
             _ => false,
         }
     }

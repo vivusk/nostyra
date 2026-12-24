@@ -46,6 +46,7 @@ pub extern "C" fn run(frames: u32) {
     HARNESS.with_borrow_mut(|harness| {
         for _ in 0..frames {
             harness.console.run_frame();
+            nostyra_core_kit::Machine::audio(&mut harness.console).clear();
         }
     });
 }
@@ -61,6 +62,7 @@ pub extern "C" fn go_on(frames: u32) -> usize {
         }
         for _ in 0..frames {
             console.run_frame();
+            nostyra_core_kit::Machine::audio(console).clear();
         }
         if console.save_state(buffer) {
             buffer.len()

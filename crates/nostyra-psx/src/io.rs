@@ -21,7 +21,7 @@ impl Console {
                 self.timers.read(index, register & 0xC)
             }
             0x1F80_1800 => {
-                let value = self.read_cdrom(address, bytes);
+                let value = self.read_cdrom(address, bytes, now);
                 self.schedule();
                 return value;
             }
@@ -34,14 +34,7 @@ impl Console {
             }
             0x1F80_1824 => self.mdec.status(now),
             0x1F80_1C00..=0x1F80_1FFF => {
-                let at = (address as usize & 0x3FE) >> 1;
-                let low = u32::from(self.sound_registers[at]);
-                let high = u32::from(self.sound_registers[(at + 1) & 0x1FF]);
-                return if bytes == 1 {
-                    low >> (8 * (address & 1))
-                } else {
-                    low | high << 16
-                };
+                return self.read_spu(address, bytes, now);
             }
             _ => 0,
         };
@@ -83,11 +76,7 @@ impl Console {
             0x1F80_1814 => self.write_gpu_control(word, now),
             0x1F80_1820 | 0x1F80_1824 => self.write_mdec(register, word, now),
             0x1F80_1C00..=0x1F80_1FFF => {
-                let at = (address as usize & 0x3FE) >> 1;
-                self.sound_registers[at] = value as u16;
-                if bytes == 4 {
-                    self.sound_registers[(at + 1) & 0x1FF] = (value >> 16) as u16;
-                }
+                self.write_spu(address, value, bytes, now);
             }
             _ => {}
         }

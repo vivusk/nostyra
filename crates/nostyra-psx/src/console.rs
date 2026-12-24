@@ -10,9 +10,11 @@ use crate::gte::Gte;
 use crate::interrupts::{line, Interrupts};
 use crate::mdec::Mdec;
 use crate::memory::Memory;
-use crate::pad::Port;
+use crate::pad::Kind;
+use crate::port::Port;
 use crate::scan_out::View;
 use crate::serial::Serial;
+use crate::spu::Spu;
 use crate::startup::Rom;
 use crate::timers::Timers;
 
@@ -41,11 +43,15 @@ pub struct Console {
     pub(crate) serial: Serial,
     /// The two ports for controllers and memory cards.
     pub(crate) ports: [Port; 2],
+    /// The controllers that the user has, and in which ports there is an adaptor for four.
+    pub(crate) plugged: (Kind, [bool; 2]),
     /// Where the console was sold: Japan, America or Europe.
     pub(crate) region: u8,
     /// Memory control registers, and the RAM size at 9.
     pub(crate) control: [u32; 16],
-    pub(crate) sound_registers: [u16; 512],
+    pub(crate) spu: Spu,
+    /// Somebody listens. Makes no difference to anything but `audio`.
+    pub(crate) is_audible: bool,
     /// When the blank between pictures starts, or the next picture.
     pub(crate) video_due: u64,
     /// The picture is over: its lines have all been shown.
@@ -92,9 +98,11 @@ impl Console {
             discs: Discs::default(),
             serial: Serial::new(),
             ports: [Port::new(), Port::new()],
+            plugged: Default::default(),
             region: if pal { 2 } else { 1 },
             control: [0; 16],
-            sound_registers: [0; 512],
+            spu: Spu::new(),
+            is_audible: true,
             video_due: 0,
             is_blank: false,
             frame_done: false,
@@ -112,6 +120,14 @@ impl Console {
         console.schedule_video(0);
         console.start_bios();
         console
+    }
+
+    /// Gives the ports what the user has.
+    pub(crate) fn plug_in(&mut self) {
+        let (kind, adaptors) = self.plugged;
+        for (port, has_adaptor) in self.ports.iter_mut().zip(adaptors) {
+            port.plug(kind, has_adaptor);
+        }
     }
 
     /// Whether calls into the built-in BIOS may stand at an index from
@@ -208,6 +224,9 @@ impl Console {
             if self.serial.next() <= time {
                 self.run_serial(time);
             }
+            if self.spu.next() <= time {
+                self.run_spu(time);
+            }
             for n in 0..CHANNELS {
                 if self.dma.channels[n].due <= time {
                     self.serve_dma(n, time);
@@ -226,6 +245,7 @@ impl Console {
             .min(self.cdrom.next())
             .min(self.serial.next())
             .min(self.mdec.next())
+            .min(self.spu.next())
     }
 
     /// Works out when the main loop has to look again. Call it after every change to a
@@ -267,6 +287,7 @@ impl Console {
             self.is_blank = true;
             self.gpu.draws_odd_lines = self.gpu.beam.odd;
             self.frame_done = true;
+            self.run_spu(now);
             // Without an end in reach there is no blank, and no interrupt.
             if self.gpu.beam.vertical[1] < self.gpu.beam.lines() {
                 self.interrupts.request(line::VBLANK);

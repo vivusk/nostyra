@@ -148,8 +148,8 @@ pub struct Cdrom {
 
     /// Left to left, left to right, right to right, right to left: as written, and in use.
     volumes: [u8; 4],
-    pub volume: [u8; 4],
-    pub mutes_compressed: bool,
+    volume: [u8; 4],
+    mutes_compressed: bool,
 }
 state_fields!(Cdrom:
     bank, parameters, parameter_count, result, result_at, raised, enabled, ready_at, command,
@@ -314,7 +314,10 @@ impl Cdrom {
 }
 
 impl Console {
-    pub(crate) fn read_cdrom(&mut self, address: u32, bytes: u32) -> u32 {
+    pub(crate) fn read_cdrom(&mut self, address: u32, bytes: u32, now: u64) -> u32 {
+        if address & 3 == 0 && self.spu.cd.is_decoding() {
+            self.run_spu(now);
+        }
         match address & 3 {
             2 => (0..bytes).fold(0, |value, i| {
                 value | u32::from(self.next_data_byte()) << (8 * i)
@@ -329,11 +332,13 @@ impl Console {
 
     fn read_cdrom_register(&mut self, register: u32) -> u8 {
         let has_data = self.cdrom.has_data();
+        let is_decoding = self.spu.cd.is_decoding();
         let drive = &mut self.cdrom;
         let flag = |is_set: bool, bit: u8| u8::from(is_set) << bit;
         match register {
             0 => {
                 drive.bank
+                    | flag(is_decoding, 2)
                     | flag(drive.parameter_count == 0, 3)
                     | flag(drive.parameter_count < 16, 4)
                     | flag(drive.result_at < drive.result.length, 5)
@@ -412,6 +417,7 @@ impl Console {
                 if value & 0x20 != 0 {
                     drive.volume = drive.volumes;
                 }
+                self.update_cd_volume(now);
             }
             // Sound that programs send to the decoder: nobody does.
             _ => {}
@@ -470,9 +476,23 @@ impl Console {
             drive.command_due = NEVER;
             let answer = self.run_command(now);
             self.cdrom.parameter_count = 0;
+            self.update_cd_volume(now);
             if let Some(answer) = answer {
                 self.raise_cdrom(answer);
             }
+        }
+    }
+
+    /// Tells the SPU how loud the disc is.
+    fn update_cd_volume(&mut self, now: u64) {
+        let drive = &self.cdrom;
+        let volume = if drive.is_muted { [0; 4] } else { drive.volume };
+        let mutes_compressed = drive.mutes_compressed;
+        let cd = &self.spu.cd;
+        if (volume, mutes_compressed) != (cd.volume, cd.mutes_compressed) {
+            self.run_spu(now);
+            self.spu.cd.volume = volume;
+            self.spu.cd.mutes_compressed = mutes_compressed;
         }
     }
 
