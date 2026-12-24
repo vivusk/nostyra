@@ -157,3 +157,20 @@ pub fn paint(ram: &mut Ram, row: &Row, kind: Kind, target: &Target, work: &mut R
     }
     highest
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pixels_wrap_around_at_the_end_of_the_memory() {
+        for at in 0xFFF0..=0xFFFF {
+            let mut ram: Box<Ram> = Box::new([0; crate::bus::RAM_SIZE]);
+            store(&mut ram, at, 0x0123_4567_89AB_CDEF);
+            let bytes: [u8; 8] =
+                std::array::from_fn(|i| ram[usize::from(at.wrapping_add(i as u16))]);
+            assert_eq!(bytes, [0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF]);
+            assert_eq!(load(&ram, at), 0x0123_4567_89AB_CDEF);
+        }
+    }
+}

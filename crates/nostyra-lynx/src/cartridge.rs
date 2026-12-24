@@ -214,6 +214,10 @@ impl Address {
         rom.read(0, false, self.page, self.count.wrapping_add(offset))
     }
 
+    pub fn repair(&mut self) {
+        self.count &= LARGEST_PAGE as u16 - 1;
+    }
+
     /// Any access, reading or writing, moves on to the next byte.
     pub fn advance(&mut self) {
         if !self.strobe {

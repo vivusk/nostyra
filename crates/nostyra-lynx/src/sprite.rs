@@ -28,6 +28,8 @@ const SPRITE_NO_COLLISIONS: u8 = 0x20;
 /// In the collision depository: no pixel of the sprite was on the screen.
 const NEVER_ON_SCREEN: u8 = 0x80;
 
+const QUADRANTS: u8 = 4;
+
 /// What the engine does next.
 const NEXT_BLOCK: u8 = 0;
 const NEXT_LINE: u8 = 1;
@@ -132,6 +134,7 @@ impl Engine {
         if self.phase == ROWS && self.rows_left == 0 {
             self.phase = NEXT_LINE;
         }
+        self.turns = self.turns.min(QUADRANTS);
         self.palette = self.palette.map(|pen| pen & 15);
         self.highest_hit &= 15;
     }
@@ -245,6 +248,8 @@ impl Suzy {
             };
         }
         self.registers.set_word(register::ROW, y);
+        // Up starts from zero, down from the offset. That the side before flipping counts here
+        // as well is a guess, by what is known for left and right.
         let sum = if engine.up != engine.flips()[1] {
             0
         } else {
@@ -263,7 +268,7 @@ impl Suzy {
                     .set_word(register::DATA, data.wrapping_add(1));
                 let engine = &mut self.engine;
                 engine.turns += 1;
-                if engine.turns == 4 {
+                if engine.turns >= QUADRANTS {
                     return self.finish_sprite(ram);
                 }
                 // Down right, up right, up left, down left, and around; before flipping.
@@ -391,7 +396,8 @@ impl Suzy {
                 &engine.palette,
             );
         }
-        // Flipping does not change which half of the sprite this is.
+        // Left starts from zero, right from the offset. For a flipped sprite the side before
+        // flipping counts: "ALPINE FLIP" of lynx-tests, measured on a real console, needs it.
         let sum = if engine.left != engine.flips()[0] {
             0
         } else {
@@ -430,5 +436,22 @@ impl Suzy {
             engine.highest_hit = engine.highest_hit.max(hit);
         }
         work.time()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_damaged_count_of_quadrants_comes_to_an_end() {
+        let mut suzy = Suzy::default();
+        suzy.engine.start(false);
+        (suzy.engine.phase, suzy.engine.turns) = (NEXT_LINE, u8::MAX);
+        suzy.engine.repair();
+        // Nothing but changes of the quadrant, and no other sprite.
+        let mut ram: Box<Ram> = Box::new([1; crate::bus::RAM_SIZE]);
+        let clock = suzy.paint_sprites(&mut ram, &mut Workbench::new(), 0, 100_000);
+        assert!(!suzy.engine.busy && clock < 100_000);
     }
 }

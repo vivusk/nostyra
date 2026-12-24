@@ -22,8 +22,8 @@ use crate::video::Video;
 pub const CLOCK_RATE: u32 = 16_000_000;
 
 pub const RAM_SIZE: usize = 0x1_0000;
-/// Three more bytes let instructions be read as a whole.
-pub type Ram = [u8; RAM_SIZE + 4];
+/// Nothing lies behind it: addresses wrap around.
+pub type Ram = [u8; RAM_SIZE];
 
 /// From here on other things than memory can be in the way.
 pub const HIGH: u16 = 0xFC00;
@@ -86,9 +86,8 @@ state_fields!(Bus: map, timers, sound, video, uart, irq, suzy, suzy_done, sleepi
 
 fn no_ram() -> Box<Ram> {
     // Without a detour over the stack.
-    let ram = vec![0; RAM_SIZE + 4].into_boxed_slice();
-    ram.try_into()
-        .unwrap_or_else(|_| Box::new([0; RAM_SIZE + 4]))
+    let ram = vec![0; RAM_SIZE].into_boxed_slice();
+    ram.try_into().unwrap_or_else(|_| Box::new([0; RAM_SIZE]))
 }
 
 impl Bus {

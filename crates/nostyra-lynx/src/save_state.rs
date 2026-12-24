@@ -2,7 +2,6 @@
 
 use nostyra_core_kit::{SavedState, StateCodec};
 
-use crate::bus::RAM_SIZE;
 use crate::console::Console;
 use crate::eeprom::LARGEST;
 
@@ -30,7 +29,7 @@ impl SavedState for Console {
             bus.play_sound(self.clock);
             bus.timers.stop(self.clock);
         }
-        codec.bytes(&mut bus.ram[..RAM_SIZE]);
+        codec.bytes(&mut bus.ram[..]);
         match &mut bus.eeprom {
             Some(chip) => {
                 codec.battery_ram(&mut chip.cells, battery_ram);
@@ -61,6 +60,7 @@ impl Console {
             bus.suzy.engine.repair();
             bus.uart.repair();
             bus.video.repair();
+            bus.address.repair();
             if let Some(chip) = &mut bus.eeprom {
                 chip.repair();
             }

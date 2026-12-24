@@ -30,13 +30,21 @@ fn cross(rotation: Rotation) -> [u16; 4] {
     }
 }
 
-/// JOYSTICK and SWITCHES.
+/// JOYSTICK and SWITCHES. The console's cross can only be pushed to one side: opposite
+/// directions cancel each other. Games are not made for both at once.
 fn console_buttons(pad: u16, rotation: Rotation) -> [u8; 2] {
     let numbers = BUTTONS.into_iter().chain(cross(rotation));
     let joystick = numbers
         .enumerate()
         .fold(0, |bits, (i, number)| bits | (pad >> number & 1) << i);
-    [joystick as u8, (pad >> START & 1) as u8]
+    let joystick = [0x30, 0xC0].into_iter().fold(joystick as u8, |bits, both| {
+        if bits & both == both {
+            bits & !both
+        } else {
+            bits
+        }
+    });
+    [joystick, (pad >> START & 1) as u8]
 }
 
 impl Machine for Console {
@@ -119,6 +127,20 @@ mod tests {
         assert_eq!(all(Rotation::None), [0x80, 0x40, 0x20, 0x10]);
         assert_eq!(all(Rotation::Left), [0x20, 0x10, 0x40, 0x80]);
         assert_eq!(all(Rotation::Right), [0x10, 0x20, 0x80, 0x40]);
+    }
+
+    #[test]
+    fn opposite_directions_cancel_each_other() {
+        let press = |numbers: &[u16], rotation| {
+            console_buttons(numbers.iter().map(|number| 1 << number).sum(), rotation)[0]
+        };
+        for rotation in [Rotation::None, Rotation::Left, Rotation::Right] {
+            let up = press(&[UP], rotation);
+            assert_eq!(press(&[LEFT, RIGHT], rotation), 0);
+            assert_eq!(press(&[UP, DOWN], rotation), 0);
+            assert_eq!(press(&[UP, LEFT, RIGHT], rotation), up);
+            assert_eq!(press(&[UP, DOWN, LEFT, RIGHT, 8], rotation), 0x01);
+        }
     }
 
     #[test]

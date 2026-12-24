@@ -66,9 +66,18 @@ state_fields!(Eeprom: selected, clock, phase, bits, count, command, writable, ou
 
 impl Eeprom {
     pub fn new(kind: Kind) -> Self {
+        Self::with_cells(kind, vec![0xFF; kind.size])
+    }
+
+    /// Switched off and on again: nothing but the cells stays, and they do not move.
+    pub fn restarted(self) -> Self {
+        Self::with_cells(self.kind, self.cells)
+    }
+
+    fn with_cells(kind: Kind, cells: Vec<u8>) -> Self {
         Self {
             kind,
-            cells: vec![0xFF; kind.size],
+            cells,
             selected: false,
             clock: false,
             phase: START,
@@ -80,6 +89,7 @@ impl Eeprom {
         }
     }
 
+    /// The counts can still be too high for what the chip waits for; then it waits no longer.
     pub fn repair(&mut self) {
         self.phase = self.phase.min(READY);
         self.count = self.count.min(31);
@@ -114,7 +124,7 @@ impl Eeprom {
             }
             COMMAND => {
                 self.take(data);
-                if u32::from(self.count) == 2 + kind.address_bits {
+                if u32::from(self.count) >= 2 + kind.address_bits {
                     self.command = self.bits as u16;
                     self.bits = 0;
                     self.count = 0;
@@ -123,7 +133,7 @@ impl Eeprom {
             }
             DATA => {
                 self.take(data);
-                if u32::from(self.count) == kind.data_bits {
+                if u32::from(self.count) >= kind.data_bits {
                     self.phase = READY;
                 }
             }
@@ -286,6 +296,27 @@ mod tests {
         assert_eq!(chip.cells[2..5], [0xFF, 0x5A, 0xFF]);
         send(&mut chip, 0b110 << 7 | 3, 10);
         assert_eq!(read(&mut chip, 8), 0x5A);
+    }
+
+    #[test]
+    fn a_damaged_count_comes_to_an_end() {
+        for header in [1, 0x81, 5, 0x85] {
+            for phase in [START, COMMAND, DATA, READING, READY] {
+                let mut chip = chip(header);
+                (chip.phase, chip.count) = (phase, u8::MAX);
+                chip.repair();
+                send(&mut chip, u32::MAX, 32);
+                for _ in 0..10 {
+                    read(&mut chip, 32);
+                }
+                end(&mut chip);
+                let bits = 2 + chip.kind.address_bits;
+                send(&mut chip, 0b110 << (bits - 2), 1 + bits);
+                let erased = (1 << chip.kind.data_bits) - 1;
+                let data_bits = chip.kind.data_bits;
+                assert_eq!(read(&mut chip, data_bits), erased, "{header}, {phase}");
+            }
+        }
     }
 
     #[test]

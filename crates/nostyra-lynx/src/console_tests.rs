@@ -4,7 +4,8 @@
 use crate::bus::CLOCK_RATE;
 use crate::cartridge::Content;
 use crate::console::{Console, FRAME};
-use crate::test_programs::{console, store};
+use crate::test_programs::{console, state, store};
+use crate::video::WIDTH;
 
 const HANDLER: u16 = 0x0180;
 /// Counts the display's frames.
@@ -112,4 +113,47 @@ fn a_reset_keeps_the_eeprom_and_the_memory_where_they_are() {
     assert_eq!(console.battery_ram().as_ptr(), cells);
     assert_eq!(console.battery_ram()[..3], [1, 2, 0xFF]);
     assert!(show(&mut console) == first);
+}
+
+#[test]
+fn a_reset_is_like_switching_on() {
+    let file = include_bytes!("../../../test-assets/roms/nostyra-test.lnx");
+    let [mut fresh, mut used] = [(); 2].map(|()| Console::new(Content::parse(file).unwrap()));
+    for _ in 0..200 {
+        used.hold_buttons(3, 1);
+        used.run_frame(true);
+    }
+    // In the middle of a command to the EEPROM: a start bit came, and the clock is high.
+    let chip = used.bus.eeprom.as_mut().unwrap();
+    for counter in [0, 0x80, 0x82] {
+        chip.set_lines(counter, true);
+    }
+    fresh.battery_ram().copy_from_slice(used.battery_ram());
+    used.reset();
+    used.hold_buttons(0, 0);
+    assert!(state(&mut used) == state(&mut fresh));
+}
+
+#[test]
+fn the_picture_goes_on_at_the_start_of_the_memory() {
+    for address in (0xFF00..=0xFFFFu16).step_by(4) {
+        let mut console = display(104, 158);
+        for (at, byte) in console.work_ram()[..0x100].iter_mut().enumerate() {
+            *byte = at as u8 ^ 0x5A;
+        }
+        console.bus.video.address = address;
+        for _ in 0..4 {
+            console.run_frame(true);
+        }
+        // The line that crosses the end, or the one that begins there.
+        let line = usize::from(address.wrapping_neg()) / (WIDTH / 2);
+        let first = address.wrapping_add((line * (WIDTH / 2)) as u16);
+        for (i, &pens) in console.bus.video.frame()[line].pens.iter().enumerate() {
+            let at = usize::from(first.wrapping_add(i as u16));
+            // The program writes there in the meantime.
+            if at != COUNTER {
+                assert_eq!(pens, console.bus.ram[at], "{address:X}, {at:X}");
+            }
+        }
+    }
 }

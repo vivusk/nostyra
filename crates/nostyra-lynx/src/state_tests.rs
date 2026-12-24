@@ -131,6 +131,17 @@ fn write_state_of_this_version() {
     file.finish().unwrap();
 }
 
+#[test]
+fn a_damaged_cartridge_counter_does_not_overflow() {
+    let mut console = cartridge(true);
+    console.bus.address.count = u16::MAX;
+    let saved = state(&mut console);
+    assert!(console.load_state(&saved));
+    console.bus.address.strobe(false, false);
+    console.bus.address.advance();
+    assert_eq!(console.bus.address.count, 0);
+}
+
 /// Channels that alternate too fast to be heard are played as silence. A state has to say so,
 /// also when the channel was stopped since.
 #[test]
@@ -158,10 +169,39 @@ fn silenced_channels_stay_silent_after_loading() {
     }
 }
 
+/// A program that works the EEPROM, the cartridge and any registers all the time.
+fn busy_program(random: &mut Random) -> Vec<u8> {
+    let mut program = vec![0x78];
+    store(&mut program, 0xFD8A, 0x1A);
+    for _ in 0..60 {
+        let (value, other) = (random.byte(), random.byte());
+        match random.below(5) {
+            0 => store(&mut program, 0xFD8B, value),
+            1 => {
+                store(&mut program, 0xFD87, 1 | value & 2);
+                store(&mut program, 0xFD87, value & 2);
+            }
+            // LDX #other; LDA RCART0; DEX; BNE.
+            2 => program.extend([0xA2, other, 0xAD, 0xB2, 0xFC, 0xCA, 0xD0, 0xFA]),
+            3 => store(&mut program, 0xFD00 | u16::from(value), other),
+            _ => store(&mut program, 0xFC00 | u16::from(value), other),
+        }
+    }
+    let [low, high] = BUSY.to_le_bytes();
+    program.extend([0x4C, low, high]);
+    program
+}
+
+/// Where that program is.
+const BUSY: u16 = 0x4000;
+
 /// Whatever is in a file, the game may go wrong but must not take the program down with it.
 fn load_damaged(seed: u32) {
     let mut random = Random(seed.wrapping_mul(3571) + 99);
-    let mut console = cartridge(seed & 1 == 0);
+    let mut file = CARTRIDGE.to_vec();
+    file[60] = [0, 1, 2, 3, 4, 5, 0x81, 0x82, 0x83, 0x84, 0x85][random.below(11) as usize];
+    file[59] = random.below(2) as u8;
+    let mut console = Console::new(Content::parse(&file).unwrap());
     for _ in 0..random.below(3) {
         console.run_frame(true);
     }
@@ -176,13 +216,19 @@ fn load_damaged(seed: u32) {
             *byte = random.byte();
         }
     }
-    if random.chance(2) {
+    let program = random.below(3);
+    if program == 0 {
         // Programs that do anything.
         for byte in &mut saved[16..16 + 0x1_0000] {
             *byte = random.byte();
         }
     }
     console.load_state(&saved);
+    if program == 1 {
+        let code = busy_program(&mut random);
+        console.work_ram()[usize::from(BUSY)..][..code.len()].copy_from_slice(&code);
+        console.cpu.pc = BUSY;
+    }
     console.audio().clear();
     for frame in 0..4 {
         console.hold_buttons(0xFF * (frame & 1), 0);

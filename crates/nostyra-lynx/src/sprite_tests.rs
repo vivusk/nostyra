@@ -202,7 +202,7 @@ impl Slow<'_> {
 
 /// Memory with a list of sprites, linked one after the other.
 fn sprites(random: &mut Random, count: u16, screen: [u16; 2]) -> Box<Ram> {
-    let mut ram = Box::new([0; RAM_SIZE + 4]);
+    let mut ram = Box::new([0; RAM_SIZE]);
     let mut data = DATA;
     for cell in &mut ram[usize::from(VIDEO)..usize::from(COLLISION) + 102 * 80] {
         *cell = random.byte();

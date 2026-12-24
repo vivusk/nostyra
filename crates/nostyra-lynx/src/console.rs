@@ -1,7 +1,7 @@
 //! The whole machine and its main loop.
 
 use crate::boot;
-use crate::bus::{Bus, Ram, RAM_SIZE};
+use crate::bus::Bus;
 use crate::cartridge::Content;
 use crate::cpu::Cpu;
 use crate::eeprom::Eeprom;
@@ -40,7 +40,7 @@ impl Console {
     /// Switches the console off and on again. What the cartridge keeps, stays.
     pub fn reset(&mut self) {
         let cartridge = std::mem::take(&mut self.bus.rom_cartridge);
-        let eeprom = self.bus.eeprom.take();
+        let eeprom = self.bus.eeprom.take().map(Eeprom::restarted);
         let mut bus = Bus::new(cartridge, eeprom);
         // The memory must not move: the host holds a pointer to it.
         std::mem::swap(&mut bus.ram, &mut self.bus.ram);
@@ -194,8 +194,7 @@ impl Console {
 
     /// All 64 KiB, at the addresses the programs use.
     pub fn work_ram(&mut self) -> &mut [u8] {
-        let ram: &mut Ram = &mut self.bus.ram;
-        &mut ram[..RAM_SIZE]
+        &mut self.bus.ram[..]
     }
 
     /// The EEPROM's content.
