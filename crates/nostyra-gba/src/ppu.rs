@@ -129,6 +129,7 @@ impl Ppu {
         let pixels = std::mem::take(&mut self.pixels);
         *self = Self {
             pixels,
+            drawing: self.drawing,
             ..Self::new()
         };
     }
@@ -220,12 +221,20 @@ impl Ppu {
         }
     }
 
+    #[cfg(test)]
+    pub fn damage(&mut self, next_line: u8, next_draw: u64) {
+        (self.next_line, self.next_draw) = (next_line, next_draw);
+    }
+
+    /// For times from a damaged file.
     pub fn repair(&mut self, clock: u64) {
         self.origin = self.origin.min(clock);
-        self.next_line = self.next_line.min(HEIGHT as u8);
-        let near = |time: u64| time.clamp(clock.saturating_sub(FRAME), clock + 2 * FRAME);
-        self.next_draw = near(self.next_draw);
-        self.handled = near(self.handled).min(clock);
+        self.handled = self.handled.clamp(clock.saturating_sub(FRAME), clock);
+        // Lines up to the present were drawn before the state was saved.
+        let line = (self.frame_time(clock) + LINE - HBLANK) / LINE;
+        let line = if line < VISIBLE { line } else { 0 };
+        self.next_line = line as u8;
+        self.next_draw = self.next_time(clock, line * LINE + HBLANK);
     }
 
     /// What was written to a register, for writes of single bytes.

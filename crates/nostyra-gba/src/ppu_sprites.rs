@@ -308,7 +308,7 @@ fn draw_sprite(
         // Any of its tiles, which may lie all over the map of 32 by 32.
         let rows = sprite.height as usize / 8;
         let size = ((rows - 1) * tiles.row + sprite.width as usize / 8 * 2) * 32;
-        for offset in (0..size).step_by(0x400) {
+        for offset in (0..size).step_by(0x400).chain([size - 1]) {
             let at = (tiles.first * 32 + offset) & (TILES_SIZE - 1);
             *target.uses |= 1 << ((TILES + at) >> BLOCK_BITS);
         }

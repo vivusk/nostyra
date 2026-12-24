@@ -399,6 +399,7 @@ struct Special {
 struct BackgroundKey {
     /// Zero if there is nothing yet: a background always has a rank.
     attributes: u16,
+    is_tiled: bool,
     control: u16,
     scroll: [u16; 2],
     affine: Affine,
@@ -408,6 +409,7 @@ struct BackgroundKey {
 impl BackgroundKey {
     const EMPTY: Self = Self {
         attributes: 0,
+        is_tiled: false,
         control: 0,
         scroll: [0; 2],
         affine: Affine::EMPTY,
@@ -447,6 +449,7 @@ impl KeptRow {
         let is_tiled = tiled >> index & 1 != 0;
         let mut key = BackgroundKey {
             attributes,
+            is_tiled,
             control,
             ..BackgroundKey::EMPTY
         };

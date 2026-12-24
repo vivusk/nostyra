@@ -37,6 +37,8 @@ mod ppu;
 mod ppu_backgrounds;
 mod ppu_line;
 mod ppu_sprites;
+#[cfg(test)]
+mod ppu_tests;
 mod rtc;
 mod save_state;
 mod serial;
