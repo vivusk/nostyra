@@ -240,3 +240,115 @@ fn damaged_states_are_survived() {
         }
     }
 }
+
+/// A second of the wave channel; `first` goes to its first register.
+fn play_banks(first: u8) -> Vec<i16> {
+    let mut sound = chip(Model::Advance);
+    // The bank that is not chosen is open: first 1, which gets a square, then 0, silent.
+    for (choice, value) in [(0x00, 0xF0), (0x40, 0x00)] {
+        sound.write(0x1A, choice, 0);
+        for register in WAVE_RAM..0x40 {
+            let value = if register < 0x38 {
+                value | value >> 4
+            } else {
+                0
+            };
+            sound.write(register, value, 0);
+        }
+    }
+    for (register, value) in [(0x1A, first), (0x1C, 0x20), (0x1D, 0xD6), (0x1E, 0x86)] {
+        sound.write(register, value, 0);
+    }
+    play(&mut sound, 0, SECOND)
+}
+
+#[test]
+fn the_advance_plays_one_bank_or_both_in_turn() {
+    let loudest = |samples: &[i16]| samples.iter().map(|s| s.unsigned_abs()).max();
+    assert_eq!(loudest(&play_banks(0x80)), Some(0), "the silent bank");
+    let one = play_banks(0xC0);
+    assert!((218..=221).contains(&periods(&one)));
+    // With the silent one in between, the wave is twice as long.
+    for first in [0xA0, 0xE0] {
+        assert!((109..=111).contains(&periods(&play_banks(first))));
+    }
+}
+
+#[test]
+fn programs_reach_the_bank_that_does_not_play() {
+    let mut sound = chip(Model::Advance);
+    sound.write(0x1A, 0x00, 0);
+    sound.write(WAVE_RAM, 0x11, 0);
+    sound.write(0x1A, 0x40, 0);
+    sound.write(WAVE_RAM, 0x22, 0);
+    assert_eq!(sound.read(WAVE_RAM, 0), 0x22);
+    // The same while both play.
+    for (register, value) in [(0x1A, 0xE0), (0x1C, 0x20), (0x1D, 0), (0x1E, 0x87)] {
+        sound.write(register, value, 0);
+    }
+    for clock in (0..100_000).step_by(777) {
+        assert_eq!(sound.read(WAVE_RAM, clock), 0x22, "at {clock}");
+    }
+    sound.write(0x1A, 0x80, 100_000);
+    assert_eq!(sound.read(WAVE_RAM, 100_000), 0x11);
+    assert_eq!(sound.read(0x1A, 100_000), 0x80);
+    assert_eq!(
+        sound.read(NR52, 100_000) & 0xF0,
+        0x80,
+        "no bits that are always set"
+    );
+}
+
+#[test]
+fn sample_channels_are_heard_on_their_side() {
+    let mut sound = chip(Model::Advance);
+    sound.set_mixer(4, [[16, 0], [0, 8]], 0);
+    for i in 0..1000u64 {
+        sound.set_direct(0, if i % 2 == 0 { 100 } else { -100 }, i * 400);
+        sound.set_direct(1, if i % 4 < 2 { 100 } else { -100 }, i * 400);
+    }
+    sound.finish(400_000);
+    let samples = std::mem::take(sound.samples());
+    let [left, right] =
+        [0, 1].map(|side| -> Vec<i16> { samples.iter().skip(side).step_by(2).copied().collect() });
+    assert!((495..=505).contains(&periods(&left)));
+    assert!((245..=255).contains(&periods(&right)));
+    let peak = |samples: &[i16]| samples[3000..].iter().map(|s| i32::from(s.abs())).max();
+    let [left, right] = [peak(&left), peak(&right)].map(|peak| peak.unwrap_or(0));
+    assert!((left - 2 * right).abs() < left / 8, "{left} and {right}");
+}
+
+#[test]
+fn a_state_of_the_advance_goes_on_the_same() {
+    let make = || {
+        let mut sound = chip(Model::Advance);
+        sound.set_mixer(4, [[16, 16], [0, 8]], 0);
+        for (register, value) in [(0x1A, 0xE0), (0x1C, 0x80), (0x1D, 7), (0x1E, 0x87)] {
+            sound.write(register, value, 0);
+        }
+        sound.set_direct(0, 55, 10);
+        sound
+    };
+    let all = |sound: &mut Sound, codec: &mut StateCodec<'_>| {
+        sound.sync(codec);
+        sound.sync_advance(codec);
+    };
+    for clock in (1000..20_000).step_by(911) {
+        let mut sound = make();
+        sound.finish(clock);
+        let mut measure = StateCodec::measure(0, 1);
+        all(&mut sound, &mut measure);
+        let mut state = vec![0; measure.position()];
+        all(&mut sound, &mut StateCodec::save(&mut state, 0, 1));
+        let mut other = Sound::new(Model::Advance);
+        all(&mut other, &mut StateCodec::load(&state, 0, 1));
+        other.repair_times(clock);
+        let ends = [&mut sound, &mut other].map(|sound| {
+            sound.finish(clock + 50_000);
+            let mut state = state.clone();
+            all(sound, &mut StateCodec::save(&mut state, 0, 1));
+            state
+        });
+        assert!(ends[0] == ends[1], "from {clock}");
+    }
+}

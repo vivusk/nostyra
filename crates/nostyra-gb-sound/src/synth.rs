@@ -9,6 +9,8 @@
 
 use std::f64::consts::PI;
 
+use super::Model;
+
 pub const SAMPLE_RATE: u32 = 65_536;
 /// Clocks per sample, also the number of positions a pulse can have between two samples.
 const CLOCKS: usize = 64;
@@ -21,22 +23,22 @@ const CUTOFF: f64 = 0.31;
 const CAPACITOR: u32 = 9;
 /// Loudness: a full swing of one channel at full volume is 30 * 8 of this.
 const SCALE: i32 = 45;
+/// The same for the Game Boy Advance, whose mixer has a fixed range: see `set_mixer`.
+const ADVANCE_SCALE: i32 = 8;
+/// The Game Boy's four channels and the two sample channels of the Game Boy Advance.
+const CHANNELS: usize = 6;
 
 type Pulse = [i32; TAPS];
 
-/// What the converter makes of a digital value: 0 is the positive end.
-#[inline]
-pub fn level(digital: u8) -> i32 {
-    15 - 2 * i32::from(digital)
-}
-
 pub struct Synth {
+    model: Model,
+    scale: i32,
     pub samples: Vec<i16>,
     /// Nothing is added and time stands still.
     pub muted: bool,
     /// Volume of each channel, left and right.
-    pub gains: [[i32; 2]; 4],
-    current: [[i32; 2]; 4],
+    pub gains: [[i32; 2]; CHANNELS],
+    current: [[i32; 2]; CHANNELS],
     pulses: Box<[Pulse; CLOCKS]>,
     differences: Vec<[i32; 2]>,
     /// Clock of the first sample in `differences`, and the time up to which all is final.
@@ -47,18 +49,33 @@ pub struct Synth {
 }
 
 impl Synth {
-    pub fn new() -> Self {
+    pub fn new(model: Model) -> Self {
         Self {
+            model,
+            scale: match model {
+                Model::GameBoy | Model::Color => SCALE,
+                Model::Advance => ADVANCE_SCALE,
+            },
             samples: Vec::new(),
             muted: false,
-            gains: [[0; 2]; 4],
-            current: [[0; 2]; 4],
+            gains: [[0; 2]; CHANNELS],
+            current: [[0; 2]; CHANNELS],
             pulses: pulses(),
             differences: vec![[0; 2]; 2048],
             origin: 0,
             end: 0,
             sum: [0; 2],
             charge: [0; 2],
+        }
+    }
+
+    /// What comes out for a digital value. The Game Boy has a converter per channel, and 0
+    /// is its positive end. The Game Boy Advance adds up the digital values.
+    #[inline]
+    pub fn level(&self, digital: u8) -> i32 {
+        match self.model {
+            Model::GameBoy | Model::Color => 15 - 2 * i32::from(digital),
+            Model::Advance => 2 * i32::from(digital),
         }
     }
 
@@ -106,13 +123,14 @@ impl Synth {
         let start = self.samples.len();
         self.samples.resize(start + 2 * count, 0);
         let (mut sum, mut charge) = (self.sum, self.charge);
+        let scale = self.scale;
         let frames = self.samples[start..].as_chunks_mut::<2>().0;
         for (frame, difference) in frames.iter_mut().zip(&self.differences) {
             for side in 0..2 {
                 sum[side] += difference[side];
                 let output = sum[side] - charge[side];
                 charge[side] += output >> CAPACITOR;
-                let sample = ((output >> 8) * SCALE) >> (FRACTION - 8);
+                let sample = ((output >> 8) * scale) >> (FRACTION - 8);
                 frame[side] = sample.clamp(-0x8000, 0x7FFF) as i16;
             }
         }

@@ -3,7 +3,7 @@
 use nostyra_core_kit::state_fields;
 
 use super::envelope::{Envelope, Length};
-use super::synth::{level, Synth};
+use super::synth::Synth;
 
 const FULL: u16 = 0x7FFF;
 /// The longest period, in clocks: divider 7 with the largest shift.
@@ -80,9 +80,9 @@ impl Noise {
         }
     }
 
-    pub fn output(&self) -> i32 {
+    pub fn output(&self, synth: &Synth) -> i32 {
         if self.envelope.converter_on() {
-            level(self.digital())
+            synth.level(self.digital())
         } else {
             0
         }
@@ -110,7 +110,7 @@ impl Noise {
             self.timer = period - after % period;
             return;
         }
-        let levels = [level(self.envelope.volume), level(0)];
+        let levels = [self.envelope.volume, 0].map(|volume| synth.level(volume));
         let mut at = from + u64::from(self.timer);
         while at <= to {
             let few = (((to - at) / u64::from(period)) as u32 + 1).min(BATCH);

@@ -3,7 +3,7 @@
 use nostyra_core_kit::state_fields;
 
 use super::envelope::{Envelope, Length};
-use super::synth::{level, Synth};
+use super::synth::Synth;
 
 /// Output during the eight steps of a period, first step in bit 0.
 const DUTIES: [u8; 4] = [0b1000_0000, 0b1000_0001, 0b1110_0001, 0b0111_1110];
@@ -79,16 +79,16 @@ impl Square {
         }
     }
 
-    pub fn output(&self) -> i32 {
+    pub fn output(&self, synth: &Synth) -> i32 {
         if !self.envelope.converter_on() {
             return 0;
         }
         if self.enabled && self.period() < ULTRASONIC {
             let high = DUTIES[usize::from(self.duty & 3)].count_ones() as i32;
             let volume = i32::from(self.envelope.volume);
-            return level(0) + (level(1) - level(0)) * volume * high / 8;
+            return synth.level(0) + (synth.level(1) - synth.level(0)) * volume * high / 8;
         }
-        level(self.digital())
+        synth.level(self.digital())
     }
 
     pub fn run(&mut self, from: u64, to: u64, synth: &mut Synth, channel: usize) {
@@ -107,7 +107,7 @@ impl Square {
             self.timer = period - after % period;
             return;
         }
-        let (low, high) = (level(0), level(self.envelope.volume));
+        let (low, high) = (synth.level(0), synth.level(self.envelope.volume));
         let duty = DUTIES[usize::from(self.duty & 3)];
         let mut at = from + u64::from(self.timer);
         let mut was = self.is_high();
