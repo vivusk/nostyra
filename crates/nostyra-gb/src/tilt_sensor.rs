@@ -1,5 +1,7 @@
 //! The MBC7's tilt sensor and its EEPROM, a 93LC56 on four wires.
 //!
+//! Its words lie in the `.srm` file with the upper byte first, as mGBA has them.
+//!
 //! libretro pads have no sensor the kit could pass on, so the D-pad tilts the console.
 
 use nostyra_core_kit::state_fields;
@@ -120,7 +122,7 @@ impl TiltSensor {
                         self.finish(|_| {});
                     }
                     0b1000..=0b1011 => {
-                        self.output = u16::from_le_bytes([eeprom[word], eeprom[word + 1]]);
+                        self.output = u16::from_be_bytes([eeprom[word], eeprom[word + 1]]);
                         self.finish(|s| (s.output_bits, s.data_out) = (16, false));
                     }
                     0b1100..=0b1111 if self.writable => {
@@ -131,7 +133,7 @@ impl TiltSensor {
                 }
             }
             0x400_0000..=0x7FF_FFFF => {
-                let value = (self.command as u16).to_le_bytes();
+                let value = (self.command as u16).to_be_bytes();
                 let word = 2 * (self.command as usize >> 16 & 0x7F);
                 if self.writable && self.command >> 24 & 3 == 1 {
                     eeprom[word..word + 2].copy_from_slice(&value);
@@ -184,7 +186,7 @@ mod tests {
         send(&mut chip, &mut eeprom, 0b100_1100_0000, 11);
         chip.write(0xA080, 0, &mut eeprom);
         send(&mut chip, &mut eeprom, write, 27);
-        assert_eq!(eeprom[10..12], [0xEF, 0xBE]);
+        assert_eq!(eeprom[10..12], [0xBE, 0xEF], "as in mGBA's files");
         chip.write(0xA080, 0, &mut eeprom);
         send(&mut chip, &mut eeprom, 0b110 << 8 | 5, 11);
         assert_eq!(chip.read(0xA080) & 1, 0, "a zero comes before the word");
