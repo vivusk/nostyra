@@ -2,6 +2,7 @@
 //! and whole lines at once.
 
 use crate::ppu::*;
+use crate::ppu_line_cache::Drawn;
 
 /// Dots of a line at which its parts begin.
 const PICTURE_END: i32 = 257;
@@ -108,7 +109,8 @@ impl Ppu {
                 row[..8].fill(0);
             }
         }
-        let Some(out) = self.pixels.as_chunks_mut::<WIDTH>().0.get_mut(line) else {
+        let lines = self.pixels.as_chunks_mut::<WIDTH>().0;
+        let (Some(out), Some(drawn)) = (lines.get_mut(line), self.drawn.get_mut(line)) else {
             return;
         };
         let start = usize::from(v & 0x1F) * 8 + usize::from(self.fine_x);
@@ -119,6 +121,16 @@ impl Ppu {
             for (place, v) in places.iter_mut().zip([v, v ^ 0x400]) {
                 *place = self.cache.prepare(&self.memory, &self.nametables, banks, v);
             }
+            let new = Drawn {
+                places,
+                colored: places.map(|place| self.cache.colored(place)),
+                start,
+                left_shown: self.mask & BACKGROUND_LEFT != 0,
+            };
+            if !show_sprites && *drawn == Some(new) {
+                return;
+            }
+            *drawn = (!show_sprites).then_some(new);
             let (left, right) = out.split_at_mut(WIDTH - start);
             left.copy_from_slice(&self.cache.get(places[0]).colors[start..]);
             right.copy_from_slice(&self.cache.get(places[1]).colors[..start]);
@@ -126,6 +138,7 @@ impl Ppu {
                 out[..8].fill(self.cache.color(0));
             }
         } else {
+            *drawn = None;
             out.fill(self.cache.color(0));
         }
         if !show_sprites {

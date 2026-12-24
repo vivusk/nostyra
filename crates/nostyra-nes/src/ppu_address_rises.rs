@@ -14,7 +14,6 @@ const FIRST_RISE: i32 = 4;
 const LINE_SEEN: i32 = 4;
 /// Dots from one sprite's fetches to the next one's.
 const SLOT: i32 = 8;
-const NEVER: u8 = 0xFF;
 
 pub struct Rises {
     /// What the board counts, if it is something here.
@@ -22,6 +21,9 @@ pub struct Rises {
     /// Rises before this dot are in `count`, which the console takes away.
     pos: i32,
     pub count: u32,
+    /// All rises so far, and the last answer of `time_of_rise` with the number it was for.
+    total: u32,
+    planned: Option<(u32, Option<i32>)>,
 }
 
 impl Default for Rises {
@@ -30,6 +32,8 @@ impl Default for Rises {
             watched: Timer::None,
             pos: 0,
             count: 0,
+            total: 0,
+            planned: None,
         }
     }
 }
@@ -38,17 +42,91 @@ impl Rises {
     /// Forgets what was counted and starts at a dot.
     pub fn restart(&mut self, dot: i32) {
         (self.pos, self.count) = (dot, 0);
+        self.planned = None;
+    }
+
+    /// What decides when the line goes up is not the same any more.
+    #[inline(always)]
+    pub fn plan_again(&mut self) {
+        self.planned = None;
+    }
+
+    #[inline(always)]
+    fn add(&mut self, rises: u32) {
+        self.count += rises;
+        self.total = self.total.wrapping_add(rises);
     }
 
     pub fn start_frame(&mut self) {
         self.pos = 0;
+        self.planned = None;
     }
 }
 
 /// The dots of a line at which the address line goes up.
+#[derive(Clone, Copy)]
 struct LineRises {
-    dots: [i32; 4],
-    count: usize,
+    dots: [i16; 6],
+    count: u8,
+}
+
+impl LineRises {
+    const NONE: Self = Self {
+        dots: [0; 6],
+        count: 0,
+    };
+
+    const fn add(&mut self, dot: i32) {
+        self.dots[self.count as usize] = dot as i16;
+        self.count += 1;
+    }
+
+    fn one(dot: i32) -> Self {
+        let mut rises = Self::NONE;
+        rises.add(dot);
+        rises
+    }
+
+    fn iter(&self) -> impl Iterator<Item = i32> + '_ {
+        self.dots[..usize::from(self.count)]
+            .iter()
+            .map(|&dot| i32::from(dot))
+    }
+}
+
+/// Lines with tall sprites, which come from either half: by whether the background comes
+/// from the right one, and by a bit for each of the eight places that says so of its sprite.
+static TALL_LINES: [[LineRises; 256]; 2] = {
+    let mut lines = [[LineRises::NONE; 256]; 2];
+    let mut places = 0;
+    while places < 256 {
+        lines[0][places] = tall_line(places, false);
+        lines[1][places] = tall_line(places, true);
+        places += 1;
+    }
+    lines
+};
+
+/// The line has to be down for a while before it counts as going up again.
+const fn tall_line(places: usize, background: bool) -> LineRises {
+    const DOWN: i32 = 10;
+    let mut rises = LineRises::NONE;
+    let mut down_since = if background { SPRITES_RISE - 4 } else { 0 };
+    let mut place = 0;
+    while place < 8 {
+        if places >> place & 1 != 0 {
+            let dot = SPRITES_RISE + place * SLOT;
+            if dot - down_since >= DOWN {
+                rises.add(dot);
+            }
+            down_since = dot + 4;
+        }
+        place += 1;
+    }
+    if background && BACKGROUND_RISE - down_since >= DOWN {
+        rises.add(BACKGROUND_RISE);
+    }
+    rises
 }
 
 impl Ppu {
@@ -69,8 +147,9 @@ impl Ppu {
         let mut start = from.max(self.pre_render) / LINE * LINE;
         while start < until {
             let line = self.line_rises(start);
-            for dot in &line.dots[..line.count] {
-                self.rises.count += u32::from((from..until).contains(&(start + dot)));
+            for dot in line.iter() {
+                self.rises
+                    .add(u32::from((from..until).contains(&(start + dot))));
             }
             start += LINE;
         }
@@ -78,6 +157,18 @@ impl Ppu {
 
     /// The dot after the rise that is the `number`th from now, if it is in this frame.
     pub fn time_of_rise(&mut self, number: u32) -> Option<i32> {
+        let wanted = self.rises.total.wrapping_add(number);
+        match self.rises.planned {
+            Some((planned, dot)) if planned == wanted => dot,
+            _ => {
+                let dot = self.find_rise(number);
+                self.rises.planned = Some((wanted, dot));
+                dot
+            }
+        }
+    }
+
+    fn find_rise(&mut self, number: u32) -> Option<i32> {
         if !self.rendering() {
             return None;
         }
@@ -86,7 +177,7 @@ impl Ppu {
         let mut start = from.max(self.pre_render) / LINE * LINE;
         while start < self.frame_dots {
             let line = self.line_rises(start);
-            for dot in &line.dots[..line.count] {
+            for dot in line.iter() {
                 if start + dot >= from {
                     left -= 1;
                     if left == 0 {
@@ -101,71 +192,29 @@ impl Ppu {
 
     #[inline(always)]
     fn line_rises(&mut self, start: i32) -> LineRises {
-        if self.rises.watched == Timer::Lines {
-            return LineRises {
-                dots: [LINE_SEEN; 4],
-                count: usize::from(start > self.pre_render),
-            };
-        }
-        if self.control & TALL_SPRITES != 0 {
-            return self.tall_line_rises(start);
-        }
         let background = self.control & BACKGROUND_TABLE != 0;
         let sprites = self.control & SPRITE_TABLE != 0;
-        let dot = if sprites {
-            SPRITES_RISE
+        let rises = if self.rises.watched == Timer::Lines {
+            return if start > self.pre_render {
+                LineRises::one(LINE_SEEN)
+            } else {
+                LineRises::NONE
+            };
+        } else if self.control & TALL_SPRITES != 0 {
+            let next_line = (start - self.pre_render) / LINE;
+            TALL_LINES[usize::from(background)][usize::from(self.right_sprites(next_line as usize))]
         } else {
-            BACKGROUND_RISE
-        };
-        let mut rises = LineRises {
-            dots: [dot; 4],
-            count: usize::from(background != sprites),
+            match (background, sprites) {
+                (false, true) => LineRises::one(SPRITES_RISE),
+                (true, false) => LineRises::one(BACKGROUND_RISE),
+                _ => LineRises::NONE,
+            }
         };
         if background && start == self.pre_render {
             // The line was down during the whole vertical blank.
-            rises.dots[0] = FIRST_RISE;
-            rises.count += 1;
-        }
-        rises
-    }
-
-    /// Tall sprites come from either half, and empty places fetch tile 0xFF from the right
-    /// one. The line has to be down for a while before it counts as going up again.
-    fn tall_line_rises(&mut self, start: i32) -> LineRises {
-        const DOWN: i32 = 10;
-        let background = self.control & BACKGROUND_TABLE != 0;
-        let next_line = (start - self.pre_render) / LINE;
-        let mut numbers = [NEVER; 8];
-        if next_line > 0 {
-            let found = self.sprites_on(next_line as usize);
-            numbers[..found.len()].copy_from_slice(found);
-        }
-        let mut rises = LineRises {
-            dots: [0; 4],
-            count: 0,
-        };
-        let mut add = |dot| {
-            if rises.count < rises.dots.len() {
-                rises.dots[rises.count] = dot;
-                rises.count += 1;
-            }
-        };
-        if background && start == self.pre_render {
-            add(FIRST_RISE);
-        }
-        let mut down_since = if background { SPRITES_RISE - 4 } else { 0 };
-        for (slot, &number) in numbers.iter().enumerate() {
-            let right = number == NEVER || self.oam[usize::from(number) * 4 + 1] & 1 != 0;
-            if right {
-                let dot = SPRITES_RISE + slot as i32 * SLOT;
-                if dot - down_since >= DOWN {
-                    add(dot);
-                }
-                down_since = dot + 4;
-            }
-        }
-        if background && BACKGROUND_RISE - down_since >= DOWN {
-            add(BACKGROUND_RISE);
+            let mut all = LineRises::one(FIRST_RISE);
+            rises.iter().for_each(|dot| all.add(dot));
+            return all;
         }
         rises
     }
@@ -175,7 +224,7 @@ impl Ppu {
         const LINE_12: u16 = 0x1000;
         let fetching = self.rendering() && self.pos >= self.pre_render;
         if self.rises.watched == Timer::Rises && !fetching && !before & self.v & LINE_12 != 0 {
-            self.rises.count += 1;
+            self.rises.add(1);
         }
     }
 }

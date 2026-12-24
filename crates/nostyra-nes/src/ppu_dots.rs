@@ -39,6 +39,9 @@ impl Ppu {
             self.merge_sprites(&mut row);
             (self.sprites.row, self.sprites.merged) = (row, true);
         }
+        if let Some(drawn) = line.filter(|_| self.render) {
+            self.drawn[drawn] = None;
+        }
         let number = line.map_or(-1, |line| line as i32);
         for dot in from..to {
             if let Some(line) = line {

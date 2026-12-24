@@ -9,7 +9,7 @@
 use crate::banks::{Banks, EXTRA_RAM_PAGE, FILL_PAGE, FIRST_CHR_PAGE};
 use crate::cartridge::Region;
 use crate::ppu_address_rises::Rises;
-use crate::ppu_line_cache::LineCache;
+use crate::ppu_line_cache::{Drawn, LineCache};
 use crate::ppu_sprites::{SpriteRows, Sprites};
 use crate::ppu_tile_source::Source;
 
@@ -107,6 +107,8 @@ pub struct Ppu {
     /// Whether the frontend wants this frame.
     pub(crate) render: bool,
     pub(crate) pixels: Box<[u32]>,
+    /// What the lines in `pixels` show, if it is only background.
+    pub(crate) drawn: [Option<Drawn>; HEIGHT],
     pub(crate) cache: LineCache,
 }
 
@@ -162,6 +164,7 @@ impl Ppu {
             rises: Rises::default(),
             render: true,
             pixels: vec![0; WIDTH * HEIGHT].into_boxed_slice(),
+            drawn: [None; HEIGHT],
         }
     }
 
@@ -302,6 +305,7 @@ impl Ppu {
         let from = (self.pos - self.line_start - 1).max(0) as usize;
         let to = (end - self.line_start - 1).clamp(0, WIDTH as i32) as usize;
         if from < to {
+            self.drawn[line] = None;
             // The PPU shows the colour its address points at.
             let entry = if self.v & 0x3F00 == 0x3F00 {
                 self.v & 0x1F

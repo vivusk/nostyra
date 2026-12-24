@@ -173,12 +173,14 @@ impl Ppu {
             0 => {
                 self.before_change();
                 self.control = value;
+                self.rises.plan_again();
                 self.t = self.t & !0x0C00 | u16::from(value & 3) << 10;
             }
             1 if self.mask != value => {
                 self.before_change();
                 let colors = (self.mask ^ value) & (0xE0 | GREY) != 0;
                 self.mask = value;
+                self.rises.plan_again();
                 if colors {
                     self.cache.recolor(&self.palette, value);
                 }
@@ -202,6 +204,7 @@ impl Ppu {
         if self.oam[at] != value {
             self.oam[at] = value;
             self.sprite_rows.invalidate();
+            self.rises.plan_again();
         }
         self.oam_address = self.oam_address.wrapping_add(1);
     }

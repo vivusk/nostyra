@@ -25,6 +25,16 @@ pub struct Line {
     palettes: u8,
 }
 
+/// A line of the picture without sprites: the two lines it consists of with the times they
+/// got their colours, and the first column. Nothing needs to be done to draw it again.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Drawn {
+    pub places: [usize; 2],
+    pub colored: [u64; 2],
+    pub start: usize,
+    pub left_shown: bool,
+}
+
 pub struct LineCache {
     lines: Box<[Line]>,
     now: u64,
@@ -137,6 +147,11 @@ impl LineCache {
     }
 
     #[inline(always)]
+    pub fn colored(&self, place: usize) -> u64 {
+        self.get(place).colored
+    }
+
+    #[inline(always)]
     pub fn get(&self, place: usize) -> &Line {
         &self.lines[place % (LINES * PLACES)]
     }
@@ -170,6 +185,8 @@ impl LineCache {
             || line.nametable != nametable
         {
             line.decode(memory, nametable, banks, row, fine_y);
+            // A time of its own: the same place can show two things within a frame.
+            self.now += 1;
             line.made = self.now;
             line.colored = 0;
         }

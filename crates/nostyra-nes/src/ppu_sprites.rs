@@ -62,8 +62,13 @@ pub struct SpriteRows {
     tall: bool,
     numbers: [[u8; PER_LINE]; LINES],
     counts: [u8; LINES],
-    /// Whether any line has eight or more.
+    /// A bit for each of the eight places of a line: tall sprites are fetched from the right
+    /// half of the pattern memory. So is tile 0xFF for empty places.
+    right: [u8; LINES],
+    /// Whether any line has eight or more, and the dot of the line before at which the PPU
+    /// notices that there are too many, or 0.
     crowded: bool,
+    overflows: [i16; LINES],
 }
 
 impl Default for SpriteRows {
@@ -73,7 +78,9 @@ impl Default for SpriteRows {
             tall: false,
             numbers: [[0; PER_LINE]; LINES],
             counts: [0; LINES],
+            right: [0xFF; LINES],
             crowded: false,
+            overflows: [0; LINES],
         }
     }
 }
@@ -93,43 +100,50 @@ impl SpriteRows {
     fn sort(&mut self, oam: &[u8; 256], tall: bool) {
         (self.stale, self.tall) = (false, tall);
         self.counts = [0; LINES];
+        self.right = [0xFF; LINES];
         self.crowded = false;
         let height = if tall { 16 } else { 8 };
         for (number, sprite) in oam.as_chunks::<4>().0.iter().enumerate() {
             // The PPU looks for the sprites of a line during the line before it.
             let first = usize::from(sprite[0]) + 1;
             let lines = first.min(LINES)..(first + height).min(LINES);
-            let counts = &mut self.counts[lines.clone()];
-            for (count, numbers) in counts.iter_mut().zip(&mut self.numbers[lines]) {
+            let left = !sprite[1] & 1;
+            let counts = self.counts[lines.clone()].iter_mut();
+            let rows = self.numbers[lines.clone()].iter_mut();
+            for ((count, numbers), right) in counts.zip(rows).zip(&mut self.right[lines]) {
                 if let Some(slot) = numbers.get_mut(usize::from(*count)) {
                     *slot = number as u8;
+                    *right &= !(left << *count);
                     *count += 1;
                     self.crowded |= usize::from(*count) == PER_LINE;
                 }
             }
         }
+        if self.crowded {
+            self.overflows = std::array::from_fn(|line| self.overflow_dot(oam, line));
+        }
     }
 
     /// After eight sprites the PPU goes on looking, but steps through the bytes of the
     /// sprites diagonally and so takes other bytes for vertical positions.
-    fn overflow_dot(&self, oam: &[u8; 256], line: usize) -> Option<i32> {
-        if usize::from(*self.counts.get(line)?) < PER_LINE {
-            return None;
+    fn overflow_dot(&self, oam: &[u8; 256], line: usize) -> i16 {
+        if usize::from(self.counts[line]) < PER_LINE {
+            return 0;
         }
         let height = if self.tall { 16 } else { 8 };
         let on_line = |y: u8| (usize::from(y) + 1..usize::from(y) + 1 + height).contains(&line);
         let last = usize::from(self.numbers[line][PER_LINE - 1]);
         // Two dots for each sprite, twelve more for copying one that is on the line.
-        let mut dot = 65 + 2 * (last as i32 + 1) + 6 * PER_LINE as i32;
+        let mut dot = 65 + 2 * (last + 1) + 6 * PER_LINE;
         let mut byte = 0;
         for number in last + 1..64 {
             if on_line(oam[number * 4 + byte]) {
-                return Some(dot + 1);
+                return dot as i16 + 1;
             }
             byte = (byte + 1) % 4;
             dot += 2;
         }
-        None
+        0
     }
 
     #[inline(always)]
@@ -150,6 +164,13 @@ impl Ppu {
         self.sprite_rows.numbers_on(line)
     }
 
+    /// Which of the eight places of `line` fetch from the right half, if sprites are tall.
+    #[inline(always)]
+    pub(crate) fn right_sprites(&mut self, line: usize) -> u8 {
+        self.sprite_rows.update(&self.oam, true);
+        self.sprite_rows.right.get(line).copied().unwrap_or(0xFF)
+    }
+
     /// The dot of this frame at which the PPU, looking for the sprites of `line`, notices
     /// that there are too many.
     pub(crate) fn overflow_on(&mut self, line: usize) -> Option<i32> {
@@ -158,8 +179,10 @@ impl Ppu {
         if !self.sprite_rows.crowded {
             return None;
         }
-        let dot = self.sprite_rows.overflow_dot(&self.oam, line)?;
-        Some(self.pre_render + line as i32 * LINE + dot)
+        match self.sprite_rows.overflows.get(line) {
+            Some(0) | None => None,
+            Some(&dot) => Some(self.pre_render + line as i32 * LINE + i32::from(dot)),
+        }
     }
 
     /// The next time that happens if nothing changes.
