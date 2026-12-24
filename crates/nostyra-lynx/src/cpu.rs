@@ -11,13 +11,41 @@ const CARRY: u8 = 0x01;
 const ZERO: u8 = 0x02;
 const IRQ_OFF: u8 = 0x04;
 const DECIMAL: u8 = 0x08;
-const BREAK: u8 = 0x10;
-const UNUSED: u8 = 0x20;
+pub(crate) const BREAK: u8 = 0x10;
+pub(crate) const UNUSED: u8 = 0x20;
 const OVERFLOW: u8 = 0x40;
 const NEGATIVE: u8 = 0x80;
 
 /// Ticks of a cycle that is not in page mode.
 pub const CYCLE: i64 = 5;
+
+/// For `FETCH_TICKS`: added while the page mode is on.
+pub const PAGED: usize = 0x20;
+const STATES: usize = 0x40;
+/// Ticks for reading an instruction of one to three bytes, by the lower half of its address,
+/// `Cpu::open` (0x10) and `PAGED`. The first byte is only fast if nothing came between, and
+/// bytes at the start of a block of 16 never are.
+static FETCH_TICKS: [[u8; STATES]; 3] = {
+    let mut ticks = [[0; STATES]; 3];
+    let mut at = 0;
+    while at < 3 * STATES {
+        let (bytes, state) = (at / STATES + 1, at % STATES);
+        let (place, open) = (state & 15, state & 0x10 != 0);
+        let mut fast = bytes - 1;
+        if open && place != 0 {
+            fast += 1;
+        }
+        if place + bytes > 16 {
+            fast -= 1;
+        }
+        if state & PAGED == 0 {
+            fast = 0;
+        }
+        ticks[bytes - 1][state] = (CYCLE as usize * bytes - fast) as u8;
+        at += 1;
+    }
+    ticks
+};
 
 /// The registers. Flags are kept the way they are cheapest to set: most are never read.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -56,13 +84,35 @@ impl Cpu {
         clock
     }
 
-    /// Ticks for reading the instruction itself. The first byte is only fast if nothing came
-    /// between, and bytes at the start of a block of 16 never are.
+    /// Lets `work` have the registers in memory. As nothing else does, they can be in the
+    /// host's registers most of the time.
     #[inline(always)]
-    pub(crate) fn fetch<const BYTES: u16>(&self, bus: &Bus) -> i64 {
-        let at = self.pc & 15;
-        let fast = u16::from(self.open & (at != 0)) + (BYTES - 1) - u16::from(at + BYTES > 16);
-        CYCLE * i64::from(BYTES) - (i64::from(fast) & bus.page_mode)
+    pub(crate) fn aside(
+        &mut self,
+        bus: &mut Bus,
+        clock: i64,
+        work: impl FnOnce(&mut Self, &mut Bus, i64) -> i64,
+    ) -> i64 {
+        #[inline(never)]
+        fn call(
+            mut cpu: Cpu,
+            bus: &mut Bus,
+            clock: i64,
+            work: impl FnOnce(&mut Cpu, &mut Bus, i64) -> i64,
+        ) -> (Cpu, i64) {
+            let clock = work(&mut cpu, bus, clock);
+            (cpu, clock)
+        }
+        let (cpu, clock) = call(*self, bus, clock, work);
+        *self = cpu;
+        clock
+    }
+
+    /// Ticks for reading the instruction itself.
+    #[inline(always)]
+    pub(crate) fn fetch<const BYTES: usize>(&self, bus: &Bus) -> i64 {
+        let state = usize::from(self.pc & 15) | usize::from(self.open) << 4 | bus.paged;
+        FETCH_TICKS[BYTES - 1][state % STATES].into()
     }
 
     /// Enters the IRQ handler and returns the clock.
@@ -127,11 +177,7 @@ impl Cpu {
         u16::from_le_bytes([low, self.pull(bus)])
     }
 
-    pub(crate) fn php(&mut self, bus: &mut Bus) {
-        self.push(bus, self.status() | BREAK | UNUSED);
-    }
-
-    pub(crate) fn plp(&mut self, bus: &mut Bus, clock: i64) {
+    pub(crate) fn plp(&mut self, bus: &mut Bus, clock: i64) -> i64 {
         let was_off = self.irq_off;
         let status = self.pull(bus);
         self.set_status(status);
@@ -140,14 +186,16 @@ impl Cpu {
         } else if !was_off && self.irq_off {
             bus.irq_forbidden(clock);
         }
+        clock
     }
 
-    pub(crate) fn rti(&mut self, bus: &mut Bus, clock: i64) {
+    pub(crate) fn rti(&mut self, bus: &mut Bus, clock: i64) -> i64 {
         let status = self.pull(bus);
         self.set_status(status);
         self.pc = self.pull_word(bus);
         if !self.irq_off {
             bus.irq_allowed(clock, false);
         }
+        clock
     }
 }

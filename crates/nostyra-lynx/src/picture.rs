@@ -49,27 +49,23 @@ impl Screen {
             }
             *known = *line;
             let colors = colors(line);
-            let pens = line.pens.iter().flat_map(|pens| [pens >> 4, pens & 15]);
-            let colors = pens.map(|pen| colors[usize::from(pen)]);
+            let mut row = [0; WIDTH];
+            for (pixels, pens) in row.as_chunks_mut::<2>().0.iter_mut().zip(line.pens) {
+                *pixels = [pens >> 4, pens & 15].map(|pen| colors[usize::from(pen)]);
+            }
+            // What is a line for the game may be a column for the player.
             match self.rotation {
-                Rotation::None => {
-                    let target = &mut self.pixels[y * WIDTH..][..WIDTH];
-                    for (pixel, color) in target.iter_mut().zip(colors) {
-                        *pixel = color;
-                    }
-                }
+                Rotation::None => self.pixels[y * WIDTH..][..WIDTH].copy_from_slice(&row),
                 Rotation::Left => {
-                    let column = self.pixels[HEIGHT - 1 - y..].iter_mut().step_by(HEIGHT);
-                    for (pixel, color) in column.zip(colors) {
-                        *pixel = color;
+                    let lines = self.pixels.as_chunks_mut::<HEIGHT>().0;
+                    for (line, color) in lines.iter_mut().zip(row) {
+                        line[HEIGHT - 1 - y] = color;
                     }
                 }
                 Rotation::Right => {
-                    // From the bottom up: the last pixel of column `y` comes first.
-                    let end = (WIDTH - 1) * HEIGHT + y + 1;
-                    let column = self.pixels[..end].iter_mut().rev().step_by(HEIGHT);
-                    for (pixel, color) in column.zip(colors) {
-                        *pixel = color;
+                    let lines = self.pixels.as_chunks_mut::<HEIGHT>().0;
+                    for (line, color) in lines.iter_mut().rev().zip(row) {
+                        line[y] = color;
                     }
                 }
             }

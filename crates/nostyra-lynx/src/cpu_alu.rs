@@ -58,7 +58,7 @@ impl Cpu {
     #[inline(always)]
     pub(crate) fn adc(&mut self, value: u8) {
         if self.decimal {
-            self.adc_decimal(value);
+            *self = self.adc_decimal(value);
         } else {
             self.adc_binary(value);
         }
@@ -67,7 +67,7 @@ impl Cpu {
     #[inline(always)]
     pub(crate) fn sbc(&mut self, value: u8) {
         if self.decimal {
-            self.sbc_decimal(value);
+            *self = self.sbc_decimal(value);
         } else {
             self.adc_binary(!value);
         }
@@ -82,9 +82,11 @@ impl Cpu {
         self.lda(result);
     }
 
+    /// These two take the registers by value for the same reason as `Cpu::aside`.
+    ///
     /// Unlike the NMOS chip, the CMOS one sets N and Z from the result.
     #[cold]
-    fn adc_decimal(&mut self, value: u8) {
+    fn adc_decimal(mut self, value: u8) -> Self {
         let (a, b) = (u16::from(self.a), u16::from(value));
         let mut low = (a & 0xF) + (b & 0xF) + u16::from(self.carry);
         if low > 9 {
@@ -97,10 +99,11 @@ impl Cpu {
         }
         self.carry = u8::from(sum > 0xFF);
         self.lda(sum as u8);
+        self
     }
 
     #[cold]
-    fn sbc_decimal(&mut self, value: u8) {
+    fn sbc_decimal(mut self, value: u8) -> Self {
         let (a, b) = (i16::from(self.a), i16::from(value));
         let borrow = 1 - i16::from(self.carry);
         let mut difference = a - b - borrow;
@@ -113,6 +116,7 @@ impl Cpu {
         // Carry and overflow are those of the binary difference.
         self.adc_binary(!value);
         self.lda(difference as u8);
+        self
     }
 
     #[inline(always)]

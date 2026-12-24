@@ -8,6 +8,7 @@ use nostyra_core_kit::state_fields;
 
 use crate::boot;
 use crate::cartridge::{Address, Rom};
+use crate::cpu::PAGED;
 use crate::eeprom::Eeprom;
 use crate::idle_loop::IdleLoop;
 use crate::sound::Sound;
@@ -42,8 +43,8 @@ pub struct Bus {
     pub ram: Box<Ram>,
     rom: [u8; boot::ROM_SIZE],
     pub map: u8,
-    /// All ones if reading a program byte after byte saves a tick each, or else 0.
-    pub page_mode: i64,
+    /// `PAGED` if reading a program byte after byte saves a tick each, or else 0.
+    pub paged: usize,
 
     pub timers: Timers,
     pub sound: Sound,
@@ -97,7 +98,7 @@ impl Bus {
             ram: no_ram(),
             rom: boot::rom(),
             map: 0,
-            page_mode: -1,
+            paged: PAGED,
             timers: Timers::default(),
             sound: Sound::default(),
             video: Video::new(),
@@ -229,7 +230,11 @@ impl Bus {
     }
 
     pub fn update_page_mode(&mut self) {
-        self.page_mode = if self.map & NO_PAGE_MODE == 0 { -1 } else { 0 };
+        self.paged = if self.map & NO_PAGE_MODE == 0 {
+            PAGED
+        } else {
+            0
+        };
     }
 
     #[inline(always)]
@@ -274,6 +279,7 @@ impl Bus {
     }
 
     /// Does all that is due at `clock`.
+    #[inline(never)]
     pub(crate) fn run_events(&mut self, clock: i64) {
         // What a loop is waiting for may have come.
         self.idle.dirty = true;

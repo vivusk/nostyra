@@ -2,8 +2,10 @@
 
 use crate::bus::Ram;
 
-/// 254 bytes with one bit per pixel.
-const MOST_PENS: usize = 254 * 8;
+/// Pens in the longest packet.
+const PACKET: usize = 16;
+/// 254 bytes with one bit per pixel, and room for a whole packet at the end.
+const MOST_PENS: usize = 254 * 8 + PACKET;
 
 /// A line of source data as pens, with what the engine needs to know to tell its time.
 pub struct SourceLine {
@@ -31,6 +33,13 @@ impl Bits<'_> {
         if self.left <= count {
             return None;
         }
+        self.left -= count;
+        Some(self.next(count))
+    }
+
+    /// The same for bits that are known to be there and to be counted in `left`.
+    #[inline(always)]
+    fn next(&mut self, count: u32) -> u8 {
         if self.buffered < count {
             let next = u32::from_be_bytes(std::array::from_fn(|i| {
                 self.ram[usize::from(self.at.wrapping_add(i as u16))]
@@ -42,8 +51,18 @@ impl Bits<'_> {
         let value = (self.buffer >> (64 - count)) as u8;
         self.buffer <<= count;
         self.buffered -= count;
-        self.left -= count;
-        Some(value)
+        value
+    }
+
+    /// Takes `length` groups of `count` bits if there are that many.
+    #[inline(always)]
+    fn has_run(&mut self, length: usize, count: u32) -> bool {
+        let all = length as u32 * count;
+        let there = self.left > all;
+        if there {
+            self.left -= all;
+        }
+        there
     }
 }
 
@@ -98,28 +117,34 @@ impl SourceLine {
         while let Some(head @ 1..) = bits.take(5) {
             self.packets += 1;
             let length = usize::from(head & 15) + 1;
-            // 16 pens from at least 5 bits: this cannot be exceeded by a line that fits.
-            let Some(slots) = self.pens.get_mut(count..count + length) else {
+            // This cannot be exceeded by a line that fits.
+            let Some(slots) = self
+                .pens
+                .get_mut(count..)
+                .and_then(|slots| slots.first_chunk_mut::<PACKET>())
+            else {
                 break;
             };
             if head & 0x10 == 0 {
                 let Some(index) = bits.take(depth) else {
                     break;
                 };
-                slots.fill(pen(index));
+                // What is too much does not count.
+                *slots = [pen(index); PACKET];
                 count += length;
-                continue;
-            }
-            let mut read = 0;
-            for slot in slots {
-                let Some(index) = bits.take(depth) else {
-                    break;
-                };
-                *slot = pen(index);
-                read += 1;
-            }
-            count += read;
-            if read < length {
+            } else if bits.has_run(length, depth) {
+                for slot in &mut slots[..length] {
+                    *slot = pen(bits.next(depth));
+                }
+                count += length;
+            } else {
+                for slot in slots {
+                    let Some(index) = bits.take(depth) else {
+                        break;
+                    };
+                    *slot = pen(index);
+                    count += 1;
+                }
                 break;
             }
         }

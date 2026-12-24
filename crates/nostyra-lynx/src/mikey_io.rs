@@ -25,7 +25,18 @@ const CART_STROBE: u8 = 0x01;
 const REVISION: u8 = 0x01;
 
 impl Bus {
-    pub(crate) fn read_mikey(&mut self, address: u8, mut clock: i64) -> (u8, i64) {
+    pub(crate) fn read_mikey(&mut self, address: u8, clock: i64) -> (u8, i64) {
+        if matches!(address, 0x80 | 0x81) {
+            // What waiting programs look at.
+            let clock = clock + CYCLE;
+            self.catch_up(clock);
+            return (self.irq, clock);
+        }
+        self.read_other(address, clock)
+    }
+
+    #[inline(never)]
+    fn read_other(&mut self, address: u8, mut clock: i64) -> (u8, i64) {
         let clock = if address < 0x40 {
             if address & 3 != 3 {
                 // Programs measure time with these. Those that wait for something look at the
@@ -44,7 +55,6 @@ impl Bus {
             0x40..=0x43 => self.sound.attenuation[usize::from(address & 3)],
             0x44 => self.sound.panning,
             0x50 => self.sound.stereo,
-            0x80 | 0x81 => self.irq,
             0x86 => u8::from(self.audin()) << 7,
             0x88 => REVISION,
             0x8B => {
@@ -131,6 +141,20 @@ impl Bus {
         self.idle.dirty = true;
         // Programs that measure time end with one of these.
         let clock = self.yield_memory(clock);
+        if matches!(address, 0xA0..=0xBF) {
+            // Written most often, for more colors than the hardware has.
+            let clock = clock + CYCLE;
+            self.catch_up(clock);
+            // There are only the four bits of green.
+            let there = if address < 0xB0 { 0x0F } else { 0xFF };
+            self.video.palette[usize::from(address & 0x1F)] = value & there;
+            return clock;
+        }
+        self.write_other(address, value, clock)
+    }
+
+    #[inline(never)]
+    fn write_other(&mut self, address: u8, value: u8, clock: i64) -> i64 {
         let clock = if address < 0x40 {
             (clock + CYCLE + ROUND - 1) & !(ROUND - 1)
         } else {
@@ -195,9 +219,6 @@ impl Bus {
             0x92 => self.video.control = value,
             0x94 => self.video.address = self.video.address & 0xFF00 | u16::from(value),
             0x95 => self.video.address = self.video.address & 0x00FF | u16::from(value) << 8,
-            // There are only the four bits of green.
-            0xA0..=0xAF => self.video.palette[usize::from(address & 0x1F)] = value & 0x0F,
-            0xB0..=0xBF => self.video.palette[usize::from(address & 0x1F)] = value,
             _ => {}
         }
         clock

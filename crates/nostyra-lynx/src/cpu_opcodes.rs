@@ -2,7 +2,7 @@
 //! the Lynx II has. Opcodes without a meaning are NOPs of several lengths.
 
 use crate::bus::Bus;
-use crate::cpu::{Cpu, CYCLE};
+use crate::cpu::{Cpu, BREAK, CYCLE, UNUSED};
 
 /// What the instruction does with a place reached by indexing: loads save a cycle if the
 /// index does not carry into the high byte, everything else always takes it.
@@ -35,7 +35,7 @@ impl Cpu {
         let back = target <= self.pc;
         self.pc = target;
         if back {
-            bus.jumped_back(self, clock)
+            bus.jumped_back(*self, clock)
         } else {
             clock
         }
@@ -53,7 +53,7 @@ impl Cpu {
         let crossed = (self.pc ^ next) & 0xFF00 != 0;
         let clock = clock + if crossed { 2 * CYCLE } else { CYCLE };
         if distance >= 0x80 {
-            bus.jumped_back(self, clock)
+            bus.jumped_back(*self, clock)
         } else {
             clock
         }
@@ -222,12 +222,12 @@ impl Cpu {
         }
 
         match code as u8 {
-            0x00 => self.brk(bus, clock),
+            0x00 => self.aside(bus, clock, Self::brk),
             0x01 => op!(ora, izx),
             0x04 => modify!(tsb, zp),
             0x05 => op!(ora, zp),
             0x06 => modify!(asl, zp),
-            0x08 => stack!(2, self.php(bus)),
+            0x08 => stack!(2, self.push(bus, self.status() | BREAK | UNUSED)),
             0x09 => op!(ora, imm),
             0x0A => implied!(self.a = self.asl(self.a)),
             0x0C => modify!(tsb, abs),
@@ -259,8 +259,7 @@ impl Cpu {
             0x26 => modify!(rol, zp),
             0x28 => {
                 let clock = fetch!(1, open: false) + 3 * CYCLE;
-                self.plp(bus, clock);
-                clock
+                self.aside(bus, clock, Self::plp)
             }
             0x29 => op!(and, imm),
             0x2A => implied!(self.a = self.rol(self.a)),
@@ -281,8 +280,7 @@ impl Cpu {
             0x3E => modify!(rol, abx, Use::Load),
             0x40 => {
                 let clock = fetch!(1, open: false) + 5 * CYCLE;
-                self.rti(bus, clock);
-                clock
+                self.aside(bus, clock, Self::rti)
             }
             0x41 => op!(eor, izx),
             0x45 => op!(eor, zp),
@@ -443,12 +441,26 @@ impl Cpu {
             0xFA => pull!(ldx),
             0xFD => op!(adjusted sbc, abx),
             0xFE => modify!(inc, abx),
-            _ => self.rare(bus, code, clock),
+            // The last opcode has its own function: then the table has no gap to check for.
+            0xFF => self.aside(bus, clock, |cpu, bus, clock| {
+                cpu.branch_on_bit(bus, code, clock)
+            }),
+            _ => self.aside(bus, clock, |cpu, bus, clock| cpu.rare(bus, code, clock)),
         }
     }
 
+    /// BBR, BBS: the look at the zero page comes before the distance is read.
+    fn branch_on_bit(&mut self, bus: &mut Bus, code: u32, clock: i64) -> i64 {
+        let opcode = code as u8;
+        let clock = clock + self.fetch::<2>(bus) + 2 * CYCLE;
+        self.pc = self.pc.wrapping_add(3);
+        let value = bus.read_ram(u16::from((code >> 8) as u8));
+        let set = value >> (opcode >> 4 & 7) & 1 != 0;
+        let taken = set == (opcode & 0x80 != 0);
+        self.branch(bus, (code >> 16) as u8, taken, clock)
+    }
+
     /// Bit instructions of the Lynx II, and opcodes that do nothing.
-    #[inline(never)]
     fn rare(&mut self, bus: &mut Bus, code: u32, clock: i64) -> i64 {
         let opcode = code as u8;
         let address = u16::from((code >> 8) as u8);
@@ -468,14 +480,7 @@ impl Cpu {
                 bus.write_ram(address, value);
                 return clock + 3 * CYCLE;
             }
-            // BBR, BBS: the look at the zero page comes before the distance is read.
-            _ if opcode & 0xF == 0xF => {
-                let clock = clock + self.fetch::<2>(bus) + 2 * CYCLE;
-                self.pc = self.pc.wrapping_add(3);
-                let set = bus.read_ram(address) & bit != 0;
-                let taken = set == (opcode & 0x80 != 0);
-                return self.branch(bus, (code >> 16) as u8, taken, clock);
-            }
+            _ if opcode & 0xF == 0xF => return self.branch_on_bit(bus, code, clock),
             _ if opcode & 7 == 3 => {
                 // No interrupt can come right after one of these.
                 let clock = clock + self.fetch::<1>(bus);
