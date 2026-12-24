@@ -120,6 +120,8 @@ nostyra/
 │   ├── libretro-host/         # libretro FFI, core loading, callbacks           [M0]
 │   ├── nostyra-core-kit/      # shared by our own cores: libretro boundary, save states, benchmark; see §3.9
 │   ├── nostyra-snes/          # our own SNES core as a libretro cdylib (experimental, not in the registry); see §3.9
+│   ├── nostyra-nes/           # our own NES core as a libretro cdylib (experimental, not in the registry); see §3.10
+│   ├── nostyra-cpu-6502/      # 6502 for our own cores (NES, later Atari); see §3.10
 │   ├── video-renderer/        # wgpu frame upload, scaling, shaders             [M0/M3]
 │   ├── hw-render-gl/          # OpenGL backend of the hw-render API: hidden SDL3 GL context, FBO, readback [M10]
 │   ├── audio-output/          # SDL3 audio stream, resampler, DRC               [M0]
@@ -344,6 +346,22 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
   - The wrapper used the Rust API (`Cartridge`, `Console`), not libretro: its callbacks are function pointers, which JavaScript cannot simply provide. This target has no clock, so the page has to pass the time through `set_host_time` for cartridges with one (not exported yet).
   - Missing: a way into the page. EmulatorJS takes only cores linked into its own RetroArch build. Proposed, not decided: a small player of our own (canvas, audio worklet, input, saves) that later self-written cores can share. The alternative is a RetroArch web build of our own with this core, packed for EmulatorJS.
   - Untested: save states moved between web and native, real browsers, cartridges with a clock.
+
+### 3.10 Own NES core (`crates/nostyra-nes`, `crates/nostyra-cpu-6502`)
+- Rules for own cores and the shared `nostyra-core-kit`: as in §3.9. Written from hardware documentation; Mesen and FCEUmm are compared only from the outside.
+- `nostyra-cpu-6502` runs instructions against a `Bus` until the bus's deadline. Every access carries its clock, so the machine brings its other chips up to date exactly when they are looked at. `Bus::DECIMAL` switches the decimal mode on (Atari) or off (NES). Interrupts are the machine's business; the hooks `irq_enabled`, `irq_disabled`, `branched` and `vector` tell it when the processor looks for them.
+- Event driven: the CPU runs to the next event. PPU, APU and board catch up at events or when the CPU touches them; `idle_loop.rs` skips loops that only wait.
+- A stretch of picture that nothing disturbs is done line by line (`ppu_lines.rs`), the rest dot by dot (`ppu_dots.rs`). Background lines stay decoded and coloured (`ppu_line_cache.rs`), and a line that shows the same as in the last frame is not copied again. `ppu_address_rises.rs` works out when the MMC3's counter steps without drawing.
+- Boards (`src/boards`) implement the trait `Board`; `boards/mod.rs` picks one by mapper and submapper. A board that is not known is refused, and so are ROM files with a trainer and Vs. System games. To add one, also add it to `BOARDS` in `fuzz_tests.rs` and a column to `state_tests.rs`.
+- `fuzz_tests.rs` runs random programs on every board: with and without drawing and sound, line by line against dot by dot, with states loaded on the way, and with damaged states. The first three have to give identical states.
+- Region: from the NES 2.0 header, else from the file name; PAL and Dendy have their own clocks. States of one region do not load in another.
+- Controllers: libretro device 257 on the third or fourth controller's port (`port` 2 or 3) plugs in a Four Score, as for Mesen.
+- In-game saves have the layout of Mesen and FCEUmm. Two sizes differ:
+  - MMC5 with an old header: 64 KiB. Mesen appends 1 KiB of the chip's own RAM, FCEUmm keeps 32 KiB; the common part is the same.
+  - Namco 163: 128 bytes of sound RAM at the end, because some games save there.
+- Deliberate differences from Mesen, where the documentation (and mostly FCEUmm) disagrees with it: the TC0690's interrupt comes a line earlier, Sunsoft-3 interrupts are acknowledged at $8000, and an MMC1 SOROM board keeps the other RAM chip on battery.
+- Save states: as in §3.9, with the fixtures in `test-assets/states/nostyra_nes` (`cargo test -p nostyra-nes write_state -- --ignored`).
+- Web: builds for `wasm32-unknown-unknown` (320 KB, 90 KB with gzip). Not run in a browser yet.
 
 ## 4. Launcher ↔ Runner IPC (M1)
 Contract in `crates/ipc-protocol`; launcher side in `crates/runner-session` (Tauri-free).
