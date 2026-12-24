@@ -10,7 +10,7 @@ use polys::Polys;
 const FAST_BASE: i64 = 28;
 const SLOW_BASE: i64 = 114;
 /// How far the level moves for each step of volume, at most 60 in all.
-const STEP: i32 = 210;
+const STEP: i32 = 512;
 /// Clocks of the picture chip per clock of this one.
 const CLOCK: i64 = 4;
 

@@ -3,21 +3,35 @@
 //! It counts lines of its own, a little longer than those of the picture.
 
 use crate::synth::Synth;
-use crate::tia::audio::{Channel, POINTS};
+use crate::tia::audio::{self, Channel, POINTS};
 use crate::tia::LINE;
 
 /// The chip's clocks are twice as long as those of the picture chip.
 const CLOCK: i32 = 2;
-/// How far the level moves for each step of volume, at most 30 in all.
-const STEP: i32 = 420;
+/// The chip's share of the sound: the rest is for the one in the cartridge.
+const SHARE: f64 = 0.7;
+/// The most that both channels can add up to.
+const LOUDEST: usize = 30;
 
-#[derive(Default)]
 pub struct TiaSound {
     pub channels: [Channel; 2],
     /// When this line of the chip's began, and which of its points comes next.
     pub line_start: i32,
     pub point: u8,
     pub level: i32,
+    levels: [i32; LOUDEST + 1],
+}
+
+impl Default for TiaSound {
+    fn default() -> Self {
+        Self {
+            channels: Default::default(),
+            line_start: 0,
+            point: 0,
+            level: 0,
+            levels: std::array::from_fn(|volume| (f64::from(audio::level(volume)) * SHARE) as i32),
+        }
+    }
 }
 
 impl TiaSound {
@@ -32,7 +46,7 @@ impl TiaSound {
                 0 => self.channels.iter_mut().for_each(Channel::settle),
                 1 => {
                     let volume = self.channels[0].output() + self.channels[1].output();
-                    let level = volume as i32 * STEP;
+                    let level = self.levels[volume];
                     synth.step(at, level - self.level);
                     self.level = level;
                 }
@@ -60,6 +74,6 @@ impl TiaSound {
         self.point %= POINTS.len() as u8;
         self.line_start = self.line_start.clamp(-LINE * CLOCK, LINE * CLOCK);
         self.channels.iter_mut().for_each(Channel::repair);
-        self.level = self.level.clamp(0, 30 * STEP);
+        self.level = self.level.clamp(0, self.levels[LOUDEST]);
     }
 }

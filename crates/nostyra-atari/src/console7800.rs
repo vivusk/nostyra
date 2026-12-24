@@ -111,8 +111,12 @@ impl Console7800 {
             let begins = line * LINE + FETCH;
             bus.stop_at(begins);
             clock = self.cpu.run(bus, clock);
-            let is_picture = (television.first..end).contains(&line);
-            let (halted, mut interrupts) = bus.maria.next_line(&bus.memory, line, is_picture);
+            let left = if line < television.first {
+                0
+            } else {
+                end - line
+            };
+            let (halted, mut interrupts) = bus.maria.next_line(&bus.memory, line, left);
             if line < television.first {
                 interrupts = bus.maria.begin_picture(&bus.memory);
             }
@@ -132,5 +136,55 @@ impl Console7800 {
         clock = self.cpu.run(bus, clock);
         self.ahead = bus.time(clock) - clocks;
         bus.finish_frame(clocks);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A console that counts interrupts at $90 and does nothing else.
+    fn counting() -> Console7800 {
+        let mut rom = vec![0; 0xC000];
+        rom[0xB000..][..11].copy_from_slice(&[
+            0xA9, 0x40, 0x85, 0x3C, // 0xF000: lda #0x40, sta CTRL
+            0x4C, 0x04, 0xF0, // 0xF004: jmp 0xF004
+            0xE6, 0x90, 0x40, 0, // 0xF007: inc 0x90, rti
+        ]);
+        rom[0xBFFA..].copy_from_slice(&[0x07, 0xF0, 0, 0xF0, 0, 0xF0]);
+        let mut console = Console7800::new(&rom, None).unwrap();
+        console.bus.maria.zones = 0x1800;
+        console
+    }
+
+    /// How many interrupts a frame has with zones of these modes.
+    fn interrupts(zones: &[u8]) -> u8 {
+        let mut console = counting();
+        for (at, &mode) in zones.iter().enumerate() {
+            // Their lists are in the empty RAM behind.
+            for (i, byte) in [mode, 0x24, 0].into_iter().enumerate() {
+                console.bus.memory.write(0x1800 + (3 * at + i) as u16, byte);
+            }
+        }
+        console.run_frame(true);
+        let before = console.bus.memory.read(0x2090);
+        console.run_frame(true);
+        console.bus.memory.read(0x2090) - before
+    }
+
+    #[test]
+    fn zones_can_ask_for_an_interrupt() {
+        // 243 lines, as many as the picture has.
+        let mut zones = [vec![0x0F; 15], vec![2]].concat();
+        assert_eq!(interrupts(&zones), 0);
+        zones[0] |= 0x80;
+        assert_eq!(interrupts(&zones), 1);
+        zones[15] |= 0x80;
+        assert_eq!(interrupts(&zones), 2);
+        // There is no zone after the picture, whatever is in memory there.
+        zones.push(0x8F);
+        assert_eq!(interrupts(&zones), 2);
+        zones[14] = 0x0E;
+        assert_eq!(interrupts(&zones), 3);
     }
 }

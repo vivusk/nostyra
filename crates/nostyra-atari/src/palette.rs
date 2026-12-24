@@ -9,6 +9,10 @@ const NTSC_STEP: f64 = 26.5;
 const PAL_EVEN: f64 = 156.0;
 const PAL_ODD: f64 = 210.0;
 const PAL_STEP: f64 = 27.5;
+/// MARIA delays the colour carrier a little more for each hue than TIA.
+const MARIA_FIRST: f64 = 164.0;
+const MARIA_STEP: f64 = 27.0;
+const MARIA_SATURATION: f64 = 0.3;
 const SATURATION: f64 = 0.25;
 
 fn rgb(y: f64, u: f64, v: f64) -> u32 {
@@ -25,7 +29,7 @@ pub fn ntsc_color(hue: usize, step: f64) -> u32 {
         return rgb(0.92 * step.powf(0.7), 0.0, 0.0);
     }
     let angle = NTSC_FIRST - NTSC_STEP * (hue - 1) as f64;
-    colored(0.16 + 0.75 * step, angle)
+    colored(0.16 + 0.75 * step, SATURATION, angle)
 }
 
 /// PAL colour. The first and the last two hues are grey.
@@ -39,12 +43,12 @@ pub fn pal_color(hue: usize, step: f64) -> u32 {
     } else {
         PAL_ODD + PAL_STEP * place
     };
-    colored(0.13 + 0.80 * step, angle)
+    colored(0.13 + 0.80 * step, SATURATION, angle)
 }
 
-fn colored(brightness: f64, angle: f64) -> u32 {
+fn colored(brightness: f64, saturation: f64, angle: f64) -> u32 {
     let (red, blue) = angle.to_radians().sin_cos();
-    rgb(brightness, SATURATION * blue, SATURATION * red)
+    rgb(brightness, saturation * blue, saturation * red)
 }
 
 pub fn ntsc() -> [u32; 128] {
@@ -55,14 +59,18 @@ pub fn pal() -> [u32; 128] {
     std::array::from_fn(|i| pal_color(i >> 3, (i & 7) as f64 / 7.0))
 }
 
-/// MARIA's colours: the same hues with 16 steps of brightness each.
+/// MARIA's colours: hues in the order of TIA's NTSC ones, with 16 steps of brightness each.
+/// On PAL consoles each has the number after.
 pub fn maria(is_pal: bool) -> [u32; 256] {
     std::array::from_fn(|i| {
         let step = (i & 15) as f64 / 15.0;
-        if is_pal {
-            pal_color(i >> 4, step)
-        } else {
-            ntsc_color(i >> 4, step)
+        match i >> 4 {
+            0 => rgb(step.powf(0.85), 0.0, 0.0),
+            hue => {
+                let place = hue as f64 - if is_pal { 2.0 } else { 1.0 };
+                let angle = MARIA_FIRST - MARIA_STEP * place;
+                colored(0.06 + 0.92 * step, MARIA_SATURATION, angle)
+            }
         }
     })
 }
@@ -81,4 +89,17 @@ pub fn is_pal_name(name: &str) -> bool {
     ]
     .iter()
     .any(|tag| name.contains(tag))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pal_consoles_have_each_hue_one_number_later() {
+        let (ntsc, pal) = (maria(false), maria(true));
+        assert_eq!(ntsc[0x10..0xF0], pal[0x20..]);
+        assert_eq!(ntsc[..0x10], pal[..0x10]);
+        assert_eq!((ntsc[0], ntsc[0x0F]), (0, 0xFF_FFFF));
+    }
 }

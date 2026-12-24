@@ -101,22 +101,26 @@ impl Maria {
         mode & 0x80 != 0
     }
 
-    /// Line `line` of the frame begins; `fetch` if a line of the picture follows it. Returns
+    /// Line `line` of the frame begins, and `left` lines of the picture come after it. Returns
     /// for how long the processor stands still, and whether it is to be interrupted then.
-    pub fn next_line(&mut self, memory: &Memory, line: i32, fetch: bool) -> (i32, bool) {
+    pub fn next_line(&mut self, memory: &Memory, line: i32, left: i32) -> (i32, bool) {
         if self.render {
             self.display
                 .next_line(line, &self.colors, self.zone.control);
             self.display.fetched.fill(0);
         }
-        if !fetch || self.zone.control & FETCHING != FETCHES {
+        if left <= 0 || self.zone.control & FETCHING != FETCHES {
             return (0, false);
         }
         let shows = self.render && self.display.shows(line + 1);
         let clocks = self
             .zone
             .fetch(memory, shows.then_some(&mut *self.display.fetched));
-        if self.zone.lines_left == 0 {
+        if left == 1 {
+            // No zone comes after the picture. Lists end here, and what follows in memory may
+            // look like one that wants an interrupt (Asteroids).
+            (clocks, false)
+        } else if self.zone.lines_left == 0 {
             (clocks, self.begin_zone(memory))
         } else {
             self.zone.lines_left -= 1;

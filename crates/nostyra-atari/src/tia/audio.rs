@@ -75,7 +75,7 @@ const fn next(control: u16, source: u16, state: u16) -> u16 {
 
 /// The level for both volumes added up. Each output is a current through a resistor of its
 /// own into a common one, so louder adds less.
-fn level(volume: usize) -> i16 {
+pub fn level(volume: usize) -> i16 {
     const MOST: f64 = 30.0;
     const RESISTANCE: f64 = 30.0;
     let volume = volume as f64;
