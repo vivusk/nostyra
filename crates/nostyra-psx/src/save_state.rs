@@ -27,7 +27,41 @@ impl SavedState for Console {
         0
     }
 
+    /// A state names its disc and its BIOS. Without them it cannot go on.
+    fn accepts(&mut self, fields: &[u8]) -> bool {
+        let number = |at: usize| {
+            let bytes = fields
+                .get(at..at + 8)
+                .and_then(|bytes| bytes.try_into().ok());
+            bytes.map_or(0, u64::from_le_bytes)
+        };
+        let (disc, bios) = (number(0), number(8));
+        let problem = if self.discs.find(disc, 0).is_none() {
+            "This save state was made with another disc."
+        } else if bios != 0 && !self.roms.iter().any(|rom| rom.id == bios) {
+            "This save state was made with a BIOS file that is not in the system folder."
+        } else {
+            return true;
+        };
+        self.message = Some(problem.into());
+        false
+    }
+
     fn sync_state(&mut self, codec: &mut StateCodec<'_>, _battery_ram: usize) {
+        // `accepts` looks at the first two.
+        let (mut disc, mut bios) = (self.discs.id(), self.bios_id);
+        let mut index = self.discs.index() as u32;
+        codec.field("disc", &mut disc);
+        codec.field("bios", &mut bios);
+        codec.field("index", &mut index);
+        if codec.is_loading() {
+            if let Some(index) = self.discs.find(disc, index as usize) {
+                self.discs.select(index);
+            }
+            if bios != self.bios_id {
+                self.use_bios(bios);
+            }
+        }
         codec.bytes(&mut self.memory.ram[..]);
         codec.bytes(&mut self.memory.scratchpad);
         for pixels in self.gpu.vram.as_chunks_mut::<256>().0 {
@@ -44,6 +78,9 @@ impl SavedState for Console {
         for register in &mut self.cpu.r[..32] {
             codec.item(register);
         }
+        for port in &mut self.ports {
+            codec.bytes(&mut port.card.data[..]);
+        }
         fields!(codec, self, cpu, clock);
         fields!(codec, self.code, tags, cache_control);
         fields!(
@@ -57,6 +94,11 @@ impl SavedState for Console {
             gpu,
             control,
             sound_registers,
+            mdec,
+            cdrom,
+            serial,
+            ports,
+            region,
             video_due,
             is_blank
         );
@@ -94,8 +136,16 @@ impl Console {
         // Events may lag behind a little, but not so far that catching up takes forever.
         let earliest = clock.saturating_sub(LONGEST_STALL);
         self.video_due = self.video_due.clamp(earliest, clock + LONGEST_PICTURE);
-        let timers = self.timer_due.iter_mut();
-        for due in timers.chain(self.dma.channels.iter_mut().map(|channel| &mut channel.due)) {
+        self.repair_cdrom();
+        self.serial.repair();
+        self.mdec.repair(clock);
+        let due = self.timer_due.iter_mut();
+        let due = due.chain(self.dma.channels.iter_mut().map(|channel| &mut channel.due));
+        let due = due
+            .chain(self.cdrom.times())
+            .chain(self.serial.times())
+            .chain([self.mdec.time()]);
+        for due in due {
             // What has nothing to do is due at the end of time.
             *due = if *due > clock + (1 << 32) {
                 u64::MAX

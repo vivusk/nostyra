@@ -341,6 +341,21 @@ impl Console {
         String::from_utf8_lossy(&text.unwrap_or_default()).into_owned()
     }
 
+    /// Where the program and the drive are, for the examples.
+    pub fn describe(&self) -> String {
+        format!(
+            "pc {:08x} (after {:08x}) ra {:08x}, interrupts {:03x} of {:03x}, status {:08x}, drive {:02x} at {}",
+            self.cpu.pc,
+            self.cpu.cop0[14],
+            self.cpu.r[31],
+            self.interrupts.status,
+            self.interrupts.mask,
+            self.cpu.status(),
+            self.cdrom.status(),
+            self.cdrom.passed,
+        )
+    }
+
     pub(crate) fn print_byte(&mut self, byte: u8) {
         if let Some(printed) = &mut self.printed {
             printed.push(byte);

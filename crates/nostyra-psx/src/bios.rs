@@ -70,6 +70,37 @@ pub mod place {
     /// Elements of the handler chains.
     pub const ELEMENTS: u32 = VARIABLES + 0xA0;
     pub const TOKEN_BUFFER: u32 = VARIABLES + 0x200;
+    /// Element of the handler chains for controllers and cards.
+    pub const PORT_ELEMENT: u32 = VARIABLES + 0x400;
+    pub const PAD_BUFFERS: u32 = VARIABLES + 0x410;
+    /// What is sent to the controllers: address and an unused word, twice.
+    pub const PAD_OUTPUT: u32 = VARIABLES + 0x420;
+    pub const PADS_ENABLED: u32 = VARIABLES + 0x430;
+    /// Whether the handler acknowledges the picture's interrupt.
+    pub const PAD_CLEARS: u32 = VARIABLES + 0x434;
+    pub const PAD_TARGET: u32 = VARIABLES + 0x438;
+    pub const CARD_STATUS: u32 = VARIABLES + 0x440;
+    pub const CARD_CHANNEL: u32 = VARIABLES + 0x448;
+    pub const CARD_IGNORES_NEW: u32 = VARIABLES + 0x44C;
+    pub const CARD_REQUEST: u32 = VARIABLES + 0x450;
+    /// The handler for controllers and cards is in its chain.
+    pub const PORTS_STARTED: u32 = VARIABLES + 0x43C;
+    /// A function for files has had its look at the card.
+    pub const CARD_VISITED: u32 = VARIABLES + 0x46C;
+    pub const CARD_FIND_MODE: u32 = VARIABLES + 0x460;
+    pub const FILE_ERROR: u32 = VARIABLES + 0x464;
+    pub const FILE_BYTE: u32 = VARIABLES + 0x468;
+    /// Next block, port and pattern of a search on a card.
+    pub const SEARCH: u32 = VARIABLES + 0x470;
+    pub const OWN_PAD_BUFFERS: u32 = VARIABLES + 0x4A0;
+    /// Current directory of the disc.
+    pub const DIRECTORY: u32 = VARIABLES + 0x500;
+    pub const PROGRAM_HEADER: u32 = VARIABLES + 0x600;
+    pub const DEVICE_NAMES: u32 = VARIABLES + 0x640;
+    pub const FILE_BLOCKS: u32 = VARIABLES + 0x700;
+    pub const DEVICE_BLOCKS: u32 = VARIABLES + 0xA00;
+    /// What stands behind the program's name in SYSTEM.CNF.
+    pub const PROGRAM_ARGUMENTS: u32 = 0x180;
     pub const EXCEPTION_STACK: u32 = 0xC000;
     pub const KERNEL_MEMORY: u32 = 0xE000;
     pub const KERNEL_MEMORY_SIZE: u32 = 0x2000;
@@ -91,6 +122,16 @@ pub mod stub {
     pub const RETURN_FROM_EXCEPTION: u32 = 0x307;
     pub const UNRESOLVED: u32 = 0x308;
     /// Four each: timers 0 to 2, and the picture.
+    /// A program came back that nobody waits for.
+    pub const LOST: u32 = 0x309;
+    pub const PROGRAM_DONE: u32 = 0x30A;
+    pub const PORT_CHECK: u32 = 0x30B;
+    pub const PORT_HANDLER: u32 = 0x30C;
+    pub const PORT_NEXT: u32 = 0x30D;
+    /// Functions that programs find by their distance from ChangeClearPad.
+    pub const SET_PAD_OUTPUT: u32 = 0x320;
+    pub const ENABLE_PADS: u32 = 0x321;
+    pub const DISABLE_PADS: u32 = 0x322;
     pub const TIMER_CHECK: u32 = 0x310;
     pub const TIMER_HANDLER: u32 = 0x314;
     pub const TIMER_DONE: u32 = 0x318;
@@ -214,6 +255,18 @@ impl Console {
         );
         self.poke32(place::A_TABLE + 4 * 0x9D, place::GET_CONF);
 
+        let pad = place::PAD_FUNCTIONS;
+        self.poke32(place::B_TABLE + 4 * 0x5B, pad);
+        for (offset, number) in [
+            (0, B | 0x5B),
+            (0x7A0, stub::SET_PAD_OUTPUT),
+            (0x884, stub::ENABLE_PADS),
+            (0x894, stub::DISABLE_PADS),
+        ] {
+            self.poke32(pad + offset, TRAP | number);
+        }
+        self.install_devices();
+
         self.poke32(place::RAM_MEGABYTES, 2);
         self.poke32(place::RAM_MEGABYTES + 8, 0xFF);
         self.poke_words(
@@ -262,11 +315,7 @@ impl Console {
         if file.len() < 0x800 || !file.starts_with(b"PS-X EXE") {
             return false;
         }
-        let target = word(0x18);
-        let size = (word(0x1C) as usize).min(RAM).min(file.len() - 0x800);
-        for (address, &byte) in (target..).zip(&file[0x800..0x800 + size]) {
-            self.poke8(address, byte);
-        }
+        self.place_program(file);
         self.cpu.r[reg::GP] = word(0x14);
         let stack = match word(0x30) {
             0 => 0x801F_FF00,
@@ -278,6 +327,20 @@ impl Console {
         self.cpu.r[reg::A0 + 1] = 0;
         self.cpu.pc = word(0x10);
         true
+    }
+
+    /// Copies the content of an executable file to where it belongs.
+    pub(crate) fn place_program(&mut self, file: &[u8]) {
+        let word =
+            |at: usize| u32::from_le_bytes([file[at], file[at + 1], file[at + 2], file[at + 3]]);
+        let (target, size) = (word(0x18), word(0x1C) as usize);
+        let content = &file[0x800..];
+        self.poke_bytes(target, &content[..size.min(RAM).min(content.len())]);
+    }
+
+    /// Lets interrupts in from here on.
+    pub(crate) fn allow_interrupts(&mut self) {
+        self.cpu.cop0[cop0::STATUS] |= 0x401;
     }
 
     /// An opcode of the BIOS was reached at `pc`. Every function sets the next address.
@@ -297,7 +360,12 @@ impl Console {
     fn a_function(&mut self, number: u32, pc: u32) {
         match number {
             // The same functions are in both tables.
-            0x00..=0x09 => self.b_function(number + 0x32, pc),
+            0x00..=0x05 | 0x07..=0x09 => self.b_function(number + 0x32, pc),
+            0x06 => self.halt(pc),
+            0x41..=0x43 | 0x51 | 0x78 | 0x7C | 0x7E | 0x81 | 0xA4..=0xA6 => {
+                self.disc_function(number, pc);
+            }
+            0xAB | 0xAC | 0xAF => self.card_function(number),
             0x3B..=0x3E => self.b_function(number + 1, pc),
             0x33 => self.heap_call(place::USER_HEAP, self.arg(0)),
             0x34 => self.release(self.arg(0)),
@@ -330,6 +398,42 @@ impl Console {
                 for i in 0..self.arg(1).min(0x10_0000) {
                     let word = self.peek32(self.arg(0).wrapping_add(4 * i));
                     self.poke_io(0x1F80_1810, word);
+                }
+                self.give(0);
+            }
+            0x46 | 0x47 => {
+                let [x, y, width, height] = [0, 1, 2, 3].map(|i| self.arg(i) & 0xFFFF);
+                for word in [0xA000_0000, y << 16 | x, height << 16 | width] {
+                    self.poke_io(0x1F80_1810, word);
+                }
+                let source = self.arg(4);
+                for i in 0..(width * height).div_ceil(2).min(0x4_0000) {
+                    let word = self.peek32(source.wrapping_add(4 * i));
+                    self.poke_io(0x1F80_1810, word);
+                }
+                self.clock += u64::from(width * height);
+                self.give(0);
+            }
+            0x4B => {
+                self.poke_io(0x1F80_1814, 0x0400_0002);
+                let enabled = self.peek_io(0x1F80_10F0);
+                self.poke_io(0x1F80_10F0, enabled | 0x800);
+                self.poke_io(0x1F80_10A0, self.arg(0));
+                self.poke_io(0x1F80_10A4, 0);
+                self.poke_io(0x1F80_10A8, 0x0100_0401);
+                self.give(0);
+            }
+            0x4C => {
+                self.poke_io(0x1F80_10A8, 0x401);
+                self.poke_io(0x1F80_1814, 0x0400_0000);
+                self.poke_io(0x1F80_1814, 0x0200_0000);
+                self.poke_io(0x1F80_1814, 0x0100_0000);
+            }
+            0x4E => {
+                let is_busy = self.peek_io(0x1F80_10A8) & 1 << 24 != 0
+                    || self.peek_io(0x1F80_1814) & 1 << 28 == 0;
+                if is_busy {
+                    return self.wait_at(pc);
                 }
                 self.give(0);
             }
@@ -377,20 +481,13 @@ impl Console {
                 self.give(place::DEFAULT_EXIT);
             }
             0x19 => self.poke32(place::EXIT, self.arg(0)),
-            0x35 => {
-                // Only the console can be written to so far.
-                let (source, length) = (self.arg(1), self.arg(2).min(RAM as u32));
-                if self.arg(0) == 1 {
-                    for i in 0..length {
-                        let byte = self.peek8(source.wrapping_add(i));
-                        self.print_byte(byte);
-                    }
-                }
-                self.give(length);
+            0x12..=0x16 | 0x4A..=0x50 | 0x58 | 0x5B..=0x5D => self.port_function(number, pc),
+            0x32..=0x37 | 0x3A | 0x3B | 0x40..=0x46 | 0x54 | 0x55 | 0x59 => {
+                self.file_function(number, pc);
             }
             0x38 => self.halt(pc),
             0x39 => self.give(u32::from(self.arg(0) < 2)),
-            0x3B | 0x3D => {
+            0x3D => {
                 self.print_byte(self.arg(0) as u8);
                 self.give(self.arg(0));
             }
@@ -405,6 +502,8 @@ impl Console {
                     text = text.wrapping_add(1);
                 }
             }
+            // There is no font; its place is empty.
+            0x51 => self.give(0xBFC6_6000),
             0x56 => self.give(place::C_TABLE),
             0x57 => self.give(place::B_TABLE),
             0x1A..=0x1F | 0x21..=0x23 | 0x2A | 0x2B | 0x52 | 0x5A => self.halt(pc),
@@ -415,6 +514,13 @@ impl Console {
 
     fn c_function(&mut self, number: u32, pc: u32) {
         match number {
+            // What SetConf does, for programs that do it themselves.
+            0x00 => self.install_timer_handlers(self.arg(0)),
+            0x01 => self.install_syscall_handler(self.arg(0)),
+            0x04 => self.find_free_slot(place::EVENTS),
+            0x05 => self.find_free_slot(place::THREADS),
+            0x08 => self.start_heap(place::KERNEL_HEAP, self.arg(0), self.arg(1)),
+            0x0C => self.install_default_handler(self.arg(0)),
             0x02 => self.enqueue_handler(self.arg(0), self.arg(1)),
             0x03 => self.dequeue_handler(self.arg(0), self.arg(1)),
             0x0A => {
@@ -430,6 +536,8 @@ impl Console {
                     self.poke32(place::AUTO_CLEARS + 4 * irq, self.arg(1));
                 }
             }
+            0x1A => self.poke32(place::CARD_FIND_MODE, self.arg(0)),
+            0x1D => self.give(self.peek32(place::CARD_FIND_MODE)),
             0x1E.. => self.cpu.pc = 0,
             _ => self.give(0),
         }

@@ -4,6 +4,9 @@
 // Exported functions need a fixed name, and that counts as unsafe.
 #![allow(unsafe_code)]
 
+#[path = "../tests/support/test_disc.rs"]
+mod test_disc;
+
 use std::cell::RefCell;
 
 use nostyra_core_kit::SavedState;
@@ -17,7 +20,8 @@ struct Harness {
 
 thread_local! {
     static HARNESS: RefCell<Harness> = RefCell::new(Harness {
-        console: Console::new(false),
+        console: test_disc::with_discs(|path| Console::open(path, &|_| None, false))
+            .unwrap_or_else(|_| Console::new(false)),
         buffer: Vec::new(),
     });
 }

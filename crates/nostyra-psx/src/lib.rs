@@ -9,12 +9,22 @@
 
 mod beam;
 mod bios;
+mod bios_files;
 mod bios_heap;
 mod bios_kernel;
+mod bios_ports;
+#[cfg(test)]
+mod bios_tests;
 mod bios_text;
+mod card;
+mod cdrom;
+mod cdrom_commands;
+#[cfg(test)]
+mod cdrom_tests;
 mod code;
 pub mod console;
 mod cpu;
+mod disc;
 mod dma;
 mod gpu;
 mod gpu_commands;
@@ -26,8 +36,10 @@ mod hardware_tests;
 mod interrupts;
 mod io;
 mod libretro_core;
+mod mdec;
 mod memory;
 mod op;
+mod pad;
 mod paint;
 mod plain;
 #[cfg(test)]
@@ -35,9 +47,14 @@ mod random_program_tests;
 mod run;
 mod save_state;
 mod scan_out;
+mod serial;
 mod shapes;
+mod startup;
 #[cfg(test)]
 mod state_tests;
+#[cfg(test)]
+#[path = "../tests/support/test_disc.rs"]
+mod test_disc;
 #[cfg(test)]
 mod test_programs;
 mod timers;

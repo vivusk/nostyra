@@ -1,13 +1,19 @@
 //! The machine: all parts, and what happens when.
 
+use crate::cdrom::Cdrom;
 use crate::code::Code;
 use crate::cpu::{cop0, exception, Cpu, Jump, Pending, Place};
+use crate::disc::Discs;
 use crate::dma::{Dma, CHANNELS};
 use crate::gpu::Gpu;
 use crate::gte::Gte;
 use crate::interrupts::{line, Interrupts};
+use crate::mdec::Mdec;
 use crate::memory::Memory;
+use crate::pad::Port;
 use crate::scan_out::View;
+use crate::serial::Serial;
+use crate::startup::Rom;
 use crate::timers::Timers;
 
 pub struct Console {
@@ -26,6 +32,14 @@ pub struct Console {
     pub(crate) timer_due: [u64; 3],
     pub(crate) dma: Dma,
     pub(crate) gpu: Gpu,
+    pub(crate) mdec: Mdec,
+    pub(crate) cdrom: Cdrom,
+    pub(crate) discs: Discs,
+    pub(crate) serial: Serial,
+    /// The two ports for controllers and memory cards.
+    pub(crate) ports: [Port; 2],
+    /// Where the console was sold: Japan, America or Europe.
+    pub(crate) region: u8,
     /// Memory control registers, and the RAM size at 9.
     pub(crate) control: [u32; 16],
     pub(crate) sound_registers: [u16; 512],
@@ -36,6 +50,14 @@ pub struct Console {
     pub(crate) frame_done: bool,
     /// The built-in replacement for the BIOS is in use.
     pub(crate) has_own_bios: bool,
+    /// The BIOS in use, by a hash of its content. 0: the built-in one.
+    pub(crate) bios_id: u64,
+    /// BIOS files that the user has.
+    pub(crate) roms: Vec<Rom>,
+    /// A game that is a single program, not a disc.
+    pub(crate) program: Vec<u8>,
+    /// Something to tell the user.
+    pub(crate) message: Option<String>,
     /// Everything runs in the plain interpreter, for comparison.
     pub(crate) is_plain: bool,
     /// The last picture that was asked for, and its size.
@@ -62,12 +84,22 @@ impl Console {
             timer_due: [u64::MAX; 3],
             dma: Dma::new(),
             gpu: Gpu::new(pal),
+            mdec: Mdec::new(),
+            cdrom: Cdrom::new(false),
+            discs: Discs::default(),
+            serial: Serial::new(),
+            ports: [Port::new(), Port::new()],
+            region: if pal { 2 } else { 1 },
             control: [0; 16],
             sound_registers: [0; 512],
             video_due: 0,
             is_blank: false,
             frame_done: false,
             has_own_bios: true,
+            bios_id: 0,
+            roms: Vec::new(),
+            program: Vec::new(),
+            message: None,
             is_plain: false,
             picture: Vec::new(),
             view: View::default(),
@@ -168,6 +200,15 @@ impl Console {
                     self.update_timer(index, time);
                 }
             }
+            if self.cdrom.next() <= time {
+                self.run_cdrom(time);
+            }
+            if self.mdec.next() <= time {
+                self.run_mdec(time);
+            }
+            if self.serial.next() <= time {
+                self.run_serial(time);
+            }
             for n in 0..CHANNELS {
                 if self.dma.channels[n].due <= time {
                     self.serve_dma(n, time);
@@ -183,6 +224,9 @@ impl Console {
             .fold(self.video_due.min(self.dma.next()), |next, &due| {
                 next.min(due)
             })
+            .min(self.cdrom.next())
+            .min(self.serial.next())
+            .min(self.mdec.next())
     }
 
     /// Works out when the main loop has to look again. Call it after every change to a

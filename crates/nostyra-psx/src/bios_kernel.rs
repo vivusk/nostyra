@@ -76,24 +76,45 @@ impl Console {
     }
 
     fn install_handlers(&mut self) {
-        let mut element = place::ELEMENTS;
-        let mut install = |console: &mut Self, priority, check, handler| {
-            let handler = if handler == 0 {
-                0
-            } else {
-                stub_address(handler)
-            };
-            console.poke32(element + 4, handler);
-            console.poke32(element + 8, stub_address(check));
-            console.poke32(element + 12, 0);
-            console.enqueue_handler(priority, element);
-            element += 16;
-        };
-        install(self, 0, stub::SYSCALL, 0);
+        self.install_syscall_handler(0);
+        self.install_timer_handlers(1);
+        self.install_default_handler(3);
+    }
+
+    pub(crate) fn install_syscall_handler(&mut self, priority: u32) {
+        self.install_handler(0, priority, stub::SYSCALL, None);
+    }
+
+    /// For the three timers, and for the picture as a fourth one.
+    pub(crate) fn install_timer_handlers(&mut self, priority: u32) {
         for i in 0..4 {
-            install(self, 1, stub::TIMER_CHECK + i, stub::TIMER_HANDLER + i);
+            let handler = Some(stub::TIMER_HANDLER + i);
+            self.install_handler(1 + i, priority, stub::TIMER_CHECK + i, handler);
         }
-        install(self, 3, stub::DEFAULT_HANDLER, 0);
+    }
+
+    pub(crate) fn install_default_handler(&mut self, priority: u32) {
+        self.install_handler(5, priority, stub::DEFAULT_HANDLER, None);
+    }
+
+    fn install_handler(&mut self, n: u32, priority: u32, check: u32, handler: Option<u32>) {
+        let element = place::ELEMENTS + 0x10 * n;
+        self.poke32(element + 4, handler.map_or(0, stub_address));
+        self.poke32(element + 8, stub_address(check));
+        self.poke32(element + 12, 0);
+        self.enqueue_handler(priority, element);
+    }
+
+    /// The number of a free event or thread, or -1.
+    pub(crate) fn find_free_slot(&mut self, table: u32) {
+        let (size, state, free) = if table == place::EVENTS {
+            (event::SIZE, event::STATUS, event::FREE)
+        } else {
+            (thread::SIZE, 0, thread::FREE)
+        };
+        let (first, length) = (self.peek32(table), self.peek32(table + 4));
+        let slot = (0..length / size).find(|n| self.peek32(first + n * size + state) == free);
+        self.give(slot.unwrap_or(u32::MAX));
     }
 
     pub(crate) fn enqueue_handler(&mut self, priority: u32, element: u32) {
@@ -193,6 +214,21 @@ impl Console {
                 let function = self.peek32(place::A_TABLE + 4 * 0x40);
                 self.call(function, stub::RETURN_FROM_EXCEPTION);
             }
+            stub::LOST => self.halt(pc),
+            stub::PROGRAM_DONE => self.return_from_program(),
+            stub::PORT_CHECK => {
+                let waiting = self.waiting_interrupts();
+                self.give(waiting & 1);
+            }
+            stub::PORT_HANDLER => self.handle_ports(),
+            stub::PORT_NEXT => self.tell_about_card(),
+            stub::SET_PAD_OUTPUT => {
+                for i in 0..4 {
+                    self.poke32(place::PAD_OUTPUT + 4 * i as u32, self.arg(i));
+                }
+            }
+            stub::ENABLE_PADS => self.poke32(place::PADS_ENABLED, 1),
+            stub::DISABLE_PADS => self.poke32(place::PADS_ENABLED, 0),
             stub::TIMER_CHECK..=0x313 => {
                 let bit = timer_line(number & 3);
                 let waiting = self.waiting_interrupts();
@@ -214,13 +250,13 @@ impl Console {
         }
     }
 
-    fn push_return(&mut self) {
+    pub(crate) fn push_return(&mut self) {
         let sp = self.cpu.r[reg::SP].wrapping_sub(0x18);
         self.cpu.r[reg::SP] = sp;
         self.poke32(sp.wrapping_add(0x14), self.cpu.r[reg::RA]);
     }
 
-    fn pop_return(&mut self) {
+    pub(crate) fn pop_return(&mut self) {
         let sp = self.cpu.r[reg::SP];
         self.cpu.pc = self.peek32(sp.wrapping_add(0x14));
         self.cpu.r[reg::SP] = sp.wrapping_add(0x18);
@@ -386,6 +422,21 @@ impl Console {
                     self.poke32(sp.wrapping_add(offset), value);
                 }
                 return self.call(function, stub::AFTER_EVENT);
+            }
+        }
+    }
+
+    /// Delivers an event to those who look for it, not to those who want to be called.
+    pub(crate) fn mark_event(&mut self, class: u32, spec: u32) {
+        let mut n = 0;
+        while let Some(block) = self.event_block(n) {
+            n += 1;
+            if self.peek32(block + event::STATUS) == event::BUSY
+                && self.peek32(block + event::CLASS) == class
+                && self.peek32(block + event::SPEC) == spec
+                && self.peek32(block + event::MODE) != event::CALLS
+            {
+                self.poke32(block + event::STATUS, event::READY);
             }
         }
     }

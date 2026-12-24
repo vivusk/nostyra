@@ -7,9 +7,9 @@ use std::process::Command;
 use nostyra_core_kit::SavedState;
 
 use crate::console::Console;
-use crate::test_programs::{noisy_console, state, stir, Random};
+use crate::test_programs::{console_with_discs, noisy_console, state, stir, Random};
 
-const FRAMES: u32 = 3;
+const FRAMES: u32 = 12;
 const SEEDS: u64 = 12;
 
 /// Runs every `<n>.state` in a folder for some frames and writes `<n>.wasm`.
@@ -100,7 +100,7 @@ fn states_go_on_the_same_natively_and_in_webassembly() {
             state(&mut console)
         })
         .collect();
-    let mut console = Console::new(false);
+    let mut console = console_with_discs(false);
     let native: Vec<_> = first
         .iter()
         .map(|state| go_on(&mut console, state))

@@ -4,7 +4,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use nostyra_core_kit::SavedState;
 
+use crate::cdrom::Cdrom;
 use crate::console::Console;
+use crate::disc::Discs;
+use crate::test_disc;
 
 pub struct Random(pub u64);
 
@@ -50,7 +53,7 @@ const CODE: u32 = 0x8001_0000;
 const CODE_WORDS: u32 = 0x1000;
 
 /// Where registers of random programs point to.
-const PLACES: [u32; 16] = [
+const PLACES: [u32; 18] = [
     CODE,
     CODE + 0x800,
     0x8002_0000,
@@ -59,14 +62,16 @@ const PLACES: [u32; 16] = [
     0x0002_0200,
     0x1F80_0000,
     0x1F80_0200,
+    0x1F80_1040,
     0x1F80_1070,
     0x1F80_1080,
     0x1F80_10A0,
     0x1F80_10E0,
     0x1F80_1100,
     0x1F80_1110,
+    0x1F80_1800,
     0x1F80_1810,
-    0x9FC0_0000,
+    0x1F80_1820,
 ];
 
 fn opcode(random: &mut Random) -> u32 {
@@ -127,10 +132,18 @@ fn opcode(random: &mut Random) -> u32 {
     }
 }
 
+/// A console with the made-up discs, before it starts anything.
+pub fn console_with_discs(is_pal: bool) -> Console {
+    let mut console = Console::new(is_pal);
+    console.discs = test_disc::with_discs(|path| Discs::open(path).unwrap());
+    console.cdrom = Cdrom::new(true);
+    console
+}
+
 /// A console that runs opcodes nobody would write.
 pub fn noisy_console(seed: u64) -> Console {
     let mut random = Random(seed * 7919 + 13);
-    let mut console = Console::new(seed.is_multiple_of(3));
+    let mut console = console_with_discs(seed.is_multiple_of(3));
     console.has_own_bios = false;
     for i in 0..CODE_WORDS {
         let opcode = opcode(&mut random);
@@ -174,6 +187,7 @@ pub fn stir(console: &mut Console, random: &mut Random) {
     }
     console.write_io(0x1F80_10F0, 0x0888_8888, 4, now);
     draw(console, random);
+    use_devices(console, random);
     // An ordering table, in data that programs read.
     let words = 1 + random.below(0x80);
     console.write_io(0x1F80_10E0, 0x0002_0000 + 4 * words, 4, now);
@@ -184,6 +198,65 @@ pub fn stir(console: &mut Console, random: &mut Random) {
     console.cpu.pending = Default::default();
     console.cpu.pc = CODE + 4 * random.below(CODE_WORDS);
     console.schedule();
+}
+
+/// Gives the drive, the serial port and the video decoder something to do.
+fn use_devices(console: &mut Console, random: &mut Random) {
+    let now = console.clock;
+    let drive = 0x1F80_1800;
+    if random.below(12) == 0 {
+        console.set_lid(!console.cdrom.is_open);
+        let index = random.below(2) as usize;
+        if console.cdrom.is_open {
+            console.discs.select(index);
+        }
+    }
+    // Takes what the drive has to say, and sends the next command.
+    let command = [
+        1, 2, 3, 6, 6, 9, 0xA, 0xD, 0xE, 0xE, 0x10, 0x11, 0x15, 0x1A, 0x1B, 4, 8,
+    ][random.below(17) as usize];
+    let parameters = match command {
+        // Within the first five seconds of the disc.
+        2 => vec![
+            0,
+            2 + random.below(4) as u8,
+            (random.below(6) * 16 + random.below(10)) as u8,
+        ],
+        3 => vec![random.below(4) as u8],
+        0xD => vec![1, random.below(2) as u8],
+        0xE => vec![random.next() as u8],
+        _ => vec![],
+    };
+    console.write_io(drive, 1, 1, now);
+    console.write_io(drive + 2, 0x1F, 1, now);
+    console.write_io(drive + 3, 0x5F, 1, now);
+    console.write_io(drive, 0, 1, now);
+    for parameter in parameters {
+        console.write_io(drive + 2, parameter.into(), 1, now);
+    }
+    console.write_io(drive + 1, command, 1, now);
+    console.write_io(drive + 3, random.below(2) * 0x80, 1, now);
+    console.write_io(0x1F80_10B0, 0x3_0000, 4, now);
+    console.write_io(0x1F80_10B4, 0x1_0000 + random.below(0x300), 4, now);
+    console.write_io(0x1F80_10B8, 0x1100_0000, 4, now);
+
+    console.write_io(0x1F80_104A, 0x1003 | random.below(2) << 13 | 0x10, 2, now);
+    console.write_io(0x1F80_104E, 0x88, 2, now);
+    console.write_io(0x1F80_1040, [1, 0x81][random.below(2) as usize], 1, now);
+
+    // A command, and transfers in both directions.
+    if random.below(2) == 0 {
+        console.write_io(0x1F80_1824, 0x8000_0000, 4, now);
+    }
+    console.write_io(0x1F80_1824, 0x6000_0000, 4, now);
+    let command = (1 + random.below(3)) << 29 | random.next() & 0x1E00_007F;
+    console.write_io(0x1F80_1820, command, 4, now);
+    for (channel, base, control) in [(0, 0x2_0000, 0x0100_0201), (1, 0x5_0000, 0x0100_0200)] {
+        let channel = 0x1F80_1080 + 0x10 * channel;
+        console.write_io(channel, base, 4, now);
+        console.write_io(channel + 4, 0x4_0020, 4, now);
+        console.write_io(channel + 8, control, 4, now);
+    }
 }
 
 /// Changes the video mode and sends commands to the GPU, some of them cut short.

@@ -351,24 +351,30 @@ impl Console {
 
     /// Whether the device wants to give or take data now.
     fn dma_is_ready(&self, n: usize, now: u64) -> bool {
-        let _ = now;
         match n {
             channel::GPU => self.gpu.is_ready_for_dma(),
+            channel::MDEC_IN => self.mdec.is_ready_for_input(),
+            channel::MDEC_OUT => self.mdec.is_ready_for_output(now),
+            channel::CDROM => self.cdrom.has_data(),
             channel::SPU => true,
             _ => false,
         }
     }
 
-    fn dma_read(&mut self, n: usize, _now: u64) -> u32 {
+    fn dma_read(&mut self, n: usize, now: u64) -> u32 {
         match n {
+            channel::MDEC_OUT => self.mdec.read(true, now),
             channel::GPU => self.gpu.read_data(),
+            channel::CDROM => u32::from_le_bytes([0; 4].map(|_: u8| self.next_data_byte())),
             _ => 0,
         }
     }
 
     fn dma_write(&mut self, n: usize, word: u32, now: u64) {
-        if n == channel::GPU {
-            self.write_gpu([word], now);
+        match n {
+            channel::MDEC_IN => self.mdec.write(word, now),
+            channel::GPU => self.write_gpu([word], now),
+            _ => {}
         }
     }
 }
