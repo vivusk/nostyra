@@ -8,7 +8,7 @@ use crate::console::{Console, HEIGHT, WIDTH};
 use crate::memory::{OAM, PALETTE, ROM, VRAM};
 use crate::ppu::{Affine, Registers, FORCED_BLANK, SPRITES_ON};
 use crate::ppu_backgrounds::{draw_affine, draw_bitmap, draw_text};
-use crate::ppu_sprites::Target;
+use crate::ppu_sprites::{Sprites, Target};
 
 pub type Row = [u16; WIDTH];
 
@@ -40,19 +40,51 @@ struct Key {
     window_out: u16,
     mosaic: u16,
     blend: u16,
-    blend_weights: u16,
-    blend_light: u16,
     /// Stands for all sprites on the line.
     sprites: u64,
 }
 
-/// What a line in the picture was made from.
-#[derive(Clone, Copy, Default)]
+/// How the colours of a line come from its layers.
+#[derive(Clone, Copy, PartialEq)]
+enum Finish {
+    /// They are not just made from the two uppermost layers: only drawing it all again
+    /// helps.
+    Once,
+    /// As in the palette.
+    Plain,
+    /// Brighter or darker.
+    Light,
+    /// Two layers mixed.
+    Mix,
+}
+
+/// A line in the picture, and what it was made from.
+#[derive(Clone, Copy)]
 pub struct Drawn {
     key: Key,
     uses: Uses,
     /// The number of changes to video memory by then, plus one; 0 if never drawn.
     at: u64,
+    finish: Finish,
+    /// Registers for blending and light.
+    strength: [u16; 2],
+    stack: Stack,
+}
+
+impl Drawn {
+    pub fn new() -> Self {
+        Self {
+            key: Key::default(),
+            uses: 0,
+            at: 0,
+            finish: Finish::Once,
+            strength: [0; 2],
+            stack: Stack {
+                top: [0; WIDTH],
+                second: [0; WIDTH],
+            },
+        }
+    }
 }
 
 /// When which part of video memory changed last, counted in changes.
@@ -150,8 +182,6 @@ fn key(r: &Registers, line: usize, sprites: u64) -> Key {
         (key.window_in, key.window_out) = (r.window_in, r.window_out);
     }
     key.blend = r.blend;
-    key.blend_weights = r.blend_weights;
-    key.blend_light = r.blend_light;
     key.sprites = sprites;
     key
 }
@@ -227,6 +257,7 @@ fn finish_sprites(row: &mut Row, masks: Option<&[u8; WIDTH]>, marks: u16, blends
 }
 
 /// The two uppermost layers so far.
+#[derive(Clone, Copy)]
 struct Stack {
     top: Row,
     second: Row,
@@ -291,17 +322,12 @@ fn choose(old: u32, new: u32, condition: u16) -> u32 {
     old & !mask | new & mask
 }
 
-/// The colours of a row, `direct` for those of the background with this rank.
-#[inline(never)]
-fn look_up(row: &Row, colors: &[u32; 512], direct: Option<(&[u32; WIDTH], u16)>) -> [u32; WIDTH] {
+/// The colours of a row.
+#[inline(always)]
+fn look_up(row: &Row, colors: &[u32; 512]) -> [u32; WIDTH] {
     let mut result = [0; WIDTH];
     for (result, &pixel) in result.iter_mut().zip(row) {
         *result = colors[usize::from(pixel & 0x1FF)];
-    }
-    if let Some((direct, rank)) = direct {
-        for ((result, &pixel), &direct) in result.iter_mut().zip(row).zip(direct) {
-            *result = choose(*result, direct, u16::from(pixel & RANK == rank));
-        }
     }
     result
 }
@@ -321,115 +347,192 @@ impl Console {
         };
         let key = key(r, line, sprites);
         let drawn = &mut ppu.lines[line];
-        let unchanged =
-            drawn.at != 0 && drawn.key == key && !ppu.changes.any_since(drawn.uses, drawn.at - 1);
-        if unchanged {
-            return;
+        let strength = [r.blend_weights, r.blend_light];
+        let mut same_rows = false;
+        if drawn.at != 0 && drawn.key == key {
+            let changed = |parts| ppu.changes.any_since(drawn.uses & parts, drawn.at - 1);
+            same_rows = !changed((1 << BANKS) - 1);
+            let same_strength = match drawn.finish {
+                Finish::Plain => true,
+                Finish::Light => drawn.strength[1] == strength[1],
+                Finish::Mix => drawn.strength[0] == strength[0],
+                Finish::Once => drawn.strength == strength,
+            };
+            if same_rows && same_strength && !changed(!0 << BANKS) {
+                return;
+            }
         }
-        (drawn.key, drawn.at) = (key, ppu.changes.count + 1);
-        let out: &mut [u32; WIDTH] = match ppu.pixels[line * WIDTH..].first_chunk_mut() {
-            Some(out) => out,
-            None => return,
+        (drawn.key, drawn.strength, drawn.at) = (key, strength, ppu.changes.count + 1);
+        let Some(out) = ppu.pixels[line * WIDTH..].first_chunk_mut() else {
+            return;
         };
         if r.control & FORCED_BLANK != 0 {
-            drawn.uses = 0;
+            (drawn.uses, drawn.finish) = (0, Finish::Once);
             out.fill(0xFF_FFFF);
             return;
         }
-        // The backdrop is always there.
-        drawn.uses = 1 << BANKS;
-        let uses = &mut drawn.uses;
-        let vram = &self.memory[VRAM..PALETTE];
-        let blend_mode = r.blend >> 6 & 3;
-        // `layer` as in the blend and window registers.
-        let marks = |layer: usize| {
-            let changes = blend_mode != 0 && r.blend >> layer & 1 != 0;
-            u16::from(changes) * CHANGES | (r.blend >> (8 + layer) & 1) * SHINES
-        };
-        let mut sprites = [0; WIDTH];
-        let mut sprite_window = [false; WIDTH];
-        let target = Target {
-            row: &mut sprites,
-            window: &mut sprite_window,
-            uses,
-        };
-        let half_transparent = sprites_on && ppu.sprites.draw(r, vram, oam, line, target);
-        let masks = window_masks(&key, &sprite_window);
-        let needs_second = blend_mode == 1 || half_transparent;
-        let mut stack = Stack {
-            top: [marks(5); WIDTH],
-            second: [0; WIDTH],
-        };
+        if !same_rows || drawn.finish == Finish::Once {
+            let vram = &self.memory[VRAM..PALETTE];
+            let special = stack_layers(r, &ppu.sprites, vram, oam, line, drawn);
+            if let Some(special) = special {
+                finish_special(drawn, &special, &ppu.spread, out);
+                return;
+            }
+        }
+        finish(drawn, &ppu.spread, out);
+    }
+}
+
+/// What a line needs beside its two uppermost layers.
+struct Special {
+    /// The colours of a bitmap, and the rank of its pixels.
+    direct: Option<([u32; WIDTH], u16)>,
+    /// The sprites, if half transparent ones have to be told from others.
+    half: Option<Row>,
+}
+
+/// Draws all layers of a line and lays them over each other.
+#[inline(never)]
+fn stack_layers(
+    r: &Registers,
+    sprites: &Sprites,
+    vram: &[u8],
+    oam: &[u8],
+    line: usize,
+    drawn: &mut Drawn,
+) -> Option<Special> {
+    let Drawn {
+        key, uses, stack, ..
+    } = drawn;
+    // The backdrop is always there.
+    *uses = 1 << BANKS;
+    let blend_mode = r.blend >> 6 & 3;
+    // `layer` as in the blend and window registers.
+    let marks = |layer: usize| {
+        let changes = blend_mode != 0 && r.blend >> layer & 1 != 0;
+        u16::from(changes) * CHANGES | (r.blend >> (8 + layer) & 1) * SHINES
+    };
+    let mut sprite_row = [0; WIDTH];
+    let mut sprite_window = [false; WIDTH];
+    let target = Target {
+        row: &mut sprite_row,
+        window: &mut sprite_window,
+        uses,
+    };
+    let sprites_on = r.control & SPRITES_ON != 0;
+    let half_transparent = sprites_on && sprites.draw(r, vram, oam, line, target);
+    let masks = window_masks(key, &sprite_window);
+    let needs_second = blend_mode == 1 || half_transparent;
+    *stack = Stack {
+        top: [marks(5); WIDTH],
+        second: [0; WIDTH],
+    };
+    if let Some(masks) = &masks {
+        for (pixel, &mask) in stack.top.iter_mut().zip(masks) {
+            *pixel &= effects(mask);
+        }
+    }
+    let mut direct = None;
+    let [tiled, rotated] = backgrounds_of(r.control & 7);
+    for index in 0..4 {
+        if r.control >> (8 + index) & (tiled | rotated) >> index & 1 == 0 {
+            continue;
+        }
+        let priority = r.backgrounds[index] & 3;
+        let rank = (1 + (3 - priority) * 5 + (3 - index as u16)) << RANK_BITS;
+        let attributes = rank | marks(index);
+        let mut row = [0; WIDTH];
+        if tiled >> index & 1 != 0 {
+            draw_text(r, vram, index, line, attributes, &mut row, uses);
+        } else if r.control & 7 < 3 {
+            draw_affine(r, vram, index, line, attributes, &mut row, uses);
+        } else {
+            direct =
+                draw_bitmap(r, vram, line, attributes, &mut row, uses).map(|colors| (colors, rank));
+        }
         if let Some(masks) = &masks {
-            for (pixel, &mask) in stack.top.iter_mut().zip(masks) {
-                *pixel &= effects(mask);
+            cut(&mut row, masks, index as u32);
+        }
+        stack.add(&row, needs_second);
+    }
+    // With changing light, half transparent sprites need to be told from others.
+    let is_mixed = half_transparent && blend_mode >= 2;
+    let half = is_mixed.then_some(sprite_row);
+    if sprites_on {
+        finish_sprites(&mut sprite_row, masks.as_ref(), marks(4), !is_mixed);
+        stack.add(&sprite_row, needs_second);
+    }
+    let is_special = is_mixed || direct.is_some();
+    drawn.finish = match blend_mode {
+        _ if is_special => Finish::Once,
+        _ if needs_second => Finish::Mix,
+        0 => Finish::Plain,
+        _ => Finish::Light,
+    };
+    is_special.then_some(Special { direct, half })
+}
+
+fn weights(strength: [u16; 2]) -> [u32; 2] {
+    [strength[0] & 31, strength[0] >> 8].map(|weight| u32::from(weight.min(16)))
+}
+
+/// From layers to colours.
+#[inline(never)]
+fn finish(drawn: &Drawn, colors: &[u32; 512], out: &mut [u32; WIDTH]) {
+    let color = |pixel: u16| colors[usize::from(pixel & 0x1FF)];
+    let stack = &drawn.stack;
+    let light = u32::from(drawn.strength[1].min(16));
+    let brighter = drawn.key.blend >> 6 & 3 == 2;
+    match drawn.finish {
+        Finish::Mix => {
+            let weights = weights(drawn.strength);
+            let [top, second] = [&stack.top, &stack.second].map(|row| look_up(row, colors));
+            for x in 0..WIDTH {
+                let both = stack.top[x] >> 9 & stack.second[x] >> 10 & 1;
+                let mixed = blend(top[x], second[x], weights);
+                out[x] = to_xrgb(choose(top[x], mixed, both));
             }
         }
-        let mut direct = None;
-        let [tiled, rotated] = backgrounds_of(r.control & 7);
-        for index in 0..4 {
-            if r.control >> (8 + index) & (tiled | rotated) >> index & 1 == 0 {
-                continue;
-            }
-            let priority = r.backgrounds[index] & 3;
-            let rank = (1 + (3 - priority) * 5 + (3 - index as u16)) << RANK_BITS;
-            let attributes = rank | marks(index);
-            let mut row = [0; WIDTH];
-            if tiled >> index & 1 != 0 {
-                draw_text(r, vram, index, line, attributes, &mut row, uses);
-            } else if r.control & 7 < 3 {
-                draw_affine(r, vram, index, line, attributes, &mut row, uses);
-            } else {
-                direct = draw_bitmap(r, vram, line, attributes, &mut row, uses)
-                    .map(|colors| (colors, rank));
-            }
-            if let Some(masks) = &masks {
-                cut(&mut row, masks, index as u32);
-            }
-            stack.add(&row, needs_second);
-        }
-        // With changing light, half transparent sprites need to be told from others.
-        let is_mixed = half_transparent && blend_mode >= 2;
-        let half: Option<Row> = is_mixed.then_some(sprites);
-        if sprites_on {
-            finish_sprites(&mut sprites, masks.as_ref(), marks(4), !is_mixed);
-            stack.add(&sprites, needs_second);
-        }
-        let direct = direct.as_ref().map(|(colors, rank)| (colors, *rank));
-        let top = look_up(&stack.top, &ppu.spread, direct);
-        let weights = [r.blend_weights & 31, r.blend_weights >> 8].map(|w| u32::from(w.min(16)));
-        let light = u32::from(r.blend_light.min(16));
-        let brighter = blend_mode == 2;
-        if !needs_second && (blend_mode == 0 || light == 0) {
-            for (out, &color) in out.iter_mut().zip(&top) {
-                *out = to_xrgb(color);
-            }
-        } else if !needs_second {
+        Finish::Light if light != 0 => {
+            let top = look_up(&stack.top, colors);
             for ((out, &color), &pixel) in out.iter_mut().zip(&top).zip(&stack.top) {
                 let lit = change_light(color, light, brighter);
-                *out = to_xrgb(choose(color, lit, u16::from(pixel & CHANGES != 0)));
-            }
-        } else {
-            let second = look_up(&stack.second, &ppu.spread, direct);
-            for x in 0..WIDTH {
-                let (color, pixel) = (top[x], stack.top[x]);
-                let shines = stack.second[x] & SHINES != 0;
-                let mixed = blend(color, second[x], weights);
-                out[x] = to_xrgb(match &half {
-                    None => choose(color, mixed, u16::from(pixel & CHANGES != 0 && shines)),
-                    Some(half) => {
-                        let see_through = pixel & SPRITE != 0 && half[x] & SPRITE != 0;
-                        if see_through && shines {
-                            mixed
-                        } else if pixel & CHANGES != 0 {
-                            change_light(color, light, brighter)
-                        } else {
-                            color
-                        }
-                    }
-                });
+                *out = to_xrgb(choose(color, lit, pixel >> 9 & 1));
             }
         }
+        _ => {
+            for (out, &pixel) in out.iter_mut().zip(&stack.top) {
+                *out = to_xrgb(color(pixel));
+            }
+        }
+    }
+}
+
+/// The same for the rare lines that need more, pixel by pixel.
+fn finish_special(drawn: &Drawn, special: &Special, colors: &[u32; 512], out: &mut [u32; WIDTH]) {
+    let stack = &drawn.stack;
+    let color = |pixel: u16, x: usize| match &special.direct {
+        Some((direct, rank)) if pixel & RANK == *rank => direct[x],
+        _ => colors[usize::from(pixel & 0x1FF)],
+    };
+    let blend_mode = drawn.key.blend >> 6 & 3;
+    let weights = weights(drawn.strength);
+    let light = u32::from(drawn.strength[1].min(16));
+    for (x, out) in out.iter_mut().enumerate() {
+        let (pixel, second) = (stack.top[x], stack.second[x]);
+        let see_through = match &special.half {
+            Some(half) => pixel & SPRITE != 0 && half[x] & SPRITE != 0,
+            // The mark is only there if it is to be mixed.
+            None => pixel & CHANGES != 0 && blend_mode < 2,
+        };
+        let own = color(pixel, x);
+        *out = to_xrgb(if see_through && second & SHINES != 0 {
+            blend(own, color(second, x), weights)
+        } else if pixel & CHANGES != 0 && blend_mode >= 2 {
+            change_light(own, light, blend_mode == 2)
+        } else {
+            own
+        });
     }
 }
 

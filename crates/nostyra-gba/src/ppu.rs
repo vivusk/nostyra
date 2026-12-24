@@ -109,7 +109,7 @@ impl Ppu {
             pixels: vec![0xFF_FFFF; WIDTH * HEIGHT].into_boxed_slice(),
             spread: Box::new([0; 512]),
             sprites: Sprites::new(),
-            lines: Box::new([Drawn::default(); HEIGHT]),
+            lines: Box::new([Drawn::new(); HEIGHT]),
             changes: Changes::new(),
         }
     }
