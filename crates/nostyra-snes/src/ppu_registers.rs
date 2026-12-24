@@ -246,6 +246,30 @@ impl Ppu {
         self.vram_address = self.vram_address.wrapping_add(step);
     }
 
+    /// Whether VRAM can be written and words follow each other: how tiles are uploaded.
+    pub fn takes_words(&self) -> bool {
+        self.vram_step == 0x80 && self.vram_open()
+    }
+
+    /// Writes one half of a word through the data port while `takes_words` holds.
+    #[inline(always)]
+    pub fn write_vram_word(&mut self, register: u8, value: u8) {
+        let high = register & 1;
+        let at = usize::from(self.vram_address & 0x7FFF) << 1 | usize::from(high);
+        self.vram[at] = value;
+        self.vram_address = self.vram_address.wrapping_add(u16::from(high));
+    }
+
+    /// The same for many bytes, starting with the low or the high half.
+    pub fn write_vram_bytes(&mut self, bytes: &[u8], high: bool) {
+        let first = usize::from(self.vram_address & 0x7FFF) << 1 | usize::from(high);
+        let (until_end, rest) = bytes.split_at(bytes.len().min(self.vram.len() - first));
+        self.vram[first..first + until_end.len()].copy_from_slice(until_end);
+        self.vram[..rest.len()].copy_from_slice(rest);
+        let words = (usize::from(high) + bytes.len()) / 2;
+        self.vram_address = self.vram_address.wrapping_add(words as u16);
+    }
+
     fn write_vram(&mut self, high: u8, value: u8) {
         if self.vram_open() {
             let at = self.vram_index() | usize::from(high);
@@ -263,5 +287,28 @@ fn oam_index(address: u16) -> usize {
         0x200 | usize::from(address & 0x1F)
     } else {
         usize::from(address)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::ppu::Ppu;
+
+    #[test]
+    fn many_bytes_land_where_single_ones_do() {
+        for (address, high, count) in [(0x1234, false, 7), (0x7FFE, true, 40), (0xFFFF, true, 1)] {
+            let (mut fast, mut slow) = (Ppu::new(false), Ppu::new(false));
+            for ppu in [&mut fast, &mut slow] {
+                (ppu.vram_step, ppu.vram_address) = (0x80, address);
+                assert!(ppu.takes_words());
+            }
+            let bytes: Vec<u8> = (1..=count).collect();
+            fast.write_vram_bytes(&bytes, high);
+            for (index, &byte) in bytes.iter().enumerate() {
+                slow.write_vram((index as u8 + u8::from(high)) & 1, byte);
+            }
+            assert!(fast.vram == slow.vram, "from {address:04X}");
+            assert_eq!(fast.vram_address, slow.vram_address);
+        }
     }
 }

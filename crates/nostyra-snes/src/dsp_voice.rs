@@ -20,6 +20,11 @@ const BLOCK_BYTES: u16 = 9;
 /// Interpolation position of one block: 16 samples of 4096 steps.
 const BLOCK_SPAN: u32 = 16 << 12;
 
+/// Samples in the longest batch.
+pub const BATCH: usize = 64;
+/// What a released voice's envelope loses with every sample.
+const RELEASE_STEP: i32 = 8;
+
 /// Register values that stay fixed for a batch.
 pub struct VoiceSetup {
     pub volume: [i32; 2],
@@ -30,6 +35,8 @@ pub struct VoiceSetup {
     pub modulated: bool,
     pub feeds_modulation: bool,
     pub noise: bool,
+    /// Whether the voice's samples go to the output and to the echo.
+    pub heard: bool,
     pub echo: bool,
     pub counter: u16,
 }
@@ -64,6 +71,17 @@ fn word(ram: &[u8; 0x1_0000], at: u16) -> u16 {
     u16::from_le_bytes([ram[usize::from(at)], ram[usize::from(at.wrapping_add(1))]])
 }
 
+/// Adds a voice to a stereo buffer, which saturates after every voice.
+#[inline(always)]
+fn mix(samples: &[i32], volume: [i32; 2], buffer: &mut [[i32; 2]]) {
+    for (sample, frame) in samples.iter().zip(buffer) {
+        for side in 0..2 {
+            let level = (sample * volume[side]) >> 7;
+            frame[side] = (frame[side] + level).clamp(-0x8000, 0x7FFF);
+        }
+    }
+}
+
 impl Voice {
     pub fn key_on(&mut self) {
         self.key_on_delay = KEY_ON_DELAY;
@@ -89,9 +107,8 @@ impl Voice {
         (self.last_output >> 8) as u8
     }
 
-    /// Runs the voice for a batch, adding into `mix` and `echo`. Returns whether it met
-    /// an end block.
-    #[allow(clippy::too_many_arguments)] // one call site, each buffer has its own role
+    /// Runs the voice for a batch of `heard.len()` samples, adding them to `heard` and
+    /// `echo` as far as the setup asks for it. Returns whether it met an end block.
     pub fn run(
         &mut self,
         setup: &VoiceSetup,
@@ -99,8 +116,7 @@ impl Voice {
         kernel: &[[i16; 4]; 256],
         noise: &[i32],
         previous: &mut [i32],
-        mix: &mut [[i32; 2]],
-        echo: &mut [[i32; 2]],
+        [heard, echo]: [&mut [[i32; 2]]; 2],
     ) -> bool {
         let count = noise.len();
         let mut at = 0;
@@ -128,42 +144,67 @@ impl Voice {
             self.last_output = 0;
             return ended;
         }
+        let used = setup.heard || setup.echo || setup.feeds_modulation;
         let (mut motion, mut rate) = self.motion(setup);
         let mut wait = samples_to_step(setup.counter_at(at), rate);
-        for i in at..count {
-            let raw = if setup.noise {
-                noise[i]
-            } else {
-                self.interpolate(kernel)
-            };
-            let output = ((raw * self.envelope) >> 11) & !1;
-            let modulation = previous[i];
-            if setup.feeds_modulation {
-                previous[i] = output;
+        // From one change of the envelope, the block or the pitch to the next.
+        while at < count {
+            let pitch = self.pitch(setup, previous[at]);
+            let mut length = if setup.modulated { 1 } else { count - at };
+            if pitch > 0 {
+                length = length.min((BLOCK_SPAN - self.position).div_ceil(pitch) as usize);
             }
-            self.last_output = output;
-            for side in 0..2 {
-                let level = (output * setup.volume[side]) >> 7;
-                mix[i][side] = (mix[i][side] + level).clamp(-0x8000, 0x7FFF);
-                if setup.echo {
-                    echo[i][side] = (echo[i][side] + level).clamp(-0x8000, 0x7FFF);
+            if self.phase != Phase::Release {
+                length = length.min((wait as usize).saturating_add(1));
+            }
+            let end = at + length;
+            if used {
+                let mut samples = [0i32; BATCH];
+                let samples = &mut samples[..length];
+                if setup.noise {
+                    samples.copy_from_slice(&noise[at..end]);
+                } else {
+                    self.interpolate(kernel, pitch, samples);
                 }
+                self.apply_envelope(samples);
+                self.last_output = samples[length - 1];
+                if setup.feeds_modulation {
+                    previous[at..end].copy_from_slice(samples);
+                }
+                if setup.heard {
+                    mix(samples, setup.volume, &mut heard[at..end]);
+                }
+                if setup.echo {
+                    mix(samples, setup.volume, &mut echo[at..end]);
+                }
+            } else if end == count {
+                // Only the last sample is left in a register.
+                let mut last = [noise[end - 1]];
+                let before = length as u32 - 1;
+                let (position, envelope) = (self.position, self.envelope);
+                self.position += pitch * before;
+                if !setup.noise {
+                    self.interpolate(kernel, pitch, &mut last);
+                }
+                if self.phase == Phase::Release {
+                    self.envelope = (envelope - RELEASE_STEP * before as i32).max(0);
+                }
+                self.apply_envelope(&mut last);
+                (self.position, self.envelope) = (position, envelope);
+                self.last_output = last[0];
             }
+            at = end;
             // Envelope, for the next sample.
             if self.phase == Phase::Release {
-                self.envelope = (self.envelope - 8).max(0);
-            } else if wait == 0 {
+                self.envelope = (self.envelope - RELEASE_STEP * length as i32).max(0);
+            } else if wait as usize == length - 1 {
                 self.step_envelope(motion, setup);
                 (motion, rate) = self.motion(setup);
-                wait = samples_to_step(setup.counter_at(i + 1), rate);
+                wait = samples_to_step(setup.counter_at(end), rate);
             } else {
-                wait -= 1;
+                wait -= length as u32;
             }
-            let mut pitch = i32::from(setup.pitch);
-            if setup.modulated {
-                pitch += ((modulation >> 5) * pitch) >> 10;
-            }
-            self.position += pitch.clamp(0, 0x7FFF) as u32;
+            self.position += pitch * length as u32;
             if self.position >= BLOCK_SPAN {
                 self.position -= BLOCK_SPAN;
                 self.next_block(setup, ram, &mut ended);
@@ -171,6 +212,31 @@ impl Voice {
             }
         }
         ended
+    }
+
+    /// Interpolation steps per sample; `modulation` is the previous voice's output.
+    #[inline(always)]
+    fn pitch(&self, setup: &VoiceSetup, modulation: i32) -> u32 {
+        let mut pitch = i32::from(setup.pitch);
+        if setup.modulated {
+            pitch += ((modulation >> 5) * pitch) >> 10;
+        }
+        pitch.clamp(0, 0x7FFF) as u32
+    }
+
+    /// Scales the samples; only a release changes the envelope from one to the next.
+    #[inline(always)]
+    fn apply_envelope(&self, samples: &mut [i32]) {
+        if self.phase == Phase::Release {
+            for (sample, step) in samples.iter_mut().zip(0i32..) {
+                let envelope = (self.envelope - RELEASE_STEP * step).max(0);
+                *sample = ((*sample * envelope) >> 11) & !1;
+            }
+        } else {
+            for sample in samples {
+                *sample = ((*sample * self.envelope) >> 11) & !1;
+            }
+        }
     }
 
     fn start_sample(&mut self, setup: &VoiceSetup, ram: &[u8; 0x1_0000], ended: &mut bool) {
@@ -204,46 +270,52 @@ impl Voice {
 
     fn decode_block(&mut self, ram: &[u8; 0x1_0000]) {
         self.samples.copy_within(16.., 0);
+        match self.header >> 2 & 3 {
+            0 => self.decode_samples(ram, |_, _| 0),
+            1 => self.decode_samples(ram, |p1, _| (p1 >> 1) + (-p1 >> 5)),
+            2 => self.decode_samples(ram, |p1, p2| p1 - p2 + (p2 >> 4) + ((p1 * -3) >> 6)),
+            _ => self.decode_samples(ram, |p1, p2| p1 - p2 + ((p1 * -13) >> 7) + ((p2 * 3) >> 4)),
+        }
+    }
+
+    /// Decodes the block's nibbles; `predict` makes a guess from the two samples before.
+    #[inline(always)]
+    fn decode_samples(&mut self, ram: &[u8; 0x1_0000], predict: impl Fn(i32, i32) -> i32) {
         let shift = self.header >> 4;
-        let filter = self.header >> 2 & 3;
         let mut older = i32::from(self.samples[1]);
         let mut old = i32::from(self.samples[2]);
-        for i in 0..16u16 {
-            let byte = ram[usize::from(self.block.wrapping_add(1 + i / 2))];
-            let nibble = if i & 1 == 0 {
-                byte as i8 >> 4
-            } else {
-                (byte << 4) as i8 >> 4
-            };
-            let mut sample = if shift <= 12 {
-                (i32::from(nibble) << shift) >> 1
-            } else {
-                i32::from(nibble >> 3) << 11
-            };
-            // Samples are kept at half scale ×2, as the hardware's 15-bit storage does.
-            let (p1, p2) = (old, older >> 1);
-            sample += match filter {
-                0 => 0,
-                1 => (p1 >> 1) + (-p1 >> 5),
-                2 => p1 - p2 + (p2 >> 4) + ((p1 * -3) >> 6),
-                _ => p1 - p2 + ((p1 * -13) >> 7) + ((p2 * 3) >> 4),
-            };
-            let stored = (sample.clamp(-0x8000, 0x7FFF) * 2) as i16;
-            self.samples[usize::from(i) + 3] = stored;
-            older = old;
-            old = i32::from(stored);
+        let (pairs, _) = self.samples[3..].as_chunks_mut::<2>();
+        for (index, pair) in pairs.iter_mut().enumerate() {
+            let byte = ram[usize::from(self.block.wrapping_add(1 + index as u16))];
+            let nibbles = [byte as i8 >> 4, (byte << 4) as i8 >> 4];
+            for (stored, nibble) in pair.iter_mut().zip(nibbles) {
+                let sample = if shift <= 12 {
+                    (i32::from(nibble) << shift) >> 1
+                } else {
+                    i32::from(nibble >> 3) << 11
+                };
+                // Samples are kept at half scale ×2, as the hardware's 15-bit storage does.
+                let sample = sample + predict(old, older >> 1);
+                *stored = (sample.clamp(-0x8000, 0x7FFF) * 2) as i16;
+                older = old;
+                old = i32::from(*stored);
+            }
         }
     }
 
     #[inline(always)]
-    fn interpolate(&self, kernel: &[[i16; 4]; 256]) -> i32 {
-        let first = (self.position >> 12) as usize & 0xF;
-        let taps = &kernel[(self.position >> 4) as usize & 0xFF];
-        let samples = &self.samples[first..first + 4];
-        let product = |i: usize| (i32::from(taps[i]) * i32::from(samples[i])) >> 11;
-        // The first three taps wrap, the last one saturates.
-        let sum = i32::from((product(0) + product(1) + product(2)) as i16) + product(3);
-        sum.clamp(-0x8000, 0x7FFF) & !1
+    fn interpolate(&self, kernel: &[[i16; 4]; 256], pitch: u32, output: &mut [i32]) {
+        let mut position = self.position;
+        for sample in output {
+            let first = (position >> 12) as usize & 0xF;
+            let taps = &kernel[(position >> 4) as usize & 0xFF];
+            let samples = &self.samples[first..first + 4];
+            let product = |i: usize| (i32::from(taps[i]) * i32::from(samples[i])) >> 11;
+            // The first three taps wrap, the last one saturates.
+            let sum = i32::from((product(0) + product(1) + product(2)) as i16) + product(3);
+            *sample = sum.clamp(-0x8000, 0x7FFF) & !1;
+            position += pitch;
+        }
     }
 
     fn motion(&self, setup: &VoiceSetup) -> (Motion, usize) {

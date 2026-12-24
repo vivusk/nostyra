@@ -59,6 +59,8 @@ pub struct SnesBus {
     pub(crate) chip: Chip,
     /// `clock` up to which the chip has run, and whether it pulls the IRQ line.
     pub(crate) chip_clock: i32,
+    /// Time of the last scanline event, which the chip may not have reached yet.
+    pub(crate) chip_due: i32,
     pub(crate) chip_irq: bool,
     pub(crate) line_event: LineEvent,
     /// `clock` up to which the sound unit has been told about time.
@@ -79,6 +81,7 @@ impl Console {
             apu: Apu::new(),
             chip: Chip::default(),
             chip_clock: 0,
+            chip_due: 0,
             chip_irq: false,
             line_event: LineEvent::Refresh,
             apu_clock: 0,
@@ -131,6 +134,7 @@ impl Console {
             self.run_to_event();
         }
         self.sync_apu();
+        self.sync_due_chip();
     }
 
     pub(crate) fn set_fast_rom(&mut self, fast: bool) {
@@ -140,7 +144,7 @@ impl Console {
         }
     }
 
-    fn plan_next_event(&mut self) {
+    pub(crate) fn plan_next_event(&mut self) {
         self.next_event = self.bus.line_event.at();
         if let Some(at) = self.bus.io.irq_position(self.bus.line) {
             self.next_event = self.next_event.min(at);
@@ -159,9 +163,7 @@ impl Console {
             if self.clock < self.bus.line_event.at() {
                 return;
             }
-            if !matches!(self.bus.chip, Chip::None) {
-                self.sync_chip();
-            }
+            self.sync_chip_at_event();
             match self.bus.line_event {
                 LineEvent::Refresh => {
                     self.clock += REFRESH_CLOCKS;
@@ -183,6 +185,7 @@ impl Console {
                     self.idle.shift_clock(-LINE_CLOCKS);
                     self.bus.apu_clock -= LINE_CLOCKS;
                     self.bus.chip_clock -= LINE_CLOCKS;
+                    self.bus.chip_due -= LINE_CLOCKS;
                     self.start_line();
                 }
             }
@@ -211,7 +214,7 @@ impl Console {
         }
     }
 
-    fn enter_pending_interrupt(&mut self) {
+    pub(crate) fn enter_pending_interrupt(&mut self) {
         if self.stopped {
             return;
         }
@@ -267,6 +270,11 @@ impl Console {
             0x81..=0x83 => self.bus.io.set_wram_address(register - 0x81, value),
             _ => self.bus.ppu.write(register, value),
         }
+    }
+
+    /// Whether to leave out the sound output. The program cannot tell the difference.
+    pub fn set_muted(&mut self, muted: bool) {
+        self.bus.apu.dsp.muted = muted;
     }
 
     /// Interleaved stereo samples made since the caller last cleared them.

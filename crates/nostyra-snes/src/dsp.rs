@@ -4,7 +4,7 @@
 //! voice's state stays in CPU registers for the whole batch.
 
 use crate::dsp_tables::{gaussian, COUNTER_RANGE, RATE_OFFSETS, RATE_PERIODS};
-use crate::dsp_voice::{Phase, Voice, VoiceSetup};
+use crate::dsp_voice::{Phase, Voice, VoiceSetup, BATCH};
 
 const MAIN_VOLUME_L: usize = 0x0C;
 const MAIN_VOLUME_R: usize = 0x1C;
@@ -13,6 +13,8 @@ const ECHO_VOLUME_R: usize = 0x3C;
 const KEY_ON: usize = 0x4C;
 const KEY_OFF: usize = 0x5C;
 const FLAGS: usize = 0x6C;
+/// Its bit that protects the echo buffer.
+const ECHO_WRITES_OFF: u8 = 0x20;
 const VOICE_END: usize = 0x7C;
 const ECHO_FEEDBACK: usize = 0x0D;
 const PITCH_MODULATION: usize = 0x2D;
@@ -21,9 +23,6 @@ const ECHO_ON: usize = 0x4D;
 const DIRECTORY: usize = 0x5D;
 const ECHO_START: usize = 0x6D;
 const ECHO_DELAY: usize = 0x7D;
-
-/// Most samples mixed in one go; sizes the stack buffers.
-const BATCH: usize = 64;
 
 pub struct Dsp {
     pub registers: [u8; 128],
@@ -38,9 +37,14 @@ pub struct Dsp {
     pub echo_history: [[i32; 2]; 8],
     pub echo_history_at: u8,
     pub kernel: Box<[[i16; 4]; 256]>,
+    /// Nobody listens: make only what the program can notice.
+    pub muted: bool,
     /// Interleaved stereo samples not yet taken by the frontend.
     pub output: Vec<i16>,
 }
+
+/// Taps of the echo filter.
+const TAPS: usize = 8;
 
 /// Samples until a rate next steps, counting the coming one as 0.
 pub fn samples_to_step(counter: u16, rate: usize) -> u32 {
@@ -49,6 +53,17 @@ pub fn samples_to_step(counter: u16, rate: usize) -> u32 {
         return u32::MAX;
     }
     u32::from((counter + RATE_OFFSETS[rate]) % period)
+}
+
+/// 8-tap FIR over the echo history, oldest sample first; only the last tap's sum saturates.
+#[inline(always)]
+fn filter_echo(taps: &[i32; TAPS], window: &[i32]) -> i32 {
+    let mut terms = [0i32; TAPS];
+    for ((term, factor), sample) in terms.iter_mut().zip(taps).zip(window) {
+        *term = (sample * factor) >> 6;
+    }
+    let sum: i32 = terms[..TAPS - 1].iter().sum();
+    clamp16(i32::from(sum as i16) + i32::from(terms[TAPS - 1] as i16)) & !1
 }
 
 fn clamp16(value: i32) -> i32 {
@@ -68,6 +83,7 @@ impl Dsp {
             echo_history: [[0; 2]; 8],
             echo_history_at: 0,
             kernel: gaussian(),
+            muted: false,
             output: Vec::with_capacity(2048),
         };
         // FF6 waits for the echo delay it finds here at power-on; zero means four seconds.
@@ -150,6 +166,7 @@ impl Dsp {
             self.voices.iter_mut().for_each(Voice::silence);
         }
         self.run_noise(&mut noise[..count]);
+        let writes_echo = self.registers[FLAGS] & ECHO_WRITES_OFF == 0;
         let directory = u16::from(self.registers[DIRECTORY]) << 8;
         for index in 0..8 {
             let mask = 1u8 << index;
@@ -165,7 +182,8 @@ impl Dsp {
                 modulated: index > 0 && has(PITCH_MODULATION),
                 feeds_modulation: index < 7 && self.registers[PITCH_MODULATION] & mask << 1 != 0,
                 noise: has(NOISE_ON),
-                echo: has(ECHO_ON),
+                heard: !self.muted,
+                echo: writes_echo && has(ECHO_ON),
                 counter: self.counter,
             };
             let voice = &mut self.voices[index];
@@ -175,8 +193,7 @@ impl Dsp {
                 &self.kernel,
                 &noise[..count],
                 &mut previous[..count],
-                &mut mix[..count],
-                &mut echo[..count],
+                [&mut mix[..count], &mut echo[..count]],
             );
             let (envelope, output) = (voice.envelope_register(), voice.output_register());
             self.registers[base | 8] = envelope;
@@ -220,27 +237,45 @@ impl Dsp {
         let feedback = self.signed(ECHO_FEEDBACK);
         let taps: [i32; 8] = std::array::from_fn(|tap| self.signed(tap << 4 | 0xF));
         let flags = self.registers[FLAGS];
-        let (muted, echo_writes) = (flags & 0x40 != 0, flags & 0x20 == 0);
+        let (silent, echo_writes) = (flags & 0x40 != 0, flags & ECHO_WRITES_OFF == 0);
         let start = u16::from(self.registers[ECHO_START]) << 8;
-        for (dry, send) in mix.iter().zip(echo) {
+        // The echo history of the batch in a row, oldest first: a window of eight for each
+        // new sample.
+        let mut line = [[0i32; TAPS + BATCH]; 2];
+        let oldest = usize::from(self.echo_history_at);
+        for (side, line) in line.iter_mut().enumerate() {
+            for (i, sample) in line[..TAPS].iter_mut().enumerate() {
+                *sample = self.echo_history[(oldest + i) % TAPS][side];
+            }
+        }
+        for (index, (dry, send)) in mix.iter().zip(echo).enumerate() {
             let at = start.wrapping_add(self.echo_offset);
             let bytes: [usize; 4] = std::array::from_fn(|i| usize::from(at.wrapping_add(i as u16)));
-            let newest = usize::from(self.echo_history_at);
-            self.echo_history[newest] = [
-                i32::from(i16::from_le_bytes([ram[bytes[0]], ram[bytes[1]]]) >> 1),
-                i32::from(i16::from_le_bytes([ram[bytes[2]], ram[bytes[3]]]) >> 1),
-            ];
-            let filtered = self.filter_echo(&taps, newest);
-            self.echo_history_at = (self.echo_history_at + 1) & 7;
-
-            let mut frame = [0i16; 2];
             for side in 0..2 {
-                let dry = clamp16((dry[side] * main[side]) >> 7);
-                let sum = clamp16(dry + ((filtered[side] * wet[side]) >> 7));
-                frame[side] = if muted { 0 } else { sum as i16 };
+                let sample = i16::from_le_bytes([ram[bytes[side * 2]], ram[bytes[side * 2 + 1]]]);
+                line[side][TAPS + index] = i32::from(sample >> 1);
             }
-            self.output.extend_from_slice(&frame);
-
+            let filtered = if echo_writes || !self.muted {
+                let [left, right] = &line;
+                [
+                    filter_echo(&taps, &left[index + 1..]),
+                    filter_echo(&taps, &right[index + 1..]),
+                ]
+            } else {
+                [0; 2]
+            };
+            if !self.muted {
+                let frame = [0, 1].map(|side: usize| {
+                    let dry = clamp16((dry[side] * main[side]) >> 7);
+                    let sum = clamp16(dry + ((filtered[side] * wet[side]) >> 7));
+                    if silent {
+                        0
+                    } else {
+                        sum as i16
+                    }
+                });
+                self.output.extend_from_slice(&frame);
+            }
             if echo_writes {
                 for side in 0..2 {
                     let value = clamp16(send[side] + ((filtered[side] * feedback) >> 7)) & !1;
@@ -251,24 +286,13 @@ impl Dsp {
             }
             self.advance_echo();
         }
-    }
-
-    /// 8-tap FIR over the echo history; only the last tap's sum saturates.
-    fn filter_echo(&self, taps: &[i32; 8], newest: usize) -> [i32; 2] {
-        let mut sums = [0i32; 2];
-        for (tap, factor) in taps.iter().enumerate() {
-            // Tap 0 is the oldest sample.
-            let sample = self.echo_history[(newest + 1 + tap) & 7];
-            for side in 0..2 {
-                let term = (sample[side] * factor) >> 6;
-                sums[side] = if tap == 7 {
-                    clamp16(i32::from(sums[side] as i16) + i32::from(term as i16))
-                } else {
-                    sums[side] + term
-                };
+        let next = oldest + mix.len();
+        for (side, line) in line.iter().enumerate() {
+            for (i, sample) in line[mix.len()..][..TAPS].iter().enumerate() {
+                self.echo_history[(next + i) % TAPS][side] = *sample;
             }
         }
-        [sums[0] & !1, sums[1] & !1]
+        self.echo_history_at = (next % TAPS) as u8;
     }
 
     fn advance_echo(&mut self) {
@@ -320,5 +344,56 @@ mod tests {
         assert!(sounds(0, 0) && sounds(1, 0));
         assert!(sounds(0, 1) && sounds(1, 1));
         assert!(!sounds(0, 4) && !sounds(1, 4));
+    }
+
+    #[test]
+    fn a_muted_dsp_changes_the_same_memory_and_registers() {
+        let start = |muted| {
+            let mut ram = Box::new([0u8; 0x1_0000]);
+            ram[0x100..0x104].copy_from_slice(&[0, 2, 0, 2]);
+            ram[0x200..0x209].copy_from_slice(&[0xB3, 0x17, 0x72, 0x35, 0x7F, 0x99, 0x29, 0xE9, 9]);
+            let mut dsp = Dsp::new();
+            dsp.muted = muted;
+            for (register, value) in [
+                (FLAGS, 0),
+                (DIRECTORY, 1),
+                (MAIN_VOLUME_L, 0x7F),
+                (ECHO_START, 0x40),
+                (ECHO_DELAY, 1),
+                (ECHO_FEEDBACK, 0x50),
+                (ECHO_VOLUME_L, 0x40),
+                (0x4D, 1), // echo on for voice 0
+                (0x0F, 0x60),
+                (0x3F, 0xF0),
+                (0x00, 0x7F),
+                (0x01, 0x30),
+                (0x03, 0x10),
+                (0x05, 0xFF),
+                (0x06, 0xE0),
+                (KEY_ON, 1),
+            ] {
+                dsp.write(register as u8, value);
+            }
+            (dsp, ram)
+        };
+        let ((mut loud, mut loud_ram), (mut muted, mut muted_ram)) = (start(false), start(true));
+        for turn in 0..60 {
+            // The echo's writes go off and on again: its history has to go on without them.
+            for dsp in [&mut loud, &mut muted] {
+                dsp.write(FLAGS as u8, if turn % 7 > 4 { ECHO_WRITES_OFF } else { 0 });
+            }
+            loud.run(&mut loud_ram, 97);
+            muted.run(&mut muted_ram, 97);
+            assert!(loud_ram == muted_ram, "turn {turn}");
+            assert_eq!(loud.registers, muted.registers);
+        }
+        assert!(loud_ram[0x4000..0x4800].iter().any(|&byte| byte != 0));
+        assert!(muted.output.is_empty());
+        // Unmuted again, it sounds like the other one at once.
+        muted.muted = false;
+        loud.output.clear();
+        loud.run(&mut loud_ram, 500);
+        muted.run(&mut muted_ram, 500);
+        assert!(loud.output == muted.output && loud.output.iter().any(|&sample| sample != 0));
     }
 }

@@ -78,6 +78,10 @@ impl Cx4 {
         self.control.irq
     }
 
+    pub fn is_running(&self) -> bool {
+        self.cpu.running
+    }
+
     fn busy(&self) -> bool {
         self.cpu.running || self.cpu.budget < 0
     }

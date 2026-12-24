@@ -4,7 +4,7 @@ use crate::chips::gsu::{Gsu, Memory};
 use crate::memory_map::{MEMORY_SIZE, SRAM_AT};
 
 /// Banks from here on are cartridge RAM.
-const FIRST_RAM_BANK: u8 = 0x60;
+pub(super) const FIRST_RAM_BANK: u8 = 0x60;
 
 impl Gsu {
     /// Fetches the byte at R15 into the pipeline.
@@ -63,7 +63,12 @@ impl Gsu {
     /// CACHE and LJMP: code from here on goes through the cache.
     pub(super) fn set_cache_base(&mut self, address: u16) {
         self.cache_base = address & 0xFFF0;
+        self.empty_cache();
+    }
+
+    pub(super) fn empty_cache(&mut self) {
         self.cache_valid = 0;
+        self.cache_uploaded = false;
     }
 
     /// Any write to R14 starts reading the ROM byte it points at.

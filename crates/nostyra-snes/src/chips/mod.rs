@@ -18,9 +18,14 @@ mod dsp3_decoder;
 mod dsp3_tables;
 mod dsp_port;
 mod gsu;
+mod gsu_blocks;
+mod gsu_decoder;
 mod gsu_memory;
 mod gsu_opcodes;
 mod gsu_plot;
+mod gsu_steps;
+#[cfg(test)]
+mod gsu_tests;
 mod nec_board;
 mod obc1;
 mod rtc4513;
@@ -49,7 +54,7 @@ use crate::state_codec::{StateCodec, StateItem};
 pub use calendar::set_host_time;
 
 /// Master clocks a chip may lag behind when the main CPU reads memory it shares.
-const SHARED_LAG: i32 = 48;
+pub(crate) const SHARED_LAG: i32 = 48;
 
 #[derive(Default)]
 pub enum Chip {
@@ -74,7 +79,7 @@ pub enum Chip {
 /// A chip that feeds a DMA transfer instead of the memory at the source address.
 pub enum DmaSource {
     Sa1(sa1_dma::TileSource),
-    Sdd1(sdd1_decoder::Decoder),
+    Sdd1(sdd1::Unpacked),
 }
 
 impl DmaSource {
@@ -82,7 +87,19 @@ impl DmaSource {
     pub fn next(&mut self, map: &MemoryMap) -> u8 {
         match self {
             Self::Sa1(tiles) => tiles.next(map),
-            Self::Sdd1(decoder) => decoder.next(map),
+            Self::Sdd1(unpacked) => unpacked.next(),
+        }
+    }
+}
+
+impl Chip {
+    /// Whether the chip will not raise an interrupt on its own.
+    pub fn stays_quiet(&self) -> bool {
+        match self {
+            Self::Cx4(chip) => !chip.is_running(),
+            Self::SuperFx(chip) => !chip.may_interrupt(),
+            Self::Sa1(_) => false,
+            _ => true,
         }
     }
 }
@@ -147,7 +164,7 @@ impl Console {
     }
 
     pub(crate) fn reset_chip(&mut self) {
-        (self.bus.chip_clock, self.bus.chip_irq) = (0, false);
+        (self.bus.chip_clock, self.bus.chip_due, self.bus.chip_irq) = (0, 0, false);
         match &mut self.bus.chip {
             Chip::Cx4(chip) => *chip = cx4::Cx4::new(),
             Chip::Sa1(chip) => chip.reset_chip(&mut self.map),
@@ -166,11 +183,20 @@ impl Console {
 
     /// Lets a chip with its own processor catch up with the main CPU.
     pub(crate) fn sync_chip(&mut self) {
-        let elapsed = self.clock - self.bus.chip_clock;
+        self.sync_chip_to(self.clock);
+    }
+
+    /// Lets it catch up with the last scanline event.
+    pub(crate) fn sync_due_chip(&mut self) {
+        self.sync_chip_to(self.bus.chip_due);
+    }
+
+    fn sync_chip_to(&mut self, time: i32) {
+        let elapsed = time - self.bus.chip_clock;
         if elapsed <= 0 {
             return;
         }
-        self.bus.chip_clock = self.clock;
+        self.bus.chip_clock = time;
         match &mut self.bus.chip {
             Chip::Sa1(chip) => {
                 std::mem::swap(&mut self.map.data, &mut chip.map.data);
@@ -183,8 +209,19 @@ impl Console {
             Chip::St018(chip) => chip.run_for(elapsed),
             _ => return,
         }
+        // Those two share no memory with the CPU that it could read without asking them.
+        self.idle.dirty |= !matches!(self.bus.chip, Chip::Cx4(_) | Chip::SuperFx(_));
         self.update_chip_irq();
-        self.idle.dirty = true;
+    }
+
+    /// At a scanline event. A chip that cannot interrupt the CPU may go on lagging behind.
+    pub(crate) fn sync_chip_at_event(&mut self) {
+        self.bus.chip_due = self.clock;
+        match &self.bus.chip {
+            Chip::None => self.bus.chip_clock = self.clock,
+            Chip::SuperFx(chip) if !chip.may_interrupt() => {}
+            _ => self.sync_chip(),
+        }
     }
 
     /// Before touching memory shared with a running chip. Tiny lags are left alone: they
@@ -192,8 +229,10 @@ impl Console {
     #[inline]
     fn sync_shared(&mut self) {
         self.idle.dirty = true;
-        if self.clock - self.bus.chip_clock > SHARED_LAG {
+        if self.clock - self.bus.chip_clock.max(self.bus.chip_due) > SHARED_LAG {
             self.sync_chip();
+        } else {
+            self.sync_due_chip();
         }
     }
 
@@ -343,6 +382,7 @@ impl Console {
         }
         let register = system_offset(address).filter(|r| (0x3000..0x3500).contains(r))?;
         let value = chip.read(register);
+        self.idle.polled |= register == gsu::STATUS && chip.is_running();
         self.update_chip_irq();
         Some(value)
     }
@@ -374,21 +414,34 @@ impl Console {
         }
     }
 
-    /// Asks whether the chip takes over a DMA channel that reads from `address`.
-    pub(crate) fn chip_dma_source(&mut self, channel: usize, address: u32) -> Option<DmaSource> {
+    /// Asks whether the chip takes over a DMA channel that reads `count` bytes from
+    /// `address`. `finish_chip_dma` ends the transfer.
+    pub(crate) fn chip_dma_source(
+        &mut self,
+        channel: usize,
+        address: u32,
+        count: usize,
+    ) -> Option<DmaSource> {
         self.sync_chip();
         match &mut self.bus.chip {
             Chip::Sa1(chip) => chip.tile_source(address).map(DmaSource::Sa1),
             Chip::Sdd1(chip) => chip
                 .start_dma(channel)
-                .then(|| DmaSource::Sdd1(sdd1_decoder::Decoder::new(&self.map, address))),
+                .then(|| DmaSource::Sdd1(chip.unpack(&self.map, address, count))),
             _ => None,
+        }
+    }
+
+    pub(crate) fn finish_chip_dma(&mut self, source: DmaSource) {
+        if let (Chip::Sdd1(chip), DmaSource::Sdd1(unpacked)) = (&mut self.bus.chip, source) {
+            chip.keep(unpacked);
         }
     }
 
     pub(crate) fn sync_chip_state(&mut self, codec: &mut StateCodec<'_>) {
         codec.item(&mut self.bus.chip_clock);
         codec.item(&mut self.bus.chip_irq);
+        self.bus.chip_due = self.bus.chip_clock;
         // A damaged file must not make the chip run for ages to catch up.
         self.bus.chip_clock = self.bus.chip_clock.clamp(self.clock - 0x1_0000, self.clock);
         match &mut self.bus.chip {

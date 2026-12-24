@@ -38,3 +38,6 @@ mod spc700;
 mod spc700_control_opcodes;
 mod spc700_opcodes;
 mod state_codec;
+mod waiting;
+#[cfg(test)]
+mod waiting_tests;

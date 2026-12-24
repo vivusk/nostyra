@@ -1,6 +1,8 @@
 //! General-purpose DMA and per-scanline HDMA.
 
+use crate::chips::DmaSource;
 use crate::console::Console;
+use crate::memory_map::SLOW_PAGE;
 
 /// B-bus register offsets of the eight transfer patterns.
 const PATTERNS: [&[u8]; 8] = [
@@ -13,6 +15,8 @@ const PATTERNS: [&[u8]; 8] = [
     &[0, 0],
     &[0, 0, 1, 1],
 ];
+/// Low byte of the VRAM data port.
+const VRAM_DATA: u8 = 0x18;
 const BYTE_CLOCKS: i32 = 8;
 
 /// One channel's registers ($43x0-$43xF).
@@ -117,7 +121,7 @@ impl Console {
         let channel = self.bus.dma[index].clone();
         let (pattern, to_cpu) = (channel.pattern(), channel.reads_b_bus());
         let bank = u32::from(channel.a_bank) << 16;
-        let step = match channel.control >> 3 & 3 {
+        let step: u16 = match channel.control >> 3 & 3 {
             0 => 1,
             2 => 0xFFFF,
             _ => 0,
@@ -128,23 +132,54 @@ impl Console {
         } else {
             u32::from(channel.count)
         };
-        let mut unit = pattern.iter().cycle();
         let mut chip_source = if to_cpu {
             None
         } else {
-            self.chip_dma_source(index, bank | u32::from(address))
+            self.chip_dma_source(index, bank | u32::from(address), left as usize)
         };
+        // Bytes done, for the place in the pattern: its length is a power of two.
+        let mut moved = 0;
         while left > 0 {
             // Bytes until the next scanline event; HDMA and drawing happen there.
             let room = (self.bus.line_event.at() - self.clock + BYTE_CLOCKS - 1) / BYTE_CLOCKS;
             let slice = left.min(room.max(1) as u32);
-            for _ in 0..slice {
-                let register = channel
-                    .b_address
-                    .wrapping_add(unit.next().copied().unwrap_or(0));
+            // Nothing changes the PPU's settings before the slice is over.
+            let tiles = pattern == [0, 1]
+                && channel.b_address == VRAM_DATA
+                && !to_cpu
+                && self.bus.ppu.takes_words();
+            let mut done = 0;
+            if let Some(DmaSource::Sdd1(unpacked)) = chip_source.as_mut().filter(|_| tiles) {
+                let bytes = unpacked.take(slice as usize);
+                self.bus.ppu.write_vram_bytes(bytes, moved & 1 != 0);
+                address = address.wrapping_add(step.wrapping_mul(slice as u16));
+                moved += slice as usize;
+                done = slice;
+            }
+            while tiles && chip_source.is_none() && step == 1 && done < slice {
+                let high = moved & 1 != 0;
+                let copied = self.upload_tiles(bank | u32::from(address), slice - done, high);
+                if copied == 0 {
+                    break;
+                }
+                address = address.wrapping_add(copied as u16);
+                moved += copied as usize;
+                done += copied;
+            }
+            for _ in done..slice {
+                let offset = pattern[moved & (pattern.len() - 1)];
+                let register = channel.b_address.wrapping_add(offset);
+                moved += 1;
                 if let Some(source) = &mut chip_source {
                     let value = source.next(&self.map);
-                    self.write_b_bus(register, value);
+                    if tiles {
+                        self.bus.ppu.write_vram_word(register, value);
+                    } else {
+                        self.write_b_bus(register, value);
+                    }
+                } else if tiles {
+                    let value = self.read_a_bus(bank | u32::from(address));
+                    self.bus.ppu.write_vram_word(register, value);
                 } else {
                     self.transfer(bank | u32::from(address), register, to_cpu);
                 }
@@ -154,8 +189,28 @@ impl Console {
             left -= slice;
             self.run_events();
         }
+        if let Some(source) = chip_source {
+            self.finish_chip_dma(source);
+        }
         self.bus.dma[index].a_address = address;
         self.bus.dma[index].count = 0;
+    }
+
+    /// Copies tile data straight from memory to VRAM, up to `most` bytes or the end of the
+    /// page. Returns how many: 0 if the address needs the register path.
+    fn upload_tiles(&mut self, source: u32, most: u32, high: bool) -> u32 {
+        let page = self.map.read[(source >> 12) as usize & 0xFFF];
+        if page & SLOW_PAGE != 0 {
+            return 0;
+        }
+        let offset = source & 0xFFF;
+        let count = most.min(0x1000 - offset);
+        let at = (page & 0xFF_F000 | offset) as usize;
+        let Some(bytes) = self.map.data.get(at..at + count as usize) else {
+            return 0;
+        };
+        self.bus.ppu.write_vram_bytes(bytes, high);
+        count
     }
 
     #[inline(always)]
@@ -212,7 +267,7 @@ impl Console {
         if self.bus.io.hdma_enabled == 0 {
             return;
         }
-        self.idle.dirty = true;
+        let start = self.clock;
         self.clock += 18;
         let enabled = self.bus.io.hdma_enabled;
         for index in (0..8).filter(|&i| enabled >> i & 1 != 0) {
@@ -230,6 +285,18 @@ impl Console {
                 self.load_hdma_entry(index);
             }
         }
+        // A waiting loop does not notice transfers that leave memory alone.
+        self.idle.shift_clock(self.clock - start);
+        self.idle.dirty |= self.hdma_writes_memory();
+    }
+
+    /// Whether an enabled channel writes work RAM or anything else on the A bus.
+    pub(crate) fn hdma_writes_memory(&self) -> bool {
+        let enabled = self.bus.io.hdma_enabled;
+        self.bus.dma.iter().enumerate().any(|(index, channel)| {
+            enabled >> index & 1 != 0
+                && (channel.reads_b_bus() || matches!(channel.b_address, 0x7D..=0x83))
+        })
     }
 
     fn transfer_hdma_unit(&mut self, index: usize) {

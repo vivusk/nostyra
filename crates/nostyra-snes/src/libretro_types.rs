@@ -15,6 +15,7 @@ pub const ENV_SET_PIXEL_FORMAT: c_uint = 10;
 pub const ENV_GET_AUDIO_VIDEO_ENABLE: c_uint = 47 | 0x1_0000;
 /// Bit of the audio / video enable answer: the frontend wants the picture.
 pub const VIDEO_ENABLED: u32 = 1;
+pub const AUDIO_ENABLED: u32 = 2;
 
 pub type EnvironmentFn = unsafe extern "C" fn(c_uint, *mut c_void) -> bool;
 pub type VideoFn = unsafe extern "C" fn(*const c_void, c_uint, c_uint, usize);

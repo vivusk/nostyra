@@ -3,20 +3,38 @@
 use crate::chips::gsu::{Gsu, Memory, OWNS_RAM, OWNS_ROM};
 
 impl Gsu {
-    pub(super) fn run(&mut self, memory: &mut Memory, until: i32) {
+    /// Executes instructions up to `until`; with `HOLD`, a STOP is left for later.
+    pub(super) fn run<const HOLD: bool>(&mut self, memory: &mut Memory, until: i32) {
         const BOTH: u8 = OWNS_ROM | OWNS_RAM;
+        let owns_both = self.screen_mode & BOTH == BOTH;
         while self.running && self.clock < until {
-            if self.screen_mode & BOTH != BOTH && self.must_wait() {
+            if owns_both {
+                self.try_steps(memory, until);
+                if self.clock >= until {
+                    return;
+                }
+            }
+            // The rest goes one instruction at a time.
+            if !owns_both && self.must_wait() {
                 // The main CPU holds the memory this instruction needs.
                 self.clock = until;
                 return;
             }
-            let opcode = self.pipeline;
-            self.r[15] = self.next_pc;
-            self.next_pc = self.next_pc.wrapping_add(1);
-            self.fetch(memory);
-            self.execute(memory, opcode);
+            if HOLD && self.pipeline == 0 {
+                return;
+            }
+            self.interpret(memory);
         }
+    }
+
+    /// Executes the instruction in the pipeline, prefix or not.
+    #[inline(always)]
+    pub(super) fn interpret(&mut self, memory: &mut Memory) {
+        let opcode = self.pipeline;
+        self.r[15] = self.next_pc;
+        self.next_pc = self.next_pc.wrapping_add(1);
+        self.fetch(memory);
+        self.execute(memory, opcode);
     }
 
     /// Whether the next instruction touches a memory the main CPU has not handed over.
@@ -95,24 +113,30 @@ impl Gsu {
     }
 
     #[inline(always)]
-    fn add(&mut self, memory: &Memory, value: u16, carry: bool) {
-        let left = self.sr();
+    pub(super) fn sum(&mut self, left: u16, value: u16, carry: bool) -> u16 {
         let sum = u32::from(left) + u32::from(value) + u32::from(carry);
         let result = sum as u16;
         self.carry = sum > 0xFFFF;
         self.overflow = !(left ^ value) & (left ^ result) & 0x8000 != 0;
-        self.set_result(memory, result);
+        result
     }
 
     #[inline(always)]
-    fn subtract(&mut self, value: u16, borrow: bool) -> u16 {
-        let left = self.sr();
+    pub(super) fn difference(&mut self, left: u16, value: u16, borrow: bool) -> u16 {
         let difference = i32::from(left) - i32::from(value) - i32::from(borrow);
         let result = difference as u16;
         self.carry = difference >= 0;
         self.overflow = (left ^ value) & (left ^ result) & 0x8000 != 0;
-        (self.zero, self.sign) = (result, result);
         result
+    }
+
+    /// The flags report which high bits any of the two merged bytes uses.
+    #[inline(always)]
+    pub(super) fn set_merge_flags(&mut self, value: u16) {
+        self.overflow = value & 0xC0C0 != 0;
+        self.sign = u16::from(value & 0x8080 != 0) << 15;
+        self.carry = value & 0xE0E0 != 0;
+        self.zero = u16::from(value & 0xF0F0 == 0);
     }
 
     #[inline(always)]
@@ -225,26 +249,25 @@ impl Gsu {
             }
             0x50..=0x5F => {
                 let carry = self.alt & 1 != 0 && self.carry;
-                self.add(memory, self.argument(opcode), carry);
+                let value = self.sum(self.sr(), self.argument(opcode), carry);
+                self.set_result(memory, value);
             }
-            0x60..=0x6F => match self.alt {
-                3 => {
-                    self.subtract(self.r[register], false);
+            0x60..=0x6F => {
+                let right = if self.alt == 3 {
+                    self.r[register]
+                } else {
+                    self.argument(opcode)
+                };
+                let value = self.difference(self.sr(), right, self.alt == 1 && !self.carry);
+                (self.zero, self.sign) = (value, value);
+                if self.alt != 3 {
+                    self.set_target(memory, value);
                 }
-                alt => {
-                    let borrow = alt == 1 && !self.carry;
-                    let result = self.subtract(self.argument(opcode), borrow);
-                    self.set_target(memory, result);
-                }
-            },
+            }
             0x70 => {
                 let value = self.r[7] & 0xFF00 | self.r[8] >> 8;
                 self.set_target(memory, value);
-                // The flags report which high bits any of the two bytes uses.
-                self.overflow = value & 0xC0C0 != 0;
-                self.sign = u16::from(value & 0x8080 != 0) << 15;
-                self.carry = value & 0xE0E0 != 0;
-                self.zero = u16::from(value & 0xF0F0 == 0);
+                self.set_merge_flags(value);
             }
             0x71..=0x7F => {
                 let mask = self.argument(opcode);

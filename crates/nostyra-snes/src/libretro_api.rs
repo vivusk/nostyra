@@ -226,16 +226,18 @@ pub extern "C" fn retro_run() {
         unsafe { poll() };
     }
     let pads = [core.read_pad(0), core.read_pad(1)];
-    let mut enabled = VIDEO_ENABLED;
+    let mut enabled = VIDEO_ENABLED | AUDIO_ENABLED;
     let answered = core.environment(ENV_GET_AUDIO_VIDEO_ENABLE, &mut enabled);
     let render = !answered || enabled & VIDEO_ENABLED != 0;
-    let (video, audio) = (core.video, core.audio);
+    let muted = answered && enabled & AUDIO_ENABLED == 0;
+    let (video, audio) = (core.video, core.audio.filter(|_| !muted));
     let Some(console) = core.console.as_mut() else {
         return;
     };
     if !console.clock_memory().is_empty() {
         update_clock();
     }
+    console.set_muted(muted);
     console.run_frame(pads, render);
     if let Some(video) = video {
         let (pixels, width, height) = console.picture();

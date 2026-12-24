@@ -78,6 +78,12 @@ impl CpuIo {
         (h < 340).then_some(if h == 0 { 10 } else { h * 4 + 14 })
     }
 
+    /// Whether the timer can interrupt somewhere on `line`.
+    pub fn has_irq_on(&self, line: u16) -> bool {
+        let mode = self.nmitimen >> 4 & 3;
+        mode != 0 && (mode & 2 == 0 || line == self.v_time)
+    }
+
     pub fn raise_irq(&mut self) {
         self.irq_flag = true;
         self.irq_done_on_line = true;
@@ -161,6 +167,7 @@ impl Console {
             ),
             0x421C..=0x421F => 0,
             0x4300..=0x437F => {
+                self.idle.dirty = true; // HDMA moves them
                 self.bus.dma[usize::from(register >> 4 & 7)].read(register as u8 & 0xF)
             }
             _ => 0x42,
@@ -177,6 +184,7 @@ impl Console {
             i32::MAX
         };
         self.idle.limit = Some(self.idle.limit.map_or(change, |at| at.min(change)));
+        self.idle.polled = true;
         let hblank = !(HBLANK_END..HBLANK_START).contains(&self.clock);
         let vblank_line = self.bus.ppu.visible_lines() + 1;
         let reading_pads = self.bus.io.nmitimen & 1 != 0

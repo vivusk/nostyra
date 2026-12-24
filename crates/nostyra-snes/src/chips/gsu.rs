@@ -3,6 +3,7 @@
 //! It is brought up to date at scanline events and when the main CPU touches its
 //! registers or, while it runs, its RAM.
 
+use crate::chips::gsu_blocks::Blocks;
 use crate::chips::gsu_plot::PixelCache;
 use crate::memory_map::{MemoryMap, MEMORY_SIZE, PAGE, ROM_AT, SRAM_AT};
 use crate::state_codec::{state_fields, StateCodec, StateItem};
@@ -15,6 +16,8 @@ const ROM_BUSY: u16 = 0x0040;
 /// An instruction that does nothing: what the pipeline holds before a start.
 const NOP: u8 = 0x01;
 const VERSION: u8 = 4;
+/// Low byte of the status register.
+pub const STATUS: u16 = 0x3030;
 /// SCMR: the GSU owns the ROM and the RAM.
 pub(super) const OWNS_ROM: u8 = 0x10;
 pub(super) const OWNS_RAM: u8 = 0x08;
@@ -57,6 +60,9 @@ pub struct Gsu {
     pub(super) cache: [u8; 512],
     /// One bit per 16-byte line.
     pub(super) cache_valid: u32,
+    /// The main CPU wrote into the cache since it was last emptied.
+    pub(super) cache_uploaded: bool,
+    pub(super) blocks: Blocks,
     pub(super) pixels: [PixelCache; 2],
     /// Time in master clocks, and when the ROM and RAM buffers are free again.
     pub(super) clock: i32,
@@ -74,7 +80,8 @@ pub struct Gsu {
 
 state_fields!(Gsu: r, next_pc, pipeline, running, irq, carry, overflow, zero, sign, alt, with, source,
     target, program_bank, rom_bank, ram_bank, cache_base, screen_base, screen_mode, config,
-    fast_clock, color, plot_options, ram_address, rom_buffer, latch, cache, cache_valid, pixels,
+    fast_clock, color, plot_options, ram_address, rom_buffer, latch, cache, cache_valid, cache_uploaded,
+    pixels,
     clock, rom_ready, ram_ready);
 
 impl Gsu {
@@ -108,6 +115,8 @@ impl Gsu {
             latch: 0,
             cache: [0; 512],
             cache_valid: 0,
+            cache_uploaded: false,
+            blocks: Blocks::default(),
             pixels: Default::default(),
             clock: 0,
             rom_ready: 0,
@@ -136,13 +145,37 @@ impl Gsu {
             self.clock = 0;
             return;
         }
-        self.run(&mut map.data, clocks);
+        self.run::<false>(&mut map.data, clocks);
         if !self.running {
             self.map_ram(map);
         }
+        self.rebase(clocks);
+    }
+
+    /// Runs ahead of the main CPU for up to `clocks`, but never through a STOP. Returns when
+    /// that one is due. `rebase` has to follow for the clocks that really passed.
+    pub fn run_to_stop(&mut self, map: &mut MemoryMap, clocks: i32) -> Option<i32> {
+        self.run::<true>(&mut map.data, clocks);
+        (self.clock < clocks).then_some(self.clock)
+    }
+
+    /// Moves the origin of time.
+    pub fn rebase(&mut self, clocks: i32) {
         self.clock -= clocks;
         self.rom_ready -= clocks;
         self.ram_ready -= clocks;
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.running
+    }
+
+    pub fn may_interrupt(&self) -> bool {
+        self.running && self.config & 0x80 == 0
+    }
+
+    pub fn rom_busy(&self) -> bool {
+        self.clock < self.rom_ready
     }
 
     /// While the GSU runs, RAM accesses of the main CPU go through the register path so
@@ -200,11 +233,7 @@ impl Gsu {
             | (self.sign >> 15) << 3
             | u16::from(self.overflow) << 4
             | if self.running { GO } else { 0 }
-            | if self.clock < self.rom_ready {
-                ROM_BUSY
-            } else {
-                0
-            }
+            | if self.rom_busy() { ROM_BUSY } else { 0 }
             | u16::from(self.alt) << 8
             | u16::from(self.with) << 12
             | if self.irq { IRQ } else { 0 }
@@ -216,7 +245,7 @@ impl Gsu {
         match register {
             0x3100..=0x32FF => self.cache[self.cache_index(register)],
             0x3000..=0x301F => half(self.r[usize::from(register >> 1 & 15)]),
-            0x3030 => half(self.status()),
+            STATUS => half(self.status()),
             0x3031 => {
                 let status = half(self.status());
                 self.irq = false;
@@ -259,7 +288,7 @@ impl Gsu {
                 let running = u16::from(value) & GO != 0;
                 if self.running && !running {
                     self.cache_base = 0;
-                    self.cache_valid = 0;
+                    self.empty_cache();
                 }
                 self.running = running;
                 self.map_ram(map);
@@ -271,7 +300,7 @@ impl Gsu {
             }
             0x3034 => {
                 self.program_bank = value & 0x7F;
-                self.cache_valid = 0;
+                self.empty_cache();
             }
             0x3037 => {
                 self.config = value;
@@ -286,6 +315,7 @@ impl Gsu {
             0x3100..=0x32FF => {
                 let at = self.cache_index(register);
                 self.cache[at] = value;
+                self.cache_uploaded = true;
                 if at & 15 == 15 {
                     self.cache_valid |= 1 << ((register - 0x3100) >> 4);
                 }

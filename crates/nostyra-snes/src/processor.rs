@@ -5,7 +5,7 @@
 //! compiled for each.
 
 use crate::cpu_registers::CpuRegisters;
-use crate::idle_loop::IdleLoop;
+use crate::idle_loop::{IdleLoop, LoopSteps};
 use crate::memory_map::{MemoryMap, SLOW_PAGE};
 
 /// What surrounds a processor: everything its memory map does not serve directly.
@@ -27,6 +27,13 @@ pub trait Bus: Sized {
 
     /// Fetches an interrupt vector.
     fn read_vector(processor: &mut Processor<Self>, vector: u16) -> u16;
+
+    /// The loop at `pc` waits for something only an interrupt or an event can change: may
+    /// let events pass, as long as whole iterations go by.
+    fn wait_across_events(_processor: &mut Processor<Self>, _steps: &LoopSteps) {}
+
+    /// The loop that ends at `pc` read a register marked as `polled`: may skip iterations.
+    fn skip_polling(_processor: &mut Processor<Self>) {}
 }
 
 pub struct Processor<B> {

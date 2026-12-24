@@ -316,7 +316,12 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 
 ### 3.9 Own SNES core (`crates/nostyra-snes`)
 - Loaded like any other core (`nostyra-runner --core`); not in the core registry yet. `Console` is safe Rust, `libretro_api` is the only unsafe module.
-- Event driven: the CPU runs to the next scanline event (IRQ, DRAM refresh, HBlank, line end). Sound, picture and cartridge chips catch up at events or when the CPU touches them. Loops that only wait are skipped (`idle_loop.rs`, `Apu::skip_idle_loop`).
+- Event driven: the CPU runs to the next scanline event (IRQ, DRAM refresh, HBlank, line end). Sound, picture and cartridge chips catch up at events or when the CPU touches them. Loops that only wait are skipped (`idle_loop.rs`, `Apu::skip_idle_loop`), also across scanline events that cannot disturb them and while the SuperFX works (`waiting.rs`).
+- Shortcuts for speed; each has to give the same result, clock for clock, as the plain way it replaces:
+  - SuperFX code from the ROM is decoded once into short blocks (`gsu_decoder.rs`, `gsu_blocks.rs`) that `gsu_steps.rs` runs. Everything unusual goes to the interpreter (`gsu_opcodes.rs`); `gsu_tests.rs` runs random programs through both.
+  - The S-DD1 keeps its latest decompressed transfers (at most 1 MiB).
+  - DMA copies tiles to VRAM in blocks.
+  - The DSP leaves out the output mix while the frontend has sound switched off (skipped frames); echo memory and registers still change as usual.
 - Timing that games depend on; each has a regression test:
   - The SPC700 runs an instruction only once its port access is due. Star Ocean's music upload has a cycle or two to spare.
   - Key-on and key-off are looked at on every second sample, and a key-on wins (Super Robot Wars 4 writes the key-on before it takes back the key-off).

@@ -1,6 +1,7 @@
 //! The main CPU's view of the console: registers, cartridge chips, open bus.
 
 use crate::console::{Console, SnesBus};
+use crate::idle_loop::LoopSteps;
 use crate::memory_map::SLOW_PAGE;
 use crate::processor::{Bus, Processor};
 
@@ -40,6 +41,14 @@ impl Bus for SnesBus {
     fn read_vector(processor: &mut Processor<Self>, vector: u16) -> u16 {
         let plain = processor.read16_bank0(vector);
         processor.chip_vector(vector).unwrap_or(plain)
+    }
+
+    fn wait_across_events(processor: &mut Processor<Self>, steps: &LoopSteps) {
+        processor.pass_events(steps);
+    }
+
+    fn skip_polling(processor: &mut Processor<Self>) {
+        processor.skip_polling();
     }
 }
 
