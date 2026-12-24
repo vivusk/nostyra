@@ -208,3 +208,24 @@ fn cartridges_with_more_ram_than_any_board_are_refused() {
         assert!(new(sizes).is_none(), "{sizes:x}");
     }
 }
+
+/// With its CHR ROM off, the bus still holds the low half of the address: games with this
+/// board check that they do not get their data.
+#[test]
+fn nothing_answers_in_place_of_a_protected_chr_rom() {
+    let mut file = rom(185, 5, true);
+    // The ROM lets every value through at 0x8000.
+    file[16] = 0xFF;
+    let mut console = Program::default()
+        .write(0x8000, 2)
+        .write(0x2006, 0x1F)
+        .write(0x2006, 0xF3)
+        .write(0x2007, 0x99)
+        .write(0x2006, 0x1F)
+        .write(0x2006, 0xF3)
+        .read(0x2007, 0x20)
+        .read(0x2007, 0x20)
+        .read(0x2007, 0x21)
+        .run(&file);
+    assert_eq!(console.work_ram()[0x20..0x22], [0xF3, 0xF4]);
+}

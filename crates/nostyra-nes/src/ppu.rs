@@ -52,6 +52,8 @@ pub struct Ppu {
     pub(crate) memory: Box<[u8]>,
     /// Where writable CHR starts; nametables and the MMC5's memory are writable, too.
     pub(crate) chr_ram_start: usize,
+    /// Where it ends and the last page starts: what is read if nothing answers.
+    pub(crate) chr_ram_end: usize,
     /// Offsets in `memory` of the pattern banks and nametables.
     pub(crate) chr: [u32; 8],
     pub(crate) sprite_chr: [u32; 8],
@@ -117,9 +119,15 @@ pub struct Ppu {
 
 impl Ppu {
     pub fn new(chr: &[u8], chr_ram: usize, region: Region) -> Self {
-        let chr_ram_start = FIRST_CHR_PAGE as usize * PAGE + chr.len();
-        let mut memory = vec![0; chr_ram_start + chr_ram].into_boxed_slice();
-        memory[FIRST_CHR_PAGE as usize * PAGE..chr_ram_start].copy_from_slice(chr);
+        let chr_start = FIRST_CHR_PAGE as usize * PAGE;
+        let chr_ram_start = chr_start + chr.len().next_multiple_of(PAGE);
+        let chr_ram_end = chr_ram_start + chr_ram.next_multiple_of(PAGE);
+        let mut memory = vec![0; chr_ram_end + PAGE].into_boxed_slice();
+        memory[chr_start..][..chr.len()].copy_from_slice(chr);
+        // The low half of the address shares its lines with the data and stays on them.
+        for (address, byte) in memory[chr_ram_end..].iter_mut().enumerate() {
+            *byte = address as u8;
+        }
         // Dendy consoles begin their vertical blank late, so that games have as much time
         // from there to the picture as on NTSC.
         let (lines, vblank_line) = match region {
@@ -131,6 +139,7 @@ impl Ppu {
             cache: LineCache::new(memory.len() / PAGE),
             memory,
             chr_ram_start,
+            chr_ram_end,
             chr: [0; 8],
             sprite_chr: [0; 8],
             nametables: [0; 4],
@@ -215,7 +224,7 @@ impl Ppu {
 
     pub fn install(&mut self, banks: &Banks) {
         self.before_change();
-        // Only registers from a damaged state select anything beyond the memory.
+        // The last page stands for everything that is not there.
         let last = (self.memory.len() / PAGE) as u32 - 1;
         let offset = |page: u32| page.min(last) * PAGE as u32;
         self.chr = banks.chr.map(offset);
@@ -351,7 +360,8 @@ impl Ppu {
 
     pub(crate) fn write_memory(&mut self, address: u16, value: u8) {
         let offset = self.offset(address);
-        let writable = offset < FIRST_CHR_PAGE as usize * PAGE || offset >= self.chr_ram_start;
+        let writable = offset < FIRST_CHR_PAGE as usize * PAGE
+            || (self.chr_ram_start..self.chr_ram_end).contains(&offset);
         if !writable {
             return;
         }
@@ -390,7 +400,7 @@ impl Ppu {
     }
 
     pub(crate) fn chr_ram(&mut self) -> &mut [u8] {
-        &mut self.memory[self.chr_ram_start..]
+        &mut self.memory[self.chr_ram_start..self.chr_ram_end]
     }
 }
 
