@@ -19,7 +19,7 @@ const CONTROL: u32 = 0x1AA;
 /// Everything on, with reverb for the disc.
 const LOUD: u16 = 0xC085;
 /// The largest of the usual settings for the reverb, from the documentation.
-const HALL: [u16; 32] = [
+pub(crate) const HALL: [u16; 32] = [
     0x01A5, 0x0139, 0x6000, 0x5000, 0x4C00, 0xB800, 0xBC00, 0xC000, 0x6000, 0x5C00, 0x15BA, 0x11BB,
     0x14C2, 0x10BD, 0x11BC, 0x0DC1, 0x11C0, 0x0DC3, 0x0DC0, 0x09C1, 0x0BC4, 0x07C1, 0x0A00, 0x06CD,
     0x09C2, 0x05C1, 0x05C0, 0x041A, 0x0274, 0x013A, 0x8000, 0x8000,
@@ -133,6 +133,54 @@ fn levels_change_as_fast_as_documented() {
     assert!((0x7E00..0x7F00).contains(&last), "{last:x}");
     // Down by half with every sample, to the first value that is low enough to stay.
     assert_eq!(level_after(0x0003, 0x1FC0, 3000), 0x1FFF);
+}
+
+/// A sound that is over is silent at once, even if it was still getting louder. It does not
+/// matter how many samples are worked out together.
+#[test]
+fn a_voice_that_ended_while_rising_stays_silent() {
+    for (low, high) in [(0x1C0F, 0x1FC0), (0x000F, 0x0C00), (0x000F, 0x1FC0)] {
+        let sounds = [1, 32].map(|step| {
+            let mut console = bare_console();
+            flat_block(&mut console, 0x1000, 4, 0, 7);
+            flat_block(&mut console, 0x1010, 1, 0, 7);
+            prepare(&mut console, 0, 0x1000);
+            write(&mut console, 8, low);
+            write(&mut console, 0xA, high);
+            write(&mut console, KEY_ON, 1);
+            let mut sound = Vec::new();
+            for _ in 0..192 / step {
+                sound.extend(listen(&mut console, step));
+            }
+            assert_eq!(read(&mut console, ENDED) & 1, 1);
+            assert_eq!(read(&mut console, 0xC), 0, "{low:x}, {high:x}, {step}");
+            left(&sound)
+        });
+        assert!(sounds[0][10..56].iter().all(|&s| s != 0));
+        assert!(sounds[0][60..].iter().all(|&s| s == 0));
+        assert!(sounds[0] == sounds[1], "{low:x}, {high:x}");
+    }
+}
+
+#[test]
+fn recording_interrupts_only_if_memory_is_set_up_for_it() {
+    for (kind, interrupts) in [(0, 0), (4, 1), (8, 1), (0xC, 1), (2, 0)] {
+        let mut console = bare_console();
+        // Voices read elsewhere.
+        flat_block(&mut console, 0x1000, 7, 0, 0);
+        for n in 0..24 {
+            prepare(&mut console, n, 0x1000);
+        }
+        write(&mut console, KEY_ON, 0xFFFF);
+        write(&mut console, KEY_ON + 2, 0xFF);
+        listen(&mut console, 40);
+        write(&mut console, 0x1AC, kind);
+        write(&mut console, 0x1A4, 0x80 / 8);
+        write(&mut console, CONTROL, 0xC040);
+        listen(&mut console, 0x400);
+        let raised = console.interrupts.status >> line::SPU & 1;
+        assert_eq!(raised, interrupts, "{kind}");
+    }
 }
 
 #[test]
@@ -307,8 +355,8 @@ fn compressed_sound_keeps_its_time() {
         // The filter lets nine tenths through.
         let near = |&s: &i32| (12_500..13_500).contains(&s);
         assert!(sound[40..].iter().all(near), "{coding}");
-        assert_eq!(console.read_io(0x1F80_1800, 1, console.clock) & 4, 0);
         let sound = left(&listen(&mut console, 200));
+        assert_eq!(console.read_io(0x1F80_1800, 1, console.clock) & 4, 0);
         assert!(near(&sound[2]) && sound[60..].iter().all(|&s| s == 0));
     }
     // Left goes to the right, and only there; then nothing goes anywhere.
@@ -324,6 +372,30 @@ fn compressed_sound_keeps_its_time() {
         console.spu.cd.push_compressed(1, &sector);
         let sound = listen(&mut console, 2352 + 200);
         assert_eq!([sound[2000] != 0, sound[2001] != 0], wanted);
+    }
+}
+
+/// Programs wait for the end of a stream by looking at this flag.
+#[test]
+fn the_decoder_is_busy_until_the_last_sample() {
+    for (coding, length) in [(1, 2352), (0, 4704), (4, 9408), (5, 4704)] {
+        let mut console = bare_console();
+        listen(&mut console, 1);
+        let is_busy = |console: &mut Console| {
+            let now = console.clock;
+            console.read_io(0x1F80_1800, 1, now) & 4 != 0
+        };
+        // Each sector comes when the one before is over.
+        for sector in 0..3 {
+            console.spu.cd.push_compressed(coding, &[0x11; 0x900]);
+            for sample in 0..length {
+                assert!(is_busy(&mut console), "{coding}: {sector}, {sample}");
+                listen(&mut console, 1);
+            }
+        }
+        assert!(is_busy(&mut console), "{coding}: the last sample");
+        listen(&mut console, 1);
+        assert!(!is_busy(&mut console), "{coding}: over");
     }
 }
 

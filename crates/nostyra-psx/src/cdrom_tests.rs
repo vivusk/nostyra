@@ -255,6 +255,33 @@ fn an_empty_drive_says_so() {
 }
 
 #[test]
+fn a_reset_empties_the_decoder() {
+    let mut bench = Bench::new();
+    let is_decoding = |bench: &mut Bench| bench.read(0) & 4 != 0;
+    bench.console.spu.cd.push_compressed(1, &[0x11; 0x900]);
+    // Only sound from the program would end here.
+    bench.write(1, 3, 0x20);
+    assert!(is_decoding(&mut bench));
+    // An answer that nobody takes, a parameter, and a command that is not sent on yet.
+    bench.write(0, 1, 1);
+    while bench.console.cdrom.next() != u64::MAX {
+        bench.console.run_one_block();
+    }
+    bench.write(0, 2, 5);
+    bench.write(0, 1, 1);
+    let state = bench.read(0);
+    assert_eq!(state & 0xBC, 0xB4, "{state:x}");
+    bench.write(1, 3, 0x80);
+    let state = bench.read(0);
+    assert_eq!(state & 0xFC, 0x18, "{state:x}");
+    let now = bench.console.clock;
+    bench.console.write_io(DRIVE, 1, 1, now);
+    assert_eq!(bench.read(3) & 7, 0);
+    bench.console.write_io(DRIVE, 0, 1, now);
+    assert_eq!(bench.command(1, &[]).0, kind::ACKNOWLEDGE);
+}
+
+#[test]
 fn a_session_that_is_not_there_stays_away() {
     let mut bench = Bench::new();
     assert_eq!(bench.long_command(0x12, &[1]), (kind::COMPLETE, vec![2]));

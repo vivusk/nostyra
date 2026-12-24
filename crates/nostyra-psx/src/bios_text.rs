@@ -14,6 +14,8 @@ fn is_blank(byte: u8) -> bool {
 
 /// The longest that `printf` takes, in processor cycles.
 const LONGEST_PRINT: u64 = 1 << 22;
+/// The most characters that a width asks for.
+const WIDEST: i32 = 1000;
 /// What it takes to look at a character.
 const LOOK_TIME: u64 = 4;
 
@@ -429,12 +431,13 @@ impl Console {
                 match code {
                     b'-' => left = true,
                     b'0' if width == 0 => zeros = true,
-                    b'0'..=b'9' => width = (width * 10 + i32::from(code - b'0')).min(1000),
+                    b'0'..=b'9' => width = width * 10 + i32::from(code - b'0'),
                     b'*' => width = next(self) as i32,
                     b'+' | b' ' => sign = Some(code),
                     b'#' => alternate = true,
                     _ => break,
                 }
+                width = width.clamp(-WIDEST, WIDEST);
                 if i > 100 {
                     break;
                 }
@@ -442,7 +445,7 @@ impl Console {
             }
             if width < 0 {
                 left = true;
-                width = width.saturating_neg();
+                width = -width;
             }
             let mut most = None;
             if self.peek8(at) == b'.' {
@@ -521,7 +524,7 @@ impl Console {
                 }
                 _ => vec![code],
             };
-            let padding = (width.min(1000) as usize).saturating_sub(prefix.len() + body.len());
+            let padding = (width as usize).saturating_sub(prefix.len() + body.len());
             let padding = vec![b' '; padding];
             let parts = if left {
                 [prefix, body, padding]

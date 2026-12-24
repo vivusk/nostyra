@@ -454,3 +454,21 @@ fn numbers_are_printed_as_the_program_wants() {
     call(&mut console, 0xA0, 0x3F, &args);
     assert_eq!(console.printed_text(), " 5.3 |42   |00042|  007|0xff|end");
 }
+
+#[test]
+fn widths_have_a_limit_wherever_they_come_from() {
+    for (format, width, blanks_first) in [
+        ("%*1d\0", 0x7FFF_FFFF, true),
+        ("%*999999999999d\0", 0x8000_0000, false),
+        ("%*d\0", 0x8000_0000, false),
+        ("%*d\0", 0x7FFF_FFFF, true),
+    ] {
+        let mut console = started();
+        console.keep_printed_text();
+        console.poke_bytes(TEXT, format.as_bytes());
+        call(&mut console, 0xA0, 0x3F, &[TEXT, width, 7]);
+        let text = console.printed_text();
+        assert_eq!(text.len(), 1000, "{format}, {width:x}");
+        assert_eq!(text.starts_with(' '), blanks_first, "{format}, {width:x}");
+    }
+}

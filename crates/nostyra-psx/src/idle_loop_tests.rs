@@ -213,3 +213,88 @@ fn random_programs_do_the_same_with_every_round() {
         }
     });
 }
+
+/// Counts in memory, and loads the counter in the slot of the jump back: the load is still on
+/// its way when the next round starts. The first way to the start is another jump back,
+/// without a load.
+fn counting_loop(random: &mut Random) -> Vec<u32> {
+    const HEAD: i32 = 2;
+    let counter = 8 + random.below(5);
+    let at = 4 * random.below(5);
+    let step = [1, -1, 3, -1][random.below(4) as usize];
+    let start = (step as u32)
+        .wrapping_neg()
+        .wrapping_mul(1 + random.below(30_000));
+    let mut parts = vec![
+        vec![addiu(counter, counter, step)],
+        vec![sw(counter, 16, at)],
+    ];
+    for _ in 0..random.below(4) {
+        let other = 8 + random.below(5);
+        let place = 4 * random.below(5);
+        let part = [
+            vec![NOP],
+            vec![lw(other, 16, place)],
+            vec![sw(other, 16, place)],
+            vec![addiu(other, counter, 5)],
+            vec![addiu(other, other, -1)],
+            // A load in the slot of a jump within the round.
+            vec![beq(0, 0, 3), lw(counter, 16, at), NOP, NOP],
+        ][random.below(6) as usize]
+            .clone();
+        parts.insert(random.below(parts.len() as u32 + 1) as usize, part);
+    }
+    let mut program = vec![0, NOP];
+    program.push([NOP, addiu(23, 23, 1)][random.below(2) as usize]);
+    program.extend(parts.concat());
+    let back = HEAD - (program.len() as i32 + 1);
+    program.push(
+        [
+            beq(0, 0, back),
+            bne(counter, 0, back),
+            bne(counter, 0, back),
+            beq(0, counter, back) & 0xFC00_FFFF | 1 << 26 | counter << 21, // bltz
+            beq(0, counter, back) & 0xFC00_FFFF | 1 << 26 | counter << 21 | 1 << 16, // bgez
+        ][random.below(5) as usize],
+    );
+    program.push(lw(counter, 16, at));
+    // How often the loop ended, a new start, and the jump back to it.
+    let enter = program.len() as u32;
+    program.extend([
+        addiu(21, 21, 1),
+        0x3C00_0000 | counter << 16 | start >> 16,
+        0x3400_0000 | counter << 21 | counter << 16 | start & 0xFFFF,
+        sw(counter, 16, at),
+        0x0800_4000 + HEAD as u32,
+        NOP,
+    ]);
+    program[0] = 0x0800_4000 + enter;
+    program
+}
+
+#[test]
+fn counters_on_their_way_are_not_left_behind() {
+    // As simple as it gets.
+    let program = [
+        0x0800_4007, // j enter
+        NOP,
+        NOP,
+        addiu(8, 8, -1),
+        sw(8, 16, 4),
+        bne(8, 0, -4),
+        lw(8, 16, 4),
+        addiu(21, 21, 1),
+        addiu(8, 0, 0x7000),
+        sw(8, 16, 4),
+        0x0800_4002, // j
+        NOP,
+    ];
+    compare("counter in the slot", &program, 4);
+    for_each_seed(|seed| {
+        let mut random = Random(seed * 101 + 9);
+        for _ in 0..100 {
+            let program = counting_loop(&mut random);
+            compare(&format!("seed {seed}, {program:X?}"), &program, 2);
+        }
+    });
+}

@@ -145,6 +145,11 @@ impl Spu {
         self.control() & NEEDED == NEEDED && !self.has_interrupt
     }
 
+    /// Whether memory is set up in a way that lets the recording raise interrupts.
+    fn is_recorded(&self) -> bool {
+        self.registers[register::MEMORY_KIND] & 0xC != 0
+    }
+
     /// When somebody has to look for an interrupt.
     pub fn next(&self) -> u64 {
         if self.watches() {
@@ -178,6 +183,7 @@ impl Spu {
     fn run_batch(&mut self, count: usize) -> [[i16; 2]; BATCH] {
         let first = (self.next_sample / SAMPLE_TIME) as u32;
         let control = self.control();
+        let is_recorded = self.is_recorded();
         let [bent, noisy, echoing] =
             [register::BENT, register::NOISE, register::REVERB].map(|r| self.both(r));
         let mut ram = SoundRam {
@@ -218,7 +224,7 @@ impl Spu {
             }
             if n == 1 || n == 3 {
                 let part = if n == 1 { 2 } else { 3 };
-                record(&mut ram, part, first, &played[..count]);
+                record(&mut ram, part, first, &played[..count], is_recorded);
             }
             for (side, volume) in voice.volume.iter_mut().enumerate() {
                 if was_off {
@@ -247,7 +253,7 @@ impl Spu {
             [*left, *right] = self.cd.next();
         }
         for (side, song) in [left, right].iter().enumerate() {
-            record(&mut ram, side as u32, first, &song[..count]);
+            record(&mut ram, side as u32, first, &song[..count], is_recorded);
             let volume = i32::from(self.registers[register::CD_VOLUME + side] as i16);
             for i in 0..count {
                 let sample = scale(song[i].into(), volume);
@@ -304,7 +310,6 @@ impl Spu {
     fn status(&self, now: u64) -> u16 {
         let control = self.control();
         let mode = self.mode();
-        let is_recorded = self.registers[register::MEMORY_KIND] & 0xC != 0;
         let place = (self.next_sample / SAMPLE_TIME) as u32 % RECORD;
         control & 0x3F
             | u16::from(self.has_interrupt) << 6
@@ -312,7 +317,7 @@ impl Spu {
             | u16::from(mode == transfer::DMA_WRITE) << 8
             | u16::from(mode == transfer::DMA_READ) << 9
             | u16::from(now < self.busy_until) << 10
-            | u16::from(is_recorded && place >= RECORD / 2) << 11
+            | u16::from(self.is_recorded() && place >= RECORD / 2) << 11
     }
 
     /// Everything before `now` has been played.
@@ -451,9 +456,13 @@ fn half(which: usize, value: u16) -> u32 {
 }
 
 /// Notes down what is played, in one of the four parts of memory for that.
-fn record(ram: &mut SoundRam<'_>, part: u32, first: u32, samples: &[i16]) {
+fn record(ram: &mut SoundRam<'_>, part: u32, first: u32, samples: &[i16], interrupts: bool) {
     for (i, &sample) in samples.iter().enumerate() {
-        ram.write(part * RECORD + (first + i as u32) % RECORD, sample as u16);
+        let at = part * RECORD + (first + i as u32) % RECORD;
+        if interrupts {
+            ram.touch(at, 1);
+        }
+        ram.data[at as usize % SOUND_RAM] = sample as u16;
     }
 }
 

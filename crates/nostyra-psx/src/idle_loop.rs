@@ -261,6 +261,12 @@ impl Console {
     #[inline(never)]
     fn pass_head(&mut self) {
         let waiting = &mut self.waiting;
+        if self.cpu.pending.register != 0 {
+            // A load in the slot of the jump: its value belongs to this round, and would
+            // arrive after the rounds that are skipped.
+            waiting.forget();
+            return;
+        }
         waiting.seen += 1;
         waiting.patience = PATIENCE;
         if waiting.seen < 2 {

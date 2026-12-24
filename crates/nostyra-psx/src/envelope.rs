@@ -56,7 +56,10 @@ impl Rate {
     pub fn sweep(register: u16) -> Self {
         let (is_exponential, falls) = (register & 0x4000 != 0, register & 0x2000 != 0);
         Self {
-            // It makes no difference to a level that falls in proportion to itself.
+            // A level that falls in proportion to itself falls towards 0 from both sides, so the
+            // bit changes nothing. The end of the fall is 0 from above all the same: a level
+            // below 0 gets there with the first step. That is how the documentation has it;
+            // nobody has checked it on a console.
             is_negative: register & 0x1000 != 0 && !(is_exponential && falls),
             ..Self::new(register, is_exponential, falls)
         }

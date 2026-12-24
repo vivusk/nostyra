@@ -1,6 +1,6 @@
 //! Save states: every part's fields. The file around them is `nostyra_core_kit`'s.
 
-use nostyra_core_kit::{SavedState, StateCodec};
+use nostyra_core_kit::{SavedState, StateCodec, StateItem};
 
 use crate::console::Console;
 use crate::cpu::NOWHERE;
@@ -63,17 +63,17 @@ impl SavedState for Console {
                 self.use_bios(bios);
             }
         }
-        codec.bytes(&mut self.memory.ram[..]);
-        codec.bytes(&mut self.memory.scratchpad);
-        halfwords(codec, &mut self.gpu.vram[..]);
-        halfwords(codec, &mut self.spu.ram[..]);
-        halfwords(codec, self.spu.cd.waiting());
+        codec.field("ram", &mut Bytes(&mut self.memory.ram[..]));
+        codec.field("scratchpad", &mut Bytes(&mut self.memory.scratchpad));
+        codec.field("vram", &mut Halfwords(&mut self.gpu.vram[..]));
+        codec.field("sound ram", &mut Halfwords(&mut self.spu.ram[..]));
+        codec.field("songs", &mut Halfwords(self.spu.cd.waiting()));
         // The others are not real.
-        for register in &mut self.cpu.r[..32] {
-            codec.item(register);
+        if let Some(registers) = self.cpu.r.first_chunk_mut::<32>() {
+            codec.field("registers", registers);
         }
-        for port in &mut self.ports {
-            codec.bytes(&mut port.card.data[..]);
+        for (name, port) in ["card 1", "card 2"].into_iter().zip(&mut self.ports) {
+            codec.field(name, &mut Bytes(&mut port.card.data[..]));
         }
         fields!(codec, self, cpu, clock);
         fields!(codec, self.code, tags, cache_control);
@@ -87,16 +87,30 @@ impl SavedState for Console {
     }
 }
 
-/// Passes large blocks through quickly. Their length is a multiple of 256.
-fn halfwords(codec: &mut StateCodec<'_>, values: &mut [u16]) {
-    for values in values.as_chunks_mut::<256>().0 {
-        let mut bytes = [0; 512];
-        for (pair, value) in bytes.as_chunks_mut().0.iter_mut().zip(&*values) {
-            *pair = value.to_le_bytes();
-        }
-        codec.bytes(&mut bytes);
-        for (pair, value) in bytes.as_chunks().0.iter().zip(values) {
-            *value = u16::from_le_bytes(*pair);
+/// A large block. It goes through [`StateCodec::field`] like everything else: without a name,
+/// nobody would notice if two of them changed places.
+struct Bytes<'a>(&'a mut [u8]);
+
+impl StateItem for Bytes<'_> {
+    fn sync(&mut self, codec: &mut StateCodec<'_>) {
+        codec.bytes(self.0);
+    }
+}
+
+/// The same for halfwords. Their number is a multiple of 256.
+struct Halfwords<'a>(&'a mut [u16]);
+
+impl StateItem for Halfwords<'_> {
+    fn sync(&mut self, codec: &mut StateCodec<'_>) {
+        for values in self.0.as_chunks_mut::<256>().0 {
+            let mut bytes = [0; 512];
+            for (pair, value) in bytes.as_chunks_mut().0.iter_mut().zip(&*values) {
+                *pair = value.to_le_bytes();
+            }
+            codec.bytes(&mut bytes);
+            for (pair, value) in bytes.as_chunks().0.iter().zip(values) {
+                *value = u16::from_le_bytes(*pair);
+            }
         }
     }
 }

@@ -397,6 +397,9 @@ impl Console {
                     self.interrupts.request(line::CDROM);
                 }
             }
+            // Bit 5 ends sound that the program itself sent to the decoder: nobody does. Sound
+            // from the disc goes on; only the drive's own processor can end it.
+            (3, 1) if value & 0x80 != 0 => self.reset_decoder(now),
             (3, 1) => {
                 if value & 0x40 != 0 {
                     drive.parameter_count = 0;
@@ -421,6 +424,24 @@ impl Console {
             }
             // Sound that programs send to the decoder: nobody does.
             _ => {}
+        }
+    }
+
+    /// Everything on its way through the decoder chip is lost. What the drive is doing goes on,
+    /// and so do the volumes and the interrupt mask: nobody has documented their fate.
+    fn reset_decoder(&mut self, now: u64) {
+        self.run_spu(now);
+        self.spu.cd.stop_compressed();
+        let drive = &mut self.cdrom;
+        drive.parameter_count = 0;
+        drive.command_due = NEVER;
+        drive.result = Answer::default();
+        drive.result_at = 0;
+        drive.wants_data = false;
+        drive.drop_data();
+        if drive.raised != 0 {
+            drive.raised = 0;
+            drive.ready_at = now + PAUSE_TIME;
         }
     }
 

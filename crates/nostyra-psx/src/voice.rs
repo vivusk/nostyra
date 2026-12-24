@@ -226,6 +226,7 @@ impl Voice {
             if self.position >= (BLOCK as u32) << POINT {
                 is_over |= self.cross_blocks(ram);
                 if self.phase == phase::OFF {
+                    rate = self.rate();
                     pace = self.envelope.pace(rate);
                 }
             }

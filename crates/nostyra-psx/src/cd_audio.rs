@@ -30,6 +30,8 @@ pub struct CdAudio {
     at: u8,
     /// Which of the seven samples that come from six is next.
     phase: u8,
+    /// The sample that is heard comes from a sector, and not from the silence behind it.
+    is_playing: bool,
     /// Everything recent is silent.
     is_quiet: bool,
     /// The last two samples of each side, for the compression.
@@ -40,7 +42,7 @@ pub struct CdAudio {
     pub mutes_compressed: bool,
 }
 state_fields!(CdAudio:
-    first, count, pace, recent, at, phase, is_quiet, before, volume, mutes_compressed,
+    first, count, pace, recent, at, phase, is_playing, is_quiet, before, volume, mutes_compressed,
 );
 
 impl CdAudio {
@@ -53,6 +55,7 @@ impl CdAudio {
             recent: [[0; RECENT]; 2],
             at: 0,
             phase: 0,
+            is_playing: false,
             is_quiet: true,
             before: [[0; 2]; 2],
             volume: [0x80, 0, 0x80, 0],
@@ -74,7 +77,7 @@ impl CdAudio {
 
     /// Whether compressed sound is playing.
     pub fn is_decoding(&self) -> bool {
-        self.pace != pace::SONG && self.count > 0
+        self.pace != pace::SONG && (self.count > 0 || self.is_playing)
     }
 
     #[cfg(test)]
@@ -85,8 +88,20 @@ impl CdAudio {
     fn change_pace(&mut self, pace: u8) {
         if pace != self.pace {
             self.pace = pace;
-            self.count = 0;
-            self.phase = 0;
+            self.empty();
+        }
+    }
+
+    fn empty(&mut self) {
+        self.count = 0;
+        self.phase = 0;
+        self.is_playing = false;
+    }
+
+    /// Stops compressed sound. Songs do not come through the decoder.
+    pub fn stop_compressed(&mut self) {
+        if self.pace != pace::SONG {
+            self.empty();
         }
     }
 
@@ -166,6 +181,9 @@ impl CdAudio {
     fn unmixed(&mut self) -> [i16; 2] {
         if self.pace == pace::SONG {
             return self.pull().unwrap_or_default();
+        }
+        if self.phase == 0 {
+            self.is_playing = self.count > 0;
         }
         if self.count == 0 && self.is_quiet {
             self.phase = 0;
