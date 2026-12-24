@@ -169,3 +169,74 @@ fn muting_changes_nothing_a_program_can_see() {
     }
     assert!(sounds[0].samples().is_empty());
 }
+
+fn saved(sound: &mut Sound) -> Vec<u8> {
+    let mut measure = StateCodec::measure(0, 1);
+    sound.sync(&mut measure);
+    let mut state = vec![0; measure.position()];
+    sound.sync(&mut StateCodec::save(&mut state, 0, 1));
+    state
+}
+
+/// What the owner does with a state.
+fn restored(model: Model, state: &[u8], clock: u64) -> Sound {
+    let mut sound = Sound::new(model);
+    sound.sync(&mut StateCodec::load(state, 0, 1));
+    sound.repair_times(clock);
+    sound
+}
+
+/// The slowest settings have the longest timers; repairing must not cut those.
+#[test]
+fn states_come_back_the_same_at_every_pitch() {
+    for value in 0..=0xFF {
+        let mut sound = chip(Model::GameBoy);
+        for first in [0x10, 0x15] {
+            for (register, value) in [(2, 0xF0), (3, value), (4, 0x80 | value & 7)] {
+                sound.write(first + register, value, 100);
+            }
+        }
+        for (register, value) in [(0x1A, 0x80), (0x1C, 0x20), (0x1D, value), (0x1E, 0x80)] {
+            sound.write(register, value, 100);
+        }
+        for (register, value) in [(0x21, 0xF0), (0x22, value), (0x23, 0x80)] {
+            sound.write(register, value, 100);
+        }
+        for clock in [100, 5000] {
+            sound.finish(clock);
+            let state = saved(&mut sound);
+            let mut other = restored(Model::GameBoy, &state, clock);
+            assert!(saved(&mut other) == state, "{value:#x} at {clock}");
+        }
+    }
+}
+
+/// Garbage from a damaged file may sound like anything, but must not overflow or hang.
+#[test]
+fn damaged_states_are_survived() {
+    let length = saved(&mut chip(Model::Color)).len();
+    let mut seed = 7u32;
+    for round in 0..2000u64 {
+        let state: Vec<u8> = (0..length)
+            .map(|_| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                // Every other time mostly the largest values.
+                (seed >> 24) as u8 | if round % 2 == 0 { 0 } else { 0xFC }
+            })
+            .collect();
+        let model = [Model::GameBoy, Model::Color][round as usize / 2 % 2];
+        let mut sound = restored(model, &state, SECOND);
+        sound.set_muted(round % 8 >= 6);
+        let mut clock = SECOND;
+        for step in 0..12u8 {
+            clock += 9000;
+            sound.finish(clock);
+            // Sweep upwards, then start the channels again with what is there.
+            sound.write(0x10, 0x11 + step % 7, clock);
+            for register in [0x14, 0x19, 0x1E, 0x23] {
+                sound.write(register, 0x80 | step, clock);
+            }
+            sound.read(NR52, clock);
+        }
+    }
+}

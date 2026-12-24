@@ -6,6 +6,8 @@ use super::envelope::{Envelope, Length};
 use super::synth::{level, Synth};
 
 const FULL: u16 = 0x7FFF;
+/// The longest period, in clocks: divider 7 with the largest shift.
+const LONGEST: u32 = (16 * 7) << 15;
 /// Steps that can be taken at once in either length.
 const BATCH: u32 = 6;
 
@@ -48,7 +50,13 @@ impl Default for Noise {
 impl Noise {
     /// For states from damaged files.
     pub fn repair_times(&mut self) {
-        self.timer = self.timer.min(1 << 21);
+        self.timer = self.timer.min(LONGEST);
+    }
+
+    /// For states from damaged files.
+    pub fn repair(&mut self) {
+        self.envelope.repair();
+        self.bits &= FULL;
     }
 
     fn period(&self) -> u32 {

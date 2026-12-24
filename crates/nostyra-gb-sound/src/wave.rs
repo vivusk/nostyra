@@ -56,6 +56,11 @@ impl Wave {
     /// For states from damaged files.
     pub fn repair_times(&mut self) {
         self.timer = self.timer.min(1 << 14);
+    }
+
+    /// For states from damaged files.
+    pub fn repair(&mut self) {
+        self.frequency &= 0x7FF;
         self.position &= 31;
     }
 

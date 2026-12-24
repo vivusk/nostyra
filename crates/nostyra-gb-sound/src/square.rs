@@ -51,6 +51,14 @@ impl Square {
     }
 
     /// For states from damaged files.
+    pub fn repair(&mut self) {
+        self.envelope.repair();
+        self.frequency &= 0x7FF;
+        self.shadow &= 0x7FF;
+        self.position &= 7;
+    }
+
+    /// For states from damaged files.
     pub fn repair_times(&mut self) {
         self.timer = self.timer.min(1 << 14);
     }

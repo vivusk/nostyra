@@ -59,6 +59,11 @@ pub struct Envelope {
 state_fields!(Envelope: register, volume, timer, active);
 
 impl Envelope {
+    /// For states from damaged files.
+    pub fn repair(&mut self) {
+        self.volume &= 0xF;
+    }
+
     /// The converter runs unless volume and direction are all zero.
     pub fn converter_on(&self) -> bool {
         self.register & 0xF8 != 0

@@ -286,6 +286,9 @@ impl Sound {
         StateItem::sync(self, codec);
         if codec.is_loading() {
             self.step &= 7;
+            self.squares.iter_mut().for_each(Square::repair);
+            self.wave.repair();
+            self.noise.repair();
             self.synth.resume(self.clock);
             self.show_levels();
         }
