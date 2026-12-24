@@ -107,7 +107,9 @@ impl CpuBus for Bus {
         /// Cycles before the end of the sequence at which the vector is chosen.
         const CHOSEN: i32 = 3;
         self.see_vblank(clock - CHOSEN);
-        self.let_one_run(clock);
+        // The handler's first instruction runs before the next interrupt. Events are still
+        // looked at before it: it may be a BRK again, and so on for ever.
+        self.one_more = self.next_event <= clock;
         if self.nmi_at <= clock - CHOSEN {
             self.nmi_at = NEVER;
             return NMI;

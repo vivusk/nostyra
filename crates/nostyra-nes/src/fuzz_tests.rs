@@ -335,3 +335,15 @@ fn damaged_states_do_no_harm() {
         }
     });
 }
+
+/// A crashed game can end up in a BRK whose handler begins with a BRK.
+#[test]
+fn breaks_without_end_let_the_frames_go_on() {
+    let mut console = console(&rom(0, 0, true));
+    console.work_ram()[0x300] = 0;
+    console.work_ram()[0x337] = 0;
+    for _ in 0..3 {
+        console.run_frame(true);
+    }
+    assert_eq!(console.cpu.pc, 0x337);
+}

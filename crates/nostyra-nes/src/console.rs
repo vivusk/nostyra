@@ -205,6 +205,7 @@ impl Console {
         if let Some(vector) = interrupt {
             bus.idle.dirty = true;
             bus.clock = self.cpu.interrupt(bus, vector, bus.clock);
+            bus.one_more = false;
             bus.pay_for_sound(BREAK);
         }
         bus.watch_instruction(self.cpu.pc);
