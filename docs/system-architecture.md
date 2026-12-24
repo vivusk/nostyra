@@ -329,6 +329,13 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
   - HDMA channels enabled inside the frame go on from their registers (Yoshi's Island).
 - Cartridge chips (`src/chips`) reach the console only through `chips/mod.rs`. Tables are calculated, not dumped; chips whose program cannot be replaced take the user's firmware file.
 - Written from hardware documentation. Snes9x is compared only from the outside (picture, sound, speed, save-state memory); its code is not used.
+- Web (planned; the web edition still plays SNES on EmulatorJS' Snes9x). Tried on 2026-12-24 with a throwaway wrapper in Node 24 (V8, as in Chrome and Edge):
+  - The core builds for `wasm32-unknown-unknown` unchanged (`cargo build --release -p nostyra-snes --target wasm32-unknown-unknown`; two unused-code warnings about `set_host_time`). About 1.1 MB, 190 KB with gzip.
+  - Picture and sound of 12 games equal the native build over 1200 frames, with every frame drawn and with six of seven skipped.
+  - Speed on an M4 Pro with `-C target-feature=+simd128`: 2149 to 5530 fps with every frame drawn, 4026 to 13226 with frame skip. Without SIMD: 1545 to 2824 and 3584 to 10075. Not compared with EmulatorJS' Snes9x.
+  - The wrapper used the Rust API (`Cartridge`, `Console`), not libretro: its callbacks are function pointers, which JavaScript cannot simply provide. This target has no clock, so the page has to pass the time through `set_host_time` for cartridges with one (not exported yet).
+  - Missing: a way into the page. EmulatorJS takes only cores linked into its own RetroArch build. Proposed, not decided: a small player of our own (canvas, audio worklet, input, saves) that later self-written cores can share. The alternative is a RetroArch web build of our own with this core, packed for EmulatorJS.
+  - Untested: save states moved between web and native, real browsers, cartridges with a clock.
 
 ## 4. Launcher ↔ Runner IPC (M1)
 Contract in `crates/ipc-protocol`; launcher side in `crates/runner-session` (Tauri-free).
