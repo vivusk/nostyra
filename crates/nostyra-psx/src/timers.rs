@@ -327,7 +327,7 @@ impl Timers {
         }
     }
 
-    pub fn repair(&mut self, beam: &Beam, now: u64) {
+    pub fn repair(&mut self, beam: &Beam, earliest: u64, now: u64) {
         for (index, timer) in self.all.iter_mut().enumerate() {
             timer.counter &= 0xFFFF;
             timer.target &= 0xFFFF;
@@ -336,7 +336,7 @@ impl Timers {
             timer.ticks = timer.ticks.clamp(ticks.saturating_sub(1 << 24), ticks);
             // Nobody looks at the edge otherwise, and it is an old one.
             if timer.follows_blanks(index) {
-                timer.edge = timer.edge.max(now.saturating_sub(1 << 16)).max(1);
+                timer.edge = timer.edge.max(earliest).max(1);
             }
         }
     }

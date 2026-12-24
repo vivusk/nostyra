@@ -217,12 +217,12 @@ impl Gpu {
         };
     }
 
-    pub fn repair(&mut self, now: u64) {
+    pub fn repair(&mut self, earliest_picture: u64, now: u64) {
         self.status &= status::KEPT;
         self.received = self.received.min(15);
         self.busy_until = self.busy_until.min(now + 2 * MOST_WORK);
         self.transfer.repair();
-        self.beam.repair(now);
+        self.beam.repair(earliest_picture, now);
     }
 }
 

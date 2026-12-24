@@ -129,10 +129,11 @@ impl Console {
         self.code.forget_all();
         self.waiting.forget();
 
-        self.gpu.repair(clock);
-        self.timers.repair(&self.gpu.beam, clock);
         // Events may lag behind a little, but not so far that catching up takes forever.
         let earliest = clock.saturating_sub(LONGEST_STALL);
+        let earliest_picture = earliest.saturating_sub(LONGEST_PICTURE);
+        self.gpu.repair(earliest_picture, clock);
+        self.timers.repair(&self.gpu.beam, earliest, clock);
         self.video_due = self.video_due.clamp(earliest, clock + LONGEST_PICTURE);
         self.repair_cdrom();
         self.serial.repair();

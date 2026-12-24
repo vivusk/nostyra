@@ -172,6 +172,25 @@ fn a_loaded_state_goes_on_as_the_console_did() {
     });
 }
 
+/// A program that sends the GPU too much is held up, and the devices fall behind for as
+/// long. This is no damage that loading has to repair.
+#[test]
+fn devices_that_lag_behind_are_not_repaired() {
+    for source in [0, 1] {
+        let mut console = Console::new(false);
+        for _ in 0..5 {
+            console.run_frame();
+        }
+        // Timers that stand still during blanks.
+        let now = console.clock;
+        console.write_io(0x1F80_1104 + 0x10 * source, 1, 4, now);
+        console.clock += 1 << 21;
+        let saved = state(&mut console);
+        assert!(console.load_state(&saved));
+        assert!(state(&mut console) == saved, "timer {source}");
+    }
+}
+
 #[test]
 fn damaged_states_do_no_harm() {
     for_each_seed(|seed| {

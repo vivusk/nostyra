@@ -234,8 +234,9 @@ impl Beam {
     }
 
     /// Brings values of a damaged state back into reach.
-    pub fn repair(&mut self, now: u64) {
-        self.anchor = self.anchor.clamp(now.saturating_sub(1 << 20), now);
+    /// No picture may have started before `earliest`.
+    pub fn repair(&mut self, earliest: u64, now: u64) {
+        self.anchor = self.anchor.clamp(earliest, now);
         self.remainder %= self.standard().video as u32;
         // Beyond the last line, too, after a change of the video mode.
         self.anchor_line = self.anchor_line.min(0x3FF);
