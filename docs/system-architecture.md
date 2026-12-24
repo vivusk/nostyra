@@ -370,6 +370,7 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - Deliberate differences from Mesen, where the documentation (and mostly FCEUmm) disagrees with it: the TC0690's interrupt comes a line earlier, Sunsoft-3 interrupts are acknowledged at $8000, and an MMC1 SOROM board keeps the other RAM chip on battery.
 - Games that draw random numbers from how often their waiting loop runs (Contra, Battletoads, Castlevania III, Akumajou Densetsu) take another course than in Mesen after a while: one CPU cycle more or less is enough, and consoles differ in that, too.
 - Save states: as in §3.9, with the fixtures in `test-assets/states/nostyra_nes` (`cargo test -p nostyra-nes write_state -- --ignored`).
+- The synthesizer (`synth.rs`) is not in the state. It keeps the levels it was last told, and after a load the sound goes on from there, so that saving, loading and run-ahead are not heard. `sound_state_tests.rs` compares every sample, for all boards with sound of their own. Sound that was off for some frames without a load starts from silence.
 - Web: builds for `wasm32-unknown-unknown` (339 KB, 97 KB with gzip). Not run in a browser yet.
 
 ### 3.11 Own Game Boy core (`crates/nostyra-gb`)

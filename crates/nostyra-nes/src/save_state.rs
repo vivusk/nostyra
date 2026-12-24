@@ -114,7 +114,7 @@ impl Console {
         bus.timer = bus.board.timer();
         bus.ppu.rises.watched = bus.timer;
         bus.apu.repair_state(bus.clock);
-        bus.expansion.repair(bus.clock);
+        bus.expansion.repair(bus.apu.clock);
         bus.ppu.repair_state();
         bus.show_banks();
         bus.idle.dirty = true;

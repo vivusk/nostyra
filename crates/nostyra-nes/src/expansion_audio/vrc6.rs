@@ -2,7 +2,7 @@
 
 use nostyra_core_kit::state_fields;
 
-use super::{repair_next, Chip};
+use super::{repair_voice, Chip};
 use crate::boards::swap_lines;
 
 /// One step of its 6 bit output; a pulse is as loud as one of the console's.
@@ -135,9 +135,9 @@ impl Chip for Vrc6Sound {
         }
     }
 
-    fn repair(&mut self, now: i32) {
+    fn repair(&mut self, clock: i32) {
         for voice in &mut self.voices {
-            repair_next(&mut voice.next, now);
+            repair_voice(&mut voice.next, clock);
             voice.step &= 0xF;
         }
     }

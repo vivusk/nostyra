@@ -4,7 +4,7 @@
 use nostyra_core_kit::{StateCodec, StateItem};
 
 use crate::cartridge::Cartridge;
-use crate::synth::Synth;
+use crate::synth::{Source, Synth};
 
 mod mmc5;
 mod namco163;
@@ -38,15 +38,13 @@ trait Chip: StateItem + Send {
         None
     }
 
-    /// The state was loaded and may be damaged. `now` is the clock.
-    fn repair(&mut self, now: i32);
+    /// The state was loaded and may be damaged. The sound has run up to `clock`.
+    fn repair(&mut self, clock: i32);
 }
 
 #[derive(Default)]
 pub struct Expansion {
     chip: Option<Box<dyn Chip>>,
-    /// As last told to the synthesizer.
-    level: i32,
 }
 
 impl Expansion {
@@ -59,7 +57,7 @@ impl Expansion {
             85 => Some(Box::new(vrc7::Vrc7Sound::default())),
             _ => None,
         };
-        Self { chip, level: 0 }
+        Self { chip }
     }
 
     #[inline(always)]
@@ -81,9 +79,7 @@ impl Expansion {
         };
         let mut at = clock;
         loop {
-            let level = chip.level();
-            synth.step(at, level - self.level);
-            self.level = level;
+            synth.set(Source::Expansion, at, chip.level());
             at = chip.next();
             if at >= end {
                 break;
@@ -112,15 +108,9 @@ impl Expansion {
         }
     }
 
-    /// The synthesizer starts again from silence.
-    pub fn restart(&mut self) {
-        self.level = 0;
-    }
-
-    pub fn repair(&mut self, now: i32) {
-        self.restart();
+    pub fn repair(&mut self, clock: i32) {
         if let Some(chip) = &mut self.chip {
-            chip.repair(now);
+            chip.repair(clock);
         }
     }
 }
@@ -133,8 +123,15 @@ impl StateItem for Expansion {
     }
 }
 
-/// Brings the clock of a next step from a damaged state into range.
-fn repair_next(next: &mut i32, now: i32) {
-    const LONGEST: i32 = 0x1_0000;
-    *next = (*next).clamp(now - LONGEST, now + LONGEST);
+const LONGEST: i32 = 0x1_0000;
+
+/// Brings the next step of a voice from a damaged state into range. It may lie behind if the
+/// voice has stopped.
+fn repair_voice(next: &mut i32, clock: i32) {
+    *next = (*next).clamp(clock - LONGEST, clock + LONGEST);
+}
+
+/// The same for a timer that never stops. Steps behind would be heard in the wrong order.
+fn repair_timer(next: &mut i32, clock: i32) {
+    *next = (*next).clamp(clock, clock + LONGEST);
 }

@@ -2,7 +2,7 @@
 
 use nostyra_core_kit::state_fields;
 
-use super::{repair_next, Chip};
+use super::{repair_timer, Chip};
 
 /// CPU cycles to a step of the tone counters.
 const PRESCALER: i32 = 16;
@@ -155,8 +155,8 @@ impl Chip for Sunsoft5b {
         self.next -= cycles;
     }
 
-    fn repair(&mut self, now: i32) {
-        repair_next(&mut self.next, now);
+    fn repair(&mut self, clock: i32) {
+        repair_timer(&mut self.next, clock);
         self.selected &= 0xF;
         self.noise = self.noise.min(0x40);
     }

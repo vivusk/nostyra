@@ -34,5 +34,7 @@ mod ppu_sprites;
 mod ppu_tile_source;
 mod save_state;
 #[cfg(test)]
+mod sound_state_tests;
+#[cfg(test)]
 mod state_tests;
 mod synth;
