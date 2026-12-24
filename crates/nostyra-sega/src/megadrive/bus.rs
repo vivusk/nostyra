@@ -68,6 +68,10 @@ impl Bus {
 
     fn read_device8(&mut self, address: u32, now: i32) -> u8 {
         match address >> 16 & 0xFF {
+            0..0x80 if self.memory.is_j_cart(address) => {
+                let pads = self.players.j_cart(self.memory.j_cart_line());
+                self.memory.read_cartridge8(address) | pads[address as usize & 1]
+            }
             0..0x80 => self.memory.read_cartridge8(address),
             0xA0 => {
                 self.changed = true;

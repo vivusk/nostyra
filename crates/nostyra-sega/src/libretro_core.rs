@@ -120,7 +120,8 @@ impl Machine for Console {
             DEVICE_MASTER_TAP => 5,
             DEVICE_FOUR_WAY | DEVICE_FOUR_WAY_SIX | DEVICE_TEAM | DEVICE_TEAM_SIX => 8,
             _ if matches!(devices[1], DEVICE_TEAM | DEVICE_TEAM_SIX) => 5,
-            _ => 2,
+            // Some cartridges have ports for two more players.
+            _ => 4,
         }
     }
 

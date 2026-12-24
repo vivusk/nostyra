@@ -1,7 +1,9 @@
 //! The Mega Drive.
 
+mod boards;
 mod bus;
 mod clock;
+mod eeprom;
 mod memory;
 mod pads;
 mod sound;

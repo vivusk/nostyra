@@ -58,6 +58,12 @@ impl Players {
         }
     }
 
+    /// The two controllers on a cartridge with ports: first the upper byte of the word.
+    pub fn j_cart(&self, high: bool) -> [u8; 2] {
+        let line = if high { TH } else { 0 };
+        [self.pad(3, high, 0), self.pad(2, high, 0) | line]
+    }
+
     /// A controller's seven lines; `step` counts how often TH fell.
     fn pad(&self, player: u8, high: bool, step: u8) -> u8 {
         let buttons = self.buttons[usize::from(player & 7)];

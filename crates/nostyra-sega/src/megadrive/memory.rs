@@ -2,6 +2,8 @@
 
 use nostyra_core_kit::StateCodec;
 
+use super::boards::Board;
+use super::eeprom::{Eeprom, Wiring};
 use crate::cartridge8::used_part;
 
 /// Work memory.
@@ -20,8 +22,13 @@ const BANK_BLOCKS: usize = 8;
 /// so that both read each other's files.
 struct SaveMemory {
     data: Vec<u8>,
-    /// Number of its block.
-    block: u32,
+    place: Place,
+}
+
+enum Place {
+    /// In this block of the address space.
+    Block(u32),
+    Serial(Eeprom),
 }
 
 pub struct Memory16 {
@@ -33,6 +40,10 @@ pub struct Memory16 {
     /// Blocks of the cartridge, a power of two.
     rom_blocks: usize,
     save: Option<SaveMemory>,
+    /// Two more controllers are connected to the cartridge, and the line that switches
+    /// their buttons.
+    pub j_cart: bool,
+    j_cart_line: bool,
     /// Register A130F1: battery memory instead of ROM, and whether it is read only.
     save_control: u8,
     /// For cartridges that switch banks of 512 KiB.
@@ -61,12 +72,22 @@ impl Memory16 {
             }
         }
         let save = SaveMemory::of_cartridge(rom);
-        let hidden = (save.as_ref()).is_some_and(|s| (s.block as usize) * BLOCK < rom.len());
+        let hidden = match &save {
+            Some(save) => match &save.place {
+                Place::Block(block) => (*block as usize) * BLOCK < rom.len(),
+                Place::Serial(chip) => {
+                    chip.kind.wiring == Wiring::Split && rom.len() > SAVE as usize
+                }
+            },
+            None => false,
+        };
         let mut memory = Self {
             data,
             map: [DEVICE; 256],
             rom_blocks,
             save,
+            j_cart: Board::of_cartridge(rom).j_cart,
+            j_cart_line: true,
             save_control: if hidden { 0 } else { 1 },
             banks: [0, 1, 2, 3, 4, 5, 6, 7],
             switches: rom.len() > ADDRESSABLE,
@@ -92,10 +113,20 @@ impl Memory16 {
                 _ => DEVICE,
             };
         }
-        if let Some(save) = &self.save {
-            if self.save_control & 1 != 0 {
-                self.map[save.block as usize] = DEVICE;
-            }
+        let on = self.save_control & 1 != 0;
+        let devices = match self.save.as_ref().map(|save| &save.place) {
+            Some(&Place::Block(block)) if on => block as usize..block as usize + 1,
+            Some(Place::Serial(chip)) => match chip.kind.wiring {
+                Wiring::Split if on => 0x20..0x21,
+                Wiring::Split => 0..0,
+                Wiring::Codemasters => 0x38..0x40,
+                _ => 0x20..0x40,
+            },
+            _ => 0..0,
+        };
+        self.map[devices].fill(DEVICE);
+        if self.j_cart {
+            self.map[0x38..0x40].fill(DEVICE);
         }
     }
 
@@ -144,23 +175,51 @@ impl Memory16 {
 
     /// Everything in the cartridge that is not plain memory.
     pub fn read_cartridge8(&self, address: u32) -> u8 {
-        match &self.save {
-            Some(save) if self.save_control & 1 != 0 && save.contains(address) => {
-                save.data[(address & 0xFFFF) as usize]
-            }
-            _ if address < 0x40_0000 => {
-                let from = address as usize % (self.rom_blocks * BLOCK);
-                self.data[RAM + (from ^ 1)]
-            }
-            _ => 0xFF,
+        if address >= 0x40_0000 {
+            return 0xFF;
         }
+        let block = address >> 16;
+        if self.map[block as usize] == DEVICE {
+            match &self.save {
+                Some(SaveMemory {
+                    data,
+                    place: Place::Block(own),
+                }) if *own == block => return data[(address & 0xFFFF) as usize],
+                Some(SaveMemory {
+                    place: Place::Serial(chip),
+                    ..
+                }) if address & 1 != 0 => return chip.read(),
+                // Only a J-Cart's ports are here, and nothing answers in bit 7.
+                _ => return if address & 1 != 0 { 0x80 } else { 0 },
+            }
+        }
+        let from = address as usize % (self.rom_blocks * BLOCK);
+        self.data[RAM + (from ^ 1)]
+    }
+
+    /// Whether the controllers on the cartridge are read here.
+    pub fn is_j_cart(&self, address: u32) -> bool {
+        self.j_cart && address >> 19 == 0x38 >> 3
+    }
+
+    pub fn j_cart_line(&self) -> bool {
+        self.j_cart_line
     }
 
     pub fn write_cartridge8(&mut self, address: u32, value: u8) {
-        if let Some(save) = &mut self.save {
-            if self.save_control & 3 == 1 && save.contains(address) {
-                save.data[(address & 0xFFFF) as usize] = value;
+        if self.is_j_cart(address) {
+            self.j_cart_line = value & 1 != 0;
+        }
+        let Some(save) = &mut self.save else {
+            return;
+        };
+        match &mut save.place {
+            Place::Block(block) => {
+                if self.save_control & 3 == 1 && address >> 16 == *block {
+                    save.data[(address & 0xFFFF) as usize] = value;
+                }
             }
+            Place::Serial(chip) => chip.write(address, value, &mut save.data),
         }
     }
 
@@ -204,6 +263,13 @@ impl Memory16 {
         codec.field("banks", &mut self.banks);
         let save = self.save.as_mut().map(|save| &mut save.data[..]);
         codec.battery_ram(save.unwrap_or_default(), battery_ram);
+        if self.j_cart {
+            codec.field("j_cart_line", &mut self.j_cart_line);
+        }
+        if let Some(Place::Serial(chip)) = self.save.as_mut().map(|save| &mut save.place) {
+            codec.field("eeprom", chip);
+            chip.limit();
+        }
         if codec.is_loading() {
             self.update_map();
         }
@@ -214,6 +280,16 @@ impl SaveMemory {
     /// What the cartridge's header says about it. Small cartridges may have some without
     /// saying so.
     fn of_cartridge(rom: &[u8]) -> Option<Self> {
+        let board = Board::of_cartridge(rom);
+        if board.no_battery {
+            return None;
+        }
+        if let Some(kind) = board.eeprom {
+            return Some(Self {
+                data: vec![0xFF; MAX_BATTERY],
+                place: Place::Serial(Eeprom::new(kind)),
+            });
+        }
         let block = if rom.get(0x1B0..0x1B2)? == b"RA" {
             let start = rom.get(0x1B4..0x1B8)?.first_chunk()?;
             u32::from_be_bytes(*start) >> 16
@@ -224,11 +300,7 @@ impl SaveMemory {
         };
         (SAVE >> 16..0x40).contains(&block).then(|| Self {
             data: vec![0xFF; MAX_BATTERY],
-            block,
+            place: Place::Block(block),
         })
-    }
-
-    fn contains(&self, address: u32) -> bool {
-        address >> 16 == self.block
     }
 }
