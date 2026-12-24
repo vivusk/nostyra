@@ -40,6 +40,8 @@ members = [
     "crates/nostyra-nes",
     # Our own Game Boy / Game Boy Color core.
     "crates/nostyra-gb",
+    # Our own Mega Drive, Master System, Game Gear and SG-1000 core.
+    "crates/nostyra-sega",
 ]
 
 [workspace.package]
@@ -210,6 +212,9 @@ codegen-units = 1
 codegen-units = 1
 
 [profile.release.package.nostyra-gb]
+codegen-units = 1
+
+[profile.release.package.nostyra-sega]
 codegen-units = 1
 
 # Web edition wasm: optimise for size (download size matters more than speed).
