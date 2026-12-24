@@ -45,7 +45,7 @@ Cores we write ourselves, starting with `crates/nostyra-snes`.
 |---|---|---|---|
 | `nostyra_snes` | SNES | Nearly nothing in common with the NES | In development |
 | `nostyra_nes` | NES | Own video and sound hardware | In development |
-| `nostyra_gb` | Game Boy, Game Boy Color | The Color is an upgraded Game Boy | Planned |
+| `nostyra_gb` | Game Boy, Game Boy Color | The Color is an upgraded Game Boy | In development |
 | `nostyra_gba` | Game Boy Advance | Different CPU and video from the Game Boy | Planned |
 | `nostyra_sega` | Mega Drive, Master System, Game Gear, SG-1000 | Z80 in all four, video chips of one line | Planned |
 | `nostyra_atari` | Atari 2600, Atari 7800 | The 7800 contains the 2600 hardware | In development |
