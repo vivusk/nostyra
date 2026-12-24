@@ -26,6 +26,10 @@ pub trait Z80Bus {
     fn input(&mut self, port: u16, now: i32) -> u8;
     fn output(&mut self, port: u16, value: u8, now: i32);
 
+    /// What reading a byte of the program would give, if that has no effect and takes no
+    /// extra time.
+    fn peek(&self, address: u16) -> Option<u8>;
+
     /// Whether a device asks for an interrupt.
     fn irq(&self) -> bool;
 

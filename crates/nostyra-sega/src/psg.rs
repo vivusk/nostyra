@@ -82,11 +82,14 @@ impl Psg {
     }
 
     pub fn write(&mut self, value: u8, now: i32, out: Option<&mut StepBuffer>) {
-        self.run(now, out);
         if value & 0x80 != 0 {
             self.latch = value >> 4 & 7;
         }
         let channel = usize::from(self.latch >> 1);
+        if self.latch & 1 != 0 && self.volumes[channel] == value & 0xF {
+            return;
+        }
+        self.run(now, out);
         if self.latch & 1 != 0 {
             self.volumes[channel] = value & 0xF;
         } else if channel == NOISE {

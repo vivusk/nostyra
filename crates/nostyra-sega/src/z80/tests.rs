@@ -27,6 +27,9 @@ impl Z80Bus for TestBus {
     fn read(&mut self, address: u16, _: i32) -> u8 {
         self.memory[usize::from(address)]
     }
+    fn peek(&self, address: u16) -> Option<u8> {
+        Some(self.memory[usize::from(address)])
+    }
     fn write(&mut self, address: u16, value: u8, _: i32) {
         let cell = &mut self.memory[usize::from(address)];
         self.changed |= *cell != value;
@@ -93,6 +96,41 @@ fn delays_and_halt_are_skipped_without_a_trace() {
         same_with_and_without_skipping(&[0x06, count, 0x10, 0xFE, 0x23, 0x18, 0xF9]);
     }
     same_with_and_without_skipping(&[0x23, 0x76]);
+}
+
+#[test]
+fn counting_down_in_a_loop_is_skipped_without_a_trace() {
+    for count in [1, 2, 0x180, 0] {
+        let [low, high] = u16::to_le_bytes(count);
+        // LD rr,n / DEC rr / LD A,one half / OR the other / JR NZ,back / INC (IY) / JR start
+        for (load, down, half, or) in [
+            (0x01, 0x0B, 0x78, 0xB1),
+            (0x01, 0x0B, 0x79, 0xB0),
+            (0x11, 0x1B, 0x7A, 0xB3),
+            (0x21, 0x2B, 0x7D, 0xB4),
+            // These do not look at all of what they count.
+            (0x11, 0x1B, 0x7A, 0xB2),
+            (0x11, 0x1B, 0x7A, 0xB1),
+        ] {
+            let pass = [down, half, or];
+            let mut program = vec![load, low, high];
+            program.extend(pass);
+            program.extend([0x20, 0xFB, 0xFD, 0x34, 0, 0x18, 0xF3]);
+            same_with_and_without_skipping(&program);
+            let mut program = vec![load, low, high];
+            program.extend(pass);
+            program.extend([0xC2, 3, 0, 0xFD, 0x34, 0, 0x18, 0xF2]);
+            same_with_and_without_skipping(&program);
+        }
+    }
+    // SCF / LD C,n / DEC C / JR NZ,back / INC (IY) / JR start, also with (HL) for C.
+    for count in [1, 2, 200, 0] {
+        for (load, down) in [(0x0E, 0x0D), (0x3E, 0x3D), (0x36, 0x35)] {
+            same_with_and_without_skipping(&[
+                0x37, load, count, down, 0x20, 0xFD, 0xFD, 0x34, 0, 0x18, 0xF5,
+            ]);
+        }
+    }
 }
 
 #[test]

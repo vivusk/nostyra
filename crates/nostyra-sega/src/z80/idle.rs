@@ -5,7 +5,8 @@
 //! Whole passes are skipped up to the moment something can change, so the result is that of
 //! running them.
 
-use super::{Z80Bus, Z80};
+use super::alu::SZP;
+use super::{Z80Bus, A, F, Z80};
 
 /// Longer jumps back are no waiting loops.
 const LONGEST: u16 = 64;
@@ -69,6 +70,47 @@ impl Z80 {
             refresh: self.refresh,
         };
         bus.start_watch();
+    }
+
+    /// A jump back to `self.pc` over `body` bytes that may be a delay: DEC r, or
+    /// DEC rr / LD A,half / OR other half. Does as many passes as there is time for, but not
+    /// the last one.
+    pub(super) fn count_down<BUS: Z80Bus>(&mut self, bus: &mut BUS, body: u16, jump: i32) {
+        let start = self.pc;
+        let code = [0, 1, 2].map(|at| bus.peek(start.wrapping_add(at)).unwrap_or(0));
+        let left = self.until - self.clock;
+        // JR NZ or JP NZ, not another condition.
+        let not_zero = matches!(bus.peek(start.wrapping_add(body)), Some(0x20 | 0xC2));
+        let number = usize::from(code[0] >> 3 & 7);
+        if bus.attention() || !not_zero {
+            // Nothing to skip.
+        } else if body == 1 && code[0] & 0xC7 == 0x05 && number != F {
+            let more = i32::from(self.r[number].wrapping_sub(1));
+            let passes = (left / (4 + jump)).clamp(0, more);
+            if passes > 0 {
+                self.r[number] = self.decrement((more - passes + 2) as u8);
+                self.clock += passes * (4 + jump);
+                self.refresh = self.refresh.wrapping_add((2 * passes) as u8);
+            }
+            return;
+        } else if body == 3 && matches!(code[0], 0x0B | 0x1B | 0x2B) {
+            let high = code[0] >> 4 << 1;
+            let halves = [code[1].wrapping_sub(0x78), code[2].wrapping_sub(0xB0)];
+            if halves == [high, high + 1] || halves == [high + 1, high] {
+                let more = i32::from(self.pair(high.into()).wrapping_sub(1));
+                let passes = (left / (14 + jump)).clamp(0, more);
+                if passes > 0 {
+                    let [a, b] = ((more - passes + 1) as u16).to_be_bytes();
+                    self.set_pair(high.into(), u16::from_be_bytes([a, b]));
+                    self.r[A] = a | b;
+                    self.r[F] = SZP[usize::from(a | b)];
+                    self.clock += passes * (14 + jump);
+                    self.refresh = self.refresh.wrapping_add((4 * passes) as u8);
+                }
+                return;
+            }
+        }
+        self.jumped(bus, start.wrapping_add(body + 2));
     }
 
     /// `DJNZ $` is a delay: passes of 13 cycles, of which the last takes 8. Does as many as

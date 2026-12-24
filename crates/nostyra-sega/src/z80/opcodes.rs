@@ -41,8 +41,10 @@ impl Z80 {
             let from = self.pc;
             self.pc = from.wrapping_add_signed(distance.into());
             self.wz = self.pc;
-            if distance < 0 {
-                self.jumped(bus, from);
+            match distance {
+                -3 | -5 => self.count_down(bus, -distance as u16 - 2, 12),
+                ..0 => self.jumped(bus, from),
+                _ => {}
             }
         }
     }
@@ -225,7 +227,10 @@ impl Z80 {
                 if opcode == 0xC3 || self.condition(number) {
                     let from = self.pc;
                     self.pc = target;
-                    self.jumped(bus, from);
+                    match from.wrapping_sub(target) {
+                        length @ (4 | 6) => self.count_down(bus, length - 3, 10),
+                        _ => self.jumped(bus, from),
+                    }
                 }
             }
             0xC4 | 0xCC | 0xD4 | 0xDC | 0xE4 | 0xEC | 0xF4 | 0xFC => {

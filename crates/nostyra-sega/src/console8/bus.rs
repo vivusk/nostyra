@@ -307,6 +307,10 @@ impl Z80Bus for Bus8 {
         self.memory.read(address)
     }
 
+    fn peek(&self, address: u16) -> Option<u8> {
+        Some(self.memory.read(address))
+    }
+
     #[inline]
     fn write(&mut self, address: u16, value: u8, _now: i32) {
         self.changed |= self.memory.write(address, value);

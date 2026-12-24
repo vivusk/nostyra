@@ -15,6 +15,9 @@ impl Z80Bus for TestBus {
     fn read(&mut self, address: u16, _: i32) -> u8 {
         self.memory[usize::from(address)]
     }
+    fn peek(&self, _: u16) -> Option<u8> {
+        None
+    }
     fn write(&mut self, address: u16, value: u8, _: i32) {
         self.memory[usize::from(address)] = value;
     }

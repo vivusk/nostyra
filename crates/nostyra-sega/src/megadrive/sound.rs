@@ -253,6 +253,10 @@ impl Z80Bus for SoundBus<'_> {
         }
     }
 
+    fn peek(&self, address: u16) -> Option<u8> {
+        (address < 0x4000).then(|| self.chips.ram[usize::from(address & 0x1FFF)])
+    }
+
     #[inline]
     fn write(&mut self, address: u16, value: u8, now: i32) {
         if address < 0x8000 {
