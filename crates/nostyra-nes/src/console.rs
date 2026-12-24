@@ -12,6 +12,7 @@ use crate::boards::{board, chr_ram_size, ram_sizes, sound_ram_copy, Board, Timer
 use crate::cartridge::{Cartridge, Region};
 use crate::clock::Clocks;
 use crate::controllers::Controllers;
+use crate::dma::BREAK;
 use crate::expansion_audio::Expansion;
 use crate::idle_loop::IdleLoop;
 use crate::memory_map::MemoryMap;
@@ -22,6 +23,10 @@ const IRQ: u16 = 0xFFFE;
 
 /// No NMI is waiting.
 pub(crate) const NEVER: i32 = i32::MAX;
+
+/// How far the sample channel's timer is from its first bit when the console is switched on.
+/// That is up to chance; with this, sample fetches stop the CPU in the same cycles as in Mesen.
+const SOUND_TIMER_PHASE: i32 = 319;
 
 pub struct Console {
     pub(crate) cpu: Cpu,
@@ -58,6 +63,10 @@ pub struct Bus {
     pub(crate) nmi_at: i32,
     /// The last instruction forbade IRQs, too late for one that was waiting.
     pub(crate) irq_let_through: bool,
+    /// One more instruction runs before the next interrupt.
+    pub(crate) one_more: bool,
+    /// The opcode that runs while a fetch for the sound may stop the CPU.
+    pub(crate) running: u8,
     /// The NMI of this frame's vertical blank is decided.
     pub(crate) vblank_seen: bool,
     pub(crate) after_dummy_write: bool,
@@ -117,6 +126,8 @@ impl Console {
                 parity: 0,
                 nmi_at: NEVER,
                 irq_let_through: false,
+                one_more: false,
+                running: 0,
                 vblank_seen: false,
                 after_dummy_write: false,
                 idle: IdleLoop::default(),
@@ -129,6 +140,8 @@ impl Console {
         console.bus.clock = console.bus.clocks.clock(console.bus.first_line());
         console.bus.sync_all(console.bus.clock);
         console.bus.vblank_seen = true;
+        // Fetches first stop the CPU in a put cycle, so the timer runs in odd ones.
+        console.bus.apu.dmc.next = (console.bus.clock + SOUND_TIMER_PHASE) | 1;
         if cart.region == Region::Pal {
             // How the two clocks lie to each other is up to chance; this is as in Mesen.
             *console.bus.clocks.origin() -= 4;
@@ -173,9 +186,15 @@ impl Console {
     /// What is due after an instruction: lost cycles, then interrupts.
     fn handle_events(&mut self) {
         let bus = &mut self.bus;
-        bus.sync_events();
-        let let_through = std::mem::take(&mut bus.irq_let_through);
-        let interrupt = if bus.nmi_at < bus.clock {
+        // Cycles lost after the CPU looked for interrupts, in the last cycle but one.
+        let late = bus.pay_for_sound(bus.running);
+        let looked = bus.clock - late;
+        bus.sync_events(looked);
+        let one_more = std::mem::take(&mut bus.one_more);
+        let let_through = !one_more && std::mem::take(&mut bus.irq_let_through);
+        let interrupt = if one_more {
+            None
+        } else if bus.nmi_at < looked {
             bus.nmi_at = NEVER;
             Some(NMI)
         } else if (!self.cpu.irq_off || let_through) && bus.irq() {
@@ -183,16 +202,17 @@ impl Console {
         } else {
             None
         };
-        // Bytes for the sound: the CPU stops in its next instruction.
-        let stolen = std::mem::take(&mut bus.apu.stolen);
-        bus.clock += stolen;
-        bus.idle.dirty |= stolen > 0;
         if let Some(vector) = interrupt {
             bus.idle.dirty = true;
             bus.clock = self.cpu.interrupt(bus, vector, bus.clock);
+            bus.pay_for_sound(BREAK);
         }
+        bus.watch_instruction(self.cpu.pc);
         bus.plan();
-        if interrupt.is_some() {
+        if one_more {
+            // Whatever is waiting comes after that one.
+            bus.next_event = bus.clock + 1;
+        } else if interrupt.is_some() || late > 0 {
             bus.let_one_run(bus.clock);
         }
     }
@@ -303,8 +323,7 @@ impl Bus {
     }
 
     /// Whatever may have caused the event.
-    fn sync_events(&mut self) {
-        let clock = self.clock;
+    pub(crate) fn sync_events(&mut self, clock: i32) {
         // The CPU looks for interrupts a cycle before the end of an instruction.
         if self.apu.next_event() < clock - 1 {
             self.sync_apu(clock - 1);
@@ -357,6 +376,7 @@ impl Bus {
             next = next.min(self.clocks.clock(self.first_line() + 1));
         }
         next = next.min(self.apu.next_event().saturating_add(2));
+        next = next.min(self.sound_dma_event());
         if self.timer != Timer::None && !self.board.irq() {
             next = next.min(
                 self.board_irq_at()

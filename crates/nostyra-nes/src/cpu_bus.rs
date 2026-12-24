@@ -119,6 +119,22 @@ impl CpuBus for Bus {
 impl Bus {
     #[inline(never)]
     fn read_register(&mut self, address: u16, clock: i32) -> u8 {
+        let read_at = self.after_sound(clock);
+        if self.sound_repeats_read(clock) {
+            // Controllers take reads without a pause between them for one.
+            let repeats = if address >= 0x4016 {
+                1
+            } else {
+                read_at - clock - 1
+            };
+            for repeat in 0..repeats {
+                self.read_at(address, clock + repeat);
+            }
+        }
+        self.read_at(address, read_at)
+    }
+
+    fn read_at(&mut self, address: u16, clock: i32) -> u8 {
         // Nothing answers: the bus still holds the last byte of the instruction, which is
         // the high byte of the address.
         let open_bus = (address >> 8) as u8;
@@ -144,7 +160,8 @@ impl Bus {
             }
             0x4016 | 0x4017 => {
                 self.idle.dirty = true;
-                self.controllers.read(usize::from(address & 1)) | open_bus & 0xE0
+                let port = usize::from(address & 1);
+                self.controllers.read(port) | open_bus & 0xE0
             }
             0x4020.. => {
                 self.idle.dirty = true;
@@ -190,28 +207,28 @@ impl Bus {
     #[inline(never)]
     fn write_register(&mut self, address: u16, value: u8, clock: i32) -> i32 {
         let again = std::mem::take(&mut self.after_dummy_write);
+        if address == 0x4014 {
+            return self.transfer_sprites(value, clock);
+        }
+        // The CPU adds what the sound costs after the instruction.
+        let end = clock;
+        let clock = self.after_sound(clock - 1) + 1;
+        self.write_at(address, value, clock, again);
+        end
+    }
+
+    fn write_at(&mut self, address: u16, value: u8, clock: i32, again: bool) {
         match address {
-            0x2000..=0x3FFF => {
-                self.write_ppu(address, value, clock);
-                clock
-            }
-            0x4014 => self.transfer_sprites(value, clock),
-            0x4016 => {
-                self.controllers.write(value);
-                clock
-            }
+            0x2000..=0x3FFF => self.write_ppu(address, value, clock),
+            0x4016 => self.controllers.write(value),
             0x4000..=0x4017 => {
                 self.sync_apu(clock);
                 let odd = (clock + self.parity) & 1 != 0;
                 self.apu.write(address, value, clock, odd);
                 self.replan(clock);
-                clock
             }
-            0x4020.. => {
-                self.write_board(address, value, clock, again);
-                clock
-            }
-            _ => clock,
+            0x4020.. => self.write_board(address, value, clock, again),
+            _ => {}
         }
     }
 
@@ -281,13 +298,16 @@ impl Bus {
     fn replan(&mut self, clock: i32) {
         self.clock = clock;
         self.plan();
-        if self.irq() || self.apu.stolen > 0 {
+        if self.irq() {
             self.next_event = self.next_event.min(clock + 1);
         }
     }
 
     /// Copies a page to the PPU's sprite memory, for which the CPU stops.
     fn transfer_sprites(&mut self, page: u8, clock: i32) -> i32 {
+        // The CPU looked for interrupts before it stopped, and will again after the next
+        // instruction.
+        self.one_more = self.next_event > clock || self.only_sound_is_due(clock);
         self.sync_ppu(clock);
         self.sync_apu(clock);
         self.ppu.before_change();
@@ -300,16 +320,8 @@ impl Bus {
             self.ppu.write_oam(value);
         }
         self.ppu_changed(clock);
-        let mut end = clock + 514 - ((clock + self.parity) & 1);
-        // A byte for the sound fits in with less delay.
-        end += std::mem::take(&mut self.apu.stolen);
-        self.sync_apu(end);
-        end += std::mem::take(&mut self.apu.stolen) / 2;
-        // The CPU looked for interrupts before it stopped, and will again after the next
-        // instruction.
-        if self.next_event > clock {
-            self.let_one_run(end);
-        }
+        let end = self.sprite_dma_end(clock);
+        self.next_event = self.next_event.min(end);
         end
     }
 }

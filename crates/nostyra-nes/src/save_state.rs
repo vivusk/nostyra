@@ -76,13 +76,15 @@ impl SavedState for Console {
         fields!(apu.dmc);
         fields!(apu.frame);
         fields!(apu.clock);
-        fields!(apu.stolen);
+        fields!(apu.halts);
         fields!(controllers);
         fields!(board_clock);
         fields!(clock);
         fields!(parity);
         fields!(nmi_at);
         fields!(irq_let_through);
+        fields!(one_more);
+        fields!(running);
         codec.field("origin", bus.clocks.origin());
         bus.board.sync(codec);
         bus.expansion.sync(codec);

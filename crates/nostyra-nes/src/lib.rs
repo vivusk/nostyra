@@ -14,6 +14,7 @@ mod clock;
 pub mod console;
 mod controllers;
 mod cpu_bus;
+mod dma;
 mod expansion_audio;
 #[cfg(test)]
 mod fuzz_tests;

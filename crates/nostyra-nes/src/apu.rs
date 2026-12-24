@@ -5,6 +5,7 @@ use nostyra_core_kit::state_fields;
 
 use crate::apu_channels::{Length, Noise, Pulse, Triangle};
 use crate::apu_dmc::Dmc;
+use crate::console::NEVER;
 use crate::expansion_audio::Expansion;
 use crate::synth::Synth;
 
@@ -81,8 +82,8 @@ pub struct Apu {
     pub pal: bool,
     /// Everything before this CPU clock is done.
     pub clock: i32,
-    /// Cycles the CPU lost to sample fetches and has not made up for yet.
-    pub stolen: i32,
+    /// Clocks at which fetches for the sample channel try to stop the CPU; `NEVER` if none.
+    pub halts: [i32; 2],
     pub synth: Synth,
     /// Level of the two groups of channels as last told to the synthesizer.
     pulse_level: i32,
@@ -106,7 +107,7 @@ impl Apu {
             frame: FrameCounter::default(),
             pal,
             clock: 0,
-            stolen: 0,
+            halts: [NEVER; 2],
             synth: Synth::new(cpu_hz),
             pulse_level: 0,
             other_level: 0,
@@ -291,6 +292,7 @@ impl Apu {
                 self.noise.clock();
             }
             if clock == dmc_at && self.dmc.clock() && self.dmc.wants_byte() {
+                self.request_halt(clock + 1);
                 self.fetch_sample(read);
             }
             self.set_other_level(clock, noise_volume);
@@ -301,9 +303,24 @@ impl Apu {
     }
 
     fn fetch_sample(&mut self, read: &dyn Fn(u16) -> u8) {
-        const STOLEN: i32 = 4;
         self.dmc.take_byte(read(self.dmc.address));
-        self.stolen += STOLEN;
+    }
+
+    fn request_halt(&mut self, clock: i32) {
+        if self.halts[0] == NEVER {
+            self.halts[0] = clock;
+        } else {
+            self.halts[1] = clock.max(self.halts[0]);
+        }
+    }
+
+    /// When the next fetch will try to stop the CPU if nothing changes.
+    #[inline(always)]
+    pub fn next_halt(&self) -> i32 {
+        if self.halts[0] != NEVER {
+            return self.halts[0];
+        }
+        self.dmc.next_fetch().map_or(NEVER, |clock| clock + 1)
     }
 
     /// The channels are at `clock` already. `odd`: whether this is an odd CPU cycle.
@@ -319,7 +336,13 @@ impl Apu {
             0x4008..=0x400B => self.triangle.write(register, value),
             0x400C..=0x400F => self.noise.write(register, value, self.pal),
             0x4010..=0x4013 => self.dmc.write(register, value, self.pal),
-            0x4015 => self.write_status(value),
+            0x4015 => {
+                self.write_status(value);
+                if self.dmc.wants_byte() {
+                    // In a get cycle.
+                    self.request_halt(clock + if odd { 4 } else { 3 });
+                }
+            }
             0x4017 => {
                 self.frame.five_steps = value & 0x80 != 0;
                 self.frame.irq_off = value & 0x40 != 0;
@@ -386,6 +409,9 @@ impl Apu {
         self.triangle.next -= cycles;
         self.noise.next -= cycles;
         self.dmc.next -= cycles;
+        for halt in self.halts.iter_mut().filter(|halt| **halt != NEVER) {
+            *halt -= cycles;
+        }
     }
 
     /// Sound on or off. The channels run either way.
@@ -423,7 +449,9 @@ impl Apu {
         self.dmc.level &= 0x7F;
         self.dmc.bits_left = self.dmc.bits_left.clamp(1, 8);
         self.dmc.next = self.dmc.next.clamp(*soon.start(), *soon.end());
-        self.stolen = self.stolen.clamp(0, 64);
+        for halt in self.halts.iter_mut().filter(|halt| **halt != NEVER) {
+            *halt = (*halt).clamp(now - 8, now + 8);
+        }
         self.frame.step = self
             .frame
             .step
