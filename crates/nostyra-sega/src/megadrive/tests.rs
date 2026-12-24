@@ -22,14 +22,20 @@ fn with_header(size: usize, start: u32) -> Vec<u8> {
 }
 
 #[test]
-fn an_interleaved_file_gives_the_same_rom() {
-    let plain: Vec<u8> = (0..0x8000).map(|at| (at * 7 / 3) as u8).collect();
+fn the_contents_tell_an_interleaved_file() {
+    let mut plain: Vec<u8> = (0..0x8000).map(|at| (at * 7 / 3) as u8).collect();
+    plain[0x100..0x104].copy_from_slice(b"SEGA");
     let mut file = vec![0xAA; 0x200];
     for block in plain.chunks(0x4000) {
         file.extend(block.iter().skip(1).step_by(2));
         file.extend(block.iter().step_by(2));
     }
+    assert!(is_interleaved(&file));
     assert!(deinterleave(&file) == plain);
+    assert!(!is_interleaved(&plain));
+    // Something behind the ROM makes it as long as one with a header.
+    plain.extend([0xFF; 0x200]);
+    assert!(!is_interleaved(&plain));
 }
 
 #[test]
@@ -139,7 +145,7 @@ fn after_program(program: &[u16]) -> [u16; 4] {
     for (at, word) in program.iter().chain(&[0x60FE]).enumerate() {
         rom[0x200 + at * 2..][..2].copy_from_slice(&word.to_be_bytes());
     }
-    let mut console = MegaDrive::new(&rom, false).unwrap();
+    let mut console = MegaDrive::new(&rom).unwrap();
     console.run_frame(&[0; MAX_PORTS], [Plugged::default(); 2], false, false);
     std::array::from_fn(|at| {
         let ram = &console.work_ram()[at * 2..];

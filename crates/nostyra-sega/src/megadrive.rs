@@ -46,8 +46,8 @@ pub struct MegaDrive {
 }
 
 impl MegaDrive {
-    pub fn new(file: &[u8], interleaved: bool) -> Option<Self> {
-        let rom = if interleaved {
+    pub fn new(file: &[u8]) -> Option<Self> {
+        let rom = if is_interleaved(file) {
             deinterleave(file)
         } else {
             file.to_vec()
@@ -252,11 +252,19 @@ impl Region {
     }
 }
 
-/// Copiers of old stored 16 KiB at a time with the odd bytes first, after a header.
+/// What copiers of old put in front of a file.
+const COPIER_HEADER: usize = 0x200;
+
+/// Whether a copier has stored the file. Its name does not tell: there are plain files named
+/// `smd` and the other way round. Genesis Plus GX runs both, too.
+fn is_interleaved(file: &[u8]) -> bool {
+    file.len() % 0x400 == COPIER_HEADER && file.get(0x100..0x104) != Some(b"SEGA")
+}
+
+/// Copiers stored 16 KiB at a time with the odd bytes first, after a header.
 fn deinterleave(file: &[u8]) -> Vec<u8> {
-    let start = file.len() % 0x4000;
     let mut rom = Vec::with_capacity(file.len());
-    for block in file[start..].as_chunks::<0x4000>().0 {
+    for block in file[COPIER_HEADER..].as_chunks::<0x4000>().0 {
         let (odd, even) = block.split_at(0x2000);
         rom.extend(even.iter().zip(odd).flat_map(|(even, odd)| [*even, *odd]));
     }

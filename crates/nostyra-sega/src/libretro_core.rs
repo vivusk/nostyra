@@ -65,13 +65,7 @@ impl Machine for Console {
 
     fn load(content: &Content<'_>, _: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Self> {
         match System::of_file(content.path) {
-            System::MegaDrive => {
-                let interleaved = content
-                    .path
-                    .is_some_and(|path| path.to_ascii_lowercase().ends_with(".smd"));
-                let console = MegaDrive::new(content.data, interleaved)?;
-                Some(Self::MegaDrive(Box::new(console)))
-            }
+            System::MegaDrive => Some(Self::MegaDrive(Box::new(MegaDrive::new(content.data)?))),
             system => Some(Self::EightBit(Box::new(Console8::new(
                 system,
                 content.data,
