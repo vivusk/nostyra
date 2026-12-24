@@ -122,10 +122,11 @@ impl Video8 {
     }
 
     fn write_register(&mut self, number: u8, value: u8, since: i32) -> bool {
-        let number = if self.system == System::Sg1000 {
-            number & 7
-        } else {
-            number
+        let (number, value) = match (self.system, number & 7) {
+            // The older chip has eight registers, and neither mode 4 nor line interrupts.
+            (System::Sg1000, 0) => (0, value & 3),
+            (System::Sg1000, number) => (number, value),
+            _ => (number, value),
         };
         let too_late = if matches!(number, 1 | 2 | 7) {
             TOO_LATE_FOR_LAST

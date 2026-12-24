@@ -103,3 +103,38 @@ fn no_interrupt_comes_before_it_is_expected() {
         }
     }
 }
+
+#[test]
+fn the_older_chip_knows_neither_mode_4_nor_line_interrupts() {
+    let mut video = Video8::new(System::Sg1000, false);
+    command(&mut video, 0xFC, 0x80, 0);
+    command(&mut video, 0, 0x8A, 0);
+    assert!(!video.mode4());
+    frame(&mut video, |video, _| assert!(!video.irq()));
+}
+
+#[test]
+fn a_picture_ends_once_whatever_its_height() {
+    // 224 lines while line `up` is shown, 192 from line `down` on.
+    for (up, down) in [(10, 200), (195, 230), (195, 220), (223, 10)] {
+        let mut video = picture();
+        command(&mut video, 6, 0x80, 0);
+        let mut ends = Vec::new();
+        for number in 0..4 {
+            for line in 0..video.lines_per_frame() {
+                video.start_line(true);
+                if line == up {
+                    command(&mut video, 0x50, 0x81, 0);
+                }
+                if line == down {
+                    command(&mut video, 0x40, 0x81, 0);
+                }
+                video.end_line();
+                if video.takes_picture() {
+                    ends.push(number);
+                }
+            }
+        }
+        assert_eq!(ends, [0, 1, 2, 3], "{up} {down}");
+    }
+}
