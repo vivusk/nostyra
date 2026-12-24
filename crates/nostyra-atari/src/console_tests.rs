@@ -171,6 +171,8 @@ fn reads_of_tia_show_what_was_on_the_bus() {
         // ldx #0x2A, stx 0x90, ldx #0x72, lda 0x90,x: RAM is read, then address 2
         (&[0xA2, 0x2A, 0x86, 0x90, 0xA2, 0x72, 0xB5, 0x90], 0x2A),
         (&[0xAD, 0x02, 0x05], 0x05), // lda 0x502
+        // ldx #1, txs, pla: the next opcode has been read, which is sta zp
+        (&[0xA2, 1, 0x9A, 0x68], 0x05),
     ] {
         let mut code = code.to_vec();
         let end = 0xF000 + code.len() as u16 + 2;

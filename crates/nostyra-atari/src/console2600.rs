@@ -380,7 +380,8 @@ impl CpuBus for Bus {
         if pointer & 0x80 != 0 {
             self.ram[usize::from(pointer & 0x7F)]
         } else {
-            self.read_tia(pointer.into(), 1, clock)
+            // The processor has read the byte after the opcode, though it needs none.
+            self.read_tia(pointer.into(), self.operand, clock)
         }
     }
 
