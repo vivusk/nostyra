@@ -65,12 +65,13 @@ impl Cpu {
 
     #[inline(always)]
     fn enter_handler<B: Bus>(&mut self, bus: &mut B, vector: u16, clock: i32, extra: u8) -> i32 {
-        self.push_word(bus, self.pc, clock + 3);
-        self.push(bus, self.status() | extra, clock + 5);
+        let address = self.push_word(bus, self.pc, clock + 3);
+        let status = self.push(bus, self.status() | extra, clock + 5);
+        let clock = address.max(status) + 2;
         self.irq_off = true;
-        let vector = bus.vector(vector, clock + 7);
-        self.pc = read_vector(bus, vector, clock + 7);
-        clock + 7
+        let vector = bus.vector(vector, clock);
+        self.pc = read_vector(bus, vector, clock);
+        clock
     }
 
     pub(crate) fn brk<B: Bus>(&mut self, bus: &mut B, clock: i32) -> i32 {
@@ -98,17 +99,20 @@ impl Cpu {
         self.negative = status;
     }
 
+    /// Returns the clock, later if the write stopped the processor.
     #[inline(always)]
-    pub(crate) fn push<B: Bus>(&mut self, bus: &mut B, value: u8, clock: i32) {
-        // Nothing in reach of the stack stops the processor.
-        bus.write_stack(self.s, value, clock);
+    pub(crate) fn push<B: Bus>(&mut self, bus: &mut B, value: u8, clock: i32) -> i32 {
+        let pointer = self.s;
         self.s = self.s.wrapping_sub(1);
+        bus.write_stack(pointer, value, clock)
     }
 
+    /// The processor only ever stops at a read: the second write comes right after the first,
+    /// whatever that did. Returns the clock from which on it reads again.
     #[inline(always)]
-    pub(crate) fn push_word<B: Bus>(&mut self, bus: &mut B, value: u16, clock: i32) {
-        self.push(bus, (value >> 8) as u8, clock);
-        self.push(bus, value as u8, clock + 1);
+    pub(crate) fn push_word<B: Bus>(&mut self, bus: &mut B, value: u16, clock: i32) -> i32 {
+        let high = self.push(bus, (value >> 8) as u8, clock);
+        self.push(bus, value as u8, clock + 1).max(high)
     }
 
     #[inline(always)]
@@ -124,8 +128,7 @@ impl Cpu {
     }
 
     pub(crate) fn php<B: Bus>(&mut self, bus: &mut B, clock: i32) -> i32 {
-        self.push(bus, self.status() | BREAK | UNUSED, clock + 3);
-        clock + 3
+        self.push(bus, self.status() | BREAK | UNUSED, clock + 3)
     }
 
     pub(crate) fn plp<B: Bus>(&mut self, bus: &mut B, clock: i32) -> i32 {

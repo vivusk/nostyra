@@ -151,9 +151,9 @@ impl Cpu {
             0x1E => modify!(asl, abx),
             0x1F => modify_then!(asl, ora, abx),
             0x20 => {
-                self.push_word(bus, self.pc.wrapping_add(2), clock + 4);
+                let clock = self.push_word(bus, self.pc.wrapping_add(2), clock + 4);
                 self.pc = (word >> 8) as u16;
-                clock + 6
+                clock + 1
             }
             0x21 => op!(and, izx),
             0x23 => modify_then!(rol, and, izx),
@@ -191,8 +191,7 @@ impl Cpu {
             0x47 => modify_then!(lsr, eor, zp),
             0x48 => {
                 self.pc = self.pc.wrapping_add(1);
-                self.push(bus, self.a, clock + 3);
-                clock + 3
+                self.push(bus, self.a, clock + 3)
             }
             0x49 => op!(eor, imm),
             0x4A => implied!(self.a = self.lsr(self.a)),
