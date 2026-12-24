@@ -123,17 +123,18 @@ impl Psg {
         }
     }
 
-    fn shift_noise(&mut self) {
-        let (taps, top) = match self.kind {
-            NoiseKind::Sega => (0x9, 15),
-            NoiseKind::Discrete => (0x3, 14),
+    /// Up to eight steps of the shift register at once: that many bits come in on the left
+    /// before one of them reaches the bits that are fed back.
+    #[inline]
+    fn shift_noise(&mut self, steps: u32) {
+        let (second, length) = match self.kind {
+            NoiseKind::Sega => (3, 16),
+            NoiseKind::Discrete => (1, 15),
         };
-        let feedback = if self.periods[NOISE] & 4 != 0 {
-            (self.noise & taps).count_ones() as u16 & 1
-        } else {
-            self.noise & 1
-        };
-        self.noise = self.noise >> 1 | feedback << top;
+        let white = self.periods[NOISE] & 4 != 0;
+        let feedback = self.noise ^ if white { self.noise >> second } else { 0 };
+        let new = feedback & ((1 << steps) - 1);
+        self.noise = self.noise >> steps | new << (length - steps);
     }
 
     /// What the channel puts out now.
@@ -177,12 +178,12 @@ impl Psg {
             let period = self.period(channel);
             let silent = self.volumes[channel] == 15
                 || channel < NOISE && self.kind == NoiseKind::Sega && period == 1;
-            if channel == NOISE || !silent && out.is_some() {
+            if !silent && out.is_some() {
                 let mut at = self.counters[channel];
                 while at <= ticks {
                     self.high[channel] = !self.high[channel];
                     if channel == NOISE && self.high[NOISE] {
-                        self.shift_noise();
+                        self.shift_noise(1);
                     }
                     if let Some(out) = out.as_deref_mut() {
                         self.hear(channel, self.clock + at * TICK, out);
@@ -194,7 +195,15 @@ impl Psg {
                 self.counters[channel] -= ticks;
             } else {
                 let after = ticks - self.counters[channel];
-                self.high[channel] ^= (after / period) & 1 == 0;
+                let changes = after / period + 1;
+                if channel == NOISE {
+                    let mut steps = (changes + i32::from(!self.high[NOISE])) as u32 / 2;
+                    while steps > 0 {
+                        self.shift_noise(steps.min(8));
+                        steps -= steps.min(8);
+                    }
+                }
+                self.high[channel] ^= changes & 1 != 0;
                 self.counters[channel] = period - after % period;
             }
         }
@@ -221,16 +230,20 @@ mod tests {
     #[test]
     fn listening_does_not_change_the_chip() {
         let mut steps = StepBuffer::new(48_000.0, 3_579_545.0, 100_000);
-        let (mut heard, mut muted) = (Psg::new(NoiseKind::Sega), Psg::new(NoiseKind::Sega));
         let commands = [
-            0x85, 0x12, 0x90, 0xA1, 0x00, 0xB3, 0xCF, 0x3F, 0xD0, 0xE7, 0xF2, 0x9F,
+            0x85, 0x12, 0x90, 0xA1, 0x00, 0xB3, 0xCF, 0x3F, 0xD0, 0xE7, 0xF2, 0x9F, 0xE4, 0xE0,
+            0xC2, 0x00, 0xE7, 0xFF, 0xE3, 0xF0, 0xE5,
         ];
-        for (at, command) in commands.into_iter().cycle().take(400).enumerate() {
-            let now = at as i32 * 211;
-            heard.write(command, now, Some(&mut steps));
-            muted.write(command, now, None);
-            let seen = |p: &Psg| (p.counters, p.high, p.noise, p.clock, p.periods);
-            assert_eq!(seen(&heard), seen(&muted), "after write {at}");
+        for kind in [NoiseKind::Sega, NoiseKind::Discrete] {
+            let (mut heard, mut muted) = (Psg::new(kind), Psg::new(kind));
+            for (at, command) in commands.into_iter().cycle().take(2000).enumerate() {
+                let now = at as i32 * (211 + at as i32 % 3 * 400);
+                let now = now.max(heard.clock);
+                heard.write(command, now, Some(&mut steps));
+                muted.write(command, now, None);
+                let seen = |p: &Psg| (p.counters, p.high, p.noise, p.clock, p.periods);
+                assert_eq!(seen(&heard), seen(&muted), "after write {at}");
+            }
         }
     }
 }
