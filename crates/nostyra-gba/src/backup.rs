@@ -245,15 +245,14 @@ impl Backup {
         let blocks = self.size() / 8;
         let start = usize::from(self.eeprom.address) % blocks * 8;
         let block = &mut self.data[start..start + 8];
-        // The first bit is the upper one of the last byte: files hold each block backwards.
+        // The first bit is the upper one of the first byte, in mGBA's files, too.
         if reads {
             self.eeprom.data = block
                 .iter()
-                .rev()
                 .fold(0, |data, &byte| data << 8 | u64::from(byte));
             self.eeprom.sending = 4 + DATA_BITS as u8;
         } else {
-            block.copy_from_slice(&self.eeprom.data.to_le_bytes());
+            block.copy_from_slice(&self.eeprom.data.to_be_bytes());
             self.eeprom.ready_at = clock + WRITE_TIME;
         }
         self.eeprom.received = 0;
