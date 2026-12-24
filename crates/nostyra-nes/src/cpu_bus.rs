@@ -175,7 +175,7 @@ impl Bus {
 
     fn read_ppu_status(&mut self, clock: i32) -> u8 {
         self.see_vblank(clock - 1);
-        let dot = self.clocks.dot(clock);
+        let dot = self.dot(clock);
         let value = self.ppu.read_status(dot.min(self.ppu.frame_dots));
         if (self.ppu.vblank_at..self.ppu.vblank_at + 3).contains(&dot) {
             // The CPU may miss the interrupt now.

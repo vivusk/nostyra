@@ -280,9 +280,15 @@ impl Ppu {
 
     /// With rendering on, odd frames leave out the last dot before the picture.
     fn shorten_frame(&mut self, end: i32) -> bool {
+        self.skips_dots && self.odd_frame && self.rendering() && self.may_shorten_before(end)
+    }
+
+    /// Whether the dot at which that is decided is still to come, but before `dot`.
+    #[inline(always)]
+    pub(crate) fn may_shorten_before(&self, dot: i32) -> bool {
         const DECIDED: i32 = 338;
-        let at = self.line_start + DECIDED;
-        self.skips_dots && self.odd_frame && self.rendering() && self.pos <= at && end > at
+        let at = self.pre_render + DECIDED;
+        self.pos <= at && dot > at
     }
 
     /// The end of the frame: `pos` starts again.
@@ -297,6 +303,8 @@ impl Ppu {
         self.line_start = 0;
         self.quiet_until = 0;
         self.line_v = None;
+        // The last line fetched some for the line after the picture.
+        self.sprites.clear();
         self.next_hit = None;
         self.rises.start_frame();
     }

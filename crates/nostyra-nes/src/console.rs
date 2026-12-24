@@ -279,6 +279,15 @@ impl Bus {
         self.apu.irq() || self.timer != Timer::None && self.board.irq()
     }
 
+    /// The dot at `clock`, also if this frame turns out to be a dot shorter just before.
+    #[inline(always)]
+    pub(crate) fn dot(&mut self, clock: i32) -> i32 {
+        if self.ppu.may_shorten_before(self.clocks.dot(clock)) {
+            self.sync_ppu(clock);
+        }
+        self.clocks.dot(clock)
+    }
+
     /// Runs the PPU up to `clock`.
     #[inline(always)]
     pub(crate) fn sync_ppu(&mut self, clock: i32) {
@@ -309,7 +318,7 @@ impl Bus {
                 }
             }
             Timer::Rises | Timer::Lines => {
-                let dot = self.clocks.dot(clock).min(self.ppu.frame_dots);
+                let dot = self.dot(clock).min(self.ppu.frame_dots);
                 self.ppu.count_rises(dot);
                 let rises = std::mem::take(&mut self.ppu.rises.count);
                 if rises > 0 {

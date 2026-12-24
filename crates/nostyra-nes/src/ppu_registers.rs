@@ -41,7 +41,9 @@ impl Ppu {
             Hit::Never => false,
             Hit::After(dot) if at <= dot => false,
             Hit::Unknown | Hit::After(_) => {
-                self.advance(at);
+                // The console has been there already if that can happen.
+                let shortened = self.advance(at);
+                debug_assert!(!shortened);
                 self.sprite_hit
             }
         }

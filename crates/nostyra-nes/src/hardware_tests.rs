@@ -135,3 +135,38 @@ fn the_mmc6_protects_halves_of_its_ram() {
     assert_eq!(console.battery_ram()[0x200], 0);
     assert_eq!(console.work_ram()[0x20..0x25], [0x70, 0x70, 0x22, 0, 0x22]);
 }
+
+/// The PPU may only get to the end of the line before the picture because the CPU looks at
+/// the status. If that is where the frame gets shorter, the clocks have to know.
+#[test]
+fn reading_the_status_does_not_lose_the_short_frame() {
+    use nostyra_cpu_6502::Bus as _;
+    for status_read in [false, true] {
+        let mut console = Program::default().run(&rom(0, 0, true));
+        while !console.bus.ppu.odd_frame {
+            console.run_frame(true);
+        }
+        let bus = &mut console.bus;
+        let at = |bus: &crate::console::Bus, dot| bus.clocks.clock(bus.ppu.pre_render + dot);
+        bus.write(0x2001, 0x18, 5);
+        let origin = *bus.clocks.origin();
+        bus.write(0x2005, 0, at(bus, 300));
+        if status_read {
+            bus.read(0x2002, at(bus, 340));
+        }
+        bus.sync_all(at(bus, 400));
+        assert_eq!(origin - *bus.clocks.origin(), 1, "read: {status_read}");
+    }
+}
+
+/// A state is made between two frames and does not say which sprites the last line had.
+#[test]
+fn no_sprites_are_left_when_a_frame_starts() {
+    let mut console = Program::default().write(0x2001, 0x18).run(&rom(0, 0, true));
+    // All of them on the last lines.
+    console.bus.ppu.oam.fill(236);
+    console.bus.ppu.sprite_rows.invalidate();
+    console.run_frame(true);
+    assert_eq!(console.bus.ppu.sprites.count, 0);
+    assert!(!console.bus.ppu.sprites.zero);
+}

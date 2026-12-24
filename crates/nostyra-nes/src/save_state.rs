@@ -126,7 +126,6 @@ impl Ppu {
         self.fine_x &= 7;
         self.latches = self.latches.map(|latch| latch & 1);
         self.start_frame();
-        self.sprites.clear();
         self.sprite_rows.invalidate();
         self.cache.forget_all(&self.palette, self.mask);
         self.show_latched_banks();
