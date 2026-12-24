@@ -79,3 +79,33 @@ fn a_timer_sets_its_flag_in_time() {
     assert_eq!(chip.status_stable_until(end - 1), end);
     assert_eq!(chip.status(end, false) & 3, 2);
 }
+
+#[test]
+fn a_sample_written_at_the_very_end_of_a_frame_is_heard_in_the_next() {
+    let mut chip = Ym2612::new();
+    let send = |chip: &mut Ym2612, port, register, value, now| {
+        chip.write(port, register, now, true);
+        chip.write(port + 1, value, now, true);
+    };
+    send(&mut chip, 2, 0xB6, 0xC0, 0);
+    send(&mut chip, 0, 0x2B, 0x80, 0);
+    let frame = 100 * SAMPLE + SAMPLE / 2;
+    for number in 0..4 {
+        // Behind the last whole sample.
+        send(
+            &mut chip,
+            0,
+            0x2A,
+            if number % 2 == 0 { 0xFF } else { 0 },
+            frame - 1,
+        );
+        chip.run(frame, true);
+        chip.rebase(frame);
+        chip.samples.clear();
+        send(&mut chip, 0, 0x2A, 0x80, 50 * SAMPLE);
+        chip.run(60 * SAMPLE, true);
+        let first = chip.samples[5][0];
+        assert_eq!(first > 0, number % 2 == 0);
+        assert!(first.abs() > 1000 && chip.samples[55][0].abs() < 1000);
+    }
+}

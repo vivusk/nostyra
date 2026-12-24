@@ -92,6 +92,10 @@ impl Ym2612 {
     pub fn rebase(&mut self, clocks: i32) {
         self.clock -= clocks;
         self.busy_until = self.busy_until.saturating_sub(clocks);
+        // Written after the last whole sample.
+        for (at, _) in &mut self.dac_changes {
+            *at -= clocks;
+        }
         self.timers.rebase(clocks);
     }
 
