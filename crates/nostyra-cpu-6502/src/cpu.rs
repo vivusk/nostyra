@@ -28,6 +28,8 @@ pub struct Cpu {
     pub overflow: bool,
     pub decimal: bool,
     pub irq_off: bool,
+    /// By an opcode that only a reset ends.
+    pub(crate) stopped: bool,
 }
 
 impl Cpu {
@@ -47,12 +49,17 @@ impl Cpu {
     pub fn reset<B: Bus>(&mut self, bus: &mut B, clock: i32) -> i32 {
         self.s = self.s.wrapping_sub(3);
         self.irq_off = true;
+        self.stopped = false;
         self.pc = read_vector(bus, 0xFFFC, clock + 7);
         clock + 7
     }
 
-    /// Enters an interrupt handler (IRQ `0xFFFE`, NMI `0xFFFA`) and returns the clock.
+    /// Enters an interrupt handler (IRQ `0xFFFE`, NMI `0xFFFA`) and returns the clock. If an
+    /// opcode has stopped the chip, nothing happens and the clock stays the same.
     pub fn interrupt<B: Bus>(&mut self, bus: &mut B, vector: u16, clock: i32) -> i32 {
+        if self.stopped {
+            return clock;
+        }
         self.enter_handler(bus, vector, clock, UNUSED)
     }
 
