@@ -250,7 +250,7 @@ impl Bus {
             0 => channel.volume = value,
             1 => channel.feedback = value,
             2 => {
-                channel.output = value as i8;
+                channel.set_output(value);
                 self.sound.set_level(&mut self.synth, clock);
             }
             _ => channel.shift = channel.shift & 0xF00 | u16::from(value),
