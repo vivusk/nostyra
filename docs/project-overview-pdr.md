@@ -21,7 +21,7 @@ Nostyra is a free, open-source, cross-platform retro game launcher + emulation f
 ## 3. Non-Goals
 
 - No ROM distribution, ROM download, or piracy links.
-- No custom emulation cores beyond the families listed in [Own emulation cores](code-standards.md#own-emulation-cores). The first is `crates/nostyra-snes`, our own SNES core, written from scratch to replace Snes9x (goal: at least twice its speed with unlimited fps); the second is `crates/nostyra-sega`, for Mega Drive, Master System, Game Gear and SG-1000, to replace Genesis Plus GX; the others follow. Every system runs on libretro cores, ours included.
+- No custom emulation cores beyond the families listed in [Own emulation cores](code-standards.md#own-emulation-cores). The first is `crates/nostyra-snes`, our own SNES core, written from scratch to replace Snes9x (goal: at least twice its speed with unlimited fps); `crates/nostyra-nes` is to replace Mesen; `crates/nostyra-sega`, for Mega Drive, Master System, Game Gear and SG-1000, is to replace Genesis Plus GX; the others follow. Every system runs on libretro cores, ours included.
 - No console ports. The web edition (M16) is desktop Chrome / Edge only, on thirteen systems, and never replaces the desktop app.
 - No accounts or telemetry by default.
 - No hosted game streaming and no central accounts for netplay: online co-op exchanges inputs peer to peer; the only server is a small self-hosted signaling + relay service that stores nothing after a room closes.

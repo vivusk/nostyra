@@ -34,6 +34,12 @@ members = [
     "crates/nostyra-core-kit",
     # Our own SNES libretro core (cdylib), loaded like any other core.
     "crates/nostyra-snes",
+    # The 6502 for our cores of machines built around one.
+    "crates/nostyra-cpu-6502",
+    # Our own NES libretro core.
+    "crates/nostyra-nes",
+    # Our own Game Boy / Game Boy Color core.
+    "crates/nostyra-gb",
     # Our own Mega Drive, Master System, Game Gear and SG-1000 core.
     "crates/nostyra-sega",
 ]
@@ -65,6 +71,7 @@ rom-patch = { path = "crates/rom-patch" }
 config-layers = { path = "crates/config-layers", default-features = false }
 system-catalog = { path = "crates/system-catalog" }
 nostyra-core-kit = { path = "crates/nostyra-core-kit" }
+nostyra-cpu-6502 = { path = "crates/nostyra-cpu-6502" }
 rewind-ring = { path = "crates/rewind-ring" }
 disc-image = { path = "crates/disc-image" }
 content-file-source = { path = "crates/content-file-source" }
@@ -199,6 +206,12 @@ opt-level = 3
 
 # The SNES core's inner loops span modules: one unit lets them inline freely.
 [profile.release.package.nostyra-snes]
+codegen-units = 1
+
+[profile.release.package.nostyra-nes]
+codegen-units = 1
+
+[profile.release.package.nostyra-gb]
 codegen-units = 1
 
 [profile.release.package.nostyra-sega]

@@ -4238,6 +4238,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "nostyra-cpu-6502"
+version = "0.7.1"
+
+[[package]]
+name = "nostyra-gb"
+version = "0.7.1"
+dependencies = [
+ "flate2",
+ "nostyra-core-kit",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "nostyra-launcher"
 version = "0.7.1"
 dependencies = [
@@ -4277,6 +4290,15 @@ dependencies = [
  "tracing",
  "windows-sys 0.60.2",
  "zip",
+]
+
+[[package]]
+name = "nostyra-nes"
+version = "0.7.1"
+dependencies = [
+ "flate2",
+ "nostyra-core-kit",
+ "nostyra-cpu-6502",
 ]
 
 [[package]]
