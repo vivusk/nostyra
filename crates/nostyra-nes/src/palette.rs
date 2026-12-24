@@ -64,6 +64,8 @@ fn decode(number: usize) -> u32 {
 pub struct Palette {
     /// Background 0 to 15, sprites 16 to 31.
     pub colors: [u32; 32],
+    /// The PPUs with PAL video have the emphasis bits for red and green the other way round.
+    pub pal: bool,
 }
 
 impl Palette {
@@ -72,7 +74,11 @@ impl Palette {
     pub fn update(&mut self, memory: &[u8; 32], mask: u8) -> usize {
         let all = all_colors();
         let grey = if mask & GREY != 0 { 0x30 } else { 0x3F };
-        let emphasis = usize::from(mask >> 5) << 6;
+        let emphasis = match mask >> 5 {
+            bits if self.pal => bits & 4 | bits >> 1 & 1 | bits << 1 & 2,
+            bits => bits,
+        };
+        let emphasis = usize::from(emphasis) << 6;
         let mut changed = 0;
         for (entry, (color, &number)) in self.colors.iter_mut().zip(memory).enumerate() {
             let new = all[emphasis | usize::from(number & grey)];

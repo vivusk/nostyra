@@ -307,6 +307,20 @@ fn a_stopped_chip_lets_the_time_pass() {
 }
 
 #[test]
+fn only_a_reset_wakes_a_stopped_chip() {
+    let (mut bus, mut cpu) = machine::<false>(&[0x02]);
+    bus.deadline = 1;
+    cpu.run(&mut bus, 0);
+    let stopped = cpu;
+    for vector in [0xFFFA, 0xFFFE] {
+        assert_eq!(cpu.interrupt(&mut bus, vector, 10), 10);
+    }
+    assert_eq!(cpu, stopped);
+    assert_eq!(cpu.reset(&mut bus, 20), 27);
+    assert_eq!(cpu.interrupt(&mut bus, 0xFFFE, 27), 34);
+}
+
+#[test]
 fn undocumented_results() {
     let run = |code: &[u8], a, x| {
         let (mut bus, mut cpu) = machine::<false>(code);

@@ -84,7 +84,8 @@ impl Eeprom {
             _ if self.count < 8 => self.shift = self.shift << 1 | u8::from(line),
             _ => {}
         }
-        self.count += 1;
+        // Nobody has to stop the clock when nothing goes on.
+        self.count = self.count.saturating_add(1);
     }
 
     fn clock_down(&mut self) {

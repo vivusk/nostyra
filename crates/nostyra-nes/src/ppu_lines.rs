@@ -48,6 +48,7 @@ impl Ppu {
             }
         }
         if dot < SPRITE_FETCHES_END {
+            self.oam_address = 0;
             self.fetch_sprites(
                 next,
                 (end.min(SPRITE_FETCHES_END) - PICTURE_END) as usize / 8,

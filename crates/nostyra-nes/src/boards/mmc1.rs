@@ -40,14 +40,15 @@ impl Board for Mmc1 {
         if address < 0x8000 {
             return;
         }
-        // Of two writes in a row, as read-modify-write instructions make, it takes the first.
-        if again {
-            return;
-        }
         let r = self;
         if value & 0x80 != 0 {
             r.shift = EMPTY;
             r.control |= 0x0C;
+            return;
+        }
+        // Of two writes in a row, as read-modify-write instructions make, it takes the first.
+        // The above is never left out.
+        if again {
             return;
         }
         let full = r.shift & 1 != 0;

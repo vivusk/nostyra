@@ -57,6 +57,9 @@ foreach ($file in $files) {
         $lineNo++
         if ($line -match '^\s*#\[cfg\(test\)\]') { break }
         if ($line -match '^\s*(//|\*|/\*)') { continue }
+        # Which files one of our own cores opens is its own business, as in any libretro core.
+        if ($rel -cmatch '^crates/nostyra-[a-z0-9]+/src/libretro_core\.rs$' -and
+            $line -cmatch '^\s*const EXTENSIONS: &.static CStr = c"[a-z0-9|]+";$') { continue }
         if ($line -cmatch $pattern) {
             Write-Output "${rel}:${lineNo}: $($line.Trim())"
             $found = $true

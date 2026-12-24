@@ -2,6 +2,7 @@
 //!
 //! States are only made between two frames, so nothing of a half drawn line is in them.
 
+use crate::boards::MAX_RAM;
 use crate::cartridge::Region;
 use crate::console::{Console, NEVER};
 use crate::ppu::Ppu;
@@ -11,9 +12,6 @@ use nostyra_cpu_6502::Cpu;
 /// Goes up by one when a release changes what is saved. Never change or reorder the fields
 /// of a released version: add new ones as `since` the next version. `state_tests` checks it.
 pub const VERSION: u32 = 1;
-
-/// The most battery RAM a cartridge can have: 64 KiB and the MMC5's own.
-const MAX_BATTERY_RAM: usize = 0x1_0400;
 
 /// A frame takes less than this many CPU cycles.
 const FRAME_CYCLES: i32 = 40_000;
@@ -41,7 +39,8 @@ state_fields!(Ppu: palette, oam, latches, oam_address, control, mask, vblank, sp
 
 impl SavedState for Console {
     const VERSION: u32 = VERSION;
-    const MAX_BATTERY_RAM: usize = MAX_BATTERY_RAM;
+    /// Room for the kilobyte that Mesen adds on the MMC5.
+    const MAX_BATTERY_RAM: usize = MAX_RAM + 0x400;
 
     fn tag(&self) -> [u8; 8] {
         // The regions run at other speeds: a state does not fit the other one.
@@ -58,6 +57,9 @@ impl SavedState for Console {
 
     fn sync_state(&mut self, codec: &mut StateCodec<'_>, battery_ram: usize) {
         let bus = &mut self.bus;
+        // A stopped CPU still points to the opcode that did it. Running that once more, before
+        // any interrupt, stops it again.
+        bus.one_more |= self.cpu.carry > 1;
         codec.bytes(bus.map.work_ram());
         codec.battery_ram(bus.battery_ram(), battery_ram);
         codec.bytes(bus.map.other_ram());
@@ -126,7 +128,6 @@ impl Ppu {
         self.fine_x &= 7;
         self.latches = self.latches.map(|latch| latch & 1);
         self.start_frame();
-        self.sprites.clear();
         self.sprite_rows.invalidate();
         self.cache.forget_all(&self.palette, self.mask);
         self.show_latched_banks();

@@ -8,7 +8,7 @@ use nostyra_cpu_6502::Cpu;
 
 use crate::apu::Apu;
 use crate::banks::{Banks, Sizes};
-use crate::boards::{board, chr_ram_size, ram_sizes, sound_ram_copy, Board, Timer};
+use crate::boards::{board, chr_ram_size, ram_sizes, sound_ram_copy, Board, Timer, MAX_RAM};
 use crate::cartridge::{Cartridge, Region};
 use crate::clock::Clocks;
 use crate::controllers::Controllers;
@@ -69,7 +69,9 @@ pub struct Bus {
     pub(crate) running: u8,
     /// The NMI of this frame's vertical blank is decided.
     pub(crate) vblank_seen: bool,
-    pub(crate) after_dummy_write: bool,
+    /// Clock of the last write that only put back what was read before. If the next one is
+    /// in the cycle after it, boards see two writes in a row.
+    pub(crate) dummy_write_at: i32,
     pub(crate) idle: IdleLoop,
 }
 
@@ -83,10 +85,13 @@ pub fn cpu_hz(region: Region) -> f64 {
 }
 
 impl Console {
-    /// `None` if this core does not know the cartridge's board.
+    /// `None` if this core does not know the cartridge's board, or none has that much RAM.
     pub fn new(cart: &Cartridge<'_>) -> Option<Self> {
         let board = board(cart)?;
         let (battery, work) = ram_sizes(cart);
+        if battery + work > MAX_RAM {
+            return None;
+        }
         let map = MemoryMap::new(cart.prg, battery, work);
         let chr_ram = chr_ram_size(cart);
         let banks = Banks::new(Sizes {
@@ -129,7 +134,7 @@ impl Console {
                 one_more: false,
                 running: 0,
                 vblank_seen: false,
-                after_dummy_write: false,
+                dummy_write_at: NEVER,
                 idle: IdleLoop::default(),
             },
         };
@@ -202,9 +207,14 @@ impl Console {
         } else {
             None
         };
-        if let Some(vector) = interrupt {
+        let entered = interrupt.is_some_and(|vector| {
+            let before = bus.clock;
+            bus.clock = self.cpu.interrupt(bus, vector, before);
+            // A stopped CPU does not answer.
+            bus.clock != before
+        });
+        if entered {
             bus.idle.dirty = true;
-            bus.clock = self.cpu.interrupt(bus, vector, bus.clock);
             bus.one_more = false;
             bus.pay_for_sound(BREAK);
         }
@@ -213,7 +223,7 @@ impl Console {
         if one_more {
             // Whatever is waiting comes after that one.
             bus.next_event = bus.clock + 1;
-        } else if interrupt.is_some() || late > 0 {
+        } else if entered || late > 0 {
             bus.let_one_run(bus.clock);
         }
     }
@@ -277,6 +287,15 @@ impl Bus {
         self.apu.irq() || self.timer != Timer::None && self.board.irq()
     }
 
+    /// The dot at `clock`, also if this frame turns out to be a dot shorter just before.
+    #[inline(always)]
+    pub(crate) fn dot(&mut self, clock: i32) -> i32 {
+        if self.ppu.may_shorten_before(self.clocks.dot(clock)) {
+            self.sync_ppu(clock);
+        }
+        self.clocks.dot(clock)
+    }
+
     /// Runs the PPU up to `clock`.
     #[inline(always)]
     pub(crate) fn sync_ppu(&mut self, clock: i32) {
@@ -307,7 +326,7 @@ impl Bus {
                 }
             }
             Timer::Rises | Timer::Lines => {
-                let dot = self.clocks.dot(clock).min(self.ppu.frame_dots);
+                let dot = self.dot(clock).min(self.ppu.frame_dots);
                 self.ppu.count_rises(dot);
                 let rises = std::mem::take(&mut self.ppu.rises.count);
                 if rises > 0 {
@@ -443,6 +462,7 @@ impl Bus {
         self.parity ^= cycles & 1;
         self.apu.finish_frame(cycles);
         self.expansion.finish_frame(cycles);
+        self.dummy_write_at = NEVER;
         self.vblank_seen = false;
         self.idle.dirty = true;
     }

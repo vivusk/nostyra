@@ -54,9 +54,12 @@ impl Clocks {
         &mut self.origin
     }
 
-    /// Brings a value from a damaged state into range.
+    /// Brings a value from a damaged state into range. Before the first frame it can be below
+    /// 0; another whole cycle would then be missing from the CPU's clock.
     pub fn repair(&mut self) {
-        self.origin = self.origin.rem_euclid(self.per_cycle);
+        if !(-self.per_cycle..self.per_cycle).contains(&self.origin) {
+            self.origin = self.origin.rem_euclid(self.per_cycle);
+        }
     }
 }
 

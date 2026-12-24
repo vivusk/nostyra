@@ -41,7 +41,9 @@ impl Ppu {
             Hit::Never => false,
             Hit::After(dot) if at <= dot => false,
             Hit::Unknown | Hit::After(_) => {
-                self.advance(at);
+                // The console has been there already if that can happen.
+                let shortened = self.advance(at);
+                debug_assert!(!shortened);
                 self.sprite_hit
             }
         }
@@ -220,6 +222,12 @@ impl Ppu {
 
     /// Bits 2 to 4 of a sprite's attributes do not exist.
     pub fn write_oam(&mut self, value: u8) {
+        if self.rendering() && (self.pre_render..self.frame_dots).contains(&self.pos) {
+            // The PPU is using the memory: all that happens is that the address goes to
+            // the next sprite.
+            self.oam_address = self.oam_address.wrapping_add(4);
+            return;
+        }
         let at = usize::from(self.oam_address);
         let value = if at % 4 == 2 { value & 0xE3 } else { value };
         if self.oam[at] != value {

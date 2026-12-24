@@ -12,7 +12,7 @@ pub const WRITABLE: u32 = 1 << 31;
 /// It may, but the board has to see it.
 pub const WATCHED: u32 = 1 << 30;
 
-/// Beyond all memory.
+/// Beyond all memory, which the PPU takes for its last page.
 const UNMAPPED_CHR: u32 = 1 << 20;
 
 /// Pages of 1 KiB in PPU memory: four nametables, then two for the MMC5, then CHR.
@@ -172,8 +172,11 @@ impl Banks {
         };
     }
 
+    /// A cartridge with four screens has them whatever the board says.
     fn mirror(&mut self, pages: [u32; 4]) {
-        if self.size.mirroring != Mirroring::FourScreen {
+        if self.size.mirroring == Mirroring::FourScreen {
+            self.mirror_as_wired();
+        } else {
             self.nametables = pages;
         }
     }

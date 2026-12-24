@@ -73,7 +73,7 @@ pub fn tile_pixels(low: u8, high: u8, palette: u8) -> u64 {
 }
 
 impl LineCache {
-    pub fn new(pages: usize) -> Self {
+    pub fn new(pages: usize, pal: bool) -> Self {
         let line = Line {
             index: [0; 256],
             colors: [0; 256],
@@ -89,7 +89,10 @@ impl LineCache {
             pages: vec![1; pages].into_boxed_slice(),
             rows: [[1; 32]; 4],
             palettes: [1; 16],
-            rgb: Palette::default(),
+            rgb: Palette {
+                pal,
+                ..Palette::default()
+            },
         }
     }
 

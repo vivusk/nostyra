@@ -87,7 +87,7 @@ impl Chip for Mmc5Sound {
     fn repair(&mut self, now: i32) {
         repair_next(&mut self.next_quarter, now);
         for pulse in &mut self.pulses {
-            pulse.period &= 0x7FF;
+            pulse.repair();
             repair_next(&mut pulse.next, now);
         }
     }

@@ -173,15 +173,40 @@ impl Board for X1005 {
     }
 }
 
-#[derive(Default)]
 pub struct X1017 {
     prg: [u8; 3],
     chr: [u8; 6],
     mode: u8,
+    /// What was last written to the lock of each part of the RAM.
     keys: [u8; 3],
+    /// From 0x6000 on: two parts of 2 KiB and one of 1 KiB.
+    ram: [u8; 0x1400],
 }
 
 state_fields!(X1017: prg, chr, mode, keys);
+
+impl Default for X1017 {
+    fn default() -> Self {
+        Self {
+            prg: [0; 3],
+            chr: [0; 6],
+            mode: 0,
+            keys: [0; 3],
+            ram: [0; 0x1400],
+        }
+    }
+}
+
+impl X1017 {
+    /// The RAM at an address, if its part has the right key.
+    fn unlocked(&mut self, address: u16) -> Option<&mut u8> {
+        const KEYS: [u8; 3] = [0xCA, 0x69, 0x84];
+        let at = usize::from(address.checked_sub(0x6000)?);
+        let part = at / 0x800;
+        let byte = self.ram.get_mut(at)?;
+        (self.keys[part] == KEYS[part]).then_some(byte)
+    }
+}
 
 impl Board for X1017 {
     fn write(&mut self, address: u16, value: u8, _again: bool) {
@@ -189,15 +214,29 @@ impl Board for X1017 {
         match address {
             0x7EF0..=0x7EF5 => self.chr[register] = value,
             0x7EF6 => self.mode = value,
-            // Keys for the RAM. All it takes is not to write by accident, which no game does.
             0x7EF7..=0x7EF9 => self.keys[register - 7] = value,
             0x7EFA..=0x7EFC => self.prg[register - 0xA] = value,
-            _ => {}
+            _ => {
+                if let Some(byte) = self.unlocked(address) {
+                    *byte = value;
+                }
+            }
         }
     }
 
+    fn read(&mut self, address: u16) -> Option<u8> {
+        // Locked RAM reads as 0.
+        (0x6000..0x7400)
+            .contains(&address)
+            .then(|| self.unlocked(address).map_or(0, |byte| *byte))
+    }
+
+    fn chip_ram(&mut self) -> Option<&mut [u8]> {
+        Some(&mut self.ram)
+    }
+
     fn banks(&self, banks: &mut Banks) {
-        banks.watched_ram();
+        banks.no_ram();
         for (slot, bank) in self.prg.into_iter().enumerate() {
             banks.prg8(slot, (bank >> 2).into());
         }

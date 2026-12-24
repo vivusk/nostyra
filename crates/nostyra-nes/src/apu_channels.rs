@@ -68,6 +68,11 @@ impl Envelope {
         }
     }
 
+    pub fn repair(&mut self) {
+        self.period &= 0xF;
+        self.decay &= 0xF;
+    }
+
     pub fn volume(&self) -> u8 {
         if self.constant {
             self.period
@@ -157,6 +162,13 @@ impl Pulse {
             steps += 1;
         }
         (self.next + steps * self.step_cycles(), probe)
+    }
+
+    /// Brings values from a damaged state into range, apart from `next`.
+    pub fn repair(&mut self) {
+        self.period &= 0x7FF;
+        self.step &= 7;
+        self.envelope.repair();
     }
 
     /// Lets the time up to `end` pass.

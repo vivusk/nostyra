@@ -138,6 +138,7 @@ impl Chip for Vrc6Sound {
     fn repair(&mut self, now: i32) {
         for voice in &mut self.voices {
             repair_next(&mut voice.next, now);
+            voice.step &= 0xF;
         }
     }
 }

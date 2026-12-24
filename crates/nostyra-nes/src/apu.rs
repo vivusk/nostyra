@@ -436,12 +436,13 @@ impl Apu {
         self.clock = self.clock.clamp(now - 0x1000, now);
         let soon = self.clock..=self.clock + LONGEST;
         for pulse in &mut self.pulses {
-            pulse.period &= 0x7FF;
+            pulse.repair();
             pulse.next = pulse.next.clamp(*soon.start(), *soon.end());
         }
         self.triangle.period &= 0x7FF;
         self.triangle.step &= 31;
         self.triangle.next = self.triangle.next.clamp(*soon.start(), *soon.end());
+        self.noise.envelope.repair();
         self.noise.period = self.noise.period.max(4);
         self.noise.shift &= 0x7FFF;
         self.noise.next = self.noise.next.clamp(*soon.start(), *soon.end());

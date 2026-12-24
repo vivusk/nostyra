@@ -74,7 +74,7 @@ impl CpuBus for Bus {
             return clock;
         }
         let clock = self.write(address, value, clock);
-        self.after_dummy_write = true;
+        self.dummy_write_at = clock;
         clock
     }
 
@@ -175,7 +175,7 @@ impl Bus {
 
     fn read_ppu_status(&mut self, clock: i32) -> u8 {
         self.see_vblank(clock - 1);
-        let dot = self.clocks.dot(clock);
+        let dot = self.dot(clock);
         let value = self.ppu.read_status(dot.min(self.ppu.frame_dots));
         if (self.ppu.vblank_at..self.ppu.vblank_at + 3).contains(&dot) {
             // The CPU may miss the interrupt now.
@@ -208,7 +208,7 @@ impl Bus {
 
     #[inline(never)]
     fn write_register(&mut self, address: u16, value: u8, clock: i32) -> i32 {
-        let again = std::mem::take(&mut self.after_dummy_write);
+        let again = clock == self.dummy_write_at.wrapping_add(1);
         if address == 0x4014 {
             return self.transfer_sprites(value, clock);
         }
@@ -313,7 +313,13 @@ impl Bus {
         self.sync_ppu(clock);
         self.sync_apu(clock);
         self.ppu.before_change();
+        // Once the picture begins, sprite memory does not take the rest.
+        const LONGEST: i32 = 514;
+        let late = self.ppu.rendering() && self.clocks.dot(clock + LONGEST) > self.ppu.pre_render;
         for low in 0..=255 {
+            if late {
+                self.sync_ppu(clock + 3 + 2 * i32::from(low));
+            }
             let address = u16::from_le_bytes([low, page]);
             let value = match self.map.get(address) {
                 Some(value) => value,
