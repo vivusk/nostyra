@@ -140,7 +140,7 @@ fn holes_are_zeros() {
 fn objects_take_time_from_the_processor() {
     let clocks = |list: &[u8], lines_left| {
         let list = [list, &[0, 0]].concat();
-        let mut zone = zone(MODE_160);
+        let mut zone = zone(MODE_160 | super::WIDE_CHARACTERS);
         zone.lines_left = lines_left;
         fetch(&mut zone, &memory(0, &list, &[])).1
     };
@@ -150,6 +150,15 @@ fn objects_take_time_from_the_processor() {
     assert_eq!(clocks(&[], 0), 16);
     let object = short(GRAPHICS, 0, 20, 0);
     assert_eq!(clocks(&object, 1), nothing + 8 + 3 * 20);
+    let long = long(GRAPHICS, 0, 0, 20, 0);
+    assert_eq!(clocks(&long.repeat(2), 1), nothing + 2 * (10 + 3 * 20));
+    // Each character is read, and then one byte or two of its picture.
+    let mut characters = long;
+    characters[1] |= CHARACTERS;
+    assert_eq!(
+        clocks(&characters.repeat(2), 1),
+        nothing + 2 * (10 + 9 * 20)
+    );
     // No list lasts longer than a line, not even one without an end.
     assert_eq!(clocks(&object.repeat(30), 1), 424);
 }

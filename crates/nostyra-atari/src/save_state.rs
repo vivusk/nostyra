@@ -22,6 +22,9 @@ use crate::tia_sound::TiaSound;
 /// of a released version: add new ones as `since` the next version. `state_tests` checks it.
 pub const VERSION: u32 = 1;
 
+/// The bit of `Cpu::carry` that is no flag.
+const STOPPED: u8 = 0x80;
+
 struct CpuState<'a>(&'a mut Cpu);
 
 impl StateItem for CpuState<'_> {
@@ -34,8 +37,14 @@ impl StateItem for CpuState<'_> {
         codec.field("y", &mut cpu.y);
         codec.field("s", &mut cpu.s);
         codec.field("status", &mut status);
+        // An opcode has stopped the chip: only a reset gets it going again.
+        let mut stopped = cpu.carry & STOPPED != 0;
+        codec.field("stopped", &mut stopped);
         if codec.is_loading() {
             cpu.set_status(status);
+            if stopped {
+                cpu.carry |= STOPPED;
+            }
         }
     }
 }

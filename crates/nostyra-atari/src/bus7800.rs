@@ -288,3 +288,57 @@ impl CpuBus for Bus {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cart7800::header::parse;
+
+    fn bus() -> Bus {
+        let file = vec![0; 0xC000];
+        let (rom, layout) = parse(&file).unwrap();
+        Bus::new(Memory::new(rom, layout), 7_159_090.0)
+    }
+
+    #[test]
+    fn the_older_chips_slow_the_processor_down() {
+        for (address, longer) in [
+            (0x08, 2),
+            (0x15, 2),
+            (0x280, 2),
+            (0x284, 2),
+            (0x480, 2),
+            (0x20, 0),
+            (0x28, 0),
+            (0x40, 0),
+            (0x1800, 0),
+            (0xF000, 0),
+        ] {
+            let mut bus = bus();
+            bus.read(address, 10);
+            assert_eq!(bus.time(10), 40 + longer, "reading {address:X}");
+            bus.write(address, 0, 10);
+            assert_eq!(bus.time(10), 40 + 2 * longer, "writing {address:X}");
+        }
+    }
+
+    #[test]
+    fn waiting_for_the_line_ends_where_it_begins() {
+        let mut bus = bus();
+        for (time, line) in [(0, 1), (450, 1), (460, 2)] {
+            bus.restart_clock(time);
+            let clock = bus.write(0x24, 0, 0);
+            assert_eq!(bus.time(clock), line * LINE);
+        }
+    }
+
+    #[test]
+    fn the_timer_counts_the_processors_cycles() {
+        let mut bus = bus();
+        bus.write(0x296, 10, 0);
+        assert_eq!(bus.read(0x284, 60), 9);
+        assert_eq!(bus.read(0x284, 70), 8);
+        assert_eq!(bus.read(0x285, 600), 0);
+        assert_eq!(bus.read(0x285, 700), 0x80);
+    }
+}

@@ -75,10 +75,12 @@ pub fn is_for_7800(file: &[u8]) -> bool {
     let Some(&[region, start, ..]) = file.last_chunk::<8>() else {
         return false;
     };
+    // The first 4 KiB with a signature; it cannot begin before the program does.
+    let first = usize::from(start >> 4) * 4 * KIB;
     file.len().is_multiple_of(4 * KIB)
         && region == 0xFF
         && matches!(start & 0xF, 3 | 7)
-        && start >= 0x40
+        && first >= (64 * KIB).saturating_sub(file.len()).max(16 * KIB)
 }
 
 /// The program and how it is laid out; `None` if this core does not know such cartridges.

@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use nostyra_core_kit::{Content, Input, Machine, Memory, Outputs, SavedState, StateCodec};
+use nostyra_cpu_6502::Cpu;
 
 use crate::fuzz_tests::{cartridge, state, ALL_CARTS};
 use crate::libretro_core::Console;
@@ -12,48 +13,48 @@ use crate::save_state::VERSION;
 /// for new kinds, columns: a changed one means that states made by a release can no longer be
 /// read. New or changed fields belong behind `since` with a new `VERSION`.
 const LAYOUTS: [[u64; ALL_CARTS]; VERSION as usize] = [[
-    0xDBC3F375BBD25182,
-    0xDBC3F375BBD25182,
-    0xC1AC502AE0827F02,
-    0xC05902334A6BC11E,
-    0xDBC3F375BBD25182,
-    0xC1AC502AE0827F02,
-    0xDBC3F375BBD25182,
-    0xC1AC502AE0827F02,
-    0xDBC3F375BBD25182,
-    0xC1AC502AE0827F02,
-    0xE8435A250E80ADDF,
-    0xDBC3F375BBD25182,
-    0xB3F934B5EDD3DFA,
-    0xDBC3F375BBD25182,
-    0xDBC3F375BBD25182,
-    0xDECD32C57B0F502,
-    0x3E6C1CFED86AFDB6,
-    0xDBC3F375BBD25182,
-    0xDBC3F375BBD25182,
-    0x3FEB6F63C6FE2CC2,
-    0xDBC3F375BBD25182,
-    0xDBC3F375BBD25182,
-    0xC1AC502AE0827F02,
-    0xDBC3F375BBD25182,
-    0xC1AC502AE0827F02,
-    0xDBC3F375BBD25182,
-    0xC1AC502AE0827F02,
-    0xDBC3F375BBD25182,
+    0x64DF3C5BA966AE9A,
+    0x64DF3C5BA966AE9A,
+    0x4AC79910CE16DC1A,
+    0x236521FD658EF096,
+    0x64DF3C5BA966AE9A,
+    0x4AC79910CE16DC1A,
+    0x64DF3C5BA966AE9A,
+    0x4AC79910CE16DC1A,
+    0x64DF3C5BA966AE9A,
+    0x4AC79910CE16DC1A,
+    0xC0CB0B134ADCA4B7,
+    0x64DF3C5BA966AE9A,
+    0x3A68EFF43C3FC622,
+    0x64DF3C5BA966AE9A,
+    0x64DF3C5BA966AE9A,
+    0x32B65CA50D880B1A,
+    0xD8CBC7D5671B9DDE,
+    0x64DF3C5BA966AE9A,
+    0x64DF3C5BA966AE9A,
+    0xF3D65D834391925A,
+    0x64DF3C5BA966AE9A,
+    0x64DF3C5BA966AE9A,
+    0x4AC79910CE16DC1A,
+    0x64DF3C5BA966AE9A,
+    0x4AC79910CE16DC1A,
+    0x64DF3C5BA966AE9A,
+    0x4AC79910CE16DC1A,
+    0x64DF3C5BA966AE9A,
     // The 7800's.
-    0x4BB54E4EE00E636,
-    0x4BB54E4EE00E636,
-    0x81895A05E5FB8DC5,
-    0x336A0051DF530585,
-    0x4BB54E4EE00E636,
-    0x81895A05E5FB8DC5,
-    0xE92D7B546D5218F6,
-    0x4BB54E4EE00E636,
-    0x81895A05E5FB8DC5,
-    0x59294074CC4125C5,
-    0x23B78DD157E349D6,
-    0x4BB54E4EE00E636,
-    0x4BB54E4EE00E636,
+    0x1F2699E2DF84163E,
+    0x1F2699E2DF84163E,
+    0x5228A682EBE1D2CD,
+    0x20402CBE0A6AD98D,
+    0x1F2699E2DF84163E,
+    0x5228A682EBE1D2CD,
+    0x9B3D51C25B2EE1FE,
+    0x1F2699E2DF84163E,
+    0x5228A682EBE1D2CD,
+    0xDD6AADFDC38BDACD,
+    0xC61F882A8D062ADE,
+    0x1F2699E2DF84163E,
+    0x1F2699E2DF84163E,
 ]];
 
 #[test]
@@ -154,5 +155,69 @@ fn write_states_of_this_version() {
         let mut file = flate2::write::GzEncoder::new(file, flate2::Compression::best());
         std::io::Write::write_all(&mut file, &state(&mut console)).unwrap();
         file.finish().unwrap();
+    }
+}
+
+fn cpu(console: &mut Console) -> &mut Cpu {
+    match console {
+        Console::Atari2600(console, _) => &mut console.cpu,
+        Console::Atari7800(console) => &mut console.cpu,
+    }
+}
+
+/// A program that halts the processor in its first frame. On the 7800 an interrupt comes in
+/// every line of the picture; its handler, like the program after the halt, counts in RAM.
+fn halting_program(is_7800: bool) -> (Vec<u8>, usize) {
+    let code: &[u8] = &[
+        0xA9, 0x18, 0x85, 0x2C, // 0xF000: lda #0x18, sta DPPH
+        0xA9, 0x00, 0x85, 0x30, // lda #0, sta DPPL
+        0xA9, 0x80, 0x8D, 0x00, 0x18, // lda #0x80, sta 0x1800: one line and an interrupt
+        0xA9, 0x40, 0x85, 0x3C, // lda #0x40, sta CTRL
+        0x38, // sec
+        0x02, // the halt
+        0xE6, 0x90, // 0xF013: inc 0x90
+        0x4C, 0x13, 0xF0, // jmp 0xF013
+    ];
+    let mut rom = vec![0; if is_7800 { 0xC000 } else { 0x1000 }];
+    let start = rom.len() - 0x1000;
+    rom[start..][..code.len()].copy_from_slice(code);
+    let end = rom.len();
+    let signature = if is_7800 { [0xFF, 0x47] } else { [0; 2] };
+    rom[end - 8..end - 6].copy_from_slice(&signature);
+    rom[end - 6..].copy_from_slice(&[0x13, 0xF0, 0, 0xF0, 0x13, 0xF0]);
+    (rom, if is_7800 { 0x2090 } else { 0x10 })
+}
+
+#[test]
+fn a_stopped_processor_stays_stopped_after_loading() {
+    for is_7800 in [false, true] {
+        let (rom, counter) = halting_program(is_7800);
+        let mut console = test_rom(&rom);
+        assert_eq!(matches!(console, Console::Atari7800(_)), is_7800);
+        play(&mut console, 3, 0);
+        let stopped = *cpu(&mut console);
+        // With the carry that the program has set.
+        assert_eq!(stopped.carry, 0x81);
+        let saved = state(&mut console);
+
+        // Loaded where the processor never stopped.
+        let mut loaded = test_rom(&rom);
+        cpu(&mut loaded).pc = 0xF013;
+        play(&mut loaded, 1, 0);
+        assert!(loaded.load_state(&saved));
+        assert_eq!(cpu(&mut loaded).carry, 0x81);
+        assert!(state(&mut loaded) == saved);
+        assert!(play(&mut loaded, 5, 0) == play(&mut console, 5, 0));
+        assert_eq!(play(&mut loaded, 1, 0).1[counter], 0);
+        assert_eq!(cpu(&mut loaded).pc, stopped.pc);
+
+        // The reset line gets it going, but only up to the same place. A state from before
+        // the halt does as well.
+        let before = state(&mut test_rom(&rom));
+        assert!(loaded.load_state(&before));
+        assert_eq!(cpu(&mut loaded).carry & 0x80, 0);
+        console.reset();
+        assert_eq!(cpu(&mut console).carry & 0x80, 0);
+        assert_eq!(cpu(&mut console).pc, 0xF000);
     }
 }

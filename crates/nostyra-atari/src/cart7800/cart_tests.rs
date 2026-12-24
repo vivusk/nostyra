@@ -47,6 +47,8 @@ fn files_for_the_7800_are_told_from_those_for_the_2600() {
         "../../../../test-assets/roms/nostyra-test.a26"
     )));
     assert!(!is_for_7800(&[0xFF; 0x4000]));
+    // Signed from $4000 on, but it only begins at $C000.
+    assert!(!is_for_7800(&program(16)));
     assert!(!is_for_7800(&[0x47; 5]));
 }
 
