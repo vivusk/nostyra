@@ -103,10 +103,9 @@ impl Bus {
                 return clock;
             }
             0x46 => self.start_sprite_copy(value, clock),
-            0x40 => {
+            0x40..=0x4B => {
                 self.change_picture(clock, |ppu| ppu.write(register, value, clock));
             }
-            0x41..=0x4B => self.ppu.write(register, value, clock),
             0x4D => self.speed_armed = value & 1 != 0,
             0x4F => self.ppu.vram_bank = value & 1,
             0x51..=0x55 => return self.write_block_copy(register, value, clock),

@@ -83,3 +83,73 @@ fn a_copy_goes_on_when_the_lcd_comes_back() {
         assert_eq!(read(&mut console, 0x55), 0xFF);
     }
 }
+
+/// `change` runs after every block. Every line has to get one block, right after drawing.
+fn check_blocks(name: &str, mut change: impl FnMut(&mut Console, u8)) {
+    let mut console = color();
+    write(&mut console, 0x4A, 0);
+    write(&mut console, 0x4B, 80);
+    write(&mut console, 0x55, 0xBF);
+    console.bus.frame_end = u64::MAX;
+    for line in 0..64 {
+        // The last moment at which the line is still being drawn, and its real end.
+        let mut end = 0;
+        wait_until(&mut console, |c| {
+            let clock = c.bus.clock;
+            c.bus.ppu.advance(clock);
+            if c.bus.ppu.beam.line == line && !c.bus.ppu.is_hblank(clock) {
+                end = c.bus.ppu.beam.start + c.bus.ppu.draw_end(line);
+            }
+            read(c, 0x55) != 0x3F - line
+        });
+        assert_eq!(console.bus.ppu.beam.line, line, "{name}");
+        // The block took 36 clocks, and an instruction may have been running.
+        let late = console.bus.clock - 36 - end;
+        assert!((1..16).contains(&late), "{name}, line {line}: {late}");
+        change(&mut console, line);
+    }
+    assert_eq!(read(&mut console, 0x55), 0xFF, "{name}");
+}
+
+#[test]
+fn every_line_gets_one_block_whatever_changes_in_the_pause() {
+    check_blocks("nothing", |_, _| {});
+    check_blocks("fine scroll", |c, line| write(c, 0x43, 7 * (!line & 1)));
+    check_blocks("window", |c, line| {
+        write(c, 0x40, if line % 3 == 0 { 0xB1 } else { 0x91 });
+    });
+    check_blocks("sprites", |c, line| {
+        if line == 0 {
+            write(c, 0x40, 0x93);
+        }
+        let clock = c.bus.clock;
+        for sprite in 0..10 {
+            let y = if line % 2 == 0 { line + 17 } else { 0 };
+            c.bus.write(0xFE00 + 4 * sprite, y, clock);
+            c.bus.write(0xFE01 + 4 * sprite, 16 * sprite as u8, clock);
+        }
+    });
+}
+
+/// The window of this picture says nothing about line 0 of the next one.
+#[test]
+fn the_first_block_of_a_picture_comes_right_after_drawing() {
+    let mut console = color();
+    for (register, value) in [(0x4A, 50), (0x4B, 7), (0x40, 0xB1)] {
+        write(&mut console, register, value);
+    }
+    wait_for(&mut console, 143, 3);
+    write(&mut console, 0x55, 0x85);
+    wait_for(&mut console, 0, 3);
+    assert_eq!(read(&mut console, 0x55), 4);
+    let clock = console.bus.clock;
+    let end = console.bus.ppu.draw_end(0);
+    assert_eq!(
+        console.bus.ppu.next_hblank(clock),
+        console.bus.block_copy.next
+    );
+    assert_eq!(
+        console.bus.ppu.beam.start + end + 1,
+        console.bus.block_copy.next
+    );
+}

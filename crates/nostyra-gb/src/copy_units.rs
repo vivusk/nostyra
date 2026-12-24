@@ -125,7 +125,7 @@ impl Bus {
         for (address, sprite) in (start..).zip(&mut sprites) {
             *sprite = self.read(address, clock);
         }
-        self.ppu.store_oam(&sprites, clock);
+        self.change_picture(clock, |ppu| ppu.store_oam(&sprites, clock));
     }
 
     fn copy_block(&mut self, clock: u64) {

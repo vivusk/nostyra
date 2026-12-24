@@ -230,7 +230,7 @@ impl Bus {
             }
             0xFE00.. => {
                 if !self.sprite_copy.is_busy(clock) {
-                    self.ppu.write_oam(address, value, clock);
+                    self.change_picture(clock, |ppu| ppu.write_oam(address, value, clock));
                     self.reschedule();
                 }
             }

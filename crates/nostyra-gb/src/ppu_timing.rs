@@ -337,9 +337,16 @@ impl Ppu {
         } else if line + 1 < VBLANK_LINE {
             LINE + self.draw_end(line + 1)
         } else {
-            u64::from(LINES - line) * LINE + self.draw_end(0)
+            u64::from(LINES - line) * LINE + self.first_draw_end()
         };
         self.beam.start + end + COPY_DELAY
+    }
+
+    /// End of drawing on the first line of the next picture. Whether this one has reached
+    /// the window does not matter there.
+    fn first_draw_end(&mut self) -> u64 {
+        let has_window = self.lcdc & WINDOW_ON != 0 && self.wx <= 166 && self.wy == 0;
+        self.shortest_end(0) + if has_window { WINDOW_DELAY } else { 0 }
     }
 
     /// Nothing is drawn or looked for, between lines or because the LCD is off.
