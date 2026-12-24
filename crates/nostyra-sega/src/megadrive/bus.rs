@@ -1,0 +1,266 @@
+//! What the 68000 sees.
+
+use super::clock::RefreshClock;
+use super::memory::Memory16;
+use super::pads::{Players, Port};
+use super::sound::Sound;
+use crate::m68k::{M68kBus, Time};
+use crate::vdp::{Request, Vdp};
+
+/// Everything around the processor.
+pub struct Bus {
+    pub memory: Memory16,
+    pub vdp: Vdp,
+    pub sound: Sound,
+    pub ports: [Port; 3],
+    pub players: Players,
+    pub clock: RefreshClock,
+    /// Register A10001.
+    pub version: u8,
+
+    /// See [`M68kBus::stable_until`].
+    changed: bool,
+    limit: i32,
+}
+
+impl Bus {
+    pub fn new(memory: Memory16, vdp: Vdp, sound: Sound, version: u8) -> Self {
+        Self {
+            memory,
+            vdp,
+            sound,
+            ports: Default::default(),
+            players: Players::default(),
+            clock: RefreshClock::default(),
+            version,
+            changed: false,
+            limit: i32::MAX,
+        }
+    }
+
+    fn read_io(&mut self, address: u32, now: i32) -> u8 {
+        let register = address >> 1 & 0xF;
+        match register {
+            0 => self.version,
+            1..=3 => {
+                let port = register as usize - 1;
+                // A controller may forget its step after a while.
+                self.changed |= port < 2;
+                let other = self.ports[1].read(&self.players, 0, now);
+                self.ports[port].read(&self.players, other, now)
+            }
+            4..=6 => self.ports[register as usize - 4].direction(),
+            7 | 10 | 13 => 0xFF,
+            9 | 12 | 15 => self.ports[register as usize / 3 - 3].serial(),
+            _ => 0,
+        }
+    }
+
+    fn write_io(&mut self, address: u32, value: u8, now: i32) {
+        let register = address as usize >> 1 & 0xF;
+        match register {
+            1..=3 => self.ports[register - 1].write_data(value, now),
+            4..=6 => self.ports[register - 4].write_direction(value, now),
+            9 | 12 | 15 => self.ports[register / 3 - 3].write_serial(value),
+            _ => {}
+        }
+    }
+
+    fn read_device8(&mut self, address: u32, now: i32) -> u8 {
+        match address >> 16 & 0xFF {
+            0..0x80 => self.memory.read_cartridge8(address),
+            0xA0 => {
+                self.changed = true;
+                self.sound.read_from_68k(address as u16, &self.memory, now)
+            }
+            0xA1 => match address & 0xFF00 {
+                0x0000 => self.read_io(address, now),
+                0x1100 if address & 1 == 0 => {
+                    self.changed = true;
+                    u8::from(!self.sound.bus_is_free(now))
+                }
+                _ => 0xFF,
+            },
+            0xC0..0xE0 => {
+                let word = self.read_vdp(address, now);
+                word.to_be_bytes()[address as usize & 1]
+            }
+            _ => 0xFF,
+        }
+    }
+
+    fn read_device16(&mut self, address: u32, now: i32) -> u16 {
+        match address >> 16 & 0xFF {
+            0xC0..0xE0 => self.read_vdp(address, now),
+            0xA0 => u16::from(self.read_device8(address, now)) * 0x101,
+            0xA1 if address & 0xFF00 == 0 => u16::from(self.read_io(address, now)) * 0x101,
+            _ => {
+                let high = self.read_device8(address & !1, now);
+                u16::from_be_bytes([high, self.read_device8(address | 1, now)])
+            }
+        }
+    }
+
+    fn read_vdp(&mut self, address: u32, now: i32) -> u16 {
+        match address & 0x1C {
+            0x00 => {
+                self.changed = true;
+                self.vdp.read_data(now)
+            }
+            0x04 => {
+                let flags = self.vdp.has_flags();
+                let status = self.vdp.read_status(now);
+                self.changed |= flags;
+                self.limit = self.limit.min(self.vdp.status_stable(now));
+                status
+            }
+            0x08 | 0x0C => {
+                self.limit = self.limit.min(now + 1);
+                self.vdp.read_position(now)
+            }
+            _ => 0xFFFF,
+        }
+    }
+
+    fn write_device8(&mut self, address: u32, value: u8, time: &mut Time) {
+        self.changed = true;
+        let now = self.clock.now(time.clock);
+        match address >> 16 & 0xFF {
+            0..0x80 => self.memory.write_cartridge8(address, value),
+            0xA0 => self
+                .sound
+                .write_from_68k(address as u16, value, &mut self.memory, now),
+            0xA1 => match address & 0xFF00 {
+                0x0000 if address & 1 != 0 => self.write_io(address, value, now),
+                0x1100 if address & 1 == 0 => {
+                    self.sound
+                        .request_bus(value & 1 != 0, &mut self.memory, now);
+                }
+                0x1200 if address & 1 == 0 => {
+                    self.sound.set_reset(value & 1 == 0, &mut self.memory, now);
+                }
+                0x3000 => self.memory.write_control(address, value),
+                _ => {}
+            },
+            0xC0..0xE0 if address & 0x1C == 0x10 => {
+                if address & 1 != 0 {
+                    self.sound.write_psg(value, &mut self.memory, now);
+                }
+            }
+            0xC0..0xE0 => self.write_vdp(address, u16::from(value) * 0x101, time),
+            _ => {}
+        }
+    }
+
+    fn write_device16(&mut self, address: u32, value: u16, time: &mut Time) {
+        let [high, low] = value.to_be_bytes();
+        match address >> 16 & 0xFF {
+            0xC0..0xE0 if address & 0x1C != 0x10 => {
+                self.changed = true;
+                self.write_vdp(address, value, time);
+            }
+            // The sound processor's bus is eight bits wide.
+            0xA0 => self.write_device8(address & !1, high, time),
+            _ => {
+                self.write_device8(address & !1, high, time);
+                self.write_device8(address | 1, low, time);
+            }
+        }
+    }
+
+    fn write_vdp(&mut self, address: u32, value: u16, time: &mut Time) {
+        let now = self.clock.now(time.clock);
+        match address & 0x1C {
+            0x00 => {
+                let done = self.vdp.write_data(value, now);
+                self.clock.wait_until(time, done);
+            }
+            0x04 => match self.vdp.write_control(value, now) {
+                Request::Nothing => {}
+                Request::CheckInterrupts => time.until = time.clock,
+                Request::Copy => self.copy_to_vdp(time),
+            },
+            _ => {}
+        }
+    }
+
+    /// The processor stands still while the VDP reads from its bus.
+    fn copy_to_vdp(&mut self, time: &mut Time) {
+        let mut now = self.clock.now(time.clock);
+        loop {
+            let chunk = self.vdp.next_chunk(now);
+            now = chunk.until;
+            let memory = &self.memory;
+            let words = (0..chunk.words).map(|at| {
+                // The source stays within 128 KiB.
+                let word = chunk.source & !0xFFFF | (chunk.source + at) & 0xFFFF;
+                memory.read16(word << 1).unwrap_or_else(|| {
+                    let high = memory.read_cartridge8(word << 1);
+                    u16::from_be_bytes([high, memory.read_cartridge8(word << 1 | 1)])
+                })
+            });
+            if !self.vdp.store_chunk(words) {
+                break;
+            }
+        }
+        self.clock.wait_until(time, now);
+    }
+}
+
+impl M68kBus for Bus {
+    #[inline]
+    fn fetch(&mut self, address: u32, time: &mut Time) -> u16 {
+        self.read16(address, time)
+    }
+
+    #[inline]
+    fn read8(&mut self, address: u32, time: &mut Time) -> u8 {
+        match self.memory.read8(address) {
+            Some(value) => value,
+            None => self.read_device8(address & 0xFF_FFFF, self.clock.now(time.clock)),
+        }
+    }
+
+    #[inline]
+    fn read16(&mut self, address: u32, time: &mut Time) -> u16 {
+        match self.memory.read16(address) {
+            Some(value) => value,
+            None => self.read_device16(address & 0xFF_FFFE, self.clock.now(time.clock)),
+        }
+    }
+
+    #[inline]
+    fn write8(&mut self, address: u32, value: u8, time: &mut Time) {
+        if Memory16::is_ram(address) {
+            self.changed |= self.memory.write_ram8(address, value);
+        } else {
+            self.write_device8(address & 0xFF_FFFF, value, time);
+        }
+    }
+
+    #[inline]
+    fn write16(&mut self, address: u32, value: u16, time: &mut Time) {
+        if Memory16::is_ram(address) {
+            self.changed |= self.memory.write_ram16(address, value);
+        } else {
+            self.write_device16(address & 0xFF_FFFE, value, time);
+        }
+    }
+
+    fn interrupt_level(&self) -> u8 {
+        self.vdp.interrupt_level()
+    }
+
+    fn interrupt_taken(&mut self, level: u8) {
+        self.vdp.interrupt_taken(level);
+    }
+
+    fn start_watch(&mut self) {
+        self.changed = false;
+        self.limit = i32::MAX;
+    }
+
+    fn stable_until(&self) -> Option<i32> {
+        (!self.changed).then(|| self.clock.processor(self.limit))
+    }
+}

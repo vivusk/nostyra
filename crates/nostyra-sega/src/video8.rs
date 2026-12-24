@@ -10,7 +10,7 @@ mod sprites;
 mod tiles;
 mod tms_modes;
 
-use crate::paint::{paint, COLORS};
+use crate::paint::paint;
 use crate::system::System;
 use nostyra_core_kit::{state_fields, StateCodec, StateItem};
 use sprites::SpriteRows;
@@ -18,6 +18,8 @@ use sprites::SpriteRows;
 pub const WIDTH: usize = 256;
 pub const MAX_HEIGHT: usize = 240;
 const VRAM: usize = 0x4000;
+/// Colour numbers a line may have.
+const COLORS: usize = 0x80;
 
 /// Bits of the status register.
 const FRAME_DONE: u8 = 0x80;

@@ -3,7 +3,11 @@
 use nostyra_core_kit::{Content, Input, Machine, Memory, Outputs, SavedState};
 use nostyra_sega_libretro::libretro_core::Console;
 
-const ROMS: [(&str, &[u8]); 3] = [
+const ROMS: [(&str, &[u8]); 4] = [
+    (
+        "a.gen",
+        include_bytes!("../../../test-assets/roms/nostyra-test.gen"),
+    ),
     (
         "a.sms",
         include_bytes!("../../../test-assets/roms/nostyra-test.sms"),
