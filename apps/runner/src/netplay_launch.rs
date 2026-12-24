@@ -116,6 +116,12 @@ pub fn is_spectator(launch: Option<&NetplayLaunch>) -> bool {
     launch.is_some_and(|launch| launch.env.role == SeatRole::Spectator)
 }
 
+/// Whether the session plays on this device's in-game saves and may write them: local
+/// play and the host. Guests and spectators play on the host's.
+pub fn plays_own_saves(launch: Option<&NetplayLaunch>) -> bool {
+    launch.is_none_or(|launch| launch.env.role == SeatRole::Host)
+}
+
 #[cfg(test)]
 #[path = "netplay_launch_tests.rs"]
 mod tests;

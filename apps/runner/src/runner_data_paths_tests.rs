@@ -106,3 +106,41 @@ fn without_a_sha1_the_rom_is_hashed() {
     );
     assert!(paths.saves_dir.ends_with("Game [60CACBF3]"));
 }
+
+#[test]
+fn the_loaded_cores_spec_names_the_save_files() {
+    let temp = tempfile::Builder::new()
+        .prefix("nostyra-paths-core-")
+        .tempdir()
+        .unwrap();
+    let resolve = |rom: &str, game| {
+        RunnerDataPaths::resolve(Some(temp.path()), Path::new(rom), game, Some(SHA1)).unwrap()
+    };
+    let name = |path: &Path| path.file_name().unwrap().to_str().unwrap().to_owned();
+    let lynx = resolve(
+        "Game.lnx",
+        (&system_catalog::LYNX, &system_catalog::NOSTYRA_LYNX),
+    );
+    assert_eq!(name(&lynx.sram_file), "content.eeprom");
+    assert_eq!(name(&lynx.rtc_file), "rtc.bin");
+    let snes = resolve(
+        "Game.sfc",
+        (&system_catalog::SNES, &system_catalog::NOSTYRA_SNES),
+    );
+    assert_eq!(name(&snes.sram_file), "save.srm");
+    assert_eq!(name(&snes.rtc_file), "rtc.nostyra.bin");
+}
+
+#[test]
+fn the_content_stem_is_that_of_the_file_the_core_gets() {
+    let temp = tempfile::Builder::new()
+        .prefix("nostyra-paths-stem-")
+        .tempdir()
+        .unwrap();
+    let game = (&system_catalog::NES, &system_catalog::NOSTYRA_NES);
+    let rom = Path::new("roms/My: Game v1.1.zip");
+    let paths = RunnerDataPaths::resolve(Some(temp.path()), rom, game, Some(SHA1)).unwrap();
+    assert_eq!(paths.content_stem, "My: Game v1.1");
+    let paths = paths.with_content(Path::new("staging/1/content.nes"), None);
+    assert_eq!(paths.content_stem, "content");
+}

@@ -1,13 +1,20 @@
 //! Battery-backed cartridge memory: SRAM (`.srm`) and, for cores that keep it apart,
-//! the cartridge clock (`rtc.bin`). Loaded right after `retro_load_game`, written
-//! every 60 s if it changed (crash safety) and on exit. Writes are atomic.
-//! [`sram_crc32`] fingerprints the live SRAM for state sidecars.
+//! the cartridge clock (`rtc.bin`); the core's spec may name other files or a second
+//! one (`runner_data_paths`, `save_ram_mirror`). Loaded right after `retro_load_game`,
+//! written every 60 s if it changed (crash safety) and on exit. Writes are atomic;
+//! loading writes nothing (netplay guests load, too).
+//! [`sram_crc32`] fingerprints the live SRAM, [`sidecar_crc32`] the save file that
+//! belongs to it, for state sidecars.
 
+use std::io;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use config_layers::write_atomically;
 use libretro_host::CoreSession;
+
+use crate::runner_data_paths::RunnerDataPaths;
+use crate::save_ram_mirror::MirroredSave;
 
 const FLUSH_INTERVAL: Duration = Duration::from_secs(60);
 
@@ -29,38 +36,77 @@ impl BatteryMemory {
     }
 }
 
+/// A save file of another length than the core's memory, as it was loaded. It stays as
+/// it is until the memory changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResizedSave {
+    /// CRC32 of the whole memory right after the load.
+    memory: u32,
+    /// CRC32 of the file.
+    file: u32,
+}
+
 pub struct SramPersistence {
     memory: BatteryMemory,
     path: PathBuf,
     /// Contents last written (or loaded); avoids rewriting unchanged memory.
     last_saved: Vec<u8>,
     last_check: Instant,
+    /// The file is longer than the core's memory: keep it as `<file>.bak` before the
+    /// first write trims it.
+    trims_file: bool,
+    /// Until the first write.
+    resized: Option<ResizedSave>,
+    /// Battery RAM that is kept in a second file, too.
+    mirror: Option<MirroredSave>,
 }
 
 impl SramPersistence {
+    /// Loads the game's battery RAM: from the newer of its two files when the core has
+    /// a mirror for it, else from `save.srm` (or the file the core's spec names).
+    pub fn load_save_ram(paths: &RunnerDataPaths, session: &mut CoreSession) -> Self {
+        let path = paths.sram_file.clone();
+        if let Some(region) = session.save_ram_mut() {
+            if let Some(mirror) = MirroredSave::load(paths, region) {
+                return Self {
+                    memory: BatteryMemory::SaveRam,
+                    path,
+                    last_saved: region.to_vec(),
+                    last_check: Instant::now(),
+                    trims_file: false,
+                    resized: None,
+                    mirror: Some(mirror),
+                };
+            }
+        }
+        Self::load(BatteryMemory::SaveRam, path, session)
+    }
+
     /// Loads `path` into the core's `memory` if both exist. The core's size is read
     /// again at every save, so a buffer that settles later (mGBA reports 128 KiB for a
     /// GBA game until the game first touches its save chip) is written at its final
     /// size. A shorter file loads into the start of the buffer as is; a longer one
-    /// (e.g. from another core) loads its prefix and is kept as `<file>.bak` first,
-    /// since the next save would truncate it.
+    /// (e.g. from another core) loads its prefix and is kept as `<file>.bak` before the
+    /// first save, which truncates it.
     pub fn load(memory: BatteryMemory, path: PathBuf, session: &mut CoreSession) -> Self {
         let mut last_saved = Vec::new();
+        let mut trims_file = false;
+        let mut resized = None;
         if let Some(region) = memory.region(session) {
             match std::fs::read(&path) {
                 Ok(bytes) => {
-                    if copy_saved_into(region, &bytes) {
+                    trims_file = copy_saved_into(region, &bytes);
+                    resized = (bytes.len() != region.len()).then(|| ResizedSave {
+                        memory: crc32fast::hash(region),
+                        file: crc32fast::hash(&bytes),
+                    });
+                    if trims_file {
                         tracing::warn!(
                             file = bytes.len(),
                             core = region.len(),
                             ?memory,
                             "save file larger than the core's"
                         );
-                        let mut backup = path.clone().into_os_string();
-                        backup.push(".bak");
-                        if let Err(err) = std::fs::write(&backup, &bytes) {
-                            tracing::warn!(path = ?backup, %err, "cannot back up save file");
-                        }
                     }
                     tracing::info!(path = %path.display(), file = bytes.len(), core = region.len(), "battery save loaded");
                 }
@@ -74,7 +120,15 @@ impl SramPersistence {
             path,
             last_saved,
             last_check: Instant::now(),
+            trims_file,
+            resized,
+            mirror: None,
         }
+    }
+
+    /// The loaded file, while it still has another length than the memory.
+    pub fn resized_save(&self) -> Option<ResizedSave> {
+        self.resized
     }
 
     /// Call every frame; flushes at most once per `FLUSH_INTERVAL`.
@@ -85,23 +139,41 @@ impl SramPersistence {
         }
     }
 
-    /// Writes the memory at its current size if it changed since the last write
-    /// (always on exit).
+    /// Writes the memory at its current size if it changed since the last write, or if
+    /// one of its two files is behind (always on exit).
     pub fn flush(&mut self, session: &mut CoreSession) {
         let Some(region) = self.memory.region(session) else {
             return;
         };
-        if region == self.last_saved.as_slice() {
+        let behind = self.mirror.as_ref().is_some_and(|m| m.is_out_of_step());
+        if region == self.last_saved.as_slice() && !behind {
             return;
         }
-        match write_atomically(&self.path, region) {
+        if std::mem::take(&mut self.trims_file) {
+            keep_untrimmed(&self.path);
+        }
+        let written: io::Result<()> = match &mut self.mirror {
+            Some(mirror) => mirror.write(region),
+            None => write_atomically(&self.path, region),
+        };
+        match written {
             Ok(()) => {
+                self.resized = None;
                 self.last_saved.clear();
                 self.last_saved.extend_from_slice(region);
                 tracing::info!(path = %self.path.display(), "battery save written");
             }
             Err(err) => tracing::error!("{err:#}"),
         }
+    }
+}
+
+/// Copies the file at `path` to `<path>.bak`.
+fn keep_untrimmed(path: &std::path::Path) {
+    let mut backup = path.as_os_str().to_owned();
+    backup.push(".bak");
+    if let Err(err) = std::fs::copy(path, &backup) {
+        tracing::warn!(path = ?backup, %err, "cannot back up save file");
     }
 }
 
@@ -116,28 +188,21 @@ fn copy_saved_into(region: &mut [u8], saved: &[u8]) -> bool {
 }
 
 /// CRC32 of the core's SRAM as it is now (what the next flush writes), `None` when
-/// the game has no SRAM. Recorded in state sidecars so the launcher can spot a
-/// `.srm` newer than a resume point.
+/// the game has no SRAM.
 pub fn sram_crc32(session: &mut CoreSession) -> Option<u32> {
     session.save_ram_mut().map(|sram| crc32fast::hash(sram))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::copy_saved_into;
-
-    #[test]
-    fn saved_file_shorter_equal_or_longer_than_the_buffer() {
-        // mGBA GBA: 32 KiB .srm into the 128 KiB buffer reported before detection.
-        let mut region = vec![0xFF; 8];
-        assert!(!copy_saved_into(&mut region, &[1, 2, 3]));
-        assert_eq!(region, [1, 2, 3, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
-        let mut region = vec![0; 3];
-        assert!(!copy_saved_into(&mut region, &[4, 5, 6]));
-        assert_eq!(region, [4, 5, 6]);
-        // Longer (e.g. another core's file): prefix loaded, backup needed.
-        let mut region = vec![0; 2];
-        assert!(copy_saved_into(&mut region, &[7, 8, 9]));
-        assert_eq!(region, [7, 8]);
-    }
+/// CRC32 of the save file that belongs to the core's SRAM as it is now: what the next
+/// flush writes, or the file as loaded (`resized`) if there is nothing to write.
+/// Recorded in state sidecars so the launcher, which hashes the file, can spot a save
+/// newer than a resume point.
+pub fn sidecar_crc32(session: &mut CoreSession, resized: Option<ResizedSave>) -> Option<u32> {
+    let memory = sram_crc32(session)?;
+    let unchanged = resized.filter(|save| save.memory == memory);
+    Some(unchanged.map_or(memory, |save| save.file))
 }
+
+#[cfg(test)]
+#[path = "sram_persistence_tests.rs"]
+mod tests;

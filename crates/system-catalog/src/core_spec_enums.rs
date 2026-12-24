@@ -28,3 +28,19 @@ pub enum MemoryCardSlot {
     /// A file the core reads and writes itself in the save directory.
     CoreFile(&'static str),
 }
+
+/// Files that hold a second copy of a core's battery RAM (see
+/// [`CoreSpec::save_ram_mirror`](crate::CoreSpec::save_ram_mirror)).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SaveRamMirror {
+    /// Battery RAM of exactly one of `sizes` bytes is also kept in
+    /// `<content>.<prefix><size>` (`Game.eeprom256`), where the other core of the
+    /// system reads and writes it by itself. Only for cartridges with one of `mappers`
+    /// in their iNES header ([`ines_mapper`](crate::ines_mapper)): battery RAM of these
+    /// sizes on other boards is in `save.srm` for every core.
+    SizedSuffix {
+        sizes: &'static [usize],
+        prefix: &'static str,
+        mappers: &'static [u16],
+    },
+}

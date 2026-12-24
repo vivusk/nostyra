@@ -47,10 +47,33 @@ fn own_cores_are_bundled_trials_without_quirks_of_the_old_cores() {
             source: CoreSource::Bundled,
             experimental: true,
             state_stem_prefix: "nostyra-",
+            save_ram_file: core.save_ram_file,
+            save_ram_mirror: core.save_ram_mirror,
+            rtc_file: core.rtc_file,
             ..CORE_DEFAULTS
         };
         assert_eq!(*core, expected, "every other field is the default");
     }
+}
+
+#[test]
+fn only_three_own_cores_change_where_in_game_saves_go() {
+    let special = |core: &&CoreSpec| {
+        core.save_ram_file.is_some() || core.save_ram_mirror.is_some() || core.rtc_file.is_some()
+    };
+    let found: Vec<_> = CORES.into_iter().filter(special).collect();
+    assert_eq!(ids(&found), ["nostyra_snes", "nostyra_nes", "nostyra_lynx"]);
+    assert_eq!(NOSTYRA_SNES.rtc_file, Some("rtc.nostyra.bin"));
+    assert_eq!(NOSTYRA_SNES.save_ram_file, None, "battery RAM is shared");
+    assert_eq!(NOSTYRA_LYNX.save_ram_file, Some("content.eeprom"));
+    // Handy's content is always named `content`.
+    const { assert!(HANDY.stage_content) };
+    let mirror = SaveRamMirror::SizedSuffix {
+        sizes: &[256, 128],
+        prefix: "eeprom",
+        mappers: &[16, 159],
+    };
+    assert_eq!(NOSTYRA_NES.save_ram_mirror, Some(mirror));
 }
 
 #[test]

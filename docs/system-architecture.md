@@ -340,7 +340,7 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
   - An idle loop is not skipped if a timer moved during its last pass; otherwise drivers that rearm the timer play too slowly.
   - HDMA channels enabled inside the frame go on from their registers (Yoshi's Island).
 - Cartridge chips (`src/chips`) reach the console only through `chips/mod.rs`. Tables are calculated, not dumped; chips whose program cannot be replaced take the user's firmware file.
-- In-game saves: `cartridge.rs` gives every cartridge as much battery RAM as Snes9x does, because the frontend moves `.srm` files between the two as they are. Clock memory (`RETRO_MEMORY_RTC`) has a format of its own.
+- In-game saves: `cartridge.rs` gives every cartridge as much battery RAM as Snes9x does, because the frontend moves `.srm` files between the two as they are. Clock memory (`RETRO_MEMORY_RTC`) has a format of its own, so the runner keeps it in a file of its own, `rtc.nostyra.bin`, and leaves Snes9x's `rtc.bin` alone (`CoreSpec.rtc_file`): the clocks of the few games with an S-RTC or RTC-4513 are not shared between the cores. Measured with Snes9x 1.63 (`af870e0`) and the self-written ROMs `nostyra-test-srtc.sfc` and `nostyra-test-spc7110-rtc.sfc`: 20 bytes for both chips, first the digits (S-RTC: 13, seconds first) or the 16 registers, from byte 16 the Unix time of loading. That time is written only when a game is loaded, and a time put there by the frontend is ignored; the digits go on with the emulated frames, not with real time. Ours are 8 bytes (S-RTC, the distance to the computer's time) and 24 bytes (RTC-4513, the registers and a time), and the clock goes on while the game is closed.
 - Save states (`save_state.rs`; file header and codec in `nostyra-core-kit`): tag, version, battery RAM size, then the fields. States of all earlier versions load; newer ones are refused. To add a field, raise `VERSION` and list it behind `since <version>`: older states give it its default. `state_tests.rs` keeps a fingerprint of the field list per version and cartridge kind, and one real state per version in `test-assets/states/nostyra_snes` (write the new one with `cargo test -p nostyra-snes write_state -- --ignored`).
 - Multitap: libretro device 257 on the second port, as for Snes9x. libretro ports 1 to 4 are then controllers 2 to 5.
 - Written from hardware documentation. Snes9x is compared only from the outside (picture, sound, speed, save-state memory); its code is not used.
@@ -369,7 +369,7 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
   - MMC6 (NES 2.0 mapper 4, submapper 1): the chip's 1 KiB, as in Mesen. FCEUmm treats it as an MMC3 and keeps 8 KiB laid out otherwise, so these files do not work there, nor its files here. An old header does not tell the MMC6 from the MMC3.
   - Taito X1-017 (mapper 82): the chip's 5 KiB; 8 KiB in FCEUmm and, with a NES 2.0 header, in Mesen.
   - Mapper 207: the chip's RAM as 256 bytes, as in Mesen; FCEUmm saves nothing.
-  - Bandai with an EEPROM (mappers 16 and 159): its 256 or 128 bytes are the `.srm`, as in FCEUmm. Mesen keeps them in a file of its own (`<game>.eeprom256` or `<game>.eeprom128`), and its `.srm` holds only zeros. When the apps go over from Mesen to this core, the runner has to take over those files.
+  - Bandai with an EEPROM (mappers 16 and 159): its 256 or 128 bytes are the `.srm`, as in FCEUmm. Mesen keeps them in a file of its own (`<game>.eeprom256` or `<game>.eeprom128`), and does not use the `.srm`. The runner loads the newer of the two files and writes both, see "One save, two cores" in §5.1.
 - MMC1 with an old header: always 8 KiB of RAM. The boards with 16 or 32 KiB cannot be told from the others there, and a guess could ruin saves; a NES 2.0 header says which it is.
 - Deliberate differences from Mesen, where the documentation (and mostly FCEUmm) disagrees with it: the TC0690's interrupt comes a line earlier, Sunsoft-3 interrupts are acknowledged at $8000, and an MMC1 SOROM board keeps the other RAM chip on battery.
 - Games that draw random numbers from how often their waiting loop runs (Contra, Battletoads, Castlevania III, Akumajou Densetsu) take another course than in Mesen after a while: one CPU cycle more or less is enough, and consoles differ in that, too.
@@ -483,7 +483,7 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
   - A line of the picture that has the same bytes and colors as in the last frame is not turned into pixels again (`picture.rs`).
   - Sound does work only where a level changes. A channel that only alternates between two levels, every 10 microseconds or faster, cannot be heard, and games silence channels that way: it is played as silence (`sound.rs`), while its registers go on as usual. What the listener hears of a channel is therefore part of a save state; without it every loaded state, and so run-ahead, would click.
 - `random_program_tests.rs` runs random programs on four machines: as usual, without skipping loops, reloaded from its state after every frame (sometimes after a frame of run-ahead), and never drawing. States have to be identical, and so do picture and sound where they are made. `sprite_tests.rs` and `timer_tests.rs` compare with slow, simple models written from the manual, `state_tests.rs` loads damaged states. `NOSTYRA_LYNX_SEEDS` sets the number of cases; run some hundreds before a release (`NOSTYRA_LYNX_SEEDS=500 cargo test --release -p nostyra-lynx`).
-- In-game saves: the EEPROM that the header names (byte 60), as `RETRO_MEMORY_SAVE_RAM`, 128 to 2048 bytes. Handy offers no save memory and writes `<content>.eeprom` to the save directory itself. Our bytes are the same as in that file, for all sizes, with 8-bit and with 16-bit words; checked in both directions with a self-written program. When the apps go over to this core, the runner has to take over those files. Handy loads only the first 1024 bytes of a 2048-byte file, so there the second half may already be lost.
+- In-game saves: the EEPROM that the header names (byte 60), as `RETRO_MEMORY_SAVE_RAM`, 128 to 2048 bytes. Handy offers no save memory and writes `<content>.eeprom` to the save directory itself. Our bytes are the same as in that file, for all sizes, with 8-bit and with 16-bit words; checked in both directions with a self-written program. The runner loads and writes `content.eeprom` for this core, the file Handy uses (`CoreSpec.save_ram_file`). Handy loads only the first 1024 bytes of a 2048-byte file, so going back to Handy may lose the second half; the copy made at that switch, `content.eeprom.before-import-handy`, still has it.
 - Buttons: A, B, L = Option 1, R = Option 2, Start = Pause. Games that are played upright turn the picture and the D-pad as Handy does. Select, which turns the screen in Handy, does nothing. Opposite directions on the D-pad cancel each other, as the console's cross can only be pushed to one side.
 - `Memory::Work` is the whole 64 KiB of RAM at the console's addresses, also where registers cover it.
 - Save states: as in §3.9, with the tag `NOSTLYNX` and the fixture in `test-assets/states/nostyra_lynx` (`cargo test -p nostyra-lynx write_state -- --ignored`).
@@ -520,7 +520,7 @@ Contract in `crates/ipc-protocol`; launcher side in `crates/runner-session` (Tau
   `--shaders-dir <resource_dir>/shaders`. M4 adds `--load-state auto` (resume point).
 - Resume (M4, launcher `commands/resume_point.rs`, `resume_commands.rs`): `get_resume_info(gameId)` reads
   `auto.json` → `{ mode, available, createdAt, thumbnailPath, warnings }`; warnings `sram-newer`
-  (`save.srm` CRC ≠ sidecar `sram_crc32`; a missing `save.srm` gives no warning), `patch-changed`
+  (CRC of the in-game save the core loads, mostly `save.srm`, ≠ sidecar `sram_crc32`, which names the file that belongs to the state, also one shorter or longer than the core's memory that needed no rewrite; no such file gives no warning), `patch-changed`
   (CRC of the patch chain next to the ROM ≠ `rom_patch_crc32`), `core-version-changed` (skipped when either
   version is unknown), `state-incompatible` (M14: `StateLoadRule::for_game` — registry `strict_state_version` + installed core version, or the sidecar `content_tag` ≠ the game's — through the shared `ipc_protocol::state_incompatibility`; `ResumeInfo.incompatibleReason` "made by another Dolphin version" / "made from another disc or revision"; the dialog hides Continue; strict cores never report `core-version-changed`; `SaveStateSlot.incompatibleReason` disables Load on that slot card). Every Play entry point goes through one path (`usePlayGame`): `never` or no
   resume point → plain launch; `always` without warnings → `--load-state auto`; otherwise the Resume
@@ -1015,11 +1015,41 @@ their artwork files first**, or a reused id would show another game's art.
   cartridge clocks read the host clock, nothing stored). Both load right after `retro_load_game`, flush
   every 60 s if changed and on exit, at the core's size at that moment: mGBA reports a 128 KiB GBA save
   buffer until the game first touches its save chip, so a shorter file just fills its start; a longer one
-  is kept as `<file>.bak` before the next save would trim it. Genesis Plus GX reports 64 KiB before the
+  is kept as `<file>.bak` just before the first save that trims it (loading writes no file: netplay guests
+  load, too). Genesis Plus GX reports 64 KiB before the
   first frame, then only up to the last non-0xFF byte (2 bytes for the test ROMs; 0 = untouched → no file
   written), so `save.srm` is small and loads as a prefix. Mupen64Plus-Next exposes one 296 960-byte
   SAVE_RAM (EEPROM at offset 0, 4 controller paks, SRAM, Flash; RetroArch layout), formatted inside
   `retro_load_game` and loaded after it.
+- **One save, two cores**: the cores of a system share the game's save folder, and a save made with one goes on
+  in the other. Registry data says where a core differs: `CoreSpec.save_ram_file` (Nostyra Lynx:
+  `content.eeprom`, which Handy reads and writes itself), `rtc_file` (Nostyra SNES: `rtc.nostyra.bin`) and
+  `save_ram_mirror` (Nostyra NES: a 256- or 128-byte `SAVE_RAM` of a mapper 16 or 159 cartridge is also kept in
+  Mesen's `<content>.eeprom<size>`; other boards with as little battery RAM, mappers 19, 80 and 207, use
+  `save.srm` in both cores). `runner_data_paths` builds the paths from the spec of the loaded core.
+  - *Mirror* (`ipc_protocol::battery_save_source`, runner `save_ram_mirror`): a file counts if it has exactly the
+    size and is not blank (all `0x00` or all `0xFF`). The newer one is loaded, `save.srm` when the times are
+    equal, and every flush writes both. If they differed, the first flush writes both even without new progress,
+    and copies the one that lost to `<file>.before-import-older` first (only the latest is kept). If that copy
+    fails, the file is not overwritten and the next flush tries again. File times are data here: whoever puts an
+    older version of a save back must give it its old time. Phones and the web edition write only `save.srm`.
+    Mesen never reads that file, and it writes its own at every exit, also without new progress (measured), so
+    opening a game in Mesen is enough to make its file the newer one.
+    Known limit: a cloud pull gives files the time of their download, one after the other in name order. When
+    `save.srm` and a mirror with other contents arrive in the same sync, the one with the later name counts as
+    newer, whichever was played last; the other is kept as `.before-import-older`.
+  - *Backup before a core switch* (`ipc_protocol::backup_before_core_switch`, called before the core is loaded,
+    never for netplay guests and spectators): when a core that is not the default, or the default core after
+    another one, first meets a save file, the file is copied to `<file>.before-import-<core id>`. At most one copy
+    per file and core, never overwritten or removed, not synced to the cloud. A game without a save gets the
+    empty marker `no-save.before-import-<core id>`, so that the way back is backed up; so does one whose only
+    copies failed. The player sees "In-game save backed up before first use with <core>" instead of the menu hint,
+    or just "In-game save backed up" when the core has been started before. If a copy fails, a message says so, the
+    game starts all the same and the next start tries again. `--print-config` makes no copy and gives the core an
+    empty save folder.
+  - The launcher's `sram-newer` check reads the file the runner would load
+    (`StateLoadRule::battery_save_file`).
+  - Tests: `cross_core_save_exchange_tests` (every pair in both directions, with the real cores).
 - **Staged content (M9)**: a core that loads content by path (`need_fullpath`, e.g. Genesis Plus GX)
   ignores preloaded bytes. The runner preloads a cartridge when it is soft-patched or its path has 256+
   UTF-8 bytes (the core truncates longer paths); libretro-host (`SessionConfig.staging_dir`) then writes
@@ -1158,7 +1188,7 @@ Root = `ipc_protocol::data_root()`: the folder chosen in Settings → Data folde
 ├── config/       # M3: global.toml, system/<id>.toml, core/<id>.toml, game/<platform>/<rom> [<ID>].toml
 ├── sessions/pending/ # M1: runner play-session records awaiting import by the launcher; M16: <ms>-web.json from the web edition (rom_path = web:<folder>/<path>, matched by content_sha1 = games.sha1, any case; kept up to 30 days while no game has that sha1, then dropped)
 ├── temp/staged-content/<pid>/ # M9: content.<ext> staged for a path-loading core while a game runs
-├── saves/        # <platform>/<rom> [<ID>]/ = one folder per game (ps2: save states only, M18): save.srm, rtc.bin (cartridge clock, M7), slotN.state + slotN.json {core_name, core_version, created_at, sram_crc32?, rom_patch_crc32?, state_len?, state_crc32?, content_tag? (M14)} + slotN.png thumbnail (clean core frame); auto.* = resume point (M4); M16 web edition files in the same folder: web-slot0..9.* / web-auto.* (never listed, loaded or deleted by the desktop; removing a missing game deletes them with the folder), save.web.srm (web-only SRAM, never read by the desktop); User/ = Dolphin's GCI memory card, Wii NAND and shader cache (gc / wii, M14); content.eeprom = Lynx cartridge EEPROM written by Handy (lynx, M17)
+├── saves/        # <platform>/<rom> [<ID>]/ = one folder per game (ps2: save states only, M18): save.srm, rtc.bin (cartridge clock, M7), rtc.nostyra.bin (Nostyra SNES), <file>.before-import-<core id> (copy before a core switch), slotN.state + slotN.json {core_name, core_version, created_at, sram_crc32?, rom_patch_crc32?, state_len?, state_crc32?, content_tag? (M14)} + slotN.png thumbnail (clean core frame); auto.* = resume point (M4); M16 web edition files in the same folder: web-slot0..9.* / web-auto.* (never listed, loaded or deleted by the desktop; removing a missing game deletes them with the folder), save.web.srm (web-only SRAM, never read by the desktop); User/ = Dolphin's GCI memory card, Wii NAND and shader cache (gc / wii, M14); content.eeprom = Lynx cartridge EEPROM, written by Handy (M17) and Nostyra Lynx
 ├── achievements/ # M15: credentials.json {user, token} (plaintext, 0600 on Unix), pending/<ms>-<rand>.json offline journal, games/<sha1>.json runner snapshot for the launcher tab, offline-cache/<user>/ last server answers (login2.json incl. the token, sets/<hash>.json, sessions/<hash>.json; removed on logout / login expiry / account switch)
 ├── cache/achievement-badges/ # M15: <badge>.png, <badge>_lock.png, game_<icon>.png (shared by runner and launcher)
 ├── logs/         # v0.1.0: launcher-<YYYYMMDD-HHMMSS>.log per launcher start, runner-<stamp>-<system>.log per game session (10 MiB cap), nostyra-bug-report-<stamp>.zip; cleanup at every start keeps 10 launcher + 30 runner logs, drops logs > 14 days and zips > 7 days (`ipc_protocol::log_files`); not moved by a data-folder change

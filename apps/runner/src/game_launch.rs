@@ -62,6 +62,7 @@ pub fn run(
         Media::Cartridge => rom_soft_patching::load_soft_patched_rom_from(rom, &content.path),
         Media::Disc => rom_soft_patching::SoftPatchedRom::default(),
     };
+    let paths = paths.with_content(&content.path, patched.data.as_deref());
     if system.media == Media::Disc {
         disc_bios_log::log_bios_choice((system, core_spec), &paths.system_dir, rom);
     }

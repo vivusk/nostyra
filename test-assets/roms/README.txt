@@ -28,6 +28,29 @@ Why not the 240p Test Suite (first choice in the M0 plan)?
 - Plan fallback applied: self-written minimal ROM. Developers may still use
   the 240p Test Suite locally for manual video/lag tests (do not commit it).
 
+nostyra-test-srtc.sfc / nostyra-test-spc7110-rtc.sfc — Nostyra SNES clock test ROMs
+===================================================================================
+
+Author:  Nostyra contributors (self-written, 2026)
+License: GPL-3.0-or-later (full text in ./LICENSE).
+Source:  ./src/build-nostyra-test-snes-clock-roms.py (Python 3, no external
+         toolchain; output is byte-for-byte reproducible, the script prints both
+         SHA1s)
+Rebuild: python test-assets/roms/src/build-nostyra-test-snes-clock-roms.py
+SHA1:    nostyra-test-srtc.sfc        fbb2f7f5a92d53c7947bdd04a5f70e954b9c1c36
+         nostyra-test-spc7110-rtc.sfc 49ca007c0890821be26cc11220ab4bab7c85ce0c
+
+What they do (they back the test that Snes9x and nostyra_snes keep their clocks
+in separate files and share the battery RAM):
+- Clock: the first declares an S-RTC, the second an SPC7110 with an RTC-4513.
+- SRAM: 8 KiB battery RAM used as a mailbox: byte 0 is a boot counter (+1 per
+  reset), byte 1 a command of the test (1 = set the clock from the digits at
+  $10, 2 = read it to $20), cleared when done. The digits are listed in the
+  build script.
+- Video: black; no sound.
+
+Format: 64 KiB HiROM, NTSC. No SPC7110 data: only its clock is used.
+
 nostyra-test.nes — Nostyra NES test ROM
 =======================================
 
@@ -46,6 +69,27 @@ What it does (each feature backs a runner test on the mesen core):
 
 Format: iNES, mapper 0 (NROM-128), 16 KiB PRG + 8 KiB zero-filled CHR (no
 artwork), battery, vertical mirroring. 24 592 bytes.
+
+nostyra-test-eeprom.nes — Nostyra NES test ROM with an EEPROM
+=============================================================
+
+Author:  Nostyra contributors (self-written, 2026)
+License: GPL-3.0-or-later (full text in ./LICENSE).
+Source:  ./src/build-nostyra-test-nes-eeprom-rom.py (Python 3, no external
+         toolchain; output is byte-for-byte reproducible, the script prints its
+         SHA1)
+Rebuild: python test-assets/roms/src/build-nostyra-test-nes-eeprom-rom.py
+SHA1:    e349021e6a91ebf64749a54d982a5cc3099f22c7
+
+What it does (backs the save exchange between mesen, which keeps such an EEPROM
+in <content>.eeprom256, and nostyra_nes, which offers it as battery RAM):
+- Boot: copies the 256-byte serial EEPROM (24C02) to work RAM $0300-$03FF, then
+  writes $5A to $0010.
+- Input: each press of a joypad-1 button adds 1 to EEPROM byte 0 and writes the
+  marker $A5 to byte 1. Without a press nothing is written.
+
+Format: NES 2.0, mapper 16 submapper 5, 16 KiB PRG + 8 KiB zero-filled CHR (no
+artwork), battery, 256 bytes PRG-NVRAM. 24 592 bytes.
 
 nostyra-test.gb / nostyra-test.gbc — Nostyra Game Boy / Game Boy Color test ROMs
 ==================================================================================

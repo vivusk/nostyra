@@ -28,7 +28,9 @@ impl EmulationApp<'_> {
         self.presenter = Some(presenter);
         self.apply_scaling();
         self.request_configured_shader();
-        self.status.show(MENU_HINT, Instant::now());
+        let notice = self.start_notice.take();
+        let text = notice.unwrap_or_else(|| MENU_HINT.to_owned());
+        self.status.show(text, Instant::now());
         self.refresh_sync_mode(true);
         Ok(())
     }

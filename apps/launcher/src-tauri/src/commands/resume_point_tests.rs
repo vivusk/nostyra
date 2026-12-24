@@ -1,5 +1,8 @@
 //! Resume point reading and warnings against scratch save folders.
 
+use ipc_protocol::{CONTENT_EEPROM_FILE_NAME, SRAM_FILE_NAME};
+use system_catalog::{HANDY, MESEN, NOSTYRA_LYNX, NOSTYRA_NES};
+
 use super::*;
 
 /// Lenient, untagged rule with the installed core `version`.
@@ -83,6 +86,61 @@ fn newer_sram_warns_but_missing_srm_does_not() {
     std::fs::write(dir.join(SRAM_FILE_NAME), b"newer").unwrap();
     let point = read_resume_point(dir, None, &lenient(None)).unwrap();
     assert_eq!(point.warnings, [ResumeWarning::SramNewer]);
+}
+
+/// Whether Continue in `core` warns about a newer in-game save when the resume point
+/// was taken with the battery RAM `then`.
+fn warns_of_newer_save(core: &'static system_catalog::CoreSpec, dir: &Path, then: &[u8]) -> bool {
+    let rule = StateLoadRule::for_core(core, None, None);
+    let auto = |ext| state_file_for(dir, rule.state_stem_prefix, StateSlotId::Auto, ext);
+    let saved = sidecar(Some(crc32fast::hash(then)), None);
+    std::fs::write(auto(STATE_FILE_EXT), [0u8; 16]).unwrap();
+    std::fs::write(auto(SIDECAR_FILE_EXT), serde_json::to_vec(&saved).unwrap()).unwrap();
+    let point = read_resume_point(dir, None, &rule).unwrap();
+    point.warnings.contains(&ResumeWarning::SramNewer)
+}
+
+#[test]
+fn a_core_with_its_own_save_file_is_compared_with_that_file() {
+    let temp = scratch("own-save-file");
+    let dir = temp.path();
+    std::fs::write(dir.join(SRAM_FILE_NAME), [9; 128]).unwrap(); // not this core's
+    assert!(!warns_of_newer_save(&NOSTYRA_LYNX, dir, &[1; 128]));
+    std::fs::write(dir.join(CONTENT_EEPROM_FILE_NAME), [1; 128]).unwrap();
+    assert!(!warns_of_newer_save(&NOSTYRA_LYNX, dir, &[1; 128]), "equal");
+    std::fs::write(dir.join(CONTENT_EEPROM_FILE_NAME), [2; 128]).unwrap();
+    assert!(warns_of_newer_save(&NOSTYRA_LYNX, dir, &[1; 128]));
+    // The other core of the system keeps its rule.
+    assert!(!warns_of_newer_save(&HANDY, dir, &[9; 128]));
+}
+
+#[test]
+fn a_mirrored_save_is_compared_with_the_file_the_core_would_load() {
+    let temp = scratch("mirrored-save");
+    let dir = temp.path();
+    let write = |name: &str, bytes: &[u8], time: u64| {
+        let path = dir.join(name);
+        std::fs::write(&path, bytes).unwrap();
+        let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(time);
+        let file = std::fs::File::options().write(true).open(path).unwrap();
+        file.set_modified(time).unwrap();
+    };
+    // Without a mirror: `save.srm`, whatever its size.
+    write(SRAM_FILE_NAME, &[1; 8192], 1000);
+    assert!(!warns_of_newer_save(&NOSTYRA_NES, dir, &[1; 8192]));
+    assert!(warns_of_newer_save(&NOSTYRA_NES, dir, &[2; 8192]));
+    // Another core's blank `save.srm` beside the real save.
+    write(SRAM_FILE_NAME, &[0; 256], 2000);
+    write("Game.eeprom256", &[3; 256], 1000);
+    assert!(!warns_of_newer_save(&NOSTYRA_NES, dir, &[3; 256]));
+    assert!(warns_of_newer_save(&NOSTYRA_NES, dir, &[1; 256]));
+    // Progress from a phone, which writes only `save.srm`.
+    write(SRAM_FILE_NAME, &[4; 256], 3000);
+    assert!(warns_of_newer_save(&NOSTYRA_NES, dir, &[3; 256]));
+    assert!(!warns_of_newer_save(&NOSTYRA_NES, dir, &[4; 256]));
+    // The core without the mirror rule still compares `save.srm` alone.
+    write("Game.eeprom256", &[5; 256], 4000);
+    assert!(!warns_of_newer_save(&MESEN, dir, &[4; 256]));
 }
 
 #[test]

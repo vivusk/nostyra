@@ -1,7 +1,7 @@
 //! [`CoreSpec`] and its value types: BIOS files, core system assets (the small enums
 //! are in `core_spec_enums.rs`); [`CORE_DEFAULTS`] for the fields most cores leave off.
 
-pub use crate::core_spec_enums::{CoreSource, MemoryCardSlot, SaveStateQuality};
+pub use crate::core_spec_enums::{CoreSource, MemoryCardSlot, SaveRamMirror, SaveStateQuality};
 use crate::netplay_spec_types::{MultitapSpec, NetplaySupport};
 
 /// A BIOS file a core can use, identified by md5.
@@ -144,6 +144,15 @@ pub struct CoreSpec {
     /// core that can replace another on the same system keeps its own (`nostyra-` →
     /// `nostyra-slot3.state`); empty for the default cores (`slot3.state`).
     pub state_stem_prefix: &'static str,
+    /// File in the game's save folder for `RETRO_MEMORY_SAVE_RAM` instead of
+    /// `save.srm`: the name another core of the system writes by itself.
+    pub save_ram_file: Option<&'static str>,
+    /// Second copy of the battery RAM for a core that reads another file than
+    /// `save.srm` (which phones and the web edition share).
+    pub save_ram_mirror: Option<SaveRamMirror>,
+    /// File for `RETRO_MEMORY_RTC` instead of `rtc.bin`: the core keeps its clock in
+    /// a format the system's other cores cannot read.
+    pub rtc_file: Option<&'static str>,
 }
 
 /// Defaults for the fields most cores do not use; registry entries end with
@@ -176,4 +185,7 @@ pub const CORE_DEFAULTS: CoreSpec = CoreSpec {
     source: CoreSource::Buildbot,
     experimental: false,
     state_stem_prefix: "",
+    save_ram_file: None,
+    save_ram_mirror: None,
+    rtc_file: None,
 };

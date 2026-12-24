@@ -10,7 +10,13 @@
 
 #![deny(unsafe_code)]
 
+#[cfg(feature = "native")]
+mod atomic_file_copy;
+#[cfg(feature = "native")]
+mod battery_save_source;
 mod browser_swap_files;
+#[cfg(feature = "native")]
+mod core_switch_backup;
 #[cfg(feature = "native")]
 mod data_root_location;
 #[cfg(feature = "native")]
@@ -29,9 +35,15 @@ mod state_compatibility;
 mod state_slot_id;
 mod web_state_names;
 
+#[cfg(feature = "native")]
+pub use battery_save_source::{
+    battery_save_file, battery_save_source, keep_superseded, BatterySaveSource,
+};
 pub use browser_swap_files::{is_browser_swap_file, BROWSER_SWAP_FILE_EXT};
 #[cfg(feature = "native")]
 pub use browser_swap_files::{remove_stale_browser_swap_files, STALE_BROWSER_SWAP_AGE};
+#[cfg(feature = "native")]
+pub use core_switch_backup::{backup_before_core_switch, CoreSwitchBackup};
 #[cfg(feature = "native")]
 pub use data_root_location::{
     data_location_file, data_root, read_data_location, write_data_location,
@@ -58,8 +70,8 @@ pub use save_state_files::{
 };
 pub use shared_data_paths::{
     config_dir, game_config_system_dir, pending_sessions_dir, saves_root, saves_system_dir,
-    staged_content_dir, system_dir, DATABASE_FILE_NAME, GAME_CONFIG_EXT, PORTABLE_DATA_DIR,
-    PORTABLE_MARKER_FILE, RTC_FILE_NAME, SRAM_FILE_NAME,
+    staged_content_dir, system_dir, CONTENT_EEPROM_FILE_NAME, DATABASE_FILE_NAME, GAME_CONFIG_EXT,
+    OWN_CLOCK_FILE_NAME, PORTABLE_DATA_DIR, PORTABLE_MARKER_FILE, RTC_FILE_NAME, SRAM_FILE_NAME,
 };
 pub use state_compatibility::{state_incompatibility, StateIncompatibility};
 pub use state_slot_id::{StateSlotId, AUTO_STATE_STEM};

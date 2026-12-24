@@ -6,7 +6,7 @@ use crate::atari_core_specs::{HANDY, PROSYSTEM, STELLA};
 use crate::core_fixed_options::{MUPEN64PLUS_NEXT_OPTIONS, PCSX_REARMED_OPTIONS};
 pub use crate::core_spec_types::{
     BiosOptionSwitch, CoreAssets, CoreSource, CoreSpec, FirmwareFile, FirmwareRule, MemoryCardSlot,
-    SaveStateQuality, CORE_DEFAULTS, DEFAULT_MAX_STATE_BYTES,
+    SaveRamMirror, SaveStateQuality, CORE_DEFAULTS, DEFAULT_MAX_STATE_BYTES,
 };
 use crate::dreamcast_core_spec::FLYCAST;
 use crate::firmware_lists::PCSX_REARMED_BIOS;

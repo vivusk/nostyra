@@ -28,7 +28,7 @@ pub const STATE_SAVED: &str = "Saved";
 
 pub struct GameSaveData {
     sram: SramPersistence,
-    /// `rtc.bin`: a no-op for games without a core RTC.
+    /// `rtc.bin` (or the core's own clock file): a no-op for games without a core RTC.
     rtc: SramPersistence,
     states: SaveStateSlots,
     /// Encodes `slotN.png` off the frame thread; joined when this is dropped.
@@ -46,12 +46,15 @@ pub struct GameSaveData {
 
 impl GameSaveData {
     /// Loads SRAM and the cartridge clock into the session; must run before the
-    /// first frame.
+    /// first frame. Writes no file.
     pub fn load(paths: &RunnerDataPaths, session: &mut CoreSession, slot: u8) -> Self {
+        let sram = SramPersistence::load_save_ram(paths, session);
+        let mut states = SaveStateSlots::for_game(paths);
+        states.set_resized_save(sram.resized_save());
         Self {
-            sram: SramPersistence::load(BatteryMemory::SaveRam, paths.sram_file.clone(), session),
+            sram,
             rtc: SramPersistence::load(BatteryMemory::Rtc, paths.rtc_file.clone(), session),
-            states: SaveStateSlots::for_game(paths),
+            states,
             thumbnails: StateThumbnailWriter::start(),
             rom_name: paths.rom_name.clone(),
             title_label: None,
@@ -77,6 +80,7 @@ impl GameSaveData {
         self.real_frames += 1;
         if self.persist {
             self.sram.flush_if_due(session);
+            self.states.set_resized_save(self.sram.resized_save());
             self.rtc.flush_if_due(session);
         }
     }
@@ -191,6 +195,7 @@ impl GameSaveData {
             return; // netplay guest: the host's save stays the host's
         }
         self.sram.flush(session);
+        self.states.set_resized_save(self.sram.resized_save());
         self.rtc.flush(session);
     }
 }

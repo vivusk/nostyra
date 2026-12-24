@@ -21,8 +21,10 @@ pub fn spec_for(system: &SystemSpec, core_path: &Path) -> &'static CoreSpec {
 
 #[cfg(test)]
 mod tests {
-    use ipc_protocol::OWN_CORE_STATE_PREFIX;
-    use system_catalog::{CoreSource, CORES, GB, GBA, LYNX, SNES};
+    use ipc_protocol::{CONTENT_EEPROM_FILE_NAME, OWN_CLOCK_FILE_NAME, OWN_CORE_STATE_PREFIX};
+    use system_catalog::{
+        CoreSource, CORES, GB, GBA, LYNX, NOSTYRA_LYNX, NOSTYRA_NES, NOSTYRA_SNES, SNES,
+    };
 
     use super::*;
 
@@ -55,6 +57,18 @@ mod tests {
                 CoreSource::Buildbot => "",
             };
             assert_eq!(core.state_stem_prefix, expected, "{}", core.id);
+        }
+    }
+
+    /// Likewise the save files the backup before a core switch and cloud sync know.
+    #[test]
+    fn save_file_names_are_the_shared_ones() {
+        assert_eq!(NOSTYRA_SNES.rtc_file, Some(OWN_CLOCK_FILE_NAME));
+        assert_eq!(NOSTYRA_LYNX.save_ram_file, Some(CONTENT_EEPROM_FILE_NAME));
+        for core in CORES {
+            let named = core.save_ram_file.is_some() || core.rtc_file.is_some();
+            assert!(!named || [NOSTYRA_SNES.id, NOSTYRA_LYNX.id].contains(&core.id));
+            assert_eq!(core.save_ram_mirror.is_some(), core.id == NOSTYRA_NES.id);
         }
     }
 }

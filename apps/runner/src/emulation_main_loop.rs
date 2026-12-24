@@ -79,6 +79,8 @@ pub struct EmulationApp<'a> {
     saves: GameSaveData,
     /// Short in-picture messages (state hotkeys), bottom-left for a few seconds.
     status: OnScreenStatus,
+    /// Shown once the window is up, instead of the menu hint.
+    start_notice: Option<String>,
     /// Rate limit for core messages shown in `status`.
     core_notices: CoreNotices,
     /// `--shaders-dir` (first place to look for bundled presets).
@@ -158,6 +160,7 @@ impl<'a> EmulationApp<'a> {
             saves,
             fast_forwarding: false,
             status: OnScreenStatus::default(),
+            start_notice: None,
             core_notices: CoreNotices::default(),
             shaders_dir: args.shaders_dir.clone(),
             reporter,
@@ -175,5 +178,10 @@ impl<'a> EmulationApp<'a> {
             periodic_resume: PeriodicResumeSave::for_system(paths.system.id, Instant::now()),
             netplay: None,
         }
+    }
+
+    /// Something the player should know about this start.
+    pub fn set_start_notice(&mut self, notice: Option<String>) {
+        self.start_notice = notice;
     }
 }

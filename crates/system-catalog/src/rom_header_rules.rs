@@ -137,6 +137,23 @@ pub fn ines_header_len(bytes: &[u8]) -> usize {
     }
 }
 
+/// Mapper number (the cartridge's board) in the iNES or NES 2.0 header at the start of
+/// `bytes`; `None` without one. As in our NES core, the upper half of an old header is
+/// ignored if a tool wrote its name over it.
+pub fn ines_mapper(bytes: &[u8]) -> Option<u16> {
+    let header = bytes.first_chunk::<INES_HEADER_BYTES>()?;
+    if !header.starts_with(b"NES\x1A") {
+        return None;
+    }
+    let low = u16::from(header[6] >> 4);
+    let middle = u16::from(header[7] & 0xF0);
+    if header[7] & 0x0C == 0x08 {
+        return Some(low | middle | u16::from(header[8] & 0x0F) << 8);
+    }
+    let clean = header[12..].iter().all(|&byte| byte == 0);
+    Some(if clean { low | middle } else { low })
+}
+
 #[cfg(test)]
 #[path = "rom_header_rules_tests.rs"]
 mod tests;

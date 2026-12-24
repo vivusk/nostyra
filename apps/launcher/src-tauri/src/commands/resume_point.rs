@@ -6,8 +6,7 @@
 use std::path::Path;
 
 use ipc_protocol::{
-    state_file_for, StateSidecar, StateSlotId, SIDECAR_FILE_EXT, SRAM_FILE_NAME, STATE_FILE_EXT,
-    THUMBNAIL_FILE_EXT,
+    state_file_for, StateSidecar, StateSlotId, SIDECAR_FILE_EXT, STATE_FILE_EXT, THUMBNAIL_FILE_EXT,
 };
 use serde::Serialize;
 
@@ -17,7 +16,7 @@ use crate::commands::state_load_rule::StateLoadRule;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ResumeWarning {
-    /// `save.srm` changed since the resume point: in-game progress is newer.
+    /// The in-game save the core loads changed since the resume point: in-game progress is newer.
     SramNewer,
     /// The soft-patch file next to the ROM changed (added, removed or edited).
     PatchChanged,
@@ -54,8 +53,9 @@ pub fn read_resume_point(
     }
     let raw = std::fs::read(auto(SIDECAR_FILE_EXT)).ok()?;
     let sidecar: StateSidecar = serde_json::from_slice(&raw).ok()?;
-    let sram_crc32 = std::fs::read(saves_dir.join(SRAM_FILE_NAME))
-        .ok()
+    let sram_crc32 = rule
+        .battery_save_file(saves_dir)
+        .and_then(|file| std::fs::read(file).ok())
         .map(|bytes| crc32fast::hash(&bytes));
     let thumbnail = auto(THUMBNAIL_FILE_EXT);
     Some(ResumePoint {
@@ -68,7 +68,7 @@ pub fn read_resume_point(
     })
 }
 
-/// Warnings for `sidecar` given today's facts. No `.srm` (the game never wrote
+/// Warnings for `sidecar` given today's facts. No in-game save (the game never wrote
 /// SRAM) or no recorded SRAM CRC → no `sram-newer`; an unknown core version on
 /// either side → no `core-version-changed`; a strict-version core reports a version
 /// change as `state-incompatible` instead (as does another core, disc or revision).

@@ -55,7 +55,7 @@ mod tests {
     use libretro_host::{NullAudioSink, NullInputSource, NullVideoSink};
 
     use super::*;
-    use crate::real_core_session_loader::load_session;
+    use crate::real_core_session_loader::{core_path, how_to_get, load_session};
     use crate::runner_data_paths::RunnerDataPaths;
     use crate::runner_real_core_suite::{repo, scratch, CORE_LOCK};
 
@@ -95,5 +95,58 @@ mod tests {
         let files = std::fs::read_dir(&paths.saves_dir).map_or(0, |dir| dir.count());
         assert_eq!(files, 0, "guest save folder stays empty");
         assert_eq!(saves.real_frames(), 600, "frames still counted");
+    }
+
+    /// Nor does it when its own saves would have to be copied or brought in step: a file
+    /// longer than the core's memory, and an older mirror beside a newer `save.srm`.
+    #[test]
+    fn guest_leaves_saves_that_a_player_would_rewrite_alone() {
+        let _lock = CORE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        let games = [
+            (
+                (&system_catalog::SNES, &system_catalog::SNES9X),
+                "nostyra-test.sfc",
+                vec![("save.srm", vec![7; 4096])],
+            ),
+            (
+                (&system_catalog::NES, &system_catalog::NOSTYRA_NES),
+                "nostyra-test-eeprom.nes",
+                vec![
+                    ("Old name.eeprom256", vec![1; 256]),
+                    ("save.srm", vec![2; 256]),
+                ],
+            ),
+        ];
+        for ((system, core), rom, files) in games {
+            if !core_path(core.id).exists() {
+                eprintln!("skipped {}: {}", core.id, how_to_get(core.id));
+                continue;
+            }
+            let rom = repo(&format!("test-assets/roms/{rom}"));
+            let data = scratch("netplay-guest-own-saves");
+            let game = (system, core);
+            let paths =
+                RunnerDataPaths::resolve(Some(data.path()), &rom, game, Some("ab12")).unwrap();
+            for (name, bytes) in &files {
+                std::fs::write(paths.saves_dir.join(name), bytes).unwrap();
+            }
+            let mut session = load_session(core.id, &rom, data.path());
+            let mut saves = GameSaveData::load(&paths, &mut session, 0);
+            saves.set_persist(false);
+            session.save_ram_mut().unwrap()[0] = 0x55;
+            saves.tick(&mut session);
+            saves.flush(&mut session);
+            let mut left: Vec<_> = std::fs::read_dir(&paths.saves_dir)
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .map(|path| {
+                    let name = path.file_name().unwrap().to_str().unwrap().to_owned();
+                    (name, std::fs::read(path).unwrap())
+                })
+                .collect();
+            left.sort();
+            let files = files.into_iter().map(|(name, bytes)| (name.into(), bytes));
+            assert_eq!(left, files.collect::<Vec<(String, _)>>(), "{}", core.id);
+        }
     }
 }

@@ -15,6 +15,7 @@ use system_catalog::Media;
 use winit::event_loop::EventLoop;
 
 use crate::achievement_session::{start_for_runner, SessionStart};
+use crate::core_switch_save_backup;
 use crate::emulation_main_loop::EmulationApp;
 use crate::game_save_data::GameSaveData;
 use crate::headless_runner;
@@ -74,11 +75,24 @@ pub fn run(
     let hw_render = HwRenderSetup::new();
     let keep_library_loaded = core_spec.keep_library_loaded;
     core_kept_loaded.set(keep_library_loaded); // even a failed load leaves it mapped
+
+    // `--print-config` plays nothing: the core, which may write save files by itself as
+    // soon as it closes, gets an empty folder, and there is nothing to back up.
+    let no_saves = args
+        .print_config
+        .then(|| tempfile::Builder::new().prefix("nostyra-config-").tempdir())
+        .transpose()
+        .context("cannot create a temporary folder")?;
+    // Before the load: some cores read and write their save files by themselves.
+    let own_saves = !args.print_config && netplay_launch::plays_own_saves(netplay.as_ref());
+    let backup_notice = own_saves
+        .then(|| core_switch_save_backup::back_up(&paths))
+        .flatten();
     let mut session = CoreSession::load(SessionConfig {
         core_path: core,
         rom_path: &content_rom,
         system_dir: &paths.system_dir,
-        save_dir: &paths.saves_dir,
+        save_dir: no_saves.as_ref().map_or(&paths.saves_dir, |dir| dir.path()),
         rom_data: content.as_deref(),
         staging_dir: Some(&paths.staging_dir),
         core_options: &core_options,
@@ -146,6 +160,7 @@ pub fn run(
         session, hw_render, saves, sdl, gamepads, args, reporter, &paths, config,
     );
     app.attach_achievements(achievements);
+    app.set_start_notice(backup_notice);
     if let Some(netplay) = netplay {
         app.attach_netplay(netplay);
     }

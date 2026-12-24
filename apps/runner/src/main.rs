@@ -27,7 +27,10 @@ mod archived_content;
 mod auto_save_on_exit;
 mod bios_option_switch;
 mod core_probe_command;
+mod core_switch_save_backup;
 mod core_system_assets;
+#[cfg(test)]
+mod cross_core_save_exchange_tests;
 mod disc_bios_log;
 #[cfg(test)]
 mod dreamcast_real_core_checks_tests;
@@ -94,6 +97,7 @@ mod runner_real_core_suite;
 mod runner_session_config;
 mod runner_window;
 mod runner_window_icon;
+mod save_ram_mirror;
 mod save_state_slots;
 #[cfg(test)]
 mod save_state_slots_core_tests;

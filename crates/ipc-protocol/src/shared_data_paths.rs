@@ -54,6 +54,14 @@ pub const SRAM_FILE_NAME: &str = "save.srm";
 /// (`RETRO_MEMORY_RTC`, e.g. mGBA's Game Boy MBC3 games); written by the runner only.
 pub const RTC_FILE_NAME: &str = "rtc.bin";
 
+/// Clock file of a core of ours whose clock the system's other cores cannot read
+/// (`CoreSpec::rtc_file`, kept equal by a runner test).
+pub const OWN_CLOCK_FILE_NAME: &str = "rtc.nostyra.bin";
+
+/// Cartridge EEPROM file that Handy writes by itself and our Lynx core shares
+/// (`CoreSpec::save_ram_file`, kept equal by a runner test).
+pub const CONTENT_EEPROM_FILE_NAME: &str = "content.eeprom";
+
 /// `<data>/saves/<system>/`: the save folders of one system.
 pub fn saves_system_dir(data_root: &Path, system: &str) -> PathBuf {
     saves_root(data_root).join(system)

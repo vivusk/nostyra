@@ -36,6 +36,8 @@
 !/test-assets/states/genesis_plus_gx/sms/desktop/slot1.state
 *.state.json
 !/test-assets/roms/nostyra-test.sfc
+!/test-assets/roms/nostyra-test-srtc.sfc
+!/test-assets/roms/nostyra-test-spc7110-rtc.sfc
 
 # Internal planning workspace (plans, reviews, reports) — local only
 /plans/

@@ -1,6 +1,8 @@
 //! A save folder shared with the web edition: only the desktop's own `auto.*` is a
 //! resume point, and its SRAM check reads `save.srm`, never `save.web.srm`.
 
+use ipc_protocol::SRAM_FILE_NAME;
+
 use super::*;
 
 fn web_sidecar() -> StateSidecar {

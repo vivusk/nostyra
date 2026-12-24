@@ -9,7 +9,7 @@ mod support;
 
 use std::path::Path;
 
-use support::{core, runner, scratch, test_rom};
+use support::{core, game_saves_dir, registry_core, repo, runner, scratch, test_rom};
 
 fn write(path: &Path, text: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -164,4 +164,43 @@ fn bad_override_is_a_usage_error() {
         &["--print-config", "--run-ahead", "3"],
     );
     assert_eq!(out.status.code(), Some(2));
+}
+
+/// Nothing is played: no backup for a core switch (made only once, so it has to wait for
+/// the real one), and a core that writes its save file when it closes (Handy, which cuts
+/// this one) does not reach it.
+#[test]
+fn the_save_folder_stays_as_it_is() {
+    let games = [
+        (Some(core()), "snes", "sfc", "save.srm", "nostyra_snes"),
+        (
+            registry_core("handy", "fetch-handy-core"),
+            "lynx",
+            "lnx",
+            "content.eeprom",
+            "nostyra_lynx",
+        ),
+    ];
+    for (core, system, extension, save, other) in games {
+        let Some(core) = core else { continue };
+        let data = scratch(&format!("print-config-saves-{system}"));
+        let rom = repo(&format!("test-assets/roms/nostyra-test.{extension}"));
+        let saves = game_saves_dir(&data, system, &rom);
+        std::fs::create_dir_all(&saves).unwrap();
+        std::fs::write(saves.join(save), [7; 2048]).unwrap();
+        std::fs::write(saves.join(format!("{save}.before-import-{other}")), "").unwrap();
+        let files = || {
+            let mut files: Vec<_> = std::fs::read_dir(&saves)
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .map(|path| (std::fs::read(&path).unwrap(), path))
+                .collect();
+            files.sort();
+            files
+        };
+        let before = files();
+        let out = runner(&core, &rom, &data, &["--print-config"]);
+        assert_eq!(out.status.code(), Some(0), "{system}");
+        assert!(files() == before, "{system}: save folder changed");
+    }
 }

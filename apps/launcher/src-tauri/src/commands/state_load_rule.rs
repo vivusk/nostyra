@@ -6,9 +6,11 @@
 //! (content tag, GameCube / Wii). Both sides use `ipc_protocol::state_incompatibility`
 //! and `game_library::state_content_tag`.
 
+use std::path::{Path, PathBuf};
+
 use config_layers::core_layer_id;
-use ipc_protocol::{state_incompatibility, StateSidecar};
-use system_catalog::CoreSpec;
+use ipc_protocol::{battery_save_file, state_incompatibility, StateSidecar, SRAM_FILE_NAME};
+use system_catalog::{CoreSpec, SaveRamMirror};
 
 use crate::app_state::AppState;
 use crate::command_error::CommandResult;
@@ -31,6 +33,10 @@ pub struct StateLoadRule {
     pub installed_version: Option<String>,
     /// The game's content tag (`None` = untagged system).
     pub content_tag: Option<String>,
+    /// `CoreSpec::save_ram_file` of that core (`None` = `save.srm`).
+    pub save_ram_file: Option<&'static str>,
+    /// `CoreSpec::save_ram_mirror` of that core.
+    pub save_ram_mirror: Option<SaveRamMirror>,
 }
 
 impl StateLoadRule {
@@ -59,6 +65,20 @@ impl StateLoadRule {
             core_display_name: core.display_name,
             installed_version,
             content_tag,
+            save_ram_file: core.save_ram_file,
+            save_ram_mirror: core.save_ram_mirror,
+        }
+    }
+
+    /// The file in `saves_dir` that core loads the in-game save from, chosen as the
+    /// runner does (`None`: it would start without one; the file may not exist).
+    pub fn battery_save_file(&self, saves_dir: &Path) -> Option<PathBuf> {
+        let name = self.save_ram_file.unwrap_or(SRAM_FILE_NAME);
+        match self.save_ram_mirror {
+            Some(SaveRamMirror::SizedSuffix { sizes, prefix, .. }) => {
+                battery_save_file(saves_dir, name, prefix, sizes)
+            }
+            None => Some(saves_dir.join(name)),
         }
     }
 

@@ -119,3 +119,23 @@ fn usage_and_eligibility_refusals() {
     );
     assert!(local.unwrap().is_none(), "no --netplay: local play");
 }
+
+#[test]
+fn only_local_play_and_the_host_use_this_devices_saves() {
+    let reporter = SessionReporter::new(false, Path::new("r"));
+    assert!(plays_own_saves(None));
+    for (mode, role, own) in [
+        (
+            &["host", "--netplay-players", "2"][..],
+            SeatRole::Host,
+            true,
+        ),
+        (&["join"], SeatRole::Player, false),
+        (&["watch"], SeatRole::Spectator, false),
+    ] {
+        let args = args(&[&["--netplay"], mode].concat());
+        let launch = prepare(&args, &SNES9X, Some(env(role, 2)), &reporter).unwrap();
+        assert!(launch.is_some());
+        assert_eq!(plays_own_saves(launch.as_ref()), own, "{mode:?}");
+    }
+}

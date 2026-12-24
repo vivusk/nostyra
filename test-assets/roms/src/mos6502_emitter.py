@@ -7,7 +7,7 @@ mnemonics in the callers' comments, output byte-for-byte reproducible.
 
 
 class Asm:
-    """Minimal byte emitter with labels, 8-bit relative branches and absolute jumps."""
+    """Minimal byte emitter with labels, 8-bit relative branches, absolute jumps and calls."""
 
     def __init__(self, origin):
         self.origin = origin
@@ -34,6 +34,10 @@ class Asm:
 
     def jmp(self, name):
         self.emit(0x4C, 0, 0)
+        self.fixups.append((len(self.buf) - 2, name, "abs"))
+
+    def jsr(self, name):
+        self.emit(0x20, 0, 0)
         self.fixups.append((len(self.buf) - 2, name, "abs"))
 
     def resolve(self):

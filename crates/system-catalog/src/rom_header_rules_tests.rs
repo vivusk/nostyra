@@ -106,3 +106,18 @@ fn magic_header_strips_only_with_the_magic_and_data() {
         "whole file is primary"
     );
 }
+
+#[test]
+fn ines_mapper_of_old_new_and_overwritten_headers() {
+    let header = |rest: [u8; 12]| [&b"NES\x1A"[..], &rest].concat();
+    let old = header([2, 1, 0xF2, 0x90, 1, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(ines_mapper(&old), Some(159));
+    let new = header([1, 1, 0x02, 0x18, 0x51, 0, 0x20, 0, 0, 0, 0, 0]);
+    assert_eq!(ines_mapper(&new), Some(0x110), "NES 2.0 has four more bits");
+    let named = header([
+        1, 1, 0x12, b'D', b'i', b's', b'k', b'D', b'u', b'd', b'e', b'!',
+    ]);
+    assert_eq!(ines_mapper(&named), Some(1));
+    assert_eq!(ines_mapper(&old[..15]), None);
+    assert_eq!(ines_mapper(&[0; 16]), None);
+}

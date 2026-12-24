@@ -84,8 +84,8 @@ pub use core_lookups::{
 };
 pub use core_specs::{
     BiosOptionSwitch, CoreAssets, CoreSource, CoreSpec, FirmwareFile, FirmwareRule, MemoryCardSlot,
-    SaveStateQuality, CORES, CORE_DEFAULTS, DEFAULT_MAX_STATE_BYTES, GENESIS_PLUS_GX, MESEN, MGBA,
-    MUPEN64PLUS_NEXT, PCSX_REARMED, SNES9X,
+    SaveRamMirror, SaveStateQuality, CORES, CORE_DEFAULTS, DEFAULT_MAX_STATE_BYTES,
+    GENESIS_PLUS_GX, MESEN, MGBA, MUPEN64PLUS_NEXT, PCSX_REARMED, SNES9X,
 };
 pub use disc_probe::{DiscProbe, DiscSignature, Media, NoDiscProbe};
 pub use disc_system_specs::PSX;
@@ -131,7 +131,8 @@ pub use rom_classifier::{
     read_probe_bytes, ClassifyError,
 };
 pub use rom_header_rules::{
-    hash_skip_len, ines_header_len, magic_header_len, ContentProbe, HeaderRule, PROBE_BYTES,
+    hash_skip_len, ines_header_len, ines_mapper, magic_header_len, ContentProbe, HeaderRule,
+    PROBE_BYTES,
 };
 pub use sega_system_specs::{GENESIS, GG, SG1000, SMS};
 pub use system_groups::{
