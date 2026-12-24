@@ -1,6 +1,7 @@
 //! One instruction: the opcode table.
 
 use crate::addressing::Use;
+use crate::cpu::STOPPED;
 use crate::{Bus, Cpu};
 
 impl Cpu {
@@ -401,7 +402,7 @@ impl Cpu {
             0x1C | 0x3C | 0x5C | 0x7C | 0xDC | 0xFC => load!(abx).1,
             // These stop the chip until a reset, so the time just passes.
             0x02 | 0x12 | 0x22 | 0x32 | 0x42 | 0x52 | 0x62 | 0x72 | 0x92 | 0xB2 | 0xD2 | 0xF2 => {
-                self.stopped = true;
+                self.carry |= STOPPED;
                 bus.deadline().max(clock + 1)
             }
         }

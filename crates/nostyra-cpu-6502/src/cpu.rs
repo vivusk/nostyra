@@ -3,6 +3,8 @@
 use crate::Bus;
 
 const CARRY: u8 = 0x01;
+/// In `Cpu::carry`: a field of its own would cost every instruction time.
+pub(crate) const STOPPED: u8 = 0x80;
 const ZERO: u8 = 0x02;
 const IRQ_OFF: u8 = 0x04;
 const DECIMAL: u8 = 0x08;
@@ -19,7 +21,7 @@ pub struct Cpu {
     pub x: u8,
     pub y: u8,
     pub s: u8,
-    /// 0 or 1.
+    /// 0 or 1, and bit 7 once an opcode has stopped the chip.
     pub carry: u8,
     /// The zero flag is set if this is 0.
     pub zero: u8,
@@ -28,8 +30,6 @@ pub struct Cpu {
     pub overflow: bool,
     pub decimal: bool,
     pub irq_off: bool,
-    /// By an opcode that only a reset ends.
-    pub(crate) stopped: bool,
 }
 
 impl Cpu {
@@ -49,7 +49,7 @@ impl Cpu {
     pub fn reset<B: Bus>(&mut self, bus: &mut B, clock: i32) -> i32 {
         self.s = self.s.wrapping_sub(3);
         self.irq_off = true;
-        self.stopped = false;
+        self.carry &= CARRY;
         self.pc = read_vector(bus, 0xFFFC, clock + 7);
         clock + 7
     }
@@ -57,7 +57,7 @@ impl Cpu {
     /// Enters an interrupt handler (IRQ `0xFFFE`, NMI `0xFFFA`) and returns the clock. If an
     /// opcode has stopped the chip, nothing happens and the clock stays the same.
     pub fn interrupt<B: Bus>(&mut self, bus: &mut B, vector: u16, clock: i32) -> i32 {
-        if self.stopped {
+        if self.carry & STOPPED != 0 {
             return clock;
         }
         self.enter_handler(bus, vector, clock, UNUSED)
@@ -81,7 +81,7 @@ impl Cpu {
     /// The status register without the two bits that exist only on the stack.
     pub fn status(&self) -> u8 {
         let flag = |set: bool, bit: u8| if set { bit } else { 0 };
-        self.carry
+        self.carry & CARRY
             | flag(self.zero == 0, ZERO)
             | flag(self.irq_off, IRQ_OFF)
             | flag(self.decimal, DECIMAL)
