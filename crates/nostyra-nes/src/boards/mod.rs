@@ -134,9 +134,8 @@ pub fn ram_sizes(cart: &Cartridge<'_>) -> (usize, usize) {
     const USUAL: usize = 0x2000;
     match (cart.mapper, cart.ram) {
         // Their registers take the place of the RAM, or their RAM is inside a chip.
-        (16 | 22 | 38 | 80 | 86 | 87 | 101 | 140 | 159 | 184 | 207, _) => (0, 0),
+        (16 | 22 | 38 | 80 | 82 | 86 | 87 | 101 | 140 | 159 | 184 | 207, _) => (0, 0),
         (4, _) if cart.submapper == 1 => (0, 0),
-        (82, _) => (0x1400, 0),
         // Several games save in the sound chip and have no RAM. Old headers do not say so.
         (19, None) if cart.battery => (USUAL + SOUND_RAM, 0),
         (19, Some((0..=SOUND_RAM, 0))) if cart.battery => (SOUND_RAM, 0),

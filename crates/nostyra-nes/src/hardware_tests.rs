@@ -257,6 +257,164 @@ fn boards_show_the_same_after_loading_an_early_state() {
     }
 }
 
+/// Nobody sees the tiles of the line before the picture, but the PPU fetches them.
+#[test]
+fn the_mmc5s_split_screen_begins_with_the_picture() {
+    let mut console = Program::default()
+        .write(0x5200, 0xC0)
+        .write(0x5201, 8)
+        .write(0x2001, 0x18)
+        .run(&rom(5, 0, true));
+    console.run_frame(true);
+}
+
+#[test]
+fn an_eeprom_without_a_command_ignores_its_clock() {
+    let program = [
+        0xA9, 0x20, 0x8D, 0x0D, 0x80, 0xA9, 0x00, 0x8D, 0x0D, 0x80, 0x4C, 0x00, 0x03,
+    ];
+    with(&rom(16, 5, true), &program).run_frame(true);
+}
+
+/// Boards count in one go what passed since they were last looked at.
+#[test]
+fn boards_count_many_cycles_like_single_ones() {
+    use crate::boards::{board, Timer};
+    use crate::fuzz_tests::Random;
+    for &(mapper, submapper, chr_rom) in BOARDS {
+        let file = rom(mapper, submapper, chr_rom);
+        let new = || board(&Cartridge::parse(&file, None).unwrap()).unwrap();
+        let mut random = Random(mapper.into());
+        for round in 0..200 {
+            let (mut one, mut many) = (new(), new());
+            for _ in 0..60 {
+                let address = 0x8000 | (random.next() >> 5) as u16 & 0x700F;
+                // Small numbers, so that the counters get somewhere.
+                let value = (random.next() >> 6) as u8 & [0xFF, 0x0F, 0x03][round % 3];
+                one.write(address, value, false);
+                many.write(address, value, false);
+            }
+            if one.timer() != Timer::Cycles {
+                continue;
+            }
+            let name = format!("mapper {mapper}.{submapper}, round {round}");
+            let mut left = 3000;
+            while left > 0 && !many.irq() {
+                let foretold = many.steps_to_irq();
+                let steps = (random.next() >> 7) % 97 + 1;
+                for step in 1..=steps {
+                    let before = one.irq();
+                    one.count(1);
+                    if one.irq() && !before {
+                        assert_eq!(foretold, Some(step), "{name}");
+                    }
+                }
+                many.count(steps);
+                assert_eq!(one.irq(), many.irq(), "{name}, {steps} steps");
+                assert!(one.irq() || foretold.is_none_or(|at| at > steps), "{name}");
+                assert_eq!(one.steps_to_irq(), many.steps_to_irq(), "{name}");
+                left -= steps as i32;
+            }
+        }
+    }
+}
+
+/// nesdev.org, "INES Mapper 018": the interrupt comes when the counter wraps.
+#[test]
+fn the_ss88006_interrupts_when_it_wraps() {
+    let file = rom(18, 0, true);
+    let mut board = crate::boards::board(&Cartridge::parse(&file, None).unwrap()).unwrap();
+    for (start, steps) in [(0, 1), (5, 6)] {
+        // Four bits that count.
+        board.write(0xE000, start, false);
+        board.write(0xF000, 0, false);
+        board.write(0xF001, 9, false);
+        assert_eq!(board.steps_to_irq(), Some(steps));
+        board.count(steps - 1);
+        assert!(!board.irq());
+        board.count(1);
+        assert!(board.irq());
+    }
+}
+
+/// Writes to sprite memory while the PPU uses it only move the address on.
+#[test]
+fn sprite_memory_cannot_be_written_during_the_picture() {
+    use nostyra_cpu_6502::Bus as _;
+    let mut console = Program::default().run(&rom(0, 0, true));
+    let bus = &mut console.bus;
+    let at = |bus: &crate::console::Bus, line, dot| {
+        bus.clocks.clock(bus.ppu.pre_render + line * 341 + dot)
+    };
+    bus.ppu.oam.fill(0x55);
+    bus.write(0x2003, 0x11, 5);
+    bus.write(0x2004, 1, 8);
+    assert_eq!((bus.ppu.oam[0x11], bus.ppu.oam_address), (1, 0x12));
+    // With rendering off, lines do not matter.
+    bus.write(0x2004, 2, at(bus, 3, 100));
+    assert_eq!((bus.ppu.oam[0x12], bus.ppu.oam_address), (2, 0x13));
+    bus.write(0x2001, 0x18, at(bus, 4, 100));
+    bus.write(0x2004, 3, at(bus, 4, 200));
+    assert_eq!((bus.ppu.oam[0x13], bus.ppu.oam_address), (0x55, 0x17));
+    // It is set to 0 while the PPU fetches sprites.
+    bus.write(0x2004, 4, at(bus, 5, 10));
+    assert_eq!((bus.ppu.oam[0], bus.ppu.oam_address), (0x55, 4));
+    bus.write(0x2003, 0x20, at(bus, 6, 290));
+    bus.write(0x2004, 5, at(bus, 7, 10));
+    assert_eq!((bus.ppu.oam[0x20], bus.ppu.oam_address), (0x55, 4));
+    // The same for a whole page, but what comes before the picture still arrives.
+    bus.ppu.oam.fill(0x55);
+    bus.write(0x4014, 3, at(bus, 20, 10));
+    assert_eq!(bus.ppu.oam, [0x55; 256]);
+    let mut console = Program::default().write(0x2001, 0x18).run(&rom(0, 0, true));
+    let bus = &mut console.bus;
+    bus.ppu.oam.fill(0x55);
+    bus.write(0x4014, 7, at(bus, -2, 0));
+    let arrived = bus.ppu.oam.iter().position(|byte| *byte == 0x55);
+    assert!((100..120).contains(&arrived.unwrap()), "{arrived:?}");
+}
+
+/// The two PPUs with PAL video have the emphasis bits for red and green the other way round.
+#[test]
+fn pal_swaps_red_and_green_emphasis() {
+    let color = |region: u8, mask: u8| {
+        let mut file = rom(0, 0, true);
+        file[12] = region;
+        let mut console = Program::default().write(0x2001, mask).run(&file);
+        console.run_frame(true);
+        console.pixels()[0]
+    };
+    for region in [1, 3] {
+        assert_eq!(color(region, 0x20), color(0, 0x40));
+        assert_eq!(color(region, 0x40), color(0, 0x20));
+        assert_eq!(color(region, 0x80), color(0, 0x80));
+    }
+    assert_ne!(color(0, 0x20), color(0, 0x40));
+}
+
+/// nesdev.org, "INES Mapper 082": each part of the X1-017's RAM has a key, and reads as 0
+/// without it.
+#[test]
+fn the_x1_017_locks_its_ram() {
+    let mut console = Program::default()
+        .write(0x6000, 0x11)
+        .write(0x7EF7, 0xCA)
+        .write(0x7EF9, 0x84)
+        .write(0x6001, 0x22)
+        .write(0x6801, 0x33)
+        .write(0x73FF, 0x44)
+        .read(0x6001, 0x20)
+        .read(0x73FF, 0x21)
+        .write(0x7EF7, 0xCB)
+        .read(0x6001, 0x22)
+        .run(&rom(82, 0, true));
+    assert_eq!(console.battery_ram().len(), 0x1400);
+    assert_eq!(console.battery_ram()[..2], [0, 0x22]);
+    assert_eq!(console.battery_ram()[0x801], 0);
+    assert_eq!(console.battery_ram()[0x13FF], 0x44);
+    assert_eq!(console.work_ram()[0x20..0x23], [0x22, 0x44, 0]);
+}
+
 #[test]
 fn a_stopped_cpu_does_not_answer_interrupts() {
     // Allows the NMI, then stops.

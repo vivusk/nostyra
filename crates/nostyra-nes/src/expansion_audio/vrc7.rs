@@ -279,6 +279,7 @@ impl Chip for Vrc7Sound {
                 operator.outputs = operator.outputs.map(|o| o.clamp(-FULL, FULL));
             }
         }
-        self.level = self.level.clamp(-0x8000, 0x7FFF);
+        let loudest = (i32::from(FULL) * self.voices.len() as i32 * VOLUME) >> 10;
+        self.level = self.level.clamp(-loudest - 1, loudest);
     }
 }

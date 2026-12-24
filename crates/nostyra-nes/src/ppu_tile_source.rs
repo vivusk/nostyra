@@ -72,7 +72,8 @@ impl Ppu {
                 |bank: u32| (FIRST_CHR_PAGE + bank * 4 % chr_pages.max(1)) as usize * PAGE;
             let inside = |split: &Split| {
                 let right = column >= i32::from(split.first_column);
-                right == split.right_side && column < 32
+                // The line before the picture has none.
+                right == split.right_side && column < 32 && line >= 0
             };
             if let Some(split) = split.filter(inside) {
                 let y = (usize::from(split.scroll) + line as usize) % 240;

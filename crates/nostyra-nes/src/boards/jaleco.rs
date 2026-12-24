@@ -97,19 +97,16 @@ impl Board for Ss88006 {
         if self.control & 1 != 0 {
             let mask = self.mask();
             let counter = self.counter & mask;
-            self.irq |= counter != 0 && steps >= counter.into();
+            // It interrupts when it wraps, not at 0.
+            self.irq |= steps > counter.into();
             let left = counter.wrapping_sub(steps as u16) & mask;
             self.counter = self.counter & !mask | left;
         }
     }
 
     fn steps_to_irq(&self) -> Option<u32> {
-        let mask = self.mask();
-        let counter = u32::from(self.counter & mask);
-        (self.control & 1 != 0 && !self.irq).then(|| match counter {
-            0 => u32::from(mask) + 1,
-            _ => counter,
-        })
+        let counter = u32::from(self.counter & self.mask());
+        (self.control & 1 != 0 && !self.irq).then_some(counter + 1)
     }
 
     fn irq(&self) -> bool {

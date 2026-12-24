@@ -313,7 +313,13 @@ impl Bus {
         self.sync_ppu(clock);
         self.sync_apu(clock);
         self.ppu.before_change();
+        // Once the picture begins, sprite memory does not take the rest.
+        const LONGEST: i32 = 514;
+        let late = self.ppu.rendering() && self.clocks.dot(clock + LONGEST) > self.ppu.pre_render;
         for low in 0..=255 {
+            if late {
+                self.sync_ppu(clock + 3 + 2 * i32::from(low));
+            }
             let address = u16::from_le_bytes([low, page]);
             let value = match self.map.get(address) {
                 Some(value) => value,

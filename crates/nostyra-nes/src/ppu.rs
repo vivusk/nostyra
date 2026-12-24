@@ -136,7 +136,7 @@ impl Ppu {
             Region::Dendy => (312, 51),
         };
         Self {
-            cache: LineCache::new(memory.len() / PAGE),
+            cache: LineCache::new(memory.len() / PAGE, region != Region::Ntsc),
             memory,
             chr_ram_start,
             chr_ram_end,
