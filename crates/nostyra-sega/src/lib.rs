@@ -4,6 +4,7 @@
 mod cartridge8;
 mod console8;
 pub mod libretro_core;
+mod m68k;
 mod pads;
 mod paint;
 mod psg;
