@@ -82,12 +82,13 @@ impl BlockCopy {
     }
 
     pub fn start(&mut self, value: u8) -> CopyMode {
+        // Also when it stops a copy: the blocks that were to go are forgotten.
+        self.left = value & 0x7F;
         if self.active && value & 0x80 == 0 {
             self.active = false;
             self.next = NEVER;
             return CopyMode::Stopped;
         }
-        self.left = value & 0x7F;
         self.active = value & 0x80 != 0;
         if self.active {
             CopyMode::EveryHblank
