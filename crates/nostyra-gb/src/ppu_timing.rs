@@ -25,7 +25,7 @@ pub const SHORTEST_DRAW: u64 = 172;
 /// The window makes it this much longer.
 pub const WINDOW_DELAY: u64 = 6;
 /// Copies start this long after the end of drawing.
-const COPY_DELAY: u64 = 1;
+pub const COPY_DELAY: u64 = 1;
 /// LY already shows 0 during most of the last line.
 const EARLY_ZERO: u64 = 4;
 
@@ -324,39 +324,27 @@ impl Ppu {
             }
     }
 
-    /// Time the next pause between lines begins, for copies that wait for it.
+    /// When the next pause between lines begins, for copies that wait for it. The one that
+    /// `clock` may be in does not count.
     pub fn next_hblank(&mut self, clock: u64) -> u64 {
         if !self.is_on() {
             return NEVER;
         }
         let dot = self.advance(clock);
         let line = self.beam.line;
-        if line < VBLANK_LINE {
-            let end = self.draw_end(line);
-            if dot < end {
-                return self.beam.start + end + COPY_DELAY;
-            }
-        }
-        let (skip, next) = if line + 1 < VBLANK_LINE {
-            (1, line + 1)
+        let end = if line < VBLANK_LINE && dot < self.draw_end(line) {
+            self.draw_end(line)
+        } else if line + 1 < VBLANK_LINE {
+            LINE + self.draw_end(line + 1)
         } else {
-            (LINES - line, 0)
+            u64::from(LINES - line) * LINE + self.draw_end(0)
         };
-        self.beam.start + u64::from(skip) * LINE + self.draw_end(next) + COPY_DELAY
+        self.beam.start + end + COPY_DELAY
     }
 
-    /// The same, but not the pause that `clock` may be in.
-    pub fn hblank_after(&mut self, clock: u64) -> u64 {
-        if self.is_on() && self.is_hblank(clock) {
-            let next_line = self.beam.start + LINE;
-            // Only looks ahead: the beam itself must not leave the present.
-            if self.beam.line + 1 < VBLANK_LINE {
-                return next_line + self.draw_end(self.beam.line + 1) + COPY_DELAY;
-            }
-            let first = u64::from(LINES - self.beam.line) * LINE;
-            return self.beam.start + first + self.draw_end(0);
-        }
-        self.next_hblank(clock)
+    /// Nothing is drawn or looked for, between lines or because the LCD is off.
+    pub fn is_pausing(&mut self, clock: u64) -> bool {
+        !self.is_on() || self.is_hblank(clock)
     }
 
     pub fn is_hblank(&mut self, clock: u64) -> bool {

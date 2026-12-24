@@ -4,30 +4,7 @@
 
 use crate::cartridge::Cartridge;
 use crate::console::Console;
-use crate::ppu_timing::FRAME;
-use crate::test_programs::{console, state, START};
-
-/// `run_frame`, but nothing is ever skipped.
-fn run_frame_slowly(console: &mut Console, buttons: u8) {
-    let start = console.bus.clock;
-    console.bus.ppu.drawing = true;
-    console.bus.set_buttons(buttons);
-    if console.stopped && console.bus.button_inputs() != 0xF {
-        console.stopped = false;
-    }
-    console.bus.frame_end = start + FRAME;
-    console.bus.frame_done = false;
-    console.bus.reschedule();
-    while !console.bus.frame_done {
-        let asleep = console.bus.halted || console.stopped || console.hung;
-        console.bus.single_step = !asleep;
-        console.bus.reschedule();
-        console.step();
-    }
-    console.bus.single_step = false;
-    console.bus.reschedule();
-    console.bus.sound.finish(console.bus.clock);
-}
+use crate::test_programs::{console, run_frame_slowly, state, START};
 
 fn compare(name: &str, mut skipping: Console, mut slow: Console, frames: u32) {
     for frame in 0..frames {

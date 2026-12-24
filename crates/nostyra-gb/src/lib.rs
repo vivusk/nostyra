@@ -9,6 +9,8 @@ mod camera;
 pub mod cartridge;
 mod clock;
 pub mod console;
+#[cfg(test)]
+mod copy_tests;
 mod copy_units;
 mod cpu_opcodes;
 mod cpu_registers;
