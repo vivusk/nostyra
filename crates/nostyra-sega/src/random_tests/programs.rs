@@ -1,5 +1,7 @@
 //! Random programs that use everything a console has.
 
+use crate::system::System;
+
 pub struct Random(pub u64);
 
 impl Random {
@@ -24,7 +26,7 @@ impl Random {
 }
 
 pub struct Cartridge {
-    pub file: &'static str,
+    pub system: System,
     pub rom: Vec<u8>,
 }
 
@@ -83,18 +85,28 @@ fn z80_loop(
 }
 
 pub fn eight_bit(r: &mut Random) -> Cartridge {
-    let file = r.pick(&["a.sms", "a.sms", "a.sms", "a.gg", "a.sg"]);
+    let system = r.pick(&[
+        System::Sms,
+        System::Sms,
+        System::Sms,
+        System::GameGear,
+        System::Sg1000,
+    ]);
     let size = r.pick(&[0x8000, 0xC000, 0x1_0000, 0x2_0000]);
     let mut rom = random_rom(r, size);
     rom[0x7FF0..0x7FF8].copy_from_slice(b"TMR SEGA");
     rom[0x7FFF] = r.pick(&[0x3C, 0x4C]);
-    if file != "a.sg" && r.chance(15) {
+    if system != System::Sg1000 && r.chance(15) {
         // The mark of Codemasters' own board.
         rom[0x7FE6..0x7FEA].copy_from_slice(&[0x34, 0x12, 0xCC, 0xED]);
     }
     let command = |low: u8, high: u8| [0x3E, low, 0xD3, 0xBF, 0x3E, high, 0xD3, 0xBF];
     let mode = r.pick(&[0x04, 0x04, 0x06, 0x14, 0x16, 0x00, 0x02]);
-    let mut program = vec![0x31, 0xF0, if file == "a.sg" { 0xC3 } else { 0xDF }];
+    let mut program = vec![
+        0x31,
+        0xF0,
+        if system == System::Sg1000 { 0xC3 } else { 0xDF },
+    ];
     program.extend(command(mode, 0x80));
     program.extend(command(0x40 | r.byte() & 0x3B, 0x81));
     for register in 2..11 {
@@ -160,7 +172,7 @@ pub fn eight_bit(r: &mut Random) -> Cartridge {
             piece.extend([0x3E, register, 0xD3, 0xF0, 0x3E, r.byte(), 0xD3, 0xF1]);
             piece
         }
-        16 if file != "a.sg" => {
+        16 if system != System::Sg1000 => {
             let register = r.pick(&[0xFC, 0xFE, 0xFF]);
             vec![0x3E, r.byte(), 0x32, register, 0xFF, 0x32, r.byte(), 0x80]
         }
@@ -175,7 +187,7 @@ pub fn eight_bit(r: &mut Random) -> Cartridge {
     rom[0x40..0x42].copy_from_slice(&status);
     rom[0x42..0x46].copy_from_slice(&[0xF1, 0xFB, 0xED, 0x4D]);
     rom[0x66..0x68].copy_from_slice(&[0xED, 0x45]);
-    Cartridge { file, rom }
+    Cartridge { system, rom }
 }
 
 /// The Mega Drive's sound program.
@@ -498,7 +510,10 @@ pub fn mega_drive(r: &mut Random) -> Cartridge {
         handler.push(0x4E73);
         put(&mut rom, at, &handler);
     }
-    Cartridge { file: "a.md", rom }
+    Cartridge {
+        system: System::MegaDrive,
+        rom,
+    }
 }
 
 fn put(rom: &mut [u8], at: usize, words: &[u16]) {

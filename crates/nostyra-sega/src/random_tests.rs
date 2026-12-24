@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use nostyra_core_kit::{Content, Input, Machine, Outputs, SavedState};
 
 use crate::libretro_core::Console;
+use crate::system::System;
 use programs::{eight_bit, mega_drive, Cartridge, Random};
 
 const ALL: Outputs = Outputs {
@@ -20,9 +21,15 @@ const ALL: Outputs = Outputs {
 };
 
 fn insert(cartridge: &Cartridge) -> Console {
+    let path = match cartridge.system {
+        System::Sg1000 => "a.sg",
+        System::Sms => "a.sms",
+        System::GameGear => "a.gg",
+        System::MegaDrive => "a.md",
+    };
     let content = Content {
         data: &cartridge.rom,
-        path: Some(cartridge.file),
+        path: Some(path),
     };
     Console::load(&content, &|_| None).unwrap()
 }
@@ -122,7 +129,7 @@ fn compare(cartridge: &Cartridge, r: &mut Random, frames: u64) {
 /// Changes a few bytes of a state, mostly outside the big memories.
 fn damage(state: &mut [u8], cartridge: &Cartridge, battery_ram: usize, r: &mut Random) {
     let end = state.len();
-    let windows = if cartridge.file == "a.md" {
+    let windows = if cartridge.system == System::MegaDrive {
         // After the work RAM and the battery memory come the processor and 64 KiB of video
         // memory, then the video chip, the Z80 and its 8 KiB, and all the rest.
         let processor = 0x1_0010 + battery_ram;
