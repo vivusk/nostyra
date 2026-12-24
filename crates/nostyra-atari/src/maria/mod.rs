@@ -86,10 +86,15 @@ impl Maria {
         }
     }
 
-    /// The first zone comes next. Returns whether the program wants to know.
+    fn is_fetching(&self) -> bool {
+        self.zone.control & FETCHING == FETCHES
+    }
+
+    /// The first zone comes next. Returns whether the program wants to know: a chip that
+    /// fetches nothing asks for no interrupt either.
     pub fn begin_picture(&mut self, memory: &Memory) -> bool {
         self.next_zone = self.zones;
-        self.begin_zone(memory)
+        self.begin_zone(memory) && self.is_fetching()
     }
 
     fn begin_zone(&mut self, memory: &Memory) -> bool {
@@ -109,7 +114,7 @@ impl Maria {
                 .next_line(line, &self.colors, self.zone.control);
             self.display.fetched.fill(0);
         }
-        if left <= 0 || self.zone.control & FETCHING != FETCHES {
+        if left <= 0 || !self.is_fetching() {
             return (0, false);
         }
         let shows = self.render && self.display.shows(line + 1);
