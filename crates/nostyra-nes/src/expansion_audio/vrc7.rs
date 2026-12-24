@@ -283,3 +283,39 @@ impl Chip for Vrc7Sound {
         self.level = self.level.clamp(-loudest - 1, loudest);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A state must bring back every level that the chip reaches, or the sound clicks.
+    #[test]
+    fn loading_a_state_keeps_the_loudest_levels() {
+        let mut chip = Vrc7Sound::default();
+        // All voices at full volume with the same note of a custom instrument.
+        let mut write = |register: u8, value: u8| {
+            chip.write(0x9010, register, 0);
+            chip.write(0x9030, value, 0);
+        };
+        for (register, value) in [0x21, 0x21, 0x3F, 0, 0xF0, 0xF0, 0, 0]
+            .into_iter()
+            .enumerate()
+        {
+            write(register as u8, value);
+        }
+        for voice in 0..6 {
+            write(0x30 | voice, 0);
+            write(0x10 | voice, 0x80);
+            write(0x20 | voice, 0x18);
+        }
+        let mut loudest = 0;
+        for _ in 0..2000 {
+            chip.step();
+            let level = chip.level();
+            loudest = loudest.max(level.abs());
+            chip.repair(chip.next);
+            assert_eq!(chip.level(), level);
+        }
+        assert!(loudest > 0x8000, "{loudest}");
+    }
+}
