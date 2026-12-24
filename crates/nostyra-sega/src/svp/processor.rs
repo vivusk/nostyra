@@ -18,6 +18,27 @@ const EXTERNAL: u16 = 8;
 const ZERO: u16 = 0x2000;
 const NEGATIVE: u16 = 0x8000;
 
+type Operation = fn(&mut Processor, &mut Controller, u16);
+
+/// What to do for each value of an instruction's highest seven bits: one jump finds it all.
+static OPERATIONS: [Operation; 128] = {
+    macro_rules! operations {
+        ($($row:literal)*) => {
+            [$(
+                Processor::operate::<{ $row }>,
+                Processor::operate::<{ $row + 1 }>,
+                Processor::operate::<{ $row + 2 }>,
+                Processor::operate::<{ $row + 3 }>,
+                Processor::operate::<{ $row + 4 }>,
+                Processor::operate::<{ $row + 5 }>,
+                Processor::operate::<{ $row + 6 }>,
+                Processor::operate::<{ $row + 7 }>,
+            )*]
+        };
+    }
+    operations!(0 8 16 24 32 40 48 56 64 72 80 88 96 104 112 120)
+};
+
 /// Loops that wait are not longer than this many words.
 const LONGEST: u16 = 32;
 
@@ -128,10 +149,16 @@ impl Processor {
         word
     }
 
+    #[inline(always)]
     fn step(&mut self, outside: &mut Controller) {
         let opcode = self.fetch(outside);
+        OPERATIONS[usize::from(opcode >> 9)](self, outside, opcode);
+    }
+
+    /// Carries out an instruction whose highest seven bits are `KIND`.
+    fn operate<const KIND: u16>(&mut self, outside: &mut Controller, opcode: u16) {
         let (to, from) = (opcode >> 4 & 0xF, opcode & 0xF);
-        match opcode >> 9 {
+        match KIND {
             0x00 => self.load(outside, to, from),
             0x01 => {
                 let value = *self.indirect(opcode);
@@ -177,7 +204,7 @@ impl Processor {
             0x24 | 0x26 => {
                 let target = self.fetch(outside);
                 if self.condition(opcode) {
-                    if opcode >> 9 == 0x24 {
+                    if KIND == 0x24 {
                         self.push(self.pc);
                     }
                     self.pc = target;
@@ -201,19 +228,19 @@ impl Processor {
                 self.set_a(0);
                 self.load_factors(opcode);
             }
-            _ => self.calculate(outside, opcode),
+            _ => self.calculate::<KIND>(outside, opcode),
         }
     }
 
     /// The operation is in the highest three bits, how to find the operand in the next four.
     #[inline(always)]
-    fn calculate(&mut self, outside: &mut Controller, opcode: u16) {
-        let operation = opcode >> 13;
+    fn calculate<const KIND: u16>(&mut self, outside: &mut Controller, opcode: u16) {
+        let operation = KIND >> 4;
         if matches!(operation, 0 | 2) {
             return;
         }
         let high = |value: u16| u32::from(value) << 16;
-        let value = match opcode >> 9 & 0xF {
+        let value = match KIND & 0xF {
             0 => match opcode & 0xF {
                 A => self.registers.a,
                 PRODUCT => self.product(),
