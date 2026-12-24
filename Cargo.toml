@@ -49,6 +49,8 @@ members = [
     "crates/nostyra-atari",
     # Our own Atari Lynx core.
     "crates/nostyra-lynx",
+    # Our own PlayStation core.
+    "crates/nostyra-psx",
 ]
 
 [workspace.package]
@@ -267,6 +269,9 @@ codegen-units = 1
 codegen-units = 1
 
 [profile.release.package.nostyra-lynx]
+codegen-units = 1
+
+[profile.release.package.nostyra-psx]
 codegen-units = 1
 
 # Web edition wasm: optimise for size (download size matters more than speed).

@@ -4,15 +4,25 @@ use std::ffi::{c_char, c_uint, c_void};
 
 pub const API_VERSION: c_uint = 1;
 pub const DEVICE_JOYPAD: c_uint = 1;
+pub const DEVICE_ANALOG: c_uint = 5;
 pub const REGION_NTSC: c_uint = 0;
 pub const REGION_PAL: c_uint = 1;
 pub const MEMORY_SAVE_RAM: c_uint = 0;
 pub const MEMORY_RTC: c_uint = 1;
 pub const MEMORY_SYSTEM_RAM: c_uint = 2;
 pub const PIXEL_FORMAT_XRGB8888: c_uint = 1;
+pub const ENV_SET_MESSAGE: c_uint = 6;
 pub const ENV_GET_SYSTEM_DIRECTORY: c_uint = 9;
 pub const ENV_SET_PIXEL_FORMAT: c_uint = 10;
+pub const ENV_SET_DISK_CONTROL: c_uint = 13;
+pub const ENV_GET_VARIABLE: c_uint = 15;
+pub const ENV_SET_VARIABLES: c_uint = 16;
+pub const ENV_GET_RUMBLE_INTERFACE: c_uint = 23;
+pub const ENV_GET_SAVE_DIRECTORY: c_uint = 31;
+pub const ENV_SET_SYSTEM_AV_INFO: c_uint = 32;
 pub const ENV_SET_MEMORY_MAPS: c_uint = 36 | 0x1_0000;
+pub const ENV_GET_DISK_CONTROL_VERSION: c_uint = 57;
+pub const ENV_SET_DISK_CONTROL_EXT: c_uint = 58;
 pub const ENV_GET_AUDIO_VIDEO_ENABLE: c_uint = 47 | 0x1_0000;
 /// Bit of the audio / video enable answer: the frontend wants the picture.
 pub const VIDEO_ENABLED: u32 = 1;
@@ -81,4 +91,41 @@ pub struct MemoryDescriptor {
 pub struct MemoryMap {
     pub descriptors: *const MemoryDescriptor,
     pub num_descriptors: c_uint,
+}
+
+/// A setting: its name, and its value or, when a core lists them, its description.
+#[repr(C)]
+pub struct Variable {
+    pub key: *const c_char,
+    pub value: *const c_char,
+}
+
+#[repr(C)]
+pub struct Message {
+    pub text: *const c_char,
+    pub frames: c_uint,
+}
+
+/// Port, motor (0: the strong one) and strength.
+pub type SetRumbleFn = unsafe extern "C" fn(c_uint, c_uint, u16) -> bool;
+
+#[repr(C)]
+pub struct RumbleInterface {
+    pub set_state: Option<SetRumbleFn>,
+}
+
+/// `retro_disk_control_ext_callback`. Its first seven entries are the older
+/// `retro_disk_control_callback`.
+#[repr(C)]
+pub struct DiskControl {
+    pub set_eject_state: extern "C" fn(bool) -> bool,
+    pub get_eject_state: extern "C" fn() -> bool,
+    pub get_image_index: extern "C" fn() -> c_uint,
+    pub set_image_index: extern "C" fn(c_uint) -> bool,
+    pub get_num_images: extern "C" fn() -> c_uint,
+    pub replace_image_index: unsafe extern "C" fn(c_uint, *const GameInfo) -> bool,
+    pub add_image_index: extern "C" fn() -> bool,
+    pub set_initial_image: Option<unsafe extern "C" fn(c_uint, *const c_char) -> bool>,
+    pub get_image_path: Option<unsafe extern "C" fn(c_uint, *mut c_char, usize) -> bool>,
+    pub get_image_label: Option<unsafe extern "C" fn(c_uint, *mut c_char, usize) -> bool>,
 }

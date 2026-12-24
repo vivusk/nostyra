@@ -1,6 +1,6 @@
-//! `.cue` sheet parser: the `FILE` / `TRACK` / `INDEX 01` lines a disc image needs,
-//! plus Redump's GD-ROM `REM SINGLE-DENSITY AREA` / `REM HIGH-DENSITY AREA` markers.
-//! Keywords are case-insensitive; other `REM`s, `CATALOG`, `PREGAP`, … are ignored.
+//! `.cue` sheet parser: the `FILE` / `TRACK` / `INDEX` / `PREGAP` lines a disc image
+//! needs, plus Redump's GD-ROM `REM SINGLE-DENSITY AREA` / `REM HIGH-DENSITY AREA`
+//! markers. Keywords are case-insensitive; other `REM`s, `CATALOG`, … are ignored.
 //! File names resolve against the cue's folder (absolute names are kept as written).
 
 use std::path::{Path, PathBuf};
@@ -26,6 +26,10 @@ pub struct CueTrack {
     pub area: TrackArea,
     /// `INDEX 01` position inside the file, in frames (75 per second).
     pub index01: Option<u32>,
+    /// `INDEX 00` position inside the file: where a stored pregap starts.
+    pub index00: Option<u32>,
+    /// `PREGAP`: frames in front of the track that are on the disc but not in the file.
+    pub pregap: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,16 +69,27 @@ impl CueSheet {
                             mode,
                             area,
                             index01: None,
+                            index00: None,
+                            pregap: 0,
                         });
                     }
                 }
                 "INDEX" => {
                     let mut words = rest.split_whitespace();
-                    if words.next().and_then(|n| n.parse::<u32>().ok()) == Some(1) {
-                        let track = sheet.files.last_mut().and_then(|f| f.tracks.last_mut());
-                        if let (Some(track), Some(pos)) = (track, words.next().and_then(msf)) {
-                            track.index01 = Some(pos);
+                    let index = words.next().and_then(|n| n.parse::<u32>().ok());
+                    let track = sheet.files.last_mut().and_then(|f| f.tracks.last_mut());
+                    if let (Some(track), Some(pos)) = (track, words.next().and_then(msf)) {
+                        match index {
+                            Some(0) => track.index00 = Some(pos),
+                            Some(1) => track.index01 = Some(pos),
+                            _ => {}
                         }
+                    }
+                }
+                "PREGAP" => {
+                    let track = sheet.files.last_mut().and_then(|f| f.tracks.last_mut());
+                    if let (Some(track), Some(frames)) = (track, msf(rest)) {
+                        track.pregap = frames;
                     }
                 }
                 "REM" => {

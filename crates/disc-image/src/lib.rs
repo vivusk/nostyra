@@ -11,6 +11,8 @@
 //! - [`disc_track_access`]: every track with its absolute LBA (sessions, GD-ROM
 //!   high-density area), data tracks opened by number or rcheevos-style pick and
 //!   read by absolute LBA (achievement hashing).
+//! - [`cd_image`]: a CD as a drive sees it — whole 2352-byte sectors of data and audio
+//!   tracks by position on the disc (`.cue`, `.chd`, `.pbp`, `.m3u`, bare images).
 //! - [`iso9660_root`]: primary volume descriptor + file lookup by path.
 //! - [`playstation_disc_id`]: PS1 recognition (system id + licence), boot serial,
 //!   region; PS2 recognition (`BOOT2`), serial / volume identity key, `VMODE`.
@@ -31,6 +33,8 @@
 
 #![deny(unsafe_code)]
 
+pub mod cd_image;
+mod cd_image_layouts;
 pub mod cdi_image;
 mod cdi_track_table;
 pub mod chd_dvd_reader;
@@ -63,6 +67,7 @@ mod ps2_disc_probe;
 pub mod psp_disc_id;
 mod sheet_text;
 
+pub use cd_image::{open_cd_images, CdImage, CdTrack, RawSector};
 pub use cue_sheet::{CueSheet, TrackArea, TrackMode};
 pub use disc_error::DiscError;
 pub use disc_identity_track::identity_source;

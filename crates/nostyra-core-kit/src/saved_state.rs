@@ -25,6 +25,12 @@ pub trait SavedState {
     /// into range: the file may be damaged.
     fn sync_state(&mut self, codec: &mut StateCodec<'_>, battery_ram: usize);
 
+    /// Whether a state fits this machine, from its first fields. Refused states change
+    /// nothing.
+    fn accepts(&mut self, _fields: &[u8]) -> bool {
+        true
+    }
+
     fn size_of_version(&mut self, version: u32, battery_ram: usize) -> usize {
         let mut codec = StateCodec::measure(HEADER, version);
         self.sync_state(&mut codec, battery_ram);
@@ -63,6 +69,7 @@ pub trait SavedState {
             || !(1..=Self::VERSION).contains(&version)
             || battery_ram > Self::MAX_BATTERY_RAM
             || buffer.len() < self.size_of_version(version, battery_ram)
+            || !self.accepts(&buffer[HEADER..])
         {
             return false;
         }

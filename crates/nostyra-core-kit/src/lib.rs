@@ -7,6 +7,8 @@
 #![deny(unsafe_code)]
 
 pub mod bench;
+#[cfg(test)]
+mod disc_machine_tests;
 mod export_macro;
 pub mod frontend;
 mod host_clock;
@@ -14,10 +16,13 @@ mod host_clock;
 mod kit_tests;
 pub mod libretro_types;
 mod machine;
+mod save_file;
 mod saved_state;
 pub mod state_codec;
 
 pub use host_clock::local_time;
-pub use machine::{AvInfo, Content, Input, Machine, Memory, Outputs, Picture, MAX_PORTS};
+pub use machine::{
+    AvInfo, Content, DiscDrive, Input, Machine, Memory, Outputs, Picture, Startup, MAX_PORTS,
+};
 pub use saved_state::SavedState;
 pub use state_codec::{StateCodec, StateItem};

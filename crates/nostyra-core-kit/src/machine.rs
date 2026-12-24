@@ -16,6 +16,16 @@ pub struct Content<'a> {
     pub path: Option<&'a str>,
 }
 
+/// What there is when a game starts. Machines that need no more than the game file and
+/// firmware implement [`Machine::load`] and never see this.
+pub struct Startup<'a> {
+    pub content: Content<'a>,
+    /// Reads a file from the frontend's system directory.
+    pub firmware: &'a dyn Fn(&str) -> Option<Vec<u8>>,
+    /// What the user chose for one of [`Machine::OPTIONS`].
+    pub option: &'a dyn Fn(&CStr) -> Option<String>,
+}
+
 /// The controllers during one frame.
 pub struct Input {
     /// Pressed buttons per port: bit n is the libretro joypad button n (B, Y, Select,
@@ -23,12 +33,16 @@ pub struct Input {
     pub pads: [u16; MAX_PORTS],
     /// What the frontend plugged into each port (`RETRO_DEVICE_*`).
     pub devices: [c_uint; MAX_PORTS],
+    /// Per port: left stick right and down, right stick right and down. Always 0 without
+    /// [`Machine::HAS_STICKS`].
+    pub sticks: [[i16; 4]; MAX_PORTS],
 }
 
 impl Input {
     pub const NONE: Self = Self {
         pads: [0; MAX_PORTS],
         devices: [DEVICE_JOYPAD; MAX_PORTS],
+        sticks: [[0; 4]; MAX_PORTS],
     };
 }
 
@@ -69,6 +83,19 @@ pub enum Memory {
     Work,
 }
 
+/// A drive whose discs the user can change.
+pub trait DiscDrive {
+    fn count(&self) -> usize;
+    /// The disc in the drive, or the one that goes in when it is closed.
+    fn index(&self) -> usize;
+    /// Chooses a disc while the drive is open. False if that is not possible.
+    fn select(&mut self, index: usize) -> bool;
+    fn is_open(&self) -> bool;
+    fn set_open(&mut self, open: bool);
+    /// A short name to show.
+    fn label(&self, index: usize) -> Option<String>;
+}
+
 /// An emulated machine with a game in it.
 pub trait Machine: SavedState + Send + Sized {
     /// Core name, version and file extensions (`"sfc|smc"`).
@@ -78,9 +105,25 @@ pub trait Machine: SavedState + Send + Sized {
     /// How many libretro joypad buttons to ask for, counted from B.
     const BUTTONS: c_uint;
 
+    /// The machine reads its game from the disk, piece by piece: [`Content::data`] is empty.
+    const LOADS_BY_PATH: bool = false;
+    const HAS_STICKS: bool = false;
+    const HAS_RUMBLE: bool = false;
+    /// [`discs`](Self::discs) answers.
+    const HAS_DISCS: bool = false;
+    /// The frame rate depends on what the program does.
+    const CHANGES_FRAME_RATE: bool = false;
+    /// Name of each option, and `"What it is; default|other|..."`.
+    const OPTIONS: &'static [(&'static CStr, &'static CStr)] = &[];
+
     /// Starts a game; `None` if it is not one this core can run. `firmware` reads a file
     /// from the frontend's system directory.
     fn load(content: &Content<'_>, firmware: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Self>;
+
+    /// Starts a game. The error is shown to the user, unless it is empty.
+    fn start(startup: &Startup<'_>) -> Result<Self, String> {
+        Self::load(&startup.content, startup.firmware).ok_or_else(String::new)
+    }
 
     /// `None` before a game is loaded.
     fn av_info(machine: Option<&Self>) -> AvInfo;
@@ -119,4 +162,24 @@ pub trait Machine: SavedState + Send + Sized {
     /// not when a state is loaded either. An address has to be a multiple of its block's
     /// length, rounded up to a power of two.
     fn memory_map(&mut self, _add: &mut dyn FnMut(u32, &mut [u8])) {}
+
+    /// Something to tell the user, once.
+    fn message(&mut self) -> Option<String> {
+        None
+    }
+
+    /// Memory that lives in a file of its own in the frontend's save directory, next to the
+    /// one for [`Memory::Battery`]: the file's name, and the memory.
+    fn save_file(&mut self) -> Option<(&'static str, &mut [u8])> {
+        None
+    }
+
+    fn discs(&mut self) -> Option<&mut dyn DiscDrive> {
+        None
+    }
+
+    /// Strength of the strong and the weak motor per port.
+    fn rumble(&self) -> [[u16; 2]; MAX_PORTS] {
+        [[0; 2]; MAX_PORTS]
+    }
 }

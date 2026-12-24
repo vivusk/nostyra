@@ -534,6 +534,44 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - Known differences from the hardware: the colors and bytes of a line are taken when its transfer to the LCD begins, so a color change in the middle of a line shows only on the next; decrypting the loader takes no time.
 - Missing: the ComLynx cable. The port behaves as with nothing plugged in and hears its own echo, as on the console. Also missing are cartridges with hardware other than ROM and EEPROM.
 
+### 3.16 Own PlayStation core (`crates/nostyra-psx`)
+- First goal: the same machine everywhere. A save state made on one platform goes on in exactly the same way on every other. So there is no JIT (iOS and the web forbid it), and nothing of the host reaches the state: no floating point, no `usize`, no clock, no thread. Rules for own cores and the shared `nostyra-core-kit`: as in §3.9.
+- Files: `.cue`/`.bin`, `.chd`, `.pbp`, `.iso`, `.img`, `.m3u` with several discs, and single programs (`.exe`). Discs are opened by path through `content-file-source` and read sector by sector (`disc-image`, `CdImage`), never whole.
+- No BIOS file is needed. `bios*.rs` do in Rust what the documentation says the BIOS does. All data of its kernel lies in the console's own memory at the documented places, where games patch it, so a save state holds it anyway. `examples/play.rs` prints a line such as `missing call: A(5F)` when a game asks for a function that is not there.
+- Event driven, in cycles of 33.8688 MHz. Video clock, timers, DMA, drive, sound and serial port are worked out from the time, with whole numbers only. Events come between blocks of opcodes, and where a block ends depends on the program alone, never on what is decoded already.
+- Shortcuts for speed; each has to give the same result as the plain way it replaces:
+  - Opcodes are decoded once and run in blocks (`code.rs`, `op.rs`, `run.rs`). `plain.rs` runs them one by one; it takes the rare cases, such as a jump behind a jump, and is what the tests compare with (`random_program_tests.rs`).
+  - Loops that only wait are skipped (`idle_loop.rs`). Most games count down a time limit while they wait for the picture, so it is not enough that nothing changes: the core proves that each round does the same with values that move by a fixed step, and skips as many as fit before the next event. It never skips while a loaded value is still on its way to its register. In the four test games this took 32 % to 44 % off the whole computing time. `PLAY_SLOW=1` switches it off in `play.rs`; `idle_loop_tests.rs` compares both ways.
+  - Sound is worked out in batches, when the program looks, when an interrupt may come, or at the end of the frame. Turning sound off changes only what goes out.
+- Pictures are drawn in software at the original size. Video memory is part of the state, so skipped frames are drawn there too and only not shown. Skipping frames therefore saves little time.
+- Save states (`save_state.rs`): as in §3.9, with the tag `NOSTPSX` and one fixture per version in `test-assets/states/nostyra_psx` (`cargo test -p nostyra-psx write_state -- --ignored`), in which every part of the console is at work. The large blocks have names in the layout, too. `AFTERWARDS` in `state_tests.rs` holds a hash of the state and the sound ten frames after each fixture: change it only if the emulation was meant to change. About 4 MB. A state names its disc, the disc in the drive and the BIOS, but holds no paths and no disc data. The disc's number comes from the volume descriptor and `SYSTEM.CNF`, so it is the same for every kind of image file. With another disc, or without the BIOS file it was made with, a state is refused with a message. Values of damaged states are brought back into reach in `after_loading`; a field that an event or an index depends on has to be repaired there.
+- **Loading a state also brings back both memory cards as they were at that time.** What was saved in the game since then is gone from the cards, and the frontend writes the old cards to the files. This differs from PCSX ReARMed. It has to be so: a game remembers what is on a card, and run-ahead and rewind load states all the time.
+- Memory cards: card 1 is `RETRO_MEMORY_SAVE_RAM` (128 KiB), card 2 the file `pcsx-card2.mcd` in the save directory, both with the same bytes as in PCSX ReARMed. A save made in Tear Ring Saga was read by the other core, in both directions.
+- Options: `nostyra_psx_bios` (`built-in`, `from file`), `nostyra_psx_controllers` (`dualshock`, `dualshock, analog on`, `digital`), `nostyra_psx_multitap` (`none`, `port 1`, `port 2`, `both ports`). They count from the next start of the game. "From file" looks for `scph5500.bin`, `scph5501.bin` or `scph5502.bin` (Japan, America, Europe) in the system directory and falls back to the built-in BIOS with a message.
+- Controllers: a DualShock starts with its sticks off, as on the console, and games turn them on. For a game that waits for the Analog button there is `dualshock, analog on`. Both motors. With multitaps up to eight players, those at the first port first; only cards A of an adaptor exist. Opposite directions cancel each other.
+- Tests: `states_go_on_the_same_natively_and_in_webassembly` exchanges states between the native build and WebAssembly (needs Node.js; skipped with a note without it, `PSX_TEST_NEEDS_WASM=1` makes that a failure). `sound_tests.rs` compares voices, reverb, XA and songs sample by sample with a state loaded in every frame, with run-ahead, and with sound and picture off. `PSX_TEST_SEEDS=<number>` asks for more random cases (24 by default); run some hundreds with `CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=true` after larger changes.
+- Hardware tests: `PSX_TEST_PROGRAMS=<folder>` with a release of github.com/JaCzekanski/ps1-tests, `cargo test --release -p nostyra-psx hardware -- --ignored`. All 1150 GTE results are those of the console. Of 11 programs that draw, nine leave the same pixels as a console; `lines` differs in 64, `transparency` only where nothing was drawn.
+- Real games: Tear Ring Saga (NTSC, Japan), Chocobo Racing (NTSC), The Legend of Dragoon (four discs in an `.m3u`) and ISS Pro Evolution 2 (PAL, songs on the disc) were run into the game itself. Over 9000 frames each, native and WebAssembly end in the same state; over 5400 frames, a state loaded in every frame, other pictures and no sound change neither the state nor a sample. 50000 frames each ran without a missing BIOS call. Compared with PCSX ReARMed, the sound correlates by 0.99 or more where it was aligned (Tear Ring Saga: without its reverb); ours is about a third louder. Changing discs was checked with The Legend of Dragoon, also with states from before and after the change. One map of Tear Ring Saga was played to a save; nobody has played a game through yet.
+- Speed on an Apple M4 Pro, 6000 frames with scripted buttons, frames per second:
+
+  | Game | Native | PCSX ReARMed | Ratio | WebAssembly (Node 24) |
+  |---|---|---|---|---|
+  | ISS Pro Evolution 2 (50 Hz) | 1318 | 632 | 2.1x | 648 |
+  | Tear Ring Saga | 1705 | 672 | 2.5x | 1141 |
+  | Chocobo Racing | 1799 | 813 | 2.2x | 1190 |
+  | The Legend of Dragoon | 1726 | 819 | 2.1x | 1073 |
+
+  PCSX ReARMed drew without its extra thread. Its macOS build is as fast with the recompiler switched on as off, so it seems to run without one. Where its recompiler works, for example on Android, it may well be faster than this core; that was not measured.
+- Web: the core builds for `wasm32-unknown-unknown` unchanged. A module with it is about 0.8 MB, 264 KB with gzip. Still missing, as for the SNES core: a way into the page (§3.9).
+- Known differences from the hardware:
+  - Drive: seek times are approximate, changing the speed takes no time, `Pause` never fails. No `.sbi` files, so discs with LibCrypt protection do not run. BIOS functions read files at once.
+  - Picture: MDEC colours are off by at most one step in 15 bits. The speed of 8-bit textures was worked out from that of the others.
+  - Sound: an interrupt can come up to eight samples late, XA with 18900 Hz is only doubled, XA emphasis is ignored.
+  - BIOS: no Kanji font (`B(51h)` returns an empty place). None of the four games asked for it.
+  - Code that is changed while the instruction cache still holds it runs in its new form.
+- Not tested: a real BIOS file, real `.chd` and `.pbp` discs (only made-up ones), multitap in a real game, phones, browsers, Windows and Linux.
+- Written from hardware documentation (psx-spx by Martin Korth and others) and hardware tests. PCSX ReARMed is compared only from the outside; its code is not used.
+
 ## 4. Launcher ↔ Runner IPC (M1)
 Contract in `crates/ipc-protocol`; launcher side in `crates/runner-session` (Tauri-free).
 - Launcher spawns `nostyra-runner --core --rom --system <id> --content-sha1 <sha1> --data-dir <data> --ipc` (explicit args, no shell,

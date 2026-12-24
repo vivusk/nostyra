@@ -37,7 +37,9 @@ macro_rules! export_libretro_core {
 
             #[no_mangle]
             pub extern "C" fn retro_set_environment(callback: Option<EnvironmentFn>) {
-                core().set_environment(callback);
+                let mut core = core();
+                core.set_environment(callback);
+                core.offer_discs(&DISK_CONTROL);
             }
 
             #[no_mangle]
@@ -163,6 +165,62 @@ macro_rules! export_libretro_core {
             #[no_mangle]
             pub extern "C" fn retro_get_memory_size(id: c_uint) -> usize {
                 core().memory(id).1
+            }
+
+            // Offered to the frontend by machines with discs.
+            static DISK_CONTROL: DiskControl = DiskControl {
+                set_eject_state,
+                get_eject_state,
+                get_image_index,
+                set_image_index,
+                get_num_images,
+                replace_image_index,
+                add_image_index,
+                set_initial_image: None,
+                get_image_path: None,
+                get_image_label: Some(get_image_label),
+            };
+
+            extern "C" fn set_eject_state(ejected: bool) -> bool {
+                core().set_disc_drive_open(ejected)
+            }
+
+            extern "C" fn get_eject_state() -> bool {
+                core().discs().is_some_and(|discs| discs.is_open())
+            }
+
+            extern "C" fn get_image_index() -> c_uint {
+                core().discs().map_or(0, |discs| discs.index() as c_uint)
+            }
+
+            extern "C" fn set_image_index(index: c_uint) -> bool {
+                core()
+                    .discs()
+                    .is_some_and(|discs| discs.select(index as usize))
+            }
+
+            extern "C" fn get_num_images() -> c_uint {
+                core().discs().map_or(0, |discs| discs.count() as c_uint)
+            }
+
+            /// The list of discs is fixed.
+            unsafe extern "C" fn replace_image_index(_: c_uint, _: *const GameInfo) -> bool {
+                false
+            }
+
+            extern "C" fn add_image_index() -> bool {
+                false
+            }
+
+            /// # Safety
+            /// `text` must be null or valid for writes of `size` bytes.
+            unsafe extern "C" fn get_image_label(
+                index: c_uint,
+                text: *mut c_char,
+                size: usize,
+            ) -> bool {
+                // SAFETY: the same contract.
+                unsafe { core().disc_label(index, text, size) }
             }
         }
     };
