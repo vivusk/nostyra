@@ -38,6 +38,8 @@ members = [
     "crates/nostyra-cpu-6502",
     # Our own NES libretro core.
     "crates/nostyra-nes",
+    # Our own Atari 2600 and 7800 libretro core.
+    "crates/nostyra-atari",
 ]
 
 [workspace.package]
@@ -205,6 +207,9 @@ opt-level = 3
 codegen-units = 1
 
 [profile.release.package.nostyra-nes]
+codegen-units = 1
+
+[profile.release.package.nostyra-atari]
 codegen-units = 1
 
 # Web edition wasm: optimise for size (download size matters more than speed).

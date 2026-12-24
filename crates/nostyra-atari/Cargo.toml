@@ -1,0 +1,24 @@
+[package]
+name = "nostyra-atari"
+description = "Nostyra's own Atari 2600 and 7800 emulator core (libretro API), written from scratch for speed."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+# cdylib: the libretro core; rlib: tests and the benchmark example.
+name = "nostyra_atari_libretro"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+nostyra-core-kit.workspace = true
+nostyra-cpu-6502.workspace = true
+
+[dev-dependencies]
+nostyra-core-kit = { workspace = true, features = ["describe"] }
+flate2.workspace = true
+
+[lints]
+workspace = true
