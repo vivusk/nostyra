@@ -26,24 +26,55 @@ impl Default for SpriteRows {
     }
 }
 
-/// One sprite's part of a line.
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-struct SpritePart {
+/// One sprite's part of a line, packed, because each line is compared with the last frame's.
+#[derive(Clone, Copy, Default)]
+struct SpritePart(u64);
+
+impl SpritePart {
+    fn new(x: u16, address: u16, step: i16, look: u8, tiles: u8, flipped: bool) -> Self {
+        let places = u64::from(x) | u64::from(address) << 16 | u64::from(step as u16) << 32;
+        Self(places | u64::from(look) << 48 | u64::from(tiles) << 56 | u64::from(flipped) << 63)
+    }
+
     /// As in the table: 128 is the left edge.
-    x: u16,
-    look: u8,
-    flipped: bool,
-    /// Address of the leftmost tile's row, and distance to the next one's.
-    address: u16,
-    step: i16,
-    tiles: u8,
+    fn x(self) -> u16 {
+        self.0 as u16
+    }
+
+    /// Address of a tile's row, counted from the left.
+    fn address(self, tile: u8) -> u16 {
+        let step = (self.0 >> 32) as u16;
+        ((self.0 >> 16) as u16).wrapping_add(step.wrapping_mul(tile.into()))
+    }
+
+    fn look(self) -> u8 {
+        (self.0 >> 48) as u8
+    }
+
+    fn tiles(self) -> u8 {
+        (self.0 >> 56) as u8 & 0x7F
+    }
+
+    fn flipped(self) -> bool {
+        self.0 >> 63 != 0
+    }
 }
 
 /// What of the sprites is visible on a line.
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Default)]
 pub(super) struct SpriteList {
     count: usize,
     parts: [SpritePart; MAX_ON_LINE],
+}
+
+impl PartialEq for SpriteList {
+    fn eq(&self, other: &Self) -> bool {
+        let same = |(one, two): (&SpritePart, &SpritePart)| one.0 == two.0;
+        self.count == other.count
+            && (self.parts[..self.count].iter())
+                .zip(&other.parts)
+                .all(same)
+    }
 }
 
 impl Vdp {
@@ -149,14 +180,10 @@ impl Vdp {
                 if flipped {
                     address += (across - 1) * step as u32;
                 }
-                list.parts[list.count] = SpritePart {
-                    x,
-                    look: ((name >> 13 & 3) as u8 * 0x10) | ((name >> 15) as u8 * FRONT),
-                    flipped,
-                    address: address as u16,
-                    step: if flipped { -step } else { step },
-                    tiles: tiles as u8,
-                };
+                let step = if flipped { -step } else { step };
+                let look = ((name >> 13 & 3) as u8 * 0x10) | ((name >> 15) as u8 * FRONT);
+                list.parts[list.count] =
+                    SpritePart::new(x, address as u16, step, look, tiles as u8, flipped);
                 list.count += 1;
             }
             if tiles < across || tiles_left == 0 && at + 1 < count.min(on_line) {
@@ -170,12 +197,10 @@ impl Vdp {
 
     /// Eight pixels of a sprite.
     #[inline]
-    fn sprite_pixels(&self, part: &SpritePart, tile: u8) -> (u64, u16) {
-        let address = part
-            .address
-            .wrapping_add_signed(part.step * i16::from(tile));
+    fn sprite_pixels(&self, part: SpritePart, tile: u8) -> (u64, u16) {
+        let address = part.address(tile);
         let pattern = self.vram[usize::from(address >> 2)];
-        (spread(pattern, part.flipped), address)
+        (spread(pattern, part.flipped()), address)
     }
 
     /// Whether two sprites touch each other with visible pixels.
@@ -186,19 +211,19 @@ impl Vdp {
         let parts = &list.parts[..list.count];
         // Most sprites lie side by side.
         let mut covered = [0_u64; 8];
-        let apart = parts.iter().all(|part| {
-            let mask = (1 << (u32::from(part.tiles) * 8)) - 1;
-            claim(&mut covered, part.x, mask)
+        let apart = parts.iter().all(|&part| {
+            let mask = (1 << (u32::from(part.tiles()) * 8)) - 1;
+            claim(&mut covered, part.x(), mask)
         });
         if apart {
             return;
         }
         let mut covered = [0_u64; 8];
-        let apart = parts.iter().all(|part| {
-            (0..part.tiles).all(|tile| {
+        let apart = parts.iter().all(|&part| {
+            (0..part.tiles()).all(|tile| {
                 let bits = opaque(self.sprite_pixels(part, tile).0) & 0x8040_2010_0804_0201;
                 let bits = (bits.wrapping_mul(all(1)) >> 56) & 0xFF;
-                claim(&mut covered, part.x + u16::from(tile) * 8, bits)
+                claim(&mut covered, part.x() + u16::from(tile) * 8, bits)
             })
         });
         if !apart {
@@ -209,9 +234,9 @@ impl Vdp {
     /// Returns the KiB of video memory that were used.
     pub(super) fn draw_sprites(&self, list: &SpriteList, row: &mut SpriteRow) -> u64 {
         let mut pages = 0;
-        for part in &list.parts[..list.count] {
-            for tile in 0..part.tiles {
-                let at = usize::from(part.x) + usize::from(tile) * 8 - (128 - MARGIN);
+        for &part in &list.parts[..list.count] {
+            for tile in 0..part.tiles() {
+                let at = usize::from(part.x()) + usize::from(tile) * 8 - (128 - MARGIN);
                 if at + 8 > row.len() {
                     break;
                 }
@@ -222,7 +247,7 @@ impl Vdp {
                 }
                 let before = load(row, at);
                 let free = opaque(pixels) & !opaque(before);
-                save(row, at, before | (pixels | all(part.look)) & free);
+                save(row, at, before | (pixels | all(part.look())) & free);
             }
         }
         pages
