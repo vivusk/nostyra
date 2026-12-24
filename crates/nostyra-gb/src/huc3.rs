@@ -4,7 +4,8 @@
 
 use nostyra_core_kit::state_fields;
 
-const CLOCKS_PER_SECOND: u64 = 4_194_304;
+use crate::bus::CLOCK_RATE;
+
 const MINUTES_PER_DAY: u64 = 1440;
 
 pub struct HuC3 {
@@ -47,10 +48,10 @@ impl HuC3 {
                 self.time = now;
             }
             None => {
-                self.fraction = self.fraction % CLOCKS_PER_SECOND + clocks;
-                let passed = self.fraction / CLOCKS_PER_SECOND;
+                self.fraction = self.fraction % CLOCK_RATE + clocks;
+                let passed = self.fraction / CLOCK_RATE;
                 self.seconds = self.seconds.wrapping_add(passed);
-                self.fraction %= CLOCKS_PER_SECOND;
+                self.fraction %= CLOCK_RATE;
             }
         }
     }

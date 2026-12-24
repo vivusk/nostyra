@@ -62,7 +62,7 @@ pub fn step(console: &mut Console) {
 /// `run_frame`, but nothing is ever skipped.
 pub fn run_frame_slowly(console: &mut Console, buttons: u8) {
     let start = console.bus.clock;
-    console.bus.ppu.drawing = true;
+    console.bus.ppu.begin_frame(true);
     console.bus.set_buttons(buttons);
     if console.stopped && console.bus.button_inputs() != 0xF {
         console.stopped = false;

@@ -70,6 +70,8 @@ pub struct Ppu {
 
     /// Not part of the state: what is drawn, and shortcuts to it.
     pub drawing: bool,
+    /// The panel turned white while nothing was drawn.
+    pub turned_white: bool,
     pub pixels: Vec<u32>,
     pub rgb: [u32; 64],
     pub sprites: SpriteRows,
@@ -106,6 +108,7 @@ impl Ppu {
             warming_up: false,
             fast: false,
             drawing: true,
+            turned_white: false,
             pixels: vec![SHADES[0]; WIDTH * HEIGHT],
             rgb: [SHADES[0]; 64],
             sprites: SpriteRows::default(),
@@ -194,7 +197,7 @@ impl Ppu {
         if self.vram[at] != value {
             self.catch_up(clock, Change::Tiles);
             self.vram[at] = value;
-            self.drawn.vram_changed(at);
+            self.drawn.vram_changed();
         }
     }
 
@@ -346,10 +349,19 @@ impl Ppu {
     }
 
     /// The panel shows white without a signal.
-    pub fn clear(&mut self) {
+    fn clear(&mut self) {
+        self.turned_white = !self.drawing;
         if self.drawing {
             self.pixels.fill(SHADES[0]);
             self.drawn.forget_all();
+        }
+    }
+
+    /// A frame begins, to be drawn or skipped.
+    pub fn begin_frame(&mut self, drawing: bool) {
+        self.drawing = drawing;
+        if drawing && self.turned_white {
+            self.clear();
         }
     }
 }

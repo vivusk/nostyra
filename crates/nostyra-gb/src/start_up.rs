@@ -6,8 +6,8 @@ use crate::cpu_registers::{Flags, Registers};
 use crate::ppu::LCD_ON;
 use crate::ppu_timing::{FRAME, LINE, VBLANK_IRQ};
 
-/// The logo in the cartridge's header.
-const LOGO: std::ops::Range<usize> = 0x104..0x134;
+/// Bytes of the logo in the cartridge's header.
+const LOGO: usize = 48;
 /// Clocks the start-up program ran; long enough for its chime to fade away.
 const POWER_ON_TIME: u64 = 80 * FRAME;
 /// Counter behind the divider when the game takes over.
@@ -24,10 +24,15 @@ impl Console {
             registers(0x1180, 0x0000, 0xFF56, 0x000D)
         } else {
             // The header's checksum was the last thing calculated.
-            let flags = if self.bus.mem[0x14D] == 0 { 0x80 } else { 0xB0 };
+            let flags = if self.bus.mem[self.header() + 0x4D] == 0 {
+                0x80
+            } else {
+                0xB0
+            };
             registers(0x0100 | flags, 0x0013, 0x00D8, 0x014D)
         };
         self.play_chime();
+        let header = self.header();
         let bus = &mut self.bus;
         bus.clock = POWER_ON_TIME;
         bus.map_memory();
@@ -39,8 +44,7 @@ impl Console {
         if color {
             // The logo was read to this place to check it. Super Mario Bros. Deluxe takes
             // a byte of it for a flag of its own before it writes there.
-            let (logo, hram) = (&bus.mem[LOGO], &mut bus.hram[..LOGO.len()]);
-            hram.copy_from_slice(logo);
+            bus.hram[..LOGO].copy_from_slice(&bus.mem[header + 4..][..LOGO]);
         } else {
             self.show_logo();
         }
@@ -59,6 +63,12 @@ impl Console {
         bus.ppu.warming_up = false;
         bus.watch_status(POWER_ON_TIME);
         bus.reschedule();
+    }
+
+    /// Place in the ROM of what the processor finds at 0x100 after power-on. MMM01 begins with
+    /// its last banks.
+    fn header(&self) -> usize {
+        self.bus.mapper.rom_banks().0 + 0x100
     }
 
     /// Programs read back what the chime was played with.
@@ -88,8 +98,9 @@ impl Console {
 
     /// The logo from the cartridge's header, twice as large, in the middle of the screen.
     fn show_logo(&mut self) {
+        let logo = self.header() + 4;
         let ppu = &mut self.bus.ppu;
-        for (i, &byte) in self.bus.mem[LOGO].iter().enumerate() {
+        for (i, &byte) in self.bus.mem[logo..][..LOGO].iter().enumerate() {
             for (half, bits) in [byte >> 4, byte & 0xF].into_iter().enumerate() {
                 let wide = (0..4).fold(0, |wide, bit| wide | ((bits >> bit & 1) * 3) << (2 * bit));
                 let at = 0x10 + 8 * i + 4 * half;
@@ -129,5 +140,34 @@ mod tests {
             console(0, 0, false, 0x8000, &[(0x104, &logo)]).bus.hram,
             [0; 127]
         );
+    }
+
+    /// The menu of an MMM01 cartridge lies in the last 32 KiB, with a header of its own.
+    #[test]
+    fn the_logo_is_the_one_the_processor_sees() {
+        let mut logo: Vec<u8> = (1..=48).collect();
+        logo[..4].copy_from_slice(&[0xCE, 0xED, 0x66, 0x66]);
+        let menu = 0x1_8000;
+        for (color, other_sum) in [(false, 0), (false, 1), (true, 0)] {
+            let parts: [(usize, &[u8]); 5] = [
+                (menu + 0x104, &logo),
+                (menu + 0x143, &[0x80 * u8::from(color)]),
+                (menu + 0x147, &[0x0B]),
+                (menu + 0x14D, &[1 - other_sum]),
+                (0x14D, &[other_sum]),
+            ];
+            let mut console = console(0, 0, false, 0x2_0000, &parts);
+            for _ in 0..2 {
+                if color {
+                    assert_eq!(console.bus.hram[..48], logo);
+                } else {
+                    // 0xCE: the left half byte twice as wide, in two rows.
+                    assert_eq!(console.bus.ppu.vram[0x10..0x14], [0xF0, 0, 0xF0, 0]);
+                    let half_carry = console.cpu.flags.to_byte() & 0x20 != 0;
+                    assert_eq!(half_carry, other_sum == 0);
+                }
+                console.reset();
+            }
+        }
     }
 }

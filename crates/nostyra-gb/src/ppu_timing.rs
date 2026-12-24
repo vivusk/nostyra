@@ -70,10 +70,10 @@ pub struct Beam {
     pub raised: u8,
     /// The chip was switched off while LY and LYC were equal.
     pub equal: bool,
-    /// The program saw the VBlank interrupt before the event for it could run.
+    /// Not part of the state, down to the end. The program saw the VBlank interrupt before
+    /// the event for it could run; that is over at the end of a frame.
     pub announced: bool,
-    /// Not part of the state: time of the next possible change of the signal, and whether
-    /// anyone waits for it.
+    /// Time of the next possible change of the signal, and whether anyone waits for it.
     pub next_change: u64,
     pub watched: bool,
 }

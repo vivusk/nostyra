@@ -48,7 +48,7 @@ impl Console {
     /// Runs one frame. Without `render` the picture is not drawn.
     pub fn run_frame(&mut self, buttons: u8, render: bool) {
         let start = self.bus.clock;
-        self.bus.ppu.drawing = render;
+        self.bus.ppu.begin_frame(render);
         self.bus.set_buttons(buttons);
         if self.stopped && self.bus.button_inputs() != 0xF {
             self.stopped = false;

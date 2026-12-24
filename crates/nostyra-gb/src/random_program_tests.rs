@@ -135,6 +135,7 @@ fn check(seed: u32, color: bool) {
         let expected = state(&mut slow);
         for (name, console) in [("shortcuts", &mut usual), ("reloading", &mut reloaded)] {
             let found = state(console);
+            assert!(!console.bus.ppu.beam.announced);
             let differs = expected.iter().zip(&found).position(|(a, b)| a != b);
             let place = format!("seed {seed}, color {color}, {name}, frame {frame}");
             assert_eq!(differs, None, "{place}: first different byte");

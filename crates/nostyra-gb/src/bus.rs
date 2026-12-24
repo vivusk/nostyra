@@ -11,6 +11,8 @@ use crate::serial::Serial;
 use crate::sound::{Model, Sound};
 use crate::timer::Timer;
 
+/// Clocks per second.
+pub const CLOCK_RATE: u64 = 4_194_304;
 pub const WRAM_BANK: usize = 0x1000;
 pub const WRAM: usize = 8 * WRAM_BANK;
 /// Page table entry that leads outside of memory for every address, also after wrapping.

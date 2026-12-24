@@ -2,8 +2,9 @@
 
 use crate::ppu::{Ppu, WIDTH};
 use crate::ppu_timing::{FRAME, LINE, LINES, STAT_IRQ};
-use crate::test_programs::{console, START};
+use crate::test_programs::{console, state, write, START};
 
+const WHITE: u32 = 0xFF_FFFF;
 const BLACK: u32 = 0;
 
 /// The VBlank interrupt makes the picture white, a timer interrupt in the middle of the next
@@ -71,4 +72,91 @@ fn every_line_can_raise_the_interrupt_alone() {
         };
         assert_eq!(found, expected, "LYC {lyc}");
     }
+}
+
+#[test]
+fn the_panel_turns_white_even_if_the_lcd_goes_off_in_a_skipped_frame() {
+    let mut console = console(0, 0, false, 0x8000, &[]);
+    write(&mut console, 0x47, 0xFF);
+    for _ in 0..3 {
+        console.run_frame(0, true);
+    }
+    assert_eq!(console.picture()[0], BLACK);
+    console.run_frame(0, false);
+    write(&mut console, 0x40, 0x11);
+    console.run_frame(0, true);
+    assert!(console.picture().iter().all(|&pixel| pixel == WHITE));
+}
+
+#[test]
+fn a_state_without_a_picture_shows_white() {
+    let blank = || console(0, 0, false, 0x8000, &[]);
+    let mut off = blank();
+    write(&mut off, 0x40, 0x11);
+    off.run_frame(0, true);
+    let saved = state(&mut off);
+    let mut console = blank();
+    write(&mut console, 0x47, 0xFF);
+    for _ in 0..3 {
+        console.run_frame(0, true);
+    }
+    assert_eq!(console.picture()[0], BLACK);
+    assert!(nostyra_core_kit::SavedState::load_state(
+        &mut console,
+        &saved
+    ));
+    console.run_frame(0, true);
+    assert!(console.picture() == off.picture());
+}
+
+/// WX is 0 as line 20 begins, and 50 again when the window is already there.
+#[test]
+fn a_line_is_kept_only_with_the_window_where_it_was() {
+    const BEGIN: u64 = 1 << 20;
+    let mut ppu = Ppu::new(false);
+    for i in 0..16 {
+        ppu.write_vram(0x8010 + i, 0xFF, BEGIN);
+    }
+    for i in 0..0x400 {
+        ppu.write_vram(0x9C00 + i, 1, BEGIN);
+    }
+    for (register, value) in [(0x47, 0xE4), (0x4A, 0), (0x4B, 50), (0x40, 0xF1)] {
+        ppu.write(register, value, BEGIN);
+    }
+    let start = |frame: u64| BEGIN - 4 + frame * FRAME;
+    ppu.run_events(start(1) + 145 * LINE);
+    ppu.write(0x4B, 0, start(2) + 20 * LINE - 60);
+    ppu.write(0x4B, 50, start(2) + 20 * LINE + 92);
+    ppu.run_events(start(2) + 145 * LINE);
+    let pixel = 20 * WIDTH + 10;
+    assert_eq!(ppu.pixels[pixel], BLACK);
+    ppu.run_events(start(3) + 145 * LINE);
+    assert_eq!(ppu.pixels[pixel], WHITE);
+}
+
+/// The window is switched off just before a line's first pixel.
+#[test]
+fn a_skipped_line_forgets_its_window_like_a_drawn_one() {
+    let after = |render: bool| {
+        let mut console = console(0, 0, false, 0x8000, &[]);
+        for (register, value) in [(0x4A, 0), (0x4B, 0), (0x40, 0xB1)] {
+            write(&mut console, register, value);
+        }
+        for _ in 0..3 {
+            console.run_frame(0, true);
+        }
+        let bus = &mut console.bus;
+        let last_line = bus.ppu.beam.next_vblank - LINE;
+        (bus.frame_done, bus.ppu.drawing) = (false, render);
+        bus.frame_end = u64::MAX;
+        bus.ppu.write(0x40, 0x91, last_line + 93);
+        bus.clock = last_line + 100;
+        bus.reschedule();
+        while !console.bus.frame_done {
+            console.step();
+        }
+        console.bus.sound.finish(console.bus.clock);
+        state(&mut console)
+    };
+    assert!(after(true) == after(false));
 }

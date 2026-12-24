@@ -6,9 +6,9 @@
 
 use nostyra_core_kit::{state_fields, StateCodec, StateItem};
 
+use crate::bus::CLOCK_RATE;
+
 pub const BLOCK: usize = 48;
-/// Clocks in a second, for platforms without a clock of their own.
-const SECOND: u64 = 4_194_304;
 /// Start of 1990. A platform without a clock counts from zero: such a time says nothing about
 /// when the game was saved.
 const EARLIEST_TIME: u64 = 631_152_000;
@@ -70,8 +70,8 @@ impl CartridgeClock {
         let is_real = |time: u64| time >= EARLIEST_TIME;
         let now = now.filter(|&time| is_real(time)).unwrap_or_else(|| {
             self.fraction += clocks;
-            let seconds = self.fraction / SECOND;
-            self.fraction %= SECOND;
+            let seconds = self.fraction / CLOCK_RATE;
+            self.fraction %= CLOCK_RATE;
             self.time.saturating_add(seconds)
         });
         if now != self.time {
@@ -185,7 +185,7 @@ impl CartridgeClock {
             for (counter, bits) in self.counters.iter_mut().zip(BITS) {
                 *counter &= bits;
             }
-            self.fraction %= SECOND;
+            self.fraction %= CLOCK_RATE;
             self.publish();
         }
     }

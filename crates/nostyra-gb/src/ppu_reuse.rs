@@ -8,7 +8,7 @@ pub struct LineSettings {
     lcdc: u8,
     scy: u8,
     scx: u8,
-    wx: u8,
+    window_x: u8,
     /// The window's line, or 255 without a window.
     window_line: u8,
     left_wins: bool,
@@ -36,7 +36,7 @@ impl Default for DrawnLines {
 
 impl DrawnLines {
     #[inline]
-    pub fn vram_changed(&mut self, _at: usize) {
+    pub fn vram_changed(&mut self) {
         self.vram = self.vram.wrapping_add(1).max(1);
     }
 
@@ -70,7 +70,7 @@ impl Ppu {
             lcdc: self.lcdc,
             scy: self.scy,
             scx: self.scx,
-            wx: if has_window { self.wx } else { 0 },
+            window_x: if has_window { self.window_x } else { 0 },
             window_line: if has_window { self.window_line } else { 255 },
             left_wins: self.left_wins,
             sprites: if has_sprites {

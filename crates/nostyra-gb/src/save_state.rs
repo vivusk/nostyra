@@ -58,7 +58,9 @@ impl StateItem for Ppu {
             self.beam.line %= crate::ppu_timing::LINES;
             self.sprites.stale = true;
             self.refresh_colors();
-            self.drawn.forget_all();
+            // The next picture may leave lines out, or all of them with the LCD off.
+            self.turned_white = true;
+            self.beam.announced = false;
         }
     }
 }

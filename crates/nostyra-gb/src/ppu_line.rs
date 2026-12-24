@@ -166,6 +166,7 @@ impl Ppu {
             if self.next_line < end {
                 self.window_reached |= (self.next_line..end).contains(&self.wy);
                 self.line_scroll = self.scx & 7;
+                self.window_x = NO_WINDOW;
                 self.next_line = end;
             }
             return;
@@ -267,11 +268,10 @@ impl Ppu {
         row: &mut Row,
     ) {
         let map = 0x1800 + usize::from(upper_map) * 0x400 + usize::from(y >> 3) * 32;
-        let (tiles, _) = self.vram.split_at(2 * VRAM_BANK);
         let fine = usize::from(y & 7);
         for (i, at) in range.step_by(8).enumerate() {
             let cell = map + (usize::from(column) + i) % 32;
-            let tile = tiles[cell];
+            let tile = self.vram[cell];
             // Tiles count from 0x8000, or both ways from 0x9000.
             let tile = if self.lcdc & LOW_TILES != 0 || tile >= 128 {
                 usize::from(tile)
@@ -279,7 +279,7 @@ impl Ppu {
                 usize::from(tile) + 256
             };
             let pixels = if self.color {
-                let flags = tiles[VRAM_BANK + cell];
+                let flags = self.vram[VRAM_BANK + cell];
                 let fine = if flags & 0x40 != 0 { 7 - fine } else { fine };
                 let bank = usize::from(flags >> 3 & 1) * VRAM_BANK;
                 let colors = self.tile_row(bank + 16 * tile + 2 * fine, flags & 0x20 != 0);
