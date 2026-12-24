@@ -69,7 +69,9 @@ pub struct Bus {
     pub(crate) running: u8,
     /// The NMI of this frame's vertical blank is decided.
     pub(crate) vblank_seen: bool,
-    pub(crate) after_dummy_write: bool,
+    /// Clock of the last write that only put back what was read before. If the next one is
+    /// in the cycle after it, boards see two writes in a row.
+    pub(crate) dummy_write_at: i32,
     pub(crate) idle: IdleLoop,
 }
 
@@ -129,7 +131,7 @@ impl Console {
                 one_more: false,
                 running: 0,
                 vblank_seen: false,
-                after_dummy_write: false,
+                dummy_write_at: NEVER,
                 idle: IdleLoop::default(),
             },
         };
@@ -443,6 +445,7 @@ impl Bus {
         self.parity ^= cycles & 1;
         self.apu.finish_frame(cycles);
         self.expansion.finish_frame(cycles);
+        self.dummy_write_at = NEVER;
         self.vblank_seen = false;
         self.idle.dirty = true;
     }

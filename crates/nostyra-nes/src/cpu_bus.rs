@@ -74,7 +74,7 @@ impl CpuBus for Bus {
             return clock;
         }
         let clock = self.write(address, value, clock);
-        self.after_dummy_write = true;
+        self.dummy_write_at = clock;
         clock
     }
 
@@ -208,7 +208,7 @@ impl Bus {
 
     #[inline(never)]
     fn write_register(&mut self, address: u16, value: u8, clock: i32) -> i32 {
-        let again = std::mem::take(&mut self.after_dummy_write);
+        let again = clock == self.dummy_write_at.wrapping_add(1);
         if address == 0x4014 {
             return self.transfer_sprites(value, clock);
         }

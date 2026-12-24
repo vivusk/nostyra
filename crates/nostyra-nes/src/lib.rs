@@ -18,6 +18,8 @@ mod dma;
 mod expansion_audio;
 #[cfg(test)]
 mod fuzz_tests;
+#[cfg(test)]
+mod hardware_tests;
 mod idle_loop;
 mod libretro_core;
 mod memory_map;
