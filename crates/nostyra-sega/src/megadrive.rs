@@ -28,6 +28,8 @@ const CLOCK_NTSC: f64 = 53_693_175.0;
 const CLOCK_PAL: f64 = 53_203_424.0;
 /// Longer than any frame can be: one whose picture ends within the longest copy.
 const LONGEST_FRAME: i32 = LONGEST_COPY + 2 * 313 * LINE;
+/// How far the 68000 runs ahead of a Z80 that uses the same memory.
+const SHARED_STEP: i32 = LINE / 8;
 /// Master clocks per sample of the FM chip.
 const SAMPLE: f64 = 1008.0;
 
@@ -144,7 +146,12 @@ impl MegaDrive {
             if now >= LONGEST_FRAME {
                 break now;
             }
-            let event = bus.clock.processor(bus.vdp.next_event());
+            let mut event = bus.vdp.next_event();
+            if bus.sound.shares_work_ram() {
+                bus.sound.catch_up(&mut bus.memory, now);
+                event = event.min(now + SHARED_STEP);
+            }
+            let event = bus.clock.processor(event);
             // At least one instruction, so that every frame comes to an end.
             self.cpu.run(bus, event.max(self.cpu.time.clock + 1));
         };

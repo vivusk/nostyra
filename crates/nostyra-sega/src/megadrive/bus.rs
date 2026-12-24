@@ -101,7 +101,7 @@ impl Bus {
                 0x0000 if address & 0xE0 == 0 => self.read_io(address, now),
                 0x1100 if address & 1 == 0 => {
                     self.changed = true;
-                    left_over(self) & 0xFE | u8::from(!self.sound.bus_is_free(now))
+                    left_over(self) & 0xFE | u8::from(!self.sound.bus_is_free())
                 }
                 _ => left_over(self),
             },
@@ -169,7 +169,10 @@ impl Bus {
             return svp.write8(address, value, now);
         }
         match address >> 16 & 0xFF {
-            0..0x80 => self.memory.write_cartridge8(address, value),
+            0..0x80 => {
+                self.sound.catch_up(&mut self.memory, now);
+                self.memory.write_cartridge8(address, value);
+            }
             0xA0 => self
                 .sound
                 .write_from_68k(address as u16, value, &mut self.memory, now),
@@ -182,7 +185,11 @@ impl Bus {
                 0x1200 if address & 1 == 0 => {
                     self.sound.set_reset(value & 1 == 0, &mut self.memory, now);
                 }
-                0x3000 => self.memory.write_control(address, value),
+                0x3000 => {
+                    // Until now the Z80 has seen the old bank.
+                    self.sound.catch_up(&mut self.memory, now);
+                    self.memory.write_control(address, value);
+                }
                 _ => {}
             },
             0xC0..0xE0 if address & 0x1C == 0x10 => {

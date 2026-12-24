@@ -37,9 +37,12 @@ pub struct Chips {
     /// The 68000 wants the bus, or holds the Z80 in reset.
     requested: bool,
     in_reset: bool,
+    /// The Z80 has used the 68000's work RAM in this frame, and in the last one.
+    uses_work_ram: bool,
+    used_work_ram: bool,
 }
 
-state_fields!(Chips: bank, requested, in_reset);
+state_fields!(Chips: bank, requested, in_reset, used_work_ram);
 
 impl Sound {
     pub fn new(steps: StepBuffer) -> Self {
@@ -54,6 +57,8 @@ impl Sound {
                 bank: 0,
                 requested: false,
                 in_reset: true,
+                uses_work_ram: false,
+                used_work_ram: false,
             },
         }
     }
@@ -107,10 +112,17 @@ impl Sound {
         self.z80.rebase(clocks / Z80_CYCLE);
         chips.psg.rebase(clocks / Z80_CYCLE);
         chips.ym.rebase(clocks);
+        chips.used_work_ram = std::mem::take(&mut chips.uses_work_ram);
+    }
+
+    /// Whether both processors work on the same memory. Then none of them may run far ahead;
+    /// the 68000 does not look for the other one at every access to its RAM.
+    pub fn shares_work_ram(&self) -> bool {
+        self.chips.uses_work_ram || self.chips.used_work_ram
     }
 
     /// Whether the 68000 can use the Z80's bus.
-    pub fn bus_is_free(&self, _now: i32) -> bool {
+    pub fn bus_is_free(&self) -> bool {
         self.chips.requested && !self.chips.in_reset
     }
 
@@ -136,7 +148,7 @@ impl Sound {
 
     /// `None` if nothing answers.
     pub fn read_from_68k(&mut self, address: u16, now: i32) -> Option<u8> {
-        if !self.bus_is_free(now) {
+        if !self.bus_is_free() {
             return None;
         }
         Some(match address & 0x7FFF {
@@ -149,7 +161,7 @@ impl Sound {
 
     pub fn write_from_68k(&mut self, address: u16, value: u8, memory: &mut Memory16, now: i32) {
         // Programs forget to ask for the bus; the write then goes nowhere.
-        if !self.bus_is_free(now) {
+        if !self.bus_is_free() {
             return;
         }
         self.catch_up(memory, now);
@@ -229,7 +241,9 @@ impl SoundBus<'_> {
                 self.wait += BUS_WAIT;
                 let address = self.chips.bank | u32::from(address & 0x7FFF);
                 // The 68000 may change its memory while the Z80 lags behind.
-                self.changed |= Memory16::is_ram(address);
+                let work_ram = Memory16::is_ram(address);
+                self.changed |= work_ram;
+                self.chips.uses_work_ram |= work_ram;
                 self.memory.read8(address).unwrap_or_else(|| {
                     if address < 0x80_0000 {
                         self.memory.read_cartridge8(address)
@@ -267,6 +281,7 @@ impl Z80Bus for SoundBus<'_> {
         self.wait += BUS_WAIT;
         let address = self.chips.bank | u32::from(address & 0x7FFF);
         if Memory16::is_ram(address) {
+            self.chips.uses_work_ram = true;
             self.memory.write_ram8(address, value);
         } else if address & 0xFF_FFF9 == 0xC0_0011 {
             self.chips.write_psg(value, now);
