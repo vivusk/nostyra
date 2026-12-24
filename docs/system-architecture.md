@@ -349,19 +349,25 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 ### 3.10 Own Sega core (`crates/nostyra-sega`)
 - Mega Drive, Master System, Game Gear and SG-1000 in one libretro core, to replace Genesis Plus GX; not in the core registry yet. No Sega CD, no 32X. The file extension names the system (`system.rs`): `md`, `gen`, `smd` (put back in order first) and `bin` are Mega Drive, then `sms`, `gg` and `sg`.
 - Shared by all four: the Z80 (`z80.rs`) and the PSG (`psg.rs`). The three 8-bit systems are `console8.rs` with the video chip `video8.rs`; the Mega Drive is `megadrive.rs` with the 68000 (`m68k.rs`), its video chip (`vdp.rs`) and the YM2612.
-- Event driven: the processor runs to the next interrupt; video, Z80 and sound catch up when something touches them. Loops that only wait are skipped (`z80/idle.rs`, `m68k/idle.rs`).
+- SVP (`svp.rs`): the signal processor in the cartridge of Virtua Racing, chosen by `SV` at 1C8 in the header. Written from the "SVP doc" by notaz, with help from Tasco Deluxe. Its speed is not documented; 4 master clocks per instruction give the game the same pace as Genesis Plus GX.
+- Event driven: the processor runs to the next interrupt; video, Z80 and sound catch up when something touches them. Loops that only wait or count down are skipped (`z80/idle.rs`, `m68k/idle.rs`).
 - Shortcuts for speed; each has to give the same result as the plain way:
-  - A line is not drawn again if nothing it was made from has changed since the last frame (`vdp/lines.rs`).
+  - A line is not drawn again if nothing it was made from has changed since the last frame (`vdp/lines.rs`, `video8.rs`).
   - Eight pixels are handled at once as one 64-bit number (`vdp/pixels.rs`), without SIMD instructions, so the web build gains as well.
   - The drawn picture and the sound output are no part of the state. Save states after a number of frames are identical with and without drawing and sound (`tests/console_run_tests.rs`).
 - FM sound: the YM2612 runs in blocks between register writes. The YM2413 (`ym2413.rs`) is present only in Master System games sold in Japan, going by the region in the header.
 - In-game saves: battery RAM has the size Genesis Plus GX gives it. That core cuts off a tail of 0xFF bytes, so shorter files load as well.
-- Serial memory chips and cartridges with controller ports are recognised by product number (`megadrive/boards.rs`). The table was found by trying product numbers on Genesis Plus GX from the outside. For the later Acclaim boards only writing could be compared; reading back follows the chip's documentation.
+- Serial memory chips and cartridges with controller ports are recognised by product number (`megadrive/boards.rs`), Sega's serial chip also by its mark in the header. The table was found by trying product numbers on Genesis Plus GX from the outside. For the later Acclaim boards only writing could be compared; reading back follows the chip's documentation.
 - Controllers: the libretro device numbers of Genesis Plus GX (`libretro_core.rs`): pads with three or six buttons, Team Player, 4-Way Play, Master Tap.
 - Save states: one tag per system; versions work as in §3.9. `state_tests.rs` keeps the fingerprints, and one real state per version and system is in `test-assets/states/nostyra_sega` (write new ones with `cargo test -p nostyra-sega write_states -- --ignored`).
-- Written from hardware documentation. Genesis Plus GX is compared only from the outside. Known differences: white is full white here, a little darker there; interlaced PAL pictures with 240 lines start with the other field.
-- Missing: the extra processor of Virtua Racing, light guns and mouse, PAL detection for 8-bit games, address errors of the 68000, the exact data of fills into palette or scroll memory (the chip takes them from its write queue), and cartridges with controller ports whose header has no product number (Micro Machines 96 and Military, Super Skidmarks).
-- Builds for `wasm32-unknown-unknown` unchanged (about 1.1 MB); not run in a browser yet.
+- Written from hardware documentation. Genesis Plus GX is compared only from the outside. Known differences:
+  - White is full white here, a little darker there; interlaced PAL pictures with 240 lines start with the other field.
+  - Genesis Plus GX gives some exported Master System games FM sound or another region by a list of games (Wonder Boy III: The Dragon's Trap); this core goes by the header.
+  - Codemasters' Master System games run at 50 Hz and show all 224 lines (Micro Machines).
+  - Games that take random numbers from the horizontal counter (Gunstar Heroes, Mega Bomberman) or from the Z80's R register (SG-1000 games) play on differently with the same input.
+- Compared with real games: 25 of them, 13 for the Mega Drive, 6 Master System, 3 Game Gear and 3 SG-1000, a few thousand frames each with random input. Only with self-written programs: multiplayer adapters, six-button pads in play, YM2413 in a Japanese game, serial chips other than Sega's, bank switching of Korean cartridges.
+- Missing: light guns and mouse, PAL detection for 8-bit games other than those by Codemasters, address errors of the 68000, the exact data of fills into palette or scroll memory (the chip takes them from its write queue), and cartridges with controller ports whose header has no product number (Micro Machines 96 and Military, Super Skidmarks).
+- Builds for `wasm32-unknown-unknown` unchanged (about 1.2 MB); not run in a browser yet.
 
 ## 4. Launcher ↔ Runner IPC (M1)
 Contract in `crates/ipc-protocol`; launcher side in `crates/runner-session` (Tauri-free).
