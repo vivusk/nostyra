@@ -56,6 +56,8 @@ while IFS= read -r file; do
     BEGIN { pat = ENVIRON["PAT"] }
     /^[[:space:]]*#\[cfg\(test\)\]/ { exit }
     /^[[:space:]]*(\/\/|\*|\/\*)/ { next }
+    # Which files one of our own cores opens is its own business, as in any libretro core.
+    file ~ /^crates\/nostyra-[a-z0-9]+\/src\/libretro_core\.rs$/ && /^[[:space:]]*const EXTENSIONS: &.static CStr = c"[a-z0-9|]+";$/ { next }
     $0 ~ pat { printf "%s:%d: %s\n", file, NR, $0 }
   ' "${file}")"
   if [[ -n "${hits}" ]]; then

@@ -60,6 +60,33 @@ fn one_block_goes_through_as_the_lcd_goes_off() {
     assert_eq!(read(&mut console, 0x55), 3);
 }
 
+/// Pan Docs says that the blocks to go can still be read after a stop, which would be 0x82
+/// here. Real consoles show 0x80: SameSuite's dma/hdma_lcd_off and dma/hdma_mode0, which their
+/// author confirmed on CGB-B, CGB-D and AGS-001, write 0 while 0x02 is read. So the register
+/// takes what is written. They only write 0; the 0x05 here is a conclusion, not measured.
+#[test]
+fn a_stopped_copy_shows_the_length_written_to_stop_it() {
+    for lcd_on in [false, true] {
+        for (value, shown) in [(0x00, 0x80), (0x05, 0x85)] {
+            let mut console = color();
+            if lcd_on {
+                wait_for(&mut console, 20, 0);
+            } else {
+                write(&mut console, 0x40, 0x11);
+            }
+            write(&mut console, 0x55, 0x83);
+            step(&mut console);
+            assert_eq!(read(&mut console, 0x55), 0x02);
+            write(&mut console, 0x55, value);
+            assert_eq!(read(&mut console, 0x55), shown, "LCD on: {lcd_on}");
+            // It has really stopped: the target stays behind the first block.
+            console.run_frame(0, true);
+            assert_eq!(read(&mut console, 0x55), shown, "LCD on: {lcd_on}");
+            assert_eq!(console.bus.block_copy.target & 0x1FFF, 0x10);
+        }
+    }
+}
+
 #[test]
 fn a_copy_goes_on_when_the_lcd_comes_back() {
     for started_before in [false, true] {
