@@ -24,7 +24,8 @@ int32_t nostyra_game_state_slots(void);
 int32_t nostyra_game_state(int32_t slot, bool load);
 int32_t nostyra_game_state_slot_range(void);
 char * nostyra_game_state_notice(void);
-char * nostyra_game_state_directory(void);
+// Picture file of a slot beside its .state file. Slot -1: resume point. Null: no such slot.
+char * nostyra_game_state_thumbnail(int32_t slot);
 bool nostyra_game_rewind_enable(int32_t megabytes);
 bool nostyra_game_rewind_capture(void);
 int32_t nostyra_game_rewind_step(void);

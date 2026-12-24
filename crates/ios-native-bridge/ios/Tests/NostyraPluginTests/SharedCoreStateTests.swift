@@ -34,6 +34,13 @@ final class SharedCoreStateTests: XCTestCase {
         }.value
     }
 
+    func testTwoSnesCoresShareTheSaveAndKeepTheirStates() async throws {
+        let bundle = Bundle(for: Self.self)
+        try await Task.detached {
+            try Self.runTwoSnesCoresShareTheSaveAndKeepTheirStates(testBundle: bundle)
+        }.value
+    }
+
     func testResumePointKeepsNumberedSlotsSeparate() async throws {
         let bundle = Bundle(for: Self.self)
         try await Task.detached {
@@ -136,6 +143,45 @@ final class SharedCoreStateTests: XCTestCase {
         }
     }
 
+    /// Switching the core of a system: one in-game save, separate states.
+    private static func runTwoSnesCoresShareTheSaveAndKeepTheirStates(testBundle: Bundle) throws {
+        let root = makeTempDir("two-snes-cores")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let save = root.appendingPathComponent("save")
+        let sram = save.appendingPathComponent("save.srm")
+        func boots() throws -> UInt8 {
+            XCTAssertTrue(nostyra_game_flush())
+            return try Data(contentsOf: sram)[0]
+        }
+        try FileManager.default.createDirectory(at: save, withIntermediateDirectories: true)
+        var initial = Data(count: 2048)
+        initial[0] = 7
+        try initial.write(to: sram)
+
+        try withSession(testBundle: testBundle, root: root, core: "snes9x", ext: "sfc") {
+            XCTAssertEqual(try boots(), 8)
+            XCTAssertEqual(try stateCall(slot: 1, load: false), 2)
+        }
+        let files = ["slot1.state", "slot1.json"].map { save.appendingPathComponent($0) }
+        let before = try files.map { try Data(contentsOf: $0) }
+        try withSession(testBundle: testBundle, root: root, core: "nostyra_snes", ext: "sfc") {
+            XCTAssertEqual(try boots(), 9)
+            XCTAssertEqual(nostyra_game_state_slots(), 0)
+            XCTAssertEqual(try stateCall(slot: 1, load: false), 2)
+            XCTAssertEqual(try stateCall(slot: 2, load: false), 6)
+        }
+        XCTAssertEqual(try files.map { try Data(contentsOf: $0) }, before)
+        let copy = save.appendingPathComponent("save.srm.before-import-nostyra_snes")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: copy.path))
+        try withSession(testBundle: testBundle, root: root, core: "snes9x", ext: "sfc") {
+            XCTAssertEqual(try boots(), 10)
+            XCTAssertEqual(nostyra_game_state_slots(), 2)
+            XCTAssertEqual(try stateCall(slot: 1, load: true), 2)
+            XCTAssertEqual(try boots(), 8)
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: save.appendingPathComponent("nostyra-slot1.state").path))
+    }
+
     private static func runResumePointKeepsNumberedSlotsSeparate(testBundle: Bundle) throws {
         let root = makeTempDir("resume-point")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -224,14 +270,14 @@ final class SharedCoreStateTests: XCTestCase {
         }
     }
 
-    // MARK: - Helpers
+    // MARK: - Helpers (also used by OwnCoresTests)
 
-    private static func makeTempDir(_ prefix: String) -> URL {
+    static func makeTempDir(_ prefix: String) -> URL {
         FileManager.default.temporaryDirectory
             .appendingPathComponent("\(prefix)-\(UUID().uuidString)")
     }
 
-    private static func withSession(
+    static func withSession(
         testBundle: Bundle,
         root: URL,
         core: String,
@@ -275,7 +321,7 @@ final class SharedCoreStateTests: XCTestCase {
         try check()
     }
 
-    private static func stateCall(slot: Int32, load: Bool) throws -> Int32 {
+    static func stateCall(slot: Int32, load: Bool) throws -> Int32 {
         _ = takeError()
         let mask = nostyra_game_state(slot, load)
         if let err = takeError() {
@@ -301,7 +347,7 @@ final class SharedCoreStateTests: XCTestCase {
         return ptr[0]
     }
 
-    private static func takeStateNotice() -> String? {
+    static func takeStateNotice() -> String? {
         guard let ptr = nostyra_game_state_notice() else { return nil }
         defer { nostyra_string_free(ptr) }
         return String(cString: ptr)

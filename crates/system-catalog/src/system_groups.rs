@@ -37,8 +37,8 @@ pub fn android_core(system_id: &str) -> Option<(&'static str, &'static str)> {
 /// Candidate systems bundled for iOS.
 pub const IOS_SYSTEMS: &[&SystemSpec] = ANDROID_SYSTEMS;
 
-/// Our own cores shipped with the iOS app (none yet).
-pub const IOS_OWN_CORES: &[&CoreSpec] = &[];
+/// Our own cores shipped with the iOS app beside the default ones.
+pub const IOS_OWN_CORES: &[&CoreSpec] = ANDROID_OWN_CORES;
 
 /// Every core the iOS app has for this system, the default core first.
 pub fn ios_cores_for_system(system_id: &str) -> Vec<&'static CoreSpec> {
@@ -180,24 +180,28 @@ mod tests {
     }
 
     #[test]
-    fn android_offers_our_cores_after_the_default_one() {
-        let ids = |system: &str| -> Vec<&str> {
-            let cores = android_cores_for_system(system);
-            cores.iter().map(|core| core.id).collect()
-        };
-        for system in ANDROID_SYSTEMS {
-            let shipped = ids(system.id);
-            assert_eq!(shipped[0], system.default_core_id);
-            let own = CORES.iter().filter(|core| {
-                core.source == CoreSource::Bundled && core.systems.contains(&system.id)
-            });
-            let own: Vec<&str> = own.map(|core| core.id).collect();
-            assert_eq!(shipped[1..], own, "{}", system.id);
-            assert_eq!(own.is_empty(), system.id == PSX.id);
-            // Until they are built for iOS, that app has the default cores only.
-            assert_eq!(ios_cores_for_system(system.id).len(), 1);
+    fn mobile_apps_offer_our_cores_after_the_default_one() {
+        type CoresOf = fn(&str) -> Vec<&'static CoreSpec>;
+        let apps: [(_, CoresOf); 2] = [
+            (ANDROID_SYSTEMS, android_cores_for_system),
+            (IOS_SYSTEMS, ios_cores_for_system),
+        ];
+        for (systems, cores_of) in apps {
+            let ids = |system: &str| -> Vec<&str> {
+                cores_of(system).iter().map(|core| core.id).collect()
+            };
+            for system in systems {
+                let shipped = ids(system.id);
+                assert_eq!(shipped[0], system.default_core_id);
+                let own = CORES.iter().filter(|core| {
+                    core.source == CoreSource::Bundled && core.systems.contains(&system.id)
+                });
+                let own: Vec<&str> = own.map(|core| core.id).collect();
+                assert_eq!(shipped[1..], own, "{}", system.id);
+                assert_eq!(own.is_empty(), system.id == PSX.id);
+            }
+            assert!(ids(crate::PSP.id).is_empty());
         }
-        assert!(ids(crate::PSP.id).is_empty());
     }
 
     #[test]

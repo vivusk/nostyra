@@ -65,7 +65,7 @@ mod tests {
             assert_eq!(std::fs::read(&file).ok(), before, "only read");
             assert_eq!(file.exists(), stored.is_some(), "nothing written");
         }
-        // Known, plays the system, but not in this app (as on iOS until it ships them).
+        // Known, plays the system, but not in this app.
         let data = tempfile::tempdir().unwrap();
         config_layers::write_core_choice(data.path(), "nes", NOSTYRA_NES.id).unwrap();
         let missing = resolve_choice(data.path(), "nes", default, |core| core.id == default.id);
@@ -77,5 +77,28 @@ mod tests {
             None,
             "not on mobile"
         );
+    }
+
+    #[test]
+    fn ios_uses_a_choice_it_ships_and_keeps_one_it_does_not() {
+        for core in system_catalog::IOS_OWN_CORES {
+            for system in core.systems {
+                let shipped = system_catalog::ios_cores_for_system(system);
+                let usable = |wanted: &system_catalog::CoreSpec| shipped.contains(&wanted);
+                let data = tempfile::tempdir().unwrap();
+                let choose = |id: &str| {
+                    config_layers::write_core_choice(data.path(), system, id).unwrap();
+                    resolve_choice(data.path(), system, shipped[0], usable)
+                };
+                let own = choose(core.id);
+                assert_eq!((own.core.id, own.fallback), (core.id, None), "{system}");
+
+                let other = choose("nostyra_from_newer_app");
+                assert_eq!(other.core.id, shipped[0].id, "{system}");
+                assert_eq!(other.fallback.unwrap().reason, Unknown);
+                let stored = config_layers::read_core_choice(data.path(), system);
+                assert_eq!(stored.as_deref(), Some("nostyra_from_newer_app"));
+            }
+        }
     }
 }

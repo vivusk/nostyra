@@ -16,6 +16,9 @@ export!(
     session(|s| owned(s.slots.take_notice()))
 );
 export!(
-    nostyra_game_state_directory() -> *mut c_char,
-    session(|s| owned(Some(s.slots.directory().to_string_lossy().into_owned())))
+    nostyra_game_state_thumbnail(slot: i32) -> *mut c_char,
+    session(|s| {
+        let path = s.slots.thumbnail(slot);
+        owned(path.map(|path| path.to_string_lossy().into_owned()))
+    })
 );

@@ -30,12 +30,24 @@ final class BundledCoreTests: XCTestCase {
         let files = try FileManager.default.contentsOfDirectory(atPath: assets.path)
         XCTAssertTrue(files.contains("NOTICE.txt"))
         XCTAssertTrue(files.contains("LICENSE-Nostyra.txt"))
-        for (id, suffix) in [
+        let cores = [
             ("mgba", ".gba"), ("mesen", ".nes"), ("snes9x", ".sfc"),
             ("genesis_plus_gx", ".gen"), ("stella", ".a26"), ("prosystem", ".a78"),
-            ("handy", ".lnx"), ("pcsx-rearmed", "-psx.cue")
-        ] {
-            XCTAssertTrue(files.contains("LICENSE-\(id).txt"))
+            ("handy", ".lnx"), ("pcsx-rearmed", "-psx.cue"),
+            ("nostyra_snes", ".sfc"), ("nostyra_nes", ".nes"), ("nostyra_gb", ".gb"),
+            ("nostyra_gba", ".gba"), ("nostyra_sega", ".gen"), ("nostyra_atari", ".a78"),
+            ("nostyra_lynx", ".lnx")
+        ]
+        // The test host also holds the frameworks of XCTest.
+        let bundled = try FileManager.default.contentsOfDirectory(atPath: frameworks.path)
+            .filter { $0.hasSuffix("_libretro.framework") }
+        XCTAssertEqual(bundled.sorted(), cores.map { "\($0.0)_libretro.framework" }.sorted())
+        let notice = try String(contentsOf: assets.appendingPathComponent("NOTICE.txt"), encoding: .utf8)
+        XCTAssertTrue(notice.contains("Nostyra cores"))
+        for (id, suffix) in cores {
+            // Our own cores are under the licence of the app.
+            let licence = id.hasPrefix("nostyra_") ? "Nostyra" : id
+            XCTAssertTrue(files.contains("LICENSE-\(licence).txt"), id)
             let name = "\(id)_libretro"
             let core = frameworks.appendingPathComponent("\(name).framework/\(name)")
             let rom = try XCTUnwrap(testBundle.resourceURL).appendingPathComponent("nostyra-test\(suffix)")

@@ -102,6 +102,34 @@ targets:
         embed: true
         codeSign: true
         link: false
+      - framework: cores-build/nostyra_atari_libretro.xcframework
+        embed: true
+        codeSign: true
+        link: false
+      - framework: cores-build/nostyra_gb_libretro.xcframework
+        embed: true
+        codeSign: true
+        link: false
+      - framework: cores-build/nostyra_gba_libretro.xcframework
+        embed: true
+        codeSign: true
+        link: false
+      - framework: cores-build/nostyra_lynx_libretro.xcframework
+        embed: true
+        codeSign: true
+        link: false
+      - framework: cores-build/nostyra_nes_libretro.xcframework
+        embed: true
+        codeSign: true
+        link: false
+      - framework: cores-build/nostyra_sega_libretro.xcframework
+        embed: true
+        codeSign: true
+        link: false
+      - framework: cores-build/nostyra_snes_libretro.xcframework
+        embed: true
+        codeSign: true
+        link: false
       - framework: cores-build/pcsx-rearmed_libretro.xcframework
         embed: true
         codeSign: true
@@ -134,6 +162,9 @@ targets:
     preBuildScripts:
       - name: Unpack Nostyra cores
         script: bash "$SRCROOT/../../../../../scripts/unpack-ios-cores.sh"
+        basedOnDependencyAnalysis: false
+      - name: Build Nostyra's own cores
+        script: bash "$SRCROOT/../../../../../scripts/build-ios-own-cores.sh"
         basedOnDependencyAnalysis: false
       - script: |
           set -eu
@@ -168,6 +199,7 @@ targets:
       - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/SyncFolderIdentity.swift
       - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/SyncTreeIo.swift
       - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/Game/GameAudioRingBuffer.swift
+      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/Game/GameStateCommands.swift
       - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraGameLogic
       - path: ../../../../../test-assets/achievements
         buildPhase: resources

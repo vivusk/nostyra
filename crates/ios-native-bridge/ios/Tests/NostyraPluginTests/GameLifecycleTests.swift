@@ -101,8 +101,8 @@ final class GameLifecycleTests: XCTestCase {
         try FileManager.default.createDirectory(at: journalDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
 
-        // Simulate an interrupted checkpoint: journal has a newer committed save.srm
-        // while save/ still has the older copy.
+        // Simulate an interrupted checkpoint: the marker says that the journal holds the
+        // whole save.srm (and that there was no clock), save/ has another one.
         var oldSave = Data(count: 8192)
         oldSave[0] = 3
         oldSave[1] = 0xa5
@@ -112,6 +112,8 @@ final class GameLifecycleTests: XCTestCase {
         journalSave[0] = 10
         journalSave[1] = 0xa5
         try journalSave.write(to: journalDir.appendingPathComponent("save.srm"))
+        // The marker of the first app versions: one byte each for save.srm and rtc.bin.
+        try Data([1, 0]).write(to: journalDir.appendingPathComponent("pending"))
 
         defer { nostyra_game_close(0, 0) }
         XCTAssertTrue(nostyra_game_open(

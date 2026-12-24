@@ -1,8 +1,10 @@
 #if os(iOS)
 import CoreGraphics
 import Foundation
+#if canImport(NostyraFFI)
 import NostyraFFI
 import NostyraGameLogic
+#endif
 import UIKit
 
 /// Snapshot of one save slot for the slot picker UI.
@@ -29,7 +31,8 @@ final class GameStateCommands {
     private let lock = NSLock()
 
     private var lastFrame: CapturedFrame?
-    private var directoryURL: URL?
+    /// Per slot, named by the native side: two cores of a system keep their pictures apart.
+    private var thumbnails: [Int32: URL] = [:]
     private var _range: ClosedRange<Int32> = 0...5
     private var _occupied: Int32 = 0
     private var _selected: Int32 = 0
@@ -85,21 +88,19 @@ final class GameStateCommands {
         lock.unlock()
     }
 
-    /// Emulation thread only: refreshes state directory, slot range, and occupied bitmask from Rust.
+    /// Emulation thread only: refreshes slot range, picture files and occupied bitmask from Rust.
     func refresh() {
-        var dir: URL?
-        if let ptr = nostyra_game_state_directory() {
-            let path = String(cString: ptr)
-            nostyra_string_free(ptr)
-            if !path.isEmpty {
-                dir = URL(fileURLWithPath: path, isDirectory: true)
-            }
-        }
         let packed = nostyra_game_state_slot_range()
         let lower = (packed >> 8) & 0xff
         let upper = packed & 0xff
         let validRange = lower <= upper ? (lower...upper) : (0...5)
         let occ = nostyra_game_state_slots()
+        var files: [Int32: URL] = [:]
+        for slot in [Self.resumeSlot] + Array(validRange) {
+            guard let ptr = nostyra_game_state_thumbnail(slot) else { continue }
+            files[slot] = URL(fileURLWithPath: String(cString: ptr))
+            nostyra_string_free(ptr)
+        }
 
         let stored = defaults.object(forKey: gameKey) as? Int
         let initialSelected: Int32
@@ -110,7 +111,7 @@ final class GameStateCommands {
         }
 
         lock.lock()
-        directoryURL = dir
+        thumbnails = files
         _range = validRange
         _occupied = occ
         _selected = initialSelected
@@ -169,7 +170,7 @@ final class GameStateCommands {
     /// Safe to call from the main thread to populate the slot picker UI.
     func slotEntries() -> [SlotEntry] {
         lock.lock()
-        let dir = directoryURL
+        let files = thumbnails
         let currentRange = _range
         let occ = _occupied
         lock.unlock()
@@ -179,12 +180,11 @@ final class GameStateCommands {
             let saved = (occ & (1 << Int32(index))) != 0
             var modifiedDate: Date?
             var thumbURL: URL?
-            if saved, let dir {
-                let stateURL = dir.appendingPathComponent("slot\(slot).state")
+            if saved, let pngURL = files[slot] {
+                let stateURL = pngURL.deletingPathExtension().appendingPathExtension("state")
                 if let attrs = try? fm.attributesOfItem(atPath: stateURL.path) {
                     modifiedDate = attrs[.modificationDate] as? Date
                 }
-                let pngURL = dir.appendingPathComponent("slot\(slot).png")
                 if fm.fileExists(atPath: pngURL.path) {
                     thumbURL = pngURL
                 }
@@ -195,11 +195,8 @@ final class GameStateCommands {
 
     private func thumbnailURL(for slot: Int32) -> URL? {
         lock.lock()
-        let dir = directoryURL
-        lock.unlock()
-        guard let dir else { return nil }
-        let name = slot == Self.resumeSlot ? "auto.png" : "slot\(slot).png"
-        return dir.appendingPathComponent(name)
+        defer { lock.unlock() }
+        return thumbnails[slot]
     }
 
     private func saveThumbnail(slot: Int32) {

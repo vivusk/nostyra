@@ -64,8 +64,9 @@ final class LegacySegaSavesTests: XCTestCase {
             XCTAssertTrue(nostyra_game_flush(), "\(ext) flush failed")
 
             if ext == "gen" {
+                // Only Android had a beta with BlastEm, so only Android keeps a copy (fd53b0a).
                 let backup = saveDir.appendingPathComponent("save.srm.before-import-blastem")
-                XCTAssertEqual(try Data(contentsOf: backup), original)
+                XCTAssertFalse(FileManager.default.fileExists(atPath: backup.path))
             } else {
                 XCTAssertEqual(try Data(contentsOf: saveFile), Data([0x42, 0xa5]), "\(ext) migrated SRAM mismatch")
             }

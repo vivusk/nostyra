@@ -64,7 +64,7 @@ impl StateSlots {
         })
     }
 
-    pub fn directory(&self) -> &Path {
+    fn directory(&self) -> &Path {
         match self {
             Self::Shared { directory, .. } | Self::Legacy { directory, .. } => directory,
         }
@@ -72,7 +72,6 @@ impl StateSlots {
 
     /// The picture file of a slot (-1 = resume point): the native screens take the whole
     /// path from here, so they never build a state file name themselves.
-    #[cfg_attr(target_os = "ios", allow(dead_code))]
     pub fn thumbnail(&self, slot: i32) -> Option<PathBuf> {
         let slot = self.checked_slot(slot).ok()?;
         let prefix = match self {

@@ -27,14 +27,17 @@ public struct PadProfile: Equatable, Sendable {
 }
 
 /// Resolves the touch pad profile from a core id (e.g. `"snes9x"`, `"pcsx-rearmed"`) or library path.
+/// Both SNES cores fill a 4:3 screen, so changing the core keeps the picture's shape.
 public func padProfile(core: String?, systemLabel: String?) -> PadProfile {
     let trimmed = core?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     let playStation = trimmed == "pcsx-rearmed"
         || trimmed.hasSuffix("/pcsx-rearmed_libretro")
         || trimmed.hasSuffix("/libnostyra_pcsx-rearmed.so")
-    let snes = trimmed == "snes9x"
-        || trimmed.hasSuffix("/snes9x_libretro")
-        || trimmed.hasSuffix("/libnostyra_snes9x.so")
+    let snes = ["snes9x", "nostyra_snes"].contains { id in
+        trimmed == id
+            || trimmed.hasSuffix("/\(id)_libretro")
+            || trimmed.hasSuffix("/libnostyra_\(id).so")
+    }
     let cleanLabel = systemLabel?.trimmingCharacters(in: .whitespacesAndNewlines)
     return PadProfile(
         kind: playStation ? .ps1 : .snes,

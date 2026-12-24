@@ -58,7 +58,7 @@ Both platforms preserve the `android-accounts` and `android-states` directory na
 
 The core of a session is the user's choice for the system
 (`mobile_platform_catalog::chosen_mobile_core`), limited to what the app ships:
-`ANDROID_OWN_CORES` lists our cores for Android, `IOS_OWN_CORES` is still empty. A choice
+`ANDROID_OWN_CORES` and `IOS_OWN_CORES` list our cores in the two apps. A choice
 this device does not have stays stored, the default core plays and the start message says
 so once. Our cores use the desktop files on every platform: `nostyra-slotN.*` and
 `nostyra-auto.*` in the save folder, never a container. The native game screen asks the
@@ -103,7 +103,7 @@ empty `NSPrivacyCollectedDataTypes`, and the four empirically used required-reas
 `Info.plist` sets `ITSAppUsesNonExemptEncryption = false` (standard HTTPS + local AES-GCM cache
 protection only), `UIRequiredDeviceCapabilities = [arm64, metal]`, and `CFBundleDisplayName = Nostyra`;
 release entitlements are empty (`<dict/>`). iOS releases are built locally with
-`scripts/build-ios-release.sh` (verifying signatures, entitlements, core pins, and absence of
+`scripts/build-ios-release.sh` (verifying signatures, entitlements, core pins, the exact set of core frameworks, and absence of
 `ios-bench` / desktop OAuth secrets / test ROMs) and uploaded manually via Transporter or Xcode
 Organizer; GitHub Actions workflows never build iOS.
 

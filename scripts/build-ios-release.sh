@@ -17,7 +17,8 @@
 #     APPLE_API_KEY_PATH=AuthKey_<key-id>.p8   (absolute path or relative to $NOSTYRA_IOS_SECRETS_DIR)
 #
 # This script only builds and verifies the IPA; it never uploads to App Store Connect.
-# Requires: macOS, Xcode with iOS SDK, Node.js, rustup (aarch64-apple-ios), cargo-about 0.9.2.
+# Requires: macOS, Xcode with iOS SDK, Node.js, rustup (aarch64-apple-ios,
+# aarch64-apple-ios-sim: the cores are built for both), cargo-about 0.9.2.
 # Recreates the export and archive under gen/apple/build on each build.
 # Env overrides: NOSTYRA_IOS_SECRETS_DIR, NOSTYRA_IOS_ALLOW_DIRTY=1,
 # NOSTYRA_IOS_ALLOW_NO_DRIVE=1.
@@ -49,8 +50,10 @@ bash "$ROOT/scripts/test-ios-entitlements.sh"
 command -v xcodebuild >/dev/null || { echo "  ✗ xcodebuild not found (install Xcode)"; exit 1; }
 command -v npm >/dev/null || { echo "  ✗ npm not found"; exit 1; }
 command -v cargo >/dev/null || export PATH="$(dirname "$(rustup which cargo)"):$PATH"
-rustup target list --installed | grep -qx "aarch64-apple-ios" \
-    || { echo "  ✗ Rust target aarch64-apple-ios not installed (run: rustup target add aarch64-apple-ios)"; exit 1; }
+for target in aarch64-apple-ios aarch64-apple-ios-sim; do
+    rustup target list --installed | grep -qx "$target" \
+        || { echo "  ✗ Rust target $target not installed (run: rustup target add $target)"; exit 1; }
+done
 
 if [ ! -f "$SIGNING_ENV" ]; then
     echo "  ✗ $SIGNING_ENV is missing"
@@ -241,17 +244,8 @@ echo "  ✓ no test ROMs in bundle"
 
 [ -d "$APP_BUNDLE/Frameworks" ] \
     || { echo "  ✗ Frameworks directory missing from app bundle"; exit 1; }
-EXPECTED_CORES=$(awk '{sub(/\.zip$/, "_libretro.framework", $2); print $2}' "$CORES_DIR/checksums.txt" | sort)
-EXPECTED_COUNT=$(echo "$EXPECTED_CORES" | wc -l | tr -d ' ')
-ACTUAL_CORES=$(find "$APP_BUNDLE/Frameworks" -mindepth 1 -maxdepth 1 -exec basename {} \; | sort)
-ACTUAL_COUNT=$(echo "$ACTUAL_CORES" | grep -c . || true)
-if [ "$ACTUAL_CORES" != "$EXPECTED_CORES" ] || [ "$ACTUAL_COUNT" -ne "$EXPECTED_COUNT" ]; then
-    echo "  ✗ bundled frameworks mismatch (expected $EXPECTED_COUNT pinned cores, found $ACTUAL_COUNT entries)"
-    echo "    expected: $(echo "$EXPECTED_CORES" | tr '\n' ' ')"
-    echo "    actual:   $(echo "$ACTUAL_CORES" | tr '\n' ' ')"
-    exit 1
-fi
-echo "  ✓ $ACTUAL_COUNT pinned core frameworks bundled (no extra libraries)"
+check_ios_frameworks "$APP_BUNDLE/Frameworks" "$CORES_DIR/checksums.txt" "$ROOT/scripts/own-cores.txt"
+echo "  ✓ exactly the pinned and Nostyra's own core frameworks bundled (no extra libraries)"
 
 OUTPUT_TMP=$(mktemp -d "$DIST/.ios-release.XXXXXX")
 cp "$IPA" "$OUTPUT_TMP/$NAME.ipa"

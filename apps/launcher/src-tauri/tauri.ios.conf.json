@@ -1,8 +1,8 @@
 {
   "app": { "windows": [{ "label": "main", "title": "Nostyra", "backgroundColor": "#0F0F12" }] },
   "build": {
-    "beforeDevCommand": "bash ../../scripts/unpack-ios-cores.sh && npm run dev",
-    "beforeBuildCommand": "bash ../../scripts/unpack-ios-cores.sh && npm run build"
+    "beforeDevCommand": "bash ../../scripts/unpack-ios-cores.sh && bash ../../scripts/build-ios-own-cores.sh && npm run dev",
+    "beforeBuildCommand": "bash ../../scripts/unpack-ios-cores.sh && bash ../../scripts/build-ios-own-cores.sh && npm run build"
   },
   "bundle": {
     "resources": {

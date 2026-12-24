@@ -393,11 +393,11 @@ cargo build -p nostyra-launcher --target aarch64-apple-ios
    deletes `apps/launcher/src-tauri/gen/apple/build/` before each build. It accepts the IPA and
    archive only at their expected output paths. It checks the signature, team, version, build
    number, bundle identifier, exact application entitlement identifier, and release entitlements.
-   It also checks export compliance, the privacy manifest, licence notices, pinned core
-   frameworks, and the configured iOS Drive client ID. Debug achievement symbols, the
+   It also checks export compliance, the privacy manifest, licence notices, that the app holds
+   exactly the pinned and Nostyra's own core frameworks, and the configured iOS Drive client ID. Debug achievement symbols, the
    `ios-bench` sentinel, desktop OAuth secrets, and test ROMs fail verification.
-   Run `bash scripts/test-ios-release-checks.sh` on macOS to exercise the metadata and
-   binary checks with unsigned fixtures.
+   Run `bash scripts/test-ios-release-checks.sh` on macOS to exercise the metadata,
+   binary and framework checks with unsigned fixtures.
 
    The script publishes the verified IPA after its checksum, dSYMs, and build info are in place.
    The verified output contains:
@@ -453,8 +453,8 @@ protect on-device cached data, which qualifies as exempt under Apple's encryptio
 The iOS build uses the [pinned XCFrameworks](../apps/launcher/src-tauri/ios-cores/NOTICE.txt).
 Each contains arm64 slices for iOS 16 and the Apple Silicon simulator. PCSX ReARMed uses
 the interpreter. From the repository root, run `bash scripts/unpack-ios-cores.sh`
-before opening Xcode on a fresh checkout. The Tauri CLI does this automatically.
-The script checks ZIP hashes and extracts to `gen/apple/cores-build`. Xcode signs the
+and `bash scripts/build-ios-own-cores.sh` before opening Xcode on a fresh checkout. The Tauri CLI
+does this automatically. The first script checks ZIP hashes and extracts to `gen/apple/cores-build`. Xcode signs the
 selected frameworks on copy. The app includes the Android core licence files alongside
 the iOS notices in Settings → App → About → Open-source licences.
 
@@ -463,6 +463,19 @@ To rebuild from source, install Xcode and CMake and run
 Append one or more core IDs to limit the build. The script downloads the exact
 Android source revisions and prints binary and ZIP hashes. Compare the binary hashes
 with the notices using the same Xcode and SDK. ZIP metadata can vary.
+
+[Nostyra's own cores](#nostyras-own-cores-in-a-release) are not pinned: `scripts/build-ios-own-cores.sh`
+compiles every line of `scripts/own-cores.txt` for `aarch64-apple-ios` and `aarch64-apple-ios-sim`, wraps
+each library as `<library stem>.framework`, checks both slices (arm64, platform, iOS 16.0, install name,
+`retro_run`) and writes `gen/apple/cores-build/<library stem>.xcframework`. It needs both Rust targets:
+`rustup target add aarch64-apple-ios aarch64-apple-ios-sim`. An unchanged core is left alone. Xcode runs
+the script too, but a core that changes during its build comes too late to be embedded: that build stops
+and asks to build again. Run the script first to avoid this. A new core also needs its framework entry in `gen/apple/project.yml`; then run `xcodegen generate`
+in `gen/apple` and restore the version in `nostyra-launcher_iOS/Info.plist`, which it sets back.
+
+The seven device frameworks take 5.1 MiB and 1.8 MiB compressed, so an IPA grows by about that much
+(0.7.1 without them: 23,005,082 bytes). Measured on the unsigned frameworks (2026-12-24), not on a
+signed IPA.
 
 ### Keeping shared cores in step
 
@@ -475,18 +488,26 @@ fixture and checks the test ROM's frame counter to detect layout changes.
 After updating an Android source pin, run `bash scripts/build-ios-cores.sh --pin <core-id>`
 and update the iOS notices with the source, toolchain, binary hashes and clean rebuild
 result. Commit the updated ZIP, notices and checksums together. Rebuild the iOS app
-and run the hosted `BundledCoreTests`, `SharedCoreStateTests`, and `PlayStationCoreTests`
-suites on a device before releasing:
+and run the hosted `BundledCoreTests`, `OwnCoresTests`, `SharedCoreStateTests`, and `PlayStationCoreTests`
+suites on a device before releasing, from the repository root:
 
 ```sh
+bash scripts/build-ios-own-cores.sh
 cd apps/launcher/src-tauri/gen/apple
+TEST_RUNNER_OS_ACTIVITY_MODE=disable \
 xcodebuild test NOSTYRA_XCTEST=YES SKIP_COPYING_TEST_FRAMEWORKS=NO \
   -project nostyra-launcher.xcodeproj -scheme nostyra-launcher_iOS \
   -destination 'platform=iOS,name=<device>' \
   -only-testing:NostyraPluginTests/BundledCoreTests \
+  -only-testing:NostyraPluginTests/OwnCoresTests \
   -only-testing:NostyraPluginTests/SharedCoreStateTests \
   -only-testing:NostyraPluginTests/PlayStationCoreTests
 ```
+
+For a simulator, which needs no signing, use `-destination 'platform=iOS Simulator,id=<UDID>'`. The tests
+read the licence files that the last `tauri ios build` put into `gen/apple/assets`. The variable matters:
+Xcode copies the system log to stderr, Tauri copies stderr to the system log, and the app hangs.
+Results are in the `.xcresult` file that `xcodebuild` names, not in its output.
 
 Run `cargo test -p nostyra-runner` with the desktop cores installed.
 
@@ -570,9 +591,10 @@ dev server at `localhost:1420`.
 ### Nostyra's own cores in a release
 
 The cores written for Nostyra (GPL-3.0-or-later) are built from this repository and ship inside the
-desktop and Android apps; all other desktop cores are downloaded on first use. `scripts/own-cores.txt` lists them, one
+desktop, Android and iOS apps; all other desktop cores are downloaded on first use. `scripts/own-cores.txt` lists them, one
 `<cargo package> <library stem>` per line, and the packaging scripts build, copy and count what it
-lists: a new core needs one more line there. The launcher looks beside its executable, then in
+lists: a new core needs one more line there and, for iOS, one framework entry in
+`gen/apple/project.yml` ([iOS cores](#bundled-ios-cores)). The launcher looks beside its executable, then in
 `../Frameworks` (`bundled_core_path.rs`).
 
 | Core | Library stem | arm64 (bytes) | macOS universal (bytes) |

@@ -16,7 +16,7 @@ pub(crate) const IOS_FFI_EXPORTS: &[(&str, bool)] = &[
     ("nostyra_game_state", false),
     ("nostyra_game_state_slot_range", false),
     ("nostyra_game_state_notice", false),
-    ("nostyra_game_state_directory", false),
+    ("nostyra_game_state_thumbnail", false),
     ("nostyra_game_rewind_enable", false),
     ("nostyra_game_rewind_capture", false),
     ("nostyra_game_rewind_step", false),

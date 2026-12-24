@@ -57,4 +57,29 @@ reject "desktop OAuth client secret prefix" check_ios_binary_contents "$symbols"
 : > "$binary_strings"
 check_ios_binary_contents "$symbols" "$binary_strings" ""
 
-echo "iOS release metadata and binary checks passed"
+pins=../apps/launcher/src-tauri/ios-cores/checksums.txt
+bundle() {
+    local dir
+    dir=$(mktemp -d "$tmp/Frameworks.XXXXXX")
+    for name in genesis_plus_gx handy mesen mgba pcsx-rearmed prosystem snes9x stella \
+        nostyra_snes nostyra_nes nostyra_gb nostyra_gba nostyra_sega nostyra_atari nostyra_lynx; do
+        [ "$name" = "${1:-}" ] || mkdir "$dir/${name}_libretro.framework"
+    done
+    echo "$dir"
+}
+frameworks=$(bundle)
+check_ios_frameworks "$frameworks" "$pins" own-cores.txt
+sed 's/$/\r/' own-cores.txt > "$tmp/own-cores-crlf.txt"
+check_ios_frameworks "$frameworks" "$pins" "$tmp/own-cores-crlf.txt"
+reject "missing: nostyra_gba_libretro.framework" \
+    check_ios_frameworks "$(bundle nostyra_gba)" "$pins" own-cores.txt
+reject "missing: mesen_libretro.framework" check_ios_frameworks "$(bundle mesen)" "$pins" own-cores.txt
+for extra in nostyra_psx_libretro.framework Foreign.framework foreign.dylib; do
+    frameworks=$(bundle)
+    mkdir "$frameworks/$extra"
+    reject "extra:   $extra" check_ios_frameworks "$frameworks" "$pins" own-cores.txt
+done
+printf '# none\n' > "$tmp/no-cores.txt"
+reject "lists no core" check_ios_frameworks "$(bundle)" "$pins" "$tmp/no-cores.txt"
+
+echo "iOS release metadata, binary and framework checks passed"

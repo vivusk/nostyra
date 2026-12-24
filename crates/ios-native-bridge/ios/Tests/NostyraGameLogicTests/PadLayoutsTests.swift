@@ -64,6 +64,19 @@ final class PadLayoutsTests: XCTestCase {
         XCTAssertNil(ps1Path.label)
     }
 
+    func testBothSnesCoresFillAFourToThreeScreenAndOtherCoresDoNot() {
+        for core in ["snes9x", "nostyra_snes"] {
+            for name in [core, "/Frameworks/\(core)_libretro.framework/\(core)_libretro"] {
+                let profile = padProfile(core: name, systemLabel: nil)
+                XCTAssertEqual(profile.kind, .snes, name)
+                XCTAssertEqual(profile.displayAspect ?? 0, 4.0 / 3.0, accuracy: 0.001, name)
+            }
+        }
+        for core in ["mesen", "nostyra_nes", "nostyra_gba", "nostyra_lynx"] {
+            XCTAssertNil(padProfile(core: core, systemLabel: nil).displayAspect, core)
+        }
+    }
+
     private func hitBox(_ place: Placement) -> Box {
         Box(left: place.x, top: place.y - place.hitPadY, right: place.x + place.w, bottom: place.y + place.h + place.hitPadY)
     }
