@@ -2,7 +2,8 @@
 
 use crate::cartridge::Cartridge;
 use crate::console::Console;
-use crate::fuzz_tests::rom;
+use crate::fuzz_tests::{rom, state};
+use nostyra_core_kit::SavedState;
 
 fn load(file: &[u8], path: Option<&str>) -> Console {
     Console::new(&Cartridge::parse(file, path).unwrap()).unwrap()
@@ -169,4 +170,24 @@ fn no_sprites_are_left_when_a_frame_starts() {
     console.run_frame(true);
     assert_eq!(console.bus.ppu.sprites.count, 0);
     assert!(!console.bus.ppu.sprites.zero);
+}
+
+/// Netplay starts from such a state.
+#[test]
+fn a_state_from_before_the_first_frame_goes_on_the_same() {
+    for path in ["x.nes", "x (Europe).nes"] {
+        let file = old_header(rom(0, 0, true));
+        let (mut first, mut second) = (load(&file, Some(path)), load(&file, Some(path)));
+        let start = state(&mut first);
+        assert!(second.load_state(&start));
+        assert!(state(&mut second) == start, "{path}");
+        for frame in 0..3 {
+            first.run_frame(true);
+            second.run_frame(true);
+            assert!(
+                state(&mut first) == state(&mut second),
+                "{path}, frame {frame}"
+            );
+        }
+    }
 }
