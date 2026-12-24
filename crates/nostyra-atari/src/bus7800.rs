@@ -211,10 +211,9 @@ impl Bus {
         clock
     }
 
-    /// Tells the output what the chips are at, which it may have missed: it hears nothing while
-    /// it is muted or a state is loaded.
+    /// Tells the output what POKEY is at, which it may have missed: it hears nothing while it
+    /// is muted or a state is loaded. TIA says so itself in every line.
     pub fn begin_frame(&mut self) {
-        self.synth.set(Source::Tia, 0, self.tia.level);
         self.synth.set(Source::Pokey, 0, self.pokey.level);
     }
 
