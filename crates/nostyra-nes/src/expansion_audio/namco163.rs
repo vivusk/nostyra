@@ -126,6 +126,10 @@ impl Chip for Namco163Sound {
         self.next -= cycles;
     }
 
+    fn ram(&mut self) -> Option<&mut [u8]> {
+        Some(&mut self.ram)
+    }
+
     fn repair(&mut self, now: i32) {
         repair_next(&mut self.next, now);
         self.address &= 0x7F;

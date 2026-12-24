@@ -115,6 +115,16 @@ pub enum PpuAccess {
     Write(u16, u8),
 }
 
+/// Bytes of RAM in the Namco 163's sound chip.
+const SOUND_RAM: usize = 128;
+
+/// Where in what the battery keeps a copy of the sound chip's RAM goes, if the game may save
+/// there.
+pub fn sound_ram_copy(cart: &Cartridge<'_>) -> Option<usize> {
+    let size = ram_sizes(cart).0;
+    (cart.mapper == 19 && size % 0x2000 == SOUND_RAM).then(|| size - SOUND_RAM)
+}
+
 /// Bytes of cartridge RAM with and without battery. What a chip has inside is not counted.
 pub fn ram_sizes(cart: &Cartridge<'_>) -> (usize, usize) {
     const USUAL: usize = 0x2000;
@@ -122,6 +132,9 @@ pub fn ram_sizes(cart: &Cartridge<'_>) -> (usize, usize) {
         // Their registers take the place of the RAM, or their RAM is inside a chip.
         (16 | 22 | 38 | 80 | 86 | 87 | 101 | 140 | 159 | 184 | 207, _) => (0, 0),
         (82, _) => (0x1400, 0),
+        // Several games save in the sound chip and have no RAM. Old headers do not say so.
+        (19, None) if cart.battery => (USUAL + SOUND_RAM, 0),
+        (19, Some((0..=SOUND_RAM, 0))) if cart.battery => (SOUND_RAM, 0),
         (_, Some(sizes)) => sizes,
         // The size is not known: as much as the chip can have.
         (5, None) if cart.battery => (0x1_0000, 0),

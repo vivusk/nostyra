@@ -33,6 +33,11 @@ trait Chip: StateItem + Send {
     /// The clock starts again at `cycles` less.
     fn finish_frame(&mut self, cycles: i32);
 
+    /// Memory of the chip in which games without other RAM save.
+    fn ram(&mut self) -> Option<&mut [u8]> {
+        None
+    }
+
     /// The state was loaded and may be damaged. `now` is the clock.
     fn repair(&mut self, now: i32);
 }
@@ -89,6 +94,10 @@ impl Expansion {
 
     pub fn read(&mut self, address: u16) -> Option<u8> {
         self.chip.as_mut()?.read(address)
+    }
+
+    pub fn ram(&mut self) -> Option<&mut [u8]> {
+        self.chip.as_mut()?.ram()
     }
 
     pub fn write(&mut self, address: u16, value: u8, clock: i32) {

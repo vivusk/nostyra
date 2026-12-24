@@ -8,14 +8,14 @@ use nostyra_cpu_6502::Cpu;
 
 use crate::apu::Apu;
 use crate::banks::{Banks, Sizes};
-use crate::boards::{board, chr_ram_size, ram_sizes, Board, Timer};
+use crate::boards::{board, chr_ram_size, ram_sizes, sound_ram_copy, Board, Timer};
 use crate::cartridge::{Cartridge, Region};
 use crate::clock::Clocks;
 use crate::controllers::Controllers;
 use crate::expansion_audio::Expansion;
 use crate::idle_loop::IdleLoop;
 use crate::memory_map::MemoryMap;
-use crate::ppu::{Ppu, LINE, NMI_ON, PAGE, VBLANK_AT};
+use crate::ppu::{Ppu, LINE, NMI_ON, PAGE};
 
 pub(crate) const NMI: u16 = 0xFFFA;
 const IRQ: u16 = 0xFFFE;
@@ -43,6 +43,10 @@ pub struct Bus {
     pub(crate) has_conflicts: bool,
     pub(crate) wants_ppu: bool,
     pub(crate) battery_size: usize,
+    /// See `sound_ram_copy`.
+    sound_ram: Option<usize>,
+    /// The chip has got what was in the save file.
+    pub(crate) sound_ram_loaded: bool,
     /// CPU clock (or, for boards that count rises, nothing) up to which the board counted.
     pub(crate) board_clock: i32,
     /// The processor's deadline, and its clock when it stopped there.
@@ -83,8 +87,7 @@ impl Console {
             chr_ram: chr_ram.div_ceil(PAGE) as u32,
             mirroring: cart.mirroring,
         });
-        let ntsc = cart.region == Region::Ntsc;
-        let mut ppu = Ppu::new(cart.chr, chr_ram, !ntsc, ntsc);
+        let mut ppu = Ppu::new(cart.chr, chr_ram, cart.region);
         ppu.rises.watched = board.timer();
         let mut console = Self {
             cpu: Cpu::default(),
@@ -95,6 +98,8 @@ impl Console {
                 has_conflicts: board.has_conflicts(),
                 wants_ppu: board.wants_ppu(),
                 battery_size: 0,
+                sound_ram: sound_ram_copy(cart),
+                sound_ram_loaded: false,
                 board,
                 banks,
                 map,
@@ -124,6 +129,10 @@ impl Console {
         console.bus.clock = console.bus.clocks.clock(console.bus.first_line());
         console.bus.sync_all(console.bus.clock);
         console.bus.vblank_seen = true;
+        if cart.region == Region::Pal {
+            // How the two clocks lie to each other is up to chance; this is as in Mesen.
+            *console.bus.clocks.origin() -= 4;
+        }
         console.reset();
         Some(console)
     }
@@ -147,6 +156,7 @@ impl Console {
     /// Runs to the end of the picture. Without `render` it is not drawn.
     pub fn run_frame(&mut self, render: bool) {
         self.bus.ppu.render = render;
+        self.bus.load_sound_ram();
         let end = self.bus.ppu.frame_dots;
         loop {
             self.handle_events();
@@ -157,6 +167,7 @@ impl Console {
             self.bus.clock = self.cpu.run(&mut self.bus, clock);
         }
         self.bus.finish_frame();
+        self.bus.save_sound_ram();
     }
 
     /// What is due after an instruction: lost cycles, then interrupts.
@@ -220,6 +231,22 @@ impl Bus {
         match self.board.chip_ram() {
             Some(ram) => ram,
             None => self.map.battery_ram(),
+        }
+    }
+
+    /// The frontend puts the save file into the battery's RAM before the first frame.
+    fn load_sound_ram(&mut self) {
+        if !self.sound_ram_loaded {
+            self.sound_ram_loaded = true;
+            if let (Some(start), Some(ram)) = (self.sound_ram, self.expansion.ram()) {
+                ram.copy_from_slice(&self.map.battery_ram()[start..][..ram.len()]);
+            }
+        }
+    }
+
+    fn save_sound_ram(&mut self) {
+        if let (Some(start), Some(ram)) = (self.sound_ram, self.expansion.ram()) {
+            self.map.battery_ram()[start..][..ram.len()].copy_from_slice(ram);
         }
     }
 
@@ -300,7 +327,7 @@ impl Bus {
         if self.vblank_seen {
             return;
         }
-        let nmi_at = self.clocks.clock(VBLANK_AT);
+        let nmi_at = self.clocks.clock(self.ppu.vblank_at);
         if nmi_at <= clock {
             self.sync_ppu(clock + 1);
             self.vblank_seen = true;
@@ -325,7 +352,7 @@ impl Bus {
     pub(crate) fn plan(&mut self) {
         let mut next = self.clocks.clock(self.ppu.frame_dots);
         if !self.vblank_seen {
-            next = next.min(self.clocks.clock(VBLANK_AT) + 1);
+            next = next.min(self.clocks.clock(self.ppu.vblank_at) + 1);
         } else if self.ppu.pos <= self.first_line() {
             next = next.min(self.clocks.clock(self.first_line() + 1));
         }

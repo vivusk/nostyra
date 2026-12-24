@@ -7,6 +7,7 @@
 //! the same result.
 
 use crate::banks::{Banks, EXTRA_RAM_PAGE, FILL_PAGE, FIRST_CHR_PAGE};
+use crate::cartridge::Region;
 use crate::ppu_address_rises::Rises;
 use crate::ppu_line_cache::LineCache;
 use crate::ppu_sprites::{SpriteRows, Sprites};
@@ -16,8 +17,6 @@ pub const WIDTH: usize = 256;
 pub const HEIGHT: usize = 240;
 /// Dots per scanline.
 pub const LINE: i32 = 341;
-/// The vertical blank begins here: one line after the picture, at the second dot.
-pub const VBLANK_AT: i32 = LINE + 1;
 
 pub const PAGE: usize = 0x400;
 
@@ -88,6 +87,8 @@ pub struct Ppu {
     /// First dot of the line before the picture.
     pub(crate) pre_render: i32,
     pub(crate) frame_dots: i32,
+    /// The dot after which the vertical blank begins for programs.
+    pub(crate) vblank_at: i32,
     /// NTSC only: every other frame is a dot shorter.
     pub(crate) skips_dots: bool,
     pub(crate) odd_frame: bool,
@@ -110,11 +111,17 @@ pub struct Ppu {
 }
 
 impl Ppu {
-    pub fn new(chr: &[u8], chr_ram: usize, pal_lines: bool, skips_dots: bool) -> Self {
+    pub fn new(chr: &[u8], chr_ram: usize, region: Region) -> Self {
         let chr_ram_start = FIRST_CHR_PAGE as usize * PAGE + chr.len();
         let mut memory = vec![0; chr_ram_start + chr_ram].into_boxed_slice();
         memory[FIRST_CHR_PAGE as usize * PAGE..chr_ram_start].copy_from_slice(chr);
-        let lines = if pal_lines { 312 } else { 262 };
+        // Dendy consoles begin their vertical blank late, so that games have as much time
+        // from there to the picture as on NTSC.
+        let (lines, vblank_line) = match region {
+            Region::Ntsc => (262, 1),
+            Region::Pal => (312, 1),
+            Region::Dendy => (312, 51),
+        };
         Self {
             cache: LineCache::new(memory.len() / PAGE),
             memory,
@@ -143,7 +150,8 @@ impl Ppu {
             quiet_until: 0,
             pre_render: (lines - HEIGHT as i32 - 1) * LINE,
             frame_dots: lines * LINE,
-            skips_dots,
+            vblank_at: vblank_line * LINE + 1,
+            skips_dots: region == Region::Ntsc,
             odd_frame: false,
             suppress_vblank: false,
             shifters: Shifters::default(),
@@ -248,14 +256,14 @@ impl Ppu {
     }
 
     fn advance_blank(&mut self, until: i32) {
-        if self.pos <= VBLANK_AT && until > VBLANK_AT {
+        if self.pos <= self.vblank_at && until > self.vblank_at {
             self.vblank = !self.suppress_vblank;
             self.suppress_vblank = false;
             self.next_hit = None;
         }
         self.pos = until.min(self.pre_render);
         self.line_start = self.pos / LINE * LINE;
-        if self.pos > VBLANK_AT {
+        if self.pos > self.vblank_at {
             self.quiet_until = self.pre_render;
         }
     }

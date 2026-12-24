@@ -12,6 +12,8 @@ pub struct Mmc1 {
     control: u8,
     chr: [u8; 2],
     prg: u8,
+    /// SZROM: with two chips of RAM and more CHR than usual, another line selects the chip.
+    much_chr: bool,
     /// Mapper 155: the first version of the chip cannot switch its RAM off.
     always_ram: bool,
 }
@@ -27,6 +29,7 @@ impl Mmc1 {
             control: 0x0C,
             chr: [0; 2],
             prg: 0,
+            much_chr: cart.chr.len().max(cart.chr_ram) > 0x2000,
             always_ram: cart.mapper == 155,
         }
     }
@@ -92,7 +95,10 @@ impl Board for Mmc1 {
         match banks.size.prg_ram {
             // The RAM that the battery keeps is the second chip on these boards, but comes
             // first in ours.
-            2 => banks.ram(u32::from(r.chr[0] >> 3 & 1) ^ 1),
+            2 => {
+                let line = if self.much_chr { 4 } else { 3 };
+                banks.ram(u32::from(r.chr[0] >> line & 1) ^ 1);
+            }
             _ => banks.ram(u32::from(r.chr[0] >> 2 & 3)),
         }
         if r.prg & 0x10 != 0 && !self.always_ram {

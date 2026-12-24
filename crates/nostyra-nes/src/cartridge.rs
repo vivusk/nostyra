@@ -1,7 +1,6 @@
 //! Reads `.nes` files: the iNES header and its successor NES 2.0.
 
 const HEADER: usize = 16;
-const TRAINER: usize = 512;
 const PRG_UNIT: usize = 0x4000;
 const CHR_UNIT: usize = 0x2000;
 
@@ -59,8 +58,13 @@ impl<'a> Cartridge<'a> {
             prg_size = 256 * PRG_UNIT;
         }
         let chr_size = size(header[5], sizes >> 4, CHR_UNIT)?;
-        let trainer = if header[6] & 4 != 0 { TRAINER } else { 0 };
-        let rest = file.get(HEADER + trainer..)?;
+        // Not games for the console as it was sold: arcade boards and other hardware, and dumps
+        // that a copier changed and gave a program of its own (a "trainer").
+        let changed = header[6] & 4 != 0;
+        if changed || matches!(high(7) & 3, 1 | 3) {
+            return None;
+        }
+        let rest = &file[HEADER..];
         // Dumps are sometimes a little short; a missing CHR ROM would only show garbage.
         if prg_size == 0 || rest.len() < prg_size {
             return None;
@@ -171,6 +175,10 @@ mod tests {
         assert_eq!(Cartridge::parse(&old, None).unwrap().mapper, 1);
         old.truncate(HEADER + 0x4000);
         assert!(Cartridge::parse(&old, None).is_none(), "CHR is missing");
+        let arcade = file([2, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]);
+        let trainer = file([2, 1, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert!(Cartridge::parse(&arcade, None).is_none());
+        assert!(Cartridge::parse(&trainer, None).is_none());
         assert!(Cartridge::parse(b"NES\x1A", None).is_none());
         assert!(Cartridge::parse(&[0; 100], None).is_none());
     }

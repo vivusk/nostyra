@@ -4,7 +4,7 @@ use nostyra_cpu_6502::{Bus as CpuBus, Cpu};
 
 use crate::boards::{PpuAccess, Timer};
 use crate::console::{Bus, NEVER, NMI};
-use crate::ppu::{NMI_ON, VBLANK_AT};
+use crate::ppu::NMI_ON;
 
 impl CpuBus for Bus {
     const DECIMAL: bool = false;
@@ -158,7 +158,7 @@ impl Bus {
         self.see_vblank(clock - 1);
         let dot = self.clocks.dot(clock);
         let value = self.ppu.read_status(dot.min(self.ppu.frame_dots));
-        if (VBLANK_AT..VBLANK_AT + 3).contains(&dot) {
+        if (self.ppu.vblank_at..self.ppu.vblank_at + 3).contains(&dot) {
             // The CPU may miss the interrupt now.
             self.idle.dirty = true;
         }

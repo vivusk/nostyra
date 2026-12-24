@@ -16,7 +16,7 @@ impl Ppu {
     pub fn read_status(&mut self, at: i32) -> u8 {
         // Far enough to have the flags of the last frame cleared.
         self.advance(at.min(self.pre_render + 2));
-        if at == VBLANK_AT {
+        if at == self.vblank_at {
             // Reading the flag in the very moment it goes up keeps it down.
             self.suppress_vblank = true;
         }
@@ -50,7 +50,7 @@ impl Ppu {
     /// The first dot after `at` at which the status may read differently.
     pub fn status_changes_after(&mut self, at: i32) -> i32 {
         let mut next = match at {
-            ..=VBLANK_AT => return VBLANK_AT,
+            at if at <= self.vblank_at => return self.vblank_at,
             _ if at < self.pre_render + 2 => return self.pre_render + 2,
             _ => self.frame_dots,
         };

@@ -105,6 +105,7 @@ impl Console {
             bus.nmi_at = bus.nmi_at.clamp(bus.clock - FRAME_CYCLES, bus.clock);
         }
         bus.vblank_seen = false;
+        bus.sound_ram_loaded = true;
         bus.board.repair();
         bus.timer = bus.board.timer();
         bus.ppu.rises.watched = bus.timer;

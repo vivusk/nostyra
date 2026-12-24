@@ -2,7 +2,7 @@
 
 use nostyra_core_kit::state_fields;
 
-use super::{Board, Timer};
+use super::{ram_sizes, Board, Timer};
 use crate::banks::Banks;
 use crate::cartridge::Cartridge;
 
@@ -16,6 +16,8 @@ pub struct Namco163 {
     /// Bit 15: on.
     counter: u16,
     irq: bool,
+    /// Whether there is RAM next to that in the sound chip.
+    has_ram: bool,
     kind: Kind,
 }
 
@@ -37,6 +39,7 @@ impl Namco163 {
             protection: 0,
             counter: 0,
             irq: false,
+            has_ram: ram_sizes(cart).0.max(ram_sizes(cart).1) >= 0x2000,
             kind: match (cart.mapper, cart.submapper) {
                 (19, _) => Kind::Namco163,
                 (_, 1) => Kind::Namco175,
@@ -116,6 +119,10 @@ impl Board for Namco163 {
             } else {
                 banks.chr_page(bank.into())
             };
+        }
+        if !self.has_ram {
+            banks.no_ram();
+            return;
         }
         banks.ram(0);
         if self.protection & 0xF0 != 0x40 {
