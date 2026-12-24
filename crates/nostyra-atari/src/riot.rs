@@ -2,6 +2,8 @@
 
 /// Processor cycles per timer step for each of the four registers.
 const INTERVALS: [i32; 4] = [1, 8, 64, 1024];
+/// Further back than this the end does not move.
+const LONG_OVER: i32 = -0x1_0000;
 
 #[derive(Clone, Copy)]
 pub struct Timer {
@@ -66,14 +68,46 @@ impl Timer {
         if !INTERVALS.contains(&self.interval) {
             self.interval = 1024;
         }
-        self.ends = self.ends.clamp(-0x1_0000, 0x8_0000);
+        self.ends = self.ends.clamp(LONG_OVER, 0x8_0000);
     }
 
     pub fn rebase(&mut self, clocks: i32) {
         self.ends -= clocks;
-        // Long over: only the lowest eight bits still matter.
-        if self.ends < -0x1_0000 {
-            self.ends += 0x8000;
+        // Long over: what still matters is the value, and where in an interval it is when the
+        // program reads it. Both are the same again after 1024 clocks.
+        if self.ends < LONG_OVER {
+            self.ends = LONG_OVER + (self.ends - LONG_OVER).rem_euclid(0x400);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A program that leaves the timer alone for hours, in frames of the PAL 7800.
+    #[test]
+    fn time_after_the_end_never_runs_out() {
+        const FRAME: i32 = 35_525;
+        for (register, interval) in INTERVALS.into_iter().enumerate() {
+            let mut timer = Timer::default();
+            timer.write(register as u16, 5, 0);
+            let mut ends = i64::from(timer.ends);
+            for frame in 0..1_000_000 {
+                timer.rebase(FRAME);
+                ends -= i64::from(FRAME);
+                if frame % 1000 == 0 {
+                    let mut again = timer;
+                    again.repair();
+                    assert_eq!(again.ends, timer.ends);
+                    let value = (ends - 1001) as u8;
+                    assert_eq!(timer.read(1000), value, "interval {interval}");
+                    // Reading it begins to count slowly again, in step with before.
+                    let step = i64::from(interval) - (1000 - ends) % i64::from(interval);
+                    ends = 1000 + step + i64::from(value) * i64::from(interval);
+                    assert_eq!(i64::from(timer.ends), ends);
+                }
+            }
         }
     }
 }

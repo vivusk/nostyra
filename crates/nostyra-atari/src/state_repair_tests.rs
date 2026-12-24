@@ -7,7 +7,7 @@ use nostyra_core_kit::SavedState;
 use crate::cart2600::Scheme;
 use crate::fuzz_tests::state;
 use crate::libretro_core::Console;
-use crate::test_programs::{atari_2600, console_2600, play};
+use crate::test_programs::{atari_2600, console_2600, load, play, rom_7800};
 
 /// Loads the console's state into a new one, which has to hold the same then.
 fn comes_back(console: &mut Console, new: &dyn Fn() -> Console) -> bool {
@@ -61,5 +61,19 @@ fn damaged_fetchers_stay_within_the_graphics() {
         bad[at] = 0xFF;
         console.load_state(&bad);
         play(&mut console, 2);
+    }
+}
+
+#[test]
+fn a_timer_that_is_long_over_comes_back() {
+    // lda #5, sta TIM8T, 0xF005: jmp 0xF005
+    let rom = rom_7800(&[0xA9, 5, 0x8D, 0x95, 2, 0x4C, 5, 0xF0], &[0x40]);
+    for name in ["x.a78", "x (Europe).a78"] {
+        let new = || load(&rom, name).unwrap();
+        let mut console = new();
+        for frame in 0..100 {
+            play(&mut console, 1);
+            assert!(comes_back(&mut console, &new), "{name}, frame {frame}");
+        }
     }
 }
