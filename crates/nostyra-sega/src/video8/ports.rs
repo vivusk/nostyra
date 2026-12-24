@@ -96,11 +96,12 @@ impl Video8 {
         self.update_backdrop();
     }
 
-    pub fn write_control(&mut self, value: u8, since: i32) {
+    /// True if this may move the next interrupt or the end of the picture.
+    pub fn write_control(&mut self, value: u8, since: i32) -> bool {
         if !self.half_command {
             self.half_command = true;
             self.address = self.address & 0x3F00 | u16::from(value);
-            return;
+            return false;
         }
         self.half_command = false;
         self.command = value >> 6;
@@ -108,15 +109,16 @@ impl Video8 {
         self.address = u16::from(value & 0x3F) << 8 | u16::from(low);
         match self.command {
             0 => self.fetch(),
-            2 => self.write_register(value & 0xF, low, since),
+            2 => return self.write_register(value & 0xF, low, since),
+            3 if self.system == System::Sg1000 => {
+                return self.write_register(value & 7, low, since);
+            }
             _ => {}
         }
-        if self.system == System::Sg1000 && self.command == 3 {
-            self.write_register(value & 7, low, since);
-        }
+        false
     }
 
-    fn write_register(&mut self, number: u8, value: u8, since: i32) {
+    fn write_register(&mut self, number: u8, value: u8, since: i32) -> bool {
         let number = if self.system == System::Sg1000 {
             number & 7
         } else {
@@ -129,7 +131,8 @@ impl Video8 {
         };
         self.draw_before(since, too_late);
         let register = &mut self.registers[usize::from(number)];
-        if std::mem::replace(register, value) != value {
+        let changed = std::mem::replace(register, value) != value;
+        if changed {
             match number {
                 0 | 1 | 5 => {
                     self.rows.stale = true;
@@ -139,5 +142,6 @@ impl Video8 {
                 _ => {}
             }
         }
+        changed && matches!(number, 0 | 1 | 10)
     }
 }

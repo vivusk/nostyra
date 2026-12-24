@@ -95,31 +95,37 @@ impl Console8 {
     ) {
         self.running = true;
         self.bus.listening = audio;
+        self.bus.drawing = video;
         self.bus.set_pads(pads, master_tap);
-        let mut end = 0;
+        let longest = LINE * 2 * i32::from(self.bus.video.lines_per_frame());
         let mut raised = self.bus.video.irq();
-        for _ in 0..2 * self.bus.video.lines_per_frame() {
+        loop {
             self.bus.video.start_line(video);
-            self.bus.line_start = end;
-            // The Pause button may be pressed at any time; here Genesis Plus GX notices it.
-            let last = self.bus.video.line + 1 == self.bus.video.lines_per_frame();
-            let pause = last && self.bus.take_pause();
+            let start = self.bus.line_start;
+            let pause = self.bus.take_pause();
             if pause || self.bus.video.irq() && !raised {
-                self.bus.irq_on_its_way = !raised;
-                self.cpu.run(&mut self.bus, end + IRQ_DELAY);
-                self.bus.irq_on_its_way = false;
+                self.bus.hold_irq(!raised);
+                self.cpu.run(&mut self.bus, start + IRQ_DELAY);
+                self.bus.hold_irq(false);
                 if pause {
                     self.cpu.nmi(&mut self.bus);
                 }
             }
-            end += LINE;
-            self.cpu.run(&mut self.bus, end);
+            self.bus.plan();
+            while self.cpu.clock < self.bus.next_event {
+                let end = self.bus.next_event;
+                self.cpu.run(&mut self.bus, end);
+                self.bus.plan();
+            }
+            self.bus.catch_up_video(i32::MAX);
             raised = self.bus.video.irq();
-            self.bus.video.end_line();
-            if usize::from(self.bus.video.line) == self.bus.video.height() {
+            self.bus.end_line();
+            let done = usize::from(self.bus.video.line) == self.bus.video.height();
+            if done || self.bus.line_start >= longest {
                 break;
             }
         }
+        let end = self.bus.line_start;
         self.bus.catch_up_sound(end);
         self.cpu.rebase(end);
         self.bus.rebase_sound(end);

@@ -168,6 +168,30 @@ impl Video8 {
             || self.line_done && self.registers[0] & 0x10 != 0
     }
 
+    /// Lines from the start of the current one, which has begun, to the next moment that
+    /// matters to the processor even if it does not look: an interrupt or the end of the
+    /// picture.
+    pub fn lines_until_event(&self) -> u16 {
+        let (line, height, all) = (self.line, self.height() as u16, self.lines_per_frame());
+        if line == height && self.registers[1] & 0x20 != 0 {
+            return 1;
+        }
+        let end = if line < height {
+            height - line
+        } else {
+            all - line + height
+        };
+        if self.registers[0] & 0x10 == 0 || self.line_done {
+            return end;
+        }
+        let counter = if line < height {
+            u16::from(self.line_counter) + 1
+        } else {
+            all - line + u16::from(self.registers[10])
+        };
+        end.min(counter)
+    }
+
     /// Starts the current line; `draw` says whether anybody will look at it.
     pub fn start_line(&mut self, draw: bool) {
         let (line, height) = (usize::from(self.line), self.height());

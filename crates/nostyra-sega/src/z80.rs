@@ -29,6 +29,19 @@ pub trait Z80Bus {
     /// Whether a device asks for an interrupt.
     fn irq(&self) -> bool;
 
+    /// Whether there is anything to look after before the next instruction: an interrupt or
+    /// the wish to end the run.
+    #[inline]
+    fn attention(&self) -> bool {
+        self.irq()
+    }
+
+    /// Whether the run has to end earlier than planned.
+    #[inline]
+    fn stop(&self) -> bool {
+        false
+    }
+
     /// Cycles the processor had to wait for the bus since the last call.
     #[inline]
     fn take_wait(&mut self) -> i32 {
@@ -130,19 +143,25 @@ impl Z80 {
         self.until = until;
         self.idle.forget();
         while self.clock < self.until {
-            if bus.irq() && self.iff1 && self.clock != self.ei_clock {
-                self.interrupt(bus);
-            } else if self.halted {
-                let passes = (self.until - self.clock + 3) / 4;
-                self.clock += passes * 4;
-                self.refresh = self.refresh.wrapping_add(passes as u8);
-            } else {
-                self.step(bus);
+            if self.halted | bus.attention() {
+                if bus.stop() {
+                    return;
+                }
+                if bus.irq() && self.iff1 && self.clock != self.ei_clock {
+                    self.interrupt(bus);
+                    continue;
+                }
+                if self.halted {
+                    let passes = (self.until - self.clock + 3) / 4;
+                    self.clock += passes * 4;
+                    self.refresh = self.refresh.wrapping_add(passes as u8);
+                    continue;
+                }
             }
+            self.step(bus);
         }
     }
 
-    /// Ends the current run after this instruction.
     #[inline]
     pub fn step<BUS: Z80Bus>(&mut self, bus: &mut BUS) {
         let opcode = self.fetch_opcode(bus);

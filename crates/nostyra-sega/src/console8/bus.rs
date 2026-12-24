@@ -12,6 +12,10 @@ use crate::video8::Video8;
 use crate::ym2413::Ym2413;
 use crate::z80::Z80Bus;
 
+/// Cycles from the start of an instruction to its access to a port. A new line begins
+/// between instructions.
+const ACCESS: i32 = 11;
+
 /// Bits of a controller, 0 while pressed: up, down, left, right, 1 and 2.
 const PLACES: [(u16, u8); 6] = [
     (PAD_UP, 0x01),
@@ -32,8 +36,17 @@ pub(super) struct Bus8 {
     pub(super) steps: StepBuffer,
     /// Whether the frontend wants sound.
     pub(super) listening: bool,
-    /// Clock at which the current line started.
+    /// Whether the frontend wants a picture.
+    pub(super) drawing: bool,
+    /// Clock at which the line that the video chip is at started. The chip lags behind until
+    /// the program touches it.
     pub(super) line_start: i32,
+    /// Clock of the end of the line that the processor can run to on its own.
+    pub(super) next_event: i32,
+    /// The next event may have moved.
+    stop: bool,
+    /// The interrupt line as the processor sees it.
+    irq: bool,
     /// Pressed buttons; with a Master Tap the first four are on it and the fifth
     /// controller is in the second port.
     pads: [u8; 5],
@@ -51,7 +64,7 @@ pub(super) struct Bus8 {
     changed: bool,
     limit: i32,
     /// The video chip has raised an interrupt that the processor does not see yet.
-    pub(super) irq_on_its_way: bool,
+    irq_on_its_way: bool,
 }
 
 impl Bus8 {
@@ -64,7 +77,11 @@ impl Bus8 {
             psg,
             steps,
             listening: true,
+            drawing: true,
             line_start: 0,
+            next_event: 0,
+            stop: false,
+            irq: false,
             pads: [0; 5],
             master_tap: false,
             tap_position: 0,
@@ -124,9 +141,58 @@ impl Bus8 {
         self.start = start;
     }
 
-    /// The Pause button interrupts the program once per press.
+    /// The Pause button interrupts the program once per press. It may be pressed at any
+    /// time; Genesis Plus GX notices it in the last line.
     pub(super) fn take_pause(&mut self) -> bool {
-        std::mem::take(&mut self.pause)
+        let last = self.video.line + 1 == self.video.lines_per_frame();
+        last && std::mem::take(&mut self.pause)
+    }
+
+    pub(super) fn hold_irq(&mut self, hold: bool) {
+        self.irq_on_its_way = hold;
+        self.stop = false;
+        self.refresh_irq();
+    }
+
+    fn refresh_irq(&mut self) {
+        self.irq = self.video.irq() && !self.irq_on_its_way;
+    }
+
+    /// Works out how far the processor can run before a line ends or starts that matters to
+    /// it even if it does not look at the video chip.
+    pub(super) fn plan(&mut self) {
+        let mut lines = self.video.lines_until_event();
+        if self.pause {
+            let last = self.video.lines_per_frame() - 1;
+            if self.video.line < last {
+                lines = lines.min(last - self.video.line);
+            }
+        }
+        self.next_event = self.line_start + i32::from(lines) * LINE;
+        self.stop = false;
+        self.refresh_irq();
+    }
+
+    /// Brings the video chip to the line in which an instruction that uses a port now began,
+    /// but not past the next event.
+    #[inline]
+    pub(super) fn catch_up_video(&mut self, now: i32) {
+        let start = now.saturating_sub(ACCESS).min(self.next_event - 1);
+        while start - self.line_start >= LINE {
+            self.end_line();
+            self.video.start_line(self.drawing);
+        }
+    }
+
+    pub(super) fn end_line(&mut self) {
+        self.video.end_line();
+        self.line_start += LINE;
+    }
+
+    /// After the program has changed something interrupts depend on.
+    fn events_changed(&mut self) {
+        self.refresh_irq();
+        self.stop = !self.irq_on_its_way;
     }
 
     pub(super) fn catch_up_sound(&mut self, now: i32) {
@@ -208,6 +274,7 @@ impl Bus8 {
     }
 
     fn write_io_control(&mut self, value: u8, now: i32) {
+        self.catch_up_video(now);
         let level = |control: u8, pin: u8| control & 0x11 << pin != 0;
         let old = self.io_control;
         if [1, 3]
@@ -245,7 +312,7 @@ impl Z80Bus for Bus8 {
         self.changed |= self.memory.write(address, value);
     }
 
-    fn input(&mut self, port: u16, _now: i32) -> u8 {
+    fn input(&mut self, port: u16, now: i32) -> u8 {
         let port = port as u8;
         match port {
             0..=6 if self.system == System::GameGear => match port {
@@ -255,6 +322,7 @@ impl Z80Bus for Bus8 {
                 _ => 0xFF,
             },
             0x40..=0x7F if self.system != System::Sg1000 => {
+                self.catch_up_video(now);
                 self.limit = self.limit.min(self.line_start + LINE);
                 if port & 1 == 0 {
                     self.video.line_number(self.video.line)
@@ -263,17 +331,19 @@ impl Z80Bus for Bus8 {
                 }
             }
             0x80..=0xBF => {
+                self.catch_up_video(now);
                 if port & 1 == 0 {
                     self.changed = true;
-                    self.video.read_data()
-                } else {
-                    if self.video.status_is_quiet() {
-                        self.limit = self.limit.min(self.line_start + LINE);
-                    } else {
-                        self.changed = true;
-                    }
-                    self.video.read_status()
+                    return self.video.read_data();
                 }
+                if self.video.status_is_quiet() {
+                    self.limit = self.limit.min(self.line_start + LINE);
+                    return self.video.read_status();
+                }
+                self.changed = true;
+                let status = self.video.read_status();
+                self.events_changed();
+                status
             }
             0xC0.. => match &self.fm {
                 Some(fm) if port == 0xF2 => fm.select(),
@@ -303,10 +373,11 @@ impl Z80Bus for Bus8 {
                 self.psg.write(value, now, out);
             }
             0x80..=0xBF => {
+                self.catch_up_video(now);
                 if port & 1 == 0 {
                     self.video.write_data(value, now - self.line_start);
-                } else {
-                    self.video.write_control(value, now - self.line_start);
+                } else if self.video.write_control(value, now - self.line_start) {
+                    self.events_changed();
                 }
             }
             0xF0..=0xF2 => self.write_fm(port, value, now),
@@ -316,7 +387,17 @@ impl Z80Bus for Bus8 {
 
     #[inline]
     fn irq(&self) -> bool {
-        self.video.irq() && !self.irq_on_its_way
+        self.irq
+    }
+
+    #[inline]
+    fn attention(&self) -> bool {
+        self.irq | self.stop
+    }
+
+    #[inline]
+    fn stop(&self) -> bool {
+        self.stop
     }
 
     fn start_watch(&mut self) {
