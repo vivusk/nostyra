@@ -3,7 +3,7 @@
 
 use crate::bus7800::Bus;
 use crate::console7800::Console7800;
-use crate::fuzz_tests::{rom, Random};
+use crate::fuzz_tests::Random;
 use crate::libretro_core::Console;
 
 /// The type in the header, the size, and whether it is for PAL.
@@ -27,7 +27,7 @@ pub const CARTS: &[(u16, usize, bool)] = &[
 
 /// Like the one for the 2600, but it waits for the picture's beginning and end, too. The
 /// interrupt changes a colour a line later.
-const PROGRAM: &[u8] = &[
+pub const PROGRAM: &[u8] = &[
     0xA2, 0xFF, 0x9A, // 0xFD00: ldx #0xFF, txs
     0xA0, 0x00, // 0xFD03: ldy #0
     0xA2, 0x3C, // ldx #60
@@ -65,15 +65,15 @@ const PROGRAM: &[u8] = &[
     0x68, // pla
     0x40, // rti
 ];
-const NMI: u8 = 0x40;
+pub const NMI: u8 = 0x40;
 
-pub fn cartridge(index: usize) -> Console {
-    let (kind, size, is_pal) = CARTS[index];
+pub fn cartridge(index: usize, rom: &[u8]) -> Console {
+    let (kind, _, is_pal) = CARTS[index];
     let mut file = vec![0; 128];
     file[1..10].copy_from_slice(b"ATARI7800");
     file[53..55].copy_from_slice(&kind.to_be_bytes());
     file[57] = is_pal.into();
-    file.extend(rom(size, PROGRAM, NMI));
+    file.extend(rom);
     Console::Atari7800(Box::new(Console7800::new(&file, None).unwrap()))
 }
 

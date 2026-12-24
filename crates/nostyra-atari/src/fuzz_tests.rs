@@ -99,12 +99,29 @@ pub fn rom(size: usize, program: &[u8], nmi: u8) -> Vec<u8> {
 /// How many there are for both consoles.
 pub const ALL_CARTS: usize = CARTS.len() + atari7800::CARTS.len();
 
+pub fn rom_size(index: usize) -> usize {
+    match CARTS.get(index) {
+        Some(&(_, size)) => size,
+        None => atari7800::CARTS[index - CARTS.len()].1,
+    }
+}
+
 /// First those for the 2600, then those for the 7800.
 pub fn cartridge(index: usize) -> Console {
-    let Some(&(scheme, size)) = CARTS.get(index) else {
-        return atari7800::cartridge(index - CARTS.len());
+    let size = rom_size(index);
+    let rom = if index < CARTS.len() {
+        rom(size, PROGRAM, 0)
+    } else {
+        rom(size, atari7800::PROGRAM, atari7800::NMI)
     };
-    let mut console = Console2600::with_scheme(&rom(size, PROGRAM, 0), scheme);
+    cartridge_with(index, &rom)
+}
+
+pub fn cartridge_with(index: usize, rom: &[u8]) -> Console {
+    let Some(&(scheme, _)) = CARTS.get(index) else {
+        return atari7800::cartridge(index - CARTS.len(), rom);
+    };
+    let mut console = Console2600::with_scheme(rom, scheme);
     console.bus.tia.screen.set_palette(palette::ntsc());
     // The processor may be a little into the first line when a state is made.
     console.bus.tia.screen.top = 1;
@@ -189,31 +206,29 @@ fn pixels(console: &Console) -> &[u32] {
     }
 }
 
-fn run_every_loop(console: &mut Console) {
+pub fn run_every_loop(console: &mut Console) {
     match console {
         Console::Atari2600(console, _) => console.bus.idle.off = true,
         Console::Atari7800(console) => console.bus.idle.off = true,
     }
 }
 
-/// Programs for each cartridge.
-fn seeds() -> u32 {
+/// Runs a test with every kind of cartridge, `seeds` times each, or as often as
+/// `ATARI_FUZZ_SEEDS` says.
+pub fn each_cart(seeds: u32, test: impl Fn(usize, &str, &mut Random) + Sync) {
     let wanted = std::env::var("ATARI_FUZZ_SEEDS").ok();
-    wanted.and_then(|seeds| seeds.parse().ok()).unwrap_or(1)
-}
-
-fn each_cart(test: impl Fn(&str, &dyn Fn() -> Console, &mut Random) + Sync) {
+    let seeds = wanted.and_then(|seeds| seeds.parse().ok()).unwrap_or(seeds);
     let test = &test;
     std::thread::scope(|scope| {
         for index in 0..ALL_CARTS {
             scope.spawn(move || {
-                let name = match CARTS.get(index) {
+                let kind = match CARTS.get(index) {
                     Some(cart) => format!("{cart:?}"),
                     None => format!("7800, {:X?}", atari7800::CARTS[index - CARTS.len()]),
                 };
-                for seed in 0..seeds() {
+                for seed in 0..seeds {
                     let mut random = Random(index as u32 + (seed << 8));
-                    test(&name, &|| cartridge(index), &mut random);
+                    test(index, &format!("{kind}, seed {seed}"), &mut random);
                 }
             });
         }
@@ -222,7 +237,8 @@ fn each_cart(test: impl Fn(&str, &dyn Fn() -> Console, &mut Random) + Sync) {
 
 #[test]
 fn skipped_frames_and_silence_change_nothing() {
-    each_cart(|name, new, random| {
+    each_cart(1, |index, name, random| {
+        let new = || cartridge(index);
         let (mut full, mut lazy) = (new(), new());
         for i in 0..100 {
             new_list(&mut [&mut full, &mut lazy], random);
@@ -238,7 +254,8 @@ fn skipped_frames_and_silence_change_nothing() {
 
 #[test]
 fn skipped_loops_change_nothing() {
-    each_cart(|name, new, random| {
+    each_cart(1, |index, name, random| {
+        let new = || cartridge(index);
         let (mut fast, mut slow) = (new(), new());
         run_every_loop(&mut slow);
         for i in 0..100 {
@@ -254,7 +271,8 @@ fn skipped_loops_change_nothing() {
 /// As with run-ahead: a frame in silence, and then back to the state from before it.
 #[test]
 fn a_loaded_state_goes_on_the_same() {
-    each_cart(|name, new, random| {
+    each_cart(1, |index, name, random| {
+        let new = || cartridge(index);
         let (mut first, mut second, mut other) = (new(), new(), new());
         for i in 0..100 {
             new_list(&mut [&mut first, &mut second, &mut other], random);
@@ -285,7 +303,8 @@ fn a_loaded_state_goes_on_the_same() {
 
 #[test]
 fn damaged_states_do_no_harm() {
-    each_cart(|_, new, random| {
+    each_cart(1, |index, _, random| {
+        let new = || cartridge(index);
         let mut console = new();
         frame(&mut console, true, false);
         let good = state(&mut console);

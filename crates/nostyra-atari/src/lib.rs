@@ -22,6 +22,8 @@ mod libretro_core;
 mod maria;
 mod palette;
 mod pokey;
+#[cfg(test)]
+mod random_program_tests;
 mod riot;
 mod save_state;
 #[cfg(test)]
