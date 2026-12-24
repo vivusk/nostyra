@@ -1,7 +1,7 @@
 //! RTC-4513: the clock chip next to the SPC7110 in Tengai Makyou Zero.
 
 use crate::chips::calendar::{host_time, DateTime};
-use crate::state_codec::state_fields;
+use nostyra_core_kit::state_fields;
 
 const REGISTERS: usize = 16;
 /// Control register bits.

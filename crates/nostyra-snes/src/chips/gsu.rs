@@ -6,7 +6,7 @@
 use crate::chips::gsu_blocks::Blocks;
 use crate::chips::gsu_plot::PixelCache;
 use crate::memory_map::{MemoryMap, MEMORY_SIZE, PAGE, ROM_AT, SRAM_AT};
-use crate::state_codec::{state_fields, StateCodec, StateItem};
+use nostyra_core_kit::{state_fields, StateCodec, StateItem};
 
 pub(super) type Memory = [u8; MEMORY_SIZE];
 

@@ -1,4 +1,4 @@
-//! Save states: every chip's fields, plus validation of untrusted state files.
+//! Save states: every chip's fields. The file around them is `nostyra_core_kit`'s.
 
 use crate::apu::{Apu, Timer};
 use crate::apu_boot::BootLoader;
@@ -12,14 +12,11 @@ use crate::dsp_voice::{Phase, Voice};
 use crate::ppu::{Background, Mode7, Ppu, WindowRule};
 use crate::ppu_color::RgbPalette;
 use crate::spc700::Spc700;
-use crate::state_codec::{state_fields, StateCodec, StateItem};
+use nostyra_core_kit::{state_fields, SavedState, StateCodec, StateItem};
 
-const MAGIC: [u8; 8] = *b"NOSTSNES";
 /// Goes up by one when a release changes what is saved. Never change or reorder the fields
 /// of a released version: add new ones as `since` the next version. `state_tests` checks it.
 pub const VERSION: u32 = 2;
-/// The tag, the version, and how much battery RAM there is.
-const HEADER: usize = 16;
 
 state_fields!(CpuRegisters: a, x, y, s, d, pc, pb, db, carry, zero, irq_off, decimal, x8, m8,
     overflow, negative, emulation);
@@ -201,8 +198,19 @@ impl StateItem for Apu {
     }
 }
 
-impl Console {
-    pub(crate) fn sync_state(&mut self, codec: &mut StateCodec<'_>, battery_ram: usize) {
+impl SavedState for Console {
+    const VERSION: u32 = VERSION;
+    const MAX_BATTERY_RAM: usize = MAX_SRAM;
+
+    fn tag(&self) -> [u8; 8] {
+        *b"NOSTSNES"
+    }
+
+    fn battery_ram_size(&self) -> usize {
+        self.map.sram_size
+    }
+
+    fn sync_state(&mut self, codec: &mut StateCodec<'_>, battery_ram: usize) {
         codec.bytes(self.map.wram_mut());
         codec.battery_ram(self.map.sram_mut(), battery_ram);
         macro_rules! fields {
@@ -225,47 +233,5 @@ impl Console {
         self.bus.apu_clock = self.bus.apu_clock.clamp(self.clock - 0x1_0000, self.clock);
         self.bus.line %= self.bus.lines_per_frame;
         self.idle.dirty = true;
-    }
-
-    fn size_of_version(&mut self, version: u32, battery_ram: usize) -> usize {
-        let mut codec = StateCodec::measure(HEADER, version);
-        self.sync_state(&mut codec, battery_ram);
-        codec.position()
-    }
-
-    pub fn state_size(&mut self) -> usize {
-        self.size_of_version(VERSION, self.map.sram_size)
-    }
-
-    /// Writes a state; false if the buffer is too small.
-    pub fn save_state(&mut self, buffer: &mut [u8]) -> bool {
-        if buffer.len() < self.state_size() {
-            return false;
-        }
-        let battery_ram = self.map.sram_size;
-        buffer[..8].copy_from_slice(&MAGIC);
-        buffer[8..12].copy_from_slice(&VERSION.to_le_bytes());
-        buffer[12..HEADER].copy_from_slice(&(battery_ram as u32).to_le_bytes());
-        self.sync_state(&mut StateCodec::save(buffer, HEADER, VERSION), battery_ram);
-        true
-    }
-
-    /// Restores a state of this or an earlier version; false (and no change) if it is not
-    /// one of ours.
-    pub fn load_state(&mut self, buffer: &[u8]) -> bool {
-        let Some((header, _)) = buffer.split_first_chunk::<HEADER>() else {
-            return false;
-        };
-        let word = |at: usize| u32::from_le_bytes(std::array::from_fn(|i| header[at + i]));
-        let (version, battery_ram) = (word(8), word(12) as usize);
-        if header[..8] != MAGIC
-            || !(1..=VERSION).contains(&version)
-            || battery_ram > MAX_SRAM
-            || buffer.len() < self.size_of_version(version, battery_ram)
-        {
-            return false;
-        }
-        self.sync_state(&mut StateCodec::load(buffer, HEADER, version), battery_ram);
-        true
     }
 }

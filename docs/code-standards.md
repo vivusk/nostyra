@@ -11,7 +11,7 @@ Last updated: 2026-12-24
 - Edition 2021+, stable toolchain pinned in `rust-toolchain.toml`.
 - `cargo fmt` + `cargo clippy -- -D warnings` must pass in CI.
 - Errors: `thiserror` in library crates, `anyhow` in binaries. No `unwrap()`/`expect()` outside tests and truly unreachable cases (comment why).
-- `unsafe` only inside `libretro-host` FFI boundary, the `hw-render-gl` OpenGL backend (glow calls, SDL GL symbol lookup for cores) and the `achievements` rcheevos FFI (its private `ffi` module only: declarations, `#[repr(C)]` mirrors checked by C size/offset probe tests, rc_client trampolines, safe wrappers) and `nostyra-snes`' `libretro_api` module (the core side of the libretro C interface; the emulator itself is safe Rust), plus direct `sdl3::sys` / OS calls the safe wrappers lack (keep each in one small fn with an item-level `#[allow(unsafe_code)]`); every `unsafe` block has a `// SAFETY:` comment. Every other crate / app root carries `#![deny(unsafe_code)]`, so the build enforces the rule.
+- `unsafe` only inside `libretro-host` FFI boundary, the `hw-render-gl` OpenGL backend (glow calls, SDL GL symbol lookup for cores) and the `achievements` rcheevos FFI (its private `ffi` module only: declarations, `#[repr(C)]` mirrors checked by C size/offset probe tests, rc_client trampolines, safe wrappers) and `nostyra-core-kit`'s `frontend` and `export_macro` modules (the core side of the libretro C interface; our emulators themselves are safe Rust), plus direct `sdl3::sys` / OS calls the safe wrappers lack (keep each in one small fn with an item-level `#[allow(unsafe_code)]`); every `unsafe` block has a `// SAFETY:` comment. Every other crate / app root carries `#![deny(unsafe_code)]`, so the build enforces the rule.
 - Never let a Rust panic unwind across `extern "C"` callbacks — wrap callback bodies in `std::panic::catch_unwind`.
 - Logging: `tracing`; no `println!` in library crates.
 - Settings that both apps read go through `config-layers` and paths keyed by ROM go through `ipc_protocol` (`rom_key`, `game_folder_key`, `saves_dir_for_game`, `game_config_path_for_game`, `state_file` / `StateSlotId`, `SRAM_FILE_NAME`): one owner per rule.
@@ -53,7 +53,8 @@ Cores we write ourselves, starting with `crates/nostyra-snes`.
 Systems not in the table stay on their current libretro cores.
 
 **Shared code**
-- Move code into a shared crate when a second core needs it, not before. Expected: the libretro boundary, the save-state codec, the benchmark and comparison tools, a 6502 crate (NES, Atari) and a Z80 crate (Sega).
+- `crates/nostyra-core-kit` has what every core needs: the libretro boundary (`Machine`, `export_libretro_core!`), save states (`SavedState`, `StateCodec`, `state_fields!`), the local time and the benchmark. It knows nothing about any one system.
+- Move more code into a shared crate when a second core needs it, not before. Expected: a 6502 crate (NES, Atari). The Z80 is needed by the Sega core only and stays in it.
 - The Game Boy CPU resembles the Z80 but differs too much to share it.
 
 **What every own core must meet**
@@ -64,6 +65,13 @@ Systems not in the table stay on their current libretro cores.
 - Save states of the replaced core are not converted.
 - Save states are identical on every platform: fixed-size little-endian fields, no pointers or `usize`. The header names the system and the format version, and newer versions of the core still load older states.
 - Naming: crate `nostyra-<family>`, library `nostyra_<family>_libretro`.
+
+**Starting a core** (`crates/nostyra-snes` is the example)
+1. Add the crate as `cdylib` and `rlib` with `#![deny(unsafe_code)]`, and give it `codegen-units = 1` in the root `Cargo.toml` like `nostyra-snes`.
+2. Implement `SavedState` and `Machine` for the machine and call `export_libretro_core!` once.
+3. Add `examples/bench.rs` with one call to `nostyra_core_kit::bench::run`.
+4. Keep the fingerprint of every released state version in a test (`StateCodec::describe`, behind the `describe` feature that only `[dev-dependencies]` turn on; see `state_tests.rs`).
+5. Compare with the replaced core: `cargo run --release -p libretro-host --example compare_cores -- <our core> <other core> <rom>`.
 
 ## TypeScript / React (M1+)
 - Strict TS, function components, hooks.

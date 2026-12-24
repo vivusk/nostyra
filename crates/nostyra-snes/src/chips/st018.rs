@@ -5,7 +5,7 @@
 //! with; only the processor itself is covered by tests.
 
 use super::arm::{Arm, ArmBus};
-use crate::state_codec::{StateCodec, StateItem};
+use nostyra_core_kit::{StateCodec, StateItem};
 
 const PROGRAM: usize = 0x2_0000;
 const RAM: usize = 0x4000;

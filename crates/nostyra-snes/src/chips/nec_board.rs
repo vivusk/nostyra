@@ -4,7 +4,7 @@
 use super::upd77::{Model, Upd77};
 use crate::cartridge::{Cartridge, ChipKind};
 use crate::memory_map::{DspPort, MemoryMap, CHIP_RAM_AT, PAGE, SRAM_AT};
-use crate::state_codec::{StateCodec, StateItem};
+use nostyra_core_kit::{StateCodec, StateItem};
 
 /// Chip clocks per 1024 master clocks: 7.6 MHz and 15 MHz.
 const DSP_SPEED: i32 = 362;

@@ -3,7 +3,7 @@
 
 use super::cx4_tables;
 use crate::memory_map::MemoryMap;
-use crate::state_codec::{state_fields, StateCodec, StateItem};
+use nostyra_core_kit::{state_fields, StateCodec, StateItem};
 
 const MASK: u32 = 0xFF_FFFF;
 const SIGN: u32 = 0x80_0000;

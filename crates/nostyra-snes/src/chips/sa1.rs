@@ -8,7 +8,7 @@ use crate::cartridge::Cartridge;
 use crate::chips::sa1_math::{Arithmetic, BitReader};
 use crate::memory_map::MemoryMap;
 use crate::processor::{Bus, Processor};
-use crate::state_codec::{state_fields, StateCodec, StateItem};
+use nostyra_core_kit::{state_fields, StateCodec, StateItem};
 
 /// Interrupt sources, as in CFR ($2301).
 const FROM_SNES: u8 = 0x80;

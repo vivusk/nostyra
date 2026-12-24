@@ -12,11 +12,14 @@ enum Direction<'a> {
     /// Only counts bytes.
     Measure,
     /// Fingerprint of the field names and sizes.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "describe"))]
     Describe(u64),
 }
 
 /// Moves values between the machine and a byte buffer.
+///
+/// Everything small is `#[inline]`: the cores are other crates, and rewind and online play
+/// save a state every frame.
 pub struct StateCodec<'a> {
     direction: Direction<'a>,
     at: usize,
@@ -24,18 +27,22 @@ pub struct StateCodec<'a> {
 }
 
 impl<'a> StateCodec<'a> {
+    #[inline]
     pub fn save(buffer: &'a mut [u8], at: usize, version: u32) -> Self {
         Self::new(Direction::Save(buffer), at, version)
     }
 
+    #[inline]
     pub fn load(buffer: &'a [u8], at: usize, version: u32) -> Self {
         Self::new(Direction::Load(buffer), at, version)
     }
 
+    #[inline]
     pub fn measure(at: usize, version: u32) -> Self {
         Self::new(Direction::Measure, at, version)
     }
 
+    #[inline]
     fn new(direction: Direction<'a>, at: usize, version: u32) -> Self {
         Self {
             direction,
@@ -44,16 +51,19 @@ impl<'a> StateCodec<'a> {
         }
     }
 
+    #[inline]
     pub fn is_loading(&self) -> bool {
         matches!(self.direction, Direction::Load(_))
     }
 
+    #[inline]
     pub fn position(&self) -> usize {
         self.at
     }
 
     /// Transfers raw bytes. The caller checks the total size first, so a short buffer
     /// only stops the copy.
+    #[inline]
     pub fn bytes(&mut self, value: &mut [u8]) {
         let range = self.at..self.at + value.len();
         self.at = range.end;
@@ -69,32 +79,38 @@ impl<'a> StateCodec<'a> {
                 }
             }
             Direction::Measure => {}
-            #[cfg(test)]
+            #[cfg(any(test, feature = "describe"))]
             Direction::Describe(hash) => mix(hash, &value.len().to_le_bytes()),
         }
     }
 
     /// Battery RAM, which was `saved` bytes long when the state was made.
+    #[inline]
     pub fn battery_ram(&mut self, memory: &mut [u8], saved: usize) {
         let kept = saved.min(memory.len());
         self.bytes(&mut memory[..kept]);
         self.at += saved - kept;
     }
 
+    #[inline]
     pub fn item<T: StateItem>(&mut self, value: &mut T) {
         value.sync(self);
     }
 
     /// An item with the name it has in the program.
-    pub fn field<T: StateItem>(&mut self, _name: &str, value: &mut T) {
-        #[cfg(test)]
+    #[inline]
+    pub fn field<T: StateItem>(&mut self, name: &str, value: &mut T) {
+        #[cfg(any(test, feature = "describe"))]
         if let Direction::Describe(hash) = &mut self.direction {
-            mix(hash, _name.as_bytes());
+            mix(hash, name.as_bytes());
         }
+        #[cfg(not(any(test, feature = "describe")))]
+        let _ = name;
         value.sync(self);
     }
 
     /// A field that states before version `first` do not have.
+    #[inline]
     pub fn later_field<T: StateItem + Default>(&mut self, first: u32, name: &str, value: &mut T) {
         if self.version >= first {
             self.field(name, value);
@@ -104,8 +120,10 @@ impl<'a> StateCodec<'a> {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "describe"))]
 impl StateCodec<'_> {
+    /// Collects a [`fingerprint`](Self::fingerprint) of what a version saves. Cores keep the
+    /// ones of released versions in a test, so that no state becomes unreadable by accident.
     pub fn describe(version: u32) -> Self {
         Self::new(Direction::Describe(0xCBF2_9CE4_8422_2325), 0, version)
     }
@@ -119,7 +137,7 @@ impl StateCodec<'_> {
 }
 
 /// FNV-1a.
-#[cfg(test)]
+#[cfg(any(test, feature = "describe"))]
 fn mix(hash: &mut u64, bytes: &[u8]) {
     for &byte in bytes {
         *hash = (*hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01B3);
@@ -134,6 +152,7 @@ pub trait StateItem {
 macro_rules! integer_items {
     ($($kind:ty),*) => {$(
         impl StateItem for $kind {
+            #[inline]
             fn sync(&mut self, codec: &mut StateCodec<'_>) {
                 let mut bytes = self.to_le_bytes();
                 codec.bytes(&mut bytes);
@@ -145,6 +164,7 @@ macro_rules! integer_items {
 integer_items!(u8, u16, u32, u64, i8, i16, i32, i64);
 
 impl StateItem for bool {
+    #[inline]
     fn sync(&mut self, codec: &mut StateCodec<'_>) {
         let mut byte = [u8::from(*self)];
         codec.bytes(&mut byte);
@@ -162,6 +182,7 @@ impl<T: StateItem, const N: usize> StateItem for [T; N] {
 
 /// Implements `StateItem` for a struct from its field list. Fields that came after version 1
 /// follow as `; since 2: some, others`.
+#[macro_export]
 macro_rules! state_fields {
     ($kind:ty: $($field:ident),* $(,)? $(; since $first:literal: $($later:ident),* $(,)?)*) => {
         impl $crate::state_codec::StateItem for $kind {
@@ -172,4 +193,3 @@ macro_rules! state_fields {
         }
     };
 }
-pub(crate) use state_fields;

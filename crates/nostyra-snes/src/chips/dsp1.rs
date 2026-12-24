@@ -6,7 +6,7 @@
 
 use crate::chips::dsp1_math::{mul, normalize, normalize_long, saturate, wide, Tables};
 use crate::chips::dsp1_projection::Projection;
-use crate::state_codec::{state_fields, StateCodec, StateItem};
+use nostyra_core_kit::{state_fields, StateCodec, StateItem};
 
 type Matrix = [[i16; 3]; 3];
 

@@ -1,6 +1,6 @@
 //! The DSP-3's decompressor: a Shannon-Fano coded stream of literals and copy commands.
 
-use crate::state_codec::state_fields;
+use nostyra_core_kit::state_fields;
 
 const MAX_SYMBOLS: usize = 512;
 /// Marks a copy command in the output; its low byte is the length.

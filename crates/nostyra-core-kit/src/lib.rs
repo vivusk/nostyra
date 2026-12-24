@@ -1,0 +1,23 @@
+//! What Nostyra's own emulator cores share.
+//!
+//! A core describes its machine with [`Machine`] and [`SavedState`] in plain safe Rust and
+//! calls [`export_libretro_core!`] once; the C boundary lives here, in `frontend`.
+//!
+//! Code comes here when a second core needs it and must stay free of any one system.
+#![deny(unsafe_code)]
+
+pub mod bench;
+mod export_macro;
+pub mod frontend;
+mod host_clock;
+#[cfg(test)]
+mod kit_tests;
+pub mod libretro_types;
+mod machine;
+mod saved_state;
+pub mod state_codec;
+
+pub use host_clock::local_time;
+pub use machine::{AvInfo, Content, Input, Machine, Memory, Outputs, Picture, MAX_PORTS};
+pub use saved_state::SavedState;
+pub use state_codec::{StateCodec, StateItem};

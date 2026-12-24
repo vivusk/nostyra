@@ -1,6 +1,8 @@
 //! The chips as a game sees them, through the console's bus.
 #![allow(clippy::unwrap_used)] // helpers outside #[test] functions
 
+use nostyra_core_kit::SavedState;
+
 use crate::cartridge::Cartridge;
 use crate::console::Console;
 

@@ -1,7 +1,7 @@
 //! DSP-1 perspective: a camera above a ground plane, for Mode 7.
 
 use crate::chips::dsp1_math::{mul, normalize, normalize_long, saturate, shift_down, Tables};
-use crate::state_codec::state_fields;
+use nostyra_core_kit::state_fields;
 
 /// Steepest camera tilt for each magnitude of the camera's height: beyond it the horizon
 /// distance would overflow.

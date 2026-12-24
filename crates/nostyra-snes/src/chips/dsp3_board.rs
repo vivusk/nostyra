@@ -5,7 +5,7 @@
 //! direction ring by ring, `ring` cells each.
 
 use super::dsp3_tables::data_rom;
-use crate::state_codec::state_fields;
+use nostyra_core_kit::state_fields;
 
 /// More than the 15 rings the game uses.
 const MAX_RADIUS: usize = 31;

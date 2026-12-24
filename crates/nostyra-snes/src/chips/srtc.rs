@@ -1,7 +1,7 @@
 //! S-RTC: a real-time clock behind two registers, read and set digit by digit.
 
 use crate::chips::calendar::{host_time, DateTime};
-use crate::state_codec::state_fields;
+use nostyra_core_kit::state_fields;
 
 const DIGITS: usize = 13;
 /// Two thousand years in seconds; the clock's calendar covers less.

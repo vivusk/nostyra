@@ -1,7 +1,7 @@
 //! The SA-1's arithmetic unit and variable-length bit reader.
 
 use crate::chips::sa1::{set_byte, Sa1};
-use crate::state_codec::state_fields;
+use nostyra_core_kit::state_fields;
 
 const RESULT_BITS: u32 = 40;
 

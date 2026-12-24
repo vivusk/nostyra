@@ -2,7 +2,7 @@
 
 use crate::chips::gsu::{Gsu, Memory};
 use crate::memory_map::{MEMORY_SIZE, SRAM_AT};
-use crate::state_codec::state_fields;
+use nostyra_core_kit::state_fields;
 
 /// CMODE bits.
 const PLOT_TRANSPARENT: u8 = 0x01;

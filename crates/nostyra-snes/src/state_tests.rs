@@ -4,7 +4,7 @@ use crate::cartridge::Cartridge;
 use crate::chips::tests::console;
 use crate::console::Console;
 use crate::save_state::VERSION;
-use crate::state_codec::StateCodec;
+use nostyra_core_kit::{SavedState, StateCodec};
 
 /// Header bytes (map mode, type, maker) of each kind of cartridge.
 const CARTRIDGES: [(&str, u8, u8, u8); 16] = [

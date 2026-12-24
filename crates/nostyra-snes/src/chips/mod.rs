@@ -49,7 +49,7 @@ mod upd77;
 use crate::cartridge::{Cartridge, ChipKind};
 use crate::console::Console;
 use crate::memory_map::{DspPort, MemoryMap, CHIP_RAM_AT};
-use crate::state_codec::{StateCodec, StateItem};
+use nostyra_core_kit::{StateCodec, StateItem};
 
 pub use calendar::set_host_time;
 

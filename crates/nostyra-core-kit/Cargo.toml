@@ -1,0 +1,19 @@
+[package]
+name = "nostyra-core-kit"
+description = "What Nostyra's own emulator cores share: the libretro boundary, save states and the benchmark."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+# `StateCodec::describe` for tests. Left out of real cores: it slows saving a state down.
+describe = []
+
+[dependencies]
+# The local time for cartridges with a clock.
+chrono.workspace = true
+
+[lints]
+workspace = true

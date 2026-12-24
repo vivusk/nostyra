@@ -5,7 +5,7 @@ use super::rtc4513::Rtc4513;
 use super::spc7110_decoder::{Decoder, Source};
 use super::spc7110_math::Math;
 use crate::memory_map::{mirror, MemoryMap, PAGE, ROM_AT, SRAM_AT};
-use crate::state_codec::{state_fields, StateCodec, StateItem};
+use nostyra_core_kit::{state_fields, StateCodec, StateItem};
 
 /// The program ROM comes first in the file, the data ROM follows.
 const DATA_ROM: usize = 0x10_0000;

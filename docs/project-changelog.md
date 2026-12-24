@@ -4,6 +4,7 @@
 - Branch model: `dev` (local work) → `main` (one commit per release, pushed with tag). `scripts/release.ps1 <version>` creates the release commit with dev's exact tree + annotated tag; never pushes. Guide: `docs/deployment-guide.md`. Repo: https://github.com/vivusk/nostyra.
 
 ## [Unreleased]
+- refactor(nostyra-core-kit): The libretro boundary, save states and benchmark of `nostyra-snes` are now a crate for all our own cores. Pictures, sound and save states of the SNES core are unchanged. New `compare_cores` example in `libretro-host` compares two cores with the same game.
 - feat(nostyra-snes): Our own SNES core in Rust, written from scratch to replace Snes9x (`crates/nostyra-snes`). Experimental: the apps do not offer it yet, Snes9x stays the SNES core. In 12 test games on an M4 Pro it runs 2.09x (Yoshi's Island) to 4.28x as fast as Snes9x with frame skip, and 1.50x to 4.68x with every frame drawn (1.26x to 2.86x if every line changes all the time). In-game saves (`.srm`) work in both cores, later versions keep reading its save states, and a multitap in port 2 gives five controllers.
 
 ## 2026-12-23 — v0.7.1

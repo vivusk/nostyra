@@ -5,7 +5,7 @@
 
 use super::dsp3_board::{Board, Cursor};
 use super::dsp3_decoder::Decoder;
-use crate::state_codec::state_fields;
+use nostyra_core_kit::state_fields;
 
 /// Status register bits.
 const READY: u8 = 0x80;

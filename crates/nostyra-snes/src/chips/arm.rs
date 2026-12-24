@@ -1,6 +1,6 @@
 //! ARMv3 processor (32-bit addressing, no coprocessors, no interrupts) for the ST018.
 
-use crate::state_codec::state_fields;
+use nostyra_core_kit::state_fields;
 
 const NEGATIVE: u32 = 1 << 31;
 const ZERO: u32 = 1 << 30;

@@ -2,7 +2,7 @@
 
 use super::cx4_cpu::{own_ram, Cpu};
 use crate::memory_map::MemoryMap;
-use crate::state_codec::{state_fields, StateCodec, StateItem};
+use nostyra_core_kit::{state_fields, StateCodec, StateItem};
 
 const FIRST_REGISTER: u16 = 0x7F40;
 const LAST_REGISTER: u16 = 0x7FAF;

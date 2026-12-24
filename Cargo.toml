@@ -30,6 +30,8 @@ members = [
     "crates/cloud-sync",
     "crates/netplay-wire",
     "crates/netplay-session",
+    # What our own cores share, then the cores.
+    "crates/nostyra-core-kit",
     # Our own SNES libretro core (cdylib), loaded like any other core.
     "crates/nostyra-snes",
 ]
@@ -60,6 +62,7 @@ artwork-cache = { path = "crates/artwork-cache" }
 rom-patch = { path = "crates/rom-patch" }
 config-layers = { path = "crates/config-layers", default-features = false }
 system-catalog = { path = "crates/system-catalog" }
+nostyra-core-kit = { path = "crates/nostyra-core-kit" }
 rewind-ring = { path = "crates/rewind-ring" }
 disc-image = { path = "crates/disc-image" }
 content-file-source = { path = "crates/content-file-source" }

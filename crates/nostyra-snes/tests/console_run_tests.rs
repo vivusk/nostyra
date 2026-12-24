@@ -2,6 +2,7 @@
 //! it while a button is held, plays a tone and counts boots in battery RAM.
 #![allow(clippy::unwrap_used)] // helpers outside #[test] functions
 
+use nostyra_core_kit::SavedState;
 use nostyra_snes_libretro::{cartridge::Cartridge, console::Console};
 
 const ROM: &[u8] = include_bytes!("../../../test-assets/roms/nostyra-test.sfc");

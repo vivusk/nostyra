@@ -1,7 +1,7 @@
 //! NEC µPD77C25 and µPD96050: the signal processors behind the DSP and ST01x chips, for the
 //! programs that have to come from the user's own firmware file.
 
-use crate::state_codec::{state_fields, StateCodec, StateItem};
+use nostyra_core_kit::{state_fields, StateCodec, StateItem};
 
 /// Status register bits.
 const RQM: u16 = 0x8000;

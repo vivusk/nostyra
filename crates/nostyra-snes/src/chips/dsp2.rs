@@ -1,6 +1,6 @@
 //! DSP-2: bitmap helpers of Dungeon Master.
 
-use crate::state_codec::state_fields;
+use nostyra_core_kit::state_fields;
 
 const BUFFER: usize = 512;
 const COMMAND: u8 = 0;

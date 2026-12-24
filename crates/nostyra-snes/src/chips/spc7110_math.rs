@@ -1,6 +1,6 @@
 //! The SPC7110's multiplier and divider at $4820-$482F.
 
-use crate::state_codec::state_fields;
+use nostyra_core_kit::state_fields;
 
 #[derive(Default)]
 pub struct Math {

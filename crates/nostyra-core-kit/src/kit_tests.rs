@@ -1,0 +1,239 @@
+//! The kit with a toy machine, called the way a frontend does.
+#![allow(clippy::unwrap_used, unsafe_code)]
+
+use std::cell::RefCell;
+use std::ffi::{c_uint, c_void, CStr};
+
+use crate::frontend::Frontend;
+use crate::libretro_types::*;
+use crate::*;
+
+struct Toy {
+    pads: [u16; 2],
+    frames: u32,
+    /// Came with version 2.
+    extra: u16,
+    battery: Vec<u8>,
+    pixels: [u32; 6],
+    samples: Vec<i16>,
+}
+
+fn toy(battery: usize) -> Toy {
+    Toy {
+        pads: [0; 2],
+        frames: 0,
+        extra: 0,
+        battery: vec![0; battery],
+        pixels: [0; 6],
+        samples: Vec::new(),
+    }
+}
+
+state_fields!(Toy: pads, frames; since 2: extra);
+
+impl SavedState for Toy {
+    const VERSION: u32 = 2;
+    const MAX_BATTERY_RAM: usize = 8;
+
+    fn tag(&self) -> [u8; 8] {
+        *b"NOSTTEST"
+    }
+
+    fn battery_ram_size(&self) -> usize {
+        self.battery.len()
+    }
+
+    fn sync_state(&mut self, codec: &mut StateCodec<'_>, battery_ram: usize) {
+        codec.battery_ram(&mut self.battery, battery_ram);
+        codec.item(self);
+    }
+}
+
+impl Machine for Toy {
+    const NAME: &'static CStr = c"toy";
+    const CORE_VERSION: &'static CStr = c"1";
+    const EXTENSIONS: &'static CStr = c"toy";
+    const BUTTONS: c_uint = 4;
+
+    fn load(content: &Content<'_>, _: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Self> {
+        (content.data == b"game" && content.path == Some("a.toy")).then(|| toy(4))
+    }
+
+    fn av_info(_: Option<&Self>) -> AvInfo {
+        AvInfo {
+            width: 2,
+            height: 2,
+            max_width: 3,
+            max_height: 2,
+            aspect_ratio: 1.0,
+            fps: 60.0,
+            sample_rate: 120.0,
+        }
+    }
+
+    fn reset(&mut self) {
+        self.frames = 0;
+    }
+
+    fn step(&mut self, input: &Input, outputs: Outputs) {
+        self.pads = [input.pads[0], input.pads[1]];
+        self.frames += 1;
+        if outputs.video {
+            self.pixels.fill(self.frames);
+        }
+        self.samples.extend([1, 2, 3, 4]);
+    }
+
+    fn picture(&mut self) -> Picture<'_> {
+        Picture {
+            pixels: &self.pixels,
+            width: 2,
+            height: 2,
+            stride: 3,
+        }
+    }
+
+    fn audio(&mut self) -> &mut Vec<i16> {
+        &mut self.samples
+    }
+
+    fn memory(&mut self, kind: Memory) -> &mut [u8] {
+        match kind {
+            Memory::Battery => &mut self.battery,
+            _ => &mut [],
+        }
+    }
+}
+
+thread_local! {
+    /// Answer to the audio / video question, and what arrived.
+    static ENABLED: RefCell<u32> = const { RefCell::new(3) };
+    static SEEN: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+unsafe extern "C" fn environment(command: c_uint, data: *mut c_void) -> bool {
+    if command == ENV_GET_AUDIO_VIDEO_ENABLE {
+        // SAFETY: the kit passes a `u32` with this command.
+        unsafe { data.cast::<u32>().write(ENABLED.with_borrow(|e| *e)) };
+    }
+    command == ENV_GET_AUDIO_VIDEO_ENABLE || command == ENV_SET_PIXEL_FORMAT
+}
+
+unsafe extern "C" fn video(data: *const c_void, width: c_uint, height: c_uint, pitch: usize) {
+    let kind = if data.is_null() { "same" } else { "new" };
+    SEEN.with_borrow_mut(|seen| seen.push(format!("{kind} {width}x{height} {pitch}")));
+}
+
+unsafe extern "C" fn audio(_: *const i16, frames: usize) -> usize {
+    SEEN.with_borrow_mut(|seen| seen.push(format!("audio {frames}")));
+    frames
+}
+
+/// Button 2 of the first port and button 3 of the second; more than the toy asks for.
+unsafe extern "C" fn input_state(port: c_uint, _: c_uint, _: c_uint, id: c_uint) -> i16 {
+    i16::from(id == port + 2 || id == 9)
+}
+
+fn frontend() -> Frontend<Toy> {
+    let mut frontend = Frontend::new();
+    frontend.set_environment(Some(environment));
+    frontend.set_video(Some(video));
+    frontend.set_audio(Some(audio));
+    frontend.set_input_state(Some(input_state));
+    frontend
+}
+
+fn load(frontend: &mut Frontend<Toy>, data: &[u8]) -> bool {
+    let game = GameInfo {
+        path: c"a.toy".as_ptr(),
+        data: data.as_ptr().cast(),
+        size: data.len(),
+        meta: std::ptr::null(),
+    };
+    // SAFETY: everything in `game` outlives the call.
+    unsafe { frontend.load_game(&game) }
+}
+
+fn run(frontend: &mut Frontend<Toy>, enabled: u32) -> Vec<String> {
+    ENABLED.set(enabled);
+    frontend.run();
+    SEEN.take()
+}
+
+#[test]
+fn plays_a_game_through_the_frontend() {
+    let mut frontend = frontend();
+    assert!(run(&mut frontend, 3).is_empty());
+    assert!(!load(&mut frontend, b"other"));
+    assert!(load(&mut frontend, b"game"));
+    assert_eq!(run(&mut frontend, 3), ["new 2x2 12", "audio 2"]);
+    assert_eq!(run(&mut frontend, 0), ["same 2x2 12"]);
+    // Samples of the silent frame are gone.
+    assert_eq!(run(&mut frontend, 2), ["same 2x2 12", "audio 2"]);
+    assert_eq!(frontend.memory(MEMORY_SAVE_RAM).1, 4);
+    assert!(frontend.memory(MEMORY_RTC).0.is_null());
+    let mut state = vec![0u8; frontend.state_size()];
+    // SAFETY: a buffer of that size.
+    assert!(unsafe { frontend.save_state(state.as_mut_ptr().cast(), state.len()) });
+    // Battery RAM, then the pads: only the buttons the machine asked for.
+    assert_eq!(state[20..24], [4, 0, 8, 0]);
+    frontend.unload_game();
+    assert_eq!(frontend.state_size(), 0);
+}
+
+#[test]
+fn states_survive_new_versions_and_other_battery_sizes() {
+    let mut old = toy(4);
+    (old.frames, old.extra) = (7, 9);
+    old.battery.fill(5);
+    let mut state = vec![0; old.state_size()];
+    assert!(old.save_state(&mut state));
+
+    let mut now = toy(2);
+    assert!(now.load_state(&state));
+    assert_eq!(
+        (now.frames, now.extra, &now.battery[..]),
+        (7, 9, &[5, 5][..])
+    );
+
+    // The same as version 1 wrote it: without the last field.
+    state[8] = 1;
+    state.truncate(state.len() - 2);
+    assert!(now.load_state(&state));
+    assert_eq!((now.frames, now.extra), (7, 0));
+}
+
+#[test]
+fn damaged_states_are_refused() {
+    let mut machine = toy(4);
+    machine.frames = 3;
+    let mut good = vec![0; machine.state_size()];
+    assert!(!machine.save_state(&mut good[1..]));
+    assert!(machine.save_state(&mut good));
+    machine.frames = 8;
+    let refused = |machine: &mut Toy, at: usize, value: u8| {
+        let mut bad = good.clone();
+        bad[at] = value;
+        !machine.load_state(&bad)
+    };
+    // The tag, a later version, version 0, too much battery RAM.
+    for (at, value) in [(0, 0), (8, 3), (8, 0), (12, 9)] {
+        assert!(refused(&mut machine, at, value), "byte {at}");
+    }
+    assert!(!machine.load_state(&good[..good.len() - 1]));
+    assert!(!machine.load_state(&[]));
+    assert_eq!(machine.frames, 8);
+    assert!(machine.load_state(&good));
+    assert_eq!(machine.frames, 3);
+}
+
+#[test]
+fn the_fingerprint_tells_versions_apart() {
+    let fingerprint = |version| {
+        let mut codec = StateCodec::describe(version);
+        toy(4).sync_state(&mut codec, 4);
+        codec.fingerprint()
+    };
+    assert_eq!(fingerprint(2), fingerprint(2));
+    assert_ne!(fingerprint(1), fingerprint(2));
+}

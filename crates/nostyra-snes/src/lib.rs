@@ -1,7 +1,7 @@
 //! Nostyra's own SNES core: a fast emulator behind the libretro API.
 //!
-//! `Console` is the machine and is plain safe Rust; `libretro_api` is the C boundary and
-//! the only place with unsafe code.
+//! `Console` is the machine and is plain safe Rust; `libretro_core` connects it to the C
+//! boundary in `nostyra-core-kit`.
 #![deny(unsafe_code)]
 
 mod apu;
@@ -21,8 +21,7 @@ mod dsp;
 mod dsp_tables;
 mod dsp_voice;
 mod idle_loop;
-mod libretro_api;
-mod libretro_types;
+mod libretro_core;
 mod memory_map;
 pub mod ppu;
 mod ppu_background;
@@ -41,7 +40,6 @@ mod save_state;
 mod spc700;
 mod spc700_control_opcodes;
 mod spc700_opcodes;
-mod state_codec;
 #[cfg(test)]
 mod state_tests;
 mod waiting;

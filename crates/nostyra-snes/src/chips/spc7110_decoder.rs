@@ -1,7 +1,7 @@
 //! The SPC7110's decompressor: an adaptive binary arithmetic coder whose contexts come
 //! from neighbouring pixels, for tiles of 1, 2 or 4 bits per pixel.
 
-use crate::state_codec::state_fields;
+use nostyra_core_kit::state_fields;
 
 /// (width of the less likely half, state after it, state after a renormalizing likely
 /// bit). In `SWAPS`, the less likely bit also changes which bit is the likely one.

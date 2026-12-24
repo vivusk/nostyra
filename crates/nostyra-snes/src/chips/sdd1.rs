@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 
 use crate::chips::sdd1_decoder::Decoder;
 use crate::memory_map::MemoryMap;
-use crate::state_codec::state_fields;
+use nostyra_core_kit::state_fields;
 
 /// Transfers remembered, and most bytes they may take together.
 const MOST_KEPT: usize = 256;

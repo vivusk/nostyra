@@ -118,6 +118,7 @@ nostyra/
 │   └── netplay-server/        # bin: signaling server (rooms, tokens, TURN creds, matchbox WS); VPS only [M20]
 ├── crates/
 │   ├── libretro-host/         # libretro FFI, core loading, callbacks           [M0]
+│   ├── nostyra-core-kit/      # shared by our own cores: libretro boundary, save states, benchmark; see §3.9
 │   ├── nostyra-snes/          # our own SNES core as a libretro cdylib (experimental, not in the registry); see §3.9
 │   ├── video-renderer/        # wgpu frame upload, scaling, shaders             [M0/M3]
 │   ├── hw-render-gl/          # OpenGL backend of the hw-render API: hidden SDL3 GL context, FBO, readback [M10]
@@ -316,7 +317,7 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 
 ### 3.9 Own SNES core (`crates/nostyra-snes`)
 - Which systems share a core, and what every own core must meet: [code standards](code-standards.md#own-emulation-cores).
-- Loaded like any other core (`nostyra-runner --core`); not in the core registry yet. `Console` is safe Rust, `libretro_api` is the only unsafe module.
+- Loaded like any other core (`nostyra-runner --core`); not in the core registry yet. `Console` is safe Rust. `libretro_core.rs` describes it to `crates/nostyra-core-kit`, which holds the unsafe C boundary for all our cores: `frontend.rs` keeps the callbacks and the machine behind a lock, `export_libretro_core!` makes the C functions.
 - Event driven: the CPU runs to the next scanline event (IRQ, DRAM refresh, HBlank, line end). Sound, picture and cartridge chips catch up at events or when the CPU touches them. Loops that only wait are skipped (`idle_loop.rs`, `Apu::skip_idle_loop`), also across scanline events that cannot disturb them and while the SuperFX works (`waiting.rs`).
 - Shortcuts for speed; each has to give the same result, clock for clock, as the plain way it replaces:
   - SuperFX code from the ROM is decoded once into short blocks (`gsu_decoder.rs`, `gsu_blocks.rs`) that `gsu_steps.rs` runs. Everything unusual goes to the interpreter (`gsu_opcodes.rs`); `gsu_tests.rs` runs random programs through both.
@@ -333,11 +334,11 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
   - HDMA channels enabled inside the frame go on from their registers (Yoshi's Island).
 - Cartridge chips (`src/chips`) reach the console only through `chips/mod.rs`. Tables are calculated, not dumped; chips whose program cannot be replaced take the user's firmware file.
 - In-game saves: `cartridge.rs` gives every cartridge as much battery RAM as Snes9x does, because the frontend moves `.srm` files between the two as they are. Clock memory (`RETRO_MEMORY_RTC`) has a format of its own.
-- Save states (`save_state.rs`, `state_codec.rs`): tag, version, battery RAM size, then the fields. States of all earlier versions load; newer ones are refused. To add a field, raise `VERSION` and list it behind `since <version>`: older states give it its default. `state_tests.rs` keeps a fingerprint of the field list per version and cartridge kind, and one real state per version in `test-assets/states/nostyra_snes` (write the new one with `cargo test -p nostyra-snes write_state -- --ignored`).
+- Save states (`save_state.rs`; file header and codec in `nostyra-core-kit`): tag, version, battery RAM size, then the fields. States of all earlier versions load; newer ones are refused. To add a field, raise `VERSION` and list it behind `since <version>`: older states give it its default. `state_tests.rs` keeps a fingerprint of the field list per version and cartridge kind, and one real state per version in `test-assets/states/nostyra_snes` (write the new one with `cargo test -p nostyra-snes write_state -- --ignored`).
 - Multitap: libretro device 257 on the second port, as for Snes9x. libretro ports 1 to 4 are then controllers 2 to 5.
 - Written from hardware documentation. Snes9x is compared only from the outside (picture, sound, speed, save-state memory); its code is not used.
 - Web (planned; the web edition still plays SNES on EmulatorJS' Snes9x). Tried on 2026-12-24 with a throwaway wrapper in Node 24 (V8, as in Chrome and Edge):
-  - The core builds for `wasm32-unknown-unknown` unchanged (`cargo build --release -p nostyra-snes --target wasm32-unknown-unknown`; two unused-code warnings about `set_host_time`). About 1.1 MB, 190 KB with gzip.
+  - The core builds for `wasm32-unknown-unknown` unchanged (`cargo build --release -p nostyra-snes --target wasm32-unknown-unknown`). About 1.1 MB, 190 KB with gzip.
   - Picture and sound of 12 games equal the native build over 1200 frames, with every frame drawn and with six of seven skipped.
   - Speed on an M4 Pro with `-C target-feature=+simd128`: 2149 to 5530 fps with every frame drawn, 4026 to 13226 with frame skip. Without SIMD: 1545 to 2824 and 3584 to 10075. Measured before unchanged lines were kept; not compared with EmulatorJS' Snes9x.
   - The wrapper used the Rust API (`Cartridge`, `Console`), not libretro: its callbacks are function pointers, which JavaScript cannot simply provide. This target has no clock, so the page has to pass the time through `set_host_time` for cartridges with one (not exported yet).
