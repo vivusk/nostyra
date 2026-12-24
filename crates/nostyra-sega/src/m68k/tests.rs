@@ -76,25 +76,52 @@ fn a_waiting_loop_is_skipped_and_ends_at_the_same_time() {
     let mut program = WAIT.to_vec();
     program.push(0x60FE);
     let run = |skip: bool| {
+        crate::NO_SKIPPING.set(!skip);
         let (mut cpu, mut bus) = start(&program);
         bus.changes_at = 100_000;
         while cpu.time.pc != 0x20C {
-            if !skip {
-                cpu.idle.forget();
-            }
-            if skip {
-                // In pieces, as the console does it.
-                cpu.run(&mut bus, cpu.time.clock + 3420);
-            } else {
-                cpu.step(&mut bus);
-            }
+            // In pieces, as the console does it.
+            cpu.run(&mut bus, cpu.time.clock + 3420);
         }
-        (cpu.r, bus.status_reads)
+        crate::NO_SKIPPING.set(false);
+        (cpu.r, cpu.time.clock, bus.status_reads)
     };
-    let (skipped, reads) = run(true);
-    let (all, all_reads) = run(false);
-    assert_eq!(skipped, all);
+    let (skipped, time, reads) = run(true);
+    let (all, all_time, all_reads) = run(false);
+    assert_eq!((skipped, time), (all, all_time));
     assert!(reads * 4 < all_reads, "{reads} of {all_reads} reads");
+}
+
+/// What a program leaves after some time, without and with skipping.
+fn both_ways(program: &[u16], until: i32) -> [([u32; 16], u32, i32); 2] {
+    [true, false].map(|slow| {
+        crate::NO_SKIPPING.set(slow);
+        let (mut cpu, mut bus) = start(program);
+        bus.changes_at = 100_000;
+        cpu.run(&mut bus, until);
+        crate::NO_SKIPPING.set(false);
+        (cpu.r, cpu.other_sp, cpu.time.clock)
+    })
+}
+
+#[test]
+fn a_waiting_loop_may_count_in_the_other_stack_pointer() {
+    // MOVE USP,A0; ADDQ.L #1,A0; MOVE A0,USP; MOVEA.L #0,A0; then wait
+    let mut program = vec![0x4E68, 0x5288, 0x4E60, 0x207C, 0, 0];
+    program.extend(WAIT);
+    program[11] = 0x67E8;
+    program.push(0x60FE);
+    let [all, skipped] = both_ways(&program, 120_000);
+    assert_eq!(all, skipped);
+}
+
+#[test]
+fn a_delay_ends_with_the_run() {
+    // MOVE.W #999,D0; DBRA D0,*
+    for until in 700..800 {
+        let [all, skipped] = both_ways(&[0x303C, 999, 0x51C8, 0xFFFE], until);
+        assert_eq!(all, skipped);
+    }
 }
 
 #[test]

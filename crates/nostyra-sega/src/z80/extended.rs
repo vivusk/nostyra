@@ -86,6 +86,8 @@ impl Z80 {
                 let value = if number == 2 {
                     self.i
                 } else {
+                    // The counter is different in each pass of a loop.
+                    self.idle.forget();
                     self.refresh & 0x7F | self.refresh_high
                 };
                 self.r[A] = value;

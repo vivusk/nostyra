@@ -10,6 +10,8 @@ const LONGEST: u32 = 128;
 struct Snapshot {
     r: [u32; 16],
     flags: [u32; 5],
+    other_sp: u32,
+    mask: u8,
 }
 
 #[derive(Clone, Default)]
@@ -40,8 +42,10 @@ impl M68k {
         let snapshot = Snapshot {
             r: self.r,
             flags: [self.n, self.z, self.v, self.c, self.x],
+            other_sp: self.other_sp,
+            mask: self.mask,
         };
-        if self.idle.start == self.time.pc {
+        if self.idle.start == self.time.pc && crate::skipping() {
             if let Some(limit) = bus.stable_until() {
                 if self.idle.snapshot == snapshot {
                     let length = (self.time.clock - self.idle.clock).max(1);

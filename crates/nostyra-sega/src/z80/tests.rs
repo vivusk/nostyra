@@ -1,6 +1,6 @@
 //! Skipping a waiting loop has to give exactly what running it gives.
 
-use super::{Z80Bus, Z80};
+use super::{Z80Bus, B, C, Z80};
 
 /// 64 KiB of RAM, with a counter at port 0 that moves every 1000 cycles.
 struct TestBus {
@@ -54,25 +54,31 @@ impl Z80Bus for TestBus {
     }
 }
 
+/// Runs `test` with and without skipping; the results have to be the same.
+fn compare<T: PartialEq + std::fmt::Debug>(program: &[u8], test: impl Fn() -> T) -> T {
+    let skipped = test();
+    crate::NO_SKIPPING.set(true);
+    let all = test();
+    crate::NO_SKIPPING.set(false);
+    assert!(
+        skipped == all,
+        "{program:02X?}: {skipped:02X?}, but {all:02X?}"
+    );
+    all
+}
+
 fn same_with_and_without_skipping(program: &[u8]) {
-    let run = |step: Option<i32>| {
+    compare(program, || {
         let mut bus = TestBus::new(program);
         let mut cpu = Z80::new();
         for end in [777, 5000, 20_011, 60_000] {
-            match step {
-                // Too short a run to skip anything.
-                Some(step) => {
-                    while cpu.clock < end {
-                        cpu.run(&mut bus, end.min(cpu.clock + step));
-                    }
-                }
-                None => cpu.run(&mut bus, end),
-            }
+            cpu.run(&mut bus, end);
         }
-        let refresh = cpu.refresh & 0x7F;
-        (cpu.r, cpu.pc, cpu.sp, cpu.clock, refresh, bus.memory)
-    };
-    assert!(run(None) == run(Some(1)), "{program:02X?}");
+        let hidden = (cpu.shadow, cpu.wz, cpu.i, cpu.refresh);
+        let registers = (cpu.r, cpu.index, cpu.sp, cpu.pc, hidden, cpu.clock);
+        let memory: u64 = (1..).zip(&bus.memory).map(|(n, &b)| n * u64::from(b)).sum();
+        (registers, memory)
+    });
 }
 
 #[test]
@@ -87,6 +93,47 @@ fn waiting_loops_are_skipped_without_a_trace() {
     let mut call = vec![0x31, 0, 0x30, 0xCD, 9, 0, 0xC3, 3, 0];
     call.extend([0xF5, 0xF1, 0xC9]);
     same_with_and_without_skipping(&call);
+}
+
+#[test]
+fn a_waiting_loop_may_count_out_of_sight() {
+    // IN A,(0) / CP 20 / JR NZ, back over: EXX / INC HL / EXX; then EX AF,AF' / INC A.
+    same_with_and_without_skipping(&[0xD9, 0x23, 0xD9, 0xDB, 0, 0xFE, 20, 0x20, 0xF7]);
+    same_with_and_without_skipping(&[0x08, 0x3C, 0x08, 0xDB, 0, 0xFE, 20, 0x20, 0xF7]);
+    // LD A,I / INC A / LD I,A / XOR A / JR back
+    same_with_and_without_skipping(&[0xED, 0x57, 0x3C, 0xED, 0x47, 0xAF, 0x18, 0xF8]);
+    // LD A,R / AND 40h / JR Z,back / INC (IY) / JR start
+    same_with_and_without_skipping(&[
+        0xED, 0x5F, 0xE6, 0x40, 0x28, 0xFA, 0xFD, 0x34, 0, 0x18, 0xF5,
+    ]);
+}
+
+#[test]
+fn a_delay_ends_with_the_run() {
+    // LD B,0 / DJNZ $, and LD C,0 / DEC C / JR NZ,back
+    for program in [&[0x06, 0, 0x10, 0xFE][..], &[0x0E, 0, 0x0D, 0x20, 0xFD]] {
+        for end in (100..150).chain(3300..3400) {
+            compare(program, || {
+                let (mut cpu, mut bus) = (Z80::new(), TestBus::new(program));
+                cpu.run(&mut bus, end);
+                (cpu.r, cpu.pc, cpu.wz, cpu.clock)
+            });
+        }
+    }
+}
+
+#[test]
+fn a_waiting_interrupt_comes_before_a_delay() {
+    // EI / DJNZ $, and EI / DEC C / JR NZ,back
+    for (program, register) in [(&[0xFB, 0x10, 0xFE][..], B), (&[0xFB, 0x0D, 0x20, 0xFD], C)] {
+        let left = compare(program, || {
+            let (mut cpu, mut bus) = (Z80::new(), TestBus::new(program));
+            bus.irq = true;
+            cpu.run(&mut bus, 3000);
+            cpu.r[register]
+        });
+        assert_eq!(left, 255);
+    }
 }
 
 #[test]

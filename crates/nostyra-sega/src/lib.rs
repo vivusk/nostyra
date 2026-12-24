@@ -21,3 +21,17 @@ mod video8;
 mod ym2413;
 mod ym2612;
 mod z80;
+
+#[cfg(test)]
+thread_local! {
+    static NO_SKIPPING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the processors may do waiting loops at once. Only tests say no, to compare.
+#[inline(always)]
+fn skipping() -> bool {
+    #[cfg(test)]
+    return !NO_SKIPPING.get();
+    #[cfg(not(test))]
+    true
+}

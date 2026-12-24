@@ -115,7 +115,7 @@ impl Z80 {
                 let count = self.r[B];
                 let distance = self.fetch(bus);
                 let left = if distance == 0xFE && count != 1 {
-                    self.delay(count)
+                    self.delay(bus, count)
                 } else {
                     count.wrapping_sub(1)
                 };

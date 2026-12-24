@@ -46,10 +46,10 @@ impl M68k {
         }
         let register = &mut self.r[usize::from(opcode & 7)];
         let mut count = *register as u16;
-        if target.wrapping_add(4) == self.time.pc && count > 1 {
+        if target.wrapping_add(4) == self.time.pc && count > 1 && crate::skipping() {
             // The loop is this instruction alone: a delay. Do what fits at once.
             let time = self.time.until - self.time.clock;
-            let passes = (time / (10 * CYCLE)).clamp(0, i32::from(count) - 1);
+            let passes = ((time - 1) / (10 * CYCLE)).clamp(0, i32::from(count) - 1);
             count -= passes as u16;
             self.time.clock += passes * 10 * CYCLE;
         }

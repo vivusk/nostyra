@@ -11,8 +11,8 @@ use super::{Z80Bus, A, F, Z80};
 /// Longer jumps back are no waiting loops.
 const LONGEST: u16 = 64;
 
-/// The registers a pass may change, packed for a quick comparison.
-type Snapshot = (u64, [u16; 3]);
+/// Everything a pass may change but the refresh counter, packed for a quick comparison.
+type Snapshot = ([u64; 2], [u16; 4], [u8; 2]);
 
 #[derive(Clone, Default)]
 pub(super) struct IdleLoop {
@@ -33,9 +33,17 @@ impl IdleLoop {
 impl Z80 {
     fn snapshot(&self) -> Snapshot {
         (
-            u64::from_le_bytes(self.r),
-            [self.sp, self.index[0], self.index[1]],
+            [self.r, self.shadow].map(u64::from_le_bytes),
+            [self.sp, self.index[0], self.index[1], self.wz],
+            [self.i, self.iff1.into()],
         )
+    }
+
+    /// Whether the next instructions may be done at once: not if the run ends or an interrupt
+    /// comes before them.
+    #[inline]
+    fn may_skip<BUS: Z80Bus>(&self, bus: &BUS) -> bool {
+        crate::skipping() && !(bus.attention() && (bus.stop() || self.iff1 && bus.irq()))
     }
 
     /// A jump back to `self.pc` from `from`.
@@ -48,7 +56,10 @@ impl Z80 {
 
     fn pass_done<BUS: Z80Bus>(&mut self, bus: &mut BUS) {
         let registers = self.snapshot();
-        if self.idle.start == Some(self.pc) && self.idle.registers == registers {
+        if self.idle.start == Some(self.pc)
+            && self.idle.registers == registers
+            && self.may_skip(bus)
+        {
             if let Some(limit) = bus.stable_until() {
                 let length = self.clock - self.idle.clock;
                 let left = self.until.min(limit) - self.clock;
@@ -82,7 +93,7 @@ impl Z80 {
         // JR NZ or JP NZ, not another condition.
         let not_zero = matches!(bus.peek(start.wrapping_add(body)), Some(0x20 | 0xC2));
         let number = usize::from(code[0] >> 3 & 7);
-        if bus.attention() || !not_zero {
+        if !not_zero || !self.may_skip(bus) {
             // Nothing to skip.
         } else if body == 1 && code[0] & 0xC7 == 0x05 && number != F {
             let more = i32::from(self.r[number].wrapping_sub(1));
@@ -116,11 +127,19 @@ impl Z80 {
     /// `DJNZ $` is a delay: passes of 13 cycles, of which the last takes 8. Does as many as
     /// there is time for and returns what is left in B after one more.
     #[inline]
-    pub(super) fn delay(&mut self, count: u8) -> u8 {
+    pub(super) fn delay<BUS: Z80Bus>(&mut self, bus: &BUS, count: u8) -> u8 {
         let more = i32::from(count.wrapping_sub(1));
+        let start = self.pc.wrapping_sub(2);
+        // Not where fetching takes extra time.
+        if !self.may_skip(bus) || bus.peek(start).is_none() {
+            return more as u8;
+        }
         let passes = ((self.until - self.clock) / 13).clamp(0, more);
-        self.clock += passes * 13;
-        self.refresh = self.refresh.wrapping_add(passes as u8);
+        if passes > 0 {
+            self.clock += passes * 13;
+            self.refresh = self.refresh.wrapping_add(passes as u8);
+            self.wz = start;
+        }
         (more - passes) as u8
     }
 }

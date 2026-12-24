@@ -138,7 +138,9 @@ impl Z80 {
     /// Moves the clock's zero point.
     pub fn rebase(&mut self, cycles: i32) {
         self.clock -= cycles;
-        self.ei_clock = self.ei_clock.saturating_sub(cycles);
+        // Only of use if the EI was the last instruction.
+        let after_ei = self.ei_clock == self.clock + cycles;
+        self.ei_clock = if after_ei { self.clock } else { i32::MIN };
         self.idle.forget();
     }
 
