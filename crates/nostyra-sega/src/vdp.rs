@@ -25,6 +25,9 @@ pub const WIDTH: usize = 320;
 pub const MAX_HEIGHT: usize = 240;
 /// Master clocks per line.
 pub const LINE: i32 = 3420;
+/// 64 Ki words, written with 16 bytes per line: how far the processor's clock
+/// may be ahead.
+pub const LONGEST_COPY: i32 = 0x2_0000 / 16 * LINE;
 /// When a line is drawn: changes that come later show on the next one.
 const DRAW: i32 = 860;
 /// When the frame interrupt comes within the first line after the picture.
@@ -358,11 +361,11 @@ impl Vdp {
             };
             self.latched_position = u16::try_from(latched).ok();
             self.line %= self.lines_per_frame();
-            self.line_start = self.line_start.clamp(now - LINE, now + LINE);
+            self.line_start = self.line_start.clamp(-LINE, now + LINE);
             self.next_step = self
                 .next_step
                 .clamp(self.line_start, self.line_start + LINE);
-            let soon = now + 400 * LINE;
+            let soon = now + LONGEST_COPY;
             self.dma_until = self.dma_until.min(soon);
             self.fifo = self.fifo.map(|done| done.min(soon));
             self.code &= 0x3F;

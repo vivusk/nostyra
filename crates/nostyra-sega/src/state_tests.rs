@@ -80,6 +80,37 @@ fn released_state_layouts_never_change() {
     }
 }
 
+#[test]
+fn a_copy_that_goes_on_after_the_frame_survives_loading() {
+    let program: [u16; 22] = [
+        // Reset the FM chip and set registers 1, 12, 15 and 19 to 23.
+        0x33FC, 0x0100, 0x00A1, 0x1200, 0x41F9, 0x00C0, 0x0004, 0x30BC, 0x8154, 0x20BC, 0x8C81,
+        0x8F02, 0x20BC, 0x93FF, 0x94FF, 0x20BC, 0x9500, 0x9600, 0x30BC, 0x9700, 0x4E71, 0x4E71,
+    ];
+    // Copy 64 Ki words for ever.
+    let again: [u16; 4] = [0x20BC, 0x4000, 0x0080, 0x60F8];
+    let mut rom = vec![0; 0x2_0000];
+    rom[1] = 0xFF;
+    rom[6] = 2;
+    for (at, word) in program.iter().chain(&again).enumerate() {
+        rom[0x200 + at * 2..][..2].copy_from_slice(&word.to_be_bytes());
+    }
+    let state = |console: &mut Console| {
+        let mut state = vec![0; console.state_size()];
+        assert!(console.save_state(&mut state));
+        state
+    };
+    let (mut first, mut second) = (load("a.md", &rom), load("a.md", &rom));
+    for frame in 0..40 {
+        first.step(&Input::NONE, ALL);
+        second.step(&Input::NONE, ALL);
+        let saved = state(&mut first);
+        assert!(state(&mut second) == saved, "frame {frame}");
+        assert!(second.load_state(&saved));
+        assert!(state(&mut second) == saved, "loaded after frame {frame}");
+    }
+}
+
 const ROMS: [(&str, &[u8]); 4] = [
     (
         "a.gen",

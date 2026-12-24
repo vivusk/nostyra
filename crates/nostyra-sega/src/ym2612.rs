@@ -205,11 +205,13 @@ impl Ym2612 {
         self.dac_changes.drain(..used);
     }
 
+    /// A long copy may have taken `now` far into the next frame, which starts at 0.
     pub fn sync(&mut self, codec: &mut StateCodec<'_>, now: i32) {
         StateItem::sync(self, codec);
         if codec.is_loading() {
-            self.clock = self.clock.clamp(now - 2 * SAMPLE, now + SAMPLE);
-            self.busy_until = self.busy_until.min(now + BUSY);
+            self.clock = self.clock.clamp(-2 * SAMPLE, now + SAMPLE);
+            // The Z80 may be a little ahead.
+            self.busy_until = self.busy_until.min(now + 2 * BUSY);
             self.address &= 0x1FF;
             self.special_mode &= 3;
             self.lfo &= 0xF;

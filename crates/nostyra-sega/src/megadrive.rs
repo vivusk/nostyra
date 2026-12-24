@@ -15,7 +15,7 @@ use nostyra_core_kit::{StateCodec, StateItem, MAX_PORTS};
 use crate::dc_filter::DcFilter;
 use crate::m68k::M68k;
 use crate::step_buffer::StepBuffer;
-use crate::vdp::{Vdp, LINE};
+use crate::vdp::{Vdp, LINE, LONGEST_COPY};
 use bus::Bus;
 use memory::Memory16;
 pub use memory::MAX_BATTERY;
@@ -190,7 +190,7 @@ impl MegaDrive {
         bus.memory.sync(codec, battery_ram);
         codec.field("cpu", &mut self.cpu);
         StateItem::sync(&mut bus.clock, codec);
-        let clock = self.cpu.time.clock.clamp(0, 400 * LINE);
+        let clock = self.cpu.time.clock.clamp(0, LONGEST_COPY);
         self.cpu.time.clock = clock;
         bus.clock.limit(clock);
         let now = bus.clock.now(clock);

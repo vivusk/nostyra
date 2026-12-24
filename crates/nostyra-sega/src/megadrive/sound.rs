@@ -166,7 +166,7 @@ impl Sound {
         if codec.is_loading() {
             chips.bank &= 0xFF_8000;
             let now = now / Z80_CYCLE;
-            self.z80.clock = self.z80.clock.clamp(now - 0x1000, now + 0x1000);
+            self.z80.clock = self.z80.clock.clamp(-0x1000, now + 0x1000);
             self.z80.mode = self.z80.mode.min(2);
         }
     }

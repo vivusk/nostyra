@@ -203,7 +203,7 @@ impl Psg {
         StateItem::sync(self, codec);
         if codec.is_loading() {
             self.latch &= 7;
-            self.clock = self.clock.clamp(now.saturating_sub(0x10_0000), now);
+            self.clock = self.clock.clamp(-0x10_0000, now.max(0));
             for counter in &mut self.counters {
                 *counter = (*counter).clamp(1, 0x400);
             }
