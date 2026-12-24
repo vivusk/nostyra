@@ -1,6 +1,6 @@
 # Nostyra — Code Standards
 
-Last updated: 2026-11-10
+Last updated: 2026-12-24
 
 ## Principles
 - YAGNI · KISS · DRY. Build only what the current milestone needs.
@@ -32,6 +32,38 @@ Last updated: 2026-11-10
 - Rollback path = hot path: `RollbackDriver::tick`, save / load into the reused state ring, `NetplayInputSource::set_frame_inputs` and the input callback allocate nothing per frame and take no locks shared with other threads; only the matchbox message loop runs on its own thread, and talks to the core thread through lock-free channels. Side effects (SRAM tick, achievements, presentation, IPC) run on the forward path only (`frame > head_frame`), never during re-simulation.
 - Netplay protocol changes bump the wire / lobby versions (`WIRE_VERSION`, lobby version tag) and the server API path (`/v1`); ggrs packets always go through the epoch-framed `SharedGgrsChannel`, never matchbox's own ggrs socket impl.
 - `netplay-session` keeps its layering: no tauri / tokio / input-mapping / libretro-host / SDL / winit; the launcher uses it with `default-features = false, features = ["rest"]` only (no webrtc / ggrs in the Tauri binary); the pure part (no default features) must stay wasm-buildable for web peers.
+
+## Own emulation cores
+Cores we write ourselves, starting with `crates/nostyra-snes`.
+
+**Which systems share a core**
+- Same line of CPU *and* same line of video chip: one core. This is the case when one machine is an upgrade of the other or contains its hardware.
+- Only the CPU in common: separate cores that use the same CPU crate.
+- Nothing in common: separate cores. Never build one core for everything: a fix for one system must not force a new release and new tests for unrelated ones.
+
+| Core | Systems | Why | Status |
+|---|---|---|---|
+| `nostyra_snes` | SNES | Nearly nothing in common with the NES | In development |
+| `nostyra_nes` | NES | Own video and sound hardware | Planned |
+| `nostyra_gb` | Game Boy, Game Boy Color | The Color is an upgraded Game Boy | Planned |
+| `nostyra_gba` | Game Boy Advance | Different CPU and video from the Game Boy | Planned |
+| `nostyra_sega` | Mega Drive, Master System, Game Gear, SG-1000 | Z80 in all four, video chips of one line | Planned |
+| `nostyra_atari` | Atari 2600, Atari 7800 | The 7800 contains the 2600 hardware | Planned |
+
+Systems not in the table stay on their current libretro cores.
+
+**Shared code**
+- Move code into a shared crate when a second core needs it, not before. Expected: the libretro boundary, the save-state codec, the benchmark and comparison tools, a 6502 crate (NES, Atari) and a Z80 crate (Sega).
+- The Game Boy CPU resembles the Z80 but differs too much to share it.
+
+**What every own core must meet**
+- Written from scratch, not a fork. The core it replaces is compared only from the outside: picture, sound, speed and memory.
+- Faster than the core it replaces. Measure both with every frame drawn and with frame skip.
+- Runs on Windows, macOS, Linux, Android, iOS and the web (`wasm32-unknown-unknown`), without a JIT.
+- In-game saves (`.srm`) have the same size and layout as in the replaced core and work in both directions. Test both directions. Open in `nostyra-snes`: Yoshi's Island gets 64 KiB instead of Snes9x's 32 KiB.
+- Save states of the replaced core are not converted.
+- Save states are identical on every platform: fixed-size little-endian fields, no pointers or `usize`. The header names the system and the format version, and newer versions of the core still load older states. `nostyra-snes` does not do the last part yet: it accepts only its current format.
+- Naming: crate `nostyra-<family>`, library `nostyra_<family>_libretro`.
 
 ## TypeScript / React (M1+)
 - Strict TS, function components, hooks.

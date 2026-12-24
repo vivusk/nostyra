@@ -315,6 +315,7 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
   `netplay-session` build for wasm32 so a later web peer (M20b) can join the same rooms.
 
 ### 3.9 Own SNES core (`crates/nostyra-snes`)
+- Which systems share a core, and what every own core must meet: [code standards](code-standards.md#own-emulation-cores).
 - Loaded like any other core (`nostyra-runner --core`); not in the core registry yet. `Console` is safe Rust, `libretro_api` is the only unsafe module.
 - Event driven: the CPU runs to the next scanline event (IRQ, DRAM refresh, HBlank, line end). Sound, picture and cartridge chips catch up at events or when the CPU touches them. Loops that only wait are skipped (`idle_loop.rs`, `Apu::skip_idle_loop`), also across scanline events that cannot disturb them and while the SuperFX works (`waiting.rs`).
 - Shortcuts for speed; each has to give the same result, clock for clock, as the plain way it replaces:
