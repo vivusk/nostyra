@@ -60,9 +60,9 @@ Systems not in the table stay on their current libretro cores.
 - Written from scratch, not a fork. The core it replaces is compared only from the outside: picture, sound, speed and memory.
 - Faster than the core it replaces. Measure both with every frame drawn and with frame skip.
 - Runs on Windows, macOS, Linux, Android, iOS and the web (`wasm32-unknown-unknown`), without a JIT.
-- In-game saves (`.srm`) have the same size and layout as in the replaced core and work in both directions. Test both directions. Open in `nostyra-snes`: Yoshi's Island gets 64 KiB instead of Snes9x's 32 KiB.
+- In-game saves (`.srm`) have the same size and layout as in the replaced core and work in both directions. Test both directions.
 - Save states of the replaced core are not converted.
-- Save states are identical on every platform: fixed-size little-endian fields, no pointers or `usize`. The header names the system and the format version, and newer versions of the core still load older states. `nostyra-snes` does not do the last part yet: it accepts only its current format.
+- Save states are identical on every platform: fixed-size little-endian fields, no pointers or `usize`. The header names the system and the format version, and newer versions of the core still load older states.
 - Naming: crate `nostyra-<family>`, library `nostyra_<family>_libretro`.
 
 ## TypeScript / React (M1+)
