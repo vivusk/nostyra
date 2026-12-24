@@ -207,9 +207,14 @@ impl Console {
         } else {
             None
         };
-        if let Some(vector) = interrupt {
+        let entered = interrupt.is_some_and(|vector| {
+            let before = bus.clock;
+            bus.clock = self.cpu.interrupt(bus, vector, before);
+            // A stopped CPU does not answer.
+            bus.clock != before
+        });
+        if entered {
             bus.idle.dirty = true;
-            bus.clock = self.cpu.interrupt(bus, vector, bus.clock);
             bus.one_more = false;
             bus.pay_for_sound(BREAK);
         }
@@ -218,7 +223,7 @@ impl Console {
         if one_more {
             // Whatever is waiting comes after that one.
             bus.next_event = bus.clock + 1;
-        } else if interrupt.is_some() || late > 0 {
+        } else if entered || late > 0 {
             bus.let_one_run(bus.clock);
         }
     }

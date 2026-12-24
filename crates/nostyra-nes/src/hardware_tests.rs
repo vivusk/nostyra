@@ -256,3 +256,23 @@ fn boards_show_the_same_after_loading_an_early_state() {
         }
     }
 }
+
+#[test]
+fn a_stopped_cpu_does_not_answer_interrupts() {
+    // Allows the NMI, then stops.
+    let mut console = with(&rom(0, 0, true), &[0xA9, 0x80, 0x8D, 0x00, 0x20, 0x02]);
+    for _ in 0..2 {
+        console.run_frame(true);
+    }
+    let state = state(&mut console);
+    assert!(console.load_state(&state));
+    console.run_frame(true);
+    assert_eq!(console.cpu.pc, 0x305);
+    console.reset();
+    // The handler of the NMI, and what the program does until it comes.
+    for at in [0x305, 0x334] {
+        console.work_ram()[at..at + 3].copy_from_slice(&[0x4C, at as u8, 0x03]);
+    }
+    console.run_frame(true);
+    assert_eq!(console.cpu.pc, 0x334);
+}
