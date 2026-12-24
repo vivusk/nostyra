@@ -25,6 +25,8 @@ const CAPACITOR: u32 = 9;
 const SCALE: i32 = 45;
 /// The same for the Game Boy Advance, whose mixer has a fixed range: see `set_mixer`.
 const ADVANCE_SCALE: i32 = 12;
+/// Clocks per frame that are kept at most: a second. Later changes count as made then.
+const LONGEST: i64 = 1 << 22;
 /// The Game Boy's four channels and the two sample channels of the Game Boy Advance.
 const CHANNELS: usize = 6;
 
@@ -99,7 +101,7 @@ impl Synth {
         }
         self.current[channel] = new;
         let (left, right) = (new[0] - old[0], new[1] - old[1]);
-        let at = clock.wrapping_sub(self.origin) as usize;
+        let at = (clock.wrapping_sub(self.origin) as i64).clamp(0, LONGEST) as usize;
         let sample = at / CLOCKS;
         if self.differences.len() < sample + TAPS {
             self.differences.resize(sample + 2 * TAPS, [0; 2]);

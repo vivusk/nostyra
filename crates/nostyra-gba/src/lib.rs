@@ -46,3 +46,5 @@ mod state_tests;
 #[cfg(test)]
 mod test_programs;
 mod timer;
+#[cfg(test)]
+mod timer_tests;

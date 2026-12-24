@@ -165,7 +165,7 @@ impl Console {
         self.run_timers(clock);
         let timer = &mut self.timers.all[index];
         let was_on = timer.is_on();
-        let old_shift = timer.shift();
+        let old = (timer.cascades(), timer.shift());
         timer.control = value & 0xC7;
         if index == 0 {
             timer.control &= !4;
@@ -173,7 +173,8 @@ impl Console {
         if timer.is_on() && !was_on {
             timer.counter = timer.reload;
             timer.since = clock + START_DELAY;
-        } else if timer.shift() != old_shift {
+        } else if (timer.cascades(), timer.shift()) != old {
+            // A timer that cascaded has not looked at the clock until now.
             timer.since = clock;
         }
         self.timers_changed();
