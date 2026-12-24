@@ -343,7 +343,7 @@ mod tests {
 
     #[test]
     fn sega_cartridges_switch_banks_and_ram() {
-        let mut memory = Memory8::new(System::MasterSystem, &rom(0x2_0000));
+        let mut memory = Memory8::new(System::Sms, &rom(0x2_0000));
         assert_eq!(slots(&memory), [0, 1, 2, 3, 4, 5]);
         for (at, bank) in [(0xFFFD, 3), (0xFFFE, 7), (0xFFFF, 9)] {
             memory.write(at, bank);
@@ -363,7 +363,7 @@ mod tests {
     fn codemasters_cartridges_have_their_own_registers() {
         let mut rom = rom(0x2_0000);
         rom[0x7FE6..0x7FEA].copy_from_slice(&[0x34, 0x12, 0xCC, 0xED]);
-        let mut memory = Memory8::new(System::MasterSystem, &rom);
+        let mut memory = Memory8::new(System::Sms, &rom);
         assert_eq!(slots(&memory), [0, 1, 2, 3, 0, 1]);
         for (at, bank) in [(0, 1), (0x4000, 0x82), (0x8000, 3)] {
             memory.write(at, bank);

@@ -6,6 +6,7 @@ use bus::Bus8;
 use nostyra_core_kit::{StateCodec, MAX_PORTS};
 
 use crate::cartridge8::Memory8;
+use crate::dc_filter::DcFilter;
 use crate::psg::{NoiseKind, Psg};
 use crate::step_buffer::StepBuffer;
 use crate::system::System;
@@ -24,8 +25,7 @@ pub struct Console8 {
     cpu: Z80,
     bus: Bus8,
     audio: Vec<i16>,
-    /// Slowly follows the middle of the sound, which is then taken away.
-    middle: [i32; 2],
+    filter: DcFilter,
     /// Whether a frame has been played.
     running: bool,
 }
@@ -57,7 +57,7 @@ impl Console8 {
                 StepBuffer::new(SAMPLE_RATE, clock, longest),
             ),
             audio: Vec::with_capacity(4096),
-            middle: [0; 2],
+            filter: DcFilter::default(),
             running: false,
         };
         console.reset();
@@ -106,14 +106,10 @@ impl Console8 {
         self.bus.psg.rebase(end);
         self.bus.line_start = 0;
         if audio {
-            let (audio, middle) = (&mut self.audio, &mut self.middle);
-            self.bus.steps.finish(end, |_, level| {
-                for (middle, level) in middle.iter_mut().zip(level) {
-                    *middle += ((level << 10) - *middle) >> 10;
-                    let sample = level - (*middle >> 10);
-                    audio.push(sample.clamp(-0x8000, 0x7FFF) as i16);
-                }
-            });
+            let (audio, filter) = (&mut self.audio, &mut self.filter);
+            self.bus
+                .steps
+                .finish(end, |_, level| audio.extend(filter.filter(level)));
         }
     }
 

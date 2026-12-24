@@ -120,7 +120,7 @@ impl Vdp {
         for at in 0..count.min(on_line) {
             let number = usize::from(self.rows.numbers[line][at]);
             let entry = self.sprite_table[number];
-            let rest = self.vram[table as usize / 4 + number * 2 + 1 & 0x3FFF];
+            let rest = self.vram[(table as usize / 4 + number * 2 + 1) & 0x3FFF];
             let (name, x) = ((rest >> 16) as u16, rest as u16 & 0x1FF);
             if x == 0 {
                 hidden |= can_hide;
@@ -134,7 +134,7 @@ impl Vdp {
                 let (top, _) = place(entry, double);
                 let mut row = (line as i32 - top) as u32;
                 let tile_bytes = if double {
-                    row = row * 2 | u32::from(self.odd_field);
+                    row = (row * 2) | u32::from(self.odd_field);
                     64
                 } else {
                     32
@@ -151,7 +151,7 @@ impl Vdp {
                 }
                 list.parts[list.count] = SpritePart {
                     x,
-                    look: (name >> 13 & 3) as u8 * 0x10 | (name >> 15) as u8 * FRONT,
+                    look: ((name >> 13 & 3) as u8 * 0x10) | ((name >> 15) as u8 * FRONT),
                     flipped,
                     address: address as u16,
                     step: if flipped { -step } else { step },

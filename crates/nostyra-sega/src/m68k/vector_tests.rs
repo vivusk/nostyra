@@ -75,7 +75,7 @@ fn known_errors(name: &str, before: &M68k, after: &M68k, opcode: u16) -> (u16, b
     }
     // ADDQ.L and SUBQ.L to an address register take 8 cycles, not 6. A DIVS that overflows
     // late takes as long as one that does not.
-    let quick = opcode & 0xF0F8 == 0x5088 || opcode & 0xF0F8 == 0x5188;
+    let quick = opcode & 0xF0F8 == 0x5088;
     let overflow = name.contains("[DIVS") && after.sr() & 2 != 0;
     (0, quick && opcode & 0xC0 == 0x80 || overflow)
 }

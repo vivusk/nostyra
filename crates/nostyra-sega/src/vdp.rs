@@ -102,11 +102,10 @@ state_fields!(Vdp: cram, vsram, sprite_table, registers, address, code, half_com
 
 impl Vdp {
     pub fn new(pal: bool) -> Self {
-        let lines: Vec<Line> = vec![Line::default(); MAX_HEIGHT];
         let mut vdp = Self {
             pal,
             drawing: true,
-            vram: vec![0; 0x4000].try_into().expect("same length"),
+            vram: Box::new([0; 0x4000]),
             cram: [0; 64],
             vsram: [0; 64],
             sprite_table: [0; 80],
@@ -135,7 +134,7 @@ impl Vdp {
             vsram_changes: 0,
             palette_changes: 0,
             palette: Box::new([0; 256]),
-            lines: lines.try_into().ok().expect("same length"),
+            lines: Box::new(std::array::from_fn(|_| Line::default())),
             pixels: vec![0; WIDTH * MAX_HEIGHT],
         };
         vdp.registers[15] = 2;

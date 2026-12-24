@@ -75,11 +75,7 @@ impl Bus8 {
     pub(super) fn reset(&mut self) {
         self.memory.reset();
         // The Master System's start-up program leaves this in memory; some games mind.
-        let fill = if self.system == System::MasterSystem {
-            0xF0
-        } else {
-            0
-        };
+        let fill = if self.system == System::Sms { 0xF0 } else { 0 };
         self.memory.work_ram().fill(fill);
         self.video = Video8::new(self.system, self.video.pal);
         self.psg.reset();

@@ -155,7 +155,7 @@ impl Vdp {
             return;
         }
         let pixels = spread(pattern, name & 0x800 != 0);
-        let look = (name >> 13 & 3) as u8 * 0x10 | (name >> 15) as u8 * FRONT;
+        let look = ((name >> 13 & 3) as u8 * 0x10) | ((name >> 15) as u8 * FRONT);
         let pixels = (pixels | all(look)) & opaque(pixels) | all(raised);
         save(row, at, merge(pixels, under));
     }

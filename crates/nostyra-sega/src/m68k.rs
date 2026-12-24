@@ -106,10 +106,6 @@ impl M68k {
         self.idle.forget();
     }
 
-    pub fn forget_loop(&mut self) {
-        self.idle.forget();
-    }
-
     /// Runs until the clock reaches `end`; the last instruction may go past it.
     pub fn run<BUS: M68kBus>(&mut self, bus: &mut BUS, end: i32) {
         self.idle.forget();

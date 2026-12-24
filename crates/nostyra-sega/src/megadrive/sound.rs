@@ -184,8 +184,7 @@ impl Chips {
     }
 
     fn read_ym(&mut self, now: i32) -> u8 {
-        self.ym.run(now, self.listening);
-        self.ym.status(now)
+        self.ym.status(now, self.listening)
     }
 
     /// The lower half of the Z80's address space. The time is in master clocks.
@@ -196,8 +195,7 @@ impl Chips {
                 return std::mem::replace(cell, value) != value;
             }
             0x4000..0x6000 => {
-                self.ym.run(now, self.listening);
-                self.ym.write(address as u8 & 3, value, now);
+                self.ym.write(address as u8 & 3, value, now, self.listening);
             }
             0x6000..0x6100 => {
                 self.bank = self.bank >> 1 & 0x7F_8000 | u32::from(value & 1) << 23;

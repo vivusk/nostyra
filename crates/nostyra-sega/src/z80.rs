@@ -127,12 +127,6 @@ impl Z80 {
         self.idle.forget();
     }
 
-    /// Something outside changed memory or a device: what a loop has seen may be old.
-    #[inline]
-    pub fn forget_loop(&mut self) {
-        self.idle.forget();
-    }
-
     /// Runs until the clock reaches `until`; the last instruction may go past it.
     pub fn run<BUS: Z80Bus>(&mut self, bus: &mut BUS, until: i32) {
         self.until = until;

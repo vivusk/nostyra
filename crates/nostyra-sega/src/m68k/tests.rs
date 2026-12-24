@@ -80,7 +80,7 @@ fn a_waiting_loop_is_skipped_and_ends_at_the_same_time() {
         bus.changes_at = 100_000;
         while cpu.pc != 0x20C {
             if !skip {
-                cpu.forget_loop();
+                cpu.idle.forget();
             }
             if skip {
                 // In pieces, as the console does it.

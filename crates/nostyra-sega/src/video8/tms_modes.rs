@@ -33,7 +33,7 @@ impl Video8 {
                 out[8 + column * 6..][..6].copy_from_slice(&pixels[..6]);
             }
         } else {
-            for (column, pixels) in out.chunks_exact_mut(8).enumerate() {
+            for (column, pixels) in out.as_chunks_mut::<8>().0.iter_mut().enumerate() {
                 let name = name(column);
                 let (bits, colors) = if multicolor {
                     let at = patterns + name * 8 + (row & 3) * 2 + (y >> 2);

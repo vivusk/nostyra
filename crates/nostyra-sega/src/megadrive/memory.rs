@@ -129,10 +129,11 @@ impl Memory16 {
     #[inline]
     pub fn write_ram16(&mut self, address: u32, value: u16) -> bool {
         let place = (address & 0xFFFE) as usize;
-        let cell: &mut [u8; 2] = (&mut self.data[place..place + 2])
-            .try_into()
-            .expect("two bytes");
-        std::mem::replace(cell, value.to_le_bytes()) != value.to_le_bytes()
+        let cell = &mut self.data[place..place + 2];
+        let new = value.to_le_bytes();
+        let changed = *cell != new;
+        cell.copy_from_slice(&new);
+        changed
     }
 
     #[inline]

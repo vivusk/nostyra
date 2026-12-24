@@ -1,4 +1,5 @@
 //! Whole consoles, with the project's own test ROMs.
+#![allow(clippy::unwrap_used)] // helpers outside #[test] functions
 
 use nostyra_core_kit::{Content, Input, Machine, Memory, Outputs, SavedState};
 use nostyra_sega_libretro::libretro_core::Console;

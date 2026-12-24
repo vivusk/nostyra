@@ -5,7 +5,7 @@ use std::path::Path;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum System {
     Sg1000,
-    MasterSystem,
+    Sms,
     GameGear,
     MegaDrive,
 }
@@ -19,7 +19,7 @@ impl System {
             .to_ascii_lowercase();
         match extension.as_str() {
             "sg" => Self::Sg1000,
-            "sms" => Self::MasterSystem,
+            "sms" => Self::Sms,
             "gg" => Self::GameGear,
             _ => Self::MegaDrive,
         }
@@ -29,7 +29,7 @@ impl System {
     pub fn tag(self) -> [u8; 8] {
         *match self {
             Self::Sg1000 => b"NOSTSG1K",
-            Self::MasterSystem => b"NOSTSMS_",
+            Self::Sms => b"NOSTSMS_",
             Self::GameGear => b"NOSTGGEA",
             Self::MegaDrive => b"NOSTMEGA",
         }

@@ -3,6 +3,7 @@
 
 mod cartridge8;
 mod console8;
+mod dc_filter;
 pub mod libretro_core;
 mod m68k;
 mod megadrive;

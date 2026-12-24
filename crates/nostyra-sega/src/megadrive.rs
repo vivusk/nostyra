@@ -8,9 +8,10 @@ mod sound;
 
 use nostyra_core_kit::{StateCodec, StateItem, MAX_PORTS};
 
+use crate::dc_filter::DcFilter;
 use crate::m68k::M68k;
 use crate::step_buffer::StepBuffer;
-use crate::vdp::{self, Vdp, LINE};
+use crate::vdp::{Vdp, LINE};
 use bus::Bus;
 use memory::Memory16;
 pub use memory::MAX_BATTERY;
@@ -32,6 +33,7 @@ pub struct MegaDrive {
     audio: Vec<i16>,
     /// Sound of the noise chip, waiting to be mixed.
     beeps: Vec<[i32; 2]>,
+    filter: DcFilter,
     /// Whether a frame has been played.
     running: bool,
 }
@@ -72,6 +74,7 @@ impl MegaDrive {
             ),
             audio: Vec::with_capacity(4096),
             beeps: Vec::with_capacity(2048),
+            filter: DcFilter::default(),
             running: false,
         };
         console.cpu.reset(&mut console.bus);
@@ -151,9 +154,8 @@ impl MegaDrive {
         let tones = &mut chips.ym.samples;
         let count = tones.len().min(beeps.len());
         for (tone, beep) in tones.drain(..count).zip(beeps.drain(..count)) {
-            for (tone, beep) in tone.into_iter().zip(beep) {
-                self.audio.push((tone + beep).clamp(-0x8000, 0x7FFF) as i16);
-            }
+            let level = [tone[0] + beep[0], tone[1] + beep[1]];
+            self.audio.extend(self.filter.filter(level));
         }
     }
 
@@ -233,7 +235,7 @@ impl Region {
 fn deinterleave(file: &[u8]) -> Vec<u8> {
     let start = file.len() % 0x4000;
     let mut rom = Vec::with_capacity(file.len());
-    for block in file[start..].chunks_exact(0x4000) {
+    for block in file[start..].as_chunks::<0x4000>().0 {
         let (odd, even) = block.split_at(0x2000);
         rom.extend(even.iter().zip(odd).flat_map(|(even, odd)| [*even, *odd]));
     }
