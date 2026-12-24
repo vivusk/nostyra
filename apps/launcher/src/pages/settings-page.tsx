@@ -4,6 +4,7 @@ import { capabilities } from "../backend";
 import { SettingsCategoryNav } from "../components/settings/settings-category-nav";
 import { SettingsSection } from "../components/settings/settings-section-card";
 import { SETTINGS_SECTIONS } from "../components/settings/settings-section-registry";
+import { useCoreChoices } from "../hooks/use-core-choices";
 import { useSetupState } from "../hooks/use-library-queries";
 import { resolveSettingsCategory, settingsCategories } from "../lib/settings-categories";
 import { useNavigation } from "../navigation/navigation-context";
@@ -15,7 +16,9 @@ import { PageHeader } from "./page-header";
 export function SettingsPage() {
   const { route, navigate } = useNavigation();
   const { data: setup } = useSetupState();
-  const categories = settingsCategories(capabilities, isMobile(setup));
+  const { data: coreChoices } = useCoreChoices();
+  // Still loading counts as "there is a choice": the remembered category must not be lost.
+  const categories = settingsCategories(capabilities, isMobile(setup), coreChoices?.length === 0);
   const active = resolveSettingsCategory(
     route.page === "settings" ? route.category : null,
     readLastSettingsCategory(),

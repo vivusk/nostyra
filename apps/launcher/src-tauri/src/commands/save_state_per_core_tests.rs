@@ -9,6 +9,11 @@ use crate::commands::state_load_rule::StateLoadRule;
 use ipc_protocol::StateSidecar;
 use system_catalog::NOSTYRA_SNES;
 
+/// All cores of the system keep their states in `dir`, as on the desktop.
+fn count_other_states(dir: &Path, system_id: &str, used_prefix: &str) -> Vec<OtherCoreStates> {
+    count_states_of_others(system_id, used_prefix, |_| Ok(Some(dir.to_owned()))).unwrap()
+}
+
 const OWN_FILES: [&str; 5] = [
     "nostyra-slot1.state",
     "nostyra-slot1.json",
@@ -129,4 +134,45 @@ fn no_other_core_no_count() {
     write_states(temp.path());
     assert!(count_other_states(temp.path(), "psx", "").is_empty());
     assert!(count_other_states(temp.path(), "no-such-system", "").is_empty());
+}
+
+/// On a phone Mesen has a private folder, our core the save folder: each is counted where
+/// it is, and a file of Mesen's name in the save folder is not one of this device's states.
+#[test]
+fn mobile_other_core_states_are_counted_in_the_folder_of_each_core() {
+    use crate::mobile_resume_location::{private_state_dir, resume_location};
+    use system_catalog::NOSTYRA_NES;
+
+    let data = scratch();
+    let root = data.path();
+    let target = GameDataTarget {
+        system: "nes".into(),
+        rom_path: "roms/Game.nes".into(),
+        content_sha1: "aa11".into(),
+        missing: false,
+    };
+    let saves = target.saves_dir(root).unwrap();
+    let private = private_state_dir(root, &target, "owner-a");
+    let write = |dir: &Path, names: &[&str]| {
+        std::fs::create_dir_all(dir).unwrap();
+        for name in names {
+            std::fs::write(dir.join(name), b"state").unwrap();
+        }
+    };
+    write(
+        &private,
+        &["slot0.state", "slot5.state", "auto.state", "auto.png"],
+    );
+    write(&saves, &["slot1.state", "nostyra-slot2.state"]);
+    let others = |used_prefix: &str| {
+        let found = count_states_of_others("nes", used_prefix, |core| {
+            let account = || Ok::<_, ()>(Some("owner-a".to_owned()));
+            let location = resume_location(root, &target, core, account).unwrap();
+            Ok(location.map(|location| location.into_folder()))
+        });
+        let found = found.unwrap().into_iter();
+        found.map(|o| (o.core_name, o.count)).collect::<Vec<_>>()
+    };
+    assert_eq!(others(NOSTYRA_NES.state_stem_prefix), [("Mesen", 3)]);
+    assert_eq!(others(""), [("Nostyra NES", 1)]);
 }

@@ -27,19 +27,19 @@ class PlayStationCoreTest {
                 File(root, "save").path, File(root, "journal").path, File(root, "states").path,
             ))
             repeat(90) { GameSession.nativeFrame(0, true, false) }
-            assertEquals(1, GameSession.nativeState(1, false))
+            assertEquals(SLOT_1, GameSession.nativeState(1, false))
             assertTrue(GameSession.nativeAnalogPad(true))
             GameSession.nativeSticks(32767, -32767, 0, 0)
             assertTrue("Cross did not reach the DualShock", crossTurnsFrameGreen())
             assertCoreEnabledAnalog()
             repeat(4) { GameSession.nativeFrame(0, true, false) }
             assertTrue("Releasing Cross did not clear green", !framesHaveGreen(0, 1))
-            assertEquals(3, GameSession.nativeState(2, false))
-            assertEquals(3, GameSession.nativeState(1, true))
+            assertEquals(SLOTS_1_AND_2, GameSession.nativeState(2, false))
+            assertEquals(SLOTS_1_AND_2, GameSession.nativeState(1, true))
             assertTrue("Cross did not reach the DualShock after restoring a digital state", crossTurnsFrameGreen())
             assertCoreEnabledAnalog()
             assertTrue(GameSession.nativeAnalogPad(false))
-            assertEquals(3, GameSession.nativeState(2, true))
+            assertEquals(SLOTS_1_AND_2, GameSession.nativeState(2, true))
             assertTrue("Cross did not reach the digital pad after restoring a DualShock state", crossTurnsFrameGreen())
         } finally {
             GameSession.nativeClose()
@@ -100,8 +100,8 @@ class PlayStationCoreTest {
                     }
                     assertTrue("$ext did not render the test game", rendered)
                     assertTrue(GameSession.nativeFlush())
-                    assertEquals(1, GameSession.nativeState(1, false))
-                    assertEquals(1, GameSession.nativeState(1, true))
+                    assertEquals(SLOT_1, GameSession.nativeState(1, false))
+                    assertEquals(SLOT_1, GameSession.nativeState(1, true))
                 } finally {
                     GameSession.nativeClose()
                 }
@@ -109,5 +109,11 @@ class PlayStationCoreTest {
         } finally {
             root.deleteRecursively()
         }
+    }
+
+    private companion object {
+        // Occupied-slot masks are 1 shl slot, with slot 0 included.
+        const val SLOT_1 = 1 shl 1
+        const val SLOTS_1_AND_2 = (1 shl 1) or (1 shl 2)
     }
 }

@@ -30,6 +30,22 @@ All four values are required together; keep them out of the repository and build
 logs. The pinned core archives and their source revisions are listed in
 `apps/launcher/src-tauri/gen/android/app/cores/NOTICE.txt`.
 
+Every Android build also compiles [Nostyra's own cores](#nostyras-own-cores-in-a-release): the Gradle task
+`buildOwnCores` runs `cargo build --release --target aarch64-linux-android` for each line of
+`scripts/own-cores.txt`, links with the clang of `NDK_HOME` and packages the result as
+`lib/arm64-v8a/libnostyra_<core id>.so`. The build stops if a core or the NDK is missing.
+
+The device tests (`src/androidTest`) need a finished `android build` first. Then run in
+`apps/launcher/src-tauri/gen/android`:
+
+```sh
+./gradlew :app:connectedUniversalDebugAndroidTest -x rustBuildArm64Debug \
+  -PabiList=arm64-v8a -ParchList=arm64 -PtargetList=aarch64
+```
+
+They install over the debug app and Gradle removes it afterwards, with its saves: use an emulator or a
+test device. `assembleUniversalDebugAndroidTest` with the same options only compiles them.
+
 For Google Play, run `scripts/build-android-release.sh`: it creates the upload key on the
 first run (outside the repository, see the script header), builds the signed AAB and APK
 and copies them to `dist/`. The Play version code is set by hand in
@@ -53,15 +69,20 @@ The store listing links the privacy policy at `https://nostyra.com/privacy/`.
 
 The Android beta supports 13 systems with cores bundled in the ARM64 APK.
 
-| Core | Systems | ROM files |
-| --- | --- | --- |
-| Mesen | NES | `.nes` |
-| Snes9x | SNES | `.sfc`, `.smc` |
-| mGBA | Game Boy, Game Boy Color, Game Boy Advance | `.gb`, `.gbc`, `.gba` |
-| Genesis Plus GX | Mega Drive / Genesis, Master System, Game Gear, SG-1000 | `.md`, `.gen`, `.smd`, `.bin`, `.sms`, `.gg`, `.sg` |
-| Stella, ProSystem | Atari 2600, Atari 7800 | `.a26`, `.a78`, DAT-matched Atari `.bin` |
-| Handy | Atari Lynx | `.lnx`, `.lyx`, BS93 `.o` / `.bll` |
-| PCSX ReARMed | PlayStation | `.cue` with same-folder `.bin` tracks, single `.bin`, `.iso`, `.chd`, `.pbp` |
+| Default core | Nostyra core (experimental) | Systems | ROM files |
+| --- | --- | --- | --- |
+| Mesen | Nostyra NES | NES | `.nes` |
+| Snes9x | Nostyra SNES | SNES | `.sfc`, `.smc` |
+| mGBA | Nostyra GB, Nostyra GBA | Game Boy, Game Boy Color, Game Boy Advance | `.gb`, `.gbc`, `.gba` |
+| Genesis Plus GX | Nostyra Sega | Mega Drive / Genesis, Master System, Game Gear, SG-1000 | `.md`, `.gen`, `.smd`, `.bin`, `.sms`, `.gg`, `.sg` |
+| Stella, ProSystem | Nostyra Atari | Atari 2600, Atari 7800 | `.a26`, `.a78`, DAT-matched Atari `.bin` |
+| Handy | Nostyra Lynx | Atari Lynx | `.lnx`, `.lyx`, BS93 `.o` / `.bll` |
+| PCSX ReARMed | | PlayStation | `.cue` with same-folder `.bin` tracks, single `.bin`, `.iso`, `.chd`, `.pbp` |
+
+The default core plays until you pick another one in **Settings → Emulation → Core per system**. The
+choice counts from the next Play. Both cores use the same in-game save. Save states are separate
+and stay on the device when you switch: those of a Nostyra core are `nostyra-slotN.*` and
+`nostyra-auto.*` in the game's save folder.
 
 For PlayStation games with CD audio, keep the original `.cue` and all its
 tracks together or use a single `.chd`. The app temporarily copies disc data
@@ -88,7 +109,8 @@ can load each other's slots 0–9 when the state formats match. Each slot consis
 `slotN.state` and `slotN.json` in `saves/<system>/<rom key> [ID8]/`. These slots are shared
 across Google accounts on the device. Android saves a resume point on clean exit by default. The next Play offers Continue or
 Start fresh according to the resume setting. Android creates local previews for numbered slots and resume points.
-Load from the in-game menu. Other systems have five device-local slots.
+Load from the in-game menu. The default cores of other systems have device-local slots 0–5; Nostyra cores
+have slots 0–9 on every system.
 
 Before upgrading from a beta, save in the game's own menu. Android warns once per game
 when it finds old SNES or Sega beta states (including Supafaust, bsnes, BlastEm and
@@ -129,7 +151,7 @@ Local folder works on both Android builds through the system folder picker.
 Neither destination syncs games that Android cannot play.
 
 Both cover in-game saves, cartridge clocks, Lynx EEPROM and PlayStation memory cards.
-Android automatically includes numbered slots 0–9 for Snes9x and Genesis Plus GX.
+Android automatically includes numbered slots 0–9 for Snes9x, Genesis Plus GX and Nostyra cores.
 Enable **Also sync save states** on desktop. Local slots are shared across accounts.
 Android excludes resume points, web states and other cores' states. Thumbnails stay local.
 
@@ -548,7 +570,7 @@ dev server at `localhost:1420`.
 ### Nostyra's own cores in a release
 
 The cores written for Nostyra (GPL-3.0-or-later) are built from this repository and ship inside the
-desktop app; all other cores are downloaded on first use. `scripts/own-cores.txt` lists them, one
+desktop and Android apps; all other desktop cores are downloaded on first use. `scripts/own-cores.txt` lists them, one
 `<cargo package> <library stem>` per line, and the packaging scripts build, copy and count what it
 lists: a new core needs one more line there. The launcher looks beside its executable, then in
 `../Frameworks` (`bundled_core_path.rs`).
@@ -565,6 +587,11 @@ lists: a new core needs one more line there. The launcher looks beside its execu
 | **Total** | | **6,379,728** | **12,851,808** |
 
 Measured on macOS with 0.7.1 release builds, before signing (2026-12-24).
+
+On Android (ARM64) the seven cores take 7,061,680 bytes stripped. They add about 2.2 MiB to a release
+APK or AAB (measured by compressing the stripped libraries, not from a signed release) and 2.6 MiB to the
+debug APK, which was 140,260,361 bytes with them. All use 16 KB pages; check a build with
+`llvm-readelf -lW <library> | grep LOAD` (last column `0x4000`).
 
 ### Release (GitHub Actions)
 

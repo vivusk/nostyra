@@ -13,7 +13,7 @@ export function OtherCoreStatesNote({ game }: { game: GameDetail }) {
   const { navigate } = useNavigation();
   if (!others?.length || choicesPending) return null;
   const label = systemLabel(systems, game.platformId);
-  const choice = choices?.find(({ systemId }) => systemId === game.platformId);
+  const choice = choices && (choices.find(({ systemId }) => systemId === game.platformId) ?? null);
   return (
     <div className="flex max-w-[720px] flex-col gap-2 rounded-card border border-border bg-surface p-4 text-sm text-text-soft">
       {others.map((states) => (
@@ -21,13 +21,15 @@ export function OtherCoreStatesNote({ game }: { game: GameDetail }) {
           {otherCoreStatesText(states, label, choice)}
         </p>
       ))}
-      <button
-        type="button"
-        onClick={() => navigate({ page: "settings", category: "emulation" })}
-        className="cursor-pointer self-start border-0 bg-transparent p-0 font-body text-sm font-bold text-link"
-      >
-        Open Settings
-      </button>
+      {choice !== null && (
+        <button
+          type="button"
+          onClick={() => navigate({ page: "settings", category: "emulation" })}
+          className="cursor-pointer self-start border-0 bg-transparent p-0 font-body text-sm font-bold text-link"
+        >
+          Open Settings
+        </button>
+      )}
     </div>
   );
 }

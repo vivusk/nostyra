@@ -96,7 +96,7 @@ export function SaveStatesTab({ game }: { game: GameDetail }) {
           ))}
         </div>
       )}
-      {!mobile && <OtherCoreStatesNote game={game} />}
+      <OtherCoreStatesNote game={game} />
       {!mobile && capabilities.memoryCards && <MemoryCardsPanel gameId={game.id} running={running} missing={game.missing} />}
       {confirmSlot !== null && (
         <ConfirmDialog

@@ -57,18 +57,13 @@ pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeStateNotice(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeStateDirectory(
+pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeStateThumbnail(
     env: JNIEnv,
     _: JClass,
+    slot: jint,
 ) -> jni::sys::jstring {
-    SESSION.with(|session| {
-        session
-            .borrow()
-            .as_ref()
-            .and_then(|game| {
-                env.new_string(game.slots.directory().to_string_lossy())
-                    .ok()
-            })
-            .map_or(std::ptr::null_mut(), |path| path.into_raw())
-    })
+    SESSION
+        .with(|s| s.borrow().as_ref()?.slots.thumbnail(slot))
+        .and_then(|path| env.new_string(path.to_string_lossy()).ok())
+        .map_or(std::ptr::null_mut(), |path| path.into_raw())
 }

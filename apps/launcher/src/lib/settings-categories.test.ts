@@ -29,6 +29,8 @@ test("desktop shows all five categories with every section in order", () => {
       ["app", ["data-folder", "updates", "about"]],
     ],
   );
+  // Core downloads stay, whatever there is to choose.
+  assert.deepEqual(settingsCategories(desktop, false, true), settingsCategories(desktop));
 });
 
 test("web hides Online and the capability-gated sections", () => {
@@ -49,10 +51,18 @@ test("Android shows only the sections backed by its launcher and game activity",
     categories.map((c) => [c.id, c.sections]),
     [
       ["library", ["rom-folders", "artwork"]],
+      ["emulation", ["cores"]],
       ["online", ["achievements", "cloud-saves"]],
       ["app", ["about"]],
     ],
   );
+  assert.equal(resolveSettingsCategory("emulation", "online", categories), "emulation");
+  assert.equal(resolveSettingsCategory("gameplay", "online", categories), "online");
+});
+
+test("a mobile app with one core per system has no Emulation category", () => {
+  const categories = settingsCategories(desktop, true, true);
+  assert.deepEqual(categories.map((c) => c.id), ["library", "online", "app"]);
   assert.equal(resolveSettingsCategory("emulation", "online", categories), "online");
   assert.equal(resolveSettingsCategory("emulation", "gameplay", categories), "library");
 });

@@ -15,7 +15,8 @@ object GameSession {
     @JvmStatic external fun nativeFps(): Double
     @JvmStatic external fun nativeRate(): Double
     @JvmStatic external fun nativeAudio(): ShortArray
-    @JvmStatic external fun nativeStateDirectory(): String?
+    /** Picture file of a slot, null for one that does not exist. */
+    @JvmStatic external fun nativeStateThumbnail(slot: Int): String?
     @JvmStatic external fun nativeStateSlotRange(): Int
     @JvmStatic external fun nativeStateNotice(): String?
     @JvmStatic external fun nativeStateSlots(): Int

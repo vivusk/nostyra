@@ -70,6 +70,18 @@ impl StateSlots {
         }
     }
 
+    /// The picture file of a slot (-1 = resume point): the native screens take the whole
+    /// path from here, so they never build a state file name themselves.
+    #[cfg_attr(target_os = "ios", allow(dead_code))]
+    pub fn thumbnail(&self, slot: i32) -> Option<PathBuf> {
+        let slot = self.checked_slot(slot).ok()?;
+        let prefix = match self {
+            Self::Shared { prefix, .. } => prefix,
+            Self::Legacy { .. } => "",
+        };
+        Some(shared::thumbnail(self.directory(), prefix, slot))
+    }
+
     pub fn take_notice(&mut self) -> Option<String> {
         match self {
             Self::Shared { notice, .. } => notice.take(),

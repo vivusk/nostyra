@@ -146,6 +146,51 @@ val unpackCores by tasks.registering {
 android.sourceSets.getByName("main").jniLibs.srcDir(coreOutput.get().asFile)
 tasks.named("preBuild").configure { dependsOn(unpackCores) }
 
+// Nostyra's own cores (scripts/own-cores.txt) are built from this repository with the app.
+// Cargo decides what is out of date, so the task always runs.
+val ownCoreOutput = layout.buildDirectory.dir("generated/nostyraOwnCores")
+val buildOwnCores by tasks.registering(Exec::class) {
+    notCompatibleWithConfigurationCache("Runs cargo for the cores listed in scripts/own-cores.txt")
+    val target = "aarch64-linux-android"
+    val repository = file("../../../../../..").canonicalFile
+    val list = repository.resolve("scripts/own-cores.txt")
+    inputs.file(list)
+    outputs.dir(ownCoreOutput)
+    outputs.upToDateWhen { false }
+    // Cargo package to library stem.
+    val cores = list.readLines().map(String::trim).filter { it.isNotEmpty() && !it.startsWith("#") }.map { line ->
+        val words = line.split(Regex("\\s+"))
+        require(words.size == 2) { "scripts/own-cores.txt: expected '<cargo package> <library stem>', got '$line'" }
+        words[0] to words[1]
+    }
+    require(cores.isNotEmpty()) { "scripts/own-cores.txt lists no core" }
+    workingDir = repository
+    commandLine(listOf("cargo", "build", "--release", "--target", target, "--target-dir", "target") +
+        cores.flatMap { (cargoPackage, _) -> listOf("-p", cargoPackage) })
+    doFirst {
+        val ndk = System.getenv("NDK_HOME")?.takeIf(String::isNotBlank)
+            ?: throw GradleException("NDK_HOME is not set: Nostyra's own cores need NDK 28.2.13676358 to link")
+        val api = android.defaultConfig.minSdk
+        val suffix = if (System.getProperty("os.name").startsWith("Windows")) ".cmd" else ""
+        val linker = File(ndk, "toolchains/llvm/prebuilt").listFiles().orEmpty()
+            .map { it.resolve("bin/$target$api-clang$suffix") }.firstOrNull(File::isFile)
+            ?: throw GradleException("No $target$api-clang in NDK_HOME ($ndk)")
+        environment("CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER", linker.path)
+    }
+    doLast {
+        val folder = ownCoreOutput.get().dir("arm64-v8a").asFile
+        check(folder.deleteRecursively()) { "Cannot clear the generated Nostyra cores" }
+        cores.forEach { (cargoPackage, stem) ->
+            val built = repository.resolve("target/$target/release/lib$stem.so")
+            check(built.isFile) { "cargo built no ${built.name} for $cargoPackage" }
+            // The app finds a core by its id: the stem without the libretro ending.
+            built.copyTo(folder.resolve("libnostyra_${stem.removeSuffix("_libretro")}.so"))
+        }
+    }
+}
+android.sourceSets.getByName("main").jniLibs.srcDir(ownCoreOutput.get().asFile)
+tasks.named("preBuild").configure { dependsOn(buildOwnCores) }
+
 val coreNotices by tasks.registering(Sync::class) {
     from(layout.projectDirectory.dir("cores")) {
         include("NOTICE.txt", "LICENSE-*.txt")

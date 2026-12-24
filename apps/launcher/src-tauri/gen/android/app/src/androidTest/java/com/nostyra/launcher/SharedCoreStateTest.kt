@@ -7,6 +7,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.zip.CRC32
 import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -101,6 +102,42 @@ class SharedCoreStateTest {
             }
             session(f.core, f.ext) { assertNull(GameSession.nativeStateNotice()) }
             assertTrue(old.isFile)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    /** Switching the core of a system: one in-game save, separate states. */
+    @Test fun twoSnesCoresShareTheSaveAndKeepTheirStates() {
+        val sram = File(save, "save.srm")
+        fun boots(): Int {
+            GameSession.nativeFlush()
+            return sram.readBytes()[0].toInt()
+        }
+        try {
+            save.mkdirs()
+            sram.writeBytes(ByteArray(2048).apply { this[0] = 7 })
+            session("snes9x", "sfc") {
+                assertEquals(8, boots())
+                assertEquals(2, GameSession.nativeState(1, false))
+            }
+            val names = listOf("slot1.state", "slot1.json")
+            val before = names.map { File(save, it).readBytes() }
+            session("nostyra_snes", "sfc") {
+                assertEquals(9, boots())
+                assertEquals(0, GameSession.nativeStateSlots())
+                assertEquals(2, GameSession.nativeState(1, false))
+                assertEquals(6, GameSession.nativeState(2, false))
+            }
+            names.zip(before).forEach { (name, bytes) -> assertArrayEquals(name, bytes, File(save, name).readBytes()) }
+            assertTrue(File(save, "save.srm.before-import-nostyra_snes").isFile)
+            session("snes9x", "sfc") {
+                assertEquals(10, boots())
+                assertEquals(2, GameSession.nativeStateSlots())
+                assertEquals(2, GameSession.nativeState(1, true))
+                assertEquals(8, boots())
+            }
+            assertTrue(File(save, "nostyra-slot1.state").isFile)
         } finally {
             root.deleteRecursively()
         }

@@ -97,6 +97,11 @@ test("states kept by another core", () => {
     otherCoreStatesText({ coreName: "Snes9x", count: 1 }, "SNES", undefined),
     "1 save state from Snes9x is kept. Switch the SNES core in Settings → Emulator cores to use it.",
   );
+  // A phone app with one core for the system: Settings has nothing to switch.
+  assert.equal(
+    otherCoreStatesText({ coreName: "Nostyra SNES", count: 1 }, "SNES", null),
+    "1 save state from Nostyra SNES is kept. It will be back when the core is available.",
+  );
   // The same whether the missing core is still the chosen one or Snes9x was picked since.
   const options = [snes9x, { ...own, available: false }];
   const chosen = { ...never, storedCoreId: "nostyra_snes", unavailable: { id: "nostyra_snes", displayName: "Nostyra SNES" }, options };

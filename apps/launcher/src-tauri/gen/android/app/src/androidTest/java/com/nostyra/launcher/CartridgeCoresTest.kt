@@ -63,14 +63,15 @@ class CartridgeCoresTest {
                         assertEquals(ext, 8, sram[0].toInt() and 0xff)
                         if (ext != "sfc") assertEquals(ext, 0xa5, sram[1].toInt() and 0xff)
                     }
-                    val mask = if (ext in listOf("sfc", "gen", "sms", "gg", "sg")) 2 else 1
-                    assertEquals(ext, mask, GameSession.nativeState(1, false))
-                    assertEquals(ext, mask, GameSession.nativeState(1, true))
-                    if (mask == 2) {
-                        assertTrue(File(directory, "save/slot1.state").isFile)
-                        assertTrue(File(directory, "save/slot1.json").isFile)
-                        if (ext == "sfc") checkSnesRewind()
-                    }
+                    // The slot mask is 1 shl slot, with slot 0 included, for every core.
+                    assertEquals(ext, 1 shl 1, GameSession.nativeState(1, false))
+                    assertEquals(ext, 1 shl 1, GameSession.nativeState(1, true))
+                    // Snes9x and Genesis Plus GX share their state files with desktop.
+                    // The other default cores keep them in a private container.
+                    val shared = ext in listOf("sfc", "gen", "sms", "gg", "sg")
+                    assertEquals(ext, shared, File(directory, "save/slot1.state").isFile)
+                    assertEquals(ext, shared, File(directory, "save/slot1.json").isFile)
+                    if (ext == "sfc") checkSnesRewind()
                 } finally {
                     GameSession.nativeClose()
                 }

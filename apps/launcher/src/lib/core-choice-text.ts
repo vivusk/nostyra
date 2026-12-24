@@ -66,15 +66,17 @@ export function detailFallbackText(coreName: string | null, fallback: CoreFallba
 }
 
 /** Save states tab: states another core has kept, and how to get back to them. Settings
- *  cannot switch to a core that is not available here, so the text does not ask for it. */
+ *  cannot switch to a core that is not available here, so the text does not ask for it.
+ *  `choice`: undefined = not known, null = this device has one core for the system. */
 export function otherCoreStatesText(
   states: OtherCoreStates,
   systemLabel: string,
-  choice: SystemCoreChoice | undefined,
+  choice: SystemCoreChoice | null | undefined,
 ): string {
   const one = states.count === 1;
   const kept = `${states.count} save ${one ? "state" : "states"} from ${states.coreName} ${one ? "is" : "are"} kept.`;
-  const missing = choice?.options.some((option) => option.displayName === states.coreName && !option.available);
+  const missing =
+    choice === null || choice?.options.some((option) => option.displayName === states.coreName && !option.available);
   if (missing) return `${kept} ${one ? "It" : "They"} will be back when the core is available.`;
   return `${kept} Switch the ${systemLabel} core in Settings → Emulator cores to use ${one ? "it" : "them"}.`;
 }

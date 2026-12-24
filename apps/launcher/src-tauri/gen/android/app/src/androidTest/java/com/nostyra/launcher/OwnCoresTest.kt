@@ -1,0 +1,159 @@
+package com.nostyra.launcher
+
+import android.content.Context
+import android.graphics.BitmapFactory
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.zip.CRC32
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Nostyra's own cores as packaged, through the same native calls as the game screen. */
+@RunWith(AndroidJUnit4::class)
+class OwnCoresTest {
+    private val systems = listOf(
+        "sfc" to "nostyra_snes", "nes" to "nostyra_nes", "gb" to "nostyra_gb", "gbc" to "nostyra_gb",
+        "gba" to "nostyra_gba", "gen" to "nostyra_sega", "sms" to "nostyra_sega",
+        "gg" to "nostyra_sega", "sg" to "nostyra_sega", "a26" to "nostyra_atari",
+        "a78" to "nostyra_atari", "lnx" to "nostyra_lynx",
+    )
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
+    private val libraries = File(context.applicationInfo.nativeLibraryDir)
+    private val root = File(context.cacheDir, "own-cores-test-${System.nanoTime()}")
+
+    @After fun cleanUp() { root.deleteRecursively() }
+
+    private fun session(directory: File, core: String, ext: String, frames: Int = 8, check: () -> Unit) {
+        directory.mkdirs()
+        val rom = File(directory, "content.$ext")
+        instrumentation.context.assets.open("nostyra-test.$ext").use { input ->
+            rom.outputStream().use { input.copyTo(it) }
+        }
+        try {
+            assertTrue(ext, GameSession.nativeOpen(
+                File(libraries, "libnostyra_$core.so").path, rom.path, File(root, "system").path,
+                File(directory, "save").path, File(directory, "journal").path, File(directory, "states").path,
+            ))
+            repeat(frames) { GameSession.nativeFrame(0, true, true) }
+            check()
+        } finally {
+            GameSession.nativeClose()
+        }
+    }
+
+    @Test fun packagedBesideTheDefaultCores() {
+        val packaged = libraries.list().orEmpty().toSet()
+        val own = systems.map { (_, core) -> "libnostyra_$core.so" }.toSet()
+        assertEquals(own, packaged.filter { it.startsWith("libnostyra_nostyra_") }.toSet())
+        for (core in listOf("genesis_plus_gx", "handy", "mesen", "mgba", "pcsx-rearmed", "prosystem", "snes9x", "stella")) {
+            assertTrue(core, "libnostyra_$core.so" in packaged)
+        }
+    }
+
+    @Test fun everySystemRendersAndRestoresAState() {
+        for ((ext, core) in systems) {
+            val directory = File(root, ext)
+            session(directory, core, ext, frames = 120) {
+                assertTrue("$ext did not render", GameSession.nativeFrame(0, true, true)?.isNotEmpty() == true)
+                assertTrue("$ext made no sound", GameSession.nativeAudio().isNotEmpty())
+                assertEquals(ext, 9, GameSession.nativeStateSlotRange())
+                assertEquals(ext, 2, GameSession.nativeState(1, false))
+                val next = GameSession.nativeFrame(0, true, true)
+                repeat(30) { GameSession.nativeFrame(0, true, true) }
+                assertEquals(ext, 2, GameSession.nativeState(1, true))
+                assertArrayEquals("$ext went on from another moment", next, GameSession.nativeFrame(0, true, true))
+                assertEquals(ext, ext == "sfc", GameSession.nativeRewindEnable(32))
+            }
+            for (name in listOf("nostyra-slot1.state", "nostyra-slot1.json")) {
+                assertTrue("$ext $name", File(directory, "save/$name").isFile)
+            }
+            assertFalse(ext, File(directory, "save/slot1.state").exists())
+            assertFalse(ext, File(directory, "states/slot1.state").exists())
+        }
+    }
+
+    /** The test ROM never writes its EEPROM, but a state of this core holds the contents. */
+    @Test fun lynxSavesItsEepromInTheFileOfHandy() {
+        val directory = File(root, "lynx")
+        val eeprom = File(directory, "save/content.eeprom")
+        val first = ByteArray(128) { (it * 3 + 1).toByte() }
+        val second = ByteArray(128) { (200 - it).toByte() }
+        fun lynx(check: () -> Unit) = session(directory, "nostyra_lynx", "lnx", check = check)
+        fun restoredFrom(slot: Int) {
+            eeprom.writeBytes(second)
+            lynx {
+                GameSession.nativeState(slot, true)
+                assertTrue(GameSession.nativeFlush())
+            }
+            assertArrayEquals("slot $slot", first, eeprom.readBytes())
+        }
+        eeprom.parentFile!!.mkdirs()
+        eeprom.writeBytes(first)
+        lynx { GameSession.nativeState(1, false) }
+        restoredFrom(1)
+        // Opened again, the core has what the file says: a new state brings it back, too.
+        lynx { GameSession.nativeState(2, false) }
+        restoredFrom(2)
+        assertFalse(File(directory, "save/save.srm").exists())
+    }
+
+    @Test fun statesOfTheDefaultCoreAreNoBetaStates() {
+        val directory = File(root, "nes")
+        val body = byteArrayOf(42)
+        val header = JSONObject().put("core_name", "Mesen").put("core_version", "0.9.9")
+            .put("created_at", 1).put("state_len", body.size)
+            .put("state_crc32", CRC32().apply { update(body) }.value).toString().toByteArray()
+        val size = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(header.size).array()
+        val container = "NSTYA\u0001".toByteArray() + size + header + body
+        val states = File(directory, "states").apply { check(mkdirs()) }
+        File(states, "slot1.state").writeBytes(container)
+        session(directory, "nostyra_nes", "nes") {
+            assertNull(GameSession.nativeStateNotice())
+            assertEquals(0, GameSession.nativeStateSlots())
+        }
+        assertEquals(listOf("slot1.state"), states.list().orEmpty().toList())
+        assertArrayEquals(container, File(states, "slot1.state").readBytes())
+    }
+
+    /** One save folder, two cores: a picture belongs to the state it was taken with. */
+    @Test fun picturesStayWithTheirCore() {
+        val directory = File(root, "pictures")
+        val save = File(directory, "save").apply { check(mkdirs()) }
+        val preferences = context.getSharedPreferences("own-cores-test", Context.MODE_PRIVATE)
+        fun saved(core: String): List<File> {
+            var files = emptyList<File>()
+            session(directory, core, "sfc") {
+                val states = GameStates(preferences, "test")
+                states.refresh()
+                states.rememberFrame(
+                    GameSession.nativeFrame(0, true, false)!!, GameSession.nativeWidth(), GameSession.nativeHeight(),
+                )
+                files = listOf(1, GameStates.RESUME_SLOT).map { slot ->
+                    states.save(slot)
+                    states.thumbnail(slot)!!
+                }
+                assertNull(states.thumbnail(10))
+            }
+            for (file in files) assertNotNull(file.name, BitmapFactory.decodeFile(file.path))
+            return files
+        }
+        val default = saved("snes9x")
+        assertEquals(listOf("slot1.png", "auto.png").map { File(save, it) }, default)
+        // Recognisable contents instead of a picture that may look the same.
+        default.forEach { it.writeText(it.name) }
+        assertEquals(listOf("nostyra-slot1.png", "nostyra-auto.png").map { File(save, it) }, saved("nostyra_snes"))
+        default.forEach { assertEquals(it.name, it.readText()) }
+    }
+}

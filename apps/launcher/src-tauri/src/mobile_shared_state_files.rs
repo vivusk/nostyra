@@ -7,7 +7,7 @@ use ipc_protocol::{
 use std::{
     fs::{self, File},
     io::{self, Read},
-    path::Path,
+    path::{Path, PathBuf},
 };
 const DAMAGED: &str = "This save state is damaged.";
 const DETAILS: &str = "This save state has no readable details.";
@@ -25,8 +25,12 @@ pub fn write(
         config_layers::write_atomically(&state_file_for(dir, prefix, slot, ext), data)
             .map_err(|_| "Could not write the state file.")?;
     }
-    let _ = fs::remove_file(state_file_for(dir, prefix, slot, THUMBNAIL_FILE_EXT));
+    let _ = fs::remove_file(thumbnail(dir, prefix, slot));
     Ok(())
+}
+/// The picture of a slot: written by the native game screen after the state.
+pub fn thumbnail(dir: &Path, prefix: &str, slot: StateSlotId) -> PathBuf {
+    state_file_for(dir, prefix, slot, THUMBNAIL_FILE_EXT)
 }
 pub fn read(
     dir: &Path,
@@ -151,4 +155,14 @@ fn mobile_states_of_two_cores_do_not_overwrite_each_other() {
     let slot = StateSlotId::Numbered(3);
     write(dir, "nostyra-", slot, &StateSidecar::default(), b"x").unwrap();
     assert!(dir.join("slot3.png").is_file() && !dir.join("nostyra-slot3.png").exists());
+    for (core, names) in cores.iter().zip([
+        ["slot3.png", "auto.png"],
+        ["nostyra-slot3.png", "nostyra-auto.png"],
+    ]) {
+        let picture = |slot| thumbnail(dir, core.state_stem_prefix, slot);
+        assert_eq!(
+            [slot, StateSlotId::Auto].map(picture),
+            names.map(|name| dir.join(name))
+        );
+    }
 }

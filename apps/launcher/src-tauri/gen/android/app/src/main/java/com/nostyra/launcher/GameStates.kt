@@ -13,7 +13,8 @@ internal class GameStates(private val preferences: SharedPreferences, private va
     private data class Frame(val pixels: IntArray, val width: Int, val height: Int)
 
     private var frame: Frame? = null
-    @Volatile private var directory: File? = null
+    /** Per slot, named by the native side: two cores of a system keep their pictures apart. */
+    @Volatile private var thumbnails: Map<Int, File> = emptyMap()
 
     fun rememberFrame(pixels: IntArray, width: Int, height: Int) {
         if (width > 0 && height > 0 && pixels.size == width * height) {
@@ -21,8 +22,7 @@ internal class GameStates(private val preferences: SharedPreferences, private va
         }
     }
 
-    private fun thumbnail(slot: Int): File? =
-        directory?.let { File(it, if (slot == RESUME_SLOT) "auto.png" else "slot$slot.png") }
+    internal fun thumbnail(slot: Int): File? = thumbnails[slot]
 
     private fun saveThumbnail(slot: Int) {
         val path = thumbnail(slot) ?: return
@@ -62,9 +62,11 @@ internal class GameStates(private val preferences: SharedPreferences, private va
     val selectedSaved: Boolean get() = occupied and (1 shl (selected - range.first)) != 0
 
     fun refresh() {
-        directory = GameSession.nativeStateDirectory()?.let(::File)
         val packed = GameSession.nativeStateSlotRange()
         range = (packed shr 8)..(packed and 0xff)
+        thumbnails = (range + RESUME_SLOT).mapNotNull { slot ->
+            GameSession.nativeStateThumbnail(slot)?.let { slot to File(it) }
+        }.toMap()
         selected = preferences.getInt(gameKey, range.first).takeIf { it in range } ?: range.first
         occupied = GameSession.nativeStateSlots()
     }

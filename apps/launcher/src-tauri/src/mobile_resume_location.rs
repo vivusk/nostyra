@@ -24,6 +24,15 @@ pub enum ResumeLocation {
     Container(PathBuf),
 }
 
+impl ResumeLocation {
+    /// The folder, which also holds the core's numbered states.
+    pub fn into_folder(self) -> PathBuf {
+        match self {
+            Self::Files(dir) | Self::Container(dir) => dir,
+        }
+    }
+}
+
 /// `account` is only asked when the folder depends on it.
 pub fn resume_location<E>(
     root: &Path,

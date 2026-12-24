@@ -61,7 +61,8 @@ The core of a session is the user's choice for the system
 `ANDROID_OWN_CORES` lists our cores for Android, `IOS_OWN_CORES` is still empty. A choice
 this device does not have stays stored, the default core plays and the start message says
 so once. Our cores use the desktop files on every platform: `nostyra-slotN.*` and
-`nostyra-auto.*` in the save folder, never a container.
+`nostyra-auto.*` in the save folder, never a container. The native game screen asks the
+session for the picture file of a slot (`StateSlots::thumbnail`), so pictures follow the same names.
 
 - `mobile_game_saves` applies the desktop save rules (§3.9) to a session: file names of the core,
   the newer of `save.srm` and an EEPROM mirror, a copy before another core plays

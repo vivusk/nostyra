@@ -33,13 +33,19 @@ export interface SettingsCategory {
   sections: SettingsSectionId[];
 }
 
-/** Categories in order, sections filtered by capability, empty categories dropped. */
-export function settingsCategories(caps: SettingsCapabilities, mobile = false): SettingsCategory[] {
-  // Mobile shares the Tauri backend, but uses bundled cores and its own game activity.
+/** Categories in order, sections filtered by capability, empty categories dropped.
+ *  `noCoreChoice`: known to have one core for every system. */
+export function settingsCategories(
+  caps: SettingsCapabilities,
+  mobile = false,
+  noCoreChoice = false,
+): SettingsCategory[] {
+  // Mobile shares the Tauri backend, but uses bundled cores and its own game activity: its
+  // "cores" section only has the core per system, so it goes when there is nothing to choose.
   // The BIOS importer also needs filesystem paths, while mobile pickers return document URIs.
   const all: { id: SettingsCategoryId; label: string; sections: [SettingsSectionId, boolean][] }[] = [
     { id: "library", label: "Library", sections: [["rom-folders", true], ["artwork", true]] },
-    { id: "emulation", label: "Emulation", sections: [["cores", !mobile && caps.coreDownload], ["bios", !mobile]] },
+    { id: "emulation", label: "Emulation", sections: [["cores", mobile ? !noCoreChoice : caps.coreDownload], ["bios", !mobile]] },
     { id: "gameplay", label: "Gameplay", sections: [["gameplay-defaults", !mobile], ["controls", !mobile]] },
     {
       id: "online",
