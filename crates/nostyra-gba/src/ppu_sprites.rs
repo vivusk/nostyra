@@ -167,6 +167,7 @@ impl Sprites {
         }
     }
 
+    #[inline(never)]
     fn sort(&mut self, oam: &[u8]) {
         self.on_line.fill(0);
         self.fingerprints.fill(0);
@@ -253,6 +254,7 @@ fn mix(all: u64, new: u64) -> u64 {
     (mixed ^ mixed >> 32).rotate_left(17).wrapping_add(1)
 }
 
+#[inline(never)]
 fn draw_sprite(
     sprite: &Sprite,
     r: &Registers,

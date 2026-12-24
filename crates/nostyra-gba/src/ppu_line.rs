@@ -114,6 +114,7 @@ fn backgrounds_of(mode: u16) -> [u16; 2] {
     }
 }
 
+#[inline(never)]
 fn key(r: &Registers, line: usize, sprites: u64) -> Key {
     let mut key = Key {
         control: r.control,
@@ -156,6 +157,7 @@ fn key(r: &Registers, line: usize, sprites: u64) -> Key {
 }
 
 /// What the windows let through at each pixel: bits as in WININ. `None` if no window is on.
+#[inline(never)]
 fn window_masks(key: &Key, sprite_window: &[bool; WIDTH]) -> Option<[u8; WIDTH]> {
     if key.control >> 13 == 0 {
         return None;
@@ -197,6 +199,7 @@ fn effects(mask: u8) -> u16 {
     !CHANGES | u16::from(mask >> 5 & 1) << CHANGES.trailing_zeros()
 }
 
+#[inline(never)]
 fn cut(row: &mut Row, masks: &[u8; WIDTH], bit: u32) {
     for (pixel, &mask) in row.iter_mut().zip(masks) {
         *pixel &= all_if(mask, bit) & effects(mask);
@@ -205,6 +208,7 @@ fn cut(row: &mut Row, masks: &[u8; WIDTH], bit: u32) {
 
 /// Gives the pixels of sprites their final form: as `marks` says, and half transparent ones
 /// always blend.
+#[inline(never)]
 fn finish_sprites(row: &mut Row, masks: Option<&[u8; WIDTH]>, marks: u16, blends_half: bool) {
     let half = u16::from(blends_half);
     let finish = |pixel: u16, visible: u16, marks: u16| {
@@ -288,6 +292,7 @@ fn choose(old: u32, new: u32, condition: u16) -> u32 {
 }
 
 /// The colours of a row, `direct` for those of the background with this rank.
+#[inline(never)]
 fn look_up(row: &Row, colors: &[u32; 512], direct: Option<(&[u32; WIDTH], u16)>) -> [u32; WIDTH] {
     let mut result = [0; WIDTH];
     for (result, &pixel) in result.iter_mut().zip(row) {
@@ -302,6 +307,7 @@ fn look_up(row: &Row, colors: &[u32; 512], direct: Option<(&[u32; WIDTH], u16)>)
 }
 
 impl Console {
+    #[inline(never)]
     pub(crate) fn draw_line(&mut self, line: usize) {
         debug_assert!(line < HEIGHT);
         let ppu = &mut self.ppu;

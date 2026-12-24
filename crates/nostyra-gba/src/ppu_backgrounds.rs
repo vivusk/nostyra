@@ -51,6 +51,7 @@ fn mosaic(r: &Registers, control: u16) -> [usize; 2] {
     [r.mosaic & 15, r.mosaic >> 4 & 15].map(|size| usize::from(size) + 1)
 }
 
+#[inline(never)]
 pub fn draw_text(
     r: &Registers,
     vram: &[u8],
@@ -144,6 +145,7 @@ fn affine_line(affine: &Affine, line: usize, down: usize) -> ([i32; 2], [i32; 2]
     (start, [a, c])
 }
 
+#[inline(never)]
 pub fn draw_affine(
     r: &Registers,
     vram: &[u8],
@@ -191,6 +193,7 @@ pub fn draw_affine(
 
 /// BG2 in modes 3 to 5. Only the pixels of mode 4 have a place in the palette; for the other
 /// two the result is a row of colours.
+#[inline(never)]
 pub fn draw_bitmap(
     r: &Registers,
     vram: &[u8],
