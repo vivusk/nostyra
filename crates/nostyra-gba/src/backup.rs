@@ -32,6 +32,8 @@ const CHOOSE_BANK: u8 = 4;
 
 /// Bits of a command to an EEPROM: two for its kind, an address, the data, and a stop bit.
 const DATA_BITS: u32 = 64;
+/// Clocks an EEPROM needs to write a block: about 6.5 ms.
+const WRITE_TIME: u64 = 108_368;
 
 #[derive(Default)]
 struct Flash {
@@ -54,9 +56,11 @@ struct Eeprom {
     data: u64,
     /// Bits still to send: four empty ones, then the data.
     sending: u8,
+    /// It is busy writing until then.
+    ready_at: u64,
 }
 
-state_fields!(Eeprom: address_bits, received, command, address, data, sending);
+state_fields!(Eeprom: address_bits, received, command, address, data, sending, ready_at);
 
 pub struct Backup {
     pub kind: Kind,
@@ -195,10 +199,10 @@ impl Backup {
     }
 
     /// An EEPROM that is ready shows a one.
-    pub fn read_bit(&mut self) -> u16 {
+    pub fn read_bit(&mut self, clock: u64) -> u16 {
         let eeprom = &mut self.eeprom;
         if eeprom.sending == 0 {
-            return 1;
+            return u16::from(clock >= eeprom.ready_at);
         }
         eeprom.sending -= 1;
         let left = u32::from(eeprom.sending);
@@ -209,7 +213,7 @@ impl Backup {
         }
     }
 
-    pub fn write_bit(&mut self, bit: bool) {
+    pub fn write_bit(&mut self, bit: bool, clock: u64) {
         let bits = match self.eeprom.address_bits {
             6 => 6,
             _ => 14,
@@ -232,11 +236,11 @@ impl Backup {
         } else if !reads && place < 2 + bits + DATA_BITS {
             eeprom.data = eeprom.data << 1 | u64::from(bit);
         } else {
-            self.run_command(reads);
+            self.run_command(reads, clock);
         }
     }
 
-    fn run_command(&mut self, reads: bool) {
+    fn run_command(&mut self, reads: bool, clock: u64) {
         // The large one has 1024 blocks and ignores the upper address bits.
         let blocks = self.size() / 8;
         let start = usize::from(self.eeprom.address) % blocks * 8;
@@ -250,12 +254,13 @@ impl Backup {
             self.eeprom.sending = 4 + DATA_BITS as u8;
         } else {
             block.copy_from_slice(&self.eeprom.data.to_le_bytes());
+            self.eeprom.ready_at = clock + WRITE_TIME;
         }
         self.eeprom.received = 0;
         self.eeprom.command = 0;
     }
 
-    pub fn sync(&mut self, codec: &mut StateCodec<'_>, saved: usize) {
+    pub fn sync(&mut self, codec: &mut StateCodec<'_>, saved: usize, clock: u64) {
         codec.battery_ram(&mut self.data, saved);
         self.flash.sync(codec);
         self.eeprom.sync(codec);
@@ -263,6 +268,7 @@ impl Backup {
             let eeprom = &mut self.eeprom;
             eeprom.received = eeprom.received.min(2 + 14 + DATA_BITS as u8);
             eeprom.sending = eeprom.sending.min(4 + DATA_BITS as u8);
+            eeprom.ready_at = eeprom.ready_at.min(clock.saturating_add(WRITE_TIME));
         }
     }
 }

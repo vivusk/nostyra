@@ -41,7 +41,6 @@ impl SavedState for Console {
         codec.bytes(&mut self.memory[IWRAM..VRAM + 0x1_8000]);
         codec.bytes(&mut self.memory[PALETTE..OAM]);
         codec.bytes(&mut self.memory[OAM..ROM]);
-        self.backup.sync(codec, battery_ram);
         codec.field("pc", &mut pc);
         fields!(
             codec,
@@ -61,6 +60,7 @@ impl SavedState for Console {
             serial,
             gpio
         );
+        self.backup.sync(codec, battery_ram, self.time.clock);
         self.sound.sync(codec, self.time.clock);
         if codec.is_loading() {
             self.after_loading(pc);

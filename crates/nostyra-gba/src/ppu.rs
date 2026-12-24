@@ -8,6 +8,7 @@ use nostyra_core_kit::state_fields;
 use crate::console::{Console, HEIGHT, IRQ_HBLANK, IRQ_VBLANK, IRQ_VCOUNT, WIDTH};
 use crate::dma::Trigger;
 use crate::memory::{OAM, PALETTE, ROM, VRAM};
+use crate::ppu_line::{spread, Changes, Drawn, BANKS, BLOCK_BITS};
 use crate::ppu_sprites::Sprites;
 
 pub const LINE: u64 = 1232;
@@ -15,6 +16,9 @@ pub const LINES: u64 = 228;
 pub const FRAME: u64 = LINE * LINES;
 /// Clocks from the start of a line until HBlank shows.
 const HBLANK: u64 = 1006;
+/// Where the beam is when the BIOS starts the game.
+const START_LINE: u64 = 126;
+const START_DOT: u64 = 930;
 const VISIBLE: u64 = HEIGHT as u64;
 
 /// Where the copy of the last 32 KiB of video memory is.
@@ -82,20 +86,15 @@ pub struct Ppu {
     next_event: u64,
     pub drawing: bool,
     pub pixels: Box<[u32]>,
-    /// The palette as finished pixels: backgrounds, then sprites.
-    pub colors: Box<[u32; 512]>,
+    /// The palette in the form of `ppu_line`: backgrounds, then sprites.
+    pub spread: Box<[u32; 512]>,
     pub sprites: Sprites,
+    /// What the lines in `pixels` were made from: they stay if that is still the same.
+    pub lines: Box<[Drawn; HEIGHT]>,
+    pub changes: Changes,
 }
 
 state_fields!(Ppu: registers, origin, next_line, next_draw, handled);
-
-pub fn to_xrgb(color: u16) -> u32 {
-    let channel = |at: u32| {
-        let five = u32::from(color >> at & 31);
-        five << 3 | five >> 2
-    };
-    channel(0) << 16 | channel(5) << 8 | channel(10)
-}
 
 impl Ppu {
     pub fn new() -> Self {
@@ -107,9 +106,11 @@ impl Ppu {
             handled: 0,
             next_event: 0,
             drawing: true,
-            pixels: vec![0; WIDTH * HEIGHT].into_boxed_slice(),
-            colors: Box::new([0; 512]),
+            pixels: vec![0xFF_FFFF; WIDTH * HEIGHT].into_boxed_slice(),
+            spread: Box::new([0; 512]),
             sprites: Sprites::new(),
+            lines: Box::new([Drawn::default(); HEIGHT]),
+            changes: Changes::new(),
         }
     }
 
@@ -121,15 +122,15 @@ impl Ppu {
         };
     }
 
-    /// The beam is at the start of a frame when the game begins.
+    /// The beam is where the BIOS leaves it when the game begins.
     pub fn start_up(&mut self, clock: u64) {
         self.registers.control = FORCED_BLANK;
         for affine in &mut self.registers.affine {
             affine.matrix = [0x100, 0, 0, 0x100];
         }
-        self.origin = clock;
-        self.next_line = 0;
-        self.next_draw = clock + HBLANK;
+        self.origin = clock - (START_LINE * LINE + START_DOT);
+        self.next_line = START_LINE as u8;
+        self.next_draw = self.origin + START_LINE * LINE + HBLANK;
         self.handled = clock;
     }
 
@@ -446,14 +447,27 @@ impl Console {
             PALETTE.. => {
                 let first = (at - PALETTE) / 2;
                 let last = (at + size - PALETTE).div_ceil(2);
+                let banks = BANKS as usize;
+                self.ppu
+                    .changes
+                    .mark(banks + first / 16, banks + (last - 1) / 16);
                 for index in first..last {
                     let [low, high] = [0, 1].map(|i| self.memory[PALETTE + 2 * index + i]);
-                    self.ppu.colors[index] = to_xrgb(u16::from_le_bytes([low, high]));
+                    self.ppu.spread[index] = spread(u16::from_le_bytes([low, high]));
                 }
             }
             _ => {
                 // The last 32 KiB are there twice.
                 let end = at + size;
+                let [first, last] = [at, end - 1].map(|at| {
+                    let place = at - VRAM;
+                    (if place >= 0x1_8000 {
+                        place - 0x8000
+                    } else {
+                        place
+                    }) >> BLOCK_BITS
+                });
+                self.ppu.changes.mark(first.min(last), last.max(first));
                 let halves = [(0x1_0000, 0x1_8000), (0x1_8000, 0x1_0000)];
                 let hidden = if self.ppu.shows_bitmap() { 0x4000 } else { 0 };
                 for (half, other) in halves {
@@ -484,6 +498,7 @@ impl Console {
     /// After loading a state.
     pub(crate) fn refresh_video(&mut self) {
         self.mirror_video_memory();
+        self.ppu.changes.mark(0, BANKS as usize - 1);
         self.video_changed(PALETTE, OAM - PALETTE);
         self.video_changed(OAM, ROM - OAM);
     }

@@ -287,7 +287,11 @@ impl Console {
         match address >> 24 {
             0 if address < 0x4000 => (self.bios_latch >> half) as u16,
             4 => self.read_io(address & 0xFF_FFFE, clock),
-            13 if self.backup.is_eeprom_at(address, self.rom_size) => self.backup.read_bit(),
+            13 if self.backup.is_eeprom_at(address, self.rom_size) => {
+                // The next bit is another one, or the chip gets ready.
+                self.waiting.until = 0;
+                self.backup.read_bit(clock)
+            }
             // Nobody drives the bus: the address stays on it.
             8..=13 => (address >> 1) as u16,
             14 | 15 => u16::from(self.backup.read(address)) * 0x0101,
@@ -333,7 +337,7 @@ impl Console {
                 self.write_gpio(address & 0xFE, value);
             }
             13 if self.backup.is_eeprom_at(address, self.rom_size) => {
-                self.backup.write_bit(value & 1 != 0);
+                self.backup.write_bit(value & 1 != 0, clock);
             }
             14 | 15 => self
                 .backup

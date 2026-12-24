@@ -21,7 +21,7 @@ pub const CLOCK_RATE: u32 = 1 << 24;
 
 /// The clock when a console is switched on. Not zero, so that times a little before the
 /// present are still positive.
-pub const POWER_ON: u64 = 0x1_0000;
+pub const POWER_ON: u64 = 0x10_0000;
 
 pub const IRQ_VBLANK: u16 = 1;
 pub const IRQ_HBLANK: u16 = 2;

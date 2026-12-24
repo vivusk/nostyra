@@ -285,10 +285,10 @@ impl Console {
             at += 1;
             time.clock = (time.clock + fetch.base).max(time.ready);
             time.ready += fetch.step;
+            self.at = at as u32;
             if op.flags == 0 {
                 time = (op.run)(self, op, time);
             } else {
-                self.at = at as u32;
                 time = self.run_op(op, time);
                 at = self.at as usize;
                 fetch = self.fetch;

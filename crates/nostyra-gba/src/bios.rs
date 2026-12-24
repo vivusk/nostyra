@@ -50,6 +50,7 @@ impl Console {
         }
         self.cpu.set_mode(SYSTEM);
         self.cpu.r[13] = 0x0300_7F00;
+        self.cpu.r[14] = 0x0800_0000;
         self.cpu.thumb = false;
         self.post_flag = 1;
         self.bios_latch = LATCH_START;

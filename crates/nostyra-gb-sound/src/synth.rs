@@ -24,7 +24,7 @@ const CAPACITOR: u32 = 9;
 /// Loudness: a full swing of one channel at full volume is 30 * 8 of this.
 const SCALE: i32 = 45;
 /// The same for the Game Boy Advance, whose mixer has a fixed range: see `set_mixer`.
-const ADVANCE_SCALE: i32 = 8;
+const ADVANCE_SCALE: i32 = 12;
 /// The Game Boy's four channels and the two sample channels of the Game Boy Advance.
 const CHANNELS: usize = 6;
 
