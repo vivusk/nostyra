@@ -21,3 +21,72 @@ fn a_fill_goes_on_behind_its_first_word() {
     assert_eq!(filled(4, 1), [a, b, a, a, 0, a, 0, 0, 0, 0, 0, 0]);
     assert_eq!(filled(3, 2), [a, b, 0, a, 0, a, 0, a, 0, 0, 0, 0]);
 }
+
+/// Counts pictures and frame interrupts in 10 frames, with the height changed at two lines.
+fn pictures_and_interrupts(changes: [(u16, u16); 2]) -> (usize, usize) {
+    let mut vdp = Vdp::new(false);
+    vdp.write_control(0x8174, 0);
+    let (mut pictures, mut interrupts) = (0, 0);
+    let mut now = 0;
+    for _ in 0..10 * 262 {
+        now += LINE;
+        while let Some(end) = vdp.catch_up_within_picture(now) {
+            pictures += 1;
+            vdp.rebase(end);
+            now -= end;
+            vdp.catch_up(0);
+        }
+        for (line, command) in changes {
+            if vdp.line == line {
+                vdp.write_control(command, now);
+            }
+        }
+        if vdp.interrupt_level() == 6 {
+            vdp.interrupt_taken(6);
+            interrupts += 1;
+        }
+    }
+    (pictures, interrupts)
+}
+
+/// 240 lines and back again is how programs open the borders. The picture ends once per
+/// frame all the same, as in Genesis Plus GX.
+#[test]
+fn every_frame_ends_once_whatever_its_height() {
+    let still = (0xFFFF, 0);
+    assert_eq!(pictures_and_interrupts([still; 2]), (10, 10));
+    for changes in [
+        [(200, 0x817C), (230, 0x8174)],
+        [(226, 0x817C), (100, 0x8174)],
+        [(223, 0x817C), (0, 0x8174)],
+    ] {
+        let found = pictures_and_interrupts(changes);
+        assert_eq!(found, (10, 10), "{changes:?}");
+    }
+}
+
+/// Saved values that contradict each other must not leave the picture or stop the clock.
+#[test]
+fn a_damaged_state_draws_only_lines_there_are_and_ends_every_picture() {
+    for (step, line) in [
+        (Step::Draw, 250),
+        (Step::Draw, 239),
+        (Step::FrameInterrupt, 3),
+        (Step::Start, 230),
+    ] {
+        let mut damaged = Vdp::new(false);
+        (damaged.step, damaged.line) = (step, line);
+        damaged.next_step = damaged.line_start + 999;
+        let mut bytes = vec![0; 0x1_1000];
+        damaged.sync(&mut StateCodec::save(&mut bytes, 0, 1), 0);
+        let mut vdp = Vdp::new(false);
+        vdp.sync(&mut StateCodec::load(&bytes, 0, 1), 0);
+        assert_eq!(vdp.next_step, vdp.time_of_step());
+        for _ in 0..3 {
+            let end = vdp.catch_up_within_picture(263 * LINE);
+            assert!(end.is_some(), "line {line}");
+            vdp.rebase(end.unwrap());
+            vdp.catch_up(0);
+        }
+    }
+}

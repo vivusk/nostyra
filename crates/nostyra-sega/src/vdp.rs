@@ -80,6 +80,9 @@ pub struct Vdp {
 
     pub line: u16,
     line_start: i32,
+    /// From line 0 until the picture ends, which it does once per frame, whatever the
+    /// program does to its height in between.
+    in_picture: bool,
     /// When the line after the last visible one began.
     picture_end: i32,
     step: Step,
@@ -106,7 +109,7 @@ pub struct Vdp {
 }
 
 state_fields!(Vdp: cram, vsram, sprite_table, registers, address, code, half_command,
-    read_buffer, fifo, dma_until, fill_waits, line, line_start, next_step, line_counter,
+    read_buffer, fifo, dma_until, fill_waits, line, line_start, in_picture, line_counter,
     line_interrupt, frame_interrupt, flags, odd_field, cut_off);
 
 impl Vdp {
@@ -128,6 +131,7 @@ impl Vdp {
             fill_waits: false,
             line: FIRST_LINE,
             line_start: 0,
+            in_picture: true,
             picture_end: 0,
             step: Step::Start,
             next_step: 0,
@@ -210,14 +214,17 @@ impl Vdp {
         match self.step {
             Step::Start => {
                 self.count_line(height);
-                (self.step, self.next_step) = if self.line < height {
-                    (Step::Draw, self.line_start + DRAW)
-                } else if self.line == height {
-                    self.picture_end = self.line_start;
-                    (Step::FrameInterrupt, self.line_start + FRAME_INTERRUPT)
-                } else {
+                if !self.in_picture {
                     return self.end_line();
+                }
+                self.step = if self.line < height {
+                    Step::Draw
+                } else {
+                    self.in_picture = false;
+                    self.picture_end = self.line_start;
+                    Step::FrameInterrupt
                 };
+                self.next_step = self.time_of_step();
             }
             Step::Draw => {
                 self.visible_line(usize::from(self.line));
@@ -233,9 +240,19 @@ impl Vdp {
 
     fn end_line(&mut self) {
         self.line = (self.line + 1) % self.lines_per_frame();
+        self.in_picture |= self.line == 0;
         self.line_start += LINE;
         self.step = Step::Start;
-        self.next_step = self.line_start;
+        self.next_step = self.time_of_step();
+    }
+
+    fn time_of_step(&self) -> i32 {
+        self.line_start
+            + match self.step {
+                Step::Start => 0,
+                Step::Draw => DRAW,
+                Step::FrameInterrupt => FRAME_INTERRUPT,
+            }
     }
 
     /// The line counter runs from the start of the first visible line to the end of the last.
@@ -302,7 +319,11 @@ impl Vdp {
         } else {
             (self.line + 1) % lines
         };
-        let ahead = (height + lines - line) % lines;
+        let ahead = if self.in_picture || line == 0 {
+            height.saturating_sub(line)
+        } else {
+            lines - line + height
+        };
         let mut event = start + i32::from(ahead) * LINE;
         if self.step == Step::FrameInterrupt {
             event = event.min(self.next_step);
@@ -326,7 +347,8 @@ impl Vdp {
     /// when that was. The picture before ended at 0.
     pub fn catch_up_within_picture(&mut self, now: i32) -> Option<i32> {
         while now >= self.next_step && self.picture_end <= 0 {
-            if self.step == Step::Start && usize::from(self.line) == self.height() {
+            let below = usize::from(self.line) >= self.height();
+            if self.step == Step::Start && self.in_picture && below {
                 return Some(self.line_start);
             }
             self.do_step();
@@ -354,17 +376,15 @@ impl Vdp {
         StateItem::sync(self, codec);
         if codec.is_loading() {
             self.picture_end = 0;
-            self.step = match step {
-                0 => Step::Start,
-                1 => Step::Draw,
-                _ => Step::FrameInterrupt,
-            };
             self.latched_position = u16::try_from(latched).ok();
             self.line %= self.lines_per_frame();
             self.line_start = self.line_start.clamp(-LINE, now + LINE);
-            self.next_step = self
-                .next_step
-                .clamp(self.line_start, self.line_start + LINE);
+            self.step = match step {
+                1 if usize::from(self.line) < MAX_HEIGHT => Step::Draw,
+                2 => Step::FrameInterrupt,
+                _ => Step::Start,
+            };
+            self.next_step = self.time_of_step();
             let soon = now + LONGEST_COPY;
             self.dma_until = self.dma_until.min(soon);
             self.fifo = self.fifo.map(|done| done.min(soon));

@@ -26,6 +26,8 @@ use sound::{Sound, Z80_CYCLE};
 
 const CLOCK_NTSC: f64 = 53_693_175.0;
 const CLOCK_PAL: f64 = 53_203_424.0;
+/// Longer than any frame can be: one whose picture ends within the longest copy.
+const LONGEST_FRAME: i32 = LONGEST_COPY + 2 * 313 * LINE;
 /// Master clocks per sample of the FM chip.
 const SAMPLE: f64 = 1008.0;
 
@@ -139,8 +141,12 @@ impl MegaDrive {
             if let Some(end) = bus.vdp.catch_up_within_picture(now) {
                 break end;
             }
+            if now >= LONGEST_FRAME {
+                break now;
+            }
             let event = bus.clock.processor(bus.vdp.next_event());
-            self.cpu.run(bus, event);
+            // At least one instruction, so that every frame comes to an end.
+            self.cpu.run(bus, event.max(self.cpu.time.clock + 1));
         };
         bus.sound.end_frame(&mut bus.memory, end);
         bus.vdp.rebase(end);
