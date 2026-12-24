@@ -14,6 +14,7 @@ pub const BOARDS: &[(u16, u8, bool)] = &[
     (2, 0, false),
     (3, 0, true),
     (4, 0, true),
+    (4, 1, true),
     (5, 0, true),
     (7, 0, false),
     (9, 0, true),

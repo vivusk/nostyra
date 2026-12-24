@@ -25,6 +25,17 @@ impl Program {
         self
     }
 
+    fn write(self, address: u16, value: u8) -> Self {
+        let [low, high] = address.to_le_bytes();
+        self.code(&[0xA9, value, 0x8D, low, high])
+    }
+
+    /// Reads into the zero page.
+    fn read(self, address: u16, to: u8) -> Self {
+        let [low, high] = address.to_le_bytes();
+        self.code(&[0xAD, low, high, 0x85, to])
+    }
+
     fn run(self, file: &[u8]) -> Console {
         let [low, high] = (0x300 + self.0.len() as u16).to_le_bytes();
         let program = self.code(&[0x4C, low, high]).0;
@@ -71,4 +82,56 @@ fn the_mmc1_resets_with_the_second_write_in_a_row() {
     }
     board.banks(&mut banks);
     assert_eq!(banks.prg[1], banks.rom_page(10));
+}
+
+fn mmc6() -> Vec<u8> {
+    let mut file = rom(4, 1, true);
+    // 1 KiB that the battery keeps.
+    file[10] = 0x40;
+    file
+}
+
+/// StarTropics saves here.
+#[test]
+fn the_mmc6_keeps_its_own_ram() {
+    let mut console = Program::default()
+        .write(0x8000, 0x20)
+        .write(0xA001, 0xF0)
+        .write(0x7000, 0x5A)
+        .write(0x7FFF, 0xA5)
+        .write(0x6000, 0x77)
+        .read(0x7400, 0x20)
+        .read(0x73FF, 0x21)
+        .read(0x6000, 0x22)
+        .run(&mmc6());
+    assert_eq!(console.battery_ram().len(), 0x400);
+    assert_eq!(console.battery_ram()[0], 0x5A);
+    assert_eq!(console.battery_ram()[0x3FF], 0xA5);
+    // Nothing is at 0x6000.
+    assert_eq!(console.work_ram()[0x20..0x23], [0x5A, 0xA5, 0x60]);
+}
+
+#[test]
+fn the_mmc6_protects_halves_of_its_ram() {
+    let mut console = Program::default()
+        // Switched off, it does not listen to the protection register either.
+        .write(0xA001, 0xF0)
+        .write(0x7000, 0x11)
+        .read(0x7000, 0x20)
+        .write(0x8000, 0x20)
+        .read(0x7000, 0x21)
+        // The first half can be read and written, the second reads as 0.
+        .write(0xA001, 0x70)
+        .write(0x7000, 0x22)
+        .write(0x7200, 0x33)
+        .read(0x7000, 0x22)
+        .read(0x7200, 0x23)
+        // Read-only.
+        .write(0xA001, 0xA0)
+        .write(0x7000, 0x44)
+        .read(0x7000, 0x24)
+        .run(&mmc6());
+    assert_eq!(console.battery_ram()[0], 0x22);
+    assert_eq!(console.battery_ram()[0x200], 0);
+    assert_eq!(console.work_ram()[0x20..0x25], [0x70, 0x70, 0x22, 0, 0x22]);
 }

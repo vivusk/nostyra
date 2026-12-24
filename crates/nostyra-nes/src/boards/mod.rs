@@ -16,6 +16,7 @@ mod mmc1;
 mod mmc2;
 mod mmc3;
 mod mmc5;
+mod mmc6;
 mod multicarts;
 mod namco108;
 mod namco163;
@@ -131,6 +132,7 @@ pub fn ram_sizes(cart: &Cartridge<'_>) -> (usize, usize) {
     match (cart.mapper, cart.ram) {
         // Their registers take the place of the RAM, or their RAM is inside a chip.
         (16 | 22 | 38 | 80 | 86 | 87 | 101 | 140 | 159 | 184 | 207, _) => (0, 0),
+        (4, _) if cart.submapper == 1 => (0, 0),
         (82, _) => (0x1400, 0),
         // Several games save in the sound chip and have no RAM. Old headers do not say so.
         (19, None) if cart.battery => (USUAL + SOUND_RAM, 0),
@@ -162,6 +164,8 @@ pub fn chr_ram_size(cart: &Cartridge<'_>) -> usize {
 pub fn board(cart: &Cartridge<'_>) -> Option<Box<dyn Board>> {
     Some(match cart.mapper {
         1 | 155 => Box::new(mmc1::Mmc1::new(cart)),
+        // Old headers do not tell it from the MMC3.
+        4 if cart.submapper == 1 => Box::new(mmc6::Mmc6::new(cart)),
         4 | 37 | 44 | 47 | 74 | 118 | 119 | 191 | 192 | 194 | 245 => {
             Box::new(mmc3::Mmc3::new(cart))
         }

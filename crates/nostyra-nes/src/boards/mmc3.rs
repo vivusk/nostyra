@@ -85,6 +85,11 @@ impl Mmc3 {
         }
     }
 
+    /// On the MMC6 this bit switches its RAM.
+    pub(super) fn ram_on(&self) -> bool {
+        self.select & 0x20 != 0
+    }
+
     /// The part of the PRG ROM that the game can reach: first bank and how many, less one.
     fn prg_part(&self) -> (i32, i32) {
         let outer = i32::from(self.outer);
@@ -166,8 +171,8 @@ impl Board for Mmc3 {
             0x8001 => self.banks[usize::from(self.select & 7)] = value,
             0xA000 => self.horizontal = value & 1 != 0,
             0xA001 if self.mapper == 44 => self.outer = value,
-            // Write protection for the RAM: no game needs it, some with an MMC6 in the same
-            // mapper number would lose their RAM.
+            // Write protection for the RAM: no game needs it, and those with an MMC6 but an old
+            // header, which does not tell, would lose their RAM.
             0xA001 => {}
             0xC000.. => self.counter.write(address, value),
             _ => {}
