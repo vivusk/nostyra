@@ -12,6 +12,8 @@ mod pads;
 mod paint;
 mod psg;
 #[cfg(test)]
+mod random_tests;
+#[cfg(test)]
 mod state_tests;
 mod step_buffer;
 mod svp;
