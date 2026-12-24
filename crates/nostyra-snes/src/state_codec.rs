@@ -2,53 +2,123 @@
 //!
 //! Each part lists its fields once in a `sync` method; the codec's direction decides
 //! whether the fields are copied out or overwritten, so the two can never disagree.
+//!
+//! States of every released version stay readable. A field that comes later is listed as
+//! `since <version>`; reading an older state gives it its default value.
 
-/// Moves values between the machine and a byte buffer.
-pub enum StateCodec<'a> {
-    Save {
-        buffer: &'a mut [u8],
-        at: usize,
-    },
-    Load {
-        buffer: &'a [u8],
-        at: usize,
-    },
+enum Direction<'a> {
+    Save(&'a mut [u8]),
+    Load(&'a [u8]),
     /// Only counts bytes.
-    Measure {
-        at: usize,
-    },
+    Measure,
+    /// Fingerprint of the field names and sizes.
+    #[cfg(test)]
+    Describe(u64),
 }
 
-impl StateCodec<'_> {
-    pub fn position(&self) -> usize {
-        match self {
-            Self::Save { at, .. } | Self::Load { at, .. } | Self::Measure { at } => *at,
+/// Moves values between the machine and a byte buffer.
+pub struct StateCodec<'a> {
+    direction: Direction<'a>,
+    at: usize,
+    version: u32,
+}
+
+impl<'a> StateCodec<'a> {
+    pub fn save(buffer: &'a mut [u8], at: usize, version: u32) -> Self {
+        Self::new(Direction::Save(buffer), at, version)
+    }
+
+    pub fn load(buffer: &'a [u8], at: usize, version: u32) -> Self {
+        Self::new(Direction::Load(buffer), at, version)
+    }
+
+    pub fn measure(at: usize, version: u32) -> Self {
+        Self::new(Direction::Measure, at, version)
+    }
+
+    fn new(direction: Direction<'a>, at: usize, version: u32) -> Self {
+        Self {
+            direction,
+            at,
+            version,
         }
+    }
+
+    pub fn position(&self) -> usize {
+        self.at
     }
 
     /// Transfers raw bytes. The caller checks the total size first, so a short buffer
     /// only stops the copy.
     pub fn bytes(&mut self, value: &mut [u8]) {
-        let size = value.len();
-        match self {
-            Self::Save { buffer, at } => {
-                if let Some(target) = buffer.get_mut(*at..*at + size) {
+        let range = self.at..self.at + value.len();
+        self.at = range.end;
+        match &mut self.direction {
+            Direction::Save(buffer) => {
+                if let Some(target) = buffer.get_mut(range) {
                     target.copy_from_slice(value);
                 }
-                *at += size;
             }
-            Self::Load { buffer, at } => {
-                if let Some(source) = buffer.get(*at..*at + size) {
+            Direction::Load(buffer) => {
+                if let Some(source) = buffer.get(range) {
                     value.copy_from_slice(source);
                 }
-                *at += size;
             }
-            Self::Measure { at } => *at += size,
+            Direction::Measure => {}
+            #[cfg(test)]
+            Direction::Describe(hash) => mix(hash, &value.len().to_le_bytes()),
         }
+    }
+
+    /// Battery RAM, which was `saved` bytes long when the state was made.
+    pub fn battery_ram(&mut self, memory: &mut [u8], saved: usize) {
+        let kept = saved.min(memory.len());
+        self.bytes(&mut memory[..kept]);
+        self.at += saved - kept;
     }
 
     pub fn item<T: StateItem>(&mut self, value: &mut T) {
         value.sync(self);
+    }
+
+    /// An item with the name it has in the program.
+    pub fn field<T: StateItem>(&mut self, _name: &str, value: &mut T) {
+        #[cfg(test)]
+        if let Direction::Describe(hash) = &mut self.direction {
+            mix(hash, _name.as_bytes());
+        }
+        value.sync(self);
+    }
+
+    /// A field that states before version `first` do not have.
+    pub fn later_field<T: StateItem + Default>(&mut self, first: u32, name: &str, value: &mut T) {
+        if self.version >= first {
+            self.field(name, value);
+        } else if matches!(self.direction, Direction::Load(_)) {
+            *value = T::default();
+        }
+    }
+}
+
+#[cfg(test)]
+impl StateCodec<'_> {
+    pub fn describe(version: u32) -> Self {
+        Self::new(Direction::Describe(0xCBF2_9CE4_8422_2325), 0, version)
+    }
+
+    pub fn fingerprint(&self) -> u64 {
+        match self.direction {
+            Direction::Describe(hash) => hash,
+            _ => 0,
+        }
+    }
+}
+
+/// FNV-1a.
+#[cfg(test)]
+fn mix(hash: &mut u64, bytes: &[u8]) {
+    for &byte in bytes {
+        *hash = (*hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01B3);
     }
 }
 
@@ -86,12 +156,14 @@ impl<T: StateItem, const N: usize> StateItem for [T; N] {
     }
 }
 
-/// Implements `StateItem` for a struct from its field list.
+/// Implements `StateItem` for a struct from its field list. Fields that came after version 1
+/// follow as `; since 2: some, others`.
 macro_rules! state_fields {
-    ($kind:ty: $($field:ident),* $(,)?) => {
+    ($kind:ty: $($field:ident),* $(,)? $(; since $first:literal: $($later:ident),* $(,)?)*) => {
         impl $crate::state_codec::StateItem for $kind {
             fn sync(&mut self, codec: &mut $crate::state_codec::StateCodec<'_>) {
-                $($crate::state_codec::StateItem::sync(&mut self.$field, codec);)*
+                $(codec.field(stringify!($field), &mut self.$field);)*
+                $($(codec.later_field($first, stringify!($later), &mut self.$later);)*)*
             }
         }
     };

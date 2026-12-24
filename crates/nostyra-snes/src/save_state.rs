@@ -2,6 +2,7 @@
 
 use crate::apu::{Apu, Timer};
 use crate::apu_boot::BootLoader;
+use crate::cartridge::MAX_SRAM;
 use crate::console::{Console, LineEvent};
 use crate::cpu_io::CpuIo;
 use crate::cpu_registers::CpuRegisters;
@@ -12,8 +13,12 @@ use crate::ppu::{Background, Mode7, Ppu, WindowRule};
 use crate::spc700::Spc700;
 use crate::state_codec::{state_fields, StateCodec, StateItem};
 
-/// Bump the digit whenever a field list below changes.
-const MAGIC: [u8; 8] = *b"NSTSNES2";
+const MAGIC: [u8; 8] = *b"NOSTSNES";
+/// Goes up by one when a release changes what is saved. Never change or reorder the fields
+/// of a released version: add new ones as `since` the next version. `state_tests` checks it.
+pub const VERSION: u32 = 2;
+/// The tag, the version, and how much battery RAM there is.
+const HEADER: usize = 16;
 
 state_fields!(CpuRegisters: a, x, y, s, d, pc, pb, db, carry, zero, irq_off, decimal, x8, m8,
     overflow, negative, emulation);
@@ -21,7 +26,7 @@ state_fields!(DmaChannel: control, b_address, a_address, a_bank, count, indirect
     line_counter, unused, active, transfer);
 state_fields!(CpuIo: pads, auto_pads, serial, strobe, nmitimen, nmi_flag, nmi_pending, nmi_delayed,
     irq_flag, irq_done_on_line, h_time, v_time, in_vblank, hdma_enabled, wram_address, multiplicand,
-    dividend, quotient, product, wrio);
+    dividend, quotient, product, wrio; since 2: tap_pads, tap_serial, tap_auto);
 state_fields!(Background: map_base, map_size, tile_base, big_tiles, mosaic, h_scroll, v_scroll);
 state_fields!(Mode7: settings, a, b, c, d, center_x, center_y, h_scroll, v_scroll);
 state_fields!(WindowRule: enable, logic);
@@ -68,7 +73,7 @@ impl StateItem for Ppu {
         codec.bytes(&mut self.vram[..]);
         codec.bytes(&mut self.oam);
         macro_rules! fields {
-            ($($field:ident),* $(,)?) => { $(self.$field.sync(codec);)* };
+            ($($field:ident),* $(,)?) => { $(codec.field(stringify!($field), &mut self.$field);)* };
         }
         fields!(
             palette,
@@ -126,7 +131,7 @@ impl StateItem for Dsp {
     fn sync(&mut self, codec: &mut StateCodec<'_>) {
         codec.bytes(&mut self.registers);
         macro_rules! fields {
-            ($($field:ident),* $(,)?) => { $(self.$field.sync(codec);)* };
+            ($($field:ident),* $(,)?) => { $(codec.field(stringify!($field), &mut self.$field);)* };
         }
         fields!(
             voices,
@@ -156,7 +161,7 @@ impl StateItem for Apu {
     fn sync(&mut self, codec: &mut StateCodec<'_>) {
         codec.bytes(&mut self.ram[..]);
         macro_rules! fields {
-            ($($field:ident),* $(,)?) => { $(self.$field.sync(codec);)* };
+            ($($field:ident),* $(,)?) => { $(codec.field(stringify!($field), &mut self.$field);)* };
         }
         fields!(
             smp,
@@ -192,18 +197,18 @@ impl StateItem for Apu {
 }
 
 impl Console {
-    fn sync_state(&mut self, codec: &mut StateCodec<'_>) {
+    pub(crate) fn sync_state(&mut self, codec: &mut StateCodec<'_>, battery_ram: usize) {
         codec.bytes(self.map.wram_mut());
-        codec.bytes(self.map.sram_mut());
+        codec.battery_ram(self.map.sram_mut(), battery_ram);
         macro_rules! fields {
-            ($($field:ident),* $(,)?) => { $(self.$field.sync(codec);)* };
+            ($($field:ident),* $(,)?) => { $(codec.field(stringify!($field), &mut self.$field);)* };
         }
         let mut fast_rom = self.bus.fast_rom;
         codec.item(&mut fast_rom);
         self.set_fast_rom(fast_rom);
         fields!(cpu, clock, waiting, stopped);
         macro_rules! bus_fields {
-            ($($field:ident),* $(,)?) => { $(self.bus.$field.sync(codec);)* };
+            ($($field:ident),* $(,)?) => { $(codec.field(stringify!($field), &mut self.bus.$field);)* };
         }
         bus_fields!(io, dma, ppu, apu, line_event, apu_clock, line);
         self.sync_chip_state(codec);
@@ -217,10 +222,14 @@ impl Console {
         self.idle.dirty = true;
     }
 
-    pub fn state_size(&mut self) -> usize {
-        let mut codec = StateCodec::Measure { at: MAGIC.len() };
-        self.sync_state(&mut codec);
+    fn size_of_version(&mut self, version: u32, battery_ram: usize) -> usize {
+        let mut codec = StateCodec::measure(HEADER, version);
+        self.sync_state(&mut codec, battery_ram);
         codec.position()
+    }
+
+    pub fn state_size(&mut self) -> usize {
+        self.size_of_version(VERSION, self.map.sram_size)
     }
 
     /// Writes a state; false if the buffer is too small.
@@ -228,21 +237,30 @@ impl Console {
         if buffer.len() < self.state_size() {
             return false;
         }
-        let mut codec = StateCodec::Save { buffer, at: 0 };
-        codec.bytes(&mut MAGIC.clone());
-        self.sync_state(&mut codec);
+        let battery_ram = self.map.sram_size;
+        buffer[..8].copy_from_slice(&MAGIC);
+        buffer[8..12].copy_from_slice(&VERSION.to_le_bytes());
+        buffer[12..HEADER].copy_from_slice(&(battery_ram as u32).to_le_bytes());
+        self.sync_state(&mut StateCodec::save(buffer, HEADER, VERSION), battery_ram);
         true
     }
 
-    /// Restores a state; false (and no change) if it is not one of ours.
+    /// Restores a state of this or an earlier version; false (and no change) if it is not
+    /// one of ours.
     pub fn load_state(&mut self, buffer: &[u8]) -> bool {
-        if buffer.len() < self.state_size() || buffer[..MAGIC.len()] != MAGIC {
+        let Some((header, _)) = buffer.split_first_chunk::<HEADER>() else {
+            return false;
+        };
+        let word = |at: usize| u32::from_le_bytes(std::array::from_fn(|i| header[at + i]));
+        let (version, battery_ram) = (word(8), word(12) as usize);
+        if header[..8] != MAGIC
+            || !(1..=VERSION).contains(&version)
+            || battery_ram > MAX_SRAM
+            || buffer.len() < self.size_of_version(version, battery_ram)
+        {
             return false;
         }
-        self.sync_state(&mut StateCodec::Load {
-            buffer,
-            at: MAGIC.len(),
-        });
+        self.sync_state(&mut StateCodec::load(buffer, HEADER, version), battery_ram);
         true
     }
 }

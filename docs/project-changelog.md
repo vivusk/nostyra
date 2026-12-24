@@ -4,7 +4,7 @@
 - Branch model: `dev` (local work) → `main` (one commit per release, pushed with tag). `scripts/release.ps1 <version>` creates the release commit with dev's exact tree + annotated tag; never pushes. Guide: `docs/deployment-guide.md`. Repo: https://github.com/vivusk/nostyra.
 
 ## [Unreleased]
-- feat(nostyra-snes): Our own SNES core in Rust, written from scratch to replace Snes9x (`crates/nostyra-snes`). Experimental: the apps do not offer it yet, Snes9x stays the SNES core. With frame skip it runs 2.12x (Yoshi's Island) to 4.48x as fast as Snes9x in 12 test games on an M4 Pro. With every frame drawn it is 0.88x to 1.55x.
+- feat(nostyra-snes): Our own SNES core in Rust, written from scratch to replace Snes9x (`crates/nostyra-snes`). Experimental: the apps do not offer it yet, Snes9x stays the SNES core. With frame skip it runs 2.12x (Yoshi's Island) to 4.48x as fast as Snes9x in 12 test games on an M4 Pro. With every frame drawn it is 0.88x to 1.55x. In-game saves (`.srm`) work in both cores, later versions keep reading its save states, and a multitap in port 2 gives five controllers.
 
 ## 2026-12-23 — v0.7.1
 - Release v0.7.1 (`docs/release-notes-v0.7.1.md`).

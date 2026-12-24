@@ -8,12 +8,25 @@ const HBLANK_END: i32 = 4;
 /// Scanlines the automatic controller read keeps its busy flag up.
 const AUTO_JOYPAD_LINES: u16 = 3;
 const CPU_VERSION: u8 = 2;
+/// Bits nobody drives keep the last byte on the bus: the high half of the port's address.
+const OPEN_BUS: u8 = 0x40;
+/// WRIO: which two controllers a multitap in port 2 shows, 2 and 3 or 4 and 5.
+const TAP_SELECT: u8 = 0x80;
+/// A controller that has sent all its buttons goes on with ones.
+const SENT: u16 = 0xFFFF;
 
 pub struct CpuIo {
     /// Controller states for this frame, B in bit 15.
     pub pads: [u16; 2],
     pub auto_pads: [u16; 2],
     pub serial: [u16; 2],
+    /// A multitap is plugged into port 2: a setting of the frontend, not saved.
+    pub multitap: bool,
+    /// The same for the multitap's other controllers, 3 to 5. The automatic read has room
+    /// for one more.
+    pub tap_pads: [u16; 3],
+    pub tap_serial: [u16; 3],
+    pub tap_auto: u16,
     pub strobe: bool,
     pub nmitimen: u8,
     pub nmi_flag: bool,
@@ -40,6 +53,10 @@ impl Default for CpuIo {
             pads: [0; 2],
             auto_pads: [0; 2],
             serial: [0; 2],
+            multitap: false,
+            tap_pads: [0; 3],
+            tap_serial: [0; 3],
+            tap_auto: 0,
             strobe: false,
             nmitimen: 0,
             nmi_flag: false,
@@ -101,8 +118,28 @@ impl CpuIo {
             self.request_nmi();
         }
         if self.nmitimen & 1 != 0 {
-            self.auto_pads = self.pads;
+            self.read_pads();
         }
+    }
+
+    /// The automatic read latches every controller and shifts out those it can see. The
+    /// multitap's other two stay ready to be read by hand.
+    fn read_pads(&mut self) {
+        self.latch_pads();
+        self.auto_pads = self.serial;
+        self.serial = [SENT; 2];
+        self.tap_auto = 0;
+        if self.multitap && self.wrio & TAP_SELECT != 0 {
+            self.tap_auto = std::mem::replace(&mut self.tap_serial[0], SENT);
+        } else if self.multitap {
+            self.serial[1] = self.auto_pads[1];
+            [_, self.auto_pads[1], self.tap_auto] = self.tap_serial;
+            self.tap_serial[1..].fill(SENT);
+        }
+    }
+
+    fn latch_pads(&mut self) {
+        (self.serial, self.tap_serial) = (self.pads, self.tap_pads);
     }
 
     pub fn leave_vblank(&mut self) {
@@ -128,24 +165,52 @@ impl CpuIo {
     }
 
     fn read_serial(&mut self, port: usize) -> u8 {
+        if port == 1 && self.multitap {
+            return self.read_multitap();
+        }
         if self.strobe {
             return (self.pads[port] >> 15) as u8;
         }
-        let bit = (self.serial[port] >> 15) as u8;
-        // After 16 reads a standard controller returns ones.
-        self.serial[port] = self.serial[port] << 1 | 1;
-        bit
+        shift(&mut self.serial[port])
+    }
+
+    /// Two controllers at a time, on the port's two data lines. Each pair shifts only while
+    /// it is selected.
+    fn read_multitap(&mut self) -> u8 {
+        if self.strobe {
+            return 2; // how games find out that it is there
+        }
+        let [third, fourth, fifth] = &mut self.tap_serial;
+        let (first, second) = if self.wrio & TAP_SELECT != 0 {
+            (&mut self.serial[1], third)
+        } else {
+            (fourth, fifth)
+        };
+        shift(first) | shift(second) << 1
     }
 }
 
+/// Sends the next button of a controller.
+fn shift(serial: &mut u16) -> u8 {
+    let bit = (*serial >> 15) as u8;
+    *serial = *serial << 1 | 1;
+    bit
+}
+
 impl Console {
+    /// Plugs a multitap with controllers 3 to 5 into port 2, or takes it out again.
+    pub fn set_multitap(&mut self, pads: Option<[u16; 3]>) {
+        self.bus.io.multitap = pads.is_some();
+        self.bus.io.tap_pads = pads.unwrap_or_default();
+    }
+
     pub(crate) fn read_cpu_register(&mut self, register: u16) -> u8 {
         let word_byte = |value: u16, high: u16| (value >> (high * 8)) as u8;
         match register {
             0x4016 | 0x4017 => {
                 self.idle.dirty = true;
                 let port = usize::from(register & 1);
-                self.bus.io.read_serial(port) | if port == 1 { 0x1C } else { 0 }
+                self.bus.io.read_serial(port) | OPEN_BUS | if port == 1 { 0x1C } else { 0 }
             }
             0x4210 => {
                 let flag = std::mem::take(&mut self.bus.io.nmi_flag);
@@ -165,7 +230,8 @@ impl Console {
                 self.bus.io.auto_pads[usize::from(register >> 1 & 1)],
                 register & 1,
             ),
-            0x421C..=0x421F => 0,
+            0x421E | 0x421F => word_byte(self.bus.io.tap_auto, register & 1),
+            0x421C | 0x421D => 0,
             0x4300..=0x437F => {
                 self.idle.dirty = true; // HDMA moves them
                 self.bus.dma[usize::from(register >> 4 & 7)].read(register as u8 & 0xF)
@@ -199,7 +265,7 @@ impl Console {
             0x4016 => {
                 let strobe = value & 1 != 0;
                 if self.bus.io.strobe && !strobe {
-                    self.bus.io.serial = self.bus.io.pads;
+                    self.bus.io.latch_pads();
                 }
                 self.bus.io.strobe = strobe;
             }
@@ -267,5 +333,87 @@ impl Console {
         {
             self.bus.io.irq_done_on_line = true;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::chips::tests::console;
+    use crate::console::Console;
+
+    /// Buttons of controllers 1 to 5; the last four bits are always 0.
+    const PADS: [u16; 5] = [0xA4A0, 0x9150, 0x5430, 0xE1D0, 0x62B0];
+
+    fn plugged(multitap: bool) -> Console {
+        let mut console = console(0x20, 2, 1, 1 << 16, |_| 0);
+        console.bus.io.pads = [PADS[0], PADS[1]];
+        console.set_multitap(multitap.then_some([PADS[2], PADS[3], PADS[4]]));
+        console
+    }
+
+    /// Reads a port until 16 buttons are in; returns both data lines.
+    fn read(console: &mut Console, port: u32) -> [u16; 2] {
+        (0..16).fold([0; 2], |[first, second], _| {
+            let byte = u16::from(console.read_bus(port));
+            [first << 1 | byte & 1, second << 1 | byte >> 1 & 1]
+        })
+    }
+
+    fn strobe(console: &mut Console) {
+        console.write_bus(0x4016, 1);
+        console.write_bus(0x4016, 0);
+    }
+
+    // What the ports answer here was compared with Snes9x byte for byte.
+
+    #[test]
+    fn a_multitap_shows_two_pairs_of_controllers() {
+        let mut console = plugged(true);
+        console.write_bus(0x4016, 1);
+        // The way games find out that it is there: ones on the second line, then not.
+        assert_eq!(read(&mut console, 0x4017), [0, 0xFFFF]);
+        console.write_bus(0x4016, 0);
+        console.write_bus(0x4201, 0x7F);
+        assert_eq!(read(&mut console, 0x4017), [PADS[3], PADS[4]]);
+        // The other pair has waited.
+        console.write_bus(0x4201, 0xFF);
+        assert_eq!(read(&mut console, 0x4017), [PADS[1], PADS[2]]);
+        assert_eq!(read(&mut console, 0x4017), [0xFFFF; 2]);
+        assert_eq!(read(&mut console, 0x4016), [PADS[0], 0]);
+    }
+
+    #[test]
+    fn the_automatic_read_leaves_the_second_pair_for_the_program() {
+        for selected in [0xFF, 0x7F] {
+            let mut console = plugged(true);
+            console.write_bus(0x4201, selected);
+            console.write_bus(0x4200, 1);
+            console.bus.io.enter_vblank();
+            let auto = [0x4218, 0x421A, 0x421C, 0x421E]
+                .map(|at| u16::from_le_bytes([console.read_bus(at), console.read_bus(at + 1)]));
+            let (seen, left) = match selected {
+                0xFF => ([PADS[1], PADS[2]], [PADS[3], PADS[4]]),
+                _ => ([PADS[3], PADS[4]], [PADS[1], PADS[2]]),
+            };
+            assert_eq!(auto, [PADS[0], seen[0], 0, seen[1]]);
+            assert_eq!(read(&mut console, 0x4017), [0xFFFF; 2]);
+            console.write_bus(0x4201, selected ^ 0x80);
+            assert_eq!(read(&mut console, 0x4017), left);
+        }
+    }
+
+    #[test]
+    fn without_a_multitap_only_two_controllers_answer() {
+        let mut console = plugged(false);
+        strobe(&mut console);
+        console.write_bus(0x4201, 0x7F);
+        assert_eq!(read(&mut console, 0x4017), [PADS[1], 0]);
+        assert_eq!(read(&mut console, 0x4016), [PADS[0], 0]);
+        console.write_bus(0x4200, 1);
+        console.bus.io.enter_vblank();
+        assert_eq!(console.read_bus(0x421F), 0);
+        // All buttons are out: a controller that is there goes on with ones.
+        assert_eq!(read(&mut console, 0x4016), [0xFFFF, 0]);
+        assert_eq!(read(&mut console, 0x4017), [0xFFFF, 0]);
     }
 }

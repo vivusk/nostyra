@@ -4317,6 +4317,7 @@ name = "nostyra-snes"
 version = "0.7.1"
 dependencies = [
  "chrono",
+ "flate2",
  "thiserror 2.0.21",
 ]
 

@@ -8,7 +8,13 @@ const DATA: u32 = 0x20_8000;
 const STATUS: u32 = 0x20_C000;
 
 /// A console with a ROM that only loops, for one combination of header bytes.
-fn console(map: u8, kind: u8, maker: u8, size: usize, fill: impl Fn(usize) -> u8) -> Console {
+pub(crate) fn console(
+    map: u8,
+    kind: u8,
+    maker: u8,
+    size: usize,
+    fill: impl Fn(usize) -> u8,
+) -> Console {
     let mut rom: Vec<u8> = (0..size).map(fill).collect();
     let bank = if map & 1 == 0 && map != 0x3A {
         0

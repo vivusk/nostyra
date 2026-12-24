@@ -99,6 +99,23 @@ fn battery_ram_counts_boots() {
     assert_eq!(console.battery_ram()[0], first.wrapping_add(1));
 }
 
+/// Snes9x writes the same 2048 bytes for this ROM: a save file can go back and forth.
+#[test]
+fn save_files_are_those_of_snes9x() {
+    let mut fresh = console();
+    run(&mut fresh, 10, 0, true);
+    let mut file = [0x60; 2048];
+    file[0] = 0x61;
+    assert!(fresh.battery_ram() == file);
+    file = [0; 2048];
+    file[0] = 0x40;
+    let mut again = console();
+    again.battery_ram().copy_from_slice(&file);
+    run(&mut again, 10, 0, true);
+    file[0] = 0x41;
+    assert!(again.battery_ram() == file);
+}
+
 #[test]
 fn damaged_states_are_refused_or_survived() {
     let mut console = console();
@@ -110,7 +127,7 @@ fn damaged_states_are_refused_or_survived() {
     let mut seed = 7u32;
     for _ in 0..40 {
         let mut bad = good.clone();
-        for byte in &mut bad[8..] {
+        for byte in &mut bad[16..] {
             seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             *byte = (seed >> 24) as u8;
         }

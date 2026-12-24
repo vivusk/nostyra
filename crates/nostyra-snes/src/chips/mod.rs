@@ -43,7 +43,7 @@ mod st010;
 mod st010_tables;
 mod st018;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod upd77;
 
 use crate::cartridge::{Cartridge, ChipKind};

@@ -28,6 +28,8 @@ struct Core {
     audio: Option<AudioBatchFn>,
     input_poll: Option<InputPollFn>,
     input_state: Option<InputStateFn>,
+    /// The frontend plugged a multitap into the second port.
+    multitap: bool,
     console: Option<Console>,
 }
 
@@ -37,6 +39,7 @@ static CORE: Mutex<Core> = Mutex::new(Core {
     audio: None,
     input_poll: None,
     input_state: None,
+    multitap: false,
     console: None,
 });
 
@@ -94,7 +97,8 @@ pub extern "C" fn retro_init() {}
 
 #[no_mangle]
 pub extern "C" fn retro_deinit() {
-    core().console = None;
+    let mut core = core();
+    (core.console, core.multitap) = (None, false);
 }
 
 #[no_mangle]
@@ -126,8 +130,13 @@ pub extern "C" fn retro_set_input_state(callback: Option<InputStateFn>) {
     core().input_state = callback;
 }
 
+/// A multitap in the second port carries controllers 2 to 5, the libretro ports 1 to 4.
 #[no_mangle]
-pub extern "C" fn retro_set_controller_port_device(_port: c_uint, _device: c_uint) {}
+pub extern "C" fn retro_set_controller_port_device(port: c_uint, device: c_uint) {
+    if port == 1 {
+        core().multitap = device == DEVICE_MULTITAP;
+    }
+}
 
 /// # Safety
 /// `info` must be null or point to a writable `retro_system_info`.
@@ -226,6 +235,9 @@ pub extern "C" fn retro_run() {
         unsafe { poll() };
     }
     let pads = [core.read_pad(0), core.read_pad(1)];
+    let more_pads = core
+        .multitap
+        .then(|| [2, 3, 4].map(|port| core.read_pad(port)));
     let mut enabled = VIDEO_ENABLED | AUDIO_ENABLED;
     let answered = core.environment(ENV_GET_AUDIO_VIDEO_ENABLE, &mut enabled);
     let render = !answered || enabled & VIDEO_ENABLED != 0;
@@ -238,6 +250,7 @@ pub extern "C" fn retro_run() {
         update_clock();
     }
     console.set_muted(muted);
+    console.set_multitap(more_pads);
     console.run_frame(pads, render);
     if let Some(video) = video {
         let (pixels, width, height) = console.picture();

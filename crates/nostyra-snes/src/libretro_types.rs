@@ -4,6 +4,8 @@ use std::ffi::{c_char, c_uint, c_void};
 
 pub const API_VERSION: c_uint = 1;
 pub const DEVICE_JOYPAD: c_uint = 1;
+/// `RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 0)`, the number Snes9x uses, too.
+pub const DEVICE_MULTITAP: c_uint = 257;
 pub const REGION_NTSC: c_uint = 0;
 pub const REGION_PAL: c_uint = 1;
 pub const MEMORY_SAVE_RAM: c_uint = 0;

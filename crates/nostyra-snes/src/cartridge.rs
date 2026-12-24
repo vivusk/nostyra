@@ -197,14 +197,17 @@ fn sram_size(rom: &[u8], header_at: usize, chip: ChipKind) -> usize {
         ChipKind::Obc1 | ChipKind::Spc7110 | ChipKind::Spc7110Rtc => 0x2000,
         // The chip's own battery-backed data RAM.
         ChipKind::St010 | ChipKind::St011 => 0x1000,
-        // Newer headers give the size separately; the first games all fit in 64 KiB.
+        // Only the later headers give this size. Without one the chip gets 32 KiB, like in
+        // Snes9x: the two must agree, or they could not share a game's save file.
         ChipKind::SuperFx => match (header[0x1A], rom.get(header_at.wrapping_sub(3))) {
-            (0x33, Some(&n)) => 1024 << n.clamp(6, 7),
-            _ => 0x1_0000,
+            (0x33, Some(&n)) => 1024 << n.clamp(5, 7),
+            _ => 0x8000,
         },
-        _ => match (header[0x18], header[0x16] & 0x0F) {
-            (0, _) | (_, 0) => 0,
-            (n, _) => (1024 << n.min(8)).min(MAX_SRAM),
+        // The size counts even if the header claims a cartridge without RAM: some home-made
+        // ROMs and hacks get that byte wrong.
+        _ => match header[0x18] {
+            0 => 0,
+            n => (1024 << n.min(8)).min(MAX_SRAM),
         },
     }
 }
@@ -281,5 +284,28 @@ mod tests {
         assert_eq!(chip(0x30, 0x05, 0xB2), ChipKind::Dsp3);
         assert_eq!(chip(0x20, 0x03, 1), ChipKind::Dsp1);
         assert_eq!(chip(0x20, 0xF3, 1), ChipKind::Cx4);
+    }
+
+    /// The sizes Snes9x reports for the same headers.
+    #[test]
+    fn save_files_are_as_long_as_those_of_snes9x() {
+        let size = |kind: u8, ram: u8, maker: u8, expansion: u8| {
+            let mut rom = rom(kind);
+            (rom[0x7FBD], rom[0x7FD8], rom[0x7FDA]) = (expansion, ram, maker);
+            Cartridge::parse(&rom, |_| None).unwrap().sram_size
+        };
+        for (ram, bytes) in [(0, 0), (1, 2048), (3, 8192), (5, 32768), (7, 131_072)] {
+            for kind in [0x00, 0x01, 0x02, 0x05, 0x35, 0x45] {
+                assert_eq!(size(kind, ram, 1, 0), bytes, "type {kind:02x}, size {ram}");
+            }
+        }
+        for kind in [0x13, 0x14, 0x15, 0x1A] {
+            for ram in [0, 5, 6] {
+                assert_eq!(size(kind, ram, 1, 0), 32768);
+            }
+            assert_eq!(size(kind, 0, 0x33, 5), 32768);
+            assert_eq!(size(kind, 0, 0x33, 6), 65536);
+        }
+        assert_eq!(size(0x25, 3, 1, 0), 8192);
     }
 }

@@ -329,6 +329,9 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
   - An idle loop is not skipped if a timer moved during its last pass; otherwise drivers that rearm the timer play too slowly.
   - HDMA channels enabled inside the frame go on from their registers (Yoshi's Island).
 - Cartridge chips (`src/chips`) reach the console only through `chips/mod.rs`. Tables are calculated, not dumped; chips whose program cannot be replaced take the user's firmware file.
+- In-game saves: `cartridge.rs` gives every cartridge as much battery RAM as Snes9x does, because the frontend moves `.srm` files between the two as they are. Clock memory (`RETRO_MEMORY_RTC`) has a format of its own.
+- Save states (`save_state.rs`, `state_codec.rs`): tag, version, battery RAM size, then the fields. States of all earlier versions load; newer ones are refused. To add a field, raise `VERSION` and list it behind `since <version>`: older states give it its default. `state_tests.rs` keeps a fingerprint of the field list per version and cartridge kind, and one real state per version in `test-assets/states/nostyra_snes` (write the new one with `cargo test -p nostyra-snes write_state -- --ignored`).
+- Multitap: libretro device 257 on the second port, as for Snes9x. libretro ports 1 to 4 are then controllers 2 to 5.
 - Written from hardware documentation. Snes9x is compared only from the outside (picture, sound, speed, save-state memory); its code is not used.
 - Web (planned; the web edition still plays SNES on EmulatorJS' Snes9x). Tried on 2026-12-24 with a throwaway wrapper in Node 24 (V8, as in Chrome and Edge):
   - The core builds for `wasm32-unknown-unknown` unchanged (`cargo build --release -p nostyra-snes --target wasm32-unknown-unknown`; two unused-code warnings about `set_host_time`). About 1.1 MB, 190 KB with gzip.
