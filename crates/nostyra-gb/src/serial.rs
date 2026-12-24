@@ -89,6 +89,16 @@ impl Serial {
         self.done = timer.time_of(self.last);
     }
 
+    /// For states from damaged files.
+    pub fn repair_times(&mut self, clock: u64, timer: &Timer) {
+        self.shift = if self.shift == 3 { 3 } else { 8 };
+        if self.done != NEVER {
+            let all = (2 * BITS) << self.shift;
+            self.last = self.last.min(timer.counter(clock) + all);
+            self.done = timer.time_of(self.last);
+        }
+    }
+
     /// The divider clocks the transfer. When it goes to zero, that is one more edge if the
     /// bit it watches was set.
     pub fn restart_divider(&mut self, clock: u64, before: &Timer, after: &Timer) {

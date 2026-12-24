@@ -65,7 +65,8 @@ impl Timer {
         self.zero = self.zero.min(clock);
         self.counted = self.counted.clamp(self.zero.max(clock - LONG), clock);
         self.reloaded = self.reloaded.min(clock);
-        if self.next_reload < clock - LONG {
+        let near = clock - LONG..clock + LONG;
+        if self.next_reload != NEVER && !near.contains(&self.next_reload) {
             self.schedule();
         }
     }
@@ -174,6 +175,25 @@ impl Timer {
         if self.count < 256 {
             self.count += u16::from(falls);
             self.schedule();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_damaged_state_does_not_put_the_reload_out_of_reach() {
+        const NOW: u64 = 1 << 21;
+        let mut timer = Timer::new();
+        timer.set_counter(NOW, 0);
+        timer.write(7, ENABLED, NOW);
+        let planned = timer.next_reload;
+        for damaged in [0, NOW + (1 << 30), NEVER - 1] {
+            timer.next_reload = damaged;
+            timer.repair_times(NOW);
+            assert_eq!(timer.next_reload, planned);
         }
     }
 }

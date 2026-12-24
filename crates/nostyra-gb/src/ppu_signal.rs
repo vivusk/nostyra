@@ -35,13 +35,13 @@ impl Ppu {
     fn next_change_after(&mut self, line: u8, dot: u64) -> u64 {
         if self.stat & !ON_LINE == 0 {
             // Only one line matters: skip ahead to it.
-            let end = line_after(self.lyc);
             if self.lyc >= LINES {
                 return NEVER;
             }
-            let distance = |to: u8| u64::from((to + LINES - line) % LINES) * LINE;
+            let lines = u64::from(LINES);
+            let distance = |to: u8| (u64::from(to) + lines - u64::from(line)) % lines * LINE;
             let near = distance(self.lyc);
-            if near > 0 && distance(end) > 0 && self.lyc != 0 {
+            if near > 0 && distance(line_after(self.lyc)) > 0 && self.lyc != 0 {
                 return near;
             }
         }

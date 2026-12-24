@@ -41,13 +41,15 @@ impl HuC3 {
         match now {
             Some(now) => {
                 if self.time != 0 {
-                    self.seconds += now.saturating_sub(self.time);
+                    let passed = now.saturating_sub(self.time);
+                    self.seconds = self.seconds.wrapping_add(passed);
                 }
                 self.time = now;
             }
             None => {
-                self.fraction += clocks;
-                self.seconds += self.fraction / CLOCKS_PER_SECOND;
+                self.fraction = self.fraction % CLOCKS_PER_SECOND + clocks;
+                let passed = self.fraction / CLOCKS_PER_SECOND;
+                self.seconds = self.seconds.wrapping_add(passed);
                 self.fraction %= CLOCKS_PER_SECOND;
             }
         }

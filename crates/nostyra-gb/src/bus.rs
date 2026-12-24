@@ -284,16 +284,17 @@ impl Bus {
         let now = &mut self.clock;
         *now = (*now).clamp(1 << 20, 1 << 60);
         let (clock, frame) = (*now, crate::ppu_timing::FRAME);
-        let near = |time: &mut u64| *time = (*time).clamp(clock - 2 * frame, clock);
-        near(&mut self.ppu.beam.start);
-        near(&mut self.ppu.beam.seen);
         if self.ppu.is_on() {
+            let near = |time: &mut u64| *time = (*time).clamp(clock - 2 * frame, clock);
+            near(&mut self.ppu.beam.start);
+            near(&mut self.ppu.beam.seen);
             let next = &mut self.ppu.beam.next_vblank;
             *next = (*next).clamp(clock - frame, clock + 2 * frame);
         } else {
             self.ppu.beam.next_vblank = NEVER;
         }
         self.timer.repair_times(clock);
+        self.serial.repair_times(clock, &self.timer);
         self.sound.repair_times(clock);
     }
 

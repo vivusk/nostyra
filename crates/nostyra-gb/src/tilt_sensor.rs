@@ -104,7 +104,8 @@ impl TiltSensor {
 
     fn shift(&mut self, bit: bool, eeprom: &mut [u8]) {
         if self.output_bits > 0 {
-            self.output_bits -= 1;
+            // Only a damaged state has more than a word's.
+            self.output_bits = self.output_bits.min(16) - 1;
             self.data_out = self.output >> self.output_bits & 1 != 0;
             return;
         }

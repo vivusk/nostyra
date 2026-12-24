@@ -68,7 +68,7 @@ impl CartridgeClock {
             self.fraction += clocks;
             let seconds = self.fraction / SECOND;
             self.fraction %= SECOND;
-            self.time + seconds
+            self.time.saturating_add(seconds)
         });
         if now != self.time {
             // A computer clock that was put back must not stop the game's.

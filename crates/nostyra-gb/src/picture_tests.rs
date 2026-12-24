@@ -1,6 +1,7 @@
 //! What the picture chip shows and reports when a program looks at it rarely, or not at all.
 
-use crate::ppu::WIDTH;
+use crate::ppu::{Ppu, WIDTH};
+use crate::ppu_timing::{FRAME, LINE, LINES, STAT_IRQ};
 use crate::test_programs::{console, START};
 
 const BLACK: u32 = 0;
@@ -41,4 +42,33 @@ fn a_change_in_mid_picture_leaves_the_lines_above_alone() {
     };
     assert_eq!(first_black_line(true), Some(62));
     assert_eq!(first_black_line(false), Some(62));
+}
+
+/// With no other source on, the interrupt for a line comes once per picture, on that line.
+#[test]
+fn every_line_can_raise_the_interrupt_alone() {
+    const BEGIN: u64 = 1 << 20;
+    for lyc in 0..=255 {
+        let mut ppu = Ppu::new(false);
+        ppu.beam.watched = true;
+        ppu.write(0x45, lyc, BEGIN);
+        ppu.write(0x41, 0x40, BEGIN);
+        ppu.write(0x40, 0x80, BEGIN);
+        ppu.beam.raised = 0;
+        let mut found = Vec::new();
+        for clock in (BEGIN..BEGIN + 2 * FRAME).step_by(4) {
+            ppu.run_events(clock);
+            if std::mem::take(&mut ppu.beam.raised) & STAT_IRQ != 0 {
+                found.push((clock + 4 - BEGIN) / LINE);
+            }
+        }
+        let (line, lines) = (u64::from(lyc), u64::from(LINES));
+        let expected = match lyc {
+            // Line 0 is there from the start, and LY turns 0 already on the last line.
+            0 => vec![lines - 1, 2 * lines - 1],
+            _ if lyc < LINES => vec![line, lines + line],
+            _ => vec![],
+        };
+        assert_eq!(found, expected, "LYC {lyc}");
+    }
 }

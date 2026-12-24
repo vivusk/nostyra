@@ -6,7 +6,8 @@ use nostyra_core_kit::{SavedState, StateCodec};
 use crate::cartridge::Cartridge;
 use crate::console::Console;
 use crate::save_state::VERSION;
-use crate::test_programs::{console, state};
+use crate::sound::{Model, Sound};
+use crate::test_programs::{console, state, Random};
 
 /// Header bytes (type, RAM size) of each kind of cartridge, and whether it is for the Color.
 const CARTRIDGES: [(&str, u8, u8, bool); 9] = [
@@ -187,5 +188,47 @@ fn write_state_of_this_version() {
         let mut file = flate2::write::GzEncoder::new(file, flate2::Compression::best());
         std::io::Write::write_all(&mut file, &state(&mut console)).unwrap();
         file.finish().unwrap();
+    }
+}
+
+/// Whatever is in a file, the game may go wrong but must not take the program down with it.
+#[test]
+fn damaged_states_stop_nothing() {
+    let mut random = Random(99);
+    for round in 0..900 {
+        let index = round % CARTRIDGES.len();
+        let mut console = cartridge(index);
+        console.run_frame(0, true);
+        let mut saved = state(&mut console);
+        // Behind the memory: some bytes changed, all of them, or all bits set.
+        let start = 16 + console.work_ram().len() + console.battery_ram().len();
+        for byte in &mut saved[start..] {
+            *byte = match round / CARTRIDGES.len() % 3 {
+                0 if random.below(12) != 0 => *byte,
+                2 => 0xFF,
+                _ => random.byte(),
+            };
+        }
+        console.load_state(&saved);
+        // The sound has tests of its own.
+        console.bus.sound = Sound::new(Model::Color);
+        console.bus.sound.repair_times(console.bus.clock);
+        for frame in 0..3 {
+            // MBC7's EEPROM shifts a bit; speed, scroll and palettes are used.
+            for (address, value) in [
+                (0x0000, 0x0A),
+                (0x4000, 0x40),
+                (0xA080, 0x80),
+                (0xA080, 0xC0),
+                (0xFF43, frame),
+                (0xFF69, 1),
+                (0xFF04, 0),
+            ] {
+                console.bus.write(address, value, console.bus.clock);
+            }
+            console.update_clocks((frame == 1).then_some(1_766_000_000));
+            console.run_frame(0xFF * (frame & 1), frame != 1);
+            state(&mut console);
+        }
     }
 }
