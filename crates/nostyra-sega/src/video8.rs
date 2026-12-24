@@ -89,6 +89,9 @@ pub struct Video8 {
     /// Vertical scrolling only changes between frames.
     scroll_y: u8,
     pub line: u16,
+    /// From line 0 until the picture ends, which it does only once, whatever the program
+    /// does to its height in between.
+    in_picture: bool,
 
     /// The current line, until it is drawn.
     waiting: Option<usize>,
@@ -107,7 +110,7 @@ pub struct Video8 {
 }
 
 state_fields!(Video8: colors, registers, address, command, half_command, read_buffer,
-    color_latch, status, line_counter, line_done, scroll_y, line);
+    color_latch, status, line_counter, line_done, scroll_y, line, in_picture);
 
 impl Video8 {
     pub fn new(system: System, pal: bool) -> Self {
@@ -127,6 +130,7 @@ impl Video8 {
             line_done: false,
             scroll_y: 0,
             line: crate::vdp::FIRST_LINE,
+            in_picture: true,
             waiting: None,
             scroll_x: 0,
             rows: SpriteRows::default(),
@@ -188,8 +192,8 @@ impl Video8 {
         if line == height && self.registers[1] & 0x20 != 0 {
             return 1;
         }
-        let end = if line < height {
-            height - line
+        let end = if self.in_picture {
+            height.saturating_sub(line).max(1)
         } else {
             all - line + height
         };
@@ -230,6 +234,14 @@ impl Video8 {
             self.status |= FRAME_DONE;
         }
         self.line = (self.line + 1) % self.lines_per_frame();
+        self.in_picture |= self.line == 0;
+    }
+
+    /// Whether the picture has ended with the last line.
+    pub fn takes_picture(&mut self) -> bool {
+        let ends = self.in_picture && usize::from(self.line) >= self.height();
+        self.in_picture &= !ends;
+        ends
     }
 
     fn visible_line(&mut self, line: usize, draw: bool) {

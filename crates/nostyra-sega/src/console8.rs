@@ -120,8 +120,7 @@ impl Console8 {
             self.bus.catch_up_video(i32::MAX);
             raised = self.bus.video.irq();
             self.bus.end_line();
-            let done = usize::from(self.bus.video.line) == self.bus.video.height();
-            if done || self.bus.line_start >= longest {
+            if self.bus.video.takes_picture() || self.bus.line_start >= longest {
                 break;
             }
         }
