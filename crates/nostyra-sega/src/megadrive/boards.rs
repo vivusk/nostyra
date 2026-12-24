@@ -1,4 +1,4 @@
-//! Cartridges with more than ROM on their board that their header does not tell about. The
+//! Cartridges with more than ROM on their board that their header hardly tells about. The
 //! product number names them.
 
 use super::eeprom::{Kind, Protocol, Wiring};
@@ -67,8 +67,10 @@ impl Board {
     pub fn of_cartridge(rom: &[u8]) -> Self {
         let number = rom.get(0x183..0x18E).unwrap_or_default();
         let known = EEPROMS.iter().find(|(start, _)| number.starts_with(start));
+        // A header that speaks of a serial chip means the wiring of Sega's own boards.
+        let serial = rom.get(0x1B0..0x1B4) == Some(b"RA\xE8\x40");
         Self {
-            eeprom: known.map(|&(_, kind)| kind),
+            eeprom: known.map(|&(_, kind)| kind).or(serial.then_some(SEGA)),
             j_cart: J_CARTS.iter().any(|start| number.starts_with(start)),
             no_battery: number.starts_with(NO_BATTERY),
         }
