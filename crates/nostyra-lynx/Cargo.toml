@@ -1,0 +1,23 @@
+[package]
+name = "nostyra-lynx"
+description = "Nostyra's own Atari Lynx emulator core (libretro API), written from scratch for speed."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+# cdylib: the libretro core; rlib: tests and the benchmark example.
+name = "nostyra_lynx_libretro"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+nostyra-core-kit.workspace = true
+
+[dev-dependencies]
+nostyra-core-kit = { workspace = true, features = ["describe"] }
+flate2.workspace = true
+
+[lints]
+workspace = true

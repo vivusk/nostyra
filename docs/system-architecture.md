@@ -470,6 +470,44 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - Save states: as in §3.9, each console (and the PAL 7800) with a tag of its own, and one fixture per console in `test-assets/states/nostyra_atari` (`cargo test -p nostyra-atari write_states -- --ignored`).
 - Web: builds for `wasm32-unknown-unknown` (567 KB, 126 KB with gzip). Not run in a browser yet.
 
+### 3.15 Own Atari Lynx core (`crates/nostyra-lynx`)
+- Rules for own cores and the shared `nostyra-core-kit`: as in §3.9. Written from hardware documentation; Handy is compared only from the outside.
+- The processor is a 65C02 inside Mikey, not the 6502 of `nostyra-cpu-6502`: more instructions (including the Lynx II's bit instructions `RMB`, `SMB`, `BBR` and `BBS`), other cycle counts, and none of the undocumented ones. It therefore lives in this crate (`cpu*.rs`). A cycle takes 5 ticks of 16 MHz, but 4 for bytes of the program that are read one right after the other (page mode of the RAM).
+- Files: `.lnx`, `.lyx`, `.o` and `.bll`, told apart by their content, not their name. Without the 64-byte header the size of the file gives the page size, and six known cartridges are turned by their checksum, as in Handy. A file is refused if its encrypted loader is missing or damaged, or if the header asks for page sizes or an EEPROM that do not exist.
+- No boot ROM is needed or used. `boot.rs` decrypts the loader at the start of the cartridge (RSA with the public exponent 3) and jumps to it. The public key follows from the encrypted loaders that homebrew tools publish with their plain text. The ROM area holds our own few bytes: calls into the emulator, and the page select routine that Atari's loader uses.
+- Event driven, in ticks of 16 MHz. Timers are formulas, not counters (`timers.rs`): the next borrow is known, and a register is worked out when something reads it. The memory that display and refresh take from the processor is charged burst by burst (`thief.rs`).
+- The sprite engine stops the processor while it paints, and an interrupt can stop it between two lines (`sprite.rs`). Nobody has published how long each step takes; the numbers in `sprite_timing.rs` were fitted to times measured on real consoles.
+- Frames: the display rate is up to the game (usually 60 or 75 Hz), but libretro wants one fixed rate. `run_frame` always runs the same emulated time, 105 lines of 159 microseconds (59.9 fps), whatever the game does to its timers. Speed and sound are therefore right for every game, and a frame ends even when the display timer is off. A 75 Hz game shows about four of five pictures. If the game's own frame is within 0.4 % of ours, the end of ours moves along with it, so that each picture is shown exactly once. Drawing has no influence on any of this.
+- Shortcuts for speed; each has to give the same result as the plain way it replaces:
+  - Loops that only wait are skipped (`idle_loop.rs`). Whatever takes time from the processor has to go through `Bus::lose`, or the length of an iteration is measured wrong.
+  - A line of the picture that has the same bytes and colors as in the last frame is not turned into pixels again (`picture.rs`).
+  - Sound does work only where a level changes. A channel that only alternates between two levels, every 10 microseconds or faster, cannot be heard, and games silence channels that way: it is played as silence (`sound.rs`), while its registers go on as usual. What the listener hears of a channel is therefore part of a save state; without it every loaded state, and so run-ahead, would click.
+- `random_program_tests.rs` runs random programs on four machines: as usual, without skipping loops, reloaded from its state after every frame (sometimes after a frame of run-ahead), and never drawing. States have to be identical, and so do picture and sound where they are made. `sprite_tests.rs` and `timer_tests.rs` compare with slow, simple models written from the manual, `state_tests.rs` loads damaged states. `NOSTYRA_LYNX_SEEDS` sets the number of cases; run some hundreds before a release (`NOSTYRA_LYNX_SEEDS=500 cargo test --release -p nostyra-lynx`).
+- In-game saves: the EEPROM that the header names (byte 60), as `RETRO_MEMORY_SAVE_RAM`, 128 to 2048 bytes. Handy offers no save memory and writes `<content>.eeprom` to the save directory itself. Our bytes are the same as in that file, for all sizes, with 8-bit and with 16-bit words; checked in both directions with a self-written program. When the apps go over to this core, the runner has to take over those files. Handy loads only the first 1024 bytes of a 2048-byte file, so there the second half may already be lost.
+- Buttons: A, B, L = Option 1, R = Option 2, Start = Pause. Games that are played upright turn the picture and the D-pad as Handy does. Select, which turns the screen in Handy, does nothing. Opposite directions on the D-pad cancel each other, as the console's cross can only be pushed to one side.
+- `Memory::Work` is the whole 64 KiB of RAM at the console's addresses, also where registers cover it.
+- Save states: as in §3.9, with the tag `NOSTLYNX` and the fixture in `test-assets/states/nostyra_lynx` (`cargo test -p nostyra-lynx write_state -- --ignored`).
+- Hardware tests: the open-source `lynx-tests` programs, whose expected values come from real consoles, are not in the repository. On 2026-12-24 those for processor, page mode, math, timers, sound and memory map pass. In the sprite programs all pictures are right, but seven times are 1 to 2.5 % off; in the serial port programs one time is off by one unit. The one that needs a second console was not run.
+- Real games: Blue Lightning, California Games, Chip's Challenge and Gauntlet - The Third Encounter (upright) were run into the game itself with scripted buttons. The pictures show the same as in Handy, a few frames apart, except for the size offset below, and the sound has the same pitch and nearly the same loudness. With a state saved and loaded after every frame, and with run-ahead by one and two frames, the sound of all four and of the test ROM is sample for sample that of plain play (2400 frames). Nobody has played a game through yet. Everything else was checked only with self-written programs and the hardware tests: EEPROMs, cartridges with a second select line or AUDIN as an address line, displays that do not run at 60 Hz, `.lyx`, `.o` and `.bll`.
+- Speed on an Apple M4 Pro, 1800 frames in `compare_cores`, against Handy:
+
+  | Game | Every frame drawn | Frame skip |
+  |---|---|---|
+  | Blue Lightning | 3.2x | 3.4x |
+  | California Games | 5.5x | 5.8x |
+  | Chip's Challenge | 3.4x | 3.5x |
+  | Gauntlet | 4.6x | 4.7x |
+  | `nostyra-test.lnx` | 1.9x | 2.1x |
+
+  The test ROM never waits: it changes colors all the time, so nothing can be skipped.
+- Deliberate differences from Handy, where the manual disagrees with it:
+  - A tilted sprite moves after every line, also where it changes from one quadrant to the next.
+  - Lines beyond the edge of the screen still stretch and tilt the ones that follow.
+  - Size offsets: the parts of a sprite to the left of and above its reference point start from zero, only those to the right and below from the programmed offset, usually 0x7F (manual, "Horizontal and Vertical Size Offset"). In Gauntlet's character selection the part left of the Wizard's reference point is therefore a pixel away from where Handy has it: 579 pixels differ for as long as it is shown. With the same offset on both sides the picture is Handy's.
+- Size offsets of flipped sprites: the manual does not say whether the side before or after flipping counts. For left and right it is the side before: the test "ALPINE FLIP" of `lynx-tests`, with its picture from a real console, fails otherwise. For up and down nothing at hand tells; that it is the same there is a guess (`sprite.rs`).
+- Known differences from the hardware: the colors and bytes of a line are taken when its transfer to the LCD begins, so a color change in the middle of a line shows only on the next; decrypting the loader takes no time.
+- Missing: the ComLynx cable. The port behaves as with nothing plugged in and hears its own echo, as on the console. Also missing are cartridges with hardware other than ROM and EEPROM.
+
 ## 4. Launcher ↔ Runner IPC (M1)
 Contract in `crates/ipc-protocol`; launcher side in `crates/runner-session` (Tauri-free).
 - Launcher spawns `nostyra-runner --core --rom --system <id> --content-sha1 <sha1> --data-dir <data> --ipc` (explicit args, no shell,
