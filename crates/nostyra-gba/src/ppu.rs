@@ -392,6 +392,12 @@ impl Console {
         self.ppu.handled = self.ppu.handled.max(clock);
     }
 
+    /// When the next line will be drawn, all before the present being done.
+    pub(crate) fn next_line_drawn(&mut self) -> u64 {
+        self.catch_up_video(self.time.clock);
+        self.ppu.next_draw
+    }
+
     /// Draws all lines that are finished before `clock`: what changes now is too late for
     /// them.
     #[inline(always)]

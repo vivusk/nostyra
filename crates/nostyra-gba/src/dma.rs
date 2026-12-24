@@ -244,10 +244,14 @@ impl Console {
         let Some(index) = due else { return };
         let is_sound =
             matches!(index, 1 | 2) && self.dma.channels[index].waits_for(Trigger::Special);
-        let channel = &self.dma.channels[index];
+        let channel = &mut self.dma.channels[index];
         let control = channel.control;
         let words = is_sound || control & WORDS != 0;
         let size = if words { 4 } else { 2 };
+        // The size can change while the channel is on.
+        channel.from &= !(size - 1);
+        channel.to &= !(size - 1);
+        let channel = &self.dma.channels[index];
         // The cartridge only counts up.
         let from_step = if (8..14).contains(&(channel.from >> 24)) {
             size
@@ -270,22 +274,29 @@ impl Console {
         .map(u64::from);
         if channel.fresh {
             let both = source.cartridge && target.cartridge;
-            self.time.clock += if both { 4 } else { 2 } + first - next;
+            // The cartridge's first access can be faster than the next ones.
+            self.time.clock = self.time.clock + if both { 4 } else { 2 } + first - next;
             if index == 3 && channel.to >> 24 == 0xD {
                 self.backup.expect_bits(channel.left);
             }
         } else if source.cartridge && channel.from & 0x1_FFFF == 0 {
             // The cartridge's address counter has 16 bits.
-            let extra = if words {
-                source.long - source.next_long
+            let [first, next] = if words {
+                [source.long, source.next_long]
             } else {
-                source.short - source.next_short
-            };
-            self.time.clock += u64::from(extra);
+                [source.short, source.next_short]
+            }
+            .map(u64::from);
+            self.time.clock = self.time.clock + first - next;
         }
         let channel = &mut self.dma.channels[index];
         channel.fresh = false;
-        let end = self.next_event.max(self.time.clock + 1);
+        let mut end = self.next_event.max(self.time.clock + 1);
+        if matches!(channel.to >> 24, 5..=7) {
+            // What comes after a line is drawn is too late for it.
+            end = end.min(self.next_line_drawn());
+        }
+        let channel = &mut self.dma.channels[index];
         let fitting = (end - self.time.clock).div_ceil(next);
         let (from, to) = (channel.from, channel.to);
         // Other memory has other times, so blocks end at borders.
@@ -298,7 +309,8 @@ impl Console {
         channel.from = from.wrapping_add(from_step.wrapping_mul(count));
         channel.to = to.wrapping_add(to_step.wrapping_mul(count));
         let clock = self.time.clock;
-        if !(from_step == size && to_step == size && self.copy(index, from, to, count * size)) {
+        let in_order = from_step == size && to_step == size;
+        if !(in_order && self.copy(index, [from, to], count, size)) {
             self.move_units(index, [from, to], [from_step, to_step], count, words, next);
         }
         self.time.clock = clock + u64::from(count) * next;
@@ -341,7 +353,12 @@ impl Console {
     }
 
     /// Copies a whole block at once if it lies in plain memory on both sides.
-    fn copy(&mut self, index: usize, from: u32, to: u32, size: u32) -> bool {
+    fn copy(&mut self, index: usize, [from, to]: [u32; 2], count: u32, unit: u32) -> bool {
+        #[cfg(test)]
+        if self.waiting.no_shortcuts {
+            return false;
+        }
+        let size = count * unit;
         let (Some(source), Some(target)) = (self.block(from, size), self.block(to, size)) else {
             return false;
         };
@@ -349,11 +366,13 @@ impl Console {
             return false;
         }
         self.write_block(source, target, size as usize, self.time.clock);
-        let last = source + size as usize - 4;
-        if let Some(word) = self.memory.get(last..last + 4) {
-            self.dma.channels[index].latch =
-                word.iter().rev().fold(0, |all, &b| all << 8 | u32::from(b));
-        }
+        let last = from + size - unit;
+        let clock = self.time.clock;
+        self.dma.channels[index].latch = if unit == 4 {
+            self.read32(last, clock)
+        } else {
+            u32::from(self.read16(last, clock)) * 0x1_0001
+        };
         true
     }
 

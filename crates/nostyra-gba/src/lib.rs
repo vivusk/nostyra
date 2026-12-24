@@ -18,6 +18,8 @@ mod decode_arm;
 mod decode_thumb;
 mod dma;
 #[cfg(test)]
+mod dma_tests;
+#[cfg(test)]
 mod hardware_tests;
 mod idle_loop;
 #[cfg(test)]

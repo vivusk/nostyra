@@ -2,7 +2,7 @@
 
 use nostyra_core_kit::state_fields;
 
-use crate::backup::Backup;
+use crate::backup::{Backup, Kind};
 use crate::cartridge::Cartridge;
 use crate::code::{Code, Fetch};
 use crate::cpu::{Cpu, Time, IRQ};
@@ -99,7 +99,7 @@ impl Console {
             time: Time::default(),
             next_event: 0,
             fetch: Fetch::default(),
-            regions: regions(),
+            regions: regions(cartridge.backup == Kind::Eeprom),
             memory,
             code: Code::new(),
             rom_size: cartridge.rom.len() as u32,

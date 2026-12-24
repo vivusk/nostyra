@@ -57,8 +57,9 @@ impl Region {
     }
 }
 
-/// All regions but the cartridge's, whose times `Console::set_wait_states` fills in.
-pub fn regions() -> Box<[Region; 256]> {
+/// All regions; the times of the cartridge's are filled in by `Console::set_wait_states`. An
+/// EEPROM lies in the last of them, in front of the cartridge if that is large enough.
+pub fn regions(has_eeprom: bool) -> Box<[Region; 256]> {
     let mut regions = Box::new([Region::new(SLOW as usize, 0, 1, 1); 256]);
     regions[2] = Region::new(EWRAM, 0x3_FFFF, 3, 6);
     regions[3] = Region::new(IWRAM, 0x7FFF, 1, 1);
@@ -68,6 +69,9 @@ pub fn regions() -> Box<[Region; 256]> {
     for region in &mut regions[8..14] {
         *region = Region::new(ROM, 0x1FF_FFFF, 5, 8);
         region.cartridge = true;
+    }
+    if has_eeprom {
+        regions[13].base = SLOW;
     }
     for region in &mut regions[14..16] {
         *region = Region::new(SLOW as usize, 0, 5, 5);
@@ -323,8 +327,10 @@ impl Console {
                 self.waiting.until = 0;
                 self.backup.read_bit(clock)
             }
-            // Nobody drives the bus: the address stays on it.
-            8..=13 => (address >> 1) as u16,
+            // Beyond the end nobody drives the bus: the address stays on it.
+            8..=13 => self
+                .bytes(ROM + (address & 0x1FF_FFFE) as usize)
+                .map_or((address >> 1) as u16, u16::from_le_bytes),
             14 | 15 => u16::from(self.backup.read(address)) * 0x0101,
             _ => (self.open_bus() >> half) as u16,
         }
