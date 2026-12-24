@@ -84,7 +84,9 @@ impl Console7800 {
         std::ptr::eq(self.television, &PAL)
     }
 
-    /// The reset line. Only memory keeps what it had.
+    /// Starts the program anew: the cartridge's first bank, no picture and the older console's
+    /// buttons. Memory, colours and the chips for sound and time keep what they have: programs
+    /// set them up themselves, as they find anything there after power-on.
     pub fn reset(&mut self) {
         let bus = &mut self.bus;
         bus.memory.reset();
@@ -176,6 +178,7 @@ mod tests {
     /// The Software Guide's table, and the 8 clocks that it has measured on top.
     #[test]
     fn a_frame_takes_what_the_guide_says_from_the_processor() {
+        const FRAMES: usize = 16;
         // 0xF004: inc 0x90, bne 0xF004, inc 0x91, jmp 0xF004
         let mut rom = vec![0; 0xC000];
         rom[0xB000..][..13].copy_from_slice(&[
@@ -185,7 +188,7 @@ mod tests {
         let turns = |fetches: bool| {
             let mut console = Console7800::new(&rom, None).unwrap();
             console.bus.maria.zones = 0x1800;
-            for (at, byte) in [vec![0x0F, 0x24, 0].repeat(15), vec![2, 0x24, 0]]
+            for (at, byte) in [[0x0F, 0x24, 0].repeat(15), vec![2, 0x24, 0]]
                 .concat()
                 .into_iter()
                 .enumerate()
@@ -202,16 +205,16 @@ mod tests {
             };
             let before = count(&mut console);
             // Several frames, so that parts of a turn do not matter.
-            for _ in 0..8 {
+            for _ in 0..FRAMES {
                 console.run_frame(false);
             }
             f64::from(count(&mut console).wrapping_sub(before))
         };
         // A turn is 8 cycles, and 7 more every 256th time.
-        let cycles = (turns(false) - turns(true)) * (8.0 + 7.0 / 256.0) / 8.0;
+        let cycles = (turns(false) - turns(true)) * (8.0 + 7.0 / 256.0) / FRAMES as f64;
         // 16 zones of empty lists in 243 lines, the last of which has no zone after it.
         let expected = f64::from(243 * 16 + 16 * 8 + 8) / 4.0;
-        assert!((cycles - expected).abs() < 4.0, "{cycles} {expected}");
+        assert!((cycles - expected).abs() < 1.0, "{cycles} {expected}");
     }
 
     #[test]

@@ -53,6 +53,8 @@ pub struct Bus {
     pub idle: IdleLoop,
     /// The instruction that runs, for cartridges that watch the bus.
     pub running: u8,
+    /// The byte after its opcode.
+    operand: u8,
 }
 
 impl Console2600 {
@@ -100,6 +102,7 @@ impl Console2600 {
                 clock: 0,
                 idle: IdleLoop::default(),
                 running: 0,
+                operand: 0,
             },
             is_pal: false,
             lines: 262,
@@ -111,10 +114,12 @@ impl Console2600 {
         console
     }
 
-    /// Switches the console off and on, but for the RAM. There is no reset button that the
-    /// program does not have to look at itself.
+    /// Starts the program anew. The console has no button for that (its reset switch is one
+    /// that programs look at), only the one for the power, but RAM and chips keep what they
+    /// have here: programs set them up themselves, as they find anything there after power-on.
     pub fn reset(&mut self) {
         self.bus.cart.reset();
+        self.bus.controls.forget();
         self.bus.idle.dirty = true;
         self.cpu.decimal = false;
         let clock = self.bus.clock;
@@ -287,6 +292,7 @@ impl CpuBus for Bus {
         if self.cart.snoops {
             self.running = code as u8;
         }
+        self.operand = (code >> 8) as u8;
         code
     }
 
@@ -344,7 +350,13 @@ impl CpuBus for Bus {
         if self.cart.snoops {
             self.cart.snoop(address.into(), None);
         }
-        self.read_tia(address.into(), address, clock)
+        // With an index, the address without it was read last.
+        let left_over = if self.operand & 0x80 != 0 {
+            self.ram[usize::from(self.operand & 0x7F)]
+        } else {
+            self.operand
+        };
+        self.read_tia(address.into(), left_over, clock)
     }
 
     #[inline(always)]
@@ -372,6 +384,16 @@ impl CpuBus for Bus {
         }
     }
 
+    /// WSYNC stops the processor only at the read after the second write.
+    #[inline(always)]
+    fn dummy_write(&mut self, address: u16, value: u8, clock: i32) -> i32 {
+        if address & 0x10BF == 2 {
+            clock
+        } else {
+            self.write(address, value, clock)
+        }
+    }
+
     /// Some games point the stack at TIA to write it with pushes.
     #[inline(always)]
     fn write_stack(&mut self, pointer: u8, value: u8, clock: i32) -> i32 {
@@ -389,6 +411,7 @@ impl CpuBus for Bus {
 
     #[inline(always)]
     fn jumped_back(&mut self, cpu: Cpu, clock: i32) -> i32 {
+        self.idle.dirty |= std::mem::take(&mut self.cart.changed);
         self.idle.jumped_back(cpu, clock, self.deadline)
     }
 }

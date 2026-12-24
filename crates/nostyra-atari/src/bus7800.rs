@@ -283,6 +283,16 @@ impl CpuBus for Bus {
         }
     }
 
+    /// WSYNC stops the processor only at the read after the second write.
+    #[inline(always)]
+    fn dummy_write(&mut self, address: u16, value: u8, clock: i32) -> i32 {
+        if address & 0xFCFF == 0x24 {
+            clock
+        } else {
+            self.write(address, value, clock)
+        }
+    }
+
     #[inline(always)]
     fn jumped_back(&mut self, cpu: Cpu, clock: i32) -> i32 {
         let time = self.time(clock);

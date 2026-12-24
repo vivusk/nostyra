@@ -35,6 +35,8 @@ pub struct Cart {
     pub snoops: bool,
     /// The last access was one after which the next byte on the bus picks the bank (FE).
     pub watching: bool,
+    /// Something in the cartridge is not as it was, even if the program only read.
+    pub changed: bool,
     pub dpc: Option<Box<Dpc>>,
 }
 
@@ -54,6 +56,7 @@ impl Cart {
             banks: scheme.first_banks(rom_size),
             snoops: scheme.snoops(),
             watching: false,
+            changed: false,
             dpc: (scheme == Scheme::Dpc).then(|| Box::new(Dpc::new(rom))),
         };
         cart.map();
@@ -151,6 +154,7 @@ impl Cart {
     /// An access to a page where something may happen. Returns the byte read.
     fn touch(&mut self, address: u16, value: Option<u8>) -> u8 {
         if let Some(dpc) = &mut self.dpc {
+            self.changed = true;
             if address < 0x80 {
                 return dpc.touch(address, value);
             }
@@ -168,6 +172,7 @@ impl Cart {
         let before = self.banks;
         self.scheme.switch(address, value, &mut self.banks);
         if self.banks != before {
+            self.changed = true;
             self.map();
         }
         // The new bank is already there when the byte is read.
@@ -183,6 +188,7 @@ impl Cart {
             self.watching = address & 0x1FFF == 0x01FE;
         }
         if self.banks != before {
+            self.changed = true;
             self.map();
         }
     }
@@ -191,6 +197,7 @@ impl Cart {
     #[cold]
     pub fn see(&mut self, value: u8) {
         self.watching = false;
+        self.changed = true;
         self.banks[0] = u16::from(value & 0x20 == 0);
         self.map();
     }
@@ -200,6 +207,8 @@ impl Cart {
         if let Some(dpc) = &mut self.dpc {
             dpc.repair();
         }
+        // Programs select banks with a byte at most.
+        self.banks = self.banks.map(|bank| bank & 0xFF);
         self.map();
     }
 }

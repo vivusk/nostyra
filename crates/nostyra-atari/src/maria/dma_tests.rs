@@ -160,8 +160,8 @@ fn objects_take_time_from_the_processor() {
         nothing + 2 * (10 + 9 * 20)
     );
     // The processor waits for its next cycle.
-    let nine = short(GRAPHICS, 0, 9, 0);
-    assert_eq!(clocks(&nine, 1), nothing + 8 + 3 * 9 + 1);
+    let three = short(GRAPHICS, 0, 3, 0);
+    assert_eq!(clocks(&three, 1), nothing + 8 + 3 * 3 + 3);
     // No list lasts longer than a line, not even one without an end.
     assert_eq!(clocks(&object.repeat(30), 1), 424);
 }
