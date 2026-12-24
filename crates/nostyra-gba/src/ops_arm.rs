@@ -28,37 +28,37 @@ pub const BY_REGISTER: u8 = 8;
 #[inline(always)]
 pub fn operand<const FORM: u8>(m: &Console, op: Op) -> (u32, u32) {
     let carry = m.cpu.c;
-    let value = m.cpu.reg(op.c);
+    let value = m.cpu.reg(op.c());
     let wide = u64::from(value);
     match FORM {
-        NUMBER => (op.imm, carry),
-        ROTATED => (op.imm, op.imm >> 31),
+        NUMBER => (op.imm(), carry),
+        ROTATED => (op.imm(), op.imm() >> 31),
         REGISTER => (value, carry),
         LEFT => (
-            value << (op.imm & 31),
-            value >> (32 - (op.imm & 31)).min(31) & 1,
+            value << (op.imm() & 31),
+            value >> (32 - (op.imm() & 31)).min(31) & 1,
         ),
         RIGHT => (
-            (wide >> (op.imm & 63)) as u32,
-            (wide >> (op.imm.wrapping_sub(1) & 63)) as u32 & 1,
+            (wide >> (op.imm() & 63)) as u32,
+            (wide >> (op.imm().wrapping_sub(1) & 63)) as u32 & 1,
         ),
         SIGNED_RIGHT => {
             let value = i64::from(value as i32);
             (
-                (value >> (op.imm & 63)) as u32,
-                (value >> (op.imm.wrapping_sub(1) & 63)) as u32 & 1,
+                (value >> (op.imm() & 63)) as u32,
+                (value >> (op.imm().wrapping_sub(1) & 63)) as u32 & 1,
             )
         }
         ROTATE => {
-            let result = value.rotate_right(op.imm & 31);
+            let result = value.rotate_right(op.imm() & 31);
             (result, result >> 31)
         }
         ROTATE_CARRY => (value >> 1 | carry << 31, value & 1),
         _ => {
             // R15 has moved on by the time the shift is done.
-            let value = value.wrapping_add(if op.c == 15 { 4 } else { 0 });
-            let by = m.cpu.reg(op.imm as u8 & 15);
-            match op.imm >> 4 & 3 {
+            let value = value.wrapping_add(if op.c() == 15 { 4 } else { 0 });
+            let by = m.cpu.reg(op.imm() as u8 & 15);
+            match op.imm() >> 4 & 3 {
                 0 => shift_by::<LSL>(value, by, carry),
                 1 => shift_by::<LSR>(value, by, carry),
                 2 => shift_by::<ASR>(value, by, carry),
@@ -75,8 +75,8 @@ fn calculate<const KIND: u8, const FLAGS: bool, const FORM: u8>(
     time: Time,
 ) -> Time {
     let (second, carry) = operand::<FORM>(m, op);
-    let mut first = m.cpu.reg(op.b);
-    if FORM == BY_REGISTER && op.b == 15 {
+    let mut first = m.cpu.reg(op.b());
+    if FORM == BY_REGISTER && op.b() == 15 {
         first = first.wrapping_add(4);
     }
     let sum = |m: &mut Console, a: u32, b: u32, carry: u32| {
@@ -105,7 +105,7 @@ fn calculate<const KIND: u8, const FLAGS: bool, const FORM: u8>(
         m.cpu.c = carry;
     }
     if !matches!(KIND, 8..=11) {
-        m.cpu.set_reg(op.a, result);
+        m.cpu.set_reg(op.a(), result);
     }
     if FORM == BY_REGISTER {
         m.internal(time, 1)
@@ -146,7 +146,7 @@ pub fn calculation(kind: u8, flags: bool, form: u8) -> Handler {
 /// A calculation whose result goes to R15: the handler is in the low bits of `imm`'s place,
 /// so this one decodes the operand again. It is rare apart from `MOVS PC,LR` and the like.
 pub fn calculate_pc(m: &mut Console, op: Op, time: Time) -> Time {
-    let opcode = op.imm;
+    let opcode = op.imm();
     let (kind, form, inner) = crate::decode_arm::split_calculation(opcode);
     if matches!(kind, 8..=11) {
         // A comparison "into" R15 only brings the saved status back.
@@ -170,14 +170,14 @@ pub fn calculate_pc(m: &mut Console, op: Op, time: Time) -> Time {
 
 /// `a` = result, `b` and `c` the factors, `imm` the number of a register to add plus one.
 pub fn multiply<const FLAGS: bool>(m: &mut Console, op: Op, time: Time) -> Time {
-    let factor = m.cpu.reg(op.b);
-    let mut result = factor.wrapping_mul(m.cpu.reg(op.c));
+    let factor = m.cpu.reg(op.b());
+    let mut result = factor.wrapping_mul(m.cpu.reg(op.c()));
     let mut cycles = multiply_cycles(factor, true);
-    if op.imm != 0 {
-        result = result.wrapping_add(m.cpu.reg(op.imm as u8 - 1));
+    if op.imm() != 0 {
+        result = result.wrapping_add(m.cpu.reg(op.imm() as u8 - 1));
         cycles += 1;
     }
-    m.cpu.set_reg(op.a, result);
+    m.cpu.set_reg(op.a(), result);
     if FLAGS {
         m.cpu.set_nz(result);
     }
@@ -187,23 +187,23 @@ pub fn multiply<const FLAGS: bool>(m: &mut Console, op: Op, time: Time) -> Time 
 /// `a` and `imm` = upper and lower half of the result; bit 4 of `imm` adds what is there,
 /// bit 5 makes it signed, bit 6 sets flags.
 pub fn multiply_long(m: &mut Console, op: Op, time: Time) -> Time {
-    let (b, c) = (m.cpu.reg(op.b), m.cpu.reg(op.c));
-    let low = op.imm as u8 & 15;
-    let signed = op.imm & 0x20 != 0;
+    let (b, c) = (m.cpu.reg(op.b()), m.cpu.reg(op.c()));
+    let low = op.imm() as u8 & 15;
+    let signed = op.imm() & 0x20 != 0;
     let mut result = if signed {
         (i64::from(b as i32) * i64::from(c as i32)) as u64
     } else {
         u64::from(b) * u64::from(c)
     };
     let mut cycles = multiply_cycles(b, signed) + 1;
-    if op.imm & 0x10 != 0 {
-        let old = u64::from(m.cpu.reg(op.a)) << 32 | u64::from(m.cpu.reg(low));
+    if op.imm() & 0x10 != 0 {
+        let old = u64::from(m.cpu.reg(op.a())) << 32 | u64::from(m.cpu.reg(low));
         result = result.wrapping_add(old);
         cycles += 1;
     }
     m.cpu.set_reg(low, result as u32);
-    m.cpu.set_reg(op.a, (result >> 32) as u32);
-    if op.imm & 0x40 != 0 {
+    m.cpu.set_reg(op.a(), (result >> 32) as u32);
+    if op.imm() & 0x40 != 0 {
         m.cpu.n = (result >> 32) as u32;
         m.cpu.z = (result | result >> 32) as u32;
     }

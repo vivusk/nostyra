@@ -136,6 +136,37 @@ impl Console {
         (value, self.after_pause(time, region.cartridge))
     }
 
+    /// What a load gets from plain memory; `None` if it has to go the slow way.
+    #[inline(always)]
+    pub fn load_fast<const N: usize>(
+        &self,
+        address: u32,
+        mut time: Time,
+    ) -> Option<([u8; N], Time)> {
+        let region = self.region(address);
+        let bytes = self.bytes(Self::offset(region, address & !(N as u32 - 1)))?;
+        time.clock += u64::from(if N == 4 { region.long } else { region.short }) + 1;
+        Some((bytes, self.after_pause(time, region.cartridge)))
+    }
+
+    /// Stores to RAM without code; `None` if it has to go the slow way.
+    #[inline(always)]
+    pub fn store_fast<const N: usize>(
+        &mut self,
+        address: u32,
+        value: [u8; N],
+        mut time: Time,
+    ) -> Option<Time> {
+        let region = self.region(address);
+        let at = Self::offset(region, address & !(N as u32 - 1));
+        if self.code.marks.get(at >> MARK_BITS) != Some(&false) {
+            return None;
+        }
+        self.memory.get_mut(at..at + N)?.copy_from_slice(&value);
+        time.clock += u64::from(if N == 4 { region.long } else { region.short });
+        Some(self.after_pause(time, false))
+    }
+
     /// Writes to RAM; false if the address is somewhere else.
     #[inline(always)]
     pub fn write_ram<const N: usize>(&mut self, at: usize, value: [u8; N]) -> bool {

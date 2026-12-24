@@ -5,75 +5,75 @@ use crate::console::Console;
 use crate::cpu::Time;
 
 pub fn shift_left<const NONE: bool>(m: &mut Console, op: Op, time: Time) -> Time {
-    let value = m.cpu.reg(op.b);
+    let value = m.cpu.reg(op.b());
     let result = if NONE {
         value
     } else {
-        m.cpu.c = value >> (32 - (op.imm & 31)) & 1;
-        value << (op.imm & 31)
+        m.cpu.c = value >> (32 - (op.imm() & 31)) & 1;
+        value << (op.imm() & 31)
     };
-    m.cpu.set_reg(op.a, result);
+    m.cpu.set_reg(op.a(), result);
     m.cpu.set_nz(result);
     time
 }
 
 /// By 1 to 32 bits.
 pub fn shift_right<const SIGNED: bool>(m: &mut Console, op: Op, time: Time) -> Time {
-    let value = m.cpu.reg(op.b);
+    let value = m.cpu.reg(op.b());
     let wide = if SIGNED {
         i64::from(value as i32)
     } else {
         i64::from(value)
     };
-    let result = (wide >> (op.imm & 63)) as u32;
-    m.cpu.c = (wide >> (op.imm.wrapping_sub(1) & 63)) as u32 & 1;
-    m.cpu.set_reg(op.a, result);
+    let result = (wide >> (op.imm() & 63)) as u32;
+    m.cpu.c = (wide >> (op.imm().wrapping_sub(1) & 63)) as u32 & 1;
+    m.cpu.set_reg(op.a(), result);
     m.cpu.set_nz(result);
     time
 }
 
 pub fn add_registers(m: &mut Console, op: Op, time: Time) -> Time {
-    let result = m.cpu.add(m.cpu.reg(op.b), m.cpu.reg(op.c), 0);
-    m.cpu.set_reg(op.a, result);
+    let result = m.cpu.add(m.cpu.reg(op.b()), m.cpu.reg(op.c()), 0);
+    m.cpu.set_reg(op.a(), result);
     time
 }
 
 pub fn subtract_registers(m: &mut Console, op: Op, time: Time) -> Time {
-    let result = m.cpu.add(m.cpu.reg(op.b), !m.cpu.reg(op.c), 1);
-    m.cpu.set_reg(op.a, result);
+    let result = m.cpu.add(m.cpu.reg(op.b()), !m.cpu.reg(op.c()), 1);
+    m.cpu.set_reg(op.a(), result);
     time
 }
 
 pub fn add_number(m: &mut Console, op: Op, time: Time) -> Time {
-    let result = m.cpu.add(m.cpu.reg(op.b), op.imm, 0);
-    m.cpu.set_reg(op.a, result);
+    let result = m.cpu.add(m.cpu.reg(op.b()), op.imm(), 0);
+    m.cpu.set_reg(op.a(), result);
     time
 }
 
 pub fn subtract_number(m: &mut Console, op: Op, time: Time) -> Time {
-    let result = m.cpu.add(m.cpu.reg(op.b), !op.imm, 1);
-    m.cpu.set_reg(op.a, result);
+    let result = m.cpu.add(m.cpu.reg(op.b()), !op.imm(), 1);
+    m.cpu.set_reg(op.a(), result);
     time
 }
 
 pub fn move_number(m: &mut Console, op: Op, time: Time) -> Time {
-    m.cpu.set_reg(op.a, op.imm);
-    m.cpu.set_nz(op.imm);
+    m.cpu.set_reg(op.a(), op.imm());
+    m.cpu.set_nz(op.imm());
     time
 }
 
 pub fn compare_number(m: &mut Console, op: Op, time: Time) -> Time {
-    m.cpu.add(m.cpu.reg(op.b), !op.imm, 1);
+    m.cpu.add(m.cpu.reg(op.b()), !op.imm(), 1);
     time
 }
 
 pub fn compare_registers(m: &mut Console, op: Op, time: Time) -> Time {
-    m.cpu.add(m.cpu.reg(op.b), !m.cpu.reg(op.c), 1);
+    m.cpu.add(m.cpu.reg(op.b()), !m.cpu.reg(op.c()), 1);
     time
 }
 
 pub fn compare_negative(m: &mut Console, op: Op, time: Time) -> Time {
-    m.cpu.add(m.cpu.reg(op.b), m.cpu.reg(op.c), 0);
+    m.cpu.add(m.cpu.reg(op.b()), m.cpu.reg(op.c()), 0);
     time
 }
 
@@ -86,7 +86,7 @@ pub const TEST: u8 = 5;
 
 /// `a = b <op> c` with the flags N and Z.
 pub fn logic<const KIND: u8>(m: &mut Console, op: Op, time: Time) -> Time {
-    let (b, c) = (m.cpu.reg(op.b), m.cpu.reg(op.c));
+    let (b, c) = (m.cpu.reg(op.b()), m.cpu.reg(op.c()));
     let result = match KIND {
         AND | TEST => b & c,
         XOR => b ^ c,
@@ -95,27 +95,27 @@ pub fn logic<const KIND: u8>(m: &mut Console, op: Op, time: Time) -> Time {
         _ => !c,
     };
     if KIND != TEST {
-        m.cpu.set_reg(op.a, result);
+        m.cpu.set_reg(op.a(), result);
     }
     m.cpu.set_nz(result);
     time
 }
 
 pub fn add_with_carry(m: &mut Console, op: Op, time: Time) -> Time {
-    let result = m.cpu.add(m.cpu.reg(op.b), m.cpu.reg(op.c), m.cpu.c);
-    m.cpu.set_reg(op.a, result);
+    let result = m.cpu.add(m.cpu.reg(op.b()), m.cpu.reg(op.c()), m.cpu.c);
+    m.cpu.set_reg(op.a(), result);
     time
 }
 
 pub fn subtract_with_carry(m: &mut Console, op: Op, time: Time) -> Time {
-    let result = m.cpu.add(m.cpu.reg(op.b), !m.cpu.reg(op.c), m.cpu.c);
-    m.cpu.set_reg(op.a, result);
+    let result = m.cpu.add(m.cpu.reg(op.b()), !m.cpu.reg(op.c()), m.cpu.c);
+    m.cpu.set_reg(op.a(), result);
     time
 }
 
 pub fn negate(m: &mut Console, op: Op, time: Time) -> Time {
-    let result = m.cpu.add(0, !m.cpu.reg(op.c), 1);
-    m.cpu.set_reg(op.a, result);
+    let result = m.cpu.add(0, !m.cpu.reg(op.c()), 1);
+    m.cpu.set_reg(op.a(), result);
     time
 }
 
@@ -152,9 +152,9 @@ pub fn shift_by<const KIND: u8>(value: u32, by: u32, carry: u32) -> (u32, u32) {
 }
 
 pub fn shift_register<const KIND: u8>(m: &mut Console, op: Op, time: Time) -> Time {
-    let (result, carry) = shift_by::<KIND>(m.cpu.reg(op.b), m.cpu.reg(op.c), m.cpu.c);
+    let (result, carry) = shift_by::<KIND>(m.cpu.reg(op.b()), m.cpu.reg(op.c()), m.cpu.c);
     m.cpu.c = carry;
-    m.cpu.set_reg(op.a, result);
+    m.cpu.set_reg(op.a(), result);
     m.cpu.set_nz(result);
     m.internal(time, 1)
 }
@@ -172,9 +172,9 @@ pub fn multiply_cycles(factor: u32, signed: bool) -> u64 {
 }
 
 pub fn multiply(m: &mut Console, op: Op, time: Time) -> Time {
-    let factor = m.cpu.reg(op.b);
-    let result = factor.wrapping_mul(m.cpu.reg(op.c));
-    m.cpu.set_reg(op.a, result);
+    let factor = m.cpu.reg(op.b());
+    let result = factor.wrapping_mul(m.cpu.reg(op.c()));
+    m.cpu.set_reg(op.a(), result);
     m.cpu.set_nz(result);
     m.internal(time, multiply_cycles(factor, true))
 }
@@ -182,30 +182,31 @@ pub fn multiply(m: &mut Console, op: Op, time: Time) -> Time {
 // The rest leaves the flags alone.
 
 pub fn set_number(m: &mut Console, op: Op, time: Time) -> Time {
-    m.cpu.set_reg(op.a, op.imm);
+    m.cpu.set_reg(op.a(), op.imm());
     time
 }
 
 pub fn plain_add_number(m: &mut Console, op: Op, time: Time) -> Time {
-    m.cpu.set_reg(op.a, m.cpu.reg(op.b).wrapping_add(op.imm));
+    m.cpu
+        .set_reg(op.a(), m.cpu.reg(op.b()).wrapping_add(op.imm()));
     time
 }
 
 pub fn plain_add(m: &mut Console, op: Op, time: Time) -> Time {
-    let result = m.cpu.reg(op.b).wrapping_add(m.cpu.reg(op.c));
-    m.cpu.set_reg(op.a, result);
+    let result = m.cpu.reg(op.b()).wrapping_add(m.cpu.reg(op.c()));
+    m.cpu.set_reg(op.a(), result);
     time
 }
 
 pub fn plain_move(m: &mut Console, op: Op, time: Time) -> Time {
-    m.cpu.set_reg(op.a, m.cpu.reg(op.c));
+    m.cpu.set_reg(op.a(), m.cpu.reg(op.c()));
     time
 }
 
 pub fn add_to_pc(m: &mut Console, op: Op, time: Time) -> Time {
-    m.jump(m.cpu.reg(op.b).wrapping_add(m.cpu.reg(op.c)), time)
+    m.jump(m.cpu.reg(op.b()).wrapping_add(m.cpu.reg(op.c())), time)
 }
 
 pub fn move_to_pc(m: &mut Console, op: Op, time: Time) -> Time {
-    m.jump(m.cpu.reg(op.c), time)
+    m.jump(m.cpu.reg(op.c()), time)
 }

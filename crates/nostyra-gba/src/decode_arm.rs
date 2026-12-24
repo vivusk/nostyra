@@ -107,25 +107,25 @@ pub fn split_calculation(opcode: u32) -> (u8, u8, Op) {
 fn calculate(opcode: u32, address: u32) -> Op {
     let (kind, form, mut op) = split_calculation(opcode);
     let sets_flags = opcode >> 20 & 1 != 0;
-    if op.a == 15 {
+    if op.a() == 15 {
         return Op::new(calculate_pc, 0, 0, 0, opcode).with(JUMPS | NEEDS_PC);
     }
     if form <= ROTATED && !sets_flags {
         // Frequent, and with nothing left to do: MOV, MVN, and an address near R15.
         let pc = address.wrapping_add(8);
-        let value = match (kind, op.b) {
-            (13, _) => Some(op.imm),
-            (15, _) => Some(!op.imm),
-            (4, 15) => Some(pc.wrapping_add(op.imm)),
-            (2, 15) => Some(pc.wrapping_sub(op.imm)),
+        let value = match (kind, op.b()) {
+            (13, _) => Some(op.imm()),
+            (15, _) => Some(!op.imm()),
+            (4, 15) => Some(pc.wrapping_add(op.imm())),
+            (2, 15) => Some(pc.wrapping_sub(op.imm())),
             _ => None,
         };
         if let Some(value) = value {
-            return Op::new(set_number, op.a, 0, 0, value);
+            return Op::new(set_number, op.a(), 0, 0, value);
         }
     }
     op.run = calculation(kind, sets_flags, form);
-    let uses_pc = op.b == 15 && kind != 13 && kind != 15 || form >= REGISTER && op.c == 15;
+    let uses_pc = op.b() == 15 && kind != 13 && kind != 15 || form >= REGISTER && op.c() == 15;
     if uses_pc {
         op = op.with(NEEDS_PC);
     }

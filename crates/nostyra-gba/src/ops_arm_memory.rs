@@ -18,12 +18,12 @@ const AFTER: u8 = 2;
 /// subtracted if bit 8 of `imm` is set.
 #[inline(always)]
 fn addresses<const FORM: u8, const BASE: u8>(m: &Console, op: Op) -> (u32, u32) {
-    let base = m.cpu.reg(op.b);
+    let base = m.cpu.reg(op.b());
     let offset = if FORM == NUMBER {
-        op.imm
+        op.imm()
     } else {
         let (offset, _) = operand::<FORM>(m, op);
-        if op.imm & 0x100 != 0 {
+        if op.imm() & 0x100 != 0 {
             offset.wrapping_neg()
         } else {
             offset
@@ -39,15 +39,15 @@ fn load_arm<const SIZE: u8, const FORM: u8, const BASE: u8>(
     time: Time,
 ) -> Time {
     let (address, moved) = addresses::<FORM, BASE>(m, op);
-    let (value, time) = load_sized::<SIZE>(m, address, time);
+    // What is loaded wins if both go to the same register.
     if BASE != KEEP {
-        m.cpu.set_reg(op.b, moved);
+        m.cpu.set_reg(op.b(), moved);
     }
-    m.cpu.set_reg(op.a, value);
-    if op.a == 15 {
-        return m.jump(value, time);
+    if op.a() == 15 {
+        let time = load_to::<SIZE>(m, 15, address, time);
+        return m.jump(m.cpu.r[15], time);
     }
-    time
+    load_to::<SIZE>(m, op.a(), address, time)
 }
 
 fn store_arm<const SIZE: u8, const FORM: u8, const BASE: u8>(
@@ -57,13 +57,12 @@ fn store_arm<const SIZE: u8, const FORM: u8, const BASE: u8>(
 ) -> Time {
     let (address, moved) = addresses::<FORM, BASE>(m, op);
     // R15 is one opcode further on by the time it is stored.
-    let ahead = if op.a == 15 { 4 } else { 0 };
-    let value = m.cpu.reg(op.a).wrapping_add(ahead);
-    let time = store_sized::<SIZE>(m, address, value, time);
+    let ahead = if op.a() == 15 { 4 } else { 0 };
+    let value = m.cpu.reg(op.a()).wrapping_add(ahead);
     if BASE != KEEP {
-        m.cpu.set_reg(op.b, moved);
+        m.cpu.set_reg(op.b(), moved);
     }
-    time
+    store_to::<SIZE>(m, address, value, time)
 }
 
 /// `base`: 0 keeps the base, 1 changes it before the access, 2 after it.
@@ -113,20 +112,20 @@ pub fn transfer(loads: bool, size: u8, form: u8, base: u8) -> Handler {
 
 /// SWP: `a` gets what is at `b`, which becomes `c`.
 pub fn swap<const SIZE: u8>(m: &mut Console, op: Op, time: Time) -> Time {
-    let address = m.cpu.reg(op.b);
-    let new = m.cpu.reg(op.c);
+    let address = m.cpu.reg(op.b());
+    let new = m.cpu.reg(op.c());
     let (old, time) = load_sized::<SIZE>(m, address, time);
     let time = store_sized::<SIZE>(m, address, new, time);
-    m.cpu.set_reg(op.a, old);
+    m.cpu.set_reg(op.a(), old);
     time
 }
 
 /// LDM and STM: `imm` has the list, `a` the opcode's bits P, U, S, W, L from bit 4 down.
 pub fn block<const LOAD: bool>(m: &mut Console, op: Op, time: Time) -> Time {
-    let [before, up, user, write_back] = [16, 8, 4, 2].map(|bit| op.a & bit != 0);
-    let base = m.cpu.reg(op.b);
+    let [before, up, user, write_back] = [16, 8, 4, 2].map(|bit| op.a() & bit != 0);
+    let base = m.cpu.reg(op.b());
     // An empty list transfers R15 and counts as sixteen.
-    let (list, size) = match op.imm {
+    let (list, size) = match op.imm() {
         0 => (1 << 15, 0x40),
         list => (list, 4 * list.count_ones()),
     };
@@ -140,7 +139,7 @@ pub fn block<const LOAD: bool>(m: &mut Console, op: Op, time: Time) -> Time {
     let other_registers = user && !(LOAD && list >> 15 != 0);
     if LOAD {
         if write_back {
-            m.cpu.set_reg(op.b, end);
+            m.cpu.set_reg(op.b(), end);
         }
         let time = if other_registers {
             load_user_list(m, start, list, time)
@@ -160,9 +159,9 @@ pub fn block<const LOAD: bool>(m: &mut Console, op: Op, time: Time) -> Time {
     } else {
         m.cpu.r[15] = m.cpu.r[15].wrapping_add(4);
         // The base is written back after the first word went out.
-        let base_is_first = list & ((1 << op.b) - 1) == 0;
+        let base_is_first = list & ((1 << op.b()) - 1) == 0;
         if write_back && !base_is_first {
-            m.cpu.set_reg(op.b, end);
+            m.cpu.set_reg(op.b(), end);
         }
         let time = if other_registers {
             store_user_list(m, start, list, time)
@@ -170,7 +169,7 @@ pub fn block<const LOAD: bool>(m: &mut Console, op: Op, time: Time) -> Time {
             store_list(m, start, list, time)
         };
         if write_back {
-            m.cpu.set_reg(op.b, end);
+            m.cpu.set_reg(op.b(), end);
         }
         time
     }

@@ -11,6 +11,7 @@ use crate::cpu::Time;
 use crate::decode_arm::decode_arm;
 use crate::decode_thumb::decode_thumb;
 use crate::memory::{EWRAM, IWRAM, RAM_END};
+use crate::ops_pairs::pair;
 
 pub type Handler = fn(&mut Console, Op, Time) -> Time;
 
@@ -21,32 +22,52 @@ pub const NEEDS_PC: u8 = 2;
 /// The upper four bits hold a condition, exclusive-or with "always".
 pub const ALWAYS: u8 = 14;
 
-/// A decoded instruction. What the letters mean depends on the handler; mostly
+/// A decoded instruction: the function that does it, and its operands in one number, which
+/// arrive there in a register. What the letters mean depends on the handler; mostly
 /// `a` = destination, `b` = first operand, `c` = second operand.
 #[derive(Clone, Copy)]
 pub struct Op {
     pub run: Handler,
-    pub imm: u32,
-    pub a: u8,
-    pub b: u8,
-    pub c: u8,
-    pub flags: u8,
+    /// From the lowest bit: `imm`, `a`, `b`, `c`, flags.
+    operands: u64,
 }
 
 impl Op {
     pub fn new(run: Handler, a: u8, b: u8, c: u8, imm: u32) -> Self {
+        let [a, b, c] = [a, b, c].map(u64::from);
         Self {
             run,
-            imm,
-            a,
-            b,
-            c,
-            flags: 0,
+            operands: u64::from(imm) | a << 32 | b << 40 | c << 48,
         }
     }
 
+    #[inline(always)]
+    pub fn imm(self) -> u32 {
+        self.operands as u32
+    }
+
+    #[inline(always)]
+    pub fn a(self) -> u8 {
+        (self.operands >> 32) as u8
+    }
+
+    #[inline(always)]
+    pub fn b(self) -> u8 {
+        (self.operands >> 40) as u8
+    }
+
+    #[inline(always)]
+    pub fn c(self) -> u8 {
+        (self.operands >> 48) as u8
+    }
+
+    #[inline(always)]
+    pub fn flags(self) -> u8 {
+        (self.operands >> 56) as u8
+    }
+
     pub fn with(mut self, flags: u8) -> Self {
-        self.flags |= flags;
+        self.operands |= u64::from(flags) << 56;
         self
     }
 
@@ -56,7 +77,7 @@ impl Op {
 
     #[inline(always)]
     fn condition(self) -> u8 {
-        self.flags >> 4 ^ ALWAYS
+        self.flags() >> 4 ^ ALWAYS
     }
 }
 
@@ -137,21 +158,29 @@ impl Code {
         self.page + (at.wrapping_sub(self.first) << self.shift)
     }
 
-    /// The place of an address in the page being run.
+    /// The place of an address, if it is in the page being run.
     #[inline(always)]
-    fn local(&self, address: u32, shift: u32) -> Option<u32> {
-        (address & !(PAGE - 1) == self.page && shift == self.shift)
-            .then(|| self.first + ((address & (PAGE - 1)) >> shift))
+    fn local(&self, address: u32) -> Option<u32> {
+        (address & !(PAGE - 1) == self.page)
+            .then(|| self.first + ((address & (PAGE - 1)) >> self.shift))
+    }
+
+    /// Forgets which page is being run: from now on it may be another one.
+    pub fn leave_page(&mut self) {
+        self.page = u32::MAX;
     }
 
     /// Switches to the page of an address and gives its place.
-    #[inline(always)]
-    pub fn locate(&mut self, address: u32, thumb: bool) -> u32 {
-        let shift = if thumb { 1 } else { 2 };
-        match self.local(address, shift) {
+    fn locate(&mut self, address: u32, thumb: bool) -> u32 {
+        match self.local(address) {
             Some(at) => at,
             None => self.locate_page(address, thumb),
         }
+    }
+
+    /// Puts an instruction behind the one that is being decoded.
+    pub fn set_next(&mut self, at: u32, op: Op) {
+        self.ops[at as usize] = op;
     }
 
     #[inline(never)]
@@ -214,7 +243,7 @@ impl Code {
             }
             let shift = 2 - kind as u32;
             let offset = address & (PAGE - 1);
-            // One more before it: a decoded BL covers two places.
+            // One more before it: a decoded BL or pair covers two places.
             let start = (offset >> shift).saturating_sub(1);
             let end = (offset + size as u32 - 1).min(PAGE - 1) >> shift;
             for place in start..=end {
@@ -230,6 +259,8 @@ fn decode_here(console: &mut Console, _: Op, time: Time) -> Time {
     let address = console.code.address(at);
     let op = if address < 0x4000 {
         Op::new(bios_call, 0, 0, 0, address).with(JUMPS)
+    } else if let Some(op) = pair(console, address) {
+        op
     } else if console.cpu.thumb {
         let opcode = console.opcode16(address);
         decode_thumb(console, opcode, address)
@@ -239,7 +270,8 @@ fn decode_here(console: &mut Console, _: Op, time: Time) -> Time {
     };
     if let Some(offset) = console.ram_offset(address) {
         console.code.marks[offset >> MARK_BITS] = true;
-        console.code.marks[(offset + 3).min(RAM_END - 1) >> MARK_BITS] = true;
+        // Up to the end of a second instruction.
+        console.code.marks[(offset + 7).min(RAM_END - 1) >> MARK_BITS] = true;
     }
     console.code.ops[at as usize] = op;
     console.run_op(op, time)
@@ -262,11 +294,11 @@ impl Console {
     /// Runs an instruction whose fetch is paid for; `at` is already behind it.
     #[inline(always)]
     pub fn run_op(&mut self, op: Op, time: Time) -> Time {
-        if op.flags != 0 {
-            if op.flags >> 4 != 0 && !self.cpu.passes(op.condition()) {
+        if op.flags() != 0 {
+            if op.flags() >> 4 != 0 && !self.cpu.passes(op.condition()) {
                 return time;
             }
-            if op.flags & NEEDS_PC != 0 {
+            if op.flags() & NEEDS_PC != 0 {
                 let ahead = if self.cpu.thumb { 2 } else { 4 };
                 self.cpu.r[15] = self.code.address(self.at) + ahead;
             }
@@ -286,7 +318,7 @@ impl Console {
             time.clock = (time.clock + fetch.base).max(time.ready);
             time.ready += fetch.step;
             self.at = at as u32;
-            if op.flags == 0 {
+            if op.flags() == 0 {
                 time = (op.run)(self, op, time);
             } else {
                 time = self.run_op(op, time);
@@ -303,7 +335,6 @@ impl Console {
     }
 
     /// Continues at an address, without the time that takes.
-    #[inline(always)]
     pub fn enter(&mut self, address: u32) {
         let address = address & if self.cpu.thumb { !1 } else { !3 };
         let old = self.code.page;
@@ -316,6 +347,17 @@ impl Console {
     /// A jump: the opcodes on their way are thrown away.
     #[inline(always)]
     pub fn jump(&mut self, address: u32, mut time: Time) -> Time {
+        let Some(at) = self.code.local(address) else {
+            return self.jump_far(address, time);
+        };
+        self.at = at;
+        time.clock += self.fetch.jump;
+        time.ready = time.clock + self.fetch.step;
+        time
+    }
+
+    #[inline(never)]
+    fn jump_far(&mut self, address: u32, mut time: Time) -> Time {
         self.enter(address);
         time.clock += self.fetch.jump;
         time.ready = time.clock + self.fetch.step;
@@ -332,9 +374,15 @@ impl Console {
     #[inline(always)]
     pub fn set_thumb(&mut self, thumb: bool) {
         if self.cpu.thumb != thumb {
-            self.cpu.thumb = thumb;
-            self.choose_fetch();
+            self.change_opcodes(thumb);
         }
+    }
+
+    /// Only ever comes before a jump, which then takes over what else depends on it.
+    #[inline(always)]
+    fn change_opcodes(&mut self, thumb: bool) {
+        self.cpu.thumb = thumb;
+        self.code.leave_page();
     }
 
     /// The processor did something else than fetch: internal work or data in memory.

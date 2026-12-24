@@ -25,6 +25,7 @@ mod ops_arm;
 mod ops_arm_memory;
 mod ops_flow;
 mod ops_memory;
+mod ops_pairs;
 mod ops_thumb;
 mod ppu;
 mod ppu_backgrounds;

@@ -83,10 +83,8 @@ pub fn draw_text(
     }
     // A tile more than fits, then cut at the right place.
     let mut row = [0u16; WIDTH + 8];
-    let mut column = scroll_x / 8;
-    for target in row.as_chunks_mut::<8>().0 {
+    for (column, target) in (scroll_x / 8..).zip(row.as_chunks_mut::<8>().0) {
         let at = map + column % 32 * 2 + (column % columns) / 32 * 0x800;
-        column += 1;
         if at >= TILES {
             // The map goes on where only sprites have memory.
             continue;
@@ -94,7 +92,7 @@ pub fn draw_text(
         used |= 1 << (at >> BLOCK_BITS);
         let entry = u16::from_le_bytes([vram[at], vram[at | 1]]);
         let tile = usize::from(entry & 0x3FF);
-        let row_in_tile = y % 8 ^ if entry >> 11 & 1 != 0 { 7 } else { 0 };
+        let row_in_tile = (y % 8) ^ if entry >> 11 & 1 != 0 { 7 } else { 0 };
         let mirrored = entry >> 10 & 1 != 0;
         if many_colors {
             let at = tiles + tile * 64 + row_in_tile * 8;

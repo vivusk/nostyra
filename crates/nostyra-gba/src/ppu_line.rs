@@ -303,15 +303,15 @@ pub fn to_xrgb(spread: u32) -> u32 {
 fn blend(first: u32, second: u32, weights: [u32; 2]) -> u32 {
     let sum = (first * weights[0] + second * weights[1]) >> 4;
     let too_much = sum & 0x0200_8020;
-    (sum | too_much - (too_much >> 5)) & FIVE_BITS
+    (sum | (too_much - (too_much >> 5))) & FIVE_BITS
 }
 
 #[inline(always)]
 fn change_light(color: u32, light: u32, brighter: bool) -> u32 {
     if brighter {
-        color + ((FIVE_BITS - color) * light >> 4 & FIVE_BITS)
+        color + (((FIVE_BITS - color) * light) >> 4 & FIVE_BITS)
     } else {
-        color - (color * light >> 4 & FIVE_BITS)
+        color - ((color * light) >> 4 & FIVE_BITS)
     }
 }
 
@@ -501,7 +501,7 @@ fn stack_layers(
     // `layer` as in the blend and window registers.
     let marks = |layer: usize| {
         let changes = blend_mode != 0 && r.blend >> layer & 1 != 0;
-        u16::from(changes) * CHANGES | (r.blend >> (8 + layer) & 1) * SHINES
+        (u16::from(changes) * CHANGES) | ((r.blend >> (8 + layer) & 1) * SHINES)
     };
     let mut sprite_row = [0; WIDTH];
     let mut sprite_window = [false; WIDTH];
@@ -636,9 +636,9 @@ fn finish_special(drawn: &Drawn, special: &Special, colors: &[u32; 512], out: &m
 
 /// The rank of sprites, as it lies in a pixel, with their mark for shining through.
 pub fn sprite_attributes(r: &Registers, priority: u16, half_transparent: bool) -> u16 {
-    (1 + (3 - priority) * 5 + 4) << RANK_BITS
-        | (r.blend >> 12 & 1) * SHINES
-        | u16::from(half_transparent) * SPRITE
+    ((1 + (3 - priority) * 5 + 4) << RANK_BITS)
+        | ((r.blend >> 12 & 1) * SHINES)
+        | (u16::from(half_transparent) * SPRITE)
 }
 
 #[cfg(test)]
@@ -661,8 +661,8 @@ mod tests {
             let [lighter, darker] = [true, false].map(|up| channels(change_light(a, w, up)));
             for (i, (a, b)) in channels(a).into_iter().zip(channels(b)).enumerate() {
                 assert_eq!(mixed[i], ((a * w + b * v) >> 4).min(31));
-                assert_eq!(lighter[i], a + ((31 - a) * w >> 4));
-                assert_eq!(darker[i], a - (a * w >> 4));
+                assert_eq!(lighter[i], a + (((31 - a) * w) >> 4));
+                assert_eq!(darker[i], a - ((a * w) >> 4));
             }
         }
         assert_eq!(to_xrgb(spread(0x7FFF)), 0xFF_FFFF);

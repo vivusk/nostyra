@@ -82,7 +82,7 @@ impl Console {
 }
 
 pub fn bios_call(m: &mut Console, op: Op, mut time: Time) -> Time {
-    match op.imm {
+    match op.imm() {
         SWI => call_function(m, time),
         INTERRUPT => {
             m.bios_latch = LATCH_INTERRUPT;
@@ -124,7 +124,7 @@ pub fn bios_call(m: &mut Console, op: Op, mut time: Time) -> Time {
             time.clock += 16;
             m.halted = true;
             m.attention();
-            m.go_on_at(op.imm, time)
+            m.go_on_at(op.imm(), time)
         }
     }
 }
