@@ -1,0 +1,136 @@
+//! The Atari 7800: a processor, MARIA for the picture, TIA for the sound, RIOT and a
+//! cartridge.
+//!
+//! The processor runs undisturbed until MARIA stops it to fetch the next line.
+
+use nostyra_cpu_6502::Cpu;
+
+use crate::bus7800::Bus;
+use crate::cart7800::header::parse;
+use crate::cart7800::Memory;
+use crate::maria::{FETCH, LINE};
+use crate::palette;
+
+const NMI: u16 = 0xFFFA;
+/// The processor finishes its instruction before it stands still, within this time.
+const INSTRUCTION: i32 = 60;
+
+/// The televisions the console was made for.
+pub struct Television {
+    pub hz: f64,
+    /// Lines in a frame, those with a picture, and the one before the first of them.
+    pub lines: i32,
+    pub picture: i32,
+    pub first: i32,
+    /// Lines of the picture that one can see, from the second line after `first` on.
+    pub top: i32,
+    pub height: usize,
+    pub aspect_ratio: f32,
+}
+
+pub static NTSC: Television = Television {
+    hz: 7_159_090.0,
+    lines: 263,
+    picture: 243,
+    first: 18,
+    top: 9,
+    height: 223,
+    aspect_ratio: 4.0 / 3.0,
+};
+
+pub static PAL: Television = Television {
+    hz: 7_093_788.0,
+    lines: 313,
+    picture: 293,
+    first: 18,
+    top: 9,
+    height: 272,
+    aspect_ratio: 4.0 / 3.0,
+};
+
+pub struct Console7800 {
+    pub cpu: Cpu,
+    pub bus: Bus,
+    /// How far the processor was into this frame when the last one ended.
+    pub ahead: i32,
+    pub television: &'static Television,
+}
+
+impl Console7800 {
+    /// `None` if the cartridge is not one this core knows.
+    pub fn new(file: &[u8], name: Option<&str>) -> Option<Self> {
+        let (rom, layout) = parse(file)?;
+        let is_pal = layout
+            .is_pal
+            .unwrap_or_else(|| name.is_some_and(palette::is_pal_name));
+        let television = if is_pal { &PAL } else { &NTSC };
+        let mut bus = Bus::new(Memory::new(rom, layout), television.hz);
+        bus.maria.display.top = television.first + 1 + television.top;
+        bus.maria.display.height = television.height;
+        bus.maria.display.set_palette(palette::maria(is_pal));
+        bus.blank = [television.first, television.first + television.picture].map(|l| l * LINE);
+        let mut console = Self {
+            cpu: Cpu::default(),
+            bus,
+            ahead: 0,
+            television,
+        };
+        console.cpu.zero = 1;
+        console.reset();
+        Some(console)
+    }
+
+    pub fn is_pal(&self) -> bool {
+        std::ptr::eq(self.television, &PAL)
+    }
+
+    /// The reset line. Only memory keeps what it had.
+    pub fn reset(&mut self) {
+        let bus = &mut self.bus;
+        bus.memory.reset();
+        bus.idle.dirty = true;
+        bus.maria.zone = Default::default();
+        bus.controls = Default::default();
+        self.cpu.decimal = false;
+        bus.restart_clock(self.ahead);
+        let clock = self.cpu.reset(bus, 0);
+        self.ahead = bus.time(clock);
+    }
+
+    /// Runs from the end of one picture to the end of the next.
+    pub fn run_frame(&mut self, render: bool) {
+        let television = self.television;
+        let bus = &mut self.bus;
+        bus.maria.render = render;
+        bus.idle.dirty = true;
+        bus.restart_clock(self.ahead);
+        let mut clock = 0;
+        let end = television.first + television.picture;
+        // The line after the last is only shown.
+        for line in television.first - 1..=end {
+            let begins = line * LINE + FETCH;
+            bus.stop_at(begins);
+            clock = self.cpu.run(bus, clock);
+            let is_picture = (television.first..end).contains(&line);
+            let (halted, mut interrupts) = bus.maria.next_line(&bus.memory, line, is_picture);
+            if line < television.first {
+                interrupts = bus.maria.begin_picture(&bus.memory);
+            }
+            let time = bus.time(clock);
+            // A program that waits for the next line does not notice.
+            if halted > 0 && time < begins + INSTRUCTION {
+                clock = bus.wait_until(time + halted, clock);
+                bus.idle.halted(halted);
+            }
+            if interrupts {
+                bus.idle.dirty = true;
+                clock = self.cpu.interrupt(bus, NMI, clock);
+            }
+        }
+        let clocks = television.lines * LINE;
+        bus.stop_at(clocks);
+        clock = self.cpu.run(bus, clock);
+        self.ahead = bus.time(clock) - clocks;
+        bus.finish_frame(clocks);
+    }
+}

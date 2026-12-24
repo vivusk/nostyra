@@ -7,7 +7,7 @@
 
 /// Colour clocks of a line at which something happens: in turn, the noise register's input is
 /// settled, the level is sampled, and the shift registers are clocked.
-const POINTS: [i32; 6] = [24, 84, 90, 180, 201, 207];
+pub const POINTS: [i32; 6] = [24, 84, 90, 180, 201, 207];
 /// A frame of the longest kind, and some more.
 const LENGTH: usize = 1024;
 
@@ -97,7 +97,7 @@ pub struct Channel {
 
 impl Channel {
     #[inline(always)]
-    fn settle(&mut self) {
+    pub fn settle(&mut self) {
         // That is settled right after a clock and waits for the next.
         if self.divider == 0 {
             self.settled = self.control;
@@ -111,7 +111,7 @@ impl Channel {
     }
 
     #[inline(always)]
-    fn clock(&mut self) {
+    pub fn clock(&mut self) {
         if self.due {
             let source = match self.control & 0xF {
                 0 => NOTHING,
@@ -123,8 +123,22 @@ impl Channel {
     }
 
     #[inline(always)]
-    fn output(&self) -> usize {
+    pub fn output(&self) -> usize {
         usize::from(self.state & 1) * usize::from(self.volume)
+    }
+
+    /// AUDC, AUDF or AUDV.
+    pub fn write(&mut self, register: usize, value: u8) {
+        match register {
+            0 => self.control = value & 0xF,
+            1 => self.frequency = value & 0x1F,
+            _ => self.volume = value & 0xF,
+        }
+    }
+
+    pub fn repair(&mut self) {
+        self.divider &= 0x1F;
+        self.volume &= 0xF;
     }
 }
 
@@ -177,12 +191,7 @@ impl Audio {
     }
 
     pub fn write(&mut self, register: usize, value: u8) {
-        let channel = &mut self.channels[register & 1];
-        match register >> 1 {
-            0 => channel.control = value & 0xF,
-            1 => channel.frequency = value & 0x1F,
-            _ => channel.volume = value & 0xF,
-        }
+        self.channels[register & 1].write(register >> 1, value);
     }
 
     /// The next frame begins `lines` lines after this one did.
@@ -192,10 +201,7 @@ impl Audio {
 
     pub fn repair(&mut self) {
         self.done = self.done.clamp(-(POINTS.len() as i32), POINTS.len() as i32);
-        for channel in &mut self.channels {
-            channel.divider &= 0x1F;
-            channel.volume &= 0xF;
-        }
+        self.channels.iter_mut().for_each(Channel::repair);
     }
 
     /// The sum of both volumes in each sample since the last call.

@@ -55,6 +55,18 @@ pub fn pal() -> [u32; 128] {
     std::array::from_fn(|i| pal_color(i >> 3, (i & 7) as f64 / 7.0))
 }
 
+/// MARIA's colours: the same hues with 16 steps of brightness each.
+pub fn maria(is_pal: bool) -> [u32; 256] {
+    std::array::from_fn(|i| {
+        let step = (i & 15) as f64 / 15.0;
+        if is_pal {
+            pal_color(i >> 4, step)
+        } else {
+            ntsc_color(i >> 4, step)
+        }
+    })
+}
+
 /// Whether collectors' names say that a game is for PAL televisions.
 pub fn is_pal_name(name: &str) -> bool {
     let name = name.to_ascii_lowercase();

@@ -29,6 +29,11 @@ impl IdleLoop {
         self.changes_at = Some(self.changes_at.map_or(clock, |first| first.min(clock)));
     }
 
+    /// The processor stood still for that long, wherever in the loop it was.
+    pub fn halted(&mut self, clocks: i32) {
+        self.clock += clocks;
+    }
+
     /// A jump landed on `cpu.pc` from further down. Returns the clock.
     #[inline(always)]
     pub fn jumped_back(&mut self, cpu: Cpu, clock: i32, deadline: i32) -> i32 {

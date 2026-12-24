@@ -5,6 +5,7 @@ use nostyra_core_kit::SavedState;
 
 use crate::cart2600::Scheme;
 use crate::console2600::Console2600;
+use crate::fuzz7800_tests as atari7800;
 use crate::libretro_core::Console;
 use crate::palette;
 
@@ -65,9 +66,9 @@ const PROGRAM: &[u8] = &[
     0xD0, 0xFD, // bne 0xFD27
     0x24, 0x02, // bit 2
     0xCA, 0xCA, 0xCA, 0xCA, // dex, four times
-    0x10, 0xD7, // bpl 0xFD07
-    0xAD, 0x84, 0x02, // 0xFD30: lda 0x284
-    0xD0, 0xFB, // bne 0xFD30
+    0x10, 0xD5, // bpl 0xFD07
+    0xAD, 0x84, 0x02, // 0xFD32: lda 0x284
+    0xD0, 0xFB, // bne 0xFD32
     0x4C, 0x03, 0xFD, // jmp 0xFD03
 ];
 
@@ -85,27 +86,29 @@ impl Random {
 }
 
 /// Random bytes, with the program in every part that can be switched.
-pub fn rom(size: usize) -> Vec<u8> {
+pub fn rom(size: usize, program: &[u8], nmi: u8) -> Vec<u8> {
     let mut random = Random(size as u32);
     let mut rom: Vec<u8> = (0..size).map(|_| random.next() as u8).collect();
     for part in rom.as_chunks_mut::<0x400>().0 {
-        part[0x100..][..PROGRAM.len()].copy_from_slice(PROGRAM);
-        part[0x3FA..].copy_from_slice(&[0, 0xFD, 0, 0xFD, 0, 0xFD]);
+        part[0x100..][..program.len()].copy_from_slice(program);
+        part[0x3FA..].copy_from_slice(&[nmi, 0xFD, 0, 0xFD, 0, 0xFD]);
     }
     rom
 }
 
-pub fn cartridge(index: usize) -> Console {
-    let (scheme, size) = CARTS[index];
-    let mut console = Console2600::with_scheme(&rom(size), scheme);
-    console.bus.tia.screen.set_palette(palette::ntsc());
-    Console::Atari2600(Box::new(console), Vec::new())
-}
+/// How many there are for both consoles.
+pub const ALL_CARTS: usize = CARTS.len() + atari7800::CARTS.len();
 
-fn inner(console: &mut Console) -> &mut Console2600 {
-    match console {
-        Console::Atari2600(console, _) => console,
-    }
+/// First those for the 2600, then those for the 7800.
+pub fn cartridge(index: usize) -> Console {
+    let Some(&(scheme, size)) = CARTS.get(index) else {
+        return atari7800::cartridge(index - CARTS.len());
+    };
+    let mut console = Console2600::with_scheme(&rom(size, PROGRAM, 0), scheme);
+    console.bus.tia.screen.set_palette(palette::ntsc());
+    // The processor may be a little into the first line when a state is made.
+    console.bus.tia.screen.top = 1;
+    Console::Atari2600(Box::new(console), Vec::new())
 }
 
 fn address(random: &mut Random) -> u16 {
@@ -139,11 +142,20 @@ fn new_list(consoles: &mut [&mut Console], random: &mut Random) {
         at => at,
     };
     let pads = [random.next() as u16, random.next() as u16 & 0xF0, 0, 0];
+    let seed = random.next();
     for console in consoles {
-        let bus = &mut inner(console).bus;
-        bus.ram[LIST..][..list.len()].copy_from_slice(&list);
-        bus.ram[2..4].copy_from_slice(&from.to_le_bytes());
-        bus.controls.pads = pads;
+        match console {
+            Console::Atari2600(console, _) => {
+                let bus = &mut console.bus;
+                bus.ram[LIST..][..list.len()].copy_from_slice(&list);
+                bus.ram[2..4].copy_from_slice(&from.to_le_bytes());
+                bus.controls.pads = pads;
+            }
+            Console::Atari7800(console) => {
+                console.bus.controls.pads = pads;
+                atari7800::new_list(&mut console.bus, &mut Random(seed));
+            }
+        }
     }
 }
 
@@ -153,23 +165,46 @@ pub fn state(console: &mut Console) -> Vec<u8> {
     state
 }
 
-fn frame(console: &mut Console, render: bool, muted: bool) -> Vec<u8> {
-    let console = inner(console);
-    console.bus.tia.audio.muted = muted;
-    console.run_frame(render);
-    console.bus.tia.audio.take().to_vec()
+/// Runs a frame and returns its sound.
+fn frame(console: &mut Console, render: bool, muted: bool) -> Vec<i16> {
+    match console {
+        Console::Atari2600(console, _) => {
+            console.bus.tia.audio.muted = muted;
+            console.run_frame(render);
+            let points = console.bus.tia.audio.take();
+            points.iter().copied().map(i16::from).collect()
+        }
+        Console::Atari7800(console) => {
+            console.bus.synth.mute(muted);
+            console.run_frame(render);
+            std::mem::take(&mut console.bus.synth.samples)
+        }
+    }
 }
 
-fn pixels(console: &mut Console) -> &[u32] {
-    &inner(console).bus.tia.screen.pixels
+fn pixels(console: &Console) -> &[u32] {
+    match console {
+        Console::Atari2600(console, _) => &console.bus.tia.screen.pixels,
+        Console::Atari7800(console) => &console.bus.maria.display.pixels,
+    }
+}
+
+fn run_every_loop(console: &mut Console) {
+    match console {
+        Console::Atari2600(console, _) => console.bus.idle.off = true,
+        Console::Atari7800(console) => console.bus.idle.off = true,
+    }
 }
 
 fn each_cart(test: impl Fn(&str, &dyn Fn() -> Console, &mut Random) + Sync) {
     let test = &test;
     std::thread::scope(|scope| {
-        for (index, cart) in CARTS.iter().enumerate() {
+        for index in 0..ALL_CARTS {
             scope.spawn(move || {
-                let name = format!("{cart:?}");
+                let name = match CARTS.get(index) {
+                    Some(cart) => format!("{cart:?}"),
+                    None => format!("7800, {:X?}", atari7800::CARTS[index - CARTS.len()]),
+                };
                 test(&name, &|| cartridge(index), &mut Random(index as u32));
             });
         }
@@ -188,7 +223,7 @@ fn skipped_frames_and_silence_change_nothing() {
         }
         frame(&mut full, true, false);
         frame(&mut lazy, true, false);
-        assert!(pixels(&mut full) == pixels(&mut lazy), "{name}");
+        assert!(pixels(&full) == pixels(&lazy), "{name}");
     });
 }
 
@@ -196,12 +231,12 @@ fn skipped_frames_and_silence_change_nothing() {
 fn skipped_loops_change_nothing() {
     each_cart(|name, new, random| {
         let (mut fast, mut slow) = (new(), new());
-        inner(&mut slow).bus.idle.off = true;
+        run_every_loop(&mut slow);
         for i in 0..100 {
             new_list(&mut [&mut fast, &mut slow], random);
             let sound = frame(&mut fast, true, false) == frame(&mut slow, true, false);
             assert!(sound, "{name}, frame {i}");
-            assert!(pixels(&mut fast) == pixels(&mut slow), "{name}, frame {i}");
+            assert!(pixels(&fast) == pixels(&slow), "{name}, frame {i}");
             assert!(state(&mut fast) == state(&mut slow), "{name}, frame {i}");
         }
     });
@@ -221,14 +256,11 @@ fn a_loaded_state_goes_on_the_same() {
                 let first = again.iter().zip(&saved).position(|(a, b)| a != b);
                 assert_eq!(first, None, "{name}, frame {i}");
             } else {
-                assert!(
-                    sound == frame(&mut second, true, false),
-                    "{name}, frame {i}"
-                );
-                assert!(
-                    pixels(&mut first) == pixels(&mut second),
-                    "{name}, frame {i}"
-                );
+                // The 7800's sound fades in again after loading.
+                let again = frame(&mut second, true, false);
+                let fades = matches!(first, Console::Atari7800(_));
+                assert!(sound == again || fades, "{name}, frame {i}");
+                assert!(pixels(&first) == pixels(&second), "{name}, frame {i}");
                 assert!(state(&mut first) == state(&mut second), "{name}, frame {i}");
             }
         }
@@ -244,7 +276,7 @@ fn damaged_states_do_no_harm() {
         for _ in 0..200 {
             let mut bad = good.clone();
             for _ in 0..100 {
-                // The chips are at the end, after the cartridge's RAM.
+                // The chips are at the end, after most of the RAM.
                 let from = bad.len().saturating_sub(500).max(16);
                 let at = from + random.next() as usize % (bad.len() - from);
                 bad[at] = random.next() as u8;

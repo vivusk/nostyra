@@ -9,9 +9,14 @@ use nostyra_cpu_6502::Cpu;
 use crate::cart2600::dpc::Fetcher;
 use crate::cart2600::Cart;
 use crate::console2600::Console2600;
+use crate::console7800::Console7800;
 use crate::controls2600::Controls;
+use crate::controls7800;
 use crate::libretro_core::Console;
+use crate::maria::Zone;
+use crate::pokey::{Pokey, Voice};
 use crate::riot::Timer;
+use crate::tia_sound::TiaSound;
 
 /// Goes up by one when a release changes what is saved. Never change or reorder the fields
 /// of a released version: add new ones as `since` the next version. `state_tests` checks it.
@@ -83,6 +88,9 @@ impl SavedState for Console {
     fn tag(&self) -> [u8; 8] {
         match self {
             Self::Atari2600(..) => *b"NOSTA26\0",
+            // The regions run at other speeds: a state does not fit the other one.
+            Self::Atari7800(console) if console.is_pal() => *b"NOSTA78P",
+            Self::Atari7800(_) => *b"NOSTA78\0",
         }
     }
 
@@ -93,6 +101,46 @@ impl SavedState for Console {
     fn sync_state(&mut self, codec: &mut StateCodec<'_>, _battery_ram: usize) {
         match self {
             Self::Atari2600(console, _) => console.sync_state(codec),
+            Self::Atari7800(console) => console.sync_state(codec),
+        }
+    }
+}
+
+state_fields!(Voice: frequency, control, next, output, kept);
+state_fields!(Pokey: voices, control, serial, clock, frame, polys_since, level);
+state_fields!(TiaSound: channels, line_start, point, level);
+state_fields!(Zone: control, characters, list, lines_left, holes, fine);
+state_fields!(controls7800::Controls: outputs, directions);
+
+impl Console7800 {
+    fn sync_state(&mut self, codec: &mut StateCodec<'_>) {
+        let bus = &mut self.bus;
+        for part in bus.memory.ram() {
+            codec.bytes(part);
+        }
+        codec.bytes(&mut bus.riot_ram);
+        codec.field("cpu", &mut CpuState(&mut self.cpu));
+        codec.field("ahead", &mut self.ahead);
+        codec.field("bank", &mut bus.memory.bank);
+        codec.field("colors", &mut bus.maria.colors);
+        codec.field("zones", &mut bus.maria.zones);
+        codec.field("next_zone", &mut bus.maria.next_zone);
+        codec.field("zone", &mut bus.maria.zone);
+        codec.field("timer", &mut bus.timer);
+        codec.field("timer_phase", &mut bus.timer_phase);
+        codec.field("controls", &mut bus.controls);
+        codec.field("tia", &mut bus.tia);
+        if bus.has_pokey() {
+            codec.field("pokey", &mut bus.pokey);
+        }
+        if codec.is_loading() {
+            self.ahead = self.ahead.clamp(0, 2000);
+            bus.memory.repair();
+            bus.timer.repair();
+            bus.timer_phase &= 3;
+            bus.tia.repair();
+            bus.pokey.repair();
+            bus.synth.restart();
         }
     }
 }
