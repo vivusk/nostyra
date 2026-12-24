@@ -8,6 +8,7 @@
 //! Equal registers alone prove nothing: the program may have left the loop, stored something
 //! and come back. So the round before a skip runs in here, under supervision.
 
+use crate::code::MARK_BITS;
 use crate::console::Console;
 use crate::cpu::{Cpu, Time};
 use crate::decode_arm;
@@ -139,6 +140,12 @@ impl Console {
         let is_harmless = is_waiting_loop(self, start, end);
         if is_harmless {
             self.waiting.harmless = now;
+            // Parts that never ran are not marked yet.
+            for address in (start..end).step_by(1 << MARK_BITS).chain([end]) {
+                if let Some(at) = self.ram_offset(address) {
+                    self.code.marks[at >> MARK_BITS] = true;
+                }
+            }
         }
         is_harmless
     }

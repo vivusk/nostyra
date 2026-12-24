@@ -127,9 +127,9 @@ pub struct Code {
     page: u32,
     first: u32,
     shift: u32,
-    /// RAM that holds decoded code.
+    /// RAM that holds decoded code, or a loop that `idle_loop` has looked at.
     pub marks: Vec<bool>,
-    /// Goes up when decoded code in RAM is written to.
+    /// Goes up when marked RAM is written to, and when the marks are gone.
     pub changes: u32,
 }
 
@@ -153,6 +153,8 @@ impl Code {
         }
         self.ops.clear();
         self.marks.fill(false);
+        // Without marks nobody notices what is written from now on.
+        self.changes = self.changes.wrapping_add(1);
         self.page = u32::MAX;
     }
 

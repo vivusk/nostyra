@@ -1,6 +1,8 @@
 //! Loops that look as if they only waited.
 
-use crate::test_programs::{both_ways, console, set, word, STOP};
+use nostyra_core_kit::SavedState;
+
+use crate::test_programs::{both_ways, console, set, state, word, STOP};
 
 /// The registers are the same at each end of the inner loop, which goes round once.
 #[test]
@@ -80,6 +82,83 @@ fn a_waiting_loop_that_gets_a_store_is_no_waiting_loop() {
         console.run_frame(0, false);
         word(&mut console, 0)
     });
+    assert_eq!(fast, plain);
+}
+
+/// Loading a state forgets which RAM holds code. What was known about a loop there has to go
+/// with it: this one is left before its first half is decoded again, so nobody notices that
+/// a store is written into that half.
+#[test]
+fn a_waiting_loop_may_get_a_store_after_a_state_is_loaded() {
+    let [fast, plain] = [false, true].map(|plain| {
+        let mut console = console(b"", &[STOP]);
+        console.waiting.no_shortcuts = plain;
+        let clock = console.time.clock;
+        let code = [
+            0xE591_0000, // LDR R0,[R1]
+            0xE280_0001, // ADD R0,R0,#1
+            0xE1A0_0000, // NOP, later STR R0,[R1]
+            0xE3A0_0000, // MOV R0,#0
+            0xE150_0000, // CMP R0,R0
+            0x0AFF_FFF9, // BEQ to the start
+            0xE12F_FF12, // BX R2, to the cartridge
+        ];
+        for (address, opcode) in (0x0300_0000..).step_by(4).zip(code) {
+            console.write32(address, opcode, clock);
+        }
+        (console.cpu.r[1], console.cpu.r[2]) = (0x0200_0000, 0x0800_00C0);
+        console.enter(0x0300_0000);
+        console.run_frame(0, false);
+        let saved = state(&mut console);
+        assert!(console.load_state(&saved));
+        // The end of the loop, and out.
+        console.cpu.z = 1;
+        console.enter(0x0300_0014);
+        console.run_frame(0, false);
+        let clock = console.time.clock;
+        console.write32(0x0300_0008, 0xE581_0000, clock);
+        console.enter(0x0300_0000);
+        console.run_frame(0, false);
+        word(&mut console, 0)
+    });
+    assert!(plain > 1000);
+    assert_eq!(fast, plain);
+}
+
+/// A part of the loop that never ran is code, too.
+#[test]
+fn a_waiting_loop_may_get_a_store_where_it_never_was() {
+    let [fast, plain] = [false, true].map(|plain| {
+        let mut console = console(b"", &[STOP]);
+        console.waiting.no_shortcuts = plain;
+        let clock = console.time.clock;
+        let nop = 0x46C0;
+        let code = [
+            0x6808, // LDR R0,[R1]
+            0x2A00, // CMP R2,#0
+            0xD00E, // BEQ to MOV
+            nop, nop, nop, nop, nop, nop,    //
+            0x3001, // ADD R0,#1
+            nop,    // later STR R0,[R1]
+            nop, nop, nop, nop, nop, nop, nop,    //
+            0x2000, // MOV R0,#0
+            0x4280, // CMP R0,R0
+            0xD0EA, // BEQ to the start
+        ];
+        for (address, opcode) in (0x0300_0000..).step_by(2).zip(code) {
+            console.write16(address, opcode, clock);
+        }
+        (console.cpu.r[1], console.cpu.r[2]) = (0x0200_0000, 0);
+        console.set_thumb(true);
+        console.enter(0x0300_0000);
+        console.run_frame(0, false);
+        let clock = console.time.clock;
+        console.write16(0x0300_0014, 0x6008, clock);
+        console.cpu.r[2] = 1;
+        console.run_frame(0, false);
+        word(&mut console, 0)
+    });
+    assert!(plain > 1000);
     assert_eq!(fast, plain);
 }
 
