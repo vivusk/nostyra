@@ -1,6 +1,7 @@
 //! Save-state slots of one game, read straight from its save folder (the files
 //! are the source of truth; no DB table): list with sidecar info and thumbnail
-//! (the `auto` resume point first, then slots `0..=9`), and delete. Loading a slot
+//! (the `auto` resume point first, then slots `0..=9`), and delete. Only the states of
+//! the core that plays the game now; `other_core_states` counts the rest. Loading a slot
 //! is `play_game` with `load_state`; in achievement hardcore every slot is listed
 //! but marked not loadable (`achievements_mode`).
 
@@ -9,7 +10,7 @@ use std::path::Path;
 use std::time::UNIX_EPOCH;
 
 use ipc_protocol::{
-    state_file, StateSidecar, StateSlotId, MAX_STATE_SLOT, SIDECAR_FILE_EXT, STATE_FILE_EXT,
+    state_file_for, StateSidecar, StateSlotId, MAX_STATE_SLOT, SIDECAR_FILE_EXT, STATE_FILE_EXT,
     STATE_SLOT_FILE_EXTS, THUMBNAIL_FILE_EXT,
 };
 use serde::Serialize;
@@ -62,7 +63,8 @@ pub async fn list_save_states(app: AppHandle, game_id: i64) -> CommandResult<Vec
     .await
 }
 
-/// Removes `slotN.*` or `auto.*` (state, sidecar, thumbnail). Refused (`busy`) while
+/// Removes `slotN.*` or `auto.*` (state, sidecar, thumbnail) of the core that plays
+/// the game. Refused (`busy`) while
 /// this game runs or a cloud sync holds its folder: the session lock is held
 /// throughout, so neither Play nor a cloud unit can start mid-delete.
 #[tauri::command]
@@ -82,7 +84,10 @@ pub async fn delete_save_state(
         };
         let session = lock(&state.session);
         ensure_unit_idle(session.as_ref(), &state.cloud, game_id, &target)?;
-        delete_slot_files(&dir, slot).map_err(|err| {
+        let prefix = target
+            .core(&state.paths.data_root)
+            .map_or("", |core| core.state_stem_prefix);
+        delete_slot_files(&dir, prefix, slot).map_err(|err| {
             CommandError::new("storage", format!("Cannot delete the save: {err}"))
         })?;
         drop(session);
@@ -93,7 +98,8 @@ pub async fn delete_save_state(
 }
 
 /// Runner arguments that load `slot` at start (`play_game`: `--load-state 3|auto`),
-/// after validating it; empty without a slot.
+/// after validating it; empty without a slot. The runner adds the name prefix of the
+/// core it loads.
 pub fn load_state_args(slot: Option<StateSlotId>) -> CommandResult<Vec<OsString>> {
     let Some(slot) = slot else {
         return Ok(Vec::new());
@@ -112,9 +118,9 @@ fn validated(slot: StateSlotId) -> CommandResult<StateSlotId> {
     })
 }
 
-/// Every slot in `dir` that holds a state file, resume point first, each checked
-/// against `rule`; other files are ignored.
-fn list_slots(dir: &Path, rule: &StateLoadRule) -> Vec<SaveStateSlot> {
+/// Every slot in `dir` that holds a state file of `rule`'s core, resume point first,
+/// each checked against `rule`; other files are ignored.
+pub(super) fn list_slots(dir: &Path, rule: &StateLoadRule) -> Vec<SaveStateSlot> {
     std::iter::once(StateSlotId::Auto)
         .chain((0..=MAX_STATE_SLOT).map(StateSlotId::Numbered))
         .filter_map(|slot| read_slot(dir, slot, rule))
@@ -122,11 +128,12 @@ fn list_slots(dir: &Path, rule: &StateLoadRule) -> Vec<SaveStateSlot> {
 }
 
 fn read_slot(dir: &Path, slot: StateSlotId, rule: &StateLoadRule) -> Option<SaveStateSlot> {
-    let meta = std::fs::metadata(state_file(dir, slot, STATE_FILE_EXT)).ok()?;
+    let file = |ext| state_file_for(dir, rule.state_stem_prefix, slot, ext);
+    let meta = std::fs::metadata(file(STATE_FILE_EXT)).ok()?;
     if !meta.is_file() {
         return None;
     }
-    let sidecar = std::fs::read(state_file(dir, slot, SIDECAR_FILE_EXT))
+    let sidecar = std::fs::read(file(SIDECAR_FILE_EXT))
         .ok()
         .and_then(|raw| serde_json::from_slice::<StateSidecar>(&raw).ok());
     let mtime = meta
@@ -135,7 +142,7 @@ fn read_slot(dir: &Path, slot: StateSlotId, rule: &StateLoadRule) -> Option<Save
         .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
         .map_or(0, |since| since.as_secs());
     let created_at = sidecar.as_ref().map_or(mtime, |s| s.created_at);
-    let thumbnail = state_file(dir, slot, THUMBNAIL_FILE_EXT);
+    let thumbnail = file(THUMBNAIL_FILE_EXT);
     Some(SaveStateSlot {
         slot,
         incompatible_reason: sidecar.as_ref().and_then(|s| rule.incompatible_reason(s)),
@@ -149,11 +156,16 @@ fn read_slot(dir: &Path, slot: StateSlotId, rule: &StateLoadRule) -> Option<Save
     })
 }
 
-/// Deletes the slot's files that exist. State first: once it is gone the slot no
-/// longer lists, so a later failure only leaves orphan files a re-save overwrites.
-fn delete_slot_files(dir: &Path, slot: StateSlotId) -> std::io::Result<()> {
+/// Deletes the slot's files that exist (`prefix` = the core's `state_stem_prefix`).
+/// State first: once it is gone the slot no longer lists, so a later failure only
+/// leaves orphan files a re-save overwrites.
+pub(super) fn delete_slot_files(
+    dir: &Path,
+    prefix: &str,
+    slot: StateSlotId,
+) -> std::io::Result<()> {
     for ext in STATE_SLOT_FILE_EXTS {
-        match std::fs::remove_file(state_file(dir, slot, ext)) {
+        match std::fs::remove_file(state_file_for(dir, prefix, slot, ext)) {
             Err(err) if err.kind() != std::io::ErrorKind::NotFound => return Err(err),
             _ => {}
         }

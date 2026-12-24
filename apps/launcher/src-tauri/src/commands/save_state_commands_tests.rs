@@ -87,13 +87,13 @@ fn delete_removes_the_three_files_only() {
     ] {
         write(dir, name, b"x");
     }
-    delete_slot_files(dir, StateSlotId::Numbered(3)).unwrap();
+    delete_slot_files(dir, "", StateSlotId::Numbered(3)).unwrap();
     for gone in ["slot3.state", "slot3.json", "slot3.png"] {
         assert!(!dir.join(gone).exists(), "{gone}");
     }
     assert!(dir.join("slot2.state").exists() && dir.join("game.srm").exists());
     // Already empty (or partial) slots delete without error.
-    delete_slot_files(dir, StateSlotId::Numbered(3)).unwrap();
+    delete_slot_files(dir, "", StateSlotId::Numbered(3)).unwrap();
 }
 
 #[test]
@@ -125,7 +125,7 @@ fn resume_point_lists_first_and_deletes_alone() {
     let json = serde_json::to_value(&list_slots(dir, &StateLoadRule::default())[0]).unwrap();
     assert_eq!(json["slot"], "auto");
     assert_eq!(json["createdAt"], 5);
-    delete_slot_files(dir, StateSlotId::Auto).unwrap();
+    delete_slot_files(dir, "", StateSlotId::Auto).unwrap();
     for gone in ["auto.state", "auto.json", "auto.png"] {
         assert!(!dir.join(gone).exists(), "{gone}");
     }
@@ -168,7 +168,7 @@ fn slots_the_runner_would_refuse_carry_the_reason() {
         strict_version: true,
         core_display_name: "Dolphin",
         installed_version: Some("1.64".into()),
-        content_tag: None,
+        ..StateLoadRule::default()
     };
     let slots = list_slots(dir, &strict);
     assert_eq!(

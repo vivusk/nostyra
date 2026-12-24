@@ -8,6 +8,9 @@ pub const SCAN_PROGRESS: &str = "scan-progress";
 pub const SCAN_FINISHED: &str = "scan-finished";
 pub const CORE_DOWNLOAD_PROGRESS: &str = "core-download-progress";
 pub const CORE_DOWNLOAD_FINISHED: &str = "core-download-finished";
+/// Play used the default core because the chosen one is not available here:
+/// `core_fallback_notice::CoreFallbackNotice` (once per system and core per app run).
+pub const CORE_FALLBACK_NOTICE: &str = "core-fallback-notice";
 pub const SESSION_STARTED: &str = "session-started";
 pub const SESSION_LAUNCH_TIMEOUT: &str = "session-launch-timeout";
 pub const SESSION_ENDED: &str = "session-ended";

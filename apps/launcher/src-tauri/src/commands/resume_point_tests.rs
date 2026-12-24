@@ -164,6 +164,22 @@ fn strict_core_flags_another_version_as_incompatible_not_changed() {
 }
 
 #[test]
+fn another_cores_resume_point_is_incompatible_not_changed() {
+    let saved = sidecar(None, None); // Snes9x 1.63
+    let own = |core| StateLoadRule::for_core(core, Some("2".into()), None);
+    assert_eq!(
+        resume_warnings(&saved, None, None, &own(&system_catalog::NOSTYRA_SNES)),
+        [ResumeWarning::StateIncompatible]
+    );
+    // The same version change on the core that made it is only a warning.
+    let snes9x = system_catalog::core("snes9x").unwrap();
+    assert_eq!(
+        resume_warnings(&saved, None, None, &own(snes9x)),
+        [ResumeWarning::CoreVersionChanged]
+    );
+}
+
+#[test]
 fn other_disc_resume_point_is_incompatible_with_its_reason() {
     let temp = scratch("disc");
     let dir = temp.path();

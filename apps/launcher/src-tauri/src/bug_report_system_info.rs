@@ -1,12 +1,14 @@
-//! `system-info.txt` of a bug report: Nostyra version, OS version, data-folder kind
-//! and the installed cores with their versions. No paths or account data (the logs
-//! beside it already show what a maintainer needs). The GPU is not listed: the
-//! launcher never opens one; the runner logs its adapter in each game session log.
+//! `system-info.txt` of a bug report: Nostyra version, OS version, data-folder kind,
+//! the installed cores with their versions, and the systems set to another core. No
+//! paths or account data (the logs beside it already show what a maintainer needs).
+//! The GPU is not listed: the launcher never opens one; the runner logs its adapter in
+//! each game session log.
 
 use std::path::Path;
 use std::process::Command;
 
 use crate::app_state::AppState;
+use crate::commands::core_resolution::{available_core, core_version};
 
 /// Facts written to `system-info.txt` (gathered separately so the text is testable).
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -14,8 +16,10 @@ pub struct SystemInfoFacts {
     pub os_version: Option<String>,
     /// "portable", "default" or "custom".
     pub data_folder_kind: &'static str,
-    /// Installed cores: display name and version (`None` = placed by hand).
+    /// Installed and bundled cores: display name and version (`None` = placed by hand).
     pub cores: Vec<(String, Option<String>)>,
+    /// Systems set to another core than their default: system id and stored core id.
+    pub core_choices: Vec<(&'static str, String)>,
 }
 
 /// Collects the facts from the running launcher (spawns `ver` on Windows).
@@ -23,20 +27,30 @@ pub fn gather_system_info(state: &AppState) -> SystemInfoFacts {
     let db = state.db();
     let cores = system_catalog::CORES
         .into_iter()
-        .filter(|core| core_manager::installed_core(&state.paths.cores_dir, core.id).is_some())
+        .filter(|core| available_core(core, &state.paths.cores_dir).is_some())
         .map(|core| {
-            let record = storage_db::get_installed_core(&db, core.id).ok().flatten();
-            (
-                core.display_name.to_string(),
-                record.and_then(|r| r.version),
-            )
+            let version = core_version(&db, core).ok().flatten();
+            (core.display_name.to_string(), version)
         })
         .collect();
     SystemInfoFacts {
         os_version: os_version(),
         data_folder_kind: data_folder_kind(&state.paths.data_root),
         cores,
+        core_choices: changed_core_choices(&state.paths.data_root),
     }
+}
+
+/// Stored core choices other than the system's default core, in display order (also
+/// one that cannot be used here: that is what a maintainer wants to see).
+fn changed_core_choices(data_root: &Path) -> Vec<(&'static str, String)> {
+    system_catalog::DISPLAY_ORDER
+        .iter()
+        .filter_map(|system| {
+            let core_id = config_layers::read_core_choice(data_root, system.id)?;
+            (core_id != system.default_core_id).then_some((system.id, core_id))
+        })
+        .collect()
 }
 
 /// The text of `system-info.txt`.
@@ -56,6 +70,12 @@ pub fn system_info_text(facts: &SystemInfoFacts) -> String {
     for (name, version) in &facts.cores {
         let version = version.as_deref().unwrap_or("version unknown");
         text.push_str(&format!("- {name}: {version}\n"));
+    }
+    if !facts.core_choices.is_empty() {
+        text.push_str("\nCores chosen instead of the default:\n");
+    }
+    for (system, core_id) in &facts.core_choices {
+        text.push_str(&format!("- {system}: {core_id}\n"));
     }
     text
 }
@@ -106,6 +126,7 @@ mod tests {
                 ("Snes9x".into(), Some("1.63".into())),
                 ("Mesen".into(), None),
             ],
+            core_choices: vec![("snes", "nostyra_snes".into())],
         };
         let text = system_info_text(&facts);
         assert!(text.contains(&format!("Nostyra version: {}\n", env!("CARGO_PKG_VERSION"))));
@@ -115,8 +136,36 @@ mod tests {
             text.contains("- Snes9x: 1.63\n- Mesen: version unknown\n"),
             "{text}"
         );
+        assert!(
+            text.ends_with("\nCores chosen instead of the default:\n- snes: nostyra_snes\n"),
+            "{text}"
+        );
         let empty = system_info_text(&SystemInfoFacts::default());
         assert!(empty.contains("OS version: unknown") && empty.contains("- none"));
+        assert!(!empty.contains("Cores chosen"));
+    }
+
+    #[test]
+    fn only_choices_other_than_the_default_core_are_listed() {
+        let temp = tempfile::Builder::new()
+            .prefix("nostyra-report-cores-")
+            .tempdir()
+            .unwrap();
+        let root = temp.path();
+        assert!(changed_core_choices(root).is_empty());
+        let choose = |system, core| config_layers::write_core_choice(root, system, core).unwrap();
+        choose("snes", "nostyra_snes");
+        choose("nes", "mesen");
+        choose("gba", "from_a_newer_version");
+        let mut choices = changed_core_choices(root);
+        choices.sort();
+        assert_eq!(
+            choices,
+            [
+                ("gba", "from_a_newer_version".to_owned()),
+                ("snes", "nostyra_snes".to_owned())
+            ]
+        );
     }
 
     #[test]

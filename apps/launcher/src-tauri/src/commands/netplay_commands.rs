@@ -14,7 +14,9 @@ use tauri::{AppHandle, Manager};
 use crate::app_state::{lock, AppState};
 use crate::command_error::{CommandError, CommandResult};
 use crate::commands::blocking::run_blocking;
-use crate::commands::core_resolution::{core_for_platform, installed_core_for_platform};
+use crate::commands::core_resolution::{
+    chosen_core_for_platform, core_version, installed_core_for_platform,
+};
 use crate::commands::netplay_eligibility_view::{registry_precheck, room_player_cap};
 use crate::commands::netplay_room_api::netplay_error;
 use crate::commands::netplay_room_flow::{open_host_room, open_join_seat, HostRoom};
@@ -62,15 +64,18 @@ pub async fn netplay_host(
         if game.missing {
             return Err(CommandError::invalid("The ROM file was not found."));
         }
-        let (spec, _) = installed_core_for_platform(&state.paths.cores_dir, &game.platform_id)?;
+        let (resolution, _) = installed_core_for_platform(
+            &state.paths.data_root,
+            &state.paths.cores_dir,
+            &game.platform_id,
+        )?;
+        let spec = resolution.core;
         registry_precheck(spec, &game.platform_id)?;
         if !(2..=room_player_cap(spec, &game.platform_id)).contains(&players) {
             return Err(CommandError::invalid("Unsupported number of players."));
         }
         ensure_no_session(&state)?;
-        let core_version = storage_db::get_installed_core(&state.db(), spec.id)?
-            .and_then(|core| core.version)
-            .unwrap_or_default();
+        let core_version = core_version(&state.db(), spec)?.unwrap_or_default();
         let settings = NetplaySettings::load(&state.paths.data_root);
         let room = HostRoom {
             game: GameHint {
@@ -111,7 +116,9 @@ pub async fn netplay_join(app: AppHandle, code: String, role: JoinRole) -> Comma
         let platform = storage_db::get_game(&state.db(), game_id)?
             .map(|game| game.platform_id)
             .ok_or_else(|| CommandError::invalid("This game is no longer in the library."))?;
-        registry_precheck(core_for_platform(&platform)?, &platform)?;
+        // The core `start_game` will run.
+        let core = chosen_core_for_platform(&state.paths.data_root, &platform)?.core;
+        registry_precheck(core, &platform)?;
         start_game(&app, game_id, None, Some(play))?;
         Ok(game_id)
     })

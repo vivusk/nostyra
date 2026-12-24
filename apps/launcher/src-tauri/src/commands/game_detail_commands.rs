@@ -11,6 +11,9 @@ use crate::app_state::{unix_now, AppState};
 use crate::asset_scope_dirs::with_absolute_art;
 use crate::command_error::{CommandError, CommandResult};
 use crate::commands::blocking::run_blocking;
+#[cfg(not(mobile))]
+use crate::commands::core_resolution::core_version;
+use crate::commands::core_resolution::{chosen_core_for_platform, CoreFallback};
 use crate::commands::netplay_eligibility_view::{netplay_support_of, NetplayGameView};
 use crate::mobile_rom_uri::display_file_name;
 
@@ -24,6 +27,8 @@ pub struct GameDetailView {
     /// Core that plays the game's system (`None` for a platform outside the registry).
     pub core_name: Option<String>,
     pub core_version: Option<String>,
+    /// The core the user chose when it cannot be used here (`core_name` plays instead).
+    pub core_fallback: Option<CoreFallback>,
     /// Play online (M20, registry only): support, room cap, offline switch.
     pub netplay: NetplayGameView,
     /// Lookup results per kind (Detail shows "No artwork found" when both are not-found).
@@ -42,21 +47,25 @@ fn detail_view(state: &AppState, game_id: i64) -> CommandResult<Option<GameDetai
     };
     detail.game = with_absolute_art(detail.game, &state.paths.artwork_dir);
     let rom_file_name = display_file_name(&detail.game.rom_path);
+    let resolution =
+        chosen_core_for_platform(&state.paths.data_root, &detail.game.platform_id).ok();
     #[cfg(mobile)]
     let (core_name, core_version) = (
         crate::mobile_platform_catalog::mobile_core(&detail.game.platform_id).map(|(_, name)| name),
         None,
     );
     #[cfg(not(mobile))]
-    let (core_name, core_version) = match system_catalog::core_for_system(&detail.game.platform_id)
-    {
-        Some(core) => (
-            Some(core.display_name),
-            storage_db::get_installed_core(&conn, core.id)?.and_then(|c| c.version),
+    let (core_name, core_version) = match &resolution {
+        Some(resolution) => (
+            Some(resolution.core.display_name),
+            core_version(&conn, resolution.core)?,
         ),
         None => (None, None),
     };
-    let netplay = netplay_support_of(&detail.game.platform_id);
+    let netplay = netplay_support_of(
+        resolution.as_ref().map(|resolution| resolution.core),
+        &detail.game.platform_id,
+    );
     Ok(Some(GameDetailView {
         netplay,
         artwork: storage_db::get_artwork(&conn, game_id)?,
@@ -64,6 +73,7 @@ fn detail_view(state: &AppState, game_id: i64) -> CommandResult<Option<GameDetai
         rom_file_name,
         core_name: core_name.map(|name| format!("{name} (libretro)")),
         core_version,
+        core_fallback: resolution.and_then(|resolution| resolution.fallback),
     }))
 }
 

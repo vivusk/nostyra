@@ -17,8 +17,8 @@ use crate::app_events::{
 };
 use crate::app_state::{lock, unix_now, AppState};
 use crate::command_error::{CommandError, CommandResult};
-use crate::commands::core_resolution::core_by_id;
-use system_catalog::CoreSpec;
+use crate::commands::core_resolution::{available_core, core_by_id, core_version};
+use system_catalog::{CoreSource, CoreSpec};
 
 /// At most this often a progress event (downloads read in small chunks).
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
@@ -28,7 +28,8 @@ const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 pub struct CoreStatus {
     pub installed: bool,
     pub path: Option<String>,
-    /// From the last download record; `None` for a core placed by hand.
+    /// The app's version for a bundled core, else from the last download record (`None`
+    /// for a core placed by hand).
     pub version: Option<String>,
     pub downloading: bool,
 }
@@ -36,14 +37,26 @@ pub struct CoreStatus {
 #[tauri::command]
 pub fn get_core_status(state: State<'_, AppState>, core_id: String) -> CommandResult<CoreStatus> {
     let core = core_by_id(&core_id)?;
-    let path = core_manager::installed_core(&state.paths.cores_dir, core.id);
-    let record = storage_db::get_installed_core(&state.db(), core.id)?;
+    let path = available_core(core, &state.paths.cores_dir);
     Ok(CoreStatus {
         installed: path.is_some(),
         path: path.map(|p| p.to_string_lossy().into_owned()),
-        version: record.and_then(|r| r.version),
+        version: core_version(&state.db(), core)?,
         downloading: lock(&state.core_download).is_some(),
     })
+}
+
+/// Registry core `core_id` if it is a downloadable one: a core shipped with the app
+/// never comes from the network.
+fn downloadable_core(core_id: &str) -> CommandResult<&'static CoreSpec> {
+    let core = core_by_id(core_id)?;
+    match core.source {
+        CoreSource::Buildbot => Ok(core),
+        CoreSource::Bundled => Err(CommandError::invalid(format!(
+            "The {} core comes with Nostyra and is not downloaded.",
+            core.display_name
+        ))),
+    }
 }
 
 /// Downloads (or re-downloads) `core_id` in the background; returns at once.
@@ -54,7 +67,7 @@ pub fn download_core(
     state: State<'_, AppState>,
     core_id: String,
 ) -> CommandResult<()> {
-    let core = core_by_id(&core_id)?;
+    let core = downloadable_core(&core_id)?;
     // Lock order session → core_download (same as play_game), both held while claiming.
     let session = lock(&state.session);
     if session.is_some() {
@@ -136,5 +149,20 @@ fn record_for(core: &CoreSpec, installed: &InstalledCore) -> InstalledCoreRecord
         version: Some(installed.info.version.clone()),
         sha256: installed.sha256.clone(),
         installed_at: unix_now(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bundled_cores_are_never_downloaded() {
+        assert_eq!(downloadable_core("snes9x").unwrap().id, "snes9x");
+        for core in system_catalog::CORES {
+            let refused = downloadable_core(core.id).err().map(|err| err.kind);
+            let bundled = core.source == CoreSource::Bundled;
+            assert_eq!(refused, bundled.then_some("invalid"), "{}", core.id);
+        }
     }
 }

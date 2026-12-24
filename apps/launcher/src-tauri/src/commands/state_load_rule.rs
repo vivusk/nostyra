@@ -1,49 +1,81 @@
 //! The launcher's copy of the runner's state refusal rule (`state_file_guard`),
 //! so it never offers a state the runner would refuse: Continue is hidden and the slot
-//! is marked when the game's core has `strict_state_version` and the state was saved
-//! by another installed version, or when the state was made from another disc /
-//! revision sharing the save folder (content tag, GameCube / Wii). Both sides use
-//! `ipc_protocol::state_incompatibility` and `game_library::state_content_tag`.
+//! is marked when another core made the state, when the game's core has
+//! `strict_state_version` and the state was saved by another installed version, or
+//! when the state was made from another disc / revision sharing the save folder
+//! (content tag, GameCube / Wii). Both sides use `ipc_protocol::state_incompatibility`
+//! and `game_library::state_content_tag`.
 
+use config_layers::core_layer_id;
 use ipc_protocol::{state_incompatibility, StateSidecar};
+use system_catalog::CoreSpec;
 
 use crate::app_state::AppState;
 use crate::command_error::CommandResult;
+use crate::commands::core_resolution::core_version;
 use crate::commands::game_data_target::GameDataTarget;
 
-/// What a state is checked against for one game (lenient + untagged by default).
+/// Which states a game has and what they are checked against (any core, lenient and
+/// untagged by default).
 #[derive(Debug, Clone, Default)]
 pub struct StateLoadRule {
-    /// `CoreSpec::strict_state_version` of the game's registry core.
+    /// `CoreSpec::id` of the core that plays the game (empty = unknown, not checked).
+    pub core_id: &'static str,
+    /// `CoreSpec::state_stem_prefix` of that core: only its own state files are seen.
+    pub state_stem_prefix: &'static str,
+    /// `CoreSpec::strict_state_version` of that core.
     pub strict_version: bool,
     /// Registry display name of that core ("Dolphin"), for the reason text.
     pub core_display_name: &'static str,
-    /// The installed core's version as recorded by the launcher (`None` = unknown).
+    /// The core's version on this device (`None` = unknown).
     pub installed_version: Option<String>,
     /// The game's content tag (`None` = untagged system).
     pub content_tag: Option<String>,
 }
 
 impl StateLoadRule {
-    /// The rule for `target`: its registry core, installed version and content tag.
+    /// The rule for `target`: the core that plays it, that core's version and the
+    /// content tag.
     pub fn for_game(state: &AppState, target: &GameDataTarget) -> CommandResult<Self> {
-        let Some(core) = system_catalog::core_for_system(&target.system) else {
+        let Some(core) = target.core(&state.paths.data_root) else {
             return Ok(Self::default());
         };
-        let installed = storage_db::get_installed_core(&state.db(), core.id)?;
+        let version = core_version(&state.db(), core)?;
         let content_tag = system_catalog::system(&target.system)
             .and_then(|system| game_library::state_content_tag(system, &target.rom_path));
-        Ok(Self {
+        Ok(Self::for_core(core, version, content_tag))
+    }
+
+    /// The rule for states loaded into `core`.
+    pub fn for_core(
+        core: &'static CoreSpec,
+        installed_version: Option<String>,
+        content_tag: Option<String>,
+    ) -> Self {
+        Self {
+            core_id: core.id,
+            state_stem_prefix: core.state_stem_prefix,
             strict_version: core.strict_state_version,
             core_display_name: core.display_name,
-            installed_version: installed.and_then(|record| record.version),
+            installed_version,
             content_tag,
-        })
+        }
+    }
+
+    /// Whether another core made `sidecar`'s state (the runner compares the names).
+    pub fn made_by_other_core(&self, sidecar: &StateSidecar) -> bool {
+        !self.core_id.is_empty() && core_layer_id(&sidecar.core_name) != self.core_id
     }
 
     /// Why the runner would refuse `sidecar` ("Made by another Dolphin version"),
     /// or `None` when it may load.
     pub fn incompatible_reason(&self, sidecar: &StateSidecar) -> Option<String> {
+        if self.made_by_other_core(sidecar) {
+            return Some(match sidecar.core_name.as_str() {
+                "" => "Made by another core".to_owned(),
+                name => format!("Made by another core ({name})"),
+            });
+        }
         let why = state_incompatibility(
             sidecar,
             self.strict_version,
@@ -77,6 +109,7 @@ mod tests {
             core_display_name: "Dolphin",
             installed_version: version.map(str::to_owned),
             content_tag: tag.map(str::to_owned),
+            ..StateLoadRule::default()
         }
     }
 
@@ -112,6 +145,31 @@ mod tests {
         assert_eq!(StateLoadRule::default().incompatible_reason(&disc2), None);
     }
 
+    #[test]
+    fn state_of_another_core_is_incompatible() {
+        let own = StateLoadRule::for_core(&system_catalog::NOSTYRA_SNES, None, None);
+        let named = |name: &str| StateSidecar {
+            core_name: name.into(),
+            ..StateSidecar::default()
+        };
+        assert_eq!(own.incompatible_reason(&named("nostyra_snes")), None);
+        assert_eq!(
+            own.incompatible_reason(&named("Snes9x")).as_deref(),
+            Some("Made by another core (Snes9x)")
+        );
+        assert_eq!(
+            own.incompatible_reason(&named("")).as_deref(),
+            Some("Made by another core")
+        );
+        // Every default core reports a `library_name` that maps to its registry id.
+        let snes = system_catalog::core_for_system("snes").unwrap();
+        let default = StateLoadRule::for_core(snes, None, None);
+        assert_eq!(default.incompatible_reason(&named("Snes9x")), None);
+        assert!(default
+            .incompatible_reason(&named("nostyra_snes"))
+            .is_some());
+    }
+
     /// PS2 (M18): same serial, another executable CRC → `state-incompatible` too.
     #[test]
     fn ps2_state_from_another_revision_is_incompatible() {
@@ -126,6 +184,7 @@ mod tests {
             core_display_name: "PCEE2",
             installed_version: Some("v2.9.138".into()),
             content_tag: Some("SLUS_203.12;1:0000AAAA".into()),
+            ..StateLoadRule::default()
         };
         assert_eq!(
             rev0.incompatible_reason(&rev1).as_deref(),

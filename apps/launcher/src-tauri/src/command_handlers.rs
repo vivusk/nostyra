@@ -3,11 +3,12 @@
 
 use crate::commands::{
     achievements_commands, achievements_game_view, achievements_mode, artwork_commands,
-    bios_commands, cloud_commands, cloud_sign_in_commands, cloud_sync_commands, core_commands,
-    data_folder_commands, dev_seed_commands, game_detail_commands, gamepad_capture_commands,
-    gameplay_config_commands, home_commands, input_catalog_commands, library_commands,
-    log_commands, memory_card_commands, missing_game_removal_commands, netplay_commands,
-    play_commands, privacy_policy_commands, resume_commands, save_state_commands, scan_commands,
+    bios_commands, cloud_commands, cloud_sign_in_commands, cloud_sync_commands,
+    core_choice_commands, core_commands, data_folder_commands, dev_seed_commands,
+    game_detail_commands, gamepad_capture_commands, gameplay_config_commands, home_commands,
+    input_catalog_commands, library_commands, log_commands, memory_card_commands,
+    missing_game_removal_commands, netplay_commands, other_core_states, play_commands,
+    privacy_policy_commands, resume_commands, save_state_commands, scan_commands,
     system_catalog_commands, update_check_commands,
 };
 
@@ -43,6 +44,8 @@ pub fn invoke_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         scan_commands::set_scan_zip_archives,
         core_commands::get_core_status,
         core_commands::download_core,
+        core_choice_commands::get_core_choices,
+        core_choice_commands::set_core_choice,
         play_commands::play_game,
         play_commands::get_active_session,
         play_commands::quit_session,
@@ -68,6 +71,7 @@ pub fn invoke_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         gameplay_config_commands::set_gameplay_config_value,
         save_state_commands::list_save_states,
         save_state_commands::delete_save_state,
+        other_core_states::get_other_core_states,
         input_catalog_commands::get_input_catalog,
         input_catalog_commands::assign_binding,
         input_catalog_commands::reset_controls,

@@ -16,12 +16,12 @@
 //! Files are app-managed but hand-editable: writes keep unknown keys, but not
 //! comments (plain `toml`, no format-preserving editor).
 //!
-//! Feature `fs` (desktop): file reading/writing, atomic writes, staged folders. Without
-//! it (web edition, wasm32) the pure parts remain: parse a layer's text
-//! ([`parse_layer_text`]), merge parsed layers ([`resolve_layer_tables_with_warnings`]),
-//! edit a layer table ([`edit_layer_table`]), the input schema, the Controls catalog
-//! ([`input_catalog`]), the assign-with-steal rules ([`plan_assign`]) and the
-//! launcher's settings view ([`gameplay_config_view`]).
+//! Feature `fs` (desktop): file reading/writing, atomic writes, staged folders, the core
+//! chosen per system ([`read_core_choice`]). Without it (web edition, wasm32) the pure
+//! parts remain: parse a layer's text ([`parse_layer_text`]), merge parsed layers
+//! ([`resolve_layer_tables_with_warnings`]), edit a layer table ([`edit_layer_table`]),
+//! the input schema, the Controls catalog ([`input_catalog`]), the assign-with-steal
+//! rules ([`plan_assign`]) and the launcher's settings view ([`gameplay_config_view`]).
 
 #![deny(unsafe_code)]
 
@@ -34,6 +34,8 @@ mod config_layer_paths;
 mod config_layer_reader;
 #[cfg(feature = "fs")]
 mod config_layer_writer;
+#[cfg(feature = "fs")]
+mod core_choice_store;
 mod core_layer_id;
 mod gameplay_config_view;
 mod input_binding_assign;
@@ -67,6 +69,8 @@ pub use config_layer_reader::{
 };
 #[cfg(feature = "fs")]
 pub use config_layer_writer::{set_layer_value, set_layer_values};
+#[cfg(feature = "fs")]
+pub use core_choice_store::{read_core_choice, write_core_choice};
 pub use core_layer_id::{bundled_preset_rel_path, core_layer_id, BUNDLED_PRESETS};
 pub use gameplay_config_view::{
     gameplay_config_view, is_global_only_key, is_input_key, reset_controls_edits,

@@ -10,12 +10,14 @@ publish = false
 [features]
 default = ["fs"]
 # Desktop only: read/write layer files (atomic writes, staged folders), find the game
-# layer on disk. Off for the web edition (wasm32), which keeps the pure parse/merge.
-fs = ["ipc-protocol/native"]
+# layer on disk, core choice files. Off for the web edition (wasm32), which keeps the
+# pure parse/merge.
+fs = ["ipc-protocol/native", "dep:serde_json"]
 
 [dependencies]
 ipc-protocol.workspace = true
 serde.workspace = true
+serde_json = { workspace = true, optional = true }
 thiserror.workspace = true
 toml.workspace = true
 tracing.workspace = true

@@ -36,10 +36,11 @@ pub struct NetplayGameView {
     pub offline: bool,
 }
 
-/// [`NetplayGameView`] of a game of `platform_id`.
-pub fn netplay_support_of(platform_id: &str) -> NetplayGameView {
+/// [`NetplayGameView`] of a game of `platform_id` that `core` plays (`None` for a
+/// platform outside the registry).
+pub fn netplay_support_of(core: Option<&CoreSpec>, platform_id: &str) -> NetplayGameView {
     let offline = offline_from_env();
-    let Some(spec) = system_catalog::core_for_system(platform_id) else {
+    let Some(spec) = core else {
         return NetplayGameView {
             support: "no",
             max_players: 2,
@@ -78,7 +79,7 @@ mod tests {
             err.message
         );
         let view = |id: &str| {
-            let view = netplay_support_of(id);
+            let view = netplay_support_of(system_catalog::core_for_system(id), id);
             (view.support, view.max_players)
         };
         assert_eq!(view("nds").0, "no");
@@ -86,5 +87,13 @@ mod tests {
         assert_eq!(view("psx").0, "experimental");
         assert_eq!(view("gba"), ("yes", 2), "one pad: smallest room");
         assert_eq!(view("no-such-system"), ("no", 2));
+        // The core that plays decides, not the system's default core.
+        let own = netplay_support_of(Some(&system_catalog::NOSTYRA_SNES), "snes");
+        let expected = match system_catalog::NOSTYRA_SNES.netplay {
+            NetplaySupport::Yes => "yes",
+            NetplaySupport::Experimental => "experimental",
+            NetplaySupport::No => "no",
+        };
+        assert_eq!(own.support, expected);
     }
 }

@@ -16,6 +16,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::app_events::{ArtworkProgressPayload, ScanProgressPayload};
 use crate::cloud_sync_state::CloudSyncState;
+use crate::core_fallback_notice::SeenCoreFallbacks;
 #[cfg(not(target_os = "android"))]
 use crate::dat_file_path::libretro_database_dir;
 use crate::runner_binary_path::runner_binary_path;
@@ -81,6 +82,8 @@ pub struct AppState {
     pub artwork_progress: Mutex<Option<ArtworkProgressPayload>>,
     /// Cancel flag of the running core download; `None` = idle.
     pub core_download: Mutex<Option<Arc<AtomicBool>>>,
+    /// Chosen-core fallbacks already reported in this run of the app.
+    pub seen_core_fallbacks: Mutex<SeenCoreFallbacks>,
     pub session: Mutex<Option<ActiveSession>>,
     /// Cloud saves: job slot, cached account, last results (lock order session → job).
     pub cloud: CloudSyncState,
@@ -149,6 +152,7 @@ impl AppState {
             artwork_queued_games: Mutex::new(Vec::new()),
             artwork_progress: Mutex::new(None),
             core_download: Mutex::new(None),
+            seen_core_fallbacks: Mutex::default(),
             session: Mutex::new(None),
             cloud: CloudSyncState::default(),
         })

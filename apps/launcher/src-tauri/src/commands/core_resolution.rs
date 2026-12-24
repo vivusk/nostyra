@@ -1,15 +1,61 @@
-//! Which libretro core plays a game: the system registry's core for the game's
-//! platform (`system_catalog::core_for_system`). No core or system is named in
-//! launcher code; adding a system only touches the registry.
+//! Which libretro core plays a game: the one the user chose for the game's system
+//! (`config_layers::read_core_choice`), else the registry's default core. Every place
+//! that needs "the core of this game" asks [`chosen_core_for_platform`]. No core or
+//! system is named in launcher code; adding a system only touches the registry.
+//!
+//! Resolving only reads: a choice this device cannot honour stays stored, the default
+//! core plays and [`CoreResolution::fallback`] says why.
 
 use std::path::{Path, PathBuf};
 
-use system_catalog::CoreSpec;
+use serde::Serialize;
+use storage_db::Connection;
+use system_catalog::{CoreSource, CoreSpec};
 
+use crate::bundled_core_path::{bundled_core_dirs, bundled_core_in, bundled_core_path};
 use crate::command_error::{CommandError, CommandResult};
 
-/// Core for `platform_id`; `invalid` for a platform outside the registry.
-pub fn core_for_platform(platform_id: &str) -> CommandResult<&'static CoreSpec> {
+/// The core that plays a system on this device.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoreResolution {
+    pub core: &'static CoreSpec,
+    /// Set when the user chose another core that cannot be used here.
+    pub fallback: Option<CoreFallback>,
+}
+
+/// The chosen core that cannot be used, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoreFallback {
+    /// The stored id as it is.
+    pub wanted_id: String,
+    /// Display name of a core this version knows.
+    pub wanted_name: Option<&'static str>,
+    pub reason: CoreFallbackReason,
+}
+
+impl CoreFallback {
+    /// The wanted core for the user: its name, else the stored id.
+    pub fn wanted_label(&self) -> String {
+        self.wanted_name
+            .map_or_else(|| self.wanted_id.clone(), str::to_owned)
+    }
+}
+
+/// Why a chosen core cannot be used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CoreFallbackReason {
+    /// Not in the registry (chosen with a newer version).
+    Unknown,
+    /// A known core that does not play this system.
+    NotForSystem,
+    /// This copy of the app does not contain the core.
+    FileMissing,
+}
+
+/// The system's default core; `invalid` for a platform outside the registry.
+fn default_core_for_platform(platform_id: &str) -> CommandResult<&'static CoreSpec> {
     system_catalog::core_for_system(platform_id).ok_or_else(|| {
         CommandError::invalid(format!("No emulator core plays \"{platform_id}\" games."))
     })
@@ -21,43 +67,105 @@ pub fn core_by_id(core_id: &str) -> CommandResult<&'static CoreSpec> {
         .ok_or_else(|| CommandError::invalid(format!("Unknown emulator core \"{core_id}\".")))
 }
 
-/// Core for `platform_id` and its installed library, or a `core_missing` error
-/// carrying the core id (the UI offers to install it).
+/// The core that plays `platform_id` games now; `invalid` for a platform outside the
+/// registry. Read at each use, so a new choice counts from the next Play on.
+pub fn chosen_core_for_platform(
+    data_root: &Path,
+    platform_id: &str,
+) -> CommandResult<CoreResolution> {
+    if cfg!(mobile) {
+        // The mobile apps carry no core of ours yet and have their own core table.
+        return default_core_for_platform(platform_id).map(|core| CoreResolution {
+            core,
+            fallback: None,
+        });
+    }
+    chosen_core_in(data_root, &bundled_core_dirs(), platform_id)
+}
+
+/// [`chosen_core_for_platform`] with the folders that hold the bundled cores.
+pub(super) fn chosen_core_in(
+    data_root: &Path,
+    bundled_dirs: &[PathBuf],
+    platform_id: &str,
+) -> CommandResult<CoreResolution> {
+    let default = default_core_for_platform(platform_id)?;
+    let Some(wanted_id) = config_layers::read_core_choice(data_root, platform_id) else {
+        return Ok(CoreResolution {
+            core: default,
+            fallback: None,
+        });
+    };
+    let wanted = system_catalog::core(&wanted_id);
+    let reason = match wanted {
+        None => CoreFallbackReason::Unknown,
+        Some(spec) if !spec.systems.contains(&platform_id) => CoreFallbackReason::NotForSystem,
+        Some(spec) if !is_usable_in(bundled_dirs, spec) => CoreFallbackReason::FileMissing,
+        Some(core) => {
+            return Ok(CoreResolution {
+                core,
+                fallback: None,
+            })
+        }
+    };
+    Ok(CoreResolution {
+        core: default,
+        fallback: Some(CoreFallback {
+            wanted_id,
+            wanted_name: wanted.map(|spec| spec.display_name),
+            reason,
+        }),
+    })
+}
+
+/// Whether the user may choose `spec` on this device: a downloadable core always (a
+/// missing one is offered on Play), a bundled one when this copy of the app has it.
+pub(super) fn is_usable_in(bundled_dirs: &[PathBuf], spec: &CoreSpec) -> bool {
+    match spec.source {
+        CoreSource::Buildbot => true,
+        CoreSource::Bundled => bundled_core_in(bundled_dirs, spec).is_some(),
+    }
+}
+
+/// The library file of `spec` on this device, downloaded or shipped with the app.
+pub fn available_core(spec: &CoreSpec, cores_dir: &Path) -> Option<PathBuf> {
+    match spec.source {
+        CoreSource::Buildbot => core_manager::installed_core(cores_dir, spec.id),
+        CoreSource::Bundled => bundled_core_path(spec),
+    }
+}
+
+/// The core for `platform_id` and its library, or a `core_missing` error carrying the
+/// core id (the UI offers to download it; never for a bundled core).
 pub fn installed_core_for_platform(
+    data_root: &Path,
     cores_dir: &Path,
     platform_id: &str,
-) -> CommandResult<(&'static CoreSpec, PathBuf)> {
-    let core = core_for_platform(platform_id)?;
-    match core_manager::installed_core(cores_dir, core.id) {
-        Some(path) => Ok((core, path)),
-        None => Err(CommandError::core_missing(core, platform_id)),
+) -> CommandResult<(CoreResolution, PathBuf)> {
+    let resolution = chosen_core_for_platform(data_root, platform_id)?;
+    let core = resolution.core;
+    match (available_core(core, cores_dir), core.source) {
+        (Some(path), _) => Ok((resolution, path)),
+        (None, CoreSource::Buildbot) => Err(CommandError::core_missing(core, platform_id)),
+        // Only when the file went away since it was resolved.
+        (None, CoreSource::Bundled) => Err(CommandError::new(
+            "core",
+            format!("The {} core is missing from this app.", core.display_name),
+        )),
+    }
+}
+
+/// Version of `spec` on this device: a bundled core is built with the app and shares
+/// its version, a downloaded one has it in its download record (`None` = unknown).
+pub fn core_version(conn: &Connection, spec: &CoreSpec) -> CommandResult<Option<String>> {
+    match spec.source {
+        CoreSource::Bundled => Ok(Some(env!("CARGO_PKG_VERSION").to_owned())),
+        CoreSource::Buildbot => {
+            Ok(storage_db::get_installed_core(conn, spec.id)?.and_then(|record| record.version))
+        }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn missing_core_names_the_core_and_system() {
-        let temp = tempfile::Builder::new()
-            .prefix("nostyra-core-resolve-")
-            .tempdir()
-            .unwrap();
-        // Only snes9x installed: NES games need their own core.
-        let snes9x = core_manager::current_platform_core_source("snes9x").unwrap();
-        std::fs::write(temp.path().join(snes9x.library_file_name), b"stub").unwrap();
-        let (core, path) = installed_core_for_platform(temp.path(), "snes").unwrap();
-        assert_eq!(core.id, "snes9x");
-        assert!(path.is_file());
-        let err = installed_core_for_platform(temp.path(), "nes").unwrap_err();
-        assert_eq!(err.kind, "core_missing");
-        assert_eq!(err.core_id, Some("mesen"));
-        assert!(err.message.contains("NES"), "{}", err.message);
-        assert_eq!(
-            core_for_platform("no-such-system").unwrap_err().kind,
-            "invalid"
-        );
-        assert_eq!(core_by_id("../evil").unwrap_err().kind, "invalid");
-    }
-}
+#[path = "core_resolution_tests.rs"]
+pub(super) mod tests;

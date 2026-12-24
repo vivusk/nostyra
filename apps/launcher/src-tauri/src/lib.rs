@@ -20,6 +20,7 @@ mod app_state;
 mod asset_scope_dirs;
 mod bug_report_system_info;
 mod bug_report_zip;
+mod bundled_core_path;
 #[cfg(test)]
 mod cloud_android_folder_flow_tests;
 mod cloud_app_host;
@@ -40,6 +41,7 @@ mod cloud_unit_guard;
 mod command_error;
 mod command_handlers;
 mod commands;
+mod core_fallback_notice;
 #[cfg(any(not(target_os = "android"), test))]
 mod dat_file_path;
 mod data_folder_move;

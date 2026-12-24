@@ -48,8 +48,8 @@ fn deleting_a_desktop_slot_keeps_the_web_files() {
     for name in ["slot0.state", "slot0.json", "auto.state", "auto.json"] {
         std::fs::write(dir.join(name), b"desktop").unwrap();
     }
-    delete_slot_files(dir, StateSlotId::Numbered(0)).unwrap();
-    delete_slot_files(dir, StateSlotId::Auto).unwrap();
+    delete_slot_files(dir, "", StateSlotId::Numbered(0)).unwrap();
+    delete_slot_files(dir, "", StateSlotId::Auto).unwrap();
     assert!(!dir.join("slot0.state").exists() && !dir.join("auto.state").exists());
     for name in WEB_FILES {
         assert!(dir.join(name).exists(), "{name}");

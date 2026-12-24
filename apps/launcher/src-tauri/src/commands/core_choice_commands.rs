@@ -1,0 +1,156 @@
+//! Settings → core per system: which cores each system can use, the user's choice, and
+//! storing a new one. The choice counts from the next Play (`core_resolution`).
+
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+use system_catalog::{cores_for_system, SystemSpec, DISPLAY_ORDER};
+use tauri::{AppHandle, Manager};
+
+use crate::app_state::AppState;
+use crate::bundled_core_path::bundled_core_dirs;
+use crate::command_error::{CommandError, CommandResult};
+use crate::commands::blocking::run_blocking;
+use crate::commands::core_resolution::{chosen_core_in, core_by_id, is_usable_in};
+
+/// The core choice of one system.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemCoreChoice {
+    pub system_id: &'static str,
+    pub system_name: &'static str,
+    /// The stored id as it is; `None` = never chosen.
+    pub stored_core_id: Option<String>,
+    /// The core that plays the system now.
+    pub effective_core_id: &'static str,
+    /// The stored core when it cannot be used here (the default core plays).
+    pub unavailable: Option<UnavailableCore>,
+    /// Default core first.
+    pub options: Vec<CoreOption>,
+}
+
+/// A stored core this device cannot use.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnavailableCore {
+    pub id: String,
+    /// The id again when this version does not know the core.
+    pub display_name: String,
+}
+
+/// One core a system can use.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoreOption {
+    pub core_id: &'static str,
+    pub display_name: &'static str,
+    pub is_default: bool,
+    pub experimental: bool,
+    /// May be chosen on this device (a core not downloaded yet may).
+    pub available: bool,
+}
+
+/// Systems with a choice of cores, in display order (none on mobile yet).
+#[tauri::command]
+pub async fn get_core_choices(app: AppHandle) -> CommandResult<Vec<SystemCoreChoice>> {
+    if cfg!(mobile) {
+        return Ok(Vec::new());
+    }
+    run_blocking(move || {
+        let state = app.state::<AppState>();
+        core_choices_in(&state.paths.data_root, &bundled_core_dirs())
+    })
+    .await
+}
+
+/// Stores `core_id` as the core of `system_id`; "Default" sends the default core's id.
+#[tauri::command]
+pub async fn set_core_choice(
+    app: AppHandle,
+    system_id: String,
+    core_id: String,
+) -> CommandResult<()> {
+    run_blocking(move || {
+        let state = app.state::<AppState>();
+        store_choice(
+            &state.paths.data_root,
+            &bundled_core_dirs(),
+            &system_id,
+            &core_id,
+        )?;
+        tracing::info!(system_id, core_id, "core chosen");
+        Ok(())
+    })
+    .await
+}
+
+fn core_choices_in(
+    data_root: &Path,
+    bundled_dirs: &[PathBuf],
+) -> CommandResult<Vec<SystemCoreChoice>> {
+    let mut choices = Vec::new();
+    for system in DISPLAY_ORDER {
+        let choice = system_choice(data_root, bundled_dirs, system)?;
+        if choice.options.len() >= 2 || choice.unavailable.is_some() {
+            choices.push(choice);
+        }
+    }
+    Ok(choices)
+}
+
+fn system_choice(
+    data_root: &Path,
+    bundled_dirs: &[PathBuf],
+    system: &'static SystemSpec,
+) -> CommandResult<SystemCoreChoice> {
+    let resolution = chosen_core_in(data_root, bundled_dirs, system.id)?;
+    let options = cores_for_system(system.id)
+        .into_iter()
+        .map(|core| CoreOption {
+            core_id: core.id,
+            display_name: core.display_name,
+            is_default: core.id == system.default_core_id,
+            experimental: core.experimental,
+            available: is_usable_in(bundled_dirs, core),
+        })
+        .collect();
+    Ok(SystemCoreChoice {
+        system_id: system.id,
+        system_name: system.display_name,
+        stored_core_id: config_layers::read_core_choice(data_root, system.id),
+        effective_core_id: resolution.core.id,
+        unavailable: resolution.fallback.map(|fallback| UnavailableCore {
+            display_name: fallback.wanted_label(),
+            id: fallback.wanted_id,
+        }),
+        options,
+    })
+}
+
+/// Only a registry core that plays the system and is usable here is ever written.
+fn store_choice(
+    data_root: &Path,
+    bundled_dirs: &[PathBuf],
+    system_id: &str,
+    core_id: &str,
+) -> CommandResult<()> {
+    let core = core_by_id(core_id)?;
+    if !core.systems.contains(&system_id) {
+        return Err(CommandError::invalid(format!(
+            "The {} core does not play \"{system_id}\" games.",
+            core.display_name
+        )));
+    }
+    if !is_usable_in(bundled_dirs, core) {
+        return Err(CommandError::invalid(format!(
+            "The {} core is not available on this device.",
+            core.display_name
+        )));
+    }
+    config_layers::write_core_choice(data_root, system_id, core.id)
+        .map_err(|err| CommandError::new("storage", format!("Cannot save the core choice: {err}")))
+}
+
+#[cfg(test)]
+#[path = "core_choice_commands_tests.rs"]
+mod tests;

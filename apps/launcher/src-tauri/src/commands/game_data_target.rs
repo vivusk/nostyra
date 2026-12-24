@@ -1,6 +1,6 @@
 //! Where one game's per-game data lives, resolved exactly like the runner does:
-//! config layers (system = the game's platform, core layer id from the catalog
-//! core) and the save folder (`<rom key> [<content id>]` from the stored ROM path
+//! config layers (system = the game's platform, core layer id from the core that
+//! plays it) and the save folder (`<rom key> [<content id>]` from the stored ROM path
 //! and sha1). Shared by the gameplay-config and save-state commands.
 
 use std::path::{Path, PathBuf};
@@ -8,9 +8,11 @@ use std::path::{Path, PathBuf};
 use config_layers::{
     core_layer_id, resolve_config_with_warnings, ConfigLayerPaths, ResolvedConfig,
 };
+use system_catalog::CoreSpec;
 
 use crate::app_state::AppState;
 use crate::command_error::{CommandError, CommandResult};
+use crate::commands::core_resolution::chosen_core_for_platform;
 
 /// The stored facts about a game that its data paths depend on.
 #[derive(Debug, Clone)]
@@ -43,12 +45,19 @@ impl GameDataTarget {
         }
     }
 
+    /// The core that plays this game now (`None` for a platform outside the registry).
+    pub fn core(&self, data_root: &Path) -> Option<&'static CoreSpec> {
+        chosen_core_for_platform(data_root, &self.system)
+            .ok()
+            .map(|resolution| resolution.core)
+    }
+
     /// The four config layers the runner would read for this game. The core layer
-    /// id comes from the registry core of the game's platform: the DB does not record
+    /// id comes from the registry core that plays the game: the DB does not record
     /// the core's `library_name`, and the registry keeps `CoreSpec.id ==
     /// core_layer_id(library_name)` (e.g. "Snes9x" → `snes9x`, "Mesen" → `mesen`).
     pub fn config_layers(&self, data_root: &Path) -> ConfigLayerPaths {
-        let core_id = system_catalog::core_for_system(&self.system).map_or("unknown", |c| c.id);
+        let core_id = self.core(data_root).map_or("unknown", |c| c.id);
         ConfigLayerPaths::new(
             data_root,
             &self.system,
@@ -136,6 +145,26 @@ mod tests {
                     .join("Chrono Trigger [6B47BB75]")
             )
         );
+    }
+
+    /// Needs the built core beside the test exe (`cargo test --workspace` or
+    /// `cargo build -p nostyra-snes` puts it there); skips with a note without it.
+    #[test]
+    fn the_core_layer_follows_the_chosen_core() {
+        let own = &system_catalog::NOSTYRA_SNES;
+        if crate::bundled_core_path::bundled_core_path(own).is_none() {
+            eprintln!("skipped: {} is not built", own.library_stem);
+            return;
+        }
+        let data = tempfile::tempdir().unwrap();
+        let game = target("Chrono Trigger.sfc", false);
+        let core_layer = |chosen| {
+            config_layers::write_core_choice(data.path(), &game.system, chosen).unwrap();
+            game.config_layers(data.path()).core
+        };
+        let folder = data.path().join("config").join("core");
+        assert_eq!(core_layer(own.id), folder.join("nostyra_snes.toml"));
+        assert_eq!(core_layer("snes9x"), folder.join("snes9x.toml"));
     }
 
     #[test]

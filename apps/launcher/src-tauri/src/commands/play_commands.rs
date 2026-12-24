@@ -9,6 +9,7 @@ use ipc_protocol::StateSlotId;
 use runner_session::{spawn_runner_session, DEFAULT_LAUNCH_TIMEOUT};
 use tauri::{AppHandle, Manager, State};
 
+use crate::app_events::{emit, CORE_FALLBACK_NOTICE};
 use crate::app_state::{lock, ActiveSession, AppState, SessionControl};
 use crate::cloud_unit_guard::{clear_units_for_play, session_unit_keys};
 use crate::command_error::{CommandError, CommandResult};
@@ -21,6 +22,7 @@ use crate::commands::netplay_room_flow::NetplayPlay;
 use crate::commands::play_launch_builder::build_runner_launch;
 use crate::commands::play_session_worker::{spawn_session_worker, SessionNetplay};
 use crate::commands::save_state_commands::load_state_args;
+use crate::core_fallback_notice::take_notice;
 use crate::gamepad_capture_state::GamepadCapture;
 
 /// Launches `game_id`, optionally loading save-state slot `load_state` (`0..=9` or
@@ -70,11 +72,15 @@ pub(crate) fn start_game(
             "The ROM file was not found. Rescan your library.",
         ));
     }
-    let (spec, core) = installed_core_for_platform(&state.paths.cores_dir, &game.platform_id)?;
+    let (resolution, core) = installed_core_for_platform(
+        &state.paths.data_root,
+        &state.paths.cores_dir,
+        &game.platform_id,
+    )?;
     // A core without an HLE BIOS (PS2) needs a valid dump: typed error → BIOS picker.
     require_bios(
         &ipc_protocol::system_dir(&state.paths.data_root),
-        spec,
+        resolution.core,
         &game.platform_id,
     )?;
     // The runner must own the pads alone: stop any capture (waits until SDL is
@@ -133,9 +139,19 @@ pub(crate) fn start_game(
     tracing::info!(
         game_id,
         pid = session.pid,
+        core = resolution.core.id,
         online = netplay.is_some(),
         "game session started"
     );
+    let notice = take_notice(
+        &mut lock(&state.seen_core_fallbacks),
+        &target.system,
+        &resolution,
+    );
+    if let Some(notice) = notice {
+        tracing::warn!(?notice, "the chosen core is not available");
+        emit(app, CORE_FALLBACK_NOTICE, notice);
+    }
     let netplay = netplay.map(|play| SessionNetplay {
         role: play.role,
         start: play.start,

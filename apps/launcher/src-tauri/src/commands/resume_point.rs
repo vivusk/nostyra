@@ -1,11 +1,12 @@
-//! Reads a game's resume point (`auto.*`, written by the runner on clean exits)
-//! and decides which warnings force a conscious Continue / Start fresh choice.
+//! Reads a game's resume point (`auto.*` of the core that plays it, written by the
+//! runner on clean exits) and decides which warnings force a conscious Continue /
+//! Start fresh choice.
 //! File-only (no Tauri), so every case is tested against scratch folders.
 
 use std::path::Path;
 
 use ipc_protocol::{
-    state_file, StateSidecar, StateSlotId, SIDECAR_FILE_EXT, SRAM_FILE_NAME, STATE_FILE_EXT,
+    state_file_for, StateSidecar, StateSlotId, SIDECAR_FILE_EXT, SRAM_FILE_NAME, STATE_FILE_EXT,
     THUMBNAIL_FILE_EXT,
 };
 use serde::Serialize;
@@ -39,15 +40,15 @@ pub struct ResumePoint {
 }
 
 /// The resume point in `saves_dir`, or `None` without `auto.state` or a valid
-/// sidecar (a sidecar from another core is left to the runner's own check).
+/// sidecar. Only a file of `rule`'s core counts.
 /// `patch_crc32` = CRC of the patch file found for the ROM now (`None` = none);
-/// `rule` = the installed core version (`None` = unknown) + strict / content rules.
+/// `rule` = the core, its version (`None` = unknown) + strict / content rules.
 pub fn read_resume_point(
     saves_dir: &Path,
     patch_crc32: Option<u32>,
     rule: &StateLoadRule,
 ) -> Option<ResumePoint> {
-    let auto = |ext| state_file(saves_dir, StateSlotId::Auto, ext);
+    let auto = |ext| state_file_for(saves_dir, rule.state_stem_prefix, StateSlotId::Auto, ext);
     if !auto(STATE_FILE_EXT).is_file() {
         return None;
     }
@@ -70,7 +71,7 @@ pub fn read_resume_point(
 /// Warnings for `sidecar` given today's facts. No `.srm` (the game never wrote
 /// SRAM) or no recorded SRAM CRC → no `sram-newer`; an unknown core version on
 /// either side → no `core-version-changed`; a strict-version core reports a version
-/// change as `state-incompatible` instead (as does another disc / revision).
+/// change as `state-incompatible` instead (as does another core, disc or revision).
 pub fn resume_warnings(
     sidecar: &StateSidecar,
     sram_crc32: Option<u32>,
@@ -88,7 +89,7 @@ pub fn resume_warnings(
     }
     let saved_version = Some(sidecar.core_version.as_str()).filter(|v| !v.is_empty());
     if let (Some(saved), Some(now)) = (saved_version, rule.installed_version.as_deref()) {
-        if saved != now && !rule.strict_version {
+        if saved != now && !rule.strict_version && !rule.made_by_other_core(sidecar) {
             warnings.push(ResumeWarning::CoreVersionChanged);
         }
     }

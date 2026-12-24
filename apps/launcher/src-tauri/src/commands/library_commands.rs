@@ -9,6 +9,7 @@ use tauri::State;
 use crate::app_state::{lock, unix_now, AppState};
 use crate::asset_scope_dirs::with_absolute_art;
 use crate::command_error::{CommandError, CommandResult};
+use crate::commands::core_resolution::available_core;
 
 /// What the shell needs on start: first-run or library, plus running jobs.
 #[derive(Debug, Serialize)]
@@ -37,7 +38,12 @@ pub struct SetupState {
 pub struct CoreSetupStatus {
     pub id: &'static str,
     pub display_name: &'static str,
+    /// Downloaded, or shipped with this copy of the app.
     pub installed: bool,
+    /// Shipped with the app: never offered for download.
+    pub bundled: bool,
+    /// Offered as a trial (see `CoreSpec::experimental`).
+    pub experimental: bool,
     /// System ids it plays.
     pub systems: &'static [&'static str],
 }
@@ -55,7 +61,9 @@ fn core_setup_statuses(cores_dir: &Path) -> Vec<CoreSetupStatus> {
         .map(|core| CoreSetupStatus {
             id: core.id,
             display_name: core.display_name,
-            installed: cfg!(mobile) || core_manager::installed_core(cores_dir, core.id).is_some(),
+            installed: cfg!(mobile) || available_core(core, cores_dir).is_some(),
+            bundled: core.source == system_catalog::CoreSource::Bundled,
+            experimental: core.experimental,
             systems: core.systems,
         })
         .collect()
@@ -202,7 +210,18 @@ mod tests {
             .unwrap();
         let cores = core_setup_statuses(empty.path());
         assert_eq!(cores.len(), system_catalog::CORES.len());
-        assert!(cores.iter().all(|core| !core.installed));
+        // Only downloaded cores: a dev build has the bundled ones beside the test exe.
+        assert!(cores
+            .iter()
+            .filter(|core| !core.bundled)
+            .all(|core| !core.installed));
+        let own = cores
+            .iter()
+            .find(|core| core.id == system_catalog::NOSTYRA_SNES.id)
+            .unwrap();
+        assert!(own.bundled && own.experimental);
+        let snes9x = cores.iter().find(|core| core.id == "snes9x").unwrap();
+        assert!(!snes9x.bundled && !snes9x.experimental);
     }
 
     #[test]

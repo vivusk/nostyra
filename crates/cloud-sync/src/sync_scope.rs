@@ -4,7 +4,8 @@
 //! toggle switched off on one PC never deletes states on another.
 
 use ipc_protocol::{
-    is_browser_swap_file, StateSlotId, MAX_STATE_SLOT, STATE_SLOT_FILE_EXTS, WEB_STATE_PREFIX,
+    is_browser_swap_file, StateSlotId, MAX_STATE_SLOT, OWN_CORE_STATE_PREFIX, STATE_SLOT_FILE_EXTS,
+    WEB_STATE_PREFIX,
 };
 
 /// Files larger than this are never uploaded or downloaded (skipped + logged).
@@ -16,7 +17,8 @@ const EXCLUDED_DIR: [&str; 2] = ["User", "Cache"];
 /// The user's sync settings that shape the scope.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SyncScope {
-    /// "Also sync save states": `slotN.*` / `auto.*` (desktop and `web-` stems).
+    /// "Also sync save states": `slotN.*` / `auto.*` (desktop, `web-` and
+    /// `nostyra-` stems).
     pub sync_states: bool,
     /// Android restricts sync to in-game saves and compatible numbered slots.
     pub android: bool,
@@ -97,7 +99,8 @@ pub(crate) fn is_numbered_slot(path: &str) -> bool {
 }
 
 /// A save-state slot file at the folder root: `<stem>.<state|json|png>` where the
-/// stem is a [`StateSlotId`] stem, optionally with the web edition's prefix.
+/// stem is a [`StateSlotId`] stem, optionally with the prefix of the web edition or of
+/// our own cores.
 fn is_state_slot_file(name: &str) -> bool {
     let Some((stem, ext)) = name.rsplit_once('.') else {
         return false;
@@ -105,7 +108,10 @@ fn is_state_slot_file(name: &str) -> bool {
     if !STATE_SLOT_FILE_EXTS.contains(&ext) {
         return false;
     }
-    let stem = stem.strip_prefix(WEB_STATE_PREFIX).unwrap_or(stem);
+    let stem = [WEB_STATE_PREFIX, OWN_CORE_STATE_PREFIX]
+        .iter()
+        .find_map(|prefix| stem.strip_prefix(prefix))
+        .unwrap_or(stem);
     (0..=MAX_STATE_SLOT)
         .map(StateSlotId::Numbered)
         .chain([StateSlotId::Auto])
@@ -146,6 +152,15 @@ mod tests {
             ("auto.json", true, false),
             ("web-slot1.state", true, false),
             ("web-auto.state", true, false),
+            ("nostyra-slot0.state", true, false),
+            ("nostyra-slot9.json", true, false),
+            ("nostyra-auto.state", true, false),
+            ("nostyra-auto.json", true, false),
+            ("nostyra-slot3.png", false, false),
+            ("nostyra-auto.png", false, false),
+            ("nostyra-slot10.state", true, true),
+            ("nostyra-web-slot1.state", true, true),
+            ("nostyra-notes.json", true, true),
             ("slot10.state", true, true),
             ("slot1.srm", true, true),
             ("User/auto.json", true, true),
@@ -176,6 +191,8 @@ mod tests {
         }
         for path in [
             "slot1.state",
+            "nostyra-slot1.state",
+            "nostyra-auto.state",
             "save.web.srm",
             "nested/save.srm",
             "android-accounts/local/content.eeprom",
