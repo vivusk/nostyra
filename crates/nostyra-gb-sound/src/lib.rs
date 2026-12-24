@@ -1,10 +1,11 @@
 //! The Game Boy's sound chip: two square waves, a wave table and noise.
 //!
-//! This module stands alone. It knows registers by their number, time in clocks of
-//! 4.19 MHz and nothing about the machine around it, so that the Game Boy Advance, which has
-//! the same four channels, can use it too. The owner calls `write` and `read` with the
+//! This crate stands alone. It knows registers by their number, time in clocks of
+//! 4.19 MHz and nothing about the machine around it, so that the cores of the Game Boy and
+//! of the Game Boy Advance, which has the same four channels, can both use it. The owner calls `write` and `read` with the
 //! current time, `restart_divider` when the console's divider restarts, and `finish` once a
 //! frame. In between nothing runs: channels catch up when something about them changes.
+#![deny(unsafe_code)]
 
 mod envelope;
 mod noise;
@@ -81,6 +82,7 @@ impl Sound {
     }
 
     /// Muted sound costs next to nothing; registers behave as ever.
+    #[inline]
     pub fn set_muted(&mut self, muted: bool) {
         if self.synth.muted && !muted {
             self.synth.resume(self.clock);
@@ -90,11 +92,13 @@ impl Sound {
     }
 
     /// Interleaved stereo samples of all finished frames; the owner empties the buffer.
+    #[inline]
     pub fn samples(&mut self) -> &mut Vec<i16> {
         &mut self.synth.samples
     }
 
     /// Ends a frame: samples up to `clock` are ready.
+    #[inline]
     pub fn finish(&mut self, clock: u64) {
         self.run_to(clock);
         self.synth.finish(clock);
@@ -112,6 +116,7 @@ impl Sound {
     }
 
     /// The first clocking of the channels, for a machine that starts in mid-count.
+    #[inline]
     pub fn set_next_tick(&mut self, clock: u64) {
         self.next_tick = clock;
     }

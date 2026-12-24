@@ -4243,7 +4243,15 @@ version = "0.7.1"
 dependencies = [
  "flate2",
  "nostyra-core-kit",
+ "nostyra-gb-sound",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "nostyra-gb-sound"
+version = "0.7.1"
+dependencies = [
+ "nostyra-core-kit",
 ]
 
 [[package]]

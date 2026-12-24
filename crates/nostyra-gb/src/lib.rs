@@ -31,7 +31,6 @@ mod ppu_sprites;
 mod ppu_timing;
 mod save_state;
 mod serial;
-mod sound;
 mod start_up;
 #[cfg(test)]
 mod state_tests;
@@ -41,3 +40,5 @@ mod tilt_sensor;
 mod timer;
 #[cfg(test)]
 mod waiting_tests;
+
+use nostyra_gb_sound as sound;
