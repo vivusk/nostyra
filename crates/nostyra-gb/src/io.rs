@@ -2,6 +2,7 @@
 
 use crate::bus::{Bus, SERIAL_IRQ, TIMER_IRQ};
 use crate::copy_units::CopyMode;
+use crate::ppu_timing::Look;
 
 /// Registers only the Game Boy Color has.
 fn is_color_only(register: u8) -> bool {
@@ -17,6 +18,10 @@ impl Bus {
             0x00 => 0xC0 | self.button_lines | self.button_inputs(),
             0x01 | 0x02 => {
                 self.settle_serial(clock);
+                if register == 0x01 {
+                    let next = self.serial.next_shift(clock, &self.timer);
+                    self.steady_until = self.steady_until.min(next);
+                }
                 self.serial.read(register, clock, &self.timer, self.color)
             }
             0x04 => {
@@ -44,8 +49,8 @@ impl Bus {
             }
             0x46 => self.sprite_copy.source,
             0x41 | 0x44 => {
-                self.status_was_read(clock);
-                self.ppu.read(register, self.look(clock))
+                let time = self.look_at_picture(Look::Status, clock);
+                self.ppu.read(register, time)
             }
             0x40..=0x4B => self.ppu.read(register, clock),
             0x4D => 0x7E | u8::from(self.cycle == 2) << 7 | u8::from(self.speed_armed),
@@ -55,10 +60,9 @@ impl Bus {
             0x56 => 0x3E | self.infrared,
             0x68 | 0x6A => 0x40 | self.ppu.palette_address[usize::from(register - 0x68) / 2],
             0x69 | 0x6B => {
-                self.status_was_read(clock);
-                let look = self.look(clock);
+                let time = self.look_at_picture(Look::Palettes, clock);
                 self.ppu
-                    .read_palette(usize::from(register - 0x69) / 2, look)
+                    .read_palette(usize::from(register - 0x69) / 2, time)
             }
             0x6C => 0xFE | u8::from(self.ppu.left_wins),
             0x70 => 0xF8 | self.wram_bank,
@@ -154,15 +158,6 @@ impl Bus {
         self.ppu.settle(clock);
         self.ppu.announce_vblank(clock);
         self.reschedule();
-    }
-
-    /// Reads look at the chip a little after their machine cycle has begun.
-    pub fn look(&self, clock: u64) -> u64 {
-        if self.cycle == 4 {
-            clock + 1
-        } else {
-            clock
-        }
     }
 
     /// The STAT signal is followed closely only while its interrupt is enabled.

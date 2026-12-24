@@ -33,6 +33,8 @@ mod ppu_reuse_tests;
 mod ppu_signal;
 mod ppu_sprites;
 mod ppu_timing;
+#[cfg(test)]
+mod random_program_tests;
 mod save_state;
 mod serial;
 mod sound;

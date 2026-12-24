@@ -58,6 +58,15 @@ impl Serial {
         !(!u16::from(self.data) << bits) as u8
     }
 
+    /// When the next bit may come in.
+    pub fn next_shift(&self, clock: u64, timer: &Timer) -> u64 {
+        if self.done == NEVER {
+            return NEVER;
+        }
+        let shift = self.shift & 15;
+        timer.time_of(((timer.counter(clock) >> shift) + 1) << shift)
+    }
+
     pub fn write(&mut self, register: u8, value: u8, clock: u64, timer: &Timer, color: bool) {
         if register == 1 {
             self.data = value;

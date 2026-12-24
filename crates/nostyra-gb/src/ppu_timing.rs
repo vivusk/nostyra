@@ -26,6 +26,8 @@ pub const SHORTEST_DRAW: u64 = 172;
 pub const WINDOW_DELAY: u64 = 6;
 /// Copies start this long after the end of drawing.
 pub const COPY_DELAY: u64 = 1;
+/// The last pixels still need their colours for a moment after it.
+const PALETTE_DELAY: u64 = 3;
 /// LY already shows 0 during most of the last line.
 const EARLY_ZERO: u64 = 4;
 
@@ -36,6 +38,16 @@ pub const ON_HBLANK: u8 = 0x08;
 pub const ON_VBLANK: u8 = 0x10;
 pub const ON_SEARCH: u8 = 0x20;
 pub const ON_LINE: u8 = 0x40;
+
+/// What a program can read that depends on where the beam is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Look {
+    /// LY and STAT.
+    Status,
+    /// Video memory and sprites: locked while the chip needs them.
+    Memory,
+    Palettes,
+}
 
 pub struct Beam {
     pub line: u8,
@@ -251,22 +263,27 @@ impl Ppu {
         0x80 | self.stat | u8::from(equal) << 2 | self.mode(dot)
     }
 
-    /// When LY or STAT will next read differently.
-    pub fn next_status_change(&mut self, clock: u64) -> u64 {
+    /// When a kind of read may next give something else by itself.
+    pub fn next_change_of(&mut self, look: Look, clock: u64) -> u64 {
         if !self.is_on() {
             return NEVER;
         }
         let dot = self.advance(clock);
+        if self.beam.line >= VBLANK_LINE && look != Look::Status {
+            return self.beam.start + LINE;
+        }
         let end = if self.beam.line < VBLANK_LINE {
-            self.draw_end(self.beam.line) + self.read_lag()
+            self.draw_end(self.beam.line)
         } else {
             LINE
         };
-        let next = [SEARCH, 8, 12, DRAW, end, LINE]
-            .into_iter()
-            .find(|&at| at > dot)
-            .unwrap_or(LINE);
-        self.beam.start + next
+        let points = match look {
+            Look::Status => [SEARCH, 8, 12, DRAW, end + self.read_lag()],
+            Look::Memory => [LOCKED, DRAW, end, LINE, LINE],
+            Look::Palettes => [DRAW, end + PALETTE_DELAY, LINE, LINE, LINE],
+        };
+        let next = points.into_iter().find(|&at| at > dot).unwrap_or(LINE);
+        self.beam.start + next.min(LINE)
     }
 
     #[inline]
@@ -292,7 +309,9 @@ impl Ppu {
             return true;
         }
         let dot = self.advance(clock);
-        self.beam.line >= VBLANK_LINE || dot < DRAW || dot >= self.draw_end(self.beam.line) + 3
+        self.beam.line >= VBLANK_LINE
+            || dot < DRAW
+            || dot >= self.draw_end(self.beam.line) + PALETTE_DELAY
     }
 
     /// Writes still get through for a moment when reads no longer do.
