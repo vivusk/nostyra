@@ -37,6 +37,8 @@ members = [
     # Our own Game Boy / Game Boy Color core, and its sound chip.
     "crates/nostyra-gb",
     "crates/nostyra-gb-sound",
+    # Our own Game Boy Advance core.
+    "crates/nostyra-gba",
 ]
 
 [workspace.package]
@@ -207,6 +209,9 @@ codegen-units = 1
 codegen-units = 1
 
 [profile.release.package.nostyra-gb-sound]
+codegen-units = 1
+
+[profile.release.package.nostyra-gba]
 codegen-units = 1
 
 # Web edition wasm: optimise for size (download size matters more than speed).

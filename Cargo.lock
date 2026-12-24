@@ -4255,6 +4255,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "nostyra-gba"
+version = "0.7.1"
+dependencies = [
+ "flate2",
+ "nostyra-core-kit",
+ "nostyra-gb-sound",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "nostyra-launcher"
 version = "0.7.1"
 dependencies = [
