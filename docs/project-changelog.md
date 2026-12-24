@@ -6,6 +6,7 @@
 ## [Unreleased]
 - refactor(nostyra-core-kit): The libretro boundary, save states and benchmark of `nostyra-snes` are now a crate for all our own cores. Pictures, sound and save states of the SNES core are unchanged. New `compare_cores` example in `libretro-host` compares two cores with the same game.
 - feat(nostyra-snes): Our own SNES core in Rust, written from scratch to replace Snes9x (`crates/nostyra-snes`). Experimental: the apps do not offer it yet, Snes9x stays the SNES core. In 12 test games on an M4 Pro it runs 2.09x (Yoshi's Island) to 4.28x as fast as Snes9x with frame skip, and 1.50x to 4.68x with every frame drawn (1.26x to 2.86x if every line changes all the time). In-game saves (`.srm`) work in both cores, later versions keep reading its save states, and a multitap in port 2 gives five controllers.
+- feat(nostyra-sega): Our own core for Mega Drive, Master System, Game Gear and SG-1000 in Rust, written from scratch to replace Genesis Plus GX (`crates/nostyra-sega`). Experimental: the apps do not offer it yet, Genesis Plus GX stays the Sega core. On an M4 Pro, Langrisser II runs 4.1x as fast as in Genesis Plus GX with every frame drawn and 4.4x with frame skip. In-game saves (`.srm`) work in both cores. Tested with this one real game and self-written ROMs only.
 
 ## 2026-12-23 — v0.7.1
 - Release v0.7.1 (`docs/release-notes-v0.7.1.md`).

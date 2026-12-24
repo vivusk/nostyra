@@ -120,6 +120,7 @@ nostyra/
 │   ├── libretro-host/         # libretro FFI, core loading, callbacks           [M0]
 │   ├── nostyra-core-kit/      # shared by our own cores: libretro boundary, save states, benchmark; see §3.9
 │   ├── nostyra-snes/          # our own SNES core as a libretro cdylib (experimental, not in the registry); see §3.9
+│   ├── nostyra-sega/          # our own Sega 8/16-bit core as a libretro cdylib (experimental, not in the registry); see §3.10
 │   ├── video-renderer/        # wgpu frame upload, scaling, shaders             [M0/M3]
 │   ├── hw-render-gl/          # OpenGL backend of the hw-render API: hidden SDL3 GL context, FBO, readback [M10]
 │   ├── audio-output/          # SDL3 audio stream, resampler, DRC               [M0]
@@ -344,6 +345,23 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
   - The wrapper used the Rust API (`Cartridge`, `Console`), not libretro: its callbacks are function pointers, which JavaScript cannot simply provide. This target has no clock, so the page has to pass the time through `set_host_time` for cartridges with one (not exported yet).
   - Missing: a way into the page. EmulatorJS takes only cores linked into its own RetroArch build. Proposed, not decided: a small player of our own (canvas, audio worklet, input, saves) that later self-written cores can share. The alternative is a RetroArch web build of our own with this core, packed for EmulatorJS.
   - Untested: save states moved between web and native, real browsers, cartridges with a clock.
+
+### 3.10 Own Sega core (`crates/nostyra-sega`)
+- Mega Drive, Master System, Game Gear and SG-1000 in one libretro core, to replace Genesis Plus GX; not in the core registry yet. No Sega CD, no 32X. The file extension names the system (`system.rs`): `md`, `gen`, `smd` (put back in order first) and `bin` are Mega Drive, then `sms`, `gg` and `sg`.
+- Shared by all four: the Z80 (`z80.rs`) and the PSG (`psg.rs`). The three 8-bit systems are `console8.rs` with the video chip `video8.rs`; the Mega Drive is `megadrive.rs` with the 68000 (`m68k.rs`), its video chip (`vdp.rs`) and the YM2612.
+- Event driven: the processor runs to the next interrupt; video, Z80 and sound catch up when something touches them. Loops that only wait are skipped (`z80/idle.rs`, `m68k/idle.rs`).
+- Shortcuts for speed; each has to give the same result as the plain way:
+  - A line is not drawn again if nothing it was made from has changed since the last frame (`vdp/lines.rs`).
+  - Eight pixels are handled at once as one 64-bit number (`vdp/pixels.rs`), without SIMD instructions, so the web build gains as well.
+  - The drawn picture and the sound output are no part of the state. Save states after a number of frames are identical with and without drawing and sound (`tests/console_run_tests.rs`).
+- FM sound: the YM2612 runs in blocks between register writes. The YM2413 (`ym2413.rs`) is present only in Master System games sold in Japan, going by the region in the header.
+- In-game saves: battery RAM has the size Genesis Plus GX gives it. That core cuts off a tail of 0xFF bytes, so shorter files load as well.
+- Serial memory chips and cartridges with controller ports are recognised by product number (`megadrive/boards.rs`). The table was found by trying product numbers on Genesis Plus GX from the outside. For the later Acclaim boards only writing could be compared; reading back follows the chip's documentation.
+- Controllers: the libretro device numbers of Genesis Plus GX (`libretro_core.rs`): pads with three or six buttons, Team Player, 4-Way Play, Master Tap.
+- Save states: one tag per system; versions work as in §3.9. `state_tests.rs` keeps the fingerprints, and one real state per version and system is in `test-assets/states/nostyra_sega` (write new ones with `cargo test -p nostyra-sega write_states -- --ignored`).
+- Written from hardware documentation. Genesis Plus GX is compared only from the outside. Known differences: white is full white here, a little darker there; interlaced PAL pictures with 240 lines start with the other field.
+- Missing: the extra processor of Virtua Racing, light guns and mouse, PAL detection for 8-bit games, address errors of the 68000, the exact data of fills into palette or scroll memory (the chip takes them from its write queue), and cartridges with controller ports whose header has no product number (Micro Machines 96 and Military, Super Skidmarks).
+- Builds for `wasm32-unknown-unknown` unchanged (about 1.1 MB); not run in a browser yet.
 
 ## 4. Launcher ↔ Runner IPC (M1)
 Contract in `crates/ipc-protocol`; launcher side in `crates/runner-session` (Tauri-free).
