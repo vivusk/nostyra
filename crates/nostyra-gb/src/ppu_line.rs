@@ -82,15 +82,15 @@ pub enum Change {
 impl Ppu {
     /// Draws everything that a change at `clock` comes too late for.
     pub fn catch_up(&mut self, clock: u64, change: Change) {
-        if !self.is_on() || usize::from(self.next_line) >= HEIGHT && self.beam.line >= 144 {
-            // Nothing left to draw; the beam may have to move on to the next frame.
-            if self.is_on() {
-                self.advance(clock);
-            }
+        if !self.is_on() {
             return;
         }
+        // The beam comes first: it may have to move on to a new picture.
         let dot = self.advance(clock);
         let line = self.beam.line;
+        if usize::from(self.next_line) >= HEIGHT {
+            return;
+        }
         self.complete_lines(line);
         if usize::from(line) < HEIGHT && self.next_line == line && dot >= DRAW {
             let end = match change {

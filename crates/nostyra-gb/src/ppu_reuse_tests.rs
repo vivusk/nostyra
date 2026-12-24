@@ -56,6 +56,8 @@ impl Pair {
 
     /// One change of a random kind.
     fn change(&mut self, random: &mut Random, clock: u64) {
+        // Whether the program looked at the beam before must not matter either.
+        self.drawing.read_ly(clock);
         let (value, place) = (random.byte(), random.below(0x2000) as u16);
         match random.below(12) {
             0 => self.each(|ppu| ppu.write(0x40, value | 0x80, clock)),

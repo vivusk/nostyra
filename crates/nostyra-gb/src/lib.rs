@@ -21,6 +21,8 @@ mod libretro_core;
 mod mapper;
 #[cfg(test)]
 mod mapper_tests;
+#[cfg(test)]
+mod picture_tests;
 mod ppu;
 mod ppu_line;
 mod ppu_reuse;
