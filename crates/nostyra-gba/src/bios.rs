@@ -8,7 +8,7 @@
 
 use crate::bios_math::{arc_tangent, arc_tangent_2, divide, note_frequency, square_root};
 use crate::code::Op;
-use crate::console::{Console, POWER_ON};
+use crate::console::Console;
 use crate::cpu::{Time, IRQ, IRQ_OFF, SUPERVISOR, SYSTEM};
 use crate::memory::{EWRAM, IWRAM, OAM, PALETTE, ROM, VRAM};
 use crate::ops_flow::restore_and_jump;
@@ -38,10 +38,10 @@ const LEAVE: u64 = 23;
 
 impl Console {
     /// The state in which the BIOS starts a game.
-    pub(crate) fn start_up(&mut self) {
+    pub(crate) fn start_up(&mut self, clock: u64) {
         self.time = Time {
-            clock: POWER_ON,
-            ready: POWER_ON,
+            clock,
+            ready: clock,
         };
         self.cpu.mode = SYSTEM;
         for (mode, stack) in [(SUPERVISOR, 0x0300_7FE0), (IRQ, 0x0300_7FA0)] {

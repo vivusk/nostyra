@@ -140,6 +140,14 @@ impl Sound {
         }
     }
 
+    /// The same at a later time than zero, with the divider at zero then.
+    pub fn new_at(model: Model, clock: u64) -> Self {
+        let mut sound = Self::new(model);
+        (sound.clock, sound.next_tick) = (clock, clock + TICK);
+        sound.synth.resume(clock);
+        sound
+    }
+
     /// Muted sound costs next to nothing; registers behave as ever.
     #[inline]
     pub fn set_muted(&mut self, muted: bool) {

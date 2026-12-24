@@ -13,6 +13,8 @@ mod bios_math;
 pub mod cartridge;
 mod code;
 pub mod console;
+#[cfg(test)]
+mod console_tests;
 mod cpu;
 mod decode_arm;
 mod decode_thumb;

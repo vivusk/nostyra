@@ -66,7 +66,11 @@ impl Default for Wave {
 }
 
 impl Wave {
+    /// The samples stay, but the first bank is chosen again.
     pub fn power_off(&mut self) {
+        if self.second.chosen != self.second.is_next {
+            self.swap_banks();
+        }
         *self = Self {
             samples: self.samples,
             second: SecondBank {

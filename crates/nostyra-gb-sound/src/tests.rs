@@ -352,3 +352,34 @@ fn a_state_of_the_advance_goes_on_the_same() {
         assert!(ends[0] == ends[1], "from {clock}");
     }
 }
+
+#[test]
+fn wave_banks_keep_their_places_when_the_sound_is_switched_off() {
+    // Bank 1 chosen, or bank 0 with both in turn and bank 1 just playing.
+    for (choice, clocks) in [(0x40, 0), (0xA0, 40 * 32)] {
+        let mut sound = chip(Model::Advance);
+        sound.write(0x1A, 0, 0);
+        sound.write(WAVE_RAM, 0x11, 0); // bank 1
+        sound.write(0x1A, 0x40, 0);
+        sound.write(WAVE_RAM, 0x22, 0); // bank 0
+        sound.write(0x1A, 0, 0);
+        for (register, value) in [(0x1A, choice), (0x1C, 0x20), (0x1D, 0xF0), (0x1E, 0x87)] {
+            sound.write(register, value, 0);
+        }
+        sound.write(NR52, 0, clocks);
+        sound.write(NR52, 0x80, clocks);
+        assert_eq!(sound.read(WAVE_RAM, clocks), 0x11, "{choice:#x}");
+        sound.write(0x1A, 0x40, clocks);
+        assert_eq!(sound.read(WAVE_RAM, clocks), 0x22, "{choice:#x}");
+    }
+}
+
+#[test]
+fn a_change_at_a_wrong_time_costs_no_memory() {
+    let mut sound = Sound::new_at(Model::Advance, SECOND);
+    sound.set_mixer(1, [[16; 2]; 2], SECOND);
+    sound.set_direct(0, 100, 0);
+    sound.set_direct(1, 100, u64::MAX / 2);
+    sound.finish(SECOND + 70_224);
+    assert_eq!(sound.samples().len() / 2, 70_224 / 64);
+}

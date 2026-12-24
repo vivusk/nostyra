@@ -77,9 +77,9 @@ fn game_boy_register(address: u32) -> Option<u8> {
 }
 
 impl Sound {
-    pub fn new() -> Self {
+    pub fn new(clock: u64) -> Self {
         Self {
-            chip: GameBoySound::new(Model::Advance),
+            chip: GameBoySound::new_at(Model::Advance, clock >> SLOWER),
             buffers: Default::default(),
             mixer: 0,
             bias: 0x200,
@@ -88,9 +88,12 @@ impl Sound {
         }
     }
 
-    pub fn reset(&mut self) {
+    /// Starts again at `clock`; finished samples stay.
+    pub fn reset(&mut self, clock: u64) {
+        let samples = std::mem::take(self.samples());
         let muted = self.muted;
-        *self = Self::new();
+        *self = Self::new(clock);
+        *self.samples() = samples;
         self.set_muted(muted);
     }
 
@@ -125,12 +128,12 @@ impl Sound {
 
     /// Up to when a register stays as it is, if no program writes to it.
     pub fn steady_until(&mut self, register: u32, clock: u64) -> u64 {
-        match register {
-            // Channels fall silent when their lengths or the sweep are counted.
-            0x84 => self.chip.next_tick(clock >> SLOWER) << SLOWER,
-            // The banks of the wave may change places with every period.
-            0x90..=0x9E => 0,
-            _ => u64::MAX,
+        // Channels fall silent when their lengths or the sweep are counted. The samples of the
+        // wave never change by themselves: the open bank is the same while both play in turn.
+        if register == 0x84 {
+            self.chip.next_tick(clock >> SLOWER) << SLOWER
+        } else {
+            u64::MAX
         }
     }
 

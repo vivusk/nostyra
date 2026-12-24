@@ -34,8 +34,9 @@ pub fn run(m: &mut Console, address: u32, time: Time) -> Time {
         0x16..=0x18 => unpack_differences(m, first, number, time),
         // The hardware's reset button.
         0x26 => {
-            m.reset();
-            m.time.clock = m.time.clock.max(time.clock);
+            m.run_timers(time.clock);
+            m.sound.finish(time.clock);
+            m.reset_at(time.clock);
             m.time
         }
         _ => finish(m, time),

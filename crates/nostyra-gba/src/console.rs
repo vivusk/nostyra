@@ -114,19 +114,24 @@ impl Console {
             timers_due: 0,
             dma: Dma::default(),
             ppu: Ppu::new(),
-            sound: Sound::new(),
+            sound: Sound::new(POWER_ON),
             serial: Serial::default(),
             backup: Backup::new(cartridge.backup),
             gpio: Gpio::new(cartridge.has_clock),
             waiting: Waiting::new(),
             frame_done: false,
         };
-        console.start_up();
+        console.start_up(POWER_ON);
         console
     }
 
     /// The reset button: the cartridge's memory and clock stay.
     pub fn reset(&mut self) {
+        self.reset_at(POWER_ON);
+    }
+
+    /// The same, but the clock goes on from a time of its own.
+    pub(crate) fn reset_at(&mut self, clock: u64) {
         self.memory[..ROM].fill(0);
         self.code.clear();
         self.cpu = Cpu::default();
@@ -137,12 +142,12 @@ impl Console {
         self.timers_due = 0;
         self.dma = Dma::default();
         self.ppu.reset();
-        self.sound.reset();
+        self.sound.reset(clock);
         self.serial = Serial::default();
         self.backup.reset();
         self.gpio.reset();
         self.waiting.forget();
-        self.start_up();
+        self.start_up(clock);
     }
 
     /// Runs one frame; it ends when the last line is out. Bits of `keys`: A, B, Select,
