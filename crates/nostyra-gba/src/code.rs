@@ -155,7 +155,8 @@ impl Code {
     /// The address of a place in the page being run.
     #[inline(always)]
     pub fn address(&self, at: u32) -> u32 {
-        self.page + (at.wrapping_sub(self.first) << self.shift)
+        self.page
+            .wrapping_add(at.wrapping_sub(self.first) << self.shift)
     }
 
     /// The place of an address, if it is in the page being run.
