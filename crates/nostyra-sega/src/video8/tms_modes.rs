@@ -1,8 +1,10 @@
 //! The modes of the TMS9918: two colours per eight pixels.
 
+use std::cell::Cell;
+
 use super::sprites::LEFT;
 use super::tiles::{all, spread};
-use super::{Video8, BACKDROP, FIXED_COLORS, WIDTH};
+use super::{Blocks, Video8, BACKDROP, FIXED_COLORS, WIDTH};
 use crate::system::System;
 
 /// Eight pixels in the two colours of a colour byte.
@@ -15,11 +17,18 @@ fn two_colors(bits: u8, colors: u8) -> [u8; 8] {
 }
 
 impl Video8 {
-    pub(super) fn draw_tms(&self, line: usize, out: &mut [u8; WIDTH]) {
+    /// Returns where names, patterns and colours came from.
+    pub(super) fn draw_tms(&self, line: usize, out: &mut [u8; WIDTH]) -> Blocks {
         let registers = &self.registers;
         let names = usize::from(registers[2] & 0xF) << 10;
         let (row, y) = (line >> 3, line & 7);
-        let name = |column: usize| usize::from(self.vram[(names + row * 32 + column) & 0x3FFF]);
+        // Everything the line reads goes through here.
+        let blocks = Cell::new(0);
+        let read = |address: usize| {
+            let address = address & 0x3FFF;
+            blocks.set(blocks.get() | 1 << (address >> 8));
+            self.vram[address]
+        };
         let patterns = usize::from(registers[4] & 7) << 11;
         let text = registers[1] & 0x10 != 0;
         let multicolor = registers[1] & 8 != 0;
@@ -27,17 +36,17 @@ impl Video8 {
         if text {
             out.fill(BACKDROP);
             for column in 0..40 {
-                let tile = self.vram[(names + row * 40 + column) & 0x3FFF];
-                let bits = self.vram[(patterns + usize::from(tile) * 8 + y) & 0x3FFF];
+                let tile = read(names + row * 40 + column);
+                let bits = read(patterns + usize::from(tile) * 8 + y);
                 let pixels = two_colors(bits, registers[7]);
                 out[8 + column * 6..][..6].copy_from_slice(&pixels[..6]);
             }
         } else {
             for (column, pixels) in out.as_chunks_mut::<8>().0.iter_mut().enumerate() {
-                let name = name(column);
+                let name = usize::from(read(names + row * 32 + column));
                 let (bits, colors) = if multicolor {
                     let at = patterns + name * 8 + (row & 3) * 2 + (y >> 2);
-                    (0xF0, self.vram[at & 0x3FFF])
+                    (0xF0, read(at))
                 } else if bitmap {
                     let at = (line >> 6) << 11 | name << 3 | y;
                     // Sega's chips ignore the bits that mask the address.
@@ -51,21 +60,19 @@ impl Video8 {
                     let pattern_base = usize::from(registers[4] & 4) << 11;
                     let color_base = usize::from(registers[3] & 0x80) << 6;
                     (
-                        self.vram[pattern_base | at & pattern_mask],
-                        self.vram[color_base | at & color_mask],
+                        read(pattern_base | at & pattern_mask),
+                        read(color_base | at & color_mask),
                     )
                 } else {
                     let table = usize::from(registers[3]) << 6;
-                    (
-                        self.vram[(patterns + name * 8 + y) & 0x3FFF],
-                        self.vram[(table + (name >> 3)) & 0x3FFF],
-                    )
+                    (read(patterns + name * 8 + y), read(table + (name >> 3)))
                 };
                 pixels.copy_from_slice(&two_colors(bits, colors));
             }
         }
         if !text {
-            if let Some(sprites) = self.sprite_line(line) {
+            if let Some((sprites, patterns)) = self.sprite_line(line) {
+                blocks.set(blocks.get() | patterns);
                 for (pixel, &sprite) in out.iter_mut().zip(&sprites[LEFT..]) {
                     if sprite & 0xF != 0 {
                         *pixel = sprite & 0xF | FIXED_COLORS;
@@ -73,5 +80,6 @@ impl Video8 {
                 }
             }
         }
+        blocks.get()
     }
 }

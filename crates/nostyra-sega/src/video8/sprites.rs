@@ -2,7 +2,7 @@
 //! the video memory changes.
 
 use super::tiles::{all, opaque, planes, spread};
-use super::{Video8, COLLISION, MAX_HEIGHT, TOO_MANY_SPRITES, WIDTH};
+use super::{Blocks, Video8, COLLISION, MAX_HEIGHT, TOO_MANY_SPRITES, WIDTH};
 
 /// Room for sprites that stick out on the left.
 pub(super) const LEFT: usize = 32;
@@ -38,7 +38,7 @@ impl Default for SpriteRows {
 }
 
 impl Video8 {
-    fn sprite_table(&self) -> usize {
+    pub(super) fn sprite_table(&self) -> usize {
         if self.mode4() {
             usize::from(self.registers[5] & 0x7E) << 7
         } else {
@@ -115,14 +115,67 @@ impl Video8 {
         }
     }
 
-    /// The rows must be up to date: see [`Self::refresh_rows`].
-    pub(super) fn sprite_line(&self, line: usize) -> Option<SpriteLine> {
-        if self.rows.rows[line].count == 0 {
+    /// The table entries of the sprites on a line; the rows must be up to date, see
+    /// [`Self::refresh_rows`].
+    pub(super) fn sprites_on(&self, line: usize) -> [[u8; 4]; 8] {
+        let row = &self.rows.rows[line];
+        let table = self.sprite_table();
+        let mut entries = [[0; 4]; 8];
+        let sprites = &row.sprites[..usize::from(row.count).min(8)];
+        for (entry, &sprite) in entries.iter_mut().zip(sprites) {
+            let sprite = usize::from(sprite);
+            *entry = if self.mode4() {
+                let at = table + 128 + sprite * 2;
+                // The mark tells a sprite in the corner from none.
+                [
+                    self.vram[table + sprite],
+                    self.vram[at],
+                    self.vram[at + 1],
+                    1,
+                ]
+            } else {
+                std::array::from_fn(|i| self.vram[(table + sprite * 4 + i) & 0x3FFF])
+            };
+        }
+        entries
+    }
+
+    /// The sprites of a line and where their patterns are. The rows must be up to date.
+    pub(super) fn sprite_line(&self, line: usize) -> Option<(SpriteLine, Blocks)> {
+        let row = &self.rows.rows[line];
+        if row.count == 0 {
             return None;
         }
         let mut pixels = [0; LEFT + WIDTH + LEFT];
         self.place_sprites(line, &mut pixels);
-        Some(pixels)
+        let mut blocks = 0;
+        for &sprite in &row.sprites[..usize::from(row.count).min(8)] {
+            let sprite = usize::from(sprite);
+            let at = if self.mode4() {
+                self.mode4_pattern(sprite)
+            } else {
+                self.tms_pattern(sprite)
+            };
+            blocks |= 1 << (at >> 8 & 0x3F);
+        }
+        Some((pixels, blocks))
+    }
+
+    /// Where the pattern of a sprite starts. All of it is in the same 256 bytes.
+    fn mode4_pattern(&self, sprite: usize) -> usize {
+        let mut tile = usize::from(self.vram[self.sprite_table() + 129 + sprite * 2]);
+        tile |= usize::from(self.registers[6] & 4) << 6;
+        if self.sprite_height() == 16 {
+            tile &= !1;
+        }
+        tile * 32
+    }
+
+    fn tms_pattern(&self, sprite: usize) -> usize {
+        let name = self.vram[(self.sprite_table() + sprite * 4 + 2) & 0x3FFF];
+        let large = self.sprite_height() == 16;
+        let name = usize::from(if large { name & 0xFC } else { name });
+        (usize::from(self.registers[6] & 7) << 11) + name * 8
     }
 
     /// Puts the sprites of a line on `out`, the first one on top. True if two overlap.
@@ -148,12 +201,7 @@ impl Video8 {
     fn place_mode4(&self, line: usize, table: usize, sprite: usize, out: &mut SpriteLine) -> bool {
         let row = self.sprite_row(line, self.vram[table + sprite]);
         let x = usize::from(self.vram[table + 128 + sprite * 2]);
-        let mut tile = usize::from(self.vram[table + 129 + sprite * 2]);
-        tile |= usize::from(self.registers[6] & 4) << 6;
-        if self.sprite_height() == 16 {
-            tile &= !1;
-        }
-        let at = (tile * 32 + row * 4) & 0x3FFF;
+        let at = (self.mode4_pattern(sprite) + row * 4) & 0x3FFF;
         let pixels = planes(std::array::from_fn(|i| self.vram[at + i]));
         let left = if self.registers[0] & 8 != 0 {
             LEFT - 8
@@ -165,17 +213,16 @@ impl Video8 {
 
     fn place_tms(&self, line: usize, table: usize, sprite: usize, out: &mut SpriteLine) -> bool {
         let entry = (table + sprite * 4) & 0x3FFF;
-        let [y, x, name, color] = std::array::from_fn(|i| self.vram[entry + i]);
+        let [y, x, _, color] = std::array::from_fn(|i| self.vram[entry + i]);
         let row = self.sprite_row(line, y);
         let left = if color & 0x80 != 0 { LEFT - 32 } else { LEFT } + usize::from(x);
-        let patterns = usize::from(self.registers[6] & 7) << 11;
+        let pattern = self.tms_pattern(sprite);
         let large = self.sprite_height() == 16;
-        let name = usize::from(if large { name & 0xFC } else { name });
         // Bit 4 marks sprites of colour 0: invisible, but they collide.
         let color = color & 0xF | 0x10;
         let mut overlap = false;
         for half in 0..if large { 2 } else { 1 } {
-            let bits = self.vram[(patterns + name * 8 + row + half * 16) & 0x3FFF];
+            let bits = self.vram[(pattern + row + half * 16) & 0x3FFF];
             let pixels = spread(bits) * 0xF;
             let x = left + ((half * 8) << self.zoom());
             overlap |= place_colored(out, x, pixels, color, self.zoom() != 0);

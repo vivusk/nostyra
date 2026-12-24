@@ -64,10 +64,10 @@ impl Video8 {
         if self.command == 3 && self.system != System::Sg1000 {
             self.write_color(value);
         } else {
-            let cell = &mut self.vram[usize::from(self.address) % VRAM];
-            if *cell != value {
-                *cell = value;
-                self.vram_changed();
+            let address = usize::from(self.address) % VRAM;
+            if self.vram[address] != value {
+                self.vram[address] = value;
+                self.vram_changed(address);
             }
         }
         self.address = (self.address + 1) & 0x3FFF;
@@ -82,6 +82,9 @@ impl Video8 {
                 return;
             }
             let at = at & 0x3E;
+            if self.colors[at..at + 2] == [self.color_latch, value] {
+                return;
+            }
             self.colors[at] = self.color_latch;
             self.colors[at + 1] = value;
             self.palette[at / 2] = self.color(at / 2);

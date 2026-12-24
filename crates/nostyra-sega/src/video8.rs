@@ -46,12 +46,21 @@ const SEGA_COLORS: [u8; 16] = [
     0x00, 0x00, 0x08, 0x0C, 0x10, 0x30, 0x01, 0x3C, 0x02, 0x03, 0x05, 0x0F, 0x04, 0x33, 0x15, 0x3F,
 ];
 
-/// Everything a line is made of except the palette. Counters stand for memory contents.
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct LineSettings {
-    registers: [u8; 11],
-    scroll_y: u8,
-    vram: u32,
+/// Video memory is watched for changes in blocks of 256 bytes, a bit each.
+type Blocks = u64;
+
+/// What a line was made of when it was drawn, to know whether it has to be drawn again.
+#[derive(Clone, Copy, Default)]
+struct DrawnLine {
+    /// Registers and vertical scrolling; `None` if the line has never been drawn.
+    settings: Option<[u8; 11]>,
+    /// The counters of changes at that time.
+    vram: u64,
+    palette: u64,
+    /// Names and patterns of background and sprites.
+    blocks: Blocks,
+    /// The sprites' entries in their table.
+    sprites: [[u8; 4]; 8],
 }
 
 /// Two bits per channel.
@@ -88,9 +97,11 @@ pub struct Video8 {
     rows: SpriteRows,
     palette: Box<[u32; COLORS]>,
     /// Go up with every real change.
-    vram_changes: u32,
-    palette_changes: u32,
-    drawn: Box<[Option<(LineSettings, u32)>; MAX_HEIGHT]>,
+    vram_changes: u64,
+    palette_changes: u64,
+    /// `vram_changes` at the last change of each block.
+    block_changes: [u64; VRAM >> 8],
+    drawn: Box<[DrawnLine; MAX_HEIGHT]>,
     numbers: Box<[[u8; WIDTH]; MAX_HEIGHT]>,
     pixels: Vec<u32>,
 }
@@ -122,7 +133,8 @@ impl Video8 {
             palette: Box::new([0; COLORS]),
             vram_changes: 0,
             palette_changes: 0,
-            drawn: Box::new([None; MAX_HEIGHT]),
+            block_changes: [0; VRAM >> 8],
+            drawn: Box::new([DrawnLine::default(); MAX_HEIGHT]),
             numbers: Box::new([[0; WIDTH]; MAX_HEIGHT]),
             pixels: vec![0; WIDTH * MAX_HEIGHT],
         };
@@ -246,36 +258,57 @@ impl Video8 {
 
     /// Draws a line unless the last picture has it already.
     fn show_line(&mut self, line: usize) {
-        let settings = LineSettings {
-            registers: std::array::from_fn(|i| match i {
-                // The backdrop is a matter of the palette, but not in the text mode.
-                7 if self.mode4() || self.registers[1] & 0x10 == 0 => 0,
-                8 => self.scroll_x,
-                _ => self.registers[i],
-            }),
-            scroll_y: self.scroll_y,
-            vram: self.vram_changes,
-        };
-        let known = self.drawn[line].replace((settings, self.palette_changes));
-        let same = known.is_some_and(|(old, _)| old == settings);
-        if same && known.is_some_and(|(_, palette)| palette == self.palette_changes) {
-            return;
-        }
+        let settings = std::array::from_fn(|i| match i {
+            // The backdrop is a matter of the palette, but not in the text mode.
+            7 if self.mode4() || self.registers[1] & 0x10 == 0 => 0,
+            8 => self.scroll_x,
+            10 => self.scroll_y,
+            _ => self.registers[i],
+        });
+        // Written to since the line started.
+        self.refresh_rows();
+        let same = self.drawn[line].settings == Some(settings) && self.has_same_memory(line);
         if !same {
-            // Written to since the line started.
-            self.refresh_rows();
             let mut numbers = [0; WIDTH];
-            if !self.enabled() {
+            let blocks = if !self.enabled() {
                 numbers.fill(BACKDROP);
+                0
             } else if self.mode4() {
-                self.draw_mode4(line, &mut numbers);
+                self.draw_mode4(line, &mut numbers)
             } else {
-                self.draw_tms(line, &mut numbers);
-            }
+                self.draw_tms(line, &mut numbers)
+            };
             self.numbers[line] = numbers;
+            let sprites = self.sprites_on(line);
+            let drawn = &mut self.drawn[line];
+            drawn.settings = Some(settings);
+            drawn.blocks = blocks;
+            drawn.sprites = sprites;
+        }
+        let palette = std::mem::replace(&mut self.drawn[line].palette, self.palette_changes);
+        self.drawn[line].vram = self.vram_changes;
+        if same && palette == self.palette_changes {
+            return;
         }
         let row = &mut self.pixels[line * WIDTH..][..WIDTH];
         paint(&self.numbers[line], &self.palette, row);
+    }
+
+    /// Whether the memory that a line was made of is still the same.
+    fn has_same_memory(&mut self, line: usize) -> bool {
+        let old = &self.drawn[line];
+        if old.vram == self.vram_changes {
+            return true;
+        }
+        let changed = |block: usize| self.block_changes[block % (VRAM >> 8)] > old.vram;
+        let mut blocks = old.blocks;
+        while blocks != 0 {
+            if changed(blocks.trailing_zeros() as usize) {
+                return false;
+            }
+            blocks &= blocks - 1;
+        }
+        !changed(self.sprite_table() >> 8) || self.sprites_on(line) == old.sprites
     }
 
     /// Colour 0 of the older modes and the border: the colour register 7 chooses.
@@ -293,7 +326,7 @@ impl Video8 {
             self.palette[first + color]
         };
         self.palette[usize::from(BACKDROP)] = rgb;
-        self.palette_changes = self.palette_changes.wrapping_add(1);
+        self.palette_changes += 1;
     }
 
     fn refresh_palette(&mut self) {
@@ -341,14 +374,17 @@ impl Video8 {
             self.command &= 3;
             self.address &= 0x3FFF;
             self.line %= self.lines_per_frame();
-            self.vram_changed();
+            self.vram_changes += 1;
+            self.block_changes.fill(self.vram_changes);
+            self.rows.stale = true;
             self.refresh_palette();
         }
     }
 
     #[inline]
-    fn vram_changed(&mut self) {
-        self.vram_changes = self.vram_changes.wrapping_add(1);
-        self.rows.stale = true;
+    fn vram_changed(&mut self, address: usize) {
+        self.vram_changes += 1;
+        self.block_changes[address >> 8 & 0x3F] = self.vram_changes;
+        self.rows.stale |= address >> 8 == self.sprite_table() >> 8;
     }
 }
