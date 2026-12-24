@@ -182,10 +182,7 @@ impl Vdp {
         let fine = usize::from(plane.scroll_x & 15);
         let count = self.width() / 16;
         // Tile at the left edge of the column that may be cut off.
-        let first = (0_u32
-            .wrapping_sub(u32::from(plane.scroll_x >> 4))
-            .wrapping_sub(1))
-            * 2;
+        let first = (!u32::from(plane.scroll_x >> 4)).wrapping_mul(2);
         for column in 0..=count {
             if column == 0 && fine == 0 {
                 continue;

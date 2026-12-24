@@ -7,6 +7,8 @@ mod eeprom;
 mod memory;
 mod pads;
 mod sound;
+#[cfg(test)]
+mod tests;
 
 use nostyra_core_kit::{StateCodec, StateItem, MAX_PORTS};
 

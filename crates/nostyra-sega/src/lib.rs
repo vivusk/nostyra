@@ -11,6 +11,8 @@ mod megadrive;
 mod pads;
 mod paint;
 mod psg;
+#[cfg(test)]
+mod state_tests;
 mod step_buffer;
 mod system;
 mod vdp;

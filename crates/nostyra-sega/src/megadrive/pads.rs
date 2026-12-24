@@ -103,7 +103,8 @@ impl Port {
     }
 
     pub fn rebase(&mut self, clocks: i32) {
-        self.changed_at = self.changed_at.saturating_sub(clocks);
+        // Longer ago makes no difference.
+        self.changed_at = self.changed_at.saturating_sub(clocks).max(-2 * PAUSE);
     }
 
     /// The level of the lines as the program set them; the others are high.
@@ -159,7 +160,7 @@ impl Port {
 
     /// How often TH fell; a pause makes the controller forget all but the current level.
     fn step_at(&self, output: u8, now: i32) -> u8 {
-        if now - self.changed_at > PAUSE {
+        if now.saturating_sub(self.changed_at) > PAUSE {
             u8::from(output & TH == 0)
         } else {
             self.step
