@@ -88,11 +88,16 @@ impl Video8 {
         }
     }
 
-    /// Sets the status flags for the sprites on a line.
-    pub(super) fn check_sprites(&mut self, line: usize) {
+    #[inline]
+    pub(super) fn refresh_rows(&mut self) {
         if self.rows.stale {
             self.find_rows();
         }
+    }
+
+    /// Sets the status flags for the sprites on a line.
+    pub(super) fn check_sprites(&mut self, line: usize) {
+        self.refresh_rows();
         let row = self.rows.rows[line];
         if let Some(sprite) = row.left_over {
             if !self.mode4() && self.status & TOO_MANY_SPRITES == 0 {
@@ -110,6 +115,7 @@ impl Video8 {
         }
     }
 
+    /// The rows must be up to date: see [`Self::refresh_rows`].
     pub(super) fn sprite_line(&self, line: usize) -> Option<SpriteLine> {
         if self.rows.rows[line].count == 0 {
             return None;

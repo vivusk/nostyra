@@ -8,7 +8,7 @@ impl Video8 {
     pub(super) fn draw_mode4(&self, line: usize, out: &mut [u8; WIDTH]) {
         let mut background = [0; WIDTH + 8];
         let top_fixed = self.registers[0] & 0x40 != 0 && line < 16;
-        let scroll_x = if top_fixed { 0 } else { self.registers[8] };
+        let scroll_x = if top_fixed { 0 } else { self.scroll_x };
         let fine = usize::from(scroll_x & 7);
         let first = 32 - usize::from(scroll_x >> 3);
         let tall = self.height() != 192;

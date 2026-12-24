@@ -19,6 +19,12 @@ pub const CLOCK_NTSC: f64 = 3_579_545.0;
 pub const CLOCK_PAL: f64 = 3_546_893.0;
 pub const SAMPLE_RATE: f64 = 48_000.0;
 
+/// Where in its first line the processor starts, for the same reason as
+/// [`FIRST_LINE`](crate::vdp::FIRST_LINE).
+const FIRST_CLOCK: i32 = 77;
+/// From the start of a line to the interrupts that come with it.
+const IRQ_DELAY: i32 = 12;
+
 pub struct Console8 {
     pub system: System,
     pub pal: bool,
@@ -35,14 +41,14 @@ impl Console8 {
         if file.is_empty() {
             return None;
         }
-        let pal = false;
         let noise = if system == System::Sg1000 {
             NoiseKind::Discrete
         } else {
             NoiseKind::Sega
         };
-        let clock = if pal { CLOCK_PAL } else { CLOCK_NTSC };
         let memory = Memory8::new(system, file);
+        let pal = memory.made_for_pal();
+        let clock = if pal { CLOCK_PAL } else { CLOCK_NTSC };
         let video = Video8::new(system, pal);
         // A frame may last two when the program changes the height of the picture.
         let longest = LINE * 2 * i32::from(video.lines_per_frame() + 1);
@@ -61,13 +67,16 @@ impl Console8 {
             running: false,
         };
         console.reset();
+        console.cpu.clock = FIRST_CLOCK;
         Some(console)
     }
 
     pub fn reset(&mut self) {
         self.cpu.reset();
-        // Where the console's start-up program leaves the stack.
-        self.cpu.sp = 0xDFF0;
+        if self.system != System::Sg1000 {
+            // Where the console's start-up program leaves the stack.
+            self.cpu.sp = 0xDFF0;
+        }
         self.bus.reset();
     }
 
@@ -87,15 +96,25 @@ impl Console8 {
         self.running = true;
         self.bus.listening = audio;
         self.bus.set_pads(pads, master_tap);
-        if self.bus.take_pause() {
-            self.cpu.nmi(&mut self.bus);
-        }
         let mut end = 0;
+        let mut raised = self.bus.video.irq();
         for _ in 0..2 * self.bus.video.lines_per_frame() {
             self.bus.video.start_line(video);
             self.bus.line_start = end;
+            // The Pause button may be pressed at any time; here Genesis Plus GX notices it.
+            let last = self.bus.video.line + 1 == self.bus.video.lines_per_frame();
+            let pause = last && self.bus.take_pause();
+            if pause || self.bus.video.irq() && !raised {
+                self.bus.irq_on_its_way = !raised;
+                self.cpu.run(&mut self.bus, end + IRQ_DELAY);
+                self.bus.irq_on_its_way = false;
+                if pause {
+                    self.cpu.nmi(&mut self.bus);
+                }
+            }
             end += LINE;
             self.cpu.run(&mut self.bus, end);
+            raised = self.bus.video.irq();
             self.bus.video.end_line();
             if usize::from(self.bus.video.line) == self.bus.video.height() {
                 break;

@@ -97,11 +97,9 @@ state_fields!(Z80: r, shadow, index, sp, pc, wz, i, refresh, refresh_high,
 
 impl Z80 {
     pub fn new() -> Self {
-        let mut cpu = Self {
-            r: [0xFF; 8],
-            sp: 0xFFFF,
-            ..Self::default()
-        };
+        // What the registers hold when the power comes on is not defined.
+        let mut cpu = Self::default();
+        cpu.r[F] = 0x40;
         cpu.reset();
         cpu
     }

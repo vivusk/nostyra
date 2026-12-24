@@ -1,0 +1,79 @@
+//! When what a program writes is seen.
+
+use super::*;
+
+/// Tile 1 is a full square, and the topmost row of the background consists of it.
+fn picture() -> Video8 {
+    let mut video = Video8::new(System::Sms, false);
+    for (register, value) in [(0, 4), (1, 0x40), (2, 0xFF), (5, 0xFF), (8, 0), (9, 0)] {
+        command(&mut video, value, 0x80 | register, 0);
+    }
+    write(&mut video, 0x4000 | 0x20, &[0xFF, 0, 0, 0].repeat(8), 0);
+    write(&mut video, 0x4000 | 0x3800, &[1, 0].repeat(32), 0);
+    // No sprites.
+    write(&mut video, 0x4000 | 0x3F00, &[0xD0], 0);
+    write(&mut video, 0xC000, &[0, 0x3F], 0);
+    video.line = 0;
+    video
+}
+
+fn command(video: &mut Video8, low: u8, high: u8, since: i32) {
+    video.write_control(low, since);
+    video.write_control(high, since);
+}
+
+fn write(video: &mut Video8, address: u16, bytes: &[u8], since: i32) {
+    let [low, high] = address.to_le_bytes();
+    command(video, low, high, since);
+    for &byte in bytes {
+        video.write_data(byte, since);
+    }
+}
+
+/// Goes through a whole frame; `act` may write while each line is under way.
+fn frame(video: &mut Video8, act: impl Fn(&mut Video8, u16)) {
+    for line in 0..video.lines_per_frame() {
+        video.start_line(true);
+        act(video, line);
+        video.end_line();
+    }
+}
+
+fn is_white(video: &Video8, line: usize) -> bool {
+    video.pixels()[line * WIDTH + 20] == 0xFF_FFFF
+}
+
+#[test]
+fn vertical_scrolling_is_taken_over_when_a_picture_starts() {
+    let mut video = picture();
+    let scroll_at = |at| {
+        move |video: &mut Video8, line| {
+            if line == at {
+                command(video, 8, 0x89, 0);
+            }
+        }
+    };
+    frame(&mut video, scroll_at(2));
+    assert!(is_white(&video, 7) && !is_white(&video, 8));
+    command(&mut video, 0, 0x89, 0);
+    // Below the picture is early enough for the next one.
+    frame(&mut video, scroll_at(230));
+    assert!(is_white(&video, 0));
+    frame(&mut video, |_, _| {});
+    assert!(!is_white(&video, 0));
+}
+
+#[test]
+fn a_line_shows_what_was_written_before_it_began() {
+    for (since, still_white) in [(10, false), (100, true)] {
+        let mut video = picture();
+        frame(&mut video, |video, line| {
+            if line == 3 {
+                write(video, 0xC001, &[0], since);
+            }
+        });
+        assert!(is_white(&video, 2));
+        assert_eq!(is_white(&video, 3), still_white);
+        assert!(!is_white(&video, 4));
+    }
+}

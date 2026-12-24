@@ -3,6 +3,11 @@
 use super::{Video8, FRAME_DONE, VRAM};
 use crate::system::System;
 
+/// Cycles after the start of a line from which on a write no longer changes it.
+const TOO_LATE: i32 = 22;
+/// The same for the registers that are looked at last: mode, name table and backdrop.
+const TOO_LATE_FOR_LAST: i32 = 69;
+
 impl Video8 {
     /// Number of the line as the program reads it. It has only eight bits, so it jumps back
     /// once per frame.
@@ -51,7 +56,9 @@ impl Video8 {
         value
     }
 
-    pub fn write_data(&mut self, value: u8) {
+    /// `since` counts from the start of the line.
+    pub fn write_data(&mut self, value: u8, since: i32) {
+        self.draw_before(since, TOO_LATE);
         self.half_command = false;
         self.read_buffer = value;
         if self.command == 3 && self.system != System::Sg1000 {
@@ -89,7 +96,7 @@ impl Video8 {
         self.update_backdrop();
     }
 
-    pub fn write_control(&mut self, value: u8) {
+    pub fn write_control(&mut self, value: u8, since: i32) {
         if !self.half_command {
             self.half_command = true;
             self.address = self.address & 0x3F00 | u16::from(value);
@@ -101,20 +108,26 @@ impl Video8 {
         self.address = u16::from(value & 0x3F) << 8 | u16::from(low);
         match self.command {
             0 => self.fetch(),
-            2 => self.write_register(value & 0xF, low),
+            2 => self.write_register(value & 0xF, low, since),
             _ => {}
         }
         if self.system == System::Sg1000 && self.command == 3 {
-            self.write_register(value & 7, low);
+            self.write_register(value & 7, low, since);
         }
     }
 
-    fn write_register(&mut self, number: u8, value: u8) {
+    fn write_register(&mut self, number: u8, value: u8, since: i32) {
         let number = if self.system == System::Sg1000 {
             number & 7
         } else {
             number
         };
+        let too_late = if matches!(number, 1 | 2 | 7) {
+            TOO_LATE_FOR_LAST
+        } else {
+            TOO_LATE
+        };
+        self.draw_before(since, too_late);
         let register = &mut self.registers[usize::from(number)];
         if std::mem::replace(register, value) != value {
             match number {

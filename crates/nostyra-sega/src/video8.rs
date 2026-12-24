@@ -1,12 +1,14 @@
 //! The video chips of the 8-bit consoles: Texas Instruments' TMS9918 in the SG-1000 and its
 //! successors by Sega, which add "mode 4" and keep the older modes.
 //!
-//! A line is drawn in one go when it starts. What the program can notice of the sprites is
+//! A line is drawn in one go, when it ends or before a write that comes too late for it. What the program can notice of the sprites is
 //! worked out for every line, whether it is drawn or not.
 
 mod mode4;
 mod ports;
 mod sprites;
+#[cfg(test)]
+mod tests;
 mod tiles;
 mod tms_modes;
 
@@ -79,6 +81,10 @@ pub struct Video8 {
     scroll_y: u8,
     pub line: u16,
 
+    /// The current line, until it is drawn.
+    waiting: Option<usize>,
+    /// Horizontal scrolling as the line started.
+    scroll_x: u8,
     rows: SpriteRows,
     palette: Box<[u32; COLORS]>,
     /// Go up with every real change.
@@ -109,7 +115,9 @@ impl Video8 {
             line_counter: 0xFF,
             line_done: false,
             scroll_y: 0,
-            line: 0,
+            line: crate::vdp::FIRST_LINE,
+            waiting: None,
+            scroll_x: 0,
             rows: SpriteRows::default(),
             palette: Box::new([0; COLORS]),
             vram_changes: 0,
@@ -123,7 +131,6 @@ impl Video8 {
             video.registers[..11]
                 .copy_from_slice(&[0x36, 0x80, 0xFF, 0xFF, 0xFF, 0xFF, 0xFB, 0, 0, 0, 0xFF]);
         }
-        video.line = video.height() as u16;
         video.refresh_palette();
         video
     }
@@ -164,11 +171,11 @@ impl Video8 {
     /// Starts the current line; `draw` says whether anybody will look at it.
     pub fn start_line(&mut self, draw: bool) {
         let (line, height) = (usize::from(self.line), self.height());
+        if line == 0 {
+            self.scroll_y = self.registers[9];
+        }
         if line < height {
             self.visible_line(line, draw);
-        }
-        if line == height {
-            self.scroll_y = self.registers[9];
         }
         if line > height {
             self.line_counter = self.registers[10];
@@ -182,6 +189,7 @@ impl Video8 {
 
     /// Ends the current line and goes to the next one.
     pub fn end_line(&mut self) {
+        self.draw_waiting();
         if usize::from(self.line) == self.height() {
             self.status |= FRAME_DONE;
         }
@@ -193,7 +201,21 @@ impl Video8 {
             self.check_sprites(line);
         }
         // The Game Gear shows a part of the picture only.
-        if draw && self.visible_rows().contains(&line) {
+        self.waiting = (draw && self.visible_rows().contains(&line)).then_some(line);
+        self.scroll_x = self.registers[8];
+    }
+
+    /// Draws the current line if a write `since` cycles after its start comes too late to
+    /// change it. Without such a write there is time until the line ends.
+    #[inline]
+    fn draw_before(&mut self, since: i32, too_late: i32) {
+        if self.waiting.is_some() && since >= too_late {
+            self.draw_waiting();
+        }
+    }
+
+    fn draw_waiting(&mut self) {
+        if let Some(line) = self.waiting.take() {
             self.show_line(line);
         }
     }
@@ -204,6 +226,7 @@ impl Video8 {
             registers: std::array::from_fn(|i| match i {
                 // The backdrop is a matter of the palette, but not in the text mode.
                 7 if self.mode4() || self.registers[1] & 0x10 == 0 => 0,
+                8 => self.scroll_x,
                 _ => self.registers[i],
             }),
             scroll_y: self.scroll_y,
@@ -215,6 +238,8 @@ impl Video8 {
             return;
         }
         if !same {
+            // Written to since the line started.
+            self.refresh_rows();
             let mut numbers = [0; WIDTH];
             if !self.enabled() {
                 numbers.fill(BACKDROP);

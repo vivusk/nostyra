@@ -50,6 +50,10 @@ enum Step {
     FrameInterrupt,
 }
 
+/// Where the beam is when the console is switched on. Real ones start anywhere; Genesis Plus GX
+/// starts here, so that games run in step in both cores.
+pub const FIRST_LINE: u16 = 159;
+
 pub struct Vdp {
     pub pal: bool,
     /// Whether lines have to be drawn.
@@ -119,7 +123,7 @@ impl Vdp {
             fifo: [0; 4],
             dma_until: 0,
             fill_waits: false,
-            line: 224,
+            line: FIRST_LINE,
             line_start: 0,
             picture_end: 0,
             step: Step::Start,

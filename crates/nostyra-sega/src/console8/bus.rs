@@ -50,6 +50,8 @@ pub(super) struct Bus8 {
 
     changed: bool,
     limit: i32,
+    /// The video chip has raised an interrupt that the processor does not see yet.
+    pub(super) irq_on_its_way: bool,
 }
 
 impl Bus8 {
@@ -73,6 +75,7 @@ impl Bus8 {
             link: [0x7F, 0xFF, 0, 0xFF, 0],
             changed: false,
             limit: i32::MAX,
+            irq_on_its_way: false,
         }
     }
 
@@ -80,7 +83,12 @@ impl Bus8 {
         self.memory.reset();
         // The Master System's start-up program leaves this in memory; some games mind.
         let fill = if self.system == System::Sms { 0xF0 } else { 0 };
-        self.memory.work_ram().fill(fill);
+        let ram = self.memory.work_ram();
+        ram.fill(fill);
+        if self.system == System::Sms {
+            // What it has written to the port that switches the cartridge on.
+            ram[0] = 0xA8;
+        }
         self.video = Video8::new(self.system, self.video.pal);
         self.psg.reset();
         if let Some(fm) = &mut self.fm {
@@ -296,9 +304,9 @@ impl Z80Bus for Bus8 {
             }
             0x80..=0xBF => {
                 if port & 1 == 0 {
-                    self.video.write_data(value);
+                    self.video.write_data(value, now - self.line_start);
                 } else {
-                    self.video.write_control(value);
+                    self.video.write_control(value, now - self.line_start);
                 }
             }
             0xF0..=0xF2 => self.write_fm(port, value, now),
@@ -308,7 +316,7 @@ impl Z80Bus for Bus8 {
 
     #[inline]
     fn irq(&self) -> bool {
-        self.video.irq()
+        self.video.irq() && !self.irq_on_its_way
     }
 
     fn start_watch(&mut self) {

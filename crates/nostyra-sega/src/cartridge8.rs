@@ -145,6 +145,13 @@ impl Memory8 {
         self.map();
     }
 
+    /// Whether the game was made for the 50 pictures per second of a European television.
+    /// Codemasters sold its Master System games only there; the other companies' cartridges
+    /// do not tell.
+    pub fn made_for_pal(&self) -> bool {
+        self.system == System::Sms && self.mapper == Mapper::Codemasters
+    }
+
     /// Battery RAM is part of the save file only if the cartridge can have some.
     pub fn has_battery(&self) -> bool {
         matches!(self.mapper, Mapper::Sega | Mapper::Codemasters)
@@ -370,6 +377,8 @@ mod tests {
         }
         assert_eq!(slots(&memory), [2, 3, 4, 5, 6, 0xFF]);
         assert!(memory.write(0xA000, 5));
+        assert!(memory.made_for_pal());
+        assert!(!Memory8::new(System::GameGear, &rom).made_for_pal());
     }
 
     #[test]
