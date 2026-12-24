@@ -41,7 +41,13 @@ impl Console {
         // Switched on so that line 153 is where it should be now.
         let dot = if color { DOT_COLOR } else { DOT };
         let on = POWER_ON_TIME - (153 * LINE + dot) + 4;
+        bus.button_lines = 0;
         bus.ppu.write(0x47, 0xFC, 0);
+        (bus.ppu.obp, bus.sprite_copy.source) = if color {
+            ([0; 2], 0)
+        } else {
+            ([0xFF; 2], 0xFF)
+        };
         bus.ppu.write(0x40, LCD_ON | 0x11, on);
         bus.ppu.beam.next_vblank += FRAME;
         bus.ppu.settle(POWER_ON_TIME);

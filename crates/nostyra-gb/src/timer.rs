@@ -149,10 +149,9 @@ impl Timer {
             _ => {
                 let was = self.signal(clock);
                 self.control = value & 7;
-                if was && !self.signal(clock) && self.count < 256 {
-                    self.count += 1;
-                }
-                if self.count < 256 || self.next_reload == NEVER {
+                // A reload that is already on its way comes in any case.
+                if self.count < 256 {
+                    self.count += u16::from(was && !self.signal(clock));
                     self.schedule();
                 }
             }
@@ -160,15 +159,11 @@ impl Timer {
     }
 
     pub fn restart_divider(&mut self, clock: u64) {
-        if self.signal(clock) && self.count < 256 {
-            self.count += 1;
-        }
-        let pending = self.next_reload;
-        let overflowed = self.count >= 256 && pending <= clock + self.delay();
+        let falls = self.signal(clock);
         self.zero = clock;
-        self.schedule();
-        if overflowed {
-            self.next_reload = pending;
+        if self.count < 256 {
+            self.count += u16::from(falls);
+            self.schedule();
         }
     }
 }

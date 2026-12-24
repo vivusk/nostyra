@@ -33,6 +33,8 @@ pub struct Bus {
     pub clock: u64,
     /// The processor stops for `run_events` at this time.
     pub next_event: u64,
+    /// Stop after every instruction.
+    pub single_step: bool,
     /// Clocks per machine cycle: 4, or 2 at double speed.
     pub cycle: u64,
     /// The current frame ends here at the latest.
@@ -83,6 +85,7 @@ impl Bus {
             hram: [0; 127],
             clock: 0,
             next_event: 0,
+            single_step: false,
             cycle: 4,
             frame_end: 0,
             frame_done: false,
@@ -170,7 +173,7 @@ impl Bus {
             0xFF00.. => self.read_io(address as u8, clock),
             0x8000..=0x9FFF => {
                 self.status_was_read(clock);
-                self.ppu.read_vram(address, clock)
+                self.ppu.read_vram(address, clock + self.late())
             }
             0xF000..=0xFDFF => {
                 self.mem[self.wram_at + self.upper_wram() + usize::from(address & 0xFFF)]
@@ -181,7 +184,7 @@ impl Bus {
                     self.steady_until = clock;
                     return 0xFF;
                 }
-                self.ppu.read_oam(address, clock)
+                self.ppu.read_oam(address, clock + self.late())
             }
             0xA000..=0xBFFF if self.mapper.ram_window() == RamWindow::Chip => {
                 self.steady_until = clock;
@@ -197,8 +200,9 @@ impl Bus {
 
     /// The value depends on where the beam is.
     pub fn status_was_read(&mut self, clock: u64) {
-        let change = self.ppu.next_status_change(clock);
-        self.steady_until = self.steady_until.min(change);
+        let late = self.late();
+        let change = self.ppu.next_status_change(clock + late);
+        self.steady_until = self.steady_until.min(change - late);
     }
 
     #[inline(never)]
@@ -286,7 +290,7 @@ impl Bus {
     /// Call after anything that can move an event or raise an interrupt.
     pub fn reschedule(&mut self) {
         self.irq_flags |= std::mem::take(&mut self.ppu.beam.raised);
-        self.next_event = if self.ime && self.pending_irqs() != 0 {
+        self.next_event = if self.single_step || self.ime && self.pending_irqs() != 0 {
             0
         } else {
             self.frame_end
@@ -294,6 +298,7 @@ impl Bus {
                 .min(self.timer.next_reload)
                 .min(self.serial.done)
                 .min(self.block_copy.next)
+                .min(self.sprite_copy.next)
         };
     }
 
@@ -308,6 +313,9 @@ impl Bus {
         }
         if self.ppu.run_events(clock) || clock >= self.frame_end {
             self.frame_done = true;
+        }
+        if clock >= self.sprite_copy.next {
+            self.copy_sprites();
         }
         if clock >= self.block_copy.next {
             self.copy_in_hblank();

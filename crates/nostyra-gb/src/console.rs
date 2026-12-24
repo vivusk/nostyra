@@ -81,7 +81,8 @@ impl Console {
                 bus.next_event
             };
             let gap = next.saturating_sub(bus.clock);
-            bus.clock += gap.next_multiple_of(bus.cycle);
+            // Waking up takes a moment, too.
+            bus.clock += (gap + bus.cycle / 2).next_multiple_of(bus.cycle);
         } else {
             let repeat = std::mem::take(&mut self.repeat_byte);
             let stop = run(&mut self.cpu, bus, repeat);
@@ -100,8 +101,10 @@ impl Console {
             Stop::EnableInterrupts => {
                 // One more instruction, then interrupts are on, unless it was DI.
                 self.cpu.enabling = true;
-                bus.next_event = 0;
+                bus.single_step = true;
+                bus.reschedule();
                 let stop = run(&mut self.cpu, bus, false);
+                bus.single_step = false;
                 if std::mem::take(&mut self.cpu.enabling) {
                     self.bus.ime = true;
                 }
@@ -142,15 +145,12 @@ impl Console {
         bus.ime = false;
         let mut clock = bus.clock + 2 * bus.cycle;
         let [low, high] = self.cpu.pc.to_le_bytes();
-        clock += bus.cycle;
         self.cpu.sp = self.cpu.sp.wrapping_sub(1);
-        clock = bus.write(self.cpu.sp, high, clock);
+        clock = bus.write(self.cpu.sp, high, clock) + bus.cycle;
         // The first write can hit the enable register and take the interrupt back.
         let pending = bus.pending_irqs();
-        clock += bus.cycle;
         self.cpu.sp = self.cpu.sp.wrapping_sub(1);
-        clock = bus.write(self.cpu.sp, low, clock);
-        clock += bus.cycle;
+        clock = bus.write(self.cpu.sp, low, clock) + 2 * bus.cycle;
         self.cpu.pc = if pending == 0 {
             0
         } else {

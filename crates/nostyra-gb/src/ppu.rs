@@ -173,7 +173,7 @@ impl Ppu {
     }
 
     pub fn write_vram(&mut self, address: u16, value: u8, clock: u64) {
-        if self.is_video_memory_free(clock) {
+        if self.is_video_memory_writable(clock) {
             self.store_vram(address, value, clock);
         }
     }
@@ -200,7 +200,7 @@ impl Ppu {
 
     pub fn write_oam(&mut self, address: u16, value: u8, clock: u64) {
         let at = usize::from(address & 0xFF);
-        if at < self.oam.len() && self.oam[at] != value && self.is_oam_free(clock) {
+        if at < self.oam.len() && self.oam[at] != value && self.is_oam_writable(clock) {
             self.before_change(clock);
             self.oam[at] = value;
             self.sprites.stale = true;
@@ -282,7 +282,8 @@ impl Ppu {
 
     fn write_stat(&mut self, value: u8, clock: u64) {
         self.settle(clock);
-        // On the Game Boy all sources are on for a moment.
+        // On the Game Boy all sources are on for a moment, though the one for the search
+        // only counts as that begins.
         if !self.color {
             self.stat = 0x78;
             self.refresh_level(clock);

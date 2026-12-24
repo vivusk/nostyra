@@ -17,6 +17,8 @@ pub const NEVER: u64 = u64::MAX;
 /// Clocks into the line at which the search for sprites, then drawing begin.
 const SEARCH: u64 = 4;
 pub const DRAW: u64 = 84;
+/// Video memory is taken a little before that.
+const LOCKED: u64 = 80;
 /// Drawing takes at least this long.
 const SHORTEST_DRAW: u64 = 172;
 /// LY already shows 0 during most of the last line.
@@ -45,13 +47,17 @@ pub struct Beam {
     pub next_vblank: u64,
     /// Interrupts that came up and were not collected yet.
     pub raised: u8,
+    /// The chip was switched off while LY and LYC were equal.
+    pub equal: bool,
+    /// The program saw the VBlank interrupt before the event for it could run.
+    pub announced: bool,
     /// Not part of the state: time of the next possible change of the signal, and whether
     /// anyone waits for it.
     pub next_change: u64,
     pub watched: bool,
 }
 
-state_fields!(Beam: line, start, first, fixed_end, level, seen, next_vblank, raised);
+state_fields!(Beam: line, start, first, fixed_end, level, seen, next_vblank, raised, equal);
 
 impl Default for Beam {
     fn default() -> Self {
@@ -64,6 +70,8 @@ impl Default for Beam {
             seen: 0,
             next_vblank: NEVER,
             raised: 0,
+            equal: false,
+            announced: false,
             next_change: NEVER,
             watched: false,
         }
@@ -109,15 +117,20 @@ impl Ppu {
         self.beam.fixed_end = 0;
         self.beam.seen = clock;
         self.beam.next_vblank = self.beam.start + u64::from(VBLANK_LINE) * LINE;
+        // The interrupt follows closely.
+        self.beam.next_vblank += if self.color { 4 } else { 2 };
         self.refresh_level(clock);
     }
 
     pub fn switch_off(&mut self, clock: u64) {
+        let dot = self.advance(clock);
+        self.beam.equal = line_to_compare(self.beam.line, dot) == Some(self.lyc);
         self.beam.line = 0;
         self.beam.first = false;
         self.beam.next_vblank = NEVER;
         self.beam.seen = clock;
-        self.beam.level = false;
+        // The comparison keeps its result, and with it the interrupt signal.
+        self.beam.level = self.beam.equal && self.stat & ON_LINE != 0;
     }
 
     /// End of drawing on a line, in clocks from its start.
@@ -133,7 +146,11 @@ impl Ppu {
         if self.lcdc & SPRITES_ON != 0 {
             length += self.sprite_delay(line);
         }
-        DRAW + length
+        // The first line after switching on is a little out of step.
+        if self.beam.first && line == self.beam.line {
+            length += 2;
+        }
+        DRAW - 2 + length
     }
 
     /// Before a register changes: what the rest of the line depends on was read already.
@@ -174,7 +191,7 @@ impl Ppu {
 
     pub fn read_stat(&mut self, clock: u64) -> u8 {
         if !self.is_on() {
-            return 0x80 | self.stat | u8::from(self.lyc == 0) << 2;
+            return 0x80 | self.stat | u8::from(self.beam.equal) << 2;
         }
         let dot = self.advance(clock);
         let equal = line_to_compare(self.beam.line, dot) == Some(self.lyc);
@@ -205,7 +222,25 @@ impl Ppu {
             return true;
         }
         let dot = self.advance(clock);
-        self.mode(dot) != 3
+        self.beam.line >= VBLANK_LINE || dot < self.lock() || dot >= self.draw_end(self.beam.line)
+    }
+
+    fn lock(&self) -> u64 {
+        if self.beam.first {
+            DRAW
+        } else {
+            LOCKED
+        }
+    }
+
+    /// Writes still get through for a moment when reads no longer do.
+    #[inline]
+    pub fn is_video_memory_writable(&mut self, clock: u64) -> bool {
+        if !self.is_on() {
+            return true;
+        }
+        let dot = self.advance(clock);
+        self.beam.line >= VBLANK_LINE || dot < DRAW || dot >= self.draw_end(self.beam.line)
     }
 
     pub fn is_oam_free(&mut self, clock: u64) -> bool {
@@ -213,7 +248,18 @@ impl Ppu {
             return true;
         }
         let dot = self.advance(clock);
-        self.beam.line >= VBLANK_LINE || dot >= self.draw_end(self.beam.line)
+        self.beam.line >= VBLANK_LINE
+            || dot >= self.draw_end(self.beam.line)
+            || self.beam.first && dot < DRAW
+    }
+
+    pub fn is_oam_writable(&mut self, clock: u64) -> bool {
+        // Before the search and between it and drawing nobody uses the sprite memory.
+        self.is_oam_free(clock)
+            || !self.color && {
+                let dot = self.advance(clock);
+                dot < SEARCH || (LOCKED..DRAW).contains(&dot)
+            }
     }
 
     /// Time the next pause between lines begins, for copies that wait for it.
@@ -261,12 +307,19 @@ impl Ppu {
         let visible = line < VBLANK_LINE;
         (self.stat & ON_LINE != 0 && line_to_compare(line, dot) == Some(self.lyc))
             || (self.stat & ON_VBLANK != 0 && !visible && (line > VBLANK_LINE || dot >= SEARCH))
-            || (self.stat & ON_SEARCH != 0 && line <= VBLANK_LINE && dot < DRAW && {
-                // Nothing is searched on the first line; line 144 begins as if it were.
-                let first = self.beam.first && line == self.beam.line;
-                (visible && !first && (line > 0 || dot >= SEARCH)) || (!visible && dot < SEARCH)
-            })
+            || (self.stat & ON_SEARCH != 0 && self.search_begins(line, dot))
             || (self.stat & ON_HBLANK != 0 && visible && dot >= self.draw_end(line))
+    }
+
+    /// The search for sprites reports its beginning only. Line 144 begins as if there were
+    /// one, and the first line after switching on has none.
+    fn search_begins(&self, line: u8, dot: u64) -> bool {
+        let first = self.beam.first && line == self.beam.line;
+        match line {
+            0 => !first && (SEARCH..2 * SEARCH).contains(&dot),
+            1..=VBLANK_LINE => dot < SEARCH,
+            _ => false,
+        }
     }
 
     /// The next point after (`line`, `dot`) at which the signal may change, counted from the
@@ -380,6 +433,14 @@ impl Ppu {
         self.beam.next_vblank.min(self.beam.next_change)
     }
 
+    /// Raises the VBlank interrupt if it is time, also in the middle of an instruction.
+    pub fn announce_vblank(&mut self, clock: u64) {
+        if clock >= self.beam.next_vblank && !self.beam.announced {
+            self.beam.announced = true;
+            self.beam.raised |= VBLANK_IRQ;
+        }
+    }
+
     /// Runs what is due at `clock`. True if the picture is complete.
     pub fn run_events(&mut self, clock: u64) -> bool {
         if clock >= self.beam.next_change {
@@ -389,8 +450,9 @@ impl Ppu {
         if clock < self.beam.next_vblank {
             return false;
         }
+        self.announce_vblank(clock);
+        self.beam.announced = false;
         self.beam.next_vblank += FRAME;
-        self.beam.raised |= VBLANK_IRQ;
         self.advance(clock);
         self.complete_lines(VBLANK_LINE);
         true

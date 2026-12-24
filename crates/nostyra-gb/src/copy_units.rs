@@ -11,15 +11,27 @@ const BLOCK: u16 = 16;
 /// Clocks the processor waits per block, whatever its speed.
 const BLOCK_CLOCKS: u64 = 32;
 
-#[derive(Default)]
 pub struct SpriteCopy {
     /// Upper half of the source address, as last written.
     pub source: u8,
     from: u64,
     until: u64,
+    /// Time the bytes are due: all at once, since nobody can look until the end.
+    pub next: u64,
 }
 
-state_fields!(SpriteCopy: source, from, until);
+state_fields!(SpriteCopy: source, from, until, next);
+
+impl Default for SpriteCopy {
+    fn default() -> Self {
+        Self {
+            source: 0,
+            from: 0,
+            until: 0,
+            next: NEVER,
+        }
+    }
+}
 
 impl SpriteCopy {
     /// The sprite memory is taken.
@@ -80,15 +92,22 @@ impl BlockCopy {
 }
 
 impl Bus {
-    pub fn copy_sprites(&mut self, source: u8, clock: u64) {
-        // A copy that is running goes on until the new one begins.
-        let begins = clock + self.cycle;
+    pub fn start_sprite_copy(&mut self, source: u8, clock: u64) {
         let copy = &mut self.sprite_copy;
+        // The sprite memory stays free for one more machine cycle, unless a copy is
+        // running: that one goes on until the new one begins.
+        copy.next = clock + self.cycle + 1;
         if !copy.is_busy(clock) {
-            copy.from = begins + self.cycle;
+            copy.from = copy.next;
         }
         copy.source = source;
-        copy.until = begins + (SPRITE_BYTES + 1) * self.cycle;
+        copy.until = clock + (SPRITE_BYTES + 2) * self.cycle;
+    }
+
+    pub fn copy_sprites(&mut self) {
+        let clock = self.clock;
+        let source = self.sprite_copy.source;
+        self.sprite_copy.next = NEVER;
         // The copier sees work RAM where the processor sees the registers.
         let page = if source >= 0xE0 {
             source - 0x20

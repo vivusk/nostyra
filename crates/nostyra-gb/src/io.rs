@@ -28,6 +28,7 @@ impl Bus {
             }
             0x0F => {
                 self.settle_picture(clock);
+                self.settle_timer(clock);
                 if self.ppu.stat != 0 {
                     self.steady_until = clock;
                 }
@@ -40,7 +41,7 @@ impl Bus {
             0x46 => self.sprite_copy.source,
             0x41 | 0x44 => {
                 self.status_was_read(clock);
-                self.ppu.read(register, clock)
+                self.ppu.read(register, clock + self.late())
             }
             0x40..=0x4B => self.ppu.read(register, clock),
             0x4D => 0x7E | u8::from(self.cycle == 2) << 7 | u8::from(self.speed_armed),
@@ -93,7 +94,7 @@ impl Bus {
                 self.sound.write(register, value, clock);
                 return clock;
             }
-            0x46 => self.copy_sprites(value, clock),
+            0x46 => self.start_sprite_copy(value, clock),
             0x40..=0x4B => self.ppu.write(register, value, clock),
             0x4D => self.speed_armed = value & 1 != 0,
             0x4F => self.ppu.vram_bank = value & 1,
@@ -134,7 +135,13 @@ impl Bus {
     /// Brings the interrupt flags of the picture chip up to date.
     pub fn settle_picture(&mut self, clock: u64) {
         self.ppu.settle(clock);
+        self.ppu.announce_vblank(clock);
         self.reschedule();
+    }
+
+    /// Reads look at the chip a little after their machine cycle has begun.
+    pub fn late(&self) -> u64 {
+        self.cycle / 4
     }
 
     /// The STAT signal is followed closely only while its interrupt is enabled.

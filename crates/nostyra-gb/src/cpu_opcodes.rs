@@ -2,7 +2,7 @@
 //!
 //! The registers live in local variables while instructions run, so that the compiler can
 //! keep them in the computer's registers. Every memory access happens at its own machine
-//! cycle: `clock` moves on first, then the access takes place.
+//! cycle: it takes place at `clock`, which then moves on.
 
 use crate::bus::Bus;
 use crate::cpu_registers::Registers;
@@ -34,16 +34,16 @@ pub fn run(registers: &mut Registers, bus: &mut Bus, repeat_byte: bool) -> Stop 
     macro_rules! read {
         ($address:expr) => {{
             let address: u16 = $address;
+            let value = bus.read(address, clock);
             clock += cycle;
-            bus.read(address, clock)
+            value
         }};
     }
     macro_rules! write {
         ($address:expr, $value:expr) => {{
             let (address, value): (u16, u8) = ($address, $value);
-            clock += cycle;
             wait.disturbed = true;
-            clock = bus.write(address, value, clock);
+            clock = bus.write(address, value, clock) + cycle;
         }};
     }
     macro_rules! fetch {
