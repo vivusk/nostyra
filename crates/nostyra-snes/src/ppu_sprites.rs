@@ -1,8 +1,9 @@
 //! Sprite evaluation and drawing with the hardware's per-line limits.
 
-use crate::ppu::Ppu;
-use crate::ppu_line::{LayerLine, HALF_MARGIN};
-use crate::ppu_tiles::{opaque_mask, tile_row};
+use crate::ppu::{Ppu, OBJ};
+use crate::ppu_line::{priority, LayerLine, HALF_MARGIN, TAKES_MATH};
+use crate::ppu_reuse::{Sources, BLOCK_SHIFT};
+use crate::ppu_tiles::tile_row;
 
 const MAX_SPRITES: usize = 32;
 const MAX_TILES: usize = 34;
@@ -26,6 +27,9 @@ const MATH_PALETTES: u8 = 4;
 /// finds its sprites with one vectorisable pass.
 pub struct SpriteRows {
     pub stale: bool,
+    /// Sprite memory and size settings the rows below were made from.
+    oam: [u8; 544],
+    sizes: (u8, bool),
     tops: [u8; 128],
     heights: [u8; 128],
 }
@@ -34,6 +38,8 @@ impl Default for SpriteRows {
     fn default() -> Self {
         Self {
             stale: true,
+            oam: [0; 544],
+            sizes: (0, false),
             tops: [0; 128],
             heights: [0; 128],
         }
@@ -80,18 +86,37 @@ impl Ppu {
         })
     }
 
-    /// Which sprites touch the current line, one byte each.
-    fn sprites_on_line(&mut self) -> [u8; 128] {
-        if self.sprite_rows.stale {
-            let interlaced = self.display_settings & 2 != 0;
-            for index in 0..128 {
-                let large = self.oam[512 + index / 4] >> (index % 4 * 2 + 1) & 1;
-                let height = SIZES[usize::from(self.obj_select >> 5)][usize::from(large)].1 as u8;
-                self.sprite_rows.tops[index] = self.oam[index * 4 + 1];
-                self.sprite_rows.heights[index] = if interlaced { height / 2 } else { height };
-            }
-            self.sprite_rows.stale = false;
+    /// Finds out again where the sprites are, and which lines see other ones than before.
+    pub fn refresh_sprite_rows(&mut self) {
+        if !std::mem::take(&mut self.sprite_rows.stale) {
+            return;
         }
+        let interlaced = self.display_settings & 2 != 0;
+        let sizes = (self.obj_select >> 5, interlaced);
+        let resized = std::mem::replace(&mut self.sprite_rows.sizes, sizes) != sizes;
+        if resized {
+            self.drawn.all_sprites_changed();
+        }
+        for index in 0..128 {
+            let extra = |oam: &[u8; 544]| oam[512 + index / 4] >> (index % 4 * 2) & 3;
+            let height = SIZES[usize::from(sizes.0)][usize::from(extra(&self.oam) >> 1)].1 as u8;
+            let height = if interlaced { height / 2 } else { height };
+            let rows = &mut self.sprite_rows;
+            let at = index * 4..index * 4 + 4;
+            let changed =
+                self.oam[at.clone()] != rows.oam[at] || extra(&self.oam) != extra(&rows.oam);
+            let old = (rows.tops[index], rows.heights[index]);
+            (rows.tops[index], rows.heights[index]) = (self.oam[index * 4 + 1], height);
+            if changed && !resized {
+                self.drawn.sprites_changed(old.0, old.1);
+                self.drawn.sprites_changed(self.oam[index * 4 + 1], height);
+            }
+        }
+        self.sprite_rows.oam = self.oam;
+    }
+
+    /// Which sprites touch the current line, one byte each.
+    fn sprites_on_line(&self) -> [u8; 128] {
         let row = (self.line - 1) as u8;
         let mut hits = [0; 128];
         let sprites = self.sprite_rows.tops.iter().zip(&self.sprite_rows.heights);
@@ -101,16 +126,8 @@ impl Ppu {
         hits
     }
 
-    /// Draws the sprite line into a cleared buffer; false if it stayed empty. `depths` maps
-    /// sprite priority 0-3 to a depth; `plain` and `math` are the layer ids for palettes
-    /// without and with colour math.
-    pub fn draw_sprites(
-        &mut self,
-        depths: [u8; 4],
-        plain: u8,
-        math: u8,
-        line: &mut LayerLine,
-    ) -> bool {
+    /// Draws the sprite line into a cleared buffer; false if it stayed empty.
+    pub fn draw_sprites(&mut self, line: &mut LayerLine, sources: &mut Sources) -> bool {
         let hits = self.sprites_on_line();
         if hits == [0; 128] {
             return false;
@@ -143,12 +160,12 @@ impl Ppu {
                 continue;
             };
             let palette = sprite.attributes >> 1 & 7;
-            let layer = if palette >= MATH_PALETTES {
-                math
-            } else {
-                plain
-            };
-            let depth = depths[usize::from(sprite.attributes >> 4 & 3)] | layer;
+            let math = palette >= MATH_PALETTES && self.math_layers >> OBJ & 1 != 0;
+            // Colours 128-255, between the priorities of the backgrounds.
+            let base = priority(u16::from(sprite.attributes >> 4 & 3) * 3 + 3)
+                | if math { TAKES_MATH } else { 0 }
+                | 128
+                | u16::from(palette) << 4;
             for column in 0..sprite.width / 8 {
                 let x = sprite.x + (column * 8) as i16;
                 if x <= -8 && sprite.x != -256 || x >= 256 {
@@ -160,7 +177,7 @@ impl Ppu {
                 }
                 tiles += 1;
                 if x > -8 {
-                    self.draw_sprite_tile(&sprite, column, x, 128 + palette * 16, depth, line);
+                    self.draw_sprite_tile(&sprite, column, x, base, line, sources);
                 }
             }
         }
@@ -172,9 +189,9 @@ impl Ppu {
         sprite: &Sprite,
         column: u16,
         x: i16,
-        palette: u8,
-        depth: u8,
+        base: u16,
         line: &mut LayerLine,
+        sources: &mut Sources,
     ) {
         let (h_flip, v_flip) = (sprite.attributes & 0x40 != 0, sprite.attributes & 0x80 != 0);
         let column = if h_flip {
@@ -190,26 +207,23 @@ impl Ppu {
         };
         // Tile numbers wrap inside a 16×16 block of tiles.
         let tile = sprite.tile.wrapping_add(row / 8 * 16) & 0xF0 | (sprite.tile + column) & 0xF;
-        let mut base = u16::from(self.obj_select & 7) << 14;
+        let mut tiles = u16::from(self.obj_select & 7) << 14;
         if sprite.attributes & 1 != 0 {
-            base = base.wrapping_add((u16::from(self.obj_select >> 3 & 3) + 1) << 13);
+            tiles = tiles.wrapping_add((u16::from(self.obj_select >> 3 & 3) + 1) << 13);
         }
-        let at = base.wrapping_add(tile * 32).wrapping_add(row % 8 * 2);
+        let at = tiles.wrapping_add(tile * 32).wrapping_add(row % 8 * 2);
+        sources.palettes |= 0x100 << (sprite.attributes >> 1 & 7);
+        sources.blocks |= 1 << (at >> BLOCK_SHIFT);
         let pixels = tile_row::<4>(&self.vram, at, h_flip);
         if pixels == 0 {
             return;
         }
-        let mask = opaque_mask(pixels);
         let start = (HALF_MARGIN as i16 + x) as usize;
-        let spread = |value: u8| u64::from_le_bytes([value; 8]) & mask;
-        merge(&mut line.colors, start, pixels + spread(palette), mask);
-        merge(&mut line.depths, start, spread(depth), mask);
+        let colors = pixels.to_le_bytes();
+        for (pixel, color) in line.pixels[start..start + 8].iter_mut().zip(colors) {
+            if color != 0 {
+                *pixel = u16::from(color) | base;
+            }
+        }
     }
-}
-
-fn merge(buffer: &mut [u8], start: usize, value: u64, mask: u64) {
-    let target = &mut buffer[start..start + 8];
-    let mut old = [0; 8];
-    old.copy_from_slice(target);
-    target.copy_from_slice(&(u64::from_le_bytes(old) & !mask | value).to_le_bytes());
 }

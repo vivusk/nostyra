@@ -30,7 +30,11 @@ mod ppu_color;
 mod ppu_line;
 mod ppu_mode7;
 mod ppu_registers;
+mod ppu_reuse;
+#[cfg(test)]
+mod ppu_reuse_tests;
 mod ppu_sprites;
+mod ppu_tile_lines;
 mod ppu_tiles;
 mod processor;
 mod save_state;

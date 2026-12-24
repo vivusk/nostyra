@@ -44,6 +44,10 @@ impl<'a> StateCodec<'a> {
         }
     }
 
+    pub fn is_loading(&self) -> bool {
+        matches!(self.direction, Direction::Load(_))
+    }
+
     pub fn position(&self) -> usize {
         self.at
     }
@@ -94,7 +98,7 @@ impl<'a> StateCodec<'a> {
     pub fn later_field<T: StateItem + Default>(&mut self, first: u32, name: &str, value: &mut T) {
         if self.version >= first {
             self.field(name, value);
-        } else if matches!(self.direction, Direction::Load(_)) {
+        } else if self.is_loading() {
             *value = T::default();
         }
     }

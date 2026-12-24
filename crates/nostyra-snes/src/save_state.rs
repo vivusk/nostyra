@@ -10,6 +10,7 @@ use crate::dma::DmaChannel;
 use crate::dsp::Dsp;
 use crate::dsp_voice::{Phase, Voice};
 use crate::ppu::{Background, Mode7, Ppu, WindowRule};
+use crate::ppu_color::RgbPalette;
 use crate::spc700::Spc700;
 use crate::state_codec::{state_fields, StateCodec, StateItem};
 
@@ -117,6 +118,10 @@ impl StateItem for Ppu {
             line,
         );
         self.sprite_rows.stale = true;
+        if codec.is_loading() {
+            self.drawn.forget_all();
+            self.rgb = RgbPalette::default();
+        }
         // Values used as divisors, indexes or shifts must stay in range whatever the file says.
         self.mode &= 7;
         self.mosaic_size = self.mosaic_size.clamp(1, 16);

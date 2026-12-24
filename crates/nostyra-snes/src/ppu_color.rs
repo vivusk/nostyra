@@ -1,7 +1,7 @@
 //! Colour math, brightness and conversion to XRGB8888.
 
 use crate::ppu::{Ppu, MAX_WIDTH};
-use crate::ppu_line::{Screen, BACKDROP, WIDTH};
+use crate::ppu_line::{Pixels, Screens, BACKDROP, FROM_BG1, TAKES_MATH, WIDTH};
 
 const CHANNEL_LOW_BITS: u16 = 0x0421;
 const CHANNEL_CARRIES: u16 = 0x8420;
@@ -51,54 +51,81 @@ fn direct_color(pixel: u8) -> u16 {
     (p & 7) << 2 | (p >> 3 & 7) << 7 | (p >> 6) << 13
 }
 
-/// All-ones or zero, for selecting without branches.
-#[inline(always)]
-fn mask(condition: bool) -> u16 {
-    if condition {
-        0xFFFF
-    } else {
-        0
+/// The palette as output colours under the current brightness.
+pub struct RgbPalette {
+    /// 0 if the colours were not converted yet.
+    brightness: u8,
+    colors: [u32; 256],
+}
+
+impl Default for RgbPalette {
+    fn default() -> Self {
+        Self {
+            brightness: 0,
+            colors: [0; 256],
+        }
     }
 }
 
-type Line = [u16; WIDTH];
+impl RgbPalette {
+    pub fn set(&mut self, index: usize, color: u16) {
+        let target = &mut self.colors[index];
+        to_rgb(&[color], self.brightness, std::array::from_mut(target));
+    }
+
+    fn refresh(&mut self, palette: &[u16; 256], brightness: u8) {
+        if self.brightness != brightness {
+            self.brightness = brightness;
+            to_rgb(palette, brightness, &mut self.colors);
+        }
+    }
+}
 
 impl Ppu {
-    /// Palette lookup of a screen's pixels.
-    fn colors_of(&self, screen: &Screen) -> Line {
-        let mut colors = [0; WIDTH];
-        for (color, &index) in colors.iter_mut().zip(&screen.colors) {
-            *color = self.palette[usize::from(index)];
-        }
-        if self.math_control & 1 != 0 && matches!(self.mode, 3 | 4 | 7) {
-            for (x, color) in colors.iter_mut().enumerate() {
-                let depth = screen.depths[x];
-                if depth & 7 == 0 && depth != 0 {
-                    *color = direct_color(screen.colors[x]);
+    /// BG1's 256 colours can be the pixels themselves.
+    fn has_direct_colors(&self) -> bool {
+        self.math_control & 1 != 0 && matches!(self.mode, 3 | 4 | 7)
+    }
+
+    /// The colours of a screen's pixels.
+    fn colors_of(&self, screen: &Pixels) -> Pixels {
+        let mut colors = screen.map(|pixel| self.palette[usize::from(pixel as u8)]);
+        if self.has_direct_colors() {
+            for (color, &pixel) in colors.iter_mut().zip(screen) {
+                if pixel & FROM_BG1 != 0 {
+                    *color = direct_color(pixel as u8);
                 }
             }
         }
         colors
     }
 
-    pub(crate) fn finish_line(&mut self, row: usize, main: &Screen, sub: &Screen) {
+    pub(crate) fn finish_line(&mut self, row: usize, screens: &Screens) {
         let wide = self.is_wide();
         self.wide_lines[row] = wide;
-        let mut colors = self.colors_of(main);
+        let marks = screens.main.iter().fold(0, |all, pixel| all | pixel);
+        let math = marks & TAKES_MATH != 0 && self.uses_math();
         let clipped = self.math_control >> 6 != 0;
-        if clipped || self.uses_math() {
-            self.blend(&mut colors, main, sub);
+        let line = row * MAX_WIDTH..(row + 1) * MAX_WIDTH;
+        if !(wide || math || clipped || self.has_direct_colors()) {
+            self.rgb.refresh(&self.palette, self.brightness);
+            for (pixel, &color) in self.frame[line].iter_mut().zip(&screens.main) {
+                *pixel = self.rgb.colors[usize::from(color as u8)];
+            }
+            return;
+        }
+        let mut colors = self.colors_of(&screens.main);
+        if math || clipped {
+            self.blend(&mut colors, screens, math);
         }
         let mut pixels = [0; WIDTH];
         to_rgb(&colors, self.brightness, &mut pixels);
-        let line = row * MAX_WIDTH..(row + 1) * MAX_WIDTH;
         if !wide {
             self.frame[line][..WIDTH].copy_from_slice(&pixels);
             return;
         }
         let mut even = [0; WIDTH];
-        let sub_colors = self.colors_of(sub);
-        to_rgb(&sub_colors, self.brightness, &mut even);
+        to_rgb(&self.colors_of(&screens.sub), self.brightness, &mut even);
         for (pair, (even, odd)) in self.frame[line]
             .as_chunks_mut::<2>()
             .0
@@ -113,9 +140,13 @@ impl Ppu {
         matches!(self.mode, 5 | 6) || self.display_settings & 8 != 0
     }
 
-    /// Whether the settings let colour math touch any pixel.
+    /// Whether the settings let colour math change any pixel.
     fn uses_math(&self) -> bool {
-        self.math_layers & 0x3F != 0 && self.math_control >> 4 & 3 != 3
+        // Many games leave it on with a fixed colour of black.
+        let nothing_to_add = self.math_control & 2 == 0 && self.fixed_color == 0;
+        self.math_layers & 0x3F != 0
+            && self.math_control >> 4 & 3 != 3
+            && !(nothing_to_add && self.math_layers & 0x40 == 0)
     }
 
     /// The sub screen only shows through colour math or hi-res.
@@ -123,54 +154,41 @@ impl Ppu {
         self.is_wide() || self.math_control & 2 != 0 && self.uses_math()
     }
 
-    /// Applies the colour window and colour math to the main screen's colours.
-    fn blend(&self, colors: &mut Line, main: &Screen, sub: &Screen) {
+    /// Applies the colour window and, with `math`, colour math to the main screen's colours.
+    fn blend(&self, colors: &mut Pixels, screens: &Screens, math: bool) {
         let window = self.window_mask(5).unwrap_or([0; WIDTH]);
-        // 0xFF where a setting (never / outside / inside / always) applies.
-        let region = |setting: u8| -> [u8; WIDTH] {
+        // All ones where a setting (never / outside / inside / always) applies.
+        let region = |setting: u8| -> Pixels {
             match setting & 3 {
                 0 => [0; WIDTH],
                 1 => window.map(|inside| !inside),
                 2 => window,
-                _ => [0xFF; WIDTH],
+                _ => [0xFFFF; WIDTH],
             }
         };
         let black = region(self.math_control >> 6);
         for (color, black) in colors.iter_mut().zip(&black) {
-            *color &= !mask(*black != 0);
+            *color &= !black;
         }
-        if !self.uses_math() {
-            return;
-        }
-        let mut active = [0u8; WIDTH];
-        for layer in (0..=BACKDROP).filter(|layer| self.math_layers >> layer & 1 != 0) {
-            for (active, depth) in active.iter_mut().zip(&main.depths) {
-                *active |= if depth & 7 == layer { 0xFF } else { 0 };
-            }
-        }
-        for (active, prevented) in active.iter_mut().zip(region(self.math_control >> 4)) {
-            *active &= !prevented;
-        }
-        if active == [0; WIDTH] {
+        if !math {
             return;
         }
         // Halving is skipped where there is nothing to average with.
         let mut half = if self.math_layers & 0x40 != 0 {
-            black.map(|b| !b)
+            black.map(|black| !black)
         } else {
             [0; WIDTH]
         };
         let mut other = [self.fixed_color; WIDTH];
         if self.math_control & 2 != 0 {
-            let sub_colors = self.colors_of(sub);
+            let sub_colors = self.colors_of(&screens.sub);
             for x in 0..WIDTH {
-                let empty = sub.depths[x] == BACKDROP;
-                half[x] &= if empty { 0 } else { 0xFF };
+                let empty = screens.sub[x] == BACKDROP;
+                half[x] = if empty { 0 } else { half[x] };
                 other[x] = if empty { other[x] } else { sub_colors[x] };
             }
         }
-        let active = active.map(|a| mask(a != 0));
-        let half = half.map(|h| mask(h != 0));
+        let prevented = region(self.math_control >> 4);
         let subtracting = self.math_layers & 0x80 != 0;
         for x in 0..WIDTH {
             let (a, b) = (colors[x], other[x]);
@@ -181,7 +199,9 @@ impl Ppu {
                 (add(a, b), add_half(a, b))
             };
             let result = full & !half[x] | halved & half[x];
-            colors[x] = a & !active[x] | result & active[x];
+            let active = screens.main[x] & TAKES_MATH != 0;
+            let active = if active { !prevented[x] } else { 0 };
+            colors[x] = a & !active | result & active;
         }
     }
 }

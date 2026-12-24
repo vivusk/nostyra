@@ -36,14 +36,6 @@ pub fn tile_row<const DEPTH: usize>(vram: &[u8; 0x1_0000], at: u16, flip: bool) 
     }
 }
 
-/// 0xFF in every byte whose colour number is not zero.
-#[inline(always)]
-pub fn opaque_mask(pixels: u64) -> u64 {
-    const LOW7: u64 = 0x7F7F_7F7F_7F7F_7F7F;
-    let high = (((pixels & LOW7) + LOW7) | pixels) & !LOW7;
-    (high >> 7) * 0xFF
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -59,10 +51,5 @@ mod tests {
             tile_row::<2>(&vram, 0, true).to_le_bytes(),
             [1, 0, 0, 0, 0, 0, 2, 3]
         );
-        assert_eq!(
-            opaque_mask(row).to_le_bytes(),
-            [255, 255, 0, 0, 0, 0, 0, 255]
-        );
-        assert_eq!(opaque_mask(0x80), 0xFF);
     }
 }

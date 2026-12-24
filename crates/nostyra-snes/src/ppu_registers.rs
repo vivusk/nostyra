@@ -1,12 +1,15 @@
 //! CPU access to the picture unit ($2100-$213F).
 
 use crate::ppu::Ppu;
+use crate::ppu_reuse::BLOCK_SHIFT;
 
 const PPU1_VERSION: u8 = 1;
 const PPU2_VERSION: u8 = 3;
 
 impl Ppu {
     pub fn write(&mut self, register: u8, value: u8) {
+        // All but the data ports can change how a line looks.
+        self.drawn.settings_stale |= !matches!(register, 0x04 | 0x15..=0x19 | 0x21 | 0x22);
         match register {
             0x00 => {
                 if self.blank && value & 0x80 == 0 && self.in_vblank {
@@ -215,7 +218,12 @@ impl Ppu {
             self.palette_latch = value;
         } else {
             let word = u16::from(value & 0x7F) << 8 | u16::from(self.palette_latch);
-            self.palette[usize::from(self.palette_address >> 1)] = word;
+            let index = usize::from(self.palette_address >> 1);
+            if self.palette[index] != word {
+                self.palette[index] = word;
+                self.rgb.set(index, word);
+                self.drawn.color_changed(index);
+            }
         }
         self.palette_address = (self.palette_address + 1) & 0x1FF;
     }
@@ -256,7 +264,7 @@ impl Ppu {
     pub fn write_vram_word(&mut self, register: u8, value: u8) {
         let high = register & 1;
         let at = usize::from(self.vram_address & 0x7FFF) << 1 | usize::from(high);
-        self.vram[at] = value;
+        self.set_vram(at, value);
         self.vram_address = self.vram_address.wrapping_add(u16::from(high));
     }
 
@@ -264,16 +272,38 @@ impl Ppu {
     pub fn write_vram_bytes(&mut self, bytes: &[u8], high: bool) {
         let first = usize::from(self.vram_address & 0x7FFF) << 1 | usize::from(high);
         let (until_end, rest) = bytes.split_at(bytes.len().min(self.vram.len() - first));
-        self.vram[first..first + until_end.len()].copy_from_slice(until_end);
-        self.vram[..rest.len()].copy_from_slice(rest);
+        self.copy_to_vram(first, until_end);
+        self.copy_to_vram(0, rest);
         let words = (usize::from(high) + bytes.len()) / 2;
         self.vram_address = self.vram_address.wrapping_add(words as u16);
+    }
+
+    /// Many games upload the same tiles again in every frame, so only real changes count.
+    fn copy_to_vram(&mut self, mut at: usize, mut bytes: &[u8]) {
+        const BLOCK: usize = 1 << BLOCK_SHIFT;
+        while !bytes.is_empty() {
+            let (part, rest) = bytes.split_at(bytes.len().min(BLOCK - at % BLOCK));
+            let target = &mut self.vram[at..at + part.len()];
+            if target != part {
+                target.copy_from_slice(part);
+                self.drawn.block_changed(at);
+            }
+            (at, bytes) = (at + part.len(), rest);
+        }
+    }
+
+    #[inline(always)]
+    fn set_vram(&mut self, at: usize, value: u8) {
+        if self.vram[at] != value {
+            self.vram[at] = value;
+            self.drawn.block_changed(at);
+        }
     }
 
     fn write_vram(&mut self, high: u8, value: u8) {
         if self.vram_open() {
             let at = self.vram_index() | usize::from(high);
-            self.vram[at] = value;
+            self.set_vram(at, value);
         }
         if (high != 0) == (self.vram_step & 0x80 != 0) {
             self.step_vram_address();

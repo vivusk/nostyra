@@ -72,11 +72,10 @@ impl Ppu {
             } else {
                 (color, 0)
             };
-            line.colors[HALF_MARGIN + pixel] = color;
-            line.depths[HALF_MARGIN + pixel] = if color == 0 || off_map {
+            line.pixels[HALF_MARGIN + pixel] = if color == 0 || off_map {
                 0
             } else {
-                priorities[high]
+                priorities[high] | u16::from(color)
             };
         }
         if self.backgrounds[usize::from(extended)].mosaic && size > 1 {

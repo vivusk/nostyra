@@ -1,6 +1,8 @@
 //! Picture unit state: video memory, decoded registers, output frame.
 
-use crate::ppu_line::LayerLine;
+use crate::ppu_color::RgbPalette;
+use crate::ppu_line::Scratch;
+use crate::ppu_reuse::DrawnLines;
 use crate::ppu_sprites::SpriteRows;
 
 /// Widest line (hi-res modes); normal lines use the first half.
@@ -100,8 +102,9 @@ pub struct Ppu {
     /// Lines drawn 512 pixels wide this frame.
     pub wide_lines: [bool; MAX_LINES],
     pub sprite_rows: SpriteRows,
-    /// Layer buffer kept between lines to save clearing it.
-    pub scratch: Option<Box<LayerLine>>,
+    pub drawn: DrawnLines,
+    pub rgb: RgbPalette,
+    pub scratch: Option<Box<Scratch>>,
 }
 
 impl Ppu {
@@ -153,6 +156,8 @@ impl Ppu {
             frame: vec![0; MAX_WIDTH * MAX_LINES],
             wide_lines: [false; MAX_LINES],
             sprite_rows: SpriteRows::default(),
+            drawn: DrawnLines::default(),
+            rgb: RgbPalette::default(),
             scratch: None,
         }
     }
@@ -177,6 +182,7 @@ impl Ppu {
         self.in_vblank = false;
         self.sprite_overflow = 0;
         self.odd_field = !self.odd_field;
+        self.drawn.settings_stale = true;
         if self.render {
             self.wide_lines = [false; MAX_LINES];
         }
@@ -189,6 +195,7 @@ impl Ppu {
         }
         for (row, wide) in self.wide_lines[..height].iter_mut().enumerate() {
             if !std::mem::replace(wide, true) {
+                self.drawn.forget(row);
                 let line = &mut self.frame[row * MAX_WIDTH..][..MAX_WIDTH];
                 for x in (0..MAX_WIDTH).rev() {
                     line[x] = line[x / 2];

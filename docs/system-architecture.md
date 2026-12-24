@@ -322,6 +322,9 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
   - SuperFX code from the ROM is decoded once into short blocks (`gsu_decoder.rs`, `gsu_blocks.rs`) that `gsu_steps.rs` runs. Everything unusual goes to the interpreter (`gsu_opcodes.rs`); `gsu_tests.rs` runs random programs through both.
   - The S-DD1 keeps its latest decompressed transfers (at most 1 MiB).
   - DMA copies tiles to VRAM in blocks.
+  - A line is not drawn again if nothing it was made from has changed since the last frame (`ppu_reuse.rs`): the settings are compared by value; VRAM (1 KiB blocks), palette (groups of 16 colours) and the lines of each sprite carry the time of their last real change. A new register that affects the picture has to go into `line_settings`. `ppu_reuse_tests.rs` compares kept lines with redrawn ones.
+  - Background lines stay decoded as they lie in the tilemap (`ppu_tile_lines.rs`, about 1 MiB), so scrolling only picks another part. Hi-res modes, scroll per tile and 1024 pixel wide maps are decoded each time.
+  - A pixel is one 16-bit number with the priority on top, so putting a layer on the screen is one maximum per pixel (`ppu_line.rs`).
   - The DSP leaves out the output mix while the frontend has sound switched off (skipped frames); echo memory and registers still change as usual.
 - Timing that games depend on; each has a regression test:
   - The SPC700 runs an instruction only once its port access is due. Star Ocean's music upload has a cycle or two to spare.
@@ -336,7 +339,7 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - Web (planned; the web edition still plays SNES on EmulatorJS' Snes9x). Tried on 2026-12-24 with a throwaway wrapper in Node 24 (V8, as in Chrome and Edge):
   - The core builds for `wasm32-unknown-unknown` unchanged (`cargo build --release -p nostyra-snes --target wasm32-unknown-unknown`; two unused-code warnings about `set_host_time`). About 1.1 MB, 190 KB with gzip.
   - Picture and sound of 12 games equal the native build over 1200 frames, with every frame drawn and with six of seven skipped.
-  - Speed on an M4 Pro with `-C target-feature=+simd128`: 2149 to 5530 fps with every frame drawn, 4026 to 13226 with frame skip. Without SIMD: 1545 to 2824 and 3584 to 10075. Not compared with EmulatorJS' Snes9x.
+  - Speed on an M4 Pro with `-C target-feature=+simd128`: 2149 to 5530 fps with every frame drawn, 4026 to 13226 with frame skip. Without SIMD: 1545 to 2824 and 3584 to 10075. Measured before unchanged lines were kept; not compared with EmulatorJS' Snes9x.
   - The wrapper used the Rust API (`Cartridge`, `Console`), not libretro: its callbacks are function pointers, which JavaScript cannot simply provide. This target has no clock, so the page has to pass the time through `set_host_time` for cartridges with one (not exported yet).
   - Missing: a way into the page. EmulatorJS takes only cores linked into its own RetroArch build. Proposed, not decided: a small player of our own (canvas, audio worklet, input, saves) that later self-written cores can share. The alternative is a RetroArch web build of our own with this core, packed for EmulatorJS.
   - Untested: save states moved between web and native, real browsers, cartridges with a clock.
