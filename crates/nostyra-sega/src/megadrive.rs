@@ -65,11 +65,10 @@ impl MegaDrive {
             Region::Europe => 0xE0,
         };
         let sample_rate = Self::clock_rate(pal) / SAMPLE;
-        let longest = 320 * LINE / Z80_CYCLE;
         let steps = StepBuffer::new(
             sample_rate,
             Self::clock_rate(pal) / f64::from(Z80_CYCLE),
-            longest,
+            LONGEST_FRAME / Z80_CYCLE,
         );
         let mut console = Self {
             pal,

@@ -236,3 +236,28 @@ fn the_z80_sees_a_change_of_memory_when_it_happens() {
         }
     }
 }
+
+#[test]
+fn sound_chips_stay_together_after_a_very_long_copy() {
+    // Display and copies on, step 2, then 65,536 words of ROM to video memory; BRA *.
+    #[rustfmt::skip]
+    let program: [u16; 19] = [
+        0x41F9, 0x00C0, 0x0004, 0x30BC, 0x8154, 0x30BC, 0x8F02, 0x20BC, 0x93FF, 0x94FF,
+        0x20BC, 0x9500, 0x9600, 0x30BC, 0x9700, 0x20BC, 0x4000, 0x0080, 0x60FE,
+    ];
+    let mut rom = rom(0x2_0000);
+    rom[1] = 0xFF;
+    rom[6] = 2;
+    for (at, word) in program.iter().enumerate() {
+        rom[0x200 + at * 2..][..2].copy_from_slice(&word.to_be_bytes());
+    }
+    let mut console = MegaDrive::new(&rom).unwrap();
+    let mut longest = 0;
+    for _ in 0..5 {
+        console.audio().clear();
+        console.run_frame(&[0; MAX_PORTS], [Plugged::default(); 2], true, true);
+        longest = longest.max(console.audio().len() / 2);
+        assert!(console.bus.sound.chips().ym.samples.len() < 2);
+    }
+    assert!(longest > 8000, "{longest} samples");
+}
