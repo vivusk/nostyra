@@ -99,6 +99,13 @@ impl Serial {
         }
     }
 
+    /// The counter goes on at another speed.
+    pub fn follow_timer(&mut self, timer: &Timer) {
+        if self.done != NEVER {
+            self.done = timer.time_of(self.last);
+        }
+    }
+
     /// The divider clocks the transfer. When it goes to zero, that is one more edge if the
     /// bit it watches was set.
     pub fn restart_divider(&mut self, clock: u64, before: &Timer, after: &Timer) {

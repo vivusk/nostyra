@@ -36,6 +36,8 @@ mod ppu_timing;
 mod save_state;
 mod serial;
 mod sound;
+#[cfg(test)]
+mod speed_tests;
 mod start_up;
 #[cfg(test)]
 mod state_tests;

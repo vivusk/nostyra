@@ -130,12 +130,13 @@ impl Console {
             Stop::Sleep if bus.speed_armed => {
                 bus.restart_divider(bus.clock);
                 bus.speed_armed = false;
-                bus.timer.speed ^= 1;
-                bus.cycle = 4 >> bus.timer.speed;
+                let speed = bus.timer.speed ^ 1;
+                let pause = SPEED_CHANGE[usize::from(speed & 1)];
+                bus.timer.change_speed(pause - 4);
+                bus.serial.follow_timer(&bus.timer);
+                bus.cycle = 4 >> speed;
                 bus.ppu.fast = bus.cycle == 2;
-                let pause = SPEED_CHANGE[usize::from(bus.timer.speed & 1)];
                 bus.clock += pause;
-                bus.timer.pause(pause - 4);
                 bus.reschedule();
             }
             Stop::Sleep => {

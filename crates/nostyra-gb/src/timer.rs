@@ -160,13 +160,12 @@ impl Timer {
         }
     }
 
-    /// Stands still for some time from now on.
-    pub fn pause(&mut self, clocks: u64) {
-        self.zero += clocks;
-        self.counted += clocks;
-        if self.next_reload != NEVER {
-            self.next_reload += clocks;
-        }
+    /// The other speed, after a pause without steps. The divider was restarted just before.
+    pub fn change_speed(&mut self, pause: u64) {
+        self.speed ^= 1;
+        self.zero += pause;
+        self.counted += pause;
+        self.schedule();
     }
 
     pub fn restart_divider(&mut self, clock: u64) {
