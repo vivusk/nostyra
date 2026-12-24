@@ -7,8 +7,8 @@ use crate::cpu_registers::Registers;
 use crate::ppu::{HEIGHT, WIDTH};
 use crate::ppu_timing::FRAME;
 
-/// Machine cycles the processor stands still while it changes its speed.
-const SPEED_CHANGE: u64 = 2050;
+/// Clocks it takes to change to normal and to double speed. The divider stands still.
+const SPEED_CHANGE: [u64; 2] = [65532, 65544];
 
 pub struct Console {
     pub(crate) cpu: Registers,
@@ -66,7 +66,9 @@ impl Console {
     fn step(&mut self) {
         let bus = &mut self.bus;
         if bus.pending_irqs() != 0 {
-            bus.halted = false;
+            if std::mem::take(&mut bus.halted) {
+                bus.wake_block_copy();
+            }
             if bus.ime && !self.stopped && !self.hung {
                 self.interrupt();
                 return;
@@ -82,7 +84,8 @@ impl Console {
             };
             let gap = next.saturating_sub(bus.clock);
             // Waking up takes a moment, too.
-            bus.clock += (gap + bus.cycle / 2).next_multiple_of(bus.cycle);
+            let extra = bus.wake_delay();
+            bus.clock += (gap + extra).next_multiple_of(bus.cycle);
         } else {
             let repeat = std::mem::take(&mut self.repeat_byte);
             let stop = run(&mut self.cpu, bus, repeat);
@@ -129,7 +132,10 @@ impl Console {
                 bus.speed_armed = false;
                 bus.timer.speed ^= 1;
                 bus.cycle = 4 >> bus.timer.speed;
-                bus.clock += SPEED_CHANGE * bus.cycle;
+                bus.ppu.fast = bus.cycle == 2;
+                let pause = SPEED_CHANGE[usize::from(bus.timer.speed & 1)];
+                bus.clock += pause;
+                bus.timer.pause(pause - 4);
                 bus.reschedule();
             }
             Stop::Sleep => {

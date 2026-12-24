@@ -10,25 +10,25 @@ const BITS: u64 = 8;
 pub struct Serial {
     data: u8,
     control: u8,
-    /// The counter's bits below this one make up one bit of the transfer.
+    /// The counter's bits below this one make up half a bit of the transfer.
     shift: u8,
-    /// Counter value at the first bit, and the time of the last one.
-    first: u64,
+    /// Counter value and time at the last bit.
+    last: u64,
     pub done: u64,
     /// Bytes sent, for test programs that report this way.
     #[cfg(test)]
     pub sent: Vec<u8>,
 }
 
-state_fields!(Serial: data, control, shift, first, done);
+state_fields!(Serial: data, control, shift, last, done);
 
 impl Default for Serial {
     fn default() -> Self {
         Self {
             data: 0,
             control: 0,
-            shift: 9,
-            first: 0,
+            shift: 8,
+            last: 0,
             done: NEVER,
             #[cfg(test)]
             sent: Vec::new(),
@@ -54,12 +54,7 @@ impl Serial {
         if self.done == NEVER {
             return self.data;
         }
-        let counter = timer.counter(clock);
-        let bits = if counter < self.first {
-            0
-        } else {
-            1 + ((counter - self.first) >> (self.shift & 15)).min(BITS - 1)
-        };
+        let bits = BITS - self.halves_left(clock, timer).div_ceil(2).min(BITS);
         !(!u16::from(self.data) << bits) as u8
     }
 
@@ -74,21 +69,33 @@ impl Serial {
         if value & 0x81 == 0x81 {
             #[cfg(test)]
             self.sent.push(self.data);
-            self.shift = if color && value & 2 != 0 { 4 } else { 9 };
+            self.shift = if color && value & 2 != 0 { 3 } else { 8 };
             self.start(clock, timer);
         }
     }
 
     fn start(&mut self, clock: u64, timer: &Timer) {
-        let shift = u32::from(self.shift);
-        self.first = ((timer.counter(clock) >> shift) + 1) << shift;
-        self.done = timer.time_of(self.first + ((BITS - 1) << shift));
+        self.finish_after(2 * BITS, clock, timer);
     }
 
-    /// The transfer is clocked by the divider, so it stretches when that restarts.
-    pub fn divider_restarted(&mut self, clock: u64, timer: &Timer) {
+    fn halves_left(&self, clock: u64, timer: &Timer) -> u64 {
+        let shift = self.shift & 15;
+        (self.last >> shift).saturating_sub(timer.counter(clock) >> shift)
+    }
+
+    fn finish_after(&mut self, halves: u64, clock: u64, timer: &Timer) {
+        let shift = self.shift & 15;
+        self.last = ((timer.counter(clock) >> shift) + halves) << shift;
+        self.done = timer.time_of(self.last);
+    }
+
+    /// The divider clocks the transfer. When it goes to zero, that is one more edge if the
+    /// bit it watches was set.
+    pub fn restart_divider(&mut self, clock: u64, before: &Timer, after: &Timer) {
         if self.done != NEVER {
-            self.start(clock, timer);
+            let edge = before.counter(clock) >> (self.shift & 15).saturating_sub(1) & 1;
+            let left = self.halves_left(clock, before).max(1) - edge;
+            self.finish_after(left, clock, after);
         }
     }
 }

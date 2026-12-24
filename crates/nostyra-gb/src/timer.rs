@@ -8,6 +8,7 @@ const ENABLED: u8 = 4;
 /// Clocks between an overflow and the reload with its interrupt.
 const RELOAD: u64 = 4;
 
+#[derive(Clone)]
 pub struct Timer {
     /// Time the divider was zero.
     zero: u64,
@@ -155,6 +156,15 @@ impl Timer {
                     self.schedule();
                 }
             }
+        }
+    }
+
+    /// Stands still for some time from now on.
+    pub fn pause(&mut self, clocks: u64) {
+        self.zero += clocks;
+        self.counted += clocks;
+        if self.next_reload != NEVER {
+            self.next_reload += clocks;
         }
     }
 

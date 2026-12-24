@@ -10,6 +10,8 @@ const SPRITE_BYTES: u64 = 160;
 const BLOCK: u16 = 16;
 /// Clocks the processor waits per block, whatever its speed.
 const BLOCK_CLOCKS: u64 = 32;
+/// The start of a copy between lines takes a little, too.
+const OVERHEAD: u64 = 4;
 
 pub struct SpriteCopy {
     /// Upper half of the source address, as last written.
@@ -46,11 +48,13 @@ pub struct BlockCopy {
     /// Blocks to go, less one, as the register shows it.
     left: u8,
     active: bool,
+    /// A block came due while the processor slept.
+    waiting: bool,
     /// Time of the next block.
     pub next: u64,
 }
 
-state_fields!(BlockCopy: source, target, left, active, next);
+state_fields!(BlockCopy: source, target, left, active, waiting, next);
 
 impl Default for BlockCopy {
     fn default() -> Self {
@@ -59,6 +63,7 @@ impl Default for BlockCopy {
             target: 0,
             left: 0x7F,
             active: false,
+            waiting: false,
             next: NEVER,
         }
     }
@@ -148,7 +153,7 @@ impl Bus {
             clock += BLOCK_CLOCKS;
         }
         self.block_copy.left = 0x7F;
-        clock
+        clock + 2 * self.cycle
     }
 
     pub fn schedule_block_copy(&mut self, clock: u64) {
@@ -164,15 +169,22 @@ impl Bus {
     /// One block in the pause between two lines.
     pub fn copy_in_hblank(&mut self) {
         let clock = self.clock;
-        // The unit stands still while the processor sleeps.
+        self.block_copy.next = NEVER;
+        // The unit stands still while the processor sleeps, and catches up on one block.
+        self.block_copy.waiting = self.halted;
         if !self.halted {
             self.copy_block(clock);
-            self.clock += BLOCK_CLOCKS;
+            self.clock += BLOCK_CLOCKS + OVERHEAD;
+            if self.block_copy.active {
+                self.block_copy.next = self.ppu.hblank_after(clock);
+            }
         }
-        self.block_copy.next = if self.block_copy.active {
-            self.ppu.hblank_after(clock)
-        } else {
-            NEVER
-        };
+    }
+
+    pub fn wake_block_copy(&mut self) {
+        if std::mem::take(&mut self.block_copy.waiting) && self.block_copy.active {
+            self.copy_in_hblank();
+            self.reschedule();
+        }
     }
 }

@@ -4,6 +4,7 @@
 //! Nothing happens while the program leaves the chip alone. Lines are drawn when something
 //! they are made from is about to change, or when the frame ends.
 
+use crate::ppu_line::{Change, NO_WINDOW};
 use crate::ppu_reuse::DrawnLines;
 use crate::ppu_sprites::SpriteRows;
 use crate::ppu_timing::Beam;
@@ -55,11 +56,17 @@ pub struct Ppu {
     pub next_x: u8,
     /// The window's own line counter, and whether it was seen on the current line.
     pub window_line: u8,
+    /// WX when the window began on this line.
+    pub window_x: u8,
+    /// Lowest bits of SCX at the beginning of this line.
+    pub line_scroll: u8,
     pub window_seen: bool,
     /// The line WY names has passed.
     pub window_reached: bool,
     /// The panel stays white until the first full frame after switching on.
     pub warming_up: bool,
+    /// The processor runs at double speed.
+    pub fast: bool,
 
     /// Not part of the state: what is drawn, and shortcuts to it.
     pub drawing: bool,
@@ -92,9 +99,12 @@ impl Ppu {
             next_line: 0,
             next_x: 0,
             window_line: 0,
+            window_x: NO_WINDOW,
+            line_scroll: 0,
             window_seen: false,
             window_reached: false,
             warming_up: false,
+            fast: false,
             drawing: true,
             pixels: vec![SHADES[0]; WIDTH * HEIGHT],
             rgb: [SHADES[0]; 64],
@@ -142,8 +152,8 @@ impl Ppu {
     pub fn write_palette(&mut self, side: usize, value: u8, clock: u64) {
         let address = self.palette_address[side];
         let at = usize::from(address & 0x3F);
-        if self.is_video_memory_free(clock) && self.palettes[side][at] != value {
-            self.catch_up(clock);
+        if self.are_palettes_free(clock) && self.palettes[side][at] != value {
+            self.catch_up(clock, Change::Pixels);
             self.palettes[side][at] = value;
             self.refresh_color(side, at / 2);
         }
@@ -153,7 +163,7 @@ impl Ppu {
     }
 
     pub fn read_palette(&mut self, side: usize, clock: u64) -> u8 {
-        if self.is_video_memory_free(clock) {
+        if self.are_palettes_free(clock) {
             self.palettes[side][usize::from(self.palette_address[side] & 0x3F)]
         } else {
             0xFF
@@ -182,7 +192,7 @@ impl Ppu {
     pub fn store_vram(&mut self, address: u16, value: u8, clock: u64) {
         let at = self.vram_at(address);
         if self.vram[at] != value {
-            self.catch_up(clock);
+            self.catch_up(clock, Change::Tiles);
             self.vram[at] = value;
             self.drawn.vram_changed(at);
         }
@@ -201,7 +211,7 @@ impl Ppu {
     pub fn write_oam(&mut self, address: u16, value: u8, clock: u64) {
         let at = usize::from(address & 0xFF);
         if at < self.oam.len() && self.oam[at] != value && self.is_oam_writable(clock) {
-            self.before_change(clock);
+            self.before_change(clock, Change::Pixels);
             self.oam[at] = value;
             self.sprites.stale = true;
             self.after_change(clock);
@@ -211,7 +221,7 @@ impl Ppu {
     /// The copy unit replaces all sprites.
     pub fn store_oam(&mut self, sprites: &[u8; 160], clock: u64) {
         if self.oam != *sprites {
-            self.before_change(clock);
+            self.before_change(clock, Change::Pixels);
             self.oam = *sprites;
             self.sprites.stale = true;
             self.after_change(clock);
@@ -250,7 +260,12 @@ impl Ppu {
         if *slot == value {
             return;
         }
-        self.before_change(clock);
+        let change = match register {
+            0x42 => Change::Scroll,
+            0x43 => Change::Map,
+            _ => Change::Pixels,
+        };
+        self.before_change(clock, change);
         match register {
             0x42 => self.scy = value,
             0x43 => self.scx = value,
@@ -264,15 +279,18 @@ impl Ppu {
                     self.refresh_colors();
                 }
             }
-            0x4A => self.wy = value,
+            0x4A => {
+                self.wy = value;
+                self.window_reached |= self.is_on() && self.beam.line == value;
+            }
             _ => self.wx = value,
         }
         self.after_change(clock);
     }
 
     /// Everything up to now is drawn and timed with the old values.
-    fn before_change(&mut self, clock: u64) {
-        self.catch_up(clock);
+    fn before_change(&mut self, clock: u64, change: Change) {
+        self.catch_up(clock, change);
         self.settle(clock);
     }
 
@@ -298,7 +316,14 @@ impl Ppu {
         if old == value {
             return;
         }
-        self.before_change(clock);
+        let change = if (old ^ value) & (BACKGROUND_MAP | WINDOW_MAP) != 0 {
+            Change::Map
+        } else if (old ^ value) & LOW_TILES != 0 {
+            Change::Tiles
+        } else {
+            Change::Pixels
+        };
+        self.before_change(clock, change);
         self.lcdc = value;
         self.sprites.stale |= (old ^ value) & TALL_SPRITES != 0;
         match (old & LCD_ON != 0, value & LCD_ON != 0) {

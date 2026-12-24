@@ -93,23 +93,29 @@ impl Ppu {
 
     /// Clocks by which the sprites of a line make drawing longer.
     pub fn sprite_delay(&mut self, line: u8) -> u64 {
+        self.sprite_delays(line)
+            .map(|(_, delay)| delay as u64)
+            .sum()
+    }
+
+    /// Left edge of each sprite of a line, and the clocks it holds up drawing.
+    pub fn sprite_delays(&mut self, line: u8) -> impl Iterator<Item = (i32, i32)> {
         let mut buffer = [0; PER_LINE];
-        let scroll = u32::from(self.scx & 7);
-        let mut delay = 0;
-        let mut last_tile = u32::MAX;
-        for &index in self.sprites_on(line, true, &mut buffer) {
-            let x = u32::from(self.sprite(index).x);
-            if x >= 168 {
-                break;
-            }
+        let count = self.sprites_on(line, true, &mut buffer).len();
+        let positions = buffer.map(|index| i32::from(self.sprite(index).x));
+        let scroll = i32::from(self.scx & 7);
+        let mut last_tile = -1;
+        let on_screen = positions.into_iter().take(count).take_while(|&x| x < 168);
+        on_screen.map(move |x| {
             // The first sprite over a background tile also waits for that tile.
             let (tile, inside) = ((x + scroll) / 8, (x + scroll) % 8);
-            if tile != last_tile {
-                last_tile = tile;
-                delay += 5 - u64::from(inside.min(5));
-            }
-            delay += 6;
-        }
-        delay
+            let wait = if tile == last_tile {
+                0
+            } else {
+                5 - inside.min(5)
+            };
+            last_tile = tile;
+            (x - 8, 6 + wait)
+        })
     }
 }

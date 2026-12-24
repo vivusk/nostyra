@@ -11,9 +11,9 @@ const POWER_ON_TIME: u64 = 80 * FRAME;
 /// Counter behind the divider when the game takes over.
 const COUNTER: u64 = 0xABCC;
 const COUNTER_COLOR: u64 = 0x1EA0;
-/// The beam is on the last line of the frame, this far into it.
-const DOT: u64 = 400;
-const DOT_COLOR: u64 = 400;
+/// Where the beam is then: clocks since the top of the picture.
+const BEAM: u64 = 153 * LINE + 400;
+const BEAM_COLOR: u64 = 144 * LINE + 168;
 
 impl Console {
     pub(crate) fn start_up(&mut self) {
@@ -38,9 +38,7 @@ impl Console {
             self.show_logo();
         }
         let bus = &mut self.bus;
-        // Switched on so that line 153 is where it should be now.
-        let dot = if color { DOT_COLOR } else { DOT };
-        let on = POWER_ON_TIME - (153 * LINE + dot) + 4;
+        let on = POWER_ON_TIME - if color { BEAM_COLOR } else { BEAM } + 4;
         bus.button_lines = 0;
         bus.ppu.write(0x47, 0xFC, 0);
         (bus.ppu.obp, bus.sprite_copy.source) = if color {

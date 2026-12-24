@@ -7,6 +7,7 @@
 use nostyra_core_kit::state_fields;
 
 use crate::ppu::{Ppu, SPRITES_ON, WINDOW_ON};
+use crate::ppu_line::NO_WINDOW;
 
 pub const LINE: u64 = 456;
 pub const LINES: u8 = 154;
@@ -21,6 +22,10 @@ pub const DRAW: u64 = 84;
 const LOCKED: u64 = 80;
 /// Drawing takes at least this long.
 const SHORTEST_DRAW: u64 = 172;
+/// The window makes it this much longer.
+pub const WINDOW_DELAY: u64 = 6;
+/// Copies start this long after the end of drawing.
+const COPY_DELAY: u64 = 1;
 /// LY already shows 0 during most of the last line.
 const EARLY_ZERO: u64 = 4;
 
@@ -38,8 +43,12 @@ pub struct Beam {
     pub start: u64,
     /// The first line after switching on does not look for sprites.
     pub first: bool,
-    /// End of drawing on this line, once settings that still change can no longer move it.
+    /// End of drawing on this line without the window, once settings that still change can
+    /// no longer move it.
     pub fixed_end: u16,
+    /// The window began on this line; its settings changed last at this point of the line.
+    pub window_began: bool,
+    pub changed: u16,
     /// The sources of the STAT interrupt together form one signal; an interrupt comes when
     /// it rises. This is its level at the time `seen`.
     pub level: bool,
@@ -57,7 +66,7 @@ pub struct Beam {
     pub watched: bool,
 }
 
-state_fields!(Beam: line, start, first, fixed_end, level, seen, next_vblank, raised, equal);
+state_fields!(Beam: line, start, first, fixed_end, window_began, changed, level, seen, next_vblank, raised, equal);
 
 impl Default for Beam {
     fn default() -> Self {
@@ -66,6 +75,8 @@ impl Default for Beam {
             start: 0,
             first: false,
             fixed_end: 0,
+            window_began: false,
+            changed: 0,
             level: false,
             seen: 0,
             next_vblank: NEVER,
@@ -93,7 +104,7 @@ impl Ppu {
     fn next_beam_line(&mut self) {
         self.beam.start += LINE;
         self.beam.first = false;
-        self.beam.fixed_end = 0;
+        self.forget_line();
         if self.beam.line + 1 == LINES {
             self.complete_lines(VBLANK_LINE);
             self.restart_picture();
@@ -104,9 +115,15 @@ impl Ppu {
         }
     }
 
+    fn forget_line(&mut self) {
+        self.beam.fixed_end = 0;
+        self.beam.window_began = false;
+        self.beam.changed = 0;
+    }
+
     pub fn restart_picture(&mut self) {
         (self.next_line, self.next_x) = (0, 0);
-        self.window_line = 0;
+        (self.window_line, self.window_x) = (0, NO_WINDOW);
         (self.window_seen, self.window_reached) = (false, false);
     }
 
@@ -114,7 +131,7 @@ impl Ppu {
         self.beam.line = 0;
         self.beam.start = clock - SEARCH;
         self.beam.first = true;
-        self.beam.fixed_end = 0;
+        self.forget_line();
         self.beam.seen = clock;
         self.beam.next_vblank = self.beam.start + u64::from(VBLANK_LINE) * LINE;
         // The interrupt follows closely.
@@ -135,29 +152,65 @@ impl Ppu {
 
     /// End of drawing on a line, in clocks from its start.
     pub fn draw_end(&mut self, line: u8) -> u64 {
-        if line == self.beam.line && self.beam.fixed_end != 0 {
-            return u64::from(self.beam.fixed_end);
+        let current = line == self.beam.line;
+        let mut end = if current && self.beam.fixed_end != 0 {
+            u64::from(self.beam.fixed_end)
+        } else {
+            self.shortest_end(line)
+        };
+        if self.window_begins(line) {
+            end += WINDOW_DELAY;
         }
-        let mut length = SHORTEST_DRAW + u64::from(self.scx & 7);
-        if self.lcdc & WINDOW_ON != 0 && self.wx <= 166 {
-            let reached = self.window_reached || (self.next_line..=line).contains(&self.wy);
-            length += if reached { 6 } else { 0 };
-        }
+        end
+    }
+
+    /// The end without a window.
+    fn shortest_end(&mut self, line: u8) -> u64 {
+        let mut end = DRAW - 2 + SHORTEST_DRAW + u64::from(self.scx & 7);
         if self.lcdc & SPRITES_ON != 0 {
-            length += self.sprite_delay(line);
+            end += self.sprite_delay(line);
         }
         // The first line after switching on is a little out of step.
         if self.beam.first && line == self.beam.line {
-            length += 2;
+            end += 2;
         }
-        DRAW - 2 + length
+        end
+    }
+
+    /// Does the window begin on this line, as far as one can tell now?
+    fn window_begins(&self, line: u8) -> bool {
+        let current = line == self.beam.line;
+        if current && self.beam.window_began {
+            return true;
+        }
+        self.lcdc & WINDOW_ON != 0
+            && self.wx <= 166
+            && (self.window_reached || (self.next_line..=line).contains(&self.wy))
+            && (!current || self.window_dot() >= u64::from(self.beam.changed))
+    }
+
+    /// When the beam gets to the window's left edge.
+    fn window_dot(&self) -> u64 {
+        DRAW + 3 + u64::from(self.scx & 7) + u64::from(self.wx)
     }
 
     /// Before a register changes: what the rest of the line depends on was read already.
     fn fix_draw_end(&mut self, dot: u64) {
-        if dot >= DRAW && self.beam.fixed_end == 0 && self.beam.line < VBLANK_LINE {
-            self.beam.fixed_end = self.draw_end(self.beam.line) as u16;
+        if dot < DRAW || self.beam.line >= VBLANK_LINE {
+            return;
         }
+        if self.beam.fixed_end == 0 {
+            self.beam.fixed_end = self.shortest_end(self.beam.line) as u16;
+        }
+        if self.window_dot() < dot {
+            self.beam.window_began = self.window_begins(self.beam.line);
+        }
+        self.beam.changed = dot as u16;
+    }
+
+    /// At double speed, programs see the end of drawing a little later.
+    fn read_lag(&self) -> u64 {
+        2 * u64::from(self.fast)
     }
 
     fn mode(&mut self, dot: u64) -> u8 {
@@ -172,7 +225,7 @@ impl Ppu {
             0..SEARCH => 0,
             SEARCH..DRAW if self.beam.first => 0,
             SEARCH..DRAW => 2,
-            _ if dot < self.draw_end(self.beam.line) => 3,
+            _ if dot < self.draw_end(self.beam.line) + self.read_lag() => 3,
             _ => 0,
         }
     }
@@ -205,7 +258,7 @@ impl Ppu {
         }
         let dot = self.advance(clock);
         let end = if self.beam.line < VBLANK_LINE {
-            self.draw_end(self.beam.line)
+            self.draw_end(self.beam.line) + self.read_lag()
         } else {
             LINE
         };
@@ -231,6 +284,15 @@ impl Ppu {
         } else {
             LOCKED
         }
+    }
+
+    /// Colours are only looked up while pixels leave.
+    pub fn are_palettes_free(&mut self, clock: u64) -> bool {
+        if !self.is_on() {
+            return true;
+        }
+        let dot = self.advance(clock);
+        self.beam.line >= VBLANK_LINE || dot < DRAW || dot >= self.draw_end(self.beam.line) + 3
     }
 
     /// Writes still get through for a moment when reads no longer do.
@@ -272,7 +334,7 @@ impl Ppu {
         if line < VBLANK_LINE {
             let end = self.draw_end(line);
             if dot < end {
-                return self.beam.start + end;
+                return self.beam.start + end + COPY_DELAY;
             }
         }
         let (skip, next) = if line + 1 < VBLANK_LINE {
@@ -280,7 +342,7 @@ impl Ppu {
         } else {
             (LINES - line, 0)
         };
-        self.beam.start + u64::from(skip) * LINE + self.draw_end(next)
+        self.beam.start + u64::from(skip) * LINE + self.draw_end(next) + COPY_DELAY
     }
 
     /// The same, but not the pause that `clock` may be in.
@@ -289,7 +351,7 @@ impl Ppu {
             let next_line = self.beam.start + LINE;
             // Only looks ahead: the beam itself must not leave the present.
             if self.beam.line + 1 < VBLANK_LINE {
-                return next_line + self.draw_end(self.beam.line + 1);
+                return next_line + self.draw_end(self.beam.line + 1) + COPY_DELAY;
             }
             let first = u64::from(LINES - self.beam.line) * LINE;
             return self.beam.start + first + self.draw_end(0);

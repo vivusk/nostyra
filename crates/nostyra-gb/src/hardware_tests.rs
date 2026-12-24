@@ -1,7 +1,7 @@
 //! Runs test programs that others wrote to check emulators against real consoles.
 //!
 //! None of them are in the repository. Point `NOSTYRA_GB_TEST_ROMS` at a folder with the
-//! suites (mooneye, gbmicrotest, blargg); without it these tests only leave a note:
+//! suites (mooneye, gbmicrotest, blargg and others); without it these tests only leave a note:
 //! `NOSTYRA_GB_TEST_ROMS=<dir> cargo test --release -p nostyra-gb hardware -- --nocapture`
 
 use std::path::{Path, PathBuf};
@@ -37,18 +37,25 @@ fn console(path: &Path, color: bool) -> Option<Console> {
     Some(Console::new(&cartridge))
 }
 
-/// Mooneye programs send six numbers over the link port: Fibonacci's if all went well.
+/// Mooneye's and similar programs end with Fibonacci's numbers in the registers if all
+/// went well, and most send them over the link port.
 fn mooneye(path: &Path, color: bool) -> bool {
     let Some(mut console) = console(path, color) else {
         return false;
     };
     for _ in 0..60 * 20 {
         console.run_frame(0, false);
+        let cpu = &console.cpu;
+        if console.bus.serial.sent.ends_with(&[3, 5, 8, 13, 21, 34])
+            || (cpu.bc(), cpu.de(), cpu.hl()) == (0x0305, 0x080D, 0x1522)
+        {
+            return true;
+        }
         if console.bus.serial.sent.len() >= 6 {
             break;
         }
     }
-    console.bus.serial.sent.ends_with(&[3, 5, 8, 13, 21, 34])
+    false
 }
 
 /// Is a program meant for this console? Names end in the models they are for.
@@ -185,4 +192,124 @@ fn hardware_blargg() {
             println!("{name} (color {color}): {text} {ram}");
         }
     }
+}
+
+/// Programs that end with registers like Mooneye's, whatever model they are for.
+#[test]
+fn hardware_registers() {
+    for suite in ["same-suite", "age-test-roms", "mealybug-tearoom-tests"] {
+        let Some(folder) = folder(suite) else {
+            return;
+        };
+        for color in [false, true] {
+            let results: Vec<(String, bool)> = roms(&folder)
+                .iter()
+                .map(|path| {
+                    let name = path.strip_prefix(&folder).unwrap().display().to_string();
+                    (name, mooneye(path, color))
+                })
+                .filter(|(name, _)| !name.starts_with("ppu/m"))
+                .collect();
+            report(&format!("{suite}, color {color}"), &results);
+        }
+    }
+}
+
+/// Writes what every program shows after some seconds to `NOSTYRA_GB_PICTURES`, to be
+/// compared with the photographs in the suites.
+#[test]
+fn hardware_pictures() {
+    let (Some(folder), Some(out)) = (folder(""), std::env::var_os("NOSTYRA_GB_PICTURES")) else {
+        return;
+    };
+    let has_photograph = |path: &Path| {
+        let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
+        std::fs::read_dir(path.parent().unwrap())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .any(|name| name.starts_with(&stem) && name.ends_with(".png"))
+    };
+    let shoot = |path: &Path| {
+        let name = path.strip_prefix(&folder).unwrap().display().to_string();
+        for (color, model) in [(false, "dmg"), (true, "cgb")] {
+            let Some(mut console) = console(path, color) else {
+                continue;
+            };
+            for _ in 0..240 {
+                console.run_frame(0, true);
+            }
+            let mut file = b"P6 160 144 255\n".to_vec();
+            for pixel in console.picture() {
+                file.extend(&pixel.to_be_bytes()[1..]);
+            }
+            let file_name = format!("{}.{model}.ppm", name.replace('/', "+"));
+            std::fs::write(Path::new(&out).join(file_name), file).unwrap();
+        }
+    };
+    let mut paths = roms(&folder);
+    paths.retain(|path| has_photograph(path));
+    std::thread::scope(|scope| {
+        for part in paths.chunks(paths.len() / 8 + 1) {
+            scope.spawn(|| part.iter().for_each(|path| shoot(path)));
+        }
+    });
+}
+
+/// Gambatte's programs print a hexadecimal number; the file name has the right one for
+/// each model, as in `name_dmg08_out3_cgb04c_out1.gbc`.
+#[test]
+fn hardware_gambatte() {
+    let Some(folder) = folder("gambatte") else {
+        return;
+    };
+    let paths = roms(&folder);
+    let run = |paths: &[PathBuf]| -> Vec<(String, bool)> {
+        let mut results = Vec::new();
+        for path in paths {
+            let name = path.strip_prefix(&folder).unwrap().display().to_string();
+            for (color, model) in [(false, "dmg08"), (true, "cgb04c")] {
+                // What is right for the model is the first "out" after it.
+                let Some(at) = name.find(model) else { continue };
+                let Some(out) = name[at..].find("_out") else {
+                    continue;
+                };
+                let right: Vec<u8> = name[at + out + 4..]
+                    .chars()
+                    .map_while(|c| c.to_digit(16).map(|d| d as u8))
+                    .collect();
+                if right.is_empty() {
+                    continue;
+                }
+                let Some(mut console) = console(path, color) else {
+                    continue;
+                };
+                for _ in 0..16 {
+                    console.audio().clear();
+                    console.run_frame(0, false);
+                }
+                if let Some(audible) = name[at + out + 4..].strip_prefix("audio") {
+                    let samples = console.audio();
+                    let sounds = samples.iter().any(|s| s != &samples[0]);
+                    results.push((
+                        format!("{name} {model}: {sounds}"),
+                        audible.starts_with('1') == sounds,
+                    ));
+                    continue;
+                }
+                let shown = &console.bus.ppu.vram[0x1800..0x1800 + right.len()];
+                results.push((format!("{name} {model}: {shown:x?}"), shown == right));
+            }
+        }
+        results
+    };
+    let results: Vec<(String, bool)> = std::thread::scope(|scope| {
+        let parts: Vec<_> = paths
+            .chunks(paths.len() / 8 + 1)
+            .map(|part| scope.spawn(move || run(part)))
+            .collect();
+        parts.into_iter().flat_map(|p| p.join().unwrap()).collect()
+    });
+    report("gambatte", &results);
 }

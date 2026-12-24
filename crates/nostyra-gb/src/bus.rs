@@ -173,7 +173,7 @@ impl Bus {
             0xFF00.. => self.read_io(address as u8, clock),
             0x8000..=0x9FFF => {
                 self.status_was_read(clock);
-                self.ppu.read_vram(address, clock + self.late())
+                self.ppu.read_vram(address, self.look(clock))
             }
             0xF000..=0xFDFF => {
                 self.mem[self.wram_at + self.upper_wram() + usize::from(address & 0xFFF)]
@@ -184,7 +184,7 @@ impl Bus {
                     self.steady_until = clock;
                     return 0xFF;
                 }
-                self.ppu.read_oam(address, clock + self.late())
+                self.ppu.read_oam(address, self.look(clock))
             }
             0xA000..=0xBFFF if self.mapper.ram_window() == RamWindow::Chip => {
                 self.steady_until = clock;
@@ -200,9 +200,11 @@ impl Bus {
 
     /// The value depends on where the beam is.
     pub fn status_was_read(&mut self, clock: u64) {
-        let late = self.late();
-        let change = self.ppu.next_status_change(clock + late);
-        self.steady_until = self.steady_until.min(change - late);
+        let look = self.look(clock);
+        let change = self.ppu.next_status_change(look);
+        self.steady_until = self
+            .steady_until
+            .min(change.saturating_sub(look - look.min(clock)));
     }
 
     #[inline(never)]
@@ -233,6 +235,15 @@ impl Bus {
             _ => {}
         }
         clock
+    }
+
+    /// How long an interrupt has to be there to end HALT with the next machine cycle.
+    pub fn wake_delay(&self) -> u64 {
+        match (self.color, self.cycle) {
+            (true, 4) => 4,
+            (true, _) => 3,
+            (false, _) => 2,
+        }
     }
 
     pub fn pending_irqs(&self) -> u8 {

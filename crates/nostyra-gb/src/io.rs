@@ -1,6 +1,6 @@
 //! The registers at 0xFF00.
 
-use crate::bus::{Bus, TIMER_IRQ};
+use crate::bus::{Bus, SERIAL_IRQ, TIMER_IRQ};
 use crate::copy_units::CopyMode;
 
 /// Registers only the Game Boy Color has.
@@ -15,7 +15,10 @@ impl Bus {
         }
         match register {
             0x00 => 0xC0 | self.button_lines | self.button_inputs(),
-            0x01 | 0x02 => self.serial.read(register, clock, &self.timer, self.color),
+            0x01 | 0x02 => {
+                self.settle_serial(clock);
+                self.serial.read(register, clock, &self.timer, self.color)
+            }
             0x04 => {
                 let next = (self.timer.counter(clock) >> 8) + 1;
                 self.steady_until = self.steady_until.min(self.timer.time_of(next << 8));
@@ -29,6 +32,7 @@ impl Bus {
             0x0F => {
                 self.settle_picture(clock);
                 self.settle_timer(clock);
+                self.settle_serial(clock);
                 if self.ppu.stat != 0 {
                     self.steady_until = clock;
                 }
@@ -41,7 +45,7 @@ impl Bus {
             0x46 => self.sprite_copy.source,
             0x41 | 0x44 => {
                 self.status_was_read(clock);
-                self.ppu.read(register, clock + self.late())
+                self.ppu.read(register, self.look(clock))
             }
             0x40..=0x4B => self.ppu.read(register, clock),
             0x4D => 0x7E | u8::from(self.cycle == 2) << 7 | u8::from(self.speed_armed),
@@ -52,8 +56,9 @@ impl Bus {
             0x68 | 0x6A => 0x40 | self.ppu.palette_address[usize::from(register - 0x68) / 2],
             0x69 | 0x6B => {
                 self.status_was_read(clock);
+                let look = self.look(clock);
                 self.ppu
-                    .read_palette(usize::from(register - 0x69) / 2, clock)
+                    .read_palette(usize::from(register - 0x69) / 2, look)
             }
             0x6C => 0xFE | u8::from(self.ppu.left_wins),
             0x70 => 0xF8 | self.wram_bank,
@@ -78,6 +83,7 @@ impl Bus {
                 return clock;
             }
             0x01 | 0x02 => {
+                self.settle_serial(clock);
                 self.serial
                     .write(register, value, clock, &self.timer, self.color);
             }
@@ -88,6 +94,8 @@ impl Bus {
             }
             0x0F => {
                 self.settle_picture(clock);
+                self.settle_timer(clock);
+                self.settle_serial(clock);
                 self.irq_flags = value & 0x1F;
             }
             0x10..=0x3F => {
@@ -132,6 +140,13 @@ impl Bus {
         }
     }
 
+    fn settle_serial(&mut self, clock: u64) {
+        if self.serial.settle(clock) {
+            self.irq_flags |= SERIAL_IRQ;
+            self.reschedule();
+        }
+    }
+
     /// Brings the interrupt flags of the picture chip up to date.
     pub fn settle_picture(&mut self, clock: u64) {
         self.ppu.settle(clock);
@@ -140,8 +155,12 @@ impl Bus {
     }
 
     /// Reads look at the chip a little after their machine cycle has begun.
-    pub fn late(&self) -> u64 {
-        self.cycle / 4
+    pub fn look(&self, clock: u64) -> u64 {
+        if self.cycle == 4 {
+            clock + 1
+        } else {
+            clock
+        }
     }
 
     /// The STAT signal is followed closely only while its interrupt is enabled.
@@ -152,12 +171,15 @@ impl Bus {
 
     pub fn restart_divider(&mut self, clock: u64) {
         self.settle_timer(clock);
+        self.settle_serial(clock);
         // The bit that clocks the sound channels: one further up at double speed.
         let bit = 12 + u32::from(self.timer.speed & 1);
         let falls = self.timer.counter(clock) >> bit & 1 != 0;
         self.sound.restart_divider(clock, falls);
+        let before = self.timer.clone();
         self.timer.restart_divider(clock);
-        self.serial.divider_restarted(clock, &self.timer);
+        self.serial.restart_divider(clock, &before, &self.timer);
+        self.settle_serial(clock);
     }
 
     fn write_block_copy(&mut self, register: u8, value: u8, clock: u64) -> u64 {

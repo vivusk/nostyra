@@ -37,6 +37,8 @@ impl StateItem for Ppu {
             next_line,
             next_x,
             window_line,
+            window_x,
+            line_scroll,
             window_seen,
             window_reached,
             warming_up
@@ -121,6 +123,7 @@ impl Console {
         let bus = &mut self.bus;
         bus.timer.speed &= u8::from(bus.color);
         bus.cycle = 4 >> bus.timer.speed;
+        bus.ppu.fast = bus.timer.speed == 1;
         bus.repair_times();
         bus.map_memory();
         bus.watch_status(bus.clock);
