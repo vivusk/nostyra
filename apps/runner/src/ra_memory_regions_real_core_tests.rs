@@ -8,6 +8,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stdout)]
 
+use std::path::Path;
 use std::sync::PoisonError;
 
 use achievements::{LazyMemoryRegions, RegionStatus};
@@ -112,9 +113,20 @@ pub(crate) fn check_system(
     probes: &[Probe],
     gl: Option<&dyn HwRenderProvider>,
 ) -> Result<Vec<Option<u8>>, String> {
-    let spec = system_catalog::system(system_id).unwrap();
     let rom = repo(&format!("test-assets/roms/{rom}"));
-    let mut core = load_ra_core(system_id, core_id, &rom, gl)?;
+    check_rom(system_id, core_id, &rom, probes, gl)
+}
+
+/// [`check_system`] with a ROM from anywhere.
+pub(crate) fn check_rom(
+    system_id: &str,
+    core_id: Option<&str>,
+    rom: &Path,
+    probes: &[Probe],
+    gl: Option<&dyn HwRenderProvider>,
+) -> Result<Vec<Option<u8>>, String> {
+    let spec = system_catalog::system(system_id).unwrap();
+    let mut core = load_ra_core(system_id, core_id, rom, gl)?;
     let name = format!("{} {system_id}", core.core.id);
     let session = &mut core.session;
     let console = u32::from(spec.ra_console_id.unwrap());

@@ -138,5 +138,6 @@ impl Console {
         bus.map_memory();
         bus.watch_status(bus.clock);
         bus.reschedule();
+        self.copy_registers();
     }
 }

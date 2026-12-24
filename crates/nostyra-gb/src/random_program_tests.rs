@@ -101,7 +101,7 @@ fn part(program: &mut Vec<u8>, random: &mut Random, color: bool) {
 }
 
 /// Three equal machines with the program for this seed.
-fn machines(seed: u32, color: bool) -> [Console; 3] {
+pub fn machines(seed: u32, color: bool) -> [Console; 3] {
     let mut random = Random(seed.wrapping_mul(7919) + 3);
     // LD SP,$DFF0; LD HL,$C000; then in VBlank: zero in both palettes and in OAM.
     let mut program = vec![0x31, 0xF0, 0xDF, 0x21, 0x00, 0xC0];

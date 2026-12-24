@@ -7,6 +7,7 @@ use crate::timer::Timer;
 
 const BITS: u64 = 8;
 
+#[derive(Clone)]
 pub struct Serial {
     data: u8,
     control: u8,

@@ -78,6 +78,16 @@ pub struct Ppu {
     pub drawn: DrawnLines,
 }
 
+/// How far the chip has got: all that a look at it can change.
+#[derive(Clone, Copy)]
+pub struct Position {
+    beam: Beam,
+    line: (u8, u8),
+    window: (u8, u8, bool, bool),
+    line_scroll: u8,
+    warming_up: bool,
+}
+
 impl Ppu {
     pub fn new(color: bool) -> Self {
         let mut ppu = Self {
@@ -116,6 +126,34 @@ impl Ppu {
         };
         ppu.refresh_colors();
         ppu
+    }
+
+    pub fn position(&self) -> Position {
+        Position {
+            beam: self.beam,
+            line: (self.next_line, self.next_x),
+            window: (
+                self.window_line,
+                self.window_x,
+                self.window_seen,
+                self.window_reached,
+            ),
+            line_scroll: self.line_scroll,
+            warming_up: self.warming_up,
+        }
+    }
+
+    pub fn set_position(&mut self, position: Position) {
+        self.beam = position.beam;
+        (self.next_line, self.next_x) = position.line;
+        (
+            self.window_line,
+            self.window_x,
+            self.window_seen,
+            self.window_reached,
+        ) = position.window;
+        self.line_scroll = position.line_scroll;
+        self.warming_up = position.warming_up;
     }
 
     /// Works out all colours again from the registers.

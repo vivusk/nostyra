@@ -420,8 +420,14 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - Known differences from the hardware: no bus conflicts during a sprite copy (537 of the Gambatte failures), no sprite memory corruption bug, changes in the middle of a line can be a few pixels off, and sound channels can start a few clocks off.
 - Missing: Super Game Boy borders and colours, rumble, colours for Game Boy games on the Color, link cable and infrared, MBC6, TAMA5 and M161 cartridges, pictures for the camera and a real tilt sensor (the kit has neither).
 - Memory map (§3.9): fixed banks, not the selected ones. Cartridge RAM bank 0 at $A000, the others from $16000; work RAM
-  banks 0 and 1 at $C000 and $D000, banks 2 to 7 (Color) from $10000; high RAM at $FF80. ROM, video memory, sprite
-  memory and I/O registers are not in the map (mGBA has them).
+  banks 0 and 1 at $C000 and $D000, banks 2 to 7 (Color) from $10000; high RAM at $FF80. As in
+  mGBA, ROM at $0000 is the first 32 KiB of the file (for MMM01, too, which starts up in its last 32 KiB), and $8000
+  is video memory bank 0. Sprite memory is the 160 bytes at $FE00.
+- I/O registers at $FF00 and the interrupt enable register at $FFFF are a copy (`register_copy.rs`), because many are
+  only worked out when they are read. It holds what the program would read at the end of the last frame, is renewed
+  after every frame, reset and state load, is not part of the state and changes nothing in the machine. mGBA shows
+  its stored bytes instead: unused and write-only bits differ (`OTHER_CONTENTS` in
+  `own_cores_achievements_suite_tests.rs`).
 
 ### 3.12 Own Game Boy Advance core (`crates/nostyra-gba`)
 - Plays `.gba` files. An interpreter for the ARM7TDMI in safe Rust, without a JIT, built like the other cores (§3.9). No BIOS file: games start at once, and `bios*.rs` do in Rust what the BIOS calls do, with roughly their time.

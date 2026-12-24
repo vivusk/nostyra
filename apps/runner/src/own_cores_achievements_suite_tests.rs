@@ -75,23 +75,63 @@ fn own_cores_achievements_suite_has_every_system() {
 }
 
 /// RA addresses of a system, one row for each range.
-type Table = &'static [(&'static str, Range<usize>)];
+pub(crate) type Table = &'static [(&'static str, Range<usize>)];
 
 /// Where only the default core shows something.
 const ONLY_IN_THE_DEFAULT_CORE: Table = &[
-    // ROM, video and sprite memory and the registers: our map has RAM only.
-    ("gb", 0..0xA000),
-    ("gb", 0xFE00..0xFF80),
-    ("gb", 0xFFFF..0x1_0000),
-    ("gbc", 0..0xA000),
-    ("gbc", 0xFE00..0xFF80),
-    ("gbc", 0xFFFF..0x1_0000),
     // mGBA shows 64 KiB for a cartridge with 32 KiB of SRAM.
     ("gba", 0x5_0000..0x5_8000),
 ];
 
 /// Other contents after the same frames.
-const OTHER_CONTENTS: Table = &[
+///
+/// Of the Game Boy's registers our core shows what the program would read. mGBA shows what it
+/// has stored: bits that always read as 1 are 0 there, and so are registers that do not exist.
+pub(crate) const OTHER_CONTENTS: Table = &[
+    // What is left of the start-up program's pictures: the trademark sign and, on the Color,
+    // the end of the logo. Ours leaves out the first and clears the second away.
+    ("gb", 0x8190..0x81A0),
+    ("gb", 0x9910..0x9911),
+    ("gbc", 0x8010..0x8030),
+    ("gbc", 0x8190..0x81A0),
+    // SC and a gap; on the Color also DIV, because its start-up program ends at another time.
+    ("gb", 0xFF02..0xFF04),
+    ("gbc", 0xFF02..0xFF05),
+    // TAC and a gap.
+    ("gb", 0xFF07..0xFF0F),
+    ("gbc", 0xFF07..0xFF0F),
+    // The write-only parts of the sound registers, gaps, and the unused bits of NR52. The two
+    // bits of NR11 that can be read are the same.
+    ("gb", 0xFF11..0xFF12),
+    ("gb", 0xFF13..0xFF16),
+    ("gb", 0xFF18..0xFF1A),
+    ("gb", 0xFF1D..0xFF20),
+    ("gb", 0xFF23..0xFF24),
+    ("gb", 0xFF26..0xFF30),
+    ("gbc", 0xFF11..0xFF12),
+    ("gbc", 0xFF13..0xFF16),
+    ("gbc", 0xFF18..0xFF1A),
+    ("gbc", 0xFF1D..0xFF20),
+    ("gbc", 0xFF23..0xFF24),
+    ("gbc", 0xFF26..0xFF30),
+    // The Color starts with a pattern in the wave table, mGBA with zeros.
+    ("gbc", 0xFF31..0xFF40),
+    // The highest bit of STAT.
+    ("gb", 0xFF41..0xFF42),
+    ("gbc", 0xFF41..0xFF42),
+    // The last sprite copy, before there was one.
+    ("gbc", 0xFF46..0xFF47),
+    // The switch that turned the start-up program off, write-only; gaps, KEY1 and VBK.
+    ("gb", 0xFF50..0xFF51),
+    ("gbc", 0xFF4C..0xFF51),
+    // RP, gaps and BCPS, then OCPS, OPRI, a gap, SVBK, a gap, and 0xFF75.
+    ("gbc", 0xFF56..0xFF69),
+    ("gbc", 0xFF6A..0xFF6B),
+    ("gbc", 0xFF6C..0xFF72),
+    ("gbc", 0xFF75..0xFF76),
+    // Gaps.
+    ("gb", 0xFF78..0xFF80),
+    ("gbc", 0xFF78..0xFF80),
     // Memory that the ROM never writes. Work RAM (and its mirror) begins with a pattern in
     // mGBA and with zeros here, and mGBA's start leaves other things in high RAM.
     ("gbc", 0xC000..0xFE00),
@@ -103,7 +143,7 @@ const OTHER_CONTENTS: Table = &[
     ("lynx", 0x1F6..0x200),
 ];
 
-fn listed(table: Table, system: &str, address: usize) -> bool {
+pub(crate) fn listed(table: Table, system: &str, address: usize) -> bool {
     table
         .iter()
         .any(|(id, range)| *id == system && range.contains(&address))

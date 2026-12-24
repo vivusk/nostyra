@@ -41,6 +41,8 @@ pub enum Chip {
 pub struct Cartridge {
     /// Padded to a power of two, at least 32 KiB.
     pub rom: Vec<u8>,
+    /// Where the file begins in `rom`: not at 0 if the file was in the wrong order.
+    pub file_start: usize,
     pub chip: Chip,
     pub has_clock: bool,
     /// Bytes of cartridge RAM, as large as mGBA makes the `.srm` file.
@@ -60,7 +62,8 @@ impl Cartridge {
         let last = rom.len() - 2 * ROM_BANK;
         let is_mmm01 = |at: usize| has_logo(&rom, at) && matches!(rom[at + 0x147], 0x0B..=0x0D);
         let (at_end, at_start) = (is_mmm01(last), is_mmm01(0));
-        if at_start && !at_end {
+        let swapped = at_start && !at_end;
+        if swapped {
             // Read from the cartridge without that in mind, the last 32 KiB came first.
             rom.rotate_left(2 * ROM_BANK);
         }
@@ -93,6 +96,7 @@ impl Cartridge {
         };
         Ok(Self {
             chip,
+            file_start: if swapped { last } else { 0 },
             has_clock: matches!(kind, 0x0F | 0x10),
             ram_size,
             color: rom[header + 0x143] & 0x80 != 0,

@@ -1,11 +1,12 @@
 //! The whole machine.
 
 use crate::bus::{Bus, WRAM_BANK};
-use crate::cartridge::Cartridge;
+use crate::cartridge::{Cartridge, ROM_BANK};
 use crate::cpu_opcodes::{run, Stop};
 use crate::cpu_registers::Registers;
-use crate::ppu::{HEIGHT, WIDTH};
+use crate::ppu::{HEIGHT, VRAM_BANK, WIDTH};
 use crate::ppu_timing::FRAME;
+use crate::register_copy::{RegisterCopy, REGISTERS};
 
 /// Clocks it takes to change to normal and to double speed. The divider stands still.
 const SPEED_CHANGE: [u64; 2] = [65532, 65544];
@@ -18,6 +19,8 @@ pub struct Console {
     pub(crate) hung: bool,
     /// The byte after HALT is read twice.
     pub(crate) repeat_byte: bool,
+    /// Not part of the state.
+    pub(crate) registers: RegisterCopy,
 }
 
 impl Console {
@@ -28,8 +31,10 @@ impl Console {
             stopped: false,
             hung: false,
             repeat_byte: false,
+            registers: [0; REGISTERS + 1],
         };
         console.start_up();
+        console.copy_registers();
         console
     }
 
@@ -39,6 +44,7 @@ impl Console {
         (self.stopped, self.hung, self.repeat_byte) = (false, false, false);
         self.bus.reset();
         self.start_up();
+        self.copy_registers();
     }
 
     pub fn is_color(&self) -> bool {
@@ -47,6 +53,11 @@ impl Console {
 
     /// Runs one frame. Without `render` the picture is not drawn.
     pub fn run_frame(&mut self, buttons: u8, render: bool) {
+        self.play_frame(buttons, render);
+        self.copy_registers();
+    }
+
+    pub(crate) fn play_frame(&mut self, buttons: u8, render: bool) {
         let start = self.bus.clock;
         self.bus.ppu.begin_frame(render);
         self.bus.set_buttons(buttons);
@@ -189,19 +200,32 @@ impl Console {
         self.bus.wram()
     }
 
-    /// Every RAM and its address. What the game can only switch to has one beyond the
-    /// console's 64 KiB: work RAM from bank 2 on, cartridge RAM from bank 1 on.
+    /// All memory and its address. Which banks the game has chosen does not matter: ROM is
+    /// the first 32 KiB of the file, video memory bank 0, both as in mGBA. RAM that the game
+    /// can only switch to has an address beyond the console's 64 KiB: work RAM from bank 2
+    /// on, cartridge RAM from bank 1 on. Blocks never move, and are only for reading.
     pub fn memory_map(&mut self, add: &mut dyn FnMut(u32, &mut [u8])) {
         const RAM_BANK: usize = 0x2000;
-        for (bank, ram) in self.bus.cartridge_ram().chunks_mut(RAM_BANK).enumerate() {
+        let bus = &mut self.bus;
+        for bank in 0..2 {
+            let at = bank * ROM_BANK;
+            add(at as u32, &mut bus.mem[bus.file_start + at..][..ROM_BANK]);
+        }
+        add(0x8000, &mut bus.ppu.vram[..VRAM_BANK]);
+        for (bank, ram) in bus.cartridge_ram().chunks_mut(RAM_BANK).enumerate() {
             let start = if bank == 0 { 0xA000 } else { 0x1_4000 };
             add((start + bank * RAM_BANK) as u32, ram);
         }
-        for (bank, ram) in self.bus.wram().chunks_mut(WRAM_BANK).enumerate() {
+        for (bank, ram) in bus.wram().chunks_mut(WRAM_BANK).enumerate() {
             let start = if bank < 2 { 0xC000 } else { 0xE000 };
             add((start + bank * WRAM_BANK) as u32, ram);
         }
-        add(0xFF80, &mut self.bus.hram);
+        add(0xFE00, &mut bus.ppu.oam);
+        let (registers, irq_enable) = self.registers.split_at_mut(REGISTERS);
+        add(0xFF00, registers);
+        // Before high RAM, whose block frontends round up to 128 bytes.
+        add(0xFFFF, irq_enable);
+        add(0xFF80, &mut bus.hram);
     }
 
     /// The 48 bytes of a cartridge clock; empty without one.

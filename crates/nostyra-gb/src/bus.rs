@@ -28,6 +28,8 @@ pub struct Bus {
     /// Added to an address, wrapping, these give its place in `mem`.
     pub read_map: [u32; 16],
     pub write_map: [u32; 16],
+    /// Where the file begins in the ROM.
+    pub file_start: usize,
     pub wram_at: usize,
     pub ram_at: usize,
     pub hram: [u8; 127],
@@ -87,6 +89,7 @@ impl Bus {
             mem,
             read_map: [NOT_MEMORY; 16],
             write_map: [NOT_MEMORY; 16],
+            file_start: cartridge.file_start,
             wram_at,
             ram_at,
             hram: [0; 127],
@@ -276,7 +279,10 @@ impl Bus {
         self.button_lines = 0x30;
         self.timer = Timer::new();
         self.serial = Serial::default();
-        self.ppu = Ppu::new(self.color);
+        // Video memory stays in its place: frontends know the address.
+        let ppu = std::mem::replace(&mut self.ppu, Ppu::new(self.color));
+        self.ppu.vram = ppu.vram;
+        self.ppu.vram.fill(0);
         self.sound = Sound::new(self.model());
         self.sprite_copy = SpriteCopy::default();
         self.block_copy = BlockCopy::default();

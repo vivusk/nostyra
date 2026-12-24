@@ -35,6 +35,7 @@ mod ppu_sprites;
 mod ppu_timing;
 #[cfg(test)]
 mod random_program_tests;
+mod register_copy;
 mod save_state;
 mod serial;
 #[cfg(test)]

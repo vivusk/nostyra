@@ -197,7 +197,6 @@ fn the_memory_map_gives_every_bank_its_own_address() {
     }
     c.poke(0xFF80, 0x60);
     c.poke(0xFFFE, 0x61);
-    c.poke(0xFFFF, 0x62);
     let ram = [0xA123, 0x1_6123, 0x1_8123, 0x1_A123, 0x1_C123];
     let found = ram.map(|address| mapped(&mut c, address));
     assert_eq!(
@@ -207,14 +206,79 @@ fn the_memory_map_gives_every_bank_its_own_address() {
     let work = [0xC123, 0xD123, 0x1_0123, 0x1_1123, 0x1_5123];
     let found = work.map(|address| mapped(&mut c, address));
     assert_eq!(found, [0x50, 0x51, 0x52, 0x53, 0x57].map(Some));
-    let high = [0xFF80, 0xFFFE, 0xFFFF].map(|address| mapped(&mut c, address));
-    assert_eq!(high, [Some(0x60), Some(0x61), None]);
+    let high = [0xFF80, 0xFFFE].map(|address| mapped(&mut c, address));
+    assert_eq!(high, [0x60, 0x61].map(Some));
 
     // A Game Boy without cartridge RAM.
     let mut c = console(0, 0, false, 32 * KB, &[]);
     let blocks = memory_map(&mut c).into_iter();
     let places: Vec<_> = blocks.map(|(start, size, _)| (start, size)).collect();
-    assert_eq!(places, [(0xC000, 0x1000), (0xD000, 0x1000), (0xFF80, 127)]);
+    let expected = [
+        (0x0000, 0x4000),
+        (0x4000, 0x4000),
+        (0x8000, 0x2000),
+        (0xC000, 0x1000),
+        (0xD000, 0x1000),
+        (0xFE00, 160),
+        (0xFF00, 128),
+        (0xFFFF, 1),
+        (0xFF80, 127),
+    ];
+    assert_eq!(places, expected);
+}
+
+/// Achievements must not see a different bank whenever the game chooses one.
+#[test]
+fn mapped_rom_is_the_first_two_banks() {
+    let numbers = |c: &mut Console| [0x0000, 0x4000, 0x7FFF].map(|address| mapped(c, address));
+    let ends = [(0x7FFF, &[0x71][..]), (0x1_FFFF, &[0x72])];
+    // Without a chip, MBC1, MBC2, MBC3, MBC5, MBC7, HuC3, HuC1.
+    for kind in [0x00, 0x01, 0x05, 0x11, 0x19, 0x22, 0xFE, 0xFF] {
+        let mut c = console(kind, 0, false, 128 * KB, &ends);
+        assert_eq!(c.banks(), (0, 1), "type {kind:#X}");
+        let first = [Some(0), Some(1), Some(0x71)];
+        assert_eq!(numbers(&mut c), first, "type {kind:#X}");
+        c.poke(0x2100, 7);
+        assert_eq!(c.banks(), (0, if kind == 0 { 1 } else { 7 }));
+        assert_eq!(numbers(&mut c), first, "type {kind:#X}, another bank");
+        c.reset();
+        assert_eq!(numbers(&mut c), first, "type {kind:#X}, reset");
+    }
+}
+
+/// MMM01 begins with the menu in its last two banks, but mGBA shows the beginning of the
+/// file for it, too. That is the menu only if the file has it there.
+#[test]
+fn mapped_rom_of_a_collection_is_the_beginning_of_the_file() {
+    let logo: &[u8] = &[0xCE, 0xED, 0x66, 0x66];
+    for menu in [96 * KB, 0] {
+        let parts = [(menu + 0x104, logo), (menu + 0x147, &[0x0B][..])];
+        let mut c = console(0, 0, false, 128 * KB, &parts);
+        let numbers = |c: &mut Console| [0x0000, 0x4000].map(|address| mapped(c, address));
+        assert_eq!(c.banks().0, if menu == 0 { 0 } else { 6 }, "what runs");
+        assert_eq!(numbers(&mut c), [Some(0), Some(1)]);
+        // Bank 2 as the first one of a game, then the lock.
+        c.poke(0x2000, 2);
+        c.poke(0x0000, 0x40);
+        assert_eq!(numbers(&mut c), [Some(0), Some(1)]);
+    }
+}
+
+#[test]
+fn mapped_video_memory_is_bank_0() {
+    let mut c = console(0x1B, 3, true, 128 * KB, &[]);
+    c.poke(0xFF40, 0);
+    for bank in [0, 1] {
+        c.poke(0xFF4F, bank);
+        c.poke(0x8000, 0x10 | bank);
+        c.poke(0x9FFF, 0x20 | bank);
+        c.poke(0xFE00 + u16::from(bank) * 159, 0x30 | bank);
+    }
+    assert_eq!((c.peek(0x8000), c.peek(0x9FFF)), (0x11, 0x21));
+    let video = [0x8000, 0x9FFF].map(|address| mapped(&mut c, address));
+    assert_eq!(video, [0x10, 0x20].map(Some));
+    let sprites = [0xFE00, 0xFE9F, 0xFEA0].map(|address| mapped(&mut c, address));
+    assert_eq!(sprites, [Some(0x30), Some(0x31), None]);
 }
 
 #[test]
@@ -222,9 +286,19 @@ fn mapped_memory_does_not_move() {
     let mut c = console(0x1B, 3, true, 128 * KB, &[]);
     let blocks = memory_map(&mut c);
     c.run_frame(0, true);
+    // Other banks of ROM, cartridge RAM, video memory and work RAM.
+    for (address, value) in [(0x2000, 5), (0x4000, 2), (0xFF4F, 1), (0xFF70, 6)] {
+        c.poke(address, value);
+    }
+    assert!(memory_map(&mut c) == blocks, "after other banks");
     let saved = state(&mut c);
+    c.poke(0xFF40, 0);
+    c.poke(0xFF4F, 0);
+    c.poke(0x8000, 0x55);
+    assert_eq!(mapped(&mut c, 0x8000), Some(0x55));
     c.reset();
     assert!(memory_map(&mut c) == blocks, "after a reset");
+    assert_eq!(mapped(&mut c, 0x8000), Some(0));
     c.run_frame(0, true);
     assert!(c.load_state(&saved));
     assert!(memory_map(&mut c) == blocks, "after loading a state");

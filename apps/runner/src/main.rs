@@ -64,6 +64,8 @@ mod on_screen_status;
 #[cfg(test)]
 mod own_cores_achievements_suite_tests;
 #[cfg(test)]
+mod own_cores_game_boy_map_tests;
+#[cfg(test)]
 mod own_cores_netplay_synctest_tests;
 #[cfg(test)]
 mod own_cores_real_core_suite_tests;

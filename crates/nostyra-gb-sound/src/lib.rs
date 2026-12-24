@@ -286,6 +286,18 @@ impl Sound {
 
     pub fn read(&mut self, register: u8, clock: u64) -> u8 {
         self.run_to(clock);
+        self.value(register, clock)
+    }
+
+    /// The same for all registers from 0x10 to 0x3F at once.
+    pub fn read_all(&mut self, clock: u64) -> [u8; 0x30] {
+        self.run_to(clock);
+        std::array::from_fn(|at| self.value(NR10 + at as u8, clock))
+    }
+
+    /// Call `run_to` first.
+    #[inline]
+    fn value(&mut self, register: u8, clock: u64) -> u8 {
         match register {
             NR52 => {
                 let playing = [

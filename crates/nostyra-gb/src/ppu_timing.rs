@@ -49,6 +49,7 @@ pub enum Look {
     Palettes,
 }
 
+#[derive(Clone, Copy)]
 pub struct Beam {
     pub line: u8,
     /// Time the line began. The chip has to be on.
