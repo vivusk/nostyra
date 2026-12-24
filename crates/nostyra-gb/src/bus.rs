@@ -6,11 +6,13 @@ use crate::copy_units::{BlockCopy, SpriteCopy};
 use crate::idle_loop::WaitLoop;
 use crate::mapper::{Mapper, RamWindow};
 use crate::ppu::Ppu;
-use crate::ppu_timing::NEVER;
+use crate::ppu_timing::{Look, NEVER};
 use crate::serial::Serial;
 use crate::sound::{Model, Sound};
 use crate::timer::Timer;
 
+/// Clocks per second.
+pub const CLOCK_RATE: u64 = 4_194_304;
 pub const WRAM_BANK: usize = 0x1000;
 pub const WRAM: usize = 8 * WRAM_BANK;
 /// Page table entry that leads outside of memory for every address, also after wrapping.
@@ -179,19 +181,19 @@ impl Bus {
             0xFF80..=0xFFFE => self.hram[usize::from(address & 0x7F)],
             0xFF00.. => self.read_io(address as u8, clock),
             0x8000..=0x9FFF => {
-                self.status_was_read(clock);
-                self.ppu.read_vram(address, self.look(clock))
+                let time = self.look_at_picture(Look::Memory, clock);
+                self.ppu.read_vram(address, time)
             }
             0xF000..=0xFDFF => {
                 self.mem[self.wram_at + self.upper_wram() + usize::from(address & 0xFFF)]
             }
             0xFE00.. => {
-                self.status_was_read(clock);
+                let time = self.look_at_picture(Look::Memory, clock);
                 if self.sprite_copy.is_busy(clock) {
                     self.steady_until = clock;
                     return 0xFF;
                 }
-                self.ppu.read_oam(address, self.look(clock))
+                self.ppu.read_oam(address, time)
             }
             0xA000..=0xBFFF if self.mapper.ram_window() == RamWindow::Chip => {
                 self.steady_until = clock;
@@ -205,13 +207,14 @@ impl Bus {
         }
     }
 
-    /// The value depends on where the beam is.
-    pub fn status_was_read(&mut self, clock: u64) {
-        let look = self.look(clock);
-        let change = self.ppu.next_status_change(look);
-        self.steady_until = self
-            .steady_until
-            .min(change.saturating_sub(look - look.min(clock)));
+    /// The value depends on where the beam is. Returns when the chip is looked at.
+    pub fn look_at_picture(&mut self, look: Look, clock: u64) -> u64 {
+        // Reads look a little after their machine cycle has begun.
+        let time = if self.cycle == 4 { clock + 1 } else { clock };
+        let change = self.ppu.next_change_of(look, time);
+        let steady = change.saturating_sub(time - clock);
+        self.steady_until = self.steady_until.min(steady);
+        time
     }
 
     #[inline(never)]
@@ -230,7 +233,7 @@ impl Bus {
             }
             0xFE00.. => {
                 if !self.sprite_copy.is_busy(clock) {
-                    self.ppu.write_oam(address, value, clock);
+                    self.change_picture(clock, |ppu| ppu.write_oam(address, value, clock));
                     self.reschedule();
                 }
             }
@@ -284,16 +287,17 @@ impl Bus {
         let now = &mut self.clock;
         *now = (*now).clamp(1 << 20, 1 << 60);
         let (clock, frame) = (*now, crate::ppu_timing::FRAME);
-        let near = |time: &mut u64| *time = (*time).clamp(clock - 2 * frame, clock);
-        near(&mut self.ppu.beam.start);
-        near(&mut self.ppu.beam.seen);
         if self.ppu.is_on() {
+            let near = |time: &mut u64| *time = (*time).clamp(clock - 2 * frame, clock);
+            near(&mut self.ppu.beam.start);
+            near(&mut self.ppu.beam.seen);
             let next = &mut self.ppu.beam.next_vblank;
             *next = (*next).clamp(clock - frame, clock + 2 * frame);
         } else {
             self.ppu.beam.next_vblank = NEVER;
         }
         self.timer.repair_times(clock);
+        self.serial.repair_times(clock, &self.timer);
         self.sound.repair_times(clock);
     }
 

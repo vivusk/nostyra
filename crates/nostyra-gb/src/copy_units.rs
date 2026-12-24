@@ -4,7 +4,8 @@
 use nostyra_core_kit::state_fields;
 
 use crate::bus::Bus;
-use crate::ppu_timing::NEVER;
+use crate::ppu::Ppu;
+use crate::ppu_timing::{COPY_DELAY, NEVER};
 
 const SPRITE_BYTES: u64 = 160;
 const BLOCK: u16 = 16;
@@ -124,7 +125,7 @@ impl Bus {
         for (address, sprite) in (start..).zip(&mut sprites) {
             *sprite = self.read(address, clock);
         }
-        self.ppu.store_oam(&sprites, clock);
+        self.change_picture(clock, |ppu| ppu.store_oam(&sprites, clock));
     }
 
     fn copy_block(&mut self, clock: u64) {
@@ -157,13 +158,30 @@ impl Bus {
     }
 
     pub fn schedule_block_copy(&mut self, clock: u64) {
-        self.block_copy.next = if !self.block_copy.active {
-            NEVER
-        } else if !self.ppu.is_on() || self.ppu.is_hblank(clock) {
+        self.block_copy.next = if self.ppu.is_pausing(clock) {
             clock
         } else {
             self.ppu.next_hblank(clock)
         };
+    }
+
+    /// Changes something in the picture chip. The next pause may then come at another time,
+    /// or begin right now, as it does when the LCD goes off.
+    pub fn change_picture(&mut self, clock: u64, change: impl FnOnce(&mut Ppu)) {
+        if !self.block_copy.active {
+            return change(&mut self.ppu);
+        }
+        let paused = self.ppu.is_pausing(clock);
+        // The block of this very pause may still be due.
+        let is_due = paused && self.block_copy.next <= clock + COPY_DELAY;
+        change(&mut self.ppu);
+        if !is_due {
+            self.block_copy.next = if !paused && self.ppu.is_pausing(clock) {
+                clock
+            } else {
+                self.ppu.next_hblank(clock)
+            };
+        }
     }
 
     /// One block in the pause between two lines.
@@ -176,7 +194,7 @@ impl Bus {
             self.copy_block(clock);
             self.clock += BLOCK_CLOCKS + OVERHEAD;
             if self.block_copy.active {
-                self.block_copy.next = self.ppu.hblank_after(clock);
+                self.block_copy.next = self.ppu.next_hblank(clock);
             }
         }
     }

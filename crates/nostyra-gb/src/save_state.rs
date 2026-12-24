@@ -53,10 +53,14 @@ impl StateItem for Ppu {
             self.next_x = self.next_x.min(crate::ppu::WIDTH as u8);
             self.next_line = self.next_line.min(crate::ppu::HEIGHT as u8);
             self.window_line = self.window_line.min(crate::ppu::HEIGHT as u8);
+            self.line_scroll &= 7;
+            self.palette_address = self.palette_address.map(|address| address & 0xBF);
             self.beam.line %= crate::ppu_timing::LINES;
             self.sprites.stale = true;
             self.refresh_colors();
-            self.drawn.forget_all();
+            // The next picture may leave lines out, or all of them with the LCD off.
+            self.turned_white = true;
+            self.beam.announced = false;
         }
     }
 }

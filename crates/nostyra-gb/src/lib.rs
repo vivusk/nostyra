@@ -9,6 +9,8 @@ mod camera;
 pub mod cartridge;
 mod clock;
 pub mod console;
+#[cfg(test)]
+mod copy_tests;
 mod copy_units;
 mod cpu_opcodes;
 mod cpu_registers;
@@ -21,6 +23,8 @@ mod libretro_core;
 mod mapper;
 #[cfg(test)]
 mod mapper_tests;
+#[cfg(test)]
+mod picture_tests;
 mod ppu;
 mod ppu_line;
 mod ppu_reuse;
@@ -29,8 +33,12 @@ mod ppu_reuse_tests;
 mod ppu_signal;
 mod ppu_sprites;
 mod ppu_timing;
+#[cfg(test)]
+mod random_program_tests;
 mod save_state;
 mod serial;
+#[cfg(test)]
+mod speed_tests;
 mod start_up;
 #[cfg(test)]
 mod state_tests;

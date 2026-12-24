@@ -58,6 +58,15 @@ impl Serial {
         !(!u16::from(self.data) << bits) as u8
     }
 
+    /// When the next bit may come in.
+    pub fn next_shift(&self, clock: u64, timer: &Timer) -> u64 {
+        if self.done == NEVER {
+            return NEVER;
+        }
+        let shift = self.shift & 15;
+        timer.time_of(((timer.counter(clock) >> shift) + 1) << shift)
+    }
+
     pub fn write(&mut self, register: u8, value: u8, clock: u64, timer: &Timer, color: bool) {
         if register == 1 {
             self.data = value;
@@ -87,6 +96,23 @@ impl Serial {
         let shift = self.shift & 15;
         self.last = ((timer.counter(clock) >> shift) + halves) << shift;
         self.done = timer.time_of(self.last);
+    }
+
+    /// For states from damaged files.
+    pub fn repair_times(&mut self, clock: u64, timer: &Timer) {
+        self.shift = if self.shift == 3 { 3 } else { 8 };
+        if self.done != NEVER {
+            let all = (2 * BITS) << self.shift;
+            self.last = self.last.min(timer.counter(clock) + all);
+            self.done = timer.time_of(self.last);
+        }
+    }
+
+    /// The counter goes on at another speed.
+    pub fn follow_timer(&mut self, timer: &Timer) {
+        if self.done != NEVER {
+            self.done = timer.time_of(self.last);
+        }
     }
 
     /// The divider clocks the transfer. When it goes to zero, that is one more edge if the

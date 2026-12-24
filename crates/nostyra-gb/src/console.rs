@@ -48,7 +48,7 @@ impl Console {
     /// Runs one frame. Without `render` the picture is not drawn.
     pub fn run_frame(&mut self, buttons: u8, render: bool) {
         let start = self.bus.clock;
-        self.bus.ppu.drawing = render;
+        self.bus.ppu.begin_frame(render);
         self.bus.set_buttons(buttons);
         if self.stopped && self.bus.button_inputs() != 0xF {
             self.stopped = false;
@@ -130,12 +130,13 @@ impl Console {
             Stop::Sleep if bus.speed_armed => {
                 bus.restart_divider(bus.clock);
                 bus.speed_armed = false;
-                bus.timer.speed ^= 1;
-                bus.cycle = 4 >> bus.timer.speed;
+                let speed = bus.timer.speed ^ 1;
+                let pause = SPEED_CHANGE[usize::from(speed & 1)];
+                bus.timer.change_speed(pause - 4);
+                bus.serial.follow_timer(&bus.timer);
+                bus.cycle = 4 >> speed;
                 bus.ppu.fast = bus.cycle == 2;
-                let pause = SPEED_CHANGE[usize::from(bus.timer.speed & 1)];
                 bus.clock += pause;
-                bus.timer.pause(pause - 4);
                 bus.reschedule();
             }
             Stop::Sleep => {

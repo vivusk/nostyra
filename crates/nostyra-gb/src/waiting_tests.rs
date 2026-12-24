@@ -4,30 +4,7 @@
 
 use crate::cartridge::Cartridge;
 use crate::console::Console;
-use crate::ppu_timing::FRAME;
-use crate::test_programs::{console, state, START};
-
-/// `run_frame`, but nothing is ever skipped.
-fn run_frame_slowly(console: &mut Console, buttons: u8) {
-    let start = console.bus.clock;
-    console.bus.ppu.drawing = true;
-    console.bus.set_buttons(buttons);
-    if console.stopped && console.bus.button_inputs() != 0xF {
-        console.stopped = false;
-    }
-    console.bus.frame_end = start + FRAME;
-    console.bus.frame_done = false;
-    console.bus.reschedule();
-    while !console.bus.frame_done {
-        let asleep = console.bus.halted || console.stopped || console.hung;
-        console.bus.single_step = !asleep;
-        console.bus.reschedule();
-        console.step();
-    }
-    console.bus.single_step = false;
-    console.bus.reschedule();
-    console.bus.sound.finish(console.bus.clock);
-}
+use crate::test_programs::{console, run_frame_slowly, state, START};
 
 fn compare(name: &str, mut skipping: Console, mut slow: Console, frames: u32) {
     for frame in 0..frames {
@@ -65,7 +42,7 @@ fn waiting(body: &[u8], color: bool) -> Console {
 
 #[test]
 fn skipped_waits_end_exactly_on_time() {
-    let programs: [(&str, &[u8]); 10] = [
+    let programs: [(&str, &[u8]); 13] = [
         // LDH A,(LY); CP 100; JR NZ.
         ("LY", &[0xF0, 0x44, 0xFE, 100, 0x20, 0xFA]),
         // LDH A,(STAT); AND 3; JR NZ.
@@ -76,6 +53,27 @@ fn skipped_waits_end_exactly_on_time() {
         ("DIV", &[0xF0, 0x04, 0xFE, 0x80, 0x20, 0xFA]),
         // LDH A,(TIMA); AND $20; JR Z.
         ("TIMA", &[0xF0, 0x05, 0xE6, 0x20, 0x28, 0xFA]),
+        // XOR A; LDH (SB),A; LD A,$81; LDH (SC),A; LDH A,(SB); AND 4; JR Z.
+        (
+            "SB",
+            &[
+                0xAF, 0xE0, 1, 0x3E, 0x81, 0xE0, 2, 0xF0, 1, 0xE6, 4, 0x28, 0xFA,
+            ],
+        ),
+        // LD A,($9000); INC A; JR NZ; the same with JR Z.
+        (
+            "video memory",
+            &[
+                0xFA, 0, 0x90, 0x3C, 0x20, 0xFA, 0xFA, 0, 0x90, 0x3C, 0x28, 0xFA,
+            ],
+        ),
+        // LD A,($FE00) the same way.
+        (
+            "sprites",
+            &[
+                0xFA, 0, 0xFE, 0x3C, 0x20, 0xFA, 0xFA, 0, 0xFE, 0x3C, 0x28, 0xFA,
+            ],
+        ),
         // LD B,200; DEC B; JR NZ.
         ("short delay", &[0x06, 200, 0x05, 0x20, 0xFD]),
         // LD A,1; OR A; LD C,0; JR to the JR NZ: 256 rounds.
@@ -106,6 +104,45 @@ fn skipped_waits_end_exactly_on_time() {
             }
             let noted = console.work_ram()[..0x1000].iter().any(|&byte| byte != 0);
             assert!(noted, "{name} never got anywhere");
+        }
+    }
+}
+
+/// Waits for the start and the end of drawing by looking at a palette, video memory or
+/// sprites, from every point of a line and at both speeds.
+#[test]
+fn waits_for_locked_memory_end_exactly_on_time() {
+    // LDH A,(BCPD); LD A,($9000); LD A,($FE00). INC A tells ones from the rest.
+    let reads: [&[u8]; 3] = [&[0xF0, 0x69], &[0xFA, 0, 0x90], &[0xFA, 0, 0xFE]];
+    for (read, fast) in reads.iter().flat_map(|read| [(read, false), (read, true)]) {
+        for (scroll, delay) in (0..8).flat_map(|s| (0..16).map(move |d| (s, d))) {
+            // LD HL,$C000; LD A,scroll; LDH (SCX),A.
+            let mut program = vec![0x21, 0, 0xC0, 0x3E, scroll, 0xE0, 0x43];
+            if fast {
+                program.extend([0x3E, 1, 0xE0, 0x4D, 0x10, 0]);
+            }
+            // Wait for line 145; XOR A; LDH (BCPS),A; LDH (BCPD),A; LD ($FE00),A.
+            program.extend([0xF0, 0x44, 0xFE, 145, 0x20, 0xFA, 0xAF, 0xE0, 0x68]);
+            program.extend([0xE0, 0x69, 0xEA, 0, 0xFE]);
+            // Wait for line 10, and a little longer.
+            program.extend([0xF0, 0x44, 0xFE, 10, 0x20, 0xFA]);
+            program.extend(vec![0; delay]);
+            for jump in [0x20, 0x28] {
+                program.extend(*read);
+                program.extend([0x3C, jump, 0xFD - read.len() as u8]);
+            }
+            // Note LY, STAT and DIV; JR to itself.
+            program.extend([0xF0, 0x44, 0x22, 0xF0, 0x41, 0x22, 0xF0, 0x04, 0x22]);
+            program.extend([0x18, 0xFE]);
+            let [mut skipping, mut slow] =
+                [(); 2].map(|()| console(0, 0, true, 0x8000, &[(START, &program)]));
+            for _ in 0..4 {
+                skipping.run_frame(0, true);
+                run_frame_slowly(&mut slow, 0);
+            }
+            let name = format!("{read:x?}, fast {fast}, scroll {scroll}, delay {delay}");
+            assert_eq!(slow.work_ram()[0], 10, "{name}");
+            assert_eq!(skipping.work_ram()[..3], slow.work_ram()[..3], "{name}");
         }
     }
 }

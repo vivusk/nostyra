@@ -6,9 +6,12 @@
 
 use nostyra_core_kit::{state_fields, StateCodec, StateItem};
 
+use crate::bus::CLOCK_RATE;
+
 pub const BLOCK: usize = 48;
-/// Clocks in a second, for platforms without a clock of their own.
-const SECOND: u64 = 4_194_304;
+/// Start of 1990. A platform without a clock counts from zero: such a time says nothing about
+/// when the game was saved.
+const EARLIEST_TIME: u64 = 631_152_000;
 const HALTED: u8 = 0x40;
 const DAY_CARRY: u8 = 0x80;
 /// Bits each counter has: seconds, minutes, hours, days, and day bit 8 with the flags.
@@ -30,7 +33,7 @@ pub fn unix_time() -> Option<u64> {
 pub struct CartridgeClock {
     counters: [u8; 5],
     latched: [u8; 5],
-    /// Unix time the counters belong to.
+    /// Unix time the counters belong to, unknown if before `EARLIEST_TIME`.
     time: u64,
     /// Clocks since the last second, without a clock to ask.
     fraction: u64,
@@ -64,15 +67,19 @@ impl CartridgeClock {
         if self.block != self.written {
             self.import();
         }
-        let now = now.unwrap_or_else(|| {
+        let is_real = |time: u64| time >= EARLIEST_TIME;
+        let now = now.filter(|&time| is_real(time)).unwrap_or_else(|| {
             self.fraction += clocks;
-            let seconds = self.fraction / SECOND;
-            self.fraction %= SECOND;
-            self.time + seconds
+            let seconds = self.fraction / CLOCK_RATE;
+            self.fraction %= CLOCK_RATE;
+            self.time.saturating_add(seconds)
         });
         if now != self.time {
-            // A computer clock that was put back must not stop the game's.
-            self.advance(now.saturating_sub(self.time));
+            // A computer clock that was put back must not stop the game's, and from an
+            // unknown time the counters just go on.
+            if is_real(self.time) || !is_real(now) {
+                self.advance(now.saturating_sub(self.time));
+            }
             self.time = now;
             self.publish();
         }
@@ -84,7 +91,7 @@ impl CartridgeClock {
         let word = |at: usize| u32::from_le_bytes(std::array::from_fn(|i| self.block[4 * at + i]));
         let time = u64::from(word(10)) | u64::from(word(11)) << 32;
         // Fresh memory: no clock was ever saved.
-        if time == u64::MAX || time == 0 {
+        if time == u64::MAX {
             return;
         }
         self.counters = std::array::from_fn(|i| word(i) as u8 & BITS[i]);
@@ -178,7 +185,7 @@ impl CartridgeClock {
             for (counter, bits) in self.counters.iter_mut().zip(BITS) {
                 *counter &= bits;
             }
-            self.fraction %= SECOND;
+            self.fraction %= CLOCK_RATE;
             self.publish();
         }
     }
@@ -188,6 +195,9 @@ impl CartridgeClock {
 mod tests {
     use super::*;
 
+    /// Some day in 2025.
+    const NOW: u64 = 1_766_000_000;
+
     fn clock(counters: [u8; 5], time: u64) -> CartridgeClock {
         let mut clock = CartridgeClock::new();
         (clock.counters, clock.time) = (counters, time);
@@ -196,8 +206,8 @@ mod tests {
     }
 
     fn after(counters: [u8; 5], seconds: u64) -> [u8; 5] {
-        let mut clock = clock(counters, 1000);
-        clock.update(Some(1000 + seconds), 0);
+        let mut clock = clock(counters, NOW);
+        clock.update(Some(NOW + seconds), 0);
         clock.counters
     }
 
@@ -229,20 +239,20 @@ mod tests {
     /// A file as mGBA writes it, an hour old.
     #[test]
     fn a_loaded_file_catches_up() {
-        let mut clock = clock([0; 5], 9_000);
+        let mut clock = clock([0; 5], NOW);
         let mut file = [0; BLOCK];
         for (i, value) in [3, 2, 4, 4, 0, 3, 2, 4, 4, 0].into_iter().enumerate() {
             file[4 * i] = value;
         }
-        file[40..].copy_from_slice(&5_400u64.to_le_bytes());
+        file[40..].copy_from_slice(&(NOW - 3600).to_le_bytes());
         clock.block().copy_from_slice(&file);
-        clock.update(Some(9_000), 0);
+        clock.update(Some(NOW), 0);
         assert_eq!(clock.counters, [3, 2, 5, 4, 0]);
         // Fresh memory changes nothing.
         clock.block().fill(0xFF);
-        clock.update(Some(9_001), 0);
+        clock.update(Some(NOW + 1), 0);
         assert_eq!(clock.counters, [4, 2, 5, 4, 0]);
-        assert_eq!(clock.block()[40..], 9_001u64.to_le_bytes());
+        assert_eq!(clock.block()[40..], (NOW + 1).to_le_bytes());
     }
 
     #[test]
@@ -252,5 +262,56 @@ mod tests {
             clock.update(None, 70_224);
         }
         assert_eq!(clock.counters[0], 10);
+    }
+
+    /// Played for 100 seconds in a browser that had no time to offer, then on a computer.
+    #[test]
+    fn an_unknown_time_does_not_make_the_clock_jump() {
+        let mut browser = clock([30, 59, 23, 7, 0], 0);
+        for _ in 0..6_000 {
+            browser.update(None, 70_224);
+        }
+        let played = browser.counters;
+        assert_eq!(played, [10, 1, 0, 8, 0]);
+        // As a file, and as a save state, which holds the same fields.
+        let mut computer = clock([0; 5], NOW);
+        computer.block().copy_from_slice(&browser.block);
+        let restored = clock(played, browser.time);
+        for mut clock in [computer, restored] {
+            clock.update(Some(NOW), 0);
+            assert_eq!(clock.counters, played);
+            clock.update(Some(NOW + 5), 0);
+            assert_eq!(clock.counters, [15, 1, 0, 8, 0]);
+            assert_eq!(clock.block()[40..], (NOW + 5).to_le_bytes());
+        }
+        // Back in the browser it goes on, and even a file from the first second counts.
+        let mut again = clock([0; 5], 0);
+        let mut file = browser.block;
+        file[40..].fill(0);
+        again.block().copy_from_slice(&file);
+        again.update(None, 60 * 70_224);
+        assert_eq!(again.counters, [11, 1, 0, 8, 0]);
+    }
+
+    /// A real time stays real without a clock to ask, so the computer catches up later.
+    #[test]
+    fn a_real_time_survives_a_platform_without_a_clock() {
+        let mut clock = clock([0; 5], NOW);
+        for _ in 0..600 {
+            clock.update(None, 70_224);
+        }
+        assert_eq!(clock.time, NOW + 10);
+        clock.update(Some(NOW + 60), 0);
+        assert_eq!(clock.counters, [0, 1, 0, 0, 0]);
+    }
+
+    /// A computer whose clock was lost starts in 1970 or so.
+    #[test]
+    fn a_computer_without_the_right_time_counts_like_a_browser() {
+        let mut clock = clock([0; 5], NOW);
+        for second in 0..600 {
+            clock.update(Some(second), 70_224);
+        }
+        assert_eq!((clock.counters[0], clock.time), (10, NOW + 10));
     }
 }
