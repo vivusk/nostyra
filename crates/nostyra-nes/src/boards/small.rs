@@ -28,8 +28,9 @@ impl Board for Camerica {
     fn banks(&self, banks: &mut Banks) {
         banks.prg16(0, self.bank.into());
         banks.prg16(1, -1);
-        if self.screen != 0 {
-            banks.single_screen(u32::from(self.screen) - 1);
+        match self.screen {
+            0 => banks.mirror_as_wired(),
+            screen => banks.single_screen(u32::from(screen) - 1),
         }
     }
 }

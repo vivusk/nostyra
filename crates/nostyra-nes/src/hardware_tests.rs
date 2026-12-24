@@ -2,7 +2,7 @@
 
 use crate::cartridge::Cartridge;
 use crate::console::Console;
-use crate::fuzz_tests::{rom, state};
+use crate::fuzz_tests::{rom, state, BOARDS};
 use nostyra_core_kit::SavedState;
 
 fn load(file: &[u8], path: Option<&str>) -> Console {
@@ -228,4 +228,31 @@ fn nothing_answers_in_place_of_a_protected_chr_rom() {
         .read(0x2007, 0x21)
         .run(&file);
     assert_eq!(console.work_ram()[0x20..0x22], [0xF3, 0xF4]);
+}
+
+/// What a board shows depends on its registers and on nothing that was shown before:
+/// otherwise a loaded state looks different from the one that was saved.
+#[test]
+fn boards_show_the_same_after_loading_an_early_state() {
+    use crate::fuzz_tests::{console, new_list, Random};
+    for &(mapper, submapper, chr_rom) in BOARDS {
+        for wiring in [0, 1, 8] {
+            let mut file = rom(mapper, submapper, chr_rom);
+            file[6] |= wiring;
+            let mut console = console(&file);
+            let early = state(&mut console);
+            let banks = console.bus.banks;
+            let mut random = Random(mapper.into());
+            for _ in 0..3 {
+                new_list(&mut [&mut console], &mut random);
+                console.run_frame(false);
+            }
+            assert!(console.load_state(&early));
+            let name = format!("mapper {mapper}.{submapper}, wiring {wiring}");
+            assert!(console.bus.banks.prg == banks.prg, "{name}: PRG");
+            assert!(console.bus.banks.chr == banks.chr, "{name}: CHR");
+            assert_eq!(console.bus.banks.nametables, banks.nametables, "{name}");
+            assert!(console.bus.banks == banks, "{name}");
+        }
+    }
 }

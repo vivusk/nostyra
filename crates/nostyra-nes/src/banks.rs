@@ -172,8 +172,11 @@ impl Banks {
         };
     }
 
+    /// A cartridge with four screens has them whatever the board says.
     fn mirror(&mut self, pages: [u32; 4]) {
-        if self.size.mirroring != Mirroring::FourScreen {
+        if self.size.mirroring == Mirroring::FourScreen {
+            self.mirror_as_wired();
+        } else {
             self.nametables = pages;
         }
     }
