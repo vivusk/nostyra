@@ -8,6 +8,8 @@ mod boot;
 mod bus;
 pub mod cartridge;
 pub mod console;
+#[cfg(test)]
+mod console_tests;
 mod cpu;
 mod cpu_alu;
 mod cpu_opcodes;

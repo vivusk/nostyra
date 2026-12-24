@@ -50,22 +50,27 @@ impl Rom {
         Self::split(data, [page, 0], false)
     }
 
-    /// Takes the banks one after the other. A short file ends in erased bytes.
+    /// Takes the banks one after the other: first both for a low AUDIN, then those for a high
+    /// one. A short file ends in erased bytes.
     fn split(data: &[u8], pages: [usize; 2], with_audin: bool) -> Option<Self> {
+        if pages
+            .iter()
+            .any(|&page| page > LARGEST_PAGE || !(page == 0 || page.is_power_of_two()))
+        {
+            return None;
+        }
         let mut rom = Self::default();
         let mut rest = data;
-        for (banks, page) in rom.banks.iter_mut().zip(pages) {
-            if page > LARGEST_PAGE || !(page == 0 || page.is_power_of_two()) {
-                return None;
-            }
-            for bank in banks.iter_mut().take(1 + usize::from(with_audin)) {
+        for audin in 0..2 {
+            for (banks, page) in rom.banks.iter_mut().zip(pages) {
+                if audin == 1 && !with_audin {
+                    banks[1] = banks[0].clone();
+                    continue;
+                }
                 let (now, later) = rest.split_at(rest.len().min(page * PAGES));
-                *bank = now.to_vec();
-                bank.resize(page * PAGES, 0xFF);
+                banks[audin] = now.to_vec();
+                banks[audin].resize(page * PAGES, 0xFF);
                 rest = later;
-            }
-            if !with_audin {
-                banks[1] = banks[0].clone();
             }
         }
         Some(rom)
@@ -249,6 +254,19 @@ mod tests {
         let mut odd = CART.to_vec();
         odd[4..6].copy_from_slice(&300u16.to_le_bytes());
         assert_eq!(refusal(&odd), Some(Refusal::Unsupported));
+    }
+
+    #[test]
+    fn banks_come_in_the_order_of_the_file() {
+        const BANK: usize = 0x100 * PAGES;
+        let data: Vec<u8> = (0..4 * BANK).map(|at| (at / BANK) as u8).collect();
+        let read = |rom: &Rom, line, audin| rom.read(line, audin, 7, 7);
+        let all =
+            |rom| [(0, false), (1, false), (0, true), (1, true)].map(|(l, a)| read(&rom, l, a));
+        let rom = Rom::split(&data, [0x100; 2], true).expect("normal sizes");
+        assert_eq!(all(rom), [0, 1, 2, 3]);
+        let rom = Rom::split(&data, [0x100; 2], false).expect("normal sizes");
+        assert_eq!(all(rom), [0, 1, 0, 1]);
     }
 
     #[test]
