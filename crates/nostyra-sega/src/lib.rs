@@ -14,6 +14,7 @@ mod psg;
 #[cfg(test)]
 mod state_tests;
 mod step_buffer;
+mod svp;
 mod system;
 mod vdp;
 mod video8;

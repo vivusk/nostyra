@@ -5,6 +5,7 @@ use super::memory::Memory16;
 use super::pads::{Players, Port};
 use super::sound::Sound;
 use crate::m68k::{M68kBus, Time, CYCLE};
+use crate::svp::Svp;
 use crate::vdp::{Request, Vdp};
 
 /// Everything around the processor.
@@ -14,6 +15,8 @@ pub struct Bus {
     pub sound: Sound,
     pub ports: [Port; 3],
     pub players: Players,
+    /// The chip in Virtua Racing's cartridge.
+    pub svp: Option<Box<Svp>>,
     pub clock: RefreshClock,
     /// Register A10001.
     pub version: u8,
@@ -24,13 +27,20 @@ pub struct Bus {
 }
 
 impl Bus {
-    pub fn new(memory: Memory16, vdp: Vdp, sound: Sound, version: u8) -> Self {
+    pub fn new(
+        memory: Memory16,
+        vdp: Vdp,
+        sound: Sound,
+        svp: Option<Box<Svp>>,
+        version: u8,
+    ) -> Self {
         Self {
             memory,
             vdp,
             sound,
             ports: Default::default(),
             players: Players::default(),
+            svp,
             clock: RefreshClock::default(),
             version,
             changed: false,
@@ -73,6 +83,9 @@ impl Bus {
     }
 
     fn read_device8(&mut self, address: u32, now: i32, pc: u32) -> u8 {
+        if let Some(word) = self.read_svp(address, now) {
+            return word.to_be_bytes()[address as usize & 1];
+        }
         let left_over = |bus: &Self| bus.left_over(pc).to_be_bytes()[address as usize & 1];
         match address >> 16 & 0xFF {
             0..0x80 if self.memory.is_j_cart(address) => {
@@ -100,7 +113,16 @@ impl Bus {
         }
     }
 
+    fn read_svp(&mut self, address: u32, now: i32) -> Option<u16> {
+        let svp = self.svp.as_mut().filter(|_| Svp::is_at(address))?;
+        self.changed = true;
+        Some(svp.read(address, now))
+    }
+
     fn read_device16(&mut self, address: u32, now: i32, pc: u32) -> u16 {
+        if let Some(word) = self.read_svp(address, now) {
+            return word;
+        }
         match address >> 16 & 0xFF {
             0xC0..0xE0 => self.read_vdp(address, now, pc),
             0xA0 => {
@@ -143,6 +165,9 @@ impl Bus {
     fn write_device8(&mut self, address: u32, value: u8, time: &mut Time) {
         self.changed = true;
         let now = self.clock.now(time.clock);
+        if let Some(svp) = self.svp.as_mut().filter(|_| Svp::is_at(address)) {
+            return svp.write8(address, value, now);
+        }
         match address >> 16 & 0xFF {
             0..0x80 => self.memory.write_cartridge8(address, value),
             0xA0 => self
@@ -172,6 +197,10 @@ impl Bus {
 
     fn write_device16(&mut self, address: u32, value: u16, time: &mut Time) {
         let [high, low] = value.to_be_bytes();
+        if let Some(svp) = self.svp.as_mut().filter(|_| Svp::is_at(address)) {
+            self.changed = true;
+            return svp.write(address, value, self.clock.now(time.clock));
+        }
         match address >> 16 & 0xFF {
             0xC0..0xE0 if address & 0x1C != 0x10 => {
                 self.changed = true;
@@ -205,13 +234,23 @@ impl Bus {
     /// The processor stands still while the VDP reads from its bus.
     fn copy_to_vdp(&mut self, time: &mut Time) {
         let mut now = self.clock.now(time.clock);
+        if let Some(svp) = &mut self.svp {
+            svp.catch_up(now);
+        }
         loop {
             let chunk = self.vdp.next_chunk(now);
             now = chunk.until;
             let memory = &self.memory;
             let words = (0..chunk.words).map(|at| {
                 // The source stays within 128 KiB.
-                let word = chunk.source & !0xFFFF | (chunk.source + at) & 0xFFFF;
+                let mut word = chunk.source & !0xFFFF | (chunk.source + at) & 0xFFFF;
+                if let Some(svp) = self.svp.as_ref().filter(|_| word < 0x20_0000) {
+                    // Everything on the cartridge comes one word late.
+                    word = word.wrapping_sub(1);
+                    if Svp::is_at(word << 1) {
+                        return svp.memory(word << 1);
+                    }
+                }
                 memory.read16(word << 1).unwrap_or_else(|| {
                     let high = memory.read_cartridge8(word << 1);
                     u16::from_be_bytes([high, memory.read_cartridge8(word << 1 | 1)])

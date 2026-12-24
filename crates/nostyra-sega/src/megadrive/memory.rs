@@ -5,6 +5,7 @@ use nostyra_core_kit::StateCodec;
 use super::boards::Board;
 use super::eeprom::{Eeprom, Wiring};
 use crate::cartridge8::used_part;
+use crate::svp::Svp;
 
 /// Work memory.
 const RAM: usize = 0x1_0000;
@@ -44,6 +45,8 @@ pub struct Memory16 {
     /// their buttons.
     pub j_cart: bool,
     j_cart_line: bool,
+    /// Virtua Racing's chip answers above the ROM.
+    svp: bool,
     /// Register A130F1: battery memory instead of ROM, and whether it is read only.
     save_control: u8,
     /// For cartridges that switch banks of 512 KiB.
@@ -88,6 +91,7 @@ impl Memory16 {
             save,
             j_cart: Board::of_cartridge(rom).j_cart,
             j_cart_line: true,
+            svp: Svp::is_wanted(rom),
             save_control: if hidden { 0 } else { 1 },
             banks: [0, 1, 2, 3, 4, 5, 6, 7],
             switches: rom.len() > ADDRESSABLE,
@@ -127,6 +131,9 @@ impl Memory16 {
         self.map[devices].fill(DEVICE);
         if self.j_cart {
             self.map[0x38..0x40].fill(DEVICE);
+        }
+        if self.svp {
+            self.map[0x30..0x40].fill(DEVICE);
         }
     }
 

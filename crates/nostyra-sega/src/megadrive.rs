@@ -15,6 +15,7 @@ use nostyra_core_kit::{StateCodec, StateItem, MAX_PORTS};
 use crate::dc_filter::DcFilter;
 use crate::m68k::M68k;
 use crate::step_buffer::StepBuffer;
+use crate::svp::Svp;
 use crate::vdp::{Vdp, LINE, LONGEST_COPY};
 use bus::Bus;
 use memory::Memory16;
@@ -74,6 +75,7 @@ impl MegaDrive {
                 Memory16::new(&rom),
                 Vdp::new(pal),
                 Sound::new(steps),
+                Svp::of_cartridge(&rom),
                 version,
             ),
             audio: Vec::with_capacity(4096),
@@ -106,6 +108,9 @@ impl MegaDrive {
     pub fn reset(&mut self) {
         self.bus.memory.reset();
         self.bus.sound.reset();
+        if let Some(svp) = &mut self.bus.svp {
+            svp.reset();
+        }
         for port in &mut self.bus.ports {
             port.reset();
         }
@@ -139,6 +144,9 @@ impl MegaDrive {
         };
         bus.sound.end_frame(&mut bus.memory, end);
         bus.vdp.rebase(end);
+        if let Some(svp) = &mut bus.svp {
+            svp.rebase(end);
+        }
         let clock = bus.clock.rebase(self.cpu.time.clock, end);
         self.cpu.rebase(self.cpu.time.clock - clock);
         for port in &mut bus.ports {
@@ -196,6 +204,9 @@ impl MegaDrive {
         let now = bus.clock.now(clock);
         bus.vdp.sync(codec, now);
         bus.sound.sync(codec, now);
+        if let Some(svp) = &mut bus.svp {
+            svp.sync(codec, now);
+        }
         for port in &mut bus.ports {
             StateItem::sync(port, codec);
         }

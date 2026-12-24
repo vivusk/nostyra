@@ -7,7 +7,7 @@ use crate::libretro_core::Console;
 const VERSION: u32 = Console::VERSION;
 
 /// One of each kind of cartridge that saves something of its own.
-const CARTRIDGES: [&str; 8] = [
+const CARTRIDGES: [&str; 9] = [
     "SG-1000",
     "Master System",
     "Master System with FM",
@@ -16,12 +16,13 @@ const CARTRIDGES: [&str; 8] = [
     "Mega Drive with EEPROM",
     "Mega Drive with J-Cart",
     "Mega Drive with both",
+    "Mega Drive with SVP",
 ];
 
 /// What each version saves, as one fingerprint per cartridge above. Only add rows: a changed
 /// one means that states made by a release can no longer be read. New or changed fields
 /// belong behind `since` with a new `VERSION`.
-const LAYOUTS: [[u64; 8]; VERSION as usize] = [[
+const LAYOUTS: [[u64; 9]; VERSION as usize] = [[
     0xD2CBA73711BC50C6,
     0xD2CBA73711BC50C6,
     0x262AF8C416402AB3,
@@ -30,6 +31,7 @@ const LAYOUTS: [[u64; 8]; VERSION as usize] = [[
     0x48280EF002A8632B,
     0x09E84A6E11EEF650,
     0xD7169590FF5B4F3A,
+    0xEEA8B501B39044C6,
 ]];
 
 fn load(name: &str, data: &[u8]) -> Console {
@@ -49,10 +51,14 @@ fn cartridge(index: usize) -> Console {
         4 => ("a.md", "T-00000"),
         5 => ("a.md", "MK-1215"),
         6 => ("a.md", "T-120066"),
-        _ => ("a.md", "T-120096"),
+        7 => ("a.md", "T-120096"),
+        _ => ("a.md", "MK-1229"),
     };
     rom[0x7FF0..0x7FF8].copy_from_slice(b"TMR SEGA");
     rom[0x7FFF] = if index == 2 { 0x3C } else { 0x4C };
+    if index == 8 {
+        rom[0x1C8..0x1CA].copy_from_slice(b"SV");
+    }
     rom[0x183..][..number.len()].copy_from_slice(number.as_bytes());
     load(file, &rom)
 }
