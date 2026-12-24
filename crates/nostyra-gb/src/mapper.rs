@@ -114,7 +114,7 @@ impl Mapper {
             Chip::Mbc5 | Chip::Mbc5Rumble | Chip::Mbc7 | Chip::Camera => (0, bank),
         };
         let mask = self.rom_size - 1;
-        (low * ROM_BANK & mask, high * ROM_BANK & mask)
+        ((low * ROM_BANK) & mask, (high * ROM_BANK) & mask)
     }
 
     fn mmm01_rom_banks(&self) -> (usize, usize) {
@@ -182,7 +182,7 @@ impl Mapper {
             return RamWindow::Closed;
         }
         RamWindow::Ram {
-            at: at * RAM_BANK & (self.ram_size - 1),
+            at: (at * RAM_BANK) & (self.ram_size - 1),
             writable,
         }
     }

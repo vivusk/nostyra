@@ -11,7 +11,7 @@ const BATCH: u32 = 6;
 
 /// The register after up to `BATCH` steps. Each step moves all bits down and puts the
 /// difference of the two lowest in at the top; for short noise also into bit 6.
-fn shifted(bits: u16, steps: u32, short: bool) -> u16 {
+pub fn shifted(bits: u16, steps: u32, short: bool) -> u16 {
     let new = (bits ^ bits >> 1) & ((1 << steps) - 1);
     let moved = bits >> steps | new << (15 - steps);
     if short {

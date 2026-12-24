@@ -63,7 +63,7 @@ impl Console {
     }
 
     /// Runs up to the next event, or handles one.
-    fn step(&mut self) {
+    pub(crate) fn step(&mut self) {
         let bus = &mut self.bus;
         if bus.pending_irqs() != 0 {
             if std::mem::take(&mut bus.halted) {

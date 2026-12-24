@@ -84,7 +84,7 @@ impl Console {
         let ppu = &mut self.bus.ppu;
         for (i, &byte) in self.bus.mem[0x104..0x134].iter().enumerate() {
             for (half, bits) in [byte >> 4, byte & 0xF].into_iter().enumerate() {
-                let wide = (0..4).fold(0, |wide, bit| wide | (bits >> bit & 1) * 3 << (2 * bit));
+                let wide = (0..4).fold(0, |wide, bit| wide | ((bits >> bit & 1) * 3) << (2 * bit));
                 let at = 0x10 + 8 * i + 4 * half;
                 (ppu.vram[at], ppu.vram[at + 2]) = (wide, wide);
             }

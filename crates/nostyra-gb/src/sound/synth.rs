@@ -106,13 +106,13 @@ impl Synth {
         let start = self.samples.len();
         self.samples.resize(start + 2 * count, 0);
         let (mut sum, mut charge) = (self.sum, self.charge);
-        let frames = self.samples[start..].chunks_exact_mut(2);
-        for (frame, difference) in frames.zip(&self.differences) {
+        let frames = self.samples[start..].as_chunks_mut::<2>().0;
+        for (frame, difference) in frames.iter_mut().zip(&self.differences) {
             for side in 0..2 {
                 sum[side] += difference[side];
                 let output = sum[side] - charge[side];
                 charge[side] += output >> CAPACITOR;
-                let sample = (output >> 8) * SCALE >> (FRACTION - 8);
+                let sample = ((output >> 8) * SCALE) >> (FRACTION - 8);
                 frame[side] = sample.clamp(-0x8000, 0x7FFF) as i16;
             }
         }

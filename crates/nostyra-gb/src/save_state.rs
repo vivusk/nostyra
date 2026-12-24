@@ -51,6 +51,8 @@ impl StateItem for Ppu {
         }
         if codec.is_loading() {
             self.next_x = self.next_x.min(crate::ppu::WIDTH as u8);
+            self.next_line = self.next_line.min(crate::ppu::HEIGHT as u8);
+            self.window_line = self.window_line.min(crate::ppu::HEIGHT as u8);
             self.beam.line %= crate::ppu_timing::LINES;
             self.sprites.stale = true;
             self.refresh_colors();
@@ -78,6 +80,10 @@ impl SavedState for Console {
 
     fn sync_state(&mut self, codec: &mut StateCodec<'_>, battery_ram: usize) {
         let bus = &mut self.bus;
+        if !codec.is_loading() {
+            // What the picture chip has not worked out yet would be lost.
+            bus.settle_picture(bus.clock);
+        }
         codec.bytes(bus.wram());
         codec.battery_ram(bus.cartridge_ram(), battery_ram);
         codec.bytes(&mut bus.hram);

@@ -136,7 +136,7 @@ impl TiltSensor {
                 if self.writable && self.command >> 24 & 3 == 1 {
                     eeprom[word..word + 2].copy_from_slice(&value);
                 } else if self.writable && self.command >> 22 & 0xF == 1 {
-                    for word in eeprom.chunks_exact_mut(2) {
+                    for word in eeprom.as_chunks_mut::<2>().0 {
                         word.copy_from_slice(&value);
                     }
                 }

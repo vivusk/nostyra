@@ -160,7 +160,7 @@ impl Wave {
 
     /// Restarting the Game Boy's channel just as it reads a sample damages the first bytes.
     fn scramble(&mut self) {
-        let at = usize::from((self.position + 1) / 2 & 0xF);
+        let at = usize::from(self.position.div_ceil(2) & 0xF);
         if at < 4 {
             self.samples[0] = self.samples[at];
         } else {
@@ -173,7 +173,7 @@ impl Wave {
         if !self.enabled {
             Some(usize::from(register & 0xF))
         } else if model == Model::Color || clock.wrapping_sub(self.fetched) < OPEN {
-            Some(usize::from(self.position / 2 & 0xF))
+            Some(usize::from((self.position / 2) & 0xF))
         } else {
             None
         }

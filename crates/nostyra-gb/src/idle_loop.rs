@@ -5,7 +5,7 @@
 //! iterations are then skipped, so the result is identical to running them.
 
 use crate::bus::Bus;
-use crate::cpu_registers::Registers;
+use crate::cpu_registers::{Flags, Registers};
 use crate::ppu_timing::NEVER;
 
 pub struct WaitLoop {
@@ -73,7 +73,11 @@ pub fn count_down(r: &mut Registers, target: u16, clock: u64, bus: &mut Bus) -> 
             let left = u64::from(r.get(opcode >> 3));
             let round = 4 * bus.cycle;
             let skipped = (room / round).min(left.wrapping_sub(1) & 0xFF);
-            r.set(opcode >> 3, (left - skipped.min(left)) as u8);
+            if skipped > 0 {
+                let last = left.wrapping_sub(skipped) as u8;
+                r.set(opcode >> 3, last);
+                r.flags = r.flags.decrement(last.wrapping_add(1));
+            }
             clock + skipped * round
         }
         // DEC rr; LD A, high; OR low; JR NZ, or the halves the other way round.
@@ -86,9 +90,13 @@ pub fn count_down(r: &mut Registers, target: u16, clock: u64, bus: &mut Bus) -> 
             let left = u16::from_be_bytes([r.get(high), r.get(high | 1)]);
             let round = 7 * bus.cycle;
             let skipped = (room / round).min(u64::from(left.wrapping_sub(1)));
-            let [upper, lower] = left.wrapping_sub(skipped as u16).to_be_bytes();
-            r.set(high, upper);
-            r.set(high | 1, lower);
+            if skipped > 0 {
+                let [upper, lower] = left.wrapping_sub(skipped as u16).to_be_bytes();
+                r.set(high, upper);
+                r.set(high | 1, lower);
+                r.a = upper | lower;
+                r.flags = Flags::logic(r.a, 0);
+            }
             clock + skipped * round
         }
         _ => clock,

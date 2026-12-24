@@ -165,6 +165,7 @@ impl Ppu {
             // Without a picture only the window's trigger is left to look at.
             if self.next_line < end {
                 self.window_reached |= (self.next_line..end).contains(&self.wy);
+                self.line_scroll = self.scx & 7;
                 self.next_line = end;
             }
             return;
@@ -188,7 +189,7 @@ impl Ppu {
         self.window_seen |= self.window_x != NO_WINDOW;
         self.next_x = end;
         if usize::from(end) == WIDTH {
-            self.window_line += u8::from(self.window_seen);
+            self.window_line = self.window_line.wrapping_add(self.window_seen.into());
             (self.window_seen, self.window_x) = (false, NO_WINDOW);
             (self.next_line, self.next_x) = (line + 1, 0);
         }
@@ -282,7 +283,7 @@ impl Ppu {
                 let fine = if flags & 0x40 != 0 { 7 - fine } else { fine };
                 let bank = usize::from(flags >> 3 & 1) * VRAM_BANK;
                 let colors = self.tile_row(bank + 16 * tile + 2 * fine, flags & 0x20 != 0);
-                colors | u64::from((flags & 7) << 2 | flags & 0x80) * ONES
+                colors | (u64::from((flags & 7) << 2 | flags & 0x80) * ONES)
             } else {
                 self.tile_row(16 * tile + 2 * fine, false)
             };
@@ -336,7 +337,7 @@ impl Ppu {
             let colors = self.tile_row(at, sprite.flags & 0x20 != 0);
             let code = 0x20 | palette << 2 | sprite.flags >> 7 << 6;
             let opaque = mask((colors | colors >> 1) & ONES);
-            let pixels = (colors | u64::from(code) * ONES) & opaque;
+            let pixels = (colors | (u64::from(code) * ONES)) & opaque;
             let taken = load(&sprites, x);
             store(&mut sprites, x, taken | pixels & !mask(taken >> 5 & ONES));
         }

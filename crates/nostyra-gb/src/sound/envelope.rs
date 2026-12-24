@@ -10,7 +10,7 @@ pub struct Length {
     pub counting: bool,
 }
 
-state_fields!(Length: full, left, counting);
+state_fields!(Length: left, counting);
 
 impl Length {
     pub fn new(full: u16) -> Self {

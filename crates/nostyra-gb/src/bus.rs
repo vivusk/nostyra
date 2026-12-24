@@ -141,7 +141,7 @@ impl Bus {
     }
 
     fn map_rom(&mut self, page: usize, at: usize) {
-        debug_assert!(at % ROM_BANK == 0);
+        debug_assert!(at.is_multiple_of(ROM_BANK));
         self.read_map[page..page + 4].fill(entry(at, page));
     }
 

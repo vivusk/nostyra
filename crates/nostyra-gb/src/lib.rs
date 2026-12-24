@@ -19,14 +19,25 @@ mod idle_loop;
 mod io;
 mod libretro_core;
 mod mapper;
+#[cfg(test)]
+mod mapper_tests;
 mod ppu;
 mod ppu_line;
 mod ppu_reuse;
+#[cfg(test)]
+mod ppu_reuse_tests;
+mod ppu_signal;
 mod ppu_sprites;
 mod ppu_timing;
 mod save_state;
 mod serial;
 mod sound;
 mod start_up;
+#[cfg(test)]
+mod state_tests;
+#[cfg(test)]
+mod test_programs;
 mod tilt_sensor;
 mod timer;
+#[cfg(test)]
+mod waiting_tests;

@@ -224,7 +224,14 @@ pub fn run(registers: &mut Registers, bus: &mut Bus, repeat_byte: bool) -> Stop 
                 if offset == -3 || offset == -5 {
                     let mut counted = registers!();
                     clock = count_down(&mut counted, target, clock, bus);
-                    Registers { a, bc, de, hl, .. } = counted;
+                    Registers {
+                        a,
+                        flags,
+                        bc,
+                        de,
+                        hl,
+                        ..
+                    } = counted;
                 }
                 if offset < 0 {
                     go_back!(target);
