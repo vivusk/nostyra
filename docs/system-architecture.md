@@ -120,6 +120,7 @@ nostyra/
 │   ├── libretro-host/         # libretro FFI, core loading, callbacks           [M0]
 │   ├── nostyra-core-kit/      # shared by our own cores: libretro boundary, save states, benchmark; see §3.9
 │   ├── nostyra-snes/          # our own SNES core as a libretro cdylib (experimental, not in the registry); see §3.9
+│   ├── nostyra-gb/            # our own Game Boy / Color core as a libretro cdylib (experimental, not in the registry); see §3.10
 │   ├── video-renderer/        # wgpu frame upload, scaling, shaders             [M0/M3]
 │   ├── hw-render-gl/          # OpenGL backend of the hw-render API: hidden SDL3 GL context, FBO, readback [M10]
 │   ├── audio-output/          # SDL3 audio stream, resampler, DRC               [M0]
@@ -344,6 +345,22 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
   - The wrapper used the Rust API (`Cartridge`, `Console`), not libretro: its callbacks are function pointers, which JavaScript cannot simply provide. This target has no clock, so the page has to pass the time through `set_host_time` for cartridges with one (not exported yet).
   - Missing: a way into the page. EmulatorJS takes only cores linked into its own RetroArch build. Proposed, not decided: a small player of our own (canvas, audio worklet, input, saves) that later self-written cores can share. The alternative is a RetroArch web build of our own with this core, packed for EmulatorJS.
   - Untested: save states moved between web and native, real browsers, cartridges with a clock.
+
+### 3.10 Own Game Boy core (`crates/nostyra-gb`)
+- Game Boy and Game Boy Color in one core: a cartridge made for the Color runs on a Color, any other on a plain Game Boy. No boot ROM: `start_up.rs` sets the machine to the state a boot ROM leaves, and draws the logo from the cartridge header.
+- Built like the SNES core (§3.9): `Console` is safe Rust, `libretro_core.rs` describes it to `nostyra-core-kit`.
+- Event driven, in clocks of 4.19 MHz. The CPU keeps its registers in local variables (`cpu_opcodes.rs`) and runs to the next interrupt, copy or frame end. Reads of plain memory go through a table of 4 KiB pages. Picture, timer, serial port and sound are worked out from the time when something looks at them.
+- Shortcuts for speed; each has to give the same result as the plain way it replaces:
+  - Loops that only wait are skipped, and delay loops that count down are calculated (`idle_loop.rs`). `waiting_tests.rs` compares the whole save state after every frame with a run of single instructions; set `NOSTYRA_GB_GAME` to do that with a real game.
+  - Lines are drawn whole unless a register, a tile or a palette changes in the middle of one (`ppu_line.rs`). A line that would look as in the last frame is kept (`ppu_reuse.rs`): a new register that affects the picture has to go into `line_settings`.
+  - The signal behind the STAT interrupt is followed from one possible change to the next, and only while the interrupt is enabled (`ppu_signal.rs`).
+- Sound (`src/sound`) knows register numbers, a time in clocks and the console model, nothing else, so that a Game Boy Advance core can use it. Channels only do work where their level changes; `synth.rs` turns the changes into samples at 65536 Hz without aliasing. While sound is off, registers still behave as usual.
+- In-game saves: battery RAM has the size mGBA gives it. MBC3 cartridges with a clock have the 48-byte clock block of mGBA (`RETRO_MEMORY_RTC`). Both were moved between the cores in both directions with a self-written MBC3 program. The clock of HuC3 is in save states only.
+- Save states: as in §3.9, with the tags `NOSTGB` and `NOSTGBC`. Real states of each version are in `test-assets/states/nostyra_gb` (`cargo test -p nostyra-gb write_state -- --ignored`).
+- Written from hardware documentation. mGBA and Gambatte are compared only from the outside; their code is not used.
+- Hardware tests: `hardware_tests.rs` runs open-source test ROMs from a folder in `NOSTYRA_GB_TEST_ROMS`. They are not in the repository. On 2026-12-24: Mooneye acceptance and mapper tests all pass; gbmicrotest 480 of 483; Blargg's all but those for the sprite memory bug and one timing test made for the Color, which passes there; Gambatte's suite 3698 of 4897.
+- Known differences from the hardware: no bus conflicts during a sprite copy (537 of the Gambatte failures), no sprite memory corruption bug, changes in the middle of a line can be a few pixels off, sound channels can start a few clocks off.
+- Missing: Super Game Boy borders and colours, rumble, colours for Game Boy games on the Color, link cable and infrared, MBC6, TAMA5 and M161 cartridges, pictures for the camera and input for the tilt sensor (the kit has neither), memory maps for RetroAchievements (the kit cannot pass them on).
 
 ## 4. Launcher ↔ Runner IPC (M1)
 Contract in `crates/ipc-protocol`; launcher side in `crates/runner-session` (Tauri-free).
