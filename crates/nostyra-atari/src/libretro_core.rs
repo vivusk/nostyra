@@ -28,6 +28,26 @@ fn is_for_7800(content: &Content<'_>) -> bool {
     }
 }
 
+/// Up, down, left and right, as libretro numbers them.
+const UP_DOWN: u16 = 0b11 << 4;
+const LEFT_RIGHT: u16 = 0b11 << 6;
+
+/// The first four pads. A stick cannot lean to both sides, and games did not expect it:
+/// neither counts then.
+fn pads(input: &Input) -> [u16; 4] {
+    std::array::from_fn(|i| {
+        [UP_DOWN, LEFT_RIGHT]
+            .into_iter()
+            .fold(input.pads[i], |pad, both| {
+                if pad & both == both {
+                    pad & !both
+                } else {
+                    pad
+                }
+            })
+    })
+}
+
 impl Machine for Console {
     const NAME: &'static CStr = c"nostyra_atari";
     const CORE_VERSION: &'static CStr =
@@ -90,13 +110,13 @@ impl Machine for Console {
     fn step(&mut self, input: &Input, outputs: Outputs) {
         match self {
             Self::Atari2600(console, samples) => {
-                console.bus.controls.pads.copy_from_slice(&input.pads[..4]);
+                console.bus.controls.pads = pads(input);
                 console.bus.tia.audio.muted = !outputs.audio;
                 console.run_frame(outputs.video);
                 console.bus.tia.audio.samples(samples);
             }
             Self::Atari7800(console) => {
-                console.bus.controls.pads.copy_from_slice(&input.pads[..4]);
+                console.bus.controls.pads = pads(input);
                 console.bus.synth.muted = !outputs.audio;
                 console.run_frame(outputs.video);
             }

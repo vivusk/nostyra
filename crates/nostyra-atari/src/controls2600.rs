@@ -1,8 +1,8 @@
 //! What is plugged into the 2600, and the switches on it.
 //!
-//! Joysticks and paddles use the same sockets but other pins. A game that asks for the
-//! paddles' position and never for a joystick's button is played with paddles; the D-pad
-//! turns them.
+//! Joysticks and paddles use the same sockets but other pins. A game that has asked for the
+//! paddles' position of late, and not for a joystick's button, is played with paddles; the
+//! D-pad turns them.
 
 /// Buttons as libretro numbers them.
 mod button {
@@ -30,6 +30,9 @@ const TURN: i32 = 1000;
 const SLOW: i32 = 8;
 const FAST: i32 = 28;
 const SPEED_UP: u8 = 12;
+/// Frames for which it counts that a game asked for something.
+const OF_LATE: u8 = 60;
+const NEVER: u8 = u8::MAX;
 /// Clocks until a paddle's capacitor is full, at both ends of the turn.
 const SHORTEST: i32 = 200;
 const LONGEST: i32 = 28_000;
@@ -43,9 +46,9 @@ pub struct Controls {
     pub paddles: [u16; 4],
     /// Frames each paddle has been turning in one direction.
     pub turning: [u8; 4],
-    /// The game asked for a paddle, for a joystick's button.
-    pub asked_paddle: bool,
-    pub asked_fire: bool,
+    /// Frames since the game asked for a paddle, and for a joystick's button.
+    pub since_paddle: u8,
+    pub since_fire: u8,
     /// Clock since which the capacitors fill, or that they are being emptied.
     pub filling_since: i32,
     pub emptying: bool,
@@ -64,8 +67,8 @@ impl Default for Controls {
             switches: SWITCH_COLOR,
             paddles: [TURN as u16 / 2; 4],
             turning: [0; 4],
-            asked_paddle: false,
-            asked_fire: false,
+            since_paddle: NEVER,
+            since_fire: NEVER,
             filling_since: 0,
             emptying: false,
             latching: false,
@@ -78,10 +81,18 @@ impl Default for Controls {
 
 impl Controls {
     fn has_paddles(&self) -> bool {
-        self.asked_paddle && !self.asked_fire
+        self.since_paddle < OF_LATE && self.since_fire >= OF_LATE
+    }
+
+    /// Another program may begin.
+    pub fn forget(&mut self) {
+        (self.since_paddle, self.since_fire) = (NEVER, NEVER);
     }
 
     pub fn begin_frame(&mut self) {
+        for since in [&mut self.since_paddle, &mut self.since_fire] {
+            *since = since.saturating_add(1);
+        }
         let pad = self.pads[0];
         for (pressed, switch, on) in [
             (button::LEFT_A, SWITCH_LEFT, true),
@@ -137,13 +148,13 @@ impl Controls {
     pub fn input(&mut self, index: u16, clock: i32) -> u8 {
         let index = usize::from(index);
         let high = if index < 4 {
-            self.asked_paddle = true;
+            self.since_paddle = 0;
             let turned = i32::from(self.paddles[index]);
             let time = SHORTEST + (LONGEST - SHORTEST) / TURN * turned;
             // Without a paddle the pin stays low.
             self.has_paddles() && !self.emptying && clock - self.filling_since >= time
         } else {
-            self.asked_fire = true;
+            self.since_fire = 0;
             let fire = self.pads[index - 4] & button::FIRE != 0;
             if self.latching {
                 self.latched[index - 4] |= fire;
@@ -209,6 +220,40 @@ impl Controls {
         for turning in &mut self.turning {
             *turning = (*turning).min(SPEED_UP);
         }
-        self.filling_since = self.filling_since.clamp(-LONGEST, 0);
+        // The last instruction of a frame may have begun it in the next one.
+        self.filling_since = self.filling_since.clamp(-LONGEST, 1000);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whether the D-pad turns a paddle after frames in which the game asks for these pins.
+    fn turns(controls: &mut Controls, frames: usize, pins: &[u16]) -> bool {
+        for _ in 0..frames {
+            controls.begin_frame();
+            for &pin in pins {
+                controls.input(pin, 0);
+            }
+        }
+        controls.has_paddles()
+    }
+
+    #[test]
+    fn what_a_game_asks_for_of_late_decides_what_is_plugged_in() {
+        let mut controls = Controls::default();
+        assert!(!turns(&mut controls, 10, &[]));
+        assert!(turns(&mut controls, 1, &[0]));
+        // Joysticks' buttons, and paddles only by the way.
+        assert!(!turns(&mut controls, 100, &[0, 4]));
+        // One look at a button, on the title screen say, is not for good.
+        assert!(!turns(&mut controls, 1, &[0, 4]));
+        assert!(turns(&mut controls, 60, &[0]));
+        // Neither are the paddles.
+        assert!(!turns(&mut controls, 60, &[]));
+        turns(&mut controls, 1, &[0, 4]);
+        controls.forget();
+        assert!(turns(&mut controls, 1, &[0]));
     }
 }

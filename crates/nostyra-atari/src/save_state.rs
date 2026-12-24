@@ -51,7 +51,7 @@ impl StateItem for CpuState<'_> {
 
 state_fields!(Timer: ends, interval);
 state_fields!(Fetcher: top, bottom, counter, flag, music);
-state_fields!(Controls: switches, paddles, turning, asked_paddle, asked_fire, filling_since,
+state_fields!(Controls: switches, paddles, turning, since_paddle, since_fire, filling_since,
     emptying, latching, latched, outputs, directions);
 
 impl StateItem for Cart {
@@ -145,6 +145,8 @@ impl Console7800 {
         if codec.is_loading() {
             self.ahead = self.ahead.clamp(0, 2000);
             bus.memory.repair();
+            // Achievements may look before the next frame.
+            bus.memory.finish_frame();
             bus.timer.repair();
             bus.timer_phase &= 3;
             bus.tia.repair();
