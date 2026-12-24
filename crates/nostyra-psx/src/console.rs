@@ -1,0 +1,236 @@
+//! The machine: all parts, and what happens when.
+
+use crate::code::Code;
+use crate::cpu::{cop0, exception, Cpu, Jump, Pending, Place};
+use crate::dma::{Dma, CHANNELS};
+use crate::gpu::Gpu;
+use crate::gte::Gte;
+use crate::interrupts::{line, Interrupts};
+use crate::memory::Memory;
+use crate::timers::Timers;
+
+pub struct Console {
+    pub(crate) cpu: Cpu,
+    /// The time, in processor cycles since power-on. Within a block it lags behind by the
+    /// instructions that already ran.
+    pub(crate) clock: u64,
+    /// When the main loop has to look at the devices. 0: at once.
+    pub(crate) next_event: u64,
+    pub(crate) memory: Memory,
+    pub(crate) code: Code,
+    pub(crate) gte: Gte,
+    pub(crate) interrupts: Interrupts,
+    pub(crate) timers: Timers,
+    /// When each timer needs attention.
+    pub(crate) timer_due: [u64; 3],
+    pub(crate) dma: Dma,
+    pub(crate) gpu: Gpu,
+    /// Memory control registers, and the RAM size at 9.
+    pub(crate) control: [u32; 16],
+    pub(crate) sound_registers: [u16; 512],
+    /// When the blank between pictures starts, or the next picture.
+    pub(crate) video_due: u64,
+    /// The picture is over: its lines have all been shown.
+    pub(crate) is_blank: bool,
+    pub(crate) frame_done: bool,
+    /// The built-in replacement for the BIOS is in use.
+    pub(crate) has_own_bios: bool,
+    /// Everything runs in the plain interpreter, for comparison.
+    pub(crate) is_plain: bool,
+    /// Finished stereo samples.
+    pub(crate) audio: Vec<i16>,
+    /// What the program printed, if somebody wants to know.
+    pub(crate) printed: Option<Vec<u8>>,
+}
+
+impl Console {
+    /// A machine without a disc.
+    pub fn new(pal: bool) -> Self {
+        let mut console = Self {
+            cpu: Cpu::new(),
+            clock: 0,
+            next_event: 0,
+            memory: Memory::new(),
+            code: Code::new(),
+            gte: Gte::default(),
+            interrupts: Interrupts::default(),
+            timers: Timers::default(),
+            timer_due: [u64::MAX; 3],
+            dma: Dma::new(),
+            gpu: Gpu::new(pal),
+            control: [0; 16],
+            sound_registers: [0; 512],
+            video_due: 0,
+            is_blank: false,
+            frame_done: false,
+            has_own_bios: true,
+            is_plain: false,
+            audio: Vec::new(),
+            printed: None,
+        };
+        console.schedule_video(0);
+        console.start_bios();
+        console
+    }
+
+    /// Whether calls into the built-in BIOS may stand at an address: only in the part of RAM
+    /// that belongs to it.
+    pub(crate) fn has_built_in_bios(&self, pc: u32) -> bool {
+        self.has_own_bios && pc & 0x1FFF_0000 == 0
+    }
+
+    /// Runs until the next picture is complete.
+    pub fn run_frame(&mut self) {
+        self.frame_done = false;
+        loop {
+            if self.clock >= self.next_event {
+                self.attend();
+                // Always here, where a loaded state goes on, too.
+                if self.frame_done {
+                    return;
+                }
+            }
+            self.run_block();
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn run_one_block(&mut self) {
+        if self.clock >= self.next_event {
+            self.attend();
+        }
+        self.run_block();
+    }
+
+    /// Handles what is due, and goes to the interrupt handler if there is an interrupt.
+    fn attend(&mut self) {
+        self.run_events(self.clock);
+        if self.cpu.is_interrupted() {
+            self.interrupt();
+        }
+    }
+
+    fn interrupt(&mut self) {
+        let Pending { register, value } = std::mem::take(&mut self.cpu.pending);
+        if register != 0 {
+            self.cpu.r[usize::from(register & 63)] = value;
+        }
+        let pc = self.cpu.pc;
+        let jump = self.cpu.in_slot.then_some(Jump {
+            next: self.cpu.slot_next,
+            taken: true,
+        });
+        self.cpu.in_slot = false;
+        // A command for the GTE has started already, although the handler will see its
+        // address as the place to return to.
+        if crate::code::code_index(pc).is_some() {
+            let opcode = self.opcode_at(pc);
+            if opcode >> 25 == 0x25 && self.cpu.status() & crate::cpu::status::GTE != 0 {
+                self.wait_for_gte(0);
+                self.cpu.gte_ready = self.clock + self.gte.run(opcode);
+            }
+        }
+        self.raise(exception::INTERRUPT, Place { pc, jump });
+        self.schedule();
+    }
+
+    /// Brings the devices up to `now`, before the program looks at them.
+    #[inline(always)]
+    pub(crate) fn catch_up(&mut self, now: u64) {
+        if now >= self.next_event {
+            self.run_events(now);
+        }
+    }
+
+    /// Handles events up to `now`, in their order.
+    fn run_events(&mut self, now: u64) {
+        loop {
+            let time = self.next_device_event();
+            if time > now {
+                break;
+            }
+            if self.video_due <= time {
+                self.pass_video(time);
+            }
+            for index in 0..3 {
+                if self.timer_due[index] <= time {
+                    self.update_timer(index, time);
+                }
+            }
+            for n in 0..CHANNELS {
+                if self.dma.channels[n].due <= time {
+                    self.serve_dma(n, time);
+                }
+            }
+        }
+        self.schedule();
+    }
+
+    fn next_device_event(&self) -> u64 {
+        self.timer_due
+            .iter()
+            .fold(self.video_due.min(self.dma.next()), |next, &due| {
+                next.min(due)
+            })
+    }
+
+    /// Works out when the main loop has to look again. Call it after every change to a
+    /// device or to the interrupt registers.
+    pub(crate) fn schedule(&mut self) {
+        let cause = &mut self.cpu.cop0[cop0::CAUSE];
+        *cause = *cause & !0x400 | u32::from(self.interrupts.is_waiting()) << 10;
+        self.next_event = if self.cpu.is_interrupted() {
+            0
+        } else {
+            self.next_device_event()
+        };
+    }
+
+    /// Brings a timer up to date and finds out when it needs attention next.
+    pub(crate) fn update_timer(&mut self, index: usize, now: u64) {
+        if self.timers.update(index, &self.gpu.beam, now) {
+            self.interrupts.request(line::TIMER0 + index as u32);
+        }
+        self.timer_due[index] = self.timers.next(index, &self.gpu.beam, now);
+    }
+
+    /// Goes on with a timer after its settings or its clock changed.
+    pub(crate) fn restart_timer(&mut self, index: usize, now: u64) {
+        self.timers.restart(index, &self.gpu.beam, now);
+        self.timer_due[index] = self.timers.next(index, &self.gpu.beam, now);
+    }
+
+    /// The blank between pictures starts, or it ends with a new picture.
+    fn pass_video(&mut self, now: u64) {
+        // The third one has nothing to do with it, but no timer may fall far behind.
+        for index in 0..3 {
+            self.update_timer(index, now);
+        }
+        if self.is_blank {
+            self.is_blank = false;
+            self.gpu.beam.move_anchor(now);
+        } else {
+            self.is_blank = true;
+            self.frame_done = true;
+            // Without an end in reach there is no blank, and no interrupt.
+            if self.gpu.beam.vertical[1] < self.gpu.beam.lines() {
+                self.interrupts.request(line::VBLANK);
+            }
+        }
+        self.schedule_video(now);
+        for index in 0..2 {
+            self.restart_timer(index, now);
+        }
+    }
+
+    pub(crate) fn schedule_video(&mut self, now: u64) {
+        let beam = &self.gpu.beam;
+        let end = beam.lines();
+        let line = if self.is_blank {
+            end
+        } else {
+            beam.vertical[1].min(end - 1)
+        };
+        self.video_due = beam.line_start(line).max(now + 1);
+    }
+}

@@ -47,6 +47,8 @@ members = [
     "crates/nostyra-sega",
     # Our own Atari 2600 and 7800 libretro core.
     "crates/nostyra-atari",
+    # Our own PlayStation core.
+    "crates/nostyra-psx",
 ]
 
 [workspace.package]
@@ -230,6 +232,9 @@ codegen-units = 1
 codegen-units = 1
 
 [profile.release.package.nostyra-sega]
+codegen-units = 1
+
+[profile.release.package.nostyra-psx]
 codegen-units = 1
 
 # Web edition wasm: optimise for size (download size matters more than speed).

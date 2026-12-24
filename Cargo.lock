@@ -4329,6 +4329,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nostyra-psx"
+version = "0.7.1"
+dependencies = [
+ "nostyra-core-kit",
+]
+
+[[package]]
 name = "nostyra-runner"
 version = "0.7.1"
 dependencies = [
