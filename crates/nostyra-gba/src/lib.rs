@@ -10,6 +10,8 @@ mod backup_tests;
 mod bios;
 mod bios_functions;
 mod bios_math;
+#[cfg(test)]
+mod bios_tests;
 pub mod cartridge;
 mod code;
 pub mod console;

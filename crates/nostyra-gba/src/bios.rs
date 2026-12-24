@@ -17,6 +17,8 @@ const SWI: u32 = 0x08;
 const INTERRUPT: u32 = 0x18;
 const INTERRUPT_END: u32 = 0x138;
 const SWI_END: u32 = 0x170;
+/// Not in the real one: a function that returns at once.
+const NOTHING: u32 = 0x180;
 /// Not in the real one: where each function works, four bytes apart.
 const FUNCTIONS: u32 = 0x1000;
 /// The second part of functions that prepare something first.
@@ -118,6 +120,7 @@ pub fn bios_call(m: &mut Console, op: Op, mut time: Time) -> Time {
             time.clock += LEAVE;
             restore_and_jump(m, m.cpu.r[14], time)
         }
+        NOTHING => m.jump_exchange(m.cpu.r[14], time),
         address @ FUNCTIONS.. => crate::bios_functions::run(m, address, time),
         // The exceptions that games do not use end up here.
         _ => {
@@ -179,6 +182,14 @@ fn call_function(m: &mut Console, mut time: Time) -> Time {
         0x25 => {
             m.cpu.r[0] = 1;
             Some(100)
+        }
+        // Pointers to 36 functions of the BIOS' sound driver. There is none here, and its
+        // other calls do nothing: a game that plays by it is silent, but goes on.
+        0x2A => {
+            for i in 0..36 {
+                m.write32(r0.wrapping_add(4 * i), NOTHING | 1, time.clock);
+            }
+            Some(400)
         }
         _ => None,
     };
