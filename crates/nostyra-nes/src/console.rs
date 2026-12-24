@@ -8,7 +8,7 @@ use nostyra_cpu_6502::Cpu;
 
 use crate::apu::Apu;
 use crate::banks::{Banks, Sizes};
-use crate::boards::{board, chr_ram_size, ram_sizes, sound_ram_copy, Board, Timer};
+use crate::boards::{board, chr_ram_size, ram_sizes, sound_ram_copy, Board, Timer, MAX_RAM};
 use crate::cartridge::{Cartridge, Region};
 use crate::clock::Clocks;
 use crate::controllers::Controllers;
@@ -85,10 +85,13 @@ pub fn cpu_hz(region: Region) -> f64 {
 }
 
 impl Console {
-    /// `None` if this core does not know the cartridge's board.
+    /// `None` if this core does not know the cartridge's board, or none has that much RAM.
     pub fn new(cart: &Cartridge<'_>) -> Option<Self> {
         let board = board(cart)?;
         let (battery, work) = ram_sizes(cart);
+        if battery + work > MAX_RAM {
+            return None;
+        }
         let map = MemoryMap::new(cart.prg, battery, work);
         let chr_ram = chr_ram_size(cart);
         let banks = Banks::new(Sizes {

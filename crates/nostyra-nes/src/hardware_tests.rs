@@ -191,3 +191,20 @@ fn a_state_from_before_the_first_frame_goes_on_the_same() {
         }
     }
 }
+
+/// Better no game than one that cannot load its states. No board here has lines for more.
+#[test]
+fn cartridges_with_more_ram_than_any_board_are_refused() {
+    let new = |sizes: u8| {
+        let mut file = rom(5, 0, true);
+        file[10] = sizes;
+        Console::new(&Cartridge::parse(&file, None).unwrap())
+    };
+    let mut most = new(0xA0).unwrap();
+    assert_eq!(most.battery_ram().len(), 0x1_0000);
+    let state = state(&mut most);
+    assert!(most.load_state(&state));
+    for sizes in [0xB0, 0x0B, 0xF0, 0xAA] {
+        assert!(new(sizes).is_none(), "{sizes:x}");
+    }
+}

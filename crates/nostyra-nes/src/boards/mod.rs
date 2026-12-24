@@ -126,6 +126,9 @@ pub fn sound_ram_copy(cart: &Cartridge<'_>) -> Option<usize> {
     (cart.mapper == 19 && size % 0x2000 == SOUND_RAM).then(|| size - SOUND_RAM)
 }
 
+/// The most RAM a cartridge can have. No board known here selects more than eight banks.
+pub const MAX_RAM: usize = 0x1_0000;
+
 /// Bytes of cartridge RAM with and without battery. What a chip has inside is not counted.
 pub fn ram_sizes(cart: &Cartridge<'_>) -> (usize, usize) {
     const USUAL: usize = 0x2000;
