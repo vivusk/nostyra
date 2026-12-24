@@ -10,7 +10,7 @@ use std::sync::PoisonError;
 
 use ipc_protocol::{StateSidecar, StateSlotId};
 use libretro_host::{CoreSession, HostError};
-use system_catalog::{GC, WII};
+use system_catalog::GC;
 use video_renderer::RgbaFrameBuffer;
 
 use super::checks::{boot, check_audio, check_field_counter, check_reset, pad_words, run};
@@ -38,9 +38,10 @@ fn gamecube_wii_null_suite_dolphin() {
     {
         eprintln!("dolphin null suite: GameCube DOL");
         let data = scratch("core-suite-dolphin-null-gc");
-        let paths = RunnerDataPaths::resolve(Some(data.path()), &repo(GC_DOL), &GC, None).unwrap();
+        let paths =
+            RunnerDataPaths::resolve(Some(data.path()), &repo(GC_DOL), (&GC, core), None).unwrap();
         let saves = (system.path(), paths.saves_dir.as_path());
-        let mut session = load_dol(core, GC_DOL, saves, &options(&GC, &[NULL]), None);
+        let mut session = load_dol(core, GC_DOL, saves, &options(&[NULL]), None);
         assert!(!session.uses_hw_context(), "Null renderer: no GL context");
         let frames = boot(&mut session);
         eprintln!("dolphin null suite: main loop after {frames} frames");
@@ -55,7 +56,7 @@ fn gamecube_wii_null_suite_dolphin() {
         eprintln!("dolphin null suite: Wii DOL");
         let saves = scratch("core-suite-dolphin-null-wii");
         let dirs = (system.path(), saves.path());
-        let mut session = load_dol(core, WII_DOL, dirs, &options(&WII, &[NULL]), None);
+        let mut session = load_dol(core, WII_DOL, dirs, &options(&[NULL]), None);
         boot(&mut session);
         check_field_counter(&mut session);
         check_audio(&mut session);

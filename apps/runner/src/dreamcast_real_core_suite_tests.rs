@@ -20,7 +20,7 @@ use crate::dreamcast_real_core_checks_tests::{
     bottom, check_audio_flows, check_frames_and_input_pixels, run, top,
 };
 use libretro_host::CoreSession;
-use system_catalog::DREAMCAST;
+use system_catalog::{DREAMCAST, FLYCAST};
 
 use crate::real_core_session_loader::{gl_test_gate, load_session_hw};
 use crate::runner_held_input::HeldInput;
@@ -45,7 +45,7 @@ fn dreamcast_suite_flycast() {
         return;
     }
     let provider = hw_render_gl::SdlGlProvider::new();
-    let options = runner_core_options::resolve(&DREAMCAST, &[]);
+    let options = runner_core_options::resolve(&FLYCAST, &[]);
     {
         eprintln!("{core} suite: test program (ELF)");
         let temp = scratch("core-suite-dc-elf");
@@ -55,8 +55,7 @@ fn dreamcast_suite_flycast() {
         check_audio_flows(&mut session);
         save_state_slots_core_tests::check_state_slots(&mut session, temp.path(), true);
         check_reset_continues(&mut session);
-        let quality = runner_core_options::savestate_quality(&DREAMCAST);
-        state_policy_core_tests::check_states_refused(&mut session, quality);
+        state_policy_core_tests::check_states_refused(&mut session, FLYCAST.savestates);
     }
     eprintln!("{core} suite: two-disc GDI playlist");
     let temp = scratch("core-suite-dc-m3u");

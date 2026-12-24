@@ -14,7 +14,7 @@ use achievements::{
     MemoryReader,
 };
 use config_layers::AchievementsConfig;
-use system_catalog::SystemSpec;
+use system_catalog::{CoreSpec, SystemSpec};
 
 use super::achievement_credentials;
 use super::achievement_event_routing::SessionRouter;
@@ -36,6 +36,8 @@ pub struct SessionStart<'a> {
     /// `ipc_protocol` content id (snapshot file name).
     pub content_id: &'a str,
     pub system: &'static SystemSpec,
+    /// Registry spec of the loaded core (hardcore option rules).
+    pub core: &'static CoreSpec,
     pub rom: &'a Path,
     /// Soft-patched cartridge bytes the core received (hashed instead of the file).
     pub patched: Option<Vec<u8>>,
@@ -120,9 +122,8 @@ impl AchievementSession {
         session.deferred = Some(DeferredLoad::Identify(request));
         session.hardcore = HardcoreGate::new(hardcore);
         session.offline = OfflineSessionWatch::new(offline);
-        let core = system_catalog::core_for_system(start.system.id);
         if let Some(option) = hardcore
-            .then(|| disallowed_option(start.library_name, core, start.core_options))
+            .then(|| disallowed_option(start.library_name, start.core, start.core_options))
             .flatten()
         {
             session.drop_to_softcore(&format!("core option {option} not allowed"));

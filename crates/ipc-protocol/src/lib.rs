@@ -52,8 +52,9 @@ pub use runner_events::{
     NetplayRole, NetplayRosterEntry, RunnerEvent,
 };
 pub use save_state_files::{
-    state_file, state_slot_file, StateSidecar, MAX_STATE_SLOT, SIDECAR_FILE_EXT, STATE_FILE_EXT,
-    STATE_SLOT_FILE_EXTS, THUMBNAIL_FILE_EXT,
+    state_file, state_file_for, state_slot_file, StateSidecar, MAX_STATE_SLOT,
+    OWN_CORE_STATE_PREFIX, SIDECAR_FILE_EXT, STATE_FILE_EXT, STATE_SLOT_FILE_EXTS,
+    THUMBNAIL_FILE_EXT,
 };
 pub use shared_data_paths::{
     config_dir, game_config_system_dir, pending_sessions_dir, saves_root, saves_system_dir,

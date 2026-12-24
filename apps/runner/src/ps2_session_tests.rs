@@ -21,7 +21,7 @@ use crate::bios_option_switch::launch_option;
 use crate::bios_option_switch::ps2_bios_option::tests::memo_lock;
 use crate::emulation_main_loop::save_state_policy::{state_refusal, STATES_NOT_FRAME_EXACT};
 use crate::periodic_resume_save::{PeriodicResumeSave, LARGE_STATE_INTERVAL};
-use crate::runner_core_options::{self, resolve};
+use crate::runner_core_options::resolve;
 use crate::runner_data_paths::RunnerDataPaths;
 use crate::runner_session_config::prepare_core;
 use crate::state_file_guard::StateFileGuard;
@@ -55,10 +55,10 @@ fn fixed_options_and_the_bios_answer_make_up_the_session_options() {
     .unwrap();
     let rom = us_disc(temp.path());
     let core = temp.path().join("cores/pcee2_libretro.dll"); // never opened
-    prepare_core(&PS2, &core, temp.path(), &rom).expect("a dump is present");
-    let bios = launch_option(&PS2, temp.path(), &rom).expect("answered");
+    prepare_core((&PS2, &PCEE2), &core, temp.path(), &rom).expect("a dump is present");
+    let bios = launch_option((&PS2, &PCEE2), temp.path(), &rom).expect("answered");
     assert_eq!(bios, ("pcsx2_bios".into(), "scph39001.bin".into()));
-    let options = resolve(&PS2, std::slice::from_ref(&bios));
+    let options = resolve(&PCEE2, std::slice::from_ref(&bios));
     for (key, value) in PCEE2.fixed_options {
         assert!(options.contains(&((*key).into(), (*value).into())), "{key}");
     }
@@ -69,33 +69,32 @@ fn fixed_options_and_the_bios_answer_make_up_the_session_options() {
     );
     assert_eq!(options.last(), Some(&bios));
     // A hidden `--core-option` (tests) replaces a fixed value, as for other cores.
-    let forced = resolve(&PS2, &[bios, ("pcsx2_renderer".into(), "software".into())]);
+    let forced = resolve(
+        &PCEE2,
+        &[bios, ("pcsx2_renderer".into(), "software".into())],
+    );
     assert!(forced.contains(&("pcsx2_renderer".into(), "software".into())));
     assert!(!forced.contains(&("pcsx2_renderer".into(), "opengl".into())));
 }
 
 #[test]
 fn state_rules_of_a_fake_pcee2_follow_the_registry() {
-    assert_eq!(
-        runner_core_options::savestate_quality(&PS2),
-        SaveStateQuality::Serialized
-    );
+    // Through the registry lookup, so the flag asserts are not constant folds.
+    let core = system_catalog::core_for_system(PS2.id).unwrap();
+    assert_eq!(core.savestates, SaveStateQuality::Serialized);
     assert_eq!(
         state_refusal(false, SaveStateQuality::Serialized),
         Some(STATES_NOT_FRAME_EXACT),
         "run-ahead and rewind refused"
     );
-    assert!(runner_core_options::exact_state_size(&PS2));
+    assert!(core.exact_state_size);
+    assert!(!core.requery_state_size, "no boot hold");
     assert!(
-        !runner_core_options::state_size_requery(&PS2),
-        "no boot hold"
-    );
-    assert!(
-        runner_core_options::keep_library_loaded(&PS2),
+        core.keep_library_loaded,
         "unload crashes in dll_unloaded code → hard exit like Dolphin"
     );
-    assert_eq!(runner_core_options::port_devices(&PS2), [1, 1, 0, 0]);
-    let max = runner_core_options::max_state_bytes(&PS2);
+    assert_eq!(core.port_devices, [1, 1, 0, 0]);
+    let max = core.max_state_bytes;
     assert_eq!(max, 128 * MIB);
     let slot = StateSlotId::Numbered(1);
     check_state_size(slot, 96 * MIB, max).expect("a PCEE2 state fits");
@@ -105,7 +104,7 @@ fn state_rules_of_a_fake_pcee2_follow_the_registry() {
         name: "PCEE2".into(),
         version: "v2.9.138".into(),
     };
-    let disc1 = StateFileGuard::new(&PS2, Some("SLUS_203.12;1:1A2B3C4D".into()));
+    let disc1 = StateFileGuard::new(core, Some("SLUS_203.12;1:1A2B3C4D".into()));
     let mut saved = StateSidecar {
         core_name: "PCEE2".into(),
         core_version: "v2.9.138".into(),
@@ -118,7 +117,7 @@ fn state_rules_of_a_fake_pcee2_follow_the_registry() {
     let text = format!("{:#}", disc1.check_sidecar(&saved, &pcee2).unwrap_err());
     assert_eq!(text, "state was made by another PCEE2 version");
     saved.core_version = "v2.9.138".into();
-    StateFileGuard::new(&PS2, Some("SLUS_203.12;1:FFFFFFFF".into())).stamp(&mut saved, b"state");
+    StateFileGuard::new(core, Some("SLUS_203.12;1:FFFFFFFF".into())).stamp(&mut saved, b"state");
     let text = format!("{:#}", disc1.check_sidecar(&saved, &pcee2).unwrap_err());
     assert_eq!(text, "state was made from another disc or revision");
     saved.content_tag = None; // a state without a tag is not refused
@@ -130,7 +129,7 @@ fn session_paths_tag_states_by_disc_and_keep_bios_under_system() {
     let temp = tempfile::tempdir().unwrap();
     let rom = us_disc(temp.path());
     let root = temp.path().join("data");
-    let paths = RunnerDataPaths::resolve(Some(&root), &rom, &PS2, Some(SHA1)).unwrap();
+    let paths = RunnerDataPaths::resolve(Some(&root), &rom, (&PS2, &PCEE2), Some(SHA1)).unwrap();
     let tag = paths.state_content_tag.expect("PS2 discs are tagged");
     assert!(tag.starts_with("SLUS_203.12;1:"), "{tag}");
     assert_eq!(paths.system_dir, root.join("system"));

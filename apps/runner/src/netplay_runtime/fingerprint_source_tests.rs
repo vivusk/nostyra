@@ -20,8 +20,18 @@ fn options_hash_ignores_order_and_sees_multitap_options() {
         options_hash(&a),
         options_hash(&opts(&[("x", "1"), ("y", "3")]))
     );
-    let two = crate::runner_core_options::resolve_for_players(&PSX, 2, &[]);
-    let four = crate::runner_core_options::resolve_for_players(&PSX, 4, &[]);
+    let two = crate::runner_core_options::resolve_for_players(
+        &system_catalog::PCSX_REARMED,
+        &PSX,
+        2,
+        &[],
+    );
+    let four = crate::runner_core_options::resolve_for_players(
+        &system_catalog::PCSX_REARMED,
+        &PSX,
+        4,
+        &[],
+    );
     assert_ne!(
         options_hash(&two),
         options_hash(&four),

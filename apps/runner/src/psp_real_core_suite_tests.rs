@@ -19,7 +19,7 @@ use std::sync::PoisonError;
 use disc_image::test_psp_containers::dvd_chd;
 use ipc_protocol::StateSlotId;
 use libretro_host::CoreSession;
-use system_catalog::{DEFAULT_MAX_STATE_BYTES, PSP};
+use system_catalog::{DEFAULT_MAX_STATE_BYTES, PPSSPP, PSP};
 
 use crate::core_system_assets::{cores_dir_of, ensure_core_assets};
 use crate::dreamcast_real_core_checks_tests::top;
@@ -54,7 +54,7 @@ fn psp_suite_ppsspp() {
     }
     let system = scratch("core-suite-psp-system");
     ensure_core_assets(core, system.path(), cores_dir_of(&core_path(core.id))).unwrap();
-    let software = runner_core_options::resolve(&PSP, &[("ppsspp_backend".into(), "none".into())]);
+    let software = runner_core_options::resolve(core, &[("ppsspp_backend".into(), "none".into())]);
     let load = |rom: &Path, saves: &Path| {
         load_session_in(core.id, rom, (system.path(), saves), &software, None)
     };
@@ -105,14 +105,13 @@ fn check_state_size_and_slots(session: &mut CoreSession, saves: &Path) {
     let size = session.current_state_size() as u64;
     assert!(size > DEFAULT_MAX_STATE_BYTES, "64 MB RAM program: {size}");
     let slot = StateSlotId::Numbered(1);
-    let cap = runner_core_options::max_state_bytes(&PSP);
+    let cap = PPSSPP.max_state_bytes;
     assert!(check_state_size(slot, size, cap).is_ok());
     assert!(check_state_size(slot, size, DEFAULT_MAX_STATE_BYTES).is_err());
     let states = saves.join("states");
     std::fs::create_dir_all(&states).unwrap();
     save_state_slots_core_tests::check_state_slots(session, &states, false);
-    let quality = runner_core_options::savestate_quality(&PSP);
-    state_policy_core_tests::check_states_refused(session, quality);
+    state_policy_core_tests::check_states_refused(session, PPSSPP.savestates);
 }
 
 /// `retro_reset` reboots the program: the boot-time AUTOSAVE runs again. `DATA.BIN` is
@@ -138,7 +137,7 @@ fn check_gl_smoke(core_id: &str, system: &Path, iso: &Path) {
     }
     eprintln!("ppsspp suite: OpenGL smoke");
     let provider = hw_render_gl::SdlGlProvider::new();
-    let options = runner_core_options::resolve(&PSP, &[]);
+    let options = runner_core_options::resolve(&PPSSPP, &[]);
     let saves = scratch("core-suite-psp-gl");
     let mut session = load_session_in(
         core_id,

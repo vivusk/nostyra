@@ -1,10 +1,11 @@
-//! The libretro cores Nostyra can download and run. One core may serve several
-//! systems (add the system id to `systems`).
+//! The libretro cores Nostyra can run: the ones it downloads (here and in the family
+//! files) and our own (`own_core_specs.rs`). One core may serve several systems (add
+//! the system id to `systems`).
 
 use crate::atari_core_specs::{HANDY, PROSYSTEM, STELLA};
 use crate::core_fixed_options::{MUPEN64PLUS_NEXT_OPTIONS, PCSX_REARMED_OPTIONS};
 pub use crate::core_spec_types::{
-    BiosOptionSwitch, CoreAssets, CoreSpec, FirmwareFile, FirmwareRule, MemoryCardSlot,
+    BiosOptionSwitch, CoreAssets, CoreSource, CoreSpec, FirmwareFile, FirmwareRule, MemoryCardSlot,
     SaveStateQuality, CORE_DEFAULTS, DEFAULT_MAX_STATE_BYTES,
 };
 use crate::dreamcast_core_spec::FLYCAST;
@@ -15,9 +16,11 @@ use crate::netplay_core_multitap::{
     GENESIS_PLUS_GX_MULTITAP, MESEN_MULTITAP, PCSX_REARMED_MULTITAP, SNES9X_MULTITAP,
 };
 use crate::netplay_spec_types::{NetplaySupport, SINGLE_PLAYER};
+use crate::own_core_specs::{
+    NOSTYRA_ATARI, NOSTYRA_GB, NOSTYRA_GBA, NOSTYRA_LYNX, NOSTYRA_NES, NOSTYRA_SEGA, NOSTYRA_SNES,
+};
 use crate::ps2_core_specs::PCEE2;
 use crate::psp_core_spec::PPSSPP;
-use crate::system_specs::{system, SystemSpec, ALL_SYSTEMS};
 
 /// Snes9x (SNES).
 pub const SNES9X: CoreSpec = CoreSpec {
@@ -147,7 +150,7 @@ pub const MUPEN64PLUS_NEXT: CoreSpec = CoreSpec {
 };
 
 /// Every known core.
-pub const CORES: [&CoreSpec; 14] = [
+pub const CORES: [&CoreSpec; 21] = [
     &SNES9X,
     &MESEN,
     &MGBA,
@@ -162,29 +165,11 @@ pub const CORES: [&CoreSpec; 14] = [
     &STELLA,
     &PROSYSTEM,
     &HANDY,
+    &NOSTYRA_SNES,
+    &NOSTYRA_NES,
+    &NOSTYRA_GB,
+    &NOSTYRA_GBA,
+    &NOSTYRA_SEGA,
+    &NOSTYRA_ATARI,
+    &NOSTYRA_LYNX,
 ];
-
-/// Core by id.
-pub fn core(id: &str) -> Option<&'static CoreSpec> {
-    CORES.into_iter().find(|spec| spec.id == id)
-}
-
-/// Core that plays `system_id` (the system's `default_core_id`).
-pub fn core_for_system(system_id: &str) -> Option<&'static CoreSpec> {
-    system(system_id).and_then(|spec| core(spec.default_core_id))
-}
-
-/// Systems a core plays, in registry order.
-pub fn systems_for_core(core_id: &str) -> Vec<&'static SystemSpec> {
-    let Some(spec) = core(core_id) else {
-        return Vec::new();
-    };
-    ALL_SYSTEMS
-        .into_iter()
-        .filter(|system| spec.systems.contains(&system.id))
-        .collect()
-}
-
-#[cfg(test)]
-#[path = "core_specs_tests.rs"]
-mod tests;

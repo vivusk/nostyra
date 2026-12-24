@@ -66,9 +66,13 @@ mod tests {
         let rom = repo("test-assets/roms/nostyra-test.sfc");
         let data = scratch("netplay-guest-saves");
         let mut session = load_session("snes9x", &rom, data.path());
-        let paths =
-            RunnerDataPaths::resolve(Some(data.path()), &rom, &system_catalog::SNES, Some("ab12"))
-                .unwrap();
+        let paths = RunnerDataPaths::resolve(
+            Some(data.path()),
+            &rom,
+            (&system_catalog::SNES, &system_catalog::SNES9X),
+            Some("ab12"),
+        )
+        .unwrap();
         let mut saves = GameSaveData::load(&paths, &mut session, 0);
         saves.set_persist(false);
         let (mut video, mut audio, mut input) = (

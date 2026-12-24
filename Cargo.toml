@@ -212,6 +212,38 @@ opt-level = 3
 [profile.dev.package.audio-output]
 opt-level = 3
 
+# Our own cores (and what they are built from) optimized in dev: the launcher's dev
+# build plays with the debug libraries, which are too slow for full speed otherwise.
+[profile.dev.package.nostyra-core-kit]
+opt-level = 3
+
+[profile.dev.package.nostyra-cpu-6502]
+opt-level = 3
+
+[profile.dev.package.nostyra-gb-sound]
+opt-level = 3
+
+[profile.dev.package.nostyra-snes]
+opt-level = 3
+
+[profile.dev.package.nostyra-nes]
+opt-level = 3
+
+[profile.dev.package.nostyra-gb]
+opt-level = 3
+
+[profile.dev.package.nostyra-gba]
+opt-level = 3
+
+[profile.dev.package.nostyra-sega]
+opt-level = 3
+
+[profile.dev.package.nostyra-atari]
+opt-level = 3
+
+[profile.dev.package.nostyra-lynx]
+opt-level = 3
+
 # The SNES core's inner loops span modules: one unit lets them inline freely.
 [profile.release.package.nostyra-snes]
 codegen-units = 1

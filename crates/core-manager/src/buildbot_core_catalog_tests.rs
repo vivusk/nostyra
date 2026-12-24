@@ -171,6 +171,23 @@ fn rejects_unknown_core_and_platform() {
 }
 
 #[test]
+fn bundled_cores_never_become_a_buildbot_url() {
+    let bundled = system_catalog::CORES
+        .into_iter()
+        .filter(|core| core.source == CoreSource::Bundled)
+        .map(|core| core.id)
+        .collect::<Vec<_>>();
+    assert!(!bundled.is_empty(), "the registry has bundled cores");
+    for core in bundled {
+        for (os, arch, _, _) in PLATFORMS {
+            let source = buildbot_core_source(core, os, arch);
+            let refused = matches!(source, Err(CoreManagerError::UnknownCore(id)) if id == core);
+            assert!(refused, "{core} on {os}/{arch}");
+        }
+    }
+}
+
+#[test]
 fn current_platform_resolves_on_supported_hosts() {
     let source = current_platform_core_source("snes9x").unwrap();
     assert!(source.archive_url.starts_with("https://"));

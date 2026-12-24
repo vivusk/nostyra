@@ -53,6 +53,7 @@ pub(super) fn cached_run(
         data_root: data.path(),
         content_id: "ABCDEF",
         system: &system_catalog::NES,
+        core: &system_catalog::MESEN,
         rom,
         patched: None,
         core_stem: "test_libretro",

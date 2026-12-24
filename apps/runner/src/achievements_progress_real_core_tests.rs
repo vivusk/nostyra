@@ -66,7 +66,7 @@ fn slot_state_progress_round_trips_and_a_state_without_it_resets() {
         Err(reason) => return eprintln!("skipped ({reason})"),
     };
     let (data, states) = (scratch("ra-progress-data"), scratch("ra-progress-states"));
-    let slots = SaveStateSlots::new(states.path().to_path_buf(), u64::MAX);
+    let slots = SaveStateSlots::new(states.path().to_path_buf(), u64::MAX, "");
 
     let mut a = hit_session(&case, &mut core, data.path());
     assert_eq!(frames(&mut core, &mut a, 10), None);

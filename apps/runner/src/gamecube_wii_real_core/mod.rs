@@ -20,7 +20,7 @@
 use std::path::Path;
 
 use libretro_host::{CoreSession, HwRenderProvider};
-use system_catalog::{CoreSpec, SystemSpec, GC};
+use system_catalog::CoreSpec;
 
 use crate::core_system_assets::{cores_dir_of, ensure_core_assets};
 use crate::real_core_session_loader::load_session_in;
@@ -51,7 +51,7 @@ pub(crate) const RESET_SEEN: usize = 36; // 1 once the reset button was seen pre
 
 /// Dolphin's core spec, or `None` (with a skip note) before its fetch script ran.
 pub(crate) fn dolphin() -> Option<&'static CoreSpec> {
-    let core = system_catalog::core_for_system(GC.id).unwrap();
+    let core = &system_catalog::DOLPHIN;
     if core_path(core.id).exists() {
         Some(core)
     } else {
@@ -68,13 +68,13 @@ pub(crate) fn system_folder(core: &CoreSpec) -> tempfile::TempDir {
     system
 }
 
-/// The runner's options for `system` with `overrides` (e.g. the Null renderer).
-pub(crate) fn options(system: &SystemSpec, overrides: &[(&str, &str)]) -> Vec<(String, String)> {
+/// The runner's options for Dolphin with `overrides` (e.g. the Null renderer).
+pub(crate) fn options(overrides: &[(&str, &str)]) -> Vec<(String, String)> {
     let owned: Vec<(String, String)> = overrides
         .iter()
         .map(|&(k, v)| (k.to_owned(), v.to_owned()))
         .collect();
-    runner_core_options::resolve(system, &owned)
+    runner_core_options::resolve(&system_catalog::DOLPHIN, &owned)
 }
 
 /// Loads `rom` (repo-relative) on Dolphin: shared `system`, per-test `saves`.

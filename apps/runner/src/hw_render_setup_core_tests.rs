@@ -35,8 +35,8 @@ fn software_core_never_initialises_sdl_video() {
 #[test]
 fn opengl_core_renders_upright_frames_through_the_setup() {
     let _lock = CORE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-    let system = &system_catalog::NINTENDO_64;
-    let core_id = system_catalog::core_for_system(system.id).unwrap().id;
+    let core = &system_catalog::MUPEN64PLUS_NEXT;
+    let core_id = core.id;
     let rom = repo("test-assets/roms/nostyra-test.z64");
     if !core_path(core_id).exists() || !rom.exists() {
         eprintln!("skipped: needs the {core_id} core and {}", rom.display());
@@ -47,7 +47,7 @@ fn opengl_core_renders_upright_frames_through_the_setup() {
     }
     let setup = HwRenderSetup::new();
     let temp = scratch("hw-setup-n64");
-    let options = runner_core_options::resolve(system, &[]);
+    let options = runner_core_options::resolve(core, &[]);
     let mut session = load_session_hw(core_id, &rom, temp.path(), &options, setup.as_provider());
     assert!(session.uses_hw_context());
     assert!(setup.video_initialised());

@@ -10,6 +10,7 @@
 //! `atari_system_specs.rs`,
 //! disc systems `disc_system_specs.rs`) and to [`ALL_SYSTEMS`], add or extend a
 //! [`CoreSpec`] in `core_specs.rs` (or its family file, e.g. `atari_core_specs.rs`;
+//! `own_core_specs.rs` for a core we write ourselves;
 //! one core per system or one for several), vendor its DAT + metadat files and add its `platforms` row in a
 //! storage-db migration.
 //!
@@ -23,6 +24,8 @@ mod atari_system_specs;
 mod classify_error;
 mod content_probe_checks;
 mod core_fixed_options;
+mod core_lookups;
+mod core_spec_enums;
 mod core_spec_types;
 mod core_specs;
 mod disc_probe;
@@ -45,6 +48,7 @@ mod netplay_core_multitap;
 mod netplay_core_rules;
 mod netplay_spec_types;
 mod nintendo_64_system_spec;
+mod own_core_specs;
 mod per_extension_probe;
 pub mod ps2_bios_pick;
 mod ps2_bios_romdir;
@@ -75,10 +79,13 @@ mod ra_console_id_tests;
 
 pub use atari_core_specs::{HANDY, PROSYSTEM, STELLA};
 pub use atari_system_specs::{ATARI2600, ATARI7800, LYNX};
+pub use core_lookups::{
+    core, core_for_library, core_for_system, cores_for_system, resolve_core, systems_for_core,
+};
 pub use core_specs::{
-    core, core_for_system, systems_for_core, BiosOptionSwitch, CoreAssets, CoreSpec, FirmwareFile,
-    FirmwareRule, MemoryCardSlot, SaveStateQuality, CORES, CORE_DEFAULTS, DEFAULT_MAX_STATE_BYTES,
-    GENESIS_PLUS_GX, MESEN, MGBA, MUPEN64PLUS_NEXT, PCSX_REARMED, SNES9X,
+    BiosOptionSwitch, CoreAssets, CoreSource, CoreSpec, FirmwareFile, FirmwareRule, MemoryCardSlot,
+    SaveStateQuality, CORES, CORE_DEFAULTS, DEFAULT_MAX_STATE_BYTES, GENESIS_PLUS_GX, MESEN, MGBA,
+    MUPEN64PLUS_NEXT, PCSX_REARMED, SNES9X,
 };
 pub use disc_probe::{DiscProbe, DiscSignature, Media, NoDiscProbe};
 pub use disc_system_specs::PSX;
@@ -109,6 +116,9 @@ pub use netplay_spec_types::{
     DEVICE_GPGX_TEAM_PLAYER_3B, DEVICE_JOYPAD, DEVICE_JOYPAD_MULTITAP, SINGLE_PLAYER,
 };
 pub use nintendo_64_system_spec::NINTENDO_64;
+pub use own_core_specs::{
+    NOSTYRA_ATARI, NOSTYRA_GB, NOSTYRA_GBA, NOSTYRA_LYNX, NOSTYRA_NES, NOSTYRA_SEGA, NOSTYRA_SNES,
+};
 pub use per_extension_probe::{dat_identified_candidates, ExtCheck, ExtensionCheck};
 pub use ps2_bios_romdir::{parse_ps2_bios, Ps2BiosVersion, PS2_BIOS_MAX_BYTES, PS2_BIOS_MIN_BYTES};
 pub use ps2_core_specs::{PCEE2, PS2_BIOS_RULE, PS2_MEMCARD_SUBDIR};

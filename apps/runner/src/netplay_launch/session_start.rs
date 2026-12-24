@@ -39,14 +39,13 @@ pub fn start(
     facts: &LoadedFacts<'_>,
     reporter: &SessionReporter,
 ) -> anyhow::Result<NetplayAttach> {
-    let system = facts.paths.system;
+    let (system, core) = (facts.paths.system, facts.paths.core);
     let ineligible = |text: &str| {
         let reason = NetplayEndReason::Ineligible {
             reason: text.to_owned(),
         };
         refuse(reporter, NetplayExit::ineligible(text), reason)
     };
-    let core = system_catalog::core_for_system(system.id).ok_or_else(|| ineligible("no core"))?;
     let quirks = NetplayQuirks {
         incomplete: session.serialization_quirks().incomplete(),
     };

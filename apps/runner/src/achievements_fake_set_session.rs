@@ -95,6 +95,7 @@ pub(crate) fn start_fake_set_session(
         data_root: data,
         content_id: &content_id,
         system: system_catalog::system(&case.system).unwrap(),
+        core: system_catalog::resolve_core(&case.system, None).unwrap(),
         rom,
         patched: None,
         core_stem: "test_core",

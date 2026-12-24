@@ -9,14 +9,12 @@ use achievements::is_option_disallowed;
 use system_catalog::CoreSpec;
 
 /// The first option hardcore does not allow, as `key=value` (`key unset` for a
-/// required option missing from `options`); `None` when all pass or the system
-/// has no registry core.
+/// required option missing from `options`); `None` when all pass.
 pub(super) fn disallowed_option(
     library_name: &str,
-    core: Option<&CoreSpec>,
+    core: &CoreSpec,
     options: &[(String, String)],
 ) -> Option<String> {
-    let core = core?;
     let answered = |key: &str| options.iter().any(|(k, _)| k == key);
     if let Some((key, _)) = core
         .hardcore_required_options
@@ -33,7 +31,7 @@ pub(super) fn disallowed_option(
 
 #[cfg(test)]
 mod tests {
-    use system_catalog::core_for_system;
+    use system_catalog::{MELONDS_DS, MESEN, SNES9X};
 
     use super::*;
     use crate::runner_core_options::resolve;
@@ -44,32 +42,28 @@ mod tests {
 
     #[test]
     fn shipped_options_pass_and_injected_cheats_fail() {
-        let snes = &system_catalog::SNES;
-        let core = core_for_system(snes.id);
-        assert_eq!(disallowed_option("Snes9x", core, &resolve(snes, &[])), None);
-        let pal = resolve(snes, &option("snes9x_region", "pal"));
+        let core = &SNES9X;
+        assert_eq!(disallowed_option("Snes9x", core, &resolve(core, &[])), None);
+        let pal = resolve(core, &option("snes9x_region", "pal"));
         assert_eq!(
             disallowed_option("Snes9x", core, &pal).as_deref(),
             Some("snes9x_region=pal")
         );
-        let nes = &system_catalog::NES;
-        let mesen = core_for_system(nes.id);
-        let dendy = resolve(nes, &option("mesen_region", "Dendy"));
-        assert!(disallowed_option("Mesen", mesen, &dendy).is_some());
+        let dendy = resolve(&MESEN, &option("mesen_region", "Dendy"));
+        assert!(disallowed_option("Mesen", &MESEN, &dendy).is_some());
     }
 
     #[test]
     fn melonds_ds_is_forced_to_ds_mode_by_the_registry() {
-        let nds = &system_catalog::NDS;
-        let core = core_for_system(nds.id);
-        let key = core.map(|c| c.hardcore_required_options[0].0).unwrap_or("");
-        let shipped = resolve(nds, &[]);
+        let core = &MELONDS_DS;
+        let key = core.hardcore_required_options[0].0;
+        let shipped = resolve(core, &[]);
         assert!(
             shipped.iter().any(|(k, v)| k == key && v == "ds"),
             "registry forces DS mode: {shipped:?}"
         );
         assert_eq!(disallowed_option("melonDS DS", core, &shipped), None);
-        let dsi = resolve(nds, &option(key, "dsi"));
+        let dsi = resolve(core, &option(key, "dsi"));
         assert_eq!(
             disallowed_option("melonDS DS", core, &dsi),
             Some(format!("{key}=dsi"))

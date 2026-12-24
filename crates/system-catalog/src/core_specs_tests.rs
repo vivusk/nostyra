@@ -1,6 +1,8 @@
 //! Registry consistency and lookups for `core_specs`.
 
 use super::*;
+use crate::core_specs::*;
+use crate::dreamcast_core_spec::FLYCAST;
 
 #[test]
 fn registry_is_consistent() {

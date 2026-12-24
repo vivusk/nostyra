@@ -2,7 +2,9 @@
 //! writes them (F1, pause menu, auto-save on exit), the launcher lists, deletes and
 //! loads them (`--load-state N|auto`). Per slot ([`StateSlotId`]): `<stem>.state`
 //! (raw core data), `<stem>.json` ([`StateSidecar`]) and an optional `<stem>.png`
-//! thumbnail, where the stem is `slotN` or `auto` (the resume point).
+//! thumbnail, where the stem is `slotN` or `auto` (the resume point). States only load
+//! in the core that wrote them, so our own cores, which can replace a system's default
+//! core, put [`OWN_CORE_STATE_PREFIX`] before the stem and never touch its files.
 
 use std::path::{Path, PathBuf};
 
@@ -23,9 +25,19 @@ pub const THUMBNAIL_FILE_EXT: &str = "png";
 /// Every file a slot can own, for deletion.
 pub const STATE_SLOT_FILE_EXTS: [&str; 3] = [STATE_FILE_EXT, SIDECAR_FILE_EXT, THUMBNAIL_FILE_EXT];
 
-/// `<saves dir>/<slotN|auto>.<ext>`: the only place state file names are built.
+/// Prefix of the state files of our own cores (`nostyra-slot3.state`), as
+/// `CoreSpec.state_stem_prefix` in the core registry says for each of them.
+pub const OWN_CORE_STATE_PREFIX: &str = "nostyra-";
+
+/// `<saves dir>/<prefix><slotN|auto>.<ext>`: the only place state file names are
+/// built. `prefix`: the core's `state_stem_prefix` (empty for a default core).
+pub fn state_file_for(saves_dir: &Path, prefix: &str, id: StateSlotId, ext: &str) -> PathBuf {
+    saves_dir.join(format!("{prefix}{}.{ext}", id.file_stem()))
+}
+
+/// `<saves dir>/<slotN|auto>.<ext>`: a state file of a system's default core.
 pub fn state_file(saves_dir: &Path, id: StateSlotId, ext: &str) -> PathBuf {
-    saves_dir.join(format!("{}.{ext}", id.file_stem()))
+    state_file_for(saves_dir, "", id, ext)
 }
 
 /// `<saves dir>/slot<slot>.<ext>` (numbered slots; see [`state_file`]).
@@ -99,6 +111,20 @@ mod tests {
                 dir.join("auto.png")
             ]
         );
+    }
+
+    #[test]
+    fn own_core_states_never_share_a_name_with_desktop_or_web_states() {
+        let dir = Path::new("saves");
+        let slots = (0..=MAX_STATE_SLOT).map(StateSlotId::Numbered);
+        for id in slots.chain([StateSlotId::Auto]) {
+            let own = state_file_for(dir, OWN_CORE_STATE_PREFIX, id, STATE_FILE_EXT);
+            assert_eq!(own, dir.join(format!("nostyra-{}.state", id.file_stem())));
+            assert_ne!(own, state_file(dir, id, STATE_FILE_EXT));
+            let stem = own.file_stem().unwrap().to_str().unwrap();
+            assert_ne!(stem, crate::web_state_stem(id));
+            assert!(stem.parse::<StateSlotId>().is_err(), "{stem}");
+        }
     }
 
     #[test]

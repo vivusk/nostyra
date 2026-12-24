@@ -5,10 +5,12 @@ use std::path::Path;
 
 use clap::Parser;
 use netplay_session::room_api_types::IceServer;
-use system_catalog::{GENESIS, PSX, SNES};
+use system_catalog::{
+    port_devices_for, GENESIS, GENESIS_PLUS_GX, MUPEN64PLUS_NEXT, PCSX_REARMED, PSX, SNES, SNES9X,
+};
 
 use super::*;
-use crate::runner_core_options::{port_devices_for, resolve_for_players};
+use crate::runner_core_options::resolve_for_players;
 
 fn env(role: SeatRole, max_players: u8) -> String {
     NetplaySessionEnv {
@@ -42,27 +44,33 @@ fn code_of(err: &anyhow::Error) -> u8 {
 fn guest_applies_the_room_size_before_load() {
     let reporter = SessionReporter::new(false, Path::new("r"));
     let join = args(&["--netplay", "join"]);
-    let launch = prepare(&join, &SNES, Some(env(SeatRole::Player, 4)), &reporter)
+    let launch = prepare(&join, &SNES9X, Some(env(SeatRole::Player, 4)), &reporter)
         .unwrap()
         .expect("netplay launch");
     assert_eq!(players(Some(&launch)), 4);
     assert_eq!(
-        port_devices_for(&SNES, players(Some(&launch))),
+        port_devices_for(&SNES9X, SNES.id, players(Some(&launch))),
         [1, 257],
         "multitap on port 2"
     );
     assert_eq!(
-        port_devices_for(&GENESIS, 4)[0],
+        port_devices_for(&GENESIS_PLUS_GX, GENESIS.id, 4)[0],
         1537,
         "Team Player on port A"
     );
-    let psx = prepare(&join, &PSX, Some(env(SeatRole::Player, 4)), &reporter).unwrap();
-    let options = resolve_for_players(&PSX, players(psx.as_ref()), &[]);
+    let psx = prepare(
+        &join,
+        &PCSX_REARMED,
+        Some(env(SeatRole::Player, 4)),
+        &reporter,
+    )
+    .unwrap();
+    let options = resolve_for_players(&PCSX_REARMED, &PSX, players(psx.as_ref()), &[]);
     let multitap = ("pcsx_rearmed_multitap".to_owned(), "port 1".to_owned());
     assert!(options.contains(&multitap), "multitap option sent at load");
-    let two = prepare(&join, &SNES, Some(env(SeatRole::Player, 2)), &reporter).unwrap();
+    let two = prepare(&join, &SNES9X, Some(env(SeatRole::Player, 2)), &reporter).unwrap();
     assert!(
-        port_devices_for(&SNES, players(two.as_ref())).is_empty(),
+        port_devices_for(&SNES9X, SNES.id, players(two.as_ref())).is_empty(),
         "defaults"
     );
     assert_eq!(players(None), LOCAL_PLAYERS);
@@ -72,24 +80,42 @@ fn guest_applies_the_room_size_before_load() {
 fn usage_and_eligibility_refusals() {
     let reporter = SessionReporter::new(false, Path::new("r"));
     let host3 = args(&["--netplay", "host", "--netplay-players", "3"]);
-    let err = prepare(&host3, &SNES, Some(env(SeatRole::Host, 4)), &reporter)
+    let err = prepare(&host3, &SNES9X, Some(env(SeatRole::Host, 4)), &reporter)
         .err()
         .unwrap();
     assert_eq!(code_of(&err), 2, "--netplay-players differs from the room");
     let join = args(&["--netplay", "join"]);
     for bad in [None, Some("{".to_owned()), Some(env(SeatRole::Host, 2))] {
-        let err = prepare(&join, &SNES, bad, &reporter).err().unwrap();
+        let err = prepare(&join, &SNES9X, bad, &reporter).err().unwrap();
         assert_eq!(code_of(&err), 2, "missing / malformed env or wrong seat");
     }
-    let n64 = system_catalog::system("n64").unwrap();
-    let err = prepare(&join, n64, Some(env(SeatRole::Player, 2)), &reporter)
-        .err()
-        .unwrap();
+    let err = prepare(
+        &join,
+        &MUPEN64PLUS_NEXT,
+        Some(env(SeatRole::Player, 2)),
+        &reporter,
+    )
+    .err()
+    .unwrap();
     assert_eq!(
         i32::from(code_of(&err)),
         ipc_protocol::EXIT_NETPLAY_INELIGIBLE,
         "GL core"
     );
-    let local = prepare(&args(&[]), &SNES, Some(env(SeatRole::Player, 2)), &reporter);
+    let own = Some(env(SeatRole::Player, 2));
+    let err = prepare(&join, &system_catalog::NOSTYRA_SNES, own, &reporter)
+        .err()
+        .unwrap();
+    assert_eq!(
+        i32::from(code_of(&err)),
+        ipc_protocol::EXIT_NETPLAY_INELIGIBLE,
+        "the loaded core decides, not the system's default core"
+    );
+    let local = prepare(
+        &args(&[]),
+        &SNES9X,
+        Some(env(SeatRole::Player, 2)),
+        &reporter,
+    );
     assert!(local.unwrap().is_none(), "no --netplay: local play");
 }

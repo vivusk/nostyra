@@ -55,15 +55,14 @@ pub fn choose(core: &CoreSpec, system_dir: &Path) -> Option<BiosSwitchChoice> {
     Some(choice)
 }
 
-/// At launch: logs the BIOS choice for `system`'s core and returns the option to
+/// At launch: logs the BIOS choice for the loaded `core` and returns the option to
 /// answer: the PS2 dump for `rom`'s region, or the real / HLE switch (`None` for
 /// cores with neither).
 pub fn launch_option(
-    system: &SystemSpec,
+    (system, core): (&SystemSpec, &CoreSpec),
     system_dir: &Path,
     rom: &Path,
 ) -> Option<(String, String)> {
-    let core = system_catalog::core_for_system(system.id)?;
     if let FirmwareRule::Ps2Romdir { .. } = core.firmware_rule {
         return ps2_bios_option::option(system, system_dir, core, rom);
     }

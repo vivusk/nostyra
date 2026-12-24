@@ -32,7 +32,6 @@ use crate::on_screen_status::OnScreenStatus;
 use crate::pause_menu::PauseMenu;
 use crate::periodic_resume_save::PeriodicResumeSave;
 use crate::runner_cli_args::RunnerCliArgs;
-use crate::runner_core_options;
 use crate::runner_data_paths::RunnerDataPaths;
 use crate::runner_effective_config::EffectiveConfig;
 use crate::sdl_runtime::SdlRuntime;
@@ -125,7 +124,7 @@ impl<'a> EmulationApp<'a> {
     ) -> Self {
         let timing = LoopTiming::new(sdl.audio(), session.av_info(), args.audio_sync);
         let config = config_layers.resolved().clone();
-        let savestates = runner_core_options::savestate_quality(paths.system);
+        let savestates = paths.core.savestates;
         let run_ahead = RunAhead::new(config.latency.run_ahead_frames, &session, savestates);
         let rewind = Rewind::new(&config.rewind, &session, savestates);
         // Bindings are read once: config changes apply on the next launch.

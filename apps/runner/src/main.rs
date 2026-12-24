@@ -58,6 +58,8 @@ mod netplay_spike;
 #[cfg(test)]
 mod netplay_synctest_core_tests;
 mod on_screen_status;
+#[cfg(test)]
+mod own_cores_real_core_suite_tests;
 mod pause_menu;
 mod periodic_resume_save;
 mod pre_boot_load_guard;
@@ -81,6 +83,7 @@ mod rom_soft_patching;
 mod run_ahead_core_tests;
 mod runner_cli_args;
 mod runner_core_options;
+mod runner_core_spec;
 mod runner_data_paths;
 mod runner_effective_config;
 mod runner_exit_codes;

@@ -1,0 +1,132 @@
+//! Our own cores in the registry: beside the default cores, never instead of them,
+//! and the lookups that pick a core by choice or by library file.
+
+use crate::*;
+
+const OWN_CORES: [&CoreSpec; 7] = [
+    &NOSTYRA_SNES,
+    &NOSTYRA_NES,
+    &NOSTYRA_GB,
+    &NOSTYRA_GBA,
+    &NOSTYRA_SEGA,
+    &NOSTYRA_ATARI,
+    &NOSTYRA_LYNX,
+];
+
+fn ids(cores: &[&CoreSpec]) -> Vec<&'static str> {
+    cores.iter().map(|core| core.id).collect()
+}
+
+#[test]
+fn every_system_keeps_a_released_default_core() {
+    for system in ALL_SYSTEMS {
+        let default = core_for_system(system.id).expect("default core");
+        assert_eq!(default.source, CoreSource::Buildbot, "{}", system.id);
+        assert!(!default.experimental, "{}", system.id);
+        assert_eq!(default.state_stem_prefix, "", "{}", system.id);
+    }
+}
+
+#[test]
+fn own_cores_are_bundled_trials_without_quirks_of_the_old_cores() {
+    let bundled: Vec<_> = CORES
+        .into_iter()
+        .filter(|core| core.source == CoreSource::Bundled)
+        .collect();
+    assert_eq!(ids(&bundled), ids(&OWN_CORES));
+    for core in OWN_CORES {
+        assert!(core.experimental, "{}", core.id);
+        assert_eq!(core.state_stem_prefix, "nostyra-", "{}", core.id);
+        assert_eq!(core.library_stem, format!("{}_libretro", core.id));
+        let expected = CoreSpec {
+            id: core.id,
+            library_stem: core.library_stem,
+            display_name: core.display_name,
+            systems: core.systems,
+            license: "GPL-3.0-or-later",
+            source: CoreSource::Bundled,
+            experimental: true,
+            state_stem_prefix: "nostyra-",
+            ..CORE_DEFAULTS
+        };
+        assert_eq!(*core, expected, "every other field is the default");
+    }
+}
+
+#[test]
+fn cores_of_one_system_never_share_state_names() {
+    for system in ALL_SYSTEMS {
+        let cores = cores_for_system(system.id);
+        for (i, core) in cores.iter().enumerate() {
+            assert!(
+                cores[i + 1..]
+                    .iter()
+                    .all(|other| other.state_stem_prefix != core.state_stem_prefix),
+                "{}: {} shares its prefix",
+                system.id,
+                core.id
+            );
+        }
+    }
+}
+
+#[test]
+fn cores_for_system_lists_the_default_first() {
+    let expected = [
+        ("snes", ["snes9x", "nostyra_snes"]),
+        ("nes", ["mesen", "nostyra_nes"]),
+        ("gb", ["mgba", "nostyra_gb"]),
+        ("gbc", ["mgba", "nostyra_gb"]),
+        ("gba", ["mgba", "nostyra_gba"]),
+        ("genesis", ["genesis_plus_gx", "nostyra_sega"]),
+        ("sms", ["genesis_plus_gx", "nostyra_sega"]),
+        ("gg", ["genesis_plus_gx", "nostyra_sega"]),
+        ("sg1000", ["genesis_plus_gx", "nostyra_sega"]),
+        ("atari2600", ["stella", "nostyra_atari"]),
+        ("atari7800", ["prosystem", "nostyra_atari"]),
+        ("lynx", ["handy", "nostyra_lynx"]),
+    ];
+    for (system, cores) in expected {
+        assert_eq!(ids(&cores_for_system(system)), cores, "{system}");
+    }
+    let own_systems: usize = OWN_CORES.iter().map(|core| core.systems.len()).sum();
+    assert_eq!(
+        own_systems,
+        expected.len(),
+        "every own core's system listed"
+    );
+    assert_eq!(ids(&cores_for_system("psx")), ["pcsx-rearmed"]);
+    assert!(cores_for_system("no-such-system").is_empty());
+}
+
+#[test]
+fn resolve_core_falls_back_to_the_default() {
+    let resolved = |system, chosen| resolve_core(system, chosen).map(|core| core.id);
+    assert_eq!(resolved("snes", None), Some("snes9x"));
+    assert_eq!(resolved("snes", Some("nostyra_snes")), Some("nostyra_snes"));
+    assert_eq!(resolved("snes", Some("snes9x")), Some("snes9x"));
+    assert_eq!(resolved("snes", Some("no-such-core")), Some("snes9x"));
+    assert_eq!(
+        resolved("snes", Some("nostyra_nes")),
+        Some("snes9x"),
+        "a core of another system"
+    );
+    assert_eq!(resolved("no-such-system", Some("nostyra_snes")), None);
+}
+
+#[test]
+fn library_files_name_their_core_with_or_without_the_lib_prefix() {
+    fn found(system: &str, stem: &str) -> Option<&'static str> {
+        core_for_library(system, stem).map(|core| core.id)
+    }
+    for core in OWN_CORES {
+        for system in core.systems {
+            assert_eq!(found(system, core.library_stem), Some(core.id));
+            let unix = format!("lib{}", core.library_stem);
+            assert_eq!(found(system, &unix), Some(core.id));
+        }
+    }
+    assert_eq!(found("snes", "snes9x_libretro"), Some("snes9x"));
+    assert_eq!(found("snes", "renamed_core"), None);
+    assert_eq!(found("snes", "nostyra_nes_libretro"), None, "other system");
+}

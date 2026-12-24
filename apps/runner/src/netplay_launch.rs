@@ -10,7 +10,7 @@ use input_mapping::{NetplayInputSource, PortState};
 use ipc_protocol::{NetplayEndReason, NetplayEvent, RunnerEvent};
 use netplay_session::netplay_session_env::{NetplaySessionEnv, ENV_KEY};
 use netplay_session::room_api_types::SeatRole;
-use system_catalog::{NetplaySupport, SystemSpec};
+use system_catalog::{CoreSpec, NetplaySupport};
 
 use crate::netplay_gate::NetplaySeat;
 use crate::netplay_runtime::netplay_exit::NetplayExit;
@@ -72,7 +72,7 @@ fn error_reason(message: &str) -> NetplayEndReason {
 /// Checks the CLI, the env and the registry; `None` outside netplay.
 pub fn prepare(
     args: &RunnerCliArgs,
-    system: &SystemSpec,
+    core: &CoreSpec,
     env_json: Option<String>,
     reporter: &SessionReporter,
 ) -> anyhow::Result<Option<NetplayLaunch>> {
@@ -99,14 +99,9 @@ pub fn prepare(
             "--netplay-players differs from the room's player cap",
         ));
     }
-    let core = system_catalog::core_for_system(system.id);
-    let support = core
-        .ok_or("no core for this system")
-        .and_then(|core| {
-            system_catalog::netplay_eligibility(core, core.savestates, None)
-                .map_err(|_| "this core cannot play online")
-        })
-        .map_err(|text| {
+    let support =
+        system_catalog::netplay_eligibility(core, core.savestates, None).map_err(|_| {
+            let text = "this core cannot play online";
             let reason = NetplayEndReason::Ineligible {
                 reason: text.to_owned(),
             };

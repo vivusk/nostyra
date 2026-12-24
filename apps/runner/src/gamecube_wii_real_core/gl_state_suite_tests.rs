@@ -42,7 +42,8 @@ fn gamecube_wii_gl_state_suite_dolphin() {
     let system = system_folder(core);
     let provider = hw_render_gl::SdlGlProvider::new();
     let data = scratch("core-suite-dolphin-states");
-    let mut paths = RunnerDataPaths::resolve(Some(data.path()), &repo(GC_DOL), &GC, None).unwrap();
+    let mut paths =
+        RunnerDataPaths::resolve(Some(data.path()), &repo(GC_DOL), (&GC, core), None).unwrap();
     paths.state_content_tag = Some(TAG.into());
     let auto_fields = {
         eprintln!("dolphin gl state suite: slots and guard");
@@ -91,7 +92,7 @@ fn gl_session(
     provider: &hw_render_gl::SdlGlProvider,
 ) -> CoreSession {
     let dirs = (system, paths.saves_dir.as_path());
-    let session = load_dol(core, GC_DOL, dirs, &options(&GC, &[]), Some(provider));
+    let session = load_dol(core, GC_DOL, dirs, &options(&[]), Some(provider));
     assert!(session.uses_hw_context() && session.states_available());
     session
 }
@@ -163,8 +164,7 @@ fn check_slot_round_trip_and_guard(session: &mut CoreSession, paths: &RunnerData
 /// after each one until answered; resumes at the saved field count `auto_fields`.
 fn check_startup_resume(session: &mut CoreSession, paths: &RunnerDataPaths, auto_fields: u32) {
     let saves = GameSaveData::load(paths, session, 0);
-    let quality = crate::runner_core_options::savestate_quality(&GC);
-    let mut load = StartupStateLoad::new(StateSlotId::Auto, quality);
+    let mut load = StartupStateLoad::new(StateSlotId::Auto, paths.core.savestates);
     let mut frames = 0;
     let outcome = loop {
         if let Some(outcome) = load.attempt(&saves, session) {

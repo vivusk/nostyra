@@ -2,7 +2,8 @@
 //! resume point): `<stem>.state` (raw `retro_serialize` data) plus a `<stem>.json`
 //! sidecar identifying the core that wrote it (and the SRAM / patch CRCs the
 //! launcher's resume warnings use), and an optional `<stem>.png` thumbnail
-//! (`state_thumbnail_writer`; presence = thumbnail).
+//! (`state_thumbnail_writer`; presence = thumbnail). Stems start with the core's
+//! `CoreSpec.state_stem_prefix`, so two cores of one system never see each other's.
 //!
 //! Load policy (`state_file_guard`, all before the core sees a byte): different core
 //! name → reject (state format is core-specific); different core version → warn and
@@ -16,9 +17,8 @@ use std::path::PathBuf;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{bail, Context};
-use config_layers::write_atomically;
 // File names and the sidecar format are shared with the launcher (save-state list).
-use ipc_protocol::{state_file, SIDECAR_FILE_EXT, STATE_FILE_EXT, THUMBNAIL_FILE_EXT};
+use ipc_protocol::{state_file_for, SIDECAR_FILE_EXT, STATE_FILE_EXT, THUMBNAIL_FILE_EXT};
 pub use ipc_protocol::{StateSidecar, StateSlotId};
 use libretro_host::{CoreSession, HostError};
 
@@ -31,36 +31,14 @@ use crate::state_load_checks::{check_state_size, unserialize_or_restore};
 #[path = "state_failure_status.rs"]
 mod state_failure_status;
 pub use state_failure_status::{failure_status, STATES_NEED_HW_CONTEXT};
-
-/// A serialized slot ready to write: sidecar and state file (path, bytes).
-pub struct StateFiles {
-    sidecar: (PathBuf, Vec<u8>),
-    state: (PathBuf, Vec<u8>),
-}
-
-impl StateFiles {
-    /// Sidecar first: a crash in between never leaves a state without metadata;
-    /// old state + new sidecar then fails the length / CRC check ("damaged"),
-    /// refused before the core.
-    pub fn write(&self) -> anyhow::Result<()> {
-        write_atomically(&self.sidecar.0, &self.sidecar.1)?;
-        write_atomically(&self.state.0, &self.state.1)?;
-        Ok(())
-    }
-
-    /// State size in bytes (logs).
-    pub fn state_len(&self) -> usize {
-        self.state.1.len()
-    }
-    /// Files from raw parts (worker tests).
-    #[cfg(test)]
-    pub fn from_parts(sidecar: (PathBuf, Vec<u8>), state: (PathBuf, Vec<u8>)) -> Self {
-        Self { sidecar, state }
-    }
-}
+#[path = "state_files.rs"]
+mod state_files;
+pub use state_files::StateFiles;
 
 pub struct SaveStateSlots {
     dir: PathBuf,
+    /// `state_stem_prefix` of the core: its own file names in `dir`.
+    stem_prefix: &'static str,
     /// Largest state file read into memory (the core's `max_state_bytes`).
     max_state_bytes: u64,
     /// CRC of the soft-patch file found at start (sidecar `rom_patch_crc32`).
@@ -72,9 +50,10 @@ pub struct SaveStateSlots {
 
 impl SaveStateSlots {
     /// Lenient, untagged slots (tests; the session uses [`Self::for_game`]).
-    pub fn new(dir: PathBuf, max_state_bytes: u64) -> Self {
+    pub fn new(dir: PathBuf, max_state_bytes: u64, stem_prefix: &'static str) -> Self {
         Self {
             dir,
+            stem_prefix,
             max_state_bytes,
             rom_patch_crc32: None,
             guard: StateFileGuard::default(),
@@ -84,10 +63,11 @@ impl SaveStateSlots {
 
     /// The game's slots with its core's state cap and guard (strict version, tag).
     pub fn for_game(paths: &RunnerDataPaths) -> Self {
-        let max = crate::runner_core_options::max_state_bytes(paths.system);
+        let core = paths.core;
+        let dir = paths.states_dir.clone();
         Self {
-            guard: StateFileGuard::new(paths.system, paths.state_content_tag.clone()),
-            ..Self::new(paths.states_dir.clone(), max)
+            guard: StateFileGuard::new(core, paths.state_content_tag.clone()),
+            ..Self::new(dir, core.max_state_bytes, core.state_stem_prefix)
         }
     }
 
@@ -109,14 +89,18 @@ impl SaveStateSlots {
     /// (state file, sidecar file) for `id`.
     pub fn paths(&self, id: StateSlotId) -> (PathBuf, PathBuf) {
         (
-            state_file(&self.dir, id, STATE_FILE_EXT),
-            state_file(&self.dir, id, SIDECAR_FILE_EXT),
+            self.file(id, STATE_FILE_EXT),
+            self.file(id, SIDECAR_FILE_EXT),
         )
     }
 
     /// Thumbnail file for `id` (written after the state, may be missing).
     pub fn thumbnail_path(&self, id: StateSlotId) -> PathBuf {
-        state_file(&self.dir, id, THUMBNAIL_FILE_EXT)
+        self.file(id, THUMBNAIL_FILE_EXT)
+    }
+
+    fn file(&self, id: StateSlotId, ext: &str) -> PathBuf {
+        state_file_for(&self.dir, self.stem_prefix, id, ext)
     }
 
     /// `created_at` of the slot's sidecar, when the slot holds a state.
@@ -170,10 +154,11 @@ impl SaveStateSlots {
         };
         self.guard.stamp(&mut sidecar, &state);
         let (state_path, sidecar_path) = self.paths(id);
-        Ok(StateFiles {
-            sidecar: (sidecar_path, serde_json::to_vec_pretty(&sidecar)?),
-            state: (state_path, state),
-        })
+        let sidecar = serde_json::to_vec_pretty(&sidecar)?;
+        Ok(StateFiles::from_parts(
+            (sidecar_path, sidecar),
+            (state_path, state),
+        ))
     }
 
     /// Loads `id`; returns the sidecar's achievement progress (`None`: the state was
@@ -211,25 +196,5 @@ impl SaveStateSlots {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn sidecar(name: &str, version: &str) -> StateSidecar {
-        StateSidecar {
-            core_name: name.into(),
-            core_version: version.into(),
-            created_at: 1,
-            ..StateSidecar::default()
-        }
-    }
-
-    #[test]
-    fn malformed_sidecar_fails_to_parse() {
-        assert!(serde_json::from_slice::<StateSidecar>(b"{\"core_name\": 5}").is_err());
-        let json = serde_json::to_vec(&sidecar("Snes9x", "1")).unwrap();
-        assert_eq!(
-            serde_json::from_slice::<StateSidecar>(&json).unwrap(),
-            sidecar("Snes9x", "1")
-        );
-    }
-}
+#[path = "save_state_slots_tests.rs"]
+mod tests;

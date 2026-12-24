@@ -40,7 +40,7 @@ fn gamecube_wii_gl_suite_dolphin() {
         eprintln!("dolphin gl suite: {rom}");
         let saves = scratch("core-suite-dolphin-gl");
         let dirs = (system.path(), saves.path());
-        let mut session = load_dol(core, rom, dirs, &options(spec, &[]), Some(&provider));
+        let mut session = load_dol(core, rom, dirs, &options(&[]), Some(&provider));
         assert!(session.uses_hw_context(), "OpenGL Core 3.3 context");
         let geometry = session.av_info().geometry;
         let base = (geometry.base_width, geometry.base_height);

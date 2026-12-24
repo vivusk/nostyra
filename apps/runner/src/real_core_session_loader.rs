@@ -7,17 +7,42 @@
 use std::path::{Path, PathBuf};
 
 use libretro_host::{CoreSession, HwRenderProvider, SessionConfig};
+use system_catalog::CoreSource;
 
 use crate::runner_real_core_suite::repo;
 
-/// `cores/<library stem>.<dll ext>` of a registry core (fetched by its script).
+/// `cores/<library stem>.<dll ext>` of a downloaded registry core (fetched by its
+/// script), or our own core as cargo built it.
 pub(crate) fn core_path(core_id: &str) -> PathBuf {
     let core = system_catalog::core(core_id).expect("registry core");
-    repo(&format!(
-        "cores/{}.{}",
-        core.library_stem,
-        std::env::consts::DLL_EXTENSION
-    ))
+    let file = format!("{}.{}", core.library_stem, std::env::consts::DLL_EXTENSION);
+    match core.source {
+        CoreSource::Buildbot => repo(&format!("cores/{file}")),
+        CoreSource::Bundled => built_core_path(&file),
+    }
+}
+
+/// `file` (or `lib<file>`) beside this test binary (`target/<profile>/deps/`) or one
+/// folder up; where cargo puts it (a missing file) when it was not built.
+fn built_core_path(file: &str) -> PathBuf {
+    let exe = std::env::current_exe().unwrap();
+    let names = [format!("lib{file}"), file.to_owned()];
+    let candidates: Vec<PathBuf> = exe
+        .ancestors()
+        .skip(1)
+        .take(2)
+        .flat_map(|dir| names.iter().map(|name| dir.join(name)))
+        .collect();
+    let built = candidates.iter().find(|path| path.exists());
+    built.or(candidates.last()).unwrap().clone()
+}
+
+/// How to get the library of `core_id` (skip notes, missing-core failures).
+pub(crate) fn how_to_get(core_id: &str) -> String {
+    match system_catalog::core(core_id).expect("registry core").source {
+        CoreSource::Buildbot => format!("run scripts/fetch-{core_id}-core first"),
+        CoreSource::Bundled => format!("run cargo build -p {} first", core_id.replace('_', "-")),
+    }
 }
 
 /// Loads `core_id` with `rom`; saves go to `dir`.
@@ -59,8 +84,9 @@ pub(crate) fn load_session_in(
     let core = core_path(core_id);
     assert!(
         core.exists(),
-        "missing {}; run scripts/fetch-{core_id}-core first",
-        core.display()
+        "missing {}; {}",
+        core.display(),
+        how_to_get(core_id)
     );
     let spec = system_catalog::core(core_id).unwrap();
     let mut session = CoreSession::load(SessionConfig {

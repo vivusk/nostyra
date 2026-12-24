@@ -110,7 +110,8 @@ fn synctest(core_id: &str, system: &SystemSpec, rom: &str, overrides: &[(&str, &
         .iter()
         .map(|&(k, v)| (k.to_owned(), v.to_owned()))
         .collect();
-    let options = runner_core_options::resolve_for_players(system, 2, &overrides);
+    let spec = system_catalog::core(core_id).expect("registry core");
+    let options = runner_core_options::resolve_for_players(spec, system, 2, &overrides);
     let (sys_dir, saves) = (scratch("np-sync-sys"), scratch("np-sync-saves"));
     let rom = repo(&format!("test-assets/roms/{rom}"));
     let mut session = load_session_in(
@@ -131,12 +132,12 @@ fn synctest(core_id: &str, system: &SystemSpec, rom: &str, overrides: &[(&str, &
     };
     let warmup = run_warmup(&mut core).expect("core never serialized");
     let mismatches = run(&mut core).expect("synctest run");
-    let support = system_catalog::core_for_system(system.id).map(|c| c.netplay);
+    let support = spec.netplay;
     eprintln!(
         "SYNCTEST core={core_id} system={} W={warmup} mismatches={mismatches} support={support:?}",
         system.id
     );
-    if support == Some(NetplaySupport::Yes) {
+    if support == NetplaySupport::Yes {
         assert_eq!(mismatches, 0, "{core_id} desyncs under rollback");
     }
 }

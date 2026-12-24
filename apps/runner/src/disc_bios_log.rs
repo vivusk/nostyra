@@ -5,15 +5,14 @@
 use std::path::Path;
 
 use disc_image::{is_m3u_ext, open_data_track, playlist_entries, region, DiscRegion};
-use system_catalog::{core_for_system, scan_firmware, BiosChoice, SystemSpec};
+use system_catalog::{scan_firmware, BiosChoice, CoreSpec, SystemSpec};
 
 /// Logs the BIOS choice for `rom` (no-op for cores without BIOS files, and for cores
 /// whose BIOS option the runner answers: `bios_option_switch` logs those).
-pub fn log_bios_choice(system: &SystemSpec, system_dir: &Path, rom: &Path) {
-    let scanned = |c: &&system_catalog::CoreSpec| !c.firmware.is_empty() && c.bios_switch.is_none();
-    let Some(core) = core_for_system(system.id).filter(scanned) else {
+pub fn log_bios_choice((system, core): (&SystemSpec, &CoreSpec), system_dir: &Path, rom: &Path) {
+    if core.firmware.is_empty() || core.bios_switch.is_some() {
         return;
-    };
+    }
     let region = disc_region(rom).unwrap_or("US");
     match scan_firmware(system_dir, core).choice_for(region) {
         BiosChoice::Real { file_name } => {

@@ -3,7 +3,8 @@
 //! SRAM inside EmulatorJS's file system, and which desktop core is the same
 //! libretro core (for the shared `config/core/<id>.toml` layer).
 
-use crate::core_specs::{core_for_system, CoreSpec};
+use crate::core_lookups::core_for_system;
+use crate::core_specs::CoreSpec;
 use crate::system_specs::system;
 
 /// An EmulatorJS core as the web edition uses it.

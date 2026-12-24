@@ -23,7 +23,6 @@ use crate::netplay_launch::{self, LoadedFacts, NetplayLaunch};
 use crate::process_hard_exit::teardown_watchdog::{TeardownWatchdog, TestTeardownDelay};
 use crate::rom_soft_patching::{self, SoftPatchedRom};
 use crate::runner_cli_args::RunnerCliArgs;
-use crate::runner_core_options;
 use crate::runner_data_paths::RunnerDataPaths;
 use crate::runner_effective_config::{self, EffectiveConfig};
 use crate::runner_exit_codes::{exit_code_for, EXIT_RUNTIME};
@@ -62,9 +61,9 @@ pub fn run(
         ra_login,
         netplay,
     } = launch;
-    let system = paths.system;
+    let (system, core_spec) = (paths.system, paths.core);
     // Disc images are never preloaded (multi-file, hundreds of MB).
-    let stage_content = runner_core_options::stage_content(system);
+    let stage_content = core_spec.stage_content;
     let content = match system.media {
         Media::Cartridge => {
             rom_soft_patching::content_bytes_for_core(&content_rom, &patched, stage_content)
@@ -73,7 +72,7 @@ pub fn run(
     };
     // Outlives `session` (declared first; moved into `EmulationApp` after it).
     let hw_render = HwRenderSetup::new();
-    let keep_library_loaded = runner_core_options::keep_library_loaded(system);
+    let keep_library_loaded = core_spec.keep_library_loaded;
     core_kept_loaded.set(keep_library_loaded); // even a failed load leaves it mapped
     let mut session = CoreSession::load(SessionConfig {
         core_path: core,
@@ -91,7 +90,7 @@ pub fn run(
     let _slow_teardown = TestTeardownDelay; // debug test hook: drops after the guard armed
     let guard = watchdog.guard(EXIT_RUNTIME);
     let players = netplay_launch::players(netplay.as_ref());
-    runner_session_config::configure_session(&mut session, system, players)?;
+    runner_session_config::configure_session(&mut session, (system, core_spec), players)?;
     let config = EffectiveConfig::resolve(&paths, rom, &session.core_info().name, args);
     if args.print_config {
         let printed = runner_effective_config::print(config.resolved(), system.id);
@@ -106,6 +105,7 @@ pub fn run(
         data_root: &paths.data_root,
         content_id: &paths.content_sha1,
         system,
+        core: core_spec,
         rom: &content_rom,
         patched: patched.data.clone(),
         core_stem: &core

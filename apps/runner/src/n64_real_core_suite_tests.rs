@@ -16,7 +16,7 @@
 use std::sync::PoisonError;
 
 use libretro_host::{CoreSession, HostError};
-use system_catalog::NINTENDO_64;
+use system_catalog::{MUPEN64PLUS_NEXT, NINTENDO_64};
 use video_renderer::RgbaFrameBuffer;
 
 use crate::real_core_session_loader::{gl_test_gate, load_session_hw};
@@ -43,7 +43,7 @@ fn runner_real_core_suite_mupen64plus_next() {
         eprintln!("{core} suite: angrylion");
         let temp = scratch("core-suite-n64-angrylion");
         let angrylion = [("mupen64plus-rdp-plugin".to_owned(), "angrylion".to_owned())];
-        let options = runner_core_options::resolve(&NINTENDO_64, &angrylion);
+        let options = runner_core_options::resolve(&MUPEN64PLUS_NEXT, &angrylion);
         let mut session = load_session_with(core, &repo(ROM), temp.path(), &options);
         assert!(!session.uses_hw_context(), "Angrylion draws in software");
         assert_eq!(
@@ -55,8 +55,7 @@ fn runner_real_core_suite_mupen64plus_next() {
         save_state_slots_core_tests::check_state_slots(&mut session, temp.path(), false);
         check_wrong_size_state_refused(&mut session);
         reset_core_tests::check_reset(&mut session);
-        let quality = runner_core_options::savestate_quality(&NINTENDO_64);
-        state_policy_core_tests::check_states_refused(&mut session, quality);
+        state_policy_core_tests::check_states_refused(&mut session, MUPEN64PLUS_NEXT.savestates);
     }
     if !gl_test_gate() {
         return;
@@ -64,7 +63,7 @@ fn runner_real_core_suite_mupen64plus_next() {
     eprintln!("{core} suite: gliden64");
     let provider = hw_render_gl::SdlGlProvider::new();
     let temp = scratch("core-suite-n64-gl");
-    let options = runner_core_options::resolve(&NINTENDO_64, &[]);
+    let options = runner_core_options::resolve(&MUPEN64PLUS_NEXT, &[]);
     let mut session = load_session_hw(core, &repo(ROM), temp.path(), &options, &provider);
     assert!(session.uses_hw_context(), "GLideN64 renders through OpenGL");
     check_frames_and_input_pixels(&mut session);

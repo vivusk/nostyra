@@ -13,7 +13,6 @@ use system_catalog::{CoreSpec, FirmwareRule, SystemSpec};
 
 use crate::bios_option_switch::ps2_bios_option;
 use crate::core_system_assets::{cores_dir_of, ensure_core_assets};
-use crate::runner_core_options;
 use crate::runner_exit_codes::ps2_bios_check;
 
 /// Before the load: the core's system files in `system_dir` (installed from beside
@@ -24,14 +23,11 @@ use crate::runner_exit_codes::ps2_bios_check;
 /// any other thread starts: setting the environment is only sound while no thread
 /// can read it concurrently.
 pub fn prepare_core(
-    system: &SystemSpec,
+    (system, core): (&SystemSpec, &CoreSpec),
     core_path: &Path,
     system_dir: &Path,
     rom: &Path,
 ) -> anyhow::Result<()> {
-    let Some(core) = system_catalog::core_for_system(system.id) else {
-        return Ok(());
-    };
     ensure_core_assets(core, system_dir, cores_dir_of(core_path))?;
     if let FirmwareRule::Ps2Romdir { subdir, .. } = core.firmware_rule {
         let report = ps2_bios_option::scan_report(system_dir, core);
@@ -64,11 +60,10 @@ pub const HW_RENDER_REQUIRED: &str =
 /// rules and controller port devices (a netplay room of `players`: multitap).
 pub fn configure_session(
     session: &mut CoreSession,
-    system: &SystemSpec,
+    (system, core): (&SystemSpec, &CoreSpec),
     players: u8,
 ) -> anyhow::Result<()> {
-    let core = system_catalog::core_for_system(system.id);
-    let required = core.is_some_and(|core| core.hw_render_required);
+    let required = core.hw_render_required;
     let refused = session.refused_hw_render().is_some();
     if let Some(err) = fatal_hw_refusal(required, refused, session.uses_hw_context()) {
         session.abandon_core();
@@ -77,10 +72,10 @@ pub fn configure_session(
     // Dolphin's states segfault without a context (renderer=Null in tests).
     session.require_hw_context_for_states(required);
     // Mupen64Plus-Next hangs on a bad state: wrong sizes never reach it.
-    session.set_exact_state_size(runner_core_options::exact_state_size(system));
+    session.set_exact_state_size(core.exact_state_size);
     // PPSSPP's state size changes after boot without saying so.
-    session.set_state_size_requery(runner_core_options::state_size_requery(system));
-    session.set_controller_port_devices(runner_core_options::port_devices_for(system, players));
+    session.set_state_size_requery(core.requery_state_size);
+    session.set_controller_port_devices(system_catalog::port_devices_for(core, system.id, players));
     // PPSSPP falls back to its software renderer without a word when every
     // hardware request is refused (its own "Using … backend" log line says which).
     if let Some(reason) = session.refused_hw_render() {
@@ -157,7 +152,8 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let core = temp.path().join("cores/snes9x_libretro.dll");
         let rom = temp.path().join("game.sfc");
-        prepare_core(&system_catalog::SNES, &core, temp.path(), &rom).unwrap();
+        let snes = (&system_catalog::SNES, &system_catalog::SNES9X);
+        prepare_core(snes, &core, temp.path(), &rom).unwrap();
         assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 0);
     }
 }

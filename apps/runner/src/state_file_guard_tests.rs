@@ -25,7 +25,7 @@ fn error(result: anyhow::Result<()>) -> String {
 
 #[test]
 fn same_core_any_version_is_accepted_by_lenient_cores() {
-    let guard = StateFileGuard::new(&system_catalog::SNES, None);
+    let guard = StateFileGuard::new(&system_catalog::SNES9X, None);
     let check = |s: &StateSidecar, c: &CoreInfo| guard.check_sidecar(s, c);
     assert!(check(&sidecar("Snes9x", "1.62"), &core("Snes9x", "1.62")).is_ok());
     assert!(check(&sidecar("Snes9x", "1.61"), &core("Snes9x", "1.63")).is_ok());
@@ -35,7 +35,7 @@ fn same_core_any_version_is_accepted_by_lenient_cores() {
 
 #[test]
 fn strict_core_refuses_another_version_before_the_core() {
-    let guard = StateFileGuard::new(&system_catalog::GC, None);
+    let guard = StateFileGuard::new(&system_catalog::DOLPHIN, None);
     let dolphin = core("dolphin-emu", "2609-158");
     assert!(guard
         .check_sidecar(&sidecar("dolphin-emu", "2609-158"), &dolphin)
@@ -50,10 +50,11 @@ fn strict_core_refuses_another_version_before_the_core() {
 
 #[test]
 fn other_disc_state_is_refused_untagged_states_load() {
-    let disc1 = StateFileGuard::new(&system_catalog::GC, Some("GALE01:0:0".into()));
+    let disc1 = StateFileGuard::new(&system_catalog::DOLPHIN, Some("GALE01:0:0".into()));
     let dolphin = core("dolphin-emu", "1");
     let mut saved = sidecar("dolphin-emu", "1");
-    StateFileGuard::new(&system_catalog::GC, Some("GALE01:1:0".into())).stamp(&mut saved, b"s");
+    StateFileGuard::new(&system_catalog::DOLPHIN, Some("GALE01:1:0".into()))
+        .stamp(&mut saved, b"s");
     let text = error(disc1.check_sidecar(&saved, &dolphin));
     assert_eq!(text, "state was made from another disc or revision");
     saved.content_tag = None; // written before M14
@@ -66,15 +67,21 @@ fn other_disc_state_is_refused_untagged_states_load() {
 #[test]
 fn ps2_states_are_strict_on_version_and_disc_like_dolphin() {
     // PCEE2 accepts any blob and loads another disc's state silently (M18 spike).
-    let disc1 = StateFileGuard::new(&system_catalog::PS2, Some("SLUS_203.12;1:0000AAAA".into()));
+    let disc1 = StateFileGuard::new(
+        &system_catalog::PCEE2,
+        Some("SLUS_203.12;1:0000AAAA".into()),
+    );
     let pcee2 = core("PCEE2", "v2.9.138");
     let mut saved = sidecar("PCEE2", "v2.9.138");
     disc1.stamp(&mut saved, b"s");
     assert!(disc1.check_sidecar(&saved, &pcee2).is_ok());
     let text = error(disc1.check_sidecar(&saved, &core("PCEE2", "v2.9.139")));
     assert_eq!(text, "state was made by another PCEE2 version");
-    StateFileGuard::new(&system_catalog::PS2, Some("SLUS_203.12;1:0000BBBB".into()))
-        .stamp(&mut saved, b"s");
+    StateFileGuard::new(
+        &system_catalog::PCEE2,
+        Some("SLUS_203.12;1:0000BBBB".into()),
+    )
+    .stamp(&mut saved, b"s");
     let text = error(disc1.check_sidecar(&saved, &pcee2));
     assert_eq!(text, "state was made from another disc or revision");
 }

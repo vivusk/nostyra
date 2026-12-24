@@ -145,7 +145,12 @@ fn multitap_ports_queried() {
             continue;
         }
         let (sys_dir, saves) = (scratch("multitap-sys"), scratch("multitap-saves"));
-        let options = runner_core_options::resolve(case.system, &case.options);
+        let options = runner_core_options::resolve_for_players(
+            system_catalog::core(case.core).unwrap(),
+            case.system,
+            2,
+            &case.options,
+        );
         let rom = repo(&format!("test-assets/roms/{}", case.rom));
         let mut session = load_session_in(
             case.core,

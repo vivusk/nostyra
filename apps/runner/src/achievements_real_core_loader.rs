@@ -37,7 +37,6 @@ pub(crate) fn load_ra_core(
     rom: &Path,
     gl: Option<&dyn HwRenderProvider>,
 ) -> Result<RaCoreSession, &'static str> {
-    let spec = system_catalog::system(system_id).unwrap();
     let core = system_catalog::core_for_system(system_id).unwrap();
     if !core_path(core.id).exists() {
         return Err("core missing (run its scripts/fetch-*-core script)");
@@ -63,7 +62,7 @@ pub(crate) fn load_ra_core(
     let gl = matches!(system_id, "n64" | "dreamcast")
         .then_some(gl)
         .flatten();
-    let options = runner_core_options::resolve(spec, &overrides);
+    let options = runner_core_options::resolve(core, &overrides);
     let session = load_session_in(
         core.id,
         rom,

@@ -15,7 +15,7 @@ use std::time::Instant;
 
 use ipc_protocol::{StateSidecar, StateSlotId};
 use libretro_host::{CoreSession, HwRenderProvider};
-use system_catalog::{DEFAULT_MAX_STATE_BYTES, PS2};
+use system_catalog::{DEFAULT_MAX_STATE_BYTES, PCEE2, PS2};
 
 use crate::achievements_real_core_loader::ps2_bios_gate as bios_gate;
 use crate::bios_option_switch::{launch_option, ps2_bios_option::tests::memo_lock};
@@ -49,7 +49,7 @@ fn ps2_suite_pcee2() {
     }
     let data = scratch("core-suite-ps2");
     let iso = repo(ISO); // native separators: PCEE2 refuses `E:/…` (spike D7)
-    let paths = RunnerDataPaths::resolve(Some(data.path()), &iso, &PS2, None).unwrap();
+    let paths = RunnerDataPaths::resolve(Some(data.path()), &iso, (&PS2, core), None).unwrap();
     let stems = match bios_gate::install_user_bios(&paths.system_dir) {
         Ok(stems) => stems,
         Err(reason) => return eprintln!("skipped: {reason}"),
@@ -59,8 +59,9 @@ fn ps2_suite_pcee2() {
     let gl = provider.as_ref().map(|p| p as &dyn HwRenderProvider);
     let options = {
         let _memo = memo_lock();
-        let bios = launch_option(&PS2, &paths.system_dir, &iso).expect("picker answers the BIOS");
-        runner_core_options::resolve(&PS2, &[bios])
+        let bios =
+            launch_option((&PS2, core), &paths.system_dir, &iso).expect("picker answers the BIOS");
+        runner_core_options::resolve(core, &[bios])
     };
     let dirs = (paths.system_dir.as_path(), paths.saves_dir.as_path());
     let load = || load_session_in(core.id, &iso, dirs, &options, gl);
@@ -76,8 +77,7 @@ fn ps2_suite_pcee2() {
         check_counter_advances(&mut session);
         check_state_size_rules(&mut session);
         check_slot_round_trip_and_guard(&mut session, &paths);
-        let quality = runner_core_options::savestate_quality(&PS2);
-        state_policy_core_tests::check_states_refused(&mut session, quality);
+        state_policy_core_tests::check_states_refused(&mut session, core.savestates);
         check_reset_reboots(&mut session);
         run(&mut session, 20);
         SaveStateSlots::for_game(&paths)
@@ -100,7 +100,7 @@ fn check_state_size_rules(session: &mut CoreSession) {
     let size = session.current_state_size() as u64;
     eprintln!("pcee2 suite: state size {size}");
     assert!(size > DEFAULT_MAX_STATE_BYTES, "32 MB EE RAM + GS: {size}");
-    let cap = runner_core_options::max_state_bytes(&PS2);
+    let cap = PCEE2.max_state_bytes;
     assert!(check_state_size(SLOT, size, cap).is_ok());
     assert!(check_state_size(SLOT, size, DEFAULT_MAX_STATE_BYTES).is_err());
 }
@@ -177,8 +177,7 @@ fn check_slot_round_trip_and_guard(session: &mut CoreSession, paths: &RunnerData
 /// resumes at the saved counter.
 fn check_startup_resume(session: &mut CoreSession, paths: &RunnerDataPaths, auto_counter: u32) {
     let saves = GameSaveData::load(paths, session, 0);
-    let quality = runner_core_options::savestate_quality(&PS2);
-    let mut load = StartupStateLoad::new(StateSlotId::Auto, quality);
+    let mut load = StartupStateLoad::new(StateSlotId::Auto, paths.core.savestates);
     let mut frames = 0;
     let outcome = loop {
         if let Some(outcome) = load.attempt(&saves, session) {

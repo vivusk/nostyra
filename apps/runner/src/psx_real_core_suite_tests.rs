@@ -9,7 +9,7 @@
 use std::sync::PoisonError;
 
 use libretro_host::{CoreSession, InputSource, NullAudioSink, NullVideoSink};
-use system_catalog::PSX;
+use system_catalog::PCSX_REARMED;
 
 use crate::run_ahead_core_tests::RunAheadExpectations;
 use crate::runner_core_options;
@@ -34,7 +34,7 @@ const PCSX_EXPECTATIONS: RunAheadExpectations = RunAheadExpectations {
 
 /// Registry fixed options + the HLE BIOS, as the process tests pass `--core-option`.
 fn options() -> Vec<(String, String)> {
-    runner_core_options::resolve(&PSX, &[("pcsx_rearmed_bios".into(), "HLE".into())])
+    runner_core_options::resolve(&PCSX_REARMED, &[("pcsx_rearmed_bios".into(), "HLE".into())])
 }
 
 fn session(file: &str, dir: &std::path::Path) -> CoreSession {

@@ -1,17 +1,8 @@
-//! [`CoreSpec`] and its value types: save-state quality, BIOS files, memory card
-//! slots, core system assets; [`CORE_DEFAULTS`] for the fields most cores leave off.
+//! [`CoreSpec`] and its value types: BIOS files, core system assets (the small enums
+//! are in `core_spec_enums.rs`); [`CORE_DEFAULTS`] for the fields most cores leave off.
 
+pub use crate::core_spec_enums::{CoreSource, MemoryCardSlot, SaveStateQuality};
 use crate::netplay_spec_types::{MultitapSpec, NetplaySupport};
-
-/// Save-state quality of a core.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SaveStateQuality {
-    /// A state captures the exact frame: run-ahead and rewind may use it.
-    Deterministic,
-    /// Slots and resume work, but serializing advances the emulation to a safe point
-    /// (and may poll input), so run-ahead and rewind are refused.
-    Serialized,
-}
 
 /// A BIOS file a core can use, identified by md5.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,15 +49,6 @@ pub struct BiosOptionSwitch {
     pub hle: &'static str,
 }
 
-/// Where one memory card slot of a core lives in the game's save folder.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MemoryCardSlot {
-    /// The libretro `SAVE_RAM` buffer (persisted by the runner as the save file).
-    SaveRam,
-    /// A file the core reads and writes itself in the save directory.
-    CoreFile(&'static str),
-}
-
 /// Files a core needs in `<data>/system/<dir>/` (fonts, dialogs, compat tables), shipped
 /// by the libretro buildbot as a separate archive. Downloaded with the core into
 /// `<cores>/<dir>/` and installed into the system folder by the runner before load.
@@ -84,7 +66,7 @@ pub struct CoreAssets {
 /// Save-state size cap of most cores (largest state the runner reads or writes).
 pub const DEFAULT_MAX_STATE_BYTES: u64 = 64 * 1024 * 1024;
 
-/// One downloadable libretro core.
+/// One libretro core, downloaded or shipped with the app (see [`CoreSource`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CoreSpec {
     /// Nostyra core id (`cores.id`); equals `core_layer_id(library_name)` of the
@@ -154,6 +136,14 @@ pub struct CoreSpec {
     /// Netplay room size and multitap setup per system (no entry: 2 players, no
     /// change to devices or options); applied only to rooms of more than 2 players.
     pub multitap: &'static [MultitapSpec],
+    /// Where the library comes from: the buildbot, or built with the app.
+    pub source: CoreSource,
+    /// Offered as a trial: never a system's default core, labelled in Settings.
+    pub experimental: bool,
+    /// Prefix of the core's save-state file names. States are core-specific, so a
+    /// core that can replace another on the same system keeps its own (`nostyra-` →
+    /// `nostyra-slot3.state`); empty for the default cores (`slot3.state`).
+    pub state_stem_prefix: &'static str,
 }
 
 /// Defaults for the fields most cores do not use; registry entries end with
@@ -183,4 +173,7 @@ pub const CORE_DEFAULTS: CoreSpec = CoreSpec {
     stage_content: false,
     netplay: NetplaySupport::No,
     multitap: &[],
+    source: CoreSource::Buildbot,
+    experimental: false,
+    state_stem_prefix: "",
 };

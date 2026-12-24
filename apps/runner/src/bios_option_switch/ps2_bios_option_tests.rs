@@ -69,7 +69,7 @@ fn region_from_the_disc_picks_the_matching_dump_else_the_newest() {
     let pal = disc(discs.path(), "pal.iso", "SLES_541.50", "PAL");
     let jp = disc(discs.path(), "jp.iso", "SLPS_254.97", "NTSC");
     let homebrew = disc(discs.path(), "hb.iso", "BOOT.ELF", "NTSC");
-    let launch = |rom: &Path| value(launch_option(&PS2, system.path(), rom));
+    let launch = |rom: &Path| value(launch_option((&PS2, &PCEE2), system.path(), rom));
     assert_eq!(launch(&us).as_deref(), Some(US_160));
     assert_eq!(launch(&pal).as_deref(), Some(EU_200));
     assert_eq!(launch(&jp).as_deref(), Some(EU_200), "no JP dump: newest");
@@ -119,28 +119,36 @@ fn zero_bios_is_refused_before_the_core_loads_with_exit_4() {
     let empty = tempfile::tempdir().unwrap();
     let core = empty.path().join("cores/pcee2_libretro.dll"); // never opened
     let rom = empty.path().join("game.iso");
-    let err = prepare_core(&PS2, &core, empty.path(), &rom).unwrap_err();
+    let err = prepare_core((&PS2, &PCEE2), &core, empty.path(), &rom).unwrap_err();
     assert_eq!(exit_code_for(&err), EXIT_ROM_LOAD);
     let text = err.to_string();
     assert!(text.contains("needs your BIOS dump"), "{text}");
     assert!(text.contains("Settings"), "{text}");
     assert!(text.contains("game.iso"), "{text}");
     assert_eq!(
-        launch_option(&PS2, empty.path(), &rom),
+        launch_option((&PS2, &PCEE2), empty.path(), &rom),
         None,
         "nothing to answer"
     );
     let with_dump = system_with_two_dumps();
-    prepare_core(&PS2, &core, with_dump.path(), &rom).expect("a dump present");
+    prepare_core((&PS2, &PCEE2), &core, with_dump.path(), &rom).expect("a dump present");
 }
 
 #[test]
 fn bios_switch_cores_still_take_the_switch_path() {
     let dir = tempfile::tempdir().unwrap();
-    let flycast = launch_option(&DREAMCAST, dir.path(), Path::new("game.gdi"));
+    let flycast = launch_option(
+        (&DREAMCAST, &system_catalog::FLYCAST),
+        dir.path(),
+        Path::new("game.gdi"),
+    );
     assert_eq!(flycast, Some(("reicast_hle_bios".into(), "enabled".into())));
     assert_eq!(
-        launch_option(&system_catalog::PSX, dir.path(), Path::new("game.cue")),
+        launch_option(
+            (&system_catalog::PSX, &system_catalog::PCSX_REARMED),
+            dir.path(),
+            Path::new("game.cue")
+        ),
         None,
         "PCSX ReARMed checks its BIOS itself"
     );

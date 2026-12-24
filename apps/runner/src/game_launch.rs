@@ -1,5 +1,6 @@
 //! A game run from the data root to the end of the session (split from `main.rs`):
-//! content preparation (archives, soft patches), the core's system files and
+//! content preparation (archives, soft patches), the registry spec of the core file
+//! (`runner_core_spec`), the core's system files and
 //! options (including a netplay room's multitap setup, resolved before the load for
 //! every role), then `loaded_session_run`.
 
@@ -17,7 +18,7 @@ use crate::runner_data_paths::RunnerDataPaths;
 use crate::sdl_runtime::set_process_hints;
 use crate::session_reporter::SessionReporter;
 use crate::{archived_content, bios_option_switch, disc_bios_log, rom_soft_patching};
-use crate::{runner_core_options, runner_session_config, staged_content_cleanup};
+use crate::{runner_core_options, runner_core_spec, runner_session_config, staged_content_cleanup};
 
 /// Secrets read from the environment at process start (RA login, netplay session).
 pub type LaunchSecrets = (Option<achievements::Credentials>, Option<String>);
@@ -44,11 +45,12 @@ pub fn run(
     let content =
         archived_content::PreparedContent::prepare(rom, args.system.as_deref(), &staging_dir)?;
     let system = content.system;
-    let netplay = netplay_launch::prepare(args, system, netplay_env, session_hooks.0)?;
+    let core_spec = runner_core_spec::spec_for(system, core);
+    let netplay = netplay_launch::prepare(args, core_spec, netplay_env, session_hooks.0)?;
     let paths = RunnerDataPaths::resolve(
         Some(&data_root),
         rom,
-        system,
+        (system, core_spec),
         content
             .content_sha1
             .as_deref()
@@ -61,13 +63,14 @@ pub fn run(
         Media::Disc => rom_soft_patching::SoftPatchedRom::default(),
     };
     if system.media == Media::Disc {
-        disc_bios_log::log_bios_choice(system, &paths.system_dir, rom);
+        disc_bios_log::log_bios_choice((system, core_spec), &paths.system_dir, rom);
     }
-    runner_session_config::prepare_core(system, core, &paths.system_dir, rom)?;
-    let bios = bios_option_switch::launch_option(system, &paths.system_dir, rom);
+    runner_session_config::prepare_core((system, core_spec), core, &paths.system_dir, rom)?;
+    let bios = bios_option_switch::launch_option((system, core_spec), &paths.system_dir, rom);
     let overrides = [bios.into_iter().collect(), args.core_options.clone()].concat();
     let players = netplay_launch::players(netplay.as_ref());
-    let core_options = runner_core_options::resolve_for_players(system, players, &overrides);
+    let core_options =
+        runner_core_options::resolve_for_players(core_spec, system, players, &overrides);
     let launch = PreparedLaunch {
         content_rom: content.path.clone(),
         paths,

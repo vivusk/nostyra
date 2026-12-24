@@ -11,7 +11,7 @@
 use anyhow::bail;
 use ipc_protocol::{state_incompatibility, StateSidecar};
 use libretro_host::CoreInfo;
-use system_catalog::SystemSpec;
+use system_catalog::CoreSpec;
 
 /// Refusal text for a state whose length or CRC differs from its sidecar.
 pub const STATE_DAMAGED: &str = "state file is damaged";
@@ -19,7 +19,7 @@ pub const STATE_DAMAGED: &str = "state file is damaged";
 /// The session facts a state is checked against (lenient, untagged by default).
 #[derive(Debug, Clone, Default)]
 pub struct StateFileGuard {
-    /// `CoreSpec::strict_state_version` of the system's core.
+    /// `CoreSpec::strict_state_version` of the loaded core.
     strict_version: bool,
     /// Registry display name of the core ("Dolphin"), for the refusal text.
     core_display_name: &'static str,
@@ -28,12 +28,11 @@ pub struct StateFileGuard {
 }
 
 impl StateFileGuard {
-    /// Guard for `system`'s registry core and the launched game's `content_tag`.
-    pub fn new(system: &SystemSpec, content_tag: Option<String>) -> Self {
-        let core = system_catalog::core_for_system(system.id);
+    /// Guard for the loaded `core` and the launched game's `content_tag`.
+    pub fn new(core: &CoreSpec, content_tag: Option<String>) -> Self {
         Self {
-            strict_version: core.is_some_and(|core| core.strict_state_version),
-            core_display_name: core.map_or("core", |core| core.display_name),
+            strict_version: core.strict_state_version,
+            core_display_name: core.display_name,
             content_tag,
         }
     }

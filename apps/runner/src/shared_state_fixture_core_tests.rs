@@ -54,7 +54,7 @@ pub(crate) fn check_shared_state_fixtures(session: &mut CoreSession, scratch: &P
         for file in ["slot1.state", "slot1.json"] {
             fs::copy(root.join(source).join(file), dir.join(file)).unwrap();
         }
-        let slots = SaveStateSlots::new(dir, CAP);
+        let slots = SaveStateSlots::new(dir, CAP, "");
         match marker {
             Marker::SramByte0(byte) => {
                 session.save_ram_mut().unwrap()[0] = 1;
@@ -96,7 +96,7 @@ fn write_snes9x_desktop_state_fixture() {
     ram[0] = 0x40;
     run(&mut session, 60);
     assert_eq!(session.save_ram_mut().unwrap()[0], 0x41);
-    SaveStateSlots::new(repo("test-assets/states/snes9x/desktop"), CAP)
+    SaveStateSlots::new(repo("test-assets/states/snes9x/desktop"), CAP, "")
         .save(&mut session, SLOT, None)
         .unwrap();
 }
@@ -114,7 +114,7 @@ fn write_sega(ext: &str) {
         unreachable!()
     };
     assert_eq!(session.system_ram().unwrap()[0], counter);
-    SaveStateSlots::new(repo(&format!("test-assets/states/{path}/desktop")), CAP)
+    SaveStateSlots::new(repo(&format!("test-assets/states/{path}/desktop")), CAP, "")
         .save(&mut session, SLOT, None)
         .unwrap();
 }

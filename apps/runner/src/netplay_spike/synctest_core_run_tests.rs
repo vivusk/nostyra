@@ -131,7 +131,12 @@ fn synctest_per_core() {
             continue;
         }
         let (sys_dir, saves) = (scratch("synctest-sys"), scratch("synctest-saves"));
-        let options = runner_core_options::resolve(system, &overrides);
+        let options = runner_core_options::resolve_for_players(
+            system_catalog::core(core).unwrap(),
+            system,
+            2,
+            &overrides,
+        );
         let rom_path = repo(&format!("test-assets/roms/{rom}"));
         let mut session = load_session_in(
             core,

@@ -21,7 +21,6 @@ use crate::ipc_event_writer::write_stdout;
 use crate::process_hard_exit::teardown_watchdog::TeardownGuard;
 use crate::rom_soft_patching::SoftPatchedRom;
 use crate::runner_cli_args::RunnerCliArgs;
-use crate::runner_core_options;
 use crate::runner_data_paths::RunnerDataPaths;
 use crate::startup_state_load::StartupStateLoad;
 
@@ -58,7 +57,7 @@ pub fn run(
         GameSaveData::load(paths, &mut session, args.start_slot()).with_soft_patch(patched);
     let hardcore = achievements.as_ref().map(AchievementSession::hardcore_gate);
     saves.set_hardcore_gate(hardcore.unwrap_or_default()); // loads refused in hardcore
-    let quality = runner_core_options::savestate_quality(paths.system);
+    let quality = paths.core.savestates;
     let mut pending_load = args
         .load_state
         .map(|slot| StartupStateLoad::new(slot, quality));

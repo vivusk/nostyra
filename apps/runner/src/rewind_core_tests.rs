@@ -6,7 +6,7 @@
 //!   byte-for-byte, and the core restored from one serializes to the same bytes
 //!   (`exact_round_trip`; else, as mGBA in GBA mode recomputes a few bytes on load,
 //!   the restored core's state round-trips unchanged from then on). "Same" allows
-//!   `state_jitter_bytes` differing bytes (PCSX ReARMed bumps a counter per serialize).
+//!   `state_jitter_bytes` differing bytes (PCSX ReARMed, our GBA core).
 //! - `measure_history`: 60 s of play, average entry size and seconds of history in
 //!   the 64 MiB default budget at granularity 2–4 (ignored measurement test).
 
@@ -60,10 +60,7 @@ impl RealFrameHooks for CaptureHooks {
 }
 
 pub(crate) fn check_rewind(session: &mut CoreSession, expect: RunAheadExpectations) {
-    let same = |a: &[u8], b: &[u8]| {
-        a.len() == b.len()
-            && a.iter().zip(b).filter(|(x, y)| x != y).count() <= expect.state_jitter_bytes
-    };
+    let same = |a: &[u8], b: &[u8]| expect.same_state(a, b);
     let frame0 = session.serialize().unwrap();
     let config = RewindConfig {
         enabled: true,

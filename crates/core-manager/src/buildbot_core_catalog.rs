@@ -3,7 +3,9 @@
 //! Mirrors `scripts/fetch-<core>-core.{sh,ps1}`: if the buildbot layout moves,
 //! change [`BUILDBOT_BASE_URL`] and the platform table here and in the scripts.
 //! Which cores exist (and their library file stems) comes from the system registry
-//! (`system_catalog::CORES`).
+//! (`system_catalog::CORES`); only its `CoreSource::Buildbot` cores are downloaded.
+
+use system_catalog::CoreSource;
 
 use crate::CoreManagerError;
 
@@ -34,8 +36,10 @@ pub fn buildbot_core_source(
     os: &str,
     arch: &str,
 ) -> Result<BuildbotCoreSource, CoreManagerError> {
-    // Registry cores only: a typo or an untrusted id never becomes a buildbot URL.
+    // Registry cores only: a typo or an untrusted id never becomes a buildbot URL, and
+    // neither does a core of our own, which ships with the app.
     let core = system_catalog::core(core_id)
+        .filter(|core| core.source == CoreSource::Buildbot)
         .ok_or_else(|| CoreManagerError::UnknownCore(core_id.to_owned()))?;
     let (_, _, platform, extension) = PLATFORMS
         .iter()

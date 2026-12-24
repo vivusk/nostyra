@@ -18,7 +18,7 @@ use std::sync::PoisonError;
 
 use ipc_protocol::StateSlotId;
 use libretro_host::{CoreSession, HostError};
-use system_catalog::NDS;
+use system_catalog::{MELONDS_DS, NDS};
 
 use crate::real_core_session_loader::load_session_in;
 use crate::run_ahead_core_tests::RunAheadExpectations;
@@ -62,7 +62,7 @@ fn test_options() -> Vec<(String, String)> {
         ("absolute_second", "0"),
     ]
     .map(|(key, value)| (format!("melonds_start_time_{key}"), value.to_owned()));
-    let options = runner_core_options::resolve(&NDS, &absolute);
+    let options = runner_core_options::resolve(&MELONDS_DS, &absolute);
     let threaded = ("melonds_threaded_renderer".to_owned(), "enabled".to_owned());
     assert!(options.contains(&threaded), "tests use the play value");
     options
@@ -121,7 +121,7 @@ fn check_eeprom_boot_counter(session: &mut CoreSession) {
 fn check_exact_size_states(session: &mut CoreSession) {
     let size = session.current_state_size();
     assert!((18 << 20..20 << 20).contains(&size), "state size {size}");
-    let cap = runner_core_options::max_state_bytes(&NDS);
+    let cap = MELONDS_DS.max_state_bytes;
     assert!(check_state_size(StateSlotId::Numbered(1), size as u64, cap).is_ok());
     let state = session.serialize().unwrap();
     assert_eq!(state.len(), size);
