@@ -18,6 +18,9 @@ pub struct IdleLoop {
     pub dirty: bool,
     /// What the iteration read stays the same until then.
     pub until: i64,
+    /// Never skip anything, to have something to compare with.
+    #[cfg(test)]
+    pub off: bool,
 }
 
 impl Default for IdleLoop {
@@ -28,6 +31,8 @@ impl Default for IdleLoop {
             recorded: false,
             dirty: true,
             until: NEVER,
+            #[cfg(test)]
+            off: false,
         }
     }
 }
@@ -61,6 +66,10 @@ impl Bus {
         // one takes whole rounds itself, so skipping does not change how long they wait.
         let period = clock - std::mem::replace(&mut self.idle.clock, clock);
         let until = std::mem::replace(&mut self.idle.until, NEVER);
+        #[cfg(test)]
+        if self.idle.off {
+            return clock;
+        }
         let left = until.min(self.deadline) - clock;
         if left <= period || period <= 0 {
             return clock;

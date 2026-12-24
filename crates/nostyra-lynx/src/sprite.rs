@@ -33,7 +33,6 @@ const NEXT_BLOCK: u8 = 0;
 const NEXT_LINE: u8 = 1;
 const ROWS: u8 = 2;
 
-#[derive(Default)]
 pub struct Engine {
     pub busy: bool,
     /// Report in the depository whether the sprite was on the screen.
@@ -55,6 +54,26 @@ pub struct Engine {
 }
 
 state_fields!(Engine: busy, report_presence, phase, starting, rows_left, control, collision, turns, left, up, highest_hit, seen, palette);
+
+impl Default for Engine {
+    fn default() -> Self {
+        Self {
+            busy: false,
+            report_presence: false,
+            phase: NEXT_BLOCK,
+            starting: false,
+            rows_left: 0,
+            control: [0; 2],
+            collision: 0,
+            turns: 0,
+            left: false,
+            up: false,
+            highest_hit: 0,
+            seen: false,
+            palette: std::array::from_fn(|pen| pen as u8),
+        }
+    }
+}
 
 /// Work space, empty whenever the engine is not at work.
 pub struct Workbench {
@@ -110,6 +129,9 @@ impl Engine {
     /// Damaged save states must not lead out of the tables.
     pub fn repair(&mut self) {
         self.phase = self.phase.min(ROWS);
+        if self.phase == ROWS && self.rows_left == 0 {
+            self.phase = NEXT_LINE;
+        }
         self.palette = self.palette.map(|pen| pen & 15);
         self.highest_hit &= 15;
     }

@@ -65,7 +65,7 @@ impl Console {
                 chip.repair();
             }
             bus.update_page_mode();
-            bus.idle = Default::default();
+            bus.idle.dirty = true;
             bus.synth.resume(self.clock);
             bus.sound.set_level(&mut bus.synth, self.clock);
         }

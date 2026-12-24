@@ -302,7 +302,15 @@ impl Bus {
     /// Accounts for the refreshing of the memory and the display's reading, which have come
     /// first until `clock`. The processor does not notice between accesses to the chips.
     pub(crate) fn yield_memory(&mut self, clock: i64) -> i64 {
-        clock + self.thief.take(clock, true)
+        clock + self.lose(clock, true)
+    }
+
+    /// Takes what is lost until `clock` and returns how much it is.
+    fn lose(&mut self, clock: i64, processor: bool) -> i64 {
+        let lost = self.thief.take(clock, processor);
+        // This iteration of a loop took longer than the next one will.
+        self.idle.dirty |= lost != 0;
+        lost
     }
 
     /// Up to where the processor or the sprite engine can work before `limit` if it has the
@@ -319,7 +327,7 @@ impl Bus {
         } else {
             clock
         };
-        clock + self.thief.take(until, processor)
+        clock + self.lose(until, processor)
     }
 
     pub(crate) fn limit(&self) -> i64 {

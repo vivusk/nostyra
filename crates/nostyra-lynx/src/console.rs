@@ -154,9 +154,13 @@ impl Console {
                     continue;
                 }
             }
-            clock = self.cpu.run(bus, clock);
-            if bus.uninterruptible_at != clock && bus.let_through_at != clock {
-                clock = bus.after_work(clock, true);
+            let worked_until = self.cpu.run(bus, clock);
+            clock = bus.after_work(worked_until, true);
+            // No instruction came between.
+            for at in [&mut bus.uninterruptible_at, &mut bus.let_through_at] {
+                if *at == worked_until {
+                    *at = clock;
+                }
             }
         }
         self.clock = clock;

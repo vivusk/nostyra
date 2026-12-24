@@ -179,10 +179,10 @@ impl Row {
             }
             return;
         }
-        let mut sum = u32::from(sum);
+        let mut sum = sum;
         for (index, &pen) in pens.iter().enumerate() {
-            sum += u32::from(size);
-            let count = (sum >> 8) as i32;
+            sum = sum.wrapping_add(size);
+            let count = i32::from(sum >> 8);
             sum &= 0xFF;
             let (from, to) = (at.max(0), (at + count).min(WIDTH));
             at += count;
