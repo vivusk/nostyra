@@ -215,7 +215,8 @@ impl Psg {
         StateItem::sync(self, codec);
         if codec.is_loading() {
             self.latch &= 7;
-            self.clock = self.clock.clamp(-0x10_0000, now.max(0));
+            // The Mega Drive's Z80 may be a little ahead.
+            self.clock = self.clock.clamp(-0x10_0000, now.max(0) + 0x100);
             for counter in &mut self.counters {
                 *counter = (*counter).clamp(1, 0x400);
             }
@@ -245,5 +246,21 @@ mod tests {
                 assert_eq!(seen(&heard), seen(&muted), "after write {at}");
             }
         }
+    }
+
+    #[test]
+    fn a_state_keeps_a_clock_that_is_a_little_ahead() {
+        let mut chip = Psg::new(NoiseKind::Sega);
+        chip.run(64, None);
+        let state = |chip: &mut Psg| {
+            let mut state = [0; 64];
+            chip.sync(&mut StateCodec::save(&mut state, 0, 1), 3);
+            state
+        };
+        let saved = state(&mut chip);
+        let mut loaded = Psg::new(NoiseKind::Sega);
+        loaded.sync(&mut StateCodec::load(&saved, 0, 1), 3);
+        assert_eq!(loaded.clock, 64);
+        assert_eq!(state(&mut loaded), saved);
     }
 }
