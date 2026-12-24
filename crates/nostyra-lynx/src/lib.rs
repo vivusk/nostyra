@@ -1,0 +1,31 @@
+//! Nostyra's own Atari Lynx core: a fast emulator behind the libretro API.
+//!
+//! `Console` is the machine and is plain safe Rust; `libretro_core` connects it to the C
+//! boundary in `nostyra-core-kit`.
+#![deny(unsafe_code)]
+
+mod boot;
+mod bus;
+pub mod cartridge;
+pub mod console;
+mod cpu;
+mod cpu_alu;
+mod cpu_opcodes;
+mod eeprom;
+mod idle_loop;
+mod libretro_core;
+mod mikey_io;
+mod picture;
+mod save_state;
+mod sound;
+mod sprite;
+mod sprite_paint;
+mod sprite_source;
+mod sprite_timing;
+mod suzy;
+mod suzy_io;
+mod synth;
+mod thief;
+mod timers;
+mod uart;
+mod video;

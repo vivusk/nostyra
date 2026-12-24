@@ -4293,6 +4293,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nostyra-lynx"
+version = "0.7.1"
+dependencies = [
+ "flate2",
+ "nostyra-core-kit",
+]
+
+[[package]]
 name = "nostyra-nes"
 version = "0.7.1"
 dependencies = [
