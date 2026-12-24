@@ -34,12 +34,13 @@ impl Bits<'_> {
             return None;
         }
         self.left -= count;
+        self.buffer(count);
         Some(self.next(count))
     }
 
-    /// The same for bits that are known to be there and to be counted in `left`.
+    /// Makes `next` possible for `count` bits, 32 at most.
     #[inline(always)]
-    fn next(&mut self, count: u32) -> u8 {
+    fn buffer(&mut self, count: u32) {
         if self.buffered < count {
             let next = u32::from_be_bytes(std::array::from_fn(|i| {
                 self.ram[usize::from(self.at.wrapping_add(i as u16))]
@@ -48,6 +49,11 @@ impl Bits<'_> {
             self.buffer |= u64::from(next) << (32 - self.buffered);
             self.buffered += 32;
         }
+    }
+
+    /// The same as `take` for bits that are in `buffer` and not counted in `left` any more.
+    #[inline(always)]
+    fn next(&mut self, count: u32) -> u8 {
         let value = (self.buffer >> (64 - count)) as u8;
         self.buffer <<= count;
         self.buffered -= count;
@@ -133,8 +139,11 @@ impl SourceLine {
                 *slots = [pen(index); PACKET];
                 count += length;
             } else if bits.has_run(length, depth) {
-                for slot in &mut slots[..length] {
-                    *slot = pen(bits.next(depth));
+                for slots in slots[..length].chunks_mut(PACKET / 2) {
+                    bits.buffer(slots.len() as u32 * depth);
+                    for slot in slots {
+                        *slot = pen(bits.next(depth));
+                    }
                 }
                 count += length;
             } else {

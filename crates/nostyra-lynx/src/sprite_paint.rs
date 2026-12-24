@@ -61,13 +61,29 @@ fn store(ram: &mut Ram, at: u16, value: u64) {
     }
 }
 
+/// The lowest bit of every byte.
+const BYTES: u64 = 0x0101_0101_0101_0101;
+
 /// How many bytes have only one of their two pixels in `pixels`, a mask of whole pixels.
 fn halves(pixels: u64) -> usize {
-    ((pixels ^ pixels >> 4) & (ONES & 0x0F0F_0F0F_0F0F_0F0F)).count_ones() as usize
+    set_bytes(pixels ^ pixels >> 4)
 }
 
 fn touched(pixels: u64) -> usize {
-    ((pixels | pixels >> 4) & (ONES & 0x0F0F_0F0F_0F0F_0F0F)).count_ones() as usize
+    set_bytes(pixels | pixels >> 4)
+}
+
+/// The number of bytes with bit 0 set.
+fn set_bytes(value: u64) -> usize {
+    ((value & BYTES).wrapping_mul(BYTES) >> 56) as usize
+}
+
+/// Eight pens, one per byte, as four bits each.
+fn pack(pens: [u8; GROUP / 2]) -> u64 {
+    let pens = u64::from_be_bytes(pens);
+    let pens = (pens | pens >> 4) & 0x00FF_00FF_00FF_00FF;
+    let pens = (pens | pens >> 8) & 0x0000_FFFF_0000_FFFF;
+    (pens | pens >> 16) & 0xFFFF_FFFF
 }
 
 /// Paints the row and returns the highest number it hit in the collision buffer.
@@ -85,7 +101,10 @@ pub fn paint(ram: &mut Ram, row: &Row, kind: Kind, target: &Target, work: &mut R
         let first = row.from.saturating_sub(start);
         let last = (row.to - start).min(GROUP);
         let inside = u64::MAX >> (4 * first) & u64::MAX << (4 * (GROUP - last));
-        let pens = u64::from_be_bytes(std::array::from_fn(|i| pens[2 * i] << 4 | pens[2 * i + 1]));
+        let pens = match pens.as_chunks().0 {
+            [left, right] => pack(*left) << 32 | pack(*right),
+            _ => 0,
+        };
 
         let zero = !(pens | pens >> 1 | pens >> 2 | pens >> 3) & ONES;
         let high = pens >> 3 & pens >> 2 & pens >> 1 & ONES;
