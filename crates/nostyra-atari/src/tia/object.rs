@@ -70,7 +70,7 @@ impl Shape {
     }
 
     /// The bit of the graphics that pixel `scan` of a copy shows; -1 before the first.
-    fn bit(&self, scan: i8) -> i8 {
+    pub(super) fn bit(&self, scan: i8) -> i8 {
         if scan < 0 {
             -1
         } else {

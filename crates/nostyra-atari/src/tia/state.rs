@@ -85,6 +85,13 @@ impl Object {
         if self.place.scan != IDLE {
             self.place.scan = self.place.scan.clamp(-5, 33);
         }
-        self.place.skew = self.place.skew.clamp(-8, 8);
+        // A copy on its way shows one of the eight bits, or none yet or any more. Otherwise the
+        // last copy's value is still there.
+        self.place.skew = if self.place.scan == IDLE {
+            self.place.skew.clamp(-40, 40)
+        } else {
+            let bit = self.shape.bit(self.place.scan);
+            (bit.saturating_add(self.place.skew)).clamp(-1, 8) - bit
+        };
     }
 }

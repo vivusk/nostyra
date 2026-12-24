@@ -32,7 +32,8 @@ pub struct Dpc {
     /// Processor clock up to which the music counted, and what was left over.
     pub clock: i32,
     pub rest: i64,
-    /// Clock of the access that is going on.
+    /// Clock of the access that is going on, or the last known one: nobody tells the chip the
+    /// time when the program itself is fetched from its registers.
     pub now: i32,
 }
 
@@ -159,6 +160,7 @@ impl Dpc {
     pub fn finish_frame(&mut self, clocks: i32) {
         self.run_to(clocks);
         self.clock -= clocks;
+        self.now = 0;
     }
 
     /// Brings what a damaged state may hold into range.
@@ -168,5 +170,6 @@ impl Dpc {
         }
         self.rest = self.rest.rem_euclid(CPU_HZ);
         self.clock = self.clock.clamp(0, 1000);
+        self.now = 0;
     }
 }

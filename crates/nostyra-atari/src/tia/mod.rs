@@ -55,7 +55,7 @@ pub struct Tia {
     pub line: i32,
     /// Colour clock within the line up to which everything is done.
     at: i32,
-    objects: [Object; 5],
+    pub objects: [Object; 5],
     motion: Motion,
     field: [u8; 3],
     field_bits: LineBits,
