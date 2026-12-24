@@ -203,7 +203,8 @@ impl Eeprom {
 
     /// Repairs values from a damaged state.
     pub fn limit(&mut self) {
-        self.bits = self.bits.min(9);
+        // The ninth clock ends with the byte.
+        self.bits = self.bits.min(if self.clock { 9 } else { 8 });
         self.stage = self.stage.min(READ);
         self.answer = self.answer.min(FREE);
     }
@@ -336,5 +337,25 @@ mod tests {
             .all(|b| program.send(b)));
         program.stop();
         assert_eq!(program.memory[0x1234], 0x99);
+    }
+
+    #[test]
+    fn damaged_states_do_no_harm() {
+        let mut program = Program::new(Wiring::Sega, 0x20_0001, Protocol::Small, 0x400, 16);
+        for stage in 0..=0xFF {
+            for (bits, clock) in [
+                (8, false),
+                (9, false),
+                (0xFF, false),
+                (9, true),
+                (0xFF, true),
+            ] {
+                let chip = &mut program.chip;
+                (chip.stage, chip.bits, chip.clock) = (stage, bits, clock);
+                chip.answer = 0;
+                chip.limit();
+                program.receive(true);
+            }
+        }
     }
 }

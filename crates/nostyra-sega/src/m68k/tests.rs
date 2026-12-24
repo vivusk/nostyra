@@ -155,3 +155,14 @@ fn stop_waits_for_an_interrupt() {
     // RTE goes to the instruction after STOP.
     assert_eq!(bus.memory[(cpu.r[15] / 2 + 2) as usize], 0x204);
 }
+
+#[test]
+fn flags_of_a_damaged_state_are_flags() {
+    // ABCD D1,D0
+    let (mut cpu, mut bus) = start(&[0xC101]);
+    (cpu.x, cpu.c, cpu.r[0], cpu.r[1]) = (0xFFFF_FFFF, 0xFFFF_FFFE, 0x12, 0x34);
+    cpu.limit();
+    assert_eq!(cpu.sr() & 0x11, 0x10);
+    cpu.step(&mut bus);
+    assert_eq!(cpu.r[0], 0x47);
+}

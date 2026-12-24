@@ -209,6 +209,7 @@ impl MegaDrive {
         let bus = &mut self.bus;
         bus.memory.sync(codec, battery_ram);
         codec.field("cpu", &mut self.cpu);
+        self.cpu.limit();
         StateItem::sync(&mut bus.clock, codec);
         let clock = self.cpu.time.clock.clamp(0, LONGEST_COPY);
         self.cpu.time.clock = clock;

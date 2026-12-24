@@ -102,6 +102,14 @@ impl M68k {
         self.idle.forget();
     }
 
+    /// Repairs values from a damaged state.
+    pub fn limit(&mut self) {
+        self.c &= 1;
+        self.x &= 1;
+        self.mask &= 7;
+        self.time.pc &= 0xFF_FFFF;
+    }
+
     /// Moves the clock's zero point.
     pub fn rebase(&mut self, clocks: i32) {
         self.time.clock -= clocks;
