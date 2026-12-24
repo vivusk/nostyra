@@ -265,7 +265,7 @@ impl Writer<'_> {
 /// Runs such a program with something to see in video memory.
 pub fn noisy_console(mark: &[u8], seed: u32) -> Console {
     let mut random = Random(seed * 77 + 5);
-    let mut console = console(mark, &random_program(&mut random, seed % 4 == 0));
+    let mut console = console(mark, &random_program(&mut random, seed.is_multiple_of(4)));
     for byte in &mut console.memory[VRAM..ROM] {
         // Half of it empty, so that something shows behind the front.
         *byte = random.next() as u8 * random.below(2) as u8;

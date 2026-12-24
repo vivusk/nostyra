@@ -121,6 +121,8 @@ nostyra/
 │   ├── nostyra-core-kit/      # shared by our own cores: libretro boundary, save states, benchmark; see §3.9
 │   ├── nostyra-snes/          # our own SNES core as a libretro cdylib (experimental, not in the registry); see §3.9
 │   ├── nostyra-gb/            # our own Game Boy / Color core as a libretro cdylib (experimental, not in the registry); see §3.10
+│   ├── nostyra-gb-sound/      # sound chip shared by nostyra-gb and nostyra-gba
+│   ├── nostyra-gba/           # our own Game Boy Advance core as a libretro cdylib (experimental, not in the registry); see §3.11
 │   ├── video-renderer/        # wgpu frame upload, scaling, shaders             [M0/M3]
 │   ├── hw-render-gl/          # OpenGL backend of the hw-render API: hidden SDL3 GL context, FBO, readback [M10]
 │   ├── audio-output/          # SDL3 audio stream, resampler, DRC               [M0]
@@ -354,7 +356,7 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
   - Loops that only wait are skipped, and delay loops that count down are calculated (`idle_loop.rs`). `waiting_tests.rs` compares the whole save state after every frame with a run of single instructions; set `NOSTYRA_GB_GAME` to do that with a real game.
   - Lines are drawn whole unless a register, a tile or a palette changes in the middle of one (`ppu_line.rs`). A line that would look as in the last frame is kept (`ppu_reuse.rs`): a new register that affects the picture has to go into `line_settings`.
   - The signal behind the STAT interrupt is followed from one possible change to the next, and only while the interrupt is enabled (`ppu_signal.rs`).
-- Sound (`crates/nostyra-gb-sound`) knows register numbers, a time in clocks and the console model, nothing else, so that a Game Boy Advance core can use it. Channels only do work where their level changes; `synth.rs` turns the changes into samples at 65536 Hz without aliasing. While sound is off, registers still behave as usual.
+- Sound (`crates/nostyra-gb-sound`) knows register numbers, a time in clocks and the console model, nothing else, so that the Game Boy Advance core (§3.11) can use it. Channels only do work where their level changes; `synth.rs` turns the changes into samples at 65536 Hz without aliasing. While sound is off, registers still behave as usual.
 - In-game saves: battery RAM has the size mGBA gives it. MBC3 cartridges with a clock have the 48-byte clock block of mGBA (`RETRO_MEMORY_RTC`). Both were moved between the cores in both directions with a self-written MBC3 program. The half bytes of MBC2 (even address in the lower half) could not be compared: the mGBA build used crashes when a program reads that memory. The clock of HuC3 is in save states only.
 - Save states: as in §3.9, with the tags `NOSTGB` and `NOSTGBC`. Real states of each version are in `test-assets/states/nostyra_gb` (`cargo test -p nostyra-gb write_state -- --ignored`).
 - Written from hardware documentation. mGBA and Gambatte are compared only from the outside; their code is not used.
@@ -364,6 +366,26 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - When comparing with `compare_cores`, a low figure need not be an error: our frame ends before the VBlank interrupt runs, in the other cores after it, so the same button arrives a frame earlier and random numbers differ. Compare at the same emulated time (counted in sound samples) instead of the same frame number.
 - Known differences from the hardware: no bus conflicts during a sprite copy (537 of the Gambatte failures), no sprite memory corruption bug, changes in the middle of a line can be a few pixels off, sound channels can start a few clocks off.
 - Missing: Super Game Boy borders and colours, rumble, colours for Game Boy games on the Color, link cable and infrared, MBC6, TAMA5 and M161 cartridges, pictures for the camera and a real tilt sensor (the kit has neither), memory maps for RetroAchievements (the kit cannot pass them on).
+
+### 3.11 Own Game Boy Advance core (`crates/nostyra-gba`)
+- Plays `.gba` files. An interpreter for the ARM7TDMI in safe Rust, without a JIT, built like the other cores (§3.9). No BIOS file: games start at once, and `bios*.rs` do in Rust what the BIOS calls do, with roughly their time.
+- Event driven, in clocks of 16.78 MHz. `run_cpu` (`code.rs`) runs up to the next event; picture, timers, sound and serial port are worked out from the time. `Time` holds two clocks: the present, and when the prefetch unit has the next opcode ready. Together with `Fetch` this gives wait states and prefetch without counting single cycles.
+- Shortcuts for speed; each has to give the same result as the plain way it replaces:
+  - Opcodes are decoded once into `Op`, a function and its operands (`code.rs`). Writes to RAM with decoded code put the places back to "not decoded". An `Op` must not depend on what its neighbours hold.
+  - Frequent pairs (comparison and branch, two shifts) run in one step, unless an event falls between them (`ops_pairs.rs`).
+  - Loops that only wait are skipped (`idle_loop.rs`).
+  - A line that would look as in the last frame is kept, and so is each background's part of it (`ppu_line.rs`). A new register that affects the picture has to go into `Key`, and into `BackgroundKey` if it affects one background.
+  - `shortcut_tests.rs` compares state, picture and sound with a run without all of these, with random programs (1500 with `--release`) and, with `NOSTYRA_GBA_GAMES=<folder>`, real games. It also checks that missing pictures and sound change nothing in the state.
+- Sound: the Game Boy's channels come from `nostyra-gb-sound` (`Model::Advance`: second wave bank, mixer), the two sample channels are in `sound.rs`. As loud as mGBA.
+- In-game saves: the kind of memory comes from the name of Nintendo's library in the file; without one it is SRAM. The size is 32 KiB (SRAM), 64 or 128 KiB (flash), 512 bytes or 8 KiB (EEPROM, 8 KiB until the first access shows which). EEPROM blocks lie forwards in the file. For all five kinds a self-written program wrote the memory in one core and read it in the other: the files are the same byte for byte. One case fails in mGBA alone, also with its own file: a program that only reads 64 KiB flash and never sends a command. mGBA then takes it for SRAM and cuts the file. Of the real games, Zelda (EEPROM) and Fire Emblem (SRAM) saved and went on with the file of the other core; no game with flash got to a save yet.
+- Clock (Pokemon Ruby): shows the computer's local time and is not in the `.srm` file, as in mGBA, which reports no clock memory. So games find the same time in both cores.
+- `Memory::Work` is internal RAM (32 KiB), then external RAM (256 KiB).
+- Save states: as in §3.9, with the tag `NOSTGBA`. Real states of each version are in `test-assets/states/nostyra_gba` (`cargo test -p nostyra-gba write_state -- --ignored`).
+- Written from hardware documentation. mGBA is compared only from the outside; its code is not used.
+- Hardware tests with open-source ROMs that are not in the repository (`GBA_TEST_ROMS=<folder>` for `hardware_tests.rs`): of jsmolka's gba-tests all pass but `nes` and `none`; FuzzARM runs to its end without an error. Of the timing tests in nba-emu/hw-test some are a few clocks off, as in mGBA: interrupts through the BIOS, waking from `HALT`, the start of a DMA, LDM across 128 KiB.
+- Real games: five were run for 3000 frames with the same buttons as in mGBA. 86 % to 99 % of the frames are the same in every pixel, up to three frames shifted; the others are fades and scenes that began at another moment or depend on chance. Buttons were pressed by script (Start and A); nobody has played a game through yet.
+- Known differences from the hardware: code that changes the instructions right behind itself gets the new ones, the hardware still runs the old ones (Classic NES games may depend on it); `STOP` is the same as `HALT`; the BIOS calls of the sound driver (0x1A to 0x1E, 0x20 to 0x24, 0x28 to 0x2A) do nothing; `MultiBoot` reports a failure.
+- Missing: link cable and wireless adapter, tilt, light and gyro sensors, rumble (the kit has no input or output for them), e-Reader.
 
 ## 4. Launcher ↔ Runner IPC (M1)
 Contract in `crates/ipc-protocol`; launcher side in `crates/runner-session` (Tauri-free).
