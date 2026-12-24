@@ -145,9 +145,9 @@ fn objects_take_time_from_the_processor() {
         fetch(&mut zone, &memory(0, &list, &[])).1
     };
     let nothing = clocks(&[], 1);
-    assert_eq!(nothing, 12);
+    assert_eq!(nothing, 16);
     // The end of a zone takes longer.
-    assert_eq!(clocks(&[], 0), 16);
+    assert_eq!(clocks(&[], 0), 24);
     let object = short(GRAPHICS, 0, 20, 0);
     assert_eq!(clocks(&object, 1), nothing + 8 + 3 * 20);
     let long = long(GRAPHICS, 0, 0, 20, 0);
@@ -159,6 +159,9 @@ fn objects_take_time_from_the_processor() {
         clocks(&characters.repeat(2), 1),
         nothing + 2 * (10 + 9 * 20)
     );
+    // The processor waits for its next cycle.
+    let nine = short(GRAPHICS, 0, 9, 0);
+    assert_eq!(clocks(&nine, 1), nothing + 8 + 3 * 9 + 1);
     // No list lasts longer than a line, not even one without an end.
     assert_eq!(clocks(&object.repeat(30), 1), 424);
 }

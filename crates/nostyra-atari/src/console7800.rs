@@ -117,9 +117,9 @@ impl Console7800 {
             } else {
                 end - line
             };
-            let (halted, mut interrupts) = bus.maria.next_line(&bus.memory, line, left);
+            let (mut halted, mut interrupts) = bus.maria.next_line(&bus.memory, line, left);
             if line < television.first {
-                interrupts = bus.maria.begin_picture(&bus.memory);
+                (halted, interrupts) = bus.maria.begin_picture(&bus.memory);
             }
             let time = bus.time(clock);
             // A program that waits for the next line does not notice.
@@ -171,6 +171,47 @@ mod tests {
         let before = console.bus.memory.read(0x2090);
         console.run_frame(true);
         console.bus.memory.read(0x2090) - before
+    }
+
+    /// The Software Guide's table, and the 8 clocks that it has measured on top.
+    #[test]
+    fn a_frame_takes_what_the_guide_says_from_the_processor() {
+        // 0xF004: inc 0x90, bne 0xF004, inc 0x91, jmp 0xF004
+        let mut rom = vec![0; 0xC000];
+        rom[0xB000..][..13].copy_from_slice(&[
+            0xA9, 0x40, 0x85, 0x3C, 0xE6, 0x90, 0xD0, 0xFC, 0xE6, 0x91, 0x4C, 0x04, 0xF0,
+        ]);
+        rom[0xBFFA..].copy_from_slice(&[0, 0xF0, 0, 0xF0, 0, 0xF0]);
+        let turns = |fetches: bool| {
+            let mut console = Console7800::new(&rom, None).unwrap();
+            console.bus.maria.zones = 0x1800;
+            for (at, byte) in [vec![0x0F, 0x24, 0].repeat(15), vec![2, 0x24, 0]]
+                .concat()
+                .into_iter()
+                .enumerate()
+            {
+                console.bus.memory.write(0x1800 + at as u16, byte);
+            }
+            console.run_frame(false);
+            if !fetches {
+                console.bus.maria.zone.control = 0;
+            }
+            let count = |console: &mut Console7800| {
+                let [low, high] = [0x2090, 0x2091].map(|at| console.bus.memory.read(at));
+                u16::from_le_bytes([low, high])
+            };
+            let before = count(&mut console);
+            // Several frames, so that parts of a turn do not matter.
+            for _ in 0..8 {
+                console.run_frame(false);
+            }
+            f64::from(count(&mut console).wrapping_sub(before))
+        };
+        // A turn is 8 cycles, and 7 more every 256th time.
+        let cycles = (turns(false) - turns(true)) * (8.0 + 7.0 / 256.0) / 8.0;
+        // 16 zones of empty lists in 243 lines, the last of which has no zone after it.
+        let expected = f64::from(243 * 16 + 16 * 8 + 8) / 4.0;
+        assert!((cycles - expected).abs() < 4.0, "{cycles} {expected}");
     }
 
     #[test]

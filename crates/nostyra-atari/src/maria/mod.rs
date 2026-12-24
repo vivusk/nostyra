@@ -12,6 +12,7 @@ use crate::cart7800::Memory;
 use display::Display;
 
 pub use display::{HEIGHT, WIDTH};
+use dma::cost;
 pub use dma::Zone;
 
 /// Clocks in a line, when in it the fetching begins, and when the picture.
@@ -90,11 +91,16 @@ impl Maria {
         self.zone.control & FETCHING == FETCHES
     }
 
-    /// The first zone comes next. Returns whether the program wants to know: a chip that
-    /// fetches nothing asks for no interrupt either.
-    pub fn begin_picture(&mut self, memory: &Memory) -> bool {
+    /// The first zone comes next. Returns the same as `next_line`: a chip that fetches nothing
+    /// takes no time and asks for no interrupt either.
+    pub fn begin_picture(&mut self, memory: &Memory) -> (i32, bool) {
         self.next_zone = self.zones;
-        self.begin_zone(memory) && self.is_fetching()
+        let interrupts = self.begin_zone(memory);
+        if self.is_fetching() {
+            (cost::BEGIN_PICTURE, interrupts)
+        } else {
+            (0, false)
+        }
     }
 
     fn begin_zone(&mut self, memory: &Memory) -> bool {

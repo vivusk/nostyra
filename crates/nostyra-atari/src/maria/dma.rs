@@ -12,15 +12,18 @@ const PLACES: usize = 256;
 /// A line with room for four cells more.
 pub type Line = [u8; PLACES + 4];
 
-/// Clocks for the parts of a fetch.
-mod cost {
-    pub const BEGIN: i32 = 7;
+/// Clocks for the parts of a fetch, from the table of DMA costs in the 7800 Software Guide.
+pub mod cost {
+    /// Start-up, and shutdown: 16 together, and 24 in the last line of a zone.
+    pub const BEGIN: i32 = 8;
     pub const SHORT_HEADER: i32 = 8;
     pub const LONG_HEADER: i32 = 10;
     pub const BYTE: i32 = 3;
-    pub const END: i32 = 6;
+    pub const END: i32 = 8;
     /// The next zone's entry in the list of lists is read, too.
-    pub const END_OF_ZONE: i32 = 12;
+    pub const END_OF_ZONE: i32 = 16;
+    /// Once in a frame, for the first zone's entry.
+    pub const BEGIN_PICTURE: i32 = 8;
     /// The line is over: whatever is missing stays away.
     pub const MOST: i32 = crate::maria::LINE - crate::maria::FETCH;
 }
@@ -154,8 +157,8 @@ impl Zone {
         } else {
             cost::END
         };
-        // The processor goes on in step with its own clock.
-        (clocks + end).min(cost::MOST) & !3
+        // The processor goes on with the next of its own cycles, four clocks each.
+        ((clocks + end + 3) & !3).min(cost::MOST & !3)
     }
 
     /// Graphics are laid out so that each line of a zone is 256 bytes before the last.
