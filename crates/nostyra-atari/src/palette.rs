@@ -75,8 +75,10 @@ pub fn maria(is_pal: bool) -> [u32; 256] {
     })
 }
 
-/// Whether collectors' names say that a game is for PAL televisions.
-pub fn is_pal_name(name: &str) -> bool {
+/// Whether collectors' names say that a game is for PAL televisions. Only the file's name
+/// counts: folders are for many games.
+pub fn is_pal_name(path: &str) -> bool {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
     let name = name.to_ascii_lowercase();
     [
         "(pal",
@@ -94,6 +96,19 @@ pub fn is_pal_name(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_files_name_says_what_television_a_game_is_for() {
+        assert!(is_pal_name("/roms/Combat (Europe).a26"));
+        assert!(is_pal_name("Combat (PAL).a26"));
+        for path in [
+            "/roms/2600 (PAL + NTSC)/Combat (USA).a26",
+            "C:\\roms\\(E)\\Combat (USA).a26",
+            "Combat.a26",
+        ] {
+            assert!(!is_pal_name(path), "{path}");
+        }
+    }
 
     #[test]
     fn pal_consoles_have_each_hue_one_number_later() {
