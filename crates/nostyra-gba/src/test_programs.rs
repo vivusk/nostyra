@@ -24,6 +24,32 @@ pub fn console(mark: &[u8], code: &[u32]) -> Console {
     Console::new(&Cartridge::parse(&cartridge(mark, code)).unwrap())
 }
 
+/// B to itself.
+pub const STOP: u32 = 0xEAFF_FFFE;
+
+/// `register = value`: LDR register,[PC]; B over the word.
+pub fn set(register: u32, value: u32) -> [u32; 3] {
+    [0xE59F_0000 | register << 12, 0xEA00_0000, value]
+}
+
+/// Runs code with all shortcuts and without any.
+pub fn both_ways(code: &[u32], frames: u32) -> [Console; 2] {
+    [false, true].map(|plain| {
+        let mut console = console(b"", code);
+        console.waiting.no_shortcuts = plain;
+        for _ in 0..frames {
+            console.run_frame(0, true);
+        }
+        console
+    })
+}
+
+/// A word of external RAM.
+pub fn word(console: &mut Console, at: u32) -> u32 {
+    let clock = console.time.clock;
+    console.read32(0x0200_0000 + at, clock)
+}
+
 pub fn state(console: &mut Console) -> Vec<u8> {
     let mut state = vec![0; console.state_size()];
     assert!(console.save_state(&mut state));
@@ -65,14 +91,8 @@ impl Writer<'_> {
         ORIGIN + 4 * self.code.len() as u32
     }
 
-    /// `register = value`, from a word that is jumped over.
     fn set(&mut self, register: u32, value: u32) {
-        self.code.extend([
-            // LDR register,[PC]; B over the word.
-            ALWAYS | 0x059F_0000 | register << 12,
-            ALWAYS | 0x0A00_0000,
-            value,
-        ]);
+        self.code.extend(set(register, value));
     }
 
     /// For DISPCNT: most layers on, seldom windows, and no blank picture.

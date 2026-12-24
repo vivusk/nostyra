@@ -1,0 +1,87 @@
+//! Loops that look as if they only waited.
+
+use crate::test_programs::{both_ways, console, set, word, STOP};
+
+#[test]
+fn a_loop_around_a_delay_keeps_its_effects() {
+    let [mut fast, mut plain] = both_ways(
+        &[
+            0xE3A0_1402, // MOV R1,#0x2000000
+            0xE591_0000, // outer: LDR R0,[R1]
+            0xE280_0001, // ADD R0,R0,#1
+            0xE581_0000, // STR R0,[R1]
+            0xE3A0_0000, // MOV R0,#0
+            0xE3A0_4002, // MOV R4,#2
+            0xE254_4001, // inner: SUBS R4,R4,#1
+            0x1AFF_FFFD, // BNE inner
+            0xEAFF_FFF7, // B outer
+        ],
+        4,
+    );
+    let rounds = word(&mut plain, 0);
+    assert!(rounds > 1000);
+    assert_eq!(word(&mut fast, 0), rounds);
+}
+
+#[test]
+fn a_loop_that_polls_the_sound_status_ends_in_time() {
+    let code = [
+        &[0xE3A0_1404, 0xE3A0_2402][..], // MOV R1,#0x4000000; MOV R2,#0x2000000
+        &set(0, 0x0081_0000),
+        &[0xE581_0100], // timer 0 counts every 64 clocks
+        &set(0, 0x80),
+        &[0xE1C1_08B4], // sound on
+        &set(0, 0xF03F),
+        &[0xE1C1_06B2], // length 1, volume 15
+        &set(0, 0xC400),
+        &[0xE1C1_06B4],                           // start with length
+        &[0xE1D1_08B4, 0xE310_0001, 0x1AFF_FFFC], // LDRH R0,[R1,#0x84]; TST R0,#1; BNE
+        &[0xE591_0100, 0xE582_0000, STOP],
+    ]
+    .concat();
+    let [fast, plain] = both_ways(&code, 4).map(|mut console| word(&mut console, 0));
+    assert_eq!(fast, plain, "the timer when the loop ended");
+}
+
+#[test]
+fn a_waiting_loop_that_gets_a_store_is_no_waiting_loop() {
+    let [fast, plain] = [false, true].map(|plain| {
+        let mut console = console(b"", &[STOP]);
+        console.waiting.no_shortcuts = plain;
+        let clock = console.time.clock;
+        let code = [
+            0xE591_0000, // LDR R0,[R1]
+            0xE280_0001, // ADD R0,R0,#1
+            0xE1A0_0000, // NOP, later STR R0,[R1]
+            0xE3A0_0000, // MOV R0,#0
+            0xE150_0000, // CMP R0,R0
+            0x0AFF_FFF9, // BEQ to the start
+        ];
+        for (address, opcode) in (0x0300_0000..).step_by(4).zip(code) {
+            console.write32(address, opcode, clock);
+        }
+        console.cpu.r[1] = 0x0200_0000;
+        console.enter(0x0300_0000);
+        console.run_frame(0, false);
+        let clock = console.time.clock;
+        console.write32(0x0300_0008, 0xE581_0000, clock);
+        console.run_frame(0, false);
+        word(&mut console, 0)
+    });
+    assert_eq!(fast, plain);
+}
+
+/// Loops across two pages of decoded code are skipped, too, and nothing else changes.
+#[test]
+fn a_loop_may_lie_across_pages() {
+    // LDRH R0,[R1,#6]; CMP R0,#n; BNE, at every distance from the end of the page.
+    for place in 0xCC..0xD2 {
+        let mut code = vec![0xE1A0_0000; place];
+        code[0] = 0xE3A0_1404;
+        code.extend([0xE1D1_00B6, 0xE350_0014, 0x1AFF_FFFC]);
+        code.extend([0xE282_2001, STOP]); // ADD R2,R2,#1
+        let [fast, plain] = both_ways(&code, 2);
+        assert_eq!([fast.cpu.r[2], plain.cpu.r[2]], [1, 1]);
+        assert!(fast.time == plain.time && fast.pc() == plain.pc());
+    }
+}

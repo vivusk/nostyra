@@ -5,11 +5,12 @@ use crate::console::Console;
 use crate::cpu::{Time, SUPERVISOR, THUMB, UNDEFINED, USER};
 
 /// To the address in `imm`. `WAITS` marks the end of a loop that may only wait.
-pub fn branch<const WAITS: bool>(m: &mut Console, op: Op, mut time: Time) -> Time {
+pub fn branch<const WAITS: bool>(m: &mut Console, op: Op, time: Time) -> Time {
     if WAITS {
-        time = m.skip_waiting(time);
+        m.go_round(op.imm(), time)
+    } else {
+        m.jump(op.imm(), time)
     }
-    m.jump(op.imm(), time)
 }
 
 fn conditional<const CONDITION: u8, const WAITS: bool>(

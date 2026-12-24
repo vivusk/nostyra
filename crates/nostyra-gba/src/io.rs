@@ -13,7 +13,11 @@ impl Console {
                 Some(value) => value,
                 None => self.nothing(register),
             },
-            0x60..=0x9E => self.sound.read(register, clock),
+            0x60..=0x9E => {
+                let steady = self.sound.steady_until(register, clock);
+                self.waiting.until = self.waiting.until.min(steady);
+                self.sound.read(register, clock)
+            }
             0xB8 | 0xC4 | 0xD0 | 0xDC => 0,
             0xBA | 0xC6 | 0xD2 | 0xDE => self.dma.channels[(register as usize - 0xBA) / 12].control,
             0x100..=0x10E => {

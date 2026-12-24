@@ -128,6 +128,8 @@ pub struct Code {
     shift: u32,
     /// RAM that holds decoded code.
     pub marks: Vec<bool>,
+    /// Goes up when decoded code in RAM is written to.
+    pub changes: u32,
 }
 
 impl Code {
@@ -140,6 +142,7 @@ impl Code {
             first: 0,
             shift: 1,
             marks: vec![false; RAM_END >> MARK_BITS],
+            changes: 0,
         }
     }
 
@@ -164,6 +167,11 @@ impl Code {
     fn local(&self, address: u32) -> Option<u32> {
         (address & !(PAGE - 1) == self.page)
             .then(|| self.first + ((address & (PAGE - 1)) >> self.shift))
+    }
+
+    /// The place behind the last opcode of the page being run.
+    pub fn is_behind_page(&self, at: u32) -> bool {
+        at.wrapping_sub(self.first) == PAGE >> self.shift
     }
 
     /// Forgets which page is being run: from now on it may be another one.
@@ -227,6 +235,7 @@ impl Code {
     /// Something was written to RAM at `at` (as it lies in `memory`), where code is marked.
     #[inline(never)]
     pub fn forget(&mut self, at: usize, size: usize) {
+        self.changes = self.changes.wrapping_add(1);
         let address = if at < EWRAM {
             0x0300_0000 + (at - IWRAM) as u32
         } else {
@@ -274,14 +283,10 @@ fn decode_here(console: &mut Console, _: Op, time: Time) -> Time {
 }
 
 /// Goes on in the page that follows.
-fn next_page(console: &mut Console, _: Op, mut time: Time) -> Time {
-    let address = console.code.address(console.at - 1);
-    console.at = console.code.locate(address, console.cpu.thumb) + 1;
-    // The cartridge's address counter has 16 bits (of halfwords): a new block of 128 KiB
-    // is no sequential access.
-    if address & 0x1_FFFF == 0 && (8..14).contains(&(address >> 24)) {
-        time.clock += console.fetch.extra;
-    }
+fn next_page(console: &mut Console, _: Op, time: Time) -> Time {
+    console.at -= 1;
+    let time = console.turn_page(time);
+    console.at += 1;
     let op = console.code.ops[console.at as usize - 1];
     console.run_op(op, time)
 }
@@ -300,6 +305,18 @@ impl Console {
             }
         }
         (op.run)(self, op, time)
+    }
+
+    /// From the place behind a page to the first one of the next.
+    pub fn turn_page(&mut self, mut time: Time) -> Time {
+        let address = self.pc();
+        self.at = self.code.locate(address, self.cpu.thumb);
+        // The cartridge's address counter has 16 bits (of halfwords): a new block of 128 KiB
+        // is no sequential access.
+        if address & 0x1_FFFF == 0 && (8..14).contains(&(address >> 24)) {
+            time.clock += self.fetch.extra;
+        }
+        time
     }
 
     /// Runs instructions until the next event.

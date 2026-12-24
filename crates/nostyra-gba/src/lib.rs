@@ -20,6 +20,8 @@ mod dma;
 #[cfg(test)]
 mod hardware_tests;
 mod idle_loop;
+#[cfg(test)]
+mod idle_loop_tests;
 mod io;
 mod libretro_core;
 mod memory;

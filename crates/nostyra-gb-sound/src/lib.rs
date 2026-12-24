@@ -180,6 +180,12 @@ impl Sound {
         self.next_tick = clock;
     }
 
+    /// When the lengths, envelopes and the sweep are next counted after `clock`.
+    pub fn next_tick(&mut self, clock: u64) -> u64 {
+        self.run_to(clock);
+        self.next_tick
+    }
+
     fn run_to(&mut self, clock: u64) {
         while self.next_tick <= clock {
             self.run_channels(self.next_tick);

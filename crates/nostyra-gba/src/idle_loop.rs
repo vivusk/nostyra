@@ -3,7 +3,10 @@
 //! A short loop that stores nothing and comes back to its end with all registers as they
 //! were a round ago does the same again and again, until an event changes what it reads. So
 //! as many rounds as fit before the next event are taken at once. A register that changes
-//! with time (`Console::changes_at`) says how long its value holds.
+//! with time says how long its value holds: it lowers `Waiting::until`.
+//!
+//! Equal registers alone prove nothing: the program may have left the loop, stored something
+//! and come back. So the round before a skip runs in here, under supervision.
 
 use crate::console::Console;
 use crate::cpu::{Cpu, Time};
@@ -16,7 +19,9 @@ pub struct Waiting {
     /// Where the branch is; `NOWHERE` after an event.
     at: u32,
     cpu: Cpu,
-    time: Time,
+    /// The end of the loop in RAM looked at last, and `Code::changes` by then: it was still
+    /// harmless.
+    harmless: (u32, u32),
     /// Up to when everything read in this round stays as it is.
     pub until: u64,
     /// Every instruction runs on its own.
@@ -31,7 +36,7 @@ impl Waiting {
         Self {
             at: NOWHERE,
             cpu: Cpu::default(),
-            time: Time::default(),
+            harmless: (NOWHERE, 0),
             until: u64::MAX,
             #[cfg(test)]
             no_shortcuts: false,
@@ -72,35 +77,81 @@ fn is_harmless_thumb(opcode: u16) -> bool {
 }
 
 impl Console {
-    /// At the end of such a loop, about to go round again.
-    pub fn skip_waiting(&mut self, mut time: Time) -> Time {
+    /// The branch at the end of such a loop, taken once more.
+    #[inline(never)]
+    pub fn go_round(&mut self, start: u32, time: Time) -> Time {
         #[cfg(test)]
         if self.waiting.no_shortcuts {
-            return time;
+            return self.jump(start, time);
         }
-        let waiting = &mut self.waiting;
-        let same = waiting.at == self.at
-            && waiting.cpu.r[..15] == self.cpu.r[..15]
-            && [waiting.cpu.n, waiting.cpu.z, waiting.cpu.c, waiting.cpu.v]
-                == [self.cpu.n, self.cpu.z, self.cpu.c, self.cpu.v];
-        let period = time.clock.wrapping_sub(waiting.time.clock);
-        if same && period > 0 && time.ready.wrapping_sub(waiting.time.ready) == period {
-            let end = self.next_event.min(waiting.until);
-            if end > time.clock {
-                let skipped = (end - 1 - time.clock) / period * period;
-                time.clock += skipped;
-                time.ready += skipped;
+        let end = self.code.address(self.at - 1);
+        if !self.stands_still() || !self.is_still_harmless(start, end) {
+            self.waiting.at = self.at;
+            self.remember();
+            return self.jump(start, time);
+        }
+        let before = time;
+        self.waiting.until = u64::MAX;
+        let mut time = self.jump(start, time);
+        // As in `run_cpu`, but only as long as the program stays in the loop.
+        while time.clock < self.next_event {
+            let address = self.pc();
+            if !(start..=end).contains(&address) {
+                break;
             }
-        } else {
-            waiting.at = self.at;
-            waiting.cpu.r = self.cpu.r;
-            waiting.cpu.n = self.cpu.n;
-            waiting.cpu.z = self.cpu.z;
-            waiting.cpu.c = self.cpu.c;
-            waiting.cpu.v = self.cpu.v;
+            time.clock = (time.clock + self.fetch.base).max(time.ready);
+            time.ready += self.fetch.step;
+            if self.code.is_behind_page(self.at) {
+                time = self.turn_page(time);
+            }
+            self.at += 1;
+            if address == end && self.stands_still() {
+                return self.jump(start, self.skip_rounds(before, time));
+            }
+            time = self.run_op(self.code.ops[self.at as usize - 1], time);
+            if address == end {
+                break;
+            }
         }
-        waiting.time = time;
-        waiting.until = u64::MAX;
+        time
+    }
+
+    fn remember(&mut self) {
+        let (old, new) = (&mut self.waiting.cpu, &self.cpu);
+        old.r = new.r;
+        (old.n, old.z, old.c, old.v) = (new.n, new.z, new.c, new.v);
+    }
+
+    /// Whether everything is as it was at the end of the last round.
+    fn stands_still(&self) -> bool {
+        let (old, new) = (&self.waiting.cpu, &self.cpu);
+        self.waiting.at == self.at
+            && old.r[..15] == new.r[..15]
+            && [old.n, old.z, old.c, old.v] == [new.n, new.z, new.c, new.v]
+    }
+
+    /// Code in RAM may have changed since the branch was decoded.
+    fn is_still_harmless(&mut self, start: u32, end: u32) -> bool {
+        let now = (end, self.code.changes);
+        if self.ram_offset(end).is_none() || self.waiting.harmless == now {
+            return true;
+        }
+        let is_harmless = is_waiting_loop(self, start, end);
+        if is_harmless {
+            self.waiting.harmless = now;
+        }
+        is_harmless
+    }
+
+    /// A round took from `before` to `time`: adds as many as fit before something changes.
+    fn skip_rounds(&self, before: Time, mut time: Time) -> Time {
+        let period = time.clock - before.clock;
+        let end = self.next_event.min(self.waiting.until);
+        if time.ready.wrapping_sub(before.ready) == period && end > time.clock {
+            let skipped = (end - 1 - time.clock) / period * period;
+            time.clock += skipped;
+            time.ready += skipped;
+        }
         time
     }
 }

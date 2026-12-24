@@ -123,6 +123,17 @@ impl Sound {
         }
     }
 
+    /// Up to when a register stays as it is, if no program writes to it.
+    pub fn steady_until(&mut self, register: u32, clock: u64) -> u64 {
+        match register {
+            // Channels fall silent when their lengths or the sweep are counted.
+            0x84 => self.chip.next_tick(clock >> SLOWER) << SLOWER,
+            // The banks of the wave may change places with every period.
+            0x90..=0x9E => 0,
+            _ => u64::MAX,
+        }
+    }
+
     pub fn write(&mut self, register: u32, value: u16, clock: u64) {
         match register {
             0x82 => {
