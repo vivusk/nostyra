@@ -82,6 +82,10 @@ impl Machine for Console {
             Memory::Work => self.work_ram(),
         }
     }
+
+    fn memory_map(&mut self, add: &mut dyn FnMut(u32, &mut [u8])) {
+        Self::memory_map(self, add);
+    }
 }
 
 nostyra_core_kit::export_libretro_core!(Console);

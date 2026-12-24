@@ -42,6 +42,38 @@ impl Host {
         std::fs::read(Path::new(directory).join(name)).ok()
     }
 
+    /// Sends the machine's memory map, if it has one.
+    fn announce_memory(&self, machine: &mut impl Machine) {
+        let mut descriptors = Vec::new();
+        machine.memory_map(&mut |address, block| {
+            if block.is_empty() {
+                return;
+            }
+            let start = address as usize;
+            let varying = block.len().next_power_of_two() - 1;
+            assert!(start & varying == 0, "no such block at {address:#x}");
+            descriptors.push(MemoryDescriptor {
+                flags: 0,
+                ptr: block.as_mut_ptr().cast(),
+                offset: 0,
+                start,
+                select: !varying,
+                disconnect: 0,
+                len: block.len(),
+                addrspace: std::ptr::null(),
+            });
+        });
+        if descriptors.is_empty() {
+            return;
+        }
+        let mut map = MemoryMap {
+            descriptors: descriptors.as_ptr(),
+            num_descriptors: descriptors.len() as c_uint,
+        };
+        // The frontend copies the list. One that has no use for it says no.
+        self.environment(ENV_SET_MEMORY_MAPS, &mut map);
+    }
+
     fn read_pad(&self, port: usize, buttons: c_uint) -> u16 {
         let Some(state) = self.input_state else {
             return 0;
@@ -164,7 +196,9 @@ impl<M: Machine> Frontend<M> {
         if !self.host.environment(ENV_SET_PIXEL_FORMAT, &mut format) {
             return false;
         }
-        self.machine = Some(machine);
+        // The machine has reached its place: from here on its memory does not move.
+        let machine = self.machine.insert(machine);
+        self.host.announce_memory(machine);
         true
     }
 

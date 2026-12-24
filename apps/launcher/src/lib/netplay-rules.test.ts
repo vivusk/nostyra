@@ -63,21 +63,38 @@ test("join refusals keep the backend text (409 → started / full)", () => {
   assert.equal(roomErrorText({ kind: "netplay", message: "Game already started" }), "Game already started");
   assert.equal(roomErrorText({ kind: "netplay", message: "Room is full" }), "Room is full");
   assert.equal(roomErrorText({ kind: "session", message: "A game is already running." }), "Could not open the room: A game is already running.");
+  const missingCore = "The host plays with Snes9x. Install it from Settings → Emulator cores, then join again.";
+  assert.equal(roomErrorText({ kind: "core_missing", message: missingCore }), missingCore);
   assert.equal(roomErrorText(undefined), "Could not open the room.");
 });
 
 test("web edition (capability off) shows Play online as a desktop-only notice", () => {
-  const game = { netplay: { support: "yes", offline: false }, missing: false };
-  const hidden = { visible: false, disabledReason: null, desktopOnly: false };
-  assert.deepEqual(playOnlineState(false, game, false), { visible: true, disabledReason: null, desktopOnly: true });
-  assert.deepEqual(playOnlineState(false, { ...game, missing: true }, true), { visible: true, disabledReason: null, desktopOnly: true }, "the notice is never disabled");
-  assert.deepEqual(playOnlineState(false, { ...game, netplay: { support: "no", offline: false } }, false), hidden);
+  const netplay = (support: string, offline = false) => ({ support, joinSupport: support, offline });
+  const game = { netplay: netplay("yes"), missing: false };
+  const shown = { visible: true, disabledReason: null, desktopOnly: false, canHost: true, experimental: false };
+  const hidden = { ...shown, visible: false, canHost: false };
+  assert.deepEqual(playOnlineState(false, game, false), { ...shown, desktopOnly: true });
+  assert.deepEqual(playOnlineState(false, { ...game, missing: true }, true), { ...shown, desktopOnly: true }, "the notice is never disabled");
+  assert.deepEqual(playOnlineState(false, { ...game, netplay: netplay("no") }, false), hidden);
   assert.deepEqual(playOnlineState(false, { missing: false }, false), hidden);
   assert.deepEqual(playOnlineState(true, { missing: false }, false), hidden);
-  assert.deepEqual(playOnlineState(true, game, false), { visible: true, disabledReason: null, desktopOnly: false });
-  assert.equal(playOnlineState(true, { ...game, netplay: { support: "experimental", offline: true } }, false).disabledReason, "Online play is off (offline mode)");
-  assert.equal(playOnlineState(true, { ...game, netplay: { support: "no", offline: false } }, false).visible, false);
+  assert.deepEqual(playOnlineState(true, game, false), shown);
+  assert.equal(playOnlineState(true, { ...game, netplay: netplay("experimental", true) }, false).disabledReason, "Online play is off (offline mode)");
+  assert.equal(playOnlineState(true, { ...game, netplay: netplay("no") }, false).visible, false);
   assert.equal(playOnlineState(true, game, true).disabledReason, "A game is already running");
+});
+
+test("a game whose own core cannot play online can still be joined on the host's core", () => {
+  // Atari Lynx on Handy, with Nostyra Lynx in the app.
+  const lynx = { netplay: { support: "no", joinSupport: "experimental", offline: false }, missing: false };
+  const joinOnly = { visible: true, disabledReason: null, desktopOnly: false, canHost: false, experimental: true };
+  assert.deepEqual(playOnlineState(true, lynx, false), joinOnly);
+  assert.equal(playOnlineState(true, lynx, true).disabledReason, "A game is already running");
+  // The core chosen here decides about hosting, and about the note.
+  const hosting = (support: string, joinSupport: string) =>
+    playOnlineState(true, { netplay: { support, joinSupport, offline: false }, missing: false }, false);
+  assert.deepEqual([hosting("experimental", "yes").canHost, hosting("experimental", "yes").experimental], [true, true]);
+  assert.equal(hosting("no", "yes").experimental, false);
 });
 
 test("player picker follows the room cap", () => {

@@ -14,6 +14,8 @@ struct Toy {
     /// Came with version 2.
     extra: u16,
     battery: Vec<u8>,
+    /// Lies in the machine itself.
+    fast_ram: [u8; 5],
     pixels: [u32; 6],
     samples: Vec<i16>,
 }
@@ -24,6 +26,7 @@ fn toy(battery: usize) -> Toy {
         frames: 0,
         extra: 0,
         battery: vec![0; battery],
+        fast_ram: [1, 2, 3, 4, 5],
         pixels: [0; 6],
         samples: Vec::new(),
     }
@@ -56,7 +59,12 @@ impl Machine for Toy {
     const BUTTONS: c_uint = 4;
 
     fn load(content: &Content<'_>, _: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Self> {
-        (content.data == b"game" && content.path == Some("a.toy")).then(|| toy(4))
+        let battery = match content.data {
+            b"game" => 4,
+            b"game without a battery" => 0,
+            _ => return None,
+        };
+        (content.path == Some("a.toy")).then(|| toy(battery))
     }
 
     fn av_info(_: Option<&Self>) -> AvInfo {
@@ -103,20 +111,41 @@ impl Machine for Toy {
             _ => &mut [],
         }
     }
+
+    fn memory_map(&mut self, add: &mut dyn FnMut(u32, &mut [u8])) {
+        if !self.battery.is_empty() {
+            add(0x6000, &mut self.battery);
+            add(0xFF80, &mut self.fast_ram);
+            add(0x1_0000, &mut []);
+        }
+    }
 }
 
 thread_local! {
     /// Answer to the audio / video question, and what arrived.
     static ENABLED: RefCell<u32> = const { RefCell::new(3) };
     static SEEN: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// Start, select, length and pointer of every block, for each map that arrived.
+    static MAPS: RefCell<Vec<Vec<Block>>> = const { RefCell::new(Vec::new()) };
 }
+
+type Block = (usize, usize, usize, *const u8);
 
 unsafe extern "C" fn environment(command: c_uint, data: *mut c_void) -> bool {
     if command == ENV_GET_AUDIO_VIDEO_ENABLE {
         // SAFETY: the kit passes a `u32` with this command.
         unsafe { data.cast::<u32>().write(ENABLED.with_borrow(|e| *e)) };
     }
-    command == ENV_GET_AUDIO_VIDEO_ENABLE || command == ENV_SET_PIXEL_FORMAT
+    if command == ENV_SET_MEMORY_MAPS {
+        // SAFETY: the kit passes a map with this command, and it holds that many descriptors.
+        let blocks = unsafe {
+            let map = &*data.cast::<MemoryMap>();
+            std::slice::from_raw_parts(map.descriptors, map.num_descriptors as usize)
+        };
+        let block = |d: &MemoryDescriptor| (d.start, d.select, d.len, d.ptr.cast_const().cast());
+        MAPS.with_borrow_mut(|maps| maps.push(blocks.iter().map(block).collect()));
+    }
+    command != ENV_GET_SYSTEM_DIRECTORY
 }
 
 unsafe extern "C" fn video(data: *const c_void, width: c_uint, height: c_uint, pitch: usize) {
@@ -179,6 +208,37 @@ fn plays_a_game_through_the_frontend() {
     assert_eq!(state[20..24], [4, 0, 8, 0]);
     frontend.unload_game();
     assert_eq!(frontend.state_size(), 0);
+}
+
+#[test]
+fn the_memory_map_points_into_the_loaded_machine() {
+    let mut frontend = frontend();
+    assert!(!load(&mut frontend, b"other"));
+    assert_eq!(MAPS.take(), [[]; 0]);
+    assert!(load(&mut frontend, b"game"));
+    let maps = MAPS.take();
+    assert_eq!(maps.len(), 1);
+    // Four bytes, and five in a place for eight; the empty block is left out.
+    let [battery, fast_ram] = maps[0][..] else {
+        panic!("{} blocks", maps[0].len());
+    };
+    assert_eq!(
+        (battery.0, battery.1, battery.2),
+        (0x6000, usize::MAX - 3, 4)
+    );
+    assert_eq!(battery.3, frontend.memory(MEMORY_SAVE_RAM).0.cast());
+    assert_eq!(
+        (fast_ram.0, fast_ram.1, fast_ram.2),
+        (0xFF80, usize::MAX - 7, 5)
+    );
+    // Taken where the machine is now, not where it was made.
+    // SAFETY: the machine is still loaded.
+    let bytes = unsafe { std::slice::from_raw_parts(fast_ram.3, fast_ram.2) };
+    assert_eq!(bytes, [1, 2, 3, 4, 5]);
+
+    // A machine without a map sends none.
+    assert!(load(&mut frontend, b"game without a battery"));
+    assert_eq!(MAPS.take(), [[]; 0]);
 }
 
 #[test]

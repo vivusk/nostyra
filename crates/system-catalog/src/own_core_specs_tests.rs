@@ -50,6 +50,8 @@ fn own_cores_are_bundled_trials_without_quirks_of_the_old_cores() {
             save_ram_file: core.save_ram_file,
             save_ram_mirror: core.save_ram_mirror,
             rtc_file: core.rtc_file,
+            netplay: NetplaySupport::Experimental,
+            multitap: core.multitap,
             ..CORE_DEFAULTS
         };
         assert_eq!(*core, expected, "every other field is the default");
@@ -74,6 +76,33 @@ fn only_three_own_cores_change_where_in_game_saves_go() {
         mappers: &[16, 159],
     };
     assert_eq!(NOSTYRA_NES.save_ram_mirror, Some(mirror));
+}
+
+/// Rooms of our cores are as large as those of the default core, with the same devices.
+#[test]
+fn online_rooms_are_set_up_as_with_the_default_core() {
+    for core in OWN_CORES {
+        for system in core.systems {
+            let default = core_for_system(system).expect("default core");
+            for players in [2, 4] {
+                assert_eq!(
+                    port_devices_for(core, system, players),
+                    port_devices_for(default, system, players),
+                    "{system}, {players} players"
+                );
+                assert!(multitap_options_for(core, system, players).is_empty());
+            }
+            // Handy is not offered online and says nothing about its one pad.
+            if default.netplay != NetplaySupport::No {
+                assert_eq!(
+                    netplay_max_players(core, system),
+                    netplay_max_players(default, system),
+                    "{system}"
+                );
+            }
+        }
+    }
+    assert_eq!(netplay_max_players(&NOSTYRA_LYNX, "lynx"), 1);
 }
 
 #[test]

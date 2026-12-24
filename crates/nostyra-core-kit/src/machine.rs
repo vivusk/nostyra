@@ -108,4 +108,15 @@ pub trait Machine: SavedState + Send + Sized {
     /// Empty if the machine has none. The block must not move while the game is loaded:
     /// the frontend keeps the pointer.
     fn memory(&mut self, kind: Memory) -> &mut [u8];
+
+    /// Tells the frontend where the machine has its memory, for achievements: calls `add`
+    /// with an address and the block that begins there. Needed where the blocks of
+    /// [`memory`](Self::memory) do not say it. The addresses are those of rcheevos
+    /// (`consoleinfo.c`), which gives switched banks places of their own: always the same
+    /// bank at an address, whichever one the game has selected.
+    ///
+    /// Asked once per game. The blocks must not move while it is loaded, not on a reset and
+    /// not when a state is loaded either. An address has to be a multiple of its block's
+    /// length, rounded up to a power of two.
+    fn memory_map(&mut self, _add: &mut dyn FnMut(u32, &mut [u8])) {}
 }

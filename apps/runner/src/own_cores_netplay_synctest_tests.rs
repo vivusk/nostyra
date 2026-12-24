@@ -1,0 +1,125 @@
+//! The rollback check of `netplay_synctest_core_tests` for our own cores
+//! (`crates/nostyra-*`), on every system they play. Stricter than for the downloaded
+//! cores: a core that was not built fails, and a core or a multitap that the registry
+//! offers online must show 0 mismatches. What is not offered is only reported.
+//!
+//! Rooms of four use the multitap of the system's default core: the numbers our cores
+//! understand, too. They come from that core's table, not from our core's own one, so
+//! that the multitap is really plugged in before our core has an entry for it.
+//!
+//! `cargo build -p nostyra-snes -p nostyra-nes -p nostyra-gb -p nostyra-gba -p nostyra-sega
+//! -p nostyra-atari -p nostyra-lynx`, then `NOSTYRA_NETPLAY_SYNCTEST=1 cargo test -p
+//! nostyra-runner own_cores_netplay_synctest -- --nocapture`.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)] // test code: panics are the failure signal
+
+use system_catalog::{
+    core_for_system, multitap_for, multitap_options_for, port_devices_for, CoreSpec,
+    NetplaySupport, NOSTYRA_ATARI, NOSTYRA_GB, NOSTYRA_GBA, NOSTYRA_LYNX, NOSTYRA_NES,
+    NOSTYRA_SEGA, NOSTYRA_SNES,
+};
+
+use crate::netplay_synctest_core_tests::{run_synctest, synctest_wanted, SynctestRoom};
+use crate::real_core_session_loader::{core_path, how_to_get};
+use crate::runner_core_options;
+
+/// `(system, test ROM)` for every system of `core`; those in `four` also with four players.
+fn synctest(core: &CoreSpec, roms: &[(&str, &str)], four: &[&str]) {
+    if !synctest_wanted() {
+        return;
+    }
+    assert!(core_path(core.id).exists(), "{}", how_to_get(core.id));
+    let systems: Vec<_> = roms.iter().map(|&(system, _)| system).collect();
+    assert_eq!(systems, core.systems, "every system of {}", core.id);
+    for &(system, rom) in roms {
+        two_players(core, system, rom);
+        if four.contains(&system) {
+            four_players(core, system, rom);
+        }
+    }
+}
+
+fn two_players(core: &CoreSpec, system: &str, rom: &str) {
+    let room = SynctestRoom {
+        players: 2,
+        devices: core.port_devices,
+        options: &runner_core_options::resolve(core, &[]),
+    };
+    let mismatches = report(core, system, rom, &room);
+    if core.netplay != NetplaySupport::No {
+        assert_eq!(mismatches, 0, "{} desyncs under rollback", core.id);
+    }
+}
+
+fn four_players(core: &CoreSpec, system: &str, rom: &str) {
+    let default = core_for_system(system).unwrap();
+    let devices = port_devices_for(default, system, 4);
+    assert!(!devices.is_empty(), "{system}: no multitap to test");
+    assert!(multitap_options_for(default, system, 4).is_empty());
+    let room = SynctestRoom {
+        players: 4,
+        devices,
+        options: &runner_core_options::resolve(core, &[]),
+    };
+    let mismatches = report(core, system, rom, &room);
+    if multitap_for(core, system).is_some_and(|entry| entry.max_players == 4) {
+        assert_eq!(mismatches, 0, "{}: four players desync", core.id);
+        let offered = port_devices_for(core, system, 4);
+        assert_eq!(offered, devices, "{}: not the multitap tested", core.id);
+    }
+}
+
+fn report(core: &CoreSpec, system: &str, rom: &str, room: &SynctestRoom) -> u32 {
+    let mismatches = run_synctest(core, rom, room).mismatches;
+    eprintln!(
+        "SYNCTEST core={} system={system} players={} devices={:?} mismatches={mismatches}",
+        core.id, room.players, room.devices
+    );
+    mismatches
+}
+
+#[test]
+fn own_cores_netplay_synctest_snes() {
+    synctest(&NOSTYRA_SNES, &[("snes", "nostyra-test.sfc")], &["snes"]);
+}
+
+#[test]
+fn own_cores_netplay_synctest_nes() {
+    synctest(&NOSTYRA_NES, &[("nes", "nostyra-test.nes")], &["nes"]);
+}
+
+#[test]
+fn own_cores_netplay_synctest_gb() {
+    let roms = [("gb", "nostyra-test.gb"), ("gbc", "nostyra-test.gbc")];
+    synctest(&NOSTYRA_GB, &roms, &[]);
+}
+
+#[test]
+fn own_cores_netplay_synctest_gba() {
+    synctest(&NOSTYRA_GBA, &[("gba", "nostyra-test.gba")], &[]);
+}
+
+#[test]
+fn own_cores_netplay_synctest_sega() {
+    let roms = [
+        ("genesis", "nostyra-test.gen"),
+        ("sms", "nostyra-test.sms"),
+        ("gg", "nostyra-test.gg"),
+        ("sg1000", "nostyra-test.sg"),
+    ];
+    synctest(&NOSTYRA_SEGA, &roms, &["genesis", "sms"]);
+}
+
+#[test]
+fn own_cores_netplay_synctest_atari() {
+    let roms = [
+        ("atari2600", "nostyra-test.a26"),
+        ("atari7800", "nostyra-test.a78"),
+    ];
+    synctest(&NOSTYRA_ATARI, &roms, &[]);
+}
+
+#[test]
+fn own_cores_netplay_synctest_lynx() {
+    synctest(&NOSTYRA_LYNX, &[("lynx", "nostyra-test.lnx")], &[]);
+}

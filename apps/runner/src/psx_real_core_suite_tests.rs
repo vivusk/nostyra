@@ -29,6 +29,7 @@ const PCSX_EXPECTATIONS: RunAheadExpectations = RunAheadExpectations {
     exact_audio: true,
     exact_round_trip: true,
     state_jitter_bytes: 16,
+    clock_at_end: 0,
     stale_first_frame: false,
 };
 

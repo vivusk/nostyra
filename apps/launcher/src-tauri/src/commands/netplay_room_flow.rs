@@ -12,6 +12,7 @@ use netplay_session::room_api_rules::clean_room_code;
 use netplay_session::room_api_types::{CreateRoomRequest, GameHint, JoinRequest, SeatRole};
 use netplay_session::NetplayError;
 use runner_session::SessionUpdate;
+use system_catalog::CoreSpec;
 
 use crate::command_error::{CommandError, CommandResult};
 use crate::commands::netplay_room_api::{netplay_error, RoomApi, NETPLAY_ERROR_KIND};
@@ -20,6 +21,9 @@ use crate::commands::netplay_settings::NetplaySettings;
 /// Runner flags + env of one online session, and what the session worker keeps.
 pub struct NetplayPlay {
     pub role: SeatRole,
+    /// Guest: the host's core, played instead of the one chosen in Settings.
+    /// Host: `None` (the chosen core plays).
+    pub core: Option<&'static CoreSpec>,
     pub args: Vec<OsString>,
     /// `NOSTYRA_NETPLAY_SESSION` value: holds the token and TURN credential.
     env_json: String,
@@ -99,19 +103,21 @@ pub fn open_host_room(
         token: reply.token,
         sent: false,
     };
-    let play = runner_parts(settings, env, Some(start))?;
+    let play = runner_parts(settings, env, None, Some(start))?;
     Ok((reply.code, play))
 }
 
 /// `POST /v1/rooms/{code}/join`, the local copy of the host's game (`find_game` by
-/// content sha1), then the guest's runner parts (`max_players` from the reply, F21).
+/// content sha1, its id and system), the host's core on this device (`host_core`), then
+/// the guest's runner parts (`max_players` from the reply, F21).
 pub fn open_join_seat(
     api: &dyn RoomApi,
     offline: bool,
     settings: &NetplaySettings,
     code: &str,
     role: SeatRole,
-    find_game: impl FnOnce(&str) -> CommandResult<Option<i64>>,
+    find_game: impl FnOnce(&str) -> CommandResult<Option<(i64, String)>>,
+    host_core: impl FnOnce(&GameHint, &str) -> CommandResult<&'static CoreSpec>,
 ) -> CommandResult<(i64, NetplayPlay)> {
     if role == SeatRole::Host {
         return Err(CommandError::invalid("Join as a player or a spectator."));
@@ -126,7 +132,9 @@ pub fn open_join_seat(
         role,
     };
     let reply = api.join(&code, &body).map_err(|err| netplay_error(&err))?;
-    let game_id = find_game(&reply.game.content_sha1)?.ok_or_else(|| missing_game(&reply.game))?;
+    let (game_id, system) =
+        find_game(&reply.game.content_sha1)?.ok_or_else(|| missing_game(&reply.game))?;
+    let core = host_core(&reply.game, &system)?;
     let env = NetplaySessionEnv {
         server_ws_url: urls.ws_base,
         room_id: reply.room_id,
@@ -137,7 +145,7 @@ pub fn open_join_seat(
         ice_servers: reply.ice_servers,
         expires_at: reply.expires_at,
     };
-    Ok((game_id, runner_parts(settings, env, None)?))
+    Ok((game_id, runner_parts(settings, env, Some(core), None)?))
 }
 
 /// "You need <title> (<system>) in your library".
@@ -153,12 +161,14 @@ fn missing_game(game: &GameHint) -> CommandError {
 fn runner_parts(
     settings: &NetplaySettings,
     env: NetplaySessionEnv,
+    core: Option<&'static CoreSpec>,
     start: Option<HostStartMarker>,
 ) -> CommandResult<NetplayPlay> {
     env.validate().map_err(|err| netplay_error(&err))?;
     let env_json = env.to_json().map_err(|err| netplay_error(&err))?;
     Ok(NetplayPlay {
         role: env.role,
+        core,
         args: settings.runner_args(env.role, env.max_players),
         env_json,
         start,
@@ -169,6 +179,7 @@ impl std::fmt::Debug for NetplayPlay {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("NetplayPlay")
             .field("role", &self.role)
+            .field("core", &self.core.map(|core| core.id))
             .field("args", &self.args)
             .field("env_json", &"<redacted>")
             .field("start", &self.start.as_ref().map(|_| "<host>"))

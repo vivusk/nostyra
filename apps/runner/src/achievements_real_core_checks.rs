@@ -54,6 +54,7 @@ pub(crate) fn run_mode(
 ) -> ModeRun {
     let info = core.session.core_info().clone();
     let facts = CoreFacts {
+        spec: core.core,
         library_name: &info.name,
         version: &info.version,
         options: &core.options,

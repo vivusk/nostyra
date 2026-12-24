@@ -42,6 +42,7 @@ mod memory_card_import;
 pub mod missing_game_removal_commands;
 pub mod netplay_commands;
 pub mod netplay_eligibility_view;
+mod netplay_guest_core;
 mod netplay_room_api;
 mod netplay_room_flow;
 mod netplay_settings;

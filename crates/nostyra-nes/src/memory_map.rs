@@ -150,6 +150,11 @@ impl MemoryMap {
         &mut self.memory[PAGE..PAGE + self.battery]
     }
 
+    /// The first 8 KiB of cartridge RAM; empty without any.
+    pub fn first_ram_page(&mut self) -> &mut [u8] {
+        &mut self.memory[PAGE..self.ram_end.min(2 * PAGE)]
+    }
+
     /// Cartridge RAM that the battery does not keep.
     pub fn other_ram(&mut self) -> &mut [u8] {
         &mut self.memory[PAGE + self.battery..self.ram_end]

@@ -2,7 +2,8 @@
 //! in-process check set, then the runner's own state files beside those of the default
 //! core.
 //! One session at a time under `CORE_LOCK`. Skipped, with a note, when the core was
-//! not built (`cargo build -p nostyra-<family>`).
+//! not built (`cargo build -p nostyra-<family>`); `NOSTYRA_REQUIRE_OWN_CORES=1` makes that a
+//! failure.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)] // test code: panics are the failure signal
 
@@ -13,7 +14,7 @@ use system_catalog::{
     NOSTYRA_SNES,
 };
 
-use crate::real_core_session_loader::{core_path, how_to_get, load_session};
+use crate::real_core_session_loader::{core_built, how_to_get, load_session};
 use crate::run_ahead_core_tests::{check_run_ahead_audio, RunAheadExpectations, EXACT_RUN_AHEAD};
 use crate::runner_real_core_suite::{
     check_frames_and_input, repo, run_core_checks, run_state_checks, scratch, CORE_LOCK,
@@ -30,10 +31,15 @@ use state_files_checks::{assert_untouched, check_state_files_of_a_launch, write_
 ///   `check_run_ahead_audio`, one session per run.
 /// - GBA: a load moves the start time of the four timers to at most 2^26 clocks ago (4
 ///   bytes each); nothing reads it for a timer that is off, and a running one is newer.
+/// - GB: the test ROM has an MBC3 with a clock, which ends the state: five counters, the same
+///   five latched, the Unix time and a fraction. When a second passes between two runs, 3
+///   of these 26 bytes differ, 5 after a minute (measured), and no other byte of the state.
+///   The GBC ROM has no clock: exact.
 fn expectations(system_id: &str) -> RunAheadExpectations {
     RunAheadExpectations {
         exact_audio: matches!(system_id, "snes" | "atari2600"),
         state_jitter_bytes: if system_id == "gba" { 16 } else { 0 },
+        clock_at_end: if system_id == "gb" { 26 } else { 0 },
         ..EXACT_RUN_AHEAD
     }
 }
@@ -46,7 +52,7 @@ fn counts_boots(system_id: &str) -> bool {
 /// Runs `core` on `(system id, test ROM)` pairs.
 fn run_suite(core: &'static CoreSpec, roms: &[(&str, &str)]) {
     let _lock = CORE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-    if !core_path(core.id).exists() {
+    if !core_built(core.id) {
         eprintln!("skipped: {}", how_to_get(core.id));
         return;
     }

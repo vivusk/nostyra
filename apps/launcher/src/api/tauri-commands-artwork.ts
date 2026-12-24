@@ -51,8 +51,11 @@ export interface GameDetail extends Game {
 
 /** Registry-only Play online support of a game's system. */
 export interface GameNetplayInfo {
-  /** `experimental`: badge + warning (e.g. PlayStation). */
+  /** Hosting, with the core that plays the game here. `experimental`: badge + warning
+   *  (e.g. PlayStation). */
   support: "yes" | "experimental" | "no";
+  /** Joining, on the host's core: the best of the system's cores usable here. */
+  joinSupport: "yes" | "experimental" | "no";
   /** Largest room the host may open (2–4). */
   maxPlayers: number;
   /** Offline mode (`NOSTYRA_OFFLINE=1`): the menu shows disabled. */

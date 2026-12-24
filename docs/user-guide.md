@@ -510,6 +510,10 @@ Read [Privacy](../README.md#privacy) first: the other people in the room may lea
   dump** in their library: Nostyra finds it by its hash and says "You need <title> (<system>) in your library"
   when it is missing. **Watch with code…** joins as a spectator: you see the game, cannot press anything and
   earn no achievements (up to 8 spectators per room).
+- **Which core**: everyone plays on the host's core, whichever core you chose for the system; your choice in
+  Settings stays as it is. If the host plays with a core you have not installed, Nostyra names it: install it from
+  Settings → Emulator cores and join again. If the room is then full, your first try may still hold your place:
+  wait five minutes. For a Nostyra core (Nostyra SNES, …) both sides need the same Nostyra version.
 - **Same game, same setup**: before the game starts every PC compares the game's hash, the core build and
   version, the soft patch, the BIOS (or HLE), the core options, the region (PAL vs NTSC frame rate) and the room
   size. A difference refuses the join and names the field (for example a different ROM revision or core version). The host then sends its save data and the exact
@@ -547,11 +551,13 @@ Systems:
 | Game Boy / Game Boy Color / Game Boy Advance (mGBA) | Yes, shared screen | 1 player, others watch (no link cable) |
 | PlayStation (PCSX ReARMed) | **Experimental** — may desync | 4 (Multitap on port 1) |
 | Atari 7800 (ProSystem) | **Experimental** | 2 |
-| Atari Lynx, Nintendo DS | No (not rollback-safe / too slow to roll back) | — |
+| Atari Lynx (Nostyra Lynx) | **Experimental** | 1 player, others watch |
+| Every other system with a Nostyra core (Nostyra SNES, NES, GB, GBA, Sega, Atari) | **Experimental** | As with the system's default core above |
+| Atari Lynx (Handy), Nintendo DS | No (not rollback-safe / too slow to roll back) | — |
 | Nintendo 64, Dreamcast, PSP, GameCube, Wii, PlayStation 2 (OpenGL cores) | No | — |
 
 Known limits (v1): no joining after the host pressed Start; no reconnect (a dropped player rejoins a new room);
-GL systems are not supported; PlayStation and Atari 7800 are Experimental; GB / GBC / GBA and Game Gear rooms have one player
+GL systems are not supported; PlayStation, Atari 7800 and all Nostyra cores are Experimental; GB / GBC / GBA, Game Gear and Lynx rooms have one player
 (the second seat of a 2-player room has nothing to drive); a Game Boy game that reads the real-time clock may
 drift out of sync (use Resync); the netplay HUD is hidden while achievement pop-ups are on screen; hardcore achievements are off; Windows desktop only — the web edition has no
 Play online; the waiting room and HUD draw nicknames with a basic font (non-Latin letters show as `?`).

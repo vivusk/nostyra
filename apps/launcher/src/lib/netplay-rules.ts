@@ -97,29 +97,35 @@ export function endReasonText(reason: EndReason): string {
 }
 
 /** Text of a host / join refusal: netplay refusals ("Game already started", "Room is
- *  full", "You need … in your library") as the backend wrote them, others prefixed. */
+ *  full", "You need … in your library") and a missing host core ("The host plays with …")
+ *  as the backend wrote them, others prefixed. */
 export function roomErrorText(error: unknown): string {
   const { kind, message } = (error ?? {}) as { kind?: string; message?: string };
   const text = typeof message === "string" ? message.trim() : "";
-  if (kind === "netplay" && text) return text;
+  if ((kind === "netplay" || kind === "core_missing") && text) return text;
   return text ? `Could not open the room: ${text}` : "Could not open the room.";
 }
 
 /** Where the web edition's "desktop app only" notice sends the user. */
 export const DESKTOP_DOWNLOAD_URL = "https://nostyra.com/download/";
 
-/** Whether Detail shows Play online, and why it is disabled (`null` = enabled).
+/** Whether Detail shows Play online, and why it is disabled (`null` = enabled). Guests play
+ *  on the host's core, so a game can be joined when only another core of its system plays
+ *  online: `canHost` is false then. `experimental`: what the menu offers may desync.
  *  `desktopOnly` (web edition, capability off): the button stays enabled and opens a
  *  "desktop app only" notice instead of the Host / Join / Watch menu. */
 export function playOnlineState(
   netplayCapability: boolean,
-  game: { netplay?: { support: string; offline: boolean } | null; missing: boolean },
+  game: { netplay?: { support: string; joinSupport: string; offline: boolean } | null; missing: boolean },
   sessionRunning: boolean,
-): { visible: boolean; disabledReason: string | null; desktopOnly: boolean } {
-  const support = game.netplay?.support ?? "no";
-  if (support === "no") return { visible: false, disabledReason: null, desktopOnly: false };
-  if (!netplayCapability) return { visible: true, disabledReason: null, desktopOnly: true };
-  const enabled = (disabledReason: string | null) => ({ visible: true, disabledReason, desktopOnly: false });
+): { visible: boolean; disabledReason: string | null; desktopOnly: boolean; canHost: boolean; experimental: boolean } {
+  const { support = "no", joinSupport = "no" } = game.netplay ?? {};
+  const canHost = support !== "no";
+  const experimental = (canHost ? support : joinSupport) === "experimental";
+  const facts = { visible: canHost || joinSupport !== "no", disabledReason: null, desktopOnly: false, canHost, experimental };
+  if (!facts.visible) return facts;
+  if (!netplayCapability) return { ...facts, desktopOnly: true };
+  const enabled = (disabledReason: string | null) => ({ ...facts, disabledReason });
   if (game.netplay?.offline) return enabled("Online play is off (offline mode)");
   if (game.missing) return enabled("The ROM file is missing");
   if (sessionRunning) return enabled("A game is already running");

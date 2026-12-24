@@ -13,6 +13,7 @@ use std::sync::Arc;
 use achievements::{Credentials, FakeTransport, RequestDispatch};
 use config_layers::AchievementsConfig;
 use ipc_protocol::RunnerEvent;
+use system_catalog::CoreSpec;
 
 use crate::achievement_session::{AchievementSession, SessionBackend, SessionStart};
 use crate::runner_real_core_suite::repo;
@@ -51,8 +52,9 @@ pub(crate) fn fake_set_dir(system: &str) -> PathBuf {
     repo(&format!("test-assets/achievements/{system}"))
 }
 
-/// The core facts a session start needs (`library_name`, version, host options).
+/// The core facts a session start needs (spec, `library_name`, version, host options).
 pub(crate) struct CoreFacts<'a> {
+    pub(crate) spec: &'static CoreSpec,
     pub(crate) library_name: &'a str,
     pub(crate) version: &'a str,
     pub(crate) options: &'a [(String, String)],
@@ -95,7 +97,7 @@ pub(crate) fn start_fake_set_session(
         data_root: data,
         content_id: &content_id,
         system: system_catalog::system(&case.system).unwrap(),
-        core: system_catalog::resolve_core(&case.system, None).unwrap(),
+        core: core.spec,
         rom,
         patched: None,
         core_stem: "test_core",

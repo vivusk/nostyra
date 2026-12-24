@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import type { GameDetail } from "../../api/tauri-commands-artwork";
 import type { NetplayJoinRole } from "../../api/tauri-commands-netplay";
 import { capabilities } from "../../backend";
+import { plainCoreName } from "../../lib/core-choice-text";
 import { playOnlineState } from "../../lib/netplay-rules";
 import { NetplayHostDialog } from "./netplay-host-dialog";
 import { NetplayJoinDialog } from "./netplay-join-dialog";
@@ -13,13 +14,14 @@ import { PlayOnlineDesktopOnlyDialog } from "./play-online-desktop-only-dialog";
 type MenuDialog = { kind: "host" } | { kind: "join"; role: NetplayJoinRole } | { kind: "desktop-only" } | null;
 
 const ITEM =
-  "flex w-full cursor-pointer items-center rounded-control border-0 bg-transparent px-3 py-2.5 text-left font-body text-sm font-semibold text-text-soft hover:bg-nav-hover hover:text-white focus:bg-nav-hover focus:outline-none";
+  "flex w-full cursor-pointer items-center rounded-control border-0 bg-transparent px-3 py-2.5 text-left font-body text-sm font-semibold text-text-soft hover:bg-nav-hover hover:text-white focus:bg-nav-hover focus:outline-none disabled:cursor-default disabled:bg-transparent disabled:text-muted";
 const MENU_GAP = 6;
 const VIEWPORT_GUTTER = 8;
 
 /** Detail header "Play online ▾" (systems the registry offers): Host game, Join with
  *  code, Watch with code. Disabled with a reason when offline, the ROM is missing or a
- *  game runs; the menu identifies Experimental systems. Web edition: the same button opens a
+ *  game runs; only Host is when the core that plays here is not for online play (guests
+ *  play on the host's core). The menu identifies Experimental systems. Web edition: the same button opens a
  *  "desktop app only" notice instead of the menu. */
 export function PlayOnlineMenu({ game, sessionRunning }: { game: GameDetail; sessionRunning: boolean }) {
   // Menu anchor in viewport coordinates; null = closed. The menu is portalled to <body>
@@ -30,8 +32,11 @@ export function PlayOnlineMenu({ game, sessionRunning }: { game: GameDetail; ses
   const rootRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const experimentalNote = useId();
-  const { visible, disabledReason, desktopOnly } = playOnlineState(capabilities.netplay, game, sessionRunning);
-  const experimental = game.netplay?.support === "experimental";
+  const { visible, disabledReason, desktopOnly, canHost, experimental } = playOnlineState(
+    capabilities.netplay,
+    game,
+    sessionRunning,
+  );
   const setOpen = (next: boolean) => {
     const rect = next ? rootRef.current?.getBoundingClientRect() : undefined;
     if (!rect) {
@@ -40,7 +45,7 @@ export function PlayOnlineMenu({ game, sessionRunning }: { game: GameDetail; ses
     }
     const below = window.innerHeight - rect.bottom;
     const above = rect.top;
-    const openAbove = below < (experimental ? 200 : 140) && above > below;
+    const openAbove = below < 140 + (experimental ? 60 : 0) + (canHost ? 0 : 60) && above > below;
     setAnchor({
       edge: openAbove ? "bottom" : "top",
       offset: (openAbove ? window.innerHeight - rect.top : rect.bottom) + MENU_GAP,
@@ -114,10 +119,31 @@ export function PlayOnlineMenu({ game, sessionRunning }: { game: GameDetail; ses
             </div>
           )}
           <div role="menu" aria-label="Play online" aria-describedby={experimental ? experimentalNote : undefined} className="flex flex-col gap-0.5">
-            <button type="button" role="menuitem" autoFocus onClick={choose({ kind: "host" })} className={ITEM}>
-              Host game…
+            <button
+              type="button"
+              role="menuitem"
+              autoFocus={canHost}
+              disabled={!canHost}
+              onClick={choose({ kind: "host" })}
+              className={ITEM}
+            >
+              <span className="flex flex-col">
+                Host game…
+                {!canHost && (
+                  <span className="text-xs font-normal">
+                    {plainCoreName(game.coreName) ?? "This core"} cannot host online games. Choose another core in
+                    Settings → Emulator cores.
+                  </span>
+                )}
+              </span>
             </button>
-            <button type="button" role="menuitem" onClick={choose({ kind: "join", role: "player" })} className={ITEM}>
+            <button
+              type="button"
+              role="menuitem"
+              autoFocus={!canHost}
+              onClick={choose({ kind: "join", role: "player" })}
+              className={ITEM}
+            >
               Join with code…
             </button>
             <button type="button" role="menuitem" onClick={choose({ kind: "join", role: "spectator" })} className={ITEM}>

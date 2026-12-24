@@ -295,6 +295,20 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
   Tap 2049, PCSX option `pcsx_rearmed_multitap`), applied from the room's `max_players` on every role before
   load (F21). Eligibility is registry data too (`CoreSpec.netplay`: Yes / Experimental / No) plus the
   runtime serialization quirks; GL cores (`Serialized` quality) are always refused.
+- **Core of a session** (`netplay_guest_core.rs`): the host plays with the core chosen in Settings, a guest with
+  the host's (`GameHint.core_id`); the guest's own choice is neither read nor changed. Checked after the join
+  reply, before the runner starts: an unknown core, one that does not play the system or one missing from this
+  copy of the app is refused by name, a core that can be downloaded gives `core_missing`, and an own core must
+  have the same version (= app version) on both sides. Downloaded cores are compared at the handshake.
+  The Detail page offers Join and Watch when any core of the system that this device can use plays online
+  (`NetplayGameView.join_support`), Host only when the core that plays there does (`support`). Known limit: the
+  host's core is known only from the join reply, so a guest refused after it (core, version, game not in the
+  library) keeps the seat until `PENDING_SEAT_TTL` (5 minutes) is over. If that filled the room, joining again
+  before then says "Room is full".
+- **Own cores** (§3.9–§3.15) are `Experimental` with the multitap table of the system's default core. Every system,
+  and four players where there is a multitap, has to pass `own_cores_netplay_synctest_tests.rs` with 0
+  mismatches. Known limit: cartridge clocks (GB MBC3, GBA) follow each computer's time, so a game that copies the
+  clock into its RAM can report a desync when the second changes; mGBA has the same limit.
 - **Gates** (`netplay_gate.rs`, role × action table): rewind, fast-forward, run-ahead, load state, reset,
   disc swap off for every role; save state host-only; the pause menu does not pause (non-pausing menu mode,
   local input neutral while open); guests write no SRAM / states / resume point (`netplay-guest`
@@ -351,6 +365,12 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
   - The wrapper used the Rust API (`Cartridge`, `Console`), not libretro: its callbacks are function pointers, which JavaScript cannot simply provide. This target has no clock, so the page has to pass the time through `set_host_time` for cartridges with one (not exported yet).
   - Missing: a way into the page. EmulatorJS takes only cores linked into its own RetroArch build. Proposed, not decided: a small player of our own (canvas, audio worklet, input, saves) that later self-written cores can share. The alternative is a RetroArch web build of our own with this core, packed for EmulatorJS.
   - Untested: save states moved between web and native, real browsers, cartridges with a clock.
+- Achievement memory, all own cores: `Machine::memory_map` names blocks of real memory with the console addresses
+  rcheevos uses; the kit sends them once per loaded game as `SET_MEMORY_MAPS`. The blocks must not move until the
+  game is unloaded (reset and state loads included). GB, GBA and NES have a map; for SNES, Sega, Atari and Lynx
+  `SYSTEM_RAM` and `SAVE_RAM` are enough. `own_cores_achievements_suite_tests.rs` checks unlocks on all 12 systems
+  and, where the default core is installed, compares the memory with it. `NOSTYRA_REQUIRE_OWN_CORES=1` makes a core
+  that was not built a failure instead of a skip.
 
 ### 3.10 Own NES core (`crates/nostyra-nes`, `crates/nostyra-cpu-6502`)
 - Rules for own cores and the shared `nostyra-core-kit`: as in §3.9. Written from hardware documentation; Mesen and FCEUmm are compared only from the outside.
@@ -376,6 +396,8 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - Save states: as in §3.9, with the fixtures in `test-assets/states/nostyra_nes` (`cargo test -p nostyra-nes write_state -- --ignored`).
 - The synthesizer (`synth.rs`) is not in the state. It keeps the levels it was last told, and after a load the sound goes on from there, so that saving, loading and run-ahead are not heard. `sound_state_tests.rs` compares every sample, for all boards with sound of their own. Sound that was off for some frames without a load starts from silence.
 - Web: builds for `wasm32-unknown-unknown` (339 KB, 97 KB with gzip). Not run in a browser yet.
+- Memory map (§3.9): RAM at $0000 and the first 8 KiB of the cartridge's RAM at $6000, with or without a battery. RAM
+  inside a chip (MMC6, Taito X1-005 and X1-017, Bandai EEPROM) is left out.
 
 ### 3.11 Own Game Boy core (`crates/nostyra-gb`)
 - Game Boy and Game Boy Color in one core: a cartridge made for the Color runs on a Color, any other on a plain Game Boy. No boot ROM: `start_up.rs` sets the machine to the state a boot ROM leaves. The logo comes from the cartridge header: on the Game Boy it is on the screen, on the Color it lies in high RAM from 0xFF80 on, and Super Mario Bros. Deluxe depends on that.
@@ -396,7 +418,10 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - MBC7: the D-pad tilts the console, as the kit has no sensor input. The EEPROM's words lie in the `.srm` file with the upper byte first, as in mGBA's; checked in both directions with Koro Koro Kirby. HuC3: Robopon looks and saves as in Gambatte. MMM01: files that begin with the cartridge's menu are put in the order of the cartridge; only the menu of Momotarou Collection 2 was tested, the file at hand lacks the games.
 - When comparing with `compare_cores`, a low figure need not be an error: our frame ends before the VBlank interrupt runs, in the other cores after it, so the same button arrives a frame earlier and random numbers differ. Compare at the same emulated time (counted in sound samples) instead of the same frame number.
 - Known differences from the hardware: no bus conflicts during a sprite copy (537 of the Gambatte failures), no sprite memory corruption bug, changes in the middle of a line can be a few pixels off, and sound channels can start a few clocks off.
-- Missing: Super Game Boy borders and colours, rumble, colours for Game Boy games on the Color, link cable and infrared, MBC6, TAMA5 and M161 cartridges, pictures for the camera and a real tilt sensor (the kit has neither), memory maps for RetroAchievements (the kit cannot pass them on).
+- Missing: Super Game Boy borders and colours, rumble, colours for Game Boy games on the Color, link cable and infrared, MBC6, TAMA5 and M161 cartridges, pictures for the camera and a real tilt sensor (the kit has neither).
+- Memory map (§3.9): fixed banks, not the selected ones. Cartridge RAM bank 0 at $A000, the others from $16000; work RAM
+  banks 0 and 1 at $C000 and $D000, banks 2 to 7 (Color) from $10000; high RAM at $FF80. ROM, video memory, sprite
+  memory and I/O registers are not in the map (mGBA has them).
 
 ### 3.12 Own Game Boy Advance core (`crates/nostyra-gba`)
 - Plays `.gba` files. An interpreter for the ARM7TDMI in safe Rust, without a JIT, built like the other cores (§3.9). No BIOS file: games start at once, and `bios*.rs` do in Rust what the BIOS calls do, with roughly their time.
@@ -418,6 +443,7 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - Known differences from the hardware: code that changes the instructions right behind itself gets the new ones, the hardware still runs the old ones (Classic NES games may depend on it); `STOP` is the same as `HALT`; `MultiBoot` reports a failure. The BIOS calls of the sound driver (0x1A to 0x1E, 0x20 to 0x24, 0x28, 0x29) do nothing, and the function pointers from 0x2A lead to one that returns at once: a game that plays by them would be silent. Games normally bring a driver of their own; none of the five made such a call in 30000 frames.
 - Unknown on the hardware: whether the unpackers for video memory (0x12, 0x15, 0x18) store the last byte of an odd size. GBATEK only says that they write units of 16 bits; here the byte is dropped, mGBA stores it. After `ArcTan`, R1 and R3 keep their values, in mGBA they change; GBATEK calls them "garbage" after any call. None of the five games depends on either.
 - Missing: link cable and wireless adapter, tilt, light and gyro sensors, rumble (the kit has no input or output for them), e-Reader.
+- Memory map (§3.9): internal RAM at 0x03000000, external RAM at 0x02000000, save memory at 0x0E000000 (first 64 KiB).
 
 ### 3.13 Own Sega core (`crates/nostyra-sega`)
 - Mega Drive, Master System, Game Gear and SG-1000 in one libretro core, to replace Genesis Plus GX; not in the core registry yet. No Sega CD, no 32X. The file extension names the system (`system.rs`): `md`, `gen`, `smd` and `bin` are Mega Drive, then `sms`, `gg` and `sg`. Files stored by a copier (512 bytes of header, then 16 KiB blocks with the odd bytes first) are recognised by their contents, not by the name, and put in order; a plain ROM behind such a header runs neither here nor in Genesis Plus GX.

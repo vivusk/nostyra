@@ -16,8 +16,8 @@ use crate::command_error::{CommandError, CommandResult};
 use crate::commands::achievements_mode::{hardcore_for_game, launch_load_slot};
 use crate::commands::bios_required_check::require_bios;
 use crate::commands::blocking::run_blocking;
-use crate::commands::core_resolution::installed_core_for_platform;
 use crate::commands::game_data_target::GameDataTarget;
+use crate::commands::netplay_guest_core::session_core;
 use crate::commands::netplay_room_flow::NetplayPlay;
 use crate::commands::play_launch_builder::build_runner_launch;
 use crate::commands::play_session_worker::{spawn_session_worker, SessionNetplay};
@@ -72,7 +72,8 @@ pub(crate) fn start_game(
             "The ROM file was not found. Rescan your library.",
         ));
     }
-    let (resolution, core) = installed_core_for_platform(
+    let (resolution, core) = session_core(
+        netplay.as_ref().and_then(|play| play.core),
         &state.paths.data_root,
         &state.paths.cores_dir,
         &game.platform_id,

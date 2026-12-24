@@ -53,10 +53,15 @@ export function fallbackNoticeText({ wantedName, usedName, reason }: CoreFallbac
   return `${playing} ${wantedName} save states are kept and will be back when the core is available.`;
 }
 
+/** A core name as Detail shows it, without its "(libretro)" suffix. */
+export function plainCoreName(coreName: string | null): string | null {
+  return coreName?.replace(/ \(libretro\)$/, "") ?? null;
+}
+
 /** Detail: which core plays while the chosen one cannot (`coreName` as Detail shows it,
  *  with its "(libretro)" suffix). */
 export function detailFallbackText(coreName: string | null, fallback: CoreFallback): string {
-  const used = (coreName ?? "the default core").replace(/ \(libretro\)$/, "");
+  const used = plainCoreName(coreName) ?? "the default core";
   return `Playing with ${used} — ${fallback.wantedName ?? fallback.wantedId} is not available on this device`;
 }
 

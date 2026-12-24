@@ -3,14 +3,20 @@
 //! [`CoreSpec`] here plus its place in `CORES`.
 
 use crate::core_spec_types::{CoreSource, CoreSpec, SaveRamMirror, CORE_DEFAULTS};
+use crate::netplay_core_multitap::{GENESIS_PLUS_GX_MULTITAP, MESEN_MULTITAP, SNES9X_MULTITAP};
+use crate::netplay_spec_types::{NetplaySupport, SINGLE_PLAYER};
 
 /// What all our own cores share. Their states keep names of their own beside the
 /// default core's (`ipc_protocol::OWN_CORE_STATE_PREFIX`, kept equal by a runner test).
+/// Online play: every core passed the runner's `own_cores_netplay_synctest` on all its
+/// systems, with the multitaps below, but no player has used them online yet. A new core
+/// that has not passed says `netplay: NetplaySupport::No`.
 const OWN_CORE: CoreSpec = CoreSpec {
     license: "GPL-3.0-or-later",
     source: CoreSource::Bundled,
     experimental: true,
     state_stem_prefix: "nostyra-",
+    netplay: NetplaySupport::Experimental,
     ..CORE_DEFAULTS
 };
 
@@ -23,6 +29,7 @@ pub const NOSTYRA_SNES: CoreSpec = CoreSpec {
     library_stem: "nostyra_snes_libretro",
     display_name: "Nostyra SNES",
     systems: &["snes"],
+    multitap: SNES9X_MULTITAP,
     rtc_file: Some("rtc.nostyra.bin"),
     ..OWN_CORE
 };
@@ -34,6 +41,7 @@ pub const NOSTYRA_NES: CoreSpec = CoreSpec {
     library_stem: "nostyra_nes_libretro",
     display_name: "Nostyra NES",
     systems: &["nes"],
+    multitap: MESEN_MULTITAP,
     save_ram_mirror: Some(SaveRamMirror::SizedSuffix {
         sizes: &[256, 128],
         prefix: "eeprom",
@@ -48,6 +56,7 @@ pub const NOSTYRA_GB: CoreSpec = CoreSpec {
     library_stem: "nostyra_gb_libretro",
     display_name: "Nostyra GB",
     systems: &["gb", "gbc"],
+    multitap: &[SINGLE_PLAYER],
     ..OWN_CORE
 };
 
@@ -57,6 +66,7 @@ pub const NOSTYRA_GBA: CoreSpec = CoreSpec {
     library_stem: "nostyra_gba_libretro",
     display_name: "Nostyra GBA",
     systems: &["gba"],
+    multitap: &[SINGLE_PLAYER],
     ..OWN_CORE
 };
 
@@ -66,6 +76,7 @@ pub const NOSTYRA_SEGA: CoreSpec = CoreSpec {
     library_stem: "nostyra_sega_libretro",
     display_name: "Nostyra Sega",
     systems: &["genesis", "sms", "gg", "sg1000"],
+    multitap: GENESIS_PLUS_GX_MULTITAP,
     ..OWN_CORE
 };
 
@@ -85,6 +96,7 @@ pub const NOSTYRA_LYNX: CoreSpec = CoreSpec {
     library_stem: "nostyra_lynx_libretro",
     display_name: "Nostyra Lynx",
     systems: &["lynx"],
+    multitap: &[SINGLE_PLAYER],
     save_ram_file: Some("content.eeprom"),
     ..OWN_CORE
 };

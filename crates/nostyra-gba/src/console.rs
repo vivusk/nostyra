@@ -8,7 +8,7 @@ use crate::code::{Code, Fetch};
 use crate::cpu::{Cpu, Time, IRQ};
 use crate::dma::Dma;
 use crate::idle_loop::Waiting;
-use crate::memory::{regions, Region, IWRAM, ROM, VRAM};
+use crate::memory::{regions, Region, EWRAM, IWRAM, ROM, VRAM};
 use crate::ppu::Ppu;
 use crate::rtc::Gpio;
 use crate::serial::Serial;
@@ -306,6 +306,17 @@ impl Console {
 
     pub fn battery_ram(&mut self) -> &mut [u8] {
         self.backup.memory()
+    }
+
+    /// Every RAM and its address. The cartridge's memory is shown from 0xE000000 on, also an
+    /// EEPROM, which games reach in another way; of 128 KiB flash only the first bank.
+    pub fn memory_map(&mut self, add: &mut dyn FnMut(u32, &mut [u8])) {
+        let (internal, external) = self.work_ram().split_at_mut(EWRAM - IWRAM);
+        add(0x300_0000, internal);
+        add(0x200_0000, external);
+        let saved = self.battery_ram();
+        let shown = saved.len().min(0x1_0000);
+        add(0xE00_0000, &mut saved[..shown]);
     }
 
     pub fn has_clock(&self) -> bool {

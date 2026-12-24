@@ -37,6 +37,17 @@ fn built_core_path(file: &str) -> PathBuf {
     built.or(candidates.last()).unwrap().clone()
 }
 
+/// Whether the library of `core_id` is here; a test skips without it. With
+/// `NOSTYRA_REQUIRE_OWN_CORES=1` a missing core of ours fails instead, so that a run that
+/// has to count cannot be green without having tested anything.
+pub(crate) fn core_built(core_id: &str) -> bool {
+    let built = core_path(core_id).exists();
+    let ours = system_catalog::core(core_id).unwrap().source == CoreSource::Bundled;
+    let required = std::env::var("NOSTYRA_REQUIRE_OWN_CORES").is_ok_and(|v| v == "1");
+    assert!(built || !ours || !required, "{}", how_to_get(core_id));
+    built
+}
+
 /// How to get the library of `core_id` (skip notes, missing-core failures).
 pub(crate) fn how_to_get(core_id: &str) -> String {
     match system_catalog::core(core_id).expect("registry core").source {

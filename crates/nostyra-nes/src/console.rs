@@ -248,6 +248,14 @@ impl Console {
         self.bus.battery_ram()
     }
 
+    /// Every RAM and its address. Of cartridge RAM, with a battery or without, only the
+    /// first 8 KiB have one: the CPU sees no more at a time. RAM inside a chip has none,
+    /// because it is not at 0x6000 (MMC6, X1-005) or not in the address space (EEPROMs).
+    pub fn memory_map(&mut self, add: &mut dyn FnMut(u32, &mut [u8])) {
+        add(0, self.bus.map.work_ram());
+        add(0x6000, self.bus.map.first_ram_page());
+    }
+
     /// See [`Controllers::hold`].
     pub fn hold_buttons(&mut self, pads: [u8; 4], four_players: bool) {
         self.bus.controllers.hold(pads, four_players);

@@ -1,6 +1,6 @@
 //! The whole machine.
 
-use crate::bus::Bus;
+use crate::bus::{Bus, WRAM_BANK};
 use crate::cartridge::Cartridge;
 use crate::cpu_opcodes::{run, Stop};
 use crate::cpu_registers::Registers;
@@ -187,6 +187,21 @@ impl Console {
 
     pub fn work_ram(&mut self) -> &mut [u8] {
         self.bus.wram()
+    }
+
+    /// Every RAM and its address. What the game can only switch to has one beyond the
+    /// console's 64 KiB: work RAM from bank 2 on, cartridge RAM from bank 1 on.
+    pub fn memory_map(&mut self, add: &mut dyn FnMut(u32, &mut [u8])) {
+        const RAM_BANK: usize = 0x2000;
+        for (bank, ram) in self.bus.cartridge_ram().chunks_mut(RAM_BANK).enumerate() {
+            let start = if bank == 0 { 0xA000 } else { 0x1_4000 };
+            add((start + bank * RAM_BANK) as u32, ram);
+        }
+        for (bank, ram) in self.bus.wram().chunks_mut(WRAM_BANK).enumerate() {
+            let start = if bank < 2 { 0xC000 } else { 0xE000 };
+            add((start + bank * WRAM_BANK) as u32, ram);
+        }
+        add(0xFF80, &mut self.bus.hram);
     }
 
     /// The 48 bytes of a cartridge clock; empty without one.

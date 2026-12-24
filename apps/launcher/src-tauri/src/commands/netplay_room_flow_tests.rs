@@ -51,7 +51,8 @@ fn offline_refuses_before_any_request() {
         &settings(),
         "K7Q2ZP",
         SeatRole::Player,
-        |_| Ok(Some(1)),
+        in_library,
+        any_core,
     );
     assert!(join.is_err());
     assert!(api.created.lock().unwrap().is_empty() && api.joined.lock().unwrap().is_empty());
@@ -82,9 +83,11 @@ fn host_marks_the_room_started_exactly_once() {
         &settings(),
         "K7Q2ZP",
         SeatRole::Player,
-        |_| Ok(Some(1)),
+        in_library,
+        any_core,
     )
     .unwrap();
+    assert!(play.core.is_none(), "the host plays its chosen core");
     assert!(guest.start.is_none(), "guests never call /start");
 }
 

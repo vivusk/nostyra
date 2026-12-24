@@ -135,17 +135,26 @@ pub fn available_core(spec: &CoreSpec, cores_dir: &Path) -> Option<PathBuf> {
     }
 }
 
-/// The core for `platform_id` and its library, or a `core_missing` error carrying the
-/// core id (the UI offers to download it; never for a bundled core).
+/// The core that plays `platform_id` games now and its library ([`installed_core`]).
 pub fn installed_core_for_platform(
     data_root: &Path,
     cores_dir: &Path,
     platform_id: &str,
 ) -> CommandResult<(CoreResolution, PathBuf)> {
     let resolution = chosen_core_for_platform(data_root, platform_id)?;
-    let core = resolution.core;
+    let library = installed_core(resolution.core, cores_dir, platform_id)?;
+    Ok((resolution, library))
+}
+
+/// The library of `core`, or a `core_missing` error carrying the core id (the UI offers
+/// to download it; never for a bundled core).
+pub fn installed_core(
+    core: &'static CoreSpec,
+    cores_dir: &Path,
+    platform_id: &str,
+) -> CommandResult<PathBuf> {
     match (available_core(core, cores_dir), core.source) {
-        (Some(path), _) => Ok((resolution, path)),
+        (Some(path), _) => Ok(path),
         (None, CoreSource::Buildbot) => Err(CommandError::core_missing(core, platform_id)),
         // Only when the file went away since it was resolved.
         (None, CoreSource::Bundled) => Err(CommandError::new(

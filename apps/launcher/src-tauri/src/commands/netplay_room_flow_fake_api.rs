@@ -84,6 +84,16 @@ pub fn settings() -> NetplaySettings {
     NetplaySettings::from_config(&NetplayConfig::default(), [Some("Vivi"), None], None)
 }
 
+/// The library lookup of a device that has the host's game.
+pub fn in_library(_sha1: &str) -> CommandResult<Option<(i64, String)>> {
+    Ok(Some((7, "snes".into())))
+}
+
+/// The core lookup of a device that can use the host's core.
+pub fn any_core(hint: &GameHint, _system: &str) -> CommandResult<&'static CoreSpec> {
+    Ok(system_catalog::core(&hint.core_id).unwrap())
+}
+
 pub fn host(api: &Arc<FakeRoomApi>) -> (String, NetplayPlay) {
     let room = HostRoom {
         game: hint(),

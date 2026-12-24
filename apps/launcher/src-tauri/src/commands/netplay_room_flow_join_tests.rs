@@ -7,6 +7,7 @@ use super::*;
 #[test]
 fn join_uses_the_reply_cap_and_never_carries_the_code() {
     let api = FakeRoomApi::default();
+    let hint_of_host = hint();
     let (game_id, play) = open_join_seat(
         &api,
         false,
@@ -15,11 +16,16 @@ fn join_uses_the_reply_cap_and_never_carries_the_code() {
         SeatRole::Player,
         |sha1| {
             assert_eq!(sha1, "ab".repeat(20));
-            Ok(Some(7))
+            in_library(sha1)
+        },
+        |hint, system| {
+            assert_eq!((hint, system), (&hint_of_host, "snes"));
+            any_core(hint, system)
         },
     )
     .unwrap();
     assert_eq!(game_id, 7);
+    assert_eq!(play.core.map(|core| core.id), Some("snes9x"));
     assert_eq!(api.joined.lock().unwrap()[0].0, "K7Q2ZP", "code normalised");
     let env = session_env(&play);
     assert_eq!(
@@ -41,7 +47,8 @@ fn join_uses_the_reply_cap_and_never_carries_the_code() {
         &settings(),
         "K7Q2ZP",
         SeatRole::Spectator,
-        |_| Ok(Some(7)),
+        in_library,
+        any_core,
     )
     .unwrap();
     assert!(args_text(&watch).starts_with("--netplay watch"));
@@ -50,10 +57,11 @@ fn join_uses_the_reply_cap_and_never_carries_the_code() {
 #[test]
 fn join_without_the_game_names_it_and_refusals_map() {
     let api = FakeRoomApi::default();
-    let err = open_join_seat(&api, false, &settings(), "K7Q2ZP", SeatRole::Player, |_| {
-        Ok(None)
-    })
-    .unwrap_err();
+    let join = |code| {
+        let seat = SeatRole::Player;
+        open_join_seat(&api, false, &settings(), code, seat, |_| Ok(None), any_core)
+    };
+    let err = join("K7Q2ZP").unwrap_err();
     assert_eq!(err.message, "You need Super Game (SNES) in your library");
     let started = FakeRoomApi {
         join_error: Some(NetplayError::RoomStarted),
@@ -65,12 +73,25 @@ fn join_without_the_game_names_it_and_refusals_map() {
         &settings(),
         "K7Q2ZP",
         SeatRole::Player,
-        |_| Ok(Some(1)),
+        in_library,
+        any_core,
     )
     .unwrap_err();
     assert_eq!(err.message, "Game already started");
-    let bad = open_join_seat(&api, false, &settings(), "K7Q", SeatRole::Player, |_| {
-        Ok(None)
-    });
-    assert!(bad.is_err());
+    assert!(join("K7Q").is_err());
+}
+
+#[test]
+fn a_host_core_this_device_cannot_use_refuses_the_seat() {
+    let err = open_join_seat(
+        &FakeRoomApi::default(),
+        false,
+        &settings(),
+        "K7Q2ZP",
+        SeatRole::Player,
+        in_library,
+        |_, _| Err(CommandError::new(NETPLAY_ERROR_KIND, "no such core")),
+    )
+    .unwrap_err();
+    assert_eq!(err.message, "no such core");
 }

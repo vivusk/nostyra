@@ -32,13 +32,13 @@ fn every_core_has_the_spike_00_verdict() {
         ("dolphin-emu", Err(NotSupported)),
         ("ppsspp", Err(NotSupported)),
         ("pcee2", Err(NotSupported)),
-        ("nostyra_snes", Err(NotSupported)),
-        ("nostyra_nes", Err(NotSupported)),
-        ("nostyra_gb", Err(NotSupported)),
-        ("nostyra_gba", Err(NotSupported)),
-        ("nostyra_sega", Err(NotSupported)),
-        ("nostyra_atari", Err(NotSupported)),
-        ("nostyra_lynx", Err(NotSupported)),
+        ("nostyra_snes", Ok(Experimental)),
+        ("nostyra_nes", Ok(Experimental)),
+        ("nostyra_gb", Ok(Experimental)),
+        ("nostyra_gba", Ok(Experimental)),
+        ("nostyra_sega", Ok(Experimental)),
+        ("nostyra_atari", Ok(Experimental)),
+        ("nostyra_lynx", Ok(Experimental)),
     ];
     assert_eq!(expected.len(), CORES.len(), "every core listed");
     for (id, verdict) in expected {

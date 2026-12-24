@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { GameDetail } from "../../api/tauri-commands-artwork";
+import { useCoreChoices } from "../../hooks/use-core-choices";
 import { usePlayGame } from "../../hooks/use-play-game";
+import { plainCoreName } from "../../lib/core-choice-text";
 import { playerChoices, SPECTATOR_WARN_ABOVE } from "../../lib/netplay-rules";
+import { ExperimentalBadge } from "../experimental-badge";
 import { SegmentedControl } from "../gameplay/gameplay-setting-controls";
 
 const BUTTON = "h-11 cursor-pointer rounded-control px-5 font-body font-bold";
@@ -15,6 +18,11 @@ export function NetplayHostDialog({ game, onClose }: { game: GameDetail; onClose
   const choices = playerChoices(game.netplay?.maxPlayers ?? 2);
   const [players, setPlayers] = useState(choices[0]);
   const [spectators, setSpectators] = useState(true);
+  const { data: coreChoices } = useCoreChoices();
+  const choice = coreChoices?.find(({ systemId }) => systemId === game.platformId);
+  const core = choice?.options.find(({ coreId }) => coreId === choice.effectiveCoreId);
+  // Systems with one core only are not in the choices.
+  const coreName = core?.displayName ?? plainCoreName(game.coreName);
   const experimental = game.netplay?.support === "experimental";
 
   useEffect(() => dialogRef.current?.showModal(), []);
@@ -35,6 +43,12 @@ export function NetplayHostDialog({ game, onClose }: { game: GameDetail; onClose
         <h2 id="netplay-host-title" className="m-0 font-display text-[22px] font-semibold">
           Host {game.title}
         </h2>
+        {coreName && (
+          <p className="m-0 flex flex-wrap items-center gap-2 text-sm text-text-soft">
+            Everyone plays with {coreName}
+            {core?.experimental && <ExperimentalBadge />}
+          </p>
+        )}
         <div className="flex flex-col gap-2">
           <span id="netplay-players-label" className="text-sm font-semibold">
             Players

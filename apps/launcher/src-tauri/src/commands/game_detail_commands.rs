@@ -9,6 +9,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::app_state::{unix_now, AppState};
 use crate::asset_scope_dirs::with_absolute_art;
+use crate::bundled_core_path::bundled_core_dirs;
 use crate::command_error::{CommandError, CommandResult};
 use crate::commands::blocking::run_blocking;
 #[cfg(not(mobile))]
@@ -29,7 +30,7 @@ pub struct GameDetailView {
     pub core_version: Option<String>,
     /// The core the user chose when it cannot be used here (`core_name` plays instead).
     pub core_fallback: Option<CoreFallback>,
-    /// Play online (M20, registry only): support, room cap, offline switch.
+    /// Play online (M20, registry only): hosting, joining, room cap, offline switch.
     pub netplay: NetplayGameView,
     /// Lookup results per kind (Detail shows "No artwork found" when both are not-found).
     pub artwork: Vec<ArtworkRecord>,
@@ -65,6 +66,7 @@ fn detail_view(state: &AppState, game_id: i64) -> CommandResult<Option<GameDetai
     let netplay = netplay_support_of(
         resolution.as_ref().map(|resolution| resolution.core),
         &detail.game.platform_id,
+        &bundled_core_dirs(),
     );
     Ok(Some(GameDetailView {
         netplay,

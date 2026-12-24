@@ -6,7 +6,8 @@ use std::path::Path;
 use clap::Parser;
 use netplay_session::room_api_types::IceServer;
 use system_catalog::{
-    port_devices_for, GENESIS, GENESIS_PLUS_GX, MUPEN64PLUS_NEXT, PCSX_REARMED, PSX, SNES, SNES9X,
+    port_devices_for, GENESIS, GENESIS_PLUS_GX, HANDY, MUPEN64PLUS_NEXT, NOSTYRA_LYNX,
+    PCSX_REARMED, PSX, SNES, SNES9X,
 };
 
 use super::*;
@@ -102,15 +103,15 @@ fn usage_and_eligibility_refusals() {
         ipc_protocol::EXIT_NETPLAY_INELIGIBLE,
         "GL core"
     );
-    let own = Some(env(SeatRole::Player, 2));
-    let err = prepare(&join, &system_catalog::NOSTYRA_SNES, own, &reporter)
-        .err()
-        .unwrap();
+    // Two cores of one system: the loaded core decides, not the system's default core.
+    let lynx = |core| prepare(&join, core, Some(env(SeatRole::Player, 2)), &reporter);
+    let err = lynx(&HANDY).err().unwrap();
     assert_eq!(
         i32::from(code_of(&err)),
         ipc_protocol::EXIT_NETPLAY_INELIGIBLE,
-        "the loaded core decides, not the system's default core"
+        "Handy"
     );
+    assert!(lynx(&NOSTYRA_LYNX).unwrap().is_some(), "our core");
     let local = prepare(
         &args(&[]),
         &SNES9X,

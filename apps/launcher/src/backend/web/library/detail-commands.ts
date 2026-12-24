@@ -34,7 +34,12 @@ async function detailView(gameId: number): Promise<GameDetail | null> {
     artwork: await getArtwork(gameId),
     // Desktop facts: the web shows Play online with a "desktop app only" notice.
     netplay: system
-      ? { support: system.desktopNetplay, maxPlayers: system.desktopNetplayPlayers, offline: false }
+      ? {
+          support: system.desktopNetplay,
+          joinSupport: system.desktopNetplay,
+          maxPlayers: system.desktopNetplayPlayers,
+          offline: false,
+        }
       : undefined,
   };
 }

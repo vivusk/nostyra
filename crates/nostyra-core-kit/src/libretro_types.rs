@@ -12,6 +12,7 @@ pub const MEMORY_SYSTEM_RAM: c_uint = 2;
 pub const PIXEL_FORMAT_XRGB8888: c_uint = 1;
 pub const ENV_GET_SYSTEM_DIRECTORY: c_uint = 9;
 pub const ENV_SET_PIXEL_FORMAT: c_uint = 10;
+pub const ENV_SET_MEMORY_MAPS: c_uint = 36 | 0x1_0000;
 pub const ENV_GET_AUDIO_VIDEO_ENABLE: c_uint = 47 | 0x1_0000;
 /// Bit of the audio / video enable answer: the frontend wants the picture.
 pub const VIDEO_ENABLED: u32 = 1;
@@ -60,4 +61,24 @@ pub struct GameInfo {
     pub data: *const c_void,
     pub size: usize,
     pub meta: *const c_char,
+}
+
+/// One block of memory and where the emulated machine has it.
+#[repr(C)]
+pub struct MemoryDescriptor {
+    pub flags: u64,
+    pub ptr: *mut c_void,
+    pub offset: usize,
+    pub start: usize,
+    /// The address bits that have to be those of `start`.
+    pub select: usize,
+    pub disconnect: usize,
+    pub len: usize,
+    pub addrspace: *const c_char,
+}
+
+#[repr(C)]
+pub struct MemoryMap {
+    pub descriptors: *const MemoryDescriptor,
+    pub num_descriptors: c_uint,
 }

@@ -17,6 +17,9 @@ pub(crate) struct RunAheadExpectations {
     /// ReARMed, whose serialize bumps a counter inside the state on each call (M8
     /// phase 05), and our GBA core, whose load moves times nothing reads.
     pub state_jitter_bytes: usize,
+    /// Bytes at the end of a state that hold a cartridge clock which follows the computer's:
+    /// runs made one after the other differ there. Not compared; all before them is.
+    pub clock_at_end: usize,
     /// The first frame after an unserialize shows stale rows (the partly drawn frame is
     /// not in the state: Stella, Handy; M17 spike); every later frame is exact. The
     /// presented-frame check skips that one frame.
@@ -24,10 +27,11 @@ pub(crate) struct RunAheadExpectations {
 }
 
 impl RunAheadExpectations {
-    /// Equal up to `state_jitter_bytes` differing bytes.
+    /// Equal up to `state_jitter_bytes` differing bytes, without the clock at the end.
     pub(crate) fn same_state(&self, a: &[u8], b: &[u8]) -> bool {
-        a.len() == b.len()
-            && a.iter().zip(b).filter(|(x, y)| x != y).count() <= self.state_jitter_bytes
+        let compared = a.len().saturating_sub(self.clock_at_end);
+        let pairs = a.iter().zip(b).take(compared);
+        a.len() == b.len() && pairs.filter(|(x, y)| x != y).count() <= self.state_jitter_bytes
     }
 }
 
@@ -37,5 +41,6 @@ pub(crate) const EXACT_RUN_AHEAD: RunAheadExpectations = RunAheadExpectations {
     exact_audio: true,
     exact_round_trip: true,
     state_jitter_bytes: 0,
+    clock_at_end: 0,
     stale_first_frame: false,
 };

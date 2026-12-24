@@ -27,6 +27,7 @@ fn expectations(core: &str) -> RunAheadExpectations {
         exact_audio: false,
         exact_round_trip: core != "stella",
         state_jitter_bytes: 0,
+        clock_at_end: 0,
         stale_first_frame: core != "prosystem",
     }
 }

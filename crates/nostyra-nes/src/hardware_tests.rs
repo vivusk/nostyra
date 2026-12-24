@@ -435,3 +435,54 @@ fn a_stopped_cpu_does_not_answer_interrupts() {
     console.run_frame(true);
     assert_eq!(console.cpu.pc, NMI_HANDLER);
 }
+
+type Block = (u32, usize, *const u8);
+
+fn memory_map(console: &mut Console) -> Vec<Block> {
+    let mut blocks = Vec::new();
+    console.memory_map(&mut |start, ram| blocks.push((start, ram.len(), ram.as_ptr())));
+    blocks
+}
+
+/// Achievements read cartridge RAM at 0x6000, also of games that do not save.
+#[test]
+fn the_memory_map_has_cartridge_ram_with_and_without_a_battery() {
+    for (flag, battery) in [(0, 0), (2, 0x2000)] {
+        let mut file = old_header(rom(0, 0, true));
+        file[6] = file[6] & !2 | flag;
+        let mut console = Program::default()
+            .write(0x0012, 0x34)
+            .write(0x6001, 0x5A)
+            .write(0x7FFF, 0xA5)
+            .run(&file);
+        assert_eq!(console.battery_ram().len(), battery);
+        let mut found = Vec::new();
+        console.memory_map(&mut |start, ram| match start {
+            0 => found.extend([ram[0x12]]),
+            _ => found.extend([ram[1], ram[0x1FFF]]),
+        });
+        assert_eq!(found, [0x34, 0x5A, 0xA5]);
+        let places: Vec<_> = memory_map(&mut console)
+            .into_iter()
+            .map(|(start, size, _)| (start, size))
+            .collect();
+        assert_eq!(places, [(0, 0x800), (0x6000, 0x2000)]);
+    }
+    // The MMC6 has its RAM elsewhere.
+    let mut console = load(&mmc6(), None);
+    let sizes: Vec<_> = memory_map(&mut console).iter().map(|b| b.1).collect();
+    assert_eq!(sizes, [0x800, 0]);
+}
+
+#[test]
+fn mapped_memory_does_not_move() {
+    let mut console = load(&old_header(rom(5, 0, true)), None);
+    let blocks = memory_map(&mut console);
+    console.run_frame(true);
+    let saved = state(&mut console);
+    console.reset();
+    assert!(memory_map(&mut console) == blocks, "after a reset");
+    console.run_frame(true);
+    assert!(console.load_state(&saved));
+    assert!(memory_map(&mut console) == blocks, "after loading a state");
+}

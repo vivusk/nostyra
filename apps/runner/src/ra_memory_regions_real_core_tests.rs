@@ -2,6 +2,7 @@
 //! (`achievements::LazyMemoryRegions`) fed by the real session's memory map and
 //! buffers must reach `Ready` within 60 frames, and known test-ROM bytes must sit at
 //! their RA addresses (frame counters: `test-assets/achievements/generate-fake-sets.py`).
+//! Our own cores are held against these in `own_cores_achievements_suite_tests`.
 //! Ignored (needs the fetched cores); run explicitly:
 //! `cargo test -p nostyra-runner ra_memory_regions -- --ignored --nocapture`.
 
@@ -18,7 +19,7 @@ use crate::runner_real_core_suite::{repo, CORE_LOCK};
 
 /// What a probe expects at an RA address after 60 frames.
 #[derive(Clone, Copy)]
-enum Probe {
+pub(crate) enum Probe {
     /// The byte differs between the first ready frame and frame 60 (frame counter).
     Changes(u32),
     /// The byte equals this value (save-RAM marker).
@@ -27,7 +28,8 @@ enum Probe {
     Word(u32, u32),
 }
 
-const CASES: &[(&str, &str, &[Probe])] = &[
+/// (system, test ROM, probes).
+pub(crate) const CASES: &[(&str, &str, &[Probe])] = &[
     (
         "nes",
         "nostyra-test.nes",
@@ -95,17 +97,25 @@ fn ra_memory_regions_reach_ready_on_every_core() {
     let provider = gl_test_gate().then(hw_render_gl::SdlGlProvider::new);
     for &(system_id, rom, probes) in CASES {
         let gl = provider.as_ref().map(|p| p as &dyn HwRenderProvider);
-        check_system(system_id, rom, probes, gl);
+        if let Err(reason) = check_system(system_id, None, rom, probes, gl) {
+            println!("{system_id}: SKIPPED ({reason})");
+        }
     }
 }
 
-fn check_system(system_id: &str, rom: &str, probes: &[Probe], gl: Option<&dyn HwRenderProvider>) {
+/// Runs 60 frames of `rom` on `core_id` (`None`: the default core), checks the probes and
+/// gives the whole RA address space as it is then (`None`: nothing there).
+pub(crate) fn check_system(
+    system_id: &str,
+    core_id: Option<&str>,
+    rom: &str,
+    probes: &[Probe],
+    gl: Option<&dyn HwRenderProvider>,
+) -> Result<Vec<Option<u8>>, String> {
     let spec = system_catalog::system(system_id).unwrap();
     let rom = repo(&format!("test-assets/roms/{rom}"));
-    let mut core = match load_ra_core(system_id, &rom, gl) {
-        Ok(core) => core,
-        Err(reason) => return println!("{system_id}: SKIPPED ({reason})"),
-    };
+    let mut core = load_ra_core(system_id, core_id, &rom, gl)?;
+    let name = format!("{} {system_id}", core.core.id);
     let session = &mut core.session;
     let console = u32::from(spec.ra_console_id.unwrap());
     let mut lazy = LazyMemoryRegions::new(console);
@@ -119,26 +129,28 @@ fn check_system(system_id: &str, rom: &str, probes: &[Probe], gl: Option<&dyn Hw
             snapshot = probes.iter().map(|p| byte_at(&lazy, address(*p))).collect();
         }
     }
-    let ready = first_ready.unwrap_or_else(|| panic!("{system_id}: regions never ready"));
+    let ready = first_ready.unwrap_or_else(|| panic!("{name}: regions never ready"));
     let regions = lazy.regions().unwrap();
     println!(
-        "{system_id}: ready at frame {ready}, map generation {:?}, {:#x} bytes",
+        "{name}: ready at frame {ready}, map generation {:?}, {:#x} bytes",
         regions.generation(),
         regions.total_size()
     );
     for (probe, before) in probes.iter().zip(snapshot) {
         match *probe {
-            Probe::Changes(at) => assert_ne!(byte_at(&lazy, at), before, "{system_id} ${at:X}"),
+            Probe::Changes(at) => assert_ne!(byte_at(&lazy, at), before, "{name} ${at:X}"),
             Probe::Byte(at, value) => {
-                assert_eq!(byte_at(&lazy, at), Some(value), "{system_id} ${at:X}")
+                assert_eq!(byte_at(&lazy, at), Some(value), "{name} ${at:X}")
             }
             Probe::Word(at, value) => {
                 let mut word = [0u8; 4];
-                assert_eq!(lazy.read(at, &mut word), 4, "{system_id} ${at:X}");
-                assert_eq!(u32::from_le_bytes(word), value, "{system_id} ${at:X}");
+                assert_eq!(lazy.read(at, &mut word), 4, "{name} ${at:X}");
+                assert_eq!(u32::from_le_bytes(word), value, "{name} ${at:X}");
             }
         }
     }
+    let end = regions.total_size() as u32;
+    Ok((0..end).map(|at| byte_at(&lazy, at)).collect())
 }
 
 fn address(probe: Probe) -> u32 {

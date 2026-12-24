@@ -6,6 +6,7 @@ import {
   detailFallbackText,
   fallbackNoticeText,
   otherCoreStatesText,
+  plainCoreName,
   selectedCoreId,
   unavailableCoreText,
 } from "./core-choice-text.ts";
@@ -67,6 +68,12 @@ test("Play notice", () => {
     fallbackNoticeText({ ...notice, reason: "not-for-system" }),
     "Nostyra SNES is not available on this device. Playing with Snes9x instead.",
   );
+});
+
+test("core name without the suffix", () => {
+  assert.equal(plainCoreName("PCSX ReARMed (libretro)"), "PCSX ReARMed");
+  assert.equal(plainCoreName("Nostyra SNES"), "Nostyra SNES");
+  assert.equal(plainCoreName(null), null);
 });
 
 test("Detail fallback line", () => {

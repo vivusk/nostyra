@@ -47,6 +47,7 @@ const MELONDS_DS_RUN_AHEAD: RunAheadExpectations = RunAheadExpectations {
     exact_audio: false,
     exact_round_trip: true,
     state_jitter_bytes: 0,
+    clock_at_end: 0,
     stale_first_frame: false,
 };
 

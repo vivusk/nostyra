@@ -4,7 +4,7 @@
 //! `NetplayInputSource`, RAM + SRAM checksum). One test per netplay core; `Yes`
 //! cores must show 0 mismatches over 3 000 frames, `Experimental` ones are reported.
 //! Gated by `NOSTYRA_NETPLAY_SYNCTEST=1` (cores from `cores/`, ROMs from
-//! `test-assets/roms/`).
+//! `test-assets/roms/`). Our own cores: `own_cores_netplay_synctest_tests`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)] // test code: panics are the failure signal
 
@@ -14,7 +14,7 @@ use ggrs::{GgrsError, GgrsRequest, SessionBuilder, SyncTestSession};
 use input_mapping::NetplayInputSource;
 use libretro_host::{AvEnable, NullVideoSink};
 use netplay_session::netplay_input::{NetplayInput, NETPLAY_PORTS};
-use system_catalog::{NetplaySupport, SystemSpec};
+use system_catalog::{CoreSpec, NetplaySupport, SystemSpec};
 
 use crate::netplay_runtime::netplay_core::{run_warmup, NetplayCore};
 use crate::netplay_runtime::session_core::{SessionCore, SilentHooks};
@@ -44,11 +44,11 @@ fn scripted(frame: i32, player: usize) -> NetplayInput {
     }
 }
 
-/// Mismatch events over `FRAMES` frames (`Err` = a core call failed).
-fn run(core: &mut dyn NetplayCore) -> Result<u32, String> {
+/// Mismatch events over `FRAMES` frames with `players` pads (`Err` = a core call failed).
+fn run(core: &mut dyn NetplayCore, players: usize) -> Result<u32, String> {
     let build = || {
         SessionBuilder::<SyncConfig>::new()
-            .with_num_players(2)
+            .with_num_players(players)
             .unwrap()
             .with_check_distance(2)
             .start_synctest_session()
@@ -58,7 +58,7 @@ fn run(core: &mut dyn NetplayCore) -> Result<u32, String> {
     let (mut mismatches, mut offset) = (0, 0);
     for _ in 0..FRAMES {
         let frame = sync.current_frame();
-        for player in 0..2 {
+        for player in 0..players {
             sync.add_local_input(player, scripted(offset + frame, player))
                 .unwrap();
         }
@@ -96,31 +96,35 @@ fn run(core: &mut dyn NetplayCore) -> Result<u32, String> {
     Ok(mismatches)
 }
 
-fn synctest(core_id: &str, system: &SystemSpec, rom: &str, overrides: &[(&str, &str)]) {
-    if std::env::var("NOSTYRA_NETPLAY_SYNCTEST").as_deref() != Ok("1") {
+/// Synctests run only when asked for (`NOSTYRA_NETPLAY_SYNCTEST=1`).
+pub(crate) fn synctest_wanted() -> bool {
+    let wanted = std::env::var("NOSTYRA_NETPLAY_SYNCTEST").as_deref() == Ok("1");
+    if !wanted {
         eprintln!("skipped: set NOSTYRA_NETPLAY_SYNCTEST=1");
-        return;
     }
-    if !core_path(core_id).exists() {
-        eprintln!("SYNCTEST core={core_id} UNTESTED (core missing)");
-        return;
-    }
+    wanted
+}
+
+/// A room to test: who plays, with what in the controller ports and which core options.
+pub(crate) struct SynctestRoom<'a> {
+    pub players: u8,
+    pub devices: &'a [u32],
+    pub options: &'a [(String, String)],
+}
+
+pub(crate) struct SynctestResult {
+    pub warmup: u32,
+    pub mismatches: u32,
+}
+
+/// Loads `rom` on `spec` as `room` would and rolls it back all the time.
+pub(crate) fn run_synctest(spec: &CoreSpec, rom: &str, room: &SynctestRoom) -> SynctestResult {
     let _lock = CORE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-    let overrides: Vec<(String, String)> = overrides
-        .iter()
-        .map(|&(k, v)| (k.to_owned(), v.to_owned()))
-        .collect();
-    let spec = system_catalog::core(core_id).expect("registry core");
-    let options = runner_core_options::resolve_for_players(spec, system, 2, &overrides);
     let (sys_dir, saves) = (scratch("np-sync-sys"), scratch("np-sync-saves"));
     let rom = repo(&format!("test-assets/roms/{rom}"));
-    let mut session = load_session_in(
-        core_id,
-        &rom,
-        (sys_dir.path(), saves.path()),
-        &options,
-        None,
-    );
+    let dirs = (sys_dir.path(), saves.path());
+    let mut session = load_session_in(spec.id, &rom, dirs, room.options, None);
+    session.set_controller_port_devices(room.devices);
     let (mut video, mut hooks) = (NullVideoSink::default(), SilentHooks::default());
     let mut input = NetplayInputSource::default();
     let mut core = SessionCore {
@@ -131,7 +135,29 @@ fn synctest(core_id: &str, system: &SystemSpec, rom: &str, overrides: &[(&str, &
         hooks: &mut hooks,
     };
     let warmup = run_warmup(&mut core).expect("core never serialized");
-    let mismatches = run(&mut core).expect("synctest run");
+    let mismatches = run(&mut core, room.players.into()).expect("synctest run");
+    SynctestResult { warmup, mismatches }
+}
+
+fn synctest(core_id: &str, system: &SystemSpec, rom: &str, overrides: &[(&str, &str)]) {
+    if !synctest_wanted() {
+        return;
+    }
+    if !core_path(core_id).exists() {
+        eprintln!("SYNCTEST core={core_id} UNTESTED (core missing)");
+        return;
+    }
+    let overrides: Vec<(String, String)> = overrides
+        .iter()
+        .map(|&(k, v)| (k.to_owned(), v.to_owned()))
+        .collect();
+    let spec = system_catalog::core(core_id).expect("registry core");
+    let room = SynctestRoom {
+        players: 2,
+        devices: spec.port_devices,
+        options: &runner_core_options::resolve_for_players(spec, system, 2, &overrides),
+    };
+    let SynctestResult { warmup, mismatches } = run_synctest(spec, rom, &room);
     let support = spec.netplay;
     eprintln!(
         "SYNCTEST core={core_id} system={} W={warmup} mismatches={mismatches} support={support:?}",

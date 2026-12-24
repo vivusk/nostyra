@@ -11,12 +11,14 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)] // test code: panics are the failure signal
 
+use std::ops::RangeInclusive;
 use std::path::Path;
 use std::sync::PoisonError;
 
 use achievements::PendingJournal;
 use ipc_protocol::RunnerEvent;
 use libretro_host::HwRenderProvider;
+use system_catalog::GENESIS_PLUS_GX;
 
 use crate::achievements_fake_set_session::RaCase;
 use crate::achievements_real_core_checks::{run_mode, ModeRun};
@@ -40,11 +42,11 @@ const UNLOCK_FRAMES: &[(&str, Option<u32>, Option<u32>)] = &[
     ("gb", Some(21), Some(21)),
     ("gbc", Some(21), Some(21)),
     ("gba", Some(21), Some(21)),
-    ("genesis", Some(21), Some(21)),
-    // Genesis Plus GX 51348f6 reaches counter 20 on frame 21 even after reset.
-    ("sms", Some(21), Some(21)),
-    ("gg", Some(21), Some(21)),
-    ("sg1000", Some(21), Some(21)),
+    // Hardcore: `RANDOM_RESET_FRAMES`.
+    ("genesis", Some(21), None),
+    ("sms", Some(21), None),
+    ("gg", Some(21), None),
+    ("sg1000", Some(21), None),
     ("psx", None, None),
     ("n64", None, None),
     ("dreamcast", None, None),
@@ -57,13 +59,36 @@ const UNLOCK_FRAMES: &[(&str, Option<u32>, Option<u32>)] = &[
     ("ps2", None, None),
 ];
 
+/// Hardcore unlock frames of Genesis Plus GX. Its soft reset starts the CPU at a random point
+/// of the video frame (`gen_reset`: `rand()`, which nobody seeds), so the frame depends on
+/// how many resets the test process has done: on macOS the first one starts at the top of
+/// the frame, the later ones do not. Measured over the whole frame with 51348f6: the 8-bit
+/// systems take 20 in its first 0.1 to 0.5 %, else 21; Mega Drive 22 at its very end, else 21.
+const RANDOM_RESET_FRAMES: &[(&str, RangeInclusive<u32>)] = &[
+    ("genesis", 21..=22),
+    ("sms", 20..=21),
+    ("gg", 20..=21),
+    ("sg1000", 20..=21),
+];
+
 fn run_case(system: &str) {
+    let &(_, soft, hard) = UNLOCK_FRAMES.iter().find(|(id, ..)| *id == system).unwrap();
+    run_case_on(None, system, (soft, hard));
+}
+
+/// The fake set of `system` on `core_id` (`None`: the default core): softcore from boot,
+/// then hardcore after a reset, unlocking on the pinned `(softcore, hardcore)` frames.
+pub(crate) fn run_case_on(
+    core_id: Option<&str>,
+    system: &str,
+    (soft_frame, hard_frame): (Option<u32>, Option<u32>),
+) {
     let _lock = CORE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     let case = RaCase::load(system);
     let wants_gl = matches!(system, "n64" | "dreamcast");
     let provider = (wants_gl && gl_test_gate()).then(hw_render_gl::SdlGlProvider::new);
     let gl = provider.as_ref().map(|p| p as &dyn HwRenderProvider);
-    let mut core = match load_ra_core(system, &case.rom(), gl) {
+    let mut core = match load_ra_core(system, core_id, &case.rom(), gl) {
         Ok(core) => core,
         Err(reason) => return eprintln!("{system}: skipped ({reason})"),
     };
@@ -75,10 +100,15 @@ fn run_case(system: &str) {
     check_mode(&case, &hard, true, data.path());
     let frames = (soft.unlocked_at.unwrap(), hard.unlocked_at.unwrap());
     println!(
-        "{system}: loaded at frame {:?}, unlocked at {} (softcore) / {} (hardcore)",
-        soft.loaded_at, frames.0, frames.1
+        "{} {system}: loaded at frame {:?}, unlocked at {} (softcore) / {} (hardcore)",
+        core.core.id, soft.loaded_at, frames.0, frames.1
     );
-    let &(_, soft_frame, hard_frame) = UNLOCK_FRAMES.iter().find(|(id, ..)| *id == system).unwrap();
+    let random_reset = RANDOM_RESET_FRAMES
+        .iter()
+        .find(|(id, _)| core.core.id == GENESIS_PLUS_GX.id && *id == system);
+    if let Some((_, expected)) = random_reset {
+        assert!(expected.contains(&frames.1), "{system}: {frames:?}");
+    }
     if let Some(expected) = hard_frame {
         assert_eq!(frames.1, expected, "{system}: hardcore unlock frame moved");
     }

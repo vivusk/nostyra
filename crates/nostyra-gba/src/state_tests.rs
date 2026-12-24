@@ -55,6 +55,39 @@ fn a_loaded_state_goes_on_as_the_console_did() {
     }
 }
 
+/// Loading brings the start time of a timer forward if it is more than 2^26 clocks (240
+/// frames) back, so states of a console that was reloaded can differ there. Online play
+/// reloads at any time and compares memory with the other player's: nothing else may differ,
+/// neither at once nor later, when the timers are switched on again.
+#[test]
+fn a_reload_long_after_the_start_only_moves_times_of_timers_that_are_off() {
+    let mut moved = 0;
+    for (seed, memory) in seeds().zip(MEMORIES.iter().cycle()) {
+        let mut console = noisy_console(memory, seed);
+        for frame in 0..250 {
+            console.run_frame(frame & 0x3FF, false);
+        }
+        let mut reloaded = noisy_console(memory, seed);
+        assert!(reloaded.load_state(&state(&mut console)), "seed {seed}");
+        for frame in 250..300 {
+            // As after a wrong guess: a frame with other keys, then back.
+            let before = state(&mut reloaded);
+            reloaded.run_frame(!frame & 0x3FF, false);
+            assert!(reloaded.load_state(&before), "seed {seed}");
+            console.run_frame(frame & 0x3FF, false);
+            reloaded.run_frame(frame & 0x3FF, false);
+            let name = format!("seed {seed}, frame {frame}");
+            assert!(console.work_ram() == reloaded.work_ram(), "{name}");
+            assert!(console.battery_ram() == reloaded.battery_ram(), "{name}");
+            let (a, b) = (state(&mut console), state(&mut reloaded));
+            let differ = a.iter().zip(&b).filter(|(a, b)| a != b).count();
+            assert!(differ <= 16, "{name}: {differ} bytes of the states");
+            moved = moved.max(differ);
+        }
+    }
+    println!("at most {moved} bytes of a state differ");
+}
+
 #[test]
 fn damaged_states_do_no_harm() {
     for (seed, memory) in seeds().zip(MEMORIES.iter().cycle()) {

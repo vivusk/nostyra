@@ -14,10 +14,9 @@ use tauri::{AppHandle, Manager};
 use crate::app_state::{lock, AppState};
 use crate::command_error::{CommandError, CommandResult};
 use crate::commands::blocking::run_blocking;
-use crate::commands::core_resolution::{
-    chosen_core_for_platform, core_version, installed_core_for_platform,
-};
+use crate::commands::core_resolution::{core_version, installed_core_for_platform};
 use crate::commands::netplay_eligibility_view::{registry_precheck, room_player_cap};
+use crate::commands::netplay_guest_core::host_core;
 use crate::commands::netplay_room_api::netplay_error;
 use crate::commands::netplay_room_flow::{open_host_room, open_join_seat, HostRoom};
 use crate::commands::netplay_settings::NetplaySettings;
@@ -97,8 +96,8 @@ pub async fn netplay_host(
 }
 
 /// Joins room `code`: finds the host's game in the library by content sha1 and
-/// starts the runner as a player / spectator (no cloud pull, no resume: guests
-/// write nothing). Returns the local game id.
+/// starts the runner as a player / spectator on the host's core (no cloud pull, no
+/// resume: guests write nothing). Returns the local game id.
 #[tauri::command]
 pub async fn netplay_join(app: AppHandle, code: String, role: JoinRole) -> CommandResult<i64> {
     run_blocking(move || {
@@ -110,15 +109,20 @@ pub async fn netplay_join(app: AppHandle, code: String, role: JoinRole) -> Comma
             JoinRole::Player => SeatRole::Player,
             JoinRole::Spectator => SeatRole::Spectator,
         };
-        let find = |sha1: &str| Ok(storage_db::find_game_id_by_sha1(&state.db(), sha1)?);
-        let (game_id, play) =
-            open_join_seat(&api, offline_from_env(), &settings, &code, seat, find)?;
-        let platform = storage_db::get_game(&state.db(), game_id)?
-            .map(|game| game.platform_id)
-            .ok_or_else(|| CommandError::invalid("This game is no longer in the library."))?;
-        // The core `start_game` will run.
-        let core = chosen_core_for_platform(&state.paths.data_root, &platform)?.core;
-        registry_precheck(core, &platform)?;
+        let find = |sha1: &str| {
+            let conn = state.db();
+            let Some(id) = storage_db::find_game_id_by_sha1(&conn, sha1)? else {
+                return Ok(None);
+            };
+            Ok(storage_db::get_game(&conn, id)?.map(|game| (id, game.platform_id)))
+        };
+        let core = |hint: &GameHint, platform: &str| {
+            host_core(hint, platform, &state.paths.cores_dir, |spec| {
+                core_version(&state.db(), spec)
+            })
+        };
+        let offline = offline_from_env();
+        let (game_id, play) = open_join_seat(&api, offline, &settings, &code, seat, find, core)?;
         start_game(&app, game_id, None, Some(play))?;
         Ok(game_id)
     })

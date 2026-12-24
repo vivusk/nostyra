@@ -98,6 +98,7 @@ fn runner_real_core_suite_mesen() {
         exact_audio: false,
         exact_round_trip: true,
         state_jitter_bytes: 0,
+        clock_at_end: 0,
         stale_first_frame: false,
     };
     run_core_checks(&mut session, temp.path(), mesen_quirks);

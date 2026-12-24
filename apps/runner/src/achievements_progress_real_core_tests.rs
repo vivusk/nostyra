@@ -26,6 +26,7 @@ const SLOT: StateSlotId = StateSlotId::Numbered(0);
 fn hit_session(case: &RaCase, core: &mut RaCoreSession, data: &std::path::Path) -> FakeSetSession {
     let info = core.session.core_info().clone();
     let facts = CoreFacts {
+        spec: core.core,
         library_name: &info.name,
         version: &info.version,
         options: &core.options,
@@ -61,7 +62,7 @@ fn frames(core: &mut RaCoreSession, started: &mut FakeSetSession, n: u32) -> Opt
 fn slot_state_progress_round_trips_and_a_state_without_it_resets() {
     let _lock = CORE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     let case = RaCase::load("snes");
-    let mut core = match load_ra_core("snes", &case.rom(), None) {
+    let mut core = match load_ra_core("snes", None, &case.rom(), None) {
         Ok(core) => core,
         Err(reason) => return eprintln!("skipped ({reason})"),
     };

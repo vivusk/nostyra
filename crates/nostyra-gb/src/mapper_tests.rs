@@ -1,7 +1,9 @@
 //! Banks as the processor finds them after writes to each kind of chip.
 
+use nostyra_core_kit::SavedState;
+
 use crate::console::Console;
-use crate::test_programs::console;
+use crate::test_programs::{console, state};
 
 const KB: usize = 1024;
 
@@ -157,4 +159,73 @@ fn reset_restores_the_banks_and_keeps_battery_ram() {
     assert_eq!(c.banks(), (0, 1));
     assert_eq!(c.peek(0xA000), 0xFF);
     assert_eq!(c.battery_ram()[0], 0x42);
+}
+
+type Block = (u32, usize, *const u8);
+
+fn memory_map(c: &mut Console) -> Vec<Block> {
+    let mut blocks = Vec::new();
+    c.memory_map(&mut |start, ram| blocks.push((start, ram.len(), ram.as_ptr())));
+    blocks
+}
+
+/// What the memory map has at an address.
+fn mapped(c: &mut Console, address: u32) -> Option<u8> {
+    let mut found = None;
+    c.memory_map(&mut |start, ram| {
+        let at = address.checked_sub(start).map(|at| at as usize);
+        found = found.or(at.and_then(|at| ram.get(at).copied()));
+    });
+    found
+}
+
+/// The addresses of rcheevos (`consoleinfo.c`): a bank has the same one whichever bank the
+/// program sees.
+#[test]
+fn the_memory_map_gives_every_bank_its_own_address() {
+    // MBC5 with 32 KiB of RAM.
+    let mut c = console(0x1B, 3, true, 128 * KB, &[]);
+    c.poke(0x0000, 0x0A);
+    for bank in 0..4 {
+        c.poke(0x4000, bank);
+        c.poke(0xA123, 0x40 | bank);
+    }
+    c.poke(0xC123, 0x50);
+    for bank in 1..8 {
+        c.poke(0xFF70, bank);
+        c.poke(0xD123, 0x50 | bank);
+    }
+    c.poke(0xFF80, 0x60);
+    c.poke(0xFFFE, 0x61);
+    c.poke(0xFFFF, 0x62);
+    let ram = [0xA123, 0x1_6123, 0x1_8123, 0x1_A123, 0x1_C123];
+    let found = ram.map(|address| mapped(&mut c, address));
+    assert_eq!(
+        found,
+        [Some(0x40), Some(0x41), Some(0x42), Some(0x43), None]
+    );
+    let work = [0xC123, 0xD123, 0x1_0123, 0x1_1123, 0x1_5123];
+    let found = work.map(|address| mapped(&mut c, address));
+    assert_eq!(found, [0x50, 0x51, 0x52, 0x53, 0x57].map(Some));
+    let high = [0xFF80, 0xFFFE, 0xFFFF].map(|address| mapped(&mut c, address));
+    assert_eq!(high, [Some(0x60), Some(0x61), None]);
+
+    // A Game Boy without cartridge RAM.
+    let mut c = console(0, 0, false, 32 * KB, &[]);
+    let blocks = memory_map(&mut c).into_iter();
+    let places: Vec<_> = blocks.map(|(start, size, _)| (start, size)).collect();
+    assert_eq!(places, [(0xC000, 0x1000), (0xD000, 0x1000), (0xFF80, 127)]);
+}
+
+#[test]
+fn mapped_memory_does_not_move() {
+    let mut c = console(0x1B, 3, true, 128 * KB, &[]);
+    let blocks = memory_map(&mut c);
+    c.run_frame(0, true);
+    let saved = state(&mut c);
+    c.reset();
+    assert!(memory_map(&mut c) == blocks, "after a reset");
+    c.run_frame(0, true);
+    assert!(c.load_state(&saved));
+    assert!(memory_map(&mut c) == blocks, "after loading a state");
 }

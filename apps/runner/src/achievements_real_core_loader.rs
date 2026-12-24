@@ -10,9 +10,10 @@
 use std::path::Path;
 
 use libretro_host::{CoreSession, HwRenderProvider, NullAudioSink, NullVideoSink};
+use system_catalog::CoreSpec;
 
 use crate::core_system_assets::{cores_dir_of, ensure_core_assets};
-use crate::real_core_session_loader::{core_path, load_session_in};
+use crate::real_core_session_loader::{core_built, core_path, how_to_get, load_session_in};
 use crate::runner_core_options;
 use crate::runner_held_input::HeldInput;
 use crate::runner_real_core_suite::scratch;
@@ -25,21 +26,25 @@ pub(crate) mod ps2_bios_gate;
 /// A loaded core session with its folders (dropped after the session: the core keeps
 /// files in them open on Windows) and the options the host answers.
 pub(crate) struct RaCoreSession {
+    pub(crate) core: &'static CoreSpec,
     pub(crate) session: CoreSession,
     pub(crate) options: Vec<(String, String)>,
     _saves: tempfile::TempDir,
     _system: tempfile::TempDir,
 }
 
-/// Loads `rom` for `system_id`; `Err(reason)` when the case must be skipped here.
+/// Loads `rom` for `system_id` on `core_id` (`None`: the system's default core);
+/// `Err(reason)` when the case must be skipped here.
 pub(crate) fn load_ra_core(
     system_id: &str,
+    core_id: Option<&str>,
     rom: &Path,
     gl: Option<&dyn HwRenderProvider>,
-) -> Result<RaCoreSession, &'static str> {
-    let core = system_catalog::core_for_system(system_id).unwrap();
-    if !core_path(core.id).exists() {
-        return Err("core missing (run its scripts/fetch-*-core script)");
+) -> Result<RaCoreSession, String> {
+    let core = system_catalog::resolve_core(system_id, core_id).unwrap();
+    assert!(core_id.is_none_or(|id| id == core.id), "{core_id:?}");
+    if !core_built(core.id) {
+        return Err(how_to_get(core.id));
     }
     let (system_dir, saves) = (scratch("ra-core-system"), scratch("ra-core-saves"));
     let mut overrides: Vec<(String, String)> = Vec::new();
@@ -56,7 +61,7 @@ pub(crate) fn load_ra_core(
         "n64" if gl.is_none() => {
             overrides.push(("mupen64plus-rdp-plugin".into(), "angrylion".into()))
         }
-        "dreamcast" if gl.is_none() => return Err("no OpenGL 3.3 (Flycast needs it)"),
+        "dreamcast" if gl.is_none() => return Err("no OpenGL 3.3 (Flycast needs it)".into()),
         _ => {}
     }
     let gl = matches!(system_id, "n64" | "dreamcast")
@@ -71,6 +76,7 @@ pub(crate) fn load_ra_core(
         gl,
     );
     Ok(RaCoreSession {
+        core,
         session,
         options,
         _saves: saves,
