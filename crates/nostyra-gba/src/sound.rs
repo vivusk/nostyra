@@ -213,6 +213,10 @@ impl Sound {
                     self.chip.set_direct(index, sample, clock);
                 }
             }
+            if self.muted {
+                // Only the last one matters: it is there when the sound comes back.
+                self.chip.set_direct(index, buffer.sample, first >> SLOWER);
+            }
         }
     }
 

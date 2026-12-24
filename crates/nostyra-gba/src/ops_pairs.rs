@@ -21,6 +21,10 @@ const TEST_REGISTERS: u8 = 4;
 /// The opcode at `address`, and the pair it makes with the one that follows, if any.
 /// The second instruction gets its own place, too.
 pub fn pair(m: &mut Console, address: u32) -> Option<Op> {
+    #[cfg(test)]
+    if m.waiting.no_shortcuts {
+        return None;
+    }
     // Both have to be in the same page.
     if m.cpu.thumb {
         (address & 0x3FF < 0x3FE).then(|| thumb_pair(m, address))?

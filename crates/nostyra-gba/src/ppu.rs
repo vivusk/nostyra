@@ -149,6 +149,13 @@ impl Ppu {
         self.drawing = drawing;
     }
 
+    /// The next frame draws every line from the beginning.
+    #[cfg(test)]
+    pub fn forget_lines(&mut self) {
+        self.lines.fill(Drawn::new());
+        self.rows.fill([KeptRow::EMPTY; 4]);
+    }
+
     pub fn picture(&self) -> &[u32] {
         &self.pixels
     }

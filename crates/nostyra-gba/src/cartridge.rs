@@ -47,7 +47,9 @@ impl Cartridge {
         let has = |name: &[u8]| {
             words().any(|(at, word)| *word == name[..4] && rom[4 * at..].starts_with(name))
         };
-        let mut backup = Kind::None;
+        // Homebrew may have SRAM without saying so. Where there is nothing, nothing is ever
+        // written, and no file comes from it.
+        let mut backup = Kind::Sram;
         for (at, word) in words() {
             if !matches!(word, b"EEPR" | b"SRAM" | b"FLAS") {
                 continue;
@@ -88,7 +90,7 @@ mod tests {
             (b"FLASH_V126", Kind::Flash64),
             (b"FLASH512_V131", Kind::Flash64),
             (b"FLASH1M_V102", Kind::Flash128),
-            (b"nothing", Kind::None),
+            (b"nothing", Kind::Sram),
         ] {
             assert_eq!(Cartridge::parse(&with(name))?.backup, kind);
         }

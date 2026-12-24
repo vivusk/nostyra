@@ -5,6 +5,8 @@
 #![deny(unsafe_code)]
 
 mod backup;
+#[cfg(test)]
+mod backup_tests;
 mod bios;
 mod bios_functions;
 mod bios_math;
@@ -34,5 +36,11 @@ mod ppu_sprites;
 mod rtc;
 mod save_state;
 mod serial;
+#[cfg(test)]
+mod shortcut_tests;
 mod sound;
+#[cfg(test)]
+mod state_tests;
+#[cfg(test)]
+mod test_programs;
 mod timer;

@@ -6,7 +6,6 @@ use crate::cartridge::MAX_BACKUP;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    None,
     Sram,
     Flash64,
     Flash128,
@@ -91,7 +90,6 @@ impl Backup {
 
     pub fn size(&self) -> usize {
         match self.kind {
-            Kind::None => 0,
             Kind::Sram => 0x8000,
             Kind::Flash64 => BANK,
             Kind::Flash128 => 2 * BANK,
@@ -123,7 +121,7 @@ impl Backup {
                     self.data[self.bank() + offset]
                 }
             }
-            _ => 0xFF,
+            Kind::Eeprom => 0xFF,
         }
     }
 

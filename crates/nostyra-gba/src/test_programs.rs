@@ -1,0 +1,323 @@
+//! Small programs for tests.
+#![allow(clippy::unwrap_used)] // helpers outside #[test] functions
+
+use nostyra_core_kit::SavedState;
+
+use crate::cartridge::Cartridge;
+use crate::console::Console;
+use crate::memory::{ROM, VRAM};
+
+const CODE: usize = 0xC0;
+
+/// A cartridge with this ARM code; `mark` names its backup memory.
+pub fn cartridge(mark: &[u8], code: &[u32]) -> Vec<u8> {
+    let mut rom = vec![0; CODE];
+    // B 0x80000C0.
+    rom[..4].copy_from_slice(&0xEA00_002E_u32.to_le_bytes());
+    rom.extend(code.iter().flat_map(|word| word.to_le_bytes()));
+    rom.extend(mark);
+    rom.resize(rom.len().next_multiple_of(0x1000), 0);
+    rom
+}
+
+pub fn console(mark: &[u8], code: &[u32]) -> Console {
+    Console::new(&Cartridge::parse(&cartridge(mark, code)).unwrap())
+}
+
+pub fn state(console: &mut Console) -> Vec<u8> {
+    let mut state = vec![0; console.state_size()];
+    assert!(console.save_state(&mut state));
+    state
+}
+
+pub struct Random(pub u32);
+
+impl Random {
+    pub fn next(&mut self) -> u32 {
+        self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        self.0.rotate_right(13) ^ self.0
+    }
+
+    pub fn below(&mut self, limit: u32) -> u32 {
+        (self.next() >> 4) % limit
+    }
+}
+
+/// Where programs lie in memory.
+const ORIGIN: u32 = 0x0800_00C0;
+/// A Thumb routine in RAM that the program changes while it runs.
+const ROUTINE: u32 = 0x0300_0800;
+const ROUTINE_LENGTH: u32 = 16;
+
+const ALWAYS: u32 = 14 << 28;
+
+/// Builds random programs that never leave the ground they know. R0 to R7 hold anything,
+/// R8 to R12 the addresses of memories, R13 a stack in RAM.
+struct Writer<'a> {
+    random: &'a mut Random,
+    code: Vec<u32>,
+}
+
+impl Writer<'_> {
+    fn address(&self) -> u32 {
+        ORIGIN + 4 * self.code.len() as u32
+    }
+
+    /// `register = value`, from a word that is jumped over.
+    fn set(&mut self, register: u32, value: u32) {
+        self.code.extend([
+            // LDR register,[PC]; B over the word.
+            ALWAYS | 0x059F_0000 | register << 12,
+            ALWAYS | 0x0A00_0000,
+            value,
+        ]);
+    }
+
+    /// For DISPCNT: most layers on, seldom windows, and no blank picture.
+    fn control(&mut self) -> u32 {
+        let windows = if self.random.below(4) == 0 { 0xE000 } else { 0 };
+        self.random.below(6) | self.random.next() & (0x1F78 | windows) | 0x1300
+    }
+
+    fn low(&mut self) -> u32 {
+        self.random.below(8)
+    }
+
+    /// Everything below 0x4400 calculates with R0 to R7; the rest is loads and stores on
+    /// the stack, and short branches forward.
+    fn thumb_opcode(&mut self) -> u32 {
+        match self.random.below(8) {
+            0..=4 => self.random.below(0x4400),
+            5 => 0x9000 | self.random.below(0x1000),
+            // CMP #n, often with a branch behind it.
+            6 => 0x2800 | self.random.below(0x800),
+            _ => 0xD000 | self.random.below(14) << 8 | self.random.below(3),
+        }
+    }
+
+    fn thumb(&mut self) {
+        // ADD R0,PC,#1; BX R0.
+        self.code
+            .extend([ALWAYS | 0x028F_0001, ALWAYS | 0x012F_FF10]);
+        for _ in 0..4 + self.random.below(12) {
+            let pair = self.thumb_opcode() | self.thumb_opcode() << 16;
+            self.code.push(pair);
+        }
+        // Room for branches to land in, then BX PC; NOP.
+        self.code.extend([0x46C0_46C0, 0x46C0_46C0, 0x46C0_4778]);
+    }
+
+    fn calculation(&mut self) {
+        let condition = if self.random.below(3) == 0 {
+            self.random.below(14)
+        } else {
+            14
+        };
+        let (rd, rn, rm) = (self.low(), self.low(), self.low());
+        let kind = self.random.below(16);
+        let flags = u32::from(self.random.below(2) != 0 || (8..12).contains(&kind));
+        let operand = match self.random.below(4) {
+            0 | 1 => 1 << 25 | self.random.below(0x1000),
+            2 => self.random.below(0x100) << 4 & 0xFE0 | rm,
+            _ => self.low() << 8 | self.random.below(4) << 5 | 0x10 | rm,
+        };
+        self.code
+            .push(condition << 28 | kind << 21 | flags << 20 | rn << 16 | rd << 12 | operand);
+        if self.random.below(3) == 0 {
+            // A branch over the next one or two.
+            let over = self.random.below(2);
+            self.code
+                .push(self.random.below(14) << 28 | 0x0A00_0000 | over);
+            self.code.extend([0xE1A0_0000; 2]);
+        }
+    }
+
+    fn step(&mut self) {
+        match self.random.below(13) {
+            0..=2 => self.calculation(),
+            3 => self.thumb(),
+            // LDR, STR, LDRB, STRB with [R8,#n].
+            4 | 5 => {
+                let kind = self.random.below(4) << 20 & 0x10_0000 | self.random.below(2) << 22;
+                let place = self.random.below(0x400);
+                let rd = self.low();
+                self.code
+                    .push(ALWAYS | 0x0588_0000 | kind | rd << 12 | place);
+            }
+            // STRH to video memory: [R9 to R11,#n].
+            6 | 7 => {
+                let base = 9 + self.random.below(3);
+                let (rd, place) = (self.low(), self.random.below(0x80) * 2);
+                let split = (place & 0xF0) << 4 | place & 15;
+                self.code
+                    .push(ALWAYS | 0x01C0_00B0 | base << 16 | rd << 12 | split);
+            }
+            // Video registers: anything but the interrupts of DISPSTAT.
+            8 => {
+                let places = [
+                    0, 8, 10, 12, 14, 16, 18, 20, 22, 32, 34, 40, 44, 64, 68, 72, 74,
+                ];
+                let more = [76, 80, 82, 84];
+                let which = self.random.below(21) as usize;
+                let place = places.iter().chain(&more).nth(which).copied().unwrap_or(0);
+                let rd = self.low();
+                if place == 0 {
+                    let control = self.control();
+                    self.set(rd, control);
+                }
+                let split = (place & 0xF0) << 4 | place & 15;
+                self.code.push(ALWAYS | 0x01CC_00B0 | rd << 12 | split);
+            }
+            // Wait for a line: LDRH R0,[R12,#6]; TST R0,#n; BNE.
+            9 => {
+                let lines = 1 << self.random.below(6);
+                self.code.extend([
+                    ALWAYS | 0x01DC_00B6,
+                    ALWAYS | 0x0310_0000 | lines,
+                    0x1AFF_FFFC,
+                ]);
+            }
+            // A delay: MOV R1,#n; SUBS R1,#1; BNE.
+            10 => {
+                let rounds = 1 + self.random.below(255);
+                self.code.extend([
+                    ALWAYS | 0x03A0_1000 | rounds,
+                    ALWAYS | 0x0251_1001,
+                    0x1AFF_FFFD,
+                ]);
+            }
+            11 => self.changed_routine(),
+            // A sound register, or four samples: STRH or STR with an address of its own.
+            _ => {
+                let place = 0x60 + 2 * self.random.below(0x24);
+                let (rd, samples) = (self.low() | 1, self.random.below(2) * 4);
+                let is_register = self.random.below(2) == 0 && !(0x80..0x90).contains(&place);
+                self.set(
+                    6,
+                    0x0400_0000 + if is_register { place } else { 0xA0 + samples },
+                );
+                self.code.push(if is_register {
+                    ALWAYS | 0x01C6_00B0 | rd << 12
+                } else {
+                    ALWAYS | 0x0586_0000 | rd << 12
+                });
+            }
+        }
+    }
+
+    /// Writes one or two opcodes of the routine in RAM, then calls it.
+    fn changed_routine(&mut self) {
+        let place = ROUTINE + 2 * self.random.below(ROUTINE_LENGTH - 1);
+        let opcodes = self.random.below(0x4400) | self.random.below(0x4400) << 16;
+        self.set(6, place);
+        self.set(7, opcodes);
+        if place & 2 == 0 && self.random.below(2) == 0 {
+            self.code.push(ALWAYS | 0x0586_7000); // STR R7,[R6]
+        } else {
+            self.code.push(ALWAYS | 0x01C6_70B0); // STRH R7,[R6]
+        }
+        self.set(6, ROUTINE | 1);
+        // MOV LR,PC; BX R6.
+        self.code
+            .extend([ALWAYS | 0x01A0_E00F, ALWAYS | 0x012F_FF16]);
+    }
+}
+
+/// Runs such a program with something to see in video memory.
+pub fn noisy_console(mark: &[u8], seed: u32) -> Console {
+    let mut random = Random(seed * 77 + 5);
+    let mut console = console(mark, &random_program(&mut random));
+    for byte in &mut console.memory[VRAM..ROM] {
+        // Half of it empty, so that something shows behind the front.
+        *byte = random.next() as u8 * random.below(2) as u8;
+    }
+    console.refresh_video();
+    console
+}
+
+/// A program that does random things for ever, with interrupts at every HBlank and VBlank.
+fn random_program(random: &mut Random) -> Vec<u32> {
+    // At the front: the interrupt handler. LDRH R1,[R0,#0x202] by way of R0 = 0x4000200;
+    // acknowledge; count in RAM; the count becomes a scroll offset; BX LR.
+    let handler = [
+        ALWAYS | 0x03A0_0301, // MOV R0,#0x4000000
+        ALWAYS | 0x0280_3C02, // ADD R3,R0,#0x200
+        ALWAYS | 0x01D3_10B2, // LDRH R1,[R3,#2]
+        ALWAYS | 0x01C3_10B2, // STRH R1,[R3,#2]
+        ALWAYS | 0x03A0_2403, // MOV R2,#0x3000000
+        ALWAYS | 0x0592_1000, // LDR R1,[R2]
+        ALWAYS | 0x0281_1001, // ADD R1,R1,#1
+        ALWAYS | 0x0582_1000, // STR R1,[R2]
+        ALWAYS | 0x01C0_11B0, // STRH R1,[R0,#0x10]
+        ALWAYS | 0x012F_FF1E, // BX LR
+    ];
+    let mut writer = Writer {
+        random,
+        code: vec![ALWAYS | 0x0A00_0000 | (handler.len() as u32 - 1)],
+    };
+    writer.code.extend(handler);
+    writer.set(13, 0x0300_0400);
+    writer.set(0, 0x0300_7FFC);
+    writer.set(1, ORIGIN + 4);
+    writer.code.push(ALWAYS | 0x0580_1000);
+    for place in 0..ROUTINE_LENGTH / 2 {
+        writer.set(0, ROUTINE + 4 * place);
+        let opcodes = writer.random.below(0x4400) | writer.random.below(0x4400) << 16;
+        writer.set(1, opcodes);
+        writer.code.push(ALWAYS | 0x0580_1000);
+    }
+    writer.set(0, ROUTINE + 2 * ROUTINE_LENGTH);
+    writer.set(1, 0x4770_4770); // BX LR
+    writer.code.push(ALWAYS | 0x0580_1000);
+    // DISPSTAT, IE, IME, and a fast cartridge or a slow one.
+    writer.set(12, 0x0400_0000);
+    let waits = if writer.random.below(2) == 0 {
+        0x4317
+    } else {
+        0
+    };
+    let control = writer.control();
+    for (address, value) in [
+        (0x0400_0000, control),
+        (0x0400_0004, 0x18),
+        // All sound channels, and a timer that drives the samples.
+        (0x0400_0084, 0x80),
+        (0x0400_0080, 0xFF77),
+        (0x0400_0082, 0x330E),
+        (0x0400_0100, 0x0080_FE00),
+        (0x0400_0200, 3),
+        (0x0400_0204, waits),
+        (0x0400_0208, 1),
+    ] {
+        writer.set(0, address);
+        writer.set(1, value);
+        // STRH, but STR for the timer's two halves.
+        writer.code.push(if value >> 16 == 0 {
+            ALWAYS | 0x01C0_10B0
+        } else {
+            ALWAYS | 0x0580_1000
+        });
+    }
+    let start = writer.address();
+    writer.set(8, 0x0300_1000);
+    for step in 0..120 {
+        if step % 20 == 0 {
+            for (register, base, size) in [
+                (9, 0x0600_0000, 0x1_7F00),
+                (10, 0x0500_0000, 0x300),
+                (11, 0x0700_0000, 0x300),
+            ] {
+                let start = base + (writer.random.below(size) & !1);
+                writer.set(register, start);
+            }
+            for register in 0..8 {
+                let value = writer.random.next();
+                writer.set(register, value);
+            }
+        }
+        writer.step();
+    }
+    let back = start.wrapping_sub(writer.address() + 8) >> 2 & 0xFF_FFFF;
+    writer.code.push(ALWAYS | 0x0A00_0000 | back);
+    writer.code
+}

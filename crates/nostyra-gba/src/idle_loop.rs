@@ -19,6 +19,9 @@ pub struct Waiting {
     time: Time,
     /// Up to when everything read in this round stays as it is.
     pub until: u64,
+    /// Every instruction runs on its own.
+    #[cfg(test)]
+    pub no_shortcuts: bool,
 }
 
 pub const NOWHERE: u32 = u32::MAX;
@@ -30,6 +33,8 @@ impl Waiting {
             cpu: Cpu::default(),
             time: Time::default(),
             until: u64::MAX,
+            #[cfg(test)]
+            no_shortcuts: false,
         }
     }
 
@@ -69,6 +74,10 @@ fn is_harmless_thumb(opcode: u16) -> bool {
 impl Console {
     /// At the end of such a loop, about to go round again.
     pub fn skip_waiting(&mut self, mut time: Time) -> Time {
+        #[cfg(test)]
+        if self.waiting.no_shortcuts {
+            return time;
+        }
         let waiting = &mut self.waiting;
         let same = waiting.at == self.at
             && waiting.cpu.r[..15] == self.cpu.r[..15]

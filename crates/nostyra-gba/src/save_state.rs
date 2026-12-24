@@ -92,9 +92,8 @@ impl Console {
         self.waiting.forget();
         self.refresh_video();
         self.show_gpio();
-        self.set_wait_states();
         self.enter(pc);
-        self.choose_fetch();
+        self.set_wait_states();
         self.schedule_video();
         self.timers_changed();
     }

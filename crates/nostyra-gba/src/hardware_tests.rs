@@ -13,14 +13,13 @@ fn hardware_test_roms_pass() {
         return;
     };
     // Missing: "nes", which writes over the instructions that come next and expects the
-    // old ones to run.
+    // old ones to run, and "save/none": whatever does not name its memory gets SRAM.
     let names = [
         "arm/arm",
         "thumb/thumb",
         "memory/memory",
         "bios/bios",
         "unsafe/unsafe",
-        "save/none",
         "save/sram",
         "save/flash64",
         "save/flash128",
