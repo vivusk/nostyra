@@ -34,6 +34,8 @@ members = [
     "crates/nostyra-core-kit",
     # Our own SNES libretro core (cdylib), loaded like any other core.
     "crates/nostyra-snes",
+    # Our own Mega Drive, Master System, Game Gear and SG-1000 core.
+    "crates/nostyra-sega",
 ]
 
 [workspace.package]
@@ -197,6 +199,9 @@ opt-level = 3
 
 # The SNES core's inner loops span modules: one unit lets them inline freely.
 [profile.release.package.nostyra-snes]
+codegen-units = 1
+
+[profile.release.package.nostyra-sega]
 codegen-units = 1
 
 # Web edition wasm: optimise for size (download size matters more than speed).

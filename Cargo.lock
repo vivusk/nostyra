@@ -4320,6 +4320,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nostyra-sega"
+version = "0.7.1"
+dependencies = [
+ "flate2",
+ "nostyra-core-kit",
+ "serde_json",
+]
+
+[[package]]
 name = "nostyra-snes"
 version = "0.7.1"
 dependencies = [
