@@ -81,7 +81,7 @@ impl Console2600 {
         codec.field("tia", &mut bus.tia);
         if codec.is_loading() {
             // A damaged file may hold anything.
-            bus.clock = bus.clock.clamp(0, 1000);
+            bus.clock = bus.clock.clamp(-100, 1000);
             bus.cart.repair();
             bus.timer.repair();
             bus.controls.repair();

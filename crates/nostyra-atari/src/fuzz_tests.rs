@@ -196,6 +196,12 @@ fn run_every_loop(console: &mut Console) {
     }
 }
 
+/// Programs for each cartridge.
+fn seeds() -> u32 {
+    let wanted = std::env::var("ATARI_FUZZ_SEEDS").ok();
+    wanted.and_then(|seeds| seeds.parse().ok()).unwrap_or(1)
+}
+
 fn each_cart(test: impl Fn(&str, &dyn Fn() -> Console, &mut Random) + Sync) {
     let test = &test;
     std::thread::scope(|scope| {
@@ -205,7 +211,10 @@ fn each_cart(test: impl Fn(&str, &dyn Fn() -> Console, &mut Random) + Sync) {
                     Some(cart) => format!("{cart:?}"),
                     None => format!("7800, {:X?}", atari7800::CARTS[index - CARTS.len()]),
                 };
-                test(&name, &|| cartridge(index), &mut Random(index as u32));
+                for seed in 0..seeds() {
+                    let mut random = Random(index as u32 + (seed << 8));
+                    test(&name, &|| cartridge(index), &mut random);
+                }
             });
         }
     });

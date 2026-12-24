@@ -121,7 +121,8 @@ nostyra/
 │   ├── nostyra-core-kit/      # shared by our own cores: libretro boundary, save states, benchmark; see §3.9
 │   ├── nostyra-snes/          # our own SNES core as a libretro cdylib (experimental, not in the registry); see §3.9
 │   ├── nostyra-nes/           # our own NES core as a libretro cdylib (experimental, not in the registry); see §3.10
-│   ├── nostyra-cpu-6502/      # 6502 for our own cores (NES, later Atari); see §3.10
+│   ├── nostyra-atari/         # our own Atari 2600 and 7800 core as a libretro cdylib (experimental, not in the registry); see §3.11
+│   ├── nostyra-cpu-6502/      # 6502 for our own cores (NES, Atari); see §3.10
 │   ├── video-renderer/        # wgpu frame upload, scaling, shaders             [M0/M3]
 │   ├── hw-render-gl/          # OpenGL backend of the hw-render API: hidden SDL3 GL context, FBO, readback [M10]
 │   ├── audio-output/          # SDL3 audio stream, resampler, DRC               [M0]
@@ -370,6 +371,27 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - Games that draw random numbers from how often their waiting loop runs (Contra, Battletoads, Castlevania III, Akumajou Densetsu) take another course than in Mesen after a while: one CPU cycle more or less is enough, and consoles differ in that, too.
 - Save states: as in §3.9, with the fixtures in `test-assets/states/nostyra_nes` (`cargo test -p nostyra-nes write_state -- --ignored`).
 - Web: builds for `wasm32-unknown-unknown` (339 KB, 97 KB with gzip). Not run in a browser yet.
+
+### 3.11 Own Atari core (`crates/nostyra-atari`)
+- Rules for own cores and the shared `nostyra-core-kit`: as in §3.9; the processor is §3.10's `nostyra-cpu-6502` with the decimal mode on. Written from hardware documentation; Stella and ProSystem are compared only from the outside.
+- One core, two consoles (`Console` in `libretro_core.rs`). `.a26` is the 2600 and `.a78` the 7800. For any other name (`.bin`) the content decides: an A78 header, or the signature at the end that the 7800 asks of its cartridges (`cart7800/header.rs`).
+- Shared by both: RIOT's timer (`riot.rs`), TIA's sound channels (`tia/audio.rs`), `idle_loop.rs`. A 7800 in 2600 mode is simply the 2600.
+- 2600 (`console2600.rs`, `src/tia`):
+  - TIA is brought up to date when the processor writes to it, reads a collision, or a line ends. A line is five sets of 160 bits, one per object; collisions and colours come from those, eight pixels at a time (`line_bits.rs`, `draw.rs`). A line that is the same as in the last frame is not drawn again.
+  - A frame ends with the program's VSYNC, so it has as many lines as the program makes. The first frames, played without a picture on loading, show the usual number and with it NTSC or PAL; a name with `(PAL)`, `(Europe)` and the like decides if it is there.
+  - `cart2600/detect.rs` works out the kind of cartridge from size and code, `schemes.rs` does the switching. A cartridge it does not know is refused. To add a kind, also add it to `CARTS` in `fuzz_tests.rs` and a column to `state_tests.rs`.
+- 7800 (`console7800.rs`, `bus7800.rs`, `src/maria`):
+  - Time is in MARIA's clocks, a quarter of the processor's cycle. The processor runs up to the point in a line where MARIA stops it; `maria/dma.rs` fetches the whole line at once and returns how long that takes. Accesses to TIA and RIOT take half a cycle longer.
+  - MARIA takes no zone after the picture's last line. Lists end there, and in Asteroids the next bytes would ask for an interrupt.
+  - Two pixels of 320B are transparent only if both are off, as the 7800 Software Guide says; in 160B and 320C the two colour bits alone decide, where ProSystem lets the palette's bits hide what is below.
+  - `cart7800/mod.rs` keeps a copy of the 64 KiB address space, because that is what RetroAchievements reads; switched banks are copied into it at the end of a frame.
+  - Cartridges: up to 52 KiB without banks, SuperGame with ROM or RAM at $4000, Activision, Absolute; POKEY at $4000, $440, $450 or $800. Headers disagree about which bit means Activision and which Absolute, so the size decides. Headers that ask for SOUPER, bank sets or RAM only MARIA reads are refused.
+  - No BIOS: the console starts as the BIOS leaves it.
+- ProSystem takes no time for MARIA's fetching. Games with much on the screen (Commando) run up to a fifth faster there than here and on the console. Without that time this core goes through Commando like ProSystem does.
+- `fuzz_tests.rs` runs random programs on every kind of cartridge of both consoles: with and without drawing and sound, with and without skipping loops, with states loaded on the way, and with damaged states. `ATARI_FUZZ_SEEDS` sets the number of programs for each; run some dozens before a release (`ATARI_FUZZ_SEEDS=60 cargo test --release -p nostyra-atari fuzz`).
+- Controls as with Stella and ProSystem (`system-catalog/src/atari_system_specs.rs`). The kit has no analog input, so the D-pad turns the 2600's paddles.
+- Save states: as in §3.9, each console (and the PAL 7800) with a tag of its own, and one fixture per console in `test-assets/states/nostyra_atari` (`cargo test -p nostyra-atari write_states -- --ignored`).
+- Web: builds for `wasm32-unknown-unknown` (545 KB, 120 KB with gzip). Not run in a browser yet.
 
 ## 4. Launcher ↔ Runner IPC (M1)
 Contract in `crates/ipc-protocol`; launcher side in `crates/runner-session` (Tauri-free).
