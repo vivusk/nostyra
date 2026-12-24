@@ -21,6 +21,8 @@ pub(super) struct Line {
     sprites: SpriteList,
     palette: u32,
     shading: bool,
+    /// Whether the first eight pixels show the backdrop.
+    blank_left: bool,
     /// The background without sprites.
     numbers: [u8; WIDTH],
 }
@@ -35,6 +37,7 @@ impl Default for Line {
             sprites: SpriteList::default(),
             palette: 0,
             shading: false,
+            blank_left: false,
             numbers: [0; WIDTH],
         }
     }
@@ -88,6 +91,7 @@ impl Vdp {
             self.changed_pages = 0;
         }
         let shading = self.shading();
+        let blank_left = self.registers[0] & 0x20 != 0;
         let background = self.background_of_line(line);
         let old = &self.lines[line];
         let changed = old.changed_pages;
@@ -97,6 +101,7 @@ impl Vdp {
             && changed & old.sprite_pages == 0
             && old.palette == self.palette_changes
             && old.shading == shading
+            && old.blank_left == blank_left
             && old.sprites == *sprites
         {
             return;
@@ -124,7 +129,7 @@ impl Vdp {
             };
             *under = pixels.to_le_bytes();
         }
-        if self.registers[0] & 0x20 != 0 {
+        if blank_left {
             numbers[..8].fill(0);
         }
         let out = &mut self.pixels[line * WIDTH..][..WIDTH];
@@ -135,6 +140,7 @@ impl Vdp {
         line.sprites = *sprites;
         line.palette = self.palette_changes;
         line.shading = shading;
+        line.blank_left = blank_left;
     }
 
     pub(super) fn set_color(&mut self, number: usize) {

@@ -90,3 +90,37 @@ fn a_damaged_state_draws_only_lines_there_are_and_ends_every_picture() {
         }
     }
 }
+
+/// Runs one frame of 262 lines.
+fn frame(vdp: &mut Vdp) {
+    vdp.catch_up(262 * LINE);
+    vdp.rebase(262 * LINE);
+}
+
+#[test]
+fn a_still_picture_follows_every_register() {
+    // Mode 5, 40 columns; a tile of colour 1 everywhere, which is white.
+    let mut vdp = Vdp::new(false);
+    for command in [0x8004, 0x8144, 0x8C81, 0x8F02, 0x4000, 0] {
+        vdp.write_control(command, 0);
+    }
+    for _ in 0..16 {
+        vdp.write_data(0x1111, 0);
+    }
+    for command in [0xC002, 0] {
+        vdp.write_control(command, 0);
+    }
+    vdp.write_data(0x0EEE, 0);
+    let left = |vdp: &Vdp| [vdp.pixels()[320 * 100], vdp.pixels()[320 * 100 + 8]];
+    for _ in 0..2 {
+        frame(&mut vdp);
+    }
+    assert_eq!(left(&vdp), [0xFF_FFFF; 2]);
+    // The first column blank and back.
+    for (command, expected) in [(0x8024, 0), (0x8004, 0xFF_FFFF)] {
+        vdp.write_control(command, 0);
+        frame(&mut vdp);
+        frame(&mut vdp);
+        assert_eq!(left(&vdp), [expected, 0xFF_FFFF]);
+    }
+}
