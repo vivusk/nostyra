@@ -342,7 +342,7 @@ fn a_flipped_rectangle_keeps_the_steps_of_its_coordinates() {
     paper.send(&[
         0x3D << 56 | 3 << 51 | 31 << 32 | u64::from(TEXTURE),
         0x35 << 56 | 3 << 51 | 8 << 41,
-        0x34 << 56 | (15 * 4) << 12 | 15 * 4,
+        0x34 << 56 | (15 * 4) << 12 | (15 * 4),
         0x2F << 56 | NO_DITHER | 3 << 42,
     ]);
     paper.combine([TEXTURE_0; 2]);
@@ -352,5 +352,57 @@ fn a_flipped_rectangle_keeps_the_steps_of_its_coordinates() {
     for x in 0..16 {
         let colour = paper.ram.read32(IMAGE + x * 4) >> 16;
         assert_eq!(colour, x / 2, "pixel {x}");
+    }
+}
+
+const PRIMITIVE: Combine = [[15, 15, 31, 3], [7, 7, 7, 3]];
+/// Smooth edges, with what is in the picture.
+const SMOOTH: u64 = 0x2F << 56 | NO_DITHER | 0x48;
+
+/// Half of a pixel, over another one that is covered in part. How much each of the two counts
+/// also depends on how steep they are.
+#[test]
+fn edges_mix_with_the_coverage_behind_them() {
+    let expected = [
+        (0x40, 0x8A4D_31E0),
+        (0x80, 0xA356_31E0),
+        (0xC0, 0xAD5A_31E0),
+        (0xF0, 0xB15B_31E0),
+    ];
+    for (alpha, expected) in expected {
+        let mut paper = Paper::new();
+        paper.ram.write32(IMAGE + 4, BEHIND | 0x60);
+        paper.combine([PRIMITIVE; 2]);
+        paper.send(&[
+            SMOOTH | 1 << 22 | 1 << 18,
+            0x3A << 56 | 0xC864_3200 | alpha,
+            0x36 << 56 | 6 << 44 | 4 << 32 | 4 << 12,
+        ]);
+        assert_eq!(paper.ram.read32(IMAGE + 4), expected, "alpha {alpha:x}");
+    }
+}
+
+/// Two surfaces at the same depth. The second one is in front if both together do not cover
+/// more than the pixel, and alpha takes from the coverage before that is looked at.
+#[test]
+fn depth_is_compared_with_the_coverage_that_alpha_leaves() {
+    let solid = SMOOTH | 3 << 26 | 2 << 18 | 0x4000 | 3 << 8 | 1 << 2;
+    for (alpha, is_drawn) in [(0x80, true), (0xFF, false)] {
+        let mut paper = Paper::new();
+        paper.ram.write32(IMAGE, BEHIND | 0x60);
+        paper.combine([PRIMITIVE; 2]);
+        let rectangle = 0x36 << 56 | 4 << 44 | 4 << 32;
+        paper.send(&[
+            0x3E << 56 | 0x4000,
+            0x2E << 56 | 0x4000_0001,
+            solid | 1 << 5,
+            0x3A << 56 | u64::from(BEHIND) | 0xFF,
+            rectangle,
+            solid | 1 << 4 | 1 << 12,
+            0x3A << 56 | 0xC864_3200 | alpha,
+            rectangle,
+        ]);
+        let expected = if is_drawn { 0xC864_3200 } else { BEHIND };
+        assert_eq!(paper.ram.read32(IMAGE), expected | 0x60, "alpha {alpha:x}");
     }
 }

@@ -69,6 +69,11 @@ pub struct Batch {
     /// The pixel is not in front of everything around it.
     pub(crate) farther: Wide,
     pub(crate) slope: Wide,
+    /// The pixel and what is in the picture cover more than all of it.
+    pub(crate) overflow: Wide,
+    /// How much less alpha and coverage count in the blender, because one of the surfaces is
+    /// steeper than the other.
+    pub(crate) shifts: [Wide; 2],
 }
 
 impl Batch {
@@ -96,6 +101,8 @@ impl Batch {
             alive: NONE,
             farther: NONE,
             slope: NONE,
+            overflow: NONE,
+            shifts: [NONE; 2],
         }
     }
 }
@@ -156,18 +163,17 @@ impl Pipeline {
         } else if !primitive.has_depth {
             batch.depth[..blocks].fill([0; 8]);
         }
-        if modes.compare_depth {
-            let slope = if modes.primitive_depth {
-                self.depth_slope
-            } else {
-                primitive.depth_slope
-            };
-            if !rdp_depth::compare(batch, count, modes, slope, depth_address, ram) {
-                return;
-            }
+        let slope = if modes.primitive_depth {
+            self.depth_slope
         } else {
-            batch.farther[..blocks].fill([-1; 8]);
-            batch.slope[..blocks].fill([primitive.depth_slope as i32; 8]);
+            primitive.depth_slope
+        };
+        // Depth is compared with the coverage that alpha has changed. Where it does not, the
+        // rest is not needed for what is hidden.
+        let is_late =
+            modes.coverage_times_alpha || modes.alpha_from_coverage && modes.depth_mode == 1;
+        if !is_late && !rdp_depth::compare(batch, count, modes, slope, depth_address, ram) {
+            return;
         }
 
         let needs = self.combiner.needs[usize::from(two_cycles)];
@@ -234,6 +240,9 @@ impl Pipeline {
             });
         }
         fix_alpha(batch, blocks, modes, &mut self.noise);
+        if is_late && !rdp_depth::compare(batch, count, modes, slope, depth_address, ram) {
+            return;
+        }
         if modes.compare_alpha {
             let compared = if two_cycles {
                 &compared
@@ -241,14 +250,13 @@ impl Pipeline {
                 &batch.colour[3]
             };
             let limit = self.constants.blend[3];
-            for b in 0..blocks {
+            for (alive, compared) in batch.alive.iter_mut().zip(compared).take(blocks) {
                 let limits = if modes.alpha_noise {
                     each(|_| (random(&mut self.noise) & 0xFF) as i32)
                 } else {
                     [limit; 8]
                 };
-                batch.alive[b] =
-                    each(|i| batch.alive[b][i] & -i32::from(compared[b][i] >= limits[i]));
+                *alive = each(|i| alive[i] & -i32::from(compared[i] >= limits[i]));
             }
         }
         blend(
@@ -398,25 +406,36 @@ fn blend(batch: &mut Batch, blocks: usize, modes: &Modes, fog: &[i32; 4], fixed:
             _ => [fog[channel]; 8],
         };
         // Both factors have five bits.
-        let factors = |blend: &Blend| {
+        let factors = |blend: &Blend, is_last: bool| {
             let a = match blend.a {
                 0 => each(|i| batch.colour[3][b][i] >> 3),
                 1 => [fog[3] >> 3; 8],
                 2 => each(|i| batch.shade[3][b][i] >> 3),
                 _ => [0; 8],
             };
+            // An alpha of one is only known to the last step, and only next to its opposite.
+            let a = if is_last && blend.b == 0 {
+                a
+            } else {
+                each(|i| a[i].min(31))
+            };
             // Coverage has three bits, and then both have no more.
-            let a = if blend.b == 1 { each(|i| a[i] & !3) } else { a };
+            let [less_a, less_other] = [&batch.shifts[0][b], &batch.shifts[1][b]];
+            let a = if blend.b == 1 {
+                each(|i| a[i] >> less_a[i] & !3)
+            } else {
+                a
+            };
             let other = match blend.b {
                 0 => each(|i| 31 - a[i]),
-                1 => each(|i| batch.old_coverage[b][i] << 2 | 3),
+                1 => each(|i| batch.old_coverage[b][i] << 2 >> less_other[i] | 3),
                 2 => [31; 8],
                 _ => [0; 8],
             };
             (a, other)
         };
         for step in before {
-            let (a, other) = factors(step);
+            let (a, other) = factors(step, false);
             colour = std::array::from_fn(|channel| {
                 let p = input(step.p, &colour, channel);
                 let m = input(step.m, &colour, channel);
@@ -427,7 +446,8 @@ fn blend(batch: &mut Batch, blocks: usize, modes: &Modes, fog: &[i32; 4], fixed:
         let coverage = &mut batch.coverage[b];
         let old_coverage = &batch.old_coverage[b];
         let sum = each(|i| coverage[i] + old_coverage[i]);
-        let overflow = each(|i| -(sum[i] >> 3 & 1));
+        let is_full = each(|i| -(sum[i] >> 3 & 1));
+        let overflow = &batch.overflow[b];
         let blends = if modes.force_blend {
             [-1; 8]
         } else if modes.antialias {
@@ -435,9 +455,10 @@ fn blend(batch: &mut Batch, blocks: usize, modes: &Modes, fog: &[i32; 4], fixed:
         } else {
             [0; 8]
         };
+        let incoming = colour;
         let any = blends.iter().fold(0, |any, lane| any | lane);
         if any != 0 {
-            let (a, other) = factors(last);
+            let (a, other) = factors(last, true);
             let mixed = std::array::from_fn(|channel| {
                 let p = input(last.p, &colour, channel);
                 let m = input(last.m, &colour, channel);
@@ -456,13 +477,13 @@ fn blend(batch: &mut Batch, blocks: usize, modes: &Modes, fog: &[i32; 4], fixed:
         }
         if modes.colour_on_coverage {
             colour = std::array::from_fn(|channel| {
-                let m = input(last.m, &colour, channel);
+                let m = input(last.m, &incoming, channel);
                 each(|i| colour[channel][i] & overflow[i] | m[i] & !overflow[i])
             });
         }
         *coverage = match modes.coverage_mode {
             0 => each(|i| {
-                let clamped = sum[i] & 7 | overflow[i] & 7;
+                let clamped = sum[i] & 7 | is_full[i] & 7;
                 clamped & blends[i] | ((coverage[i] - 1) & 7) & !blends[i]
             }),
             1 => each(|i| sum[i] & 7),

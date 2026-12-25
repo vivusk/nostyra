@@ -32,6 +32,22 @@ pub fn slope(across: i32, down: i32) -> u32 {
     }
 }
 
+/// What the blender has to know even if nothing is compared.
+fn without(batch: &mut Batch, count: usize, slope: u32) {
+    let steep = (slope & 0xFFFF).max(1).ilog2() as i32;
+    for b in 0..count.div_ceil(8) {
+        batch.farther[b] = [-1; 8];
+        batch.slope[b] = [slope as i32; 8];
+        batch.overflow[b] = overflow(batch, b);
+        batch.shifts[0][b] = [0; 8];
+        batch.shifts[1][b] = [(15 - steep).min(4); 8];
+    }
+}
+
+fn overflow(batch: &Batch, b: usize) -> [i32; 8] {
+    each(|i| -((batch.coverage[b][i] + batch.old_coverage[b][i]) >> 3 & 1))
+}
+
 /// Takes pixels out that are behind something. Says whether there are any left.
 #[cfg_attr(target_arch = "wasm32", target_feature(enable = "simd128"))]
 pub fn compare(
@@ -42,23 +58,30 @@ pub fn compare(
     address: u32,
     ram: &Ram,
 ) -> bool {
+    if !modes.compare_depth {
+        without(batch, count, slope);
+        return true;
+    }
     let mut old = [[0; 8]; BLOCKS];
     let mut old_slope = [[0; 8]; BLOCKS];
     let mut exact = [[0; 8]; BLOCKS];
+    let mut old_steep = [[0; 8]; BLOCKS];
     let slope = slope as i32;
     let places = batch.at.as_flattened()[..count].iter();
     let olds = old
         .as_flattened_mut()
         .iter_mut()
         .zip(old_slope.as_flattened_mut())
-        .zip(exact.as_flattened_mut());
-    for (at, ((old, old_slope), exact)) in places.zip(olds) {
+        .zip(exact.as_flattened_mut())
+        .zip(old_steep.as_flattened_mut());
+    for (at, (((old, old_slope), exact), old_steep)) in places.zip(olds) {
         let at = address.wrapping_add(*at as u32 * 2);
         let raw = i32::from(ram.read16(at));
         let hidden = i32::from(ram.hidden[(at as usize / 2) & (RAM / 2 - 1)]);
         *old = unpack(raw >> 2);
         let exponent = raw >> 13;
-        let mut steep = 1 << ((raw & 3) << 2 | hidden & 3);
+        *old_steep = (raw & 3) << 2 | hidden & 3;
+        let mut steep = 1 << *old_steep;
         if exponent < 3 {
             // Near depths are stored less exactly.
             if steep == 0x8000 {
@@ -69,6 +92,7 @@ pub fn compare(
         *old_slope = steep;
     }
 
+    let steep = (slope & 0xFFFF).max(1).ilog2() as i32;
     let mut any = 0;
     for b in 0..count.div_ceil(8) {
         let (depth, old) = (&batch.depth[b], &old[b]);
@@ -78,7 +102,10 @@ pub fn compare(
         let far = each(|i| -i32::from(depth[i] + reach[i] >= old[i]) | exact[b][i]);
         let front = each(|i| -i32::from(depth[i] < old[i]));
         let empty = each(|i| -i32::from(old[i] == FARTHEST));
-        let overflow = each(|i| -((batch.coverage[b][i] + batch.old_coverage[b][i]) >> 3 & 1));
+        let overflow = overflow(batch, b);
+        batch.overflow[b] = overflow;
+        batch.shifts[0][b] = each(|i| (steep - old_steep[b][i]).clamp(0, 4));
+        batch.shifts[1][b] = each(|i| (old_steep[b][i] - steep).clamp(0, 4));
         let passes = match modes.depth_mode {
             0 => each(|i| empty[i] | overflow[i] & front[i] | !overflow[i] & near[i]),
             1 => {
@@ -100,7 +127,10 @@ pub fn compare(
             2 => each(|i| front[i] | empty[i]),
             _ => each(|i| far[i] & near[i] & !empty[i]),
         };
-        let alive = each(|i| batch.alive[b][i] & passes[i]);
+        let mut alive = each(|i| batch.alive[b][i] & passes[i]);
+        if modes.antialias {
+            alive = each(|i| alive[i] & -i32::from(batch.coverage[b][i] != 0));
+        }
         batch.alive[b] = alive;
         batch.farther[b] = far;
         batch.slope[b] = [slope; 8];
