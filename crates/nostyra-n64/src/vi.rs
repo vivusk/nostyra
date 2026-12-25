@@ -89,20 +89,22 @@ impl Vi {
         let rows = shown(r[VERTICAL]) / 2;
         let width = (columns * (r[X_SCALE] & 0xFFF) as usize).div_ceil(1024);
         let mut height = (rows * (r[Y_SCALE] & 0xFFF) as usize).div_ceil(1024);
-        if width == 0 || height == 0 || kind < 2 || stride == 0 {
+        // The VI leaves the first and the last pixels of a line black while its filters load.
+        // Games leave garbage there.
+        let hidden = |dots: usize| (dots * (r[X_SCALE] & 0xFFF) as usize).div_ceil(1024);
+        let (left, right) = (hidden(8), hidden(7));
+        let width = width.min(MAX_WIDTH);
+        if width <= left + right || height == 0 || kind < 2 || stride == 0 {
             self.pixels.fill(0);
             return;
         }
-        // Both fields together show every line of an interlaced picture; they lie between
-        // each other in RAM.
-        let interlaced = self.is_interlaced() && r[CONTROL] & 1 << 6 != 0;
-        height = height.min(if interlaced {
-            MAX_HEIGHT / 2
-        } else {
-            MAX_HEIGHT
-        });
-        self.width = width.min(MAX_WIDTH);
-        self.height = if interlaced { height * 2 } else { height };
+        // Both fields together show every line of an interlaced picture. If they lie between
+        // each other in RAM, each field steps over the lines of the other one. If not, the
+        // scale lets each field run over the whole picture.
+        let woven = self.is_interlaced() && r[CONTROL] & 1 << 6 != 0 && stride >= 2 * width;
+        height = height.min(if woven { MAX_HEIGHT / 2 } else { MAX_HEIGHT });
+        self.width = width - left - right;
+        self.height = if woven { height * 2 } else { height };
         let origin = r[ORIGIN] as usize & 0x00FF_FFFF;
         let mode = r[CONTROL] >> 8 & 3;
         let filters = Filters {
@@ -114,21 +116,21 @@ impl Vi {
         let row = |y: usize| origin + y * stride * size;
 
         self.lines[0] = Line::BLACK;
-        read_line(ram, row(0), size, self.width, &mut self.lines[1]);
+        read_line(ram, row(0), size, width, &mut self.lines[1]);
         for y in 0..height {
             let [_, _, below] = &mut *self.lines;
             if y + 1 < height {
-                read_line(ram, row(y + 1), size, self.width, below);
+                read_line(ram, row(y + 1), size, width, below);
             } else {
                 *below = Line::BLACK;
             }
-            let to = if interlaced {
+            let to = if woven {
                 y * 2 + usize::from(self.odd_field)
             } else {
                 y
             } * MAX_WIDTH;
             let output = &mut self.pixels[to..to + self.width];
-            filters.show(&self.lines, output);
+            filters.show(&self.lines, width, left, output);
             self.lines.rotate_left(1);
         }
     }
@@ -183,8 +185,7 @@ struct Filters {
 
 impl Filters {
     #[cfg_attr(target_arch = "wasm32", target_feature(enable = "simd128"))]
-    fn show(&self, lines: &[Line; 3], output: &mut [u32]) {
-        let width = output.len();
+    fn show(&self, lines: &[Line; 3], width: usize, left: usize, output: &mut [u32]) {
         let [above, here, below] = lines;
         let mut colours = here.colours;
         let mut any_edge = 0;
@@ -231,7 +232,7 @@ impl Filters {
                 }
             }
         }
-        let range = MARGIN..MARGIN + width;
+        let range = MARGIN + left..MARGIN + left + output.len();
         let [red, green, blue] = &colours;
         let source = red[range.clone()]
             .iter()
