@@ -7,7 +7,16 @@
  *   1  a heavy one: about 1700 polygons, much of the screen drawn three times, hardly asleep
  *   2  at the limits: about as many polygons as the hardware takes, translucent layers over all
  *
- * The picture depends on the number of the frame only, so that emulators can be compared. */
+ * The picture depends on the number of the frame only, so that emulators can be compared.
+ *
+ * Built with EFFECTS it is another program: the scene changes every 256 pictures, there is
+ * sound (see arm7.c), and some scenes use the rest of what the 3D hardware can do. The first
+ * four show the same as the scenes 1 and 2 above, so that the price of each part can be told:
+ *
+ *   0  heavy with sound           1  the same with shadows, fog, coloured and smooth edges
+ *   2  at the limits with sound   3  the same with all that
+ *   4  a usual game with all that, and figures of wire
+ *   5  the same in front of a picture in texture memory instead of a sky */
 #include "commands.h"
 #include "work.h"
 
@@ -345,6 +354,72 @@ static void use_texture(struct list *list, u32 which)
 
 #define SHOWS(alpha, number, sides, lights) ((alpha) << 16 | (number) << 24 | (sides) << 6 | (lights))
 
+#ifdef EFFECTS
+static const struct {
+    u8 base, effects, picture;
+} shows[8] = {{1, 0, 0}, {1, 1, 0}, {2, 0, 0}, {2, 1, 0}, {0, 1, 0}, {0, 1, 1}, {0, 1, 0}, {0, 1, 1}};
+
+/* Whether the polygons that are being added have fog and the like. */
+static u32 effects, picture;
+
+/* Colours with holes, and depths with stripes that have fog. */
+static void make_rear_picture(void)
+{
+    REG8(0x04000242) = 0x80;
+    REG8(0x04000243) = 0x80;
+    u16 *colors = (u16 *)0x06840000, *depths = (u16 *)0x06860000;
+    for (u32 y = 0; y < 256; y++) {
+        for (u32 x = 0; x < 256; x++) {
+            u32 hole = ((x ^ y) & 48) == 48;
+            colors[y * 256 + x] = (hole ? 0 : 0x8000) | rgb(x >> 3, y >> 3, 20);
+            depths[y * 256 + x] = (x & 64 ? 0x8000 : 0) | (y & 32 ? 0x7D80 : 0x7FFF);
+        }
+    }
+    /* Texture memory from 256 KiB on. */
+    REG8(0x04000242) = 0x93;
+    REG8(0x04000243) = 0x9B;
+}
+
+static void set_effects(u32 frame)
+{
+    static const u16 edges[8] = {0x1842, 0x109F, 0x13E4, 0, 0, 0x0180, 0, 0};
+    for (u32 i = 0; i < 8; i++) {
+        REG16(0x04000330 + 2 * i) = edges[i];
+    }
+    for (u32 i = 0; i < 32; i++) {
+        REG8(0x04000360 + i) = i * 3 + 4;
+    }
+    REG32(0x04000358) = rgb(18, 22, 28) | 31 << 16;
+    REG16(0x0400035C) = 0x7A00;
+    REG16(0x04000356) = (frame & 255) | (frame >> 1 & 255) << 8;
+    REG16(0x04000060) = !effects ? 0x0009 : picture ? 0x45B9 : 0x05B9;
+}
+
+/* A column of shade below a figure: first its far side, which says where there is none. */
+static void add_shadow(struct list *list, const struct matrix *view, u32 index, u32 frame)
+{
+    struct matrix place, world;
+    u32 angle = index * 173 + (index & 1 ? frame : -frame);
+    s32 far = ONE + (index & 7) * 2600;
+    turn(&place, 0, frame * 3 + index * 97, 9 * ONE / 4);
+    place.m[4] = 2 * ONE;
+    place.m[9] = far * cosine(angle) >> 12;
+    place.m[10] = -ONE;
+    place.m[11] = far * sine(angle) >> 12;
+    multiply(&world, &place, view);
+    add_matrix(list, &world);
+    add(list, POLYGON_ATTR, 14 << 16 | 0 << 24 | 1 << 6 | 3 << 4);
+    add_mesh(list, &box);
+    add(list, POLYGON_ATTR, 14 << 16 | 50 << 24 | 3 << 6 | 3 << 4);
+    add_mesh(list, &box);
+}
+#define FOGGY (effects ? 1 << 15 : 0)
+#define IS_WIRE(index) (effects && ((index) & 3) == 2)
+#else
+#define FOGGY 0
+#define IS_WIRE(index) 0
+#endif
+
 /* A figure of `parts` balls and boxes that move around each other. */
 static void add_figure(struct list *list, const struct matrix *view, u32 index, u32 parts,
                        const struct mesh *ball, u32 frame)
@@ -357,7 +432,7 @@ static void add_figure(struct list *list, const struct matrix *view, u32 index, 
     place.m[10] = (sine(frame * 9 + index * 40) >> 4) - 300;
     place.m[11] = far * sine(angle) >> 12;
     multiply(&body, &place, view);
-    add(list, POLYGON_ATTR, SHOWS(31, 1 + index, 2, 15));
+    add(list, POLYGON_ATTR, SHOWS(IS_WIRE(index) ? 0 : 31, 1 + index, 2, 15) | FOGGY);
     static const u8 skins[4] = {SKIN, CLOTH, METAL, CLOTH};
     use_texture(list, skins[index & 3]);
     add(list, DIF_AMB, rgb(24, 20 + (index & 7), 28) | rgb(9, 9, 9) << 16);
@@ -468,16 +543,37 @@ static u32 *build_picture(u32 frame, u32 scene, u32 *words)
     add(&list, LIGHT_VECTOR, triple(sine(frame * 4) >> 4, 0, -400) | 3u << 30);
     add(&list, LIGHT_COLOR, rgb(6, 6, 6) | 3u << 30);
 
+#ifdef EFFECTS
+    if (!picture) {
+        add_sky(&list, frame);
+    }
+#else
     add_sky(&list, frame);
+#endif
     add_matrix(&list, &camera);
-    add(&list, POLYGON_ATTR, SHOWS(31, 40, 3, 0));
+    add(&list, POLYGON_ATTR, SHOWS(31, 40, 3, 0) | FOGGY);
     use_texture(&list, scene == 0 ? BLOCKS : GROUND);
     add_mesh(&list, &terrain[scenes[scene].terrain]);
     for (u32 i = 0; i < scenes[scene].figures; i++) {
         add_figure(&list, &camera, i, scenes[scene].parts, &spheres[scenes[scene].ball], frame);
     }
+#ifdef EFFECTS
+    if (effects) {
+        add_matrix(&list, &unit);
+        add(&list, POLYGON_ATTR, 31 << 16);
+        add(&list, TEXIMAGE_PARAM, 0);
+        add(&list, DIF_AMB, 0);
+        add(&list, SPE_EMI, 0);
+        for (u32 i = 0; i < 6; i++) {
+            add_shadow(&list, &camera, i, frame);
+        }
+    }
+    add_squares(&list, scenes[scene].squares, frame, scenes[scene].size);
+    add(&list, SWAP_BUFFERS, effects);
+#else
     add_squares(&list, scenes[scene].squares, frame, scenes[scene].size);
     add(&list, SWAP_BUFFERS, 0);
+#endif
     return list.next;
 }
 
@@ -507,6 +603,9 @@ int main(void)
     box = make_box();
     terrain[0] = make_terrain(10, 10);
     terrain[1] = make_terrain(20, 16);
+#ifdef EFFECTS
+    make_rear_picture();
+#endif
     work_begin();
 
     REG32(0x04000000) = 0x00010108;
@@ -525,12 +624,24 @@ int main(void)
     IME = 1;
 
     for (u32 frame = 0;; frame++) {
+#ifdef EFFECTS
+        u32 count = frame, show = count >> 8 & 7;
+        SHARED->frame = count;
+        u32 scene = shows[show].base;
+        frame = (count & 255) + 512 * scene;
+#else
         u32 scene = divide(frame, 512) & 3;
         scene = scene == 3 ? 1 : scene;
         SHARED->frame = frame;
+#endif
         SHARED->scene = scene;
         wait_for_interrupt(1, IRQ_VBLANK);
         u32 shown = SHARED->shown;
+#ifdef EFFECTS
+        effects = shows[show].effects;
+        picture = shows[show].picture;
+        set_effects(frame);
+#endif
         if (scene != 0) {
             stream_texture(frame);
         }
@@ -554,5 +665,8 @@ int main(void)
         SHARED->sent = VCOUNT;
         SHARED->works = works;
         SHARED->polygons = REG32(0x04000604);
+#ifdef EFFECTS
+        frame = count;
+#endif
     }
 }

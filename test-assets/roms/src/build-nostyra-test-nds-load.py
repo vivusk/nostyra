@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Builds nostyra-test-load.nds: a self-written, GPLv3 Nintendo DS program that works as hard
 as a big game. For measuring emulators and comparing their pictures; see nds-load/arm9.c.
+With --effects it builds nostyra-test-effects.nds, which also has sound and uses the rest of
+the 3D hardware.
 
 Needs clang with the ARM target and ld.lld (Apple's clang and the one of a Rust toolchain
 do). Another compiler makes another ROM, so the one in the repository stays the reference.
 
-Usage: python build-nostyra-test-nds-load.py [out-file]
+Usage: python build-nostyra-test-nds-load.py [--effects] [out-file]
 Environment: CLANG and LLD name other programs.
 """
 import hashlib
@@ -19,7 +21,7 @@ import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 SOURCE = HERE / "nds-load"
-NAME = "nostyra-test-load.nds"
+NAMES = {False: "nostyra-test-load.nds", True: "nostyra-test-effects.nds"}
 COMMON = ["-O2", "-ffreestanding", "-fno-builtin", "-nostdlib", "-mfloat-abi=soft",
           "-fno-unwind-tables", "-mlong-calls", "-Wall", "-Wextra", "-Wno-parentheses",
           "-Wno-bitwise-op-parentheses", "-Wno-shift-op-parentheses", "-c"]
@@ -63,13 +65,13 @@ def flatten(elf):
     return entry, first, bytes(image)
 
 
-def build(name, work):
+def build(name, work, has_effects):
     start, sources, target, address, fast = PROGRAMS[name]
     clang = os.environ.get("CLANG", "clang")
     objects = []
     for source in [start, *sources]:
         out = work / f"{name}-{source}.o"
-        flags = [*target, "-c"] if source.endswith(".s") else [*target, *COMMON]
+        flags = [*target, "-c"] if source.endswith(".s") else [*target, *COMMON, *["-DEFFECTS"] * has_effects]
         subprocess.run([clang, *flags, str(SOURCE / source), "-o", str(out)], check=True)
         objects.append(str(out))
     out = work / f"{name}.elf"
@@ -90,12 +92,14 @@ def crc16(data):
 
 
 def main():
-    out = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else HERE.parent / NAME
+    names = [name for name in sys.argv[1:] if name != "--effects"]
+    has_effects = len(names) < len(sys.argv) - 1
+    out = pathlib.Path(names[0]) if names else HERE.parent / NAMES[has_effects]
     with tempfile.TemporaryDirectory() as work:
-        programs = [build(name, pathlib.Path(work)) for name in ("arm9", "arm7")]
+        programs = [build(name, pathlib.Path(work), has_effects) for name in ("arm9", "arm7")]
     rom = bytearray(0x200)
-    rom[0:12] = b"NOSTYRA LOAD"
-    rom[0x0C:0x10] = b"ZNSL"
+    rom[0:12] = b"NOSTYRA MORE" if has_effects else b"NOSTYRA LOAD"
+    rom[0x0C:0x10] = b"ZNSM" if has_effects else b"ZNSL"
     rom[0x10:0x12] = b"00"
     for at, (entry, address, image) in zip((0x20, 0x30), programs):
         struct.pack_into("<IIII", rom, at, len(rom), entry, address, len(image))

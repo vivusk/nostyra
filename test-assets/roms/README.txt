@@ -410,6 +410,21 @@ of the hardware (about 1900 polygons, 5500 vertices, large translucent layers), 
 the heavy one again. No input, no sound. The picture depends on the frame counter
 only. At 0x023FF000 it keeps numbers to compare; see ./src/nds-load/hardware.h.
 
+nostyra-test-effects.nds — Nostyra Nintendo DS effects ROM
+==========================================================
+
+Author:  Nostyra contributors (self-written, 2026)
+License: GPL-3.0-or-later (full text in ./LICENSE).
+Source:  the same files as nostyra-test-load.nds, built with EFFECTS defined.
+Rebuild: python test-assets/roms/src/build-nostyra-test-nds-load.py --effects
+SHA1:    nostyra-test-effects.nds 82dff818aac0e09f82e499fef1f97499ceb35309
+
+The load ROM with sound and the later parts of the 3D renderer, to measure what each
+of them costs and to compare their pictures. A new scene begins every 256 frames:
+heavy with sound, the same with shadows, fog, edge marking, smooth borders and wire
+frames, the limits of the hardware with sound, the same with those effects, then the
+usual game with the effects, in front of a plain and of a drawn rear plane. No input.
+
 nostyra-test.dol, nostyra-test-wii.dol — Nostyra GameCube and Wii test programs
 ===============================================================================
 
