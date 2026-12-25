@@ -352,6 +352,10 @@ impl Console {
                 self.attend_gx_soon(ARM9, now);
             }
         }
+        // Its interrupt is due again once this has been worked off.
+        if self.gx.interrupt != 0 && self.gx.due == NEVER && !self.gx.wants_interrupt() {
+            self.attend_gx_soon(ARM9, now);
+        }
         debug_assert!(self.gx.count as usize <= ENTRIES - MARGIN / 2);
     }
 
