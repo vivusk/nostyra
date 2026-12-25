@@ -95,7 +95,11 @@ impl<'a> Side<'a> {
                 (pixel - i32::from(a.x)).unsigned_abs(),
                 i32::from(b.x - a.x).unsigned_abs(),
             ),
-            _ => (i32::from(line - a.y) as u32, i32::from(b.y - a.y) as u32),
+            // The last side goes up if the state was damaged.
+            _ => (
+                i32::from(line - a.y).max(0) as u32,
+                i32::from(b.y - a.y).max(0) as u32,
+            ),
         };
         let length = length.max(1);
         let at = at.min(length);

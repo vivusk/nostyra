@@ -378,3 +378,26 @@ fn without_blending_the_higher_alpha_stays() {
     assert_eq!(bench.at(50, 40), 31 << 24 | BLUE);
     assert_eq!(bench.at(70, 40), 10 << 24 | BLUE);
 }
+
+/// As a damaged state may have it. The numbers must not overflow, which the tests check only
+/// without `--release`.
+#[test]
+fn a_polygon_may_say_that_it_goes_on_below_its_corners() {
+    let mut bench = Bench::new(0);
+    let corners = [[100, 30], [40, 60], [60, 99], [100, 69]];
+    bench.polygon(0, &corners.map(|[x, y]| [x, y, 0, 0]));
+    bench.show();
+    let console = &mut bench.0;
+    // So that it is drawn again.
+    console.gx.lists.serial += 1;
+    for list in &mut console.gx.lists.lists {
+        list.polygons[0].bottom = 192;
+        for (i, vertex) in list.vertices[..4].iter_mut().enumerate() {
+            vertex.w = 0x7000 + i as u32;
+        }
+    }
+    console
+        .raster
+        .render(console.gx.finished(), &mut console.memory, &console.vram);
+    assert_ne!(bench.at(80, 60) >> 24, 0);
+}

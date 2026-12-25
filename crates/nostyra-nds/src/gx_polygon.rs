@@ -91,7 +91,7 @@ impl StateItem for List {
 
 /// One list is being filled while the other one is drawn.
 pub struct Lists {
-    lists: [List; 2],
+    pub(crate) lists: [List; 2],
     /// The one that is being filled.
     filling: u8,
     /// Too many polygons or vertices.
