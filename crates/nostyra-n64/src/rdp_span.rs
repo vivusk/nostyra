@@ -404,7 +404,7 @@ impl Pipeline {
         ram: &mut Ram,
     ) {
         let field = |shift: u32| (word >> shift & 0xFFF) as i32 >> 2;
-        let (left, top) = (field(12), field(0));
+        let top = field(0);
         let (pixels, lines) = whole_pixels(word, &self.scissor);
         let descriptor = self.textures.tiles[tile];
         let row = (self.image.address >> self.image.size.saturating_sub(1)) as i32;
@@ -412,10 +412,14 @@ impl Pipeline {
         let across = i32::from(across) >> if self.image.size == 1 { 3 } else { 2 };
         for y in lines {
             self.work += time_to_copy((pixels.end - pixels.start).max(0) as u64);
+            if !self.scissor.shows(y) {
+                continue;
+            }
             let t = i32::from(t) + ((i32::from(down) * (y - top)) >> 5);
             let t = wrap_one(t, &descriptor.t);
             for x in pixels.clone() {
-                let s = i32::from(s) + ((across * (x - left)) >> 5);
+                // It begins with the first texel also if the left side is cut off.
+                let s = i32::from(s) + ((across * (x - pixels.start)) >> 5);
                 let s = wrap_one(s, &descriptor.s);
                 let raw = self.textures.raw(&descriptor, s, t);
                 let at = (row + y * self.image.width as i32 + x) as u32;

@@ -411,21 +411,21 @@ fn depth_is_compared_with_the_coverage_that_alpha_leaves() {
 #[test]
 fn colours_count_from_where_the_edge_is_farthest_out() {
     let triangle = [
-        0x0C00_001E_000E_0001,
-        0x0003_1999_0001_A666,
-        0x0014_AA5F_FFFE_89B5,
-        0x0015_9F81_FFFA_B52B,
-        0x00FF_0007_005E_00FF,
-        0x000C_FFF3_0009_0000,
-        0x8469_3DCB_D3DC_0000,
-        0xB6F5_9E23_6B14_0000,
-        0xFFE9_000B_0014_0000,
-        0xFFFC_FFF8_0022_0000,
-        0xEE58_08D3_B08D_0000,
-        0x8551_EE45_75B7_0000,
+        0x0C00_001A_0009_0006,
+        0x0000_3762_0006_9DE0,
+        0x000D_DCDC_0002_A1B9,
+        0x0019_2749_FFEC_0CE0,
+        0x008B_004C_0024_00FF,
+        0xFFFC_0000_FFF6_0000,
+        0x1999_9999_9999_0000,
+        0xAF41_CD92_436D_0000,
+        0x0003_001C_000A_0000,
+        0x000C_001A_0024_0000,
+        0xCCCC_CCCC_CCCC_0000,
+        0x867A_AFC8_6C9C_0000,
     ];
     let expected = [
-        0x33_9981, 0x40_8D8A, 0x4D_8093, 0x59_749D, 0x66_67A6, 0x73_5BB0, 0x7F_4FB9, 0x8C_42C2,
+        0xBE_7BB9, 0xBA_7CB0, 0xB7_7DA6, 0xB4_7E9C, 0xB0_7E93, 0xAD_7F89, 0xAA_807F, 0xA6_8175,
     ];
     let mut paper = Paper::new();
     paper.send(&[
@@ -434,7 +434,44 @@ fn colours_count_from_where_the_edge_is_farthest_out() {
     ]);
     paper.combine([SHADE; 2]);
     paper.pipeline.command(&triangle, &mut paper.ram);
-    let line = IMAGE + 5 * WIDTH as u32 * 4;
+    let line = IMAGE + 3 * WIDTH as u32 * 4;
     let line = [6, 7, 8, 9, 10, 11, 12, 13].map(|x| paper.ram.read32(line + x * 4) >> 8);
     assert_eq!(line, expected);
+}
+
+/// The border on the right belongs to what is filled and copied. What is copied begins with the
+/// first texel also if the left side is cut off.
+#[test]
+fn borders_of_fills_and_copies() {
+    let mut paper = Paper::new();
+    paper.send(&[
+        0x3F << 56 | 2 << 51 | (WIDTH - 1) << 32 | u64::from(IMAGE),
+        0x2D << 56 | 8 << 44 | 16 << 12 | 1 << 2,
+        0x2F << 56 | 3 << 52,
+        0x37 << 56 | 0xABCD_ABCD,
+        0x36 << 56 | 127 << 44,
+    ]);
+    let filled = |paper: &Paper| {
+        let pixels = (0..WIDTH as u32).map(|x| paper.ram.read16(IMAGE + x * 2));
+        pixels.collect::<Vec<u16>>()
+    };
+    let is_filled = filled(&paper)
+        .iter()
+        .map(|v| *v == 0xABCD)
+        .collect::<Vec<_>>();
+    let expected = (0..WIDTH).map(|x| (2..=4).contains(&x)).collect::<Vec<_>>();
+    assert_eq!(is_filled, expected);
+
+    for n in 0..32 {
+        paper.ram.write16(TEXTURE + n * 2, n as u16);
+    }
+    paper.send(&[
+        0x3D << 56 | 2 << 51 | 31 << 32 | u64::from(TEXTURE),
+        0x35 << 56 | 2 << 51 | 8 << 41,
+        0x34 << 56 | 124 << 12,
+        0x2F << 56 | 2 << 52,
+    ]);
+    let rectangle = [0x24 << 56 | 124 << 44, 4 << 26 | 1 << 10];
+    paper.pipeline.command(&rectangle, &mut paper.ram);
+    assert_eq!(filled(&paper)[2..=4], [0, 1, 2]);
 }

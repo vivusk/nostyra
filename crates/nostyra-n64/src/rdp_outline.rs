@@ -138,7 +138,7 @@ impl Edges {
 pub fn whole_pixels(word: u64, scissor: &Scissor) -> (Range<i32>, Range<i32>) {
     let field = |shift: u32| (word >> shift & 0xFFF) as i32 >> 2;
     (
-        field(12).max(scissor.left >> 2)..(field(44) + 1).min((scissor.right + 3) >> 2),
+        field(12).max(scissor.left >> 2)..(field(44) + 1).min((scissor.right >> 2) + 1),
         field(0).max(scissor.top >> 2)..(field(32) + 1).min((scissor.bottom + 3) >> 2),
     )
 }
