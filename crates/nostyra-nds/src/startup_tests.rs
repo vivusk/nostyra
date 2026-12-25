@@ -9,8 +9,18 @@ use crate::interrupts::line;
 use crate::startup::checksum;
 use crate::state_tests::run;
 
-/// The button that folds the console.
-const FOLD: u16 = 1 << 12;
+const DRAW: Outputs = Outputs {
+    video: true,
+    audio: true,
+};
+
+/// What a menu does that folds the console.
+fn fold(console: &mut Console, is_closed: bool) {
+    console.options_changed(&|name| {
+        let is_lid = name == c"nostyra_nds_lid";
+        is_lid.then(|| if is_closed { "closed" } else { "open" }.to_owned())
+    });
+}
 
 fn refusal(rom: &[u8]) -> String {
     Console::start(rom).err().unwrap_or_default()
@@ -58,50 +68,46 @@ fn encrypted_files_are_refused() {
 #[test]
 fn unfolding_wakes_the_console_up() {
     let mut console = Console::start(&cartridge()).unwrap();
-    let hold = |console: &mut Console, buttons| {
-        let mut input = Input::NONE;
-        input.pads[0] = buttons;
-        console.step(
-            &input,
-            Outputs {
-                video: true,
-                audio: true,
-            },
-        );
+    let hold = |console: &mut Console, is_closed| {
+        fold(console, is_closed);
+        console.step(&Input::NONE, DRAW);
         let folded = console.read_io(ARM7, 0x0400_0134, 0) >> 23 & 1;
         let interrupts = &mut console.cores[ARM7].interrupts.requests;
         (folded, std::mem::take(interrupts) & line::HINGE)
     };
-    assert_eq!(hold(&mut console, 0), (0, 0));
-    assert_eq!(hold(&mut console, FOLD), (1, 0));
-    assert_eq!(hold(&mut console, FOLD), (1, 0));
-    assert_eq!(hold(&mut console, 0), (0, line::HINGE));
-    assert_eq!(hold(&mut console, 0), (0, 0));
+    assert_eq!(hold(&mut console, false), (0, 0));
+    assert_eq!(hold(&mut console, true), (1, 0));
+    assert_eq!(hold(&mut console, true), (1, 0));
+    assert_eq!(hold(&mut console, false), (0, line::HINGE));
+    assert_eq!(hold(&mut console, false), (0, 0));
+}
+
+/// The app rewinds with L2.
+#[test]
+fn no_button_folds_the_console() {
+    let mut console = Console::start(&cartridge()).unwrap();
+    let mut input = Input::NONE;
+    input.pads[0] = !0;
+    console.step(&input, DRAW);
+    assert_eq!(console.read_io(ARM7, 0x0400_0134, 0) >> 23 & 1, 0);
 }
 
 #[test]
 fn a_sleeping_console_stands_still() {
     let mut console = Console::start(&cartridge()).unwrap();
-    let mut hold = |buttons| {
-        let mut input = Input::NONE;
-        input.pads[0] = buttons;
-        console.step(
-            &input,
-            Outputs {
-                video: true,
-                audio: true,
-            },
-        );
-        if buttons == FOLD && !console.kept.asleep {
+    let mut hold = |is_closed| {
+        fold(&mut console, is_closed);
+        console.step(&Input::NONE, DRAW);
+        if is_closed && !console.kept.asleep {
             console.cores[ARM7].interrupts.enabled = line::HINGE;
             console.sleep();
         }
         (console.cores[ARM9].clock, console.audio.len())
     };
-    let (asleep_since, _) = hold(FOLD);
-    assert_eq!(hold(FOLD), (asleep_since, 2 * 547));
-    assert_eq!(hold(FOLD), (asleep_since, 2 * 547));
-    assert!(hold(0).0 > asleep_since);
+    let (asleep_since, _) = hold(true);
+    assert_eq!(hold(true), (asleep_since, 2 * 547));
+    assert_eq!(hold(true), (asleep_since, 2 * 547));
+    assert!(hold(false).0 > asleep_since);
     // Too late: it has been unfolded already.
     console.cores[ARM7].interrupts.requests = 0;
     console.sleep();

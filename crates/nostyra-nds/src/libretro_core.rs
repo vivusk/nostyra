@@ -13,12 +13,13 @@ use crate::sound::SAMPLE;
 use crate::video::{HEIGHT, LINES, LINE_TIME, SCREEN, WIDTH};
 
 const DRAWING_THREAD: &CStr = c"nostyra_nds_drawing_thread";
+/// Folding the console, for a menu: games are to notice it, but no button does it by chance.
+const LID: &CStr = c"nostyra_nds_lid";
 
 const CLOCK: f64 = 67_027_964.0;
 
-/// libretro numbers of the buttons that fold the console while held (L2), press at the cursor (R2), blow into the microphone
+/// libretro numbers of the buttons that press at the cursor (R2), blow into the microphone
 /// while held (L3) and swap the screens (R3).
-const FOLD: u16 = 12;
 const BLOW: u16 = 14;
 const TOUCH: u16 = 13;
 const SWAP_SCREENS: u16 = 15;
@@ -53,10 +54,14 @@ impl Machine for Console {
     const HAS_STICKS: bool = true;
     const HAS_POINTER: bool = true;
 
-    const OPTIONS: &'static [(&'static CStr, &'static CStr)] = &[(
-        DRAWING_THREAD,
-        c"Draw on a second processor; enabled|disabled",
-    )];
+    const OPTIONS: &'static [(&'static CStr, &'static CStr)] = &[
+        (
+            DRAWING_THREAD,
+            c"Draw on a second processor; enabled|disabled",
+        ),
+        (LID, c"Lid of the console; open|closed"),
+    ];
+    const OPTIONS_CHANGE: bool = true;
 
     fn load(_: &Content<'_>, _: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Self> {
         None
@@ -85,6 +90,7 @@ impl Machine for Console {
         if draws != self.raster.draws_on_a_thread() {
             self.raster.draw_on_a_thread(draws);
         }
+        self.is_closed = option(LID).as_deref() == Some("closed");
     }
 
     fn reset(&mut self) {
@@ -93,6 +99,7 @@ impl Machine for Console {
             console.card.backup.reset();
             let has_thread = self.raster.draws_on_a_thread();
             console.raster.draw_on_a_thread(has_thread);
+            console.is_closed = self.is_closed;
             // The frontend knows where the memory lies.
             let Console { memory, .. } = &console;
             self.memory.bytes.copy_from_slice(&memory.bytes[..]);
@@ -113,7 +120,7 @@ impl Machine for Console {
             self.look_at_keys(side);
         }
         self.touch(pad, input);
-        self.fold(pad >> FOLD & 1 != 0);
+        self.fold(self.is_closed);
         self.spi.blows = pad >> BLOW & 1 != 0;
         self.rtc.set_host_time(local_time());
         self.is_visible = outputs.video;
