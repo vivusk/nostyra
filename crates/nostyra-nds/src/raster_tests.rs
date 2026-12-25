@@ -6,6 +6,7 @@
 use crate::console::Console;
 use crate::gx_light::Light;
 use crate::gx_matrix::Matrix;
+use crate::raster_span::divide;
 use crate::state_tests::{run, LOAD_ROM};
 use crate::video::{SCREEN, WIDTH};
 use crate::vram::Vram;
@@ -508,5 +509,20 @@ fn there_is_no_shadow_without_a_mask() {
         bench.show();
         assert_eq!(bench.at(40, 40) == 31 << 24 | RED, !has_mask);
         assert_eq!(bench.at(75, 40), 31 << 24 | RED);
+    }
+}
+
+#[test]
+fn dividing_with_the_table_is_exact() {
+    for length in 1..512 {
+        let is_right = |value: i32| divide(value, length) == value.div_euclid(length as i32);
+        // Around every multiple, where a wrong rounding shows first.
+        let most = (1 << 25) / length as i32;
+        for times in (0..=most).step_by(1 + most as usize / 4000).chain([most]) {
+            let value = times * length as i32;
+            for value in [value - 1, value, value + 1] {
+                assert!(is_right(value) && is_right(-value), "{value} / {length}");
+            }
+        }
     }
 }

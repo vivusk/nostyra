@@ -223,17 +223,17 @@ fn the_load_program_always_does_the_same() {
     let now = numbers(LOAD_ROM, [60, 540, 520]);
     let expected = [
         [
-            0xEE10_B2B8_0864_99E3,
+            0xA26C_BB74_8EC2_0A51,
             0xCF9F_81C1_BAB2_9388,
             0x4DF5_6D43_B8CF_6695,
         ],
         [
-            0x11A6_4F5B_A97F_3C60,
+            0x5819_5FD7_015C_9C54,
             0x19E3_E082_C926_F4F2,
             0xEA8E_88C9_8089_B435,
         ],
         [
-            0x4C82_B755_8DE9_6DFE,
+            0x5C77_286D_ADB7_16B5,
             0x902D_536E_B51D_4F3E,
             0xA74B_84FC_442F_54A5,
         ],
@@ -257,9 +257,9 @@ fn the_effects_program_always_does_the_same() {
             0xB634_4B80_08A1_F100,
         ],
         [
-            0xA3C1_B5CD_C419_D979,
+            0xB37A_8529_EE87_ECA1,
             0xD5D7_4409_03A5_282A,
-            0x4ECD_4CF8_162F_B643,
+            0x6349_61AE_2471_7836,
         ],
     ];
     assert!(now == expected, "now {now:#X?}");

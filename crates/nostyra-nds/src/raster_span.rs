@@ -140,6 +140,15 @@ static SHARES: [i64; 512] = {
     shares
 };
 
+/// `value / length`, rounded down. Exact for values of up to 25 bits, which differences of
+/// texture coordinates times a part of the length are, and lengths below 512.
+#[inline(always)]
+pub fn divide(value: i32, length: usize) -> i32 {
+    // Rounded up for positive values, so that whole results come out as such.
+    let share = SHARES[length & 511] + i64::from(value > 0);
+    ((i64::from(value) * share) >> LINEAR) as i32
+}
+
 pub type Draw = fn(&Paint<'_>, Row<'_>, &End, &End);
 
 pub static DRAW: [Draw; MODES] = [

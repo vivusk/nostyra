@@ -31,7 +31,7 @@ use crate::{bios, startup};
 /// is ahead does not see what the other one writes to the shared memory in this time. After a
 /// vertical blank the ARM9 of many games reads a counter there that the ARM7 has raised a few
 /// hundred cycles before.
-const TURN: u64 = 128;
+const TURN: u64 = 256;
 
 /// The bit in which its addresses differ from those of other registers.
 const RADIO: u32 = 0x80_0000;

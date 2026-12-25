@@ -4,7 +4,7 @@ use std::cmp::Ordering;
 
 use crate::gx_polygon::{Polygon, Vertex};
 use crate::raster_band::Band;
-use crate::raster_span::{Draw, End, Paint, Pixel, Row, COVERAGE, EDGE, FRESH};
+use crate::raster_span::{divide, Draw, End, Paint, Pixel, Row, COVERAGE, EDGE, FRESH};
 use crate::video::WIDTH;
 
 /// One side of a polygon, from line to line.
@@ -113,7 +113,7 @@ impl<'a> Side<'a> {
         };
         let mix = |a: i32, b: i32| {
             let step = if is_linear {
-                ((b - a) * at as i32).div_euclid(length as i32)
+                divide((b - a) * at as i32, length as usize)
             } else {
                 ((b - a) * factor) >> 9
             };
@@ -226,7 +226,7 @@ impl Band {
             return self.fill_line(corners, polygon.top, paint, draw, style);
         }
         let has_borders = style.is_frame || style.smooths || style.marks || style.is_full;
-        let is_line = is_line(corners);
+        let is_line = !has_borders && is_line(corners);
         let mut sides = [
             Side::new(corners, first, 1),
             Side::new(corners, first, corners.len() - 1),
