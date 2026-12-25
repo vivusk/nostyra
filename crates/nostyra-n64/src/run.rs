@@ -47,6 +47,8 @@ impl Console {
     #[inline(never)]
     fn find_block(&mut self, start: u32) -> Option<(usize, u16)> {
         let mut opcodes = [0; 34];
+        // The time when each of them had arrived.
+        let mut times = [0; 34];
         let mut count = 0;
         let mut wanted = opcodes.len();
         while count < wanted {
@@ -89,6 +91,7 @@ impl Console {
                 Ok(opcode) => opcodes[count] = opcode as u32,
                 Err(_) => break,
             }
+            times[count] = self.clock;
             count += 1;
         }
         let block = self.code.decode_elsewhere(&opcodes[..count]);
@@ -101,6 +104,8 @@ impl Console {
             self.raise(code, address, true);
             return None;
         }
+        // Those behind the block were only looked at to see where it ends.
+        self.clock = times[usize::from(block & 63) - 1];
         Some((ELSEWHERE, block))
     }
 
@@ -498,7 +503,10 @@ impl Console {
                     let address = (a!() as u32).wrapping_add(op.imm);
                     match self.load_part(op.kind, address, b!(), now!()) {
                         Ok(value) => set!(value),
-                        Err(code) => fault!(code),
+                        Err(code) => {
+                            self.note_bad_address(address, code);
+                            fault!(code);
+                        }
                     }
                 }
                 Kind::StoreByte => store!(1, write8, u8, b!()),
@@ -511,6 +519,7 @@ impl Console {
                 | Kind::StoreDoubleRight => {
                     let address = (a!() as u32).wrapping_add(op.imm);
                     if let Err(code) = self.store_part(op.kind, address, b!(), now!()) {
+                        self.note_bad_address(address, code);
                         fault!(code);
                     }
                 }

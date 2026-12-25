@@ -79,6 +79,19 @@ fn an_endless_loop_stays_one() {
     assert_eq!(play(false), play(true));
 }
 
+/// Uncached code waits for memory once per instruction that runs, not for those behind it.
+#[test]
+fn code_that_is_not_cached_takes_its_time() {
+    let mut console = with_program(&[COUNT, 0x1000_FFFE, NOP]);
+    console.cpu.pc = 0xA000_2000;
+    run(&mut console, 1_000_000);
+    let turn = 1_000_000 / console.cpu.r[8];
+    assert!(
+        (60..150).contains(&turn),
+        "{turn} cycles for three instructions"
+    );
+}
+
 /// A jump to its own place in RAM, but seen through the TLB: that leads elsewhere.
 #[test]
 fn a_jump_on_a_mapped_page_goes_where_it_says() {
@@ -103,3 +116,31 @@ fn a_jump_on_a_mapped_page_goes_where_it_says() {
     assert_eq!((console.cpu.r[8], console.cpu.pc), (1, 0x2004));
 }
 
+/// The handler of a TLB miss takes the page as the machine noted it, with the sign in the
+/// upper bits. TLBP has to know it again, whoever writes ENTRY_HI.
+#[test]
+fn a_page_in_the_upper_segments_is_found_again() {
+    let mut console = with_program(&[]);
+    console.note_bad_address(0xC000_2000, 2 | 1 << 31);
+    console.cpu.cop0[cop0::ENTRY_LO0] = 0x1F;
+    console.cpu.cop0[cop0::ENTRY_LO1] = 0x1F;
+    console.cpu.cop0[cop0::INDEX] = 3;
+    console.cop0_operation(2, 0);
+    let page = 0xC000_2000u32 as i32 as u64;
+    console.write_cop0(cop0::ENTRY_HI as u8, page, 0);
+    console.cop0_operation(8, 0);
+    assert_eq!(console.cpu.cop0[cop0::INDEX], 3);
+}
+
+/// The parts of a word that are loaded and stored one by one name their own address.
+#[test]
+fn a_failed_part_names_its_address() {
+    // LWL, LWR, LDL, LDR, SWL, SWR, SDL and SDR of r9, 5(r8), where nothing is mapped.
+    for code in [0x22, 0x26, 0x1A, 0x1B, 0x2A, 0x2E, 0x2C, 0x2D] {
+        let mut console = with_program(&[code << 26 | 8 << 21 | 9 << 16 | 5]);
+        console.cpu.r[8] = 0x0010_0000;
+        console.next_event = console.clock + 1;
+        console.run_cpu();
+        assert_eq!(console.cpu.cop0[cop0::BAD_ADDRESS], 0x0010_0005, "{code:x}");
+    }
+}

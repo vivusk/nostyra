@@ -52,6 +52,9 @@ pub mod cop0 {
     pub const ERROR_EPC: usize = 30;
 }
 
+/// The bits that this register has: the others stay 0, whoever writes it.
+const ENTRY_HI: u64 = 0xC000_00FF_FFFF_E0FF;
+
 #[derive(Clone, Copy, Default)]
 pub struct TlbEntry {
     pub mask: u32,
@@ -246,7 +249,7 @@ impl Console {
             | (long >> 13 & 0x7FF_FFFF) << 4
             | (long >> 62 & 3) << 31;
         if matches!(code & 31, 1..=3) {
-            c[cop0::ENTRY_HI] = c[cop0::ENTRY_HI] & 0xFF | long & !0x1FFF;
+            c[cop0::ENTRY_HI] = c[cop0::ENTRY_HI] & 0xFF | long & ENTRY_HI & !0x1FFF;
         }
     }
 
@@ -277,7 +280,7 @@ impl Console {
             cop0::WIRED => value & 63,
             cop0::ENTRY_HI => {
                 self.cpu.forget_pages();
-                value & 0xC000_00FF_FFFF_E0FF
+                value & ENTRY_HI
             }
             cop0::COUNT => {
                 self.set_count(value as u32, now);
