@@ -308,3 +308,25 @@ fn inputs_that_are_not_there_are_the_same_every_time() {
         }
     }
 }
+
+/// With two cycles, the alpha of the first one is compared.
+#[test]
+fn the_first_of_two_cycles_decides_if_a_pixel_is_drawn() {
+    const PRIMITIVE_ALPHA: Combine = [[15, 15, 31, 4], [7, 7, 7, 3]];
+    for (first, drawn) in [(200, true), (100, false)] {
+        let mut paper = Paper::new();
+        let (primitive, shade) = if drawn {
+            (first, 100.0)
+        } else {
+            (first, 200.0)
+        };
+        paper.send(&[
+            0x2F << 56 | NO_DITHER | TWO_CYCLES | 3 << 26 | 2 << 18 | 1,
+            0x39 << 56 | 128,
+            0x3A << 56 | primitive,
+        ]);
+        paper.combine([PRIMITIVE_ALPHA, SHADE]);
+        let line = paper.reds([[77.0, 0.0, 0.0, shade], [0.0; 4]], NOTHING, 0);
+        assert_eq!(line[8], if drawn { 77 } else { (BEHIND >> 24) as u8 });
+    }
+}

@@ -219,8 +219,27 @@ impl Pipeline {
             for_all!(blocks, channel, |b, i| channel[b][i].clamp(0, 255));
         }
 
+        // With two cycles, the alpha of the first one is compared.
+        let mut compared = NONE;
+        if modes.compare_alpha && two_cycles {
+            for_all!(blocks, compared, |b, i| {
+                let alpha = batch.combined[3][b][i].clamp(0, 255);
+                let coverage = batch.coverage[b][i];
+                let alpha = match (modes.alpha_from_coverage, modes.coverage_times_alpha) {
+                    (false, _) => alpha,
+                    (true, false) => coverage << 5,
+                    (true, true) => (one(alpha) * coverage + 4) >> 3,
+                };
+                alpha.min(255)
+            });
+        }
         fix_alpha(batch, blocks, modes, &mut self.noise);
         if modes.compare_alpha {
+            let compared = if two_cycles {
+                &compared
+            } else {
+                &batch.colour[3]
+            };
             let limit = self.constants.blend[3];
             for b in 0..blocks {
                 let limits = if modes.alpha_noise {
@@ -229,7 +248,7 @@ impl Pipeline {
                     [limit; 8]
                 };
                 batch.alive[b] =
-                    each(|i| batch.alive[b][i] & -i32::from(batch.colour[3][b][i] >= limits[i]));
+                    each(|i| batch.alive[b][i] & -i32::from(compared[b][i] >= limits[i]));
             }
         }
         blend(
