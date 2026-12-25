@@ -27,8 +27,8 @@ const SENT_PAGE: usize = PAGE + PAGE / 2;
 const RUN: usize = 16;
 
 enum Step {
-    /// A page as it is in RAM now, except for the part that the helper has drawn on.
-    Page(usize, Range<usize>),
+    /// A page as it is in RAM now, except for the parts that the helper has drawn on.
+    Page(usize, [Span; 2]),
     /// So many words of commands.
     Words(usize),
 }
@@ -193,8 +193,12 @@ impl Packet {
             match step {
                 Step::Page(page, drawn) => {
                     if let Some(bytes) = pages.next() {
-                        take_page(ram, *page, bytes, 0..drawn.start);
-                        take_page(ram, *page, bytes, drawn.end..PAGE);
+                        let mut from = 0;
+                        for span in drawn.iter().filter(|span| !span.is_empty()) {
+                            take_page(ram, *page, bytes, from..span.from.into());
+                            from = span.to.into();
+                        }
+                        take_page(ram, *page, bytes, from..PAGE);
                     }
                 }
                 Step::Words(count) => {
@@ -217,7 +221,7 @@ impl Packet {
         self.is_last = false;
     }
 
-    fn add_page(&mut self, page: usize, drawn: Range<usize>, ram: &Ram) {
+    fn add_page(&mut self, page: usize, drawn: [Span; 2], ram: &Ram) {
         put_page(ram, page, &mut self.pages);
         self.steps.push(Step::Page(page, drawn));
     }
@@ -232,41 +236,126 @@ impl Packet {
     }
 }
 
-/// What the helper has drawn on a page since it was brought back.
+/// Some bytes of a page that the helper has drawn on. They begin and end at multiples of eight.
 #[derive(Clone, Copy)]
-struct Drawn {
-    /// The last packet that does, or that brings the page.
+struct Span {
+    /// The last packet that does.
     by: u64,
-    /// All of it lies between these two, which are multiples of eight.
     from: u16,
     to: u16,
 }
 
-impl Drawn {
-    const NOTHING: Self = Self {
+impl Span {
+    const EMPTY: Self = Self {
         by: 0,
         from: 0,
         to: 0,
     };
 
-    fn part(&self) -> Range<usize> {
+    fn is_empty(&self) -> bool {
+        self.to == 0
+    }
+
+    fn range(&self) -> Range<usize> {
         self.from.into()..self.to.into()
     }
 
-    fn add(&mut self, bytes: &Range<usize>, by: u64) {
-        let from = (bytes.start % PAGE) as u16 & !7;
-        let to = ((bytes.end - 1) % PAGE) as u16 / 8 * 8 + 8;
-        (self.from, self.to) = if self.to == 0 {
-            (from, to)
-        } else {
-            (self.from.min(from), self.to.max(to))
-        };
-        self.by = by;
+    /// Both, and what is in between.
+    fn and(&self, other: &Self) -> Self {
+        Self {
+            by: self.by.max(other.by),
+            from: self.from.min(other.from),
+            to: self.to.max(other.to),
+        }
+    }
+
+    /// The bytes between the two. Negative if they lie on each other.
+    fn gap(&self, other: &Self) -> i32 {
+        i32::from(self.from.max(other.from)) - i32::from(self.to.min(other.to))
     }
 
     fn touches(&self, bytes: &Range<usize>) -> bool {
         let start = bytes.start % PAGE;
         start < self.to.into() && start + bytes.len() > self.from.into()
+    }
+}
+
+/// What the helper has drawn on a page since it was brought back. A page can hold the end of
+/// one picture and the beginning of the next. Programs use the room between the two.
+#[derive(Clone, Copy)]
+struct Drawn {
+    /// The last packet that brings the page.
+    sent: u64,
+    /// In order. The second one is empty if there is only one.
+    spans: [Span; 2],
+}
+
+impl Drawn {
+    const NOTHING: Self = Self {
+        sent: 0,
+        spans: [Span::EMPTY; 2],
+    };
+
+    fn add(&mut self, bytes: &Range<usize>, by: u64) {
+        let new = Span {
+            by,
+            from: (bytes.start % PAGE) as u16 & !7,
+            to: ((bytes.end - 1) % PAGE) as u16 / 8 * 8 + 8,
+        };
+        let [first, second] = self.spans;
+        self.spans = if first.is_empty() {
+            [new, Span::EMPTY]
+        } else if second.is_empty() {
+            if first.gap(&new) <= 0 {
+                [first.and(&new), Span::EMPTY]
+            } else if new.from < first.from {
+                [new, first]
+            } else {
+                [first, new]
+            }
+        } else {
+            let (first, second) = if first.gap(&new) <= second.gap(&new) {
+                (first.and(&new), second)
+            } else {
+                (first, second.and(&new))
+            };
+            if first.gap(&second) <= 0 {
+                [first.and(&second), Span::EMPTY]
+            } else {
+                [first, second]
+            }
+        };
+    }
+
+    /// The packet that has to be done before these bytes are right. `None` if they are.
+    fn after(&self, bytes: &Range<usize>) -> Option<u64> {
+        let touched = self.spans.iter().filter(|span| span.touches(bytes));
+        touched.map(|span| span.by).max()
+    }
+
+    /// The packet after which the helper has all of the page.
+    fn last(&self) -> u64 {
+        self.sent.max(self.spans[0].by).max(self.spans[1].by)
+    }
+
+    /// Whether a part of it is ready after this packet.
+    fn is_ready(&self, after: u64) -> bool {
+        let mut spans = self.spans.iter();
+        spans.any(|span| !span.is_empty() && span.by <= after)
+    }
+
+    /// Takes the parts out that are ready.
+    fn take(&mut self, after: u64) -> [Span; 2] {
+        let [first, second] = self.spans;
+        let is_ready = |span: &Span| span.by <= after;
+        let (taken, left) = match (is_ready(&first), is_ready(&second)) {
+            (true, true) => ([first, second], [Span::EMPTY; 2]),
+            (true, false) => ([first, Span::EMPTY], [second, Span::EMPTY]),
+            (false, true) => ([second, Span::EMPTY], [first, Span::EMPTY]),
+            (false, false) => ([Span::EMPTY; 2], [first, second]),
+        };
+        self.spans = left;
+        taken
     }
 }
 
@@ -283,8 +372,10 @@ pub struct Helper {
     all_work: u64,
     /// For pages that are away.
     drawn: Box<[Drawn; PAGES]>,
-    /// Pages that are on their way back.
-    asked: Vec<usize>,
+    /// Pages that are on their way back, and after which packet.
+    asked: (Vec<usize>, u64),
+    /// How often the machine has asked for something, and waited for it.
+    pub waits: u64,
     /// Only while the helper has the settings.
     outline: Option<Outline>,
 }
@@ -306,7 +397,8 @@ impl Helper {
             work: 0,
             all_work: 0,
             drawn: Box::new([Drawn::NOTHING; PAGES]),
-            asked: Vec::new(),
+            asked: Default::default(),
+            waits: 0,
             outline: None,
         })
     }
@@ -345,9 +437,9 @@ impl Helper {
     /// Sees to it that the helper has all of a page.
     fn lend(&mut self, page: usize, ram: &mut Ram) {
         if ram.marks[page] & mark::COPIED == 0 {
-            self.packet.add_page(page, self.drawn[page].part(), ram);
+            self.packet.add_page(page, self.drawn[page].spans, ram);
             ram.marks[page] |= mark::COPIED;
-            self.drawn[page].by = self.number;
+            self.drawn[page].sent = self.number;
         }
     }
 
@@ -375,29 +467,30 @@ impl Helper {
     /// ready as well.
     pub fn bring_back(&mut self, bytes: Range<usize>, ram: &mut Ram) {
         let page = bytes.start / PAGE;
-        if !self.drawn[page].touches(&bytes) {
+        let Some(after) = self.drawn[page].after(&bytes) else {
             return;
-        }
-        let after = self.drawn[page].by;
+        };
         let ready = (page..PAGES.min(page + RUN))
-            .take_while(|n| ram.marks[*n] & mark::AWAY != 0 && self.drawn[*n].by <= after)
+            .take_while(|n| ram.marks[*n] & mark::AWAY != 0 && self.drawn[*n].is_ready(after))
             .collect();
-        self.ask(ready, None);
+        self.ask(ready, after, None);
         self.receive(ram);
     }
 
-    /// Asks for pages that are away, and for lines of the screen.
-    fn ask(&mut self, pages: Vec<usize>, screen: Option<(Screen, Range<usize>)>) {
+    /// Asks for pages that are away, as they are after a packet, and for lines of the screen.
+    fn ask(&mut self, pages: Vec<usize>, after: u64, screen: Option<(Screen, Range<usize>)>) {
         let seen = screen.iter().flat_map(|(screen, rows)| {
             let bytes = screen.bytes(rows.clone());
             pieces(bytes.start, bytes.len()).map(|piece| piece.start / PAGE)
         });
-        let needed = pages.iter().copied().chain(seen);
-        let after = needed.map(|page| self.drawn[page].by).max().unwrap_or(0);
+        let after = seen
+            .map(|page| self.drawn[page].last())
+            .fold(after, u64::max);
         if after >= self.number {
             self.send();
         }
-        self.asked.clone_from(&pages);
+        self.waits += 1;
+        self.asked = (pages.clone(), after);
         let mut desk = self.shared.desk();
         desk.request = Some(Request {
             pages,
@@ -409,11 +502,15 @@ impl Helper {
 
     fn receive(&mut self, ram: &mut Ram) {
         let bytes = self.shared.wait_for(|desk| desk.answer.take());
-        for (page, bytes) in self.asked.drain(..).zip(bytes.as_chunks::<SENT_PAGE>().0) {
-            take_page(ram, page, bytes, self.drawn[page].part());
-            // The number stays: lines of the screen can still wait for it.
-            (self.drawn[page].from, self.drawn[page].to) = (0, 0);
-            ram.marks[page] &= !mark::AWAY;
+        let (pages, after) = &self.asked;
+        for (page, bytes) in pages.iter().zip(bytes.as_chunks::<SENT_PAGE>().0) {
+            let drawn = &mut self.drawn[*page];
+            for span in drawn.take(*after) {
+                take_page(ram, *page, bytes, span.range());
+            }
+            if drawn.spans[0].is_empty() {
+                ram.marks[*page] &= !mark::AWAY;
+            }
         }
     }
 
@@ -424,10 +521,12 @@ impl Helper {
         let theirs = screen.bytes(half..screen.place.height);
         let can_help = pieces(theirs.start, theirs.len()).all(|piece| {
             let page = piece.start / PAGE;
-            let part = self.drawn[page].part();
             let start = piece.start % PAGE;
             ram.marks[page] & mark::COPIED != 0
-                || part.start <= start && start + piece.len() <= part.end
+                || self.drawn[page].spans.iter().any(|span| {
+                    let part = span.range();
+                    part.start <= start && start + piece.len() <= part.end
+                })
         });
         let own = if can_help {
             0..half
@@ -435,14 +534,17 @@ impl Helper {
             0..screen.place.height
         };
         let bytes = screen.bytes(own.clone());
-        let away = pieces(bytes.start, bytes.len()).filter(|piece| {
+        let away = pieces(bytes.start, bytes.len()).filter_map(|piece| {
             let page = piece.start / PAGE;
-            ram.marks[page] & mark::AWAY != 0 && self.drawn[page].touches(piece)
+            let is_away = ram.marks[page] & mark::AWAY != 0;
+            let after = is_away.then(|| self.drawn[page].after(&piece))??;
+            Some((page, after))
         });
-        let pages: Vec<usize> = away.map(|piece| piece.start / PAGE).collect();
+        let (pages, afters): (Vec<usize>, Vec<u64>) = away.unzip();
+        let after = afters.into_iter().max().unwrap_or(0);
         if can_help || !pages.is_empty() {
             let rows = can_help.then_some((*screen, half..screen.place.height));
-            self.ask(pages, rows);
+            self.ask(pages, after, rows);
             self.receive(ram);
         }
         vi.draw(screen, own, ram);
@@ -465,7 +567,7 @@ impl Helper {
         let away = (0..PAGES)
             .filter(|page| ram.marks[*page] & mark::AWAY != 0)
             .collect();
-        self.ask(away, None);
+        self.ask(away, self.number - 1, None);
         self.receive(ram);
     }
 }

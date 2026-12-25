@@ -252,3 +252,42 @@ fn a_game_can_end_while_something_is_drawn() {
     let limit = std::time::Duration::from_secs(60);
     ended.recv_timeout(limit).expect("the end takes too long");
 }
+
+/// The end of one picture and the beginning of the next lie on the same page. Conker's Bad Fur
+/// Day looks at a number between the two in every frame.
+#[test]
+fn room_between_two_pictures_is_not_waited_for() {
+    let mut consoles = pair(SMALL);
+    let page = 0x3000;
+    for console in &mut consoles {
+        console.ram.write32(page + 0x2FC, 0x1234_5678);
+        let commands = [
+            0x2D << 56 | 256 << 12 | 256,
+            0x2F << 56 | 3 << 52,
+            // The first one ends at 0x2C0 of the page, the second one begins at 0x300.
+            0x3F << 56 | 2 << 51 | 31 << 32 | u64::from(page - 0x140),
+            0x37 << 56 | 0xAAAA_AAAA,
+            0x36 << 56 | 124 << 44 | (16 * 4 - 1) << 32,
+            0x3F << 56 | 2 << 51 | 31 << 32 | u64::from(page + 0x300),
+            0x37 << 56 | 0xBBBB_BBBB,
+            0x36 << 56 | 124 << 44 | (16 * 4 - 1) << 32,
+        ];
+        for (at, command) in (LIST..).step_by(8).zip(commands) {
+            console.ram.write32(at, (command >> 32) as u32);
+            console.ram.write32(at + 4, command as u32);
+        }
+        console.write_dpc(0, LIST, 0);
+        console.write_dpc(1, LIST + 8 * 8, 0);
+    }
+    let waits = |console: &Console| console.rdp.helper.as_ref().unwrap().waits;
+    let console = &mut consoles[1];
+    let mut read = |at: u32| {
+        console.before_read(at);
+        (console.ram.read32(at), waits(console))
+    };
+    assert_eq!(read(page + 0x2FC), (0x1234_5678, 0));
+    assert_eq!(read(page + 0x2BC), (0xAAAA_AAAA, 1));
+    // The rest of the page is still away, or came along.
+    assert_eq!(read(page + 0x300).0, 0xBBBB_BBBB);
+    assert_same_state(&mut consoles, "afterwards");
+}
