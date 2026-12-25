@@ -1,5 +1,6 @@
 //! The cartridge: the ROM in any of the three byte orders.
 
+use crate::boot_chip::BootChip;
 use crate::memory::Ram;
 
 pub struct Cartridge {
@@ -21,27 +22,6 @@ const LARGE_EEPROMS: [[u8; 2]; 23] = [
     *b"B7", *b"GT", *b"FU", *b"CW", *b"CZ", *b"D6", *b"DO", *b"D2", *b"3D", *b"MX", *b"GC", *b"IM",
     *b"NB", *b"MV", *b"M8", *b"EV", *b"PP", *b"UB", *b"PD", *b"RZ", *b"R7", *b"EP", *b"YS",
 ];
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum BootChip {
-    Cic6103,
-    Cic6105,
-    Cic6106,
-    /// The 6101 and 6102 work alike.
-    Other,
-}
-
-impl BootChip {
-    /// The number that the loader expects from the chip.
-    pub fn seed(self) -> u32 {
-        match self {
-            Self::Cic6103 => 0x78,
-            Self::Cic6105 => 0x91,
-            Self::Cic6106 => 0x85,
-            Self::Other => 0x3F,
-        }
-    }
-}
 
 impl Cartridge {
     pub fn new(file: &[u8]) -> Option<Self> {

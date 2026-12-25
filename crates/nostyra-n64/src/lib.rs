@@ -6,6 +6,7 @@
 #![deny(unsafe_code)]
 
 mod ai;
+mod boot_chip;
 mod bus;
 #[cfg(test)]
 mod bus_tests;

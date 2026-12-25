@@ -3,7 +3,8 @@
 use nostyra_core_kit::{Input, Outputs};
 
 use crate::ai::Ai;
-use crate::cartridge::{BootChip, Cartridge};
+use crate::boot_chip::BootChip;
+use crate::cartridge::Cartridge;
 use crate::code::{Caches, Code};
 use crate::cpu::{cop0, exception, status, Cpu};
 use crate::memory::Ram;

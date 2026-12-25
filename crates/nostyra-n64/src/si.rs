@@ -10,6 +10,9 @@ pub struct Controller {
     pub stick: [i8; 2],
 }
 
+/// Where a game puts a question for the chip in the cartridge.
+const QUESTION: std::ops::Range<usize> = 48..63;
+
 /// How far the stick of a real controller goes.
 const STICK: i32 = 80;
 
@@ -246,6 +249,13 @@ impl Console {
             if self.si.pif[63] & 1 != 0 {
                 let large = self.cartridge.has_large_eeprom;
                 self.si.talk(&mut self.saves, large);
+            }
+            if self.si.pif[63] & 2 != 0 {
+                let chip = self.cartridge.boot_chip();
+                chip.answer(&mut self.si.pif[QUESTION]);
+                // The PIF leaves these behind.
+                self.si.pif[QUESTION.start - 2..QUESTION.start].fill(0);
+                self.si.pif[63] = 0;
             }
             self.before_writing(self.si.ram_address as usize, 64);
             for n in 0..64 {
