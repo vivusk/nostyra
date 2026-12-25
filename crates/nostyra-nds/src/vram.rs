@@ -2,9 +2,10 @@
 
 use nostyra_core_kit::state_fields;
 
-use crate::memory::{Memory, VRAM, VRAM_SIZE};
+use crate::memory::{Memory, EMPTY, MERGED, VRAM, VRAM_SIZE};
 
 pub const BANKS: usize = 9;
+const BLOCK_BITS: u32 = 14;
 /// Where the banks lie in video memory, and their sizes.
 const PLACES: [usize; BANKS] = [
     0, 0x2_0000, 0x4_0000, 0x6_0000, 0x8_0000, 0x9_0000, 0x9_4000, 0x9_8000, 0xA_0000,
@@ -20,9 +21,22 @@ pub struct Vram {
     pub control: [u8; BANKS],
     /// What the processors and the 2D units see. Follows from `control`.
     pub regions: Regions,
+    pub views: Views,
+    /// Where banks lie on top of each other: the banks, the block's address, and the place of
+    /// the copy with all of them.
+    overlaps: Vec<(u16, u32, usize)>,
 }
 
 state_fields!(Vram: control);
+
+/// For the 2D units: the place of each 16 KiB in memory. Blocks without a bank are empty.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Views {
+    pub background: [[u32; 32]; 2],
+    pub sprites: [[u32; 16]; 2],
+    pub background_palettes: [[u32; 2]; 2],
+    pub sprite_palettes: [u32; 2],
+}
 
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct Regions {
@@ -88,6 +102,54 @@ impl Vram {
             }
         }
         self.regions = regions;
+        self.arrange_views();
+    }
+
+    fn arrange_views(&mut self) {
+        let mut overlaps = Vec::new();
+        let mut view = |banks: u16, block: usize| {
+            let address = (block << BLOCK_BITS) as u32;
+            let place = match banks.count_ones() {
+                0 => EMPTY,
+                1 => Self::place(banks.trailing_zeros() as usize, address),
+                _ => {
+                    let copy = MERGED + (overlaps.len() << BLOCK_BITS);
+                    overlaps.push((banks, address, copy));
+                    copy
+                }
+            };
+            place as u32
+        };
+        let regions = &self.regions;
+        for unit in 0..2 {
+            // The second unit has only 128 KiB of each kind.
+            let few = if unit == 0 { 32 } else { 8 };
+            let mut background = [0; 32];
+            for (i, place) in background[..few].iter_mut().enumerate() {
+                *place = view(regions.background[unit][i], i);
+            }
+            let few_sprites = few.min(16);
+            let mut sprites = [0; 16];
+            for (i, place) in sprites[..few_sprites].iter_mut().enumerate() {
+                *place = view(regions.sprites[unit][i], i);
+            }
+            self.views.background[unit] = std::array::from_fn(|i| background[i % few]);
+            self.views.sprites[unit] = std::array::from_fn(|i| sprites[i % few_sprites]);
+            let palettes = &regions.background_palettes[unit];
+            self.views.background_palettes[unit] = [0, 1].map(|i| view(palettes[i], i));
+            self.views.sprite_palettes[unit] = view(regions.sprite_palettes[unit], 0);
+        }
+        self.overlaps = overlaps;
+    }
+
+    /// Brings the copies of blocks with several banks up to date.
+    pub fn merge_overlaps(&self, memory: &mut Memory) {
+        for &(banks, address, copy) in &self.overlaps {
+            for offset in (0..1 << BLOCK_BITS).step_by(2) {
+                let value = read_banks(memory, banks, address + offset as u32);
+                memory.set(copy + offset, value.to_le_bytes());
+            }
+        }
     }
 
     /// The banks a processor finds at an address from 0x06000000 on.

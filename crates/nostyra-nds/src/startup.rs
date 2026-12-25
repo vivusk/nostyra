@@ -3,6 +3,7 @@
 use crate::bios;
 use crate::console::{Console, ARM7, ARM9};
 use crate::cpu::{IRQ, SUPERVISOR, SYSTEM};
+use crate::firmware::SETTINGS_SIZE;
 use crate::memory::{MAIN, MAIN_SIZE};
 
 const HEADER_SIZE: usize = 0x170;
@@ -65,12 +66,12 @@ fn is_encrypted(rom: &[u8], start: usize) -> bool {
     };
     SECURE_AREA.contains(&start)
         && !area.starts_with(&DECRYPTED)
-        && rom[0x6C..0x6E] == checksum(area).to_le_bytes()
+        && rom[0x6C..0x6E] == checksum(0xFFFF, area).to_le_bytes()
 }
 
 /// CRC-16 as the console's files use it.
-pub fn checksum(bytes: &[u8]) -> u16 {
-    bytes.iter().fold(0xFFFF, |sum, &byte| {
+pub fn checksum(start: u16, bytes: &[u8]) -> u16 {
+    bytes.iter().fold(start, |sum, &byte| {
         (0..8).fold(sum ^ u16::from(byte), |sum, _| {
             sum >> 1 ^ if sum & 1 != 0 { 0xA001 } else { 0 }
         })
@@ -78,6 +79,37 @@ pub fn checksum(bytes: &[u8]) -> u16 {
 }
 
 impl Console {
+    /// What the console's own programs leave in main memory for the game.
+    fn leave_notes(&mut self) {
+        let number = self.card.number;
+        let sums = [0x15E, 0x6C].map(|at| self.rom.get(at..at + 2));
+        let [header, secure] =
+            sums.map(|sum| sum.map_or(0, |sum| u16::from_le_bytes([sum[0], sum[1]])));
+        for base in [0x3F_F800, 0x3F_FC00] {
+            for at in [0, 4] {
+                self.memory.set(MAIN + base + at, number.to_le_bytes());
+            }
+            for (at, sum) in [(8, header), (10, secure)] {
+                self.memory.set(MAIN + base + at, sum.to_le_bytes());
+            }
+        }
+        let halves = [
+            // Checksum of the ARM7's BIOS, in both places.
+            (0x3F_F850, 0x5835u16),
+            (0x3F_FC10, 0x5835),
+            // How the game was started: from its card.
+            (0x3F_FC40, 1),
+        ];
+        for (place, value) in halves {
+            self.memory.set(MAIN + place, value.to_le_bytes());
+        }
+        self.memory.set(MAIN + 0x3F_F880, 7u32.to_le_bytes());
+        self.memory.set(MAIN + 0x3F_F884, 6u32.to_le_bytes());
+        let settings = MAIN + 0x3F_FC80;
+        self.memory.bytes[settings..settings + SETTINGS_SIZE]
+            .copy_from_slice(&crate::firmware::settings());
+    }
+
     pub(crate) fn start_up(&mut self, header: &Header) {
         bios::install(&mut self.memory);
         self.system.control = 0x5_2078;
@@ -103,6 +135,7 @@ impl Console {
         let header_size = HEADER_SIZE.min(rom.len());
         self.memory.bytes[place..place + header_size].copy_from_slice(&rom[..header_size]);
         self.rom = rom;
+        self.leave_notes();
 
         // Stack pointers of interrupts, BIOS and program.
         let stacks = [

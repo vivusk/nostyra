@@ -22,17 +22,17 @@ impl StateItem for Bytes<'_> {
 
 impl SavedState for Console {
     const VERSION: u32 = VERSION;
-    const MAX_BATTERY_RAM: usize = 0;
+    const MAX_BATTERY_RAM: usize = crate::backup::MOST;
 
     fn tag(&self) -> [u8; 8] {
         *b"NOSTNDS\0"
     }
 
     fn battery_ram_size(&self) -> usize {
-        0
+        self.card.backup.len()
     }
 
-    fn sync_state(&mut self, codec: &mut StateCodec<'_>, _battery_ram: usize) {
+    fn sync_state(&mut self, codec: &mut StateCodec<'_>, battery_ram: usize) {
         codec.field(
             "memory",
             &mut Bytes(&mut self.memory.bytes[..USED.min(SIZE)]),
@@ -48,6 +48,15 @@ impl SavedState for Console {
         codec.field("gx", &mut self.gx);
         codec.field("raster", &mut self.raster.registers);
         codec.field("keys", &mut self.keys);
+        codec.field("cursor", &mut self.cursor);
+        codec.field("key_interrupt", &mut self.key_interrupt);
+        codec.field("screens", &mut self.screens);
+        codec.field("fifo", &mut self.fifo);
+        self.card.backup.sync(codec, battery_ram);
+        codec.field("card", &mut self.card.bus);
+        codec.field("spi", &mut self.spi);
+        codec.field("rtc", &mut self.rtc);
+        codec.field("sound", &mut self.sound);
         codec.field("kept", &mut self.kept);
         codec.field("system", &mut self.system);
         if codec.is_loading() {
@@ -73,6 +82,11 @@ impl Console {
         self.memory.map_all(&self.vram);
         self.raster.forget();
         self.video.repair(now);
+        self.card.bus.repair(now);
+        self.spi.repair();
+        self.rtc.repair();
+        self.cursor.x = self.cursor.x.clamp(0, 0xFFFF);
+        self.cursor.y = self.cursor.y.clamp(0, 0xBFFF);
         for timers in &mut self.timers {
             timers.repair(now);
         }

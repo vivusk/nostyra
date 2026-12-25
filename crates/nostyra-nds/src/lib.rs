@@ -5,7 +5,12 @@
 //! boundary in `nostyra-core-kit`.
 #![deny(unsafe_code)]
 
+mod backup;
 mod bios;
+mod bios_memory;
+mod bios_tables;
+mod capture;
+mod card;
 mod code;
 pub mod console;
 mod cp15;
@@ -13,6 +18,7 @@ mod cpu;
 mod decode_arm;
 mod decode_thumb;
 mod dma;
+mod firmware;
 mod gx;
 mod gx_clip;
 mod gx_commands;
@@ -28,9 +34,16 @@ mod memory;
 mod op;
 mod raster;
 mod raster_span;
+mod rtc;
 mod run;
 mod run_rare;
 mod save_state;
+mod screen;
+mod screen_backgrounds;
+mod screen_layers;
+mod screen_sprites;
+mod sound;
+mod spi;
 mod startup;
 #[cfg(test)]
 mod startup_tests;

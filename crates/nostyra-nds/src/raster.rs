@@ -90,9 +90,15 @@ impl Raster {
         self.made_from = None;
     }
 
-    /// 6 bits per colour from bits 0, 8 and 16 on, 5 bits of alpha from 24.
-    pub fn image(&self) -> &[u32] {
-        &self.colors
+    /// A line of the picture: 6 bits per colour from bits 0, 8 and 16 on, 5 bits of alpha
+    /// from 24.
+    pub fn line(&self, line: usize) -> &[u32; WIDTH] {
+        const EMPTY: &[u32; WIDTH] = &[0; WIDTH];
+        self.colors
+            .as_chunks::<WIDTH>()
+            .0
+            .get(line)
+            .unwrap_or(EMPTY)
     }
 
     pub fn render(&mut self, lists: &Lists, memory: &mut Memory, vram: &Vram) {

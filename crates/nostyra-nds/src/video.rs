@@ -2,9 +2,13 @@
 
 use nostyra_core_kit::state_fields;
 
+use crate::capture::Capture;
 use crate::console::{Console, ARM7, ARM9};
 use crate::dma::Start;
 use crate::interrupts::line;
+use crate::memory::VRAM;
+use crate::screen::{draw_line, Screen, Shows, View};
+use crate::screen_layers::{darken, lighten, widen};
 
 pub const WIDTH: usize = 256;
 /// Both screens, one above the other.
@@ -20,18 +24,18 @@ const RENDER_LINE: u16 = 215;
 
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct Video {
-    /// DISPCNT of both 2D units.
-    pub display: [u32; 2],
     /// The writable bits of DISPSTAT.
     status: [u16; 2],
     pub line: u16,
     line_start: u64,
     in_hblank: bool,
+    /// The picture of this frame is captured.
+    captures: bool,
     /// The next change.
     pub due: u64,
 }
 
-state_fields!(Video: display, status, line, line_start, in_hblank, due);
+state_fields!(Video: status, line, line_start, in_hblank, captures, due);
 
 impl Video {
     pub fn start(&mut self) {
@@ -81,6 +85,8 @@ impl Console {
                 }
             }
             if usize::from(self.video.line) < SCREEN {
+                self.draw_line();
+                self.screens.iter_mut().for_each(Screen::end_line);
                 self.trigger_dma(ARM9, Start::HBlank, now);
             }
             return;
@@ -97,8 +103,22 @@ impl Console {
                 self.request(side, line::LINE);
             }
         }
+        if usize::from(at) < SCREEN {
+            if at == 0 {
+                self.vram.merge_overlaps(&mut self.memory);
+                self.screens.iter_mut().for_each(Screen::begin_frame);
+                self.video.captures = self.captures();
+            }
+            // Eight pixels at a time.
+            for _ in 0..WIDTH / 8 {
+                self.trigger_dma(ARM9, Start::Picture, now);
+            }
+        }
         if usize::from(at) == SCREEN {
             self.frame_done = true;
+            if std::mem::take(&mut self.video.captures) {
+                self.screens[0].capture_ends();
+            }
             for side in [ARM9, ARM7] {
                 if self.video.status[side] >> 3 & 1 != 0 {
                     self.request(side, line::VBLANK);
@@ -113,58 +133,115 @@ impl Console {
         }
     }
 
+    /// A capture was set up or stopped. If the 3D picture for it is already there, it is made
+    /// again: so it is the same whether somebody looked at the first one or not.
+    pub(crate) fn capture_changes(&mut self, now: u64) {
+        if self.video.line >= RENDER_LINE && self.captures() {
+            self.render(now);
+        }
+    }
+
     fn render(&mut self, now: u64) {
         self.gx.catch_up(now);
-        if self.is_visible {
+        if self.is_visible || self.captures() {
             let lists = self.gx.finished();
             self.raster.render(lists, &mut self.memory, &self.vram);
         }
     }
 
-    /// Puts both screens together for the frontend.
-    pub(crate) fn show_picture(&mut self) {
-        if !self.is_visible {
-            return;
-        }
-        let top_is_a = self.kept.power >> 15 & 1 != 0;
-        for (screen, target) in self.picture.chunks_mut(WIDTH * SCREEN).enumerate() {
-            let unit = usize::from((screen == 0) != top_is_a);
-            let palette = crate::memory::PALETTES + 0x400 * unit;
-            let backdrop = wide_color(self.memory.half(palette));
-            let has_3d = unit == 0 && self.video.display[0] >> 3 & 1 != 0;
-            if self.video.display[unit] >> 16 & 3 != 1 {
-                target.fill(0xFF_FFFF);
-            } else if has_3d && self.video.display[0] >> 8 & 1 != 0 {
-                for (pixel, &color) in target.iter_mut().zip(self.raster.image().iter()) {
-                    *pixel = over_backdrop(color, backdrop);
-                }
-            } else {
-                target.fill(backdrop);
+    /// A line has been shown: draws it, if anybody looks, and captures it.
+    fn draw_line(&mut self) {
+        let line = usize::from(self.video.line);
+        let capture = Capture::of(&self.screens[0]);
+        let captures = self.video.captures && capture.has_line(line);
+        for unit in 0..2 {
+            let is_captured = unit == 0 && captures;
+            let screen = &self.screens[unit];
+            let shows = screen.shows(unit);
+            if self.is_visible && shows == Shows::Layers || is_captured && capture.uses_layers() {
+                let view = View {
+                    unit,
+                    memory: &self.memory,
+                    vram: &self.vram,
+                    solid: self.raster.line(line),
+                };
+                draw_line(screen, &view, line, &mut self.layers);
+            }
+            if self.is_visible {
+                self.show_line(unit, line, shows);
+            }
+            if is_captured {
+                let layers = self.layers.top;
+                self.capture_line(capture, line, &layers);
             }
         }
+        self.fifo.count = 0;
+    }
+
+    /// Puts a line into the picture for the frontend.
+    fn show_line(&mut self, unit: usize, line: usize, shows: Shows) {
+        let is_on_top = (self.kept.power >> 15 & 1 != 0) == (unit == 0);
+        let first = if is_on_top != self.swaps_screens {
+            0
+        } else {
+            SCREEN
+        };
+        let lines = self.picture.as_chunks_mut::<WIDTH>().0;
+        let Some(target) = lines.get_mut(first + line) else {
+            return;
+        };
+        match shows {
+            Shows::White => {
+                target.fill(0xFF_FFFF);
+                return;
+            }
+            Shows::Layers => *target = self.layers.top,
+            Shows::Bank(bank) => {
+                let place = VRAM + 0x2_0000 * bank + 2 * WIDTH * line;
+                for (x, pixel) in target.iter_mut().enumerate() {
+                    *pixel = widen(self.memory.half(place + 2 * x));
+                }
+            }
+            Shows::MainMemory => {
+                for (pixel, &color) in target.iter_mut().zip(&self.fifo.pixels) {
+                    *pixel = widen(color);
+                }
+            }
+        }
+        match self.screens[unit].master_brightness() {
+            (1, share) => target.iter_mut().for_each(|c| *c = lighten(*c, share)),
+            (2, share) => target.iter_mut().for_each(|c| *c = darken(*c, share)),
+            _ => {}
+        }
+        for color in target {
+            // 6 bits to 8, and red goes to the top.
+            let wide = *color << 2 | *color >> 4 & 0x03_0303;
+            *color = (wide & 0xFF) << 16 | wide & 0xFF00 | wide >> 16;
+        }
     }
 }
 
-/// 15 bits to 24, by way of the 18 bits that the screens have.
-pub fn wide_color(color: u16) -> u32 {
-    let channel = |at: u32| {
-        let value = u32::from(color) >> at & 31;
-        value << 3 | value >> 3
-    };
-    channel(0) << 16 | channel(5) << 8 | channel(10)
+/// A line of a picture that a DMA channel brings from main memory while it is shown.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Fifo {
+    pub pixels: [u16; WIDTH],
+    count: u16,
 }
 
-/// A pixel of the 3D picture (6 bits per colour from bits 0, 8 and 16, alpha from 24) over
-/// what lies behind.
-fn over_backdrop(color: u32, backdrop: u32) -> u32 {
-    let alpha = color >> 24 & 31;
-    if alpha == 0 {
-        return backdrop;
+state_fields!(Fifo: pixels, count);
+
+impl Fifo {
+    pub fn new() -> Self {
+        Self {
+            pixels: [0; WIDTH],
+            count: 0,
+        }
     }
-    let channel = |at: u32, back: u32| {
-        let front = color >> at & 63;
-        let front = front << 2 | front >> 4;
-        (front * (alpha + 1) + (backdrop >> back & 255) * (31 - alpha)) >> 5
-    };
-    channel(0, 16) << 16 | channel(8, 8) << 8 | channel(16, 0)
+
+    pub fn push(&mut self, pair: u32) {
+        for color in [pair as u16, (pair >> 16) as u16] {
+            self.pixels[usize::from(self.count) % WIDTH] = color;
+            self.count = (self.count % WIDTH as u16 + 1) % WIDTH as u16;
+        }
+    }
 }

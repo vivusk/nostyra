@@ -26,6 +26,10 @@ pub const BIOS7: usize = 0x43_0000;
 pub const VRAM: usize = 0x44_0000;
 pub const VRAM_SIZE: usize = 0xA_4000;
 pub const USED: usize = VRAM + VRAM_SIZE;
+/// 16 KiB of zeros: what the 2D units see where there is no memory.
+pub const EMPTY: usize = 0x50_0000;
+/// Copies of video memory where banks lie on top of each other; see `vram`.
+pub const MERGED: usize = 0x50_4000;
 /// A power of two, so that places can be masked instead of checked.
 pub const SIZE: usize = 8 << 20;
 
@@ -252,7 +256,7 @@ impl Memory {
             self.fill(0, address, 0x1000, Some(place), wait);
         }
         self.map_shared();
-        // Palettes and sprites: 2 KiB, twice in every page.
+        // Palettes and sprites have 2 KiB; the other half of a page is a place of its own.
         for address in (0x0500_0000..0x0600_0000).step_by(0x1000) {
             self.fill(
                 0,

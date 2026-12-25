@@ -11,10 +11,13 @@ pub mod line {
     pub const TIMER: u32 = 1 << 3;
     /// The first of four.
     pub const DMA: u32 = 1 << 8;
+    pub const KEYS: u32 = 1 << 12;
     pub const IPC_SYNC: u32 = 1 << 16;
     pub const IPC_SENT: u32 = 1 << 17;
     pub const IPC_RECEIVED: u32 = 1 << 18;
+    pub const CARD: u32 = 1 << 19;
     pub const GEOMETRY: u32 = 1 << 21;
+    pub const SERIAL: u32 = 1 << 23;
 }
 
 #[derive(Clone, Default, PartialEq, Debug)]

@@ -243,6 +243,8 @@ impl Console {
                     match self.memory.store::<SIDE, _>(address, bytes) {
                         Some(wait) => clock += wait,
                         None => {
+                            // Chips for saved games are told apart by who writes to them.
+                            self.cores[SIDE].pc = self.cores[SIDE].code.address(at);
                             clock += with_ops!(self.store_slowly::<SIDE, _>(address, bytes, clock));
                             if self.cores[SIDE].waits {
                                 leave!(self.cores[SIDE].code.address(at))

@@ -4,8 +4,9 @@
 //! rely on what it does to the stack. The functions behind SWI are done in Rust.
 
 use crate::console::{Console, ARM7, ARM9};
+use crate::cpu::{IRQ, SUPERVISOR, SYSTEM};
 use crate::interrupts::line;
-use crate::memory::{Memory, BIOS7, BIOS9, DTCM};
+use crate::memory::{Memory, BIOS7, BIOS9, DTCM, MAIN, WORK7};
 
 /// Where the interrupt code lies, from the vectors on.
 const HANDLER: usize = 0x40;
@@ -52,8 +53,16 @@ pub fn install(memory: &mut Memory) {
         for (i, opcode) in handler.iter().enumerate() {
             memory.set(place + HANDLER + 4 * i, opcode.to_le_bytes());
         }
+        let first = place + CALLBACKS_AT;
+        memory.bytes[first..first + CALLBACKS.len()].copy_from_slice(CALLBACKS);
     }
 }
+
+/// The functions that call the game's own to get their input, in ARM code: three jumps, one
+/// per function, and the way back.
+const CALLBACKS: &[u8] = include_bytes!("../bios/callbacks.bin");
+const CALLBACKS_AT: usize = 0x100;
+const WAY_BACK: u32 = CALLBACKS_AT as u32 + 12;
 
 /// Addresses in the BIOS at which Rust takes over.
 pub fn service_at(_side: usize, _address: u32) -> Option<u32> {
@@ -69,10 +78,15 @@ impl Console {
         let r: [u32; 4] = std::array::from_fn(|i| self.cores[SIDE].cpu.r[i]);
         let mut cycles = 20;
         match number {
+            0 => self.soft_reset(SIDE),
             3 => cycles = u64::from(r[0].min(1 << 24)) * 4,
             4 => self.wait_for_interrupt::<SIDE>(r[0] != 0, r[1]),
             5 => self.wait_for_interrupt::<SIDE>(true, line::VBLANK),
-            6 => self.halt(SIDE),
+            6 | 7 => self.halt(SIDE),
+            8 if SIDE == ARM7 => {
+                let level = if r[0] != 0 { 0x200 } else { 0 };
+                self.write_io(ARM7, 0x0400_0504, level, 0x3FF, next.into());
+            }
             9 => {
                 let (a, b) = (r[0] as i32, r[1] as i32);
                 if b != 0 {
@@ -90,9 +104,57 @@ impl Console {
                 self.cores[SIDE].cpu.r[0] = r[0].isqrt();
                 cycles = 200;
             }
-            _ => {}
+            // No debugging console with twice the memory.
+            0xF => self.cores[SIDE].cpu.r[0] = 0,
+            0x12 => self.call_program::<SIDE>(0),
+            0x13 => self.call_program::<SIDE>(2),
+            0x15 => self.call_program::<SIDE>(1),
+            0x1A..=0x1C if SIDE == ARM7 => {
+                self.cores[SIDE].cpu.r[0] = Self::look_up(number, r[0]);
+            }
+            0x1F if SIDE == ARM7 && self.cores[SIDE].cpu.r[2] & 0xC0 == 0x80 => self.halt(SIDE),
+            _ => cycles = self.unpack::<SIDE>(number, r).unwrap_or(cycles),
         }
         self.cores[SIDE].clock += cycles << SIDE;
+    }
+
+    /// Goes on in one of the functions of [`CALLBACKS`], which comes back to the game.
+    fn call_program<const SIDE: usize>(&mut self, function: u32) {
+        let core = &mut self.cores[SIDE];
+        let stack = core.cpu.r[13].wrapping_sub(8);
+        let back = [core.pc | u32::from(core.cpu.thumb), core.cpu.r[14]];
+        core.cpu.r[13] = stack;
+        core.cpu.r[14] = vectors(SIDE) + WAY_BACK;
+        core.cpu.thumb = false;
+        core.pc = vectors(SIDE) + CALLBACKS_AT as u32 + 4 * function;
+        core.code.leave_page();
+        for (i, value) in back.into_iter().enumerate() {
+            let address = stack.wrapping_add(4 * i as u32) & !3;
+            self.store_any::<SIDE, 4>(address, value.to_le_bytes(), 0);
+        }
+    }
+
+    /// Starts this processor's program again.
+    fn soft_reset(&mut self, side: usize) {
+        let (place, stacks) = if side == ARM9 {
+            (DTCM + 0x3E00, [0x0080_3FA0, 0x0080_3FC0, 0x0080_3EC0])
+        } else {
+            (WORK7 + 0xFE00, [0x0380_FFB0, 0x0380_FFDC, 0x0380_FF00])
+        };
+        self.memory.bytes[place..place + 0x200].fill(0);
+        self.changed(place, 0x200);
+        let header = MAIN + 0x3F_FE00;
+        let entry = self.memory.word(header + 0x24 + 0x10 * side);
+        let core = &mut self.cores[side];
+        for (mode, stack) in [IRQ, SUPERVISOR, SYSTEM].into_iter().zip(stacks) {
+            core.cpu.set_mode(mode);
+            core.cpu.r[..15].fill(0);
+            core.cpu.r[13] = stack;
+        }
+        core.cpu.r[14] = entry;
+        core.cpu.thumb = entry & 1 != 0;
+        core.pc = entry & !1;
+        core.code.leave_page();
     }
 
     /// Sleeps until the game's interrupt handler has noted one of the wanted interrupts.

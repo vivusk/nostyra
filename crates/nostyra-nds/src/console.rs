@@ -6,6 +6,7 @@
 
 use nostyra_core_kit::state_fields;
 
+use crate::card::Card;
 use crate::code::Code;
 use crate::cpu::{Cpu, IRQ};
 use crate::dma::Dma;
@@ -15,8 +16,13 @@ use crate::ipc::Ipc;
 use crate::math_unit::MathUnit;
 use crate::memory::{Memory, CODE, SIZE, TEXTURE};
 use crate::raster::Raster;
+use crate::rtc::Rtc;
+use crate::screen::Screen;
+use crate::screen_layers::Layers;
+use crate::sound::Sound;
+use crate::spi::Spi;
 use crate::timers::Timers;
-use crate::video::Video;
+use crate::video::{Fifo, Video};
 use crate::vram::{read_banks, Vram};
 use crate::{bios, startup};
 
@@ -76,8 +82,25 @@ pub struct Console {
     pub(crate) math: MathUnit,
     pub(crate) gx: Gx,
     pub(crate) raster: Raster,
+    pub(crate) screens: [Screen; 2],
+    /// Room to draw lines in.
+    pub(crate) layers: Box<Layers>,
+    pub(crate) fifo: Fifo,
+    pub(crate) card: Card,
+    pub(crate) spi: Spi,
+    pub(crate) rtc: Rtc,
+    pub(crate) sound: Sound,
+    /// Contents of the settings chip.
+    pub(crate) settings: Vec<u8>,
     /// Pressed buttons as the hardware shows them: 0 for pressed. KEYINPUT and EXTKEYIN.
     pub(crate) keys: [u16; 2],
+    /// KEYCNT.
+    pub(crate) key_interrupt: [u16; 2],
+    /// For the right stick, in 256ths of a pixel of the lower screen.
+    pub(crate) cursor: Cursor,
+    pub(crate) swap_was_pressed: bool,
+    /// The user wants the lower screen on top.
+    pub(crate) swaps_screens: bool,
     /// EXMEMCNT, POWCNT1, POSTFLG and the like, which are only kept.
     pub(crate) kept: Kept,
     /// CP15.
@@ -90,14 +113,36 @@ pub struct Console {
     pub(crate) audio: Vec<i16>,
 }
 
+#[derive(Clone, PartialEq, Debug)]
+pub struct Cursor {
+    pub x: i32,
+    pub y: i32,
+    /// Frames until it vanishes.
+    pub shown: u8,
+}
+
+state_fields!(Cursor: x, y, shown);
+
+impl Default for Cursor {
+    fn default() -> Self {
+        Self {
+            x: 128 << 8,
+            y: 96 << 8,
+            shown: 0,
+        }
+    }
+}
+
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct Kept {
     pub external_memory: [u16; 2],
+    /// POWCNT1 and POWCNT2.
     pub power: u32,
+    pub power7: u32,
     pub post: [u8; 2],
 }
 
-state_fields!(Kept: external_memory, power, post);
+state_fields!(Kept: external_memory, power, power7, post);
 
 impl Console {
     /// Starts a game. The error is shown to the user.
@@ -115,7 +160,19 @@ impl Console {
             math: MathUnit::default(),
             gx: Gx::new(),
             raster: Raster::new(),
+            screens: Default::default(),
+            layers: Box::new(Layers::new()),
+            fifo: Fifo::new(),
+            card: Card::new(rom),
+            spi: Spi::new(),
+            rtc: Rtc::new(),
+            sound: Sound::default(),
+            settings: crate::firmware::make(),
             keys: [0x3FF, 0x7F],
+            key_interrupt: [0; 2],
+            cursor: Cursor::default(),
+            swap_was_pressed: false,
+            swaps_screens: false,
             kept: Kept::default(),
             system: Default::default(),
             rom: rom.to_vec(),
@@ -138,7 +195,6 @@ impl Console {
             }
             self.handle_events(now);
         }
-        self.show_picture();
     }
 
     /// Lets both processors run for a while, the ARM9 first. Gives the time both have
@@ -228,6 +284,9 @@ impl Console {
                 self.request(side, interrupts);
             }
         }
+        if self.card.bus.due <= now {
+            self.card_event(now);
+        }
         if self.gx.due <= now {
             self.attend_gx(now);
         }
@@ -236,6 +295,7 @@ impl Console {
             .due
             .min(self.timers[0].due)
             .min(self.timers[1].due)
+            .min(self.card.bus.due)
             .min(self.gx.due);
     }
 
@@ -273,6 +333,10 @@ impl Console {
                 let low = read_banks(&self.memory, banks, aligned);
                 let high = read_banks(&self.memory, banks, aligned | 2);
                 (u32::from(low) | u32::from(high) << 16, 7)
+            }
+            // The slot for older cartridges is empty: nothing drives the bus.
+            8..=0xA if (self.kept.external_memory[ARM9] >> 7 & 1 != 0) == (SIDE == ARM7) => {
+                (u32::MAX, 20)
             }
             _ => (0, 7),
         };

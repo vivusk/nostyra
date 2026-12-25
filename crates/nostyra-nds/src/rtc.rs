@@ -1,0 +1,298 @@
+//! The clock chip: three wires, bytes with the lowest bit first.
+//!
+//! Its time is a number of seconds since the year 2000, kept in the state, and goes on with
+//! the machine's own time.
+
+use nostyra_core_kit::state_fields;
+
+/// Cycles in a second.
+const SECOND: u64 = 67_027_964;
+const DAY: u64 = 24 * 60 * 60;
+
+const DATA: u16 = 1;
+const CLOCK: u16 = 2;
+const SELECT: u16 = 4;
+const DATA_IS_OUTPUT: u16 = 0x10;
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Rtc {
+    /// The register as last written.
+    lines: u16,
+    /// Bits of the current byte, and how many.
+    byte: u8,
+    bits: u8,
+    /// Bytes since the chip was selected, the command included.
+    received: u8,
+    command: u8,
+    answer: [u8; 7],
+    status: [u8; 2],
+    alarms: [[u8; 3]; 2],
+    adjustment: u8,
+    free: u8,
+    /// Seconds since 2000 at the machine's time 0.
+    pub start: u64,
+}
+
+state_fields!(Rtc: lines, byte, bits, received, command, answer, status, alarms, adjustment,
+    free, start);
+
+fn decimal(value: u64) -> u8 {
+    (((value / 10) << 4) | (value % 10)) as u8
+}
+
+fn from_decimal(value: u8) -> u64 {
+    u64::from(value >> 4) * 10 + u64::from(value & 15)
+}
+
+/// Days in a year of this century.
+fn days_of_year(year: u64) -> u64 {
+    if year.is_multiple_of(4) {
+        366
+    } else {
+        365
+    }
+}
+
+fn days_of_month(year: u64, month: u64) -> u64 {
+    match month {
+        2 => days_of_year(year) - 337,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
+impl Rtc {
+    pub fn new() -> Self {
+        Self {
+            lines: 0,
+            byte: 0,
+            bits: 0,
+            received: 0,
+            command: 0,
+            answer: [0; 7],
+            status: [2, 0],
+            alarms: [[0; 3]; 2],
+            adjustment: 0,
+            free: 0,
+            start: 0,
+        }
+    }
+
+    pub fn repair(&mut self) {
+        self.start %= 100 * 366 * DAY;
+        self.bits &= 7;
+        self.received = self.received.min(8);
+    }
+
+    pub fn read(&self) -> u16 {
+        self.lines
+    }
+
+    pub fn write(&mut self, value: u16, now: u64) {
+        let old = self.lines;
+        // What the chip sends stays until it sends something else.
+        let sent = if value & DATA_IS_OUTPUT != 0 {
+            value & DATA
+        } else {
+            old & DATA
+        };
+        self.lines = value & !DATA | sent;
+        if value & SELECT == 0 {
+            return;
+        }
+        if old & SELECT == 0 {
+            (self.bits, self.received, self.byte) = (0, 0, 0);
+            return;
+        }
+        // The chip takes a bit when the clock rises, and gives one when it falls.
+        if value & CLOCK != 0 && old & CLOCK == 0 && value & DATA_IS_OUTPUT != 0 {
+            self.byte |= ((value & DATA) as u8) << self.bits;
+            self.bits += 1;
+            if self.bits == 8 {
+                let byte = self.byte;
+                (self.bits, self.byte) = (0, 0);
+                self.take(byte, now);
+            }
+        } else if value & CLOCK == 0 && old & CLOCK != 0 && value & DATA_IS_OUTPUT == 0 {
+            let at = usize::from(self.received.saturating_sub(1)) % 7;
+            let bit = self.answer[at] >> self.bits & 1;
+            self.lines = self.lines & !DATA | u16::from(bit);
+            self.bits += 1;
+            if self.bits == 8 {
+                self.bits = 0;
+                self.received = (self.received + 1).min(8);
+            }
+        }
+    }
+
+    fn take(&mut self, byte: u8, now: u64) {
+        if self.received == 0 {
+            // Either end may come first; the fixed bits show which one did.
+            self.command = if byte & 15 == 6 {
+                byte
+            } else {
+                byte.reverse_bits()
+            };
+            self.received = 1;
+            if self.command & 0x80 != 0 {
+                self.prepare(now);
+            }
+            return;
+        }
+        let at = usize::from(self.received - 1);
+        self.received = (self.received + 1).min(8);
+        if self.command & 0x80 != 0 {
+            return;
+        }
+        match self.command >> 4 & 7 {
+            0 => {
+                self.status[0] = byte & 0x0E;
+                if byte & 1 != 0 {
+                    (self.status, self.alarms) = ([0; 2], [[0; 3]; 2]);
+                }
+            }
+            4 => self.status[1] = byte,
+            register @ (2 | 6) => {
+                let first = if register == 2 { 0 } else { 4 };
+                if at == 0 {
+                    self.prepare_date(now);
+                }
+                if first + at < 7 {
+                    self.answer[first + at] = byte;
+                }
+                if first + at == 6 {
+                    self.set_date(now);
+                }
+            }
+            1 if self.status[1] & 4 == 0 => self.alarms[0][2] = byte,
+            1 if at < 3 => self.alarms[0][at] = byte,
+            5 if at < 3 => self.alarms[1][at] = byte,
+            3 => self.adjustment = byte,
+            7 => self.free = byte,
+            _ => {}
+        }
+    }
+
+    /// Works out the answer to a command.
+    fn prepare(&mut self, now: u64) {
+        let three = |[a, b, c]: [u8; 3]| [a, b, c, 0, 0, 0, 0];
+        self.answer = match self.command >> 4 & 7 {
+            0 => {
+                let status = self.status[0];
+                self.status[0] &= 0x0F;
+                [status; 7]
+            }
+            4 => [self.status[1]; 7],
+            2 => {
+                self.prepare_date(now);
+                self.answer
+            }
+            6 => {
+                self.prepare_date(now);
+                self.answer.rotate_left(4);
+                self.answer
+            }
+            1 if self.status[1] & 4 == 0 => [self.alarms[0][2]; 7],
+            1 => three(self.alarms[0]),
+            5 => three(self.alarms[1]),
+            3 => [self.adjustment; 7],
+            _ => [self.free; 7],
+        };
+    }
+
+    /// Year, month, day, day of the week, hour, minute, second.
+    fn prepare_date(&mut self, now: u64) {
+        let time = self.start + now / SECOND;
+        let (mut days, seconds) = (time / DAY, time % DAY);
+        // 1 January 2000 was a Saturday; 0 stands for Sunday.
+        let weekday = (days + 6) % 7;
+        let mut year = 0;
+        while days >= days_of_year(year) {
+            days -= days_of_year(year);
+            year += 1;
+        }
+        let mut month = 1;
+        while days >= days_of_month(year, month) {
+            days -= days_of_month(year, month);
+            month += 1;
+        }
+        let hour = seconds / 3600;
+        let afternoon = u8::from(hour >= 12) << 6;
+        let shown = if self.status[0] & 2 != 0 {
+            hour
+        } else {
+            hour % 12
+        };
+        self.answer = [
+            decimal(year % 100),
+            decimal(month),
+            decimal(days + 1),
+            weekday as u8,
+            decimal(shown) | afternoon,
+            decimal(seconds / 60 % 60),
+            decimal(seconds % 60),
+        ];
+    }
+
+    fn set_date(&mut self, now: u64) {
+        let [year, month, day, _, hour, minute, second] = self.answer;
+        let year = from_decimal(year) % 100;
+        let month = from_decimal(month & 0x1F).clamp(1, 12);
+        let mut days = (from_decimal(day & 0x3F).max(1) - 1) % 31;
+        days += (0..year).map(days_of_year).sum::<u64>();
+        days += (1..month).map(|m| days_of_month(year, m)).sum::<u64>();
+        let mut hours = from_decimal(hour & 0x3F);
+        if self.status[0] & 2 == 0 && hour & 0x40 != 0 {
+            hours += 12;
+        }
+        let time = days * DAY
+            + hours % 24 * 3600
+            + from_decimal(minute & 0x7F) % 60 * 60
+            + from_decimal(second & 0x7F) % 60;
+        // It may have been set back before the machine's start: a full century is no change
+        // for a clock with two digits for the year.
+        let century = 36_525 * DAY;
+        self.start = (time + century - now / SECOND % century) % century;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn send(rtc: &mut Rtc, byte: u8) {
+        for bit in 0..8 {
+            let data = u16::from(byte >> bit & 1);
+            rtc.write(0x74 | data, 0);
+            rtc.write(0x76 | data, 0);
+        }
+    }
+
+    fn receive(rtc: &mut Rtc) -> u8 {
+        (0..8).fold(0, |byte, bit| {
+            rtc.write(0x64, 0);
+            rtc.write(0x66, 0);
+            byte | ((rtc.read() & 1) as u8) << bit
+        })
+    }
+
+    fn select(rtc: &mut Rtc) {
+        rtc.write(0x72, 0);
+        rtc.write(0x76, 0);
+    }
+
+    #[test]
+    fn a_date_comes_back_as_it_was_set() {
+        let mut rtc = Rtc::new();
+        let date = [0x24, 0x02, 0x29, 0x04, 0x63, 0x59, 0x58];
+        select(&mut rtc);
+        send(&mut rtc, 0x26);
+        date.iter().for_each(|&byte| send(&mut rtc, byte));
+        select(&mut rtc);
+        send(&mut rtc, 0xA6);
+        assert_eq!([0; 7].map(|_: u8| receive(&mut rtc)), date);
+        select(&mut rtc);
+        send(&mut rtc, 0xE6);
+        assert_eq!([0; 3].map(|_: u8| receive(&mut rtc)), [0x63, 0x59, 0x58]);
+    }
+}

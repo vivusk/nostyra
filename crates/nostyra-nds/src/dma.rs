@@ -12,6 +12,8 @@ pub enum Start {
     VBlank,
     HBlank,
     Line,
+    /// A line of a picture from main memory is shown.
+    Picture,
     Card,
     Geometry,
     /// Hardware that is not there.
@@ -54,6 +56,7 @@ impl Channel {
                 1 => Start::VBlank,
                 2 => Start::HBlank,
                 3 => Start::Line,
+                4 => Start::Picture,
                 5 => Start::Card,
                 7 => Start::Geometry,
                 _ => Start::Never,
@@ -119,6 +122,7 @@ impl Console {
         match channel.start(side) {
             Start::Now => self.run_dma(side, index, u32::MAX, now),
             Start::Geometry => self.attend_gx_soon(side, now),
+            Start::Card if self.has_card_block() => self.card_event(now),
             _ => {}
         }
     }

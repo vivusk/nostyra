@@ -4,12 +4,21 @@ use std::ffi::{c_uint, CStr};
 
 use nostyra_core_kit::{AvInfo, Content, Input, Machine, Memory, Outputs, Picture, Startup};
 
-use crate::console::Console;
+use crate::console::{Console, ARM7, ARM9};
 use crate::memory::{MAIN, MAIN_SIZE};
-use crate::video::{HEIGHT, LINES, LINE_TIME, WIDTH};
+use crate::video::{HEIGHT, LINES, LINE_TIME, SCREEN, WIDTH};
 
 const CLOCK: f64 = 67_027_964.0;
 const SAMPLE_RATE: f64 = 32_768.0;
+
+/// libretro numbers of the buttons that press at the cursor (R2) and swap the screens (R3).
+const TOUCH: u16 = 13;
+const SWAP_SCREENS: u16 = 15;
+/// The right stick moves the cursor by up to 4 pixels in a frame.
+const DEAD_ZONE: i32 = 0x1800;
+const STICK_DIVIDER: i32 = 32;
+/// How many frames the cursor stays when nobody uses it.
+const SHOWN: u8 = 120;
 
 /// libretro numbers of the buttons in the order of KEYINPUT: A, B, Select, Start, right,
 /// left, up, down, R, L.
@@ -32,6 +41,7 @@ impl Machine for Console {
     const EXTENSIONS: &'static CStr = c"nds|dsi|ids";
     const BUTTONS: c_uint = 16;
     const HAS_STICKS: bool = true;
+    const HAS_POINTER: bool = true;
 
     fn load(_: &Content<'_>, _: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Self> {
         None
@@ -54,7 +64,9 @@ impl Machine for Console {
     }
 
     fn reset(&mut self) {
-        if let Ok(console) = Self::start(&self.rom) {
+        if let Ok(mut console) = Self::start(&self.rom) {
+            std::mem::swap(&mut console.card.backup, &mut self.card.backup);
+            console.card.backup.reset();
             // The frontend knows where the memory lies.
             let Console { memory, .. } = &console;
             self.memory.bytes.copy_from_slice(&memory.bytes[..]);
@@ -70,8 +82,15 @@ impl Machine for Console {
             0x3FF & !collect(pad, &KEYS),
             0x7F & !collect(pad, &MORE_KEYS),
         ];
+        for side in [ARM9, ARM7] {
+            self.look_at_keys(side);
+        }
+        self.touch(pad, input);
         self.is_visible = outputs.video;
         self.run_frame();
+        if outputs.video {
+            self.draw_cursor();
+        }
     }
 
     fn picture(&mut self) -> Picture<'_> {
@@ -89,8 +108,65 @@ impl Machine for Console {
 
     fn memory(&mut self, kind: Memory) -> &mut [u8] {
         match kind {
-            Memory::Battery | Memory::Clock => &mut [],
+            Memory::Battery => self.card.backup.memory(),
+            Memory::Clock => &mut [],
             Memory::Work => &mut self.memory.bytes[MAIN..MAIN + MAIN_SIZE],
+        }
+    }
+}
+
+impl Console {
+    /// The pen: a finger or the mouse on the lower screen, or the button that presses at the
+    /// cursor, which the right stick moves.
+    fn touch(&mut self, pad: u16, input: &Input) {
+        let is_new = pad >> SWAP_SCREENS & 1 != 0 && !self.swap_was_pressed;
+        self.swap_was_pressed = pad >> SWAP_SCREENS & 1 != 0;
+        self.swaps_screens ^= is_new;
+
+        let cursor = &mut self.cursor;
+        let [_, _, right, down] = input.sticks[0].map(i32::from);
+        let moves = right.abs().max(down.abs()) > DEAD_ZONE;
+        let presses = pad >> TOUCH & 1 != 0;
+        cursor.shown = if moves || presses {
+            SHOWN
+        } else {
+            cursor.shown.saturating_sub(1)
+        };
+        if moves {
+            let most = [WIDTH, SCREEN].map(|size| (size as i32) * 256 - 1);
+            cursor.x = (cursor.x + right / STICK_DIVIDER).clamp(0, most[0]);
+            cursor.y = (cursor.y + down / STICK_DIVIDER).clamp(0, most[1]);
+        }
+        let pointed = input.pointer.and_then(|[x, y]| {
+            let to_pixels =
+                |at: i16, size: usize| (i32::from(at) + 0x7FFF).max(0) as usize * size / 0xFFFF;
+            let (x, y) = (to_pixels(x, WIDTH), to_pixels(y, HEIGHT));
+            let first = if self.swaps_screens { 0 } else { SCREEN };
+            let y = y.checked_sub(first).filter(|&y| y < SCREEN)?;
+            Some([x.min(WIDTH - 1) as u8, y as u8])
+        });
+        let pressed = presses.then_some([cursor.x, cursor.y].map(|at| (at >> 8) as u8));
+        let pen = pointed.or(pressed);
+        self.spi.pressed = pen.is_some();
+        self.spi.pen = pen.unwrap_or(self.spi.pen);
+        // Bit 6 of EXTKEYIN is 0 while the pen is down.
+        self.keys[1] = self.keys[1] & !0x40 | u16::from(pen.is_none()) << 6;
+    }
+
+    /// A small cross in inverted colours.
+    fn draw_cursor(&mut self) {
+        if self.cursor.shown == 0 {
+            return;
+        }
+        let first = if self.swaps_screens { 0 } else { SCREEN };
+        let lower = &mut self.picture[WIDTH * first..WIDTH * (first + SCREEN)];
+        let (x, y) = (self.cursor.x >> 8, self.cursor.y >> 8);
+        let arms = (-4i32..=4).flat_map(|i| [(i, 0), (0, i)]);
+        for (right, down) in arms.filter(|&at| at != (0, 0)) {
+            let (x, y) = ((x + right) as usize, (y + down) as usize);
+            if x < WIDTH && y < SCREEN {
+                lower[WIDTH * y + x] ^= 0xFF_FFFF;
+            }
         }
     }
 }

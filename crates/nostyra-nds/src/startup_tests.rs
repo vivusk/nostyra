@@ -38,7 +38,7 @@ fn files_without_a_game_are_refused() {
 fn encrypted_files_are_refused() {
     let mut rom = cartridge();
     assert_eq!(refusal(&rom), "");
-    let sum = checksum(&rom[0x4000..0x8000]);
+    let sum = checksum(0xFFFF, &rom[0x4000..0x8000]);
     rom[0x6C..0x6E].copy_from_slice(&sum.to_le_bytes());
     assert!(refusal(&rom).contains("encrypted"));
     // Decrypted, the checksum no longer fits.
