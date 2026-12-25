@@ -175,7 +175,7 @@ impl Crossing {
             Lean::Upright | Lean::Steep => (x >> BITS, (x >> BITS) + 1),
             // From pixel to pixel, through the middle of each.
             _ => {
-                let [from, to] = [x.min(next), x.max(next)].map(|x| (x + HALF) >> BITS);
+                let [from, to] = [x.min(next), x.max(next)].map(|x| x.saturating_add(HALF) >> BITS);
                 (from, to.max(from + 1))
             }
         };

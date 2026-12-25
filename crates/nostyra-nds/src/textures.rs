@@ -209,7 +209,7 @@ impl Source<'_> {
 
     fn palette(&mut self, address: u32, count: u32) -> Vec<u32> {
         (0..count)
-            .map(|i| widen(self.color(address + 2 * i)))
+            .map(|i| widen(self.color(address.wrapping_add(2 * i))))
             .collect()
     }
 
@@ -281,12 +281,12 @@ impl Source<'_> {
             .enumerate()
         {
             let info = u16::from_le_bytes(info);
-            let at = colors + 4 * u32::from(info & 0x3FFF);
+            let at = colors.wrapping_add(4 * u32::from(info & 0x3FFF));
             let mode = info >> 14;
             let given = [3, 2, 4, 2][usize::from(mode)];
             let mut raw = [0; 4];
             for (k, raw) in raw.iter_mut().enumerate().take(given) {
-                *raw = self.color(at + 2 * k as u32);
+                *raw = self.color(at.wrapping_add(2 * k as u32));
             }
             let mix = |a: u32, b: u32, shift: u32| {
                 let part = |at: u32| {

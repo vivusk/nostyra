@@ -334,7 +334,7 @@ impl Gx {
     /// Brings values of a damaged state back into reach.
     pub fn repair(&mut self, latest: u64) {
         self.first %= ENTRIES as u32;
-        self.count = self.count.min(ENTRIES as u32);
+        self.count = self.count.min((FULL + PIPE + MARGIN) as u32);
         self.needs = self.needs.min(32);
         self.time = self.time.min(latest + (1 << 24));
         self.interrupt &= 3;

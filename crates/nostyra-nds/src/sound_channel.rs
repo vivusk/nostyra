@@ -193,7 +193,10 @@ impl Channel {
         // The header does not belong to the loop.
         let least = u32::from(self.format() == ADPCM);
         let loop_start = u32::from(self.loop_start);
-        [loop_start + self.length, loop_start.max(least)]
+        [
+            loop_start.saturating_add(self.length),
+            loop_start.max(least),
+        ]
     }
 
     /// Reads ahead, if there is room for a block.
