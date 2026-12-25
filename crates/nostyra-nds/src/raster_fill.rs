@@ -252,13 +252,13 @@ impl Rows<'_> {
             return;
         }
         let pixels = line.first + from as usize..line.first + to as usize;
-        let row = Row {
+        let mut row = Row {
             colors: &mut self.colors[pixels.clone()],
             depths: &mut self.depths[pixels.clone()],
             marks: &mut self.marks[pixels.clone()],
             under: &mut self.under[pixels],
-            skipped: (from - line.from).max(0) as u32,
-            length: (line.to - line.from) as u32,
+            skipped: 0,
+            length: (to - from) as u32,
         };
         let [left, right] = line.ends;
         if to <= line.from {
@@ -266,6 +266,8 @@ impl Rows<'_> {
         } else if from >= line.to {
             draw(paint, row, right, right);
         } else {
+            row.skipped = (from - line.from) as u32;
+            row.length = (line.to - line.from) as u32;
             draw(paint, row, left, right);
         }
     }

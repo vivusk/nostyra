@@ -39,7 +39,8 @@ fn between(inner: &ClipVertex, outer: &ClipVertex, axis: usize, sign: i64) -> Cl
         if whole == 0 {
             a
         } else {
-            (i128::from(b as i64 - a as i64) * i128::from(near) / i128::from(whole)) as i32 + a
+            let way = i128::from(b as i64 - a as i64) * i128::from(near) / i128::from(whole);
+            a.wrapping_add(way as i32)
         }
     };
     let mut result = ClipVertex {
