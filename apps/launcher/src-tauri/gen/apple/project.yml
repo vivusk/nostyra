@@ -3,6 +3,11 @@ options:
   bundleIdPrefix: com.nostyra.launcher
   deploymentTarget:
     iOS: 16.0
+  # The app version has one source, tauri.conf.json. `tauri ios build` writes it into
+  # Info.plist itself; this does the same after `xcodegen generate`.
+  postGenCommand: >-
+    version=$(plutil -extract version raw -expect string ../../tauri.conf.json) &&
+    /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" nostyra-launcher_iOS/Info.plist
 fileGroups: [../../src]
 configs:
   debug: debug
@@ -61,7 +66,6 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        CFBundleShortVersionString: 0.7.0
         CFBundleVersion: "1"
     entitlements:
       path: nostyra-launcher_iOS/nostyra-launcher_iOS.entitlements

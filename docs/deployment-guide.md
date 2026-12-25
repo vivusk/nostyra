@@ -471,7 +471,7 @@ each library as `<library stem>.framework`, checks both slices (arm64, platform,
 `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`. An unchanged core is left alone. Xcode runs
 the script too, but a core that changes during its build comes too late to be embedded: that build stops
 and asks to build again. Run the script first to avoid this. A new core also needs its framework entry in `gen/apple/project.yml`; then run `xcodegen generate`
-in `gen/apple` and restore the version in `nostyra-launcher_iOS/Info.plist`, which it sets back.
+in `gen/apple`. It takes the app version from `tauri.conf.json`, as `tauri ios build` does.
 
 The seven device frameworks take 5.1 MiB and 1.8 MiB compressed, so an IPA grows by about that much
 (0.7.1 without them: 23,005,082 bytes). Measured on the unsigned frameworks (2026-12-24), not on a
