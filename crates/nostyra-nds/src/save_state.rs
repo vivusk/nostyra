@@ -1,0 +1,87 @@
+//! Save states: every part's fields. The file around them is `nostyra_core_kit`'s.
+
+use nostyra_core_kit::{SavedState, StateCodec, StateItem};
+
+use crate::console::Console;
+use crate::memory::{SIZE, USED};
+
+/// Goes up by one when a release changes what is saved. Never change or reorder the fields
+/// of a released version: add new ones as `since` the next version.
+pub const VERSION: u32 = 1;
+
+/// No processor is this far behind the next event or ahead of it.
+const LONGEST_WAIT: u64 = 1 << 24;
+
+struct Bytes<'a>(&'a mut [u8]);
+
+impl StateItem for Bytes<'_> {
+    fn sync(&mut self, codec: &mut StateCodec<'_>) {
+        codec.bytes(self.0);
+    }
+}
+
+impl SavedState for Console {
+    const VERSION: u32 = VERSION;
+    const MAX_BATTERY_RAM: usize = 0;
+
+    fn tag(&self) -> [u8; 8] {
+        *b"NOSTNDS\0"
+    }
+
+    fn battery_ram_size(&self) -> usize {
+        0
+    }
+
+    fn sync_state(&mut self, codec: &mut StateCodec<'_>, _battery_ram: usize) {
+        codec.field(
+            "memory",
+            &mut Bytes(&mut self.memory.bytes[..USED.min(SIZE)]),
+        );
+        codec.field("map", &mut self.memory.map);
+        codec.field("cores", &mut self.cores);
+        codec.field("vram", &mut self.vram);
+        codec.field("video", &mut self.video);
+        codec.field("dma", &mut self.dma);
+        codec.field("timers", &mut self.timers);
+        codec.field("ipc", &mut self.ipc);
+        codec.field("math", &mut self.math);
+        codec.field("gx", &mut self.gx);
+        codec.field("raster", &mut self.raster.registers);
+        codec.field("keys", &mut self.keys);
+        codec.field("kept", &mut self.kept);
+        codec.field("system", &mut self.system);
+        if codec.is_loading() {
+            self.after_loading();
+        }
+    }
+}
+
+impl Console {
+    /// Restores what is not saved, and brings values of a damaged file back into reach.
+    fn after_loading(&mut self) {
+        // Far away from the end, so that times can be added.
+        let now = self.cores[0].clock.min(1 << 60);
+        for core in &mut self.cores {
+            core.clock = core.clock.clamp(now, now + LONGEST_WAIT);
+            core.waits = core.halted || core.stalled;
+            core.stop_at = 0;
+            core.code.clear();
+        }
+        self.memory.marks.fill(0);
+        self.vram.arrange();
+        self.map_system();
+        self.memory.map_all(&self.vram);
+        self.raster.forget();
+        self.video.repair(now);
+        for timers in &mut self.timers {
+            timers.repair(now);
+        }
+        self.gx.repair(now);
+        self.ipc
+            .queues
+            .iter_mut()
+            .for_each(crate::ipc::Queue::repair);
+        // Whoever is due is looked for at once.
+        self.next_event = now;
+    }
+}

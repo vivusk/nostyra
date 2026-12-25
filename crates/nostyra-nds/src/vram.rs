@@ -1,0 +1,126 @@
+//! The nine banks of video memory and who sees them.
+
+use nostyra_core_kit::state_fields;
+
+use crate::memory::{Memory, VRAM, VRAM_SIZE};
+
+pub const BANKS: usize = 9;
+/// Where the banks lie in video memory, and their sizes.
+const PLACES: [usize; BANKS] = [
+    0, 0x2_0000, 0x4_0000, 0x6_0000, 0x8_0000, 0x9_0000, 0x9_4000, 0x9_8000, 0xA_0000,
+];
+const SIZES: [usize; BANKS] = [
+    0x2_0000, 0x2_0000, 0x2_0000, 0x2_0000, 0x1_0000, 0x4000, 0x4000, 0x8000, 0x4000,
+];
+
+/// The banks that lie at each 16 KiB of a region: bit n is bank n.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Vram {
+    /// VRAMCNT_A to VRAMCNT_I.
+    pub control: [u8; BANKS],
+    /// What the processors and the 2D units see. Follows from `control`.
+    pub regions: Regions,
+}
+
+state_fields!(Vram: control);
+
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Regions {
+    pub background: [[u16; 32]; 2],
+    pub sprites: [[u16; 16]; 2],
+    pub background_palettes: [[u16; 2]; 2],
+    pub sprite_palettes: [u16; 2],
+    /// By 128 KiB.
+    pub textures: [u16; 4],
+    pub texture_palettes: [u16; 6],
+    pub arm7: [u16; 16],
+    /// Banks that only the processor sees.
+    pub plain: u16,
+}
+
+impl Vram {
+    /// The place in memory of what lies at an address of a bank.
+    #[inline(always)]
+    pub fn place(bank: usize, address: u32) -> usize {
+        VRAM + PLACES[bank % BANKS] + (address as usize & (SIZES[bank % BANKS] - 1))
+    }
+
+    /// Works out the regions from the registers.
+    pub fn arrange(&mut self) {
+        let mut regions = Regions::default();
+        for (bank, &control) in self.control.iter().enumerate() {
+            if control & 0x80 == 0 {
+                continue;
+            }
+            let bit = 1 << bank;
+            let offset = usize::from(control >> 3 & 3);
+            let mode = control & if matches!(bank, 0 | 1 | 7 | 8) { 3 } else { 7 };
+            // F and G count in steps of 16 and 64 KiB.
+            let small = (offset & 1) + (offset & 2) * 2;
+            let add = |blocks: &mut [u16], first: usize, count: usize| {
+                for block in blocks.iter_mut().skip(first).take(count) {
+                    *block |= bit;
+                }
+            };
+            match (bank, mode) {
+                (_, 0) => regions.plain |= bit,
+                (0..=3, 1) => add(&mut regions.background[0], offset * 8, 8),
+                (0 | 1, 2) => add(&mut regions.sprites[0], (offset & 1) * 8, 8),
+                (2 | 3, 2) => add(&mut regions.arm7, (offset & 1) * 8, 8),
+                (0..=3, 3) => regions.textures[offset] |= bit,
+                (2, 4) => add(&mut regions.background[1], 0, 8),
+                (3, 4) => add(&mut regions.sprites[1], 0, 8),
+                (4, 1) => add(&mut regions.background[0], 0, 4),
+                (4, 2) => add(&mut regions.sprites[0], 0, 4),
+                (4, 3) => add(&mut regions.texture_palettes, 0, 4),
+                (4, 4) => add(&mut regions.background_palettes[0], 0, 2),
+                (5 | 6, 1) => add(&mut regions.background[0], small, 1),
+                (5 | 6, 2) => add(&mut regions.sprites[0], small, 1),
+                (5 | 6, 3) => add(&mut regions.texture_palettes, small, 1),
+                (5 | 6, 4) => add(&mut regions.background_palettes[0], offset & 1, 1),
+                (5 | 6, 5) => regions.sprite_palettes[0] |= bit,
+                (7, 1) => add(&mut regions.background[1], 0, 2),
+                (7, 2) => add(&mut regions.background_palettes[1], 0, 2),
+                (8, 1) => add(&mut regions.background[1], 2, 1),
+                (8, 2) => add(&mut regions.sprites[1], 0, 1),
+                (8, 3) => regions.sprite_palettes[1] |= bit,
+                _ => {}
+            }
+        }
+        self.regions = regions;
+    }
+
+    /// The banks a processor finds at an address from 0x06000000 on.
+    pub fn banks_at(&self, side: usize, address: u32) -> u16 {
+        let block = (address >> 14) as usize;
+        let regions = &self.regions;
+        if side != 0 {
+            return regions.arm7[block & 15];
+        }
+        match address >> 21 & 7 {
+            0 => regions.background[0][block & 31],
+            1 => regions.background[1][block & 7],
+            2 => regions.sprites[0][block & 15],
+            3 => regions.sprites[1][block & 7],
+            _ => {
+                let at = address as usize & 0xF_FFFF;
+                let bank = PLACES.iter().rposition(|&place| place <= at).unwrap_or(0);
+                if at < VRAM_SIZE {
+                    regions.plain & 1 << bank
+                } else {
+                    0
+                }
+            }
+        }
+    }
+}
+
+/// Reads through banks that may lie on top of each other: their contents are combined.
+pub fn read_banks(memory: &Memory, mut banks: u16, address: u32) -> u16 {
+    let mut value = 0;
+    while banks != 0 {
+        value |= memory.half(Vram::place(banks.trailing_zeros() as usize, address));
+        banks &= banks - 1;
+    }
+    value
+}

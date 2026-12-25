@@ -1,0 +1,98 @@
+//! The game file, and the state in which the console's own start-up leaves the machine.
+
+use crate::bios;
+use crate::console::{Console, ARM7, ARM9};
+use crate::cpu::{IRQ, SUPERVISOR, SYSTEM};
+use crate::memory::{MAIN, MAIN_SIZE};
+
+const HEADER_SIZE: usize = 0x170;
+const NOT_A_GAME: &str = "This is not a Nintendo DS game.";
+const TOO_SHORT: &str = "This Nintendo DS game file is damaged: a part of it is missing.";
+
+/// A program in the file, and where it goes.
+#[derive(Clone, Copy, Debug)]
+pub struct Program {
+    pub offset: usize,
+    pub entry: u32,
+    pub address: u32,
+    pub size: usize,
+}
+
+pub struct Header {
+    pub programs: [Program; 2],
+}
+
+impl Header {
+    pub fn read(rom: &[u8]) -> Result<Self, String> {
+        let word = |at: usize| {
+            let bytes = rom.get(at..at + 4).and_then(|bytes| bytes.try_into().ok());
+            bytes.map_or(0, u32::from_le_bytes)
+        };
+        let program = |at: usize| Program {
+            offset: word(at) as usize,
+            entry: word(at + 4),
+            address: word(at + 8),
+            size: word(at + 12) as usize,
+        };
+        let programs = [program(0x20), program(0x30)];
+        if rom.len() < 0x200 || programs.iter().any(|program| program.size == 0) {
+            return Err(NOT_A_GAME.into());
+        }
+        for program in programs {
+            let end = program.offset.checked_add(program.size);
+            if end.is_none_or(|end| end > rom.len()) {
+                return Err(TOO_SHORT.into());
+            }
+        }
+        Ok(Self { programs })
+    }
+}
+
+impl Console {
+    pub(crate) fn start_up(&mut self, header: &Header) {
+        bios::install(&mut self.memory);
+        self.system.control = 0x5_2078;
+        self.system.dtcm = 0x0300_000A;
+        self.system.itcm = 0x20;
+        self.memory.map.shared = 3;
+        self.map_system();
+        self.memory.map_all(&self.vram);
+
+        let rom = std::mem::take(&mut self.rom);
+        for (side, program) in header.programs.into_iter().enumerate() {
+            let data = &rom[program.offset..program.offset + program.size];
+            for (i, &byte) in data.iter().enumerate() {
+                let address = program.address.wrapping_add(i as u32);
+                if side == ARM9 {
+                    self.store_any::<ARM9, 1>(address, [byte], 0);
+                } else {
+                    self.store_any::<ARM7, 1>(address, [byte], 0);
+                }
+            }
+        }
+        let place = MAIN + 0x27F_FE00 % MAIN_SIZE;
+        let header_size = HEADER_SIZE.min(rom.len());
+        self.memory.bytes[place..place + header_size].copy_from_slice(&rom[..header_size]);
+        self.rom = rom;
+
+        // Stack pointers of interrupts, BIOS and program.
+        let stacks = [
+            [0x0300_3F80, 0x0300_3FC0, 0x0300_2F7C],
+            [0x0380_FF80, 0x0380_FFC0, 0x0380_FD80],
+        ];
+        for (side, core) in self.cores.iter_mut().enumerate() {
+            for (mode, stack) in [IRQ, SUPERVISOR, SYSTEM].into_iter().zip(stacks[side]) {
+                core.cpu.set_mode(mode);
+                core.cpu.r[13] = stack;
+            }
+            let entry = header.programs[side].entry;
+            core.cpu.r[12] = entry;
+            core.cpu.r[14] = entry;
+            core.pc = entry & !3;
+        }
+        self.kept.post = [1; 2];
+        self.kept.power = 0x820F;
+        self.video.start();
+        self.next_event = self.video.due;
+    }
+}
