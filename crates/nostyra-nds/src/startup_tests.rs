@@ -7,6 +7,7 @@ use nostyra_core_kit::{Input, Machine, Outputs};
 use crate::console::{Console, ARM7, ARM9};
 use crate::interrupts::line;
 use crate::startup::checksum;
+use crate::state_tests::run;
 
 /// The button that folds the console.
 const FOLD: u16 = 1 << 12;
@@ -101,4 +102,10 @@ fn a_sleeping_console_stands_still() {
     assert_eq!(hold(FOLD), (asleep_since, 2 * 547));
     assert_eq!(hold(FOLD), (asleep_since, 2 * 547));
     assert!(hold(0).0 > asleep_since);
+    // Too late: it has been unfolded already.
+    console.cores[ARM7].interrupts.requests = 0;
+    console.sleep();
+    assert!(console.kept.asleep);
+    run(&mut console, 1, true);
+    assert!(!console.kept.asleep);
 }

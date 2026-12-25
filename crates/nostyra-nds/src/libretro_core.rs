@@ -182,11 +182,11 @@ impl Console {
     }
 
     /// Folds or unfolds the console. Programs notice the first themselves; the second wakes
-    /// them up.
+    /// them up. That goes also for one that falls asleep a little after it was unfolded again.
     fn fold(&mut self, folds: bool) {
         let was_folded = self.keys[1] & FOLDED != 0;
         self.keys[1] = self.keys[1] & !FOLDED | if folds { FOLDED } else { 0 };
-        if was_folded && !folds {
+        if !folds && (was_folded || self.kept.asleep) {
             self.request(ARM7, line::HINGE);
         }
     }
