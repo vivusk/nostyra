@@ -52,8 +52,11 @@ fn manifest(generation: u64, device: &str, files: &[(&str, Side, u64)]) -> Remot
     manifest
 }
 
+/// As a desktop with [`scope`] writes it.
 fn base(manifest: RemoteManifest) -> BaseManifest {
-    BaseManifest::new(manifest)
+    let mut base = BaseManifest::new(manifest);
+    base.late_names = scope().late_names();
+    base
 }
 
 #[derive(Debug, PartialEq)]

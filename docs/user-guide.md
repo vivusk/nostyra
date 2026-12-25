@@ -40,7 +40,8 @@ folder). **Local folder** sync supports all systems through a folder your OneDri
 Saves download before a game starts and upload after you quit (on iOS, if you leave the app right after quitting, iOS grants a short background grace period and any unfinished upload retries the next time you open Nostyra). The launcher shows the upload status
 and dismisses the result after 5 seconds. There is also a background pass at start
 (**Sync when Nostyra starts**) and **Sync now**; a slow or missing folder never holds a game more than ~15 s.
-On desktop, **Also sync save states** (default on) adds slots and the resume point.
+On desktop, **Also sync save states** (default on) adds slots and the resume point. When you turn it on again, the
+states from your other devices are downloaded; if a state was changed here meanwhile, Nostyra asks which copy to keep.
 Android and iOS automatically sync compatible slots with the selected destination. Local slots are shared across accounts.
 Android and iOS sync slots 0–9 for SNES, Mega Drive / Genesis, Master System, Game Gear and SG-1000, and those of the
 [Nostyra cores](#choosing-an-emulator-core-experimental) for every system they play.

@@ -122,9 +122,12 @@ and PlayStation memory cards. Android automatically syncs numbered slots 0–9
 for Snes9x and Genesis Plus GX, and those of our own cores (`nostyra-slotN.*`) for every system
 they play, whichever core is chosen. Local slots are shared across accounts, except for Lynx,
 whose save folder is per account. Resume points, web states and other cores’ states stay outside
-Android sync. A phone's base manifest also lists cloud files that were out of its scope; its
-`late_names` field records which groups were in scope, so a file it has never downloaded is
-pulled, not deleted in the cloud (`BaseManifest::knows`). Google Play services
+Android sync. A base manifest also lists cloud files that were out of scope, on phones and on a
+desktop with **Also sync save states** off; its `late_names` field records which groups were in
+scope, so a file the device has never downloaded is pulled, not deleted in the cloud
+(`BaseManifest::knows`). Bases of versions up to 0.7.x lack the field: there a file counts as
+known only if the base recorded its local size and time. A state that was changed while the
+setting was off and differs from the cloud's is a conflict for the user. Google Play services
 authorizes Drive accounts and Android Keystore protects RetroAchievements credentials.
 
 For Local folder, `SyncTreePlugin.kt` runs document operations on a background executor.

@@ -36,7 +36,7 @@ impl AppliedLocal {
 /// Skipped paths keep their old base entry (or none) so the next sync pulls them
 /// again; such a base then claims one generation below `manifest`, so the planner
 /// still trusts it (remote newer) instead of reading the mixed refs as "not my
-/// commit". On a phone, an old entry of a file that was out of scope back then is dropped
+/// commit". An old entry of a file that was out of scope back then is dropped
 /// instead: this base records the file as in scope, and the entry would then turn the file
 /// that could not be written into one deleted here.
 pub(crate) fn next_base(
@@ -55,7 +55,7 @@ pub(crate) fn next_base(
         .files
         .retain(|path, _| is_safe_relative_path(path));
     for path in &applied.skipped {
-        let old = old.filter(|old| !scope.android || old.knows(path));
+        let old = old.filter(|old| old.knows(path, scope));
         match old.and_then(|old| old.manifest.files.get(path)) {
             Some(entry) => base.manifest.files.insert(path.clone(), entry.clone()),
             None => base.manifest.files.remove(path),

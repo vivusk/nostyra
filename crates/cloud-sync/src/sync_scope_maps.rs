@@ -28,11 +28,20 @@ pub struct ScopedMaps {
 }
 
 impl ScopedMaps {
-    /// Drops the base (no-base planning). Over-cap paths that only stood on the base
-    /// then leave every map: without a base nothing says they are unchanged.
+    /// Drops the base (no-base planning).
     pub fn forget_base(&mut self) {
-        self.base.clear();
-        for path in std::mem::take(&mut self.oversize_kept) {
+        self.retain_base(|_| false);
+    }
+
+    /// Keeps the base of the paths that `trusted` accepts. Over-cap paths that only stood
+    /// on a dropped entry leave every map: without a base nothing says they are unchanged.
+    pub(crate) fn retain_base(&mut self, trusted: impl Fn(&str) -> bool) {
+        self.base.retain(|path, _| trusted(path));
+        let (kept, dropped) = std::mem::take(&mut self.oversize_kept)
+            .into_iter()
+            .partition(|path| self.base.contains_key(path));
+        self.oversize_kept = kept;
+        for path in dropped {
             self.local.remove(&path);
             self.remote.remove(&path);
         }

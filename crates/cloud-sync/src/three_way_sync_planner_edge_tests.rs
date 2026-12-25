@@ -195,6 +195,30 @@ fn cleared_stat_with_remote_sha_and_changed_file_is_a_plain_push() {
 }
 
 #[test]
+fn a_base_written_with_states_off_does_not_vouch_for_them() {
+    let remote = full_unit(3, ME);
+    let mut off = base(remote.clone());
+    off.late_names.clear();
+    let plan_with = |state: Option<(&str, u64)>| {
+        let mut files = vec![("save.srm", "s", 1)];
+        files.extend(state.map(|(sha, size)| ("slot1.state", sha, size)));
+        plan_sync(&snapshot(&files), Some(&off), Some(&remote), &scope())
+    };
+    let asked = Outcome::Conflict(ConflictKind::BothChanged);
+    // (local state, what happens to it)
+    for (state, expected) in [
+        (None, Outcome::Pull),
+        (Some(("t", 1)), Outcome::Adopt),
+        (Some(("mine", 1)), asked),
+        // Over the cap: never sent, and nothing says the cloud's copy may replace it.
+        (Some(("", CAP + 1)), Outcome::Nothing),
+    ] {
+        let plan = plan_with(state);
+        assert_eq!(outcome(&plan, "slot1.state"), expected, "{state:?}");
+    }
+}
+
+#[test]
 fn files_new_to_the_phone_scope_are_pulled_and_never_deleted_in_the_cloud() {
     let late = ["nostyra-slot3.state", "rtc.nostyra.bin"];
     let files = [

@@ -85,6 +85,8 @@ mod sync_executor_race_tests;
 #[cfg(test)]
 mod sync_executor_retry_tests;
 #[cfg(test)]
+mod sync_executor_states_toggle_tests;
+#[cfg(test)]
 mod sync_executor_tests;
 #[cfg(test)]
 mod sync_test_harness;

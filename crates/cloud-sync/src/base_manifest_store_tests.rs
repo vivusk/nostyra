@@ -80,14 +80,25 @@ fn local_folder_account_id_follows_the_folder() {
 }
 
 #[test]
-fn late_names_are_optional_and_written_by_phones_only() {
+fn late_names_are_optional() {
     let manifest = RemoteManifest::empty("dev", "PC");
-    let desktop = serde_json::to_value(BaseManifest::new(manifest.clone())).unwrap();
-    assert!(desktop.get("late_names").is_none(), "{desktop}");
-    let old: BaseManifest = serde_json::from_value(desktop).unwrap();
+    let on_phone = SyncScope {
+        android: true,
+        ..SyncScope::default()
+    };
+    let on_desktop = SyncScope::default();
+    let json = serde_json::to_value(BaseManifest::new(manifest.clone())).unwrap();
+    assert!(json.get("late_names").is_none(), "{json}");
+    let mut old: BaseManifest = serde_json::from_value(json).unwrap();
     assert!(old.late_names.is_empty());
-    assert!(old.knows("save.srm") && old.knows("rtc.bin"));
-    assert!(!old.knows("nostyra-slot1.state") && !old.knows("rtc.nostyra.bin"));
+    for scope in [on_phone, on_desktop] {
+        assert!(old.knows("save.srm", &scope) && old.knows("rtc.bin", &scope));
+        assert!(!old.knows("nostyra-slot1.state", &scope));
+    }
+    assert!(!old.knows("rtc.nostyra.bin", &on_phone));
+    assert!(!old.knows("slot1.state", &on_desktop));
+    old.local.insert("slot1.state".into(), LocalStat::default());
+    assert!(old.knows("slot1.state", &on_desktop), "it was here");
 
     let mut phone = BaseManifest::new(manifest);
     phone.late_names = [LateName::OwnCoreSlots, LateName::OwnCoreClock].into();
@@ -97,5 +108,6 @@ fn late_names_are_optional_and_written_by_phones_only() {
         serde_json::json!(["own-core-slots", "own-core-clock"])
     );
     assert_eq!(serde_json::from_value::<BaseManifest>(json).unwrap(), phone);
-    assert!(phone.knows("nostyra-slot1.state") && !phone.knows("slot1.state"));
+    assert!(phone.knows("nostyra-slot1.state", &on_phone));
+    assert!(!phone.knows("slot1.state", &on_phone));
 }

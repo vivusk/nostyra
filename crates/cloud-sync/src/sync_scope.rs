@@ -79,7 +79,7 @@ impl SyncScope {
             return true;
         }
         if self.android {
-            let included = match LateName::of(path) {
+            let included = match self.late_name(path) {
                 Some(group) => self.includes(group),
                 None => matches!(
                     path,
@@ -100,47 +100,65 @@ impl SyncScope {
         {
             return true;
         }
-        !self.sync_states && !path.contains('/') && is_state_slot_file(name)
+        self.late_name(path)
+            .is_some_and(|group| !self.includes(group))
     }
 
-    /// Whether the Android scope covers the files of `group`.
-    fn includes(&self, group: LateName) -> bool {
-        match group {
-            LateName::Slots => self.sync_states,
-            LateName::OwnCoreSlots => self.own_core_states,
-            LateName::OwnCoreClock => true,
+    /// The late group of `path`. A phone and a desktop group the files differently.
+    pub(crate) fn late_name(&self, path: &str) -> Option<LateName> {
+        if self.only_small_json {
+            None
+        } else if self.android {
+            LateName::on_phone(path)
+        } else {
+            (!path.contains('/') && is_state_slot_file(path)).then_some(LateName::States)
         }
     }
 
-    /// The late groups this scope covers (none on desktop, whose base does not use them).
+    /// Whether this scope covers the files of `group`.
+    fn includes(&self, group: LateName) -> bool {
+        match group {
+            LateName::States => !self.android && self.sync_states,
+            LateName::Slots => self.android && self.sync_states,
+            LateName::OwnCoreSlots => self.android && self.own_core_states,
+            LateName::OwnCoreClock => self.android,
+        }
+    }
+
+    /// The late groups this scope covers.
     pub(crate) fn late_names(&self) -> BTreeSet<LateName> {
         LateName::ALL
             .into_iter()
-            .filter(|group| self.android && self.includes(*group))
+            .filter(|group| !self.only_small_json && self.includes(*group))
             .collect()
     }
 }
 
-/// Files that joined the Android scope after its first version, or join it by a setting.
-/// A phone's base lists every file of the cloud, so for these it must also record whether
-/// they were in scope: only then does a missing local file mean "deleted here"
-/// (`BaseManifest::knows`).
+/// Files that a setting or an app update can bring into the scope of a device. The base
+/// lists every file of the cloud, so for these it must also record whether they were in
+/// scope: only then does a missing local file mean "deleted here" (`BaseManifest::knows`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum LateName {
-    /// `slotN.*`
+    /// Desktop: every save state ([`SyncScope::sync_states`]).
+    States,
+    /// Phone: `slotN.*`
     Slots,
-    /// `nostyra-slotN.*`
+    /// Phone: `nostyra-slotN.*`
     OwnCoreSlots,
-    /// `rtc.nostyra.bin`
+    /// Phone: `rtc.nostyra.bin`
     OwnCoreClock,
 }
 
 impl LateName {
-    const ALL: [Self; 3] = [Self::Slots, Self::OwnCoreSlots, Self::OwnCoreClock];
+    const ALL: [Self; 4] = [
+        Self::States,
+        Self::Slots,
+        Self::OwnCoreSlots,
+        Self::OwnCoreClock,
+    ];
 
-    /// The group of `path`, if it is in one.
-    pub(crate) fn of(path: &str) -> Option<Self> {
+    fn on_phone(path: &str) -> Option<Self> {
         if path == OWN_CLOCK_FILE_NAME {
             Some(Self::OwnCoreClock)
         } else if is_numbered_slot(path) {
@@ -339,9 +357,38 @@ mod tests {
             scope(false, true).late_names(),
             [OwnCoreSlots, OwnCoreClock].into()
         );
-        assert!(SyncScope::default().late_names().is_empty(), "desktop");
+        let phone = scope(true, true);
         for path in ["save.srm", "rtc.bin", "content.eeprom", "slot10.state"] {
-            assert_eq!(LateName::of(path), None, "{path}");
+            assert_eq!(phone.late_name(path), None, "{path}");
+        }
+        assert_eq!(phone.late_name("auto.state"), None);
+    }
+
+    #[test]
+    fn a_desktop_has_one_late_group_for_all_states() {
+        let on = SyncScope::default();
+        let off = SyncScope {
+            sync_states: false,
+            ..on
+        };
+        assert_eq!(on.late_names(), [LateName::States].into());
+        assert!(off.late_names().is_empty());
+        for path in [
+            "slot1.state",
+            "auto.json",
+            "web-auto.state",
+            "nostyra-slot1.state",
+        ] {
+            assert_eq!(on.late_name(path), Some(LateName::States), "{path}");
+            assert_eq!(off.late_name(path), Some(LateName::States), "{path}");
+        }
+        for path in [
+            "save.srm",
+            "rtc.nostyra.bin",
+            "User/auto.json",
+            "slot10.state",
+        ] {
+            assert_eq!(on.late_name(path), None, "{path}");
         }
     }
 }

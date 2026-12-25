@@ -13,7 +13,7 @@ use crate::cloud_storage_provider::Rev;
 use crate::cloud_sync_error::CloudSyncError;
 use crate::content_hash::sha256_hex;
 use crate::sync_manifest::RemoteManifest;
-use crate::sync_scope::LateName;
+use crate::sync_scope::{LateName, SyncScope};
 use crate::sync_unit::SyncUnit;
 
 /// Local file stat recorded at the last sync: equal size + mtime → the file's sha is
@@ -41,8 +41,8 @@ pub struct BaseManifest {
     /// path will overwrite, backed up locally by the next full sync before its push.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub backup_remote_on_push: BTreeMap<String, RemoteBlobRef>,
-    /// Late groups that were in scope when this base was written (Android scope only;
-    /// absent in bases of older app versions: none was).
+    /// Late groups that were in scope when this base was written. Absent in bases of older
+    /// app versions: unknown, only [`Self::local`] then says what was here.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub late_names: BTreeSet<LateName>,
 }
@@ -66,11 +66,13 @@ impl BaseManifest {
         }
     }
 
-    /// Whether this device took part in syncing `path` when the base was written. The
-    /// base of a phone also lists files that were out of its scope; such an entry says
+    /// Whether this device (of `scope`) took part in syncing `path` when the base was
+    /// written. The base also lists files that were out of scope; such an entry says
     /// nothing about the local file: missing here is "never downloaded", not "deleted".
-    pub(crate) fn knows(&self, path: &str) -> bool {
-        LateName::of(path).is_none_or(|group| self.late_names.contains(&group))
+    pub(crate) fn knows(&self, path: &str, scope: &SyncScope) -> bool {
+        scope
+            .late_name(path)
+            .is_none_or(|group| self.late_names.contains(&group))
             || self.local.contains_key(path)
     }
 

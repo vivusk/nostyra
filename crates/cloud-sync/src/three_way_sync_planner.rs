@@ -99,13 +99,11 @@ pub fn plan_sync(
     if effective_base(&maps, base, remote).is_none() {
         maps.forget_base();
     }
-    // An Android base also records cloud files that were out of its scope. One that was
-    // never mirrored locally must not look like a deletion (or an uncontested overwrite)
-    // once it is in scope.
-    if scope.android {
-        if let Some(base) = base {
-            maps.base.retain(|path, _| base.knows(path));
-        }
+    // The base also records cloud files that were out of scope back then (save states with
+    // their setting off). One that was never mirrored locally must not look like a deletion
+    // (or an uncontested overwrite) once it is in scope.
+    if let Some(base) = base {
+        maps.retain_base(|path| base.knows(path, scope));
     }
     let mut plan = SyncPlan {
         skipped_large: std::mem::take(&mut maps.skipped_large),
