@@ -27,6 +27,13 @@ impl Image {
             size: (word >> 51 & 3) as u32,
         }
     }
+
+    /// Only what a command can set, also in a damaged state. The same goes for the others.
+    fn mend(&mut self) {
+        self.address &= 0x00FF_FFFF;
+        self.width = self.width.min(1024);
+        self.size &= 3;
+    }
 }
 
 /// Borders in quarters of a pixel.
@@ -50,6 +57,17 @@ impl Scissor {
             bottom: (low & 0xFFF) as i32,
             interlaced: low >> 25 & 1 != 0,
             odd: low >> 24 & 1 != 0,
+        }
+    }
+
+    fn mend(&mut self) {
+        for side in [
+            &mut self.left,
+            &mut self.top,
+            &mut self.right,
+            &mut self.bottom,
+        ] {
+            *side &= 0xFFF;
         }
     }
 
@@ -178,6 +196,12 @@ impl StateItem for Pipeline {
         if codec.is_loading() {
             self.modes = Modes::new(modes);
             self.combiner = Combiner::new(combiner);
+            self.image.mend();
+            self.texture_image.mend();
+            self.scissor.mend();
+            self.depth_address &= 0x00FF_FFFF;
+            self.depth &= 0x3_FFF8;
+            self.depth_slope &= 0xFFFF;
         }
     }
 }

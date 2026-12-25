@@ -93,3 +93,89 @@ fn the_rsp_is_done_before_the_picture_it_ordered() {
     console.handle_events();
     assert_eq!(console.mi_interrupts, interrupt::SP | interrupt::DP);
 }
+
+/// The times lie together at the end of a state.
+#[test]
+fn impossible_times_do_not_stop_the_machine() {
+    let mut console = Console::new(LOAD).unwrap();
+    run(&mut console, 30, false, false);
+    let whole = state(&mut console);
+    let first = whole.len() - 80;
+    assert_eq!(whole[first..first + 8], console.clock.to_le_bytes());
+    for at in (first..whole.len()).step_by(8) {
+        for value in [0, 1 << 40, u64::MAX / 2, u64::MAX] {
+            let mut damaged = whole.clone();
+            damaged[at..at + 8].copy_from_slice(&value.to_le_bytes());
+            assert!(console.load_state(&damaged));
+            let start = console.clock;
+            run(&mut console, 2, true, true);
+            assert!(console.clock - start < crate::console::CPU_CLOCK / 10);
+        }
+    }
+}
+
+/// Lists and copies that would take minutes on a real console take no longer here than there.
+#[test]
+fn garbage_for_the_rcp_takes_its_time() {
+    let mut console = Console::new(SMALL).unwrap();
+    // A picture of 1024 pixels, and rectangles that fill it, all over RAM.
+    for at in (0x10_0000..0x70_0000).step_by(16) {
+        console.ram.write32(at, 0xF6FF_FFFF);
+        console.ram.write32(at + 8, 0xF6FF_FFFF);
+    }
+    for (n, word) in [0xFF10_03FF, 0x70_0000, 0xED00_0000, 0x00FF_FFFF]
+        .into_iter()
+        .enumerate()
+    {
+        console.ram.write32(0x10_0000 + n as u32 * 4, word);
+    }
+    console.write_dpc(0, 0x10_0000, 0);
+    console.write_dpc(1, 0x70_0000, 0);
+    let first = console.read_dpc(2, 0);
+    assert!(first < 0x20_0000, "{first:X}");
+    run(&mut console, 5, false, false);
+    let second = console.read_dpc(2, 0);
+    assert!(first < second && second < 0x20_0000, "{second:X}");
+
+    let mut waits = 0;
+    for _ in 0..100 {
+        console.write_sp(2, 0x000F_FFF8, 0);
+        waits += u64::from(console.copies_behind(0) > 0);
+    }
+    assert!((50..100).contains(&waits), "{waits}");
+}
+
+/// Random bytes in what is not RAM, and in some places of RAM. The game may do anything, but
+/// every picture has to end.
+#[test]
+fn a_damaged_state_does_not_stop_the_machine() {
+    let mut console = Console::new(LOAD).unwrap();
+    run(&mut console, 30, false, false);
+    let whole = state(&mut console);
+    let rest = 0x80_0000 + 0x10_0000;
+    let mut chance = 1u64;
+    let mut below = |end: usize| {
+        chance = chance.wrapping_mul(0x5851_F42D_4C95_7F2D).wrapping_add(11);
+        (chance >> 33) as usize % end
+    };
+    for _ in 0..40 {
+        let mut damaged = whole.clone();
+        for _ in 0..below(300) {
+            // The first bytes say what kind of file it is.
+            let at = if below(3) == 0 {
+                16 + below(rest)
+            } else {
+                16 + rest + below(whole.len() - rest - 16)
+            };
+            let length = (1 << below(4)).min(whole.len() - at);
+            let byte = [0, 0xFF, below(256) as u8][below(3)];
+            damaged[at..at + length].fill(byte);
+        }
+        assert!(console.load_state(&damaged));
+        run(&mut console, 3, true, true);
+        let mut copy = Console::new(LOAD).unwrap();
+        let now = state(&mut console);
+        assert!(copy.load_state(&now));
+        assert!(state(&mut copy) == now, "mended states stay as they are");
+    }
+}

@@ -22,6 +22,8 @@ const STEP: u64 = CPU_CLOCK * 8 / RATE;
 /// How exactly a place between two samples of the game is known.
 const PLACE_BITS: u32 = 24;
 
+/// 64 K samples at the lowest rate take less time.
+const LONGEST_BUFFER: u64 = 1 << 32;
 /// No game leaves a pause of this length.
 const FARTHEST: i128 = 1 << 60;
 
@@ -73,6 +75,14 @@ impl Ai {
             filter: Filter::new(),
             fade: Fade::default(),
         }
+    }
+}
+
+impl Ai {
+    /// See `Console::mend_times`.
+    pub fn mend(&mut self, now: u64) {
+        self.begins = self.begins.min(now);
+        self.ends = self.ends.min(now + LONGEST_BUFFER);
     }
 }
 

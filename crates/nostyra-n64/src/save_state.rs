@@ -2,7 +2,8 @@
 
 use nostyra_core_kit::{SavedState, StateCodec, StateItem};
 
-use crate::console::Console;
+use crate::console::{Console, Event};
+use crate::vi::LONGEST_FIELD;
 
 /// Not released yet: the fields may still change.
 pub const VERSION: u32 = 1;
@@ -74,9 +75,25 @@ impl StateItem for Pairs<'_> {
     }
 }
 
+/// Longer than any machine can run.
+const LATEST: u64 = 1 << 60;
+
 impl Console {
+    /// A damaged state may do anything in the game, but every picture has to come to its end.
+    fn mend_times(&mut self) {
+        self.clock = self.clock.min(LATEST);
+        let now = self.clock;
+        self.vi.mend(now);
+        let field = &mut self.times[Event::Field as usize];
+        *field = (*field).min(now + LONGEST_FIELD);
+        self.rsp.mend(now);
+        self.rdp.mend(now);
+        self.ai.mend(now);
+    }
+
     /// Works out everything that is not in the state.
     fn after_loading(&mut self) {
+        self.mend_times();
         self.code.forget_all(&mut self.ram);
         // The drawing thread has other pages than the new ones.
         self.ram.marks.fill(0);

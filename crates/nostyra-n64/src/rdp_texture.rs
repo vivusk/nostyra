@@ -470,9 +470,16 @@ impl StateItem for Textures {
         fields!(codec, self, tiles, has_palettes, palettes_are_ia);
         if codec.is_loading() {
             for tile in &mut self.tiles {
+                tile.format &= 7;
+                tile.size &= 3;
+                tile.line &= 0x1FF;
+                tile.address &= 0x1FF;
+                tile.palette &= 15;
                 for axis in [&mut tile.s, &mut tile.t] {
                     axis.mask = axis.mask.min(10);
                     axis.shift &= 15;
+                    axis.low &= 0xFFF;
+                    axis.high &= 0xFFF;
                 }
             }
             self.generation += 1;

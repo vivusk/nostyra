@@ -140,7 +140,10 @@ impl Console {
                 self.run_rsp(now);
                 match at >> 16 & 0xF {
                     0..=3 => self.rsp.write_memory(at, value),
-                    4 => self.write_sp(register & 7, value, now),
+                    4 => {
+                        self.write_sp(register & 7, value, now);
+                        self.clock += self.copies_behind(now);
+                    }
                     8 => self.rsp.set_pc(value),
                     _ => {}
                 }

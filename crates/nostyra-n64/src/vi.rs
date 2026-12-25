@@ -24,6 +24,10 @@ mod register {
 }
 use register::*;
 
+/// Whatever the registers say.
+const SHORTEST_FIELD: u64 = CPU_CLOCK / 100;
+pub const LONGEST_FIELD: u64 = CPU_CLOCK / 40;
+
 /// Pixels to the left and right of a line that the filters look at.
 const MARGIN: usize = 8;
 const LINE_BUFFER: usize = MAX_WIDTH + 2 * MARGIN;
@@ -394,6 +398,14 @@ fn smooth(lines: &[Line; 3], x: usize) -> [i16; 3] {
     })
 }
 
+impl Vi {
+    /// See `Console::mend_times`.
+    pub fn mend(&mut self, now: u64) {
+        self.field_length = self.field_length.clamp(SHORTEST_FIELD, LONGEST_FIELD);
+        self.field_start = self.field_start.min(now);
+    }
+}
+
 nostyra_core_kit::state_fields!(Vi: registers, field_start, field_length, odd_field);
 
 impl Console {
@@ -406,7 +418,7 @@ impl Console {
         let line = u64::from(self.vi.registers[LINE_LENGTH] & 0xFFF) + 1;
         let length = self.vi.half_lines() * line * CPU_CLOCK / (clock * 2);
         // Nonsense in the registers must not stop the picture.
-        self.vi.field_length = length.clamp(CPU_CLOCK / 100, CPU_CLOCK / 40);
+        self.vi.field_length = length.clamp(SHORTEST_FIELD, LONGEST_FIELD);
         self.vi.field_start = self.clock;
         self.vi.odd_field = self.vi.is_interlaced() && !self.vi.odd_field;
         self.schedule(Event::Field, self.clock + self.vi.field_length);

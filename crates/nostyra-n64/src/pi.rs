@@ -31,6 +31,8 @@ nostyra_core_kit::state_fields!(Pi: ram_address, cart_address, busy, timing);
 impl Console {
     pub(crate) fn write_pi(&mut self, register: u32, value: u32, now: u64) {
         match register {
+            // One copy at a time.
+            2 | 3 if self.pi.busy => {}
             0 => self.pi.ram_address = value & 0x00FF_FFFE,
             1 => self.pi.cart_address = value & !1,
             2 => {

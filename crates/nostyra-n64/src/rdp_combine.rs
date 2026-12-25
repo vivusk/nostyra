@@ -226,6 +226,11 @@ impl StateItem for Constants {
             }
         }
         fields!(codec, self, fog, blend, convert);
+        if codec.is_loading() {
+            for value in self.fog.iter_mut().chain(&mut self.blend) {
+                *value &= 0xFF;
+            }
+        }
     }
 }
 

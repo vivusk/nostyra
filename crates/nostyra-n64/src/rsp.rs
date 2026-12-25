@@ -5,7 +5,7 @@
 
 use nostyra_core_kit::{StateCodec, StateItem};
 
-use crate::console::{interrupt, Console};
+use crate::console::{interrupt, Console, CPU_CLOCK};
 use crate::memory::RAM;
 use crate::rsp_core::{Core, NO_JUMP};
 use crate::rsp_op::{Kind, Op};
@@ -18,6 +18,8 @@ pub struct Rsp {
     /// The next instruction and the one behind it, as indices.
     next: u32,
     after: u32,
+    /// When all copies that were started would be done.
+    copies_until: u64,
     /// How far it has come. One cycle of the CPU is 2 here, one of its own 3.
     time: u64,
 }
@@ -28,6 +30,10 @@ pub mod sp_status {
     pub const INTERRUPT_ON_BREAK: u32 = 1 << 6;
 }
 use sp_status::*;
+
+/// How far copies may fall behind, in cycles of the CPU. Programs wait for a copy before they
+/// start the one after the next, so that they never get so far.
+const MOST_COPYING: u64 = 1_000_000;
 
 /// Why the run loop stopped.
 enum Stop {
@@ -43,6 +49,7 @@ impl Rsp {
             program: Program::new(),
             next: 0,
             after: 1,
+            copies_until: 0,
             time: 0,
         }
     }
@@ -164,6 +171,7 @@ impl Console {
                 let value = core.r[usize::from(op.b & 31)];
                 if op.a < 8 {
                     self.write_sp(op.a.into(), value, time);
+                    self.rsp.time += self.copies_behind(time) * 2;
                 } else {
                     self.write_dpc(u32::from(op.a) - 8, value, time);
                 }
@@ -187,7 +195,11 @@ impl Console {
 
     pub(crate) fn write_sp(&mut self, register: u32, value: u32, now: u64) {
         match register {
-            2 | 3 => self.copy_rsp_memory(value, register == 2),
+            2 | 3 => {
+                let bytes = self.copy_rsp_memory(value, register == 2);
+                // Eight bytes per cycle of the RCP.
+                self.rsp.copies_until = self.rsp.copies_until.max(now) + bytes * 3 / 16 + 1;
+            }
             4 => self.write_sp_status(value, now),
             _ => self.rsp.core.write_register(register as u8, value),
         }
@@ -223,8 +235,13 @@ impl Console {
         }
     }
 
-    /// Copies rows between RAM and the memories of the RSP.
-    fn copy_rsp_memory(&mut self, value: u32, to_rsp: bool) {
+    /// How long a processor has to wait that starts copies all the time.
+    pub(crate) fn copies_behind(&self, now: u64) -> u64 {
+        self.rsp.copies_until.saturating_sub(now + MOST_COPYING)
+    }
+
+    /// Copies rows between RAM and the memories of the RSP. Returns how many bytes.
+    fn copy_rsp_memory(&mut self, value: u32, to_rsp: bool) -> u64 {
         let row = ((value & 0xFF8) + 8) as usize;
         let rows = (value >> 12 & 0xFF) + 1;
         let skip = (value >> 20 & 0xFF8) as usize;
@@ -277,6 +294,19 @@ impl Console {
         }
         self.rsp.core.dma_ram = ram as u32 & 0x00FF_FFF8;
         self.rsp.core.dma_memory = bank | place as u32;
+        row as u64 * u64::from(rows)
+    }
+}
+
+impl Rsp {
+    /// Times that no machine can have would keep it busy for ever.
+    pub fn mend(&mut self, now: u64) {
+        self.copies_until = self.copies_until.min(now + 2 * MOST_COPYING);
+        if !self.is_halted() {
+            self.time = self
+                .time
+                .clamp(now.saturating_sub(MOST_COPYING) * 2, (now + CPU_CLOCK) * 2);
+        }
     }
 }
 
@@ -289,7 +319,7 @@ impl StateItem for Rsp {
         fields!(codec, self, next, after);
         let core = &mut self.core;
         fields!(codec, core, status, semaphore, dma_memory, dma_ram);
-        fields!(codec, self, time);
+        fields!(codec, self, copies_until, time);
         if codec.is_loading() {
             self.next &= 0x3FF;
             self.after &= 0x3FF;

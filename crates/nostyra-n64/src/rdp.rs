@@ -6,11 +6,15 @@
 
 use nostyra_core_kit::{StateCodec, StateItem};
 
-use crate::console::{interrupt, Console, Event, NEVER};
+use crate::console::{interrupt, Console, Event, CPU_CLOCK, NEVER};
 use crate::profile::Unit;
 use crate::rdp_helper::Helper;
 use crate::rdp_pipeline::{length, Pipeline};
 use crate::save_state::fields;
+
+/// How much work may lie before the RDP, in cycles of the CPU. That is far more than any game
+/// orders at once. Lists of garbage, which have no end, are drawn bit by bit.
+const MOST_WORK: u64 = CPU_CLOCK / 4;
 
 /// Words of the longest command, a triangle with everything.
 const LONGEST: usize = 22;
@@ -61,6 +65,16 @@ impl Rdp {
     }
 }
 
+impl Rdp {
+    /// See `Console::mend_times`.
+    pub fn mend(&mut self, now: u64) {
+        self.busy_until = self.busy_until.min(now + 2 * MOST_WORK);
+        for place in [&mut self.start, &mut self.end, &mut self.current] {
+            *place &= 0x00FF_FFF8;
+        }
+    }
+}
+
 impl StateItem for Rdp {
     fn sync(&mut self, codec: &mut StateCodec<'_>) {
         let mut waiting_length = self.waiting_length as u32;
@@ -71,15 +85,28 @@ impl StateItem for Rdp {
     }
 }
 
+/// 62.5 MHz against the 93.75 MHz of the CPU.
+fn cpu_cycles(work: u64) -> u64 {
+    work * 3 / 2
+}
+
 impl Console {
+    /// Goes on with commands that were too much at once.
+    pub(crate) fn go_on_drawing(&mut self) {
+        if self.rdp.current < self.rdp.end {
+            self.run_rdp(self.clock);
+        }
+    }
+
     fn run_rdp(&mut self, now: u64) {
         if self.rdp.status & FROZEN != 0 {
             return;
         }
+        let most = (now + MOST_WORK).saturating_sub(self.rdp.busy_until.max(now));
         self.profile.enter(Unit::Rdp);
         let from_dmem = self.rdp.status & FROM_DMEM != 0;
         let mut work = 0;
-        while self.rdp.current < self.rdp.end {
+        while self.rdp.current < self.rdp.end && cpu_cycles(work) <= most {
             let at = self.rdp.current;
             self.rdp.current += 8;
             let word = if from_dmem {
@@ -125,8 +152,7 @@ impl Console {
     }
 
     fn finish_rdp_work(&mut self, work: u64, now: u64) {
-        // 62.5 MHz against the 93.75 MHz of the CPU.
-        let work = work * 3 / 2;
+        let work = cpu_cycles(work);
         self.rdp.busy_until = self.rdp.busy_until.max(now) + work;
         self.profile.count_rdp_cycles(work);
         if self.times[Event::Dp as usize] != NEVER {

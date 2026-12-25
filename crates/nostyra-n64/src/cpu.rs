@@ -97,6 +97,9 @@ impl StateItem for Cpu {
         fields!(codec, self, pc, hi, lo, fpu, cop0, tlb, linked, cop2);
         if codec.is_loading() {
             self.r[0] = 0;
+            for entry in &mut self.tlb {
+                entry.mask &= 0x01FF_E000;
+            }
         }
     }
 }

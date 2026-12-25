@@ -217,6 +217,7 @@ impl Console {
         if self.take(Event::Field) {
             self.field_is_over = true;
             self.start_field();
+            self.go_on_drawing();
         }
         if self.take(Event::Compare) {
             self.cpu.cop0[cop0::CAUSE] |= 0x8000;
