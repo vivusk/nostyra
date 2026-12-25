@@ -57,19 +57,19 @@ mod tests {
     #[test]
     fn a_6105_answers_like_the_one_that_was_asked() {
         let measured: [[u128; 2]; 5] = [
-            [0, 0xbf9f_9f9f_9f9f_9f9f_9f9f_9f9f_9f9f_9f],
-            [u128::MAX >> 8, 0x6949_a325_0f49_a325_0f49_a325_0f49_a3],
+            [0, 0x00bf_9f9f_9f9f_9f9f_9f9f_9f9f_9f9f_9f9f],
+            [u128::MAX >> 8, 0x0069_49a3_250f_49a3_250f_49a3_250f_49a3],
             [
-                0x0001_0203_0405_0607_0809_0a0b_0c0d_0e,
-                0xbf94_e04d_3b5e_c4e9_911e_c8cd_3372_ae,
+                0x0000_0102_0304_0506_0708_090a_0b0c_0d0e,
+                0x00bf_94e0_4d3b_5ec4_e991_1ec8_cd33_72ae,
             ],
             [
-                0x4420_823c_fde6_f1c2_6b30_f90e_c7dd_01,
-                0xfdd3_f36a_3828_76a2_836e_7e64_ab05_5a,
+                0x0044_2082_3cfd_e6f1_c26b_30f9_0ec7_dd01,
+                0x00fd_d3f3_6a38_2876_a283_6e7e_64ab_055a,
             ],
             [
-                0xfd77_b076_70eb_940b_d533_5f97_3daa_d8,
-                0x6fc9_6ef7_4ecd_08cd_4703_0f61_0573_84,
+                0x00fd_77b0_7670_eb94_0bd5_335f_973d_aad8,
+                0x006f_c96e_f74e_cd08_cd47_030f_6105_7384,
             ],
         ];
         for [question, answer] in measured {
