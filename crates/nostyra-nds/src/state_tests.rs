@@ -4,7 +4,8 @@
 
 use nostyra_core_kit::{Input, Machine, Outputs, SavedState, StateCodec};
 
-use crate::console::{Console, ARM9};
+use crate::console::{Console, ARM7, ARM9};
+use crate::machine_tests::quiet;
 use crate::memory::MAIN_SIZE;
 use crate::vram::Vram;
 
@@ -92,6 +93,58 @@ fn a_loaded_state_goes_on_like_the_original() {
         assert!(original.picture == copy.picture, "after {frames} frames");
         assert!(state(&mut original) == state(&mut copy));
     }
+}
+
+/// Rewind, run-ahead and online play load states all the time.
+#[test]
+fn loading_in_every_frame_changes_nothing() {
+    for rom in [LOAD_ROM, EFFECTS_ROM] {
+        let mut whole = Console::start(rom).unwrap();
+        let mut pair = [Console::start(rom).unwrap(), Console::start(rom).unwrap()];
+        for frame in 0..400 {
+            let heard = run(&mut whole, 1, true);
+            assert!(heard == run(&mut pair[0], 1, true), "sound, {frame}");
+            assert!(whole.picture == pair[0].picture, "picture, {frame}");
+            let saved = state(&mut pair[0]);
+            assert!(saved == state(&mut whole), "state, {frame}");
+            // One that has done something else meanwhile goes on.
+            assert!(pair[1].load_state(&saved));
+            assert!(saved == state(&mut pair[1]), "loading, {frame}");
+            run(&mut pair[0], frame % 3, frame % 2 == 0);
+            pair.swap(0, 1);
+        }
+    }
+}
+
+/// The ARM7 looks at its devices all the time, and so is ahead of the ARM9 at times and
+/// behind it at others.
+#[test]
+fn states_keep_the_times_of_both_processors() {
+    for seed in 0..12 {
+        let mut console = noisy_console(2 * seed);
+        let mut copy = Console::start(LOAD_ROM).unwrap();
+        for frame in 0..20 {
+            run(&mut console, 1, false);
+            let saved = state(&mut console);
+            assert!(copy.load_state(&saved));
+            let again = state(&mut copy);
+            let first = again.iter().zip(&saved).position(|(a, b)| a != b);
+            assert!(first.is_none(), "seed {seed}, frame {frame}: {first:?}");
+        }
+    }
+}
+
+/// Timers that stood still for longer than 2^32 cycles, 64 seconds.
+#[test]
+fn states_after_more_than_a_minute() {
+    let mut console = quiet();
+    console.timers[0].write(1, 0x0080_1234, !0, 5);
+    console.timers[0].write(1, 0, !0, 700);
+    run(&mut console, 4000, false);
+    let saved = state(&mut console);
+    let mut copy = Console::start(LOAD_ROM).unwrap();
+    assert!(copy.load_state(&saved));
+    assert!(state(&mut copy) == saved);
 }
 
 /// Fast forward leaves out pictures; online play compares states.
@@ -253,6 +306,38 @@ fn damaged_states_do_no_harm() {
     }
     assert!(console.load_state(&good));
     assert!(!console.load_state(&good[..good.len() - 1]));
+}
+
+/// Loads what a damaged file may hold, and goes on for some frames.
+fn survives(damage: impl FnOnce(&mut Console)) {
+    let mut console = Console::start(LOAD_ROM).unwrap();
+    damage(&mut console);
+    let saved = state(&mut console);
+    let mut copy = Console::start(LOAD_ROM).unwrap();
+    assert!(copy.load_state(&saved));
+    let start = std::time::Instant::now();
+    run(&mut copy, 3, true);
+    assert!(start.elapsed().as_secs() < 5);
+}
+
+#[test]
+fn damaged_values_that_once_did_harm() {
+    survives(|console| {
+        console.write_io(ARM7, 0x0400_0500, 0x807F, 0xFFFF, 0);
+        console.sound.bias = 0x0200_0200;
+    });
+    survives(|console| {
+        let channel = &mut console.dma[ARM7].channels[0];
+        (channel.control, channel.left) = (1 << 31 | 1 << 28 | 1 << 26, u32::MAX);
+    });
+    survives(|console| console.cores[ARM9].clock = u64::MAX);
+    survives(|console| {
+        console
+            .cores
+            .iter_mut()
+            .for_each(|core| core.clock = u64::MAX)
+    });
+    survives(|console| console.video.line_start = u64::MAX);
 }
 
 #[test]

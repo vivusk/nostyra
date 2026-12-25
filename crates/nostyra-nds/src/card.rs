@@ -67,11 +67,11 @@ impl Bus {
     }
 
     /// Brings values of a damaged state back into reach.
-    pub fn repair(&mut self, now: u64) {
+    pub fn repair(&mut self, latest: u64) {
         self.left = self.left.min(0x4000) & !3;
-        self.ready_at = self.ready_at.min(now + (1 << 20));
+        self.ready_at = self.ready_at.min(latest + (1 << 20));
         if self.due != NEVER {
-            self.due = self.due.min(now + (1 << 20));
+            self.due = self.due.min(latest + (1 << 20));
         }
     }
 }

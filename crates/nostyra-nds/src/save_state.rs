@@ -9,8 +9,9 @@ use crate::memory::{SIZE, USED};
 /// of a released version: add new ones as `since` the next version.
 pub const VERSION: u32 = 1;
 
-/// No processor is this far behind the next event or ahead of it.
-const LONGEST_WAIT: u64 = 1 << 24;
+/// No processor is this far ahead of the other or of the next event: longer than any wait of
+/// the BIOS and any DMA transfer.
+const LONGEST_WAIT: u64 = 1 << 28;
 
 struct Bytes<'a>(&'a mut [u8]);
 
@@ -71,8 +72,12 @@ impl Console {
     fn after_loading(&mut self) {
         // Far away from the end, so that times can be added.
         let now = self.cores[0].clock.min(self.cores[1].clock).min(1 << 60);
+        let earliest = now.saturating_sub(LONGEST_WAIT);
+        // What a processor started has a time up to its own clock.
+        let mut latest = now;
         for core in &mut self.cores {
             core.clock = core.clock.clamp(now, now + LONGEST_WAIT);
+            latest = latest.max(core.clock);
             core.waits = core.halted || core.stalled;
             core.stop_at = 0;
             core.code.clear();
@@ -83,18 +88,22 @@ impl Console {
         self.map_system();
         self.memory.map_all(&self.vram);
         self.raster.forget();
-        self.video.repair(now.saturating_sub(crate::video::LINE_TIME), now);
-        self.card.bus.repair(now);
+        self.video.repair(earliest, now);
+        self.card.bus.repair(latest);
         self.spi.repair();
         self.rtc.repair();
-        self.sound.repair(now);
+        self.sound.repair(self.video.line_start, latest);
         self.cursor.x = self.cursor.x.clamp(0, 0xFFFF);
         self.cursor.y = self.cursor.y.clamp(0, 0xBFFF);
         for timers in &mut self.timers {
-            timers.repair(now);
+            timers.repair(latest);
         }
-        self.gx.repair(now);
-        self.radio.repair(now);
+        self.dma
+            .iter_mut()
+            .enumerate()
+            .for_each(|(side, dma)| dma.repair(side));
+        self.gx.repair(latest);
+        self.radio.repair(earliest, latest);
         self.ipc
             .queues
             .iter_mut()

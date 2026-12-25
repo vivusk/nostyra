@@ -342,13 +342,13 @@ impl Radio {
     }
 
     /// Brings values of a damaged state back into reach.
-    pub fn repair(&mut self, now: u64) {
-        self.since = self.since.min(now);
+    pub fn repair(&mut self, earliest: u64, latest: u64) {
+        self.since = self.since.min(latest);
         if self.counts() {
-            self.due = self.due.clamp(now, now + (1 << 17));
-        } else {
-            self.due = NEVER;
+            // What was missed is made up for one tick at a time.
+            self.since = self.since.max(earliest);
         }
+        self.plan();
     }
 }
 

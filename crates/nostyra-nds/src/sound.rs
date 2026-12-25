@@ -95,10 +95,14 @@ impl Sound {
         }
     }
 
-    pub fn repair(&mut self, now: u64) {
+    pub fn repair(&mut self, line_start: u64, latest: u64) {
         self.channels.iter_mut().for_each(Channel::repair);
         self.captures.iter_mut().for_each(Capture::repair);
-        self.time = self.time.clamp(now.saturating_sub(64 * SAMPLE), now);
+        self.bias &= 0x3FF;
+        // Behind by some lines at most, or as far as the processor that used it last.
+        self.time = self
+            .time
+            .clamp(line_start.saturating_sub(64 * SAMPLE), latest);
     }
 
     /// The next samples of all channels.
