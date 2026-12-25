@@ -2,16 +2,22 @@
 
 use std::ffi::{c_uint, CStr};
 
-use nostyra_core_kit::{AvInfo, Content, Input, Machine, Memory, Outputs, Picture, Startup};
+use nostyra_core_kit::{
+    local_time, AvInfo, Content, Input, Machine, Memory, Outputs, Picture, Startup,
+};
 
 use crate::console::{Console, ARM7, ARM9};
+use crate::interrupts::line;
 use crate::memory::{MAIN, MAIN_SIZE};
 use crate::sound::SAMPLE;
 use crate::video::{HEIGHT, LINES, LINE_TIME, SCREEN, WIDTH};
 
 const CLOCK: f64 = 67_027_964.0;
 
-/// libretro numbers of the buttons that press at the cursor (R2) and swap the screens (R3).
+/// libretro numbers of the buttons that fold the console while held (L2), press at the cursor
+/// (R2), blow into the microphone while held (L3) and swap the screens (R3).
+const FOLD: u16 = 12;
+const BLOW: u16 = 14;
 const TOUCH: u16 = 13;
 const SWAP_SCREENS: u16 = 15;
 /// The right stick moves the cursor by up to 4 pixels in a frame.
@@ -25,6 +31,8 @@ const SHOWN: u8 = 120;
 const KEYS: [u16; 10] = [8, 0, 2, 3, 7, 6, 4, 5, 11, 10];
 /// X and Y, the first bits of EXTKEYIN.
 const MORE_KEYS: [u16; 2] = [9, 1];
+/// The bit of EXTKEYIN for a folded console.
+const FOLDED: u16 = 0x80;
 
 fn collect(pad: u16, buttons: &[u16]) -> u16 {
     let pressed = buttons.iter().enumerate();
@@ -78,14 +86,18 @@ impl Machine for Console {
 
     fn step(&mut self, input: &Input, outputs: Outputs) {
         let pad = input.pads[0];
+        let folded = self.keys[1] & FOLDED;
         self.keys = [
             0x3FF & !collect(pad, &KEYS),
-            0x7F & !collect(pad, &MORE_KEYS),
+            0x7F & !collect(pad, &MORE_KEYS) | folded,
         ];
         for side in [ARM9, ARM7] {
             self.look_at_keys(side);
         }
         self.touch(pad, input);
+        self.fold(pad >> FOLD & 1 != 0);
+        self.spi.blows = pad >> BLOW & 1 != 0;
+        self.rtc.set_host_time(local_time());
         self.is_visible = outputs.video;
         self.is_heard = outputs.audio;
         self.audio.clear();
@@ -153,6 +165,16 @@ impl Console {
         self.spi.pen = pen.unwrap_or(self.spi.pen);
         // Bit 6 of EXTKEYIN is 0 while the pen is down.
         self.keys[1] = self.keys[1] & !0x40 | u16::from(pen.is_none()) << 6;
+    }
+
+    /// Folds or unfolds the console. Programs notice the first themselves; the second wakes
+    /// them up.
+    fn fold(&mut self, folds: bool) {
+        let was_folded = self.keys[1] & FOLDED != 0;
+        self.keys[1] = self.keys[1] & !FOLDED | if folds { FOLDED } else { 0 };
+        if was_folded && !folds {
+            self.request(ARM7, line::HINGE);
+        }
     }
 
     /// A small cross in inverted colours.

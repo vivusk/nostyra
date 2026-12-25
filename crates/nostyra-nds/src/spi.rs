@@ -49,9 +49,26 @@ pub struct Spi {
     /// Where the pen is, in pixels of the lower screen.
     pub pen: [u8; 2],
     pub pressed: bool,
+    /// Somebody blows into the microphone.
+    pub blows: bool,
 }
 
-state_fields!(Spi: control, data, received, command, address, can_write, chip_end, power, measured, pen, pressed);
+state_fields!(Spi: control, data, received, command, address, can_write, chip_end, power, measured, pen, pressed,
+    blows);
+
+/// What the microphone gives without any sound.
+const SILENCE: u16 = 0x800;
+
+/// Loud noise, more of it low than high. It depends on nothing but the time.
+fn blowing(now: u64) -> u16 {
+    let noise = |time: u64, most: u32| {
+        let mixed = (time as u32).wrapping_mul(0x9E37_79B1);
+        let mixed = (mixed ^ mixed >> 15).wrapping_mul(0x85EB_CA77);
+        ((mixed ^ mixed >> 13) >> 8) % most
+    };
+    // Changes at about 4 and 16 kHz.
+    (0x10 + noise(now >> 14, 0xA00) + noise(now >> 12, 0x5E0)) as u16
+}
 
 impl Spi {
     pub fn new() -> Self {
@@ -68,6 +85,7 @@ impl Spi {
             measured: 0,
             pen: [0; 2],
             pressed: false,
+            blows: false,
         }
     }
 
@@ -170,7 +188,7 @@ impl Spi {
         self.received = 0;
     }
 
-    fn exchange_touch(&mut self, value: u8) -> u8 {
+    fn exchange_touch(&mut self, value: u8, now: u64) -> u8 {
         // An empty bit comes before the twelve of the result.
         let answer = if self.received & 1 != 0 {
             self.measured >> 5
@@ -180,7 +198,7 @@ impl Spi {
         let answer = answer as u8;
         if value & 0x80 != 0 {
             self.received = 0;
-            self.measured = self.measure(value >> 4 & 7);
+            self.measured = self.measure(value >> 4 & 7, now);
             if value & 8 != 0 {
                 self.measured &= 0xFF0;
             }
@@ -188,7 +206,7 @@ impl Spi {
         answer
     }
 
-    fn measure(&self, channel: u8) -> u16 {
+    fn measure(&self, channel: u8, now: u64) -> u16 {
         let [x, y] = self.pen.map(u16::from);
         match (channel, self.pressed) {
             // Temperatures.
@@ -200,8 +218,9 @@ impl Spi {
             (3, true) => 0x200,
             (4, true) => 0x400,
             (1 | 4, false) => 0xFFF,
-            // The microphone in silence.
-            (6, _) => 0x800,
+            // The amplifier of the microphone is on.
+            (6, _) if self.blows && self.power[2] & 1 != 0 => blowing(now),
+            (6, _) => SILENCE,
             _ => 0,
         }
     }
@@ -209,7 +228,7 @@ impl Spi {
 
 impl Console {
     /// SPICNT and SPIDATA.
-    pub(crate) fn write_spi(&mut self, value: u32, mask: u32) {
+    pub(crate) fn write_spi(&mut self, value: u32, mask: u32, now: u64) {
         let spi = &mut self.spi;
         spi.control = (spi.control & !(mask as u16) | value as u16 & mask as u16) & 0xCF03;
         if mask >> 16 & 0xFF == 0 || spi.control & ENABLED == 0 {
@@ -219,7 +238,7 @@ impl Console {
         spi.data = match spi.control >> 8 & 3 {
             POWER => spi.exchange_power(value),
             SETTINGS => spi.exchange_settings(value, &self.settings),
-            TOUCH => spi.exchange_touch(value),
+            TOUCH => spi.exchange_touch(value, now),
             _ => 0,
         };
         if spi.control & HOLDS != 0 {
@@ -238,11 +257,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn blowing_is_loud_noise_around_silence() {
+        let mut spi = Spi::new();
+        spi.blows = true;
+        assert_eq!(spi.measure(6, 0), SILENCE, "the amplifier is off");
+        spi.power[2] = 1;
+        let heard: Vec<_> = (0..4000).map(|i| spi.measure(6, i << 12)).collect();
+        let mean = heard.iter().map(|&at| u32::from(at)).sum::<u32>() / 4000;
+        assert!((0x7A0..0x860).contains(&mean), "{mean:X}");
+        assert!(heard.iter().all(|&at| at < 0x1000));
+        assert!(heard.iter().any(|&at| at < 0x200) && heard.iter().any(|&at| at > 0xE00));
+    }
+
+    #[test]
     fn the_touch_screen_sends_a_measurement_in_two_bytes() {
         let mut spi = Spi::new();
         (spi.pen, spi.pressed) = ([0x5A, 0x21], true);
         let mut send = |value| {
-            let answer = spi.exchange_touch(value);
+            let answer = spi.exchange_touch(value, 0);
             spi.received += 1;
             u32::from(answer)
         };

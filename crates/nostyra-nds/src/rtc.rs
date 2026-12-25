@@ -1,13 +1,18 @@
 //! The clock chip: three wires, bytes with the lowest bit first.
 //!
-//! Its time is a number of seconds since the year 2000, kept in the state, and goes on with
-//! the machine's own time.
+//! It shows the time of the computer, or counts the machine's own time from the year 2000
+//! where there is no computer clock to ask. The state never holds the computer's time, only by
+//! how much a program has moved the clock.
 
 use nostyra_core_kit::state_fields;
 
 /// Cycles in a second.
 const SECOND: u64 = 67_027_964;
 const DAY: u64 = 24 * 60 * 60;
+/// Two digits for the year: after this time all begins again.
+const CENTURY: u64 = 36_525 * DAY;
+/// 1 January 2000 in seconds since 1970.
+const YEAR_2000: i64 = 946_684_800;
 
 const DATA: u16 = 1;
 const CLOCK: u16 = 2;
@@ -29,12 +34,14 @@ pub struct Rtc {
     alarms: [[u8; 3]; 2],
     adjustment: u8,
     free: u8,
-    /// Seconds since 2000 at the machine's time 0.
-    pub start: u64,
+    /// Seconds by which a program has set the clock forwards, less than a century.
+    ahead: u64,
+    /// The computer's clock, in seconds since 2000, at the beginning of the frame. Not saved.
+    host: Option<u64>,
 }
 
 state_fields!(Rtc: lines, byte, bits, received, command, answer, status, alarms, adjustment,
-    free, start);
+    free, ahead);
 
 fn decimal(value: u64) -> u8 {
     (((value / 10) << 4) | (value % 10)) as u8
@@ -74,14 +81,25 @@ impl Rtc {
             alarms: [[0; 3]; 2],
             adjustment: 0,
             free: 0,
-            start: 0,
+            ahead: 0,
+            host: None,
         }
     }
 
     pub fn repair(&mut self) {
-        self.start %= 100 * 366 * DAY;
+        self.ahead %= CENTURY;
         self.bits &= 7;
         self.received = self.received.min(8);
+    }
+
+    /// `now` in seconds since 1970, local time.
+    pub fn set_host_time(&mut self, now: Option<i64>) {
+        self.host = now.map(|now| (now - YEAR_2000).rem_euclid(CENTURY as i64) as u64);
+    }
+
+    /// Seconds since 2000, before a program moved the clock.
+    fn unmoved(&self, now: u64) -> u64 {
+        self.host.unwrap_or(now / SECOND) % CENTURY
     }
 
     pub fn read(&self) -> u16 {
@@ -202,7 +220,7 @@ impl Rtc {
 
     /// Year, month, day, day of the week, hour, minute, second.
     fn prepare_date(&mut self, now: u64) {
-        let time = self.start + now / SECOND;
+        let time = (self.unmoved(now) + self.ahead) % CENTURY;
         let (mut days, seconds) = (time / DAY, time % DAY);
         // 1 January 2000 was a Saturday; 0 stands for Sunday.
         let weekday = (days + 6) % 7;
@@ -249,10 +267,7 @@ impl Rtc {
             + hours % 24 * 3600
             + from_decimal(minute & 0x7F) % 60 * 60
             + from_decimal(second & 0x7F) % 60;
-        // It may have been set back before the machine's start: a full century is no change
-        // for a clock with two digits for the year.
-        let century = 36_525 * DAY;
-        self.start = (time + century - now / SECOND % century) % century;
+        self.ahead = (time + CENTURY - self.unmoved(now)) % CENTURY;
     }
 }
 
@@ -279,6 +294,21 @@ mod tests {
     fn select(rtc: &mut Rtc) {
         rtc.write(0x72, 0);
         rtc.write(0x76, 0);
+    }
+
+    #[test]
+    fn it_shows_the_time_of_the_computer() {
+        let mut rtc = Rtc::new();
+        let mut shown = |host| {
+            rtc.set_host_time(host);
+            select(&mut rtc);
+            send(&mut rtc, 0xA6);
+            [0; 7].map(|_: u8| receive(&mut rtc))
+        };
+        // 29 February 2024, a Thursday, 13:05:09.
+        let date = shown(Some(1_709_211_909));
+        assert_eq!(date, [0x24, 0x02, 0x29, 0x04, 0x53, 0x05, 0x09]);
+        assert_eq!(shown(None), [0, 1, 1, 6, 0, 0, 0]);
     }
 
     #[test]

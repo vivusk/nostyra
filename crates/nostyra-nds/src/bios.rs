@@ -126,7 +126,7 @@ impl Console {
             0x1A..=0x1C if SIDE == ARM7 => {
                 self.cores[SIDE].cpu.r[0] = Self::look_up(number, r[0]);
             }
-            0x1F if SIDE == ARM7 && self.cores[SIDE].cpu.r[2] & 0xC0 == 0x80 => self.halt(SIDE),
+            0x1F if SIDE == ARM7 && self.cores[SIDE].cpu.r[2] & 0x80 != 0 => self.halt(SIDE),
             _ => cycles = self.unpack::<SIDE>(number, r).unwrap_or(cycles),
         }
         self.cores[SIDE].clock += cycles << SIDE;

@@ -98,7 +98,7 @@ impl Console {
                 self.rtc.write((lines & !mask | value & mask) as u16, now);
             }
             0x1A0..=0x1AF => self.write_card(side, offset, value, mask, now),
-            0x1C0 if side == ARM7 => self.write_spi(value, mask),
+            0x1C0 if side == ARM7 => self.write_spi(value, mask, now),
             0x180 => {
                 let old = u32::from(self.ipc.sync[side]);
                 self.write_ipc_sync(side, old & !mask | value & mask);
@@ -127,8 +127,9 @@ impl Console {
             }
             0x300 => {
                 self.kept.post[side] |= (value & mask) as u8 & 1;
-                // HALTCNT
-                if side == ARM7 && mask >> 8 & 0xFF != 0 && value >> 14 & 3 == 2 {
+                // HALTCNT: asleep, or deeply asleep. Programs choose themselves what wakes
+                // them.
+                if side == ARM7 && mask >> 8 & 0xFF != 0 && value >> 14 & 3 >= 2 {
                     self.halt(side);
                 }
             }

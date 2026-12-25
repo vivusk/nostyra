@@ -1,6 +1,11 @@
 //! Files that are no game, or not whole, are refused with a message.
 
-use crate::console::Console;
+#![allow(clippy::unwrap_used)] // helpers outside #[test] functions
+
+use nostyra_core_kit::{Input, Machine, Outputs};
+
+use crate::console::{Console, ARM7};
+use crate::interrupts::line;
 use crate::startup::checksum;
 
 fn refusal(rom: &[u8]) -> String {
@@ -44,4 +49,28 @@ fn encrypted_files_are_refused() {
     // Decrypted, the checksum no longer fits.
     rom[0x4000..0x4008].copy_from_slice(&[0xFF, 0xDE, 0xFF, 0xE7, 0xFF, 0xDE, 0xFF, 0xE7]);
     assert_eq!(refusal(&rom), "");
+}
+
+#[test]
+fn unfolding_wakes_the_console_up() {
+    let mut console = Console::start(&cartridge()).unwrap();
+    let hold = |console: &mut Console, buttons| {
+        let mut input = Input::NONE;
+        input.pads[0] = buttons;
+        console.step(
+            &input,
+            Outputs {
+                video: true,
+                audio: true,
+            },
+        );
+        let folded = console.read_io(ARM7, 0x0400_0134, 0) >> 23 & 1;
+        let interrupts = &mut console.cores[ARM7].interrupts.requests;
+        (folded, std::mem::take(interrupts) & line::HINGE)
+    };
+    assert_eq!(hold(&mut console, 0), (0, 0));
+    assert_eq!(hold(&mut console, 1 << 12), (1, 0));
+    assert_eq!(hold(&mut console, 1 << 12), (1, 0));
+    assert_eq!(hold(&mut console, 0), (0, line::HINGE));
+    assert_eq!(hold(&mut console, 0), (0, 0));
 }

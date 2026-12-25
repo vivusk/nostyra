@@ -17,6 +17,8 @@ pub mod line {
     pub const IPC_RECEIVED: u32 = 1 << 18;
     pub const CARD: u32 = 1 << 19;
     pub const GEOMETRY: u32 = 1 << 21;
+    /// The console is unfolded.
+    pub const HINGE: u32 = 1 << 22;
     pub const SERIAL: u32 = 1 << 23;
     pub const RADIO: u32 = 1 << 24;
 }
