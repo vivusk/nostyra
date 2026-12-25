@@ -116,6 +116,8 @@ impl Rtc {
         };
         self.lines = value & !DATA | sent;
         if value & SELECT == 0 {
+            // It may be the computer's time, which has no place in a state.
+            self.answer = [0; 7];
             return;
         }
         if old & SELECT == 0 {

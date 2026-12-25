@@ -6,7 +6,7 @@
 use crate::console::{Console, ARM7, ARM9};
 use crate::cpu::{IRQ, SUPERVISOR, SYSTEM};
 use crate::interrupts::line;
-use crate::memory::{Memory, BIOS7, BIOS9, DTCM, MAIN, WORK7};
+use crate::memory::{Memory, BIOS7, BIOS9, DTCM, MAIN, MARK_BITS, WORK7};
 
 /// Where the interrupt code lies, from the vectors on.
 const HANDLER: usize = 0x40;
@@ -100,7 +100,8 @@ impl Console {
             6 | 7 => self.halt(SIDE),
             8 if SIDE == ARM7 => {
                 let level = if r[0] != 0 { 0x200 } else { 0 };
-                self.write_io(ARM7, 0x0400_0504, level, 0x3FF, next.into());
+                let now = self.cores[SIDE].clock;
+                self.write_io(ARM7, 0x0400_0504, level, 0x3FF, now);
             }
             9 => {
                 let (a, b) = (r[0] as i32, r[1] as i32);
@@ -157,7 +158,9 @@ impl Console {
             (WORK7 + 0xFE00, [0x0380_FFB0, 0x0380_FFDC, 0x0380_FF00])
         };
         self.memory.bytes[place..place + 0x200].fill(0);
-        self.changed(place, 0x200);
+        for part in (place..place + 0x200).step_by(1 << MARK_BITS) {
+            self.changed(part, 1 << MARK_BITS);
+        }
         let header = MAIN + 0x3F_FE00;
         let entry = self.memory.word(header + 0x24 + 0x10 * side);
         let core = &mut self.cores[side];

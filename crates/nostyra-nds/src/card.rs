@@ -234,7 +234,7 @@ impl Console {
             SENDS_DATA => {
                 // Cards stay within 4 KiB.
                 let at = bus.address as usize;
-                bus.address = bus.address & !0xFFF | (bus.address + 4) & 0xFFF;
+                bus.address = bus.address & !0xFFF | bus.address.wrapping_add(4) & 0xFFF;
                 let bytes = self.rom.get(at..).and_then(|rest| rest.first_chunk::<4>());
                 bytes.map_or(u32::MAX, |&bytes| u32::from_le_bytes(bytes))
             }

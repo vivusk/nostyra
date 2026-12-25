@@ -5,7 +5,7 @@
 use nostyra_core_kit::SavedState;
 
 use crate::console::{Console, ARM7, ARM9};
-use crate::state_tests::{run, state, LOAD_ROM};
+use crate::state_tests::{run, state, Random, LOAD_ROM};
 use crate::video::LINE_TIME;
 
 const CODE9: u32 = 0x0200_0000;
@@ -265,23 +265,27 @@ fn double_words_reach_the_geometry_fifo_whole() {
     for fills in [0, 1] {
         let mut console = quiet();
         run(&mut console, 1, false);
-        // The command of VTX_16 with STR, its two parameters with STRD: 130 times,
-        // so that the FIFO is full once.
+        // The command of VTX_16 with STR, its two parameters with STRD: 130 times, so that
+        // the FIFO is full once. All words are the same: without one of them, the next
+        // command would end up as a parameter.
         let program = [0xE580_4000, 0xE1C0_20F0, 0xE251_1001, 0x1AFF_FFFB, FOREVER];
         put(&mut console, PROGRAM, &program);
         let now = console.cores[ARM9].clock;
+        for word in [0x10, 0, 0x15, 0x10, 1, 0x15] {
+            console.write_gx(0x400, word, now);
+        }
         // Nothing is worked off before the next picture.
         console.write_gx(0x540, 0, now);
         for _ in 0..fills {
             console.write_gx(0x4A4, 0, now);
         }
         let core = &mut console.cores[ARM9];
-        core.cpu.r[..5].copy_from_slice(&[0x0400_0400, 130, 0x0100_0100, 0x0100, 0x23]);
+        core.cpu.r[..5].copy_from_slice(&[0x0400_0400, 130, 0x23, 0x23, 0x23]);
         core.pc = PROGRAM;
         run(&mut console, 3, false);
         assert_eq!(console.cores[ARM9].cpu.r[1], 0);
         let now = console.cores[ARM9].clock;
-        for word in [0x10, 1, 0x15, 0x1C, 7 << 12, 0, 0] {
+        for word in [0x1C, 7 << 12, 0, 0] {
             console.write_gx(0x400, word, now);
         }
         run(&mut console, 2, false);
@@ -387,4 +391,90 @@ fn a_stored_program_counter_is_late_but_its_address_is_not() {
     go::<ARM9>(&mut console, CODE9, 100);
     let words = [8, 12].map(|at| word(&mut console, CODE9 + at));
     assert_eq!(words, [CODE9 + 12, 2]);
+}
+
+#[test]
+fn the_bias_changes_at_the_time_of_the_call() {
+    let mut console = quiet();
+    run(&mut console, 1, false);
+    console.audio.clear();
+    console.cores[ARM7].cpu.r[0] = 1;
+    console.software_interrupt::<ARM7>(8, 0x0380_1234);
+    // Not after the many samples up to a time that is really an address.
+    assert!(console.audio.len() < 200, "{}", console.audio.len());
+    assert_eq!(console.sound.bias, 0x200);
+}
+
+/// The clock chip forgets what it said, which may come from the computer.
+#[test]
+fn the_time_of_the_computer_does_not_stay_in_the_clock_chip() {
+    let [first, second] = [1_700_000_000, 1_800_000_000].map(|host| {
+        let mut console = quiet();
+        console.rtc.set_host_time(Some(host));
+        console.rtc.write(0x72, 0);
+        console.rtc.write(0x76, 0);
+        for bit in 0..8 {
+            let data = 0xA6 >> bit & 1;
+            console.rtc.write(0x74 | data, 0);
+            console.rtc.write(0x76 | data, 0);
+        }
+        console.rtc.write(0x72, 0);
+        state(&mut console)
+    });
+    assert!(first == second);
+}
+
+/// Numbers that no game uses, and that a damaged one may use.
+#[test]
+fn numbers_out_of_all_bounds_do_no_harm() {
+    let mut console = quiet();
+    run(&mut console, 1, false);
+    let side = if console.owns_card(ARM9) { ARM9 } else { ARM7 };
+    console.write_card(side, 0x1A8, 0xFFFF_FFB7, !0, 0);
+    console.write_card(side, 0x1AC, 0xFF, !0, 0);
+    console.write_card(side, 0x1A4, 0xA100_0000, !0, 0);
+    console.take_card_word(side, 1 << 30);
+
+    let mut all = [0x8000_0000; 32];
+    for command in [
+        0x10, 0x16, 0x18, 0x18, 0x40, 0x23, 0x22, 0x28, 0x21, 0x72, 0x70, 0x71,
+    ] {
+        for mode in 0..4 {
+            all[0] = mode;
+            console.gx.run(0x10, &all);
+            for value in [0x8000_0000, 0x7FFF_7FFF, 0xFFFF_FFFF] {
+                all.fill(value);
+                console.gx.run(command, &all);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_damaged_radio_does_no_harm() {
+    let mut random = Random(5);
+    let good = state(&mut quiet());
+    // The radio comes last.
+    let first = good.len() - 0x2361;
+    for round in 0..60 {
+        let mut bad = good.clone();
+        for byte in &mut bad[first..] {
+            if random.next().is_multiple_of(3) {
+                *byte = if round % 2 == 0 {
+                    0xFF
+                } else {
+                    random.next() as u8
+                };
+            }
+        }
+        let mut console = Console::start(LOAD_ROM).unwrap();
+        assert!(console.load_state(&bad));
+        for offset in (0..0x260).step_by(2) {
+            console.read_radio(0x0480_8000 + offset, 2, 1 << 26);
+        }
+        for offset in (0..0x260).step_by(2) {
+            console.write_radio(0x0480_8000 + offset, &[0xFF, 0xFF], 1 << 26);
+        }
+        console.radio_event();
+    }
 }

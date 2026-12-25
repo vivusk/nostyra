@@ -55,6 +55,7 @@ impl Capture {
     pub fn repair(&mut self) {
         self.until = self.until.min(0x1_0000 + TICKS);
         self.position &= 0x3_FFFF;
+        self.length &= 0xFFFF;
     }
 
     /// What is captured from two channels, with the bugs of the hardware.
@@ -87,7 +88,7 @@ impl Capture {
         let address = self.target.wrapping_add(self.position);
         let bits = if self.has_bytes() { 16 } else { 8 };
         // Towards zero from the middle on.
-        let level = level + if level < 0 { 1 << (bits - 1) } else { 0 };
+        let level = level.wrapping_add(if level < 0 { 1 << (bits - 1) } else { 0 });
         self.position += if self.has_bytes() { 1 } else { 2 };
         if self.position >= 4 * self.length.max(1) {
             self.position = 0;

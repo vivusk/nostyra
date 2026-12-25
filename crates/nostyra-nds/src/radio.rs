@@ -175,13 +175,13 @@ impl Radio {
 
     /// The next place in the ring of W_RXBUF or W_TXBUF.
     fn step(&mut self, at: u16, gap: u16, skip: u16, count: u16, interrupt: u16) {
-        let mut next = (self.at(at) + 2) & 0x1FFE;
+        let mut next = self.at(at).wrapping_add(2) & 0x1FFE;
         let (begin, end) = (self.at(READ_BEGIN) & 0x1FFE, self.at(READ_END) & 0x1FFE);
         if at == READ_AT && next == end {
             next = begin;
         }
         if next == self.at(gap) {
-            next = next.wrapping_add(self.at(skip) * 2);
+            next = next.wrapping_add(self.at(skip) << 1);
             if at == READ_AT && next >= end {
                 next = next.wrapping_add(begin).wrapping_sub(end);
             }

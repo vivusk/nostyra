@@ -74,7 +74,9 @@ impl Gx {
             0x28 => {
                 let [x, y, z] = vector(p[0]);
                 let [a, b, c] = self.assembly.position;
-                self.vertex([a + x, b + y, c + z].map(|value| i32::from(value as i16)));
+                let moved =
+                    [(a, x), (b, y), (c, z)].map(|(a, x)| i32::from(a.wrapping_add(x) as i16));
+                self.vertex(moved);
             }
             0x29 => self.assembly.next_attributes = p[0],
             0x2A => self.assembly.texture = p[0],

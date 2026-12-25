@@ -229,7 +229,7 @@ impl Assembly {
             let sum = i64::from(x) * i64::from(m[i])
                 + i64::from(y) * i64::from(m[4 + i])
                 + i64::from(z) * i64::from(m[8 + i]);
-            i32::from(((sum >> 24) as i32 + self.given_texture[i]) as i16)
+            i32::from(((sum >> 24) as i32).wrapping_add(self.given_texture[i]) as i16)
         });
     }
 

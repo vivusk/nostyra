@@ -53,10 +53,11 @@ impl Matrix {
         let m = &self.0;
         let [x, y, z, w] = [x, y, z, w].map(i64::from);
         std::array::from_fn(|i| {
-            let sum = x * i64::from(m[i])
-                + y * i64::from(m[4 + i])
-                + z * i64::from(m[8 + i])
-                + w * i64::from(m[12 + i]);
+            // Only numbers that no game uses go over the limit.
+            let sum = (x * i64::from(m[i]))
+                .wrapping_add(y * i64::from(m[4 + i]))
+                .wrapping_add(z * i64::from(m[8 + i]))
+                .wrapping_add(w * i64::from(m[12 + i]));
             (sum >> 12) as i32
         })
     }
