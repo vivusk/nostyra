@@ -234,7 +234,10 @@ impl Console {
         let (mut address, end) = Self::block_range(flags, from, 4 * count);
         let user = flags & block::USER != 0 && list >> 15 == 0;
         let in_list = list >> base & 1 != 0;
-        let keeps = in_list && (SIDE == 1 || list != 1 << base && list >> base == 1);
+        // ARM opcodes of the ARM9 write the base back over what was loaded, unless it was the
+        // last of several registers.
+        let is_late = list != 1 << base && list >> base == 1;
+        let keeps = SIDE == 1 || self.cores[SIDE].cpu.thumb || is_late;
         if flags & block::WRITE_BACK != 0 {
             self.cores[SIDE].cpu.set_reg(base, end);
         }
@@ -275,13 +278,7 @@ impl Console {
 
     /// STM. Gives the time of the data beyond one cycle each.
     #[inline(never)]
-    pub(crate) fn store_many<const SIDE: usize>(
-        &mut self,
-        flags: u8,
-        base: u8,
-        list: u32,
-        clock: u64,
-    ) -> u64 {
+    pub(crate) fn store_many<const SIDE: usize>(&mut self, flags: u8, base: u8, list: u32) -> u64 {
         let from = self.cores[SIDE].cpu.reg(base);
         if list == 0 {
             let (_, end) = Self::block_range(flags, from, 0x40);
@@ -306,7 +303,9 @@ impl Console {
             } else {
                 cpu.r[index & 15]
             };
-            let wait = self.store_any::<SIDE, 4>(address, value.to_le_bytes(), clock + time);
+            // The clock goes on by itself when this starts a transfer.
+            let now = self.cores[SIDE].clock + time;
+            let wait = self.store_any::<SIDE, 4>(address, value.to_le_bytes(), now);
             time += if left == list { wait } else { wait >> 3 };
             left &= left - 1;
             address = address.wrapping_add(4);

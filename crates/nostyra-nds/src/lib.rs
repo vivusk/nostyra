@@ -31,6 +31,8 @@ mod interrupts;
 mod io;
 mod ipc;
 mod libretro_core;
+#[cfg(test)]
+mod machine_tests;
 mod math_unit;
 mod memory;
 mod op;

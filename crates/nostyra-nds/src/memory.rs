@@ -242,9 +242,11 @@ impl Memory {
         self.map_vram(vram);
     }
 
-    /// The ARM9's side but for the shared work RAM: tightly coupled memory lies above all.
+    /// The ARM9's side: tightly coupled memory lies above all.
     pub fn map_arm9(&mut self, vram: &Vram) {
-        self.fill(0, 0, 0x0200_0000, None, Wait::NONE);
+        // It may have been somewhere else before.
+        self.reads[0].fill(0);
+        self.writes[0].fill(0);
         for address in (0x0200_0000..0x0300_0000u32).step_by(0x1000) {
             let page = (address >> 12 & 0xFFF) as usize;
             let wait = if self.map.cached[page >> 6] >> (page & 63) & 1 != 0 {
@@ -277,17 +279,22 @@ impl Memory {
         }
         self.fill_table(0, 0xFFFF_0000, 0x1000, Some(BIOS9), Wait::NONE, false);
         self.map_vram(vram);
-        if self.map.dtcm != 0 {
-            let (base, size) = (self.map.dtcm_base, self.map.dtcm);
-            let end = u64::from(base) + u64::from(size);
-            for page in (u64::from(base)..end.min(1 << 32)).step_by(0x1000) {
-                let place = DTCM + page as usize % DTCM_SIZE;
-                self.fill(0, page as u32, 0x1000, Some(place), Wait::NONE);
-            }
-        }
         for page in (0..self.map.itcm).step_by(0x1000) {
             let place = ITCM + page as usize % ITCM_SIZE;
             self.fill(0, page, 0x1000, Some(place), Wait::NONE);
+        }
+        self.map_dtcm();
+    }
+
+    /// Lies above everything but the ITCM.
+    fn map_dtcm(&mut self) {
+        let first = u64::from(self.map.itcm);
+        let base = u64::from(self.map.dtcm_base);
+        let end = (base + u64::from(self.map.dtcm)).min(1 << 32);
+        let pages = (base..end).step_by(0x1000);
+        for page in pages.filter(|&page| page >= first) {
+            let place = DTCM + page as usize % DTCM_SIZE;
+            self.fill(0, page as u32, 0x1000, Some(place), Wait::NONE);
         }
     }
 
@@ -315,6 +322,7 @@ impl Memory {
                 }
             }
         }
+        self.map_dtcm();
     }
 
     /// Video memory on both sides. Where several banks lie on top of each other there is no
@@ -338,5 +346,6 @@ impl Memory {
                 *entry |= NO_BYTES;
             }
         }
+        self.map_dtcm();
     }
 }

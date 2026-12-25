@@ -171,10 +171,12 @@ impl Console {
                     r[usize::from(op.d & 15)]
                 };
             }
+            /// Finds the register first: a load may change the decoded instructions.
             macro_rules! set {
                 ($value:expr) => {{
+                    let register = usize::from(op.a & 15);
                     let value = $value;
-                    a!() = value;
+                    r[register] = value;
                 }};
             }
             /// A result that sets N and Z.
@@ -230,28 +232,49 @@ impl Console {
                             bytes
                         }
                         None => {
-                            let (bytes, wait) = self.load_slowly::<SIDE, $size>(address, clock);
+                            // Reading a register of the sound can write to memory.
+                            let (bytes, wait) =
+                                with_ops!(self.load_slowly::<SIDE, $size>(address, clock));
                             clock += wait;
                             bytes
                         }
                     }
                 }};
             }
-            macro_rules! store {
+            /// Writes. True if the processor may have something else to do now.
+            macro_rules! put {
                 ($address:expr, $bytes:expr) => {{
                     let (address, bytes) = ($address, $bytes);
                     match self.memory.store::<SIDE, _>(address, bytes) {
-                        Some(wait) => clock += wait,
+                        Some(wait) => {
+                            clock += wait;
+                            false
+                        }
                         None => {
                             // Chips for saved games are told apart by who writes to them.
                             self.cores[SIDE].pc = self.cores[SIDE].code.address(at);
-                            clock += with_ops!(self.store_slowly::<SIDE, _>(address, bytes, clock));
-                            if self.cores[SIDE].waits {
-                                leave!(self.cores[SIDE].code.address(at))
-                            }
+                            // A transfer that starts here stops the processor for a while.
+                            self.cores[SIDE].clock = clock;
+                            let wait =
+                                with_ops!(self.store_slowly::<SIDE, _>(address, bytes, clock));
+                            clock = self.cores[SIDE].clock + wait;
+                            true
                         }
                     }
                 }};
+            }
+            /// Leaves after an instruction that wrote, if there is a reason.
+            macro_rules! written {
+                ($asks:expr) => {{
+                    if $asks && self.cores[SIDE].must_leave() {
+                        leave!(self.cores[SIDE].pc)
+                    }
+                }};
+            }
+            macro_rules! store {
+                ($address:expr, $bytes:expr) => {
+                    written!(put!($address, $bytes))
+                };
             }
             macro_rules! word {
                 ($address:expr) => {{
@@ -550,20 +573,23 @@ impl Console {
                         store!(any!(), [value])
                     }
                     LoadDouble => {
+                        let first = usize::from(op.a & 14);
                         let address = any!() & !3;
                         let low = u32::from_le_bytes(load!(4, address));
                         let high = u32::from_le_bytes(load!(4, address.wrapping_add(4)));
-                        r[usize::from(op.a & 14)] = low;
-                        if op.a & 14 != 14 {
-                            r[usize::from(op.a & 14) + 1] = high;
+                        r[first] = low;
+                        if first != 14 {
+                            r[first + 1] = high;
                         }
                     }
                     StoreDouble => {
                         let first = usize::from(op.a & 14);
                         let values = [r[first], r[first + 1]];
                         let address = any!() & !3;
-                        store!(address, values[0].to_le_bytes());
-                        store!(address.wrapping_add(4), values[1].to_le_bytes())
+                        written!(
+                            put!(address, values[0].to_le_bytes())
+                                | put!(address.wrapping_add(4), values[1].to_le_bytes())
+                        )
                     }
                     LoadMany => {
                         let op = *op;
@@ -593,11 +619,13 @@ impl Console {
                     }
                     StoreMany => {
                         let op = *op;
+                        self.cores[SIDE].pc = self.cores[SIDE].code.address(at);
                         sync!();
-                        clock += self.store_many::<SIDE>(op.a, op.b, op.imm, clock);
+                        let time = self.store_many::<SIDE>(op.a, op.b, op.imm);
+                        clock = self.cores[SIDE].clock + time;
                         reload!();
-                        if self.cores[SIDE].waits {
-                            leave!(self.cores[SIDE].code.address(at))
+                        if self.cores[SIDE].must_leave() {
+                            leave!(self.cores[SIDE].pc)
                         }
                     }
                     Swap => {
@@ -678,7 +706,10 @@ impl Console {
                         let op = *op;
                         sync!();
                         self.write_status::<SIDE>(op.a, op.d != 0, value);
-                        reload!()
+                        reload!();
+                        if self.cores[SIDE].must_leave() {
+                            leave!(self.cores[SIDE].code.address(at))
+                        }
                     }
                     Coprocessor => {
                         // Afterwards the memory may lie elsewhere.

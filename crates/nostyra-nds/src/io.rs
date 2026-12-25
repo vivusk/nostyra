@@ -198,8 +198,7 @@ impl Console {
         if self.memory.map.shared != value {
             self.memory.map.shared = value;
             self.memory.map_shared();
-            self.end_turn(ARM9);
-            self.end_turn(ARM7);
+            self.memory_moved();
         }
     }
 
@@ -211,7 +210,14 @@ impl Console {
         self.vram.control[bank] = value;
         self.vram.arrange();
         self.memory.map_vram(&self.vram);
-        self.end_turn(ARM9);
-        self.end_turn(ARM7);
+        self.memory_moved();
+    }
+
+    /// The programs themselves may lie elsewhere now.
+    fn memory_moved(&mut self) {
+        for side in [ARM9, ARM7] {
+            self.end_turn(side);
+            self.cores[side].code.leave_page();
+        }
     }
 }

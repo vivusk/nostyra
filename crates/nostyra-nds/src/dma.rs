@@ -48,8 +48,10 @@ state_fields!(Dma: channels, fill);
 /// has stood still for so long, there are no more of them for now.
 const PATIENCE: u64 = LINE_TIME * LINES as u64;
 
-/// Words that the geometry FIFO gets at a time.
+/// Words that the geometry FIFO gets at a time: when it asks for them, and when an immediate
+/// transfer goes there, which it holds back while it is full.
 const GEOMETRY_BLOCK: u32 = 112;
+const IMMEDIATE_BLOCK: u32 = 64;
 
 impl Channel {
     fn is_on(&self) -> bool {
@@ -78,15 +80,34 @@ impl Channel {
         }
     }
 
-    fn count(&self, side: usize, index: usize) -> u32 {
-        let most = match (side, index) {
+    /// An immediate transfer into the geometry FIFO.
+    fn fills_gx(&self, side: usize) -> bool {
+        let is_fifo = self.target << 4 >> 10 == 0x0400_0400 >> 6;
+        side == ARM9 && is_fifo && self.is_on() && self.start(side) == Start::Now
+    }
+
+    fn most(side: usize, index: usize) -> u32 {
+        match (side, index) {
             (ARM9, _) => 0x20_0000,
             (_, 3) => 0x1_0000,
             _ => 0x4000,
-        };
+        }
+    }
+
+    fn count(&self, side: usize, index: usize) -> u32 {
+        let most = Self::most(side, index);
         match self.control & (most - 1) {
             0 => most,
             count => count,
+        }
+    }
+}
+
+impl Dma {
+    /// Brings values of a damaged state back into reach.
+    pub fn repair(&mut self, side: usize) {
+        for (index, channel) in self.channels.iter_mut().enumerate() {
+            channel.left = channel.left.min(Channel::most(side, index));
         }
     }
 }
@@ -126,6 +147,15 @@ impl Console {
         channel.from = channel.source & 0x0FFF_FFFF;
         channel.to = channel.target & 0x0FFF_FFFF;
         channel.left = channel.count(side, index);
+        if channel.fills_gx(side) {
+            self.fill_gx(index, now);
+            if self.gx_holds_transfer() {
+                let core = &mut self.cores[side];
+                (core.stalled, core.waits) = (true, true);
+                self.attend_gx_soon(side, now);
+            }
+            return;
+        }
         match channel.start(side) {
             Start::Now => self.run_dma(side, index, u32::MAX, now),
             Start::Geometry => self.attend_gx_soon(side, now),
@@ -149,9 +179,33 @@ impl Console {
         channels.any(|channel| channel.is_on() && channel.start(ARM9) == Start::Geometry)
     }
 
+    /// An immediate transfer has not got everything into the geometry FIFO yet.
+    pub(crate) fn gx_holds_transfer(&self) -> bool {
+        self.dma[ARM9]
+            .channels
+            .iter()
+            .any(|channel| channel.fills_gx(ARM9))
+    }
+
+    /// Goes on with an immediate transfer until the geometry FIFO is full.
+    fn fill_gx(&mut self, index: usize, now: u64) {
+        let begin = self.cores[ARM9].clock;
+        loop {
+            // The engine works on while the transfer runs.
+            let now = now + (self.cores[ARM9].clock - begin);
+            self.gx.catch_up(now);
+            let goes_on = self.dma[ARM9].channels[index].fills_gx(ARM9);
+            if !goes_on || !self.gx.has_room() || !self.can_transfer(ARM9, now) {
+                return;
+            }
+            self.run_dma(ARM9, index, IMMEDIATE_BLOCK, now);
+        }
+    }
+
     /// Fills the geometry FIFO while it is less than half full.
     pub(crate) fn feed_gx(&mut self, now: u64) {
         for index in 0..4 {
+            self.fill_gx(index, now);
             loop {
                 let channel = &self.dma[ARM9].channels[index];
                 let waits = channel.is_on() && channel.start(ARM9) == Start::Geometry;

@@ -69,6 +69,16 @@ impl Core {
             waits: false,
         }
     }
+
+    fn takes_interrupt(&self) -> bool {
+        self.interrupts.master && self.interrupts.pending() && !self.cpu.irq_off
+    }
+
+    /// It cannot simply go on with the next instruction: it has to wait, an interrupt comes
+    /// first, or other memory lies under the program.
+    pub(crate) fn must_leave(&self) -> bool {
+        self.waits || self.takes_interrupt() || self.code.has_left_page()
+    }
 }
 
 state_fields!(Core: cpu, pc, clock, interrupts, halted, stalled);
@@ -222,11 +232,11 @@ impl Console {
         // It may have set up an event, or stopped early to be heard.
         let end = self.cores[ARM9].clock.min(self.next_event).max(now);
         self.run_until::<ARM7>(end);
-        let reached = self.cores[ARM9].clock.min(self.cores[ARM7].clock);
-        reached.max(end)
+        // The ARM7 may have stopped early, too: then it goes on first.
+        self.cores[ARM9].clock.min(self.cores[ARM7].clock)
     }
 
-    fn run_until<const SIDE: usize>(&mut self, end: u64) {
+    pub(crate) fn run_until<const SIDE: usize>(&mut self, end: u64) {
         let core = &mut self.cores[SIDE];
         if core.clock >= end {
             return;
@@ -258,7 +268,7 @@ impl Console {
 
     fn take_interrupt(&mut self, side: usize) {
         let core = &mut self.cores[side];
-        if core.interrupts.master && core.interrupts.pending() && !core.cpu.irq_off {
+        if core.takes_interrupt() {
             core.cpu.except(IRQ, core.pc.wrapping_add(4));
             core.pc = bios::vectors(side) + 0x18;
         }
@@ -334,12 +344,12 @@ impl Console {
     /// The geometry engine has worked off enough for somebody who waits.
     pub(crate) fn attend_gx(&mut self, now: u64) {
         self.gx.catch_up(now);
-        if self.cores[ARM9].stalled && self.gx.has_room() {
+        self.feed_gx(now);
+        if self.cores[ARM9].stalled && self.gx.has_room() && !self.gx_holds_transfer() {
             let core = &mut self.cores[ARM9];
             core.stalled = false;
             core.waits = core.halted;
         }
-        self.feed_gx(now);
         if self.gx.wants_interrupt() {
             self.request(ARM9, line::GEOMETRY);
         }

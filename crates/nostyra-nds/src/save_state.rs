@@ -83,7 +83,7 @@ impl Console {
         self.map_system();
         self.memory.map_all(&self.vram);
         self.raster.forget();
-        self.video.repair(now);
+        self.video.repair(now.saturating_sub(crate::video::LINE_TIME), now);
         self.card.bus.repair(now);
         self.spi.repair();
         self.rtc.repair();

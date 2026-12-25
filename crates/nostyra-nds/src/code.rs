@@ -71,6 +71,10 @@ impl Code {
         self.page = u32::MAX;
     }
 
+    pub fn has_left_page(&self) -> bool {
+        self.page == u32::MAX
+    }
+
     /// Switches to the page of an address and gives its place. `place` is where the address
     /// lies in plain memory.
     pub fn locate(&mut self, address: u32, place: Option<usize>, thumb: bool) -> usize {

@@ -22,6 +22,10 @@ const HBLANK_AT: u64 = 3212;
 /// When the 3D picture for the next frame is drawn.
 const RENDER_LINE: u16 = 215;
 
+/// The lines that start transfers of the mode for each line: two behind the picture, as on
+/// the Game Boy Advance.
+const CAPTURE_LINES: std::ops::Range<u16> = 2..SCREEN as u16 + 2;
+
 /// The sound is mixed whenever this many lines have passed: also at the end of the picture.
 const SOUND_LINES: u16 = 8;
 
@@ -30,7 +34,7 @@ pub struct Video {
     /// The writable bits of DISPSTAT.
     status: [u16; 2],
     pub line: u16,
-    line_start: u64,
+    pub line_start: u64,
     in_hblank: bool,
     /// The picture of this frame is captured.
     captures: bool,
@@ -65,9 +69,9 @@ impl Video {
     }
 
     /// Brings values of a damaged state back into reach.
-    pub fn repair(&mut self, now: u64) {
+    pub fn repair(&mut self, earliest: u64, now: u64) {
         self.line %= LINES;
-        self.line_start = self.line_start.clamp(now.saturating_sub(LINE_TIME), now);
+        self.line_start = self.line_start.clamp(earliest, now);
         self.due = self.line_start + if self.in_hblank { LINE_TIME } else { HBLANK_AT };
     }
 }
@@ -108,6 +112,9 @@ impl Console {
             if at == wanted_line(status) && status >> 5 & 1 != 0 {
                 self.request(side, line::LINE);
             }
+        }
+        if CAPTURE_LINES.contains(&at) {
+            self.trigger_dma(ARM9, Start::Line, now);
         }
         if usize::from(at) < SCREEN {
             if at == 0 {

@@ -124,6 +124,7 @@ impl Timers {
 
     /// Writes reload (lower half) and control. Call `overflow` before.
     pub fn write(&mut self, index: usize, value: u32, mask: u32, now: u64) {
+        let was_driven = self.cascades(index);
         let timer = &mut self.timers[index];
         let old = u32::from(timer.reload) | u32::from(timer.control) << 16;
         let new = old & !mask | value & mask;
@@ -132,15 +133,18 @@ impl Timers {
         timer.control = (new >> 16) as u16 & 0xC7;
         if timer.runs() && !was_running {
             timer.count = timer.reload;
+        }
+        if timer.runs() && (was_driven || !was_running) {
             timer.since = now;
         }
         self.plan();
     }
 
     /// Brings values of a damaged state back into reach.
-    pub fn repair(&mut self, now: u64) {
+    pub fn repair(&mut self, latest: u64) {
         for timer in &mut self.timers {
-            timer.since = timer.since.clamp(now.saturating_sub(1 << 32), now);
+            // One that stands still may have done so for ever.
+            timer.since = timer.since.min(latest);
         }
         self.plan();
     }

@@ -1,0 +1,378 @@
+//! Both processors, memory, DMA and timing, with small programs in machine code.
+
+#![allow(clippy::unwrap_used)] // helpers outside #[test] functions
+
+use nostyra_core_kit::SavedState;
+
+use crate::console::{Console, ARM7, ARM9};
+use crate::state_tests::{run, state, LOAD_ROM};
+use crate::video::LINE_TIME;
+
+const CODE9: u32 = 0x0200_0000;
+const CODE7: u32 = 0x0210_0000;
+/// Where the tests put their programs.
+const PROGRAM: u32 = 0x0200_1000;
+const FOREVER: u32 = 0xEAFF_FFFE;
+const DTCM_AT: u32 = 0x027E_0000;
+
+/// Both processors run in circles, without interrupts.
+pub fn quiet() -> Console {
+    let mut console = Console::start(LOAD_ROM).unwrap();
+    for (core, pc) in console.cores.iter_mut().zip([CODE9, CODE7]) {
+        core.interrupts.enabled = 0;
+        core.cpu.set_cpsr(0xDF);
+        core.cpu.thumb = false;
+        core.pc = pc;
+    }
+    put(&mut console, CODE9, &[FOREVER]);
+    put(&mut console, CODE7, &[FOREVER]);
+    console
+}
+
+fn put(console: &mut Console, at: u32, words: &[u32]) {
+    for (address, word) in (at..).step_by(4).zip(words) {
+        console.store_any::<ARM9, 4>(address, word.to_le_bytes(), 0);
+    }
+}
+
+fn word(console: &mut Console, at: u32) -> u32 {
+    u32::from_le_bytes(console.load_any::<ARM9, 4>(at, 0).0)
+}
+
+/// Runs one processor alone.
+fn go<const SIDE: usize>(console: &mut Console, pc: u32, cycles: u64) {
+    let core = &mut console.cores[SIDE];
+    core.pc = pc;
+    core.stop_at = core.clock + cycles;
+    console.run::<SIDE>();
+}
+
+/// The same console after a trip through a state.
+fn reloaded(console: &mut Console) -> Console {
+    let saved = state(console);
+    let mut copy = Console::start(LOAD_ROM).unwrap();
+    assert!(copy.load_state(&saved));
+    copy
+}
+
+fn place_dtcm(console: &mut Console, at: u32) {
+    console.cores[ARM9].cpu.r[0] = at | 0xA;
+    console.coprocessor(0xEE09_0F11);
+}
+
+#[test]
+fn thumb_block_loads_keep_a_loaded_base() {
+    let mut console = quiet();
+    put(&mut console, 0x0201_0000, &[0x1111_1111, 0x2222_2222]);
+    // ldmia r0!, {r0, r1}; b .
+    put(&mut console, PROGRAM, &[0xE7FE_C803]);
+    for core in &mut console.cores {
+        core.cpu.thumb = true;
+        core.cpu.r[0] = 0x0201_0000;
+    }
+    go::<ARM9>(&mut console, PROGRAM, 50);
+    go::<ARM7>(&mut console, PROGRAM, 50);
+    for core in &console.cores {
+        assert_eq!(core.cpu.r[..2], [0x1111_1111, 0x2222_2222]);
+    }
+}
+
+#[test]
+fn transfers_take_the_time_of_the_processor_that_starts_them() {
+    // r0: DMA channel 0, r1 to r3: source, target, control.
+    let with_block = [0xE880_000E, FOREVER];
+    let with_words = [0xE580_1000, 0xE580_2004, 0xE580_3008, FOREVER];
+    for program in [&with_block[..], &with_words] {
+        for side in [ARM9, ARM7] {
+            let mut console = quiet();
+            put(&mut console, PROGRAM, program);
+            let core = &mut console.cores[side];
+            core.cpu.r[..4].copy_from_slice(&[0x0400_00B0, 0x0220_0000, 0x0230_0000, 0x8400_2000]);
+            let before = core.clock;
+            if side == ARM9 {
+                go::<ARM9>(&mut console, PROGRAM, 200);
+            } else {
+                go::<ARM7>(&mut console, PROGRAM, 200);
+            }
+            // Main memory: at least four cycles for each of the 8192 words.
+            let time = console.cores[side].clock - before;
+            assert!(time > 4 * 8192, "side {side}: {time}");
+        }
+    }
+}
+
+#[test]
+fn a_talking_processor_keeps_up_with_the_other() {
+    let mut console = quiet();
+    // str r2, [r0]; subs r1, r1, #1; bne: to IPCSYNC, which ends the turn every time.
+    put(
+        &mut console,
+        CODE7,
+        &[0xE580_2000, 0xE251_1001, 0x1AFF_FFFC, FOREVER],
+    );
+    console.cores[ARM7].cpu.r[..2].copy_from_slice(&[0x0400_0180, u32::MAX]);
+    for _ in 0..4 {
+        run(&mut console, 1, false);
+        let [nine, seven] = [ARM9, ARM7].map(|side| console.cores[side].clock);
+        assert!(nine.abs_diff(seven) < LINE_TIME, "{nine} {seven}");
+    }
+}
+
+/// A capture writes over the page in which the ARM7 runs, in the middle of its instruction.
+#[test]
+fn captured_sound_may_hit_the_running_program() {
+    let mut console = quiet();
+    console.kept.power7 = 1;
+    let at = 0x0380_1000;
+    // ldr r3, [r0]; subs r1, r1, #1; bne
+    for (i, opcode) in [0xE590_3000u32, 0xE251_1001, 0x1AFF_FFFC, FOREVER]
+        .into_iter()
+        .enumerate()
+    {
+        console.store_any::<ARM7, 4>(at + 4 * i as u32, opcode.to_le_bytes(), 0);
+    }
+    let now = console.cores[ARM7].clock;
+    for (offset, value) in [(0x500, 0x807F), (0x510, at), (0x514, 0x40), (0x508, 0x80)] {
+        console.write_io(ARM7, 0x0400_0000 + offset, value, !0, now);
+    }
+    let core = &mut console.cores[ARM7];
+    core.cpu.r[..2].copy_from_slice(&[0x0400_0500, 100_000]);
+    core.pc = at;
+    run(&mut console, 2, false);
+}
+
+#[test]
+fn tightly_coupled_memory_lies_above_shared_memory() {
+    let mut console = quiet();
+    // Where the console's own start-up leaves it.
+    assert_eq!(console.memory.map.dtcm_base, 0x0300_0000);
+    put(&mut console, 0x0300_3F00, &[0xDDDD_DDDD]);
+    assert_eq!(word(&mut console, 0x0300_3F00), 0xDDDD_DDDD);
+    assert_eq!(word(&mut reloaded(&mut console), 0x0300_3F00), 0xDDDD_DDDD);
+    for bank in [0, 2, 3] {
+        console.write_io(ARM9, 0x0400_0244, bank << 24, 0xFF00_0000, 0);
+        assert_eq!(word(&mut console, 0x0300_3F00), 0xDDDD_DDDD, "{bank}");
+    }
+    // Over video memory, too.
+    place_dtcm(&mut console, 0x0600_0000);
+    console.write_io(ARM9, 0x0400_0240, 0x81, 0xFF, 0);
+    assert_eq!(word(&mut console, 0x0600_3F00), 0xDDDD_DDDD);
+}
+
+#[test]
+fn moved_tightly_coupled_memory_leaves_nothing_behind() {
+    let mut console = quiet();
+    for old in [0x0B00_0000, 0x0400_0000] {
+        place_dtcm(&mut console, old);
+        put(&mut console, old + 0x130, &[0xDDDD_DDDD]);
+        place_dtcm(&mut console, DTCM_AT);
+        let seen = word(&mut console, old + 0x130);
+        assert_ne!(seen, 0xDDDD_DDDD, "{old:X}");
+        assert_eq!(word(&mut reloaded(&mut console), old + 0x130), seen);
+        // Loading a state makes good what was wrong before.
+        let good = state(&mut console);
+        place_dtcm(&mut console, old);
+        assert!(console.load_state(&good));
+        assert_eq!(word(&mut console, old + 0x130), seen, "{old:X}");
+    }
+}
+
+/// `n` moves by 1 in the position mode; gives where that ends.
+fn moves(n: u32, control: Option<u32>) -> (i32, Console) {
+    let mut console = quiet();
+    run(&mut console, 2, false);
+    let mut list = vec![0x10, 1, 0x15];
+    for _ in 0..n {
+        list.extend([0x1C, 0x1000, 0, 0]);
+    }
+    put(&mut console, 0x0220_0000, &list);
+    let count = list.len() as u32;
+    let registers = &mut console.cores[ARM9].cpu.r;
+    if let Some(control) = control {
+        // stmia r0, {r1-r3}; ldr r3, [r0, #8]; tst r3, #1 << 31; bne; mov r4, #1
+        let start = [0x0400_00B0, 0x0220_0000, 0x0400_0400, control | count, 0];
+        registers[..5].copy_from_slice(&start);
+        let wait = [
+            0xE880_000E,
+            0xE590_3008,
+            0xE313_0102,
+            0x1AFF_FFFC,
+            0xE3A0_4001,
+            FOREVER,
+        ];
+        put(&mut console, PROGRAM, &wait);
+    } else {
+        // ldr r3, [r1], #4; str r3, [r0]; subs r2, r2, #1; bne
+        registers[..3].copy_from_slice(&[0x0400_0400, 0x0220_0000, count]);
+        let copy = [0xE491_3004, 0xE580_3000, 0xE252_2001, 0x1AFF_FFFB, FOREVER];
+        put(&mut console, PROGRAM, &copy);
+    }
+    console.cores[ARM9].pc = PROGRAM;
+    run(&mut console, 10, false);
+    (console.gx.matrices.clip().0[12] >> 12, console)
+}
+
+/// The geometry FIFO holds back a transfer that is longer than it has room.
+#[test]
+fn long_transfers_wait_for_the_geometry_engine() {
+    const NOW: u32 = 0x8440_0000;
+    for n in [10, 100, 500, 1000, 3000] {
+        assert_eq!(moves(n, None).0, n as i32, "by the processor");
+        assert_eq!(moves(n, Some(NOW | 7 << 27)).0, n as i32, "geometry DMA");
+        let (seen, console) = moves(n, Some(NOW));
+        assert_eq!(seen, n as i32, "immediate DMA");
+        assert_eq!(console.cores[ARM9].cpu.r[4], 1, "the DMA ends");
+    }
+}
+
+/// While the engine waits for the next picture, so does the transfer, and a state of that
+/// moment goes on in the same way.
+#[test]
+fn a_transfer_can_wait_for_the_next_picture() {
+    let mut console = quiet();
+    run(&mut console, 1, false);
+    let mut list = vec![0x50, 0];
+    list.extend([0x12, 0].repeat(3000));
+    list.extend([0x10, 1, 0x15, 0x1C, 7 << 12, 0, 0]);
+    put(&mut console, 0x0220_0000, &list);
+    let core = &mut console.cores[ARM9];
+    let control = 0x8440_0000 | list.len() as u32;
+    core.cpu.r[..4].copy_from_slice(&[0x0400_00B0, 0x0220_0000, 0x0400_0400, control]);
+    core.pc = PROGRAM;
+    // stmia r0, {r1-r3}; add r4, r4, #1; b -1
+    core.cpu.r[4] = 0;
+    put(
+        &mut console,
+        PROGRAM,
+        &[0xE880_000E, 0xE284_4001, 0xEAFF_FFFD],
+    );
+    console.cores[ARM9].stop_at = u64::MAX;
+    go::<ARM9>(&mut console, PROGRAM, 20_000);
+    assert_eq!(console.cores[ARM9].cpu.r[4], 0, "the processor goes on");
+    let mut copy = reloaded(&mut console);
+    for console in [&mut console, &mut copy] {
+        run(console, 3, false);
+        assert_eq!(console.gx.matrices.clip().0[12] >> 12, 7);
+        assert_ne!(console.cores[ARM9].cpu.r[4], 0);
+    }
+    assert!(state(&mut console) == state(&mut copy));
+}
+
+/// STRD writes two words to the FIFO even if the first one fills it.
+#[test]
+fn double_words_reach_the_geometry_fifo_whole() {
+    // One of both numbers makes it full with a first word.
+    for fills in [0, 1] {
+        let mut console = quiet();
+        run(&mut console, 1, false);
+        // The command of VTX_16 with STR, its two parameters with STRD: 130 times,
+        // so that the FIFO is full once.
+        let program = [0xE580_4000, 0xE1C0_20F0, 0xE251_1001, 0x1AFF_FFFB, FOREVER];
+        put(&mut console, PROGRAM, &program);
+        let now = console.cores[ARM9].clock;
+        // Nothing is worked off before the next picture.
+        console.write_gx(0x540, 0, now);
+        for _ in 0..fills {
+            console.write_gx(0x4A4, 0, now);
+        }
+        let core = &mut console.cores[ARM9];
+        core.cpu.r[..5].copy_from_slice(&[0x0400_0400, 130, 0x0100_0100, 0x0100, 0x23]);
+        core.pc = PROGRAM;
+        run(&mut console, 3, false);
+        assert_eq!(console.cores[ARM9].cpu.r[1], 0);
+        let now = console.cores[ARM9].clock;
+        for word in [0x10, 1, 0x15, 0x1C, 7 << 12, 0, 0] {
+            console.write_gx(0x400, word, now);
+        }
+        run(&mut console, 2, false);
+        assert_eq!(console.gx.matrices.clip().0[12] >> 12, 7, "{fills}");
+    }
+}
+
+/// Start mode 3 of the ARM9: once at the beginning of every line of the picture.
+#[test]
+fn a_transfer_can_start_with_each_line() {
+    let mut console = quiet();
+    run(&mut console, 1, false);
+    let now = console.cores[ARM9].clock;
+    let control = 1 << 31 | 3 << 27 | 1 << 26 | 1 << 25 | 1;
+    for (offset, value) in [(0, 0x0220_0000), (4, 0x0230_0000), (8, control)] {
+        console.write_dma(ARM9, offset, value, !0, now);
+    }
+    let source: Vec<u32> = (1..=400).collect();
+    put(&mut console, 0x0220_0000, &source);
+    put(&mut console, 0x0230_0000, &[0; 400]);
+    run(&mut console, 1, false);
+    let copied = (0..400).map(|i| word(&mut console, 0x0230_0000 + 4 * i));
+    assert_eq!(copied.filter(|&word| word != 0).count(), 192);
+}
+
+#[test]
+fn a_timer_taken_out_of_a_chain_goes_on_from_there() {
+    let mut console = quiet();
+    let timers = &mut console.timers[ARM9];
+    timers.write(1, 0x0084_0000, !0, 0);
+    let now = 2 * 0x1234;
+    timers.overflow(now);
+    timers.write(1, 0x0080_0000, 0xFFFF_0000, now);
+    assert_eq!(timers.read(1, now) & 0xFFFF, 0);
+    assert_eq!(timers.read(1, now + 20) & 0xFFFF, 10);
+}
+
+#[test]
+fn a_long_wait_of_the_bios_survives_a_state() {
+    let mut console = quiet();
+    run(&mut console, 5, false);
+    console.cores[ARM7].cpu.r[0] = u32::MAX;
+    let pc = console.cores[ARM7].pc;
+    console.software_interrupt::<ARM7>(3, pc);
+    let saved = state(&mut console);
+    assert!(state(&mut reloaded(&mut console)) == saved);
+}
+
+/// Interrupts that are allowed for a few instructions only are taken there.
+#[test]
+fn interrupts_are_taken_as_soon_as_they_are_allowed() {
+    let mut console = quiet();
+    let core = &mut console.cores[ARM9];
+    core.cpu.set_cpsr(0x9F);
+    core.interrupts.master = true;
+    core.interrupts.enabled = 1 << 3;
+    core.interrupts.requests = 1 << 3;
+    // msr cpsr_c, #0x1F; nop; nop; msr cpsr_c, #0x9F
+    let program = [0xE321_F01F, 0xE1A0_0000, 0xE1A0_0000, 0xE321_F09F, FOREVER];
+    put(&mut console, PROGRAM, &program);
+    console.cores[ARM9].pc = PROGRAM;
+    let end = console.cores[ARM9].clock + 300;
+    console.next_event = console.next_event.max(end + 1);
+    while console.cores[ARM9].clock < end {
+        console.run_until::<ARM9>(end);
+    }
+    assert_eq!(console.cores[ARM9].cpu.mode, crate::cpu::IRQ);
+}
+
+/// The memory under a running program is exchanged: what was decoded there belongs to the
+/// other half.
+#[test]
+fn exchanged_memory_is_decoded_anew() {
+    let mut console = quiet();
+    place_dtcm(&mut console, DTCM_AT);
+    let give = |console: &mut Console, bank: u32| {
+        console.write_io(ARM9, 0x0400_0244, bank << 24, 0xFF00_0000, 0);
+    };
+    for (bank, add) in [(2, 0xE282_2001), (1, 0xE282_2C01)] {
+        give(&mut console, bank);
+        // strb r1, [r0]; add r2, r2, #1 or #0x100; bx lr
+        put(&mut console, 0x0300_0000, &[0xE5C0_1000, add, 0xE12F_FF1E]);
+    }
+    for (target, wanted) in [(0x0400_0247, 0x100), (0x0220_0000, 1), (0x0400_0247, 0x100)] {
+        give(&mut console, 2);
+        let registers = &mut console.cores[ARM9].cpu.r;
+        registers[..3].copy_from_slice(&[target, 1, 0]);
+        registers[14] = CODE9;
+        go::<ARM9>(&mut console, 0x0300_0000, 1000);
+        let next = console.cores[ARM9].pc;
+        go::<ARM9>(&mut console, next, 1000);
+        assert_eq!(console.cores[ARM9].cpu.r[2], wanted);
+    }
+}
