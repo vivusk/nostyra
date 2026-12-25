@@ -130,6 +130,21 @@ impl<'a> Side<'a> {
     }
 }
 
+/// Whether all corners lie at no more than two places.
+fn is_line(corners: &[&Vertex]) -> bool {
+    let place = |corner: &Vertex| (corner.x, corner.y);
+    let first = place(corners[0]);
+    let mut others = corners.iter().map(|corner| place(corner));
+    let second = others.find(|&other| other != first);
+    others.all(|other| other == first || Some(other) == second)
+}
+
+fn has_level_bottom(corners: &[&Vertex], bottom: i16) -> bool {
+    let last = corners.len() - 1;
+    let is_low = |i: usize| corners[i].y == bottom;
+    is_low(0) && is_low(last) || (0..last).any(|i| is_low(i) && is_low(i + 1))
+}
+
 /// How the borders of a polygon are drawn.
 #[derive(Clone, Copy)]
 pub struct Style {
@@ -211,6 +226,9 @@ impl Band {
             return self.fill_line(corners, polygon.top, paint, draw, style);
         }
         let has_borders = style.is_frame || style.smooths || style.marks || style.is_full;
+        // A mere line has no neighbours, and neither has a level side at the bottom.
+        let is_line = is_line(corners);
+        let ends_level = is_line || has_level_bottom(corners, polygon.bottom);
         let mut sides = [
             Side::new(corners, first, 1),
             Side::new(corners, first, corners.len() - 1),
@@ -243,16 +261,24 @@ impl Band {
                 let is_border = line == polygon.top || line == polygon.bottom - 1;
                 self.row_with_borders(&row, left, right, is_border, paint, draw, style);
             } else {
-                // Borders that lie above or to the right of a polygon are left to its neighbour.
+                // Borders that lie above or to the right of a polygon are left to its
+                // neighbour. The right one begins where the left one ends.
+                let is_whole = is_line || ends_level && line == polygon.bottom - 1;
                 let from = match a.lean {
-                    Lean::FlatRight => left.to,
+                    Lean::FlatRight if !is_whole => left.to,
                     _ => left.from,
                 };
                 let to = match b.lean {
                     Lean::Upright | Lean::FlatRight => right.to,
+                    Lean::FlatLeft if is_whole => right.to,
+                    _ if is_line => right.to,
                     _ => right.from,
                 };
-                let to = if from == left.from { end(from, to) } else { to };
+                let to = if from == left.from {
+                    to.max(left.to)
+                } else {
+                    to
+                };
                 self.pieces(&row, from, to, paint, draw);
             }
         }
@@ -404,6 +430,9 @@ impl Band {
         style: Style,
     ) {
         let edge = if style.marks { EDGE } else { 0 };
+        // The console counts how much the right side covers from its first pixel on that does
+        // not belong to the left one.
+        let hidden = (left.to - right.from).max(0);
         for x in from..to {
             let at = first + x as usize;
             let mark = self.marks[at];
@@ -414,13 +443,14 @@ impl Band {
                 self.marks[at] = mark | edge;
                 continue;
             }
-            let mut inside = 31;
-            if x < left.to {
-                inside -= 31 - left.inside(x);
-            }
-            if x >= right.from && right.x[0] != right.x[1] {
-                inside -= 31 - right.inside(x);
-            }
+            // Where both sides go through a pixel, the left one counts.
+            let inside = if x < left.to {
+                left.inside(x)
+            } else if x >= right.from && right.x[0] != right.x[1] {
+                right.inside(x - hidden)
+            } else {
+                31
+            };
             if inside >= 31 && !style.marks {
                 continue;
             }

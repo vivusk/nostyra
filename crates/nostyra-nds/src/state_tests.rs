@@ -223,17 +223,17 @@ fn the_load_program_always_does_the_same() {
     let expected = [
         [
             0xFF16_9569_BE68_B1C6,
-            0xFD3A_FD30_B62F_2BC8,
+            0xCF9F_81C1_BAB2_9388,
             0x4DF5_6D43_B8CF_6695,
         ],
         [
             0x50AD_9F25_7FC3_0FE1,
-            0xA6FB_2BF3_3795_56A7,
+            0x19E3_E082_C926_F4F2,
             0xEA8E_88C9_8089_B435,
         ],
         [
             0xA94E_06C3_9349_F504,
-            0xDAE4_AB75_2547_169F,
+            0x902D_536E_B51D_4F3E,
             0xA74B_84FC_442F_54A5,
         ],
     ];
@@ -247,17 +247,17 @@ fn the_effects_program_always_does_the_same() {
     let expected = [
         [
             0x0082_6B97_C0A5_7C61,
-            0x2CAD_0D0D_BCF8_9837,
+            0x7BEA_8B97_9A80_98E0,
             0xF4C8_F577_B71F_D0C6,
         ],
         [
             0x409C_906D_8E50_D447,
-            0x8241_7507_EB3B_44D7,
+            0x994F_CE0C_F662_9293,
             0x91A7_3688_78D2_5226,
         ],
         [
             0x5B82_D0F6_9238_6502,
-            0x7505_CD20_7F3A_0C4D,
+            0xD5D7_4409_03A5_282A,
             0xDDA8_C313_5127_07B3,
         ],
     ];

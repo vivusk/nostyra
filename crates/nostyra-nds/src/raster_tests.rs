@@ -401,3 +401,90 @@ fn a_polygon_may_say_that_it_goes_on_below_its_corners() {
         .render(console.gx.finished(), &mut console.memory, &console.vram);
     assert_ne!(bench.at(80, 60) >> 24, 0);
 }
+
+/// Games draw ropes and rays as triangles with two equal corners.
+#[test]
+fn polygons_that_are_only_a_line_are_seen_whole() {
+    let ends = [
+        [[30, 30], [90, 60]],
+        [[90, 30], [30, 60]],
+        [[30, 30], [60, 60]],
+        [[60, 30], [30, 60]],
+        [[30, 30], [45, 90]],
+        [[45, 30], [30, 90]],
+    ];
+    for control in [0, EDGES, SMOOTH, SMOOTH | EDGES] {
+        for [a, b] in ends {
+            for corners in [vec![a, b, b], vec![a, b, b, a]] {
+                let mut bench = Bench::new(control);
+                let white = 0x7FFF_7FFF;
+                bench.0.raster.registers.write(0x330, white, !0);
+                let corners: Vec<Corner> = corners.iter().map(|&[x, y]| [x, y, 0, 0]).collect();
+                bench.polygon(0, &corners);
+                bench.show();
+                let shown = |x: usize, y: usize| bench.at(x, y) & 0xFF_FFFF != 0;
+                let [width, height] = [0, 1].map(|i| (a[i] - b[i]).unsigned_abs() as usize);
+                // A pixel in every column or in every line, whichever are more.
+                let seen = if width > height {
+                    (30..90).filter(|&x| (30..60).any(|y| shown(x, y))).count()
+                } else {
+                    (30..90).filter(|&y| (30..90).any(|x| shown(x, y))).count()
+                };
+                let all = width.max(height);
+                // A smooth border can cover nothing of some pixels, as on the console.
+                let least = if control == SMOOTH { all * 3 / 4 } else { all };
+                assert!(
+                    (least..=all).contains(&seen),
+                    "{control:X} {a:?} {b:?}: {seen}"
+                );
+            }
+        }
+    }
+}
+
+/// Where both sides of a sliver go through the same pixels.
+#[test]
+fn slivers_cover_the_pixels_of_the_console() {
+    const TO_THE_LEFT: [[i32; 2]; 3] = [[84, 30], [60, 39], [63, 39]];
+    const TO_THE_RIGHT: [[i32; 2]; 3] = [[60, 30], [84, 39], [87, 39]];
+    // A line, and its first and last pixel without borders of any kind.
+    let slivers = [
+        // Leftwards the left side belongs to it whole.
+        (TO_THE_LEFT, 30, [81, 83]),
+        (TO_THE_LEFT, 33, [73, 75]),
+        // Rightwards only what the left side leaves of the right one.
+        (TO_THE_RIGHT, 31, [65, 65]),
+        (TO_THE_RIGHT, 34, [73, 74]),
+        // The last line above a level lower side is there whole.
+        (TO_THE_LEFT, 38, [60, 64]),
+        (TO_THE_RIGHT, 38, [81, 86]),
+    ];
+    for (corners, line, wanted) in slivers {
+        let mut bench = Bench::new(0);
+        bench.polygon(0, &corners.map(|[x, y]| [x, y, 0, 0]));
+        bench.show();
+        assert_eq!(extent(&bench, line), wanted, "{corners:?}, line {line}");
+    }
+}
+
+/// How much of its pixels a sliver covers, as the console shows it. Where both sides go
+/// through a pixel, the left one counts.
+#[test]
+fn smooth_slivers_are_covered_as_on_the_console() {
+    let mut bench = Bench::new(SMOOTH);
+    let corners = [[84, 30], [60, 39], [63, 39]];
+    bench.polygon(0, &corners.map(|[x, y]| [x, y, 0, 0]));
+    bench.show();
+    let lines = [
+        (33, 73, vec![2, 26, 51, 41]),
+        (35, 68, vec![10, 35, 59, 51]),
+        (36, 65, vec![2, 26, 51, 41, 12]),
+    ];
+    for (y, first, wanted) in lines {
+        let seen = (first..first + wanted.len()).map(|x| bench.at(x, y) & 0x3F);
+        let seen: Vec<u32> = seen.collect();
+        // Read off a picture with 8 bits per colour.
+        let is_near = |(a, b): (&u32, &u32)| a.abs_diff(*b) <= 1;
+        assert!(seen.iter().zip(&wanted).all(is_near), "line {y}: {seen:?}");
+    }
+}
