@@ -2,7 +2,7 @@
 
 use nostyra_core_kit::{Input, Machine, Outputs, SavedState};
 
-use crate::console::Console;
+use crate::console::{interrupt, Console};
 
 pub const SMALL: &[u8] = include_bytes!("../../../test-assets/roms/nostyra-test.z64");
 pub const LOAD: &[u8] = include_bytes!("../../../test-assets/roms/nostyra-test-n64-load.z64");
@@ -60,4 +60,36 @@ fn the_load_program_reaches_its_thirty_pictures_per_second() {
     let before = console.ram.read32(0xF_0000);
     run(&mut console, 60, false, false);
     assert_eq!(console.ram.read32(0xF_0000) - before, 30);
+}
+
+/// Conker's Bad Fur Day stands still if it hears of these two the other way round.
+#[test]
+fn the_rsp_is_done_before_the_picture_it_ordered() {
+    let mut console = Console::new(SMALL).unwrap();
+    let list = 0x10_0000;
+    console.ram.write32(list, 0xE900_0000); // SYNC_FULL
+    console.ram.write32(list + 4, 0);
+    let program = [
+        0x3C08_0010, // LUI r8, 0x10
+        0x4088_4000, // MTC0 r8, DPC_START
+        0x2508_0008, // ADDIU r8, r8, 8
+        0x4088_4800, // MTC0 r8, DPC_END
+        0x0000_0000,
+        0x0000_0000,
+        0x0000_000D, // BREAK
+    ];
+    for (at, word) in (0x1000..).step_by(4).zip(program) {
+        console.rsp.write_memory(at, word);
+    }
+    let start = console.clock;
+    console.write_sp(4, 0x101, start); // run, and an interrupt at the end
+    let mut now = start;
+    while console.read_dpc(1, now) != list + 8 {
+        now += 1;
+        console.run_rsp(now);
+    }
+    assert_eq!(console.mi_interrupts, 0);
+    console.clock = now + 100;
+    console.handle_events();
+    assert_eq!(console.mi_interrupts, interrupt::SP | interrupt::DP);
 }

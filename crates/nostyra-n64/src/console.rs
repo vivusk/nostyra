@@ -182,8 +182,11 @@ impl Console {
         due
     }
 
-    fn handle_events(&mut self) {
-        if self.take(Event::Rsp) {
+    pub(crate) fn handle_events(&mut self) {
+        // A task of the RSP that ends with the picture must be seen to end before the RDP does:
+        // games wait for the two in that order.
+        let drawn = self.times[Event::Dp as usize] <= self.clock;
+        if self.take(Event::Rsp) || drawn {
             self.run_rsp(self.clock);
         }
         if self.take(Event::Dp) {
