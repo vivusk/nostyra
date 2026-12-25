@@ -167,3 +167,31 @@ fn the_last_sample_stays_when_nothing_follows() {
     assert!(end.iter().step_by(2).all(|value| *value == end[0]));
     assert!(bend(&samples) < 2000);
 }
+
+/// The hardware plays a buffer behind one that ends at a multiple of 8 KiB from 8 KiB further
+/// on. The games' libraries take that off beforehand.
+#[test]
+fn the_buffer_behind_one_that_ends_at_8_kib_is_moved() {
+    let mut player = Player::new(false, 44_100, 0.0);
+    let console = &mut player.console;
+    for at in (0x30_1000..0x30_3000).step_by(4) {
+        console.ram.write32(at, 1000 << 16 | 1000);
+    }
+    let now = console.clock;
+    for (at, length) in [(0x30_1000, 0x1000), (0x30_0000, 0x1000)] {
+        console.write_ai(0, at, now);
+        console.write_ai(1, length, now);
+    }
+    // With a state in between, that has to know of it.
+    let state = state(console);
+    let mut other = Console::new(SMALL).unwrap();
+    assert!(other.load_state(&state));
+    let mut heard = Vec::new();
+    for _ in 0..3 {
+        other.run_frame(&Input::NONE, HEARD);
+        heard.append(other.audio());
+    }
+    // Both buffers take 2229 samples of the output. The filter starts with the silence before.
+    let rest = heard[2 * 20..2 * 2200].iter().find(|x| **x != 1000);
+    assert_eq!(rest, None);
+}

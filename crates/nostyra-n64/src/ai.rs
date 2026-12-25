@@ -22,6 +22,9 @@ const STEP: u64 = CPU_CLOCK * 8 / RATE;
 /// How exactly a place between two samples of the game is known.
 const PLACE_BITS: u32 = 24;
 
+/// Where the addresses of a buffer have their late carry.
+const CARRY: u32 = 0x2000;
+
 /// 64 K samples at the lowest rate take less time.
 const LONGEST_BUFFER: u64 = 1 << 32;
 /// No game leaves a pause of this length.
@@ -43,6 +46,10 @@ pub struct Ai {
     rate: u32,
     playing: Option<Buffer>,
     waiting: Option<Buffer>,
+    /// The last buffer that started ends at a multiple of 8 KiB. The hardware is late with the
+    /// carry then, and adds it to the address of the next one. The games' libraries take it off
+    /// beforehand.
+    carry: bool,
     /// The rate that the buffer started with.
     playing_rate: u32,
     /// When the buffer started, or when the last one had ended.
@@ -66,6 +73,7 @@ impl Ai {
             rate: 1103,
             playing: None,
             waiting: None,
+            carry: false,
             playing_rate: 1103,
             begins: 0,
             ends: 0,
@@ -95,6 +103,7 @@ impl StateItem for Ai {
             self,
             address,
             enabled,
+            carry,
             rate,
             playing_rate,
             begins,
@@ -172,8 +181,12 @@ impl Console {
         }
     }
 
-    fn play(&mut self, buffer: Buffer, now: u64) {
+    fn play(&mut self, mut buffer: Buffer, now: u64) {
         self.leave_buffer(now);
+        if self.ai.carry {
+            buffer.address = (buffer.address + CARRY) & 0x00FF_FFF8;
+        }
+        self.ai.carry = (buffer.address + buffer.length).is_multiple_of(CARRY);
         self.ai.playing = Some(buffer);
         self.ai.playing_rate = self.ai.rate;
         let (cycles, bytes) = self.cycles_per_byte();
