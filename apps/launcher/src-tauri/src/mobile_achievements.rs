@@ -108,10 +108,12 @@ impl Session {
 
     pub fn frame(&mut self, core: &CoreSession) {
         self.pump();
-        let state = self
-            .memory
-            .borrow_mut()
-            .after_real_frame(core.memory_maps(), &|id| core.memory_info(id));
+        // Where the memory is, without waiting for a core that is still at work on it; it is
+        // made to finish the bytes that are read.
+        let mut memory = self.memory.borrow_mut();
+        memory.prepare_with(core.memory_preparer());
+        let state = memory.after_real_frame(core.memory_maps(), &|id| core.memory_place(id));
+        drop(memory);
         if state == RegionStatus::Ready {
             if let Some(request) = self.deferred.take() {
                 self.client.begin_identify_and_load_game(

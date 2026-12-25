@@ -4,10 +4,12 @@
 //! `retro_set_video_refresh/audio_sample/audio_sample_batch/input_poll/input_state`
 //! → `retro_load_game` → `retro_get_system_av_info`. `Drop` reverses it.
 
+use std::cell::Cell;
 use std::ffi::CString;
+use std::rc::Rc;
 
 use crate::av_callbacks;
-use crate::core_library_loader::{CoreInfo, CoreLibrary};
+use crate::core_library_loader::{CoreInfo, CoreLibrary, PrepareFn};
 use crate::core_session_hw_render::{self as hw, ProviderGuard};
 use crate::environment_callback::environment;
 use crate::ffi_types::*;
@@ -41,6 +43,9 @@ pub struct CoreSession {
     // Field order matters: library unloads after Drop::drop ran, then the staged
     // content file is deleted (the core is gone), claim released last.
     pub(crate) core: CoreLibrary,
+    /// `nostyra_prepare_memory` for the readers handed out by `memory_preparer`; empty
+    /// from the moment the core begins to shut down.
+    pub(crate) prepare: Rc<Cell<Option<PrepareFn>>>,
     /// Preloaded bytes written for a core that loads by path (see `staged_content_file`).
     pub(crate) staged: Option<StagedContentFile>,
     _claim: ProcessSessionClaim,
@@ -79,6 +84,7 @@ impl CoreSession {
             core_info: CoreInfo::default(),
             state_sizes: StateSizes::default(),
             exact_state_size: false,
+            prepare: Rc::new(Cell::new(core.prepared_memory.map(|memory| memory.prepare))),
             core,
             staged: None,
             _claim: claim,
@@ -176,6 +182,7 @@ impl CoreSession {
 
 impl Drop for CoreSession {
     fn drop(&mut self) {
+        self.prepare.set(None);
         // Graphics context current for the whole teardown; `context_destroy` first.
         let deinit_safe = hw::destroy(self.ctx);
         // SAFETY: mirrors the load sequence; only steps that succeeded are undone.

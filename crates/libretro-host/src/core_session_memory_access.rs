@@ -4,9 +4,13 @@
 //! the same lookup.
 
 use std::ffi::c_uint;
+use std::rc::Rc;
 
 use crate::core_session::CoreSession;
 use crate::memory_map_snapshot::MemoryMapSnapshot;
+
+/// Brings a part of a core's memory up to date: the buffer's id, the first byte, and how many.
+pub type MemoryPreparer = Rc<dyn Fn(c_uint, usize, usize)>;
 
 impl CoreSession {
     /// The core's latest `SET_MEMORY_MAPS` (deep copy); `None` if it never sent one.
@@ -29,6 +33,33 @@ impl CoreSession {
         (!data.is_null() && size != 0).then_some((data.cast::<u8>(), size))
     }
 
+    /// [`Self::memory_info`] for a caller that only asks where the buffer is, or reads it
+    /// through [`Self::memory_preparer`]: what is in it may be out of date, but a core that
+    /// completes its memory in the background need not be waited for.
+    pub fn memory_place(&self, id: c_uint) -> Option<(*mut u8, usize)> {
+        let Some(memory) = self.core.prepared_memory else {
+            return self.memory_info(id);
+        };
+        // SAFETY: a plain query on the loaded core; nothing is dereferenced here.
+        let place = unsafe { (memory.place)(id) };
+        (!place.data.is_null() && place.size != 0).then_some((place.data.cast(), place.size))
+    }
+
+    /// What to call before some bytes of a buffer from [`Self::memory_place`] are read.
+    /// `None` for cores whose memory is always up to date, which is nearly all of them.
+    /// Does nothing once the session is gone.
+    pub fn memory_preparer(&self) -> Option<MemoryPreparer> {
+        self.prepare.get()?;
+        let prepare = self.prepare.clone();
+        Some(Rc::new(move |id, offset, length| {
+            if let Some(prepare) = prepare.get() {
+                // SAFETY: the core is loaded, or there would be no function; it checks the
+                // range itself. `Rc` keeps this on the session's thread.
+                unsafe { prepare(id, offset, length) };
+            }
+        }))
+    }
+
     /// [`Self::memory_info`] as a slice, exclusively borrowed through `&mut self`.
     pub(crate) fn memory_mut(&mut self, id: c_uint) -> Option<&mut [u8]> {
         let (data, size) = self.memory_info(id)?;
@@ -37,3 +68,7 @@ impl CoreSession {
         Some(unsafe { std::slice::from_raw_parts_mut(data, size) })
     }
 }
+
+#[cfg(test)]
+#[path = "core_session_memory_access_tests.rs"]
+mod tests;

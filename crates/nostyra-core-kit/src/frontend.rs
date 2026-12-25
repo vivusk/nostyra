@@ -143,6 +143,29 @@ impl Host {
     }
 }
 
+/// Where a block of memory is. Null if there is none.
+#[repr(C)]
+pub struct MemoryPlace {
+    pub data: *mut c_void,
+    pub size: usize,
+}
+
+fn place_of(memory: Option<&mut [u8]>) -> (*mut c_void, usize) {
+    match memory {
+        Some(memory) if !memory.is_empty() => (memory.as_mut_ptr().cast(), memory.len()),
+        _ => (std::ptr::null_mut(), 0),
+    }
+}
+
+fn kind_of(id: c_uint) -> Option<Memory> {
+    match id {
+        MEMORY_SAVE_RAM => Some(Memory::Battery),
+        MEMORY_RTC => Some(Memory::Clock),
+        MEMORY_SYSTEM_RAM => Some(Memory::Work),
+        _ => None,
+    }
+}
+
 /// The frontend's side of a core and the machine it plays.
 pub struct Frontend<M> {
     host: Host,
@@ -514,16 +537,28 @@ impl<M: Machine> Frontend<M> {
 
     pub fn memory(&mut self, id: c_uint) -> (*mut c_void, usize) {
         let machine = self.machine.as_mut();
-        let memory = machine.and_then(|machine| match id {
-            MEMORY_SAVE_RAM => Some(machine.memory(Memory::Battery)),
-            MEMORY_RTC => Some(machine.memory(Memory::Clock)),
-            MEMORY_SYSTEM_RAM => Some(machine.memory(Memory::Work)),
+        place_of(machine.and_then(|machine| match id {
             MEMORY_SAVE_FILE => machine.save_file().map(|(_, memory)| memory),
-            _ => None,
-        });
-        match memory {
-            Some(memory) if !memory.is_empty() => (memory.as_mut_ptr().cast(), memory.len()),
-            _ => (std::ptr::null_mut(), 0),
+            _ => Some(machine.memory(kind_of(id)?)),
+        }))
+    }
+
+    /// The same without waiting for what is in it.
+    pub fn memory_place(&mut self, id: c_uint) -> MemoryPlace {
+        let (data, size) = match (&mut self.machine, kind_of(id)) {
+            (Some(machine), Some(kind)) => place_of(Some(machine.memory_place(kind))),
+            _ => self.memory(id),
+        };
+        MemoryPlace { data, size }
+    }
+
+    pub fn prepare_memory(&mut self, id: c_uint, offset: usize, length: usize) {
+        if let (Some(machine), Some(kind)) = (&mut self.machine, kind_of(id)) {
+            let size = machine.memory_place(kind).len();
+            let bytes = offset.min(size)..offset.saturating_add(length).min(size);
+            if !bytes.is_empty() {
+                machine.prepare_memory(kind, bytes);
+            }
         }
     }
 }
