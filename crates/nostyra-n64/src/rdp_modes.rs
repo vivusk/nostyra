@@ -24,6 +24,8 @@ pub struct Modes {
     pub cycle: Cycle,
     pub perspective: bool,
     pub bilinear: bool,
+    /// For both textures: goes through the conversion from YUV in place of the filter.
+    pub convert: [bool; 2],
     pub colour_dither: u8,
     pub alpha_dither: u8,
     pub blend: [Blend; 2],
@@ -62,6 +64,7 @@ impl Modes {
             },
             perspective: bit(51),
             bilinear: bit(45),
+            convert: [!bit(43), !bit(42)],
             colour_dither: two(38),
             alpha_dither: two(36),
             blend: [blend(0), blend(2)],

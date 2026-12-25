@@ -68,6 +68,10 @@ pub struct Tile {
 }
 
 impl Tile {
+    pub fn is_yuv(&self) -> bool {
+        self.format == 1
+    }
+
     pub fn from_command(word: u64) -> Self {
         Self {
             format: (word >> 53 & 7) as u32,
@@ -147,8 +151,26 @@ impl Textures {
 
     /// Copies a row of `count` bytes. `swap` is for odd rows, whose halves of 64 bits
     /// change places.
-    fn load_row(&mut self, ram: &Ram, from: u32, to: usize, count: usize, size: u32, swap: bool) {
+    fn load_row(
+        &mut self,
+        ram: &Ram,
+        from: u32,
+        to: usize,
+        count: usize,
+        (size, is_yuv): (u32, bool),
+        swap: bool,
+    ) {
         let swap = if swap { 4 } else { 0 };
+        if is_yuv {
+            // U and V go to the lower half, the brightness of both pixels to the upper one.
+            for n in 0..count / 4 {
+                let [u, y0, v, y1] = ram.read32_anywhere(from + n as u32 * 4).to_be_bytes();
+                let at = ((to + n * 2) ^ swap) & 0x7FE;
+                self.memory[at..at + 2].copy_from_slice(&[u, v]);
+                self.memory[at | 0x800..(at | 0x800) + 2].copy_from_slice(&[y0, y1]);
+            }
+            return;
+        }
         if size == 3 {
             // Red and green go to the lower half, blue and alpha to the upper one.
             for n in 0..count / 4 {
@@ -178,7 +200,8 @@ impl Textures {
         }
         let from = image.address + ((row * image.width + first) << image.size >> 1);
         // Texels of 32 bits take two bytes in each half.
-        let per_word = if image.size == 3 { 16 } else { 8 };
+        let is_split = image.size == 3 || tile.is_yuv();
+        let per_word = if is_split { 16 } else { 8 };
         let bytes = (texels << image.size)
             .div_ceil(2)
             .next_multiple_of(per_word);
@@ -191,7 +214,7 @@ impl Textures {
                 from + n * per_word,
                 to,
                 per_word as usize,
-                image.size,
+                (image.size, tile.is_yuv()),
                 odd,
             );
             line += step;
@@ -209,12 +232,14 @@ impl Textures {
             return 0;
         }
         let bytes = ((right - left + 1) << image.size).div_ceil(2);
-        let per_word = if image.size == 3 { 16 } else { 8 };
+        let is_split = image.size == 3 || tile.is_yuv();
+        let per_word = if is_split { 16 } else { 8 };
         let bytes = bytes.next_multiple_of(per_word);
         for row in 0..=bottom - top {
             let from = image.address + (((top + row) * image.width + left) << image.size >> 1);
             let to = (tile.address + tile.line * row) as usize * 8;
-            self.load_row(ram, from, to, bytes as usize, image.size, row & 1 != 0);
+            let kind = (image.size, tile.is_yuv());
+            self.load_row(ram, from, to, bytes as usize, kind, row & 1 != 0);
         }
         u64::from(bytes / 4 + 8) * u64::from(bottom - top + 1)
     }
@@ -290,6 +315,13 @@ impl Textures {
                 let [r, g] = self.half(at).to_be_bytes();
                 let [b, a] = self.half(at | 0x800).to_be_bytes();
                 u32::from_le_bytes([r, g, b, a])
+            }
+            (1, _) => {
+                let line = (tile.address + tile.line * t as u32) as usize * 8;
+                let swap = if t & 1 != 0 { 4 } else { 0 };
+                let [u, v] = self.half(((line + (s & !1)) ^ swap) & 0x7FE).to_be_bytes();
+                let y = self.memory[((line + s) ^ swap) & 0x7FF | 0x800];
+                u32::from_le_bytes([u, v, y, y])
             }
             (3, 2) => ia16(raw),
             (_, 2) => rgba16(raw),

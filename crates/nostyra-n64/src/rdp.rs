@@ -132,7 +132,7 @@ impl Rdp {
                 self.constants.set_key(2, low >> 8, low);
             }
             0x2B => self.constants.set_key(0, low >> 8, low),
-            0x2C => self.constants.set_convert(low >> 9 & 0x1FF, low & 0x1FF),
+            0x2C => self.constants.set_convert(word),
             0x2D => {
                 self.scissor = Scissor {
                     left: (high >> 12 & 0xFFF) as i32,

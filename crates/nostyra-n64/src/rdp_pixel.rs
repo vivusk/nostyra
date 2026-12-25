@@ -10,7 +10,7 @@ use crate::rdp::Rdp;
 use crate::rdp_combine::Sources;
 use crate::rdp_depth;
 use crate::rdp_modes::{Blend, Cycle, Modes};
-use crate::rdp_sample::sample;
+use crate::rdp_sample::{convert, sample};
 
 /// Pixels per batch.
 pub const BATCH: usize = 64;
@@ -178,6 +178,10 @@ impl Rdp {
                         count,
                         texture,
                     );
+                    if modes.convert[n] {
+                        let is_yuv = self.textures.tiles[tile].is_yuv();
+                        convert(texture, &self.constants.convert, is_yuv, blocks);
+                    }
                 }
             }
         }

@@ -139,6 +139,24 @@ pub fn sample(
     }
 }
 
+/// Turns YUV, which comes as U, V, Y and Y, into colours. The combiner finishes the job.
+#[cfg_attr(target_arch = "wasm32", target_feature(enable = "simd128"))]
+pub fn convert(texture: &mut [Wide; 4], factors: &[i32; 4], is_yuv: bool, blocks: usize) {
+    // The factors are in the middle between two of the numbers that the command can hold.
+    let k = factors.map(|k| 2 * k + 1);
+    let [red, green, blue, alpha] = texture;
+    for b in 0..blocks {
+        let (mut u, mut v, y) = (red[b], green[b], blue[b]);
+        if is_yuv {
+            (u, v) = (each(|i| u[i] - 128), each(|i| v[i] - 128));
+        }
+        red[b] = each(|i| y[i] + ((k[0] * v[i] + 0x80) >> 8));
+        green[b] = each(|i| y[i] + ((k[1] * u[i] + k[2] * v[i] + 0x80) >> 8));
+        blue[b] = each(|i| y[i] + ((k[3] * u[i] + 0x80) >> 8));
+        alpha[b] = y;
+    }
+}
+
 /// How much the neighbours along s and t count.
 #[inline(always)]
 fn weigh(s: &Eight, t: &Eight) -> ([u32; 8], [u32; 8]) {

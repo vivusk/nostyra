@@ -159,6 +159,8 @@ pub struct Constants {
     lanes: Box<[[Wide; 4]; CONSTANTS]>,
     pub fog: [i32; 4],
     pub blend: [i32; 4],
+    /// K0 to K3 of the conversion from YUV.
+    pub convert: [i32; 4],
 }
 
 fn channels(colour: u32) -> [i32; 4] {
@@ -171,6 +173,7 @@ impl Constants {
             lanes: Box::new([[[[0; 8]; BLOCKS]; 4]; CONSTANTS]),
             fog: [0; 4],
             blend: [0; 4],
+            convert: [0; 4],
         };
         constants.set(ONE, [256; 4]);
         constants
@@ -187,10 +190,11 @@ impl Constants {
         self.lanes[usize::from(SCALE)][channel] = [[(scale & 0xFF) as i32; 8]; BLOCKS];
     }
 
-    pub fn set_convert(&mut self, k4: u32, k5: u32) {
-        let signed = |value: u32| (value << 23) as i32 >> 23;
-        self.set(K4, [signed(k4); 4]);
-        self.set(K5, [signed(k5); 4]);
+    pub fn set_convert(&mut self, word: u64) {
+        let signed = |at: u32| (((word >> at) as u32) << 23) as i32 >> 23;
+        self.convert = [signed(45), signed(36), signed(27), signed(18)];
+        self.set(K4, [signed(9); 4]);
+        self.set(K5, [signed(0); 4]);
     }
 
     pub fn set_fog(&mut self, colour: u32) {
@@ -221,7 +225,7 @@ impl StateItem for Constants {
                 self.set(which as u8, values.map(|value| value.clamp(-256, 256)));
             }
         }
-        fields!(codec, self, fog, blend);
+        fields!(codec, self, fog, blend, convert);
     }
 }
 
