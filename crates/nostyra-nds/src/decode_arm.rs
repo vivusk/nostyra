@@ -311,9 +311,22 @@ fn single_transfer(opcode: u32, at: u32, nine: bool) -> Op {
     let op = Op::new(kind, [rd, rn, rm, d], imm).costs(cost);
     if !loads && rd == 15 {
         // The value is late, but not the address.
-        let early = if rn == 15 && !by_register { 4 } else { 0 };
-        let imm = op.imm.wrapping_sub(early);
-        Op { imm, ..op }.careful(ALWAYS | LATE_PC)
+        let op = match (rn == 15 || by_register && rm == 15, by_register) {
+            (false, _) => op,
+            (true, false) => Op {
+                imm: op.imm.wrapping_sub(4),
+                ..op
+            },
+            (true, true) if byte => Op {
+                kind: Kind::StorePcByteAny,
+                ..op
+            },
+            (true, true) => Op {
+                kind: Kind::StorePcAny,
+                ..op
+            },
+        };
+        op.careful(ALWAYS | LATE_PC)
     } else if rn == 15 || by_register && rm == 15 {
         op.careful(ALWAYS)
     } else {

@@ -132,6 +132,9 @@ pub enum Kind {
     StoreByte,
     StoreByteIndexed,
     StoreByteAny,
+    /// Register 15, to an address with a register that is added to it.
+    StorePcAny,
+    StorePcByteAny,
     LoadDouble,
     StoreDouble,
     /// `a` = [`block`] flags, `b` = base, `imm` = registers.

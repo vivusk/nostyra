@@ -47,6 +47,16 @@ fn go<const SIDE: usize>(console: &mut Console, pc: u32, cycles: u64) {
     console.run::<SIDE>();
 }
 
+/// Runs the ARM9 alone, again whenever it has stopped before the time.
+fn run_on(console: &mut Console, pc: u32, cycles: u64) {
+    console.cores[ARM9].pc = pc;
+    let end = console.cores[ARM9].clock + cycles;
+    console.next_event = console.next_event.max(end + 1);
+    while console.cores[ARM9].clock < end {
+        console.run_until::<ARM9>(end);
+    }
+}
+
 /// The same console after a trip through a state.
 fn reloaded(console: &mut Console) -> Console {
     let saved = state(console);
@@ -477,4 +487,99 @@ fn a_damaged_radio_does_no_harm() {
         }
         console.radio_event();
     }
+}
+
+/// The address is that of the instruction + 8 + r1, also if the register is moved or taken away.
+#[test]
+fn a_stored_program_counter_with_a_register_offset() {
+    // str pc, [pc, r1]; str pc, [pc, r1, lsl #1]; str pc, [pc, -r1]; strb pc, [pc, r1]
+    let stores = [
+        (0xE78F_F001, 0x10, 0x18, u32::MAX),
+        (0xE78F_F081, 0x08, 0x18, u32::MAX),
+        (0xE70F_F001, 0x08, 0x00, u32::MAX),
+        (0xE7CF_F001, 0x10, 0x18, 0xFF),
+    ];
+    for (opcode, offset, target, mask) in stores {
+        for side in [ARM9, ARM7] {
+            let mut console = quiet();
+            put(&mut console, PROGRAM, &[opcode, FOREVER, 0, 0, 0, 0, 0, 0]);
+            console.cores[side].cpu.r[1] = offset;
+            if side == ARM9 {
+                go::<ARM9>(&mut console, PROGRAM, 100);
+            } else {
+                go::<ARM7>(&mut console, PROGRAM, 100);
+            }
+            let seen = word(&mut console, PROGRAM + target);
+            assert_eq!(seen, (PROGRAM + 12) & mask, "{opcode:X}, side {side}");
+        }
+    }
+}
+
+/// A word that moves memory ends the instruction's page. What it stores after that must not
+/// change where the program goes on.
+#[test]
+fn stores_of_several_words_to_the_bank_registers_go_on_behind_them() {
+    const BANKS: u32 = 0x0400_0240;
+    // The program counts in r5 what comes behind the store.
+    let arm = |store| [store, 0xE285_5001, FOREVER];
+    let programs = [
+        ("strd r2, [r0]", BANKS, false, arm(0xE1C0_20F0)),
+        ("strd r2, [r0, #-4]", BANKS + 4, false, arm(0xE140_20F4)),
+        ("strd r2, [r0], #8", BANKS, false, arm(0xE0C0_20F8)),
+        ("strd r2, [r0, #8]!", BANKS - 8, false, arm(0xE1E0_20F8)),
+        ("strd r2, [r0, r4]", BANKS, false, arm(0xE180_20F4)),
+        (
+            "strdal r2, [r0], only the second",
+            BANKS - 4,
+            false,
+            arm(0xE1C0_20F0),
+        ),
+        ("stmia r0, {r2, r3}", BANKS, false, arm(0xE880_000C)),
+        ("stmdb r0!, {r2, r3}", BANKS + 8, false, arm(0xE920_000C)),
+        ("swp r6, r2, [r0]", BANKS, false, arm(0xE100_6092)),
+        // stmia r0!, {r2, r3}; adds r5, #1; b .
+        ("Thumb stmia", BANKS, true, [0x3501_C00C, 0xE7FE, 0]),
+        // push {r2, r3}; adds r5, #1; b .
+        ("Thumb push", BANKS + 8, true, [0x3501_B40C, 0xE7FE, 0]),
+    ];
+    for (name, base, thumb, program) in programs {
+        for conditional in [false, true] {
+            if thumb && conditional {
+                continue;
+            }
+            let mut console = quiet();
+            let mut program = program;
+            if conditional {
+                // The condition "not equal", which holds.
+                program[0] = program[0] & 0x0FFF_FFFF | 0x1000_0000;
+            }
+            put(&mut console, PROGRAM, &program);
+            let cpu = &mut console.cores[ARM9].cpu;
+            cpu.thumb = thumb;
+            cpu.r[..6].copy_from_slice(&[base, 0, 0x8080_8081, 0x0380_8080, 0, 0]);
+            cpu.r[13] = base;
+            run_on(&mut console, PROGRAM, 400);
+            let end = PROGRAM + if thumb { 4 } else { 8 };
+            let core = &console.cores[ARM9];
+            assert_eq!((core.cpu.r[5], core.pc), (1, end), "{name}, {conditional}");
+        }
+    }
+}
+
+/// The first word of a STRD starts a transfer that moves memory.
+#[test]
+fn a_transfer_to_the_bank_registers_in_mid_instruction() {
+    let mut console = quiet();
+    put(&mut console, 0x0220_0000, &[0x8080_8081]);
+    // strd r2, [r0], #8; add r5, r5, #1; b .: the control of channel 0, the source of 1.
+    put(&mut console, PROGRAM, &[0xE0C0_20F8, 0xE285_5001, FOREVER]);
+    for (offset, value) in [(0xB0, 0x0220_0000), (0xB4, 0x0400_0240)] {
+        console.write_io(ARM9, 0x0400_0000 + offset, value, !0, 0);
+    }
+    let registers = &mut console.cores[ARM9].cpu.r;
+    registers[..6].copy_from_slice(&[0x0400_00B8, 0, 0x8400_0001, 0x0220_0000, 0, 0]);
+    run_on(&mut console, PROGRAM, 400);
+    assert_eq!(console.vram.control[0], 0x81);
+    let core = &console.cores[ARM9];
+    assert_eq!((core.cpu.r[5], core.pc), (1, PROGRAM + 8));
 }

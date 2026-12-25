@@ -252,7 +252,11 @@ impl Console {
                         }
                         None => {
                             // Chips for saved games are told apart by who writes to them.
-                            self.cores[SIDE].pc = self.cores[SIDE].code.address(at);
+                            // The first word of a STRD may have moved the page away, and
+                            // has left the right address then.
+                            if !self.cores[SIDE].code.has_left_page() {
+                                self.cores[SIDE].pc = self.cores[SIDE].code.address(at);
+                            }
                             // A transfer that starts here stops the processor for a while.
                             self.cores[SIDE].clock = clock;
                             let wait =
@@ -571,6 +575,17 @@ impl Console {
                     StoreByteAny => {
                         let value = a!() as u8;
                         store!(any!(), [value])
+                    }
+                    StorePcAny => {
+                        // The value is late, but not the address.
+                        let value = r[15];
+                        r[15] = value.wrapping_sub(4);
+                        store!(any!(), value.to_le_bytes())
+                    }
+                    StorePcByteAny => {
+                        let value = r[15];
+                        r[15] = value.wrapping_sub(4);
+                        store!(any!(), [value as u8])
                     }
                     LoadDouble => {
                         let first = usize::from(op.a & 14);
