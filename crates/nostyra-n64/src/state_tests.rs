@@ -181,6 +181,33 @@ fn a_damaged_state_does_not_stop_the_machine() {
     }
 }
 
+/// A list without an end that says again and again that it is done.
+#[test]
+fn endless_lists_are_drawn_bit_by_bit() {
+    let mut console = Console::new(SMALL).unwrap();
+    let list = 0x10_0000;
+    // A picture of 1024 by 256 pixels, filled completely.
+    let commands = [
+        0xFF10_03FF_0020_0000u64,
+        0xED00_0000_00FF_C400,
+        0xEF30_0000_0000_0000,
+        0xF6FF_C3FC_0000_0000,
+        0xE900_0000_0000_0000,
+    ];
+    for (at, command) in (list..)
+        .step_by(8)
+        .zip(commands.iter().cycle().take(50_000))
+    {
+        console.ram.write32(at, (command >> 32) as u32);
+        console.ram.write32(at + 4, *command as u32);
+    }
+    console.write_dpc(0, list, 0);
+    console.write_dpc(1, list + 50_000 * 8, 0);
+    let drawn = (console.read_dpc(2, 0) - list) / 8 / 5;
+    // One takes 65,536 cycles. There may be a quarter of a second of them.
+    assert!((200..300).contains(&drawn), "{drawn} pictures at once");
+}
+
 /// Numbers that no machine gets to by itself. The checks for overflow are on in this test
 /// when it is built without optimisation.
 #[test]

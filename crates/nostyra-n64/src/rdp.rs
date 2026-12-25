@@ -102,11 +102,12 @@ impl Console {
         if self.rdp.status & FROZEN != 0 {
             return;
         }
-        let most = (now + MOST_WORK).saturating_sub(self.rdp.busy_until.max(now));
         self.profile.enter(Unit::Rdp);
         let from_dmem = self.rdp.status & FROM_DMEM != 0;
         let mut work = 0;
-        while self.rdp.current < self.rdp.end && cpu_cycles(work) <= most {
+        while self.rdp.current < self.rdp.end
+            && self.rdp.busy_until.max(now) + cpu_cycles(work) <= now + MOST_WORK
+        {
             let at = self.rdp.current;
             self.rdp.current += 8;
             let word = if from_dmem {
