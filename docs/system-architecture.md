@@ -551,15 +551,15 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - Save states: as in §3.9, with the tag `NOSTLYNX` and the fixture in `test-assets/states/nostyra_lynx` (`cargo test -p nostyra-lynx write_state -- --ignored`).
 - Hardware tests: the open-source `lynx-tests` programs, whose expected values come from real consoles, are not in the repository. On 2026-12-24 those for processor, page mode, math, timers, sound and memory map pass. In the sprite programs all pictures are right, but seven times are 1 to 2.5 % off; in the serial port programs one time is off by one unit. The one that needs a second console was not run.
 - Real games: Blue Lightning, California Games, Chip's Challenge and Gauntlet - The Third Encounter (upright) were run into the game itself with scripted buttons. The pictures show the same as in Handy, a few frames apart, except for the size offset below, and the sound has the same pitch and nearly the same loudness. With a state saved and loaded after every frame, and with run-ahead by one and two frames, the sound of all four and of the test ROM is sample for sample that of plain play (2400 frames). Nobody has played a game through yet. Everything else was checked only with self-written programs and the hardware tests: EEPROMs, cartridges with a second select line or AUDIN as an address line, displays that do not run at 60 Hz, `.lyx`, `.o` and `.bll`.
-- Speed on an Apple M4 Pro, 1800 frames in `compare_cores`, against Handy:
+- Speed on an Apple M4 Pro, 1800 frames in `compare_cores`, three runs on 2026-12-25, against Handy:
 
   | Game | Every frame drawn | Frame skip |
   |---|---|---|
-  | Blue Lightning | 3.2x | 3.4x |
-  | California Games | 5.5x | 5.8x |
-  | Chip's Challenge | 3.4x | 3.5x |
-  | Gauntlet | 4.6x | 4.7x |
-  | `nostyra-test.lnx` | 1.9x | 2.1x |
+  | Blue Lightning | 2.5x | 2.6x |
+  | California Games | 4.4x | 4.6x |
+  | Chip's Challenge | 2.8x | 2.9x |
+  | Gauntlet | 3.6x | 3.7x |
+  | `nostyra-test.lnx` | 1.5x | 1.7x |
 
   The test ROM never waits: it changes colors all the time, so nothing can be skipped.
 - Deliberate differences from Handy, where the manual disagrees with it:
@@ -1200,9 +1200,8 @@ their artwork files first**, or a reused id would show another game's art.
     another one, first meets a save file, the file is copied to `<file>.before-import-<core id>`. At most one copy
     per file and core, never overwritten or removed, not synced to the cloud. A game without a save gets the
     empty marker `no-save.before-import-<core id>`, so that the way back is backed up; so does one whose only
-    copies failed. The player sees "In-game save backed up before first use with <core>" instead of the menu hint,
-    or just "In-game save backed up" when that core already has a copy or marker for the game (so the first way back
-    to the default core also says "before first use"). If a copy fails, a message says so, the
+    copies failed. The player sees "In-game save backed up before switching to <core>" instead of the menu hint,
+    or just "In-game save backed up" when that core already has a copy or marker for the game. If a copy fails, a message says so, the
     game starts all the same and the next start tries again. `--print-config` makes no copy and gives the core an
     empty save folder.
   - The launcher's `sram-newer` check reads the file the runner would load

@@ -25,7 +25,7 @@ pub fn back_up(paths: &RunnerDataPaths) -> Option<String> {
             tracing::info!(?backup, "in-game save backed up");
             Some(if backup.first_start {
                 let core = core.display_name;
-                format!("In-game save backed up before first use with {core}")
+                format!("In-game save backed up before switching to {core}")
             } else {
                 "In-game save backed up".to_owned()
             })

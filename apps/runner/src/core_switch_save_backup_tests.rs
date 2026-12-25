@@ -25,17 +25,14 @@ fn each_core_copies_the_save_once_and_the_player_is_told() {
     );
     fs::write(&own.sram_file, b"snes9x").unwrap();
     assert_eq!(back_up(&default), None, "never switched");
-    let notice = back_up(&own).unwrap();
-    assert_eq!(
-        notice,
-        format!(
-            "In-game save backed up before first use with {}",
-            NOSTYRA_SNES.display_name
-        )
-    );
+    let told = |core: &CoreSpec| {
+        let core = core.display_name;
+        Some(format!("In-game save backed up before switching to {core}"))
+    };
+    assert_eq!(back_up(&own), told(&NOSTYRA_SNES));
     fs::write(&own.sram_file, b"nostyra").unwrap();
     assert_eq!(back_up(&own), None, "once");
-    assert!(back_up(&default).is_some(), "back to the default core");
+    assert_eq!(back_up(&default), told(&SNES9X), "back to the default core");
     let copy = |id: &str| {
         let name = format!("save.srm.before-import-{id}");
         fs::read(own.saves_dir.join(name)).unwrap()

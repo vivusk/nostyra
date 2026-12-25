@@ -63,8 +63,7 @@ impl Candidate {
     }
 }
 
-/// An erased chip, or memory nobody wrote: Mesen writes an all-zero `save.srm` for
-/// games whose EEPROM it keeps in the mirror.
+/// An erased chip, or memory nobody wrote: no progress in it.
 fn is_blank(bytes: &[u8]) -> bool {
     [0x00, 0xFF]
         .iter()
