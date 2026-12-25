@@ -64,6 +64,8 @@ tempfile.workspace = true
 # In-memory cloud provider with fault / delay hooks (cloud command tests).
 cloud-sync = { workspace = true, features = ["test-support"] }
 disc-image = { workspace = true, features = ["test-images"] }
+# States and memory cards of the phones with the real PlayStation core.
+libretro-host.workspace = true
 # Synthetic PS2 BIOS images for the import / Settings view tests.
 system-catalog = { workspace = true, features = ["test-fixtures"] }
 

@@ -10,6 +10,10 @@ export!(
         Ok(())
     })
 );
+export!(
+    nostyra_game_rumble() -> u32,
+    session(|s| Ok(s.rumble()))
+);
 #[cfg(debug_assertions)]
 export!(
     nostyra_game_take_core_messages() -> *mut c_char,

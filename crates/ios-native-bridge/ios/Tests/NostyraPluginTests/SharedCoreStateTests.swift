@@ -288,11 +288,16 @@ final class SharedCoreStateTests: XCTestCase {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let romDest = root.appendingPathComponent("content.\(ext)")
         if !FileManager.default.fileExists(atPath: romDest.path) {
+            let name = ext == "cue" ? "nostyra-test-psx" : "nostyra-test"
             let romSrc = try XCTUnwrap(
-                testBundle.url(forResource: "nostyra-test", withExtension: ext),
-                "Missing test ROM nostyra-test.\(ext)"
+                testBundle.url(forResource: name, withExtension: ext),
+                "Missing test ROM \(name).\(ext)"
             )
             try FileManager.default.copyItem(at: romSrc, to: romDest)
+            if ext == "cue" {
+                let track = try XCTUnwrap(testBundle.url(forResource: name, withExtension: "bin"))
+                try FileManager.default.copyItem(at: track, to: root.appendingPathComponent("\(name).bin"))
+            }
         }
         let frameworks = try XCTUnwrap(Bundle.main.privateFrameworksURL)
         let coreName = "\(core)_libretro"

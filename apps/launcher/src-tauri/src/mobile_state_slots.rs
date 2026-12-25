@@ -1,4 +1,4 @@
-//! Android save-state layout is chosen once per session.
+//! Save-state layout on phones is chosen once per session.
 use crate::{
     mobile_shared_state_files as shared,
     mobile_state_container::{self as legacy, MAX_STATE, SLOT_COUNT},
@@ -20,6 +20,9 @@ pub enum StateSlots {
         /// `CoreSpec::state_stem_prefix`.
         prefix: &'static str,
         strict: bool,
+        /// The core shows the save file it writes by itself (`CoreSpec::visible_save_file`),
+        /// and uses the one on disk. One it cannot read never matches its memory.
+        uses_save_file: bool,
         notice: Option<String>,
     },
     Legacy {
@@ -28,12 +31,14 @@ pub enum StateSlots {
     },
 }
 impl StateSlots {
+    /// `uses_save_file`: `GameSaves::writes_core_file`.
     pub fn open(
         id: &str,
         save: &Path,
         directory: PathBuf,
         rom: &Path,
         name: &str,
+        uses_save_file: bool,
     ) -> io::Result<Self> {
         if system_catalog::mobile_core_shares_states(id) {
             let spec = system_catalog::core(id);
@@ -41,6 +46,7 @@ impl StateSlots {
                 directory: save.into(),
                 prefix: spec.map_or("", |spec| spec.state_stem_prefix),
                 strict: spec.is_some_and(|spec| spec.strict_state_version),
+                uses_save_file,
                 notice: legacy::notice_for_core(spec, &directory, name),
             });
         }
@@ -133,13 +139,19 @@ impl StateSlots {
 
         match self {
             Self::Shared {
-                directory, prefix, ..
+                directory,
+                prefix,
+                uses_save_file,
+                ..
             } => {
                 sidecar.created_at = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .unwrap_or_default()
                     .as_secs();
                 sidecar.sram_crc32 = core.save_ram_mut().map(|ram| crc32fast::hash(ram));
+                if *uses_save_file {
+                    sidecar.save_file_crc32 = core.save_file().map(crc32fast::hash);
+                }
                 shared::write(directory, prefix, slot, &sidecar, &bytes)
             }
             Self::Legacy { directory, content } => {
@@ -196,10 +208,15 @@ impl StateSlots {
             }
         };
         let before_load = core.serialize().map_err(|error| error.to_string())?;
+        core.take_core_messages(); // of earlier frames; the host has logged them
         if let Err(error) = core.unserialize(&state) {
+            let reason = core.take_core_messages().pop();
             core.unserialize(&before_load)
                 .map_err(|_| "The core could not restore the current game.")?;
             if matches!(self, Self::Shared { .. }) {
+                if let Some(reason) = reason {
+                    return Err(reason);
+                }
                 return Err(format!("The core could not load this state. It may come from a newer {} version: update Nostyra.",core.core_info().name));
             }
             return Err(error.to_string());

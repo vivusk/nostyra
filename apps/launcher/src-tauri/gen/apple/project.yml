@@ -126,6 +126,10 @@ targets:
         embed: true
         codeSign: true
         link: false
+      - framework: cores-build/nostyra_psx_libretro.xcframework
+        embed: true
+        codeSign: true
+        link: false
       - framework: cores-build/nostyra_sega_libretro.xcframework
         embed: true
         codeSign: true
@@ -156,6 +160,7 @@ targets:
       - framework: libapp.a
         embed: false
       - sdk: CoreGraphics.framework
+      - sdk: CoreHaptics.framework
       - sdk: GameController.framework
       - sdk: Metal.framework
       - sdk: MetalKit.framework
@@ -238,6 +243,8 @@ targets:
       - path: ../../../../../test-assets/roms/nostyra-test-psx.cue
         buildPhase: resources
       - path: ../../../../../test-assets/roms/nostyra-test-psx.bin
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test-psx-cards.exe
         buildPhase: resources
       - path: ../../../../../test-assets/saves/android-legacy/blastem-gen.srm
         buildPhase: resources

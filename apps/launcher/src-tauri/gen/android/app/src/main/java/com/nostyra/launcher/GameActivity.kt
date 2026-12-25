@@ -44,9 +44,12 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     internal val inputMask: Int get() = buttons.buttons()
     @Volatile internal var renderedFrames = 0
     private val inputListener = object : InputManager.InputDeviceListener {
-        override fun onInputDeviceAdded(deviceId: Int) {}
-        override fun onInputDeviceChanged(deviceId: Int) {}
-        override fun onInputDeviceRemoved(deviceId: Int) { sessionOwner.buttons.set("device:$deviceId", 0) }
+        override fun onInputDeviceAdded(deviceId: Int) { sessionOwner.motors.devicesChanged() }
+        override fun onInputDeviceChanged(deviceId: Int) { sessionOwner.motors.devicesChanged() }
+        override fun onInputDeviceRemoved(deviceId: Int) {
+            sessionOwner.buttons.set("device:$deviceId", 0)
+            sessionOwner.motors.devicesChanged()
+        }
     }
     private enum class Action { FLUSH, EXIT, LOAD_STATE, SAVE_STATE }
     private data class Command(val action: Action, val slot: Int = 0, val done: CountDownLatch? = null)
@@ -63,6 +66,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private val speed = GameSpeed()
     private val analog = GameAnalog()
     private val rewind = GameRewind(::refreshRewindUi)
+    private val motors by lazy { DeviceMotors(applicationContext) }
+    private val rumble by lazy { GameRumble(motors) }
     private var fastForwardDownTime = 0L
     private var worker: Thread? = null
     private val menu = GameMenu()
@@ -263,6 +268,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                     }
                 }
                 if (!visible || !surfaceReady || saveBlocked || menu.open || states.picking) {
+                    rumble.stop()
                     frameClock.reset()
                     presenter.discard()
                     GameSession.nativeAchievementIdle()
@@ -284,6 +290,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 }
                 val started = System.nanoTime()
                 val pixels = if (rewinding) {
+                    rumble.stop()
                     GameSession.nativeAchievementIdle()
                     rewind.step()
                 } else {
@@ -291,6 +298,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                     val video = normalAudio || started - lastPicture >= rate.previewIntervalNanos
                     if (profile.kind == PadKind.PS1) analog.beforeFrame(buttons)
                     val frame = GameSession.nativeFrame(inputMask, video, normalAudio)
+                    rumble.afterFrame(GameSession.nativeRumble(), TimeUnit.NANOSECONDS.toMillis(started))
                     rewind.afterFrame(rate)
                     if (startedAt == 0L) {
                         startedAt = TimeUnit.MILLISECONDS.toSeconds(System.currentTimeMillis())
@@ -324,6 +332,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             }
         } catch (error: Exception) { showError(error.message ?: "Could not start game") }
         finally {
+            rumble.stop()
             presenter.close()
             audio?.release()
             // Keep the core and its dirty memory alive until a failed write can be retried.

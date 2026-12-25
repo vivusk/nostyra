@@ -77,10 +77,10 @@ fn mobile_lynx_save_round_trip() {
     let mut session = phone.open(&NOSTYRA_LYNX, Some("owner-a"));
     session.load_save(&mut eeprom).unwrap();
     assert_eq!(eeprom, [1; 128]);
-    session.flush(Some(eeprom.to_vec()), None).unwrap();
+    session.flush(Some(eeprom.to_vec()), None, None).unwrap();
     assert!(!phone.journal.exists(), "nothing changed, nothing written");
     eeprom[5] = 9;
-    session.flush(Some(eeprom.to_vec()), None).unwrap();
+    session.flush(Some(eeprom.to_vec()), None, None).unwrap();
     session.closed();
 
     let mut again = [0; 128];
@@ -102,7 +102,7 @@ fn mobile_clock_goes_to_the_file_of_the_core() {
     let mut clock = [0; 20];
     session.load_clock(&mut clock).unwrap();
     assert_eq!(clock, [0; 20], "the default core's clock is not read");
-    session.flush(None, Some(vec![3; 20])).unwrap();
+    session.flush(None, Some(vec![3; 20]), None).unwrap();
     assert_eq!(phone.read("rtc.nostyra.bin").unwrap(), [3; 20]);
     assert_eq!(phone.read("rtc.bin").unwrap(), [7; 20]);
 
@@ -110,7 +110,7 @@ fn mobile_clock_goes_to_the_file_of_the_core() {
     session.load_clock(&mut clock).unwrap();
     assert_eq!(clock, [7; 20]);
     session
-        .flush(Some(vec![1; 8]), Some(clock.to_vec()))
+        .flush(Some(vec![1; 8]), Some(clock.to_vec()), None)
         .unwrap();
     assert_eq!(phone.read(SRAM_FILE_NAME).unwrap(), [1; 8]);
 }
@@ -124,13 +124,13 @@ fn mobile_blank_oversize_srm_starts_empty() {
     let mut eeprom = [0xAA; 256];
     session.load_save(&mut eeprom).unwrap();
     assert_eq!(eeprom, [0xAA; 256], "the core's own initial contents");
-    session.flush(Some(eeprom.to_vec()), None).unwrap();
+    session.flush(Some(eeprom.to_vec()), None, None).unwrap();
     assert_eq!(
         phone.read(SRAM_FILE_NAME).unwrap().len(),
         8192,
         "not touched"
     );
-    session.flush(Some(vec![5; 256]), None).unwrap();
+    session.flush(Some(vec![5; 256]), None, None).unwrap();
     for name in [SRAM_FILE_NAME, MIRROR] {
         assert_eq!(phone.read(name).unwrap(), [5; 256], "{name}");
     }
@@ -159,14 +159,14 @@ fn mobile_newer_mirror_is_loaded_and_the_older_save_kept() {
         session.load_save(&mut eeprom).unwrap();
         assert_eq!(eeprom, [winner; 256]);
         // Unchanged, but the files differ: both must hold the save the player sees.
-        session.flush(Some(eeprom.to_vec()), None).unwrap();
+        session.flush(Some(eeprom.to_vec()), None, None).unwrap();
         assert_eq!(phone.read(SRAM_FILE_NAME).unwrap(), eeprom);
         assert_eq!(phone.read(MIRROR).unwrap(), eeprom);
         let loser = if winner == 2 { SRAM_FILE_NAME } else { MIRROR };
         let kept = phone.read(&format!("{loser}.before-import-older"));
         assert_eq!(kept.unwrap(), [3 - winner; 256]);
         let files = phone.names();
-        session.flush(Some(eeprom.to_vec()), None).unwrap();
+        session.flush(Some(eeprom.to_vec()), None, None).unwrap();
         assert_eq!(phone.names(), files, "in step now");
     }
 }
@@ -181,7 +181,7 @@ fn mobile_mirror_with_an_odd_name_does_not_stop_saving() {
     let mut eeprom = [0; 256];
     session.load_save(&mut eeprom).unwrap();
     assert_eq!(eeprom, [2; 256], "still read");
-    session.flush(Some(vec![3; 256]), None).unwrap();
+    session.flush(Some(vec![3; 256]), None, None).unwrap();
     assert_eq!(phone.read(SRAM_FILE_NAME).unwrap(), [3; 256]);
     assert_eq!(phone.read(MIRROR).unwrap(), [3; 256]);
     assert_eq!(phone.read(odd).unwrap(), [2; 256]);
@@ -197,7 +197,7 @@ fn mobile_save_that_cannot_be_copied_is_not_overwritten() {
     fs::create_dir_all(blocked.join("x")).unwrap();
     let mut session = phone.open(&NOSTYRA_NES, None);
     session.load_save(&mut [0; 256]).unwrap();
-    assert!(session.flush(Some(vec![3; 256]), None).is_err());
+    assert!(session.flush(Some(vec![3; 256]), None, None).is_err());
     assert_eq!(
         phone.read(SRAM_FILE_NAME).unwrap(),
         [3; 256],
@@ -205,7 +205,7 @@ fn mobile_save_that_cannot_be_copied_is_not_overwritten() {
     );
     assert_eq!(phone.read(MIRROR).unwrap(), [2; 256]);
     fs::remove_dir_all(&blocked).unwrap();
-    session.flush(Some(vec![3; 256]), None).unwrap();
+    session.flush(Some(vec![3; 256]), None, None).unwrap();
     assert_eq!(phone.read(MIRROR).unwrap(), [3; 256]);
     assert_eq!(fs::read(&blocked).unwrap(), [2; 256]);
 }
@@ -228,7 +228,9 @@ fn mobile_backup_before_first_own_core_session() {
         "before any loading"
     );
     session.load_save(&mut [0; 9]).unwrap();
-    session.flush(Some(b"by ours..".to_vec()), None).unwrap();
+    session
+        .flush(Some(b"by ours..".to_vec()), None, None)
+        .unwrap();
     drop(phone.open(&NOSTYRA_SNES, None));
     assert_eq!(phone.read(copy).unwrap(), b"by snes9x", "never replaced");
     // Back to the default core: its first session after ours has a copy, too.
@@ -241,7 +243,7 @@ fn mobile_backup_before_first_own_core_session() {
     let mut session = phone.open(&NOSTYRA_SNES, None);
     assert_eq!(phone.names(), ["no-save.before-import-nostyra_snes"]);
     session.load_save(&mut [0; 4]).unwrap();
-    session.flush(Some(b"ours".to_vec()), None).unwrap();
+    session.flush(Some(b"ours".to_vec()), None, None).unwrap();
     drop(phone.open(default_core("snes"), None));
     assert_eq!(phone.read(back).unwrap(), b"ours");
 }
@@ -269,7 +271,7 @@ fn mobile_backup_when_the_old_core_returns_after_the_first_sign_in() {
     let phone = Phone::new(MMC1);
     let mut session = phone.open(&NOSTYRA_SNES, None);
     session.load_save(&mut [0; 4]).unwrap();
-    session.flush(Some(b"ours".to_vec()), None).unwrap();
+    session.flush(Some(b"ours".to_vec()), None, None).unwrap();
     drop(phone.open(default_core("snes"), Some("owner-a")));
     let copy = "save.srm.before-import-snes9x-owner-a";
     assert_eq!(phone.read(copy).unwrap(), b"ours");
@@ -284,7 +286,7 @@ fn mobile_library_outside_the_registry_uses_the_common_files() {
     session.load_save(&mut region).unwrap();
     assert_eq!(&region, b"old");
     session
-        .flush(Some(b"new".to_vec()), Some(b"clock".to_vec()))
+        .flush(Some(b"new".to_vec()), Some(b"clock".to_vec()), None)
         .unwrap();
     assert_eq!(phone.names(), ["rtc.bin", SRAM_FILE_NAME]);
 }

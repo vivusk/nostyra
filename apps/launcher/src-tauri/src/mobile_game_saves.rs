@@ -8,17 +8,21 @@ use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
 use ipc_protocol::{
-    backup_before_core_switch, battery_save_source, keep_superseded, RTC_FILE_NAME, SRAM_FILE_NAME,
+    backup_before_core_switch, battery_save_source, core_uses_save_file, keep_superseded,
+    RTC_FILE_NAME, SRAM_FILE_NAME,
 };
 use system_catalog::{ines_mapper, CoreSpec, SaveRamMirror, CORES, CORE_DEFAULTS};
 
 use crate::cloud_unit_guard::uses_android_account_save_dir;
 use crate::mobile_save_checkpoint::{
-    checkpoint, clear_needs_resave, is_mirror_name, needs_resave, SaveFile,
+    checkpoint, clear_needs_resave, is_mirror_name, needs_resave, recover, SaveFile,
 };
 
 /// Bytes of an iNES header.
 const HEADER_BYTES: u64 = 16;
+
+/// Battery RAM, clock, and the save file that the core writes by itself.
+type Contents = [Option<Vec<u8>>; 3];
 
 pub struct GameSaves {
     save_dir: PathBuf,
@@ -34,8 +38,8 @@ pub struct GameSaves {
     superseded: Vec<String>,
     /// Some file still has other contents than the memory last loaded or written.
     out_of_step: bool,
-    /// Battery RAM and clock as last loaded or written.
-    last: [Option<Vec<u8>>; 2],
+    /// Battery RAM, clock and the core's own file as last loaded or written.
+    last: Contents,
     /// The last write did not succeed.
     failed: bool,
 }
@@ -63,7 +67,7 @@ impl GameSaves {
             mirrors: Vec::new(),
             superseded: Vec::new(),
             out_of_step: false,
-            last: [None, None],
+            last: [None, None, None],
             failed: false,
         }
     }
@@ -91,6 +95,36 @@ impl GameSaves {
         load_region(&self.save_dir.join(self.clock_file()), region)?;
         self.last[1] = Some(region.to_vec());
         Ok(())
+    }
+
+    /// The core has filled its memory from its own file (`CoreSpec::visible_save_file`).
+    /// `content`: that memory. Without this call, or if the core could not read the file,
+    /// the file is never written here.
+    pub fn core_loaded_its_file(&mut self, content: &[u8]) {
+        let Some(name) = self.core.visible_save_file else {
+            return;
+        };
+        let is_used = core_uses_save_file(&self.save_dir.join(name), content);
+        self.last[2] = is_used.then(|| content.to_vec());
+    }
+
+    /// Whether [`Self::flush`] takes the content of the core's own file.
+    pub fn writes_core_file(&self) -> bool {
+        self.last[2].is_some()
+    }
+
+    /// Whether the core's own file has to be written to hold `content`. The core writes it,
+    /// too, and a loaded state can bring back what was written here before that: only the
+    /// file itself tells.
+    fn core_file_is_due(&self, content: Option<&[u8]>) -> bool {
+        let (Some(name), Some(content)) = (self.core.visible_save_file, content) else {
+            return false;
+        };
+        match fs::read(self.save_dir.join(name)) {
+            Ok(file) => file != content,
+            // Only with something new: a game that never uses it gets no such file.
+            Err(_) => self.last[2].as_deref() != Some(content),
+        }
     }
 
     /// Loads the newest of the save file and its mirrors. `false`: this core, this
@@ -132,11 +166,19 @@ impl GameSaves {
         true
     }
 
-    /// Writes the core's battery RAM and clock if they changed. After an error the next
-    /// call tries again.
-    pub fn flush(&mut self, save: Option<Vec<u8>>, clock: Option<Vec<u8>>) -> Result<(), String> {
-        let current = [save, clock];
-        if current == self.last && !self.out_of_step && !self.failed {
+    /// Writes the core's battery RAM, clock and own file if they changed. After an error the
+    /// next call tries again. The core writes its own file, too, with the same contents.
+    pub fn flush(
+        &mut self,
+        save: Option<Vec<u8>>,
+        clock: Option<Vec<u8>>,
+        core_file: Option<Vec<u8>>,
+    ) -> Result<(), String> {
+        let core_file = core_file.filter(|_| self.writes_core_file());
+        let current = [save, clock, core_file];
+        let is_due =
+            self.out_of_step || self.failed || self.core_file_is_due(current[2].as_deref());
+        if current == self.last && !is_due {
             return Ok(());
         }
         let written = self.write(&current);
@@ -149,7 +191,7 @@ impl GameSaves {
 
     /// Superseded progress is copied before it is overwritten. A file whose copy fails is
     /// left out; the others are still written, and the error is returned.
-    fn write(&mut self, [save, clock]: &[Option<Vec<u8>>; 2]) -> io::Result<()> {
+    fn write(&mut self, [save, clock, core_file]: &Contents) -> io::Result<()> {
         let mut not_copied = None;
         let dir = &self.save_dir;
         self.superseded
@@ -169,6 +211,13 @@ impl GameSaves {
         }
         if let Some(bytes) = clock {
             files.push(SaveFile::new(self.clock_file(), bytes));
+        }
+        if let (Some(name), Some(bytes)) = (self.core.visible_save_file, core_file) {
+            // A failed checkpoint puts the old file back: before the look at it, not after.
+            recover(&self.save_dir, &self.journal_dir)?;
+            if self.core_file_is_due(Some(bytes)) {
+                files.push(SaveFile::new(name, bytes));
+            }
         }
         checkpoint(&self.save_dir, &self.journal_dir, &files)?;
         not_copied.map_or(Ok(()), Err)

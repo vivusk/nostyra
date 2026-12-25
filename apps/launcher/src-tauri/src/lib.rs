@@ -113,7 +113,8 @@ mod mobile_shared_state_files;
 mod mobile_staged_game;
 #[cfg(any(mobile, test))]
 mod mobile_state_container;
-#[cfg(mobile)]
+#[cfg(any(mobile, test))]
+#[cfg_attr(not(mobile), allow(dead_code))]
 mod mobile_state_slots;
 #[cfg(any(mobile, test))]
 mod mobile_sync_tree_replies;
@@ -136,6 +137,8 @@ mod cloud_sync_flow_tests;
 mod cloud_test_harness;
 #[cfg(test)]
 mod cloud_unit_guard_tests;
+#[cfg(test)]
+mod mobile_psx_core_tests;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;

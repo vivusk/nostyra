@@ -46,7 +46,7 @@ fn old_file<'a>(name: &'a str, bytes: &'a [u8], minute: u64) -> SaveFile<'a> {
 #[test]
 fn mobile_checkpoint_restores_named_files_at_each_boundary() {
     // The mirror is older than save.srm; the clock did not exist yet.
-    let sets: [(&[SaveFile<'_>], &[&str]); 3] = [
+    let sets: [(&[SaveFile<'_>], &[&str]); 5] = [
         (
             &[old_file("content.eeprom", b"old", 1)],
             &["content.eeprom"],
@@ -61,6 +61,18 @@ fn mobile_checkpoint_restores_named_files_at_each_boundary() {
         (
             &[old_file("save.srm", b"old", 9)],
             &["save.srm", "rtc.nostyra.bin"],
+        ),
+        // Memory card 2 of the PlayStation, and the first save on it.
+        (
+            &[
+                old_file("save.srm", b"old", 9),
+                old_file("pcsx-card2.mcd", b"older", 1),
+            ],
+            &["save.srm", "pcsx-card2.mcd"],
+        ),
+        (
+            &[old_file("save.srm", b"old", 9)],
+            &["save.srm", "pcsx-card2.mcd"],
         ),
     ];
     for (old, written) in sets {
@@ -205,7 +217,8 @@ fn mobile_checkpoint_knows_the_file_names_of_every_core() {
     check_name(NOSTYRA_LYNX.save_ram_file.unwrap()).unwrap();
     check_name(NOSTYRA_SNES.rtc_file.unwrap()).unwrap();
     for core in system_catalog::CORES {
-        for name in [core.save_ram_file, core.rtc_file].into_iter().flatten() {
+        let names = [core.save_ram_file, core.rtc_file, core.visible_save_file];
+        for name in names.into_iter().flatten() {
             check_name(name).unwrap();
         }
         if let Some(SaveRamMirror::SizedSuffix { sizes, prefix, .. }) = core.save_ram_mirror {

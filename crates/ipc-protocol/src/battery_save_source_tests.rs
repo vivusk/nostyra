@@ -227,3 +227,16 @@ fn a_superseded_save_is_kept_with_its_time_and_replaces_the_one_before() {
         "no temporary file left"
     );
 }
+
+#[test]
+fn a_core_uses_the_file_it_has_read_or_will_create() {
+    let temp = tempfile::tempdir().unwrap();
+    let file = temp.path().join("pcsx-card2.mcd");
+    assert!(core_uses_save_file(&file, &[0; 4]), "no file yet");
+    fs::write(&file, [1; 4]).unwrap();
+    assert!(core_uses_save_file(&file, &[1; 4]));
+    assert!(!core_uses_save_file(&file, &[0; 4]), "damaged");
+    fs::remove_file(&file).unwrap();
+    fs::create_dir(&file).unwrap();
+    assert!(!core_uses_save_file(&file, &[0; 4]), "cannot be read");
+}

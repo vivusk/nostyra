@@ -45,8 +45,9 @@ pub struct SaveStateSlots {
     rom_patch_crc32: Option<u32>,
     /// The save file differs in length from the core's SRAM (sidecar `sram_crc32`).
     resized_save: Option<ResizedSave>,
-    /// The core shows the save file it writes by itself (sidecar `save_file_crc32`).
-    shows_save_file: bool,
+    /// The core shows the save file it writes by itself and uses the one on disk (sidecar
+    /// `save_file_crc32`).
+    uses_save_file: bool,
     guard: StateFileGuard,
     /// Achievement hardcore: loads refused while active (saving stays allowed).
     hardcore: HardcoreGate,
@@ -61,7 +62,7 @@ impl SaveStateSlots {
             max_state_bytes,
             rom_patch_crc32: None,
             resized_save: None,
-            shows_save_file: false,
+            uses_save_file: false,
             guard: StateFileGuard::default(),
             hardcore: HardcoreGate::default(),
         }
@@ -72,7 +73,6 @@ impl SaveStateSlots {
         let core = paths.core;
         let dir = paths.states_dir.clone();
         Self {
-            shows_save_file: core.visible_save_file.is_some(),
             guard: StateFileGuard::new(core, paths.state_content_tag.clone()),
             ..Self::new(dir, core.max_state_bytes, core.state_stem_prefix)
         }
@@ -86,6 +86,12 @@ impl SaveStateSlots {
     /// What the SRAM persistence knows of the save file now (after each load and flush).
     pub fn set_resized_save(&mut self, save: Option<ResizedSave>) {
         self.resized_save = save;
+    }
+
+    /// Whether the core uses the save file that it writes by itself. One it cannot read stays
+    /// as it is and never matches the memory: no CRC of it, or every Continue would warn.
+    pub fn set_uses_save_file(&mut self, uses: bool) {
+        self.uses_save_file = uses;
     }
 
     /// Shares the achievement session's hardcore state (loads refused while active).
@@ -161,7 +167,7 @@ impl SaveStateSlots {
             created_at,
             sram_crc32: sidecar_crc32(session, self.resized_save),
             save_file_crc32: self
-                .shows_save_file
+                .uses_save_file
                 .then(|| save_file_crc32(session))
                 .flatten(),
             rom_patch_crc32: self.rom_patch_crc32,

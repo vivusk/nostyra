@@ -10,7 +10,10 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use config_layers::write_atomically;
-use ipc_protocol::{CONTENT_EEPROM_FILE_NAME, OWN_CLOCK_FILE_NAME, RTC_FILE_NAME, SRAM_FILE_NAME};
+use ipc_protocol::{
+    CONTENT_EEPROM_FILE_NAME, OWN_CLOCK_FILE_NAME, RTC_FILE_NAME, SECOND_CARD_FILE_NAME,
+    SRAM_FILE_NAME,
+};
 use serde::{Deserialize, Serialize};
 
 /// Files of a marker written by app versions that knew only these: one flag byte each.
@@ -64,6 +67,7 @@ fn check_name(name: &str) -> io::Result<()> {
         RTC_FILE_NAME,
         CONTENT_EEPROM_FILE_NAME,
         OWN_CLOCK_FILE_NAME,
+        SECOND_CARD_FILE_NAME,
     ];
     if known.contains(&name) || is_mirror_name(name) {
         Ok(())

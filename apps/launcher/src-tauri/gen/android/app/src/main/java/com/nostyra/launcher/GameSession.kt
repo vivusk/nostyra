@@ -7,6 +7,8 @@ object GameSession {
     @JvmStatic external fun nativeFrame(buttons: Int, video: Boolean, audio: Boolean): IntArray?
     @JvmStatic external fun nativeAnalogPad(enabled: Boolean): Boolean
     @JvmStatic external fun nativeSticks(lx: Int, ly: Int, rx: Int, ry: Int)
+    /** What the game wants of its two motors now: strong in the upper 16 bits, weak in the lower. */
+    @JvmStatic external fun nativeRumble(): Int
     @JvmStatic external fun nativeAchievementNotice(): String?
     @JvmStatic external fun nativeAchievementIdle()
     @JvmStatic external fun nativeRecovered(): Boolean

@@ -26,7 +26,7 @@ class OwnCoresTest {
         "sfc" to "nostyra_snes", "nes" to "nostyra_nes", "gb" to "nostyra_gb", "gbc" to "nostyra_gb",
         "gba" to "nostyra_gba", "gen" to "nostyra_sega", "sms" to "nostyra_sega",
         "gg" to "nostyra_sega", "sg" to "nostyra_sega", "a26" to "nostyra_atari",
-        "a78" to "nostyra_atari", "lnx" to "nostyra_lynx",
+        "a78" to "nostyra_atari", "lnx" to "nostyra_lynx", "cue" to "nostyra_psx",
     )
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
@@ -38,8 +38,11 @@ class OwnCoresTest {
     private fun session(directory: File, core: String, ext: String, frames: Int = 8, check: () -> Unit) {
         directory.mkdirs()
         val rom = File(directory, "content.$ext")
-        instrumentation.context.assets.open("nostyra-test.$ext").use { input ->
-            rom.outputStream().use { input.copyTo(it) }
+        if (ext == "cue") {
+            copyAsset("nostyra-test-psx.cue", rom)
+            copyAsset("nostyra-test-psx.bin", File(directory, "nostyra-test-psx.bin"))
+        } else {
+            copyAsset("nostyra-test.$ext", rom)
         }
         try {
             assertTrue(ext, GameSession.nativeOpen(
@@ -50,6 +53,12 @@ class OwnCoresTest {
             check()
         } finally {
             GameSession.nativeClose()
+        }
+    }
+
+    private fun copyAsset(name: String, to: File) {
+        instrumentation.context.assets.open(name).use { input ->
+            to.outputStream().use { input.copyTo(it) }
         }
     }
 
@@ -81,6 +90,14 @@ class OwnCoresTest {
             }
             assertFalse(ext, File(directory, "save/slot1.state").exists())
             assertFalse(ext, File(directory, "states/slot1.state").exists())
+        }
+    }
+
+    /** The game screen plays on a thread that ends with the game. What the Rust runtime of a
+     *  core does then took the whole app down when the core was already unloaded. */
+    @Test fun aThreadThatPlayedCanEnd() {
+        for ((ext, core) in systems) {
+            Thread { session(File(root, "thread-$ext"), core, ext) {} }.apply { start(); join() }
         }
     }
 

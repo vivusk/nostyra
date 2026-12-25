@@ -101,7 +101,7 @@ fn mobile_choices_are_the_cores_the_app_ships() {
     let data = scratch();
     config_layers::write_core_choice(data.path(), "psp", "from_newer").unwrap();
     let choices = mobile_core_choices(data.path());
-    assert_eq!(choices.len(), 12, "a system not on mobile is never listed");
+    assert_eq!(choices.len(), 13, "a system not on mobile is never listed");
     for choice in &choices {
         assert!(choice.options.iter().all(|option| option.available));
         assert!(choice.options[0].is_default);

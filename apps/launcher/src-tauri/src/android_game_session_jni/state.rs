@@ -51,7 +51,7 @@ pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeStateNotice(
     _: JClass,
 ) -> jni::sys::jstring {
     SESSION
-        .with(|s| s.borrow_mut().as_mut()?.slots.take_notice())
+        .with(|s| s.borrow_mut().as_mut()?.take_notice())
         .and_then(|msg| env.new_string(msg).ok())
         .map_or(std::ptr::null_mut(), |s| s.into_raw())
 }

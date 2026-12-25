@@ -13,7 +13,7 @@ export!(
 );
 export!(
     nostyra_game_state_notice() -> *mut c_char,
-    session(|s| owned(s.slots.take_notice()))
+    session(|s| owned(s.take_notice()))
 );
 export!(
     nostyra_game_state_thumbnail(slot: i32) -> *mut c_char,

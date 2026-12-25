@@ -37,7 +37,7 @@ mod web_state_names;
 
 #[cfg(feature = "native")]
 pub use battery_save_source::{
-    battery_save_file, battery_save_source, keep_superseded, BatterySaveSource,
+    battery_save_file, battery_save_source, core_uses_save_file, keep_superseded, BatterySaveSource,
 };
 pub use browser_swap_files::{is_browser_swap_file, BROWSER_SWAP_FILE_EXT};
 #[cfg(feature = "native")]

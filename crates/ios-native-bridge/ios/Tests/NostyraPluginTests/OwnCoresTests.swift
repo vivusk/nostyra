@@ -9,11 +9,30 @@ final class OwnCoresTests: XCTestCase {
         ("sfc", "nostyra_snes"), ("nes", "nostyra_nes"), ("gb", "nostyra_gb"), ("gbc", "nostyra_gb"),
         ("gba", "nostyra_gba"), ("gen", "nostyra_sega"), ("sms", "nostyra_sega"),
         ("gg", "nostyra_sega"), ("sg", "nostyra_sega"), ("a26", "nostyra_atari"),
-        ("a78", "nostyra_atari"), ("lnx", "nostyra_lynx"),
+        ("a78", "nostyra_atari"), ("lnx", "nostyra_lynx"), ("cue", "nostyra_psx"),
     ]
 
     func testEverySystemRendersAndRestoresAState() async throws {
         try await onOneThread(Self.runEverySystemRendersAndRestoresAState)
+    }
+
+    /// The game screen plays on a thread that ends with the game; the Rust runtime of a core
+    /// still has something to do then, after the core was closed.
+    func testAThreadThatPlayedCanEnd() async throws {
+        let bundle = Bundle(for: Self.self)
+        for (ext, core) in Self.systems {
+            let root = Host.makeTempDir("thread-\(ext)")
+            defer { try? FileManager.default.removeItem(at: root) }
+            let failure: Error? = await withCheckedContinuation { played in
+                Thread {
+                    let result = Result { try Host.withSession(testBundle: bundle, root: root, core: core, ext: ext) {} }
+                    if case .failure(let error) = result { played.resume(returning: error) } else { played.resume(returning: nil) }
+                }.start()
+            }
+            XCTAssertNil(failure, ext)
+        }
+        // The last thread ends after its answer.
+        try await Task.sleep(nanoseconds: 300_000_000)
     }
 
     func testLynxSavesItsEepromInTheFileOfHandy() async throws {

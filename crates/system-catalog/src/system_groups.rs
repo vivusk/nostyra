@@ -3,8 +3,8 @@
 
 use crate::{
     CoreSource, CoreSpec, SystemSpec, ATARI2600, ATARI7800, GB, GBA, GBC, GENESIS, GG, LYNX, NES,
-    NOSTYRA_ATARI, NOSTYRA_GB, NOSTYRA_GBA, NOSTYRA_LYNX, NOSTYRA_NES, NOSTYRA_SEGA, NOSTYRA_SNES,
-    PSX, SG1000, SMS, SNES,
+    NOSTYRA_ATARI, NOSTYRA_GB, NOSTYRA_GBA, NOSTYRA_LYNX, NOSTYRA_NES, NOSTYRA_PSX, NOSTYRA_SEGA,
+    NOSTYRA_SNES, PSX, SG1000, SMS, SNES,
 };
 
 /// Systems supported by the Android launcher.
@@ -21,6 +21,7 @@ pub const ANDROID_OWN_CORES: &[&CoreSpec] = &[
     &NOSTYRA_SEGA,
     &NOSTYRA_ATARI,
     &NOSTYRA_LYNX,
+    &NOSTYRA_PSX,
 ];
 
 /// Every core the Android app has for this system, the default core first (empty: the
@@ -82,16 +83,29 @@ pub fn android_core_id(system_id: &str) -> Option<&'static str> {
     android_core(system_id).map(|(id, _)| id)
 }
 
-/// Port device for an Android core that can switch to analog during play.
+/// Port device that turns the sticks on, for a core with an analog switch on phones.
 pub fn mobile_analog_pad_device(core_id: &str) -> Option<u32> {
-    // PCSX ReARMed advertises DualShock as RETRO_DEVICE_SUBCLASS(ANALOG, 1).
-    (core_id == PSX.default_core_id).then_some((2 << 8) | 5)
+    // RETRO_DEVICE_SUBCLASS(ANALOG, 1): the DualShock of both PlayStation cores.
+    (core_id == PSX.default_core_id || core_id == NOSTYRA_PSX.id).then_some((2 << 8) | 5)
 }
 
-/// Android overrides for the bundled core, applied after its shared options.
+/// Whether the core only plugs that pad in and then waits for L3 + R3
+/// (`mobile_core_options`) to turn the sticks on. To our core they are buttons of the game.
+pub fn mobile_analog_pad_needs_chord(core_id: &str) -> bool {
+    core_id == PSX.default_core_id
+}
+
+/// Core options for phones, applied after the core's shared options.
 pub fn mobile_core_options(core_id: &str) -> &'static [(&'static str, &'static str)] {
     if core_id == PSX.default_core_id {
         &[("pcsx_rearmed_analog_combo", "l3+r3")]
+    } else if core_id == NOSTYRA_PSX.id {
+        // As on computers without any setting: no BIOS file is needed, and the game turns
+        // the sticks on itself unless the player does.
+        &[
+            ("nostyra_psx_bios", "built-in"),
+            ("nostyra_psx_controllers", "dualshock"),
+        ]
     } else {
         &[]
     }
@@ -194,14 +208,11 @@ mod tests {
                 let shipped = ids(system.id);
                 assert_eq!(shipped[0], system.default_core_id);
                 let own = CORES.iter().filter(|core| {
-                    // Our PS1 core is on computers only so far.
-                    core.source == CoreSource::Bundled
-                        && core.systems.contains(&system.id)
-                        && core.id != crate::NOSTYRA_PSX.id
+                    core.source == CoreSource::Bundled && core.systems.contains(&system.id)
                 });
                 let own: Vec<&str> = own.map(|core| core.id).collect();
                 assert_eq!(shipped[1..], own, "{}", system.id);
-                assert_eq!(own.is_empty(), system.id == PSX.id);
+                assert_eq!(own.len(), 1, "{}", system.id);
             }
             assert!(ids(crate::PSP.id).is_empty());
         }
@@ -236,16 +247,31 @@ mod tests {
     }
 
     #[test]
-    fn android_dualshock_is_specific_to_pcsx_rearmed() {
+    fn android_playstation_cores_have_an_analog_switch_of_their_own() {
         let core = android_core_id(PSX.id).unwrap();
         assert_eq!(mobile_analog_pad_device(core), Some(517));
+        assert!(mobile_analog_pad_needs_chord(core));
         assert_eq!(
             mobile_core_options(core),
             &[("pcsx_rearmed_analog_combo", "l3+r3")]
         );
-        for core in [NES.default_core_id, GENESIS.default_core_id] {
-            assert_eq!(mobile_analog_pad_device(core), None);
-            assert!(mobile_core_options(core).is_empty());
+        assert_eq!(mobile_analog_pad_device(NOSTYRA_PSX.id), Some(517));
+        assert!(!mobile_analog_pad_needs_chord(NOSTYRA_PSX.id));
+        assert_eq!(
+            mobile_core_options(NOSTYRA_PSX.id),
+            &[
+                ("nostyra_psx_bios", "built-in"),
+                ("nostyra_psx_controllers", "dualshock")
+            ]
+        );
+        let others = CORES
+            .iter()
+            .filter(|core| !core.systems.contains(&PSX.id))
+            .map(|core| core.id);
+        for core in others {
+            assert_eq!(mobile_analog_pad_device(core), None, "{core}");
+            assert!(!mobile_analog_pad_needs_chord(core), "{core}");
+            assert!(mobile_core_options(core).is_empty(), "{core}");
         }
     }
 

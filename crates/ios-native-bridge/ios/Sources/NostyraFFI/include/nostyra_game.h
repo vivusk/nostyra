@@ -31,6 +31,8 @@ bool nostyra_game_rewind_capture(void);
 int32_t nostyra_game_rewind_step(void);
 bool nostyra_game_analog_pad(bool enabled);
 void nostyra_game_sticks(int32_t lx, int32_t ly, int32_t rx, int32_t ry);
+// Motors of the first pad: strong in the high 16 bits, weak in the low 16 bits.
+uint32_t nostyra_game_rumble(void);
 
 typedef struct NostyraFrameTiming {
     uint64_t count;

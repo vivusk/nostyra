@@ -338,7 +338,7 @@ mod tests {
         for (system, slots, own) in [
             (SNES.id, true, true),
             (NES.id, false, true),
-            (PSX.id, false, false),
+            (PSX.id, false, true),
         ] {
             assert_eq!(covers(system, "slot1.state"), slots, "{system}");
             assert_eq!(covers(system, "nostyra-slot1.state"), own, "{system}");
@@ -346,14 +346,11 @@ mod tests {
             assert!(!covers(system, "nostyra-auto.state"), "{system}");
             assert!(covers(system, "save.srm") && covers(system, "rtc.nostyra.bin"));
         }
+        assert!(covers(PSX.id, ipc_protocol::SECOND_CARD_FILE_NAME));
         // The scope has no way to see the chosen core, so with `nostyra_nes` chosen
         // `slot1.state` of a NES game stays out as above.
-        let own = ANDROID_SYSTEMS.iter();
-        assert_eq!(
-            own.filter(|system| scope(system.id).own_core_states)
-                .count(),
-            12
-        );
+        let mut systems = ANDROID_SYSTEMS.iter();
+        assert!(systems.all(|system| scope(system.id).own_core_states));
         let cards = SyncUnit::ps2_memcards(Path::new("data"));
         assert!(!scope_for_unit(phone, &cards).own_core_states);
         // The core choices: the same files on phones and desktops.

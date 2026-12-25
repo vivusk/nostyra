@@ -64,6 +64,13 @@ final class PadLayoutsTests: XCTestCase {
         XCTAssertNil(ps1Path.label)
     }
 
+    func testBothPlayStationCoresHaveTheSamePadAndScreen() {
+        let expected = padProfile(core: "pcsx-rearmed", systemLabel: "PS1")
+        for name in ["nostyra_psx", "/Frameworks/nostyra_psx_libretro.framework/nostyra_psx_libretro"] {
+            XCTAssertEqual(padProfile(core: name, systemLabel: "PS1"), expected, name)
+        }
+    }
+
     func testBothSnesCoresFillAFourToThreeScreenAndOtherCoresDoNot() {
         for core in ["snes9x", "nostyra_snes"] {
             for name in [core, "/Frameworks/\(core)_libretro.framework/\(core)_libretro"] {

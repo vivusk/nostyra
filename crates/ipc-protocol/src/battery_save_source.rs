@@ -145,6 +145,16 @@ pub fn keep_superseded(file: &Path) -> io::Result<()> {
     copy_atomically(file, Path::new(&kept))
 }
 
+/// Whether a core that keeps a save file by itself (`CoreSpec::visible_save_file`) uses the
+/// one at `path`. `memory`: what the core holds right after its start. It leaves a file that
+/// it cannot read as it is, and plays without it.
+pub fn core_uses_save_file(path: &Path, memory: &[u8]) -> bool {
+    match fs::read(path) {
+        Ok(file) => file == memory,
+        Err(err) => err.kind() == io::ErrorKind::NotFound,
+    }
+}
+
 /// `*.<prefix><size>` in `saves_dir`, in name order. Hidden files are not saves (macOS
 /// puts `._<name>` beside files on some disks).
 fn mirror_files(saves_dir: &Path, prefix: &str, size: usize) -> io::Result<Vec<PathBuf>> {

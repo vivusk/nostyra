@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use config_layers::write_atomically;
+use ipc_protocol::core_uses_save_file;
 use libretro_host::CoreSession;
 
 use crate::runner_data_paths::RunnerDataPaths;
@@ -207,6 +208,15 @@ pub fn sidecar_crc32(session: &mut CoreSession, resized: Option<ResizedSave>) ->
 /// cores that show it (`CoreSpec::visible_save_file`).
 pub fn save_file_crc32(session: &mut CoreSession) -> Option<u32> {
     session.save_file().map(crc32fast::hash)
+}
+
+/// Whether the core uses the save file that it writes by itself; call right after the load.
+/// `false` for cores that do not show it.
+pub fn uses_save_file(paths: &RunnerDataPaths, session: &mut CoreSession) -> bool {
+    let name = paths.core.visible_save_file;
+    let memory = name.and_then(|_| session.save_file());
+    name.zip(memory)
+        .is_some_and(|(name, memory)| core_uses_save_file(&paths.saves_dir.join(name), memory))
 }
 
 #[cfg(test)]

@@ -40,6 +40,15 @@ pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeSticks(
     });
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeRumble(
+    _: JNIEnv,
+    _: JClass,
+) -> jint {
+    let rumble = SESSION.with(|session| session.borrow().as_ref().map_or(0, |game| game.rumble()));
+    rumble.cast_signed()
+}
+
 #[cfg(debug_assertions)]
 #[no_mangle]
 pub extern "system" fn Java_com_nostyra_launcher_GameSessionTestDriver_takeCoreMessages(

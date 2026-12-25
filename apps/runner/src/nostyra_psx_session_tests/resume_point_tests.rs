@@ -81,6 +81,23 @@ fn a_resume_point_knows_which_card_is_newer() {
     assert_eq!(game.saved_numbers(), [1, 1]);
 }
 
+/// The core plays without a card 2 that it cannot read. The file stays as it is, so a CRC of
+/// the memory would never match it and every Continue would warn.
+#[test]
+fn a_resume_point_leaves_out_a_card_that_cannot_be_read() {
+    let Some(_lock) = core_for_test() else { return };
+    let game = Game::that_saves();
+    std::fs::write(game.file(CARD_2), b"damaged").unwrap();
+    let mut playing = game.start(true);
+    playing.save_in_game();
+    quit_with_resume_point(playing);
+    let sidecar = std::fs::read(game.file("nostyra-auto.json")).unwrap();
+    let sidecar: StateSidecar = serde_json::from_slice(&sidecar).unwrap();
+    assert_eq!(sidecar.save_file_crc32, None);
+    assert_eq!(sidecar.sram_crc32, Some(crc_of(&game.file("save.srm"))));
+    assert_eq!(std::fs::read(game.file(CARD_2)).unwrap(), b"damaged");
+}
+
 /// Saved in the background while the game goes on: the program saves right before one of
 /// them, so the card is newer than its file at that moment.
 #[test]

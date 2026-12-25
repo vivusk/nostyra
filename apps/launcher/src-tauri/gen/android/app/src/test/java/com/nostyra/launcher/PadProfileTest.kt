@@ -19,6 +19,13 @@ class PadProfileTest {
             assertNull(core, profile(core).displayAspect)
         }
         assertNull(padProfile(null, null).displayAspect)
-        assertEquals(PadKind.PS1, profile("pcsx-rearmed").kind)
+    }
+
+    @Test fun bothPlayStationCoresHaveTheSamePadAndScreen() {
+        for (core in listOf("pcsx-rearmed", "nostyra_psx")) {
+            assertEquals(core, PadKind.PS1, profile(core).kind)
+            assertEquals(core, 4f / 3f, profile(core).displayAspect)
+        }
+        assertEquals(profile("pcsx-rearmed"), profile("nostyra_psx"))
     }
 }

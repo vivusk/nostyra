@@ -171,6 +171,24 @@ sector?" and boots anyway). No Sony code or data is used. The runner tests
 force the HLE BIOS (pcsx_rearmed_bios=HLE); a real BIOS only adds its boot
 logo when enabled in the core.
 
+nostyra-test-psx-cards.exe — Nostyra PlayStation memory card test program
+=========================================================================
+
+Author:  Nostyra contributors (self-written, 2026)
+License: GPL-3.0-or-later (full text in ./LICENSE).
+Source:  ../../crates/nostyra-psx/tests/support/card_program.rs (Rust; hand-assembled
+         MIPS R3000; output is byte-for-byte reproducible)
+Rebuild: NOSTYRA_WRITE_CARD_PROGRAM=1 cargo test -p nostyra-launcher --lib
+         mobile_psx_card_program (without the variable: checks the file)
+
+What it does (backs the Android and iOS tests of both PlayStation cores):
+- Save: each press of Cross on pad 1 reads a number from both memory cards (bytes
+  0x2000-0x23FF) and writes the next one there. Without a press nothing is written.
+- Rumble: the small motor of pad 1 turns while Cross is held.
+- Video: black; no sound.
+
+Format: PS-X EXE. No Sony code or data.
+
 nostyra-test.gen — Nostyra Mega Drive / Genesis test ROM
 ========================================================
 

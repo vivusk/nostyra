@@ -1,7 +1,7 @@
 //! Both native frontends call on one emulation thread, which owns the core.
 use crate::{
     mobile_game_saves::GameSaves,
-    mobile_pad_input::{DualShockInput, PadInput},
+    mobile_pad_input::{AnalogPad, PadInput},
     mobile_save_checkpoint,
     mobile_state_slots::StateSlots,
 };
@@ -20,6 +20,13 @@ use std::{
     sync::{Mutex, MutexGuard},
     thread::ThreadId,
 };
+
+/// Android calls what the Rust runtime of our own cores registered for the end of a thread,
+/// also after the library is gone: leaving a game ended the whole app.
+fn stays_mapped(core: Option<&system_catalog::CoreSpec>) -> bool {
+    let is_ours = core.is_some_and(|core| core.source == system_catalog::CoreSource::Bundled);
+    cfg!(target_os = "android") && is_ours
+}
 
 static SESSION_OWNER: Mutex<Option<ThreadId>> = Mutex::new(None);
 
@@ -91,9 +98,9 @@ pub(crate) struct GameSession {
     core_failed: bool,
     pub(crate) recovered: bool,
     sticks: [i16; 4],
-    analog: bool,
-    analog_device: Option<u32>,
-    dual_shock: DualShockInput,
+    analog: Option<AnalogPad>,
+    /// Said by the core at the start, about a save file it cannot use.
+    core_notice: Option<String>,
     rewind_supported: bool,
     rewind: Option<rewind::History>,
     rewind_preview: bool,
@@ -128,9 +135,8 @@ impl GameSession {
                 .map_err(|e| e.to_string())?;
         }
         let rewind_supported = core_id.is_some_and(system_catalog::mobile_core_rewinds);
-        let analog_device = core_id.and_then(system_catalog::mobile_analog_pad_device);
-        let core_options: Vec<_> = core_id
-            .and_then(system_catalog::core)
+        let spec = core_id.and_then(system_catalog::core);
+        let core_options: Vec<_> = spec
             .into_iter()
             .flat_map(|spec| spec.fixed_options)
             .chain(
@@ -143,7 +149,7 @@ impl GameSession {
         let mut saves = GameSaves::prepare(
             save,
             journal,
-            core_id.and_then(system_catalog::core),
+            spec,
             rom,
             crate::mobile_resume_location::account_of_state_dir(&states),
         );
@@ -156,9 +162,9 @@ impl GameSession {
             staging_dir: None,
             core_options: &core_options,
             hw_render: None,
-            keep_library_loaded: false,
+            keep_library_loaded: stays_mapped(spec),
             stage_content: false,
-            rumble: false,
+            rumble: spec.is_some_and(|spec| spec.rumble),
         })
         .map_err(|e| e.to_string())?;
         if let Some(region) = core.save_ram_mut() {
@@ -167,12 +173,21 @@ impl GameSession {
         if let Some(region) = core.rtc_mut() {
             saves.load_clock(region)?;
         }
+        // Another core may answer with its battery RAM.
+        let mut core_notice = None;
+        if spec.is_some_and(|spec| spec.visible_save_file.is_some()) {
+            if let Some(content) = core.save_file() {
+                saves.core_loaded_its_file(content);
+            }
+            core_notice = Some(core.take_core_messages().join("\n")).filter(|s| !s.is_empty());
+        }
         let slots = StateSlots::open(
             core_id.unwrap_or_default(),
             save,
             states,
             rom,
             &core.core_info().name,
+            saves.writes_core_file(),
         )
         .map_err(|e| e.to_string())?;
         let achievements = crate::mobile_achievements::take()
@@ -191,9 +206,8 @@ impl GameSession {
             core_failed: false,
             recovered,
             sticks: [0; 4],
-            analog: false,
-            analog_device,
-            dual_shock: DualShockInput::default(),
+            analog: core_id.and_then(AnalogPad::of_core),
+            core_notice,
             rewind_supported,
             rewind: None,
             rewind_preview: false,
@@ -204,7 +218,25 @@ impl GameSession {
     pub(crate) fn flush(&mut self) -> Result<(), String> {
         let save = self.core.save_ram_mut().map(|region| region.to_vec());
         let clock = self.core.rtc_mut().map(|region| region.to_vec());
-        self.saves.flush(save, clock)
+        // Our PlayStation core writes memory card 2 by itself, a second or two after the game
+        // has saved. The app may not live that long in the background.
+        let core_file = self.saves.writes_core_file().then(|| self.core.save_file());
+        let core_file = core_file.flatten().map(<[u8]>::to_vec);
+        self.saves.flush(save, clock, core_file)
+    }
+
+    /// One-time message about states or saves of this game.
+    pub(crate) fn take_notice(&mut self) -> Option<String> {
+        let notices = [self.slots.take_notice(), self.core_notice.take()];
+        let notices: Vec<_> = notices.into_iter().flatten().collect();
+        (!notices.is_empty()).then(|| notices.join("\n"))
+    }
+
+    /// Motors of the pad in port 1: the strong one in the high half, the weak one in the low
+    /// half. They turn until the core says otherwise.
+    pub(crate) fn rumble(&self) -> u32 {
+        let [strong, weak] = self.core.rumble(0);
+        u32::from(strong) << 16 | u32::from(weak)
     }
 
     /// Unloads the core, which may write save files of its own, then finishes the saves.
@@ -263,13 +295,12 @@ pub(crate) fn frame(buttons: u32, video: bool, audio_enabled: bool) -> Result<()
         let mut audio = AudioProxy(std::mem::take(&mut s.output.audio));
         audio.0.clear();
         let mut input = PadInput {
-            buttons: if s.analog {
-                s.dual_shock.buttons_for_frame(buttons)
-            } else {
-                buttons
+            buttons: match &mut s.analog {
+                Some(pad) => pad.buttons_for_frame(buttons),
+                None => buttons,
             },
             sticks: s.sticks,
-            analog: s.analog,
+            analog: s.analog.as_ref().is_some_and(AnalogPad::is_on),
         };
         #[cfg(feature = "ios-bench")]
         let run_started = std::time::Instant::now();
@@ -354,7 +385,10 @@ impl GameSession {
     pub(crate) fn state(&mut self, slot: i32, load: bool) -> Result<i32, String> {
         if load {
             self.slots.load(slot, &mut self.core)?;
-            self.restore_pad_device();
+            let core = &mut self.core;
+            if let Some(pad) = &mut self.analog {
+                pad.state_loaded(|device| core.set_controller_port_devices(&[device]));
+            }
             self.clear_rewind();
             if let Some(achievements) = &mut self.achievements {
                 achievements.state_loaded();

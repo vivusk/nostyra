@@ -1,4 +1,4 @@
-//! Android RetroPad input, kept independent of the platform and libretro FFI.
+//! RetroPad input of the phones, kept independent of the platform and libretro FFI.
 
 pub struct PadInput {
     pub buttons: u32,
@@ -29,20 +29,20 @@ const CLICK_FRAMES: u8 = 3;
 
 /// Sequences PCSX ReARMed's reserved mode chord and real stick click overlap.
 #[derive(Default)]
-pub struct DualShockInput {
+struct DualShockInput {
     startup_frames: u8,
     overlap_frame: u8,
 }
 
 impl DualShockInput {
     /// A replug resets the controller to digital protocol mode.
-    pub fn replug(&mut self) {
+    fn replug(&mut self) {
         self.startup_frames = 2;
         self.overlap_frame = 0;
     }
 
     /// Presents each overlapping click in a contiguous three-frame window.
-    pub fn buttons_for_frame(&mut self, buttons: u32) -> u32 {
+    fn buttons_for_frame(&mut self, buttons: u32) -> u32 {
         let startup = self.startup_frames;
         self.startup_frames = startup.saturating_sub(1);
         if startup == 1 {
@@ -63,9 +63,115 @@ impl DualShockInput {
     }
 }
 
+/// `RETRO_DEVICE_JOYPAD`: the pad with its sticks off.
+const DIGITAL_PAD: u32 = 1;
+
+/// The switch for the sticks in port 1, on cores that have one.
+pub struct AnalogPad {
+    /// Turns the sticks on.
+    device: u32,
+    /// Only for a core that waits for the chord after that.
+    chord: Option<DualShockInput>,
+    is_on: bool,
+}
+
+impl AnalogPad {
+    pub fn of_core(core_id: &str) -> Option<Self> {
+        let device = system_catalog::mobile_analog_pad_device(core_id)?;
+        let needs_chord = system_catalog::mobile_analog_pad_needs_chord(core_id);
+        Some(Self {
+            device,
+            chord: needs_chord.then(DualShockInput::default),
+            is_on: false,
+        })
+    }
+
+    pub fn is_on(&self) -> bool {
+        self.is_on
+    }
+
+    /// The player moves the switch. `plug_in` tells the core which device is in the port.
+    pub fn switch(&mut self, on: bool, plug_in: impl FnMut(u32)) {
+        self.is_on = on;
+        self.replug(plug_in);
+    }
+
+    /// A state brought back the pad as it was then. Switched on, the sticks stay on. Switched
+    /// off, the mode of the state stays: the game may have chosen it. Not on PCSX ReARMed: its
+    /// states also hold which pad is plugged in.
+    pub fn state_loaded(&mut self, plug_in: impl FnMut(u32)) {
+        if self.is_on || self.chord.is_some() {
+            self.replug(plug_in);
+        }
+    }
+
+    /// Our core hears only of a device that is another one than before, and PCSX ReARMed
+    /// starts a restored pad again only then: so the digital one always comes first.
+    fn replug(&mut self, mut plug_in: impl FnMut(u32)) {
+        plug_in(DIGITAL_PAD);
+        if self.is_on {
+            plug_in(self.device);
+            if let Some(chord) = &mut self.chord {
+                chord.replug();
+            }
+        }
+    }
+
+    pub fn buttons_for_frame(&mut self, buttons: u32) -> u32 {
+        match &mut self.chord {
+            Some(chord) if self.is_on => chord.buttons_for_frame(buttons),
+            _ => buttons,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use system_catalog::{NOSTYRA_PSX, PSX, SNES};
+
+    /// The devices that `act` plugs in.
+    fn devices(act: impl FnOnce(&mut dyn FnMut(u32))) -> Vec<u32> {
+        let mut devices = Vec::new();
+        act(&mut |device| devices.push(device));
+        devices
+    }
+
+    #[test]
+    fn mobile_switch_of_our_core_never_presses_the_chord() {
+        let mut pad = AnalogPad::of_core(NOSTYRA_PSX.id).unwrap();
+        assert!(!pad.is_on());
+        let none: [u32; 0] = [];
+        assert_eq!(devices(|plug_in| pad.state_loaded(plug_in)), none);
+        assert_eq!(devices(|plug_in| pad.switch(true, plug_in)), [1, 517]);
+        assert!(pad.is_on());
+        for buttons in [0, 0, 0, L3, ANALOG_MODE_COMBO, ANALOG_MODE_COMBO | 1] {
+            assert_eq!(pad.buttons_for_frame(buttons), buttons);
+        }
+        assert_eq!(devices(|plug_in| pad.state_loaded(plug_in)), [1, 517]);
+        assert_eq!(pad.buttons_for_frame(0), 0);
+        assert_eq!(pad.buttons_for_frame(0), 0);
+        assert_eq!(devices(|plug_in| pad.switch(false, plug_in)), [1]);
+        assert_eq!(devices(|plug_in| pad.state_loaded(plug_in)), none);
+    }
+
+    #[test]
+    fn mobile_switch_of_pcsx_rearmed_presses_the_chord_after_every_replug() {
+        let mut pad = AnalogPad::of_core(PSX.default_core_id).unwrap();
+        assert_eq!(devices(|plug_in| pad.state_loaded(plug_in)), [1]);
+        assert_eq!(pad.buttons_for_frame(ANALOG_MODE_COMBO), ANALOG_MODE_COMBO);
+        for start in [true, false] {
+            let plugged = devices(|plug_in| match start {
+                true => pad.switch(true, plug_in),
+                false => pad.state_loaded(plug_in),
+            });
+            assert_eq!(plugged, [1, 517]);
+            let frames: Vec<_> = (0..3).map(|_| pad.buttons_for_frame(0)).collect();
+            assert_eq!(frames, [0, ANALOG_MODE_COMBO, 0]);
+        }
+        assert_eq!(devices(|plug_in| pad.switch(false, plug_in)), [1]);
+        assert!(AnalogPad::of_core(SNES.default_core_id).is_none());
+    }
 
     #[test]
     fn dual_shock_chord_is_reserved_and_overlapping_clicks_stay_contiguous() {

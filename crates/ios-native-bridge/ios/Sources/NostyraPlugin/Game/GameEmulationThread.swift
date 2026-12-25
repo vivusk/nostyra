@@ -34,6 +34,7 @@ final class GameEmulationThread {
     let speed = GameSpeed()
     let analog = GameAnalogState()
     let rewind = GameRewindState()
+    private let rumble = GameRumble()
 
     private let stateLock = NSLock()
     private var isRunning = false
@@ -274,8 +275,10 @@ final class GameEmulationThread {
         let frameClock = GameFrameClock()
         let presenter = GameFramePresenter(videoView: videoView)
         presenter.start()
+        var rumbleSchedule = RumbleSchedule()
 
         defer {
+            rumble.perform(rumbleSchedule.stop())
             #if DEBUG
             let audioUnderruns = audio.underrunCount
             #endif
@@ -462,6 +465,7 @@ final class GameEmulationThread {
             }
 
             if isPaused || waitingForSaveRetry {
+                rumble.perform(rumbleSchedule.stop())
                 frameClock.reset()
                 if audioPlaying {
                     audio.pause()
@@ -502,6 +506,7 @@ final class GameEmulationThread {
             os_signpost(.begin, log: Self.signpostLog, name: "Frame")
             let presentedVideo: Bool
             if rewinding {
+                rumble.perform(rumbleSchedule.stop())
                 nostyra_game_achievement_idle()
                 presentedVideo = rewind.step()
             } else {
@@ -517,6 +522,7 @@ final class GameEmulationThread {
                     onNotice?(err)
                     return
                 }
+                rumble.perform(rumbleSchedule.afterFrame(packed: nostyra_game_rumble(), nowNanos: frameStartNanos))
                 rewind.afterFrame(rate: rate)
                 if startedAt == 0 {
                     startedAt = Int64(Date().timeIntervalSince1970)

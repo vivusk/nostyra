@@ -14,7 +14,7 @@ use crate::rom_soft_patching::SoftPatchedRom;
 use crate::runner_cli_args::MAX_STATE_SLOT;
 use crate::runner_data_paths::RunnerDataPaths;
 use crate::save_state_slots::{failure_status, SaveStateSlots};
-use crate::sram_persistence::{BatteryMemory, SramPersistence};
+use crate::sram_persistence::{uses_save_file, BatteryMemory, SramPersistence};
 use crate::state_thumbnail_writer::{StateThumbnailWriter, Thumbnail};
 
 mod game_window_title;
@@ -51,6 +51,7 @@ impl GameSaveData {
         let sram = SramPersistence::load_save_ram(paths, session);
         let mut states = SaveStateSlots::for_game(paths);
         states.set_resized_save(sram.resized_save());
+        states.set_uses_save_file(uses_save_file(paths, session));
         Self {
             sram,
             rtc: SramPersistence::load(BatteryMemory::Rtc, paths.rtc_file.clone(), session),
