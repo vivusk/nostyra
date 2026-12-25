@@ -347,7 +347,7 @@ impl Console {
         self.cores[side].stop_at = 0;
     }
 
-    fn handle_events(&mut self, now: u64) {
+    pub(crate) fn handle_events(&mut self, now: u64) {
         if self.video.due <= now {
             self.video_event();
         }
@@ -459,6 +459,9 @@ impl Console {
                     self.changed(place, N);
                     banks &= banks - 1;
                 }
+                self.cores[SIDE]
+                    .code
+                    .forget_elsewhere(address & !(N as u32 - 1), N);
                 7
             }
             _ => 7,

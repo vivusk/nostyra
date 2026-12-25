@@ -99,7 +99,7 @@ impl Console {
         self.kept.asleep &= self.cores[ARM7].halted;
         self.memory.marks.fill(0);
         self.vram.arrange();
-        self.map_system();
+        self.map_system(true);
         self.memory.map_all(&self.vram);
         self.raster.forget();
         self.video.repair(earliest, now);

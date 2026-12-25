@@ -114,6 +114,12 @@ impl Code {
         }
     }
 
+    /// Something was written outside of plain memory. There are mirrors, but all of them have the
+    /// same places within a page.
+    pub fn forget_elsewhere(&mut self, address: u32, size: usize) {
+        self.forget(SIZE | (address & (PAGE - 1)) as usize, size);
+    }
+
     /// Something was written to `size` bytes at a place in memory.
     pub fn forget(&mut self, place: usize, size: usize) {
         for (kind, known) in self.pages[place >> PAGE_BITS].first.into_iter().enumerate() {

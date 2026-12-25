@@ -116,7 +116,7 @@ impl Console {
         self.system.dtcm = 0x0300_000A;
         self.system.itcm = 0x20;
         self.memory.map.shared = 3;
-        self.map_system();
+        self.map_system(true);
         self.memory.map_all(&self.vram);
 
         let rom = std::mem::take(&mut self.rom);

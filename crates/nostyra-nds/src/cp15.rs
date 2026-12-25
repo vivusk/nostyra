@@ -106,7 +106,7 @@ impl Console {
         let target = match which {
             0x100 => {
                 system.control = system.control & !0xF_F085 | value & 0xF_F085;
-                return self.map_system();
+                return self.map_system(true);
             }
             0x200 => &mut system.regions_kept[0],
             0x201 => &mut system.regions_kept[1],
@@ -119,11 +119,12 @@ impl Console {
             _ => return false,
         };
         *target = value;
-        self.map_system()
+        // Not for the registers of the tightly coupled memory.
+        self.map_system(which >> 8 != 9)
     }
 
     /// Tells the memory where everything lies now. True if something changed.
-    pub(crate) fn map_system(&mut self) -> bool {
+    pub(crate) fn map_system(&mut self, caches_change: bool) -> bool {
         let system = &self.system;
         let mut map = self.memory.map.clone();
         let size = |register: u32| 512u32.checked_shl(register >> 1 & 31).unwrap_or(0);
@@ -139,11 +140,13 @@ impl Console {
             0
         };
         map.dtcm_base = system.dtcm & !0xFFF;
-        for (i, pages) in map.cached.iter_mut().enumerate() {
-            *pages = (0..64).fold(0, |pages, bit| {
-                let address = 0x0200_0000 + ((i as u32) << 18 | bit << 12);
-                pages | u64::from(system.is_cached(address)) << bit
-            });
+        if caches_change {
+            for (i, pages) in map.cached.iter_mut().enumerate() {
+                *pages = (0..64).fold(0, |pages, bit| {
+                    let address = 0x0200_0000 + ((i as u32) << 18 | bit << 12);
+                    pages | u64::from(system.is_cached(address)) << bit
+                });
+            }
         }
         if map == self.memory.map {
             return false;
@@ -152,8 +155,13 @@ impl Console {
         if map.cached != self.memory.map.cached {
             self.cores[ARM9].code.clear();
         }
-        self.memory.map = map;
-        self.memory.map_arm9(&self.vram);
+        let old = &self.memory.map;
+        if map.cached == old.cached && map.itcm == old.itcm {
+            self.memory.move_dtcm(map.dtcm_base, map.dtcm, &self.vram);
+        } else {
+            self.memory.map = map;
+            self.memory.map_arm9(&self.vram);
+        }
         true
     }
 }

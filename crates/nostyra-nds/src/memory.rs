@@ -3,6 +3,8 @@
 //! Tables with one entry per 4 KiB lead from an address to a place in the block and hold the
 //! time an access takes. What has no entry (registers, mostly) goes the slow way in `bus`.
 
+use std::ops::Range;
+
 use crate::vram::Vram;
 
 pub const MAIN: usize = 0;
@@ -75,6 +77,8 @@ pub struct Memory {
     pub marks: Box<[u8; SIZE >> MARK_BITS]>,
     reads: [Box<[u32; PAGES]>; 2],
     writes: [Box<[u32; PAGES]>; 2],
+    /// The only entries that are being changed.
+    window: Range<usize>,
     pub map: Map,
 }
 
@@ -107,6 +111,7 @@ impl Memory {
             marks: zeroed(),
             reads: [zeroed(), zeroed()],
             writes: [zeroed(), zeroed()],
+            window: 0..PAGES,
             map: Map {
                 shared: 0,
                 itcm: 0,
@@ -216,12 +221,10 @@ impl Memory {
         };
         let first = (address >> PAGE_BITS) as usize;
         let pages = (size >> PAGE_BITS) as usize;
-        for (i, entry) in tables[side & 1][first..first + pages]
-            .iter_mut()
-            .enumerate()
-        {
-            *entry = place.map_or(0, |place| {
-                MAPPED | (place + (i << PAGE_BITS)) as u32 | wait.entry()
+        let within = first.max(self.window.start)..(first + pages).min(self.window.end);
+        for page in within {
+            tables[side & 1][page] = place.map_or(0, |place| {
+                MAPPED | (place + ((page - first) << PAGE_BITS)) as u32 | wait.entry()
             });
         }
     }
@@ -231,6 +234,13 @@ impl Memory {
         for address in (from..end).step_by(size as usize) {
             self.fill(side, address, size, Some(place), wait);
         }
+    }
+
+    /// The addresses of the pages in a range whose entries are being changed.
+    fn changing(&self, range: Range<u32>) -> impl Iterator<Item = u32> + use<> {
+        let [first, end] = [range.start, range.end].map(|address| (address >> PAGE_BITS) as usize);
+        let pages = first.max(self.window.start)..end.min(self.window.end);
+        pages.map(|page| (page as u32) << PAGE_BITS)
     }
 
     /// Works all tables out anew.
@@ -247,10 +257,9 @@ impl Memory {
 
     /// The ARM9's side: tightly coupled memory lies above all.
     pub fn map_arm9(&mut self, vram: &Vram) {
-        // It may have been somewhere else before.
-        self.reads[0].fill(0);
-        self.writes[0].fill(0);
-        for address in (0x0200_0000..0x0300_0000u32).step_by(0x1000) {
+        self.reads[0][self.window.clone()].fill(0);
+        self.writes[0][self.window.clone()].fill(0);
+        for address in self.changing(0x0200_0000..0x0300_0000) {
             let page = (address >> 12 & 0xFFF) as usize;
             let wait = if self.map.cached[page >> 6] >> (page & 63) & 1 != 0 {
                 Wait::CACHED
@@ -262,7 +271,7 @@ impl Memory {
         }
         self.map_shared();
         // Palettes and sprites have 2 KiB; the other half of a page is a place of its own.
-        for address in (0x0500_0000..0x0600_0000).step_by(0x1000) {
+        for address in self.changing(0x0500_0000..0x0600_0000) {
             self.fill(
                 0,
                 address,
@@ -271,7 +280,7 @@ impl Memory {
                 Wait { half: 7, word: 9 },
             );
         }
-        for address in (0x0700_0000..0x0800_0000).step_by(0x1000) {
+        for address in self.changing(0x0700_0000..0x0800_0000) {
             self.fill(0, address, 0x1000, Some(OAM), Wait { half: 7, word: 7 });
         }
         for address in [0x0500_0000, 0x0700_0000u32] {
@@ -286,6 +295,17 @@ impl Memory {
             let place = ITCM + page as usize % ITCM_SIZE;
             self.fill(0, page, 0x1000, Some(place), Wait::NONE);
         }
+        self.map_dtcm();
+    }
+
+    /// Only the DTCM has moved: what it lay on comes to light again.
+    pub fn move_dtcm(&mut self, base: u32, size: u32, vram: &Vram) {
+        let first = (self.map.dtcm_base >> PAGE_BITS) as usize;
+        let end = first + (self.map.dtcm >> PAGE_BITS) as usize;
+        (self.map.dtcm_base, self.map.dtcm) = (base, size);
+        self.window = first..end.min(PAGES);
+        self.map_arm9(vram);
+        self.window = 0..PAGES;
         self.map_dtcm();
     }
 

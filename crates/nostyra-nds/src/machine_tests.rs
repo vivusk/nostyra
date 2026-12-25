@@ -629,3 +629,63 @@ fn a_transfer_to_the_bank_registers_in_mid_instruction() {
     let core = &console.cores[ARM9];
     assert_eq!((core.cpu.r[5], core.pc), (1, PROGRAM + 8));
 }
+
+/// Whatever moves: the tables are those that a console has that begins with them.
+#[test]
+fn moved_tightly_coupled_memory_uncovers_what_was_there() {
+    let mut console = quiet();
+    let mut random = Random(77);
+    console.write_io(ARM9, 0x0400_0240, 0x8080_8081, !0, 0);
+    let bases = [
+        0x027E_0000,
+        0x0300_0000,
+        0x0500_0000,
+        0x0600_0000,
+        0x0B00_0000,
+        0xFFFF_0000,
+        0,
+    ];
+    for _ in 0..200 {
+        let base = bases[random.next() as usize % bases.len()] + ((random.next() % 9) << 12);
+        let size = 3 + random.next() % 14;
+        console.cores[ARM9].cpu.r[0] = base | size << 1;
+        console.coprocessor(0xEE09_0F11);
+        let mut copy = reloaded(&mut console);
+        for page in (0..0x0C00).chain(0xFFF0..0x1_0000u32) {
+            let address = page << 16 | (random.next() % 16) << 12;
+            let of = |console: &mut Console| {
+                (
+                    console.memory.place(ARM9, address),
+                    console.memory.write_place::<1>(ARM9, address),
+                    console.memory.write_place::<4>(ARM9, address),
+                )
+            };
+            assert_eq!(
+                of(&mut console),
+                of(&mut copy),
+                "{address:X}, DTCM at {base:X}"
+            );
+        }
+    }
+}
+
+#[test]
+fn code_in_overlapping_banks_is_decoded_anew() {
+    let mut console = quiet();
+    // Banks A and B both at the beginning of the background memory.
+    console.write_io(ARM9, 0x0400_0240, 0x8181, 0xFFFF, 0);
+    let at = 0x0600_0000;
+    // add r5, r5, #1; bx lr
+    put(&mut console, at, &[0xE285_5001, 0xE12F_FF1E]);
+    put(&mut console, PROGRAM, &[FOREVER]);
+    let added = |console: &mut Console| {
+        console.cores[ARM9].cpu.r[5] = 0;
+        console.cores[ARM9].cpu.r[14] = PROGRAM;
+        go::<ARM9>(console, at, 100);
+        console.cores[ARM9].cpu.r[5]
+    };
+    assert_eq!(added(&mut console), 1);
+    // add r5, r5, #0x100, through a mirror
+    put(&mut console, at + 0x8_0000, &[0xE285_5C01]);
+    assert_eq!(added(&mut console), 0x100);
+}
