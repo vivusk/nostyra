@@ -207,9 +207,9 @@ impl VectorUnit {
 
     /// VRNDN, VRNDP: adds if the accumulator has the right sign.
     pub fn round(&mut self, b: &Lanes, shift: bool, positive: bool) -> Lanes {
-        for i in 0..8 {
+        for (i, b) in b.iter().enumerate() {
             if (self.high[i] >= 0) == positive {
-                let value = i64::from(b[i] as i16) << if shift { 16 } else { 0 };
+                let value = i64::from(*b as i16) << if shift { 16 } else { 0 };
                 let sum = (i64::from(self.high[i]) << 16 | i64::from(self.low[i])) + value;
                 self.high[i] = (sum >> 16) as i32;
                 self.low[i] = sum as u16;

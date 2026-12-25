@@ -74,5 +74,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         count(p.shapes),
         each(Unit::Rdp, p.pixels)
     );
+    // How much the game asks of the machine itself, whatever the host takes for it.
+    let share = |cycles: f64| 100.0 * cycles / (93_750_000.0 / 60.0 * f64::from(frames));
+    println!(
+        "  busy: CPU {:.0} %, RSP {:.0} %, RDP {:.0} %",
+        100.0 - share(p.idle as f64),
+        share(p.rsp_instructions as f64 * 1.5),
+        share(p.rdp_cycles as f64)
+    );
     Ok(())
 }

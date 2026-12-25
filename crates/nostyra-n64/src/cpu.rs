@@ -140,7 +140,7 @@ impl Cpu {
     fn find(&self, address: u32) -> Option<(&TlbEntry, usize)> {
         let asid = self.cop0[cop0::ENTRY_HI] as u32 & 0xFF;
         self.tlb.iter().find_map(|entry| {
-            let size = (entry.mask | 0x1FFF) + 1 >> 1;
+            let size = ((entry.mask | 0x1FFF) + 1) >> 1;
             let covered = !(entry.mask | 0x1FFF);
             let hi = entry.hi as u32;
             let global = entry.lo[0] & entry.lo[1] & 1 != 0;

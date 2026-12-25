@@ -228,8 +228,8 @@ impl Textures {
         let from = image.address + (row * image.width + first) * 2;
         for n in 0..(last + 1).saturating_sub(first) {
             let colour = ram.read16(from + n * 2).to_be_bytes();
-            let at = (tile.address + n) as usize * 8 & (TMEM - 1);
-            for copy in self.memory[at..at + 8].chunks_exact_mut(2) {
+            let at = ((tile.address + n) as usize * 8) & (TMEM - 1);
+            for copy in self.memory[at..at + 8].as_chunks_mut::<2>().0 {
                 copy.copy_from_slice(&colour);
             }
         }
@@ -273,7 +273,7 @@ impl Textures {
 
     fn texel(&self, tile: &Tile, s: usize, t: usize) -> u32 {
         let raw = self.raw(tile, s, t);
-        let grey = |i: u32, a: u32| i * 0x01_0101 | a << 24;
+        let grey = |i: u32, a: u32| (i * 0x01_0101) | (a << 24);
         let ia16 = |raw: u16| grey(u32::from(raw >> 8), u32::from(raw & 0xFF));
         if self.has_palettes {
             return if self.palettes_are_ia {
@@ -370,5 +370,5 @@ fn rgba16(raw: u16) -> u32 {
         let value = raw >> shift & 31;
         value << 3 | value >> 2
     };
-    five(11) | five(6) << 8 | five(1) << 16 | (raw & 1) * 255 << 24
+    five(11) | five(6) << 8 | five(1) << 16 | ((raw & 1) * 255) << 24
 }

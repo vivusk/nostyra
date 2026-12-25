@@ -67,8 +67,8 @@ impl Console {
     }
 
     pub(crate) fn read_ai(&mut self, register: u32, now: u64) -> u32 {
-        let status = u32::from(self.ai.waiting.is_some()) * 0x8000_0001
-            | u32::from(self.ai.playing.is_some()) << 30
+        let status = (u32::from(self.ai.waiting.is_some()) * 0x8000_0001)
+            | (u32::from(self.ai.playing.is_some()) << 30)
             | u32::from(self.ai.enabled) << 25
             | 0x0110_0000;
         if register == 3 {

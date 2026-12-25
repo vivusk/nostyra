@@ -55,7 +55,7 @@ pub fn compare(
     for (at, ((old, old_slope), exact)) in places.zip(olds) {
         let at = address.wrapping_add(*at as u32 * 2);
         let raw = i32::from(ram.read16(at));
-        let hidden = i32::from(ram.hidden[at as usize / 2 & (RAM / 2 - 1)]);
+        let hidden = i32::from(ram.hidden[(at as usize / 2) & (RAM / 2 - 1)]);
         *old = unpack(raw >> 2);
         let exponent = raw >> 13;
         let mut steep = 1 << ((raw & 3) << 2 | hidden & 3);
@@ -78,7 +78,7 @@ pub fn compare(
         let far = each(|i| -i32::from(depth[i] + reach[i] >= old[i]) | exact[b][i]);
         let front = each(|i| -i32::from(depth[i] < old[i]));
         let empty = each(|i| -i32::from(old[i] == FARTHEST));
-        let overflow = each(|i| -(batch.coverage[b][i] + batch.old_coverage[b][i] >> 3 & 1));
+        let overflow = each(|i| -((batch.coverage[b][i] + batch.old_coverage[b][i]) >> 3 & 1));
         let passes = match modes.depth_mode {
             0 => each(|i| empty[i] | overflow[i] & front[i] | !overflow[i] & near[i]),
             1 => {
@@ -91,8 +91,8 @@ pub fn compare(
                             return coverage[i];
                         }
                         let shift = (steepest[i] & 0xFFFF).max(1).ilog2();
-                        let part = (old[i] >> shift) - (depth[i] >> shift) & 15;
-                        (part * coverage[i] >> 3 & 15).min(8)
+                        let part = ((old[i] >> shift) - (depth[i] >> shift)) & 15;
+                        ((part * coverage[i]) >> 3 & 15).min(8)
                     });
                 }
                 each(|i| empty[i] | overflow[i] & front[i] | !overflow[i] & near[i])
@@ -120,7 +120,7 @@ pub fn write(batch: &Batch, count: usize, address: u32, ram: &mut Ram) {
             let at = address.wrapping_add(*at as u32 * 2);
             let steep = (*slope as u32 & 0xFFFF).max(1).ilog2();
             ram.write16(at, (pack(*depth) << 2) as u16 | (steep >> 2) as u16);
-            ram.hidden[at as usize / 2 & (RAM / 2 - 1)] = (steep & 3) as u8;
+            ram.hidden[(at as usize / 2) & (RAM / 2 - 1)] = (steep & 3) as u8;
         }
     }
 }

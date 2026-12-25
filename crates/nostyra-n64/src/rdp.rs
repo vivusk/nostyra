@@ -262,6 +262,7 @@ impl Console {
         // 62.5 MHz against the 93.75 MHz of the CPU.
         let work = std::mem::take(&mut self.rdp.work) * 3 / 2;
         self.rdp.busy_until = self.rdp.busy_until.max(now) + work;
+        self.profile.count_rdp_cycles(work);
         if self.times[Event::Dp as usize] != NEVER {
             self.schedule(Event::Dp, self.rdp.busy_until);
         }

@@ -92,6 +92,21 @@ pub extern "C" fn save() -> usize {
     })
 }
 
+/// Goes on with the state in the buffer. `start` comes first.
+#[unsafe(no_mangle)]
+pub extern "C" fn load() -> bool {
+    HARNESS.with_borrow_mut(|harness| match &mut harness.console {
+        Some(console) => console.load_state(&harness.buffer),
+        None => false,
+    })
+}
+
+/// The bits of the FPU, see `fpu_check`.
+#[unsafe(no_mangle)]
+pub extern "C" fn fpu_digest() -> u64 {
+    nostyra_n64_libretro::fpu_check::digest()
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn buffer_address() -> *const u8 {
     HARNESS.with_borrow(|harness| harness.buffer.as_ptr())

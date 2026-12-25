@@ -42,6 +42,15 @@ pub struct Combiner {
     pub raw: u64,
     pub colour: [Inputs; 2],
     pub alpha: [Inputs; 2],
+    /// With one cycle and with two.
+    pub needs: [Needs; 2],
+}
+
+/// Which of the inputs that take work have to be there.
+#[derive(Clone, Copy, Default)]
+pub struct Needs {
+    pub textures: [bool; 2],
+    pub noise: bool,
 }
 
 fn usual(code: u64) -> Option<Source> {
@@ -108,7 +117,7 @@ fn alpha_inputs(a: u64, b: u64, c: u64, d: u64) -> Inputs {
 impl Combiner {
     pub fn new(raw: u64) -> Self {
         let bits = |low: u32, count: u32| raw >> low & ((1 << count) - 1);
-        Self {
+        let mut combiner = Self {
             raw,
             colour: [
                 colour_inputs(bits(52, 4), bits(28, 4), bits(47, 5), bits(15, 3)),
@@ -118,16 +127,30 @@ impl Combiner {
                 alpha_inputs(bits(44, 3), bits(12, 3), bits(41, 3), bits(9, 3)),
                 alpha_inputs(bits(21, 3), bits(3, 3), bits(18, 3), bits(0, 3)),
             ],
-        }
+            needs: Default::default(),
+        };
+        let first = |step| combiner.uses(step, Source::Texture0, Source::Texture0Alpha);
+        let second = |step| combiner.uses(step, Source::Texture1, Source::Texture1Alpha);
+        let noise = [0, 1].map(|step| combiner.uses(step, Source::Noise, Source::Noise));
+        combiner.needs = [
+            Needs {
+                textures: [first(1) || second(1), false],
+                noise: noise[1],
+            },
+            // The two textures change places after the first step.
+            Needs {
+                textures: [first(0) || second(1), second(0) || first(1)],
+                noise: noise[0] || noise[1],
+            },
+        ];
+        combiner
     }
 
-    /// Whether any of the steps from `first` on uses one of the sources.
-    pub fn uses(&self, first: usize, sources: &[Source]) -> bool {
-        self.colour[first..]
+    fn uses(&self, step: usize, one: Source, other: Source) -> bool {
+        self.colour[step]
             .iter()
-            .chain(&self.alpha[first..])
-            .flatten()
-            .any(|source| sources.contains(source))
+            .chain(&self.alpha[step])
+            .any(|source| *source == one || *source == other)
     }
 }
 

@@ -392,7 +392,9 @@ impl Console {
                 }
                 Kind::Idle => {
                     if self.next_event != u64::MAX {
-                        self.clock = self.clock.max(self.next_event);
+                        let until = self.clock.max(self.next_event);
+                        self.profile.count_idle(until - self.clock);
+                        self.clock = until;
                     }
                     next = start;
                     i = length;

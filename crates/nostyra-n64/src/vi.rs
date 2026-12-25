@@ -134,6 +134,7 @@ impl Vi {
     }
 }
 
+#[cfg_attr(target_arch = "wasm32", target_feature(enable = "simd128"))]
 fn read_line(ram: &Ram, at: usize, size: usize, width: usize, line: &mut Line) {
     let Line { colours, coverage } = line;
     let [red, green, blue] = colours;
@@ -181,6 +182,7 @@ struct Filters {
 }
 
 impl Filters {
+    #[cfg_attr(target_arch = "wasm32", target_feature(enable = "simd128"))]
     fn show(&self, lines: &[Line; 3], output: &mut [u32]) {
         let width = output.len();
         let [above, here, below] = lines;
@@ -243,6 +245,7 @@ impl Filters {
 
 /// Each of the eight neighbours that is brighter or darker by itself moves the colour by one
 /// step of the eight that the picture in RAM leaves out.
+#[inline(always)]
 fn undither(
     out: &mut [i16; LINE_BUFFER],
     above: &[i16; LINE_BUFFER],
@@ -271,6 +274,7 @@ fn undither(
 
 /// Guesses what is behind a pixel on an edge from the fully covered ones around it: the
 /// second brightest and the second darkest of them.
+#[inline(always)]
 fn smooth(lines: &[Line; 3], x: usize) -> [i16; 3] {
     let [above, here, below] = lines;
     let around = [

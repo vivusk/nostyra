@@ -175,6 +175,29 @@ impl Fpu {
             && self.control >> 7 & flag::INEXACT == 0;
     }
 
+    /// Any operation, with 32 full registers. The CPU has decoded it already; this is for
+    /// `fpu_check`.
+    pub fn execute(&mut self, opcode: u32) -> Result<(), Trap> {
+        let half = |shift: u32| (opcode >> shift & 31) as u8 * 2;
+        let (a, b, c) = (half(11), half(16), half(6));
+        match (opcode >> 21 & 31, opcode & 0x3F) {
+            (16, 0) => self.quick32::<0>(a, b, c, opcode),
+            (16, 1) => self.quick32::<1>(a, b, c, opcode),
+            (16, 2) => self.quick32::<2>(a, b, c, opcode),
+            (16, 3) => self.quick32::<3>(a, b, c, opcode),
+            (17, 0) => self.quick64::<0>(a, b, c, opcode),
+            (17, 1) => self.quick64::<1>(a, b, c, opcode),
+            (17, 2) => self.quick64::<2>(a, b, c, opcode),
+            (17, 3) => self.quick64::<3>(a, b, c, opcode),
+            _ => self.other(opcode, true),
+        }
+    }
+
+    /// Never lets the host calculate, until `control` changes.
+    pub fn always_exact(&mut self) {
+        self.quick = false;
+    }
+
     fn settings(&self) -> Settings {
         Settings {
             rounding: Rounding::from_bits(self.control),

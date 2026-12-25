@@ -7,7 +7,7 @@
 
 use crate::memory::Ram;
 use crate::rdp::Rdp;
-use crate::rdp_combine::{Source, Sources};
+use crate::rdp_combine::Sources;
 use crate::rdp_depth;
 use crate::rdp_modes::{Blend, Cycle, Modes};
 use crate::rdp_sample::sample;
@@ -160,29 +160,15 @@ impl Rdp {
             batch.slope[..blocks].fill([primitive.depth_slope as i32; 8]);
         }
 
-        let first = usize::from(!two_cycles);
         let combiner = &self.combiner;
-        let needs = [
-            combiner.uses(first, &[Source::Texture0, Source::Texture0Alpha]) || two_cycles,
-            two_cycles
-                && combiner.uses(
-                    0,
-                    &[
-                        Source::Texture0,
-                        Source::Texture0Alpha,
-                        Source::Texture1,
-                        Source::Texture1Alpha,
-                    ],
-                )
-                && needs_second(combiner),
-        ];
-        if primitive.has_texture && (needs[0] || combiner.uses(1, &[Source::Texture1])) {
+        let needs = &combiner.needs[usize::from(two_cycles)];
+        if primitive.has_texture && needs.textures != [false; 2] {
             if modes.perspective {
                 divide(batch, blocks);
             }
             for (n, texture) in batch.textures.iter_mut().enumerate() {
-                if n == 0 || needs[1] {
-                    let tile = primitive.tile + n & 7;
+                if needs.textures[n] {
+                    let tile = (primitive.tile + n) & 7;
                     let place = (&batch.s, &batch.t);
                     sample(
                         &mut self.textures,
@@ -195,7 +181,7 @@ impl Rdp {
                 }
             }
         }
-        if combiner.uses(first, &[Source::Noise]) {
+        if needs.noise {
             for value in &mut batch.noise.as_flattened_mut()[..count] {
                 *value = (random(&mut self.noise) & 7 << 6 | 0x20) as i32;
             }
@@ -249,19 +235,6 @@ impl Rdp {
     }
 }
 
-/// Whether the second texture is needed: the first step reads it under its own name, the
-/// second one under the name of the first.
-fn needs_second(combiner: &crate::rdp_combine::Combiner) -> bool {
-    let reads = |step: usize, wanted: [Source; 2]| {
-        combiner.colour[step]
-            .iter()
-            .chain(&combiner.alpha[step])
-            .any(|source| wanted.contains(source))
-    };
-    reads(0, [Source::Texture1, Source::Texture1Alpha])
-        || reads(1, [Source::Texture0, Source::Texture0Alpha])
-}
-
 pub fn random(state: &mut u32) -> u32 {
     *state ^= *state << 13;
     *state ^= *state >> 17;
@@ -300,7 +273,7 @@ fn read_image(batch: &mut Batch, count: usize, image: &crate::rdp::Image, ram: &
             for (at, (((red, green), blue), coverage)) in places.iter().zip(old) {
                 let at = *at as u32 * 2;
                 let raw = i32::from(ram.read16(at));
-                let hidden = ram.hidden[at as usize / 2 & (crate::memory::RAM / 2 - 1)];
+                let hidden = ram.hidden[(at as usize / 2) & (crate::memory::RAM / 2 - 1)];
                 *red = raw >> 8 & 0xF8;
                 *green = raw >> 3 & 0xF8;
                 *blue = raw << 2 & 0xF8;
@@ -331,13 +304,12 @@ fn fix_alpha(batch: &mut Batch, blocks: usize, modes: &Modes, noise: &mut u32) {
     let alpha = &mut batch.colour[3];
     let coverage = &mut batch.coverage;
     if modes.coverage_times_alpha {
-        for b in 0..blocks {
+        for (b, alpha) in alpha[..blocks].iter_mut().enumerate() {
             // 255 counts as one here.
-            let product =
-                each(|i| ((alpha[b][i] + (alpha[b][i] + 1 >> 8)) * coverage[b][i] + 4) >> 3);
+            let product = each(|i| ((alpha[i] + ((alpha[i] + 1) >> 8)) * coverage[b][i] + 4) >> 3);
             coverage[b] = each(|i| product[i] >> 5 & 15);
             if modes.alpha_from_coverage {
-                alpha[b] = each(|i| product[i].min(255));
+                *alpha = each(|i| product[i].min(255));
             }
             batch.alive[b] = each(|i| batch.alive[b][i] & -i32::from(coverage[b][i] != 0));
         }
@@ -345,7 +317,7 @@ fn fix_alpha(batch: &mut Batch, blocks: usize, modes: &Modes, noise: &mut u32) {
         for_all!(blocks, alpha, |b, i| (coverage[b][i] << 5).min(255));
     }
     if modes.alpha_dither != 3 {
-        for b in 0..blocks {
+        for (b, alpha) in alpha[..blocks].iter_mut().enumerate() {
             let (x, y) = (&batch.x[b], &batch.y[b]);
             let pattern = match modes.alpha_dither {
                 2 => each(|_| (random(noise) & 7) as i32),
@@ -360,7 +332,7 @@ fn fix_alpha(batch: &mut Batch, blocks: usize, modes: &Modes, noise: &mut u32) {
                 }
             };
             if !modes.alpha_from_coverage {
-                alpha[b] = each(|i| (alpha[b][i] + pattern[i]).min(255));
+                *alpha = each(|i| (alpha[i] + pattern[i]).min(255));
             }
             let shade = &mut batch.shade[3][b];
             *shade = each(|i| (shade[i] + pattern[i]).min(255));
@@ -452,7 +424,7 @@ fn blend(batch: &mut Batch, blocks: usize, modes: &Modes, fog: &[i32; 4], fixed:
         *coverage = match modes.coverage_mode {
             0 => each(|i| {
                 let clamped = sum[i] & 7 | overflow[i] & 7;
-                clamped & blends[i] | (coverage[i] - 1 & 7) & !blends[i]
+                clamped & blends[i] | ((coverage[i] - 1) & 7) & !blends[i]
             }),
             1 => each(|i| sum[i] & 7),
             2 => [7; 8],
@@ -517,7 +489,7 @@ fn write_image(batch: &mut Batch, count: usize, image: &crate::rdp::Image, ram: 
                 if *alive != 0 {
                     let at = *at as u32 * 2;
                     ram.write16(at, *value as u16);
-                    ram.hidden[at as usize / 2 & (crate::memory::RAM / 2 - 1)] =
+                    ram.hidden[(at as usize / 2) & (crate::memory::RAM / 2 - 1)] =
                         (coverage & 3) as u8;
                 }
             }

@@ -52,7 +52,7 @@ impl Console {
 
     fn copy_from_cartridge(&mut self, length: u32) {
         let (to, from) = (self.pi.ram_address, self.pi.cart_address);
-        let length = (length + 1 & !1).min((RAM as u32).saturating_sub(to));
+        let length = ((length + 1) & !1).min((RAM as u32).saturating_sub(to));
         self.cartridge.copy(from, &mut self.ram, to, length);
         self.code.written_range(to as usize, length as usize);
         self.pi.ram_address = to.wrapping_add(length) & 0x00FF_FFFE;

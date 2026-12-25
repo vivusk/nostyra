@@ -66,7 +66,7 @@ impl Code {
     /// Tells of a write to RAM.
     #[inline(always)]
     pub fn written(&mut self, at: u32) {
-        if self.pages[at as usize / PAGE & (RAM / PAGE - 1)] {
+        if self.pages[(at as usize / PAGE) & (RAM / PAGE - 1)] {
             self.forget(at as usize & (RAM - 1), 1);
         }
     }

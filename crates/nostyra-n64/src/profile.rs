@@ -22,6 +22,9 @@ pub struct Profile {
     pub rsp_instructions: u64,
     pub pixels: u64,
     pub shapes: u64,
+    /// Cycles of the CPU that it waited for an interrupt, and that the RDP worked.
+    pub idle: u64,
+    pub rdp_cycles: u64,
 }
 
 #[cfg(feature = "profile")]
@@ -59,6 +62,14 @@ impl Profile {
         self.pixels += pixels;
         self.shapes += shapes;
     }
+
+    pub fn count_idle(&mut self, cycles: u64) {
+        self.idle += cycles;
+    }
+
+    pub fn count_rdp_cycles(&mut self, cycles: u64) {
+        self.rdp_cycles += cycles;
+    }
 }
 
 #[cfg(not(feature = "profile"))]
@@ -73,4 +84,8 @@ impl Profile {
     pub fn count_rsp(&mut self, _instructions: u64) {}
     #[inline(always)]
     pub fn count_drawn(&mut self, _drawn: (u64, u64)) {}
+    #[inline(always)]
+    pub fn count_idle(&mut self, _cycles: u64) {}
+    #[inline(always)]
+    pub fn count_rdp_cycles(&mut self, _cycles: u64) {}
 }

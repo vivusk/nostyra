@@ -451,10 +451,10 @@ impl Rdp {
         let across = i32::from(across) >> if self.image.size == 1 { 3 } else { 2 };
         for y in top.max(scissor.top >> 2)..(field(32) + 1).min((scissor.bottom + 3) >> 2) {
             self.work += 4 + (to - from).max(0) as u64 / 4;
-            let t = i32::from(t) + (i32::from(down) * (y - top) >> 5);
+            let t = i32::from(t) + ((i32::from(down) * (y - top)) >> 5);
             let t = wrap_one(t, &descriptor.t);
             for x in from..to {
-                let s = i32::from(s) + (across * (x - left) >> 5);
+                let s = i32::from(s) + ((across * (x - left)) >> 5);
                 let s = wrap_one(s, &descriptor.s);
                 let raw = self.textures.raw(&descriptor, s, t);
                 let at = (row + y * self.image.width as i32 + x) as u32;

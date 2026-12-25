@@ -12,6 +12,7 @@ mod code;
 pub mod console;
 mod cpu;
 mod fpu;
+pub mod fpu_check;
 mod libretro_core;
 mod memory;
 mod op;
@@ -31,5 +32,9 @@ mod run;
 mod save_state;
 mod si;
 pub mod soft_float;
+#[cfg(test)]
+mod state_tests;
 mod vector;
 mod vi;
+#[cfg(test)]
+mod wasm_tests;

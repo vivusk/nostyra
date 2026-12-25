@@ -79,7 +79,7 @@ impl Rsp {
 
     pub fn set_pc(&mut self, value: u32) {
         self.next = value >> 2 & 0x3FF;
-        self.after = self.next + 1 & 0x3FF;
+        self.after = (self.next + 1) & 0x3FF;
     }
 
     fn opcode(&self, index: usize) -> u32 {
@@ -179,7 +179,7 @@ impl Rsp {
             cycles += u64::from(self.costs[index]);
             *count += 1;
             self.next = self.after;
-            self.after = self.next + 1 & 0x3FF;
+            self.after = (self.next + 1) & 0x3FF;
 
             macro_rules! a {
                 () => {
@@ -244,13 +244,13 @@ impl Rsp {
                 Kind::ShiftRightSignedBy => set!((b!() as i32 >> (a!() & 31)) as u32),
                 Kind::Jump => self.after = op.imm,
                 Kind::JumpLink => {
-                    set!((self.next + 1 & 0x3FF) * 4);
+                    set!(((self.next + 1) & 0x3FF) * 4);
                     self.after = op.imm;
                 }
                 Kind::JumpRegister => self.after = a!() >> 2 & 0x3FF,
                 Kind::JumpRegisterLink => {
                     let target = a!() >> 2 & 0x3FF;
-                    set!((self.next + 1 & 0x3FF) * 4);
+                    set!(((self.next + 1) & 0x3FF) * 4);
                     self.after = target;
                 }
                 Kind::BranchEqual => branch!(a!() == b!()),
@@ -260,7 +260,7 @@ impl Rsp {
                 Kind::BranchNegative | Kind::BranchNotNegative => {
                     let holds = ((a!() as i32) < 0) == (op.kind == Kind::BranchNegative);
                     if op.c == 31 {
-                        set!((self.next + 1 & 0x3FF) * 4);
+                        set!(((self.next + 1) & 0x3FF) * 4);
                     }
                     branch!(holds);
                 }
@@ -504,14 +504,14 @@ impl Rsp {
                 let at = at(scale);
                 let (line, start) = (at & !7, (at & 7) as usize + 16 - first);
                 let byte = |n: usize| {
-                    let place = start + n * step & 15;
+                    let place = (start + n * step) & 15;
                     u16::from(self.dmem[(line as usize + place) & 0xFFF]) << shift
                 };
                 let lanes: Lanes = if kind == 9 {
                     // Only half of the lanes are written.
                     let mut lanes = self.vector.v[usize::from(vt)];
-                    for n in first / 2..(first / 2 + 4).min(8) {
-                        lanes[n] = byte(n & 3);
+                    for (n, lane) in lanes.iter_mut().enumerate().skip(first / 2).take(4) {
+                        *lane = byte(n & 3);
                     }
                     lanes
                 } else {
@@ -525,7 +525,7 @@ impl Rsp {
                 let line = at & !7;
                 let start = first + (at as usize & 8);
                 for n in 0..8 {
-                    let register = usize::from(vt & !7) | (first / 2 + n & 7);
+                    let register = usize::from(vt & !7) | ((first / 2 + n) & 7);
                     for half in 0..2 {
                         let place = (start + n * 2 + half) & 15;
                         let byte = self.dmem[(line as usize + place) & 0xFFF];
@@ -560,7 +560,7 @@ impl Rsp {
                 let v = self.vector.v[usize::from(vt)];
                 for n in 0..8 {
                     // The upper eight elements are stored in the other way.
-                    let place = first + n & 15;
+                    let place = (first + n) & 15;
                     let shift = if (place < 8) == (kind == 6) { 8 } else { 7 };
                     self.dmem[(at as usize + n) & 0xFFF] = (v[place & 7] >> shift) as u8;
                 }
@@ -573,7 +573,7 @@ impl Rsp {
                     let place = first + n * 2;
                     let value =
                         u16::from_be_bytes([lane_byte(&v, place), lane_byte(&v, place + 1)]);
-                    let to = line as usize + (start + n * 2 & 15);
+                    let to = line as usize + ((start + n * 2) & 15);
                     self.dmem[to & 0xFFF] = (value >> 7) as u8;
                 }
             }
@@ -594,7 +594,7 @@ impl Rsp {
                 };
                 for (n, lane) in lanes.into_iter().enumerate() {
                     let value = v.get(lane).copied().unwrap_or(0);
-                    let to = line as usize + (start + n * 4 & 15);
+                    let to = line as usize + ((start + n * 4) & 15);
                     self.dmem[to & 0xFFF] = (value >> 7) as u8;
                 }
             }
@@ -603,7 +603,7 @@ impl Rsp {
                 let (line, start) = (at & !7, at as usize & 7);
                 let v = self.vector.v[usize::from(vt)];
                 for n in 0..16 {
-                    let to = line as usize + (start + n & 15);
+                    let to = line as usize + ((start + n) & 15);
                     self.dmem[to & 0xFFF] = lane_byte(&v, first + n);
                 }
             }
@@ -611,10 +611,10 @@ impl Rsp {
                 let at = at(4);
                 let (line, start) = (at & !7, at as usize & 7);
                 for n in 0..8 {
-                    let register = usize::from(vt & !7) | (first / 2 + n & 7);
+                    let register = usize::from(vt & !7) | ((first / 2 + n) & 7);
                     let value = self.vector.v[register][n].to_be_bytes();
                     for (half, byte) in value.into_iter().enumerate() {
-                        let to = line as usize + (start + n * 2 + half & 15);
+                        let to = line as usize + ((start + n * 2 + half) & 15);
                         self.dmem[to & 0xFFF] = byte;
                     }
                 }
@@ -754,11 +754,14 @@ impl Console {
                 } else {
                     &mut self.rsp.imem
                 };
-                let inside = memory[place..place + count].chunks_exact_mut(4);
+                let inside = memory[place..place + count]
+                    .as_chunks_mut::<4>()
+                    .0
+                    .iter_mut();
                 if ram + count <= RAM {
                     let outside = &mut self.ram.bytes[ram..ram + count];
                     // The two differ in the order of the bytes in a word.
-                    for (inside, outside) in inside.zip(outside.chunks_exact_mut(4)) {
+                    for (inside, outside) in inside.zip(outside.as_chunks_mut::<4>().0) {
                         let (from, to) = if to_rsp {
                             (outside, inside)
                         } else {

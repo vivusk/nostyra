@@ -26,7 +26,7 @@ impl Cartridge {
         let mut rom = file.to_vec();
         rom.resize(file.len().next_multiple_of(4), 0);
         if order != 3 {
-            for word in rom.chunks_exact_mut(4) {
+            for word in rom.as_chunks_mut::<4>().0 {
                 let old = [word[0], word[1], word[2], word[3]];
                 for n in 0..4 {
                     word[n ^ 3] = old[n ^ order];
