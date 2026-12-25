@@ -106,7 +106,15 @@ impl Console {
             let size = if thumb { 2 } else { 4 };
             self.memory.mark(place, size, CODE[SIDE]);
         }
-        self.cores[SIDE].code.ops[at] = op;
+        let ops = &mut self.cores[SIDE].code.ops;
+        ops[at] = op;
+        if op.kind == Kind::Careful {
+            ops[at + 1] = Op {
+                kind: op.inner,
+                cost: 0,
+                ..op
+            };
+        }
     }
 
     /// Any calculation with R15 as its destination. Gives the address to go to.
@@ -120,6 +128,7 @@ impl Console {
             0
         };
         cpu.r[15] = cpu.r[15].wrapping_add(late);
+        let carry = cpu.flags.c & 1;
         let second = if opcode >> 25 & 1 != 0 {
             (opcode & 0xFF).rotate_right(opcode >> 7 & 30)
         } else {
@@ -132,10 +141,9 @@ impl Console {
                 (_, _, by) => (shift::ROTATE, by),
             };
             let op = pick(13, false, Some(form), [0, 0, register(0)], by);
-            shifted_with_carry(cpu, &op).0
+            shifted_with_carry(&cpu.r, carry, &op).0
         };
         let first = cpu.reg(register(16));
-        let carry = cpu.c & 1;
         let result = match kind {
             0 => first & second,
             1 => first ^ second,

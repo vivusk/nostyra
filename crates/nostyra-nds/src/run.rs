@@ -1,30 +1,38 @@
 //! Runs decoded instructions.
 
 use crate::console::Console;
-use crate::cpu::Cpu;
+use crate::cpu::Flags;
 use crate::op::{address, shift, Kind, Op, LATE_PC};
 
 /// Register `c`, moved as the instruction says.
 #[inline(always)]
-fn shifted(cpu: &Cpu, op: &Op) -> u32 {
+fn shifted(r: &[u32; 16], carry: u32, op: &Op) -> u32 {
     if op.d & 15 == shift::LEFT {
-        cpu.reg(op.c) << (op.imm & 31)
+        r[usize::from(op.c & 15)] << (op.imm & 31)
     } else {
-        shifted_with_carry(cpu, op).0
+        shifted_with_carry(r, carry, op).0
     }
 }
 
 /// The same, and the carry it leaves.
+#[inline(always)]
+pub fn shifted_with_carry(r: &[u32; 16], carry: u32, op: &Op) -> (u32, u32) {
+    let by = if op.d & 15 >= shift::LEFT_BY && op.d & 15 != shift::ROTATED {
+        r[op.imm as usize & 15] & 0xFF
+    } else {
+        op.imm
+    };
+    any_shift(op.d & 15, r[usize::from(op.c & 15)], by, carry)
+}
+
+/// Takes no `Op`: a reference to it would force the main loop to keep it in memory.
 #[inline(never)]
-pub fn shifted_with_carry(cpu: &Cpu, op: &Op) -> (u32, u32) {
-    let value = cpu.reg(op.c);
-    let carry = cpu.c;
-    let by_number = |form, by| shift_by(form, value, by, carry);
-    match op.d & 15 {
+fn any_shift(form: u8, value: u32, by: u32, carry: u32) -> (u32, u32) {
+    match form {
         shift::ROTATE_CARRY => (value >> 1 | carry << 31, value & 1),
-        shift::ROTATED => (op.imm, op.imm >> 31),
-        form @ 0..=3 => by_number(form, op.imm),
-        form => by_number((form - shift::LEFT_BY) & 3, cpu.reg(op.imm as u8) & 0xFF),
+        shift::ROTATED => (by, by >> 31),
+        form @ 0..=3 => shift_by(form, value, by, carry),
+        form => shift_by((form - shift::LEFT_BY) & 3, value, by, carry),
     }
 }
 
@@ -56,21 +64,21 @@ fn shift_by(form: u8, value: u32, by: u32, carry: u32) -> (u32, u32) {
 
 /// The address of an `Any` transfer; changes the base.
 #[inline(always)]
-fn any_address(cpu: &mut Cpu, op: &Op) -> u32 {
+fn any_address(r: &mut [u32; 16], carry: u32, op: &Op) -> u32 {
     let offset = if op.d & address::REGISTER == 0 {
         op.imm
     } else {
-        let offset = shifted(cpu, op);
+        let offset = shifted(r, carry, op);
         if op.d & address::DOWN != 0 {
             offset.wrapping_neg()
         } else {
             offset
         }
     };
-    let base = cpu.reg(op.b);
+    let base = r[usize::from(op.b & 15)];
     let moved = base.wrapping_add(offset);
     if op.d & (address::BEFORE | address::AFTER) != 0 {
-        cpu.set_reg(op.b, moved);
+        r[usize::from(op.b & 15)] = moved;
     }
     if op.d & address::AFTER != 0 {
         base
@@ -93,49 +101,74 @@ impl Console {
         let mut clock = self.cores[SIDE].clock;
         let mut at = self.locate::<SIDE>(self.cores[SIDE].pc);
 
-        macro_rules! cpu {
-            () => {
-                self.cores[SIDE].cpu
-            };
+        // Copies of what every instruction needs, which can stay in the computer's
+        // registers. `sync` and `reload` go around everything that uses the originals.
+        let mut r: [u32; 16] = self.cores[SIDE].cpu.r;
+        let mut flags: Flags = self.cores[SIDE].cpu.flags;
+        let mut ops: Vec<Op> = std::mem::take(&mut self.cores[SIDE].code.ops);
+        macro_rules! sync {
+            () => {{
+                let core = &mut self.cores[SIDE];
+                core.cpu.r = r;
+                core.cpu.flags = flags;
+                core.clock = clock;
+                std::mem::swap(&mut core.code.ops, &mut ops);
+            }};
+        }
+        macro_rules! reload {
+            () => {{
+                let core = &mut self.cores[SIDE];
+                r = core.cpu.r;
+                flags = core.cpu.flags;
+                std::mem::swap(&mut core.code.ops, &mut ops);
+            }};
+        }
+        /// For what only needs the decoded instructions.
+        macro_rules! with_ops {
+            ($work:expr) => {{
+                std::mem::swap(&mut self.cores[SIDE].code.ops, &mut ops);
+                let result = $work;
+                std::mem::swap(&mut self.cores[SIDE].code.ops, &mut ops);
+                result
+            }};
         }
         /// Stops here; `$next` is the address to go on at.
         macro_rules! leave {
             ($next:expr) => {{
                 let next = $next;
-                let core = &mut self.cores[SIDE];
-                core.pc = next;
-                core.clock = clock;
+                sync!();
+                self.cores[SIDE].pc = next;
                 return;
             }};
         }
 
         'next: loop {
-            let Some(&op) = self.cores[SIDE].code.ops.get(at) else {
+            // A reference: each instruction then reads only the fields it needs.
+            let Some(op) = ops.get(at) else {
                 debug_assert!(false, "outside of any page");
                 leave!(self.cores[SIDE].pc)
             };
-            at += 1;
+            at = (at | 1) + 1;
             clock += u64::from(op.cost);
-            let mut kind = op.kind;
 
             macro_rules! a {
                 () => {
-                    cpu!().r[usize::from(op.a & 15)]
+                    r[usize::from(op.a & 15)]
                 };
             }
             macro_rules! b {
                 () => {
-                    cpu!().r[usize::from(op.b & 15)]
+                    r[usize::from(op.b & 15)]
                 };
             }
             macro_rules! c {
                 () => {
-                    cpu!().r[usize::from(op.c & 15)]
+                    r[usize::from(op.c & 15)]
                 };
             }
             macro_rules! d {
                 () => {
-                    cpu!().r[usize::from(op.d & 15)]
+                    r[usize::from(op.d & 15)]
                 };
             }
             macro_rules! set {
@@ -149,43 +182,43 @@ impl Console {
                 ($value:expr) => {{
                     let value = $value;
                     a!() = value;
-                    cpu!().set_nz(value);
+                    flags.set_nz(value);
                 }};
             }
             /// With the carry of the shifter.
             macro_rules! logic_shifted {
                 (|$second:ident| $value:expr) => {{
-                    let ($second, carry) = shifted_with_carry(&cpu!(), &op);
+                    let ($second, carry) = shifted_with_carry(&r, flags.c, op);
                     let value = $value;
-                    cpu!().c = carry;
+                    flags.c = carry;
                     a!() = value;
-                    cpu!().set_nz(value);
+                    flags.set_nz(value);
                 }};
             }
             macro_rules! test {
                 ($value:expr) => {{
                     let value = $value;
-                    cpu!().set_nz(value);
+                    flags.set_nz(value);
                 }};
             }
             macro_rules! test_shifted {
                 (|$second:ident| $value:expr) => {{
-                    let ($second, carry) = shifted_with_carry(&cpu!(), &op);
+                    let ($second, carry) = shifted_with_carry(&r, flags.c, op);
                     let value = $value;
-                    cpu!().c = carry;
-                    cpu!().set_nz(value);
+                    flags.c = carry;
+                    flags.set_nz(value);
                 }};
             }
             macro_rules! moved {
                 () => {
-                    shifted(&cpu!(), &op)
+                    shifted(&r, flags.c, op)
                 };
             }
             /// `x + y + carry` with flags.
             macro_rules! sum {
                 ($x:expr, $y:expr, $carry:expr) => {{
                     let (x, y, carry) = ($x, $y, $carry);
-                    cpu!().add(x, y, carry)
+                    flags.add(x, y, carry)
                 }};
             }
             macro_rules! load {
@@ -210,7 +243,7 @@ impl Console {
                     match self.memory.store::<SIDE, _>(address, bytes) {
                         Some(wait) => clock += wait,
                         None => {
-                            clock += self.store_slowly::<SIDE, _>(address, bytes, clock);
+                            clock += with_ops!(self.store_slowly::<SIDE, _>(address, bytes, clock));
                             if self.cores[SIDE].waits {
                                 leave!(self.cores[SIDE].code.address(at))
                             }
@@ -254,7 +287,7 @@ impl Console {
             }
             macro_rules! any {
                 () => {
-                    any_address(&mut cpu!(), &op)
+                    any_address(&mut r, flags.c, op)
                 };
             }
             macro_rules! jump {
@@ -265,7 +298,7 @@ impl Console {
                     }
                     at = match self.cores[SIDE].code.local(target) {
                         Some(at) => at,
-                        None => self.locate::<SIDE>(target),
+                        None => with_ops!(self.locate::<SIDE>(target)),
                     };
                     continue 'next;
                 }};
@@ -291,31 +324,31 @@ impl Console {
                 }};
             }
 
-            'again: loop {
+            {
                 use Kind::*;
-                match kind {
+                match op.kind {
                     Careful => {
-                        if !cpu!().passes(op.cond & 15) {
+                        if !flags.passes(op.cond & 15) {
                             continue 'next;
                         }
-                        let core = &mut self.cores[SIDE];
+                        let core = &self.cores[SIDE];
                         let size = if core.cpu.thumb { 2 } else { 4 };
                         let ahead = if op.cond & LATE_PC != 0 {
                             2 * size
                         } else {
                             size
                         };
-                        core.cpu.r[15] = core.code.address(at).wrapping_add(ahead);
-                        kind = op.inner;
-                        continue 'again;
+                        r[15] = core.code.address(at).wrapping_add(ahead);
+                        // The instruction itself waits next to this one.
+                        at -= 1;
                     }
                     Undecoded => {
-                        at -= 1;
-                        self.decode_at::<SIDE>(at);
+                        at -= 2;
+                        with_ops!(self.decode_at::<SIDE>(at));
                     }
                     NextPage => {
                         // Also the place to look at events in code without jumps.
-                        jump!(self.cores[SIDE].code.address(at - 1))
+                        jump!(self.cores[SIDE].code.address(at - 2))
                     }
                     Nop => {}
 
@@ -357,17 +390,17 @@ impl Console {
                     LslNumber => set!(c!() << (op.imm & 31)),
                     LslsNumber => {
                         let value = c!();
-                        cpu!().c = value >> ((32 - op.imm) & 31) & 1;
+                        flags.c = value >> ((32 - op.imm) & 31) & 1;
                         logic!(value << (op.imm & 31))
                     }
                     LsrsNumber => {
                         let value = c!();
-                        cpu!().c = value >> ((op.imm - 1) & 31) & 1;
+                        flags.c = value >> ((op.imm - 1) & 31) & 1;
                         logic!(value >> (op.imm & 31))
                     }
                     AsrsNumber => {
                         let value = c!();
-                        cpu!().c = value >> ((op.imm - 1) & 31) & 1;
+                        flags.c = value >> ((op.imm - 1) & 31) & 1;
                         logic!((value as i32 >> (op.imm & 31)) as u32)
                     }
 
@@ -387,22 +420,22 @@ impl Console {
                     AddsNumber => set!(sum!(b!(), op.imm, 0)),
                     AddsRegister => set!(sum!(b!(), c!(), 0)),
                     AddsShifted => set!(sum!(b!(), moved!(), 0)),
-                    AdcNumber => set!(b!().wrapping_add(op.imm).wrapping_add(cpu!().c)),
-                    AdcShifted => set!(b!().wrapping_add(moved!()).wrapping_add(cpu!().c)),
-                    AdcsNumber => set!(sum!(b!(), op.imm, cpu!().c)),
-                    AdcsShifted => set!(sum!(b!(), moved!(), cpu!().c)),
-                    SbcNumber => set!(b!().wrapping_add(!op.imm).wrapping_add(cpu!().c)),
-                    SbcShifted => set!(b!().wrapping_add(!moved!()).wrapping_add(cpu!().c)),
-                    SbcsNumber => set!(sum!(b!(), !op.imm, cpu!().c)),
-                    SbcsShifted => set!(sum!(b!(), !moved!(), cpu!().c)),
-                    RscNumber => set!(op.imm.wrapping_add(!b!()).wrapping_add(cpu!().c)),
-                    RscShifted => set!(moved!().wrapping_add(!b!()).wrapping_add(cpu!().c)),
-                    RscsNumber => set!(sum!(op.imm, !b!(), cpu!().c)),
-                    RscsShifted => set!(sum!(moved!(), !b!(), cpu!().c)),
+                    AdcNumber => set!(b!().wrapping_add(op.imm).wrapping_add(flags.c)),
+                    AdcShifted => set!(b!().wrapping_add(moved!()).wrapping_add(flags.c)),
+                    AdcsNumber => set!(sum!(b!(), op.imm, flags.c)),
+                    AdcsShifted => set!(sum!(b!(), moved!(), flags.c)),
+                    SbcNumber => set!(b!().wrapping_add(!op.imm).wrapping_add(flags.c)),
+                    SbcShifted => set!(b!().wrapping_add(!moved!()).wrapping_add(flags.c)),
+                    SbcsNumber => set!(sum!(b!(), !op.imm, flags.c)),
+                    SbcsShifted => set!(sum!(b!(), !moved!(), flags.c)),
+                    RscNumber => set!(op.imm.wrapping_add(!b!()).wrapping_add(flags.c)),
+                    RscShifted => set!(moved!().wrapping_add(!b!()).wrapping_add(flags.c)),
+                    RscsNumber => set!(sum!(op.imm, !b!(), flags.c)),
+                    RscsShifted => set!(sum!(moved!(), !b!(), flags.c)),
                     TstNumber => {
                         // A rotated number changes the carry.
                         if op.d == shift::ROTATED {
-                            cpu!().c = op.imm >> 31;
+                            flags.c = op.imm >> 31;
                         }
                         test!(b!() & op.imm)
                     }
@@ -426,7 +459,10 @@ impl Console {
                         sum!(b!(), moved!(), 0);
                     }
                     CalculatePc => {
+                        let op = *op;
+                        sync!();
                         let target = self.calculate_pc::<SIDE>(op.imm);
+                        reload!();
                         jump!(target)
                     }
 
@@ -452,11 +488,21 @@ impl Console {
                         d!() = result as u32;
                         a!() = (result >> 32) as u32;
                         if op.imm & 4 != 0 {
-                            cpu!().set_nz_long(result);
+                            flags.set_nz_long(result);
                         }
                     }
-                    MultiplyHalves => cpu!().multiply_halves(op.imm),
-                    Saturate => cpu!().saturate(op.imm),
+                    MultiplyHalves => {
+                        let op = *op;
+                        sync!();
+                        self.cores[SIDE].cpu.multiply_halves(op.imm);
+                        reload!()
+                    }
+                    Saturate => {
+                        let op = *op;
+                        sync!();
+                        self.cores[SIDE].cpu.saturate(op.imm);
+                        reload!()
+                    }
                     CountZeros => set!(c!().leading_zeros()),
 
                     LoadWord => set!(word!(b!().wrapping_add(op.imm))),
@@ -505,34 +551,49 @@ impl Console {
                         let address = any!() & !7;
                         let low = u32::from_le_bytes(load!(4, address));
                         let high = u32::from_le_bytes(load!(4, address | 4));
-                        cpu!().set_reg(op.a & 14, low);
+                        r[usize::from(op.a & 14)] = low;
                         if op.a & 14 != 14 {
-                            cpu!().set_reg(op.a | 1, high);
+                            r[usize::from(op.a & 14) + 1] = high;
                         }
                     }
                     StoreDouble => {
-                        let values = [cpu!().reg(op.a & 14), cpu!().reg(op.a | 1)];
+                        let first = usize::from(op.a & 14);
+                        let values = [r[first], r[first + 1]];
                         let address = any!() & !7;
                         store!(address, values[0].to_le_bytes());
                         store!(address | 4, values[1].to_le_bytes())
                     }
-                    LoadMany => clock += self.load_many::<SIDE>(op.a, op.b, op.imm, clock),
-                    LoadManyJump => {
+                    LoadMany => {
+                        let op = *op;
+                        sync!();
                         clock += self.load_many::<SIDE>(op.a, op.b, op.imm, clock);
-                        let target = cpu!().r[15];
+                        reload!()
+                    }
+                    LoadManyJump => {
+                        let op = *op;
+                        sync!();
+                        clock += self.load_many::<SIDE>(op.a, op.b, op.imm, clock);
                         if op.a & crate::op::block::USER != 0 {
+                            let target = self.cores[SIDE].cpu.r[15];
                             self.restore_status::<SIDE>();
-                            let thumb = u32::from(cpu!().thumb);
+                            reload!();
+                            let thumb = u32::from(self.cores[SIDE].cpu.thumb);
                             jump!(target & !(3 >> thumb))
-                        } else if SIDE == 0 {
+                        }
+                        reload!();
+                        let target = r[15];
+                        if SIDE == 0 {
                             exchange!(target)
                         } else {
-                            let thumb = u32::from(cpu!().thumb);
+                            let thumb = u32::from(self.cores[SIDE].cpu.thumb);
                             jump!(target & !(3 >> thumb))
                         }
                     }
                     StoreMany => {
+                        let op = *op;
+                        sync!();
                         clock += self.store_many::<SIDE>(op.a, op.b, op.imm, clock);
+                        reload!();
                         if self.cores[SIDE].waits {
                             leave!(self.cores[SIDE].code.address(at))
                         }
@@ -550,74 +611,85 @@ impl Console {
 
                     Branch => jump!(op.imm),
                     BranchIf => {
-                        if cpu!().passes(op.d) {
+                        if flags.passes(op.d) {
                             clock += 2 << SIDE;
                             jump!(op.imm)
                         }
                     }
                     BranchLink => {
-                        cpu!().r[14] = return_address!();
+                        r[14] = return_address!();
                         jump!(op.imm)
                     }
                     BranchLinkExchange => {
-                        cpu!().r[14] = return_address!();
+                        r[14] = return_address!();
                         exchange!(op.imm)
                     }
                     BranchExchange => exchange!(c!()),
                     BranchLinkExchangeRegister => {
                         let target = c!();
-                        cpu!().r[14] = return_address!();
+                        r[14] = return_address!();
                         exchange!(target)
                     }
                     BranchRegister => {
-                        let thumb = u32::from(cpu!().thumb);
+                        let thumb = u32::from(self.cores[SIDE].cpu.thumb);
                         jump!(c!() & !(3 >> thumb))
                     }
                     CallSuffix => {
-                        let target = cpu!().r[14].wrapping_add(op.imm);
-                        cpu!().r[14] = return_address!();
+                        let target = r[14].wrapping_add(op.imm);
+                        r[14] = return_address!();
                         jump!(target & !1)
                     }
                     CallSuffixExchange => {
-                        let target = cpu!().r[14].wrapping_add(op.imm);
-                        cpu!().r[14] = return_address!();
+                        let target = r[14].wrapping_add(op.imm);
+                        r[14] = return_address!();
                         exchange!(target & !3)
                     }
                     SoftwareInterrupt => {
                         let next = self.cores[SIDE].code.address(at);
-                        self.cores[SIDE].clock = clock;
+                        let op = *op;
+                        sync!();
                         self.software_interrupt::<SIDE>(op.imm, next);
                         return;
                     }
                     Service => {
-                        self.cores[SIDE].clock = clock;
+                        let op = *op;
+                        sync!();
                         self.bios_service::<SIDE>(op.imm);
                         return;
                     }
                     Undefined => {
                         let next = self.cores[SIDE].code.address(at);
-                        self.cores[SIDE].clock = clock;
+                        sync!();
                         self.undefined_instruction::<SIDE>(next);
                         return;
                     }
                     ReadStatus => {
-                        let cpu = &mut cpu!();
+                        let op = *op;
+                        sync!();
+                        let cpu = &mut self.cores[SIDE].cpu;
                         let value = if op.d != 0 { cpu.spsr() } else { cpu.cpsr() };
                         cpu.set_reg(op.a, value);
+                        reload!()
                     }
                     WriteStatus => {
                         let value = if op.b != 0 { c!() } else { op.imm };
+                        let op = *op;
+                        sync!();
                         self.write_status::<SIDE>(op.a, op.d != 0, value);
+                        reload!()
                     }
                     Coprocessor => {
                         // Afterwards the memory may lie elsewhere.
                         let next = self.cores[SIDE].code.address(at);
-                        if self.coprocessor(op.imm) {
+                        let op = *op;
+                        sync!();
+                        let leaves = self.coprocessor(op.imm);
+                        reload!();
+                        if leaves {
                             leave!(next)
                         }
                     }
                 }
-                continue 'next;
             }
         }
     }

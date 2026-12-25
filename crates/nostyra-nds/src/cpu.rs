@@ -15,10 +15,9 @@ pub const SYSTEM: u8 = 0x1F;
 
 pub const THUMB: u32 = 0x20;
 
-#[derive(Clone, Default, PartialEq, Debug)]
-pub struct Cpu {
-    /// R15 is only right while an instruction that uses it runs.
-    pub r: [u32; 16],
+/// The flags that almost every instruction needs, in the form that is made fastest.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub struct Flags {
     /// N is bit 31.
     pub n: u32,
     /// Z is set if this is zero.
@@ -27,6 +26,15 @@ pub struct Cpu {
     pub c: u32,
     /// V is bit 31.
     pub v: u32,
+}
+
+state_fields!(Flags: n, z, c, v);
+
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Cpu {
+    /// R15 is only right while an instruction that uses it runs.
+    pub r: [u32; 16],
+    pub flags: Flags,
     pub q: bool,
     pub mode: u8,
     pub irq_off: bool,
@@ -39,7 +47,7 @@ pub struct Cpu {
     pub spsr: [u32; 6],
 }
 
-state_fields!(Cpu: r, n, z, c, v, q, mode, irq_off, fiq_off, thumb, banked, high, spsr);
+state_fields!(Cpu: r, flags, q, mode, irq_off, fiq_off, thumb, banked, high, spsr);
 
 fn bank(mode: u8) -> usize {
     match mode {
@@ -52,23 +60,14 @@ fn bank(mode: u8) -> usize {
     }
 }
 
-impl Cpu {
-    #[inline(always)]
-    pub fn reg(&self, index: u8) -> u32 {
-        self.r[usize::from(index & 15)]
-    }
-
-    #[inline(always)]
-    pub fn set_reg(&mut self, index: u8, value: u32) {
-        self.r[usize::from(index & 15)] = value;
-    }
-
+impl Flags {
     #[inline(always)]
     pub fn set_nz(&mut self, result: u32) {
         (self.n, self.z) = (result, result);
     }
 
     /// N and Z of a 64-bit result.
+    #[inline(always)]
     pub fn set_nz_long(&mut self, result: u64) {
         self.n = (result >> 32) as u32;
         self.z = (result | result >> 32) as u32;
@@ -101,12 +100,24 @@ impl Cpu {
         };
         passes != (condition & 1 != 0)
     }
+}
+
+impl Cpu {
+    #[inline(always)]
+    pub fn reg(&self, index: u8) -> u32 {
+        self.r[usize::from(index & 15)]
+    }
+
+    #[inline(always)]
+    pub fn set_reg(&mut self, index: u8, value: u32) {
+        self.r[usize::from(index & 15)] = value;
+    }
 
     pub fn cpsr(&self) -> u32 {
-        self.n & 1 << 31
-            | u32::from(self.z == 0) << 30
-            | (self.c & 1) << 29
-            | self.v >> 31 << 28
+        self.flags.n & 1 << 31
+            | u32::from(self.flags.z == 0) << 30
+            | (self.flags.c & 1) << 29
+            | self.flags.v >> 31 << 28
             | u32::from(self.q) << 27
             | u32::from(self.irq_off) << 7
             | u32::from(self.fiq_off) << 6
@@ -115,10 +126,10 @@ impl Cpu {
     }
 
     fn set_flags(&mut self, cpsr: u32) {
-        self.n = cpsr;
-        self.z = !cpsr & 1 << 30;
-        self.c = cpsr >> 29 & 1;
-        self.v = cpsr << 3;
+        self.flags.n = cpsr;
+        self.flags.z = !cpsr & 1 << 30;
+        self.flags.c = cpsr >> 29 & 1;
+        self.flags.v = cpsr << 3;
         self.q = cpsr >> 27 & 1 != 0;
     }
 

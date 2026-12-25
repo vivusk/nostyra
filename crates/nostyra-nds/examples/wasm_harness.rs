@@ -82,5 +82,3 @@ pub extern "C" fn load() -> bool {
         console.as_mut().is_some_and(|c| c.load_state(buffer))
     })
 }
-
-fn main() {}
