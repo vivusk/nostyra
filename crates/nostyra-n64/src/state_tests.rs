@@ -1,6 +1,6 @@
 //! States with our own test programs: the small one, and the one that keeps all units busy.
 
-use nostyra_core_kit::{Input, Machine, Outputs, SavedState};
+use nostyra_core_kit::{Input, Machine, Memory, Outputs, SavedState};
 
 use crate::console::{interrupt, Console};
 
@@ -161,11 +161,12 @@ fn a_damaged_state_does_not_stop_the_machine() {
     for _ in 0..40 {
         let mut damaged = whole.clone();
         for _ in 0..below(300) {
-            // The first bytes say what kind of file it is.
+            // The first bytes say what kind of file it is, and which game.
+            let head = 16 + crate::cartridge::IDENTITY;
             let at = if below(3) == 0 {
-                16 + below(rest)
+                head + below(rest)
             } else {
-                16 + rest + below(whole.len() - rest - 16)
+                head + rest + below(whole.len() - rest - head)
             };
             let length = (1 << below(4)).min(whole.len() - at);
             let byte = [0, 0xFF, below(256) as u8][below(3)];
@@ -178,4 +179,40 @@ fn a_damaged_state_does_not_stop_the_machine() {
         assert!(copy.load_state(&now));
         assert!(state(&mut copy) == now, "mended states stay as they are");
     }
+}
+
+/// It would replace the save with the one of the other game.
+#[test]
+fn a_state_of_another_game_or_region_is_refused() {
+    let mut european = SMALL.to_vec();
+    european[0x3E] = b'P';
+    for other in [LOAD, &european] {
+        let mut other = Console::new(other).unwrap();
+        run(&mut other, 10, false, false);
+        let foreign = state(&mut other);
+        let mut game = Console::new(SMALL).unwrap();
+        run(&mut game, 10, false, false);
+        game.memory(Memory::Battery).fill(0x5A);
+        let before = state(&mut game);
+        assert!(!game.load_state(&foreign));
+        assert!(state(&mut game) == before);
+    }
+}
+
+/// Nor does it matter how the file keeps its bytes, or whether something is added behind.
+#[test]
+fn the_same_game_in_another_file_has_the_same_states() {
+    let play = |file: &[u8]| {
+        let mut console = Console::new(file).unwrap();
+        run(&mut console, 20, true, true);
+        state(&mut console)
+    };
+    let usual = play(LOAD);
+    for order in [1, 3] {
+        let swapped: Vec<u8> = (0..LOAD.len()).map(|n| LOAD[n ^ order]).collect();
+        assert!(play(&swapped) == usual);
+    }
+    let mut longer = LOAD.to_vec();
+    longer.resize(LOAD.len() * 2, 0xFF);
+    assert!(play(&longer) == usual);
 }

@@ -27,8 +27,15 @@ impl SavedState for Console {
         crate::saves::SIZE
     }
 
+    /// A state brings its save along, so that of another game must not be loaded.
+    fn accepts(&mut self, fields: &[u8]) -> bool {
+        fields.starts_with(&self.cartridge.identity())
+    }
+
     fn sync_state(&mut self, codec: &mut StateCodec<'_>, _battery_ram: usize) {
         self.recall_drawing();
+        // `accepts` looks at this.
+        codec.field("game", &mut Bytes(&mut self.cartridge.identity()));
         codec.field("ram", &mut Bytes(&mut self.ram.bytes[..]));
         codec.field("hidden", &mut Pairs(&mut self.ram.hidden[..]));
         fields!(codec, self, cpu, caches, rsp, rdp, vi, ai, pi, si, saves);

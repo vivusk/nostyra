@@ -13,6 +13,7 @@ pub struct Cartridge {
 }
 
 const LARGEST: usize = 64 << 20;
+pub const IDENTITY: usize = 0x30;
 
 /// The games with the larger EEPROM, by the two letters in the middle of their code. Games
 /// ask for the size, and some do not save if they get another answer.
@@ -88,6 +89,12 @@ impl Cartridge {
     /// Header and loader, in the order of the console.
     pub fn head(&self) -> [u8; 0x1000] {
         std::array::from_fn(|n| self.rom[n ^ 3])
+    }
+
+    /// What tells games, and versions of them, apart: checksums over the program, the title,
+    /// the code with the region, and the version.
+    pub fn identity(&self) -> [u8; IDENTITY] {
+        std::array::from_fn(|n| self.rom[(0x10 + n) ^ 3])
     }
 
     /// Each kind of chip that guards a cartridge comes with its own loader, so the loader
