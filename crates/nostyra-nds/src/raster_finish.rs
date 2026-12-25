@@ -1,7 +1,8 @@
 //! What happens to the picture once all polygons are drawn: coloured edges, fog, and borders
 //! that let through what lies behind them.
 
-use crate::raster::{Raster, Registers, MARKS_EDGES, PIXELS, SMOOTHS_EDGES};
+use crate::raster::{Registers, Scene};
+use crate::raster_band::{Band, MARKS_EDGES, SMOOTHS_EDGES};
 use crate::raster_span::{COVERAGE, EDGE, FOG};
 use crate::textures::widen;
 use crate::video::{SCREEN, WIDTH};
@@ -71,14 +72,14 @@ impl Fog {
     }
 }
 
-impl Raster {
-    pub fn finish(&mut self) {
-        let control = self.registers.control;
+impl Band {
+    pub fn finish(&mut self, scene: &Scene) {
+        let control = scene.registers.control;
         if control & MARKS_EDGES != 0 {
-            self.color_edges(control & SMOOTHS_EDGES != 0);
+            self.color_edges(&scene.registers, control & SMOOTHS_EDGES != 0);
         }
         let smooths = control & SMOOTHS_EDGES != 0;
-        let fog = (control & HAS_FOG != 0).then(|| Fog::new(&self.registers));
+        let fog = (control & HAS_FOG != 0).then(|| Fog::new(&scene.registers));
         if fog.is_none() && !smooths {
             return;
         }
@@ -107,18 +108,19 @@ impl Raster {
     }
 
     /// Borders of polygons in front of others with another number.
-    fn color_edges(&mut self, is_smooth: bool) {
+    fn color_edges(&mut self, registers: &Registers, is_smooth: bool) {
         let colors: [u32; 8] = std::array::from_fn(|i| {
-            let pair = self.registers.at(0x330 + 2 * i as u32);
+            let pair = registers.at(0x330 + 2 * i as u32);
             widen((pair >> (16 * (i & 1))) as u16) & 0xFF_FFFF
         });
-        let around = (self.registers.at(0x350) >> 24 & 63, self.clear_depth());
-        for at in 0..PIXELS {
+        let around = (registers.at(0x350) >> 24 & 63, registers.clear_depth());
+        let first = (self.shown.start - self.lines.start) * WIDTH;
+        for at in first..first + self.shown.len() * WIDTH {
             let mark = self.marks[at];
             if mark & EDGE == 0 {
                 continue;
             }
-            let (x, y) = (at % WIDTH, at / WIDTH);
+            let (x, y) = (at % WIDTH, self.lines.start + at / WIDTH);
             let depth = self.depths[at];
             let is_outer = |is_inside: bool, other: usize| {
                 let (number, behind) = if is_inside {

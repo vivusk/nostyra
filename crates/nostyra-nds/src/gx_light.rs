@@ -8,8 +8,6 @@ use crate::gx_matrix::Matrix;
 pub struct Light {
     /// Directions, already turned, with 9 fraction bits.
     directions: [[i32; 3]; 4],
-    /// Halfway between light and view.
-    halves: [[i32; 3]; 4],
     colors: [[i32; 3]; 4],
     diffuse: [i32; 3],
     ambient: [i32; 3],
@@ -19,14 +17,13 @@ pub struct Light {
     table: [u8; 128],
 }
 
-state_fields!(Light: directions, halves, colors, diffuse, ambient, specular, emission, uses_table,
+state_fields!(Light: directions, colors, diffuse, ambient, specular, emission, uses_table,
     table);
 
 impl Default for Light {
     fn default() -> Self {
         Self {
             directions: [[0; 3]; 4],
-            halves: [[0; 3]; 4],
             colors: [[0; 3]; 4],
             diffuse: [0; 3],
             ambient: [0; 3],
@@ -58,13 +55,21 @@ fn turn(v: [i32; 3], matrix: &Matrix) -> [i32; 3] {
     })
 }
 
-fn dot(a: [i32; 3], b: [i32; 3]) -> i32 {
-    let sum: i64 = a
-        .into_iter()
-        .zip(b)
-        .map(|(a, b)| i64::from(a) * i64::from(b))
-        .sum();
-    (sum >> 9) as i32
+/// How much two directions are opposed. The console rounds each part on its own.
+fn against(a: [i32; 3], b: [i32; 3]) -> i64 {
+    let parts = a.into_iter().zip(b);
+    parts
+        .map(|(a, b)| -(i64::from(a) * i64::from(b)) >> 9)
+        .sum()
+}
+
+/// `cosine` is that of the normal and the middle between the light and the viewer, who looks
+/// along -Z, times twice the length of that middle: cos(2x) = 2 cos² x - 1.
+fn shine(cosine: i64, light_z: i32) -> i32 {
+    let cosine = cosine.clamp(-0xFFFF, 0xFFFF);
+    let length = i64::from(light_z.min(511));
+    let double = (((cosine * cosine) >> 10) * ((1 << 18) / (512 - length))) >> 8;
+    (double - 512).clamp(0, 511) as i32
 }
 
 impl Light {
@@ -84,10 +89,7 @@ impl Light {
 
     pub fn set_direction(&mut self, value: u32, directions: &Matrix) {
         let index = (value >> 30) as usize;
-        let [x, y, z] = turn(vector(value), directions);
-        self.directions[index] = [x, y, z];
-        // The view goes along -Z; half of the sum.
-        self.halves[index] = [x >> 1, y >> 1, (z - 512) >> 1];
+        self.directions[index] = turn(vector(value), directions);
     }
 
     pub fn set_color(&mut self, value: u32) {
@@ -106,10 +108,14 @@ impl Light {
         // With 14 fraction bits.
         let mut color = self.emission.map(|value| value << 14);
         for i in (0..4).filter(|i| lights >> i & 1 != 0) {
-            let diffuse = (-dot(self.directions[i], normal)).clamp(0, 511);
-            let cosine = (-dot(self.halves[i], normal)).clamp(0, 511);
-            // cos(2x) = 2 cos² x - 1
-            let mut shine = (((cosine * cosine) >> 8) - 512).clamp(0, 511);
+            let direction = self.directions[i];
+            let facing = against(direction, normal);
+            let diffuse = facing.clamp(0, 511) as i32;
+            let mut shine = if facing > 0 {
+                shine(facing + i64::from(normal[2]), direction[2])
+            } else {
+                0
+            };
             if self.uses_table {
                 shine = i32::from(self.table[(shine >> 2) as usize & 127]) << 1;
             }

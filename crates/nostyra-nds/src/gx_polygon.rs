@@ -71,6 +71,10 @@ impl List {
         }
     }
 
+    pub fn vertices(&self) -> &[Vertex] {
+        &self.vertices[..(self.vertex_count as usize).clamp(1, VERTICES)]
+    }
+
     pub fn polygons(&self) -> &[Polygon] {
         &self.polygons[..(self.polygon_count as usize).min(POLYGONS)]
     }

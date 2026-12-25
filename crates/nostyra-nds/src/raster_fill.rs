@@ -1,8 +1,11 @@
 //! Goes down the sides of a polygon, and draws the lines between them.
 
+use std::cmp::Ordering;
+
 use crate::gx_polygon::{Polygon, Vertex};
+use crate::raster_band::Band;
 use crate::raster_span::{Draw, End, Paint, Pixel, Row, COVERAGE, EDGE, FRESH};
-use crate::video::{SCREEN, WIDTH};
+use crate::video::WIDTH;
 
 /// One side of a polygon, from line to line.
 struct Side<'a> {
@@ -11,10 +14,31 @@ struct Side<'a> {
     step: usize,
     from: usize,
     to: usize,
-    /// With 16 fraction bits.
+    /// Where the edge starts, where it is now and how far it goes in a line, with `BITS`
+    /// fraction bits.
+    start: i32,
     x: i32,
     slope: i32,
+    lean: Lean,
     left: usize,
+}
+
+/// Fraction bits of the place of a side. The console divides by the height first, so that
+/// slopes are always a little too small.
+const BITS: u32 = 18;
+const HALF: i32 = 1 << (BITS - 1);
+
+/// The way a side goes from line to line.
+#[derive(Clone, Copy, PartialEq)]
+enum Lean {
+    Upright,
+    /// By less than a pixel.
+    Steep,
+    /// By exactly a pixel.
+    Even,
+    /// By more than a pixel to the left or to the right.
+    FlatLeft,
+    FlatRight,
 }
 
 impl<'a> Side<'a> {
@@ -24,15 +48,17 @@ impl<'a> Side<'a> {
             step,
             from: top,
             to: top,
+            start: 0,
             x: 0,
             slope: 0,
+            lean: Lean::Upright,
             left: corners.len(),
         };
         side.go_on(corners[top].y);
         side
     }
 
-    /// Finds the edge that crosses a line.
+    /// Goes down to a line, along the edge that crosses it.
     fn go_on(&mut self, line: i16) {
         while self.corners[self.to].y <= line && self.left > 0 {
             self.left -= 1;
@@ -40,29 +66,56 @@ impl<'a> Side<'a> {
             self.to = (self.to + self.step) % self.corners.len();
             let (a, b) = (self.corners[self.from], self.corners[self.to]);
             let height = i32::from(b.y - a.y);
-            self.x = i32::from(a.x) << 16;
+            let width = i32::from(b.x - a.x);
+            // Leftwards a side starts within the pixel before the corner.
+            self.start = (i32::from(a.x) << BITS) - i32::from(width < 0);
             self.slope = if height > 0 {
-                (i32::from(b.x - a.x) << 16) / height
+                width * ((1 << BITS) / height)
             } else {
                 0
             };
+            self.lean = match width.abs().cmp(&height) {
+                _ if width == 0 => Lean::Upright,
+                Ordering::Less => Lean::Steep,
+                Ordering::Equal => Lean::Even,
+                _ if width < 0 => Lean::FlatLeft,
+                _ => Lean::FlatRight,
+            };
         }
+        let lines = i32::from(line) - i32::from(self.corners[self.from].y);
+        self.x = self.start.wrapping_add(self.slope.wrapping_mul(lines));
     }
 
-    fn end(&self, line: i16, w_shift: u32) -> End {
+    /// The values where the side leaves a line, which is at `pixel`.
+    fn end(&self, line: i16, pixel: i32, w_shift: u32) -> End {
         let (a, b) = (self.corners[self.from], self.corners[self.to]);
-        let height = i32::from(b.y - a.y).max(1) as u32;
-        let at = i32::from(line - a.y).clamp(0, height as i32) as u32;
-        let (wa, wb) = (a.w >> w_shift, b.w >> w_shift);
-        let (near, far) = (u64::from(at * wa), u64::from((height - at) * wb));
-        let factor = if wa == wb {
-            ((at << 14) / height) << 2
-        } else {
-            (((near << 9) / (near + far).max(1)) << 7) as u32
+        // The console goes along the longer way.
+        let (at, length) = match self.lean {
+            Lean::FlatLeft | Lean::FlatRight => (
+                (pixel - i32::from(a.x)).unsigned_abs(),
+                i32::from(b.x - a.x).unsigned_abs(),
+            ),
+            _ => (i32::from(line - a.y) as u32, i32::from(b.y - a.y) as u32),
         };
-        // 16 fraction bits: 9 are real where it is not linear.
-        let mix = |a: i32, b: i32| a + ((i64::from(b - a) * i64::from(factor)) >> 16) as i32;
-        let z = i64::from(b.z as i32 - a.z as i32) * i64::from(at) / i64::from(height);
+        let length = length.max(1);
+        let at = at.min(length);
+        let (wa, wb) = (a.w >> w_shift, b.w >> w_shift);
+        let (near, far) = (u64::from(at * wa), u64::from((length - at) * wb));
+        let is_linear = wa == wb;
+        let factor = if is_linear {
+            0
+        } else {
+            ((near << 9) / (near + far).max(1)) as i32
+        };
+        let mix = |a: i32, b: i32| {
+            let step = if is_linear {
+                ((b - a) * at as i32).div_euclid(length as i32)
+            } else {
+                ((b - a) * factor) >> 9
+            };
+            a + step
+        };
+        let z = i64::from(b.z as i32 - a.z as i32) * i64::from(at) / i64::from(length);
         let color = |i: usize| mix(a.color[i].into(), b.color[i].into());
         let texture = |i: usize| mix(a.texture[i].into(), b.texture[i].into());
         End {
@@ -85,56 +138,58 @@ pub struct Style {
     pub is_full: bool,
 }
 
-pub struct Rows<'a> {
-    pub colors: &'a mut [u32],
-    pub depths: &'a mut [u32],
-    pub marks: &'a mut [u32],
-    pub under: &'a mut [Pixel],
-    pub covered: &'a mut [Pixel; WIDTH],
-}
-
 /// The pixels of a line that a side goes through, and how much of them lies to its left.
 #[derive(Clone, Copy)]
 struct Crossing {
     from: i32,
     to: i32,
-    /// With 16 fraction bits.
+    /// With `BITS` fraction bits.
     x: [i32; 2],
+    is_right: bool,
 }
 
 impl Crossing {
-    fn new(x: i32, slope: i32, is_right: bool) -> Self {
-        let next = x.saturating_add(slope);
-        let mut from = x >> 16;
-        let mut to = from + 1;
-        if is_right && slope == 0 {
-            (from, to) = (from - 1, from);
-        } else if slope.unsigned_abs() > 1 << 16 {
-            from = x.min(next) >> 16;
-            to = (x.max(next) >> 16).max(from + 1);
-        }
+    fn new(side: &Side<'_>, is_right: bool) -> Self {
+        let (x, next) = (side.x, side.x.saturating_add(side.slope));
+        let (from, to) = match side.lean {
+            Lean::Upright if is_right => ((x >> BITS) - 1, x >> BITS),
+            Lean::Upright | Lean::Steep => (x >> BITS, (x >> BITS) + 1),
+            // From pixel to pixel, through the middle of each.
+            _ => {
+                let [from, to] = [x.min(next), x.max(next)].map(|x| (x + HALF) >> BITS);
+                (from, to.max(from + 1))
+            }
+        };
         Self {
             from: from.clamp(0, WIDTH as i32),
             to: to.clamp(0, WIDTH as i32),
             x: [x, next],
+            is_right,
         }
     }
 
-    /// From 0 to 32.
-    fn left_of(&self, pixel: i32) -> i32 {
+    /// How much of a pixel lies within the polygon, from 0 to 31.
+    fn inside(&self, pixel: i32) -> i32 {
         let [low, high] = [self.x[0].min(self.x[1]), self.x[0].max(self.x[1])];
         let width = high - low;
-        if width > 1 << 16 {
-            let into = (pixel << 16) + 0x8000 - low;
-            // The further to the right, the more of the line lies on the other side.
-            32 - (into * 32 / width).clamp(0, 32)
+        // The part to the right of a flat side, or to the left of a steep one.
+        let (part, is_right) = if width > 1 << BITS {
+            let into = (pixel << BITS) + HALF - low;
+            (i64::from(into) * 32 / i64::from(width), self.is_right)
         } else {
-            ((low + width / 2 - (pixel << 16)) >> 11).clamp(0, 32)
+            let part = (low + width / 2 - (pixel << BITS)) >> (BITS - 5);
+            (part.into(), !self.is_right)
+        };
+        let part = part.clamp(0, 31) as i32;
+        if is_right {
+            31 - part
+        } else {
+            part
         }
     }
 }
 
-impl Rows<'_> {
+impl Band {
     pub fn fill(
         &mut self,
         corners: &[&Vertex],
@@ -143,13 +198,13 @@ impl Rows<'_> {
         draw: Draw,
         style: Style,
     ) {
-        let top = polygon.top.clamp(0, SCREEN as i16);
-        // At least one line, even if all corners lie in the same one.
-        let bottom = polygon.bottom.max(top + 1).min(SCREEN as i16);
+        // Those of the polygon's lines that belong to the band.
+        let top = polygon.top.max(self.lines.start as i16);
+        let bottom = polygon.bottom.min(self.lines.end as i16);
         let first = (0..corners.len()).find(|&i| corners[i].y == polygon.top);
         let first = first.unwrap_or(0);
         if polygon.bottom <= polygon.top {
-            return self.fill_line(corners, top, paint, draw, style);
+            return self.fill_line(corners, polygon.top, paint, draw, style);
         }
         let has_borders = style.is_frame || style.smooths || style.marks || style.is_full;
         let mut sides = [
@@ -166,30 +221,35 @@ impl Rows<'_> {
             } else {
                 (b, a)
             };
-            let ends = [a, b].map(|side| side.end(line, paint.w_shift));
-            // At least one pixel.
-            let from = (a.x >> 16).clamp(0, WIDTH as i32 - 1);
-            let to = (b.x >> 16).clamp(from + 1, WIDTH as i32);
-            let mut row = Line {
-                first: line as usize * WIDTH,
+            let (left, right) = (Crossing::new(a, false), Crossing::new(b, true));
+            let ends = [
+                a.end(line, left.from, paint.w_shift),
+                b.end(line, right.to, paint.w_shift),
+            ];
+            // At least one pixel, but not beyond the screen.
+            let end = |from: i32, to: i32| to.max(from + 1).min(WIDTH as i32);
+            let from = left.from;
+            let row = Line {
+                first: (line as usize - self.lines.start) * WIDTH,
                 from,
-                to,
+                to: end(from, right.to),
                 ends: &ends,
             };
             if has_borders {
-                let left = Crossing::new(a.x, a.slope, false);
-                let right = Crossing::new(b.x, b.slope, true);
-                // Steep borders belong to the line, flat ones reach beyond it.
-                if b.slope != 0 {
-                    row.to = ((b.x >> 16) + 1).clamp(row.to, WIDTH as i32);
-                }
                 let is_border = line == polygon.top || line == polygon.bottom - 1;
                 self.row_with_borders(&row, left, right, is_border, paint, draw, style);
             } else {
-                self.piece(&row, row.from, row.to, paint, draw);
-            }
-            for side in &mut sides {
-                side.x += side.slope;
+                // Borders that lie above or to the right of a polygon are left to its neighbour.
+                let from = match a.lean {
+                    Lean::FlatRight => left.to,
+                    _ => left.from,
+                };
+                let to = match b.lean {
+                    Lean::Upright | Lean::FlatRight => right.to,
+                    _ => right.from,
+                };
+                let to = if from == left.from { end(from, to) } else { to };
+                self.pieces(&row, from, to, paint, draw);
             }
         }
     }
@@ -210,9 +270,6 @@ impl Rows<'_> {
         ) else {
             return;
         };
-        if line >= SCREEN as i16 {
-            return;
-        }
         let ends = [a, b].map(|corner| End {
             w: corner.w >> paint.w_shift,
             z: corner.z as i32,
@@ -224,11 +281,11 @@ impl Rows<'_> {
                 corner.texture[1].into(),
             ],
         });
-        let from = i32::from(a.x).clamp(0, WIDTH as i32 - 1);
+        let from = i32::from(a.x).clamp(0, WIDTH as i32);
         let row = Line {
-            first: line as usize * WIDTH,
+            first: (line as usize - self.lines.start) * WIDTH,
             from,
-            to: i32::from(b.x).clamp(from + 1, WIDTH as i32),
+            to: i32::from(b.x).max(from + 1).min(WIDTH as i32),
             ends: &ends,
         };
         let pixels = row.first + from as usize..row.first + row.to as usize;
@@ -353,14 +410,14 @@ impl Rows<'_> {
                 self.marks[at] = mark | edge;
                 continue;
             }
-            let mut inside = 32;
+            let mut inside = 31;
             if x < left.to {
-                inside -= left.left_of(x);
+                inside -= 31 - left.inside(x);
             }
             if x >= right.from && right.x[0] != right.x[1] {
-                inside -= 32 - right.left_of(x);
+                inside -= 31 - right.inside(x);
             }
-            if inside >= 32 && !style.marks {
+            if inside >= 31 && !style.marks {
                 continue;
             }
             let old = self.covered[x as usize & (WIDTH - 1)];

@@ -123,9 +123,11 @@ pub struct Row<'a> {
     pub length: u32,
 }
 
-/// Bits of the factor between both ends.
+/// Bits of the factor between both ends in perspective.
 const FINE: u32 = 8;
-const LINEAR: u32 = 14;
+/// Fraction bits of a step from pixel to pixel without it: enough for no error to reach a
+/// 256th part of a value within a line.
+const LINEAR: u32 = 34;
 
 pub type Draw = fn(&Paint<'_>, Row<'_>, &End, &End);
 
@@ -155,8 +157,9 @@ fn draw<const MODE: u32>(paint: &Paint<'_>, row: Row<'_>, left: &End, right: &En
     let steps: [i32; 5] = std::array::from_fn(|i| right.values[i] - left.values[i]);
     // The factor is `near / (near + far)`; both change evenly.
     let (mut near, mut far) = (skipped * left.w, (length - skipped) * right.w);
-    let linear = (1 << 22) / length;
-    let bits = if has(PERSPECTIVE) { FINE } else { LINEAR };
+    let share = (1i64 << LINEAR) / i64::from(length);
+    // Rounded up, so that whole values come out as such.
+    let even = steps.map(|step| i64::from(step) * (share + i64::from(step > 0)));
     // With 7 more bits of fraction.
     let mut z = left.z << 7;
     let z_step = (((right.z - left.z) << 7) as i64 / i64::from(length)) as i32;
@@ -171,10 +174,11 @@ fn draw<const MODE: u32>(paint: &Paint<'_>, row: Row<'_>, left: &End, right: &En
             far -= right.w;
             factor as i32
         } else {
-            (((n as u32 + skipped) * linear) >> (22 - LINEAR)) as i32
+            // W is the same everywhere.
+            0
         };
         let here = if has(BY_W) {
-            (((left.w as i32 + ((w_range * factor) >> bits)) as u32) << paint.w_shift)
+            (((left.w as i32 + ((w_range * factor) >> FINE)) as u32) << paint.w_shift)
                 .min(0xFF_FFFF)
         } else {
             let here = (z >> 7) as u32;
@@ -208,7 +212,14 @@ fn draw<const MODE: u32>(paint: &Paint<'_>, row: Row<'_>, left: &End, right: &En
         if !is_on_top && !is_below {
             continue;
         }
-        let value = |k: usize| left.values[k] + ((steps[k] * factor) >> bits);
+        let value = |k: usize| {
+            let step = if has(PERSPECTIVE) {
+                (steps[k] * factor) >> FINE
+            } else {
+                ((even[k] * i64::from(n as u32 + skipped)) >> LINEAR) as i32
+            };
+            left.values[k] + step
+        };
 
         // Most pixels of a shadow's sides are not in the shadow.
         if is_general

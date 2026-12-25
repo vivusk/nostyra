@@ -40,7 +40,6 @@ pub struct Texture {
 
 pub struct Textures {
     entries: HashMap<(u32, u32, u32), Entry>,
-    pub texels: Vec<u32>,
     layouts: Vec<Layout>,
     layout: u32,
     /// When something was last written to each block.
@@ -53,7 +52,6 @@ impl Textures {
     pub fn new() -> Self {
         Self {
             entries: HashMap::new(),
-            texels: Vec::new(),
             layouts: Vec::new(),
             layout: 0,
             written_at: [0; BLOCKS],
@@ -64,7 +62,6 @@ impl Textures {
     /// After loading a state, when anything may be different.
     pub fn clear(&mut self) {
         self.entries.clear();
-        self.texels.clear();
         self.layouts.clear();
     }
 
@@ -86,10 +83,18 @@ impl Textures {
         self.layouts.get(self.layout as usize) != Some(&layout)
     }
 
-    /// A new picture begins.
-    pub fn begin(&mut self, vram: &Vram) {
-        if self.texels.len() > MOST_TEXELS || self.layouts.len() > 64 {
+    /// There is no room for another one.
+    pub fn is_full(&self, texels: &[u32]) -> bool {
+        texels.len() >= MOST_TEXELS
+    }
+
+    /// A new picture begins. `texels` are the decoded ones.
+    pub fn begin(&mut self, vram: &Vram, texels: &mut Vec<u32>) {
+        if self.is_full(texels) || self.layouts.len() > 64 {
             self.clear();
+        }
+        if self.entries.is_empty() {
+            texels.clear();
         }
         self.clock += 1;
         let layout = (vram.regions.textures, vram.regions.texture_palettes);
@@ -101,7 +106,13 @@ impl Textures {
     }
 
     /// The texture of a polygon.
-    pub fn find(&mut self, memory: &mut Memory, image: u32, palette: u32) -> Texture {
+    pub fn find(
+        &mut self,
+        memory: &mut Memory,
+        texels: &mut Vec<u32>,
+        image: u32,
+        palette: u32,
+    ) -> Texture {
         let key = (image & IMAGE, palette, self.layout);
         let (width_bits, height_bits) = (3 + (image >> 20 & 7), 3 + (image >> 23 & 7));
         let texture = |first| Texture {
@@ -124,8 +135,8 @@ impl Textures {
         let size = 1usize << (width_bits + height_bits);
         let mut entry = self.entries.remove(&key).unwrap_or_default();
         if is_new {
-            entry.first = self.texels.len();
-            self.texels.resize(entry.first + size, 0);
+            entry.first = texels.len();
+            texels.resize(entry.first + size, 0);
         }
         entry.decoded_at = self.clock;
         entry.checked_at = self.clock;
@@ -136,7 +147,7 @@ impl Textures {
             layout,
             blocks: &mut entry.blocks,
         };
-        let target = &mut self.texels[entry.first..entry.first + size];
+        let target = &mut texels[entry.first..entry.first + size];
         source.decode(target, image, palette, width_bits);
         let first = entry.first;
         self.entries.insert(key, entry);
