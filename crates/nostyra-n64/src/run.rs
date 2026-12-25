@@ -594,7 +594,7 @@ impl Console {
                 }
                 Kind::Fpu => {
                     need_fpu!();
-                    let full = self.code.full_fpu;
+                    let full = self.code.full_fpu();
                     if self.cpu.fpu.other(op.imm, full).is_err() {
                         fault!(exception::FPU);
                     }

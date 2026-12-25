@@ -24,14 +24,22 @@ pub const LONGEST_BYTES: usize = (LONGEST + 2) * 4;
 /// The smallest piece of RAM that is told apart for code.
 const PIECE: usize = 64;
 
-pub struct Code {
+struct Decoded {
     ops: Box<[Op; OPS]>,
     /// Per instruction, the block that starts there: length in the lower six bits, cost in
     /// cycles above. 0: not known yet.
     blocks: Box<[u16; OPS]>,
     pieces: Box<[bool; RAM / PIECE]>,
+}
+
+pub struct Code {
+    now: Decoded,
+    /// The same for the other value of `full_fpu`. Some games change it a hundred times per
+    /// picture, most of them only once: those do without.
+    other: Option<Decoded>,
+    has_changed: bool,
     /// Status.FR, on which the decoded form depends.
-    pub full_fpu: bool,
+    full_fpu: bool,
 }
 
 fn filled<T: Copy, const N: usize>(value: T) -> Box<[T; N]> {
@@ -41,30 +49,16 @@ fn filled<T: Copy, const N: usize>(value: T) -> Box<[T; N]> {
     }
 }
 
-impl Code {
-    pub fn new() -> Self {
+impl Decoded {
+    fn new() -> Self {
         Self {
             ops: filled(Op::UNDECODED),
             blocks: filled(0),
             pieces: filled(false),
-            full_fpu: false,
         }
     }
 
-    #[inline(always)]
-    pub fn op(&self, at: usize) -> Op {
-        self.ops[at]
-    }
-
-    /// Length and cost of the block at an index, or 0.
-    #[inline(always)]
-    pub fn block(&self, at: usize) -> u16 {
-        self.blocks[at]
-    }
-
-    /// Something new is written to a place on a page with the mark for code.
-    #[inline(never)]
-    pub fn forget(&mut self, at: usize, length: usize) {
+    fn forget(&mut self, at: usize, length: usize) {
         let pieces = at / PIECE..(at + length).div_ceil(PIECE);
         for piece in pieces {
             if std::mem::take(&mut self.pieces[piece]) {
@@ -74,6 +68,56 @@ impl Code {
                 let start = first.saturating_sub(LONGEST + 2);
                 self.blocks[start..first + PIECE / 4].fill(0);
             }
+        }
+    }
+}
+
+impl Code {
+    pub fn new() -> Self {
+        Self {
+            now: Decoded::new(),
+            other: None,
+            has_changed: false,
+            // As in the Status of a CPU that was just switched on.
+            full_fpu: true,
+        }
+    }
+
+    pub fn full_fpu(&self) -> bool {
+        self.full_fpu
+    }
+
+    pub fn set_full_fpu(&mut self, full: bool, ram: &mut Ram) {
+        if full == self.full_fpu {
+            return;
+        }
+        if self.has_changed {
+            let other = self.other.get_or_insert_with(Decoded::new);
+            std::mem::swap(&mut self.now, other);
+        } else {
+            self.forget_all(ram);
+            self.has_changed = true;
+        }
+        self.full_fpu = full;
+    }
+
+    #[inline(always)]
+    pub fn op(&self, at: usize) -> Op {
+        self.now.ops[at]
+    }
+
+    /// Length and cost of the block at an index, or 0.
+    #[inline(always)]
+    pub fn block(&self, at: usize) -> u16 {
+        self.now.blocks[at]
+    }
+
+    /// Something new is written to a place on a page with the mark for code.
+    #[inline(never)]
+    pub fn forget(&mut self, at: usize, length: usize) {
+        self.now.forget(at, length);
+        if let Some(other) = &mut self.other {
+            other.forget(at, length);
         }
     }
 
@@ -99,10 +143,10 @@ impl Code {
         // The instruction behind the block may be why it ends there.
         let last = (at + usize::from(block & 63)).min(page_end - 1);
         for piece in at * 4 / PIECE..=last * 4 / PIECE {
-            self.pieces[piece] = true;
+            self.now.pieces[piece] = true;
         }
         ram.marks[at * 4 / PAGE] |= mark::CODE;
-        self.blocks[at] = block;
+        self.now.blocks[at] = block;
         block
     }
 
@@ -123,7 +167,7 @@ impl Code {
             if jumps && !in_slot && length + 1 == room {
                 break;
             }
-            self.ops[at + length] = decode(next, self.full_fpu);
+            self.now.ops[at + length] = decode(next, self.full_fpu);
             cost += cycles(next) + u32::from(waits_for_load(before, next));
             length += 1;
             if in_slot || ends_block(next) {
@@ -141,15 +185,15 @@ impl Code {
 
     fn look_for_idle_loop(&mut self, at: usize, length: usize) {
         use crate::op::Kind;
-        let first = self.ops[at];
+        let first = self.now.ops[at];
         let to_itself = match first.kind {
             Kind::BranchEqual => first.a == first.b && first.imm == 0,
             // The upper bits of the target do not matter: it is the same page either way.
             Kind::Jump => at < RAM_OPS && first.imm as usize == at * 4,
             _ => false,
         };
-        if length == 2 && to_itself && self.ops[at + 1].kind == Kind::Nop {
-            self.ops[at].kind = Kind::Idle;
+        if length == 2 && to_itself && self.now.ops[at + 1].kind == Kind::Nop {
+            self.now.ops[at].kind = Kind::Idle;
         }
     }
 }

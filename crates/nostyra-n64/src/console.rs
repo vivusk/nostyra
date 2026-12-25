@@ -144,6 +144,7 @@ impl Console {
         self.si = Si::new();
         self.saves.restart();
         self.code.forget_all(&mut self.ram);
+        self.code.set_full_fpu(true, &mut self.ram);
         self.mi_interrupts = 0;
         self.mi_mask = 0;
         self.times = [NEVER; EVENTS];

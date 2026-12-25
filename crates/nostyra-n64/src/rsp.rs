@@ -7,7 +7,7 @@ use nostyra_core_kit::{StateCodec, StateItem};
 
 use crate::console::{interrupt, Console};
 use crate::memory::RAM;
-use crate::rsp_core::Core;
+use crate::rsp_core::{Core, NO_JUMP};
 use crate::rsp_op::{Kind, Op};
 use crate::rsp_program::Program;
 use crate::save_state::fields;
@@ -88,7 +88,7 @@ impl Rsp {
             self.core.dmem[place..place + 4].copy_from_slice(&value.to_be_bytes());
         } else {
             self.program.memory[place..place + 4].copy_from_slice(&value.to_be_bytes());
-            self.program.forget(place, 4);
+            self.program.is_written(place, 4);
         }
     }
 
@@ -96,34 +96,39 @@ impl Rsp {
     /// instruction that stopped it behind it.
     fn run(&mut self, end: u64, count: &mut u64) -> Stop {
         let budget = end.saturating_sub(self.time).div_ceil(3);
-        let (mut next, mut after) = (self.next, self.after);
+        let (core, program) = (&mut self.core, self.program.version());
         let (mut cycles, mut instructions) = (0u64, 0u64);
+        let (mut next, mut after) = (self.next & 0x3FF, self.after & 0x3FF);
         let stop = loop {
             if cycles >= budget {
                 break Stop::Time;
             }
-            let index = next as usize & 0x3FF;
             let in_slot = after != (next + 1) & 0x3FF;
             let block = if in_slot {
-                self.program.slot(index)
+                program.slot(next as usize)
             } else {
-                self.program.block(index)
+                program.block(next as usize)
             };
             cycles += u64::from(block.cost);
             instructions += u64::from(block.length);
-            let ops = self.program.ops(index, block);
-            let target = self.core.run(ops);
+            let ops = program.ops(next as usize, block);
+            let target = core.run(ops);
             let behind = if in_slot {
                 after
             } else {
                 (next + u32::from(block.length)) & 0x3FF
             };
+            let goes_on_at = if target == NO_JUMP { behind } else { target };
             if block.has_slot {
-                next = target.unwrap_or(behind);
+                next = goes_on_at;
                 after = (next + 1) & 0x3FF;
             } else {
                 next = behind;
-                after = target.unwrap_or((next + 1) & 0x3FF);
+                after = if target == NO_JUMP {
+                    (next + 1) & 0x3FF
+                } else {
+                    target
+                };
             }
             if block.stops {
                 break Stop::Machine(ops[ops.len() - 1]);
@@ -262,7 +267,7 @@ impl Console {
                     inside.for_each(|word| word.fill(0));
                 }
                 if to_rsp && bank != 0 {
-                    self.rsp.program.forget(place, count);
+                    self.rsp.program.is_written(place, count);
                 }
                 ram += count;
                 place = (place + count) & 0xFFF;
@@ -288,7 +293,7 @@ impl StateItem for Rsp {
         if codec.is_loading() {
             self.next &= 0x3FF;
             self.after &= 0x3FF;
-            self.program.forget_all();
+            self.program.is_written(0, 4096);
         }
     }
 }

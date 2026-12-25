@@ -288,10 +288,7 @@ impl Console {
             cop0::STATUS => {
                 self.cpu.forget_pages();
                 let full = value as u32 & status::FR != 0;
-                if full != self.code.full_fpu {
-                    self.code.forget_all(&mut self.ram);
-                    self.code.full_fpu = full;
-                }
+                self.code.set_full_fpu(full, &mut self.ram);
                 value & 0xFF57_FFFF
             }
             cop0::CAUSE => mask(0x300),

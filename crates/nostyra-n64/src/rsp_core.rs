@@ -5,6 +5,9 @@ use crate::rsp_op::{Kind, Op};
 use crate::vector::{DivideTables, Lanes, VectorUnit};
 use crate::vector_spread::{eight, four, one, spread, two};
 
+/// What `run` returns if there was no jump.
+pub const NO_JUMP: u32 = u32::MAX;
+
 pub struct Core {
     /// The bytes in the order of the console.
     pub dmem: [u8; 4096],
@@ -76,10 +79,10 @@ impl Core {
         }
     }
 
-    /// Carries out some instructions in a row. Says where a jump among them leads to.
+    /// Carries out some instructions in a row. Returns where a jump among them leads to.
     #[inline(always)]
-    pub fn run(&mut self, ops: &[Op]) -> Option<u32> {
-        let mut target = None;
+    pub fn run(&mut self, ops: &[Op]) -> u32 {
+        let mut target = NO_JUMP;
         for op in ops {
             macro_rules! a {
                 () => {
@@ -100,7 +103,7 @@ impl Core {
             macro_rules! branch {
                 ($condition:expr) => {
                     if $condition {
-                        target = Some(op.imm & 0x3FF);
+                        target = op.imm & 0x3FF;
                     }
                 };
             }
@@ -164,14 +167,14 @@ impl Core {
                 Kind::ShiftLeftBy => set!(b!() << (a!() & 31)),
                 Kind::ShiftRightBy => set!(b!() >> (a!() & 31)),
                 Kind::ShiftRightSignedBy => set!((b!() as i32 >> (a!() & 31)) as u32),
-                Kind::Jump => target = Some(op.imm & 0x3FF),
+                Kind::Jump => target = op.imm & 0x3FF,
                 Kind::JumpLink => {
                     set!(op.imm >> 16);
-                    target = Some(op.imm & 0x3FF);
+                    target = op.imm & 0x3FF;
                 }
-                Kind::JumpRegister => target = Some(a!() >> 2 & 0x3FF),
+                Kind::JumpRegister => target = a!() >> 2 & 0x3FF,
                 Kind::JumpRegisterLink => {
-                    target = Some(a!() >> 2 & 0x3FF);
+                    target = a!() >> 2 & 0x3FF;
                     set!(op.imm >> 16);
                 }
                 Kind::BranchEqual => branch!(a!() == b!()),

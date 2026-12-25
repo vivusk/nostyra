@@ -80,7 +80,8 @@ impl Console {
         self.code.forget_all(&mut self.ram);
         // The drawing thread has other pages than the new ones.
         self.ram.marks.fill(0);
-        self.code.full_fpu = self.cpu.status() & crate::cpu::status::FR != 0;
+        let full = self.cpu.status() & crate::cpu::status::FR != 0;
+        self.code.set_full_fpu(full, &mut self.ram);
         self.cpu.forget_pages();
         self.ai.samples.clear();
         self.next_event = 0;
