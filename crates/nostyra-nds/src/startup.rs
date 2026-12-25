@@ -155,6 +155,8 @@ impl Console {
             core.pc = entry & !3;
         }
         self.kept.post = [1; 2];
+        // The firmware leaves both slots to the ARM7.
+        self.kept.external_memory = [0xE880, 0];
         self.kept.power = 0x820F;
         self.video.start();
         self.next_event = self.video.due;

@@ -49,11 +49,13 @@ pub struct Backup {
     /// Bytes since the chip was selected, the command included.
     received: u32,
     address: u32,
-    /// The program's own address when it sent the first byte after the command.
+    /// The program's own address when it sent the command or the first byte after it.
     sender: u32,
+    /// Both came from the same place.
+    in_loop: bool,
 }
 
-state_fields!(Backup: size, width, status, command, received, address, sender);
+state_fields!(Backup: size, width, status, command, received, address, sender, in_loop);
 
 impl Backup {
     pub fn new(code: &[u8]) -> Self {
@@ -72,6 +74,7 @@ impl Backup {
             received: 0,
             address: 0,
             sender: 0,
+            in_loop: false,
         }
     }
 
@@ -123,6 +126,7 @@ impl Backup {
         if at == 0 {
             self.command = value;
             self.address = 0;
+            self.sender = sender;
             match value {
                 ENABLE_WRITES => self.status |= WRITES_ENABLED,
                 DISABLE_WRITES => self.status &= !WRITES_ENABLED,
@@ -166,18 +170,28 @@ impl Backup {
         self.pass(value)
     }
 
-    /// Games send command and address in one loop, and the data in another.
+    /// Games send command and address in one loop, and the data in another. Others have a
+    /// piece of program for every byte, which tells nothing: then it is the usual chip.
     fn learn_width(&mut self, at: u32, sender: u32) {
+        let goes_on = self.sender == sender;
+        let is_loop = self.in_loop;
         if at == 1 {
+            self.in_loop = goes_on;
             self.sender = sender;
-        } else if self.sender != sender || at > 3 {
-            self.width = (at - 1).min(3) as u8;
+            return;
+        }
+        if goes_on && at <= 3 {
+            return;
+        }
+        let is_unclear = at == 2 && !is_loop;
+        self.width = if is_unclear { 2 } else { (at - 1).min(3) as u8 };
+        self.size = match self.width {
+            1 => 512,
+            2 => 8 << 10,
+            _ => 256 << 10,
+        };
+        if !is_unclear {
             self.address &= (1 << (8 * u32::from(self.width))) - 1;
-            self.size = match self.width {
-                1 => 512,
-                2 => 8 << 10,
-                _ => 256 << 10,
-            };
             self.begin();
         }
     }
@@ -209,7 +223,8 @@ impl Backup {
             _ => MOST as u32,
         };
         while self.address >= self.size && self.size < most {
-            self.size *= 2;
+            // There are none with 16 KiB.
+            self.size *= if self.size == 0x2000 { 4 } else { 2 };
         }
     }
 
@@ -272,10 +287,22 @@ mod tests {
     }
 
     #[test]
+    fn a_program_without_loops_has_the_usual_chip() {
+        let mut chip = Backup::new(b"????");
+        chip.data[0x102] = 0x42;
+        let sent = [READ, 1, 2, 0].into_iter().enumerate();
+        let answer = sent.map(|(at, byte)| chip.exchange(byte, 0x100 + 4 * at as u32));
+        assert_eq!(answer.last(), Some(0x42));
+        assert_eq!(chip.len(), 8 << 10);
+    }
+
+    #[test]
     fn places_beyond_the_end_make_the_chip_larger() {
         let mut chip = Backup::new(b"????");
         send(&mut chip, READ, &[0, 0], &[0]);
-        send(&mut chip, READ, &[0x40, 0], &[0]);
+        send(&mut chip, READ, &[0x20, 0], &[0]);
+        assert_eq!(chip.len(), 32 << 10);
+        send(&mut chip, READ, &[0x80, 0], &[0]);
         assert_eq!(chip.len(), 64 << 10);
         let mut chip = Backup::new(b"YFEE");
         send(&mut chip, READ, &[7, 0, 0], &[0]);

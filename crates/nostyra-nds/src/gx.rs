@@ -106,13 +106,20 @@ pub struct Gx {
     pub(crate) assembly: Assembly,
     pub(crate) lists: Lists,
     /// Results of the tests.
+    /// Entries of the FIFO that belong to tests, whose results are not there yet.
+    tests: u32,
     pub(crate) box_is_visible: bool,
     pub(crate) position: [i32; 4],
     pub(crate) vector: [i16; 4],
 }
 
 state_fields!(Gx: commands, values, first, count, packed, needs, time, swaps, swap_flags, interrupt,
-    due, matrices, light, assembly, lists, box_is_visible, position, vector);
+    due, matrices, light, assembly, lists, tests, box_is_visible, position, vector);
+
+/// BOX_TEST, POS_TEST and VEC_TEST.
+fn is_test(command: u8) -> bool {
+    matches!(command & 127, 0x70..=0x72)
+}
 
 impl Gx {
     pub fn new() -> Self {
@@ -132,6 +139,7 @@ impl Gx {
             light: Light::default(),
             assembly: Assembly::default(),
             lists: Lists::new(),
+            tests: 0,
             box_is_visible: false,
             position: [0; 4],
             vector: [0; 4],
@@ -156,6 +164,7 @@ impl Gx {
         self.commands[at] = command;
         self.values[at] = value;
         self.count = (self.count + 1).min(ENTRIES as u32);
+        self.tests += u32::from(is_test(command));
         if !was_ready && self.ready().is_some() {
             self.time = self.time.max(now);
         }
@@ -210,6 +219,9 @@ impl Gx {
             };
             self.first = ((first + count) % ENTRIES) as u32;
             self.count -= count as u32;
+            if is_test(command) {
+                self.tests = self.tests.saturating_sub(count as u32);
+            }
             self.time += 2 * u64::from(self.run(command, &parameters));
         }
     }
@@ -285,7 +297,8 @@ impl Gx {
             0x600 => {
                 let level = self.level().min(FULL) as u32;
                 let is_busy = self.count != 0 && self.ready().is_some() || self.swaps;
-                u32::from(self.box_is_visible) << 1
+                u32::from(self.tests != 0)
+                    | u32::from(self.box_is_visible) << 1
                     | self.matrices.status()
                     | level << 16
                     | u32::from(level < HALF as u32) << 25
@@ -364,5 +377,36 @@ impl Console {
         self.gx.due = now;
         self.expect(side, now);
         self.end_turn(side);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn results_of_waiting_tests_are_not_ready() {
+        let mut gx = Gx::new();
+        // A box in the middle of the view, then one far away, each with a command before it.
+        let boxes = [
+            [0, 0x0100 << 16, 0x0100_0100],
+            [0x7000, 0x0100 << 16, 0x0100_0100],
+        ];
+        for corners in boxes {
+            gx.push(0x15, 0, 0);
+            for value in corners {
+                gx.push(0x70, value, 0);
+            }
+        }
+        assert_eq!(gx.read(0x600) & 1, 1);
+        let mut seen = Vec::new();
+        for now in 0..2000 {
+            let before = gx.tests;
+            gx.catch_up(now);
+            if gx.tests != before {
+                seen.push((gx.read(0x600) & 1, gx.box_is_visible));
+            }
+        }
+        assert_eq!(seen, [(1, true), (0, false)]);
     }
 }

@@ -9,6 +9,8 @@ mod backup;
 mod bios;
 mod bios_memory;
 mod bios_tables;
+#[cfg(test)]
+mod bios_tests;
 mod capture;
 mod card;
 mod code;

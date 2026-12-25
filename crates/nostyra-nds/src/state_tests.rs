@@ -4,11 +4,14 @@
 
 use nostyra_core_kit::{Input, Machine, Outputs, SavedState, StateCodec};
 
-use crate::console::Console;
+use crate::console::{Console, ARM9};
 use crate::memory::MAIN_SIZE;
+use crate::vram::Vram;
 
 /// Self-written: figures, translucent squares, streamed textures; see `test-assets/roms`.
 pub const LOAD_ROM: &[u8] = include_bytes!("../../../test-assets/roms/nostyra-test-load.nds");
+
+const SAVE_ROM: &[u8] = include_bytes!("../../../test-assets/roms/nostyra-test-save.nds");
 
 /// xorshift64*
 pub struct Random(pub u64);
@@ -97,6 +100,46 @@ fn skipping_pictures_changes_nothing_else() {
     }
 }
 
+/// Pictures that the program reads back have to be drawn even if nobody sees them.
+#[test]
+fn captured_pictures_are_the_same_without_an_audience() {
+    let mut drawn = Console::start(LOAD_ROM).unwrap();
+    let mut skipped = Console::start(LOAD_ROM).unwrap();
+    // Sources A, B and both, into bank D.
+    for source in 0..3u32 {
+        for (console, video) in [(&mut drawn, true), (&mut skipped, false)] {
+            run(console, 60, video);
+            // Bank D as plain memory, where the picture goes.
+            console.write_io(ARM9, 0x0400_0240, 0x80 << 24, 0xFF << 24, 0);
+            let capture = 1 << 31 | source << 29 | 3 << 20 | 3 << 16 | 8 << 8 | 8;
+            console.write_io(ARM9, 0x0400_0064, capture, !0, 0);
+            run(console, 2, video);
+        }
+        let bank = |console: &Console| {
+            let first = Vram::place(3, 0);
+            console.memory.bytes[first..first + 256 * 192 * 2].to_vec()
+        };
+        assert!(
+            bank(&drawn).iter().any(|&byte| byte != 0),
+            "source {source}"
+        );
+        assert!(state(&mut drawn) == state(&mut skipped), "source {source}");
+    }
+}
+
+/// The program counts its starts in the card's memory.
+#[test]
+fn a_game_finds_what_it_saved() {
+    let mut console = Console::start(SAVE_ROM).unwrap();
+    run(&mut console, 60, false);
+    let saved = console.card.backup.memory().to_vec();
+    assert_eq!((saved.len(), saved[1]), (8 << 10, 0xA5));
+    let mut again = Console::start(SAVE_ROM).unwrap();
+    again.card.backup.memory()[..saved.len()].copy_from_slice(&saved);
+    run(&mut again, 60, false);
+    assert_eq!(again.card.backup.memory()[0], saved[0].wrapping_add(1));
+}
+
 /// Another number means that the emulation does something else than before: change it only if
 /// that was the aim.
 #[test]
@@ -115,9 +158,9 @@ fn the_load_program_always_does_the_same() {
 }
 
 const EXPECTED: [[u64; 2]; 3] = [
-    [0xCDAE_AC80_66B7_2494, 0xFF7A_FE60_7EBF_8EB8],
-    [0x8D88_F1DF_20D1_51F6, 0x949B_6DC3_1B31_A904],
-    [0x148F_B7BA_74CC_3E06, 0xBD63_2871_4266_79A6],
+    [0x63AE_C13B_051D_1768, 0xFF7A_FE60_7EBF_8EB8],
+    [0x23AB_23FA_0F1C_DA4F, 0x949B_6DC3_1B31_A904],
+    [0x7649_C0F0_0BCF_0A5F, 0xBD63_2871_4266_79A6],
 ];
 
 #[test]
@@ -168,6 +211,7 @@ fn damaged_states_do_no_harm() {
 fn every_field_is_measured() {
     let mut console = Console::start(LOAD_ROM).unwrap();
     let mut codec = StateCodec::describe(crate::save_state::VERSION);
-    console.sync_state(&mut codec, 0);
+    let battery = console.battery_ram_size();
+    console.sync_state(&mut codec, battery);
     assert_eq!(codec.position() + 16, console.state_size());
 }
