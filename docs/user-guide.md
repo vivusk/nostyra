@@ -217,7 +217,7 @@ cargo run -p nostyra-runner -- --core cores/pcee2_libretro.dll --rom path/to/gam
 ```
 
 Default keyboard: arrows, Z = B, X = A, A = Y, S = X, Q/W = L/R, E/R = L2/R2, Enter = Start,
-tap Right Shift = Select; on systems with analog sticks (Nintendo 64, Dreamcast, PSP, GameCube, Wii, PlayStation 2) I/J/K/L = left stick and
+tap Right Shift = Select; on systems with analog sticks (Nintendo 64, Dreamcast, PSP, GameCube, Wii, PlayStation 2, and PlayStation with Nostyra PS1) I/J/K/L = left stick and
 T/F/G/H = right stick (on the DS T/F/G/H move the touch cursor). Gamepads work out of the box (SNES layout by position).
 While playing on desktop, hold **either Shift** and a bound gameplay key to repeat that input
 (3 frames pressed, 3 frames released). Release the gameplay key or both Shift keys to stop
@@ -238,7 +238,9 @@ while the menu is open (play time keeps counting). Closing the window (Alt+F4) q
 at once, SRAM saved (and a resume point, see [Resume](#resume)). Hold `` ` `` (key left of 1) or R2 on a gamepad to
 fast-forward (uncapped speed, audio muted). With `rewind.enabled = true` in a
 config layer (off by default), hold Backspace or L2 to rewind (2× speed, audio
-muted; `rewind.buffer_mb`, default 64, caps the history). The window title shows the current slot
+muted; `rewind.buffer_mb`, default 64, caps the history). **PlayStation with the Nostyra PS1 core:** loading a
+state and rewinding also take both memory cards back to that time, see
+[Nostyra PS1](#nostyra-ps1-experimental). The window title shows the current slot
 and result, and F1–F3 also
 show a short status ("Slot 3 · Saved") in the bottom-left of the picture for 3 s.
 Options: `--fullscreen`, `--audio-sync` (force audio-paced timing; auto-selected on
@@ -305,7 +307,7 @@ core's own reason when it gives one, e.g. "ROM isn't valid"; the launcher says "
 
 ### Choosing an emulator core (experimental)
 
-On desktop, Android and iOS, twelve systems have a second emulator core, written for Nostyra. These cores are new and
+On desktop, Android and iOS, thirteen systems have a second emulator core, written for Nostyra. These cores are new and
 still being tested, so the usual core stays the default and nothing changes until you pick another one.
 
 | System | Default core | Nostyra core |
@@ -317,6 +319,7 @@ still being tested, so the usual core stays the default and nothing changes unti
 | Mega Drive / Genesis, Master System, Game Gear, SG-1000 | Genesis Plus GX | Nostyra Sega |
 | Atari 2600, Atari 7800 | Stella, ProSystem | Nostyra Atari |
 | Atari Lynx | Handy | Nostyra Lynx |
+| PlayStation | PCSX ReARMed | Nostyra PS1 |
 
 - **Switch**: **Settings → Emulation**, under **Core per system**. The choice is per system, not per game, and counts
   from the next Play. Nostyra cores come with the app; there is nothing to download.
@@ -338,6 +341,9 @@ still being tested, so the usual core stays the default and nothing changes unti
 
 Known limits:
 
+- **PlayStation: a save state of Nostyra PS1 holds both memory cards.** Loading one, Continue and rewinding take the
+  cards back to that time, and what you saved in the game since then is gone. PCSX ReARMed does not do that. Read
+  [Nostyra PS1](#nostyra-ps1-experimental) before you load an old state.
 - **SNES games with a clock in the cartridge** (a handful): each core keeps its own time. The save itself is shared.
 - **Lynx games with the largest save chip** (2 KiB): Handy reads only the first half of the save, so going back to
   Handy may lose the second half. The first time you go back, the whole save is kept in
@@ -368,7 +374,7 @@ Known limits:
 Plain TOML files under `<data dir>/config/` (`%APPDATA%\Nostyra\data\config` on Windows),
 lowest precedence first: `global.toml`, `system/<system>.toml` (`snes`, `nes`, `gb`, `gbc`, `gba`, `n64`,
 `genesis`, `sms`, `gg`, `sg1000`, `psx`, `ps2`, `dreamcast`, `psp`, `nds`, `gc`, `wii`, `atari2600`, `atari7800`, `lynx`), `core/<core>.toml` (`snes9x`, `mesen`, `mgba` — shared by `gb`, `gbc`
-and `gba`, `mupen64plus-next`, `genesis_plus_gx` — shared by the four Sega systems, `pcsx-rearmed`, `flycast`, `ppsspp`, `melonds_ds`, `dolphin-emu` — shared by `gc` and `wii`, `stella`, `prosystem`, `handy`, `pcee2`, and `nostyra_snes`, `nostyra_nes`, `nostyra_gb`, `nostyra_gba`, `nostyra_sega`, `nostyra_atari`, `nostyra_lynx` for the Nostyra cores), `game/<system>/<ROM name> [<ID>].toml` (same name
+and `gba`, `mupen64plus-next`, `genesis_plus_gx` — shared by the four Sega systems, `pcsx-rearmed`, `flycast`, `ppsspp`, `melonds_ds`, `dolphin-emu` — shared by `gc` and `wii`, `stella`, `prosystem`, `handy`, `pcee2`, and `nostyra_snes`, `nostyra_nes`, `nostyra_gb`, `nostyra_gba`, `nostyra_sega`, `nostyra_atari`, `nostyra_lynx`, `nostyra_psx` for the Nostyra cores), `game/<system>/<ROM name> [<ID>].toml` (same name
 as the saves folder). Command-line
 flags beat every file. All files are optional; a bad value is ignored with a warning.
 
@@ -429,12 +435,12 @@ game starts. Gamepad inputs are stored by position (south, east, …) and shown 
 Xbox or PlayStation labels after you press a button on that pad; gamepad capture is
 unavailable while a game runs. Game buttons are shared by every system; the editor
 shows the buttons of one system at a time (NES, GB, GBC: B, A, Select, Start, D-pad; GBA adds
-L and R; PlayStation has the full pad with L2 / R2 — Cross = B, Circle = A, Square = Y, Triangle = X;
+L and R; PlayStation has the full pad with L2 / R2 — Cross = B, Circle = A, Square = Y, Triangle = X — and L3, R3 and the 8 stick rows, which on a computer only Nostyra PS1 uses;
 Mega Drive rows read `A (Y)`, `B (B)`, `C (A)`, `X (L)`, `Y (X)`, `Z (R)`, `Mode (Select)`, Start — the
 system's button name with the shared RetroPad name in brackets; Master System / Game Gear / SG-1000:
 `1 (B)`, `2 (A)`, Start, on the Master System `Pause (Start)`; Nintendo 64 has 18 rows: `A (B)`, `B (Y)`,
 `Z (L2)`, `L (L)`, `R (R)`, Start, D-pad, `Stick Up (Left stick ↑)` … and `C-Up (Right stick ↑)` … — the stick rows have no
-gamepad default because the pad's own sticks feed the analog axes); Dreamcast has `A (B)`, `B (A)`, `X (Y)`, `Y (X)`, Start, D-pad, `LT (L2)`, `RT (R2)` and the 4 left-stick rows (the system's button name with the shared RetroPad name in brackets); PSP has `✕ (B)`, `○ (A)`, `□ (Y)`, `△ (X)`, Select, Start, D-pad, `L (L)`, `R (R)` and the 4 left-stick rows `Stick Up` … `Stick Right`; Nintendo DS has B, A, Y, X, Select, Start, D-pad, L, R, `Touch (stick cursor) (R2)`, `Microphone (blow) (L3)`, `Swap screens (R3)` and `Cursor Up` … `Cursor Right` (right stick). GameCube has A, B, X, Y, Start, D-pad, `Z (R)`, `L (L2)`, `R (R2)`, `L (light press) (L3)`, `R (light press) (R3)`, `Stick …` and `C-Stick …` (right stick); Wii has A, B, `Nunchuk C (X)`, `Nunchuk Z (Y)`, `1 (Start)`, `2 (Select)`, D-pad, `− (L)`, `+ (R)`, `Shake Nunchuk (L2)`, `Shake Remote (R2)`, `Home (R3)`, `Nunchuk Stick …` and `Tilt Remote …` (right stick). Atari 2600 has `Fire (B)`, `Game Select (Select)`, `Game Reset (Start)`, `Left difficulty A (L)`, `Left difficulty B (L2)`, `Right difficulty A (R)`, `Right difficulty B (R2)`, `Colour (L3)`, `B/W (R3)` and the D-pad; Atari 7800 has `Button 1 (B)`, `Button 2 (A)`, `Reset (X)`, Select, `Pause (Start)`, `Left difficulty (hold = A) (L)`, `Right difficulty (hold = A) (R)` and the D-pad; Atari Lynx has A, B, `Option 1 (L)`, `Option 2 (R)`, `Pause (Start)` and the D-pad; PlayStation 2 has the DualShock 2: `Cross (B)`, `Circle (A)`, `Square (Y)`, `Triangle (X)`, Select, Start, D-pad, `L1 (L)`, `R1 (R)`, `L2 (L2)`, `R2 (R2)`, `L3 (L3)`, `R3 (R3)` and the 8 stick rows `Left Stick Up` … `Right Stick Right`. L3 / R3 (stick clicks) exist on the DS, GameCube, Wii, Atari 2600 and PlayStation 2; keyboard has no default for them. The Turbo A shortcut fires RetroPad A,
+gamepad default because the pad's own sticks feed the analog axes); Dreamcast has `A (B)`, `B (A)`, `X (Y)`, `Y (X)`, Start, D-pad, `LT (L2)`, `RT (R2)` and the 4 left-stick rows (the system's button name with the shared RetroPad name in brackets); PSP has `✕ (B)`, `○ (A)`, `□ (Y)`, `△ (X)`, Select, Start, D-pad, `L (L)`, `R (R)` and the 4 left-stick rows `Stick Up` … `Stick Right`; Nintendo DS has B, A, Y, X, Select, Start, D-pad, L, R, `Touch (stick cursor) (R2)`, `Microphone (blow) (L3)`, `Swap screens (R3)` and `Cursor Up` … `Cursor Right` (right stick). GameCube has A, B, X, Y, Start, D-pad, `Z (R)`, `L (L2)`, `R (R2)`, `L (light press) (L3)`, `R (light press) (R3)`, `Stick …` and `C-Stick …` (right stick); Wii has A, B, `Nunchuk C (X)`, `Nunchuk Z (Y)`, `1 (Start)`, `2 (Select)`, D-pad, `− (L)`, `+ (R)`, `Shake Nunchuk (L2)`, `Shake Remote (R2)`, `Home (R3)`, `Nunchuk Stick …` and `Tilt Remote …` (right stick). Atari 2600 has `Fire (B)`, `Game Select (Select)`, `Game Reset (Start)`, `Left difficulty A (L)`, `Left difficulty B (L2)`, `Right difficulty A (R)`, `Right difficulty B (R2)`, `Colour (L3)`, `B/W (R3)` and the D-pad; Atari 7800 has `Button 1 (B)`, `Button 2 (A)`, `Reset (X)`, Select, `Pause (Start)`, `Left difficulty (hold = A) (L)`, `Right difficulty (hold = A) (R)` and the D-pad; Atari Lynx has A, B, `Option 1 (L)`, `Option 2 (R)`, `Pause (Start)` and the D-pad; PlayStation 2 has the DualShock 2: `Cross (B)`, `Circle (A)`, `Square (Y)`, `Triangle (X)`, Select, Start, D-pad, `L1 (L)`, `R1 (R)`, `L2 (L2)`, `R2 (R2)`, `L3 (L3)`, `R3 (R3)` and the 8 stick rows `Left Stick Up` … `Right Stick Right`. L3 / R3 (stick clicks) exist on the DS, GameCube, Wii, Atari 2600, PlayStation 2 and, with Nostyra PS1, PlayStation; keyboard has no default for them. The Turbo A shortcut fires RetroPad A,
 which is C on the Mega Drive, B on the Dreamcast, ○ on the PSP, Circle on the PlayStation 2, A on the GameCube and Wii, Button 2 on the Atari 7800 and nothing on the Nintendo 64 and Atari 2600.
 L2 / R2 sit on the gamepad triggers by default. In a PlayStation, PlayStation 2, Dreamcast, GameCube, Wii or Atari 2600 game the triggers press L2 / R2 (GameCube: analog L / R; Wii: shakes; 2600: difficulty B) and
 the fast-forward / rewind hold shortcuts give them up (silently, unless you rebound those shortcuts
@@ -467,7 +473,8 @@ in-game menu to switch between digital and DualShock analog mode with dual
 on-screen sticks (tap a stick for L3/R3). Connecting a Bluetooth MFi, Xbox, or
 PlayStation controller maps buttons, L3/R3, and both analog thumbsticks
 automatically and hides the on-screen touch controls; the controller Home button
-opens or closes the in-game menu. Audio uses the `.ambient` session category, so
+opens or closes the in-game menu. In PlayStation games the thumbsticks count as
+sticks only while **ANALOG** is on; while it is off, the left one is the D-pad. Audio uses the `.ambient` session category, so
 flipping the silent switch mutes game sound, and incoming calls, backgrounding,
 or unplugging headphones pause the game, flush battery saves, and write a resume
 point automatically.
@@ -483,8 +490,9 @@ than 10 seconds keeps the previous point. On the next Play the
 launcher asks **Continue** or **Start fresh** (`resume.mode = "ask"`); `always`
 continues without asking (unless there is a warning), `never` always starts normally. Start fresh keeps your
 in-game saves and the resume point. The dialog warns, and focuses Start fresh, when
-the in-game save (`save.srm`) is newer than the resume point, the patch file changed,
-or the core version changed. A resume point the game cannot load (GameCube / Wii: made by another Dolphin
+the in-game save (`save.srm`; with Nostyra PS1 also memory card 2) is newer than the resume point, the patch file
+changed, or the core version changed. With Nostyra PS1, Continue also takes both memory cards back to the time of the
+resume point: [what that means](#nostyra-ps1-experimental). A resume point the game cannot load (GameCube / Wii: made by another Dolphin
 version, or on another disc or revision of the game) shows the reason and only Start fresh. Turn saving off with `resume.auto_save = false`
 (Settings → Gameplay defaults, or per game).
 
@@ -615,7 +623,7 @@ Systems:
 | PlayStation (PCSX ReARMed) | **Experimental** — may desync | 4 (Multitap on port 1) |
 | Atari 7800 (ProSystem) | **Experimental** | 2 |
 | Atari Lynx (Nostyra Lynx) | **Experimental** | 1 player, others watch |
-| Every other system with a Nostyra core (Nostyra SNES, NES, GB, GBA, Sega, Atari) | **Experimental** | As with the system's default core above |
+| Every other system with a Nostyra core (Nostyra SNES, NES, GB, GBA, Sega, Atari, PS1) | **Experimental** | As with the system's default core above |
 | Atari Lynx (Handy), Nintendo DS | No (not rollback-safe / too slow to roll back) | — |
 | Nintendo 64, Dreamcast, PSP, GameCube, Wii, PlayStation 2 (OpenGL cores) | No | — |
 
@@ -629,7 +637,8 @@ Play online; the waiting room and HUD draw nicknames with a basic font (non-Lati
 
 ### PlayStation
 
-Played by **PCSX ReARMed** (offered for download on the first Play, or Settings → Emulator cores).
+Played by **PCSX ReARMed** (on desktop offered for download on the first Play, or in Settings → Emulator cores; Android
+and iOS include it). You can choose [Nostyra PS1](#nostyra-ps1-experimental) instead.
 
 - **Game files**: Redump `.cue` + `.bin` tracks (keep them together; the `.cue` is the game, its track
   files are hidden from the library), a single `.bin` or `.iso`, `.chd`, PS1 classic `EBOOT.PBP`. A
@@ -640,11 +649,11 @@ Played by **PCSX ReARMed** (offered for download on the first Play, or Settings 
 - **Multi-disc games**: write an `.m3u` beside the discs, one disc per line (relative paths), e.g.
   `Final Fantasy VII.m3u` holding `Final Fantasy VII (Disc 1).cue`, `… (Disc 2).cue`, `… (Disc 3).cue`.
   The playlist is one game (its discs are hidden) and the pause menu gains **Disc** to swap discs; save
-  states remember the inserted disc.
+  states remember the inserted disc. Android and iOS cannot open `.m3u` games or change discs, with either core.
 - **Identification**: the first data track's SHA1 against the Redump DAT gives the official title; a
   disc that matches only by its boot serial (translations, hacks, other dumps) keeps its file name as
   title but gets the DAT's region, artwork and metadata. `.chd` / `.pbp` match by serial only.
-- **BIOS**: not needed — the core's built-in HLE BIOS runs most games. Some games need a real BIOS:
+- **BIOS**: not needed — the core's built-in HLE BIOS runs most games. Some games need a real BIOS (PCSX ReARMed only; Nostyra PS1 always uses its own):
   Settings → BIOS → **Add BIOS file…** copies a BIOS you dumped from your own console into
   `<data>/system/` (known dumps get the name the core looks for, e.g. `scph1001.bin`) and shows what
   each region (JP / US / EU) boots. One BIOS of any region is used for every disc. Nostyra never
@@ -654,10 +663,46 @@ Played by **PCSX ReARMed** (offered for download on the first Play, or Settings 
   discs of an `.m3u` share it). Detail → Save states → Memory cards → **Import card…** brings a card
   from another emulator (`.mcr`, `.mcd`, `.srm`, `.gme`, `.vgs`); the previous card is kept as
   `<file>.before-import-<date>`. ePSXe "memory card per game" files are
-  `memcards/games/<SERIAL>-00.mcr` (slot 1) and `-01.mcr` (slot 2). Loading a save state also restores
-  the memory card stored in it (as in other emulators): save in game before loading an old state.
-- Not yet: `.img` / `.ccd` / `.mdf` / `.ecm`, PPF patches, analog sticks / DualShock / rumble, core
-  options, automatic grouping of "(Disc N)" files without an `.m3u`.
+  `memcards/games/<SERIAL>-00.mcr` (slot 1) and `-01.mcr` (slot 2). What loading a save
+  state does to the cards depends on the core: PCSX ReARMed leaves them as they are, Nostyra PS1 takes both
+  [back to the time of the state](#nostyra-ps1-experimental).
+- **Known problem on iPhone and iPad**: PCSX ReARMed does not store what a game saves on memory card 2; it is lost
+  when you leave the game. Save on card 1 instead. Nostyra PS1 stores both cards. (Seen in the iOS simulator, not
+  checked on a real iPhone.)
+- Not yet: `.img` / `.ccd` / `.mdf` / `.ecm`, PPF patches, core options, automatic grouping of "(Disc N)" files
+  without an `.m3u`; with PCSX ReARMed also rumble and, on a computer, analog sticks.
+
+#### Nostyra PS1 (experimental)
+
+A PlayStation core written for Nostyra. PCSX ReARMed stays the default. To switch, open **Settings → Emulation**
+and pick **Nostyra PS1** for PlayStation under **Core per system**; it counts from the next Play. There is nothing to
+download, no BIOS file is needed, and it plays the same game files. More about switching:
+[Choosing an emulator core](#choosing-an-emulator-core-experimental).
+
+- **Memory cards are shared**: both cores use the same two cards, so an in-game save goes on in the other core. Before
+  the first switch both are copied (`save.srm.before-import-nostyra_psx`, `pcsx-card2.mcd.before-import-nostyra_psx`).
+- **Loading a state takes the memory cards back, too.** A save state of this core holds both cards as they were at that
+  moment. When you load a state, choose **Continue** or rewind, both cards go back to that time. **What you saved in
+  the game since then is gone from the cards.** PCSX ReARMed does not do this. To keep a newer in-game save, first
+  save a state in another slot: it holds the cards as they are now. Loading a slot does not ask first.
+- **The warning at Continue**: when a card has changed since the resume point, the dialog says "Your in-game save is
+  newer than this resume point" and selects **Start fresh**, which leaves the cards alone. Continue takes them back.
+  In rare cases the warning comes up without need, for example after a crash right after a save on card 2, or when
+  PCSX ReARMed has formatted card 2 in between.
+- **Several discs**: a state only loads with its own game. Otherwise you see "This save state was made with another
+  disc." and the game goes on.
+- **Sticks on a computer**: both sticks, L3 and R3 work when the game turns the sticks on. Until then the left stick
+  moves like the D-pad. There is no Analog button to turn them on yourself.
+- **Sticks on Android and iOS**: switch **ANALOG** on first, also in games that turn the sticks on themselves. It is off
+  at every start of a game. On Android only the touch sticks work: the sticks, L3 and R3 of a controller are not read,
+  with either core.
+- **Rumble**: games can make the controller shake; on Android and iOS the phone or tablet does it when no connected
+  controller can, if it is able to vibrate (iPads are not). This is new and nobody has tried it on a real controller or phone yet. There is no switch for it.
+- **Online**: [Experimental](#online-co-op-netplay), desktop only. A room for 3 or 4 players gets a multitap in port 1.
+  Without a room there is no multitap, so two can play on one computer.
+- **Android and iOS**: no rewind. Save slots 0–9 sync with your computers, resume points do not.
+- **Not yet**: `.sbi` files, so European games with LibCrypt protection do not run; your own BIOS file. Real games
+  were tried as `.cue` and `.m3u` only, `.chd` and `.pbp` with test discs.
 
 ### Sega (Mega Drive, Master System, Game Gear, SG-1000)
 
@@ -991,7 +1036,7 @@ bundled). **Desktop only**: Nostyra Online has no PlayStation 2 core. Windows an
 - **Pads**: DualShock 2 on ports 1–2: Cross = B, Circle = A, Square = Y, Triangle = X, L1 / R1 = L / R, L2 / R2 =
   the triggers (digital; so the pad's fast-forward / rewind holds give them up), L3 / R3 = stick clicks, both
   sticks. Keyboard as PlayStation plus I/J/K/L = left stick, T/F/G/H = right stick; L3 / R3 have no keyboard
-  default. No pressure-sensitive buttons, no rumble (Nostyra has no rumble interface), no multitap.
+  default. No pressure-sensitive buttons, no rumble, no multitap.
 - **RetroAchievements**: supported (RA console 21; the disc is hashed the way RA does, through Nostyra's own
   readers for `.chd` / `.cso` / `.zso`). Hardcore (when enabled) requires cheats, EE over- / underclock, widescreen
   and no-interlacing patches off — Nostyra fixes them so.

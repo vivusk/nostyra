@@ -77,7 +77,7 @@ The Android beta supports 13 systems with cores bundled in the ARM64 APK.
 | Genesis Plus GX | Nostyra Sega | Mega Drive / Genesis, Master System, Game Gear, SG-1000 | `.md`, `.gen`, `.smd`, `.bin`, `.sms`, `.gg`, `.sg` |
 | Stella, ProSystem | Nostyra Atari | Atari 2600, Atari 7800 | `.a26`, `.a78`, DAT-matched Atari `.bin` |
 | Handy | Nostyra Lynx | Atari Lynx | `.lnx`, `.lyx`, BS93 `.o` / `.bll` |
-| PCSX ReARMed | | PlayStation | `.cue` with same-folder `.bin` tracks, single `.bin`, `.iso`, `.chd`, `.pbp` |
+| PCSX ReARMed | Nostyra PS1 | PlayStation | `.cue` with same-folder `.bin` tracks, single `.bin`, `.iso`, `.chd`, `.pbp` |
 
 The default core plays until you pick another one in **Settings → Emulation → Core per system**. The
 choice counts from the next Play. Both cores use the same in-game save. Save states are separate
@@ -89,10 +89,11 @@ tracks together or use a single `.chd`. The app temporarily copies disc data
 into its cache for scanning and play, so allow free space for a copy of the largest
 disc. PlayStation defaults to a digital pad with L1/R1 and L2/R2. Tap the portrait **ANALOG** chip or
 choose **Analog pad** in the in-game menu to enable the two touch sticks for this session.
-Tap either stick briefly to press L3 or R3. PlayStation supports memory cards
-and local save states. The core has a built-in HLE BIOS. An optional BIOS dump
-from your own console may improve game compatibility. Android supports single-disc
-launches. The integrated disc picker and multi-disc
+Tap either stick briefly to press L3 or R3. Android does not read the sticks, L3 and R3 of a controller, with
+either core. PlayStation supports memory cards and save states. Both cores have a built-in BIOS. For PCSX ReARMed an
+optional BIOS dump from your own console may improve game compatibility. Nostyra PS1 can make the controller, or a
+phone that has a motor, vibrate, and its save states [hold both memory cards](user-guide.md#nostyra-ps1-experimental). Android supports
+single-disc launches. The integrated disc picker and multi-disc
 `.m3u` launches are available in the desktop app.
 
 Select or rescan the ROM folder in Settings. Portrait places the game above
@@ -473,9 +474,16 @@ the script too, but a core that changes during its build comes too late to be em
 and asks to build again. Run the script first to avoid this. A new core also needs its framework entry in `gen/apple/project.yml`; then run `xcodegen generate`
 in `gen/apple`. It takes the app version from `tauri.conf.json`, as `tauri ios build` does.
 
-The seven device frameworks take 5.1 MiB and 1.8 MiB compressed, so an IPA grows by about that much
-(0.7.1 without them: 23,005,082 bytes). Measured on the unsigned frameworks (2026-12-24), not on a
+The eight device frameworks take 6.0 MiB and 2.2 MiB compressed, so an IPA grows by about that much
+(0.7.1 without them: 23,005,082 bytes). Measured on the unsigned frameworks (2026-12-25), not on a
 signed IPA.
+
+**Known problem:** the pinned PCSX ReARMed never writes memory card 2 (`pcsx-card2.mcd`) on iOS; it only reads it.
+Measured in the simulator (2026-12-25), not on a device. Its source files were built with different values of
+`MAXPATHLEN` (256 and 1024), so `sio.c` looks for the card's path in the wrong place. Card 1 is safe, and macOS and
+Android are not affected. A build with one value everywhere should cure it (not tried). Then
+`testCardsAreOnDiskAfterAFlushAndPassBetweenTheCores` in `OwnPlayStationCoreTests.swift`, which states today's
+behaviour, has to expect the same number on both cards.
 
 ### Keeping shared cores in step
 
@@ -488,8 +496,8 @@ fixture and checks the test ROM's frame counter to detect layout changes.
 After updating an Android source pin, run `bash scripts/build-ios-cores.sh --pin <core-id>`
 and update the iOS notices with the source, toolchain, binary hashes and clean rebuild
 result. Commit the updated ZIP, notices and checksums together. Rebuild the iOS app
-and run the hosted `BundledCoreTests`, `OwnCoresTests`, `SharedCoreStateTests`, and `PlayStationCoreTests`
-suites on a device before releasing, from the repository root:
+and run the hosted `BundledCoreTests`, `OwnCoresTests`, `SharedCoreStateTests`, `PlayStationCoreTests` and
+`OwnPlayStationCoreTests` suites on a device before releasing, from the repository root:
 
 ```sh
 bash scripts/build-ios-own-cores.sh
@@ -501,7 +509,8 @@ xcodebuild test NOSTYRA_XCTEST=YES SKIP_COPYING_TEST_FRAMEWORKS=NO \
   -only-testing:NostyraPluginTests/BundledCoreTests \
   -only-testing:NostyraPluginTests/OwnCoresTests \
   -only-testing:NostyraPluginTests/SharedCoreStateTests \
-  -only-testing:NostyraPluginTests/PlayStationCoreTests
+  -only-testing:NostyraPluginTests/PlayStationCoreTests \
+  -only-testing:NostyraPluginTests/OwnPlayStationCoreTests
 ```
 
 For a simulator, which needs no signing, use `-destination 'platform=iOS Simulator,id=<UDID>'`. The tests
@@ -579,7 +588,7 @@ There is no Linux package. With the packages listed above (the launcher also nee
 
 ```sh
 cargo build --release -p nostyra-runner -p nostyra-snes -p nostyra-nes -p nostyra-gb \
-  -p nostyra-gba -p nostyra-sega -p nostyra-atari -p nostyra-lynx
+  -p nostyra-gba -p nostyra-sega -p nostyra-atari -p nostyra-lynx -p nostyra-psx
 cd apps/launcher && npm ci && npx tauri build --no-bundle
 ../../target/release/nostyra-launcher
 ```
@@ -599,20 +608,20 @@ lists. Everything else a new core needs is in the [code standards](code-standard
 
 | Core | Library stem | arm64 (bytes) | macOS universal (bytes) |
 | --- | --- | ---: | ---: |
-| Nostyra SNES | `nostyra_snes_libretro` | 1,126,032 | 2,354,832 |
-| Nostyra NES | `nostyra_nes_libretro` | 686,368 | 1,374,864 |
-| Nostyra GB | `nostyra_gb_libretro` | 534,800 | 1,075,472 |
-| Nostyra GBA | `nostyra_gba_libretro` | 767,776 | 1,554,208 |
-| Nostyra Sega | `nostyra_sega_libretro` | 1,909,712 | 3,761,104 |
-| Nostyra Atari | `nostyra_atari_libretro` | 838,944 | 1,690,944 |
-| Nostyra Lynx | `nostyra_lynx_libretro` | 516,096 | 1,040,384 |
-| **Total** | | **6,379,728** | **12,851,808** |
+| Nostyra SNES | `nostyra_snes_libretro` | 1,126,880 | 2,372,064 |
+| Nostyra NES | `nostyra_nes_libretro` | 686,944 | 1,375,072 |
+| Nostyra GB | `nostyra_gb_libretro` | 535,344 | 1,076,016 |
+| Nostyra GBA | `nostyra_gba_libretro` | 768,032 | 1,554,464 |
+| Nostyra Sega | `nostyra_sega_libretro` | 1,911,712 | 3,763,104 |
+| Nostyra Atari | `nostyra_atari_libretro` | 840,768 | 1,709,120 |
+| Nostyra Lynx | `nostyra_lynx_libretro` | 516,352 | 1,040,640 |
+| Nostyra PS1 | `nostyra_psx_libretro` | 1,168,432 | 2,348,080 |
+| **Total** | | **7,554,464** | **15,238,560** |
 
-Measured on macOS with 0.7.1 release builds, before signing (2026-12-24).
+Measured on macOS with release builds of `dev` (version 0.7.1), before signing (2026-12-25).
 
-On Android (ARM64) the seven cores take 7,061,680 bytes stripped. They add about 2.2 MiB to a release
-APK or AAB (measured by compressing the stripped libraries, not from a signed release) and 2.6 MiB to the
-debug APK, which was 140,260,361 bytes with them. All use 16 KB pages; check a build with
+On Android (ARM64) the eight cores take 8,061,168 bytes stripped. They add about 2.6 MiB to a release
+APK or AAB (measured by compressing the stripped libraries, not from a signed release). All use 16 KB pages; check a build with
 `llvm-readelf -lW <library> | grep LOAD` (last column `0x4000`).
 
 ### Release (GitHub Actions)

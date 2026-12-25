@@ -20,7 +20,7 @@ you like: every file is identified by its content, and moving or renaming a ROM 
 | GameCube / Wii | Dolphin (OpenGL) | ✅ | | | |
 | PlayStation 2 | PCEE2 / PCSX2 (your own BIOS) | ✅ | | | |
 
-Cartridge systems except Nintendo DS and Nintendo 64 can also run on Nostyra's own cores, written from scratch in Rust
+The PlayStation and all cartridge systems except Nintendo DS and Nintendo 64 can also run on Nostyra's own cores, written from scratch in Rust
 (experimental; on desktop, Android and iOS). The cores above stay the default:
 [how to choose](docs/user-guide.md#choosing-an-emulator-core-experimental).
 
