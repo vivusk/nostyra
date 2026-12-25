@@ -12,24 +12,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::atomic_file_copy::copy_atomically;
-use crate::shared_data_paths::{
-    CONTENT_EEPROM_FILE_NAME, OWN_CLOCK_FILE_NAME, RTC_FILE_NAME, SECOND_CARD_FILE_NAME,
-    SRAM_FILE_NAME,
-};
-
-const SAVE_FILES: [&str; 5] = [
-    SRAM_FILE_NAME,
-    RTC_FILE_NAME,
-    OWN_CLOCK_FILE_NAME,
-    CONTENT_EEPROM_FILE_NAME,
-    SECOND_CARD_FILE_NAME,
-];
-/// Files a core names after the ROM.
-const SAVE_ENDINGS: [&str; 2] = [".eeprom128", ".eeprom256"];
-/// Stands in for the copies when the game had no save yet or none could be copied: it
-/// still tells the default core, when the player returns to it, that another core has
-/// played.
-const NO_SAVE: &str = "no-save";
+use crate::core_switch_plan::plan_core_switch_backup;
 
 /// What [`backup_before_core_switch`] did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -61,32 +44,18 @@ pub fn backup_before_core_switch(
     other_core_ids: &[&str],
     account: Option<&str>,
 ) -> io::Result<CoreSwitchBackup> {
-    let suffix = |id: &str, account: Option<&str>| match account {
-        Some(account) => format!(".before-import-{id}-{account}"),
-        None => format!(".before-import-{id}"),
-    };
     let names = file_names(saves_dir)?;
-    let played = |id: &str, account: Option<&str>| {
-        let suffix = suffix(id, account);
-        names.iter().any(|name| name.ends_with(&suffix))
-    };
-    let mut others = other_core_ids.iter();
-    if core_id == default_core_id && !others.any(|id| played(id, account) || played(id, None)) {
+    let plan = plan_core_switch_backup(&names, core_id, default_core_id, other_core_ids, account);
+    let Some(plan) = plan else {
         return Ok(CoreSwitchBackup::default());
-    }
-    let first_start = !played(core_id, account);
-    let suffix = suffix(core_id, account);
-    let marker = saves_dir.join(format!("{NO_SAVE}{suffix}"));
-    let saves: Vec<&String> = names.iter().filter(|name| is_save_file(name)).collect();
-    if saves.is_empty() && first_start {
+    };
+    let marker = saves_dir.join(&plan.marker);
+    let first_start = plan.first_start;
+    if first_start && plan.copies.is_empty() {
         fs::write(&marker, [])?;
     }
     let (mut copies, mut failed) = (Vec::new(), None);
-    for name in saves {
-        let copy = format!("{name}{suffix}");
-        if names.contains(&copy) {
-            continue;
-        }
+    for (name, copy) in &plan.copies {
         let copy = saves_dir.join(copy);
         match copy_atomically(&saves_dir.join(name), &copy) {
             Ok(()) => copies.push(copy),
@@ -103,11 +72,6 @@ pub fn backup_before_core_switch(
         let _ = fs::write(&marker, []); // best effort: `err` is what the caller must know
     }
     Err(err)
-}
-
-fn is_save_file(name: &str) -> bool {
-    SAVE_FILES.contains(&name)
-        || (!name.starts_with('.') && SAVE_ENDINGS.iter().any(|end| name.ends_with(end)))
 }
 
 /// Names of the files (not folders) directly in `dir`, sorted; a missing folder has none.

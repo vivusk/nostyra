@@ -61,7 +61,7 @@ Copy the package's `play/` folder so that it becomes `<site static output>/play/
   none), so nothing PS2-related is deployed and PS2 discs in a folder only count towards "N games need the
   desktop app".
 - If the site's repo ignores large or binary files (`.gitignore`, Git LFS rules), make sure
-  `play/**` is kept; total ≈ 35 MB, largest file ≈ 4 MB (`libretro-database/Sony - PlayStation.dat`).
+  `play/**` is kept; total ≈ 40 MB, largest file ≈ 4 MB (`libretro-database/Sony - PlayStation.dat`).
 
 ## 2. Merge the headers into `vercel.json`
 Append every object of `vercel.headers.json` → `headers` to the `headers` array of the
@@ -78,7 +78,7 @@ site's `vercel.json` (create the array if missing). Keep the order. Do not edit 
   to `/:path((?!play(?:/|$)).*)`), or the two policies combine and break the player.
 - Do **not** add `Cross-Origin-Opener-Policy` / `Cross-Origin-Embedder-Policy` to
   `/play` (not needed; COEP would block the GitHub artwork).
-- Do **not** add `X-Frame-Options: DENY` to `/play/player.html`: the launcher shows it in
+- Do **not** add `X-Frame-Options: DENY` to `/play/player.html` or `/play/nostyra-player.html`: the launcher shows it in
   a same-origin iframe (`SAMEORIGIN` is fine; the CSP already has `frame-ancestors 'self'`).
 
 ## 3. What must NOT happen
@@ -91,8 +91,8 @@ site's `vercel.json` (create the array if missing). Keep the order. Do not edit 
 - No `trailingSlash: false` redirect loop: `/play` and `/play/` must both end at
   `play/index.html` (Vercel's default does). With `"trailingSlash": false` site-wide, add
   a redirect `/play` → `/play/` only if the page does not load at `/play`.
-- No `cleanUrls` effect on `/play/player.html`, `/play/licences.html`: the app loads
-  `player.html` by that exact name (with `cleanUrls: true` Vercel redirects `.html` URLs;
+- No `cleanUrls` effect on `/play/player.html`, `/play/nostyra-player.html`, `/play/licences.html`: the app loads
+  both player pages by their exact names (with `cleanUrls: true` Vercel redirects `.html` URLs;
   check § 5 still gives 200, else exclude `/play`).
 - No GitHub Actions, CI job or Git-triggered build for this. Nostyra's GitHub Actions are
   disabled on purpose; do not add or trigger any.
@@ -132,8 +132,9 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' "$SITE/play/libretro-da
 curl -sI "$SITE/play/licences.html" | head -1
 #   200
 ```
-For the `.wasm` MIME, open DevTools → Network on `/play/`, filter `wasm`: both
-`assets/nostyra_web_bg-*.wasm` and `assets/sqlite3-*.wasm` must be `200`,
+For the `.wasm` MIME, open DevTools → Network on `/play/`, filter `wasm`:
+`assets/nostyra_web_bg-*.wasm` and `assets/sqlite3-*.wasm` (and `assets/nostyra_*_libretro-*.wasm` once a game
+runs on one of Nostyra's own cores) must be `200`,
 `application/wasm` (or take a name from the folder: `ls play/assets/*.wasm` and
 `curl -sI "$SITE/play/assets/<name>.wasm"`).
 

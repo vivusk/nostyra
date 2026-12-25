@@ -9,6 +9,7 @@ import { getGame } from "../db/game-queries";
 import type { DataDir } from "../fs/data-dir";
 import { currentDataDir, dataFolderStatus } from "../fs/data-folder";
 import { gameConfigPath } from "../player/game-data-paths";
+import { playCoreOf } from "../player/play-core";
 import { splitRomPath } from "../scan/scan-paths";
 import { commandError } from "../web-command-table";
 
@@ -42,7 +43,8 @@ export async function readScopeLayers(scope: GameplayConfigScope): Promise<Scope
   const key = { platformId: game.platformId, sha1: game.sha1, romFileName: relative.slice(relative.lastIndexOf("/") + 1) };
   const gamePath = await gameConfigPath(data, key);
   if (!gamePath) throw commandError("invalid", "This game has no usable content id; rescan the library.");
-  const coreLayer = system?.coreLayerId ? `config/core/${system.coreLayerId}.toml` : null;
+  const core = system && (await playCoreOf(system, data));
+  const coreLayer = core?.coreLayerId ? `config/core/${core.coreLayerId}.toml` : null;
   const [systemText, coreText, gameText] = await Promise.all([
     data.readText(`config/system/${game.platformId}.toml`),
     coreLayer ? data.readText(coreLayer) : Promise.resolve(null),

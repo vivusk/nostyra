@@ -2,7 +2,7 @@
 // reading and sibling paths of the web player's content preparation.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cueFiles, firstPlaylistEntry, patchChain, siblingPath, stemOf } from "./content-names.ts";
+import { cueFiles, firstPlaylistEntry, patchChain, playlistEntries, siblingPath, stemOf } from "./content-names.ts";
 
 test("patch chain: bps, ups, ips, each plain then numbered until a gap; any case", () => {
   const siblings = ["Game.sfc", "Game.IPS", "Game.ips1", "Game.ips3", "game.bps", "Game.ups2", "Other.ips", "Game.sfc.ips"];
@@ -25,6 +25,7 @@ test("cue sheets list their files once, quoted or not", () => {
 test("m3u: first disc, comments and blank lines skipped", () => {
   assert.equal(firstPlaylistEntry("#EXTM3U\r\n\r\n  Disc 1.cue \r\nDisc 2.cue"), "Disc 1.cue");
   assert.equal(firstPlaylistEntry("# nothing\n"), null);
+  assert.deepEqual(playlistEntries("#EXTM3U\r\n\r\n  Disc 1.cue \r\nDisc 2.cue"), ["Disc 1.cue", "Disc 2.cue"]);
 });
 
 test("sibling paths and stems", () => {

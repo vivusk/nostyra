@@ -9,6 +9,8 @@
 /apps/launcher/src-tauri/gen/android/app/src/main/assets/
 # Web edition wasm module (scripts/build-web-wasm.*)
 /apps/launcher/src/backend/web/wasm-pkg/
+# Web edition: own cores as WebAssembly (scripts/build-web-cores.*)
+/apps/launcher/src/player/cores/
 # Web edition DAT / metadat copy (scripts/copy-web-libretro-database.*)
 /apps/launcher/public/libretro-database/
 # Web edition EmulatorJS runtime + cores (scripts/fetch-emulatorjs.*)

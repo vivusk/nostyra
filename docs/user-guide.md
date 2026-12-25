@@ -67,7 +67,8 @@ Only Nostyra understands the folder format. Mobile skips games it cannot play.
 ## Nostyra Online (web edition)
 
 The same launcher in the browser at **https://nostyra.com/play**: pick your ROM folder, browse the library
-and play in the page through [EmulatorJS](https://emulatorjs.org) 4.2.3 (self-hosted, GPL-3.0). Nothing is
+and play in the page through [EmulatorJS](https://emulatorjs.org) 4.2.3 (self-hosted, GPL-3.0) or, if you choose them,
+through Nostyra's own cores. Nothing is
 uploaded: the site is static files, your ROMs and saves stay on your computer.
 
 - **Browsers:** desktop **Chrome or Edge** 122+ (Opera usually works). It needs the File System Access folder
@@ -78,6 +79,13 @@ uploaded: the site is static files, your ROMs and saves stay on your computer.
   Atari 7800 and Atari Lynx (save states only: the Lynx cartridge EEPROM is not synced with the desktop). Games of
   other systems in the folder are counted ("N games need the desktop app") but not listed. N64 / DS / PSP may
   follow later; Dreamcast, PlayStation 2, GameCube and Wii stay desktop-only (EmulatorJS has no PS2 core).
+- **Nostyra's own cores (Experimental):** Settings → Emulation → Core per system offers our core beside the EmulatorJS
+  one for all 13 systems. In-game saves go on in both; before the first switch they are copied to
+  `<file>.before-import-<core>`. With our cores the browser and the desktop app also share **save states** and the
+  resume point, PlayStation memory card 2 and Lynx cartridge saves, if both use the same Data folder and the same
+  core. The choice itself is shared as well: what you pick in the desktop app also plays here. Discs start at once,
+  because only the parts the game asks for are read. The bar at the bottom (move the mouse) has Pause, Save state,
+  Load state, Reset, Mute and Full screen. Not yet: changing discs, rumble.
 - **Data folder (saves, settings, controls, BIOS):** the first run asks where to keep it — **browser
   storage** (nothing to set up, only in this browser profile, lost when the site's data is cleared) or **a
   folder on this PC**. Choose the desktop app's Data folder to share in-game saves (`save.srm`, `rtc.bin`),
@@ -87,15 +95,15 @@ uploaded: the site is static files, your ROMs and saves stay on your computer.
   desktop Settings → Data folder → Change…, e.g. to `Documents\Nostyra`. Switching later from browser storage
   to a folder (Settings → Data folder) copies saves and settings across without overwriting anything.
   Chrome / Edge ask for folder access again on later visits unless you choose "Allow on every visit".
-- **Not shared:** library, play history, favourites and covers (each edition keeps its own) and save states
-  (the browser's are `web-slot0..9` / `web-auto` in the same game folder; the desktop never lists them and
+- **Not shared:** library, play history, favourites and covers (each edition keeps its own) and the save states
+  of the EmulatorJS cores (they are `web-slot0..9` / `web-auto` in the same game folder; the desktop never lists them and
   the browser never loads desktop states). A browser save whose size differs from the desktop's file is kept
   as `save.web.srm`, which the desktop does not read. Play time from the browser joins the desktop's history
   once the desktop has scanned that ROM; a desktop app of v0.2.0 or earlier discards those browser play
   records, so update it first.
 - **Desktop app only** (shown disabled): core downloads, shaders, scaling modes, run-ahead, rewind,
-  RetroAchievements, logs and bug reports, show in folder, memory-card import, PlayStation memory card 2, the
-  F2 slot picker. **Play online** shows on the same games as in the desktop app, but it only opens a notice
+  RetroAchievements, logs and bug reports, show in folder, memory-card import, PlayStation memory card 2 (except
+  with Nostyra PS1), the F2 slot picker. **Play online** shows on the same games as in the desktop app, but it only opens a notice
   ("Online co-op is available in the Nostyra desktop app only") with a link to https://nostyra.com/download/.
 - **Do not play the same game in the browser and the desktop app at the same time:** the last one to save
   wins. In-game saves are written every 30 s while playing and on Exit game, so closing the tab mid-game can
@@ -255,8 +263,8 @@ its library database is there — nothing is moved for you. Settings → Data fo
 folder, optionally moving the data there, and restarts. The web edition (Nostyra Online) can share this
 folder (pick it in its Settings → Data folder) to use the same in-game saves, settings, controls and BIOS
 files; Chrome cannot open folders inside AppData, so Settings shows a hint to move an AppData folder
-(e.g. to `Documents\Nostyra`). Its save states stay apart (`web-slotN.*` / `web-auto.*`, never offered by
-the desktop app), and play time from the browser is added to the desktop's history once the desktop has
+(e.g. to `Documents\Nostyra`). The save states of its EmulatorJS cores stay apart (`web-slotN.*` / `web-auto.*`, never
+offered by the desktop app); those of Nostyra's own cores are shared, and play time from the browser is added to the desktop's history once the desktop has
 scanned that ROM. Do not play the same game in both at once. Layout:
 one folder per game, `saves/<system>/<ROM name> [<ID>]/` (`snes`, `nes`, `gb`, `gbc`, `gba`, `n64`, `genesis`,
 `sms`, `gg`, `sg1000`, `psx`, `ps2`, `dreamcast`, `psp`, `nds`, `gc`, `wii`, `atari2600`, `atari7800`, `lynx`),

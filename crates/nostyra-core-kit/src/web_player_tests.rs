@@ -1,0 +1,230 @@
+//! The web player with a toy machine that reads its game piece by piece.
+#![allow(clippy::unwrap_used)]
+
+use std::ffi::{c_uint, CStr};
+use std::io::Read;
+use std::path::Path;
+
+use crate::web_player::{SavedMemory, WebPlayer};
+use crate::*;
+
+struct Disc {
+    file: content_file_source::ContentFile,
+    last: u8,
+    battery: [u8; 4],
+    card: [u8; 2],
+    pixels: [u32; 6],
+    samples: Vec<i16>,
+}
+
+state_fields!(Disc: last);
+
+impl SavedState for Disc {
+    const VERSION: u32 = 1;
+    const MAX_BATTERY_RAM: usize = 4;
+
+    fn tag(&self) -> [u8; 8] {
+        *b"NOSTDISC"
+    }
+
+    fn battery_ram_size(&self) -> usize {
+        4
+    }
+
+    fn sync_state(&mut self, codec: &mut StateCodec<'_>, battery_ram: usize) {
+        codec.battery_ram(&mut self.battery, battery_ram);
+        codec.item(self);
+    }
+}
+
+impl Machine for Disc {
+    const NAME: &'static CStr = c"disc";
+    const CORE_VERSION: &'static CStr = c"1.2";
+    const EXTENSIONS: &'static CStr = c"cue";
+    const BUTTONS: c_uint = 4;
+    const LOADS_BY_PATH: bool = true;
+
+    fn load(_: &Content<'_>, _: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Self> {
+        None
+    }
+
+    /// The sheet names the track, in other letters than the file has.
+    fn start(startup: &Startup<'_>) -> Result<Self, String> {
+        let sheet = Path::new(startup.content.path.unwrap());
+        let track = content_file_source::read_to_string(sheet).map_err(|e| e.to_string())?;
+        let track = sheet.with_file_name(track);
+        Ok(Self {
+            file: content_file_source::open(&track).map_err(|_| "No track.".to_owned())?,
+            last: 0,
+            battery: [0; 4],
+            card: [7; 2],
+            pixels: [0x0011_2233, 0x0044_5566, 9, 0x0077_8899, 0, 9],
+            samples: Vec::new(),
+        })
+    }
+
+    fn av_info(_: Option<&Self>) -> AvInfo {
+        AvInfo {
+            width: 2,
+            height: 2,
+            max_width: 3,
+            max_height: 2,
+            aspect_ratio: 1.0,
+            fps: 60.0,
+            sample_rate: 120.0,
+        }
+    }
+
+    fn reset(&mut self) {
+        self.last = 0;
+    }
+
+    fn step(&mut self, input: &Input, _: Outputs) {
+        let mut byte = [0];
+        self.file.read_exact(&mut byte).unwrap();
+        self.last = byte[0];
+        let left_x = input.sticks[1][0];
+        self.samples.extend([input.pads[0] as i16, left_x]);
+    }
+
+    fn picture(&mut self) -> Picture<'_> {
+        Picture {
+            pixels: &self.pixels,
+            width: 2,
+            height: 2,
+            stride: 3,
+        }
+    }
+
+    fn audio(&mut self) -> &mut Vec<i16> {
+        &mut self.samples
+    }
+
+    fn memory(&mut self, kind: Memory) -> &mut [u8] {
+        match kind {
+            Memory::Battery => &mut self.battery,
+            _ => &mut [],
+        }
+    }
+
+    fn save_file(&mut self) -> Option<(&'static str, &mut [u8])> {
+        Some(("card", &mut self.card))
+    }
+
+    fn message(&mut self) -> Option<String> {
+        (self.last == 12).then(|| "twelve".to_owned())
+    }
+}
+
+const SHEET: &[u8] = b"TRACK.BIN";
+const TRACK: &[u8] = &[10, 11, 12];
+
+fn read(number: u32, offset: u64, to: &mut [u8]) -> bool {
+    let from = offset as usize;
+    to.copy_from_slice(&[SHEET, TRACK][number as usize][from..from + to.len()]);
+    true
+}
+
+fn write(player: &mut WebPlayer<Disc>, bytes: &[u8]) {
+    player.buffer(bytes.len()).copy_from_slice(bytes);
+}
+
+fn started() -> WebPlayer<Disc> {
+    let mut player = WebPlayer::new(read);
+    for (number, (path, file)) in [("/game/A.cue", SHEET), ("/game/Track.bin", TRACK)]
+        .into_iter()
+        .enumerate()
+    {
+        write(&mut player, path.as_bytes());
+        player.add_file(number as u32, file.len() as u64);
+    }
+    write(&mut player, b"/game/A.cue");
+    assert!(player.start(11));
+    player
+}
+
+const ALL: Outputs = Outputs {
+    video: true,
+    audio: true,
+};
+
+fn message(player: &mut WebPlayer<Disc>) -> String {
+    let len = player.take_message();
+    String::from_utf8(player.answered()[..len].to_vec()).unwrap()
+}
+
+#[test]
+fn a_game_runs_from_the_files_of_the_page() {
+    let mut player = started();
+    player.set_pad(0, 5, [0; 4]);
+    player.set_pad(1, 0, [-9, 0, 0, 0]);
+    player.set_pad(99, 1, [0; 4]);
+    player.run(ALL);
+    assert_eq!(player.samples(), [5, -9]);
+    let (pixels, width, height) = player.picture();
+    assert_eq!((width, height), (2, 2));
+    // R, G, B, A in memory.
+    assert_eq!(pixels, [0xFF33_2211, 0xFF66_5544, 0xFF99_8877, 0xFF00_0000]);
+    player.run(Outputs {
+        video: false,
+        audio: false,
+    });
+    assert!(player.samples().is_empty());
+    assert_eq!(message(&mut player), "");
+    player.run(ALL);
+    assert_eq!(player.samples(), [5, -9], "nothing is left over");
+    assert_eq!(message(&mut player), "twelve");
+    let len = player.describe_core();
+    assert_eq!(&player.answered()[..len], b"disc 1.2");
+}
+
+#[test]
+fn a_game_that_cannot_start_says_why() {
+    let mut player = WebPlayer::<Disc>::new(read);
+    write(&mut player, b"/game/A.cue");
+    player.add_file(0, SHEET.len() as u64);
+    write(&mut player, b"/game/A.cue");
+    assert!(!player.start(11));
+    assert_eq!(message(&mut player), "No track.");
+    assert_eq!(message(&mut player), "");
+    player.run(ALL);
+    assert!(player.samples().is_empty());
+    assert_eq!(player.save_state(), 0);
+    assert!(!player.load_state());
+    assert_eq!(player.read_memory(SavedMemory::Battery), 0);
+}
+
+#[test]
+fn memory_and_states_go_through_the_buffer() {
+    let mut player = started();
+    // Shorter and longer files fill what they can, as on the desktop.
+    write(&mut player, &[1, 2]);
+    assert!(player.write_memory(SavedMemory::Battery));
+    assert_eq!(player.read_memory(SavedMemory::Battery), 4);
+    assert_eq!(player.answered(), [1, 2, 0, 0]);
+    write(&mut player, &[1, 2, 3, 4, 5]);
+    assert!(player.write_memory(SavedMemory::Battery));
+    // Not the second save file.
+    write(&mut player, &[1]);
+    assert!(!player.write_memory(SavedMemory::SaveFile));
+    write(&mut player, &[1, 2]);
+    assert!(player.write_memory(SavedMemory::SaveFile));
+    write(&mut player, &[1]);
+    assert!(!player.write_memory(SavedMemory::Clock));
+    assert_eq!(player.read_memory(SavedMemory::Clock), 0);
+    assert_eq!(SavedMemory::of_number(2), Some(SavedMemory::SaveFile));
+    assert_eq!(SavedMemory::of_number(3), None);
+
+    player.run(ALL);
+    let size = player.save_state();
+    let state = player.answered().to_vec();
+    assert_eq!(size, state.len());
+    write(&mut player, &[0; 4]);
+    player.write_memory(SavedMemory::Battery);
+    write(&mut player, &state);
+    assert!(player.load_state());
+    player.read_memory(SavedMemory::Battery);
+    assert_eq!(player.answered(), [1, 2, 3, 4]);
+    write(&mut player, b"not a state");
+    assert!(!player.load_state());
+}

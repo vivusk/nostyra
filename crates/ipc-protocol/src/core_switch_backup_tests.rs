@@ -2,6 +2,9 @@
 
 #![allow(clippy::unwrap_used)] // test code: panics are the failure signal
 use super::*;
+use crate::shared_data_paths::{
+    CONTENT_EEPROM_FILE_NAME, OWN_CLOCK_FILE_NAME, RTC_FILE_NAME, SRAM_FILE_NAME,
+};
 
 const DEFAULT: &str = "old_core";
 const NEW: &str = "new_core";

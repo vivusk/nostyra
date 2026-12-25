@@ -23,9 +23,10 @@ export function nostyraWebPlugin() {
     },
     transformIndexHtml: {
       order: "post",
-      handler: () => [
-        { tag: "script", attrs: { src: `${config.base}browser-gate.js` }, injectTo: "head-prepend" },
-      ],
+      handler: (_html, { filename }) =>
+        filename.endsWith("index.html")
+          ? [{ tag: "script", attrs: { src: `${config.base}browser-gate.js` }, injectTo: "head-prepend" }]
+          : [],
     },
     configurePreviewServer(server) {
       const base = server.config.base.replace(/\/$/, "");

@@ -1,5 +1,5 @@
 // Features the web edition does not have (capability off in the UI): core
-// download and choice, RetroAchievements, logs / bug report, ROM deletion, reveal in the file manager,
+// download, RetroAchievements, logs / bug report, ROM deletion, reveal in the file manager,
 // memory card import, moving the data folder, the update checker, cloud saves,
 // Play online (netplay).
 // Queries answer "nothing"; actions reject with the desktop-only message.
@@ -8,8 +8,6 @@ import { constant, desktopOnly, type CommandTable } from "../web-command-table";
 export const desktopOnlyCommands: CommandTable = {
   get_core_status: constant({ installed: true, path: null, version: null, downloading: false }),
   download_core: desktopOnly,
-  get_core_choices: constant([]),
-  set_core_choice: desktopOnly,
   achievements_capabilities: constant({ hardcoreUi: false }),
   game_achievements: desktopOnly,
   ra_account: constant(null),

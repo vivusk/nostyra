@@ -2,7 +2,7 @@
 # must not contain Tauri code. Exits 1 when any built file mentions @tauri-apps or
 # __TAURI (the desktop backend leaked through the @nostyra/backend alias), or when
 # the libretro-database copy, EmulatorJS (scripts/fetch-emulatorjs.*) or the player
-# page is missing, or the licences page / notices / browser gate are missing.
+# page is missing, or the page or a core (scripts/own-cores.txt) of our own player, or the licences page / notices / browser gate are missing.
 $ErrorActionPreference = 'Stop'
 $dist = Join-Path (Split-Path -Parent $PSScriptRoot) 'apps\launcher\dist-web'
 if (-not (Test-Path $dist)) { throw 'dist-web missing: run npm run build:web first' }
@@ -24,6 +24,19 @@ foreach ($f in 'emulatorjs\4.2.3\LICENSE', 'emulatorjs\4.2.3\SOURCE.txt', 'emula
         exit 1
     }
 }
+if (-not (Test-Path (Join-Path $dist 'nostyra-player.html'))) {
+    Write-Error 'dist-web/nostyra-player.html missing'
+    exit 1
+}
+$stems = Get-Content (Join-Path $PSScriptRoot 'own-cores.txt') |
+    Where-Object { $_.Trim() -and -not $_.StartsWith('#') } |
+    ForEach-Object { ($_.Trim() -split '\s+')[1] }
+foreach ($stem in $stems) {
+    if (-not (Test-Path (Join-Path $dist "assets\$stem-*.wasm"))) {
+        Write-Error "dist-web has no $($stem): run scripts/build-web-cores first"
+        exit 1
+    }
+}
 foreach ($f in 'licences.html', 'browser-gate.js', 'static-page.css', 'notices/Nostyra-GPL-3.0.txt', 'notices/THIRD-PARTY-RUST.txt', 'notices/THIRD-PARTY-NPM.txt') {
     if (-not (Test-Path (Join-Path $dist $f))) {
         Write-Error "dist-web/$f missing: build with scripts/build-web.* (writes public/notices/)"
@@ -38,4 +51,4 @@ if (Select-String -Path (Join-Path $dist 'licences.html') -Pattern '__NOSTYRA_VE
     Write-Error 'dist-web/licences.html still has the version placeholder'
     exit 1
 }
-Write-Host 'ok: web bundle has no Tauri code and ships the libretro-database copy, EmulatorJS, licences and the browser gate'
+Write-Host 'ok: web bundle has no Tauri code and ships the libretro-database copy, EmulatorJS, our own cores, licences and the browser gate'

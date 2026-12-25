@@ -17,6 +17,7 @@ mod battery_save_source;
 mod browser_swap_files;
 #[cfg(feature = "native")]
 mod core_switch_backup;
+mod core_switch_plan;
 #[cfg(feature = "native")]
 mod data_root_location;
 #[cfg(feature = "native")]
@@ -44,6 +45,7 @@ pub use browser_swap_files::{is_browser_swap_file, BROWSER_SWAP_FILE_EXT};
 pub use browser_swap_files::{remove_stale_browser_swap_files, STALE_BROWSER_SWAP_AGE};
 #[cfg(feature = "native")]
 pub use core_switch_backup::{backup_before_core_switch, CoreSwitchBackup};
+pub use core_switch_plan::{plan_core_switch_backup, CoreSwitchPlan};
 #[cfg(feature = "native")]
 pub use data_root_location::{
     data_location_file, data_root, read_data_location, write_data_location,

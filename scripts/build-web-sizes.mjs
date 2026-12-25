@@ -24,9 +24,11 @@ function partOf(rel) {
   if (core) return `core ${core[1]}`;
   if (rel.startsWith("emulatorjs/")) return "EmulatorJS runtime";
   if (rel.startsWith("libretro-database/")) return "DAT data (libretro-database)";
+  const own = /^assets\/(nostyra_[a-z0-9]+)_libretro-[^/]*\.wasm$/.exec(rel);
+  if (own) return `own core ${own[1]}`;
   if (/^assets\/nostyra_web[^/]*\.wasm$/.test(rel)) return "Nostyra wasm";
   if (/^assets\/sqlite3[^/]*\.wasm$/.test(rel)) return "SQLite wasm";
-  if (/^player[^/]*$/.test(rel)) return "player page";
+  if (/^(player[^/]*|nostyra-player\.html|assets\/(nostyra-player|core-worker|audio-worklet)-[^/]*)$/.test(rel)) return "player pages";
   if (rel.startsWith("notices/") || /^(licences\.html|browser-gate\.js|static-page\.css)$/.test(rel)) return "licences + browser gate";
   return "launcher (JS, CSS, fonts, index.html)";
 }

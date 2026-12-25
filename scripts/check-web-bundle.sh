@@ -3,7 +3,7 @@
 # must not contain Tauri code. Exits 1 when any built file mentions @tauri-apps or
 # __TAURI (the desktop backend leaked through the @nostyra/backend alias), or when
 # the libretro-database copy, EmulatorJS (scripts/fetch-emulatorjs.*) or the player
-# page is missing, or the licences page / notices / browser gate are missing.
+# page is missing, or the page or a core (scripts/own-cores.txt) of our own player, or the licences page / notices / browser gate are missing.
 set -eu
 cd "$(dirname "$0")/../apps/launcher"
 [ -d dist-web ] || { echo "dist-web/ missing: run npm run build:web first" >&2; exit 1; }
@@ -23,6 +23,16 @@ for f in emulatorjs/4.2.3/LICENSE emulatorjs/4.2.3/SOURCE.txt emulatorjs/4.2.3/l
         exit 1
     }
 done
+[ -f dist-web/nostyra-player.html ] || {
+    echo "error: dist-web/nostyra-player.html missing" >&2
+    exit 1
+}
+for stem in $(tr -d '\r' < ../../scripts/own-cores.txt | awk '!/^#/ && NF { print $2 }'); do
+    ls dist-web/assets/"$stem"-*.wasm >/dev/null 2>&1 || {
+        echo "error: dist-web has no $stem: run scripts/build-web-cores first" >&2
+        exit 1
+    }
+done
 for f in licences.html browser-gate.js static-page.css notices/Nostyra-GPL-3.0.txt notices/THIRD-PARTY-RUST.txt notices/THIRD-PARTY-NPM.txt; do
     [ -f "dist-web/$f" ] || {
         echo "error: dist-web/$f missing: build with scripts/build-web.* (writes public/notices/)" >&2
@@ -37,4 +47,4 @@ if grep -q '__NOSTYRA_VERSION__' dist-web/licences.html; then
     echo "error: dist-web/licences.html still has the version placeholder" >&2
     exit 1
 fi
-echo "ok: web bundle has no Tauri code and ships the libretro-database copy, EmulatorJS, licences and the browser gate"
+echo "ok: web bundle has no Tauri code and ships the libretro-database copy, EmulatorJS, our own cores, licences and the browser gate"

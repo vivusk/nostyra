@@ -26,7 +26,8 @@ nostyra.com/play (static files, Chrome / Edge)
 │   commands in TS (names = Tauri commands) · web-event-bus (same event names / payloads)               │
 │   ├─ db worker: sqlite-wasm, OPFS (desktop migrations)   ├─ scan worker: FileReaderSync → wasm classify │
 │   ├─ wasm (crates/web-bindings): identity, DAT, naming, config layers, sidecars, patches             │
-│   └─ player: one same-origin iframe per game (player.html + EmulatorJS 4.2.3 core)                   │
+│   └─ player: one same-origin iframe per game (player.html + EmulatorJS 4.2.3 core, or                │
+│              nostyra-player.html + our own core)                                                     │
 └──── FSA handles (IndexedDB): ROM folders (read) · Data folder (OPFS default, or a picked folder) ─────┘
 ```
 - **Seam:** `api/*.ts` keep their exports and call `invoke` / `listen` / `open` / `assetUrl` of
@@ -39,6 +40,7 @@ nostyra.com/play (static files, Chrome / Edge)
   sidecars, pending-session records) is Rust compiled to wasm, so both editions land on the
   same paths. Details of each part: §5.2.
 - **File ownership in a shared Data folder:** shared = `saves/<sys>/<entry>/{save.srm, rtc.bin}`,
+  everything our own cores write there (states `nostyra-*` included), `config/core-choices/*.json`,
   `config/**.toml`, `system/` (BIOS), `sessions/pending/*-web.json` (written by the web, imported
   by the desktop). Web-only in the same folders: `web-slot0..9.*`, `web-auto.*`, `save.web.srm`
   (size mismatch), `*.crswap` (browser swap, ignored / cleaned by the desktop). Never shared: the
@@ -405,13 +407,9 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - Save states (`save_state.rs`; file header and codec in `nostyra-core-kit`): tag, version, battery RAM size, then the fields. States of all earlier versions load; newer ones are refused. To add a field, raise `VERSION` and list it behind `since <version>`: older states give it its default. `state_tests.rs` keeps a fingerprint of the field list per version and cartridge kind, and one real state per version in `test-assets/states/nostyra_snes` (write the new one with `cargo test -p nostyra-snes write_state -- --ignored`).
 - Multitap: libretro device 257 on the second port, as for Snes9x. libretro ports 1 to 4 are then controllers 2 to 5.
 - Written from hardware documentation. Snes9x is compared only from the outside (picture, sound, speed, save-state memory); its code is not used.
-- Web (planned; the web edition still plays SNES on EmulatorJS' Snes9x). Tried on 2026-12-24 with a throwaway wrapper in Node 24 (V8, as in Chrome and Edge):
-  - The core builds for `wasm32-unknown-unknown` unchanged (`cargo build --release -p nostyra-snes --target wasm32-unknown-unknown`). About 1.1 MB, 190 KB with gzip.
-  - Picture and sound of 12 games equal the native build over 1200 frames, with every frame drawn and with six of seven skipped.
-  - Speed on an M4 Pro with `-C target-feature=+simd128`: 2149 to 5530 fps with every frame drawn, 4026 to 13226 with frame skip. Without SIMD: 1545 to 2824 and 3584 to 10075. Measured before unchanged lines were kept; not compared with EmulatorJS' Snes9x.
-  - The wrapper used the Rust API (`Cartridge`, `Console`), not libretro: its callbacks are function pointers, which JavaScript cannot simply provide. This target has no clock, so the page has to pass the time through `set_host_time` for cartridges with one (not exported yet).
-  - Missing: a way into the page. EmulatorJS takes only cores linked into its own RetroArch build. Proposed, not decided: a small player of our own (canvas, audio worklet, input, saves) that later self-written cores can share. The alternative is a RetroArch web build of our own with this core, packed for EmulatorJS.
-  - Untested: save states moved between web and native, real browsers, cartridges with a clock.
+- Web: the web edition's own player runs all eight own cores (§5.2, *Own player*). The kit's `export_libretro_core!` macro also exports plain `web_*` functions on `wasm32-unknown-unknown` (`web_exports.rs`, over the tested `WebPlayer` in `web_player.rs`): start, run, pads, picture, sound, memories, states. The module imports one function, `read_file` of module `page`, with which discs are read piece by piece. The page tells the time (`web_set_time`), because this target has no clock.
+  - Checked on 2026-12-25 in Node 24: state, sound and picture after 3000 frames with scripted input equal the native build in 16 of 16 games of all eight cores. At least 1300 fps on an M4 Pro; the slowest was a PlayStation game (Tear Ring Saga).
+  - Checked in Chrome 159 (headless, production headers): one game or more of each of the 12 systems tried (not SG-1000) at 60 pictures a second; states, Continue, fast forward, a 594 MB disc.
 - Achievement memory, all own cores: `Machine::memory_map` names blocks of real memory with the console addresses
   rcheevos uses; the kit sends them once per loaded game as `SET_MEMORY_MAPS`. The blocks must not move until the
   game is unloaded (reset and state loads included). GB, GBA, NES and PlayStation have a map; for SNES, Sega, Atari and Lynx
@@ -442,7 +440,7 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - Games that draw random numbers from how often their waiting loop runs (Contra, Battletoads, Castlevania III, Akumajou Densetsu) take another course than in Mesen after a while: one CPU cycle more or less is enough, and consoles differ in that, too.
 - Save states: as in §3.9, with the fixtures in `test-assets/states/nostyra_nes` (`cargo test -p nostyra-nes write_state -- --ignored`).
 - The synthesizer (`synth.rs`) is not in the state. It keeps the levels it was last told, and after a load the sound goes on from there, so that saving, loading and run-ahead are not heard. `sound_state_tests.rs` compares every sample, for all boards with sound of their own. Sound that was off for some frames without a load starts from silence.
-- Web: builds for `wasm32-unknown-unknown` (339 KB, 97 KB with gzip). Not run in a browser yet.
+- Web: played by the web edition's own player (§5.2); 341 KB, 109 KB with gzip.
 - Memory map (§3.9): RAM at $0000 and the first 8 KiB of the cartridge's RAM at $6000, with or without a battery. RAM
   inside a chip (MMC6, Taito X1-005 and X1-017, Bandai EEPROM) is left out.
 
@@ -547,7 +545,7 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - `fuzz_tests.rs` runs random programs on every kind of cartridge of both consoles: with and without drawing and sound, with and without skipping loops, with states loaded on the way, and with damaged states. `random_program_tests.rs` does the same with random instructions, which end up in places that the first kind never reaches. `ATARI_FUZZ_SEEDS` sets the number of programs for each cartridge; run some dozens before a release, with overflow checks: `CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=true ATARI_FUZZ_SEEDS=60 cargo test --release -p nostyra-atari --target-dir target/checked -- fuzz random`.
 - Controls as with Stella and ProSystem (`system-catalog/src/atari_system_specs.rs`). The core does not use the kit's sticks: the D-pad turns the 2600's paddles. Paddles count as plugged in while the game has asked for them within the last second and for no joystick button. Opposite directions cancel each other.
 - Save states: as in §3.9, each console (and the PAL 7800) with a tag of its own, and one fixture per console in `test-assets/states/nostyra_atari` (`cargo test -p nostyra-atari write_states -- --ignored`).
-- Web: builds for `wasm32-unknown-unknown` (567 KB, 126 KB with gzip). Not run in a browser yet.
+- Web: played by the web edition's own player (§5.2); 593 KB, 139 KB with gzip.
 
 ### 3.15 Own Atari Lynx core (`crates/nostyra-lynx`)
 - Rules for own cores and the shared `nostyra-core-kit`: as in §3.9. Written from hardware documentation; Handy is compared only from the outside.
@@ -618,7 +616,7 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
   | The Legend of Dragoon | 1726 | 819 | 2.1x | 1073 |
 
   PCSX ReARMed drew without its extra thread. Its macOS build is as fast with the recompiler switched on as off, so it seems to run without one. Where its recompiler works, for example on Android, it may well be faster than this core; that was not measured.
-- Web: the core builds for `wasm32-unknown-unknown` unchanged. A module with it is about 0.8 MB, 264 KB with gzip. Still missing, as for the SNES core: a way into the page (§3.9).
+- Web: played by the web edition's own player (§5.2); 716 KB, 259 KB with gzip. Discs are read on demand, never whole. No disc change or rumble there.
 - Known differences from the hardware:
   - Drive: seek times are approximate, changing the speed takes no time, `Pause` never fails. No `.sbi` files, so discs with LibCrypt protection do not run. BIOS functions read files at once.
   - Picture: MDEC colours are off by at most one step in 15 bits. The speed of 8-bit textures was worked out from that of the others.
@@ -1162,8 +1160,8 @@ their artwork files first**, or a reused id would show another game's art.
     | Files | Written by |
     |---|---|
     | `slotN.*`, `auto.*` | the system's default core (on phones only Snes9x and Genesis Plus GX, §1.2) |
-    | `nostyra-slotN.*`, `nostyra-auto.*` | our own core, on every platform |
-    | `web-slotN.*`, `web-auto.*` | the web edition |
+    | `nostyra-slotN.*`, `nostyra-auto.*` | our own core, on every platform, the web edition included |
+    | `web-slotN.*`, `web-auto.*` | the web edition's EmulatorJS cores |
 
   - *Sync of the choice* (`cloud_core_choice_sync.rs`): the folder is a cloud unit of its own,
     `shared/core-choices`, limited to `<name>.json` files of at most 4 KiB. It is sent right after a choice and
@@ -1183,7 +1181,7 @@ their artwork files first**, or a reused id would show another game's art.
 
     A choice that came from one account also loses to any choice in the next account. In all cases picking the core
     again settles it.
-  - The web edition has no choice: its catalog (`web-bindings`) lists default cores only.
+  - The web edition reads and writes the same files (`core-choice-file.ts`), so a shared Data folder has one choice. It offers EmulatorJS's core under the id of the desktop default, and our own. Any other stored core plays the default.
 - **Battery memory** (runner `sram_persistence`): `SAVE_RAM` → `save.srm`, and `RETRO_MEMORY_RTC` →
   `rtc.bin` when the core keeps a cartridge clock apart from SRAM (mGBA's Game Boy MBC3 games: 48 bytes,
   restored before the first frame so the in-game clock advances by the time the game was closed; GBA
@@ -1292,6 +1290,24 @@ OPFS, desktop migrations unchanged); the desktop `nostyra.db` is never opened.
   wasm `apply_patch` (failure → unpatched); PS1 cue with one track → its `.bin` directly (D10),
   more tracks → store-only zip `Blob` of `game.cue` + the original track Files (streamed
   CRC); m3u → first disc; CHD/others as is.
+- **Own player** (`nostyra-player.html`, `src/player/`): plays the system when the user has chosen our own core
+  (`play-core.ts`). `scripts/build-web-cores.*` builds the cores of `scripts/own-cores.txt` with SIMD into
+  `src/player/cores/` (git-ignored); Vite serves them hashed under `assets/`. A build without them offers EmulatorJS only.
+  - *Threads:* the core runs in `core-worker.ts` (a disc read must be synchronous: `FileReaderSync`), paced by the worker's
+    `requestAnimationFrame` (`frame-pacer.ts`), and draws on an `OffscreenCanvas` (`picture-painter.ts`: whole-number
+    enlargement, then the browser fits it). Sound goes over a `MessagePort` directly to an `AudioWorklet`
+    (`audio-stream.ts` resamples). No `SharedArrayBuffer`, so no COOP / COEP headers; no `unsafe-eval`.
+  - *Page:* `own-player.ts` speaks the messages of `player-messages.ts`, so sessions, the slot picker, write-back and
+    bindings (`player-input.js`, `player-pads.js`) are the same code for both players. Held fast forward runs frames for
+    11 ms of every picture. Full screen is asked of the launcher page, whose Exit button and slot picker lie above.
+  - *Content:* cartridges keep their file name (after unzipping and patching), because some cores tell the console by
+    the ending. For discs every track, and every disc of an `.m3u`, is passed as a `File`.
+  - *Files:* exactly the desktop's: `CoreSpec` names for battery RAM, clock and memory card 2, states
+    `nostyra-slotN` / `nostyra-auto` with the desktop's sidecar (`own_core_states_json.rs`). Write-back starts from the
+    memory as loaded, so a game that saves nothing leaves no file; a memory card 2 of another size is never written.
+    Not written: the copy that Mesen reads (`save_ram_mirror`), as on phones.
+  - *First switch:* `core-switch-backup.ts` makes the desktop's `.before-import-<core>` copies; the rule is
+    `plan_core_switch_backup` in `ipc-protocol`, shared through wasm.
 - **Saves:** `saves/<sys>/<rom key> [ID]/` found/created via wasm `find_entry_name` /
   `new_entry_name`. SRAM rule (D7, `sram-rule.ts`): load `save.web.srm` if present else
   `save.srm`; write `save.srm` unless an existing one has another length → `save.web.srm`
@@ -1299,7 +1315,7 @@ OPFS, desktop migrations unchanged); the desktop `nostyra.db` is never opened.
   30 s flush, tab hidden, EJS menu and exit; CRC-compared, atomic `DataDir.writeFile`; failures
   retried 1 s / 5 s / next flush, still failing at exit → OPFS `pending-saves/saves/…` +
   launcher banner (Retry; also retried at every start). mGBA `.rtc` ↔ `rtc.bin`.
-- **States / resume:** `web-slot0..9` / `web-auto` `.state/.json/.png` in the same folder
+- **States / resume** (EmulatorJS cores): `web-slot0..9` / `web-auto` `.state/.json/.png` in the same folder
   (wasm `web_state_stem`, sidecar `web_state_sidecar` with `build:"web"`, `core_version
   emulatorjs-4.2.3`, SRAM + patch CRCs); `web_state_refusal` refuses another core/build
   ("Made by another EmulatorJS version"). EJS Save/Load buttons → `web-slot-picker` event →

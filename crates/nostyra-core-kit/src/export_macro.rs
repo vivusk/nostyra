@@ -5,6 +5,9 @@
 #[macro_export]
 macro_rules! export_libretro_core {
     ($machine:ty) => {
+        #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+        $crate::export_web_player!($machine);
+
         #[allow(unsafe_code)]
         mod exported_libretro_core {
             use std::ffi::{c_char, c_uint, c_void};

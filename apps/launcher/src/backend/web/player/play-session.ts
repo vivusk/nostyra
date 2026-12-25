@@ -1,13 +1,13 @@
 // One web game session (desktop: the runner process + `finish_session`): opens the
 // player, emits `session-started` / `session-launch-timeout` / `session-ended` with
 // the desktop payloads, keeps SRAM in sync (every 30 s and when the tab is hidden),
-// routes EmulatorJS's Save / Load buttons through the slot picker, and on exit
+// routes the player's Save / Load buttons through the slot picker, and on exit
 // writes the resume point (`resume.auto_save`), the last SRAM and the play time.
 import type { SessionEndedEvent } from "../../../api/tauri-events";
 import type { StateSlotId } from "../../../api/tauri-commands-gameplay";
 import { emit } from "../web-event-bus";
 import { openPlayerFrame, type PlayerFrame } from "./player-frame";
-import { playerSavePaths, type FromPlayer } from "./player-messages";
+import { playerSavePaths, type FromPlayer, type StartedOwnCore } from "./player-messages";
 import type { PlayLaunch } from "./play-launch";
 import { WEB_EVENTS } from "../../../api/web-commands";
 import { recordSession } from "./session-recorder";
@@ -29,6 +29,8 @@ export class PlaySession {
   private readonly frame: PlayerFrame;
   private readonly sram: SramSync;
   private startedAtMs: number | null = null;
+  /** What our own core says of itself. */
+  private coreVersion = "";
   private exiting = false;
   private finished = false;
   private autoState: { state: Uint8Array; screenshot: Uint8Array | null } | null = null;
@@ -36,7 +38,7 @@ export class PlaySession {
   private readonly onHidden = () => document.visibilityState === "hidden" && this.frame.send({ type: "flush" });
 
   constructor(private readonly launch: PlayLaunch, private readonly onEnd: () => void) {
-    this.sram = new SramSync(launch.data, launch.savesDir, launch.names, launch.facts, launch.loaded);
+    this.sram = new SramSync(launch.data, launch.savesDir, launch.core.names, launch.facts, launch.loaded);
     this.frame = openPlayerFrame(launch.boot, (message) => void this.onMessage(message));
     this.timers.push(setTimeout(() => this.startedAtMs ?? emit("session-launch-timeout", { gameId: launch.gameId }), LAUNCH_TIMEOUT_MS));
   }
@@ -57,9 +59,9 @@ export class PlaySession {
   private async onMessage(message: FromPlayer): Promise<void> {
     switch (message.type) {
       case "started":
-        return this.onStarted(message.data.saveFilePath);
+        return this.onStarted(message.data);
       case "sram":
-        return this.sram.accept(message.data.sram, message.data.rtc);
+        return this.sram.accept(message.data);
       case "save-state-request":
         return this.saveState(message.data.state, message.data.screenshot);
       case "load-state-request":
@@ -78,32 +80,54 @@ export class PlaySession {
     }
   }
 
-  private onStarted(saveFilePath: string): void {
+  private onStarted(data: { saveFilePath: string } | StartedOwnCore): void {
     this.startedAtMs = Date.now();
-    const expected = `/data/saves/${playerSavePaths(this.launch.saveDir).sram}`;
-    if (saveFilePath !== expected) {
-      // The bytes would not be this game's save: never write them (phase 00 D4).
-      console.error(`player saves to ${saveFilePath}, expected ${expected}: SRAM write-back off`);
-      this.sram.disable();
-      this.frame.send({ type: "message", text: "Saving is off for this session (unexpected save file)." });
-    }
+    if ("saveFilePath" in data) this.checkSavePath(data.saveFilePath);
+    else this.onOwnCoreStarted(data);
     this.timers.push(setInterval(() => this.frame.send({ type: "flush" }), FLUSH_INTERVAL_MS));
     document.addEventListener("visibilitychange", this.onHidden);
     emit("session-started", { gameId: this.gameId });
   }
 
+  /** The bytes of another file would not be this game's save: never write them (phase 00 D4). */
+  private checkSavePath(saveFilePath: string): void {
+    const { core } = this.launch;
+    const expected = core.kind === "ejs" ? `/data/saves/${playerSavePaths(core.saveDir).sram}` : null;
+    if (saveFilePath === expected) return;
+    console.error(`player saves to ${saveFilePath}, expected ${expected}: SRAM write-back off`);
+    this.sram.disable();
+    this.frame.send({ type: "message", text: "Saving is off for this session (unexpected save file)." });
+  }
+
+  private onOwnCoreStarted({ core, memory }: StartedOwnCore): void {
+    this.coreVersion = core.version;
+    if (this.sram.startFrom({ sram: memory.battery, rtc: memory.clock, saveFile: memory.saveFile })) return;
+    const name = this.launch.core.names.saveFile;
+    this.frame.send({ type: "message", text: `${name} cannot be read. It stays as it is; nothing new is saved there.` });
+  }
+
+  /** What a new state of this session records besides itself. */
+  private stateFacts() {
+    return {
+      core: this.launch.core,
+      coreVersion: this.coreVersion,
+      sramCrc32: this.sram.sramCrc32(),
+      saveFileCrc32: this.sram.saveFileCrc32(),
+      patchCrc32: this.launch.patchCrc32,
+    };
+  }
+
   private async saveState(state: Uint8Array, screenshot: Uint8Array | null): Promise<void> {
     if (this.exiting) return;
     this.frame.send({ type: "pause" });
+    const facts = this.stateFacts();
     const slot = await pickSlot(this.gameId, "save");
     try {
       if (slot === null || this.exiting) return;
       await writeWebState(this.launch.data, this.launch.savesDir, slot, {
-        ejsCore: this.launch.ejsCore,
+        ...facts,
         state,
         screenshot,
-        sramCrc32: this.sram.sramCrc32(),
-        patchCrc32: this.launch.patchCrc32,
       });
       this.frame.send({ type: "message", text: `State saved to ${slotLabel(slot)}` });
     } catch (error) {
@@ -120,7 +144,7 @@ export class PlaySession {
     const slot = await pickSlot(this.gameId, "load");
     try {
       if (slot === null || this.exiting) return;
-      const read = await readWebState(this.launch.data, this.launch.savesDir, slot, this.launch.ejsCore);
+      const read = await readWebState(this.launch.data, this.launch.savesDir, slot, this.launch.core);
       if ("refusal" in read) return this.frame.send({ type: "message", text: read.refusal });
       this.frame.send({ type: "load-state", state: read.bytes });
       this.frame.send({ type: "message", text: `Loaded ${slotLabel(slot)}` });
@@ -130,7 +154,8 @@ export class PlaySession {
   }
 
   private startError(detail: string): SessionError {
-    const disc = this.launch.system.media === "disc";
+    // EmulatorJS holds the whole disc in memory; our own cores read it piece by piece.
+    const disc = this.launch.system.media === "disc" && this.launch.core.kind === "ejs";
     return {
       kind: "core",
       message: `${this.launch.system.displayName} game could not start`,
@@ -148,10 +173,8 @@ export class PlaySession {
     closeSlotPicker();
     if (this.autoState && !error) {
       await writeWebState(this.launch.data, this.launch.savesDir, "auto", {
-        ejsCore: this.launch.ejsCore,
+        ...this.stateFacts(),
         ...this.autoState,
-        sramCrc32: this.sram.sramCrc32(),
-        patchCrc32: this.launch.patchCrc32,
       }).catch((failure) => console.error("resume point not written", failure));
     }
     const parked = await this.sram.finish().catch((failure) => {

@@ -12,7 +12,11 @@ publish = false
 describe = []
 
 [dependencies]
-# The local time for cartridges with a clock.
+# Discs that the web player reads piece by piece.
+content-file-source.workspace = true
+
+# The local time for cartridges with a clock; in the browser the page tells it.
+[target.'cfg(not(all(target_arch = "wasm32", target_os = "unknown")))'.dependencies]
 chrono.workspace = true
 
 [lints]

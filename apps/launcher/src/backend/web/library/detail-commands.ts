@@ -9,6 +9,8 @@ import { getGame, listGenres } from "../db/game-queries";
 import { gamePlayStats, getGameMetadata, resetMetadata, setFavorite, updateUserMetadata } from "../db/game-metadata-queries";
 import { InvalidMetadataInput } from "../db/user-metadata-edit";
 import type { ScannedMetadata } from "../scan/scan-protocol";
+import { currentDataDir } from "../fs/data-folder";
+import { playCoreOf } from "../player/play-core";
 import { EMULATORJS_VERSION } from "../player/player-messages";
 import { splitRomPath } from "../scan/scan-paths";
 import { loadWasm } from "../wasm/wasm-module";
@@ -23,14 +25,15 @@ async function detailView(gameId: number): Promise<GameDetail | null> {
   if (!game) return null;
   const relative = splitRomPath(game.romPath)?.relative ?? game.romPath;
   const system = await systemById(game.platformId);
-  const webCore = system?.webCore;
+  const core = system && (await playCoreOf(system, await currentDataDir()));
   return {
     ...game,
     metadata: await getGameMetadata(gameId),
     stats: await gamePlayStats(gameId),
     romFileName: relative.slice(relative.lastIndexOf("/") + 1),
-    coreName: webCore ? `${webCore.ejsCore} (EmulatorJS)` : null,
-    coreVersion: webCore ? EMULATORJS_VERSION : null,
+    coreName: core?.displayName ?? null,
+    // Our own cores have the app's version.
+    coreVersion: core?.kind === "ejs" ? EMULATORJS_VERSION : null,
     artwork: await getArtwork(gameId),
     // Desktop facts: the web shows Play online with a "desktop app only" notice.
     netplay: system

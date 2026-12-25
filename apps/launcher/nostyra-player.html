@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Nostyra player</title>
+  </head>
+  <body>
+    <canvas id="picture"></canvas>
+    <p id="notice" role="status" hidden></p>
+    <div id="toolbar" role="toolbar" aria-label="Game">
+      <button type="button" data-action="pause">Pause</button>
+      <button type="button" data-action="save">Save state</button>
+      <button type="button" data-action="load">Load state</button>
+      <button type="button" data-action="reset">Reset</button>
+      <button type="button" data-action="mute" aria-pressed="false">Mute</button>
+      <button type="button" data-action="fullscreen">Full screen</button>
+    </div>
+    <script src="/player-pads.js"></script>
+    <script src="/player-input.js"></script>
+    <script type="module" src="/src/player/own-player.ts"></script>
+  </body>
+</html>

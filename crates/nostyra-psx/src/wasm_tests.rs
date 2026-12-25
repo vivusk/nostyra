@@ -16,7 +16,9 @@ const SEEDS: u64 = 12;
 const SCRIPT: &str = r#"
 const fs = require('fs');
 const [wasm, folder, count, frames] = process.argv.slice(1);
-WebAssembly.instantiate(fs.readFileSync(wasm), {}).then(({ instance }) => {
+// The harness reads no files; the core's functions for the page want one all the same.
+const page = { read_file: () => 0 };
+WebAssembly.instantiate(fs.readFileSync(wasm), { page }).then(({ instance }) => {
     const { memory, buffer, go_on } = instance.exports;
     for (let n = 0; n < +count; n++) {
         const state = fs.readFileSync(`${folder}/${n}.state`);

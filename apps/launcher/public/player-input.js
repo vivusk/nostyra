@@ -1,5 +1,5 @@
 // Nostyra web player, iframe side: the keyboard and the hotkeys (plain script, no
-// inline code: CSP). The keyboard is read here by physical key (`KeyboardEvent.code`,
+// inline code: CSP), for player.html and nostyra-player.html. The keyboard is read here by physical key (`KeyboardEvent.code`,
 // the names the shared config stores) so every bound key works as on the desktop;
 // pad game buttons and sticks go through player-pads.js from the same poll; the
 // hotkeys run here for keyboard and pads (src/lib/web-input-map.ts builds the tables).

@@ -1,5 +1,5 @@
 // SRAM write-back of one web play session: the player sends the core's SRAM (and
-// mGBA's RTC) whenever EmulatorJS saves it — on our 30 s / tab-hidden flush, in its
+// clock, and memory card 2) whenever it saves them — on our 30 s / tab-hidden flush, in its
 // own menu, and at exit — and only bytes whose CRC changed are written, atomically,
 // to the game's save folder (`sram-rule.ts` picks save.srm or save.web.srm). A busy
 // file (phase 00 D13) is retried after 1 s and 5 s, then at the next flush; bytes
@@ -12,32 +12,53 @@ import { sramToWrite, type SramFolderFacts } from "./sram-rule";
 
 const RETRY_DELAYS_MS = [1_000, 5_000];
 
-type Kind = "sram" | "rtc";
+type Kind = "sram" | "rtc" | "saveFile";
+const KINDS: readonly Kind[] = ["sram", "rtc", "saveFile"];
+
+export type SaveBytes = Record<Kind, Uint8Array | null>;
 
 const crcOf = (bytes: Uint8Array | null) => (bytes ? crc32Update(0, bytes) : null);
 
 export class SramSync {
-  private latest: Record<Kind, Uint8Array | null> = { sram: null, rtc: null };
+  private latest: SaveBytes;
   private written: Record<Kind, number | null>;
   private queue: Promise<void> = Promise.resolve();
   private retries = 0;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private enabled = true;
+  /** Files that stay as they are: the core did not understand them. */
+  private readonly untouchable = new Set<Kind>();
 
   constructor(
     private readonly data: DataDir,
     private readonly dir: string,
     private readonly names: DataFileNames,
     private readonly facts: SramFolderFacts,
-    loaded: Record<Kind, Uint8Array | null>,
+    loaded: SaveBytes,
   ) {
-    this.written = { sram: crcOf(loaded.sram), rtc: crcOf(loaded.rtc) };
+    this.written = { sram: crcOf(loaded.sram), rtc: crcOf(loaded.rtc), saveFile: crcOf(loaded.saveFile) };
     this.latest = { ...loaded };
+  }
+
+  /** What our own core's memory holds with the files loaded: only changes from here on are
+   *  progress, so a game that never saves leaves no file. False: the second save file
+   *  does not fit the core and is left alone. */
+  startFrom(memory: SaveBytes): boolean {
+    const [file, card] = [this.latest.saveFile, memory.saveFile];
+    if (file && file.length !== card?.length) this.untouchable.add("saveFile");
+    this.latest = { ...memory };
+    this.written = { sram: crcOf(memory.sram), rtc: crcOf(memory.rtc), saveFile: crcOf(memory.saveFile) };
+    return !this.untouchable.has("saveFile");
   }
 
   /** CRC of the game's SRAM now (state sidecars record it); null = no SRAM. */
   sramCrc32(): number | null {
     return crcOf(this.latest.sram);
+  }
+
+  /** The same for the second save file. */
+  saveFileCrc32(): number | null {
+    return crcOf(this.latest.saveFile);
   }
 
   /** Stops writing for this session (the player's save path was not the expected
@@ -48,10 +69,11 @@ export class SramSync {
   }
 
   /** New bytes from the player; written when they differ from the file's. */
-  accept(sram: Uint8Array | null, rtc: Uint8Array | null): void {
+  accept({ sram, rtc, saveFile }: Partial<SaveBytes>): void {
     // A zero-length buffer means "no battery RAM": never create an empty file.
     if (sram?.length) this.latest.sram = sram;
     if (rtc?.length) this.latest.rtc = rtc;
+    if (saveFile?.length) this.latest.saveFile = saveFile;
     this.retries = 0;
     this.schedule();
   }
@@ -63,17 +85,23 @@ export class SramSync {
 
   /** Data folder path the bytes of `kind` go to now. */
   private pathOf(kind: Kind, bytes: Uint8Array): string {
-    const name = kind === "rtc" ? this.names.rtc : sramToWrite(this.facts, bytes.length) === "webSram" ? this.names.webSram : this.names.sram;
-    return `${this.dir}/${name}`;
+    return `${this.dir}/${this.nameOf(kind, bytes)}`;
+  }
+
+  private nameOf(kind: Kind, bytes: Uint8Array): string {
+    if (kind === "rtc") return this.names.rtc;
+    if (kind === "saveFile") return this.names.saveFile ?? "";
+    return sramToWrite(this.facts, bytes.length) === "webSram" ? this.names.webSram : this.names.sram;
   }
 
   private dirty(kind: Kind): Uint8Array | null {
     const bytes = this.latest[kind];
+    if (this.untouchable.has(kind) || (kind === "saveFile" && !this.names.saveFile)) return null;
     return this.enabled && bytes && crcOf(bytes) !== this.written[kind] ? bytes : null;
   }
 
   private async writeDirty(): Promise<void> {
-    for (const kind of ["sram", "rtc"] as const) {
+    for (const kind of KINDS) {
       const bytes = this.dirty(kind);
       if (!bytes) continue;
       const path = this.pathOf(kind, bytes);
@@ -101,7 +129,7 @@ export class SramSync {
     clearTimeout(this.retryTimer);
     await this.schedule();
     const parked: string[] = [];
-    for (const kind of ["sram", "rtc"] as const) {
+    for (const kind of KINDS) {
       const bytes = this.dirty(kind);
       if (!bytes) continue;
       const path = this.pathOf(kind, bytes);

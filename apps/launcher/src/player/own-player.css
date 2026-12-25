@@ -1,0 +1,67 @@
+/* The player page of Nostyra's own cores (nostyra-player.html). */
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+  color: #f4f1ff;
+  font: 600 14px/1.4 system-ui, sans-serif;
+}
+body {
+  display: grid;
+  place-items: center;
+}
+#picture {
+  display: block;
+}
+#notice {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  max-width: min(80vw, 560px);
+  margin: 0;
+  padding: 8px 16px;
+  transform: translateX(-50%);
+  border-radius: 10px;
+  background: rgb(20 16 34 / 0.88);
+}
+#toolbar {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  display: flex;
+  gap: 6px;
+  padding: 6px;
+  transform: translateX(-50%);
+  border-radius: 14px;
+  background: rgb(20 16 34 / 0.88);
+  transition: opacity 0.2s;
+}
+body.idle {
+  cursor: none;
+}
+body.idle #toolbar:not(:focus-within) {
+  opacity: 0;
+  pointer-events: none;
+}
+#toolbar button {
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#toolbar button:hover,
+#toolbar button[aria-pressed="true"] {
+  background: rgb(255 255 255 / 0.14);
+}
+#toolbar button:focus-visible {
+  outline: 2px solid #b9a5ff;
+}
+[hidden] {
+  display: none !important;
+}

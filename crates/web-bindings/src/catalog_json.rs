@@ -4,8 +4,8 @@
 
 use serde::Serialize;
 use system_catalog::{
-    core_for_system, netplay_eligibility, netplay_max_players, web_shared_core, Media,
-    NetplaySupport, SystemSpec, ALL_SYSTEMS, DISPLAY_ORDER,
+    core_for_system, cores_for_system, netplay_eligibility, netplay_max_players, web_shared_core,
+    CoreSource, Media, NetplaySupport, SystemSpec, ALL_SYSTEMS, DISPLAY_ORDER,
 };
 
 #[derive(Debug, Serialize)]
@@ -24,6 +24,9 @@ pub struct WebSystemView {
     pub media: &'static str,
     /// EmulatorJS core; `None` = not playable in the browser.
     pub web_core: Option<WebCoreView>,
+    /// Our own core for the system, played by the web edition's own player when the user
+    /// chooses it.
+    pub own_core: Option<OwnCoreView>,
     /// `config/core/<id>.toml` the web reads and writes too (same libretro core as
     /// the desktop); `None` = no core layer on the web (NES: FCEUmm ≠ Mesen).
     pub core_layer_id: Option<&'static str>,
@@ -55,6 +58,21 @@ pub struct PadLabel {
 pub struct WebCoreView {
     pub ejs_core: &'static str,
     pub save_dir: &'static str,
+}
+
+/// Same facts as the desktop's `CoreSpec`; file names lie in the game's save folder.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnCoreView {
+    pub id: &'static str,
+    pub display_name: &'static str,
+    pub library_stem: &'static str,
+    pub sram_file: &'static str,
+    pub rtc_file: &'static str,
+    /// The second save file of a core that has one.
+    pub save_file: Option<&'static str>,
+    /// Pad actions beyond the system's (sticks).
+    pub extra_pad_actions: &'static [&'static str],
 }
 
 #[derive(Debug, Serialize)]
@@ -95,6 +113,7 @@ fn view(spec: &'static SystemSpec) -> WebSystemView {
             ejs_core: core.ejs_core,
             save_dir: core.save_dir,
         }),
+        own_core: own_core(spec.id),
         core_layer_id: web_shared_core(spec.id).map(|core| core.id),
         dat_file: spec.dat_file,
         metadat_file: spec.metadat_file,
@@ -120,6 +139,21 @@ fn view(spec: &'static SystemSpec) -> WebSystemView {
             })
             .collect(),
     }
+}
+
+fn own_core(system_id: &str) -> Option<OwnCoreView> {
+    let core = cores_for_system(system_id)
+        .into_iter()
+        .find(|core| core.source == CoreSource::Bundled)?;
+    Some(OwnCoreView {
+        id: core.id,
+        display_name: core.display_name,
+        library_stem: core.library_stem,
+        sram_file: core.save_ram_file.unwrap_or(ipc_protocol::SRAM_FILE_NAME),
+        rtc_file: core.rtc_file.unwrap_or(ipc_protocol::RTC_FILE_NAME),
+        save_file: core.visible_save_file,
+        extra_pad_actions: core.extra_pad_actions,
+    })
 }
 
 /// The desktop launcher's registry-only netplay pre-check, as a JSON tag.
@@ -177,6 +211,12 @@ mod tests {
             "GL cores never offer netplay"
         );
         assert!(by_id("snes")["desktopNetplayPlayers"].as_u64().unwrap() >= 2);
+        assert_eq!(psx["ownCore"]["id"], "nostyra_psx");
+        assert_eq!(psx["ownCore"]["saveFile"], "pcsx-card2.mcd");
+        assert_eq!(psx["ownCore"]["sramFile"], "save.srm");
+        assert_eq!(by_id("lynx")["ownCore"]["sramFile"], "content.eeprom");
+        assert_eq!(by_id("snes")["ownCore"]["rtcFile"], "rtc.nostyra.bin");
+        assert!(by_id("n64")["ownCore"].is_null());
         assert_eq!(psx["datFile"], "Sony - PlayStation.dat");
         assert_eq!(psx["thumbnailsRepo"], "Sony_-_PlayStation");
     }

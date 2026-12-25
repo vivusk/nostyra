@@ -19,8 +19,14 @@ mod machine;
 mod save_file;
 mod saved_state;
 pub mod state_codec;
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+pub mod web_exports;
+mod web_files;
+pub mod web_player;
+#[cfg(test)]
+mod web_player_tests;
 
-pub use host_clock::local_time;
+pub use host_clock::{local_time, utc_time};
 pub use machine::{
     AvInfo, Content, DiscDrive, Input, Machine, Memory, Outputs, Picture, Startup, MAX_PORTS,
 };

@@ -9,6 +9,8 @@
 #![deny(unsafe_code)]
 
 mod memory_files;
+mod paged_file;
+mod virtual_paths;
 
 use std::cell::RefCell;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -16,6 +18,8 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 pub use memory_files::MemoryFiles;
+pub use paged_file::{PagedFile, ReadAt};
+pub use virtual_paths::lookup_key;
 
 /// A readable, seekable content file.
 pub trait ContentRead: Read + Seek + Send {}

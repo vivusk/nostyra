@@ -10,7 +10,8 @@ import { extensionOf } from "../scan/scan-paths";
 import { loadWasm } from "../wasm/wasm-module";
 import { commandError } from "../web-command-table";
 import { crc32OfBlob } from "./crc32-stream";
-import { cueFiles, firstPlaylistEntry, patchChain, siblingPath } from "./content-names";
+import type { GameFile } from "../../../player/worker-messages";
+import { cueFiles, firstPlaylistEntry, patchChain, playlistEntries, siblingPath } from "./content-names";
 import { CONTENT_STEM } from "./player-messages";
 import { readRomFile, siblingNames, type RomFolder } from "./rom-files";
 import { storeZip, type ZipPart } from "./store-zip";
@@ -35,19 +36,57 @@ async function mustRead(folder: RomFolder, relative: string): Promise<File> {
 export async function prepareContent(folder: RomFolder, system: WebSystem): Promise<PreparedContent> {
   const main = await mustRead(folder, folder.relative);
   if (system.media === "disc") return { rom: await discContent(folder, folder.relative, main, 0), patchCrc32: null };
-  return cartridgeContent(folder, main);
+  const { image, name, patchCrc32 } = await cartridgeImage(folder, main);
+  return { rom: named(image, extensionOf(name)), patchCrc32 };
 }
 
-async function cartridgeContent(folder: RomFolder, main: File): Promise<PreparedContent> {
+/** The same for our own cores: files under their real names, every disc and track of a
+ *  playlist or sheet, all read on demand. */
+export interface OwnContent {
+  path: string;
+  files: GameFile[];
+  onDemand: boolean;
+  patchCrc32: number | null;
+}
+
+const OWN_CONTENT_DIR = "/game/";
+
+export async function prepareOwnContent(folder: RomFolder, system: WebSystem): Promise<OwnContent> {
+  const main = await mustRead(folder, folder.relative);
+  if (system.media === "disc") {
+    const files: GameFile[] = [];
+    await collectDiscFiles(folder, folder.relative, main, files);
+    return { path: files[0].path, files, onDemand: true, patchCrc32: null };
+  }
+  const { image, name, patchCrc32 } = await cartridgeImage(folder, main);
+  const path = OWN_CONTENT_DIR + name;
+  return { path, files: [{ path, file: new File([image as BlobPart], name) }], onDemand: false, patchCrc32 };
+}
+
+/** Adds `file` and what it names: a playlist's discs, a sheet's tracks. */
+async function collectDiscFiles(folder: RomFolder, relative: string, file: File, files: GameFile[]): Promise<void> {
+  const path = OWN_CONTENT_DIR + relative;
+  if (files.some((known) => known.path === path)) return; // also ends playlists that name themselves
+  files.push({ path, file });
+  const ext = extensionOf(relative);
+  const names = ext === "m3u" ? playlistEntries(await file.text()) : ext === "cue" ? cueFiles(await file.text()) : [];
+  for (const name of names) {
+    const named = siblingPath(relative, name);
+    await collectDiscFiles(folder, named, await mustRead(folder, named), files);
+  }
+}
+
+/** A cartridge out of its ZIP and with its patches applied, and its file name. */
+async function cartridgeImage(folder: RomFolder, main: File): Promise<{ image: Blob | Uint8Array; name: string; patchCrc32: number | null }> {
   const wasm = await loadWasm();
   let bytes: Uint8Array | null = null;
-  let ext = extensionOf(main.name);
-  if (ext === "zip") {
+  let name = main.name;
+  if (extensionOf(name) === "zip") {
     wasm.files_clear();
     try {
       wasm.files_add_bytes(`/content/${main.name}`, new Uint8Array(await main.arrayBuffer()));
       const rom = wasm.read_zip_rom(`/content/${main.name}`);
-      ext = extensionOf(rom.name);
+      name = rom.name.slice(rom.name.lastIndexOf("/") + 1);
       bytes = rom.take_bytes();
       rom.free();
     } catch (error) {
@@ -57,7 +96,7 @@ async function cartridgeContent(folder: RomFolder, main: File): Promise<Prepared
     }
   }
   const { patches, patchCrc32 } = await readPatchChain(folder);
-  if (patches.length === 0) return { rom: named(bytes ?? main, ext), patchCrc32: null };
+  if (patches.length === 0) return { image: bytes ?? main, name, patchCrc32: null };
   let image = bytes ?? new Uint8Array(await main.arrayBuffer());
   try {
     for (const patch of patches) image = wasm.apply_patch(image, patch);
@@ -65,7 +104,7 @@ async function cartridgeContent(folder: RomFolder, main: File): Promise<Prepared
     console.warn("patch chain not applied; starting unpatched", error);
     image = bytes ?? new Uint8Array(await main.arrayBuffer());
   }
-  return { rom: named(image, ext), patchCrc32 };
+  return { image, name, patchCrc32 };
 }
 
 /** The soft patches beside the game's main file, in chain order, and their CRC

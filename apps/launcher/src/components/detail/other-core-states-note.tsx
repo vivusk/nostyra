@@ -5,7 +5,7 @@ import { otherCoreStatesText } from "../../lib/core-choice-text";
 import { useNavigation } from "../../navigation/navigation-context";
 
 /** Save states of this game made with another core: kept on disk, not in the list above.
- *  Nothing when there are none (always so on the web). */
+ *  Nothing when there are none. */
 export function OtherCoreStatesNote({ game }: { game: GameDetail }) {
   const { data: others } = useOtherCoreStates(game.id);
   const { data: choices, isPending: choicesPending } = useCoreChoices();

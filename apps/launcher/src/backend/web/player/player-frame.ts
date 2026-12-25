@@ -1,8 +1,9 @@
-// The player iframe, launcher side: one same-origin `player.html` per game, full
+// The player iframe, launcher side: one same-origin page per game (`player.html`, or
+// `nostyra-player.html` for our own cores), full
 // window above the launcher (its own React controls sit above it), removed on exit
 // so the browser frees the emulator's memory (phase 00: ~6 GB for a big PS1 disc
 // back to ~80 MB). Messages are typed in player-messages.ts.
-import type { FromPlayer, PlayerBoot, ToPlayer } from "./player-messages";
+import type { FromPlayer, OwnPlayerBoot, PlayerBoot, ToPlayer } from "./player-messages";
 
 /** Below the launcher's toasts (z-50) and player controls, above every page. */
 const FRAME_Z_INDEX = "45";
@@ -15,9 +16,9 @@ export interface PlayerFrame {
 
 /** Opens the player, posts `boot` once it is ready, and hands every later message to
  *  `onMessage`. */
-export function openPlayerFrame(boot: PlayerBoot, onMessage: (message: FromPlayer) => void): PlayerFrame {
+export function openPlayerFrame(boot: PlayerBoot | OwnPlayerBoot, onMessage: (message: FromPlayer) => void): PlayerFrame {
   const frame = document.createElement("iframe");
-  frame.src = `${import.meta.env.BASE_URL}player.html`;
+  frame.src = `${import.meta.env.BASE_URL}${boot.kind === "own" ? "nostyra-player" : "player"}.html`;
   frame.title = "Game";
   frame.allow = "fullscreen; gamepad; autoplay";
   Object.assign(frame.style, {

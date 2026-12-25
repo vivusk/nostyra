@@ -45,6 +45,8 @@ export interface DataFileNames {
   sram: string;
   webSram: string;
   rtc: string;
+  /** Second save file of a core that has one (memory card 2). */
+  saveFile?: string | null;
 }
 
 let fileNames: Promise<DataFileNames> | null = null;

@@ -16,6 +16,8 @@ export interface WebSystem {
   media: "cartridge" | "disc";
   /** EmulatorJS core; null = the system needs the desktop app. */
   webCore: { ejsCore: string; saveDir: string } | null;
+  /** Our own core; null = none for this system. */
+  ownCore: OwnWebCore | null;
   coreLayerId: string | null;
   /** BIOS files the system's core can use (desktop core list; empty = none). */
   firmware: FirmwareFile[];
@@ -28,6 +30,19 @@ export interface WebSystem {
   desktopNetplay: "yes" | "experimental" | "no";
   /** Largest desktop netplay room (players). */
   desktopNetplayPlayers: number;
+}
+
+export interface OwnWebCore {
+  id: string;
+  displayName: string;
+  libraryStem: string;
+  /** Files in the game's save folder. */
+  sramFile: string;
+  rtcFile: string;
+  /** Second save file (memory card 2). */
+  saveFile: string | null;
+  /** Pad actions beyond the system's (sticks). */
+  extraPadActions: string[];
 }
 
 export interface FirmwareFile {

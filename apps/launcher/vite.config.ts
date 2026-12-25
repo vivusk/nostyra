@@ -25,7 +25,14 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: { "@nostyra/backend": backend },
     },
-    build: web ? { outDir: "dist-web", emptyOutDir: true } : undefined,
+    build: web
+      ? {
+          outDir: "dist-web",
+          emptyOutDir: true,
+          // The launcher, and the page our own cores play in.
+          rolldownOptions: { input: ["index.html", "nostyra-player.html"] },
+        }
+      : undefined,
     // Web: no index.html fallback for missing files (the host has none either: a missing
     // DAT or core must be a 404, never HTML).
     appType: web ? ("mpa" as const) : ("spa" as const),

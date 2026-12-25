@@ -1,4 +1,4 @@
-//! How the web edition's registered content files are looked up. Virtual paths
+//! How content files that the web edition registers are looked up. Virtual paths
 //! (`/web/<folder>/<relative path>`) are built by joining what sheets say (cue `FILE`,
 //! m3u lines) to their folder, so they compare like Windows paths on the desktop:
 //! `\` is a separator, `.` / `..` are resolved, case is ignored.

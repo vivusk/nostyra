@@ -4,7 +4,7 @@
 use wasm_bindgen::prelude::*;
 
 use crate::wasm_exports::{js_err, to_json};
-use crate::{config_json, naming_json, web_play_json};
+use crate::{config_json, naming_json, own_core_states_json, web_play_json};
 
 /// `<rom key> [ID]<ext>` for a new save folder / game layer.
 #[wasm_bindgen]
@@ -46,6 +46,36 @@ pub fn web_state_sidecar(
 #[wasm_bindgen]
 pub fn web_state_refusal(sidecar_json: &str, ejs_core: &str) -> Option<String> {
     web_play_json::web_state_refusal(sidecar_json, ejs_core)
+}
+
+/// `nostyra-slot<n>` / `nostyra-auto` (`slot` < 0): the desktop's names for our own cores.
+#[wasm_bindgen]
+pub fn own_state_stem(slot: i32) -> Option<String> {
+    own_core_states_json::own_state_stem(slot)
+}
+
+/// Sidecar JSON of a state of our own core (`facts_json`: `OwnStateFacts`).
+#[wasm_bindgen]
+pub fn own_state_sidecar(facts_json: &str, state: &[u8]) -> Result<String, JsError> {
+    let facts = serde_json::from_str(facts_json).map_err(js_err)?;
+    Ok(own_core_states_json::own_state_sidecar(facts, state))
+}
+
+/// Why our own core cannot load a state with this sidecar; `undefined` = it can.
+#[wasm_bindgen]
+pub fn own_state_refusal(sidecar_json: &str, core_name: &str) -> Option<String> {
+    own_core_states_json::own_state_refusal(sidecar_json, core_name)
+}
+
+/// Copies to make in a save folder before a core starts (JSON `CoreSwitchPlan` or null).
+#[wasm_bindgen]
+pub fn core_switch_plan(
+    names: Vec<String>,
+    core_id: &str,
+    default_core_id: &str,
+    other_core_ids: Vec<String>,
+) -> String {
+    own_core_states_json::core_switch_plan_json(&names, core_id, default_core_id, &other_core_ids)
 }
 
 /// Per-game file names shared with the desktop (JSON `{sram, webSram, rtc}`).

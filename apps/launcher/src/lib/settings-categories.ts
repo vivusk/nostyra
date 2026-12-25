@@ -40,12 +40,12 @@ export function settingsCategories(
   mobile = false,
   noCoreChoice = false,
 ): SettingsCategory[] {
-  // Mobile shares the Tauri backend, but uses bundled cores and its own game activity: its
-  // "cores" section only has the core per system, so it goes when there is nothing to choose.
+  // Without core downloads (mobile, web) the "cores" section only has the core per system,
+  // so it goes when there is nothing to choose. Mobile has its own game activity.
   // The BIOS importer also needs filesystem paths, while mobile pickers return document URIs.
   const all: { id: SettingsCategoryId; label: string; sections: [SettingsSectionId, boolean][] }[] = [
     { id: "library", label: "Library", sections: [["rom-folders", true], ["artwork", true]] },
-    { id: "emulation", label: "Emulation", sections: [["cores", mobile ? !noCoreChoice : caps.coreDownload], ["bios", !mobile]] },
+    { id: "emulation", label: "Emulation", sections: [["cores", (!mobile && caps.coreDownload) || !noCoreChoice], ["bios", !mobile]] },
     { id: "gameplay", label: "Gameplay", sections: [["gameplay-defaults", !mobile], ["controls", !mobile]] },
     {
       id: "online",

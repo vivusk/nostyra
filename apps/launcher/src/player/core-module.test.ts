@@ -1,0 +1,83 @@
+// node --test: the real cores through the web player's functions, with the project's own
+// test games. Skipped without the built cores (scripts/build-web-cores.*).
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { test } from "node:test";
+import { CoreModule } from "./core-module.ts";
+
+const here = import.meta.dirname;
+const rom = (name: string) => new Uint8Array(readFileSync(`${here}/../../../../test-assets/roms/${name}`));
+
+async function load(stem: string, game: string, onDemand: string[] = []): Promise<CoreModule> {
+  const module = await WebAssembly.compile(readFileSync(`${here}/cores/${stem}.wasm`));
+  const files = onDemand.map(rom);
+  const core = await CoreModule.create(module, (number, offset, size) => files[number].subarray(offset, offset + size));
+  core.setTime(new Date("2026-12-25T12:00:00Z"));
+  onDemand.forEach((name, number) => core.addFile(number, `/game/${name}`, files[number].length));
+  core.start(`/game/${game}`, onDemand.length ? new Uint8Array() : rom(game));
+  return core;
+}
+
+const GAMES: [string, string, string[]?][] = [
+  ["nostyra_snes_libretro", "nostyra-test.sfc"],
+  ["nostyra_nes_libretro", "nostyra-test.nes"],
+  ["nostyra_gb_libretro", "nostyra-test.gb"],
+  ["nostyra_gb_libretro", "nostyra-test.gbc"],
+  ["nostyra_gba_libretro", "nostyra-test.gba"],
+  ["nostyra_sega_libretro", "nostyra-test.gen"],
+  ["nostyra_sega_libretro", "nostyra-test.sms"],
+  ["nostyra_sega_libretro", "nostyra-test.gg"],
+  ["nostyra_sega_libretro", "nostyra-test.sg"],
+  ["nostyra_atari_libretro", "nostyra-test.a26"],
+  ["nostyra_atari_libretro", "nostyra-test.a78"],
+  ["nostyra_lynx_libretro", "nostyra-test.lnx"],
+  ["nostyra_psx_libretro", "nostyra-test-psx.cue", ["nostyra-test-psx.cue", "nostyra-test-psx.bin"]],
+];
+
+for (const [stem, game, files] of GAMES) {
+  const skip = !existsSync(`${here}/cores/${stem}.wasm`) && "core not built";
+  test(`${game} runs, and its states go on the same`, { skip }, async () => {
+    const core = await load(stem, game, files);
+    assert.deepEqual(core.describe().name, stem.replace("_libretro", ""));
+    assert.match(core.describe().version, /^\d+\.\d+\.\d+$/);
+    assert.ok(core.fps > 45 && core.fps < 80);
+    let samples = 0;
+    for (let frame = 0; frame < 120; frame++) {
+      core.setPad(0, { buttons: frame % 20 < 5 ? 1 << 3 : 0, sticks: [0, 0, 0, 0] });
+      core.run(true, true);
+      samples += core.samples().length / 2;
+    }
+    const seconds = 120 / core.fps;
+    assert.ok(Math.abs(samples / (core.sampleRate * seconds) - 1) < 0.02, `${samples} samples`);
+    const { pixels, width, height } = core.picture();
+    // The Lynx game is held upright.
+    assert.ok(width >= 102 && height >= 100 && pixels.length === width * height * 4);
+    assert.ok(pixels.every((value, i) => i % 4 !== 3 || value === 255), "no pixel is transparent");
+    if (!game.includes("psx")) assert.ok(pixels.some((value, i) => i % 4 !== 3 && value > 0), "the picture is not black");
+
+    const state = core.saveState();
+    assert.ok(state);
+    const goOn = () => {
+      for (let frame = 0; frame < 30; frame++) core.run(frame === 29, true);
+      return core.saveState();
+    };
+    const first = goOn();
+    assert.notDeepEqual(first, state);
+    assert.ok(core.loadState(state));
+    assert.deepEqual(goOn(), first);
+    assert.equal(core.loadState(new Uint8Array(50)), false);
+  });
+}
+
+test("battery RAM goes in and out", { skip: !existsSync(`${here}/cores/nostyra_snes_libretro.wasm`) && "core not built" }, async () => {
+  const core = await load("nostyra_snes_libretro", "nostyra-test.sfc");
+  const memory = core.readMemory("battery");
+  assert.ok(memory);
+  assert.ok(core.writeMemory("battery", memory.map((_, i) => i % 256)));
+  assert.deepEqual(core.readMemory("battery"), memory.map((_, i) => i % 256));
+  assert.equal(core.readMemory("saveFile"), null);
+});
+
+test("a file that is no game is refused with a reason", { skip: !existsSync(`${here}/cores/nostyra_gb_libretro.wasm`) && "core not built" }, async () => {
+  await assert.rejects(load("nostyra_gb_libretro", "README.txt"), /cannot run/);
+});

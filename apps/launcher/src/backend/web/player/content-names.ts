@@ -41,13 +41,15 @@ export function cueFiles(cueText: string): string[] {
   return files;
 }
 
-/** First entry of an m3u playlist (comments and blank lines skipped). */
+/** The discs of an m3u playlist, in order (comments and blank lines skipped). */
+export function playlistEntries(m3uText: string): string[] {
+  const lines = m3uText.split(/\r?\n/).map((line) => line.trim());
+  return lines.filter((entry) => entry && !entry.startsWith("#"));
+}
+
+/** First entry of an m3u playlist. */
 export function firstPlaylistEntry(m3uText: string): string | null {
-  for (const line of m3uText.split(/\r?\n/)) {
-    const entry = line.trim();
-    if (entry && !entry.startsWith("#")) return entry;
-  }
-  return null;
+  return playlistEntries(m3uText)[0] ?? null;
 }
 
 /** `dir/sub/x.cue` + `Track.bin` → `dir/sub/Track.bin` (backslashes as on Windows). */

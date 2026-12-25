@@ -12,12 +12,15 @@ import { commandError } from "../web-command-table";
 import { codeFromKeyName } from "../../../lib/keyboard-event-code";
 import { playerInput } from "../../../lib/web-input-map";
 import { scanBios } from "./bios-files";
-import { prepareContent } from "./content-prepare";
-import { dataFileNames, gameSavesDir, type DataFileNames, type GameKey } from "./game-data-paths";
+import { prepareContent, prepareOwnContent } from "./content-prepare";
+import { backupBeforeCoreSwitch } from "./core-switch-backup";
+import { gameSavesDir, type GameKey } from "./game-data-paths";
 import { resolveGameConfig, resumeSettings } from "./game-config";
-import { EMULATORJS_VERSION, playerSavePaths, type PlayerBoot } from "./player-messages";
-import { openRomFolder } from "./rom-files";
+import { playCoreOf, type EjsPlayCore, type OwnPlayCore, type PlayCore } from "./play-core";
+import { EMULATORJS_VERSION, playerSavePaths, type OwnPlayerBoot, type PlayerBoot } from "./player-messages";
+import { openRomFolder, type RomFolder } from "./rom-files";
 import { sramToLoad, type SramFolderFacts } from "./sram-rule";
+import type { SaveBytes } from "./sram-sync";
 import { readWebState } from "./web-state-slots";
 
 export interface PlayLaunch {
@@ -25,18 +28,15 @@ export interface PlayLaunch {
   romPath: string;
   sha1: string;
   system: WebSystem;
-  ejsCore: string;
-  /** The core's save folder inside EmulatorJS (`/data/saves/<saveDir>/`). */
-  saveDir: string;
+  core: PlayCore;
   data: DataDir;
   /** `saves/<system>/<entry>`. */
   savesDir: string;
-  names: DataFileNames;
   facts: SramFolderFacts;
-  loaded: { sram: Uint8Array | null; rtc: Uint8Array | null };
+  loaded: SaveBytes;
   patchCrc32: number | null;
   autoSave: boolean;
-  boot: PlayerBoot;
+  boot: PlayerBoot | OwnPlayerBoot;
 }
 
 /** `play_game`'s checks, in the desktop's order and wording. */
@@ -51,7 +51,7 @@ async function playableGame(gameId: number) {
   if ((await dataFolderStatus()).needsAccess) {
     throw commandError("invalid", "Nostyra cannot reach your Data folder right now. Use “Reconnect” and press Play again.");
   }
-  return { game, system, webCore: system.webCore };
+  return { game, system };
 }
 
 async function readBytes(data: DataDir, path: string): Promise<Uint8Array | null> {
@@ -59,20 +59,62 @@ async function readBytes(data: DataDir, path: string): Promise<Uint8Array | null
   return file ? new Uint8Array(await file.arrayBuffer()) : null;
 }
 
+/** What both kinds of core get, besides the content. */
+interface Loaded {
+  saved: SaveBytes;
+  state: Uint8Array | null;
+  notice: string | null;
+  input: PlayerBoot["input"];
+}
+
+type Prepared<Boot> = { boot: Boot; patchCrc32: number | null };
+
+async function ejsBoot(
+  folder: RomFolder,
+  system: WebSystem,
+  core: EjsPlayCore,
+  data: DataDir,
+  { saved, state, notice, input }: Loaded,
+): Promise<Prepared<PlayerBoot>> {
+  const { rom, patchCrc32 } = await prepareContent(folder, system);
+  const paths = playerSavePaths(core.saveDir);
+  const saves: Record<string, Uint8Array> = {};
+  if (saved.sram) saves[paths.sram] = saved.sram;
+  if (saved.rtc) saves[paths.rtc] = saved.rtc;
+  const bios: Record<string, Uint8Array> = {};
+  for (const file of await scanBios(data, system.firmware)) {
+    if (file.valid) bios[file.fileName] = new Uint8Array(await file.file.arrayBuffer());
+  }
+  const pathToData = `${import.meta.env.BASE_URL}emulatorjs/${EMULATORJS_VERSION}/`;
+  return { boot: { kind: "ejs", core: core.id, rom, pathToData, saves, bios, loadState: state, notice, input }, patchCrc32 };
+}
+
+async function ownBoot(
+  folder: RomFolder,
+  system: WebSystem,
+  core: OwnPlayCore,
+  { saved, state, notice, input }: Loaded,
+): Promise<Prepared<OwnPlayerBoot>> {
+  const { path, files, onDemand, patchCrc32 } = await prepareOwnContent(folder, system);
+  const memory = { battery: saved.sram, clock: saved.rtc, saveFile: saved.saveFile };
+  const game = { wasmUrl: new URL(core.wasmUrl, location.href).href, path, files, onDemand, memory, loadState: state };
+  return { boot: { kind: "own", game, notice, input }, patchCrc32 };
+}
+
 export async function preparePlay(gameId: number, loadState: StateSlotId | null): Promise<PlayLaunch> {
-  const { game, system, webCore } = await playableGame(gameId);
+  const { game, system } = await playableGame(gameId);
   const folder = await openRomFolder(game.romPath);
   const data = await currentDataDir();
-  const names = await dataFileNames();
+  const core = await playCoreOf(system, data);
+  if (!core) throw commandError("unsupported", `${system.displayName} games need the desktop app.`);
+  const { names } = core;
   const key: GameKey = {
     platformId: game.platformId,
     sha1: game.sha1,
     romFileName: folder.relative.slice(folder.relative.lastIndexOf("/") + 1),
   };
   const savesDir = await gameSavesDir(data, key);
-  const config = await resolveGameConfig(data, system, key);
-  const resume = resumeSettings(config);
-  const content = await prepareContent(folder, system);
+  const config = await resolveGameConfig(data, system, core.coreLayerId, key);
 
   const sramFile = await data.readFile(`${savesDir}/${names.sram}`);
   const facts: SramFolderFacts = {
@@ -80,48 +122,40 @@ export async function preparePlay(gameId: number, loadState: StateSlotId | null)
     sramLength: sramFile ? sramFile.size : null,
   };
   const source = sramToLoad(facts);
-  const sram = source ? await readBytes(data, `${savesDir}/${source === "webSram" ? names.webSram : names.sram}`) : null;
-  const rtc = await readBytes(data, `${savesDir}/${names.rtc}`);
-  const paths = playerSavePaths(webCore.saveDir);
-  const saves: Record<string, Uint8Array> = {};
-  if (sram) saves[paths.sram] = sram;
-  if (rtc) saves[paths.rtc] = rtc;
-
-  const bios: Record<string, Uint8Array> = {};
-  for (const file of await scanBios(data, system.firmware)) {
-    if (file.valid) bios[file.fileName] = new Uint8Array(await file.file.arrayBuffer());
-  }
+  const saved: SaveBytes = {
+    sram: source ? await readBytes(data, `${savesDir}/${source === "webSram" ? names.webSram : names.sram}`) : null,
+    rtc: await readBytes(data, `${savesDir}/${names.rtc}`),
+    saveFile: names.saveFile ? await readBytes(data, `${savesDir}/${names.saveFile}`) : null,
+  };
 
   let state: Uint8Array | null = null;
   let notice: string | null = null;
   if (loadState !== null) {
-    const read = await readWebState(data, savesDir, loadState, webCore.ejsCore);
+    const read = await readWebState(data, savesDir, loadState, core);
     if ("bytes" in read) state = read.bytes;
     else notice = `${read.refusal} Started fresh.`;
   }
+  const loaded: Loaded = { saved, state, notice, input: playerInput(config, core.padActions, codeFromKeyName) };
+  const { boot, patchCrc32 } =
+    core.kind === "own"
+      ? await ownBoot(folder, system, core, loaded)
+      : await ejsBoot(folder, system, core, data, loaded);
+  // Last: nothing above has written, and the core touches the files only from here on.
+  await backupBeforeCoreSwitch(data, savesDir, system, core).catch((error) => {
+    throw commandError("storage", `Cannot back up the in-game save before the core change: ${String(error)}`);
+  });
   return {
     gameId,
     romPath: game.romPath,
     sha1: game.sha1,
     system,
-    ejsCore: webCore.ejsCore,
-    saveDir: webCore.saveDir,
+    core,
     data,
     savesDir,
-    names,
     facts,
-    loaded: { sram, rtc },
-    patchCrc32: content.patchCrc32,
-    autoSave: resume.autoSave,
-    boot: {
-      core: webCore.ejsCore,
-      rom: content.rom,
-      pathToData: `${import.meta.env.BASE_URL}emulatorjs/${EMULATORJS_VERSION}/`,
-      saves,
-      bios,
-      loadState: state,
-      notice,
-      input: playerInput(config, system.padActions, codeFromKeyName),
-    },
+    loaded: saved,
+    patchCrc32,
+    autoSave: resumeSettings(config).autoSave,
+    boot,
   };
 }

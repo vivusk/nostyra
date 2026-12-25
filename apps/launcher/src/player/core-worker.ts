@@ -1,0 +1,142 @@
+// The thread a core runs on: starts the game, runs its frames when the screen asks for
+// them, draws, and sends the sound to the audio thread. Discs are read here too, because
+// only a worker can read a file at once.
+import { CoreModule, MEMORY, type MemoryKind } from "./core-module";
+import { FramePacer } from "./frame-pacer";
+import { FAST_FORWARD_ID, PadState, PLAYERS } from "./pad-state";
+import { PicturePainter } from "./picture-painter";
+import type { FromWorker, GameStart, SavedMemory, ToAudio, ToWorker } from "./worker-messages";
+
+/** Time per picture that fast forward fills with frames (ms); the rest is for the browser. */
+const FAST_FORWARD_BUDGET = 11;
+const KINDS = Object.keys(MEMORY) as MemoryKind[];
+
+const post = (message: FromWorker) => self.postMessage(message);
+
+class Game {
+  private readonly pacer = new FramePacer();
+  private readonly pads = new PadState();
+  private running = true;
+  private fastForward = false;
+  private aspect = 0;
+
+  constructor(
+    private readonly core: CoreModule,
+    private readonly painter: PicturePainter,
+    private readonly audio: MessagePort,
+  ) {
+    this.sendAudio({ gameRate: core.sampleRate });
+    requestAnimationFrame(this.onRefresh);
+  }
+
+  private sendAudio(message: ToAudio): void {
+    if (message instanceof Int16Array) this.audio.postMessage(message, [message.buffer]);
+    else this.audio.postMessage(message);
+  }
+
+  private readonly onRefresh = (now: number) => {
+    try {
+      if (this.running) this.runFrames(now);
+    } catch (error) {
+      // A core that has failed once cannot go on.
+      return fail(error);
+    }
+    requestAnimationFrame(this.onRefresh);
+  };
+
+  private runFrames(now: number): void {
+    this.core.setTime(new Date());
+    for (let player = 0; player < PLAYERS; player++) this.core.setPad(player, this.pads.pad(player));
+    const due = this.pacer.framesDue(now, this.core.fps);
+    if (this.fastForward) {
+      const end = performance.now() + FAST_FORWARD_BUDGET;
+      do this.core.run(false, false);
+      while (performance.now() < end);
+    } else if (due === 0) return;
+    for (let left = this.fastForward ? 1 : due; left > 0; left--) {
+      this.core.run(left === 1, true);
+      const samples = this.core.samples();
+      if (samples.length > 0) this.sendAudio(samples);
+    }
+    this.painter.paint(this.core.picture());
+    this.tellAspect();
+    const message = this.core.takeMessage();
+    if (message) post({ type: "message", text: message });
+  }
+
+  private tellAspect(): void {
+    const ratio = this.core.aspectRatio;
+    if (ratio === this.aspect) return;
+    this.aspect = ratio;
+    post({ type: "aspect", ratio });
+  }
+
+  memory(): SavedMemory {
+    return Object.fromEntries(KINDS.map((kind) => [kind, this.core.readMemory(kind)])) as SavedMemory;
+  }
+
+  async handle(message: Exclude<ToWorker, { type: "start" }>): Promise<void> {
+    switch (message.type) {
+      case "control":
+        if (message.id === FAST_FORWARD_ID) this.fastForward = message.value !== 0;
+        else this.pads.set(message.player, message.id, message.value);
+        return;
+      case "run":
+        this.running = message.running;
+        this.pacer.restart();
+        return;
+      case "resize":
+        return this.painter.resize(message.width, message.height);
+      case "reset":
+        return this.core.reset();
+      case "load-state":
+        if (!this.core.loadState(message.state)) post({ type: "message", text: "This state cannot be loaded here." });
+        return;
+      case "read-memory":
+        return post({ type: "memory", memory: this.memory() });
+      case "save-state": {
+        const state = this.core.saveState(); // before anything else can run
+        const screenshot = await this.painter.screenshot().catch(() => null);
+        return post({ type: "state", request: message.request, state, screenshot });
+      }
+    }
+  }
+}
+
+async function start(game: GameStart, canvas: OffscreenCanvas, audio: MessagePort): Promise<Game> {
+  const reader = new FileReaderSync();
+  const module = await WebAssembly.compileStreaming(fetch(game.wasmUrl));
+  const core = await CoreModule.create(
+    module,
+    (number, offset, size) => new Uint8Array(reader.readAsArrayBuffer(game.files[number].file.slice(offset, offset + size))),
+  );
+  core.setTime(new Date());
+  if (game.onDemand) game.files.forEach(({ path, file }, number) => core.addFile(number, path, file.size));
+  const main = game.files.find(({ path }) => path === game.path);
+  core.start(game.path, game.onDemand || !main ? new Uint8Array() : new Uint8Array(await main.file.arrayBuffer()));
+
+  const notices: string[] = [];
+  for (const kind of KINDS) {
+    const saved = game.memory[kind];
+    if (saved && !core.writeMemory(kind, saved)) console.warn(`the game has no room for its saved ${kind} (${saved.length} bytes)`);
+  }
+  // As the files say, before the state brings its own.
+  const memory = Object.fromEntries(KINDS.map((kind) => [kind, core.readMemory(kind)])) as SavedMemory;
+  if (game.loadState && !core.loadState(game.loadState)) notices.push("The save state cannot be loaded. Started fresh.");
+  const message = core.takeMessage();
+  if (message) notices.push(message);
+  post({ type: "started", core: core.describe(), memory, notices });
+  return new Game(core, new PicturePainter(canvas), audio);
+}
+
+function fail(error: unknown): void {
+  post({ type: "failed", message: error instanceof Error ? error.message : String(error) });
+}
+
+let game: Promise<Game> | null = null;
+self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
+  if (data.type === "start") {
+    game = start(data.game, data.canvas, data.audio);
+    game.catch(fail);
+  } else game?.then((running) => running.handle(data)).catch(fail);
+};

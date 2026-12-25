@@ -4,7 +4,7 @@
 //! it as the 48 bytes that mGBA and VBA-M use: five counters as 32-bit numbers, the five
 //! latched ones, and the Unix time (UTC) they belong to.
 
-use nostyra_core_kit::{state_fields, StateCodec, StateItem};
+use nostyra_core_kit::{state_fields, utc_time, StateCodec, StateItem};
 
 use crate::bus::CLOCK_RATE;
 
@@ -17,17 +17,11 @@ const DAY_CARRY: u8 = 0x80;
 /// Bits each counter has: seconds, minutes, hours, days, and day bit 8 with the flags.
 const BITS: [u8; 5] = [0x3F, 0x3F, 0x1F, 0xFF, 0xC1];
 
-/// Unix time, or `None` where there is no clock to ask: plain WebAssembly.
+/// Unix time, or `None` where there is no clock to ask.
 ///
 /// The kit's `local_time` does not do: files shared with mGBA hold UTC.
 pub fn unix_time() -> Option<u64> {
-    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-    return std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()
-        .map(|time| time.as_secs());
-    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-    None
+    utc_time().and_then(|time| u64::try_from(time).ok())
 }
 
 pub struct CartridgeClock {

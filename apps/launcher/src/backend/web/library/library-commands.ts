@@ -11,6 +11,7 @@ import { DATA_LOCATION_CHOSEN_SETTING, getSetting } from "../db/settings-queries
 import { dataFolderStatus } from "../fs/data-folder";
 import { addRomFolder, libraryFolders, removeRomFolder } from "../fs/rom-folders";
 import { activeGameId } from "../player/active-session";
+import { ownCoreOf } from "../player/play-core";
 import { cancelScan, currentScanProgress, isScanning, startScan } from "../scan/scan-command";
 import { commandError, type CommandTable } from "../web-command-table";
 
@@ -39,7 +40,8 @@ async function systemViews(): Promise<SystemView[]> {
     displayName: s.displayName,
     shortLabel: s.shortLabel,
     extensions: s.extensions,
-    padActions: s.padActions,
+    // Of every core of the system, as on the desktop.
+    padActions: [...new Set([...s.padActions, ...(ownCoreOf(s)?.core.extraPadActions ?? [])])],
     padLabels: s.padLabels,
     coreId: s.coreId,
   }));

@@ -34,8 +34,10 @@ test("desktop shows all five categories with every section in order", () => {
 });
 
 test("web hides Online and the capability-gated sections", () => {
+  const cores = settingsCategories(web).find((c) => c.id === "emulation")?.sections;
+  assert.deepEqual(cores, ["cores", "bios"], "a choice of cores, but no downloads");
   assert.deepEqual(
-    settingsCategories(web).map((c) => [c.id, c.sections]),
+    settingsCategories(web, false, true).map((c) => [c.id, c.sections]),
     [
       ["library", ["rom-folders", "artwork"]],
       ["emulation", ["bios"]],

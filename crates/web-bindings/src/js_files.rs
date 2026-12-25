@@ -3,7 +3,7 @@
 //! Uint8Array` (a Worker with `FileReaderSync` on a File System Access `File`);
 //! small sheets (cue / m3u / gdi) can be handed over as bytes. Files live in a
 //! thread-local table keyed by virtual path (`/web/<folder id>/<relative path>`),
-//! looked up like Windows paths (`virtual_paths::lookup_key`).
+//! looked up like Windows paths (`content_file_source::lookup_key`).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -12,9 +12,8 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use crate::js_file_reader::{self, JsFile};
-use crate::virtual_paths::lookup_key;
-use content_file_source::{with_source, ContentFile, ContentFileSource};
+use crate::js_file_reader::{self, open_reader};
+use content_file_source::{lookup_key, with_source, ContentFile, ContentFileSource};
 
 enum Entry {
     /// `read_at` callback number (`js_file_reader`), file length.
@@ -71,9 +70,7 @@ impl ContentFileSource for RegisteredFiles {
                 .get(&lookup_key(path))
                 .map(|(_, entry)| entry)
             {
-                Some(Entry::Js { reader, len }) => {
-                    Ok(Box::new(JsFile::new(*reader, *len)) as ContentFile)
-                }
+                Some(Entry::Js { reader, len }) => Ok(open_reader(*reader, *len)),
                 Some(Entry::Bytes(bytes)) => {
                     Ok(Box::new(Cursor::new(SharedBytes(bytes.clone()))) as ContentFile)
                 }

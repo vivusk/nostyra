@@ -20,7 +20,7 @@ pub mod dat_pending_json;
 pub mod identity_json;
 pub mod library_json;
 pub mod naming_json;
-pub mod virtual_paths;
+pub mod own_core_states_json;
 pub mod web_play_json;
 
 mod identity_parity;

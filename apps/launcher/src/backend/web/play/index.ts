@@ -1,4 +1,4 @@
-// Play via EmulatorJS, the active session, save states, resume point and BIOS on the
+// Play (EmulatorJS or our own cores), the active session, core choice, save states, resume point and BIOS on the
 // web (desktop play_commands.rs, save_state_commands.rs, resume_commands.rs,
 // bios_commands.rs), plus the web-only player commands: Exit, the slot picker's
 // answer and the parked-SRAM banner (`api/web-commands.ts`).
@@ -8,6 +8,7 @@ import { pendingSavePaths, retryPendingSaves } from "../player/pending-saves";
 import { chooseSlot } from "../player/slot-picker";
 import { mergeTables, type CommandTable } from "../web-command-table";
 import { biosCommands } from "./bios-commands";
+import { coreChoiceCommands } from "./core-choice-commands";
 import { stateCommands } from "./state-commands";
 
 const sessionCommands: CommandTable = {
@@ -19,4 +20,4 @@ const sessionCommands: CommandTable = {
   web_retry_pending_saves: () => retryPendingSaves(activeGameId() !== null),
 };
 
-export const playCommands: CommandTable = mergeTables(sessionCommands, stateCommands, biosCommands);
+export const playCommands: CommandTable = mergeTables(sessionCommands, stateCommands, biosCommands, coreChoiceCommands);
