@@ -7,6 +7,13 @@ use crate::memory::{MAIN, MAIN_SIZE};
 
 const HEADER_SIZE: usize = 0x170;
 const NOT_A_GAME: &str = "This is not a Nintendo DS game.";
+const ENCRYPTED: &str =
+    "This Nintendo DS game file is encrypted. Nostyra can only play decrypted ones: dump the game \
+again with a tool that decrypts it.";
+/// The secure area: the beginning of the ARM9's program, which cartridges hold encrypted.
+const SECURE_AREA: std::ops::Range<usize> = 0x4000..0x8000;
+/// What decrypted files have in place of its name.
+const DECRYPTED: [u8; 8] = [0xFF, 0xDE, 0xFF, 0xE7, 0xFF, 0xDE, 0xFF, 0xE7];
 const TOO_SHORT: &str = "This Nintendo DS game file is damaged: a part of it is missing.";
 
 /// A program in the file, and where it goes.
@@ -44,8 +51,30 @@ impl Header {
                 return Err(TOO_SHORT.into());
             }
         }
+        if is_encrypted(rom, programs[ARM9].offset) {
+            return Err(ENCRYPTED.into());
+        }
         Ok(Self { programs })
     }
+}
+
+/// The header has a checksum of the secure area as it is on the cartridge.
+fn is_encrypted(rom: &[u8], start: usize) -> bool {
+    let Some(area) = rom.get(start..SECURE_AREA.end) else {
+        return false;
+    };
+    SECURE_AREA.contains(&start)
+        && !area.starts_with(&DECRYPTED)
+        && rom[0x6C..0x6E] == checksum(area).to_le_bytes()
+}
+
+/// CRC-16 as the console's files use it.
+pub fn checksum(bytes: &[u8]) -> u16 {
+    bytes.iter().fold(0xFFFF, |sum, &byte| {
+        (0..8).fold(sum ^ u16::from(byte), |sum, _| {
+            sum >> 1 ^ if sum & 1 != 0 { 0xA001 } else { 0 }
+        })
+    })
 }
 
 impl Console {
@@ -85,6 +114,8 @@ impl Console {
                 core.cpu.set_mode(mode);
                 core.cpu.r[13] = stack;
             }
+            // The start-up code of the console leaves this mode, without interrupts.
+            core.cpu.set_cpsr(0xC0 | u32::from(SUPERVISOR));
             let entry = header.programs[side].entry;
             core.cpu.r[12] = entry;
             core.cpu.r[14] = entry;

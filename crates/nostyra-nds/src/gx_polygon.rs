@@ -139,6 +139,13 @@ impl Lists {
         for list in &mut self.lists {
             list.vertex_count = list.vertex_count.min(VERTICES as u32);
             list.polygon_count = list.polygon_count.min(POLYGONS as u32);
+            for vertex in &mut *list.vertices {
+                vertex.x = vertex.x.clamp(0, 256);
+                vertex.y = vertex.y.clamp(0, 192);
+                vertex.z = vertex.z.min(0xFF_FFFF);
+                vertex.w = vertex.w.min(i32::MAX as u32);
+                vertex.color = vertex.color.map(|c| c & 0x1FF);
+            }
             for polygon in &mut *list.polygons {
                 polygon.count = polygon.count.min(MOST as u8);
                 for corner in &mut polygon.corners {

@@ -32,7 +32,13 @@ mod run;
 mod run_rare;
 mod save_state;
 mod startup;
+#[cfg(test)]
+mod startup_tests;
+#[cfg(test)]
+mod state_tests;
 mod textures;
 mod timers;
 mod video;
 mod vram;
+#[cfg(test)]
+mod wasm_tests;

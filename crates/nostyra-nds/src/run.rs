@@ -548,9 +548,9 @@ impl Console {
                         store!(any!(), [value])
                     }
                     LoadDouble => {
-                        let address = any!() & !7;
+                        let address = any!() & !3;
                         let low = u32::from_le_bytes(load!(4, address));
-                        let high = u32::from_le_bytes(load!(4, address | 4));
+                        let high = u32::from_le_bytes(load!(4, address.wrapping_add(4)));
                         r[usize::from(op.a & 14)] = low;
                         if op.a & 14 != 14 {
                             r[usize::from(op.a & 14) + 1] = high;
@@ -559,9 +559,9 @@ impl Console {
                     StoreDouble => {
                         let first = usize::from(op.a & 14);
                         let values = [r[first], r[first + 1]];
-                        let address = any!() & !7;
+                        let address = any!() & !3;
                         store!(address, values[0].to_le_bytes());
-                        store!(address | 4, values[1].to_le_bytes())
+                        store!(address.wrapping_add(4), values[1].to_le_bytes())
                     }
                     LoadMany => {
                         let op = *op;

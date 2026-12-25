@@ -391,6 +391,25 @@ starting with the decrypted secure-area marker 0xE7FFDEFF twice, entry at RAM +
 passes the runner's encrypted-dump check and melonDS's own. The Nintendo logo
 area is zero in both (no Nintendo code or data); they never run on hardware.
 
+nostyra-test-load.nds — Nostyra Nintendo DS load ROM
+====================================================
+
+Author:  Nostyra contributors (self-written, 2026)
+License: GPL-3.0-or-later (full text in ./LICENSE).
+Source:  ./src/build-nostyra-test-nds-load.py and the C and assembly files in
+         ./src/nds-load; needs clang with the ARM target and ld.lld. Another
+         compiler makes another file, so this one stays the reference.
+Rebuild: python test-assets/roms/src/build-nostyra-test-nds-load.py
+SHA1:    nostyra-test-load.nds 2fe49fd026e044fe55cbb37729bd2427f25e25a4
+
+Works both processors, the geometry engine and the renderer as hard as a big game
+does, to measure emulators and compare their pictures (nostyra_nds against melonDS
+DS). A new scene begins every 512 frames: a usual game (about 700 polygons, the
+ARM9 asleep for a part of each frame), a heavy one (about 1650), one at the limits
+of the hardware (about 1900 polygons, 5500 vertices, large translucent layers), and
+the heavy one again. No input, no sound. The picture depends on the frame counter
+only. At 0x023FF000 it keeps numbers to compare; see ./src/nds-load/hardware.h.
+
 nostyra-test.dol, nostyra-test-wii.dol — Nostyra GameCube and Wii test programs
 ===============================================================================
 

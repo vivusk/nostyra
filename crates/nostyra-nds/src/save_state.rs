@@ -60,7 +60,7 @@ impl Console {
     /// Restores what is not saved, and brings values of a damaged file back into reach.
     fn after_loading(&mut self) {
         // Far away from the end, so that times can be added.
-        let now = self.cores[0].clock.min(1 << 60);
+        let now = self.cores[0].clock.min(self.cores[1].clock).min(1 << 60);
         for core in &mut self.cores {
             core.clock = core.clock.clamp(now, now + LONGEST_WAIT);
             core.waits = core.halted || core.stalled;
