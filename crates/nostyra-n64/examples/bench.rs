@@ -1,6 +1,6 @@
 //! `cargo run --release -p nostyra-n64 --example bench -- <rom> [warm-up] [frames] [state to
-//! start from] [where to leave the last state]`. With `--features profile` it also says how
-//! much of the time each unit takes.
+//! start from] [where to leave the last state]`. With `--thread` the RDP draws on a thread of
+//! its own, and with `--features profile` it also says how much of the time each unit takes.
 
 use std::sync::LazyLock;
 use std::time::Instant;
@@ -16,22 +16,25 @@ fn seconds() -> f64 {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let all = args.len();
+    args.retain(|arg| arg != "--thread");
     let number = |i: usize, default| args.get(i).and_then(|s| s.parse().ok()).unwrap_or(default);
     let rom = std::fs::read(
         args.first()
-            .ok_or("usage: bench <rom> [warm-up] [frames] [state] [last state]")?,
+            .ok_or("usage: bench [--thread] <rom> [warm-up] [frames] [state] [last state]")?,
     )?;
     let mut console = Console::new(&rom).ok_or("not a game")?;
+    console.draw_on_a_thread(args.len() < all);
     let (warm_up, frames) = (number(1, 60), number(2, 600));
     if let Some(path) = args.get(3) {
         if !console.load_state(&std::fs::read(path)?) {
             return Err("not a state of this game".into());
         }
     }
-    let mut slowest = 0_f64;
+    let mut times = Vec::new();
     let mut run = |frames: u32| {
-        slowest = 0.0;
+        times.clear();
         for _ in 0..frames {
             let start = seconds();
             let outputs = Outputs {
@@ -40,7 +43,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             };
             console.run_frame(&Input::NONE, outputs);
             console.audio().clear();
-            slowest = slowest.max(seconds() - start);
+            times.push(seconds() - start);
         }
         let old = std::mem::take(&mut console.profile);
         console.profile.clock = Some(seconds);
@@ -51,11 +54,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let profile = run(frames);
     let all = seconds() - start;
     let per_frame = 1000.0 / f64::from(frames);
+    times.sort_by(f64::total_cmp);
+    let slow = |of_hundred: usize| {
+        let place = (times.len() * of_hundred).div_ceil(100).max(1) - 1;
+        times.get(place).copied().unwrap_or_default() * 1000.0
+    };
     println!(
-        "{:.3} ms per frame, {:.0} fps, slowest {:.2} ms",
+        "{:.3} ms per frame, {:.0} fps, p99 {:.2} ms, slowest {:.2} ms, {}",
         all * per_frame,
         f64::from(frames) / all,
-        slowest * 1000.0
+        slow(99),
+        slow(100),
+        if console.draws_on_a_thread() {
+            "two threads"
+        } else {
+            "one thread"
+        }
     );
     if let Some(path) = args.get(4) {
         let mut state = vec![0; console.state_size()];
