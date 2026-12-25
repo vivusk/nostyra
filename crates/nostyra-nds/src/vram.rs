@@ -76,6 +76,12 @@ impl Vram {
                     *block |= bit;
                 }
             };
+            // The small banks do not look at every bit of the address, and so appear again
+            // further on. Games count on it.
+            let add_twice = |blocks: &mut [u16], first: usize, count: usize, next: usize| {
+                add(blocks, first, count);
+                add(blocks, first + next, count);
+            };
             match (bank, mode) {
                 (_, 0) => regions.plain |= bit,
                 (0..=3, 1) => add(&mut regions.background[0], offset * 8, 8),
@@ -88,15 +94,17 @@ impl Vram {
                 (4, 2) => add(&mut regions.sprites[0], 0, 4),
                 (4, 3) => add(&mut regions.texture_palettes, 0, 4),
                 (4, 4) => add(&mut regions.background_palettes[0], 0, 2),
-                (5 | 6, 1) => add(&mut regions.background[0], small, 1),
-                (5 | 6, 2) => add(&mut regions.sprites[0], small, 1),
+                (5 | 6, 1) => add_twice(&mut regions.background[0], small, 1, 2),
+                (5 | 6, 2) => add_twice(&mut regions.sprites[0], small, 1, 2),
                 (5 | 6, 3) => add(&mut regions.texture_palettes, small, 1),
                 (5 | 6, 4) => add(&mut regions.background_palettes[0], offset & 1, 1),
                 (5 | 6, 5) => regions.sprite_palettes[0] |= bit,
-                (7, 1) => add(&mut regions.background[1], 0, 2),
+                (7, 1) => add_twice(&mut regions.background[1], 0, 2, 4),
                 (7, 2) => add(&mut regions.background_palettes[1], 0, 2),
-                (8, 1) => add(&mut regions.background[1], 2, 1),
-                (8, 2) => add(&mut regions.sprites[1], 0, 1),
+                (8, 1) => {
+                    add_twice(&mut regions.background[1], 2, 2, 4);
+                }
+                (8, 2) => add(&mut regions.sprites[1], 0, 8),
                 (8, 3) => regions.sprite_palettes[1] |= bit,
                 _ => {}
             }
