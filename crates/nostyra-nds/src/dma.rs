@@ -4,6 +4,7 @@ use nostyra_core_kit::state_fields;
 
 use crate::console::{Console, ARM9};
 use crate::interrupts::line;
+use crate::video::{LINES, LINE_TIME};
 
 /// What starts a transfer.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -37,9 +38,15 @@ state_fields!(Channel: source, target, control, from, to, left);
 pub struct Dma {
     pub channels: [Channel; 4],
     pub fill: [u32; 4],
+    /// How many transfers run inside each other. Always 0 when a state is made.
+    nested: usize,
 }
 
 state_fields!(Dma: channels, fill);
+
+/// Damaged programs start transfers that start each other or never end. When the processor
+/// has stood still for so long, there are no more of them for now.
+const PATIENCE: u64 = LINE_TIME * LINES as u64;
 
 /// Words that the geometry FIFO gets at a time.
 const GEOMETRY_BLOCK: u32 = 112;
@@ -148,7 +155,7 @@ impl Console {
             loop {
                 let channel = &self.dma[ARM9].channels[index];
                 let waits = channel.is_on() && channel.start(ARM9) == Start::Geometry;
-                if !waits || !self.gx.wants_data() {
+                if !waits || !self.gx.wants_data() || !self.can_transfer(ARM9, now) {
                     break;
                 }
                 self.run_dma(ARM9, index, GEOMETRY_BLOCK, now);
@@ -157,8 +164,15 @@ impl Console {
         }
     }
 
+    fn can_transfer(&self, side: usize, now: u64) -> bool {
+        self.cores[side].clock < now + PATIENCE && self.dma[side].nested < 4
+    }
+
     /// Moves up to `most` units. The processor stands still meanwhile.
     fn run_dma(&mut self, side: usize, index: usize, most: u32, now: u64) {
+        if !self.can_transfer(side, now) {
+            return;
+        }
         let channel = &mut self.dma[side].channels[index];
         let control = channel.control;
         let words = control >> 26 & 1 != 0;
@@ -175,11 +189,13 @@ impl Console {
         let (from, to) = (channel.from & !(size - 1), channel.to & !(size - 1));
         channel.from = from.wrapping_add(next_from.wrapping_mul(count));
         channel.to = to.wrapping_add(next_to.wrapping_mul(count));
+        self.dma[side].nested += 1;
         let time = if side == ARM9 {
             self.copy::<0>([from, to], [next_from, next_to], count, words, now)
         } else {
             self.copy::<1>([from, to], [next_from, next_to], count, words, now)
         };
+        self.dma[side].nested -= 1;
         self.cores[side].clock += time;
         if !is_over {
             return;

@@ -109,3 +109,32 @@ fn a_sleeping_console_stands_still() {
     run(&mut console, 1, true);
     assert!(!console.kept.asleep);
 }
+
+#[test]
+fn endless_transfers_do_not_hang() {
+    const ON: u32 = 1 << 31 | 1 << 26;
+    let mut console = Console::start(&cartridge()).unwrap();
+    // For the geometry engine, for ever, but to somewhere else.
+    let base = [0x0200_4000, 0x0200_8000, ON | 7 << 27 | 1 << 25];
+    for (i, value) in base.into_iter().enumerate() {
+        console.write_dma(ARM9, 4 * i as u32, value, u32::MAX, 0);
+    }
+    run(&mut console, 3, false);
+    // Two that start each other.
+    for at in 0..16 {
+        let value = if at & 1 == 0 { 0 } else { ON | 2 << 21 | 8 };
+        console.memory.set(0x4000 + 4 * at, value.to_le_bytes());
+    }
+    let now = console.cores[ARM9].clock;
+    for (offset, value) in [
+        (0, 0x0200_4000),
+        (4, 0x0400_00C4),
+        (12, 0x0200_4000),
+        (16, 0x0400_00B8),
+        (8, 0),
+        (8, ON | 2 << 21 | 8),
+    ] {
+        console.write_dma(ARM9, offset, value, u32::MAX, now);
+    }
+    run(&mut console, 3, false);
+}
