@@ -376,3 +376,15 @@ fn exchanged_memory_is_decoded_anew() {
         assert_eq!(console.cores[ARM9].cpu.r[2], wanted);
     }
 }
+
+/// Pokemon HeartGold hides return addresses this way, and leaves its program if they lie
+/// somewhere else.
+#[test]
+fn a_stored_program_counter_is_late_but_its_address_is_not() {
+    let mut console = quiet();
+    // str pc, [pc]
+    put(&mut console, CODE9, &[0xE58F_F000, FOREVER, 1, 2, 3]);
+    go::<ARM9>(&mut console, CODE9, 100);
+    let words = [8, 12].map(|at| word(&mut console, CODE9 + at));
+    assert_eq!(words, [CODE9 + 12, 2]);
+}

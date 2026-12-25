@@ -310,7 +310,10 @@ fn single_transfer(opcode: u32, at: u32, nine: bool) -> Op {
     };
     let op = Op::new(kind, [rd, rn, rm, d], imm).costs(cost);
     if !loads && rd == 15 {
-        op.careful(ALWAYS | LATE_PC)
+        // The value is late, but not the address.
+        let early = if rn == 15 && !by_register { 4 } else { 0 };
+        let imm = op.imm.wrapping_sub(early);
+        Op { imm, ..op }.careful(ALWAYS | LATE_PC)
     } else if rn == 15 || by_register && rm == 15 {
         op.careful(ALWAYS)
     } else {
