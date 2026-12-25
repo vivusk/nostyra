@@ -3,13 +3,14 @@
 //! The places in the block and the order of the bytes were read off `.srm` files that
 //! Mupen64Plus-Next wrote.
 
-use nostyra_core_kit::Machine;
+use nostyra_core_kit::{Machine, SavedState};
 
 use crate::console::Console;
 use crate::memory::Ram;
 use crate::paks::{Paks, Plugged};
 use crate::saves::{Saves, DOMAIN, SIZE};
 use crate::si::{Controller, Si};
+use crate::state_tests::{state, SMALL};
 
 const SRAM: usize = 0x2_0800;
 const FLASH: usize = 0x2_8800;
@@ -165,4 +166,21 @@ fn the_frontend_hears_of_the_motor() {
     console.restart();
     assert_eq!(console.rumble()[0], [0, 0]);
     assert_eq!(console.si.paks.first, Plugged::Motor);
+}
+
+/// A state from a player with the other choice, made while the motor turned.
+#[test]
+fn a_motor_that_is_not_there_does_not_turn() {
+    let mut console = Console::new(SMALL).unwrap();
+    for (at, value) in [(0x8000, 0x80), (0xC000, 1)] {
+        let paks = &mut console.si.paks;
+        paks.write(0, at, &[value; 32], &mut console.saves);
+    }
+    let turning = state(&mut console);
+    let mut other = Console::new(SMALL).unwrap();
+    other.si.paks.first = Plugged::Memory;
+    assert!(other.load_state(&turning));
+    assert_eq!(other.rumble()[0], [0, 0]);
+    other.si.paks.first = Plugged::Motor;
+    assert_eq!(other.rumble()[0], [0xFFFF, 0]);
 }

@@ -4,14 +4,20 @@
 //! addresses, so the first controller has both at once and nobody has to swap them in the
 //! middle of a game. The other three have the motor only.
 //!
-//! Some games look for the memory first, and then no longer for a motor. Those that save on
-//! the cartridge get the motor only.
+//! Some games look for the memory first, and if they find it, no longer for a motor. Whether
+//! they mean to save there cannot be seen: with a memory, Conker's Bad Fur Day, which never
+//! does, reads the same places in the same order as Mario Kart 64, which does. Only without
+//! one they differ, and then it is too late for the one that wanted to save. So a game keeps
+//! the memory, even if that costs it the motor, unless it is known not to save there. For all
+//! others the player can choose.
 
 use nostyra_core_kit::state_fields;
 
 use crate::saves::{Saves, PAK};
 
-/// Games that need it, by the two letters in the middle of their code: GoldenEye, Conker.
+/// Games that save on the cartridge only and look for a memory first, by the two letters in the
+/// middle of their code: GoldenEye, Conker. Whoever adds one has to have tried it: a game that
+/// is here by mistake cannot save on a Controller Pak.
 const MOTOR_ONLY: [[u8; 2]; 2] = [*b"GE", *b"FU"];
 
 /// What is plugged into the first controller.
@@ -45,7 +51,8 @@ pub struct Paks {
 
 impl Paks {
     pub fn is_turning(&self, port: usize) -> bool {
-        self.turning[port]
+        // A state may come from a player who had something else in there.
+        self.turning[port] && self.has_motor(port)
     }
 
     fn has_memory(&self, port: usize) -> bool {
