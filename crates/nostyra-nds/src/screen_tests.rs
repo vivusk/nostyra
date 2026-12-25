@@ -238,7 +238,8 @@ fn the_3d_picture_is_blended_to_the_nearest_color() {
 #[test]
 fn a_blank_display_follows_the_brightness() {
     let mut console = Console::start(LOAD_ROM).unwrap();
-    run(&mut console, 3, true);
+    // The program has set up its screens by then.
+    run(&mut console, 60, false);
     let mut show = |unit: usize, control: u32, brightness: u32| {
         for screen in &mut console.screens {
             screen.write(0, 0, !0);

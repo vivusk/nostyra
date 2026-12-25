@@ -58,8 +58,11 @@ struct Wait {
 impl Wait {
     const NONE: Self = Self { half: 0, word: 0 };
     /// Main memory through the ARM9's cache. The cache itself is not emulated; this is what
-    /// the misses come to on average.
-    const CACHED: Self = Self { half: 1, word: 1 };
+    /// the misses come to on average: filling a line takes about 48 cycles, and with 4 KiB
+    /// roughly every sixteenth access needs one. Thirteen games load as fast as on other
+    /// emulators with it. With less, a game that unpacks files while it draws
+    /// (Phantom Hourglass) gets ahead of itself and shows a garbled name.
+    const CACHED: Self = Self { half: 3, word: 3 };
 
     const fn entry(self) -> u32 {
         self.half | self.word << 6
