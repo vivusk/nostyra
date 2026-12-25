@@ -24,6 +24,29 @@ mod register {
 }
 use register::*;
 
+/// The part of the picture on a television that games fill, or leave black around a smaller
+/// one. Dots from the start of a line, and half-lines from the start of a field.
+struct Window {
+    left: i32,
+    top: i32,
+    dots: i32,
+    lines: i32,
+}
+
+const NTSC_WINDOW: Window = Window {
+    left: 108,
+    top: 37,
+    dots: 640,
+    lines: 237,
+};
+/// Games made for 60 Hz do not fill the additional lines.
+const PAL_WINDOW: Window = Window {
+    left: 128,
+    top: 44,
+    dots: 640,
+    lines: 288,
+};
+
 /// Whatever the registers say.
 const SHORTEST_FIELD: u64 = CPU_CLOCK / 100;
 pub const LONGEST_FIELD: u64 = CPU_CLOCK / 40;
@@ -52,11 +75,13 @@ pub struct Vi {
     pub field_start: u64,
     /// Cycles of one field.
     field_length: u64,
-    odd_field: bool,
+    pub odd_field: bool,
     pub pixels: Vec<u32>,
     pub width: usize,
     pub height: usize,
     lines: Box<[Line; 3]>,
+    /// Where the last picture was.
+    place: Option<Place>,
 }
 
 impl Vi {
@@ -74,6 +99,7 @@ impl Vi {
             width: 320,
             height: 240,
             lines: Box::new([Line::BLACK, Line::BLACK, Line::BLACK]),
+            place: None,
         }
     }
 
@@ -86,37 +112,64 @@ impl Vi {
     }
 
     /// The picture that the registers describe. `None` if nothing is shown.
-    pub fn screen(&self) -> Option<Screen> {
+    pub fn screen(&self, is_pal: bool) -> Option<Screen> {
         let r = &self.registers;
         let kind = r[CONTROL] & 3;
         let stride = (r[WIDTH] & 0xFFF) as usize;
-        let shown = |range: u32| ((range & 0x3FF).saturating_sub(range >> 16 & 0x3FF)) as usize;
-        let columns = shown(r[HORIZONTAL]);
-        let rows = shown(r[VERTICAL]) / 2;
-        let width = (columns * (r[X_SCALE] & 0xFFF) as usize).div_ceil(1024);
-        let height = (rows * (r[Y_SCALE] & 0xFFF) as usize).div_ceil(1024);
+        let bounds = |range: u32| ((range >> 16 & 0x3FF) as i32, (range & 0x3FF) as i32);
+        let ((left, right), (top, bottom)) = (bounds(r[HORIZONTAL]), bounds(r[VERTICAL]));
+        // From dots and lines of the television to pixels.
+        let scaled = |n: i32, scale: u32| (n * (scale & 0xFFF) as i32 + 1023) >> 10;
+        let across = |dots: i32| scaled(dots, r[X_SCALE]);
+        let down = |lines: i32| scaled(lines, r[Y_SCALE]);
+
+        let window = if is_pal { &PAL_WINDOW } else { &NTSC_WINDOW };
         // The VI leaves the first and the last pixels of a line black while its filters load.
         // Games leave garbage there.
-        let hidden = |dots: usize| (dots * (r[X_SCALE] & 0xFFF) as usize).div_ceil(1024);
-        let (left, right) = (hidden(8), hidden(7));
-        let width = width.min(MAX_WIDTH);
-        if width <= left + right || height == 0 || kind < 2 || stride == 0 {
-            return None;
-        }
+        let (hidden_left, hidden_right) = (across(8), across(7));
+        let hidden = hidden_left + hidden_right;
+        let canvas = (
+            across(window.dots).min(MAX_WIDTH as i32) - hidden,
+            down(window.lines),
+        );
+
         // Both fields together show every line of an interlaced picture. If they lie between
         // each other in RAM, each field steps over the lines of the other one. If not, the
         // scale lets each field run over the whole picture.
-        let woven = self.is_interlaced() && r[CONTROL] & 1 << 6 != 0 && stride >= 2 * width;
+        let width = across(right - left).min(MAX_WIDTH as i32);
+        let is_odd = self.is_interlaced() && self.odd_field;
+        let woven = self.is_interlaced() && r[CONTROL] & 1 << 6 != 0 && stride as i32 >= 2 * width;
+        let most = (MAX_HEIGHT / if woven { 2 } else { 1 }) as i32;
+        let canvas = (canvas.0, canvas.1.min(most));
+        // Odd fields come half a line later, and games begin them one line earlier.
+        let top = top + if is_odd { 2 } else { 0 };
+        let bottom = bottom + if is_odd { 2 } else { 0 };
+        let x = across(left - window.left);
+        let y = down((top - window.top) >> 1);
+        // What lies outside is cut off.
+        let (cut_left, cut_top) = ((-x).max(0), (-y).max(0));
+        let (x, y) = (x + cut_left, y + cut_top);
+        let shown = (width - hidden - cut_left).min(canvas.0 - x);
+        let height = (down((bottom - top) / 2) - cut_top).min(canvas.1 - y);
+        if shown <= 0 || height <= 0 || kind < 2 || stride == 0 {
+            return None;
+        }
+        let size = if kind == 3 { 4 } else { 2 };
         let mode = r[CONTROL] >> 8 & 3;
         Some(Screen {
-            origin: r[ORIGIN] as usize & 0x00FF_FFFF,
+            origin: (r[ORIGIN] as usize & 0x00FF_FFFF) + cut_top as usize * stride * size,
             stride,
-            size: if kind == 3 { 4 } else { 2 },
-            width,
-            height: height.min(if woven { MAX_HEIGHT / 2 } else { MAX_HEIGHT }),
-            left,
-            shown: width - left - right,
-            woven,
+            size,
+            width: width as usize,
+            left: (hidden_left + cut_left) as usize,
+            place: Place {
+                x: x as usize,
+                y: y as usize,
+                shown: shown as usize,
+                height: height as usize,
+                canvas: (canvas.0 as usize, canvas.1 as usize),
+                woven,
+            },
             filters: Filters {
                 smooth: mode < 2,
                 undither: r[CONTROL] >> 16 & 1 != 0 && kind == 2,
@@ -128,38 +181,43 @@ impl Vi {
 
     /// Gets ready for a new picture and says what will be on it. `None` if it is black, and
     /// done.
-    pub fn begin(&mut self) -> Option<Screen> {
-        let screen = self.screen();
-        if let Some(screen) = &screen {
-            self.width = screen.shown;
-            self.height = screen.height * if screen.woven { 2 } else { 1 };
-        } else {
+    pub fn begin(&mut self, is_pal: bool) -> Option<Screen> {
+        let screen = self.screen(is_pal);
+        let place = screen.as_ref().map(|screen| screen.place);
+        if place.is_none() || place != self.place {
+            // Everything around the picture is black.
             self.pixels.fill(0);
+            self.place = place;
+        }
+        if let Some(place) = place {
+            self.width = place.canvas.0;
+            self.height = place.canvas.1 * if place.woven { 2 } else { 1 };
         }
         screen
     }
 
     /// Where some lines of the picture go to, and how many pixels further the next one is.
-    fn place(&self, screen: &Screen, row: usize) -> (usize, usize) {
-        if screen.woven {
-            let odd = usize::from(self.odd_field);
-            ((row * 2 + odd) * MAX_WIDTH, 2 * MAX_WIDTH)
+    fn find(&self, place: &Place, row: usize) -> (usize, usize) {
+        let row = place.y + row;
+        if place.woven {
+            let lower = usize::from(!self.odd_field);
+            ((row * 2 + lower) * MAX_WIDTH + place.x, 2 * MAX_WIDTH)
         } else {
-            (row * MAX_WIDTH, MAX_WIDTH)
+            (row * MAX_WIDTH + place.x, MAX_WIDTH)
         }
     }
 
     pub fn draw(&mut self, screen: &Screen, rows: Range<usize>, ram: &Ram) {
-        let (at, step) = self.place(screen, rows.start);
+        let (at, step) = self.find(&screen.place, rows.start);
         screen.draw(rows, ram, &mut self.lines, &mut self.pixels[at..], step);
     }
 
     /// Puts lines in that somebody else has drawn.
     pub fn put(&mut self, screen: &Screen, first: usize, pixels: &[u32]) {
-        let (at, step) = self.place(screen, first);
+        let (at, step) = self.find(&screen.place, first);
         let targets = self.pixels[at..].chunks_mut(step);
-        for (target, line) in targets.zip(pixels.chunks_exact(screen.shown)) {
-            target[..screen.shown].copy_from_slice(line);
+        for (target, line) in targets.zip(pixels.chunks_exact(screen.place.shown)) {
+            target[..screen.place.shown].copy_from_slice(line);
         }
     }
 }
@@ -173,14 +231,23 @@ pub struct Screen {
     /// Bytes per pixel.
     size: usize,
     width: usize,
-    pub height: usize,
     /// Pixels on the left that are left out.
     left: usize,
-    /// How many are shown.
+    pub place: Place,
+    filters: Filters,
+}
+
+/// Where a picture is on the canvas that the frontend gets.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Place {
+    x: usize,
+    y: usize,
     pub shown: usize,
+    pub height: usize,
+    /// Width, and height in lines of one field.
+    canvas: (usize, usize),
     /// The two fields lie between each other.
     woven: bool,
-    filters: Filters,
 }
 
 impl Screen {
@@ -190,13 +257,16 @@ impl Screen {
 
     /// The part of RAM that some lines are made from. Their neighbours have a part in it.
     pub fn bytes(&self, rows: Range<usize>) -> Range<usize> {
-        let (first, last) = (rows.start.saturating_sub(1), rows.end.min(self.height - 1));
+        let (first, last) = (
+            rows.start.saturating_sub(1),
+            rows.end.min(self.place.height - 1),
+        );
         let end = self.row(last) + self.width * self.size;
         self.row(first).min(RAM)..end.min(RAM)
     }
 
     fn read(&self, ram: &Ram, y: usize, line: &mut Line) {
-        if y < self.height {
+        if y < self.place.height {
             read_line(ram, self.row(y), self.size, self.width, line);
         } else {
             *line = Line::BLACK;
@@ -217,8 +287,12 @@ impl Screen {
         self.read(ram, rows.start, &mut lines[1]);
         for (y, output) in rows.zip(pixels.chunks_mut(step)) {
             self.read(ram, y + 1, &mut lines[2]);
-            self.filters
-                .show(lines, self.width, self.left, &mut output[..self.shown]);
+            self.filters.show(
+                lines,
+                self.width,
+                self.left,
+                &mut output[..self.place.shown],
+            );
             lines.rotate_left(1);
         }
     }

@@ -136,8 +136,8 @@ fn help(shared: &Shared) {
             shared.tell_machine(&desk);
             if let Some((screen, rows)) = request.screen {
                 drop(desk);
-                let mut pixels = vec![0; rows.len() * screen.shown];
-                screen.draw(rows, &ram, &mut lines, &mut pixels, screen.shown);
+                let mut pixels = vec![0; rows.len() * screen.place.shown];
+                screen.draw(rows, &ram, &mut lines, &mut pixels, screen.place.shown);
                 desk = shared.desk();
                 desk.lines = Some(pixels);
                 shared.tell_machine(&desk);
@@ -419,9 +419,9 @@ impl Helper {
 
     /// Draws a half of the screen here, and has the helper draw the other one.
     pub fn draw_screen(&mut self, screen: &Screen, vi: &mut Vi, ram: &mut Ram) {
-        let half = screen.height / 2;
+        let half = screen.place.height / 2;
         // Pages that were changed here since would have to get in line behind all commands.
-        let theirs = screen.bytes(half..screen.height);
+        let theirs = screen.bytes(half..screen.place.height);
         let can_help = pieces(theirs.start, theirs.len()).all(|piece| {
             let page = piece.start / PAGE;
             let part = self.drawn[page].part();
@@ -429,7 +429,11 @@ impl Helper {
             ram.marks[page] & mark::COPIED != 0
                 || part.start <= start && start + piece.len() <= part.end
         });
-        let own = if can_help { 0..half } else { 0..screen.height };
+        let own = if can_help {
+            0..half
+        } else {
+            0..screen.place.height
+        };
         let bytes = screen.bytes(own.clone());
         let away = pieces(bytes.start, bytes.len()).filter(|piece| {
             let page = piece.start / PAGE;
@@ -437,7 +441,7 @@ impl Helper {
         });
         let pages: Vec<usize> = away.map(|piece| piece.start / PAGE).collect();
         if can_help || !pages.is_empty() {
-            let rows = can_help.then_some((*screen, half..screen.height));
+            let rows = can_help.then_some((*screen, half..screen.place.height));
             self.ask(pages, rows);
             self.receive(ram);
         }

@@ -34,13 +34,13 @@ impl Console {
 
     /// Makes the picture that is on the screen. The helper, if there is one, draws a half.
     pub(crate) fn draw_screen(&mut self) {
-        let Some(screen) = self.vi.begin() else {
+        let Some(screen) = self.vi.begin(self.cartridge.is_pal) else {
             return;
         };
         if let Some(helper) = &mut self.rdp.helper {
             helper.draw_screen(&screen, &mut self.vi, &mut self.ram);
         } else {
-            self.vi.draw(&screen, 0..screen.height, &self.ram);
+            self.vi.draw(&screen, 0..screen.place.height, &self.ram);
         }
     }
 

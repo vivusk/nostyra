@@ -66,4 +66,6 @@ mod vector;
 mod vector_spread;
 mod vi;
 #[cfg(test)]
+mod vi_tests;
+#[cfg(test)]
 mod wasm_tests;
