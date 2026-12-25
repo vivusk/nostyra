@@ -83,6 +83,7 @@ impl Machine for Player {
     const HAS_DISCS: bool = true;
     const CHANGES_FRAME_RATE: bool = true;
     const OPTIONS: &'static [(&'static CStr, &'static CStr)] = &[(c"color", c"Color; red|blue")];
+    const OPTIONS_CHANGE: bool = true;
 
     fn load(_: &Content<'_>, _: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Self> {
         None
@@ -116,6 +117,10 @@ impl Machine for Player {
             fps: machine.map_or(60.0, |machine| machine.fps),
             sample_rate: 60.0,
         }
+    }
+
+    fn options_changed(&mut self, option: &dyn Fn(&CStr) -> Option<String>) {
+        see(format!("now {}", option(c"color").unwrap()));
     }
 
     fn reset(&mut self) {}
@@ -169,6 +174,7 @@ use exported_libretro_core::*;
 thread_local! {
     static SEEN: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     static DISCS: RefCell<Option<&'static DiskControl>> = const { RefCell::new(None) };
+    static HAS_NEW_OPTIONS: Cell<bool> = const { Cell::new(false) };
     static IS_PRESSED: Cell<bool> = const { Cell::new(false) };
     static SAVES: RefCell<CString> = RefCell::new(CString::default());
 }
@@ -194,6 +200,7 @@ unsafe extern "C" fn environment(command: c_uint, data: *mut c_void) -> bool {
                 assert!(last.key.is_null());
             }
             ENV_GET_VARIABLE => (*data.cast::<Variable>()).value = c"blue".as_ptr(),
+            ENV_GET_VARIABLE_UPDATE => data.cast::<bool>().write(HAS_NEW_OPTIONS.take()),
             ENV_GET_DISK_CONTROL_VERSION => data.cast::<c_uint>().write(1),
             ENV_SET_DISK_CONTROL_EXT => DISCS.set(Some(&*data.cast::<DiskControl>())),
             ENV_GET_SAVE_DIRECTORY => {
@@ -279,6 +286,10 @@ fn a_machine_with_discs_uses_everything_the_frontend_offers() {
     IS_PRESSED.set(false);
     run(1);
     assert_eq!(SEEN.take(), ["pressed at [11, -22]"]);
+
+    HAS_NEW_OPTIONS.set(true);
+    run(3);
+    assert_eq!(SEEN.take(), ["now blue"], "once");
 
     let discs = DISCS.take().unwrap();
     assert_eq!((discs.get_num_images)(), 2);

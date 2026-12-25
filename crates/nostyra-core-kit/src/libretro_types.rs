@@ -21,6 +21,7 @@ pub const ENV_SET_PIXEL_FORMAT: c_uint = 10;
 pub const ENV_SET_DISK_CONTROL: c_uint = 13;
 pub const ENV_GET_VARIABLE: c_uint = 15;
 pub const ENV_SET_VARIABLES: c_uint = 16;
+pub const ENV_GET_VARIABLE_UPDATE: c_uint = 17;
 pub const ENV_GET_RUMBLE_INTERFACE: c_uint = 23;
 pub const ENV_GET_SAVE_DIRECTORY: c_uint = 31;
 pub const ENV_SET_SYSTEM_AV_INFO: c_uint = 32;

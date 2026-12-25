@@ -121,6 +121,9 @@ pub trait Machine: SavedState + Send + Sized {
     const CHANGES_FRAME_RATE: bool = false;
     /// Name of each option, and `"What it is; default|other|..."`.
     const OPTIONS: &'static [(&'static CStr, &'static CStr)] = &[];
+    /// Options may change while the game runs: [`options_changed`](Self::options_changed)
+    /// hears of it.
+    const OPTIONS_CHANGE: bool = false;
 
     /// Starts a game; `None` if it is not one this core can run. `firmware` reads a file
     /// from the frontend's system directory.
@@ -148,6 +151,10 @@ pub trait Machine: SavedState + Send + Sized {
     /// that the game can go on to choose for itself. After a start and after a reset it is
     /// called for every port that has something else than the usual controller.
     fn device_changed(&mut self, _port: usize, _device: c_uint) {}
+
+    /// The user chose something else for at least one of the options, which `option` reads.
+    /// Called before the next frame.
+    fn options_changed(&mut self, _option: &dyn Fn(&CStr) -> Option<String>) {}
 
     fn reset(&mut self);
 
