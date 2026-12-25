@@ -1,0 +1,31 @@
+[package]
+name = "nostyra-n64"
+description = "Nostyra's own Nintendo 64 emulator core (libretro API), written from scratch: the same on every platform."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+# cdylib: the libretro core; rlib: tests and the benchmark example.
+name = "nostyra_n64_libretro"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# Measures the host time of each unit. Only for the benchmark: real cores have no clock.
+profile = []
+
+[dependencies]
+nostyra-core-kit.workspace = true
+
+[dev-dependencies]
+nostyra-core-kit = { workspace = true, features = ["describe"] }
+
+# The core in WebAssembly, for speed measurements and to compare it with the native build.
+[[example]]
+name = "wasm_harness"
+crate-type = ["cdylib"]
+
+[lints]
+workspace = true

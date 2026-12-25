@@ -1,0 +1,365 @@
+//! The Video Interface: timing of the picture, and the filters between RAM and screen.
+
+use crate::ai::{NTSC_CLOCK, PAL_CLOCK};
+use crate::console::{interrupt, Console, Event, CPU_CLOCK, NEVER};
+use crate::memory::{Ram, RAM};
+
+pub const MAX_WIDTH: usize = 640;
+pub const MAX_HEIGHT: usize = 576;
+
+mod register {
+    pub const CONTROL: usize = 0;
+    pub const ORIGIN: usize = 1;
+    pub const WIDTH: usize = 2;
+    pub const INTERRUPT_LINE: usize = 3;
+    pub const LINE: usize = 4;
+    pub const TOTAL: usize = 6;
+    pub const LINE_LENGTH: usize = 7;
+    pub const HORIZONTAL: usize = 9;
+    pub const VERTICAL: usize = 10;
+    pub const X_SCALE: usize = 12;
+    pub const Y_SCALE: usize = 13;
+}
+use register::*;
+
+/// Pixels to the left and right of a line that the filters look at.
+const MARGIN: usize = 8;
+const LINE_BUFFER: usize = MAX_WIDTH + 2 * MARGIN;
+
+/// One line of the picture in RAM. Colours are 0 to 255.
+#[derive(Clone)]
+struct Line {
+    colours: [[i16; LINE_BUFFER]; 3],
+    /// How much of the pixel is covered, less one: 7 is all of it.
+    coverage: [i16; LINE_BUFFER],
+}
+
+impl Line {
+    const BLACK: Self = Self {
+        colours: [[0; LINE_BUFFER]; 3],
+        coverage: [7; LINE_BUFFER],
+    };
+}
+
+pub struct Vi {
+    pub registers: [u32; 16],
+    field_start: u64,
+    /// Cycles of one field.
+    field_length: u64,
+    odd_field: bool,
+    pub pixels: Vec<u32>,
+    pub width: usize,
+    pub height: usize,
+    lines: Box<[Line; 3]>,
+}
+
+impl Vi {
+    pub fn new() -> Self {
+        let mut registers = [0; 16];
+        registers[INTERRUPT_LINE] = 0x3FF;
+        registers[TOTAL] = 525;
+        registers[LINE_LENGTH] = 3093;
+        Self {
+            registers,
+            field_start: 0,
+            field_length: CPU_CLOCK / 60,
+            odd_field: false,
+            pixels: vec![0; MAX_WIDTH * MAX_HEIGHT],
+            width: 320,
+            height: 240,
+            lines: Box::new([Line::BLACK, Line::BLACK, Line::BLACK]),
+        }
+    }
+
+    fn half_lines(&self) -> u64 {
+        u64::from(self.registers[TOTAL] & 0x3FF) + 1
+    }
+
+    fn is_interlaced(&self) -> bool {
+        self.registers[TOTAL] & 1 == 0
+    }
+
+    /// Makes the picture that the registers describe.
+    pub fn draw(&mut self, ram: &Ram) {
+        let r = &self.registers;
+        let kind = r[CONTROL] & 3;
+        let stride = (r[WIDTH] & 0xFFF) as usize;
+        let shown = |range: u32| ((range & 0x3FF).saturating_sub(range >> 16 & 0x3FF)) as usize;
+        let columns = shown(r[HORIZONTAL]);
+        let rows = shown(r[VERTICAL]) / 2;
+        let width = (columns * (r[X_SCALE] & 0xFFF) as usize).div_ceil(1024);
+        let mut height = (rows * (r[Y_SCALE] & 0xFFF) as usize).div_ceil(1024);
+        if width == 0 || height == 0 || kind < 2 || stride == 0 {
+            self.pixels.fill(0);
+            return;
+        }
+        // Both fields together show every line of an interlaced picture; they lie between
+        // each other in RAM.
+        let interlaced = self.is_interlaced() && r[CONTROL] & 1 << 6 != 0;
+        height = height.min(if interlaced {
+            MAX_HEIGHT / 2
+        } else {
+            MAX_HEIGHT
+        });
+        self.width = width.min(MAX_WIDTH);
+        self.height = if interlaced { height * 2 } else { height };
+        let origin = r[ORIGIN] as usize & 0x00FF_FFFF;
+        let mode = r[CONTROL] >> 8 & 3;
+        let filters = Filters {
+            smooth: mode < 2,
+            undither: r[CONTROL] >> 16 & 1 != 0 && kind == 2,
+            divot: r[CONTROL] >> 4 & 1 != 0,
+        };
+        let size = if kind == 3 { 4 } else { 2 };
+        let row = |y: usize| origin + y * stride * size;
+
+        self.lines[0] = Line::BLACK;
+        read_line(ram, row(0), size, self.width, &mut self.lines[1]);
+        for y in 0..height {
+            let [_, _, below] = &mut *self.lines;
+            if y + 1 < height {
+                read_line(ram, row(y + 1), size, self.width, below);
+            } else {
+                *below = Line::BLACK;
+            }
+            let to = if interlaced {
+                y * 2 + usize::from(self.odd_field)
+            } else {
+                y
+            } * MAX_WIDTH;
+            let output = &mut self.pixels[to..to + self.width];
+            filters.show(&self.lines, output);
+            self.lines.rotate_left(1);
+        }
+    }
+}
+
+fn read_line(ram: &Ram, at: usize, size: usize, width: usize, line: &mut Line) {
+    let Line { colours, coverage } = line;
+    let [red, green, blue] = colours;
+    if at + width * size + 8 > RAM {
+        *line = Line::BLACK;
+        return;
+    }
+    if size == 4 {
+        for x in 0..width {
+            let pixel = ram.read32((at + x * 4) as u32);
+            red[MARGIN + x] = (pixel >> 24) as i16;
+            green[MARGIN + x] = (pixel >> 16 & 0xFF) as i16;
+            blue[MARGIN + x] = (pixel >> 8 & 0xFF) as i16;
+            coverage[MARGIN + x] = (pixel >> 5 & 7) as i16;
+        }
+        return;
+    }
+    let mut raw = [0u16; MAX_WIDTH];
+    let raw = &mut raw[..width];
+    for (x, pixel) in raw.iter_mut().enumerate() {
+        *pixel = ram.read16((at + x * 2) as u32);
+    }
+    let hidden = &ram.hidden[at / 2..at / 2 + width];
+    let to = MARGIN..MARGIN + width;
+    let targets = red[to.clone()]
+        .iter_mut()
+        .zip(&mut green[to.clone()])
+        .zip(&mut blue[to.clone()])
+        .zip(&mut coverage[to]);
+    for (((((r, g), b), c), pixel), hidden) in targets.zip(raw.iter()).zip(hidden) {
+        *r = (pixel >> 8 & 0xF8) as i16;
+        *g = (pixel >> 3 & 0xF8) as i16;
+        *b = (pixel << 2 & 0xF8) as i16;
+        *c = ((pixel & 1) << 2 | u16::from(hidden & 3)) as i16;
+    }
+}
+
+struct Filters {
+    /// Mixes pixels on edges with what is behind them.
+    smooth: bool,
+    /// Takes the dither pattern of 16-bit pictures away.
+    undither: bool,
+    /// Takes away single wrong pixels that the first filter leaves.
+    divot: bool,
+}
+
+impl Filters {
+    fn show(&self, lines: &[Line; 3], output: &mut [u32]) {
+        let width = output.len();
+        let [above, here, below] = lines;
+        let mut colours = here.colours;
+        let mut any_edge = 0;
+        for c in &here.coverage[MARGIN..MARGIN + width] {
+            any_edge |= c ^ 7;
+        }
+        if self.undither {
+            for ((out, above), (here, below)) in colours
+                .iter_mut()
+                .zip(&above.colours)
+                .zip(here.colours.iter().zip(&below.colours))
+            {
+                undither(out, above, here, below, width);
+            }
+            if any_edge != 0 {
+                for x in MARGIN..MARGIN + width {
+                    if here.coverage[x] != 7 {
+                        for (out, here) in colours.iter_mut().zip(&here.colours) {
+                            out[x] = here[x];
+                        }
+                    }
+                }
+            }
+        }
+        if self.smooth && any_edge != 0 {
+            for x in MARGIN..MARGIN + width {
+                if here.coverage[x] != 7 {
+                    let smoothed = smooth(lines, x);
+                    for (out, value) in colours.iter_mut().zip(smoothed) {
+                        out[x] = value;
+                    }
+                }
+            }
+        }
+        if self.divot && any_edge != 0 {
+            let before = colours;
+            for x in MARGIN..MARGIN + width {
+                let c = &here.coverage;
+                if c[x - 1] & c[x] & c[x + 1] != 7 {
+                    for (out, before) in colours.iter_mut().zip(&before) {
+                        let (a, b, c) = (before[x - 1], before[x], before[x + 1]);
+                        out[x] = a.max(b).min(a.min(b).max(c));
+                    }
+                }
+            }
+        }
+        let range = MARGIN..MARGIN + width;
+        let [red, green, blue] = &colours;
+        let source = red[range.clone()]
+            .iter()
+            .zip(&green[range.clone()])
+            .zip(&blue[range]);
+        for (pixel, ((r, g), b)) in output.iter_mut().zip(source) {
+            *pixel = (*r as u32 & 0xFF) << 16 | (*g as u32 & 0xFF) << 8 | *b as u32 & 0xFF;
+        }
+    }
+}
+
+/// Each of the eight neighbours that is brighter or darker by itself moves the colour by one
+/// step of the eight that the picture in RAM leaves out.
+fn undither(
+    out: &mut [i16; LINE_BUFFER],
+    above: &[i16; LINE_BUFFER],
+    here: &[i16; LINE_BUFFER],
+    below: &[i16; LINE_BUFFER],
+    width: usize,
+) {
+    let mut sums = [0i16; LINE_BUFFER];
+    let middle = &here[MARGIN..MARGIN + width];
+    for line in [above, here, below] {
+        for shift in 0..3 {
+            let from = MARGIN - 1 + shift;
+            let neighbours = &line[from..from + width];
+            let sums = &mut sums[MARGIN..MARGIN + width];
+            for ((sum, neighbour), middle) in sums.iter_mut().zip(neighbours).zip(middle) {
+                *sum += i16::from(neighbour > middle) - i16::from(neighbour < middle);
+            }
+        }
+    }
+    let out = &mut out[MARGIN..MARGIN + width];
+    let sums = &sums[MARGIN..MARGIN + width];
+    for ((out, middle), sum) in out.iter_mut().zip(middle).zip(sums) {
+        *out = (middle + sum).clamp(0, 255);
+    }
+}
+
+/// Guesses what is behind a pixel on an edge from the fully covered ones around it: the
+/// second brightest and the second darkest of them.
+fn smooth(lines: &[Line; 3], x: usize) -> [i16; 3] {
+    let [above, here, below] = lines;
+    let around = [
+        (above, x - 1),
+        (above, x + 1),
+        (here, x - 2),
+        (here, x + 2),
+        (below, x - 1),
+        (below, x + 1),
+    ];
+    let open = 7 - here.coverage[x];
+    std::array::from_fn(|channel| {
+        let own = here.colours[channel][x];
+        let mut high = [own; 2];
+        let mut low = [own; 2];
+        for (line, x) in around {
+            if line.coverage[x] == 7 {
+                let value = line.colours[channel][x];
+                if value > high[0] {
+                    high = [value, high[0]];
+                } else if value > high[1] {
+                    high[1] = value;
+                }
+                if value < low[0] {
+                    low = [value, low[0]];
+                } else if value < low[1] {
+                    low[1] = value;
+                }
+            }
+        }
+        (own + (((high[1] + low[1] - 2 * own) * open + 4) >> 3)).clamp(0, 255)
+    })
+}
+
+nostyra_core_kit::state_fields!(Vi: registers, field_start, field_length, odd_field);
+
+impl Console {
+    pub(crate) fn start_field(&mut self) {
+        let clock = if self.cartridge.is_pal {
+            PAL_CLOCK
+        } else {
+            NTSC_CLOCK
+        };
+        let line = u64::from(self.vi.registers[LINE_LENGTH] & 0xFFF) + 1;
+        let length = self.vi.half_lines() * line * CPU_CLOCK / (clock * 2);
+        // Nonsense in the registers must not stop the picture.
+        self.vi.field_length = length.clamp(CPU_CLOCK / 100, CPU_CLOCK / 40);
+        self.vi.field_start = self.clock;
+        self.vi.odd_field = self.vi.is_interlaced() && !self.vi.odd_field;
+        self.schedule(Event::Field, self.clock + self.vi.field_length);
+        self.schedule_line();
+    }
+
+    fn line_time(&self, half_line: u64) -> u64 {
+        self.vi.field_start + self.vi.field_length * half_line / self.vi.half_lines()
+    }
+
+    fn schedule_line(&mut self) {
+        let line = u64::from(self.vi.registers[INTERRUPT_LINE] & 0x3FE);
+        let time = self.line_time(line);
+        let is_on = self.vi.registers[CONTROL] & 3 != 0;
+        let time = if is_on && line < self.vi.half_lines() && time >= self.clock {
+            time
+        } else {
+            NEVER
+        };
+        self.times[Event::ViLine as usize] = NEVER;
+        self.schedule(Event::ViLine, time);
+    }
+
+    pub(crate) fn read_vi(&mut self, register: u32, now: u64) -> u32 {
+        if register as usize == LINE {
+            let gone = now.saturating_sub(self.vi.field_start);
+            let line = gone * self.vi.half_lines() / self.vi.field_length;
+            return line.min(self.vi.half_lines() - 1) as u32 & !1 | u32::from(self.vi.odd_field);
+        }
+        self.vi.registers[register as usize & 15]
+    }
+
+    pub(crate) fn write_vi(&mut self, register: u32, value: u32, _now: u64) {
+        let register = register as usize & 15;
+        if register == LINE {
+            self.mi_interrupts &= !interrupt::VI;
+            self.next_event = 0;
+            return;
+        }
+        self.vi.registers[register] = value;
+        if matches!(register, INTERRUPT_LINE | CONTROL) {
+            self.schedule_line();
+        }
+    }
+}

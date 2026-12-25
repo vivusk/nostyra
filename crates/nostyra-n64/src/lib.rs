@@ -1,0 +1,35 @@
+//! Nostyra's own Nintendo 64 core: the same machine on every platform, behind the libretro
+//! API.
+//!
+//! `Console` is the machine and is plain safe Rust; `libretro_core` connects it to the C
+//! boundary in `nostyra-core-kit`.
+#![deny(unsafe_code)]
+
+mod ai;
+mod bus;
+mod cartridge;
+mod code;
+pub mod console;
+mod cpu;
+mod fpu;
+mod libretro_core;
+mod memory;
+mod op;
+mod pi;
+pub mod profile;
+mod rdp;
+mod rdp_combine;
+mod rdp_depth;
+mod rdp_modes;
+mod rdp_pixel;
+mod rdp_sample;
+mod rdp_span;
+mod rdp_texture;
+mod rsp;
+mod rsp_op;
+mod run;
+mod save_state;
+mod si;
+pub mod soft_float;
+mod vector;
+mod vi;

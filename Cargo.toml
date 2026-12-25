@@ -51,6 +51,8 @@ members = [
     "crates/nostyra-lynx",
     # Our own PlayStation core.
     "crates/nostyra-psx",
+    # Our own Nintendo 64 core.
+    "crates/nostyra-n64",
 ]
 
 [workspace.package]
@@ -249,6 +251,9 @@ opt-level = 3
 [profile.dev.package.nostyra-psx]
 opt-level = 3
 
+[profile.dev.package.nostyra-n64]
+opt-level = 3
+
 # The PlayStation core reads its discs through these while it plays.
 [profile.dev.package.disc-image]
 opt-level = 3
@@ -285,6 +290,9 @@ codegen-units = 1
 codegen-units = 1
 
 [profile.release.package.nostyra-psx]
+codegen-units = 1
+
+[profile.release.package.nostyra-n64]
 codegen-units = 1
 
 # Web edition wasm: optimise for size (download size matters more than speed).

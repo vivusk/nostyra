@@ -1,0 +1,79 @@
+//! `Console` as a libretro core.
+
+use std::ffi::{c_uint, CStr};
+
+use nostyra_core_kit::{AvInfo, Content, Input, Machine, Memory, Outputs, Picture, MAX_PORTS};
+
+use crate::console::Console;
+use crate::vi::{MAX_HEIGHT, MAX_WIDTH};
+
+impl Machine for Console {
+    const NAME: &'static CStr = c"nostyra_n64";
+    const CORE_VERSION: &'static CStr =
+        match CStr::from_bytes_with_nul(concat!(env!("CARGO_PKG_VERSION"), "\0").as_bytes()) {
+            Ok(version) => version,
+            Err(_) => c"",
+        };
+    const EXTENSIONS: &'static CStr = c"n64|v64|z64";
+    const BUTTONS: c_uint = 14;
+    const HAS_STICKS: bool = true;
+
+    fn load(content: &Content<'_>, _: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Self> {
+        Self::new(content.data)
+    }
+
+    fn av_info(console: Option<&Self>) -> AvInfo {
+        AvInfo {
+            width: 320,
+            height: 240,
+            max_width: MAX_WIDTH,
+            max_height: MAX_HEIGHT,
+            aspect_ratio: 4.0 / 3.0,
+            fps: if console.is_some_and(Self::is_pal) {
+                50.0
+            } else {
+                60.0
+            },
+            sample_rate: 32_000.0,
+        }
+    }
+
+    fn ports(_: &[c_uint; MAX_PORTS]) -> usize {
+        4
+    }
+
+    fn is_pal(&self) -> bool {
+        self.cartridge.is_pal
+    }
+
+    fn reset(&mut self) {
+        self.restart();
+    }
+
+    fn step(&mut self, input: &Input, outputs: Outputs) {
+        self.run_frame(input, outputs);
+    }
+
+    fn picture(&mut self) -> Picture<'_> {
+        Picture {
+            pixels: &self.vi.pixels,
+            width: self.vi.width,
+            height: self.vi.height,
+            stride: MAX_WIDTH,
+        }
+    }
+
+    fn audio(&mut self) -> &mut Vec<i16> {
+        &mut self.ai.samples
+    }
+
+    fn memory(&mut self, kind: Memory) -> &mut [u8] {
+        match kind {
+            Memory::Battery => &mut self.si.eeprom[..],
+            Memory::Clock => &mut [],
+            Memory::Work => &mut self.ram.bytes[..],
+        }
+    }
+}
+
+nostyra_core_kit::export_libretro_core!(Console);
