@@ -42,6 +42,9 @@ mod saves;
 mod sharing;
 mod si;
 pub mod soft_float;
+mod sound;
+#[cfg(test)]
+mod sound_tests;
 #[cfg(test)]
 mod state_tests;
 #[cfg(test)]

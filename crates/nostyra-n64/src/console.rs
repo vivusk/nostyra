@@ -158,11 +158,17 @@ impl Console {
                 .then(|| Controller::from_input(input.pads[port], input.sticks[port]))
         });
         self.field_is_over = false;
+        if outputs.audio {
+            self.start_to_hear();
+        }
         while !self.field_is_over {
             self.handle_events();
             self.profile.enter(Unit::Cpu);
             self.run_cpu();
             self.profile.leave();
+        }
+        if outputs.audio {
+            self.stop_to_hear();
         }
         if outputs.video {
             self.profile.enter(Unit::Video);

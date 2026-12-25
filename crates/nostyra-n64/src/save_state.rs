@@ -83,7 +83,6 @@ impl Console {
         let full = self.cpu.status() & crate::cpu::status::FR != 0;
         self.code.set_full_fpu(full, &mut self.ram);
         self.cpu.forget_pages();
-        self.ai.samples.clear();
         self.next_event = 0;
     }
 }

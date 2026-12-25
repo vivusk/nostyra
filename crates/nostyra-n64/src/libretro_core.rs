@@ -6,6 +6,7 @@ use nostyra_core_kit::{
     AvInfo, Content, Input, Machine, Memory, Outputs, Picture, Startup, MAX_PORTS,
 };
 
+use crate::ai::{NTSC_CLOCK, PAL_CLOCK, RATE};
 use crate::console::Console;
 use crate::vi::{MAX_HEIGHT, MAX_WIDTH};
 
@@ -43,12 +44,14 @@ impl Machine for Console {
             max_width: MAX_WIDTH,
             max_height: MAX_HEIGHT,
             aspect_ratio: 4.0 / 3.0,
+            // Two fields have 525 lines of 3094 clocks each, or 625 of 3178, and pictures
+            // that are not interlaced have one line more.
             fps: if console.is_some_and(Self::is_pal) {
-                50.0
+                PAL_CLOCK as f64 / (313.0 * 3178.0)
             } else {
-                60.0
+                NTSC_CLOCK as f64 / (263.0 * 3094.0)
             },
-            sample_rate: 32_000.0,
+            sample_rate: RATE as f64,
         }
     }
 
