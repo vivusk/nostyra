@@ -65,14 +65,18 @@ def flatten(elf):
     return entry, first, bytes(image)
 
 
-def build(name, work, has_effects):
+def build(name, work, defines=(), folder=SOURCE):
+    """One of the two programs from the C files of a folder; the rest is always the same."""
     start, sources, target, address, fast = PROGRAMS[name]
+    sources = [source for source in sources if (folder / source).exists()]
     clang = os.environ.get("CLANG", "clang")
     objects = []
     for source in [start, *sources]:
         out = work / f"{name}-{source}.o"
-        flags = [*target, "-c"] if source.endswith(".s") else [*target, *COMMON, *["-DEFFECTS"] * has_effects]
-        subprocess.run([clang, *flags, str(SOURCE / source), "-o", str(out)], check=True)
+        is_start = source == start
+        flags = [*target, "-c"] if is_start else [*target, *COMMON, *defines]
+        place = (SOURCE if is_start else folder) / source
+        subprocess.run([clang, *flags, str(place), "-o", str(out)], check=True)
         objects.append(str(out))
     out = work / f"{name}.elf"
     subprocess.run([find_linker(), "--nmagic", "-T", str(SOURCE / "nds.ld"), f"--defsym=ORIGIN_ADDRESS={address:#x}",
@@ -91,24 +95,36 @@ def crc16(data):
     return crc
 
 
-def main():
-    names = [name for name in sys.argv[1:] if name != "--effects"]
-    has_effects = len(names) < len(sys.argv) - 1
-    out = pathlib.Path(names[0]) if names else HERE.parent / NAMES[has_effects]
-    with tempfile.TemporaryDirectory() as work:
-        programs = [build(name, pathlib.Path(work), has_effects) for name in ("arm9", "arm7")]
+def pack(programs, title, code, first=0x200, logo=crc16(bytes(0x9C))):
+    """A ROM file. Its programs begin at `first`; `logo` is the checksum of the empty logo."""
     rom = bytearray(0x200)
-    rom[0:12] = b"NOSTYRA MORE" if has_effects else b"NOSTYRA LOAD"
-    rom[0x0C:0x10] = b"ZNSM" if has_effects else b"ZNSL"
+    rom[0:12] = title
+    rom[0x0C:0x10] = code
     rom[0x10:0x12] = b"00"
+    rom += bytes(first - len(rom))
     for at, (entry, address, image) in zip((0x20, 0x30), programs):
         struct.pack_into("<IIII", rom, at, len(rom), entry, address, len(image))
         rom += image + bytes(-len(image) % 0x200)
     struct.pack_into("<II", rom, 0x80, len(rom), 0x200)
-    struct.pack_into("<H", rom, 0x15C, crc16(bytes(0x9C)))
+    struct.pack_into("<H", rom, 0x15C, logo)
     struct.pack_into("<H", rom, 0x15E, crc16(rom[0:0x15E]))
+    return rom
+
+
+def write(out, rom):
     out.write_bytes(rom)
     print(f"wrote {out} ({len(rom)} bytes, sha1 {hashlib.sha1(rom).hexdigest()})")
+
+
+def main():
+    names = [name for name in sys.argv[1:] if name != "--effects"]
+    has_effects = len(names) < len(sys.argv) - 1
+    out = pathlib.Path(names[0]) if names else HERE.parent / NAMES[has_effects]
+    defines = ["-DEFFECTS"] if has_effects else []
+    with tempfile.TemporaryDirectory() as work:
+        programs = [build(name, pathlib.Path(work), defines) for name in ("arm9", "arm7")]
+    title, code = (b"NOSTYRA MORE", b"ZNSM") if has_effects else (b"NOSTYRA LOAD", b"ZNSL")
+    write(out, pack(programs, title, code))
 
 
 if __name__ == "__main__":

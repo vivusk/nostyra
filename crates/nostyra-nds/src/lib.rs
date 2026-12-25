@@ -16,6 +16,8 @@ mod bios_tables;
 mod bios_tests;
 mod capture;
 mod card;
+#[cfg(test)]
+mod chip_tests;
 mod code;
 pub mod console;
 mod cp15;
