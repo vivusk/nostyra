@@ -314,3 +314,39 @@ fn the_thread_can_rest() {
     }
     assert_same_state(&mut consoles, "at the end");
 }
+
+/// As achievements read, through a pointer into RAM: only what was prepared is waited for.
+#[test]
+fn a_part_of_the_memory_can_be_read_in_the_middle_of_a_picture() {
+    let mut chance = Chance(21);
+    let mut consoles = pair(SMALL);
+    let waits = |console: &Console| {
+        let helper = console.rdp.helper.as_ref();
+        helper.unwrap().waits
+    };
+    let mut has_waited = 0;
+    for round in 0..3000 {
+        draw(&mut consoles, &mut chance, 0);
+        // Every frame asks where the memory is.
+        let before = waits(&consoles[1]);
+        assert_eq!(consoles[1].memory_place(Memory::Work).len(), 8 << 20);
+        consoles[1].memory_place(Memory::Battery);
+        assert_eq!(waits(&consoles[1]), before, "for nothing");
+        for _ in 0..3 {
+            let (at, length) = (chance.below(ARENA) as usize, chance.below(9) as usize);
+            // Often from one page into the next.
+            let at = if at % 2 == 0 { at | 0xFFC } else { at };
+            let [one, two] = consoles.each_mut().map(|console| {
+                console.prepare_memory(Memory::Work, at..at + length);
+                console.memory_place(Memory::Work)[at..at + length].to_vec()
+            });
+            assert!(one == two, "round {round}: {length} at {at:x}");
+        }
+        has_waited += waits(&consoles[1]) - before;
+    }
+    assert!(has_waited > 500, "nothing was away: {has_waited}");
+    // Who asks for all of it still gets all of it.
+    draw(&mut consoles, &mut chance, 0);
+    let [one, two] = &mut consoles;
+    assert!(one.memory(Memory::Work) == two.memory(Memory::Work));
+}

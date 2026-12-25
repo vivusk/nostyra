@@ -1,6 +1,7 @@
 //! `Console` as a libretro core.
 
 use std::ffi::{c_uint, CStr};
+use std::ops::Range;
 
 use nostyra_core_kit::{
     AvInfo, Content, Input, Machine, Memory, Outputs, Picture, Startup, MAX_PORTS,
@@ -114,6 +115,19 @@ impl Machine for Console {
                 self.recall_drawing();
                 &mut self.ram.bytes[..]
             }
+        }
+    }
+
+    fn memory_place(&mut self, kind: Memory) -> &mut [u8] {
+        match kind {
+            Memory::Work => &mut self.ram.bytes[..],
+            _ => self.memory(kind),
+        }
+    }
+
+    fn prepare_memory(&mut self, kind: Memory, bytes: Range<usize>) {
+        if kind == Memory::Work {
+            self.before_reading(bytes.start, bytes.len());
         }
     }
 }
