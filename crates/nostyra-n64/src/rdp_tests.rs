@@ -269,3 +269,42 @@ fn yuv_goes_through_the_filter() {
     ];
     assert_eq!(converted[..4], expected);
 }
+
+/// Inputs that are not there must not be what the last triangle left behind: a loaded state
+/// knows nothing of that.
+#[test]
+fn inputs_that_are_not_there_are_the_same_every_time() {
+    let memory = NO_DITHER | 3 << 26 | 1 << 22 | 2 << 18 | 0x4000;
+    let cases = [
+        (NO_DITHER, [TEXTURE_0; 2], 0),
+        (NO_DITHER, [COMBINED; 2], 0),
+        (NO_DITHER | TWO_CYCLES, [COMBINED; 2], 0),
+        // Without the setting that reads the picture, its colours are there all the same.
+        (memory, [SHADE; 2], BEHIND >> 8),
+    ];
+    for (n, (modes, combine, expected)) in cases.into_iter().enumerate() {
+        let mut paper = Paper::new();
+        for at in 0..64 {
+            paper.ram.write32(TEXTURE + at * 4, 0xFFEE_DDCC);
+        }
+        paper.send(&[
+            0x3D << 56 | 3 << 51 | 31 << 32 | u64::from(TEXTURE),
+            0x35 << 56 | 3 << 51 | 8 << 41,
+            0x34 << 56 | 28 << 12,
+            0x2F << 56 | NO_DITHER | TWO_CYCLES | 0x40,
+        ]);
+        paper.combine([TEXTURE_0, COMBINED]);
+        paper.line([[99.0; 4], [0.0; 4]], [[0.0; 4], [32.0, 0.0, 0.0, 0.0]], 0);
+        for at in 0..WIDTH as u32 {
+            paper.ram.write32(IMAGE + at * 4, BEHIND);
+        }
+        paper.send(&[0x2F << 56 | modes]);
+        paper.combine(combine);
+        // A rectangle has neither texture nor shade.
+        paper.send(&[0x36 << 56 | (WIDTH * 4) << 44 | 4 << 32]);
+        for x in 0..WIDTH as u32 {
+            let colour = paper.ram.read32(IMAGE + x * 4) >> 8;
+            assert_eq!(colour, expected, "case {n}, pixel {x}");
+        }
+    }
+}

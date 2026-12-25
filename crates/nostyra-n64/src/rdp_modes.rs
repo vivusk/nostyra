@@ -46,6 +46,8 @@ pub struct Modes {
     pub coverage_mode: u8,
     pub colour_on_coverage: bool,
     pub read_image: bool,
+    /// The colours that are in the picture are needed, with the setting above or without.
+    pub shows_image: bool,
     pub write_depth: bool,
     pub compare_depth: bool,
     pub antialias: bool,
@@ -64,14 +66,18 @@ impl Modes {
             m: two(22 - n),
             b: two(18 - n),
         };
+        let cycle = match two(52) {
+            0 => Cycle::One,
+            1 => Cycle::Two,
+            2 => Cycle::Copy,
+            _ => Cycle::Fill,
+        };
+        let steps = [blend(0), blend(2)];
+        let last = steps[usize::from(cycle == Cycle::Two)];
+        let mixes_image = |step: Blend| step.p == 1 || step.m == 1;
         Self {
             raw,
-            cycle: match two(52) {
-                0 => Cycle::One,
-                1 => Cycle::Two,
-                2 => Cycle::Copy,
-                _ => Cycle::Fill,
-            },
+            cycle,
             perspective: bit(51),
             detail: bit(50),
             sharpen: bit(49),
@@ -83,7 +89,7 @@ impl Modes {
             key: bit(40),
             colour_dither: two(38),
             alpha_dither: two(36),
-            blend: [blend(0), blend(2)],
+            blend: steps,
             force_blend: bit(14),
             alpha_from_coverage: bit(13),
             coverage_times_alpha: bit(12),
@@ -91,6 +97,11 @@ impl Modes {
             coverage_mode: two(8),
             colour_on_coverage: bit(7),
             read_image: bit(6),
+            // Without the setting above, coverage counts as full: only what is always mixed
+            // is mixed.
+            shows_image: last.p == 1
+                || bit(14) && last.m == 1
+                || cycle == Cycle::Two && mixes_image(steps[0]),
             write_depth: bit(5),
             compare_depth: bit(4),
             antialias: bit(3),

@@ -20,6 +20,9 @@ pub type Eight = [i32; 8];
 pub type Wide = [Eight; BLOCKS];
 
 const NONE: Wide = [[0; 8]; BLOCKS];
+/// In place of inputs that are not there. The hardware takes what is left of the pixel before,
+/// or of another triangle: nothing that a game could use.
+static NOTHING: [Wide; 4] = [NONE; 4];
 
 #[inline(always)]
 pub fn each(f: impl FnMut(usize) -> i32) -> Eight {
@@ -139,9 +142,10 @@ impl Pipeline {
         for_all!(blocks, batch.alive, |b, i| batch.alive[b][i]
             & -i32::from(covered[b][i] != 0));
 
-        if modes.read_image {
+        if modes.read_image || modes.shows_image {
             read_image(batch, count, &self.image, ram);
-        } else {
+        }
+        if !modes.read_image {
             batch.old_coverage[..blocks].fill([7; 8]);
         }
         // Pixels know their place in RAM as a part of the picture.
@@ -184,7 +188,11 @@ impl Pipeline {
         let [texture0, texture1] = &batch.textures;
         let mut sources = Sources {
             constants: &self.constants,
-            textures: [texture0, texture1],
+            textures: if has_texture {
+                [texture0, texture1]
+            } else {
+                [&NOTHING; 2]
+            },
             shade: &batch.shade,
             noise: &batch.noise,
             lod_fraction: if has_texture {
@@ -194,13 +202,18 @@ impl Pipeline {
             },
         };
         if two_cycles {
-            sources.combine(combiner, 0, blocks, &batch.colour, &mut batch.combined);
+            sources.combine(combiner, 0, blocks, &NOTHING, &mut batch.combined);
             // The two change places on the way.
-            sources.textures = [texture1, texture0];
+            sources.textures.swap(0, 1);
         }
-        sources.combine(combiner, 1, blocks, &batch.combined, &mut batch.colour);
+        let combined = if two_cycles {
+            &batch.combined
+        } else {
+            &NOTHING
+        };
+        sources.combine(combiner, 1, blocks, combined, &mut batch.colour);
         if modes.key {
-            sources.key(combiner, blocks, &batch.combined, &mut batch.colour);
+            sources.key(combiner, blocks, combined, &mut batch.colour);
         }
         for channel in &mut batch.colour {
             for_all!(blocks, channel, |b, i| channel[b][i].clamp(0, 255));
