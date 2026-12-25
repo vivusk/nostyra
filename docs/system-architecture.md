@@ -630,7 +630,7 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 ### 3.17 Own Nintendo DS core (`crates/nostyra-nds`)
 - Goal: replace melonDS DS and bring the DS to phones and the web. The core is finished but **not in the apps yet**: no registry entry, no packaging, no state fixture. Rules for own cores and the shared `nostyra-core-kit`: as in §3.9; no JIT and nothing of the host in a state, as in §3.16. Safe Rust only.
 - Files: decrypted `.nds`. Encrypted, cut and foreign files are refused with a message. No BIOS or firmware file: `bios*.rs` and the small ARM programs in `bios/` do what the documentation says, `firmware.rs` makes the user settings, and a game starts at once without the console's menu.
-- One time line in cycles of 67 MHz for both processors. They take turns until the next event, at most 128 cycles each while both are awake; an event happens when both have reached it. Longer turns hide from one what the other has just written: with 1024 cycles the story of Phantom Hourglass ran a third too slowly.
+- One time line in cycles of 67 MHz for both processors. They take turns until the next event, at most 256 cycles each while both are awake; an event happens when both have reached it. Longer turns hide from one what the other has just written: with 1024 cycles the story of Phantom Hourglass ran a third too slowly.
 - The ARM9's caches are not emulated. An access through the data cache costs three cycles more, which is what the misses come to on average (`Wait::CACHED`). This decides how fast games load and unpack: with less, Phantom Hourglass gets ahead of itself and shows a garbled name in its Battle menu.
 - Opcodes are decoded once (`code.rs`, `decode_*.rs`) and run by `run.rs`; writes to decoded code are noticed with marks per 16 bytes.
 - 3D: `gx*.rs` is the geometry engine, `raster*.rs` draws. The picture is started at line 215, when the lists are complete, and needed from line 0 of the next frame on.
@@ -638,7 +638,9 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - Options: `nostyra_nds_drawing_thread` (`enabled`, `disabled`) and `nostyra_nds_lid` (`open`, `closed`). Both may change while the game runs. **The lid folds the console**, which some puzzles ask for. No button does it: the app rewinds with L2. When the core goes into the apps, the pause menu gets an item that sets the option and reports a change through `RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE`; `Machine::OPTIONS_CHANGE` in the kit switches this on.
 - Controls: the DS buttons, touch by pointer or with a cursor (right stick, R2 presses), L3 blows into the microphone, R3 swaps the screens. The screens stand on top of each other, 256 x 384.
 - Saves (`backup*.rs`): the kind of chip is worked out from what the game sends, without a list of games. Until the game has written, the core reports 1 MiB, then the size of the chip, and **never less than what holds data**. `.srm` files have the sizes and bytes of melonDS DS.
-- Save states (`save_state.rs`): as in §3.9, with the tag `NOSTNDS`. 6,633,052 bytes. A state names its game and holds no pictures and no time of the computer. A state holds the in-game save, as in §3.16: loading one takes the save back to that time.
+- **Not supported: flash of 8 MiB** (from memory only Band Brothers DX has it; not tried). Once such a game has used a place behind the first 1 MiB, nothing is written any more, so a file from elsewhere stays as it is and the game does not save. A game that writes before it has looked there would leave a file of 1 MiB.
+- **Known gap in telling the chips apart**: a program whose very first access is a write in one loop, or that sends everything through one function, with a size that is no multiple of 8, can be taken for one with addresses of another length. Other bytes of the file are overwritten then. None of the 13 games does it.
+- Save states (`save_state.rs`): as in §3.9, with the tag `NOSTNDS`. 6,633,062 bytes. A state names its game and holds no pictures and no time of the computer. A state holds the in-game save, as in §3.16: loading one takes the save back to that time.
 - Tests:
   - `cargo test --release -p nostyra-nds`. `wasm_tests.rs` compares with WebAssembly (needs Node.js). The golden numbers in `state_tests.rs` change with every change of the emulation; check real games before writing new ones.
   - `test-assets/roms`: `nostyra-test-load.nds` (heavy 3D), `-effects` (all 3D effects and sound), `-save`, `-chips` (every kind of save chip). Sources and build scripts are in `src/`.
@@ -665,6 +667,7 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
   | Metroid Prime Hunters | 8.3 | 6.7 |
   | Mario Kart DS | 7.9 | 5.7 |
 
+  Measured on a cool phone with a build that was up to 2 % faster. A warm phone clocks lower and takes about a tenth longer.
   If Android puts the second thread on a slow Cortex-A55, two threads can be up to about 1 ms slower than one in these games.
 - Checked with 13 real games, each into the game itself: Mario Kart DS, New Super Mario Bros., Metroid Prime Hunters, Castlevania, Golden Sun: Dark Dawn, Phantom Hourglass, Spirit Tracks, Pokemon Platinum, HeartGold and Black, Explorers of Sky and two Fire Emblem games.
   - 5000 frames each: a state loaded in every frame, run-ahead and skipped pictures give the same state, picture and sound as plain play, natively and in WebAssembly.
@@ -675,9 +678,9 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - Not there: DSi mode, Wi-Fi, the GBA slot. Games find no other console and no network.
 - Known differences from the hardware:
   - Processors: DMA reaches the TCMs. LDM and STM with an empty list only move the base register; the ARM7 of the console also loads or stores R15. An ARM9 stopped by a full geometry FIFO goes on when it is half empty.
-  - 3D: a shadow without a mask before it is drawn everywhere, as in melonDS DS. A front face at the same depth as a back face does not win. The error bits for the colour buffer and the texture matrix stack are never set.
+  - 3D: wire-frames whose texels are translucent are blended. With edge marking and smooth borders the edge colour is a little too strong at the upper border of a polygon. Strips at equal depth can come out in another order than in melonDS DS. 2000 different textures of 1024 x 1024 in one picture take about 3 s; no game can do that in earnest, as they all lie in the same 512 KiB. A front face at the same depth as a back face does not win. The error bits for the colour buffer and the texture matrix stack are never set.
   - 2D: windows compare lines with 8 bits only. Video memory given to somebody else in mid-frame counts from the next line on. A layer switched on in mid-frame appears at once. A bank shown directly must be mapped as plain memory. Writes to VCOUNT and the switches in POWCNT for single units do nothing. Capture with 128 pixels reads source B, and scrolled 3D, as if it were full size. Darkening by one half gives 32 for the brightest of 64 steps where melonDS DS gives 31.
-  - A state saved in mid-picture while a 3D picture is being captured can differ in that picture.
+  - A state saved in mid-picture (only a sleeping machine stops there) draws its 3D picture anew: it can differ in that one picture if a program has changed the textures or the 3D registers since line 215, or while it is being captured.
   - `reset` keeps a second copy of the ROM for a moment.
 - Not tested: real phones other than for speed, browsers, Windows and Linux, playing by hand for long, the sound by ear.
 - Written from hardware documentation (GBATEK by Martin Korth, ARM manuals). melonDS DS is compared only from the outside; its code is not used.
