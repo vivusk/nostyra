@@ -62,7 +62,8 @@ impl Band {
 
     /// The rear plane.
     pub fn begin(&mut self, scene: &Scene) {
-        (self.shadow_number, self.is_masking) = (0, false);
+        // Nothing has this number yet: without a mask there is no shadow.
+        (self.shadow_number, self.is_masking) = (FIRST_SHADOW, false);
         if scene.rear.is_empty() {
             let pixel = scene.registers.clear_pixel();
             self.colors.fill(pixel.color);

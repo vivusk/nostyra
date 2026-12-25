@@ -94,3 +94,14 @@ fn a_reset_keeps_the_choice() {
         assert!(one.raster.draws_on_a_thread());
     }
 }
+
+/// The frontend reports every change of any option.
+#[test]
+fn a_thread_that_cannot_be_is_asked_for_once() {
+    let [mut one, _] = pair(LOAD_ROM);
+    one.options_changed(&|_| None);
+    // As if it could not be started.
+    one.raster.use_helper(None);
+    one.options_changed(&|_| None);
+    assert!(!one.raster.draws_on_a_thread());
+}

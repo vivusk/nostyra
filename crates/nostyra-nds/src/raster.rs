@@ -140,6 +140,8 @@ pub struct Raster {
     /// From the top to the bottom. The helper has those that are `None`.
     bands: Vec<Option<Band>>,
     helper: Option<Helper>,
+    /// What was last asked for: there may be no helper all the same.
+    wants_helper: bool,
     order: Vec<(u32, u16)>,
     /// What the picture was made from: list, video memory and registers.
     made_from: Option<(u32, u64, Registers)>,
@@ -153,6 +155,7 @@ impl Raster {
             scene: Arc::default(),
             bands: vec![Some(Band::new(0..SCREEN))],
             helper: None,
+            wants_helper: false,
             order: Vec::new(),
             made_from: None,
         }
@@ -166,6 +169,10 @@ impl Raster {
 
     /// With `wanted`, a second thread draws, too, if there is a processor for it.
     pub fn draw_on_a_thread(&mut self, wanted: bool) {
+        if wanted == self.wants_helper {
+            return;
+        }
+        self.wants_helper = wanted;
         let processors = std::thread::available_parallelism().map_or(1, usize::from);
         self.use_helper(if wanted && processors > 1 {
             Helper::start()
@@ -184,8 +191,13 @@ impl Raster {
         self.made_from = None;
     }
 
+    #[cfg(test)]
     pub fn draws_on_a_thread(&self) -> bool {
         self.helper.is_some()
+    }
+
+    pub fn wants_thread(&self) -> bool {
+        self.wants_helper
     }
 
     /// Sees to it that a line of the picture is ready.

@@ -87,9 +87,7 @@ impl Machine for Console {
 
     fn options_changed(&mut self, option: &dyn Fn(&CStr) -> Option<String>) {
         let draws = option(DRAWING_THREAD).as_deref() != Some("disabled");
-        if draws != self.raster.draws_on_a_thread() {
-            self.raster.draw_on_a_thread(draws);
-        }
+        self.raster.draw_on_a_thread(draws);
         self.is_closed = option(LID).as_deref() == Some("closed");
     }
 
@@ -97,8 +95,7 @@ impl Machine for Console {
         if let Ok(mut console) = Self::start(&self.rom) {
             std::mem::swap(&mut console.card.backup, &mut self.card.backup);
             console.card.backup.reset();
-            let has_thread = self.raster.draws_on_a_thread();
-            console.raster.draw_on_a_thread(has_thread);
+            console.raster.draw_on_a_thread(self.raster.wants_thread());
             console.is_closed = self.is_closed;
             // The frontend knows where the memory lies.
             let Console { memory, .. } = &console;

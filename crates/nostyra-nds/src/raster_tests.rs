@@ -488,3 +488,25 @@ fn smooth_slivers_are_covered_as_on_the_console() {
         assert!(seen.iter().zip(&wanted).all(is_near), "line {y}: {seen:?}");
     }
 }
+
+#[test]
+fn there_is_no_shadow_without_a_mask() {
+    const SHADOW: u32 = 3 << 4 | 15 << 16;
+    let wall = [30, 30, 90, 60];
+    for has_mask in [false, true] {
+        let mut bench = Bench::new(BLENDS);
+        bench.color(0x1F);
+        bench.rectangle(0, wall);
+        bench.color(0);
+        if has_mask {
+            // Its number is 0, and a part of it lies behind the wall.
+            bench.attributes(SHADOW);
+            bench.rectangle(300, [30, 30, 60, 60]);
+        }
+        bench.attributes(SHADOW | 2 << 24);
+        bench.rectangle(-300, wall);
+        bench.show();
+        assert_eq!(bench.at(40, 40) == 31 << 24 | RED, !has_mask);
+        assert_eq!(bench.at(75, 40), 31 << 24 | RED);
+    }
+}
