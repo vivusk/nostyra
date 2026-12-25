@@ -124,7 +124,8 @@ impl Core {
                     // Only half of the lanes are written.
                     let mut lanes = self.vector.v[usize::from(vt)];
                     for (n, lane) in lanes.iter_mut().enumerate().skip(first / 2).take(4) {
-                        *lane = byte(n & 3);
+                        // The element turns the line, the upper half back again.
+                        *lane = byte(n + n / 4 * 2);
                     }
                     lanes
                 } else {

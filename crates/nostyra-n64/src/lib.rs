@@ -44,6 +44,8 @@ mod rsp_core;
 mod rsp_memory;
 mod rsp_op;
 mod rsp_program;
+#[cfg(test)]
+mod rsp_tests;
 mod run;
 mod save_state;
 #[cfg(test)]
