@@ -96,21 +96,25 @@ impl Console {
         core.code.locate(address, place, core.cpu.thumb)
     }
 
-    /// So rare that it stays out of the way of the others.
-    #[cold]
+    /// STRD, and STR and STRB of register 15. They are rare, so they stay out of the way of the
+    /// others. The first word may move away the page that is being run: where to go on has to be
+    /// written down before.
     #[inline(never)]
-    fn store_pc<const SIDE: usize>(
-        &mut self,
-        address: u32,
-        value: u32,
-        is_byte: bool,
-        now: u64,
-    ) -> u64 {
-        if is_byte {
-            self.store_any::<SIDE, 1>(address, [value as u8], now)
-        } else {
-            self.store_any::<SIDE, 4>(address, value.to_le_bytes(), now)
-        }
+    fn store_rarely<const SIDE: usize>(&mut self, kind: Kind, address: u32, values: [u32; 2]) {
+        let [first, second] = values.map(u32::to_le_bytes);
+        let now = self.cores[SIDE].clock;
+        let wait = match kind {
+            Kind::StorePcByteAny => self.store_any::<SIDE, 1>(address, [first[0]], now),
+            Kind::StorePcAny => self.store_any::<SIDE, 4>(address, first, now),
+            _ => {
+                let address = address & !3;
+                let wait = self.store_any::<SIDE, 4>(address, first, now);
+                self.cores[SIDE].clock += wait;
+                let now = self.cores[SIDE].clock;
+                self.store_any::<SIDE, 4>(address.wrapping_add(4), second, now)
+            }
+        };
+        self.cores[SIDE].clock += wait;
     }
 
     /// Runs one processor until its clock reaches `stop_at`, or until it has to wait.
@@ -593,18 +597,6 @@ impl Console {
                         let value = a!() as u8;
                         store!(any!(), [value])
                     }
-                    StorePcAny | StorePcByteAny => {
-                        // The value is late, but not the address.
-                        let value = r[15];
-                        r[15] = value.wrapping_sub(4);
-                        let is_byte = op.kind == StorePcByteAny;
-                        let address = any!();
-                        let core = &mut self.cores[SIDE];
-                        (core.pc, core.clock) = (core.code.address(at), clock);
-                        let wait = with_ops!(self.store_pc::<SIDE>(address, value, is_byte, clock));
-                        clock = self.cores[SIDE].clock + wait;
-                        written!(true)
-                    }
                     LoadDouble => {
                         let first = usize::from(op.a & 14);
                         let address = any!() & !3;
@@ -615,19 +607,22 @@ impl Console {
                             r[first + 1] = high;
                         }
                     }
-                    StoreDouble => {
-                        let first = usize::from(op.a & 14);
-                        let values = [r[first], r[first + 1]];
-                        let address = any!() & !3;
-                        let asks = put!(address, values[0].to_le_bytes());
-                        // The page may have been moved away, and then nobody knows any more
-                        // where to go on.
-                        let next = self.cores[SIDE].pc;
-                        let asks_again = put!(address.wrapping_add(4), values[1].to_le_bytes());
-                        if asks {
-                            self.cores[SIDE].pc = next;
+                    StoreDouble | StorePcAny | StorePcByteAny => {
+                        let kind = op.kind;
+                        let mut values = [r[15]; 2];
+                        if kind == StoreDouble {
+                            let first = usize::from(op.a & 14);
+                            values = [r[first], r[first + 1]];
+                        } else {
+                            // The value is late, but not the address.
+                            r[15] = r[15].wrapping_sub(4);
                         }
-                        written!(asks | asks_again)
+                        let address = any!();
+                        let core = &mut self.cores[SIDE];
+                        (core.pc, core.clock) = (core.code.address(at), clock);
+                        with_ops!(self.store_rarely::<SIDE>(kind, address, values));
+                        clock = self.cores[SIDE].clock;
+                        written!(true)
                     }
                     LoadMany => {
                         let op = *op;
