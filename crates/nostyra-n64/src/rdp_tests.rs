@@ -406,3 +406,35 @@ fn depth_is_compared_with_the_coverage_that_alpha_leaves() {
         assert_eq!(paper.ram.read32(IMAGE), expected | 0x60, "alpha {alpha:x}");
     }
 }
+
+/// The long edge of this triangle moves outward. Colours are exact to the last bit.
+#[test]
+fn colours_count_from_where_the_edge_is_farthest_out() {
+    let triangle = [
+        0x0C00_001E_000E_0001,
+        0x0003_1999_0001_A666,
+        0x0014_AA5F_FFFE_89B5,
+        0x0015_9F81_FFFA_B52B,
+        0x00FF_0007_005E_00FF,
+        0x000C_FFF3_0009_0000,
+        0x8469_3DCB_D3DC_0000,
+        0xB6F5_9E23_6B14_0000,
+        0xFFE9_000B_0014_0000,
+        0xFFFC_FFF8_0022_0000,
+        0xEE58_08D3_B08D_0000,
+        0x8551_EE45_75B7_0000,
+    ];
+    let expected = [
+        0x33_9981, 0x40_8D8A, 0x4D_8093, 0x59_749D, 0x66_67A6, 0x73_5BB0, 0x7F_4FB9, 0x8C_42C2,
+    ];
+    let mut paper = Paper::new();
+    paper.send(&[
+        0x2D << 56 | WIDTH << 14 | 8 << 2,
+        0x2F << 56 | NO_DITHER | 3 << 26 | 2 << 18 | 0x4000,
+    ]);
+    paper.combine([SHADE; 2]);
+    paper.pipeline.command(&triangle, &mut paper.ram);
+    let line = IMAGE + 5 * WIDTH as u32 * 4;
+    let line = [6, 7, 8, 9, 10, 11, 12, 13].map(|x| paper.ram.read32(line + x * 4) >> 8);
+    assert_eq!(line, expected);
+}

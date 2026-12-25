@@ -29,12 +29,25 @@ struct Shape {
     planes: [Plane; VALUES],
     /// `across`, as far as it counts for the next pixel.
     steps: [i32; VALUES],
+    /// From the top of a line to where the edge says that its values are.
+    late: [i32; VALUES],
     has_shade: bool,
 }
 
 /// The lowest bits count for the depth only.
 fn steps(planes: &[Plane; VALUES]) -> [i32; VALUES] {
     std::array::from_fn(|n| planes[n].across & if n == DEPTH { !0 } else { !31 })
+}
+
+/// See `Edges::is_late`: three quarters of a line down the edge, and straight up again.
+fn late(edges: &Edges, planes: &[Plane; VALUES]) -> [i32; VALUES] {
+    if !edges.is_late() {
+        return [0; VALUES];
+    }
+    std::array::from_fn(|n| {
+        let [along, down] = [planes[n].along, planes[n].down].map(|step| step & !0x1FF);
+        (along - (along >> 2)).wrapping_sub(down - (down >> 2))
+    })
 }
 
 /// Eight numbers of 32 bits whose upper halves are in one word and the lower ones in another.
@@ -78,8 +91,10 @@ impl Pipeline {
                 down: b as i32,
             };
         }
+        let edges = Edges::of_triangle(words);
         let shape = Shape {
-            edges: Edges::of_triangle(words),
+            late: late(&edges, &planes),
+            edges,
             planes,
             steps: steps(&planes),
             has_shade,
@@ -137,6 +152,7 @@ impl Pipeline {
             edges: Edges::of_rectangle(word),
             planes,
             steps: steps(&planes),
+            late: [0; VALUES],
             has_shade: false,
         };
         let primitive = Primitive {
@@ -217,7 +233,8 @@ impl Pipeline {
         let part = (line.origin & 0xFFFF) >> 8;
         let mut values: [i32; VALUES] = std::array::from_fn(|n| {
             let whole = shape.planes[n].across >> 8 & !1;
-            let start = (values[n] & !0x1FF).wrapping_sub(whole.wrapping_mul(part)) & !0x3FF;
+            let start = (values[n] & !0x1FF).wrapping_add(shape.late[n]);
+            let start = start.wrapping_sub(whole.wrapping_mul(part)) & !0x3FF;
             start.wrapping_add(shape.steps[n].wrapping_mul(distance))
         });
         let has_neighbours = self.has_neighbours();
@@ -278,11 +295,14 @@ impl Pipeline {
                 if is_full {
                     return plain;
                 }
-                let (across, down) = (plane.across >> 2, plane.down >> 2);
+                // In quarters of a pixel, with two bits more than the result has.
+                let cut = if n == DEPTH { 10 } else { 14 };
+                let (across, down) = (plane.across >> cut, plane.down >> cut);
                 each(|i| {
-                    plain[i]
+                    let fine = (plain[i] >> cut << 2)
                         .wrapping_add(across.wrapping_mul(to_right[i]))
-                        .wrapping_add(down.wrapping_mul(to_bottom[i]))
+                        .wrapping_add(down.wrapping_mul(to_bottom[i]));
+                    fine << (cut - 2)
                 })
             };
             if shape.has_shade {

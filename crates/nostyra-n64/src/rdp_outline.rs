@@ -28,7 +28,7 @@ pub struct Edges {
 /// One line of a shape: where each quarter of it begins and ends, in quarters of a pixel.
 pub struct Line {
     pub y: i32,
-    /// Where the long edge is at the top of the line.
+    /// Where the long edge is, at the top of the line or at its last quarter.
     pub origin: i32,
     pub from: [i32; 4],
     pub to: [i32; 4],
@@ -77,25 +77,39 @@ impl Edges {
         }
     }
 
+    /// The long edge moves away from the other ones. Then it is farthest out at the last
+    /// quarter of a line, and the colours and so on count from there.
+    pub fn is_late(&self) -> bool {
+        (self.long.1 < 0) == self.long_is_left
+    }
+
     /// Goes down the edges line by line. `see` gets every line from the top of the shape on,
     /// and whether it is drawn at all.
     #[inline(always)]
     pub fn walk(&self, scissor: &Scissor, mut see: impl FnMut(&Line, bool)) {
         let bottom = self.bottom.min(scissor.bottom);
         let top = self.top.max(scissor.top);
-        let mut long = self.long.0;
-        let mut short = self.upper.0;
+        // The lowest bit of an edge and of its steps is not wired up.
+        let step = |(_, per_line): (i32, i32)| per_line >> 2 & !1;
+        let steps = [self.long, self.upper, self.lower].map(step);
+        let mut long = self.long.0 & !1;
+        let mut short = self.upper.0 & !1;
+        let origin = if self.is_late() {
+            steps[0].wrapping_mul(3)
+        } else {
+            0
+        };
         for y in self.top >> 2..=(bottom - 1) >> 2 {
             let mut line = Line {
                 y,
-                origin: long,
+                origin: long.wrapping_add(origin),
                 from: [i32::MAX; 4],
                 to: [i32::MIN; 4],
             };
             for quarter in 0..4 {
                 let at = y * 4 + quarter as i32;
                 if at == self.middle {
-                    short = self.lower.0;
+                    short = self.lower.0 & !1;
                 }
                 if at >= top && at < bottom {
                     let (left, right) = if self.long_is_left {
@@ -111,13 +125,8 @@ impl Edges {
                         (line.from[quarter], line.to[quarter]) = (from, to);
                     }
                 }
-                long = long.wrapping_add(self.long.1 >> 2);
-                let step = if at >= self.middle {
-                    self.lower.1
-                } else {
-                    self.upper.1
-                };
-                short = short.wrapping_add(step >> 2);
+                long = long.wrapping_add(steps[0]);
+                short = short.wrapping_add(steps[if at >= self.middle { 2 } else { 1 }]);
             }
             see(&line, y * 4 + 3 >= top && scissor.shows(y));
         }
