@@ -93,6 +93,13 @@ impl Host {
             .map(|(stick, axis)| unsafe { state(port as c_uint, DEVICE_ANALOG, stick, axis) })
     }
 
+    fn read_pointer(&self) -> Option<[i16; 2]> {
+        let state = self.input_state?;
+        // SAFETY: the frontend's callback takes plain integers.
+        let [x, y, pressed] = [0, 1, 2].map(|id| unsafe { state(0, DEVICE_POINTER, 0, id) });
+        (pressed != 0).then_some([x, y])
+    }
+
     fn rumble_function(&self) -> Option<SetRumbleFn> {
         let mut interface = RumbleInterface { set_state: None };
         self.environment(ENV_GET_RUMBLE_INTERFACE, &mut interface)
@@ -424,6 +431,9 @@ impl<M: Machine> Frontend<M> {
             for (port, sticks) in input.sticks[..ports].iter_mut().enumerate() {
                 *sticks = host.read_sticks(port);
             }
+        }
+        if M::HAS_POINTER {
+            input.pointer = host.read_pointer();
         }
         let mut enabled = VIDEO_ENABLED | AUDIO_ENABLED;
         if !host.environment(ENV_GET_AUDIO_VIDEO_ENABLE, &mut enabled) {

@@ -1,7 +1,7 @@
 //! The parts of the kit that only machines with discs use, through the exported functions.
 #![allow(clippy::unwrap_used, unsafe_code)]
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_uint, c_void, CStr, CString};
 use std::path::Path;
 
@@ -78,6 +78,7 @@ impl Machine for Player {
     const BUTTONS: c_uint = 1;
     const LOADS_BY_PATH: bool = true;
     const HAS_STICKS: bool = true;
+    const HAS_POINTER: bool = true;
     const HAS_RUMBLE: bool = true;
     const HAS_DISCS: bool = true;
     const CHANGES_FRAME_RATE: bool = true;
@@ -121,6 +122,7 @@ impl Machine for Player {
 
     fn step(&mut self, input: &Input, _: Outputs) {
         self.input = input.sticks[1];
+        self.message = input.pointer.map(|at| format!("pressed at {at:?}"));
         self.card[3] = self.card[3].saturating_add(u8::from(self.is_open));
         self.fps = if self.disc == 0 { 60.0 } else { 50.0 };
     }
@@ -167,6 +169,7 @@ use exported_libretro_core::*;
 thread_local! {
     static SEEN: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     static DISCS: RefCell<Option<&'static DiskControl>> = const { RefCell::new(None) };
+    static IS_PRESSED: Cell<bool> = const { Cell::new(false) };
     static SAVES: RefCell<CString> = RefCell::new(CString::default());
 }
 
@@ -216,6 +219,8 @@ unsafe extern "C" fn environment(command: c_uint, data: *mut c_void) -> bool {
 unsafe extern "C" fn input_state(port: c_uint, device: c_uint, stick: c_uint, axis: c_uint) -> i16 {
     if device == DEVICE_ANALOG {
         (100 * port + 10 * stick + axis) as i16
+    } else if device == DEVICE_POINTER && port == 0 {
+        [11, -22, IS_PRESSED.get().into()][axis as usize]
     } else {
         0
     }
@@ -268,6 +273,12 @@ fn a_machine_with_discs_uses_everything_the_frontend_offers() {
     // SAFETY: a block of that size in the loaded machine.
     assert_eq!(unsafe { *data }, [1; 4]);
     assert!(!Path::new(&card).exists(), "nothing has changed");
+
+    IS_PRESSED.set(true);
+    run(1);
+    IS_PRESSED.set(false);
+    run(1);
+    assert_eq!(SEEN.take(), ["pressed at [11, -22]"]);
 
     let discs = DISCS.take().unwrap();
     assert_eq!((discs.get_num_images)(), 2);
