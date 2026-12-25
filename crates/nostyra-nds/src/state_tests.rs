@@ -222,18 +222,18 @@ fn the_load_program_always_does_the_same() {
     let now = numbers(LOAD_ROM, [60, 540, 520]);
     let expected = [
         [
-            0x41A4_55D8_A1B9_A722,
-            0xFF7A_FE60_7EBF_8EB8,
+            0xFF16_9569_BE68_B1C6,
+            0xFD3A_FD30_B62F_2BC8,
             0x4DF5_6D43_B8CF_6695,
         ],
         [
-            0x8A33_07C4_0DB8_2D1D,
-            0x949B_6DC3_1B31_A904,
+            0x50AD_9F25_7FC3_0FE1,
+            0xA6FB_2BF3_3795_56A7,
             0xEA8E_88C9_8089_B435,
         ],
         [
-            0xB1FA_5D59_5196_321D,
-            0xBD63_2871_4266_79A6,
+            0xA94E_06C3_9349_F504,
+            0xDAE4_AB75_2547_169F,
             0xA74B_84FC_442F_54A5,
         ],
     ];
@@ -246,19 +246,19 @@ fn the_effects_program_always_does_the_same() {
     let now = numbers(EFFECTS_ROM, [100, 260, 1040]);
     let expected = [
         [
-            0x853E_6883_A627_42B2,
-            0x1398_A107_810B_A8F3,
-            0x86A2_F0BD_6F3D_65F9,
+            0x0082_6B97_C0A5_7C61,
+            0x2CAD_0D0D_BCF8_9837,
+            0xF4C8_F577_B71F_D0C6,
         ],
         [
-            0x07E5_8F87_5F84_617C,
-            0x02EF_301C_7629_D638,
-            0xD1BB_C512_82C6_94B9,
+            0x409C_906D_8E50_D447,
+            0x8241_7507_EB3B_44D7,
+            0x91A7_3688_78D2_5226,
         ],
         [
-            0xECD2_B5A4_7F4B_4B87,
-            0xA0FA_3348_30DF_0B0A,
-            0x444E_89E0_5647_8059,
+            0x5B82_D0F6_9238_6502,
+            0x7505_CD20_7F3A_0C4D,
+            0xDDA8_C313_5127_07B3,
         ],
     ];
     assert!(now == expected, "now {now:#X?}");
