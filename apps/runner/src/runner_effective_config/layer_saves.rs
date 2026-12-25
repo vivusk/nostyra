@@ -69,7 +69,8 @@ mod tests {
 
     fn config_in(root: &Path, cli: CliOverrides) -> EffectiveConfig {
         let layers = ConfigLayerPaths::new(root, "snes", "snes9x", Path::new("roms/Game.sfc"), "");
-        EffectiveConfig::from_layers(layers, cli, system_catalog::SNES.pad_actions)
+        let game = (&system_catalog::SNES, &system_catalog::SNES9X);
+        EffectiveConfig::from_layers(layers, cli, game)
     }
 
     #[test]

@@ -203,6 +203,12 @@ pub fn sidecar_crc32(session: &mut CoreSession, resized: Option<ResizedSave>) ->
     Some(unchanged.map_or(memory, |save| save.file))
 }
 
+/// CRC32 of the save file that the core writes by itself, as it would write it now. Only for
+/// cores that show it (`CoreSpec::visible_save_file`).
+pub fn save_file_crc32(session: &mut CoreSession) -> Option<u32> {
+    session.save_file().map(crc32fast::hash)
+}
+
 #[cfg(test)]
 #[path = "sram_persistence_tests.rs"]
 mod tests;

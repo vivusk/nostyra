@@ -1,4 +1,4 @@
-//! Analog sticks for systems that have them (`SystemSpec.analog_sticks`): the
+//! Analog sticks for games that have them (`system_catalog::analog_sticks_for`): the
 //! `RETRO_DEVICE_ANALOG` reply combines the raw SDL axes with keys / buttons bound
 //! to the stick actions (`lstick_*` / `rstick_*`). A held direction gives full
 //! deflection and wins over the axis; opposite directions held together cancel to

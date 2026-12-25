@@ -2,9 +2,12 @@
 //! offered beside the default core of each system they play. Adding one is one
 //! [`CoreSpec`] here plus its place in `CORES` and its line in `scripts/own-cores.txt`.
 
-use crate::core_spec_types::{CoreSource, CoreSpec, SaveRamMirror, CORE_DEFAULTS};
-use crate::netplay_core_multitap::{GENESIS_PLUS_GX_MULTITAP, MESEN_MULTITAP, SNES9X_MULTITAP};
+use crate::core_spec_types::{CoreSource, CoreSpec, MemoryCardSlot, SaveRamMirror, CORE_DEFAULTS};
+use crate::netplay_core_multitap::{
+    GENESIS_PLUS_GX_MULTITAP, MESEN_MULTITAP, NOSTYRA_PSX_MULTITAP, SNES9X_MULTITAP,
+};
 use crate::netplay_spec_types::{NetplaySupport, SINGLE_PLAYER};
+use crate::system_specs::AnalogSticks;
 
 /// What all our own cores share. Their states keep names of their own beside the
 /// default core's (`ipc_protocol::OWN_CORE_STATE_PREFIX`, kept equal by a runner test).
@@ -98,6 +101,42 @@ pub const NOSTYRA_LYNX: CoreSpec = CoreSpec {
     systems: &["lynx"],
     multitap: &[SINGLE_PLAYER],
     save_ram_file: Some("content.eeprom"),
+    ..OWN_CORE
+};
+
+/// Memory cards of both PlayStation cores: the second one is a file that they read and write
+/// by themselves (`ipc_protocol::SECOND_CARD_FILE_NAME`, kept equal by a runner test).
+pub(crate) const PLAYSTATION_CARDS: &[MemoryCardSlot] = &[
+    MemoryCardSlot::SaveRam,
+    MemoryCardSlot::CoreFile(SECOND_CARD_FILE),
+];
+const SECOND_CARD_FILE: &str = "pcsx-card2.mcd";
+
+/// PlayStation. Has a BIOS of its own, so no file is asked for. Unlike PCSX ReARMed it reads
+/// the sticks on the desktop, too: while a game has not turned them on, the left one is the
+/// cross.
+pub const NOSTYRA_PSX: CoreSpec = CoreSpec {
+    id: "nostyra_psx",
+    library_stem: "nostyra_psx_libretro",
+    display_name: "Nostyra PS1",
+    systems: &["psx"],
+    memory_cards: PLAYSTATION_CARDS,
+    visible_save_file: Some(SECOND_CARD_FILE),
+    multitap: NOSTYRA_PSX_MULTITAP,
+    analog_sticks: Some(AnalogSticks::Both),
+    extra_pad_actions: &[
+        "l3",
+        "r3",
+        "lstick_up",
+        "lstick_down",
+        "lstick_left",
+        "lstick_right",
+        "rstick_up",
+        "rstick_down",
+        "rstick_left",
+        "rstick_right",
+    ],
+    rumble: true,
     ..OWN_CORE
 };
 

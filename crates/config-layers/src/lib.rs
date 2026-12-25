@@ -65,7 +65,8 @@ pub use config_layer_paths::{global_config_path, ConfigLayerPaths};
 pub use config_layer_reader::{parse_layer_text, resolve_layer_tables_with_warnings};
 #[cfg(feature = "fs")]
 pub use config_layer_reader::{
-    resolve_config, resolve_config_with_warnings, resolve_layers_with_warnings,
+    resolve_config, resolve_config_with_warnings, resolve_game_config_with_warnings,
+    resolve_layers_with_warnings, GamePadActions,
 };
 #[cfg(feature = "fs")]
 pub use config_layer_writer::{set_layer_value, set_layer_values};

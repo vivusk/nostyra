@@ -1,7 +1,8 @@
-//! What each pad stick does for the running system (`SystemSpec.analog_sticks`):
-//! a stick reported raw (`RETRO_DEVICE_ANALOG`) never acts as the D-pad; the left
-//! stick is the D-pad whenever it is not raw. `RightOnly` (Nintendo DS) keeps the
-//! left-stick D-pad and sends only the right stick (the core's touch cursor).
+//! What each pad stick does for the running system and core
+//! (`system_catalog::analog_sticks_for`): a stick reported raw (`RETRO_DEVICE_ANALOG`)
+//! never acts as the D-pad; the left stick is the D-pad whenever it is not raw.
+//! `RightOnly` (Nintendo DS) keeps the left-stick D-pad and sends only the right stick
+//! (the core's touch cursor).
 
 pub use system_catalog::AnalogSticks;
 

@@ -246,6 +246,19 @@ opt-level = 3
 [profile.dev.package.nostyra-lynx]
 opt-level = 3
 
+[profile.dev.package.nostyra-psx]
+opt-level = 3
+
+# The PlayStation core reads its discs through these while it plays.
+[profile.dev.package.disc-image]
+opt-level = 3
+
+[profile.dev.package.content-file-source]
+opt-level = 3
+
+[profile.dev.package.chd]
+opt-level = 3
+
 # The SNES core's inner loops span modules: one unit lets them inline freely.
 [profile.release.package.nostyra-snes]
 codegen-units = 1

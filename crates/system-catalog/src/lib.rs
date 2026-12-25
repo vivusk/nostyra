@@ -80,7 +80,8 @@ mod ra_console_id_tests;
 pub use atari_core_specs::{HANDY, PROSYSTEM, STELLA};
 pub use atari_system_specs::{ATARI2600, ATARI7800, LYNX};
 pub use core_lookups::{
-    core, core_for_library, core_for_system, cores_for_system, resolve_core, systems_for_core,
+    analog_sticks_for, core, core_for_library, core_for_system, cores_for_system, pad_actions_for,
+    pad_actions_of_every_core, resolve_core, systems_for_core,
 };
 pub use core_specs::{
     BiosOptionSwitch, CoreAssets, CoreSource, CoreSpec, FirmwareFile, FirmwareRule, MemoryCardSlot,
@@ -117,7 +118,8 @@ pub use netplay_spec_types::{
 };
 pub use nintendo_64_system_spec::NINTENDO_64;
 pub use own_core_specs::{
-    NOSTYRA_ATARI, NOSTYRA_GB, NOSTYRA_GBA, NOSTYRA_LYNX, NOSTYRA_NES, NOSTYRA_SEGA, NOSTYRA_SNES,
+    NOSTYRA_ATARI, NOSTYRA_GB, NOSTYRA_GBA, NOSTYRA_LYNX, NOSTYRA_NES, NOSTYRA_PSX, NOSTYRA_SEGA,
+    NOSTYRA_SNES,
 };
 pub use per_extension_probe::{dat_identified_candidates, ExtCheck, ExtensionCheck};
 pub use ps2_bios_romdir::{parse_ps2_bios, Ps2BiosVersion, PS2_BIOS_MAX_BYTES, PS2_BIOS_MIN_BYTES};

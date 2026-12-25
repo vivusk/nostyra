@@ -79,6 +79,10 @@ impl Machine for Toy {
         }
     }
 
+    fn device_changed(&mut self, port: usize, device: c_uint) {
+        SEEN.with_borrow_mut(|seen| seen.push(format!("port {port} has {device}")));
+    }
+
     fn reset(&mut self) {
         self.frames = 0;
     }
@@ -201,6 +205,7 @@ fn plays_a_game_through_the_frontend() {
     assert_eq!(run(&mut frontend, 2), ["same 2x2 12", "audio 2"]);
     assert_eq!(frontend.memory(MEMORY_SAVE_RAM).1, 4);
     assert!(frontend.memory(MEMORY_RTC).0.is_null());
+    assert!(frontend.memory(MEMORY_SAVE_FILE).0.is_null(), "no file");
     let mut state = vec![0u8; frontend.state_size()];
     // SAFETY: a buffer of that size.
     assert!(unsafe { frontend.save_state(state.as_mut_ptr().cast(), state.len()) });
@@ -208,6 +213,40 @@ fn plays_a_game_through_the_frontend() {
     assert_eq!(state[20..24], [4, 0, 8, 0]);
     frontend.unload_game();
     assert_eq!(frontend.state_size(), 0);
+}
+
+#[test]
+fn a_machine_hears_of_other_devices_once() {
+    let mut frontend = frontend();
+    frontend.set_device(1, 517);
+    assert!(load(&mut frontend, b"game"));
+    assert_eq!(SEEN.take(), ["port 1 has 517"], "set before the start");
+    for device in [517, DEVICE_JOYPAD, DEVICE_JOYPAD, 517, 0] {
+        frontend.set_device(0, device);
+    }
+    frontend.set_device(MAX_PORTS as c_uint, 517);
+    let events = [517, 1, 517, 0].map(|device| format!("port 0 has {device}"));
+    assert_eq!(SEEN.take(), events);
+    // A state is no reason to say it again; the machine it was made with had its own.
+    let mut state = vec![0u8; frontend.state_size()];
+    // SAFETY: a buffer of that size.
+    unsafe {
+        assert!(frontend.save_state(state.as_mut_ptr().cast(), state.len()));
+        assert!(frontend.load_state(state.as_ptr().cast(), state.len()));
+    }
+    assert!(!run(&mut frontend, 3)
+        .iter()
+        .any(|seen| seen.contains("has")));
+    // Machines that start from the beginning have the usual controllers.
+    let others = ["port 0 has 0", "port 1 has 517"];
+    frontend.reset();
+    assert_eq!(SEEN.take(), others);
+    frontend.unload_game();
+    assert!(load(&mut frontend, b"game"));
+    assert_eq!(SEEN.take(), others);
+    frontend.deinit();
+    assert!(load(&mut frontend, b"game"));
+    assert_eq!(SEEN.take(), [""; 0]);
 }
 
 #[test]

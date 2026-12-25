@@ -39,6 +39,7 @@ fn every_core_has_the_spike_00_verdict() {
         ("nostyra_sega", Ok(Experimental)),
         ("nostyra_atari", Ok(Experimental)),
         ("nostyra_lynx", Ok(Experimental)),
+        ("nostyra_psx", Ok(Experimental)),
     ];
     assert_eq!(expected.len(), CORES.len(), "every core listed");
     for (id, verdict) in expected {
@@ -75,6 +76,7 @@ fn room_size_per_system() {
         (gpgx, "gg", 1),
         (gpgx, "sg1000", DEFAULT_NETPLAY_PLAYERS),
         (spec("pcsx-rearmed"), "psx", 4),
+        (spec("nostyra_psx"), "psx", 4),
         (spec("stella"), "atari2600", 2),
         (spec("prosystem"), "atari7800", 2),
         (spec("mgba"), "gba", 1),

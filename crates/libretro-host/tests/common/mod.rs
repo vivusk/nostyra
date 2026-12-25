@@ -41,6 +41,7 @@ pub fn load(core: &Path) -> Result<CoreSession, HostError> {
         hw_render: None,
         keep_library_loaded: false,
         stage_content: false,
+        rumble: false,
     })
 }
 

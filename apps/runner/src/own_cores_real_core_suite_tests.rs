@@ -7,11 +7,14 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)] // test code: panics are the failure signal
 
+use std::path::Path;
 use std::sync::PoisonError;
 
+use disc_image::test_images::{to_chd, write};
+use disc_image::test_pbp_image::{eboot, packed_disc};
 use system_catalog::{
-    CoreSpec, NOSTYRA_ATARI, NOSTYRA_GB, NOSTYRA_GBA, NOSTYRA_LYNX, NOSTYRA_NES, NOSTYRA_SEGA,
-    NOSTYRA_SNES,
+    CoreSpec, NOSTYRA_ATARI, NOSTYRA_GB, NOSTYRA_GBA, NOSTYRA_LYNX, NOSTYRA_NES, NOSTYRA_PSX,
+    NOSTYRA_SEGA, NOSTYRA_SNES,
 };
 
 use crate::real_core_session_loader::{core_built, how_to_get, load_session};
@@ -25,7 +28,7 @@ mod state_files_checks;
 use state_files_checks::{assert_untouched, check_state_files_of_a_launch, write_foreign_states};
 
 /// What each system's core guarantees when all runs share one session.
-/// - Audio: the synths are not in the states (SNES and Atari 2600 excepted), so each
+/// - Audio: the synths are not in the states (SNES, Atari 2600 and PS1 excepted), so each
 ///   run starts with the sound the previous one left, with run-ahead or without. That
 ///   run-ahead itself changes no sample is checked for every system by
 ///   `check_run_ahead_audio`, one session per run.
@@ -37,7 +40,7 @@ use state_files_checks::{assert_untouched, check_state_files_of_a_launch, write_
 ///   The GBC ROM has no clock: exact.
 fn expectations(system_id: &str) -> RunAheadExpectations {
     RunAheadExpectations {
-        exact_audio: matches!(system_id, "snes" | "atari2600"),
+        exact_audio: matches!(system_id, "snes" | "atari2600" | "psx"),
         state_jitter_bytes: if system_id == "gba" { 16 } else { 0 },
         clock_at_end: if system_id == "gb" { 26 } else { 0 },
         ..EXACT_RUN_AHEAD
@@ -46,7 +49,10 @@ fn expectations(system_id: &str) -> RunAheadExpectations {
 
 /// Whether the test ROM counts its boots in battery RAM (the reset check needs it).
 fn counts_boots(system_id: &str) -> bool {
-    !matches!(system_id, "sg1000" | "atari2600" | "atari7800" | "lynx")
+    !matches!(
+        system_id,
+        "sg1000" | "atari2600" | "atari7800" | "lynx" | "psx"
+    )
 }
 
 /// Runs `core` on `(system id, test ROM)` pairs.
@@ -57,28 +63,31 @@ fn run_suite(core: &'static CoreSpec, roms: &[(&str, &str)]) {
         return;
     }
     for &(system, file) in roms {
-        eprintln!("{} suite: {system} {file}", core.id);
-        let system = system_catalog::system(system).unwrap();
-        let rom = repo(&format!("test-assets/roms/{file}"));
-        let temp = scratch(&format!("core-suite-{}", core.id));
-        let foreign = write_foreign_states(temp.path());
-        let mut session = load_session(core.id, &rom, temp.path());
-        assert_eq!(
-            config_layers::core_layer_id(&session.core_info().name),
-            core.id
-        );
-        check_frames_and_input(&mut session);
-        let run_checks = if counts_boots(system.id) {
-            run_core_checks
-        } else {
-            run_state_checks
-        };
-        run_checks(&mut session, temp.path(), expectations(system.id));
-        assert_untouched(&foreign);
-        drop(session);
-        check_run_ahead_audio(|| load_session(core.id, &rom, temp.path()));
-        check_state_files_of_a_launch(core, system, &rom);
+        run_rom(core, system, &repo(&format!("test-assets/roms/{file}")));
     }
+}
+
+fn run_rom(core: &'static CoreSpec, system: &str, rom: &Path) {
+    eprintln!("{} suite: {system} {}", core.id, rom.display());
+    let system = system_catalog::system(system).unwrap();
+    let temp = scratch(&format!("core-suite-{}", core.id));
+    let foreign = write_foreign_states(temp.path());
+    let mut session = load_session(core.id, rom, temp.path());
+    assert_eq!(
+        config_layers::core_layer_id(&session.core_info().name),
+        core.id
+    );
+    check_frames_and_input(&mut session);
+    let run_checks = if counts_boots(system.id) {
+        run_core_checks
+    } else {
+        run_state_checks
+    };
+    run_checks(&mut session, temp.path(), expectations(system.id));
+    assert_untouched(&foreign);
+    drop(session);
+    check_run_ahead_audio(|| load_session(core.id, rom, temp.path()));
+    check_state_files_of_a_launch(core, system, rom);
 }
 
 #[test]
@@ -127,4 +136,27 @@ fn runner_real_core_suite_nostyra_atari() {
 fn runner_real_core_suite_nostyra_lynx() {
     let roms = [("lynx", "nostyra-test.o"), ("lynx", "nostyra-test.lnx")];
     run_suite(&NOSTYRA_LYNX, &roms);
+}
+
+/// The test disc: everything with the sheet, and that it plays, saves and goes on in every
+/// other format that a PS1 game can have in the library.
+#[test]
+fn runner_real_core_suite_nostyra_psx() {
+    run_suite(&NOSTYRA_PSX, &[("psx", "nostyra-test-psx.cue")]);
+    let _lock = CORE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    if !core_built(NOSTYRA_PSX.id) {
+        return;
+    }
+    let raw = std::fs::read(repo("test-assets/roms/nostyra-test-psx.bin")).unwrap();
+    let dir = scratch("psx-formats");
+    let chd = write(dir.path(), "disc.chd", &to_chd(&raw, "MODE2_RAW"));
+    let pbp = eboot(&[packed_disc(&raw, None)]);
+    let pbp = write(dir.path(), "disc.pbp", &pbp);
+    let [bin, m3u] =
+        ["bin", "m3u"].map(|e| repo(&format!("test-assets/roms/nostyra-test-psx.{e}")));
+    for rom in [bin, m3u, chd, pbp] {
+        eprintln!("{}", rom.display());
+        check_frames_and_input(&mut load_session(NOSTYRA_PSX.id, &rom, dir.path()));
+        check_state_files_of_a_launch(&NOSTYRA_PSX, &system_catalog::PSX, &rom);
+    }
 }

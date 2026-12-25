@@ -25,7 +25,7 @@ fn lists_the_systems_our_cores_play_with_the_default_first() {
         })
         .collect();
     assert_eq!(listed, expected);
-    assert_eq!(listed.len(), 12);
+    assert_eq!(listed.len(), 13);
     for choice in &choices {
         let default = core_for_system(choice.system_id).unwrap().id;
         assert_eq!(choice.effective_core_id, default, "nothing chosen yet");
@@ -54,7 +54,7 @@ fn a_core_that_went_away_is_shown_as_unavailable() {
     let dirs = [none.path().to_path_buf()];
     config_layers::write_core_choice(data.path(), "snes", "nostyra_snes").unwrap();
     // One option only, but the user must still see (and can leave) an unusable choice.
-    config_layers::write_core_choice(data.path(), "psx", "from_newer").unwrap();
+    config_layers::write_core_choice(data.path(), "n64", "from_newer").unwrap();
     let choices = core_choices_in(data.path(), &dirs);
     let snes = choice(&choices, "snes");
     assert_eq!(snes.stored_core_id.as_deref(), Some("nostyra_snes"));
@@ -65,7 +65,7 @@ fn a_core_that_went_away_is_shown_as_unavailable() {
         ("nostyra_snes", "Nostyra SNES")
     );
     assert_eq!(
-        choice(&choices, "psx").unavailable.unwrap().display_name,
+        choice(&choices, "n64").unavailable.unwrap().display_name,
         "from_newer"
     );
 }

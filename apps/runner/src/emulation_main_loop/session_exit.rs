@@ -17,6 +17,7 @@ impl EmulationApp<'_> {
     /// watchdog (`loaded_session_run`).
     pub fn finish(&mut self) -> anyhow::Result<()> {
         self.netplay_quit();
+        self.stop_rumble();
         let facts = ExitFacts {
             enabled: self.config.resume.auto_save,
             states_available: self.session.states_available(),

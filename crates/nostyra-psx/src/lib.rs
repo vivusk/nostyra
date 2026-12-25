@@ -17,6 +17,9 @@ mod bios_sort;
 mod bios_tests;
 mod bios_text;
 mod card;
+#[cfg(test)]
+#[path = "../tests/support/card_program.rs"]
+mod card_program;
 mod cd_audio;
 mod cdrom;
 mod cdrom_commands;
@@ -46,6 +49,8 @@ mod idle_loop_tests;
 mod interrupts;
 mod io;
 mod libretro_core;
+#[cfg(test)]
+mod libretro_core_tests;
 mod mdec;
 mod memory;
 mod op;

@@ -124,6 +124,11 @@ impl NetplayRuntime {
         self.lobby.phase()
     }
 
+    /// The port this computer plays in while the game runs (`None`: a spectator).
+    pub(crate) fn local_player(&self) -> Option<usize> {
+        self.driver.as_ref()?.local_player()
+    }
+
     pub(crate) fn is_host(&self) -> bool {
         self.lobby.is_host()
     }

@@ -5,18 +5,19 @@
 //!
 //! Rooms of four use the multitap of the system's default core: the numbers our cores
 //! understand, too. They come from that core's table, not from our core's own one, so
-//! that the multitap is really plugged in before our core has an entry for it.
+//! that the multitap is really plugged in before our core has an entry for it. Only the
+//! PlayStation has no such numbers: a core option of each core's own plugs it in.
 //!
 //! `cargo build -p nostyra-snes -p nostyra-nes -p nostyra-gb -p nostyra-gba -p nostyra-sega
-//! -p nostyra-atari -p nostyra-lynx`, then `NOSTYRA_NETPLAY_SYNCTEST=1 cargo test -p
+//! -p nostyra-atari -p nostyra-lynx -p nostyra-psx`, then `NOSTYRA_NETPLAY_SYNCTEST=1 cargo test -p
 //! nostyra-runner own_cores_netplay_synctest -- --nocapture`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)] // test code: panics are the failure signal
 
 use system_catalog::{
-    core_for_system, multitap_for, multitap_options_for, port_devices_for, CoreSpec,
-    NetplaySupport, NOSTYRA_ATARI, NOSTYRA_GB, NOSTYRA_GBA, NOSTYRA_LYNX, NOSTYRA_NES,
-    NOSTYRA_SEGA, NOSTYRA_SNES,
+    analog_sticks_for, core_for_system, multitap_for, multitap_options_for, port_devices_for,
+    AnalogSticks, CoreSpec, NetplaySupport, NOSTYRA_ATARI, NOSTYRA_GB, NOSTYRA_GBA, NOSTYRA_LYNX,
+    NOSTYRA_NES, NOSTYRA_PSX, NOSTYRA_SEGA, NOSTYRA_SNES,
 };
 
 use crate::netplay_synctest_core_tests::{run_synctest, synctest_wanted, SynctestRoom};
@@ -44,6 +45,7 @@ fn two_players(core: &CoreSpec, system: &str, rom: &str) {
         players: 2,
         devices: core.port_devices,
         options: &runner_core_options::resolve(core, &[]),
+        analog: is_analog(core, system),
     };
     let mismatches = report(core, system, rom, &room);
     if core.netplay != NetplaySupport::No {
@@ -54,12 +56,16 @@ fn two_players(core: &CoreSpec, system: &str, rom: &str) {
 fn four_players(core: &CoreSpec, system: &str, rom: &str) {
     let default = core_for_system(system).unwrap();
     let devices = port_devices_for(default, system, 4);
-    assert!(!devices.is_empty(), "{system}: no multitap to test");
-    assert!(multitap_options_for(default, system, 4).is_empty());
+    let by_option = !multitap_options_for(default, system, 4).is_empty();
+    assert_ne!(by_option, !devices.is_empty(), "{system}: no multitap");
+    let own_option = !multitap_options_for(core, system, 4).is_empty();
+    assert_eq!(own_option, by_option, "{system}: not plugged in");
+    let spec = system_catalog::system(system).unwrap();
     let room = SynctestRoom {
         players: 4,
         devices,
-        options: &runner_core_options::resolve(core, &[]),
+        options: &runner_core_options::resolve_for_players(core, spec, 4, &[]),
+        analog: is_analog(core, system),
     };
     let mismatches = report(core, system, rom, &room);
     if multitap_for(core, system).is_some_and(|entry| entry.max_players == 4) {
@@ -69,11 +75,16 @@ fn four_players(core: &CoreSpec, system: &str, rom: &str) {
     }
 }
 
+fn is_analog(core: &CoreSpec, system: &str) -> bool {
+    let system = system_catalog::system(system).unwrap();
+    analog_sticks_for(system, core) != AnalogSticks::None
+}
+
 fn report(core: &CoreSpec, system: &str, rom: &str, room: &SynctestRoom) -> u32 {
     let mismatches = run_synctest(core, rom, room).mismatches;
     eprintln!(
-        "SYNCTEST core={} system={system} players={} devices={:?} mismatches={mismatches}",
-        core.id, room.players, room.devices
+        "SYNCTEST core={} system={system} players={} devices={:?} options={:?} mismatches={mismatches}",
+        core.id, room.players, room.devices, room.options
     );
     mismatches
 }
@@ -122,4 +133,9 @@ fn own_cores_netplay_synctest_atari() {
 #[test]
 fn own_cores_netplay_synctest_lynx() {
     synctest(&NOSTYRA_LYNX, &[("lynx", "nostyra-test.lnx")], &[]);
+}
+
+#[test]
+fn own_cores_netplay_synctest_psx() {
+    synctest(&NOSTYRA_PSX, &[("psx", "nostyra-test-psx.cue")], &["psx"]);
 }

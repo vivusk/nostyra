@@ -3,6 +3,7 @@
 
 pub use crate::core_spec_enums::{CoreSource, MemoryCardSlot, SaveRamMirror, SaveStateQuality};
 use crate::netplay_spec_types::{MultitapSpec, NetplaySupport};
+use crate::system_specs::AnalogSticks;
 
 /// A BIOS file a core can use, identified by md5.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,12 +148,25 @@ pub struct CoreSpec {
     /// File in the game's save folder for `RETRO_MEMORY_SAVE_RAM` instead of
     /// `save.srm`: the name another core of the system writes by itself.
     pub save_ram_file: Option<&'static str>,
+    /// A second file in the save folder that the core reads and writes by itself and also
+    /// shows as memory (`libretro_host::RETRO_MEMORY_SAVE_FILE`): resume points are
+    /// compared with it, too. Other cores answer that memory id with something else.
+    pub visible_save_file: Option<&'static str>,
     /// Second copy of the battery RAM for a core that reads another file than
     /// `save.srm` (which phones and the web edition share).
     pub save_ram_mirror: Option<SaveRamMirror>,
     /// File for `RETRO_MEMORY_RTC` instead of `rtc.bin`: the core keeps its clock in
     /// a format the system's other cores cannot read.
     pub rtc_file: Option<&'static str>,
+    /// Sticks this core reads, when that is not what the system says
+    /// (`SystemSpec::analog_sticks`, see [`analog_sticks_for`](crate::analog_sticks_for)).
+    /// Desktop only: phones and the web edition have rules of their own.
+    pub analog_sticks: Option<AnalogSticks>,
+    /// Pad actions this core knows beyond those of its systems (`SystemSpec::pad_actions`,
+    /// which the web edition reads, too). See [`pad_actions_for`](crate::pad_actions_for).
+    pub extra_pad_actions: &'static [&'static str],
+    /// The core gets the controller's motors (`GET_RUMBLE_INTERFACE`).
+    pub rumble: bool,
 }
 
 /// Defaults for the fields most cores do not use; registry entries end with
@@ -186,6 +200,10 @@ pub const CORE_DEFAULTS: CoreSpec = CoreSpec {
     experimental: false,
     state_stem_prefix: "",
     save_ram_file: None,
+    visible_save_file: None,
     save_ram_mirror: None,
     rtc_file: None,
+    analog_sticks: None,
+    extra_pad_actions: &[],
+    rumble: false,
 };

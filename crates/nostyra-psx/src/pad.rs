@@ -79,6 +79,16 @@ impl Pad {
         self.has_sticks == (kind != Kind::Digital)
     }
 
+    /// The sticks count. Without them programs see the buttons alone.
+    pub fn uses_sticks(&self) -> bool {
+        self.is_analog
+    }
+
+    /// The user pressed the analog button, until its light was on or off.
+    pub fn switch_sticks(&mut self, on: bool) {
+        self.is_analog = on && self.has_sticks;
+    }
+
     pub fn rest(&mut self) {
         self.step = 0;
     }

@@ -13,6 +13,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr;
 
 use crate::environment_hw_render::HwRequestState;
+use crate::environment_rumble::RumbleOfPorts;
 use crate::ffi_disc_message_types::RetroDiskControlExtCallback;
 use crate::ffi_types::RetroSystemAvInfo;
 use crate::frame_sink_traits::{AudioSink, InputSource, PixelFormat, VideoSink};
@@ -106,6 +107,8 @@ pub(crate) struct HostContext {
     pub hw_reset_done: bool,
     /// Latest `SET_MEMORY_MAPS` copy (`None`: the core never sent one).
     pub memory_maps: Option<MemoryMapSnapshot>,
+    /// Controller motors, as the core last set them (`None`: the core may not ask).
+    pub rumble: Option<RumbleOfPorts>,
 }
 
 impl HostContext {
@@ -135,6 +138,7 @@ impl HostContext {
             hw_frame: None,
             hw_reset_done: false,
             memory_maps: None,
+            rumble: None,
         }
     }
 }

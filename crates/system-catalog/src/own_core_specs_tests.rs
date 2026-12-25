@@ -3,7 +3,7 @@
 
 use crate::*;
 
-const OWN_CORES: [&CoreSpec; 7] = [
+const OWN_CORES: [&CoreSpec; 8] = [
     &NOSTYRA_SNES,
     &NOSTYRA_NES,
     &NOSTYRA_GB,
@@ -11,6 +11,7 @@ const OWN_CORES: [&CoreSpec; 7] = [
     &NOSTYRA_SEGA,
     &NOSTYRA_ATARI,
     &NOSTYRA_LYNX,
+    &NOSTYRA_PSX,
 ];
 
 fn ids(cores: &[&CoreSpec]) -> Vec<&'static str> {
@@ -52,6 +53,11 @@ fn own_cores_are_bundled_trials_without_quirks_of_the_old_cores() {
             rtc_file: core.rtc_file,
             netplay: NetplaySupport::Experimental,
             multitap: core.multitap,
+            memory_cards: core.memory_cards,
+            visible_save_file: core.visible_save_file,
+            analog_sticks: core.analog_sticks,
+            extra_pad_actions: core.extra_pad_actions,
+            rumble: core.rumble,
             ..CORE_DEFAULTS
         };
         assert_eq!(*core, expected, "every other field is the default");
@@ -110,7 +116,12 @@ fn online_rooms_are_set_up_as_with_the_default_core() {
                     port_devices_for(default, system, players),
                     "{system}, {players} players"
                 );
-                assert!(multitap_options_for(core, system, players).is_empty());
+                // A core option has a name of its own in each core, and the same value.
+                let value = |core| {
+                    let options = multitap_options_for(core, system, players);
+                    options.first().map(|(_, value)| *value)
+                };
+                assert_eq!(value(core), value(default), "{system}, {players}");
             }
             // Handy is not offered online and says nothing about its one pad.
             if default.netplay != NetplaySupport::No {
@@ -123,6 +134,41 @@ fn online_rooms_are_set_up_as_with_the_default_core() {
         }
     }
     assert_eq!(netplay_max_players(&NOSTYRA_LYNX, "lynx"), 1);
+    let four = multitap_options_for(&NOSTYRA_PSX, "psx", 4);
+    assert_eq!(four, [("nostyra_psx_multitap", "port 1")]);
+}
+
+/// Our PS1 core reads the sticks and shakes the pad; PCSX ReARMed stays as it was, and so
+/// does what the web edition reads (`SystemSpec`).
+#[test]
+fn what_only_our_ps1_core_knows_stays_its_own() {
+    let differs = |core: &&CoreSpec| {
+        core.visible_save_file.is_some()
+            || core.analog_sticks.is_some()
+            || !core.extra_pad_actions.is_empty()
+            || core.rumble
+    };
+    let found: Vec<_> = CORES.into_iter().filter(differs).collect();
+    assert_eq!(ids(&found), ["nostyra_psx"]);
+    let (ours, theirs) = (&NOSTYRA_PSX, &PCSX_REARMED);
+    assert_eq!(analog_sticks_for(&PSX, ours), AnalogSticks::Both);
+    assert_eq!(analog_sticks_for(&PSX, theirs), AnalogSticks::None);
+    assert_eq!(pad_actions_for(&PSX, theirs), PSX.pad_actions);
+    let all = pad_actions_of_every_core(&PSX);
+    assert_eq!(pad_actions_for(&PSX, ours), all);
+    assert_eq!(all, PS2.pad_actions, "a DualShock like the PS2's");
+    for system in ALL_SYSTEMS.into_iter().filter(|system| system.id != "psx") {
+        assert_eq!(pad_actions_of_every_core(system), system.pad_actions);
+    }
+}
+
+/// Both PS1 cores keep the same two cards; ours also lets the host look at the second.
+#[test]
+fn ps1_cores_share_their_memory_cards() {
+    assert_eq!(NOSTYRA_PSX.memory_cards, PCSX_REARMED.memory_cards);
+    let second = NOSTYRA_PSX.visible_save_file.expect("second card");
+    let slot = MemoryCardSlot::CoreFile(second);
+    assert_eq!(NOSTYRA_PSX.memory_cards, [MemoryCardSlot::SaveRam, slot]);
 }
 
 #[test]
@@ -157,6 +203,7 @@ fn cores_for_system_lists_the_default_first() {
         ("atari2600", ["stella", "nostyra_atari"]),
         ("atari7800", ["prosystem", "nostyra_atari"]),
         ("lynx", ["handy", "nostyra_lynx"]),
+        ("psx", ["pcsx-rearmed", "nostyra_psx"]),
     ];
     for (system, cores) in expected {
         assert_eq!(ids(&cores_for_system(system)), cores, "{system}");
@@ -167,7 +214,7 @@ fn cores_for_system_lists_the_default_first() {
         expected.len(),
         "every own core's system listed"
     );
-    assert_eq!(ids(&cores_for_system("psx")), ["pcsx-rearmed"]);
+    assert_eq!(ids(&cores_for_system("n64")), ["mupen64plus-next"]);
     assert!(cores_for_system("no-such-system").is_empty());
 }
 

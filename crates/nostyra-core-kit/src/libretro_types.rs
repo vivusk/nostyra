@@ -10,6 +10,9 @@ pub const REGION_PAL: c_uint = 1;
 pub const MEMORY_SAVE_RAM: c_uint = 0;
 pub const MEMORY_RTC: c_uint = 1;
 pub const MEMORY_SYSTEM_RAM: c_uint = 2;
+/// The memory a core keeps in a file of its own: a kind of save RAM that is ours, numbered
+/// as `RETRO_MEMORY_SUBCLASS` has it.
+pub const MEMORY_SAVE_FILE: c_uint = 1 << 8 | MEMORY_SAVE_RAM;
 pub const PIXEL_FORMAT_XRGB8888: c_uint = 1;
 pub const ENV_SET_MESSAGE: c_uint = 6;
 pub const ENV_GET_SYSTEM_DIRECTORY: c_uint = 9;

@@ -4,8 +4,8 @@
 //! two hotkeys stays on the first in [`HOTKEYS`] order; one input on two game
 //! actions is allowed (it presses both).
 //!
-//! System-aware refinements (`system_actions` = the pad actions of the game's
-//! system; `None` = no-game views):
+//! System-aware refinements (`system_actions` = the pad actions that reach the game,
+//! those of the core that plays it; `None` = no-game views):
 //! - on the gamepad, the hold hotkeys (fast-forward, rewind) **yield** an input to a
 //!   game action the system uses (PS1 L2/R2 on the triggers);
 //! - game actions the system does not use never take an input from a hotkey and

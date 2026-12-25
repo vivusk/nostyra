@@ -24,7 +24,7 @@ use libretro_host::{CoreSession, HostError};
 
 use crate::hardcore_gate::{HardcoreGate, HardcoreLoadRefused};
 use crate::runner_data_paths::RunnerDataPaths;
-use crate::sram_persistence::{sidecar_crc32, ResizedSave};
+use crate::sram_persistence::{save_file_crc32, sidecar_crc32, ResizedSave};
 use crate::state_file_guard::StateFileGuard;
 use crate::state_load_checks::{check_state_size, unserialize_or_restore};
 
@@ -45,6 +45,8 @@ pub struct SaveStateSlots {
     rom_patch_crc32: Option<u32>,
     /// The save file differs in length from the core's SRAM (sidecar `sram_crc32`).
     resized_save: Option<ResizedSave>,
+    /// The core shows the save file it writes by itself (sidecar `save_file_crc32`).
+    shows_save_file: bool,
     guard: StateFileGuard,
     /// Achievement hardcore: loads refused while active (saving stays allowed).
     hardcore: HardcoreGate,
@@ -59,6 +61,7 @@ impl SaveStateSlots {
             max_state_bytes,
             rom_patch_crc32: None,
             resized_save: None,
+            shows_save_file: false,
             guard: StateFileGuard::default(),
             hardcore: HardcoreGate::default(),
         }
@@ -69,6 +72,7 @@ impl SaveStateSlots {
         let core = paths.core;
         let dir = paths.states_dir.clone();
         Self {
+            shows_save_file: core.visible_save_file.is_some(),
             guard: StateFileGuard::new(core, paths.state_content_tag.clone()),
             ..Self::new(dir, core.max_state_bytes, core.state_stem_prefix)
         }
@@ -156,6 +160,10 @@ impl SaveStateSlots {
             core_version: session.core_info().version.clone(),
             created_at,
             sram_crc32: sidecar_crc32(session, self.resized_save),
+            save_file_crc32: self
+                .shows_save_file
+                .then(|| save_file_crc32(session))
+                .flatten(),
             rom_patch_crc32: self.rom_patch_crc32,
             achievements_progress: progress,
             ..StateSidecar::default()

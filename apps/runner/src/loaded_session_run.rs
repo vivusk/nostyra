@@ -15,6 +15,7 @@ use system_catalog::Media;
 use winit::event_loop::EventLoop;
 
 use crate::achievement_session::{start_for_runner, SessionStart};
+use crate::core_save_dir::CoreSaveDir;
 use crate::core_switch_save_backup;
 use crate::emulation_main_loop::EmulationApp;
 use crate::game_save_data::GameSaveData;
@@ -76,15 +77,10 @@ pub fn run(
     let keep_library_loaded = core_spec.keep_library_loaded;
     core_kept_loaded.set(keep_library_loaded); // even a failed load leaves it mapped
 
-    // `--print-config` plays nothing: the core, which may write save files by itself as
-    // soon as it closes, gets an empty folder, and there is nothing to back up.
-    let no_saves = args
-        .print_config
-        .then(|| tempfile::Builder::new().prefix("nostyra-config-").tempdir())
-        .transpose()
-        .context("cannot create a temporary folder")?;
-    // Before the load: some cores read and write their save files by themselves.
+    // Outlives `session`: the core may write there when it closes.
     let own_saves = !args.print_config && netplay_launch::plays_own_saves(netplay.as_ref());
+    let save_dir = CoreSaveDir::new(own_saves, &paths.saves_dir)?;
+    // Before the load: some cores read and write their save files by themselves.
     let backup_notice = own_saves
         .then(|| core_switch_save_backup::back_up(&paths))
         .flatten();
@@ -92,13 +88,14 @@ pub fn run(
         core_path: core,
         rom_path: &content_rom,
         system_dir: &paths.system_dir,
-        save_dir: no_saves.as_ref().map_or(&paths.saves_dir, |dir| dir.path()),
+        save_dir: save_dir.path(),
         rom_data: content.as_deref(),
         staging_dir: Some(&paths.staging_dir),
         core_options: &core_options,
         hw_render: Some(hw_render.as_provider()),
         keep_library_loaded,
         stage_content,
+        rumble: core_spec.rumble,
     })
     .with_context(|| format!("cannot start {} with {}", rom.display(), core.display()))?;
     let _slow_teardown = TestTeardownDelay; // debug test hook: drops after the guard armed

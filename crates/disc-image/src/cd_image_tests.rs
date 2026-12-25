@@ -2,11 +2,11 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)] // test code: panics are the failure signal
 
-use std::io::Write;
 use std::path::PathBuf;
 
 use super::*;
 use crate::test_images::{ps1_sectors, to_iso, to_raw, write, US_LICENCE};
+use crate::test_pbp_image::{eboot, packed_disc};
 
 const PREGAP: usize = 150;
 const SONG: usize = 20;
@@ -130,58 +130,17 @@ fn a_chd_holds_audio_the_other_way_round() {
     }
 }
 
-/// A disc as homebrew converters pack it: every second block compressed.
-fn packed_disc(raw: &[u8], song_start: u32) -> Vec<u8> {
-    let mut image = vec![0; 0x10_0000];
-    image[..12].copy_from_slice(b"PSISOIMG0000");
-    let end = 150 + (raw.len() / RAW_BYTES) as u32;
-    let mut entry = |n: usize, control: u8, point: u8, index0: u32, index1: u32| {
-        let at = 0x800 + 10 * n;
-        image[at] = control;
-        image[at + 2] = point;
-        image[at + 3..at + 6].copy_from_slice(&to_msf(index0));
-        image[at + 7..at + 10].copy_from_slice(&to_msf(index1));
-    };
-    entry(0, 0x41, 0xA0, 0, 0);
-    entry(1, 0x01, 0xA1, 0, 0);
-    entry(2, 0x01, 0xA2, 0, end);
-    entry(3, 0x41, 1, 150, 150);
-    entry(4, 0x01, 2, song_start - PREGAP as u32, song_start);
-    for (n, block) in raw.chunks(16 * RAW_BYTES).enumerate() {
-        let mut block = block.to_vec();
-        block.resize(16 * RAW_BYTES, 0);
-        if n % 2 == 0 {
-            let mut encoder = flate2::write::DeflateEncoder::new(Vec::new(), Default::default());
-            encoder.write_all(&block).unwrap();
-            block = encoder.finish().unwrap();
-        }
-        let at = 0x4000 + 32 * n;
-        let offset = (image.len() - 0x10_0000) as u32;
-        image[at..at + 4].copy_from_slice(&offset.to_le_bytes());
-        image[at + 4..at + 8].copy_from_slice(&(block.len() as u32).to_le_bytes());
-        image.extend(block);
-    }
-    image
-}
-
 #[test]
 fn eboots_with_one_disc_and_with_two() {
     let dir = tempfile::tempdir().unwrap();
     let (data, song) = disc();
     let raw = [&data[..], &vec![0; PREGAP * RAW_BYTES], &song].concat();
     let song_start = 150 + (data.len() / RAW_BYTES + PREGAP) as u32;
-    let disc = packed_disc(&raw, song_start);
-    let mut header = [0; 0x28];
-    header[..4].copy_from_slice(b"\0PBP");
-    header[0x24..].copy_from_slice(&0x28u32.to_le_bytes());
-    let one = [&header[..], &disc].concat();
+    let disc = packed_disc(&raw, Some(song_start));
+    let one = eboot(std::slice::from_ref(&disc));
     check(&write(dir.path(), "a.pbp", &one));
 
-    let mut title = vec![0; 0x400];
-    title[..16].copy_from_slice(b"PSTITLEIMG000000");
-    title[0x200..0x204].copy_from_slice(&0x400u32.to_le_bytes());
-    title[0x204..0x208].copy_from_slice(&(0x400 + disc.len() as u32).to_le_bytes());
-    let two = [&header[..], &title, &disc, &disc].concat();
+    let two = eboot(&[disc.clone(), disc.clone()]);
     let path = write(dir.path(), "b.pbp", &two);
     let mut images = open_cd_images(&path).unwrap();
     assert_eq!(images.len(), 2);
@@ -190,7 +149,8 @@ fn eboots_with_one_disc_and_with_two() {
     assert!(sector == song[..RAW_BYTES]);
 
     let mut encrypted = one.clone();
-    encrypted[0x28 + 0x400..0x28 + 0x404].copy_from_slice(b"\0PGD");
+    let list = one.len() - disc.len() + 0x400;
+    encrypted[list..list + 4].copy_from_slice(b"\0PGD");
     let path = write(dir.path(), "c.pbp", &encrypted);
     let error = open_cd_images(&path).err().unwrap().to_string();
     assert!(error.contains("encrypted"), "{error}");
@@ -230,7 +190,7 @@ fn damaged_images_are_refused_or_read_as_far_as_they_go() {
     ] {
         assert!(open_cd_images(&sheet(dir.path(), "a.cue", text)).is_err());
     }
-    let packed = packed_disc(&[&data[..], &song].concat(), 400);
+    let packed = packed_disc(&[&data[..], &song].concat(), Some(400));
     for cut in [0, 4, 0x28, 0x1000, 0x10_0000] {
         let mut pbp = b"\0PBP".to_vec();
         pbp.resize(0x24, 0);

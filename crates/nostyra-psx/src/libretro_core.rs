@@ -9,6 +9,7 @@ use nostyra_core_kit::{
 use crate::beam::frame_rate;
 use crate::console::Console;
 use crate::pad::{Kind, Pad};
+use crate::port::SLOTS;
 use crate::scan_out::{View, MAX_HEIGHT, MAX_WIDTH};
 
 const SAMPLE_RATE: u32 = 44_100;
@@ -17,6 +18,11 @@ const PAD_OPTION: &CStr = c"nostyra_psx_controllers";
 const MULTITAP_OPTION: &CStr = c"nostyra_psx_multitap";
 /// `RETRO_DEVICE_NONE`.
 const NO_DEVICE: c_uint = 0;
+/// `RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_ANALOG, 1)`: the usual controller, after its analog
+/// button was pressed.
+const STICKS_ON: c_uint = 2 << 8 | 5;
+/// How far the left stick has to be pushed to count as the cross.
+const HALF_WAY: i16 = i16::MAX / 2;
 
 /// libretro numbers of the buttons, in the order of the controller's bits: Select, L3, R3,
 /// Start, up, right, down, left, L2, R2, L1, R1, triangle, circle, cross, square.
@@ -34,10 +40,26 @@ fn controller_buttons(pad: u16) -> u16 {
     !pressed
 }
 
+/// The left stick as buttons of the cross, for libretro: up, down, left, right from 4 on.
+fn stick_as_cross([right, down]: [i16; 2]) -> u16 {
+    [
+        down <= -HALF_WAY,
+        down >= HALF_WAY,
+        right <= -HALF_WAY,
+        right >= HALF_WAY,
+    ]
+    .into_iter()
+    .zip(4..)
+    .fold(0, |pad, (is_pushed, id)| pad | u16::from(is_pushed) << id)
+}
+
 impl Console {
-    /// Plugs in controllers, and adaptors for four of them.
+    /// Plugs in new controllers, and adaptors for four of them.
     pub fn plug(&mut self, kind: Kind, adaptors: [bool; 2]) {
         self.plugged = (kind, adaptors);
+        for port in &mut self.ports {
+            port.pads = [kind; SLOTS].map(Pad::new);
+        }
         self.plug_in();
     }
 
@@ -120,13 +142,25 @@ impl Machine for Console {
         self.gpu.beam.pal
     }
 
+    fn device_changed(&mut self, port: usize, device: c_uint) {
+        if let Some(pad) = self.players().nth(port).filter(|_| device != NO_DEVICE) {
+            pad.switch_sticks(device == STICKS_ON);
+        }
+    }
+
     fn reset(&mut self) {
         Self::reset(self);
     }
 
     fn step(&mut self, input: &Input, outputs: Outputs) {
         for (player, pad) in self.players().enumerate() {
-            pad.buttons = controller_buttons(input.pads[player]);
+            let [right, down, ..] = input.sticks[player];
+            let cross = if pad.uses_sticks() {
+                0
+            } else {
+                stick_as_cross([right, down])
+            };
+            pad.buttons = controller_buttons(input.pads[player] | cross);
             let [left_x, left_y, right_x, right_y] =
                 input.sticks[player].map(|axis| ((i32::from(axis) + 0x8000) >> 8) as u8);
             pad.sticks = [right_x, right_y, left_x, left_y];
@@ -159,6 +193,11 @@ impl Machine for Console {
             Memory::Clock => &mut [],
             Memory::Work => &mut self.memory.ram[..],
         }
+    }
+
+    fn memory_map(&mut self, add: &mut dyn FnMut(u32, &mut [u8])) {
+        add(0, &mut self.memory.ram[..]);
+        add(0x1F80_0000, &mut self.memory.scratchpad);
     }
 
     fn message(&mut self) -> Option<String> {

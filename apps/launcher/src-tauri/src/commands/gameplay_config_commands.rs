@@ -8,8 +8,9 @@
 use std::path::{Path, PathBuf};
 
 use config_layers::{
-    gameplay_config_view, global_config_path, layer_known_values, resolve_config_with_warnings,
-    set_layer_value, settable_key_refusal, ConfigLayerPaths, ResolvedConfig, Table, Value,
+    gameplay_config_view, global_config_path, layer_known_values,
+    resolve_game_config_with_warnings, set_layer_value, settable_key_refusal, ConfigLayerPaths,
+    GamePadActions, ResolvedConfig, Table, Value,
 };
 use serde::Deserialize;
 use tauri::{AppHandle, Manager};
@@ -53,27 +54,27 @@ pub async fn get_gameplay_config(
             .map(|game_id| GameDataTarget::load(&state, game_id))
             .transpose()?;
         let game_layers = target.as_ref().map(|t| t.config_layers(data_root));
-        let system_actions = target.as_ref().and_then(GameDataTarget::system_actions);
+        let pad_actions = target.as_ref().and_then(|t| t.pad_actions(data_root));
         Ok(build_view(
             &global_config_path(data_root),
             game_layers.as_ref(),
-            system_actions,
+            pad_actions.as_ref(),
         ))
     })
     .await
 }
 
-/// The view for a game's layers (with its system's pad actions), or (`None`) for the
+/// The view for a game's layers (with its pad actions), or (`None`) for the
 /// global layer alone. Its `resolved` + `input.resolved` are the launcher's half of
 /// the runner `--print-config` parity.
 pub(crate) fn build_view(
     global_path: &Path,
     game_layers: Option<&ConfigLayerPaths>,
-    system_actions: Option<&[&str]>,
+    pad_actions: Option<&GamePadActions>,
 ) -> GameplayConfigView {
     let ((config, warnings), game) = match game_layers {
         Some(layers) => (
-            resolve_config_with_warnings(layers, system_actions),
+            resolve_game_config_with_warnings(layers, pad_actions),
             layer_view(&layers.game),
         ),
         None => (resolve_global_only(global_path), Table::new()),

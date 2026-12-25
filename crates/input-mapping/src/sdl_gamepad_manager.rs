@@ -6,7 +6,10 @@
 //! hotkeys. Also reports the fixed Select+Start chord and suppresses buttons still
 //! held when the menu closes, so they never reach the core. Raw sticks and the
 //! left-stick D-pad follow the system's stick mode (`analog_stick_mode`). Systems
-//! with analog triggers also get the trigger travel (`analog_trigger_input`).
+//! with analog triggers also get the trigger travel (`analog_trigger_input`). The other
+//! way, the runner says how strong each pad shakes (`pad_rumble`).
+
+use std::time::Instant;
 
 use sdl3::gamepad::{Axis, Button, Gamepad};
 use sdl3::joystick::JoystickId;
@@ -17,6 +20,7 @@ use crate::analog_trigger_input::{read_pad_triggers, AnalogInputs};
 use crate::gamepad_input_names::{trigger_held, GamepadInput};
 use crate::input_bindings::InputBindings;
 use crate::joypad_state_snapshot::{JoypadStateSnapshot, PORT_COUNT};
+use crate::pad_rumble::{PadRumble, RumbleTold, LASTS};
 use crate::runner_hotkeys::RunnerHotkey;
 
 pub struct SdlGamepadManager {
@@ -34,11 +38,12 @@ pub struct SdlGamepadManager {
     analog_sticks: AnalogSticks,
     /// The system has analog triggers: L2 / R2 pressure to the core.
     analog_triggers: bool,
+    rumble: RumbleTold,
 }
 
 impl SdlGamepadManager {
-    /// `analog`: the running system's `SystemSpec.analog_sticks` /
-    /// `SystemSpec.analog_triggers`.
+    /// `analog`: `system_catalog::analog_sticks_for` the running system and core, and the
+    /// system's `SystemSpec.analog_triggers`.
     pub fn new(subsystem: GamepadSubsystem, bindings: InputBindings, analog: AnalogInputs) -> Self {
         Self {
             subsystem,
@@ -49,6 +54,7 @@ impl SdlGamepadManager {
             suppressed: [0; PORT_COUNT],
             analog_sticks: analog.sticks,
             analog_triggers: analog.triggers,
+            rumble: RumbleTold::default(),
         }
     }
 
@@ -118,6 +124,7 @@ impl SdlGamepadManager {
                 tracing::info!(port = slot, name = ?pad.name(), "gamepad connected");
                 self.ports[slot] = Some(pad);
                 self.triggers[slot] = [false; 2];
+                self.rumble.forget(slot);
             }
             Err(err) => tracing::warn!(?id, %err, "cannot open gamepad"),
         }
@@ -128,6 +135,20 @@ impl SdlGamepadManager {
         if let Some(slot) = self.port_of(id) {
             tracing::info!(port = slot, "gamepad disconnected");
             self.ports[slot] = None;
+        }
+    }
+
+    /// How strong the pad in each port shakes from now on. Call it at every redraw: a pad
+    /// stops by itself soon after the last call.
+    pub fn rumble(&mut self, wanted: [PadRumble; PORT_COUNT], now: Instant) {
+        for (port, pad) in self.ports.iter_mut().enumerate() {
+            let (Some(pad), [strong, weak]) = (pad, wanted[port]) else {
+                continue;
+            };
+            if self.rumble.tell(port, wanted[port], now) {
+                // Pads without motors refuse; there is nothing to do about it.
+                let _ = pad.set_rumble(strong, weak, LASTS.as_millis() as u32);
+            }
         }
     }
 

@@ -147,10 +147,10 @@ fn check_parity(system: &str, rom: &Path, prepare_data: impl FnOnce(&Path)) {
     write(&layers.core, "[latency]\nrun_ahead_frames = 1");
     // Per-game gamepad override on `a`, or on `y` for a pad without `a` (N64); the pad
     // save_state hotkey on `misc1`, free on every pad (the stick clicks are L3 / R3).
-    let actions = target.system_actions().unwrap(); // the 2600 has neither A nor Y
+    let actions = target.pad_actions(data).unwrap(); // the 2600 has neither A nor Y
     let overridden = ["a", "y", "select"]
         .into_iter()
-        .find(|action| actions.contains(action))
+        .find(|action| actions.core.contains(action))
         .unwrap_or("y");
     write(
         &layers.game,
@@ -161,7 +161,7 @@ fn check_parity(system: &str, rom: &Path, prepare_data: impl FnOnce(&Path)) {
         ),
     );
 
-    let view = build_view(&layers.global, Some(&layers), target.system_actions());
+    let view = build_view(&layers.global, Some(&layers), Some(&actions));
     assert_eq!(view.input.warnings.len(), 1, "{:?}", view.input.warnings);
     let mut values = view.resolved;
     values.extend(view.input.resolved);

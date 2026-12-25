@@ -6,13 +6,15 @@
 use std::path::{Path, PathBuf};
 
 use config_layers::{
-    core_layer_id, resolve_config_with_warnings, ConfigLayerPaths, ResolvedConfig,
+    core_layer_id, resolve_game_config_with_warnings, ConfigLayerPaths, GamePadActions,
+    ResolvedConfig,
 };
 use system_catalog::CoreSpec;
 
 use crate::app_state::AppState;
 use crate::command_error::{CommandError, CommandResult};
 use crate::commands::core_resolution::chosen_core_for_platform;
+use crate::commands::system_catalog_commands::pad_actions_of_edition;
 
 /// The stored facts about a game that its data paths depend on.
 #[derive(Debug, Clone)]
@@ -70,13 +72,22 @@ impl GameDataTarget {
     /// The typed effective config plus the binding-conflict warnings (Controls
     /// notice, resume mode, steal computations).
     pub fn resolve_with_warnings(&self, data_root: &Path) -> (ResolvedConfig, Vec<String>) {
-        resolve_config_with_warnings(&self.config_layers(data_root), self.system_actions())
+        resolve_game_config_with_warnings(
+            &self.config_layers(data_root),
+            self.pad_actions(data_root).as_ref(),
+        )
     }
 
-    /// Pad actions of the game's system (input conflict rules: PS1 L2/R2 take the
-    /// triggers from the hold hotkeys); `None` for an unknown system id.
-    pub fn system_actions(&self) -> Option<&'static [&'static str]> {
-        system_catalog::system(&self.system).map(|spec| spec.pad_actions)
+    /// The game's pad actions (input conflict rules: PS1 L2/R2 take the triggers from the
+    /// hold hotkeys); `None` for an unknown system id.
+    pub fn pad_actions(&self, data_root: &Path) -> Option<GamePadActions> {
+        let spec = system_catalog::system(&self.system)?;
+        let system = pad_actions_of_edition(spec);
+        let core = match self.core(data_root) {
+            Some(core) if !cfg!(mobile) => system_catalog::pad_actions_for(spec, core),
+            _ => system.clone(),
+        };
+        Some(GamePadActions { core, system })
     }
 
     /// The game's save folder, or `None` when there is no ROM to key it on (no
@@ -165,6 +176,24 @@ mod tests {
         let folder = data.path().join("config").join("core");
         assert_eq!(core_layer(own.id), folder.join("nostyra_snes.toml"));
         assert_eq!(core_layer("snes9x"), folder.join("snes9x.toml"));
+    }
+
+    /// PCSX ReARMed plays, which has no L3: a hold hotkey on the stick click goes on
+    /// working, so nothing is said about it. The row of L3 is there for our core.
+    #[test]
+    fn only_the_core_that_plays_has_conflicts() {
+        let data = tempfile::tempdir().unwrap();
+        let mut game = target("Game.cue", false);
+        game.system = "psx".into();
+        let global = config_layers::global_config_path(data.path());
+        let hold = "hotkeys_gamepad.rewind_hold";
+        let click = config_layers::Value::from(vec!["left_stick"]);
+        config_layers::set_layer_value(&global, hold, Some(click)).unwrap();
+        let (config, warnings) = game.resolve_with_warnings(data.path());
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(config.input.hotkeys_gamepad["rewind_hold"], ["left_stick"]);
+        assert_eq!(config.input.gamepad["l3"], ["left_stick"]);
+        assert_eq!(config.input.keyboard["lstick_right"], ["KeyL"]);
     }
 
     #[test]

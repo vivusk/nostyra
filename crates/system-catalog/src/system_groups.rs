@@ -194,7 +194,10 @@ mod tests {
                 let shipped = ids(system.id);
                 assert_eq!(shipped[0], system.default_core_id);
                 let own = CORES.iter().filter(|core| {
-                    core.source == CoreSource::Bundled && core.systems.contains(&system.id)
+                    // Our PS1 core is on computers only so far.
+                    core.source == CoreSource::Bundled
+                        && core.systems.contains(&system.id)
+                        && core.id != crate::NOSTYRA_PSX.id
                 });
                 let own: Vec<&str> = own.map(|core| core.id).collect();
                 assert_eq!(shipped[1..], own, "{}", system.id);

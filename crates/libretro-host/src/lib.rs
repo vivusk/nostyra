@@ -23,6 +23,7 @@ mod environment_core_options;
 mod environment_disk_control;
 mod environment_hw_render;
 mod environment_memory_maps;
+mod environment_rumble;
 mod ffi_disc_message_types;
 mod ffi_hw_render_types;
 mod ffi_types;
@@ -45,12 +46,13 @@ pub use core_library_loader::CoreInfo;
 pub use core_probe::probe_core;
 pub use core_session::{AvInfo, CoreSession, SessionConfig};
 pub use core_session_disc_control::{DiscControl, DiscTable};
+pub use environment_rumble::Rumble;
 pub use ffi_types::{
     RetroGameGeometry, RetroMemoryDescriptor, RetroSystemTiming, RETRO_DEVICE_ANALOG,
     RETRO_DEVICE_ID_POINTER_COUNT, RETRO_DEVICE_ID_POINTER_IS_OFFSCREEN,
     RETRO_DEVICE_ID_POINTER_PRESSED, RETRO_DEVICE_ID_POINTER_X, RETRO_DEVICE_ID_POINTER_Y,
-    RETRO_DEVICE_JOYPAD, RETRO_DEVICE_NONE, RETRO_DEVICE_POINTER, RETRO_MEMORY_SAVE_RAM,
-    RETRO_MEMORY_SYSTEM_RAM,
+    RETRO_DEVICE_JOYPAD, RETRO_DEVICE_NONE, RETRO_DEVICE_POINTER, RETRO_MEMORY_SAVE_FILE,
+    RETRO_MEMORY_SAVE_RAM, RETRO_MEMORY_SYSTEM_RAM,
 };
 pub use frame_sink_traits::{
     AudioSink, InputSource, NullAudioSink, NullInputSource, NullVideoSink, PixelFormat, VideoFrame,

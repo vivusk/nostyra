@@ -19,8 +19,9 @@ const STICK_TO_DPAD: [(StickDirection, JoypadButton); 4] = [
     (StickDirection::LeftRight, JoypadButton::Right),
 ];
 
-/// What this player sends for a frame. `carry_analog`: the system has analog
-/// sticks (`SystemSpec.analog_sticks != None`); otherwise the axes stay zero.
+/// What this player sends for a frame. `carry_analog`: the core reads analog
+/// sticks (`system_catalog::analog_sticks_for` is not `None`); otherwise the axes stay
+/// zero.
 pub fn netplay_input_from_port(state: PortState, carry_analog: bool) -> NetplayInput {
     let mut buttons = state.buttons;
     let triggers = [JoypadButton::L2, JoypadButton::R2];

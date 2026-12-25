@@ -7,6 +7,7 @@ use ipc_protocol::{state_file_for, StateSidecar, StateSlotId, SIDECAR_FILE_EXT};
 use video_renderer::RgbaFrameBuffer;
 
 use super::*;
+use crate::runner_real_core_suite::load_session;
 
 const SIZE: usize = 256;
 /// Work RAM: the copy of the EEPROM and the sign that it is complete.

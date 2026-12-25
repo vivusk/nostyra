@@ -111,8 +111,8 @@ pub(crate) fn check_rewind(session: &mut CoreSession, expect: RunAheadExpectatio
 
 /// Scripted play: Start tapped every 2 s (menus), otherwise right held with B/Y
 /// tapped, so a real game gets past its title screen and moves.
-struct PlayInput {
-    frame: u32,
+pub(crate) struct PlayInput {
+    pub frame: u32,
 }
 
 impl InputSource for PlayInput {

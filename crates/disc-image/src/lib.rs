@@ -168,6 +168,9 @@ pub mod test_images;
 /// Synthetic GameCube / Wii disc headers, containers and executables.
 #[cfg(any(test, feature = "test-images"))]
 pub mod test_nintendo_images;
+/// Synthetic PS1 eboots (`.pbp`) with disc data.
+#[cfg(any(test, feature = "test-images"))]
+pub mod test_pbp_image;
 /// Synthetic PlayStation 2 volumes (`SYSTEM.CNF` with `BOOT2`) and the ZSO container.
 #[cfg(any(test, feature = "test-images"))]
 pub mod test_ps2_images;

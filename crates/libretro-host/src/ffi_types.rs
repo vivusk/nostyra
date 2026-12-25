@@ -21,6 +21,9 @@ pub const RETRO_DEVICE_ID_POINTER_IS_OFFSCREEN: c_uint = 15;
 pub const RETRO_MEMORY_SAVE_RAM: c_uint = 0;
 pub const RETRO_MEMORY_RTC: c_uint = 1;
 pub const RETRO_MEMORY_SYSTEM_RAM: c_uint = 2;
+/// `RETRO_MEMORY_SUBCLASS(1, RETRO_MEMORY_SAVE_RAM)` as our own cores use it: the memory they keep
+/// in a file of their own (`CoreSpec::memory_cards`), beside the battery RAM.
+pub const RETRO_MEMORY_SAVE_FILE: c_uint = 1 << 8 | RETRO_MEMORY_SAVE_RAM;
 
 /// Flag OR-ed into experimental environment commands; masked off before matching.
 pub const RETRO_ENVIRONMENT_EXPERIMENTAL: c_uint = 0x10000;

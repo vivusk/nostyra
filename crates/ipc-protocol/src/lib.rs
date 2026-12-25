@@ -71,7 +71,8 @@ pub use save_state_files::{
 pub use shared_data_paths::{
     config_dir, game_config_system_dir, pending_sessions_dir, saves_root, saves_system_dir,
     staged_content_dir, system_dir, CONTENT_EEPROM_FILE_NAME, DATABASE_FILE_NAME, GAME_CONFIG_EXT,
-    OWN_CLOCK_FILE_NAME, PORTABLE_DATA_DIR, PORTABLE_MARKER_FILE, RTC_FILE_NAME, SRAM_FILE_NAME,
+    OWN_CLOCK_FILE_NAME, PORTABLE_DATA_DIR, PORTABLE_MARKER_FILE, RTC_FILE_NAME,
+    SECOND_CARD_FILE_NAME, SRAM_FILE_NAME,
 };
 pub use state_compatibility::{state_incompatibility, StateIncompatibility};
 pub use state_slot_id::{StateSlotId, AUTO_STATE_STEM};

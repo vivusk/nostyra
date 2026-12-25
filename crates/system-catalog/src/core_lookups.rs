@@ -3,7 +3,7 @@
 
 use crate::core_spec_types::CoreSpec;
 use crate::core_specs::CORES;
-use crate::system_specs::{system, SystemSpec, ALL_SYSTEMS};
+use crate::system_specs::{system, AnalogSticks, SystemSpec, ALL_SYSTEMS};
 
 /// Core by id.
 pub fn core(id: &str) -> Option<&'static CoreSpec> {
@@ -56,6 +56,31 @@ pub fn core_for_library(system_id: &str, file_stem: &str) -> Option<&'static Cor
     cores_for_system(system_id)
         .into_iter()
         .find(|spec| spec.library_stem == stem)
+}
+
+/// Which sticks `core` reads as analog axes when it plays `system` (desktop).
+pub fn analog_sticks_for(system: &SystemSpec, core: &CoreSpec) -> AnalogSticks {
+    core.analog_sticks.unwrap_or(system.analog_sticks)
+}
+
+/// The pad actions that reach `core` when it plays `system` (desktop).
+pub fn pad_actions_for(system: &SystemSpec, core: &CoreSpec) -> Vec<&'static str> {
+    let own = system.pad_actions.iter();
+    own.chain(core.extra_pad_actions).copied().collect()
+}
+
+/// The pad actions that some core of `system` knows: what can be bound for its games,
+/// whichever core plays them (desktop).
+pub fn pad_actions_of_every_core(system: &SystemSpec) -> Vec<&'static str> {
+    let mut actions = system.pad_actions.to_vec();
+    for core in cores_for_system(system.id) {
+        for action in core.extra_pad_actions {
+            if !actions.contains(action) {
+                actions.push(action);
+            }
+        }
+    }
+    actions
 }
 
 #[cfg(test)]

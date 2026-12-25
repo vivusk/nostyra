@@ -7,9 +7,9 @@
 use std::path::{Path, PathBuf};
 
 use config_layers::{
-    layer_known_values, resolve_config, resolve_config_with_warnings, resolve_layers_with_warnings,
-    resolved_known_values, set_layer_value, ConfigError, ConfigLayerPaths, InputConfig, ResumeMode,
-    Value,
+    layer_known_values, resolve_config, resolve_config_with_warnings,
+    resolve_game_config_with_warnings, resolve_layers_with_warnings, resolved_known_values,
+    set_layer_value, ConfigError, ConfigLayerPaths, GamePadActions, InputConfig, ResumeMode, Value,
 };
 
 fn scratch(name: &str) -> PathBuf {
@@ -185,4 +185,25 @@ fn flat_views_carry_arrays_and_writer_validates_binds() {
     assert_eq!(resolved["input_gamepad.a"], pad_a(&["north"]));
     assert_eq!(resolved["hotkeys_gamepad.pause_menu"], pad_a(&[]));
     assert_eq!(resolved["resume.mode"], Value::from("ask"));
+}
+
+/// Two cores of one system, only one of which has a stick click (`l3`).
+#[test]
+fn conflicts_are_those_of_the_core_that_plays() {
+    let paths = layers(&scratch("cores"));
+    let click = Value::from(vec!["left_stick"]);
+    set_layer_value(&paths.global, "hotkeys_gamepad.rewind_hold", Some(click)).unwrap();
+    let resolve = |core: &[&'static str]| {
+        let actions = GamePadActions {
+            core: core.to_vec(),
+            system: vec!["a", "l3"],
+        };
+        let (config, warnings) = resolve_game_config_with_warnings(&paths, Some(&actions));
+        let hold = config.input.hotkeys_gamepad["rewind_hold"].len();
+        assert_eq!(config.input.gamepad["l3"], ["left_stick"], "always shown");
+        assert!(config.input.gamepad["r3"].is_empty(), "no core has it");
+        (hold, warnings.len())
+    };
+    assert_eq!(resolve(&["a"]), (1, 0), "the hotkey works");
+    assert_eq!(resolve(&["a", "l3"]), (0, 1), "the game's button wins");
 }

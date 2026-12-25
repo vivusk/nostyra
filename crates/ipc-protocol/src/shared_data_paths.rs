@@ -62,6 +62,10 @@ pub const OWN_CLOCK_FILE_NAME: &str = "rtc.nostyra.bin";
 /// (`CoreSpec::save_ram_file`, kept equal by a runner test).
 pub const CONTENT_EEPROM_FILE_NAME: &str = "content.eeprom";
 
+/// Second memory card of a PlayStation game: both cores read and write it by themselves
+/// (`CoreSpec::memory_cards`, kept equal by a runner test).
+pub const SECOND_CARD_FILE_NAME: &str = "pcsx-card2.mcd";
+
 /// `<data>/saves/<system>/`: the save folders of one system.
 pub fn saves_system_dir(data_root: &Path, system: &str) -> PathBuf {
     saves_root(data_root).join(system)

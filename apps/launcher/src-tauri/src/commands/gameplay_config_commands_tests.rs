@@ -138,11 +138,12 @@ fn view_keeps_controls_out_of_the_gameplay_maps() {
         "2 × 24 actions + 2 × 8 hotkeys"
     );
 
-    let with_game = build_view(
-        &global,
-        Some(&layers),
-        system_catalog::system("snes").map(|s| s.pad_actions),
-    );
+    let snes = system_catalog::SNES.pad_actions.to_vec();
+    let actions = GamePadActions {
+        core: snes.clone(),
+        system: snes,
+    };
+    let with_game = build_view(&global, Some(&layers), Some(&actions));
     assert_eq!(
         with_game.game.keys().collect::<Vec<_>>(),
         ["resume.auto_save"]

@@ -13,14 +13,16 @@ use std::path::{Path, PathBuf};
 
 use crate::atomic_file_copy::copy_atomically;
 use crate::shared_data_paths::{
-    CONTENT_EEPROM_FILE_NAME, OWN_CLOCK_FILE_NAME, RTC_FILE_NAME, SRAM_FILE_NAME,
+    CONTENT_EEPROM_FILE_NAME, OWN_CLOCK_FILE_NAME, RTC_FILE_NAME, SECOND_CARD_FILE_NAME,
+    SRAM_FILE_NAME,
 };
 
-const SAVE_FILES: [&str; 4] = [
+const SAVE_FILES: [&str; 5] = [
     SRAM_FILE_NAME,
     RTC_FILE_NAME,
     OWN_CLOCK_FILE_NAME,
     CONTENT_EEPROM_FILE_NAME,
+    SECOND_CARD_FILE_NAME,
 ];
 /// Files a core names after the ROM.
 const SAVE_ENDINGS: [&str; 2] = [".eeprom128", ".eeprom256"];

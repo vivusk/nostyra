@@ -137,6 +137,12 @@ pub trait Machine: SavedState + Send + Sized {
         2
     }
 
+    /// Something else was plugged into a port, or somebody pressed the button for the sticks
+    /// (a device of its own in libretro). Called once per change, not before every frame, so
+    /// that the game can go on to choose for itself. After a start and after a reset it is
+    /// called for every port that has something else than the usual controller.
+    fn device_changed(&mut self, _port: usize, _device: c_uint) {}
+
     fn reset(&mut self);
 
     /// Runs one frame. Without video the picture may stay as it is, without audio the
@@ -169,7 +175,8 @@ pub trait Machine: SavedState + Send + Sized {
     }
 
     /// Memory that lives in a file of its own in the frontend's save directory, next to the
-    /// one for [`Memory::Battery`]: the file's name, and the memory.
+    /// one for [`Memory::Battery`]: the file's name, and the memory. The frontend can look at
+    /// it as [`MEMORY_SAVE_FILE`](crate::libretro_types::MEMORY_SAVE_FILE).
     fn save_file(&mut self) -> Option<(&'static str, &mut [u8])> {
         None
     }

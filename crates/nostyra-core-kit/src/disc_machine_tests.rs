@@ -263,6 +263,10 @@ fn a_machine_with_discs_uses_everything_the_frontend_offers() {
     run(200);
     assert_eq!(SEEN.take(), ["rumble 1 0 100"]);
     let card = folder.join("card");
+    let data = retro_get_memory_data(MEMORY_SAVE_FILE).cast::<[u8; 4]>();
+    assert_eq!(retro_get_memory_size(MEMORY_SAVE_FILE), 4);
+    // SAFETY: a block of that size in the loaded machine.
+    assert_eq!(unsafe { *data }, [1; 4]);
     assert!(!Path::new(&card).exists(), "nothing has changed");
 
     let discs = DISCS.take().unwrap();
@@ -301,7 +305,7 @@ fn a_machine_with_discs_uses_everything_the_frontend_offers() {
     retro_unload_game();
     assert_eq!(SEEN.take(), ["rumble 1 0 0", "rumble 1 1 0"]);
     assert_eq!(std::fs::read(&card).unwrap(), [1, 1, 1, 3]);
-    assert!(!folder.join("card.new").exists());
+    assert!(!folder.join("card.tmp").exists());
 
     // The file comes back, and one that is not understood is left alone.
     assert!(load(c"/a.disc"));

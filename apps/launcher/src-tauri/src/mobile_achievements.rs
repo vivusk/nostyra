@@ -466,6 +466,7 @@ pub(crate) mod fixture_test {
                 hw_render: None,
                 keep_library_loaded: false,
                 stage_content: false,
+                rumble: false,
             })
             .map_err(|e| e.to_string())
         };

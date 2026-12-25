@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use config_layers::ResolvedConfig;
-use input_mapping::{AnalogInputs, InputBindings, JoypadInputSource, SdlGamepadManager};
+use input_mapping::{AnalogInputs, JoypadInputSource, SdlGamepadManager};
 use libretro_host::CoreSession;
 use sdl3::GamepadSubsystem;
 use system_catalog::SaveStateQuality;
@@ -51,6 +51,7 @@ pub(crate) mod pointer_events;
 mod present_step;
 mod redraw_tick;
 pub(crate) mod rewind_playback;
+mod rumble_glue;
 pub(crate) mod run_ahead;
 pub(crate) mod save_state_policy;
 mod session_exit;
@@ -130,13 +131,12 @@ impl<'a> EmulationApp<'a> {
         let run_ahead = RunAhead::new(config.latency.run_ahead_frames, &session, savestates);
         let rewind = Rewind::new(&config.rewind, &session, savestates);
         // Bindings are read once: config changes apply on the next launch.
-        let system_actions = Some(config_layers.system_actions());
-        let (bindings, warnings) = InputBindings::from_config(&config.input, system_actions);
+        let (bindings, warnings) = config_layers.bindings();
         for warning in warnings {
             tracing::warn!("input bindings: {warning}");
         }
         let analog = AnalogInputs {
-            sticks: paths.system.analog_sticks,
+            sticks: system_catalog::analog_sticks_for(paths.system, paths.core),
             triggers: paths.system.analog_triggers,
         };
         let gamepads = SdlGamepadManager::new(gamepads, bindings, analog);

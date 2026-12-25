@@ -35,6 +35,8 @@ pub struct StateLoadRule {
     pub content_tag: Option<String>,
     /// `CoreSpec::save_ram_file` of that core (`None` = `save.srm`).
     pub save_ram_file: Option<&'static str>,
+    /// `CoreSpec::visible_save_file` of that core.
+    pub visible_save_file: Option<&'static str>,
     /// `CoreSpec::save_ram_mirror` of that core.
     pub save_ram_mirror: Option<SaveRamMirror>,
 }
@@ -66,6 +68,7 @@ impl StateLoadRule {
             installed_version,
             content_tag,
             save_ram_file: core.save_ram_file,
+            visible_save_file: core.visible_save_file,
             save_ram_mirror: core.save_ram_mirror,
         }
     }

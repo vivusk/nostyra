@@ -13,6 +13,7 @@ use crate::environment_memory_maps::{
     memory_maps, RETRO_ENVIRONMENT_SET_MEMORY_MAPS as SET_MEMORY_MAPS,
     RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS as SET_SUPPORT_ACHIEVEMENTS,
 };
+use crate::environment_rumble::{rumble_interface, RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE};
 use crate::ffi_disc_message_types::*;
 use crate::ffi_hw_render_types::{
     RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER, RETRO_ENVIRONMENT_SET_HW_RENDER,
@@ -120,6 +121,8 @@ unsafe fn handle(ctx: &mut HostContext, cmd: c_uint, data: *mut c_void) -> bool 
             // SAFETY: `data` is the type libretro.h documents for `cmd` (or null).
             unsafe { hw_render(ctx, cmd, data) }
         }
+        // SAFETY: `data` is a `struct retro_rumble_interface *` (or null).
+        RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE => unsafe { rumble_interface(ctx, data) },
         RETRO_ENVIRONMENT_SHUTDOWN => request_shutdown(ctx),
         RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO | RETRO_ENVIRONMENT_SET_GEOMETRY => {
             // SAFETY: `data` is the type libretro.h documents for `cmd` (or null).

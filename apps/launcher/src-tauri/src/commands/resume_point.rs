@@ -3,7 +3,7 @@
 //! Start fresh choice.
 //! File-only (no Tauri), so every case is tested against scratch folders.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use ipc_protocol::{
     state_file_for, StateSidecar, StateSlotId, SIDECAR_FILE_EXT, STATE_FILE_EXT, THUMBNAIL_FILE_EXT,
@@ -38,6 +38,14 @@ pub struct ResumePoint {
     pub incompatible_reason: Option<String>,
 }
 
+/// CRCs of the in-game saves the core would load now (`None`: there is no such file, or the
+/// core has no second one).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SaveCrcs {
+    pub sram: Option<u32>,
+    pub save_file: Option<u32>,
+}
+
 /// The resume point in `saves_dir`, or `None` without `auto.state` or a valid
 /// sidecar. Only a file of `rule`'s core counts.
 /// `patch_crc32` = CRC of the patch file found for the ROM now (`None` = none);
@@ -53,36 +61,41 @@ pub fn read_resume_point(
     }
     let raw = std::fs::read(auto(SIDECAR_FILE_EXT)).ok()?;
     let sidecar: StateSidecar = serde_json::from_slice(&raw).ok()?;
-    let sram_crc32 = rule
-        .battery_save_file(saves_dir)
-        .and_then(|file| std::fs::read(file).ok())
-        .map(|bytes| crc32fast::hash(&bytes));
+    let crc32 = |file: PathBuf| Some(crc32fast::hash(&std::fs::read(file).ok()?));
+    let save_file = rule.visible_save_file.map(|name| saves_dir.join(name));
+    let saves = SaveCrcs {
+        sram: rule.battery_save_file(saves_dir).and_then(crc32),
+        save_file: save_file.and_then(crc32),
+    };
     let thumbnail = auto(THUMBNAIL_FILE_EXT);
     Some(ResumePoint {
         created_at: i64::try_from(sidecar.created_at).unwrap_or(i64::MAX),
         thumbnail_path: thumbnail
             .is_file()
             .then(|| thumbnail.to_string_lossy().into_owned()),
-        warnings: resume_warnings(&sidecar, sram_crc32, patch_crc32, rule),
+        warnings: resume_warnings(&sidecar, saves, patch_crc32, rule),
         incompatible_reason: rule.incompatible_reason(&sidecar),
     })
 }
 
 /// Warnings for `sidecar` given today's facts. No in-game save (the game never wrote
-/// SRAM) or no recorded SRAM CRC → no `sram-newer`; an unknown core version on
-/// either side → no `core-version-changed`; a strict-version core reports a version
-/// change as `state-incompatible` instead (as does another core, disc or revision).
+/// SRAM) or no recorded CRC → no `sram-newer`, for each of the two files; an unknown core
+/// version on either side → no `core-version-changed`; a strict-version core reports a
+/// version change as `state-incompatible` instead (as does another core, disc or revision).
 pub fn resume_warnings(
     sidecar: &StateSidecar,
-    sram_crc32: Option<u32>,
+    saves: SaveCrcs,
     patch_crc32: Option<u32>,
     rule: &StateLoadRule,
 ) -> Vec<ResumeWarning> {
     let mut warnings = Vec::new();
-    if let (Some(saved), Some(now)) = (sidecar.sram_crc32, sram_crc32) {
-        if saved != now {
-            warnings.push(ResumeWarning::SramNewer);
-        }
+    let is_newer = |saved: Option<u32>, now: Option<u32>| {
+        saved.zip(now).is_some_and(|(saved, now)| saved != now)
+    };
+    if is_newer(sidecar.sram_crc32, saves.sram)
+        || is_newer(sidecar.save_file_crc32, saves.save_file)
+    {
+        warnings.push(ResumeWarning::SramNewer);
     }
     if sidecar.rom_patch_crc32 != patch_crc32 {
         warnings.push(ResumeWarning::PatchChanged);

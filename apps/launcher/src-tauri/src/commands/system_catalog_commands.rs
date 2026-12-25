@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use serde::Serialize;
+use system_catalog::SystemSpec;
 use tauri::State;
 
 use crate::app_state::AppState;
@@ -19,7 +20,7 @@ pub struct SystemView {
     pub short_label: &'static str,
     pub extensions: &'static [&'static str],
     /// RetroPad actions its pad has, in UI order (Controls editor subset).
-    pub pad_actions: &'static [&'static str],
+    pub pad_actions: Vec<&'static str>,
     /// The system's own button names (Mega Drive `y` → "A"); empty = RetroPad names.
     pub pad_labels: Vec<PadLabelView>,
     pub core_id: &'static str,
@@ -48,6 +49,16 @@ pub fn get_systems(state: State<'_, AppState>) -> Vec<SystemView> {
     system_views(&state.paths.data_root)
 }
 
+/// The pad actions of `spec` that can be bound: on computers those of every core that
+/// plays it.
+pub fn pad_actions_of_edition(spec: &SystemSpec) -> Vec<&'static str> {
+    if cfg!(mobile) {
+        spec.pad_actions.to_vec()
+    } else {
+        system_catalog::pad_actions_of_every_core(spec)
+    }
+}
+
 fn system_views(data_root: &Path) -> Vec<SystemView> {
     system_catalog::ALL_SYSTEMS
         .iter()
@@ -62,7 +73,7 @@ fn system_views(data_root: &Path) -> Vec<SystemView> {
                 display_name: spec.display_name,
                 short_label: spec.short_label,
                 extensions: spec.extensions,
-                pad_actions: spec.pad_actions,
+                pad_actions: pad_actions_of_edition(spec),
                 pad_labels: spec
                     .pad_labels
                     .iter()
@@ -165,6 +176,17 @@ mod tests {
         assert!(view(system_catalog::SNES.id).pad_labels.is_empty());
         let json = serde_json::to_value(genesis).unwrap();
         assert_eq!(json["padLabels"][6]["label"], "Mode");
+    }
+
+    /// Whichever core plays: what PCSX ReARMed does not know can be bound for ours.
+    #[test]
+    fn ps1_rows_have_the_stick_actions_of_our_core() {
+        let systems = system_views(Path::new("unused"));
+        let ps1 = systems.iter().find(|s| s.id == system_catalog::PSX.id);
+        let actions = &ps1.unwrap().pad_actions;
+        assert_eq!(actions[..14], *system_catalog::PSX.pad_actions);
+        assert!(actions.contains(&"l3") && actions.contains(&"rstick_up"));
+        assert_eq!(actions.len(), 24, "every action once");
     }
 
     #[test]

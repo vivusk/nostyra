@@ -19,8 +19,8 @@ pub const ANALOG_BUTTON_INDEX: u32 = 2;
 /// The two analog buttons, in reply order.
 const TRIGGERS: [JoypadButton; 2] = [JoypadButton::L2, JoypadButton::R2];
 
-/// Which analog inputs the running system's pad has (`SystemSpec.analog_sticks` /
-/// `analog_triggers`).
+/// Which analog inputs the running game's pad has (`system_catalog::analog_sticks_for`,
+/// `SystemSpec.analog_triggers`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AnalogInputs {
     pub sticks: AnalogSticks,

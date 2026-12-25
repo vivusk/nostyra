@@ -111,6 +111,11 @@ impl RollbackDriver {
         Ok(())
     }
 
+    /// The player this computer plays (`None`: a spectator).
+    pub fn local_player(&self) -> Option<usize> {
+        self.local_handles.first().copied()
+    }
+
     /// One emulated frame: poll, add `local` (one input per local handle), advance.
     /// `last_due` = this is the last due frame of the redraw (F35).
     pub fn tick(

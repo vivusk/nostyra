@@ -28,11 +28,18 @@ pub fn parse_layer_text(text: &str, source: &Path) -> Result<Table, ConfigError>
 /// layer) over the built-in defaults: global-only sections (`[achievements]`, `[cloud]`, `[netplay]`) come
 /// from the first layer alone, invalid values are dropped (logged via `tracing`),
 /// binding conflicts are resolved and returned as warnings. `system_actions` = the
-/// game system's pad actions (`None` for no-game views).
+/// pad actions that reach the game (`None` for no-game views).
 pub fn resolve_layer_tables_with_warnings(
     layers: Vec<(&Path, Option<Table>)>,
     system_actions: Option<&[&str]>,
 ) -> (ResolvedConfig, Vec<String>) {
+    let mut config = merge_layer_tables(layers);
+    let warnings = resolve_input_conflicts(&mut config.input, system_actions);
+    (config, warnings)
+}
+
+/// All of [`resolve_layer_tables_with_warnings`] but the binding conflicts.
+fn merge_layer_tables(layers: Vec<(&Path, Option<Table>)>) -> ResolvedConfig {
     let mut merged = defaults_table();
     for (index, (source, layer)) in layers.into_iter().enumerate() {
         let Some(mut layer) = layer else { continue };
@@ -44,9 +51,17 @@ pub fn resolve_layer_tables_with_warnings(
         drop_invalid_keys(&mut layer, source);
         deep_merge(&mut merged, layer);
     }
-    let mut config = to_resolved(merged);
-    let warnings = resolve_input_conflicts(&mut config.input, system_actions);
-    (config, warnings)
+    to_resolved(merged)
+}
+
+/// The pad actions of one game, for its binding conflicts.
+#[cfg(feature = "fs")]
+#[derive(Debug, Clone)]
+pub struct GamePadActions {
+    /// The ones that reach the core that plays it: only these take part in conflicts.
+    pub core: Vec<&'static str>,
+    /// The ones that some core of its system knows. They can be bound whichever core plays.
+    pub system: Vec<&'static str>,
 }
 
 /// One layer file as a raw table; `Ok(None)` when the file does not exist.
@@ -66,7 +81,7 @@ pub(crate) fn read_layer_table(path: &Path) -> Result<Option<Table>, ConfigError
 /// defaults. Never fails: unreadable or non-TOML layers are skipped and invalid
 /// values dropped, each with a warning naming the file. Binding conflicts are
 /// resolved and only logged (the runner needs no warning list). `system_actions`
-/// = the game system's pad actions (`None` for no-game views), see
+/// = the pad actions that reach the game (`None` for no-game views), see
 /// [`resolve_input_conflicts`].
 #[cfg(feature = "fs")]
 pub fn resolve_config(
@@ -89,6 +104,29 @@ pub fn resolve_config_with_warnings(
     resolve_layers_with_warnings(&paths.lowest_first(), system_actions)
 }
 
+/// [`resolve_config_with_warnings`] for a game (`None`: of an unknown system). Actions that
+/// only other cores of its system know keep the inputs they have there, so that the
+/// Controls editor can show and change them.
+#[cfg(feature = "fs")]
+pub fn resolve_game_config_with_warnings(
+    paths: &crate::ConfigLayerPaths,
+    actions: Option<&GamePadActions>,
+) -> (ResolvedConfig, Vec<String>) {
+    let Some(GamePadActions { core, system }) = actions else {
+        return resolve_config_with_warnings(paths, None);
+    };
+    let mut config = merge_layer_tables(read_layer_tables(&paths.lowest_first()));
+    let mut others = config.input.clone();
+    let warnings = resolve_input_conflicts(&mut config.input, Some(core));
+    resolve_input_conflicts(&mut others, Some(system));
+    for &action in system.iter().filter(|action| !core.contains(action)) {
+        let shown = &mut config.input;
+        shown.keyboard.extend(others.keyboard.remove_entry(action));
+        shown.gamepad.extend(others.gamepad.remove_entry(action));
+    }
+    (config, warnings)
+}
+
 /// Resolves any layer stack (lowest first, the global layer first) over the
 /// defaults layer, e.g. only `[global]` for the launcher's no-game Settings view.
 /// Unreadable or non-TOML layers are skipped with a warning.
@@ -97,7 +135,13 @@ pub fn resolve_layers_with_warnings(
     layers: &[&Path],
     system_actions: Option<&[&str]>,
 ) -> (ResolvedConfig, Vec<String>) {
-    let tables = layers
+    resolve_layer_tables_with_warnings(read_layer_tables(layers), system_actions)
+}
+
+/// The layer files as raw tables; one that cannot be read is skipped with a warning.
+#[cfg(feature = "fs")]
+fn read_layer_tables<'a>(layers: &[&'a Path]) -> Vec<(&'a Path, Option<Table>)> {
+    layers
         .iter()
         .map(|path| {
             let table = read_layer_table(path).unwrap_or_else(|err| {
@@ -106,6 +150,5 @@ pub fn resolve_layers_with_warnings(
             });
             (*path, table)
         })
-        .collect();
-    resolve_layer_tables_with_warnings(tables, system_actions)
+        .collect()
 }

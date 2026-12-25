@@ -8,7 +8,9 @@
 //! core is told the savestate context.
 
 use crate::core_session::CoreSession;
-use crate::ffi_types::{RETRO_MEMORY_RTC, RETRO_MEMORY_SAVE_RAM, RETRO_MEMORY_SYSTEM_RAM};
+use crate::ffi_types::{
+    RETRO_MEMORY_RTC, RETRO_MEMORY_SAVE_FILE, RETRO_MEMORY_SAVE_RAM, RETRO_MEMORY_SYSTEM_RAM,
+};
 use crate::host_context::AvEnable;
 use crate::host_error::{HostError, HostResult};
 use crate::savestate_context::SavestateContext;
@@ -166,6 +168,13 @@ impl CoreSession {
     /// running across restarts; loaded before the first frame like SRAM.
     pub fn rtc_mut(&mut self) -> Option<&mut [u8]> {
         self.memory_mut(RETRO_MEMORY_RTC)
+    }
+
+    /// The memory a core of ours keeps in a file of its own (`RETRO_MEMORY_SAVE_FILE`: the
+    /// second memory card). Other cores may answer with their battery RAM: ask only those
+    /// whose spec says so.
+    pub fn save_file(&mut self) -> Option<&[u8]> {
+        self.memory_mut(RETRO_MEMORY_SAVE_FILE).map(|file| &*file)
     }
 
     /// The console's main RAM (`RETRO_MEMORY_SYSTEM_RAM`; Dolphin: MEM1, 24 MiB), if

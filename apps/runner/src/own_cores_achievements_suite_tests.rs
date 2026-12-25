@@ -3,7 +3,7 @@
 //! shows at the RA addresses, held against the system's default core on the same test ROM.
 //! Skipped, with a note, when a core was not built. For a run that has to count:
 //! `cargo build -p nostyra-snes -p nostyra-nes -p nostyra-gb -p nostyra-gba -p nostyra-sega
-//! -p nostyra-atari -p nostyra-lynx`, then `NOSTYRA_REQUIRE_OWN_CORES=1 cargo test -p
+//! -p nostyra-atari -p nostyra-lynx -p nostyra-psx`, then `NOSTYRA_REQUIRE_OWN_CORES=1 cargo test -p
 //! nostyra-runner own_cores_achievements_suite -- --nocapture`: a missing core of ours fails.
 //! A default core that is not installed only skips the comparison with it.
 
@@ -58,6 +58,7 @@ own_core_suites! {
     own_cores_achievements_suite_atari2600 => "atari2600", (21, 21);
     own_cores_achievements_suite_atari7800 => "atari7800", (20, 20);
     own_cores_achievements_suite_lynx => "lynx", (16, 16); // A frame sooner than on Handy.
+    own_cores_achievements_suite_psx => "psx", (21, 21);
 }
 
 #[test]
@@ -67,7 +68,7 @@ fn own_cores_achievements_suite_has_every_system() {
         .filter(|system| own_core(system.id).is_some())
         .map(|system| system.id)
         .collect();
-    assert_eq!(own.len(), 12);
+    assert_eq!(own.len(), 13);
     for system in own {
         assert!(TESTED.contains(&system), "{system}");
         assert!(CASES.iter().any(|(id, ..)| *id == system), "{system}");
@@ -141,6 +142,10 @@ pub(crate) const OTHER_CONTENTS: Table = &[
     // leaves on the stack.
     ("lynx", 0x81..0x83),
     ("lynx", 0x1F6..0x200),
+    // The 64 KiB that belong to the BIOS: both cores have one of their own.
+    ("psx", 0..0x1_0000),
+    // The frame counter: PCSX ReARMed starts the disc a frame sooner.
+    ("psx", 0xF_0000..0xF_0001),
 ];
 
 pub(crate) fn listed(table: Table, system: &str, address: usize) -> bool {

@@ -159,6 +159,7 @@ fn load_core(core_id: &str, core: &Path, rom: &Path, data: &Path) -> anyhow::Res
         hw_render: None,
         keep_library_loaded: spec.keep_library_loaded,
         stage_content: spec.stage_content,
+        rumble: spec.rumble,
     })?;
     session.set_controller_port_devices(spec.port_devices);
     Ok(session)

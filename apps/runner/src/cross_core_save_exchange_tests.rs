@@ -16,13 +16,15 @@ use system_catalog::{SystemSpec, GB, GBA, GBC, GENESIS, GG, NES, SG1000, SMS, SN
 use crate::core_switch_save_backup::back_up;
 use crate::game_save_data::GameSaveData;
 use crate::real_core_session_loader::how_to_get;
+use crate::runner_core_options;
 use crate::runner_data_paths::RunnerDataPaths;
 use crate::runner_held_input::HeldInput;
-use crate::runner_real_core_suite::{core_path, load_session, repo, scratch, CORE_LOCK};
+use crate::runner_real_core_suite::{core_path, load_session_with, repo, scratch, CORE_LOCK};
 
 mod game_boy_clock_tests;
 mod lynx_eeprom_tests;
 mod nes_eeprom_tests;
+mod playstation_cards_tests;
 mod snes_clock_tests;
 
 /// One game on one save folder.
@@ -47,7 +49,8 @@ impl Game<'_> {
     fn play<R>(&self, core_id: &str, play: impl FnOnce(&mut CoreSession) -> R) -> R {
         let paths = self.paths(core_id);
         back_up(&paths);
-        let mut session = load_session(core_id, &self.rom, &paths.saves_dir);
+        let options = runner_core_options::resolve(paths.core, &[]);
+        let mut session = load_session_with(core_id, &self.rom, &paths.saves_dir, &options);
         let mut saves = GameSaveData::load(&paths, &mut session, 0);
         let result = play(&mut session);
         saves.flush(&mut session);

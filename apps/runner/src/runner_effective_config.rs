@@ -8,8 +8,11 @@
 use std::path::Path;
 
 use config_layers::{
-    core_layer_id, resolve_config, ConfigLayerPaths, ResolvedConfig, VideoScaling,
+    core_layer_id, resolve_game_config_with_warnings, ConfigLayerPaths, GamePadActions,
+    ResolvedConfig, VideoScaling,
 };
+use input_mapping::InputBindings;
+use system_catalog::{CoreSpec, SystemSpec};
 use video_renderer::ScalingMode;
 
 use crate::ipc_event_writer::write_stdout;
@@ -46,8 +49,9 @@ impl CliOverrides {
 pub struct EffectiveConfig {
     layers: ConfigLayerPaths,
     cli: CliOverrides,
-    /// The game system's pad actions (input conflict rules, e.g. PS1 L2/R2 on triggers).
-    system_actions: &'static [&'static str],
+    /// The game's pad actions (input conflict rules, e.g. PS1 L2/R2 on triggers); the
+    /// launcher resolves with the same ones.
+    pad_actions: GamePadActions,
     /// What the files + CLI give right now (what the next launch would use).
     resolved: ResolvedConfig,
 }
@@ -70,7 +74,7 @@ impl EffectiveConfig {
         let config = Self::from_layers(
             layers,
             CliOverrides::from_args(args),
-            paths.system.pad_actions,
+            (paths.system, paths.core),
         );
         tracing::info!(config = ?config.resolved, "config resolved");
         config
@@ -79,12 +83,15 @@ impl EffectiveConfig {
     fn from_layers(
         layers: ConfigLayerPaths,
         cli: CliOverrides,
-        system_actions: &'static [&'static str],
+        (system, core): (&SystemSpec, &CoreSpec),
     ) -> Self {
         let mut config = Self {
             layers,
             cli,
-            system_actions,
+            pad_actions: GamePadActions {
+                core: system_catalog::pad_actions_for(system, core),
+                system: system_catalog::pad_actions_of_every_core(system),
+            },
             resolved: ResolvedConfig::default(),
         };
         config.reload();
@@ -95,14 +102,20 @@ impl EffectiveConfig {
         &self.resolved
     }
 
-    /// The game system's pad actions (bindings built from `resolved` use them too).
-    pub fn system_actions(&self) -> &'static [&'static str] {
-        self.system_actions
+    /// The bindings of this session, with their warnings. An action that only another core
+    /// of the system knows does nothing and takes no input from a hotkey.
+    pub fn bindings(&self) -> (InputBindings, Vec<String>) {
+        InputBindings::from_config(&self.resolved.input, Some(&self.pad_actions.core))
     }
 
     /// Re-reads every layer (after a menu write) and re-applies the CLI flags.
     fn reload(&mut self) {
-        self.resolved = resolve_config(&self.layers, Some(self.system_actions));
+        let (resolved, warnings) =
+            resolve_game_config_with_warnings(&self.layers, Some(&self.pad_actions));
+        for warning in warnings {
+            tracing::warn!("input binding conflict: {warning}");
+        }
+        self.resolved = resolved;
         apply_cli_overrides(&mut self.resolved, &self.cli);
     }
 }

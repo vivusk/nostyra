@@ -10,7 +10,7 @@ use ipc_protocol::NetplayEndReason;
 use libretro_host::{CoreSession, NullVideoSink};
 use netplay_session::room_api_types::SeatRole;
 use netplay_session::socket_thread::NetplaySocket;
-use system_catalog::{NetplayQuirks, NetplaySupport};
+use system_catalog::{AnalogSticks, NetplayQuirks, NetplaySupport};
 
 use super::{error_reason, refuse, NetplayAttach, NetplayLaunch};
 use crate::netplay_gate::NetplaySeat;
@@ -54,7 +54,7 @@ pub fn start(
     if launch.support == NetplaySupport::Experimental {
         tracing::warn!(core = core.id, "netplay on an Experimental core");
     }
-    let analog = system.analog_sticks != system_catalog::AnalogSticks::None;
+    let analog = system_catalog::analog_sticks_for(system, core) != AnalogSticks::None;
     let mut input = NetplayInputSource::default();
     let (mut video, mut hooks) = (NullVideoSink::default(), SilentHooks::default());
     let mut core_view = SessionCore {

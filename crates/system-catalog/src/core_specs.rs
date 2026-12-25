@@ -17,7 +17,8 @@ use crate::netplay_core_multitap::{
 };
 use crate::netplay_spec_types::{NetplaySupport, SINGLE_PLAYER};
 use crate::own_core_specs::{
-    NOSTYRA_ATARI, NOSTYRA_GB, NOSTYRA_GBA, NOSTYRA_LYNX, NOSTYRA_NES, NOSTYRA_SEGA, NOSTYRA_SNES,
+    NOSTYRA_ATARI, NOSTYRA_GB, NOSTYRA_GBA, NOSTYRA_LYNX, NOSTYRA_NES, NOSTYRA_PSX, NOSTYRA_SEGA,
+    NOSTYRA_SNES, PLAYSTATION_CARDS,
 };
 use crate::ps2_core_specs::PCEE2;
 use crate::psp_core_spec::PPSSPP;
@@ -94,10 +95,7 @@ pub const PCSX_REARMED: CoreSpec = CoreSpec {
     fixed_options: PCSX_REARMED_OPTIONS,
     firmware: PCSX_REARMED_BIOS,
     bios_switch: None,
-    memory_cards: &[
-        MemoryCardSlot::SaveRam,
-        MemoryCardSlot::CoreFile("pcsx-card2.mcd"),
-    ],
+    memory_cards: PLAYSTATION_CARDS,
     savestates: SaveStateQuality::Deterministic,
     port_devices: &[],
     exact_state_size: false,
@@ -150,7 +148,7 @@ pub const MUPEN64PLUS_NEXT: CoreSpec = CoreSpec {
 };
 
 /// Every known core.
-pub const CORES: [&CoreSpec; 21] = [
+pub const CORES: [&CoreSpec; 22] = [
     &SNES9X,
     &MESEN,
     &MGBA,
@@ -172,4 +170,5 @@ pub const CORES: [&CoreSpec; 21] = [
     &NOSTYRA_SEGA,
     &NOSTYRA_ATARI,
     &NOSTYRA_LYNX,
+    &NOSTYRA_PSX,
 ];

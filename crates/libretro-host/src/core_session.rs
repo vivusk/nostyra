@@ -66,6 +66,7 @@ impl CoreSession {
         let rom_path = c_path(config.rom_path)?;
         let mut host_ctx = HostContext::new(c_path(config.system_dir)?, c_path(config.save_dir)?);
         host_ctx.core_options = core_option_cstrings(config.core_options);
+        host_ctx.rumble = config.rumble.then(Default::default);
         let ctx = Box::into_raw(Box::new(host_ctx));
         set_current(ctx);
         // From here on, Drop performs cleanup on any early return.

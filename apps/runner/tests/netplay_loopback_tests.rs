@@ -18,7 +18,9 @@ mod support;
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::{Mutex, PoisonError};
 
 use netplay_session::netplay_session_env::{NetplaySessionEnv, ENV_KEY};
 use netplay_session::room_api_types::{IceServer, SeatRole};
@@ -62,14 +64,28 @@ fn session_env(base: &str, reply: &Value, role: SeatRole, max_players: u8) -> St
     .unwrap()
 }
 
-fn spawn(core: &std::path::Path, env: String, tag: &str, args: &[&str]) -> Child {
-    let data = support::scratch(&format!("netplay-{tag}"));
+/// Host, player and spectator: the names of their data folders.
+const SEATS: [&str; 3] = ["host", "player", "watch"];
+
+/// The game of a room.
+struct Game<'a> {
+    core: &'a Path,
+    system: &'static str,
+    rom: &'static str,
+}
+
+fn data_dir(tag: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("runner-netplay-{tag}"))
+}
+
+fn spawn(game: &Game<'_>, env: String, tag: &str, args: &[&str]) -> Child {
+    let data = data_dir(tag);
     Command::new(env!("CARGO_BIN_EXE_nostyra-runner"))
-        .args(["--core", core.to_str().unwrap(), "--rom"])
-        .arg(support::repo("test-assets/roms/nostyra-test.gen"))
+        .args(["--core", game.core.to_str().unwrap(), "--rom"])
+        .arg(support::repo(game.rom))
         .args([
             "--system",
-            "genesis",
+            game.system,
             "--data-dir",
             data.to_str().unwrap(),
             "--window-hidden",
@@ -99,10 +115,17 @@ fn crc_line(child: Child) -> String {
     line.to_owned()
 }
 
-/// One room of host + player + spectator with these scripted inputs.
-fn room(base: &str, core: &std::path::Path, inputs: [&str; 2]) -> [String; 3] {
-    let game = json!({"content_sha1": "0123456789abcdef0123456789abcdef01234567", "title": "t", "system": "genesis",
-                      "core_id": "genesis_plus_gx", "core_version": "x"});
+/// One room of host + player + spectator with these scripted inputs. Their data folders
+/// ([`SEATS`]) are used as they are.
+fn room(base: &str, played: &Game<'_>, inputs: [&str; 2]) -> [String; 3] {
+    let core_id = system_catalog::core_for_library(
+        played.system,
+        &played.core.file_stem().unwrap().to_string_lossy(),
+    )
+    .unwrap()
+    .id;
+    let game = json!({"content_sha1": "0123456789abcdef0123456789abcdef01234567", "title": "t", "system": played.system,
+                      "core_id": core_id, "core_version": "x"});
     let create =
         json!({"nickname": "host", "game": game, "max_players": 2, "allow_spectators": true});
     let host = post(base, "/v1/rooms", &create);
@@ -125,7 +148,7 @@ fn room(base: &str, core: &std::path::Path, inputs: [&str; 2]) -> [String; 3] {
         "1",
     ];
     let host_run = spawn(
-        core,
+        played,
         session_env(base, &host, SeatRole::Host, 2),
         "host",
         &[
@@ -136,7 +159,7 @@ fn room(base: &str, core: &std::path::Path, inputs: [&str; 2]) -> [String; 3] {
         .concat(),
     );
     let player_run = spawn(
-        core,
+        played,
         session_env(base, &player, SeatRole::Player, 2),
         "player",
         &[
@@ -147,7 +170,7 @@ fn room(base: &str, core: &std::path::Path, inputs: [&str; 2]) -> [String; 3] {
         .concat(),
     );
     let watch_run = spawn(
-        core,
+        played,
         session_env(base, &watcher, SeatRole::Spectator, 2),
         "watch",
         &[&["--netplay", "watch"][..], &common].concat(),
@@ -159,20 +182,87 @@ fn room(base: &str, core: &std::path::Path, inputs: [&str; 2]) -> [String; 3] {
     ]
 }
 
-#[test]
-fn three_runners_agree_on_confirmed_frame_600() {
+/// The local server, if the tests here are wanted.
+fn local_server() -> Option<String> {
     if std::env::var("NOSTYRA_NETPLAY_LOOPBACK").as_deref() != Ok("1") {
         eprintln!("skipped: set NOSTYRA_NETPLAY_LOOPBACK=1 and NOSTYRA_NETPLAY_SERVER_URL");
-        return;
+        return None;
     }
-    let base = std::env::var("NOSTYRA_NETPLAY_SERVER_URL").expect("NOSTYRA_NETPLAY_SERVER_URL");
+    Some(std::env::var("NOSTYRA_NETPLAY_SERVER_URL").expect("NOSTYRA_NETPLAY_SERVER_URL"))
+}
+
+/// One room at a time: the data folders are shared.
+static ROOM: Mutex<()> = Mutex::new(());
+
+fn empty_data_dirs() {
+    for seat in SEATS {
+        support::scratch(&format!("netplay-{seat}"));
+    }
+}
+
+#[test]
+fn three_runners_agree_on_confirmed_frame_600() {
+    let _one = ROOM.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(base) = local_server() else { return };
     let Some(core) = support::registry_core("genesis_plus_gx", "fetch-gpgx-core") else {
         return;
     };
-    let crcs = room(&base, &core, ["b", "joypad:13"]);
+    let game = Game {
+        core: &core,
+        system: "genesis",
+        rom: "test-assets/roms/nostyra-test.gen",
+    };
+    empty_data_dirs();
+    let crcs = room(&base, &game, ["b", "joypad:13"]);
     eprintln!("LOOPBACK {crcs:?}");
     assert!(crcs.iter().all(|c| c == &crcs[0]), "{crcs:?}");
-    let idle = room(&base, &core, ["none", "none"]);
+    empty_data_dirs();
+    let idle = room(&base, &game, ["none", "none"]);
     assert!(idle.iter().all(|c| c == &idle[0]), "{idle:?}");
     assert_ne!(crcs[0], idle[0], "scripted inputs reached every peer");
+}
+
+/// A real room on our PS1 core, which writes memory card 2 by itself: all play with the
+/// host's one, and the files of the guest and the spectator stay as they were.
+#[test]
+fn guests_keep_their_second_memory_card() {
+    let _one = ROOM.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(base) = local_server() else { return };
+    let library = format!(
+        "{}nostyra_psx_libretro.{}",
+        std::env::consts::DLL_PREFIX,
+        std::env::consts::DLL_EXTENSION
+    );
+    let core = Path::new(env!("CARGO_BIN_EXE_nostyra-runner")).with_file_name(library);
+    assert!(core.exists(), "run cargo build -p nostyra-psx first");
+    let game = Game {
+        core: &core,
+        system: "psx",
+        rom: "test-assets/roms/nostyra-test-psx.cue",
+    };
+    empty_data_dirs();
+    let card =
+        |salt: usize| -> Vec<u8> { (0..128 * 1024).map(|i| (i % 251 + salt) as u8).collect() };
+    let (of_host, of_guests) = (card(0), card(1));
+    let cards = SEATS.map(|seat| {
+        let rom = support::repo(game.rom);
+        let saves = support::game_saves_dir(&data_dir(seat), game.system, &rom);
+        std::fs::create_dir_all(&saves).unwrap();
+        saves.join(ipc_protocol::SECOND_CARD_FILE_NAME)
+    });
+    std::fs::write(&cards[0], &of_host).unwrap();
+    for card in &cards[1..] {
+        std::fs::write(card, &of_guests).unwrap();
+    }
+    let crcs = room(&base, &game, ["b", "joypad:13"]);
+    eprintln!("LOOPBACK {crcs:?}");
+    assert!(crcs.iter().all(|crc| crc == &crcs[0]), "{crcs:?}");
+    assert!(std::fs::read(&cards[0]).unwrap() == of_host);
+    for card in &cards[1..] {
+        assert!(
+            std::fs::read(card).unwrap() == of_guests,
+            "{}",
+            card.display()
+        );
+    }
 }

@@ -7,8 +7,8 @@ use std::collections::BTreeSet;
 
 use ipc_protocol::{
     is_browser_swap_file, StateSlotId, CONTENT_EEPROM_FILE_NAME, MAX_STATE_SLOT,
-    OWN_CLOCK_FILE_NAME, OWN_CORE_STATE_PREFIX, RTC_FILE_NAME, SRAM_FILE_NAME,
-    STATE_SLOT_FILE_EXTS, WEB_STATE_PREFIX,
+    OWN_CLOCK_FILE_NAME, OWN_CORE_STATE_PREFIX, RTC_FILE_NAME, SECOND_CARD_FILE_NAME,
+    SRAM_FILE_NAME, STATE_SLOT_FILE_EXTS, WEB_STATE_PREFIX,
 };
 use serde::{Deserialize, Serialize};
 
@@ -83,7 +83,10 @@ impl SyncScope {
                 Some(group) => self.includes(group),
                 None => matches!(
                     path,
-                    SRAM_FILE_NAME | RTC_FILE_NAME | CONTENT_EEPROM_FILE_NAME | "pcsx-card2.mcd"
+                    SRAM_FILE_NAME
+                        | RTC_FILE_NAME
+                        | CONTENT_EEPROM_FILE_NAME
+                        | SECOND_CARD_FILE_NAME
                 ),
             };
             return !included;

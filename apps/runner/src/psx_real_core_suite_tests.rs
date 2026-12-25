@@ -69,11 +69,12 @@ fn runner_real_core_suite_pcsx_rearmed() {
     }
     let temp = scratch("core-suite-pcsx-m3u");
     let mut session = session("nostyra-test-psx.m3u", temp.path());
-    check_disk_control(&mut session);
+    let labels = ["nostyra-test-psx", "nostyra-test-psx-disc2"];
+    check_disk_control(&mut session, labels);
 }
 
 /// Held RetroPad L2 (id 12) changes the picture (the disc turns blue on L2).
-fn check_l2_changes_the_frame(session: &mut CoreSession) {
+pub(crate) fn check_l2_changes_the_frame(session: &mut CoreSession) {
     let start = session.serialize().unwrap();
     let mut frames = |mask: u16| {
         session.unserialize(&start).unwrap();
@@ -95,7 +96,7 @@ fn check_l2_changes_the_frame(session: &mut CoreSession) {
 }
 
 /// `retro_reset` boots the disc again: the frame counter (red ramp) restarts.
-fn check_reset_restarts_the_disc(session: &mut CoreSession) {
+pub(crate) fn check_reset_restarts_the_disc(session: &mut CoreSession) {
     let mut video = NullVideoSink::default();
     let mut step = |session: &mut CoreSession, n: usize| {
         (0..n)
@@ -124,7 +125,7 @@ fn check_reset_restarts_the_disc(session: &mut CoreSession) {
 }
 
 /// Two-disc `.m3u`: count, labels, swap, and states restoring the disc index.
-fn check_disk_control(session: &mut CoreSession) {
+pub(crate) fn check_disk_control(session: &mut CoreSession, expected: [&str; 2]) {
     let run = |session: &mut CoreSession, n| {
         for _ in 0..n {
             session
@@ -143,7 +144,7 @@ fn check_disk_control(session: &mut CoreSession) {
         (discs.count(), labels, discs.index())
     };
     assert_eq!((count, index), (2, 0));
-    assert_eq!(labels, ["nostyra-test-psx", "nostyra-test-psx-disc2"]);
+    assert_eq!(labels, expected);
     let on_disc1 = session.serialize().unwrap();
     session.discs().unwrap().swap_to(1).unwrap();
     run(session, 30);

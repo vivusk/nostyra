@@ -14,7 +14,7 @@ use ggrs::{GgrsError, GgrsRequest, SessionBuilder, SyncTestSession};
 use input_mapping::NetplayInputSource;
 use libretro_host::{AvEnable, NullVideoSink};
 use netplay_session::netplay_input::{NetplayInput, NETPLAY_PORTS};
-use system_catalog::{CoreSpec, NetplaySupport, SystemSpec};
+use system_catalog::{analog_sticks_for, AnalogSticks, CoreSpec, NetplaySupport, SystemSpec};
 
 use crate::netplay_runtime::netplay_core::{run_warmup, NetplayCore};
 use crate::netplay_runtime::session_core::{SessionCore, SilentHooks};
@@ -33,19 +33,24 @@ impl ggrs::Config for SyncConfig {
     type Address = u8;
 }
 
-/// Button held 7 frames, a different phase per player (Start / Select skipped).
-fn scripted(frame: i32, player: usize) -> NetplayInput {
+/// Button held 7 frames, a different phase per player (Start / Select skipped); with
+/// `analog` the sticks go round, too.
+fn scripted(frame: i32, player: usize, analog: bool) -> NetplayInput {
     const BUTTONS: [u16; 10] = [0, 1, 4, 5, 6, 7, 8, 9, 10, 11];
     let step = (frame.max(0) as usize / 7 + player * 3) % (BUTTONS.len() + 1);
     let buttons = BUTTONS.get(step).map_or(0, |&id| 1 << id);
+    let axis = |i: usize| match analog {
+        true => ((frame.max(0) as usize * 1301 + (player * 4 + i) * 9973) % 0xFFFF) as i32 - 0x7FFF,
+        false => 0,
+    };
     NetplayInput {
         buttons,
-        axes: [0; 4],
+        axes: std::array::from_fn(|i| axis(i) as i16),
     }
 }
 
 /// Mismatch events over `FRAMES` frames with `players` pads (`Err` = a core call failed).
-fn run(core: &mut dyn NetplayCore, players: usize) -> Result<u32, String> {
+fn run(core: &mut dyn NetplayCore, players: usize, analog: bool) -> Result<u32, String> {
     let build = || {
         SessionBuilder::<SyncConfig>::new()
             .with_num_players(players)
@@ -59,7 +64,7 @@ fn run(core: &mut dyn NetplayCore, players: usize) -> Result<u32, String> {
     for _ in 0..FRAMES {
         let frame = sync.current_frame();
         for player in 0..players {
-            sync.add_local_input(player, scripted(offset + frame, player))
+            sync.add_local_input(player, scripted(offset + frame, player, analog))
                 .unwrap();
         }
         let requests = match sync.advance_frame() {
@@ -110,6 +115,8 @@ pub(crate) struct SynctestRoom<'a> {
     pub players: u8,
     pub devices: &'a [u32],
     pub options: &'a [(String, String)],
+    /// The core reads the sticks as axes.
+    pub analog: bool,
 }
 
 pub(crate) struct SynctestResult {
@@ -131,11 +138,11 @@ pub(crate) fn run_synctest(spec: &CoreSpec, rom: &str, room: &SynctestRoom) -> S
         session: &mut session,
         video: &mut video,
         input: &mut input,
-        analog: false,
+        analog: room.analog,
         hooks: &mut hooks,
     };
     let warmup = run_warmup(&mut core).expect("core never serialized");
-    let mismatches = run(&mut core, room.players.into()).expect("synctest run");
+    let mismatches = run(&mut core, room.players.into(), room.analog).expect("synctest run");
     SynctestResult { warmup, mismatches }
 }
 
@@ -156,6 +163,7 @@ fn synctest(core_id: &str, system: &SystemSpec, rom: &str, overrides: &[(&str, &
         players: 2,
         devices: spec.port_devices,
         options: &runner_core_options::resolve_for_players(spec, system, 2, &overrides),
+        analog: analog_sticks_for(system, spec) != AnalogSticks::None,
     };
     let SynctestResult { warmup, mismatches } = run_synctest(spec, rom, &room);
     let support = spec.netplay;

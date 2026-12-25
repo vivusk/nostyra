@@ -51,6 +51,7 @@ fn load(stage_content: bool, staging: &Path) -> Seen {
         hw_render: None,
         keep_library_loaded: false,
         stage_content,
+        rumble: false,
     };
     let session = CoreSession::start(ProcessSessionClaim::acquire().unwrap(), core, config);
     let seen = SEEN.lock().unwrap_or_else(|e| e.into_inner()).take();

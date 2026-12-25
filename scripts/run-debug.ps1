@@ -33,7 +33,7 @@ Push-Location $repoRoot
 # into errors, so judge the tools by their exit codes only.
 $ErrorActionPreference = 'Continue'
 try {
-    cargo build -p nostyra-runner -p nostyra-snes -p nostyra-nes -p nostyra-gb -p nostyra-gba -p nostyra-sega -p nostyra-atari -p nostyra-lynx
+    cargo build -p nostyra-runner -p nostyra-snes -p nostyra-nes -p nostyra-gb -p nostyra-gba -p nostyra-sega -p nostyra-atari -p nostyra-lynx -p nostyra-psx
     if ($LASTEXITCODE -ne 0) { throw 'runner or core build failed' }
     Push-Location $launcherDir
     # --no-bundle: exe only, no MSI/NSIS.

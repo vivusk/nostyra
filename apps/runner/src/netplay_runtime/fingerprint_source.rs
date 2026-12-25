@@ -9,7 +9,7 @@ use std::path::Path;
 use md5::Md5;
 use netplay_session::session_fingerprint::{SessionFingerprint, PLATFORM};
 use sha2::{Digest, Sha256};
-use system_catalog::{CoreSpec, Media, SystemSpec};
+use system_catalog::{analog_sticks_for, AnalogSticks, CoreSpec, Media, SystemSpec};
 
 use crate::rom_soft_patching::SoftPatchedRom;
 
@@ -51,7 +51,7 @@ pub(crate) fn build_fingerprint(
         fps_milli: (input.fps * 1000.0).round().clamp(0.0, f64::from(u32::MAX)) as u32,
         platform: PLATFORM.to_owned(),
         portable_states: input.portable_states,
-        analog: input.system.analog_sticks != system_catalog::AnalogSticks::None,
+        analog: analog_sticks_for(input.system, input.core) != AnalogSticks::None,
         warmup_frames: input.warmup_frames,
         max_players: input.max_players,
     })

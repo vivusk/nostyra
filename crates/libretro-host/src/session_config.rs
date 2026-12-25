@@ -35,6 +35,9 @@ pub struct SessionConfig<'a> {
     /// also given the bytes): the core re-reads the path (Handy). Registry
     /// `CoreSpec::stage_content`.
     pub stage_content: bool,
+    /// Offer the core controller motors (`GET_RUMBLE_INTERFACE`); read them with
+    /// `CoreSession::rumble`. Registry `CoreSpec::rumble`.
+    pub rumble: bool,
 }
 
 /// `path` as a C string for the core (`InvalidPath` with an interior NUL).

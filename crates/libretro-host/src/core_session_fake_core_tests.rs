@@ -126,6 +126,7 @@ pub(crate) fn start_core(core: CoreLibrary, provider: &FakeProvider) -> HostResu
         hw_render: Some(provider),
         keep_library_loaded: false,
         stage_content: false,
+        rumble: false,
     };
     CoreSession::start(ProcessSessionClaim::acquire()?, core, config)
 }

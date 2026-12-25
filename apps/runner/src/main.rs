@@ -27,6 +27,7 @@ mod archived_content;
 mod auto_save_on_exit;
 mod bios_option_switch;
 mod core_probe_command;
+mod core_save_dir;
 mod core_switch_save_backup;
 mod core_system_assets;
 #[cfg(test)]
@@ -60,6 +61,8 @@ mod netplay_runtime;
 mod netplay_spike;
 #[cfg(test)]
 mod netplay_synctest_core_tests;
+#[cfg(test)]
+mod nostyra_psx_session_tests;
 mod on_screen_status;
 #[cfg(test)]
 mod own_cores_achievements_suite_tests;

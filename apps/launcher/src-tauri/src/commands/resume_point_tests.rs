@@ -1,7 +1,7 @@
 //! Resume point reading and warnings against scratch save folders.
 
-use ipc_protocol::{CONTENT_EEPROM_FILE_NAME, SRAM_FILE_NAME};
-use system_catalog::{HANDY, MESEN, NOSTYRA_LYNX, NOSTYRA_NES};
+use ipc_protocol::{CONTENT_EEPROM_FILE_NAME, SECOND_CARD_FILE_NAME, SRAM_FILE_NAME};
+use system_catalog::{HANDY, MESEN, NOSTYRA_LYNX, NOSTYRA_NES, NOSTYRA_PSX, PCSX_REARMED};
 
 use super::*;
 
@@ -114,6 +114,37 @@ fn a_core_with_its_own_save_file_is_compared_with_that_file() {
     assert!(!warns_of_newer_save(&HANDY, dir, &[9; 128]));
 }
 
+/// Continue on our PlayStation core brings back both cards as they were.
+#[test]
+fn a_newer_second_card_warns_like_the_first_one() {
+    let temp = scratch("second-card");
+    let dir = temp.path();
+    let warns = |core, first: Option<u32>, second: Option<u32>| {
+        let rule = StateLoadRule::for_core(core, None, None);
+        let auto = |ext| state_file_for(dir, rule.state_stem_prefix, StateSlotId::Auto, ext);
+        let saved = StateSidecar {
+            core_name: core.id.into(),
+            save_file_crc32: second,
+            ..sidecar(first, None)
+        };
+        std::fs::write(auto(STATE_FILE_EXT), [0u8; 16]).unwrap();
+        std::fs::write(auto(SIDECAR_FILE_EXT), serde_json::to_vec(&saved).unwrap()).unwrap();
+        let warnings = read_resume_point(dir, None, &rule).unwrap().warnings;
+        warnings == [ResumeWarning::SramNewer]
+    };
+    let [old, new] = [b"old", b"new"].map(|card| Some(crc32fast::hash(card)));
+    std::fs::write(dir.join(SRAM_FILE_NAME), b"new").unwrap();
+    assert!(!warns(&NOSTYRA_PSX, new, old), "no second card yet");
+    std::fs::write(dir.join(SECOND_CARD_FILE_NAME), b"new").unwrap();
+    assert!(!warns(&NOSTYRA_PSX, new, new));
+    assert!(warns(&NOSTYRA_PSX, new, old), "second card");
+    assert!(warns(&NOSTYRA_PSX, old, new), "first card");
+    assert!(warns(&NOSTYRA_PSX, old, old), "both, one warning");
+    // Resume points from before, and PCSX ReARMed, whose states leave the cards alone.
+    assert!(!warns(&NOSTYRA_PSX, new, None));
+    assert!(!warns(&PCSX_REARMED, new, old));
+}
+
 #[test]
 fn a_mirrored_save_is_compared_with_the_file_the_core_would_load() {
     let temp = scratch("mirrored-save");
@@ -147,28 +178,36 @@ fn a_mirrored_save_is_compared_with_the_file_the_core_would_load() {
 fn patch_and_core_version_changes() {
     let saved = sidecar(None, Some(1));
     assert_eq!(
-        resume_warnings(&saved, None, Some(1), &lenient(Some("1.63"))),
+        resume_warnings(&saved, SaveCrcs::default(), Some(1), &lenient(Some("1.63"))),
         []
     );
     assert_eq!(
-        resume_warnings(&saved, None, Some(2), &lenient(Some("1.63"))),
+        resume_warnings(&saved, SaveCrcs::default(), Some(2), &lenient(Some("1.63"))),
         [ResumeWarning::PatchChanged]
     );
     assert_eq!(
-        resume_warnings(&saved, None, None, &lenient(Some("1.64"))),
+        resume_warnings(&saved, SaveCrcs::default(), None, &lenient(Some("1.64"))),
         [
             ResumeWarning::PatchChanged,
             ResumeWarning::CoreVersionChanged
         ]
     );
     // Unknown version on either side → no warning.
-    assert_eq!(resume_warnings(&saved, None, Some(1), &lenient(None)), []);
+    assert_eq!(
+        resume_warnings(&saved, SaveCrcs::default(), Some(1), &lenient(None)),
+        []
+    );
     let unknown = StateSidecar {
         core_version: String::new(),
         ..saved
     };
     assert_eq!(
-        resume_warnings(&unknown, None, Some(1), &lenient(Some("1.64"))),
+        resume_warnings(
+            &unknown,
+            SaveCrcs::default(),
+            Some(1),
+            &lenient(Some("1.64"))
+        ),
         []
     );
 }
@@ -181,7 +220,15 @@ fn m3_sidecar_without_new_fields_has_no_warnings() {
         ..sidecar(None, None)
     };
     assert_eq!(
-        resume_warnings(&old, Some(5), None, &lenient(Some("1.63"))),
+        resume_warnings(
+            &old,
+            SaveCrcs {
+                sram: Some(5),
+                save_file: Some(6)
+            },
+            None,
+            &lenient(Some("1.63"))
+        ),
         []
     );
     let json = serde_json::to_string(&ResumeWarning::CoreVersionChanged).unwrap();
@@ -213,10 +260,13 @@ fn strict_core_flags_another_version_as_incompatible_not_changed() {
         ..lenient(Some(version))
     };
     assert_eq!(
-        resume_warnings(&saved, None, None, &strict("1.64")),
+        resume_warnings(&saved, SaveCrcs::default(), None, &strict("1.64")),
         [ResumeWarning::StateIncompatible]
     );
-    assert_eq!(resume_warnings(&saved, None, None, &strict("1.63")), []);
+    assert_eq!(
+        resume_warnings(&saved, SaveCrcs::default(), None, &strict("1.63")),
+        []
+    );
     let json = serde_json::to_string(&ResumeWarning::StateIncompatible).unwrap();
     assert_eq!(json, "\"state-incompatible\"");
 }
@@ -226,13 +276,18 @@ fn another_cores_resume_point_is_incompatible_not_changed() {
     let saved = sidecar(None, None); // Snes9x 1.63
     let own = |core| StateLoadRule::for_core(core, Some("2".into()), None);
     assert_eq!(
-        resume_warnings(&saved, None, None, &own(&system_catalog::NOSTYRA_SNES)),
+        resume_warnings(
+            &saved,
+            SaveCrcs::default(),
+            None,
+            &own(&system_catalog::NOSTYRA_SNES)
+        ),
         [ResumeWarning::StateIncompatible]
     );
     // The same version change on the core that made it is only a warning.
     let snes9x = system_catalog::core("snes9x").unwrap();
     assert_eq!(
-        resume_warnings(&saved, None, None, &own(snes9x)),
+        resume_warnings(&saved, SaveCrcs::default(), None, &own(snes9x)),
         [ResumeWarning::CoreVersionChanged]
     );
 }

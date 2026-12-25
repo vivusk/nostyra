@@ -232,8 +232,22 @@ impl<M: Machine> Frontend<M> {
     }
 
     pub fn set_device(&mut self, port: c_uint, device: c_uint) {
-        if let Some(slot) = self.devices.get_mut(port as usize) {
-            *slot = device;
+        let port = port as usize;
+        let Some(slot) = self.devices.get_mut(port) else {
+            return;
+        };
+        let has_changed = std::mem::replace(slot, device) != device;
+        if let Some(machine) = self.machine.as_mut().filter(|_| has_changed) {
+            machine.device_changed(port, device);
+        }
+    }
+
+    /// Tells a machine that has just started what is not as it expects.
+    fn announce_devices(machine: &mut M, devices: &[c_uint; MAX_PORTS]) {
+        for (port, (device, usual)) in devices.iter().zip(&Input::NONE.devices).enumerate() {
+            if device != usual {
+                machine.device_changed(port, *device);
+            }
         }
     }
 
@@ -326,6 +340,7 @@ impl<M: Machine> Frontend<M> {
         // The machine has reached its place: from here on its memory does not move.
         let machine = self.machine.insert(machine);
         self.host.announce_memory(machine);
+        Self::announce_devices(machine, &self.devices);
         true
     }
 
@@ -387,6 +402,7 @@ impl<M: Machine> Frontend<M> {
     pub fn reset(&mut self) {
         if let Some(machine) = &mut self.machine {
             machine.reset();
+            Self::announce_devices(machine, &self.devices);
         }
     }
 
@@ -497,13 +513,15 @@ impl<M: Machine> Frontend<M> {
     }
 
     pub fn memory(&mut self, id: c_uint) -> (*mut c_void, usize) {
-        let kind = match id {
-            MEMORY_SAVE_RAM => Memory::Battery,
-            MEMORY_RTC => Memory::Clock,
-            MEMORY_SYSTEM_RAM => Memory::Work,
-            _ => return (std::ptr::null_mut(), 0),
-        };
-        match self.machine.as_mut().map(|machine| machine.memory(kind)) {
+        let machine = self.machine.as_mut();
+        let memory = machine.and_then(|machine| match id {
+            MEMORY_SAVE_RAM => Some(machine.memory(Memory::Battery)),
+            MEMORY_RTC => Some(machine.memory(Memory::Clock)),
+            MEMORY_SYSTEM_RAM => Some(machine.memory(Memory::Work)),
+            MEMORY_SAVE_FILE => machine.save_file().map(|(_, memory)| memory),
+            _ => None,
+        });
+        match memory {
             Some(memory) if !memory.is_empty() => (memory.as_mut_ptr().cast(), memory.len()),
             _ => (std::ptr::null_mut(), 0),
         }

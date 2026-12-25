@@ -177,6 +177,7 @@ fn record(
         hw_render: None,
         keep_library_loaded: false,
         stage_content: false,
+        rumble: false,
     })?;
     let mut out = Recorder {
         recording: true,

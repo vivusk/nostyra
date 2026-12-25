@@ -68,7 +68,7 @@ impl SaveFile {
         };
         // In two steps, so that there is a whole file at any time.
         let mut new = path.clone().into_os_string();
-        new.push(".new");
+        new.push(".tmp");
         let done = std::fs::write(&new, memory).and_then(|()| std::fs::rename(&new, path));
         if done.is_ok() {
             self.written.copy_from_slice(memory);
