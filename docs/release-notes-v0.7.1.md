@@ -7,6 +7,7 @@
 | `Nostyra-0.7.1-windows-x64-portable.zip` | Windows 10/11 x64. Unzip and run `Nostyra.exe`. |
 | `Nostyra-0.7.1-macos-universal.dmg` | macOS on Apple Silicon and Intel. The DMG is signed and notarized. |
 | `Nostyra-0.7.1-android-arm64.apk` | Android 10 or later on ARM64 phones and tablets. Test build: it updates the 0.7.0 APK in place. Read [Android test build](https://github.com/vivusk/nostyra/releases/tag/v0.7.0) before you switch to the Google Play version. |
+| [App Store](https://apps.apple.com/app/nostyra/id6849864456) | iPhone and iPad with iOS 16 or later. Free. |
 
 ## Desktop
 
@@ -19,7 +20,7 @@
 
 ## iPhone and iPad
 
-Nostyra for iOS 16 or later is in TestFlight testing.
+Nostyra is now on the [App Store](https://apps.apple.com/app/nostyra/id6849864456) for iOS 16 or later.
 
 - It plays NES, SNES, Game Boy / Color / Advance, Mega Drive / Genesis, Master System, Game Gear, SG-1000, Atari 2600 / 7800 / Lynx and PlayStation with touch controls or a gamepad.
 - Save states for SNES and Sega games use the same files as desktop and Android.
