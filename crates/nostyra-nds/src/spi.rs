@@ -59,15 +59,18 @@ state_fields!(Spi: control, data, received, command, address, can_write, chip_en
 /// What the microphone gives without any sound.
 const SILENCE: u16 = 0x800;
 
-/// Loud noise, more of it low than high. It depends on nothing but the time.
+/// Loud noise, more of it low than high, that runs into both ends as real blowing does: games
+/// look for that. Not to the very bottom, which some of them take for a fault. It depends on
+/// nothing but the time.
 fn blowing(now: u64) -> u16 {
     let noise = |time: u64, most: u32| {
         let mixed = (time as u32).wrapping_mul(0x9E37_79B1);
         let mixed = (mixed ^ mixed >> 15).wrapping_mul(0x85EB_CA77);
         ((mixed ^ mixed >> 13) >> 8) % most
     };
-    // Changes at about 4 and 16 kHz.
-    (0x10 + noise(now >> 14, 0xA00) + noise(now >> 12, 0x5E0)) as u16
+    // Changes at about 2 and 8 kHz.
+    let loud = noise(now >> 15, 0x1600) + noise(now >> 13, 0x9C0);
+    loud.saturating_sub(0x7E0).clamp(0x10, 0xFFF) as u16
 }
 
 impl Spi {
@@ -262,11 +265,14 @@ mod tests {
         spi.blows = true;
         assert_eq!(spi.measure(6, 0), SILENCE, "the amplifier is off");
         spi.power[2] = 1;
-        let heard: Vec<_> = (0..4000).map(|i| spi.measure(6, i << 12)).collect();
+        let heard: Vec<_> = (0..4000).map(|i| spi.measure(6, i << 13)).collect();
         let mean = heard.iter().map(|&at| u32::from(at)).sum::<u32>() / 4000;
         assert!((0x7A0..0x860).contains(&mean), "{mean:X}");
-        assert!(heard.iter().all(|&at| at < 0x1000));
-        assert!(heard.iter().any(|&at| at < 0x200) && heard.iter().any(|&at| at > 0xE00));
+        assert!(heard.iter().all(|&at| (0x10..0x1000).contains(&at)));
+        for end in [0x10, 0xFFF] {
+            let there = heard.iter().filter(|&&at| at == end).count();
+            assert!((400..1200).contains(&there), "{there} at {end:X}");
+        }
     }
 
     #[test]
