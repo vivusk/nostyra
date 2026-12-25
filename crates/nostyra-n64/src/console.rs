@@ -7,6 +7,7 @@ use crate::cartridge::{BootChip, Cartridge};
 use crate::code::{Caches, Code};
 use crate::cpu::{cop0, exception, status, Cpu};
 use crate::memory::Ram;
+use crate::paks::Plugged;
 use crate::pi::Pi;
 use crate::profile::{Profile, Unit};
 use crate::rdp::Rdp;
@@ -104,6 +105,7 @@ impl Console {
             },
             profile: Profile::default(),
         };
+        console.si.paks.first = Plugged::for_game(console.cartridge.code);
         console.start_up();
         Some(console)
     }
@@ -141,7 +143,9 @@ impl Console {
         self.vi = Vi::new();
         self.ai = Ai::new();
         self.pi = Pi::default();
+        let plugged = self.si.paks.first;
         self.si = Si::new();
+        self.si.paks.first = plugged;
         self.saves.restart();
         self.code.forget_all(&mut self.ram);
         self.code.set_full_fpu(true, &mut self.ram);

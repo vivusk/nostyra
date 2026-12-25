@@ -8,6 +8,7 @@ use nostyra_core_kit::{
 
 use crate::ai::{NTSC_CLOCK, PAL_CLOCK, RATE};
 use crate::console::Console;
+use crate::paks::Plugged;
 use crate::vi::{MAX_HEIGHT, MAX_WIDTH};
 
 impl Machine for Console {
@@ -20,11 +21,18 @@ impl Machine for Console {
     const EXTENSIONS: &'static CStr = c"n64|v64|z64";
     const BUTTONS: c_uint = 14;
     const HAS_STICKS: bool = true;
+    const HAS_RUMBLE: bool = true;
 
-    const OPTIONS: &'static [(&'static CStr, &'static CStr)] = &[(
-        c"nostyra_n64_drawing_thread",
-        c"Draw on a second processor; enabled|disabled",
-    )];
+    const OPTIONS: &'static [(&'static CStr, &'static CStr)] = &[
+        (
+            c"nostyra_n64_drawing_thread",
+            c"Draw on a second processor; enabled|disabled",
+        ),
+        (
+            c"nostyra_n64_pak1",
+            c"In controller 1; automatic|controller pak|rumble pak",
+        ),
+    ];
 
     fn load(content: &Content<'_>, _: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Self> {
         Self::new(content.data)
@@ -34,6 +42,11 @@ impl Machine for Console {
         let mut console = Self::new(startup.content.data).ok_or_else(String::new)?;
         let choice = (startup.option)(c"nostyra_n64_drawing_thread");
         console.draw_on_a_thread(choice.as_deref() != Some("disabled"));
+        console.si.paks.first = match (startup.option)(c"nostyra_n64_pak1").as_deref() {
+            Some("controller pak") => Plugged::Memory,
+            Some("rumble pak") => Plugged::Motor,
+            _ => console.si.paks.first,
+        };
         Ok(console)
     }
 
@@ -82,6 +95,14 @@ impl Machine for Console {
 
     fn audio(&mut self) -> &mut Vec<i16> {
         &mut self.ai.samples
+    }
+
+    fn rumble(&self) -> [[u16; 2]; MAX_PORTS] {
+        // There is one motor, and it only turns or stands still.
+        std::array::from_fn(|port| {
+            let turns = port < 4 && self.si.paks.is_turning(port);
+            [if turns { 0xFFFF } else { 0 }, 0]
+        })
     }
 
     fn memory(&mut self, kind: Memory) -> &mut [u8] {

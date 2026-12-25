@@ -1,7 +1,8 @@
 //! The Serial Interface and the PIF behind it: controllers, what is plugged into them, and EEPROM.
 
 use crate::console::{interrupt, Console, Event};
-use crate::saves::{Saves, PAK};
+use crate::paks::Paks;
+use crate::saves::Saves;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct Controller {
@@ -55,6 +56,7 @@ pub struct Si {
     pub pif: [u8; 64],
     /// `None` where nothing is connected.
     pub controllers: [Option<Controller>; 4],
+    pub paks: Paks,
     /// The running transfer goes from the PIF to RAM.
     reading: bool,
     busy: bool,
@@ -66,6 +68,7 @@ impl Si {
             ram_address: 0,
             pif: [0; 64],
             controllers: [None; 4],
+            paks: Paks::default(),
             reading: false,
             busy: false,
         }
@@ -117,7 +120,14 @@ impl Si {
                     }
                     let mut bytes = [0; 33];
                     let known = if channel < 4 {
-                        self.ask_controller(channel, &self.pif[command..answer], &mut bytes, saves)
+                        let command = &self.pif[command..answer];
+                        match self.controllers[channel] {
+                            Some(controller) => {
+                                let mut pak = (&mut self.paks, channel, &mut *saves);
+                                ask_controller(controller, command, &mut bytes, &mut pak)
+                            }
+                            None => 0,
+                        }
                     } else {
                         ask_cartridge(&self.pif[command..answer], &mut bytes, saves, large_eeprom)
                     };
@@ -134,50 +144,42 @@ impl Si {
             }
         }
     }
+}
 
-    /// Returns the length of the answer, 0 without one.
-    fn ask_controller(
-        &self,
-        port: usize,
-        command: &[u8],
-        answer: &mut [u8; 33],
-        saves: &mut Saves,
-    ) -> usize {
-        let Some(controller) = self.controllers[port] else {
-            return 0;
-        };
-        let has_pak = port == 0;
-        match command {
-            // Who is there: a controller, and whether something is in its slot.
-            [0 | 0xFF, ..] => {
-                answer[..3].copy_from_slice(&[5, 0, if has_pak { 1 } else { 2 }]);
-                3
-            }
-            [1, ..] => {
-                let Controller { buttons, stick } = controller;
-                answer[..2].copy_from_slice(&buttons.to_be_bytes());
-                answer[2] = stick[0] as u8;
-                answer[3] = stick[1] as u8;
-                4
-            }
-            [2, high, low] => {
-                let at = usize::from(*high) << 8 | usize::from(*low & 0xE0);
-                if has_pak && at < PAK {
-                    answer[..32].copy_from_slice(saves.pak(port, at));
-                }
-                answer[32] = checksum(&answer[..32], has_pak);
-                33
-            }
-            [3, high, low, data @ ..] if data.len() == 32 => {
-                let at = usize::from(*high) << 8 | usize::from(*low & 0xE0);
-                if has_pak && at < PAK {
-                    saves.pak(port, at).copy_from_slice(data);
-                }
-                answer[0] = checksum(data, has_pak);
-                1
-            }
-            _ => 0,
+/// Returns the length of the answer, 0 without one.
+fn ask_controller(
+    controller: Controller,
+    command: &[u8],
+    answer: &mut [u8; 33],
+    (paks, port, saves): &mut (&mut Paks, usize, &mut Saves),
+) -> usize {
+    match command {
+        // Who is there: a controller with something in its slot.
+        [0 | 0xFF, ..] => {
+            answer[..3].copy_from_slice(&[5, 0, 1]);
+            3
         }
+        [1, ..] => {
+            let Controller { buttons, stick } = controller;
+            answer[..2].copy_from_slice(&buttons.to_be_bytes());
+            answer[2] = stick[0] as u8;
+            answer[3] = stick[1] as u8;
+            4
+        }
+        // The lower bits of the address are a check of the others.
+        [2, high, low] => {
+            let at = usize::from(*high) << 8 | usize::from(*low & 0xE0);
+            answer[..32].copy_from_slice(&paks.read(*port, at, saves));
+            answer[32] = checksum(&answer[..32]);
+            33
+        }
+        [3, high, low, data @ ..] if data.len() == 32 => {
+            let at = usize::from(*high) << 8 | usize::from(*low & 0xE0);
+            paks.write(*port, at, data, saves);
+            answer[0] = checksum(data);
+            1
+        }
+        _ => 0,
     }
 }
 
@@ -203,21 +205,16 @@ fn ask_cartridge(command: &[u8], answer: &mut [u8; 33], saves: &mut Saves, large
     }
 }
 
-/// The controller's check of 32 bytes, turned around if there is nothing in its slot.
-fn checksum(data: &[u8], has_pak: bool) -> u8 {
-    let sum = data.iter().fold(0u8, |sum, byte| {
+/// The controller's check of 32 bytes.
+fn checksum(data: &[u8]) -> u8 {
+    data.iter().fold(0u8, |sum, byte| {
         (0..8).fold(sum ^ byte, |sum, _| {
             sum << 1 ^ (0x85 & (sum >> 7).wrapping_neg())
         })
-    });
-    if has_pak {
-        sum
-    } else {
-        !sum
-    }
+    })
 }
 
-nostyra_core_kit::state_fields!(Si: ram_address, pif, reading, busy);
+nostyra_core_kit::state_fields!(Si: ram_address, pif, paks, reading, busy);
 
 impl Console {
     pub(crate) fn write_si(&mut self, register: u32, value: u32, now: u64) {

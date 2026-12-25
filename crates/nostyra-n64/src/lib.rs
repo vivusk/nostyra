@@ -16,6 +16,7 @@ pub mod fpu_check;
 mod libretro_core;
 mod memory;
 mod op;
+mod paks;
 mod pi;
 pub mod profile;
 mod rdp;

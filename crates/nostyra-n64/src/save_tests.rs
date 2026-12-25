@@ -3,7 +3,11 @@
 //! The places in the block and the order of the bytes were read off `.srm` files that
 //! Mupen64Plus-Next wrote.
 
+use nostyra_core_kit::Machine;
+
+use crate::console::Console;
 use crate::memory::Ram;
+use crate::paks::{Paks, Plugged};
 use crate::saves::{Saves, DOMAIN, SIZE};
 use crate::si::{Controller, Si};
 
@@ -54,7 +58,7 @@ fn eeprom_keeps_blocks_of_eight_bytes() {
 fn a_controller_pak_is_in_the_first_controller_only() {
     let mut saves = Saves::new();
     assert_eq!(ask(&mut saves, false, 0, &[0], 3), [5, 0, 1]);
-    assert_eq!(ask(&mut saves, false, 1, &[0], 3), [5, 0, 2]);
+    assert_eq!(ask(&mut saves, false, 1, &[0], 3), [5, 0, 1]);
     assert!(ask(&mut saves, false, 2, &[0], 3).is_empty());
 
     let mut write = vec![3, 0x04, 0x20];
@@ -64,6 +68,39 @@ fn a_controller_pak_is_in_the_first_controller_only() {
     assert_eq!(read[..32], write[3..]);
     assert_eq!(read[32], sum[0]);
     assert_eq!(saves.bytes[0x800 + 0x420..][..32], write[3..]);
+
+    let before = saves.bytes.clone();
+    ask(&mut saves, false, 1, &write, 1);
+    assert!(saves.bytes == before);
+}
+
+#[test]
+fn a_motor_turns_once_it_is_unlocked() {
+    let mut saves = Saves::new();
+    let mut paks = Paks::default();
+    let mut write = |paks: &mut Paks, port, at, value| {
+        paks.write(port, at, &[value; 32], &mut saves);
+        paks.read(port, at, &mut saves)[31]
+    };
+    for port in 0..4 {
+        assert_eq!(write(&mut paks, port, 0xC000, 1), 0);
+        assert_eq!(write(&mut paks, port, 0x8000, 0xFE), 0);
+        assert_eq!(write(&mut paks, port, 0x8000, 0x80), 0x80);
+        assert_eq!(write(&mut paks, port, 0xC000, 1), 1);
+        assert!(paks.is_turning(port));
+        assert_eq!(write(&mut paks, port, 0xC000, 0), 0);
+        assert!(!paks.is_turning(port));
+    }
+    // The first bank of the memory next to the motor.
+    assert_eq!(write(&mut paks, 0, 0x8000, 0), 0x80);
+    assert_eq!(write(&mut paks, 1, 0x8000, 0), 0);
+
+    paks.first = Plugged::Memory;
+    assert_eq!(write(&mut paks, 0, 0x8000, 0x80), 0);
+    assert_eq!(write(&mut paks, 0, 0x0020, 7), 7);
+    paks.first = Plugged::Motor;
+    assert_eq!(write(&mut paks, 0, 0x8000, 0x80), 0x80);
+    assert_eq!(write(&mut paks, 0, 0x0020, 7), 0);
 }
 
 #[test]
@@ -109,4 +146,23 @@ fn flash_is_erased_and_written_by_commands() {
     saves.write32(COMMAND, 0x7800_0000);
     assert_eq!(saves.bytes[FLASH + 0x4100], 0xFF);
     assert_eq!(saves.bytes[FLASH + 0x100], 0x55);
+}
+
+#[test]
+fn the_frontend_hears_of_the_motor() {
+    const { assert!(Console::HAS_RUMBLE) };
+    let mut rom = vec![0; 0x1000];
+    rom[..4].copy_from_slice(&[0x80, 0x37, 0x12, 0x40]);
+    // The code of GoldenEye, which looks for a memory first.
+    rom[0x3B..0x3F].copy_from_slice(b"NGEE");
+    let mut console = Console::new(&rom).unwrap();
+    assert_eq!(console.si.paks.first, Plugged::Motor);
+    for (at, value) in [(0x8000, 0x80), (0xC000, 1)] {
+        let paks = &mut console.si.paks;
+        paks.write(0, at, &[value; 32], &mut console.saves);
+    }
+    assert_eq!(console.rumble()[..2], [[0xFFFF, 0], [0, 0]]);
+    console.restart();
+    assert_eq!(console.rumble()[0], [0, 0]);
+    assert_eq!(console.si.paks.first, Plugged::Motor);
 }

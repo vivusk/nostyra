@@ -6,6 +6,8 @@ pub struct Cartridge {
     /// In the word order of `memory.rs`.
     rom: Vec<u8>,
     pub is_pal: bool,
+    /// The two letters in the middle of its code, which say what game it is.
+    pub code: [u8; 2],
     /// The EEPROM has 2048 bytes, not 512.
     pub has_large_eeprom: bool,
 }
@@ -78,6 +80,7 @@ impl Cartridge {
         Some(Self {
             rom,
             is_pal,
+            code,
             has_large_eeprom,
         })
     }
