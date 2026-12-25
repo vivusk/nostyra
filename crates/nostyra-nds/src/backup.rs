@@ -9,6 +9,8 @@ use nostyra_core_kit::{state_fields, StateCodec, StateItem};
 
 use crate::backup_width::Beginning;
 
+/// Larger chips (flash of 8 MiB, in one or two games) are not there: nothing is written to them,
+/// see [`Backup::is_too_large`].
 pub const MOST: usize = 1 << 20;
 
 /// Commands.
@@ -95,6 +97,7 @@ impl Backup {
     /// The console starts again. The memory stays.
     pub fn reset(&mut self) {
         (self.status, self.command, self.received) = (0, 0, 0);
+        self.beginning.close();
         self.talks_to = FOR_NOBODY;
     }
 
@@ -117,6 +120,13 @@ impl Backup {
             _ if self.is_written && !self.is_flash && reach <= 128 * KIB => 128 * KIB,
             _ => reach.next_power_of_two().clamp(256 * KIB, MOST),
         }
+    }
+
+    /// The game has used a place that the largest chip we know does not have. What it writes from
+    /// now on is ignored, as a part of it would end up on top of another one: so a save file
+    /// from elsewhere stays as it is.
+    fn is_too_large(&self) -> bool {
+        self.width == 3 && self.reach as usize > MOST
     }
 
     /// Never less than what holds something: the file may be the only copy.
@@ -146,7 +156,7 @@ impl Backup {
         StateItem::sync(self, codec);
         if codec.is_loading() {
             self.width = self.width.min(3);
-            self.reach = self.reach.min(MOST as u32);
+            self.reach = self.reach.min(1 << 24);
             self.beginning.repair();
         }
     }
@@ -271,7 +281,10 @@ impl Backup {
         let skipped = u32::from(width) + u32::from(is_fast && width == 3) + 1;
         let first = self.beginning.address(width) | u32::from(is_fast && width == 1) << 8;
         match at.checked_sub(skipped) {
-            Some(ahead) if width != 0 => self.data[(first + ahead) as usize & (MOST - 1)],
+            Some(ahead) if width != 0 => {
+                let at = first.saturating_add(ahead) as usize;
+                self.data.get(at).copied().unwrap_or(0xFF)
+            }
             _ => 0xFF,
         }
     }
@@ -325,6 +338,8 @@ impl Backup {
         };
         if self.status & WRITES_ENABLED != 0 {
             self.touch();
+        }
+        if self.status & WRITES_ENABLED != 0 && !self.is_too_large() {
             self.is_written = true;
             let first = self.address as usize & (self.chip_size() - 1) & !(size - 1);
             self.data[first..first + size].fill(0xFF);
@@ -333,15 +348,14 @@ impl Backup {
 
     /// The game uses this place: so the chip has it.
     fn touch(&mut self) {
-        let end = (self.address + 1).min(MOST as u32);
-        self.reach = self.reach.max(end);
+        self.reach = self.reach.max(self.address.saturating_add(1));
     }
 
     /// A byte of the data itself.
     fn pass(&mut self, value: u8) -> u8 {
         self.touch();
         let reads = matches!(self.command, READ | READ_FAST);
-        if !reads && self.status & WRITES_ENABLED == 0 {
+        if !reads && (self.status & WRITES_ENABLED == 0 || self.is_too_large()) {
             return 0xFF;
         }
         if !reads {
@@ -350,8 +364,9 @@ impl Backup {
         }
         let at = self.address as usize & (self.chip_size() - 1);
         if reads {
+            let is_there = self.address as usize & 0xFF_FFFF < MOST;
             self.address = self.address.wrapping_add(1) & 0xFF_FFFF;
-            return self.data[at];
+            return if is_there { self.data[at] } else { 0xFF };
         }
         // Flash can only clear bits, unless it writes the whole page anew.
         self.data[at] = if self.is_flash && self.command == PROGRAM {

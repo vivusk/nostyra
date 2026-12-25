@@ -467,3 +467,46 @@ fn any_bytes_do_no_harm() {
         assert!(size.is_power_of_two() && (512..=MOST).contains(&size));
     }
 }
+
+/// The console is switched off and on while a game reads. The first thing the game does then is
+/// to ask for permission to write.
+#[test]
+fn a_reset_ends_a_command() {
+    for style in STYLES {
+        for cut in 1..60 {
+            let mut chip = Backup::new(b"BABC");
+            chip.memory()[..8 * KIB].fill(0x42);
+            for at in 0..cut {
+                let byte = [READ, 0, 0x40].get(at).copied().unwrap_or(0);
+                chip.exchange(byte, sender(style, at, 2, true));
+            }
+            chip.reset();
+            send(&mut chip, ENABLE_WRITES, &[], &[]);
+            let is_whole = chip.memory()[..8 * KIB].iter().all(|&byte| byte == 0x42);
+            assert!(is_whole, "{style:?}, after {cut} bytes");
+        }
+    }
+}
+
+/// Chips of 8 MiB are not there. What a game with such a chip writes must not end up in other
+/// places, and a file that somebody brings along stays as it is.
+#[test]
+fn flash_that_is_too_large_is_left_alone() {
+    let mut chip = Backup::new(b"BABC");
+    let file = noise(&mut Random(5), MOST);
+    chip.memory().copy_from_slice(&file);
+    let far = [0x10, 0, 0];
+    assert_eq!(send(&mut chip, READ, &[0, 0, 0], &[0]), file[..1]);
+    assert_eq!(send(&mut chip, READ, &far, &[0]), [0xFF]);
+    for address in [far, [0, 0, 0], [0x7F, 0xFF, 0]] {
+        for (command, data) in [
+            (WRITE_PAGE, &[7; 16][..]),
+            (PROGRAM, &[7]),
+            (ERASE_PAGE, &[]),
+        ] {
+            send(&mut chip, ENABLE_WRITES, &[], &[]);
+            send(&mut chip, command, &address, data);
+            assert!(*chip.memory() == file[..], "{command:X} at {address:X?}");
+        }
+    }
+}
