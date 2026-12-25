@@ -56,12 +56,12 @@ impl Console {
     fn copy_from_cartridge(&mut self, length: u32) {
         let (to, from) = (self.pi.ram_address, self.pi.cart_address);
         let length = ((length + 1) & !1).min((RAM as u32).saturating_sub(to));
+        self.before_writing(to as usize, length as usize);
         if DOMAIN.contains(&from) {
             self.saves.copy_to_ram(from, &mut self.ram, to, length);
         } else {
             self.cartridge.copy(from, &mut self.ram, to, length);
         }
-        self.code.written_range(to as usize, length as usize);
         self.pi.ram_address = to.wrapping_add(length) & 0x00FF_FFFE;
         self.pi.cart_address = from.wrapping_add(length);
     }
@@ -71,6 +71,7 @@ impl Console {
         let (from, to) = (self.pi.ram_address, self.pi.cart_address);
         let length = ((length + 1) & !1).min((RAM as u32).saturating_sub(from));
         if DOMAIN.contains(&to) {
+            self.before_reading(from as usize, length as usize);
             self.saves.copy_from_ram(to, &self.ram, from, length);
         }
         self.pi.ram_address = from.wrapping_add(length) & 0x00FF_FFFE;

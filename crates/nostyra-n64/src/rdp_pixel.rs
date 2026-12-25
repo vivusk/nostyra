@@ -6,10 +6,10 @@
 //! order inside of a batch makes no difference.
 
 use crate::memory::Ram;
-use crate::rdp::Rdp;
 use crate::rdp_combine::Sources;
 use crate::rdp_depth;
 use crate::rdp_modes::{Blend, Cycle, Modes};
+use crate::rdp_pipeline::{Image, Pipeline};
 use crate::rdp_sample::{convert, sample};
 
 /// Pixels per batch.
@@ -105,7 +105,7 @@ pub struct Primitive {
 const MAGIC_SQUARE: [[i32; 4]; 4] = [[0, 6, 1, 7], [4, 2, 5, 3], [3, 5, 2, 4], [7, 1, 6, 0]];
 const BAYER: [[i32; 4]; 4] = [[0, 4, 1, 5], [4, 0, 5, 1], [3, 7, 2, 6], [7, 3, 6, 2]];
 
-impl Rdp {
+impl Pipeline {
     /// Draws all pixels that are waiting.
     #[cfg_attr(target_arch = "wasm32", target_feature(enable = "simd128"))]
     pub(crate) fn flush(&mut self, primitive: &Primitive, ram: &mut Ram) {
@@ -263,7 +263,7 @@ fn divide(batch: &mut Batch, blocks: usize) {
     }
 }
 
-fn read_image(batch: &mut Batch, count: usize, image: &crate::rdp::Image, ram: &Ram) {
+fn read_image(batch: &mut Batch, count: usize, image: &Image, ram: &Ram) {
     let [red, green, blue] = &mut batch.old;
     let old = red
         .as_flattened_mut()
@@ -465,7 +465,7 @@ fn dither(batch: &mut Batch, blocks: usize, modes: &Modes, noise: &mut u32) {
     }
 }
 
-fn write_image(batch: &mut Batch, count: usize, image: &crate::rdp::Image, ram: &mut Ram) {
+fn write_image(batch: &mut Batch, count: usize, image: &Image, ram: &mut Ram) {
     let blocks = count.div_ceil(8);
     // Packed first, eight at a time.
     let mut packed = [[0; 8]; BLOCKS];

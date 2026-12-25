@@ -114,6 +114,7 @@ impl Console {
         self.schedule(Event::Ai, self.ai.ends);
         self.interrupt(interrupt::AI);
         if self.outputs.audio {
+            self.before_reading(buffer.address as usize, buffer.length as usize);
             let samples =
                 (0..buffer.length / 2).map(|n| self.ram.read16(buffer.address + n * 2) as i16);
             self.ai.samples.extend(samples);

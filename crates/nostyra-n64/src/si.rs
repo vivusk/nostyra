@@ -227,6 +227,7 @@ impl Console {
                 self.si.reading = register == 1;
                 self.si.busy = true;
                 if register == 4 {
+                    self.before_reading(self.si.ram_address as usize, 64);
                     for n in 0..64 {
                         self.si.pif[n as usize] = self.ram.read8(self.si.ram_address + n);
                     }
@@ -249,11 +250,11 @@ impl Console {
                 let large = self.cartridge.has_large_eeprom;
                 self.si.talk(&mut self.saves, large);
             }
+            self.before_writing(self.si.ram_address as usize, 64);
             for n in 0..64 {
                 self.ram
                     .write8(self.si.ram_address + n, self.si.pif[n as usize]);
             }
-            self.code.written_range(self.si.ram_address as usize, 64);
         }
         self.interrupt(interrupt::SI);
     }

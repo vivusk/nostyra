@@ -1,6 +1,6 @@
 //! Runs decoded blocks of the CPU.
 
-use crate::code::{DATA_MISS, ELSEWHERE};
+use crate::code::{DATA_MISS, ELSEWHERE, LONGEST_BYTES};
 use crate::console::Console;
 use crate::cpu::{exception, status, Fault};
 use crate::memory::RAM;
@@ -19,7 +19,8 @@ impl Console {
                 let at = offset as usize >> 2;
                 let mut block = self.code.block(at);
                 if block == 0 {
-                    block = self.code.decode_block(&self.ram, at);
+                    self.before_reading(at * 4, LONGEST_BYTES);
+                    block = self.code.decode_block(&mut self.ram, at);
                 }
                 self.clock += self.caches.fetch(offset, u32::from(block & 63).max(1) * 4);
                 if block == 0 {
@@ -60,7 +61,8 @@ impl Console {
                             let at = physical as usize >> 2;
                             let mut block = self.code.block(at);
                             if block == 0 {
-                                block = self.code.decode_block(&self.ram, at);
+                                self.before_reading(at * 4, LONGEST_BYTES);
+                                block = self.code.decode_block(&mut self.ram, at);
                             }
                             if block != 0 {
                                 let bytes = u32::from(block & 63) * 4;
@@ -184,6 +186,7 @@ impl Console {
                         if !self.caches.has(offset) {
                             self.clock += DATA_MISS;
                         }
+                        self.before_read(offset);
                         self.ram.$read(offset).into()
                     } else {
                         match self.load_slowly(address, $size, now!()) {
@@ -202,8 +205,8 @@ impl Console {
                         if !self.caches.has(offset) {
                             self.clock += DATA_MISS;
                         }
+                        self.before_write(offset);
                         self.ram.$write(offset, value as $kind);
-                        self.code.written(offset);
                     } else if let Err(code) = self.store_slowly(address, $size, value, now!()) {
                         fault!(code);
                     }

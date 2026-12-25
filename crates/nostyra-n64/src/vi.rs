@@ -1,5 +1,7 @@
 //! The Video Interface: timing of the picture, and the filters between RAM and screen.
 
+use std::ops::Range;
+
 use crate::ai::{NTSC_CLOCK, PAL_CLOCK};
 use crate::console::{interrupt, Console, Event, CPU_CLOCK, NEVER};
 use crate::memory::{Ram, RAM};
@@ -28,14 +30,14 @@ const LINE_BUFFER: usize = MAX_WIDTH + 2 * MARGIN;
 
 /// One line of the picture in RAM. Colours are 0 to 255.
 #[derive(Clone)]
-struct Line {
+pub struct Line {
     colours: [[i16; LINE_BUFFER]; 3],
     /// How much of the pixel is covered, less one: 7 is all of it.
     coverage: [i16; LINE_BUFFER],
 }
 
 impl Line {
-    const BLACK: Self = Self {
+    pub const BLACK: Self = Self {
         colours: [[0; LINE_BUFFER]; 3],
         coverage: [7; LINE_BUFFER],
     };
@@ -79,8 +81,8 @@ impl Vi {
         self.registers[TOTAL] & 1 == 0
     }
 
-    /// Makes the picture that the registers describe.
-    pub fn draw(&mut self, ram: &Ram) {
+    /// The picture that the registers describe. `None` if nothing is shown.
+    pub fn screen(&self) -> Option<Screen> {
         let r = &self.registers;
         let kind = r[CONTROL] & 3;
         let stride = (r[WIDTH] & 0xFFF) as usize;
@@ -88,50 +90,131 @@ impl Vi {
         let columns = shown(r[HORIZONTAL]);
         let rows = shown(r[VERTICAL]) / 2;
         let width = (columns * (r[X_SCALE] & 0xFFF) as usize).div_ceil(1024);
-        let mut height = (rows * (r[Y_SCALE] & 0xFFF) as usize).div_ceil(1024);
+        let height = (rows * (r[Y_SCALE] & 0xFFF) as usize).div_ceil(1024);
         // The VI leaves the first and the last pixels of a line black while its filters load.
         // Games leave garbage there.
         let hidden = |dots: usize| (dots * (r[X_SCALE] & 0xFFF) as usize).div_ceil(1024);
         let (left, right) = (hidden(8), hidden(7));
         let width = width.min(MAX_WIDTH);
         if width <= left + right || height == 0 || kind < 2 || stride == 0 {
-            self.pixels.fill(0);
-            return;
+            return None;
         }
         // Both fields together show every line of an interlaced picture. If they lie between
         // each other in RAM, each field steps over the lines of the other one. If not, the
         // scale lets each field run over the whole picture.
         let woven = self.is_interlaced() && r[CONTROL] & 1 << 6 != 0 && stride >= 2 * width;
-        height = height.min(if woven { MAX_HEIGHT / 2 } else { MAX_HEIGHT });
-        self.width = width - left - right;
-        self.height = if woven { height * 2 } else { height };
-        let origin = r[ORIGIN] as usize & 0x00FF_FFFF;
         let mode = r[CONTROL] >> 8 & 3;
-        let filters = Filters {
-            smooth: mode < 2,
-            undither: r[CONTROL] >> 16 & 1 != 0 && kind == 2,
-            divot: r[CONTROL] >> 4 & 1 != 0,
-        };
-        let size = if kind == 3 { 4 } else { 2 };
-        let row = |y: usize| origin + y * stride * size;
+        Some(Screen {
+            origin: r[ORIGIN] as usize & 0x00FF_FFFF,
+            stride,
+            size: if kind == 3 { 4 } else { 2 },
+            width,
+            height: height.min(if woven { MAX_HEIGHT / 2 } else { MAX_HEIGHT }),
+            left,
+            shown: width - left - right,
+            woven,
+            filters: Filters {
+                smooth: mode < 2,
+                undither: r[CONTROL] >> 16 & 1 != 0 && kind == 2,
+                divot: r[CONTROL] >> 4 & 1 != 0,
+            },
+        })
+    }
 
-        self.lines[0] = Line::BLACK;
-        read_line(ram, row(0), size, width, &mut self.lines[1]);
-        for y in 0..height {
-            let [_, _, below] = &mut *self.lines;
-            if y + 1 < height {
-                read_line(ram, row(y + 1), size, width, below);
-            } else {
-                *below = Line::BLACK;
-            }
-            let to = if woven {
-                y * 2 + usize::from(self.odd_field)
-            } else {
-                y
-            } * MAX_WIDTH;
-            let output = &mut self.pixels[to..to + self.width];
-            filters.show(&self.lines, width, left, output);
-            self.lines.rotate_left(1);
+    /// Gets ready for a new picture and says what will be on it. `None` if it is black, and
+    /// done.
+    pub fn begin(&mut self) -> Option<Screen> {
+        let screen = self.screen();
+        if let Some(screen) = &screen {
+            self.width = screen.shown;
+            self.height = screen.height * if screen.woven { 2 } else { 1 };
+        } else {
+            self.pixels.fill(0);
+        }
+        screen
+    }
+
+    /// Where some lines of the picture go to, and how many pixels further the next one is.
+    fn place(&self, screen: &Screen, row: usize) -> (usize, usize) {
+        if screen.woven {
+            let odd = usize::from(self.odd_field);
+            ((row * 2 + odd) * MAX_WIDTH, 2 * MAX_WIDTH)
+        } else {
+            (row * MAX_WIDTH, MAX_WIDTH)
+        }
+    }
+
+    pub fn draw(&mut self, screen: &Screen, rows: Range<usize>, ram: &Ram) {
+        let (at, step) = self.place(screen, rows.start);
+        screen.draw(rows, ram, &mut self.lines, &mut self.pixels[at..], step);
+    }
+
+    /// Puts lines in that somebody else has drawn.
+    pub fn put(&mut self, screen: &Screen, first: usize, pixels: &[u32]) {
+        let (at, step) = self.place(screen, first);
+        let targets = self.pixels[at..].chunks_mut(step);
+        for (target, line) in targets.zip(pixels.chunks_exact(screen.shown)) {
+            target[..screen.shown].copy_from_slice(line);
+        }
+    }
+}
+
+/// A picture in RAM, and what of it is shown.
+#[derive(Clone, Copy)]
+pub struct Screen {
+    origin: usize,
+    /// Pixels from line to line.
+    stride: usize,
+    /// Bytes per pixel.
+    size: usize,
+    width: usize,
+    pub height: usize,
+    /// Pixels on the left that are left out.
+    left: usize,
+    /// How many are shown.
+    pub shown: usize,
+    /// The two fields lie between each other.
+    woven: bool,
+    filters: Filters,
+}
+
+impl Screen {
+    fn row(&self, y: usize) -> usize {
+        self.origin + y * self.stride * self.size
+    }
+
+    /// The part of RAM that some lines are made from. Their neighbours have a part in it.
+    pub fn bytes(&self, rows: Range<usize>) -> Range<usize> {
+        let (first, last) = (rows.start.saturating_sub(1), rows.end.min(self.height - 1));
+        let end = self.row(last) + self.width * self.size;
+        self.row(first).min(RAM)..end.min(RAM)
+    }
+
+    fn read(&self, ram: &Ram, y: usize, line: &mut Line) {
+        if y < self.height {
+            read_line(ram, self.row(y), self.size, self.width, line);
+        } else {
+            *line = Line::BLACK;
+        }
+    }
+
+    /// Draws some lines, each one `step` pixels behind the one before.
+    pub fn draw(
+        &self,
+        rows: Range<usize>,
+        ram: &Ram,
+        lines: &mut [Line; 3],
+        pixels: &mut [u32],
+        step: usize,
+    ) {
+        // There is nothing above the first line.
+        self.read(ram, rows.start.wrapping_sub(1), &mut lines[0]);
+        self.read(ram, rows.start, &mut lines[1]);
+        for (y, output) in rows.zip(pixels.chunks_mut(step)) {
+            self.read(ram, y + 1, &mut lines[2]);
+            self.filters
+                .show(lines, self.width, self.left, &mut output[..self.shown]);
+            lines.rotate_left(1);
         }
     }
 }
@@ -174,6 +257,7 @@ fn read_line(ram: &Ram, at: usize, size: usize, width: usize, line: &mut Line) {
     }
 }
 
+#[derive(Clone, Copy)]
 struct Filters {
     /// Mixes pixels on edges with what is behind them.
     smooth: bool,

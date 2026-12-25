@@ -7,7 +7,7 @@
 //! The caches only count for timing. What runs, and what is read, is always what is in
 //! memory.
 
-use crate::memory::{Ram, RAM};
+use crate::memory::{mark, Ram, PAGE, RAM};
 use crate::op::{cycles, decode, ends_block, is_jump, waits_for_load, Op};
 
 const RAM_OPS: usize = RAM / 4;
@@ -18,8 +18,9 @@ const OPS: usize = RAM_OPS + 64;
 /// The longest block, without the slot of its jump, and what it may cost.
 const LONGEST: usize = 32;
 const COSTLIEST: u32 = 900;
+/// No block looks at more of RAM than this.
+pub const LONGEST_BYTES: usize = (LONGEST + 2) * 4;
 
-const PAGE: usize = 4096;
 /// The smallest piece of RAM that is told apart for code.
 const PIECE: usize = 64;
 
@@ -28,7 +29,6 @@ pub struct Code {
     /// Per instruction, the block that starts there: length in the lower six bits, cost in
     /// cycles above. 0: not known yet.
     blocks: Box<[u16; OPS]>,
-    pages: Box<[bool; RAM / PAGE]>,
     pieces: Box<[bool; RAM / PIECE]>,
     /// Status.FR, on which the decoded form depends.
     pub full_fpu: bool,
@@ -46,7 +46,6 @@ impl Code {
         Self {
             ops: filled(Op::UNDECODED),
             blocks: filled(0),
-            pages: filled(false),
             pieces: filled(false),
             full_fpu: false,
         }
@@ -63,29 +62,9 @@ impl Code {
         self.blocks[at]
     }
 
-    /// Tells of a write to RAM.
-    #[inline(always)]
-    pub fn written(&mut self, at: u32) {
-        if self.pages[(at as usize / PAGE) & (RAM / PAGE - 1)] {
-            self.forget(at as usize & (RAM - 1), 1);
-        }
-    }
-
-    /// Tells of many written bytes.
-    pub fn written_range(&mut self, at: usize, length: usize) {
-        let end = (at + length).min(RAM);
-        let mut page = at & !(PAGE - 1);
-        while page < end {
-            if self.pages[page / PAGE] {
-                let from = page.max(at);
-                self.forget(from, (page + PAGE).min(end) - from);
-            }
-            page += PAGE;
-        }
-    }
-
+    /// Something new is written to a place on a page with the mark for code.
     #[inline(never)]
-    fn forget(&mut self, at: usize, length: usize) {
+    pub fn forget(&mut self, at: usize, length: usize) {
         let pieces = at / PIECE..(at + length).div_ceil(PIECE);
         for piece in pieces {
             if std::mem::take(&mut self.pieces[piece]) {
@@ -98,9 +77,10 @@ impl Code {
         }
     }
 
-    pub fn forget_all(&mut self) {
-        for page in 0..RAM / PAGE {
-            if std::mem::take(&mut self.pages[page]) {
+    pub fn forget_all(&mut self, ram: &mut Ram) {
+        for (page, marks) in ram.marks.iter_mut().enumerate() {
+            if *marks & mark::CODE != 0 {
+                *marks &= !mark::CODE;
                 self.forget(page * PAGE, PAGE);
             }
         }
@@ -109,7 +89,7 @@ impl Code {
     /// Decodes the block at an index of RAM. 0 if it has to be put together elsewhere,
     /// because its jump has the slot on the next page.
     #[inline(never)]
-    pub fn decode_block(&mut self, ram: &Ram, at: usize) -> u16 {
+    pub fn decode_block(&mut self, ram: &mut Ram, at: usize) -> u16 {
         let page_end = (at | (PAGE / 4 - 1)) + 1;
         let word = |index: usize| ram.read32(index as u32 * 4);
         if at + 1 == page_end && is_jump(word(at)) {
@@ -121,7 +101,7 @@ impl Code {
         for piece in at * 4 / PIECE..=last * 4 / PIECE {
             self.pieces[piece] = true;
         }
-        self.pages[at * 4 / PAGE] = true;
+        ram.marks[at * 4 / PAGE] |= mark::CODE;
         self.blocks[at] = block;
         block
     }

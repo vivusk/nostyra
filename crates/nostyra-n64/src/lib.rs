@@ -21,7 +21,10 @@ pub mod profile;
 mod rdp;
 mod rdp_combine;
 mod rdp_depth;
+mod rdp_helper;
 mod rdp_modes;
+mod rdp_outline;
+mod rdp_pipeline;
 mod rdp_pixel;
 mod rdp_sample;
 mod rdp_span;
@@ -33,10 +36,14 @@ mod save_state;
 #[cfg(test)]
 mod save_tests;
 mod saves;
+mod sharing;
 mod si;
 pub mod soft_float;
 #[cfg(test)]
 mod state_tests;
+#[cfg(test)]
+#[cfg(not(target_family = "wasm"))]
+mod thread_tests;
 mod vector;
 mod vi;
 #[cfg(test)]

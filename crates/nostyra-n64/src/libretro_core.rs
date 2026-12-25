@@ -2,7 +2,9 @@
 
 use std::ffi::{c_uint, CStr};
 
-use nostyra_core_kit::{AvInfo, Content, Input, Machine, Memory, Outputs, Picture, MAX_PORTS};
+use nostyra_core_kit::{
+    AvInfo, Content, Input, Machine, Memory, Outputs, Picture, Startup, MAX_PORTS,
+};
 
 use crate::console::Console;
 use crate::vi::{MAX_HEIGHT, MAX_WIDTH};
@@ -18,8 +20,20 @@ impl Machine for Console {
     const BUTTONS: c_uint = 14;
     const HAS_STICKS: bool = true;
 
+    const OPTIONS: &'static [(&'static CStr, &'static CStr)] = &[(
+        c"nostyra_n64_drawing_thread",
+        c"Draw on a second processor; enabled|disabled",
+    )];
+
     fn load(content: &Content<'_>, _: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Self> {
         Self::new(content.data)
+    }
+
+    fn start(startup: &Startup<'_>) -> Result<Self, String> {
+        let mut console = Self::new(startup.content.data).ok_or_else(String::new)?;
+        let choice = (startup.option)(c"nostyra_n64_drawing_thread");
+        console.draw_on_a_thread(choice.as_deref() != Some("disabled"));
+        Ok(console)
     }
 
     fn av_info(console: Option<&Self>) -> AvInfo {
@@ -71,7 +85,11 @@ impl Machine for Console {
         match kind {
             Memory::Battery => &mut self.saves.bytes[..],
             Memory::Clock => &mut [],
-            Memory::Work => &mut self.ram.bytes[..],
+            Memory::Work => {
+                // Two machines on a network compare it, so nothing may be missing.
+                self.recall_drawing();
+                &mut self.ram.bytes[..]
+            }
         }
     }
 }

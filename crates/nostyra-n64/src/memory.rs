@@ -4,13 +4,41 @@
 //! order instead, which makes words quick everywhere, also in WebAssembly, which cannot swap
 //! bytes. Byte `n` of the console is at `n ^ 3`, the 16 bits at `n` are at `n ^ 2`.
 
+use std::ops::Range;
+
 /// With the Expansion Pak.
 pub const RAM: usize = 8 << 20;
+/// Pages have marks for those who have to know when somebody touches them.
+pub const PAGE: usize = 4096;
+pub const PAGES: usize = RAM / PAGE;
+
+pub mod mark {
+    /// Somewhere on the page is decoded code.
+    pub const CODE: u8 = 1;
+    /// The drawing thread has a copy of the page with everything in it.
+    pub const COPIED: u8 = 1 << 1;
+    /// The copy is newer than the page in some part: something was drawn there.
+    pub const AWAY: u8 = 1 << 2;
+}
+
+/// Takes some bytes apart at the borders of pages. Behind the end of RAM it begins anew.
+pub fn pieces(at: usize, length: usize) -> impl Iterator<Item = Range<usize>> {
+    let end = at + length.min(RAM);
+    let mut next = at;
+    std::iter::from_fn(move || {
+        let from = next;
+        next = end.min((from / PAGE + 1) * PAGE);
+        let place = from % RAM;
+        (from < end).then(|| place..place + next - from)
+    })
+}
 
 pub struct Ram {
     pub bytes: Box<[u8; RAM]>,
     /// The ninth bits that only RDP and VI can see: two per 16 bits.
     pub hidden: Box<[u8; RAM / 2]>,
+    /// See [`mark`].
+    pub marks: Box<[u8; PAGES]>,
 }
 
 pub fn zeroed<const N: usize>() -> Box<[u8; N]> {
@@ -25,7 +53,13 @@ impl Ram {
         Self {
             bytes: zeroed(),
             hidden: zeroed(),
+            marks: zeroed(),
         }
+    }
+
+    #[inline(always)]
+    pub fn marks_at(&self, at: u32) -> u8 {
+        self.marks[at as usize / PAGE % PAGES]
     }
 
     #[inline(always)]

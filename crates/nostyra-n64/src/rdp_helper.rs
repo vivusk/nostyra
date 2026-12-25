@@ -1,0 +1,479 @@
+//! A thread that draws for the RDP, with the same pipeline as without it.
+//!
+//! It has a copy of RAM of its own, so the two threads never touch the same memory. Pages
+//! that a command needs go along with it. What is drawn is only in the copy at first; the
+//! page is marked as away, and whoever touches that part of it in RAM has it brought back
+//! before. That waits for just the commands that drew there. The time that the commands take on the
+//! console is known without drawing them, from [`Outline`]. So the machine does the same
+//! things at the same time, wherever the pictures are made.
+
+use std::collections::VecDeque;
+use std::ops::Range;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::thread::JoinHandle;
+
+use crate::memory::{mark, pieces, Ram, PAGE, PAGES};
+use crate::rdp_outline::{Area, Needs, Outline};
+use crate::rdp_pipeline::{length, Pipeline};
+use crate::vi::{Line, Screen, Vi};
+
+/// Cycles of the RCP that make a packet large enough to send.
+const ENOUGH: u64 = 8000;
+/// Then the other side has to wait.
+const LONGEST_QUEUE: usize = 256;
+/// The bytes of a page and its hidden bits.
+const SENT_PAGE: usize = PAGE + PAGE / 2;
+/// Pages that are brought back at once, because programs read on.
+const RUN: usize = 16;
+
+enum Step {
+    /// A page as it is in RAM now, except for the part that the helper has drawn on.
+    Page(usize, Range<usize>),
+    /// So many words of commands.
+    Words(usize),
+}
+
+#[derive(Default)]
+struct Packet {
+    /// The settings to go on with.
+    pipeline: Option<Box<Pipeline>>,
+    steps: Vec<Step>,
+    words: Vec<u64>,
+    pages: Vec<u8>,
+    /// The settings are wanted back afterwards.
+    is_last: bool,
+}
+
+struct Request {
+    pages: Vec<usize>,
+    /// Lines of the picture on the screen that the helper is to draw.
+    screen: Option<(Screen, Range<usize>)>,
+    /// The packet that has to be done before.
+    after: u64,
+}
+
+/// What lies between the two threads.
+#[derive(Default)]
+struct Desk {
+    queue: VecDeque<Packet>,
+    /// Used packets, for their room.
+    empty: Vec<Packet>,
+    /// How many packets are drawn.
+    done: u64,
+    request: Option<Request>,
+    answer: Option<Vec<u8>>,
+    lines: Option<Vec<u32>>,
+    pipeline: Option<Box<Pipeline>>,
+    helper_waits: bool,
+    machine_waits: bool,
+    is_closing: bool,
+    has_ended: bool,
+}
+
+#[derive(Default)]
+struct Shared {
+    desk: Mutex<Desk>,
+    for_helper: Condvar,
+    for_machine: Condvar,
+}
+
+impl Shared {
+    fn desk(&self) -> MutexGuard<'_, Desk> {
+        self.desk.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Waits until the helper has something.
+    fn wait_for<T>(&self, mut look: impl FnMut(&mut Desk) -> Option<T>) -> T {
+        let mut desk = self.desk();
+        loop {
+            if let Some(found) = look(&mut desk) {
+                return found;
+            }
+            assert!(!desk.has_ended, "the drawing thread has failed");
+            desk.machine_waits = true;
+            desk = self
+                .for_machine
+                .wait(desk)
+                .unwrap_or_else(PoisonError::into_inner);
+            desk.machine_waits = false;
+        }
+    }
+
+    fn tell_machine(&self, desk: &Desk) {
+        if desk.machine_waits {
+            self.for_machine.notify_one();
+        }
+    }
+}
+
+/// Tells the machine that nobody draws any more, also after a panic.
+struct End<'a>(&'a Shared);
+
+impl Drop for End<'_> {
+    fn drop(&mut self) {
+        self.0.desk().has_ended = true;
+        self.0.for_machine.notify_one();
+    }
+}
+
+fn help(shared: &Shared) {
+    let _end = End(shared);
+    let mut ram = Ram::new();
+    let mut pipeline = Box::new(Pipeline::new());
+    let mut lines = Box::new([Line::BLACK, Line::BLACK, Line::BLACK]);
+    let mut desk = shared.desk();
+    while !desk.is_closing {
+        let done = desk.done;
+        if let Some(request) = desk.request.take_if(|request| request.after <= done) {
+            // Before all that is still to be drawn, because the machine stands still.
+            drop(desk);
+            let mut bytes = Vec::with_capacity(request.pages.len() * SENT_PAGE);
+            for page in request.pages {
+                put_page(&ram, page, &mut bytes);
+            }
+            desk = shared.desk();
+            desk.answer = Some(bytes);
+            shared.tell_machine(&desk);
+            if let Some((screen, rows)) = request.screen {
+                drop(desk);
+                let mut pixels = vec![0; rows.len() * screen.shown];
+                screen.draw(rows, &ram, &mut lines, &mut pixels, screen.shown);
+                desk = shared.desk();
+                desk.lines = Some(pixels);
+                shared.tell_machine(&desk);
+            }
+        } else if let Some(mut packet) = desk.queue.pop_front() {
+            drop(desk);
+            packet.draw(&mut pipeline, &mut ram);
+            let result = packet
+                .is_last
+                .then(|| std::mem::replace(&mut pipeline, Box::new(Pipeline::new())));
+            packet.clear();
+            desk = shared.desk();
+            desk.empty.push(packet);
+            desk.done += 1;
+            if result.is_some() {
+                desk.pipeline = result;
+            }
+            shared.tell_machine(&desk);
+        } else {
+            desk.helper_waits = true;
+            desk = shared
+                .for_helper
+                .wait(desk)
+                .unwrap_or_else(PoisonError::into_inner);
+            desk.helper_waits = false;
+        }
+    }
+}
+
+fn put_page(ram: &Ram, page: usize, bytes: &mut Vec<u8>) {
+    let at = page * PAGE;
+    bytes.extend_from_slice(&ram.bytes[at..at + PAGE]);
+    bytes.extend_from_slice(&ram.hidden[at / 2..(at + PAGE) / 2]);
+}
+
+/// Takes a part of a page over.
+fn take_page(ram: &mut Ram, page: usize, bytes: &[u8; SENT_PAGE], part: Range<usize>) {
+    let at = page * PAGE;
+    let (visible, hidden) = bytes.split_at(PAGE);
+    let half = part.start / 2..part.end / 2;
+    ram.bytes[at + part.start..at + part.end].copy_from_slice(&visible[part]);
+    ram.hidden[at / 2 + half.start..at / 2 + half.end].copy_from_slice(&hidden[half]);
+}
+
+impl Packet {
+    fn draw(&mut self, pipeline: &mut Box<Pipeline>, ram: &mut Ram) {
+        if let Some(new) = self.pipeline.take() {
+            *pipeline = new;
+        }
+        let mut pages = self.pages.as_chunks::<SENT_PAGE>().0.iter();
+        let mut words = &self.words[..];
+        for step in &self.steps {
+            match step {
+                Step::Page(page, drawn) => {
+                    if let Some(bytes) = pages.next() {
+                        take_page(ram, *page, bytes, 0..drawn.start);
+                        take_page(ram, *page, bytes, drawn.end..PAGE);
+                    }
+                }
+                Step::Words(count) => {
+                    let (mut commands, rest) = words.split_at(*count);
+                    words = rest;
+                    while let Some(first) = commands.first() {
+                        let (command, rest) = commands.split_at(length(*first));
+                        pipeline.command(command, ram);
+                        commands = rest;
+                    }
+                }
+            }
+        }
+    }
+
+    fn clear(&mut self) {
+        self.steps.clear();
+        self.words.clear();
+        self.pages.clear();
+        self.is_last = false;
+    }
+
+    fn add_page(&mut self, page: usize, drawn: Range<usize>, ram: &Ram) {
+        put_page(ram, page, &mut self.pages);
+        self.steps.push(Step::Page(page, drawn));
+    }
+
+    fn add_command(&mut self, words: &[u64]) {
+        self.words.extend_from_slice(words);
+        if let Some(Step::Words(count)) = self.steps.last_mut() {
+            *count += words.len();
+        } else {
+            self.steps.push(Step::Words(words.len()));
+        }
+    }
+}
+
+/// What the helper has drawn on a page since it was brought back.
+#[derive(Clone, Copy)]
+struct Drawn {
+    /// The last packet that does, or that brings the page.
+    by: u64,
+    /// All of it lies between these two, which are multiples of eight.
+    from: u16,
+    to: u16,
+}
+
+impl Drawn {
+    const NOTHING: Self = Self {
+        by: 0,
+        from: 0,
+        to: 0,
+    };
+
+    fn part(&self) -> Range<usize> {
+        self.from.into()..self.to.into()
+    }
+
+    fn add(&mut self, bytes: &Range<usize>, by: u64) {
+        let from = (bytes.start % PAGE) as u16 & !7;
+        let to = ((bytes.end - 1) % PAGE) as u16 / 8 * 8 + 8;
+        (self.from, self.to) = if self.to == 0 {
+            (from, to)
+        } else {
+            (self.from.min(from), self.to.max(to))
+        };
+        self.by = by;
+    }
+
+    fn touches(&self, bytes: &Range<usize>) -> bool {
+        let start = bytes.start % PAGE;
+        start < self.to.into() && start + bytes.len() > self.from.into()
+    }
+}
+
+/// The thread, seen from the machine.
+pub struct Helper {
+    shared: Arc<Shared>,
+    thread: Option<JoinHandle<()>>,
+    /// Not sent yet.
+    packet: Packet,
+    /// Counted from 1.
+    number: u64,
+    /// The work in the packet, and in all since the helper got the settings.
+    work: u64,
+    all_work: u64,
+    /// For pages that are away.
+    drawn: Box<[Drawn; PAGES]>,
+    /// Pages that are on their way back.
+    asked: Vec<usize>,
+    /// Only while the helper has the settings.
+    outline: Option<Outline>,
+}
+
+impl Helper {
+    /// `None` if there can be no other thread.
+    pub fn start() -> Option<Self> {
+        let shared = Arc::<Shared>::default();
+        let theirs = Arc::clone(&shared);
+        let thread = std::thread::Builder::new()
+            .name("n64-rdp".into())
+            .spawn(move || help(&theirs))
+            .ok()?;
+        Some(Self {
+            shared,
+            thread: Some(thread),
+            packet: Packet::default(),
+            number: 1,
+            work: 0,
+            all_work: 0,
+            drawn: Box::new([Drawn::NOTHING; PAGES]),
+            asked: Vec::new(),
+            outline: None,
+        })
+    }
+
+    /// Has a command drawn. `pipeline` is worthless from then on, until [`Self::recall`].
+    pub fn command(&mut self, words: &[u64], pipeline: &mut Box<Pipeline>, ram: &mut Ram) -> Needs {
+        let outline = match &mut self.outline {
+            Some(outline) => outline,
+            none => {
+                let outline = none.insert(Outline::new(pipeline));
+                let new = Box::new(Pipeline::new());
+                self.packet.pipeline = Some(std::mem::replace(pipeline, new));
+                self.all_work = 0;
+                outline
+            }
+        };
+        let needs = outline.command(words);
+        for piece in needs.reads.iter().flat_map(Area::pieces) {
+            self.lend(piece.start / PAGE, ram);
+        }
+        for piece in needs.draws.iter().flatten().flat_map(Area::pieces) {
+            let page = piece.start / PAGE;
+            self.lend(page, ram);
+            ram.marks[page] |= mark::AWAY;
+            self.drawn[page].add(&piece, self.number);
+        }
+        self.packet.add_command(words);
+        self.work += needs.work;
+        self.all_work += needs.work;
+        if self.work >= ENOUGH || needs.is_last {
+            self.send();
+        }
+        needs
+    }
+
+    /// Sees to it that the helper has all of a page.
+    fn lend(&mut self, page: usize, ram: &mut Ram) {
+        if ram.marks[page] & mark::COPIED == 0 {
+            self.packet.add_page(page, self.drawn[page].part(), ram);
+            ram.marks[page] |= mark::COPIED;
+            self.drawn[page].by = self.number;
+        }
+    }
+
+    fn send(&mut self) {
+        let mut empty = self.shared.wait_for(|desk| {
+            (desk.queue.len() < LONGEST_QUEUE).then(|| desk.empty.pop().unwrap_or_default())
+        });
+        std::mem::swap(&mut empty, &mut self.packet);
+        let mut desk = self.shared.desk();
+        desk.queue.push_back(empty);
+        self.tell_helper(desk);
+        self.number += 1;
+        self.work = 0;
+    }
+
+    fn tell_helper(&self, desk: MutexGuard<'_, Desk>) {
+        let waits = desk.helper_waits;
+        drop(desk);
+        if waits {
+            self.shared.for_helper.notify_one();
+        }
+    }
+
+    /// Brings the page of these bytes back if they are away, and those behind it if they are
+    /// ready as well.
+    pub fn bring_back(&mut self, bytes: Range<usize>, ram: &mut Ram) {
+        let page = bytes.start / PAGE;
+        if !self.drawn[page].touches(&bytes) {
+            return;
+        }
+        let after = self.drawn[page].by;
+        let ready = (page..PAGES.min(page + RUN))
+            .take_while(|n| ram.marks[*n] & mark::AWAY != 0 && self.drawn[*n].by <= after)
+            .collect();
+        self.ask(ready, None);
+        self.receive(ram);
+    }
+
+    /// Asks for pages that are away, and for lines of the screen.
+    fn ask(&mut self, pages: Vec<usize>, screen: Option<(Screen, Range<usize>)>) {
+        let seen = screen.iter().flat_map(|(screen, rows)| {
+            let bytes = screen.bytes(rows.clone());
+            pieces(bytes.start, bytes.len()).map(|piece| piece.start / PAGE)
+        });
+        let needed = pages.iter().copied().chain(seen);
+        let after = needed.map(|page| self.drawn[page].by).max().unwrap_or(0);
+        if after >= self.number {
+            self.send();
+        }
+        self.asked.clone_from(&pages);
+        let mut desk = self.shared.desk();
+        desk.request = Some(Request {
+            pages,
+            screen,
+            after,
+        });
+        self.tell_helper(desk);
+    }
+
+    fn receive(&mut self, ram: &mut Ram) {
+        let bytes = self.shared.wait_for(|desk| desk.answer.take());
+        for (page, bytes) in self.asked.drain(..).zip(bytes.as_chunks::<SENT_PAGE>().0) {
+            take_page(ram, page, bytes, self.drawn[page].part());
+            // The number stays: lines of the screen can still wait for it.
+            (self.drawn[page].from, self.drawn[page].to) = (0, 0);
+            ram.marks[page] &= !mark::AWAY;
+        }
+    }
+
+    /// Draws a half of the screen here, and has the helper draw the other one.
+    pub fn draw_screen(&mut self, screen: &Screen, vi: &mut Vi, ram: &mut Ram) {
+        let half = screen.height / 2;
+        // Pages that were changed here since would have to get in line behind all commands.
+        let theirs = screen.bytes(half..screen.height);
+        let can_help = pieces(theirs.start, theirs.len()).all(|piece| {
+            let page = piece.start / PAGE;
+            let part = self.drawn[page].part();
+            let start = piece.start % PAGE;
+            ram.marks[page] & mark::COPIED != 0
+                || part.start <= start && start + piece.len() <= part.end
+        });
+        let own = if can_help { 0..half } else { 0..screen.height };
+        let bytes = screen.bytes(own.clone());
+        let away = pieces(bytes.start, bytes.len()).filter(|piece| {
+            let page = piece.start / PAGE;
+            ram.marks[page] & mark::AWAY != 0 && self.drawn[page].touches(piece)
+        });
+        let pages: Vec<usize> = away.map(|piece| piece.start / PAGE).collect();
+        if can_help || !pages.is_empty() {
+            let rows = can_help.then_some((*screen, half..screen.height));
+            self.ask(pages, rows);
+            self.receive(ram);
+        }
+        vi.draw(screen, own, ram);
+        if can_help {
+            let lines = self.shared.wait_for(|desk| desk.lines.take());
+            vi.put(screen, half, &lines);
+        }
+    }
+
+    /// Waits for everything, and takes all pages and the settings back.
+    pub fn recall(&mut self, pipeline: &mut Box<Pipeline>, ram: &mut Ram) {
+        if self.outline.take().is_none() {
+            return;
+        }
+        self.packet.is_last = true;
+        self.send();
+        *pipeline = self.shared.wait_for(|desk| desk.pipeline.take());
+        let work = std::mem::take(&mut pipeline.work);
+        debug_assert_eq!(work, self.all_work, "the outline has another idea of time");
+        let away = (0..PAGES)
+            .filter(|page| ram.marks[*page] & mark::AWAY != 0)
+            .collect();
+        self.ask(away, None);
+        self.receive(ram);
+    }
+}
+
+impl Drop for Helper {
+    fn drop(&mut self) {
+        let mut desk = self.shared.desk();
+        desk.is_closing = true;
+        self.tell_helper(desk);
+        if let Some(thread) = self.thread.take() {
+            // It has failed before if this is an error, and the machine has heard of it.
+            let _ = thread.join();
+        }
+    }
+}

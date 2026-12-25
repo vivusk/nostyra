@@ -761,6 +761,12 @@ impl Console {
             while left > 0 {
                 // Up to the end of the memory, where it begins anew.
                 let count = left.min(4096 - place);
+                let is_there = ram + count <= RAM;
+                if is_there && to_rsp {
+                    self.before_reading(ram, count);
+                } else if is_there {
+                    self.before_writing(ram, count);
+                }
                 let memory = if bank == 0 {
                     &mut self.rsp.dmem
                 } else {
@@ -770,7 +776,7 @@ impl Console {
                     .as_chunks_mut::<4>()
                     .0
                     .iter_mut();
-                if ram + count <= RAM {
+                if is_there {
                     let outside = &mut self.ram.bytes[ram..ram + count];
                     // The two differ in the order of the bytes in a word.
                     for (inside, outside) in inside.zip(outside.as_chunks_mut::<4>().0) {
@@ -785,12 +791,8 @@ impl Console {
                 } else if to_rsp {
                     inside.for_each(|word| word.fill(0));
                 }
-                if to_rsp {
-                    if bank != 0 {
-                        self.rsp.forget(place, count);
-                    }
-                } else {
-                    self.code.written_range(ram, count);
+                if to_rsp && bank != 0 {
+                    self.rsp.forget(place, count);
                 }
                 ram += count;
                 place = (place + count) & 0xFFF;

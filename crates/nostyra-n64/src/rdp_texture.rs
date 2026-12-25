@@ -3,7 +3,8 @@
 use nostyra_core_kit::{StateCodec, StateItem};
 
 use crate::memory::Ram;
-use crate::rdp::Image;
+use crate::rdp_outline::Area;
+use crate::rdp_pipeline::Image;
 use crate::save_state::fields;
 
 const TMEM: usize = 4096;
@@ -82,6 +83,103 @@ impl Tile {
             s: Axis::from_bits(word as u32 & 0x3FF),
             t: Axis::from_bits(word as u32 >> 10 & 0x3FF),
         }
+    }
+}
+
+/// Where a texture comes from.
+pub struct Source {
+    pub first: u32,
+    /// Where the last row begins.
+    pub last: u32,
+    pub rows: u32,
+    /// Per row, in steps of `per_word`: what 64 bits of texture memory are made of.
+    pub bytes: u32,
+    pub per_word: u32,
+    /// The time it takes, in cycles of the RCP.
+    pub work: u64,
+}
+
+impl Source {
+    pub fn area(&self) -> Area {
+        // Texels that lie across the borders of words are read from the word before on.
+        let start = self.first & !7;
+        Area {
+            start,
+            length: self.last - start + self.bytes + 8,
+        }
+    }
+}
+
+fn texel_address(image: &Image, x: u32, y: u32) -> u32 {
+    image.address + ((y * image.width + x) << image.size >> 1)
+}
+
+/// Texels of 32 bits and YUV take two bytes in each half of the texture memory.
+fn per_word(image: &Image, is_yuv: bool) -> u32 {
+    if image.size == 3 || is_yuv {
+        16
+    } else {
+        8
+    }
+}
+
+/// A row of texels without borders, for the command "load block".
+pub fn block_source(word: u64, image: &Image, is_yuv: bool) -> Option<Source> {
+    let field = |low: u32| (word >> low & 0xFFF) as u32;
+    let (left, top, right) = (field(44), field(32), field(12));
+    let texels = right.wrapping_sub(left).wrapping_add(1) & 0xFFF;
+    if texels > 2048 {
+        return None;
+    }
+    let per_word = per_word(image, is_yuv);
+    let bytes = (texels << image.size)
+        .div_ceil(2)
+        .next_multiple_of(per_word);
+    let first = texel_address(image, left, top);
+    Some(Source {
+        first,
+        last: first,
+        rows: 1,
+        bytes,
+        per_word,
+        work: (bytes / 4).into(),
+    })
+}
+
+/// A rectangle, for the command "load tile".
+pub fn tile_source(word: u64, image: &Image, is_yuv: bool) -> Option<Source> {
+    let field = |low: u32| (word >> low & 0xFFF) as u32 >> 2;
+    let (left, top, right, bottom) = (field(44), field(32), field(12), field(0));
+    if right < left || bottom < top {
+        return None;
+    }
+    let per_word = per_word(image, is_yuv);
+    let bytes = ((right - left + 1) << image.size)
+        .div_ceil(2)
+        .next_multiple_of(per_word);
+    let rows = bottom - top + 1;
+    Some(Source {
+        first: texel_address(image, left, top),
+        last: texel_address(image, left, bottom),
+        rows,
+        bytes,
+        per_word,
+        work: u64::from(bytes / 4 + 8) * u64::from(rows),
+    })
+}
+
+/// Colours of 16 bits, for the command "load palette".
+pub fn palette_source(word: u64, image: &Image) -> Source {
+    let field = |low: u32| (word >> low & 0xFFF) as u32;
+    let (left, top, right) = (field(44), field(32) >> 2, field(12));
+    let first = image.address + (top * image.width + (left >> 2)) * 2;
+    Source {
+        first,
+        last: first,
+        rows: 1,
+        bytes: ((right >> 2) + 1).saturating_sub(left >> 2) * 2,
+        per_word: 8,
+        work: u64::from(right.saturating_sub(left)) / 4,
     }
 }
 
@@ -191,75 +289,59 @@ impl Textures {
     pub fn load_block(&mut self, word: u64, image: &Image, ram: &Ram) -> u64 {
         self.set_size(word);
         self.generation += 1;
-        let field = |low: u32| (word >> low & 0xFFF) as u32;
-        let (first, row, last, step) = (field(44), field(32), field(12), field(0));
         let tile = self.tiles[(word >> 24 & 7) as usize];
-        let texels = last.wrapping_sub(first).wrapping_add(1) & 0xFFF;
-        if texels > 2048 {
+        let Some(source) = block_source(word, image, tile.is_yuv()) else {
             return 0;
-        }
-        let from = image.address + ((row * image.width + first) << image.size >> 1);
-        // Texels of 32 bits take two bytes in each half.
-        let is_split = image.size == 3 || tile.is_yuv();
-        let per_word = if is_split { 16 } else { 8 };
-        let bytes = (texels << image.size)
-            .div_ceil(2)
-            .next_multiple_of(per_word);
+        };
         // The step is for eight bytes of RAM, however many places they go to.
-        let step = step * per_word / 8;
+        let step = (word & 0xFFF) as u32 * source.per_word / 8;
         let mut line = 0;
-        for n in 0..bytes / per_word {
+        for n in 0..source.bytes / source.per_word {
             let to = (tile.address + n) as usize * 8;
             let odd = line >> 11 & 1 != 0;
             self.load_row(
                 ram,
-                from + n * per_word,
+                source.first + n * source.per_word,
                 to,
-                per_word as usize,
+                source.per_word as usize,
                 (image.size, tile.is_yuv()),
                 odd,
             );
             line += step;
         }
-        u64::from(bytes / 4)
+        source.work
     }
 
     pub fn load_tile(&mut self, word: u64, image: &Image, ram: &Ram) -> u64 {
         self.set_size(word);
         self.generation += 1;
-        let field = |low: u32| (word >> low & 0xFFF) as u32 >> 2;
-        let (left, top, right, bottom) = (field(44), field(32), field(12), field(0));
         let tile = self.tiles[(word >> 24 & 7) as usize];
-        if right < left || bottom < top {
+        let Some(source) = tile_source(word, image, tile.is_yuv()) else {
             return 0;
-        }
-        let bytes = ((right - left + 1) << image.size).div_ceil(2);
-        let is_split = image.size == 3 || tile.is_yuv();
-        let per_word = if is_split { 16 } else { 8 };
-        let bytes = bytes.next_multiple_of(per_word);
-        for row in 0..=bottom - top {
-            let from = image.address + (((top + row) * image.width + left) << image.size >> 1);
+        };
+        let (left, top) = ((word >> 46 & 0x3FF) as u32, (word >> 34 & 0x3FF) as u32);
+        for row in 0..source.rows {
+            let from = texel_address(image, left, top + row);
             let to = (tile.address + tile.line * row) as usize * 8;
             let kind = (image.size, tile.is_yuv());
-            self.load_row(ram, from, to, bytes as usize, kind, row & 1 != 0);
+            self.load_row(ram, from, to, source.bytes as usize, kind, row & 1 != 0);
         }
-        u64::from(bytes / 4 + 8) * u64::from(bottom - top + 1)
+        source.work
     }
 
-    pub fn load_palette(&mut self, word: u64, image: &Image, ram: &Ram) {
+    pub fn load_palette(&mut self, word: u64, image: &Image, ram: &Ram) -> u64 {
         self.set_size(word);
         self.generation += 1;
-        let field = |low: u32| (word >> low & 0xFFF) as u32 >> 2;
-        let (first, row, last) = (field(44), field(32), field(12));
+        let source = palette_source(word, image);
         let tile = self.tiles[(word >> 24 & 7) as usize];
-        let from = image.address + (row * image.width + first) * 2;
-        for n in 0..(last + 1).saturating_sub(first) {
-            let colour = ram.read16(from + n * 2).to_be_bytes();
+        for n in 0..source.bytes / 2 {
+            let colour = ram.read16(source.first + n * 2).to_be_bytes();
             let at = ((tile.address + n) as usize * 8) & (TMEM - 1);
             for copy in self.memory[at..at + 8].as_chunks_mut::<2>().0 {
                 copy.copy_from_slice(&colour);
             }
         }
+        source.work
     }
 
     fn half(&self, at: usize) -> u16 {

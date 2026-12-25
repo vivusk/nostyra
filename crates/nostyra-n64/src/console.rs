@@ -126,6 +126,7 @@ impl Console {
         // Memory is ready for use: the loader leaves its set-up out, and with it the search
         // for how much there is.
         self.ri[3] = 0x14;
+        self.before_write(0x318);
         self.ram.write32(0x318, crate::memory::RAM as u32);
         self.ram.write32(0x3F0, crate::memory::RAM as u32);
         self.start_field();
@@ -135,13 +136,14 @@ impl Console {
     pub fn restart(&mut self) {
         self.cpu = Cpu::new();
         self.rsp = Rsp::new();
-        self.rdp = Rdp::new();
+        self.recall_drawing();
+        self.rdp.restart();
         self.vi = Vi::new();
         self.ai = Ai::new();
         self.pi = Pi::default();
         self.si = Si::new();
         self.saves.restart();
-        self.code.forget_all();
+        self.code.forget_all(&mut self.ram);
         self.mi_interrupts = 0;
         self.mi_mask = 0;
         self.times = [NEVER; EVENTS];
@@ -163,7 +165,7 @@ impl Console {
         }
         if outputs.video {
             self.profile.enter(Unit::Video);
-            self.vi.draw(&self.ram);
+            self.draw_screen();
             self.profile.leave();
         }
     }

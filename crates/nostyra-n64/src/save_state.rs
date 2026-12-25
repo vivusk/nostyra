@@ -27,6 +27,7 @@ impl SavedState for Console {
     }
 
     fn sync_state(&mut self, codec: &mut StateCodec<'_>, _battery_ram: usize) {
+        self.recall_drawing();
         codec.field("ram", &mut Bytes(&mut self.ram.bytes[..]));
         codec.field("hidden", &mut Pairs(&mut self.ram.hidden[..]));
         fields!(codec, self, cpu, caches, rsp, rdp, vi, ai, pi, si, saves);
@@ -76,7 +77,9 @@ impl StateItem for Pairs<'_> {
 impl Console {
     /// Works out everything that is not in the state.
     fn after_loading(&mut self) {
-        self.code.forget_all();
+        self.code.forget_all(&mut self.ram);
+        // The drawing thread has other pages than the new ones.
+        self.ram.marks.fill(0);
         self.code.full_fpu = self.cpu.status() & crate::cpu::status::FR != 0;
         self.cpu.forget_pages();
         self.ai.samples.clear();

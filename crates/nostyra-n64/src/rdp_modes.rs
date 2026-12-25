@@ -83,4 +83,9 @@ impl Modes {
             compare_alpha: bit(0),
         }
     }
+
+    /// Pixels are filled or copied, without the steps in between.
+    pub fn is_flat(&self) -> bool {
+        matches!(self.cycle, Cycle::Fill | Cycle::Copy)
+    }
 }

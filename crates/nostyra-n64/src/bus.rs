@@ -19,6 +19,7 @@ impl Console {
             }
         };
         if is_ram(physical) {
+            self.before_read(physical);
             if address >> 29 != 5 && !self.caches.has(physical) {
                 self.clock += crate::code::DATA_MISS;
             } else if address >> 29 == 5 {
@@ -67,13 +68,13 @@ impl Console {
             if address >> 29 != 5 && !self.caches.has(physical) {
                 self.clock += crate::code::DATA_MISS;
             }
+            self.before_write(physical);
             match size {
                 1 => self.ram.write8(physical, value as u8),
                 2 => self.ram.write16(physical, value as u16),
                 4 => self.ram.write32(physical, value as u32),
                 _ => self.ram.write64(physical, value),
             }
-            self.code.written(physical);
             return Ok(());
         }
         // The bus has 32 bits; smaller values arrive at their place in the word, with zeros

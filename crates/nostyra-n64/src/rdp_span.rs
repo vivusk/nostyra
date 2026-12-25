@@ -1,9 +1,12 @@
 //! From triangles and rectangles to pixels.
 
 use crate::memory::Ram;
-use crate::rdp::Rdp;
 use crate::rdp_depth;
 use crate::rdp_modes::Cycle;
+use crate::rdp_outline::{
+    time_to_copy, time_to_draw, time_to_fill, whole_pixels, Edges, Line, RECTANGLE, TRIANGLE,
+};
+use crate::rdp_pipeline::Pipeline;
 use crate::rdp_pixel::{each, Eight, Primitive, BATCH};
 
 /// Numbers that change evenly over a triangle: red, green, blue, alpha, s, t, w, depth.
@@ -21,29 +24,10 @@ struct Plane {
     down: i32,
 }
 
-/// The three edges. All x have 16 bits of fraction, all y are in quarters of a line.
 struct Shape {
-    top: i32,
-    middle: i32,
-    bottom: i32,
-    /// The long edge is the left one.
-    long_is_left: bool,
-    long: (i32, i32),
-    upper: (i32, i32),
-    lower: (i32, i32),
+    edges: Edges,
     planes: [Plane; VALUES],
     has_shade: bool,
-}
-
-/// One line of a shape: where each quarter of it begins and ends, in quarters of a pixel.
-struct Line {
-    y: i32,
-    from: [i32; 4],
-    to: [i32; 4],
-}
-
-fn sign_extend(value: u64, bits: u32) -> i32 {
-    ((value as u32) << (32 - bits)) as i32 >> (32 - bits)
 }
 
 /// Eight numbers of 32 bits whose upper halves are in one word and the lower ones in another.
@@ -54,10 +38,8 @@ fn join(high: u64, low: u64) -> [i32; 4] {
     })
 }
 
-impl Rdp {
+impl Pipeline {
     pub(crate) fn triangle(&mut self, code: u32, words: &[u64], ram: &mut Ram) {
-        let y = |shift: u32| sign_extend(words[0] >> shift, 14);
-        let edge = |word: u64| (sign_extend(word >> 32, 28), sign_extend(word, 30));
         let mut planes = [Plane::default(); VALUES];
         let mut at = 4;
         let (has_shade, has_texture, has_depth) = (code & 4 != 0, code & 2 != 0, code & 1 != 0);
@@ -90,13 +72,7 @@ impl Rdp {
             };
         }
         let shape = Shape {
-            top: y(0),
-            middle: y(16),
-            bottom: y(32),
-            long_is_left: words[0] >> 55 & 1 != 0,
-            lower: edge(words[1]),
-            long: edge(words[2]),
-            upper: edge(words[3]),
+            edges: Edges::of_triangle(words),
             planes,
             has_shade,
         };
@@ -106,7 +82,7 @@ impl Rdp {
             has_depth,
             depth_slope: rdp_depth::slope(planes[DEPTH].across, planes[DEPTH].down),
         };
-        self.work += 16 + words.len() as u64;
+        self.work += TRIANGLE;
         self.draw(&shape, &primitive, ram);
     }
 
@@ -147,16 +123,8 @@ impl Rdp {
         has_texture: bool,
         ram: &mut Ram,
     ) {
-        let field = |shift: u32| (word >> shift & 0xFFF) as i32;
-        let (left, right) = ((field(12) << 14, 0), (field(44) << 14, 0));
         let shape = Shape {
-            top: field(0),
-            middle: field(32),
-            bottom: field(32),
-            long_is_left: true,
-            long: left,
-            upper: right,
-            lower: right,
+            edges: Edges::of_rectangle(word),
             planes,
             has_shade: false,
         };
@@ -166,70 +134,32 @@ impl Rdp {
             has_depth: false,
             depth_slope: 1,
         };
-        self.work += 16;
+        self.work += RECTANGLE;
         self.draw(&shape, &primitive, ram);
     }
 
-    /// Goes down the edges line by line.
     fn draw(&mut self, shape: &Shape, primitive: &Primitive, ram: &mut Ram) {
         self.drawn.1 += 1;
         let scissor = self.scissor;
-        let bottom = shape.bottom.min(scissor.bottom);
-        let top = shape.top.max(scissor.top);
-        let is_flat = matches!(self.modes.cycle, Cycle::Fill | Cycle::Copy);
-        let mut long = shape.long.0;
-        let mut short = shape.upper.0;
+        let is_flat = self.modes.is_flat();
         let mut values = shape.planes.map(|plane| plane.start);
         let ramps: [Eight; VALUES] = shape
             .planes
             .map(|plane| each(|i| plane.across.wrapping_mul(i as i32)));
 
-        for y in shape.top >> 2..=(bottom - 1) >> 2 {
-            let origin = long;
-            let mut line = Line {
-                y,
-                from: [i32::MAX; 4],
-                to: [i32::MIN; 4],
-            };
-            for quarter in 0..4 {
-                let at = y * 4 + quarter as i32;
-                if at == shape.middle {
-                    short = shape.lower.0;
-                }
-                if at >= top && at < bottom {
-                    let (left, right) = if shape.long_is_left {
-                        (long, short)
-                    } else {
-                        (short, long)
-                    };
-                    // The first quarter of a pixel at or behind the edge.
-                    let round = |x: i32| x.saturating_add(0x3FFF) >> 14;
-                    let from = round(left).max(scissor.left);
-                    let to = round(right).min(scissor.right);
-                    if from < to {
-                        (line.from[quarter], line.to[quarter]) = (from, to);
-                    }
-                }
-                long = long.wrapping_add(shape.long.1 >> 2);
-                let step = if at >= shape.middle {
-                    shape.lower.1
-                } else {
-                    shape.upper.1
-                };
-                short = short.wrapping_add(step >> 2);
-            }
-            let skipped = scissor.interlaced && (y & 1 != 0) != scissor.odd;
-            if y * 4 + 3 >= top && !skipped {
+        shape.edges.walk(&scissor, |line, is_drawn| {
+            if is_drawn {
                 if is_flat {
-                    self.fill_line(&line, ram);
+                    let pixels = line.pixels();
+                    self.fill_pixels(pixels.start, pixels.end, line.y, ram);
                 } else {
-                    self.add_line(&line, origin, &values, &ramps, shape, primitive, ram);
+                    self.add_line(line, &values, &ramps, shape, primitive, ram);
                 }
             }
             for (value, plane) in values.iter_mut().zip(&shape.planes) {
                 *value = value.wrapping_add(plane.along);
             }
-        }
+        });
         self.flush(primitive, ram);
     }
 
@@ -239,19 +169,17 @@ impl Rdp {
     fn add_line(
         &mut self,
         line: &Line,
-        origin: i32,
         values: &[i32; VALUES],
         ramps: &[Eight; VALUES],
         shape: &Shape,
         primitive: &Primitive,
         ram: &mut Ram,
     ) {
-        let first = line.from.iter().fold(i32::MAX, |a, b| a.min(*b));
-        let last = line.to.iter().fold(i32::MIN, |a, b| a.max(*b));
-        if first >= last {
+        let pixels = line.pixels();
+        if pixels.is_empty() {
             return;
         }
-        let (mut x, end) = (first >> 2, (last + 3) >> 2);
+        let (mut x, end) = (pixels.start, pixels.end);
         // Pixels in between are covered as a whole.
         let full_from = (line
             .from
@@ -262,10 +190,11 @@ impl Rdp {
         let full_to = line.to.iter().fold(i32::MAX, |a, b| a.min(*b)) >> 2;
 
         let count = (end - x) as u64;
-        self.count_pixels(count);
+        self.drawn.0 += count;
+        self.work += time_to_draw(&self.modes, &self.image, count);
 
-        let distance = x - (origin >> 16);
-        let part = (origin & 0xFFFF) >> 8;
+        let distance = x - (line.origin >> 16);
+        let part = (line.origin & 0xFFFF) >> 8;
         let mut values: [i32; VALUES] = std::array::from_fn(|n| {
             let across = shape.planes[n].across;
             values[n]
@@ -363,36 +292,12 @@ impl Rdp {
         }
     }
 
-    /// The time for some pixels: the pipeline, or memory if that is slower.
-    fn count_pixels(&mut self, count: u64) {
-        let modes = &self.modes;
-        let cycles = if modes.cycle == Cycle::Two { 2 } else { 1 };
-        let colour = 1 + u64::from(modes.read_image);
-        let depth = u64::from(modes.compare_depth) + u64::from(modes.write_depth);
-        let bytes = (colour << self.image.size.saturating_sub(1)) + depth * 2;
-        // About six bytes per cycle.
-        self.drawn.0 += count;
-        self.work += 4 + (count * cycles).max(count * bytes / 6);
-    }
-
-    fn fill_line(&mut self, line: &Line, ram: &mut Ram) {
-        let first = line.from.iter().fold(i32::MAX, |a, b| a.min(*b));
-        let last = line.to.iter().fold(i32::MIN, |a, b| a.max(*b));
-        if first < last {
-            self.fill_pixels(first >> 2, (last + 3) >> 2, line.y, ram);
-        }
-    }
-
     fn fill(&mut self, word: u64, ram: &mut Ram) {
-        let field = |shift: u32| (word >> shift & 0xFFF) as i32 >> 2;
         let scissor = self.scissor;
-        let from = field(12).max(scissor.left >> 2);
-        // Here the border on the right belongs to the rectangle.
-        let to = (field(44) + 1).min((scissor.right + 3) >> 2);
-        let lines = field(0).max(scissor.top >> 2)..(field(32) + 1).min((scissor.bottom + 3) >> 2);
+        let (pixels, lines) = whole_pixels(word, &scissor);
         for y in lines {
-            if !scissor.interlaced || (y & 1 != 0) == scissor.odd {
-                self.fill_pixels(from, to, y, ram);
+            if scissor.shows(y) {
+                self.fill_pixels(pixels.start, pixels.end, y, ram);
             }
         }
     }
@@ -403,7 +308,7 @@ impl Rdp {
         }
         let image = self.image;
         let bytes = image.size.saturating_sub(1);
-        self.work += 4 + ((to - from) as u64) / (8 >> bytes);
+        self.work += time_to_fill(&image, (to - from) as u64);
         let row = (image.address >> bytes) as i32 + y * image.width as i32;
         let (from, to) = ((row + from) as u32, (row + to) as u32);
         let colour = self.fill_colour;
@@ -441,19 +346,17 @@ impl Rdp {
         ram: &mut Ram,
     ) {
         let field = |shift: u32| (word >> shift & 0xFFF) as i32 >> 2;
-        let scissor = self.scissor;
         let (left, top) = (field(12), field(0));
-        let from = left.max(scissor.left >> 2);
-        let to = (field(44) + 1).min((scissor.right + 3) >> 2);
+        let (pixels, lines) = whole_pixels(word, &self.scissor);
         let descriptor = self.textures.tiles[tile];
         let row = (self.image.address >> self.image.size.saturating_sub(1)) as i32;
         // A step is meant for the 64 bits that are copied at once.
         let across = i32::from(across) >> if self.image.size == 1 { 3 } else { 2 };
-        for y in top.max(scissor.top >> 2)..(field(32) + 1).min((scissor.bottom + 3) >> 2) {
-            self.work += 4 + (to - from).max(0) as u64 / 4;
+        for y in lines {
+            self.work += time_to_copy((pixels.end - pixels.start).max(0) as u64);
             let t = i32::from(t) + ((i32::from(down) * (y - top)) >> 5);
             let t = wrap_one(t, &descriptor.t);
-            for x in from..to {
+            for x in pixels.clone() {
                 let s = i32::from(s) + ((across * (x - left)) >> 5);
                 let s = wrap_one(s, &descriptor.s);
                 let raw = self.textures.raw(&descriptor, s, t);
