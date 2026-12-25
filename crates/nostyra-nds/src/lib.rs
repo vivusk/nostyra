@@ -47,6 +47,11 @@ mod screen_backgrounds;
 mod screen_layers;
 mod screen_sprites;
 mod sound;
+mod sound_capture;
+mod sound_channel;
+mod sound_decoder;
+#[cfg(test)]
+mod sound_tests;
 mod spi;
 mod startup;
 #[cfg(test)]

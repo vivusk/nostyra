@@ -11,7 +11,7 @@ use crate::vram::Vram;
 /// Self-written: figures, translucent squares, streamed textures; see `test-assets/roms`.
 pub const LOAD_ROM: &[u8] = include_bytes!("../../../test-assets/roms/nostyra-test-load.nds");
 
-const SAVE_ROM: &[u8] = include_bytes!("../../../test-assets/roms/nostyra-test-save.nds");
+pub const SAVE_ROM: &[u8] = include_bytes!("../../../test-assets/roms/nostyra-test-save.nds");
 
 /// xorshift64*
 pub struct Random(pub u64);
@@ -31,10 +31,14 @@ pub fn state(console: &mut Console) -> Vec<u8> {
     buffer
 }
 
-pub fn run(console: &mut Console, frames: u32, video: bool) {
+/// Gives what was heard.
+pub fn run(console: &mut Console, frames: u32, video: bool) -> Vec<i16> {
+    let mut heard = Vec::new();
     for _ in 0..frames {
         console.step(&Input::NONE, Outputs { video, audio: true });
+        heard.append(&mut console.audio);
     }
+    heard
 }
 
 /// Both processors run through random opcodes, which do everything that no game does.
@@ -64,8 +68,8 @@ pub fn noisy_console(seed: u64) -> Console {
     console
 }
 
-fn hash(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xCBF2_9CE4_8422_2325, |hash, &byte| {
+pub fn hash(bytes: impl IntoIterator<Item = u8>) -> u64 {
+    bytes.into_iter().fold(0xCBF2_9CE4_8422_2325, |hash, byte| {
         (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01B3)
     })
 }
@@ -79,8 +83,9 @@ fn a_loaded_state_goes_on_like_the_original() {
         let mut copy = Console::start(LOAD_ROM).unwrap();
         assert!(copy.load_state(&saved));
         assert!(state(&mut copy) == saved, "loading changes something");
-        run(&mut original, 5, true);
-        run(&mut copy, 5, true);
+        // Not a sample is missing or different: nothing clicks.
+        let heard = run(&mut original, 5, true);
+        assert!(heard == run(&mut copy, 5, true), "after {frames} frames");
         assert!(original.picture == copy.picture, "after {frames} frames");
         assert!(state(&mut original) == state(&mut copy));
     }
@@ -146,21 +151,32 @@ fn a_game_finds_what_it_saved() {
 fn the_load_program_always_does_the_same() {
     let mut console = Console::start(LOAD_ROM).unwrap();
     let hashes = [60, 540, 520].map(|frames| {
-        run(&mut console, frames, true);
-        let picture: Vec<u8> = console
-            .picture
-            .iter()
-            .flat_map(|pixel| pixel.to_le_bytes())
-            .collect();
-        [hash(&state(&mut console)), hash(&picture)]
+        let heard = run(&mut console, frames, true);
+        [
+            hash(state(&mut console)),
+            hash(console.picture.iter().flat_map(|pixel| pixel.to_le_bytes())),
+            hash(heard.into_iter().flat_map(i16::to_le_bytes)),
+        ]
     });
     assert!(hashes == EXPECTED, "now {hashes:#X?}");
 }
 
-const EXPECTED: [[u64; 2]; 3] = [
-    [0x654E_89A8_5AD6_FB69, 0xFF7A_FE60_7EBF_8EB8],
-    [0x6510_CDB9_7E58_35FC, 0x949B_6DC3_1B31_A904],
-    [0x17AA_B6AB_8FCA_D86C, 0xBD63_2871_4266_79A6],
+const EXPECTED: [[u64; 3]; 3] = [
+    [
+        0x23A6_4079_C454_7F50,
+        0xFF7A_FE60_7EBF_8EB8,
+        0x4DF5_6D43_B8CF_6695,
+    ],
+    [
+        0x7007_8077_5D41_4D71,
+        0x949B_6DC3_1B31_A904,
+        0xEA8E_88C9_8089_B435,
+    ],
+    [
+        0xD04D_34A7_390F_5915,
+        0xBD63_2871_4266_79A6,
+        0xA74B_84FC_442F_54A5,
+    ],
 ];
 
 #[test]

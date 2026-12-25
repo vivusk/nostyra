@@ -7,11 +7,12 @@ use std::process::Command;
 use nostyra_core_kit::SavedState;
 
 use crate::console::Console;
-use crate::state_tests::{noisy_console, run, state, LOAD_ROM};
+use crate::state_tests::{hash, noisy_console, run, state, LOAD_ROM};
 
 const FRAMES: u32 = 10;
 
-/// Runs every `<n>.state` in a folder for some frames and writes `<n>.wasm`.
+/// Runs every `<n>.state` in a folder for some frames and writes `<n>.wasm`: the state, then a
+/// number for the sound.
 const SCRIPT: &str = r#"
 const fs = require('fs');
 const [wasm, rom, folder, count, frames] = process.argv.slice(1);
@@ -20,7 +21,7 @@ const imports = {};
 for (const { module: from, name } of WebAssembly.Module.imports(module)) {
     (imports[from] ??= {})[name] = () => 0;
 }
-const { memory, buffer, start, load, run, save, saved } =
+const { memory, buffer, start, load, run, save, saved, heard } =
     new WebAssembly.Instance(module, imports).exports;
 const give = (bytes) => {
     // Making room can move the memory, so the view comes afterwards.
@@ -34,7 +35,9 @@ for (let n = 0; n < +count; n++) {
     if (!load()) throw new Error(`state ${n} was refused`);
     run(+frames, 1);
     const size = save();
-    fs.writeFileSync(`${folder}/${n}.wasm`, new Uint8Array(memory.buffer, saved(), size));
+    const sound = new BigUint64Array([heard()]);
+    const state = new Uint8Array(memory.buffer, saved(), size);
+    fs.writeFileSync(`${folder}/${n}.wasm`, Buffer.concat([state, new Uint8Array(sound.buffer)]));
 }
 "#;
 
@@ -62,8 +65,15 @@ fn build_harness(root: &Path) -> Result<PathBuf, String> {
 
 fn go_on(console: &mut Console, saved: &[u8]) -> Vec<u8> {
     assert!(console.load_state(saved));
-    run(console, FRAMES, true);
-    state(console)
+    let heard = run(console, FRAMES, true);
+    let mut end = state(console);
+    end.extend(hash(heard.into_iter().flat_map(i16::to_le_bytes)).to_le_bytes());
+    end
+}
+
+/// The state without the number for the sound.
+fn state_of(end: &[u8]) -> &[u8] {
+    &end[..end.len() - 8]
 }
 
 #[test]
@@ -83,7 +93,7 @@ fn states_go_on_the_same_natively_and_in_webassembly() {
     };
     let folder = std::env::temp_dir().join(format!("nostyra-nds-wasm-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
-    let in_wasm = |states: &[Vec<u8>]| -> Vec<Vec<u8>> {
+    let in_wasm = |states: &[&[u8]]| -> Vec<Vec<u8>> {
         for (n, state) in states.iter().enumerate() {
             std::fs::write(folder.join(format!("{n}.state")), state).unwrap();
         }
@@ -118,16 +128,16 @@ fn states_go_on_the_same_natively_and_in_webassembly() {
         .iter()
         .map(|state| go_on(&mut console, state))
         .collect();
-    let wasm = in_wasm(&first);
+    let wasm = in_wasm(&first.iter().map(Vec::as_slice).collect::<Vec<_>>());
     // What one made, the other continues.
     let from_wasm: Vec<_> = wasm
         .iter()
-        .map(|state| go_on(&mut console, state))
+        .map(|end| go_on(&mut console, state_of(end)))
         .collect();
-    let from_native = in_wasm(&native);
+    let from_native = in_wasm(&native.iter().map(|end| state_of(end)).collect::<Vec<_>>());
     std::fs::remove_dir_all(&folder).unwrap();
     for n in 0..first.len() {
-        assert!(first[n] != native[n], "state {n} does nothing");
+        assert!(first[n] != state_of(&native[n]), "state {n} does nothing");
         assert!(native[n] == wasm[n], "state {n}");
         assert!(from_wasm[n] == from_native[n], "state {n}, going on");
     }

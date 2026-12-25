@@ -158,6 +158,8 @@ impl Console {
         // The firmware leaves both slots to the ARM7.
         self.kept.external_memory = [0xE880, 0];
         self.kept.power = 0x820F;
+        self.kept.power7 = 1;
+        self.sound.bias = 0x200;
         self.video.start();
         self.next_event = self.video.due;
     }

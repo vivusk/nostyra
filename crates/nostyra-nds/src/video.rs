@@ -22,6 +22,9 @@ const HBLANK_AT: u64 = 3212;
 /// When the 3D picture for the next frame is drawn.
 const RENDER_LINE: u16 = 215;
 
+/// The sound is mixed whenever this many lines have passed: also at the end of the picture.
+const SOUND_LINES: u16 = 8;
+
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct Video {
     /// The writable bits of DISPSTAT.
@@ -97,6 +100,9 @@ impl Console {
         video.due = now + HBLANK_AT;
         video.line = (video.line + 1) % LINES;
         let at = video.line;
+        if at.is_multiple_of(SOUND_LINES) {
+            self.catch_up_sound(now);
+        }
         for side in [ARM9, ARM7] {
             let status = self.video.status[side];
             if at == wanted_line(status) && status >> 5 & 1 != 0 {

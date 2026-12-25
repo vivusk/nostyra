@@ -114,6 +114,8 @@ pub struct Console {
     pub(crate) frame_done: bool,
     /// Somebody looks at the picture of this frame.
     pub(crate) is_visible: bool,
+    /// Somebody listens to it.
+    pub(crate) is_heard: bool,
     pub(crate) picture: Vec<u32>,
     pub(crate) audio: Vec<i16>,
 }
@@ -184,6 +186,7 @@ impl Console {
             rom: rom.to_vec(),
             frame_done: false,
             is_visible: true,
+            is_heard: true,
             picture: vec![0; crate::video::WIDTH * crate::video::HEIGHT],
             audio: Vec::new(),
         };

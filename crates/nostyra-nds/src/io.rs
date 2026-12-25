@@ -37,7 +37,10 @@ impl Console {
             0x10_0010 => self.take_card_word(side, now),
             _ if side == ARM9 => self.read_io9(offset, now),
             0x304 => self.kept.power7,
-            0x400..=0x51F => self.sound.read(offset, now),
+            0x400..=0x51F => {
+                self.catch_up_sound(now);
+                self.sound.read(offset)
+            }
             0x240 => {
                 let banks = [2, 3].map(|bank| u32::from(self.vram.control[bank] & 0x87 == 0x82));
                 banks[0] | banks[1] << 1 | u32::from(self.memory.map.shared) << 8
@@ -131,7 +134,10 @@ impl Console {
             }
             _ if side == ARM9 => self.write_io9(offset, value, mask, now),
             0x304 => put(&mut self.kept.power7, value, mask),
-            0x400..=0x51F => self.sound.write(offset, value, mask, now),
+            0x400..=0x51F => {
+                self.catch_up_sound(now);
+                self.sound.write(offset, value, mask, now);
+            }
             _ => {}
         }
     }

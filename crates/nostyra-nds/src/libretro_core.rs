@@ -6,10 +6,10 @@ use nostyra_core_kit::{AvInfo, Content, Input, Machine, Memory, Outputs, Picture
 
 use crate::console::{Console, ARM7, ARM9};
 use crate::memory::{MAIN, MAIN_SIZE};
+use crate::sound::SAMPLE;
 use crate::video::{HEIGHT, LINES, LINE_TIME, SCREEN, WIDTH};
 
 const CLOCK: f64 = 67_027_964.0;
-const SAMPLE_RATE: f64 = 32_768.0;
 
 /// libretro numbers of the buttons that press at the cursor (R2) and swap the screens (R3).
 const TOUCH: u16 = 13;
@@ -59,7 +59,7 @@ impl Machine for Console {
             max_height: HEIGHT,
             aspect_ratio: WIDTH as f32 / HEIGHT as f32,
             fps: CLOCK / (LINE_TIME * u64::from(LINES)) as f64,
-            sample_rate: SAMPLE_RATE,
+            sample_rate: CLOCK / SAMPLE as f64,
         }
     }
 
@@ -87,6 +87,8 @@ impl Machine for Console {
         }
         self.touch(pad, input);
         self.is_visible = outputs.video;
+        self.is_heard = outputs.audio;
+        self.audio.clear();
         self.run_frame();
         if outputs.video {
             self.draw_cursor();

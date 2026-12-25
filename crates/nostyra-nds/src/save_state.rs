@@ -86,6 +86,7 @@ impl Console {
         self.card.bus.repair(now);
         self.spi.repair();
         self.rtc.repair();
+        self.sound.repair(now);
         self.cursor.x = self.cursor.x.clamp(0, 0xFFFF);
         self.cursor.y = self.cursor.y.clamp(0, 0xBFFF);
         for timers in &mut self.timers {
