@@ -150,6 +150,9 @@ jobs:
           cache: npm
           cache-dependency-path: apps/launcher/package-lock.json
 
+      - name: Install cargo-about
+        run: cargo install cargo-about --version 0.9.2 --locked --features cli
+
       # Temporary keychain (default + in the search list) holding the Developer ID
       # certificate and the notarytool profile release-macos.sh looks up.
       - name: Import signing certificate, store notary credentials

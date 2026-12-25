@@ -97,7 +97,8 @@ Nostyra edition stays free: no price, ads, in-app purchases or paid tiers.
 - **Online co-op:** [GGRS](https://github.com/gschup/ggrs), [matchbox](https://github.com/johanhelsing/matchbox)
   and [webrtc-rs](https://github.com/webrtc-rs/webrtc) (MIT OR Apache-2.0); the server side uses
   [coturn](https://github.com/coturn/coturn) (BSD-3-Clause), never shipped.
-- Every Rust crate's notice is in `licenses/THIRD-PARTY-RUST.txt` of the release.
+- Every Rust crate's notice is in `THIRD-PARTY-RUST.txt` of the release: in `licenses\` of the Windows zip and in
+  `Nostyra.app/Contents/Resources/licenses` on macOS (right-click the app → Show Package Contents).
 
 Network use is optional: everything but downloads, achievements, cloud saves and online co-op works offline.
 `NOSTYRA_OFFLINE=1` disables all launcher downloads.

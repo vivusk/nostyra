@@ -1,7 +1,8 @@
 #!/bin/bash
 # Builds a distributable macOS release of Nostyra that runs on any Mac:
 #   universal (Apple Silicon + Intel) Nostyra.app with nostyra-runner and Nostyra's own
-#   emulator cores (scripts/own-cores.txt, in Contents/Frameworks) inside,
+#   emulator cores (scripts/own-cores.txt, in Contents/Frameworks) and the licence texts
+#   (Contents/Resources/licenses) inside,
 #   signed with Developer ID + hardened runtime, notarized by Apple, stapled,
 #   packed as dist/Nostyra-<version>-macos-universal.dmg (+ .sha256).
 #
@@ -10,6 +11,7 @@
 #     (Xcode → Settings → Accounts → Manage Certificates → + → Developer ID Application).
 #   - notarytool credentials: xcrun notarytool store-credentials "<profile>" \
 #       --apple-id <email> --team-id <team> --password <app-specific password>
+#   - cargo install cargo-about --version 0.9.2 --locked --features cli (licence texts).
 #   - Optional: NOSTYRA_GOOGLE_CLIENT_ID / NOSTYRA_GOOGLE_CLIENT_SECRET in the environment
 #     to embed Google Drive cloud saves (never commit them).
 #
@@ -20,6 +22,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
+source "$ROOT/scripts/macos-release-checks.sh"
 
 TEAM="${NOSTYRA_TEAM_ID:-LVJ9374KGW}"
 PROFILE="${NOSTYRA_NOTARY_PROFILE:-mac-mini-m4-pro-apps}"
@@ -39,6 +42,9 @@ while read -r package stem; do
 done < <(tr -d '\r' < scripts/own-cores.txt | grep -Ev '^[[:space:]]*(#|$)')
 [ "${#CORE_LIBS[@]}" -gt 0 ] || { echo "  ✗ scripts/own-cores.txt lists no core"; exit 1; }
 echo "  own cores: ${#CORE_LIBS[@]}"
+export PATH="$PATH:${CARGO_HOME:-$HOME/.cargo}/bin"
+command -v cargo-about >/dev/null \
+    || { echo "  ✗ cargo-about not found: cargo install cargo-about --version 0.9.2 --locked --features cli"; exit 1; }
 if [ "${SKIP_SIGN:-0}" = "1" ]; then
     echo "  ⚠ SKIP_SIGN=1: unsigned app for this Mac only, no DMG"
 else
@@ -90,6 +96,11 @@ done
 found=$(find "$FRAMEWORKS" -name '*_libretro.dylib' | wc -l | tr -d ' ')
 [ "$found" = "${#CORE_LIBS[@]}" ] \
     || { echo "  ✗ $found cores in Contents/Frameworks, expected ${#CORE_LIBS[@]}"; exit 1; }
+# Licence texts, before signing: the signature seals everything in Contents/Resources.
+LICENCES="$APP/Contents/Resources/licenses"
+scripts/generate-macos-notices.sh "$LICENCES" | sed 's/^/  /'
+check_macos_licences "$LICENCES"
+echo "  ✓ licence texts complete: $(find "$LICENCES" -type f | wc -l | tr -d ' ') files"
 # Newer Xcodes link the Intel slice to @rpath/libswiftCoreMedia.dylib without any rpath, so
 # it dies at launch. Point it at the system Swift libraries (must happen before signing).
 for bin in nostyra-launcher nostyra-runner; do

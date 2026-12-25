@@ -635,6 +635,11 @@ the one-time setup. The runner sits in `Contents/MacOS`, Nostyra's own cores in 
 script signs each core before the app, stops when a core is missing or not universal, and loads every core
 once per architecture the Mac can run.
 
+`Contents/Resources/licenses` holds the same licence texts as `licenses\` of the Windows zip.
+`scripts/generate-macos-notices.sh` writes them (needs cargo-about 0.9.2), and the release stops when one is
+missing or incomplete (`scripts/macos-release-checks.sh`). `bash scripts/test-macos-release-checks.sh` tests that
+check and compares file names and native libraries with the Windows scripts: add a new one to both.
+
 `SKIP_NOTARIZE=1` signs only. `SKIP_SIGN=1` needs no certificate: it stops at the unsigned app in
 `target/universal-apple-darwin/release/bundle/macos/` and leaves `dist/` alone, for a check on this Mac.
 

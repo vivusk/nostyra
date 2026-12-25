@@ -1,9 +1,10 @@
 // Writes the licence notices of the npm packages that end up in the launcher's bundled
 // web UI (apps/launcher/dist): every non-dev package of apps/launcher/package-lock.json,
 // plus the build tools that emit some of their own code into the bundle.
-// Usage: node scripts/generate-npm-notices.mjs <output file> [--web | --ios]
+// Usage: node scripts/generate-npm-notices.mjs <output file> [--web | --ios | --macos]
 // --web: the web edition's bundle (apps/launcher/dist-web), which has no Tauri packages.
 // --ios: the launcher UI bundled with the iOS app.
+// --macos: the launcher UI inside Nostyra.app (without a flag: Nostyra.exe).
 // Reads licence files from apps/launcher/node_modules (run `npm ci` first). No dependencies.
 import { readFileSync, readdirSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -18,8 +19,9 @@ const LICENCE_FILE = /^(licen[cs]e|copying)(\.(md|txt))?$|^licen[cs]e-[\w.-]+$/i
 const outFile = process.argv[2];
 const web = process.argv.includes("--web");
 const ios = process.argv.includes("--ios");
+const launcherExe = process.argv.includes("--macos") ? "nostyra-launcher" : "Nostyra.exe";
 if (!outFile) {
-  console.error("usage: node scripts/generate-npm-notices.mjs <output file> [--web | --ios]");
+  console.error("usage: node scripts/generate-npm-notices.mjs <output file> [--web | --ios | --macos]");
   process.exit(2);
 }
 
@@ -54,7 +56,7 @@ const out = [
     ? "Nostyra Online (the web edition, nostyra.com/play) bundles the npm packages below,"
     : ios
       ? "The Nostyra iOS app's user interface bundles the npm packages below,"
-      : "The launcher's user interface (inside Nostyra.exe) bundles the npm packages below,",
+      : `The launcher's user interface (inside ${launcherExe}) bundles the npm packages below,`,
   "unmodified. Packages marked [build tool] are development tools that emit part of",
   "their own code into the bundle. Source: https://www.npmjs.com/package/<name>",
   "",
