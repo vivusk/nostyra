@@ -27,16 +27,12 @@ final class OwnPlayStationCoreTests: XCTestCase {
     }
 
     /// iOS may end the app after the flush at `willResignActive`: later is too late for card 2.
-    ///
-    /// The bundled PCSX ReARMed never writes card 2: `libretro.c` was built with a MAXPATHLEN of
-    /// 1024 and `sio.c` with 256, so the second one finds no file name in `Config`. It only reads
-    /// the card. When a new build of it writes 1, 2, 3, 4 on both cards, as on Android, this test
-    /// has to expect that.
+    /// Every session adds one to the number that it finds on each card.
     func testCardsAreOnDiskAfterAFlushAndPassBetweenTheCores() async throws {
         try await onOneThread { bundle, root in
             let sessions: [(core: String, saved: [UInt8])] = [
-                ("pcsx-rearmed", [1, 0]), ("nostyra_psx", [2, 1]),
-                ("pcsx-rearmed", [3, 1]), ("nostyra_psx", [4, 2]),
+                ("pcsx-rearmed", [1, 1]), ("pcsx-rearmed", [2, 2]), ("nostyra_psx", [3, 3]),
+                ("pcsx-rearmed", [4, 4]), ("nostyra_psx", [5, 5]),
             ]
             for (index, session) in sessions.enumerated() {
                 let name = "\(session.core), session \(index + 1)"
@@ -50,7 +46,7 @@ final class OwnPlayStationCoreTests: XCTestCase {
                 XCTAssertEqual(try Self.savedNumbers(root), session.saved, name)
             }
             // What each core found when it first played after the other one.
-            for (core, found) in [("nostyra_psx", [1, 0]), ("pcsx-rearmed", [2, 1])] as [(String, [UInt8])] {
+            for (core, found) in [("nostyra_psx", [2, 2]), ("pcsx-rearmed", [3, 3])] as [(String, [UInt8])] {
                 XCTAssertEqual(try Self.savedNumbers(root, suffix: ".before-import-\(core)"), found, core)
             }
         }

@@ -3,7 +3,8 @@ See checksums.txt for ZIP SHA-256. Each ZIP contains device and simulator slices
 Nostyra source, build scripts and licence: https://github.com/vivusk/nostyra
 Source archives are the unmodified revisions below. Run the commands at the repository root.
 Snes9x and Genesis Plus GX are non-commercial. All editions of Nostyra are free.
-PCSX ReARMed uses the interpreter with DYNAREC, NDRC_THREAD and USE_ASYNC_CDROM/GPU/SPU disabled.
+PCSX ReARMed uses the interpreter with DYNAREC, NDRC_THREAD and USE_ASYNC_CDROM/GPU/SPU disabled,
+and MAXPATHLEN=1024 for every file. Rebuilt 2026-12-25 with the same Xcode and SDK.
 
 Snes9x (Snes9x licence, non-commercial): https://github.com/libretro/snes9x/tree/af870e0e46e02c64818d02db221040cc06d4aafc
 bash scripts/build-ios-cores.sh snes9x
@@ -49,9 +50,9 @@ reproducible: yes
 
 PCSX ReARMed: https://github.com/libretro/pcsx_rearmed/tree/e18c57469424764a191275868fa292da5899cb42
 bash scripts/build-ios-cores.sh pcsx-rearmed
-ios-arm64 SHA-256 f15fdf330da8a70623d0c8cd834e2ebad6da3ab1a07fac97231b55d4663b57d5
-ios-arm64-simulator SHA-256 f860150ad5c23cb5dbfc17bba1bfd691aff644982fc4bc19ba2f4afc784ae845
-reproducible: no
+ios-arm64 SHA-256 abbe281ae7d4ae88a6245f766eff78750de7a767233644a675394ec2477975e2
+ios-arm64-simulator SHA-256 f660cf8cd6ca81087ede765dc882580e9bc74a9adef23188985d20971d91db23
+reproducible: yes
 
 Nostyra cores (Nostyra SNES, NES, GB, GBA, Sega, Atari, Lynx and PS1): built from this repository
 together with the app, GPL-3.0-or-later (LICENSE-Nostyra.txt).

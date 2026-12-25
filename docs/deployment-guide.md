@@ -455,7 +455,8 @@ The iOS build uses the [pinned XCFrameworks](../apps/launcher/src-tauri/ios-core
 Each contains arm64 slices for iOS 16 and the Apple Silicon simulator. PCSX ReARMed uses
 the interpreter. From the repository root, run `bash scripts/unpack-ios-cores.sh`
 and `bash scripts/build-ios-own-cores.sh` before opening Xcode on a fresh checkout. The Tauri CLI
-does this automatically. The first script checks ZIP hashes and extracts to `gen/apple/cores-build`. Xcode signs the
+does this automatically. The first script checks ZIP hashes and extracts to `gen/apple/cores-build`. When Xcode itself
+runs it and a core was replaced, the build stops and asks to build again, or the app would keep the old one. Xcode signs the
 selected frameworks on copy. The app includes the Android core licence files alongside
 the iOS notices in Settings → App → About → Open-source licences.
 
@@ -478,12 +479,12 @@ The eight device frameworks take 6.0 MiB and 2.2 MiB compressed, so an IPA grows
 (0.7.1 without them: 23,005,082 bytes). Measured on the unsigned frameworks (2026-12-25), not on a
 signed IPA.
 
-**Known problem:** the pinned PCSX ReARMed never writes memory card 2 (`pcsx-card2.mcd`) on iOS; it only reads it.
-Measured in the simulator (2026-12-25), not on a device. Its source files were built with different values of
-`MAXPATHLEN` (256 and 1024), so `sio.c` looks for the card's path in the wrong place. Card 1 is safe, and macOS and
-Android are not affected. A build with one value everywhere should cure it (not tried). Then
-`testCardsAreOnDiskAfterAFlushAndPassBetweenTheCores` in `OwnPlayStationCoreTests.swift`, which states today's
-behaviour, has to expect the same number on both cards.
+PCSX ReARMed is built with `MAXPATHLEN=1024` for every file. Apple's `sys/param.h` says 1024 and the core's own
+`config.h` 256; only `libretro.c` saw the first one. The two sides then disagreed about every offset in the core's
+`Config` behind the first path. The build of 0.7.1 and before therefore never wrote memory card 2, ignored a BIOS file
+and every core option kept in `Config`, and reported European discs as NTSC (they still ran at 50 Hz). Android and
+macOS see 256 everywhere. After a change of its revision, check that `testCardsAreOnDiskAfterAFlushAndPassBetweenTheCores`
+passes.
 
 ### Keeping shared cores in step
 

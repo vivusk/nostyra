@@ -666,9 +666,6 @@ and iOS include it). You can choose [Nostyra PS1](#nostyra-ps1-experimental) ins
   `memcards/games/<SERIAL>-00.mcr` (slot 1) and `-01.mcr` (slot 2). What loading a save
   state does to the cards depends on the core: PCSX ReARMed leaves them as they are, Nostyra PS1 takes both
   [back to the time of the state](#nostyra-ps1-experimental).
-- **Known problem on iPhone and iPad**: PCSX ReARMed does not store what a game saves on memory card 2; it is lost
-  when you leave the game. Save on card 1 instead. Nostyra PS1 stores both cards. (Seen in the iOS simulator, not
-  checked on a real iPhone.)
 - Not yet: `.img` / `.ccd` / `.mdf` / `.ecm`, PPF patches, core options, automatic grouping of "(Disc N)" files
   without an `.m3u`; with PCSX ReARMed also rumble and, on a computer, analog sticks.
 

@@ -69,10 +69,21 @@ build_slice() {
   else
     cd "$(dirname "$file")"
     local flags="-target $target -isysroot $sysroot"
+    # Apple's sys/param.h says 1024 and the core's own config.h 256. A file that saw only one
+    # of them had other offsets in the core's settings: card 2 was never stored.
+    # It also keeps its build time and the path it was linked to. With fixed ones every build
+    # has the pinned hashes.
+    local linked=$bin
+    if [[ $id == pcsx-rearmed ]]; then
+      flags+=" -DMAXPATHLEN=1024"
+      local -x SOURCE_DATE_EPOCH=0
+      linked=$name
+    fi
     make -f "$(basename "$file")" -j8 platform=ios-arm64 IOSSDK="$sysroot" \
-      MINVERSION= CC="clang $flags" CXX="clang++ $flags" TARGET="$bin" \
+      MINVERSION= CC="clang $flags" CXX="clang++ $flags" TARGET="$linked" \
       SHARED="-dynamiclib -install_name $install" DYNAREC=0 USE_ASYNC_CDROM=0 \
       USE_ASYNC_GPU=0 USE_ASYNC_SPU=0 NDRC_THREAD=0
+    if [[ $linked != "$bin" ]]; then mv "$linked" "$bin"; fi
   fi
   # PCSX and CMake may ignore the install name passed in SHARED.
   if [[ $(otool -D "$bin" | tail -1) != "$install" ]]; then
