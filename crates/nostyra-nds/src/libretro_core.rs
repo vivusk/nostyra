@@ -12,10 +12,12 @@ use crate::memory::{MAIN, MAIN_SIZE};
 use crate::sound::SAMPLE;
 use crate::video::{HEIGHT, LINES, LINE_TIME, SCREEN, WIDTH};
 
+const DRAWING_THREAD: &CStr = c"nostyra_nds_drawing_thread";
+
 const CLOCK: f64 = 67_027_964.0;
 
-/// libretro numbers of the buttons that fold the console while held (L2), press at the cursor
-/// (R2), blow into the microphone while held (L3) and swap the screens (R3).
+/// libretro numbers of the buttons that fold the console while held (L2), press at the cursor (R2), blow into the microphone
+/// while held (L3) and swap the screens (R3).
 const FOLD: u16 = 12;
 const BLOW: u16 = 14;
 const TOUCH: u16 = 13;
@@ -51,12 +53,19 @@ impl Machine for Console {
     const HAS_STICKS: bool = true;
     const HAS_POINTER: bool = true;
 
+    const OPTIONS: &'static [(&'static CStr, &'static CStr)] = &[(
+        DRAWING_THREAD,
+        c"Draw on a second processor; enabled|disabled",
+    )];
+
     fn load(_: &Content<'_>, _: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Self> {
         None
     }
 
     fn start(startup: &Startup<'_>) -> Result<Self, String> {
-        Self::start(startup.content.data)
+        let mut console = Self::start(startup.content.data)?;
+        console.options_changed(startup.option);
+        Ok(console)
     }
 
     fn av_info(_: Option<&Self>) -> AvInfo {
@@ -71,10 +80,19 @@ impl Machine for Console {
         }
     }
 
+    fn options_changed(&mut self, option: &dyn Fn(&CStr) -> Option<String>) {
+        let draws = option(DRAWING_THREAD).as_deref() != Some("disabled");
+        if draws != self.raster.draws_on_a_thread() {
+            self.raster.draw_on_a_thread(draws);
+        }
+    }
+
     fn reset(&mut self) {
         if let Ok(mut console) = Self::start(&self.rom) {
             std::mem::swap(&mut console.card.backup, &mut self.card.backup);
             console.card.backup.reset();
+            let has_thread = self.raster.draws_on_a_thread();
+            console.raster.draw_on_a_thread(has_thread);
             // The frontend knows where the memory lies.
             let Console { memory, .. } = &console;
             self.memory.bytes.copy_from_slice(&memory.bytes[..]);

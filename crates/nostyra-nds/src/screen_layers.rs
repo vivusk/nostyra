@@ -108,7 +108,7 @@ impl Layers {
         } else {
             self.sprites.clear();
         }
-        self.has_solid = view.unit == 0 && (control >> 3 & 1 != 0 || control & 7 == 6);
+        self.has_solid = view.unit == 0 && screen.has_solid();
         self.keeps_below = screen.blend() >> 6 & 3 == 1 || self.sprites.blends || self.has_solid;
         if self.keeps_below {
             self.below.fill(0);

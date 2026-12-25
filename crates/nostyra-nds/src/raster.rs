@@ -1,14 +1,20 @@
 //! The rendering engine: from lists of polygons to a picture. [`Band`] does the drawing.
 
+use std::sync::Arc;
+
 use nostyra_core_kit::state_fields;
 
 use crate::gx_polygon::{List, Lists, Polygon, Vertex};
 use crate::memory::Memory;
 use crate::raster_band::Band;
+use crate::raster_helper::Helper;
 use crate::raster_span::{Pixel, FOG};
 use crate::textures::{widen, Texture, Textures};
 use crate::video::{SCREEN, WIDTH};
 use crate::vram::{read_banks, Vram};
+
+/// Lines per band if a helper draws, too.
+const BAND: usize = 32;
 
 const PIXELS: usize = WIDTH * SCREEN;
 
@@ -26,6 +32,15 @@ pub struct Registers {
     pub control: u32,
     /// 0x04000330 to 0x040003BF: edge colours, alpha test, clear values, fog and toon.
     table: [u32; 36],
+}
+
+impl Default for Registers {
+    fn default() -> Self {
+        Self {
+            control: 0,
+            table: [0; 36],
+        }
+    }
 }
 
 state_fields!(Registers: control, table);
@@ -104,6 +119,7 @@ pub struct Job {
 }
 
 /// Everything a picture is made from. It does not change while somebody draws.
+#[derive(Default)]
 pub struct Scene {
     pub registers: Registers,
     pub toon: [u32; 32],
@@ -120,8 +136,10 @@ pub struct Scene {
 pub struct Raster {
     pub registers: Registers,
     pub textures: Textures,
-    scene: Scene,
-    band: Band,
+    scene: Arc<Scene>,
+    /// From the top to the bottom. The helper has those that are `None`.
+    bands: Vec<Option<Band>>,
+    helper: Option<Helper>,
     order: Vec<(u32, u16)>,
     /// What the picture was made from: list, video memory and registers.
     made_from: Option<(u32, u64, Registers)>,
@@ -129,24 +147,12 @@ pub struct Raster {
 
 impl Raster {
     pub fn new() -> Self {
-        let registers = Registers {
-            control: 0,
-            table: [0; 36],
-        };
         Self {
-            registers: registers.clone(),
+            registers: Registers::default(),
             textures: Textures::new(),
-            scene: Scene {
-                registers,
-                toon: [0; 32],
-                by_w: false,
-                rear: Vec::new(),
-                vertices: Vec::new(),
-                polygons: Vec::new(),
-                texels: Vec::new(),
-                jobs: Vec::new(),
-            },
-            band: Band::new(0..SCREEN),
+            scene: Arc::default(),
+            bands: vec![Some(Band::new(0..SCREEN))],
+            helper: None,
             order: Vec::new(),
             made_from: None,
         }
@@ -158,11 +164,66 @@ impl Raster {
         self.made_from = None;
     }
 
-    /// A line of the picture: 6 bits per colour from bits 0, 8 and 16 on, 5 bits of alpha
-    /// from 24.
+    /// With `wanted`, a second thread draws, too, if there is a processor for it.
+    pub fn draw_on_a_thread(&mut self, wanted: bool) {
+        let processors = std::thread::available_parallelism().map_or(1, usize::from);
+        self.use_helper(if wanted && processors > 1 {
+            Helper::start()
+        } else {
+            None
+        });
+    }
+
+    pub fn use_helper(&mut self, helper: Option<Helper>) {
+        let lines = if helper.is_some() { BAND } else { SCREEN };
+        let firsts = (0..SCREEN).step_by(lines);
+        self.bands = firsts
+            .map(|first| Some(Band::new(first..(first + lines).min(SCREEN))))
+            .collect();
+        self.helper = helper;
+        self.made_from = None;
+    }
+
+    pub fn draws_on_a_thread(&self) -> bool {
+        self.helper.is_some()
+    }
+
+    /// Sees to it that a line of the picture is ready.
+    pub fn finish_line(&mut self, line: usize) {
+        let index = line / BAND;
+        while let Some(None) = self.bands.get(index) {
+            match self
+                .helper
+                .as_ref()
+                .and_then(|helper| helper.next_for(line))
+            {
+                Some(band) => self.put(band),
+                None => return,
+            }
+        }
+    }
+
+    fn put(&mut self, band: Band) {
+        let index = band.shown.start / BAND;
+        if let Some(place) = self.bands.get_mut(index) {
+            *place = Some(band);
+        }
+    }
+
+    /// A line that is ready: 6 bits per colour from bits 0, 8 and 16 on, 5 bits of alpha from
+    /// 24.
     pub fn line(&self, line: usize) -> &[u32; WIDTH] {
         const EMPTY: &[u32; WIDTH] = &[0; WIDTH];
-        self.band.line(line).unwrap_or(EMPTY)
+        let mut bands = self.bands.iter().flatten();
+        bands.find_map(|band| band.line(line)).unwrap_or(EMPTY)
+    }
+
+    /// Nobody draws any more.
+    fn recall(&mut self) {
+        let bands = self.helper.as_ref().map(Helper::recall);
+        for band in bands.into_iter().flatten() {
+            self.put(band);
+        }
     }
 
     #[cfg(test)]
@@ -182,53 +243,74 @@ impl Raster {
         if is_same && !has_picture && !self.textures.layout_changed(vram) {
             return;
         }
+        self.recall();
         let list = lists.drawn();
         self.sort(list, lists.flags & UNSORTED == 0);
-        let scene = &mut self.scene;
+        let is_drawn = self.fill_scene(lists, memory, vram);
+        if let Some(helper) = self.helper.as_ref().filter(|_| !is_drawn) {
+            let bands = self.bands.iter_mut().rev().filter_map(Option::take);
+            helper.draw(&self.scene, bands);
+        } else if !is_drawn {
+            for band in self.bands.iter_mut().flatten() {
+                band.draw_all(&self.scene);
+            }
+        }
+        let registers = self.registers.clone();
+        self.made_from = Some((lists.serial, self.textures.clock, registers));
+    }
+
+    /// Collects what is to be drawn. If there is not enough room for all of the textures at
+    /// once, it is drawn here in several parts, and the answer is true.
+    fn fill_scene(&mut self, lists: &Lists, memory: &mut Memory, vram: &Vram) -> bool {
+        // Nobody else has it after `recall`.
+        let Some(scene) = Arc::get_mut(&mut self.scene) else {
+            return true;
+        };
+        let list = lists.drawn();
+        let control = self.registers.control;
         scene.registers.clone_from(&self.registers);
         scene.toon = self.registers.toon();
         scene.by_w = lists.flags & DEPTH_BY_W != 0;
         scene.rear.clear();
-        if has_picture {
+        if control & HAS_REAR_PICTURE != 0 {
             self.registers.rear_picture(memory, vram, &mut scene.rear);
         }
         scene.vertices.clear();
         scene.vertices.extend_from_slice(list.vertices());
         scene.polygons.clear();
         scene.polygons.extend_from_slice(list.polygons());
+        scene.jobs.clear();
         self.textures.begin(vram, &mut scene.texels);
-        self.band.begin(scene);
-        self.draw(memory, vram);
-        self.band.finish(&self.scene);
-        let registers = self.registers.clone();
-        self.made_from = Some((lists.serial, self.textures.clock, registers));
-    }
-
-    /// Finds the textures of all polygons and draws them, in several parts if there is not
-    /// enough room for all of the textures at once.
-    fn draw(&mut self, memory: &mut Memory, vram: &Vram) {
-        let has_textures = self.registers.control & TEXTURES != 0;
-        self.scene.jobs.clear();
+        let mut parts = 0;
         for &(_, index) in &self.order {
-            let scene = &mut self.scene;
             let polygon = &scene.polygons[usize::from(index)];
             let (image, palette) = (polygon.texture, polygon.palette);
-            let texture = (has_textures && image >> 26 & 7 != 0).then(|| {
-                if self.textures.is_full(&scene.texels) {
-                    self.band.draw(scene);
-                    scene.jobs.clear();
-                    self.textures.clear();
-                    self.textures.begin(vram, &mut scene.texels);
+            let has_texture = control & TEXTURES != 0 && image >> 26 & 7 != 0;
+            if has_texture && self.textures.is_full(&scene.texels) {
+                for band in self.bands.iter_mut().flatten() {
+                    if parts == 0 {
+                        band.begin(scene);
+                    }
+                    band.draw(scene);
                 }
-                self.textures
-                    .find(memory, &mut scene.texels, image, palette)
-            });
+                parts += 1;
+                scene.jobs.clear();
+                self.textures.clear();
+                self.textures.begin(vram, &mut scene.texels);
+            }
+            let texels = &mut scene.texels;
             scene.jobs.push(Job {
                 polygon: index,
-                texture,
+                texture: has_texture.then(|| self.textures.find(memory, texels, image, palette)),
             });
         }
-        self.band.draw(&self.scene);
+        if parts != 0 {
+            for band in self.bands.iter_mut().flatten() {
+                band.draw(scene);
+                band.finish(scene);
+            }
+        }
+        parts != 0
     }
 
     /// Opaque polygons first. By their last line, then by their first one; translucent ones

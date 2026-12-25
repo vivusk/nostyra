@@ -47,6 +47,7 @@ mod raster;
 mod raster_band;
 mod raster_fill;
 mod raster_finish;
+mod raster_helper;
 mod raster_span;
 #[cfg(test)]
 mod raster_tests;
@@ -73,6 +74,8 @@ mod startup_tests;
 #[cfg(test)]
 mod state_tests;
 mod textures;
+#[cfg(test)]
+mod thread_tests;
 mod timers;
 mod video;
 mod vram;

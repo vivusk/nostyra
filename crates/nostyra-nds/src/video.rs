@@ -167,6 +167,9 @@ impl Console {
         let line = usize::from(self.video.line);
         let capture = Capture::of(&self.screens[0]);
         let captures = self.video.captures && capture.has_line(line);
+        if captures || self.is_visible && self.screens[0].has_solid() {
+            self.raster.finish_line(line);
+        }
         for unit in 0..2 {
             let is_captured = unit == 0 && captures;
             let screen = &self.screens[unit];

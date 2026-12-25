@@ -77,6 +77,13 @@ impl Band {
         }
     }
 
+    /// The whole picture, if all of it is in the scene.
+    pub fn draw_all(&mut self, scene: &Scene) {
+        self.begin(scene);
+        self.draw(scene);
+        self.finish(scene);
+    }
+
     pub fn draw(&mut self, scene: &Scene) {
         for job in &scene.jobs {
             self.draw_polygon(scene, job);

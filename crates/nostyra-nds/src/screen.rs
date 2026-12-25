@@ -80,6 +80,11 @@ impl Screen {
         self.registers[CAPTURE / 4] &= !(1 << 31);
     }
 
+    /// Background 0 is the 3D picture, which only the first unit can show.
+    pub fn has_solid(&self) -> bool {
+        self.control() >> 3 & 1 != 0 || self.control() & 7 == 6
+    }
+
     /// The first line begins.
     pub fn begin_frame(&mut self) {
         for background in 0..2 {
