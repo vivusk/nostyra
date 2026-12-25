@@ -12,7 +12,8 @@ use crate::video::WIDTH;
 const LAYER: u32 = 24;
 const SPRITES: u32 = 1 << (LAYER + 4);
 const BACKDROP: u32 = 1 << (LAYER + 5);
-/// It blends in its own way: the 3D picture by its alpha, a sprite by its note.
+/// It blends in its own way: the 3D picture by its alpha, a sprite by its note. Above a second
+/// target brightness does not change it, even if it is opaque.
 const OWN: u32 = 1 << 30;
 /// In the window's line, next to the visible layers: effects are allowed.
 const EFFECTS: u32 = 1 << 31;
@@ -55,6 +56,16 @@ fn mix(front: u32, back: u32, [share, rest]: [u32; 2], shift: u32) -> u32 {
     let sum = part(0x3F_003F) & 0x7F_007F | part(0x3F00) & 0x7F00;
     let over = sum & 0x40_4040;
     (sum | (over - (over >> 6))) & COLOR
+}
+
+/// The 3D picture above another layer, rounded to the nearest.
+#[inline(always)]
+fn blend_solid(front: u32, back: u32, alpha: u32) -> u32 {
+    let half = 0x10_0010;
+    let part = |mask: u32, half: u32| {
+        ((front & mask) * (alpha + 1) + (back & mask) * (31 - alpha) + half) >> 5 & mask
+    };
+    part(0x3F_003F, half) | part(0x3F00, half << 8 & 0xFFFF)
 }
 
 #[inline(always)]
@@ -180,6 +191,7 @@ impl Layers {
     /// The 3D picture, moved to the left by `scroll`.
     pub fn add_solid(&mut self, solid: &[u32; WIDTH], scroll: usize) {
         const BIT: u32 = 1 << LAYER;
+        self.has_own = true;
         for x in 0..WIDTH {
             let color = match solid.get((x + scroll) & 511) {
                 Some(&color) if self.window[x] & BIT != 0 => color,
@@ -190,9 +202,7 @@ impl Layers {
                 continue;
             }
             self.below[x] = self.top[x];
-            let own = if alpha < 31 { OWN } else { 0 };
-            self.has_own |= own != 0;
-            self.top[x] = color & COLOR | BIT | own;
+            self.top[x] = color & COLOR | BIT | OWN;
             self.solid_alpha[x] = alpha as u8;
         }
     }
@@ -241,7 +251,7 @@ impl Layers {
                     mix(top, below, shares, 4)
                 } else {
                     let alpha = u32::from(self.solid_alpha[x]);
-                    mix(top, below, [alpha + 1, 31 - alpha], 5)
+                    blend_solid(top, below, alpha)
                 };
                 // No layer: nothing more happens to it.
                 self.top[x] = color;

@@ -25,7 +25,10 @@ const REGISTERS: usize = 0x70 / 4;
 /// How a program switched on a display.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Shows {
-    White,
+    /// Nothing, which is white whatever the brightness.
+    Off,
+    /// Switched off for a moment.
+    Blank,
     Layers,
     /// One of the first four banks of video memory.
     Bank(usize),
@@ -102,10 +105,11 @@ impl Screen {
 
     pub fn shows(&self, unit: usize) -> Shows {
         let control = self.control();
-        match control >> 16 & 3 {
+        // The second unit has one bit for it.
+        match control >> 16 & if unit == 0 { 3 } else { 1 } {
+            0 => Shows::Off,
             1 if control & 0x80 == 0 => Shows::Layers,
-            0 | 1 => Shows::White,
-            _ if unit != 0 => Shows::Layers,
+            1 => Shows::Blank,
             2 => Shows::Bank((control >> 18 & 3) as usize),
             _ => Shows::MainMemory,
         }

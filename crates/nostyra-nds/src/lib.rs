@@ -56,6 +56,8 @@ mod screen;
 mod screen_backgrounds;
 mod screen_layers;
 mod screen_sprites;
+#[cfg(test)]
+mod screen_tests;
 mod sound;
 mod sound_capture;
 mod sound_channel;

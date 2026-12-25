@@ -360,3 +360,21 @@ fn a_picture_with_too_many_textures_needs_no_more_memory() {
     }
     assert!(bench.0.raster.texel_count() <= 9 << 20);
 }
+
+/// Without blending a translucent polygon gives its colour, but no pixel gets thinner. The
+/// shadows of karts on their way over the 2D picture count on it.
+#[test]
+fn without_blending_the_higher_alpha_stays() {
+    let mut bench = Bench::new(0);
+    let translucent = |alpha: u32| alpha << 16 | 1 << 24;
+    bench.0.raster.registers.write(0x350, 0, !0);
+    bench.color(0x1F);
+    bench.rectangle(0, [30, 30, 60, 60]);
+    bench.color(0x7C00);
+    bench.attributes(translucent(10));
+    bench.rectangle(-300, [45, 30, 90, 60]);
+    bench.show();
+    assert_eq!(bench.at(40, 40), 31 << 24 | RED);
+    assert_eq!(bench.at(50, 40), 31 << 24 | BLUE);
+    assert_eq!(bench.at(70, 40), 10 << 24 | BLUE);
+}

@@ -174,7 +174,8 @@ impl Sound {
         let level = ((level >> 4) * share(self.control)) >> 11;
         // It is clipped after the bias was added, which itself is not heard.
         let bias = self.bias as i32;
-        level.clamp(-bias << 6, ((0x3FF - bias) << 6) + 63) as i16
+        let level = level.clamp(-bias << 6, ((0x3FF - bias) << 6) + 63);
+        level.clamp(i16::MIN.into(), i16::MAX.into()) as i16
     }
 }
 

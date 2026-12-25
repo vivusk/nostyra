@@ -30,6 +30,9 @@ pub struct Sprites {
     /// As in the backgrounds.
     pub colors: [u16; WIDTH],
     pub notes: [u8; WIDTH],
+    /// Pixels of sprites with mosaic, if there are any.
+    mosaic: [bool; WIDTH],
+    has_mosaic: bool,
     /// Pixels of the window that sprites make: all bits or none.
     pub window: [u32; WIDTH],
     /// Bits for the priorities that appear.
@@ -43,6 +46,7 @@ pub struct Sprites {
 struct Common {
     kind: u32,
     note: u8,
+    has_mosaic: bool,
 }
 
 impl Sprites {
@@ -50,6 +54,8 @@ impl Sprites {
         Self {
             colors: [0; WIDTH],
             notes: [0; WIDTH],
+            mosaic: [false; WIDTH],
+            has_mosaic: false,
             window: [0; WIDTH],
             priorities: 0,
             blends: false,
@@ -62,15 +68,21 @@ impl Sprites {
         let Some(pixel) = self.colors.get_mut(x as usize) else {
             return;
         };
+        let x = x as usize;
         if color & THERE == 0 {
+            // Counts for the blocks of the mosaic, which also begin at invisible pixels.
+            if *pixel == 0 && common.kind != WINDOW {
+                self.mosaic[x] = common.has_mosaic;
+                self.notes[x] = common.note;
+            }
             return;
         }
-        let x = x as usize;
         if common.kind == WINDOW {
             self.window[x] = u32::MAX;
         } else if *pixel == 0 || common.note & 3 < self.notes[x] & 3 {
             *pixel = color;
             self.notes[x] = common.note;
+            self.mosaic[x] = common.has_mosaic;
         }
     }
 
@@ -78,7 +90,9 @@ impl Sprites {
         if !self.is_clear {
             self.colors.fill(0);
             self.window.fill(0);
+            self.mosaic.fill(false);
         }
+        self.has_mosaic = false;
         (self.is_clear, self.blends, self.priorities) = (true, false, 0);
     }
 
@@ -111,53 +125,61 @@ impl Sprites {
                 size: [width, height],
             };
             self.is_clear = false;
-            self.draw_one(screen, view, &sprite, row);
+            self.draw_one(screen, view, &sprite, line as u32, row);
+        }
+        let [across, _] = screen.mosaic(true);
+        if self.has_mosaic && across > 1 {
+            self.widen_blocks(across);
         }
     }
 
-    fn draw_one(&mut self, screen: &Screen, view: &View<'_>, sprite: &Sprite, row: u32) {
+    fn draw_one(&mut self, screen: &Screen, view: &View<'_>, sprite: &Sprite, line: u32, row: u32) {
         let kind = sprite.high >> 2 & 3;
         let priority = (sprite.last >> 10 & 3) as u8;
         let share = sprite.last >> 12;
         let blends = match kind {
             TRANSLUCENT => BLENDS,
-            // Fifteen is opaque.
             PICTURE if share == 0 => return,
-            PICTURE if share < 15 => BLENDS | ((share + 1) << SHARE) as u8,
+            PICTURE => BLENDS | ((share + 1) << SHARE) as u8,
             _ => 0,
         };
+        let has_mosaic = sprite.high >> 4 & 1 != 0;
+        self.has_mosaic |= has_mosaic;
         let common = Common {
             kind,
             note: priority | blends,
+            has_mosaic,
         };
         if kind != WINDOW {
             self.priorities |= 1 << priority;
             self.blends |= blends != 0;
         }
-        let [across, down] = if sprite.high >> 4 & 1 != 0 {
-            screen.mosaic(true)
+        let down = if has_mosaic {
+            screen.mosaic(true)[1]
         } else {
-            [1, 1]
+            1
         };
-        let row = row - row % down as u32;
+        // Blocks are counted from the screen's corner, but show nothing from outside the sprite.
+        let row = row - (line % down as u32).min(row);
         let texels = Texels::new(screen, view, sprite, kind);
         if sprite.high & 1 != 0 {
             self.draw_turned(view, sprite, &common, &texels, row);
         } else {
             self.draw_straight(sprite, &common, &texels, row);
         }
-        if across > 1 && kind != WINDOW {
-            let left = sprite.left.max(0) as usize;
-            let right = (sprite.left + 2 * sprite.size[0] as i32).clamp(0, WIDTH as i32) as usize;
-            for x in left..right {
-                let source = x - x % across;
-                if source >= left && self.notes[x] == common.note {
-                    self.colors[x] = self.colors[source];
-                }
+    }
+
+    /// Pixels of sprites with mosaic look like the first one of their block.
+    fn widen_blocks(&mut self, across: usize) {
+        for x in 1..WIDTH {
+            let goes_on = self.mosaic[x] && self.mosaic[x - 1];
+            if x % across != 0 && goes_on && self.notes[x] & 3 >= self.notes[x - 1] & 3 {
+                self.colors[x] = self.colors[x - 1];
+                self.notes[x] = self.notes[x - 1];
             }
         }
     }
-
+    #[inline(always)]
     fn draw_straight(&mut self, sprite: &Sprite, common: &Common, texels: &Texels<'_>, row: u32) {
         let [width, height] = sprite.size;
         let row = if sprite.form >> 5 & 1 != 0 {
@@ -186,6 +208,7 @@ impl Sprites {
         }
     }
 
+    #[inline(always)]
     fn draw_turned(
         &mut self,
         view: &View<'_>,

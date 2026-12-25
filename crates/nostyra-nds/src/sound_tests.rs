@@ -238,3 +238,27 @@ fn going_back_and_silence_change_no_sample() {
     run(&mut plain, 60, false);
     assert!(state(&mut ahead) == state(&mut plain));
 }
+
+/// The bias moves the limits, but not out of what a sample can hold.
+#[test]
+fn loud_sound_never_turns_around() {
+    for bias in [0x000, 0x1C0, 0x200, 0x240, 0x3FF] {
+        for value in [i16::MIN, i16::MAX] {
+            let mut player = Player::new();
+            player.write(0x504, bias);
+            let samples: Vec<u8> = [value; 64].iter().flat_map(|v| v.to_le_bytes()).collect();
+            player.put(DATA, &samples);
+            for channel in 0..4 {
+                player.start(channel, EACH, [0, 32], PCM16 | LOOPS | LEFT);
+            }
+            let heard = player.hear(40)[20];
+            let limit = if value < 0 {
+                -64 * bias as i32
+            } else {
+                64 * (0x3FF - bias as i32) + 63
+            };
+            let expected = limit.clamp(i16::MIN.into(), i16::MAX.into());
+            assert_eq!(i32::from(heard), expected, "{bias:x} {value}");
+        }
+    }
+}

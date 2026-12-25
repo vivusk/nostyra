@@ -344,8 +344,10 @@ fn lay_over(paint: &Paint<'_>, target: [&mut u32; 3], new: u32, here: u32) {
     }
     let behind = *color >> 24;
     let alpha = new >> 24;
-    *color = if behind == 0 || !paint.blends {
+    *color = if behind == 0 {
         new
+    } else if !paint.blends {
+        new & 0xFF_FFFF | alpha.max(behind) << 24
     } else {
         let part = |at: u32| {
             ((new >> at & 63) * (alpha + 1) + (*color >> at & 63) * (31 - alpha)) >> 5 << at

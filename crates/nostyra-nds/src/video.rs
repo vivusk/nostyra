@@ -204,10 +204,11 @@ impl Console {
             return;
         };
         match shows {
-            Shows::White => {
+            Shows::Off => {
                 target.fill(0xFF_FFFF);
                 return;
             }
+            Shows::Blank => target.fill(0x3F_3F3F),
             Shows::Layers => *target = self.layers.top,
             Shows::Bank(bank) => {
                 let place = VRAM + 0x2_0000 * bank + 2 * WIDTH * line;
