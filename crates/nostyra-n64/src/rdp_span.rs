@@ -27,7 +27,14 @@ struct Plane {
 struct Shape {
     edges: Edges,
     planes: [Plane; VALUES],
+    /// `across`, as far as it counts for the next pixel.
+    steps: [i32; VALUES],
     has_shade: bool,
+}
+
+/// The lowest bits count for the depth only.
+fn steps(planes: &[Plane; VALUES]) -> [i32; VALUES] {
+    std::array::from_fn(|n| planes[n].across & if n == DEPTH { !0 } else { !31 })
 }
 
 /// Eight numbers of 32 bits whose upper halves are in one word and the lower ones in another.
@@ -74,10 +81,12 @@ impl Pipeline {
         let shape = Shape {
             edges: Edges::of_triangle(words),
             planes,
+            steps: steps(&planes),
             has_shade,
         };
         let primitive = Primitive {
             tile: (words[0] >> 48 & 7) as usize,
+            last_size: (words[0] >> 51 & 7) as u32,
             has_texture,
             has_depth,
             depth_slope: rdp_depth::slope(planes[DEPTH].across, planes[DEPTH].down),
@@ -126,10 +135,12 @@ impl Pipeline {
         let shape = Shape {
             edges: Edges::of_rectangle(word),
             planes,
+            steps: steps(&planes),
             has_shade: false,
         };
         let primitive = Primitive {
             tile,
+            last_size: 0,
             has_texture,
             has_depth: false,
             depth_slope: 1,
@@ -144,8 +155,8 @@ impl Pipeline {
         let is_flat = self.modes.is_flat();
         let mut values = shape.planes.map(|plane| plane.start);
         let ramps: [Eight; VALUES] = shape
-            .planes
-            .map(|plane| each(|i| plane.across.wrapping_mul(i as i32)));
+            .steps
+            .map(|step| each(|i| step.wrapping_mul(i as i32)));
 
         shape.edges.walk(&scissor, |line, is_drawn| {
             if is_drawn {
@@ -161,6 +172,13 @@ impl Pipeline {
             }
         });
         self.flush(primitive, ram);
+    }
+
+    /// Whether the coordinates of the pixels next to each one are needed.
+    fn has_neighbours(&self) -> bool {
+        let two_cycles = self.modes.cycle == Cycle::Two;
+        let needs = &self.combiner.needs[usize::from(two_cycles)];
+        self.modes.lod || needs.lod_fraction || !two_cycles && needs.textures[1]
     }
 
     /// Puts the pixels of a line into the batch.
@@ -193,14 +211,16 @@ impl Pipeline {
         self.drawn.0 += count;
         self.work += time_to_draw(&self.modes, &self.image, count);
 
+        // Not all bits of the numbers are wired up. These rules are measured.
         let distance = x - (line.origin >> 16);
         let part = (line.origin & 0xFFFF) >> 8;
         let mut values: [i32; VALUES] = std::array::from_fn(|n| {
-            let across = shape.planes[n].across;
-            values[n]
-                .wrapping_add(across.wrapping_mul(distance))
-                .wrapping_sub((across >> 8).wrapping_mul(part))
+            let whole = shape.planes[n].across >> 8 & !1;
+            let start = (values[n] & !0x1FF).wrapping_sub(whole.wrapping_mul(part)) & !0x3FF;
+            start.wrapping_add(shape.steps[n].wrapping_mul(distance))
         });
+        let has_neighbours = self.has_neighbours();
+        let two_cycles = self.modes.cycle == Cycle::Two;
         let row = (self.image.address >> self.image.size.saturating_sub(1)) as i32
             + line.y * self.image.width as i32;
 
@@ -279,14 +299,31 @@ impl Pipeline {
                 put!(batch.s, plain(0));
                 put!(batch.t, plain(1));
                 put!(batch.w, plain(2));
+                if has_neighbours {
+                    for n in 0..3 {
+                        let plane = &shape.planes[S + n];
+                        let right = shape.steps[S + n];
+                        let other = if two_cycles {
+                            plane.down
+                        } else {
+                            right.wrapping_mul(2)
+                        };
+                        for (step, next) in
+                            [right, other].into_iter().zip(&mut batch.lod.neighbours)
+                        {
+                            let value = values[S + n].wrapping_add(step);
+                            put!(next[n], each(|i| value.wrapping_add(ramps[S + n][i]) >> 16));
+                        }
+                    }
+                }
             }
             if primitive.has_depth {
                 let value = value(DEPTH);
                 // 15 bits and three of the fraction. Below nothing and above all are cut off.
                 put!(batch.depth, each(|i| (value[i] >> 13).clamp(0, 0x3FFFF)));
             }
-            for (value, plane) in values.iter_mut().zip(&shape.planes) {
-                *value = value.wrapping_add(plane.across.wrapping_mul(length));
+            for (value, step) in values.iter_mut().zip(&shape.steps) {
+                *value = value.wrapping_add(step.wrapping_mul(length));
             }
             x += length;
         }

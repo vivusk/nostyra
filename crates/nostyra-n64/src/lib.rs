@@ -22,13 +22,17 @@ pub mod profile;
 mod rdp;
 mod rdp_combine;
 mod rdp_depth;
+mod rdp_fetch;
 mod rdp_helper;
+mod rdp_lod;
 mod rdp_modes;
 mod rdp_outline;
 mod rdp_pipeline;
 mod rdp_pixel;
 mod rdp_sample;
 mod rdp_span;
+#[cfg(test)]
+mod rdp_tests;
 mod rdp_texture;
 mod rsp;
 mod rsp_core;

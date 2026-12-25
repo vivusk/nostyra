@@ -88,6 +88,8 @@ pub struct Pipeline {
     pub fill_colour: u32,
     pub depth: i32,
     pub depth_slope: u32,
+    /// The finest step from pixel to pixel that counts for the size of a texture.
+    pub lowest_lod: u32,
     pub modes: Modes,
     pub combiner: Combiner,
     pub constants: Constants,
@@ -109,6 +111,7 @@ impl Pipeline {
             fill_colour: 0,
             depth: 0,
             depth_slope: 1,
+            lowest_lod: 0,
             modes: Modes::new(0),
             combiner: Combiner::new(0),
             constants: Constants::new(),
@@ -131,10 +134,10 @@ impl Pipeline {
             0x24 | 0x25 => self.texture_rectangle(word, words[1], code == 0x25, ram),
             0x29 => return true,
             0x2A => {
-                self.constants.set_key(1, low >> 24, low >> 16);
-                self.constants.set_key(2, low >> 8, low);
+                self.constants.set_key(1, high >> 12, low >> 24, low >> 16);
+                self.constants.set_key(2, high, low >> 8, low);
             }
-            0x2B => self.constants.set_key(0, low >> 8, low),
+            0x2B => self.constants.set_key(0, low >> 16, low >> 8, low),
             0x2C => self.constants.set_convert(word),
             0x2D => self.scissor = Scissor::from_command(word),
             0x2E => {
@@ -163,7 +166,10 @@ impl Pipeline {
             0x37 => self.fill_colour = low,
             0x38 => self.constants.set_fog(low),
             0x39 => self.constants.set_blend(low),
-            0x3A => self.constants.set_primitive(low, high & 0xFF),
+            0x3A => {
+                self.constants.set_primitive(low, high & 0xFF);
+                self.lowest_lod = high >> 8 & 31;
+            }
             0x3B => self.constants.set_environment(low),
             0x3C => self.combiner = Combiner::new(word),
             0x3D => self.texture_image = Image::from_command(word),
@@ -189,7 +195,8 @@ impl StateItem for Pipeline {
             scissor,
             fill_colour
         );
-        fields!(codec, self, depth, depth_slope, constants, textures, noise);
+        fields!(codec, self, depth, depth_slope, lowest_lod);
+        fields!(codec, self, constants, textures, noise);
         let (mut modes, mut combiner) = (self.modes.raw, self.combiner.raw);
         codec.field("modes", &mut modes);
         codec.field("combiner", &mut combiner);
@@ -202,6 +209,7 @@ impl StateItem for Pipeline {
             self.depth_address &= 0x00FF_FFFF;
             self.depth &= 0x3_FFF8;
             self.depth_slope &= 0xFFFF;
+            self.lowest_lod &= 31;
         }
     }
 }

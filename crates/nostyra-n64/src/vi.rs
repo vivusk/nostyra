@@ -121,6 +121,7 @@ impl Vi {
                 smooth: mode < 2,
                 undither: r[CONTROL] >> 16 & 1 != 0 && kind == 2,
                 divot: r[CONTROL] >> 4 & 1 != 0,
+                gamma: r[CONTROL] >> 3 & 1 != 0,
             },
         })
     }
@@ -269,7 +270,20 @@ struct Filters {
     undither: bool,
     /// Takes away single wrong pixels that the first filter leaves.
     divot: bool,
+    /// Makes dark colours brighter. (The noise that a game can have on top is left out.)
+    gamma: bool,
 }
+
+/// Square roots, with 0 and 254 at the ends.
+pub const GAMMA: [u8; 256] = {
+    let mut table = [0; 256];
+    let mut n = 0;
+    while n < 256 {
+        table[n] = 2 * ((n as u32) << 6).isqrt() as u8;
+        n += 1;
+    }
+    table
+};
 
 impl Filters {
     #[cfg_attr(target_arch = "wasm32", target_feature(enable = "simd128"))]
@@ -318,6 +332,11 @@ impl Filters {
                         out[x] = a.max(b).min(a.min(b).max(c));
                     }
                 }
+            }
+        }
+        if self.gamma {
+            for value in colours.as_flattened_mut() {
+                *value = GAMMA[*value as usize & 0xFF].into();
             }
         }
         let range = MARGIN + left..MARGIN + left + output.len();

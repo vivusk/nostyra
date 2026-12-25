@@ -8,9 +8,9 @@
 use crate::memory::Ram;
 use crate::rdp_combine::Sources;
 use crate::rdp_depth;
+use crate::rdp_lod::Lod;
 use crate::rdp_modes::{Blend, Cycle, Modes};
 use crate::rdp_pipeline::{Image, Pipeline};
-use crate::rdp_sample::{convert, sample};
 
 /// Pixels per batch.
 pub const BATCH: usize = 64;
@@ -51,8 +51,10 @@ pub struct Batch {
     pub s: Wide,
     pub t: Wide,
     pub w: Wide,
+    pub lod: Lod,
 
-    textures: [[Wide; 4]; 2],
+    pub(crate) textures: [[Wide; 4]; 2],
+    pub(crate) other_size: [Wide; 4],
     colour: [Wide; 4],
     combined: [Wide; 4],
     noise: Wide,
@@ -80,7 +82,9 @@ impl Batch {
             s: NONE,
             t: NONE,
             w: NONE,
+            lod: Lod::new(),
             textures: [[NONE; 4]; 2],
+            other_size: [NONE; 4],
             colour: [NONE; 4],
             combined: [NONE; 4],
             noise: NONE,
@@ -97,6 +101,8 @@ impl Batch {
 #[derive(Clone, Copy, Default)]
 pub struct Primitive {
     pub tile: usize,
+    /// The smallest size of the texture, counted from the largest.
+    pub last_size: u32,
     pub has_texture: bool,
     pub has_depth: bool,
     pub depth_slope: u32,
@@ -160,31 +166,15 @@ impl Pipeline {
             batch.slope[..blocks].fill([primitive.depth_slope as i32; 8]);
         }
 
-        let combiner = &self.combiner;
-        let needs = &combiner.needs[usize::from(two_cycles)];
-        if primitive.has_texture && needs.textures != [false; 2] {
-            if modes.perspective {
-                divide(batch, blocks);
-            }
-            for (n, texture) in batch.textures.iter_mut().enumerate() {
-                if needs.textures[n] {
-                    let tile = (primitive.tile + n) & 7;
-                    let place = (&batch.s, &batch.t);
-                    sample(
-                        &mut self.textures,
-                        tile,
-                        modes.bilinear,
-                        place,
-                        count,
-                        texture,
-                    );
-                    if modes.convert[n] {
-                        let is_yuv = self.textures.tiles[tile].is_yuv();
-                        convert(texture, &self.constants.convert, is_yuv, blocks);
-                    }
-                }
-            }
+        let needs = self.combiner.needs[usize::from(two_cycles)];
+        let has_texture = primitive.has_texture
+            && (modes.lod || needs.lod_fraction || needs.textures != [false; 2]);
+        if has_texture {
+            self.read_textures(primitive, count);
         }
+        let batch = &mut *self.batch;
+        let modes = &self.modes;
+        let combiner = &self.combiner;
         if needs.noise {
             for value in &mut batch.noise.as_flattened_mut()[..count] {
                 *value = (random(&mut self.noise) & 7 << 6 | 0x20) as i32;
@@ -192,12 +182,16 @@ impl Pipeline {
         }
 
         let [texture0, texture1] = &batch.textures;
-        // With one cycle, the second texture is the first one of the next pixel.
         let mut sources = Sources {
             constants: &self.constants,
-            textures: [texture0, if two_cycles { texture1 } else { texture0 }],
+            textures: [texture0, texture1],
             shade: &batch.shade,
             noise: &batch.noise,
+            lod_fraction: if has_texture {
+                &batch.lod.fraction
+            } else {
+                &NONE
+            },
         };
         if two_cycles {
             sources.combine(combiner, 0, blocks, &batch.colour, &mut batch.combined);
@@ -205,6 +199,9 @@ impl Pipeline {
             sources.textures = [texture1, texture0];
         }
         sources.combine(combiner, 1, blocks, &batch.combined, &mut batch.colour);
+        if modes.key {
+            sources.key(combiner, blocks, &batch.combined, &mut batch.colour);
+        }
         for channel in &mut batch.colour {
             for_all!(blocks, channel, |b, i| channel[b][i].clamp(0, 255));
         }
@@ -246,21 +243,16 @@ pub fn random(state: &mut u32) -> u32 {
     *state >> 8
 }
 
-/// Perspective: s / w and t / w. Divisions of floating-point numbers give the same bits
-/// everywhere, and are much quicker than the table of the hardware, from which they differ
-/// by less than the smallest step of a coordinate in most places.
+/// s / w and t / w, from -LIMIT to LIMIT - 1.
 #[inline(always)]
-fn divide(batch: &mut Batch, blocks: usize) {
-    for b in 0..blocks {
-        let w = &batch.w[b];
-        let scale: [f32; 8] = std::array::from_fn(|i| 32768.0 / w[i].max(1) as f32);
-        for coordinate in [&mut batch.s[b], &mut batch.t[b]] {
-            *coordinate = each(|i| {
-                let value = coordinate[i] as f32 * scale[i];
-                (value as i32).clamp(-0x8000, 0x7FFF)
-            });
-        }
-    }
+pub fn perspective<const LIMIT: i32>(coordinates: [&Eight; 2], w: &Eight) -> [Eight; 2] {
+    let scale: [f32; 8] = std::array::from_fn(|i| 32768.0 / w[i].max(1) as f32);
+    coordinates.map(|coordinate| {
+        each(|i| {
+            let value = coordinate[i] as f32 * scale[i];
+            (value as i32).clamp(-LIMIT, LIMIT - 1)
+        })
+    })
 }
 
 fn read_image(batch: &mut Batch, count: usize, image: &Image, ram: &Ram) {
@@ -302,23 +294,24 @@ fn read_image(batch: &mut Batch, count: usize, image: &Image, ram: &Ram) {
     }
 }
 
-/// Coverage and alpha can stand in for each other.
+/// Coverage and alpha can stand in for each other. An alpha of 255 counts as one after this.
 #[inline(always)]
 fn fix_alpha(batch: &mut Batch, blocks: usize, modes: &Modes, noise: &mut u32) {
     let alpha = &mut batch.colour[3];
     let coverage = &mut batch.coverage;
     if modes.coverage_times_alpha {
         for (b, alpha) in alpha[..blocks].iter_mut().enumerate() {
-            // 255 counts as one here.
-            let product = each(|i| ((alpha[i] + ((alpha[i] + 1) >> 8)) * coverage[b][i] + 4) >> 3);
+            let product = each(|i| (one(alpha[i]) * coverage[b][i] + 4) >> 3);
             coverage[b] = each(|i| product[i] >> 5 & 15);
             if modes.alpha_from_coverage {
-                *alpha = each(|i| product[i].min(255));
+                *alpha = product;
             }
-            batch.alive[b] = each(|i| batch.alive[b][i] & -i32::from(coverage[b][i] != 0));
+            if modes.antialias {
+                batch.alive[b] = each(|i| batch.alive[b][i] & -i32::from(coverage[b][i] != 0));
+            }
         }
     } else if modes.alpha_from_coverage {
-        for_all!(blocks, alpha, |b, i| (coverage[b][i] << 5).min(255));
+        for_all!(blocks, alpha, |b, i| coverage[b][i] << 5);
     }
     if modes.alpha_dither != 3 {
         for (b, alpha) in alpha[..blocks].iter_mut().enumerate() {
@@ -342,6 +335,14 @@ fn fix_alpha(batch: &mut Batch, blocks: usize, modes: &Modes, noise: &mut u32) {
             *shade = each(|i| (shade[i] + pattern[i]).min(255));
         }
     }
+    if !modes.alpha_from_coverage {
+        for_all!(blocks, alpha, |b, i| one(alpha[b][i]));
+    }
+}
+
+#[inline(always)]
+fn one(alpha: i32) -> i32 {
+    alpha + ((alpha + 1) >> 8)
 }
 
 /// The blender: mixes the pixel with the picture, fog and so on. Works out the new coverage
@@ -372,9 +373,11 @@ fn blend(batch: &mut Batch, blocks: usize, modes: &Modes, fog: &[i32; 4], fixed:
                 2 => each(|i| batch.shade[3][b][i] >> 3),
                 _ => [0; 8],
             };
+            // Coverage has three bits, and then both have no more.
+            let a = if blend.b == 1 { each(|i| a[i] & !3) } else { a };
             let other = match blend.b {
                 0 => each(|i| 31 - a[i]),
-                1 => each(|i| batch.old_coverage[b][i] << 2),
+                1 => each(|i| batch.old_coverage[b][i] << 2 | 3),
                 2 => [31; 8],
                 _ => [0; 8],
             };

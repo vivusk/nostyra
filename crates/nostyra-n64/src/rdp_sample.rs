@@ -3,6 +3,14 @@
 use crate::rdp_pixel::{each, Eight, Wide, BLOCKS};
 use crate::rdp_texture::{Axis, Textures};
 
+/// Which part of a texel is read. YUV has U and V for two pixels at once, so their way through
+/// the filter is another one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    All,
+    Chroma,
+}
+
 /// Where the texels around a point are, along one axis.
 struct Place {
     first: Eight,
@@ -26,7 +34,7 @@ fn wrap(value: Eight, axis: &Axis) -> Eight {
 }
 
 #[inline(always)]
-fn place(coordinate: &Eight, axis: &Axis) -> Place {
+fn place(coordinate: &Eight, axis: &Axis, part: Part) -> Place {
     let shifted = if axis.shift <= 10 {
         each(|i| coordinate[i] >> axis.shift)
     } else {
@@ -42,6 +50,14 @@ fn place(coordinate: &Eight, axis: &Axis) -> Place {
         });
     }
     let whole = each(|i| value[i] >> 5);
+    if part == Part::Chroma {
+        // The next one is two texels away.
+        return Place {
+            first: wrap(whole, axis),
+            second: wrap(each(|i| whole[i] + 2), axis),
+            between: each(|i| value[i] >> 1 & 31),
+        };
+    }
     Place {
         first: wrap(whole, axis),
         second: wrap(each(|i| whole[i] + 1), axis),
@@ -49,12 +65,23 @@ fn place(coordinate: &Eight, axis: &Axis) -> Place {
     }
 }
 
+/// What becomes of the texels around a point.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Filter {
+    /// The one to the upper left.
+    Nearest,
+    /// The one in the right angle of the triangle that the point lies in.
+    Corner,
+    /// All three of the triangle.
+    Three,
+}
+
 /// Fills `out` with the colours of a tile at the given places.
 #[cfg_attr(target_arch = "wasm32", target_feature(enable = "simd128"))]
 pub fn sample(
     textures: &mut Textures,
     index: usize,
-    bilinear: bool,
+    (filter, part): (Filter, Part),
     (s, t): (&Wide, &Wide),
     count: usize,
     out: &mut [Wide; 4],
@@ -72,14 +99,14 @@ pub fn sample(
     let width = decoded.width as i32;
     let (last_s, last_t) = (width - 1, decoded.height as i32 - 1);
     for b in 0..blocks {
-        let s = place(&s[b], &tile.s);
-        let t = place(&t[b], &tile.t);
+        let s = place(&s[b], &tile.s, part);
+        let t = place(&t[b], &tile.t, Part::All);
         if !is_small {
             let read = |s: &Eight, t: &Eight| {
                 std::array::from_fn(|i| textures.single(index, s[i] as usize, t[i] as usize))
             };
             nearest[b] = read(&s.first, &t.first);
-            if bilinear {
+            if filter != Filter::Nearest {
                 across[b] = read(&s.second, &t.first);
                 down[b] = read(&s.first, &t.second);
                 weights[b] = weigh(&s.between, &t.between);
@@ -97,7 +124,7 @@ pub fn sample(
             let at = each(|i| t[i].min(last_t) * width + s[i].min(last_s));
             std::array::from_fn(|i| decoded.texels.get(at[i] as usize).copied().unwrap_or(0))
         };
-        if !bilinear {
+        if filter == Filter::Nearest {
             nearest[b] = read(&s.first, &t.first);
             continue;
         }
@@ -113,8 +140,9 @@ pub fn sample(
         weights[b] = weigh(&s.between, &t.between);
     }
 
+    let is_mixed = filter == Filter::Three;
     for b in 0..blocks {
-        let texels = if bilinear {
+        let texels = if is_mixed {
             let (a, d) = &weights[b];
             // Two channels in one number: each needs 13 bits on the way.
             let mix = |shift: u32| -> [u32; 8] {
@@ -139,21 +167,37 @@ pub fn sample(
     }
 }
 
-/// Turns YUV, which comes as U, V, Y and Y, into colours. The combiner finishes the job.
-#[cfg_attr(target_arch = "wasm32", target_feature(enable = "simd128"))]
-pub fn convert(texture: &mut [Wide; 4], factors: &[i32; 4], is_yuv: bool, blocks: usize) {
-    // The factors are in the middle between two of the numbers that the command can hold.
-    let k = factors.map(|k| 2 * k + 1);
-    let [red, green, blue, alpha] = texture;
+/// Where a point is exactly in the middle between four texels, the hardware can take all of
+/// them. Works on what `sample` gave.
+#[cold]
+pub fn average(
+    textures: &Textures,
+    index: usize,
+    part: Part,
+    (s, t): (&Wide, &Wide),
+    blocks: usize,
+    out: &mut [Wide; 4],
+) {
+    let tile = &textures.tiles[index];
     for b in 0..blocks {
-        let (mut u, mut v, y) = (red[b], green[b], blue[b]);
-        if is_yuv {
-            (u, v) = (each(|i| u[i] - 128), each(|i| v[i] - 128));
+        let s = place(&s[b], &tile.s, part);
+        let t = place(&t[b], &tile.t, Part::All);
+        for i in (0..8).filter(|i| s.between[*i] == 16 && t.between[*i] == 16) {
+            let texel = |s: &Eight, t: &Eight| {
+                let texel = textures.single(index, s[i] as usize, t[i] as usize);
+                texel.to_le_bytes().map(i32::from)
+            };
+            let all = [
+                texel(&s.first, &t.first),
+                texel(&s.second, &t.first),
+                texel(&s.first, &t.second),
+                texel(&s.second, &t.second),
+            ];
+            for (channel, out) in out.iter_mut().enumerate() {
+                let sum: i32 = all.iter().map(|texel| texel[channel]).sum();
+                out[b][i] = (sum + 2) >> 2;
+            }
         }
-        red[b] = each(|i| y[i] + ((k[0] * v[i] + 0x80) >> 8));
-        green[b] = each(|i| y[i] + ((k[1] * u[i] + k[2] * v[i] + 0x80) >> 8));
-        blue[b] = each(|i| y[i] + ((k[3] * u[i] + 0x80) >> 8));
-        alpha[b] = y;
     }
 }
 

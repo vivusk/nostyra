@@ -23,9 +23,19 @@ pub struct Modes {
     pub raw: u64,
     pub cycle: Cycle,
     pub perspective: bool,
+    /// Textures come in several sizes, and the pixel says which one it needs.
+    pub lod: bool,
+    pub detail: bool,
+    pub sharpen: bool,
     pub bilinear: bool,
+    /// Exactly between four texels, all of them count.
+    pub average: bool,
     /// For both textures: goes through the conversion from YUV in place of the filter.
     pub convert: [bool; 2],
+    /// The second conversion works on the first texture.
+    pub convert_one: bool,
+    /// The combiner says how far a pixel is from the colour that is left out.
+    pub key: bool,
     pub colour_dither: u8,
     pub alpha_dither: u8,
     pub blend: [Blend; 2],
@@ -63,8 +73,14 @@ impl Modes {
                 _ => Cycle::Fill,
             },
             perspective: bit(51),
+            detail: bit(50),
+            sharpen: bit(49),
+            lod: bit(48),
             bilinear: bit(45),
+            average: bit(44),
             convert: [!bit(43), !bit(42)],
+            convert_one: bit(41),
+            key: bit(40),
             colour_dither: two(38),
             alpha_dither: two(36),
             blend: [blend(0), blend(2)],

@@ -17,6 +17,8 @@ pub enum Source {
     Shade,
     ShadeAlpha,
     Noise,
+    /// How far the size of the texture is on the way to the next one.
+    LodFraction,
     /// One of the constants, for each of the four channels.
     Constant(u8),
     /// The same constant for all colours.
@@ -51,6 +53,7 @@ pub struct Combiner {
 pub struct Needs {
     pub textures: [bool; 2],
     pub noise: bool,
+    pub lod_fraction: bool,
 }
 
 fn usual(code: u64) -> Option<Source> {
@@ -86,7 +89,7 @@ fn colour_inputs(a: u64, b: u64, c: u64, d: u64) -> Inputs {
             10 => Source::ConstantAlpha(PRIMITIVE),
             11 => Source::ShadeAlpha,
             12 => Source::ConstantAlpha(ENVIRONMENT),
-            // The fraction between two sizes of a texture is not worked out: all of the first.
+            13 => Source::LodFraction,
             14 => Source::Constant(PRIMITIVE_LOD),
             15 => Source::Constant(K5),
             _ => zero,
@@ -107,7 +110,8 @@ fn alpha_inputs(a: u64, b: u64, c: u64, d: u64) -> Inputs {
         })
     };
     let factor = match c {
-        0 | 7 => zero,
+        0 => Source::LodFraction,
+        7 => zero,
         6 => Source::Constant(PRIMITIVE_LOD),
         _ => other(c),
     };
@@ -131,16 +135,19 @@ impl Combiner {
         };
         let first = |step| combiner.uses(step, Source::Texture0, Source::Texture0Alpha);
         let second = |step| combiner.uses(step, Source::Texture1, Source::Texture1Alpha);
-        let noise = [0, 1].map(|step| combiner.uses(step, Source::Noise, Source::Noise));
+        let both = |source| [0, 1].map(|step| combiner.uses(step, source, source));
+        let (noise, fraction) = (both(Source::Noise), both(Source::LodFraction));
         combiner.needs = [
             Needs {
-                textures: [first(1) || second(1), false],
+                textures: [first(1), second(1)],
                 noise: noise[1],
+                lod_fraction: fraction[1],
             },
             // The two textures change places after the first step.
             Needs {
                 textures: [first(0) || second(1), second(0) || first(1)],
                 noise: noise[0] || noise[1],
+                lod_fraction: fraction[0] || fraction[1],
             },
         ];
         combiner
@@ -159,6 +166,8 @@ pub struct Constants {
     lanes: Box<[[Wide; 4]; CONSTANTS]>,
     pub fog: [i32; 4],
     pub blend: [i32; 4],
+    /// How far from its center a colour is still a part of the key, for red, green and blue.
+    pub key_width: [i32; 3],
     /// K0 to K3 of the conversion from YUV.
     pub convert: [i32; 4],
 }
@@ -173,6 +182,7 @@ impl Constants {
             lanes: Box::new([[[[0; 8]; BLOCKS]; 4]; CONSTANTS]),
             fog: [0; 4],
             blend: [0; 4],
+            key_width: [0; 3],
             convert: [0; 4],
         };
         constants.set(ONE, [256; 4]);
@@ -185,7 +195,8 @@ impl Constants {
         }
     }
 
-    pub fn set_key(&mut self, channel: usize, center: u32, scale: u32) {
+    pub fn set_key(&mut self, channel: usize, width: u32, center: u32, scale: u32) {
+        self.key_width[channel] = (width & 0xFFF) as i32;
         self.lanes[usize::from(CENTER)][channel] = [[(center & 0xFF) as i32; 8]; BLOCKS];
         self.lanes[usize::from(SCALE)][channel] = [[(scale & 0xFF) as i32; 8]; BLOCKS];
     }
@@ -225,10 +236,13 @@ impl StateItem for Constants {
                 self.set(which as u8, values.map(|value| value.clamp(-256, 256)));
             }
         }
-        fields!(codec, self, fog, blend, convert);
+        fields!(codec, self, fog, blend, key_width, convert);
         if codec.is_loading() {
             for value in self.fog.iter_mut().chain(&mut self.blend) {
                 *value &= 0xFF;
+            }
+            for width in &mut self.key_width {
+                *width &= 0xFFF;
             }
         }
     }
@@ -240,6 +254,7 @@ pub struct Sources<'a> {
     pub textures: [&'a [Wide; 4]; 2],
     pub shade: &'a [Wide; 4],
     pub noise: &'a Wide,
+    pub lod_fraction: &'a Wide,
 }
 
 impl Sources<'_> {
@@ -254,6 +269,7 @@ impl Sources<'_> {
             Source::Shade => &self.shade[channel],
             Source::ShadeAlpha => &self.shade[3],
             Source::Noise => self.noise,
+            Source::LodFraction => self.lod_fraction,
             Source::Constant(which) => &self.constants.lanes[usize::from(which)][channel],
             Source::ConstantAlpha(which) => &self.constants.lanes[usize::from(which)][3],
         }
@@ -288,6 +304,34 @@ impl Sources<'_> {
                     let sum = (a[i] - b[i]) * c[i] + (d[i] << 8) + 0x80;
                     (((sum >> 8) + 0x80) & 0x1FF) - 0x80
                 });
+            }
+        }
+    }
+    /// Chroma key, in place of what the last step gave: alpha says how close to the center of
+    /// the key all three colours are, and the colour is the one that was compared.
+    pub fn key(
+        &self,
+        combiner: &Combiner,
+        blocks: usize,
+        combined: &[Wide; 4],
+        out: &mut [Wide; 4],
+    ) {
+        let [colours @ .., alpha] = out;
+        alpha[..blocks].fill([255; 8]);
+        for (channel, out) in colours.iter_mut().enumerate() {
+            let inputs = combiner.colour[1];
+            let [a, b, c, d] = inputs.map(|source| self.get(source, channel, combined));
+            let width = self.constants.key_width[channel] << 4;
+            for block in 0..blocks {
+                let (a, b, c, d) = (&a[block], &b[block], &c[block], &d[block]);
+                alpha[block] = each(|i| {
+                    let factor = ((c[i] + 0x100) & 0x1FF) - 0x100;
+                    let sum = (a[i] - b[i]) * factor + (d[i] << 8) + 0x80;
+                    // The sum has 17 bits.
+                    let sum = sum << 15 >> 15;
+                    alpha[block][i].min((width - sum.abs()).clamp(0, 255))
+                });
+                out[block] = *a;
             }
         }
     }
