@@ -1,6 +1,6 @@
 //! `cargo run --release -p nostyra-n64 --example bench -- <rom> [warm-up] [frames] [state to
 //! start from] [where to leave the last state]`. With `--thread` the RDP draws on a thread of
-//! its own, and with `--features profile` it also says how much of the time each unit takes.
+//! its own, with `--pace` every frame waits for its time as in play, and with `--features profile` it also says how much of the time each unit takes.
 
 use std::sync::LazyLock;
 use std::time::Instant;
@@ -19,19 +19,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let all = args.len();
     args.retain(|arg| arg != "--thread");
+    let uses_thread = args.len() < all;
+    let all = args.len();
+    args.retain(|arg| arg != "--pace");
+    let is_paced = args.len() < all;
     let number = |i: usize, default| args.get(i).and_then(|s| s.parse().ok()).unwrap_or(default);
-    let rom = std::fs::read(
-        args.first()
-            .ok_or("usage: bench [--thread] <rom> [warm-up] [frames] [state] [last state]")?,
-    )?;
+    let rom = std::fs::read(args.first().ok_or(
+        "usage: bench [--thread] [--pace] <rom> [warm-up] [frames] [state] [last state]",
+    )?)?;
     let mut console = Console::new(&rom).ok_or("not a game")?;
-    console.draw_on_a_thread(args.len() < all);
+    console.draw_on_a_thread(uses_thread);
     let (warm_up, frames) = (number(1, 60), number(2, 600));
     if let Some(path) = args.get(3) {
         if !console.load_state(&std::fs::read(path)?) {
             return Err("not a state of this game".into());
         }
     }
+    let period = if !is_paced {
+        0.0
+    } else if console.is_pal() {
+        1.0 / 50.0
+    } else {
+        1.0 / 60.0
+    };
     let mut times = Vec::new();
     // Sums since the start, frame by frame.
     let (mut units, mut counts) = (Vec::new(), Vec::new());
@@ -39,8 +49,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         times.clear();
         units.clear();
         counts.clear();
+        let mut next = seconds();
         for _ in 0..frames {
+            let early = next - seconds();
+            if early > 0.0 {
+                std::thread::sleep(std::time::Duration::from_secs_f64(early));
+            }
             let start = seconds();
+            next = start.max(next) + period;
             let outputs = Outputs {
                 video: true,
                 audio: true,
@@ -59,10 +75,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         old
     };
     run(warm_up);
-    let start = seconds();
     let profile = run(frames);
-    let all = seconds() - start;
     let per_frame = 1000.0 / f64::from(frames);
+    if is_paced {
+        let late = times.iter().filter(|time| **time > period).count();
+        print!("{late} of {frames} frames too slow, ");
+    }
+    let busy: f64 = times.iter().sum();
     let mut order: Vec<usize> = (0..times.len()).collect();
     order.sort_by(|a, b| f64::total_cmp(&times[*b], &times[*a]));
     times.sort_by(f64::total_cmp);
@@ -72,8 +91,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     println!(
         "{:.3} ms per frame, {:.0} fps, p99 {:.2} ms, slowest {:.2} ms, {}",
-        all * per_frame,
-        f64::from(frames) / all,
+        busy * per_frame,
+        f64::from(frames) / busy,
         slow(99),
         slow(100),
         if console.draws_on_a_thread() {
