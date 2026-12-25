@@ -2,7 +2,7 @@
 
 use nostyra_core_kit::{SavedState, StateCodec, StateItem};
 
-use crate::console::Console;
+use crate::console::{Console, ARM7};
 use crate::memory::{SIZE, USED};
 
 /// Goes up by one when a release changes what is saved. Never change or reorder the fields
@@ -77,6 +77,7 @@ impl Console {
             core.stop_at = 0;
             core.code.clear();
         }
+        self.kept.asleep &= self.cores[ARM7].halted;
         self.memory.marks.fill(0);
         self.vram.arrange();
         self.map_system();

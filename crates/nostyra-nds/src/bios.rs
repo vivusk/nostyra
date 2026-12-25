@@ -96,6 +96,7 @@ impl Console {
                 self.cores[SIDE].cpu.r[..2].copy_from_slice(&[1, line::VBLANK]);
                 self.call_program::<SIDE>(WAIT_AT);
             }
+            7 if SIDE == ARM7 => self.sleep(),
             6 | 7 => self.halt(SIDE),
             8 if SIDE == ARM7 => {
                 let level = if r[0] != 0 { 0x200 } else { 0 };
@@ -126,7 +127,7 @@ impl Console {
             0x1A..=0x1C if SIDE == ARM7 => {
                 self.cores[SIDE].cpu.r[0] = Self::look_up(number, r[0]);
             }
-            0x1F if SIDE == ARM7 && self.cores[SIDE].cpu.r[2] & 0x80 != 0 => self.halt(SIDE),
+            0x1F if SIDE == ARM7 => self.power_down(self.cores[SIDE].cpu.r[2] >> 6 & 3),
             _ => cycles = self.unpack::<SIDE>(number, r).unwrap_or(cycles),
         }
         self.cores[SIDE].clock += cycles << SIDE;

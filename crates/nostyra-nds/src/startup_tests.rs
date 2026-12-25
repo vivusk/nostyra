@@ -4,9 +4,12 @@
 
 use nostyra_core_kit::{Input, Machine, Outputs};
 
-use crate::console::{Console, ARM7};
+use crate::console::{Console, ARM7, ARM9};
 use crate::interrupts::line;
 use crate::startup::checksum;
+
+/// The button that folds the console.
+const FOLD: u16 = 1 << 12;
 
 fn refusal(rom: &[u8]) -> String {
     Console::start(rom).err().unwrap_or_default()
@@ -69,8 +72,33 @@ fn unfolding_wakes_the_console_up() {
         (folded, std::mem::take(interrupts) & line::HINGE)
     };
     assert_eq!(hold(&mut console, 0), (0, 0));
-    assert_eq!(hold(&mut console, 1 << 12), (1, 0));
-    assert_eq!(hold(&mut console, 1 << 12), (1, 0));
+    assert_eq!(hold(&mut console, FOLD), (1, 0));
+    assert_eq!(hold(&mut console, FOLD), (1, 0));
     assert_eq!(hold(&mut console, 0), (0, line::HINGE));
     assert_eq!(hold(&mut console, 0), (0, 0));
+}
+
+#[test]
+fn a_sleeping_console_stands_still() {
+    let mut console = Console::start(&cartridge()).unwrap();
+    let mut hold = |buttons| {
+        let mut input = Input::NONE;
+        input.pads[0] = buttons;
+        console.step(
+            &input,
+            Outputs {
+                video: true,
+                audio: true,
+            },
+        );
+        if buttons == FOLD && !console.kept.asleep {
+            console.cores[ARM7].interrupts.enabled = line::HINGE;
+            console.sleep();
+        }
+        (console.cores[ARM9].clock, console.audio.len())
+    };
+    let (asleep_since, _) = hold(FOLD);
+    assert_eq!(hold(FOLD), (asleep_since, 2 * 547));
+    assert_eq!(hold(FOLD), (asleep_since, 2 * 547));
+    assert!(hold(0).0 > asleep_since);
 }

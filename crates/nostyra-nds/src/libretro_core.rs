@@ -102,6 +102,9 @@ impl Machine for Console {
         self.is_heard = outputs.audio;
         self.audio.clear();
         self.run_frame();
+        if self.kept.asleep {
+            self.show_sleep();
+        }
         if outputs.video {
             self.draw_cursor();
         }
@@ -165,6 +168,17 @@ impl Console {
         self.spi.pen = pen.unwrap_or(self.spi.pen);
         // Bit 6 of EXTKEYIN is 0 while the pen is down.
         self.keys[1] = self.keys[1] & !0x40 | u16::from(pen.is_none()) << 6;
+    }
+
+    /// Both screens are dark, and nothing is heard until the end of the frame.
+    fn show_sleep(&mut self) {
+        if self.is_visible {
+            self.picture.fill(0);
+        }
+        if self.is_heard {
+            let samples = LINE_TIME * u64::from(LINES) / SAMPLE;
+            self.audio.resize(2 * samples as usize, 0);
+        }
     }
 
     /// Folds or unfolds the console. Programs notice the first themselves; the second wakes

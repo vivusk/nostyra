@@ -147,9 +147,11 @@ pub struct Kept {
     pub power: u32,
     pub power7: u32,
     pub post: [u8; 2],
+    /// The whole machine stands still until an interrupt for the ARM7.
+    pub asleep: bool,
 }
 
-state_fields!(Kept: external_memory, power, power7, post);
+state_fields!(Kept: external_memory, power, power7, post, asleep);
 
 impl Console {
     /// Starts a game. The error is shown to the user.
@@ -194,12 +196,12 @@ impl Console {
         Ok(console)
     }
 
-    /// Runs until the screens have been drawn.
+    /// Runs until the screens have been drawn, or until the machine falls asleep.
     pub fn run_frame(&mut self) {
         self.frame_done = false;
-        while !self.frame_done {
+        while !self.frame_done && !self.kept.asleep {
             let mut now = self.cores[ARM7].clock.min(self.cores[ARM9].clock);
-            while now < self.next_event {
+            while now < self.next_event && !self.kept.asleep {
                 now = self.take_turns(now);
             }
             self.handle_events(now);
@@ -245,6 +247,7 @@ impl Console {
             core.halted = false;
             core.waits = core.stalled;
             core.stop_at = 0;
+            self.kept.asleep &= side != ARM7;
         }
     }
 
@@ -267,6 +270,22 @@ impl Console {
             self.cores[side].halted = true;
             self.cores[side].waits = true;
         }
+    }
+
+    /// The ARM7 chooses how to save power.
+    pub(crate) fn power_down(&mut self, mode: u32) {
+        match mode {
+            2 => self.halt(ARM7),
+            3 => self.sleep(),
+            _ => {}
+        }
+    }
+
+    /// Everything stands still until an interrupt for the ARM7: usually the one that comes
+    /// when somebody unfolds the console.
+    pub(crate) fn sleep(&mut self) {
+        self.halt(ARM7);
+        self.kept.asleep = self.cores[ARM7].halted;
     }
 
     /// An event comes earlier than expected.

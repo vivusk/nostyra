@@ -127,10 +127,9 @@ impl Console {
             }
             0x300 => {
                 self.kept.post[side] |= (value & mask) as u8 & 1;
-                // HALTCNT: asleep, or deeply asleep. Programs choose themselves what wakes
-                // them.
-                if side == ARM7 && mask >> 8 & 0xFF != 0 && value >> 14 & 3 >= 2 {
-                    self.halt(side);
+                // HALTCNT
+                if side == ARM7 && mask >> 8 & 0xFF != 0 {
+                    self.power_down(value >> 14 & 3);
                 }
             }
             _ if side == ARM9 => self.write_io9(offset, value, mask, now),
