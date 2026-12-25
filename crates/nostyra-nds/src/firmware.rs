@@ -4,6 +4,11 @@
 use crate::startup::checksum;
 
 pub const SIZE: usize = 0x4_0000;
+/// The header and the data for the radio. Behind it is nothing up to [`END`].
+const HEADER: usize = 0x200;
+/// The part from here on can be written.
+pub const END: usize = 0x3_FA00;
+pub const END_SIZE: usize = SIZE - END;
 const SETTINGS: usize = 0x3_FE00;
 /// How much of the settings is copied to main memory at the start.
 pub const SETTINGS_SIZE: usize = 0x70;
@@ -55,7 +60,7 @@ pub fn settings() -> [u8; SETTINGS_SIZE] {
 }
 
 pub fn make() -> Vec<u8> {
-    let mut chip = vec![0xFF; SIZE];
+    let mut chip = vec![0xFF; HEADER];
     let mut writer = Writer(&mut chip);
     // No programs: places and checksums are 0.
     writer.bytes(0, &[0; 0x1D]);
@@ -71,14 +76,21 @@ pub fn make() -> Vec<u8> {
     writer.half(0x3E, 0xFFFF);
     writer.bytes(0x40, &[2, 0x18, 0x0C, 1]);
     writer.seal(0x2A, 0x2C..0x164, 0);
+    chip
+}
+
+/// From [`END`] on.
+pub fn make_end() -> [u8; END_SIZE] {
+    let mut chip = [0xFF; END_SIZE];
+    let mut writer = Writer(&mut chip);
     // Three access points, none set up.
-    for area in [0x3_FA00, 0x3_FB00, 0x3_FC00] {
+    for area in [0, 0x100, 0x200] {
         writer.bytes(area, &[0; 0x100]);
         writer.0[area + 0xE7] = 0xFF;
         writer.seal(area + 0xFE, area..area + 0xFE, 0);
     }
     for copy in 0..2 {
-        let area = SETTINGS + 0x100 * copy;
+        let area = SETTINGS - END + 0x100 * copy;
         writer.bytes(area, &settings());
         writer.half(area + 0x70, copy as u16);
         writer.seal(area + 0x72, area..area + 0x70, 0xFFFF);
@@ -92,9 +104,8 @@ mod tests {
 
     #[test]
     fn both_copies_of_the_settings_are_intact() {
-        let chip = make();
-        assert_eq!(chip.len(), SIZE);
-        for area in [SETTINGS, SETTINGS + 0x100] {
+        let chip = make_end();
+        for area in [SETTINGS - END, SETTINGS - END + 0x100] {
             let sum = checksum(0xFFFF, &chip[area..area + 0x70]);
             assert_eq!(chip[area + 0x72..area + 0x74], sum.to_le_bytes());
         }

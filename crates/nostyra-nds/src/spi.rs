@@ -3,6 +3,7 @@
 use nostyra_core_kit::state_fields;
 
 use crate::console::{Console, ARM7};
+use crate::firmware::{self, END_SIZE};
 use crate::interrupts::line;
 use crate::video::SCREEN;
 
@@ -20,8 +21,15 @@ const READ: u8 = 3;
 const READ_FAST: u8 = 0x0B;
 const READ_STATUS: u8 = 5;
 const READ_NUMBER: u8 = 0x9F;
+const ENABLE_WRITES: u8 = 6;
+const DISABLE_WRITES: u8 = 4;
+const PROGRAM: u8 = 2;
+const WRITE_PAGE: u8 = 0x0A;
+const ERASE_PAGE: u8 = 0xDB;
 
-#[derive(Clone, Default, PartialEq, Debug)]
+const WRITES_ENABLED: u8 = 2;
+
+#[derive(Clone, PartialEq, Debug)]
 pub struct Spi {
     control: u16,
     data: u8,
@@ -30,6 +38,10 @@ pub struct Spi {
     /// The first of them.
     command: u8,
     address: u32,
+    /// The settings chip allows writes.
+    can_write: bool,
+    /// The part of it that games write to: how to reach the internet, and the settings.
+    pub chip_end: [u8; END_SIZE],
     /// Registers of the power management.
     power: [u8; 4],
     /// The touch screen's last measurement, still to be sent.
@@ -39,14 +51,23 @@ pub struct Spi {
     pub pressed: bool,
 }
 
-state_fields!(Spi: control, data, received, command, address, power, measured, pen, pressed);
+state_fields!(Spi: control, data, received, command, address, can_write, chip_end, power, measured, pen, pressed);
 
 impl Spi {
     pub fn new() -> Self {
         Self {
+            control: 0,
+            data: 0,
+            received: 0,
+            command: 0,
+            address: 0,
+            can_write: false,
+            chip_end: firmware::make_end(),
             // Sound and both lights are on.
             power: [0x0D, 0, 0, 0],
-            ..Self::default()
+            measured: 0,
+            pen: [0; 2],
+            pressed: false,
         }
     }
 
@@ -81,23 +102,72 @@ impl Spi {
         if self.received == 0 {
             self.command = value;
             self.address = 0;
+            match value {
+                ENABLE_WRITES => self.can_write = true,
+                DISABLE_WRITES => self.can_write = false,
+                _ => {}
+            }
             return 0;
         }
         match (self.command, self.received) {
             (READ_NUMBER, n) => [0x20, 0x40, 0x12].get(n as usize - 1).map_or(0, |&id| id),
+            (READ_STATUS, _) if self.can_write => WRITES_ENABLED,
             (READ_STATUS, _) => 0,
-            (READ | READ_FAST, 1..=3) => {
+            (READ | READ_FAST | PROGRAM | WRITE_PAGE | ERASE_PAGE, 1..=3) => {
                 self.address = self.address << 8 | u32::from(value);
+                if self.command == ERASE_PAGE && self.received == 3 && self.can_write {
+                    let first = self.address & !0xFF;
+                    for address in first..first + 0x100 {
+                        self.write_settings(address, |_| 0xFF);
+                    }
+                }
                 0
             }
             (READ_FAST, 4) => 0,
             (READ | READ_FAST, _) => {
-                let byte = chip[self.address as usize % chip.len()];
+                let at = self.address as usize % firmware::SIZE;
                 self.address = self.address.wrapping_add(1);
-                byte
+                match at.checked_sub(firmware::END) {
+                    Some(at) => self.chip_end[at % END_SIZE],
+                    None => chip.get(at).map_or(0xFF, |&byte| byte),
+                }
+            }
+            (PROGRAM | WRITE_PAGE, _) if self.can_write => {
+                let programs = self.command == PROGRAM;
+                self.write_settings(
+                    self.address,
+                    |old| {
+                        if programs {
+                            old & value
+                        } else {
+                            value
+                        }
+                    },
+                );
+                // It stays in its page.
+                let next = self.address.wrapping_add(1) & 0xFF;
+                self.address = self.address & !0xFF | next;
+                0
             }
             _ => 0,
         }
+    }
+
+    fn write_settings(&mut self, address: u32, change: impl Fn(u8) -> u8) {
+        let at = address as usize % firmware::SIZE;
+        if let Some(at) = at.checked_sub(firmware::END) {
+            let byte = &mut self.chip_end[at % END_SIZE];
+            *byte = change(*byte);
+        }
+    }
+
+    /// The end of a transfer is the end of a write.
+    fn deselect(&mut self) {
+        let device = self.control >> 8 & 3;
+        if device == SETTINGS && matches!(self.command, PROGRAM | WRITE_PAGE | ERASE_PAGE) {
+            self.can_write = false;
+        }
+        self.received = 0;
     }
 
     fn exchange_touch(&mut self, value: u8) -> u8 {
@@ -152,11 +222,11 @@ impl Console {
             TOUCH => spi.exchange_touch(value),
             _ => 0,
         };
-        spi.received = if spi.control & HOLDS != 0 {
-            spi.received.saturating_add(1)
+        if spi.control & HOLDS != 0 {
+            spi.received = spi.received.saturating_add(1);
         } else {
-            0
-        };
+            spi.deselect();
+        }
         if spi.control & INTERRUPT != 0 {
             self.request(ARM7, line::SERIAL);
         }

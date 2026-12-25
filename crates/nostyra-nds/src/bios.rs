@@ -32,6 +32,14 @@ const HANDLER7: [u32; 6] = [
     0xE25E_F004, // subs pc, lr, #4
 ];
 
+/// VBlankIntrWait. An interrupt can come while it waits, and then only the SWI runs again:
+/// that must not forget the interrupts seen so far, which the first call has to do.
+const WAIT_AT: usize = 0x80;
+const WAIT: [u32; 2] = [
+    0xEF04_0000, // swi #4 << 16
+    0xEA00_0000 | ((WAY_BACK as usize - WAIT_AT - 12) / 4) as u32,
+];
+
 /// The address of a processor's exception vectors.
 pub const fn vectors(side: usize) -> u32 {
     if side == ARM9 {
@@ -52,6 +60,9 @@ pub fn install(memory: &mut Memory) {
         memory.set(place + 0x18, jump.to_le_bytes());
         for (i, opcode) in handler.iter().enumerate() {
             memory.set(place + HANDLER + 4 * i, opcode.to_le_bytes());
+        }
+        for (i, opcode) in WAIT.iter().enumerate() {
+            memory.set(place + WAIT_AT + 4 * i, opcode.to_le_bytes());
         }
         let first = place + CALLBACKS_AT;
         memory.bytes[first..first + CALLBACKS.len()].copy_from_slice(CALLBACKS);
@@ -81,7 +92,10 @@ impl Console {
             0 => self.soft_reset(SIDE),
             3 => cycles = u64::from(r[0].min(1 << 24)) * 4,
             4 => self.wait_for_interrupt::<SIDE>(r[0] != 0, r[1]),
-            5 => self.wait_for_interrupt::<SIDE>(true, line::VBLANK),
+            5 => {
+                self.cores[SIDE].cpu.r[..2].copy_from_slice(&[1, line::VBLANK]);
+                self.call_program::<SIDE>(WAIT_AT);
+            }
             6 | 7 => self.halt(SIDE),
             8 if SIDE == ARM7 => {
                 let level = if r[0] != 0 { 0x200 } else { 0 };
@@ -106,9 +120,9 @@ impl Console {
             }
             // No debugging console with twice the memory.
             0xF => self.cores[SIDE].cpu.r[0] = 0,
-            0x12 => self.call_program::<SIDE>(0),
-            0x13 => self.call_program::<SIDE>(2),
-            0x15 => self.call_program::<SIDE>(1),
+            0x12 => self.call_program::<SIDE>(CALLBACKS_AT),
+            0x13 => self.call_program::<SIDE>(CALLBACKS_AT + 8),
+            0x15 => self.call_program::<SIDE>(CALLBACKS_AT + 4),
             0x1A..=0x1C if SIDE == ARM7 => {
                 self.cores[SIDE].cpu.r[0] = Self::look_up(number, r[0]);
             }
@@ -118,15 +132,15 @@ impl Console {
         self.cores[SIDE].clock += cycles << SIDE;
     }
 
-    /// Goes on in one of the functions of [`CALLBACKS`], which comes back to the game.
-    fn call_program<const SIDE: usize>(&mut self, function: u32) {
+    /// Goes on at this place in the BIOS, which comes back to the game over [`WAY_BACK`].
+    fn call_program<const SIDE: usize>(&mut self, place: usize) {
         let core = &mut self.cores[SIDE];
         let stack = core.cpu.r[13].wrapping_sub(8);
         let back = [core.pc | u32::from(core.cpu.thumb), core.cpu.r[14]];
         core.cpu.r[13] = stack;
         core.cpu.r[14] = vectors(SIDE) + WAY_BACK;
         core.cpu.thumb = false;
-        core.pc = vectors(SIDE) + CALLBACKS_AT as u32 + 4 * function;
+        core.pc = vectors(SIDE) + place as u32;
         core.code.leave_page();
         for (i, value) in back.into_iter().enumerate() {
             let address = stack.wrapping_add(4 * i as u32) & !3;
@@ -177,7 +191,7 @@ impl Console {
         let core = &mut self.cores[SIDE];
         core.cpu.r[0] = 0;
         core.cpu.r[1] = wanted;
-        // The next time it is IntrWait, whichever it was.
+        // The next time it only looks.
         core.pc = if core.cpu.thumb {
             core.pc.wrapping_sub(2)
         } else {
