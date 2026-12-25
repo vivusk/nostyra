@@ -168,13 +168,14 @@ impl Op {
 }
 
 /// The half that holds FPU register `n` as a 32-bit number. With 16 registers (FR = 0) the
-/// odd ones are the upper halves of the even ones.
+/// odd ones are the upper halves of the even ones, which stay where they are with FR = 1:
+/// Rogue Squadron goes back and forth between the two and keeps numbers over that.
 #[inline(always)]
 pub fn single(n: u8, full: bool) -> u8 {
     if full {
         n * 2
     } else {
-        n
+        (n & !1) * 2 + (n & 1)
     }
 }
 
@@ -184,7 +185,7 @@ pub fn double(n: u8, full: bool) -> u8 {
     if full {
         n * 2
     } else {
-        n & !1
+        (n & !1) * 2
     }
 }
 
@@ -432,5 +433,20 @@ fn decode_fpu(opcode: u32, full: bool) -> Op {
         (16, 6) => Op::new(Kind::MoveS, s(fs), 0, s(fd), 0),
         (17, 6) => Op::new(Kind::MoveD, d(fs), 0, d(fd), 0),
         _ => Op::new(Kind::Fpu, fs, ft, fd, opcode),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{double, single};
+
+    #[test]
+    fn both_layouts_of_the_fpu_share_the_even_registers() {
+        for n in (0..32).step_by(2) {
+            assert_eq!(single(n, false), single(n, true));
+            assert_eq!(double(n, false), double(n, true));
+            assert_eq!(single(n + 1, false), single(n, true) + 1);
+            assert_eq!(double(n + 1, false), double(n, false));
+        }
     }
 }

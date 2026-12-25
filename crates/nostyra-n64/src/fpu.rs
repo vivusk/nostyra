@@ -9,6 +9,7 @@
 
 use nostyra_core_kit::{StateCodec, StateItem};
 
+use crate::op::{double, single};
 use crate::save_state::fields;
 use crate::soft_float::{flag, Format, Outcome, Rounding, Settings, DOUBLE, SINGLE};
 
@@ -250,10 +251,13 @@ impl Fpu {
     /// The operations without a kind of their own. `full`: 32 full registers.
     #[inline(never)]
     pub fn other(&mut self, opcode: u32, full: bool) -> Result<(), Trap> {
-        let half = |n: u32, wide: bool| match (full, wide) {
-            (true, _) => n as u8 * 2,
-            (false, true) => n as u8 & !1,
-            (false, false) => n as u8,
+        let half = |n: u32, wide: bool| {
+            let n = n as u8;
+            if wide {
+                double(n, full)
+            } else {
+                single(n, full)
+            }
         };
         let (ft, fs, fd) = (opcode >> 16 & 31, opcode >> 11 & 31, opcode >> 6 & 31);
         let wide_input = matches!(opcode >> 21 & 31, 17 | 21);
