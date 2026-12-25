@@ -10,13 +10,43 @@ pub const PERSPECTIVE: u32 = 4;
 pub const BY_W: u32 = 8;
 /// Anything else: translucent, clamped or mirrored textures, other ways to combine colours.
 pub const GENERAL: u32 = 16;
-pub const MODES: usize = 32;
+/// Some borders let through what lies behind them; see `COVERAGE`.
+pub const LAYERED: u32 = 32;
+const MODES: usize = 64;
 
 /// Bits of the attributes of a pixel: the last opaque polygon's number, the last translucent
 /// one's from bit 8, and flags.
 pub const BLENDED: u32 = 1 << 15;
 pub const FOG: u32 = 1 << 16;
-const NUMBERS: u32 = 0x3F3F | BLENDED;
+/// On the border of an opaque polygon.
+pub const EDGE: u32 = 1 << 17;
+/// Set by every polygon, so that one can see where it was drawn.
+pub const FRESH: u32 = 1 << 18;
+/// How much of the pixel the polygon covers, from 1 to 31; 0 for all of it.
+pub const COVERAGE: u32 = 31 << 19;
+/// The number of the last shadow whose far side lies behind the pixel, from bit 24 on.
+const SHADOW: u32 = 0xFF << 24;
+/// The first of these numbers.
+pub const FIRST_SHADOW: u32 = 1 << 24;
+
+/// A pixel behind another one.
+#[derive(Clone, Copy, Default)]
+pub struct Pixel {
+    pub color: u32,
+    pub depth: u32,
+    pub mark: u32,
+}
+
+/// What a shadow polygon does.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum Shadow {
+    #[default]
+    None,
+    /// The far side only leaves marks, where something lies in front of it.
+    Mask,
+    /// The near side makes these pixels darker if it lies in front of them.
+    Cast,
+}
 
 /// Values at one end of a line.
 #[derive(Clone, Copy, Default)]
@@ -77,6 +107,9 @@ pub struct Paint<'a> {
     /// Draws where the depth is about the same instead of less.
     pub at_same_depth: bool,
     pub w_shift: u32,
+    pub shadow: Shadow,
+    /// The shadow's number, as in a mark.
+    pub shadow_number: u32,
 }
 
 /// The part of a line of the picture that the polygon covers.
@@ -84,6 +117,10 @@ pub struct Row<'a> {
     pub colors: &'a mut [u32],
     pub depths: &'a mut [u32],
     pub marks: &'a mut [u32],
+    pub under: &'a mut [Pixel],
+    /// Pixels of the line before the first one here, and the line's whole length.
+    pub skipped: u32,
+    pub length: u32,
 }
 
 /// Bits of the factor between both ends.
@@ -97,6 +134,10 @@ pub static DRAW: [Draw; MODES] = [
     draw::<8>, draw::<9>, draw::<10>, draw::<11>, draw::<12>, draw::<13>, draw::<14>, draw::<15>,
     draw::<16>, draw::<17>, draw::<18>, draw::<19>, draw::<20>, draw::<21>, draw::<22>, draw::<23>,
     draw::<24>, draw::<25>, draw::<26>, draw::<27>, draw::<28>, draw::<29>, draw::<30>, draw::<31>,
+    draw::<32>, draw::<33>, draw::<34>, draw::<35>, draw::<36>, draw::<37>, draw::<38>, draw::<39>,
+    draw::<40>, draw::<41>, draw::<42>, draw::<43>, draw::<44>, draw::<45>, draw::<46>, draw::<47>,
+    draw::<48>, draw::<49>, draw::<50>, draw::<51>, draw::<52>, draw::<53>, draw::<54>, draw::<55>,
+    draw::<56>, draw::<57>, draw::<58>, draw::<59>, draw::<60>, draw::<61>, draw::<62>, draw::<63>,
 ];
 
 /// `((a + 1) * (b + 1) - 1) / 64` for three colours of 6 bits.
@@ -108,26 +149,29 @@ fn modulate(a: u32, [r, g, b]: [u32; 3]) -> u32 {
 
 fn draw<const MODE: u32>(paint: &Paint<'_>, row: Row<'_>, left: &End, right: &End) {
     let has = |bit: u32| MODE & bit != 0;
-    let length = row.colors.len().min(256) as u32;
+    let length = row.length.clamp(1, 256);
+    let skipped = row.skipped.min(length);
+    let under = row.under;
     let steps: [i32; 5] = std::array::from_fn(|i| right.values[i] - left.values[i]);
     // The factor is `near / (near + far)`; both change evenly.
-    let (mut near, mut far) = (0, length * right.w);
-    let linear = (1 << 22) / length.max(1);
+    let (mut near, mut far) = (skipped * left.w, (length - skipped) * right.w);
+    let linear = (1 << 22) / length;
     let bits = if has(PERSPECTIVE) { FINE } else { LINEAR };
     // With 7 more bits of fraction.
     let mut z = left.z << 7;
-    let z_step = (((right.z - left.z) << 7) as i64 / i64::from(length.max(1))) as i32;
+    let z_step = (((right.z - left.z) << 7) as i64 / i64::from(length)) as i32;
+    z += z_step * skipped as i32;
     let w_range = right.w as i32 - left.w as i32;
 
     let pixels = row.colors.iter_mut().zip(row.depths).zip(row.marks);
-    for (i, ((color, depth), mark)) in (0..length).zip(pixels) {
+    for (n, ((color, depth), mark)) in (0..256usize).zip(pixels) {
         let factor = if has(PERSPECTIVE) {
             let factor = (near << FINE) / (near + far).max(1);
             near += left.w;
             far -= right.w;
             factor as i32
         } else {
-            ((i * linear) >> (22 - LINEAR)) as i32
+            (((n as u32 + skipped) * linear) >> (22 - LINEAR)) as i32
         };
         let here = if has(BY_W) {
             (((left.w as i32 + ((w_range * factor) >> bits)) as u32) << paint.w_shift)
@@ -137,15 +181,43 @@ fn draw<const MODE: u32>(paint: &Paint<'_>, row: Row<'_>, left: &End, right: &En
             z += z_step;
             here
         };
-        if has(GENERAL) && paint.at_same_depth {
-            if here.abs_diff(*depth) > 0x200 {
-                continue;
+        let is_seen = |depth: u32| {
+            if has(GENERAL) && paint.at_same_depth {
+                here.abs_diff(depth) <= 0x200
+            } else {
+                here < depth
             }
-        } else if here >= *depth {
+        };
+        // It may still be seen through the border of a polygon in front of it.
+        let is_on_top = is_seen(*depth);
+        let is_general = has(GENERAL);
+        let is_covered = has(LAYERED) && (is_general || !is_on_top) && *mark & COVERAGE != 0;
+        let is_below = is_covered && under.get(n).is_some_and(|pixel| is_seen(pixel.depth));
+        if is_general && paint.shadow == Shadow::Mask {
+            if !is_on_top {
+                *mark = *mark & !SHADOW | paint.shadow_number;
+            }
+            if let Some(pixel) = under
+                .get_mut(n)
+                .filter(|_| has(LAYERED) && is_covered && !is_below)
+            {
+                pixel.mark = pixel.mark & !SHADOW | paint.shadow_number;
+            }
+            continue;
+        }
+        if !is_on_top && !is_below {
             continue;
         }
         let value = |k: usize| left.values[k] + ((steps[k] * factor) >> bits);
 
+        // Most pixels of a shadow's sides are not in the shadow.
+        if is_general
+            && paint.shadow == Shadow::Cast
+            && !is_covered
+            && *mark & SHADOW != paint.shadow_number
+        {
+            continue;
+        }
         let texel = if has(TEXTURED) {
             let (s, t) = (value(3) >> 4, value(4) >> 4);
             let [across, down] = paint.masks;
@@ -168,13 +240,20 @@ fn draw<const MODE: u32>(paint: &Paint<'_>, row: Row<'_>, left: &End, right: &En
         };
         let shade = |k: usize| (value(k) as u32 >> 3) & 63;
         if !has(GENERAL) {
-            *color = if has(SHADED) {
-                modulate(texel, [shade(0), shade(1), shade(2)]) | 31 << 24
-            } else {
-                texel
+            let new = Pixel {
+                color: if has(SHADED) {
+                    modulate(texel, [shade(0), shade(1), shade(2)]) | 31 << 24
+                } else {
+                    texel
+                },
+                depth: here,
+                mark: paint.number,
             };
-            *depth = here;
-            *mark = paint.number;
+            if is_on_top {
+                (*color, *depth, *mark) = (new.color, new.depth, new.mark);
+            } else if let Some(pixel) = under.get_mut(n).filter(|_| has(LAYERED)) {
+                *pixel = new;
+            }
             continue;
         }
 
@@ -211,28 +290,55 @@ fn draw<const MODE: u32>(paint: &Paint<'_>, row: Row<'_>, left: &End, right: &En
         if alpha < paint.least_alpha {
             continue;
         }
-        if alpha == 31 {
-            *color = mixed | 31 << 24;
-            *depth = here;
-            *mark = paint.number;
-            continue;
-        }
-        let number = (paint.number & 63) << 8 | BLENDED;
-        if *mark & (0x3F00 | BLENDED) == number {
-            continue;
-        }
-        *mark = *mark & (NUMBERS & 0x3F) | number | *mark & paint.number & FOG;
-        if paint.sets_depth {
-            *depth = here;
-        }
-        let behind = *color >> 24;
-        *color = if behind == 0 || !paint.blends {
-            mixed | alpha << 24
-        } else {
-            let part = |at: u32| {
-                ((mixed >> at & 63) * (alpha + 1) + (*color >> at & 63) * (31 - alpha)) >> 5 << at
+        if alpha == 31 && paint.shadow == Shadow::None {
+            let new = Pixel {
+                color: mixed | 31 << 24,
+                depth: here,
+                mark: paint.number,
             };
-            part(0) | part(8) | part(16) | alpha.max(behind) << 24
-        };
+            if is_on_top {
+                (*color, *depth, *mark) = (new.color, new.depth, new.mark);
+            } else if let Some(pixel) = under.get_mut(n).filter(|_| has(LAYERED)) {
+                *pixel = new;
+            }
+            continue;
+        }
+        if is_on_top {
+            lay_over(paint, [color, depth, mark], mixed | alpha << 24, here);
+        }
+        if let Some(pixel) = under.get_mut(n).filter(|_| has(LAYERED) && is_below) {
+            let Pixel { color, depth, mark } = pixel;
+            lay_over(paint, [color, depth, mark], mixed | alpha << 24, here);
+        }
     }
+}
+
+/// A translucent pixel comes in front of another one.
+fn lay_over(paint: &Paint<'_>, target: [&mut u32; 3], new: u32, here: u32) {
+    let [color, depth, mark] = target;
+    if paint.shadow == Shadow::Cast {
+        // Nothing throws a shadow on itself.
+        if *mark & SHADOW != paint.shadow_number || (*mark ^ paint.number) & 63 == 0 {
+            return;
+        }
+        *mark &= !SHADOW;
+    }
+    let number = (paint.number & 63) << 8 | BLENDED;
+    if *mark & (0x3F00 | BLENDED) == number {
+        return;
+    }
+    *mark = *mark & !(0x3F00 | FOG) | number | *mark & paint.number & FOG;
+    if paint.sets_depth {
+        *depth = here;
+    }
+    let behind = *color >> 24;
+    let alpha = new >> 24;
+    *color = if behind == 0 || !paint.blends {
+        new
+    } else {
+        let part = |at: u32| {
+            ((new >> at & 63) * (alpha + 1) + (*color >> at & 63) * (31 - alpha)) >> 5 << at
+        };
+        part(0) | part(8) | part(16) | alpha.max(behind) << 24
+    };
 }

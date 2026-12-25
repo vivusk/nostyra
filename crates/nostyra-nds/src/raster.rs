@@ -4,20 +4,25 @@ use nostyra_core_kit::state_fields;
 
 use crate::gx_polygon::{List, Lists, Polygon, Vertex};
 use crate::memory::Memory;
+use crate::raster_fill::{Rows, Style};
 use crate::raster_span::{
-    Combine, Draw, End, Paint, Row, Wrap, BY_W, DRAW, FOG, GENERAL, PERSPECTIVE, SHADED, TEXTURED,
+    Combine, Paint, Pixel, Shadow, Wrap, BY_W, DRAW, FIRST_SHADOW, FOG, FRESH, GENERAL, LAYERED,
+    PERSPECTIVE, SHADED, TEXTURED,
 };
 use crate::textures::{widen, Textures};
 use crate::video::{SCREEN, WIDTH};
-use crate::vram::Vram;
+use crate::vram::{read_banks, Vram};
 
-const PIXELS: usize = WIDTH * SCREEN;
+pub const PIXELS: usize = WIDTH * SCREEN;
 
 /// Bits of DISP3DCNT.
 const TEXTURES: u32 = 1;
 const HIGHLIGHTS: u32 = 1 << 1;
 const TESTS_ALPHA: u32 = 1 << 2;
 const BLENDS: u32 = 1 << 3;
+pub const SMOOTHS_EDGES: u32 = 1 << 4;
+pub const MARKS_EDGES: u32 = 1 << 5;
+const HAS_REAR_PICTURE: u32 = 1 << 14;
 
 /// Bits of SWAP_BUFFERS.
 const UNSORTED: u32 = 1;
@@ -33,6 +38,12 @@ pub struct Registers {
 
 state_fields!(Registers: control, table);
 
+/// 15 bits of depth to 24.
+fn deepen(depth: u32) -> u32 {
+    let depth = depth & 0x7FFF;
+    depth * 0x200 + (depth + 1) / 0x8000 * 0x1FF
+}
+
 impl Registers {
     pub fn write(&mut self, offset: u32, value: u32, mask: u32) {
         let target = match offset {
@@ -45,7 +56,7 @@ impl Registers {
         *target = *target & !mask | value & mask;
     }
 
-    fn at(&self, offset: u32) -> u32 {
+    pub fn at(&self, offset: u32) -> u32 {
         self.table[((offset - 0x330) >> 2) as usize % 36]
     }
 
@@ -60,10 +71,17 @@ impl Registers {
 pub struct Raster {
     pub registers: Registers,
     pub textures: Textures,
-    colors: Vec<u32>,
-    depths: Vec<u32>,
-    marks: Vec<u32>,
+    pub colors: Vec<u32>,
+    pub depths: Vec<u32>,
+    pub marks: Vec<u32>,
+    /// What lies behind pixels that an edge covers only in part.
+    pub under: Vec<Pixel>,
+    /// Room for what was at the borders of a line before it was drawn.
+    covered: Box<[Pixel; WIDTH]>,
     order: Vec<(u32, u16)>,
+    /// The number of the shadow that is being drawn, and whether its far side still is.
+    shadow_number: u32,
+    is_masking: bool,
     /// What the picture was made from: list, video memory and registers.
     made_from: Option<(u32, u64, Registers)>,
 }
@@ -79,7 +97,11 @@ impl Raster {
             colors: vec![0; PIXELS],
             depths: vec![0; PIXELS],
             marks: vec![0; PIXELS],
+            under: vec![Pixel::default(); PIXELS],
+            covered: Box::new([Pixel::default(); WIDTH]),
             order: Vec::new(),
+            shadow_number: 0,
+            is_masking: false,
             made_from: None,
         }
     }
@@ -109,10 +131,15 @@ impl Raster {
             .is_some_and(|(serial, then, registers)| {
                 *serial == lists.serial && *then == clock && *registers == self.registers
             });
-        if is_same && !self.textures.layout_changed(vram) {
+        let has_picture = self.registers.control & HAS_REAR_PICTURE != 0;
+        if is_same && !has_picture && !self.textures.layout_changed(vram) {
             return;
         }
         self.clear();
+        (self.shadow_number, self.is_masking) = (0, false);
+        if has_picture {
+            self.clear_to_picture(memory, vram);
+        }
         self.textures.begin(vram);
         let list = lists.drawn();
         self.sort(list, lists.flags & UNSORTED == 0);
@@ -123,6 +150,7 @@ impl Raster {
             self.draw(polygon, list, lists.flags & DEPTH_BY_W != 0, &toon, memory);
         }
         self.order = order;
+        self.finish();
         let registers = self.registers.clone();
         self.made_from = Some((lists.serial, self.textures.clock, registers));
     }
@@ -131,12 +159,47 @@ impl Raster {
         let color = self.registers.at(0x350);
         let alpha = color >> 16 & 31;
         let pixel = widen(color as u16) & 0xFF_FFFF | alpha << 24;
-        self.colors.fill(if alpha == 0 { 0 } else { pixel });
-        let depth = self.registers.at(0x354) & 0x7FFF;
-        self.depths
-            .fill(depth * 0x200 + (depth + 1) / 0x8000 * 0x1FF);
+        self.colors.fill(pixel);
+        let depth = self.clear_depth();
+        self.depths.fill(depth);
         let fog = if color >> 15 & 1 != 0 { FOG } else { 0 };
         self.marks.fill(color >> 24 & 63 | fog);
+    }
+
+    /// How far away everything is that no polygon covers.
+    pub fn clear_depth(&self) -> u32 {
+        deepen(self.registers.at(0x354))
+    }
+
+    /// The rear plane from two pictures of 256 by 256 in texture memory: colours, and depths
+    /// with a bit for fog.
+    fn clear_to_picture(&mut self, memory: &Memory, vram: &Vram) {
+        let offset = self.registers.at(0x354) >> 16;
+        let [colors, depths] = [2, 3].map(|slot| vram.regions.textures[slot]);
+        let number = self.registers.at(0x350) >> 24 & 63;
+        for at in 0..PIXELS {
+            let x = ((at % WIDTH) as u32 + offset) & 0xFF;
+            let y = ((at / WIDTH) as u32 + (offset >> 8)) & 0xFF;
+            let address = 2 * (y << 8 | x);
+            let color = read_banks(memory, colors, address);
+            let depth = u32::from(read_banks(memory, depths, address));
+            let alpha = if color >> 15 != 0 { 31 << 24 } else { 0 };
+            self.colors[at] = widen(color) & 0xFF_FFFF | alpha;
+            self.depths[at] = deepen(depth);
+            self.marks[at] = number | if depth >> 15 != 0 { FOG } else { 0 };
+        }
+    }
+
+    /// Marks of older shadows do not count for the next one.
+    fn begin_shadow(&mut self) {
+        self.shadow_number = self.shadow_number.wrapping_add(FIRST_SHADOW);
+        if self.shadow_number == 0 {
+            self.shadow_number = FIRST_SHADOW;
+            let under = self.under.iter_mut().map(|pixel| &mut pixel.mark);
+            for mark in self.marks.iter_mut().chain(under) {
+                *mark &= FIRST_SHADOW - 1;
+            }
+        }
     }
 
     /// Opaque polygons first. By their last line, then by their first one; translucent ones
@@ -162,12 +225,20 @@ impl Raster {
         memory: &mut Memory,
     ) {
         let attributes = polygon.attributes;
-        let alpha = attributes >> 16 & 31;
+        // Only the sides are drawn, opaque.
+        let is_frame = attributes >> 16 & 31 == 0;
+        let alpha = if is_frame { 31 } else { attributes >> 16 & 31 };
         let kind = attributes >> 4 & 3;
-        // Frames and shadows are still to come.
-        if alpha == 0 || kind == 3 {
-            return;
+        let number = attributes >> 24 & 63;
+        let shadow = match (kind, number) {
+            (3, 0) => Shadow::Mask,
+            (3, _) => Shadow::Cast,
+            _ => Shadow::None,
+        };
+        if shadow == Shadow::Mask && !self.is_masking {
+            self.begin_shadow();
         }
+        self.is_masking = shadow == Shadow::Mask;
         let count = usize::from(polygon.count).clamp(1, polygon.corners.len());
         let corners: [&Vertex; 10] = std::array::from_fn(|i| {
             let index = polygon.corners[i % count];
@@ -177,6 +248,9 @@ impl Raster {
 
         let control = self.registers.control;
         let mut mode = if by_w { BY_W } else { 0 };
+        if control & SMOOTHS_EDGES != 0 {
+            mode |= LAYERED;
+        }
         let format = polygon.texture >> 26 & 7;
         let mut paint = Paint {
             texels: &[],
@@ -196,7 +270,9 @@ impl Raster {
             } else {
                 1
             },
-            number: attributes >> 24 & 63 | if attributes >> 15 & 1 != 0 { FOG } else { 0 },
+            number: number | FRESH | if attributes >> 15 & 1 != 0 { FOG } else { 0 },
+            shadow,
+            shadow_number: self.shadow_number,
             blends: control & BLENDS != 0,
             sets_depth: attributes >> 11 & 1 != 0,
             at_same_depth: attributes >> 14 & 1 != 0,
@@ -226,6 +302,7 @@ impl Raster {
             || paint.wraps != [Wrap::Repeat; 2]
             || paint.combine != Combine::Modulate
             || paint.at_same_depth
+            || kind == 3
             || paint.least_alpha > 31
             || matches!(format, 1 | 6)
         {
@@ -245,154 +322,17 @@ impl Raster {
             colors: &mut self.colors,
             depths: &mut self.depths,
             marks: &mut self.marks,
+            under: &mut self.under,
+            covered: &mut self.covered,
         };
-        picture.fill(corners, polygon, &paint, draw);
-    }
-}
-
-/// One side of a polygon, from line to line.
-struct Side<'a> {
-    corners: &'a [&'a Vertex],
-    /// Forwards or backwards through the corners.
-    step: usize,
-    from: usize,
-    to: usize,
-    /// With 16 fraction bits.
-    x: i32,
-    slope: i32,
-    left: usize,
-}
-
-impl<'a> Side<'a> {
-    fn new(corners: &'a [&'a Vertex], top: usize, step: usize) -> Self {
-        let mut side = Self {
-            corners,
-            step,
-            from: top,
-            to: top,
-            x: 0,
-            slope: 0,
-            left: corners.len(),
+        let is_solid = !polygon.is_translucent();
+        let style = Style {
+            is_frame,
+            smooths: is_solid && control & SMOOTHS_EDGES != 0,
+            marks: is_solid && control & MARKS_EDGES != 0,
+            // Neighbours cover these pixels, too, but nothing may show between them.
+            is_full: !is_solid && control & BLENDS != 0,
         };
-        side.go_on(corners[top].y);
-        side
-    }
-
-    /// Finds the edge that crosses a line.
-    fn go_on(&mut self, line: i16) {
-        while self.corners[self.to].y <= line && self.left > 0 {
-            self.left -= 1;
-            self.from = self.to;
-            self.to = (self.to + self.step) % self.corners.len();
-            let (a, b) = (self.corners[self.from], self.corners[self.to]);
-            let height = i32::from(b.y - a.y);
-            self.x = i32::from(a.x) << 16;
-            self.slope = if height > 0 {
-                (i32::from(b.x - a.x) << 16) / height
-            } else {
-                0
-            };
-        }
-    }
-
-    fn end(&self, line: i16, w_shift: u32) -> End {
-        let (a, b) = (self.corners[self.from], self.corners[self.to]);
-        let height = i32::from(b.y - a.y).max(1) as u32;
-        let at = i32::from(line - a.y).clamp(0, height as i32) as u32;
-        let (wa, wb) = (a.w >> w_shift, b.w >> w_shift);
-        let (near, far) = (u64::from(at * wa), u64::from((height - at) * wb));
-        let factor = if wa == wb {
-            ((at << 14) / height) << 2
-        } else {
-            (((near << 9) / (near + far).max(1)) << 7) as u32
-        };
-        // 16 fraction bits: 9 are real where it is not linear.
-        let mix = |a: i32, b: i32| a + ((i64::from(b - a) * i64::from(factor)) >> 16) as i32;
-        let z = i64::from(b.z as i32 - a.z as i32) * i64::from(at) / i64::from(height);
-        let color = |i: usize| mix(a.color[i].into(), b.color[i].into());
-        let texture = |i: usize| mix(a.texture[i].into(), b.texture[i].into());
-        End {
-            w: mix(wa as i32, wb as i32).max(0) as u32,
-            z: a.z as i32 + z as i32,
-            values: [color(0), color(1), color(2), texture(0), texture(1)],
-        }
-    }
-}
-
-struct Rows<'a> {
-    colors: &'a mut [u32],
-    depths: &'a mut [u32],
-    marks: &'a mut [u32],
-}
-
-impl Rows<'_> {
-    fn fill(&mut self, corners: &[&Vertex], polygon: &Polygon, paint: &Paint<'_>, draw: Draw) {
-        let top = polygon.top.clamp(0, SCREEN as i16);
-        // At least one line, even if all corners lie in the same one.
-        let bottom = polygon.bottom.max(top + 1).min(SCREEN as i16);
-        let first = (0..corners.len()).find(|&i| corners[i].y == polygon.top);
-        let first = first.unwrap_or(0);
-        if polygon.bottom <= polygon.top {
-            return self.fill_line(corners, top, paint, draw);
-        }
-        let mut sides = [
-            Side::new(corners, first, 1),
-            Side::new(corners, first, corners.len() - 1),
-        ];
-        for line in top..bottom {
-            for side in &mut sides {
-                side.go_on(line);
-            }
-            let [a, b] = &sides;
-            let (a, b) = if (a.x, a.slope) <= (b.x, b.slope) {
-                (a, b)
-            } else {
-                (b, a)
-            };
-            let ends = [a, b].map(|side| side.end(line, paint.w_shift));
-            self.row(line, [a.x >> 16, b.x >> 16], &ends, paint, draw);
-            for side in &mut sides {
-                side.x += side.slope;
-            }
-        }
-    }
-
-    /// A polygon seen exactly from its edge.
-    fn fill_line(&mut self, corners: &[&Vertex], line: i16, paint: &Paint<'_>, draw: Draw) {
-        let ends = corners.iter().copied();
-        let (Some(a), Some(b)) = (
-            ends.clone().min_by_key(|corner| corner.x),
-            ends.max_by_key(|corner| corner.x),
-        ) else {
-            return;
-        };
-        if line < SCREEN as i16 {
-            let ends = [a, b].map(|corner| End {
-                w: corner.w >> paint.w_shift,
-                z: corner.z as i32,
-                values: [
-                    corner.color[0].into(),
-                    corner.color[1].into(),
-                    corner.color[2].into(),
-                    corner.texture[0].into(),
-                    corner.texture[1].into(),
-                ],
-            });
-            self.row(line, [a.x.into(), b.x.into()], &ends, paint, draw);
-        }
-    }
-
-    #[inline(always)]
-    fn row(&mut self, line: i16, x: [i32; 2], ends: &[End; 2], paint: &Paint<'_>, draw: Draw) {
-        let from = x[0].clamp(0, WIDTH as i32 - 1) as usize;
-        // At least one pixel.
-        let to = (x[1].clamp(0, WIDTH as i32) as usize).max(from + 1);
-        let first = line as usize * WIDTH;
-        let row = Row {
-            colors: &mut self.colors[first..first + WIDTH][from..to],
-            depths: &mut self.depths[first..first + WIDTH][from..to],
-            marks: &mut self.marks[first..first + WIDTH][from..to],
-        };
-        draw(paint, row, &ends[0], &ends[1]);
+        picture.fill(corners, polygon, &paint, draw, style);
     }
 }

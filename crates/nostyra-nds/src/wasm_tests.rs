@@ -7,7 +7,7 @@ use std::process::Command;
 use nostyra_core_kit::SavedState;
 
 use crate::console::Console;
-use crate::state_tests::{hash, noisy_console, run, state, LOAD_ROM};
+use crate::state_tests::{hash, noisy_console, run, state, EFFECTS_ROM, LOAD_ROM};
 
 const FRAMES: u32 = 10;
 
@@ -119,6 +119,12 @@ fn states_go_on_the_same_natively_and_in_webassembly() {
             state(&mut console)
         })
         .into();
+    // The other program does not need its file any more: it lies in memory.
+    let mut effects = Console::start(EFFECTS_ROM).unwrap();
+    first.extend([100, 260, 1040].map(|frames| {
+        run(&mut effects, frames, false);
+        state(&mut effects)
+    }));
     first.extend((0..8).map(|seed| {
         let mut console = noisy_console(seed);
         run(&mut console, 1, false);

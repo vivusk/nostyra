@@ -37,6 +37,8 @@ mod op;
 mod radio;
 mod radio_registers;
 mod raster;
+mod raster_fill;
+mod raster_finish;
 mod raster_span;
 mod rtc;
 mod run;
