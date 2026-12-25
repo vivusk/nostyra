@@ -1,6 +1,9 @@
 //! All that keeps its contents without power, in one block with the layout of the `.srm`
 //! file of Mupen64Plus-Next: EEPROM, four Controller Paks, SRAM, Flash.
 //!
+//! A large SRAM has three banks. The second and the third are where the Flash would be: no
+//! cartridge has both.
+//!
 //! SRAM and Flash are in the word order of `memory.rs`, as they are there; the others are
 //! plain bytes.
 
@@ -59,6 +62,16 @@ pub struct Saves {
     page: [u8; PAGE],
 }
 
+/// The place of an address in SRAM.
+fn in_sram(at: u32) -> usize {
+    let bank = match at >> 18 & 3 {
+        1 => FLASH,
+        2 => FLASH + SRAM_SIZE,
+        _ => SRAM,
+    };
+    bank + (at as usize & (SRAM_SIZE - 1))
+}
+
 impl Saves {
     pub fn new() -> Self {
         let mut bytes = zeroed();
@@ -97,7 +110,7 @@ impl Saves {
     fn byte(&self, at: u32, n: u32) -> u8 {
         let of_word = |word: u32| word.to_be_bytes()[n as usize & 3];
         if !self.is_flash {
-            return self.bytes[SRAM + ((at + n) as usize & (SRAM_SIZE - 1) ^ 3)];
+            return self.bytes[in_sram(at + n) ^ 3];
         }
         match self.view {
             View::Contents => {
@@ -125,7 +138,7 @@ impl Saves {
             let byte = ram.read8(from + n);
             let at = (to + n) as usize;
             if !self.is_flash {
-                self.bytes[SRAM + (at & (SRAM_SIZE - 1) ^ 3)] = byte;
+                self.bytes[in_sram(to + n) ^ 3] = byte;
             } else if self.view == View::Page {
                 self.page[at & (PAGE - 1)] = byte;
             }
@@ -137,7 +150,7 @@ impl Saves {
             self.is_flash = true;
             self.command(value);
         } else if !self.is_flash {
-            let at = SRAM + (at as usize & (SRAM_SIZE - 4));
+            let at = in_sram(at) & !3;
             self.bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
         }
     }

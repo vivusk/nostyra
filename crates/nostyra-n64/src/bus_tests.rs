@@ -1,7 +1,8 @@
 //! The devices as programs reach them over their registers, right and wrong.
 
 use crate::console::Console;
-use crate::saves::DOMAIN;
+use crate::memory::Ram;
+use crate::saves::{Saves, DOMAIN};
 use crate::state_tests::SMALL;
 
 /// Bit 1 of the last byte asks the chip in the cartridge. This one is no 6105, and those only
@@ -42,4 +43,17 @@ fn copies_behind_the_end_of_ram_do_nothing() {
             }
         }
     }
+}
+
+/// Three chips, 0x40000 apart.
+#[test]
+fn the_three_banks_of_a_large_sram_are_apart() {
+    let (mut saves, mut ram) = (Saves::new(), Ram::new());
+    let bank = |n: u32| DOMAIN.start + n * 0x4_0000;
+    for n in 0..3 {
+        ram.write32(0, 0x1111_1111 * (n + 1));
+        saves.copy_from_ram(bank(n), &ram, 0, 4);
+    }
+    let seen = [0, 1, 2].map(|n| saves.read32(bank(n)));
+    assert_eq!(seen, [0x1111_1111, 0x2222_2222, 0x3333_3333]);
 }
