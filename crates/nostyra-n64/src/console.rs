@@ -1,5 +1,7 @@
 //! The machine: all units, the clock and the events that connect them.
 
+use std::time::Instant;
+
 use nostyra_core_kit::{Input, Outputs};
 
 use crate::ai::Ai;
@@ -157,6 +159,8 @@ impl Console {
     }
 
     pub fn run_frame(&mut self, input: &Input, outputs: Outputs) {
+        // WebAssembly has no clock, but no threads either.
+        let start = self.draws_on_a_thread().then(Instant::now);
         self.outputs = outputs;
         self.si.controllers = std::array::from_fn(|port| {
             (input.devices[port] != 0)
@@ -180,7 +184,9 @@ impl Console {
             self.draw_screen();
             self.profile.leave();
         }
-        self.choose_who_draws();
+        if let Some(start) = start {
+            self.choose_who_draws(start.elapsed());
+        }
     }
 
     pub fn schedule(&mut self, event: Event, time: u64) {

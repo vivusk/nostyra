@@ -26,12 +26,6 @@ const LONGEST_QUEUE: usize = 256;
 const SENT_PAGE: usize = PAGE + PAGE / 2;
 /// Pages that are brought back at once, because programs read on.
 const RUN: usize = 16;
-/// So many frames show that the helper is of use.
-const TRIAL: u32 = 30;
-/// So much waiting is enough to see that it is not.
-const PATIENCE: Duration = Duration::from_millis(5);
-/// How many frames it rests then: longer each time, up to a few minutes.
-const RESTS: std::ops::RangeInclusive<u32> = 240..=240 << 5;
 
 enum Step {
     /// A page as it is in RAM now, except for the parts that the helper has drawn on.
@@ -387,10 +381,7 @@ pub struct Helper {
     asked: (Vec<usize>, u64),
     /// How often the machine has asked for something, and waited for it.
     pub waits: u64,
-    /// The time that it took, and how many frames there were, since the last look at it.
-    pub waited: Duration,
-    frames: u32,
-    rest: u32,
+    waited: Duration,
     /// Only while the helper has the settings.
     outline: Option<Outline>,
 }
@@ -415,37 +406,15 @@ impl Helper {
             asked: Default::default(),
             waits: 0,
             waited: Duration::ZERO,
-            frames: 0,
-            rest: *RESTS.start(),
             outline: None,
         })
     }
 
-    /// Once per frame. The machine has waited nearly as long as the drawing took. Then it
-    /// could have drawn itself, without all that is needed to share the work.
-    pub fn is_useless(&mut self) -> bool {
-        self.frames += 1;
-        let is_over = self.frames == TRIAL;
-        if !is_over && self.waited < PATIENCE {
-            return false;
-        }
-        let drawing = self.shared.desk().drawing;
-        let is_useless = self.waited > drawing.mul_f32(0.85);
-        if is_useless || is_over {
-            self.shared.desk().drawing = Duration::ZERO;
-            (self.waited, self.frames) = (Duration::ZERO, 0);
-        }
-        if is_over && !is_useless {
-            self.rest = *RESTS.start();
-        }
-        is_useless
-    }
-
-    /// For how many frames it is not asked again.
-    pub fn rest(&mut self) -> u32 {
-        let frames = self.rest;
-        self.rest = (frames * 2).min(*RESTS.end());
-        frames
+    /// How long the machine has waited for the helper, and how long that has drawn, since the
+    /// last call.
+    pub fn take_times(&mut self) -> (Duration, Duration) {
+        let drawing = std::mem::take(&mut self.shared.desk().drawing);
+        (std::mem::take(&mut self.waited), drawing)
     }
 
     /// Has a command drawn. `pipeline` is worthless from then on, until [`Self::recall`].

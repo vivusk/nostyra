@@ -2,10 +2,12 @@
 //! the RDP. Everyone here asks for a place before touching it.
 
 use std::ops::Range;
+use std::time::Duration;
 
 use crate::console::Console;
 use crate::memory::{mark, pieces, PAGE, RAM};
 use crate::rdp_helper::Helper;
+use crate::who_draws::{Judge, Times};
 
 impl Console {
     /// Has a thread draw for the RDP, or not. Everything happens just the same. Without a
@@ -13,6 +15,7 @@ impl Console {
     pub fn draw_on_a_thread(&mut self, on: bool) {
         self.dismiss_helper();
         self.rdp.resting = None;
+        self.rdp.judge = Judge::new();
         if on && std::thread::available_parallelism().is_ok_and(|count| count.get() > 1) {
             self.rdp.helper = Helper::start();
         }
@@ -32,21 +35,24 @@ impl Console {
         self.rdp.helper.take()
     }
 
-    /// After every frame. A game that reads its pictures right after they are ordered has to
-    /// wait for the thread each time, and is faster without it. What happens is the same, so
-    /// the clock on the wall may decide.
-    pub(crate) fn choose_who_draws(&mut self) {
-        if let Some((helper, frames)) = self.rdp.resting.take() {
-            if frames == 0 {
-                self.rdp.helper = Some(helper);
-            } else {
-                self.rdp.resting = Some((helper, frames - 1));
-            }
-        } else if self.rdp.helper.as_mut().is_some_and(Helper::is_useless) {
-            self.rdp.resting = self.dismiss_helper().map(|mut helper| {
-                let frames = helper.rest();
-                (helper, frames)
-            });
+    /// After every frame, which took so long.
+    pub(crate) fn choose_who_draws(&mut self, frame: Duration) {
+        let helper = self.rdp.helper.as_mut();
+        let (waited, drawing) = helper.map_or_else(Default::default, Helper::take_times);
+        let uses_thread = self.rdp.judge.uses_thread(Times {
+            frame,
+            waited,
+            drawing,
+        });
+        if uses_thread != self.rdp.helper.is_some() {
+            self.change_who_draws();
+        }
+    }
+
+    pub(crate) fn change_who_draws(&mut self) {
+        match self.rdp.resting.take() {
+            None => self.rdp.resting = self.dismiss_helper(),
+            helper => self.rdp.helper = helper,
         }
     }
 

@@ -11,6 +11,7 @@ use crate::profile::Unit;
 use crate::rdp_helper::Helper;
 use crate::rdp_pipeline::{length, Pipeline};
 use crate::save_state::fields;
+use crate::who_draws::Judge;
 
 /// How much work may lie before the RDP, in cycles of the CPU. That is far more than any game
 /// orders at once. Lists of garbage, which have no end, are drawn bit by bit.
@@ -41,8 +42,9 @@ pub struct Rdp {
     pub(crate) pipeline: Box<Pipeline>,
     /// The thread that draws, if one does.
     pub(crate) helper: Option<Helper>,
-    /// It is of no use at the moment, and stays away for so many frames.
-    pub(crate) resting: Option<(Helper, u32)>,
+    /// The same one, while it is better to draw here.
+    pub(crate) resting: Option<Helper>,
+    pub(crate) judge: Judge,
 }
 
 impl Rdp {
@@ -58,13 +60,14 @@ impl Rdp {
             pipeline: Box::new(Pipeline::new()),
             helper: None,
             resting: None,
+            judge: Judge::new(),
         }
     }
 
     pub fn restart(&mut self) {
-        let (helper, resting) = (self.helper.take(), self.resting.take());
-        *self = Self::new();
-        (self.helper, self.resting) = (helper, resting);
+        let mut old = std::mem::replace(self, Self::new());
+        (self.helper, self.resting) = (old.helper.take(), old.resting.take());
+        self.judge = old.judge;
     }
 }
 

@@ -1,6 +1,7 @@
 //! `cargo run --release -p nostyra-n64 --example bench -- <rom> [warm-up] [frames] [state to
 //! start from] [where to leave the last state]`. With `--thread` the RDP draws on a thread of
-//! its own, with `--pace` every frame waits for its time as in play, and with `--features profile` it also says how much of the time each unit takes.
+//! its own, with `--pace` every frame waits for its time as in play, and with `--features
+//! profile` it also says how much of the time each unit takes.
 
 use std::sync::LazyLock;
 use std::time::Instant;

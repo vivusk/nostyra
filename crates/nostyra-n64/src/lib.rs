@@ -69,3 +69,4 @@ mod vi;
 mod vi_tests;
 #[cfg(test)]
 mod wasm_tests;
+mod who_draws;
