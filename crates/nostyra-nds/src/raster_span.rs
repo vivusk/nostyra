@@ -129,6 +129,17 @@ const FINE: u32 = 8;
 /// 256th part of a value within a line.
 const LINEAR: u32 = 34;
 
+/// One divided by the length of a line.
+static SHARES: [i64; 512] = {
+    let mut shares = [0; 512];
+    let mut length = 1;
+    while length < shares.len() {
+        shares[length] = (1 << LINEAR) / length as i64;
+        length += 1;
+    }
+    shares
+};
+
 pub type Draw = fn(&Paint<'_>, Row<'_>, &End, &End);
 
 pub static DRAW: [Draw; MODES] = [
@@ -157,12 +168,12 @@ fn draw<const MODE: u32>(paint: &Paint<'_>, row: Row<'_>, left: &End, right: &En
     let steps: [i32; 5] = std::array::from_fn(|i| right.values[i] - left.values[i]);
     // The factor is `near / (near + far)`; both change evenly.
     let (mut near, mut far) = (skipped * left.w, (length - skipped) * right.w);
-    let share = (1i64 << LINEAR) / i64::from(length);
+    let share = SHARES[length as usize & 511];
     // Rounded up, so that whole values come out as such.
     let even = steps.map(|step| i64::from(step) * (share + i64::from(step > 0)));
     // With 7 more bits of fraction.
     let mut z = left.z << 7;
-    let z_step = (((right.z - left.z) << 7) as i64 / i64::from(length)) as i32;
+    let z_step = ((right.z - left.z) << 7) / length as i32;
     z += z_step * skipped as i32;
     let w_range = right.w as i32 - left.w as i32;
 

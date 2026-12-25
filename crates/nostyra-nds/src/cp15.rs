@@ -162,6 +162,7 @@ impl Console {
             self.memory.map = map;
             self.memory.map_arm9(&self.vram);
         }
+        self.cores[ARM9].code.leave_page();
         true
     }
 }

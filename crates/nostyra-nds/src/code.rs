@@ -66,6 +66,13 @@ impl Code {
             .then(|| (self.first + 2 * ((address & (PAGE - 1)) >> self.shift)) as usize)
     }
 
+    /// The same for a processor that goes on after a pause, maybe in the other kind of code.
+    #[inline(always)]
+    pub fn resume(&self, address: u32, thumb: bool) -> Option<usize> {
+        self.local(address)
+            .filter(|_| self.shift == 2 - u32::from(thumb))
+    }
+
     /// From now on another page may be meant, even with the same address.
     pub fn leave_page(&mut self) {
         self.page = u32::MAX;

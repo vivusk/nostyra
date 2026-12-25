@@ -226,9 +226,7 @@ impl Band {
             return self.fill_line(corners, polygon.top, paint, draw, style);
         }
         let has_borders = style.is_frame || style.smooths || style.marks || style.is_full;
-        // A mere line has no neighbours, and neither has a level side at the bottom.
         let is_line = is_line(corners);
-        let ends_level = is_line || has_level_bottom(corners, polygon.bottom);
         let mut sides = [
             Side::new(corners, first, 1),
             Side::new(corners, first, corners.len() - 1),
@@ -263,7 +261,9 @@ impl Band {
             } else {
                 // Borders that lie above or to the right of a polygon are left to its
                 // neighbour. The right one begins where the left one ends.
-                let is_whole = is_line || ends_level && line == polygon.bottom - 1;
+                // A mere line has no neighbours, and neither has a level side at the bottom.
+                let is_whole = is_line
+                    || line == polygon.bottom - 1 && has_level_bottom(corners, polygon.bottom);
                 let from = match a.lean {
                     Lean::FlatRight if !is_whole => left.to,
                     _ => left.from,

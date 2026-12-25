@@ -96,10 +96,31 @@ impl Console {
         core.code.locate(address, place, core.cpu.thumb)
     }
 
+    /// So rare that it stays out of the way of the others.
+    #[cold]
+    #[inline(never)]
+    fn store_pc<const SIDE: usize>(
+        &mut self,
+        address: u32,
+        value: u32,
+        is_byte: bool,
+        now: u64,
+    ) -> u64 {
+        if is_byte {
+            self.store_any::<SIDE, 1>(address, [value as u8], now)
+        } else {
+            self.store_any::<SIDE, 4>(address, value.to_le_bytes(), now)
+        }
+    }
+
     /// Runs one processor until its clock reaches `stop_at`, or until it has to wait.
     pub(crate) fn run<const SIDE: usize>(&mut self) {
         let mut clock = self.cores[SIDE].clock;
-        let mut at = self.locate::<SIDE>(self.cores[SIDE].pc);
+        let core = &self.cores[SIDE];
+        let mut at = match core.code.resume(core.pc, core.cpu.thumb) {
+            Some(at) => at,
+            None => self.locate::<SIDE>(core.pc),
+        };
 
         // Copies of what every instruction needs, which can stay in the computer's
         // registers. `sync` and `reload` go around everything that uses the originals.
@@ -252,11 +273,7 @@ impl Console {
                         }
                         None => {
                             // Chips for saved games are told apart by who writes to them.
-                            // The first word of a STRD may have moved the page away, and
-                            // has left the right address then.
-                            if !self.cores[SIDE].code.has_left_page() {
-                                self.cores[SIDE].pc = self.cores[SIDE].code.address(at);
-                            }
+                            self.cores[SIDE].pc = self.cores[SIDE].code.address(at);
                             // A transfer that starts here stops the processor for a while.
                             self.cores[SIDE].clock = clock;
                             let wait =
@@ -576,16 +593,17 @@ impl Console {
                         let value = a!() as u8;
                         store!(any!(), [value])
                     }
-                    StorePcAny => {
+                    StorePcAny | StorePcByteAny => {
                         // The value is late, but not the address.
                         let value = r[15];
                         r[15] = value.wrapping_sub(4);
-                        store!(any!(), value.to_le_bytes())
-                    }
-                    StorePcByteAny => {
-                        let value = r[15];
-                        r[15] = value.wrapping_sub(4);
-                        store!(any!(), [value as u8])
+                        let is_byte = op.kind == StorePcByteAny;
+                        let address = any!();
+                        let core = &mut self.cores[SIDE];
+                        (core.pc, core.clock) = (core.code.address(at), clock);
+                        let wait = with_ops!(self.store_pc::<SIDE>(address, value, is_byte, clock));
+                        clock = self.cores[SIDE].clock + wait;
+                        written!(true)
                     }
                     LoadDouble => {
                         let first = usize::from(op.a & 14);
@@ -601,10 +619,15 @@ impl Console {
                         let first = usize::from(op.a & 14);
                         let values = [r[first], r[first + 1]];
                         let address = any!() & !3;
-                        written!(
-                            put!(address, values[0].to_le_bytes())
-                                | put!(address.wrapping_add(4), values[1].to_le_bytes())
-                        )
+                        let asks = put!(address, values[0].to_le_bytes());
+                        // The page may have been moved away, and then nobody knows any more
+                        // where to go on.
+                        let next = self.cores[SIDE].pc;
+                        let asks_again = put!(address.wrapping_add(4), values[1].to_le_bytes());
+                        if asks {
+                            self.cores[SIDE].pc = next;
+                        }
+                        written!(asks | asks_again)
                     }
                     LoadMany => {
                         let op = *op;
