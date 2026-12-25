@@ -393,14 +393,20 @@ impl Console {
                         branch_likely!(holds);
                     }
                 }
-                Kind::Idle => {
-                    if self.next_event != u64::MAX {
+                Kind::Idle | Kind::IdleJump => {
+                    slot = i + 1;
+                    let here = start.wrapping_add(i * 4);
+                    next = if op.kind == Kind::Idle {
+                        here
+                    } else {
+                        here.wrapping_add(4) & 0xF000_0000 | op.imm
+                    };
+                    // On the way to the loop, it is a jump like any other.
+                    if i == 0 && next == start && self.next_event != u64::MAX {
                         let until = self.clock.max(self.next_event);
                         self.profile.count_idle(until - self.clock);
                         self.clock = until;
                     }
-                    next = start;
-                    i = length;
                 }
                 Kind::Trap | Kind::TrapImm => {
                     let x = a!();

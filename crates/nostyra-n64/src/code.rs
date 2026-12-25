@@ -8,7 +8,7 @@
 //! memory.
 
 use crate::memory::{mark, Ram, PAGE, RAM};
-use crate::op::{cycles, decode, ends_block, is_jump, waits_for_load, Op};
+use crate::op::{cycles, decode, ends_block, is_jump, waits_for_load, Kind, Op};
 
 const RAM_OPS: usize = RAM / 4;
 /// Room for code that is not in RAM, or that a page border cuts apart.
@@ -167,7 +167,17 @@ impl Code {
             if jumps && !in_slot && length + 1 == room {
                 break;
             }
-            self.now.ops[at + length] = decode(next, self.full_fpu);
+            let mut op = decode(next, self.full_fpu);
+            if length + 1 < room && waits(&op, at + length) && opcode(length + 1) == 0 {
+                // Like everything else, this must not depend on what was decoded before: an
+                // op belongs to all blocks that contain it.
+                op.kind = if op.kind == Kind::Jump {
+                    Kind::IdleJump
+                } else {
+                    Kind::Idle
+                };
+            }
+            self.now.ops[at + length] = op;
             cost += cycles(next) + u32::from(waits_for_load(before, next));
             length += 1;
             if in_slot || ends_block(next) {
@@ -179,22 +189,17 @@ impl Code {
             in_slot = jumps;
             before = next;
         }
-        self.look_for_idle_loop(at, length);
         length as u16 | (cost.min(1023) as u16) << 6
     }
+}
 
-    fn look_for_idle_loop(&mut self, at: usize, length: usize) {
-        use crate::op::Kind;
-        let first = self.now.ops[at];
-        let to_itself = match first.kind {
-            Kind::BranchEqual => first.a == first.b && first.imm == 0,
-            // The upper bits of the target do not matter: it is the same page either way.
-            Kind::Jump => at < RAM_OPS && first.imm as usize == at * 4,
-            _ => false,
-        };
-        if length == 2 && to_itself && self.now.ops[at + 1].kind == Kind::Nop {
-            self.now.ops[at].kind = Kind::Idle;
-        }
+/// Whether a jump leads to itself. Of those with a whole address, only the ones in RAM that
+/// is not mapped are looked for.
+fn waits(op: &Op, at: usize) -> bool {
+    match op.kind {
+        Kind::BranchEqual => op.a == op.b && op.imm == 0,
+        Kind::Jump => op.imm as usize == at * 4,
+        _ => false,
     }
 }
 

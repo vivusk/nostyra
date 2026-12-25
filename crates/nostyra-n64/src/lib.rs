@@ -13,6 +13,8 @@ mod cartridge;
 mod code;
 pub mod console;
 mod cpu;
+#[cfg(test)]
+mod cpu_tests;
 mod fpu;
 pub mod fpu_check;
 mod libretro_core;

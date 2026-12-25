@@ -84,8 +84,10 @@ pub enum Kind {
     BranchPositiveLikely,
     /// FPU condition: `b` is the wanted one, `c` is 1 for likely.
     BranchFpu,
-    /// Jumps to itself with nothing in its slot: only an interrupt ends it.
+    /// A branch to itself with nothing in its slot: only an interrupt ends it.
     Idle,
+    /// The same with a jump. On a mapped page it may lead elsewhere after all.
+    IdleJump,
     /// Trap if a condition (`c`: funct) holds, against a register or `imm`.
     Trap,
     TrapImm,
