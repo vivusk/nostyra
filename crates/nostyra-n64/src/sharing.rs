@@ -11,18 +11,43 @@ impl Console {
     /// Has a thread draw for the RDP, or not. Everything happens just the same. Without a
     /// second processor nothing would be won, and in WebAssembly there are no threads.
     pub fn draw_on_a_thread(&mut self, on: bool) {
-        self.recall_drawing();
-        self.ram.marks.iter_mut().for_each(|marks| {
-            *marks &= !mark::COPIED;
-        });
-        self.rdp.helper = None;
+        self.dismiss_helper();
+        self.rdp.resting = None;
         if on && std::thread::available_parallelism().is_ok_and(|count| count.get() > 1) {
             self.rdp.helper = Helper::start();
         }
     }
 
     pub fn draws_on_a_thread(&self) -> bool {
-        self.rdp.helper.is_some()
+        self.rdp.helper.is_some() || self.rdp.resting.is_some()
+    }
+
+    /// Has everything drawn here from now on.
+    fn dismiss_helper(&mut self) -> Option<Helper> {
+        self.recall_drawing();
+        // Its pages are soon out of date.
+        self.ram.marks.iter_mut().for_each(|marks| {
+            *marks &= !mark::COPIED;
+        });
+        self.rdp.helper.take()
+    }
+
+    /// After every frame. A game that reads its pictures right after they are ordered has to
+    /// wait for the thread each time, and is faster without it. What happens is the same, so
+    /// the clock on the wall may decide.
+    pub(crate) fn choose_who_draws(&mut self) {
+        if let Some((helper, frames)) = self.rdp.resting.take() {
+            if frames == 0 {
+                self.rdp.helper = Some(helper);
+            } else {
+                self.rdp.resting = Some((helper, frames - 1));
+            }
+        } else if self.rdp.helper.as_mut().is_some_and(Helper::is_useless) {
+            self.rdp.resting = self.dismiss_helper().map(|mut helper| {
+                let frames = helper.rest();
+                (helper, frames)
+            });
+        }
     }
 
     /// Waits until everything is drawn and in RAM.

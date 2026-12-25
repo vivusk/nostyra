@@ -291,3 +291,26 @@ fn room_between_two_pictures_is_not_waited_for() {
     assert_eq!(read(page + 0x300).0, 0xBBBB_BBBB);
     assert_same_state(&mut consoles, "afterwards");
 }
+
+/// The thread is sent away and comes back, in the middle of everything.
+#[test]
+fn the_thread_can_rest() {
+    let mut chance = Chance(8);
+    let mut consoles = pair(SMALL);
+    for round in 0..60 {
+        (0..10).for_each(|_| draw(&mut consoles, &mut chance, 0));
+        let console = &mut consoles[1];
+        if let Some((_, frames)) = &mut console.rdp.resting {
+            *frames = 0;
+            console.choose_who_draws();
+            assert!(console.rdp.helper.is_some());
+        } else if round % 3 == 0 {
+            // It looks as if it had been waited for all the time.
+            let helper = console.rdp.helper.as_mut().unwrap();
+            helper.waited = std::time::Duration::from_secs(1000);
+            (0..40).for_each(|_| console.choose_who_draws());
+            assert!(console.rdp.resting.is_some() && console.draws_on_a_thread());
+        }
+    }
+    assert_same_state(&mut consoles, "at the end");
+}

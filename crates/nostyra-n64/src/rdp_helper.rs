@@ -11,6 +11,7 @@ use std::collections::VecDeque;
 use std::ops::Range;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use crate::memory::{mark, pieces, Ram, PAGE, PAGES};
 use crate::rdp_outline::{Area, Needs, Outline};
@@ -25,6 +26,12 @@ const LONGEST_QUEUE: usize = 256;
 const SENT_PAGE: usize = PAGE + PAGE / 2;
 /// Pages that are brought back at once, because programs read on.
 const RUN: usize = 16;
+/// So many frames show that the helper is of use.
+const TRIAL: u32 = 30;
+/// So much waiting is enough to see that it is not.
+const PATIENCE: Duration = Duration::from_millis(5);
+/// How many frames it rests then: longer each time, up to a few minutes.
+const RESTS: std::ops::RangeInclusive<u32> = 240..=240 << 5;
 
 enum Step {
     /// A page as it is in RAM now, except for the parts that the helper has drawn on.
@@ -58,8 +65,9 @@ struct Desk {
     queue: VecDeque<Packet>,
     /// Used packets, for their room.
     empty: Vec<Packet>,
-    /// How many packets are drawn.
+    /// How many packets are drawn, and the time it took.
     done: u64,
+    drawing: Duration,
     request: Option<Request>,
     answer: Option<Vec<u8>>,
     lines: Option<Vec<u32>>,
@@ -144,7 +152,9 @@ fn help(shared: &Shared) {
             }
         } else if let Some(mut packet) = desk.queue.pop_front() {
             drop(desk);
+            let start = Instant::now();
             packet.draw(&mut pipeline, &mut ram);
+            let time = start.elapsed();
             let result = packet
                 .is_last
                 .then(|| std::mem::replace(&mut pipeline, Box::new(Pipeline::new())));
@@ -152,6 +162,7 @@ fn help(shared: &Shared) {
             desk = shared.desk();
             desk.empty.push(packet);
             desk.done += 1;
+            desk.drawing += time;
             if result.is_some() {
                 desk.pipeline = result;
             }
@@ -376,6 +387,10 @@ pub struct Helper {
     asked: (Vec<usize>, u64),
     /// How often the machine has asked for something, and waited for it.
     pub waits: u64,
+    /// The time that it took, and how many frames there were, since the last look at it.
+    pub waited: Duration,
+    frames: u32,
+    rest: u32,
     /// Only while the helper has the settings.
     outline: Option<Outline>,
 }
@@ -399,8 +414,38 @@ impl Helper {
             drawn: Box::new([Drawn::NOTHING; PAGES]),
             asked: Default::default(),
             waits: 0,
+            waited: Duration::ZERO,
+            frames: 0,
+            rest: *RESTS.start(),
             outline: None,
         })
+    }
+
+    /// Once per frame. The machine has waited nearly as long as the drawing took. Then it
+    /// could have drawn itself, without all that is needed to share the work.
+    pub fn is_useless(&mut self) -> bool {
+        self.frames += 1;
+        let is_over = self.frames == TRIAL;
+        if !is_over && self.waited < PATIENCE {
+            return false;
+        }
+        let drawing = self.shared.desk().drawing;
+        let is_useless = self.waited > drawing.mul_f32(0.85);
+        if is_useless || is_over {
+            self.shared.desk().drawing = Duration::ZERO;
+            (self.waited, self.frames) = (Duration::ZERO, 0);
+        }
+        if is_over && !is_useless {
+            self.rest = *RESTS.start();
+        }
+        is_useless
+    }
+
+    /// For how many frames it is not asked again.
+    pub fn rest(&mut self) -> u32 {
+        let frames = self.rest;
+        self.rest = (frames * 2).min(*RESTS.end());
+        frames
     }
 
     /// Has a command drawn. `pipeline` is worthless from then on, until [`Self::recall`].
@@ -501,7 +546,9 @@ impl Helper {
     }
 
     fn receive(&mut self, ram: &mut Ram) {
+        let start = Instant::now();
         let bytes = self.shared.wait_for(|desk| desk.answer.take());
+        self.waited += start.elapsed();
         let (pages, after) = &self.asked;
         for (page, bytes) in pages.iter().zip(bytes.as_chunks::<SENT_PAGE>().0) {
             let drawn = &mut self.drawn[*page];
@@ -561,7 +608,9 @@ impl Helper {
         }
         self.packet.is_last = true;
         self.send();
+        let start = Instant::now();
         *pipeline = self.shared.wait_for(|desk| desk.pipeline.take());
+        self.waited += start.elapsed();
         let work = std::mem::take(&mut pipeline.work);
         debug_assert_eq!(work, self.all_work, "the outline has another idea of time");
         let away = (0..PAGES)

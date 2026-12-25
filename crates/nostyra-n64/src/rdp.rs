@@ -41,6 +41,8 @@ pub struct Rdp {
     pub(crate) pipeline: Box<Pipeline>,
     /// The thread that draws, if one does.
     pub(crate) helper: Option<Helper>,
+    /// It is of no use at the moment, and stays away for so many frames.
+    pub(crate) resting: Option<(Helper, u32)>,
 }
 
 impl Rdp {
@@ -55,13 +57,14 @@ impl Rdp {
             busy_until: 0,
             pipeline: Box::new(Pipeline::new()),
             helper: None,
+            resting: None,
         }
     }
 
     pub fn restart(&mut self) {
-        let helper = self.helper.take();
+        let (helper, resting) = (self.helper.take(), self.resting.take());
         *self = Self::new();
-        self.helper = helper;
+        (self.helper, self.resting) = (helper, resting);
     }
 }
 

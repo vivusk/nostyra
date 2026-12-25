@@ -180,6 +180,7 @@ impl Console {
             self.draw_screen();
             self.profile.leave();
         }
+        self.choose_who_draws();
     }
 
     pub fn schedule(&mut self, event: Event, time: u64) {
