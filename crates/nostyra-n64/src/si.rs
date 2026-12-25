@@ -1,8 +1,7 @@
-//! The Serial Interface and the PIF behind it: controllers and EEPROM.
+//! The Serial Interface and the PIF behind it: controllers, what is plugged into them, and EEPROM.
 
 use crate::console::{interrupt, Console, Event};
-
-pub const EEPROM: usize = 2048;
+use crate::saves::{Saves, PAK};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct Controller {
@@ -54,8 +53,8 @@ impl Controller {
 pub struct Si {
     ram_address: u32,
     pub pif: [u8; 64],
-    pub controllers: [Controller; 4],
-    pub eeprom: Box<[u8; EEPROM]>,
+    /// `None` where nothing is connected.
+    pub controllers: [Option<Controller>; 4],
     /// The running transfer goes from the PIF to RAM.
     reading: bool,
     busy: bool,
@@ -66,8 +65,7 @@ impl Si {
         Self {
             ram_address: 0,
             pif: [0; 64],
-            controllers: [Controller::default(); 4],
-            eeprom: Box::new([0xFF; EEPROM]),
+            controllers: [None; 4],
             reading: false,
             busy: false,
         }
@@ -97,7 +95,7 @@ impl Si {
     }
 
     /// Does what the commands in the PIF's memory ask for.
-    fn talk(&mut self) {
+    pub fn talk(&mut self, saves: &mut Saves, large_eeprom: bool) {
         let mut at = 0;
         let mut channel = 0;
         while at < 63 && channel < 6 {
@@ -117,7 +115,19 @@ impl Si {
                     if answer + receive > 63 {
                         break;
                     }
-                    self.answer(channel, at + 1, command, answer, receive);
+                    let mut bytes = [0; 33];
+                    let known = if channel < 4 {
+                        self.ask_controller(channel, &self.pif[command..answer], &mut bytes, saves)
+                    } else {
+                        ask_cartridge(&self.pif[command..answer], &mut bytes, saves, large_eeprom)
+                    };
+                    if known == 0 {
+                        // Nobody there.
+                        self.pif[at + 1] |= 0x80;
+                    } else {
+                        let count = receive.min(known);
+                        self.pif[answer..answer + count].copy_from_slice(&bytes[..count]);
+                    }
                     channel += 1;
                     at = answer + receive;
                 }
@@ -125,52 +135,85 @@ impl Si {
         }
     }
 
-    fn answer(
-        &mut self,
-        channel: usize,
-        length: usize,
-        command: usize,
-        answer: usize,
-        receive: usize,
-    ) {
-        let kind = self.pif[command];
-        let mut bytes = [0u8; 8];
-        let known = match (channel, kind) {
-            // Who is there: a controller without anything in its slot, or an EEPROM.
-            (0, 0 | 0xFF) => {
-                bytes[0] = 5;
+    /// Returns the length of the answer, 0 without one.
+    fn ask_controller(
+        &self,
+        port: usize,
+        command: &[u8],
+        answer: &mut [u8; 33],
+        saves: &mut Saves,
+    ) -> usize {
+        let Some(controller) = self.controllers[port] else {
+            return 0;
+        };
+        let has_pak = port == 0;
+        match command {
+            // Who is there: a controller, and whether something is in its slot.
+            [0 | 0xFF, ..] => {
+                answer[..3].copy_from_slice(&[5, 0, if has_pak { 1 } else { 2 }]);
                 3
             }
-            (0, 1) => {
-                let Controller { buttons, stick } = self.controllers[channel];
-                bytes[..2].copy_from_slice(&buttons.to_be_bytes());
-                bytes[2] = stick[0] as u8;
-                bytes[3] = stick[1] as u8;
+            [1, ..] => {
+                let Controller { buttons, stick } = controller;
+                answer[..2].copy_from_slice(&buttons.to_be_bytes());
+                answer[2] = stick[0] as u8;
+                answer[3] = stick[1] as u8;
                 4
             }
-            (4, 0 | 0xFF) => {
-                bytes[1] = 0x80;
-                3
+            [2, high, low] => {
+                let at = usize::from(*high) << 8 | usize::from(*low & 0xE0);
+                if has_pak && at < PAK {
+                    answer[..32].copy_from_slice(saves.pak(port, at));
+                }
+                answer[32] = checksum(&answer[..32], has_pak);
+                33
             }
-            (4, 4) => {
-                let block = usize::from(self.pif[command + 1]) * 8;
-                bytes.copy_from_slice(&self.eeprom[block..block + 8]);
-                8
-            }
-            (4, 5) if command + 10 <= 64 => {
-                let block = usize::from(self.pif[command + 1]) * 8;
-                self.eeprom[block..block + 8].copy_from_slice(&self.pif[command + 2..command + 10]);
+            [3, high, low, data @ ..] if data.len() == 32 => {
+                let at = usize::from(*high) << 8 | usize::from(*low & 0xE0);
+                if has_pak && at < PAK {
+                    saves.pak(port, at).copy_from_slice(data);
+                }
+                answer[0] = checksum(data, has_pak);
                 1
             }
             _ => 0,
-        };
-        if known == 0 {
-            // Nobody there.
-            self.pif[length] |= 0x80;
-            return;
         }
-        let count = receive.min(known);
-        self.pif[answer..answer + count].copy_from_slice(&bytes[..count]);
+    }
+}
+
+fn ask_cartridge(command: &[u8], answer: &mut [u8; 33], saves: &mut Saves, large: bool) -> usize {
+    // The small one ignores the upper bits.
+    let blocks = if large { 256 } else { 64 };
+    match command {
+        [0 | 0xFF, ..] => {
+            answer[1] = if large { 0xC0 } else { 0x80 };
+            3
+        }
+        [4, block] => {
+            answer[..8].copy_from_slice(saves.eeprom(usize::from(*block) % blocks));
+            8
+        }
+        [5, block, data @ ..] if data.len() == 8 => {
+            saves
+                .eeprom(usize::from(*block) % blocks)
+                .copy_from_slice(data);
+            1
+        }
+        _ => 0,
+    }
+}
+
+/// The controller's check of 32 bytes, turned around if there is nothing in its slot.
+fn checksum(data: &[u8], has_pak: bool) -> u8 {
+    let sum = data.iter().fold(0u8, |sum, byte| {
+        (0..8).fold(sum ^ byte, |sum, _| {
+            sum << 1 ^ (0x85 & (sum >> 7).wrapping_neg())
+        })
+    });
+    if has_pak {
+        sum
+    } else {
+        !sum
     }
 }
 
@@ -203,7 +246,8 @@ impl Console {
         if self.si.reading {
             // The controllers are asked when the answer is fetched.
             if self.si.pif[63] & 1 != 0 {
-                self.si.talk();
+                let large = self.cartridge.has_large_eeprom;
+                self.si.talk(&mut self.saves, large);
             }
             for n in 0..64 {
                 self.ram

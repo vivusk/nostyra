@@ -30,6 +30,9 @@ mod rsp;
 mod rsp_op;
 mod run;
 mod save_state;
+#[cfg(test)]
+mod save_tests;
+mod saves;
 mod si;
 pub mod soft_float;
 #[cfg(test)]

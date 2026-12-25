@@ -69,7 +69,7 @@ impl Machine for Console {
 
     fn memory(&mut self, kind: Memory) -> &mut [u8] {
         match kind {
-            Memory::Battery => &mut self.si.eeprom[..],
+            Memory::Battery => &mut self.saves.bytes[..],
             Memory::Clock => &mut [],
             Memory::Work => &mut self.ram.bytes[..],
         }

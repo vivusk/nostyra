@@ -3,7 +3,7 @@
 use nostyra_core_kit::{Input, Outputs};
 
 use crate::ai::Ai;
-use crate::cartridge::Cartridge;
+use crate::cartridge::{BootChip, Cartridge};
 use crate::code::{Caches, Code};
 use crate::cpu::{cop0, exception, status, Cpu};
 use crate::memory::Ram;
@@ -11,7 +11,8 @@ use crate::pi::Pi;
 use crate::profile::{Profile, Unit};
 use crate::rdp::Rdp;
 use crate::rsp::Rsp;
-use crate::si::Si;
+use crate::saves::Saves;
+use crate::si::{Controller, Si};
 use crate::vi::Vi;
 
 /// Cycles of the CPU per second. All times are in these cycles.
@@ -58,6 +59,7 @@ pub struct Console {
     pub pi: Pi,
     pub si: Si,
     pub cartridge: Cartridge,
+    pub saves: Saves,
     pub mi_interrupts: u32,
     pub mi_mask: u32,
     pub ri: [u32; 8],
@@ -87,6 +89,7 @@ impl Console {
             pi: Pi::default(),
             si: Si::new(),
             cartridge: Cartridge::new(rom)?,
+            saves: Saves::new(),
             mi_interrupts: 0,
             mi_mask: 0,
             ri: [0; 8],
@@ -110,10 +113,13 @@ impl Console {
     fn start_up(&mut self) {
         let head = self.cartridge.head();
         self.rsp.dmem.copy_from_slice(&head);
+        if self.cartridge.boot_chip() == BootChip::Cic6105 {
+            self.rsp.leave_as_6105();
+        }
         let r = &mut self.cpu.r;
         r[11] = 0xFFFF_FFFF_A400_0040;
         r[20] = u64::from(!self.cartridge.is_pal);
-        r[22] = self.cartridge.boot_seed().into();
+        r[22] = self.cartridge.boot_chip().seed().into();
         r[29] = 0xFFFF_FFFF_A400_1FF0;
         r[31] = 0xFFFF_FFFF_A400_1550;
         self.cpu.pc = 0xA400_0040;
@@ -133,6 +139,8 @@ impl Console {
         self.vi = Vi::new();
         self.ai = Ai::new();
         self.pi = Pi::default();
+        self.si = Si::new();
+        self.saves.restart();
         self.code.forget_all();
         self.mi_interrupts = 0;
         self.mi_mask = 0;
@@ -143,7 +151,8 @@ impl Console {
     pub fn run_frame(&mut self, input: &Input, outputs: Outputs) {
         self.outputs = outputs;
         self.si.controllers = std::array::from_fn(|port| {
-            crate::si::Controller::from_input(input.pads[port], input.sticks[port])
+            (input.devices[port] != 0)
+                .then(|| Controller::from_input(input.pads[port], input.sticks[port]))
         });
         self.field_is_over = false;
         while !self.field_is_over {

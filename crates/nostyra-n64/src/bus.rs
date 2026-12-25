@@ -122,9 +122,10 @@ impl Console {
             },
             0x044 => self.read_vi(register, now),
             0x045 => self.read_ai(register, now),
-            0x046 => self.pi.read(register),
+            0x046 => self.pi.read(register, self.mi_interrupts),
             0x047 => self.ri[register as usize & 7],
             0x048 => self.si.read(register, self.mi_interrupts),
+            0x080..=0x0FF => self.saves.read32(at),
             0x100..=0x1FB => self.cartridge.read32(at),
             0x1FC => self.si.read_ram(at),
             _ => (at & 0xFFFF) << 16 | at & 0xFFFF,
@@ -153,6 +154,7 @@ impl Console {
             0x046 => self.write_pi(register, value, now),
             0x047 => self.ri[register as usize & 7] = value,
             0x048 => self.write_si(register, value, now),
+            0x080..=0x0FF => self.saves.write32(at, value),
             0x1FC => self.si.write_ram(at, value),
             _ => {}
         }

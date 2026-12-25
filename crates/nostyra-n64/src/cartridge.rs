@@ -6,9 +6,39 @@ pub struct Cartridge {
     /// In the word order of `memory.rs`.
     rom: Vec<u8>,
     pub is_pal: bool,
+    /// The EEPROM has 2048 bytes, not 512.
+    pub has_large_eeprom: bool,
 }
 
 const LARGEST: usize = 64 << 20;
+
+/// The games with the larger EEPROM, by the two letters in the middle of their code. Games
+/// ask for the size, and some do not save if they get another answer.
+const LARGE_EEPROMS: [[u8; 2]; 23] = [
+    *b"B7", *b"GT", *b"FU", *b"CW", *b"CZ", *b"D6", *b"DO", *b"D2", *b"3D", *b"MX", *b"GC", *b"IM",
+    *b"NB", *b"MV", *b"M8", *b"EV", *b"PP", *b"UB", *b"PD", *b"RZ", *b"R7", *b"EP", *b"YS",
+];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum BootChip {
+    Cic6103,
+    Cic6105,
+    Cic6106,
+    /// The 6101 and 6102 work alike.
+    Other,
+}
+
+impl BootChip {
+    /// The number that the loader expects from the chip.
+    pub fn seed(self) -> u32 {
+        match self {
+            Self::Cic6103 => 0x78,
+            Self::Cic6105 => 0x91,
+            Self::Cic6106 => 0x85,
+            Self::Other => 0x3F,
+        }
+    }
+}
 
 impl Cartridge {
     pub fn new(file: &[u8]) -> Option<Self> {
@@ -39,7 +69,17 @@ impl Cartridge {
             country,
             b'D' | b'F' | b'I' | b'P' | b'S' | b'U' | b'X' | b'Y' | b'H' | b'L' | b'W'
         );
-        Some(Self { rom, is_pal })
+        let code = [rom[0x3C ^ 3], rom[0x3D ^ 3]];
+        let has_large_eeprom = match &code {
+            // Programs of today can say what they need.
+            b"ED" => rom[0x3F ^ 3] >> 4 == 2,
+            code => LARGE_EEPROMS.contains(code),
+        };
+        Some(Self {
+            rom,
+            is_pal,
+            has_large_eeprom,
+        })
     }
 
     /// Header and loader, in the order of the console.
@@ -47,14 +87,14 @@ impl Cartridge {
         std::array::from_fn(|n| self.rom[n ^ 3])
     }
 
-    /// The number that the loader expects from the chip that guards the cartridge. Each kind
-    /// of chip comes with its own loader, so the loader tells which one it is.
-    pub fn boot_seed(&self) -> u32 {
+    /// Each kind of chip that guards a cartridge comes with its own loader, so the loader
+    /// tells which one it is.
+    pub fn boot_chip(&self) -> BootChip {
         match crc32(&self.head()[0x40..]) {
-            0x0B05_0EE0 => 0x78, // 6103
-            0x98BC_2C86 => 0x91, // 6105
-            0xACC8_580A => 0x85, // 6106
-            _ => 0x3F,
+            0x0B05_0EE0 => BootChip::Cic6103,
+            0x98BC_2C86 => BootChip::Cic6105,
+            0xACC8_580A => BootChip::Cic6106,
+            _ => BootChip::Other,
         }
     }
 

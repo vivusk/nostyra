@@ -16,21 +16,20 @@ pub(crate) use fields;
 
 impl SavedState for Console {
     const VERSION: u32 = VERSION;
-    const MAX_BATTERY_RAM: usize = 0;
+    const MAX_BATTERY_RAM: usize = crate::saves::SIZE;
 
     fn tag(&self) -> [u8; 8] {
         *b"NOSTN64\0"
     }
 
     fn battery_ram_size(&self) -> usize {
-        0
+        crate::saves::SIZE
     }
 
     fn sync_state(&mut self, codec: &mut StateCodec<'_>, _battery_ram: usize) {
         codec.field("ram", &mut Bytes(&mut self.ram.bytes[..]));
         codec.field("hidden", &mut Pairs(&mut self.ram.hidden[..]));
-        codec.field("eeprom", &mut Bytes(&mut self.si.eeprom[..]));
-        fields!(codec, self, cpu, caches, rsp, rdp, vi, ai, pi, si);
+        fields!(codec, self, cpu, caches, rsp, rdp, vi, ai, pi, si, saves);
         fields!(
             codec,
             self,
@@ -48,7 +47,7 @@ impl SavedState for Console {
 }
 
 /// A large block.
-struct Bytes<'a>(&'a mut [u8]);
+pub(crate) struct Bytes<'a>(pub &'a mut [u8]);
 
 impl StateItem for Bytes<'_> {
     fn sync(&mut self, codec: &mut StateCodec<'_>) {

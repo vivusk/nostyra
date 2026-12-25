@@ -69,6 +69,18 @@ impl Rsp {
         }
     }
 
+    /// The registers as the loader of the 6105 leaves them. It runs a program here that is
+    /// made of what the PIF left behind, which we do not have. Both Zelda games look for its
+    /// results (the first lines of their microcode name the values), and from time to time
+    /// make the RDP draw garbage over the program if they are not there.
+    pub fn leave_as_6105(&mut self) {
+        self.r[4] = 0x03A0_4820;
+        self.r[5] = 0x0004_C000;
+        self.r[6] = 0x2529_0004;
+        self.r[11] = 0x0000_03D8;
+        self.vector.v[13][0] = 0x1234;
+    }
+
     pub fn is_halted(&self) -> bool {
         self.status & HALTED != 0
     }
