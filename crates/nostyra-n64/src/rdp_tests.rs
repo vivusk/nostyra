@@ -330,3 +330,27 @@ fn the_first_of_two_cycles_decides_if_a_pixel_is_drawn() {
         assert_eq!(line[8], if drawn { 77 } else { (BEHIND >> 24) as u8 });
     }
 }
+
+/// The two coordinates change places, and take their steps along.
+#[test]
+fn a_flipped_rectangle_keeps_the_steps_of_its_coordinates() {
+    let mut paper = Paper::new();
+    for at in 0..0x400 {
+        let (x, y) = (at % 32, at / 32);
+        paper.ram.write32(TEXTURE + at * 4, x << 24 | y << 16);
+    }
+    paper.send(&[
+        0x3D << 56 | 3 << 51 | 31 << 32 | u64::from(TEXTURE),
+        0x35 << 56 | 3 << 51 | 8 << 41,
+        0x34 << 56 | (15 * 4) << 12 | 15 * 4,
+        0x2F << 56 | NO_DITHER | 3 << 42,
+    ]);
+    paper.combine([TEXTURE_0; 2]);
+    let command = 0x25 << 56 | (16 * 4) << 44 | 4 << 32;
+    // Half a texel of the second one per pixel.
+    paper.pipeline.command(&[command, 0x0200], &mut paper.ram);
+    for x in 0..16 {
+        let colour = paper.ram.read32(IMAGE + x * 4) >> 16;
+        assert_eq!(colour, x / 2, "pixel {x}");
+    }
+}

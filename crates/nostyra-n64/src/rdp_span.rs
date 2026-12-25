@@ -110,6 +110,7 @@ impl Pipeline {
             planes[S + n].start = i32::from(start) << 16;
         }
         let (s, t) = if flip { (S + 1, S) } else { (S, S + 1) };
+        let (across, down) = if flip { (down, across) } else { (across, down) };
         planes[s].across = i32::from(across) << 11;
         planes[t].along = i32::from(down) << 11;
         planes[t].down = planes[t].along;
