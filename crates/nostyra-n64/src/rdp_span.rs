@@ -164,7 +164,7 @@ impl Rdp {
             tile,
             has_texture,
             has_depth: false,
-            depth_slope: self.depth_slope,
+            depth_slope: 1,
         };
         self.work += 16;
         self.draw(&shape, &primitive, ram);

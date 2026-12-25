@@ -138,9 +138,13 @@ impl Rdp {
         } else {
             batch.old_coverage[..blocks].fill([7; 8]);
         }
-        let force_depth = modes.primitive_depth || !primitive.has_depth;
-        if force_depth {
+        // Pixels know their place in RAM as a part of the picture.
+        let first_pixel = self.image.address >> self.image.size.saturating_sub(1);
+        let depth_address = self.depth_address.wrapping_sub(first_pixel * 2);
+        if modes.primitive_depth {
             batch.depth[..blocks].fill([self.depth; 8]);
+        } else if !primitive.has_depth {
+            batch.depth[..blocks].fill([0; 8]);
         }
         if modes.compare_depth {
             let slope = if modes.primitive_depth {
@@ -148,7 +152,7 @@ impl Rdp {
             } else {
                 primitive.depth_slope
             };
-            if !rdp_depth::compare(batch, count, modes, slope, self.depth_address, ram) {
+            if !rdp_depth::compare(batch, count, modes, slope, depth_address, ram) {
                 return;
             }
         } else {
@@ -240,7 +244,7 @@ impl Rdp {
         }
         write_image(batch, count, &self.image, ram);
         if modes.write_depth {
-            rdp_depth::write(batch, count, self.depth_address, ram);
+            rdp_depth::write(batch, count, depth_address, ram);
         }
     }
 }
