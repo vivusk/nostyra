@@ -174,7 +174,10 @@ fn others_can_use_the_memory_that_is_drawn_on() {
                         console.write_sp(register, rows, now);
                     }
                     let [one, two] = &consoles;
-                    assert!(one.rsp.dmem == two.rsp.dmem, "round {round}: the RSP reads");
+                    assert!(
+                        one.rsp.core.dmem == two.rsp.core.dmem,
+                        "round {round}: the RSP reads"
+                    );
                 }
                 _ if round % 16 == 0 => assert_same_state(&mut consoles, "in between"),
                 _ => {

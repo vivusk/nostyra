@@ -52,21 +52,6 @@ fn select(condition: u16, yes: u16, no: u16) -> u16 {
     yes & condition | no & !condition
 }
 
-/// The lanes of `vt` that an instruction works with, by its element field.
-#[inline(always)]
-pub fn spread(v: &Lanes, element: u8) -> Lanes {
-    match element & 15 {
-        0 | 1 => *v,
-        2 => [v[0], v[0], v[2], v[2], v[4], v[4], v[6], v[6]],
-        3 => [v[1], v[1], v[3], v[3], v[5], v[5], v[7], v[7]],
-        4 => [v[0], v[0], v[0], v[0], v[4], v[4], v[4], v[4]],
-        5 => [v[1], v[1], v[1], v[1], v[5], v[5], v[5], v[5]],
-        6 => [v[2], v[2], v[2], v[2], v[6], v[6], v[6], v[6]],
-        7 => [v[3], v[3], v[3], v[3], v[7], v[7], v[7], v[7]],
-        lane => [v[usize::from(lane & 7)]; 8],
-    }
-}
-
 /// How the factors of a multiplication are read: signed or not.
 #[inline(always)]
 fn product(a: &Lanes, b: &Lanes, signed_a: bool, signed_b: bool) -> Wide {
@@ -279,18 +264,14 @@ impl VectorUnit {
         self.low
     }
 
+    /// VABS: the sign of `a` goes to `b`.
+    #[inline(always)]
     pub fn absolute(&mut self, a: &Lanes, b: &Lanes) -> Lanes {
-        let mut result = NONE;
-        for i in 0..8 {
-            let value = b[i];
-            (self.low[i], result[i]) = match (a[i] as i16).signum() {
-                -1 if value == 0x8000 => (0x8000, 0x7FFF),
-                -1 => (value.wrapping_neg(), value.wrapping_neg()),
-                0 => (0, 0),
-                _ => (value, value),
-            };
-        }
-        result
+        let is_negative: Lanes = each(|i| mask((a[i] as i16) < 0));
+        // The largest negative number has no positive one: only the register is cut off.
+        let turned = each(|i| (b[i] ^ is_negative[i]).wrapping_sub(is_negative[i]));
+        self.low = each(|i| turned[i] & !mask(a[i] == 0));
+        each(|i| self.low[i].wrapping_sub(is_negative[i] & mask(b[i] == 0x8000) & 1))
     }
 
     /// VAND, VNAND, VOR, VNOR, VXOR, VNXOR
@@ -405,6 +386,7 @@ impl VectorUnit {
     }
 
     /// VCR: the same against a power of two less one.
+    #[inline(always)]
     pub fn clip_ones(&mut self, a: &Lanes, b: &Lanes) -> Lanes {
         for i in 0..8 {
             let (x, y) = (a[i] as i16, b[i] as i16);

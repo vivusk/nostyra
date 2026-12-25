@@ -30,7 +30,10 @@ mod rdp_sample;
 mod rdp_span;
 mod rdp_texture;
 mod rsp;
+mod rsp_core;
+mod rsp_memory;
 mod rsp_op;
+mod rsp_program;
 mod run;
 mod save_state;
 #[cfg(test)]
@@ -45,6 +48,7 @@ mod state_tests;
 #[cfg(not(target_family = "wasm"))]
 mod thread_tests;
 mod vector;
+mod vector_spread;
 mod vi;
 #[cfg(test)]
 mod wasm_tests;

@@ -33,8 +33,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     let mut times = Vec::new();
+    // Sums since the start, frame by frame.
+    let (mut units, mut counts) = (Vec::new(), Vec::new());
     let mut run = |frames: u32| {
         times.clear();
+        units.clear();
+        counts.clear();
         for _ in 0..frames {
             let start = seconds();
             let outputs = Outputs {
@@ -44,6 +48,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             console.run_frame(&Input::NONE, outputs);
             console.audio().clear();
             times.push(seconds() - start);
+            units.push(console.profile.seconds);
+            counts.push((
+                console.profile.instructions,
+                console.profile.rsp_instructions,
+            ));
         }
         let old = std::mem::take(&mut console.profile);
         console.profile.clock = Some(seconds);
@@ -54,6 +63,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let profile = run(frames);
     let all = seconds() - start;
     let per_frame = 1000.0 / f64::from(frames);
+    let mut order: Vec<usize> = (0..times.len()).collect();
+    order.sort_by(|a, b| f64::total_cmp(&times[*b], &times[*a]));
     times.sort_by(f64::total_cmp);
     let slow = |of_hundred: usize| {
         let place = (times.len() * of_hundred).div_ceil(100).max(1) - 1;
@@ -104,6 +115,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         count(p.shapes),
         each(Unit::Rdp, p.pixels)
     );
+    println!("  slowest frames (CPU, RSP, RDP, VI; millions of instructions of CPU and RSP):");
+    for frame in order.into_iter().take(6) {
+        let before = |n: usize| n.checked_sub(1);
+        let time = |unit: usize| units[frame][unit] - before(frame).map_or(0.0, |n| units[n][unit]);
+        let [cpu, rsp, rdp, video] = [0, 1, 2, 3].map(|unit| time(unit) * 1000.0);
+        let (a, b) = counts[frame];
+        let (c, d) = before(frame).map_or((0, 0), |n| counts[n]);
+        println!(
+            "    {frame}: {cpu:.2} {rsp:.2} {rdp:.2} {video:.2}; {:.2} {:.2}",
+            (a - c) as f64 / 1e6,
+            (b - d) as f64 / 1e6
+        );
+    }
     // How much the game asks of the machine itself, whatever the host takes for it.
     let share = |cycles: f64| 100.0 * cycles / (93_750_000.0 / 60.0 * f64::from(frames));
     println!(

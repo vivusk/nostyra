@@ -3,104 +3,153 @@
 /// Writes to register 0 go here.
 const NOWHERE: u8 = 32;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
-pub enum Kind {
-    Undecoded,
-    Nop,
-    Set,
-    AddImm,
-    SltImm,
-    SltuImm,
-    AndImm,
-    OrImm,
-    XorImm,
-    Add,
-    Sub,
-    And,
-    Or,
-    Xor,
-    Nor,
-    Slt,
-    Sltu,
-    ShiftLeft,
-    ShiftRight,
-    ShiftRightSigned,
-    ShiftLeftBy,
-    ShiftRightBy,
-    ShiftRightSignedBy,
-    /// Jumps and branches: `imm` is the target as an index.
-    Jump,
-    JumpLink,
-    JumpRegister,
-    JumpRegisterLink,
-    BranchEqual,
-    BranchNotEqual,
-    BranchNotPositive,
-    BranchPositive,
-    BranchNegative,
-    BranchNotNegative,
-    Break,
-    LoadByte,
-    LoadByteUnsigned,
-    LoadHalf,
-    LoadHalfUnsigned,
-    LoadWord,
-    StoreByte,
-    StoreHalf,
-    StoreWord,
-    MoveFromCop0,
-    MoveToCop0,
-    /// `b` is the vector register, `imm` the first byte in it.
-    MoveFromVector,
-    MoveToVector,
-    MoveFromControl,
-    MoveToControl,
-    /// Whole vectors at an even place, the usual case: `b` is the vector register.
-    LoadQuad,
-    StoreQuad,
-    LoadDouble,
-    StoreDouble,
-    LoadShort,
-    StoreShort,
-    /// All other vector loads and stores: `imm` is the opcode.
-    VectorLoad,
-    VectorStore,
-    /// Vector operations: `a` = vs, `b` = vt, `c` = vd, `imm` = element.
-    Vmulf,
-    Vmulu,
-    Vmudl,
-    Vmudm,
-    Vmudn,
-    Vmudh,
-    Vmacf,
-    Vmacu,
-    Vmadl,
-    Vmadm,
-    Vmadn,
-    Vmadh,
-    Vadd,
-    Vsub,
-    Vaddc,
-    Vsubc,
-    Vsar,
-    Vlt,
-    Veq,
-    Vne,
-    Vge,
-    Vcl,
-    Vch,
-    Vmrg,
-    Vand,
-    Vnand,
-    Vor,
-    Vnor,
-    Vxor,
-    Vnxor,
-    /// The divider: `imm` is the opcode.
-    Divide,
-    /// Rare ones: `imm` is the opcode.
-    VectorOther,
+macro_rules! kinds {
+    (
+        { $($(#[$about:meta])* $other:ident,)* }
+        $($eight:ident $four:ident $two:ident $one:ident,)*
+    ) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        #[repr(u8)]
+        pub enum Kind {
+            $($(#[$about])* $other,)*
+            $($eight, $four, $two, $one,)*
+        }
+
+        impl Kind {
+            /// The same operation for as many different lanes of `vt` as the element leaves.
+            fn with_element(self, element: u32) -> Self {
+                match (self, element) {
+                    (_, 0 | 1) => self,
+                    $(
+                        (Self::$eight, 2 | 3) => Self::$four,
+                        (Self::$eight, 4..=7) => Self::$two,
+                        (Self::$eight, _) => Self::$one,
+                    )*
+                    _ => self,
+                }
+            }
+        }
+    };
+}
+
+kinds! {
+    {
+        Undecoded,
+        Nop,
+        Set,
+        AddImm,
+        SltImm,
+        SltuImm,
+        AndImm,
+        OrImm,
+        XorImm,
+        Add,
+        Sub,
+        And,
+        Or,
+        Xor,
+        Nor,
+        Slt,
+        Sltu,
+        ShiftLeft,
+        ShiftRight,
+        ShiftRightSigned,
+        ShiftLeftBy,
+        ShiftRightBy,
+        ShiftRightSignedBy,
+        /// Jumps and branches: the lower half of `imm` is the target as an index, the upper one
+        /// the address to come back to.
+        Jump,
+        JumpLink,
+        JumpRegister,
+        JumpRegisterLink,
+        BranchEqual,
+        BranchNotEqual,
+        BranchNotPositive,
+        BranchPositive,
+        BranchNegative,
+        BranchNotNegative,
+        Break,
+        LoadByte,
+        LoadByteUnsigned,
+        LoadHalf,
+        LoadHalfUnsigned,
+        LoadWord,
+        StoreByte,
+        StoreHalf,
+        StoreWord,
+        /// Registers that only the RSP itself has to do with.
+        MoveFromSp,
+        MoveToSp,
+        /// The others reach the rest of the machine.
+        MoveFromCop0,
+        MoveToCop0,
+        /// `b` is the vector register, `imm` the first byte in it.
+        MoveFromVector,
+        MoveToVector,
+        MoveFromControl,
+        MoveToControl,
+        /// Whole vectors at an even place, the usual case: `b` is the vector register.
+        LoadQuad,
+        StoreQuad,
+        LoadDouble,
+        StoreDouble,
+        LoadShort,
+        StoreShort,
+        LoadLong,
+        StoreLong,
+        /// Bytes that become lanes, shifted by `c`.
+        LoadPacked,
+        StorePacked,
+        /// The second part of a vector at an odd place.
+        LoadRest,
+        StoreRest,
+        /// All other vector loads and stores: `imm` is the opcode.
+        VectorLoad,
+        VectorStore,
+        /// Vector operations: `a` = vs, `b` = vt, `c` = vd.
+        Vsar,
+        /// The divider: the lowest bits of `imm` are the lane to read, then comes the element.
+        Vmov,
+        DivideHigh,
+        /// With bits for a long input and for the root.
+        Divide,
+        /// Rare ones: `imm` is the opcode.
+        VectorOther,
+    }
+    // Vector operations with two sources: `a` = vs, `b` = vt, `c` = vd, `imm` = the lane that
+    // all others are made of.
+    Vmulf VmulfFour VmulfTwo VmulfOne,
+    Vmulu VmuluFour VmuluTwo VmuluOne,
+    Vmacf VmacfFour VmacfTwo VmacfOne,
+    Vmacu VmacuFour VmacuTwo VmacuOne,
+    Vmudl VmudlFour VmudlTwo VmudlOne,
+    Vmadl VmadlFour VmadlTwo VmadlOne,
+    Vmudm VmudmFour VmudmTwo VmudmOne,
+    Vmadm VmadmFour VmadmTwo VmadmOne,
+    Vmudn VmudnFour VmudnTwo VmudnOne,
+    Vmadn VmadnFour VmadnTwo VmadnOne,
+    Vmudh VmudhFour VmudhTwo VmudhOne,
+    Vmadh VmadhFour VmadhTwo VmadhOne,
+    Vadd VaddFour VaddTwo VaddOne,
+    Vsub VsubFour VsubTwo VsubOne,
+    Vaddc VaddcFour VaddcTwo VaddcOne,
+    Vsubc VsubcFour VsubcTwo VsubcOne,
+    Vlt VltFour VltTwo VltOne,
+    Veq VeqFour VeqTwo VeqOne,
+    Vne VneFour VneTwo VneOne,
+    Vge VgeFour VgeTwo VgeOne,
+    Vcl VclFour VclTwo VclOne,
+    Vch VchFour VchTwo VchOne,
+    Vmrg VmrgFour VmrgTwo VmrgOne,
+    Vand VandFour VandTwo VandOne,
+    Vnand VnandFour VnandTwo VnandOne,
+    Vor VorFour VorTwo VorOne,
+    Vnor VnorFour VnorTwo VnorOne,
+    Vxor VxorFour VxorTwo VxorOne,
+    Vnxor VnxorFour VnxorTwo VnxorOne,
+    Vabs VabsFour VabsTwo VabsOne,
+    Vcr VcrFour VcrTwo VcrOne,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,6 +159,13 @@ pub struct Op {
     pub b: u8,
     pub c: u8,
     pub imm: u32,
+}
+
+impl Kind {
+    /// The rest of the machine has to do something about it.
+    pub fn stops(self) -> bool {
+        matches!(self, Self::Break | Self::MoveFromCop0 | Self::MoveToCop0)
+    }
 }
 
 impl Op {
@@ -128,7 +184,8 @@ pub fn decode(opcode: u32, index: u32) -> Op {
     let to = |register: u8| if register == 0 { NOWHERE } else { register };
     let signed = opcode as i16 as u32;
     let unsigned = opcode & 0xFFFF;
-    let target = index.wrapping_add(1).wrapping_add(signed) & 0x3FF;
+    let back = ((index + 2) & 0x3FF) << 18;
+    let target = index.wrapping_add(1).wrapping_add(signed) & 0x3FF | back;
     let op = Op::new;
     let nop = op(Kind::Nop, 0, 0, 0, 0);
     let quiet = |op: Op| if op.c == NOWHERE { nop } else { op };
@@ -142,7 +199,7 @@ pub fn decode(opcode: u32, index: u32) -> Op {
                 0x06 => Kind::ShiftRightBy,
                 0x07 => Kind::ShiftRightSignedBy,
                 0x08 => return op(Kind::JumpRegister, rs, 0, 0, 0),
-                0x09 => return op(Kind::JumpRegisterLink, rs, 0, to(rd), 0),
+                0x09 => return op(Kind::JumpRegisterLink, rs, 0, to(rd), back),
                 0x0D => return op(Kind::Break, 0, 0, 0, 0),
                 0x20 | 0x21 => Kind::Add,
                 0x22 | 0x23 => Kind::Sub,
@@ -162,10 +219,16 @@ pub fn decode(opcode: u32, index: u32) -> Op {
             } else {
                 Kind::BranchNotNegative
             };
-            op(kind, rs, 0, if rt & 0x10 != 0 { 31 } else { 0 }, target)
+            op(
+                kind,
+                rs,
+                0,
+                if rt & 0x10 != 0 { 31 } else { NOWHERE },
+                target,
+            )
         }
         2 => op(Kind::Jump, 0, 0, 0, opcode & 0x3FF),
-        3 => op(Kind::JumpLink, 0, 0, 31, opcode & 0x3FF),
+        3 => op(Kind::JumpLink, 0, 0, 31, opcode & 0x3FF | back),
         4 => op(Kind::BranchEqual, rs, rt, 0, target),
         5 => op(Kind::BranchNotEqual, rs, rt, 0, target),
         6 => op(Kind::BranchNotPositive, rs, 0, 0, target),
@@ -178,6 +241,8 @@ pub fn decode(opcode: u32, index: u32) -> Op {
         0x0D => quiet(op(Kind::OrImm, rs, 0, to(rt), unsigned)),
         0x0E => quiet(op(Kind::XorImm, rs, 0, to(rt), unsigned)),
         0x0F => quiet(op(Kind::Set, 0, 0, to(rt), opcode << 16)),
+        0x10 if rs == 0 && rd & 15 < 8 => op(Kind::MoveFromSp, rd & 7, 0, to(rt), 0),
+        0x10 if rs == 4 && matches!(rd & 15, 0 | 1 | 7) => op(Kind::MoveToSp, rd & 7, rt, 0, 0),
         0x10 if rs == 0 => op(Kind::MoveFromCop0, rd & 15, 0, to(rt), 0),
         0x10 if rs == 4 => op(Kind::MoveToCop0, rd & 15, rt, 0, 0),
         0x12 if rs >= 0x10 => decode_vector(opcode),
@@ -225,6 +290,27 @@ pub fn decode(opcode: u32, index: u32) -> Op {
                     rt,
                     0,
                     offset << 4,
+                ),
+                (2, _) if first <= 12 && first & 1 == 0 => op(
+                    pick(Kind::LoadLong, Kind::StoreLong),
+                    rs,
+                    rt,
+                    first >> 1,
+                    offset << 2,
+                ),
+                (5, 0) => op(
+                    pick(Kind::LoadRest, Kind::StoreRest),
+                    rs,
+                    rt,
+                    0,
+                    offset << 4,
+                ),
+                (kind @ (6 | 7), 0) => op(
+                    pick(Kind::LoadPacked, Kind::StorePacked),
+                    rs,
+                    rt,
+                    14 - kind as u8,
+                    offset << 3,
                 ),
                 _ => op(
                     pick(Kind::VectorLoad, Kind::VectorStore),
@@ -277,41 +363,76 @@ fn decode_vector(opcode: u32) -> Op {
         0x2B => Kind::Vnor,
         0x2C => Kind::Vxor,
         0x2D => Kind::Vnxor,
-        0x30..=0x36 => return Op::new(Kind::Divide, vs, vt, vd, opcode),
+        0x13 => Kind::Vabs,
+        0x26 => Kind::Vcr,
+        0x30..=0x36 => return decode_divide(opcode),
         0x37 | 0x3F => return Op::new(Kind::Nop, 0, 0, 0, 0),
         _ => return Op::new(Kind::VectorOther, vs, vt, vd, opcode),
     };
-    Op::new(kind, vs, vt, vd, element)
+    Op::new(kind.with_element(element), vs, vt, vd, element)
 }
 
-/// Whether an instruction runs in the vector unit.
-pub fn is_vector(opcode: u32) -> bool {
-    opcode >> 25 == 0x25
+fn decode_divide(opcode: u32) -> Op {
+    let element = opcode >> 21 & 15;
+    let (to, vt, vd) = (
+        opcode >> 11 & 7,
+        (opcode >> 16 & 31) as u8,
+        (opcode >> 6 & 31) as u8,
+    );
+    // Without a lane of its own, part of the target's number is used.
+    let from = match element {
+        0 | 1 => to,
+        2 | 3 => to & 6 | element & 1,
+        4..=7 => to & 4 | element & 3,
+        _ => element & 7,
+    };
+    let (kind, more) = match opcode & 0x3F {
+        0x33 => (Kind::Vmov, 0),
+        0x32 | 0x36 => (Kind::DivideHigh, 0),
+        funct => (
+            Kind::Divide,
+            (funct & 1) << 8 | u32::from(funct >= 0x34) << 9,
+        ),
+    };
+    Op::new(kind, to as u8, vt, vd, from | element << 4 | more)
 }
 
-/// The vector register that `opcode` writes, if any.
-fn written_vector(opcode: u32) -> Option<u32> {
-    match opcode >> 26 {
-        0x12 if is_vector(opcode) => Some(opcode >> 6 & 31),
-        0x12 if opcode >> 21 & 31 == 4 => Some(opcode >> 11 & 31),
-        0x32 => Some(opcode >> 16 & 31),
-        _ => None,
+/// What the time of an instruction depends on. Registers of the vector unit are bits.
+#[derive(Clone, Copy)]
+pub struct Traits {
+    /// Runs in the vector unit.
+    pub is_vector: bool,
+    pub jumps: bool,
+    pub writes: u32,
+    /// The sources of a vector operation.
+    pub reads: u32,
+    /// All that it has to do with.
+    touches: u32,
+}
+
+impl Traits {
+    pub fn new(opcode: u32) -> Self {
+        let register = |shift: u32| 1 << (opcode >> shift & 31);
+        let is_vector = opcode >> 25 == 0x25;
+        let (writes, touches) = match opcode >> 26 {
+            0x12 if is_vector => (register(6), register(6) | register(11) | register(16)),
+            0x12 if opcode >> 21 & 31 == 4 => (register(11), register(11)),
+            0x12 => (0, register(11)),
+            0x32 => (register(16), register(16)),
+            0x3A => (0, register(16)),
+            _ => (0, 0),
+        };
+        Self {
+            is_vector,
+            jumps: matches!(opcode >> 26, 1..=7) || opcode >> 26 == 0 && opcode & 62 == 8,
+            writes,
+            reads: register(11) | register(16),
+            touches,
+        }
     }
-}
 
-fn touches_vector(opcode: u32, register: u32) -> bool {
-    match opcode >> 26 {
-        0x12 if is_vector(opcode) => [6, 11, 16]
-            .iter()
-            .any(|shift| opcode >> shift & 31 == register),
-        0x12 => opcode >> 11 & 31 == register,
-        0x32 | 0x3A => opcode >> 16 & 31 == register,
-        _ => false,
+    /// Whether the next instruction can run in the same cycle.
+    pub fn pairs_with(&self, next: &Self) -> bool {
+        self.is_vector != next.is_vector && self.writes & next.touches == 0
     }
-}
-
-/// Whether two neighbours run in the same cycle.
-pub fn pairs(first: u32, second: u32) -> bool {
-    is_vector(first) != is_vector(second)
-        && written_vector(first).is_none_or(|register| !touches_vector(second, register))
 }

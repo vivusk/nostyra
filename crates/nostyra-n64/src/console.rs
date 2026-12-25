@@ -112,7 +112,7 @@ impl Console {
     /// each game brings along.
     fn start_up(&mut self) {
         let head = self.cartridge.head();
-        self.rsp.dmem.copy_from_slice(&head);
+        self.rsp.core.dmem.copy_from_slice(&head);
         if self.cartridge.boot_chip() == BootChip::Cic6105 {
             self.rsp.leave_as_6105();
         }
