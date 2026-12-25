@@ -23,6 +23,9 @@ const AFTER_BEACON: u16 = 1 << 13;
 const BEACON: u16 = 1 << 14;
 const BEFORE_BEACON: u16 = 1 << 15;
 
+/// The result of a beacon in W_TXSTAT.
+const BEACON_SENT: u16 = 0x0301;
+
 /// Without a power supply; bit 9 of W_POWERSTATE.
 const ASLEEP: u16 = 1 << 9;
 
@@ -141,7 +144,12 @@ impl Radio {
             self.raise(BEACON);
         }
         if self.at(BEACON_PLACE) >> 15 != 0 {
-            self.raise(SENDING | SENT);
+            self.raise(SENDING);
+            // Programs that want to hear of it wait for this result.
+            if self.at(TELLS_SENT) >> 15 != 0 {
+                *self.at_mut(SEND_STATUS) = BEACON_SENT;
+                self.raise(SENT);
+            }
         }
     }
 
@@ -427,6 +435,18 @@ mod tests {
         assert_eq!(radio.read(0x80F8, radio.since), 3 * 1024);
         // Three times 1024 microseconds, each rounded up to whole cycles.
         assert!((205_910..205_913).contains(&radio.since));
+    }
+
+    #[test]
+    fn a_beacon_of_its_own_has_a_result() {
+        let mut radio = Radio::default();
+        radio.write(0x8080, 0x8000, 0);
+        radio.beacon(true);
+        assert_eq!(radio.read(0x8010, 0), BEACON | SENDING);
+        radio.write(0x8008, 0x8000, 0);
+        radio.beacon(true);
+        assert_eq!(radio.read(0x8010, 0), BEACON | SENDING | SENT);
+        assert_eq!(radio.read(0x80B8, 0), BEACON_SENT);
     }
 
     #[test]

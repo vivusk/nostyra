@@ -8,7 +8,7 @@ const TABLE: [(u16, u16, u16); 137] = [
     (0x000, 0, 0x1440),
     (MODE, 0x9FFF, 0),
     (0x006, 0x007F, 0),
-    (0x008, 0xFFFF, 0),
+    (TELLS_SENT, 0xFFFF, 0),
     (0x00A, 0xFFFF, 0),
     (REQUESTS, 0, 0),
     (ENABLED, 0xFFFF, 0),
@@ -148,6 +148,8 @@ const TABLE: [(u16, u16, u16); 137] = [
 const COUNTERS: [(u16, u16, u16); 2] = [(0x1B0, 0x1BE, 0xFFFF), (0x1D0, 0x1DE, 0xFFFF)];
 
 pub const MODE: u16 = 0x004;
+/// W_TXSTATCNT: which transfers besides the usual ones have a result.
+pub const TELLS_SENT: u16 = 0x008;
 pub const REQUESTS: u16 = 0x010;
 pub const ENABLED: u16 = 0x012;
 pub const RECEIVE: u16 = 0x030;
