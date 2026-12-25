@@ -205,6 +205,8 @@ impl Textures {
         let bytes = (texels << image.size)
             .div_ceil(2)
             .next_multiple_of(per_word);
+        // The step is for eight bytes of RAM, however many places they go to.
+        let step = step * per_word / 8;
         let mut line = 0;
         for n in 0..bytes / per_word {
             let to = (tile.address + n) as usize * 8;
@@ -403,4 +405,40 @@ fn rgba16(raw: u16) -> u32 {
         value << 3 | value >> 2
     };
     five(11) | five(6) << 8 | five(1) << 16 | ((raw & 1) * 255) << 24
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A block has no rows of its own: a count that goes up with every eight bytes of RAM
+    /// says which ones are odd.
+    #[test]
+    fn a_block_ends_up_like_the_same_rows_loaded_one_by_one() {
+        let mut ram = Ram::new();
+        for n in 0..1024 {
+            ram.write32(n * 4, n.wrapping_mul(0x9E37_79B9));
+        }
+        let rgba = 0;
+        let yuv = 1;
+        for (format, size, bytes_per_row) in [(rgba, 2, 64), (rgba, 3, 128), (yuv, 2, 64)] {
+            let image = Image {
+                address: 0,
+                size,
+                width: 32,
+            };
+            let load = |command: fn(&mut Textures, u64, &Image, &Ram) -> u64, word: u64| {
+                let mut textures = Textures::new();
+                textures.tiles[7].format = format;
+                textures.tiles[7].size = size;
+                textures.tiles[7].line = if format == yuv { 4 } else { 8 };
+                command(&mut textures, word, &image, &ram);
+                textures.memory
+            };
+            let step = 2048 / (bytes_per_row / 8);
+            let block = load(Textures::load_block, 7 << 24 | 1023 << 12 | step);
+            let rows = load(Textures::load_tile, 7 << 24 | 31 << 14 | 31 << 2);
+            assert!(block == rows, "format {format}, size {size}");
+        }
+    }
 }
