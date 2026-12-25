@@ -5,6 +5,7 @@
 use nostyra_core_kit::{Input, Machine, Outputs, SavedState, StateCodec};
 
 use crate::console::{Console, ARM7, ARM9};
+use crate::interrupts::line;
 use crate::machine_tests::quiet;
 use crate::memory::MAIN_SIZE;
 use crate::vram::Vram;
@@ -222,17 +223,17 @@ fn the_load_program_always_does_the_same() {
     let now = numbers(LOAD_ROM, [60, 540, 520]);
     let expected = [
         [
-            0x9285_8C8E_364C_F9AB,
+            0xEE10_B2B8_0864_99E3,
             0xCF9F_81C1_BAB2_9388,
             0x4DF5_6D43_B8CF_6695,
         ],
         [
-            0xF196_B08F_2E8B_66C8,
+            0x11A6_4F5B_A97F_3C60,
             0x19E3_E082_C926_F4F2,
             0xEA8E_88C9_8089_B435,
         ],
         [
-            0x9473_4C9A_7A77_C98E,
+            0x4C82_B755_8DE9_6DFE,
             0x902D_536E_B51D_4F3E,
             0xA74B_84FC_442F_54A5,
         ],
@@ -246,17 +247,17 @@ fn the_effects_program_always_does_the_same() {
     let now = numbers(EFFECTS_ROM, [100, 260, 1040]);
     let expected = [
         [
-            0xB8BF_B3CC_1563_0383,
+            0xE1FC_2012_7F9F_B4FB,
             0x7BEA_8B97_9A80_98E0,
             0x8A74_CB5C_4C08_313E,
         ],
         [
-            0x49C6_D8E1_F2E4_6075,
+            0x518C_356B_0CBB_C385,
             0x994F_CE0C_F662_9293,
             0xB634_4B80_08A1_F100,
         ],
         [
-            0xF5E9_B2BA_0ED8_3131,
+            0xA3C1_B5CD_C419_D979,
             0xD5D7_4409_03A5_282A,
             0x4ECD_4CF8_162F_B643,
         ],
@@ -347,4 +348,72 @@ fn every_field_is_measured() {
     let battery = console.battery_ram_size();
     console.sync_state(&mut codec, battery);
     assert_eq!(codec.position() + 16, console.state_size());
+}
+
+/// Rolling back over the button that swaps the screens, as for playing together online.
+#[test]
+fn the_swap_of_the_screens_is_rolled_back() {
+    let step = |console: &mut Console, swaps: bool| {
+        let mut input = Input::NONE;
+        input.pointer = Some([0, 0x4000]);
+        input.pads[0] = u16::from(swaps) << 15;
+        let outputs = Outputs {
+            video: false,
+            audio: true,
+        };
+        console.step(&input, outputs);
+    };
+    let [mut a, mut b] = [LOAD_ROM; 2].map(|rom| Console::start(rom).unwrap());
+    step(&mut a, false);
+    step(&mut b, false);
+    let saved = state(&mut b);
+    for swaps in [false, true, false] {
+        step(&mut b, swaps);
+    }
+    assert!(b.load_state(&saved));
+    for swaps in [false, true, false, false] {
+        step(&mut a, swaps);
+        step(&mut b, swaps);
+        assert_eq!(a.spi.pressed, b.spi.pressed);
+        assert!(state(&mut a) == state(&mut b));
+    }
+}
+
+/// A machine that falls asleep stops anywhere in the picture, and a state may be made then.
+#[test]
+fn a_state_of_a_sleeping_machine_has_the_picture() {
+    const ALL: Outputs = Outputs {
+        video: true,
+        audio: true,
+    };
+    for (rom, frames) in [(LOAD_ROM, 60), (EFFECTS_ROM, 90)] {
+        for at in [10, 100, 191, 200, 230, 262] {
+            let mut a = Console::start(rom).unwrap();
+            run(&mut a, frames, true);
+            while a.video.line != at {
+                let now = a.next_event;
+                for core in &mut a.cores {
+                    core.clock = core.clock.max(now);
+                }
+                a.handle_events(now);
+            }
+            a.cores[ARM7].interrupts.enabled = line::HINGE;
+            a.cores[ARM7].interrupts.requests = 0;
+            a.sleep();
+            a.is_closed = true;
+            a.step(&Input::NONE, ALL);
+            assert!(a.kept.asleep);
+            let saved = state(&mut a);
+            let mut b = Console::start(rom).unwrap();
+            assert!(b.load_state(&saved));
+            for frame in 0..3 {
+                for console in [&mut a, &mut b] {
+                    console.is_closed = false;
+                    console.step(&Input::NONE, ALL);
+                }
+                assert!(a.picture == b.picture, "asleep in line {at}, frame {frame}");
+                assert!(a.audio == b.audio && state(&mut a) == state(&mut b));
+            }
+        }
+    }
 }

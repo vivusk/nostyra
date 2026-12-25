@@ -64,6 +64,8 @@ impl SavedState for Console {
         codec.field("raster", &mut self.raster.registers);
         codec.field("keys", &mut self.keys);
         codec.field("cursor", &mut self.cursor);
+        codec.field("swap_was_pressed", &mut self.swap_was_pressed);
+        codec.field("swaps_screens", &mut self.swaps_screens);
         codec.field("key_interrupt", &mut self.key_interrupt);
         codec.field("screens", &mut self.screens);
         codec.field("fifo", &mut self.fifo);
@@ -122,6 +124,7 @@ impl Console {
             .queues
             .iter_mut()
             .for_each(crate::ipc::Queue::repair);
+        self.restore_picture();
         // Whoever is due is looked for at once.
         self.next_event = now;
     }

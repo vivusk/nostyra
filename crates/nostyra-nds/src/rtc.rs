@@ -2,7 +2,8 @@
 //!
 //! It shows the time of the computer, or counts the machine's own time from the year 2000
 //! where there is no computer clock to ask. The state never holds the computer's time, only by
-//! how much a program has moved the clock.
+//! how much a program has moved the clock. If it is made while the chip answers, the answer is
+//! worked out anew after loading.
 
 use nostyra_core_kit::state_fields;
 
@@ -29,7 +30,14 @@ pub struct Rtc {
     /// Bytes since the chip was selected, the command included.
     received: u8,
     command: u8,
+    /// Not saved: it may be the computer's time.
     answer: [u8; 7],
+    /// It got lost with a state.
+    is_answer_lost: bool,
+    /// When the program asked, in the machine's own time.
+    asked_at: u64,
+    /// What the program has sent of a new date.
+    given: [u8; 7],
     status: [u8; 2],
     alarms: [[u8; 3]; 2],
     adjustment: u8,
@@ -40,8 +48,8 @@ pub struct Rtc {
     host: Option<u64>,
 }
 
-state_fields!(Rtc: lines, byte, bits, received, command, answer, status, alarms, adjustment,
-    free, ahead);
+state_fields!(Rtc: lines, byte, bits, received, command, asked_at, given, status, alarms,
+    adjustment, free, ahead);
 
 fn decimal(value: u64) -> u8 {
     (((value / 10) << 4) | (value % 10)) as u8
@@ -77,6 +85,9 @@ impl Rtc {
             received: 0,
             command: 0,
             answer: [0; 7],
+            is_answer_lost: false,
+            asked_at: 0,
+            given: [0; 7],
             status: [2, 0],
             alarms: [[0; 3]; 2],
             adjustment: 0,
@@ -90,6 +101,7 @@ impl Rtc {
         self.ahead %= CENTURY;
         self.bits &= 7;
         self.received = self.received.min(8);
+        self.is_answer_lost = true;
     }
 
     /// `now` in seconds since 1970, local time.
@@ -116,8 +128,8 @@ impl Rtc {
         };
         self.lines = value & !DATA | sent;
         if value & SELECT == 0 {
-            // It may be the computer's time, which has no place in a state.
-            self.answer = [0; 7];
+            (self.answer, self.is_answer_lost) = ([0; 7], false);
+            (self.asked_at, self.given) = (0, [0; 7]);
             return;
         }
         if old & SELECT == 0 {
@@ -134,6 +146,9 @@ impl Rtc {
                 self.take(byte, now);
             }
         } else if value & CLOCK == 0 && old & CLOCK != 0 && value & DATA_IS_OUTPUT == 0 {
+            if std::mem::take(&mut self.is_answer_lost) {
+                self.answer = self.answer_to_command();
+            }
             let at = usize::from(self.received.saturating_sub(1)) % 7;
             let bit = self.answer[at] >> self.bits & 1;
             self.lines = self.lines & !DATA | u16::from(bit);
@@ -154,9 +169,9 @@ impl Rtc {
                 byte.reverse_bits()
             };
             self.received = 1;
-            if self.command & 0x80 != 0 {
-                self.prepare(now);
-            }
+            self.asked_at = now;
+            self.answer = self.answer_to_command();
+            self.is_answer_lost = false;
             return;
         }
         let at = usize::from(self.received - 1);
@@ -174,14 +189,13 @@ impl Rtc {
             4 => self.status[1] = byte,
             register @ (2 | 6) => {
                 let first = if register == 2 { 0 } else { 4 };
-                if at == 0 {
-                    self.prepare_date(now);
-                }
                 if first + at < 7 {
-                    self.answer[first + at] = byte;
+                    self.given[first + at] = byte;
                 }
                 if first + at == 6 {
-                    self.set_date(now);
+                    let mut date = self.date(now);
+                    date[first..].copy_from_slice(&self.given[first..]);
+                    self.set_date(date, now);
                 }
             }
             1 if self.status[1] & 4 == 0 => self.alarms[0][2] = byte,
@@ -193,35 +207,31 @@ impl Rtc {
         }
     }
 
-    /// Works out the answer to a command.
-    fn prepare(&mut self, now: u64) {
+    /// What the chip answers to the last command, if that asks for something.
+    fn answer_to_command(&self) -> [u8; 7] {
+        if self.received == 0 || self.command & 0x80 == 0 {
+            return [0; 7];
+        }
         let three = |[a, b, c]: [u8; 3]| [a, b, c, 0, 0, 0, 0];
-        self.answer = match self.command >> 4 & 7 {
-            0 => {
-                let status = self.status[0];
-                self.status[0] &= 0x0F;
-                [status; 7]
-            }
+        match self.command >> 4 & 7 {
+            0 => [self.status[0]; 7],
             4 => [self.status[1]; 7],
-            2 => {
-                self.prepare_date(now);
-                self.answer
-            }
+            2 => self.date(self.asked_at),
             6 => {
-                self.prepare_date(now);
-                self.answer.rotate_left(4);
-                self.answer
+                let mut date = self.date(self.asked_at);
+                date.rotate_left(4);
+                date
             }
             1 if self.status[1] & 4 == 0 => [self.alarms[0][2]; 7],
             1 => three(self.alarms[0]),
             5 => three(self.alarms[1]),
             3 => [self.adjustment; 7],
             _ => [self.free; 7],
-        };
+        }
     }
 
     /// Year, month, day, day of the week, hour, minute, second.
-    fn prepare_date(&mut self, now: u64) {
+    fn date(&self, now: u64) -> [u8; 7] {
         let time = (self.unmoved(now) + self.ahead) % CENTURY;
         let (mut days, seconds) = (time / DAY, time % DAY);
         // 1 January 2000 was a Saturday; 0 stands for Sunday.
@@ -243,7 +253,7 @@ impl Rtc {
         } else {
             hour % 12
         };
-        self.answer = [
+        [
             decimal(year % 100),
             decimal(month),
             decimal(days + 1),
@@ -251,11 +261,11 @@ impl Rtc {
             decimal(shown) | afternoon,
             decimal(seconds / 60 % 60),
             decimal(seconds % 60),
-        ];
+        ]
     }
 
-    fn set_date(&mut self, now: u64) {
-        let [year, month, day, _, hour, minute, second] = self.answer;
+    fn set_date(&mut self, date: [u8; 7], now: u64) {
+        let [year, month, day, _, hour, minute, second] = date;
         let year = from_decimal(year) % 100;
         let month = from_decimal(month & 0x1F).clamp(1, 12);
         let mut days = (from_decimal(day & 0x3F).max(1) - 1) % 31;

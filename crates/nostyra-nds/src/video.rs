@@ -154,6 +154,19 @@ impl Console {
         }
     }
 
+    /// After loading a state that was made in mid-picture: a machine that falls asleep stops
+    /// anywhere.
+    pub(crate) fn restore_picture(&mut self) {
+        let is_shown = usize::from(self.video.line) < SCREEN;
+        if is_shown {
+            self.vram.merge_overlaps(&mut self.memory);
+        }
+        if is_shown || self.video.line >= RENDER_LINE {
+            let lists = self.gx.finished();
+            self.raster.render(lists, &mut self.memory, &self.vram);
+        }
+    }
+
     fn render(&mut self, now: u64) {
         self.gx.catch_up(now);
         if self.is_visible || self.captures() {

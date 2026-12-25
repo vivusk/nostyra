@@ -630,6 +630,41 @@ fn a_transfer_to_the_bank_registers_in_mid_instruction() {
     assert_eq!((core.cpu.r[5], core.pc), (1, PROGRAM + 8));
 }
 
+/// The computer's time is not in a state, not even while the chip tells it. After loading it
+/// goes on telling.
+#[test]
+fn a_state_made_while_the_clock_chip_answers() {
+    let ask = |host| {
+        let mut console = quiet();
+        console.rtc.set_host_time(Some(host));
+        console.rtc.write(0x72, 0);
+        console.rtc.write(0x76, 0);
+        for bit in 0..8 {
+            // Year, month, day and so on.
+            let data = 0xA6 >> (7 - bit) & 1;
+            console.rtc.write(0x74 | data, 0);
+            console.rtc.write(0x76 | data, 0);
+        }
+        console
+    };
+    let byte = |console: &mut Console| {
+        (0..8).fold(0, |byte, bit| {
+            console.rtc.write(0x64, 0);
+            console.rtc.write(0x66, 0);
+            byte | (console.rtc.read() & 1) << bit
+        })
+    };
+    let [mut first, mut second] = [1_700_000_000, 1_800_000_000].map(ask);
+    assert!(state(&mut first) == state(&mut second));
+    let years = [&mut first, &mut second].map(|console| {
+        let mut copy = reloaded(console);
+        copy.rtc.set_host_time(Some(1_700_000_000));
+        [byte(&mut copy), byte(console)]
+    });
+    // November 2023 and January 2027.
+    assert_eq!(years, [[0x23, 0x23], [0x23, 0x27]]);
+}
+
 /// Whatever moves: the tables are those that a console has that begins with them.
 #[test]
 fn moved_tightly_coupled_memory_uncovers_what_was_there() {
