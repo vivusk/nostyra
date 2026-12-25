@@ -2,7 +2,7 @@
 //!
 //! There is one time line, in cycles of the ARM9 (67.03 MHz). The processors take turns. A
 //! turn ends at the next event, after [`TURN`] cycles, or when a processor tells the other
-//! one something.
+//! one something. While one sleeps, the other one's turn ends at the next event.
 
 use nostyra_core_kit::state_fields;
 
@@ -27,8 +27,11 @@ use crate::video::{Fifo, Video};
 use crate::vram::{read_banks, Vram};
 use crate::{bios, startup};
 
-/// The most cycles one processor may run ahead of the other.
-const TURN: u64 = 1024;
+/// The most cycles one processor may run ahead of the other while both are awake. The one that
+/// is ahead does not see what the other one writes to the shared memory in this time. After a
+/// vertical blank the ARM9 of many games reads a counter there that the ARM7 has raised a few
+/// hundred cycles before.
+const TURN: u64 = 128;
 
 /// The bit in which its addresses differ from those of other registers.
 const RADIO: u32 = 0x80_0000;
@@ -216,7 +219,7 @@ impl Console {
     pub fn run_frame(&mut self) {
         self.frame_done = false;
         while !self.frame_done && !self.kept.asleep {
-            let mut now = self.cores[ARM7].clock.min(self.cores[ARM9].clock);
+            let mut now = self.earlier_clock();
             while now < self.next_event && !self.kept.asleep {
                 now = self.take_turns(now);
             }
@@ -226,20 +229,41 @@ impl Console {
 
     /// Lets both processors run for a while, the ARM9 first. Gives the time both have
     /// reached.
-    fn take_turns(&mut self, now: u64) -> u64 {
+    pub(crate) fn take_turns(&mut self, now: u64) -> u64 {
         if self.cores.iter().all(|core| core.waits) {
             for core in &mut self.cores {
                 core.clock = core.clock.max(self.next_event);
             }
             return self.next_event;
         }
-        let end = self.next_event.min(now + TURN);
-        self.run_until::<ARM9>(end);
+        for (side, other) in [(ARM9, ARM7), (ARM7, ARM9)] {
+            if self.cores[other].waits {
+                // Only this one or an event can wake it.
+                self.run_side(side, self.next_event);
+                let reached = self.cores[side].clock.min(self.next_event);
+                let core = &mut self.cores[other];
+                core.clock = core.clock.max(reached);
+                return self.earlier_clock();
+            }
+        }
+        self.run_side(ARM9, self.next_event.min(now + TURN));
         // It may have set up an event, or stopped early to be heard.
         let end = self.cores[ARM9].clock.min(self.next_event).max(now);
-        self.run_until::<ARM7>(end);
+        self.run_side(ARM7, end);
         // The ARM7 may have stopped early, too: then it goes on first.
+        self.earlier_clock()
+    }
+
+    pub(crate) fn earlier_clock(&self) -> u64 {
         self.cores[ARM9].clock.min(self.cores[ARM7].clock)
+    }
+
+    fn run_side(&mut self, side: usize, end: u64) {
+        if side == ARM9 {
+            self.run_until::<ARM9>(end);
+        } else {
+            self.run_until::<ARM7>(end);
+        }
     }
 
     pub(crate) fn run_until<const SIDE: usize>(&mut self, end: u64) {
@@ -260,10 +284,15 @@ impl Console {
     pub(crate) fn look_at_interrupts(&mut self, side: usize) {
         let core = &mut self.cores[side];
         if core.interrupts.pending() {
+            let was_halted = core.halted;
             core.halted = false;
             core.waits = core.stalled;
             core.stop_at = 0;
             self.kept.asleep &= side != ARM7;
+            if was_halted {
+                // The other one may have a long turn, as this one slept.
+                self.end_turn(side ^ 1);
+            }
         }
     }
 

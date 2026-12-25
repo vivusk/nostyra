@@ -5,6 +5,7 @@
 use nostyra_core_kit::SavedState;
 
 use crate::console::{Console, ARM7, ARM9};
+use crate::interrupts::line;
 use crate::state_tests::{run, state, Random, LOAD_ROM};
 use crate::video::LINE_TIME;
 
@@ -129,6 +130,51 @@ fn a_talking_processor_keeps_up_with_the_other() {
 }
 
 /// A capture writes over the page in which the ARM7 runs, in the middle of its instruction.
+#[test]
+fn a_processor_sees_what_the_other_one_wrote_a_little_earlier() {
+    let mut console = quiet();
+    console.run_frame();
+    // The ARM7: str r2, [r0]
+    put(&mut console, CODE7, &[0xE580_2000, FOREVER]);
+    console.cores[ARM7].pc = CODE7;
+    console.cores[ARM7].cpu.r[..3].copy_from_slice(&[0x0220_0000, 0, 7]);
+    // The ARM9 some hundred cycles later: subs r1, r1, #1; bne; ldr r3, [r0]
+    let read_later = [0xE251_1001, 0x1AFF_FFFD, 0xE590_3000, FOREVER];
+    put(&mut console, PROGRAM, &read_later);
+    let core = &mut console.cores[ARM9];
+    core.pc = PROGRAM;
+    core.cpu.r[..4].copy_from_slice(&[0x0220_0000, 15, 0, 0]);
+    console.run_frame();
+    assert_eq!(console.cores[ARM9].cpu.r[3], 7);
+}
+
+#[test]
+fn a_sleeping_processor_wakes_at_the_time_of_the_call() {
+    const SYNC_CALLS: u32 = 1 << 14;
+    for (caller, sleeper, rounds) in [(ARM9, ARM7, 20), (ARM7, ARM9, 60)] {
+        let mut console = quiet();
+        console.run_frame();
+        let start = console.earlier_clock();
+        // subs r1, r1, #1; bne; str r2, [r0]: calls through IPCSYNC after a while.
+        let call = [0xE251_1001, 0x1AFF_FFFD, 0xE580_2000, FOREVER];
+        put(&mut console, PROGRAM, &call);
+        let core = &mut console.cores[caller];
+        core.pc = PROGRAM;
+        core.cpu.r[..3].copy_from_slice(&[0x0400_0180, rounds, 1 << 13]);
+        console.ipc.sync[sleeper] = SYNC_CALLS as u16;
+        console.cores[sleeper].interrupts.enabled = line::IPC_SYNC;
+        console.halt(sleeper);
+        let mut now = console.earlier_clock();
+        while console.cores[sleeper].waits {
+            now = console.take_turns(now);
+            assert!(now < console.next_event, "nobody called");
+        }
+        let [called, woke] = [caller, sleeper].map(|side| console.cores[side].clock);
+        assert!(called > start + 300, "side {caller} called at {called}");
+        assert!(woke.abs_diff(called) < 20, "{woke} instead of {called}");
+    }
+}
+
 #[test]
 fn captured_sound_may_hit_the_running_program() {
     let mut console = quiet();
