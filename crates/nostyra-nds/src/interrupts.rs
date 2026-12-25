@@ -18,6 +18,7 @@ pub mod line {
     pub const CARD: u32 = 1 << 19;
     pub const GEOMETRY: u32 = 1 << 21;
     pub const SERIAL: u32 = 1 << 23;
+    pub const RADIO: u32 = 1 << 24;
 }
 
 #[derive(Clone, Default, PartialEq, Debug)]

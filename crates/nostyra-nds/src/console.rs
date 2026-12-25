@@ -15,6 +15,7 @@ use crate::interrupts::{line, Interrupts};
 use crate::ipc::Ipc;
 use crate::math_unit::MathUnit;
 use crate::memory::{Memory, CODE, SIZE, TEXTURE};
+use crate::radio::Radio;
 use crate::raster::Raster;
 use crate::rtc::Rtc;
 use crate::screen::Screen;
@@ -28,6 +29,9 @@ use crate::{bios, startup};
 
 /// The most cycles one processor may run ahead of the other.
 const TURN: u64 = 1024;
+
+/// The bit in which its addresses differ from those of other registers.
+const RADIO: u32 = 0x80_0000;
 
 pub const ARM9: usize = 0;
 pub const ARM7: usize = 1;
@@ -90,6 +94,7 @@ pub struct Console {
     pub(crate) spi: Spi,
     pub(crate) rtc: Rtc,
     pub(crate) sound: Sound,
+    pub(crate) radio: Radio,
     /// Contents of the settings chip.
     pub(crate) settings: Vec<u8>,
     /// Pressed buttons as the hardware shows them: 0 for pressed. KEYINPUT and EXTKEYIN.
@@ -167,6 +172,7 @@ impl Console {
             spi: Spi::new(),
             rtc: Rtc::new(),
             sound: Sound::default(),
+            radio: Radio::default(),
             settings: crate::firmware::make(),
             keys: [0x3FF, 0x7F],
             key_interrupt: [0; 2],
@@ -290,13 +296,17 @@ impl Console {
         if self.gx.due <= now {
             self.attend_gx(now);
         }
+        if self.radio.due <= now {
+            self.radio_event();
+        }
         self.next_event = self
             .video
             .due
             .min(self.timers[0].due)
             .min(self.timers[1].due)
             .min(self.card.bus.due)
-            .min(self.gx.due);
+            .min(self.gx.due)
+            .min(self.radio.due);
     }
 
     /// The geometry engine has worked off enough for somebody who waits.
@@ -324,6 +334,7 @@ impl Console {
     ) -> ([u8; N], u64) {
         let aligned = address & !3;
         let (value, wait) = match address >> 24 {
+            4 if SIDE == ARM7 && address & RADIO != 0 => (self.read_radio(address, N, now), 8),
             4 => (
                 self.read_io(SIDE, aligned, now),
                 if SIDE == ARM9 { 7 } else { 0 },
@@ -359,6 +370,10 @@ impl Console {
         let shift = 8 * (address & 3 & !(N as u32 - 1));
         let wide = u32::from_le_bytes(std::array::from_fn(|i| value.get(i).map_or(0, |&b| b)));
         match address >> 24 {
+            4 if SIDE == ARM7 && address & RADIO != 0 => {
+                self.write_radio(address, &value, now);
+                8
+            }
             4 => {
                 let mask = (u32::MAX >> (32 - 8 * N as u32)) << shift;
                 self.write_io(SIDE, address & !3, wide << shift, mask, now);

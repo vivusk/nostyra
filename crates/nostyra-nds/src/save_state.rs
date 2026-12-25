@@ -59,6 +59,7 @@ impl SavedState for Console {
         codec.field("sound", &mut self.sound);
         codec.field("kept", &mut self.kept);
         codec.field("system", &mut self.system);
+        codec.field("radio", &mut self.radio);
         if codec.is_loading() {
             self.after_loading();
         }
@@ -91,6 +92,7 @@ impl Console {
             timers.repair(now);
         }
         self.gx.repair(now);
+        self.radio.repair(now);
         self.ipc
             .queues
             .iter_mut()

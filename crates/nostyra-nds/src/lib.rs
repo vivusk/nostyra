@@ -34,6 +34,8 @@ mod libretro_core;
 mod math_unit;
 mod memory;
 mod op;
+mod radio;
+mod radio_registers;
 mod raster;
 mod raster_span;
 mod rtc;
