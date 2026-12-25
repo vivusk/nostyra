@@ -110,6 +110,10 @@ impl Cartridge {
     }
 
     pub fn copy(&self, from: u32, ram: &mut Ram, to: u32, length: u32) {
+        if length == 0 {
+            // `to` may lie behind the end of RAM.
+            return;
+        }
         let from = from as usize & 0x0FFF_FFFF;
         let (to, length) = (to as usize, length as usize);
         if (from | to) & 3 == 0 && from + length <= self.rom.len() {

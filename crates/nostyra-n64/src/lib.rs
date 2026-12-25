@@ -7,6 +7,8 @@
 
 mod ai;
 mod bus;
+#[cfg(test)]
+mod bus_tests;
 mod cartridge;
 mod code;
 pub mod console;

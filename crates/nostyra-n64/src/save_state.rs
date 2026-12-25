@@ -89,6 +89,7 @@ impl Console {
         self.rsp.mend(now);
         self.rdp.mend(now);
         self.ai.mend(now);
+        self.pi.mend();
     }
 
     /// Works out everything that is not in the state.

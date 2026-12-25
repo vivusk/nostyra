@@ -14,6 +14,12 @@ pub struct Pi {
 }
 
 impl Pi {
+    /// See `Console::mend_times`.
+    pub fn mend(&mut self) {
+        self.ram_address &= 0x00FF_FFFE;
+        self.cart_address &= !1;
+    }
+
     pub fn read(&self, register: u32, interrupts: u32) -> u32 {
         match register {
             0 => self.ram_address,
