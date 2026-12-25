@@ -95,8 +95,9 @@ impl Console {
         *field = (*field).min(now + LONGEST_FIELD);
         self.rsp.mend(now);
         self.rdp.mend(now);
-        self.ai.mend(now);
+        self.times[Event::Ai as usize] = self.ai.mend(now);
         self.pi.mend();
+        self.si.mend();
     }
 
     /// Works out everything that is not in the state.

@@ -241,6 +241,9 @@ impl StateItem for Constants {
             for value in self.fog.iter_mut().chain(&mut self.blend) {
                 *value &= 0xFF;
             }
+            for factor in &mut self.convert {
+                *factor = (*factor).clamp(-256, 255);
+            }
             for width in &mut self.key_width {
                 *width &= 0xFFF;
             }

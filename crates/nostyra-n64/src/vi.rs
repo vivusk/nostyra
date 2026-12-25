@@ -49,7 +49,7 @@ impl Line {
 
 pub struct Vi {
     pub registers: [u32; 16],
-    field_start: u64,
+    pub field_start: u64,
     /// Cycles of one field.
     field_length: u64,
     odd_field: bool,
@@ -421,7 +421,8 @@ impl Vi {
     /// See `Console::mend_times`.
     pub fn mend(&mut self, now: u64) {
         self.field_length = self.field_length.clamp(SHORTEST_FIELD, LONGEST_FIELD);
-        self.field_start = self.field_start.min(now);
+        let earliest = now.saturating_sub(2 * LONGEST_FIELD);
+        self.field_start = self.field_start.clamp(earliest, now);
     }
 }
 

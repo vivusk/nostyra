@@ -2,7 +2,7 @@
 
 use nostyra_core_kit::{Input, Machine, Memory, Outputs, SavedState};
 
-use crate::console::{interrupt, Console};
+use crate::console::{interrupt, Console, Event};
 
 pub const SMALL: &[u8] = include_bytes!("../../../test-assets/roms/nostyra-test.z64");
 pub const LOAD: &[u8] = include_bytes!("../../../test-assets/roms/nostyra-test-n64-load.z64");
@@ -179,6 +179,42 @@ fn a_damaged_state_does_not_stop_the_machine() {
         assert!(copy.load_state(&now));
         assert!(state(&mut copy) == now, "mended states stay as they are");
     }
+}
+
+/// Numbers that no machine gets to by itself. The checks for overflow are on in this test
+/// when it is built without optimisation.
+#[test]
+fn numbers_of_a_damaged_state_do_not_overflow() {
+    let mut console = Console::new(LOAD).unwrap();
+    run(&mut console, 30, false, false);
+    console.clock = u64::MAX;
+    console.vi.field_start = 0;
+    console.si.ram_address = u32::MAX;
+    console.rdp.pipeline.constants.convert = [i32::MAX, i32::MIN, i32::MAX, i32::MIN];
+    let damaged = state(&mut console);
+    assert!(console.load_state(&damaged));
+    console.read_vi(4, console.clock);
+    console.write_si(1, 0, console.clock);
+    console.finish_si();
+    let factors = console.rdp.pipeline.constants.convert;
+    assert!(factors.iter().all(|k| (-256..256).contains(k)));
+}
+
+/// The buffer ends in many seconds, but the machine is told of its end now.
+#[test]
+fn a_damaged_state_does_not_ask_for_seconds_of_sound() {
+    let mut console = Console::new(LOAD).unwrap();
+    run(&mut console, 30, true, true);
+    console.ai.ends = u64::MAX;
+    console.times[Event::Ai as usize] = 0;
+    let damaged = state(&mut console);
+    assert!(console.load_state(&damaged));
+    let outputs = Outputs {
+        video: false,
+        audio: true,
+    };
+    console.run_frame(&Input::NONE, outputs);
+    assert!(console.audio().len() < 2 * 2000);
 }
 
 /// It would replace the save with the one of the other game.

@@ -7,7 +7,7 @@
 
 use nostyra_core_kit::{StateCodec, StateItem};
 
-use crate::console::{interrupt, Console, Event, CPU_CLOCK};
+use crate::console::{interrupt, Console, Event, CPU_CLOCK, NEVER};
 use crate::save_state::fields;
 use crate::sound::{Fade, Filter, Sample, POINTS};
 
@@ -54,7 +54,7 @@ pub struct Ai {
     playing_rate: u32,
     /// When the buffer started, or when the last one had ended.
     begins: u64,
-    ends: u64,
+    pub ends: u64,
     /// What was played before that.
     history: [Sample; HISTORY],
     /// The rest is not in the state. Interleaved stereo samples for the frontend.
@@ -87,10 +87,11 @@ impl Ai {
 }
 
 impl Ai {
-    /// See `Console::mend_times`.
-    pub fn mend(&mut self, now: u64) {
+    /// See `Console::mend_times`. Returns when the buffer ends.
+    pub fn mend(&mut self, now: u64) -> u64 {
         self.begins = self.begins.min(now);
         self.ends = self.ends.min(now + LONGEST_BUFFER);
+        self.playing.map_or(NEVER, |_| self.ends)
     }
 }
 

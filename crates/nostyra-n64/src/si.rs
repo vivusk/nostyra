@@ -55,7 +55,7 @@ impl Controller {
 }
 
 pub struct Si {
-    ram_address: u32,
+    pub ram_address: u32,
     pub pif: [u8; 64],
     /// `None` where nothing is connected.
     pub controllers: [Option<Controller>; 4],
@@ -66,6 +66,11 @@ pub struct Si {
 }
 
 impl Si {
+    /// See `Console::mend_times`.
+    pub fn mend(&mut self) {
+        self.ram_address &= 0x00FF_FFF8;
+    }
+
     pub fn new() -> Self {
         Self {
             ram_address: 0,
