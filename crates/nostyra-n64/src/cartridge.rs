@@ -47,10 +47,15 @@ impl Cartridge {
         std::array::from_fn(|n| self.rom[n ^ 3])
     }
 
-    /// What the loader expects from the chip that guards the cartridge. Only the usual chip
-    /// so far.
+    /// The number that the loader expects from the chip that guards the cartridge. Each kind
+    /// of chip comes with its own loader, so the loader tells which one it is.
     pub fn boot_seed(&self) -> u32 {
-        0x3F
+        match crc32(&self.head()[0x40..]) {
+            0x0B05_0EE0 => 0x78, // 6103
+            0x98BC_2C86 => 0x91, // 6105
+            0xACC8_580A => 0x85, // 6106
+            _ => 0x3F,
+        }
     }
 
     pub fn read32(&self, at: u32) -> u32 {
@@ -76,4 +81,12 @@ impl Cartridge {
             ram.bytes[(to + n) ^ 3] = self.rom.get((from + n) ^ 3).copied().unwrap_or(0);
         }
     }
+}
+
+fn crc32(bytes: &[u8]) -> u32 {
+    !bytes.iter().fold(!0, |sum, byte| {
+        (0..8).fold(sum ^ u32::from(*byte), |sum, _| {
+            sum >> 1 ^ (0xEDB8_8320 & (sum & 1).wrapping_neg())
+        })
+    })
 }
