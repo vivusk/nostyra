@@ -1,93 +1,139 @@
 //! The memory for saved games on the game card: EEPROM, FRAM or flash, on a serial bus.
 //!
-//! Nothing in a game file says which chip its card had. The length of the addresses that a
-//! game sends tells the kind; the size follows from the places it uses. Until then the memory
-//! counts as large, so that a save file of any size can be loaded.
+//! Nothing in a game file says which chip its card had. How a game sends addresses tells how
+//! long they are (see `backup_width`), and the rest follows from the commands and places it
+//! uses. Until a game has written something, the memory counts as the largest there is: so
+//! a save file of any size can be loaded, and stays as it is if nothing changes.
 
 use nostyra_core_kit::{state_fields, StateCodec, StateItem};
 
-pub const MOST: usize = 1 << 20;
-const UNKNOWN: usize = 512 << 10;
+use crate::backup_width::Beginning;
 
-/// Games whose chip has been looked up by playing them.
-const KNOWN: [([u8; 3], usize); 9] = [
-    (*b"ACV", 8 << 10),
-    (*b"A2D", 8 << 10),
-    (*b"AMC", 256 << 10),
-    (*b"AMH", 256 << 10),
-    (*b"BO5", 256 << 10),
-    (*b"YFE", 256 << 10),
-    (*b"VI2", 256 << 10),
-    (*b"AZE", 512 << 10),
-    (*b"CPU", 512 << 10),
-];
+pub const MOST: usize = 1 << 20;
 
 /// Commands.
-const WRITE_STATUS: u8 = 1;
-const PROGRAM: u8 = 2;
-const READ: u8 = 3;
+pub const WRITE_STATUS: u8 = 1;
+pub const PROGRAM: u8 = 2;
+pub const READ: u8 = 3;
 const DISABLE_WRITES: u8 = 4;
-const READ_STATUS: u8 = 5;
-const ENABLE_WRITES: u8 = 6;
+pub const READ_STATUS: u8 = 5;
+pub const ENABLE_WRITES: u8 = 6;
 /// Writes a page of flash, or the upper half of the smallest EEPROM.
-const WRITE_PAGE: u8 = 0x0A;
-const READ_FAST: u8 = 0x0B;
-const ERASE_SECTOR: u8 = 0xD8;
-const ERASE_PAGE: u8 = 0xDB;
+pub const WRITE_PAGE: u8 = 0x0A;
+pub const READ_FAST: u8 = 0x0B;
+pub const ERASE_SECTOR: u8 = 0xD8;
+pub const ERASE_PAGE: u8 = 0xDB;
 
 const WRITES_ENABLED: u8 = 2;
+
+/// What a write tells about the chips with addresses of two bytes: they have pages of 32
+/// bytes (8 KiB), 128 bytes (64 KiB) or none at all (FRAM). Writes stay in their page.
+const PAGES_OF_128: u8 = 1;
+const NO_PAGES: u8 = 2;
+
+/// For whom a byte is on cards with an infrared port, which share the bus.
+const FOR_NOBODY: u8 = 0;
+const FOR_MEMORY: u8 = 1;
+const FOR_INFRARED: u8 = 2;
+/// The command of the infrared port that asks for its version, and the answer.
+const VERSION: u8 = 8;
+const VERSION_IS: u8 = 0xAA;
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Backup {
     data: Box<[u8]>,
-    /// In bytes; 0 while nothing is known.
-    size: u32,
     /// Bytes in an address: 1, 2 or 3, 0 while unknown.
     width: u8,
+    /// The end of the places that the game has used.
+    reach: u32,
+    pages: u8,
+    /// It has got commands that only flash knows.
+    is_flash: bool,
+    /// The game has changed something.
+    is_written: bool,
     status: u8,
-    command: u8,
+    pub command: u8,
     /// Bytes since the chip was selected, the command included.
-    received: u32,
+    pub received: u32,
     address: u32,
-    /// The program's own address when it sent the command or the first byte after it.
-    sender: u32,
-    /// Both came from the same place.
-    in_loop: bool,
+    /// Where the block of data begins.
+    first: u32,
+    /// The command as it came while the length of addresses is unknown.
+    beginning: Beginning,
+    /// Not in the state: it belongs to the game.
+    has_infrared: bool,
+    talks_to: u8,
+    /// The command for the infrared port.
+    infrared: u8,
 }
 
-state_fields!(Backup: size, width, status, command, received, address, sender, in_loop);
+state_fields!(Backup: width, reach, pages, is_flash, is_written, status, command, received, address,
+    first, beginning, talks_to, infrared);
 
 impl Backup {
+    /// `code` is the game code.
     pub fn new(code: &[u8]) -> Self {
-        let known = KNOWN.iter().find(|(name, _)| code.starts_with(name));
-        let size = known.map_or(0, |&(_, size)| size);
         Self {
             data: vec![0xFF; MOST].into_boxed_slice(),
-            size: size as u32,
-            width: match size {
-                0 => 0,
-                0x2000 => 2,
-                _ => 3,
-            },
+            width: 0,
+            reach: 0,
+            pages: 0,
+            is_flash: false,
+            is_written: false,
             status: 0,
             command: 0,
             received: 0,
             address: 0,
-            sender: 0,
-            in_loop: false,
+            first: 0,
+            beginning: Beginning::default(),
+            has_infrared: code.starts_with(b"I"),
+            talks_to: FOR_NOBODY,
+            infrared: 0,
         }
     }
 
     /// The console starts again. The memory stays.
     pub fn reset(&mut self) {
         (self.status, self.command, self.received) = (0, 0, 0);
+        self.talks_to = FOR_NOBODY;
     }
 
-    pub fn len(&self) -> usize {
-        match self.size {
-            0 => UNKNOWN,
-            size => (size as usize).min(MOST),
+    /// The size of the chip, as far as it is known.
+    fn chip_size(&self) -> usize {
+        const KIB: usize = 1 << 10;
+        let reach = self.reach as usize;
+        match self.width {
+            0 => MOST,
+            1 => 512,
+            2 => match self.pages {
+                _ if reach > 32 * KIB => 64 * KIB,
+                NO_PAGES => 32 * KIB,
+                PAGES_OF_128 => 64 * KIB,
+                // There are none with 16 KiB.
+                _ if reach > 8 * KIB => 32 * KIB,
+                _ => 8 * KIB,
+            },
+            // Only one EEPROM has such addresses. It is written like the others.
+            _ if self.is_written && !self.is_flash && reach <= 128 * KIB => 128 * KIB,
+            _ => reach.next_power_of_two().clamp(256 * KIB, MOST),
         }
+    }
+
+    /// Never less than what holds something: the file may be the only copy.
+    pub fn len(&self) -> usize {
+        if !self.is_written {
+            return MOST;
+        }
+        let used = self.used().next_power_of_two();
+        self.chip_size().max(used)
+    }
+
+    /// Without the untouched rest.
+    pub fn used(&self) -> usize {
+        // The file may have been put in from outside, so this has to look.
+        let (blocks, _) = self.data.as_chunks::<64>();
+        let last = blocks.iter().rposition(|block| *block != [0xFF; 64]);
+        last.map_or(0, |last| 64 * (last + 1))
     }
 
     pub fn memory(&mut self) -> &mut [u8] {
@@ -99,37 +145,56 @@ impl Backup {
         codec.battery_ram(&mut self.data, saved);
         StateItem::sync(self, codec);
         if codec.is_loading() {
-            self.size = self.size.min(MOST as u32);
-            if self.size != 0 {
-                self.size = self.size.next_power_of_two().max(512);
-            }
             self.width = self.width.min(3);
+            self.reach = self.reach.min(MOST as u32);
+            self.beginning.repair();
         }
     }
 
     /// The chip is not selected any more: a write begins or a command takes effect.
     pub fn deselect(&mut self) {
+        self.talks_to = FOR_NOBODY;
+        if self.received == 0 {
+            return;
+        }
+        if self.beginning.is_open() {
+            let known = Some(self.width).filter(|&width| width != 0);
+            let by_size = || self.beginning.width_of_whole(self.command, self.received);
+            let width = known.or_else(by_size);
+            // A read has been answered already, but a write has to go somewhere.
+            let is_read = matches!(self.command, READ | READ_FAST);
+            let likely = || self.beginning.guess(self.command, self.used());
+            if let Some(width) = width.or_else(|| (!is_read).then(likely)) {
+                self.settle(width);
+            }
+        }
         let writes = matches!(
             self.command,
             WRITE_STATUS | PROGRAM | WRITE_PAGE | ERASE_PAGE | ERASE_SECTOR
         );
-        if self.received != 0 && writes {
+        if writes {
             self.status &= !WRITES_ENABLED;
         }
+        self.beginning.close();
         self.received = 0;
     }
 
     /// One byte goes out, one comes back. `sender` is where the program is.
     pub fn exchange(&mut self, value: u8, sender: u32) -> u8 {
+        if self.has_infrared && self.talks_to != FOR_MEMORY {
+            return self.exchange_infrared(value);
+        }
         let at = self.received;
-        self.received += 1;
+        self.received = at.saturating_add(1);
         if at == 0 {
             self.command = value;
             self.address = 0;
-            self.sender = sender;
             match value {
                 ENABLE_WRITES => self.status |= WRITES_ENABLED,
                 DISABLE_WRITES => self.status &= !WRITES_ENABLED,
+                READ | PROGRAM | READ_FAST | WRITE_PAGE | ERASE_PAGE | ERASE_SECTOR => {
+                    self.beginning.open(sender);
+                }
                 _ => {}
             }
             return 0xFF;
@@ -148,14 +213,86 @@ impl Backup {
             READ | PROGRAM | READ_FAST | WRITE_PAGE | ERASE_PAGE | ERASE_SECTOR => {}
             _ => return 0xFF,
         }
-        if self.width == 0 {
-            self.learn_width(at, sender);
+        if self.beginning.is_open() {
+            return self.exchange_beginning(at, value, sender);
         }
-        let width = if self.width == 0 {
-            3
+        self.take(at, value)
+    }
+
+    /// The first byte tells whether the others go to the memory or to the infrared port,
+    /// which hears nobody.
+    fn exchange_infrared(&mut self, value: u8) -> u8 {
+        if self.talks_to == FOR_NOBODY {
+            self.talks_to = if value == 0 { FOR_MEMORY } else { FOR_INFRARED };
+            self.infrared = value;
+            return 0xFF;
+        }
+        match self.infrared {
+            VERSION => VERSION_IS,
+            _ => 0,
+        }
+    }
+
+    /// While the program still sends the address, it can be seen how long that is.
+    fn exchange_beginning(&mut self, at: u32, value: u8, sender: u32) -> u8 {
+        self.beginning.push(value, sender);
+        // Once something has been written, the chip is known for good.
+        let seen = self.beginning.width_of_senders();
+        let known = Some(self.width).filter(|&width| width != 0);
+        let width = if self.is_written {
+            known.or(seen)
         } else {
-            u32::from(self.width)
+            seen.or(known.filter(|_| self.beginning.is_long()))
         };
+        if let Some(width) = width {
+            return self.settle(width);
+        }
+        if !matches!(self.command, READ | READ_FAST) {
+            if self.beginning.is_full() {
+                // Longer than a page: only chips without pages allow that.
+                return self.settle(2);
+            }
+            return 0xFF;
+        }
+        // Whoever still sends the address does not look at the answer: so it can be the
+        // right one for whoever does not.
+        let width = match known {
+            Some(width) => width,
+            None if at < 4 => at as u8 - 1,
+            None if at == 4 => {
+                let width = self.beginning.guess(self.command, self.used());
+                self.beginning.remember_guess(width)
+            }
+            None => self.beginning.guessed(),
+        };
+        // A fast read has a byte without meaning after a long address, and means the upper
+        // half with a short one.
+        let is_fast = self.command == READ_FAST;
+        let skipped = u32::from(width) + u32::from(is_fast && width == 3) + 1;
+        let first = self.beginning.address(width) | u32::from(is_fast && width == 1) << 8;
+        match at.checked_sub(skipped) {
+            Some(ahead) if width != 0 => self.data[(first + ahead) as usize & (MOST - 1)],
+            _ => 0xFF,
+        }
+    }
+
+    /// The length of addresses is known now: what has come so far takes effect. Gives the
+    /// answer to the last byte.
+    fn settle(&mut self, width: u8) -> u8 {
+        if width != self.width {
+            (self.width, self.reach, self.pages) = (width, 0, 0);
+        }
+        let mut answer = 0xFF;
+        let beginning = std::mem::take(&mut self.beginning);
+        for (at, value) in (1..).zip(beginning.sent()) {
+            answer = self.take(at, value);
+        }
+        answer
+    }
+
+    /// A byte behind the command, with addresses of a known length.
+    fn take(&mut self, at: u32, value: u8) -> u8 {
+        let width = u32::from(self.width);
         if at <= width {
             self.address = self.address << 8 | u32::from(value);
             if at == width {
@@ -170,172 +307,78 @@ impl Backup {
         self.pass(value)
     }
 
-    /// Games send command and address in one loop, and the data in another. Others have a
-    /// piece of program for every byte, which tells nothing: then it is the usual chip.
-    fn learn_width(&mut self, at: u32, sender: u32) {
-        let goes_on = self.sender == sender;
-        let is_loop = self.in_loop;
-        if at == 1 {
-            self.in_loop = goes_on;
-            self.sender = sender;
-            return;
-        }
-        if goes_on && at <= 3 {
-            return;
-        }
-        let is_unclear = at == 2 && !is_loop;
-        self.width = if is_unclear { 2 } else { (at - 1).min(3) as u8 };
-        self.size = match self.width {
-            1 => 512,
-            2 => 8 << 10,
-            _ => 256 << 10,
-        };
-        if !is_unclear {
-            self.address &= (1 << (8 * u32::from(self.width))) - 1;
-            self.begin();
-        }
-    }
-
     /// The address is complete.
     fn begin(&mut self) {
-        let small = self.width == 1;
-        if small && matches!(self.command, READ_FAST | WRITE_PAGE) {
+        let has_upper_half = self.width == 1;
+        if has_upper_half && matches!(self.command, READ_FAST | WRITE_PAGE) {
             self.address |= 0x100;
         }
-        let can_erase = self.status & WRITES_ENABLED != 0 && !small;
+        self.first = self.address;
+        if self.width != 3 {
+            return;
+        }
+        self.is_flash |= !matches!(self.command, READ | PROGRAM);
         let size = match self.command {
-            ERASE_PAGE if can_erase => 0x100,
-            ERASE_SECTOR if can_erase => 0x1_0000,
+            ERASE_PAGE => 0x100,
+            ERASE_SECTOR => 0x1_0000,
             _ => return,
         };
-        self.grow();
-        let mask = self.len() - 1;
-        let first = self.address as usize & mask & !(size - 1);
-        let end = (first + size).min(self.len());
-        self.data[first..end].fill(0xFF);
+        if self.status & WRITES_ENABLED != 0 {
+            self.touch();
+            self.is_written = true;
+            let first = self.address as usize & (self.chip_size() - 1) & !(size - 1);
+            self.data[first..first + size].fill(0xFF);
+        }
     }
 
-    /// A place beyond the end shows that the chip is larger than was thought.
-    fn grow(&mut self) {
-        let most = match self.width {
-            1 => 512,
-            2 => 64 << 10,
-            _ => MOST as u32,
-        };
-        while self.address >= self.size && self.size < most {
-            // There are none with 16 KiB.
-            self.size *= if self.size == 0x2000 { 4 } else { 2 };
-        }
+    /// The game uses this place: so the chip has it.
+    fn touch(&mut self) {
+        let end = (self.address + 1).min(MOST as u32);
+        self.reach = self.reach.max(end);
     }
 
     /// A byte of the data itself.
     fn pass(&mut self, value: u8) -> u8 {
-        self.grow();
-        let len = self.len();
-        let at = self.address as usize & (len - 1);
-        if matches!(self.command, READ | READ_FAST) {
+        self.touch();
+        let reads = matches!(self.command, READ | READ_FAST);
+        if !reads && self.status & WRITES_ENABLED == 0 {
+            return 0xFF;
+        }
+        if !reads {
+            self.is_written = true;
+            self.learn_pages();
+        }
+        let at = self.address as usize & (self.chip_size() - 1);
+        if reads {
             self.address = self.address.wrapping_add(1) & 0xFF_FFFF;
             return self.data[at];
         }
-        if self.status & WRITES_ENABLED == 0 {
-            return 0xFF;
-        }
-        let page = match len {
-            0x200 => 0x10,
-            0x2000 => 0x20,
-            0x1_0000 => 0x80,
-            _ => 0x100,
-        };
         // Flash can only clear bits, unless it writes the whole page anew.
-        let is_flash = len > 0x2_0000;
-        self.data[at] = if is_flash && self.command == PROGRAM {
+        self.data[at] = if self.is_flash && self.command == PROGRAM {
             self.data[at] & value
         } else {
             value
+        };
+        let page = match self.width {
+            1 => 0x10,
+            // No game means to come out at the other end of a page.
+            2 => 0x1_0000,
+            _ => 0x100,
         };
         let next = self.address.wrapping_add(1) & (page - 1);
         self.address = self.address & !(page - 1) | next;
         0xFF
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Sends command and address from one place, the data from another.
-    fn send(chip: &mut Backup, command: u8, address: &[u8], data: &[u8]) -> Vec<u8> {
-        chip.exchange(command, 0x100);
-        for &byte in address {
-            chip.exchange(byte, 0x100);
+    /// A write that goes on behind a page shows that the chip has larger ones.
+    fn learn_pages(&mut self) {
+        if self.width != 2 || self.address <= self.first {
+            return;
         }
-        let answer = data.iter().map(|&byte| chip.exchange(byte, 0x200));
-        let answer = answer.collect();
-        chip.deselect();
-        answer
-    }
-
-    #[test]
-    fn the_length_of_addresses_tells_the_chip() {
-        for (address, size) in [(&[0][..], 512), (&[0, 0], 8 << 10), (&[0, 0, 0], 256 << 10)] {
-            let mut chip = Backup::new(b"????");
-            assert_eq!(chip.len(), UNKNOWN);
-            chip.data[1] = 0x42;
-            assert_eq!(send(&mut chip, READ, address, &[0; 2]), [0xFF, 0x42]);
-            assert_eq!(chip.len(), size);
+        if self.address.is_multiple_of(128) {
+            self.pages = NO_PAGES;
+        } else if self.address.is_multiple_of(32) {
+            self.pages = self.pages.max(PAGES_OF_128);
         }
-    }
-
-    #[test]
-    fn a_program_without_loops_has_the_usual_chip() {
-        let mut chip = Backup::new(b"????");
-        chip.data[0x102] = 0x42;
-        let sent = [READ, 1, 2, 0].into_iter().enumerate();
-        let answer = sent.map(|(at, byte)| chip.exchange(byte, 0x100 + 4 * at as u32));
-        assert_eq!(answer.last(), Some(0x42));
-        assert_eq!(chip.len(), 8 << 10);
-    }
-
-    #[test]
-    fn places_beyond_the_end_make_the_chip_larger() {
-        let mut chip = Backup::new(b"????");
-        send(&mut chip, READ, &[0, 0], &[0]);
-        send(&mut chip, READ, &[0x20, 0], &[0]);
-        assert_eq!(chip.len(), 32 << 10);
-        send(&mut chip, READ, &[0x80, 0], &[0]);
-        assert_eq!(chip.len(), 64 << 10);
-        let mut chip = Backup::new(b"YFEE");
-        send(&mut chip, READ, &[7, 0, 0], &[0]);
-        assert_eq!(chip.len(), 512 << 10);
-    }
-
-    #[test]
-    fn writes_need_permission_and_stay_in_their_page() {
-        let mut chip = Backup::new(b"A2DE");
-        send(&mut chip, PROGRAM, &[0, 0x1F], &[1, 2]);
-        assert_eq!(chip.data[..0x20], [0xFF; 0x20]);
-        send(&mut chip, ENABLE_WRITES, &[], &[]);
-        send(&mut chip, PROGRAM, &[0, 0x1F], &[1, 2]);
-        assert_eq!(
-            (chip.data[0x1F], chip.data[0], chip.data[0x20]),
-            (1, 2, 0xFF)
-        );
-        assert_eq!(send(&mut chip, READ_STATUS, &[], &[0]), [0]);
-    }
-
-    #[test]
-    fn flash_is_erased_before_it_is_programmed() {
-        let mut chip = Backup::new(b"YFEE");
-        let write = |chip: &mut Backup, command, data: &[u8]| {
-            send(chip, ENABLE_WRITES, &[], &[]);
-            send(chip, command, &[0, 1, 0], data);
-        };
-        write(&mut chip, PROGRAM, &[0xF0]);
-        write(&mut chip, PROGRAM, &[0x3C]);
-        assert_eq!(chip.data[0x100], 0x30);
-        write(&mut chip, WRITE_PAGE, &[0x3C]);
-        assert_eq!(chip.data[0x100], 0x3C);
-        write(&mut chip, ERASE_PAGE, &[]);
-        assert_eq!(chip.data[0x100], 0xFF);
     }
 }

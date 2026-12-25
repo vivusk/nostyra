@@ -6,6 +6,9 @@
 #![deny(unsafe_code)]
 
 mod backup;
+#[cfg(test)]
+mod backup_tests;
+mod backup_width;
 mod bios;
 mod bios_memory;
 mod bios_tables;

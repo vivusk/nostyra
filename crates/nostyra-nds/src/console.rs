@@ -126,6 +126,8 @@ pub struct Console {
     pub(crate) is_visible: bool,
     /// Somebody listens to it.
     pub(crate) is_heard: bool,
+    /// For the user.
+    pub(crate) message: Option<String>,
     pub(crate) picture: Vec<u32>,
     pub(crate) audio: Vec<i16>,
 }
@@ -199,6 +201,7 @@ impl Console {
             frame_done: false,
             is_visible: true,
             is_heard: true,
+            message: None,
             picture: vec![0; crate::video::WIDTH * crate::video::HEIGHT],
             audio: Vec::new(),
         };

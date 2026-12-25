@@ -123,6 +123,10 @@ impl Machine for Console {
         &mut self.audio
     }
 
+    fn message(&mut self) -> Option<String> {
+        self.message.take()
+    }
+
     fn memory(&mut self, kind: Memory) -> &mut [u8] {
         match kind {
             Memory::Battery => self.card.backup.memory(),

@@ -123,7 +123,11 @@ fn states_go_on_the_same_natively_and_in_webassembly() {
     let mut effects = Console::start(EFFECTS_ROM).unwrap();
     first.extend([100, 260, 1040].map(|frames| {
         run(&mut effects, frames, false);
-        state(&mut effects)
+        let mut saved = state(&mut effects);
+        // The number of the game, behind the kit's header.
+        let game = console.card.game.to_le_bytes();
+        saved[16..24].copy_from_slice(&game);
+        saved
     }));
     first.extend((0..8).map(|seed| {
         let mut console = noisy_console(seed);

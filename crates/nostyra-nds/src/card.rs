@@ -30,6 +30,8 @@ pub struct Card {
     pub backup: Backup,
     /// The chip's number, which games compare with the one from the start.
     pub number: u32,
+    /// A number for the game, made from its header.
+    pub game: u64,
     pub bus: Bus,
 }
 
@@ -78,11 +80,22 @@ impl Bus {
 
 impl Card {
     pub fn new(rom: &[u8]) -> Self {
-        // A maker, and the size in MiB less one.
-        let size = (rom.len().next_power_of_two() >> 20).clamp(1, 0x100) as u32 - 1;
+        // A maker, and the size in MiB less one. The header has it as a power of two of
+        // 128 KiB, so files without the unused end give the same.
+        let size = match rom.get(0x14) {
+            Some(&capacity @ 3..=11) => (1u32 << (capacity - 3)) - 1,
+            // 512 MiB count down from the end.
+            Some(12..) => 0xFE,
+            _ => 0,
+        };
+        let header = rom.iter().take(0x160);
         Self {
             backup: Backup::new(rom.get(0xC..0x10).unwrap_or(&[])),
             number: 0xC2 | size << 8,
+            // FNV-1a.
+            game: header.fold(0xCBF2_9CE4_8422_2325, |hash, &byte| {
+                (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01B3)
+            }),
             bus: Bus {
                 serial_control: 0,
                 serial_data: 0,
@@ -130,6 +143,10 @@ impl Console {
             0x1A0 => {
                 let control = bus.serial_control & !(mask as u16) | value as u16 & mask as u16;
                 bus.serial_control = control & 0xE043;
+                if control & (SERIAL | ENABLED) != SERIAL | ENABLED {
+                    // Without the slot, nothing holds the chip.
+                    self.card.backup.deselect();
+                }
                 if mask >> 16 & 0xFF != 0 {
                     self.send_serial(side, (value >> 16) as u8);
                 }

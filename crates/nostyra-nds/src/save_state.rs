@@ -30,10 +30,24 @@ impl SavedState for Console {
     }
 
     fn battery_ram_size(&self) -> usize {
-        self.card.backup.len()
+        // The whole memory, however much of it the game uses: the size of a state must not
+        // change while the frontend counts on it.
+        crate::backup::MOST
+    }
+
+    /// Another game would overwrite the save of this one.
+    fn accepts(&mut self, fields: &[u8]) -> bool {
+        let is_same = fields.starts_with(&self.card.game.to_le_bytes());
+        if !is_same {
+            self.message = Some("This save state was made with another game.".into());
+        }
+        is_same
     }
 
     fn sync_state(&mut self, codec: &mut StateCodec<'_>, battery_ram: usize) {
+        // `accepts` looks at the first one.
+        let mut game = self.card.game;
+        codec.field("game", &mut game);
         codec.field(
             "memory",
             &mut Bytes(&mut self.memory.bytes[..USED.min(SIZE)]),
