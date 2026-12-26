@@ -16,7 +16,7 @@ final class FakeFinger: UITouch {
     override var timestamp: TimeInterval { 1 }
 }
 
-/// Fingers on the pads of the Nintendo DS and the Nintendo 64, matching Android
+/// Fingers on the pads of the Nintendo DS and of the consoles with one stick, matching Android
 /// `NintendoControlsTest.kt`.
 @MainActor
 final class NintendoPadTests: XCTestCase {
@@ -191,18 +191,32 @@ final class NintendoPadTests: XCTestCase {
     }
 
     func testDreamcastTakesATriggerTheStickAndAButtonAtOnce() {
+        takesAShoulderTheStickAndAButtonAtOnce(
+            "nostyra_dreamcast", .r2, [(.b, 0), (.y, 1), (.start, 3), (.a, 8), (.x, 9), (.l2, 12)])
+    }
+
+    func testPspTakesAShoulderTheStickAndAButtonAtOnce() {
+        takesAShoulderTheStickAndAButtonAtOnce(
+            "nostyra_psp", .r, [(.b, 0), (.y, 1), (.select, 2), (.start, 3), (.a, 8), (.x, 9), (.l, 10)])
+    }
+
+    private func takesAShoulderTheStickAndAButtonAtOnce(
+        _ core: String, _ right: PadControl, _ buttons: [(PadControl, UInt32)]
+    ) {
         for (width, height) in displays {
-            let pad = Pad("nostyra_dreamcast")
+            let pad = Pad(core)
             pad.show(width, height)
-            let name = "\(width) x \(height)"
+            let name = "\(core) \(width) x \(height)"
             var edge = pad.center(.stickL)
             let stick = pad.press(edge)
             edge.x += 400
             pad.move(stick, to: edge)
-            let trigger = pad.press(pad.center(.r2))
-            for (control, bit) in [(PadControl.b, 0), (.y, 1), (.start, 3), (.a, 8), (.x, 9), (.l2, 12)] {
+            let shoulder = pad.press(pad.center(right))
+            let held = pad.controls.buttons()
+            XCTAssertEqual(held, 1 << UInt32(right.bit ?? 31), name)
+            for (control, bit) in buttons {
                 let finger = pad.press(pad.center(control))
-                XCTAssertEqual(pad.controls.buttons(), 1 << 13 | 1 << UInt32(bit), "\(name) \(control)")
+                XCTAssertEqual(pad.controls.buttons(), held | 1 << bit, "\(name) \(control)")
                 XCTAssertGreaterThan(pad.controls.sticks().0, 30_000, name)
                 pad.lift(finger)
             }
@@ -211,14 +225,14 @@ final class NintendoPadTests: XCTestCase {
             pad.show(height, width)
             XCTAssertEqual(pad.controls.buttons(), 0, name)
             XCTAssertEqual(pad.controls.sticks().0, 0, name)
-            pad.lift(trigger)
+            pad.lift(shoulder)
             pad.lift(stick)
         }
     }
 
     /// A thumb often lands where it wants to push, and stays there.
     func testStickFollowsAThumbThatOnlyComesDown() {
-        for (core, (width, height)) in ["nostyra_n64", "nostyra_dreamcast"].flatMap({ core in
+        for (core, (width, height)) in ["nostyra_n64", "nostyra_dreamcast", "nostyra_psp"].flatMap({ core in
             displays.map { (core, $0) }
         }) {
             let pad = Pad(core)

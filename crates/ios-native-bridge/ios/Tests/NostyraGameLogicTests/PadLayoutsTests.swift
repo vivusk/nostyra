@@ -86,6 +86,38 @@ final class PadLayoutsTests: XCTestCase {
         }
     }
 
+    func testPspPadIsThatOfTheDreamcastWithTheButtonsOfItsConsole() throws {
+        for portrait in [true, false] {
+            let places = padLayout(kind: .psp, portrait: portrait)
+            // Cross, square, Select, Start, circle, triangle, L and R. No L2, R2, L3 or R3.
+            XCTAssertEqual(places.compactMap(\.control.bit).sorted(), [0, 1, 2, 3, 8, 9, 10, 11])
+            let same: [PadControl: PadControl] = [.l: .l2, .r: .r2]
+            let dreamcast = padLayout(kind: .dreamcast, portrait: portrait)
+            for place in places where place.control != .select {
+                let other = same[place.control] ?? place.control
+                let moved = Placement(
+                    control: other, zone: place.zone, x: place.x, y: place.y, w: place.w, h: place.h,
+                    shape: place.shape, hitPadY: place.hitPadY
+                )
+                XCTAssertEqual(dreamcast.first { $0.control == other }, moved)
+            }
+            func place(_ label: String) throws -> Placement {
+                try XCTUnwrap(places.first { $0.control.bit != nil && $0.control.label(for: .psp) == label }, label)
+            }
+            _ = (try place("L"), try place("R"))
+            let (triangle, square) = (try place("△"), try place("□"))
+            let (circle, cross) = (try place("○"), try place("×"))
+            XCTAssertTrue(triangle.y < square.y && square.y == circle.y && circle.y < cross.y)
+            XCTAssertTrue(square.x < cross.x && cross.x == triangle.x && cross.x < circle.x)
+            for button in [triangle, square, circle, cross] {
+                XCTAssertEqual(
+                    GameScreenLayout.styleSpec(for: button, unit: 1, portrait: portrait, kind: .psp),
+                    GameScreenLayout.styleSpec(for: button, unit: 1, portrait: portrait, kind: .ps1)
+                )
+            }
+        }
+    }
+
     func testEveryControlOfEveryLayoutHasAView() {
         for kind in PadKind.allCases {
             for (portrait, view) in [true, false].flatMap({ way in ScreenView.order(portrait: way).map { (way, $0) } }) {
@@ -107,6 +139,11 @@ final class PadLayoutsTests: XCTestCase {
         let dreamcast = padProfile(core: "nostyra_dreamcast", systemLabel: "DC")
         XCTAssertEqual(dreamcast.kind, .dreamcast)
         XCTAssertEqual(dreamcast.displayAspect ?? 0, 4.0 / 3.0, accuracy: 0.001)
+        // One stick, but a wide screen that no television stretches.
+        let psp = padProfile(core: "nostyra_psp", systemLabel: "PSP")
+        XCTAssertEqual(psp.kind, .psp)
+        XCTAssertTrue(psp.kind.hasOneStick)
+        XCTAssertNil(psp.displayAspect)
     }
 
     func testPadProfileMapsCoreIdsAndPaths() {

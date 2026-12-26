@@ -52,7 +52,7 @@ final class GamePadOverlayView: UIView {
         self.onFastForwardRelease = onFastForwardRelease
         self.onFastForwardCancel = onFastForwardCancel
         self.onNextViewTap = onNextViewTap
-        self.dpad = DpadView(split: profile.kind == .ps1)
+        self.dpad = DpadView(split: profile.kind.looksLikePlayStation)
         super.init(frame: .zero)
 
         isMultipleTouchEnabled = true

@@ -29,7 +29,7 @@ internal fun PadControl.icon(kind: PadKind): Int? = when (this) {
     PadControl.C_DOWN -> R.drawable.ic_c_down
     PadControl.C_LEFT -> R.drawable.ic_c_left
     PadControl.C_RIGHT -> R.drawable.ic_c_right
-    else -> if (kind != PadKind.PS1) null else when (this) {
+    else -> if (!kind.looksLikePlayStation) null else when (this) {
         PadControl.X -> R.drawable.ic_ps_triangle
         PadControl.Y -> R.drawable.ic_ps_square
         PadControl.A -> R.drawable.ic_ps_circle

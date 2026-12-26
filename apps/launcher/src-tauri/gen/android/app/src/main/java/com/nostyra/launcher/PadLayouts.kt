@@ -12,9 +12,9 @@ internal enum class PadControl(val label: String, val bit: Int? = null) {
 
     fun label(kind: PadKind): String = when (kind) {
         PadKind.SNES, PadKind.DS -> label
-        PadKind.PS1 -> when (this) {
-            L -> "L1"
-            R -> "R1"
+        PadKind.PS1, PadKind.PSP -> when (this) {
+            L -> if (kind == PadKind.PS1) "L1" else label
+            R -> if (kind == PadKind.PS1) "R1" else label
             X -> "△"
             Y -> "□"
             A -> "○"
@@ -60,6 +60,7 @@ internal fun padLayout(kind: PadKind, portrait: Boolean, view: ScreenView = Scre
         PadKind.DS -> return dualScreenLayout(portrait, view)
         PadKind.N64 -> return nintendo64Layout(portrait)
         PadKind.DREAMCAST -> return dreamcastLayout(portrait)
+        PadKind.PSP -> return pspLayout(portrait)
         PadKind.SNES -> {}
     }
     val p = Zone.PORTRAIT
