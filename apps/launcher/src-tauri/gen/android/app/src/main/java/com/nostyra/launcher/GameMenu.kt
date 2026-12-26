@@ -10,13 +10,14 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import kotlin.math.roundToInt
 
-/** What the pause menu shows; `analog` is null when the pad has no analog mode. */
+/** What the pause menu shows. Null: the pad has no analog mode, or the console no lid. */
 internal data class GameMenuState(
     val label: String?,
     val slot: Int,
     val slotSaved: Boolean,
     val speed: PlaybackSpeed,
     val analog: Boolean?,
+    val lidClosed: Boolean? = null,
 )
 
 internal class GameMenuActions(
@@ -25,6 +26,7 @@ internal class GameMenuActions(
     val pickSlot: () -> Unit,
     val selectSpeed: (PlaybackSpeed) -> Unit,
     val toggleAnalog: () -> Unit,
+    val toggleLid: () -> Unit,
     val exit: () -> Unit,
 )
 
@@ -91,6 +93,10 @@ internal class GameMenu {
                 actions.toggleAnalog()
                 update { it.copy(analog = it.analog?.not()) }
             },
+            toggleLid = {
+                actions.toggleLid()
+                update { it.copy(lidClosed = it.lidClosed?.not()) }
+            },
             exit = { close(actions.exit) },
         ))
         sheet.setContent(panel.build(), animate)
@@ -104,6 +110,7 @@ private class PanelActions(
     val pickSlot: () -> Unit,
     val selectSpeed: (PlaybackSpeed) -> Unit,
     val toggleAnalog: () -> Unit,
+    val toggleLid: () -> Unit,
     val exit: () -> Unit,
 )
 
@@ -157,7 +164,7 @@ private class GameMenuPanel(
         return views.content(card, resume, actions.resume)
     }
 
-    /** Save and load tiles, the slot row and, for analog pads, the analog switch. With `stretch` the
+    /** Save and load tiles, the slot row and the switch that some consoles have. With `stretch` the
      *  tiles grow to fill the column, so in landscape they line up with Resume and the rows with Exit. */
     private fun addOptions(parent: LinearLayout, top: Int = 0, stretch: Boolean = false) {
         val tiles = LinearLayout(context).apply {
@@ -174,7 +181,12 @@ private class GameMenuPanel(
         })
         parent.addView(slotRow(), views.fullWidth(dp(Phi.CONTROL)).apply { topMargin = dp(Phi.MD) })
         state.analog?.let { on ->
-            parent.addView(analogRow(on), views.fullWidth(dp(Phi.CONTROL)).apply { topMargin = dp(Phi.MD) })
+            val row = switchRow("Analog mode", "Use the touch sticks", on, actions.toggleAnalog)
+            parent.addView(row, views.fullWidth(dp(Phi.CONTROL)).apply { topMargin = dp(Phi.MD) })
+        }
+        state.lidClosed?.let { closed ->
+            val row = switchRow("Close the lid", "Some puzzles need it; open it again to go on", closed, actions.toggleLid)
+            parent.addView(row, views.fullWidth(dp(Phi.CONTROL)).apply { topMargin = dp(Phi.MD) })
         }
     }
 
@@ -260,16 +272,16 @@ private class GameMenuPanel(
             setOnClickListener { if (!selected) actions.selectSpeed(speed) }
         }
 
-    private fun analogRow(on: Boolean) = views.row(views.surface(PadStyle.CONTROL, dp(Phi.MD))).apply {
+    private fun switchRow(title: String, detail: String, on: Boolean, toggle: () -> Unit) = views.row(views.surface(PadStyle.CONTROL, dp(Phi.MD))).apply {
         setPadding(dp(Phi.MD), 0, dp(Phi.MD), 0)
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            addView(views.text("Analog mode", 13f, PadStyle.TEXT, bold = true).apply { setPadding(0, 0, 0, dp(Phi.XXS)) })
-            addView(views.text("Use the touch sticks", 12f, PadStyle.SOFT_TEXT))
+            addView(views.text(title, 13f, PadStyle.TEXT, bold = true).apply { setPadding(0, 0, 0, dp(Phi.XXS)) })
+            addView(views.text(detail, 12f, PadStyle.SOFT_TEXT))
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         addView(MenuSwitch(context, on, accent), LinearLayout.LayoutParams(dp(44), dp(26)))
-        contentDescription = "Analog mode, " + if (on) "on" else "off"
-        setOnClickListener { actions.toggleAnalog() }
+        contentDescription = "$title, " + if (on) "on" else "off"
+        setOnClickListener { toggle() }
     }
 
     private fun column() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }

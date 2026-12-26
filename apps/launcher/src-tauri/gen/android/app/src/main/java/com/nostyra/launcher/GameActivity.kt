@@ -40,6 +40,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private val sessionOwner: GameActivity get() = owner ?: this
     private lateinit var surface: SurfaceView
     private lateinit var screen: GameScreenLayout
+    /** Read by the worker, also while a new Activity is not set up yet. */
+    private val screens get() = if (::screen.isInitialized) screen.screens else emptyList()
     private val buttons = GameControls()
     internal val inputMask: Int get() = buttons.buttons()
     @Volatile internal var renderedFrames = 0
@@ -58,13 +60,20 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     @Volatile private var surfaceReady = false
     @Volatile private var saveBlocked = false
     internal val waitingForSaveRetry: Boolean get() = sessionOwner.saveBlocked
+    /** The system and the game, for what the player chose in it. */
+    private val gameKey by lazy {
+        val path = java.io.File(intent.getStringExtra("states").orEmpty())
+        "${path.parentFile?.name}/${path.name}"
+    }
     private val states by lazy {
-        val path = java.io.File(requireNotNull(intent.getStringExtra("states")))
-        val gameKey = "${path.parentFile?.name}/${path.name}"
         GameStates(getSharedPreferences("save-state-slots", Context.MODE_PRIVATE), gameKey)
     }
     private val speed = GameSpeed()
     private val analog = GameAnalog()
+    private val dualScreen = GameDualScreen()
+    private val views by lazy {
+        GameScreenViews(getSharedPreferences("screen-views", Context.MODE_PRIVATE), gameKey)
+    }
     private val rewind = GameRewind(::refreshRewindUi)
     private val motors by lazy { DeviceMotors(applicationContext) }
     private val rumble by lazy { GameRumble(motors) }
@@ -96,6 +105,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             setStick = { right, x, y -> sessionOwner.buttons.setTouchStick(right, x, y) },
             toggleAnalog = ::toggleAnalog,
             onRewind = ::holdRewind,
+            nextView = ::showNextView,
+            pen = { sessionOwner.buttons.pen },
         )
         showSpeed()
         showRewind()
@@ -127,13 +138,26 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
 
     private fun updateOrientation(config: Configuration) {
         val wide = config.orientation == Configuration.ORIENTATION_LANDSCAPE
-        if (screen.showPortrait(!wide)) {
-            sessionOwner.buttons.clearTouch()
-            cancelHold()
-        }
+        arrange(config)
         screen.showFullscreen(window, wide)
         sessionOwner.menu.relayout(this)
         sessionOwner.states.relayoutPicker(this)
+    }
+
+    private fun arrange(config: Configuration) {
+        val portrait = config.orientation != Configuration.ORIENTATION_LANDSCAPE
+        val below = controlsBelow(profile.kind, config.screenWidthDp, config.screenHeightDp)
+        if (screen.arrange(Arrangement(portrait, portrait || below, views[portrait]))) {
+            sessionOwner.buttons.clearTouch()
+            cancelHold()
+        }
+    }
+
+    private fun showNextView() {
+        val config = resources.configuration
+        val portrait = config.orientation != Configuration.ORIENTATION_LANDSCAPE
+        views.choose(portrait, views[portrait].next(portrait))
+        arrange(config)
     }
 
     private fun handleFastForward(event: MotionEvent) {
@@ -200,6 +224,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             slotSaved = states.selectedSaved,
             speed = session.speed.base,
             analog = if (profile.kind == PadKind.PS1) session.analog.enabled else null,
+            lidClosed = if (profile.kind == PadKind.DS) session.dualScreen.closed else null,
         ), GameMenuActions(
             save = { queueState(Action.SAVE_STATE) },
             load = { queueState(Action.LOAD_STATE) },
@@ -210,6 +235,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 showSpeed()
             },
             toggleAnalog = ::toggleAnalog,
+            toggleLid = { session.dualScreen.closed = !session.dualScreen.closed },
             exit = { session.commands.offer(Command(Action.EXIT)) },
         ))
     }
@@ -296,7 +322,12 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 } else {
                     // Render fewer preview frames at the highest speeds to leave time for emulation.
                     val video = normalAudio || started - lastPicture >= rate.previewIntervalNanos
-                    if (profile.kind == PadKind.PS1) analog.beforeFrame(buttons)
+                    when (profile.kind) {
+                        PadKind.PS1 -> analog.beforeFrame(buttons)
+                        PadKind.N64 -> sendSticks(buttons)
+                        PadKind.DS -> dualScreen.beforeFrame(buttons)
+                        PadKind.SNES -> {}
+                    }
                     val frame = GameSession.nativeFrame(inputMask, video, normalAudio)
                     rumble.afterFrame(GameSession.nativeRumble(), TimeUnit.NANOSECONDS.toMillis(started))
                     rewind.afterFrame(rate)
@@ -314,6 +345,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                     presenter.submit(
                         surface.holder, pixels, width, height, fillHeight = false,
                         displayAspect = displayAspect,
+                        screens = currentActivity?.screens.orEmpty(),
                     )
                     lastPicture = started
                 }

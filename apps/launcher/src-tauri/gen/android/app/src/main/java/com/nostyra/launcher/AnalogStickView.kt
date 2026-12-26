@@ -28,14 +28,15 @@ internal class AnalogStickView(
     context: Context,
     private val label: String,
     private val onMove: (Int, Int) -> Unit,
-    private val onClick: (Boolean) -> Unit,
+    /** Null: this stick is no button. */
+    private val onClick: ((Boolean) -> Unit)?,
 ) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.DEFAULT_BOLD
         textAlign = Paint.Align.CENTER
     }
     private val handler = Handler(Looper.getMainLooper())
-    private val releaseClick = Runnable { onClick(false) }
+    private val releaseClick = Runnable { onClick?.invoke(false) }
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val tapTimeout = ViewConfiguration.getTapTimeout() + 150L
     private var pointer = -1
@@ -48,11 +49,15 @@ internal class AnalogStickView(
     private var wide = false
 
     init {
-        contentDescription = if (label == "L3") "Left stick, press for L3" else "Right stick, press for R3"
-        setOnClickListener {
+        contentDescription = when (label) {
+            "L3" -> "Left stick, press for L3"
+            "R3" -> "Right stick, press for R3"
+            else -> "Control stick"
+        }
+        if (onClick != null) setOnClickListener {
             if (!isEnabled) return@setOnClickListener
             handler.removeCallbacks(releaseClick)
-            onClick(true)
+            onClick.invoke(true)
             handler.postDelayed(releaseClick, 100L)
         }
         isEnabled = false
@@ -73,7 +78,7 @@ internal class AnalogStickView(
         pointer = -1
         update(0, 0)
         handler.removeCallbacks(releaseClick)
-        onClick(false)
+        onClick?.invoke(false)
     }
 
     override fun onDetachedFromWindow() {

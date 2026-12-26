@@ -21,14 +21,18 @@ internal data class ScreenFrame(
     /** Portrait tablets: controls left of the zone's middle move this far left, those right of
      *  it this far right, so the D-pad and face buttons sit under the thumbs at the edges. */
     val spread: Float = 0f,
+    /** Upper and lower screen of a console with two; [game] is then the area of both. */
+    val screens: List<Box> = emptyList(),
 )
 
 internal const val PORTRAIT_WIDTH = 390f
 internal const val PORTRAIT_HEIGHT = 404f
 internal const val RAIL_WIDTH = 162f
 internal const val RAIL_HEIGHT = 390f
+internal const val TOOLBAR_HEIGHT = 44f
+internal const val TOOLBAR_GAP = 4f
 private const val MIN_SCALE = .85f
-private const val MAX_SCALE = 1.3f
+internal const val MAX_SCALE = 1.3f
 private const val GAME_ASPECT = 4f / 3f
 /** Landscape controls span this share of their rail's width, centered in it. */
 private const val RAIL_FILL = .9f
@@ -44,13 +48,13 @@ private const val TABLET_THUMB_LINE = .6f
 /** Center of the D-pad and face buttons in the SNES rail layout (PlayStation sits 8 lower). */
 private const val RAIL_THUMB_CENTER = 269f
 
-private fun isTablet(width: Int, height: Int, density: Float) = minOf(width, height) / density >= TABLET_DP
+internal fun isTablet(width: Int, height: Int, density: Float) = minOf(width, height) / density >= TABLET_DP
 
 // safe and gesture boxes carry an inset distance on each edge.
 internal fun portraitFrame(width: Int, height: Int, safe: Box, density: Float): ScreenFrame {
     val content = contentBox(width, height, safe)
-    val toolbarHeight = minOf(44 * density, content.height)
-    val gap = minOf(4 * density, content.height - toolbarHeight)
+    val toolbarHeight = minOf(TOOLBAR_HEIGHT * density, content.height)
+    val gap = minOf(TOOLBAR_GAP * density, content.height - toolbarHeight)
     val sectionHeight = PORTRAIT_HEIGHT * density
     val widthScale = minOf(content.width / (PORTRAIT_WIDTH * density), MAX_SCALE)
     val fullGameHeight = content.width / GAME_ASPECT
@@ -86,7 +90,14 @@ internal fun landscapeFrame(
         maxOf(content.width - 2 * railFloor, content.width / 3).coerceAtMost(fullGameWidth)
     }
     val gameHeight = gameWidth / GAME_ASPECT
-    val game = centeredBox(content, gameWidth, gameHeight)
+    return railFrame(width, height, safe, density, gestures, centeredBox(content, gameWidth, gameHeight))
+}
+
+/** The controls beside a game that lies in the middle. */
+internal fun railFrame(
+    width: Int, height: Int, safe: Box, density: Float, gestures: Box, game: Box,
+): ScreenFrame {
+    val tablet = isTablet(width, height, density)
     // The side and top gesture insets come from the hidden system bars: taps there still reach
     // the controls, so only the bottom gesture area (home swipe) is kept clear.
     val controlArea = contentBox(width, height, Box(
@@ -129,7 +140,7 @@ internal fun ScreenFrame.placementBox(place: Placement, density: Float, hitPad: 
     return Box(left, centerY - halfHeight, left + place.w * unit, centerY + halfHeight)
 }
 
-private fun contentBox(width: Int, height: Int, insets: Box): Box {
+internal fun contentBox(width: Int, height: Int, insets: Box): Box {
     val left = insets.left.coerceIn(0f, width.toFloat())
     val top = insets.top.coerceIn(0f, height.toFloat())
     return Box(left, top, (width - insets.right).coerceIn(left, width.toFloat()),
@@ -138,7 +149,7 @@ private fun contentBox(width: Int, height: Int, insets: Box): Box {
 
 private fun centeredTop(area: Box, height: Float) = area.top + (area.height - height) / 2
 
-private fun centeredBox(
+internal fun centeredBox(
     area: Box,
     width: Float,
     height: Float,

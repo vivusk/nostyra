@@ -7,6 +7,14 @@ import android.graphics.BitmapFactory
 import android.util.AtomicFile
 import java.io.File
 
+/** At most 256 pixels each way, in the shape of the picture. */
+internal fun thumbnailSize(width: Int, height: Int): Pair<Int, Int> {
+    val longest = maxOf(width, height)
+    if (longest <= 256) return width to height
+    fun scaled(size: Int) = (size.toLong() * 256 / longest).toInt().coerceAtLeast(1)
+    return scaled(width) to scaled(height)
+}
+
 internal class GameStates(private val preferences: SharedPreferences, private val gameKey: String) {
     companion object { const val RESUME_SLOT = -1 }
 
@@ -29,8 +37,7 @@ internal class GameStates(private val preferences: SharedPreferences, private va
         val file = AtomicFile(path)
         file.delete()
         val picture = frame ?: return
-        val width = minOf(256, picture.width)
-        val height = (picture.height.toLong() * width / picture.width).toInt().coerceIn(1, 256)
+        val (width, height) = thumbnailSize(picture.width, picture.height)
         val original = Bitmap.createBitmap(picture.pixels, picture.width, picture.height, Bitmap.Config.ARGB_8888)
         val preview = Bitmap.createScaledBitmap(original, width, height, true)
         try {

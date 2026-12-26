@@ -1,6 +1,7 @@
 package com.nostyra.launcher
 
 import android.content.Context
+import android.graphics.RectF
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
@@ -11,6 +12,9 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+
+/** How the game screen is arranged. [below]: the controls are under the picture. */
+internal data class Arrangement(val portrait: Boolean, val below: Boolean, val view: ScreenView)
 
 internal class GameScreenLayout(
     context: Context,
@@ -24,6 +28,8 @@ internal class GameScreenLayout(
     setStick: (Boolean, Int, Int) -> Unit = { _, _, _ -> },
     toggleAnalog: () -> Unit = {},
     onRewind: (Boolean) -> Unit = {},
+    nextView: () -> Unit = {},
+    pen: () -> GamePen = { GamePen() },
 ) : ViewGroup(context) {
     private val density = resources.displayMetrics.density
     private val playStation = profile.kind == PadKind.PS1
@@ -38,34 +44,42 @@ internal class GameScreenLayout(
         .apply { setOnClickListener { saveState() } }
     private val loadButton = PadButtonView(context, "Quick load", profile.accent, R.drawable.ic_game_load)
         .apply { setOnClickListener { loadState() } }
+    private val sizeButton = PadButtonView(
+        context, PadControl.SCREEN_SIZE.label, profile.accent, R.drawable.ic_game_screens,
+    ).apply { setOnClickListener { nextView() } }
     private val dpad = DpadView(context, split = playStation) { setTouch("D-pad", it) }
     private val padButtons = PadControl.entries.mapNotNull { control ->
         val bit = control.bit ?: return@mapNotNull null
-        if (profile.kind == PadKind.SNES && (control == PadControl.L2 || control == PadControl.R2)) {
-            return@mapNotNull null
-        }
-        val icon = if (playStation) when (control) {
-            PadControl.X -> R.drawable.ic_ps_triangle
-            PadControl.Y -> R.drawable.ic_ps_square
-            PadControl.A -> R.drawable.ic_ps_circle
-            PadControl.B -> R.drawable.ic_ps_cross
-            else -> null
-        } else null
+        // The rails have every control of a pad.
+        if (padLayout(profile.kind, portrait = false).none { it.control == control }) return@mapNotNull null
+        val icon = control.icon(profile.kind)
         control to PadButtonView(context, control.label(profile.kind), profile.accent, icon) { event ->
             setTouch(control.label, if (event.actionMasked == MotionEvent.ACTION_DOWN) 1 shl bit else 0)
         }
     }.toMap() + mapOf(
         PadControl.FAST_FORWARD to speedButton, PadControl.MENU to menuButton,
         PadControl.SAVE_STATE to saveButton, PadControl.LOAD_STATE to loadButton,
+        PadControl.SCREEN_SIZE to sizeButton,
     )
-    private val sticks = if (playStation) mapOf(
+    /** In the toolbar if there is one, else in the rails. */
+    private val barButtons = if (profile.kind == PadKind.DS) {
+        listOf(sizeButton, padButtons.getValue(PadControl.MIC), menuButton)
+    } else listOf(menuButton)
+    private val penView = if (profile.kind == PadKind.DS) PenView(context, pen) else null
+    private val sticks = if (profile.kind == PadKind.N64) mapOf(
+        PadControl.STICK_L to AnalogStickView(context, "", { x, y -> setStick(false, x, y) }, null)
+            .apply { isEnabled = true },
+    ) else if (playStation) mapOf(
         PadControl.STICK_L to AnalogStickView(context, "L3",
             { x, y -> setStick(false, x, y) }, { down -> setTouch("L3", if (down) 1 shl 14 else 0) }),
         PadControl.STICK_R to AnalogStickView(context, "R3",
             { x, y -> setStick(true, x, y) }, { down -> setTouch("R3", if (down) 1 shl 15 else 0) }),
     ) else emptyMap()
-    private var portrait = true
-    private var placements = padLayout(profile.kind, portrait)
+    private var arrangement = Arrangement(portrait = true, below = true, ScreenView.EQUAL)
+    private var placements = padLayout(profile.kind, portrait = true)
+    /** Where the two screens of a picture go in [surface], in its pixels; empty: one screen. */
+    @Volatile var screens: List<RectF> = emptyList()
+        private set
     private var lastInsets: WindowInsetsCompat? = null
     private val childBounds = mutableMapOf<View, Box>()
 
@@ -73,11 +87,12 @@ internal class GameScreenLayout(
         isMotionEventSplittingEnabled = true
         setBackgroundColor(PadStyle.SCREEN)
         addView(surface)
+        penView?.let { addView(it) }
         addView(toolbar)
-        toolbar.addView(menuButton, toolbar.actionParams())
+        barButtons.forEach { it.toToolbar() }
         addView(dpad)
         sticks.values.forEach { addView(it) }
-        padButtons.values.filter { it !== menuButton }.forEach { addView(it) }
+        padButtons.values.filter { it !in barButtons && it !== sizeButton }.forEach { addView(it) }
         showRailStateButtons()
         ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
             if (lastInsets != insets) {
@@ -88,23 +103,34 @@ internal class GameScreenLayout(
         }
     }
 
-    fun showPortrait(portrait: Boolean): Boolean {
-        if (this.portrait == portrait) return false
+    /** True: the controls have moved, and every finger was let go. */
+    fun arrange(next: Arrangement): Boolean {
+        if (arrangement == next) return false
         cancelTouches()
-        this.portrait = portrait
-        dpad.showLandscape(!portrait)
-        sticks.values.forEach { it.showLandscape(!portrait) }
-        placements = padLayout(profile.kind, portrait)
-        (menuButton.parent as ViewGroup).removeView(menuButton)
-        toolbar.visibility = if (portrait) VISIBLE else GONE
-        if (portrait) toolbar.addView(menuButton, toolbar.actionParams()) else addView(menuButton)
+        val below = next.below
+        if (arrangement.below != below) {
+            dpad.showLandscape(!below)
+            sticks.values.forEach { it.showLandscape(!below) }
+            toolbar.visibility = if (below) VISIBLE else GONE
+            for (button in barButtons) {
+                (button.parent as ViewGroup).removeView(button)
+                if (below) button.toToolbar() else addView(button)
+            }
+        }
+        arrangement = next
+        placements = padLayout(profile.kind, below, next.view)
         showRailStateButtons()
         requestLayout()
         return true
     }
 
+    private fun PadButtonView.toToolbar() {
+        style(PadShape.RECT, density, radius = 12f, toolbar = true)
+        toolbar.addAction(this, first = this !== menuButton)
+    }
+
     private fun showRailStateButtons() {
-        val visibility = if (portrait) GONE else VISIBLE
+        val visibility = if (arrangement.below) GONE else VISIBLE
         saveButton.visibility = visibility
         loadButton.visibility = visibility
     }
@@ -130,7 +156,7 @@ internal class GameScreenLayout(
 
     fun showAnalog(on: Boolean) {
         toolbar.showAnalog(on)
-        sticks.values.forEach { it.isEnabled = on }
+        if (playStation) sticks.values.forEach { it.isEnabled = on }
     }
 
     fun showRewind(available: Boolean, held: Boolean) = toolbar.showRewind(available, held)
@@ -145,19 +171,24 @@ internal class GameScreenLayout(
         val height = MeasureSpec.getSize(heightSpec)
         val safeTypes = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
         val safe = lastInsets?.getInsets(safeTypes)?.asBox() ?: Box.ZERO
-        val frame = if (portrait) portraitFrame(width, height, safe, density) else {
+        val dual = profile.kind == PadKind.DS
+        val view = arrangement.view
+        val frame = if (arrangement.below) {
+            if (dual) dualFrameAbovePad(width, height, safe, density, view, beside = !arrangement.portrait)
+            else portraitFrame(width, height, safe, density)
+        } else {
             // A landscape cutout is a small hole at the side edge, where no control sits, so
             // only the system bars count: the game stays centered on the screen.
             val bars = lastInsets?.getInsets(WindowInsetsCompat.Type.systemBars())?.asBox() ?: Box.ZERO
             val gestures = lastInsets?.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures())?.asBox()
-            landscapeFrame(width, height, bars, density, gestures ?: bars)
+            if (dual) dualRailFrame(width, height, bars, density, view, gestures ?: bars)
+            else landscapeFrame(width, height, bars, density, gestures ?: bars)
         }
         childBounds.clear()
         measureChildAt(surface, frame.game)
-        frame.toolbar?.let {
-            menuButton.style(PadShape.RECT, density, radius = 12f, toolbar = true)
-            measureChildAt(toolbar, it)
-        }
+        screens = frame.screens.map { it.inside(frame.game) }
+        penView?.let { measureChildAt(it, frame.screens.last()) }
+        frame.toolbar?.let { measureChildAt(toolbar, it) }
         val unit = frame.scale * density
         for (placement in placements) {
             val control = placement.control
@@ -173,20 +204,15 @@ internal class GameScreenLayout(
     }
 
     private fun styleControl(view: PadButtonView, placement: Placement, unit: Float) {
-        val color = when (placement.control) {
-            PadControl.X -> 0xff8fa8ff.toInt()
-            PadControl.Y -> 0xff7fd7a8.toInt()
-            PadControl.A -> 0xffff8f8f.toInt()
-            PadControl.B -> 0xfff5c86b.toInt()
-            PadControl.SELECT, PadControl.START -> PadStyle.SOFT_TEXT
-            else -> PadStyle.TEXT
-        }
+        val color = placement.control.color(profile.kind)
         val shoulder = when (placement.control) {
             PadControl.L, PadControl.R, PadControl.L2, PadControl.R2 -> true
             else -> false
         }
+        val portrait = arrangement.below
         val size = when {
-            placement.hitPadY > 0f -> 11f
+            placement.hitPadY > 0f && !shoulder -> 11f
+            placement.shape == PadShape.ROUND && profile.kind != PadKind.SNES && !playStation -> placement.w / 3
             placement.shape == PadShape.ROUND && playStation -> if (portrait) 24f else 20f
             placement.shape == PadShape.ROUND -> if (portrait) 21f else 19f
             shoulder && playStation -> if (portrait) 15f else 14f
@@ -197,7 +223,8 @@ internal class GameScreenLayout(
             shoulder && playStation && !portrait -> 14f
             else -> 16f
         }
-        view.style(placement.shape, unit, placement.hitPadY * unit, size, color, radius)
+        view.style(placement.shape, unit, placement.hitPadY * unit, size, color, radius,
+            iconColor = if (placement.control in C_BUTTONS) color else PadStyle.ICON)
     }
 
     private fun measureChildAt(child: View, box: Box) {
@@ -214,9 +241,18 @@ internal class GameScreenLayout(
         }
     }
 
+    /** In whole pixels, as the views are laid out. */
+    private fun Box.inside(area: Box): RectF {
+        val x = area.left.toInt()
+        val y = area.top.toInt()
+        return RectF((left.toInt() - x).toFloat(), (top.toInt() - y).toFloat(),
+            (right.toInt() - x).toFloat(), (bottom.toInt() - y).toFloat())
+    }
+
     private fun Insets.asBox() = Box(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat())
 }
 
 private val RAIL_ACTIONS = setOf(
     PadControl.MENU, PadControl.FAST_FORWARD, PadControl.SAVE_STATE, PadControl.LOAD_STATE,
+    PadControl.SCREEN_SIZE, PadControl.MIC,
 )

@@ -7,6 +7,10 @@ object GameSession {
     @JvmStatic external fun nativeFrame(buttons: Int, video: Boolean, audio: Boolean): IntArray?
     @JvmStatic external fun nativeAnalogPad(enabled: Boolean): Boolean
     @JvmStatic external fun nativeSticks(lx: Int, ly: Int, rx: Int, ry: Int)
+    /** The pen on a pixel of the touch screen, below zero: off it. False: this core has none. */
+    @JvmStatic external fun nativePen(x: Int, y: Int): Boolean
+    /** Folds the console or unfolds it. False: it has no lid. */
+    @JvmStatic external fun nativeLid(closed: Boolean): Boolean
     /** What the game wants of its two motors now: strong in the upper 16 bits, weak in the lower. */
     @JvmStatic external fun nativeRumble(): Int
     @JvmStatic external fun nativeAchievementNotice(): String?

@@ -1,7 +1,9 @@
 package com.nostyra.launcher
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.RectF
 import android.util.Log
 import android.view.SurfaceHolder
@@ -35,6 +37,7 @@ internal class GameFramePresenter : AutoCloseable {
         val height: Int,
         val fillHeight: Boolean,
         val displayAspect: Float?,
+        val screens: List<RectF>,
     )
 
     private val pending = ArrayBlockingQueue<Picture>(1)
@@ -42,10 +45,10 @@ internal class GameFramePresenter : AutoCloseable {
 
     fun submit(
         surface: SurfaceHolder, pixels: IntArray, width: Int, height: Int, fillHeight: Boolean,
-        displayAspect: Float? = null,
+        displayAspect: Float? = null, screens: List<RectF> = emptyList(),
     ) {
         if (width <= 0 || height <= 0 || pixels.size != width * height) return
-        val picture = Picture(surface, pixels, width, height, fillHeight, displayAspect)
+        val picture = Picture(surface, pixels, width, height, fillHeight, displayAspect, screens)
         if (!pending.offer(picture)) {
             pending.poll()
             pending.offer(picture)
@@ -89,6 +92,10 @@ internal class GameFramePresenter : AutoCloseable {
     private fun draw(picture: Picture, bitmap: Bitmap) {
         val canvas = picture.surface.lockCanvas() ?: return
         try {
+            if (picture.screens.isNotEmpty()) {
+                drawScreens(canvas, picture, bitmap)
+                return
+            }
             canvas.drawColor(Color.BLACK)
             val bounds = gameFrameBounds(
                 picture.width, picture.height, canvas.width, canvas.height,
@@ -97,6 +104,16 @@ internal class GameFramePresenter : AutoCloseable {
             canvas.drawBitmap(bitmap, null, bounds, null)
         } finally {
             picture.surface.unlockCanvasAndPost(canvas)
+        }
+    }
+
+    /** The screens lie below each other in the picture, and anywhere on the display. */
+    private fun drawScreens(canvas: Canvas, picture: Picture, bitmap: Bitmap) {
+        canvas.drawColor(PadStyle.SCREEN)
+        val height = picture.height / picture.screens.size
+        picture.screens.forEachIndexed { index, screen ->
+            val part = Rect(0, index * height, picture.width, (index + 1) * height)
+            canvas.drawBitmap(bitmap, part, screen, null)
         }
     }
 }

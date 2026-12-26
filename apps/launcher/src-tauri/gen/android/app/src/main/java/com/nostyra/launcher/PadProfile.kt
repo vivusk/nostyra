@@ -1,20 +1,28 @@
 package com.nostyra.launcher
 
-internal enum class PadKind { SNES, PS1 }
+internal enum class PadKind { SNES, PS1, DS, N64 }
 
 internal data class PadProfile(val kind: PadKind, val label: String?, val accent: Int, val displayAspect: Float?)
 
 private val SNES_CORES = listOf("snes9x", "nostyra_snes")
 private val PS1_CORES = listOf("pcsx-rearmed", "nostyra_psx")
+private val DS_CORES = listOf("nostyra_nds")
+private val N64_CORES = listOf("nostyra_n64")
 
 internal fun padProfile(corePath: String?, systemLabel: String?): PadProfile {
     fun isOneOf(cores: List<String>) = cores.any { corePath?.endsWith("/libnostyra_$it.so") == true }
-    val playStation = isOneOf(PS1_CORES)
-    val snes = isOneOf(SNES_CORES)
+    val kind = when {
+        isOneOf(PS1_CORES) -> PadKind.PS1
+        isOneOf(DS_CORES) -> PadKind.DS
+        isOneOf(N64_CORES) -> PadKind.N64
+        else -> PadKind.SNES
+    }
+    val accent = if (kind == PadKind.PS1) 0xff5fb4ff else 0xff8b7cf6
+    val onTelevision = kind == PadKind.PS1 || kind == PadKind.N64 || isOneOf(SNES_CORES)
     return PadProfile(
-        if (playStation) PadKind.PS1 else PadKind.SNES,
+        kind,
         systemLabel?.takeIf { it.isNotBlank() },
-        if (playStation) 0xff5fb4ff.toInt() else 0xff8b7cf6.toInt(),
-        if (playStation || snes) 4f / 3f else null,
+        accent.toInt(),
+        if (onTelevision) 4f / 3f else null,
     )
 }

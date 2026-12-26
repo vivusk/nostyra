@@ -31,6 +31,7 @@ internal class PadButtonView(
     private var hitPad = 0f
     private var fontSize = 16f
     private var labelColor = PadStyle.TEXT
+    private var iconColor = PadStyle.ICON
     private var radius = 16f
     private var toolbar = false
     private var pointer = -1
@@ -47,6 +48,7 @@ internal class PadButtonView(
     fun style(
         shape: PadShape, unit: Float, hitPad: Float = 0f, fontSize: Float = 16f,
         labelColor: Int = PadStyle.TEXT, radius: Float = 16f, toolbar: Boolean = false,
+        iconColor: Int = PadStyle.ICON,
     ) {
         this.shape = shape
         this.unit = unit
@@ -55,6 +57,7 @@ internal class PadButtonView(
         this.labelColor = labelColor
         this.radius = radius
         this.toolbar = toolbar
+        this.iconColor = iconColor
         invalidate()
     }
 
@@ -86,7 +89,7 @@ internal class PadButtonView(
                 (bounds.centerX() - half).roundToInt(), (bounds.centerY() - half).roundToInt(),
                 (bounds.centerX() + half).roundToInt(), (bounds.centerY() + half).roundToInt(),
             )
-            if (!playStationGlyph) icon.setTint(if (active) accent else PadStyle.ICON)
+            if (!playStationGlyph) icon.setTint(if (active) accent else iconColor)
             icon.draw(canvas)
         } else {
             paint.color = labelColor

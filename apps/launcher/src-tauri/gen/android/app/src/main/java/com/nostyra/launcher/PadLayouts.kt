@@ -5,16 +5,28 @@ internal enum class PadControl(val label: String, val bit: Int? = null) {
     X("X", 9), Y("Y", 1), A("A", 8), B("B", 0),
     STICK_L("L3"), STICK_R("R3"),
     SELECT("Select", 2), START("Start", 3), FAST_FORWARD("Fast-forward"), MENU("Menu"),
-    SAVE_STATE("Quick save"), LOAD_STATE("Quick load");
+    SAVE_STATE("Quick save"), LOAD_STATE("Quick load"),
+    SCREEN_SIZE("Screen sizes"), MIC("Blow into the microphone", 14),
+    // The C buttons lie above the bits of a RetroPad; mobile_touch_controls.rs knows them.
+    C_UP("C up", 16), C_DOWN("C down", 17), C_LEFT("C left", 18), C_RIGHT("C right", 19);
 
-    fun label(kind: PadKind): String = if (kind == PadKind.SNES) label else when (this) {
-        L -> "L1"
-        R -> "R1"
-        X -> "△"
-        Y -> "□"
-        A -> "○"
-        B -> "×"
-        else -> label
+    fun label(kind: PadKind): String = when (kind) {
+        PadKind.SNES, PadKind.DS -> label
+        PadKind.PS1 -> when (this) {
+            L -> "L1"
+            R -> "R1"
+            X -> "△"
+            Y -> "□"
+            A -> "○"
+            B -> "×"
+            else -> label
+        }
+        PadKind.N64 -> when (this) {
+            L2 -> "Z"
+            B -> "A"
+            Y -> "B"
+            else -> label
+        }
     }
 }
 
@@ -31,8 +43,14 @@ internal fun Zone.place(
     shape: PadShape = PadShape.RECT, hitPadY: Int = 0,
 ) = Placement(control, this, x.toFloat(), y.toFloat(), w.toFloat(), h.toFloat(), shape, hitPadY.toFloat())
 
-internal fun padLayout(kind: PadKind, portrait: Boolean): List<Placement> {
-    if (kind == PadKind.PS1) return playStationLayout(portrait)
+/** [portrait]: the controls are below the picture. [view] matters to consoles with two screens. */
+internal fun padLayout(kind: PadKind, portrait: Boolean, view: ScreenView = ScreenView.EQUAL): List<Placement> {
+    when (kind) {
+        PadKind.PS1 -> return playStationLayout(portrait)
+        PadKind.DS -> return dualScreenLayout(portrait, view)
+        PadKind.N64 -> return nintendo64Layout(portrait)
+        PadKind.SNES -> {}
+    }
     val p = Zone.PORTRAIT
     val l = Zone.LEFT_RAIL
     val r = Zone.RIGHT_RAIL

@@ -13,6 +13,7 @@ import kotlin.math.abs
 internal class GameControls {
     private val axes = IntArray(4)
     private val sources = mutableMapOf<String, Int>()
+    val pen = GamePen()
     @Synchronized fun set(source: String, mask: Int) {
         if (mask == 0) sources.remove(source) else sources[source] = mask
     }
@@ -23,10 +24,12 @@ internal class GameControls {
     @Synchronized fun clear() {
         sources.clear()
         axes.fill(0)
+        pen.cancel()
     }
     @Synchronized fun clearTouch() {
         sources.keys.removeAll { it.startsWith("touch:") }
         axes.fill(0)
+        pen.cancel()
     }
     @Synchronized fun setTouchStick(right: Boolean, x: Int, y: Int) {
         val index = if (right) 2 else 0

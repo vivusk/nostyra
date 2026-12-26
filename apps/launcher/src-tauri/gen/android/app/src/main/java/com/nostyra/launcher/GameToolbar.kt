@@ -43,6 +43,8 @@ internal class GameToolbar(
         visibility = GONE
     }
 
+    private val saveButton = action("Quick save", R.drawable.ic_game_save, save)
+
     init {
         gravity = Gravity.CENTER_VERTICAL
         layoutDirection = LAYOUT_DIRECTION_LTR
@@ -61,7 +63,7 @@ internal class GameToolbar(
         showAnalog(false)
         addView(chipSpace, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         addView(rewindButton, actionParams())
-        addView(action("Quick save", R.drawable.ic_game_save, save), actionParams())
+        addView(saveButton, actionParams())
         addView(action("Quick load", R.drawable.ic_game_load, load), actionParams())
     }
 
@@ -81,7 +83,11 @@ internal class GameToolbar(
         rewindButton.active = held
     }
 
-    fun actionParams() = LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(2) }
+    /** First: before saving and loading, else at the end. */
+    fun addAction(button: PadButtonView, first: Boolean) =
+        addView(button, if (first) indexOfChild(saveButton) else childCount, actionParams())
+
+    private fun actionParams() = LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(2) }
 
     private fun action(label: String, icon: Int, click: () -> Unit) =
         PadButtonView(context, label, PadStyle.ICON, icon).apply {

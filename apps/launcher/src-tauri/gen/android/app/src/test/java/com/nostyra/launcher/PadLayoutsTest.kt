@@ -7,11 +7,15 @@ import org.junit.Test
 
 class PadLayoutsTest {
     @Test fun allLayoutsKeepTargetsInTheirZonesAndAvoidOverlap() {
-        for (kind in PadKind.entries) for (portrait in listOf(true, false)) {
-            val places = padLayout(kind, portrait)
+        for (kind in PadKind.entries) for (portrait in listOf(true, false)) for (view in ScreenView.order(portrait)) {
+            val places = padLayout(kind, portrait, view)
             assertEquals(places.size, places.map { it.control }.distinct().size)
             val width = if (portrait) PORTRAIT_WIDTH else RAIL_WIDTH
-            val height = if (portrait) PORTRAIT_HEIGHT else RAIL_HEIGHT
+            val height = when {
+                !portrait -> RAIL_HEIGHT
+                kind != PadKind.DS -> PORTRAIT_HEIGHT
+                else -> if (view == ScreenView.FULL) DUAL_FULL_HEIGHT else DUAL_PORTRAIT_HEIGHT
+            }
             for ((index, place) in places.withIndex()) {
                 val box = place.hitBox()
                 val minHeight = if (kind == PadKind.PS1 && portrait &&
@@ -23,6 +27,26 @@ class PadLayoutsTest {
                 }
             }
         }
+    }
+
+    @Test fun nintendoPadsHaveEveryButtonOfTheirConsole() {
+        fun bits(kind: PadKind, portrait: Boolean, view: ScreenView = ScreenView.EQUAL) =
+            padLayout(kind, portrait, view).mapNotNull { it.control.bit }.sorted()
+        val microphone = 14
+        for (view in listOf(ScreenView.EQUAL, ScreenView.FULL)) {
+            assertEquals(listOf(0, 1, 2, 3, 8, 9, 10, 11), bits(PadKind.DS, true, view))
+        }
+        assertEquals(listOf(0, 1, 2, 3, 8, 9, 10, 11, microphone), bits(PadKind.DS, false))
+        for (portrait in listOf(true, false)) {
+            // A, B, Start, L, R, Z and the C buttons above a RetroPad.
+            assertEquals(listOf(0, 1, 3, 10, 11, 12, 16, 17, 18, 19), bits(PadKind.N64, portrait))
+            val controls = padLayout(PadKind.N64, portrait).associateBy { it.control }
+            assertTrue(PadControl.STICK_L in controls && PadControl.DPAD in controls)
+            // Z, the stick and a C button at once: two thumbs and a finger.
+            val z = controls.getValue(PadControl.L2)
+            assertTrue(z.zone == Zone.LEFT_RAIL || portrait && z.x == 0f)
+        }
+        assertEquals(listOf("Z", "A", "B"), listOf(PadControl.L2, PadControl.B, PadControl.Y).map { it.label(PadKind.N64) })
     }
 
     private fun Placement.hitBox() = Box(x, y - hitPadY, x + w, y + h + hitPadY)
