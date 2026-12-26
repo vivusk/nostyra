@@ -1,8 +1,9 @@
 //! Storage-independent document provider seam for the mobile library scanner.
-use crate::mobile_staged_game::{accepts_extension, StagedGame};
+use crate::mobile_staged_game::{accepts_extension, is_disc_only, is_sheet, GameFiles, StagedGame};
 use game_library::{ScanFailure, ScanSummary, SystemCatalogs};
 use std::{
     collections::HashSet,
+    fs::File,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -22,6 +23,26 @@ pub struct Document {
 pub trait DocumentProvider {
     fn list(&self, tree: &str) -> Result<Vec<Document>, String>;
     fn stage(&self, uri: &str, limit: u64) -> Result<PathBuf, String>;
+    /// [`GameFiles::open`]
+    fn open(&self, _uri: &str) -> Option<(File, PathBuf)> {
+        None
+    }
+}
+
+/// The files of one game while it is identified.
+struct ScanFiles<'a, P>(&'a P, &'a AtomicBool);
+
+impl<P: DocumentProvider> GameFiles for ScanFiles<'_, P> {
+    fn copy(&self, uri: &str, limit: u64) -> Result<PathBuf, String> {
+        if self.1.load(Ordering::Relaxed) {
+            return Err("Scan cancelled.".into());
+        }
+        self.0.stage(uri, limit)
+    }
+
+    fn open(&self, uri: &str) -> Option<(File, PathBuf)> {
+        self.0.open(uri)
+    }
 }
 
 /// Complete discovery for all readable trees before relinking any files.
@@ -51,8 +72,7 @@ pub fn scan<P: DocumentProvider>(
     let mut hidden_tracks = HashSet::new();
     for (folder, files) in &listings {
         let mut ordered: Vec<_> = files.iter().collect();
-        ordered
-            .sort_by_key(|doc| !extension(doc).is_some_and(|ext| ext.eq_ignore_ascii_case("cue")));
+        ordered.sort_by_key(|doc| !extension(doc).is_some_and(is_sheet));
         for doc in ordered {
             if cancel.load(Ordering::Relaxed) {
                 return Ok(outcome);
@@ -73,7 +93,7 @@ pub fn scan<P: DocumentProvider>(
                 outcome.skipped += 1;
                 continue;
             }
-            let siblings = if ext.eq_ignore_ascii_case("cue") {
+            let siblings = if is_sheet(ext) {
                 files
                     .iter()
                     .filter(|entry| entry.parent == doc.parent)
@@ -82,12 +102,10 @@ pub fn scan<P: DocumentProvider>(
             } else {
                 Default::default()
             };
-            let staged = match StagedGame::new(&doc.uri, ext, &siblings, |uri, limit| {
-                if cancel.load(Ordering::Relaxed) {
-                    return Err("Scan cancelled.".into());
-                }
-                provider.stage(uri, limit)
-            }) {
+            // Everything that identifies a disc is ours, whatever core will play it.
+            let in_place = is_disc_only(ext);
+            let game_files = ScanFiles(provider, cancel);
+            let staged = match StagedGame::new(&doc.uri, ext, in_place, &siblings, &game_files) {
                 Ok(staged) => staged,
                 Err(error) => {
                     outcome.failures.push(ScanFailure {
@@ -146,7 +164,7 @@ fn identify(
     folder_id: i64,
     catalogs: &SystemCatalogs,
 ) -> Result<Option<storage_db::ScannedGame>, String> {
-    let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
+    let size = content_file_source::len(path).map_err(|e| e.to_string())?;
     let systems = crate::mobile_platform_catalog::MOBILE_SYSTEMS;
     let system =
         match system_catalog::classify_among(systems, ext, size, path, &disc_image::DiscImageProbe)
@@ -198,6 +216,8 @@ mod tests {
         files: HashMap<String, Result<Vec<u8>, String>>,
         cancel_after_stage: Option<std::sync::Arc<AtomicBool>>,
         staged_paths: Mutex<Vec<PathBuf>>,
+        /// Files can be opened in place, and have to be if only discs have their extension.
+        opens: bool,
     }
     impl DocumentProvider for FakeProvider {
         fn list(&self, tree: &str) -> Result<Vec<Document>, String> {
@@ -220,6 +240,13 @@ mod tests {
                 flag.store(true, Ordering::Relaxed);
             }
             Ok(path)
+        }
+        fn open(&self, uri: &str) -> Option<(File, PathBuf)> {
+            let bytes = self.files.get(uri)?.as_ref().ok()?;
+            let mut file = tempfile::tempfile().ok()?;
+            file.write_all(bytes).ok()?;
+            let link = tempfile::NamedTempFile::new().ok()?.path().to_owned();
+            self.opens.then_some((file, link))
         }
     }
     fn document(uri: &str, name: &str) -> Document {
@@ -331,6 +358,43 @@ mod tests {
             )
             .unwrap()
         );
+    }
+    #[cfg(unix)]
+    #[test]
+    fn scans_a_dreamcast_gdi_in_place_and_hides_its_tracks() {
+        const NAMES: [&str; 4] = [
+            "nostyra-test-dc (Track 1).bin",
+            "nostyra-test-dc (Track 2).raw",
+            "nostyra-test-dc (Track 3).bin",
+            "nostyra-test-dc.gdi",
+        ];
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../test-assets/roms");
+        for opens in [true, false] {
+            let (db, folders, catalogs) = setup();
+            let mut provider = FakeProvider {
+                opens,
+                ..Default::default()
+            };
+            for name in NAMES {
+                let bytes = std::fs::read(root.join(name)).unwrap();
+                provider.files.insert(name.into(), Ok(bytes));
+            }
+            let documents = NAMES.map(|name| document(name, name)).to_vec();
+            provider.folders.insert("content://a".into(), Ok(documents));
+            provider.folders.insert("content://b".into(), Ok(vec![]));
+            let summary = run(&provider, &db, &folders, &catalogs);
+            assert!(summary.folder_errors.is_empty() && summary.failures.is_empty());
+            let found = games(&db);
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert_eq!(found[0].rom_path, NAMES[3]);
+            assert_eq!(found[0].platform_id, system_catalog::DREAMCAST.id);
+            let system = &system_catalog::DREAMCAST;
+            let desktop = game_library::game_content_sha1(&root.join(NAMES[3]), system);
+            assert_eq!(found[0].sha1, desktop.unwrap());
+            // The sheet alone is copied.
+            let copies = provider.staged_paths.lock().unwrap().len();
+            assert_eq!(copies, if opens { 1 } else { 4 });
+        }
     }
     #[test]
     fn detached_game_save_survives_account_switch_and_readd() {

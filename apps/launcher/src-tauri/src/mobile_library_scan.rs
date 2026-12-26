@@ -2,11 +2,11 @@
 use crate::{
     app_state::{unix_now, AppState},
     mobile_library_scan_core::{self, Document, DocumentProvider},
-    mobile_rom_files::stage_file_up_to,
+    mobile_rom_files::{open_file, stage_file_up_to},
     mobile_staged_game::accepts_extension,
 };
 use serde::{Deserialize, Serialize};
-use std::{path::PathBuf, sync::atomic::AtomicBool};
+use std::{fs::File, path::PathBuf, sync::atomic::AtomicBool};
 use tauri::{plugin::PluginHandle, AppHandle, Manager};
 
 #[derive(Serialize)]
@@ -30,6 +30,8 @@ impl DocumentProvider for Provider<'_> {
                     .copied()
                     .filter(|ext| accepts_extension(system, ext))
             })
+            // Tracks of GDI sheets.
+            .chain(["raw"])
             .collect();
         let listing: Listing = self
             .0
@@ -39,6 +41,9 @@ impl DocumentProvider for Provider<'_> {
     }
     fn stage(&self, uri: &str, limit: u64) -> Result<PathBuf, String> {
         stage_file_up_to(self.0, uri, limit)
+    }
+    fn open(&self, uri: &str) -> Option<(File, PathBuf)> {
+        open_file(self.0, uri)
     }
 }
 pub fn scan(

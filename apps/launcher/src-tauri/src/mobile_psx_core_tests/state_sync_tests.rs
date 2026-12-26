@@ -127,14 +127,14 @@ fn staged_disc(folder: &Path) -> StagedGame {
         parent: None,
     };
     let siblings = [("nostyra-test-psx.bin", &document)].into();
-    StagedGame::new("content://cue", "cue", &siblings, |uri, _| {
+    let copy = |uri: &str, _: u64| {
         let ext = uri.trim_start_matches("content://");
         let copy = folder.join(format!("staged-{ext}"));
         let source = repo(&format!("test-assets/roms/nostyra-test-psx.{ext}"));
         fs::copy(source, &copy).map_err(|error| error.to_string())?;
         Ok(copy)
-    })
-    .unwrap()
+    };
+    StagedGame::new("content://cue", "cue", false, &siblings, &copy).unwrap()
 }
 
 #[test]

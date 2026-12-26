@@ -4,6 +4,7 @@ enum RomFolderError: String, Error {
     case unavailable = "Folder unavailable. Remove it in Settings and choose it again in Files."
     case invalid = "Invalid ROM document."
     case tooLarge = "This file exceeds the size limit."
+    case noSpace = "Not enough free space on this device for a copy of this game."
     case read = "Cannot read the file. Check the download in Files and rescan."
 }
 

@@ -5,9 +5,13 @@ import android.content.Intent
 import android.database.Cursor
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import app.tauri.annotation.InvokeArg
 import app.tauri.plugin.JSArray
 import java.io.File
+import java.util.UUID
 import androidx.activity.result.ActivityResult
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
@@ -43,6 +47,8 @@ class GameLaunchArgs { lateinit var core: String; lateinit var rom: String; late
 @TauriPlugin
 class RomTreePlugin(private val activity: Activity) : Plugin(activity) {
     companion object {
+        private const val LOCAL_STORAGE = "com.android.externalstorage.documents"
+
         fun clearStaging(cacheDir: File) {
             File(cacheDir, "rom-staging").listFiles()?.forEach { it.deleteRecursively() }
         }
@@ -200,33 +206,69 @@ class RomTreePlugin(private val activity: Activity) : Plugin(activity) {
         } catch (error: Exception) { invoke.reject("Could not open game") }
     }
 
+    /** A fresh path in the staging folder, which is emptied when the app starts. */
+    private fun stagingPath(): File {
+        val folder = File(activity.cacheDir, "rom-staging")
+        check(folder.isDirectory || folder.mkdirs()) { "Cannot create staging folder" }
+        return File(folder, "rom-${UUID.randomUUID()}.tmp")
+    }
+
+    /**
+     * Hands over the descriptor of a file on this device, to read it in place. Only the system's
+     * own storage promises that: a file of a cloud provider may be read over the network.
+     */
+    @Command
+    fun openFile(invoke: Invoke) {
+        try {
+            val uri = Uri.parse(invoke.parseArgs(TreeArgs::class.java).uri)
+            val reply = JSObject().put("path", stagingPath().absolutePath)
+            if (uri.authority == LOCAL_STORAGE) {
+                activity.contentResolver.openFileDescriptor(uri, "r")?.use { file ->
+                    if (OsConstants.S_ISREG(Os.fstat(file.fileDescriptor).st_mode)) {
+                        reply.put("fd", file.detachFd())
+                    }
+                }
+            }
+            invoke.resolve(reply)
+        } catch (_: Exception) {
+            invoke.reject("Cannot open the file in the selected folder")
+        }
+    }
+
     @Command
     fun stageFile(invoke: Invoke) {
         var temporary: File? = null
         try {
             val args = invoke.parseArgs(StageFileArgs::class.java)
             require(args.limit in 0..(4L * 1024 * 1024 * 1024))
-            val uri = Uri.parse(args.uri)
-            val stagingDir = File(activity.cacheDir, "rom-staging")
-            if (!stagingDir.isDirectory && !stagingDir.mkdirs()) throw IllegalStateException("Cannot create staging folder")
-            temporary = File.createTempFile("rom-", ".tmp", stagingDir)
-            val input = activity.contentResolver.openInputStream(uri) ?: throw IllegalStateException("Cannot open ROM")
-            input.use { source -> temporary.outputStream().use { target ->
-                val buffer = ByteArray(65536)
-                var total = 0L
-                while (true) {
-                    val count = source.read(buffer)
-                    if (count < 0) break
-                    total += count
-                    if (total > args.limit) throw IllegalStateException("ROM is too large")
-                    target.write(buffer, 0, count)
-                }
-            } }
-            invoke.resolve(JSObject().put("path", temporary.absolutePath))
+            val file = stagingPath().also { temporary = it }
+            val source = activity.contentResolver.openAssetFileDescriptor(Uri.parse(args.uri), "r")
+                ?: throw IllegalStateException("Cannot open ROM")
+            source.use {
+                // -1 if the provider does not know it.
+                if (it.length > checkNotNull(file.parentFile).usableSpace) throw NoSpace()
+                it.createInputStream().use { input -> file.outputStream().use { target ->
+                    val buffer = ByteArray(65536)
+                    var total = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > args.limit) throw IllegalStateException("ROM is too large")
+                        target.write(buffer, 0, count)
+                    }
+                } }
+            }
+            invoke.resolve(JSObject().put("path", file.absolutePath))
         } catch (error: Exception) {
             temporary?.delete()
-            invoke.reject("Cannot read ROM from selected folder")
+            val full = error is NoSpace || (error.cause as? ErrnoException)?.errno == OsConstants.ENOSPC
+            invoke.reject(
+                if (full) "Not enough free space on this device for a copy of this game."
+                else "Cannot read ROM from selected folder"
+            )
         }
     }
 
+    private class NoSpace : Exception()
 }

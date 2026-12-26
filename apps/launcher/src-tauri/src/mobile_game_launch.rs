@@ -121,8 +121,10 @@ pub fn start(app: &AppHandle, game_id: i64, resume: bool) -> CommandResult<()> {
     let files = siblings
         .as_ref()
         .map_or_else(|_| Default::default(), |files| files.files());
-    let stage = |uri: &str, limit| mobile_rom_files::stage_file_up_to(plugin.inner(), uri, limit);
-    let staged = StagedGame::new(&game.rom_path, extension, &files, stage)
+    // Only cores that read through `content_file_source`. The discs of this one are the largest.
+    let in_place = resolution.core.id == system_catalog::NOSTYRA_DREAMCAST.id;
+    let folder = mobile_rom_files::FolderFiles(plugin.inner());
+    let staged = StagedGame::new(&game.rom_path, extension, in_place, &files, &folder)
         .map_err(|error| CommandError::new("storage", error))?;
     let rom = staged.rom.clone();
     // Kept only when the game starts: a notice nobody saw is shown the next time.
