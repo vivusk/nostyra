@@ -29,13 +29,16 @@ use register::*;
 struct Window {
     left: i32,
     top: i32,
+    /// Lines at the top that are left out.
+    unused: i32,
     dots: i32,
     lines: i32,
 }
 
 const NTSC_WINDOW: Window = Window {
     left: 108,
-    top: 37,
+    top: 34,
+    unused: 1,
     dots: 640,
     lines: 237,
 };
@@ -43,6 +46,7 @@ const NTSC_WINDOW: Window = Window {
 const PAL_WINDOW: Window = Window {
     left: 128,
     top: 44,
+    unused: 0,
     dots: 640,
     lines: 288,
 };
@@ -137,20 +141,23 @@ impl Vi {
         // Both fields together show every line of an interlaced picture. If they lie between
         // each other in RAM, each field steps over the lines of the other one. If not, the
         // scale lets each field run over the whole picture.
-        let width = across(right - left).min(MAX_WIDTH as i32);
+        let width = across(right - left);
         let is_odd = self.is_interlaced() && self.odd_field;
-        let woven = self.is_interlaced() && r[CONTROL] & 1 << 6 != 0 && stride as i32 >= 2 * width;
+        let woven = self.is_interlaced()
+            && r[CONTROL] & 1 << 6 != 0
+            && stride as i32 >= 2 * width.min(MAX_WIDTH as i32);
         let most = (MAX_HEIGHT / if woven { 2 } else { 1 }) as i32;
         let canvas = (canvas.0, canvas.1.min(most));
         // Odd fields come half a line later, and games begin them one line earlier.
         let top = top + if is_odd { 2 } else { 0 };
         let bottom = bottom + if is_odd { 2 } else { 0 };
         let x = across(left - window.left);
-        let y = down((top - window.top) >> 1);
+        let y = down((top - window.top) / 2 - window.unused);
         // What lies outside is cut off.
         let (cut_left, cut_top) = ((-x).max(0), (-y).max(0));
         let (x, y) = (x + cut_left, y + cut_top);
-        let shown = (width - hidden - cut_left).min(canvas.0 - x);
+        let width = (width - cut_left).min(MAX_WIDTH as i32);
+        let shown = (width - hidden).min(canvas.0 - x);
         let height = (down((bottom - top) / 2) - cut_top).min(canvas.1 - y);
         if shown <= 0 || height <= 0 || kind < 2 || stride == 0 {
             return None;
@@ -158,11 +165,12 @@ impl Vi {
         let size = if kind == 3 { 4 } else { 2 };
         let mode = r[CONTROL] >> 8 & 3;
         Some(Screen {
-            origin: (r[ORIGIN] as usize & 0x00FF_FFFF) + cut_top as usize * stride * size,
+            origin: (r[ORIGIN] as usize & 0x00FF_FFFF)
+                + (cut_top as usize * stride + cut_left as usize) * size,
             stride,
             size,
             width: width as usize,
-            left: (hidden_left + cut_left) as usize,
+            left: hidden_left as usize,
             place: Place {
                 x: x as usize,
                 y: y as usize,

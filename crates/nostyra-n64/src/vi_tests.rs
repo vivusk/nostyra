@@ -81,7 +81,31 @@ fn what_lies_outside_is_cut_off() {
     television.show();
     let ((width, height), columns, rows) = television.seen();
     assert_eq!((width, height, columns, rows), (625, 237, 0..617, 0..237));
-    assert_eq!(television.line(300, 0), 6);
+    assert_eq!(television.line(300, 0), 5);
+
+    // Wider than the television on both sides.
+    let mut television = Television::new(false, 84..756, 37..511);
+    television.show();
+    assert_eq!(television.seen().1, 0..625);
+}
+
+/// Windows count half-lines. The first line that is seen, and where.
+#[test]
+fn a_window_can_begin_in_the_middle_of_a_line() {
+    for (top, line, y) in [
+        (5, 16, 0),
+        (15, 11, 0),
+        (33, 2, 0),
+        (34, 2, 0),
+        (36, 1, 0),
+        (38, 1, 1),
+        (41, 1, 2),
+    ] {
+        let mut television = Television::new(false, 108..748, top..top + 474);
+        television.show();
+        let rows = television.seen().2;
+        assert_eq!((television.line(300, y), rows.start), (line, y), "{top}");
+    }
 }
 
 /// Nothing of the last picture stays around the next one.
