@@ -13,8 +13,11 @@ const SHEET_LIMIT: u64 = 64 * 1024;
 /// For patches, and for games of the systems with small ones.
 pub const ROM_LIMIT: u64 = 32 * 1024 * 1024;
 
+/// Files that phones list as a game. Not playlists, and no CDI images: only the desktop has a
+/// core that reads them.
 pub fn accepts_extension(system: &SystemSpec, ext: &str) -> bool {
-    system.has_extension(ext) && !(system.media == Media::Disc && ext.eq_ignore_ascii_case("m3u"))
+    let left_out = ["m3u", "cdi"].iter().any(|e| ext.eq_ignore_ascii_case(e));
+    system.has_extension(ext) && !(system.media == Media::Disc && left_out)
 }
 
 pub fn is_sheet(ext: &str) -> bool {
@@ -258,10 +261,10 @@ mod tests {
         ] {
             assert_eq!(limit_for(ext), limit, "{ext}");
         }
-        let discs = ["gdi", "cue", "chd", "cdi"];
+        let discs = ["gdi", "cue", "chd"];
         assert!(discs.iter().all(|ext| is_disc_only(ext)));
-        // Mega Drive games are .bin files as well, and playlists are not on phones.
-        assert!(["bin", "sfc", "m3u", "raw"]
+        // Mega Drive games are .bin files as well; playlists and CDI are not on phones.
+        assert!(["bin", "sfc", "m3u", "cdi", "raw"]
             .iter()
             .all(|ext| !is_disc_only(ext)));
     }
