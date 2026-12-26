@@ -7,6 +7,8 @@ use crate::decode::decode;
 use crate::memory::{Memory, OPS, RAM};
 use crate::op::{kind as k, Op};
 use crate::plain::{self, After};
+use crate::wait;
+use crate::walk::Start;
 
 /// The instruction in a slot, or one that is not decoded for good. Rare enough for a function of
 /// its own. T goes in and out by value: the main loop keeps it in a register.
@@ -35,32 +37,13 @@ fn place(address: u32) -> usize {
     address as usize % RAM / 2
 }
 
-/// Registers when a loop that may only wait was last at its end.
-pub struct Waiting {
-    at: usize,
-    time: u64,
-    r: [u32; 16],
-    t: u32,
-}
-
-impl Waiting {
-    pub fn new() -> Self {
-        Self {
-            at: usize::MAX,
-            time: 0,
-            r: [0; 16],
-            t: 0,
-        }
-    }
-
-    pub fn forget(&mut self) {
-        self.at = usize::MAX;
-    }
+/// Whether a program can run there.
+pub fn is_code(address: u32) -> bool {
+    address >> 29 != 7 && address >> 26 & 7 == 3
 }
 
 /// Runs until `bus.next_event`, or until the processor sleeps. `clock` is the time.
 pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64) {
-    let is_code = |address: u32| address >> 29 != 7 && address >> 26 & 7 == 3;
     if cpu.pc & 1 != 0 || !is_code(cpu.pc) {
         bus.lose_program(cpu.pc);
         *clock = (*clock).max(bus.next_event);
@@ -69,7 +52,6 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
     let mut time = *clock;
     let mut t = cpu.t;
     let mut at = place(cpu.pc);
-    bus.waiting.forget();
 
     macro_rules! rest {
         () => {
@@ -153,22 +135,15 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
             }
         }};
     }
-    /// A jump to a place nearby, at the end of a loop that might only wait.
+    /// A jump to a place nearby, maybe at the end of a loop that only waits.
     macro_rules! jump_back {
-        ($op:expr, $slots:expr) => {{
+        ($op:expr) => {{
             let distance = $op.distance();
-            let from = at;
             let target = (at + 1).wrapping_add_signed(distance as isize);
-            if (-LONGEST_WAIT..0).contains(&distance) && time < bus.next_event {
-                let period = Op(memory.ops[target & (OPS - 1)]).rest();
-                if period != 0
-                    && is_waiting(cpu, t, &memory, bus, (target, from, $slots), (time, period))
-                {
-                    // As many rounds as fit, and the one in which the event is noticed.
-                    let rounds = (bus.next_event - time).div_ceil(period);
-                    bus.count_waiting(rounds * period);
-                    time += rounds * period;
-                }
+            if distance < 0 && time >= bus.watch.look_at && time < bus.next_event {
+                let from = at;
+                let start = Start { from, target, time };
+                time = wait::look(cpu, t, memory.again(), bus, start);
             }
             jump_near!(target);
         }};
@@ -207,14 +182,14 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
             }
             k::Bt => {
                 if t != 0 {
-                    jump_back!(op, 0);
+                    jump_back!(op);
                 } else {
                     enter!(at);
                 }
             }
             k::Bf => {
                 if t == 0 {
-                    jump_back!(op, 0);
+                    jump_back!(op);
                 } else {
                     enter!(at);
                 }
@@ -223,7 +198,7 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
                 let jumps = (t != 0) == (op.kind() == k::BtS);
                 slot!(op);
                 if jumps {
-                    jump_back!(op, 1);
+                    jump_back!(op);
                 } else {
                     // The slot may have touched something.
                     jump_near!(at + 1);
@@ -231,7 +206,7 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
             }
             k::Bra => {
                 slot!(op);
-                jump_back!(op, 1);
+                jump_back!(op);
             }
             k::Bsr => {
                 cpu.pr = address!(at + 1);
@@ -333,7 +308,7 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
                 match op.kind() {
                     k::Bt | k::Bf => {
                         if (t != 0) == (op.kind() == k::Bt) {
-                            jump_back!(op, 0);
+                            jump_back!(op);
                         } else {
                             jump_near!(at);
                         }
@@ -353,48 +328,6 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
             }
         }
     }
-}
-
-/// The longest loop that is looked at, in instructions.
-const LONGEST_WAIT: i32 = 12;
-
-/// Whether a loop from `start` to the jump before `end` does nothing but wait: it stores
-/// nothing, reads nothing that changes by itself, and has come round without changing a register.
-/// Then it goes on like that until an event.
-#[inline(never)]
-fn is_waiting(
-    cpu: &Cpu,
-    t: u32,
-    memory: &Memory<'_>,
-    bus: &mut Bus,
-    (start, end, slots): (usize, usize, usize),
-    (time, period): (u64, u64),
-) -> bool {
-    // Any other way round takes longer than the loop itself.
-    let is_next_round = bus.waiting.at == end && bus.waiting.time + period == time;
-    let is_same = is_next_round && bus.waiting.t == t && bus.waiting.r == cpu.r;
-    if is_same && !std::mem::take(&mut bus.has_read_changing) {
-        return (start..end - 1).all(|at| only_looks(Op(memory.ops[at & (OPS - 1)]).kind()))
-            && (slots == 0 || only_looks(Op(memory.ops[(end - 1) & (OPS - 1)]).slot().kind()));
-    }
-    bus.has_read_changing = false;
-    bus.waiting = Waiting {
-        at: end,
-        time,
-        r: cpu.r,
-        t,
-    };
-    false
-}
-
-/// Whether an instruction changes nothing but R0 to R15 and T.
-fn only_looks(kind: u8) -> bool {
-    (k::Nop..=k::LoadL).contains(&kind)
-        || (k::LoadAtB..=k::LoadGbrL).contains(&kind)
-        || (k::Add..=k::CmpStr).contains(&kind)
-        || (k::ExtsB..=k::TstImm).contains(&kind)
-        || (k::Rotl..=k::Shlr16).contains(&kind)
-        || matches!(kind, k::TstB | k::Dt | k::ClrT | k::SetT | k::Stc)
 }
 
 #[cfg(test)]

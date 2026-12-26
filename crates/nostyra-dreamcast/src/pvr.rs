@@ -91,7 +91,44 @@ impl Registers {
         } else {
             13_500_000
         };
-        (u64::from(lines) * dots * CLOCK / rate).max(1)
+        u64::from(lines) * dots * CLOCK / rate
+    }
+
+    /// The line that the beam is on, so long after it began a passage.
+    fn line_at(&self, time: u64) -> u32 {
+        let whole = 1 << 12;
+        let line = (time * whole + whole - 1) / self.time_of(whole as u32).max(1);
+        let line = line.min(0x400) as u32;
+        // The times are rounded, so it may be the next one.
+        let line = line + u32::from(self.time_of(line + 1) <= time);
+        line - u32::from(line > 0 && self.time_of(line) > time)
+    }
+
+    /// The next line after `line` where something happens.
+    fn next_line(&self, line: u32) -> u32 {
+        let lines = self.lines();
+        let at_line = self.get(reg::LINE_INTERRUPT);
+        let wanted = at_line & 0x3FF;
+        let wanted = match at_line >> 12 & 3 {
+            0 => wanted,
+            1 if wanted != 0 => (line / wanted + 1) * wanted,
+            1 => lines,
+            _ => line + 1,
+        };
+        let interrupts = self.get(reg::PICTURE_INTERRUPT);
+        let events = [
+            interrupts & 0x3FF,
+            interrupts >> 16 & 0x3FF,
+            wanted,
+            self.last_line(),
+        ];
+        let events = events.into_iter().filter(|&event| event > line);
+        events.min().unwrap_or(lines).min(lines)
+    }
+
+    /// Where a picture ends. Whatever a program sets, there has to be an end.
+    fn last_line(&self) -> u32 {
+        (self.get(reg::SYNC_BLANK) & 0x3FF).min(self.lines() - 1)
     }
 
     /// Lines of one passage of the beam.
@@ -114,7 +151,7 @@ impl Registers {
     }
 
     pub fn frame_rate(&self) -> f64 {
-        CLOCK as f64 / self.time_of(self.lines()) as f64
+        CLOCK as f64 / self.time_of(self.lines()).max(1) as f64
     }
 }
 
@@ -246,15 +283,39 @@ impl Pvr {
     }
 }
 
+impl Pvr {
+    /// The line that the beam is on. After the last one until the next passage begins.
+    fn line_now(&self, now: u64) -> u32 {
+        if self.line >= self.registers.lines() {
+            return self.line;
+        }
+        let line = self.registers.line_at(now - self.line_since);
+        line.clamp(self.line, self.registers.lines())
+    }
+
+    /// When the next line begins. The first one begins with an event.
+    fn line_ends_at(&self, now: u64) -> u64 {
+        self.line_since + self.registers.time_of(self.line_now(now) + 1)
+    }
+}
+
 impl Bus {
+    /// When the register changes by itself.
+    pub fn pvr_changes_at(&self, offset: u32, now: u64) -> u64 {
+        if offset == reg::SYNC_STATUS {
+            self.pvr.line_ends_at(now)
+        } else {
+            u64::MAX
+        }
+    }
+
     pub fn read_pvr(&mut self, offset: u32) -> u32 {
         match offset {
             reg::SYNC_STATUS => {
-                self.has_read_changing = true;
                 let registers = &self.pvr.registers;
                 let blank = registers.get(reg::SYNC_BLANK);
                 let (from, to) = (blank & 0x3FF, blank >> 16 & 0x3FF);
-                let line = self.pvr.line;
+                let line = self.pvr.line_now(self.now);
                 let is_blank = if from <= to {
                     (from..to).contains(&line)
                 } else {
@@ -278,6 +339,27 @@ impl Bus {
                 self.pvr.sort_tiles();
             }
             _ => {}
+        }
+        let sets_beam = matches!(
+            offset,
+            reg::SYNC_LOAD
+                | reg::SYNC_CONTROL
+                | reg::SYNC_BLANK
+                | reg::SHOW_CONTROL
+                | reg::PICTURE_INTERRUPT
+                | reg::LINE_INTERRUPT
+        );
+        if sets_beam && value != self.pvr.registers.get(offset) {
+            // The beam goes on from the line where it is.
+            let line = self.pvr.line_now(self.now);
+            let begun = self.pvr.line_since + self.pvr.registers.time_of(line);
+            let part = self.now.saturating_sub(begun);
+            self.pvr.registers.set(offset, value);
+            self.pvr.line = line;
+            self.pvr.line_since = self
+                .now
+                .saturating_sub(self.pvr.registers.time_of(line) + part);
+            self.plan_line(self.now);
         }
         self.pvr.registers.set(offset, value);
         match offset {
@@ -360,40 +442,61 @@ impl Bus {
 
     /// The beam comes to a line where something happens. True where a picture ends.
     pub fn begin_line(&mut self, time: u64) -> bool {
-        let registers = &self.pvr.registers;
-        let lines = registers.lines();
-        self.pvr.line += 1;
-        if self.pvr.line >= lines {
+        if self.pvr.line_now(time) >= self.pvr.registers.lines() {
             self.pvr.line = 0;
-            if registers.is_interlaced() {
-                self.pvr.field ^= 1;
-            } else {
-                self.pvr.field = 0;
-            }
+            self.pvr.field = u32::from(self.pvr.registers.is_interlaced()) & !self.pvr.field;
             self.pvr.line_since = time;
+        } else {
+            self.pvr.line = self.pvr.line_now(time);
         }
+        let registers = &self.pvr.registers;
         let line = self.pvr.line;
-        let next = self.pvr.line_since + registers.time_of(line + 1);
-        self.due[Event::Line as usize] = next.max(time + 1);
         let interrupts = registers.get(reg::PICTURE_INTERRUPT);
-        let blank = registers.get(reg::SYNC_BLANK);
         let at_line = registers.get(reg::LINE_INTERRUPT);
-        if line == interrupts & 0x3FF {
-            self.interrupt(normal::PICTURE_ENDS);
-        }
-        if line == interrupts >> 16 & 0x3FF {
-            self.interrupt(normal::PICTURE_BEGINS);
-        }
+        let is_end = line == registers.last_line();
         let wanted = at_line & 0x3FF;
         let is_wanted = match at_line >> 12 & 3 {
             0 => line == wanted,
             1 => wanted != 0 && line.is_multiple_of(wanted),
             _ => true,
         };
+        self.plan_line(time);
+        if line == interrupts & 0x3FF {
+            self.interrupt(normal::PICTURE_ENDS);
+        }
+        if line == interrupts >> 16 & 0x3FF {
+            self.interrupt(normal::PICTURE_BEGINS);
+        }
         if is_wanted {
             self.interrupt(normal::LINE);
         }
-        // Whatever a program sets, there has to be an end.
-        line == (blank & 0x3FF).min(lines - 1)
+        is_end
+    }
+
+    fn plan_line(&mut self, now: u64) {
+        let pvr = &self.pvr;
+        let next = pvr.registers.next_line(pvr.line);
+        let time = pvr.line_since + pvr.registers.time_of(next);
+        self.schedule(Event::Line, time.max(now + 1));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_beam_is_where_the_time_says() {
+        let mut registers = Registers([0; REGISTERS]);
+        for (dots, fast) in [(857, 0), (857, 1 << 23), (863, 0), (0, 1 << 23), (1023, 0)] {
+            registers.set(reg::SYNC_LOAD, 524 << 16 | dots);
+            registers.set(reg::SHOW_CONTROL, fast);
+            for line in 0..525 {
+                let (begin, end) = (registers.time_of(line), registers.time_of(line + 1));
+                for time in [begin, begin + 1, (begin + end) / 2, end - 1] {
+                    assert_eq!(registers.line_at(time), line, "{dots} dots, time {time}");
+                }
+            }
+        }
     }
 }

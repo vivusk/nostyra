@@ -104,6 +104,15 @@ impl OnChip {
             .max_by_key(|pending| pending.0)
     }
 
+    /// The first and the last count of a running timer between two times, if that is what the
+    /// address means. An event would come before it begins again.
+    pub fn counts_between(&self, address: u32, from: u64, to: u64) -> Option<(u32, u32)> {
+        let register = address.checked_sub(0xFFD8_0008)? as usize / 4;
+        let timer = self.timers.get(register / 3)?;
+        let is_running = register % 3 == 1 && self.running >> (register / 3) & 1 != 0;
+        is_running.then(|| (timer.count_at(from), timer.count_at(to)))
+    }
+
     pub fn finish_dma(&mut self, channel: usize, length: u32) {
         let channel = &mut self.dma[channel];
         channel.source = channel.source.wrapping_add(length);
@@ -169,10 +178,7 @@ impl Bus {
                 let timer = &chip.timers[register / 3];
                 match register % 3 {
                     0 => timer.reload,
-                    1 if chip.running >> (register / 3) & 1 != 0 => {
-                        self.has_read_changing = true;
-                        timer.count_at(self.now)
-                    }
+                    1 if chip.running >> (register / 3) & 1 != 0 => timer.count_at(self.now),
                     1 => timer.count,
                     _ => timer.control,
                 }

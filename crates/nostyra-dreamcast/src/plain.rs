@@ -13,6 +13,11 @@ use crate::op::{kind as k, Op};
 const PLACE: u32 = 0x1C00_0000;
 const MAIN: u32 = 0x0C00_0000;
 
+/// Whether an address is in main memory, for a program that reaches it with loads and stores.
+pub fn is_main(address: u32) -> bool {
+    (address ^ MAIN) & PLACE == 0
+}
+
 /// The registers of a number of 64 bits.
 #[inline(always)]
 fn pair(f: &[u32; 32], n: usize) -> [u32; 2] {

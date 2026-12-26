@@ -9,7 +9,7 @@ use crate::memory::Memory;
 use crate::onchip::OnChip;
 use crate::profile::Profile;
 use crate::pvr::Pvr;
-use crate::run::Waiting;
+use crate::wait::Watch;
 
 /// Half cycles of the SH-4 per second.
 pub const CLOCK: u64 = 400_000_000;
@@ -54,13 +54,21 @@ pub struct Bus {
 
     // Not part of a state.
     pub sines: Sines,
-    pub waiting: Waiting,
-    /// The program has read something that changes without an event.
-    pub has_read_changing: bool,
+    pub watch: Watch,
     has_new_code: bool,
     has_fault: bool,
     pub profile: Profile,
     pub messages: Messages,
+}
+
+/// What a program would read from now on until another time, if no event comes.
+pub enum Look {
+    Same(u32),
+    Between(u32, u32),
+    /// It changes at this time.
+    SameUntil(u64),
+    /// Reading changes something, or nobody can say.
+    Unknown,
 }
 
 /// What a programmer wants to know: calls and addresses that are not there.
@@ -117,8 +125,7 @@ impl Bus {
             flash: vec![0xFF; 0x2_0000],
             own_cache: Box::new([0; 0x2000]),
             sines: Sines::new(),
-            waiting: Waiting::new(),
-            has_read_changing: false,
+            watch: Watch::new(),
             has_new_code: false,
             has_fault: false,
             profile: Profile::default(),
@@ -129,8 +136,8 @@ impl Bus {
     /// Puts back what follows from the rest of a state.
     pub fn after_loading(&mut self, clock: u64) {
         self.aica.after_loading(clock);
-        self.waiting.forget();
-        (self.has_read_changing, self.has_new_code, self.has_fault) = (false, false, false);
+        self.watch.forget();
+        (self.has_new_code, self.has_fault) = (false, false);
         self.pvr.tiles.after_loading();
         self.pvr.vram.touch_all();
         self.pvr.renderer.forget(&mut self.pvr.vram);
@@ -202,6 +209,40 @@ impl Bus {
         }
     }
 
+    /// Looks at registers without changing anything.
+    pub fn look_at(
+        &mut self,
+        memory: Memory<'_>,
+        address: u32,
+        size: u32,
+        from: u64,
+        to: u64,
+    ) -> Look {
+        if address >= 0xFF00_0000 {
+            if let Some((first, last)) = self.onchip.counts_between(address, from, to) {
+                return if size == 4 && last <= first {
+                    Look::Between(last, first)
+                } else {
+                    Look::Unknown
+                };
+            }
+        }
+        let place = address & 0x1FFF_FFFF;
+        let changes_at = match place {
+            _ if (0xFFD8_0000..0xFFD9_0000).contains(&address) => u64::MAX,
+            0x005F_6800..=0x005F_7FFF if !Asic::is_drive(place) => u64::MAX,
+            0x005F_8000..=0x005F_9FFF => self.pvr_changes_at(place & 0x1FFC, from),
+            _ => return Look::Unknown,
+        };
+        if to >= changes_at {
+            return Look::SameUntil(changes_at);
+        }
+        let now = std::mem::replace(&mut self.now, from);
+        let value = self.read(memory, address, size);
+        self.now = now;
+        Look::Same(value)
+    }
+
     pub fn write(&mut self, memory: Memory<'_>, address: u32, size: u32, value: u32) {
         if address >= 0xE000_0000 {
             return self.write_onchip(memory, address, size, value);
@@ -258,18 +299,9 @@ impl Bus {
                     value | u32::from(byte) << (8 * i)
                 })
             }
-            0x0070_0000..=0x0070_FFFF => {
-                self.has_read_changing = true;
-                self.aica.read(place & 0xFFFF, self.now)
-            }
-            0x0071_0000..=0x0071_000B => {
-                self.has_read_changing = true;
-                self.aica.read_calendar(place & 15, self.now)
-            }
-            0x0080_0000..=0x00FF_FFFF => {
-                self.has_read_changing = true;
-                self.aica.read_memory(place, size, self.now)
-            }
+            0x0070_0000..=0x0070_FFFF => self.aica.read(place & 0xFFFF, self.now),
+            0x0071_0000..=0x0071_000B => self.aica.read_calendar(place & 15, self.now),
+            0x0080_0000..=0x00FF_FFFF => self.aica.read_memory(place, size, self.now),
             // No modem.
             0x0060_0000..=0x0060_07FF => 0,
             _ => {

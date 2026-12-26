@@ -37,6 +37,7 @@ pub mod exception {
     pub const ILLEGAL_SLOT: u32 = 0x1A0;
 }
 
+#[derive(Clone)]
 pub struct Cpu {
     pub r: [u32; 16],
     /// R0 to R7 of the bank that is not in use.

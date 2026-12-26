@@ -54,6 +54,11 @@ const DRIVE_LAST: u32 = 0x8FF;
 const SOUND_DMA: u32 = 0x1000;
 
 impl Asic {
+    /// Reading registers of the disc drive changes something.
+    pub fn is_drive(place: u32) -> bool {
+        (DRIVE_FIRST..=DRIVE_LAST).contains(&(place - 0x005F_6800))
+    }
+
     pub fn new() -> Self {
         Self {
             registers: [0; REGISTERS],
@@ -104,10 +109,7 @@ impl Bus {
             0x08C => 0,
             C2D_START => u32::from(self.due[Event::PvrDma as usize] != u64::MAX),
             MAPLE_START => u32::from(self.due[Event::MapleDone as usize] != u64::MAX),
-            DRIVE_FIRST..=DRIVE_LAST => {
-                self.has_read_changing = true;
-                self.read_drive(offset - DRIVE_FIRST)
-            }
+            DRIVE_FIRST..=DRIVE_LAST => self.read_drive(offset - DRIVE_FIRST),
             _ => self.asic.register(offset),
         }
     }

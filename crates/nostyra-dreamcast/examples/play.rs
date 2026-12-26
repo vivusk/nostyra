@@ -2,6 +2,7 @@
 //! `cargo run --release -p nostyra-dreamcast --example play -- <game> <folder> <step>...`
 //! with steps such as `600` (frames), `start:5` (a button for so many frames), `shot`,
 //! `save:<file>`, `load:<file>`, `ram:<file>`, `threads:3`, `hash`, `messages`, `where`;
+//! `nowait` runs all rounds of loops that only wait;
 //! `sound:<file>` writes what was heard since the last one as a WAV file.
 
 #[path = "../tests/random/mod.rs"]
@@ -97,6 +98,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             "threads" => console.set_threads(value.parse()?),
             "sound" => save_sound(&std::mem::take(&mut sound), value)?,
+            "nowait" => console.bus.watch.is_off = true,
             "messages" => console.bus.messages.is_on = true,
             "where" => println!("{}", console.describe()),
             _ => {
