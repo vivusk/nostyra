@@ -20,7 +20,8 @@ fn saved_file_shorter_equal_or_longer_than_the_buffer() {
 #[test]
 fn an_unsettled_memory_ends_where_the_file_does() {
     let settled = |len| SaveFileLength {
-        settled: Some(len),
+        file: Some(len),
+        unsettled: Some(4),
         ..SaveFileLength::default()
     };
     let region = [1, 0xFF, 0xFF, 0xFF];
@@ -28,4 +29,6 @@ fn an_unsettled_memory_ends_where_the_file_does() {
     assert_eq!(part_in_file(&[1, 2, 3, 4], settled(2)), [1, 2, 3, 4]);
     assert_eq!(part_in_file(&region, settled(8)), region, "file is longer");
     assert_eq!(part_in_file(&region, SaveFileLength::default()), region);
+    // The core knows the chip now: it is larger than the file, which was written too early.
+    assert_eq!(part_in_file(&region[..3], settled(2)), &region[..3]);
 }

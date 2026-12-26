@@ -41,8 +41,10 @@ impl BatteryMemory {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SaveFileLength {
     resized: Option<ResizedSave>,
-    /// Length of the file, for `CoreSpec::save_ram_settles_late`.
-    settled: Option<usize>,
+    /// Length of the file.
+    file: Option<usize>,
+    /// `CoreSpec::unsettled_save_ram`.
+    unsettled: Option<usize>,
 }
 
 /// A save file of another length than the core's memory, as it was loaded. It stays as
@@ -66,7 +68,6 @@ pub struct SramPersistence {
     trims_file: bool,
     /// `resized` until the first write.
     length: SaveFileLength,
-    settles_late: bool,
     /// Battery RAM that is kept in a second file, too.
     mirror: Option<MirroredSave>,
 }
@@ -85,14 +86,12 @@ impl SramPersistence {
                     last_check: Instant::now(),
                     trims_file: false,
                     length: SaveFileLength::default(),
-                    settles_late: false,
                     mirror: Some(mirror),
                 };
             }
         }
         let mut save = Self::load(BatteryMemory::SaveRam, path, session);
-        save.settles_late = paths.core.save_ram_settles_late;
-        save.length.settled = save.length.settled.filter(|_| save.settles_late);
+        save.length.unsettled = paths.core.unsettled_save_ram;
         save
     }
 
@@ -110,7 +109,7 @@ impl SramPersistence {
             match std::fs::read(&path) {
                 Ok(bytes) => {
                     trims_file = copy_saved_into(region, &bytes);
-                    length.settled = Some(bytes.len());
+                    length.file = Some(bytes.len());
                     length.resized = (bytes.len() != region.len()).then(|| ResizedSave {
                         memory: crc32fast::hash(region),
                         file: crc32fast::hash(&bytes),
@@ -137,7 +136,6 @@ impl SramPersistence {
             last_check: Instant::now(),
             trims_file,
             length,
-            settles_late: false,
             mirror: None,
         }
     }
@@ -177,7 +175,8 @@ impl SramPersistence {
                 let written = part_in_file(region, self.length).len();
                 self.length = SaveFileLength {
                     resized: None,
-                    settled: self.settles_late.then_some(written),
+                    file: Some(written),
+                    ..self.length
                 };
                 self.last_saved.clear();
                 self.last_saved.extend_from_slice(region);
@@ -211,8 +210,10 @@ fn copy_saved_into(region: &mut [u8], saved: &[u8]) -> bool {
 /// how large the memory of the game is (a state from before the game first wrote brings that
 /// back) and there is nothing behind the length of the file.
 fn part_in_file(region: &[u8], length: SaveFileLength) -> &[u8] {
-    let split = length.settled.and_then(|len| region.split_at_checked(len));
-    match split {
+    let file = length
+        .file
+        .filter(|_| length.unsettled == Some(region.len()));
+    match file.and_then(|len| region.split_at_checked(len)) {
         Some((part, rest)) if rest.iter().all(|&byte| byte == 0xFF) => part,
         _ => region,
     }

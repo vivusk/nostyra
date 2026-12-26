@@ -57,7 +57,7 @@ fn own_cores_are_bundled_trials_without_quirks_of_the_old_cores() {
             multitap: core.multitap,
             memory_cards: core.memory_cards,
             visible_save_file: core.visible_save_file,
-            save_ram_settles_late: core.save_ram_settles_late,
+            unsettled_save_ram: core.unsettled_save_ram,
             analog_sticks: core.analog_sticks,
             extra_pad_actions: core.extra_pad_actions,
             rumble: core.rumble,
