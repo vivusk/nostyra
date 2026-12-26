@@ -932,8 +932,8 @@ web it is the only core of the system.
   3. Rename each one: remove `PSP%2FSAVEDATA%2F<save>%2F` at the beginning and `.before-import-…` at the end. If a
      `%2F` is left, it stands for `/`, and `%25` stands for `%`.
 - **Save states** have about 37 MB each, so ten slots and the resume point of one game take about 400 MB. They do not
-  contain in-game saves: loading a state never takes one back. **The core is not finished, and an update may make older states unusable.
-  In-game saves stay, so save in the game, too.** Run-ahead and rewind are off (the pause menu says why).
+  contain in-game saves: loading a state never takes one back. **The core is
+  young, so save in the game, too.** Run-ahead and rewind are off (the pause menu says why).
 - **On the web only saves are kept.** Updates and add-ons (DLC) are not read there, and what else a game writes is gone
   when you close it; Nostyra tells you.
 - **`memory-stick.conflict-<time>` in the save folder** (web): another app or browser changed the saves of this game while
@@ -946,7 +946,9 @@ web it is the only core of the system.
   than on the console on phones and in the browser.
 - **Letters can look different.** Games that use the fonts of the console get letters from the free font Noto Sans. Japanese and
   Korean letters of these fonts show as `_`. Games that draw their own letters are not affected.
-- Not there: the on-screen keyboard, network and ad hoc play, UMD Video.
+- **Games that ask for a name** get a keyboard on the screen, used with the pad; the buttons are named below it. It has Latin
+  letters, digits, signs and Russian letters. Japanese ones cannot be typed.
+- Not there: network and ad hoc play, UMD Video. Games that ask for a network are told that there is no connection.
 
 ### Nintendo DS
 
