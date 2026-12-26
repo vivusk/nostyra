@@ -68,6 +68,8 @@ mod mobile_achievements;
 mod mobile_core_change_backup;
 #[cfg(any(mobile, test))]
 mod mobile_core_library_id;
+#[cfg(any(mobile, test))]
+mod mobile_core_notices;
 #[cfg(mobile)]
 mod mobile_drive_account;
 #[cfg(any(mobile, test))]

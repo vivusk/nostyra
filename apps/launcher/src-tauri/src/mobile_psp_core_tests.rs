@@ -1,16 +1,18 @@
 //! Our PSP core with the parts a phone session is made of: states that are larger than those
 //! of the other cores, and the saves on the memory stick, which the core writes by itself.
-//! Skipped, with a note, when the core was not built (`NOSTYRA_REQUIRE_OWN_CORES=1`: it fails).
+//! What it says goes to the player. Skipped, with a note, when the core was not built (`NOSTYRA_REQUIRE_OWN_CORES=1`: it fails).
 
 #![allow(clippy::unwrap_used, clippy::expect_used)] // test code: panics are the failure signal
 
 use std::fs;
 use std::path::PathBuf;
+use std::time::Instant;
 
 use libretro_host::{CoreSession, NullAudioSink, NullInputSource, NullVideoSink, SessionConfig};
 use system_catalog::NOSTYRA_PSP;
 use tempfile::TempDir;
 
+use crate::mobile_core_notices::CoreNotices;
 use crate::mobile_game_saves::GameSaves;
 use crate::mobile_psx_core_tests::{library, ready, repo};
 use crate::mobile_state_container::MAX_STATE;
@@ -123,4 +125,46 @@ fn mobile_psp_saves_on_the_stick_and_continues_a_large_state() {
     playing.allow_states_of(bytes);
     playing.load().unwrap();
     playing.save().unwrap();
+}
+
+/// Says of the save in `sfo`, a `PARAM.SFO`, that it is encrypted, as those of a console are.
+fn encrypt(sfo: &mut [u8]) {
+    let word = |at: usize| u32::from_le_bytes(sfo[at..at + 4].try_into().unwrap()) as usize;
+    let (keys, values, entries) = (word(8), word(12), word(16));
+    let is_wanted = |entry: &usize| {
+        let key = keys + (word(*entry) & 0xFFFF);
+        sfo[key..].starts_with(b"SAVEDATA_PARAMS\0")
+    };
+    let entry = (0..entries).map(|i| 20 + 16 * i).find(is_wanted).unwrap();
+    let flags = values + word(entry + 12);
+    sfo[flags] = 0x41;
+}
+
+/// The test program saves at its start.
+#[test]
+fn mobile_psp_says_that_a_save_is_encrypted_while_the_game_runs() {
+    let Some(_lock) = ready(&[library(&NOSTYRA_PSP)]) else {
+        return;
+    };
+    let phone = Phone::new();
+    let said = || {
+        let mut playing = phone.start();
+        let mut notices = CoreNotices::default();
+        let mut said = Vec::new();
+        for _ in 0..60 {
+            playing.run(1);
+            let messages = playing.session.take_core_messages();
+            said.extend(notices.notice(messages, Instant::now()));
+        }
+        said
+    };
+    assert_eq!(said(), [""; 0]);
+    let path = phone.saves.join(DATA).with_file_name("PARAM.SFO");
+    let mut sfo = fs::read(&path).unwrap();
+    encrypt(&mut sfo);
+    fs::write(&path, &sfo).unwrap();
+    let said = said();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].starts_with("This save is encrypted"), "{said:?}");
+    assert_eq!(fs::read(&path).unwrap(), sfo, "it stays");
 }
