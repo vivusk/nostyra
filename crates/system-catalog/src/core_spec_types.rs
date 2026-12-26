@@ -153,6 +153,10 @@ pub struct CoreSpec {
     /// shows as memory (`libretro_host::RETRO_MEMORY_SAVE_FILE`): resume points are
     /// compared with it, too. Other cores answer that memory id with something else.
     pub visible_save_file: Option<&'static str>,
+    /// The battery RAM counts as the largest there is until the game has written, as only that
+    /// tells which chip its card has: what is empty (0xFF) behind the save file is no part of
+    /// it. The core must start with such an empty memory.
+    pub save_ram_settles_late: bool,
     /// Second copy of the battery RAM for a core that reads another file than
     /// `save.srm` (which phones and the web edition share).
     pub save_ram_mirror: Option<SaveRamMirror>,
@@ -206,6 +210,7 @@ pub const CORE_DEFAULTS: CoreSpec = CoreSpec {
     state_stem_prefix: "",
     save_ram_file: None,
     visible_save_file: None,
+    save_ram_settles_late: false,
     save_ram_mirror: None,
     rtc_file: None,
     analog_sticks: None,

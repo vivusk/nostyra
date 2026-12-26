@@ -37,10 +37,18 @@ impl BatteryMemory {
     }
 }
 
+/// How the save file differs in length from the core's memory.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SaveFileLength {
+    resized: Option<ResizedSave>,
+    /// Length of the file, for `CoreSpec::save_ram_settles_late`.
+    settled: Option<usize>,
+}
+
 /// A save file of another length than the core's memory, as it was loaded. It stays as
 /// it is until the memory changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ResizedSave {
+struct ResizedSave {
     /// CRC32 of the whole memory right after the load.
     memory: u32,
     /// CRC32 of the file.
@@ -56,8 +64,9 @@ pub struct SramPersistence {
     /// The file is longer than the core's memory: keep it as `<file>.bak` before the
     /// first write trims it.
     trims_file: bool,
-    /// Until the first write.
-    resized: Option<ResizedSave>,
+    /// `resized` until the first write.
+    length: SaveFileLength,
+    settles_late: bool,
     /// Battery RAM that is kept in a second file, too.
     mirror: Option<MirroredSave>,
 }
@@ -75,12 +84,16 @@ impl SramPersistence {
                     last_saved: region.to_vec(),
                     last_check: Instant::now(),
                     trims_file: false,
-                    resized: None,
+                    length: SaveFileLength::default(),
+                    settles_late: false,
                     mirror: Some(mirror),
                 };
             }
         }
-        Self::load(BatteryMemory::SaveRam, path, session)
+        let mut save = Self::load(BatteryMemory::SaveRam, path, session);
+        save.settles_late = paths.core.save_ram_settles_late;
+        save.length.settled = save.length.settled.filter(|_| save.settles_late);
+        save
     }
 
     /// Loads `path` into the core's `memory` if both exist. The core's size is read
@@ -92,12 +105,13 @@ impl SramPersistence {
     pub fn load(memory: BatteryMemory, path: PathBuf, session: &mut CoreSession) -> Self {
         let mut last_saved = Vec::new();
         let mut trims_file = false;
-        let mut resized = None;
+        let mut length = SaveFileLength::default();
         if let Some(region) = memory.region(session) {
             match std::fs::read(&path) {
                 Ok(bytes) => {
                     trims_file = copy_saved_into(region, &bytes);
-                    resized = (bytes.len() != region.len()).then(|| ResizedSave {
+                    length.settled = Some(bytes.len());
+                    length.resized = (bytes.len() != region.len()).then(|| ResizedSave {
                         memory: crc32fast::hash(region),
                         file: crc32fast::hash(&bytes),
                     });
@@ -122,14 +136,15 @@ impl SramPersistence {
             last_saved,
             last_check: Instant::now(),
             trims_file,
-            resized,
+            length,
+            settles_late: false,
             mirror: None,
         }
     }
 
-    /// The loaded file, while it still has another length than the memory.
-    pub fn resized_save(&self) -> Option<ResizedSave> {
-        self.resized
+    /// For [`sidecar_crc32`].
+    pub fn file_length(&self) -> SaveFileLength {
+        self.length
     }
 
     /// Call every frame; flushes at most once per `FLUSH_INTERVAL`.
@@ -155,11 +170,15 @@ impl SramPersistence {
         }
         let written: io::Result<()> = match &mut self.mirror {
             Some(mirror) => mirror.write(region),
-            None => write_atomically(&self.path, region),
+            None => write_atomically(&self.path, part_in_file(region, self.length)),
         };
         match written {
             Ok(()) => {
-                self.resized = None;
+                let written = part_in_file(region, self.length).len();
+                self.length = SaveFileLength {
+                    resized: None,
+                    settled: self.settles_late.then_some(written),
+                };
                 self.last_saved.clear();
                 self.last_saved.extend_from_slice(region);
                 tracing::info!(path = %self.path.display(), "battery save written");
@@ -188,6 +207,17 @@ fn copy_saved_into(region: &mut [u8], saved: &[u8]) -> bool {
     saved.len() > region.len()
 }
 
+/// What of the core's memory belongs into the save file: all, unless the core does not know yet
+/// how large the memory of the game is (a state from before the game first wrote brings that
+/// back) and there is nothing behind the length of the file.
+fn part_in_file(region: &[u8], length: SaveFileLength) -> &[u8] {
+    let split = length.settled.and_then(|len| region.split_at_checked(len));
+    match split {
+        Some((part, rest)) if rest.iter().all(|&byte| byte == 0xFF) => part,
+        _ => region,
+    }
+}
+
 /// CRC32 of the core's SRAM as it is now (what the next flush writes), `None` when
 /// the game has no SRAM.
 pub fn sram_crc32(session: &mut CoreSession) -> Option<u32> {
@@ -195,13 +225,16 @@ pub fn sram_crc32(session: &mut CoreSession) -> Option<u32> {
 }
 
 /// CRC32 of the save file that belongs to the core's SRAM as it is now: what the next
-/// flush writes, or the file as loaded (`resized`) if there is nothing to write.
+/// flush writes, or the file as loaded if there is nothing to write.
 /// Recorded in state sidecars so the launcher, which hashes the file, can spot a save
 /// newer than a resume point.
-pub fn sidecar_crc32(session: &mut CoreSession, resized: Option<ResizedSave>) -> Option<u32> {
+pub fn sidecar_crc32(session: &mut CoreSession, length: SaveFileLength) -> Option<u32> {
     let memory = sram_crc32(session)?;
-    let unchanged = resized.filter(|save| save.memory == memory);
-    Some(unchanged.map_or(memory, |save| save.file))
+    if let Some(unchanged) = length.resized.filter(|save| save.memory == memory) {
+        return Some(unchanged.file);
+    }
+    let region = session.save_ram_mut()?;
+    Some(crc32fast::hash(part_in_file(region, length)))
 }
 
 /// CRC32 of the save file that the core writes by itself, as it would write it now. Only for

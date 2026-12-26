@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::PoisonError;
 
 use libretro_host::{CoreSession, NullAudioSink, NullVideoSink};
-use system_catalog::{SystemSpec, GB, GBA, GBC, GENESIS, GG, NES, SG1000, SMS, SNES};
+use system_catalog::{SystemSpec, GB, GBA, GBC, GENESIS, GG, NES, NINTENDO_64, SG1000, SMS, SNES};
 
 use crate::core_switch_save_backup::back_up;
 use crate::game_save_data::GameSaveData;
@@ -22,6 +22,7 @@ use crate::runner_held_input::HeldInput;
 use crate::runner_real_core_suite::{core_path, load_session_with, repo, scratch, CORE_LOCK};
 
 mod game_boy_clock_tests;
+mod late_length_tests;
 mod lynx_eeprom_tests;
 mod nes_eeprom_tests;
 mod playstation_cards_tests;
@@ -49,7 +50,9 @@ impl Game<'_> {
     fn play<R>(&self, core_id: &str, play: impl FnOnce(&mut CoreSession) -> R) -> R {
         let paths = self.paths(core_id);
         back_up(&paths);
-        let options = runner_core_options::resolve(paths.core, &[]);
+        // Drawn without a graphics card, whatever the machine; other cores ignore the key.
+        let software = ("mupen64plus-rdp-plugin".to_owned(), "angrylion".to_owned());
+        let options = runner_core_options::resolve(paths.core, &[software]);
         let mut session = load_session_with(core_id, &self.rom, &paths.saves_dir, &options);
         let mut saves = GameSaveData::load(&paths, &mut session, 0);
         let result = play(&mut session);
@@ -95,10 +98,10 @@ fn test_rom(extension: &str) -> PathBuf {
 }
 
 /// A save of `len` bytes as an earlier session left it: boot counter 1, the marker and
-/// recognisable data to the end.
+/// recognisable data to the end. The Nintendo 64 program writes 8 bytes at once.
 fn earlier_save(len: usize) -> Vec<u8> {
     let mut save: Vec<u8> = (0..len).map(|i| (i % 251) as u8).collect();
-    save[..2].copy_from_slice(&[1, 0xA5]);
+    save[..8].copy_from_slice(&[1, 0xA5, 0, 0, 0, 0, 0, 0]);
     save
 }
 
@@ -139,7 +142,7 @@ fn check_exchange(system: &'static SystemSpec, extension: &str, len: usize, core
 #[test]
 fn cross_core_save_exchange_battery_ram_both_ways() {
     let _lock = CORE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-    let games: [(&'static SystemSpec, &str, usize, [&str; 2]); 8] = [
+    let games: [(&'static SystemSpec, &str, usize, [&str; 2]); 9] = [
         (&SNES, "sfc", 2048, ["snes9x", "nostyra_snes"]),
         (&NES, "nes", 8192, ["mesen", "nostyra_nes"]),
         (&GB, "gb", 8192, ["mgba", "nostyra_gb"]),
@@ -149,6 +152,13 @@ fn cross_core_save_exchange_battery_ram_both_ways() {
         (&GENESIS, "gen", 1024, ["genesis_plus_gx", "nostyra_sega"]),
         (&SMS, "sms", 1024, ["genesis_plus_gx", "nostyra_sega"]),
         (&GG, "gg", 1024, ["genesis_plus_gx", "nostyra_sega"]),
+        // EEPROM, four Controller Paks, SRAM and Flash in one file.
+        (
+            &NINTENDO_64,
+            "z64",
+            296_960,
+            ["mupen64plus-next", "nostyra_n64"],
+        ),
     ];
     for (system, extension, len, [old, own]) in games {
         if available([old, own]) {

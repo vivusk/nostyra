@@ -50,7 +50,7 @@ impl GameSaveData {
     pub fn load(paths: &RunnerDataPaths, session: &mut CoreSession, slot: u8) -> Self {
         let sram = SramPersistence::load_save_ram(paths, session);
         let mut states = SaveStateSlots::for_game(paths);
-        states.set_resized_save(sram.resized_save());
+        states.set_save_file_length(sram.file_length());
         states.set_uses_save_file(uses_save_file(paths, session));
         Self {
             sram,
@@ -81,7 +81,7 @@ impl GameSaveData {
         self.real_frames += 1;
         if self.persist {
             self.sram.flush_if_due(session);
-            self.states.set_resized_save(self.sram.resized_save());
+            self.states.set_save_file_length(self.sram.file_length());
             self.rtc.flush_if_due(session);
         }
     }
@@ -196,7 +196,7 @@ impl GameSaveData {
             return; // netplay guest: the host's save stays the host's
         }
         self.sram.flush(session);
-        self.states.set_resized_save(self.sram.resized_save());
+        self.states.set_save_file_length(self.sram.file_length());
         self.rtc.flush(session);
     }
 }

@@ -24,7 +24,7 @@ use libretro_host::{CoreSession, HostError};
 
 use crate::hardcore_gate::{HardcoreGate, HardcoreLoadRefused};
 use crate::runner_data_paths::RunnerDataPaths;
-use crate::sram_persistence::{save_file_crc32, sidecar_crc32, ResizedSave};
+use crate::sram_persistence::{save_file_crc32, sidecar_crc32, SaveFileLength};
 use crate::state_file_guard::StateFileGuard;
 use crate::state_load_checks::{check_state_size, unserialize_or_restore};
 
@@ -43,8 +43,8 @@ pub struct SaveStateSlots {
     max_state_bytes: u64,
     /// CRC of the soft-patch file found at start (sidecar `rom_patch_crc32`).
     rom_patch_crc32: Option<u32>,
-    /// The save file differs in length from the core's SRAM (sidecar `sram_crc32`).
-    resized_save: Option<ResizedSave>,
+    /// How the save file differs in length from the core's SRAM (sidecar `sram_crc32`).
+    save_file_length: SaveFileLength,
     /// The core shows the save file it writes by itself and uses the one on disk (sidecar
     /// `save_file_crc32`).
     uses_save_file: bool,
@@ -61,7 +61,7 @@ impl SaveStateSlots {
             stem_prefix,
             max_state_bytes,
             rom_patch_crc32: None,
-            resized_save: None,
+            save_file_length: SaveFileLength::default(),
             uses_save_file: false,
             guard: StateFileGuard::default(),
             hardcore: HardcoreGate::default(),
@@ -84,8 +84,8 @@ impl SaveStateSlots {
     }
 
     /// What the SRAM persistence knows of the save file now (after each load and flush).
-    pub fn set_resized_save(&mut self, save: Option<ResizedSave>) {
-        self.resized_save = save;
+    pub fn set_save_file_length(&mut self, length: SaveFileLength) {
+        self.save_file_length = length;
     }
 
     /// Whether the core uses the save file that it writes by itself. One it cannot read stays
@@ -165,7 +165,7 @@ impl SaveStateSlots {
             core_name: session.core_info().name.clone(),
             core_version: session.core_info().version.clone(),
             created_at,
-            sram_crc32: sidecar_crc32(session, self.resized_save),
+            sram_crc32: sidecar_crc32(session, self.save_file_length),
             save_file_crc32: self
                 .uses_save_file
                 .then(|| save_file_crc32(session))

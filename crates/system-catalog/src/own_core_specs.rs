@@ -162,6 +162,7 @@ pub const NOSTYRA_NDS: CoreSpec = CoreSpec {
     systems: &["nds"],
     netplay: NetplaySupport::No,
     multitap: &[SINGLE_PLAYER],
+    save_ram_settles_late: true,
     player_options: &[drawing_thread("nostyra_nds_drawing_thread", true)],
     lid: Some(LidSwitch {
         key: "nostyra_nds_lid",

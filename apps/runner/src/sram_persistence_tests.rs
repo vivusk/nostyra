@@ -1,6 +1,6 @@
 //! How a save file of any length goes into the core's buffer.
 
-use super::copy_saved_into;
+use super::{copy_saved_into, part_in_file, SaveFileLength};
 
 #[test]
 fn saved_file_shorter_equal_or_longer_than_the_buffer() {
@@ -15,4 +15,17 @@ fn saved_file_shorter_equal_or_longer_than_the_buffer() {
     let mut region = vec![0; 2];
     assert!(copy_saved_into(&mut region, &[7, 8, 9]));
     assert_eq!(region, [7, 8]);
+}
+
+#[test]
+fn an_unsettled_memory_ends_where_the_file_does() {
+    let settled = |len| SaveFileLength {
+        settled: Some(len),
+        ..SaveFileLength::default()
+    };
+    let region = [1, 0xFF, 0xFF, 0xFF];
+    assert_eq!(part_in_file(&region, settled(2)), &region[..2]);
+    assert_eq!(part_in_file(&[1, 2, 3, 4], settled(2)), [1, 2, 3, 4]);
+    assert_eq!(part_in_file(&region, settled(8)), region, "file is longer");
+    assert_eq!(part_in_file(&region, SaveFileLength::default()), region);
 }
