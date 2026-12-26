@@ -1,6 +1,6 @@
 //! Both native frontends call on one emulation thread, which owns the core.
 use crate::{
-    mobile_game_saves::GameSaves,
+    mobile_game_saves::{core_files, CoreFiles, GameSaves},
     mobile_pad_input::{AnalogPad, PadInput},
     mobile_save_checkpoint,
     mobile_state_slots::StateSlots,
@@ -175,10 +175,8 @@ impl GameSession {
         }
         // Another core may answer with its battery RAM.
         let mut core_notice = None;
-        if spec.is_some_and(|spec| spec.visible_save_file.is_some()) {
-            if let Some(content) = core.save_file() {
-                saves.core_loaded_its_file(content);
-            }
+        if GameSaves::core_has_files(spec) {
+            saves.core_loaded_its_files(core_files(&mut core));
             core_notice = Some(core.take_core_messages().join("\n")).filter(|s| !s.is_empty());
         }
         let slots = StateSlots::open(
@@ -187,7 +185,7 @@ impl GameSession {
             states,
             rom,
             &core.core_info().name,
-            saves.writes_core_file(),
+            saves.writes_core_files(),
         )
         .map_err(|e| e.to_string())?;
         let achievements = crate::mobile_achievements::take()
@@ -221,11 +219,14 @@ impl GameSession {
     pub(crate) fn flush(&mut self) -> Result<(), String> {
         let save = self.core.save_ram_mut().map(|region| region.to_vec());
         let clock = self.core.rtc_mut().map(|region| region.to_vec());
-        // Our PlayStation core writes memory card 2 by itself, a second or two after the game
-        // has saved. The app may not live that long in the background.
-        let core_file = self.saves.writes_core_file().then(|| self.core.save_file());
-        let core_file = core_file.flatten().map(<[u8]>::to_vec);
-        self.saves.flush(save, clock, core_file)
+        // Our PlayStation core writes memory card 2 by itself, the Dreamcast's all four, a
+        // second or two after the game has saved. The app may not live that long in the
+        // background.
+        let mut files = CoreFiles::new();
+        if self.saves.writes_core_files() {
+            files = core_files(&mut self.core);
+        }
+        self.saves.flush(save, clock, files)
     }
 
     /// One-time message about states or saves of this game.

@@ -18,7 +18,7 @@ use tempfile::TempDir;
 
 use crate::commands::resume_point::{read_resume_point, ResumeWarning};
 use crate::commands::state_load_rule::StateLoadRule;
-use crate::mobile_game_saves::GameSaves;
+use crate::mobile_game_saves::{core_files, GameSaves};
 use crate::mobile_pad_input::{AnalogPad, PadInput};
 use crate::mobile_state_slots::StateSlots;
 
@@ -38,7 +38,7 @@ const CARDS: [&str; 2] = [
 const RESUME_POINT: i32 = -1;
 const CROSS: u32 = 1;
 
-fn repo(path: &str) -> PathBuf {
+pub(crate) fn repo(path: &str) -> PathBuf {
     let launcher = Path::new(env!("CARGO_MANIFEST_DIR"));
     launcher.join("../../..").join(path)
 }
@@ -49,7 +49,7 @@ fn built(file: &str) -> PathBuf {
     tests.ancestors().nth(2).unwrap().join(file)
 }
 
-fn library(core: &CoreSpec) -> PathBuf {
+pub(crate) fn library(core: &CoreSpec) -> PathBuf {
     let (prefix, ext) = (
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_EXTENSION,
@@ -67,7 +67,7 @@ pub(crate) fn one_session_at_a_time() -> MutexGuard<'static, ()> {
 }
 
 /// The right to play, if everything is here.
-fn ready(files: &[PathBuf]) -> Option<MutexGuard<'static, ()>> {
+pub(crate) fn ready(files: &[PathBuf]) -> Option<MutexGuard<'static, ()>> {
     let missing: Vec<_> = files.iter().filter(|file| !file.exists()).collect();
     if missing.is_empty() {
         return Some(one_session_at_a_time());
@@ -138,12 +138,12 @@ impl Phone {
         })
         .unwrap();
         saves.load_save(session.save_ram_mut().unwrap()).unwrap();
-        if core.visible_save_file.is_some() {
-            saves.core_loaded_its_file(session.save_file().unwrap());
+        if GameSaves::core_has_files(Some(core)) {
+            saves.core_loaded_its_files(core_files(&mut session));
         }
         let name = session.core_info().name.clone();
         let states = self.folder("states");
-        let in_use = saves.writes_core_file();
+        let in_use = saves.writes_core_files();
         let slots =
             StateSlots::open(core.id, &self.saves, states, &self.rom, &name, in_use).unwrap();
         Playing {
@@ -206,9 +206,7 @@ impl Playing {
 
     fn try_flush(&mut self) -> Result<(), String> {
         let save = self.session.save_ram_mut().map(|save| save.to_vec());
-        let card = self.saves.writes_core_file();
-        let card = card.then(|| self.session.save_file().unwrap().to_vec());
-        self.saves.flush(save, None, card)
+        self.saves.flush(save, None, core_files(&mut self.session))
     }
 
     fn numbers(&mut self) -> [u8; 2] {

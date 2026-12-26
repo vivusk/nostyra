@@ -141,6 +141,8 @@ mod cloud_test_harness;
 #[cfg(test)]
 mod cloud_unit_guard_tests;
 #[cfg(test)]
+mod mobile_dreamcast_core_tests;
+#[cfg(test)]
 mod mobile_psx_core_tests;
 
 use std::sync::atomic::{AtomicBool, Ordering};

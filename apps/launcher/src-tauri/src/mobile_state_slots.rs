@@ -23,6 +23,8 @@ pub enum StateSlots {
         /// The core shows the save file it writes by itself (`CoreSpec::visible_save_file`),
         /// and uses the one on disk. One it cannot read never matches its memory.
         uses_save_file: bool,
+        /// The core has memory cards named after the game (`CoreSpec::card_file_endings`).
+        has_card_files: bool,
         notice: Option<String>,
     },
     Legacy {
@@ -31,22 +33,24 @@ pub enum StateSlots {
     },
 }
 impl StateSlots {
-    /// `uses_save_file`: `GameSaves::writes_core_file`.
+    /// `writes_core_files`: `GameSaves::writes_core_files`.
     pub fn open(
         id: &str,
         save: &Path,
         directory: PathBuf,
         rom: &Path,
         name: &str,
-        uses_save_file: bool,
+        writes_core_files: bool,
     ) -> io::Result<Self> {
         if system_catalog::mobile_core_shares_states(id) {
             let spec = system_catalog::core(id);
+            let has_card_files = spec.is_some_and(|spec| !spec.card_file_endings.is_empty());
             return Ok(Self::Shared {
                 directory: save.into(),
                 prefix: spec.map_or("", |spec| spec.state_stem_prefix),
                 strict: spec.is_some_and(|spec| spec.strict_state_version),
-                uses_save_file,
+                uses_save_file: writes_core_files && !has_card_files,
+                has_card_files,
                 notice: legacy::notice_for_core(spec, &directory, name),
             });
         }
@@ -142,6 +146,7 @@ impl StateSlots {
                 directory,
                 prefix,
                 uses_save_file,
+                has_card_files,
                 ..
             } => {
                 sidecar.created_at = std::time::SystemTime::now()
@@ -151,6 +156,11 @@ impl StateSlots {
                 sidecar.sram_crc32 = core.save_ram_mut().map(|ram| crc32fast::hash(ram));
                 if *uses_save_file {
                     sidecar.save_file_crc32 = core.save_file().map(crc32fast::hash);
+                }
+                if *has_card_files {
+                    let cards = core.own_save_files().into_iter();
+                    let crc = |(name, card): (String, &[u8])| (name, crc32fast::hash(card));
+                    sidecar.card_files_crc32 = cards.map(crc).collect();
                 }
                 shared::write(directory, prefix, slot, &sidecar, &bytes)
             }
