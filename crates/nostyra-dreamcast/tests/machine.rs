@@ -39,8 +39,8 @@ fn run(console: &mut Console, frames: u32, outputs: Outputs) {
 /// These numbers came from a Mac with ARM. All computers must find the same; what
 /// WebAssembly finds is compared by examples/web/harness.mjs.
 #[test]
-fn random_programs_end_alike_on_all_computers() {
-    let results: Vec<String> = (0..12)
+fn random_programs_and_pictures_end_alike_on_all_computers() {
+    let results: Vec<String> = (0..random::RESULTS)
         .map(|seed| format!("{:016x}", result(seed)))
         .collect();
     assert_eq!(

@@ -157,15 +157,155 @@ pub fn state(console: &mut Console) -> Vec<u8> {
     state
 }
 
-/// The state after a frame with a random program.
+/// Programs, then pictures.
+pub const PROGRAMS: u32 = 12;
+pub const RESULTS: u32 = 24;
+
+/// The state after a frame with a random program, or after a random picture.
 pub fn result(seed: u32) -> u64 {
     let Ok(mut console) = Console::with_program(program(seed)) else {
         return 0;
     };
-    let nothing = Outputs {
-        video: false,
-        audio: false,
-    };
-    console.step(&Input::NONE, nothing);
+    if seed < PROGRAMS {
+        let nothing = Outputs {
+            video: false,
+            audio: false,
+        };
+        console.step(&Input::NONE, nothing);
+    } else {
+        draw(
+            &mut console,
+            &mut Random(seed.wrapping_mul(0x9E37_79B9) | 1),
+        );
+    }
     hash(&state(&mut console))
+}
+
+/// Gives the graphics chip triangles, sprites and volumes of all kinds, also such that no
+/// program would send, and lets it draw them over and over what is in its memory.
+fn draw(console: &mut Console, random: &mut Random) {
+    const WIDE: u32 = 20;
+    const HIGH: u32 = 15;
+    const REGIONS: u32 = 0x10_0000;
+    const LISTS: u32 = 0x18_0000;
+    let bus = &mut console.bus;
+    // Textures, palettes and the fog table.
+    for at in (0..0x80_0000).step_by(4) {
+        let color = random.next();
+        bus.pvr.vram.write32(at, color);
+    }
+    for offset in (0x200..0x400).chain(0x1000..0x2000).step_by(4) {
+        bus.write_pvr(offset, random.next());
+    }
+    // A picture of 640x480 dots with 16 bits. Every list has blocks of 32 words.
+    for (offset, value) in [
+        (0x20, 0),
+        (0x2C, REGIONS),
+        (0x48, random.below(8)),
+        (0x4C, 160),
+        (0x60, 0x30_0000),
+        (0x68, 639 << 16),
+        (0x6C, 479 << 16),
+        (0x7C, 1 << 21),
+        (0x88, 0x3A00_0000),
+        (0xB0, random.next()),
+        (0xB4, random.next()),
+        (0xB8, 0x8003 + (random.below(6) << 8)),
+        (0xF4, [0x400, 0x401, 0x800][random.below(3) as usize]),
+        (0x108, random.below(4)),
+        (0x11C, random.below(256)),
+        (0x124, LISTS),
+        (0x128, 0),
+        (0x12C, 0x30_0000),
+        (0x130, REGIONS),
+        (0x13C, (HIGH - 1) << 16 | (WIDE - 1)),
+        (0x140, 0x3_3333),
+        (0x164, LISTS + 5 * WIDE * HIGH * 128),
+        (0x144, 1 << 31),
+    ] {
+        bus.write_pvr(offset, value);
+    }
+    for tile in 0..WIDE * HIGH {
+        let last = u32::from(tile == WIDE * HIGH - 1) << 31;
+        let sorts = random.below(2) << 29;
+        let at = 1 << 24 | (REGIONS + tile * 24);
+        let place = (tile / WIDE) << 8 | (tile % WIDE) << 2;
+        bus.pvr.vram.write32(at, last | sorts | place);
+        for list in 0..5 {
+            let start = LISTS + (list * WIDE * HIGH + tile) * 128;
+            bus.pvr.vram.write32(at + 4 + list * 4, start);
+        }
+    }
+    for list in 0..5 {
+        for _ in 0..40 {
+            for block in piece(random, list) {
+                bus.pvr.tiles.push(block);
+            }
+        }
+        bus.pvr.tiles.push([0; 8]);
+    }
+    bus.write_pvr(0x14, 1);
+}
+
+/// A head and some corners.
+fn piece(random: &mut Random, list: u32) -> Vec<[u32; 8]> {
+    let is_volume = list == 1 || list == 3;
+    let is_sprite = !is_volume && random.below(3) == 0;
+    // Shadow bits stay off: what is inside of a volume has colours of its own.
+    let control = 0x8080_0000 | list << 24 | random.below(4) << 18 | random.below(64);
+    let control = if is_sprite {
+        control & !0x30 | 0x2000_0001
+    } else {
+        control
+    };
+    let color = |random: &mut Random| match random.below(4) {
+        0 => number(random),
+        _ => (random.below(300) as f32 / 256.0).to_bits(),
+    };
+    let mut head = [
+        control,
+        random.next(),
+        random.next(),
+        random.next(),
+        0,
+        0,
+        0,
+        0,
+    ];
+    for part in &mut head[4..] {
+        *part = color(random);
+    }
+    let mut blocks = vec![head];
+    if !is_volume && !is_sprite && control >> 4 & 3 == 2 && control & 0xC == 0xC {
+        blocks.push(std::array::from_fn(|_| color(random)));
+    }
+    let is_long = is_sprite || is_volume || control >> 4 & 3 == 1 && control & 8 != 0;
+    let (x, y) = (random.below(640) as f32, random.below(480) as f32);
+    let near = |random: &mut Random, middle: f32| match random.below(40) {
+        0 => number(random),
+        1 => middle.to_bits(),
+        _ => (middle + random.below(4000) as f32 / 16.0 - 125.0).to_bits(),
+    };
+    for i in 0..3 + random.below(4) {
+        let end = u32::from(i > 1 && random.below(3) == 0) << 28;
+        let mut words: Vec<u32> = (0..16).map(|_| color(random)).collect();
+        words[0] = 7 << 29 | end;
+        let corners: &[usize] = if is_sprite || is_volume {
+            &[1, 4, 7, 10]
+        } else {
+            &[1]
+        };
+        for &at in corners {
+            words[at] = near(random, x);
+            words[at + 1] = near(random, y);
+            if random.below(16) != 0 {
+                words[at + 2] = (1.0 / (1 + random.below(900)) as f32).to_bits();
+            }
+        }
+        blocks.push(std::array::from_fn(|i| words[i]));
+        if is_long {
+            blocks.push(std::array::from_fn(|i| words[8 + i]));
+        }
+    }
+    blocks
 }

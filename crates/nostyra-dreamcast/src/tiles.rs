@@ -7,6 +7,7 @@
 use nostyra_core_kit::{state_fields, StateCodec, StateItem};
 
 use crate::asic::normal;
+use crate::fpu;
 use crate::pvr::{reg, Registers};
 use crate::vram::Vram;
 
@@ -565,19 +566,22 @@ impl Tiles {
             let (px, py) = (dx - bx, dy - by);
             let along = (px * vy - py * vx) / area;
             let across = (ux * py - uy * px) / area;
-            b + (a - b) * along + (c - b) * across
+            let value = b + (a - b) * along + (c - b) * across;
+            // Computers do not agree on the bits of what is no number.
+            if value.is_nan() {
+                fpu::NAN
+            } else {
+                value.to_bits()
+            }
         };
         let [u, v] = [16, 0].map(|at| uv.map(|uv| f(uv >> at << 16)));
-        let last_uv = halves(
-            plane(u[0], u[1], u[2]).to_bits(),
-            plane(v[0], v[1], v[2]).to_bits(),
-        );
+        let last_uv = halves(plane(u[0], u[1], u[2]), plane(v[0], v[1], v[2]));
         let [base, offset] = [self.shape.base[0], self.shape.base[1]].map(f32::to_bits);
         let has_texture = self.shape.control & 8 != 0;
-        let corner = |x: f32, y: f32, z: f32, uv: u32| Corner {
-            x: x.to_bits(),
-            y: y.to_bits(),
-            z: z.to_bits(),
+        let corner = |x: u32, y: u32, z: u32, uv: u32| Corner {
+            x,
+            y,
+            z,
             extra: if has_texture {
                 [uv, base, offset, 0]
             } else {
@@ -585,10 +589,10 @@ impl Tiles {
             },
         };
         let corners = [
-            corner(ax, ay, az, uv[0]),
-            corner(bx, by, bz, uv[1]),
-            corner(cx, cy, cz, uv[2]),
-            corner(dx, dy, plane(az, bz, cz), last_uv),
+            corner(first[1], first[2], first[3], uv[0]),
+            corner(first[4], first[5], first[6], uv[1]),
+            corner(first[7], second[0], second[1], uv[2]),
+            corner(second[2], second[3], plane(az, bz, cz), last_uv),
         ];
         let Some([left, top, right, bottom]) = self.limit(box_of(&corners), registers) else {
             return;

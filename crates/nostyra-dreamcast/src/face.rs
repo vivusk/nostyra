@@ -281,12 +281,18 @@ impl Reader<'_> {
     fn face(&self, words: [u32; 3], corners: [u32; 3], places: [[f32; 2]; 3]) -> Option<Face> {
         let frame = Frame::new(&places, self.x, self.y)?;
         let depths = corners.map(|at| self.number(at + 8));
+        let middle = (depths[0] + depths[1] + depths[2]) / 3.0;
         Some(Face {
             words,
             corners,
             frame,
             depth: frame.plane(depths),
-            middle: (depths[0] + depths[1] + depths[2]) / 3.0,
+            // Faces are sorted by it, and computers do not agree on the sign of what is no number.
+            middle: if middle.is_nan() {
+                f32::INFINITY
+            } else {
+                middle
+            },
             paint: NO_PAINT,
         })
     }

@@ -36,7 +36,7 @@ function check() {
   const list = new URL("crates/nostyra-dreamcast/tests/random/results.txt", root);
   const expected = readFileSync(list, "utf8").split("\n").filter(Boolean);
   const wrong = expected.filter((result, seed) => hex(core.random_result(seed)) !== result);
-  console.log(`${expected.length - wrong.length} of ${expected.length} random programs end alike`);
+  console.log(`${expected.length - wrong.length} of ${expected.length} random programs and pictures end alike`);
   if (wrong.length > 0) process.exitCode = 1;
 }
 
