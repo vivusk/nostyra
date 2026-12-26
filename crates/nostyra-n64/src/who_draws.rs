@@ -23,8 +23,11 @@ const PATIENCE: Duration = Duration::from_millis(5);
 const TURNS: u32 = 3;
 /// So much faster the thread has to be, on average and, in play, in the slowest frames.
 const WORTH_IT: f32 = 1.05;
-/// How many frames a decision holds: in play longer each time, up to a few minutes.
-const HOLDS: std::ops::RangeInclusive<u32> = 600..=600 << 4;
+/// How many frames a decision holds: in play longer each time, up to a few minutes. The first
+/// one may have compared two scenes, so it is soon looked at again.
+const HOLDS: std::ops::RangeInclusive<u32> = 150..=150 << 6;
+/// That the thread stays is no risk, but looking again costs some long frames.
+const STAYS: u32 = 600;
 
 #[derive(Clone, Copy)]
 enum Phase {
@@ -82,6 +85,12 @@ impl Way {
         self.pauses > self.all / 4
     }
 
+    /// Every frame has plenty of time, as while a game loads. Then it does not matter who
+    /// draws, and another scene is about to come.
+    fn is_light(self) -> bool {
+        self.pauses > self.all * 2
+    }
+
     /// How many times faster this is than `here`, in play by what speaks least for it.
     fn gain_over(self, here: Self) -> f32 {
         let gain = |own: Duration, here: Duration| here.as_secs_f32() / own.as_secs_f32();
@@ -133,13 +142,17 @@ impl Judge {
         self.drawing += times.drawing;
         let (way, waited, drawing) = (self.way, self.waited, self.drawing);
         let is_over = self.frames == TRIAL;
+        // Of the drawing; where the thread pays, a tenth is usual. And of the frames: without
+        // the waiting they would not be much shorter.
+        let waits_a_lot = waited > drawing.mul_f32(0.25) && waited > way.all / 10;
         let next = match self.phase {
+            _ if way.is_light() && !is_over => return uses_thread,
+            _ if way.is_light() => Phase::Watching,
             // As long as if the drawing had been done here.
             Phase::Watching if waited > PATIENCE && waited > drawing.mul_f32(0.85) => {
                 self.decide(false, way)
             }
-            // Where the thread pays, a tenth is usual.
-            Phase::Watching if is_over && waited > drawing.mul_f32(0.25) => Phase::Trying {
+            Phase::Watching if is_over && waits_a_lot => Phase::Trying {
                 thread: way,
                 here: Way::default(),
                 uses_thread: false,
@@ -218,7 +231,11 @@ impl Judge {
         }
         Phase::Sure {
             uses_thread,
-            frames,
+            frames: if uses_thread {
+                frames.max(STAYS)
+            } else {
+                frames
+            },
             had_pauses: false,
         }
     }
@@ -346,8 +363,8 @@ mod tests {
     fn the_slowest_frames_count_as_well() {
         let play = |frames, thread| play_scene(&mut Judge::new(), frames, PAUSE, [thread, HERE]);
         // Found out before the first second is over, and tried again now and then.
-        assert_eq!(play(360, UNEVEN), 18);
-        assert!(play(20_000, UNEVEN) < 120);
+        assert_eq!(play(180, UNEVEN), 18);
+        assert!(play(20_000, UNEVEN) < 150);
         // Faster in every way.
         assert!(play(20_000, [235, 60, 30, 235, 60, 30]) > 19_500);
     }
@@ -366,6 +383,43 @@ mod tests {
         assert!(play_scene(&mut judge, 600, Duration::ZERO, ways) > 500);
         // Unless it is no faster at all.
         let slower = [HERE.map(|n| n + 20), HERE];
-        assert!(play_scene(&mut Judge::new(), 20_000, Duration::ZERO, slower) < 700);
+        assert!(play_scene(&mut Judge::new(), 20_000, Duration::ZERO, slower) < 2000);
+    }
+
+    #[test]
+    fn a_light_scene_says_nothing_about_the_next() {
+        let mut judge = Judge::new();
+        let long = Duration::from_millis(14);
+        let mut play = |frames, pause, ways| play_scene(&mut judge, frames, pause, ways);
+        let heavy = [[235, 60, 30, 235, 60, 30], HERE];
+        // The game begins to load while the two ways take turns.
+        assert_eq!(play(30, PAUSE, heavy), 18);
+        assert!(play(300, long, [[30; 6], [10; 6]]) > 280);
+        assert!(play(600, PAUSE, heavy) > 540);
+    }
+
+    /// The scene changes while the two ways take turns, so the wrong one wins.
+    #[test]
+    fn a_wrong_first_decision_does_not_last() {
+        for pause in [PAUSE, Duration::ZERO] {
+            let mut judge = Judge::new();
+            judge.phase = judge.decide(false, Way::default());
+            let even = [235, 60, 30, 235, 60, 30];
+            assert!(play_scene(&mut judge, 600, pause, [even, HERE]) > 380);
+        }
+    }
+
+    /// The program works hard but draws next to nothing. There is nothing to win.
+    #[test]
+    fn little_waiting_is_not_looked_into() {
+        let mut judge = Judge::new();
+        for _ in 0..600 {
+            assert!(judge.uses_thread(Times {
+                pause: PAUSE,
+                frame: Duration::from_millis(12),
+                waited: Duration::from_micros(400),
+                drawing: Duration::ZERO,
+            }));
+        }
     }
 }
