@@ -88,9 +88,15 @@ impl Card {
         }
     }
 
-    /// What programs want to know before they use the card: a part of the root block.
-    pub fn about(&self) -> &[u8] {
-        &self.data[ROOT * BLOCK + 0x40..][..24]
+    /// What programs want to know before they use the card: a part of the root block. Without
+    /// a format there is none, but the card is as large as ever.
+    pub fn about(&self) -> [u8; 24] {
+        let root = &self.data[ROOT * BLOCK..];
+        if root[..16] == [0x55; 16] {
+            std::array::from_fn(|i| root[0x40 + i])
+        } else {
+            Self::new().about()
+        }
     }
 
     pub fn read(&self, block: usize) -> Option<&[u8]> {
@@ -114,8 +120,9 @@ impl Card {
 /// The name of the file with the card of a game, as Flycast has it: after the number of the
 /// product, or after the game's file if there is none.
 pub fn file_name(product: &str, game: &str) -> String {
+    let is_empty = |c: char| c.is_control() || c.is_whitespace();
     let name = match product.trim() {
-        "" => game.trim(),
+        product if product.chars().all(is_empty) => game.trim(),
         product => product,
     };
     let is_odd = |c: char| c.is_control() || " <>:\"/\\|?*".contains(c);
@@ -133,6 +140,7 @@ mod tests {
         assert_eq!(file_name("T 12/3:4  ", "x"), "T_12_3_4.A1.bin");
         assert_eq!(file_name("a_b.c&d'e ", "x"), "a_b.c&d'e.A1.bin");
         assert_eq!(file_name("  ", "a game"), "a_game.A1.bin");
+        assert_eq!(file_name("\0\0\0", "a game"), "a_game.A1.bin");
     }
 
     #[test]
@@ -148,5 +156,8 @@ mod tests {
         }
         assert_eq!((block, table(block)), (241, LAST));
         assert_eq!(card.about()[6..8], [254, 0]);
+        let mut other = Card::new();
+        other.data.fill(0xE5);
+        assert_eq!(other.about(), card.about());
     }
 }

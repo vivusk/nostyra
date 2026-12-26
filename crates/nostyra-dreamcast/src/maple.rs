@@ -184,7 +184,7 @@ impl Maple {
             (command::RESET | command::SLEEP, _) => done(answer::DONE),
             // Its buttons, none of them pressed.
             (command::STATUS, function::CLOCK) => reply(&[], vec![0xFF]),
-            (command::ABOUT_MEMORY, function::STORAGE) => reply(&[], data(self.card.about())),
+            (command::ABOUT_MEMORY, function::STORAGE) => reply(&[], data(&self.card.about())),
             // 48 by 32 dots, each a bit.
             (command::ABOUT_MEMORY, function::SCREEN) => reply(&[], vec![word(0x2F1F_1002)]),
             (command::READ, function::STORAGE) => match self.card.read(block) {
