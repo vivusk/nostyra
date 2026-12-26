@@ -807,7 +807,7 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
   | Shenmue, Yokosuka | 1.9 / 3.4 | 6.1 / 11.3 | 7.6 / 11.4 |
 
   - MiPad 6 Pro (Snapdragon 8+ Gen 1), 4 threads, **measured at 9cd0f18 and not again after it**: Dead or Alive 2 10.5 / 11.4, Soulcalibur 7.3 / 9.1, Sonic Adventure 2 7.0 / 7.8, Marvel vs. Capcom 2 5.3 / 6.5, Shenmue 4.4 / 10.3.
-  - TECNO LJ6, 4 threads, one short run each: Dead or Alive 2 24.7 / 28.6 at 9cd0f18 and 25.1 / 32.5 at 95a5b54, Sonic Adventure 2 20.1 / 26.6 and 20.2 / 23.7. These two do not reach 60 fps there. The pairs of instructions that save the Mac 9 to 16 % of the processor's part save nothing on this phone.
+  - TECNO LJ6, 4 threads, one short run each: Dead or Alive 2 24.7 / 28.6 at 9cd0f18 and 25.1 / 32.5 at 95a5b54, Sonic Adventure 2 20.1 / 26.6 and 20.2 / 23.7. In the app (half a minute each, 2026-12-26) the averages are 25.2 and 20.4, the same. These two do not reach 60 fps there. The pairs of instructions that save the Mac 9 to 16 % of the processor's part save nothing on this phone.
 - Known differences from the hardware:
   - Timing: fixed prices instead of caches and pipelines; transfers of the sound chip take no time of its ARM7; interlaced television runs at 60.05 and 50.08 Hz instead of 59.94 and 50.00.
   - The errata of the manual say that the chip draws a dot twice if a side lies right beside its middle (number 25). It is drawn once here. The clip bits count in every head of a list as on the chip (number 27), although its text says otherwise.

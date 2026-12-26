@@ -107,6 +107,9 @@ microphone button to blow into the microphone; the lid is in the in-game menu. O
 shoulder, the control stick, a small D-pad and four C buttons. Android does not read the stick of a
 controller, so Nintendo 64 needs the touch controls there. Neither system has rewind on phones.
 
+Dreamcast has the same stick and D-pad as Nintendo 64, A, B, X and Y as on the console, and L and R, which always go all
+the way down. The stick of a controller is not read on Android here either.
+
 Dreamcast discs have about 1 GB, so the app reads them where they are, for scanning and for play. This works in folders on the
 device and on its SD card. A folder of a cloud app on Android needs free space for a copy of the disc; without it the app
 says so. iOS clones the files, which takes no space on the device's own storage, but does on a USB drive. If the card is pulled out during play, the game is told
