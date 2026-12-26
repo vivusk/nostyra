@@ -84,6 +84,8 @@ struct Queue {
     work: Work,
     clock: Option<fn() -> f64>,
     quits: bool,
+    /// A thread has panicked, and its part of the work will never be finished.
+    is_broken: bool,
 }
 
 struct Shared {
@@ -254,6 +256,7 @@ impl Shared {
     }
 
     fn work(&self) {
+        let _end = End(self);
         let mut band = Band::new();
         let mut queue = self.queue();
         while !queue.quits {
@@ -273,6 +276,18 @@ impl Shared {
             drop(queue);
             self.run(job, &mut band, clock);
             queue = self.queue();
+        }
+    }
+}
+
+/// Tells the machine when a thread panics: it must not wait for that one.
+struct End<'a>(&'a Shared);
+
+impl Drop for End<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.0.queue().is_broken = true;
+            self.0.ends.notify_all();
         }
     }
 }
@@ -469,6 +484,9 @@ impl Renderer {
     }
 
     /// Waits until a pass is finished, and helps.
+    ///
+    /// # Panics
+    /// If another thread has panicked while it was drawing.
     pub fn wait(&mut self, number: u64) {
         if number <= self.finished {
             return;
@@ -487,6 +505,8 @@ impl Renderer {
                 self.waited += self.now() - start;
                 return;
             }
+            // As if it had happened on this thread.
+            assert!(!queue.is_broken, "a thread that draws has panicked");
             let has_more = queue.has_more();
             let is_ready = queue
                 .passes
@@ -512,5 +532,29 @@ impl Renderer {
 impl Drop for Renderer {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+
+    #[test]
+    fn nobody_waits_for_a_thread_that_has_panicked() {
+        let mut renderer = Renderer::new(Pages::new());
+        let number = renderer.begin(Target::default(), 16, 16);
+        let shared = Arc::clone(&renderer.shared);
+        if let Some(pass) = shared.queue().pass(number) {
+            // Somebody has taken this and does not bring it back.
+            pass.missing = 1;
+        }
+        let thread = std::thread::spawn(move || {
+            let _end = End(&shared);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            panic!("on purpose");
+        });
+        assert!(catch_unwind(AssertUnwindSafe(|| renderer.wait(number))).is_err());
+        assert!(thread.join().is_err());
     }
 }
