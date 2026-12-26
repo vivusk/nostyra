@@ -13,14 +13,22 @@ use flate2::read::DeflateDecoder;
 use crate::cd_image_layouts::{bare_image, chd_image, cue_image, pbp_images};
 use crate::chd_track_reader::frame_location;
 use crate::disc_sector_reader::{DiscReader, SectorData, SECTOR_DATA_BYTES};
+use crate::gd_image_layout::gdi_image;
+use crate::gdi_sheet::HIGH_DENSITY_LBA;
 use crate::m3u_playlist::playlist_entries;
-use crate::{is_cue_ext, is_m3u_ext, DiscError, CHD_EXT, PBP_EXT};
+use crate::{is_cue_ext, is_gdi_ext, is_m3u_ext, DiscError, CHD_EXT, PBP_EXT};
 
 pub const RAW_BYTES: usize = 2352;
 pub type RawSector = [u8; RAW_BYTES];
 
 /// Frame of the first sector behind the lead-in: minute 0, second 2.
 pub const FIRST_FRAME: u32 = 150;
+/// Frame of the first sector in the high-density area of a GD-ROM.
+pub const HIGH_DENSITY_FRAME: u32 = HIGH_DENSITY_LBA + FIRST_FRAME;
+/// The most frames a disc may have: positions on a CD have two digits for the minutes, and a
+/// GD-ROM ends at a fixed place.
+const MOST_CD_FRAMES: u32 = 100 * 60 * 75;
+const MOST_GD_FRAMES: u32 = 549_150 + FIRST_FRAME;
 /// Sectors that a `.pbp` packs together.
 pub(crate) const PACKED_SECTORS: u32 = 16;
 
@@ -107,7 +115,7 @@ pub struct CdImage {
 }
 
 /// Opens every disc that `path` names: the entries of a `.m3u`, the discs of a `.pbp`, or
-/// one `.cue`, `.chd` or bare image.
+/// one `.cue`, `.gdi`, `.chd` or bare image.
 pub fn open_cd_images(path: &Path) -> Result<Vec<CdImage>, DiscError> {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     if is_m3u_ext(ext) {
@@ -126,6 +134,8 @@ pub fn open_cd_images(path: &Path) -> Result<Vec<CdImage>, DiscError> {
         pbp_images(path)
     } else if is_cue_ext(ext) {
         Ok(vec![cue_image(path)?])
+    } else if is_gdi_ext(ext) {
+        Ok(vec![gdi_image(path)?])
     } else if ext.eq_ignore_ascii_case(CHD_EXT) {
         Ok(vec![chd_image(path)?])
     } else {
@@ -145,19 +155,22 @@ impl CdImage {
         let in_order = tracks
             .windows(2)
             .all(|pair| pair[0].start <= pair[1].pregap && pair[1].pregap <= pair[1].start);
+        let is_gd = tracks.iter().any(|track| track.start == HIGH_DENSITY_FRAME);
+        let most = if is_gd {
+            MOST_GD_FRAMES
+        } else {
+            MOST_CD_FRAMES
+        };
         match lead_out {
-            // Positions have two digits for the minutes.
-            Some(lead_out) if lead_out <= 100 * 60 * 75 && in_order && !tracks.is_empty() => {
-                Ok(Self {
-                    tracks,
-                    lead_out,
-                    areas,
-                    sources,
-                    block: Vec::new(),
-                    block_number: None,
-                    packed: Vec::new(),
-                })
-            }
+            Some(lead_out) if lead_out <= most && in_order && !tracks.is_empty() => Ok(Self {
+                tracks,
+                lead_out,
+                areas,
+                sources,
+                block: Vec::new(),
+                block_number: None,
+                packed: Vec::new(),
+            }),
             _ => Err(DiscError::Format("not the image of a CD")),
         }
     }
