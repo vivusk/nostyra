@@ -8,7 +8,9 @@
 //! `flush` brings files to the computer: first all of them under other names, then a list of
 //! what is complete, then they take the places of the old ones, and at last goes what was
 //! deleted. If it is interrupted before the list is there, all old files stay; afterwards, the
-//! next start finishes it. What lies in the folder and is not known here is never touched.
+//! next flush or start finishes it. A file that cannot take its place waits in the list, and
+//! others are written all the same. What lies in the folder and is not known here is never
+//! touched.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -25,6 +27,8 @@ pub const MOST_BYTES: usize = 64 << 20;
 const MOST_FILES: usize = 8192;
 /// The list of files that are complete under their other names, and its last line.
 const COMPLETE: &str = "complete.nostyra.tmp";
+/// The same while it is written.
+const NEW_LIST: &str = "list.nostyra.tmp";
 const LAST_LINE: &str = "end";
 
 const FULL: &str = "The memory stick is full.";
@@ -51,7 +55,7 @@ struct File {
     bytes: Option<Vec<u8>>,
     /// There is more than a draft.
     is_there: bool,
-    /// The folder has it, or an older one.
+    /// The folder has it or an older one, or will have it when a flush is finished.
     is_on_computer: bool,
     is_changed: bool,
     draft: Option<Draft>,
@@ -62,9 +66,21 @@ struct Deleted {
     is_directory: bool,
 }
 
+/// What came of a flush that was interrupted, by places in the folder.
+#[derive(Default)]
+struct Finished {
+    moved: Vec<String>,
+    waiting: Waiting,
+}
+
+/// Files that cannot take their places now, and why.
+type Waiting = BTreeMap<String, String>;
+
 #[derive(Default)]
 pub struct Stick {
     folder: Option<PathBuf>,
+    /// What the player's clock is ahead of the world's, in seconds.
+    offset: i64,
     files: BTreeMap<String, File>,
     /// What the folder still has.
     deleted: BTreeMap<String, Deleted>,
@@ -90,6 +106,23 @@ fn write_new(place: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut file = fs::File::create_new(place)?;
     file.write_all(bytes)?;
     file.sync_all()
+}
+
+/// Says which files are complete, if there are any. The old list stays until the new one is.
+fn write_list<'a>(folder: &Path, places: impl Iterator<Item = &'a str>) -> Result<(), String> {
+    let list = folder.join(COMPLETE);
+    let lines: Vec<&str> = places.chain([LAST_LINE]).collect();
+    let done = if lines.len() > 1 {
+        let new = folder.join(NEW_LIST);
+        write_new(&new, lines.join("\n").as_bytes()).and_then(|()| fs::rename(new, list))
+    } else {
+        fs::remove_file(list)
+    };
+    done.map_err(|error| about(COMPLETE, &error))
+}
+
+fn about(place: &str, error: &std::io::Error) -> String {
+    format!("{place}: {error}")
 }
 
 /// What is in the way of a file or directory in the folder that nobody knows of yet. A link
@@ -122,48 +155,105 @@ impl Stick {
         self.files.clear();
         self.deleted.clear();
         self.folder = Some(folder.to_owned());
+        self.offset = offset;
         let finished = Self::finish(folder);
-        self.look_into(folder, ["", ""], offset, finished.is_ok());
-        self.notice = finished.err().map(|error| {
-            format!("The last save could not be brought to the memory stick: {error}")
-        });
+        let error = finished.map_or_else(Some, |finished| finished.waiting.into_values().next());
+        self.look_into(folder, ["", ""], error.is_none());
+        self.notice = error.map(Self::waits);
+    }
+
+    fn waits(error: String) -> String {
+        format!("The last save could not be brought to the memory stick: {error}")
     }
 
     /// Finishes a flush that was interrupted, or forgets it if nothing had taken its place
-    /// yet.
-    fn finish(folder: &Path) -> Result<(), String> {
-        let list = folder.join(COMPLETE);
-        let text = match fs::read_to_string(&list) {
+    /// yet. Afterwards the list has only what still waits.
+    fn finish(folder: &Path) -> Result<Finished, String> {
+        let mut finished = Finished::default();
+        let text = match fs::read_to_string(folder.join(COMPLETE)) {
             Ok(text) => text,
             // Not even the list was complete.
             Err(error) if error.kind() == ErrorKind::InvalidData => String::new(),
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(error.to_string()),
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(finished),
+            Err(error) => return Err(about(COMPLETE, &error)),
         };
         let places: Vec<&str> = text.lines().collect();
         if let Some((&LAST_LINE, places)) = places.split_last() {
-            for place in places {
-                let name = escape(&unescape(place));
-                let from = unfinished(&folder.join(place));
-                if !is_path(&name) {
+            for &place in places {
+                if !is_path(&escape(&unescape(place))) {
                     continue;
                 }
-                match fs::symlink_metadata(&from) {
-                    Ok(about) if about.is_file() => {}
+                let from = unfinished(&folder.join(place));
+                let moved = match fs::symlink_metadata(&from) {
+                    Ok(kind) if kind.is_file() => obstacle(folder, place, true, false)
+                        .map_or(Ok(()), Err)
+                        .and_then(|()| {
+                            let done = fs::rename(from, folder.join(place));
+                            done.map_err(|error| about(place, &error))
+                        }),
                     Ok(_) => continue,
                     // It has been moved.
                     Err(error) if error.kind() == ErrorKind::NotFound => continue,
-                    Err(error) => return Err(error.to_string()),
+                    Err(error) => Err(about(place, &error)),
+                };
+                match moved {
+                    Ok(()) => finished.moved.push(place.to_owned()),
+                    Err(error) => {
+                        finished.waiting.insert(place.to_owned(), error);
+                    }
                 }
-                obstacle(folder, place, true, false).map_or(Ok(()), Err)?;
-                fs::rename(from, folder.join(place)).map_err(|error| error.to_string())?;
             }
         }
-        fs::remove_file(list).map_err(|error| error.to_string())
+        write_list(folder, finished.waiting.keys().map(|place| &**place))?;
+        Ok(finished)
+    }
+
+    /// A file of the folder that has not been read yet.
+    fn found(&self, name: &str, place: &str, about: &fs::Metadata) -> File {
+        let size = if about.is_dir() { 0 } else { about.len() };
+        let time = about.modified().ok();
+        let time = time.and_then(|time| time.duration_since(UNIX_EPOCH).ok());
+        let time = time.map_or(0, |time| time.as_secs());
+        File {
+            name: name.to_owned(),
+            place: place.to_owned(),
+            is_directory: about.is_dir(),
+            size: size.min(u32::MAX.into()) as u32,
+            time: time.saturating_add_signed(self.offset),
+            bytes: None,
+            is_there: true,
+            is_on_computer: true,
+            is_changed: false,
+            draft: None,
+        }
+    }
+
+    /// A file has taken its place in the folder only now.
+    fn has_moved(&mut self, folder: &Path, place: &str) {
+        let name = escape(&unescape(place));
+        let key = key(&name);
+        let Ok(about) = fs::symlink_metadata(folder.join(place)) else {
+            return;
+        };
+        let new = self.found(&name, place, &about);
+        match self.files.get_mut(&key) {
+            // What the program has is newer.
+            Some(file) if file.is_changed => file.is_on_computer = true,
+            Some(file) => {
+                let (name, draft) = (std::mem::take(&mut file.name), file.draft.take());
+                *file = File { name, draft, ..new };
+            }
+            // It will be deleted.
+            None if self.deleted.contains_key(&key) => {}
+            None => {
+                self.insert_parents(&name, new.time);
+                self.files.insert(key, new);
+            }
+        }
     }
 
     /// `before` is the path of the folder, as a name and as a place.
-    fn look_into(&mut self, folder: &Path, before: [&str; 2], offset: i64, cleans: bool) {
+    fn look_into(&mut self, folder: &Path, before: [&str; 2], cleans: bool) {
         let Ok(entries) = fs::read_dir(folder) else {
             return;
         };
@@ -189,27 +279,11 @@ impl Stick {
             let Ok(about) = entry.metadata() else {
                 continue;
             };
-            let size = if kind.is_dir() { 0 } else { about.len() };
-            let size = size.min(u32::MAX.into()) as u32;
-            let time = about.modified().ok();
-            let time = time.and_then(|time| time.duration_since(UNIX_EPOCH).ok());
-            let time = time.map_or(0, |time| time.as_secs());
-            let file = File {
-                name: name.clone(),
-                place: place.clone(),
-                is_directory: kind.is_dir(),
-                size,
-                time: time.saturating_add_signed(offset),
-                bytes: None,
-                is_there: true,
-                is_on_computer: true,
-                is_changed: false,
-                draft: None,
-            };
+            let file = self.found(&name, &place, &about);
             self.files.insert(key(&name), file);
             if kind.is_dir() && name.split('/').count() < MOST_PARTS {
                 let before = [&*format!("{name}/"), &*format!("{place}/")];
-                self.look_into(&entry.path(), before, offset, cleans);
+                self.look_into(&entry.path(), before, cleans);
             }
         }
     }
@@ -576,9 +650,7 @@ impl Stick {
         let Some(folder) = self.folder.clone() else {
             return Ok(());
         };
-        // What was complete before has to be there before anything new.
-        Self::finish(&folder)
-            .and_then(|()| self.write_changed(&folder))
+        self.write_all(&folder)
             .map_err(|error| format!("The memory stick cannot be written: {error}"))?;
         // Those in a directory come after it in the order, and have to go before it.
         for (key, deleted) in std::mem::take(&mut self.deleted).into_iter().rev() {
@@ -601,13 +673,45 @@ impl Stick {
         Ok(())
     }
 
-    fn write_changed(&mut self, folder: &Path) -> Result<(), String> {
-        let text = |error: std::io::Error| error.to_string();
+    fn write_all(&mut self, folder: &Path) -> Result<(), String> {
+        // What was complete before has to be there before anything new.
+        let Finished { moved, mut waiting } = Self::finish(folder)?;
+        for place in &moved {
+            self.has_moved(folder, place);
+        }
+        // Nobody wants these any more.
+        let is_deleted = |place: &str| {
+            let key = key(&escape(&unescape(place)));
+            self.deleted.contains_key(&key) && !self.files.contains_key(&key)
+        };
+        let places = waiting.keys().filter(|place| is_deleted(place));
+        let deleted: Vec<String> = places.cloned().collect();
+        if !deleted.is_empty() {
+            waiting.retain(|place, _| !deleted.contains(place));
+            write_list(folder, waiting.keys().map(|place| &**place))?;
+            for place in deleted {
+                let _ = fs::remove_file(unfinished(&folder.join(place)));
+            }
+        }
+        // One that waits has to stay complete.
+        let changed = self.files.values().filter(|file| file.is_changed);
+        if let Some(error) = changed.filter_map(|file| waiting.get(&file.place)).next() {
+            return Err(error.clone());
+        }
+        if let Some(error) = waiting.values().next() {
+            self.notice = Some(Self::waits(error.clone()));
+        }
+        self.write_changed(folder, &waiting)
+    }
+
+    /// `waiting` is what the list has already.
+    fn write_changed(&mut self, folder: &Path, waiting: &Waiting) -> Result<(), String> {
         let mut files: Vec<(&String, &mut File)> = self.files.iter_mut().collect();
         files.retain(|(_, file)| file.is_changed);
         let mut news = Vec::new();
         let mut write = || {
             for (key, file) in &files {
+                let text = |error| about(&file.place, &error);
                 let is_known = file.is_on_computer || self.deleted.contains_key(*key);
                 let obstacle = obstacle(folder, &file.place, is_known, file.is_directory);
                 obstacle.map_or(Ok(()), Err)?;
@@ -625,9 +729,8 @@ impl Stick {
             }
             if news.len() > 1 {
                 let places = files.iter().filter(|(_, file)| !file.is_directory);
-                let places = places.map(|(_, file)| &*file.place);
-                let lines: Vec<&str> = places.chain([LAST_LINE]).collect();
-                write_new(&folder.join(COMPLETE), lines.join("\n").as_bytes()).map_err(text)?;
+                let places = places.map(|(_, file)| &file.place).chain(waiting.keys());
+                write_list(folder, places.map(|place| &**place))?;
             }
             Ok(())
         };
@@ -636,17 +739,26 @@ impl Stick {
             for new in news {
                 let _ = fs::remove_file(new);
             }
-            let _ = fs::remove_file(folder.join(COMPLETE));
+            let _ = fs::remove_file(folder.join(NEW_LIST));
             return done;
+        }
+        let has_list = news.len() > 1;
+        for (_, file) in &mut files {
+            // The next flush finishes it if this one does not.
+            file.is_on_computer |= has_list;
         }
         for (_, file) in &mut files {
             if !file.is_directory {
                 let place = folder.join(&file.place);
-                fs::rename(unfinished(&place), place).map_err(text)?;
+                let done = fs::rename(unfinished(&place), place);
+                done.map_err(|error| about(&file.place, &error))?;
             }
             (file.is_on_computer, file.is_changed) = (true, false);
         }
-        let _ = fs::remove_file(folder.join(COMPLETE));
+        if has_list {
+            // If it stays, there is nothing left that it could move.
+            let _ = write_list(folder, waiting.keys().map(|place| &**place));
+        }
         Ok(())
     }
 }
