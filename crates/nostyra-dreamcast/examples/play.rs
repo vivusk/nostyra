@@ -2,6 +2,7 @@
 //! `cargo run --release -p nostyra-dreamcast --example play -- <game> <folder> <step>...`
 //! with steps such as `600` (frames), `start:5` (a button for so many frames), `shot`,
 //! `save:<file>`, `load:<file>`, `ram:<file>`, `threads:3`, `hash`, `messages`, `where`;
+//! `stick:<right>,<down>` leaves the stick there, in percent;
 //! `card:<file>` writes the memory card, `putcard:<file>` reads it;
 //! `nowait` runs all rounds of loops that only wait;
 //! `sound:<file>` writes what was heard since the last one as a WAV file.
@@ -65,6 +66,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut console = Console::open(Path::new(game))?;
     console.bus.profile.clock = Some(now);
     let mut frame = 0;
+    let mut stick = [0; 4];
     let mut sound = Vec::new();
     for step in steps {
         let (what, value) = step.split_once(':').unwrap_or((step, ""));
@@ -105,12 +107,19 @@ fn main() -> Result<(), Box<dyn Error>> {
                 .copy_from_slice(&fs::read(value)?),
             "nowait" => console.bus.watch.is_off = true,
             "messages" => console.bus.messages.is_on = true,
+            "stick" => {
+                let (right, down) = value.split_once(',').ok_or("stick:<right>,<down>")?;
+                for (to, percent) in stick.iter_mut().zip([right, down]) {
+                    *to = percent.parse::<i16>()?.clamp(-100, 100) * 327;
+                }
+            }
             "open" => console.set_open(true),
             "close" => console.set_open(false),
             "disc" => assert!(console.select(value.parse()?), "The drive is closed."),
             "where" => println!("{}", console.describe()),
             _ => {
                 let mut input = Input::NONE;
+                input.sticks[0] = stick;
                 let frames: u32 = if let Some(button) = BUTTONS.iter().position(|b| *b == what) {
                     input.pads[0] = 1 << button;
                     value.parse()?
