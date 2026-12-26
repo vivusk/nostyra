@@ -946,7 +946,9 @@ web it is the only core of the system.
   than on the console on phones and in the browser.
 - **Letters can look different.** Games that use the fonts of the console get letters from the free font Noto Sans. Japanese and
   Korean letters of these fonts show as `_`. Games that draw their own letters are not affected.
-- Not there: the on-screen keyboard, network and ad hoc play, UMD Video.
+- **Games that ask for a name** get a keyboard on the screen, used with the pad; the buttons are named below it. It has Latin
+  letters, digits, signs and Russian letters. Japanese ones cannot be typed.
+- Not there: network and ad hoc play, UMD Video. Games that ask for a network are told that there is no connection.
 
 ### Nintendo DS
 
