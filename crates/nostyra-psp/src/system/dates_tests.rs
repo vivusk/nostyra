@@ -75,6 +75,8 @@ fn months_and_years_have_their_own_lengths() {
             [2004, 12, 15, 1, 2, 3],
         ),
         ("Years", [2004, 2, 28, 1, 2, 3], -4, [2000, 2, 28, 1, 2, 3]),
+        ("Years", [2004, 2, 29, 1, 2, 3], 1, [2005, 2, 28, 1, 2, 3]),
+        ("Months", [2005, 1, 29, 1, 2, 3], 1, [2005, 2, 28, 1, 2, 3]),
     ];
     for (what, from, count, to) in cases {
         desk.set_date(from);
