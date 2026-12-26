@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use ipc_protocol::{
-    is_browser_swap_file, StateSlotId, CONTENT_EEPROM_FILE_NAME, MAX_STATE_SLOT,
+    is_browser_swap_file, is_card_file_name, StateSlotId, CONTENT_EEPROM_FILE_NAME, MAX_STATE_SLOT,
     OWN_CLOCK_FILE_NAME, OWN_CORE_STATE_PREFIX, RTC_FILE_NAME, SECOND_CARD_FILE_NAME,
     SRAM_FILE_NAME, STATE_SLOT_FILE_EXTS, WEB_STATE_PREFIX,
 };
@@ -124,7 +124,7 @@ impl SyncScope {
             LateName::States => !self.android && self.sync_states,
             LateName::Slots => self.android && self.sync_states,
             LateName::OwnCoreSlots => self.android && self.own_core_states,
-            LateName::OwnCoreClock => self.android,
+            LateName::OwnCoreClock | LateName::CardFiles => self.android,
         }
     }
 
@@ -151,19 +151,24 @@ pub enum LateName {
     OwnCoreSlots,
     /// Phone: `rtc.nostyra.bin`
     OwnCoreClock,
+    /// Phone: memory cards named after the game (`ipc_protocol::CARD_FILE_ENDINGS`)
+    CardFiles,
 }
 
 impl LateName {
-    const ALL: [Self; 4] = [
+    const ALL: [Self; 5] = [
         Self::States,
         Self::Slots,
         Self::OwnCoreSlots,
         Self::OwnCoreClock,
+        Self::CardFiles,
     ];
 
     fn on_phone(path: &str) -> Option<Self> {
         if path == OWN_CLOCK_FILE_NAME {
             Some(Self::OwnCoreClock)
+        } else if is_card_file_name(path) {
+            Some(Self::CardFiles)
         } else if is_numbered_slot(path) {
             Some(Self::Slots)
         } else {
@@ -353,6 +358,10 @@ mod tests {
             ("nostyra-nostyra-slot1.state", false, false),
             ("nested/nostyra-slot1.state", false, false),
             ("content.eeprom256", false, false),
+            ("T1401N.A1.bin", true, true),
+            ("T1401N.D1.bin", true, true),
+            ("nested/T1401N.A1.bin", false, false),
+            ("T1401N.A1.bin.before-import-flycast", false, false),
             ("rtc.nostyra.bin.before-import-snes9x", false, false),
         ];
         let scope = |sync_states, own_core_states| SyncScope {
@@ -365,14 +374,14 @@ mod tests {
             assert_eq!(scope(true, false).in_scope(path, 1), slots, "{path}");
             assert_eq!(scope(false, true).in_scope(path, 1), own, "{path}");
         }
-        use LateName::{OwnCoreClock, OwnCoreSlots, Slots};
+        use LateName::{CardFiles, OwnCoreClock, OwnCoreSlots, Slots};
         assert_eq!(
             scope(true, false).late_names(),
-            [Slots, OwnCoreClock].into()
+            [Slots, OwnCoreClock, CardFiles].into()
         );
         assert_eq!(
             scope(false, true).late_names(),
-            [OwnCoreSlots, OwnCoreClock].into()
+            [OwnCoreSlots, OwnCoreClock, CardFiles].into()
         );
         let phone = scope(true, true);
         for path in ["save.srm", "rtc.bin", "content.eeprom", "slot10.state"] {

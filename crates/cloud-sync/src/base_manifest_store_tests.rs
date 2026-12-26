@@ -101,11 +101,16 @@ fn late_names_are_optional() {
     assert!(old.knows("slot1.state", &on_desktop), "it was here");
 
     let mut phone = BaseManifest::new(manifest);
-    phone.late_names = [LateName::OwnCoreSlots, LateName::OwnCoreClock].into();
+    phone.late_names = [
+        LateName::OwnCoreSlots,
+        LateName::OwnCoreClock,
+        LateName::CardFiles,
+    ]
+    .into();
     let json = serde_json::to_value(&phone).unwrap();
     assert_eq!(
         json["late_names"],
-        serde_json::json!(["own-core-slots", "own-core-clock"])
+        serde_json::json!(["own-core-slots", "own-core-clock", "card-files"])
     );
     assert_eq!(serde_json::from_value::<BaseManifest>(json).unwrap(), phone);
     assert!(phone.knows("nostyra-slot1.state", &on_phone));

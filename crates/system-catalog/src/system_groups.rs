@@ -2,10 +2,10 @@
 //! outside the registry hard-codes a system id (literal gate).
 
 use crate::{
-    system_specs::AnalogSticks, CoreSource, CoreSpec, SystemSpec, ATARI2600, ATARI7800, GB, GBA,
-    GBC, GENESIS, GG, LYNX, NDS, NES, NINTENDO_64, NOSTYRA_ATARI, NOSTYRA_GB, NOSTYRA_GBA,
-    NOSTYRA_LYNX, NOSTYRA_N64, NOSTYRA_NDS, NOSTYRA_NES, NOSTYRA_PSX, NOSTYRA_SEGA, NOSTYRA_SNES,
-    PSX, SG1000, SMS, SNES,
+    system_specs::AnalogSticks, CoreSource, CoreSpec, SystemSpec, ATARI2600, ATARI7800, DREAMCAST,
+    GB, GBA, GBC, GENESIS, GG, LYNX, NDS, NES, NINTENDO_64, NOSTYRA_ATARI, NOSTYRA_DREAMCAST,
+    NOSTYRA_GB, NOSTYRA_GBA, NOSTYRA_LYNX, NOSTYRA_N64, NOSTYRA_NDS, NOSTYRA_NES, NOSTYRA_PSX,
+    NOSTYRA_SEGA, NOSTYRA_SNES, PSX, SG1000, SMS, SNES,
 };
 
 /// Systems supported by the Android launcher.
@@ -25,10 +25,11 @@ pub const ANDROID_SYSTEMS: &[&SystemSpec] = &[
     &PSX,
     &NDS,
     &NINTENDO_64,
+    &DREAMCAST,
 ];
 
 /// Systems whose default core is not on phones: ours is the only one there.
-const MOBILE_OWN_CORE_ONLY: &[&SystemSpec] = &[&NDS, &NINTENDO_64];
+const MOBILE_OWN_CORE_ONLY: &[&SystemSpec] = &[&NDS, &NINTENDO_64, &DREAMCAST];
 
 /// Our own cores shipped with the Android app: beside the default ones, or alone.
 pub const ANDROID_OWN_CORES: &[&CoreSpec] = &[
@@ -42,6 +43,7 @@ pub const ANDROID_OWN_CORES: &[&CoreSpec] = &[
     &NOSTYRA_PSX,
     &NOSTYRA_NDS,
     &NOSTYRA_N64,
+    &NOSTYRA_DREAMCAST,
 ];
 
 /// Every core the Android app has for this system, the one that plays without a choice first
@@ -209,6 +211,7 @@ mod tests {
             let core = match system.id {
                 id if id == NDS.id => NOSTYRA_NDS.id,
                 id if id == NINTENDO_64.id => NOSTYRA_N64.id,
+                id if id == DREAMCAST.id => NOSTYRA_DREAMCAST.id,
                 _ => system.default_core_id,
             };
             assert_eq!(ios_core_id(system.id), Some(core));
@@ -228,7 +231,8 @@ mod tests {
                     GG.id,
                     SG1000.id,
                     NDS.id,
-                    NINTENDO_64.id
+                    NINTENDO_64.id,
+                    DREAMCAST.id
                 ]
                 .contains(&system.id)
             );
@@ -253,7 +257,7 @@ mod tests {
             };
             for system in systems {
                 let mut shipped = ids(system.id);
-                if ![NDS.id, NINTENDO_64.id].contains(&system.id) {
+                if ![NDS.id, NINTENDO_64.id, DREAMCAST.id].contains(&system.id) {
                     assert_eq!(shipped.remove(0), system.default_core_id);
                 }
                 let own = CORES.iter().filter(|core| {
@@ -328,7 +332,8 @@ mod tests {
     #[test]
     fn mobile_sticks_need_no_switch_where_the_console_had_them() {
         for core in ANDROID_OWN_CORES {
-            let has_sticks = [NOSTYRA_NDS.id, NOSTYRA_N64.id].contains(&core.id);
+            let has_sticks =
+                [NOSTYRA_NDS.id, NOSTYRA_N64.id, NOSTYRA_DREAMCAST.id].contains(&core.id);
             assert_eq!(mobile_sticks_always_on(core.id), has_sticks, "{}", core.id);
         }
         assert!(!mobile_sticks_always_on(PSX.default_core_id));

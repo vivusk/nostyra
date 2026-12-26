@@ -82,7 +82,8 @@ pub fn sync_scope(config: &CloudConfig) -> SyncScope {
 
 /// `scope` for one unit. The core choices are the same few files on every device. For a game
 /// on a phone it depends on the cores the app ships for the system, never on the one chosen
-/// now: choosing another core must not hide files from the sync.
+/// now: choosing another core must not hide files from the sync. States that are too large
+/// for a phone's connection stay on the device (`SaveStateQuality::TooLarge`).
 pub fn scope_for_unit(mut scope: SyncScope, unit: &cloud_sync::SyncUnit) -> SyncScope {
     if unit.is_core_choices() {
         return SyncScope {
@@ -97,11 +98,18 @@ pub fn scope_for_unit(mut scope: SyncScope, unit: &cloud_sync::SyncUnit) -> Sync
             _ => None,
         };
         let default = system.and_then(crate::mobile_platform_catalog::mobile_core_id);
-        scope.sync_states &= default.is_some_and(system_catalog::mobile_core_shares_states);
+        let states_fit = |core: &system_catalog::CoreSpec| {
+            core.savestates != system_catalog::SaveStateQuality::TooLarge
+        };
+        scope.sync_states &= default.is_some_and(|id| {
+            system_catalog::mobile_core_shares_states(id)
+                && system_catalog::core(id).is_some_and(states_fit)
+        });
         scope.own_core_states = system.is_some_and(|system| {
             let shipped = crate::mobile_platform_catalog::mobile_cores_for_system(system);
             let mut shipped = shipped.iter();
-            shipped.any(|core| core.source == system_catalog::CoreSource::Bundled)
+            let is_ours = |source| source == system_catalog::CoreSource::Bundled;
+            shipped.any(|core| is_ours(core.source) && states_fit(core))
         });
     }
     scope
@@ -320,7 +328,7 @@ pub(crate) fn check_provider(
 mod tests {
     use super::*;
     use cloud_sync::SyncUnit;
-    use system_catalog::{ANDROID_SYSTEMS, NES, PSX, SNES};
+    use system_catalog::{ANDROID_SYSTEMS, DREAMCAST, NES, PSX, SNES};
 
     #[test]
     fn mobile_scope_for_unit_table() {
@@ -339,6 +347,7 @@ mod tests {
             (SNES.id, true, true),
             (NES.id, false, true),
             (PSX.id, false, true),
+            (DREAMCAST.id, false, false),
         ] {
             assert_eq!(covers(system, "slot1.state"), slots, "{system}");
             assert_eq!(covers(system, "nostyra-slot1.state"), own, "{system}");
@@ -347,10 +356,15 @@ mod tests {
             assert!(covers(system, "save.srm") && covers(system, "rtc.nostyra.bin"));
         }
         assert!(covers(PSX.id, ipc_protocol::SECOND_CARD_FILE_NAME));
+        for end in ipc_protocol::CARD_FILE_ENDINGS {
+            assert!(covers(DREAMCAST.id, &format!("T1401N{end}")), "{end}");
+        }
         // The scope has no way to see the chosen core, so with `nostyra_nes` chosen
         // `slot1.state` of a NES game stays out as above.
-        let mut systems = ANDROID_SYSTEMS.iter();
-        assert!(systems.all(|system| scope(system.id).own_core_states));
+        for system in ANDROID_SYSTEMS {
+            let syncs = scope(system.id).own_core_states;
+            assert_eq!(syncs, system.id != DREAMCAST.id, "{}", system.id);
+        }
         let cards = SyncUnit::ps2_memcards(Path::new("data"));
         assert!(!scope_for_unit(phone, &cards).own_core_states);
         // The core choices: the same files on phones and desktops.

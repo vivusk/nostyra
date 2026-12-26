@@ -133,3 +133,40 @@ fn a_first_download_that_could_not_be_placed_is_repeated() {
     assert_eq!(third.pulled, [OWN_SLOT]);
     assert!(third.deleted_remote.is_empty());
 }
+
+/// Dreamcast on a phone: the memory cards sync both ways, the states of 29 MB do not.
+#[test]
+fn slots_out_of_scope_stay_in_the_cloud_beside_the_cards() {
+    const CARDS: [&str; 2] = ["T1401N.A1.bin", "T1401N.B1.bin"];
+    let cloud = FakeCloudProvider::new();
+    let desktop = uploaded(&cloud, &[CARDS[0], CARDS[1], OWN_SLOT, "slot1.state"]);
+    let mut phone = phone(false);
+    phone.scope.own_core_states = false;
+    let unit = phone.game("G");
+    assert_eq!(phone.sync_ok(&cloud, &unit).pulled, CARDS);
+    // Its own slot of that name is another one, and stays there.
+    phone.write(&unit, OWN_SLOT, b"made on the phone");
+    phone.write(&unit, CARDS[1], b"played on the phone");
+    let after = phone.sync_ok(&cloud, &unit);
+    assert_eq!(after.pushed, [CARDS[1]]);
+    assert!(after.pulled.is_empty() && after.deleted_remote.is_empty());
+    let there = desktop.sync_ok(&cloud, &desktop.game("G"));
+    assert_eq!(there.pulled, [CARDS[1]]);
+    assert!(there.deleted_local.is_empty());
+    let slot = desktop.read(&desktop.game("G"), OWN_SLOT);
+    assert_eq!(slot, Some(OWN_SLOT.into()));
+}
+
+/// A phone whose app did not know the cards has them listed, but never downloaded.
+#[test]
+fn an_updated_phone_downloads_the_cards_and_deletes_none() {
+    let cloud = FakeCloudProvider::new();
+    uploaded(&cloud, &["save.srm", "T1401N.A1.bin"]);
+    let phone = phone(false);
+    let unit = phone.game("G");
+    phone.sync_ok(&cloud, &unit);
+    as_an_older_app_left_it(&phone, &unit, &["T1401N.A1.bin"]);
+    let outcome = phone.sync_ok(&cloud, &unit);
+    assert_eq!(outcome.pulled, ["T1401N.A1.bin"]);
+    assert!(outcome.deleted_remote.is_empty());
+}
