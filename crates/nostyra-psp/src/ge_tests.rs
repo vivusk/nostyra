@@ -773,3 +773,42 @@ fn places_are_cut_towards_the_middle() {
         assert_eq!(desk.span(130), Some(expected), "{sides:?}");
     }
 }
+/// The time of a list must not depend on whether somebody has looked at the picture, or
+/// saved a state, while the list waited.
+#[test]
+fn time_does_not_depend_on_who_has_looked() {
+    let times = [false, true].map(|looks| {
+        let mut desk = Desk::new(0, 512, 0);
+        desk.texture(0x0410_0000, 512, 9);
+        desk.rectangle([0, 0], [[0, 0], [480, 272]], 0);
+        desk.run();
+        if looks {
+            desk.ge.finish();
+        }
+        // The same picture, but only its first rows. The vertices are in its lower part, which only
+        // the drawing before has touched.
+        desk.set(cmd::CLIP_TO, 15 << 10 | 479);
+        desk.rectangle([0, 0], [[0, 0], [1, 1]], 0);
+        desk.set(cmd::BASE, 4 << 16);
+        desk.set(cmd::VERTICES, 4 * 512 * 200);
+        desk.set(cmd::PRIMITIVE, 6 << 16 | 2);
+        desk.run()
+    });
+    assert_eq!(times[0], times[1]);
+}
+
+/// Numbers near the end of the range. Without the limit, this fails with overflow checks.
+#[test]
+fn places_far_away_do_not_overflow() {
+    let mut desk = Desk::new(0, 512, 0);
+    desk.simple(&[
+        1e30, 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1e38,
+    ]);
+    // 1e30 * 1e10 is infinite, 1e30 / 1e38 * 1e10 is 100.
+    desk.numbers(|i| cmd::VIEWPORT + i, &[1e10, -136., 0., 2048., 2048., 0.]);
+    let corners = [1., 0., 0., -1., 1., 0., 1., 1., 0.];
+    desk.vertices(3 << 7, &corners);
+    desk.set(cmd::PRIMITIVE, 3 << 16 | 3);
+    desk.run();
+    desk.ge.finish();
+}

@@ -25,7 +25,8 @@ const VERTEX: u64 = 64;
 /// Lists that jump in circles have to end somewhere: after this many ticks, which is far more
 /// than the time of a picture.
 const MOST_TIME: u64 = crate::clock::SECOND / 2;
-/// Texels that take a tick.
+/// Texels that take a tick. A guess: neither a document nor a measurement says how long the
+/// real engine takes, but textures that cost nothing would let a list hold up the program.
 const TEXELS: usize = 16;
 /// Vertices, or indices, after which a pass ends, so that it does not need more and more
 /// memory.
@@ -99,7 +100,11 @@ pub struct Ge {
     vertices: u32,
     indices: u32,
     setup: Option<Arc<Setup>>,
+    /// Registers have changed, or the memory that they name may have.
     is_dirty: bool,
+    /// Only the pass is over. That depends on who has looked at the picture, so no time may
+    /// depend on it.
+    is_over: bool,
     pages: Pages,
     changes: Changes,
     /// The last pass that draws on a page, and the last one that needs it.
@@ -139,6 +144,7 @@ impl Ge {
             indices: 0,
             setup: None,
             is_dirty: true,
+            is_over: false,
             renderer: Renderer::new(pages.clone()),
             pages,
             changes: Changes::new(),
@@ -178,7 +184,7 @@ impl Ge {
     fn close(&mut self) {
         if self.renderer.open().is_none() {
             self.target = None;
-            self.is_dirty = true;
+            self.is_over = true;
         }
     }
 
@@ -420,7 +426,8 @@ impl Ge {
         }
         let video = || in_video.iter().take(key.count).flatten().cloned();
         // In video memory it may be another picture each time.
-        if video().any(|pages| !pages.is_empty()) || self.last_key != Some(key) {
+        let is_video = video().any(|pages| !pages.is_empty());
+        if (self.is_dirty && is_video) || self.last_key != Some(key) {
             self.list_load.add(0, key.texels());
             self.load.add(0, key.texels());
             self.last_key = Some(key);
@@ -502,7 +509,7 @@ impl Ge {
     }
 
     fn set_up(&mut self, memory: &mut Memory<'_>) -> Arc<Setup> {
-        if let (Some(setup), false) = (&self.setup, self.is_dirty) {
+        if let (Some(setup), false) = (&self.setup, self.is_dirty || self.is_over) {
             return Arc::clone(setup);
         }
         let has_depth = Style::new(&self.state, None).needs_depth();
@@ -513,7 +520,7 @@ impl Ge {
             state: self.state.clone(),
         });
         self.setup = Some(Arc::clone(&setup));
-        self.is_dirty = false;
+        (self.is_dirty, self.is_over) = (false, false);
         setup
     }
 
@@ -606,7 +613,7 @@ impl Ge {
         let layout = Layout::new(kind);
         let indices = self.indices(memory, count);
         let Some(surface) = Surface::new(&self.state, value, is_spline) else {
-            return 0;
+            return count as u64 * VERTEX;
         };
         let (least, most) = match &indices {
             Some((indices, _)) => {

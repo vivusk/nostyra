@@ -258,7 +258,7 @@ impl<'a> Warp<'a> {
                     _ => vertex.normal,
                 };
                 let [s, t, q] = place(&self.state.texture, source);
-                if q != 0.0 {
+                if q > 0.0 {
                     near_factor = q;
                     [s / q, t / q]
                 } else {
@@ -298,8 +298,11 @@ impl<'a> Warp<'a> {
             is_seen &= self.clamps_depth || (0.0..=65535.0).contains(&depth);
             if is_seen {
                 // Sixteenths are cut towards the middle of the picture (measured in PPSSPP).
-                let cut =
-                    |value: f32, center: f32| (value * near * 16.0) as i32 + (center * 16.0) as i32;
+                // Numbers near the end of the range must not leave it.
+                let cut = |value: f32, center: f32| {
+                    let [value, center] = [value * near, center].map(|part| (part * 16.0) as i32);
+                    value.saturating_add(center).clamp(0, 1 << 16)
+                };
                 corner.x = cut(x * self.scale[0], self.center[0]) - self.offset[0];
                 corner.y = cut(y * self.scale[1], self.center[1]) - self.offset[1];
             }
