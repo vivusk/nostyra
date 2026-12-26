@@ -41,7 +41,7 @@ pub const fn plain(address: u32) -> u32 {
 #[inline(always)]
 pub const fn in_ram(address: u32, size: usize) -> Option<usize> {
     let place = plain(address).wrapping_sub(RAM_START) as usize;
-    if place <= RAM - size {
+    if size <= RAM && place <= RAM - size {
         Some(place)
     } else {
         None

@@ -6,7 +6,7 @@ use std::ops::Range;
 use crate::geometry::BAND;
 use crate::paint::Band;
 use crate::texture::unpack;
-use crate::vram::{pages_of, Pages, PAGE, VRAM};
+use crate::vram::{pages_around, Pages, PAGE, VRAM};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Target {
@@ -175,6 +175,6 @@ impl Target {
 }
 
 /// The pages of some bytes. Video memory begins again at its end.
-pub fn pages(bytes: &Range<usize>) -> Range<usize> {
-    pages_of(bytes.start.min(VRAM), bytes.len())
+pub fn pages(bytes: &Range<usize>) -> [Range<usize>; 2] {
+    pages_around(bytes.start, bytes.len())
 }

@@ -83,7 +83,7 @@ fn test(bits: u32) -> Test {
     }
 }
 
-/// Columns and rows that a drawing may touch.
+/// Columns and rows that a drawing may touch. Rows are never wider than the picture.
 pub fn clip(state: &State) -> [i32; 4] {
     let corner = |command| {
         let bits = state.get(command);
@@ -94,7 +94,7 @@ pub fn clip(state: &State) -> [i32; 4] {
     [
         x.max(from[0]),
         y.max(from[1]),
-        right.min(to[0]) + 1,
+        (right.min(to[0]) + 1).min((state.get(cmd::FRAME_STRIDE) as i32 & 0x7FC).max(8)),
         below.min(to[1]) + 1,
     ]
 }

@@ -17,7 +17,7 @@ use crate::geometry::{bake, Baked, Chunk, BAND, BANDS};
 use crate::paint::Band;
 use crate::target::Target;
 use crate::texture::{Source, Texture};
-use crate::vram::{in_vram, Pages};
+use crate::vram::{place_of, Pages};
 
 /// Vertices that make a chunk worth a thread's while.
 const CHUNK: usize = 600;
@@ -186,7 +186,8 @@ pub fn read_texture(pages: &Pages, texture: &Texture) -> Source {
     levels
         .map(|level| {
             let mut bytes = vec![0; level.bytes(key.format, key.is_swizzled)];
-            if let Some(place) = in_vram(level.address, bytes.len().max(1)) {
+            // Behind the end, `read` goes on at the start.
+            if let Some(place) = place_of(level.address) {
                 pages.read(place, &mut bytes);
             }
             bytes

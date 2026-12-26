@@ -9,13 +9,13 @@ use nostyra_core_kit::StateCodec;
 
 use crate::ge_state::{cmd, float, State};
 use crate::geometry::{join, project, Draw, Setup, BAND, BANDS};
-use crate::memory::{in_ram, plain, Memory};
+use crate::memory::{in_ram, plain, Memory, RAM};
 use crate::renderer::{read_texture, Renderer};
 use crate::style::{clip, Style};
 use crate::target::{pages, Target};
 use crate::texture::{colors, format, Key, Level, Texture, MOST_LEVELS, PALETTE};
 use crate::vertex::Layout;
-use crate::vram::{in_vram, pages_of, Changes, Pages, PAGES, VRAM};
+use crate::vram::{in_vram, pages_around, pages_of, place_of, Changes, Pages, PAGES, VRAM};
 
 /// Ticks of the clock (`clock.rs`) that commands and vertices take. The real engine draws at
 /// the same time, and how long that takes is not known here.
@@ -172,7 +172,9 @@ impl Ge {
 
     /// Rows of a picture, for the screen.
     pub fn show(&mut self, target: &Target, wide: usize, rows: usize, into: &mut [u32]) {
-        self.wait_for(pages(&target.color_bytes(0..rows, wide)), false);
+        for pages in pages(&target.color_bytes(0..rows, wide)) {
+            self.wait_for(pages, false);
+        }
         for (row, line) in into.chunks_exact_mut(wide).enumerate().take(rows) {
             target.load_row(&self.pages, row, line);
         }
@@ -281,8 +283,7 @@ impl Ge {
         if has_depth {
             blocks[1] = target.depth_bytes(0..rows, wide);
         }
-        for block in blocks {
-            let pages = pages(&block);
+        for pages in blocks.iter().flat_map(pages) {
             self.changes.touch(pages.clone());
             self.drawn[pages.clone()].fill(number);
             self.needed[pages].fill(number);
@@ -334,17 +335,18 @@ impl Ge {
             return None;
         }
         let key = self.key();
-        let mut in_video = [const { 0..0 }; MOST_LEVELS];
+        let mut in_video = [const { [0..0, 0..0] }; MOST_LEVELS];
         let mut in_main = [(0, 0); MOST_LEVELS];
         for (i, level) in key.levels.iter().enumerate().take(key.count) {
             let size = level.bytes(key.format, key.is_swizzled).max(1);
-            if let Some(place) = in_ram(level.address, size) {
-                in_main[i] = (place, size);
-            } else if let Some(place) = in_vram(level.address, size) {
-                in_video[i] = pages_of(place, size);
+            if let Some(place) = in_ram(level.address, 1) {
+                // There may be less than the whole.
+                in_main[i] = (place, size.min(RAM - place));
+            } else if let Some(place) = place_of(level.address) {
+                in_video[i] = pages_around(place, size);
             }
         }
-        let video = || in_video.iter().take(key.count).cloned();
+        let video = || in_video.iter().take(key.count).flatten().cloned();
         self.open_pass(has_depth);
         // A pass cannot read what it draws itself.
         let own = self.renderer.open().unwrap_or(0);
@@ -387,8 +389,8 @@ impl Ge {
             let mut bytes = vec![0; level.bytes(key.format, key.is_swizzled)];
             if size > 0 {
                 memory.watch(place, size);
-                let size = bytes.len();
-                bytes.copy_from_slice(&memory.ram[place..place + size]);
+                let size = size.min(bytes.len());
+                bytes[..size].copy_from_slice(&memory.ram[place..place + size]);
             }
             source.push(bytes);
         }
@@ -399,6 +401,10 @@ impl Ge {
             } else {
                 texture.complete(read_texture(&self.pages, &texture));
             }
+        }
+        if video().any(|pages| self.drawn[pages].contains(&number)) {
+            // This pass will change what was copied.
+            return Some(texture);
         }
         let cached = Cached {
             texture: Arc::clone(&texture),
@@ -589,6 +595,8 @@ impl Ge {
         let (from, from_line) = side(cmd::COPY_FROM, cmd::COPY_FROM_STRIDE, cmd::COPY_FROM_PLACE);
         let (to, to_line) = side(cmd::COPY_TO, cmd::COPY_TO_STRIDE, cmd::COPY_TO_PLACE);
         let size = state.get(cmd::COPY_SIZE);
+        // It may go to a texture.
+        self.is_dirty = true;
         let (wide, high) = ((size & 1023) + 1, (size >> 10 & 1023) + 1);
         let mut line = vec![0; (wide * dot) as usize];
         for row in 0..high {
@@ -606,6 +614,9 @@ impl Ge {
     /// Goes through a list until it ends or has to stop. Gives the time that this takes, too.
     pub fn run(&mut self, memory: &mut Memory<'_>, list: &mut List) -> (Stop, u64) {
         let mut time = 0;
+        // Since the last time, memory may have changed. That must not depend on whether a
+        // pass has ended because somebody looked at the picture.
+        self.is_dirty = true;
         for _ in 0..MOST_COMMANDS {
             let at = plain(list.at);
             if at == plain(list.stall) {
@@ -700,7 +711,8 @@ impl Ge {
                 | cmd::COPY_SIZE => self.set_number(command, value),
                 cmd::LOAD_PALETTE => self.load_palette(memory, value),
                 cmd::COPY => time += self.copy_block(memory, value),
-                0 | cmd::BEZIER | cmd::SPLINE | cmd::FLUSH | cmd::SYNC => {}
+                cmd::FLUSH | cmd::SYNC => self.is_dirty = true,
+                0 | cmd::BEZIER | cmd::SPLINE => {}
                 _ => {
                     if self.state.regs[command] != value {
                         self.state.regs[command] = value;
@@ -727,3 +739,8 @@ fn signal_target(kind: u32, far: u32, at: u32, list: &List) -> u32 {
         _ => list.offset.wrapping_add(far),
     }) & !3
 }
+
+#[cfg(test)]
+#[path = "ge_tests.rs"]
+#[allow(clippy::expect_used)]
+mod tests;

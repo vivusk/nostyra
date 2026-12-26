@@ -16,14 +16,28 @@ pub type Words = [u32; WORDS];
 /// Where a block of `size` bytes begins in video memory. It repeats four times.
 #[inline(always)]
 pub const fn in_vram(address: u32, size: usize) -> Option<usize> {
+    match place_of(address) {
+        Some(place) if size <= VRAM && place <= VRAM - size => Some(place),
+        _ => None,
+    }
+}
+
+/// Where an address is in video memory.
+#[inline(always)]
+pub const fn place_of(address: u32) -> Option<usize> {
     let place = crate::memory::plain(address);
     if place >> 23 == VRAM_START >> 23 {
-        let place = place as usize & (VRAM - 1);
-        if place <= VRAM - size {
-            return Some(place);
-        }
+        Some(place as usize & (VRAM - 1))
+    } else {
+        None
     }
-    None
+}
+
+/// The pages of a block that may go on at the start of video memory.
+pub fn pages_around(place: usize, size: usize) -> [std::ops::Range<usize>; 2] {
+    let (place, size) = (place % VRAM, size.min(VRAM));
+    let first = size.min(VRAM - place);
+    [pages_of(place, first), pages_of(0, size - first)]
 }
 
 /// The pages that a block touches.
@@ -189,5 +203,13 @@ mod tests {
         }
         assert_eq!(in_vram(0x4420_0010, 4), Some(16));
         assert_eq!(in_vram(0x041F_FFFE, 4), None);
+        assert_eq!(in_vram(0x0400_0000, VRAM + 1), None);
+    }
+
+    #[test]
+    fn pages_go_on_at_the_start() {
+        assert_eq!(pages_around(VRAM - 1, 2), [PAGES - 1..PAGES, 0..1]);
+        assert_eq!(pages_around(VRAM + 5000, 10), [1..2, 0..0]);
+        assert_eq!(pages_around(PAGE, 3 * VRAM), [1..PAGES, 0..1]);
     }
 }
