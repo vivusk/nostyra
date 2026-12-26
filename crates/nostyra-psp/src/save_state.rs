@@ -63,6 +63,7 @@ impl Console {
             kernel.megahertz[0].clamp(1, 333),
             kernel.megahertz[1].clamp(1, 166),
         ];
+        kernel.after_loading();
         for list in &mut kernel.lists {
             list.list.depth = list.list.depth.min(list.list.stack.len() as u32);
         }

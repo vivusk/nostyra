@@ -444,7 +444,10 @@ impl Renderer {
         let is_much = queue.passes.len() > MOST_PASSES;
         drop(queue);
         self.shared.begins.notify_one();
-        if is_much {
+        if self.threads.is_empty() {
+            // Nobody else will do it, and later there may be more at once.
+            self.wait(self.number);
+        } else if is_much {
             self.wait(self.number - MOST_PASSES as u64 / 2);
         }
     }

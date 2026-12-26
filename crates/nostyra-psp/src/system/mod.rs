@@ -315,6 +315,11 @@ pub struct Kernel {
     pub has_volatile: bool,
     pub umd_callback: u32,
     pub film: film::Film,
+
+    /// How many threads and objects there are at most: behind them the tables are empty.
+    /// These come from the tables and are not in a state.
+    threads_end: usize,
+    objects_end: usize,
 }
 
 impl StateItem for Kernel {
@@ -416,6 +421,8 @@ impl Kernel {
             has_volatile: false,
             umd_callback: 0,
             film: film::Film::default(),
+            threads_end: 0,
+            objects_end: 0,
         }
     }
 
@@ -427,11 +434,10 @@ impl Kernel {
     /// Makes an object. `None` if there are too many.
     pub fn add(&mut self, kind: u8, name: [u8; 32], values: [u32; 6]) -> Option<u32> {
         let uid = self.new_uid();
-        let place = self
-            .objects
-            .iter_mut()
-            .find(|object| object.kind == object::FREE)?;
-        *place = Object {
+        let mut objects = self.objects.iter();
+        let place = objects.position(|object| object.kind == object::FREE)?;
+        self.objects_end = self.objects_end.max(place + 1);
+        self.objects[place] = Object {
             uid,
             kind,
             name,
@@ -441,8 +447,35 @@ impl Kernel {
         Some(uid)
     }
 
+    /// The part of the table that is not empty. Threads and objects are looked through all the
+    /// time.
+    pub fn threads(&self) -> &[Thread] {
+        &self.threads[..self.threads_end]
+    }
+
+    pub fn objects(&self) -> &[Object] {
+        &self.objects[..self.objects_end]
+    }
+
+    /// A new thread has this number.
+    pub fn has_thread(&mut self, number: usize) {
+        self.threads_end = self.threads_end.max(number + 1);
+    }
+
+    pub fn after_loading(&mut self) {
+        let mut threads = self.threads.iter();
+        let last = threads.rposition(|thread| thread.uid != 0 || thread.status != status::FREE);
+        self.threads_end = last.map_or(0, |last| last + 1);
+        let mut objects = self.objects.iter();
+        let last = objects.rposition(|object| object.kind != object::FREE);
+        self.objects_end = last.map_or(0, |last| last + 1);
+        for object in &mut self.objects[self.objects_end..] {
+            *object = Object::default();
+        }
+    }
+
     pub fn object(&mut self, kind: u8, uid: u32) -> Option<&mut Object> {
-        self.objects
+        self.objects[..self.objects_end]
             .iter_mut()
             .find(|object| object.kind == kind && object.uid == uid)
     }

@@ -11,7 +11,7 @@ pub const VOLATILE: [u32; 2] = [0x0840_0000, 0x0040_0000];
 impl Console {
     /// Blocks in use: start and size.
     fn used(&self) -> Vec<[u32; 2]> {
-        let objects = self.kernel.objects.iter();
+        let objects = self.kernel.objects().iter();
         let mut used: Vec<_> = objects
             .filter(|object| object.kind == object::BLOCK)
             .map(|object| [object.values[0], object.values[1]])
@@ -69,7 +69,7 @@ impl Console {
     }
 
     fn block_at(&self, start: u32) -> Option<u32> {
-        let mut objects = self.kernel.objects.iter();
+        let mut objects = self.kernel.objects().iter();
         objects
             .find(|object| object.kind == object::BLOCK && object.values[0] == start)
             .map(|object| object.uid)

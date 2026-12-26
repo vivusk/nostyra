@@ -116,6 +116,9 @@ impl Console {
             let mut list = self.kernel.lists[number].list;
             let mut memory = self.memory.parts();
             let (reason, time) = self.bus.ge.run(&mut memory, &mut list);
+            if reason != Stop::Stall {
+                self.bus.ge.end_pass();
+            }
             self.stop_clock(Unit::Lists, start);
             self.kernel.lists[number].list = list;
             let uid = self.kernel.lists[number].uid;

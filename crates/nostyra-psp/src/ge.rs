@@ -158,6 +158,12 @@ impl Ge {
         self.pages.write(place, data);
     }
 
+    /// The list has ended: other threads can draw all of it while the program goes on.
+    pub fn end_pass(&mut self) {
+        self.renderer.end();
+        self.close();
+    }
+
     /// Everything is drawn.
     pub fn finish(&mut self) {
         self.renderer.finish();

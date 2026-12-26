@@ -19,7 +19,7 @@ impl Console {
             let current = self.kernel.current as usize;
             return (current < THREADS).then_some(current);
         }
-        let mut threads = self.kernel.threads.iter();
+        let mut threads = self.kernel.threads().iter();
         threads.position(|thread| thread.status != status::FREE && thread.uid == uid)
     }
 
@@ -87,7 +87,7 @@ impl Console {
 
     /// Threads that wait for something, in the order in which they get it.
     pub fn waiting(&self, kind: u8, uid: u32, by_priority: bool) -> Vec<usize> {
-        let threads = self.kernel.threads.iter().enumerate();
+        let threads = self.kernel.threads().iter().enumerate();
         let mut waiting: Vec<usize> = threads
             .filter(|(_, thread)| {
                 thread.status == status::WAITING
@@ -122,7 +122,7 @@ impl Console {
         if is_ready && !kernel.may_switch {
             return true;
         }
-        let threads = kernel.threads.iter().enumerate();
+        let threads = kernel.threads().iter().enumerate();
         let best = threads
             .filter(|(_, thread)| thread.status == status::READY)
             .min_by_key(|(number, thread)| {
@@ -161,11 +161,11 @@ impl Console {
 
     /// The earliest deadline of a thread or an alarm.
     pub fn next_deadline(&self) -> u64 {
-        let threads = self.kernel.threads.iter();
+        let threads = self.kernel.threads().iter();
         let waiting = threads
             .filter(|thread| thread.status == status::WAITING)
             .map(|thread| thread.wait.deadline);
-        let objects = self.kernel.objects.iter();
+        let objects = self.kernel.objects().iter();
         let alarms = objects
             .filter(|object| matches!(object.kind, object::ALARM | object::TIMER))
             .map(|object| object.time);
@@ -174,14 +174,14 @@ impl Console {
 
     /// Wakes everybody whose time has come.
     pub fn check_deadlines(&mut self) {
-        for number in 0..THREADS {
+        for number in 0..self.kernel.threads().len() {
             let thread = &self.kernel.threads[number];
             if thread.status == status::WAITING && thread.wait.deadline <= self.clock {
                 let late = thread.wait.late;
                 self.wake(number, late);
             }
         }
-        for number in 0..self.kernel.objects.len() {
+        for number in 0..self.kernel.objects().len() {
             let object = self.kernel.objects[number];
             if object.time > self.clock {
                 continue;
@@ -277,7 +277,7 @@ impl Console {
 
     /// Threads that wait and allow it run their callbacks now.
     fn start_callbacks(&mut self) {
-        for i in 0..self.kernel.objects.len() {
+        for i in 0..self.kernel.objects().len() {
             let callback = self.kernel.objects[i];
             if callback.kind != object::CALLBACK || callback.values[3] == 0 {
                 continue;
@@ -394,14 +394,15 @@ impl Console {
         attributes: u32,
     ) -> u32 {
         let size = stack_size.max(512).next_multiple_of(256);
-        let free = self.kernel.threads.iter();
-        let Some(number) = free.clone().position(|thread| thread.uid == 0) else {
+        let mut free = self.kernel.threads.iter();
+        let Some(number) = free.position(|thread| thread.uid == 0) else {
             return errors::NO_MEMORY;
         };
         let Some(stack) = self.allocate(size, true, 256) else {
             return errors::NO_MEMORY;
         };
         self.fill(stack, size, 0xFF);
+        self.kernel.has_thread(number);
         let uid = self.kernel.new_uid();
         let thread = &mut self.kernel.threads[number];
         thread.uid = uid;
@@ -590,7 +591,7 @@ pub fn rotate(c: &mut Console) -> u32 {
         priority => priority,
     };
     let current = c.kernel.current as usize;
-    let threads = c.kernel.threads.iter().enumerate();
+    let threads = c.kernel.threads().iter().enumerate();
     let first = threads
         .filter(|(_, thread)| thread.status == status::READY && thread.priority == priority)
         .min_by_key(|(i, thread)| (*i != current, thread.order))
@@ -748,7 +749,7 @@ pub fn check_callback(c: &mut Console) -> u32 {
     let (Some(number), thread) = (c.thread(0), id(c)) else {
         return 0;
     };
-    let callback = c.kernel.objects.iter().position(|object| {
+    let callback = c.kernel.objects().iter().position(|object| {
         object.kind == object::CALLBACK && object.values[2] == thread && object.values[3] > 0
     });
     let (Some(callback), 0) = (callback, c.kernel.threads[number].callback) else {
