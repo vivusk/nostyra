@@ -328,17 +328,24 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
                 }
             }
             k::PageEnd => {
-                let op = decode(memory.opcode(at - 1), 0);
-                if op.kind() == k::Illegal {
-                    cpu.fault = exception::ILLEGAL;
-                    fault!(false);
-                }
-                (_, t) = run_apart(op, at - 1, cpu, t, memory.again(), bus, time);
-                if cpu.fault != 0 {
-                    fault!(false);
-                }
                 debug_assert!(at.is_multiple_of(PAGE));
-                jump_near!(at);
+                let op = decode(memory.opcode(at - 1), 0);
+                match op.kind() {
+                    k::Bt | k::Bf => {
+                        if (t != 0) == (op.kind() == k::Bt) {
+                            jump_back!(op, 0);
+                        } else {
+                            jump_near!(at);
+                        }
+                    }
+                    _ => {
+                        (_, t) = run_apart(op, at - 1, cpu, t, memory.again(), bus, time);
+                        if cpu.fault != 0 {
+                            fault!(false);
+                        }
+                        jump_near!(at);
+                    }
+                }
             }
             _ => {
                 cpu.fault = exception::ILLEGAL;
@@ -389,3 +396,7 @@ fn only_looks(kind: u8) -> bool {
         || (k::Rotl..=k::Shlr16).contains(&kind)
         || matches!(kind, k::TstB | k::Dt | k::ClrT | k::SetT | k::Stc)
 }
+
+#[cfg(test)]
+#[path = "run_tests.rs"]
+mod tests;

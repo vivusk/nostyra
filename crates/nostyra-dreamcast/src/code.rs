@@ -12,7 +12,7 @@
 
 use crate::decode::decode;
 use crate::memory::{Memory, OPS, RAM};
-use crate::op::{cost, ends_run, has_slot, kind, Op, REST_AT};
+use crate::op::{cost, ends_run, has_slot, kind, looks_at_events, Op, REST_AT};
 
 /// Instructions per page.
 pub const PAGE: usize = 0x800;
@@ -64,7 +64,7 @@ impl Memory<'_> {
             let stops = ends_run(op.kind());
             if has_slot(op.kind()) {
                 costs += cost(op.slot().kind());
-            } else if is_last && !matches!(op.kind(), kind::Trapa | kind::Sleep | kind::Service) {
+            } else if is_last && !looks_at_events(op.kind()) {
                 // It is decoded again when it runs.
                 op = Op::new(kind::PageEnd, 0, 0, 0);
             }

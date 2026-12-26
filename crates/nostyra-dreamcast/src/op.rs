@@ -129,7 +129,7 @@ kinds! {
     // Our own BIOS, called through an opcode that no program has.
     Service 8,
     Illegal 2,
-    // The last place of a page that is no jump.
+    // The last place of a page, unless `looks_at_events`.
     PageEnd 0,
     // Several times ROTCL and DIV1, which is how all programs divide. It stands in the place of
     // the first ROTCL, the others are there as well: see `code.rs`.
@@ -149,4 +149,13 @@ pub fn ends_run(kind: u8) -> bool {
 /// Whether the instruction behind it runs before the jump.
 pub fn has_slot(kind: u8) -> bool {
     (kind::BtS..=kind::Rts).contains(&kind) || kind == kind::Rte
+}
+
+/// Whether the main loop looks at events after it anyway. BT and BF do so only if they jump.
+pub fn looks_at_events(kind: u8) -> bool {
+    has_slot(kind)
+        || matches!(
+            kind,
+            kind::Trapa | kind::Sleep | kind::Service | kind::LdcSr | kind::LdcIncSr
+        )
 }
