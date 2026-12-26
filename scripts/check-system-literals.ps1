@@ -41,9 +41,9 @@ $Allow = @{
     'apps/launcher/src-tauri/src/commands/netplay_room_flow_fake_api.rs' = 'test-only module (#[cfg(test)] #[path] mod in netplay_room_flow.rs): fake room API game hint'
     'crates/nostyra-sega/src/system.rs'                = 'one core for four consoles: the extension tells it which one a file is for'
     'crates/nostyra-nds/src/bios.rs'                   = '"callbacks.bin": our own small ARM program for the BIOS, not a ROM'
-    'crates/nostyra-dreamcast/src/disc_kit.rs'                   = '"callbacks.bin": our own small ARM program for the BIOS, not a ROM'
-    'crates/nostyra-dreamcast/src/libretro_core.rs'                   = '"callbacks.bin": our own small ARM program for the BIOS, not a ROM'
-    'crates/nostyra-dreamcast/src/vmu.rs'                   = '"callbacks.bin": our own small ARM program for the BIOS, not a ROM'
+    'crates/nostyra-dreamcast/src/disc_kit.rs'         = 'test-only module (#[cfg(test)] mod in lib.rs)'
+    'crates/nostyra-dreamcast/src/libretro_core.rs'    = 'memory card file, not a ROM'
+    'crates/nostyra-dreamcast/src/vmu.rs'              = 'memory card file, not a ROM'
     'apps/launcher/src/lib/cloud-file-labels.ts'       = 'memory-card extensions ("ps2", "gci") / "GC" folder: file labels in cloud conflict dialog'
 }
 
