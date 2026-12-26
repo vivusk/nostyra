@@ -212,14 +212,15 @@ impl Outline {
     }
 }
 
-/// Twice the area, with a sign for the direction. `None` if it is not to be seen from there.
+/// Twice the area, above zero if the corners go around clockwise. `None` if it is not to be
+/// seen from there: 2 hides what goes around the other way ("cull if negative"), 3 the rest.
 #[inline(always)]
 fn visible_area(first_word: u32, corners: &Fine) -> Option<i64> {
     let [a, b, c] = corners;
     let area = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
     let is_hidden = match first_word >> 27 & 3 {
-        2 => area > 0,
-        3 => area < 0,
+        2 => area < 0,
+        3 => area > 0,
         _ => false,
     };
     (area != 0 && !is_hidden).then_some(area)
@@ -319,5 +320,28 @@ impl Reader<'_> {
             };
         }
         face
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::visible_area;
+
+    /// Flycast hides the same ones; a program of our own cannot show a wrong direction.
+    #[test]
+    fn hidden_sides_follow_the_direction_of_the_corners() {
+        // On the screen y grows downwards: right, then down is clockwise.
+        let clockwise = [[0, 0], [16, 0], [16, 16]];
+        let other = [[0, 0], [16, 16], [16, 0]];
+        let is_seen = |mode: u32, corners| visible_area(mode << 27, corners).is_some();
+        assert_eq!(
+            [0, 1, 2, 3].map(|mode| is_seen(mode, &clockwise)),
+            [true, true, true, false]
+        );
+        assert_eq!(
+            [0, 1, 2, 3].map(|mode| is_seen(mode, &other)),
+            [true, true, false, true]
+        );
+        assert!(!is_seen(0, &[[0, 0], [16, 16], [32, 32]]));
     }
 }

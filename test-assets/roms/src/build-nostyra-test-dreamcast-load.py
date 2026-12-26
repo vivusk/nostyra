@@ -251,9 +251,9 @@ def build():
     shape_at = {name: data.add(None, shape[0]) for name, shape in shapes.items()}
     solid = 1 << 29 | 2 << 22 | 1 << 13 | 1 << 6
     heads = {
-        "stone": head(0x808C000A, 6 << 29 | 3 << 27, solid | 5 << 3 | 5,
+        "stone": head(0x808C000A, 6 << 29 | 2 << 27, solid | 5 << 3 | 5,
                       1 << 30 | 1 << 27 | texture_at["stone"]),
-        "metal": head(0x808C000A, 6 << 29 | 3 << 27, solid | 5 << 3 | 5,
+        "metal": head(0x808C000A, 6 << 29 | 2 << 27, solid | 5 << 3 | 5,
                       1 << 30 | 1 << 27 | texture_at["metal"]),
         "floor": head(0x808C000A, 6 << 29, solid | 4 << 8 | 4 << 3 | 4,
                       1 << 31 | 1 << 27 | texture_at["floor"]),

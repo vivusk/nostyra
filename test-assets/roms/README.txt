@@ -329,7 +329,7 @@ Source:  ./src/build-nostyra-test-dreamcast-load.py with ./src/dc-load/*.s (the
          program) and ./src/sh4_assembler.py; Python 3, no toolchain; output is
          deterministic.
 Rebuild: python test-assets/roms/src/build-nostyra-test-dreamcast-load.py
-SHA1:    nostyra-test-dc-load.elf f93e11e34383127fd45f8babd450445b8e45ad1f
+SHA1:    nostyra-test-dc-load.elf 5002c1264f5b474a016cb10b0d4eaf559b75e0ff
 
 A scene as heavy as a 3D game, to measure emulators and compare their pictures
 (nostyra_dreamcast against Flycast): a floor and a sky, turning rings with light and
