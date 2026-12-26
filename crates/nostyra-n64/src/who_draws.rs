@@ -1,18 +1,24 @@
 //! Whether it pays to have a thread draw for the RDP.
 //!
 //! Nearly always. But a game that reads its pictures right after they are ordered waits for
-//! the thread each time, and on a phone the thread may have ended up on a slow processor. What
-//! happens in the machine is the same either way, so the clock on the wall may decide.
+//! the thread each time, and a phone may give the thread a slow processor, or lower the clock
+//! because each of two threads is less busy than one. What happens in the machine is the same
+//! either way, so the clock on the wall may decide. In doubt the thread rests: without it no
+//! frame takes longer than with a single processor.
 
 use std::time::Duration;
 
 /// So many frames are looked at together. Games that make a picture in every second, third or
 /// fourth frame are then seen with whole pictures.
 const TRIAL: u32 = 12;
+/// The first frames of each way say nothing: the phone has yet to choose its clock again.
+const SETTLE: u32 = 6;
 /// So much waiting is enough to see that it is too much.
 const PATIENCE: Duration = Duration::from_millis(5);
 /// Turns that show which way is faster when they are close. The scene changes meanwhile.
-const TURNS: u32 = 5;
+const TURNS: u32 = 3;
+/// So much faster the thread has to be, on average and in the slowest frames.
+const WORTH_IT: f32 = 1.05;
 /// How many frames a decision holds: longer each time, up to a few minutes.
 const HOLDS: std::ops::RangeInclusive<u32> = 600..=600 << 4;
 
@@ -20,10 +26,10 @@ const HOLDS: std::ops::RangeInclusive<u32> = 600..=600 << 4;
 enum Phase {
     /// The thread draws. Is it waited for a lot?
     Watching,
-    /// It is, so the two ways take turns. So long they took so far.
+    /// It is, so the two ways take turns.
     Trying {
-        thread: Duration,
-        here: Duration,
+        thread: Way,
+        here: Way,
         uses_thread: bool,
         turns: u32,
     },
@@ -42,10 +48,36 @@ pub struct Times {
     pub drawing: Duration,
 }
 
+/// How long the frames of some trials took, and the slowest ones of each trial.
+#[derive(Clone, Copy, Default)]
+struct Way {
+    all: Duration,
+    slowest: Duration,
+}
+
+impl Way {
+    fn and(self, other: Self) -> Self {
+        Self {
+            all: self.all + other.all,
+            slowest: self.slowest + other.slowest,
+        }
+    }
+
+    /// How many times faster this is, by what speaks least for it.
+    fn gain_over(self, other: Self) -> f32 {
+        let gain = |own: Duration, other: Duration| other.as_secs_f32() / own.as_secs_f32();
+        gain(self.all, other.all).min(gain(self.slowest, other.slowest))
+    }
+}
+
 pub struct Judge {
     phase: Phase,
+    /// Frames that do not count yet.
+    settling: u32,
     frames: u32,
-    sum: Times,
+    way: Way,
+    waited: Duration,
+    drawing: Duration,
     hold: u32,
 }
 
@@ -53,32 +85,38 @@ impl Judge {
     pub fn new() -> Self {
         Self {
             phase: Phase::Watching,
+            settling: SETTLE,
             frames: 0,
-            sum: Times::default(),
+            way: Way::default(),
+            waited: Duration::ZERO,
+            drawing: Duration::ZERO,
             hold: *HOLDS.start(),
         }
     }
 
     /// After every frame: whether the thread draws the next one.
     pub fn uses_thread(&mut self, times: Times) -> bool {
+        let uses_thread = self.phase.uses_thread();
+        if self.settling > 0 {
+            self.settling -= 1;
+            return uses_thread;
+        }
         self.frames += 1;
-        self.sum.frame += times.frame;
-        self.sum.waited += times.waited;
-        self.sum.drawing += times.drawing;
-        let Times {
-            frame,
-            waited,
-            drawing,
-        } = self.sum;
+        self.way.all += times.frame;
+        self.way.slowest = self.way.slowest.max(times.frame);
+        self.waited += times.waited;
+        self.drawing += times.drawing;
+        let (way, waited, drawing) = (self.way, self.waited, self.drawing);
         let is_over = self.frames == TRIAL;
         let next = match self.phase {
             // As long as if the drawing had been done here.
             Phase::Watching if waited > PATIENCE && waited > drawing.mul_f32(0.85) => {
                 self.decide(false)
             }
-            Phase::Watching if is_over && waited > drawing.mul_f32(0.3) => Phase::Trying {
-                thread: frame,
-                here: Duration::ZERO,
+            // Where the thread pays, a tenth is usual.
+            Phase::Watching if is_over && waited > drawing.mul_f32(0.25) => Phase::Trying {
+                thread: way,
+                here: Way::default(),
                 uses_thread: false,
                 turns: 1,
             },
@@ -92,7 +130,7 @@ impl Judge {
                 uses_thread: true,
                 turns,
             } if is_over => Phase::Trying {
-                thread: thread + frame,
+                thread: thread.and(way),
                 here,
                 uses_thread: false,
                 turns: turns + 1,
@@ -103,14 +141,12 @@ impl Judge {
                 turns,
                 ..
             } if is_over => {
-                let here = here + frame;
-                let gain = here.as_secs_f32() / thread.as_secs_f32();
-                // The more turns, the smaller a difference is believed.
-                let doubt = 0.5 / turns as f32;
-                if turns == TURNS || (gain - 1.0).abs() > doubt {
-                    // Without the thread the frames are of more even length, which is worth more
-                    // than a small gain.
-                    self.decide(gain > 1.1)
+                let here = here.and(way);
+                let gain = thread.gain_over(here);
+                // The more turns, the smaller a gain is believed.
+                let is_sure = turns == TURNS || gain > 1.0 + 0.3 / turns as f32;
+                if gain < WORTH_IT || is_sure {
+                    self.decide(gain >= WORTH_IT)
                 } else {
                     Phase::Trying {
                         thread,
@@ -121,11 +157,16 @@ impl Judge {
                 }
             }
             Phase::Sure { frames, .. } if self.frames >= frames => Phase::Watching,
-            _ => return self.phase.uses_thread(),
+            _ => return uses_thread,
         };
         self.phase = next;
         self.frames = 0;
-        self.sum = Times::default();
+        self.way = Way::default();
+        self.waited = Duration::ZERO;
+        self.drawing = Duration::ZERO;
+        if next.uses_thread() != uses_thread {
+            self.settling = SETTLE;
+        }
         next.uses_thread()
     }
 
@@ -220,5 +261,40 @@ mod tests {
         // And one that does not need the thread is found out quickly.
         let (took, alone) = play(&mut judge, 1000, [50, 40, 60, 60]);
         assert!(took < alone.mul_f32(1.02), "{took:?} for {alone:?}");
+    }
+
+    /// Plays frames of these lengths, with the thread and without, in tenths of milliseconds.
+    /// Half of the drawing is waited for, and the first frame after a change takes longer.
+    /// Returns how many frames had the thread.
+    fn play_scene(frames: usize, thread: [u64; 6], here: [u64; 6]) -> usize {
+        let mut judge = Judge::new();
+        let (mut uses_thread, mut has_changed, mut count) = (true, false, 0);
+        for n in 0..frames {
+            let lengths = if uses_thread { thread } else { here };
+            let length = lengths[n % 6] + if has_changed { 150 } else { 0 };
+            count += usize::from(uses_thread);
+            let time = |n: u64| Duration::from_micros(n * 100);
+            let next = judge.uses_thread(Times {
+                frame: time(length),
+                waited: time(if uses_thread { length / 2 } else { 0 }),
+                drawing: time(if uses_thread { length } else { 0 }),
+            });
+            has_changed = next != uses_thread;
+            uses_thread = next;
+        }
+        count
+    }
+
+    #[test]
+    fn the_slowest_frames_count_as_well() {
+        let here = [280, 60, 30, 280, 60, 30];
+        // Faster on average, but every other picture takes longer. Found out before the first
+        // second is over, and tried again now and then.
+        let uneven = [310, 60, 30, 150, 70, 30];
+        assert_eq!(play_scene(360, uneven, here), 18);
+        assert!(play_scene(20_000, uneven, here) < 120);
+        // Faster in every way.
+        let even = [235, 60, 30, 235, 60, 30];
+        assert!(play_scene(20_000, even, here) > 19_500);
     }
 }
