@@ -1,7 +1,9 @@
-//! What comes out of the console: everything that the channels play, added up. It belongs to
-//! nobody's state: a program cannot hear it.
+//! What comes out of the console: everything that the channels play, added up. A program
+//! cannot hear it. What is heard next is in a state, so that there is no gap after loading.
 
 use std::collections::VecDeque;
+
+use nostyra_core_kit::{StateCodec, StateItem};
 
 use crate::clock::SECOND;
 
@@ -9,9 +11,12 @@ pub const RATE: u64 = 44_100;
 /// Pairs of samples that may wait. No channel can be further ahead than two of the longest
 /// pieces, at the lowest rate.
 const MOST: usize = 2 * 65_472 * 6;
+/// Those of them that are in a state: 0.19 seconds. Programs that play music in pieces have
+/// less than that ahead.
+const SAVED: usize = 8192;
 
 /// The number of the pair of samples that is heard at a moment.
-fn number(time: u64) -> u64 {
+pub fn number(time: u64) -> u64 {
     // 441 / 13,320,000 of the time, and to the nearest one.
     const TICKS: u64 = SECOND / 100;
     time / TICKS * 441 + (time % TICKS * 441 + TICKS / 2) / TICKS
@@ -30,7 +35,8 @@ impl Speaker {
         let Some(at) = number(time).checked_sub(self.next) else {
             return;
         };
-        for (i, pair) in (at as usize..MOST).zip(piece) {
+        let at = at.min(MOST as u64) as usize;
+        for (i, pair) in (at..MOST).zip(piece) {
             if i >= self.ahead.len() {
                 self.ahead.resize(i + 1, [0; 2]);
             }
@@ -50,10 +56,23 @@ impl Speaker {
         self.next = number(time);
     }
 
-    /// Goes on at another time, with nothing.
-    pub fn forget(&mut self, time: u64) {
-        self.ahead.clear();
+    /// Goes on at another time.
+    pub fn go_to(&mut self, time: u64) {
         self.next = number(time);
+    }
+}
+
+impl StateItem for Speaker {
+    fn sync(&mut self, codec: &mut StateCodec<'_>) {
+        // A state always has the same size, and nothing is lost by making one.
+        let saved = |i: usize| self.ahead.get(i).copied().unwrap_or_default();
+        let mut first: Vec<_> = (0..SAVED).map(saved).collect();
+        for pair in &mut first {
+            codec.item(pair);
+        }
+        if codec.is_loading() {
+            self.ahead = first.into();
+        }
     }
 }
 

@@ -1,14 +1,16 @@
-//! Sound: the channels that programs play their samples on.
+//! Sound: the channels that programs play their samples on. What functions say to wrong calls
+//! is what PPSSPP said to a program of our own.
 
 use super::{errors, Channel};
 use crate::clock::SECOND;
 use crate::console::Console;
-use crate::speaker::RATE;
+use crate::speaker::{number, RATE};
 
 /// The channel that programs mix for themselves.
 const WHOLE: usize = 8;
 /// Volumes are fractions of this.
 const LOUDEST: u32 = 0x8000;
+const STEREO: u32 = 0;
 const MONO: u32 = 0x10;
 /// What the ninth channel can be asked for.
 const RATES: [u32; 9] = [
@@ -20,11 +22,14 @@ impl Console {
     /// before. A volume below 0 leaves that of the channel as it is.
     fn play(&mut self, number: usize, volume: [u32; 2], from: u32, waits: bool) -> u32 {
         let clock = self.clock;
+        if volume.iter().any(|&volume| volume as i32 > 0xFFFF) {
+            return errors::BAD_SOUND_VOLUME;
+        }
         let Some(channel) = self.kernel.channels.get_mut(number) else {
             return errors::BAD_CHANNEL;
         };
         if !channel.is_reserved {
-            return errors::BAD_CHANNEL;
+            return errors::SILENT_CHANNEL;
         }
         let is_busy = channel.free_at > clock;
         if is_busy && !waits {
@@ -40,7 +45,7 @@ impl Console {
         }
         let length = self.kernel.channels[number].length;
         if is_busy {
-            self.delay(begins - clock, length);
+            self.delay(begins.saturating_sub(self.clock), length);
         }
         length
     }
@@ -56,11 +61,9 @@ impl Console {
         };
         let volume = channel.volume.map(i64::from);
         let rate = u64::from(channel.rate.max(1));
-        let count = if length == 0 {
-            0
-        } else {
-            (length as u64 * RATE).div_ceil(rate)
-        };
+        // Up to where the next piece begins, whatever the rate is.
+        let count = number(begins + channel.duration()) - number(begins);
+        let count = if length == 0 { 0 } else { count };
         let pairs = (0..count).map(|i| {
             // Between two of the samples, if they come at another rate.
             let place = i * rate;
@@ -72,6 +75,7 @@ impl Console {
             })
         });
         self.speaker.play(begins, pairs);
+        self.spend((2 * sides * length) as u32);
     }
 }
 
@@ -107,17 +111,28 @@ fn is_length(length: u32) -> bool {
 
 pub fn reserve(c: &mut Console) -> u32 {
     let (wanted, length, format) = (c.a(0), c.a(1), c.a(2));
-    let mut channels = c.kernel.channels[..WHOLE].iter();
+    let channels = &c.kernel.channels[..WHOLE];
     let number = if wanted as i32 >= 0 {
-        Some(wanted as usize).filter(|&i| i < WHOLE && !c.kernel.channels[i].is_reserved)
+        let wanted = wanted as usize;
+        if channels
+            .get(wanted)
+            .is_none_or(|channel| channel.is_reserved)
+        {
+            return errors::BAD_CHANNEL;
+        }
+        wanted
     } else {
-        channels.rposition(|channel| !channel.is_reserved)
-    };
-    let Some(number) = number else {
-        return errors::NO_CHANNEL;
+        let free = channels.iter().rposition(|channel| !channel.is_reserved);
+        let Some(free) = free else {
+            return errors::NO_CHANNEL;
+        };
+        free
     };
     if !is_length(length) {
         return errors::BAD_SOUND_LENGTH;
+    }
+    if ![STEREO, MONO].contains(&format) {
+        return errors::BAD_SOUND_FORMAT;
     }
     c.kernel.channels[number] = Channel::new(length, format, RATE as u32);
     number as u32
@@ -130,7 +145,8 @@ pub fn release(c: &mut Console) -> u32 {
             *channel = Channel::default();
             0
         }
-        _ => errors::BAD_CHANNEL,
+        Some(_) => errors::FREE_CHANNEL,
+        None => errors::BAD_CHANNEL,
     }
 }
 
@@ -140,21 +156,26 @@ pub fn set_length(c: &mut Console) -> u32 {
         return errors::BAD_SOUND_LENGTH;
     }
     match c.kernel.channels.get_mut(number) {
-        Some(channel) => {
+        Some(channel) if channel.is_reserved => {
             channel.length = length;
             0
         }
+        Some(_) => errors::SILENT_CHANNEL,
         None => errors::BAD_CHANNEL,
     }
 }
 
 pub fn set_format(c: &mut Console) -> u32 {
     let (number, format) = (c.a(0) as usize, c.a(1));
+    if ![STEREO, MONO].contains(&format) {
+        return errors::BAD_SOUND_FORMAT;
+    }
     match c.kernel.channels.get_mut(number) {
-        Some(channel) => {
+        Some(channel) if channel.is_reserved => {
             channel.format = format;
             0
         }
+        Some(_) => errors::FREE_CHANNEL,
         None => errors::BAD_CHANNEL,
     }
 }
@@ -198,18 +219,23 @@ pub fn channel_rest(c: &mut Console) -> u32 {
     rest(c, c.a(0) as usize)
 }
 
+/// Whether the ninth channel can play so many samples at once.
+fn is_whole_length(length: u32) -> bool {
+    (17..=4111).contains(&length)
+}
+
 fn take_whole(c: &mut Console, rate: u32) -> u32 {
     let length = c.a(0);
-    if c.kernel.channels[WHOLE].is_reserved {
-        return 0x8026_8002;
-    }
-    if !(17..=4111).contains(&length) {
-        return errors::BAD_SOUND_LENGTH;
+    if !is_whole_length(length) {
+        return errors::ILLEGAL_VALUE;
     }
     if !RATES.contains(&rate) {
         return errors::BAD_SOUND_RATE;
     }
-    c.kernel.channels[WHOLE] = Channel::new(length, 0, rate);
+    if c.kernel.channels[WHOLE].is_reserved {
+        return errors::TAKEN_CHANNEL;
+    }
+    c.kernel.channels[WHOLE] = Channel::new(length, STEREO, rate);
     0
 }
 
@@ -217,25 +243,59 @@ pub fn reserve_whole(c: &mut Console) -> u32 {
     take_whole(c, RATE as u32)
 }
 
-/// With another rate than that of the console.
+/// With another rate than that of the console, if it is not 0.
 pub fn reserve_with_rate(c: &mut Console) -> u32 {
-    take_whole(c, c.a(1))
+    match (c.a(2), c.a(1)) {
+        (2, 0) => take_whole(c, RATE as u32),
+        (2, rate) => take_whole(c, rate),
+        (4, _) => errors::NOT_SUPPORTED,
+        _ => errors::ILLEGAL_VALUE,
+    }
+}
+
+/// The ninth channel, if the program has it.
+fn whole(c: &mut Console) -> Option<&mut Channel> {
+    Some(&mut c.kernel.channels[WHOLE]).filter(|channel| channel.is_reserved)
 }
 
 pub fn release_whole(c: &mut Console) -> u32 {
-    c.kernel.channels[WHOLE] = Channel::default();
-    0
+    let clock = c.clock;
+    match whole(c) {
+        Some(channel) if channel.free_at > clock => errors::TAKEN_CHANNEL,
+        Some(channel) => {
+            *channel = Channel::default();
+            0
+        }
+        None => errors::FREE_CHANNEL,
+    }
 }
 
 pub fn set_whole_length(c: &mut Console) -> u32 {
-    c.kernel.channels[WHOLE].length = c.a(0);
+    let length = c.a(0);
+    let Some(channel) = whole(c) else {
+        return errors::FREE_CHANNEL;
+    };
+    if !is_whole_length(length) {
+        return errors::BAD_SOUND_LENGTH;
+    }
+    channel.length = length;
     0
 }
 
 pub fn output_whole(c: &mut Console) -> u32 {
+    if whole(c).is_none() {
+        return errors::FREE_CHANNEL;
+    }
     c.play(WHOLE, [c.a(0); 2], c.a(1), true)
 }
 
 pub fn whole_rest(c: &mut Console) -> u32 {
+    if whole(c).is_none() {
+        return errors::FREE_CHANNEL;
+    }
     rest(c, WHOLE)
 }
+
+#[cfg(test)]
+#[path = "sound_tests.rs"]
+mod tests;

@@ -12,7 +12,7 @@ pub const ONE: u32 = 0x1000;
 /// Samples in a compressed block, and its bytes.
 const BLOCK: usize = 28;
 const BLOCK_SIZE: u32 = 16;
-/// Silence before a voice begins.
+/// Silence before a voice begins, in samples.
 const START: u32 = 32;
 /// Where a level rises more slowly from there on.
 const BEND: u32 = 0x3000_0000;
@@ -44,6 +44,8 @@ pub mod curve {
     pub const DIRECT: u8 = 5;
 }
 
+/// Of a compressed block. PPSSPP plays a block with a 1, which ends a voice in psx-spx, and what
+/// is behind it like any other.
 mod flag {
     pub const REPEAT: u8 = 3;
     pub const START: u8 = 6;
@@ -135,7 +137,12 @@ impl Voice {
         (self.phase, self.height, self.wait) = (phase::ATTACK, 0, START);
         (self.at, self.start, self.part) = (0, 0, 0);
         (self.block, self.used, self.is_over) = ([0; BLOCK], BLOCK as u8, false);
-        self.now = self.take(read);
+        // Compressed samples come one later than plain ones.
+        if self.source != source::COMPRESSED {
+            self.now = self.take(read);
+        } else {
+            self.now = 0;
+        }
         self.next = self.take(read);
         true
     }
@@ -150,6 +157,10 @@ impl Voice {
     }
 
     /// Takes the whole envelope from two numbers, in the way of the PlayStation's registers.
+    /// The heights that `__sceSasGetEnvelopeHeight` gives on PPSSPP differ from what psx-spx
+    /// says in two ways: steps are 7 to 4 instead of 8 to 5 in every direction (a rate of 0x28
+    /// rises by 0x70000 each sample, 0x2B by 0x40000), and where the level fades while a voice
+    /// is held it goes four times as slowly (by 2^-15.19 of itself at 0x28, 2^-16 at 0x2B).
     pub fn set_envelope(&mut self, [first, second]: [u32; 2]) {
         // Seven bits: a shift, and two for the step.
         let rate = |bits: u32| {
@@ -322,6 +333,7 @@ impl Voice {
             curve::BENT if self.height < BEND => height + rate,
             curve::BENT => height + rate / 4,
             curve::FADE => height + part(-height),
+            // On PPSSPP it rises on when hardly anything is missing.
             curve::FILL => height + part(i64::from(HIGHEST) - height) + 0x4000,
             _ => rate,
         };

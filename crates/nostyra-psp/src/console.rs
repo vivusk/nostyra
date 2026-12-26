@@ -22,7 +22,8 @@ use crate::vram::in_vram;
 pub const WIDE: usize = 480;
 pub const HIGH: usize = 272;
 
-/// Ticks for a call of the system, and for each byte that one fills or copies.
+/// Ticks for a call of the system, and for each byte that one fills or copies. These are
+/// guesses: they only keep a program from getting work done for nothing.
 const CALL_TIME: u64 = 400;
 const BYTE_TIME: u64 = 6;
 
@@ -167,6 +168,7 @@ impl Console {
         self.kernel = Kernel::new();
         self.kernel.start = start;
         self.cpu = Cpu::new();
+        self.speaker = Speaker::default();
         self.clock = 0;
         self.half_cycle = half_cycle(222);
         let program = std::mem::take(&mut self.program);

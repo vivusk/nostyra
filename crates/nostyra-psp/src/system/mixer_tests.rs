@@ -337,11 +337,11 @@ fn channels_are_heard_together() {
         c.run_picture(false);
         heard.extend_from_slice(&c.audio);
     }
-    let count = heard.iter().filter(|&&sample| sample != 0).count();
-    assert!((2 * 1023..=2 * 1024).contains(&count), "{count}");
-    assert!(heard
-        .iter()
-        .all(|&sample| [0, 8000, 10_000].contains(&sample)));
+    // The second one is asked for a moment later.
+    let count = |level| heard.iter().filter(|&&sample| sample == level).count();
+    assert!((2 * 1022..=2 * 1024).contains(&count(10_000)));
+    assert!(count(8000) <= 4 && count(2000) <= 4);
+    assert_eq!(heard.len(), [0, 2000, 8000, 10_000].map(count).iter().sum());
     // A picture has 735.7 pairs, one more or less.
     assert!((2 * 3 * 735..=2 * 3 * 736).contains(&heard.len()));
 }
