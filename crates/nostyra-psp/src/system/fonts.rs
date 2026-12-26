@@ -13,6 +13,9 @@ use crate::letters::{codes, Letter, Look};
 const BAD_LIBRARY: u32 = 0x8046_0002;
 const BAD_ARGUMENT: u32 = 0x8046_0003;
 const NO_FILE: u32 = 0x8046_0005;
+const TOO_MANY: u32 = 0x8046_0009;
+/// How often a font can be open at the same time.
+const MOST_OPENS: u32 = 4;
 
 /// Dots per inch, in both directions, if a program does not say anything else.
 const DOTS: f32 = 128.0;
@@ -59,6 +62,7 @@ const fn latin(size: f32, family: u16, style: u16, file: &'static str) -> Style 
     }
 }
 
+/// What sceFontGetFontList says on PPSSPP. Programs look for fonts by these numbers and names.
 /// Styles: 1 is regular, 2 slanted, 5 bold, 6 bold and slanted.
 static STYLES: [Style; 18] = [
     Style {
@@ -216,7 +220,8 @@ impl Wish {
 }
 
 // A library: what is shown for letters that are not there, and dots per inch in both
-// directions. A font: its library and its number.
+// directions, and how many fonts it may have open. A font: its library, its number, whether a
+// program brought it, and how often it is open.
 
 impl Console {
     fn has_library(&mut self, uid: u32) -> bool {
@@ -248,9 +253,33 @@ impl Console {
         Some((look, code.copied().unwrap_or(0)))
     }
 
-    fn open_font(&mut self, library: u32, number: u32) -> u32 {
-        let uid = self.kernel.add(object::FONT, [0; 32], [library, number]);
-        uid.unwrap_or(0)
+    /// Opens a font for the library in the first argument. Who opens one that is open already
+    /// gets the same number.
+    fn open_font(&mut self, number: u32, is_own: bool) -> u32 {
+        let (library, error) = (self.a(0), self.a(3));
+        let most = self.kernel.object(object::LETTERS, library);
+        let most = most.map_or(0, |library| library.values[3]);
+        let fonts = self.kernel.objects.iter_mut();
+        let mut fonts = fonts.filter(|it| it.kind == object::FONT && it.values[0] == library);
+        let mut count = 0;
+        let same = fonts.find(|font| {
+            count += 1;
+            !is_own && font.values[1..=2] == [number, 0]
+        });
+        let has_room = match same {
+            Some(font) if font.values[3] < MOST_OPENS => {
+                font.values[3] += 1;
+                return font.uid;
+            }
+            Some(_) => false,
+            None => count < most,
+        };
+        let values = [library, number, is_own.into(), 1];
+        let uid = has_room.then(|| self.kernel.add(object::FONT, [0; 32], values));
+        uid.flatten().unwrap_or_else(|| {
+            self.tell_error(error, TOO_MANY);
+            0
+        })
     }
 }
 
@@ -259,9 +288,10 @@ pub fn new_library(c: &mut Console) -> u32 {
     if data == 0 {
         return errors::ILLEGAL_RANGE;
     }
-    let values = [INSTEAD, DOTS.to_bits(), DOTS.to_bits()];
+    let most = c.read_word(data.wrapping_add(4));
+    let values = [INSTEAD, DOTS.to_bits(), DOTS.to_bits(), most];
     let uid = c.kernel.add(object::LETTERS, [0; 32], values);
-    c.tell_error(error, 0);
+    c.tell_error(error, if uid.is_some() { 0 } else { TOO_MANY });
     uid.unwrap_or(0)
 }
 
@@ -284,6 +314,9 @@ fn check_library(c: &mut Console, error_at: u32) -> bool {
 }
 
 pub fn count(c: &mut Console) -> u32 {
+    if c.a(1) == 0 {
+        return BAD_ARGUMENT;
+    }
     if check_library(c, c.a(1)) {
         STYLES.len() as u32
     } else {
@@ -296,6 +329,9 @@ pub fn list(c: &mut Console) -> u32 {
     if !c.has_library(c.a(0)) {
         return BAD_LIBRARY;
     }
+    if to == 0 {
+        return BAD_ARGUMENT;
+    }
     let bytes: Vec<u8> = STYLES.iter().take(count).flat_map(Style::bytes).collect();
     c.write_bytes(to, &bytes);
     0
@@ -306,7 +342,7 @@ pub fn style_by_number(c: &mut Console) -> u32 {
     if !c.has_library(c.a(0)) {
         return BAD_LIBRARY;
     }
-    let Some(style) = STYLES.get(number) else {
+    let Some(style) = STYLES.get(number).filter(|_| to != 0) else {
         return BAD_ARGUMENT;
     };
     c.write_bytes(to, &style.bytes());
@@ -329,7 +365,7 @@ pub fn find_nearest(c: &mut Console) -> u32 {
 }
 
 pub fn open(c: &mut Console) -> u32 {
-    let (library, number, error) = (c.a(0), c.a(1), c.a(3));
+    let (number, error) = (c.a(1), c.a(3));
     if !check_library(c, error) {
         return 0;
     }
@@ -337,14 +373,14 @@ pub fn open(c: &mut Console) -> u32 {
         c.tell_error(error, BAD_ARGUMENT);
         return 0;
     }
-    c.open_font(library, number)
+    c.open_font(number, false)
 }
 
 /// A program may bring its own fonts. Nobody can read them here yet: it gets the first one
 /// that is inside, so that there is something to read.
 fn open_instead(c: &mut Console) -> u32 {
     c.say("The program's own font is not supported; another one is used");
-    c.open_font(c.a(0), 0)
+    c.open_font(0, true)
 }
 
 pub fn open_file(c: &mut Console) -> u32 {
@@ -369,7 +405,12 @@ pub fn open_memory(c: &mut Console) -> u32 {
 
 pub fn close(c: &mut Console) -> u32 {
     let uid = c.a(0);
-    c.kernel.remove(object::FONT, uid);
+    match c.kernel.object(object::FONT, uid) {
+        Some(font) if font.values[3] > 1 => font.values[3] -= 1,
+        _ => {
+            c.kernel.remove(object::FONT, uid);
+        }
+    }
     0
 }
 
@@ -387,7 +428,7 @@ pub fn set_dots(c: &mut Console) -> u32 {
     let Some(library) = c.kernel.object(object::LETTERS, uid) else {
         return BAD_LIBRARY;
     };
-    for (old, new) in library.values[1..].iter_mut().zip(dots) {
+    for (old, new) in library.values[1..3].iter_mut().zip(dots) {
         *old = new;
     }
     0
@@ -465,11 +506,16 @@ fn largest_of(number: usize) -> Option<Largest> {
     Some(*KNOWN.get(number)?.get_or_init(|| largest(style.look())))
 }
 
-/// How far letters reach down is the lowest number, not the largest.
+/// How far letters reach down is the lowest number, not the largest. A space has nothing that
+/// could be large.
 fn largest(look: Look) -> Largest {
     let (mut most, mut size, mut count) = ([i32::MIN; 10], [0; 2], 0);
     most[3] = 0;
     for letter in codes().filter_map(|code| look.measure(code)) {
+        count += 1;
+        if letter.wide == 0 {
+            continue;
+        }
         let numbers = numbers(look, &letter);
         for (i, (most, value)) in most.iter_mut().zip(numbers).enumerate() {
             *most = if i == 3 {
@@ -479,7 +525,6 @@ fn largest(look: Look) -> Largest {
             };
         }
         size = [size[0].max(letter.wide), size[1].max(letter.high)];
-        count += 1;
     }
     (most, size, count)
 }
@@ -491,6 +536,9 @@ pub fn describe(c: &mut Console) -> u32 {
     let (Some(style), Some(largest)) = (STYLES.get(number), largest_of(number)) else {
         return BAD_ARGUMENT;
     };
+    if to == 0 {
+        return BAD_ARGUMENT;
+    }
     let (numbers, [wide, high], count) = largest;
     let mut bytes = Vec::with_capacity(264);
     for value in numbers {
@@ -513,6 +561,9 @@ pub fn describe(c: &mut Console) -> u32 {
 /// The letter that a function is about, or its shadow.
 fn letter(c: &mut Console, is_shadow: bool) -> Option<(Look, Letter)> {
     c.clock += LOOK_TIME;
+    if c.a(2) == 0 {
+        return None;
+    }
     let (look, code) = c.known_letter(c.a(0), c.a(1))?;
     let letter = look.measure(code);
     let letter = letter.map(|letter| if is_shadow { letter.shadow() } else { letter });
@@ -597,6 +648,9 @@ impl Canvas {
 /// Adds the image to what is there already. Of the canvas, only a part may be drawn on: from
 /// where, and how many dots.
 fn draw(c: &mut Console, is_shadow: bool, part: Option<[i32; 4]>) -> u32 {
+    if c.a(2) == 0 {
+        return BAD_ARGUMENT;
+    }
     let canvas = Canvas::read(c, c.a(2));
     let Some((look, code)) = c.known_letter(c.a(0), c.a(1)) else {
         return BAD_ARGUMENT;
