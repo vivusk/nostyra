@@ -88,7 +88,7 @@ final class GamePadOverlayView: UIView {
             stickR = right
             addSubview(left)
             addSubview(right)
-        } else if profile.kind == .n64 {
+        } else if profile.kind.hasOneStick {
             let stick = AnalogStickView(
                 label: "",
                 onMove: { [weak self] x, y in self?.controls.setTouchStick(right: false, x: x, y: y) }

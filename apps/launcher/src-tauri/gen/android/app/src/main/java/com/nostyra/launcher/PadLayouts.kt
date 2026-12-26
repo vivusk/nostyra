@@ -27,6 +27,16 @@ internal enum class PadControl(val label: String, val bit: Int? = null) {
             Y -> "B"
             else -> label
         }
+        // A RetroPad has the letters of the SNES, on other sides than here.
+        PadKind.DREAMCAST -> when (this) {
+            L2 -> "L"
+            R2 -> "R"
+            X -> "Y"
+            Y -> "X"
+            A -> "B"
+            B -> "A"
+            else -> label
+        }
     }
 }
 
@@ -49,6 +59,7 @@ internal fun padLayout(kind: PadKind, portrait: Boolean, view: ScreenView = Scre
         PadKind.PS1 -> return playStationLayout(portrait)
         PadKind.DS -> return dualScreenLayout(portrait, view)
         PadKind.N64 -> return nintendo64Layout(portrait)
+        PadKind.DREAMCAST -> return dreamcastLayout(portrait)
         PadKind.SNES -> {}
     }
     val p = Zone.PORTRAIT

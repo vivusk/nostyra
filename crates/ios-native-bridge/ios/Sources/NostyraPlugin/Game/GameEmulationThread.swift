@@ -518,7 +518,7 @@ final class GameEmulationThread {
                 let renderVideo = normalAudio || (frameStartNanos >= lastPictureNanos + rate.previewIntervalNanos)
                 switch profileKind {
                 case .ps1: analog.beforeFrame(controls: controls)
-                case .n64:
+                case .n64, .dreamcast:
                     let (lx, ly, rx, ry) = controls.sticks()
                     nostyra_game_sticks(lx, ly, rx, ry)
                 case .ds: dualScreen.beforeFrame(controls: controls)

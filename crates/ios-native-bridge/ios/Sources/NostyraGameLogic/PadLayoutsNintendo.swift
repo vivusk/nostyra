@@ -64,7 +64,7 @@ func nintendo64Layout(below: Bool) -> [Placement] {
 }
 
 /// The row under the shoulders: a slip from Menu or fast-forward never saves or loads.
-private func systemButtons(_ y: Int, select: Bool) -> [Placement] {
+func systemButtons(_ y: Int, select: Bool) -> [Placement] {
     let l = Zone.leftRail
     let r = Zone.rightRail
     return [
@@ -76,7 +76,7 @@ private func systemButtons(_ y: Int, select: Bool) -> [Placement] {
     ] + (select ? [l.place(.select, 50, y + 7, 62, 30, .pill, 7)] : [])
 }
 
-private func faceButtons(_ zone: Zone, _ x: Int, _ y: Int, _ size: Int, _ step: Int) -> [Placement] {
+func faceButtons(_ zone: Zone, _ x: Int, _ y: Int, _ size: Int, _ step: Int) -> [Placement] {
     diamond(zone, x, y, size, step, [.x, .y, .a, .b])
 }
 

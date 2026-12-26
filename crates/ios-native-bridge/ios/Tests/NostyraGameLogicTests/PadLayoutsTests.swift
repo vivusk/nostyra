@@ -66,6 +66,26 @@ final class PadLayoutsTests: XCTestCase {
         XCTAssertEqual([PadControl.l2, .b, .y].map { $0.label(for: .n64) }, ["Z", "A", "B"])
     }
 
+    func testDreamcastPadHasEveryButtonWhereTheConsoleHasIt() throws {
+        for portrait in [true, false] {
+            let places = padLayout(kind: .dreamcast, portrait: portrait)
+            // A, X, Start, B, Y and the triggers. There is no Select.
+            XCTAssertEqual(places.compactMap(\.control.bit).sorted(), [0, 1, 3, 8, 9, 12, 13])
+            XCTAssertTrue(places.contains { $0.control == .stickL } && places.contains { $0.control == .dpad })
+            func place(_ label: String) throws -> Placement {
+                try XCTUnwrap(places.first { $0.control.bit != nil && $0.control.label(for: .dreamcast) == label })
+            }
+            let (a, b, x, y) = (try place("A"), try place("B"), try place("X"), try place("Y"))
+            XCTAssertTrue(y.y < x.y && x.y == b.y && b.y < a.y)
+            XCTAssertTrue(x.x < a.x && a.x == y.x && a.x < b.x)
+            XCTAssertEqual([a, b, x, y].map(\.control), [.b, .a, .y, .x])
+            let colors = [a, b, x, y].map {
+                GameScreenLayout.styleSpec(for: $0, unit: 1, portrait: portrait, kind: .dreamcast).labelColor
+            }
+            XCTAssertEqual(colors, [0xffff8f8f, 0xff8fa8ff, 0xfff5c86b, 0xff7fd7a8])
+        }
+    }
+
     func testEveryControlOfEveryLayoutHasAView() {
         for kind in PadKind.allCases {
             for (portrait, view) in [true, false].flatMap({ way in ScreenView.order(portrait: way).map { (way, $0) } }) {
@@ -84,6 +104,9 @@ final class PadLayoutsTests: XCTestCase {
         let n64 = padProfile(core: "nostyra_n64", systemLabel: "N64")
         XCTAssertEqual(n64.kind, .n64)
         XCTAssertEqual(n64.displayAspect ?? 0, 4.0 / 3.0, accuracy: 0.001)
+        let dreamcast = padProfile(core: "nostyra_dreamcast", systemLabel: "DC")
+        XCTAssertEqual(dreamcast.kind, .dreamcast)
+        XCTAssertEqual(dreamcast.displayAspect ?? 0, 4.0 / 3.0, accuracy: 0.001)
     }
 
     func testPadProfileMapsCoreIdsAndPaths() {

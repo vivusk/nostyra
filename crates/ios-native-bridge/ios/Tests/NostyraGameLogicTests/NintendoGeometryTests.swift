@@ -63,11 +63,13 @@ final class NintendoGeometryTests: XCTestCase {
         }
     }
 
-    func testNintendo64ControlsStayOutsideTheGame() {
-        for display in phones + tablets + windows {
-            let layout = layout("nostyra_n64", display)
+    func testControlsWithOneStickStayOutsideTheGame() {
+        for (core, display) in ["nostyra_n64", "nostyra_dreamcast"].flatMap({ core in
+            (phones + tablets + windows).map { (core, $0) }
+        }) {
+            let layout = layout(core, display)
             XCTAssertTrue(layout.frame.screens.isEmpty)
-            assertControls("\(display)", display, layout, [layout.frame.game])
+            assertControls("\(core) \(display)", display, layout, [layout.frame.game])
         }
     }
 

@@ -15,7 +15,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Fingers on the pads of the Nintendo DS and the Nintendo 64. */
+/** Fingers on the pads of the Nintendo DS and of the consoles with one stick. */
 @RunWith(AndroidJUnit4::class)
 class NintendoControlsTest {
     private class Fingers(private val screen: View) {
@@ -189,10 +189,32 @@ class NintendoControlsTest {
         }
     }
 
-    /** A thumb often lands where it wants to push, and stays there. */
-    @Test fun nintendo64StickFollowsAThumbThatOnlyComesDown() = onMain {
-        val pad = Pad("nostyra_n64")
+    @Test fun dreamcastTakesATriggerTheStickAndAButtonAtOnce() = onMain {
         for ((width, height) in displays) {
+            val pad = Pad("nostyra_dreamcast")
+            pad.show(width, height, ScreenView.EQUAL)
+            val name = "$width x $height"
+            val stick = pad.screen.control("Control stick")
+            pad.fingers.press(0, stick)
+            pad.fingers.move(0, stick.right - 1f, (stick.top + stick.bottom) / 2f)
+            pad.fingers.press(1, pad.screen.control("R"))
+            for ((label, bit) in listOf("A" to 0, "X" to 1, "Start" to 3, "B" to 8, "Y" to 9, "L" to 12)) {
+                pad.fingers.press(2, pad.screen.control(label))
+                assertEquals("$name $label", (1 shl 13) or (1 shl bit), pad.controls.buttons())
+                assertTrue(name, pad.controls.sticks()[0] > 30_000)
+                pad.fingers.lift(2)
+            }
+            // A rotation lets go of everything.
+            pad.show(height, width, ScreenView.EQUAL)
+            assertEquals(name, 0, pad.controls.buttons())
+            assertArrayEquals(name, IntArray(4), pad.controls.sticks())
+        }
+    }
+
+    /** A thumb often lands where it wants to push, and stays there. */
+    @Test fun stickFollowsAThumbThatOnlyComesDown() = onMain {
+        for (core in listOf("nostyra_n64", "nostyra_dreamcast")) for ((width, height) in displays) {
+            val pad = Pad(core)
             pad.show(width, height, ScreenView.EQUAL)
             val stick = pad.screen.control("Control stick")
             pad.fingers.press(0, stick.right - 2f, (stick.top + stick.bottom) / 2f)

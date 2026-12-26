@@ -319,7 +319,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                     val video = normalAudio || started - lastPicture >= rate.previewIntervalNanos
                     when (profile.kind) {
                         PadKind.PS1 -> analog.beforeFrame(buttons)
-                        PadKind.N64 -> sendSticks(buttons)
+                        PadKind.N64, PadKind.DREAMCAST -> sendSticks(buttons)
                         PadKind.DS -> dualScreen.beforeFrame(buttons)
                         PadKind.SNES -> {}
                     }

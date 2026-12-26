@@ -59,7 +59,7 @@ internal fun nintendo64Layout(below: Boolean): List<Placement> {
 }
 
 /** The row under the shoulders: a slip from Menu or fast-forward never saves or loads. */
-private fun systemButtons(y: Int, select: Boolean): List<Placement> {
+internal fun systemButtons(y: Int, select: Boolean): List<Placement> {
     val l = Zone.LEFT_RAIL
     val r = Zone.RIGHT_RAIL
     return listOfNotNull(
@@ -72,7 +72,7 @@ private fun systemButtons(y: Int, select: Boolean): List<Placement> {
     )
 }
 
-private fun faceButtons(zone: Zone, x: Int, y: Int, size: Int, step: Int) =
+internal fun faceButtons(zone: Zone, x: Int, y: Int, size: Int, step: Int) =
     diamond(zone, x, y, size, step, PadControl.X, PadControl.Y, PadControl.A, PadControl.B)
 
 private fun cButtons(zone: Zone, x: Int, y: Int, size: Int, step: Int) =

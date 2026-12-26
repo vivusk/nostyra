@@ -136,6 +136,7 @@
 		EE0D5AE28214593B620FE2B2 /* GameDualScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DCAC85A232DBFD0969AA662 /* GameDualScreen.swift */; };
 		F3866CE36A92A5E43C5475F2 /* gearsystem-sms.srm in Resources */ = {isa = PBXBuildFile; fileRef = 4E0EACEEC1BCF9AACBD175A2 /* gearsystem-sms.srm */; };
 		F632ECA41AEE582605B689A0 /* GameScreenGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F8246ABE6029BDB7C62471B /* GameScreenGeometry.swift */; };
+		F77C2B717DD946D76B955354 /* PadLayoutsDreamcast.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E9A5944410B501E2CA097BB /* PadLayoutsDreamcast.swift */; };
 		FB54B738B1356C080B217FDF /* RomBookmarkStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 159E60821832DD2F6BCDBC51 /* RomBookmarkStoreTests.swift */; };
 		FE6B587F73211A4D3FAFF962 /* RaCacheCipherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45E8D18AE38462BA8B530102 /* RaCacheCipherTests.swift */; };
 /* End PBXBuildFile section */
@@ -411,6 +412,7 @@
 		9B46CF66C6E555CA015046D3 /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
 		9BB5C40B5AA3A4ABA6EDA8C1 /* mgba_libretro.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = mgba_libretro.xcframework; path = "cores-build/mgba_libretro.xcframework"; sourceTree = "<group>"; };
 		9D454DA8FF820832A704BA65 /* netplay_commands.rs */ = {isa = PBXFileReference; path = netplay_commands.rs; sourceTree = "<group>"; };
+		9E9A5944410B501E2CA097BB /* PadLayoutsDreamcast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadLayoutsDreamcast.swift; sourceTree = "<group>"; };
 		9F30B38381D64843E6B74C2A /* SyncTreeIo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncTreeIo.swift; sourceTree = "<group>"; };
 		9F8246ABE6029BDB7C62471B /* GameScreenGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameScreenGeometry.swift; sourceTree = "<group>"; };
 		9FFAE82DD05F9E0BE7A8381F /* mobile_game_saves_tests.rs */ = {isa = PBXFileReference; path = mobile_game_saves_tests.rs; sourceTree = "<group>"; };
@@ -599,6 +601,7 @@
 				72147A96A2DC6F5C42E78F51 /* LatestFrameSlot.swift */,
 				64C9639B973F70C8C308DE9D /* PadButtons.swift */,
 				DE8A5DF6CB2BA68DCD8D2FF8 /* PadLayouts.swift */,
+				9E9A5944410B501E2CA097BB /* PadLayoutsDreamcast.swift */,
 				111785ACFBC21E8BD281C908 /* PadLayoutsNintendo.swift */,
 				C88D5BF9C3F74C196A4A3AD9 /* PadLayoutsPlayStation.swift */,
 				8D12DB35E02AC77E4E06357C /* PadProfile.swift */,
@@ -1084,18 +1087,18 @@
 			path = commands;
 			sourceTree = "<group>";
 		};
-		"TEMP_A685A968-8509-476B-9D11-BD4BAEDC78EC" /* x86_64 */ = {
-			isa = PBXGroup;
-			children = (
-			);
-			path = x86_64;
-			sourceTree = "<group>";
-		};
-		"TEMP_CF09879B-ACE1-4E59-A836-1611B7F87D59" /* arm64 */ = {
+		"TEMP_03BFB1FC-366C-4F92-8F16-7C9E4E997951" /* arm64 */ = {
 			isa = PBXGroup;
 			children = (
 			);
 			path = arm64;
+			sourceTree = "<group>";
+		};
+		"TEMP_EBAA7E7D-4721-4C61-B03B-6F875E001ED5" /* x86_64 */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = x86_64;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -1339,6 +1342,7 @@
 				644122800BCD9DB2AA1CA193 /* PadButtons.swift in Sources */,
 				63387CBA2AE5A746CA2326A1 /* PadControlStyle.swift in Sources */,
 				B7EB6130E6A95343A510C2FB /* PadLayouts.swift in Sources */,
+				F77C2B717DD946D76B955354 /* PadLayoutsDreamcast.swift in Sources */,
 				ADCA29E28AC7C74607DD2BB2 /* PadLayoutsNintendo.swift in Sources */,
 				0791ACBA81619B8E73B46A66 /* PadLayoutsPlayStation.swift in Sources */,
 				4A1A57DB51FAEA8B802EBC1D /* PadProfile.swift in Sources */,
