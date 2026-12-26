@@ -12,6 +12,9 @@ const TOO_LARGE: &str = "The disc is too large.";
 const SHEET_LIMIT: u64 = 64 * 1024;
 /// For patches, and for games of the systems with small ones.
 pub const ROM_LIMIT: u64 = 32 * 1024 * 1024;
+/// The native code takes no greater limit, and no game of a phone's systems is larger:
+/// PlayStation Portable allows more, but its discs hold 1.8 GB.
+const LARGEST_GAME: u64 = 4 * 1024 * 1024 * 1024;
 
 /// Files that phones list as a game. Not playlists, and no CDI images: only the desktop has a
 /// core that reads them.
@@ -49,7 +52,7 @@ fn game_limit(ext: &str) -> u64 {
     let sizes = systems
         .filter(|system| accepts_extension(system, ext))
         .map(|system| system.max_bytes);
-    sizes.fold(ROM_LIMIT, u64::max)
+    sizes.fold(ROM_LIMIT, u64::max).min(LARGEST_GAME)
 }
 
 /// Where the files of a game come from.
@@ -253,6 +256,8 @@ mod tests {
             ("cue", SHEET_LIMIT),
             ("GDI", SHEET_LIMIT),
             ("chd", DREAMCAST.max_bytes),
+            ("ISO", LARGEST_GAME),
+            ("cso", LARGEST_GAME),
             ("bin", PSX.max_bytes),
             ("NDS", NDS.max_bytes),
             ("dsi", NDS.max_bytes),
@@ -261,7 +266,7 @@ mod tests {
         ] {
             assert_eq!(limit_for(ext), limit, "{ext}");
         }
-        let discs = ["gdi", "cue", "chd"];
+        let discs = ["gdi", "cue", "chd", "iso", "cso", "pbp"];
         assert!(discs.iter().all(|ext| is_disc_only(ext)));
         // Mega Drive games are .bin files as well; playlists and CDI are not on phones.
         assert!(["bin", "sfc", "m3u", "cdi", "raw"]

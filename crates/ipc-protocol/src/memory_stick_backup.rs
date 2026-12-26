@@ -147,7 +147,11 @@ impl StickBackup {
 /// Paths of the files in `dir` and in the folders below it that saves can lie in. Links are
 /// left out like in our core and in cloud sync: they could lead anywhere, and our core
 /// writes nothing through them.
-fn list_stick_files(dir: &Path, before: &str, paths: &mut Vec<String>) -> io::Result<()> {
+pub(crate) fn list_stick_files(
+    dir: &Path,
+    before: &str,
+    paths: &mut Vec<String>,
+) -> io::Result<()> {
     let entries = match fs::read_dir(dir) {
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
         entries => entries?,
@@ -179,7 +183,7 @@ fn stick_path(copy_name: &str) -> String {
     copy_name.replace("%2F", "/").replace("%25", "%")
 }
 
-fn has_ending(path: &str, ending: &str) -> bool {
+pub(crate) fn has_ending(path: &str, ending: &str) -> bool {
     path.to_ascii_lowercase().ends_with(ending)
 }
 

@@ -179,3 +179,45 @@ fn recover_interrupted_switch_and_resave_block() {
     assert_selected(root, &next);
     assert!(saves::read_switch(root).unwrap().is_none());
 }
+
+/// PSP saves through the first sign-in, a change of the account and a sign-out.
+#[test]
+fn memory_sticks_stay_with_their_account() {
+    let _guard = lock_account_mutation();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (db, target) = game(system_catalog::PSP.id);
+    let saves = target.saves_dir(root).unwrap();
+    let stick = |account: &str| mobile_save_dir(saves.clone(), &target.system, account);
+    let file = |account: &str| stick(account).join("PSP/SAVEDATA/ULUS1/DATA.BIN");
+    let write = |account: &str, text: &str| {
+        fs::create_dir_all(file(account).parent().unwrap()).unwrap();
+        fs::write(file(account), text).unwrap();
+    };
+    let read = |account: &str| fs::read_to_string(file(account)).ok();
+    write("local", "local");
+    let interrupted = stick("local").join("complete.nostyra.tmp");
+    fs::write(&interrupted, "").unwrap();
+    let refused = adopt(root, &db, false, drive()).unwrap_err().to_string();
+    assert!(
+        refused.contains("Game: Saving was interrupted"),
+        "{refused}"
+    );
+    assert!(owner(root).unwrap().is_none());
+    fs::remove_file(&interrupted).unwrap();
+
+    let (first, second) = (drive(), folder("b"));
+    adopt(root, &db, false, first.clone()).unwrap();
+    assert_eq!(read(&first.key()).as_deref(), Some("local"));
+    write(&first.key(), "of the first");
+    adopt(root, &db, false, second.clone()).unwrap();
+    confirm_switch(root, &db).unwrap();
+    assert_eq!(read(&second.key()), None, "nothing of the first account");
+    write(&second.key(), "of the second");
+    clear_selected(root).unwrap();
+    adopt(root, &db, false, first.clone()).unwrap();
+    confirm_switch(root, &db).unwrap();
+    assert_eq!(read(&first.key()).as_deref(), Some("of the first"));
+    assert_eq!(read(&second.key()).as_deref(), Some("of the second"));
+    assert_eq!(read("local").as_deref(), Some("local"));
+}

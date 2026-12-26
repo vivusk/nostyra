@@ -45,7 +45,7 @@ pub fn stick_save_key(path: &str) -> Option<String> {
 
 /// Whether there can be files of saves somewhere below the folder `path`.
 #[cfg(feature = "native")]
-pub(crate) fn may_hold_stick_saves(path: &str) -> bool {
+pub fn may_hold_stick_saves(path: &str) -> bool {
     [SAVES, OWN_PROGRAM].iter().any(|root| {
         let mut both = path.split('/').zip(root.split('/'));
         both.all(|(part, root)| part.eq_ignore_ascii_case(root))

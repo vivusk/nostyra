@@ -63,6 +63,38 @@ fn walks_nested_paths_with_slashes_and_skips_exclusions() {
 }
 
 #[test]
+fn a_phone_looks_into_the_saves_of_a_memory_stick_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for path in [
+        "save.srm",
+        "PSP/SAVEDATA/ULUS10041/DATA.BIN",
+        "PSP/GAME/NOSTYRA/deep/er/save.dat",
+        "PSP/GAME/ULUS10041/ADDON.EDAT",
+        "PSP/SYSTEM/ppsspp.ini",
+        "PSP/loose.bin",
+        "android-accounts/local/save.srm",
+        "User/GC/MemoryCardA.USA.raw",
+    ] {
+        write(root, path, b"x");
+    }
+    let scope = SyncScope {
+        android: true,
+        ..SyncScope::default()
+    };
+    let snapshot = snapshot_local_dir(root, None, &scope).unwrap();
+    let paths: Vec<&str> = snapshot.files.keys().map(String::as_str).collect();
+    assert_eq!(
+        paths,
+        [
+            "PSP/GAME/NOSTYRA/deep/er/save.dat",
+            "PSP/SAVEDATA/ULUS10041/DATA.BIN",
+            "save.srm"
+        ]
+    );
+}
+
+#[test]
 fn hashes_only_files_whose_stat_moved() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

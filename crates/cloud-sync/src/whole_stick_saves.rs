@@ -21,7 +21,7 @@ pub(crate) fn is_file_of(saves: &BTreeSet<String>, path: &str) -> bool {
 }
 
 /// Whether a save in `dir` waits to be finished at the next start of the game.
-pub(crate) fn has_interrupted_stick_write(dir: &Path) -> bool {
+pub fn has_interrupted_stick_write(dir: &Path) -> bool {
     INTERRUPTED_STICK_WRITES
         .iter()
         .any(|name| dir.join(name).symlink_metadata().is_ok())

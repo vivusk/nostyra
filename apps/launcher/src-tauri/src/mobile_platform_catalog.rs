@@ -73,7 +73,7 @@ mod tests {
         assert_eq!(missing.fallback.unwrap().reason, FileMissing);
 
         assert_eq!(
-            chosen_mobile_core(data.path(), "psp"),
+            chosen_mobile_core(data.path(), "ps2"),
             None,
             "not on mobile"
         );
