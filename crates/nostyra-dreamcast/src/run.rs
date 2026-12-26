@@ -137,11 +137,18 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
     macro_rules! slot {
         ($op:expr) => {{
             let slot = $op.slot();
-            if slot.kind() != k::Nop {
-                let after;
-                (after, t) = run_apart(slot, at, cpu, t, memory.again(), bus, time);
-                if after == After::Look && cpu.fault != 0 {
-                    fault!(true);
+            match slot.kind() {
+                // The usual ones.
+                k::Nop => {}
+                k::Mov => cpu.r[slot.n()] = cpu.r[slot.m()],
+                k::MovImm => cpu.r[slot.n()] = slot.signed(),
+                k::AddImm => cpu.r[slot.n()] = cpu.r[slot.n()].wrapping_add(slot.signed()),
+                _ => {
+                    let after;
+                    (after, t) = run_apart(slot, at, cpu, t, memory.again(), bus, time);
+                    if after == After::Look && cpu.fault != 0 {
+                        fault!(true);
+                    }
                 }
             }
         }};
