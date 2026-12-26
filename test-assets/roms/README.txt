@@ -282,6 +282,28 @@ to RDRAM 0x400. It never runs on real hardware. libdragon was not used: its IPL3
 (r5+, and an r4 splice) hangs Mupen's dynarec (mupen64plus-core issue #1185). The
 runner tests make .v64 / .n64 copies (system_catalog::n64_to_order) in temp folders.
 
+nostyra-test-n64-load.z64 — Nostyra Nintendo 64 load ROM
+=========================================================
+
+Author:  Nostyra contributors (self-written, 2026)
+License: GPL-3.0-or-later (full text in ./LICENSE).
+Source:  ./src/build-nostyra-test-n64-load-rom.py, n64_load_scene.py (what is drawn) and
+         n64_load_rsp.py (program of the RSP); Python 3, no external toolchain, output is
+         byte-for-byte reproducible, the script prints its SHA1
+Rebuild: python test-assets/roms/src/build-nostyra-test-n64-load-rom.py
+SHA1:    d6921f7df7de819a58e566fe5e0d667901dedb91
+
+What it does: keeps the units of the console as busy as a demanding 3D game, to measure
+the speed of an emulator (tests of nostyra-n64 use it, too). It draws 30 pictures per
+second, each with about 4700 triangles and 310000 pixels: a landscape in fog, spheres, smoke
+that shines through, small rectangles on top; with textures, bilinear filter, depth and
+antialiasing. The CPU calls many small functions and sets up a quarter of the triangles
+with the FPU, the RSP transforms and lights 3000 vertices and mixes 32 voices. Nobody uses
+the triangles that the RSP sets up. Pictures are counted at RDRAM 0xF0000.
+
+The word at offset 0x1008 of the file is 0. With 1 the program never waits for the next
+picture, so that the units have no rest.
+
 nostyra-test-dc.elf, nostyra-test-dc.gdi/.cue (+ "(Track 1-3)" files),
 nostyra-test-dc-disc2.gdi (+ tracks), nostyra-test-dc.m3u — Nostyra Dreamcast test
 program and discs

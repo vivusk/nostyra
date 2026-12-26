@@ -125,6 +125,35 @@ impl RawMemoryRegions {
         self.regions.total_size
     }
 
+    /// Where `rc_libretro_memory_read` will copy from: the pieces of core memory behind
+    /// `length` bytes at `address`.
+    pub fn for_each_piece(
+        &self,
+        address: u32,
+        length: usize,
+        mut visit: impl FnMut(*mut u8, usize),
+    ) {
+        let count = (self.regions.count as usize).min(MAX_MEMORY_REGIONS);
+        let regions = self.regions.data.iter().zip(&self.regions.size);
+        // From the start of the region on.
+        let mut skip = address as usize;
+        let mut left = length;
+        for (data, size) in regions.take(count) {
+            if skip >= *size {
+                skip -= size;
+                continue;
+            }
+            // The read ends where nothing is mapped.
+            if data.is_null() || left == 0 {
+                break;
+            }
+            let taken = (size - skip).min(left);
+            visit(data.wrapping_add(skip), taken);
+            left -= taken;
+            skip = 0;
+        }
+    }
+
     /// `rc_libretro_memory_read`: bytes copied into `buffer` (0 for unmapped or null
     /// regions; a read never spans past a null region).
     pub fn read(&self, address: u32, buffer: &mut [u8]) -> u32 {

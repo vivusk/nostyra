@@ -13,7 +13,7 @@ macro_rules! export_libretro_core {
             use std::ffi::{c_char, c_uint, c_void};
             use std::sync::{Mutex, MutexGuard, PoisonError};
 
-            use $crate::frontend::Frontend;
+            use $crate::frontend::{Frontend, MemoryPlace};
             use $crate::libretro_types::*;
 
             #[allow(unused_imports)] // the machine's name may come from there
@@ -168,6 +168,24 @@ macro_rules! export_libretro_core {
             #[no_mangle]
             pub extern "C" fn retro_get_memory_size(id: c_uint) -> usize {
                 core().memory(id).1
+            }
+
+            // Two functions that libretro does not have, for a frontend that reads a few
+            // bytes after every frame. It looks for both by name and does without them where
+            // a core has none.
+
+            /// `retro_get_memory_data` and `retro_get_memory_size`, but what is in the memory
+            /// may be out of date, except for what `nostyra_prepare_memory` was called for
+            /// since the last frame.
+            #[no_mangle]
+            pub extern "C" fn nostyra_memory_place(id: c_uint) -> MemoryPlace {
+                core().memory_place(id)
+            }
+
+            /// Has so many bytes from `offset` on up to date in the memory.
+            #[no_mangle]
+            pub extern "C" fn nostyra_prepare_memory(id: c_uint, offset: usize, length: usize) {
+                core().prepare_memory(id, offset, length);
             }
 
             // Offered to the frontend by machines with discs.

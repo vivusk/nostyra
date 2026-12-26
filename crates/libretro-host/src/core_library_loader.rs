@@ -36,8 +36,42 @@ pub(crate) struct CoreLibrary {
     /// resolved as optional only for tolerance; called solely for cores whose spec
     /// lists port devices (see `core_session_port_devices`).
     pub set_controller_port_device: Option<unsafe extern "C" fn(c_uint, c_uint)>,
+    /// Only cores that complete their memory in the background have it.
+    pub prepared_memory: Option<PreparedMemory>,
     /// `None` once [`Self::keep_loaded`] leaked it.
     pub(crate) _lib: Option<libloading::Library>,
+}
+
+/// Two exports of Nostyra's own cores, for reading a few bytes after every frame without
+/// waiting for all of the memory. Useless one without the other.
+#[derive(Clone, Copy)]
+pub(crate) struct PreparedMemory {
+    /// `nostyra_memory_place(id)`: `retro_get_memory_data/size`, but what is in the memory
+    /// may be out of date.
+    pub place: unsafe extern "C" fn(c_uint) -> MemoryPlace,
+    /// `nostyra_prepare_memory(id, offset, length)`: brings a part of it up to date.
+    pub prepare: PrepareFn,
+}
+
+pub(crate) type PrepareFn = unsafe extern "C" fn(c_uint, usize, usize);
+
+/// Returned by `nostyra_memory_place`.
+#[repr(C)]
+pub(crate) struct MemoryPlace {
+    pub data: *mut c_void,
+    pub size: usize,
+}
+
+impl PreparedMemory {
+    fn find(lib: &libloading::Library) -> Option<Self> {
+        // SAFETY: the signatures of `nostyra_core_kit::export_libretro_core`.
+        unsafe {
+            Some(Self {
+                place: symbol(lib, "nostyra_memory_place").ok()?,
+                prepare: symbol(lib, "nostyra_prepare_memory").ok()?,
+            })
+        }
+    }
 }
 
 /// Core identity from `retro_get_system_info` (used e.g. to validate save states).
@@ -104,6 +138,7 @@ impl CoreLibrary {
                 get_memory_data: symbol(&lib, "retro_get_memory_data")?,
                 get_memory_size: symbol(&lib, "retro_get_memory_size")?,
                 set_controller_port_device: symbol(&lib, "retro_set_controller_port_device").ok(),
+                prepared_memory: PreparedMemory::find(&lib),
                 _lib: Some(lib),
             }
         };

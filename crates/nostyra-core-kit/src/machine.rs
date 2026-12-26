@@ -1,6 +1,7 @@
 //! What a core tells the frontend about its machine.
 
 use std::ffi::{c_uint, CStr};
+use std::ops::Range;
 
 use crate::libretro_types::DEVICE_JOYPAD;
 use crate::SavedState;
@@ -170,6 +171,17 @@ pub trait Machine: SavedState + Send + Sized {
     /// Empty if the machine has none. The block must not move while the game is loaded:
     /// the frontend keeps the pointer.
     fn memory(&mut self, kind: Memory) -> &mut [u8];
+
+    /// The same block, for a frontend that only asks where it is and how long, as it does
+    /// after every frame. A machine that completes its memory in the background need not wait
+    /// for that here.
+    fn memory_place(&mut self, kind: Memory) -> &mut [u8] {
+        self.memory(kind)
+    }
+
+    /// The frontend is about to read this part of a block through the pointer that it keeps.
+    /// It has to find there what [`memory`](Self::memory) would show.
+    fn prepare_memory(&mut self, _kind: Memory, _bytes: Range<usize>) {}
 
     /// Tells the frontend where the machine has its memory, for achievements: calls `add`
     /// with an address and the block that begins there. Needed where the blocks of

@@ -52,11 +52,12 @@ Cores we write ourselves, starting with `crates/nostyra-snes`.
 | `nostyra_lynx` | Atari Lynx | Own video and sound hardware, and a newer CPU (65C02) than the other Atari consoles | In the apps, experimental |
 | `nostyra_psx` | PlayStation | Nothing in common with the other systems | In the apps, experimental |
 | `nostyra_nds` | Nintendo DS | Own video and 3D hardware and two processors. Its ARM7 is the CPU of the Game Boy Advance, but it runs together with an ARM9 in one interpreter; sharing it would slow one of the two | Finished, not in the apps yet |
+| `nostyra_n64` | Nintendo 64 | Nothing in common with the other systems | Finished, not in the apps yet |
 
 Systems not in the table stay on their current libretro cores. "In the apps, experimental" means that the user can choose the core in Settings; the system's default core does not change ([Core choice](system-architecture.md#51-systems-classification-and-relink-m6-m7-m8-m9-m10-m11-m12-m13-m14-m17-m18)).
 
 **Shared code**
-- `crates/nostyra-core-kit` has what every core needs: the libretro boundary (`Machine`, `export_libretro_core!`), save states (`SavedState`, `StateCodec`, `state_fields!`), the local time and the benchmark. What only some machines have is off by default in `Machine`: games opened by path, core options, analog sticks, rumble, a touch screen, options that change while the game runs, changing discs, messages, a second save file, a frame rate that changes. The kit knows nothing about any one system.
+- `crates/nostyra-core-kit` has what every core needs: the libretro boundary (`Machine`, `export_libretro_core!`), save states (`SavedState`, `StateCodec`, `state_fields!`), the local time and the benchmark. What only some machines have is off by default in `Machine`: games opened by path, core options, analog sticks, rumble, a touch screen, options that change while the game runs, changing discs, messages, a second save file, a frame rate that changes, memory that is completed in the background (`memory_place`, `prepare_memory`). The kit knows nothing about any one system.
 - `crates/nostyra-gb-sound` is the sound chip of the Game Boy, for `nostyra-gb` and `nostyra-gba`. What only the Game Boy Advance has is behind `Model::Advance`.
 - Move more code into a shared crate when a second core needs it, not before. `crates/nostyra-cpu-6502` is the 6502 for the NES and Atari cores. The Z80 is needed by the Sega core only and stays in it.
 - The Game Boy CPU resembles the Z80 but differs too much to share it.

@@ -173,6 +173,7 @@ nostyra/
 │   ├── nostyra-lynx/          # our own Atari Lynx core as a libretro cdylib (experimental); see §3.15
 │   ├── nostyra-psx/           # our own PlayStation core as a libretro cdylib (experimental); see §3.16
 │   ├── nostyra-nds/           # our own Nintendo DS core as a libretro cdylib (not in the apps yet); see §3.17
+│   ├── nostyra-n64/           # our own Nintendo 64 core as a libretro cdylib (not in the apps yet); see §3.18
 │   ├── video-renderer/        # wgpu frame upload, scaling, shaders             [M0/M3]
 │   ├── hw-render-gl/          # OpenGL backend of the hw-render API: hidden SDL3 GL context, FBO, readback [M10]
 │   ├── audio-output/          # SDL3 audio stream, resampler, DRC               [M0]
@@ -300,7 +301,7 @@ Call order: `retro_set_environment` → `retro_init` → `retro_set_video_refres
 - **Library**: rcheevos v12.5.0 vendored unmodified, built with `cc` (defines `RC_CLIENT_SUPPORTS_HASH`, `RC_HASH_NO_ENCRYPTED`; MSVC `/wd4244 /wd4245`); hand-written `extern "C"` declarations, every `#[repr(C)]` mirror checked against C `sizeof` / `offsetof` by a probe library (`ffi_layout_tests`). The crate root is `#![deny(unsafe_code)]` with `#[allow(unsafe_code)] mod ffi` only; trampolines run under `catch_unwind`.
 - **One thread rule**: `AchievementClient` (`!Send`) owns the `rc_client_t` on the session thread; every rc_client call, callback, event, memory read and log happens there. HTTP runs on one FIFO worker thread (`request_http_worker.rs`): `server_call` registers the C callback in a session-thread registry `RequestId → PendingCallback` and sends only `Send` data `(id, url, body)`; the worker returns `(id, status, body)`; results are drained before each `do_frame` / `idle`; late / unknown ids are dropped. Transport failure → status −2 with a short body (`offline` / `timeout`, shown as the error text). Badge / icon GETs are low-priority background jobs (run only while the request queue is empty), never through `server_call`. Tests use `RequestDispatch::Inline` (fake answers inside `server_call`, so a set is loaded before frame 1's `do_frame`).
 - **Session start** (`achievement_session_start.rs`): `achievements.enabled` → credentials (`NOSTYRA_RA_USER` / `NOSTYRA_RA_TOKEN` read and **removed** from the process env at the top of `main`, else `<data>/achievements/credentials.json`) → `hash_request(spec, path, patched)` (no `ra_console_id` → no session; PS1 `.pbp` → "not available for this format" popup, session inert) → hardcore = `config.hardcore ∧ hardcore_ui_enabled()` (else `rc_client_set_hardcore_enabled(0)`) → user agent `Nostyra/<ver> (<OS> <maj>.<min>) <core stem>/<core ver> rcheevos/12.5` → token login → journal replay job on the worker. Debug builds read `NOSTYRA_RA_FAKE_SERVER=<dir>` (canned `<kind>.json` / `<kind>.status`, `game-hash.txt` = the only known hash) for process tests.
-- **Set load waits for memory**: rc_client validates every memref once when a set loads, so `begin_identify_and_load_game` starts on the first frame hook whose regions are `Ready`. `LazyMemoryRegions` (before every `do_frame`): `rc_libretro_memory_init` over the map snapshot, else `SYSTEM_RAM` / `SAVE_RAM` (ids 0 / 2 only; VIDEO_RAM never; GB / GBC / GBA never fall back); rebuilt when the map generation or the ptr / size of ids 0 / 2 changes (mGBA sends maps during frame 1; GPGX shrinks SAVE_RAM); 300 frames without regions → "Achievements unavailable with this core" + unload. Reads are raw (no byteswap). The info callback reaches the core through a scoped thread-local (`InfoScope`), never a stored pointer.
+- **Set load waits for memory**: rc_client validates every memref once when a set loads, so `begin_identify_and_load_game` starts on the first frame hook whose regions are `Ready`. `LazyMemoryRegions` (before every `do_frame`): `rc_libretro_memory_init` over the map snapshot, else `SYSTEM_RAM` / `SAVE_RAM` (ids 0 / 2 only; VIDEO_RAM never; GB / GBC / GBA never fall back); rebuilt when the map generation or the ptr / size of ids 0 / 2 changes (mGBA sends maps during frame 1; GPGX shrinks SAVE_RAM); 300 frames without regions → "Achievements unavailable with this core" + unload. Reads are raw (no byteswap). A core that completes its memory in the background is asked for just the bytes of each read, and the check of ids 0 / 2 does not make it finish (§3.18). The info callback reaches the core through a scoped thread-local (`InfoScope`), never a stored pointer.
 - **Hashing** (`content_hash.rs`, `ffi/hash_*_reader.rs`): `rc_client_set_hash_callbacks` installs a Rust file reader (std::fs, Unicode paths) and CD reader over `disc-image` (`disc_track_access.rs`: track list for cue / gdi / CHD CD+GD+DVD / CDI / CSO / ISO, rc special tracks → `TrackSelector`, 2048-byte user data at absolute LBA incl. the GD-ROM 45000 offset). Cartridges hash the patched bytes the core runs; discs by path; `.m3u` → first disc; PSP `.pbp` whole file. Disc swap hashes the new disc itself (`content_hash`) and calls `rc_client_begin_change_media` (the identify-and-change variant ignores custom readers).
 - **Events** (`achievement_event_routing.rs`, order per pump: request observations → completions → events): unlock → overlay popup + chime + IPC `AchievementUnlocked` + snapshot rewrite; load OK → pending progress applied, snapshot, IPC `AchievementsLoaded`, placard; leaderboard / tracker / challenge / progress → overlay (leaderboards run in hardcore only in v12.5.0); token rejected (login or load) → popup "please log in again in Settings" + IPC `AchievementsLoginExpired` + session stopped; server error / disconnect / reconnect → popups (deduped, queue cap 32).
 - **Offline journal** (`pending_unlock_journal.rs`, `<data>/achievements/pending/<unix ms>-<rand>.json`: kind, ids, score, hardcore, game hash, user, unix time): written when the award / leaderboard request is observed **sent**, removed when its answer is delivered or permanently refused (well-formed JSON error < 500; "already unlocked" = delivered); retryable answers (−2, 408, ≥ 500, non-JSON) keep it; a token rejection keeps it and stops the pass. Leftovers are rebuilt with the `rc_api` award / submit builders (+ `seconds_since_unlock`) and replayed at session start (worker) and launcher start (background thread; skipped offline, logged out or while a game runs); other users' entries are kept.
@@ -684,6 +685,78 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
   - `reset` keeps a second copy of the ROM for a moment.
 - Not tested: real phones other than for speed, browsers, Windows and Linux, playing by hand for long, the sound by ear.
 - Written from hardware documentation (GBATEK by Martin Korth, ARM manuals). melonDS DS is compared only from the outside; its code is not used.
+
+### 3.18 Own Nintendo 64 core (`crates/nostyra-n64`)
+- Goal: replace Mupen64Plus-Next, and play Nintendo 64 games at full speed on phones without OpenGL and without a recompiler. The core is finished but **not in the apps yet**: no registry entry, no packaging, no state fixture. Rules for own cores and the shared `nostyra-core-kit`: as in §3.9; nothing of the host in a state, as in §3.16. Safe Rust only.
+- Files: `.z64`, `.v64`, `.n64`; all three give the same states. Always with the Expansion Pak (8 MB). No PIF or other system file is needed: `boot_chip.rs` answers for the chip in the cartridge.
+- One time line of 93.75 MHz. The units run in slices whose ends depend on that clock alone, never on the host or on what is decoded already.
+- CPU: opcodes decoded once and run in blocks (`code.rs`, `run.rs`); loops that only wait are skipped (`run.rs`). Caches count for the timing only; what runs is always what is in memory. FPU (`fpu.rs`): the host's arithmetic only where IEEE 754 leaves no choice, everything else in whole numbers (`soft_float.rs`). `fpu_check.rs` boils 400,000 rounds of operations down to one number, the same on every platform.
+- RSP (`rsp*.rs`, `vector*.rs`): runs the game's own microcode, so there is no list of known games.
+- RDP (`rdp*.rs`): draws in software into RAM like the console, at the original size. Pixels go through the pipeline in batches, one simple loop per step, which the compiler turns into vector instructions.
+- **Drawing thread** (`rdp_helper.rs`, `sharing.rs`): draws for the RDP in a copy of RAM of its own; pages that a command needs go along with it. A page that was drawn on is marked, and whoever touches the drawn part of it waits for just the commands that drew there. How long a command takes on the console is known from its outline (`rdp_outline.rs`) without drawing it. State, picture and sound are byte for byte those of one thread (`thread_tests.rs`, `examples/compare_threads.rs`). With one processor, or on the web, there is only one thread.
+  - **The machine waits for the thread without going to sleep**, up to 50 ms. A phone chooses the clock of its processors by how busy they are. At the pace of play two threads that sleep in turns look idle: the TECNO LJ6 ran them at 1.1 GHz instead of 2.2, and Ocarina of Time, Majora's Mask and Conker were slower with two threads than with one. Runs without pauses do not show this, so measure on the phone with `--pace`.
+  - A game that reads its picture right after ordering it can still be slower with the thread. So the core watches how long it waits (`who_draws.rs`). Above a quarter of the drawing and a tenth of the frame, the two ways take turns for some frames. The thread stays only if it is faster on average and in the slowest frames; in doubt it rests. Without pauses between the frames, as in fast forward, only the average counts. A decision against the thread holds for 2.5 seconds at first, later for minutes, and ends when a light scene comes, such as a loading screen. Only this choice depends on the host's clock.
+- Options: `nostyra_n64_drawing_thread` (`enabled`, `disabled`) and `nostyra_n64_pak1` (`automatic`, `controller pak`, `rumble pak`). Both count from the next start of the game.
+- Controllers: four, with the stick. The first one has a Controller Pak and a motor at the same time, the others a motor only.
+  - Most games that want a motor look for it whether there is a memory or not (`paks.rs`). GoldenEye 007 reads the label of the memory and then never asks for a motor. That it leaves the files alone shows only later, and no way is known to see it in time. So **every game keeps the memory**, and GoldenEye is on a list of games that get the motor only. Any other game of this kind has no rumble until the user chooses `rumble pak`. Ocarina of Time, Majora's Mask, Rogue Squadron and Super Robot Taisen 64 rumble by themselves. Conker finds the motor next to the memory in the same way as without one; that it then turns in play has not been seen. Super Mario 64, Mario Kart 64 and Ogre Battle 64 never ask for a motor.
+- Saves (`saves.rs`): EEPROM of both sizes, SRAM, Flash and Controller Paks in one `.srm` of 296,960 bytes with the layout of Mupen64Plus-Next. Taken over in both directions with real games: EEPROM 4 kbit (Super Mario 64) and 16 kbit (Conker), SRAM (Ocarina of Time), Flash (Majora's Mask), Controller Pak (a ghost of Mario Kart 64). SRAM of 768 kbit is not shared: Mupen64Plus-Next puts its three banks on top of each other, so one of the two cores would lose data.
+- Save states (`save_state.rs`): as in §3.9, with the tag `NOSTN64`. 9,754,494 bytes. A state names its cartridge, and one of another game or region is refused. It holds the in-game save, as in §3.16: loading one takes the save back to that time. Every number of a damaged state is brought back to what the machine can hold.
+- Picture (`vi.rs`): the part of the television that games fill, with the black border that some leave around a smaller picture, always 4:3. Without the dots at the sides that the VI hides that is 312x237 in most games; up to 640x576. Fields of interlaced pictures are woven together, also if the program gives both the same place. Sound is always 48 kHz.
+- **Achievements read without waiting for the whole picture.** `SYSTEM_RAM` waits until everything is drawn, which netplay needs. A core may export two more functions for whoever reads a few bytes per frame (`nostyra-core-kit`): `nostyra_memory_place(id)` tells where a block is, and `nostyra_prepare_memory(id, offset, length)` completes a part of it (`Machine::memory_place`, `Machine::prepare_memory`). `libretro-host` looks for both by name (`CoreSession::memory_place`, `memory_preparer`; the latter does nothing once the core is closed), and `LazyMemoryRegions` calls them for the frame check and before each read. Every other core is read as before. With 500 reads per frame: GoldenEye 007, Conker and Super Mario 64 take 0.6 % longer with achievements on (M4 Pro, two threads); when every read waited for the whole picture, Super Mario 64 took 28 % longer. An address inside a picture that is being drawn still has to wait for it.
+- Tests:
+  - `cargo test --release -p nostyra-n64`. `wasm_tests.rs` compares with WebAssembly (needs Node.js; `N64_TEST_NEEDS_WASM=1` makes its absence a failure). Run larger changes with `CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=true` too.
+  - `test-assets/roms`: `nostyra-test.z64` and `nostyra-test-n64-load.z64` (own microcode for geometry and sound). Sources are in `src/`.
+  - `examples/bench.rs`: `--thread` draws on a second processor, `--pace` starts every frame at its time as in play, `--features profile` gives the time per unit.
+- Checked with nine real games, each into the game itself: Super Mario 64, Ocarina of Time, Majora's Mask, Mario Kart 64, GoldenEye 007, Conker's Bad Fur Day, Super Robot Taisen 64 (Japan), Ogre Battle 64, Rogue Squadron (Europe, PAL). In 14 scenes of these games:
+  - 900 frames with random buttons, the state handed from the native build with two threads to WebAssembly, to the Intel build and back after every frame, equal the state of a console that just ran, byte for byte.
+  - Each of the nine games ran for 30 minutes with random buttons, with one thread and two side by side and overflow checks on: picture and sound equal in every frame, the state every 30 seconds. Random buttons leave a game soon, so five games ran for another 30 minutes that start again from the scene every three minutes, without Start. Once the screen of Super Robot Taisen 64 stayed black: a fault of the game (a direction in one certain picture while the choice of the hero fades out), which shows in Mupen64Plus-Next with the same buttons in the same frame.
+  - Damaged files with overflow checks on: 11,200 states, 1,080 cartridge headers and 108 saves. Nothing crashed or hung; the slowest frame took 0.8 s.
+  - Pictures were compared with Mupen64Plus-Next (Angrylion) by eye and with thousands of random shapes pixel by pixel.
+- Speed on an Apple M4 Pro, 200 frames of each scene, every picture drawn, with sound, milliseconds per frame (99 of 100 frames are faster than the number in brackets). A frame has 16.7 ms, in Rogue Squadron 20:
+
+| Scene | One thread | Two threads | WebAssembly (Node.js) |
+|---|---|---|---|
+| GoldenEye 007 | 5.0 (7.4) | 3.4 (4.8) | 7.0 (10.1) |
+| Rogue Squadron | 4.4 (9.1) | 2.9 (5.1) | 6.6 (14.6) |
+| Conker, intro | 5.2 (6.6) | 3.7 (4.5) | 7.3 (9.1) |
+| Conker, in play | 3.6 (6.9) | 2.6 (5.0) | 5.0 (9.4) |
+| Super Mario 64 | 3.7 (4.3) | 1.9 (2.0) | 4.6 (5.2) |
+| Mario Kart 64, race | 2.6 (4.6) | 1.6 (3.1) | 3.5 (6.2) |
+| Mario Kart 64, intro | 3.3 (5.0) | 2.0 (2.6) | 4.4 (6.8) |
+| Ogre Battle 64, story | 4.1 (6.5) | 2.5 (3.4) | 5.6 (8.8) |
+| Ogre Battle 64, map | 3.7 (5.2) | 2.7 (3.2) | 5.0 (6.7) |
+| Ocarina of Time, field | 2.8 (6.2) | 2.1 (6.1) | 3.7 (8.4) |
+| Ocarina of Time, house | 1.4 (3.4) | 1.2 (2.8) | 1.8 (4.3) |
+| Majora's Mask | 2.9 (6.9) | 2.0 (4.4) | 3.9 (9.1) |
+| Super Robot Taisen 64 | 1.8 (2.8) | 1.2 (1.5) | 2.5 (4.0) |
+| Super Robot Taisen 64, fight | 2.9 (5.8) | 1.9 (3.4) | 3.8 (7.6) |
+
+- Speed on a phone (TECNO LJ6, Helio G99, on its two Cortex-A76, battery at 34 °C), at the pace of play, average and 99 of 100 frames in ms:
+
+  | Scene | One thread | Two threads |
+  |---|---|---|
+  | GoldenEye 007 | 19.0 / 28.8 | 12.0 / 16.8 |
+  | Rogue Squadron (PAL) | 18.0 / 36.2 | 12.1 / 26.7 |
+  | Conker, intro | 20.8 / 27.4 | 13.9 / 16.6 |
+  | Conker, in play | 14.3 / 28.1 | 10.9 / 20.7 |
+  | Super Mario 64 | 15.0 / 17.9 | 8.6 / 13.2 |
+  | Mario Kart 64 | 13.0 / 22.0 | 10.1 / 13.8 |
+  | Ogre Battle 64 | 16.4 / 26.4 | 10.8 / 16.8 |
+  | Ocarina of Time, field | 11.7 / 29.0 | 11.6 / 28.7 |
+  | Majora's Mask | 12.6 / 32.4 | 10.1 / 29.6 |
+
+  All reach full speed on average. Games that make 20 or 30 pictures a second put the work of a picture into one frame, so single frames still take longer than their time in Rogue Squadron, Conker, Ocarina of Time and Majora's Mask. Over 900 frames, Conker in play has 26.5 ms instead of 20.7, because the trials without the thread count as well.
+- Known differences from the hardware:
+  - RDP: where the second cycle, the alpha comparison or `COMBINED` use the texel of the next or the previous pixel, that of the same pixel is taken, so an edge can be off by one pixel. Bilinear filter at the end of a tile with a fraction. 4-bit indexed textures without a palette.
+  - VI: the first and the last line of its filters. Noise of the gamma dither.
+  - Sound: switching the DAC off does not stop it, and a new rate counts from the next buffer on.
+  - Bus: details of PI timing and open bus, single steps of the RSP, its DMA-busy flags; the CPU's timer comes up to one block of opcodes late.
+  - A window that begins above the television ends with its last line; Mupen64Plus-Next shows some more.
+  - What a cheat writes through the `SYSTEM_RAM` pointer does not reach decoded code or the drawing thread's copy. The apps only read there.
+- A fault in the drawing code ends the app, on the thread as well as without it: the settings and pictures that the thread had are lost, so the machine cannot go on.
+- Not there: 64DD, Transfer Pak, other sizes than the original.
+- **Never tried with a real game**: cartridges with the 6105 chip that ask it questions while they run (the answers come from its documentation), SRAM of 768 kbit, the clock in a cartridge (Animal Forest; not emulated). Also not tried: rumble on a real controller, Windows, Linux, browsers, a game played through by a person.
+- Written from hardware documentation (n64brew.dev, the manuals of the VR4300) and measurements. Mupen64Plus-Next is compared only from the outside; its code is not used.
 
 ## 4. Launcher ↔ Runner IPC (M1)
 Contract in `crates/ipc-protocol`; launcher side in `crates/runner-session` (Tauri-free).

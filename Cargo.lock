@@ -4339,6 +4339,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nostyra-n64"
+version = "0.8.0"
+dependencies = [
+ "nostyra-core-kit",
+]
+
+[[package]]
 name = "nostyra-nds"
 version = "0.8.0"
 dependencies = [

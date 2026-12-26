@@ -103,6 +103,7 @@ pub(crate) fn fake_core() -> CoreLibrary {
         get_memory_data: mem_data,
         get_memory_size: mem_size,
         set_controller_port_device: Some(port_device),
+        prepared_memory: None,
         _lib: Some(CoreLibrary::this_process()),
     }
 }
