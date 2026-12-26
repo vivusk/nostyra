@@ -638,3 +638,6 @@ mod desk;
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod objects_tests;
+
+#[cfg(test)]
+mod noise_tests;

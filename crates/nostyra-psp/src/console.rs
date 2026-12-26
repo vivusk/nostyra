@@ -301,10 +301,13 @@ impl Console {
     }
 
     fn read_letters(&self, address: u32, most: usize) -> &[u8] {
-        let Some(place) = in_ram(address, 1) else {
+        let bytes = if let Some(place) = in_ram(address, 1) {
+            &self.memory.ram[place..]
+        } else if let Some(place) = Bus::in_scratch(address, 1) {
+            &self.bus.scratch[place..]
+        } else {
             return &[];
         };
-        let bytes = &self.memory.ram[place..];
         let bytes = &bytes[..bytes.len().min(most)];
         let end = bytes.iter().position(|&byte| byte == 0);
         &bytes[..end.unwrap_or(bytes.len())]

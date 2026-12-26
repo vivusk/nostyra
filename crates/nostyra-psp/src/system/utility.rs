@@ -22,11 +22,11 @@ impl Console {
         let [buttons, stick] = self.kernel.pad;
         let buttons = if is_negative { !buttons } else { buttons };
         for i in 0..count.min(64) {
-            let to = to + 16 * i;
+            let to = to.wrapping_add(16 * i);
             self.write_word(to, time);
-            self.write_word(to + 4, buttons);
-            self.write_word(to + 8, stick);
-            self.write_word(to + 12, 0);
+            self.write_word(to.wrapping_add(4), buttons);
+            self.write_word(to.wrapping_add(8), stick);
+            self.write_word(to.wrapping_add(12), 0);
         }
     }
 
@@ -76,7 +76,7 @@ pub fn latch(c: &mut Console) -> u32 {
         .into_iter()
         .enumerate()
     {
-        c.write_word(to + 4 * i as u32, value);
+        c.write_word(to.wrapping_add(4 * i as u32), value);
     }
     1
 }
@@ -183,7 +183,7 @@ pub fn time_of_day(c: &mut Console) -> u32 {
     let rest = c.clock / MICROSECOND % 1_000_000;
     if to != 0 {
         c.write_word(to, seconds(c) as u32);
-        c.write_word(to + 4, rest as u32);
+        c.write_word(to.wrapping_add(4), rest as u32);
     }
     0
 }
@@ -294,7 +294,7 @@ pub fn activate_drive(c: &mut Console) -> u32 {
 
 pub fn disc_info(c: &mut Console) -> u32 {
     let to = c.a(0);
-    c.write_word(to + 4, 0x10);
+    c.write_word(to.wrapping_add(4), 0x10);
     0
 }
 

@@ -557,8 +557,8 @@ impl Console {
         let stack = thread.stack;
         self.write_bytes(place, &bytes);
         self.fill(top, STACK_TOP, 0);
-        self.write_word(top + 0xC0, uid);
-        self.write_word(top + 0xC8, stack);
+        self.write_word(top.wrapping_add(0xC0), uid);
+        self.write_word(top.wrapping_add(0xC8), stack);
         self.ready(number);
         0
     }

@@ -308,7 +308,7 @@ pub fn go_on(c: &mut Console) -> u32 {
 /// The functions that hear of messages in lists.
 pub fn set_callback(c: &mut Console) -> u32 {
     let from = c.a(0);
-    let values = [0, 1, 2, 3].map(|i| c.read_word(from + 4 * i));
+    let values = [0, 1, 2, 3].map(|i| c.read_word(from.wrapping_add(4 * i)));
     let [a, b, d, e] = values;
     let uid = c
         .kernel

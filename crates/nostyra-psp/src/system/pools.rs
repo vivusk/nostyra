@@ -72,7 +72,7 @@ impl Pool {
 impl Console {
     fn write_piece(&mut self, at: u32, piece: Piece) {
         self.write_word(at, piece.next);
-        self.write_word(at + 4, piece.size);
+        self.write_word(at.wrapping_add(4), piece.size);
     }
 
     /// The upper end of the first free piece that is large enough. The search goes on where
@@ -99,13 +99,13 @@ impl Console {
             let place = at + piece.size - size;
             if place > at {
                 let left = piece.size - size;
-                self.write_word(at + 4, left);
+                self.write_word(at.wrapping_add(4), left);
             } else {
                 self.write_word(before, piece.next);
             }
             let is_last = place == at && at == before;
             self.write_word(place, uid);
-            self.write_word(place + 4, size);
+            self.write_word(place.wrapping_add(4), size);
             let pool = self.kernel.object(object::POOL, uid)?;
             pool.values[3] = free - size;
             pool.values[4] = if is_last { 0 } else { before };

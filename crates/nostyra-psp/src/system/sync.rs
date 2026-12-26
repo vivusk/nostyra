@@ -105,7 +105,7 @@ impl Console {
         let free = free.map(|free| free as u32);
         self.spend(free.unwrap_or(count));
         let free = free?;
-        self.write_bytes(marks + free, &[1]);
+        self.write_bytes(marks.wrapping_add(free), &[1]);
         Some(start + size * free)
     }
 }
@@ -311,7 +311,7 @@ pub fn create_fixed_pool(c: &mut Console) -> u32 {
     let Some(start) = c.allocate(bytes, attributes & 0x4000 != 0, 256) else {
         return errors::NO_MEMORY;
     };
-    c.fill(start + size * count, count, 0);
+    c.fill(start.wrapping_add(size * count), count, 0);
     c.spend(count);
     let values = [attributes, start, size, count, asked];
     let uid = c.kernel.add(object::FIXED_POOL, name, values);
@@ -364,7 +364,7 @@ pub fn free_fixed(c: &mut Console) -> u32 {
     if number >= count {
         return 0x8002_01B6;
     }
-    c.write_bytes(start + size * count + number, &[0]);
+    c.write_bytes(start.wrapping_add(size * count + number), &[0]);
     c.serve(wait::FIXED_POOL, uid);
     0
 }
@@ -384,7 +384,7 @@ pub fn refer_fixed(c: &mut Console) -> u32 {
         return errors::UNKNOWN_FIXED_POOL;
     };
     let [attributes, start, size, count, asked, ..] = pool.values;
-    let marks = c.read_bytes(start + size * count, count as usize);
+    let marks = c.read_bytes(start.wrapping_add(size * count), count as usize);
     // Not `count`, which may come from a damaged state.
     c.spend(marks.len() as u32);
     let free = marks.iter().filter(|&&is_taken| is_taken == 0).count() as u32;

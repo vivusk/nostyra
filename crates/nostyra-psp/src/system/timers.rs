@@ -85,7 +85,7 @@ impl Console {
         let common = timer.values[value::COMMON];
         let place = INTERRUPT_STACK - 32;
         self.write_long(place, goal);
-        self.write_long(place + 8, time);
+        self.write_long(place.wrapping_add(8), time);
         self.cpu.r[reg::A0 + 1] = place;
         self.cpu.r[reg::A0 + 2] = place + 8;
         self.cpu.r[reg::A0 + 3] = common;

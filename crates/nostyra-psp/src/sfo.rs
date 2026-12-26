@@ -52,7 +52,7 @@ impl Sfo {
         let mut sfo = Self::default();
         for i in 0..word(data, 16).min(64) {
             let entry = 20 + 16 * i;
-            let key = data.get(keys + (word(data, entry) & 0xFFFF)..);
+            let key = data.get(keys.saturating_add(word(data, entry) & 0xFFFF)..);
             let from = values.saturating_add(word(data, entry + 12));
             let to = from.saturating_add(word(data, entry + 4));
             let (Some(key), Some(value)) = (key, data.get(from..to)) else {

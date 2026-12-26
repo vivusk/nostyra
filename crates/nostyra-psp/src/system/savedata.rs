@@ -124,25 +124,26 @@ fn size_text(kilobytes: u64) -> [u8; 8] {
     bytes
 }
 
+const MOST_SFO: u32 = 0x1_0000;
 const KILOBYTES: u32 = CLUSTER / 1024;
 
 impl Console {
     pub fn savedata_request(&self) -> Request {
         let at = self.kernel.savedata.parameters;
-        let list = self.read_word(at + 96);
+        let list = self.read_word(at.wrapping_add(96));
         let name = |i: u32| self.read_name(list.wrapping_add(20 * i), 20);
         let names = (0..MOST_NAMES)
             .map(name)
             .take_while(|name| !name.is_empty());
         Request {
             at,
-            mode: self.read_word(at + 48),
-            game: self.read_name(at + 60, 13),
-            save: self.read_name(at + 76, 20),
-            file: self.read_name(at + 100, 13),
-            data: self.read_word(at + 116),
-            room: self.read_word(at + 120),
-            size: self.read_word(at + 124),
+            mode: self.read_word(at.wrapping_add(48)),
+            game: self.read_name(at.wrapping_add(60), 13),
+            save: self.read_name(at.wrapping_add(76), 20),
+            file: self.read_name(at.wrapping_add(100), 13),
+            data: self.read_word(at.wrapping_add(116)),
+            room: self.read_word(at.wrapping_add(120)),
+            size: self.read_word(at.wrapping_add(124)),
             names: names.collect(),
         }
     }
@@ -184,7 +185,8 @@ impl Console {
     pub fn about_save(&mut self, request: &Request, save: &str) -> Option<(Sfo, u64)> {
         let name = format!("{}/{SFO}", Self::folder_of(request, save));
         let time = self.stick.look(&name)?.time?;
-        Some((Sfo::read(&self.stick.read_all(&name)?)?, time))
+        // Some have a few kilobytes. What says that it is larger is not one of them.
+        Some((Sfo::read(&self.stick.read(&name, 0, MOST_SFO)?)?, time))
     }
 
     fn is_encrypted(&mut self, request: &Request, save: &str, file: &str) -> bool {
@@ -227,10 +229,10 @@ impl Console {
         };
         if is_whole || sfo.directory.is_empty() {
             sfo = Sfo {
-                title: self.read_text(request.at + 128, 128),
-                name: self.read_text(request.at + 256, 128),
-                detail: self.read_text(request.at + 384, 1024),
-                level: self.read_word(request.at + 1408) & 0xFF,
+                title: self.read_text(request.at.wrapping_add(128), 128),
+                name: self.read_text(request.at.wrapping_add(256), 128),
+                detail: self.read_text(request.at.wrapping_add(384), 1024),
+                level: self.read_word(request.at.wrapping_add(1408)) & 0xFF,
                 directory: format!("{}{save}", request.game),
                 ..sfo
             };
@@ -244,7 +246,8 @@ impl Console {
         }
         if is_whole {
             for (name, at) in PICTURES {
-                let [data, _, size] = [0, 4, 8].map(|i| self.read_word(request.at + at + i));
+                let [data, _, size] =
+                    [0, 4, 8].map(|i| self.read_word(request.at.wrapping_add(at + i)));
                 if data != 0 && size != 0 {
                     files.push((name.to_owned(), self.block(data, size)));
                 }
@@ -301,7 +304,7 @@ impl Console {
             return broken;
         }
         self.write_bytes(request.data, &bytes);
-        self.write_word(request.at + 124, bytes.len() as u32);
+        self.write_word(request.at.wrapping_add(124), bytes.len() as u32);
         self.spend(bytes.len() as u32);
         if is_whole {
             self.tell_about_save(request, save, &folder);
@@ -321,20 +324,20 @@ impl Console {
                 let mut bytes = text.into_bytes();
                 bytes.truncate(room - 1);
                 bytes.resize(room, 0);
-                self.write_bytes(request.at + at, &bytes);
+                self.write_bytes(request.at.wrapping_add(at), &bytes);
             }
-            self.write_bytes(request.at + 1408, &[sfo.level as u8]);
+            self.write_bytes(request.at.wrapping_add(1408), &[sfo.level as u8]);
         }
         for (name, at) in PICTURES {
-            let at = request.at + at;
-            let (to, room) = (self.read_word(at), self.read_word(at + 4));
+            let at = request.at.wrapping_add(at);
+            let (to, room) = (self.read_word(at), self.read_word(at.wrapping_add(4)));
             if to == 0 {
                 continue;
             }
             if let Some(bytes) = self.stick.read_all(&format!("{folder}/{name}")) {
                 let size = self.room(to, room).min(bytes.len() as u32);
                 self.write_bytes(to, &bytes[..size as usize]);
-                self.write_word(at + 8, size);
+                self.write_word(at.wrapping_add(8), size);
             }
         }
     }
@@ -384,30 +387,31 @@ impl Console {
     fn write_size(&mut self, at: u32, clusters: u32) {
         let kilobytes = clusters * KILOBYTES;
         self.write_word(at, kilobytes);
-        self.write_bytes(at + 4, &size_text(kilobytes.into()));
+        self.write_bytes(at.wrapping_add(4), &size_text(kilobytes.into()));
     }
 
     /// Clusters, and the same in kilobytes, twice.
     fn write_used(&mut self, at: u32, clusters: u32) {
         self.write_word(at, clusters);
-        self.write_size(at + 4, clusters);
-        self.write_size(at + 16, clusters);
+        self.write_size(at.wrapping_add(4), clusters);
+        self.write_size(at.wrapping_add(16), clusters);
     }
 
     /// Clusters that a new save needs: for itself, its parameters, its data, and its pictures.
     fn needed(&self, request: &Request) -> u32 {
-        let sizes = PICTURES.map(|(_, at)| self.read_word(request.at + at + 8));
+        let sizes = PICTURES.map(|(_, at)| self.read_word(request.at.wrapping_add(at + 8)));
         let sizes = sizes.into_iter().map(|size| size.div_ceil(CLUSTER));
         2 + request.size.div_ceil(CLUSTER).max(1) + sizes.sum::<u32>()
     }
 
     fn sizes(&mut self, request: &Request) -> u32 {
-        let [free, data, need] = [1488, 1492, 1496].map(|at| self.read_word(request.at + at));
+        let [free, data, need] =
+            [1488, 1492, 1496].map(|at| self.read_word(request.at.wrapping_add(at)));
         if free != 0 {
             let clusters = self.free_clusters();
             self.write_word(free, CLUSTER);
-            self.write_word(free + 4, clusters);
-            self.write_size(free + 8, clusters);
+            self.write_word(free.wrapping_add(4), clusters);
+            self.write_size(free.wrapping_add(8), clusters);
         }
         if need != 0 {
             self.write_used(need, self.needed(request));
@@ -417,7 +421,7 @@ impl Console {
         }
         let of = Request {
             game: self.read_name(data, 13),
-            save: self.read_name(data + 16, 20),
+            save: self.read_name(data.wrapping_add(16), 20),
             ..self.savedata_request()
         };
         if !self.has_save(&of, &of.save) {
@@ -425,14 +429,14 @@ impl Console {
         }
         let entries = self.stick.list(&Self::folder_of(&of, &of.save));
         let clusters = entries.iter().map(|entry| entry.size.div_ceil(CLUSTER));
-        self.write_used(data + 36, 1 + clusters.sum::<u32>());
+        self.write_used(data.wrapping_add(36), 1 + clusters.sum::<u32>());
         result::DONE
     }
 
     fn write_dates(&mut self, at: u32, entry: &Entry) {
         let date = date(entry.time.unwrap_or(0), 0);
         for i in 0..3 {
-            self.write_bytes(at + 16 * i, &date);
+            self.write_bytes(at.wrapping_add(16 * i), &date);
         }
     }
 
@@ -445,31 +449,31 @@ impl Console {
 
     /// The saves of the game whose names fit.
     fn list_saves(&mut self, request: &Request) -> u32 {
-        let list = self.read_word(request.at + 1524);
+        let list = self.read_word(request.at.wrapping_add(1524));
         if list == 0 {
             return result::DONE;
         }
-        let (most, to) = (self.read_word(list), self.read_word(list + 8));
+        let (most, to) = (self.read_word(list), self.read_word(list.wrapping_add(8)));
         let mut names = self.saves_of(&request.game);
         let pattern = unescape(&request.save);
         names.retain(|name| fits(&pattern, &unescape(name)));
         names.truncate(most as usize);
-        self.write_word(list + 4, names.len() as u32);
+        self.write_word(list.wrapping_add(4), names.len() as u32);
         for (i, name) in names.iter().enumerate() {
-            let at = to + 72 * i as u32;
+            let at = to.wrapping_add(72 * i as u32);
             let Some(entry) = self.stick.look(&Self::folder_of(request, name)) else {
                 continue;
             };
             self.write_word(at, 0x11FF);
-            self.write_dates(at + 4, &entry);
-            self.write_name(at + 52, name, 20);
+            self.write_dates(at.wrapping_add(4), &entry);
+            self.write_name(at.wrapping_add(52), name, 20);
         }
         result::DONE
     }
 
     /// The files of a save: with a key, without one, and those of the system.
     fn list_files(&mut self, request: &Request) -> u32 {
-        let list = self.read_word(request.at + 1528);
+        let list = self.read_word(request.at.wrapping_add(1528));
         if list == 0 {
             return result::DONE;
         }
@@ -485,22 +489,22 @@ impl Console {
                 } else {
                     usize::from(!secure.iter().any(|name| is(name)))
                 };
-                let most = self.read_word(list + 4 * kind as u32);
-                let to = self.read_word(list + 24 + 4 * kind as u32);
+                let most = self.read_word(list.wrapping_add(4 * kind as u32));
+                let to = self.read_word(list.wrapping_add(24 + 4 * kind as u32));
                 if entry.is_directory || counts[kind] >= most || to == 0 {
                     continue;
                 }
-                let at = to + 80 * counts[kind];
+                let at = to.wrapping_add(80 * counts[kind]);
                 counts[kind] += 1;
                 self.write_word(at, 0x21FF);
-                self.write_word(at + 4, 0);
-                self.write_long(at + 8, entry.size.into());
-                self.write_dates(at + 16, &entry);
-                self.write_name(at + 64, &entry.name, 16);
+                self.write_word(at.wrapping_add(4), 0);
+                self.write_long(at.wrapping_add(8), entry.size.into());
+                self.write_dates(at.wrapping_add(16), &entry);
+                self.write_name(at.wrapping_add(64), &entry.name, 16);
             }
         }
         for (i, count) in counts.into_iter().enumerate() {
-            self.write_word(list + 12 + 4 * i as u32, count);
+            self.write_word(list.wrapping_add(12 + 4 * i as u32), count);
         }
         if is_there {
             result::DONE
@@ -511,29 +515,29 @@ impl Console {
 
     /// How much room there is, and how much more some files would need.
     fn get_size(&mut self, request: &Request) -> u32 {
-        let info = self.read_word(request.at + 1532);
+        let info = self.read_word(request.at.wrapping_add(1532));
         if info != 0 {
             let free = self.free_clusters();
             let mut needed = 0_u32;
             for i in 0..2 {
-                let count = self.read_word(info + 4 * i).min(99);
-                let entries = self.read_word(info + 8 + 4 * i);
+                let count = self.read_word(info.wrapping_add(4 * i)).min(99);
+                let entries = self.read_word(info.wrapping_add(8 + 4 * i));
                 for entry in 0..count {
-                    let size = self.read_long(entries + 24 * entry);
+                    let size = self.read_long(entries.wrapping_add(24 * entry));
                     let clusters = size.div_ceil(CLUSTER.into()).min(u32::MAX.into());
                     needed = needed.saturating_add(clusters as u32);
                 }
             }
-            self.write_word(info + 16, CLUSTER);
-            self.write_word(info + 20, free);
-            self.write_size(info + 24, free);
+            self.write_word(info.wrapping_add(16), CLUSTER);
+            self.write_word(info.wrapping_add(20), free);
+            self.write_size(info.wrapping_add(24), free);
             // Nothing, as long as it fits.
             let missing = needed.saturating_sub(free).min(1 << 20);
             for at in [36, 48] {
                 if missing == 0 {
-                    self.write_bytes(info + at, &[0; 12]);
+                    self.write_bytes(info.wrapping_add(at), &[0; 12]);
                 } else {
-                    self.write_size(info + at, missing);
+                    self.write_size(info.wrapping_add(at), missing);
                 }
             }
         }
@@ -567,7 +571,7 @@ impl Console {
 
     /// Tells the program which save the player has chosen.
     pub fn tell_chosen(&mut self, request: &Request, save: &str) {
-        self.write_name(request.at + 76, save, 20);
+        self.write_name(request.at.wrapping_add(76), save, 20);
     }
 }
 
