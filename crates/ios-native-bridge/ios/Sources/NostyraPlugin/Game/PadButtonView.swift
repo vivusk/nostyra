@@ -1,5 +1,7 @@
 #if os(iOS)
+#if canImport(NostyraFFI)
 import NostyraGameLogic
+#endif
 import UIKit
 
 /// Visual button for on-screen touch controls (face buttons, shoulders, Start/Select, action buttons).
@@ -109,7 +111,7 @@ final class PadButtonView: UIView {
                systemName: symbolName,
                withConfiguration: UIImage.SymbolConfiguration(pointSize: max(12, 16 * unit), weight: .semibold)
            ) {
-            let tint = PadStyle.color(isActive ? accent : PadStyle.icon)
+            let tint = PadStyle.color(isActive ? accent : control.isCButton ? labelColor : PadStyle.icon)
             let tinted = image.withTintColor(tint, renderingMode: .alwaysOriginal)
             let size = tinted.size
             let drawRect = CGRect(

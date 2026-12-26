@@ -24,6 +24,7 @@ final class GameMenuSheetViewController: UIViewController {
     private let slotValueLabel = UILabel()
     private let speedSegment = UISegmentedControl(items: PlaybackSpeed.selectable.map(\.label))
     private let analogSwitch = UISwitch()
+    private let lidSwitch = UISwitch()
     private var analogRowView: UIView?
 
     init(state: GameMenuState, actions: GameMenuActions) {
@@ -95,9 +96,17 @@ final class GameMenuSheetViewController: UIViewController {
             stack.addArrangedSubview(buildRewindRow())
         }
         if state.analog != nil {
-            let row = buildAnalogRow()
+            let row = buildSwitchRow(
+                "Analog mode", detail: "Use the touch sticks", analogSwitch, #selector(handleAnalogToggle)
+            )
             analogRowView = row
             stack.addArrangedSubview(row)
+        }
+        if state.lidClosed != nil {
+            stack.addArrangedSubview(buildSwitchRow(
+                "Close the lid", detail: "Some puzzles need it; open it again to go on",
+                lidSwitch, #selector(handleLidToggle)
+            ))
         }
         stack.addArrangedSubview(buildSpeedSection())
         if state.benchmarkAvailable {
@@ -329,19 +338,19 @@ final class GameMenuSheetViewController: UIViewController {
         return row
     }
 
-    private func buildAnalogRow() -> UIView {
+    private func buildSwitchRow(_ name: String, detail: String, _ toggle: UISwitch, _ action: Selector) -> UIView {
         let container = UIView()
         container.backgroundColor = PadStyle.color(PadStyle.control)
         container.layer.cornerRadius = 13
         container.heightAnchor.constraint(equalToConstant: 56).isActive = true
 
         let title = UILabel()
-        title.text = "Analog mode"
+        title.text = name
         title.font = UIFont.systemFont(ofSize: 14, weight: .semibold)
         title.textColor = PadStyle.color(PadStyle.text)
 
         let sub = UILabel()
-        sub.text = "Use the touch sticks"
+        sub.text = detail
         sub.font = UIFont.systemFont(ofSize: 12, weight: .regular)
         sub.textColor = PadStyle.color(PadStyle.softText)
 
@@ -349,10 +358,11 @@ final class GameMenuSheetViewController: UIViewController {
         labels.axis = .vertical
         labels.spacing = 2
 
-        analogSwitch.onTintColor = Self.accent
-        analogSwitch.addTarget(self, action: #selector(handleAnalogToggle), for: .valueChanged)
+        toggle.accessibilityLabel = name
+        toggle.onTintColor = Self.accent
+        toggle.addTarget(self, action: action, for: .valueChanged)
 
-        let inner = UIStackView(arrangedSubviews: [labels, analogSwitch])
+        let inner = UIStackView(arrangedSubviews: [labels, toggle])
         inner.axis = .horizontal
         inner.alignment = .center
         inner.spacing = 12
@@ -474,6 +484,9 @@ final class GameMenuSheetViewController: UIViewController {
         if let analog = state.analog {
             analogSwitch.isOn = analog
         }
+        if let closed = state.lidClosed {
+            lidSwitch.isOn = closed
+        }
     }
 
     // MARK: - Actions
@@ -544,6 +557,14 @@ final class GameMenuSheetViewController: UIViewController {
         actions.toggleAnalog()
         if let current = state.analog {
             state.analog = !current
+            applyState()
+        }
+    }
+
+    @objc private func handleLidToggle() {
+        actions.toggleLid()
+        if let current = state.lidClosed {
+            state.lidClosed = !current
             applyState()
         }
     }

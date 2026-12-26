@@ -33,6 +33,7 @@ final class GameEmulationThread {
     let states: GameStateCommands
     let speed = GameSpeed()
     let analog = GameAnalogState()
+    let dualScreen = GameDualScreen()
     let rewind = GameRewindState()
     private let rumble = GameRumble()
 
@@ -511,8 +512,13 @@ final class GameEmulationThread {
                 presentedVideo = rewind.step()
             } else {
                 let renderVideo = normalAudio || (frameStartNanos >= lastPictureNanos + rate.previewIntervalNanos)
-                if profileKind == .ps1 {
-                    analog.beforeFrame(controls: controls)
+                switch profileKind {
+                case .ps1: analog.beforeFrame(controls: controls)
+                case .n64:
+                    let (lx, ly, rx, ry) = controls.sticks()
+                    nostyra_game_sticks(lx, ly, rx, ry)
+                case .ds: dualScreen.beforeFrame(controls: controls)
+                case .snes: break
                 }
                 let buttons = controls.buttons()
                 let ok = nostyra_game_frame(buttons, renderVideo, normalAudio)

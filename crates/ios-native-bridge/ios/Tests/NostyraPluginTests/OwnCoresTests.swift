@@ -10,6 +10,7 @@ final class OwnCoresTests: XCTestCase {
         ("gba", "nostyra_gba"), ("gen", "nostyra_sega"), ("sms", "nostyra_sega"),
         ("gg", "nostyra_sega"), ("sg", "nostyra_sega"), ("a26", "nostyra_atari"),
         ("a78", "nostyra_atari"), ("lnx", "nostyra_lynx"), ("cue", "nostyra_psx"),
+        ("nds", "nostyra_nds"), ("z64", "nostyra_n64"),
     ]
 
     func testEverySystemRendersAndRestoresAState() async throws {
@@ -33,6 +34,21 @@ final class OwnCoresTests: XCTestCase {
         }
         // The last thread ends after its answer.
         try await Task.sleep(nanoseconds: 300_000_000)
+    }
+
+    func testOnlyTwoScreensHaveAPenAndALid() async throws {
+        try await onOneThread { testBundle, root in
+            for (ext, core) in [("nds", "nostyra_nds"), ("z64", "nostyra_n64"), ("nes", "nostyra_nes")] {
+                let directory = root.appendingPathComponent(ext)
+                try Host.withSession(testBundle: testBundle, root: directory, core: core, ext: ext) {
+                    let dual = ext == "nds"
+                    XCTAssertEqual(nostyra_game_pen(100, 60), dual, ext)
+                    XCTAssertEqual(nostyra_game_lid(true), dual, ext)
+                    for _ in 0..<4 { XCTAssertTrue(nostyra_game_frame(0, true, true), ext) }
+                    XCTAssertEqual(nostyra_game_lid(false), dual, ext)
+                }
+            }
+        }
     }
 
     func testLynxSavesItsEepromInTheFileOfHandy() async throws {

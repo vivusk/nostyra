@@ -15,12 +15,16 @@ final class GameToolbarView: UIView {
     private let saveButton = UIButton(type: .system)
     private let loadButton = UIButton(type: .system)
     private let menuButton = UIButton(type: .system)
+    private let screenSizeButton = UIButton(type: .system)
+    private let micButton = UIButton(type: .system)
 
     private let onQuickSave: () -> Void
     private let onQuickLoad: () -> Void
     private let onMenu: () -> Void
     private let onToggleAnalog: () -> Void
     private let onRewindHold: (Bool) -> Void
+    private let onNextView: () -> Void
+    private let onMicHold: (Bool) -> Void
 
     init(
         profile: PadProfile,
@@ -28,7 +32,9 @@ final class GameToolbarView: UIView {
         onQuickLoad: @escaping () -> Void,
         onMenu: @escaping () -> Void,
         onToggleAnalog: @escaping () -> Void,
-        onRewindHold: @escaping (Bool) -> Void
+        onRewindHold: @escaping (Bool) -> Void,
+        onNextView: @escaping () -> Void,
+        onMicHold: @escaping (Bool) -> Void
     ) {
         self.profile = profile
         self.onQuickSave = onQuickSave
@@ -36,6 +42,8 @@ final class GameToolbarView: UIView {
         self.onMenu = onMenu
         self.onToggleAnalog = onToggleAnalog
         self.onRewindHold = onRewindHold
+        self.onNextView = onNextView
+        self.onMicHold = onMicHold
         super.init(frame: .zero)
         backgroundColor = .clear
 
@@ -149,14 +157,25 @@ final class GameToolbarView: UIView {
         menuButton.accessibilityLabel = "Menu"
         menuButton.addTarget(self, action: #selector(handleMenu), for: .touchUpInside)
 
-        let actions = UIStackView(arrangedSubviews: [rewindButton, saveButton, loadButton, menuButton])
+        for (button, control) in [(screenSizeButton, PadControl.screenSize), (micButton, .mic)] {
+            button.tintColor = iconTint
+            button.setImage(UIImage(systemName: control.symbolName ?? "", withConfiguration: symConfig), for: .normal)
+            button.accessibilityLabel = control.label
+        }
+        screenSizeButton.addTarget(self, action: #selector(handleNextView), for: .touchUpInside)
+        micButton.addTarget(self, action: #selector(handleMicDown), for: .touchDown)
+        micButton.addTarget(self, action: #selector(handleMicUp), for: [.touchUpInside, .touchUpOutside, .touchCancel])
+
+        let extra = profile.kind == .ds ? [screenSizeButton, micButton] : []
+        let buttons = [rewindButton] + extra + [saveButton, loadButton, menuButton]
+        let actions = UIStackView(arrangedSubviews: buttons)
         actions.axis = .horizontal
         actions.spacing = 2
         actions.alignment = .center
         actions.translatesAutoresizingMaskIntoConstraints = false
         addSubview(actions)
 
-        for btn in [rewindButton, saveButton, loadButton, menuButton] {
+        for btn in buttons {
             btn.translatesAutoresizingMaskIntoConstraints = false
             NSLayoutConstraint.activate([
                 btn.widthAnchor.constraint(equalToConstant: 44),
@@ -176,5 +195,8 @@ final class GameToolbarView: UIView {
     @objc private func handleSave() { onQuickSave() }
     @objc private func handleLoad() { onQuickLoad() }
     @objc private func handleMenu() { onMenu() }
+    @objc private func handleNextView() { onNextView() }
+    @objc private func handleMicDown() { onMicHold(true) }
+    @objc private func handleMicUp() { onMicHold(false) }
 }
 #endif

@@ -1,5 +1,7 @@
 #if os(iOS)
+#if canImport(NostyraFFI)
 import NostyraGameLogic
+#endif
 import UIKit
 
 enum PadStyle {

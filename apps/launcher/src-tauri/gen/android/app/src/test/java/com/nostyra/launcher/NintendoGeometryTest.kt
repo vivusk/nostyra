@@ -24,6 +24,9 @@ class NintendoGeometryTest {
         Display(720, 1152, Box(0f, 24f, 0f, 24f)), Display(1152, 720),
         // Galaxy Z Fold4, unfolded.
         Display(690, 829, Box(0f, 24f, 0f, 24f)), Display(829, 690, Box(0f, 24f, 0f, 24f)),
+        // iPhone Duo: outside with its strip at the right, and unfolded.
+        Display(466, 678, Box(0f, 0f, 84f, 34f)), Display(669, 951, Box(0f, 24f, 0f, 34f)),
+        Display(951, 669, Box(0f, 24f, 0f, 21f)),
         Display(744, 1133, Box(0f, 24f, 0f, 20f)), Display(1133, 744, Box(0f, 24f, 0f, 20f)),
         Display(768, 1024), Display(1024, 768), Display(1376, 1032),
     )

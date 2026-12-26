@@ -39,6 +39,8 @@ public struct GameScreenControlLayout: Equatable, Sendable {
 
 public struct GameScreenLayout: Equatable, Sendable {
     public let portrait: Bool
+    /// The controls are under the picture, not beside it.
+    public let below: Bool
     public let frame: ScreenFrame
     public let controls: [GameScreenControlLayout]
 
@@ -52,9 +54,12 @@ public struct GameScreenLayout: Equatable, Sendable {
         gestures: Box? = nil,
         density: Float = 1,
         profile: PadProfile,
+        view: ScreenView = .equal,
         touchControlsHidden: Bool = false
     ) -> GameScreenLayout {
         let portrait = height >= width
+        let below = controlsBelow(kind: profile.kind, width: width, height: height)
+        let dual = profile.kind == .ds
         let frame: ScreenFrame
         if touchControlsHidden {
             let content = Box(
@@ -76,39 +81,52 @@ public struct GameScreenLayout: Equatable, Sendable {
                 right: content.right,
                 bottom: content.bottom
             )
-            frame = ScreenFrame(game: game, toolbar: toolbar, zones: [:], scale: 1)
-            return GameScreenLayout(portrait: portrait, frame: frame, controls: [])
+            let screens = dual ? dualScreens(in: game, view: view, beside: !portrait, centered: true) : []
+            frame = ScreenFrame(
+                game: union(of: screens) ?? game, toolbar: toolbar, zones: [:], scale: 1, screens: screens
+            )
+            return GameScreenLayout(portrait: portrait, below: below, frame: frame, controls: [])
         }
-        if portrait {
+        if dual && below {
+            frame = dualFrameAbovePad(
+                width: width, height: height, safe: safe, density: density, view: view, beside: !portrait
+            )
+        } else if dual {
+            frame = dualRailFrame(
+                width: width, height: height, safe: safe, density: density, view: view, gestures: gestures
+            )
+        } else if below {
             frame = portraitFrame(width: width, height: height, safe: safe, density: density)
         } else {
             frame = landscapeFrame(width: width, height: height, safe: safe, density: density, gestures: gestures)
         }
         let unit = frame.scale * density
-        let playStation = profile.kind == .ps1
-        let placements = padLayout(kind: profile.kind, portrait: portrait)
+        let placements = padLayout(kind: profile.kind, portrait: below, view: view)
         let controls = placements.map { placement in
             GameScreenControlLayout(
                 placement: placement,
                 box: frame.placementBox(placement, density: density),
-                style: styleSpec(for: placement, unit: unit, portrait: portrait, playStation: playStation)
+                style: styleSpec(for: placement, unit: unit, portrait: below, kind: profile.kind)
             )
         }
-        return GameScreenLayout(portrait: portrait, frame: frame, controls: controls)
+        return GameScreenLayout(portrait: portrait, below: below, frame: frame, controls: controls)
     }
 
     public static func styleSpec(
         for placement: Placement,
         unit: Float,
         portrait: Bool,
-        playStation: Bool
+        kind: PadKind
     ) -> ControlStyleSpec {
+        let playStation = kind == .ps1
         let color: UInt32
         switch placement.control {
         case .x: color = 0xff8fa8ff
         case .y: color = 0xff7fd7a8
         case .a: color = 0xffff8f8f
-        case .b: color = 0xfff5c86b
+        // This one is the blue A button of a Nintendo 64.
+        case .b: color = kind == .n64 ? 0xff8fa8ff : 0xfff5c86b
+        case .cUp, .cDown, .cLeft, .cRight: color = 0xfff5c86b
         case .select, .start: color = softTextColor
         default: color = textColor
         }
@@ -118,8 +136,10 @@ public struct GameScreenLayout: Equatable, Sendable {
         default: shoulder = false
         }
         let fontSize: Float
-        if placement.hitPadY > 0 {
+        if placement.hitPadY > 0 && !shoulder {
             fontSize = 11
+        } else if placement.shape == .round && kind != .snes && !playStation {
+            fontSize = placement.w / 3
         } else if placement.shape == .round && playStation {
             fontSize = portrait ? 24 : 20
         } else if placement.shape == .round {
@@ -131,7 +151,7 @@ public struct GameScreenLayout: Equatable, Sendable {
         }
         let isRailAction: Bool
         switch placement.control {
-        case .menu, .fastForward, .saveState, .loadState: isRailAction = true
+        case .menu, .fastForward, .saveState, .loadState, .screenSize, .mic: isRailAction = true
         default: isRailAction = false
         }
         let radius: Float

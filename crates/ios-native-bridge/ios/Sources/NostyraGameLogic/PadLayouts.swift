@@ -18,6 +18,12 @@ public enum PadControl: CaseIterable, Equatable, Hashable, Sendable {
     case menu
     case saveState
     case loadState
+    case screenSize
+    case mic
+    case cUp
+    case cDown
+    case cLeft
+    case cRight
 
     public var label: String {
         switch self {
@@ -38,6 +44,12 @@ public enum PadControl: CaseIterable, Equatable, Hashable, Sendable {
         case .menu: return "Menu"
         case .saveState: return "Quick save"
         case .loadState: return "Quick load"
+        case .screenSize: return "Screen sizes"
+        case .mic: return "Blow into the microphone"
+        case .cUp: return "C up"
+        case .cDown: return "C down"
+        case .cLeft: return "C left"
+        case .cRight: return "C right"
         }
     }
 
@@ -53,22 +65,34 @@ public enum PadControl: CaseIterable, Equatable, Hashable, Sendable {
         case .b: return PadButtonBit.b.rawValue
         case .select: return PadButtonBit.select.rawValue
         case .start: return PadButtonBit.start.rawValue
+        case .mic: return PadButtonBit.l3.rawValue
+        case .cUp: return PadButtonBit.cUp.rawValue
+        case .cDown: return PadButtonBit.cDown.rawValue
+        case .cLeft: return PadButtonBit.cLeft.rawValue
+        case .cRight: return PadButtonBit.cRight.rawValue
         default: return nil
         }
     }
 
     public func label(for kind: PadKind) -> String {
-        if kind == .snes { return label }
-        switch self {
-        case .l: return "L1"
-        case .r: return "R1"
-        case .x: return "△"
-        case .y: return "□"
-        case .a: return "○"
-        case .b: return "×"
+        switch (kind, self) {
+        case (.ps1, .l): return "L1"
+        case (.ps1, .r): return "R1"
+        case (.ps1, .x): return "△"
+        case (.ps1, .y): return "□"
+        case (.ps1, .a): return "○"
+        case (.ps1, .b): return "×"
+        case (.n64, .l2): return "Z"
+        case (.n64, .b): return "A"
+        case (.n64, .y): return "B"
         default: return label
         }
     }
+
+    public var isCButton: Bool { [.cUp, .cDown, .cLeft, .cRight].contains(self) }
+
+    /// A finger that slides over it presses it. Nobody blows into the microphone by chance.
+    public var takesSlidingFinger: Bool { bit != nil && self != .mic }
 }
 
 public enum PadShape: Equatable, Hashable, Sendable {
@@ -133,8 +157,14 @@ extension Zone {
     }
 }
 
-public func padLayout(kind: PadKind, portrait: Bool) -> [Placement] {
-    if kind == .ps1 { return playStationLayout(portrait: portrait) }
+/// `portrait`: the controls are below the picture. `view` matters to consoles with two screens.
+public func padLayout(kind: PadKind, portrait: Bool, view: ScreenView = .equal) -> [Placement] {
+    switch kind {
+    case .ps1: return playStationLayout(portrait: portrait)
+    case .ds: return dualScreenLayout(below: portrait, view: view)
+    case .n64: return nintendo64Layout(below: portrait)
+    case .snes: break
+    }
     let p = Zone.portrait
     let l = Zone.leftRail
     let r = Zone.rightRail

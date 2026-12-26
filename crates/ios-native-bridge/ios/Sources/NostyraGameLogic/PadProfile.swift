@@ -3,6 +3,8 @@ import Foundation
 public enum PadKind: CaseIterable, Equatable, Hashable, Sendable {
     case snes
     case ps1
+    case ds
+    case n64
 }
 
 public struct PadProfile: Equatable, Sendable {
@@ -27,7 +29,7 @@ public struct PadProfile: Equatable, Sendable {
 }
 
 /// Resolves the touch pad profile from a core id (e.g. `"snes9x"`, `"pcsx-rearmed"`) or library path.
-/// All cores of a system get the same pad and shape: the SNES and PS1 ones fill a 4:3 screen, so changing the core keeps the picture's shape.
+/// All cores of a system get the same pad and shape: the SNES, PS1 and N64 ones fill a 4:3 screen, so changing the core keeps the picture's shape.
 public func padProfile(core: String?, systemLabel: String?) -> PadProfile {
     let trimmed = core?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     func isOne(of cores: [String]) -> Bool {
@@ -37,13 +39,22 @@ public func padProfile(core: String?, systemLabel: String?) -> PadProfile {
                 || trimmed.hasSuffix("/libnostyra_\(id).so")
         }
     }
-    let playStation = isOne(of: ["pcsx-rearmed", "nostyra_psx"])
-    let snes = isOne(of: ["snes9x", "nostyra_snes"])
+    let kind: PadKind
+    if isOne(of: ["pcsx-rearmed", "nostyra_psx"]) {
+        kind = .ps1
+    } else if isOne(of: ["nostyra_nds"]) {
+        kind = .ds
+    } else if isOne(of: ["nostyra_n64"]) {
+        kind = .n64
+    } else {
+        kind = .snes
+    }
+    let onTelevision = kind == .ps1 || kind == .n64 || isOne(of: ["snes9x", "nostyra_snes"])
     let cleanLabel = systemLabel?.trimmingCharacters(in: .whitespacesAndNewlines)
     return PadProfile(
-        kind: playStation ? .ps1 : .snes,
+        kind: kind,
         label: (cleanLabel?.isEmpty == false) ? cleanLabel : nil,
-        accent: playStation ? 0xff5fb4ff : 0xff8b7cf6,
-        displayAspect: (playStation || snes) ? (4.0 / 3.0) : nil
+        accent: kind == .ps1 ? 0xff5fb4ff : 0xff8b7cf6,
+        displayAspect: onTelevision ? (4.0 / 3.0) : nil
     )
 }

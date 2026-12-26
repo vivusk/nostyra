@@ -36,7 +36,8 @@ final class BundledCoreTests: XCTestCase {
             ("handy", ".lnx"), ("pcsx-rearmed", "-psx.cue"),
             ("nostyra_snes", ".sfc"), ("nostyra_nes", ".nes"), ("nostyra_gb", ".gb"),
             ("nostyra_gba", ".gba"), ("nostyra_sega", ".gen"), ("nostyra_atari", ".a78"),
-            ("nostyra_lynx", ".lnx"), ("nostyra_psx", "-psx.cue")
+            ("nostyra_lynx", ".lnx"), ("nostyra_psx", "-psx.cue"),
+            ("nostyra_nds", ".nds"), ("nostyra_n64", ".z64")
         ]
         // The test host also holds the frameworks of XCTest.
         let bundled = try FileManager.default.contentsOfDirectory(atPath: frameworks.path)

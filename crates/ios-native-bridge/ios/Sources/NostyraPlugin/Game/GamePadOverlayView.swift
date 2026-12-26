@@ -1,5 +1,7 @@
 #if os(iOS)
+#if canImport(NostyraFFI)
 import NostyraGameLogic
+#endif
 import UIKit
 
 /// Multi-touch overlay managing the D-pad, face buttons, shoulders, Select/Start,
@@ -14,6 +16,7 @@ final class GamePadOverlayView: UIView {
     private let onFastForwardPress: () -> Void
     private let onFastForwardRelease: (Int64) -> Void
     private let onFastForwardCancel: () -> Void
+    private let onNextViewTap: () -> Void
 
     private let dpad: DpadView
     private var stickL: AnalogStickView?
@@ -23,7 +26,7 @@ final class GamePadOverlayView: UIView {
 
     // Active touch tracking: each UITouch maps to either the D-pad or a button control.
     private var dpadTouch: UITouch?
-    private var buttonTouches: [UITouch: PadControl] = [:]
+    private var buttonTouches = PadTouches<UITouch>()
     private var fastForwardTouch: UITouch?
     private var fastForwardDownTime: TimeInterval = 0
 
@@ -37,7 +40,8 @@ final class GamePadOverlayView: UIView {
         onQuickLoadTap: @escaping () -> Void,
         onFastForwardPress: @escaping () -> Void,
         onFastForwardRelease: @escaping (Int64) -> Void,
-        onFastForwardCancel: @escaping () -> Void
+        onFastForwardCancel: @escaping () -> Void,
+        onNextViewTap: @escaping () -> Void
     ) {
         self.profile = profile
         self.controls = controls
@@ -47,6 +51,7 @@ final class GamePadOverlayView: UIView {
         self.onFastForwardPress = onFastForwardPress
         self.onFastForwardRelease = onFastForwardRelease
         self.onFastForwardCancel = onFastForwardCancel
+        self.onNextViewTap = onNextViewTap
         self.dpad = DpadView(split: profile.kind == .ps1)
         super.init(frame: .zero)
 
@@ -83,34 +88,26 @@ final class GamePadOverlayView: UIView {
             stickR = right
             addSubview(left)
             addSubview(right)
+        } else if profile.kind == .n64 {
+            let stick = AnalogStickView(
+                label: "",
+                onMove: { [weak self] x, y in self?.controls.setTouchStick(right: false, x: x, y: y) }
+            )
+            stick.isAnalogEnabled = true
+            stickL = stick
+            addSubview(stick)
         }
 
         for control in profile.controls {
             switch control {
             case .dpad, .stickL, .stickR:
                 continue
-            case .menu:
-                let view = PadButtonView(control: .menu, label: "Menu", accent: profile.accent, symbolName: "line.3.horizontal")
-                buttonViews[.menu] = view
-                addSubview(view)
-            case .saveState:
-                let view = PadButtonView(control: .saveState, label: "Quick save", accent: profile.accent, symbolName: "square.and.arrow.down")
-                buttonViews[.saveState] = view
-                addSubview(view)
-            case .loadState:
-                let view = PadButtonView(control: .loadState, label: "Quick load", accent: profile.accent, symbolName: "square.and.arrow.up")
-                buttonViews[.loadState] = view
-                addSubview(view)
-            case .fastForward:
-                let view = PadButtonView(control: .fastForward, label: "Fast-forward", accent: profile.accent, symbolName: "forward.fill")
-                buttonViews[.fastForward] = view
-                addSubview(view)
             default:
-                guard control.bit != nil else { continue }
                 let view = PadButtonView(
                     control: control,
                     label: control.label(for: profile.kind),
-                    accent: profile.accent
+                    accent: profile.accent,
+                    symbolName: control.symbolName
                 )
                 buttonViews[control] = view
                 addSubview(view)
@@ -135,9 +132,9 @@ final class GamePadOverlayView: UIView {
             return
         }
         isHidden = false
-        dpad.setLandscape(!layout.portrait)
-        stickL?.showLandscape(!layout.portrait)
-        stickR?.showLandscape(!layout.portrait)
+        dpad.setLandscape(!layout.below)
+        stickL?.showLandscape(!layout.below)
+        stickR?.showLandscape(!layout.below)
 
         var placed = Set<PadControl>()
         for item in layout.controls {
@@ -175,7 +172,7 @@ final class GamePadOverlayView: UIView {
             fastForwardTouch = nil
             onFastForwardCancel()
         }
-        buttonTouches.removeAll()
+        buttonTouches.cancelAll()
         dpad.activeMask = 0
         stickL?.reset()
         stickR?.reset()
@@ -212,8 +209,9 @@ final class GamePadOverlayView: UIView {
                 haptics.impactOccurred()
                 continue
             }
-            if let hit = hitButton(at: pt) {
-                buttonTouches[touch] = hit
+            let hit = hitButton(at: pt)
+            buttonTouches.began(touch, on: hit)
+            if hit != nil {
                 haptics.impactOccurred()
                 if hit == .fastForward && fastForwardTouch == nil {
                     fastForwardTouch = touch
@@ -235,22 +233,9 @@ final class GamePadOverlayView: UIView {
             if touch === fastForwardTouch {
                 continue
             }
-            let pt = touch.location(in: self)
-            let previous = buttonTouches[touch]
             // Allow sliding between gameplay buttons (e.g. rolling thumb across face buttons).
-            if let prev = previous, prev.bit == nil {
-                // Action buttons (Menu / Save / Load / Fast-forward) do not slide-activate other buttons.
-                continue
-            }
-            let next = hitButton(at: pt)
-            if let next, next.bit != nil {
-                if previous != next {
-                    buttonTouches[touch] = next
-                    haptics.impactOccurred()
-                    changed = true
-                }
-            } else if previous != nil {
-                buttonTouches.removeValue(forKey: touch)
+            if buttonTouches.moved(touch, to: hitButton(at: touch.location(in: self))) {
+                if buttonTouches.control(of: touch) != nil { haptics.impactOccurred() }
                 changed = true
             }
         }
@@ -260,9 +245,7 @@ final class GamePadOverlayView: UIView {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        var triggerMenu = false
-        var triggerSave = false
-        var triggerLoad = false
+        var tapped: [PadControl] = []
         for touch in touches {
             if touch === dpadTouch {
                 dpadTouch = nil
@@ -273,23 +256,27 @@ final class GamePadOverlayView: UIView {
             if touch === fastForwardTouch {
                 let heldMs = Int64(((touch.timestamp - fastForwardDownTime) * 1000.0).rounded())
                 fastForwardTouch = nil
-                buttonTouches.removeValue(forKey: touch)
+                _ = buttonTouches.ended(touch)
                 onFastForwardRelease(max(0, heldMs))
                 continue
             }
-            if let control = buttonTouches.removeValue(forKey: touch) {
+            if let control = buttonTouches.ended(touch) {
                 let pt = touch.location(in: self)
                 if let view = buttonViews[control], view.frame.contains(pt) {
-                    if control == .menu { triggerMenu = true }
-                    if control == .saveState { triggerSave = true }
-                    if control == .loadState { triggerLoad = true }
+                    tapped.append(control)
                 }
             }
         }
         syncButtonState()
-        if triggerMenu { onMenuTap() }
-        if triggerSave { onQuickSaveTap() }
-        if triggerLoad { onQuickLoadTap() }
+        for control in tapped {
+            switch control {
+            case .menu: onMenuTap()
+            case .saveState: onQuickSaveTap()
+            case .loadState: onQuickLoadTap()
+            case .screenSize: onNextViewTap()
+            default: break
+            }
+        }
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -300,10 +287,10 @@ final class GamePadOverlayView: UIView {
                 controls.set(source: "touch:dpad", mask: 0)
             } else if touch === fastForwardTouch {
                 fastForwardTouch = nil
-                buttonTouches.removeValue(forKey: touch)
+                _ = buttonTouches.ended(touch)
                 onFastForwardCancel()
             } else {
-                buttonTouches.removeValue(forKey: touch)
+                _ = buttonTouches.ended(touch)
             }
         }
         syncButtonState()
@@ -332,16 +319,11 @@ final class GamePadOverlayView: UIView {
     }
 
     private func syncButtonState() {
-        let activeControls = Set(buttonTouches.values)
-        var mask: UInt32 = 0
+        let held = buttonTouches.controls
         for (control, view) in buttonViews {
-            let pressed = activeControls.contains(control)
-            view.isPressed = pressed
-            if pressed, let bit = control.bit {
-                mask |= UInt32(1) << UInt32(bit)
-            }
+            view.isPressed = held.contains(control)
         }
-        controls.set(source: "touch:buttons", mask: mask)
+        controls.set(source: "touch:buttons", mask: buttonTouches.buttons)
     }
 }
 #endif

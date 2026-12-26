@@ -18,6 +18,11 @@ public enum PadButtonBit: Int, CaseIterable, Sendable {
     case r2 = 13
     case l3 = 14
     case r3 = 15
+    // The C buttons lie above the bits of a RetroPad; mobile_touch_controls.rs knows them.
+    case cUp = 16
+    case cDown = 17
+    case cLeft = 18
+    case cRight = 19
 
     public var mask: UInt32 { 1 << UInt32(rawValue) }
 }
@@ -46,6 +51,8 @@ public final class GameControlState: @unchecked Sendable {
     private var sources: [String: UInt32] = [:]
     private var touchAxes: [Int32] = [0, 0, 0, 0]
     private var controllerAxes: [String: [Int32]] = [:]
+    /// Goes up with the other touches.
+    public let pen = GamePen()
 
     public init() {}
 
@@ -77,6 +84,7 @@ public final class GameControlState: @unchecked Sendable {
         defer { lock.unlock() }
         sources.removeAll()
         touchAxes = [0, 0, 0, 0]
+        pen.cancel()
         controllerAxes.removeAll()
     }
 
@@ -85,6 +93,7 @@ public final class GameControlState: @unchecked Sendable {
         defer { lock.unlock() }
         sources = sources.filter { !$0.key.hasPrefix("touch:") }
         touchAxes = [0, 0, 0, 0]
+        pen.cancel()
     }
 
     public func setTouchStick(right: Bool, x: Int32, y: Int32) {

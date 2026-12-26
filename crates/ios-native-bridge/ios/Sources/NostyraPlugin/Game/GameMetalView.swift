@@ -20,6 +20,7 @@ final class GameMetalView: UIView {
     private var drawableWidth: Int = 0
     private var drawableHeight: Int = 0
     private var isSurfaceReady = false
+    private var screens: [CGRect] = []
 
     // Accessed only on the presentation thread.
     private struct FrameSlot {
@@ -71,6 +72,21 @@ final class GameMetalView: UIView {
         sizeLock.unlock()
     }
 
+    /// Where the halves of the picture go, for a console with two screens; empty: one picture.
+    /// In shares of this view, so a frame that is on its way during a rotation still fits.
+    func showScreens(_ boxes: [CGRect]) {
+        let size = bounds.size
+        let shares = size.width > 0 && size.height > 0 ? boxes.map { box in
+            CGRect(
+                x: box.minX / size.width, y: box.minY / size.height,
+                width: box.width / size.width, height: box.height / size.height
+            )
+        } : []
+        sizeLock.lock()
+        screens = shares
+        sizeLock.unlock()
+    }
+
     func markSurfaceDetached() {
         sizeLock.lock()
         isSurfaceReady = false
@@ -88,6 +104,7 @@ final class GameMetalView: UIView {
         let ready = isSurfaceReady
         let viewW = drawableWidth
         let viewH = drawableHeight
+        let screens = screens
         sizeLock.unlock()
         guard ready, viewW > 0, viewH > 0 else { return }
 
@@ -125,31 +142,35 @@ final class GameMetalView: UIView {
             pass.colorAttachments[0].texture = drawable.texture
             pass.colorAttachments[0].loadAction = .clear
             pass.colorAttachments[0].storeAction = .store
-            pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+            // Beside two screens of different size the page shows through; one picture has black bars.
+            pass.colorAttachments[0].clearColor = Self.clearColor(screens.isEmpty ? 0xff000000 : PadStyle.screen)
 
             guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return }
             let dstW = Float(drawable.texture.width)
             let dstH = Float(drawable.texture.height)
-            let fit = gameFrameBounds(
-                frameWidth: width,
-                frameHeight: height,
-                viewWidth: dstW,
-                viewHeight: dstH,
-                fillHeight: false,
-                displayAspect: displayAspect
-            )
-            encoder.setViewport(MTLViewport(
-                originX: Double(fit.left),
-                originY: Double(fit.top),
-                width: max(1, Double(fit.width)),
-                height: max(1, Double(fit.height)),
-                znear: 0,
-                zfar: 1
-            ))
             encoder.setRenderPipelineState(pipelineState)
             encoder.setFragmentTexture(source, index: 0)
             encoder.setFragmentSamplerState(samplerState, index: 0)
-            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+            if screens.isEmpty {
+                let fit = gameFrameBounds(
+                    frameWidth: width,
+                    frameHeight: height,
+                    viewWidth: dstW,
+                    viewHeight: dstH,
+                    fillHeight: false,
+                    displayAspect: displayAspect
+                )
+                Self.draw(rows: SIMD2(0, 1), in: fit.cgRect, with: encoder)
+            } else {
+                let share = 1 / Float(screens.count)
+                for (index, screen) in screens.enumerated() {
+                    let box = CGRect(
+                        x: screen.minX * CGFloat(dstW), y: screen.minY * CGFloat(dstH),
+                        width: screen.width * CGFloat(dstW), height: screen.height * CGFloat(dstH)
+                    )
+                    Self.draw(rows: SIMD2(Float(index) * share, share), in: box, with: encoder)
+                }
+            }
             encoder.endEncoding()
 
             commandBuffer.present(drawable)
@@ -157,6 +178,22 @@ final class GameMetalView: UIView {
             nextFrame = (index + 1) % frames.count
             commandBuffer.commit()
         }
+    }
+
+    private static func clearColor(_ argb: UInt32) -> MTLClearColor {
+        let part = { (shift: UInt32) in Double((argb >> shift) & 0xff) / 255 }
+        return MTLClearColor(red: part(16), green: part(8), blue: part(0), alpha: 1)
+    }
+
+    private static func draw(rows: SIMD2<Float>, in box: CGRect, with encoder: MTLRenderCommandEncoder) {
+        var rows = rows
+        encoder.setVertexBytes(&rows, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
+        encoder.setViewport(MTLViewport(
+            originX: box.minX, originY: box.minY,
+            width: max(1, box.width), height: max(1, box.height),
+            znear: 0, zfar: 1
+        ))
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
     }
 
     private static func makeSampler(device: MTLDevice) -> MTLSamplerState? {
@@ -193,7 +230,11 @@ final class GameMetalView: UIView {
         float4 position [[position]];
         float2 texCoord;
     };
-    vertex VertexOut nostyraBlitVertex(uint vertexId [[vertex_id]]) {
+    vertex VertexOut nostyraBlitVertex(
+        uint vertexId [[vertex_id]],
+        // First row of the picture to draw and how much of it, as shares of its height.
+        constant float2 &rows [[buffer(0)]]
+    ) {
         constexpr float2 positions[4] = {
             float2(-1.0, -1.0),
             float2( 1.0, -1.0),
@@ -208,7 +249,7 @@ final class GameMetalView: UIView {
         };
         VertexOut out;
         out.position = float4(positions[vertexId], 0.0, 1.0);
-        out.texCoord = texCoords[vertexId];
+        out.texCoord = float2(texCoords[vertexId].x, rows.x + texCoords[vertexId].y * rows.y);
         return out;
     }
     fragment float4 nostyraBlitFragment(

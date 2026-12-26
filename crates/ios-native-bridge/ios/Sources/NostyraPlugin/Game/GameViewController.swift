@@ -31,7 +31,11 @@ final class GameViewController: UIViewController {
         onQuickLoad: { [weak self] in self?.quickLoad() },
         onMenu: { [weak self] in self?.openMenu() },
         onToggleAnalog: { [weak self] in self?.toggleAnalog() },
-        onRewindHold: { [weak self] held in self?.holdRewind(held) }
+        onRewindHold: { [weak self] held in self?.holdRewind(held) },
+        onNextView: { [weak self] in self?.showNextView() },
+        onMicHold: { [weak self] held in
+            self?.controls.setBit(source: "touch:mic", bit: PadButtonBit.l3.rawValue, pressed: held)
+        }
     )
     private lazy var padOverlay = GamePadOverlayView(
         profile: profile,
@@ -41,8 +45,11 @@ final class GameViewController: UIViewController {
         onQuickLoadTap: { [weak self] in self?.quickLoad() },
         onFastForwardPress: { [weak self] in self?.pressFastForward() },
         onFastForwardRelease: { [weak self] heldMs in self?.releaseFastForward(heldMillis: heldMs) },
-        onFastForwardCancel: { [weak self] in self?.cancelFastForward() }
+        onFastForwardCancel: { [weak self] in self?.cancelFastForward() },
+        onNextViewTap: { [weak self] in self?.showNextView() }
     )
+    private lazy var penView = PenView(pen: controls.pen)
+    private lazy var screenViews = GameScreenViews(statesPath: args.states)
     private lazy var rewindOverlay = GameRewindOverlay(
         onStepBack: { [weak self] completion in
             self?.emulation.queueRewindStep(completion: completion)
@@ -101,6 +108,8 @@ final class GameViewController: UIViewController {
         view.backgroundColor = PadStyle.color(PadStyle.screen)
 
         view.addSubview(videoView)
+        // Under the pad, which lets every touch beside its buttons through.
+        view.addSubview(penView)
         view.addSubview(padOverlay)
         view.addSubview(toolbar)
         view.addSubview(rewindOverlay)
@@ -116,8 +125,8 @@ final class GameViewController: UIViewController {
         controllerInput = GameControllerInput(
             controls: controls,
             isAnalogEnabled: { [weak self] in
-                guard let self, self.profile.kind == .ps1 else { return false }
-                return self.emulation.analog.enabled
+                guard let self else { return false }
+                return self.profile.kind == .n64 || self.profile.kind == .ps1 && self.emulation.analog.enabled
             },
             onConnectionChanged: { [weak self] _ in
                 self?.view.setNeedsLayout()
@@ -185,10 +194,14 @@ final class GameViewController: UIViewController {
             gestures: gesturesBox,
             density: 1,
             profile: profile,
+            view: screenViews.view(portrait: portrait),
             touchControlsHidden: touchHidden
         )
 
         videoView.frame = layout.frame.game.cgRect
+        let screens = layout.frame.screens.map(\.cgRect)
+        videoView.showScreens(screens.map { $0.offsetBy(dx: -videoView.frame.minX, dy: -videoView.frame.minY) })
+        penView.frame = screens.last ?? .zero
         if let toolbarBox = layout.frame.toolbar {
             toolbar.frame = toolbarBox.cgRect
             toolbar.isHidden = false
@@ -203,9 +216,7 @@ final class GameViewController: UIViewController {
 
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
-        padOverlay.cancelAllTouches()
-        controls.clearTouch()
-        cancelHoldActions()
+        releaseTouches()
         coordinator.animate(alongsideTransition: { _ in
             self.view.setNeedsLayout()
             self.view.layoutIfNeeded()
@@ -290,6 +301,7 @@ final class GameViewController: UIViewController {
             slotSaved: emulation.states.selectedSaved,
             speed: emulation.speed.base,
             analog: profile.kind == .ps1 ? emulation.analog.enabled : nil,
+            lidClosed: profile.kind == .ds ? emulation.dualScreen.closed : nil,
             rewindAvailable: emulation.rewind.available,
             benchmarkAvailable: GameBenchmarkRun.isAvailable,
             benchmarkRemainingSeconds: emulation.benchmarkRemainingSeconds
@@ -323,6 +335,9 @@ final class GameViewController: UIViewController {
             },
             toggleAnalog: { [weak self] in
                 self?.toggleAnalog()
+            },
+            toggleLid: { [weak self] in
+                self?.emulation.dualScreen.closed.toggle()
             },
             openRewind: { [weak self] in
                 self?.menuOpen = false
@@ -400,10 +415,23 @@ final class GameViewController: UIViewController {
         refreshRewindUI()
     }
 
-    private func toggleAnalog() {
+    /// The fingers may lie over something else in a moment: each has to come down again.
+    private func releaseTouches() {
         padOverlay.cancelAllTouches()
+        penView.cancel()
         controls.clearTouch()
         cancelHoldActions()
+    }
+
+    private func showNextView() {
+        releaseTouches()
+        let portrait = view.bounds.height >= view.bounds.width
+        screenViews.choose(screenViews.view(portrait: portrait).next(portrait: portrait), portrait: portrait)
+        view.setNeedsLayout()
+    }
+
+    private func toggleAnalog() {
+        releaseTouches()
         let next = !emulation.analog.enabled
         emulation.analog.enabled = next
         toolbar.showAnalog(next)
@@ -428,9 +456,8 @@ final class GameViewController: UIViewController {
 
     private func pauseForUI() {
         emulation.setPaused(true)
-        padOverlay.cancelAllTouches()
+        releaseTouches()
         controls.clear()
-        cancelHoldActions()
         UIApplication.shared.isIdleTimerDisabled = false
     }
 
@@ -443,9 +470,8 @@ final class GameViewController: UIViewController {
     }
 
     private func requestExit() {
-        padOverlay.cancelAllTouches()
+        releaseTouches()
         controls.clear()
-        cancelHoldActions()
         if !exiting || emulation.waitingForSaveRetry {
             exiting = true
             emulation.requestExit()

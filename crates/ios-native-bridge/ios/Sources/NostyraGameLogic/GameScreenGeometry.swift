@@ -40,6 +40,8 @@ public struct ScreenFrame: Equatable, Sendable {
     /// Portrait tablets: controls left of the zone's middle move this far left, those right of
     /// it this far right, so the D-pad and face buttons sit under the thumbs at the edges.
     public let spread: Float
+    /// Upper and lower screen of a console with two; `game` is then the area of both.
+    public let screens: [Box]
 
     public init(
         game: Box,
@@ -47,7 +49,8 @@ public struct ScreenFrame: Equatable, Sendable {
         zones: [Zone: Box],
         scale: Float,
         yScale: Float? = nil,
-        spread: Float = 0
+        spread: Float = 0,
+        screens: [Box] = []
     ) {
         self.game = game
         self.toolbar = toolbar
@@ -55,6 +58,7 @@ public struct ScreenFrame: Equatable, Sendable {
         self.scale = scale
         self.yScale = yScale ?? scale
         self.spread = spread
+        self.screens = screens
     }
 
     /// Where a control is placed, hit padding included.
@@ -83,8 +87,10 @@ public let portraitHeight: Float = 404
 public let railWidth: Float = 162
 public let railHeight: Float = 390
 
+let toolbarSize: Float = 44
+let toolbarGap: Float = 4
 private let minScale: Float = 0.85
-private let maxScale: Float = 1.3
+let maxScale: Float = 1.3
 private let gameAspect: Float = 4.0 / 3.0
 /// Landscape controls span this share of their rail's width, centered in it.
 private let railFill: Float = 0.9
@@ -100,15 +106,15 @@ private let tabletThumbLine: Float = 0.6
 /// Center of the D-pad and face buttons in the SNES rail layout (PlayStation sits 8 lower).
 private let railThumbCenter: Float = 269
 
-private func isTablet(width: Int, height: Int, density: Float) -> Bool {
+func isTablet(width: Int, height: Int, density: Float) -> Bool {
     Float(min(width, height)) / density >= tabletPoints
 }
 
 /// Safe and gesture boxes carry an inset distance on each edge.
 public func portraitFrame(width: Int, height: Int, safe: Box, density: Float) -> ScreenFrame {
     let content = contentBox(width: width, height: height, insets: safe)
-    let toolbarHeight = min(44 * density, content.height)
-    let gap = min(4 * density, content.height - toolbarHeight)
+    let toolbarHeight = min(toolbarSize * density, content.height)
+    let gap = min(toolbarGap * density, content.height - toolbarHeight)
     let sectionHeight = portraitHeight * density
     let widthScale = min(content.width / (portraitWidth * density), maxScale)
     let fullGameHeight = content.width / gameAspect
@@ -146,7 +152,6 @@ public func landscapeFrame(
     density: Float,
     gestures: Box? = nil
 ) -> ScreenFrame {
-    let gestureInsets = gestures ?? safe
     let content = contentBox(width: width, height: height, insets: safe)
     let fullGameWidth = content.height * gameAspect
     let tablet = isTablet(width: width, height: height, density: density)
@@ -159,6 +164,21 @@ public func landscapeFrame(
     }
     let gameHeight = gameWidth / gameAspect
     let game = centeredBox(area: content, width: gameWidth, height: gameHeight)
+    return railFrame(width: width, height: height, safe: safe, density: density, gestures: gestures, game: game)
+}
+
+/// The controls beside a game that lies in the middle.
+func railFrame(
+    width: Int,
+    height: Int,
+    safe: Box,
+    density: Float,
+    gestures: Box?,
+    game: Box,
+    screens: [Box] = []
+) -> ScreenFrame {
+    let gestureInsets = gestures ?? safe
+    let tablet = isTablet(width: width, height: height, density: density)
     // Only the bottom gesture area (home indicator) is kept clear in landscape.
     let controlArea = contentBox(
         width: width,
@@ -194,7 +214,8 @@ public func landscapeFrame(
             .rightRail: centeredBox(area: rightRail, width: zoneWidth, height: zoneHeight, top: zoneTop ?? centeredTop(area: rightRail, height: zoneHeight)),
         ],
         scale: scale,
-        yScale: yScale
+        yScale: yScale,
+        screens: screens
     )
 }
 
@@ -221,7 +242,7 @@ public func gameFrameBounds(
     )
 }
 
-private func contentBox(width: Int, height: Int, insets: Box) -> Box {
+func contentBox(width: Int, height: Int, insets: Box) -> Box {
     let w = Float(width)
     let h = Float(height)
     let left = max(0, min(insets.left, w))
@@ -235,8 +256,15 @@ private func centeredTop(area: Box, height: Float) -> Float {
     area.top + (area.height - height) / 2
 }
 
-private func centeredBox(area: Box, width: Float, height: Float, top: Float? = nil) -> Box {
+func centeredBox(area: Box, width: Float, height: Float, top: Float? = nil) -> Box {
     let left = area.left + (area.width - width) / 2
     let resolvedTop = top ?? centeredTop(area: area, height: height)
     return Box(left: left, top: resolvedTop, right: left + width, bottom: resolvedTop + height)
+}
+
+/// At most 256 pixels each way, in the shape of the picture.
+public func thumbnailSize(width: Int, height: Int) -> (width: Int, height: Int) {
+    let longest = max(width, height)
+    if longest <= 256 { return (width, height) }
+    return (max(1, width * 256 / longest), max(1, height * 256 / longest))
 }

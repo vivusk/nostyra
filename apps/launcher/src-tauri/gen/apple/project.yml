@@ -122,6 +122,14 @@ targets:
         embed: true
         codeSign: true
         link: false
+      - framework: cores-build/nostyra_n64_libretro.xcframework
+        embed: true
+        codeSign: true
+        link: false
+      - framework: cores-build/nostyra_nds_libretro.xcframework
+        embed: true
+        codeSign: true
+        link: false
       - framework: cores-build/nostyra_nes_libretro.xcframework
         embed: true
         codeSign: true
@@ -209,6 +217,12 @@ targets:
       - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/SyncTreeIo.swift
       - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/Game/GameAudioRingBuffer.swift
       - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/Game/GameStateCommands.swift
+      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/Game/AnalogStickView.swift
+      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/Game/GamePadOverlayView.swift
+      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/Game/PadButtonView.swift
+      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/Game/PadControlStyle.swift
+      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/Game/PadStyle.swift
+      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/Game/PenView.swift
       - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraGameLogic
       - path: ../../../../../test-assets/achievements
         buildPhase: resources
@@ -239,6 +253,10 @@ targets:
       - path: ../../../../../test-assets/roms/nostyra-test.a78
         buildPhase: resources
       - path: ../../../../../test-assets/roms/nostyra-test.lnx
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test.nds
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test.z64
         buildPhase: resources
       - path: ../../../../../test-assets/roms/nostyra-test-psx.cue
         buildPhase: resources

@@ -4,12 +4,13 @@ import XCTest
 final class PadLayoutsTests: XCTestCase {
     func testAllLayoutsKeepTargetsInTheirZonesAndAvoidOverlap() {
         for kind in PadKind.allCases {
-            for portrait in [true, false] {
-                let places = padLayout(kind: kind, portrait: portrait)
+            for (portrait, view) in [true, false].flatMap({ way in ScreenView.order(portrait: way).map { (way, $0) } }) {
+                let places = padLayout(kind: kind, portrait: portrait, view: view)
                 let distinctControls = Set(places.map(\.control))
                 XCTAssertEqual(places.count, distinctControls.count)
                 let width = portrait ? portraitWidth : railWidth
-                let height = portrait ? portraitHeight : railHeight
+                let below = kind != .ds ? portraitHeight : view == .full ? dualFullHeight : dualPortraitHeight
+                let height = portrait ? below : railHeight
                 for (index, place) in places.enumerated() {
                     let box = hitBox(place)
                     let minHeight: Float = (kind == .ps1 && portrait && (place.control == .select || place.control == .start)) ? 40 : 44
@@ -43,6 +44,46 @@ final class PadLayoutsTests: XCTestCase {
                 XCTAssertTrue(padLayout(kind: ps1.kind, portrait: portrait).contains { $0.control == trigger })
             }
         }
+    }
+
+    func testNintendoPadsHaveEveryButtonOfTheirConsole() {
+        func bits(_ kind: PadKind, _ portrait: Bool, _ view: ScreenView = .equal) -> [Int] {
+            padLayout(kind: kind, portrait: portrait, view: view).compactMap(\.control.bit).sorted()
+        }
+        let microphone = 14
+        for view in [ScreenView.equal, .full] {
+            XCTAssertEqual(bits(.ds, true, view), [0, 1, 2, 3, 8, 9, 10, 11])
+        }
+        XCTAssertEqual(bits(.ds, false), [0, 1, 2, 3, 8, 9, 10, 11, microphone])
+        for portrait in [true, false] {
+            // A, B, Start, L, R, Z and the C buttons above a RetroPad.
+            XCTAssertEqual(bits(.n64, portrait), [0, 1, 3, 10, 11, 12, 16, 17, 18, 19])
+            let places = padLayout(kind: .n64, portrait: portrait)
+            XCTAssertTrue(places.contains { $0.control == .stickL } && places.contains { $0.control == .dpad })
+            // Z, the stick and a C button at once: two thumbs and a finger.
+            XCTAssertTrue(places.contains { $0.control == .l2 && ($0.zone == .leftRail || portrait && $0.x == 0) })
+        }
+        XCTAssertEqual([PadControl.l2, .b, .y].map { $0.label(for: .n64) }, ["Z", "A", "B"])
+    }
+
+    func testEveryControlOfEveryLayoutHasAView() {
+        for kind in PadKind.allCases {
+            for (portrait, view) in [true, false].flatMap({ way in ScreenView.order(portrait: way).map { (way, $0) } }) {
+                let placed = Set(padLayout(kind: kind, portrait: portrait, view: view).map(\.control))
+                XCTAssertTrue(placed.isSubset(of: PadProfile(kind: kind, label: nil, accent: 0, displayAspect: nil).controls), "\(kind) \(portrait) \(view)")
+            }
+        }
+    }
+
+    func testEachNintendoCoreHasItsOwnPad() {
+        for name in ["nostyra_nds", "/Frameworks/nostyra_nds_libretro.framework/nostyra_nds_libretro"] {
+            let ds = padProfile(core: name, systemLabel: "NDS")
+            XCTAssertEqual(ds.kind, .ds)
+            XCTAssertNil(ds.displayAspect)
+        }
+        let n64 = padProfile(core: "nostyra_n64", systemLabel: "N64")
+        XCTAssertEqual(n64.kind, .n64)
+        XCTAssertEqual(n64.displayAspect ?? 0, 4.0 / 3.0, accuracy: 0.001)
     }
 
     func testPadProfileMapsCoreIdsAndPaths() {

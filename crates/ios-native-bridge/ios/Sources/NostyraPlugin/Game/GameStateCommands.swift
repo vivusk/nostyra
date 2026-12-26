@@ -209,8 +209,7 @@ final class GameStateCommands {
         lock.unlock()
         guard let frame, frame.width > 0, frame.height > 0 else { return }
 
-        let targetWidth = min(256, frame.width)
-        let targetHeight = max(1, min(256, (frame.height * targetWidth) / frame.width))
+        let (targetWidth, targetHeight) = thumbnailSize(width: frame.width, height: frame.height)
 
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         let bitmapInfo = CGBitmapInfo(

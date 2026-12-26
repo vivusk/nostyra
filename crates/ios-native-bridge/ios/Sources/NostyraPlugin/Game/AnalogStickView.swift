@@ -1,13 +1,16 @@
 #if os(iOS)
+#if canImport(NostyraFFI)
 import NostyraGameLogic
+#endif
 import UIKit
 
-/// On-screen PlayStation analog stick with dead-zone vector mapping and tap-to-click L3/R3,
+/// On-screen analog stick with dead-zone vector mapping and tap-to-click L3/R3,
 /// matching Android `AnalogStickView.kt`.
 final class AnalogStickView: UIView {
     private let label: String
     private let onMove: (Int32, Int32) -> Void
-    private let onClick: (Bool) -> Void
+    /// Nil: this stick is no button.
+    private let onClick: ((Bool) -> Void)?
 
     private var activeTouch: UITouch?
     private var downPoint: CGPoint = .zero
@@ -34,7 +37,7 @@ final class AnalogStickView: UIView {
     init(
         label: String,
         onMove: @escaping (Int32, Int32) -> Void,
-        onClick: @escaping (Bool) -> Void
+        onClick: ((Bool) -> Void)? = nil
     ) {
         self.label = label
         self.onMove = onMove
@@ -42,7 +45,11 @@ final class AnalogStickView: UIView {
         super.init(frame: .zero)
         isOpaque = false
         backgroundColor = .clear
-        accessibilityLabel = label == "L3" ? "Left stick, press for L3" : "Right stick, press for R3"
+        accessibilityLabel = switch label {
+        case "L3": "Left stick, press for L3"
+        case "R3": "Right stick, press for R3"
+        default: "Control stick"
+        }
         isAccessibilityElement = true
         alpha = 0.35
         isUserInteractionEnabled = false
@@ -65,7 +72,7 @@ final class AnalogStickView: UIView {
         update(x: 0, y: 0)
         clickReleaseWorkItem?.cancel()
         clickReleaseWorkItem = nil
-        onClick(false)
+        onClick?(false)
     }
 
     override func willMove(toWindow newWindow: UIWindow?) {
@@ -151,7 +158,7 @@ final class AnalogStickView: UIView {
         let wasTap = !dragged && elapsed <= tapTimeout
         self.activeTouch = nil
         update(x: 0, y: 0)
-        if wasTap {
+        if wasTap && onClick != nil {
             pulseClick()
         }
     }
@@ -163,9 +170,9 @@ final class AnalogStickView: UIView {
 
     private func pulseClick() {
         clickReleaseWorkItem?.cancel()
-        onClick(true)
+        onClick?(true)
         let item = DispatchWorkItem { [weak self] in
-            self?.onClick(false)
+            self?.onClick?(false)
         }
         clickReleaseWorkItem = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: item)
