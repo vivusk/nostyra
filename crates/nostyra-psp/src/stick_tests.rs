@@ -289,6 +289,38 @@ fn files_that_wait_are_known_when_they_have_moved() {
     assert_eq!(stick.flush(), Ok(()));
 }
 
+/// Another program has saved after the interruption.
+#[cfg(unix)]
+#[test]
+fn a_newer_save_is_not_written_over() {
+    let folder = Folder::new("newer");
+    for name in ["S", "T"] {
+        fs::create_dir(folder.0.join(name)).expect("there is room");
+    }
+    let write = |name: &str, bytes: &str, seconds: u64| {
+        let place = folder.0.join(name);
+        fs::write(&place, bytes).expect("there is room");
+        let file = fs::File::options().write(true).open(place);
+        let time = UNIX_EPOCH + std::time::Duration::from_secs(seconds);
+        let done = file.and_then(|file| file.set_modified(time));
+        done.expect("it is ours");
+    };
+    // The first one had been moved already. In the other directory nobody has saved.
+    interrupt(
+        &folder,
+        &["S/TWO", "S/THREE", "T/ONE"].map(|name| (name, "ours")),
+    );
+    write("S/ONE", "ours", 900);
+    write("T/ONE", "old", 800);
+    write(COMPLETE, "S/ONE\nS/TWO\nS/THREE\nT/ONE\nend", 1000);
+    write("S/TWO", "theirs", 1100);
+    let stick = folder.stick();
+    let notice = stick.notice.clone().expect("the player has to know");
+    assert!(notice.contains("S/TWO"), "{notice}");
+    let expected = [("S/ONE", "ours"), ("S/TWO", "theirs"), ("T/ONE", "ours")];
+    assert_eq!(folder.content(), pairs(&expected));
+}
+
 #[cfg(unix)]
 #[test]
 fn what_is_deleted_does_not_wait() {

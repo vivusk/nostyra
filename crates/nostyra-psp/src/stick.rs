@@ -9,7 +9,8 @@
 //! what is complete, then they take the places of the old ones, and at last goes what was
 //! deleted. If it is interrupted before the list is there, all old files stay; afterwards, the
 //! next flush or start finishes it. A file that cannot take its place waits in the list, and
-//! others are written all the same. What lies in the folder and is not known here is never
+//! others are written all the same. If somebody else has written files of the list since, what
+//! waits in their directories is given up. What lies in the folder and is not known here is never
 //! touched.
 
 use std::collections::BTreeMap;
@@ -71,6 +72,8 @@ struct Deleted {
 struct Finished {
     moved: Vec<String>,
     waiting: Waiting,
+    /// A file that is newer than what waited for its place.
+    newer: Option<String>,
 }
 
 /// Files that cannot take their places now, and why.
@@ -156,21 +159,28 @@ impl Stick {
         self.deleted.clear();
         self.folder = Some(folder.to_owned());
         self.offset = offset;
-        let finished = Self::finish(folder);
-        let error = finished.map_or_else(Some, |finished| finished.waiting.into_values().next());
+        let (error, newer) = match Self::finish(folder) {
+            Ok(finished) => (finished.waiting.into_values().next(), finished.newer),
+            Err(error) => (Some(error), None),
+        };
         self.look_into(folder, ["", ""], error.is_none());
-        self.notice = error.map(Self::waits);
+        self.notice = error.map(Self::waits).or(newer.map(Self::is_newer));
     }
 
     fn waits(error: String) -> String {
         format!("The last save could not be brought to the memory stick: {error}")
     }
 
+    fn is_newer(place: String) -> String {
+        format!("A save that was interrupted is given up, because {place} is newer.")
+    }
+
     /// Finishes a flush that was interrupted, or forgets it if nothing had taken its place
     /// yet. Afterwards the list has only what still waits.
     fn finish(folder: &Path) -> Result<Finished, String> {
         let mut finished = Finished::default();
-        let text = match fs::read_to_string(folder.join(COMPLETE)) {
+        let list = folder.join(COMPLETE);
+        let text = match fs::read_to_string(&list) {
             Ok(text) => text,
             // Not even the list was complete.
             Err(error) if error.kind() == ErrorKind::InvalidData => String::new(),
@@ -179,11 +189,29 @@ impl Stick {
         };
         let places: Vec<&str> = text.lines().collect();
         if let Some((&LAST_LINE, places)) = places.split_last() {
-            for &place in places {
-                if !is_path(&escape(&unescape(place))) {
+            let mut places = places.to_vec();
+            places.retain(|place| is_path(&escape(&unescape(place))));
+            // Files that were moved from the list are older than it is.
+            let changed = |place: &Path| {
+                let about = fs::symlink_metadata(place).ok();
+                about.filter(fs::Metadata::is_file)?.modified().ok()
+            };
+            let listed = changed(&list);
+            let is_newer = |place: &&str| {
+                let changed = changed(&folder.join(place));
+                changed.zip(listed).is_some_and(|(file, list)| file > list)
+            };
+            let parent = |place: &str| Path::new(place).parent().map(Path::to_owned);
+            let newer: Vec<&str> = places.iter().copied().filter(is_newer).collect();
+            for place in places {
+                let from = unfinished(&folder.join(place));
+                if let Some(newer) = newer.iter().find(|newer| parent(newer) == parent(place)) {
+                    if from.is_file() {
+                        finished.newer = Some((*newer).to_owned());
+                        let _ = fs::remove_file(from);
+                    }
                     continue;
                 }
-                let from = unfinished(&folder.join(place));
                 let moved = match fs::symlink_metadata(&from) {
                     Ok(kind) if kind.is_file() => obstacle(folder, place, true, false)
                         .map_or(Ok(()), Err)
@@ -675,7 +703,12 @@ impl Stick {
 
     fn write_all(&mut self, folder: &Path) -> Result<(), String> {
         // What was complete before has to be there before anything new.
-        let Finished { moved, mut waiting } = Self::finish(folder)?;
+        let Finished {
+            moved,
+            mut waiting,
+            newer,
+        } = Self::finish(folder)?;
+        self.notice = newer.map(Self::is_newer).or(self.notice.take());
         for place in &moved {
             self.has_moved(folder, place);
         }
