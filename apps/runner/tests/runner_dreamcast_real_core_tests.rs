@@ -11,6 +11,7 @@ mod support;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use disc_image::test_cdi_image::{cdi_image, CDI_V35};
 use disc_image::test_gd_images::write_gdi;
 use support::{game_saves_dir, gl_test_gate, registry_core, repo, result_line, runner, scratch};
 use system_catalog::DREAMCAST;
@@ -227,4 +228,21 @@ fn memory_cards_pass_between_both_cores() {
         assert_eq!(copy(port, "nostyra_dreamcast"), 1, "one copy only");
         assert_eq!(read(&card(port))[0], 3);
     }
+}
+
+/// Only Flycast reads DiscJuggler images. The player has to learn that, and not that the disc
+/// is broken.
+#[test]
+fn our_core_says_that_it_does_not_read_cdi_images() {
+    let Some(ours) = own_core() else { return };
+    let data = scratch("dc-cdi");
+    let image = data.join("game.cdi");
+    std::fs::write(&image, cdi_image(CDI_V35, "NSTY-00001")).unwrap();
+    let (out, stderr) = run(&ours, &image, &data);
+    assert_eq!(
+        out.status.code(),
+        Some(ipc_protocol::EXIT_ROM_LOAD),
+        "{stderr}"
+    );
+    assert!(stderr.contains("CDI"), "{stderr}");
 }
