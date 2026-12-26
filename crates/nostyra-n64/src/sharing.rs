@@ -2,7 +2,7 @@
 //! the RDP. Everyone here asks for a place before touching it.
 
 use std::ops::Range;
-use std::time::Duration;
+use std::time::Instant;
 
 use crate::console::Console;
 use crate::memory::{mark, pieces, PAGE, RAM};
@@ -35,12 +35,15 @@ impl Console {
         self.rdp.helper.take()
     }
 
-    /// After every frame, which took so long.
-    pub(crate) fn choose_who_draws(&mut self, frame: Duration) {
+    /// After every frame, which began then.
+    pub(crate) fn choose_who_draws(&mut self, start: Instant) {
+        let end = Instant::now();
+        let last_end = self.rdp.frame_end.replace(end).unwrap_or(start);
         let helper = self.rdp.helper.as_mut();
         let (waited, drawing) = helper.map_or_else(Default::default, Helper::take_times);
         let uses_thread = self.rdp.judge.uses_thread(Times {
-            frame,
+            pause: start - last_end,
+            frame: end - start,
             waited,
             drawing,
         });

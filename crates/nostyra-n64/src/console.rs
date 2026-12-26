@@ -185,7 +185,7 @@ impl Console {
             self.profile.leave();
         }
         if let Some(start) = start {
-            self.choose_who_draws(start.elapsed());
+            self.choose_who_draws(start);
         }
     }
 

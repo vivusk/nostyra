@@ -4,6 +4,8 @@
 //! the picture has to be in RAM when the game looks at it. The time they would take is added
 //! up for the interrupt at the end of the list.
 
+use std::time::Instant;
+
 use nostyra_core_kit::{StateCodec, StateItem};
 
 use crate::console::{interrupt, Console, Event, CPU_CLOCK, NEVER};
@@ -45,6 +47,8 @@ pub struct Rdp {
     /// The same one, while it is better to draw here.
     pub(crate) resting: Option<Helper>,
     pub(crate) judge: Judge,
+    /// When the last frame was over, for the judge.
+    pub(crate) frame_end: Option<Instant>,
 }
 
 impl Rdp {
@@ -61,6 +65,7 @@ impl Rdp {
             helper: None,
             resting: None,
             judge: Judge::new(),
+            frame_end: None,
         }
     }
 
