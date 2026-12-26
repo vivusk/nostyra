@@ -1,6 +1,6 @@
 //! Text shown by the pause menu: screen titles, row labels and option values.
 
-use super::menu_option_values::{OptionItem, OptionValues, OPTION_ITEMS};
+use super::menu_option_values::{OptionItem, OptionValues};
 use super::menu_types::{RootItem, Screen, SlotMode};
 use super::pause_menu_state::PauseMenuState;
 
@@ -23,6 +23,7 @@ pub(super) fn root_label(item: RootItem) -> &'static str {
         RootItem::LoadState => "Load state",
         RootItem::Disc => "Disc",
         RootItem::Achievements => "Achievements",
+        RootItem::Lid => "Close the lid",
         RootItem::ResetCore => "Reset game",
         RootItem::Options => "Options",
         RootItem::Quit => "Quit",
@@ -33,6 +34,7 @@ pub(super) fn root_label(item: RootItem) -> &'static str {
 
 pub(super) fn option_label(item: OptionItem) -> &'static str {
     match item {
+        OptionItem::Core(option) => option.label,
         OptionItem::Shader => "Shader",
         OptionItem::Scaling => "Scaling",
         OptionItem::RunAhead => "Run-ahead",
@@ -53,6 +55,7 @@ pub(super) fn option_value(item: OptionItem, options: &OptionValues) -> (Option<
         }
         OptionItem::RunAhead if options.run_ahead == 0 => "Off".into(),
         OptionItem::RunAhead => options.run_ahead.to_string(),
+        OptionItem::Core(option) => options.core_value(option).1.into(),
         OptionItem::Rewind => (if options.rewind { "On" } else { "Off" }).into(),
         _ => return (None, true),
     };
@@ -60,11 +63,11 @@ pub(super) fn option_value(item: OptionItem, options: &OptionValues) -> (Option<
 }
 
 /// Footer without a question: a result message, why the option row under the cursor
-/// is disabled (run-ahead / rewind refused), or the key hint.
+/// is disabled (run-ahead / rewind refused) or when it counts, or the key hint.
 pub(super) fn footer_hint(state: &PauseMenuState) -> &str {
     let options = state.options();
     let reason = (state.screen() == Screen::Options)
-        .then(|| options.unavailable_reason(OPTION_ITEMS[state.option_cursor()]))
+        .then(|| options.row_note(options.items()[state.option_cursor()]))
         .flatten();
     let hint = if state.screen() == Screen::Slots(SlotMode::Select) {
         "Enter / A: use this slot   Esc / B: cancel"

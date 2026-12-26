@@ -60,6 +60,8 @@ fn own_cores_are_bundled_trials_without_quirks_of_the_old_cores() {
             analog_sticks: core.analog_sticks,
             extra_pad_actions: core.extra_pad_actions,
             rumble: core.rumble,
+            player_options: core.player_options,
+            lid: core.lid,
             ..CORE_DEFAULTS
         };
         assert_eq!(*core, expected, "every other field is the default");
@@ -84,6 +86,29 @@ fn packaging_list_names_every_bundled_core() {
     listed.sort_unstable();
     bundled.sort_unstable();
     assert_eq!(listed, bundled, "scripts/own-cores.txt and CORES differ");
+}
+
+/// What the menu offers is what the core declares: a core ignores a key or a value that it
+/// does not know, so a misspelt one would do nothing without a word.
+#[test]
+fn player_options_are_spelt_as_in_the_core() {
+    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    for core in OWN_CORES {
+        let lid = core.lid.map(|lid| (lid.key, vec![lid.open, lid.closed]));
+        let options = core.player_options.iter();
+        let options = options.map(|o| (o.key, o.values.iter().map(|(value, _)| *value).collect()));
+        for (key, values) in options.chain(lid) {
+            let file = crates
+                .join(core.id.replace('_', "-"))
+                .join("src/libretro_core.rs");
+            let source = std::fs::read_to_string(&file).expect("the core's source");
+            assert!(source.contains(&format!("c\"{key}\"")), "{key}");
+            assert!(
+                source.contains(&format!("; {}\"", values.join("|"))),
+                "{key}"
+            );
+        }
+    }
 }
 
 #[test]

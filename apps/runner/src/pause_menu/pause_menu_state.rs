@@ -6,7 +6,7 @@
 //!       (used slots only) · Reset game (Yes / No confirm) · Options (shader,
 //!       scaling, run-ahead, rewind, save / reset-settings actions) · Quit (Yes / No
 //!       confirm) · Disc (multi-disc games only: list, current disc marked) ·
-//!       Achievements (achievement session only: scrolling list)
+//!       Achievements (achievement session only: scrolling list) · Close / Open the lid
 //! ```
 //! Back goes one level up; Back on the root resumes. The slot picker (F2) opens the
 //! grid alone: Enter makes the slot active and resumes, Back resumes unchanged.
@@ -40,6 +40,8 @@ pub struct PauseMenuState {
     disc: usize,
     achievements: AchievementListPageState,
     netplay: Option<netplay_rows::NetplayRows>,
+    /// Whether the console is folded (`None`: it cannot be).
+    lid_closed: Option<bool>,
 }
 
 impl PauseMenuState {
@@ -59,6 +61,7 @@ impl PauseMenuState {
             disc: 0,
             achievements: AchievementListPageState::default(),
             netplay: None,
+            lid_closed: None,
         }
     }
 
@@ -129,6 +132,7 @@ impl PauseMenuState {
                 RootItem::Disc => self.open_discs(),
                 RootItem::Achievements => self.screen = Screen::Achievements,
                 RootItem::NetplayInfo => {}
+                RootItem::Lid => return Some(MenuAction::ToggleLid),
                 RootItem::Resync => return Some(MenuAction::Resync),
             },
             NavEvent::Left | NavEvent::Right => {}

@@ -10,6 +10,7 @@ use toml::{Table, Value};
 
 use crate::achievements_config::ACHIEVEMENTS_KEY_CHECKS;
 use crate::cloud_config::CLOUD_KEY_CHECKS;
+use crate::core_options_config::drop_invalid_core_options;
 use crate::input_binding_schema::{binding_key_checks, drop_unknown_binding_keys};
 use crate::netplay_config::NETPLAY_KEY_CHECKS;
 use crate::resolved_config_schema::{
@@ -105,6 +106,7 @@ pub(crate) fn drop_invalid_keys(layer: &mut Table, source: &Path) {
         }
     }
     drop_unknown_binding_keys(layer, source);
+    drop_invalid_core_options(layer, source);
 }
 
 #[cfg(test)]

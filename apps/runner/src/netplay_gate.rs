@@ -33,6 +33,8 @@ pub enum GatedAction {
     Reset,
     DiscSwap,
     RunAhead,
+    /// Folding the console, or an option of the core.
+    CoreOption,
 }
 
 /// Shared netplay seat of one session (clones see the same value).
@@ -67,6 +69,7 @@ impl NetplayGate {
             MenuAction::SwapDisc(_) => GatedAction::DiscSwap,
             MenuAction::SetRunAhead(_) => GatedAction::RunAhead,
             MenuAction::SetRewind(_) => GatedAction::Rewind,
+            MenuAction::SetCoreOption(..) | MenuAction::ToggleLid => GatedAction::CoreOption,
             _ => return None,
         };
         self.refusal(gated)
@@ -77,6 +80,7 @@ impl NetplayGate {
         match hotkey {
             RunnerHotkey::SaveState => self.refusal(GatedAction::SaveState),
             RunnerHotkey::LoadState => self.refusal(GatedAction::LoadState),
+            RunnerHotkey::ToggleLid => self.refusal(GatedAction::CoreOption),
             _ => None,
         }
     }

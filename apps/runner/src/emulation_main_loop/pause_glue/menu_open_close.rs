@@ -45,6 +45,7 @@ impl EmulationApp<'_> {
             thumbnails,
             discs,
         );
+        self.menu.set_lid(self.core.lid.map(|_| self.lid_closed));
         self.refresh_achievement_list(true);
         if transition.paused {
             self.set_title_status(PAUSED_TITLE);
@@ -101,6 +102,7 @@ impl EmulationApp<'_> {
             self.run_ahead.unavailable_reason(),
             self.rewind.unavailable_reason(),
         )
+        .with_core_options(self.core.player_options)
     }
 
     pub(super) fn set_title_status(&self, status: &str) {

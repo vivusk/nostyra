@@ -35,6 +35,10 @@ impl PauseMenuState {
         match (item, &self.netplay) {
             (RootItem::NetplayInfo, Some(rows)) => (label.into(), Some(rows.info.clone()), false),
             (RootItem::LoadState, _) => (label.into(), Some("›".into()), self.load_enabled()),
+            (RootItem::Lid, _) if self.lid_closed == Some(true) => {
+                ("Open the lid".into(), None, true)
+            }
+            (RootItem::Lid, _) => (label.into(), None, true),
             (RootItem::Resume | RootItem::ResetCore | RootItem::Quit | RootItem::Resync, _) => {
                 (label.into(), None, true)
             }

@@ -134,8 +134,8 @@ fn view_keeps_controls_out_of_the_gameplay_maps() {
     );
     assert_eq!(
         no_game.input.resolved.len(),
-        64,
-        "2 × 24 actions + 2 × 8 hotkeys"
+        66,
+        "2 × 24 actions + 2 × 9 hotkeys"
     );
 
     let snes = system_catalog::SNES.pad_actions.to_vec();

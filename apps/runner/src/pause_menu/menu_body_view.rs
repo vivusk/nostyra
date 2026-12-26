@@ -2,7 +2,6 @@
 //! `pause_menu_view.rs`.
 
 use super::menu_labels::{option_label, option_value};
-use super::menu_option_values::OPTION_ITEMS;
 use super::menu_rows_painter::Rows;
 use super::menu_types::{Screen, SlotMode};
 use super::pause_menu_state::PauseMenuState;
@@ -16,7 +15,7 @@ pub(super) fn body_height(state: &PauseMenuState, m: &MenuMetrics, grid: &GridLa
         // Every root row, incl. "Reset game", stays visible under a question.
         Screen::Root | Screen::ConfirmQuit | Screen::ConfirmReset => state.root_items().len(),
         Screen::Discs => state.discs().labels.len(),
-        Screen::Options => OPTION_ITEMS.len(),
+        Screen::Options => state.options().items().len(),
         Screen::Slots(_) | Screen::ConfirmOverwrite(_) => return grid.height(),
         Screen::Achievements => 0, // its own page
     };
@@ -41,7 +40,7 @@ pub(super) fn paint_body(
             }
         }
         Screen::Options => {
-            for (index, item) in OPTION_ITEMS.iter().enumerate() {
+            for (index, item) in state.options().items().iter().enumerate() {
                 let (value, enabled) = option_value(*item, state.options());
                 let selected = index == state.option_cursor();
                 rows.row(row_y(index), option_label(*item), value, selected, enabled);

@@ -19,6 +19,8 @@ pub enum RunnerHotkey {
     RewindHold,
     /// Press: player 1's A button auto-fires until pressed again (`TurboButton`).
     TurboAToggle,
+    /// Press: folds or opens the console, for a core that has a lid.
+    ToggleLid,
 }
 
 impl RunnerHotkey {
@@ -33,6 +35,7 @@ impl RunnerHotkey {
             "fast_forward_hold" => Self::FastForwardHold,
             "rewind_hold" => Self::RewindHold,
             "turbo_a_toggle" => Self::TurboAToggle,
+            "toggle_lid" => Self::ToggleLid,
             _ => return None,
         })
     }

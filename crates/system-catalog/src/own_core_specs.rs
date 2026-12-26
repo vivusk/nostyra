@@ -7,6 +7,7 @@ use crate::netplay_core_multitap::{
     FOUR_PORTS, GENESIS_PLUS_GX_MULTITAP, MESEN_MULTITAP, NOSTYRA_PSX_MULTITAP, SNES9X_MULTITAP,
 };
 use crate::netplay_spec_types::{NetplaySupport, SINGLE_PLAYER};
+use crate::player_option_types::{LidSwitch, PlayerOption};
 use crate::system_specs::AnalogSticks;
 
 /// What all our own cores share. Their states keep names of their own beside the
@@ -22,6 +23,16 @@ const OWN_CORE: CoreSpec = CoreSpec {
     netplay: NetplaySupport::Experimental,
     ..CORE_DEFAULTS
 };
+
+/// The option of the cores that can draw beside the emulation, on another processor.
+const fn drawing_thread(key: &'static str, live: bool) -> PlayerOption {
+    PlayerOption {
+        key,
+        label: "Drawing thread",
+        values: &[("enabled", "On"), ("disabled", "Off")],
+        live,
+    }
+}
 
 /// SNES. The cartridge clock has a file of its own (also in
 /// `ipc_protocol::OWN_CLOCK_FILE_NAME`): Snes9x's 20 bytes carry the time its game was
@@ -151,6 +162,12 @@ pub const NOSTYRA_NDS: CoreSpec = CoreSpec {
     systems: &["nds"],
     netplay: NetplaySupport::No,
     multitap: &[SINGLE_PLAYER],
+    player_options: &[drawing_thread("nostyra_nds_drawing_thread", true)],
+    lid: Some(LidSwitch {
+        key: "nostyra_nds_lid",
+        open: "open",
+        closed: "closed",
+    }),
     ..OWN_CORE
 };
 
@@ -163,6 +180,19 @@ pub const NOSTYRA_N64: CoreSpec = CoreSpec {
     systems: &["n64"],
     multitap: FOUR_PORTS,
     rumble: true,
+    player_options: &[
+        PlayerOption {
+            key: "nostyra_n64_pak1",
+            label: "Controller 1",
+            values: &[
+                ("automatic", "Automatic"),
+                ("controller pak", "Memory card"),
+                ("rumble pak", "Rumble"),
+            ],
+            live: false,
+        },
+        drawing_thread("nostyra_n64_drawing_thread", false),
+    ],
     ..OWN_CORE
 };
 

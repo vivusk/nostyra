@@ -65,6 +65,8 @@ mod netplay_synctest_core_tests;
 mod nostyra_psx_session_tests;
 mod on_screen_status;
 #[cfg(test)]
+mod own_core_live_options_tests;
+#[cfg(test)]
 mod own_cores_achievements_suite_tests;
 #[cfg(test)]
 mod own_cores_game_boy_map_tests;

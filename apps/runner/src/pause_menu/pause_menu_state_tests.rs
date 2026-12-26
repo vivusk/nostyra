@@ -3,7 +3,7 @@
 
 use config_layers::{ResolvedConfig, VideoScaling};
 
-use super::menu_option_values::{OptionItem, OptionValues, OPTION_ITEMS};
+use super::menu_option_values::{OptionItem, OptionValues};
 use super::menu_types::{
     MenuAction, NavEvent, RootItem, Screen, SlotMode, SlotSummary, SLOT_COUNT,
 };
@@ -176,7 +176,7 @@ fn refused_run_ahead_and_rewind_rows_are_inert() {
     press(&mut m, &[open_root(RootItem::Options), vec![Down]].concat()); // on Scaling
     for item in [OptionItem::RunAhead, OptionItem::Rewind] {
         press(&mut m, &[Down]);
-        assert_eq!(OPTION_ITEMS[m.option_cursor()], item);
+        assert_eq!(m.options().items()[m.option_cursor()], item);
         for nav in [Right, Left, Confirm] {
             assert_eq!(m.handle(nav), None, "{item:?}");
         }

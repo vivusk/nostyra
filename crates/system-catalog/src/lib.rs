@@ -50,6 +50,7 @@ mod netplay_spec_types;
 mod nintendo_64_system_spec;
 mod own_core_specs;
 mod per_extension_probe;
+mod player_option_types;
 pub mod ps2_bios_pick;
 mod ps2_bios_romdir;
 /// Synthetic PS2 BIOS images for tests here and in dependent crates (feature
@@ -122,6 +123,7 @@ pub use own_core_specs::{
     NOSTYRA_PSX, NOSTYRA_SEGA, NOSTYRA_SNES,
 };
 pub use per_extension_probe::{dat_identified_candidates, ExtCheck, ExtensionCheck};
+pub use player_option_types::{LidSwitch, PlayerOption};
 pub use ps2_bios_romdir::{parse_ps2_bios, Ps2BiosVersion, PS2_BIOS_MAX_BYTES, PS2_BIOS_MIN_BYTES};
 pub use ps2_core_specs::{PCEE2, PS2_BIOS_RULE, PS2_MEMCARD_SUBDIR};
 pub use ps2_system_spec::PS2;

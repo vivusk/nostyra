@@ -3,9 +3,11 @@
 //! key=value` overrides (tests force `pcsx_rearmed_bios=HLE`). Every other option
 //! keeps the core's default. A netplay room of more than two players adds the
 //! core's multitap options (`system_catalog::MultitapSpec`); local play is a "room"
-//! of [`LOCAL_PLAYERS`] and never gets them.
+//! of [`LOCAL_PLAYERS`] and never gets them. What the player set in the pause menu
+//! ([`chosen_by_player`]) counts for local play alone: a room has the same options for all.
 
-use system_catalog::{CoreSpec, SystemSpec, DEFAULT_NETPLAY_PLAYERS};
+use config_layers::CoreOptions;
+use system_catalog::{CoreSpec, PlayerOption, SystemSpec, DEFAULT_NETPLAY_PLAYERS};
 
 /// Players of a local session: the core's usual devices and options.
 pub const LOCAL_PLAYERS: u8 = DEFAULT_NETPLAY_PLAYERS;
@@ -46,6 +48,23 @@ fn with_overrides<'a>(
     options
 }
 
+/// The value of `option` among the configured ones; what the core does by itself if none (or
+/// one that it does not know) is there.
+pub fn player_value(option: &PlayerOption, chosen: &CoreOptions) -> &'static str {
+    let chosen = chosen.get(option.key).map(String::as_str);
+    option.values[option.position(chosen)].0
+}
+
+/// The options of `core` that the player set to something else than the core's own choice.
+pub fn chosen_by_player(core: &CoreSpec, chosen: &CoreOptions) -> Vec<(String, String)> {
+    let options = core.player_options.iter();
+    options
+        .map(|option| (option, player_value(option, chosen)))
+        .filter(|(option, value)| *value != option.values[0].0)
+        .map(|(option, value)| (option.key.to_owned(), value.to_owned()))
+        .collect()
+}
+
 /// `key=value` CLI argument.
 pub fn parse_core_option(arg: &str) -> Result<(String, String), String> {
     match arg.split_once('=') {
@@ -58,7 +77,7 @@ pub fn parse_core_option(arg: &str) -> Result<(String, String), String> {
 
 #[cfg(test)]
 mod tests {
-    use system_catalog::{PCSX_REARMED, PSX, SNES9X};
+    use system_catalog::{NOSTYRA_N64, PCSX_REARMED, PSX, SNES9X};
 
     use super::*;
 
@@ -93,6 +112,20 @@ mod tests {
         let forced = ("pcsx_rearmed_multitap".to_owned(), "disabled".to_owned());
         let overridden = room_of(4, std::slice::from_ref(&forced));
         assert!(overridden.contains(&forced) && !overridden.contains(&tap));
+    }
+
+    #[test]
+    fn only_offered_values_of_this_core_reach_it() {
+        let chosen = |key: &str, value: &str| {
+            let chosen = CoreOptions::from([(key.to_owned(), value.to_owned())]);
+            chosen_by_player(&NOSTYRA_N64, &chosen)
+        };
+        let pak = "nostyra_n64_pak1";
+        let rumble = (pak.to_owned(), "rumble pak".to_owned());
+        assert_eq!(chosen(pak, "rumble pak"), [rumble]);
+        assert!(chosen(pak, "automatic").is_empty());
+        assert!(chosen(pak, "transfer pak").is_empty());
+        assert!(chosen("nostyra_nds_drawing_thread", "disabled").is_empty());
     }
 
     #[test]

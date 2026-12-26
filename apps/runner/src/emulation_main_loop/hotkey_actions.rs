@@ -4,7 +4,8 @@
 //! seconds ("Slot 3 · Saved", bottom-left). A successful load clears the rewind
 //! history (it belongs to the timeline that was left). Also applies `--load-state`
 //! at startup, reported the same way (the `auto` resume point without a slot number).
-//! P (default) toggles turbo A for player 1 ("Turbo A: On/Off" on screen).
+//! P (default) toggles turbo A for player 1 ("Turbo A: On/Off" on screen); folding the
+//! console has no key until the player chooses one.
 
 use std::time::Instant;
 
@@ -43,6 +44,7 @@ impl EmulationApp<'_> {
                 status
             }
             RunnerHotkey::SelectSlot => return self.open_slot_picker(),
+            RunnerHotkey::ToggleLid => return self.toggle_lid(),
             RunnerHotkey::TurboAToggle => {
                 let on = self.input.turbo_a_mut().toggle();
                 tracing::info!(on, "turbo A");
@@ -86,7 +88,7 @@ impl EmulationApp<'_> {
     }
 
     /// `osd` on screen, `status` in the window title.
-    fn show_status(&mut self, osd: String, status: String) {
+    pub(super) fn show_status(&mut self, osd: String, status: String) {
         self.status.show(osd, Instant::now());
         if let Some(window) = &self.window {
             let status = if self.fast_forwarding {

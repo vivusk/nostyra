@@ -8,15 +8,16 @@
 use std::path::Path;
 
 use config_layers::{
-    core_layer_id, resolve_game_config_with_warnings, ConfigLayerPaths, GamePadActions,
-    ResolvedConfig, VideoScaling,
+    core_layer_id, resolve_config_with_warnings, resolve_game_config_with_warnings,
+    ConfigLayerPaths, GamePadActions, ResolvedConfig, VideoScaling,
 };
 use input_mapping::InputBindings;
-use system_catalog::{CoreSpec, SystemSpec};
+use system_catalog::{CoreSpec, PlayerOption, SystemSpec};
 use video_renderer::ScalingMode;
 
 use crate::ipc_event_writer::write_stdout;
 use crate::runner_cli_args::RunnerCliArgs;
+use crate::runner_core_options::chosen_by_player;
 use crate::runner_data_paths::RunnerDataPaths;
 
 mod layer_saves;
@@ -52,6 +53,8 @@ pub struct EffectiveConfig {
     /// The game's pad actions (input conflict rules, e.g. PS1 L2/R2 on triggers); the
     /// launcher resolves with the same ones.
     pad_actions: GamePadActions,
+    /// The core options that the menu shows and saves.
+    player_options: &'static [PlayerOption],
     /// What the files + CLI give right now (what the next launch would use).
     resolved: ResolvedConfig,
 }
@@ -64,13 +67,7 @@ impl EffectiveConfig {
         core_library_name: &str,
         args: &RunnerCliArgs,
     ) -> Self {
-        let layers = ConfigLayerPaths::new(
-            &paths.data_root,
-            paths.system.id,
-            &core_layer_id(core_library_name),
-            rom,
-            &paths.content_sha1,
-        );
+        let layers = layers_of(paths, rom, &core_layer_id(core_library_name));
         let config = Self::from_layers(
             layers,
             CliOverrides::from_args(args),
@@ -92,6 +89,7 @@ impl EffectiveConfig {
                 core: system_catalog::pad_actions_for(system, core),
                 system: system_catalog::pad_actions_of_every_core(system),
             },
+            player_options: core.player_options,
             resolved: ResolvedConfig::default(),
         };
         config.reload();
@@ -118,6 +116,23 @@ impl EffectiveConfig {
         self.resolved = resolved;
         apply_cli_overrides(&mut self.resolved, &self.cli);
     }
+}
+
+fn layers_of(paths: &RunnerDataPaths, rom: &Path, core_id: &str) -> ConfigLayerPaths {
+    let system = paths.system.id;
+    ConfigLayerPaths::new(&paths.data_root, system, core_id, rom, &paths.content_sha1)
+}
+
+/// The core options the player saved for this game. They are needed before the core is
+/// loaded, when only the registry knows its layer; [`EffectiveConfig::resolve`] warns of
+/// what is wrong in the files.
+pub fn player_core_options(paths: &RunnerDataPaths, rom: &Path) -> Vec<(String, String)> {
+    if paths.core.player_options.is_empty() {
+        return Vec::new();
+    }
+    let layers = layers_of(paths, rom, paths.core.id);
+    let (config, _) = resolve_config_with_warnings(&layers, None);
+    chosen_by_player(paths.core, &config.core_options)
 }
 
 fn apply_cli_overrides(config: &mut ResolvedConfig, cli: &CliOverrides) {

@@ -12,6 +12,7 @@ use toml::{Table, Value};
 use crate::achievements_config::AchievementsConfig;
 use crate::cloud_config::CloudConfig;
 use crate::core_layer_id::BUNDLED_PRESETS;
+use crate::core_options_config::CoreOptions;
 use crate::input_binding_schema::InputConfig;
 use crate::netplay_config::NetplayConfig;
 use crate::resume_config_schema::ResumeConfig;
@@ -37,6 +38,9 @@ pub struct ResolvedConfig {
     pub cloud: CloudConfig,
     /// Global layer only (`netplay_config`); launcher only (runner gets flags).
     pub netplay: NetplayConfig,
+    /// `core_options_config`; the runner's pause menu only.
+    #[serde(skip_serializing_if = "CoreOptions::is_empty")]
+    pub core_options: CoreOptions,
     /// Binding sections, flattened so they sit at the top level
     /// (`input_keyboard`, …) as in the TOML layers and `--print-config`.
     #[serde(flatten)]

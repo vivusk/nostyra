@@ -66,7 +66,8 @@ pub const DEFAULT_INPUT_GAMEPAD: &DefaultBinds = &[
 ];
 
 /// F10 menu (Esc is fixed on top), F1 save, F2 slot picker, F3 load, F11
-/// fullscreen, `` ` `` fast-forward hold, Backspace rewind hold, P turbo A on/off.
+/// fullscreen, `` ` `` fast-forward hold, Backspace rewind hold, P turbo A on/off. Folding
+/// the console (Nintendo DS) has no input until the player chooses one.
 pub const DEFAULT_HOTKEYS_KEYBOARD: &DefaultBinds = &[
     ("pause_menu", &["F10"]),
     ("save_state", &["F1"]),
@@ -76,6 +77,7 @@ pub const DEFAULT_HOTKEYS_KEYBOARD: &DefaultBinds = &[
     ("fast_forward_hold", &["Backquote"]),
     ("rewind_hold", &["Backspace"]),
     ("turbo_a_toggle", &["KeyP"]),
+    ("toggle_lid", &[]),
 ];
 
 /// Triggers hold fast-forward / rewind; the rest start unbound (Guide and the
@@ -89,4 +91,5 @@ pub const DEFAULT_HOTKEYS_GAMEPAD: &DefaultBinds = &[
     ("fast_forward_hold", &["right_trigger"]),
     ("rewind_hold", &["left_trigger"]),
     ("turbo_a_toggle", &[]),
+    ("toggle_lid", &[]),
 ];

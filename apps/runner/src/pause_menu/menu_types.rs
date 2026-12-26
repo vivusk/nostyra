@@ -4,6 +4,7 @@
 
 use config_layers::VideoScaling;
 use sdl3::gamepad::Button;
+use system_catalog::PlayerOption;
 use winit::keyboard::KeyCode;
 
 use crate::runner_cli_args::MAX_STATE_SLOT;
@@ -36,6 +37,10 @@ pub enum MenuAction {
     SetScaling(VideoScaling),
     SetRunAhead(u8),
     SetRewind(bool),
+    /// One of the core's own options, to this value.
+    SetCoreOption(&'static PlayerOption, &'static str),
+    /// Fold or open the console, then resume.
+    ToggleLid,
     SaveForGame,
     SaveAsDefault,
     /// Drop this game's menu option overrides (Options → "Reset game settings").
@@ -58,6 +63,8 @@ pub enum RootItem {
     Disc,
     /// RetroAchievements list of the game (only while an achievement session runs).
     Achievements,
+    /// "Close the lid" / "Open the lid" (only a core whose console folds).
+    Lid,
     /// Core soft reset ("Reset game"); asks first.
     ResetCore,
     Options,
@@ -69,25 +76,27 @@ pub enum RootItem {
 }
 
 /// Every root row in display order; [`root_items`] drops the ones a game lacks.
-const ALL_ROOT_ITEMS: [RootItem; 8] = [
+const ALL_ROOT_ITEMS: [RootItem; 9] = [
     RootItem::Resume,
     RootItem::SaveState,
     RootItem::LoadState,
     RootItem::Disc,
     RootItem::Achievements,
+    RootItem::Lid,
     RootItem::ResetCore,
     RootItem::Options,
     RootItem::Quit,
 ];
 
 /// Root rows: "Disc" only for a game with more than one disc, "Achievements" only
-/// with an achievement session.
-pub fn root_items(has_discs: bool, has_achievements: bool) -> Vec<RootItem> {
+/// with an achievement session, "Lid" only when the console folds.
+pub fn root_items(has_discs: bool, has_achievements: bool, has_lid: bool) -> Vec<RootItem> {
     ALL_ROOT_ITEMS
         .into_iter()
         .filter(|item| match item {
             RootItem::Disc => has_discs,
             RootItem::Achievements => has_achievements,
+            RootItem::Lid => has_lid,
             _ => true,
         })
         .collect()

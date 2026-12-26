@@ -68,8 +68,8 @@ mod tests {
     fn known_keys_cover_the_whole_schema() {
         let keys: Vec<String> = known_keys().collect();
         // 5 menu options + 1 startup video + 2 resume + 5 achievements + 4 cloud + 5 netplay +
-        // 2 × 24 actions + 2 × 8 hotkeys.
-        assert_eq!(keys.len(), 5 + 1 + 2 + 5 + 4 + 5 + 48 + 16);
+        // 2 × 24 actions + 2 × 9 hotkeys.
+        assert_eq!(keys.len(), 5 + 1 + 2 + 5 + 4 + 5 + 48 + 18);
         for key in [
             "video.start_fullscreen",
             "rewind.buffer_mb",
@@ -80,6 +80,7 @@ mod tests {
             "input_gamepad.l2",
             "hotkeys_gamepad.rewind_hold",
             "hotkeys_keyboard.turbo_a_toggle",
+            "hotkeys_gamepad.toggle_lid",
         ] {
             assert!(keys.contains(&key.to_string()), "{key}");
         }

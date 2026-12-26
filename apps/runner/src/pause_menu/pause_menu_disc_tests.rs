@@ -19,7 +19,7 @@ fn discs(count: usize, current: usize) -> DiscList {
 }
 
 fn disc_index() -> usize {
-    root_items(true, false)
+    root_items(true, false, false)
         .iter()
         .position(|i| *i == RootItem::Disc)
         .unwrap_or(usize::MAX)
@@ -30,15 +30,15 @@ fn disc_item_only_for_multi_disc_games() {
     let mut single = menu();
     single.set_discs(discs(1, 0));
     assert!(!single.root_items().contains(&RootItem::Disc));
-    assert_eq!(single.root_items(), root_items(false, false));
+    assert_eq!(single.root_items(), root_items(false, false, false));
     let mut multi = menu();
     multi.set_discs(discs(2, 0));
-    assert_eq!(multi.root_items(), root_items(true, false));
+    assert_eq!(multi.root_items(), root_items(true, false, false));
     // Both root lists keep the shared order around the extra item.
-    let with = root_items(true, false);
+    let with = root_items(true, false, false);
     assert_eq!(with[disc_index() - 1], RootItem::LoadState);
     assert_eq!(with[disc_index() + 1], RootItem::ResetCore);
-    assert_eq!(with.len(), root_items(false, false).len() + 1);
+    assert_eq!(with.len(), root_items(false, false, false).len() + 1);
 }
 
 #[test]

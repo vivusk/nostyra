@@ -18,7 +18,10 @@ use crate::runner_data_paths::RunnerDataPaths;
 use crate::sdl_runtime::set_process_hints;
 use crate::session_reporter::SessionReporter;
 use crate::{archived_content, bios_option_switch, disc_bios_log, rom_soft_patching};
-use crate::{runner_core_options, runner_core_spec, runner_session_config, staged_content_cleanup};
+use crate::{
+    runner_core_options, runner_core_spec, runner_effective_config, runner_session_config,
+    staged_content_cleanup,
+};
 
 /// Secrets read from the environment at process start (RA login, netplay session).
 pub type LaunchSecrets = (Option<achievements::Credentials>, Option<String>);
@@ -68,7 +71,17 @@ pub fn run(
     }
     runner_session_config::prepare_core((system, core_spec), core, &paths.system_dir, rom)?;
     let bios = bios_option_switch::launch_option((system, core_spec), &paths.system_dir, rom);
-    let overrides = [bios.into_iter().collect(), args.core_options.clone()].concat();
+    // A room plays with the same options for everyone, not with those of one player.
+    let chosen = match netplay {
+        None => runner_effective_config::player_core_options(&paths, rom),
+        Some(_) => Vec::new(),
+    };
+    let overrides = [
+        chosen,
+        bios.into_iter().collect(),
+        args.core_options.clone(),
+    ]
+    .concat();
     let players = netplay_launch::players(netplay.as_ref());
     let core_options =
         runner_core_options::resolve_for_players(core_spec, system, players, &overrides);

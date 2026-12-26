@@ -15,7 +15,7 @@ use config_layers::ResolvedConfig;
 use input_mapping::{AnalogInputs, JoypadInputSource, SdlGamepadManager};
 use libretro_host::CoreSession;
 use sdl3::GamepadSubsystem;
-use system_catalog::SaveStateQuality;
+use system_catalog::{CoreSpec, SaveStateQuality};
 use video_renderer::{GpuFramePresenter, RgbaFrameBuffer};
 use winit::window::Window;
 
@@ -40,6 +40,7 @@ use crate::startup_state_load::StartupStateLoad;
 
 mod achievement_glue;
 mod core_message_notices;
+mod core_option_changes;
 mod display_sync;
 mod emulate_time_stats;
 mod fast_forward;
@@ -64,6 +65,9 @@ pub struct EmulationApp<'a> {
     session: CoreSession,
     /// Graphics context; drops after `session` (core GL teardown while SDL video lives).
     _hw_render: HwRenderSetup,
+    core: &'static CoreSpec,
+    /// The console is folded (`CoreSpec::lid`).
+    lid_closed: bool,
     /// The core's save-state quality (run-ahead / rewind policy, menu rebuilds).
     savestates: SaveStateQuality,
     frame: RgbaFrameBuffer,
@@ -147,6 +151,8 @@ impl<'a> EmulationApp<'a> {
             achievements: None,
             session,
             _hw_render: hw_render,
+            core: paths.core,
+            lid_closed: false,
             savestates,
             frame: RgbaFrameBuffer::default(),
             input,

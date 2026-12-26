@@ -16,6 +16,11 @@ impl PauseMenuState {
         self.options = options;
     }
 
+    /// Whether the console is folded (`None`: it cannot be, and the row is not shown).
+    pub fn set_lid(&mut self, closed: Option<bool>) {
+        self.lid_closed = closed;
+    }
+
     pub fn set_message(&mut self, message: impl Into<String>) {
         self.message = Some(message.into());
     }

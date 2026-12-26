@@ -26,7 +26,8 @@ impl PauseMenuState {
         if let Some(netplay) = &self.netplay {
             return netplay_root_items(netplay.host);
         }
-        root_items(self.discs.is_multi_disc(), self.achievements.available())
+        let (discs, achievements) = (self.discs.is_multi_disc(), self.achievements.available());
+        root_items(discs, achievements, self.lid_closed.is_some())
     }
 
     pub(super) fn open_discs(&mut self) {

@@ -37,6 +37,7 @@ mod config_layer_writer;
 #[cfg(feature = "fs")]
 mod core_choice_store;
 mod core_layer_id;
+mod core_options_config;
 mod gameplay_config_view;
 mod input_binding_assign;
 mod input_binding_defaults;
@@ -73,6 +74,7 @@ pub use config_layer_writer::{set_layer_value, set_layer_values};
 #[cfg(feature = "fs")]
 pub use core_choice_store::{read_core_choice, write_core_choice};
 pub use core_layer_id::{bundled_preset_rel_path, core_layer_id, BUNDLED_PRESETS};
+pub use core_options_config::{core_option_layer_key, CoreOptions, CORE_OPTIONS_SECTION};
 pub use gameplay_config_view::{
     gameplay_config_view, is_global_only_key, is_input_key, reset_controls_edits,
     settable_key_refusal, GameplayConfigView, InputConfigView,

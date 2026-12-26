@@ -1,13 +1,17 @@
 //! Pause-menu config writes: "Save for this game" / "Save as default" write only
-//! the menu option keys whose live value differs from what the files + CLI
+//! the menu option keys (and options of the core that plays) whose live value differs from what the files + CLI
 //! resolve to, and "Reset game settings" removes the menu option keys from the game
 //! layer. Controls / resume keys (launcher-edited) and unknown keys stay.
 //! Each write re-resolves, so "changed" always means "differs from what the next
 //! launch would use".
 
-use config_layers::{changed_keys, set_layer_value, ConfigError, ResolvedConfig, MENU_OPTION_KEYS};
+use config_layers::{
+    changed_keys, core_option_layer_key, set_layer_value, ConfigError, ResolvedConfig, Value,
+    MENU_OPTION_KEYS,
+};
 
 use super::EffectiveConfig;
+use crate::runner_core_options::player_value;
 
 /// Which layer a menu save writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,10 +29,15 @@ impl EffectiveConfig {
         live: &ResolvedConfig,
         target: SaveTarget,
     ) -> Result<usize, ConfigError> {
-        let changes: Vec<_> = changed_keys(&self.resolved, live)
+        let settings = changed_keys(&self.resolved, live)
             .into_iter()
-            .filter(|(key, _)| MENU_OPTION_KEYS.contains(&key.as_str()))
-            .collect();
+            .filter(|(key, _)| MENU_OPTION_KEYS.contains(&key.as_str()));
+        let core_options = self.player_options.iter().filter_map(|option| {
+            let value = player_value(option, &live.core_options);
+            let saved = player_value(option, &self.resolved.core_options);
+            (value != saved).then(|| (core_option_layer_key(option.key), Value::from(value)))
+        });
+        let changes: Vec<_> = settings.chain(core_options).collect();
         let path = match target {
             SaveTarget::Game => self.layers.game.clone(),
             SaveTarget::Global => self.layers.global.clone(),
@@ -41,11 +50,14 @@ impl EffectiveConfig {
         result.map(|()| written)
     }
 
-    /// Removes every menu option key from the game layer and re-resolves.
+    /// Removes every menu option key (and the options of the core that plays) from the game layer and re-resolves.
     pub fn reset_game_layer(&mut self) -> Result<(), ConfigError> {
+        let options = self.player_options.iter();
         let result = MENU_OPTION_KEYS
             .iter()
-            .try_for_each(|key| set_layer_value(&self.layers.game, key, None));
+            .map(|key| key.to_string())
+            .chain(options.map(|option| core_option_layer_key(option.key)))
+            .try_for_each(|key| set_layer_value(&self.layers.game, &key, None));
         self.reload();
         result
     }
@@ -57,7 +69,7 @@ mod tests {
 
     use std::path::Path;
 
-    use config_layers::{global_config_path, ConfigLayerPaths, Value, VideoScaling};
+    use config_layers::{global_config_path, ConfigLayerPaths, VideoScaling};
 
     use super::super::CliOverrides;
     use super::*;
@@ -146,6 +158,35 @@ mod tests {
             config.resolved().resume.mode,
             config_layers::ResumeMode::Never
         );
+    }
+
+    #[test]
+    fn options_of_the_core_are_saved_and_reset_with_the_others() {
+        let temp = scratch("core-options");
+        let root = temp.path();
+        let layers = ConfigLayerPaths::new(root, "n64", "nostyra_n64", Path::new("Game.z64"), "");
+        let game = layers.game.clone();
+        let spec = (&system_catalog::NINTENDO_64, &system_catalog::NOSTYRA_N64);
+        let mut config = EffectiveConfig::from_layers(layers, CliOverrides::default(), spec);
+        let pak = "nostyra_n64_pak1";
+        let mut live = config.resolved().clone();
+        let mut set = |config: &mut EffectiveConfig, value: &str, target| {
+            live.core_options.insert(pak.into(), value.into());
+            config.save_changes(&live, target).unwrap()
+        };
+        assert_eq!(
+            set(&mut config, "automatic", SaveTarget::Game),
+            0,
+            "as before"
+        );
+        assert_eq!(set(&mut config, "rumble pak", SaveTarget::Global), 1);
+        assert_eq!(config.resolved().core_options[pak], "rumble pak");
+        assert_eq!(set(&mut config, "automatic", SaveTarget::Game), 1);
+        assert_eq!(config.resolved().core_options[pak], "automatic");
+        set_layer_value(&game, "core_options.other", Some(Value::from("keep"))).unwrap();
+        config.reset_game_layer().unwrap();
+        assert_eq!(config.resolved().core_options[pak], "rumble pak");
+        assert!(std::fs::read_to_string(&game).unwrap().contains("keep"));
     }
 
     #[test]

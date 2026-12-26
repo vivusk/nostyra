@@ -38,6 +38,13 @@ impl EmulationApp<'_> {
             MenuAction::SetScaling(scaling) => live.video.scaling = scaling,
             MenuAction::SetRunAhead(frames) => live.latency.run_ahead_frames = frames,
             MenuAction::SetRewind(enabled) => live.rewind.enabled = enabled,
+            MenuAction::SetCoreOption(option, value) => {
+                live.core_options.insert(option.key.into(), value.into());
+            }
+            MenuAction::ToggleLid => {
+                self.close_menu();
+                return self.toggle_lid();
+            }
         }
         self.apply_live_config(live);
     }
@@ -169,6 +176,7 @@ impl EmulationApp<'_> {
             self.rewind = Rewind::new(&self.config.rewind, &self.session, self.savestates);
             self.rewind.set_hardcore_gate(self.hardcore_gate());
         }
+        self.apply_core_options(&old.core_options);
         tracing::info!(config = ?self.config, "live config changed");
     }
 }

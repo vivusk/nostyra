@@ -3,8 +3,10 @@
 //! `Set*` action); action rows (save / reset) run on Confirm only.
 
 use config_layers::{
-    ResolvedConfig, VideoScaling, BUNDLED_PRESETS, MAX_RUN_AHEAD_FRAMES, SHADER_NONE,
+    CoreOptions, ResolvedConfig, VideoScaling, BUNDLED_PRESETS, MAX_RUN_AHEAD_FRAMES, SHADER_NONE,
 };
+
+use system_catalog::PlayerOption;
 
 use super::menu_types::{cycle, MenuAction};
 
@@ -14,20 +16,28 @@ pub enum OptionItem {
     Scaling,
     RunAhead,
     Rewind,
+    /// An option of the core that plays (`CoreSpec::player_options`).
+    Core(&'static PlayerOption),
     SaveForGame,
     SaveAsDefault,
     ResetGameSettings,
 }
 
-pub const OPTION_ITEMS: [OptionItem; 7] = [
+/// Rows above and below those of the core.
+const VALUE_ITEMS: [OptionItem; 4] = [
     OptionItem::Shader,
     OptionItem::Scaling,
     OptionItem::RunAhead,
     OptionItem::Rewind,
+];
+const ACTION_ITEMS: [OptionItem; 3] = [
     OptionItem::SaveForGame,
     OptionItem::SaveAsDefault,
     OptionItem::ResetGameSettings,
 ];
+
+/// Footer of a row the core reads only at its start.
+const NEEDS_A_START: &str = "Save it here: it counts from the next start";
 
 const SCALING_MODES: [VideoScaling; 3] = [
     VideoScaling::Aspect,
@@ -49,6 +59,9 @@ pub struct OptionValues {
     pub rewind: bool,
     /// Why rewind cannot be used with this core (row shown disabled).
     pub rewind_unavailable: Option<&'static str>,
+    /// Options of the core that plays, and what they are set to.
+    core_options: &'static [PlayerOption],
+    core_values: CoreOptions,
 }
 
 impl OptionValues {
@@ -77,6 +90,38 @@ impl OptionValues {
             run_ahead_unavailable,
             rewind: config.rewind.enabled,
             rewind_unavailable,
+            core_options: &[],
+            core_values: config.core_options.clone(),
+        }
+    }
+
+    /// Adds the rows of the core that plays.
+    pub fn with_core_options(mut self, options: &'static [PlayerOption]) -> Self {
+        self.core_options = options;
+        self
+    }
+
+    /// The rows of the screen.
+    pub fn items(&self) -> Vec<OptionItem> {
+        let core = self.core_options.iter().map(OptionItem::Core);
+        VALUE_ITEMS
+            .into_iter()
+            .chain(core)
+            .chain(ACTION_ITEMS)
+            .collect()
+    }
+
+    /// `(value, label)` of a core option.
+    pub fn core_value(&self, option: &PlayerOption) -> (&'static str, &'static str) {
+        let chosen = self.core_values.get(option.key);
+        option.values[option.position(chosen.map(String::as_str))]
+    }
+
+    /// What the footer says about `item`: why it is disabled, or that it waits.
+    pub fn row_note(&self, item: OptionItem) -> Option<&'static str> {
+        match item {
+            OptionItem::Core(option) if !option.live => Some(NEEDS_A_START),
+            _ => self.unavailable_reason(item),
         }
     }
 
@@ -120,6 +165,13 @@ impl OptionValues {
             OptionItem::Rewind => {
                 self.rewind = !self.rewind;
                 Some(MenuAction::SetRewind(self.rewind))
+            }
+            OptionItem::Core(option) => {
+                let chosen = self.core_values.get(option.key).map(String::as_str);
+                let next = cycle(option.position(chosen), option.values.len(), forward);
+                let value = option.values[next].0;
+                self.core_values.insert(option.key.into(), value.into());
+                Some(MenuAction::SetCoreOption(option, value))
             }
             _ if !confirm => None,
             OptionItem::SaveForGame => Some(MenuAction::SaveForGame),

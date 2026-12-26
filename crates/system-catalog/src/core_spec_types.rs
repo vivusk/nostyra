@@ -3,6 +3,7 @@
 
 pub use crate::core_spec_enums::{CoreSource, MemoryCardSlot, SaveRamMirror, SaveStateQuality};
 use crate::netplay_spec_types::{MultitapSpec, NetplaySupport};
+use crate::player_option_types::{LidSwitch, PlayerOption};
 use crate::system_specs::AnalogSticks;
 
 /// A BIOS file a core can use, identified by md5.
@@ -167,6 +168,10 @@ pub struct CoreSpec {
     pub extra_pad_actions: &'static [&'static str],
     /// The core gets the controller's motors (`GET_RUMBLE_INTERFACE`).
     pub rumble: bool,
+    /// Options the pause menu offers for this core.
+    pub player_options: &'static [PlayerOption],
+    /// The console can be folded (pause menu, `toggle_lid` hotkey).
+    pub lid: Option<LidSwitch>,
 }
 
 /// Defaults for the fields most cores do not use; registry entries end with
@@ -206,4 +211,6 @@ pub const CORE_DEFAULTS: CoreSpec = CoreSpec {
     analog_sticks: None,
     extra_pad_actions: &[],
     rumble: false,
+    player_options: &[],
+    lid: None,
 };

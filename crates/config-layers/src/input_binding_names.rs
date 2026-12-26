@@ -25,7 +25,7 @@ pub const PAD_ACTIONS: [&str; 24] = [
 
 /// Runner hotkeys. The order is the conflict priority (an input bound to two
 /// hotkeys stays on the first) and the order docs and the UI list them in.
-pub const HOTKEYS: [&str; 8] = [
+pub const HOTKEYS: [&str; 9] = [
     "pause_menu",
     "save_state",
     "select_slot",
@@ -34,6 +34,7 @@ pub const HOTKEYS: [&str; 8] = [
     "fast_forward_hold",
     "rewind_hold",
     "turbo_a_toggle",
+    "toggle_lid",
 ];
 
 /// Section of keyboard game-button binds (keyboard drives port 1 only).

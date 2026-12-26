@@ -46,6 +46,7 @@ const HOTKEY_LABELS: Record<string, string> = {
   fast_forward_hold: "Fast-forward (hold)",
   rewind_hold: "Rewind (hold)",
   turbo_a_toggle: "Turbo A (on/off)",
+  toggle_lid: "Close / open the lid (Nintendo DS)",
 };
 
 /** Punctuation keys (winit / DOM code → printed character). */

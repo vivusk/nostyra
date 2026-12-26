@@ -147,8 +147,8 @@ mod tests {
         );
         assert_eq!(
             view.input.resolved.len(),
-            48 + 16,
-            "2 × 24 actions + 2 × 8 hotkeys"
+            48 + 18,
+            "2 × 24 actions + 2 × 9 hotkeys"
         );
         assert!(view.input.resolved.keys().all(|key| is_input_key(key)));
         assert!(!is_input_key("input.keyboard") && is_input_key("hotkeys_gamepad.save_state"));
@@ -179,6 +179,6 @@ mod tests {
             assert!(settable_key_refusal(key, false).is_some(), "{key}");
         }
         assert!(settable_key_refusal("video.future", false).is_some());
-        assert_eq!(reset_controls_edits().len(), 64);
+        assert_eq!(reset_controls_edits().len(), 66);
     }
 }

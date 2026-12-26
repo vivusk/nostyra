@@ -12,6 +12,8 @@ mod achievement_list_page_state;
 #[cfg(test)]
 pub(crate) mod achievement_list_page_tests;
 mod achievement_list_view;
+#[cfg(test)]
+mod core_option_rows_tests;
 mod menu_body_view;
 mod menu_labels;
 mod menu_option_values;
@@ -118,6 +120,14 @@ impl PauseMenu {
     pub fn set_options(&mut self, options: OptionValues) {
         if let Some(open) = self.open.as_mut() {
             open.state.set_options(options);
+            self.painted_for = None;
+        }
+    }
+
+    /// Whether the console is folded (`None`: it cannot be).
+    pub fn set_lid(&mut self, closed: Option<bool>) {
+        if let Some(open) = self.open.as_mut() {
+            open.state.set_lid(closed);
             self.painted_for = None;
         }
     }

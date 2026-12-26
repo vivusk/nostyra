@@ -7,7 +7,7 @@ use NavEvent::{Back, Confirm, Down, Left, Right, Up};
 
 /// Position of `item` on the root screen (tests never hard-code root indices).
 pub(super) fn root_index(item: RootItem) -> usize {
-    root_items(false, false)
+    root_items(false, false, false)
         .iter()
         .position(|i| *i == item)
         .unwrap_or(usize::MAX)
