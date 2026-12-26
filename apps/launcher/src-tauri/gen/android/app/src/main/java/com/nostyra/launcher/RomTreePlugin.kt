@@ -26,7 +26,7 @@ class RaCacheArgs { lateinit var data: String }
 @InvokeArg
 class RaCredentialArgs { lateinit var user: String; lateinit var token: String }
 
-internal val licenceFile = Regex("""(NOTICE|LICENSE-[A-Za-z0-9_-]+)\.txt""")
+internal val licenceFile = Regex("""(NOTICE|(LICENSE|THIRD-PARTY)-[A-Za-z0-9_-]+)\.txt""")
 
 @InvokeArg
 class LicenceArgs { var name: String = "" }

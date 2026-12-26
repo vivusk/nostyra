@@ -54,7 +54,7 @@ for (const text of ["GPL-2.0.txt", "Handy-zlib.txt"]) {
 }
 // The font of the PSP's system dialogs, inside our PSP core.
 copyFileSync(join(repo, "assets", "fonts", "OFL.txt"), join(notices, "NotoSans-OFL-1.1.txt"));
-run("node", [join(repo, "scripts", "generate-web-rust-notices.mjs"), join(notices, "THIRD-PARTY-RUST.txt")]);
+run("node", [join(repo, "scripts", "generate-rust-notices.mjs"), "web", join(notices, "THIRD-PARTY-RUST.txt")]);
 run("node", [join(repo, "scripts", "generate-npm-notices.mjs"), join(notices, "THIRD-PARTY-NPM.txt"), "--web"]);
 
 // 5–6: Vite web build, bundle gate.

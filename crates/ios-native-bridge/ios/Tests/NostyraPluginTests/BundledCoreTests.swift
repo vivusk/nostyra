@@ -30,6 +30,7 @@ final class BundledCoreTests: XCTestCase {
         let files = try FileManager.default.contentsOfDirectory(atPath: assets.path)
         XCTAssertTrue(files.contains("NOTICE.txt"))
         XCTAssertTrue(files.contains("LICENSE-Nostyra.txt"))
+        XCTAssertTrue(files.contains("LICENSE-NotoSans.txt"))
         let cores = [
             ("mgba", ".gba"), ("mesen", ".nes"), ("snes9x", ".sfc"),
             ("genesis_plus_gx", ".gen"), ("stella", ".a26"), ("prosystem", ".a78"),

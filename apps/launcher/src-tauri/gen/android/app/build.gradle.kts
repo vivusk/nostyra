@@ -198,6 +198,14 @@ val coreNotices by tasks.registering(Sync::class) {
     from(layout.projectDirectory.file("../../../../../../LICENSE")) {
         rename { "LICENSE-Nostyra.txt" }
     }
+    // The font in our PSP core.
+    from(layout.projectDirectory.file("../../../../../../assets/fonts/OFL.txt")) {
+        rename { "LICENSE-NotoSans.txt" }
+    }
+    // Only a release has these: scripts/generate-mobile-notices.sh android.
+    from(layout.projectDirectory.dir("../../../android-notices")) {
+        include("LICENSE-*.txt", "THIRD-PARTY-*.txt")
+    }
     into(layout.buildDirectory.dir("generated/coreNotices"))
 }
 android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/coreNotices").get().asFile)

@@ -52,3 +52,6 @@ Nostyra cores (Nostyra SNES, NES, GB, GBA, Sega, Atari, Lynx, PS1, DS, N64, Drea
 together with the app, GPL-3.0-or-later (LICENSE-Nostyra.txt).
 The crates are listed in scripts/own-cores.txt: cargo build --release --target
 aarch64-linux-android, linked with the clang of Android NDK 28.2.13676358 for API 29.
+The PSP core also contains the font Noto Sans (Copyright 2022 The Noto Project Authors,
+https://github.com/notofonts/latin-greek-cyrillic), SIL Open Font License 1.1 (LICENSE-NotoSans.txt).
+The Rust crates in the app and in these cores are in THIRD-PARTY-RUST.txt of every release.

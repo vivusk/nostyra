@@ -239,6 +239,9 @@ jobs:
         if: steps.secrets.outputs.ok
         with:
           key: release-android
+      - name: Install cargo-about
+        if: steps.secrets.outputs.ok
+        run: cargo install cargo-about --version 0.9.2 --locked --features cli
       - name: Build signed AAB
         if: steps.secrets.outputs.ok
         working-directory: apps/launcher
@@ -249,8 +252,11 @@ jobs:
           export NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
           export CMAKE_TOOLCHAIN_FILE="$NDK_HOME/build/cmake/android.toolchain.cmake"
           npm ci
+          bash ../../scripts/generate-mobile-notices.sh android
           npm run tauri -- android build --aab --target aarch64 --ci
           rm -f "$NOSTYRA_ANDROID_KEYSTORE"
+          source ../../scripts/licence-checks.sh
+          check_android_licences src-tauri/gen/android/app/build/outputs/bundle/universalRelease/app-universal-release.aab base/assets
           version=$(node -p "require('./src-tauri/tauri.conf.json').version")
           mkdir -p "$GITHUB_WORKSPACE/dist"
           cp src-tauri/gen/android/app/build/outputs/bundle/universalRelease/app-universal-release.aab \

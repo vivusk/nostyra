@@ -16,12 +16,13 @@
 # Google to reset it. Drive sign-in on Play installs needs the SHA-1 of the Play *app signing*
 # key (Play Console → Test and release → App integrity), not the one in fingerprints.txt.
 #
-# Requires: Node.js, rustup (pinned toolchain + aarch64-linux-android), JDK 21, ANDROID_HOME with
-# platform 37 and NDK 28.2.13676358. Env overrides: NOSTYRA_ANDROID_SECRETS_DIR, NDK_HOME.
+# Requires: Node.js, rustup (pinned toolchain + aarch64-linux-android), cargo-about 0.9.2, JDK 21,
+# ANDROID_HOME with platform 37 and NDK 28.2.13676358. Env overrides: NOSTYRA_ANDROID_SECRETS_DIR, NDK_HOME.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
+source "$ROOT/scripts/licence-checks.sh"
 
 SECRETS="${NOSTYRA_ANDROID_SECRETS_DIR:-$HOME/Shinra/importances/nostyra/android}"
 KEYSTORE="$SECRETS/upload-keystore.jks"
@@ -76,8 +77,12 @@ EXPECTED_SHA256=$(keytool -list -v -keystore "$KEYSTORE" -alias "$KEY_ALIAS" -st
     | awk '/SHA256:/ {print $2}')
 echo "  upload key SHA-256: $EXPECTED_SHA256"
 
+echo "▸ Generating licence notices"
+(cd apps/launcher && npm ci)
+bash "$ROOT/scripts/generate-mobile-notices.sh" android
+
 echo "▸ Building AAB + APK"
-(cd apps/launcher && npm ci && npm run tauri -- android build --aab --apk --target aarch64)
+(cd apps/launcher && npm run tauri -- android build --aab --apk --target aarch64)
 
 echo "▸ Verifying signatures"
 AAB="$OUT/bundle/universalRelease/app-universal-release.aab"
@@ -88,6 +93,9 @@ keytool -printcert -jarfile "$AAB" | grep -q "SHA256: $EXPECTED_SHA256" \
 "$BUILD_TOOLS/apksigner" verify --print-certs "$APK" | tr -d ':' | tr '[:lower:]' '[:upper:]' \
     | grep -q "$(echo "$EXPECTED_SHA256" | tr -d ':')" \
     || { echo "  ✗ APK is not signed with the upload key"; exit 1; }
+check_android_licences "$APK"
+check_android_licences "$AAB" base/assets
+echo "  ✓ licence notices complete"
 
 mkdir -p "$DIST"
 cp "$AAB" "$DIST/$NAME.aab"
