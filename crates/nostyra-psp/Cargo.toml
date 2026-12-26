@@ -24,6 +24,7 @@ fontdue.workspace = true
 nostyra-core-kit.workspace = true
 
 [dev-dependencies]
+disc-image = { workspace = true, features = ["test-images"] }
 flate2.workspace = true
 nostyra-core-kit = { workspace = true, features = ["describe"] }
 

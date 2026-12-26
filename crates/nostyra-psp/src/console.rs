@@ -85,10 +85,10 @@ impl Console {
         drop(file);
         let mut disc = Disc::open(path)?;
         let missing = "This is not a disc for the PSP.";
-        let mut program = disc.file("PSP_GAME/SYSDIR/EBOOT.BIN").ok_or(missing)?;
+        let mut program = disc.program("PSP_GAME/SYSDIR/EBOOT.BIN").ok_or(missing)?;
         if elf::is_encrypted(&program) {
             // Some discs have the same program as plain text.
-            let plain = disc.file("PSP_GAME/SYSDIR/BOOT.BIN");
+            let plain = disc.program("PSP_GAME/SYSDIR/BOOT.BIN");
             program = plain
                 .filter(|program| elf::is_program(program))
                 .ok_or_else(elf::encrypted)?;

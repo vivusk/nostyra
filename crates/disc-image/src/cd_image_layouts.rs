@@ -1,16 +1,16 @@
 //! Which sectors lie where, for each image format that [`crate::cd_image`] opens.
 
-use std::io::{BufReader, Read, Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 use chd::metadata::Metadata;
-use chd::Chd;
 use content_file_source::stream_len;
 
 use crate::cd_image::{
     Area, CdImage, CdTrack, Layout, Pack, Place, Sources, FIRST_FRAME, HIGH_DENSITY_FRAME,
     PACKED_SECTORS, RAW_BYTES,
 };
+use crate::chd_file::open_chd_file;
 use crate::chd_gd_tracks::{is_data, track_field, track_table};
 use crate::chd_track_reader::CHD_FRAME_BYTES;
 use crate::cue_sheet::{CueSheet, TrackArea, TrackMode};
@@ -138,7 +138,7 @@ pub(crate) fn cue_image(path: &Path) -> Result<CdImage, DiscError> {
 }
 
 pub(crate) fn chd_image(path: &Path) -> Result<CdImage, DiscError> {
-    let mut chd = Chd::open(BufReader::new(content_file_source::open(path)?), None)?;
+    let mut chd = open_chd_file(path)?;
     let hunk_bytes = chd.header().hunk_size();
     if hunk_bytes == 0
         || hunk_bytes > MAX_HUNK_BYTES
