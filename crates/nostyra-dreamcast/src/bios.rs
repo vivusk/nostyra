@@ -112,6 +112,12 @@ pub fn serve(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus) {
         }
         0xBC if c == 0 => serve_drive(bus, memory, function, a, b),
         0xBC => 0,
+        0xE0 if a == 2 => {
+            let head = bus.drive.discs.disc().map(|disc| &disc.head[..]);
+            let (answer, has_changed) = check_disc(head, &mut memory);
+            bus.code_changed(has_changed);
+            answer
+        }
         0xE0 => {
             bus.messages
                 .note(|| format!("the program calls the system: {a:X}"));
@@ -123,6 +129,16 @@ pub fn serve(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus) {
             0
         }
     };
+}
+
+/// A game with several discs wants to know which one is in the drive. It finds the first
+/// lines of that disc's head after those of the disc that it was started from. Without a disc,
+/// it asks again.
+fn check_disc(head: Option<&[u8]>, memory: &mut Memory<'_>) -> (u32, bool) {
+    match head.and_then(|head| head.get(..0x100)) {
+        Some(lines) => (0, memory.write(HEAD_AT + 0x100, lines)),
+        None => (u32::MAX, false),
+    }
 }
 
 fn serve_settings(
@@ -248,5 +264,25 @@ fn serve_drive(bus: &mut Bus, mut memory: Memory<'_>, function: u32, a: u32, b: 
             0
         }
         _ => 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::memory::MemoryBox;
+
+    #[test]
+    fn a_program_finds_out_which_disc_is_in_the_drive() {
+        let mut memory = MemoryBox::new();
+        let mut memory = memory.parts();
+        assert_eq!(check_disc(None, &mut memory).0, u32::MAX);
+        assert_eq!(check_disc(Some(&[7; 0x8000]), &mut memory).0, 0);
+        let mut around = [0; 0x102];
+        memory.read(HEAD_AT + 0xFF, &mut around);
+        assert_eq!(
+            (around[0], around[1], around[0x100], around[0x101]),
+            (0, 7, 7, 0)
+        );
     }
 }
