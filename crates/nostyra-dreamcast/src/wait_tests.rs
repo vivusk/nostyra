@@ -255,3 +255,35 @@ fn random_loops_end_alike() {
     }
     assert!(skipped > 100, "only {skipped} loops were skipped");
 }
+
+/// A timer decides whether a round clears the flags for divisions, and nothing uses them until
+/// the program looks at the whole status later. Rounds may only be skipped if that is right.
+#[test]
+fn flags_that_only_some_rounds_write_are_not_lost() {
+    // Of the many lengths of both ways, some take the same time.
+    for (short, long) in (0..6).flat_map(|short| (0..6).map(move |long| (short, long))) {
+        // mov.l @r10,r0; tst #64,r0; bf over; div0u; nops; bra on; nop; over: nops
+        let mut program = vec![0x60A2, 0xC840, 0x8B00 | (short + 2), 0x0019];
+        program.resize(program.len() + usize::from(short), NOP);
+        program.extend([0xA000 | long, NOP]);
+        program.resize(program.len() + usize::from(long), NOP);
+        // Both ways come together at a jump: bra to the next one; nop
+        program.extend([0xA000, NOP]);
+        // dt r11; bf back
+        let back = |program: &[u16]| (program.len() as i32 + 2).wrapping_neg();
+        program.push(0x4B10);
+        program.push(0x8B00 | back(&program) as u16 & 0xFF);
+        // stc sr,r3; add r3,r6; ldc r4,sr; mov r5,r11; bra to the start
+        program.extend([0x0302, 0x363C, 0x440E, 0x6B53]);
+        program.extend([0xA000 | back(&program) as u16 & 0xFFF, NOP]);
+        for rounds in (900..1000).step_by(7) {
+            check(&format!("{short} {long}"), &program, 300_000, |cpu, _| {
+                cpu.r[10] = TIMER;
+                (cpu.r[5], cpu.r[11]) = (rounds, rounds);
+                // Privileged, no interrupts, Q is set.
+                cpu.r[4] = 0x4000_01F0;
+                cpu.set_status(cpu.r[4]);
+            });
+        }
+    }
+}

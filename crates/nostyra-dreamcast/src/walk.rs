@@ -248,7 +248,10 @@ impl Walk {
             self.find(place)
                 .is_some_and(|i| self.cells[i].was.is_some())
         };
-        let is_same = (!self.uses_flags || self.knows_flags && self.cpu.sr == sr)
+        // The same goes for the flags of divisions, but only if every way through the round
+        // writes them.
+        let are_flags_free = self.wrote_flags && !self.uses_flags;
+        let is_same = (are_flags_free || self.knows_flags && self.cpu.sr == sr)
             && (self.cpu.sr ^ sr) & !FLAGS == 0
             && self.cpu.pc >> 24 == bank
             && assumed.cells.iter().all(|&(place, _)| is_used(place));
@@ -388,7 +391,8 @@ impl Walk {
                     self.at = here + 2 * (op.number() >> 4) as usize;
                 }
                 _ => {
-                    world.now -= Op(world.memory.ops[self.at & (OPS - 1)]).rest();
+                    let rest = Op(world.memory.ops[self.at & (OPS - 1)]).rest();
+                    world.now = world.now.saturating_sub(rest);
                     self.instruction(op, here, &mut world)?;
                 }
             }
