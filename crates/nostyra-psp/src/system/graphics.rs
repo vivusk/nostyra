@@ -84,6 +84,7 @@ impl Console {
         for dot in self.picture.iter_mut() {
             *dot = dot.swap_bytes() >> 8;
         }
+        self.show_dialogs();
         self.stop_clock(Unit::Show, start);
     }
 

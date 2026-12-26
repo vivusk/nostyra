@@ -8,12 +8,14 @@ use disc_image::{open_data_track, DiscReader, SECTOR_DATA_BYTES};
 pub const SECTOR: usize = SECTOR_DATA_BYTES;
 
 /// A file or a directory, on the disc or the memory stick.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Entry {
     pub name: String,
     pub sector: u32,
     pub size: u32,
     pub is_directory: bool,
+    /// The last change, in seconds since 1970, if it is on the memory stick.
+    pub time: Option<u64>,
 }
 
 pub struct Disc {
@@ -69,6 +71,7 @@ impl Disc {
                         sector: word(2),
                         size: word(10),
                         is_directory: record[25] & 2 != 0,
+                        time: None,
                     });
                 }
                 at = end;
@@ -86,6 +89,7 @@ impl Disc {
             sector: word(158),
             size: word(166),
             is_directory: true,
+            time: None,
         })
     }
 

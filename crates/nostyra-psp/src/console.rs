@@ -12,7 +12,9 @@ use crate::memory::{in_ram, MemoryBox};
 use crate::run::{run, Exit};
 use crate::stick::Stick;
 use crate::system::table::{find, Function};
-use crate::system::{files, own, status, Kernel, IMPORTS, RETURNS, THREADS};
+use crate::system::{
+    files, own, status, text, text_of, Kernel, IMPORTS, LIBRARIES, RETURNS, THREADS,
+};
 use crate::vram::in_vram;
 
 pub const WIDE: usize = 480;
@@ -130,6 +132,10 @@ impl Console {
         for code in [own::THREAD_ENDS, own::CALLBACK_ENDS, own::INTERRUPT_ENDS] {
             self.write_word(RETURNS + code % 16 * 16, code << 6 | 0xC);
         }
+        let folder = self.program_path.rsplit_once('/');
+        self.kernel.folder = folder
+            .and_then(|(folder, _)| text(folder))
+            .unwrap_or([0; 128]);
         let program = self.load_program(program)?;
         self.kernel.gp = program.gp;
         self.find_functions();
@@ -151,7 +157,9 @@ impl Console {
         self.memory.parts().forget_everything();
         self.memory.ram.fill(0);
         self.bus.scratch.fill(0);
+        let start = self.kernel.start;
         self.kernel = Kernel::new();
+        self.kernel.start = start;
         self.cpu = Cpu::new();
         self.clock = 0;
         self.half_cycle = half_cycle(222);
@@ -172,7 +180,10 @@ impl Console {
         }
         for number in 0..count {
             if self.functions[number].is_none() {
-                self.say(&format!("Nobody has {:08x}", self.kernel.imports[number]));
+                let library = usize::from(self.kernel.import_libraries[number]) % LIBRARIES;
+                let library = text_of(&self.kernel.libraries[library]);
+                let hash = self.kernel.imports[number];
+                self.say(&format!("Nobody has {library} {hash:08x}"));
             }
         }
     }

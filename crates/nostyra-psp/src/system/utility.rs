@@ -1,7 +1,7 @@
 //! The rest: the pad, power, dialogs, the drive, modules, and libraries for films and music
 //! that do nothing yet but say so in the right way.
 
-use super::{errors, object, status, wait, Dialog, Wait, THREADS};
+use super::{errors, object, status, wait, Wait, THREADS};
 use crate::clock::{half_cycle, MICROSECOND};
 use crate::console::Console;
 use crate::cpu::reg;
@@ -162,11 +162,9 @@ pub fn set_memory(c: &mut Console) -> u32 {
     to
 }
 
-/// 2026-01-01, 00:00. The machine has no other clock, so every start is the same.
-const START: u64 = 1_767_225_600;
-
-fn seconds(c: &Console) -> u64 {
-    START + c.clock / crate::clock::SECOND
+/// Seconds since 1970 on the player's clock. It was read once, when the console was turned on.
+pub fn seconds(c: &Console) -> u64 {
+    c.kernel.start + c.clock / crate::clock::SECOND
 }
 
 pub fn libc_time(c: &mut Console) -> u32 {
@@ -196,7 +194,7 @@ const DAYS: u64 = 719_162;
 
 pub fn current_tick(c: &mut Console) -> u32 {
     let to = c.a(0);
-    let ticks = (DAYS * 86_400 + START) * 1_000_000 + c.clock / MICROSECOND;
+    let ticks = (DAYS * 86_400 + c.kernel.start) * 1_000_000 + c.clock / MICROSECOND;
     c.write_long(to, ticks);
     0
 }
@@ -205,10 +203,9 @@ pub fn tick_resolution(_: &mut Console) -> u32 {
     1_000_000
 }
 
-/// A date: year, month, day, hour, minute, second as shorts, then microseconds.
-pub fn current_date(c: &mut Console) -> u32 {
-    let to = c.a(0);
-    let seconds = seconds(c);
+/// A date as programs get it: year, month, day, hour, minute, second as shorts, then
+/// microseconds.
+pub fn date(seconds: u64, microseconds: u32) -> [u8; 16] {
     // From the first of March of year 0 on, a leap day is the last day of its year.
     let days = seconds / 86_400 + 719_468;
     let (era, day) = (days / 146_097, days % 146_097);
@@ -220,10 +217,18 @@ pub fn current_date(c: &mut Console) -> u32 {
     let year = year + era * 400 + u64::from(month <= 2);
     let rest = seconds % 86_400;
     let values = [year, month, date, rest / 3600, rest / 60 % 60, rest % 60];
-    for (i, value) in values.into_iter().enumerate() {
-        c.write_bytes(to + 2 * i as u32, &(value as u16).to_le_bytes());
+    let mut bytes = [0; 16];
+    for (to, value) in bytes.as_chunks_mut::<2>().0.iter_mut().zip(values) {
+        *to = (value as u16).to_le_bytes();
     }
-    c.write_word(to + 12, (c.clock / MICROSECOND % 1_000_000) as u32);
+    bytes[12..].copy_from_slice(&microseconds.to_le_bytes());
+    bytes
+}
+
+pub fn current_date(c: &mut Console) -> u32 {
+    let microseconds = c.clock / MICROSECOND % 1_000_000;
+    let date = date(seconds(c), microseconds as u32);
+    c.write_bytes(c.a(0), &date);
     0
 }
 
@@ -291,105 +296,6 @@ pub fn activate_drive(c: &mut Console) -> u32 {
 pub fn disc_info(c: &mut Console) -> u32 {
     let to = c.a(0);
     c.write_word(to + 4, 0x10);
-    0
-}
-
-// Dialogs. A state goes on by one each time that the program asks for it.
-
-mod step {
-    pub const NONE: u32 = 0;
-    pub const BEGINS: u32 = 1;
-    pub const RUNS: u32 = 2;
-    pub const IS_DONE: u32 = 3;
-    pub const ENDS: u32 = 4;
-}
-
-fn ask(dialog: &mut Dialog) -> u32 {
-    let now = dialog.status;
-    dialog.status = match now {
-        step::BEGINS => step::RUNS,
-        step::ENDS => step::NONE,
-        _ => now,
-    };
-    now
-}
-
-pub fn start_savedata(c: &mut Console) -> u32 {
-    let parameters = c.a(0);
-    c.kernel.savedata = Dialog {
-        status: step::BEGINS,
-        parameters,
-        left: 2,
-    };
-    0
-}
-
-pub fn savedata_state(c: &mut Console) -> u32 {
-    ask(&mut c.kernel.savedata)
-}
-
-/// Saved games come later. Until then there are none, and saving works without doing
-/// anything.
-pub fn update_savedata(c: &mut Console) -> u32 {
-    let dialog = &mut c.kernel.savedata;
-    if dialog.status != step::RUNS {
-        return 0;
-    }
-    dialog.left = dialog.left.saturating_sub(1);
-    if dialog.left == 0 {
-        dialog.status = step::IS_DONE;
-        let parameters = dialog.parameters;
-        let mode = c.read_word(parameters + 48);
-        let result = match mode {
-            // Loading, in its several ways.
-            0 | 2 | 4 | 6 | 15 | 16 => errors::NO_DATA_TO_LOAD,
-            8 | 11 | 12 | 22 => errors::NO_DATA_FOR_LIST,
-            _ => 0,
-        };
-        c.say(&format!("Savedata in mode {mode}: {result:#x}"));
-        c.write_word(parameters + 28, result);
-    }
-    0
-}
-
-pub fn end_savedata(c: &mut Console) -> u32 {
-    c.kernel.savedata.status = step::ENDS;
-    0
-}
-
-pub fn start_message(c: &mut Console) -> u32 {
-    let parameters = c.a(0);
-    c.kernel.message = Dialog {
-        status: step::BEGINS,
-        parameters,
-        left: 2,
-    };
-    let text = c.read_text(parameters + 60, 512);
-    c.say(&format!("Message: {text}"));
-    0
-}
-
-pub fn message_state(c: &mut Console) -> u32 {
-    ask(&mut c.kernel.message)
-}
-
-/// Every question is answered with yes.
-pub fn update_message(c: &mut Console) -> u32 {
-    let dialog = &mut c.kernel.message;
-    if dialog.status == step::RUNS {
-        dialog.left = dialog.left.saturating_sub(1);
-        if dialog.left == 0 {
-            dialog.status = step::IS_DONE;
-            let parameters = dialog.parameters;
-            c.write_word(parameters + 28, 0);
-            c.write_word(parameters + 576, 1);
-        }
-    }
-    0
-}
-
-pub fn end_message(c: &mut Console) -> u32 {
-    c.kernel.message.status = step::ENDS;
     0
 }
 

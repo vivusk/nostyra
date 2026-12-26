@@ -98,7 +98,10 @@ fn a_reset_is_like_a_new_start() {
     let mut console = load_program();
     run(&mut console, 12, ALL);
     let expected = hash(&state(&mut console));
+    let start = console.kernel.start;
     Machine::reset(&mut console);
+    // Only the clock on the wall has gone on.
+    console.kernel.start = start;
     run(&mut console, 12, ALL);
     assert_eq!(hash(&state(&mut console)), expected);
 }

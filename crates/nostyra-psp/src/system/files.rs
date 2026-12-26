@@ -1,11 +1,13 @@
 //! Files on the disc and on the memory stick.
 
 use super::threads::result;
-use super::{errors, own, wait, Handle, Wait, HANDLES};
+use super::utility::{date, seconds};
+use super::{errors, own, text, text_of, wait, Handle, Wait, HANDLES};
 use crate::clock::{MICROSECOND, NEVER};
 use crate::console::Console;
 use crate::cpu::reg;
 use crate::disc::{Entry, SECTOR};
+use crate::stick::is_path;
 
 /// Kinds of handles.
 pub mod kind {
@@ -26,6 +28,16 @@ fn duration(bytes: u32) -> u64 {
     (100 + u64::from(bytes) / 8) * MICROSECOND
 }
 
+/// Bits of the flags for opening a file.
+mod flag {
+    pub const WRITES: u32 = 2;
+    pub const APPENDS: u32 = 0x100;
+    pub const CREATES: u32 = 0x200;
+    pub const CLEARS: u32 = 0x400;
+    /// Only if there is none yet.
+    pub const IS_NEW: u32 = 0x800;
+}
+
 /// Where a path leads.
 enum Place {
     /// With the parts of the path.
@@ -41,11 +53,18 @@ fn place(path: &str) -> Place {
     let (device, rest) = path.split_once(':').unwrap_or(("disc0", path));
     let device = device.to_ascii_lowercase();
     let parts = || {
-        let parts = rest.split(['/', '\\']);
+        let mut parts: Vec<String> = Vec::new();
+        for part in rest.split(['/', '\\']) {
+            match part {
+                "" | "." => {}
+                // There is nothing above the first directory.
+                ".." => {
+                    parts.pop();
+                }
+                _ => parts.push(part.to_owned()),
+            }
+        }
         parts
-            .filter(|part| !part.is_empty() && *part != ".")
-            .map(str::to_owned)
-            .collect::<Vec<_>>()
     };
     match device.as_str() {
         "disc0" | "umd0" | "umd1" | "umd" | "isofs" => {
@@ -65,12 +84,21 @@ fn place(path: &str) -> Place {
                 Place::Disc(parts)
             }
         }
-        "ms0" | "fatms0" | "fatms" | "ms" => Place::Stick(parts().join("/").to_ascii_uppercase()),
+        "ms0" | "fatms0" | "fatms" | "ms" => Place::Stick(parts().join("/")),
         _ => Place::Nowhere,
     }
 }
 
+/// Of the memory stick that programs see: 1 GiB, by clusters of 32 KiB.
+pub const CLUSTER: u32 = 0x8000;
+const CLUSTERS: u32 = 0x8000;
+
 impl Console {
+    pub fn free_clusters(&self) -> u32 {
+        let used = self.stick.used(CLUSTER.into()) / u64::from(CLUSTER);
+        CLUSTERS.saturating_sub(used as u32)
+    }
+
     fn handle(&mut self, number: u32) -> Result<&mut Handle, u32> {
         self.kernel
             .handles
@@ -119,18 +147,61 @@ impl Console {
                     ..Handle::default()
                 })
             }
-            Place::Stick(name) => {
-                let creates = flags & 0x200 != 0;
-                let Some(number) = self.stick.open(&name, creates, flags & 0x400 != 0) else {
-                    return errors::NOT_FOUND;
-                };
-                self.add_handle(Handle {
-                    kind: kind::STICK_FILE,
-                    place: number,
-                    ..Handle::default()
-                })
-            }
+            Place::Stick(name) => self.open_on_stick(&name, flags),
             Place::Nowhere => errors::NOT_FOUND,
+        }
+    }
+
+    fn open_on_stick(&mut self, name: &str, flags: u32) -> u32 {
+        let Some(path) = text(name).filter(|_| is_path(name)) else {
+            return errors::NOT_FOUND;
+        };
+        let time = seconds(self);
+        let is_there = self.stick.is_file(name);
+        if is_there && flags & flag::CREATES != 0 && flags & flag::IS_NEW != 0 {
+            return errors::FILE_EXISTS;
+        }
+        if !is_there {
+            if flags & flag::CREATES == 0 {
+                return errors::NOT_FOUND;
+            }
+            if !self.stick.make_file(name, time) {
+                return errors::NO_SPACE;
+            }
+        } else if flags & flag::WRITES != 0 && flags & flag::CLEARS != 0 {
+            self.stick.clear(name, time);
+        }
+        let number = self.add_handle(Handle {
+            kind: kind::STICK_FILE,
+            flags,
+            name: path,
+            ..Handle::default()
+        });
+        if flags & flag::APPENDS != 0 {
+            let size = self.stick.size(name);
+            if let Ok(handle) = self.handle(number) {
+                handle.at = size;
+            }
+        }
+        number
+    }
+
+    /// Whether a file is open that the program may not have written to its end.
+    pub fn is_writing(&self) -> bool {
+        let mut handles = self.kernel.handles.iter();
+        handles.any(|handle| {
+            handle.is_used && handle.kind == kind::STICK_FILE && handle.flags & flag::WRITES != 0
+        })
+    }
+
+    /// Brings the memory stick to the computer. Whether that has worked.
+    pub fn save_stick(&mut self) -> bool {
+        match self.stick.flush() {
+            Ok(()) => true,
+            Err(error) => {
+                self.message = Some(error);
+                false
+            }
         }
     }
 
@@ -177,7 +248,10 @@ impl Console {
                 }
             }
             kind::STICK_FILE => {
-                let data = self.stick.read(handle.place, handle.at, size);
+                let name = text_of(&handle.name);
+                let Some(data) = self.stick.read(&name, handle.at, size) else {
+                    return (errors::BAD_FILE, 0);
+                };
                 let count = data.len() as u32;
                 (data, count)
             }
@@ -200,12 +274,15 @@ impl Console {
             Ok(handle) => *handle,
             Err(error) => return error,
         };
-        if handle.kind != kind::STICK_FILE {
+        if handle.kind != kind::STICK_FILE || handle.flags & flag::WRITES == 0 {
             return errors::BAD_FILE;
         }
         let size = self.room(from, size);
         let bytes = self.read_bytes(from, size as usize);
-        self.stick.write(handle.place, handle.at, &bytes);
+        let (name, time) = (text_of(&handle.name), seconds(self));
+        if !self.stick.write(&name, handle.at, &bytes, time) {
+            return errors::NO_SPACE;
+        }
         if let Ok(handle) = self.handle(number) {
             handle.at += size;
         }
@@ -215,7 +292,7 @@ impl Console {
     fn seek(&mut self, number: u32, offset: i64, whence: u32) -> Result<u64, u32> {
         let mut handle = *self.handle(number)?;
         if handle.kind == kind::STICK_FILE {
-            handle.size = self.stick.size(handle.place);
+            handle.size = self.stick.size(&text_of(&handle.name));
         }
         let from = match whence {
             0 => 0,
@@ -255,9 +332,10 @@ impl Console {
         self.write_word(to, mode);
         self.write_word(to + 4, attributes);
         self.write_long(to + 8, entry.size.into());
-        // Three dates: 2005-01-01.
-        for date in 0..3 {
-            self.write_bytes(to + 16 + 16 * date, &[0xD5, 7, 1, 0, 1, 0]);
+        // Three dates, on discs 2005-01-01.
+        let date = date(entry.time.unwrap_or(1_104_537_600), 0);
+        for i in 0..3 {
+            self.write_bytes(to + 16 + 16 * i, &date);
         }
         self.write_word(to + 64, entry.sector);
     }
@@ -269,16 +347,26 @@ impl Console {
                 name: String::new(),
                 sector,
                 size,
-                is_directory: false,
+                ..Entry::default()
             }),
             Place::Stick(name) => self.stick.look(&name),
             _ => None,
         }
     }
 
-    /// The path that a program gives.
+    /// The path that a program gives, from its device on.
     pub fn path(&self, address: u32) -> String {
-        self.read_text(address, 1024)
+        let path = self.read_text(address, 1024);
+        if path.contains(':') {
+            return path;
+        }
+        let folder = text_of(&self.kernel.folder);
+        let device = folder.split(':').next().unwrap_or("");
+        if path.starts_with(['/', '\\']) {
+            format!("{device}:{path}")
+        } else {
+            format!("{folder}/{path}")
+        }
     }
 }
 
@@ -318,10 +406,11 @@ pub fn open_async(c: &mut Console) -> u32 {
 
 pub fn close(c: &mut Console) -> u32 {
     let number = c.a(0);
-    result(c.handle(number).map(|handle| {
-        *handle = Handle::default();
-        0
-    }))
+    let old = c.handle(number).map(std::mem::take);
+    if old.is_ok_and(|old| old.kind == kind::STICK_FILE && old.flags & flag::WRITES != 0) {
+        c.save_stick();
+    }
+    result(old.map(|_| 0))
 }
 
 pub fn close_async(c: &mut Console) -> u32 {
@@ -403,6 +492,7 @@ fn fetch(c: &mut Console, number: u32, to: u32) -> u32 {
     handle.busy_until = NEVER;
     if handle.closes {
         *handle = Handle::default();
+        c.save_stick();
     }
     if to != 0 {
         c.write_long(to, value);
@@ -470,13 +560,13 @@ pub fn open_directory(c: &mut Console) -> u32 {
     let Some(entry) = c.look(&path).filter(|entry| entry.is_directory) else {
         return errors::NOT_FOUND;
     };
-    let kind = if matches!(place(&path), Place::Stick(_)) {
-        kind::STICK_DIRECTORY
-    } else {
-        kind::DISC_DIRECTORY
+    let (kind, name) = match place(&path) {
+        Place::Stick(name) => (kind::STICK_DIRECTORY, text(&name)),
+        _ => (kind::DISC_DIRECTORY, None),
     };
     c.add_handle(Handle {
         kind,
+        name: name.unwrap_or([0; 128]),
         place: entry.sector,
         size: entry.size,
         ..Handle::default()
@@ -494,13 +584,15 @@ pub fn read_directory(c: &mut Console) -> u32 {
     };
     let index = handle.at as usize - 1;
     let entry = if handle.kind == kind::STICK_DIRECTORY {
-        c.stick.list(handle.place).into_iter().nth(index)
+        {
+            c.stick.list(&text_of(&handle.name)).into_iter().nth(index)
+        }
     } else {
         let disc = c.disc.as_mut();
         disc.and_then(|disc| disc.list(handle.place, handle.size).into_iter().nth(index))
     };
     let Some(entry) = entry else {
-        return 0;
+        return c.delay(duration(0), 0);
     };
     c.write_stat(to, &entry);
     let mut name = [0; 256];
@@ -508,16 +600,36 @@ pub fn read_directory(c: &mut Console) -> u32 {
     let count = bytes.len().min(255);
     name[..count].copy_from_slice(&bytes[..count]);
     c.write_bytes(to + 88, &name);
-    1
+    c.delay(duration(0), 1)
 }
 
 pub fn make_directory(c: &mut Console) -> u32 {
     match place(&c.path(c.a(0))) {
-        Place::Stick(name) => {
-            c.stick.make_directory(&name);
+        Place::Stick(name) if c.stick.look(&name).is_some() => errors::FILE_EXISTS,
+        Place::Stick(name) if c.stick.make_directory(&name, seconds(c)) => {
+            c.save_stick();
             0
         }
         _ => errors::NOT_FOUND,
+    }
+}
+
+pub fn remove_directory(c: &mut Console) -> u32 {
+    match place(&c.path(c.a(0))) {
+        Place::Stick(name) if c.stick.remove_directory(&name) => 0,
+        _ => errors::NOT_FOUND,
+    }
+}
+
+pub fn change_folder(c: &mut Console) -> u32 {
+    let path = c.path(c.a(0));
+    let is_there = c.look(&path).is_some_and(|entry| entry.is_directory);
+    match text(path.trim_end_matches('/')).filter(|_| is_there) {
+        Some(folder) => {
+            c.kernel.folder = folder;
+            0
+        }
+        None => errors::NOT_FOUND,
     }
 }
 
@@ -529,8 +641,17 @@ pub fn remove(c: &mut Console) -> u32 {
 }
 
 pub fn rename(c: &mut Console) -> u32 {
-    match (place(&c.path(c.a(0))), place(&c.path(c.a(1)))) {
-        (Place::Stick(from), Place::Stick(to)) if c.stick.rename(&from, &to) => 0,
+    let (from, time) = (c.path(c.a(0)), seconds(c));
+    let to = c.read_text(c.a(1), 1024);
+    let to = if to.contains([':', '/', '\\']) {
+        c.path(c.a(1))
+    } else {
+        // A name alone stays in the same directory.
+        let folder = from.rfind(['/', '\\', ':']).map_or(0, |at| at + 1);
+        format!("{}{to}", &from[..folder])
+    };
+    match (place(&from), place(&to)) {
+        (Place::Stick(from), Place::Stick(to)) if c.stick.rename(&from, &to, time) => 0,
         _ => errors::NOT_FOUND,
     }
 }
@@ -552,7 +673,8 @@ pub fn control_device(c: &mut Console) -> u32 {
         // How much room it has: clusters, free ones, sectors of a cluster and their size.
         0x0242_5818 => {
             let list = c.read_word(from);
-            for (i, value) in [0x1_0000, 0xC000, 0xC000, 512, 64].into_iter().enumerate() {
+            let free = c.free_clusters();
+            for (i, value) in [CLUSTERS, free, free, 512, 64].into_iter().enumerate() {
                 c.write_word(list + 4 * i as u32, value);
             }
         }

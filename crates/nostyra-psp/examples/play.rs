@@ -3,7 +3,8 @@
 //! with steps such as `600` (pictures), `start:5` (a button for so many pictures), `shot`,
 //! `threads:3`, `hash`, `where`, `log` (what the program says), `trace` (all calls of the
 //! system), `quiet`, `save:<file>` and `load:<file>` (states), `ram:<file>`, `kinds` (with the
-//! feature `profile`); `stick:<right>,<down>` leaves the stick there, in percent.
+//! feature `profile`); `stick:<right>,<down>` leaves the stick there, in percent;
+//! `stick-in:<folder>` puts the memory stick there.
 
 use std::error::Error;
 use std::fs;
@@ -12,7 +13,7 @@ use std::path::Path;
 use std::sync::OnceLock;
 use std::time::Instant;
 
-use nostyra_core_kit::SavedState;
+use nostyra_core_kit::{Machine, SavedState};
 use nostyra_psp_libretro::console::{Console, HIGH, WIDE};
 
 const BUTTONS: [(&str, u32); 12] = [
@@ -87,6 +88,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                     return Err("the state does not fit".into());
                 }
             }
+            "stick-in" => console.set_save_directory(Path::new(value)),
             "threads" => console.set_threads(value.parse()?),
             "log" => console.log = Some(|text| println!("  {text}")),
             "trace" => {

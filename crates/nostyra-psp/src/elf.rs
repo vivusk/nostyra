@@ -186,12 +186,25 @@ impl Console {
         }
     }
 
+    /// The number of a library, by its name. The last one is for all that are too many.
+    fn library(&mut self, name: u32) -> u8 {
+        let name = self.name(name);
+        let libraries = &mut self.kernel.libraries;
+        let place = libraries
+            .iter()
+            .position(|known| *known == name || known[0] == 0)
+            .unwrap_or(libraries.len() - 1);
+        libraries[place] = name;
+        place as u8
+    }
+
     /// Turns imported functions into calls of the system.
     fn link(&mut self, from: u32, to: u32) {
         let mut at = from;
-        while at + 20 <= to {
+        while at.saturating_add(20) <= to {
             let sizes = self.read_word(at + 8);
             let (hashes, places) = (self.read_word(at + 12), self.read_word(at + 16));
+            let library = self.library(self.read_word(at));
             for i in 0..sizes >> 16 {
                 let number = self.kernel.import_count;
                 if number as usize >= IMPORTS {
@@ -199,6 +212,7 @@ impl Console {
                 }
                 self.kernel.import_count += 1;
                 self.kernel.imports[number as usize] = self.read_word(hashes + 4 * i);
+                self.kernel.import_libraries[number as usize] = library;
                 let place = places + 8 * i;
                 self.write_word(place, 0x03E0_0008);
                 self.write_word(place + 4, number << 6 | 0xC);

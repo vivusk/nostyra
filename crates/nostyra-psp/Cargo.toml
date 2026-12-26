@@ -19,6 +19,8 @@ profile = []
 [dependencies]
 content-file-source.workspace = true
 disc-image.workspace = true
+# Draws the text of the system's dialogs.
+fontdue.workspace = true
 nostyra-core-kit.workspace = true
 
 [dev-dependencies]

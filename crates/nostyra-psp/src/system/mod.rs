@@ -2,10 +2,12 @@
 //! instruction that has a number; which function that is, the program's own list says.
 
 pub mod blocks;
+pub mod dialog;
 pub mod errors;
 pub mod files;
 pub mod film;
 pub mod graphics;
+pub mod savedata;
 pub mod sound;
 pub mod sync;
 pub mod table;
@@ -19,11 +21,16 @@ use crate::cpu::Cpu;
 use crate::ge::List;
 
 /// Functions that a program may import.
-pub const IMPORTS: usize = 2048;
+pub const IMPORTS: usize = 4096;
+/// Libraries that they come from.
+pub const LIBRARIES: usize = 64;
 pub const THREADS: usize = 128;
-pub const OBJECTS: usize = 512;
+pub const OBJECTS: usize = 2048;
 pub const HANDLES: usize = 64;
 pub const LISTS: usize = 64;
+
+/// 2026-01-01, 00:00: when the console is turned on if nobody says when that is.
+const START: u64 = 1_767_225_600;
 
 /// Where the system keeps its own code, in memory that programs do not use.
 pub const RETURNS: u32 = 0x0800_0000;
@@ -169,6 +176,9 @@ pub mod object {
     pub const MAILBOX: u8 = 11;
 }
 
+/// Numbers of an object.
+const VALUES: usize = 10;
+
 /// Anything that a program makes and gets a number for. What the values mean, the functions
 /// for its kind know.
 #[derive(Clone, Copy)]
@@ -176,7 +186,7 @@ pub struct Object {
     pub uid: u32,
     pub kind: u8,
     pub name: [u8; 32],
-    pub values: [u32; 6],
+    pub values: [u32; VALUES],
     pub time: u64,
 }
 
@@ -186,7 +196,7 @@ impl Default for Object {
             uid: 0,
             kind: object::FREE,
             name: [0; 32],
-            values: [0; 6],
+            values: [0; VALUES],
             time: NEVER,
         }
     }
@@ -220,6 +230,24 @@ impl StateItem for List {
     }
 }
 
+/// A path in a state, with zeros at its end.
+pub type Text = [u8; 128];
+
+/// `None` if it is too long.
+pub fn text(from: &str) -> Option<Text> {
+    let mut text = [0; 128];
+    // There is always a zero.
+    text.get_mut(..from.len())
+        .filter(|_| from.len() < 128)?
+        .copy_from_slice(from.as_bytes());
+    Some(text)
+}
+
+pub fn text_of(text: &[u8]) -> String {
+    let end = text.iter().position(|&byte| byte == 0);
+    String::from_utf8_lossy(&text[..end.unwrap_or(text.len())]).into_owned()
+}
+
 /// A function of the program that is called in between.
 #[derive(Clone, Copy, Default)]
 pub struct Interrupt {
@@ -232,12 +260,16 @@ pub struct Interrupt {
 state_fields!(Interrupt: entry, arguments, alarm);
 
 /// An open file or directory.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 pub struct Handle {
     pub is_used: bool,
     pub kind: u8,
-    /// The first sector on the disc, or the number of a file in the memory stick.
+    /// How the program has opened it.
+    pub flags: u32,
+    /// The first sector on the disc.
     pub place: u32,
+    /// The path on the memory stick.
+    pub name: Text,
     pub size: u32,
     pub at: u32,
     pub result: u64,
@@ -247,7 +279,25 @@ pub struct Handle {
     pub closes: bool,
 }
 
-state_fields!(Handle: is_used, kind, place, size, at, result, busy_until, has_result, closes);
+impl Default for Handle {
+    fn default() -> Self {
+        Self {
+            is_used: false,
+            kind: 0,
+            flags: 0,
+            place: 0,
+            name: [0; 128],
+            size: 0,
+            at: 0,
+            result: 0,
+            busy_until: 0,
+            has_result: false,
+            closes: false,
+        }
+    }
+}
+
+state_fields!(Handle: is_used, kind, flags, place, name, size, at, result, busy_until, has_result, closes);
 
 /// One of the eight channels, or the ninth that takes everything at once.
 #[derive(Clone, Copy, Default)]
@@ -266,11 +316,19 @@ state_fields!(Channel: is_reserved, length, format, free_at);
 pub struct Dialog {
     pub status: u32,
     pub parameters: u32,
-    /// Pictures that it is there for.
+    /// Pictures until it goes on.
     pub left: u32,
+    /// What it shows, and what is chosen there: see `dialog.rs`.
+    pub page: u32,
+    pub chosen: u32,
+    pub says_yes: bool,
+    /// Buttons that were pressed before, so that one press is not two.
+    pub pressed: u32,
+    /// For later.
+    pub values: [u32; 4],
 }
 
-state_fields!(Dialog: status, parameters, left);
+state_fields!(Dialog: status, parameters, left, page, chosen, says_yes, pressed, values);
 
 pub struct Kernel {
     pub threads: Vec<Thread>,
@@ -278,6 +336,9 @@ pub struct Kernel {
     /// The function for each number, by its name's hash.
     pub imports: Vec<u32>,
     pub import_count: u32,
+    /// The number of the library for each of them, and the libraries' names.
+    pub import_libraries: Vec<u8>,
+    pub libraries: Vec<[u8; 32]>,
     pub next_uid: u32,
     /// The thread that runs, or [`THREADS`].
     pub current: u32,
@@ -308,6 +369,10 @@ pub struct Kernel {
     pub stop: [u32; 3],
 
     pub handles: [Handle; HANDLES],
+    /// The folder for paths that do not say where they begin.
+    pub folder: Text,
+    /// When the console was turned on, in seconds since 1970 on the player's clock.
+    pub start: u64,
     pub channels: [Channel; 9],
     pub pad: [u32; 2],
     pub pad_before: u32,
@@ -335,6 +400,12 @@ impl StateItem for Kernel {
         }
         for import in &mut self.imports {
             codec.item(import);
+        }
+        for library in &mut self.import_libraries {
+            codec.item(library);
+        }
+        for name in &mut self.libraries {
+            codec.item(name);
         }
         macro_rules! fields {
             ($($field:ident),* $(,)?) => {
@@ -367,6 +438,8 @@ impl StateItem for Kernel {
             drawn_at,
             stop,
             handles,
+            folder,
+            start,
             channels,
             pad,
             pad_before,
@@ -388,6 +461,8 @@ impl Kernel {
             objects: vec![Object::default(); OBJECTS],
             imports: vec![0; IMPORTS],
             import_count: 0,
+            import_libraries: vec![0; IMPORTS],
+            libraries: vec![[0; 32]; LIBRARIES],
             next_uid: 0x100,
             current: THREADS as u32,
             first_order: 0,
@@ -412,6 +487,8 @@ impl Kernel {
             drawn_at: NEVER,
             stop: [0; 3],
             handles: [Handle::default(); HANDLES],
+            folder: [0; 128],
+            start: START,
             channels: [Channel::default(); 9],
             pad: [0, 0x8080],
             pad_before: 0,
@@ -433,7 +510,16 @@ impl Kernel {
     }
 
     /// Makes an object. `None` if there are too many.
-    pub fn add(&mut self, kind: u8, name: [u8; 32], values: [u32; 6]) -> Option<u32> {
+    pub fn add<const N: usize>(
+        &mut self,
+        kind: u8,
+        name: [u8; 32],
+        first: [u32; N],
+    ) -> Option<u32> {
+        let mut values = [0; VALUES];
+        for (value, first) in values.iter_mut().zip(first) {
+            *value = first;
+        }
         let uid = self.new_uid();
         let mut objects = self.objects.iter();
         let place = objects.position(|object| object.kind == object::FREE)?;
@@ -491,3 +577,26 @@ impl Default for Kernel {
         Self::new()
     }
 }
+
+/// A console with a program that does nothing.
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+pub fn idle_console() -> crate::console::Console {
+    use crate::console::Console;
+    // An ELF file with an empty description of the module, and one instruction.
+    let mut file = b"\x7FELF\x01\x01\x01".to_vec();
+    file.resize(16, 0);
+    let place = 0x0880_4000;
+    for word in [2 | 8 << 16, 1, place, 52, 0, 0, 52 | 32 << 16, 1, 0] {
+        file.extend(u32::to_le_bytes(word));
+    }
+    for word in [1, 84, place, 84, 64, 64, 7, 4] {
+        file.extend(u32::to_le_bytes(word));
+    }
+    file.resize(84 + 64, 0);
+    Console::with_program(file).expect("the program starts")
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod dialog_tests;

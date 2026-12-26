@@ -6,25 +6,14 @@ use crate::system::table::hash_of;
 /// Somewhere in memory for what functions write.
 const DATA: u32 = 0x0890_0000;
 
-/// A console with a program that does nothing, and threads that nobody runs.
+/// A console, and threads that nobody runs.
 struct Desk {
     console: Console,
 }
 
 impl Desk {
     fn new() -> Self {
-        // An ELF file with an empty description of the module, and one instruction.
-        let mut file = b"\x7FELF\x01\x01\x01".to_vec();
-        file.resize(16, 0);
-        let place = 0x0880_4000;
-        for word in [2 | 8 << 16, 1, place, 52, 0, 0, 52 | 32 << 16, 1, 0] {
-            file.extend(u32::to_le_bytes(word));
-        }
-        for word in [1, 84, place, 84, 64, 64, 7, 4] {
-            file.extend(u32::to_le_bytes(word));
-        }
-        file.resize(84 + 64, 0);
-        let console = Console::with_program(file).expect("the program starts");
+        let console = crate::system::idle_console();
         Self { console }
     }
 

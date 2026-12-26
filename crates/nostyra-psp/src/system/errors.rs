@@ -2,6 +2,8 @@
 
 pub const ILLEGAL_ADDRESS: u32 = 0x8000_0103;
 pub const NOT_FOUND: u32 = 0x8001_0002;
+pub const FILE_EXISTS: u32 = 0x8001_0011;
+pub const NO_SPACE: u32 = 0x8001_001C;
 pub const BAD_FILE: u32 = 0x8001_0009;
 pub const BAD_ARGUMENT: u32 = 0x8001_0016;
 pub const TOO_MANY_FILES: u32 = 0x8001_0018;
