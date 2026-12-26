@@ -63,9 +63,11 @@ pub struct GdRom {
     pub player: Player,
     /// Nobody has been told yet that the drive was open.
     pub was_open: bool,
+    /// The disc in the drive could not be started. The menu waits for another one.
+    pub is_refused: bool,
 }
 state_fields!(GdRom: request, progress, results, command, parameters, is_waiting, position,
-    stream, player, was_open);
+    stream, player, was_open, is_refused);
 
 impl Bus {
     pub fn read_drive(&mut self, offset: u32) -> u32 {
@@ -271,8 +273,10 @@ impl Bus {
             return;
         }
         let mut has_changed = false;
-        for (at, word) in (target..).step_by(4).zip(words) {
+        let mut at = target;
+        for word in words {
             has_changed |= memory.write32(at, *word);
+            at = at.wrapping_add(4);
         }
         self.code_changed(has_changed);
     }

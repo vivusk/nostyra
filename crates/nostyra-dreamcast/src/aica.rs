@@ -710,7 +710,12 @@ impl Aica {
     pub fn set_date(&mut self, seconds: i64, now: u64) {
         /// The calendar begins in 1950.
         const TWENTY_YEARS: i64 = 631_152_000;
-        self.calendar = (seconds + TWENTY_YEARS) as u32;
+        self.set_calendar((seconds + TWENTY_YEARS) as u32, now);
+    }
+
+    /// Seconds since 1950.
+    pub fn set_calendar(&mut self, seconds: u32, now: u64) {
+        self.calendar = seconds;
         self.calendar_since = now;
     }
 

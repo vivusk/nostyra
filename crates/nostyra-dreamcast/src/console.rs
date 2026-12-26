@@ -89,9 +89,23 @@ impl Console {
         Ok(console)
     }
 
-    /// Puts the program into a new machine.
+    /// Turns a new machine on. If its program cannot be started, it runs all the same: it
+    /// waits in the menu for another disc.
     fn start(&mut self) -> Result<(), String> {
         self.bus.flash = bios::new_settings(self.region);
+        let result = self.load_program();
+        // The head of a disc would cover some of this.
+        bios::start(&mut self.cpu, &mut self.memory.parts(), &self.bus.flash);
+        if result.is_err() {
+            bios::enter_menu(&mut self.cpu);
+            self.bus.drive.is_refused = true;
+        }
+        self.bus.start_video();
+        self.bus.schedule(Event::Sound, 0);
+        result
+    }
+
+    fn load_program(&mut self) -> Result<(), String> {
         let mut memory = self.memory.parts();
         if let Some(program) = &self.program {
             for (address, data) in
@@ -104,14 +118,11 @@ impl Console {
             memory.write(bios::HEAD_AT, &disc.head);
             memory.write(bios::PROGRAM_AT, &program);
         }
-        // The head of a disc would cover some of this.
-        bios::start(&mut self.cpu, &mut memory, &self.bus.flash);
-        self.bus.start_video();
-        self.bus.schedule(Event::Sound, 0);
         Ok(())
     }
 
-    /// Turns it off and on again. The disc and the drawing threads stay.
+    /// Turns it off and on again. The disc, the memory cards, the calendar with its battery
+    /// and the drawing threads stay.
     pub fn reset(&mut self) {
         let old = std::mem::take(&mut self.bus);
         self.bus.drive.discs = old.drive.discs;
@@ -121,6 +132,8 @@ impl Console {
         self.bus.pvr.vram.touch_all();
         self.bus.pvr.renderer.forget(&mut self.bus.pvr.vram);
         self.bus.profile = old.profile;
+        let calendar = old.aica.seconds(self.clock);
+        self.bus.aica.set_calendar(calendar, 0);
         self.cpu = Cpu::new();
         self.clock = 0;
         let mut memory = self.memory.parts();
@@ -174,8 +187,12 @@ impl Console {
         if wants_video {
             self.show();
         }
-        // Without a disc, the program goes on asking.
-        if std::mem::take(&mut self.bus.is_over) && self.bus.drive.discs.disc().is_some() {
+        // The menu goes on asking until there is a disc that may start.
+        let drive = &mut self.bus.drive;
+        if std::mem::take(&mut self.bus.is_over)
+            && !drive.is_refused
+            && drive.discs.disc().is_some()
+        {
             self.reset();
         }
     }

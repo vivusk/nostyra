@@ -8,6 +8,8 @@
 mod aica;
 mod arm;
 mod asic;
+#[cfg(test)]
+mod battery_tests;
 mod bios;
 mod bump;
 pub mod bus;

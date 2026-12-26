@@ -68,6 +68,12 @@ pub fn start(cpu: &mut Cpu, memory: &mut Memory<'_>, flash: &[u8]) {
     cpu.pc = PROGRAM_AT;
 }
 
+/// The program is over, or there is none: from now on the menu runs.
+pub fn enter_menu(cpu: &mut Cpu) {
+    cpu.pc = FUNCTIONS + 0xE0;
+    cpu.r[4] = 1;
+}
+
 /// Name of the machine, then the five signs for its region.
 fn write_identity(memory: &mut Memory<'_>, flash: &[u8]) -> bool {
     let name = flash.get(0x1_A056..0x1_A05E).unwrap_or(&[0; 8]);
@@ -124,7 +130,7 @@ pub fn serve(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus) {
         0xE0 => {
             bus.messages.note(|| format!("the program ends: {a:X}"));
             bus.is_over = true;
-            cpu.pc = FUNCTIONS + 0xE0;
+            enter_menu(cpu);
             0
         }
         _ => {

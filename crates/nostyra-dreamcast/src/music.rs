@@ -84,8 +84,10 @@ pub struct Player {
     repeats: u32,
     /// Silent sectors since the end.
     after_end: u32,
+    /// The sector that the chip got last has begun one of the repeats that are counted.
+    has_repeated: bool,
 }
-state_fields!(Player: status, range, next, heard, repeats, after_end);
+state_fields!(Player: status, range, next, heard, repeats, after_end, has_repeated);
 
 impl Default for Player {
     fn default() -> Self {
@@ -96,6 +98,7 @@ impl Default for Player {
             heard: 0,
             repeats: 0,
             after_end: 0,
+            has_repeated: false,
         }
     }
 }
@@ -104,10 +107,12 @@ impl Player {
     /// The next sector for the chip, or `None` behind the end.
     fn advance(&mut self) -> Option<u32> {
         let [first, end] = self.range;
+        self.has_repeated = false;
         if self.next >= end && self.repeats > 0 && first < end {
             self.next = first;
             if self.repeats <= LAST_COUNT {
                 self.repeats -= 1;
+                self.has_repeated = true;
             }
         }
         if self.next >= end {
@@ -128,6 +133,7 @@ impl Bus {
         (player.next, player.heard) = (first, first);
         player.repeats = repeats & 15;
         player.after_end = 0;
+        player.has_repeated = false;
         self.schedule(Event::Music, time_of(sample_at(self.now) + 1));
     }
 
@@ -158,8 +164,11 @@ impl Bus {
     pub fn pause_music(&mut self) {
         if self.drive.player.status == status::PLAYS {
             self.stop_music(status::PAUSED);
-            self.drive.player.next = self.drive.player.heard;
-            self.drive.player.after_end = 0;
+            // The chip forgets the sector that nobody has heard yet.
+            let player = &mut self.drive.player;
+            player.next = player.heard;
+            player.after_end = 0;
+            player.repeats += u32::from(std::mem::take(&mut player.has_repeated));
         }
     }
 

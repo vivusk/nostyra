@@ -3,7 +3,7 @@
 use super::*;
 use crate::bus::CLOCK;
 use crate::disc::Discs;
-use crate::disc_kit::{sample, write_disc, Folder, END, SECOND, THIRD};
+use crate::disc_kit::{sample, write_disc, Folder, END, PAUSE as GAP, SECOND, THIRD};
 use crate::memory::MemoryBox;
 
 const PLAY_TRACKS: u32 = 20;
@@ -97,11 +97,12 @@ fn a_track_is_played_to_its_end_as_often_as_wanted() {
     let mut player = Player::new("track");
     player.command(PLAY_TRACKS, [2, 2, 1, 0]);
     assert_eq!(player.bus.drive_status(), 3);
-    player.run(9);
+    player.run(6);
     let [kind, track, within, frame] = player.position();
     assert_eq!((kind, track, frame - within), (status::PLAYS, 2, SECOND));
     player.run(10);
-    let once = sectors(SECOND, THIRD);
+    // The gap before the next track does not belong to it.
+    let once = sectors(SECOND, GAP);
     assert!(player.heard() == [once.clone(), once].concat());
     assert_eq!(player.position()[0], status::ENDED);
     assert!(!player.bus.aica.chip.music.is_on);
@@ -140,6 +141,36 @@ fn music_goes_on_where_it_was_paused_and_ends_when_the_head_moves() {
     player.run(3);
     assert!(player.heard().is_empty());
     assert_eq!(player.position()[0], status::NONE);
+}
+
+/// The chip has the first sector of the next turn by then, but nobody has heard it.
+#[test]
+fn a_pause_in_the_last_sector_costs_no_repeat() {
+    for sectors_before in 1..=12 {
+        let mut player = Player::new("last");
+        player.command(PLAY_SECTORS, [THIRD, END, 2, 0]);
+        player.run(sectors_before);
+        player.command(PAUSE, [0; 4]);
+        player.command(RELEASE, [0; 4]);
+        player.run(20);
+        let once = END - THIRD;
+        // The sector that was heard comes again.
+        let heard = player.heard().len() / SECTOR;
+        let expected = (3 * once) as usize;
+        assert!(
+            (expected..=expected + 1).contains(&heard),
+            "{sectors_before}: {heard}"
+        );
+        assert_eq!(player.position()[0], status::ENDED);
+    }
+}
+
+#[test]
+fn data_is_silent() {
+    let mut player = Player::new("data");
+    player.command(PLAY_SECTORS, [SECOND - 3, SECOND + 1, 0, 0]);
+    player.run(8);
+    assert!(player.heard() == sectors(SECOND, SECOND + 1));
 }
 
 #[test]

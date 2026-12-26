@@ -29,6 +29,11 @@ impl Bus {
         self.due[Event::Tray as usize] = NEVER;
         self.drive.discs.is_out = true;
         self.stop_music(status::NONE);
+        // The rest of a stream would come from the next disc.
+        if self.drive.progress == progress::STREAMING {
+            self.drive.progress = progress::FAILED;
+            self.drive.results[0] = trouble::NO_DISC;
+        }
     }
 
     pub fn close_tray(&mut self) {
@@ -40,6 +45,7 @@ impl Bus {
     pub fn tray_event(&mut self) {
         self.drive.discs.is_out = false;
         self.drive.was_open = true;
+        self.drive.is_refused = false;
     }
 
     /// Whether the drive has a disc for the program. If not, its command fails.
