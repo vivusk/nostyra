@@ -7,12 +7,14 @@ use crate::face::{BLOCKS, LANES, SIDE};
 use crate::halves;
 use crate::paint::Colors;
 use crate::pvr::{reg, Registers};
-use crate::scene::{Scene, Target, Tile};
+use crate::scene::{Scene, Target};
 use crate::texture::{five, six};
 use crate::vram::{narrow, read_words, Vram, VRAM};
 
 /// The colours of a tile as they go to memory.
 pub struct Output {
+    /// Its place among the tiles of the picture.
+    pub number: usize,
     x: u32,
     y: u32,
     /// Dots in a row.
@@ -82,6 +84,7 @@ fn pack32(control: u32, colors: &Colors) -> [u32; LANES] {
 impl Output {
     pub fn new() -> Self {
         Self {
+            number: 0,
             x: 0,
             y: 0,
             width: SIDE as u32,
@@ -89,7 +92,9 @@ impl Output {
         }
     }
 
-    pub fn set(&mut self, tile: &Tile, scene: &Scene, colors: &[Colors; BLOCKS]) {
+    pub fn set(&mut self, number: usize, scene: &Scene, colors: &[Colors; BLOCKS]) {
+        let tile = &scene.tiles[number];
+        self.number = number;
         let is_narrowed = scene.target.is_narrowed;
         self.width = SIDE as u32 >> u32::from(is_narrowed);
         (self.x, self.y) = (tile.x * self.width, tile.y * SIDE as u32);
@@ -178,10 +183,12 @@ fn write_row(at: u32, bytes: &[u8], is_texture: bool, vram: &mut Vram) {
     }
 }
 
-/// Puts a whole picture into memory.
-pub fn write(tiles: &[Output], target: &Target, vram: &mut Vram) {
+/// Puts a whole picture into memory. Threads finish tiles in any order, but where two of them
+/// go to the same place, the later one of the picture stays.
+pub fn write(tiles: &mut [Output], target: &Target, vram: &mut Vram) {
+    tiles.sort_unstable_by_key(|tile| tile.number);
     if !target.is_half {
-        for tile in tiles {
+        for tile in &*tiles {
             tile.write(target, vram, &mut None);
         }
         return;
@@ -191,12 +198,20 @@ pub fn write(tiles: &[Output], target: &Target, vram: &mut Vram) {
     for tile in tiles {
         tile.write(target, vram, &mut dropped);
     }
-    halves.end(&vram.data, target.stride);
+    let lines = [target.clip[2], target.clip[3]].map(|y| target.lines_of(y));
+    let row = (target.clip[1] + 1) * target.bytes_per_dot();
+    halves.end(
+        &vram.data,
+        target.stride,
+        row.min(target.stride),
+        lines[0].start..lines[1].end,
+    );
     vram.halves = halves;
 }
 
 impl Target {
-    /// It is used as a texture later, so it lies in memory like one.
+    /// It is used as a texture later, so it lies in memory like one. Mind that this bit means
+    /// the opposite in addresses of the processor.
     pub fn is_texture(&self) -> bool {
         self.address >> 24 & 1 != 0
     }
@@ -213,26 +228,29 @@ impl Target {
         let first_row = self.lines_of(self.clip[2]).start * self.stride;
         let last = self.lines_of(self.clip[3]).end.max(1) - 1;
         let end = last * self.stride + (self.clip[1] + 1) * self.bytes_per_dot();
-        let view = self.address & 1 << 24;
-        let own = wide_area(
-            view + (self.address & 0x007F_FFFC) + first_row,
-            end - first_row.min(end),
-        );
-        let other = wide_area(place, size);
+        let start = (self.address & 0x007F_FFFC).wrapping_add(first_row);
+        let own = (start, end - first_row.min(end));
+        // Addresses in the same view can be compared as they are. Two pictures often lie side
+        // by side in the same rows, and only that tells them apart.
+        let is_wide = place >> 24 & 1 == 0;
+        let (own, other) = if is_wide == self.is_texture() {
+            let plain = |(place, size)| (place as usize, size as usize);
+            (plain(own), plain((place, size)))
+        } else if is_wide {
+            (widened(own), (place as usize, size as usize))
+        } else {
+            ((own.0 as usize, own.1 as usize), widened((place, size)))
+        };
         // Memory goes on at its beginning.
         let distance = |from: usize, to: usize| to.wrapping_sub(from) & (VRAM - 1);
         distance(own.0, other.0) < own.1 || distance(other.0, own.0) < other.1
     }
 }
 
-/// Where an area is for textures: start and size. In the 32-bit view, it takes every second
-/// word of an area that is twice as large.
-fn wide_area(place: u32, size: u32) -> (usize, usize) {
-    if place >> 24 & 1 == 0 {
-        (place as usize & (VRAM - 1), size as usize)
-    } else {
-        ((place as usize & 0x3F_FFFC) * 2, (size as usize + 3) * 2)
-    }
+/// Where an area of the 32-bit view is for textures: it takes every second word of one that is
+/// twice as large.
+fn widened((place, size): (u32, u32)) -> (usize, usize) {
+    ((place as usize & 0x3F_FFFC) * 2, (size as usize + 3) * 2)
 }
 
 /// The rows that the beam reads: bytes in one, from one to the next, and how many.
@@ -383,8 +401,9 @@ mod tests {
             is_narrowed: false,
             is_half: true,
         };
-        let tiles: Vec<Output> = (0..15)
+        let mut tiles: Vec<Output> = (0..15)
             .map(|tile| Output {
+                number: tile as usize,
                 x: 0,
                 y: tile * 32,
                 width: 32,
@@ -393,7 +412,7 @@ mod tests {
                     .collect(),
             })
             .collect();
-        write(&tiles, &target, vram);
+        write(&mut tiles, &target, vram);
     }
 
     fn shown(vram: &Vram, field: u32) -> Vec<u32> {

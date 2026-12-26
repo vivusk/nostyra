@@ -9,8 +9,6 @@ use crate::pvr::reg;
 use crate::scene::{Pass, Scene, Tile};
 use crate::vram::word;
 
-/// Entries that a damaged list may have.
-const MOST_ENTRIES: usize = 0x2_0000;
 /// Nobody has drawn here.
 const NOBODY: u32 = u32::MAX;
 
@@ -76,6 +74,8 @@ pub struct Painter {
     paints: Vec<Paint>,
     pub shelf: Shelf,
     order: Vec<u32>,
+    /// Entries of lists that the present tile may still have.
+    entries: u32,
     outlines: Vec<Outlines>,
     steps: Steps,
     pub work: Work,
@@ -161,6 +161,7 @@ impl Painter {
             paints: Vec::new(),
             shelf: Shelf::new(),
             order: Vec::new(),
+            entries: 0,
             outlines: Vec::new(),
             steps: Steps::new(),
             work: Work::default(),
@@ -171,6 +172,7 @@ impl Painter {
     pub fn draw(&mut self, scene: &Scene, tile: &Tile) {
         self.faces.clear();
         self.paints.clear();
+        self.entries = scene.entries_per_tile;
         let reader = Reader {
             scene,
             x: (tile.x * SIDE as u32) as f32,
@@ -196,8 +198,9 @@ impl Painter {
     }
 
     fn draw_pass(&mut self, reader: &Reader<'_>, pass: &Pass) {
+        let mut entries = self.entries;
         if let Some(list) = pass.lists[0] {
-            for_each_face(reader, list, |face, outlines| {
+            for_each_face(reader, list, &mut entries, |face, outlines| {
                 let number = self.faces.len() as u32;
                 for outline in outlines.iter().flatten() {
                     self.put_in_front(&face, outline, number);
@@ -206,7 +209,7 @@ impl Painter {
             });
         }
         if let Some(list) = pass.lists[4] {
-            for_each_face(reader, list, |face, outlines| {
+            for_each_face(reader, list, &mut entries, |face, outlines| {
                 let number = self.faces.len() as u32;
                 self.faces.push(face);
                 for outline in outlines.iter().flatten() {
@@ -214,6 +217,7 @@ impl Painter {
                 }
             });
         }
+        self.entries = entries;
         self.color_owners(reader.scene);
         if let Some(list) = pass.lists[2] {
             self.chains.fill(EMPTY);
@@ -236,11 +240,13 @@ impl Painter {
         let mut order = std::mem::take(&mut self.order);
         outlines.clear();
         order.clear();
-        for_each_face(reader, list, |face, new| {
+        let mut entries = self.entries;
+        for_each_face(reader, list, &mut entries, |face, new| {
             order.push(self.faces.len() as u32);
             self.faces.push(face);
             outlines.push(new);
         });
+        self.entries = entries;
         if !is_sorted {
             order.sort_by(|a, b| {
                 let [a, b] = [a, b].map(|number| self.faces[*number as usize].middle);
@@ -505,10 +511,16 @@ impl Painter {
 
 /// Goes through a list of a tile and calls `draw` for every triangle or quad that it may see.
 #[inline(always)]
-fn for_each_face(reader: &Reader<'_>, list: u32, mut draw: impl FnMut(Face, Outlines)) {
+fn for_each_face(
+    reader: &Reader<'_>,
+    list: u32,
+    entries: &mut u32,
+    mut draw: impl FnMut(Face, Outlines),
+) {
     let vram = &reader.scene.vram;
     let mut at = list & 0x00FF_FFFC;
-    for _ in 0..MOST_ENTRIES {
+    while *entries > 0 {
+        *entries -= 1;
         let entry = word(vram, at);
         at = at.wrapping_add(4);
         if entry >> 29 == 7 {
@@ -544,6 +556,7 @@ fn for_each_face(reader: &Reader<'_>, list: u32, mut draw: impl FnMut(Face, Outl
         }
         let is_quad = entry >> 29 == 5;
         let count = (entry >> 25 & 15) + 1;
+        *entries = entries.saturating_sub(count - 1);
         let size = head + if is_quad { 4 } else { 3 } * stride;
         for i in 0..count {
             let start = start + i * size;

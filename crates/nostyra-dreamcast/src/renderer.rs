@@ -63,9 +63,9 @@ impl Shared {
             };
             spare.resize_with(count, Output::new);
             painter.work = Work::default();
-            for (tile, output) in scene.tiles[tiles].iter().zip(&mut spare) {
-                painter.draw(&scene, tile);
-                output.set(tile, &scene, &painter.colors);
+            for (number, output) in tiles.zip(&mut spare) {
+                painter.draw(&scene, &scene.tiles[number]);
+                output.set(number, &scene, &painter.colors);
             }
             let mut finished = lock(&self.finished);
             finished.tiles.append(&mut spare);
@@ -155,6 +155,11 @@ impl Renderer {
             .is_some_and(|(target, _)| target.covers(place, size))
     }
 
+    /// Whether every picture is in memory.
+    pub fn is_idle(&self) -> bool {
+        self.pending.is_none()
+    }
+
     /// Begins a picture. Gives the number of its tiles.
     pub fn begin(&mut self, registers: &Registers, vram: &mut Vram) -> u32 {
         self.finish(vram);
@@ -187,10 +192,18 @@ impl Renderer {
                 .unwrap_or_else(PoisonError::into_inner);
         }
         let finished = &mut *finished;
-        write(&finished.tiles, &target, vram);
+        write(&mut finished.tiles, &target, vram);
         finished.spare.append(&mut finished.tiles);
         finished.count = 0;
         self.work.add(&std::mem::take(&mut finished.work));
+    }
+
+    /// Somebody is about to use bytes in video memory.
+    #[inline(always)]
+    pub fn make_way(&mut self, place: u32, size: u32, vram: &mut Vram) {
+        if self.covers(place, size) {
+            self.finish(vram);
+        }
     }
 
     /// Video memory has changed as a whole. A picture on its way is of no use any more.

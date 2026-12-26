@@ -144,7 +144,8 @@ impl Key {
     fn place(&self) -> (usize, usize) {
         let start = (self.control as usize & 0x1F_FFFF) << 3;
         let start = start & (VRAM - 1);
-        let texels = 1_usize << (self.wide_bits() + self.high_bits());
+        let wide = (1 << self.wide_bits()).max(self.stride as usize);
+        let texels = wide << self.high_bits();
         let bits = match self.kind() {
             format::PALETTE_4 => 4,
             format::PALETTE_8 => 8,
@@ -175,7 +176,8 @@ impl Textures {
         let texture = {
             let mut entries = self.entries();
             let entry = entries.entry(key).or_default();
-            if changed_at > entry.made_at {
+            // What has changed since that picture began has its time, too.
+            if changed_at >= entry.made_at {
                 entry.texture = Arc::default();
                 entry.made_at = source.now;
             }
@@ -346,18 +348,18 @@ fn unpack_level(
     let rows = texels[first..].chunks_exact_mut(wide as usize);
     // The raw texel at a place, with 16 bits.
     let book = (key.control as usize & 0x1F_FFFF) << 3;
+    let stride = if key.stride > 0 { key.stride } else { wide };
     let raw = |x: u32, y: u32| -> u32 {
         if key.is_packed() {
             let pattern = if wide_bits == 0 {
                 byte(at + 2048)
             } else if key.is_row_by_row() {
-                byte(at + 2048 + ((y / 2 * wide + x / 2) / 2) as usize)
+                byte(at + 2048 + (y / 2 * (stride / 2) + x / 2) as usize)
             } else {
                 byte(at + 2048 + woven(x / 2, y / 2, wide_bits - 1, high_bits - 1) as usize)
             };
             half(book + (pattern * 8 + (x & 1) * 4 + (y & 1) * 2) as usize)
         } else if key.is_row_by_row() {
-            let stride = if key.stride > 0 { key.stride } else { wide };
             half(at + ((y * stride + x) * 2) as usize)
         } else {
             half(at + woven(x, y, wide_bits, high_bits) as usize * 2)

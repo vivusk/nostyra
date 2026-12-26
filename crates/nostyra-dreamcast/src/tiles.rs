@@ -9,7 +9,8 @@ use nostyra_core_kit::{state_fields, StateCodec, StateItem};
 use crate::asic::normal;
 use crate::fpu;
 use crate::pvr::{reg, Registers};
-use crate::vram::Vram;
+use crate::renderer::Renderer;
+use crate::vram::{Vram, VRAM};
 
 /// Bits of an object list's entry.
 const LINK: u32 = 0xE000_0000;
@@ -214,8 +215,33 @@ impl Tiles {
     /// Repairs what a damaged state may have put here.
     pub fn after_loading(&mut self) {
         self.queue.blocks.clear();
-        self.count = self.count.min(7);
+        // More corners never wait: then a piece is complete.
+        self.count = self.count.min(self.shape.strip + 1);
         self.list &= 7;
+    }
+
+    pub fn is_idle(&self) -> bool {
+        self.queue.blocks.is_empty()
+    }
+
+    /// The parts of video memory that work on what waits, or a new start, may write to, apart
+    /// from more blocks for lists: start and size as the processor sees them.
+    pub fn areas(&self, registers: &Registers) -> [(u32, u32); 3] {
+        // A block becomes a triangle with three corners of seven words, at most.
+        const MOST_DATA: u32 = 4 * (3 + 3 * 7);
+        let get = |register| registers.get(register) & 0x00FF_FFFC;
+        let data = self.queue.blocks.len() as u32 * MOST_DATA;
+        let first = list_base(registers, 0);
+        // The open list has its places from when it began.
+        let pointers = (0..tile_count(registers)).map(|i| get(reg::TILE_POINTERS + i * 4));
+        let (low, high) =
+            pointers.fold((u32::MAX, 0), |(low, high), at| (low.min(at), high.max(at)));
+        [
+            (get(reg::DATA_NEXT), data),
+            (first, list_base(registers, LISTS) - first),
+            (low, high - low + 32 * 4),
+        ]
+        .map(|(start, size)| (as_seen(start), size))
     }
 
     /// Throws everything away and begins anew.
@@ -240,12 +266,23 @@ impl Tiles {
         }
     }
 
-    pub fn work(&mut self, registers: &mut Registers, vram: &mut Vram) {
+    pub fn work(&mut self, registers: &mut Registers, vram: &mut Vram, renderer: &mut Renderer) {
         if self.queue.blocks.is_empty() {
             return;
         }
         let mut blocks = std::mem::take(&mut self.queue.blocks);
+        // Programs often give lists all memory up to their next picture. Only when more of it
+        // is really used does it matter whether a picture is on its way there.
+        let mut checked = None;
         for block in &blocks {
+            let next = registers.get(reg::LISTS_NEXT);
+            if checked != Some(next) {
+                checked = Some(next);
+                // The next triangle makes a new block in each tile, at most.
+                let most = tile_count(registers) * MOST_WORDS * 4;
+                let start = as_seen(next.wrapping_sub(most));
+                renderer.make_way(start, 2 * most, vram);
+            }
             self.take(block, registers, vram);
         }
         blocks.clear();
@@ -651,6 +688,14 @@ fn box_of(corners: &[Corner]) -> [i32; 4] {
     [left, top, right, bottom].map(|edge| (edge as i32) >> 5)
 }
 
+/// Lists are in the 32-bit view.
+fn as_seen(place: u32) -> u32 {
+    place & (VRAM as u32 - 4) | 1 << 24
+}
+
+/// Words in the largest blocks of a list.
+const MOST_WORDS: u32 = 32;
+
 /// Words per block of a list, or 0 without the list.
 fn block_size(registers: &Registers, list: u32) -> u32 {
     [0, 8, 16, 32][registers.get(reg::LISTS_CONTROL) as usize >> (4 * list) & 3]
@@ -680,5 +725,33 @@ mod tests {
             0xFFFF_0000
         );
         assert_eq!(lit([0.5; 4], f32::NAN.to_bits()), 0x7F00_0000);
+    }
+
+    /// A damaged state may say that more corners wait than a strip can have.
+    #[test]
+    fn any_number_of_corners_may_wait() {
+        let mut registers = Registers([0; crate::pvr::REGISTERS]);
+        registers.set(reg::TILE_CLIP, 14 << 16 | 19);
+        let mut vram = Vram::new();
+        for (strip, count) in (0..8).flat_map(|strip| (0..20).map(move |count| (strip, count))) {
+            for count in [count, u32::MAX - count] {
+                let mut tiles = Tiles::new();
+                (tiles.shape.strip, tiles.count) = (strip, count);
+                let mut size = StateCodec::measure(0, 1);
+                tiles.sync(&mut size);
+                let mut bytes = vec![0; size.position()];
+                tiles.sync(&mut StateCodec::save(&mut bytes, 0, 1));
+                tiles.sync(&mut StateCodec::load(&bytes, 0, 1));
+                tiles.after_loading();
+                for i in 0..10 {
+                    tiles.take_corner(
+                        &[7 << 29 | u32::from(i == 9) << 28, 0, 0, 0, 0, 0, 0, 0],
+                        &[0; 8],
+                        &mut registers,
+                        &mut vram,
+                    );
+                }
+            }
+        }
     }
 }

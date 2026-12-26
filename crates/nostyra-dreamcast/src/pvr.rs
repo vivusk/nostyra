@@ -217,7 +217,40 @@ impl Pvr {
 
     /// Goes through waiting input for the tiles.
     pub fn sort_tiles(&mut self) {
-        self.tiles.work(&mut self.registers, &mut self.vram);
+        if self.tiles.is_idle() {
+            return;
+        }
+        self.make_way_for_tiles();
+        let (registers, vram) = (&mut self.registers, &mut self.vram);
+        self.tiles.work(registers, vram, &mut self.renderer);
+    }
+
+    /// Begins with new lists for the tiles.
+    pub fn start_tiles(&mut self) {
+        self.make_way_for_tiles();
+        self.tiles.start(&mut self.registers, &mut self.vram);
+    }
+
+    /// What the tiles write comes behind a picture that was begun before.
+    fn make_way_for_tiles(&mut self) {
+        if self.renderer.is_idle() {
+            return;
+        }
+        let areas = self.tiles.areas(&self.registers);
+        for (place, size) in areas {
+            self.renderer.make_way(place, size, &mut self.vram);
+        }
+    }
+
+    /// See `Bus::mend_times`.
+    pub fn mend_times(&mut self, clock: u64) {
+        // No passage of the beam takes as long as a second.
+        if clock
+            .checked_sub(self.line_since)
+            .is_none_or(|time| time > CLOCK)
+        {
+            self.line_since = clock;
+        }
     }
 
     pub fn field(&self) -> u32 {
@@ -264,6 +297,8 @@ impl Pvr {
             (self.yuv_done * 512, 32)
         };
         let base = self.registers.get(reg::YUV_BASE) & 0x00FF_FFF8;
+        let place = (base + start) & 0x7F_FFFF;
+        self.renderer.make_way(place, 16 * stride, &mut self.vram);
         let (colors, light) = self.yuv.split_at(size - 256);
         let (blue, red) = colors.split_at(colors.len() / 2);
         for y in 0..16 {
@@ -341,7 +376,9 @@ impl Bus {
 
     pub fn write_pvr(&mut self, offset: u32, value: u32) {
         match offset {
+            // The chip's own notes, which programs can only read.
             reg::ID | reg::REVISION | reg::SYNC_STATUS => return,
+            reg::LISTS_NEXT | reg::DATA_NEXT | reg::TILE_POINTERS..0x1000 => return,
             // Everything about lists counts from here on only.
             reg::LISTS_BASE..=reg::LISTS_CONTROL | reg::LISTS_FIRST | reg::SOFT_RESET => {
                 self.pvr.sort_tiles();
@@ -374,12 +411,12 @@ impl Bus {
             reg::START => self.start_picture(),
             reg::LISTS_START if value >> 31 != 0 => {
                 self.pvr.sort_tiles();
-                let pvr = &mut self.pvr;
-                pvr.tiles.start(&mut pvr.registers, &mut pvr.vram);
+                self.pvr.start_tiles();
             }
             reg::LISTS_GO_ON if value >> 31 != 0 => {
                 self.pvr.sort_tiles();
                 let pvr = &mut self.pvr;
+                pvr.make_way_for_tiles();
                 pvr.tiles.go_on(&mut pvr.registers, &mut pvr.vram);
             }
             reg::YUV_BASE => {

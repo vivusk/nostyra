@@ -4,7 +4,7 @@ use std::io::Read;
 use std::path::Path;
 
 use crate::bios;
-use crate::bus::{Bus, Event};
+use crate::bus::{Bus, Event, NEVER};
 use crate::cpu::Cpu;
 use crate::disc::Discs;
 use crate::memory::MemoryBox;
@@ -169,8 +169,12 @@ impl Console {
 
     /// Reads the picture that is on the screen now.
     pub fn show(&mut self) {
-        for (place, size) in shown_areas(&self.bus.pvr.registers) {
-            self.bus.settle_pictures(place, size);
+        // A picture that the machine is not done with yet comes too late for the beam. What was
+        // there before is shown then, and nobody has to wait.
+        if self.bus.due[Event::PictureDone as usize] == NEVER {
+            for (place, size) in shown_areas(&self.bus.pvr.registers) {
+                self.bus.settle_pictures(place, size);
+            }
         }
         let start = self.bus.profile.start();
         show(

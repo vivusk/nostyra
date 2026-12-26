@@ -5,6 +5,8 @@
 //! times, so together they show combs wherever something moves. That is why the other half of
 //! each picture is kept here. No program can see it.
 
+use std::ops::Range;
+
 use nostyra_core_kit::{StateCodec, StateItem};
 
 use crate::vram::{word, VRAM};
@@ -17,7 +19,11 @@ struct Half {
     /// Where the lines went that the machine has kept.
     address: u32,
     lines: Vec<u8>,
-    /// What those lines were. Where one has changed since, the picture is gone.
+    /// Bytes from one of those lines to the next, and those of them that belong to the picture.
+    stride: u32,
+    row: u32,
+    /// What those lines were, or 0 without one. Where one has changed since, the picture is
+    /// gone.
     sums: Vec<u64>,
 }
 
@@ -45,6 +51,8 @@ impl Halves {
             halves: [0, 1].map(|_| Half {
                 address: u32::MAX,
                 lines: vec![0; ROW * ROWS],
+                stride: 0,
+                row: 0,
                 sums: vec![0; ROWS],
             }),
             oldest: 0,
@@ -64,20 +72,28 @@ impl Halves {
         &mut half.lines[..]
     }
 
-    /// Everything of the picture that [`Self::begin`] was for is there.
-    pub fn end(&mut self, vram: &[u8; VRAM], stride: u32) {
+    /// Everything of the picture that [`Self::begin`] was for is there. It has these `lines` in
+    /// memory. Nothing else may be looked at: it could have changed while the picture was
+    /// drawn, and how long that takes is nobody's business.
+    pub fn end(&mut self, vram: &[u8; VRAM], stride: u32, row: u32, lines: Range<u32>) {
         let half = &mut self.halves[usize::from(1 - (self.oldest & 1))];
+        (half.stride, half.row) = (stride, row);
         for (line, known) in (0..).zip(&mut half.sums) {
-            *known = sum(vram, half.address.wrapping_add(line * stride), stride);
+            *known = if lines.contains(&line) {
+                sum(vram, half.address.wrapping_add(line * stride), row)
+            } else {
+                0
+            };
         }
     }
 
     /// The line that belongs after or before the one at `start`, if they are still a pair.
     pub fn line(&self, vram: &[u8; VRAM], address: u32, line: u32, stride: u32) -> Option<&[u8]> {
-        let half = self.halves.iter().find(|half| half.address == address)?;
-        let known = half.sums.get(line as usize)?;
+        let is_it = |half: &&Half| half.address == address && half.stride == stride;
+        let half = self.halves.iter().find(is_it)?;
+        let known = half.sums.get(line as usize).filter(|known| **known != 0)?;
         let start = address.wrapping_add(line * stride);
-        (sum(vram, start, stride) == *known).then(|| &half.lines[line as usize * ROW..][..ROW])
+        (sum(vram, start, half.row) == *known).then(|| &half.lines[line as usize * ROW..][..ROW])
     }
 }
 
@@ -95,6 +111,8 @@ impl StateItem for Halves {
         for half in &mut self.halves {
             codec.item(&mut half.address);
             codec.bytes(&mut half.lines[..]);
+            codec.item(&mut half.stride);
+            codec.item(&mut half.row);
             for sum in &mut half.sums {
                 codec.item(sum);
             }

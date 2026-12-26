@@ -62,11 +62,17 @@ pub struct Scene {
     pub has_fog_table: bool,
     pub tiles: Vec<Tile>,
     pub passes: Vec<Pass>,
+    /// Entries that the lists of a tile may have. See [`MOST_ENTRIES`].
+    pub entries_per_tile: u32,
     pub target: Target,
     pub textures: Textures,
     /// The next tile that nobody has begun.
     next: AtomicUsize,
 }
+
+/// Entries that all lists of a picture may have. The limit keeps those without an end from
+/// taking seconds. Tiles share it evenly, so that it does not matter who draws which.
+const MOST_ENTRIES: u32 = 8 << 20;
 
 /// Tiles that one thread takes at a time.
 const SHARE: usize = 5;
@@ -82,6 +88,7 @@ impl Scene {
             has_fog_table: false,
             tiles: Vec::new(),
             passes: Vec::new(),
+            entries_per_tile: 0,
             target: Target::default(),
             textures: Textures::default(),
             next: AtomicUsize::new(0),
@@ -180,6 +187,7 @@ impl Scene {
                 break;
             }
         }
+        self.entries_per_tile = MOST_ENTRIES / self.tiles.len() as u32;
     }
 
     /// Some tiles that nobody has begun, or an empty range.

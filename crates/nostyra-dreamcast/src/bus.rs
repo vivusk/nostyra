@@ -135,12 +135,33 @@ impl Bus {
 
     /// Puts back what follows from the rest of a state.
     pub fn after_loading(&mut self, clock: u64) {
+        self.mend_times(clock);
         self.aica.after_loading(clock);
         self.watch.forget();
         (self.has_new_code, self.has_fault) = (false, false);
         self.pvr.tiles.after_loading();
         self.pvr.vram.touch_all();
         self.pvr.renderer.forget(&mut self.pvr.vram);
+    }
+
+    /// Every machine that is saved has handled what was due, and its beam and sound chip come
+    /// back soon. A damaged state may say otherwise: then a picture would never end, or a
+    /// timer would have to run through years. A good one does not change here.
+    fn mend_times(&mut self, clock: u64) {
+        self.now = clock;
+        self.pvr.mend_times(clock);
+        self.onchip.mend_times(clock);
+        for due in &mut self.due {
+            *due = (*due).max(clock);
+        }
+        for event in [Event::Line, Event::Sound] {
+            let due = &mut self.due[event as usize];
+            if *due > clock + CLOCK {
+                *due = clock;
+            }
+        }
+        let first = self.due.iter().copied().min().unwrap_or(NEVER);
+        self.next_event = self.next_event.min(first);
     }
 
     pub fn schedule(&mut self, event: Event, time: u64) {

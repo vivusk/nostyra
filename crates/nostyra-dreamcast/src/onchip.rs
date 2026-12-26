@@ -104,6 +104,13 @@ impl OnChip {
             .max_by_key(|pending| pending.0)
     }
 
+    /// See `Bus::mend_times`.
+    pub fn mend_times(&mut self, clock: u64) {
+        for timer in &mut self.timers {
+            timer.since = timer.since.min(clock);
+        }
+    }
+
     /// The first and the last count of a running timer between two times, if that is what the
     /// address means. An event would come before it begins again.
     pub fn counts_between(&self, address: u32, from: u64, to: u64) -> Option<(u32, u32)> {

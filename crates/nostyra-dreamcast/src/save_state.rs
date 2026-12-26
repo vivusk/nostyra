@@ -60,6 +60,8 @@ impl SavedState for Console {
         codec.bytes(&mut bus.flash);
         codec.bytes(&mut bus.own_cache[..]);
         if codec.is_loading() {
+            // Longer than any console lives, and far from what a number can hold.
+            self.clock = self.clock.min(1 << 60);
             self.memory.parts().forget_everything();
             self.bus.after_loading(self.clock);
         }

@@ -15,6 +15,8 @@ pub mod console;
 mod cpu;
 mod decode;
 mod disc;
+#[cfg(test)]
+mod drawing_tests;
 mod face;
 mod fog;
 mod fpu;
@@ -36,6 +38,8 @@ mod run;
 mod save_state;
 mod scene;
 mod sound_dma;
+#[cfg(test)]
+mod state_tests;
 mod texture;
 mod tile;
 mod tiles;
