@@ -1,0 +1,126 @@
+//! Our PSP core with the parts a phone session is made of: states that are larger than those
+//! of the other cores, and the saves on the memory stick, which the core writes by itself.
+//! Skipped, with a note, when the core was not built (`NOSTYRA_REQUIRE_OWN_CORES=1`: it fails).
+
+#![allow(clippy::unwrap_used, clippy::expect_used)] // test code: panics are the failure signal
+
+use std::fs;
+use std::path::PathBuf;
+
+use libretro_host::{CoreSession, NullAudioSink, NullInputSource, NullVideoSink, SessionConfig};
+use system_catalog::NOSTYRA_PSP;
+use tempfile::TempDir;
+
+use crate::mobile_game_saves::GameSaves;
+use crate::mobile_psx_core_tests::{library, ready, repo};
+use crate::mobile_state_container::MAX_STATE;
+use crate::mobile_state_slots::StateSlots;
+
+const RESUME_POINT: i32 = -1;
+/// What the test program saves by itself.
+const DATA: &str = "PSP/SAVEDATA/NSTY00001DATA00/DATA.BIN";
+
+struct Phone {
+    root: TempDir,
+    saves: PathBuf,
+}
+
+struct Playing {
+    session: CoreSession,
+    slots: StateSlots,
+}
+
+impl Phone {
+    fn new() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let saves = root.path().join("saves");
+        fs::create_dir_all(&saves).unwrap();
+        Self { root, saves }
+    }
+
+    /// What `GameSession::open` does.
+    fn start(&self) -> Playing {
+        let rom = repo("test-assets/roms/nostyra-test-psp.iso");
+        let journal = self.root.path().join("journal");
+        let core = Some(&NOSTYRA_PSP);
+        let saves = GameSaves::prepare(&self.saves, &journal, core, &rom, None);
+        let mut session = CoreSession::load(SessionConfig {
+            core_path: &library(&NOSTYRA_PSP),
+            rom_path: &rom,
+            system_dir: self.root.path(),
+            save_dir: &self.saves,
+            rom_data: None,
+            staging_dir: None,
+            core_options: &[],
+            hw_render: None,
+            keep_library_loaded: false,
+            stage_content: false,
+            rumble: false,
+        })
+        .unwrap();
+        assert!(session.save_ram_mut().is_none() && session.rtc_mut().is_none());
+        assert!(!GameSaves::core_has_files(core), "the core has its folder");
+        let states = self.root.path().join("states");
+        let name = session.core_info().name.clone();
+        let in_use = saves.writes_core_files();
+        let slots =
+            StateSlots::open(NOSTYRA_PSP.id, &self.saves, states, &rom, &name, in_use).unwrap();
+        Playing { session, slots }
+    }
+}
+
+impl Playing {
+    fn run(&mut self, frames: u32) {
+        for _ in 0..frames {
+            self.session
+                .run_frame(
+                    &mut NullVideoSink::default(),
+                    &mut NullAudioSink::default(),
+                    &mut NullInputSource,
+                )
+                .unwrap();
+        }
+    }
+
+    fn save(&mut self) -> Result<(), String> {
+        self.slots.save(RESUME_POINT, &mut self.session)
+    }
+
+    fn load(&mut self) -> Result<(), String> {
+        self.slots.load(RESUME_POINT, &mut self.session)
+    }
+
+    fn allow_states_of(&mut self, bytes: usize) {
+        match &mut self.slots {
+            StateSlots::Shared { max_bytes, .. } => *max_bytes = bytes,
+            StateSlots::Legacy { .. } => panic!("our cores share their states"),
+        }
+    }
+}
+
+#[test]
+fn mobile_psp_saves_on_the_stick_and_continues_a_large_state() {
+    let Some(_lock) = ready(&[library(&NOSTYRA_PSP)]) else {
+        return;
+    };
+    let phone = Phone::new();
+    let mut playing = phone.start();
+    playing.run(60);
+    assert!(phone.saves.join(DATA).is_file(), "before the app is closed");
+    playing.save().unwrap();
+    let state = phone.saves.join("nostyra-auto.state");
+    let bytes = fs::metadata(&state).unwrap().len() as usize;
+    assert!(bytes > MAX_STATE, "{bytes}");
+    drop(playing);
+
+    let mut playing = phone.start();
+    playing.load().unwrap();
+    playing.run(2);
+    // The limit is the one of the core, for both ways.
+    playing.allow_states_of(bytes - 1);
+    assert!(playing.save().unwrap_err().contains("too large"));
+    assert!(playing.load().is_err());
+    playing.allow_states_of(bytes);
+    playing.load().unwrap();
+    playing.save().unwrap();
+}
