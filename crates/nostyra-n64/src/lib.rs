@@ -47,6 +47,8 @@ mod rsp_program;
 #[cfg(test)]
 mod rsp_tests;
 mod run;
+#[cfg(test)]
+mod sample_tests;
 mod save_state;
 #[cfg(test)]
 mod save_tests;

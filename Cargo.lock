@@ -4333,6 +4333,7 @@ dependencies = [
 name = "nostyra-n64"
 version = "0.8.0"
 dependencies = [
+ "flate2",
  "nostyra-core-kit",
 ]
 
@@ -4340,6 +4341,7 @@ dependencies = [
 name = "nostyra-nds"
 version = "0.8.0"
 dependencies = [
+ "flate2",
  "nostyra-core-kit",
 ]
 

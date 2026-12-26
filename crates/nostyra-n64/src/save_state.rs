@@ -5,7 +5,8 @@ use nostyra_core_kit::{SavedState, StateCodec, StateItem};
 use crate::console::{Console, Event};
 use crate::vi::LONGEST_FIELD;
 
-/// Not released yet: the fields may still change.
+/// Goes up by one when a release changes what is saved. Never change or reorder the fields
+/// of a released version: add new ones as `since` the next version.
 pub const VERSION: u32 = 1;
 
 macro_rules! fields {

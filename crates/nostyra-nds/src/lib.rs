@@ -55,6 +55,8 @@ mod raster_tests;
 mod rtc;
 mod run;
 mod run_rare;
+#[cfg(test)]
+mod sample_tests;
 mod save_state;
 mod screen;
 mod screen_backgrounds;
