@@ -8,6 +8,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)] // test code: panics are the failure signal
 
+use std::path::Path;
 use std::sync::PoisonError;
 
 use ggrs::{GgrsError, GgrsRequest, SessionBuilder, SyncTestSession};
@@ -124,13 +125,17 @@ pub(crate) struct SynctestResult {
     pub mismatches: u32,
 }
 
-/// Loads `rom` on `spec` as `room` would and rolls it back all the time.
+/// Loads a test ROM on `spec` as `room` would and rolls it back all the time.
 pub(crate) fn run_synctest(spec: &CoreSpec, rom: &str, room: &SynctestRoom) -> SynctestResult {
+    let rom = repo(&format!("test-assets/roms/{rom}"));
+    run_synctest_on(spec, &rom, room)
+}
+
+pub(crate) fn run_synctest_on(spec: &CoreSpec, rom: &Path, room: &SynctestRoom) -> SynctestResult {
     let _lock = CORE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     let (sys_dir, saves) = (scratch("np-sync-sys"), scratch("np-sync-saves"));
-    let rom = repo(&format!("test-assets/roms/{rom}"));
     let dirs = (sys_dir.path(), saves.path());
-    let mut session = load_session_in(spec.id, &rom, dirs, room.options, None);
+    let mut session = load_session_in(spec.id, rom, dirs, room.options, None);
     session.set_controller_port_devices(room.devices);
     let (mut video, mut hooks) = (NullVideoSink::default(), SilentHooks::default());
     let mut input = NetplayInputSource::default();
