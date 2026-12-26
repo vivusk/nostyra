@@ -80,8 +80,9 @@ pub struct Vi {
     pub width: usize,
     pub height: usize,
     lines: Box<[Line; 3]>,
-    /// Where the last picture was.
-    place: Option<Place>,
+    /// Where the last pictures were, by field. The same one twice if they do not lie between
+    /// each other.
+    places: [Option<Place>; 2],
 }
 
 impl Vi {
@@ -99,7 +100,7 @@ impl Vi {
             width: 320,
             height: 240,
             lines: Box::new([Line::BLACK, Line::BLACK, Line::BLACK]),
-            place: None,
+            places: [None; 2],
         }
     }
 
@@ -184,10 +185,20 @@ impl Vi {
     pub fn begin(&mut self, is_pal: bool) -> Option<Screen> {
         let screen = self.screen(is_pal);
         let place = screen.as_ref().map(|screen| screen.place);
-        if place.is_none() || place != self.place {
+        let field = usize::from(self.odd_field);
+        if place.is_none() || place != self.places[field] {
             // Everything around the picture is black.
-            self.pixels.fill(0);
-            self.place = place;
+            if place.is_some_and(|new| new.is_woven_with(self.places[1 - field])) {
+                let lines = self.pixels.chunks_exact_mut(MAX_WIDTH);
+                lines
+                    .skip(1 - field)
+                    .step_by(2)
+                    .for_each(|line| line.fill(0));
+                self.places[field] = place;
+            } else {
+                self.pixels.fill(0);
+                self.places = [place; 2];
+            }
         }
         if let Some(place) = place {
             self.width = place.canvas.0;
@@ -248,6 +259,13 @@ pub struct Place {
     canvas: (usize, usize),
     /// The two fields lie between each other.
     woven: bool,
+}
+
+impl Place {
+    /// Whether the other field stays on the screen. It need not begin at the same height.
+    fn is_woven_with(&self, other: Option<Self>) -> bool {
+        other.is_some_and(|other| self.woven && other.woven && self.canvas == other.canvas)
+    }
 }
 
 impl Screen {

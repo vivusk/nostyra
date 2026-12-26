@@ -114,3 +114,28 @@ fn two_fields_lie_between_each_other() {
         assert_eq!(television.line(100, y), y as u32 + 1);
     }
 }
+
+/// Not every program begins the odd field earlier. The fields are then not at the same height,
+/// and each one keeps its lines while the other one is drawn.
+#[test]
+fn a_field_does_not_erase_the_other_one() {
+    let mut television = Television::new(false, 108..428, 37..511);
+    let registers = &mut television.vi.registers;
+    registers[0] |= 1 << 6;
+    registers[6] = 524;
+    registers[2] = 1280;
+    let mut show = |is_odd, lines: Range<u32>| {
+        television.vi.odd_field = is_odd;
+        television.vi.registers[1] = IMAGE + if is_odd { 640 * 4 } else { 0 };
+        television.vi.registers[10] = lines.start << 16 | lines.end;
+        television.show();
+        let lit = |y: &usize| television.line(100, *y) != 0;
+        [0, 1].map(|first| (first..474).step_by(2).filter(lit).count())
+    };
+    show(true, 37..511);
+    assert_eq!(show(false, 37..511), [236, 237]);
+    assert_eq!(show(true, 37..511), [236, 237]);
+    // Nothing of a larger picture stays, in the lines of either field.
+    assert_eq!(show(false, 137..411), [236, 137]);
+    assert_eq!(show(true, 137..411), [137, 137]);
+}
