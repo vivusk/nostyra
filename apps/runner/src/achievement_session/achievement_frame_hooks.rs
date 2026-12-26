@@ -18,7 +18,12 @@ use crate::achievement_overlay::game_placard;
 /// After one real frame of `session` (no-op without a session).
 pub fn after_real_frame(achievements: &mut Option<AchievementSession>, session: &CoreSession) {
     if let Some(achievements) = achievements {
-        achievements.on_real_frame(session.memory_maps(), &|id| session.memory_info(id));
+        // Where the memory is, without waiting for a core that is still at work on it; it is
+        // made to finish the bytes that are read.
+        let mut memory = achievements.memory.borrow_mut();
+        memory.prepare_with(session.memory_preparer());
+        drop(memory);
+        achievements.on_real_frame(session.memory_maps(), &|id| session.memory_place(id));
     }
 }
 

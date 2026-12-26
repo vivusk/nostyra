@@ -46,6 +46,7 @@ pub use core_library_loader::CoreInfo;
 pub use core_probe::probe_core;
 pub use core_session::{AvInfo, CoreSession, SessionConfig};
 pub use core_session_disc_control::{DiscControl, DiscTable};
+pub use core_session_memory_access::MemoryPreparer;
 pub use environment_rumble::Rumble;
 pub use ffi_types::{
     RetroGameGeometry, RetroMemoryDescriptor, RetroSystemTiming, RETRO_DEVICE_ANALOG,

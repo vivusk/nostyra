@@ -3,7 +3,7 @@
 //! 2), rebuild whenever the source changed, and give up after
 //! [`MAX_EMPTY_FRAMES`] frames without any mapped memory.
 
-use libretro_host::MemoryMapSnapshot;
+use libretro_host::{MemoryMapSnapshot, MemoryPreparer};
 
 use crate::memory_regions::{CoreMemoryLookup, MemoryRegions};
 
@@ -28,6 +28,7 @@ pub struct LazyMemoryRegions {
     regions: Option<MemoryRegions>,
     empty_frames: u32,
     unavailable: bool,
+    prepare: Option<MemoryPreparer>,
 }
 
 impl LazyMemoryRegions {
@@ -37,7 +38,13 @@ impl LazyMemoryRegions {
             regions: None,
             empty_frames: 0,
             unavailable: false,
+            prepare: None,
         }
+    }
+
+    /// For a core whose memory is not up to date by itself: what to call before each read.
+    pub fn prepare_with(&mut self, prepare: Option<MemoryPreparer>) {
+        self.prepare = prepare;
     }
 
     /// Call after every real frame, before `rc_client_do_frame`: builds the regions
@@ -75,13 +82,21 @@ impl LazyMemoryRegions {
 
     /// Reads `buffer.len()` bytes at RA `address` (0 bytes while not ready).
     pub fn read(&self, address: u32, buffer: &mut [u8]) -> u32 {
-        self.regions.as_ref().map_or(0, |r| r.read(address, buffer))
+        let Some(regions) = &self.regions else {
+            return 0;
+        };
+        if let Some(prepare) = &self.prepare {
+            regions.prepare(address, buffer.len(), prepare);
+        }
+        regions.read(address, buffer)
     }
 
     /// Drops the regions (before unloading the core, or on a game / disc change):
     /// the next frame starts over, including the empty-frame budget.
     pub fn reset(&mut self) {
+        let prepare = self.prepare.take();
         *self = Self::new(self.console_id);
+        self.prepare = prepare;
     }
 
     /// The current regions, if built.

@@ -116,6 +116,15 @@ impl Machine for Toy {
         }
     }
 
+    fn memory_place(&mut self, kind: Memory) -> &mut [u8] {
+        SEEN.with_borrow_mut(|seen| seen.push("only the place".to_owned()));
+        self.memory(kind)
+    }
+
+    fn prepare_memory(&mut self, kind: Memory, bytes: std::ops::Range<usize>) {
+        SEEN.with_borrow_mut(|seen| seen.push(format!("{kind:?} {bytes:?}")));
+    }
+
     fn memory_map(&mut self, add: &mut dyn FnMut(u32, &mut [u8])) {
         if !self.battery.is_empty() {
             add(0x6000, &mut self.battery);
@@ -335,4 +344,29 @@ fn the_fingerprint_tells_versions_apart() {
     };
     assert_eq!(fingerprint(2), fingerprint(2));
     assert_ne!(fingerprint(1), fingerprint(2));
+}
+
+#[test]
+fn a_frontend_can_prepare_a_part_of_the_memory() {
+    let mut frontend = frontend();
+    assert!(frontend.memory_place(MEMORY_SAVE_RAM).data.is_null());
+    frontend.prepare_memory(MEMORY_SAVE_RAM, 0, 4);
+    assert!(load(&mut frontend, b"game"));
+    SEEN.take();
+    let (data, size) = frontend.memory(MEMORY_SAVE_RAM);
+    assert_eq!(SEEN.take(), [""; 0]);
+    let place = frontend.memory_place(MEMORY_SAVE_RAM);
+    assert_eq!((place.data, place.size), (data, size));
+    assert_eq!(SEEN.take(), ["only the place"]);
+    // Only what there is of it.
+    let mut prepared = |offset, length| {
+        frontend.prepare_memory(MEMORY_SAVE_RAM, offset, length);
+        SEEN.take().split_off(1)
+    };
+    assert_eq!(prepared(1, 2), ["Battery 1..3"]);
+    assert_eq!(prepared(3, usize::MAX), ["Battery 3..4"]);
+    assert_eq!(prepared(4, 1), [""; 0]);
+    assert_eq!(prepared(0, 0), [""; 0]);
+    frontend.prepare_memory(MEMORY_SAVE_FILE, 0, 1);
+    assert_eq!(SEEN.take(), [""; 0]);
 }

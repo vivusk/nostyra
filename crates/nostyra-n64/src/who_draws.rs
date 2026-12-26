@@ -1,0 +1,425 @@
+//! Whether it pays to have a thread draw for the RDP.
+//!
+//! Nearly always. But a game that reads its pictures right after they are ordered waits for
+//! the thread each time, and a phone may give the thread a slow processor, or lower the clock
+//! because each of two threads is less busy than one. What happens in the machine is the same
+//! either way, so the clock on the wall may decide. In doubt the thread rests: without it no
+//! frame takes longer than with a single processor.
+//!
+//! In play there are pauses between frames, and one that takes too long is seen and heard. When
+//! frames follow each other without a pause only their sum counts: the drawing of one then
+//! reaches into the next, which takes longer although both are done sooner.
+
+use std::time::Duration;
+
+/// So many frames are looked at together. Games that make a picture in every second, third or
+/// fourth frame are then seen with whole pictures.
+const TRIAL: u32 = 12;
+/// The first frames of each way say nothing: the phone has yet to choose its clock again.
+const SETTLE: u32 = 6;
+/// So much waiting is enough to see that it is too much.
+const PATIENCE: Duration = Duration::from_millis(5);
+/// Turns that show which way is faster when they are close. The scene changes meanwhile.
+const TURNS: u32 = 3;
+/// So much faster the thread has to be, on average and, in play, in the slowest frames.
+const WORTH_IT: f32 = 1.05;
+/// How many frames a decision holds: in play longer each time, up to a few minutes. The first
+/// one may have compared two scenes, so it is soon looked at again.
+const HOLDS: std::ops::RangeInclusive<u32> = 150..=150 << 6;
+/// That the thread stays is no risk, but looking again costs some long frames.
+const STAYS: u32 = 600;
+
+#[derive(Clone, Copy)]
+enum Phase {
+    /// The thread draws. Is it waited for a lot?
+    Watching,
+    /// It is, so the two ways take turns.
+    Trying {
+        thread: Way,
+        here: Way,
+        uses_thread: bool,
+        turns: u32,
+    },
+    /// Decided for so many frames.
+    Sure {
+        uses_thread: bool,
+        frames: u32,
+        /// There have been pauses since.
+        had_pauses: bool,
+    },
+}
+
+/// What a frame took.
+#[derive(Clone, Copy, Default)]
+pub struct Times {
+    /// Between the frame before and this one.
+    pub pause: Duration,
+    /// Here, waiting included.
+    pub frame: Duration,
+    /// Waiting for the thread.
+    pub waited: Duration,
+    /// The work of the thread.
+    pub drawing: Duration,
+}
+
+/// How long the frames of some trials took, and the slowest ones of each trial.
+#[derive(Clone, Copy, Default)]
+struct Way {
+    pauses: Duration,
+    all: Duration,
+    slowest: Duration,
+}
+
+impl Way {
+    fn and(self, other: Self) -> Self {
+        Self {
+            pauses: self.pauses + other.pauses,
+            all: self.all + other.all,
+            slowest: self.slowest + other.slowest,
+        }
+    }
+
+    /// The host waits for the time of the next frame. What it does itself between two frames
+    /// takes less.
+    fn has_pauses(self) -> bool {
+        self.pauses > self.all / 4
+    }
+
+    /// Every frame has plenty of time, as while a game loads. Then it does not matter who
+    /// draws, and another scene is about to come.
+    fn is_light(self) -> bool {
+        self.pauses > self.all * 2
+    }
+
+    /// How many times faster this is than `here`, in play by what speaks least for it.
+    fn gain_over(self, here: Self) -> f32 {
+        let gain = |own: Duration, here: Duration| here.as_secs_f32() / own.as_secs_f32();
+        let on_average = gain(self.all, here.all);
+        if here.has_pauses() {
+            on_average.min(gain(self.slowest, here.slowest))
+        } else {
+            on_average
+        }
+    }
+}
+
+pub struct Judge {
+    phase: Phase,
+    /// Frames that do not count yet.
+    settling: u32,
+    frames: u32,
+    way: Way,
+    waited: Duration,
+    drawing: Duration,
+    hold: u32,
+}
+
+impl Judge {
+    pub fn new() -> Self {
+        Self {
+            phase: Phase::Watching,
+            settling: SETTLE,
+            frames: 0,
+            way: Way::default(),
+            waited: Duration::ZERO,
+            drawing: Duration::ZERO,
+            hold: *HOLDS.start(),
+        }
+    }
+
+    /// After every frame: whether the thread draws the next one.
+    pub fn uses_thread(&mut self, times: Times) -> bool {
+        let uses_thread = self.phase.uses_thread();
+        if self.settling > 0 {
+            self.settling -= 1;
+            return uses_thread;
+        }
+        self.frames += 1;
+        self.way.pauses += times.pause;
+        self.way.all += times.frame;
+        self.way.slowest = self.way.slowest.max(times.frame);
+        self.waited += times.waited;
+        self.drawing += times.drawing;
+        let (way, waited, drawing) = (self.way, self.waited, self.drawing);
+        let is_over = self.frames == TRIAL;
+        // Of the drawing; where the thread pays, a tenth is usual. And of the frames: without
+        // the waiting they would not be much shorter.
+        let waits_a_lot = waited > drawing.mul_f32(0.25) && waited > way.all / 10;
+        let next = match self.phase {
+            _ if way.is_light() && !is_over => return uses_thread,
+            _ if way.is_light() => Phase::Watching,
+            // As long as if the drawing had been done here.
+            Phase::Watching if waited > PATIENCE && waited > drawing.mul_f32(0.85) => {
+                self.decide(false, way)
+            }
+            Phase::Watching if is_over && waits_a_lot => Phase::Trying {
+                thread: way,
+                here: Way::default(),
+                uses_thread: false,
+                turns: 1,
+            },
+            Phase::Watching if is_over => {
+                self.hold = *HOLDS.start();
+                Phase::Watching
+            }
+            Phase::Trying {
+                thread,
+                here,
+                uses_thread: true,
+                turns,
+            } if is_over => Phase::Trying {
+                thread: thread.and(way),
+                here,
+                uses_thread: false,
+                turns: turns + 1,
+            },
+            Phase::Trying {
+                thread,
+                here,
+                turns,
+                ..
+            } if is_over => {
+                let here = here.and(way);
+                let gain = thread.gain_over(here);
+                // The more turns, the smaller a gain is believed.
+                let is_sure = turns == TURNS || gain > 1.0 + 0.3 / turns as f32;
+                if gain < WORTH_IT || is_sure {
+                    self.decide(gain >= WORTH_IT, here)
+                } else {
+                    Phase::Trying {
+                        thread,
+                        here,
+                        uses_thread: true,
+                        turns,
+                    }
+                }
+            }
+            // Without pauses something else counts than before.
+            Phase::Sure {
+                uses_thread: false,
+                had_pauses: true,
+                ..
+            } if is_over && way.pauses < way.all / 20 => Phase::Watching,
+            Phase::Sure { frames, .. } if is_over && frames <= TRIAL => Phase::Watching,
+            Phase::Sure {
+                uses_thread,
+                frames,
+                had_pauses,
+            } if is_over => Phase::Sure {
+                uses_thread,
+                frames: frames - TRIAL,
+                had_pauses: had_pauses || way.has_pauses(),
+            },
+            _ => return uses_thread,
+        };
+        self.phase = next;
+        self.frames = 0;
+        self.way = Way::default();
+        self.waited = Duration::ZERO;
+        self.drawing = Duration::ZERO;
+        if next.uses_thread() != uses_thread {
+            self.settling = SETTLE;
+        }
+        next.uses_thread()
+    }
+
+    fn decide(&mut self, uses_thread: bool, way: Way) -> Phase {
+        let mut frames = *HOLDS.start();
+        if way.has_pauses() {
+            frames = self.hold;
+            self.hold = (frames * 2).min(*HOLDS.end());
+        }
+        Phase::Sure {
+            uses_thread,
+            frames: if uses_thread {
+                frames.max(STAYS)
+            } else {
+                frames
+            },
+            had_pauses: false,
+        }
+    }
+}
+
+impl Phase {
+    fn uses_thread(self) -> bool {
+        match self {
+            Self::Watching => true,
+            Self::Trying { uses_thread, .. } | Self::Sure { uses_thread, .. } => uses_thread,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PAUSE: Duration = Duration::from_millis(7);
+
+    /// Plays frames that take so many tenths of milliseconds: the work of the machine, that of
+    /// drawing here, that of drawing on the thread, and how much of it is waited for. Returns
+    /// how long it took, and how long it would have without the thread.
+    fn play(judge: &mut Judge, frames: u32, costs: [u64; 4]) -> (Duration, Duration) {
+        let [machine, here, there, waited] = costs.map(|n| Duration::from_micros(n * 100));
+        let mut uses_thread = true;
+        let mut all = Duration::ZERO;
+        for n in 0..frames {
+            // Pictures come in every second frame.
+            let share = if n % 2 == 0 { 2 } else { 0 };
+            let times = if uses_thread {
+                Times {
+                    frame: (machine + waited) * share,
+                    waited: waited * share,
+                    drawing: there * share,
+                    pause: PAUSE,
+                }
+            } else {
+                Times {
+                    frame: (machine + here) * share,
+                    pause: PAUSE,
+                    ..Times::default()
+                }
+            };
+            all += times.frame;
+            uses_thread = judge.uses_thread(times);
+        }
+        (all, (machine + here) * frames)
+    }
+
+    #[test]
+    fn a_thread_never_costs_more_than_it_saves() {
+        for (costs, saves) in [
+            // Nobody waits.
+            ([60, 80, 80, 0], true),
+            // Waited for, but still of use.
+            ([60, 70, 75, 30], true),
+            // All of it is waited for, and it takes longer because pages go back and forth.
+            ([50, 40, 60, 60], false),
+            // On a processor that is three times as slow.
+            ([70, 80, 240, 170], false),
+            // As fast as without it.
+            ([60, 50, 100, 49], false),
+        ] {
+            let (took, alone) = play(&mut Judge::new(), 10_000, costs);
+            if saves {
+                let best = alone - Duration::from_micros((costs[1] - costs[3]) * 100) * 10_000;
+                assert!(
+                    took < best.mul_f32(1.01),
+                    "{costs:?}: {took:?} for {best:?}"
+                );
+            } else {
+                assert!(
+                    took < alone.mul_f32(1.01),
+                    "{costs:?}: {took:?} for {alone:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_new_scene_is_judged_anew() {
+        let mut judge = Judge::new();
+        play(&mut judge, 5000, [50, 40, 60, 60]);
+        play(&mut judge, 10_000, [60, 80, 80, 0]);
+        let (took, _) = play(&mut judge, 1000, [60, 80, 80, 0]);
+        assert!(took < Duration::from_micros(6000) * 1010);
+        // And one that does not need the thread is found out quickly.
+        let (took, alone) = play(&mut judge, 1000, [50, 40, 60, 60]);
+        assert!(took < alone.mul_f32(1.02), "{took:?} for {alone:?}");
+    }
+
+    /// Plays frames of these lengths, with the thread and without, in tenths of milliseconds.
+    /// Half of the drawing is waited for, and the first frame after a change takes longer.
+    /// Returns how many frames had the thread.
+    fn play_scene(
+        judge: &mut Judge,
+        frames: usize,
+        pause: Duration,
+        [thread, here]: [[u64; 6]; 2],
+    ) -> usize {
+        let (mut uses_thread, mut has_changed, mut count) = (true, false, 0);
+        for n in 0..frames {
+            let lengths = if uses_thread { thread } else { here };
+            let length = lengths[n % 6] + if has_changed { 150 } else { 0 };
+            count += usize::from(uses_thread);
+            let time = |n: u64| Duration::from_micros(n * 100);
+            let next = judge.uses_thread(Times {
+                pause,
+                frame: time(length),
+                waited: time(if uses_thread { length / 2 } else { 0 }),
+                drawing: time(if uses_thread { length } else { 0 }),
+            });
+            has_changed = next != uses_thread;
+            uses_thread = next;
+        }
+        count
+    }
+
+    const HERE: [u64; 6] = [280, 60, 30, 280, 60, 30];
+    /// Faster on average, but every other picture takes longer.
+    const UNEVEN: [u64; 6] = [310, 60, 30, 150, 70, 30];
+
+    #[test]
+    fn the_slowest_frames_count_as_well() {
+        let play = |frames, thread| play_scene(&mut Judge::new(), frames, PAUSE, [thread, HERE]);
+        // Found out before the first second is over, and tried again now and then.
+        assert_eq!(play(180, UNEVEN), 18);
+        assert!(play(20_000, UNEVEN) < 150);
+        // Faster in every way.
+        assert!(play(20_000, [235, 60, 30, 235, 60, 30]) > 19_500);
+    }
+
+    /// As when the host runs as fast as it can.
+    #[test]
+    fn without_pauses_only_the_sum_counts() {
+        let ways = [UNEVEN, HERE];
+        let mut judge = Judge::new();
+        // Some work of the host between the frames is no pause.
+        let work = Duration::from_millis(1);
+        assert!(play_scene(&mut judge, 20_000, work, ways) > 18_000);
+        // In play again, that is found out within seconds, and holds for minutes.
+        assert!(play_scene(&mut judge, 20_000, PAUSE, ways) < 800);
+        // Without pauses the thread is back in a moment.
+        assert!(play_scene(&mut judge, 600, Duration::ZERO, ways) > 500);
+        // Unless it is no faster at all.
+        let slower = [HERE.map(|n| n + 20), HERE];
+        assert!(play_scene(&mut Judge::new(), 20_000, Duration::ZERO, slower) < 2000);
+    }
+
+    #[test]
+    fn a_light_scene_says_nothing_about_the_next() {
+        let mut judge = Judge::new();
+        let long = Duration::from_millis(14);
+        let mut play = |frames, pause, ways| play_scene(&mut judge, frames, pause, ways);
+        let heavy = [[235, 60, 30, 235, 60, 30], HERE];
+        // The game begins to load while the two ways take turns.
+        assert_eq!(play(30, PAUSE, heavy), 18);
+        assert!(play(300, long, [[30; 6], [10; 6]]) > 280);
+        assert!(play(600, PAUSE, heavy) > 540);
+    }
+
+    /// The scene changes while the two ways take turns, so the wrong one wins.
+    #[test]
+    fn a_wrong_first_decision_does_not_last() {
+        for pause in [PAUSE, Duration::ZERO] {
+            let mut judge = Judge::new();
+            judge.phase = judge.decide(false, Way::default());
+            let even = [235, 60, 30, 235, 60, 30];
+            assert!(play_scene(&mut judge, 600, pause, [even, HERE]) > 380);
+        }
+    }
+
+    /// The program works hard but draws next to nothing. There is nothing to win.
+    #[test]
+    fn little_waiting_is_not_looked_into() {
+        let mut judge = Judge::new();
+        for _ in 0..600 {
+            assert!(judge.uses_thread(Times {
+                pause: PAUSE,
+                frame: Duration::from_millis(12),
+                waited: Duration::from_micros(400),
+                drawing: Duration::ZERO,
+            }));
+        }
+    }
+}

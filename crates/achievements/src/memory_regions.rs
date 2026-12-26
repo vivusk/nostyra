@@ -8,7 +8,7 @@
 //! first real frame, rebuild when [`MemoryRegions::is_stale`], drop before the core
 //! unloads. Bytes are read raw (never byte-swapped).
 
-use libretro_host::MemoryMapSnapshot;
+use libretro_host::{MemoryMapSnapshot, MemoryPreparer};
 
 pub use crate::ffi::CoreMemoryLookup;
 use crate::ffi::RawMemoryRegions;
@@ -86,6 +86,26 @@ impl MemoryRegions {
     /// Size of the RA address space covered (null filler included).
     pub fn total_size(&self) -> usize {
         self.raw.as_ref().map_or(0, RawMemoryRegions::total_size)
+    }
+
+    /// Has the core bring what [`Self::read`] will copy up to date.
+    pub fn prepare(&self, address: u32, length: usize, prepare: &MemoryPreparer) {
+        let Some(raw) = &self.raw else {
+            return;
+        };
+        let source = &self.source;
+        let blocks = [(SAVE_RAM, source.save_ram), (SYSTEM_RAM, source.system_ram)];
+        raw.for_each_piece(address, length, |piece, length| {
+            for (id, block) in blocks {
+                let offset = block.and_then(|(start, size)| {
+                    let offset = (piece as usize).checked_sub(start)?;
+                    (offset < size).then_some(offset)
+                });
+                if let Some(offset) = offset {
+                    prepare(id, offset, length);
+                }
+            }
+        });
     }
 
     /// Copies `buffer.len()` bytes from RA address `address`; returns the bytes read
