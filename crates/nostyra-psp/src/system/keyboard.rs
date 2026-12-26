@@ -19,7 +19,7 @@ const ROWS: usize = 4;
 /// Where the choice is at first, if that is a key: the first letter.
 const FIRST_LETTER: usize = COLUMNS;
 
-const PAGES: [[&str; ROWS]; 5] = [
+const PAGES: [[&str; ROWS]; 6] = [
     [
         "1234567890-_",
         "qwertyuiop[]",
@@ -37,6 +37,12 @@ const PAGES: [[&str; ROWS]; 5] = [
         "àâäáãåæçèéêë",
         "ìíîïñòóôõöøß",
         "ùúûüýÿ¡¿«»°§",
+    ],
+    [
+        "!$%&*()^`~€£",
+        "ÀÂÄÁÃÅÆÇÈÉÊË",
+        "ÌÍÎÏÑÒÓÔÕÖØŒ",
+        "ÙÚÛÜÝŸ¡¿«»°§",
     ],
     [
         "1234567890-_",
@@ -73,8 +79,15 @@ mod value {
     /// What the program gets.
     pub const RESULT: usize = 0;
     pub const PAGE: usize = 1;
+    /// The buttons that are held since they did something.
+    pub const HELD: usize = 2;
 }
 
+/// A held button does the same again after so many pictures, and then every few of them.
+const FIRST_REPEAT: u32 = 15;
+const REPEAT: u32 = 5;
+
+/// What `psputility_osk.h` calls the results. The third one, 0, is for a text that is as it was.
 mod answer {
     pub const CANCELLED: u32 = 1;
     pub const CHANGED: u32 = 2;
@@ -127,18 +140,41 @@ fn first_key(page: u32, kinds: u32) -> Option<usize> {
     places.next()
 }
 
-/// The next page that has keys.
+/// The next page with a key that no page before it has.
 fn next_page(page: u32, kinds: u32) -> u32 {
     let count = PAGES.len() as u32;
+    let is_before = |page: u32, letter| {
+        let mut rows = PAGES[..page as usize].iter().flatten();
+        rows.any(|row| row.contains(letter))
+    };
     let mut pages = (1..=count).map(|by| (page % count + by) % count);
     let next = pages.find(|&page| {
-        // Digits alone are on the first page, too.
-        let letters = FIRST_LETTER..COLUMNS * ROWS;
-        letters
-            .clone()
-            .any(|place| key(page, place, kinds).is_some())
+        let mut keys = (0..COLUMNS * ROWS).filter_map(|place| key(page, place, kinds));
+        keys.any(|letter: char| !is_before(page, letter))
     });
     next.unwrap_or(0)
+}
+
+/// The next place with a key in a direction. In a row or column without another one, the choice
+/// stays.
+fn next_place(page: u32, kinds: u32, place: usize, direction: u32) -> usize {
+    let (row, column) = (place / COLUMNS, place % COLUMNS);
+    let mut places = (1..COLUMNS).map(|by| match direction {
+        button::UP => (row + ROWS * COLUMNS - by) % ROWS * COLUMNS + column,
+        button::DOWN => (row + by) % ROWS * COLUMNS + column,
+        button::LEFT => row * COLUMNS + (column + COLUMNS - by) % COLUMNS,
+        _ => row * COLUMNS + (column + by) % COLUMNS,
+    });
+    let next = places.find(|&place| key(page, place, kinds).is_some());
+    next.unwrap_or(place)
+}
+
+/// A text without half of a letter at its end.
+fn whole(text: &[u16]) -> &[u16] {
+    match text {
+        [rest @ .., 0xD800..0xDC00] => rest,
+        _ => text,
+    }
 }
 
 impl Console {
@@ -207,7 +243,9 @@ impl Console {
         let has_room = self.read_word(request.at.wrapping_add(36)) > 0;
         if result == answer::CHANGED && to != 0 && has_room {
             // The program may have changed how much it wants in between.
-            let letters = self.typed().iter().take(request.most).chain(&[0]);
+            let text = self.typed();
+            let letters = whole(&text[..text.len().min(request.most)]);
+            let letters = letters.iter().chain(&[0]);
             let bytes: Vec<u8> = letters.flat_map(|letter| letter.to_le_bytes()).collect();
             self.write_bytes(to, &bytes);
         }
@@ -215,19 +253,22 @@ impl Console {
 
     pub fn show_keyboard(&self, overlay: &mut Overlay<'_>) {
         const LEFT: usize = 60;
+        const ROOM: usize = WIDE - 2 * LEFT;
         const TOP: usize = 116;
         const KEY: [usize; 2] = [30, 24];
         let dialog = &self.kernel.keyboard;
         let request = self.keyboard_request();
         overlay.darken(0, HIGH);
         let question = String::from_utf16_lossy(&self.read_wide(request.question, 128));
-        overlay.text(LEFT, 16, WIDE - 2 * LEFT, LIGHT, &question);
+        overlay.text(LEFT, 16, ROOM, LIGHT, &question.replace('\n', " "));
         let text = self.typed();
         // The end of a long one.
-        let start = text.len().saturating_sub(28);
-        let shown = String::from_utf16_lossy(&text[start..]) + "_";
+        let mut shown = String::from_utf16_lossy(text) + "_";
+        while Overlay::width(&shown) > ROOM {
+            shown.remove(0);
+        }
         overlay.bar(48, LINE_HIGH + 8);
-        overlay.text(LEFT, 52, WIDE - 2 * LEFT, WHITE, &shown);
+        overlay.text(LEFT, 52, ROOM, WHITE, &shown);
         let count = format!("{}/{}", text.len(), request.most);
         overlay.text(LEFT, 80, 100, DARK, &count);
         for place in 0..COLUMNS * ROWS {
@@ -250,14 +291,14 @@ impl Console {
         };
         overlay.line(
             1,
-            &format!("{accept}: Type    {back}: Delete    Square: Space    Select: Other keys"),
+            &format!("{accept}: Type   {back}: Delete   Square: Space   Select: Capitals, signs"),
         );
         overlay.line(0, "Start: Done    Triangle: Cancel");
     }
 }
 
 pub fn start_keyboard(c: &mut Console) -> u32 {
-    if c.read_word(c.a(0)) != SIZE {
+    if c.read_word(c.a(0)) < SIZE {
         return errors::ILLEGAL_DIALOG;
     }
     if let Err(error) = start(c, keyboard) {
@@ -265,8 +306,9 @@ pub fn start_keyboard(c: &mut Console) -> u32 {
     }
     let request = c.keyboard_request();
     let text = c.read_wide(request.text, request.most);
+    let text = whole(&text);
     c.kernel.typed = [0; MOST_LETTERS];
-    c.kernel.typed[..text.len()].copy_from_slice(&text);
+    c.kernel.typed[..text.len()].copy_from_slice(text);
     let page = next_page(PAGES.len() as u32 - 1, request.kinds);
     c.kernel.keyboard.values[value::PAGE] = page;
     c.kernel.keyboard.chosen = first_key(page, request.kinds).unwrap_or(0) as u32;
@@ -292,9 +334,7 @@ pub fn update_keyboard(c: &mut Console) -> u32 {
         }
         return 0;
     }
-    let pad = c.kernel.pad[0];
-    let new = pad & !c.kernel.keyboard.pressed;
-    c.kernel.keyboard.pressed = pad;
+    let new = c.kernel.keyboard.new_buttons(c.kernel.pad[0]);
     let request = c.keyboard_request();
     let accepts = cross_accepts(c, c.kernel.keyboard.parameters);
     let (accept, back) = if accepts {
@@ -304,10 +344,7 @@ pub fn update_keyboard(c: &mut Console) -> u32 {
     };
     let dialog = &mut c.kernel.keyboard;
     let page = dialog.values[value::PAGE];
-    let (row, column) = {
-        let place = dialog.chosen as usize % (COLUMNS * ROWS);
-        (place / COLUMNS, place % COLUMNS)
-    };
+    let place = dialog.chosen as usize % (COLUMNS * ROWS);
     let is_new = |button: u32| new & button != 0;
     // One thing at a time, the most important one first.
     if is_new(START) {
@@ -315,33 +352,50 @@ pub fn update_keyboard(c: &mut Console) -> u32 {
     } else if is_new(TRIANGLE) {
         c.close_keyboard(answer::CANCELLED);
     } else if is_new(accept) {
-        if let Some(letter) = key(page, row * COLUMNS + column, request.kinds) {
+        if let Some(letter) = key(page, place, request.kinds) {
             c.type_letter(letter, request.most);
         }
     } else if is_new(back) {
         let count = c.typed().len();
-        if count > 0 {
-            c.kernel.typed[count - 1] = 0;
-        }
+        let rest = whole(&c.typed()[..count.saturating_sub(1)]).len();
+        c.kernel.typed[rest..].fill(0);
     } else if is_new(SQUARE) {
         c.type_letter(' ', request.most);
     } else if is_new(SELECT) {
-        dialog.values[value::PAGE] = next_page(page, request.kinds);
+        let page = next_page(page, request.kinds);
+        dialog.values[value::PAGE] = page;
+        if key(page, place, request.kinds).is_none() {
+            dialog.chosen = first_key(page, request.kinds).unwrap_or(0) as u32;
+        }
     } else {
-        let (row, column) = if is_new(button::UP) {
-            ((row + ROWS - 1) % ROWS, column)
-        } else if is_new(button::DOWN) {
-            ((row + 1) % ROWS, column)
-        } else if is_new(button::LEFT) {
-            (row, (column + COLUMNS - 1) % COLUMNS)
-        } else if is_new(button::RIGHT) {
-            (row, (column + 1) % COLUMNS)
-        } else {
-            return 0;
-        };
-        dialog.chosen = (row * COLUMNS + column) as u32;
+        let directions = [button::UP, button::DOWN, button::LEFT, button::RIGHT];
+        if let Some(direction) = directions.into_iter().find(|&button| is_new(button)) {
+            dialog.chosen = next_place(page, request.kinds, place, direction) as u32;
+        }
     }
     0
+}
+
+impl Dialog {
+    /// The buttons that do something now: those that were just pressed, and some of them again
+    /// and again as long as they are held.
+    fn new_buttons(&mut self, pad: u32) -> u32 {
+        const ONCE: u32 = START | TRIANGLE | SELECT;
+        let new = pad & !self.pressed;
+        self.pressed = pad;
+        if new != 0 {
+            self.values[value::HELD] = new & !ONCE;
+            self.left = FIRST_REPEAT;
+            return new;
+        }
+        self.values[value::HELD] &= pad;
+        self.left = self.left.saturating_sub(1);
+        if self.left > 0 {
+            return 0;
+        }
+        self.left = REPEAT;
+        self.values[value::HELD]
+    }
 }
 
 // What is not there. The player reads that, and the program learns that the player has gone
@@ -388,6 +442,11 @@ pub fn update_missing(c: &mut Console) -> u32 {
         dialog.closes_after(MESSAGE_CLOSES);
     }
     0
+}
+
+/// Installing and pictures of the screen never go on in the background.
+pub fn refuse_missing(_: &mut Console) -> u32 {
+    errors::OTHER_DIALOG
 }
 
 /// The console was never connected to anything.

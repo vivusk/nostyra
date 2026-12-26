@@ -73,7 +73,7 @@ impl<'a> Overlay<'a> {
         }
     }
 
-    fn width(text: &str) -> usize {
+    pub fn width(text: &str) -> usize {
         let advance = |letter| font().map_or(0.0, |font| font.metrics(letter, SIZE).advance_width);
         text.chars().map(advance).sum::<f32>() as usize
     }
