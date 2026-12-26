@@ -199,6 +199,34 @@ pub const NOSTYRA_N64: CoreSpec = CoreSpec {
     ..OWN_CORE
 };
 
+/// Dreamcast. Draws without a graphics card and needs no BIOS files. Its memory cards are
+/// Flycast's (`ipc_protocol::CARD_FILE_ENDINGS`, kept equal by a runner test), but its states
+/// hold them, so loading one takes them back.
+/// Not online: nobody has tried whether two of them stay together.
+pub const NOSTYRA_DREAMCAST: CoreSpec = CoreSpec {
+    id: "nostyra_dreamcast",
+    library_stem: "nostyra_dreamcast_libretro",
+    display_name: "Nostyra Dreamcast",
+    systems: &["dreamcast"],
+    netplay: NetplaySupport::No,
+    card_file_endings: &[".A1.bin", ".B1.bin", ".C1.bin", ".D1.bin"],
+    rumble: true,
+    player_options: &[PlayerOption {
+        key: "nostyra_dreamcast_threads",
+        label: "Drawing threads",
+        values: &[
+            ("auto", "Automatic"),
+            ("1", "1"),
+            ("2", "2"),
+            ("3", "3"),
+            ("4", "4"),
+            ("6", "6"),
+        ],
+        live: false,
+    }],
+    ..OWN_CORE
+};
+
 #[cfg(test)]
 #[path = "own_core_specs_tests.rs"]
 mod tests;

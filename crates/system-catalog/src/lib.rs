@@ -119,8 +119,8 @@ pub use netplay_spec_types::{
 };
 pub use nintendo_64_system_spec::NINTENDO_64;
 pub use own_core_specs::{
-    NOSTYRA_ATARI, NOSTYRA_GB, NOSTYRA_GBA, NOSTYRA_LYNX, NOSTYRA_N64, NOSTYRA_NDS, NOSTYRA_NES,
-    NOSTYRA_PSX, NOSTYRA_SEGA, NOSTYRA_SNES,
+    NOSTYRA_ATARI, NOSTYRA_DREAMCAST, NOSTYRA_GB, NOSTYRA_GBA, NOSTYRA_LYNX, NOSTYRA_N64,
+    NOSTYRA_NDS, NOSTYRA_NES, NOSTYRA_PSX, NOSTYRA_SEGA, NOSTYRA_SNES,
 };
 pub use per_extension_probe::{dat_identified_candidates, ExtCheck, ExtensionCheck};
 pub use player_option_types::{LidSwitch, PlayerOption};

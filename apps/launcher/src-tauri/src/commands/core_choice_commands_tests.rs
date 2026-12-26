@@ -25,7 +25,7 @@ fn lists_the_systems_our_cores_play_with_the_default_first() {
         })
         .collect();
     assert_eq!(listed, expected);
-    assert_eq!(listed.len(), 15);
+    assert_eq!(listed.len(), 16);
     for choice in &choices {
         let default = core_for_system(choice.system_id).unwrap().id;
         assert_eq!(choice.effective_core_id, default, "nothing chosen yet");
