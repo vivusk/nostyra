@@ -121,11 +121,13 @@ impl Core {
                     u16::from(self.dmem[(line as usize + place) & 0xFFF]) << shift
                 };
                 let lanes: Lanes = if kind == 9 {
-                    // Only half of the lanes are written.
+                    // Only eight bytes are written.
                     let mut lanes = self.vector.v[usize::from(vt)];
-                    for (n, lane) in lanes.iter_mut().enumerate().skip(first / 2).take(4) {
+                    for place in first..(first + 8).min(16) {
                         // The element turns the line, the upper half back again.
-                        *lane = byte(n + n / 4 * 2);
+                        let n = place / 2;
+                        let value = byte(n + n / 4 * 2).to_be_bytes();
+                        set_lane_byte(&mut lanes, place, value[place % 2]);
                     }
                     lanes
                 } else {
