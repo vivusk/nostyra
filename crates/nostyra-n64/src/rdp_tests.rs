@@ -274,13 +274,18 @@ fn yuv_goes_through_the_filter() {
 /// knows nothing of that.
 #[test]
 fn inputs_that_are_not_there_are_the_same_every_time() {
+    // Not what the triangle before has read.
+    const NOW: u32 = 0x4050_6000;
     let memory = NO_DITHER | 3 << 26 | 1 << 22 | 2 << 18 | 0x4000;
+    // An alpha of 0 takes all coverage away, and the colour goes only where that overflows.
+    let hidden = NO_DITHER | 1 << 22 | 0x1080;
     let cases = [
         (NO_DITHER, [TEXTURE_0; 2], 0),
         (NO_DITHER, [COMBINED; 2], 0),
         (NO_DITHER | TWO_CYCLES, [COMBINED; 2], 0),
         // Without the setting that reads the picture, its colours are there all the same.
-        (memory, [SHADE; 2], BEHIND >> 8),
+        (memory, [SHADE; 2], NOW >> 8),
+        (hidden, [SHADE; 2], NOW >> 8),
     ];
     for (n, (modes, combine, expected)) in cases.into_iter().enumerate() {
         let mut paper = Paper::new();
@@ -296,7 +301,7 @@ fn inputs_that_are_not_there_are_the_same_every_time() {
         paper.combine([TEXTURE_0, COMBINED]);
         paper.line([[99.0; 4], [0.0; 4]], [[0.0; 4], [32.0, 0.0, 0.0, 0.0]], 0);
         for at in 0..WIDTH as u32 {
-            paper.ram.write32(IMAGE + at * 4, BEHIND);
+            paper.ram.write32(IMAGE + at * 4, NOW);
         }
         paper.send(&[0x2F << 56 | modes]);
         paper.combine(combine);

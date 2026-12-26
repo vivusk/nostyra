@@ -98,9 +98,9 @@ impl Modes {
             colour_on_coverage: bit(7),
             read_image: bit(6),
             // Without the setting above, coverage counts as full: only what is always mixed
-            // is mixed.
+            // is mixed, and only alpha can keep a colour from going on it.
             shows_image: last.p == 1
-                || bit(14) && last.m == 1
+                || (bit(14) || bit(7)) && last.m == 1
                 || cycle == Cycle::Two && mixes_image(steps[0]),
             write_depth: bit(5),
             compare_depth: bit(4),
