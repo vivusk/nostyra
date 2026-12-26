@@ -245,7 +245,10 @@ pub fn allocate(c: &mut Console) -> u32 {
             return 0;
         }
     }
-    c.sleep_for(wait::POOL, uid, [size, to, 0, 0], timeout)
+    let result = c.sleep_for(wait::POOL, uid, [size, to, 0, 0], timeout);
+    // It may be more important than those who wait already.
+    c.serve(wait::POOL, uid);
+    result
 }
 
 pub fn try_allocate(c: &mut Console) -> u32 {

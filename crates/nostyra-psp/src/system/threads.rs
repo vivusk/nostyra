@@ -12,6 +12,8 @@ pub const FILM: u32 = 1;
 
 /// Bytes at the top of each stack that belong to the system.
 const STACK_TOP: u32 = 256;
+/// Alarms wait so long if too many others call the program already.
+const FULL_TIME: u64 = 250 * MICROSECOND;
 
 impl Thread {
     pub fn can_run(&self) -> bool {
@@ -244,6 +246,11 @@ impl Console {
             if object.time > self.clock {
                 continue;
             }
+            if self.kernel.interrupt_count as usize >= self.kernel.interrupts.len() {
+                // There is no room for it: a little later.
+                self.kernel.objects[number].time = self.clock + FULL_TIME;
+                continue;
+            }
             self.kernel.objects[number].time = NEVER;
             match object.kind {
                 object::ALARM => {
@@ -297,6 +304,10 @@ impl Console {
 
     /// An alarm that is gone does not call anybody any more.
     pub fn forget_interrupts(&mut self, alarm: u32) {
+        if alarm == 0 {
+            // Those of the picture and of the graphics engine are nobody's alarm.
+            return;
+        }
         let kernel = &mut self.kernel;
         let count = kernel.interrupt_count as usize;
         let mut left = 0;
@@ -417,7 +428,11 @@ impl Console {
             thread.status = status::WAITING;
             // What it waits for may be there by now.
             let Wait { kind, object, .. } = self.kernel.threads[current].wait;
-            self.serve(kind, object);
+            if matches!(kind, wait::PIPE_FULL | wait::PIPE_EMPTY) {
+                self.move_through_pipe(object);
+            } else {
+                self.serve(kind, object);
+            }
         }
         if result != 0 {
             self.kernel.remove(object::CALLBACK, uid);
@@ -513,19 +528,25 @@ impl Console {
         if self.kernel.threads[number].status != status::DORMANT {
             return errors::NOT_DORMANT;
         }
-        let bytes = self.read_bytes(arguments, size as usize);
         let gp = self.kernel.gp;
+        // Arguments that do not fit into the stack are a mistake, and only begin there.
+        let stack_size = self.kernel.threads[number].stack_size;
+        let count = size.min(stack_size.saturating_sub(STACK_TOP + 64));
+        let bytes = self.read_bytes(arguments, count as usize);
         let thread = &mut self.kernel.threads[number];
-        let top = thread.stack + thread.stack_size - STACK_TOP;
+        let top = thread
+            .stack
+            .wrapping_add(stack_size)
+            .wrapping_sub(STACK_TOP);
         let mut cpu = Cpu::new();
         cpu.pc = thread.entry;
-        let place = top.wrapping_sub(size.next_multiple_of(16));
+        let place = top.wrapping_sub(count.next_multiple_of(16));
         cpu.r[reg::A0] = size;
         cpu.r[reg::A0 + 1] = if size > 0 { place } else { 0 };
         cpu.r[reg::GP] = gp;
         cpu.r[reg::K0] = top;
-        cpu.r[reg::SP] = place - 64;
-        cpu.r[reg::FP] = place - 64;
+        cpu.r[reg::SP] = place.wrapping_sub(64);
+        cpu.r[reg::FP] = place.wrapping_sub(64);
         cpu.r[reg::RA] = RETURNS + own::THREAD_ENDS % 16 * 16;
         thread.cpu = cpu;
         thread.priority = thread.first_priority;

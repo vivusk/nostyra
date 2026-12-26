@@ -4,6 +4,7 @@
 use super::desk::{Desk, DATA};
 use super::errors;
 use crate::cpu::reg;
+use crate::system::Interrupt;
 
 const NAME: u32 = DATA;
 const RESULTS: u32 = DATA + 0x100;
@@ -514,4 +515,119 @@ fn checksums_are_those_of_the_standards() {
         let [whole, parts] = [TO, TO + 32].map(|at| desk.console.read_bytes(at, size));
         assert_eq!(whole, parts);
     }
+}
+
+impl Desk {
+    fn end_callback(&mut self, uid: u32) {
+        self.become_thread(uid);
+        self.console.cpu.r[reg::V0] = 0;
+        self.console.end_callback();
+    }
+}
+
+/// While a thread that waits runs its callback, others go on with the pipe. After it the
+/// thread gets what is its own. All of this was tried in PPSSPP.
+#[test]
+fn pipes_do_not_forget_who_runs_a_callback() {
+    for size in [64, 0] {
+        for deletes in [false, true] {
+            let (mut desk, main, waiter, other) = desk();
+            let pipe = desk.call("sceKernelCreateMsgPipe", &[NAME, 2, 0, size, 0]);
+            let arguments = [NAME, 0x0880_4000, 0];
+            let callback = desk.call_as(waiter, "sceKernelCreateCallback", &arguments);
+            desk.call("sceKernelReceiveMsgPipeCB", &[pipe, TO, 4, 0, RESULTS, 0]);
+            desk.begin_callback(waiter, callback);
+            if deletes {
+                desk.call_as(main, "sceKernelDeleteMsgPipe", &[pipe]);
+                desk.end_callback(waiter);
+                assert_eq!(desk.returned(waiter), errors::WAIT_DELETED);
+            } else {
+                desk.call_as(other, "sceKernelSendMsgPipe", &[pipe, FROM, 4, 0, 0, 0]);
+                desk.end_callback(waiter);
+                // Later bytes do not get past the first ones.
+                desk.call_as(main, "sceKernelTrySendMsgPipe", &[pipe, FROM + 4, 4, 0, 0]);
+                assert_eq!(desk.console.read_bytes(TO, 4), [1, 2, 3, 4]);
+                assert_eq!((desk.returned(waiter), desk.word(RESULTS)), (0, 4));
+            }
+            assert!(!desk.waits(waiter), "{size} {deletes}");
+        }
+    }
+    // The other way round: there is room when the callback ends.
+    let (mut desk, main, waiter, _) = desk();
+    let pipe = desk.call("sceKernelCreateMsgPipe", &[NAME, 2, 0, 16, 0]);
+    desk.call("sceKernelTrySendMsgPipe", &[pipe, FROM, 16, 0, 0]);
+    let arguments = [NAME, 0x0880_4000, 0];
+    let callback = desk.call_as(waiter, "sceKernelCreateCallback", &arguments);
+    desk.call("sceKernelSendMsgPipeCB", &[pipe, FROM + 16, 8, 0, 0, 0]);
+    desk.begin_callback(waiter, callback);
+    desk.call_as(main, "sceKernelTryReceiveMsgPipe", &[pipe, TO, 16, 0, 0]);
+    desk.end_callback(waiter);
+    assert!(!desk.waits(waiter));
+}
+
+#[test]
+fn important_threads_get_past_others_at_a_pool() {
+    let (mut desk, main, less, more) = desk();
+    let pool = desk.call("sceKernelCreateVpl", &[NAME, 2, 0x100, 0x200, 0]);
+    let sizes = desk.told::<4>("sceKernelReferVplStatus", pool);
+    desk.call_as(main, "sceKernelTryAllocateVpl", &[pool, 0x80, TO]);
+    desk.call_as(less, "sceKernelAllocateVpl", &[pool, sizes[1], TO + 4, 0]);
+    assert!(desk.waits(less));
+    desk.call_as(more, "sceKernelAllocateVpl", &[pool, 0x40, TO + 8, 0]);
+    assert!(desk.waits(less) && !desk.waits(more));
+    assert_ne!(desk.word(TO + 8), 0);
+}
+
+/// The picture and the graphics engine call the program, too, and are nobody's alarm.
+#[test]
+fn nobody_forgets_what_is_not_an_alarm() {
+    for name in ["CancelAlarm", "DeleteVTimer", "CancelVTimerHandler"] {
+        let (mut desk, ..) = desk();
+        desk.console.interrupt(Interrupt {
+            entry: 0x0880_4000,
+            arguments: [0; 3],
+            alarm: 0,
+        });
+        desk.call(&format!("sceKernel{name}"), &[0]);
+        assert_eq!(desk.console.kernel.interrupt_count, 1, "{name}");
+    }
+}
+
+#[test]
+fn many_timers_at_once_are_all_heard() {
+    let (mut desk, ..) = desk();
+    let mut calls = std::collections::BTreeMap::new();
+    for _ in 0..40 {
+        let timer = desk.call("sceKernelCreateVTimer", &[NAME, 0]);
+        let arguments = [timer, 0, 1000, 0, 0x0880_4000, 0];
+        desk.call("sceKernelSetVTimerHandlerWide", &arguments);
+        desk.call("sceKernelStartVTimer", &[timer]);
+        calls.insert(timer, 0);
+    }
+    for _ in 0..200 {
+        desk.pass(100);
+        desk.console.start_interrupt();
+        while desk.console.kernel.in_interrupt {
+            let timer = desk.console.cpu.r[reg::A0];
+            *calls.get_mut(&timer).expect("a timer") += 1;
+            desk.console.cpu.r[reg::V0] = 1000;
+            desk.console.end_interrupt();
+            desk.console.start_interrupt();
+        }
+    }
+    assert!(calls.values().all(|&count| count > 10), "{calls:?}");
+}
+
+#[test]
+fn more_arguments_than_there_is_stack_do_no_harm() {
+    let (mut desk, main, ..) = desk();
+    let thread = desk.call(
+        "sceKernelCreateThread",
+        &[NAME, 0x0880_4000, 0x30, 0x1000, 0, 0],
+    );
+    let result = desk.call_as(main, "sceKernelStartThread", &[thread, u32::MAX - 3, FROM]);
+    assert_eq!(result, 0);
+    let number = desk.number(thread);
+    let thread = &desk.console.kernel.threads[number];
+    assert!(thread.cpu.r[reg::SP] >= thread.stack);
 }

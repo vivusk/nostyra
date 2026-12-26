@@ -385,7 +385,8 @@ pub fn refer_fixed(c: &mut Console) -> u32 {
     };
     let [attributes, start, size, count, asked, ..] = pool.values;
     let marks = c.read_bytes(start + size * count, count as usize);
-    c.spend(count);
+    // Not `count`, which may come from a damaged state.
+    c.spend(marks.len() as u32);
     let free = marks.iter().filter(|&&is_taken| is_taken == 0).count() as u32;
     let waiting = c.count_waiting(wait::FIXED_POOL, uid);
     let values = [attributes, asked, count, free, waiting];

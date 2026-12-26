@@ -4,6 +4,7 @@
 use super::sync::BY_PRIORITY;
 use super::{errors, object, wait};
 use crate::console::Console;
+use crate::memory::RAM;
 
 /// Threads that wait for bytes get them by priority.
 const RECEIVE_BY_PRIORITY: u32 = 0x1000;
@@ -56,6 +57,7 @@ impl Console {
         let pipe = self.kernel.object(object::PIPE, uid);
         let [attributes, start, size, used, at, ..] = pipe.ok_or(errors::UNKNOWN_PIPE)?.values;
         // They may come from a damaged state.
+        let size = self.room(start, size);
         Ok([attributes, start, size, used.min(size), at % size.max(1)])
     }
 
@@ -147,10 +149,13 @@ impl Console {
 
     /// Takes bytes from threads that wait to send them, at most so many.
     fn take_from_threads(&mut self, uid: u32, attributes: u32, most: u32) -> Vec<u8> {
+        let most = most.min(RAM as u32);
         let mut bytes = Vec::new();
         for number in self.at_pipe(wait::PIPE_FULL, uid, attributes) {
             let [address, left, ..] = self.kernel.threads[number].wait.wanted;
             let count = (most - bytes.len() as u32).min(left & !ANYTHING);
+            // In a damaged state they may want to send what is not there.
+            let count = self.room(address, count);
             if count == 0 {
                 break;
             }
