@@ -5,8 +5,8 @@
 use serde::Serialize;
 
 use crate::shared_data_paths::{
-    CONTENT_EEPROM_FILE_NAME, OWN_CLOCK_FILE_NAME, RTC_FILE_NAME, SECOND_CARD_FILE_NAME,
-    SRAM_FILE_NAME,
+    is_card_file_name, CONTENT_EEPROM_FILE_NAME, OWN_CLOCK_FILE_NAME, RTC_FILE_NAME,
+    SECOND_CARD_FILE_NAME, SRAM_FILE_NAME,
 };
 
 const SAVE_FILES: [&str; 5] = [
@@ -73,5 +73,6 @@ pub fn plan_core_switch_backup(
 
 fn is_save_file(name: &str) -> bool {
     SAVE_FILES.contains(&name)
+        || is_card_file_name(name)
         || (!name.starts_with('.') && SAVE_ENDINGS.iter().any(|end| name.ends_with(end)))
 }

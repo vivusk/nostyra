@@ -66,6 +66,18 @@ pub const CONTENT_EEPROM_FILE_NAME: &str = "content.eeprom";
 /// (`CoreSpec::memory_cards`, kept equal by a runner test).
 pub const SECOND_CARD_FILE_NAME: &str = "pcsx-card2.mcd";
 
+/// Memory cards of a Dreamcast game in the four controllers. Both cores read and write them by
+/// themselves and name them after the game (`<product>.A1.bin`; `CoreSpec::card_file_endings`,
+/// kept equal by a runner test).
+pub const CARD_FILE_ENDINGS: [&str; 4] = [".A1.bin", ".B1.bin", ".C1.bin", ".D1.bin"];
+
+/// Whether this is the name of such a card, and nothing but a name.
+pub fn is_card_file_name(name: &str) -> bool {
+    !name.starts_with('.')
+        && !name.contains(['/', '\\', ':'])
+        && CARD_FILE_ENDINGS.iter().any(|end| name.ends_with(end))
+}
+
 /// `<data>/saves/<system>/`: the save folders of one system.
 pub fn saves_system_dir(data_root: &Path, system: &str) -> PathBuf {
     saves_root(data_root).join(system)
@@ -82,6 +94,25 @@ pub const GAME_CONFIG_EXT: &str = ".toml";
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn card_file_names() {
+        for name in ["NSTY-00001.A1.bin", "T1401N.D1.bin", "a b.C1.bin"] {
+            assert!(is_card_file_name(name), "{name}");
+        }
+        for name in [
+            ".A1.bin",
+            "../x.A1.bin",
+            "a\\x.A1.bin",
+            "C:x.A1.bin",
+            "x.A2.bin",
+            "x.E1.bin",
+            "x.A1.bin.before-import-flycast",
+            "rtc.bin",
+        ] {
+            assert!(!is_card_file_name(name), "{name}");
+        }
+    }
 
     #[test]
     fn layout_under_the_data_root() {

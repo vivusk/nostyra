@@ -3,10 +3,12 @@
 //! Start fresh choice.
 //! File-only (no Tauri), so every case is tested against scratch folders.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use ipc_protocol::{
-    state_file_for, StateSidecar, StateSlotId, SIDECAR_FILE_EXT, STATE_FILE_EXT, THUMBNAIL_FILE_EXT,
+    is_card_file_name, state_file_for, StateSidecar, StateSlotId, SIDECAR_FILE_EXT, STATE_FILE_EXT,
+    THUMBNAIL_FILE_EXT,
 };
 use serde::Serialize;
 
@@ -40,10 +42,12 @@ pub struct ResumePoint {
 
 /// CRCs of the in-game saves the core would load now (`None`: there is no such file, or the
 /// core has no second one).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SaveCrcs {
     pub sram: Option<u32>,
     pub save_file: Option<u32>,
+    /// Those of the resume point's memory cards that are there, by file name.
+    pub card_files: BTreeMap<String, u32>,
 }
 
 /// The resume point in `saves_dir`, or `None` without `auto.state` or a valid
@@ -66,6 +70,10 @@ pub fn read_resume_point(
     let saves = SaveCrcs {
         sram: rule.battery_save_file(saves_dir).and_then(crc32),
         save_file: save_file.and_then(crc32),
+        card_files: (sidecar.card_files_crc32.keys())
+            .filter(|name| rule.has_card_files && is_card_file_name(name))
+            .filter_map(|name| Some((name.clone(), crc32(saves_dir.join(name))?)))
+            .collect(),
     };
     let thumbnail = auto(THUMBNAIL_FILE_EXT);
     Some(ResumePoint {
@@ -79,7 +87,7 @@ pub fn read_resume_point(
 }
 
 /// Warnings for `sidecar` given today's facts. No in-game save (the game never wrote
-/// SRAM) or no recorded CRC → no `sram-newer`, for each of the two files; an unknown core
+/// SRAM) or no recorded CRC → no `sram-newer`, for each of the files; an unknown core
 /// version on either side → no `core-version-changed`; a strict-version core reports a
 /// version change as `state-incompatible` instead (as does another core, disc or revision).
 pub fn resume_warnings(
@@ -92,8 +100,11 @@ pub fn resume_warnings(
     let is_newer = |saved: Option<u32>, now: Option<u32>| {
         saved.zip(now).is_some_and(|(saved, now)| saved != now)
     };
+    let mut cards = saves.card_files.iter();
     if is_newer(sidecar.sram_crc32, saves.sram)
         || is_newer(sidecar.save_file_crc32, saves.save_file)
+        || cards
+            .any(|(name, now)| is_newer(sidecar.card_files_crc32.get(name).copied(), Some(*now)))
     {
         warnings.push(ResumeWarning::SramNewer);
     }
