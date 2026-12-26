@@ -176,12 +176,19 @@ fn wide_area(place: u32, size: u32) -> (usize, usize) {
     }
 }
 
-/// The two fields that the beam shows: start and size in the 32-bit view.
-pub fn shown_areas(registers: &Registers) -> [(u32, u32); 2] {
+/// The rows that the beam reads: bytes in one, from one to the next, and how many.
+fn shown_rows(registers: &Registers) -> (u32, u32, u32) {
     let size = registers.get(reg::SHOW_SIZE);
     let row_bytes = ((size & 0x3FF) + 1) * 4;
-    let stride = row_bytes + (size >> 20 & 0x3FF).wrapping_sub(1).wrapping_mul(4);
-    let bytes = (size >> 10 & 0x3FF) * stride + row_bytes;
+    // The gap counts from 1.
+    let stride = row_bytes + (size >> 20 & 0x3FF) * 4 - 4;
+    (row_bytes, stride, (size >> 10 & 0x3FF) + 1)
+}
+
+/// The two fields that the beam shows: start and size in the 32-bit view.
+pub fn shown_areas(registers: &Registers) -> [(u32, u32); 2] {
+    let (row_bytes, stride, rows) = shown_rows(registers);
+    let bytes = (rows - 1) * stride + row_bytes;
     [reg::SHOW_1, reg::SHOW_2]
         .map(|register| (registers.get(register) & 0x007F_FFFC | 1 << 24, bytes))
 }
@@ -197,13 +204,10 @@ pub struct Picture {
 /// What the beam shows now.
 pub fn show(registers: &Registers, vram: &Vram, picture: &mut Picture) {
     let control = registers.get(reg::SHOW_CONTROL);
-    let size = registers.get(reg::SHOW_SIZE);
+    let (row_bytes, stride, lines) = shown_rows(registers);
     let kind = control >> 2 & 3;
     let bytes_per_dot = [2, 2, 3, 4][kind as usize];
-    let row_bytes = ((size & 0x3FF) + 1) * 4;
     let width = (row_bytes / bytes_per_dot).clamp(8, 1024) as usize;
-    let lines = (size >> 10 & 0x3FF) + 1;
-    let stride = row_bytes + (size >> 20 & 0x3FF).wrapping_sub(1).wrapping_mul(4);
     let is_interlaced = registers.is_interlaced();
     let height = if is_interlaced { lines * 2 } else { lines }.clamp(8, 600);
     (picture.width, picture.height) = (width, height as usize);

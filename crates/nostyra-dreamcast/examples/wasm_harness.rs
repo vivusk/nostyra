@@ -4,6 +4,10 @@
 // Exported functions need a fixed name, and that counts as unsafe.
 #![allow(unsafe_code)]
 
+#[path = "../tests/random/mod.rs"]
+#[allow(dead_code)]
+mod random;
+
 use std::cell::RefCell;
 
 use nostyra_core_kit::{Input, Machine, Outputs, SavedState};
@@ -115,4 +119,16 @@ pub extern "C" fn load() -> bool {
         let Harness { console, buffer } = harness;
         console.as_mut().is_some_and(|c| c.load_state(buffer))
     })
+}
+
+/// What a random program leaves behind: see tests/random.
+#[unsafe(no_mangle)]
+pub extern "C" fn random_result(seed: u32) -> u64 {
+    random::result(seed)
+}
+
+/// A number for the state in the buffer.
+#[unsafe(no_mangle)]
+pub extern "C" fn saved_hash() -> u64 {
+    HARNESS.with_borrow(|harness| random::hash(&harness.buffer))
 }

@@ -385,7 +385,7 @@ fn mix(corners: &[[u32; LANES]; 4], parts: &[[u32; LANES]; 2], mixed: &mut Color
         let (x, y) = (parts[0][lane], parts[1][lane]);
         let both = (x * y) >> 8;
         // They add up to 256, so that two channels fit into one word.
-        let weights = [256 - x - y + both, x - both, y - both, both];
+        let weights = [256 + both - x - y, x - both, y - both, both];
         for i in 0..4 {
             even[lane] += (corners[i][lane] & 0x00FF_00FF) * weights[i];
             odd[lane] += (corners[i][lane] >> 8 & 0x00FF_00FF) * weights[i];
