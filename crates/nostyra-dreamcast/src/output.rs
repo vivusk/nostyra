@@ -347,3 +347,107 @@ fn read_pairs(words: &[u32], row: &mut [u32], color: impl Fn(u32) -> u32) {
         *dot = color(word & 0xFFFF);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pvr::REGISTERS;
+
+    const PLACES: [u32; 2] = [0x20_0000, 0x60_0000];
+
+    /// Registers of a program that draws 480 lines and keeps every second one.
+    fn registers() -> Registers {
+        let mut registers = Registers([0; REGISTERS]);
+        for (offset, value) in [
+            (reg::SHOW_CONTROL, 1 | 1 << 2),
+            (reg::SYNC_CONTROL, 1 << 4),
+            // 32 dots of 16 bits, 240 lines, no gap.
+            (reg::SHOW_SIZE, 1 << 20 | 239 << 10 | 15),
+            (reg::SHOW_1, PLACES[0]),
+            (reg::SHOW_2, PLACES[1]),
+        ] {
+            registers.set(offset, value);
+        }
+        registers
+    }
+
+    /// Draws a picture whose dots all have the number of their line, plus `color`.
+    fn draw(vram: &mut Vram, half: u32, color: u16) {
+        let target = Target {
+            address: PLACES[half as usize],
+            stride: 64,
+            control: 1,
+            clip: [0, 31, 0, 479],
+            step: 0x800,
+            first: half * 0x400,
+            is_narrowed: false,
+            is_half: true,
+        };
+        let tiles: Vec<Output> = (0..15)
+            .map(|tile| Output {
+                x: 0,
+                y: tile * 32,
+                width: 32,
+                bytes: (0..32 * 32)
+                    .flat_map(|dot| (color + (tile * 32 + dot / 32) as u16).to_le_bytes())
+                    .collect(),
+            })
+            .collect();
+        write(&tiles, &target, vram);
+    }
+
+    fn shown(vram: &Vram, field: u32) -> Vec<u32> {
+        let mut picture = Picture::default();
+        show(&registers(), field, vram, &mut picture);
+        assert_eq!((picture.width, picture.height), (32, 480));
+        picture.dots.iter().step_by(32).copied().collect()
+    }
+
+    fn color(dot: u32) -> u32 {
+        five(dot >> 11) << 16 | six(dot >> 5) << 8 | five(dot)
+    }
+
+    #[test]
+    fn a_picture_that_loses_half_of_its_lines_is_shown_whole() {
+        let mut vram = Vram::new();
+        draw(&mut vram, 0, 0x1000);
+        draw(&mut vram, 1, 0x4000);
+        // Memory has only the lines for the beam.
+        assert_eq!(vram.read32(PLACES[0] + 64) & 0xFFFF, 0x1002);
+        assert_eq!(vram.read32(PLACES[1] + 64) & 0xFFFF, 0x4003);
+        for (field, base) in [(0, 0x1000), (1, 0x4000)] {
+            let lines = shown(&vram, field);
+            assert!((0..480).all(|y| lines[y as usize] == color(base + y)));
+        }
+        // A line that somebody else has changed since: its partner is that of the other half.
+        vram.write32(PLACES[0] + 64 * 5, 0);
+        let lines = shown(&vram, 0);
+        assert_eq!(lines[9..13], [0x1009, 0, 0x400B, 0x100C].map(color));
+    }
+
+    #[test]
+    fn lines_are_kept_dropped_or_doubled() {
+        let lines = |step: u32, first: u32| -> Vec<u32> {
+            let target = Target {
+                step,
+                first,
+                ..Target::default()
+            };
+            (0..8)
+                .flat_map(|y| target.lines_of(y).map(move |_| y))
+                .collect()
+        };
+        assert_eq!(lines(0x400, 0), [0, 1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(lines(0x401, 0), [0, 1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(lines(0x800, 0), [0, 2, 4, 6]);
+        assert_eq!(lines(0x800, 0x400), [1, 3, 5, 7]);
+        assert_eq!(lines(0x200, 0)[..5], [0, 0, 1, 1, 2]);
+    }
+
+    #[test]
+    fn two_dots_become_one() {
+        let row = |first: u16| [std::array::from_fn(|lane| first + 10 * lane as u16); 4];
+        let halved = halve(&row(0), &row(80));
+        assert_eq!(halved[3], [5, 25, 45, 65, 85, 105, 125, 145]);
+    }
+}

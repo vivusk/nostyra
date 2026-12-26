@@ -393,8 +393,9 @@ impl Bus {
 
     /// Something may have come to the end of a list.
     pub fn watch_lists(&mut self) {
-        let start = self.profile.start();
         if self.pvr.tiles.is_full() {
+            // Not before: this runs for every 32 bytes, and to ask for the time takes longer.
+            let start = self.profile.start();
             self.pvr.sort_tiles();
             self.profile.stop(crate::profile::Unit::Tiles, start);
         }
