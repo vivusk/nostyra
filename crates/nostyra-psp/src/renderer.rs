@@ -479,6 +479,9 @@ impl Renderer {
         let Some(job) = queue.take() else {
             return false;
         };
+        if queue.has_more() {
+            self.shared.begins.notify_one();
+        }
         drop(queue);
         self.shared.run(job, &mut self.band, clock);
         true
