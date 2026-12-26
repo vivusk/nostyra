@@ -163,7 +163,7 @@ fn runs_do_what_single_steps_do() {
         all = all.rotate_left(1) ^ slow.sum();
     }
     // The same on ARM, Intel and WebAssembly.
-    assert_eq!(all, 0x28AC_EE71_AF5A_9BFC, "{all:#x}");
+    assert_eq!(all, 0x7E70_D4FE_DFCB_D000, "{all:#x}");
 }
 
 #[test]
@@ -251,4 +251,52 @@ fn instructions_do_what_the_documents_say() {
         result(&[store, 0x00A0_1021, 0x9A82_0003], &value),
         0xFFFF_FF87
     );
+}
+
+/// `vpfxs [y, x, z, w]`, then so many instructions that do nothing, `vmov.p c10, c00`, and a
+/// call.
+fn swap(distance: usize) -> Vec<u32> {
+    let mut program = vec![0xDC00_00E1];
+    program.extend(std::iter::repeat_n(0, distance));
+    program.extend([0xD000_0081, 0x0000_000C]);
+    program
+}
+
+#[test]
+fn prefixes_do_not_depend_on_what_was_decoded_before() {
+    let start = RAM_START + CODE as u32;
+    // Also where the prefix is in another piece of memory than what it changes.
+    for (lead, distance) in (0..16).flat_map(|lead| (0..12).map(move |i| (lead, i))) {
+        let mut code = vec![0; lead];
+        code.extend(swap(distance));
+        let vector = start + 4 * (lead + 1 + distance) as u32;
+        let results = [0, 1, 2].map(|way| {
+            let mut machine = Machine::new();
+            machine.set(&code, &mut Random(9));
+            let mut first = machine.cpu.clone();
+            if way == 1 {
+                // Something has jumped to the vector instruction before.
+                machine.cpu.pc = vector;
+                machine.run(u64::MAX);
+            } else if way == 2 {
+                // There was no prefix before.
+                machine.memory.parts().write(CODE + 4 * lead, &[0; 4]);
+                machine.run(u64::MAX);
+                let prefix = code[lead].to_le_bytes();
+                machine.memory.parts().write(CODE + 4 * lead, &prefix);
+            }
+            first.pc = start;
+            machine.cpu = first;
+            assert_eq!(machine.run(u64::MAX), Exit::Call(0));
+            (machine.cpu.v, machine.cpu.vc)
+        });
+        assert!(results[0] == results[1], "way 1, {lead}, {distance}");
+        assert!(results[0] == results[2], "way 2, {lead}, {distance}");
+        if distance == 0 {
+            // It has done what it should, and is used up.
+            let (v, vc) = results[0];
+            assert_eq!([v[4], v[5]], [v[1], v[0]]);
+            assert_eq!(vc[0], 0xE4);
+        }
+    }
 }

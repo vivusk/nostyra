@@ -64,6 +64,13 @@ impl Console {
             kernel.megahertz[1].clamp(1, 166),
         ];
         kernel.after_loading();
+        // Nobody can write this register, so what reads it does not look at it.
+        self.cpu.r[0] = 0;
+        kernel.cpu_before.r[0] = 0;
+        for thread in &mut kernel.threads {
+            thread.cpu.r[0] = 0;
+            thread.cpu_before.r[0] = 0;
+        }
         for list in &mut kernel.lists {
             list.list.depth = list.list.depth.min(list.list.stack.len() as u32);
         }

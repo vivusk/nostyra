@@ -153,6 +153,15 @@ pub struct Texture {
     levels: OnceLock<Vec<Texels>>,
 }
 
+impl Key {
+    /// Bytes of the texture in memory.
+    pub fn bytes(&self) -> usize {
+        let levels = self.levels.iter().take(self.count);
+        let bytes = levels.map(|level| level.bytes(self.format, self.is_swizzled));
+        bytes.sum()
+    }
+}
+
 impl Texture {
     pub fn new(key: Key, colors: Vec<u32>, source: Source) -> Self {
         Self {

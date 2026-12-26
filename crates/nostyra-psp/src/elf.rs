@@ -66,7 +66,7 @@ impl Console {
         }
         let heads = file.word(28) as usize;
         let (head_size, count) = (file.short(42) as usize, file.short(44) as usize);
-        let head = |i: usize| heads + i * head_size.max(32);
+        let head = |i: usize| heads.saturating_add(i * head_size.max(32));
         let kinds = |i: usize| file.word(head(i));
         let segments: Vec<Segment> = (0..count)
             .filter(|&i| kinds(i) == 1)
@@ -97,24 +97,31 @@ impl Console {
             self.write_bytes(to, file.piece(segment.offset, size));
         }
         if is_movable {
-            for i in 0..count {
-                let (at, size) = (file.word(head(i) + 4) as usize, file.word(head(i) + 16));
-                match kinds(i) {
-                    RELOCATIONS => self.relocate(file.piece(at, size as usize), &segments, base),
-                    PACKED_RELOCATIONS => {
-                        return Err("This program is packed in a way that is not known yet.".into());
-                    }
-                    _ => {}
-                }
+            if (0..count).any(|i| kinds(i) == PACKED_RELOCATIONS) {
+                return Err("This program is packed in a way that is not known yet.".into());
             }
+            let piece = |at: usize| [file.word(at) as usize, file.word(at + 4) as usize];
             let sections = file.word(32) as usize;
             let section_size = file.short(46).max(40) as usize;
-            for i in 0..file.short(48) as usize {
-                let section = sections + i * section_size;
-                if file.word(section + 4) == RELOCATIONS {
-                    let (at, size) = (file.word(section + 16), file.word(section + 20));
-                    self.relocate(file.piece(at as usize, size as usize), &segments, base);
-                }
+            let mut lists: Vec<[usize; 2]> = (0..file.short(48) as usize)
+                .map(|i| sections.saturating_add(i * section_size))
+                .filter(|&at| file.word(at.saturating_add(4)) == RELOCATIONS)
+                .map(|at| piece(at.saturating_add(16)))
+                .collect();
+            if lists.is_empty() {
+                // Without sections, the segments have them. Where there are both, they are the
+                // same lists.
+                let lists_of_segments = (0..count).filter(|&i| kinds(i) == RELOCATIONS);
+                lists.extend(lists_of_segments.map(|i| {
+                    let [at, size] = [4, 16].map(|field| file.word(head(i) + field) as usize);
+                    [at, size]
+                }));
+            }
+            // Each place changes once, however often its list is named.
+            lists.sort_unstable();
+            lists.dedup();
+            for [at, size] in lists {
+                self.relocate(file.piece(at, size), &segments, base);
             }
         }
         // The first segment says where the module's description is in the file.
@@ -150,7 +157,17 @@ impl Console {
             let more = base.wrapping_add(segment(info >> 16 & 0xFF));
             (info & 0xFF, at.wrapping_add(list.word(i * 8)), more)
         };
-        for i in 0..count {
+        // For each upper half, where the next lower half is.
+        let mut low = None;
+        let mut lows = vec![None; count];
+        for i in (0..count).rev() {
+            lows[i] = low;
+            let (kind, at, _) = place(i);
+            if kind == 6 {
+                low = Some(at);
+            }
+        }
+        for (i, low) in lows.into_iter().enumerate() {
             let (kind, at, more) = place(i);
             let word = self.read_word(at);
             let new = match kind {
@@ -158,8 +175,7 @@ impl Console {
                 4 => word & 0xFC00_0000 | (word & 0x3FF_FFFF).wrapping_add(more >> 2) & 0x3FF_FFFF,
                 5 => {
                     // The lower half is in one of the next places, and has a sign.
-                    let low = (i + 1..count.min(i + 4096)).map(place).find(|p| p.0 == 6);
-                    let low = low.map_or(0, |(_, at, _)| self.read_word(at) as i16 as u32);
+                    let low = low.map_or(0, |at| self.read_word(at) as i16 as u32);
                     let whole = (word << 16).wrapping_add(low).wrapping_add(more);
                     word & 0xFFFF_0000 | whole.wrapping_add(0x8000) >> 16
                 }
@@ -189,5 +205,69 @@ impl Console {
             }
             at += (sizes & 0xFF).max(5) * 4;
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    fn put(data: &mut [u8], at: usize, words: &[u32]) {
+        for (i, word) in words.iter().enumerate() {
+            data[at + 4 * i..][..4].copy_from_slice(&word.to_le_bytes());
+        }
+    }
+
+    /// A program for any address. Its only code is at 0x100, and a list of `count` places to
+    /// change is at 0x200: named by the program's head, by a section, or by both.
+    fn movable(count: usize, by_head: bool, by_section: bool) -> Vec<u8> {
+        let mut data = vec![0; 0x400 + 8 * count];
+        data[..4].copy_from_slice(b"\x7FELF");
+        put(&mut data, 16, &[8 << 16 | RELOCATABLE, 1, 0, 0x34, 0x3A0]);
+        // Two heads with 32 bytes each, and one section with 40.
+        for (i, word) in [32_u16, 2, 40, 1, 0].into_iter().enumerate() {
+            data[42 + 2 * i..][..2].copy_from_slice(&word.to_le_bytes());
+        }
+        let size = (8 * count) as u32;
+        put(&mut data, 0x34, &[1, 0x100, 0, 0x140, 0x80, 0x100, 7, 16]);
+        if by_head {
+            put(&mut data, 0x54, &[RELOCATIONS, 0x400, 0, 0, size, 0, 0, 0]);
+        }
+        if by_section {
+            put(&mut data, 0x3A0, &[0, RELOCATIONS, 0, 0, 0x400, size]);
+        }
+        // lui r2, 1; addiu r2, r2, 0x8004; a word.
+        put(&mut data, 0x100, &[0x3C02_0001, 0x2442_8004, 0x10]);
+        for i in 0..count {
+            let entry = [[0, 5], [4, 6], [8, 2]]
+                .get(i)
+                .copied()
+                .unwrap_or([0x20, 5]);
+            put(&mut data, 0x400 + 8 * i, &entry);
+        }
+        data
+    }
+
+    fn words(data: Vec<u8>) -> [u32; 4] {
+        let console = Console::with_program(data).expect("it is a program");
+        let base = USER.start + 0x4000;
+        [0, 4, 8, 0x20].map(|at| console.read_word(base + at))
+    }
+
+    #[test]
+    fn places_change_once_however_often_they_are_named() {
+        // The base is 0x0880_4000: 0x8004 with its sign gives 0x0880_C004 in all.
+        let expected = [0x3C02_0881, 0x2442_C004, 0x0880_4010, 0];
+        for (by_head, by_section) in [(true, false), (false, true), (true, true)] {
+            assert_eq!(words(movable(3, by_head, by_section)), expected);
+        }
+    }
+
+    #[test]
+    fn a_long_list_without_lower_halves_takes_no_time() {
+        let start = std::time::Instant::now();
+        words(movable(1 << 18, false, true));
+        assert!(start.elapsed().as_secs() < 5);
     }
 }

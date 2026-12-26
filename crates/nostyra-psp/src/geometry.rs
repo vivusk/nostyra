@@ -67,6 +67,8 @@ pub struct Baked {
 struct Warped {
     /// Before the division.
     clip: [f32; 4],
+    /// What the place in the texture was divided by.
+    factor: f32,
     corner: Corner,
     /// In front of the eye, and not too far to the side.
     is_seen: bool,
@@ -189,6 +191,7 @@ impl<'a> Warp<'a> {
                 fog: 255.0,
             },
             clip: [0.0; 4],
+            factor: 1.0,
             is_seen: (-4096.0..4096.0).contains(&x) && (-4096.0..4096.0).contains(&y),
             is_behind: false,
         }
@@ -270,11 +273,13 @@ impl<'a> Warp<'a> {
         self.to_screen(clip, corner)
     }
 
-    /// The division. The corner has everything but its place.
+    /// The division. The corner has everything but its place, and `near` is the factor of its
+    /// texture.
     #[inline(always)]
     fn to_screen(&self, clip: [f32; 4], mut corner: Corner) -> Warped {
         let [x, y, z, w] = clip;
         let is_behind = z < -w;
+        let factor = corner.near;
         let mut is_seen = false;
         if w > 0.0 {
             let near = 1.0 / w;
@@ -292,6 +297,7 @@ impl<'a> Warp<'a> {
         }
         Warped {
             clip,
+            factor,
             corner,
             is_seen,
             is_behind,
@@ -312,10 +318,18 @@ impl<'a> Warp<'a> {
         let mut clip: [f32; 4] = std::array::from_fn(|i| mix(a.clip[i], b.clip[i]));
         // Exactly there, whatever the digits say.
         clip[2] = -clip[3];
+        let factors = [a.factor, b.factor];
+        let mut factor = mix(a.factor, b.factor);
         let (a, b) = (&a.corner, &b.corner);
+        let mut texture = [0, 1].map(|i| mix(a.texture[i] * factors[0], b.texture[i] * factors[1]));
+        if factor == 0.0 {
+            factor = 1.0;
+        } else if factor != 1.0 {
+            texture = texture.map(|place| place / factor);
+        }
         let corner = Corner {
-            texture: std::array::from_fn(|i| mix(a.texture[i], b.texture[i])),
-            near: 1.0,
+            texture,
+            near: factor,
             color: mix_color(a.color, b.color),
             shine: mix_color(a.shine, b.shine),
             fog: mix(a.fog, b.fog),

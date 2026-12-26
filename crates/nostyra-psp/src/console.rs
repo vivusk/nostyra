@@ -18,6 +18,10 @@ use crate::vram::in_vram;
 pub const WIDE: usize = 480;
 pub const HIGH: usize = 272;
 
+/// Ticks for a call of the system, and for each byte that one fills or copies.
+const CALL_TIME: u64 = 400;
+const BYTE_TIME: u64 = 6;
+
 /// Calls without any time between them, after which something must be wrong.
 const MOST_CALLS: u32 = 1_000_000;
 
@@ -143,7 +147,7 @@ impl Console {
     }
 
     pub fn reset(&mut self) {
-        self.bus.ge.finish();
+        self.bus.ge.reset();
         self.memory.parts().forget_everything();
         self.memory.ram.fill(0);
         self.bus.scratch.fill(0);
@@ -180,6 +184,22 @@ impl Console {
     }
 
     // For the functions of the system.
+
+    /// What the system does with so many bytes takes time.
+    pub fn spend(&mut self, bytes: u32) {
+        self.clock += u64::from(bytes) * BYTE_TIME;
+    }
+
+    /// The bytes from an address to the end of its memory, but not more than `most`. What a
+    /// program wants to have there cannot be larger.
+    pub fn room(&self, address: u32, most: u32) -> u32 {
+        use crate::memory::{RAM, SCRATCH};
+        let left = in_ram(address, 1)
+            .map(|place| RAM - place)
+            .or_else(|| in_vram(address, 1).map(|place| crate::vram::VRAM - place))
+            .or_else(|| Bus::in_scratch(address, 1).map(|place| SCRATCH - place));
+        most.min(left.unwrap_or(0) as u32)
+    }
 
     /// An argument.
     pub fn a(&self, number: usize) -> u32 {
@@ -221,11 +241,17 @@ impl Console {
         self.read_bytes(address, 1)[0]
     }
 
+    /// From main memory or from the small memory in the processor, where some programs have
+    /// their stack.
     pub fn read_word(&self, address: u32) -> u32 {
-        in_ram(address, 4).map_or(0, |place| {
-            let ram = &self.memory.ram;
-            u32::from_le_bytes([ram[place], ram[place + 1], ram[place + 2], ram[place + 3]])
-        })
+        let word = |bytes: &[u8]| bytes.first_chunk().map_or(0, |b| u32::from_le_bytes(*b));
+        if let Some(place) = in_ram(address, 4) {
+            word(&self.memory.ram[place..])
+        } else if let Some(place) = Bus::in_scratch(address, 4) {
+            word(&self.bus.scratch[place..])
+        } else {
+            0
+        }
     }
 
     pub fn write_word(&mut self, address: u32, value: u32) {
@@ -233,7 +259,8 @@ impl Console {
     }
 
     pub fn read_long(&self, address: u32) -> u64 {
-        u64::from(self.read_word(address)) | u64::from(self.read_word(address + 4)) << 32
+        u64::from(self.read_word(address))
+            | u64::from(self.read_word(address.wrapping_add(4))) << 32
     }
 
     pub fn write_long(&mut self, address: u32, value: u64) {
@@ -320,6 +347,7 @@ impl Console {
                 self.cpu.r[reg::RA],
             ));
         }
+        self.clock += CALL_TIME;
         self.with_callbacks = function.with_callbacks;
         let caller = self.kernel.current;
         let result = (function.run)(self);
@@ -390,6 +418,7 @@ impl Console {
                 _ => self.stop_lost(),
             }
         }
+        self.bus.ge.next_picture();
         if video {
             self.show();
         }

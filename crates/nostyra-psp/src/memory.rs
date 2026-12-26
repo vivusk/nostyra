@@ -1,5 +1,7 @@
 //! Main memory, what is decoded of it, and the small memory inside of the processor.
 
+use crate::code::PREFIX_REACH;
+
 /// Main memory of the first model.
 pub const RAM: usize = 32 << 20;
 pub const RAM_START: u32 = 0x0800_0000;
@@ -131,7 +133,8 @@ impl Memory<'_> {
     /// The code of a piece is not what was decoded any more.
     fn forget_code(&mut self, place: usize) -> bool {
         let first = place / 4;
-        let last = first + PIECE / 4 - 1;
+        // A prefix in this piece may be for an instruction that is a bit behind it.
+        let last = (first + PIECE / 4 - 1 + PREFIX_REACH).min(OPS - 1);
         // The instruction before may have looked at the first one here.
         if self.ops[first.saturating_sub(1)..=last]
             .iter()
@@ -139,7 +142,7 @@ impl Memory<'_> {
         {
             return false;
         }
-        // All runs that reach this place begin on its page. What is decoded on the one before
+        // All runs that reach this place begin on its page, or behind it. What is decoded on the one before
         // does not depend on it: its last instruction is decoded whenever it runs.
         let start = first / crate::code::PAGE * crate::code::PAGE;
         self.ops[start..=last].fill(0);

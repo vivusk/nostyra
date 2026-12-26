@@ -376,7 +376,7 @@ fn wait_gaps(c: &mut Console, count: u32) -> u32 {
 
 fn is_gap(c: &Console) -> bool {
     // The next one begins almost a whole picture from now.
-    c.kernel.next_gap - c.clock > crate::clock::GAP * LINE
+    c.kernel.next_gap.saturating_sub(c.clock) > crate::clock::GAP * LINE
 }
 
 pub fn wait_gap(c: &mut Console) -> u32 {
@@ -404,7 +404,7 @@ pub fn in_gap(c: &mut Console) -> u32 {
 
 /// Lines since the start of this picture's gap.
 fn line(c: &Console) -> u32 {
-    ((PICTURE - (c.kernel.next_gap - c.clock).min(PICTURE)) / LINE) as u32
+    ((PICTURE - (c.kernel.next_gap.saturating_sub(c.clock)).min(PICTURE)) / LINE) as u32
 }
 
 pub fn current_line(c: &mut Console) -> u32 {

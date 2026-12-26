@@ -35,7 +35,7 @@ impl Disc {
 
     pub fn read(&mut self, sector: u32, skip: usize, size: usize) -> Result<Vec<u8>, String> {
         let mut bytes = Vec::with_capacity(size);
-        let (mut sector, mut skip) = (sector + (skip / SECTOR) as u32, skip % SECTOR);
+        let (mut sector, mut skip) = (sector.saturating_add((skip / SECTOR) as u32), skip % SECTOR);
         while bytes.len() < size {
             let data = self.reader.read_user_data(sector);
             let data = data.map_err(|error| error.to_string())?;

@@ -145,6 +145,12 @@ impl Console {
             Ok(handle) => *handle,
             Err(error) => return (error, 0),
         };
+        // No more than what fits there.
+        let room = self.room(to, u32::MAX);
+        let size = size.min(match handle.kind {
+            kind::DISC => room / SECTOR as u32,
+            _ => room,
+        });
         let left = handle.size.saturating_sub(handle.at).min(size);
         let (bytes, count) = match handle.kind {
             kind::DISC_FILE | kind::DISC => {
@@ -152,7 +158,11 @@ impl Console {
                     (handle.at, 0, left.saturating_mul(SECTOR as u32))
                 } else {
                     let at = handle.at / SECTOR as u32;
-                    (handle.place + at, handle.at % SECTOR as u32, left)
+                    (
+                        handle.place.saturating_add(at),
+                        handle.at % SECTOR as u32,
+                        left,
+                    )
                 };
                 let data = match &mut self.disc {
                     Some(disc) => disc.read(sector, skip as usize, bytes as usize),
@@ -193,6 +203,7 @@ impl Console {
         if handle.kind != kind::STICK_FILE {
             return errors::BAD_FILE;
         }
+        let size = self.room(from, size);
         let bytes = self.read_bytes(from, size as usize);
         self.stick.write(handle.place, handle.at, &bytes);
         if let Ok(handle) = self.handle(number) {

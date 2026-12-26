@@ -448,7 +448,9 @@ impl Console {
         stack_size: u32,
         attributes: u32,
     ) -> u32 {
-        let size = stack_size.max(512).next_multiple_of(256);
+        let Some(size) = stack_size.max(512).checked_next_multiple_of(256) else {
+            return errors::NO_MEMORY;
+        };
         let mut free = self.kernel.threads.iter();
         let Some(number) = free.position(|thread| thread.uid == 0) else {
             return errors::NO_MEMORY;
@@ -457,6 +459,7 @@ impl Console {
             return errors::NO_MEMORY;
         };
         self.fill(stack, size, 0xFF);
+        self.spend(size);
         self.kernel.has_thread(number);
         let uid = self.kernel.new_uid();
         let thread = &mut self.kernel.threads[number];
@@ -854,7 +857,7 @@ pub fn cancel_alarm(c: &mut Console) -> u32 {
     let uid = c.a(0);
     c.kernel
         .remove(object::ALARM, uid)
-        .map_or(0x8002_01A6, |_| 0)
+        .map_or(errors::UNKNOWN_ALARM, |_| 0)
 }
 
 // Interrupts.

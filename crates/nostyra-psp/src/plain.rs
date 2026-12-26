@@ -67,6 +67,8 @@ pub fn run(op: Op, at: usize, cpu: &mut Cpu, memory: &mut Memory<'_>, bus: &mut 
             let address: u32 = $address;
             let value: $kind = $value;
             if let Some(place) = in_ram(address, SIZE) {
+                // Only programs with a mistake use others, and this one is in one piece.
+                let place = place & !(SIZE - 1);
                 memory.ram[place..place + SIZE].copy_from_slice(&value.to_le_bytes());
                 if memory.marks[place / PIECE] != 0 {
                     after = touch(memory, place, SIZE, at);

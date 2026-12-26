@@ -21,8 +21,13 @@ use crate::vram::{in_vram, pages_around, pages_of, place_of, Changes, Pages, PAG
 /// the same time, and how long that takes is not known here.
 const COMMAND: u64 = 8;
 const VERTEX: u64 = 64;
-/// Lists that jump in circles have to end somewhere.
-const MOST_COMMANDS: usize = 4 << 20;
+/// Lists that jump in circles have to end somewhere: after this many ticks, which is far more
+/// than the time of a picture.
+const MOST_TIME: u64 = crate::clock::SECOND / 2;
+/// Vertices after which a pass ends, so that it does not need more and more memory.
+const MOST_VERTICES: usize = 100_000;
+/// Bytes of textures that are kept.
+const MOST_TEXTURES: usize = 64 << 20;
 /// Pictures after which a texture is forgotten that nobody uses.
 const PATIENCE: u32 = 30;
 
@@ -78,6 +83,12 @@ pub struct Ge {
     target: Option<(Target, [i32; 4], bool)>,
     pub renderer: Renderer,
     textures: HashMap<Key, Cached>,
+    texture_bytes: usize,
+    /// Vertices in the pass that is open. That depends on who has looked at the picture, so
+    /// they count only between lists.
+    pass_vertices: usize,
+    /// Vertices since the list went on, or since a pass ended for having too many.
+    list_vertices: usize,
     pub picture: u32,
 }
 
@@ -108,6 +119,9 @@ impl Ge {
             needed: vec![0; PAGES],
             target: None,
             textures: HashMap::new(),
+            texture_bytes: 0,
+            pass_vertices: 0,
+            list_vertices: 0,
             picture: 0,
         }
     }
@@ -178,12 +192,30 @@ impl Ge {
         for (row, line) in into.chunks_exact_mut(wide).enumerate().take(rows) {
             target.load_row(&self.pages, row, line);
         }
-        self.picture += 1;
+    }
+
+    /// Time goes on for the textures, whether anybody looks at pictures or not.
+    pub fn next_picture(&mut self) {
+        self.picture = self.picture.wrapping_add(1);
         if self.picture.is_multiple_of(PATIENCE) {
             let now = self.picture;
             self.textures
-                .retain(|_, texture| now - texture.used < PATIENCE);
+                .retain(|_, texture| now.wrapping_sub(texture.used) < PATIENCE);
+            self.texture_bytes = self.textures.keys().map(Key::bytes).sum();
         }
+    }
+
+    /// Everything as it is when the console is turned on.
+    pub fn reset(&mut self) {
+        self.finish();
+        for page in 0..PAGES {
+            self.pages.page(page).fill(0);
+        }
+        self.palette.fill(0);
+        self.is_hidden = false;
+        (self.vertices, self.indices) = (0, 0);
+        self.state = State::new();
+        self.forget();
     }
 
     /// What a save state has of it. Nothing may be on its way.
@@ -205,6 +237,7 @@ impl Ge {
         self.finish();
         self.changes.forget_everything();
         self.textures.clear();
+        self.texture_bytes = 0;
         self.colors_of = None;
         self.is_dirty = true;
     }
@@ -275,6 +308,7 @@ impl Ge {
         let wide = (clip[2] as usize).min(target.stride.max(8));
         if !is_same || self.renderer.open().is_none() {
             self.renderer.begin(target, rows, wide);
+            self.pass_vertices = 0;
         }
         let number = self.renderer.open().unwrap_or(0);
         self.renderer.grow(rows, wide, has_depth);
@@ -412,6 +446,12 @@ impl Ge {
             vram_time: self.changes.now(),
             used: picture,
         };
+        self.texture_bytes += key.bytes();
+        if self.texture_bytes > MOST_TEXTURES {
+            // A program that has so many hardly needs the old ones again.
+            self.textures.clear();
+            self.texture_bytes = key.bytes();
+        }
         self.textures.insert(key, cached);
         Some(texture)
     }
@@ -469,9 +509,12 @@ impl Ge {
         if indices.is_none() {
             self.vertices = self.vertices.wrapping_add(size as u32);
         }
+        // Indices may name few vertices that are far from each other.
+        let time = count.max(vertex_count / 4) as u64 * VERTEX;
+        let is_there = in_ram(address, size).is_some() || in_vram(address, size).is_some();
         let area = clip(&self.state);
-        if layout.stride == 0 || area[0] >= area[2] || area[1] >= area[3] {
-            return count as u64 * VERTEX;
+        if !is_there || layout.stride == 0 || area[0] >= area[2] || area[1] >= area[3] {
+            return time;
         }
         let setup = self.set_up(memory);
         if in_vram(address, size).is_some() {
@@ -505,7 +548,13 @@ impl Ge {
                 },
             );
         }
-        count as u64 * VERTEX
+        self.pass_vertices += vertex_count;
+        self.list_vertices += vertex_count;
+        if self.list_vertices > MOST_VERTICES {
+            self.end_pass();
+            self.list_vertices = 0;
+        }
+        time
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -614,10 +663,14 @@ impl Ge {
     /// Goes through a list until it ends or has to stop. Gives the time that this takes, too.
     pub fn run(&mut self, memory: &mut Memory<'_>, list: &mut List) -> (Stop, u64) {
         let mut time = 0;
+        if self.pass_vertices > MOST_VERTICES {
+            self.end_pass();
+        }
+        self.list_vertices = 0;
         // Since the last time, memory may have changed. That must not depend on whether a
         // pass has ended because somebody looked at the picture.
         self.is_dirty = true;
-        for _ in 0..MOST_COMMANDS {
+        while time < MOST_TIME {
             let at = plain(list.at);
             if at == plain(list.stall) {
                 return (Stop::Stall, time);
@@ -635,7 +688,10 @@ impl Ge {
                 cmd::VERTICES => self.vertices = target,
                 cmd::INDICES => self.indices = target,
                 cmd::PRIMITIVE => time += self.draw(memory, value),
-                cmd::BOX => self.look_at_box(memory, value as usize & 0xFFFF),
+                cmd::BOX => {
+                    self.look_at_box(memory, value as usize & 0xFFFF);
+                    time += u64::from(value & 0xFFFF) * VERTEX;
+                }
                 cmd::JUMP => list.at = target & !3,
                 cmd::JUMP_IF_HIDDEN => {
                     if self.is_hidden {

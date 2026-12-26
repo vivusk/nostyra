@@ -95,7 +95,11 @@ impl Console {
     fn take_block(&mut self, uid: u32) -> Option<u32> {
         let [_, start, size, count, ..] = self.kernel.object(object::FIXED_POOL, uid)?.values;
         let marks = start + size * count;
-        let free = (0..count).find(|i| self.read_byte(marks + i) == 0)?;
+        let taken = self.read_bytes(marks, count as usize);
+        let free = taken.iter().position(|&is_taken| is_taken == 0);
+        let free = free.map(|free| free as u32);
+        self.spend(free.unwrap_or(count));
+        let free = free?;
         self.write_bytes(marks + free, &[1]);
         Some(start + size * free)
     }
@@ -267,9 +271,13 @@ pub fn create_fixed_pool(c: &mut Console) -> u32 {
         return errors::NO_MEMORY;
     };
     c.fill(start + size * count, count, 0);
+    c.spend(count);
     let values = [attributes, start, size, count, 0, 0];
     let uid = c.kernel.add(object::FIXED_POOL, name, values);
-    uid.unwrap_or(errors::NO_MEMORY)
+    uid.unwrap_or_else(|| {
+        c.free(start);
+        errors::NO_MEMORY
+    })
 }
 
 pub fn delete_fixed_pool(c: &mut Console) -> u32 {

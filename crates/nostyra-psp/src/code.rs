@@ -5,9 +5,10 @@
 //! where a run begins.
 //!
 //! How code is cut into runs is not visible to programs. The clock is always the sum of what
-//! the instructions cost, and events are looked at only after a jump that is taken, at the end
-//! of a page, and in the system's functions. A different way to run code, such as a compiler,
-//! can do exactly the same.
+//! the instructions cost, and events are looked at only after a jump that goes somewhere else, at
+//! the end of a page, and in the system's functions: a branch that is not taken is no such place,
+//! even if it leaves out the instruction behind it. A different way to run code, such as a
+//! compiler, can do exactly the same.
 
 use crate::decode::{decode, is_prefix, is_vector, jump, Behind};
 use crate::memory::{Memory, CODE, OPS, PIECE};
@@ -19,6 +20,9 @@ pub const PAGE: usize = 1024;
 
 /// `jr ra`.
 const RETURN: u32 = 0x03E0_0008;
+
+/// So many instructions before one of the vector unit are looked at for a prefix.
+pub const PREFIX_REACH: usize = 8;
 
 /// How far the numbers of late jumps are from those of the others.
 const LATE: u16 = kind::BeqLate - kind::Beq;
@@ -41,10 +45,11 @@ pub fn cost_of(opcode: u32, op: Op) -> u32 {
 }
 
 impl Memory<'_> {
-    /// Whether an instruction of the vector unit at `at` may be changed by one before it. Says
-    /// yes too often rather than too rarely.
+    /// Whether an instruction of the vector unit at `at` may be changed by one before it. This
+    /// depends on the code in memory alone, never on where a run began. Says yes too often
+    /// rather than too rarely.
     pub fn has_prefix(&self, at: usize) -> bool {
-        for before in (at.saturating_sub(8)..at).rev() {
+        for before in (at.saturating_sub(PREFIX_REACH)..at).rev() {
             let opcode = self.opcode(before);
             if is_vector(opcode) {
                 return is_prefix(opcode);
@@ -53,19 +58,25 @@ impl Memory<'_> {
         false
     }
 
+    /// Decodes an instruction, together with the prefix that may be before it.
+    fn decode_with_prefix(&mut self, at: usize) -> Op {
+        let opcode = self.opcode(at);
+        if !is_vector(opcode) {
+            return decode(opcode, false);
+        }
+        // What is there now belongs to it.
+        self.marks[at.saturating_sub(PREFIX_REACH) * 4 / PIECE] |= CODE;
+        decode(opcode, self.has_prefix(at))
+    }
+
     /// Decodes the run that begins at `at`.
     #[inline(never)]
     pub fn decode_run(&mut self, at: usize) {
         let page_end = (at | (PAGE - 1)) + 1;
-        let mut has_prefix = self.has_prefix(at);
         let mut end = at;
         loop {
             let opcode = self.opcode(end);
-            let mut op = decode(opcode, has_prefix);
-            if is_vector(opcode) {
-                // Several prefixes may stand in front of one instruction.
-                has_prefix = is_prefix(opcode);
-            }
+            let mut op = self.decode_with_prefix(end);
             let mut costs = cost_of(opcode, op);
             let is_last = end + 1 == page_end;
             let mut takes_two = false;

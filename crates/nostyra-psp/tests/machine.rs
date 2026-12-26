@@ -94,6 +94,16 @@ fn a_loaded_state_goes_on_like_the_machine_it_came_from() {
 }
 
 #[test]
+fn a_reset_is_like_a_new_start() {
+    let mut console = load_program();
+    run(&mut console, 12, ALL);
+    let expected = hash(&state(&mut console));
+    Machine::reset(&mut console);
+    run(&mut console, 12, ALL);
+    assert_eq!(hash(&state(&mut console)), expected);
+}
+
+#[test]
 fn states_of_other_games_are_refused() {
     let mut console = load_program();
     let own = state(&mut console);

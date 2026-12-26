@@ -33,10 +33,15 @@ impl Console {
         gaps
     }
 
+    /// Blocks have so many bytes. There are none without any, which would share their place.
+    fn whole(size: u32) -> Option<u32> {
+        size.checked_next_multiple_of(256).filter(|&size| size > 0)
+    }
+
     /// Gives a free block, at the lower or the upper end of memory.
     pub fn allocate(&mut self, size: u32, from_above: bool, align: u32) -> Option<u32> {
-        let size = size.checked_next_multiple_of(256)?;
-        let align = align.max(256).next_power_of_two();
+        let size = Self::whole(size)?;
+        let align = align.max(256).checked_next_power_of_two()?;
         let fits = |&[from, to]: &[u32; 2]| {
             let start = if from_above {
                 to.checked_sub(size)? & !(align - 1)
@@ -58,7 +63,7 @@ impl Console {
 
     /// A block at an address that the program chooses.
     pub fn allocate_at(&mut self, start: u32, size: u32) -> Option<u32> {
-        let size = size.checked_next_multiple_of(256)?;
+        let size = Self::whole(size)?;
         let end = start.checked_add(size)?;
         self.gaps()
             .iter()

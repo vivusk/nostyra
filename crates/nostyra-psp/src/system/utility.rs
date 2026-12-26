@@ -145,6 +145,7 @@ pub fn copy_memory(c: &mut Console) -> u32 {
     let (to, from, size) = (c.a(0), c.a(1), c.a(2));
     let bytes = c.read_bytes(from, size as usize);
     c.write_bytes(to, &bytes);
+    c.spend(bytes.len() as u32);
     to
 }
 
@@ -155,7 +156,9 @@ pub fn copy_by_controller(c: &mut Console) -> u32 {
 
 pub fn set_memory(c: &mut Console) -> u32 {
     let (to, value, size) = (c.a(0), c.a(1), c.a(2));
+    let size = c.room(to, size);
     c.fill(to, size, value as u8);
+    c.spend(size);
     to
 }
 

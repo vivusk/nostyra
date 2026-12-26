@@ -216,3 +216,203 @@ fn a_copy_over_a_texture_is_seen() {
     desk.run();
     assert_eq!([desk.dot(0), desk.dot(4)], [RED, GREEN]);
 }
+
+/// A picture with 16 bits per dot in `format`, all of it with the word `first`.
+fn small_desk(format: u32, first: u32) -> Desk {
+    let mut desk = Desk::new(0, 512, 0);
+    desk.set(cmd::FRAME_FORMAT, format);
+    for column in 0..4 {
+        desk.ge.store(2 * column, 2, first);
+    }
+    desk
+}
+
+#[test]
+fn a_stencil_goes_up_and_down_by_what_its_format_can_hold() {
+    // The change, the word before, and after one, two and three times.
+    let cases = [
+        (1, 4, 0x0000, [0x8000, 0x8000, 0x8000]),
+        (1, 5, 0x8000, [0, 0, 0]),
+        (2, 4, 0xD000, [0xE000, 0xF000, 0xF000]),
+        (2, 5, 0x2000, [0x1000, 0, 0]),
+        (2, 3, 0x5000, [0xA000, 0x5000, 0xA000]),
+        (0, 4, 0x0000, [0, 0, 0]),
+    ];
+    for (format, change, first, after) in cases {
+        let mut desk = small_desk(format, first);
+        desk.set(cmd::TESTS_STENCIL, 1);
+        desk.set(cmd::STENCIL_TEST, 0xFF << 16 | 1);
+        desk.set(cmd::STENCIL_CHANGE, change << 16 | change << 8 | change);
+        for expected in after {
+            desk.rectangle([0, 0], [[0, 0], [4, 4]], 0);
+            desk.run();
+            assert_eq!(desk.ge.load(2, 2), expected, "{format} {change}");
+        }
+    }
+}
+
+#[test]
+fn a_mask_that_splits_a_small_channel_leaves_what_memory_can_hold() {
+    // Two drawings in one pass see the same as with a look at memory in between.
+    let both = [false, true].map(|looks| {
+        let mut desk = small_desk(2, 0x0246);
+        desk.set(cmd::MASK, 0x04_04_04);
+        desk.rectangle([0, 0], [[0, 0], [4, 4]], 0x00FB_FBFB);
+        if looks {
+            desk.run();
+            desk.ge.finish();
+        }
+        // Adds what is there to itself.
+        desk.set(cmd::MASK, 0);
+        desk.set(cmd::BLENDS, 1);
+        desk.set(cmd::BLEND, 10 << 4 | 10);
+        desk.set(cmd::SOURCE_FACTOR, 0);
+        desk.set(cmd::TARGET_FACTOR, 0x80_80_80);
+        desk.rectangle([0, 0], [[0, 0], [4, 4]], 0);
+        desk.run();
+        desk.ge.load(2, 2)
+    });
+    assert_eq!(both[0], both[1]);
+}
+
+#[test]
+fn textures_are_forgotten_without_anybody_who_looks() {
+    let mut desk = Desk::new(0, 512, 0);
+    desk.texture(0x0900_0000, 64, 6);
+    desk.rectangle([0, 0], [[0, 0], [1, 1]], 0);
+    desk.run();
+    assert_eq!(desk.ge.textures.len(), 1);
+    for _ in 0..2 * PATIENCE {
+        desk.ge.next_picture();
+    }
+    assert!(desk.ge.textures.is_empty());
+}
+
+impl Desk {
+    /// Numbers of 24 bits for a matrix, or for commands that follow each other.
+    fn numbers(&mut self, commands: impl Fn(usize) -> usize, values: &[f32]) {
+        for (i, value) in values.iter().enumerate() {
+            self.set(commands(i), value.to_bits() >> 8);
+        }
+    }
+
+    /// A triangle in front of an eye that looks along -z. Its texture lies on it like the
+    /// light of a projector.
+    fn projected(&mut self, corners: [[f32; 3]; 3]) {
+        self.numbers(
+            |_| cmd::WORLD,
+            &[1., 0., 0., 0., 1., 0., 0., 0., 1., 0., 0., 0.],
+        );
+        self.numbers(
+            |_| cmd::VIEW,
+            &[1., 0., 0., 0., 1., 0., 0., 0., 1., 0., 0., 0.],
+        );
+        let projection = [
+            1., 0., 0., 0., 0., 1., 0., 0., 0., 0., -1.02, -1., 0., 0., -2.02, 0.,
+        ];
+        self.numbers(|_| cmd::PROJECTION, &projection);
+        // The last row, with what is divided by, is not all the same.
+        self.numbers(
+            |_| cmd::TEXTURE,
+            &[0.1, 0., 0., 0., 1., 0., 0., -0.1, -0.1, 0.5, 0.2, 0.3],
+        );
+        let view = [240., -136., 30000., 2048., 2048., 32000.];
+        self.numbers(|i| cmd::VIEWPORT + i, &view);
+        self.set(cmd::OFFSET_X, (2048 - 240) << 4);
+        self.set(cmd::OFFSET_Y, (2048 - 136) << 4);
+        self.set(cmd::CLAMPS_DEPTH, 1);
+        self.set(cmd::TEXTURE_PLACES, 1);
+        self.set(cmd::VERTEX_TYPE, 3 << 7);
+        let bytes: Vec<u8> = corners
+            .iter()
+            .flatten()
+            .flat_map(|n| n.to_le_bytes())
+            .collect();
+        let place = in_ram(self.vertices, bytes.len()).expect("it is in memory");
+        self.memory.parts().write(place, &bytes);
+        self.set(cmd::BASE, 8 << 16);
+        self.set(cmd::VERTICES, self.vertices & 0xFF_FFFF);
+        self.set(cmd::PRIMITIVE, 3 << 16 | 3);
+        self.vertices += bytes.len() as u32;
+    }
+}
+
+#[test]
+fn a_projected_texture_stays_where_it_is_when_a_triangle_is_cut() {
+    // On the floor, with all corners in front of the eye, and with one behind it.
+    let pictures = [
+        [[-5., -1., -3.], [5., -1., -3.], [0., -1., -30.]],
+        [[-6., -1., 2.], [6., -1., 2.], [0., -1., -60.]],
+    ]
+    .map(|corners| {
+        let mut desk = Desk::new(0, 512, 0);
+        for i in 0..64_u32 {
+            let place = in_ram(0x0900_0000 + 4 * i, 4).expect("it is in memory");
+            let color = 0x0004_0201 * (i + 1);
+            desk.memory.parts().write(place, &color.to_le_bytes());
+        }
+        desk.texture(0x0900_0000, 8, 3);
+        desk.projected(corners);
+        desk.run();
+        desk.ge.finish();
+        (0..480 * 272)
+            .map(|i| desk.dot(4 * (i / 480 * 512 + i % 480)) & 0xFF_FFFF)
+            .collect::<Vec<_>>()
+    });
+    let both = pictures[0].iter().zip(&pictures[1]);
+    let both = both.filter(|(small, _)| **small != 0);
+    let count = both.clone().count();
+    // Where two texels meet, the last bits may decide.
+    let others = both.filter(|(small, large)| small != large).count();
+    assert!(count > 5000 && others * 100 < count, "{others} of {count}");
+}
+
+#[test]
+fn lists_that_never_end_are_left_after_a_while() {
+    let mut desk = Desk::new(0, 512, 2);
+    let [mut loops, mut copies] = [Vec::new(), Vec::new()];
+    // Many vertices, or the largest copies, and back to the start.
+    for (command, value) in [
+        (cmd::VERTEX_TYPE, 1 << 23 | 7 << 2 | 2),
+        (cmd::BASE, 8 << 16),
+        (cmd::VERTICES, 0x90_0000),
+        (cmd::PRIMITIVE, 3 << 16 | 0xFFFF),
+        (cmd::BOX, 0xFFFF),
+        (cmd::JUMP, LIST & 0xFF_FFFF),
+    ] {
+        loops.push((command as u32) << 24 | value);
+    }
+    for (command, value) in [
+        (cmd::BASE, 8 << 16),
+        (cmd::COPY_SIZE, 0xF_FFFF),
+        (cmd::COPY, 1),
+        (cmd::JUMP, LIST & 0xFF_FFFF),
+    ] {
+        copies.push((command as u32) << 24 | value);
+    }
+    for commands in [loops, copies] {
+        let bytes: Vec<u8> = commands.iter().flat_map(|c| c.to_le_bytes()).collect();
+        let place = in_ram(LIST, bytes.len()).expect("it is in memory");
+        desk.memory.parts().write(place, &bytes);
+        let mut list = List {
+            at: LIST,
+            ..List::default()
+        };
+        let (reason, time) = desk.ge.run(&mut desk.memory.parts(), &mut list);
+        assert_eq!(reason, Stop::Lost);
+        assert!((MOST_TIME..2 * MOST_TIME).contains(&time));
+    }
+    desk.ge.finish();
+}
+
+#[test]
+fn a_program_with_too_many_textures_loses_the_old_ones() {
+    let mut desk = Desk::new(0, 512, 0);
+    for i in 0..100 {
+        desk.texture(0x0900_0000 + 4096 * i, 512, 9);
+        desk.rectangle([0, 0], [[0, 0], [1, 1]], 0);
+        desk.run();
+        assert!(desk.ge.texture_bytes <= MOST_TEXTURES);
+        assert!(desk.ge.textures.len() <= MOST_TEXTURES >> 20);
+    }
+}

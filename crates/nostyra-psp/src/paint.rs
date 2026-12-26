@@ -361,13 +361,17 @@ fn logic(how: u8, a: u32, b: u32) -> u32 {
     }
 }
 
-fn change_stencil(how: u8, old: &Shorts, reference: u16) -> Shorts {
+/// What one more is for a stencil with the bits that a format has for it, spread over eight.
+const STENCIL_STEPS: [u16; 4] = [0, 0xFF, 0x11, 1];
+
+fn change_stencil(how: u8, old: &Shorts, reference: u16, format: u32) -> Shorts {
+    let step = STENCIL_STEPS[format as usize & 3];
     match how {
         1 => [0; LANES],
         2 => [reference; LANES],
         3 => lanes(old, |old| !old & 0xFF),
-        4 => lanes(old, |old| (old + 1).min(255)),
-        5 => lanes(old, |old| old.saturating_sub(1)),
+        4 => lanes(old, |old| (old + step).min(255)),
+        5 => lanes(old, |old| old.saturating_sub(step)),
         _ => *old,
     }
 }
@@ -543,9 +547,9 @@ impl Band {
             let own = [u16::from(how.test.reference) & bits; LANES];
             let there = lanes(&below[3], |old| old & bits);
             let holds = passes(how.test.how, &own, &there);
-            let [fails, hidden, seen] = how
-                .changes
-                .map(|change| change_stencil(change, &below[3], how.test.reference.into()));
+            let [fails, hidden, seen] = how.changes.map(|change| {
+                change_stencil(change, &below[3], how.test.reference.into(), style.format)
+            });
             stencil = choose(&holds, &choose(&near, &seen, &hidden), &fails);
             writes = and(&writes, &holds);
         }
@@ -596,7 +600,7 @@ impl Band {
         for lane in 0..LANES {
             let (color, alpha) = (writes[lane] as i16 as u32, alpha[lane] as i16 as u32);
             let bits = (color & 0xFF_FFFF | alpha & 0xFF00_0000) & style.mask;
-            words[lane] = cut(new[lane], style.format) & bits | old[lane] & !bits;
+            words[lane] = cut(new[lane] & bits | old[lane] & !bits, style.format);
         }
         if style.writes_depth {
             *depths = choose(&writes, &depth, depths);
