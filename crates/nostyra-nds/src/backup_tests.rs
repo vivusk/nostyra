@@ -321,6 +321,24 @@ fn writes_need_permission() {
     assert_eq!(game.send(READ_STATUS, None, &[0], true), [0]);
 }
 
+/// Before anything is known about the chip, and with the command, the address and the data from
+/// one place in the program.
+#[test]
+fn the_first_access_may_write_a_whole_page() {
+    for filled in [0x42, 0xFF] {
+        for size in (8..=256).step_by(8) {
+            let file = vec![filled; 512 * KIB];
+            let mut game = Game::new(KINDS[6], Style::OneFunction, b"????", &file);
+            game.send(ENABLE_WRITES, None, &[], false);
+            game.send(WRITE_PAGE, Some(0x2_0000), &vec![7; size], false);
+            game.model[0x2_0000..][..size].fill(7);
+            let file = game.chip.memory();
+            assert!(file == &game.model[..file.len()], "{size} on {filled:X}");
+            assert!(file.len() > 0x2_0000);
+        }
+    }
+}
+
 /// "Over the Hedge" asks for a chip of 8 KiB first and then uses one of 512 bytes.
 #[test]
 fn a_game_may_try_another_chip_first() {

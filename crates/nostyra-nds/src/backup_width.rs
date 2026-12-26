@@ -11,8 +11,9 @@ use crate::backup::{ERASE_PAGE, ERASE_SECTOR, READ, READ_FAST, WRITE_PAGE};
 
 /// The command, the longest address, and two bytes of data to compare with.
 const SENDERS: usize = 6;
-/// The longest address and the largest page.
-const ROOM: usize = 3 + 256;
+/// The longest address, the largest page, and one byte more: only that one shows that a block of
+/// data goes on behind the page.
+const ROOM: usize = 3 + 256 + 1;
 
 /// What has come since the chip was selected.
 #[derive(Clone, PartialEq, Debug)]
