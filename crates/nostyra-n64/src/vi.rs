@@ -197,11 +197,10 @@ impl Vi {
         if place.is_none() || place != self.places[field] {
             // Everything around the picture is black.
             if place.is_some_and(|new| new.is_woven_with(self.places[1 - field])) {
-                let lines = self.pixels.chunks_exact_mut(MAX_WIDTH);
-                lines
-                    .skip(1 - field)
-                    .step_by(2)
-                    .for_each(|line| line.fill(0));
+                let lines = self.pixels.as_chunks_mut::<MAX_WIDTH>().0;
+                for line in lines.iter_mut().skip(1 - field).step_by(2) {
+                    line.fill(0);
+                }
                 self.places[field] = place;
             } else {
                 self.pixels.fill(0);
