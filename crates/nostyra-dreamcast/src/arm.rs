@@ -113,6 +113,11 @@ impl Arm {
         }
     }
 
+    /// Repairs what a damaged state may have put here. An instruction takes less than a sample.
+    pub fn mend(&mut self) {
+        self.debt = self.debt.clamp(0, UNITS);
+    }
+
     /// Runs from sample `start` to `end`, or less far if timers were changed: then the chip has
     /// to plan again. Gives the sample that was reached.
     pub fn run(&mut self, chip: &mut Chip, ram: &mut SoundRam, start: u64, end: u64) -> u64 {
@@ -521,5 +526,23 @@ fn shift_by_register(kind: u32, value: u32, count: u32) -> (u32, bool) {
             value.rotate_right(count & 31),
             last_out(count.wrapping_sub(1)),
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A damaged state may say that it has worked for years in advance, or the opposite.
+    #[test]
+    fn any_debt_is_paid_soon() {
+        for debt in [i32::MIN, -1, 0, UNITS, i32::MAX] {
+            let mut aica = crate::aica::Aica::new();
+            aica.write(0x2C00, 4, 0, 0);
+            aica.arm.debt = debt;
+            aica.after_loading(0);
+            aica.finish(crate::bus::CLOCK / 44_100 * 10);
+            assert!(aica.arm.next >= 8 * UNITS as u32, "{debt}");
+        }
     }
 }

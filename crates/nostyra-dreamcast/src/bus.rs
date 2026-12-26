@@ -317,7 +317,7 @@ impl Bus {
             0x005F_6800..=0x005F_7FFF => self.write_system(memory, place & !3, value),
             0x005F_8000..=0x005F_9FFF => self.write_pvr(place & 0x1FFC, value),
             0x0070_0000..=0x0070_FFFF => {
-                self.aica.write(place & 0xFFFF, value, self.now);
+                self.aica.write(place & 0xFFFF, size, value, self.now);
                 self.after_sound();
             }
             0x0071_0000..=0x0071_000B => self.aica.write_calendar(place & 15, value, self.now),

@@ -26,11 +26,18 @@ impl Bus {
         self.aica.catch_up(self.now);
         for at in (0..size).step_by(4) {
             let (sound, main) = (sound.wrapping_add(at) & !1, main.wrapping_add(at) & !1);
+            let place = sound & 0x01FF_FFFF;
+            // On its bus there are only the sound chip and its memory. Other addresses go
+            // nowhere, least of all to the registers that start this.
+            if !(0x0070_0000..0x0100_0000).contains(&place) {
+                self.unknown("sound DMA", sound & !0xFFFF, 4);
+                continue;
+            }
             if direction & 1 == 0 {
                 let word = memory.read32(main);
-                self.write(memory.again(), sound & 0x1FFF_FFFF, 4, word);
+                self.write(memory.again(), place, 4, word);
             } else {
-                let word = self.read(memory.again(), sound & 0x1FFF_FFFF, 4);
+                let word = self.read(memory.again(), place, 4);
                 let has_changed = memory.write32(main, word);
                 self.code_changed(has_changed);
             }

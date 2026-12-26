@@ -298,7 +298,7 @@ impl Chip {
                     self.voices[voice].restart_slow_wave();
                 }
                 if is_start {
-                    self.begin_voices(ram);
+                    self.move_keys(ram);
                 }
             }
             0x2000..=MASTER => {
@@ -352,16 +352,20 @@ impl Chip {
         }
     }
 
-    /// Starts and ends all channels as their registers say.
-    fn begin_voices(&mut self, ram: &SoundRam) {
+    /// Presses and releases the keys of all channels as their registers say. Only a key that
+    /// moves does something (figure 4.8 in the manual of the SCSP, the chip before this one).
+    fn move_keys(&mut self, ram: &SoundRam) {
         for i in 0..VOICES {
-            let is_wanted = self.registers[i * 32] >> 14 & 1 != 0;
-            let is_playing = self.voices[i].is_on && !self.voices[i].is_released();
-            if is_wanted && !is_playing {
+            let is_down = self.registers[i * 32] >> 14 & 1 != 0;
+            if is_down == self.voices[i].is_key_down {
+                continue;
+            }
+            self.voices[i].is_key_down = is_down;
+            if is_down {
                 let settings = self.settings(i);
                 self.voices[i].begin(&settings, ram);
                 self.has_new_pages = true;
-            } else if !is_wanted && is_playing {
+            } else if self.voices[i].is_on {
                 self.voices[i].release();
             }
         }
@@ -454,7 +458,7 @@ impl Chip {
 pub struct Aica {
     pub ram: SoundRam,
     pub chip: Chip,
-    arm: Arm,
+    pub arm: Arm,
     /// The chip has lived up to here. Not part of a state.
     sample: u64,
     calendar: u32,
@@ -505,6 +509,7 @@ impl Aica {
     /// played everything. So it does not say where the chip is.
     pub fn after_loading(&mut self, now: u64) {
         self.sample = sample_at(now);
+        self.arm.mend();
         let chip = &mut self.chip;
         chip.played = self.sample;
         for since in [&mut chip.own_sample_done, &mut chip.main_sample_done]
@@ -527,12 +532,14 @@ impl Aica {
         word >> (8 * (offset & 3))
     }
 
-    pub fn write(&mut self, offset: u32, value: u32, now: u64) {
+    pub fn write(&mut self, offset: u32, size: u32, value: u32, now: u64) {
         self.catch_up(now);
+        let shift = 8 * (offset & 3);
         let offset = offset & !3;
+        let mask = u32::MAX >> (32 - 8 * size.clamp(1, 4)) << shift;
         let was_off = self.chip.register(RESET) & 1 != 0;
         self.chip
-            .write(&mut self.ram, offset, value, 0xFFFF, self.sample);
+            .write(&mut self.ram, offset, value << shift, mask, self.sample);
         self.chip.has_new_plan = false;
         if was_off && self.chip.register(RESET) & 1 == 0 {
             self.arm = Arm::new();

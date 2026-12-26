@@ -30,7 +30,7 @@ fn write_program(aica: &mut Aica, program: &[u32]) {
 }
 
 fn start(aica: &mut Aica) {
-    aica.write(0x2C00, 0, 0);
+    aica.write(0x2C00, 4, 0, 0);
 }
 
 fn state(aica: &mut Aica) -> Vec<u8> {
@@ -59,10 +59,10 @@ fn random_machine(seed: u64) -> Aica {
                 2 | 3 => value &= 0x3FFF,
                 _ => {}
             }
-            aica.write(voice * 0x80 + register * 4, value, 0);
+            aica.write(voice * 0x80 + register * 4, 4, value, 0);
         }
     }
-    aica.write(0x2800, 0x000F, 0);
+    aica.write(0x2800, 4, 0x000F, 0);
     // One that is always heard, and the word that starts them all.
     for (register, value) in [
         (3, 0x3FFF),
@@ -72,13 +72,13 @@ fn random_machine(seed: u64) -> Aica {
         (10, 0x20),
         (0, 0xC280),
     ] {
-        aica.write(register * 4, value, 0);
+        aica.write(register * 4, 4, value, 0);
     }
     // Interrupts of the timers and by program, with levels.
-    aica.write(0x289C, 0x1E0, 0);
+    aica.write(0x289C, 4, 0x1E0, 0);
     for i in 0..3 {
-        aica.write(0x28A8 + 4 * i, random.next() & 0xFF, 0);
-        aica.write(0x2890 + 4 * i, random.next() & 0x3FF, 0);
+        aica.write(0x28A8 + 4 * i, 4, random.next() & 0xFF, 0);
+        aica.write(0x2890 + 4 * i, 4, random.next() & 0x3FF, 0);
     }
     let mut program = vec![
         0xEA00_000E, // b start
@@ -278,7 +278,7 @@ fn a_channel_plays_what_is_in_memory() {
         let value = if i % 2 == 0 { 0x4000_u32 } else { 0xC000 };
         aica.write_memory(0x1000 + 2 * i, 2, value, 0);
     }
-    aica.write(0x2800, 0xF, 0);
+    aica.write(0x2800, 4, 0xF, 0);
     let registers = [
         (1, 0x1000),
         (2, 0),
@@ -292,7 +292,7 @@ fn a_channel_plays_what_is_in_memory() {
         (0, 0xC200),
     ];
     for (register, value) in registers {
-        aica.write(register * 4, value, 0);
+        aica.write(register * 4, 4, value, 0);
     }
     aica.finish(200 * SAMPLE);
     let heard = &aica.chip.heard;
@@ -301,4 +301,105 @@ fn a_channel_plays_what_is_in_memory() {
         let expected = if i % 2 == 0 { 0x4000 } else { -0x4000 };
         assert_eq!([*left, *right], [expected; 2], "sample {i}");
     }
+}
+
+/// A channel that plays 100 samples of 16 bits at the pitch of the chip, as loud as it can.
+fn set_up_voice(aica: &mut Aica, voice: u32, now: u64) {
+    for i in 0..256 {
+        aica.write_memory(0x1000 + 2 * i, 2, 0x4000, now);
+    }
+    aica.write(0x2800, 4, 0xF, now);
+    for (register, value) in [
+        (1, 0x1000),
+        (3, 100),
+        (4, 0x1F),
+        (5, 0x3C00),
+        (9, 0x0F00),
+        (10, 0x20),
+    ] {
+        aica.write(voice * 0x80 + register * 4, 4, value, now);
+    }
+}
+
+const KEY_DOWN: u32 = 1 << 14;
+const MOVE_KEYS: u32 = 1 << 15;
+
+/// Whether something was heard since the last time somebody asked.
+fn is_heard(aica: &mut Aica, now: u64) -> bool {
+    aica.finish(now);
+    let heard = std::mem::take(&mut aica.chip.heard);
+    // What was heard up to the time when a key moves is not wanted here.
+    heard.iter().rev().take(20).any(|&sample| sample != 0)
+}
+
+#[test]
+fn a_sound_that_has_ended_waits_for_its_key() {
+    let mut aica = Aica::new();
+    let at = |sample: u64| sample * SAMPLE;
+    set_up_voice(&mut aica, 3, 0);
+    aica.write(3 * 0x80, 4, KEY_DOWN | MOVE_KEYS, 0);
+    assert!(is_heard(&mut aica, at(50)));
+    assert!(!is_heard(&mut aica, at(200)));
+    // Another channel moves its key. This one is still down, and that does nothing.
+    aica.write(9 * 0x80, 4, KEY_DOWN | MOVE_KEYS, at(200));
+    assert!(!is_heard(&mut aica, at(250)));
+    aica.write(3 * 0x80, 4, KEY_DOWN | MOVE_KEYS, at(300));
+    assert!(!is_heard(&mut aica, at(350)));
+    // Up and down again.
+    aica.write(3 * 0x80, 4, MOVE_KEYS, at(400));
+    aica.write(3 * 0x80, 4, KEY_DOWN, at(400));
+    assert!(!is_heard(&mut aica, at(450)));
+    aica.write(9 * 0x80, 4, KEY_DOWN | MOVE_KEYS, at(500));
+    assert!(is_heard(&mut aica, at(550)));
+}
+
+#[test]
+fn a_new_sound_has_not_ended_yet() {
+    let mut aica = Aica::new();
+    set_up_voice(&mut aica, 0, 0);
+    aica.write(0, 4, KEY_DOWN | MOVE_KEYS, 0);
+    let now = 300 * SAMPLE;
+    aica.catch_up(now);
+    // Nobody has asked how the first one ended.
+    aica.write(0, 4, MOVE_KEYS, now);
+    aica.write(0, 4, KEY_DOWN | MOVE_KEYS, now);
+    let has_ended = |aica: &mut Aica, now| aica.read(0x2810, now) >> 15 & 1 != 0;
+    assert!(!has_ended(&mut aica, now + 50 * SAMPLE));
+    assert!(has_ended(&mut aica, now + 200 * SAMPLE));
+    assert!(!has_ended(&mut aica, now + 200 * SAMPLE));
+}
+
+#[test]
+fn a_byte_changes_only_its_half_of_a_register() {
+    let mut aica = Aica::new();
+    aica.write(0x04, 4, 0x1234, 0);
+    aica.write(0x05, 1, 0x56, 0);
+    assert_eq!(aica.read(0x04, 0) & 0xFFFF, 0x5634);
+    aica.write(0x04, 1, 0x78, 0);
+    assert_eq!(aica.read(0x04, 0) & 0xFFFF, 0x5678);
+}
+
+/// The transfer starts itself again and again if it may write to its own registers.
+#[test]
+fn a_transfer_to_its_own_registers_ends() {
+    let mut memory = crate::memory::MemoryBox::new();
+    let mut bus = crate::bus::Bus::new();
+    for i in 0..64 {
+        memory.parts().write32(0x1000 + 4 * i, 1);
+    }
+    for (offset, value) in [
+        (0x7800, 0x005F_7800),
+        (0x7804, 0x0C00_1000),
+        (0x7808, 0x100),
+        (0x780C, 0),
+        (0x7814, 1),
+        (0x7818, 1),
+    ] {
+        bus.write(memory.parts(), 0xA05F_0000 + offset, 4, value);
+    }
+    assert_eq!(bus.read(memory.parts(), 0xA05F_7808, 4), 0x100);
+    // To the memory of the chip it goes as ever.
+    bus.write(memory.parts(), 0xA05F_7800, 4, 0x0080_2000);
+    bus.write(memory.parts(), 0xA05F_7818, 4, 1);
+    assert_eq!(bus.read(memory.parts(), 0xA080_20FC, 4), 1);
 }

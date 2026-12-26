@@ -222,6 +222,9 @@ impl Adpcm {
 
 #[derive(Clone, Copy, Default)]
 pub struct Voice {
+    /// Its key is down. That stays so when a sound has come to its end: the key has to go up
+    /// and down again before it plays once more.
+    pub is_key_down: bool,
     pub is_on: bool,
     pub phase: u8,
     /// The attenuation, and a part of a step.
@@ -246,6 +249,7 @@ pub struct Voice {
 
 impl StateItem for Voice {
     fn sync(&mut self, codec: &mut StateCodec<'_>) {
+        codec.item(&mut self.is_key_down);
         codec.item(&mut self.is_on);
         codec.item(&mut self.phase);
         for number in [
@@ -318,11 +322,11 @@ impl Voice {
     pub fn begin(&mut self, settings: &Settings, ram: &SoundRam) {
         let is_instant = settings.volume_rates[0] >= 62;
         *self = Self {
+            is_key_down: self.is_key_down,
             is_on: true,
             phase: phase::ATTACK,
             level: if is_instant { 0 } else { ATTACK_FROM },
             cutoff: settings.cutoffs.map_or(0x1FFF, |cutoffs| cutoffs[0]),
-            has_ended: self.has_ended,
             slow_time: self.slow_time,
             noise: self.noise | 1,
             adpcm: Adpcm::START,
@@ -338,10 +342,6 @@ impl Voice {
 
     pub fn release(&mut self) {
         self.phase = phase::RELEASE;
-    }
-
-    pub fn is_released(&self) -> bool {
-        self.phase == phase::RELEASE
     }
 
     pub fn restart_slow_wave(&mut self) {
