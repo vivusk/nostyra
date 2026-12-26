@@ -766,6 +766,7 @@ fn the_memory_map_stays_where_it_is() {
     let before = blocks(&mut console);
     let sizes: Vec<_> = before.iter().map(|block| (block.0, block.1)).collect();
     assert_eq!(sizes, [(0x0200_0000, 4 << 20), (0x0E00_0000, 16 << 10)]);
+    place_dtcm(&mut console, DTCM_AT);
     put(&mut console, DTCM_AT + 4, &[0x1234_5678]);
     put(&mut console, 0x0200_0004, &[0x8765_4321]);
     let mut words = Vec::new();
