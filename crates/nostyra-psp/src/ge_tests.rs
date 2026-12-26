@@ -71,7 +71,8 @@ impl Desk {
     }
 
     /// Runs the commands up to here. The pass stays open, as if the list was not finished.
-    fn run(&mut self) {
+    /// Gives the time that it takes.
+    fn run(&mut self) -> u64 {
         let commands = std::mem::take(&mut self.commands);
         let bytes: Vec<u8> = commands.iter().flat_map(|c| c.to_le_bytes()).collect();
         let place = in_ram(LIST, bytes.len()).expect("it is in memory");
@@ -81,8 +82,9 @@ impl Desk {
             stall: LIST + bytes.len() as u32,
             ..List::default()
         };
-        let (reason, _) = self.ge.run(&mut self.memory.parts(), &mut list);
+        let (reason, time) = self.ge.run(&mut self.memory.parts(), &mut list);
         assert_eq!(reason, Stop::Stall);
+        time
     }
 
     fn dot(&mut self, place: usize) -> u32 {
@@ -413,9 +415,31 @@ fn a_program_with_too_many_textures_loses_the_old_ones() {
         desk.texture(0x0900_0000 + 4096 * i, 512, 9);
         desk.rectangle([0, 0], [[0, 0], [1, 1]], 0);
         desk.run();
-        assert!(desk.ge.texture_bytes <= MOST_TEXTURES);
-        assert!(desk.ge.textures.len() <= MOST_TEXTURES >> 20);
+        assert!(desk.ge.kept <= MOST_KEPT);
+        assert!(desk.ge.textures.len() <= MOST_KEPT >> 18);
     }
+}
+
+#[test]
+fn time_does_not_depend_on_what_is_known_already() {
+    let mut desk = Desk::new(0, 512, 0);
+    desk.run();
+    let mut times = Vec::new();
+    for _ in 0..3 {
+        for i in 0..200 {
+            desk.texture(0x0900_0000 + 4096 * (i % 150), 512, 9);
+            desk.rectangle([0, 0], [[0, 0], [1, 1]], 0);
+        }
+        times.push(desk.run());
+        assert!(!desk.ge.list_load.is_much());
+        // Somebody looks at the picture, or not.
+        if times.len() == 2 {
+            desk.ge.finish();
+        }
+    }
+    // Far more than the commands and vertices take.
+    assert!(times[0] > 200 << 14, "{times:?}");
+    assert!(times.iter().all(|time| *time == times[0]), "{times:?}");
 }
 
 impl Desk {

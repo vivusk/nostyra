@@ -154,11 +154,14 @@ pub struct Texture {
 }
 
 impl Key {
-    /// Bytes of the texture in memory.
-    pub fn bytes(&self) -> usize {
+    /// How many texels it has, or takes the room of: rows may be much longer than wide.
+    pub fn texels(&self) -> usize {
         let levels = self.levels.iter().take(self.count);
-        let bytes = levels.map(|level| level.bytes(self.format, self.is_swizzled));
-        bytes.sum()
+        let texels = levels.map(|level| {
+            let bytes = level.bytes(self.format, self.is_swizzled);
+            (bytes / 4).max(1 << (level.wide_bits + level.high_bits))
+        });
+        texels.sum()
     }
 }
 
