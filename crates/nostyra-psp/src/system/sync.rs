@@ -7,37 +7,63 @@ use crate::console::Console;
 /// Waiting threads get it by priority, not by who came first.
 const BY_PRIORITY: u32 = 0x100;
 
+/// What the threads that wait in this way wait for.
+fn object_of(kind: u8) -> Option<u8> {
+    Some(match kind {
+        wait::SEMAPHORE => object::SEMAPHORE,
+        wait::EVENT_FLAG => object::EVENT_FLAG,
+        wait::FIXED_POOL => object::FIXED_POOL,
+        wait::MUTEX => object::MUTEX,
+        _ => return None,
+    })
+}
+
+/// Whether one thread takes from the others, so that they get it one after the other.
+pub fn is_queue(kind: u8) -> bool {
+    matches!(kind, wait::SEMAPHORE | wait::FIXED_POOL | wait::MUTEX)
+}
+
 impl Console {
-    fn attributes(&mut self, kind: u8, uid: u32) -> u32 {
-        self.kernel
-            .object(kind, uid)
-            .map_or(0, |object| object.values[0])
+    pub fn serves_by_priority(&self, kind: u8, uid: u32) -> bool {
+        let of = object_of(kind);
+        let mut objects = self.kernel.objects().iter();
+        let object = objects.find(|object| of == Some(object.kind) && object.uid == uid);
+        is_queue(kind) && object.is_some_and(|object| object.values[0] & BY_PRIORITY != 0)
     }
 
-    /// Gives a semaphore's count to those who wait for it.
-    pub fn serve_semaphore(&mut self, uid: u32) {
-        let by_priority = self.attributes(object::SEMAPHORE, uid) & BY_PRIORITY != 0;
-        for number in self.waiting(wait::SEMAPHORE, uid, by_priority) {
-            let wanted = self.kernel.threads[number].wait.wanted[0];
-            let Some(semaphore) = self.kernel.object(object::SEMAPHORE, uid) else {
-                return;
-            };
-            if semaphore.values[1] < wanted {
-                return;
+    /// Gives a waiting thread what it wants from an object, if it is there. The result is that
+    /// of the function that waits.
+    pub fn take(&mut self, number: usize, kind: u8, uid: u32, wanted: [u32; 3]) -> Option<u32> {
+        let of = object_of(kind)?;
+        let thread = self.kernel.threads[number].uid;
+        let Some(object) = self.kernel.object(of, uid) else {
+            return Some(errors::WAIT_DELETED);
+        };
+        let [first, second, third] = wanted;
+        let is_there = match kind {
+            wait::SEMAPHORE => match object.values[1].checked_sub(first) {
+                Some(left) => {
+                    object.values[1] = left;
+                    true
+                }
+                None => false,
+            },
+            wait::MUTEX => {
+                let is_free = object.values[1] == 0;
+                if is_free {
+                    object.values[1] = first;
+                    object.values[2] = thread;
+                }
+                is_free
             }
-            semaphore.values[1] -= wanted;
-            self.wake(number, 0);
-        }
-    }
-
-    /// Wakes those for whom enough bits are set.
-    pub fn serve_event_flag(&mut self, uid: u32) {
-        for number in self.waiting(wait::EVENT_FLAG, uid, false) {
-            let [bits, how, to] = self.kernel.threads[number].wait.wanted;
-            if self.take_bits(uid, bits, how, to) {
-                self.wake(number, 0);
+            wait::FIXED_POOL => {
+                let block = self.take_block(uid)?;
+                self.write_word(first, block);
+                true
             }
-        }
+            _ => self.take_bits(uid, first, second, third),
+        };
+        is_there.then_some(0)
     }
 
     /// Whether an event flag has the bits that somebody wants. If so, they may be cleared.
@@ -89,7 +115,7 @@ pub fn delete_semaphore(c: &mut Console) -> u32 {
     if c.kernel.remove(object::SEMAPHORE, uid).is_none() {
         return errors::UNKNOWN_SEMAPHORE;
     }
-    c.wake_all(wait::SEMAPHORE, uid, errors::WAIT_DELETED);
+    c.serve(wait::SEMAPHORE, uid);
     0
 }
 
@@ -104,7 +130,7 @@ pub fn signal_semaphore(c: &mut Console) -> u32 {
         return errors::SEMAPHORE_OVERFLOW;
     }
     semaphore.values[1] = sum;
-    c.serve_semaphore(uid);
+    c.serve(wait::SEMAPHORE, uid);
     0
 }
 
@@ -182,7 +208,7 @@ pub fn delete_event_flag(c: &mut Console) -> u32 {
     if c.kernel.remove(object::EVENT_FLAG, uid).is_none() {
         return errors::UNKNOWN_EVENT_FLAG;
     }
-    c.wake_all(wait::EVENT_FLAG, uid, errors::WAIT_DELETED);
+    c.serve(wait::EVENT_FLAG, uid);
     0
 }
 
@@ -192,7 +218,7 @@ pub fn set_event_flag(c: &mut Console) -> u32 {
         return errors::UNKNOWN_EVENT_FLAG;
     };
     flag.values[1] |= bits;
-    c.serve_event_flag(uid);
+    c.serve(wait::EVENT_FLAG, uid);
     0
 }
 
@@ -252,7 +278,7 @@ pub fn delete_fixed_pool(c: &mut Console) -> u32 {
         return errors::UNKNOWN_FIXED_POOL;
     };
     c.free(pool.values[1]);
-    c.wake_all(wait::FIXED_POOL, uid, errors::WAIT_DELETED);
+    c.serve(wait::FIXED_POOL, uid);
     0
 }
 
@@ -284,20 +310,13 @@ pub fn free_fixed(c: &mut Console) -> u32 {
     let Some(pool) = c.kernel.object(object::FIXED_POOL, uid) else {
         return errors::UNKNOWN_FIXED_POOL;
     };
-    let [attributes, start, size, count, ..] = pool.values;
+    let [_, start, size, count, ..] = pool.values;
     let number = block.wrapping_sub(start) / size.max(1);
     if number >= count {
         return 0x8002_01B6;
     }
     c.write_bytes(start + size * count + number, &[0]);
-    let by_priority = attributes & BY_PRIORITY != 0;
-    if let Some(&first) = c.waiting(wait::FIXED_POOL, uid, by_priority).first() {
-        let to = c.kernel.threads[first].wait.wanted[0];
-        if let Some(block) = c.take_block(uid) {
-            c.write_word(to, block);
-            c.wake(first, 0);
-        }
-    }
+    c.serve(wait::FIXED_POOL, uid);
     0
 }
 
@@ -317,7 +336,7 @@ pub fn delete_mutex(c: &mut Console) -> u32 {
     if c.kernel.remove(object::MUTEX, uid).is_none() {
         return errors::UNKNOWN_MUTEX;
     }
-    c.wake_all(wait::MUTEX, uid, errors::WAIT_DELETED);
+    c.serve(wait::MUTEX, uid);
     0
 }
 
@@ -355,18 +374,6 @@ pub fn unlock_mutex(c: &mut Console) -> u32 {
         return errors::UNKNOWN_MUTEX;
     };
     mutex.values[1] = mutex.values[1].saturating_sub(count);
-    if mutex.values[1] > 0 {
-        return 0;
-    }
-    let by_priority = mutex.values[0] & BY_PRIORITY != 0;
-    if let Some(&first) = c.waiting(wait::MUTEX, uid, by_priority).first() {
-        let thread = &c.kernel.threads[first];
-        let (owner, count) = (thread.uid, thread.wait.wanted[0]);
-        if let Some(mutex) = c.kernel.object(object::MUTEX, uid) {
-            mutex.values[1] = count;
-            mutex.values[2] = owner;
-        }
-        c.wake(first, 0);
-    }
+    c.serve(wait::MUTEX, uid);
     0
 }

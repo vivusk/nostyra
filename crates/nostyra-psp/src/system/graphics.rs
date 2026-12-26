@@ -97,7 +97,7 @@ impl Console {
     }
 
     /// The list that is next, or on its way.
-    fn first_list(&self) -> Option<usize> {
+    pub fn first_list(&self) -> Option<usize> {
         let lists = self.kernel.lists.iter().enumerate();
         lists
             .filter(|(_, queued)| queued.uid != 0 && !queued.is_done)
@@ -169,13 +169,16 @@ impl Console {
 
     /// Wakes those who wait for lists that are done.
     pub fn serve_drawing(&mut self) {
-        let lists = self.kernel.lists;
-        for list in lists.iter().filter(|list| list.uid != 0 && list.is_done) {
-            self.wake_all(wait::LIST, list.uid, 0);
+        let threads = self.kernel.threads().iter();
+        let mut lists: Vec<u32> = threads
+            .filter(|thread| thread.wait.kind == wait::LIST)
+            .map(|thread| thread.wait.object)
+            .collect();
+        lists.dedup();
+        for uid in lists {
+            self.serve(wait::LIST, uid);
         }
-        if self.first_list().is_none() {
-            self.wake_all(wait::DRAWING, 0, 0);
-        }
+        self.serve(wait::DRAWING, 0);
     }
 
     fn enqueue(&mut self, at_head: bool) -> u32 {
@@ -236,6 +239,7 @@ pub fn dequeue(c: &mut Console) -> u32 {
     match c.kernel.lists.iter_mut().find(|list| list.uid == uid) {
         Some(list) => {
             list.is_done = true;
+            c.serve_drawing();
             0
         }
         None => NO_LIST,
@@ -286,12 +290,13 @@ pub fn sync_drawing(c: &mut Console) -> u32 {
 }
 
 pub fn break_lists(c: &mut Console) -> u32 {
-    let first = c.first_list();
+    let uid = c.first_list().map_or(0, |i| c.kernel.lists[i].uid);
     if c.a(0) == 1 {
         c.kernel.lists = [Queued::default(); LISTS];
         c.kernel.drawn_at = NEVER;
+        c.serve_drawing();
     }
-    first.map_or(0, |i| c.kernel.lists[i].uid)
+    uid
 }
 
 pub fn go_on(c: &mut Console) -> u32 {

@@ -46,6 +46,12 @@ pub fn find(hash: u32) -> Option<&'static Function> {
     place.ok().map(|place| &FUNCTIONS[place])
 }
 
+#[cfg(test)]
+pub fn hash_of(name: &str) -> Option<u32> {
+    let mut functions = FUNCTIONS.iter();
+    functions.find(|f| f.name == name).map(|f| f.hash)
+}
+
 /// In the order of their numbers.
 #[rustfmt::skip]
 static FUNCTIONS: &[Function] = &[

@@ -120,10 +120,13 @@ pub struct Thread {
     pub callback: u32,
     pub cpu_before: Cpu,
     pub wait_before: Wait,
+    /// It has turned interrupts off. They are on while others run.
+    pub is_uninterrupted: bool,
 }
 
 state_fields!(Thread: uid, name, status, entry, first_priority, priority, attributes, stack,
-    stack_size, exit_status, wakeups, order, wait, cpu, callback, cpu_before, wait_before);
+    stack_size, exit_status, wakeups, order, wait, cpu, callback, cpu_before, wait_before,
+    is_uninterrupted);
 
 impl Thread {
     fn new() -> Self {
@@ -145,6 +148,7 @@ impl Thread {
             callback: 0,
             cpu_before: Cpu::new(),
             wait_before: Wait::default(),
+            is_uninterrupted: false,
         }
     }
 }
@@ -285,7 +289,6 @@ pub struct Kernel {
     pub in_interrupt: bool,
     pub running: Interrupt,
     pub cpu_before: Cpu,
-    pub may_interrupt: bool,
     pub may_switch: bool,
     /// Handlers for the gap between pictures: entry, argument, and whether they are on.
     pub gap_handlers: [[u32; 3]; 32],
@@ -350,7 +353,6 @@ impl StateItem for Kernel {
             in_interrupt,
             running,
             cpu_before,
-            may_interrupt,
             may_switch,
             gap_handlers,
             gp,
@@ -396,7 +398,6 @@ impl Kernel {
             in_interrupt: false,
             running: Interrupt::default(),
             cpu_before: Cpu::new(),
-            may_interrupt: true,
             may_switch: true,
             gap_handlers: [[0; 3]; 32],
             gp: 0,

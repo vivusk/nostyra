@@ -1,5 +1,6 @@
 //! Threads: who runs, who waits and for what, callbacks, and interrupts.
 
+use super::sync::is_queue;
 use super::{errors, object, own, status, wait, Interrupt, Object, Wait};
 use super::{INTERRUPT_STACK, RETURNS, THREADS};
 use crate::clock::{MICROSECOND, NEVER};
@@ -110,9 +111,37 @@ impl Console {
         }
     }
 
+    /// Whether the thread that runs has turned interrupts off. Then nothing that comes with
+    /// time happens, and nobody takes its place. Once it waits, others run with interrupts on.
+    fn has_no_interrupts(&self) -> bool {
+        let kernel = &self.kernel;
+        let current = kernel.threads.get(kernel.current as usize);
+        !kernel.in_interrupt
+            && current
+                .is_some_and(|thread| thread.is_uninterrupted && thread.status == status::READY)
+    }
+
+    /// The thread that runs stops, and keeps its registers for later.
+    fn leave_thread(&mut self) {
+        let current = self.kernel.current as usize;
+        let Some(thread) = self.kernel.threads.get_mut(current) else {
+            return;
+        };
+        // An interrupt has registers of its own.
+        thread.cpu = if self.kernel.in_interrupt {
+            self.kernel.cpu_before.clone()
+        } else {
+            self.cpu.clone()
+        };
+        self.kernel.current = THREADS as u32;
+    }
+
     /// Chooses the thread that runs next. False if none can.
     pub fn switch(&mut self) -> bool {
         if self.kernel.in_interrupt {
+            return true;
+        }
+        if self.has_no_interrupts() {
             return true;
         }
         self.start_callbacks();
@@ -161,6 +190,9 @@ impl Console {
 
     /// The earliest deadline of a thread or an alarm.
     pub fn next_deadline(&self) -> u64 {
+        if self.has_no_interrupts() {
+            return NEVER;
+        }
         let threads = self.kernel.threads().iter();
         let waiting = threads
             .filter(|thread| thread.status == status::WAITING)
@@ -174,11 +206,18 @@ impl Console {
 
     /// Wakes everybody whose time has come.
     pub fn check_deadlines(&mut self) {
+        if self.has_no_interrupts() {
+            return;
+        }
         for number in 0..self.kernel.threads().len() {
             let thread = &self.kernel.threads[number];
             if thread.status == status::WAITING && thread.wait.deadline <= self.clock {
-                let late = thread.wait.late;
+                let Wait {
+                    kind, object, late, ..
+                } = thread.wait;
                 self.wake(number, late);
+                // The next one may want less.
+                self.serve(kind, object);
             }
         }
         for number in 0..self.kernel.objects().len() {
@@ -222,8 +261,11 @@ impl Console {
 
     /// Begins the next interrupt, if one waits and may run.
     pub fn start_interrupt(&mut self) {
+        if self.has_no_interrupts() {
+            return;
+        }
         let kernel = &mut self.kernel;
-        if kernel.interrupt_count == 0 || kernel.in_interrupt || !kernel.may_interrupt {
+        if kernel.interrupt_count == 0 || kernel.in_interrupt {
             return;
         }
         kernel.running = kernel.interrupts[0];
@@ -347,39 +389,52 @@ impl Console {
         if thread.wait.kind != wait::NOTHING {
             thread.status = status::WAITING;
             // What it waits for may be there by now.
-            self.retry(current);
+            let Wait { kind, object, .. } = self.kernel.threads[current].wait;
+            self.serve(kind, object);
         }
         if result != 0 {
             self.kernel.remove(object::CALLBACK, uid);
         }
     }
 
-    /// Looks again whether a thread still has to wait.
-    fn retry(&mut self, number: usize) {
-        let Wait { kind, object, .. } = self.kernel.threads[number].wait;
+    /// What the function returns that a thread waits in, if it does not have to wait any
+    /// longer. The thread gets what it wants at once.
+    fn satisfy(&mut self, number: usize) -> Option<u32> {
+        let Wait {
+            kind,
+            object,
+            wanted,
+            ..
+        } = self.kernel.threads[number].wait;
         match kind {
             wait::SLEEP => {
                 let thread = &mut self.kernel.threads[number];
-                if thread.wakeups > 0 {
-                    thread.wakeups -= 1;
-                    self.wake(number, 0);
-                }
+                thread.wakeups = thread.wakeups.checked_sub(1)?;
+                Some(0)
             }
-            wait::THREAD_END => {
-                let status = self.thread(object).map(|i| {
-                    let thread = &self.kernel.threads[i];
-                    (thread.status == status::DORMANT).then_some(thread.exit_status)
-                });
-                match status {
-                    None => self.wake(number, errors::UNKNOWN_THREAD),
-                    Some(Some(result)) => self.wake(number, result),
-                    Some(None) => {}
+            wait::THREAD_END => match self.thread(object) {
+                None => Some(errors::UNKNOWN_THREAD),
+                Some(other) => {
+                    let other = &self.kernel.threads[other];
+                    (other.status == status::DORMANT).then_some(other.exit_status)
                 }
+            },
+            wait::LIST => (self.list_state(object).unwrap_or(0) == 0).then_some(0),
+            wait::DRAWING => self.first_list().is_none().then_some(0),
+            _ => self.take(number, kind, object, wanted),
+        }
+    }
+
+    /// To be called whenever something has changed that threads may wait for, and when one of
+    /// them does not wait any more. Those that get what they want go on.
+    pub fn serve(&mut self, kind: u8, object: u32) {
+        for number in self.waiting(kind, object, self.serves_by_priority(kind, object)) {
+            if let Some(result) = self.satisfy(number) {
+                self.wake(number, result);
+            } else if is_queue(kind) {
+                // Nobody gets past the first one.
+                return;
             }
-            wait::SEMAPHORE => self.serve_semaphore(object),
-            wait::EVENT_FLAG => self.serve_event_flag(object),
-            wait::LIST | wait::DRAWING => self.serve_drawing(),
-            _ => {}
         }
     }
 
@@ -444,6 +499,7 @@ impl Console {
         cpu.r[reg::RA] = RETURNS + own::THREAD_ENDS % 16 * 16;
         thread.cpu = cpu;
         thread.priority = thread.first_priority;
+        thread.is_uninterrupted = false;
         thread.wakeups = 0;
         thread.callback = 0;
         let stack = thread.stack;
@@ -460,9 +516,11 @@ impl Console {
         let thread = &mut self.kernel.threads[number];
         thread.status = status::DORMANT;
         thread.exit_status = result;
-        thread.wait = Wait::default();
+        let Wait { kind, object, .. } = std::mem::take(&mut thread.wait);
         let uid = thread.uid;
-        self.wake_all(wait::THREAD_END, uid, result);
+        self.serve(wait::THREAD_END, uid);
+        // It may have stood in front of others.
+        self.serve(kind, object);
     }
 
     pub fn delete_thread(&mut self, number: usize) {
@@ -571,6 +629,10 @@ pub fn change_priority(c: &mut Console) -> u32 {
             priority
         };
         thread.order = order;
+        if thread.status == status::WAITING {
+            let Wait { kind, object, .. } = thread.wait;
+            c.serve(kind, object);
+        }
         0
     }))
 }
@@ -598,9 +660,10 @@ pub fn rotate(c: &mut Console) -> u32 {
         .map(|(i, _)| i);
     if let Some(first) = first {
         if first == current {
-            c.cpu.r[reg::V0] = 0;
-            c.kernel.threads[current].cpu = c.cpu.clone();
-            c.kernel.current = THREADS as u32;
+            if !c.kernel.in_interrupt {
+                c.cpu.r[reg::V0] = 0;
+            }
+            c.leave_thread();
         }
         c.ready(first);
     }
@@ -651,8 +714,11 @@ pub fn cancel_wakeup(c: &mut Console) -> u32 {
 
 pub fn release_wait(c: &mut Console) -> u32 {
     result(number(c, c.a(0)).map(|i| {
-        if c.kernel.threads[i].status == status::WAITING {
+        let thread = &c.kernel.threads[i];
+        if thread.status == status::WAITING {
+            let Wait { kind, object, .. } = thread.wait;
             c.wake(i, 0x8002_01AA);
+            c.serve(kind, object);
         }
         0
     }))
@@ -746,7 +812,7 @@ pub fn notify_callback(c: &mut Console) -> u32 {
 }
 
 pub fn check_callback(c: &mut Console) -> u32 {
-    let (Some(number), thread) = (c.thread(0), id(c)) else {
+    let (Some(number), thread, false) = (c.thread(0), id(c), c.kernel.in_interrupt) else {
         return 0;
     };
     let callback = c.kernel.objects().iter().position(|object| {
@@ -756,10 +822,8 @@ pub fn check_callback(c: &mut Console) -> u32 {
         return 0;
     };
     c.cpu.r[reg::V0] = 1;
-    c.kernel.threads[number].cpu = c.cpu.clone();
+    c.leave_thread();
     c.start_callback(number, callback);
-    // Its registers are those of the callback now.
-    c.kernel.current = THREADS as u32;
     0
 }
 
@@ -796,11 +860,19 @@ pub fn cancel_alarm(c: &mut Console) -> u32 {
 // Interrupts.
 
 pub fn suspend_interrupts(c: &mut Console) -> u32 {
-    std::mem::replace(&mut c.kernel.may_interrupt, false).into()
+    // In an interrupt, they are off anyway.
+    let Some(number) = c.thread(0).filter(|_| !c.kernel.in_interrupt) else {
+        return 0;
+    };
+    let thread = &mut c.kernel.threads[number];
+    u32::from(!std::mem::replace(&mut thread.is_uninterrupted, true))
 }
 
 pub fn resume_interrupts(c: &mut Console) -> u32 {
-    c.kernel.may_interrupt = c.a(0) != 0;
+    let is_uninterrupted = c.a(0) == 0;
+    if let Some(number) = c.thread(0).filter(|_| !c.kernel.in_interrupt) {
+        c.kernel.threads[number].is_uninterrupted = is_uninterrupted;
+    }
     0
 }
 
@@ -874,3 +946,8 @@ pub fn from_clock(c: &mut Console) -> u32 {
     }
     0
 }
+
+#[cfg(test)]
+#[path = "thread_tests.rs"]
+#[allow(clippy::expect_used)]
+mod tests;

@@ -268,7 +268,7 @@ impl Console {
 
     // Running.
 
-    fn call(&mut self, code: u32) {
+    pub(crate) fn call(&mut self, code: u32) {
         self.bus.profile.calls += 1;
         self.call_function(code);
         let current = self.kernel.current as usize;
