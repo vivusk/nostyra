@@ -63,7 +63,7 @@ bundle() {
     dir=$(mktemp -d "$tmp/Frameworks.XXXXXX")
     for name in genesis_plus_gx handy mesen mgba pcsx-rearmed prosystem snes9x stella \
         nostyra_snes nostyra_nes nostyra_gb nostyra_gba nostyra_sega nostyra_atari nostyra_lynx \
-        nostyra_psx nostyra_nds nostyra_n64; do
+        nostyra_psx nostyra_nds nostyra_n64 nostyra_dreamcast; do
         [ "$name" = "${1:-}" ] || mkdir "$dir/${name}_libretro.framework"
     done
     echo "$dir"
