@@ -1,0 +1,34 @@
+//! Nostyra's own PSP core, written from documents about the hardware and the system's
+//! functions.
+//!
+//! The processor runs decoded instructions without a compiler, pictures are drawn by the
+//! computer's processor, and the system's functions are written anew, so that it works the same
+//! on every platform and needs no firmware.
+
+#![deny(unsafe_code)]
+
+pub mod bus;
+mod code;
+mod cpu;
+mod decode;
+mod face;
+mod fpu;
+pub mod ge;
+mod ge_state;
+mod geometry;
+mod light;
+mod maths;
+mod memory;
+mod op;
+mod paint;
+mod pairs;
+mod plain;
+pub mod profile;
+pub mod renderer;
+mod run;
+mod style;
+mod target;
+mod texture;
+mod vertex;
+mod vfpu;
+mod vram;
