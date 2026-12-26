@@ -84,7 +84,7 @@ mod value {
 }
 
 /// A held button does the same again after so many pictures, and then every few of them.
-const FIRST_REPEAT: u32 = 15;
+pub const FIRST_REPEAT: u32 = 15;
 const REPEAT: u32 = 5;
 
 /// What `psputility_osk.h` calls the results. The third one, 0, is for a text that is as it was.

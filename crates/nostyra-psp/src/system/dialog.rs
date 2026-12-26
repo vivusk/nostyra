@@ -10,6 +10,7 @@
 //! the last press of a button, is from the same calls in PPSSPP.
 
 use super::dates::date;
+use super::keyboard::FIRST_REPEAT;
 use super::savedata::{mode, result, Request};
 use super::{errors, Dialog, Kernel};
 use crate::console::{Console, HIGH, WIDE};
@@ -225,7 +226,8 @@ pub fn cross_accepts(c: &Console, parameters: u32) -> bool {
 pub fn after_loading(kernel: &mut Kernel) {
     for dialog in kernel.dialogs() {
         dialog.page = dialog.page.min(page::CLOSES);
-        dialog.left = dialog.left.min(MESSAGE_CLOSES);
+        // The keyboard counts in it until a held key repeats.
+        dialog.left = dialog.left.min(MESSAGE_CLOSES.max(FIRST_REPEAT));
         let goes_on = matches!(dialog.status, step::BEGINS | step::RUNS);
         if goes_on && matches!(dialog.page, page::NONE | page::CLOSES) {
             // What comes next comes after some more updates.
