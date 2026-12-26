@@ -201,6 +201,26 @@ mod tests {
     }
 
     #[test]
+    fn the_core_gets_what_was_saved_for_the_game_before_it_starts() {
+        let root = tempfile::tempdir().unwrap();
+        let game = |core| {
+            let game = (&system_catalog::NINTENDO_64, core);
+            let rom = Path::new("Game.z64");
+            let paths = RunnerDataPaths::resolve(Some(root.path()), rom, game, Some("ab12"));
+            player_core_options(&paths.unwrap(), rom)
+        };
+        let own = &system_catalog::NOSTYRA_N64;
+        assert!(game(own).is_empty());
+        let layer = root.path().join("config/core/nostyra_n64.toml");
+        let pak = "nostyra_n64_pak1";
+        let value = config_layers::Value::from("rumble pak");
+        let key = config_layers::core_option_layer_key(pak);
+        config_layers::set_layer_value(&layer, &key, Some(value)).unwrap();
+        assert_eq!(game(own), [(pak.to_owned(), "rumble pak".to_owned())]);
+        assert!(game(&system_catalog::MUPEN64PLUS_NEXT).is_empty());
+    }
+
+    #[test]
     fn scaling_maps_to_presenter_modes() {
         assert_eq!(scaling_mode(VideoScaling::Aspect), ScalingMode::AspectFit);
         assert_eq!(scaling_mode(VideoScaling::Integer), ScalingMode::Integer);
