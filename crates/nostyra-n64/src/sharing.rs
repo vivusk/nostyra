@@ -51,7 +51,11 @@ impl Console {
 
     pub(crate) fn change_who_draws(&mut self) {
         match self.rdp.resting.take() {
-            None => self.rdp.resting = self.dismiss_helper(),
+            None => {
+                self.rdp.resting = self.dismiss_helper();
+                // They would count for the first frame after its return.
+                self.rdp.resting.as_mut().map(Helper::take_times);
+            }
             helper => self.rdp.helper = helper,
         }
     }

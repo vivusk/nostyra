@@ -344,3 +344,16 @@ fn a_part_of_the_memory_can_be_read_in_the_middle_of_a_picture() {
     let [one, two] = &mut consoles;
     assert!(one.memory(Memory::Work) == two.memory(Memory::Work));
 }
+
+/// The thread may come back minutes later. What was waited for when it was sent away says
+/// nothing about the first frame then.
+#[test]
+fn times_of_a_resting_thread_are_forgotten() {
+    let mut chance = Chance(8);
+    let mut consoles = pair(SMALL);
+    (0..400).for_each(|_| draw(&mut consoles, &mut chance, 0));
+    consoles[1].change_who_draws();
+    consoles[1].change_who_draws();
+    let helper = consoles[1].rdp.helper.as_mut().unwrap();
+    assert_eq!(helper.take_times(), Default::default());
+}
