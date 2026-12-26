@@ -15,7 +15,8 @@ export function GameplayDefaultsSection() {
       </p>
       <GameplayConfigForm
         layer={view.global}
-        fallback={view.resolved}
+        inherited={view.inherited}
+        coreDefaults={view.core_defaults}
         presets={view.presets}
         onChange={(key, value) => setValue.mutate({ scope: "global", key, value })}
       />

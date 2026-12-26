@@ -1,6 +1,6 @@
 // Choice lists and display labels for the v1 gameplay settings (Settings page and
 // Detail → Settings tab). Values are the TOML values the runner reads.
-import type { GameplayConfig, ResumeMode, VideoScaling } from "../../api/tauri-commands-gameplay";
+import type { CoreDefault, GameplayConfig, ResumeMode, VideoScaling } from "../../api/tauri-commands-gameplay";
 
 /** One option of a select / segmented control; `null` = "Use default" (game scope). */
 export interface Choice<V> {
@@ -51,6 +51,19 @@ export function valueLabel<K extends keyof GameplayConfig>(key: K, value: Gamepl
     default:
       return bufferLabel(value as number);
   }
+}
+
+/** "Default (64 MB, Nostyra N64: 256 MB)" for a key that some cores start with another value for; `null` when none does. */
+export function coreDefaultsLabel<K extends keyof GameplayConfig>(
+  key: K,
+  builtIn: GameplayConfig[K],
+  coreDefaults: CoreDefault[],
+  presets: string[],
+): string | null {
+  const own = coreDefaults.filter((entry) => entry.key === key);
+  if (own.length === 0) return null;
+  const cores = own.map(({ core, value }) => `${core}: ${valueLabel(key, value as GameplayConfig[K], presets)}`);
+  return `Default (${[valueLabel(key, builtIn, presets), ...cores].join(", ")})`;
 }
 
 /** Fixed values offered for a key (before "Use default" and any read-only custom value). */

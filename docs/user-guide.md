@@ -246,7 +246,8 @@ while the menu is open (play time keeps counting). Closing the window (Alt+F4) q
 at once, SRAM saved (and a resume point, see [Resume](#resume)). Hold `` ` `` (key left of 1) or R2 on a gamepad to
 fast-forward (uncapped speed, audio muted). With `rewind.enabled = true` in a
 config layer (off by default), hold Backspace or L2 to rewind (2× speed, audio
-muted; `rewind.buffer_mb`, default 64, caps the history). **PlayStation with the Nostyra PS1 core:** loading a
+muted; `rewind.buffer_mb`, default 64, or 256 with the
+Nostyra N64 core, caps the history). **PlayStation with the Nostyra PS1 core:** loading a
 state and rewinding also take both memory cards back to that time, see
 [Nostyra PS1](#nostyra-ps1-experimental). The window title shows the current slot
 and result, and F1–F3 also
@@ -395,7 +396,7 @@ start_fullscreen = true  # desktop only, default false
 run_ahead_frames = 1     # 0 (default) | 1 | 2
 [rewind]
 enabled = true           # default false
-buffer_mb = 64           # 16-512, default 64
+buffer_mb = 64           # 16-512, default 64 (Nostyra N64 core: 256)
 [resume]
 auto_save = true         # default true: save a resume point on quit and every 1 / 3 min
 mode = "ask"             # ask (default) | always | never (launcher only)

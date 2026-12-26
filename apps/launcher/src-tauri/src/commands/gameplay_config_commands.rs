@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 
 use config_layers::{
     gameplay_config_view, global_config_path, layer_known_values,
-    resolve_game_config_with_warnings, set_layer_value, settable_key_refusal, ConfigLayerPaths,
-    GamePadActions, ResolvedConfig, Table, Value,
+    resolve_game_config_with_warnings, resolve_without_game_layer, set_layer_value,
+    settable_key_refusal, ConfigLayerPaths, CoreDefault, GameRules, ResolvedConfig, Table, Value,
 };
 use serde::Deserialize;
 use tauri::{AppHandle, Manager};
@@ -54,32 +54,51 @@ pub async fn get_gameplay_config(
             .map(|game_id| GameDataTarget::load(&state, game_id))
             .transpose()?;
         let game_layers = target.as_ref().map(|t| t.config_layers(data_root));
-        let pad_actions = target.as_ref().and_then(|t| t.pad_actions(data_root));
+        let rules = target.as_ref().and_then(|t| t.rules(data_root));
         Ok(build_view(
             &global_config_path(data_root),
             game_layers.as_ref(),
-            pad_actions.as_ref(),
+            rules.as_ref(),
         ))
     })
     .await
 }
 
-/// The view for a game's layers (with its pad actions), or (`None`) for the
+/// The view for a game's layers (with its rules), or (`None`) for the
 /// global layer alone. Its `resolved` + `input.resolved` are the launcher's half of
 /// the runner `--print-config` parity.
 pub(crate) fn build_view(
     global_path: &Path,
     game_layers: Option<&ConfigLayerPaths>,
-    pad_actions: Option<&GamePadActions>,
+    rules: Option<&GameRules>,
 ) -> GameplayConfigView {
-    let ((config, warnings), game) = match game_layers {
-        Some(layers) => (
-            resolve_game_config_with_warnings(layers, pad_actions),
-            layer_view(&layers.game),
-        ),
-        None => (resolve_global_only(global_path), Table::new()),
+    let global = layer_view(global_path);
+    let Some(layers) = game_layers else {
+        let (config, warnings) = resolve_global_only(global_path);
+        let built_in = ResolvedConfig::default();
+        let mut view = gameplay_config_view(&config, &built_in, warnings, global, Table::new());
+        view.core_defaults = core_defaults();
+        return view;
     };
-    gameplay_config_view(&config, warnings, layer_view(global_path), game)
+    let (config, warnings) = resolve_game_config_with_warnings(layers, rules);
+    let inherited = resolve_without_game_layer(layers, rules);
+    let game = layer_view(&layers.game);
+    gameplay_config_view(&config, &inherited, warnings, global, game)
+}
+
+/// What the cores of this edition start with instead of the built-in default.
+fn core_defaults() -> Vec<CoreDefault> {
+    if cfg!(mobile) {
+        return Vec::new();
+    }
+    let sizes = system_catalog::CORES.iter().filter_map(|core| {
+        core.rewind_buffer_mb.map(|size| CoreDefault {
+            key: "rewind.buffer_mb",
+            core: core.display_name,
+            value: size.into(),
+        })
+    });
+    sizes.collect()
 }
 
 /// Sets (`value`) or clears (`null` = "use default") one known key (gameplay or a

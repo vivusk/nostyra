@@ -172,6 +172,9 @@ pub struct CoreSpec {
     pub extra_pad_actions: &'static [&'static str],
     /// The core gets the controller's motors (`GET_RUMBLE_INTERFACE`).
     pub rumble: bool,
+    /// MiB of history that rewind keeps on the desktop unless the player chooses another
+    /// number (`rewind.buffer_mb`), for states that change much from one to the next.
+    pub rewind_buffer_mb: Option<u32>,
     /// Options the pause menu offers for this core.
     pub player_options: &'static [PlayerOption],
     /// The console can be folded (pause menu, `toggle_lid` hotkey).
@@ -216,6 +219,7 @@ pub const CORE_DEFAULTS: CoreSpec = CoreSpec {
     analog_sticks: None,
     extra_pad_actions: &[],
     rumble: false,
+    rewind_buffer_mb: None,
     player_options: &[],
     lid: None,
 };

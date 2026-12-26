@@ -61,6 +61,7 @@ fn own_cores_are_bundled_trials_without_quirks_of_the_old_cores() {
             analog_sticks: core.analog_sticks,
             extra_pad_actions: core.extra_pad_actions,
             rumble: core.rumble,
+            rewind_buffer_mb: core.rewind_buffer_mb,
             player_options: core.player_options,
             lid: core.lid,
             ..CORE_DEFAULTS

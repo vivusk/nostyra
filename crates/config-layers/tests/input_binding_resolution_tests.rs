@@ -8,8 +8,9 @@ use std::path::{Path, PathBuf};
 
 use config_layers::{
     layer_known_values, resolve_config, resolve_config_with_warnings,
-    resolve_game_config_with_warnings, resolve_layers_with_warnings, resolved_known_values,
-    set_layer_value, ConfigError, ConfigLayerPaths, GamePadActions, InputConfig, ResumeMode, Value,
+    resolve_game_config_with_warnings, resolve_layers_with_warnings, resolve_without_game_layer,
+    resolved_known_values, set_layer_value, ConfigError, ConfigLayerPaths, GameRules, InputConfig,
+    ResumeMode, Value,
 };
 
 fn scratch(name: &str) -> PathBuf {
@@ -194,9 +195,10 @@ fn conflicts_are_those_of_the_core_that_plays() {
     let click = Value::from(vec!["left_stick"]);
     set_layer_value(&paths.global, "hotkeys_gamepad.rewind_hold", Some(click)).unwrap();
     let resolve = |core: &[&'static str]| {
-        let actions = GamePadActions {
+        let actions = GameRules {
             core: core.to_vec(),
             system: vec!["a", "l3"],
+            rewind_buffer_mb: None,
         };
         let (config, warnings) = resolve_game_config_with_warnings(&paths, Some(&actions));
         let hold = config.input.hotkeys_gamepad["rewind_hold"].len();
@@ -206,4 +208,44 @@ fn conflicts_are_those_of_the_core_that_plays() {
     };
     assert_eq!(resolve(&["a"]), (1, 0), "the hotkey works");
     assert_eq!(resolve(&["a", "l3"]), (0, 1), "the game's button wins");
+}
+
+/// The default of a core lies below every layer: whatever the player set, anywhere, wins.
+#[test]
+fn a_core_brings_its_own_rewind_size() {
+    let paths = layers(&scratch("rewind-size"));
+    let rules = GameRules {
+        core: vec!["a"],
+        system: vec!["a"],
+        rewind_buffer_mb: Some(256),
+    };
+    let size = || {
+        let (config, _) = resolve_game_config_with_warnings(&paths, Some(&rules));
+        let inherited = resolve_without_game_layer(&paths, Some(&rules));
+        (config.rewind.buffer_mb, inherited.rewind.buffer_mb)
+    };
+    let set = |path, value: i64| {
+        let value = Some(Value::from(value));
+        set_layer_value(path, "rewind.buffer_mb", value).unwrap();
+    };
+    assert_eq!(size(), (256, 256));
+    // Another setting in the same section does not change that.
+    set_layer_value(&paths.global, "rewind.enabled", Some(Value::from(true))).unwrap();
+    assert_eq!(size(), (256, 256));
+    set(&paths.game, 32);
+    assert_eq!(size(), (32, 256));
+    set_layer_value(&paths.game, "rewind.buffer_mb", None).unwrap();
+    for (path, value) in [(&paths.global, 64), (&paths.system, 128), (&paths.core, 16)] {
+        set(path, value);
+        assert_eq!(size(), (value as u32, value as u32), "{}", path.display());
+    }
+    let other = GameRules {
+        rewind_buffer_mb: None,
+        ..rules.clone()
+    };
+    for path in [&paths.global, &paths.system, &paths.core] {
+        set_layer_value(path, "rewind.buffer_mb", None).unwrap();
+    }
+    let (config, _) = resolve_game_config_with_warnings(&paths, Some(&other));
+    assert_eq!(config.rewind.buffer_mb, 64);
 }

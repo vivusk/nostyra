@@ -37,16 +37,31 @@ pub struct GameplayConfigView {
     pub game: Table,
     /// Gameplay keys the global layer sets.
     pub global: Table,
+    /// Every gameplay key with the value it has where the shown layer sets none.
+    pub inherited: Table,
+    /// Without a game: cores that start with another value than `inherited`.
+    pub core_defaults: Vec<CoreDefault>,
     /// Bundled shader presets besides `none`.
     pub presets: &'static [&'static str],
     /// The binding sections (Controls editor), same layering.
     pub input: InputConfigView,
 }
 
-/// Builds the view of one scope: `config` + `warnings` as resolved for it, and the
-/// known values the global and game layers set (`game` empty without a game).
+/// The value of a key with one core while no layer sets it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CoreDefault {
+    pub key: &'static str,
+    /// Display name of the core.
+    pub core: &'static str,
+    pub value: Value,
+}
+
+/// Builds the view of one scope: `config` + `warnings` as resolved for it, `inherited` as
+/// resolved without its layer, and the known values the global and game layers set (`game`
+/// empty without a game). The caller adds `core_defaults`.
 pub fn gameplay_config_view(
     config: &ResolvedConfig,
+    inherited: &ResolvedConfig,
     warnings: Vec<String>,
     global_layer: Table,
     game_layer: Table,
@@ -54,10 +69,13 @@ pub fn gameplay_config_view(
     let (global, input_global) = split_input_keys(global_layer);
     let (game, input_game) = split_game_layer(game_layer);
     let (resolved, input_resolved) = split_input_keys(resolved_known_values(config));
+    let (inherited, _) = split_input_keys(resolved_known_values(inherited));
     GameplayConfigView {
         resolved,
         game,
         global,
+        inherited,
+        core_defaults: Vec::new(),
         presets: BUNDLED_PRESETS,
         input: InputConfigView {
             resolved: input_resolved,
@@ -128,6 +146,7 @@ mod tests {
     fn resolved_view_splits_controls_from_gameplay() {
         let view = gameplay_config_view(
             &ResolvedConfig::default(),
+            &ResolvedConfig::default(),
             vec![],
             Table::new(),
             Table::new(),
@@ -160,7 +179,8 @@ mod tests {
         game.insert("achievements.enabled".into(), Value::Boolean(true));
         game.insert("video.shader".into(), Value::from("crt-geom"));
         game.insert("input_keyboard.a".into(), Value::Array(vec![]));
-        let view = gameplay_config_view(&ResolvedConfig::default(), vec![], Table::new(), game);
+        let config = ResolvedConfig::default();
+        let view = gameplay_config_view(&config, &config, vec![], Table::new(), game);
         assert_eq!(view.game.keys().collect::<Vec<_>>(), ["video.shader"]);
         assert_eq!(view.input.game.len(), 1);
     }

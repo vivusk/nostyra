@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { GameplayConfig, GameplayConfigKey } from "../../api/tauri-commands-gameplay";
+import type { GameplayConfigKey } from "../../api/tauri-commands-gameplay";
 import { useGameplayConfig, useSetGameplayConfigValue } from "../../hooks/use-gameplay-config-queries";
 import { ConfirmDialog } from "../confirm-dialog";
 import { ControlsEditor } from "../controls/controls-editor";
@@ -11,7 +11,6 @@ import { GameplayConfigForm } from "../gameplay/gameplay-config-form";
  *  "Reset controls to defaults" in the Controls group below. */
 export function GameSettingsTab({ gameId, platformId }: { gameId: number; platformId: string }) {
   const { data: view, isError } = useGameplayConfig(gameId);
-  const { data: defaults } = useGameplayConfig(null);
   const setValue = useSetGameplayConfigValue();
   const [confirmReset, setConfirmReset] = useState(false);
 
@@ -19,11 +18,6 @@ export function GameSettingsTab({ gameId, platformId }: { gameId: number; platfo
 
   const keys = Object.keys(view.resolved) as GameplayConfigKey[];
   const overriddenKeys = keys.filter((key) => view.game[key] !== undefined);
-  // An unset key already resolves to the inherited value (system/core layers included);
-  // for an overridden key the global defaults view is the closest stand-in.
-  const inherited = Object.fromEntries(
-    keys.map((key) => [key, view.game[key] === undefined ? view.resolved[key] : (defaults?.resolved[key] ?? view.resolved[key])]),
-  ) as unknown as GameplayConfig;
   const scope = { gameId };
   const resetAll = () => overriddenKeys.forEach((key) => setValue.mutate({ scope, key, value: null }));
 
@@ -48,8 +42,8 @@ export function GameSettingsTab({ gameId, platformId }: { gameId: number; platfo
         </div>
         <GameplayConfigForm
           layer={view.game}
-          fallback={view.resolved}
-          inherited={inherited}
+          inherited={view.inherited}
+          forGame
           presets={view.presets}
           onChange={(key, value) => setValue.mutate({ scope, key, value })}
         />

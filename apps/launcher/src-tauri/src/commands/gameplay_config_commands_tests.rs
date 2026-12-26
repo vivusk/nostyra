@@ -119,6 +119,13 @@ fn view_keeps_controls_out_of_the_gameplay_maps() {
         assert!(map.keys().all(|key| !is_input_key(key)), "{map:?}");
     }
     assert_eq!(no_game.resolved["resume.mode"], Value::from("always"));
+    assert_eq!(no_game.inherited["resume.mode"], Value::from("ask"));
+    let rewind = CoreDefault {
+        key: "rewind.buffer_mb",
+        core: "Nostyra N64",
+        value: Value::Integer(256),
+    };
+    assert_eq!(no_game.core_defaults, [rewind]);
     assert_eq!(no_game.global.len(), 1);
     assert_eq!(no_game.input.global.len(), 1);
     // Resolved (hotkey wins), not `defaults ∪ raw global`.
@@ -139,11 +146,15 @@ fn view_keeps_controls_out_of_the_gameplay_maps() {
     );
 
     let snes = system_catalog::SNES.pad_actions.to_vec();
-    let actions = GamePadActions {
+    let actions = GameRules {
         core: snes.clone(),
         system: snes,
+        rewind_buffer_mb: None,
     };
     let with_game = build_view(&global, Some(&layers), Some(&actions));
+    assert_eq!(with_game.inherited["resume.auto_save"], Value::from(true));
+    assert_eq!(with_game.inherited["resume.mode"], Value::from("always"));
+    assert!(with_game.core_defaults.is_empty());
     assert_eq!(
         with_game.game.keys().collect::<Vec<_>>(),
         ["resume.auto_save"]

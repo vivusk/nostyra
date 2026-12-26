@@ -181,6 +181,8 @@ pub const NOSTYRA_N64: CoreSpec = CoreSpec {
     systems: &["n64"],
     multitap: FOUR_PORTS,
     rumble: true,
+    // 64 MiB hold six seconds of Conker's Bad Fur Day.
+    rewind_buffer_mb: Some(256),
     player_options: &[
         PlayerOption {
             key: "nostyra_n64_pak1",

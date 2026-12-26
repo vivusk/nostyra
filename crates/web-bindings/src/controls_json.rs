@@ -43,8 +43,11 @@ pub fn settings_view(system_id: Option<&str>, layers: &[Option<String>]) -> Sett
     let stack = resolve_stack(system_id, &layers);
     let global = known_values(layers[0].as_deref());
     let game = known_values(layers[GAME_LAYER].as_deref());
+    // Without the layer that this scope edits.
+    let lower = system_id.map_or(0, |_| GAME_LAYER);
+    let inherited = resolve_stack(system_id, &layers[..lower]).config;
     SettingsView {
-        view: gameplay_config_view(&stack.config, stack.conflicts, global, game),
+        view: gameplay_config_view(&stack.config, &inherited, stack.conflicts, global, game),
         skipped: stack.skipped,
     }
 }

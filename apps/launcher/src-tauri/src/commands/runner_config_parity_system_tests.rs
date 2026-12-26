@@ -1,7 +1,9 @@
 //! Parity cases for the non-SNES systems (one game per core); the harness is in the
 //! parent module (`check_parity`).
 
-use super::{check_parity, repo};
+use config_layers::{global_config_path, write_core_choice};
+
+use super::{build_view, check_parity, repo, runner_exe, runner_values, write, GameDataTarget};
 
 /// Same check for an NES game on its own core (`config/core/mesen.toml`): proves the
 /// launcher's registry core id equals `core_layer_id` of the core's `library_name`.
@@ -68,6 +70,46 @@ fn genesis_launcher_resolution_matches_runner_print_config() {
 #[test]
 fn n64_launcher_resolution_matches_runner_print_config() {
     check_parity("n64", &repo("test-assets/roms/nostyra-test.z64"), |_| {});
+}
+
+/// Our Nintendo 64 core brings a rewind size of its own, which every value of the player beats:
+/// Settings shows the one that the runner uses.
+#[test]
+fn the_rewind_size_of_the_own_n64_core_is_shown_and_used() {
+    let own = &system_catalog::NOSTYRA_N64;
+    let core = crate::bundled_core_path::bundled_core_path(own);
+    let (runner, Some(core)) = (runner_exe(), core) else {
+        eprintln!("skipped: {} is not built", own.library_stem);
+        return;
+    };
+    if !runner.is_file() {
+        eprintln!("skipped: needs {}", runner.display());
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path();
+    let rom = repo("test-assets/roms/nostyra-test.z64");
+    let target = GameDataTarget {
+        system: "n64".into(),
+        rom_path: rom.clone(),
+        content_sha1: game_library::game_content_sha1(&rom, &system_catalog::NINTENDO_64).unwrap(),
+        missing: false,
+    };
+    write_core_choice(data, "n64", own.id).unwrap();
+    let global = global_config_path(data);
+    for (text, wanted) in [
+        ("[rewind]\nenabled = true", 256),
+        ("[rewind]\nbuffer_mb = 64", 64),
+    ] {
+        write(&global, text);
+        let layers = target.config_layers(data);
+        let view = build_view(&global, Some(&layers), target.rules(data).as_ref());
+        let shown = |table: &config_layers::Table| table["rewind.buffer_mb"].as_integer();
+        assert_eq!(shown(&view.resolved), Some(wanted), "{text}");
+        assert_eq!(shown(&view.inherited), Some(wanted), "{text}");
+        let used = runner_values(&runner, &core, &rom, data).unwrap();
+        assert_eq!(used["rewind.buffer_mb"], wanted, "{text}");
+    }
 }
 
 /// Dreamcast GDI on Flycast (`config/core/flycast.toml`): proves

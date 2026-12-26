@@ -147,7 +147,7 @@ fn check_parity(system: &str, rom: &Path, prepare_data: impl FnOnce(&Path)) {
     write(&layers.core, "[latency]\nrun_ahead_frames = 1");
     // Per-game gamepad override on `a`, or on `y` for a pad without `a` (N64); the pad
     // save_state hotkey on `misc1`, free on every pad (the stick clicks are L3 / R3).
-    let actions = target.pad_actions(data).unwrap(); // the 2600 has neither A nor Y
+    let actions = target.rules(data).unwrap(); // the 2600 has neither A nor Y
     let overridden = ["a", "y", "select"]
         .into_iter()
         .find(|action| actions.core.contains(action))

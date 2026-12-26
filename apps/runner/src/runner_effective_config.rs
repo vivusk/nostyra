@@ -9,7 +9,7 @@ use std::path::Path;
 
 use config_layers::{
     core_layer_id, resolve_config_with_warnings, resolve_game_config_with_warnings,
-    ConfigLayerPaths, GamePadActions, ResolvedConfig, VideoScaling,
+    ConfigLayerPaths, GameRules, ResolvedConfig, VideoScaling,
 };
 use input_mapping::InputBindings;
 use system_catalog::{CoreSpec, PlayerOption, SystemSpec};
@@ -50,9 +50,9 @@ impl CliOverrides {
 pub struct EffectiveConfig {
     layers: ConfigLayerPaths,
     cli: CliOverrides,
-    /// The game's pad actions (input conflict rules, e.g. PS1 L2/R2 on triggers); the
-    /// launcher resolves with the same ones.
-    pad_actions: GamePadActions,
+    /// The game's pad actions (input conflict rules, e.g. PS1 L2/R2 on triggers) and the
+    /// core's defaults; the launcher resolves with the same ones.
+    rules: GameRules,
     /// The core options that the menu shows and saves.
     player_options: &'static [PlayerOption],
     /// What the files + CLI give right now (what the next launch would use).
@@ -85,9 +85,10 @@ impl EffectiveConfig {
         let mut config = Self {
             layers,
             cli,
-            pad_actions: GamePadActions {
+            rules: GameRules {
                 core: system_catalog::pad_actions_for(system, core),
                 system: system_catalog::pad_actions_of_every_core(system),
+                rewind_buffer_mb: core.rewind_buffer_mb,
             },
             player_options: core.player_options,
             resolved: ResolvedConfig::default(),
@@ -103,13 +104,13 @@ impl EffectiveConfig {
     /// The bindings of this session, with their warnings. An action that only another core
     /// of the system knows does nothing and takes no input from a hotkey.
     pub fn bindings(&self) -> (InputBindings, Vec<String>) {
-        InputBindings::from_config(&self.resolved.input, Some(&self.pad_actions.core))
+        InputBindings::from_config(&self.resolved.input, Some(&self.rules.core))
     }
 
     /// Re-reads every layer (after a menu write) and re-applies the CLI flags.
     fn reload(&mut self) {
         let (resolved, warnings) =
-            resolve_game_config_with_warnings(&self.layers, Some(&self.pad_actions));
+            resolve_game_config_with_warnings(&self.layers, Some(&self.rules));
         for warning in warnings {
             tracing::warn!("input binding conflict: {warning}");
         }

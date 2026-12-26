@@ -6,8 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use config_layers::{
-    core_layer_id, resolve_game_config_with_warnings, ConfigLayerPaths, GamePadActions,
-    ResolvedConfig,
+    core_layer_id, resolve_game_config_with_warnings, ConfigLayerPaths, GameRules, ResolvedConfig,
 };
 use system_catalog::CoreSpec;
 
@@ -74,20 +73,26 @@ impl GameDataTarget {
     pub fn resolve_with_warnings(&self, data_root: &Path) -> (ResolvedConfig, Vec<String>) {
         resolve_game_config_with_warnings(
             &self.config_layers(data_root),
-            self.pad_actions(data_root).as_ref(),
+            self.rules(data_root).as_ref(),
         )
     }
 
     /// The game's pad actions (input conflict rules: PS1 L2/R2 take the triggers from the
-    /// hold hotkeys); `None` for an unknown system id.
-    pub fn pad_actions(&self, data_root: &Path) -> Option<GamePadActions> {
+    /// hold hotkeys) and the defaults of the core that plays it; `None` for an unknown
+    /// system id.
+    pub fn rules(&self, data_root: &Path) -> Option<GameRules> {
         let spec = system_catalog::system(&self.system)?;
         let system = pad_actions_of_edition(spec);
-        let core = match self.core(data_root) {
-            Some(core) if !cfg!(mobile) => system_catalog::pad_actions_for(spec, core),
-            _ => system.clone(),
-        };
-        Some(GamePadActions { core, system })
+        // Phones have rules of their own (`mobile_rewinds`).
+        let core = self.core(data_root).filter(|_| !cfg!(mobile));
+        Some(GameRules {
+            core: core.map_or_else(
+                || system.clone(),
+                |core| system_catalog::pad_actions_for(spec, core),
+            ),
+            system,
+            rewind_buffer_mb: core.and_then(|core| core.rewind_buffer_mb),
+        })
     }
 
     /// The game's save folder, or `None` when there is no ROM to key it on (no

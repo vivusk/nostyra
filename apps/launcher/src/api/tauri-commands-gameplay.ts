@@ -65,6 +65,14 @@ export interface InputConfigView {
   warnings: string[];
 }
 
+/** The value of a key with one core while no layer sets it. */
+export interface CoreDefault {
+  key: GameplayConfigKey;
+  /** Display name of the core. */
+  core: string;
+  value: GameplayConfig[GameplayConfigKey];
+}
+
 export interface GameplayConfigView {
   /** What the runner will use (all layers over the built-in defaults). */
   resolved: GameplayConfig;
@@ -72,6 +80,10 @@ export interface GameplayConfigView {
   game: Partial<GameplayConfig>;
   /** Keys set in global.toml (launcher Settings defaults). */
   global: Partial<GameplayConfig>;
+  /** What applies where the shown layer (game, else global) has no value. */
+  inherited: GameplayConfig;
+  /** Without a game: cores that start with another value than `inherited`. */
+  core_defaults: CoreDefault[];
   /** Bundled shader presets besides "none". */
   presets: string[];
   /** Controls (binding sections). */

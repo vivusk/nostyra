@@ -33,14 +33,13 @@ pub fn resolve_layer_tables_with_warnings(
     layers: Vec<(&Path, Option<Table>)>,
     system_actions: Option<&[&str]>,
 ) -> (ResolvedConfig, Vec<String>) {
-    let mut config = merge_layer_tables(layers);
+    let mut config = merge_layer_tables(defaults_table(), layers);
     let warnings = resolve_input_conflicts(&mut config.input, system_actions);
     (config, warnings)
 }
 
-/// All of [`resolve_layer_tables_with_warnings`] but the binding conflicts.
-fn merge_layer_tables(layers: Vec<(&Path, Option<Table>)>) -> ResolvedConfig {
-    let mut merged = defaults_table();
+/// All of [`resolve_layer_tables_with_warnings`] but the binding conflicts, over `merged`.
+fn merge_layer_tables(mut merged: Table, layers: Vec<(&Path, Option<Table>)>) -> ResolvedConfig {
     for (index, (source, layer)) in layers.into_iter().enumerate() {
         let Some(mut layer) = layer else { continue };
         if index > 0 {
@@ -54,14 +53,29 @@ fn merge_layer_tables(layers: Vec<(&Path, Option<Table>)>) -> ResolvedConfig {
     to_resolved(merged)
 }
 
-/// The pad actions of one game, for its binding conflicts.
+/// What the core and the system of a game add to its layers: the pad actions, for binding
+/// conflicts, and a default of the core.
 #[cfg(feature = "fs")]
 #[derive(Debug, Clone)]
-pub struct GamePadActions {
+pub struct GameRules {
     /// The ones that reach the core that plays it: only these take part in conflicts.
     pub core: Vec<&'static str>,
     /// The ones that some core of its system knows. They can be bound whichever core plays.
     pub system: Vec<&'static str>,
+    /// `rewind.buffer_mb` where no layer sets it (`None`: the built-in default).
+    pub rewind_buffer_mb: Option<u32>,
+}
+
+#[cfg(feature = "fs")]
+impl GameRules {
+    fn defaults(&self) -> Table {
+        let mut table = defaults_table();
+        if let Some(size) = self.rewind_buffer_mb {
+            let rewind = Table::from_iter([("buffer_mb".to_owned(), size.into())]);
+            table.insert("rewind".to_owned(), rewind.into());
+        }
+        table
+    }
 }
 
 /// One layer file as a raw table; `Ok(None)` when the file does not exist.
@@ -110,12 +124,14 @@ pub fn resolve_config_with_warnings(
 #[cfg(feature = "fs")]
 pub fn resolve_game_config_with_warnings(
     paths: &crate::ConfigLayerPaths,
-    actions: Option<&GamePadActions>,
+    rules: Option<&GameRules>,
 ) -> (ResolvedConfig, Vec<String>) {
-    let Some(GamePadActions { core, system }) = actions else {
+    let Some(rules) = rules else {
         return resolve_config_with_warnings(paths, None);
     };
-    let mut config = merge_layer_tables(read_layer_tables(&paths.lowest_first()));
+    let GameRules { core, system, .. } = rules;
+    let layers = read_layer_tables(&paths.lowest_first());
+    let mut config = merge_layer_tables(rules.defaults(), layers);
     let mut others = config.input.clone();
     let warnings = resolve_input_conflicts(&mut config.input, Some(core));
     resolve_input_conflicts(&mut others, Some(system));
@@ -125,6 +141,17 @@ pub fn resolve_game_config_with_warnings(
         shown.gamepad.extend(others.gamepad.remove_entry(action));
     }
     (config, warnings)
+}
+
+/// What applies to a game without settings of its own. Binding conflicts stay.
+#[cfg(feature = "fs")]
+pub fn resolve_without_game_layer(
+    paths: &crate::ConfigLayerPaths,
+    rules: Option<&GameRules>,
+) -> ResolvedConfig {
+    let defaults = rules.map_or_else(defaults_table, GameRules::defaults);
+    let [lower @ .., _game] = paths.lowest_first();
+    merge_layer_tables(defaults, read_layer_tables(&lower))
 }
 
 /// Resolves any layer stack (lowest first, the global layer first) over the

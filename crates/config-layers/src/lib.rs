@@ -67,7 +67,7 @@ pub use config_layer_reader::{parse_layer_text, resolve_layer_tables_with_warnin
 #[cfg(feature = "fs")]
 pub use config_layer_reader::{
     resolve_config, resolve_config_with_warnings, resolve_game_config_with_warnings,
-    resolve_layers_with_warnings, GamePadActions,
+    resolve_layers_with_warnings, resolve_without_game_layer, GameRules,
 };
 #[cfg(feature = "fs")]
 pub use config_layer_writer::{set_layer_value, set_layer_values};
@@ -77,7 +77,7 @@ pub use core_layer_id::{bundled_preset_rel_path, core_layer_id, BUNDLED_PRESETS}
 pub use core_options_config::{core_option_layer_key, CoreOptions, CORE_OPTIONS_SECTION};
 pub use gameplay_config_view::{
     gameplay_config_view, is_global_only_key, is_input_key, reset_controls_edits,
-    settable_key_refusal, GameplayConfigView, InputConfigView,
+    settable_key_refusal, CoreDefault, GameplayConfigView, InputConfigView,
 };
 pub use input_binding_assign::{plan_assign, AssignPlan, BindingRefused, InputDevice};
 pub use input_binding_defaults::{
