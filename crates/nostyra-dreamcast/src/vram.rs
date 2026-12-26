@@ -116,9 +116,49 @@ impl Vram {
     }
 }
 
+/// Many words of the 32-bit view, from one place on. They lie in every second word of memory.
+pub fn read_words(data: &[u8; VRAM], address: u32, words: &mut [u32]) {
+    let at = narrow(address & !3) & (VRAM - 4);
+    let (start, side) = (at & !7, at >> 2 & 1);
+    let pairs = data[start..].as_chunks::<8>().0;
+    if pairs.len() < words.len() {
+        // The view goes on at its beginning, or in its other half.
+        for (at, word) in (address & !3..).step_by(4).zip(words) {
+            *word = self::word(data, at);
+        }
+        return;
+    }
+    for (word, pair) in words.iter_mut().zip(pairs) {
+        let pair = u64::from_le_bytes(*pair);
+        *word = (pair >> (32 * side)) as u32;
+    }
+}
+
 /// A word of the 32-bit view.
 #[inline(always)]
 pub fn word(data: &[u8; VRAM], address: u32) -> u32 {
     let at = narrow(address & !3) & (VRAM - 4);
     u32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rows_are_the_same_as_word_by_word() {
+        let mut vram = Vram::new();
+        // In both halves, from odd words, across a page, and beyond the end of a half and of all.
+        for address in [0, 0x1004, 0x7F8, 0x40_0010, 0x3F_FFF0, 0x7F_FFF8] {
+            for (at, value) in (address..).step_by(4).zip(1..=50) {
+                vram.write32(at, value * 0x0101_0301);
+            }
+            let mut read = [0; 50];
+            read_words(&vram.data, address, &mut read);
+            assert!(read
+                .iter()
+                .zip(1..)
+                .all(|(read, i)| *read == i * 0x0101_0301));
+        }
+    }
 }

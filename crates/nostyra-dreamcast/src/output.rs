@@ -9,7 +9,7 @@ use crate::paint::Colors;
 use crate::pvr::{reg, Registers};
 use crate::scene::{Scene, Target, Tile};
 use crate::texture::{five, six};
-use crate::vram::{narrow, Vram, VRAM};
+use crate::vram::{narrow, read_words, Vram, VRAM};
 
 /// The colours of a tile as they go to memory.
 pub struct Output {
@@ -165,6 +165,7 @@ fn write_row(at: u32, bytes: &[u8], is_texture: bool, vram: &mut Vram) {
         vram.touch(at);
         vram.touch(at + bytes.len() - 1);
     } else if at.is_multiple_of(4) && bytes.len().is_multiple_of(4) {
+        // Whole rows at once are slower on phones: the other half of these words has to stay.
         for (at, word) in (at..).step_by(4).zip(bytes.as_chunks::<4>().0) {
             vram.write32(at, u32::from_le_bytes(*word));
         }
@@ -278,6 +279,7 @@ pub fn show(registers: &Registers, field: u32, vram: &Vram, picture: &mut Pictur
         return;
     }
     let fields = [reg::SHOW_1, reg::SHOW_2].map(|start| registers.get(start) & 0x007F_FFFC);
+    let mut words = vec![0; row_bytes.div_ceil(4) as usize + 1];
     for (y, row) in (0..).zip(picture.dots.chunks_exact_mut(width)) {
         let (half, line) = if is_interlaced {
             (y & 1, y / 2)
@@ -288,54 +290,60 @@ pub fn show(registers: &Registers, field: u32, vram: &Vram, picture: &mut Pictur
             row.fill(0);
             continue;
         }
-        if is_interlaced && half != field {
+        let other = if is_interlaced && half != field {
             let address = fields[field as usize & 1];
-            if let Some(line) = vram.halves.line(&vram.data, address, line, stride) {
-                let words = line.as_chunks::<4>().0;
-                let word = |at: u32| {
-                    words
-                        .get(at as usize / 4)
-                        .map_or(0, |word| u32::from_le_bytes(*word))
-                };
-                read_row(kind, word, row);
-                continue;
+            vram.halves.line(&vram.data, address, line, stride)
+        } else {
+            None
+        };
+        if let Some(line) = other {
+            for (word, bytes) in words.iter_mut().zip(line.as_chunks::<4>().0) {
+                *word = u32::from_le_bytes(*bytes);
             }
+        } else {
+            let start = fields[half as usize].wrapping_add(line * stride);
+            read_words(&vram.data, start, &mut words);
         }
-        let start = fields[half as usize].wrapping_add(line * stride);
-        read_row(
-            kind,
-            |at| crate::vram::word(&vram.data, start.wrapping_add(at)),
-            row,
-        );
+        read_row(kind, &words, row);
     }
 }
 
 /// Takes the dots of a row out of its words.
-#[inline(always)]
-fn read_row(kind: u32, word: impl Fn(u32) -> u32, row: &mut [u32]) {
+fn read_row(kind: u32, words: &[u32], row: &mut [u32]) {
     match kind {
-        0 | 1 => {
-            for (at, pair) in (0..).step_by(4).zip(row.chunks_mut(2)) {
-                let word = word(at);
-                for (dot, color) in pair.iter_mut().zip([word & 0xFFFF, word >> 16]) {
-                    *dot = if kind == 0 {
-                        five(color >> 10) << 16 | five(color >> 5) << 8 | five(color)
-                    } else {
-                        five(color >> 11) << 16 | six(color >> 5) << 8 | five(color)
-                    };
+        0 => read_pairs(words, row, |color| {
+            five(color >> 10) << 16 | five(color >> 5) << 8 | five(color)
+        }),
+        1 => read_pairs(words, row, |color| {
+            five(color >> 11) << 16 | six(color >> 5) << 8 | five(color)
+        }),
+        2 => {
+            // Four dots in three words.
+            for (dots, words) in row.chunks_mut(4).zip(words.chunks(3)) {
+                let word = |i: usize| words.get(i).copied().unwrap_or(0);
+                let [a, b, c] = [0, 1, 2].map(word);
+                let all = [a, a >> 24 | b << 8, b >> 16 | c << 16, c >> 8];
+                for (dot, color) in dots.iter_mut().zip(all) {
+                    *dot = color & 0x00FF_FFFF;
                 }
             }
         }
-        2 => {
-            for (x, dot) in (0..).zip(row) {
-                let byte = |at: u32| word(at & !3) >> (8 * (at & 3)) & 0xFF;
-                *dot = byte(x * 3 + 2) << 16 | byte(x * 3 + 1) << 8 | byte(x * 3);
-            }
-        }
         _ => {
-            for (x, dot) in (0..).zip(row) {
-                *dot = word(x * 4) & 0x00FF_FFFF;
+            for (dot, word) in row.iter_mut().zip(words) {
+                *dot = word & 0x00FF_FFFF;
             }
         }
+    }
+}
+
+/// Two dots in a word.
+#[inline(always)]
+fn read_pairs(words: &[u32], row: &mut [u32], color: impl Fn(u32) -> u32) {
+    let (pairs, rest) = row.as_chunks_mut::<2>();
+    for (pair, word) in pairs.iter_mut().zip(words) {
+        *pair = [color(word & 0xFFFF), color(word >> 16)];
+    }
+    if let ([dot], Some(word)) = (rest, words.get(pairs.len())) {
+        *dot = color(word & 0xFFFF);
     }
 }
