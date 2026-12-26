@@ -18,6 +18,8 @@ const STEPS: usize = 128;
 const INPUTS: usize = 64;
 const FROM_CHANNELS: usize = 32;
 pub const LANES: usize = 16;
+/// Lanes for the two sides of a disc's music, behind those of the channels.
+pub const FROM_DISC: usize = 2;
 
 /// Offsets of registers: factors, addresses, and the program. Then the ends of its memories.
 pub const FACTORS: u32 = 0x3000;
@@ -223,6 +225,11 @@ impl Dsp {
         }
     }
 
+    /// Nothing comes from the disc any more.
+    pub fn silence_disc(&mut self) {
+        self.inputs[FROM_CHANNELS + LANES..][..FROM_DISC].fill(0);
+    }
+
     pub fn is_idle(&self) -> bool {
         self.steps.is_empty()
     }
@@ -281,7 +288,7 @@ impl Dsp {
     }
 
     /// Calculates samples, and adds the results to them as loud as each comes back. Each lane
-    /// has as many samples, one lane after the other.
+    /// has as many samples, one lane after the other. Those of a disc can be left out.
     pub fn run(
         &mut self,
         lanes: &[i32],

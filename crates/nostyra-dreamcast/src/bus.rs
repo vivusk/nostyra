@@ -31,9 +31,11 @@ pub enum Event {
     Drive,
     SoundDma,
     Sound,
+    /// A sector of music from the disc has begun.
+    Music,
 }
 
-pub const EVENTS: usize = 11;
+pub const EVENTS: usize = 12;
 
 pub struct Bus {
     /// The time for whoever is asked something by the processor.
@@ -378,6 +380,7 @@ impl Bus {
                 Event::Drive => self.drive_event(memory.again(), time),
                 Event::SoundDma => self.finish_sound_dma(),
                 Event::Sound => self.sound_event(time),
+                Event::Music => self.music_event(time),
             }
         }
         self.next_event = self.due.iter().copied().min().unwrap_or(NEVER);
@@ -398,6 +401,7 @@ impl Bus {
             Event::Drive,
             Event::SoundDma,
             Event::Sound,
+            Event::Music,
         ];
         let first = ALL
             .into_iter()

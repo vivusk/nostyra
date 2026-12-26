@@ -12,8 +12,9 @@ use nostyra_core_kit::{StateCodec, StateItem};
 
 use crate::arm::Arm;
 use crate::bus::{Bus, Event, CLOCK};
-use crate::dsp::{self, Dsp, LANES};
+use crate::dsp::{self, Dsp, FROM_DISC, LANES};
 use crate::memory::zeroed;
+use crate::music::Stream;
 use crate::voice::{pan_gains, send_gain, Lane, Settings, Voice};
 
 pub const SOUND_RAM: usize = 2 << 20;
@@ -28,6 +29,8 @@ const FIRST_DAY: u32 = 2_398_377_600;
 // Offsets of registers.
 /// Levels and sides of the effects.
 const RETURNS: u32 = 0x2000;
+/// The same for the music of the disc.
+const DISC_RETURNS: u32 = 0x2040;
 const MASTER: u32 = 0x2800;
 const RING: u32 = 0x2804;
 const MIDI: u32 = 0x2808;
@@ -63,7 +66,7 @@ const REST: u64 = 128;
 const SHORT_REST: u64 = 8;
 
 /// The time at which a sample begins.
-fn time_of(sample: u64) -> u64 {
+pub fn time_of(sample: u64) -> u64 {
     (u128::from(sample) * u128::from(CLOCK)).div_ceil(SAMPLE_RATE.into()) as u64
 }
 
@@ -107,6 +110,7 @@ pub struct Chip {
     registers: Box<[u16; REGISTERS]>,
     voices: [Voice; VOICES],
     dsp: Dsp,
+    pub music: Stream,
     timers: [Timer; 3],
     /// Interrupts that wait, for the own and the main processor.
     own_waiting: u16,
@@ -145,6 +149,7 @@ impl StateItem for Chip {
             codec.item(voice);
         }
         codec.item(&mut self.dsp);
+        codec.item(&mut self.music);
         for timer in &mut self.timers {
             codec.item(&mut timer.count);
             codec.item(&mut timer.rate);
@@ -173,6 +178,7 @@ impl Chip {
             registers: zeroed!(u16, REGISTERS),
             voices: [Voice::default(); VOICES],
             dsp: Dsp::new(),
+            music: Stream::new(),
             timers: [Timer::default(); 3],
             own_waiting: 0,
             main_waiting: 0,
@@ -493,6 +499,33 @@ impl Chip {
         }
     }
 
+    pub fn stop_music(&mut self) {
+        self.music.stop();
+        self.dsp.silence_disc();
+    }
+
+    /// Music goes to the effects, and past them. Mixes the last `count` samples.
+    #[inline(never)]
+    fn play_music(&mut self, count: usize) {
+        let first = self.played - count as u64;
+        let has_effects = !self.dsp.is_idle();
+        for side in 0..FROM_DISC {
+            let setting = u32::from(self.register(DISC_RETURNS + 4 * side as u32));
+            let [left, right] = pan_gains(setting >> 8, setting);
+            for (number, sum) in (first..).zip(&mut self.mix) {
+                let sample = i32::from(self.music.at(number)[side]);
+                sum[0] += (sample * left) >> 16;
+                sum[1] += (sample * right) >> 16;
+            }
+            if has_effects {
+                // As wide as what the channels give.
+                let samples = (first..first + count as u64)
+                    .map(|number| i32::from(self.music.at(number)[side]) << 4);
+                self.lanes.extend(samples);
+            }
+        }
+    }
+
     fn prepare_effects(&mut self) {
         if self.dsp.has_new_program {
             let ring = self.register(RING);
@@ -514,6 +547,9 @@ impl Chip {
         if has_effects {
             self.lanes.clear();
             self.lanes.resize(count * LANES, 0);
+        }
+        if self.music.is_on {
+            self.play_music(count);
         }
         for i in 0..VOICES {
             if self.voices[i].is_on {

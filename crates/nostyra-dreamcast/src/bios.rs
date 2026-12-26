@@ -7,6 +7,7 @@ use crate::cpu::{sr, Cpu};
 use crate::decode::SERVICE;
 use crate::gdrom::progress;
 use crate::memory::Memory;
+use crate::music::status;
 
 /// Where programs find the addresses of the functions, and which those are.
 const VECTORS: [u32; 5] = [0xB0, 0xB4, 0xB8, 0xBC, 0xE0];
@@ -229,6 +230,7 @@ fn serve_drive(bus: &mut Bus, mut memory: Memory<'_>, function: u32, a: u32, b: 
             let status = match (kind, bus.drive.progress) {
                 (0, _) => 7,
                 (_, progress::RUNNING) => 0,
+                _ if bus.drive.player.status == status::PLAYS => 3,
                 _ => 1,
             };
             let has_changed = memory.write32(a, status) | memory.write32(a.wrapping_add(4), kind);

@@ -31,6 +31,7 @@ mod libretro_core;
 mod list_kit;
 mod maple;
 mod memory;
+mod music;
 mod onchip;
 mod op;
 mod output;

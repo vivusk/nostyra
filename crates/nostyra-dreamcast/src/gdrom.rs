@@ -8,15 +8,22 @@ use crate::asic::normal;
 use crate::bus::{Bus, Event, CLOCK};
 use crate::disc::Discs;
 use crate::memory::Memory;
+use crate::music::{status, Player};
 
 mod command {
     pub const READ: u32 = 16;
     pub const READ_DMA: u32 = 17;
     pub const TOC: u32 = 18;
     pub const TOC_2: u32 = 19;
+    pub const PLAY_TRACKS: u32 = 20;
+    pub const PLAY_SECTORS: u32 = 21;
+    pub const PAUSE: u32 = 22;
+    pub const RELEASE: u32 = 23;
     pub const INIT: u32 = 24;
+    pub const SEEK: u32 = 27;
     pub const STREAM_DMA: u32 = 28;
     pub const STREAM: u32 = 29;
+    pub const STOP: u32 = 33;
     pub const POSITION: u32 = 34;
     pub const SESSION: u32 = 35;
     pub const STATUS: u32 = 36;
@@ -52,9 +59,10 @@ pub struct GdRom {
     position: u32,
     /// What a stream still has to give, in bytes.
     stream: [u32; 2],
+    pub player: Player,
 }
 state_fields!(GdRom: request, progress, results, command, parameters, is_waiting, position,
-    stream);
+    stream, player);
 
 impl Bus {
     pub fn read_drive(&mut self, offset: u32) -> u32 {
@@ -116,7 +124,7 @@ impl Bus {
                 };
                 seek + u64::from(count.min(0x10_0000)) * SECTOR
             }
-            command::INIT => SEEK,
+            command::INIT | command::SEEK | command::PLAY_TRACKS | command::PLAY_SECTORS => SEEK,
             _ => SHORT,
         };
         self.schedule(Event::Drive, self.now + time);
@@ -132,6 +140,19 @@ impl Bus {
     pub fn drive_event(&mut self, mut memory: Memory<'_>, _time: u64) {
         let [first, count, target, _] = self.drive.parameters;
         self.drive.progress = progress::DONE;
+        if matches!(
+            self.drive.command,
+            command::READ
+                | command::READ_DMA
+                | command::STREAM
+                | command::STREAM_DMA
+                | command::INIT
+                | command::SEEK
+                | command::STOP
+        ) {
+            // The head goes elsewhere.
+            self.stop_music(status::NONE);
+        }
         match self.drive.command {
             command::READ | command::READ_DMA => {
                 let size = count.min(0x2000) * SECTOR_DATA_BYTES as u32;
@@ -154,11 +175,21 @@ impl Bus {
             command::SESSION => {
                 self.give(&mut memory, first.max(count), &[0; 2]);
             }
-            command::POSITION => self.give(&mut memory, target, &[0x0000_1500, 0, 0, 0]),
+            command::PLAY_TRACKS => self.play_tracks(first, count, target),
+            command::PLAY_SECTORS => self.play_music(first, count, target),
+            command::PAUSE => self.pause_music(),
+            command::RELEASE => self.release_music(),
+            command::SEEK => self.drive.position = first,
+            command::POSITION => {
+                let answer = self.place_of_music(first);
+                let size = answer.len().min(count as usize);
+                self.give_bytes(&mut memory, target, &answer[..size]);
+            }
             command::STATUS => {
-                let [status, track, position, index] = self.drive.parameters;
-                let at = self.drive.position;
-                for (place, value) in [(status, 2), (track, 1), (position, at), (index, 1)] {
+                let kind = self.drive_status();
+                let at = self.head_position();
+                let track = self.track_of(at).map_or(1, |(track, _)| track);
+                for (place, value) in self.drive.parameters.into_iter().zip([kind, track, at, 1]) {
                     self.give(&mut memory, place, &[value]);
                 }
             }
@@ -172,6 +203,52 @@ impl Bus {
                 self.give(&mut memory, first, &words.collect::<Vec<_>>());
             }
             _ => {}
+        }
+    }
+
+    /// What the drive does: it plays music, or waits in its middle, or just stands ready.
+    pub fn drive_status(&self) -> u32 {
+        match self.drive.player.status {
+            status::PLAYS => 3,
+            status::PAUSED => 1,
+            _ => 2,
+        }
+    }
+
+    fn head_position(&self) -> u32 {
+        match self.drive.player.status {
+            status::PLAYS | status::PAUSED => self.drive.player.heard,
+            _ => self.drive.position,
+        }
+    }
+
+    /// Number and first sector of the track that a sector belongs to.
+    fn track_of(&mut self, frame: u32) -> Option<(u32, u32)> {
+        let disc = self.drive.discs.disc()?;
+        let track = disc.image.track_at(frame);
+        Some((track.number.into(), track.start))
+    }
+
+    /// The part of a disc that is not data says where the head is. `format` 1 is just that;
+    /// for the others, all of that part is wanted: here only its first bytes are not 0.
+    fn place_of_music(&mut self, format: u32) -> Vec<u8> {
+        let at = self.head_position();
+        let size = if format == 1 { 14 } else { 100 };
+        let mut answer = vec![0; size];
+        answer[1] = self.drive.player.status as u8;
+        answer[3] = size as u8;
+        if let (1, Some((track, start))) = (format, self.track_of(at)) {
+            let [_, a, b, c] = at.saturating_sub(start).to_be_bytes();
+            let [_, d, e, f] = at.to_be_bytes();
+            answer[4..].copy_from_slice(&[1, track as u8, 1, a, b, c, 0, d, e, f]);
+        }
+        answer
+    }
+
+    fn give_bytes(&mut self, memory: &mut Memory<'_>, target: u32, bytes: &[u8]) {
+        if target != 0 {
+            let has_changed = memory.write(target, bytes);
+            self.code_changed(has_changed);
         }
     }
 
