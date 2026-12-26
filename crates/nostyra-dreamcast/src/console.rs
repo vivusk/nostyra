@@ -157,6 +157,9 @@ impl Console {
         self.bus.now = self.clock;
         self.bus.maple_at_picture_end(&mut self.memory.parts());
         self.bus.aica.finish(self.clock);
+        let chip = &mut self.bus.aica.chip;
+        self.bus.profile.time[Unit::Effects as usize] += std::mem::take(&mut chip.effects_time);
+        chip.clock = self.bus.profile.clock;
         self.audio.clear();
         if wants_audio {
             std::mem::swap(&mut self.audio, &mut self.bus.aica.chip.heard);
@@ -218,7 +221,7 @@ impl Console {
         let work = std::mem::take(&mut self.bus.pvr.renderer.work);
         let profile = &mut self.bus.profile;
         let mut text = String::new();
-        for (name, time) in ["tiles", "prepare", "draw", "show"]
+        for (name, time) in ["tiles", "prepare", "draw", "show", "effects"]
             .iter()
             .zip(profile.time)
         {

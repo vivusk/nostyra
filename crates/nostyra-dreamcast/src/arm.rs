@@ -355,6 +355,15 @@ impl Arm {
         }
     }
 
+    /// Memory that the effects of the chip write to changes by itself.
+    #[inline(always)]
+    fn look(&mut self, place: usize, around: &mut Around<'_>) {
+        let sample = around.sample();
+        if around.chip.before_load(around.ram, place, sample) {
+            self.idle.is_quiet = false;
+        }
+    }
+
     fn load(&mut self, address: u32, is_byte: bool, around: &mut Around<'_>) -> u32 {
         around.left -= 2;
         if address >= REGISTERS {
@@ -365,6 +374,7 @@ impl Arm {
             return if is_byte { word & 0xFF } else { word };
         }
         let place = address as usize & (SOUND_RAM - 1);
+        self.look(place, around);
         if is_byte {
             around.ram.0[place].into()
         } else {
@@ -388,6 +398,7 @@ impl Arm {
             return;
         }
         let place = address as usize & (SOUND_RAM - 1);
+        self.look(place, around);
         let sample = around.sample();
         if is_byte {
             if around.ram.0[place] != value as u8 {

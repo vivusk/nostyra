@@ -31,7 +31,7 @@ fn now() -> f64 {
 /// Milliseconds per frame of one pass: all, then the kinds of work.
 struct Pass {
     all: f64,
-    units: [f64; 4],
+    units: [f64; 5],
 }
 
 struct Place {
@@ -150,7 +150,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             results.frames.sort_by(f64::total_cmp);
             let Pass { all, units } = &results.passes[results.passes.len() / 2];
             let p99 = results.frames[results.frames.len() * 99 / 100];
-            let [tiles, prepare, draw, show] = units;
+            let [tiles, prepare, draw, show, effects] = units;
             let cpu = all - units.iter().sum::<f64>();
             let late = |limit: f64| {
                 let count = results.frames.iter().filter(|&&time| time > limit).count();
@@ -158,7 +158,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             };
             println!(
                 "{:<10} {} {count} thr {all:6.2} ms {:4.0} fps  p99 {p99:6.2}  late {:3}% {:3}% | \
-                 cpu {cpu:5.2} tiles {tiles:4.2} prepare {prepare:4.2} draw {draw:5.2} show {show:4.2}",
+                 cpu {cpu:5.2} effects {effects:4.2} tiles {tiles:4.2} prepare {prepare:4.2} draw {draw:5.2} show {show:4.2}",
                 place.name,
                 if *pace { "at 60 " } else { "always" },
                 1000.0 / all,

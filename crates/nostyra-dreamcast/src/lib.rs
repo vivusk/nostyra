@@ -17,6 +17,7 @@ mod decode;
 mod disc;
 #[cfg(test)]
 mod drawing_tests;
+mod dsp;
 mod face;
 mod fog;
 mod fpu;

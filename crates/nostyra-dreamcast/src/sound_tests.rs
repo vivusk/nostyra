@@ -74,6 +74,14 @@ fn random_machine(seed: u64) -> Aica {
     ] {
         aica.write(register * 4, 4, value, 0);
     }
+    // Effects without sense, with a ring that nobody else uses.
+    aica.write(0x2804, 4, random.below(4) << 13 | 0x40, 0);
+    for at in (0x3000..0x3C00).step_by(4) {
+        aica.write(at, 4, random.next() & 0xFFFF, 0);
+    }
+    for at in (0x2000..0x2040).step_by(4) {
+        aica.write(at, 4, random.next() & 0xF1F, 0);
+    }
     // Interrupts of the timers and by program, with levels.
     aica.write(0x289C, 4, 0x1E0, 0);
     for i in 0..3 {
@@ -177,7 +185,7 @@ fn nobody_sees_when_the_chip_is_brought_up_to_date() {
             in_pieces.catch_up(now);
             match random.below(4) {
                 0 => _ = in_pieces.read(0x2814, now),
-                1 => _ = in_pieces.read_memory(0x2000, 4, now),
+                1 => _ = in_pieces.read_memory(0x2000 + 0x2_0000 * random.below(2), 4, now),
                 2 => in_pieces.finish(now),
                 _ => {}
             }
@@ -402,4 +410,59 @@ fn a_transfer_to_its_own_registers_ends() {
     bus.write(memory.parts(), 0xA05F_7800, 4, 0x0080_2000);
     bus.write(memory.parts(), 0xA05F_7818, 4, 1);
     assert_eq!(bus.read(memory.parts(), 0xA080_20FC, 4), 1);
+}
+
+/// A click comes back from the ring as often as the program reads it, and as loud as it says.
+#[test]
+fn an_echo_comes_after_its_time() {
+    let mut aica = Aica::new();
+    aica.write(0x2800, 4, 0xF, 0);
+    // One sample of 16 bits, then silence, to lane 3 of the effects and not to the speakers.
+    aica.write_memory(0x1000, 2, 0x4000, 0);
+    for (register, value) in [
+        (1, 0x1000),
+        (3, 100),
+        (4, 0x1F),
+        (5, 0x3C00),
+        (8, 0xF3),
+        (10, 0x20),
+    ] {
+        aica.write(register * 4, 4, value, 0);
+    }
+    // The ring begins at 0x10_0000 and has 8192 places. The program: lane 3 times -1; its
+    // opposite into the ring. What went in 1000 samples ago, times a half, to result 5.
+    aica.write(0x2804, 4, 0x200, 0);
+    // Silence. All bits 0 would be something loud.
+    for at in 0..0x2000 {
+        aica.write_memory(0x10_0000 + 2 * at, 2, 0x6000, 0);
+    }
+    aica.write(0x3200 + 4, 4, 1000, 0);
+    for (step, words) in [
+        (0, [0, 0xA000 | 0x23 << 7, 2, 0]),
+        (1, [0, 0, 1 << 14, 0]),
+        (3, [0, 0, 1 << 13, 1 << 9]),
+        (5, [0, 1 << 6 | 7 << 1, 0, 0]),
+        (6, [0, 0xA000 | 7 << 7, 2, 0]),
+        (7, [0, 0, 1 << 12 | 5 << 8, 0]),
+    ] {
+        for (i, word) in (0..).zip(words) {
+            aica.write(0x3400 + 16 * step + 4 * i, 4, word, 0);
+        }
+    }
+    aica.write(0x3000, 4, 0x8000, 0);
+    aica.write(0x3000 + 4 * 6, 4, 0xC000, 0);
+    aica.write(0x2000 + 4 * 5, 4, 0xF00, 0);
+    aica.write(0, 4, KEY_DOWN | MOVE_KEYS, 0);
+    aica.finish(3000 * SAMPLE);
+    let (heard, _) = aica.chip.heard.as_chunks::<2>();
+    let is_loud = |(_, sample): &(i32, &[i16; 2])| **sample != [0; 2];
+    let loud: Vec<_> = (0..).zip(heard).filter(is_loud).take(3).collect();
+    assert_eq!(loud, [(1000, &[0x2000; 2])]);
+    // The other processor sees what is in the ring by now.
+    let now = 3000 * SAMPLE;
+    let count = 0_u32.wrapping_sub(3000);
+    let place = 0x10_0000 + 2 * ((count + 1) & 0x1FFF);
+    aica.write_memory(place - 2, 2, 0x1234, now);
+    assert_eq!(aica.read_memory(place - 2, 2, now), 0x1234);
+    assert_eq!(aica.read_memory(place - 2, 2, now + 2 * SAMPLE), 0x6000);
 }

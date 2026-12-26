@@ -11,9 +11,11 @@ pub enum Unit {
     Draw,
     /// From video memory to the screen.
     Show,
+    /// The effects of the sound chip.
+    Effects,
 }
 
-pub const UNITS: usize = 4;
+pub const UNITS: usize = 5;
 
 #[derive(Default)]
 pub struct Profile {

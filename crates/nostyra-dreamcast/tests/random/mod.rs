@@ -157,11 +157,13 @@ pub fn state(console: &mut Console) -> Vec<u8> {
     state
 }
 
-/// Programs, then pictures.
+/// Programs, then pictures, then sounds.
 pub const PROGRAMS: u32 = 12;
-pub const RESULTS: u32 = 24;
+const PICTURES: u32 = 12;
+pub const RESULTS: u32 = 30;
 
-/// The state after a frame with a random program, or after a random picture.
+/// The state after a frame with a random program, after a random picture, or after a frame
+/// with random sounds, together with what is heard.
 pub fn result(seed: u32) -> u64 {
     let Ok(mut console) = Console::with_program(program(seed)) else {
         return 0;
@@ -173,12 +175,50 @@ pub fn result(seed: u32) -> u64 {
         };
         console.step(&Input::NONE, nothing);
     } else {
-        draw(
-            &mut console,
-            &mut Random(seed.wrapping_mul(0x9E37_79B9) | 1),
-        );
+        let mut random = Random(seed.wrapping_mul(0x9E37_79B9) | 1);
+        if seed < PROGRAMS + PICTURES {
+            draw(&mut console, &mut random);
+        } else {
+            make_noise(&mut console, &mut random);
+        }
     }
-    hash(&state(&mut console))
+    let heard = console.audio.iter().fold(0, |hash: u64, sample| {
+        (hash ^ *sample as u64)
+            .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            .rotate_left(23)
+    });
+    hash(&state(&mut console)) ^ heard
+}
+
+/// Channels of all kinds, and effects without sense.
+fn make_noise(console: &mut Console, random: &mut Random) {
+    let now = console.clock;
+    let aica = &mut console.bus.aica;
+    for at in (0..0x4_0000).step_by(4) {
+        aica.write_memory(at, 4, random.next(), now);
+    }
+    for at in (0x3000..0x3C00).step_by(4) {
+        aica.write(at, 4, random.next() >> 8, now);
+    }
+    for at in (0x2000..0x2040).step_by(4) {
+        aica.write(at, 4, random.next() >> 8 & 0xF1F, now);
+    }
+    aica.write(0x2804, 4, random.below(4) << 13 | 0x40, now);
+    aica.write(0x2800, 4, 0xF, now);
+    for at in (0..0x2000).step_by(4) {
+        let value = match at & 0x7F {
+            0 => random.next() >> 8 & 0x4781,
+            12 => random.next() >> 8 & 0x3FFF,
+            _ => random.next() >> 8,
+        };
+        aica.write(at, 4, value, now);
+    }
+    aica.write(0, 4, 0xC200, now);
+    let all = Outputs {
+        video: false,
+        audio: true,
+    };
+    console.step(&Input::NONE, all);
 }
 
 /// Gives the graphics chip triangles, sprites and volumes of all kinds, also such that no

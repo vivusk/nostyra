@@ -6,14 +6,15 @@
 //! only on the time, not on how often that happens:
 //! - its processor carries on what it has used too much of a step;
 //! - channels are played late and in one go, but always before one of their registers or a
-//!   part of memory that is being played changes.
+//!   part of memory that is being played changes. The effects follow with the same samples.
 
 use nostyra_core_kit::{StateCodec, StateItem};
 
 use crate::arm::Arm;
 use crate::bus::{Bus, Event, CLOCK};
+use crate::dsp::{self, Dsp, LANES};
 use crate::memory::zeroed;
-use crate::voice::{send_gain, Settings, Voice};
+use crate::voice::{pan_gains, send_gain, Lane, Settings, Voice};
 
 pub const SOUND_RAM: usize = 2 << 20;
 pub const SAMPLE_RATE: u32 = 44_100;
@@ -25,7 +26,10 @@ const PAGE: usize = 0x1000;
 const FIRST_DAY: u32 = 2_398_377_600;
 
 // Offsets of registers.
+/// Levels and sides of the effects.
+const RETURNS: u32 = 0x2000;
 const MASTER: u32 = 0x2800;
+const RING: u32 = 0x2804;
 const MIDI: u32 = 0x2808;
 const WATCHED: u32 = 0x280C;
 const WATCHED_LEVEL: u32 = 0x2810;
@@ -102,6 +106,7 @@ impl Timer {
 pub struct Chip {
     registers: Box<[u16; REGISTERS]>,
     voices: [Voice; VOICES],
+    dsp: Dsp,
     timers: [Timer; 3],
     /// Interrupts that wait, for the own and the main processor.
     own_waiting: u16,
@@ -117,12 +122,18 @@ pub struct Chip {
     pub wants_arm: bool,
     /// Timers have changed.
     pub has_new_plan: bool,
-    /// For each page of memory, whether a channel plays it.
-    played_pages: Box<[bool; SOUND_RAM / PAGE]>,
+    /// For each page of memory, whether a channel or the effects read it, and whether the
+    /// effects write to it.
+    pages: Box<[u8; SOUND_RAM / PAGE]>,
     has_new_pages: bool,
     mix: Vec<[i32; 2]>,
+    /// What the channels give to the effects: all samples of a lane, then the next lane.
+    lanes: Vec<i32>,
     /// What was heard since the last picture.
     pub heard: Vec<i16>,
+    /// For measuring: tells the time in milliseconds, and what the effects have taken of it.
+    pub clock: Option<fn() -> f64>,
+    pub effects_time: f64,
 }
 
 impl StateItem for Chip {
@@ -133,6 +144,7 @@ impl StateItem for Chip {
         for voice in &mut self.voices {
             codec.item(voice);
         }
+        codec.item(&mut self.dsp);
         for timer in &mut self.timers {
             codec.item(&mut timer.count);
             codec.item(&mut timer.rate);
@@ -160,6 +172,7 @@ impl Chip {
         Self {
             registers: zeroed!(u16, REGISTERS),
             voices: [Voice::default(); VOICES],
+            dsp: Dsp::new(),
             timers: [Timer::default(); 3],
             own_waiting: 0,
             main_waiting: 0,
@@ -168,10 +181,13 @@ impl Chip {
             main_sample_done: 0,
             wants_arm: false,
             has_new_plan: false,
-            played_pages: Box::new([false; SOUND_RAM / PAGE]),
+            pages: Box::new([0; SOUND_RAM / PAGE]),
             has_new_pages: false,
             mix: Vec::new(),
+            lanes: Vec::new(),
             heard: Vec::new(),
+            clock: None,
+            effects_time: 0.0,
         }
     }
 
@@ -187,7 +203,12 @@ impl Chip {
     pub fn changes_by_itself(offset: u32) -> bool {
         matches!(
             offset,
-            WATCHED_LEVEL | WATCHED_POSITION | TIMER_A..=TIMER_C | OWN_WAITING | MAIN_WAITING
+            WATCHED_LEVEL
+                | WATCHED_POSITION
+                | TIMER_A..=TIMER_C
+                | OWN_WAITING
+                | MAIN_WAITING
+                | dsp::MEMORIES..dsp::MEMORIES_END
         )
     }
 
@@ -240,7 +261,7 @@ impl Chip {
         }
     }
 
-    pub fn read(&mut self, ram: &SoundRam, offset: u32, sample: u64) -> u32 {
+    pub fn read(&mut self, ram: &mut SoundRam, offset: u32, sample: u64) -> u32 {
         let every_sample = |done: u64| if sample > done { EVERY_SAMPLE } else { 0 };
         let value = match offset {
             // Nothing comes in through the MIDI port, everything has gone out.
@@ -274,6 +295,10 @@ impl Chip {
             OWN_WAITING => self.own_waiting | every_sample(self.own_sample_done),
             MAIN_WAITING => self.main_waiting | every_sample(self.main_sample_done),
             LEVEL => self.level() as u16,
+            dsp::MEMORIES..dsp::MEMORIES_END => {
+                self.play(ram, sample);
+                self.dsp.read(offset)
+            }
             _ => self.register(offset),
         };
         value.into()
@@ -301,9 +326,26 @@ impl Chip {
                     self.move_keys(ram);
                 }
             }
-            0x2000..=MASTER => {
+            RETURNS..=RING => {
                 self.play(ram, sample);
                 self.registers[at] = value;
+                if offset == RING {
+                    self.dsp.has_new_program = true;
+                    self.has_new_pages = true;
+                }
+            }
+            dsp::FACTORS..dsp::PROGRAM_END => {
+                if value != old {
+                    self.play(ram, sample);
+                    self.registers[at] = value;
+                    self.dsp.has_new_program = true;
+                    self.has_new_pages = true;
+                }
+            }
+            dsp::MEMORIES..dsp::MEMORIES_END => {
+                self.play(ram, sample);
+                self.registers[at] = value;
+                self.dsp.write(offset, value, self.registers[at & !1]);
             }
             DMA_START => {
                 self.registers[at] = value & !1;
@@ -383,7 +425,10 @@ impl Chip {
             let value = match (target >> 15 != 0, is_from_registers) {
                 (true, _) => 0,
                 (_, true) => self.read(ram, offset, sample),
-                (_, false) => ram.word(at),
+                (_, false) => {
+                    self.before_load(ram, at, sample);
+                    ram.word(at)
+                }
             };
             if is_from_registers {
                 self.before_store(ram, at, sample);
@@ -399,31 +444,64 @@ impl Chip {
 
     /// Memory is about to change: whatever plays it has to come first.
     #[inline(always)]
-    pub fn before_store(&mut self, ram: &SoundRam, place: usize, sample: u64) {
+    pub fn before_store(&mut self, ram: &mut SoundRam, place: usize, sample: u64) {
         if self.has_new_pages {
             self.find_pages();
         }
-        if self.played_pages[place / PAGE] {
+        if self.pages[place / PAGE] & READ != 0 {
             self.play(ram, sample);
         }
+    }
+
+    /// Somebody looks at memory: whatever the effects write there has to come first. True if
+    /// they do, so that it may be something else next time.
+    ///
+    /// Nobody does this for the instructions of the chip's own processor and for the sounds
+    /// that channels play. A program that lets effects write these hears an older one.
+    #[inline(always)]
+    pub fn before_load(&mut self, ram: &mut SoundRam, place: usize, sample: u64) -> bool {
+        if self.has_new_pages {
+            self.find_pages();
+        }
+        let is_written = self.pages[place / PAGE] & WRITTEN != 0;
+        if is_written {
+            self.play(ram, sample);
+        }
+        is_written
     }
 
     #[inline(never)]
     fn find_pages(&mut self) {
         self.has_new_pages = false;
-        self.played_pages.fill(false);
+        self.pages.fill(0);
         for i in 0..VOICES {
             if self.voices[i].is_on {
                 let bytes = self.settings(i).bytes();
                 for page in bytes.start / PAGE..=(bytes.end - 1) / PAGE {
-                    self.played_pages[page % (SOUND_RAM / PAGE)] = true;
+                    self.pages[page % (SOUND_RAM / PAGE)] = READ;
                 }
             }
         }
+        self.prepare_effects();
+        let uses = &self.dsp.uses;
+        for page in uses.start / PAGE..uses.end.div_ceil(PAGE) {
+            self.pages[page % (SOUND_RAM / PAGE)] |= if self.dsp.writes {
+                READ | WRITTEN
+            } else {
+                READ
+            };
+        }
     }
 
-    /// Plays all channels up to a sample.
-    fn play(&mut self, ram: &SoundRam, sample: u64) {
+    fn prepare_effects(&mut self) {
+        if self.dsp.has_new_program {
+            let ring = self.register(RING);
+            self.dsp.prepare(&self.registers[..], ring);
+        }
+    }
+
+    /// Plays all channels and the effects up to a sample.
+    fn play(&mut self, ram: &mut SoundRam, sample: u64) {
         let count = sample.saturating_sub(self.played) as usize;
         if count == 0 {
             return;
@@ -431,11 +509,30 @@ impl Chip {
         self.played = sample;
         self.mix.clear();
         self.mix.resize(count, [0; 2]);
+        self.prepare_effects();
+        let has_effects = !self.dsp.is_idle();
+        if has_effects {
+            self.lanes.clear();
+            self.lanes.resize(count * LANES, 0);
+        }
         for i in 0..VOICES {
             if self.voices[i].is_on {
                 let settings = self.settings(i);
-                self.voices[i].play(&settings, ram, &mut self.mix);
+                let (number, gain) = settings.lane;
+                let lane = if has_effects && gain != 0 {
+                    let samples = &mut self.lanes[number * count..][..count];
+                    Some(Lane { samples, gain })
+                } else {
+                    None
+                };
+                self.voices[i].play(&settings, ram, &mut self.mix, lane);
             }
+        }
+        if has_effects {
+            let time = |clock: Option<fn() -> f64>| clock.map_or(0.0, |clock| clock());
+            let start = time(self.clock);
+            self.play_effects(ram);
+            self.effects_time += time(self.clock) - start;
         }
         let master = self.register(MASTER);
         let volume = send_gain(u32::from(master));
@@ -452,6 +549,27 @@ impl Chip {
             };
             self.heard.extend([end(left), end(right)]);
         }
+    }
+}
+
+/// Bits of [`Chip::pages`].
+const READ: u8 = 1;
+const WRITTEN: u8 = 2;
+
+impl Chip {
+    fn play_effects(&mut self, ram: &mut SoundRam) {
+        let mut returns = [(0, [0; 2]); LANES];
+        let mut used = 0;
+        for i in 0..LANES {
+            let setting = u32::from(self.register(RETURNS + 4 * i as u32));
+            let gains = pan_gains(setting >> 8, setting);
+            if gains != [0; 2] {
+                returns[used] = (i, gains);
+                used += 1;
+            }
+        }
+        self.dsp
+            .run(&self.lanes, &returns[..used], &mut self.mix, ram);
     }
 }
 
@@ -523,12 +641,12 @@ impl Aica {
     /// The same, with all its sound.
     pub fn finish(&mut self, now: u64) {
         self.catch_up(now);
-        self.chip.play(&self.ram, self.sample);
+        self.chip.play(&mut self.ram, self.sample);
     }
 
     pub fn read(&mut self, offset: u32, now: u64) -> u32 {
         self.catch_up(now);
-        let word = self.chip.read(&self.ram, offset & !3, self.sample);
+        let word = self.chip.read(&mut self.ram, offset & !3, self.sample);
         word >> (8 * (offset & 3))
     }
 
@@ -579,6 +697,8 @@ impl Aica {
 
     pub fn read_memory(&mut self, place: u32, size: u32, now: u64) -> u32 {
         self.catch_up(now);
+        let at = place as usize % SOUND_RAM;
+        self.chip.before_load(&mut self.ram, at, self.sample);
         (0..size as usize).fold(0, |value, i| {
             value | u32::from(self.ram.0[(place as usize + i) % SOUND_RAM]) << (8 * i)
         })
@@ -588,7 +708,7 @@ impl Aica {
         self.catch_up(now);
         for i in 0..size as usize {
             let at = (place as usize + i) % SOUND_RAM;
-            self.chip.before_store(&self.ram, at, self.sample);
+            self.chip.before_store(&mut self.ram, at, self.sample);
             self.ram.0[at] = (value >> (8 * i)) as u8;
         }
     }

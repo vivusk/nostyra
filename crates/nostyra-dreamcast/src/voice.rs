@@ -103,6 +103,8 @@ pub struct Settings {
     volume_wave: (u32, u32),
     attenuation: u32,
     gains: [i32; 2],
+    /// Where and how loud it goes to the effects.
+    pub lane: (usize, i32),
     cutoffs: Option<[u32; 5]>,
     resonance: i32,
 }
@@ -153,6 +155,7 @@ impl Settings {
             volume_wave: (r(7) >> 3 & 3, r(7) & 7),
             attenuation: (r(10) >> 8 & 0xFF) * 4,
             gains: pan_gains(r(9) >> 8, r(9)),
+            lane: (r(8) as usize & 15, send_gain(r(8) >> 4)),
             cutoffs: (r(10) >> 5 & 1 == 0).then(|| [11, 12, 13, 14, 15].map(|i| r(i) & 0x1FFF)),
             // From -3 dB in steps of 0.75.
             resonance: 0xE00 + 0x80 * (r(10) & 31) as i32,
@@ -186,6 +189,12 @@ impl Settings {
         };
         is_level && self.pitch_wave.1 == 0 && self.volume_wave.1 == 0 && self.cutoffs.is_none()
     }
+}
+
+/// A lane of the effects, and how loud the sound is there.
+pub struct Lane<'a> {
+    pub samples: &'a mut [i32],
+    pub gain: i32,
 }
 
 #[derive(Clone, Copy)]
@@ -399,13 +408,46 @@ impl Voice {
         true
     }
 
-    /// Adds its sound to the samples.
-    pub fn play(&mut self, settings: &Settings, ram: &SoundRam, out: &mut [[i32; 2]]) {
+    /// Adds its sound to the samples, and to a lane of the effects.
+    pub fn play(
+        &mut self,
+        settings: &Settings,
+        ram: &SoundRam,
+        out: &mut [[i32; 2]],
+        lane: Option<Lane<'_>>,
+    ) {
+        match lane {
+            Some(lane) => self.play_into(settings, ram, out, lane, true),
+            None => {
+                let (samples, gain) = (&mut [][..], 0);
+                self.play_into(settings, ram, out, Lane { samples, gain }, false);
+            }
+        }
+    }
+
+    #[inline(always)]
+    fn play_into(
+        &mut self,
+        settings: &Settings,
+        ram: &SoundRam,
+        out: &mut [[i32; 2]],
+        lane: Lane<'_>,
+        has_lane: bool,
+    ) {
+        // The effects get four more bits.
+        let give = |samples: &mut [i32], at: usize, sample: i32, level: i32| {
+            if has_lane {
+                let sample = i64::from((sample * level) >> 12);
+                samples[at] += ((sample * i64::from(lane.gain)) >> 16) as i32;
+            }
+        };
         if settings.is_steady(self) {
             let level = gain(settings.attenuation + self.level);
             let mut count = 0;
-            for [left, right] in out {
-                let sample = (self.sample() * level) >> 16;
+            for (at, [left, right]) in out.iter_mut().enumerate() {
+                let sample = self.sample();
+                give(lane.samples, at, sample, level);
+                let sample = (sample * level) >> 16;
                 *left += (sample * settings.gains[0]) >> 16;
                 *right += (sample * settings.gains[1]) >> 16;
                 count += 1;
@@ -417,7 +459,7 @@ impl Voice {
             self.slow_time = (self.slow_time + count) % (settings.slow_step << 8);
             return;
         }
-        for [left, right] in out {
+        for (at, [left, right]) in out.iter_mut().enumerate() {
             let step = (self.slow_time / settings.slow_step) & 255;
             let mut attenuation = settings.attenuation + self.level;
             if let (shape, depth @ 1..) = settings.volume_wave {
@@ -427,7 +469,9 @@ impl Voice {
             if settings.cutoffs.is_some() {
                 sample = self.pass_filter(sample, settings.resonance);
             }
-            let sample = (sample * gain(attenuation)) >> 16;
+            let level = gain(attenuation);
+            give(lane.samples, at, sample, level);
+            let sample = (sample * level) >> 16;
             *left += (sample * settings.gains[0]) >> 16;
             *right += (sample * settings.gains[1]) >> 16;
 
