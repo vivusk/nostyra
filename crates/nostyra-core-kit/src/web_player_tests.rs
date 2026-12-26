@@ -43,6 +43,7 @@ impl Machine for Disc {
     const EXTENSIONS: &'static CStr = c"cue";
     const BUTTONS: c_uint = 4;
     const LOADS_BY_PATH: bool = true;
+    const HAS_POINTER: bool = true;
 
     fn load(_: &Content<'_>, _: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Self> {
         None
@@ -85,6 +86,7 @@ impl Machine for Disc {
         self.last = byte[0];
         let left_x = input.sticks[1][0];
         self.samples.extend([input.pads[0] as i16, left_x]);
+        self.samples.extend(input.pointer.into_iter().flatten());
     }
 
     fn picture(&mut self) -> Picture<'_> {
@@ -176,6 +178,17 @@ fn a_game_runs_from_the_files_of_the_page() {
     assert_eq!(message(&mut player), "twelve");
     let len = player.describe_core();
     assert_eq!(&player.answered()[..len], b"disc 1.2");
+}
+
+#[test]
+fn the_pen_is_seen_as_long_as_it_presses() {
+    let mut player = started();
+    player.set_pointer(Some([-3, 4]));
+    player.run(ALL);
+    assert_eq!(player.samples(), [0, 0, -3, 4]);
+    player.set_pointer(None);
+    player.run(ALL);
+    assert_eq!(player.samples(), [0, 0]);
 }
 
 #[test]

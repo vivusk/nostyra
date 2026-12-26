@@ -99,6 +99,18 @@ macro_rules! export_web_player {
                 player(|player| player.set_pad(port, buttons as u16, sticks));
             }
 
+            /// Part of the picture is a touch screen.
+            #[no_mangle]
+            pub extern "C" fn web_has_pointer() -> bool {
+                <$machine as $crate::Machine>::HAS_POINTER
+            }
+
+            #[no_mangle]
+            pub extern "C" fn web_set_pointer(pressed: bool, x: i32, y: i32) {
+                let pointer = pressed.then_some([x as i16, y as i16]);
+                player(|player| player.set_pointer(pointer));
+            }
+
             #[no_mangle]
             pub extern "C" fn web_run(video: bool, audio: bool) {
                 player(|player| player.run(Outputs { video, audio }));

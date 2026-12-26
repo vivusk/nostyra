@@ -139,6 +139,11 @@ impl<M: Machine> WebPlayer<M> {
         }
     }
 
+    /// Where a finger or the mouse presses on the picture, as in [`Input::pointer`].
+    pub fn set_pointer(&mut self, pointer: Option<[i16; 2]>) {
+        self.input.pointer = pointer.filter(|_| M::HAS_POINTER);
+    }
+
     /// Runs one frame. Without video the last picture stays, without audio there are no
     /// samples.
     pub fn run(&mut self, outputs: Outputs) {
