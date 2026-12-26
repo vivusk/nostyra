@@ -283,8 +283,10 @@ impl<'a> Warp<'a> {
             let depth = z * near * self.scale[2] + self.center[2];
             // Drawings that go farther than this disappear as a whole.
             is_seen = (0.0..4096.0).contains(&across) && (0.0..4096.0).contains(&along);
-            corner.x = (across * 16.0) as i32 - self.offset[0];
-            corner.y = (along * 16.0) as i32 - self.offset[1];
+            if is_seen {
+                corner.x = (across * 16.0) as i32 - self.offset[0];
+                corner.y = (along * 16.0) as i32 - self.offset[1];
+            }
             corner.depth = depth.clamp(0.0, 65535.0);
             corner.near *= near;
         }

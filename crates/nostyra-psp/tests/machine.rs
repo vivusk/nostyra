@@ -50,6 +50,14 @@ fn random_programs_and_pictures_end_alike_on_all_computers() {
 }
 
 #[test]
+fn other_random_pictures_are_the_same_with_threads() {
+    for seed in rounds(20) {
+        let seed = random::RESULTS + seed;
+        assert_eq!(result(seed, 0), result(seed, 3), "seed {seed}");
+    }
+}
+
+#[test]
 fn threads_and_skipped_outputs_change_nothing() {
     let run = |helpers: usize, outputs: Outputs| {
         let mut console = load_program();
@@ -110,17 +118,26 @@ fn damaged_states_are_refused_or_run() {
     assert!(!console.load_state(&[]));
     // Main memory cannot be wrong, but everything behind it.
     let memory = 32 << 20;
+    // Most of that are pictures. The system and the processor come first.
+    let system = 0x6_0000;
     let mut random = Random(77);
+    let mut loaded = 0;
     for _ in rounds(40) {
         let mut damaged = good.clone();
         for _ in 0..1 + random.below(60) {
-            let at = memory + random.below((good.len() - memory) as u32) as usize;
-            damaged[at] = random.next() as u8;
+            let behind = if random.below(3) == 0 {
+                good.len() - memory
+            } else {
+                system
+            };
+            damaged[memory + random.below(behind as u32) as usize] = random.next() as u8;
         }
         if console.load_state(&damaged) {
-            run(&mut console, 1, ALL);
+            loaded += 1;
+            run(&mut console, 2, ALL);
         }
     }
+    assert!(loaded > 0);
     assert!(console.load_state(&good));
 }
 

@@ -171,7 +171,8 @@ fn channel(values: &Reals) -> Shorts {
 fn floor(values: &Reals) -> [i32; LANES] {
     lanes(values, |value| {
         let whole = *value as i32;
-        whole - i32::from(whole as f32 > *value)
+        // Far below of all textures, the smallest number has nothing under it.
+        whole.wrapping_sub(i32::from(whole as f32 > *value))
     })
 }
 
