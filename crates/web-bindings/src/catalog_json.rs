@@ -216,7 +216,7 @@ mod tests {
         assert_eq!(psx["ownCore"]["sramFile"], "save.srm");
         assert_eq!(by_id("lynx")["ownCore"]["sramFile"], "content.eeprom");
         assert_eq!(by_id("snes")["ownCore"]["rtcFile"], "rtc.nostyra.bin");
-        assert!(by_id("n64")["ownCore"].is_null());
+        assert!(by_id("psp")["ownCore"].is_null());
         assert_eq!(psx["datFile"], "Sony - PlayStation.dat");
         assert_eq!(psx["thumbnailsRepo"], "Sony_-_PlayStation");
     }

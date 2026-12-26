@@ -3,7 +3,7 @@
 
 use crate::*;
 
-const OWN_CORES: [&CoreSpec; 8] = [
+const OWN_CORES: [&CoreSpec; 10] = [
     &NOSTYRA_SNES,
     &NOSTYRA_NES,
     &NOSTYRA_GB,
@@ -12,6 +12,8 @@ const OWN_CORES: [&CoreSpec; 8] = [
     &NOSTYRA_ATARI,
     &NOSTYRA_LYNX,
     &NOSTYRA_PSX,
+    &NOSTYRA_NDS,
+    &NOSTYRA_N64,
 ];
 
 fn ids(cores: &[&CoreSpec]) -> Vec<&'static str> {
@@ -51,7 +53,7 @@ fn own_cores_are_bundled_trials_without_quirks_of_the_old_cores() {
             save_ram_file: core.save_ram_file,
             save_ram_mirror: core.save_ram_mirror,
             rtc_file: core.rtc_file,
-            netplay: NetplaySupport::Experimental,
+            netplay: core.netplay,
             multitap: core.multitap,
             memory_cards: core.memory_cards,
             visible_save_file: core.visible_save_file,
@@ -149,7 +151,12 @@ fn what_only_our_ps1_core_knows_stays_its_own() {
             || core.rumble
     };
     let found: Vec<_> = CORES.into_iter().filter(differs).collect();
-    assert_eq!(ids(&found), ["nostyra_psx"]);
+    assert_eq!(ids(&found), ["nostyra_psx", "nostyra_n64"]);
+    let motors_only = CoreSpec {
+        rumble: false,
+        ..NOSTYRA_N64
+    };
+    assert!(!differs(&&motors_only));
     let (ours, theirs) = (&NOSTYRA_PSX, &PCSX_REARMED);
     assert_eq!(analog_sticks_for(&PSX, ours), AnalogSticks::Both);
     assert_eq!(analog_sticks_for(&PSX, theirs), AnalogSticks::None);
@@ -204,6 +211,8 @@ fn cores_for_system_lists_the_default_first() {
         ("atari7800", ["prosystem", "nostyra_atari"]),
         ("lynx", ["handy", "nostyra_lynx"]),
         ("psx", ["pcsx-rearmed", "nostyra_psx"]),
+        ("nds", ["melonds_ds", "nostyra_nds"]),
+        ("n64", ["mupen64plus-next", "nostyra_n64"]),
     ];
     for (system, cores) in expected {
         assert_eq!(ids(&cores_for_system(system)), cores, "{system}");
@@ -214,7 +223,7 @@ fn cores_for_system_lists_the_default_first() {
         expected.len(),
         "every own core's system listed"
     );
-    assert_eq!(ids(&cores_for_system("n64")), ["mupen64plus-next"]);
+    assert_eq!(ids(&cores_for_system("ps2")), ["pcee2"]);
     assert!(cores_for_system("no-such-system").is_empty());
 }
 

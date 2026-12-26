@@ -12,3 +12,5 @@ nostyra-sega nostyra_sega_libretro
 nostyra-atari nostyra_atari_libretro
 nostyra-lynx nostyra_lynx_libretro
 nostyra-psx nostyra_psx_libretro
+nostyra-nds nostyra_nds_libretro
+nostyra-n64 nostyra_n64_libretro

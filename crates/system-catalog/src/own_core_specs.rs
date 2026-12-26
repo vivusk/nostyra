@@ -140,6 +140,31 @@ pub const NOSTYRA_PSX: CoreSpec = CoreSpec {
     ..OWN_CORE
 };
 
+/// Nintendo DS. Needs no BIOS or firmware files. The right stick moves a cursor over the lower
+/// screen and R2 presses it, as with melonDS DS (`SystemSpec::pad_actions`).
+/// Not online: what the pen does is not sent to the other player, and the clock on the card
+/// follows each computer's own.
+pub const NOSTYRA_NDS: CoreSpec = CoreSpec {
+    id: "nostyra_nds",
+    library_stem: "nostyra_nds_libretro",
+    display_name: "Nostyra DS",
+    systems: &["nds"],
+    netplay: NetplaySupport::No,
+    multitap: &[SINGLE_PLAYER],
+    ..OWN_CORE
+};
+
+/// Nintendo 64. Draws without a graphics card, unlike Mupen64Plus-Next.
+pub const NOSTYRA_N64: CoreSpec = CoreSpec {
+    id: "nostyra_n64",
+    library_stem: "nostyra_n64_libretro",
+    display_name: "Nostyra N64",
+    systems: &["n64"],
+    netplay: NetplaySupport::No,
+    rumble: true,
+    ..OWN_CORE
+};
+
 #[cfg(test)]
 #[path = "own_core_specs_tests.rs"]
 mod tests;
