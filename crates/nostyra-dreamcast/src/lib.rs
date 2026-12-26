@@ -51,6 +51,8 @@ pub mod pvr;
 mod range;
 mod renderer;
 mod run;
+#[cfg(test)]
+mod sample_tests;
 mod save_state;
 mod scene;
 mod sound_dma;

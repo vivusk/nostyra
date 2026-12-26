@@ -16,7 +16,7 @@ fn console() -> Console {
     Console::open(Path::new(path)).unwrap_or_else(|error| panic!("{error}"))
 }
 
-fn step(console: &mut Console) {
+pub fn step(console: &mut Console) {
     let outputs = Outputs {
         video: true,
         audio: true,
@@ -24,7 +24,7 @@ fn step(console: &mut Console) {
     console.step(&Input::NONE, outputs);
 }
 
-fn state(console: &mut Console) -> Vec<u8> {
+pub fn state(console: &mut Console) -> Vec<u8> {
     let mut state = vec![0; console.state_size()];
     assert!(console.save_state(&mut state));
     state
