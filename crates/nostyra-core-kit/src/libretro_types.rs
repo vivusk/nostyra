@@ -16,7 +16,9 @@ pub const MEMORY_SAVE_RAM: c_uint = 0;
 pub const MEMORY_RTC: c_uint = 1;
 pub const MEMORY_SYSTEM_RAM: c_uint = 2;
 /// The memory a core keeps in a file of its own: a kind of save RAM that is ours, numbered
-/// as `RETRO_MEMORY_SUBCLASS` has it.
+/// as `RETRO_MEMORY_SUBCLASS` has it. Those of
+/// [`Machine::more_save_files`](crate::Machine::more_save_files) come behind it, in steps of the
+/// same size.
 pub const MEMORY_SAVE_FILE: c_uint = 1 << 8 | MEMORY_SAVE_RAM;
 pub const PIXEL_FORMAT_XRGB8888: c_uint = 1;
 pub const ENV_SET_MESSAGE: c_uint = 6;
