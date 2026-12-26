@@ -4371,6 +4371,7 @@ version = "0.8.0"
 dependencies = [
  "content-file-source",
  "disc-image",
+ "flate2",
  "fontdue",
  "nostyra-core-kit",
 ]

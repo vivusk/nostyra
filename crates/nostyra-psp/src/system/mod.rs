@@ -677,7 +677,7 @@ mod dialog_tests;
 
 #[cfg(test)]
 #[allow(clippy::expect_used)]
-mod desk;
+pub mod desk;
 
 #[cfg(test)]
 #[allow(clippy::expect_used)]
