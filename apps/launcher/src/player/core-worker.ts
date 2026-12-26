@@ -3,6 +3,7 @@
 // only a worker can read a file at once.
 import { CoreModule, MEMORY, type MemoryKind } from "./core-module";
 import { FramePacer } from "./frame-pacer";
+import { PenState } from "./pen-state";
 import { FAST_FORWARD_ID, PadState, PLAYERS } from "./pad-state";
 import { PicturePainter } from "./picture-painter";
 import type { FromWorker, GameStart, SavedMemory, ToAudio, ToWorker } from "./worker-messages";
@@ -16,6 +17,7 @@ const post = (message: FromWorker) => self.postMessage(message);
 class Game {
   private readonly pacer = new FramePacer();
   private readonly pads = new PadState();
+  private readonly pen = new PenState();
   private running = true;
   private fastForward = false;
   private aspect = 0;
@@ -49,11 +51,13 @@ class Game {
     for (let player = 0; player < PLAYERS; player++) this.core.setPad(player, this.pads.pad(player));
     const due = this.pacer.framesDue(now, this.core.fps);
     if (this.fastForward) {
+      this.core.setPointer(this.pen.next());
       const end = performance.now() + FAST_FORWARD_BUDGET;
       do this.core.run(false, false);
       while (performance.now() < end);
     } else if (due === 0) return;
     for (let left = this.fastForward ? 1 : due; left > 0; left--) {
+      this.core.setPointer(this.pen.next());
       this.core.run(left === 1, true);
       const samples = this.core.samples();
       if (samples.length > 0) this.sendAudio(samples);
@@ -80,6 +84,10 @@ class Game {
       case "control":
         if (message.id === FAST_FORWARD_ID) this.fastForward = message.value !== 0;
         else this.pads.set(message.player, message.id, message.value);
+        return;
+      case "pointer":
+        if (message.at) this.pen.touch(message.at);
+        else this.pen.lift();
         return;
       case "run":
         this.running = message.running;
@@ -125,7 +133,7 @@ async function start(game: GameStart, canvas: OffscreenCanvas, audio: MessagePor
   if (game.loadState && !core.loadState(game.loadState)) notices.push("The save state cannot be loaded. Started fresh.");
   const message = core.takeMessage();
   if (message) notices.push(message);
-  post({ type: "started", core: core.describe(), memory, notices });
+  post({ type: "started", core: core.describe(), memory, notices, touchScreen: core.hasPointer });
   return new Game(core, new PicturePainter(canvas), audio);
 }
 

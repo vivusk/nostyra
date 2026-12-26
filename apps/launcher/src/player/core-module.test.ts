@@ -32,6 +32,8 @@ const GAMES: [string, string, string[]?][] = [
   ["nostyra_atari_libretro", "nostyra-test.a78"],
   ["nostyra_lynx_libretro", "nostyra-test.lnx"],
   ["nostyra_psx_libretro", "nostyra-test-psx.cue", ["nostyra-test-psx.cue", "nostyra-test-psx.bin"]],
+  ["nostyra_nds_libretro", "nostyra-test.nds"],
+  ["nostyra_n64_libretro", "nostyra-test.z64"],
 ];
 
 for (const [stem, game, files] of GAMES) {
@@ -76,6 +78,40 @@ test("battery RAM goes in and out", { skip: !existsSync(`${here}/cores/nostyra_s
   assert.ok(core.writeMemory("battery", memory.map((_, i) => i % 256)));
   assert.deepEqual(core.readMemory("battery"), memory.map((_, i) => i % 256));
   assert.equal(core.readMemory("saveFile"), null);
+});
+
+const noNds = !existsSync(`${here}/cores/nostyra_nds_libretro.wasm`) && "core not built";
+
+test("the pen presses on the lower screen of the Nintendo DS", { skip: noNds }, async () => {
+  const core = await load("nostyra_nds_libretro", "nostyra-test.nds");
+  assert.ok(core.hasPointer);
+  const lower = (at: readonly [number, number] | null) => {
+    core.setPointer(at);
+    for (let frame = 0; frame < 8; frame++) core.run(true, false);
+    const { pixels, width, height } = core.picture();
+    assert.deepEqual([width, height], [256, 384]);
+    return pixels.slice(width * 200 * 4, width * 200 * 4 + 2).join();
+  };
+  const free = lower(null);
+  const [left, right] = [lower([-0x4000, 0x4000]), lower([0x4000, 0x4000])];
+  assert.notEqual(left, free);
+  assert.notEqual(left, right);
+  assert.equal(lower([0, -0x4000]), free, "the upper screen feels nothing");
+});
+
+/** The length changes in the middle of the game (src/backend/web/player/sram-rule.ts). */
+test("the Nintendo DS core learns from the game how large its save memory is", { skip: noNds }, async () => {
+  const [settled, unsettled] = [8192, 1 << 20];
+  let core = await load("nostyra_nds_libretro", "nostyra-test-save.nds");
+  assert.equal(core.readMemory("battery")?.length, unsettled);
+  for (let frame = 0; frame < 120; frame++) core.run(false, false);
+  const saved = core.readMemory("battery");
+  assert.deepEqual([saved?.length, saved?.[0], saved?.[1]], [settled, 1, 0xa5]);
+  // The next start counts on from the file.
+  core = await load("nostyra_nds_libretro", "nostyra-test-save.nds");
+  assert.ok(saved && core.writeMemory("battery", saved));
+  for (let frame = 0; frame < 120; frame++) core.run(false, false);
+  assert.equal(core.readMemory("battery")?.[0], 2);
 });
 
 test("a file that is no game is refused with a reason", { skip: !existsSync(`${here}/cores/nostyra_gb_libretro.wasm`) && "core not built" }, async () => {

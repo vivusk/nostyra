@@ -1,6 +1,6 @@
 // Messages between the player page (own-player.ts) and the thread the core runs on
 // (core-worker.ts).
-import type { MemoryKind } from "./core-module";
+import type { MemoryKind, PointerPlace } from "./core-module";
 
 /** What the page keeps in files, as far as the game has it. */
 export type SavedMemory = Record<MemoryKind, Uint8Array | null>;
@@ -25,6 +25,8 @@ export interface GameStart {
 export type ToWorker =
   | { type: "start"; game: GameStart; canvas: OffscreenCanvas; audio: MessagePort }
   | { type: "control"; player: number; id: number; value: number }
+  /** The pen, or null when it is lifted. */
+  | { type: "pointer"; at: PointerPlace | null }
   | { type: "run"; running: boolean }
   /** Size of the picture on the screen, in its pixels. */
   | { type: "resize"; width: number; height: number }
@@ -35,7 +37,7 @@ export type ToWorker =
   | { type: "save-state"; request: number };
 
 export type FromWorker =
-  | { type: "started"; core: { name: string; version: string }; memory: SavedMemory; notices: string[] }
+  | { type: "started"; core: { name: string; version: string }; memory: SavedMemory; notices: string[]; touchScreen: boolean }
   | { type: "aspect"; ratio: number }
   | { type: "memory"; memory: SavedMemory }
   | { type: "state"; request: number; state: Uint8Array | null; screenshot: Uint8Array | null }

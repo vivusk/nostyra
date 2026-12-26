@@ -38,6 +38,18 @@ body {
   background: rgb(20 16 34 / 0.88);
   transition: opacity 0.2s;
 }
+/* The lower part of the picture is for the pen: the bar goes over the upper screen, and
+   neither scrolling nor zooming takes the touch away. */
+.touch-screen #picture {
+  touch-action: none;
+}
+.touch-screen #toolbar {
+  top: 16px;
+  bottom: auto;
+}
+.touch-screen #notice {
+  top: 80px;
+}
 body.idle {
   cursor: none;
 }

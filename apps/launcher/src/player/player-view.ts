@@ -1,6 +1,9 @@
 // What the player page shows around the game: the picture's place, the toolbar that
 // hides while nobody moves the mouse, and short notices.
 
+import type { PointerPlace } from "./core-module";
+import { placeOnPicture } from "./pen-state";
+
 const IDLE_MS = 2500;
 const NOTICE_MS = 4000;
 
@@ -53,6 +56,31 @@ export class PlayerView {
     const width = height * this.aspect;
     Object.assign(this.canvas.style, { width: `${width}px`, height: `${height}px` });
     this.onResize(Math.round(width * devicePixelRatio), Math.round(height * devicePixelRatio));
+  }
+
+  /** The picture takes a finger, a pen or the mouse; one at a time. `onPen` gets null when it
+   *  is lifted. */
+  enablePen(onPen: (at: PointerPlace | null) => void): void {
+    document.body.classList.add("touch-screen");
+    let held: number | null = null;
+    const touch = (event: PointerEvent) =>
+      onPen(placeOnPicture(event.clientX, event.clientY, this.canvas.getBoundingClientRect()));
+    this.canvas.addEventListener("pointerdown", (event) => {
+      if (held !== null || event.button !== 0) return;
+      held = event.pointerId;
+      this.canvas.setPointerCapture(held); // goes on beside the picture
+      touch(event);
+    });
+    this.canvas.addEventListener("pointermove", (event) => {
+      if (event.pointerId === held) touch(event);
+    });
+    for (const end of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
+      this.canvas.addEventListener(end, (event) => {
+        if (event.pointerId !== held) return;
+        held = null;
+        onPen(null);
+      });
+    }
   }
 
   setPaused(paused: boolean): void {

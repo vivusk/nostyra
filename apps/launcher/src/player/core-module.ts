@@ -16,6 +16,8 @@ interface CoreExports {
   web_start(pathLength: number): number;
   web_reset(): void;
   web_set_pad(port: number, buttons: number, leftX: number, leftY: number, rightX: number, rightY: number): void;
+  web_has_pointer(): number;
+  web_set_pointer(pressed: number, x: number, y: number): void;
   web_run(video: number, audio: number): void;
   web_fps(): number;
   web_sample_rate(): number;
@@ -41,6 +43,9 @@ export interface CorePicture {
   width: number;
   height: number;
 }
+
+/** Where the pen is on the picture, right and down: from -0x7FFF to 0x7FFF. */
+export type PointerPlace = readonly [number, number];
 
 /** A controller: libretro joypad bits, and the sticks as right / down of left and right. */
 export interface PadInput {
@@ -122,6 +127,15 @@ export class CoreModule {
 
   setPad(port: number, { buttons, sticks }: PadInput): void {
     this.core.web_set_pad(port, buttons, ...sticks);
+  }
+
+  /** Part of the picture is a touch screen. */
+  get hasPointer(): boolean {
+    return this.core.web_has_pointer() !== 0;
+  }
+
+  setPointer(at: PointerPlace | null): void {
+    this.core.web_set_pointer(Number(at !== null), ...(at ?? [0, 0]));
   }
 
   /** Runs one frame; what is not wanted saves time. */

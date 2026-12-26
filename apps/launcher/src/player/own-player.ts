@@ -88,10 +88,11 @@ class Player {
     }
   }
 
-  private onStarted({ core, memory, notices }: Extract<FromWorker, { type: "started" }>): void {
+  private onStarted({ core, memory, notices, touchScreen }: Extract<FromWorker, { type: "started" }>): void {
     this.started = true;
     const notice = [this.boot.notice, ...notices].filter(Boolean).join(" ");
     if (notice) this.view.show(notice, 5000);
+    if (touchScreen) this.view.enablePen((at) => this.send({ type: "pointer", at }));
     this.keyboard = window.NostyraPlayerInput.install(this.boot.input, {
       simulate: (player, id, value) => this.send({ type: "control", player, id, value }),
       togglePause: () => this.togglePause(),
