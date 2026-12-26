@@ -30,7 +30,8 @@ fn moved_pair(n: usize) -> usize {
     n & 14 | (n & 1) << 4
 }
 
-/// What the main loop has to do after an instruction. In both cases `bus.now` is the time.
+/// What the main loop has to do after an instruction. With the first two of the other cases,
+/// `bus.now` is the time.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(u8)]
 pub enum After {
@@ -40,6 +41,9 @@ pub enum After {
     NewCode,
     /// Something outside of main memory was used: there may be an event or an exception.
     Look,
+    /// It is a jump or something else for the main loop, or no instruction at all. Nothing
+    /// has been done.
+    NotPlain,
 }
 
 /// Runs an instruction. `now` is the time behind it.
@@ -49,7 +53,9 @@ pub fn run(
     at: usize,
     cpu: &mut Cpu,
     t: &mut u32,
-    mut memory: Memory<'_>,
+    // Not as a value: a copy for every instruction would keep compilers from joining this
+    // `match` with the one of the main loop.
+    memory: &mut Memory<'_>,
     bus: &mut Bus,
     now: impl Fn(&Memory<'_>) -> u64,
 ) -> After {
@@ -74,7 +80,7 @@ pub fn run(
                 bytes.copy_from_slice(&memory.ram[place..place + SIZE]);
                 <$kind>::from_le_bytes(bytes)
             } else {
-                bus.now = now(&memory);
+                bus.now = now(memory);
                 let value = load_elsewhere(cpu, memory.again(), bus, address, SIZE as u32);
                 if bus.wants_attention() {
                     after = After::Look;
@@ -92,13 +98,13 @@ pub fn run(
                 let place = address as usize & (RAM - SIZE);
                 memory.ram[place..place + SIZE].copy_from_slice(&value.to_le_bytes());
                 if memory.marks[place / PIECE] != 0 {
-                    bus.now = now(&memory);
+                    bus.now = now(memory);
                     if memory.forget(place, SIZE) {
                         after = after.max(After::NewCode);
                     }
                 }
             } else {
-                bus.now = now(&memory);
+                bus.now = now(memory);
                 store_elsewhere(cpu, memory.again(), bus, address, SIZE as u32, value.into());
                 if bus.wants_attention() {
                     after = After::Look;
@@ -294,11 +300,7 @@ pub fn run(
             cpu.sr &= !(sr::Q | sr::M);
             *t = 0;
         }
-        k::Div1 => {
-            cpu.t = *t;
-            cpu.divide_step(op.n(), op.m());
-            *t = cpu.t;
-        }
+        k::Div1 => *t = cpu.divide_step(op.n(), op.m(), *t),
         k::Dt => {
             let value = n!().wrapping_sub(1);
             n!() = value;
@@ -427,7 +429,7 @@ pub fn run(
         k::Pref => {
             let address = n!();
             if address >> 26 == 0xE0 >> 2 {
-                bus.now = now(&memory);
+                bus.now = now(memory);
                 bus.send_queue(memory.again(), &cpu.queues, address);
                 if bus.wants_attention() {
                     after = After::Look;
@@ -581,11 +583,7 @@ pub fn run(
             cpu.fpscr ^= fpscr::BANK;
         }
         k::Fschg => cpu.fpscr ^= fpscr::PAIRS,
-        _ => {
-            bus.now = now(&memory);
-            cpu.fault = exception::ILLEGAL;
-            after = After::Look;
-        }
+        _ => after = After::NotPlain,
     }
     after
 }

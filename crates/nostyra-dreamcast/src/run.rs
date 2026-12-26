@@ -16,11 +16,16 @@ fn run_apart(
     at: usize,
     cpu: &mut Cpu,
     mut t: u32,
-    memory: Memory<'_>,
+    mut memory: Memory<'_>,
     bus: &mut Bus,
     clock: u64,
 ) -> (After, u32) {
-    let after = plain::run(op, at, cpu, &mut t, memory, bus, |_| clock);
+    let after = plain::run(op, at, cpu, &mut t, &mut memory, bus, |_| clock);
+    if after == After::NotPlain {
+        // No slot may hold such an instruction.
+        cpu.fault = exception::ILLEGAL;
+        return (After::Look, t);
+    }
     (after, t)
 }
 
@@ -167,6 +172,26 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
         let op = Op(memory.ops[at & (OPS - 1)]);
         bus.profile.count(op.kind());
         at += 1;
+        // Most instructions are plain. They come first, so that they need only one jump to
+        // the code for their kind.
+        let now = |memory: &Memory<'_>| time - Op(memory.ops[at & (OPS - 1)]).rest();
+        match plain::run(op, at - 1, cpu, &mut t, &mut memory, bus, now) {
+            After::Nothing => continue,
+            After::NewCode => {
+                time = bus.now;
+                enter!(at);
+                continue;
+            }
+            After::Look => {
+                time = bus.now;
+                if cpu.fault != 0 {
+                    fault!(false);
+                }
+                jump_near!(at);
+                continue;
+            }
+            After::NotPlain => {}
+        }
         match op.kind() {
             k::Undecoded => {
                 at -= 1;
@@ -286,6 +311,15 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
                 let back = cpu.pc;
                 jump!(back);
             }
+            k::Divide => {
+                let (low, count) = (op.number() & 15, op.number() >> 4);
+                t = cpu.divide(op.n(), op.m(), low as usize, count, t);
+                at += 2 * count as usize - 1;
+                for _ in 0..count {
+                    bus.profile.count(k::Rotcl);
+                    bus.profile.count(k::Div1);
+                }
+            }
             k::PageEnd => {
                 let op = decode(memory.opcode(at - 1), 0);
                 if op.kind() == k::Illegal {
@@ -300,21 +334,8 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
                 jump_near!(at);
             }
             _ => {
-                let now = |memory: &Memory<'_>| time - Op(memory.ops[at & (OPS - 1)]).rest();
-                match plain::run(op, at - 1, cpu, &mut t, memory.again(), bus, now) {
-                    After::Nothing => {}
-                    After::NewCode => {
-                        time = bus.now;
-                        enter!(at);
-                    }
-                    After::Look => {
-                        time = bus.now;
-                        if cpu.fault != 0 {
-                            fault!(false);
-                        }
-                        jump_near!(at);
-                    }
-                }
+                cpu.fault = exception::ILLEGAL;
+                fault!(false);
             }
         }
     }

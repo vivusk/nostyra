@@ -131,6 +131,9 @@ kinds! {
     Illegal 2,
     // The last place of a page that is no jump.
     PageEnd 0,
+    // Several times ROTCL and DIV1, which is how all programs divide. It stands in the place of
+    // the first ROTCL, the others are there as well: see `code.rs`.
+    Divide 1,
 }
 
 /// What an instruction costs, in half cycles.

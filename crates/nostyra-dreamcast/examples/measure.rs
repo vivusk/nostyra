@@ -3,7 +3,8 @@
 //!
 //! `threads=1,2,4` drawing threads to compare, with the machine's own one; `frames=120` per
 //! pass; `passes=3` in turns, so that all get an equally warm processor; `pace` waits for the
-//! next sixtieth of a second after each frame, as when somebody plays; `at=100,356` the
+//! next sixtieth of a second after each frame, as when somebody plays, `pace=both` measures
+//! both ways; `at=100,356` the
 //! frames where to measure (the four loads of nostyra-test-dc-load.elf by default);
 //! `state=<file>` instead of those; `list` prints the time of every frame, too.
 
@@ -73,7 +74,7 @@ fn run(console: &mut Console, state: &[u8], frames: u32, pace: bool, results: &m
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
     let game = args.next().ok_or("usage: measure <game> [option]...")?;
-    let (mut threads, mut frames, mut passes, mut pace) = (vec![1, 2, 4], 120, 3, false);
+    let (mut threads, mut frames, mut passes, mut paces) = (vec![1, 2, 4], 120, 3, vec![false]);
     let mut lists = false;
     let mut at: Vec<u32> = [0, 1, 2, 3].map(|load| load * 256 + 60).into();
     let mut states = Vec::new();
@@ -90,7 +91,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             "frames" => frames = value.parse()?,
             "passes" => passes = value.parse()?,
             "at" => at = numbers()?,
-            "pace" => pace = true,
+            "pace" if value == "both" => paces = vec![false, true],
+            "pace" => paces = vec![true],
             "list" => lists = true,
             "state" => states.push(Place {
                 name: value.rsplit('/').next().unwrap_or(value).to_owned(),
@@ -124,18 +126,22 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     console.bus.profile.clock = Some(now);
     println!(
-        "{} ms per frame: cpu = processor and the rest, draw = drawing on this thread or waiting",
-        if pace { "paced," } else { "unpaced," }
+        "ms per frame: cpu = processor and the rest, draw = drawing on this thread or waiting"
     );
+    println!("late = frames that took longer than a sixtieth of a second, and than 3/4 of that");
+    let runs: Vec<(u32, bool)> = paces
+        .iter()
+        .flat_map(|&pace| threads.iter().map(move |&count| (count, pace)))
+        .collect();
     for place in &states {
-        let mut results: Vec<Results> = threads.iter().map(|_| Results::default()).collect();
+        let mut results: Vec<Results> = runs.iter().map(|_| Results::default()).collect();
         for _ in 0..passes {
-            for (count, results) in threads.iter().zip(&mut results) {
+            for ((count, pace), results) in runs.iter().zip(&mut results) {
                 console.set_threads(*count as usize - 1);
-                run(&mut console, &place.state, frames, pace, results);
+                run(&mut console, &place.state, frames, *pace, results);
             }
         }
-        for (count, mut results) in threads.iter().zip(results) {
+        for ((count, pace), mut results) in runs.iter().zip(results) {
             if lists {
                 let times = results.frames.iter().map(|time| format!("{time:.1}"));
                 println!("{}", times.collect::<Vec<_>>().join(" "));
@@ -146,11 +152,18 @@ fn main() -> Result<(), Box<dyn Error>> {
             let p99 = results.frames[results.frames.len() * 99 / 100];
             let [tiles, prepare, draw, show] = units;
             let cpu = all - units.iter().sum::<f64>();
+            let late = |limit: f64| {
+                let count = results.frames.iter().filter(|&&time| time > limit).count();
+                100 * count / results.frames.len()
+            };
             println!(
-                "{:<12} {count} thr {all:6.2} ms {:4.0} fps  p99 {p99:6.2} | cpu {cpu:5.2} \
-                 tiles {tiles:5.2} prepare {prepare:5.2} draw {draw:6.2} show {show:5.2}",
+                "{:<10} {} {count} thr {all:6.2} ms {:4.0} fps  p99 {p99:6.2}  late {:3}% {:3}% | \
+                 cpu {cpu:5.2} tiles {tiles:4.2} prepare {prepare:4.2} draw {draw:5.2} show {show:4.2}",
                 place.name,
-                1000.0 / all
+                if *pace { "at 60 " } else { "always" },
+                1000.0 / all,
+                late(16.683),
+                late(12.512),
             );
         }
     }

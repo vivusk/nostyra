@@ -175,22 +175,32 @@ impl Cpu {
         self.sr & sr::BLOCK == 0 && level > (self.sr >> sr::MASK_AT & 15)
     }
 
-    /// One step of a division.
-    pub fn divide_step(&mut self, n: usize, m: usize) {
-        let old_q = self.sr & sr::Q != 0;
+    /// One step of a division. Gives the new T.
+    pub fn divide_step(&mut self, n: usize, m: usize, t: u32) -> u32 {
         let is_negative = self.sr & sr::M != 0;
-        let divisor = self.r[m];
-        let shifted_out = self.r[n] >> 31 != 0;
-        let value = self.r[n] << 1 | self.t;
-        let (value, carry) = if old_q == is_negative {
-            value.overflowing_sub(divisor)
-        } else {
-            value.overflowing_add(divisor)
-        };
+        let q = self.sr & sr::Q != 0;
+        let (value, q) = divide_step(self.r[n], self.r[m], t, q, is_negative);
         self.r[n] = value;
-        let q = shifted_out ^ carry ^ is_negative;
         self.sr = self.sr & !sr::Q | if q { sr::Q } else { 0 };
-        self.t = u32::from(q == is_negative);
+        u32::from(q == is_negative)
+    }
+
+    /// `count` times ROTCL of the register `low` and a step with `n` and `m`, which are three
+    /// different ones. Gives the new T.
+    #[inline(never)]
+    pub fn divide(&mut self, n: usize, m: usize, low: usize, count: u32, mut t: u32) -> u32 {
+        let is_negative = self.sr & sr::M != 0;
+        let mut q = self.sr & sr::Q != 0;
+        let (mut value, mut digits, divisor) = (self.r[n], self.r[low], self.r[m]);
+        for _ in 0..count {
+            let next = digits >> 31;
+            digits = digits << 1 | t;
+            (value, q) = divide_step(value, divisor, next, q, is_negative);
+            t = u32::from(q == is_negative);
+        }
+        (self.r[n], self.r[low]) = (value, digits);
+        self.sr = self.sr & !sr::Q | if q { sr::Q } else { 0 };
+        t
     }
 
     pub fn multiply_add_long(&mut self, a: u32, b: u32) {
@@ -227,4 +237,17 @@ impl Cpu {
             (self.mach, self.macl) = ((sum >> 32) as u32, sum as u32);
         }
     }
+}
+
+/// What DIV1 does with a number: the new one, and the new Q.
+#[inline(always)]
+fn divide_step(value: u32, divisor: u32, t: u32, q: bool, is_negative: bool) -> (u32, bool) {
+    let shifted_out = value >> 31 != 0;
+    let value = value << 1 | t;
+    let (value, carry) = if q == is_negative {
+        value.overflowing_sub(divisor)
+    } else {
+        value.overflowing_add(divisor)
+    };
+    (value, shifted_out ^ carry ^ is_negative)
 }

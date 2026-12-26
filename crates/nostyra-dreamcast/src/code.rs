@@ -20,6 +20,31 @@ pub const PAGE: usize = 0x800;
 pub const PIECE: usize = 64;
 pub const PIECES: usize = RAM / PIECE;
 
+/// Puts one instruction in the place of each ROTCL that begins a row of division steps. The
+/// others stay, for whoever jumps right to them. The time is that of all of them, as before.
+fn join_divisions(ops: &mut [u64]) {
+    let mut at = 0;
+    while at + 1 < ops.len() {
+        let step = |at: usize| -> Option<[usize; 3]> {
+            let (first, second) = (Op(*ops.get(at)?), Op(*ops.get(at + 1)?));
+            let is_step = first.kind() == kind::Rotcl && second.kind() == kind::Div1;
+            let registers = [second.n(), second.m(), first.n()];
+            let [n, m, low] = registers;
+            (is_step && n != m && n != low && m != low).then_some(registers)
+        };
+        let Some(registers) = step(at) else {
+            at += 1;
+            continue;
+        };
+        let same = |count: &usize| step(at + 2 * count) == Some(registers);
+        let count = (1..200).take_while(same).count() + 1;
+        let [n, m, low] = registers.map(|register| register as u32);
+        let joined = Op::new(kind::Divide, n, m, (low | (count as u32) << 4) as i32);
+        ops[at] = joined.0 | Op(ops[at]).rest() << REST_AT;
+        at += 2 * count;
+    }
+}
+
 impl Memory<'_> {
     pub fn opcode(&self, at: usize) -> u16 {
         let place = at % OPS * 2;
@@ -58,6 +83,7 @@ impl Memory<'_> {
             rest += *op >> REST_AT;
             *op = *op << (64 - REST_AT) >> (64 - REST_AT) | rest << REST_AT;
         }
+        join_divisions(&mut self.ops[at..end]);
     }
 
     /// Something new was written to a piece with a mark. True if decoded code has changed.
