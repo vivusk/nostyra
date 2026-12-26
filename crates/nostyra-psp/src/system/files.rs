@@ -397,7 +397,7 @@ impl Console {
         self.write_word(to + 64, entry.sector);
     }
 
-    fn look(&mut self, path: &str) -> Option<Entry> {
+    pub fn look(&mut self, path: &str) -> Option<Entry> {
         match place(path) {
             Place::Disc(parts) => self.find_on_disc(&parts),
             Place::Sectors(sector, size) => Some(Entry {

@@ -7,6 +7,7 @@ pub mod digests;
 pub mod errors;
 pub mod files;
 pub mod film;
+pub mod fonts;
 pub mod graphics;
 pub mod locks;
 pub mod mail;
@@ -190,6 +191,9 @@ pub mod object {
     pub const PIPE: u8 = 12;
     /// A mutex that is in the memory of the program.
     pub const LIGHT: u8 = 13;
+    /// The library for fonts, and an open font.
+    pub const LETTERS: u8 = 14;
+    pub const FONT: u8 = 15;
 }
 
 /// Numbers of an object.

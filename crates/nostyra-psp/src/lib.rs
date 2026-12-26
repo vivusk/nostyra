@@ -23,6 +23,7 @@ pub mod ge;
 mod ge_state;
 mod geometry;
 pub mod h264;
+mod letters;
 mod libretro_core;
 mod light;
 mod maths;
