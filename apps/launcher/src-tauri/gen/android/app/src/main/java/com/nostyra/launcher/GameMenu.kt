@@ -182,11 +182,11 @@ private class GameMenuPanel(
         parent.addView(slotRow(), views.fullWidth(dp(Phi.CONTROL)).apply { topMargin = dp(Phi.MD) })
         state.analog?.let { on ->
             val row = switchRow("Analog mode", "Use the touch sticks", on, actions.toggleAnalog)
-            parent.addView(row, views.fullWidth(dp(Phi.CONTROL)).apply { topMargin = dp(Phi.MD) })
+            parent.addView(row, views.fullWidth(LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(Phi.MD) })
         }
         state.lidClosed?.let { closed ->
             val row = switchRow("Close the lid", "Some puzzles need it; open it again to go on", closed, actions.toggleLid)
-            parent.addView(row, views.fullWidth(dp(Phi.CONTROL)).apply { topMargin = dp(Phi.MD) })
+            parent.addView(row, views.fullWidth(LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(Phi.MD) })
         }
     }
 
@@ -273,11 +273,15 @@ private class GameMenuPanel(
         }
 
     private fun switchRow(title: String, detail: String, on: Boolean, toggle: () -> Unit) = views.row(views.surface(PadStyle.CONTROL, dp(Phi.MD))).apply {
-        setPadding(dp(Phi.MD), 0, dp(Phi.MD), 0)
+        minimumHeight = dp(Phi.CONTROL)
+        setPadding(dp(Phi.MD), dp(Phi.SM), dp(Phi.MD), dp(Phi.SM))
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(views.text(title, 13f, PadStyle.TEXT, bold = true).apply { setPadding(0, 0, 0, dp(Phi.XXS)) })
-            addView(views.text(detail, 12f, PadStyle.SOFT_TEXT))
+            addView(views.text(detail, 12f, PadStyle.SOFT_TEXT).apply {
+                isSingleLine = false
+                maxLines = 3
+            })
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         addView(MenuSwitch(context, on, accent), LinearLayout.LayoutParams(dp(44), dp(26)))
         contentDescription = "$title, " + if (on) "on" else "off"

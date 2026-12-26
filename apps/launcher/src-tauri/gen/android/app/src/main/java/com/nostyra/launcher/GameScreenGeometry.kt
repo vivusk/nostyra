@@ -51,18 +51,23 @@ private const val RAIL_THUMB_CENTER = 269f
 internal fun isTablet(width: Int, height: Int, density: Float) = minOf(width, height) / density >= TABLET_DP
 
 // safe and gesture boxes carry an inset distance on each edge.
-internal fun portraitFrame(width: Int, height: Int, safe: Box, density: Float): ScreenFrame {
+/** [fitPad]: in a low window the pad shrinks until it fits under the toolbar. */
+internal fun portraitFrame(
+    width: Int, height: Int, safe: Box, density: Float, fitPad: Boolean = false,
+): ScreenFrame {
     val content = contentBox(width, height, safe)
     val toolbarHeight = minOf(TOOLBAR_HEIGHT * density, content.height)
     val gap = minOf(TOOLBAR_GAP * density, content.height - toolbarHeight)
     val sectionHeight = PORTRAIT_HEIGHT * density
     val widthScale = minOf(content.width / (PORTRAIT_WIDTH * density), MAX_SCALE)
     val fullGameHeight = content.width / GAME_ASPECT
-    val floor = minOf(widthScale, MIN_SCALE, content.height / sectionHeight)
+    val smallestGame = content.height / 4
+    val padSpace = if (fitPad) content.height - smallestGame - gap - toolbarHeight else content.height
+    val floor = minOf(widthScale, MIN_SCALE, padSpace / sectionHeight)
     val fittingScale = (content.height - fullGameHeight - gap - toolbarHeight) / sectionHeight
     val scale = fittingScale.coerceIn(floor, widthScale)
     val gameHeight = if (fittingScale >= floor) fullGameHeight else {
-        maxOf(content.height - gap - toolbarHeight - sectionHeight * scale, content.height / 4)
+        maxOf(content.height - gap - toolbarHeight - sectionHeight * scale, smallestGame)
             .coerceAtMost(fullGameHeight)
     }
     val game = centeredBox(content, gameHeight * GAME_ASPECT, gameHeight, content.top)

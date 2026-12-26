@@ -70,7 +70,6 @@ class GameControlsTest {
             toolbar.children.single { it.contentDescription == "Menu" }.performClick()
             assertEquals(listOf("save", "load", "menu"), actions)
             assertTrue(fast !is TextView)
-            screen.hold(false)
             screen.layoutAt(844, 390)
             assertEquals(listOf(162, 0, 682, 390), listOf(surface.left, surface.top, surface.right, surface.bottom))
             assertEquals(View.GONE, toolbar.visibility)
@@ -100,7 +99,6 @@ class GameControlsTest {
             val analogChip = (toolbar.getChildAt(0) as android.widget.LinearLayout)
                 .children.single { it.contentDescription == "Analog mode, off" }
             for (portrait in listOf(true, false)) {
-                screen.hold(portrait)
                 screen.layoutAt(if (portrait) 390 else 844, if (portrait) 844 else 390)
                 val leftLabels = listOf("L1", "L2", "D-pad", "Left stick, press for L3", "Select")
                 val rightLabels = listOf(
@@ -119,7 +117,6 @@ class GameControlsTest {
                     })
                 }
             }
-            screen.hold(true)
             screen.layoutAt(390, 844)
             val down = SystemClock.uptimeMillis()
             fun send(action: Int, dx: Float = 0f, time: Long = down) {
@@ -263,7 +260,7 @@ class GameControlsTest {
             pointers[0].id = 0
 
             send(MotionEvent.ACTION_DOWN, 1)
-            screen.hold(false)
+            screen.layoutAt(640, 360)
             assertEquals(0, controls.buttons())
         }
     }
@@ -301,9 +298,6 @@ class GameControlsTest {
 internal fun dpContext(context: Context) = context.createConfigurationContext(
     Configuration(context.resources.configuration).apply { densityDpi = 160 },
 )
-
-internal fun GameScreenLayout.hold(portrait: Boolean, view: ScreenView = ScreenView.EQUAL) =
-    arrange(Arrangement(portrait, below = portrait, view))
 
 internal fun GameScreenLayout.layoutAt(width: Int, height: Int) {
     measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),

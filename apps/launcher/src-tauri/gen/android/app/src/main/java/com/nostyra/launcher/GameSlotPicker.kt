@@ -10,7 +10,8 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 
-internal class SlotEntry(val slot: Int, val saved: Boolean, val preview: Bitmap?)
+/** [twoScreens]: its pictures are higher than the 4:3 that every other system is shown in. */
+internal class SlotEntry(val slot: Int, val saved: Boolean, val preview: Bitmap?, val twoScreens: Boolean = false)
 
 /** The save slot picker: a grid of slot cards with their last saved picture. */
 internal class SlotPickerPanel(
@@ -102,7 +103,7 @@ internal class SlotPickerPanel(
             clipToOutline = true
             addView(ImageView(context).apply {
                 setImageBitmap(entry.preview)
-                scaleType = ImageView.ScaleType.FIT_XY
+                scaleType = if (entry.twoScreens) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.FIT_XY
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         } else {

@@ -14,7 +14,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
 /** How the game screen is arranged. [below]: the controls are under the picture. */
-internal data class Arrangement(val portrait: Boolean, val below: Boolean, val view: ScreenView)
+private data class Arrangement(val portrait: Boolean, val below: Boolean, val view: ScreenView)
 
 internal class GameScreenLayout(
     context: Context,
@@ -28,6 +28,9 @@ internal class GameScreenLayout(
     setStick: (Boolean, Int, Int) -> Unit = { _, _, _ -> },
     toggleAnalog: () -> Unit = {},
     onRewind: (Boolean) -> Unit = {},
+    private val chosenView: (Boolean) -> ScreenView = { ScreenView.EQUAL },
+    /** The controls have moved, and every finger was let go. */
+    private val onRearranged: () -> Unit = {},
     nextView: () -> Unit = {},
     pen: () -> GamePen = { GamePen() },
 ) : ViewGroup(context) {
@@ -76,6 +79,7 @@ internal class GameScreenLayout(
             { x, y -> setStick(true, x, y) }, { down -> setTouch("R3", if (down) 1 shl 15 else 0) }),
     ) else emptyMap()
     private var arrangement = Arrangement(portrait = true, below = true, ScreenView.EQUAL)
+    val portrait get() = arrangement.portrait
     private var placements = padLayout(profile.kind, portrait = true)
     /** Where the two screens of a picture go in [surface], in its pixels; empty: one screen. */
     @Volatile var screens: List<RectF> = emptyList()
@@ -103,11 +107,17 @@ internal class GameScreenLayout(
         }
     }
 
-    /** True: the controls have moved, and every finger was let go. */
-    fun arrange(next: Arrangement): Boolean {
-        if (arrangement == next) return false
+    fun rearrange() {
+        if (width > 0 && height > 0) arrangeFor(width, height)
+    }
+
+    /** By the real size: before Android 15 a Configuration leaves out the system bars. */
+    private fun arrangeFor(width: Int, height: Int) {
+        val portrait = width <= height
+        val below = controlsBelow(profile.kind, width, height)
+        val next = Arrangement(portrait, below, chosenView(portrait))
+        if (arrangement == next) return
         cancelTouches()
-        val below = next.below
         if (arrangement.below != below) {
             dpad.showLandscape(!below)
             sticks.values.forEach { it.showLandscape(!below) }
@@ -121,7 +131,7 @@ internal class GameScreenLayout(
         placements = padLayout(profile.kind, below, next.view)
         showRailStateButtons()
         requestLayout()
-        return true
+        onRearranged()
     }
 
     private fun PadButtonView.toToolbar() {
@@ -169,13 +179,14 @@ internal class GameScreenLayout(
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         val width = MeasureSpec.getSize(widthSpec)
         val height = MeasureSpec.getSize(heightSpec)
+        arrangeFor(width, height)
         val safeTypes = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
         val safe = lastInsets?.getInsets(safeTypes)?.asBox() ?: Box.ZERO
         val dual = profile.kind == PadKind.DS
         val view = arrangement.view
         val frame = if (arrangement.below) {
             if (dual) dualFrameAbovePad(width, height, safe, density, view, beside = !arrangement.portrait)
-            else portraitFrame(width, height, safe, density)
+            else portraitFrame(width, height, safe, density, fitPad = profile.kind == PadKind.N64)
         } else {
             // A landscape cutout is a small hole at the side edge, where no control sits, so
             // only the system bars count: the game stays centered on the screen.

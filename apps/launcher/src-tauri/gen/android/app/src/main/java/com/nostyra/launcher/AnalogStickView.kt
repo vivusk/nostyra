@@ -122,7 +122,9 @@ internal class AnalogStickView(
                 downX = event.x
                 downY = event.y
                 downTime = event.eventTime
-                dragged = false
+                // Without a click there is no tap to wait for.
+                dragged = onClick == null
+                if (dragged) point(event.x - centerX, event.y - centerY, radius)
             }
             MotionEvent.ACTION_MOVE -> {
                 val index = event.findPointerIndex(pointer)
@@ -133,10 +135,7 @@ internal class AnalogStickView(
                     val px = event.getX(index)
                     val py = event.getY(index)
                     trackDrag(px, py)
-                    if (dragged) {
-                        val (x, y) = stickVector(px - centerX, py - centerY, radius)
-                        update(x, y)
-                    }
+                    if (dragged) point(px - centerX, py - centerY, radius)
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
@@ -156,6 +155,11 @@ internal class AnalogStickView(
 
     private fun trackDrag(x: Float, y: Float) {
         if (hypot(x - downX, y - downY) > touchSlop) dragged = true
+    }
+
+    private fun point(dx: Float, dy: Float, radius: Float) {
+        val (x, y) = stickVector(dx, dy, radius)
+        update(x, y)
     }
 
     private fun update(x: Int, y: Int) {

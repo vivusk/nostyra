@@ -98,14 +98,15 @@ internal class GameStates(private val preferences: SharedPreferences, private va
     }
 
     /** Opens the slot picker; [onClose] runs once it closes, whether or not a slot was picked. */
-    fun pick(activity: Activity, label: String?, onClose: () -> Unit) {
+    fun pick(activity: Activity, label: String?, twoScreens: Boolean = false, onClose: () -> Unit) {
         if (sheet != null) return
         picking = true
         sheetActivity = activity
         afterClose = onClose
         pickerSlots = range.mapIndexed { index, slot ->
             val saved = occupied and (1 shl index) != 0
-            SlotEntry(slot, saved, if (saved) thumbnail(slot)?.let { BitmapFactory.decodeFile(it.path) } else null)
+            val preview = if (saved) thumbnail(slot)?.let { BitmapFactory.decodeFile(it.path) } else null
+            SlotEntry(slot, saved, preview, twoScreens)
         }
         pickerLabel = label
         val created = MenuSheet(activity) {

@@ -1,26 +1,25 @@
 package com.nostyra.launcher
 
-import android.content.Intent
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewGroup
-import android.widget.ListView
 import androidx.test.core.app.ActivityScenario
-import androidx.test.espresso.Espresso.onData
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.action.ViewActions.scrollTo
+import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.RootMatchers.isDialog
-import androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
+import androidx.test.espresso.matcher.ViewMatchers.isNotSelected
+import androidx.test.espresso.matcher.ViewMatchers.isSelected
 import androidx.test.espresso.matcher.ViewMatchers.withContentDescription
+import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
-import java.util.concurrent.TimeUnit
 import org.hamcrest.CoreMatchers.allOf
-import org.hamcrest.CoreMatchers.equalTo
+import org.hamcrest.Matcher
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,27 +27,24 @@ import org.junit.runner.RunWith
 /** Exercises the real native core on a single emulation thread. */
 @RunWith(AndroidJUnit4::class)
 class GameLifecycleTest {
-    private fun waitUntil(message: String, check: () -> Boolean) {
-        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(15)
-        while (System.nanoTime() < end) {
-            if (check()) return
-            Thread.sleep(50)
-        }
-        fail(message)
-    }
-
-    private fun control(view: View, label: String): View? {
-        if (view.visibility != View.VISIBLE) return null
-        if (view.contentDescription?.startsWith(label) == true) return view
-        if (view is ViewGroup) {
-            for (i in 0 until view.childCount) control(view.getChildAt(i), label)?.let { return it }
-        }
-        return null
-    }
-
     private fun menuAction(scenario: ActivityScenario<GameActivity>, label: String) {
+        // Coming from the slots, the menu is open already.
         scenario.onActivity { control(it.window.decorView, "Menu")!!.performClick() }
-        onData(equalTo(label)).inRoot(isDialog()).perform(click())
+        tap(withText(label))
+    }
+
+    private fun tap(row: Matcher<View>) {
+        onView(row).inRoot(isDialog()).perform(scrollTo(), click())
+    }
+
+    private fun pickSlot(scenario: ActivityScenario<GameActivity>, description: String) {
+        menuAction(scenario, "Save slot")
+        tap(withContentDescription(description))
+    }
+
+    private fun pickSpeed(scenario: ActivityScenario<GameActivity>, label: String) {
+        menuAction(scenario, label)
+        tap(withText("Resume"))
     }
 
     @Test fun dirtyMemorySurvivesFailedExitAndActivityRecreation() {
@@ -106,11 +102,10 @@ class GameLifecycleTest {
         saved.writeBytes(ByteArray(8192).apply { this[0] = 7; this[1] = 0xa5.toByte() })
         val slot = File(temp, "states/slot5.state")
         try {
-            ActivityScenario.launch<GameActivity>(intent).use { scenario ->
+            play(intent) { scenario ->
                 waitForFrames(scenario)
-                menuAction(scenario, "Change slot…")
-                onData(equalTo("Slot 5 · Empty")).inRoot(isDialog()).perform(click())
-                menuAction(scenario, "Save state (slot 5)")
+                pickSlot(scenario, "Slot 5, empty")
+                menuAction(scenario, "Save state")
                 waitUntil("slot 5 was not saved") { slot.isFile }
                 assertFalse(File(temp, "states/slot1.state").exists())
                 menuAction(scenario, "Exit game")
@@ -120,14 +115,13 @@ class GameLifecycleTest {
             }
             assertEquals(8, saved.readBytes().first().toInt())
 
-            ActivityScenario.launch<GameActivity>(intent).use { scenario ->
+            play(intent) { scenario ->
                 waitForFrames(scenario)
                 waitUntil("second launch did not advance the boot counter") {
                     saved.readBytes().first().toInt() == 9
                 }
-                menuAction(scenario, "Change slot…")
-                onData(equalTo("Slot 5 · Saved")).inRoot(isDialog()).perform(click())
-                menuAction(scenario, "Load state (slot 5)")
+                pickSlot(scenario, "Slot 5, saved, current")
+                menuAction(scenario, "Load state")
                 menuAction(scenario, "Exit game")
                 waitUntil("the restored game did not exit") {
                     scenario.state == androidx.lifecycle.Lifecycle.State.DESTROYED
@@ -139,20 +133,12 @@ class GameLifecycleTest {
         }
     }
 
-    private fun waitForFrames(scenario: ActivityScenario<GameActivity>) {
-        waitUntil("core did not render a frame") {
-            var ready = false
-            scenario.onActivity { ready = it.renderedFrames > 2 }
-            ready
-        }
-    }
-
     @Test fun menuPausesAndReleasesPhysicalInputWhenItTakesFocus() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val temp = File(instrumentation.targetContext.cacheDir, "game-menu-test-${System.nanoTime()}")
         val (intent, _) = game(temp)
         try {
-            ActivityScenario.launch<GameActivity>(intent).use { scenario ->
+            play(intent) { scenario ->
                 waitForFrames(scenario)
                 scenario.onActivity {
                     val down = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT)
@@ -160,9 +146,7 @@ class GameLifecycleTest {
                     assertEquals(1 shl 6, it.inputMask)
                     control(it.window.decorView, "Menu")!!.performClick()
                 }
-                val resume = onData(equalTo("Resume")).inRoot(isDialog())
-                onView(allOf(isAssignableFrom(ListView::class.java), isDisplayed())).inRoot(isDialog())
-                    .check { _, error -> if (error != null) throw error }
+                val resume = onView(withText("Resume")).inRoot(isDialog()).check(matches(isDisplayed()))
                 scenario.onActivity {
                     assertFalse(it.hasWindowFocus())
                     assertEquals(0, it.inputMask)
@@ -198,17 +182,9 @@ class GameLifecycleTest {
         val temp = File(context.cacheDir, "game-speed-test-${System.nanoTime()}")
         val (intent, _) = game(temp)
         try {
-            ActivityScenario.launch<GameActivity>(intent).use { scenario ->
+            play(intent) { scenario ->
                 waitForFrames(scenario)
-                menuAction(scenario, "Game speed…")
-                onView(isAssignableFrom(ListView::class.java)).inRoot(isDialog()).check { view, error ->
-                    if (error != null) throw error
-                    val adapter = (view as ListView).adapter
-                    assertEquals(listOf("0.5x", "1x", "2x", "5x", "10x"), List(adapter.count) {
-                        adapter.getItem(it).toString()
-                    })
-                }
-                onData(equalTo("5x")).inRoot(isDialog()).perform(click())
+                pickSpeed(scenario, "5x")
                 var beforeHold = 0
                 var buttonDownTime = 0L
                 var gestureDownTime = 0L
@@ -254,12 +230,11 @@ class GameLifecycleTest {
                     send(it, MotionEvent.ACTION_CANCEL)
                     assertEquals("Fast-forward, off", control(it.window.decorView, "Fast-forward")!!.contentDescription)
                 }
-                menuAction(scenario, "Game speed…")
-                onView(isAssignableFrom(ListView::class.java)).inRoot(isDialog()).check { view, error ->
-                    if (error != null) throw error
-                    assertEquals(3, (view as ListView).checkedItemPosition)
+                scenario.onActivity { control(it.window.decorView, "Menu")!!.performClick() }
+                for (label in listOf("0.5x", "1x", "2x", "5x", "10x")) {
+                    onView(withText(label)).inRoot(isDialog())
+                        .check(matches(if (label == "5x") isSelected() else isNotSelected()))
                 }
-                onData(equalTo("5x")).inRoot(isDialog()).perform(click())
                 menuAction(scenario, "Exit game")
                 waitUntil("game did not exit after speed changes") {
                     scenario.state == androidx.lifecycle.Lifecycle.State.DESTROYED
@@ -275,7 +250,7 @@ class GameLifecycleTest {
         val temp = File(context.cacheDir, "snes-speed-test-${System.nanoTime()}")
         val (intent, _) = game(temp, "snes9x", "sfc")
         try {
-            ActivityScenario.launch<GameActivity>(intent).use { scenario ->
+            play(intent) { scenario ->
                 waitForFrames(scenario)
                 fun sample(): Double {
                     var before = 0
@@ -288,8 +263,7 @@ class GameLifecycleTest {
                 }
                 var current = "1x"
                 fun choose(label: String) {
-                    menuAction(scenario, "Game speed…")
-                    onData(equalTo(label)).inRoot(isDialog()).perform(click())
+                    pickSpeed(scenario, label)
                     current = label
                     Thread.sleep(250)
                 }
@@ -324,12 +298,6 @@ class GameLifecycleTest {
             scenario.onActivity { count = it.renderedFrames }
             return count
         }
-        fun exit(scenario: ActivityScenario<GameActivity>) {
-            scenario.onActivity { it.onBackPressed() }
-            waitUntil("game did not exit") {
-                scenario.state == androidx.lifecycle.Lifecycle.State.DESTROYED
-            }
-        }
         fun sample(scenario: ActivityScenario<GameActivity>): Double {
             val before = frames(scenario)
             val start = System.nanoTime()
@@ -348,7 +316,7 @@ class GameLifecycleTest {
             fun runSnes(enabled: Boolean): Double {
                 val (intent, _) = game(File(temp, "$enabled"), "snes9x", "sfc")
                 intent.putExtra("rewind", enabled)
-                return ActivityScenario.launch<GameActivity>(intent).use { scenario ->
+                return play(intent) { scenario ->
                     waitForFrames(scenario)
                     scenario.onActivity {
                         assertEquals(enabled, control(it.window.decorView, "Rewind") != null)
@@ -368,7 +336,7 @@ class GameLifecycleTest {
                         }
                         waitUntil("game did not resume after rewind") { frames(scenario) > held }
                     }
-                    exit(scenario)
+                    exitGame(scenario)
                     fps
                 }
             }
@@ -381,31 +349,10 @@ class GameLifecycleTest {
             ActivityScenario.launch<GameActivity>(nes).use { scenario ->
                 waitForFrames(scenario)
                 scenario.onActivity { assertNull(control(it.window.decorView, "Rewind")) }
-                exit(scenario)
+                exitGame(scenario)
             }
         } finally {
             temp.deleteRecursively()
         }
     }
-
-    private fun game(temp: File, core: String = "mesen", extension: String = "nes"): Pair<Intent, File> {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val context = instrumentation.targetContext
-        val system = File(temp, "system").apply { mkdirs() }
-        val save = File(temp, "save").apply { mkdirs() }
-        val rom = File(temp, "test.$extension")
-        instrumentation.context.assets.open("nostyra-test.$extension").use { input ->
-            rom.outputStream().use { input.copyTo(it) }
-        }
-        val intent = Intent(context, GameActivity::class.java).apply {
-            putExtra("core", File(context.applicationInfo.nativeLibraryDir, "libnostyra_$core.so").absolutePath)
-            putExtra("rom", rom.absolutePath)
-            putExtra("system", system.absolutePath)
-            putExtra("save", save.absolutePath)
-            putExtra("journal", File(temp, "journal").absolutePath)
-            putExtra("states", File(temp, "states").absolutePath)
-        }
-        return intent to File(save, "save.srm")
-    }
-
 }

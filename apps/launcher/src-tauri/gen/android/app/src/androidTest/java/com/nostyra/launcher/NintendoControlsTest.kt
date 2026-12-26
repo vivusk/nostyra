@@ -62,18 +62,21 @@ class NintendoControlsTest {
         val surface: View
         val screen: GameScreenLayout
         val fingers: Fingers
+        private var view = ScreenView.EQUAL
 
         init {
             val context = dpContext(InstrumentationRegistry.getInstrumentation().targetContext)
             surface = View(context)
             screen = GameScreenLayout(context, surface, padProfile("/cores/libnostyra_$core.so", null), controls::set, {}, {}, {}, {},
-                setStick = controls::setTouchStick, pen = { controls.pen })
+                setStick = controls::setTouchStick, chosenView = { view }, onRearranged = controls::clearTouch,
+                pen = { controls.pen })
             fingers = Fingers(screen)
         }
 
         fun show(width: Int, height: Int, view: ScreenView) {
-            val portrait = width <= height
-            screen.arrange(Arrangement(portrait, controlsBelow(PadKind.DS, width, height), view))
+            this.view = view
+            // As the size button does; a rotation only comes with another size.
+            screen.rearrange()
             screen.layoutAt(width, height)
         }
 
@@ -166,9 +169,7 @@ class NintendoControlsTest {
     @Test fun nintendo64TakesZTheStickAndACButtonAtOnce() = onMain {
         for ((width, height) in displays) {
             val pad = Pad("nostyra_n64")
-            val portrait = width <= height
-            pad.screen.arrange(Arrangement(portrait, portrait, ScreenView.EQUAL))
-            pad.screen.layoutAt(width, height)
+            pad.show(width, height, ScreenView.EQUAL)
             val name = "$width x $height"
             val stick = pad.screen.control("Control stick")
             pad.fingers.press(0, pad.screen.control("Z"))
@@ -185,6 +186,36 @@ class NintendoControlsTest {
             assertEquals(name, 1 shl 12, pad.controls.buttons())
             pad.fingers.lift(0)
             assertEquals(name, 0, pad.controls.buttons())
+        }
+    }
+
+    /** A thumb often lands where it wants to push, and stays there. */
+    @Test fun nintendo64StickFollowsAThumbThatOnlyComesDown() = onMain {
+        val pad = Pad("nostyra_n64")
+        for ((width, height) in displays) {
+            pad.show(width, height, ScreenView.EQUAL)
+            val stick = pad.screen.control("Control stick")
+            pad.fingers.press(0, stick.right - 2f, (stick.top + stick.bottom) / 2f)
+            assertTrue("$width x $height", pad.controls.sticks()[0] > 30_000)
+            assertEquals(0, pad.controls.sticks()[1])
+            pad.fingers.lift(0)
+            assertArrayEquals(IntArray(4), pad.controls.sticks())
+            pad.fingers.press(0, stick)
+            assertArrayEquals(IntArray(4), pad.controls.sticks())
+            pad.fingers.lift(0)
+        }
+    }
+
+    /** The system bars belong to the size that decides, on every version of Android. */
+    @Test fun arrangementFollowsTheWholeWindowNotTheConfiguration() = onMain {
+        val pad = Pad("nostyra_nds")
+        for ((width, height) in listOf(829 to 690, 720 to 576)) {
+            pad.show(width, height, ScreenView.EQUAL)
+            // Without 72 dp of bars it would be wide enough for rails.
+            assertTrue(!controlsBelow(PadKind.DS, width, height - 72))
+            val toolbar = pad.screen.children.filterIsInstance<GameToolbar>().single()
+            assertEquals(View.VISIBLE, toolbar.visibility)
+            assertEquals(width / 2f, pad.lower().width(), 2f)
         }
     }
 

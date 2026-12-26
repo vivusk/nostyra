@@ -105,6 +105,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             setStick = { right, x, y -> sessionOwner.buttons.setTouchStick(right, x, y) },
             toggleAnalog = ::toggleAnalog,
             onRewind = ::holdRewind,
+            chosenView = { portrait -> views[portrait] },
+            onRearranged = {
+                sessionOwner.buttons.clearTouch()
+                cancelHold()
+            },
             nextView = ::showNextView,
             pen = { sessionOwner.buttons.pen },
         )
@@ -138,26 +143,15 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
 
     private fun updateOrientation(config: Configuration) {
         val wide = config.orientation == Configuration.ORIENTATION_LANDSCAPE
-        arrange(config)
         screen.showFullscreen(window, wide)
         sessionOwner.menu.relayout(this)
         sessionOwner.states.relayoutPicker(this)
     }
 
-    private fun arrange(config: Configuration) {
-        val portrait = config.orientation != Configuration.ORIENTATION_LANDSCAPE
-        val below = controlsBelow(profile.kind, config.screenWidthDp, config.screenHeightDp)
-        if (screen.arrange(Arrangement(portrait, portrait || below, views[portrait]))) {
-            sessionOwner.buttons.clearTouch()
-            cancelHold()
-        }
-    }
-
     private fun showNextView() {
-        val config = resources.configuration
-        val portrait = config.orientation != Configuration.ORIENTATION_LANDSCAPE
+        val portrait = screen.portrait
         views.choose(portrait, views[portrait].next(portrait))
-        arrange(config)
+        screen.rearrange()
     }
 
     private fun handleFastForward(event: MotionEvent) {
@@ -229,7 +223,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             save = { queueState(Action.SAVE_STATE) },
             load = { queueState(Action.LOAD_STATE) },
             // The picker returns to the menu when it closes.
-            pickSlot = { states.pick(this, profile.label) { openMenu() } },
+            pickSlot = { states.pick(this, profile.label, profile.kind == PadKind.DS) { openMenu() } },
             selectSpeed = { speed ->
                 session.speed.select(speed)
                 showSpeed()
