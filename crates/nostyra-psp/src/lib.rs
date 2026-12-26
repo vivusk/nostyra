@@ -41,6 +41,8 @@ pub mod renderer;
 mod reverb;
 mod reverb_tables;
 mod run;
+#[cfg(test)]
+mod sample_tests;
 mod save_state;
 mod sfo;
 mod speaker;

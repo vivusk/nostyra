@@ -285,3 +285,31 @@ fn the_picture_engine_goes_back_to_what_was_saved() {
     assert_eq!(desk.info::<4>()[3], 1.5_f32.to_bits() >> 8);
     assert_eq!(desk.call("sceGeGetMtx", &[12, INFO]), errors::ILLEGAL_INDEX);
 }
+
+/// A list in two pieces takes as long as in one, but the engine does not wait for the program
+/// to be ready: what it did in between counts.
+#[test]
+fn lists_in_pieces_take_their_time() {
+    const COMMANDS: u32 = 4000;
+    const END: u32 = CONTEXT + 4 * COMMANDS;
+    let time_after = |pause: Option<u64>| {
+        let (mut desk, _) = desk();
+        desk.console.fill(CONTEXT, 4 * COMMANDS, 0);
+        desk.console.write_word(END, 0x0F00_0000);
+        desk.console.write_word(END + 4, 0x0C00_0000);
+        let stall = if pause.is_some() { CONTEXT + 8000 } else { 0 };
+        let list = desk.call("sceGeListEnQueue", &[CONTEXT, stall, u32::MAX, 0]);
+        if let Some(pause) = pause {
+            assert_eq!(desk.call("sceGeDrawSync", &[1]), 3);
+            desk.pass(pause);
+            desk.call("sceGeListUpdateStallAddr", &[list, 0]);
+        }
+        assert_eq!(desk.call("sceGeDrawSync", &[1]), 2);
+        let kernel = &desk.console.kernel;
+        (kernel.drawn_at - desk.console.clock) / crate::clock::MICROSECOND
+    };
+    let whole = time_after(None);
+    assert!((20..=24).contains(&whole), "{whole}");
+    assert!(whole - time_after(Some(0)) <= 2);
+    assert!((whole / 2 - 1..=whole / 2 + 1).contains(&time_after(Some(1000))));
+}

@@ -403,7 +403,7 @@ impl Console {
     }
 
     /// Everything that happens at this time.
-    fn check_events(&mut self) {
+    pub(crate) fn check_events(&mut self) {
         self.check_deadlines();
         if self.kernel.drawn_at <= self.clock {
             self.stop_list();

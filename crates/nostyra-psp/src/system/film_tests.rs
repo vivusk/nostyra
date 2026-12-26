@@ -6,14 +6,14 @@ use crate::h264::streams::{pictures, STREAMS};
 use nostyra_core_kit::SavedState;
 
 /// Where the program has the buffer, its packets, units, and the picture.
-const BUFFER: u32 = 0x0890_0000;
-const HANDLE: u32 = 0x0890_0100;
-const PICTURE_UNIT: u32 = 0x0890_0200;
-const SOUND_UNIT: u32 = 0x0890_0300;
-const POINTER: u32 = 0x0890_0400;
-const HEAD: u32 = 0x0890_0800;
-const SOUND_BYTES: u32 = 0x0890_1000;
-const PACKETS: u32 = 0x0891_0000;
+const BUFFER: u32 = 0x0894_0000;
+pub const HANDLE: u32 = 0x0894_0100;
+pub const PICTURE_UNIT: u32 = 0x0894_0200;
+const SOUND_UNIT: u32 = 0x0894_0300;
+pub const POINTER: u32 = 0x0894_0400;
+const HEAD: u32 = 0x0894_0800;
+const SOUND_BYTES: u32 = 0x0894_1000;
+const PACKETS: u32 = 0x0895_0000;
 const TO: u32 = 0x08A0_0000;
 /// Packets in the program's buffer.
 const ROOM: u32 = 14;
@@ -87,7 +87,7 @@ fn sounds() -> Vec<Vec<u8>> {
 }
 
 /// A film with everything of a stream and some sound, without its head.
-fn film(stream: &[u8]) -> Vec<Vec<u8>> {
+pub fn film(stream: &[u8]) -> Vec<Vec<u8>> {
     let units = pictures(stream);
     let units: Vec<Vec<u8>> = units.into_iter().map(<[u8]>::to_vec).collect();
     let mut all = packets(&units, false, 3003);
@@ -96,7 +96,7 @@ fn film(stream: &[u8]) -> Vec<Vec<u8>> {
     all.into_iter().map(|packet| packet.1).collect()
 }
 
-fn open(c: &mut Console, packs: u32) {
+pub fn open(c: &mut Console, packs: u32) {
     let head = [&b"PSMF0015\0\0\x08\0"[..], &(packs * PACKET).to_be_bytes()].concat();
     c.write_bytes(HEAD, &head);
     call(
@@ -122,7 +122,7 @@ fn open(c: &mut Console, packs: u32) {
 }
 
 /// What the program's function for packets does.
-fn feed(c: &mut Console, film: &[Vec<u8>], most: u32) {
+pub fn feed(c: &mut Console, film: &[Vec<u8>], most: u32) {
     let free = call(c, "sceMpegRingbufferAvailableSize", &[BUFFER]);
     let given = c.kernel.film.given;
     let count = free.min(most).min(film.len() as u32 - given);

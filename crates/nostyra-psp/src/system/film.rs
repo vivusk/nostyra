@@ -472,4 +472,4 @@ pub fn sound_sizes(c: &mut Console) -> u32 {
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 #[path = "film_tests.rs"]
-mod tests;
+pub mod tests;

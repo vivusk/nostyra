@@ -18,8 +18,11 @@ use crate::texture::{colors, format, Key, Level, Texture, MOST_LEVELS, PALETTE};
 use crate::vertex::{Layout, Vertex};
 use crate::vram::{in_vram, pages_around, pages_of, place_of, Changes, Pages, PAGES, VRAM};
 
-/// Ticks of the clock (`clock.rs`) that commands and vertices take. The real engine draws at
-/// the same time, and how long that takes is not known here.
+/// Ticks of the clock (`clock.rs`) that commands and vertices take. Dots take none, as in
+/// PPSSPP, where 2000 sprites are done after the same time whether they have one dot or fill
+/// the picture. The engine fills up to 664 million dots a second, says its maker, so half a
+/// million of them in a picture are three quarters of a millisecond. To count them here, the
+/// program would have to wait for the threads that find out where the faces are.
 const COMMAND: u64 = 8;
 const VERTEX: u64 = 64;
 /// Lists that jump in circles have to end somewhere: after this many ticks, which is far more

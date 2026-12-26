@@ -169,6 +169,10 @@ impl Console {
             let (year, month) = (months.div_euclid(12), months.rem_euclid(12) + 1);
             date.parts[0] = u16::try_from(year).unwrap_or(0);
             date.parts[1] = month as u16;
+            // Only the 29th stays in a February that does not have it.
+            if (month, date.parts[2], is_leap(year)) == (2, 29, false) {
+                date.parts[2] = 28;
+            }
             date.tick()
         })
     }

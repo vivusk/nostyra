@@ -87,7 +87,8 @@ pub const NO_DATA_FOR_LIST: u32 = 0x8011_03C7;
 pub const BUSY: u32 = 0x8000_0021;
 /// A dialog that is not where it would have to be, or there is one already.
 pub const DIALOG_BUSY: u32 = 0x8011_0001;
-/// Another kind of dialog was started, or none.
+/// The parameters of a dialog are not as long as they have to be.
 pub const ILLEGAL_DIALOG: u32 = 0x8011_0004;
 pub const NO_CONNECTION: u32 = 0x8011_0601;
+/// Another kind of dialog was started, or none.
 pub const OTHER_DIALOG: u32 = 0x8011_0005;

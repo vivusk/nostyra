@@ -12,6 +12,7 @@ const CROSS: u32 = 0x4000;
 const CIRCLE: u32 = 0x2000;
 const RIGHT: u32 = 0x20;
 const DOWN: u32 = 0x40;
+const LEFT: u32 = 0x80;
 
 /// Where the parameters are, the data, the names of a list, and other texts.
 const ASK: u32 = 0x0890_0000;
@@ -861,6 +862,95 @@ fn names_can_be_typed() {
     assert_eq!(typed(0, "Ab", [8, 0], &[START]), done(&nothing));
     let cancelled = typed(0, "Ab", usual, &[CROSS, TRIANGLE]);
     assert_eq!(cancelled, (nothing, 1));
+}
+
+/// What is typed when the buttons are held for so many pictures each.
+fn hold_all(kinds: u32, text: &str, held: &[(u32, usize)]) -> String {
+    let mut c = super::idle_console();
+    begin_keyboard(&mut c, kinds, text, 0, 32);
+    for &(button, pictures) in held {
+        for pad in [0].into_iter().chain(vec![button; pictures]) {
+            c.kernel.pad[0] = pad;
+            assert_eq!(call(&mut c, "sceUtilityOskUpdate", &[1]), 0);
+        }
+    }
+    type_all(&mut c, &[START]).expect("it is done").0
+}
+
+#[test]
+fn held_buttons_do_it_again() {
+    assert_eq!(hold_all(0, "", &[(CROSS, 15)]), "q");
+    assert_eq!(hold_all(0, "", &[(CROSS, 40)]), "qqqqqq");
+    assert_eq!(hold_all(0, "Abcdef", &[(CIRCLE, 26)]), "Ab");
+    assert_eq!(hold_all(0, "", &[(RIGHT, 21), (CROSS, 1)]), "r");
+    // One page more, however long it is held.
+    assert_eq!(hold_all(0, "", &[(SELECT, 40), (CROSS, 1)]), "Q");
+    // What is held from before does nothing.
+    let mut c = super::idle_console();
+    begin_keyboard(&mut c, 0, "", 0, 32);
+    for _ in 0..40 {
+        c.kernel.pad[0] = CROSS;
+        call(&mut c, "sceUtilityOskUpdate", &[1]);
+    }
+    assert_eq!(type_all(&mut c, &[START]), Some((String::new(), 2)));
+}
+
+#[test]
+fn every_sign_that_a_program_wants_has_a_key() {
+    let all = |kinds: u32, wanted: &dyn Fn(char) -> bool| {
+        let mut c = super::idle_console();
+        begin_keyboard(&mut c, kinds, "", 0, 256);
+        let mut found = std::collections::BTreeSet::new();
+        let first = c.kernel.keyboard.values[1];
+        loop {
+            for place in 0..48 {
+                c.kernel.keyboard.chosen = place;
+                for pad in [0, CROSS, 0, CIRCLE] {
+                    c.kernel.pad[0] = pad;
+                    call(&mut c, "sceUtilityOskUpdate", &[1]);
+                    found.extend(char::from_u32(c.kernel.typed[0].into()).filter(|&it| it != '\0'));
+                }
+            }
+            for pad in [0, SELECT] {
+                c.kernel.pad[0] = pad;
+                call(&mut c, "sceUtilityOskUpdate", &[1]);
+            }
+            if c.kernel.keyboard.values[1] == first {
+                break;
+            }
+        }
+        let missing: String = ('!'..='~')
+            .filter(|&it| wanted(it) && !found.contains(&it))
+            .collect();
+        assert_eq!(missing, "", "{kinds:x}");
+        found
+    };
+    all(0, &|_| true);
+    all(2, &|it| it.is_ascii_punctuation());
+    all(0x8_0000, &|_| true);
+    // Nothing that the program does not take.
+    assert!(all(15, &|_| true).iter().all(char::is_ascii));
+    // The choice does not go where nothing is.
+    let buttons = [(DOWN, 1), (LEFT, 1), (CROSS, 1), (RIGHT, 1), (CROSS, 1)];
+    assert_eq!(hold_all(1, "", &buttons), "01");
+}
+
+#[test]
+fn half_letters_are_not_left() {
+    assert_eq!(hold_all(0, "A\u{1F600}", &[(CIRCLE, 1)]), "A");
+    // The room ends in the middle of one.
+    let mut c = super::idle_console();
+    begin_keyboard(&mut c, 0, "A\u{1F600}", 2, 32);
+    assert_eq!(type_all(&mut c, &[START]), Some(("A".to_owned(), 2)));
+}
+
+#[test]
+fn the_size_of_the_keyboard_s_parameters() {
+    for (size, result) in [(60, 0x8011_0004), (64, 0), (68, 0)] {
+        let mut c = super::idle_console();
+        c.write_word(ASK, size);
+        assert_eq!(call(&mut c, "sceUtilityOskInitStart", &[ASK]), result);
+    }
 }
 
 #[test]

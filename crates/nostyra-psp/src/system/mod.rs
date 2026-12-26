@@ -407,6 +407,8 @@ pub struct Kernel {
     pub list_uid: u32,
     /// When the graphics engine has come to where it stops, and why.
     pub drawn_at: u64,
+    /// When it is done with what it has got so far.
+    pub busy_until: u64,
     pub stop: [u32; 3],
 
     pub handles: [Handle; HANDLES],
@@ -491,6 +493,7 @@ impl StateItem for Kernel {
             list_order,
             list_uid,
             drawn_at,
+            busy_until,
             stop,
             handles,
             folder,
@@ -548,6 +551,7 @@ impl Kernel {
             list_order: [0; 2],
             list_uid: 0,
             drawn_at: NEVER,
+            busy_until: 0,
             stop: [0; 3],
             handles: [Handle::default(); HANDLES],
             folder: [0; 128],
@@ -673,7 +677,7 @@ mod dialog_tests;
 
 #[cfg(test)]
 #[allow(clippy::expect_used)]
-mod desk;
+pub mod desk;
 
 #[cfg(test)]
 #[allow(clippy::expect_used)]

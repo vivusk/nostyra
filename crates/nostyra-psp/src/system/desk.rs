@@ -14,10 +14,16 @@ pub struct Desk {
     pub console: Console,
 }
 
-impl Desk {
-    pub fn new() -> Self {
+impl Default for Desk {
+    fn default() -> Self {
         let console = crate::system::idle_console();
         Self { console }
+    }
+}
+
+impl Desk {
+    pub fn new() -> Self {
+        Self::default()
     }
 
     pub fn thread(&mut self, priority: u32) -> u32 {
