@@ -25,6 +25,9 @@ pub struct Disc {
 /// Directories are larger than this only on damaged discs.
 const MOST_SECTORS: u32 = 1024;
 
+/// And so are programs: the memory has no room for more.
+const LARGEST_PROGRAM: u32 = 64 << 20;
+
 impl Disc {
     pub fn open(path: &Path) -> Result<Self, String> {
         let reader = open_data_track(path).map_err(|error| error.to_string())?;
@@ -35,6 +38,7 @@ impl Disc {
         self.reader.sector_count().min(u32::MAX.into()) as u32
     }
 
+    /// The caller knows that there is room for so much.
     pub fn read(&mut self, sector: u32, skip: usize, size: usize) -> Result<Vec<u8>, String> {
         let mut bytes = Vec::with_capacity(size);
         let (mut sector, mut skip) = (sector.saturating_add((skip / SECTOR) as u32), skip % SECTOR);
@@ -107,9 +111,17 @@ impl Disc {
         Some(entry)
     }
 
-    pub fn file(&mut self, path: &str) -> Option<Vec<u8>> {
+    /// A whole program.
+    pub fn program(&mut self, path: &str) -> Option<Vec<u8>> {
         let parts: Vec<String> = path.split('/').map(str::to_owned).collect();
-        let entry = self.find(&parts).filter(|entry| !entry.is_directory)?;
+        let entry = self.find(&parts)?;
+        if entry.is_directory || entry.size > LARGEST_PROGRAM {
+            return None;
+        }
         self.read(entry.sector, 0, entry.size as usize).ok()
     }
 }
+
+#[cfg(test)]
+#[path = "disc_tests.rs"]
+mod tests;
