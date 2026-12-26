@@ -320,6 +320,25 @@ the bootstrap area stays zero: no Sega code or data) and a tiny ISO9660 volume
 whose 1ST_READ.BIN is the program. The .cue lists the same tracks Redump-style
 (density-area REMs); the .m3u lists both GDIs. They never run on real hardware.
 
+nostyra-test-dc-load.elf — Nostyra Dreamcast load program
+=========================================================
+
+Author:  Nostyra contributors (self-written, 2026)
+License: GPL-3.0-or-later (full text in ./LICENSE).
+Source:  ./src/build-nostyra-test-dreamcast-load.py with ./src/dc-load/*.s (the
+         program) and ./src/sh4_assembler.py; Python 3, no toolchain; output is
+         deterministic.
+Rebuild: python test-assets/roms/src/build-nostyra-test-dreamcast-load.py
+SHA1:    nostyra-test-dc-load.elf f93e11e34383127fd45f8babd450445b8e45ad1f
+
+A scene as heavy as a 3D game, to measure emulators and compare their pictures
+(nostyra_dreamcast against Flycast): a floor and a sky, turning rings with light and
+textures, pictures with holes, smoke in several layers, and work for the processor. The
+load changes every 256 frames: usual (8,400 triangles, half a screen of smoke), heavy
+(15,000 triangles, 1.5 screens, the processor busy for about 60 % of the time), the limits
+(30,000 triangles, 3 screens, the processor always busy) and smoke (3,300 triangles, 6
+screens). No input, no sound. The picture depends on the frame counter only.
+
 nostyra-test-psp.elf, nostyra-test-psp.iso, nostyra-test-psp.cso,
 nostyra-test-psp/EBOOT.PBP — Nostyra PSP test program and its containers
 =================================================================================
