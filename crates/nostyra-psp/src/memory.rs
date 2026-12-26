@@ -139,8 +139,9 @@ impl Memory<'_> {
         {
             return false;
         }
-        // All runs that reach this place begin on its page, or on the one before.
-        let start = (first / crate::code::PAGE * crate::code::PAGE).saturating_sub(1);
+        // All runs that reach this place begin on its page. What is decoded on the one before
+        // does not depend on it: its last instruction is decoded whenever it runs.
+        let start = first / crate::code::PAGE * crate::code::PAGE;
         self.ops[start..=last].fill(0);
         true
     }

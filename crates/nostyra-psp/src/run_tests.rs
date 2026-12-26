@@ -167,6 +167,25 @@ fn runs_do_what_single_steps_do() {
 }
 
 #[test]
+fn a_write_behind_a_page_leaves_the_jump_at_its_end() {
+    let mut machine = Machine::new();
+    let page = 4 * crate::code::PAGE;
+    // jr r4; addiu r2, r2, 1 at the end of one page, and a call at the start of the next one.
+    let end = [0x0080_0008_u32, 0x2442_0001].map(u32::to_le_bytes);
+    let call = 0x0000_000C_u32.to_le_bytes();
+    let mut memory = machine.memory.parts();
+    memory.write(2 * page - 8, end.as_flattened());
+    memory.write(2 * page, &call);
+    for i in 0..3_u32 {
+        machine.cpu.r[4] = RAM_START + 2 * page as u32;
+        machine.cpu.pc = RAM_START + 2 * page as u32 - 8;
+        assert_eq!(machine.run(u64::MAX), Exit::Call(0));
+        assert_eq!(machine.cpu.r[2], i + 1);
+        machine.memory.parts().write(2 * page, &call);
+    }
+}
+
+#[test]
 fn quick_vector_instructions_are_right() {
     let mut random = Random(77);
     let mut machine = Machine::new();
