@@ -13,6 +13,10 @@ use crate::backup_width::Beginning;
 /// see [`Backup::is_too_large`].
 pub const MOST: usize = 1 << 20;
 
+/// Programs may look for the end of a chip with some bytes behind it. Whoever reads as many as
+/// this there keeps something in them.
+const BLOCK: usize = 16;
+
 /// Commands.
 pub const WRITE_STATUS: u8 = 1;
 pub const PROGRAM: u8 = 2;
@@ -67,6 +71,10 @@ pub struct Backup {
     talks_to: u8,
     /// The command for the infrared port.
     infrared: u8,
+    /// A write was ignored because the chip is too large. Not in the state.
+    has_refused: bool,
+    /// The user knows about that.
+    is_known: bool,
 }
 
 state_fields!(Backup: width, reach, pages, is_flash, is_written, status, command, received, address,
@@ -91,6 +99,8 @@ impl Backup {
             has_infrared: code.starts_with(b"I"),
             talks_to: FOR_NOBODY,
             infrared: 0,
+            has_refused: false,
+            is_known: false,
         }
     }
 
@@ -127,6 +137,18 @@ impl Backup {
     /// from elsewhere stays as it is.
     fn is_too_large(&self) -> bool {
         self.width == 3 && self.reach as usize > MOST
+    }
+
+    /// Whether the game has tried to write to a chip that is too large. Says so once.
+    pub fn refuses_now(&mut self) -> bool {
+        self.has_refused && !std::mem::replace(&mut self.is_known, true)
+    }
+
+    /// Something is about to be written.
+    fn may_write(&mut self) -> bool {
+        let may = self.status & WRITES_ENABLED != 0;
+        self.has_refused |= may && self.is_too_large();
+        may && !self.is_too_large()
     }
 
     /// Never less than what holds something: the file may be the only copy.
@@ -339,7 +361,7 @@ impl Backup {
         if self.status & WRITES_ENABLED != 0 {
             self.touch();
         }
-        if self.status & WRITES_ENABLED != 0 && !self.is_too_large() {
+        if self.may_write() {
             self.is_written = true;
             let first = self.address as usize & (self.chip_size() - 1) & !(size - 1);
             self.data[first..first + size].fill(0xFF);
@@ -348,6 +370,11 @@ impl Backup {
 
     /// The game uses this place: so the chip has it.
     fn touch(&mut self) {
+        let is_read = matches!(self.command, READ | READ_FAST);
+        let behind = (self.address as usize).checked_sub(MOST.max(self.first as usize));
+        if is_read && behind.is_some_and(|behind| behind + 1 < BLOCK) {
+            return;
+        }
         self.reach = self.reach.max(self.address.saturating_add(1));
     }
 
@@ -355,10 +382,10 @@ impl Backup {
     fn pass(&mut self, value: u8) -> u8 {
         self.touch();
         let reads = matches!(self.command, READ | READ_FAST);
-        if !reads && (self.status & WRITES_ENABLED == 0 || self.is_too_large()) {
-            return 0xFF;
-        }
         if !reads {
+            if !self.may_write() {
+                return 0xFF;
+            }
             self.is_written = true;
             self.learn_pages();
         }

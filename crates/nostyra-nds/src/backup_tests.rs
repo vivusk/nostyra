@@ -9,7 +9,7 @@ use crate::backup::{
     WRITE_PAGE,
 };
 use crate::console::{Console, ARM7, ARM9};
-use crate::state_tests::{state, Random, LOAD_ROM, SAVE_ROM};
+use crate::state_tests::{run, state, Random, LOAD_ROM, SAVE_ROM};
 
 const KIB: usize = 1 << 10;
 
@@ -461,6 +461,43 @@ fn trimming_keeps_the_number_of_the_card() {
     let whole = Console::start(&whole).unwrap();
     assert_eq!((whole.card.number, trimmed.card.number), (0x07C2, 0x07C2));
     assert_eq!(whole.card.game, trimmed.card.game);
+}
+
+/// To find out how large the chip is.
+#[test]
+fn a_look_behind_the_end_does_not_stop_a_game_from_saving() {
+    for size in [256 * KIB, 512 * KIB, MOST] {
+        let mut chip = Backup::new(b"BABC");
+        chip.memory()[..size].fill(0x42);
+        for (address, count) in [
+            ([0x10, 0, 0], 1),
+            ([0x1F, 0xFF, 0xF0], 8),
+            ([0xF, 0xFF, 0], 264),
+        ] {
+            send(&mut chip, READ, &address, &vec![0; count]);
+        }
+        chip.reset();
+        send(&mut chip, ENABLE_WRITES, &[], &[]);
+        send(&mut chip, WRITE_PAGE, &[0, 0, 0], &[7; 16]);
+        assert_eq!(chip.memory()[..17], [&[7; 16][..], &[0x42]].concat());
+        assert!(!chip.refuses_now());
+    }
+}
+
+#[test]
+fn a_game_with_a_chip_that_is_too_large_says_so_once() {
+    let mut console = Console::start(LOAD_ROM).unwrap();
+    let chip = &mut console.card.backup;
+    send(chip, READ, &[0x10, 0, 0], &[0; 16]);
+    send(chip, ENABLE_WRITES, &[], &[]);
+    let mut messages = || {
+        send(&mut console.card.backup, WRITE_PAGE, &[0, 0, 0], &[7; 16]);
+        send(&mut console.card.backup, ENABLE_WRITES, &[], &[]);
+        run(&mut console, 1, false);
+        console.message.take()
+    };
+    assert!(messages().unwrap().contains("cannot save"));
+    assert_eq!(messages(), None);
 }
 
 #[test]

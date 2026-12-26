@@ -124,6 +124,10 @@ impl Machine for Console {
         self.is_heard = outputs.audio;
         self.audio.clear();
         self.run_frame();
+        if self.card.backup.refuses_now() {
+            let reason = "This game cannot save here: the memory of its card is too large.";
+            self.message = Some(reason.into());
+        }
         if self.kept.asleep {
             self.show_sleep();
         }
