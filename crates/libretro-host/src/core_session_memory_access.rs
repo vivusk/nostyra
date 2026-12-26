@@ -46,7 +46,8 @@ impl CoreSession {
     }
 
     /// What to call before some bytes of a buffer from [`Self::memory_place`] are read.
-    /// `None` for cores whose memory is always up to date, which is nearly all of them.
+    /// `None` for cores that do not have the function, whose memory is always up to date. Our
+    /// own cores all have it; in most of them it does nothing.
     /// Does nothing once the session is gone.
     pub fn memory_preparer(&self) -> Option<MemoryPreparer> {
         self.prepare.get()?;
