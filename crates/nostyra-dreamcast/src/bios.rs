@@ -13,6 +13,9 @@ const VECTORS: [u32; 5] = [0xB0, 0xB4, 0xB8, 0xBC, 0xE0];
 const FUNCTIONS: u32 = 0x8C00_1000;
 /// Where exceptions go until a program has its own place for them.
 const EXCEPTIONS: [u32; 3] = [0x100, 0x400, 0x600];
+/// The boot code of every disc sets the stack and VBR to this address before it starts the
+/// program. Some programs keep that stack, and use the end of memory for something else.
+const STACK_AT: u32 = 0x8C00_F400;
 /// The head of the disc, and the program.
 pub const HEAD_AT: u32 = 0x8C00_8000;
 pub const PROGRAM_AT: u32 = 0x8C01_0000;
@@ -53,13 +56,13 @@ pub fn start(cpu: &mut Cpu, memory: &mut Memory<'_>, flash: &[u8]) {
     }
     for exception in EXCEPTIONS {
         // RTE and NOP.
-        memory.write(0x8C00_0000 + exception, &[0x2B, 0, 9, 0]);
+        memory.write(STACK_AT + exception, &[0x2B, 0, 9, 0]);
     }
     write_identity(memory, flash);
     cpu.set_status(sr::PRIVILEGED | 15 << sr::MASK_AT);
-    cpu.vbr = 0x8C00_0000;
+    cpu.vbr = STACK_AT;
     cpu.gbr = 0x8C00_0000;
-    cpu.r[15] = 0x8D00_0000;
+    cpu.r[15] = STACK_AT;
     cpu.pr = FUNCTIONS + 0xE0;
     cpu.pc = PROGRAM_AT;
 }

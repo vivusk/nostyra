@@ -41,7 +41,7 @@ impl Trial {
         }
         parts.write(at as u32 * 2, &opcode.to_le_bytes());
         parts.write(at as u32 * 2 + 2, &NOP.to_le_bytes());
-        let data: Vec<u8> = (0..DATA_SIZE).map(|i| (i * 37 >> 3) as u8).collect();
+        let data: Vec<u8> = (0..DATA_SIZE).map(|i| ((i * 37) >> 3) as u8).collect();
         parts.write(DATA, &data);
 
         let mut cpu = Cpu::new();
@@ -120,7 +120,7 @@ fn instructions_do_the_same_everywhere_on_a_page() {
         is_branch || is_status || opcode.is_multiple_of(7)
     };
     for opcode in (0..=u16::MAX).filter(|&opcode| opcode != SERVICE && is_chosen(opcode)) {
-        let modes = u32::from(opcode) / 3 & 6;
+        let modes = (u32::from(opcode) / 3) & 6;
         for (flags, place) in [(modes, PAGE - 1), (modes | 1, PAGE - 1), (modes | 1, 0)] {
             // The same address modulo 4.
             let middle = 9 * PAGE + (place + PAGE / 2) % PAGE;

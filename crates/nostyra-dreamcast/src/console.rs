@@ -80,7 +80,6 @@ impl Console {
     fn start(&mut self) -> Result<(), String> {
         self.bus.flash = bios::new_settings(self.region);
         let mut memory = self.memory.parts();
-        bios::start(&mut self.cpu, &mut memory, &self.bus.flash);
         if let Some(program) = &self.program {
             for (address, data) in
                 elf_parts(program).ok_or("This is not a program for the Dreamcast.")?
@@ -92,6 +91,8 @@ impl Console {
             memory.write(bios::HEAD_AT, &disc.head);
             memory.write(bios::PROGRAM_AT, &program);
         }
+        // The head of a disc would cover some of this.
+        bios::start(&mut self.cpu, &mut memory, &self.bus.flash);
         self.bus.start_video();
         Ok(())
     }
