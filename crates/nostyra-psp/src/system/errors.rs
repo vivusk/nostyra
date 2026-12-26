@@ -6,10 +6,17 @@ pub const NOT_SUPPORTED: u32 = 0x8000_0003;
 pub const NOT_FOUND: u32 = 0x8001_0002;
 pub const FILE_EXISTS: u32 = 0x8001_0011;
 pub const NO_SPACE: u32 = 0x8001_001C;
-pub const BAD_FILE: u32 = 0x8001_0009;
+pub const NO_ACCESS: u32 = 0x8001_000D;
 pub const BAD_ARGUMENT: u32 = 0x8001_0016;
 pub const TOO_MANY_FILES: u32 = 0x8001_0018;
 pub const NO_ASYNC: u32 = 0x8002_032A;
+/// Something in the background is not done, or the program has not asked for its result.
+pub const ASYNC_BUSY: u32 = 0x8002_0329;
+pub const NO_DEVICE: u32 = 0x8002_0321;
+pub const BAD_FILE: u32 = 0x8002_0323;
+pub const BAD_WHENCE: u32 = 0x8002_0324;
+/// The terminal cannot be closed.
+pub const NOT_CLOSED: u32 = 0x8002_00D1;
 pub const ERROR: u32 = 0x8002_0001;
 pub const NO_CHUNK_SIZE: u32 = 0x8002_01B7;
 pub const NO_PIECE: u32 = 0x8002_01B6;
@@ -63,3 +70,7 @@ pub const TAKEN_CHANNEL: u32 = 0x8026_8002;
 pub const NO_DATA_TO_LOAD: u32 = 0x8011_0307;
 pub const NO_DATA_FOR_LIST: u32 = 0x8011_03C7;
 pub const BUSY: u32 = 0x8000_0021;
+/// A dialog that is not where it would have to be, or there is one already.
+pub const DIALOG_BUSY: u32 = 0x8011_0001;
+/// Another kind of dialog was started, or none.
+pub const OTHER_DIALOG: u32 = 0x8011_0005;

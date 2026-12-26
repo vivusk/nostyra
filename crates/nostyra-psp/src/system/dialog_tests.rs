@@ -53,11 +53,21 @@ fn begin(c: &mut Console, mode: u32, save: &str, data: &[u8]) {
     c.write_bytes(DATA, data);
     text(c, ASK + 256, "A name");
     c.kernel.pad[0] = 0;
+    if c.kernel.savedata.status == 3 {
+        end(c);
+    }
     assert_eq!(call(c, "sceUtilitySavedataInitStart", &[ASK]), 0);
     assert_eq!(call(c, "sceUtilitySavedataGetStatus", &[]), 1);
 }
 
-/// Pictures with these buttons. The state at the end.
+/// The program takes a dialog away that is done.
+fn end(c: &mut Console) {
+    assert_eq!(call(c, "sceUtilitySavedataShutdownStart", &[]), 0);
+    let status = [0; 2].map(|_| call(c, "sceUtilitySavedataGetStatus", &[]));
+    assert_eq!(status, [4, 0]);
+}
+
+/// Pictures with these buttons, and some more if the dialog goes away. The state at the end.
 fn press(c: &mut Console, buttons: &[u32]) -> u32 {
     let mut status = 2;
     for &buttons in buttons {
@@ -66,6 +76,12 @@ fn press(c: &mut Console, buttons: &[u32]) -> u32 {
             call(c, "sceUtilitySavedataUpdate", &[1]);
             status = call(c, "sceUtilitySavedataGetStatus", &[]);
         }
+    }
+    if status == 2 && c.kernel.savedata.page == 4 {
+        for _ in 0..12 {
+            call(c, "sceUtilitySavedataUpdate", &[1]);
+        }
+        status = call(c, "sceUtilitySavedataGetStatus", &[]);
     }
     status
 }
@@ -82,9 +98,6 @@ fn a_game_is_saved_and_loaded_with_the_pad() {
     assert_eq!(press(&mut c, &[0, DOWN]), 2);
     assert_eq!(press(&mut c, &[CROSS]), 3);
     assert_eq!((result(&c), c.read_text(ASK + 76, 20)), (0, "DATA1".into()));
-    call(&mut c, "sceUtilitySavedataShutdownStart", &[]);
-    let status = [0; 2].map(|_| call(&mut c, "sceUtilitySavedataGetStatus", &[]));
-    assert_eq!(status, [4, 0]);
 
     // Nobody writes over it by pressing the same button all the time.
     begin(&mut c, mode::LIST_SAVE, "", b"two");
@@ -149,35 +162,91 @@ fn encrypted_saves_are_neither_loaded_nor_written_over() {
     assert_eq!(data.as_deref(), Some(&b"secret"[..]));
 }
 
+fn begin_message(c: &mut Console, size: u32, options: u32) -> u32 {
+    c.fill(ASK, 0x300, 0);
+    c.write_word(ASK, size);
+    c.write_word(ASK + 8, 1);
+    c.write_word(ASK + 52, 1);
+    c.write_word(ASK + 572, options);
+    text(c, ASK + 60, "Is it so?");
+    call(c, "sceUtilityMsgDialogInitStart", &[ASK])
+}
+
+/// One picture with a message.
+fn update_message(c: &mut Console, pad: u32) -> u32 {
+    c.kernel.pad[0] = pad;
+    call(c, "sceUtilityMsgDialogUpdate", &[1]);
+    call(c, "sceUtilityMsgDialogGetStatus", &[])
+}
+
+/// By the same calls in PPSSPP: which button closes which message, the answer, and how long
+/// the message stays after it.
 #[test]
 fn messages_give_the_answer() {
-    let mut c = super::idle_console();
     let cases = [
-        (0x11, &[CROSS][..], 1),
-        (0x11, &[RIGHT, CROSS], 2),
-        (0x111, &[CROSS], 2),
-        (0x11, &[CIRCLE], 3),
-        (0x1, &[CROSS], 3),
+        (0x11, &[CROSS][..], Some(1)),
+        (0x11, &[RIGHT, CROSS], Some(2)),
+        (0x111, &[CROSS], Some(2)),
+        (0x11, &[CIRCLE], Some(3)),
+        (0x1, &[CROSS], None),
+        (0x1, &[CIRCLE], Some(3)),
+        (0x20, &[CROSS], Some(1)),
+        (0xA0, &[CIRCLE], None),
+        (0xA0, &[CROSS], Some(1)),
     ];
     for (options, buttons, expected) in cases {
-        c.fill(ASK, 0x300, 0);
-        c.write_word(ASK + 8, 1);
-        c.write_word(ASK + 52, 1);
-        c.write_word(ASK + 572, options);
-        text(&mut c, ASK + 60, "Is it so?");
-        call(&mut c, "sceUtilityMsgDialogInitStart", &[ASK]);
+        let mut c = super::idle_console();
+        assert_eq!(begin_message(&mut c, 580, options), 0);
         assert_eq!(call(&mut c, "sceUtilityMsgDialogGetStatus", &[]), 1);
-        for pad in [0].iter().chain(buttons).flat_map(|&button| [button, 0]) {
-            assert_eq!(c.kernel.message.status, 2);
-            c.kernel.pad[0] = pad;
-            call(&mut c, "sceUtilityMsgDialogUpdate", &[1]);
-            if c.kernel.message.status == 3 {
-                break;
+        for &button in buttons {
+            for pad in [0, button] {
+                assert_eq!(update_message(&mut c, pad), 2);
             }
         }
-        assert_eq!(call(&mut c, "sceUtilityMsgDialogGetStatus", &[]), 3);
-        assert_eq!(c.read_word(ASK + 576), expected, "{options:x} {buttons:x?}");
+        // The program sees the button only if it is held for longer than most people do.
+        for _ in 1..13 {
+            assert_eq!(update_message(&mut c, 0), 2);
+        }
+        let status = update_message(&mut c, 0);
+        assert_eq!(status, if expected.is_some() { 3 } else { 2 });
+        let answer = c.read_word(ASK + 576);
+        assert_eq!(answer, expected.unwrap_or(0), "{options:x} {buttons:x?}");
     }
+    // Old programs have something else behind their structure.
+    let mut c = super::idle_console();
+    begin_message(&mut c, 572, 0x11);
+    call(&mut c, "sceUtilityMsgDialogGetStatus", &[]);
+    c.write_word(ASK + 576, 77);
+    let status = [0, CROSS]
+        .into_iter()
+        .chain([0; 13])
+        .map(|pad| update_message(&mut c, pad));
+    assert_eq!(status.last(), Some(3));
+    assert_eq!(c.read_word(ASK + 576), 77);
+}
+
+#[test]
+fn there_is_one_dialog_at_a_time() {
+    const BUSY: u32 = 0x8011_0001;
+    const OTHER: u32 = 0x8011_0005;
+    let mut c = super::idle_console();
+    for name in ["GetStatus", "Update", "ShutdownStart"] {
+        for kind in ["MsgDialog", "Savedata"] {
+            let name = format!("sceUtility{kind}{name}");
+            assert_eq!(call(&mut c, &name, &[1]), OTHER, "{name}");
+        }
+    }
+    begin(&mut c, mode::LOAD, "DATA0", b"");
+    assert_eq!(begin_message(&mut c, 580, 0), BUSY);
+    assert_eq!(call(&mut c, "sceUtilityMsgDialogGetStatus", &[]), OTHER);
+    assert_eq!(call(&mut c, "sceUtilitySavedataInitStart", &[ASK]), BUSY);
+    // Not before it is done.
+    assert_eq!(call(&mut c, "sceUtilitySavedataShutdownStart", &[]), BUSY);
+    c.write_word(ASK + 48, mode::LOAD);
+    assert_eq!(press(&mut c, &[0, CIRCLE]), 3);
+    end(&mut c);
+    assert_eq!(begin_message(&mut c, 580, 0), 0);
+    assert_eq!(call(&mut c, "sceUtilitySavedataGetStatus", &[]), OTHER);
 }
 
 /// What a program does with the memory stick itself. Calls that take time have their results
@@ -433,7 +502,8 @@ fn a_list_can_be_shorter_after_a_state_was_loaded() {
         assert_eq!(press(&mut c, &[0]), 2);
         let dialog = c.kernel.savedata;
         assert_eq!((dialog.page, dialog.chosen.min(kept as u32)), (page, 0));
-        press(&mut c, &[CROSS]);
+        // A notice only has a way back.
+        press(&mut c, &[CROSS, CIRCLE, CIRCLE]);
         assert!(!c.stick.is_directory("PSP/SAVEDATA/TEST00001"));
     }
 }
@@ -469,4 +539,57 @@ fn letters_of_other_countries_stay_apart() {
     }
     let expected = names.map(|name| name[5..name.len() - 1].to_vec());
     assert_eq!(seen, expected);
+}
+
+/// The errors are those that PPSSPP gives for the same calls.
+#[test]
+fn files_tell_what_is_wrong() {
+    const BAD: u32 = 0x8002_0323;
+    const BUSY: u32 = 0x8002_0329;
+    let mut it = WithFolder::new("errors");
+    let number = it.open("ms0:/A.BIN", 0x602);
+    assert_eq!(it.write(number, b"0123456789"), 10);
+    let c = &mut it.c;
+    assert_eq!(call(c, "sceIoRead", &[number, DATA, 5]), BAD);
+    assert_eq!(call(c, "sceIoWrite", &[number, 0, 5]), 0x8001_0016);
+    assert_eq!(
+        call(c, "sceIoWrite", &[number, DATA, u32::MAX]),
+        0x8002_00D3
+    );
+    let name = text(c, TEXT, "ms0:/A.BIN");
+    assert_eq!(call(c, "sceIoRemove", &[name]), 0x8001_000D);
+    assert_eq!(it.close(number), 0);
+    it.save("ms0:/B.BIN", b"b");
+
+    let c = &mut it.c;
+    let other = text(c, TEXT + 64, "ms0:/B.BIN");
+    assert_eq!(call(c, "sceIoRename", &[name, other]), 0x8001_0011);
+    let nowhere = text(c, TEXT + 128, "xyz:/A.BIN");
+    assert_eq!(call(c, "sceIoOpenAsync", &[nowhere, 1, 0]), 3);
+    call(c, "sceIoWaitAsync", &[3, DATA]);
+    assert_eq!(c.read_word(DATA), 0x8002_0321);
+
+    // Until the program has fetched a result, there is nothing else.
+    let number = it.open("ms0:/A.BIN", 1);
+    let c = &mut it.c;
+    assert_eq!(call(c, "sceIoReadAsync", &[number, DATA, 4]), 0);
+    for (name, a, b) in [
+        ("sceIoRead", DATA, 4),
+        ("sceIoReadAsync", DATA, 4),
+        ("sceIoLseek32", 0, 0),
+        ("sceIoCloseAsync", 0, 0),
+    ] {
+        assert_eq!(call(c, name, &[number, a, b]), BUSY, "{name}");
+    }
+    call(c, "sceIoWaitAsync", &[number, DATA + 16]);
+    assert_eq!(
+        (c.read_word(DATA + 16), c.read_text(DATA, 4)),
+        (4, "0123".into())
+    );
+    assert_eq!(call(c, "sceIoLseek32", &[number, 0, 7]), 0x8002_0324);
+    for name in ["sceIoDread", "sceIoDclose"] {
+        assert_eq!(call(c, name, &[number, DATA]), BAD, "{name}");
+    }
+    assert_eq!(it.close(number), 0);
+    assert_eq!((it.close(number), it.close(1)), (BAD, 0x8002_00D1));
 }

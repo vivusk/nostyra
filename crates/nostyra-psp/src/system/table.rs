@@ -65,7 +65,7 @@ pub fn hash_of(name: &str) -> Option<u32> {
 
 /// In the order of their numbers.
 #[rustfmt::skip]
-static FUNCTIONS: &[Function] = &[
+pub static FUNCTIONS: &[Function] = &[
     plain(0x0156_2BA3, "sceAudioOutput2Reserve", a::reserve_whole),
     plain(0x019B_25EB, "__sceSasSetADSR", m::set_speeds),
     plain(0x02D7_F94B, "sceFontFlush", e::flush),
@@ -478,7 +478,7 @@ static FUNCTIONS: &[Function] = &[
     plain(0xEA38_2A27, "scePowerGetPllClockFrequencyFloat", u::main_clock_float),
     plain(0xEA74_8E31, "sceKernelChangeCurrentThreadAttr", t::change_attributes),
     plain(0xEADB_1BD7, "sceKernelPowerLock", u::nothing),
-    plain(0xEB09_2469, "sceIoDclose", f::close),
+    plain(0xEB09_2469, "sceIoDclose", f::close_directory),
     plain(0xEBD1_77D6, "scePower_EBD177D6", u::set_clock),
     open(0xEC0A_693F, "sceKernelAllocateVplCB", o::allocate),
     plain(0xED14_10E0, "sceKernelDeleteFpl", s::delete_fixed_pool),
