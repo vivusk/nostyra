@@ -6,6 +6,8 @@
 use std::sync::{Arc, OnceLock};
 
 use crate::face::{Face, Plane, Steps, LANES};
+use crate::fog::{Fog, Kind};
+use crate::pvr::Registers;
 use crate::scene::Scene;
 use crate::texture::{Key, Level, Source, Texture};
 use crate::vram::word;
@@ -28,6 +30,7 @@ pub struct Paint {
     needs_distance: bool,
     texture: Option<Arc<OnceLock<Texture>>>,
     place: [Plane; 2],
+    fog: Fog,
     /// The colour word.
     pub mode: u32,
 }
@@ -121,6 +124,7 @@ impl Paint {
             depth: face.depth,
             mode,
             has_offset,
+            fog: Fog::new(mode, has_offset, &scene.registers, scene.has_fog_table),
             ..Self::default()
         };
         let mut next = 0;
@@ -167,7 +171,30 @@ impl Paint {
     /// Everything here is written as loops over the lanes: compilers turn those into vector
     /// instructions on every platform, but not closures over arrays.
     #[inline(always)]
-    pub fn colors(&self, block: usize, steps: &Steps) -> Colors {
+    pub fn colors(&self, block: usize, steps: &Steps, registers: &Registers) -> Colors {
+        let mut colors = self.colors_without_fog(block, steps);
+        if self.fog.is_needed() {
+            self.add_fog(block, steps, registers, &mut colors);
+        }
+        colors
+    }
+
+    #[inline(never)]
+    fn add_fog(&self, block: usize, steps: &Steps, registers: &Registers, colors: &mut Colors) {
+        let depth = self.depth.lanes(block, steps);
+        let mut corners = self.offset[0];
+        if let (Kind::Corners, Some(planes)) = (self.fog.kind, &self.offset_planes) {
+            let mut distance = [0.0; LANES];
+            for lane in 0..LANES {
+                distance[lane] = 1.0 / depth[lane];
+            }
+            interpolate(&planes[0].lanes(block, steps), &distance, &mut corners);
+        }
+        self.fog.apply(registers, &depth, &corners, colors);
+    }
+
+    #[inline(always)]
+    fn colors_without_fog(&self, block: usize, steps: &Steps) -> Colors {
         let mut distance = [0.0; LANES];
         if self.needs_distance {
             let depth = self.depth.lanes(block, steps);

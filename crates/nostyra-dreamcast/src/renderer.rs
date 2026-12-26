@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, RwLock};
 use std::thread::JoinHandle;
 
-use crate::output::Output;
+use crate::output::{write, Output};
 use crate::pvr::Registers;
 use crate::scene::{Scene, Target};
 use crate::tile::{Painter, Work};
@@ -187,9 +187,7 @@ impl Renderer {
                 .unwrap_or_else(PoisonError::into_inner);
         }
         let finished = &mut *finished;
-        for output in &finished.tiles {
-            output.write(&target, vram);
-        }
+        write(&finished.tiles, &target, vram);
         finished.spare.append(&mut finished.tiles);
         finished.count = 0;
         self.work.add(&std::mem::take(&mut finished.work));

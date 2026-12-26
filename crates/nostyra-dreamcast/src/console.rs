@@ -175,6 +175,7 @@ impl Console {
         let start = self.bus.profile.start();
         show(
             &self.bus.pvr.registers,
+            self.bus.pvr.field(),
             &self.bus.pvr.vram,
             &mut self.picture,
         );
@@ -188,7 +189,7 @@ impl Console {
     pub fn describe(&self) -> String {
         let cpu = &self.cpu;
         format!(
-            "pc {:08X} pr {:08X} sr {:08X} r {:08X?}\nspc {:08X} vbr {:08X} intevt {:X} expevt {:X} interrupts {:?} {:08X} masks {:08X?}",
+            "pc {:08X} pr {:08X} sr {:08X} r {:08X?}\nspc {:08X} vbr {:08X} intevt {:X} expevt {:X} interrupts {:?} {:08X} masks {:08X?}\nscreen and picture {:X?}",
             cpu.pc,
             cpu.pr,
             cpu.status(),
@@ -200,6 +201,10 @@ impl Console {
             self.bus.pending_interrupt(),
             self.bus.asic.normal,
             [0x110, 0x120, 0x130].map(|offset| self.bus.asic.register(offset)),
+            [
+                0x44, 0x48, 0x4C, 0x50, 0x54, 0x5C, 0x60, 0x64, 0x68, 0x6C, 0xD0, 0xF4, 0x118
+            ]
+            .map(|offset| (offset, self.bus.pvr.registers.get(offset))),
         )
     }
 

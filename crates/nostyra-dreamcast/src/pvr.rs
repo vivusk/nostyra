@@ -31,6 +31,11 @@ pub mod reg {
     pub const BACK_DEPTH: u32 = 0x88;
     pub const BACK: u32 = 0x8C;
     pub const FEED: u32 = 0x98;
+    pub const FOG_COLOR_TABLE: u32 = 0xB0;
+    pub const FOG_COLOR_CORNERS: u32 = 0xB4;
+    pub const FOG_DENSITY: u32 = 0xB8;
+    pub const COLOR_MOST: u32 = 0xBC;
+    pub const COLOR_LEAST: u32 = 0xC0;
     pub const LINE_INTERRUPT: u32 = 0xC8;
     pub const PICTURE_INTERRUPT: u32 = 0xCC;
     pub const SYNC_CONTROL: u32 = 0xD0;
@@ -57,6 +62,7 @@ pub mod reg {
     pub const YUV_COUNT: u32 = 0x150;
     pub const LISTS_GO_ON: u32 = 0x160;
     pub const LISTS_FIRST: u32 = 0x164;
+    pub const FOG_TABLE: u32 = 0x200;
     pub const TILE_POINTERS: u32 = 0x600;
     pub const PALETTE: u32 = 0x1000;
 }
@@ -190,6 +196,8 @@ impl Pvr {
             (reg::SYNC_BLANK, 0x0008_0104),
             (reg::VIDEO_CONTROL, 0x0108),
             (reg::SCALER, 0x0400),
+            (reg::ALPHA_LIMIT, 0xFF),
+            (reg::COLOR_MOST, u32::MAX),
         ] {
             registers.set(offset, value);
         }

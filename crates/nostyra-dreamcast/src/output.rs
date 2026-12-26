@@ -4,6 +4,7 @@
 #![allow(clippy::needless_range_loop)]
 
 use crate::face::{BLOCKS, LANES, SIDE};
+use crate::halves;
 use crate::paint::Colors;
 use crate::pvr::{reg, Registers};
 use crate::scene::{Scene, Target, Tile};
@@ -14,6 +15,8 @@ use crate::vram::{narrow, Vram, VRAM};
 pub struct Output {
     x: u32,
     y: u32,
+    /// Dots in a row.
+    width: u32,
     bytes: Vec<u8>,
 }
 
@@ -81,22 +84,29 @@ impl Output {
         Self {
             x: 0,
             y: 0,
+            width: SIDE as u32,
             bytes: Vec::new(),
         }
     }
 
     pub fn set(&mut self, tile: &Tile, scene: &Scene, colors: &[Colors; BLOCKS]) {
-        (self.x, self.y) = (tile.x * SIDE as u32, tile.y * SIDE as u32);
+        let is_narrowed = scene.target.is_narrowed;
+        self.width = SIDE as u32 >> u32::from(is_narrowed);
+        (self.x, self.y) = (tile.x * self.width, tile.y * SIDE as u32);
         let control = scene.target.control;
         let size = scene.target.bytes_per_dot() as usize;
-        self.bytes.resize(SIDE * SIDE * size, 0);
-        for (block, (colors, bytes)) in colors
-            .iter()
-            .zip(self.bytes.chunks_exact_mut(LANES * size))
-            .enumerate()
-        {
+        self.bytes.resize(self.width as usize * SIDE * size, 0);
+        let blocks = self.width as usize / LANES;
+        for (block, bytes) in self.bytes.chunks_exact_mut(LANES * size).enumerate() {
+            let halved;
+            let colors = if is_narrowed {
+                halved = halve(&colors[block * 2], &colors[block * 2 + 1]);
+                &halved
+            } else {
+                &colors[block]
+            };
             let dots = if size == 2 {
-                pack16(control, colors, block / 4)
+                pack16(control, colors, block / blocks)
             } else {
                 pack32(control, colors)
             };
@@ -106,41 +116,82 @@ impl Output {
         }
     }
 
-    pub fn write(&self, target: &Target, vram: &mut Vram) {
+    /// `dropped` is for the lines that memory does not get.
+    fn write(&self, target: &Target, vram: &mut Vram, dropped: &mut Option<&mut [u8]>) {
         let size = target.bytes_per_dot();
         let [left, right, top, bottom] = target.clip;
-        let end = (self.x + SIDE as u32).min(right + 1);
+        let end = (self.x + self.width).min(right + 1);
         let start = self.x.max(left);
         if start >= end {
             return;
         }
-        for (y, row) in (self.y..).zip(self.bytes.chunks_exact(SIDE * size as usize)) {
+        for (y, row) in (self.y..).zip(self.bytes.chunks_exact((self.width * size) as usize)) {
             if y < top || y > bottom {
                 continue;
             }
             let bytes = &row[((start - self.x) * size) as usize..((end - self.x) * size) as usize];
-            let at = (target.address & 0x00FF_FFFC)
-                .wrapping_add(y * target.stride)
-                .wrapping_add(start * size);
-            if target.is_texture() {
-                let at = at as usize & (VRAM - 1);
-                let bytes = &bytes[..bytes.len().min(VRAM - at)];
-                vram.data[at..at + bytes.len()].copy_from_slice(bytes);
-                vram.touch(at);
-                vram.touch(at + bytes.len() - 1);
-            } else if at.is_multiple_of(4) && bytes.len().is_multiple_of(4) {
-                for (at, word) in (at..).step_by(4).zip(bytes.as_chunks::<4>().0) {
-                    vram.write32(at, u32::from_le_bytes(*word));
-                }
-            } else {
-                for (at, byte) in (at..).zip(bytes) {
-                    let place = narrow(at) & (VRAM - 1);
-                    vram.data[place] = *byte;
-                    vram.touch(place);
-                }
+            let lines = target.lines_of(y);
+            if let (true, Some(dropped)) = (lines.is_empty(), &mut *dropped) {
+                halves::put(dropped, y / 2, start * size, bytes);
+            }
+            for line in lines {
+                let at = (target.address & 0x00FF_FFFC)
+                    .wrapping_add(line * target.stride)
+                    .wrapping_add(start * size);
+                write_row(at, bytes, target.is_texture(), vram);
             }
         }
     }
+}
+
+/// A block of twice as many dots, with the mean of each two.
+fn halve(left: &Colors, right: &Colors) -> Colors {
+    let mut colors = *left;
+    for (channel, colors) in colors.iter_mut().enumerate() {
+        for (lane, color) in colors.iter_mut().enumerate() {
+            let from = if lane < LANES / 2 { left } else { right };
+            let at = lane % (LANES / 2) * 2;
+            *color = from[channel][at].midpoint(from[channel][at + 1]);
+        }
+    }
+    colors
+}
+
+fn write_row(at: u32, bytes: &[u8], is_texture: bool, vram: &mut Vram) {
+    if is_texture {
+        let at = at as usize & (VRAM - 1);
+        let bytes = &bytes[..bytes.len().min(VRAM - at)];
+        vram.data[at..at + bytes.len()].copy_from_slice(bytes);
+        vram.touch(at);
+        vram.touch(at + bytes.len() - 1);
+    } else if at.is_multiple_of(4) && bytes.len().is_multiple_of(4) {
+        for (at, word) in (at..).step_by(4).zip(bytes.as_chunks::<4>().0) {
+            vram.write32(at, u32::from_le_bytes(*word));
+        }
+    } else {
+        for (at, byte) in (at..).zip(bytes) {
+            let place = narrow(at) & (VRAM - 1);
+            vram.data[place] = *byte;
+            vram.touch(place);
+        }
+    }
+}
+
+/// Puts a whole picture into memory.
+pub fn write(tiles: &[Output], target: &Target, vram: &mut Vram) {
+    if !target.is_half {
+        for tile in tiles {
+            tile.write(target, vram, &mut None);
+        }
+        return;
+    }
+    let mut halves = std::mem::take(&mut vram.halves);
+    let mut dropped = Some(halves.begin(target.address & 0x007F_FFFC));
+    for tile in tiles {
+        tile.write(target, vram, &mut dropped);
+    }
+    halves.end(&vram.data, target.stride);
+    vram.halves = halves;
 }
 
 impl Target {
@@ -149,11 +200,18 @@ impl Target {
         self.address >> 24 & 1 != 0
     }
 
+    /// The lines in memory that line `y` of the picture becomes: none, one or more.
+    fn lines_of(&self, y: u32) -> std::ops::Range<u32> {
+        let until = |y: u32| (y << 10).saturating_sub(self.first).div_ceil(self.step);
+        until(y)..until(y + 1)
+    }
+
     /// Whether it may cover one of `size` bytes from a place, given as the processor sees video
     /// memory.
     pub fn covers(&self, place: u32, size: u32) -> bool {
-        let first_row = self.clip[2] * self.stride;
-        let end = self.clip[3] * self.stride + (self.clip[1] + 1) * self.bytes_per_dot();
+        let first_row = self.lines_of(self.clip[2]).start * self.stride;
+        let last = self.lines_of(self.clip[3]).end.max(1) - 1;
+        let end = last * self.stride + (self.clip[1] + 1) * self.bytes_per_dot();
         let view = self.address & 1 << 24;
         let own = wide_area(
             view + (self.address & 0x007F_FFFC) + first_row,
@@ -201,15 +259,17 @@ pub struct Picture {
     pub height: usize,
 }
 
-/// What the beam shows now.
-pub fn show(registers: &Registers, vram: &Vram, picture: &mut Picture) {
+/// What the beam shows now. `field` says which half of the lines it is at.
+pub fn show(registers: &Registers, field: u32, vram: &Vram, picture: &mut Picture) {
     let control = registers.get(reg::SHOW_CONTROL);
     let (row_bytes, stride, lines) = shown_rows(registers);
     let kind = control >> 2 & 3;
     let bytes_per_dot = [2, 2, 3, 4][kind as usize];
     let width = (row_bytes / bytes_per_dot).clamp(8, 1024) as usize;
     let is_interlaced = registers.is_interlaced();
-    let height = if is_interlaced { lines * 2 } else { lines }.clamp(8, 600);
+    // A screen has at least 240 lines. Below the last one that is read, it stays black.
+    let screen = lines.max(240);
+    let height = if is_interlaced { screen * 2 } else { screen }.min(600);
     (picture.width, picture.height) = (width, height as usize);
     picture.dots.resize(width * height as usize, 0);
     let is_off = control & 1 == 0 || registers.get(reg::VIDEO_CONTROL) >> 3 & 1 != 0;
@@ -217,38 +277,64 @@ pub fn show(registers: &Registers, vram: &Vram, picture: &mut Picture) {
         picture.dots.fill(0);
         return;
     }
-    let fields = [registers.get(reg::SHOW_1), registers.get(reg::SHOW_2)];
+    let fields = [reg::SHOW_1, reg::SHOW_2].map(|start| registers.get(start) & 0x007F_FFFC);
     for (y, row) in (0..).zip(picture.dots.chunks_exact_mut(width)) {
-        let (start, line) = if is_interlaced {
-            (fields[y as usize & 1], y / 2)
+        let (half, line) = if is_interlaced {
+            (y & 1, y / 2)
         } else {
-            (fields[0], y)
+            (0, y)
         };
-        let start = (start & 0x007F_FFFC).wrapping_add(line * stride);
-        let word = |at: u32| crate::vram::word(&vram.data, start.wrapping_add(at));
-        match kind {
-            0 | 1 => {
-                for (at, pair) in (0..).step_by(4).zip(row.chunks_mut(2)) {
-                    let word = word(at);
-                    for (dot, color) in pair.iter_mut().zip([word & 0xFFFF, word >> 16]) {
-                        *dot = if kind == 0 {
-                            five(color >> 10) << 16 | five(color >> 5) << 8 | five(color)
-                        } else {
-                            five(color >> 11) << 16 | six(color >> 5) << 8 | five(color)
-                        };
-                    }
+        if line >= lines {
+            row.fill(0);
+            continue;
+        }
+        if is_interlaced && half != field {
+            let address = fields[field as usize & 1];
+            if let Some(line) = vram.halves.line(&vram.data, address, line, stride) {
+                let words = line.as_chunks::<4>().0;
+                let word = |at: u32| {
+                    words
+                        .get(at as usize / 4)
+                        .map_or(0, |word| u32::from_le_bytes(*word))
+                };
+                read_row(kind, word, row);
+                continue;
+            }
+        }
+        let start = fields[half as usize].wrapping_add(line * stride);
+        read_row(
+            kind,
+            |at| crate::vram::word(&vram.data, start.wrapping_add(at)),
+            row,
+        );
+    }
+}
+
+/// Takes the dots of a row out of its words.
+#[inline(always)]
+fn read_row(kind: u32, word: impl Fn(u32) -> u32, row: &mut [u32]) {
+    match kind {
+        0 | 1 => {
+            for (at, pair) in (0..).step_by(4).zip(row.chunks_mut(2)) {
+                let word = word(at);
+                for (dot, color) in pair.iter_mut().zip([word & 0xFFFF, word >> 16]) {
+                    *dot = if kind == 0 {
+                        five(color >> 10) << 16 | five(color >> 5) << 8 | five(color)
+                    } else {
+                        five(color >> 11) << 16 | six(color >> 5) << 8 | five(color)
+                    };
                 }
             }
-            2 => {
-                for (x, dot) in (0..).zip(row) {
-                    let byte = |at: u32| word(at & !3) >> (8 * (at & 3)) & 0xFF;
-                    *dot = byte(x * 3 + 2) << 16 | byte(x * 3 + 1) << 8 | byte(x * 3);
-                }
+        }
+        2 => {
+            for (x, dot) in (0..).zip(row) {
+                let byte = |at: u32| word(at & !3) >> (8 * (at & 3)) & 0xFF;
+                *dot = byte(x * 3 + 2) << 16 | byte(x * 3 + 1) << 8 | byte(x * 3);
             }
-            _ => {
-                for (x, dot) in (0..).zip(row) {
-                    *dot = word(x * 4) & 0x00FF_FFFF;
-                }
+        }
+        _ => {
+            for (x, dot) in (0..).zip(row) {
+                *dot = word(x * 4) & 0x00FF_FFFF;
             }
         }
     }

@@ -32,6 +32,13 @@ pub struct Target {
     pub control: u32,
     /// Dots that may be written: left, right, top, bottom, with the last one.
     pub clip: [u32; 4],
+    /// From one line that is kept to the next, and the first, in 1024ths of a line.
+    pub step: u32,
+    pub first: u32,
+    /// Two dots become one.
+    pub is_narrowed: bool,
+    /// One half of the lines is for the beam now, and the other never.
+    pub is_half: bool,
 }
 
 impl Target {
@@ -52,6 +59,7 @@ pub struct Scene {
     pub registers: Registers,
     /// A number for the colours of each 16 entries.
     pub palettes: [u64; 64],
+    pub has_fog_table: bool,
     pub tiles: Vec<Tile>,
     pub passes: Vec<Pass>,
     pub target: Target,
@@ -71,6 +79,7 @@ impl Scene {
             time: 0,
             registers: Registers([0; REGISTERS]),
             palettes: [0; 64],
+            has_fog_table: false,
             tiles: Vec::new(),
             passes: Vec::new(),
             target: Target::default(),
@@ -96,13 +105,28 @@ impl Scene {
                 (number ^ u64::from(*color)).wrapping_mul(0x9E37_79B9_7F4A_7C15)
             });
         }
+        self.has_fog_table = crate::fog::is_in_table(registers);
         self.read_regions();
         let (x, y) = (registers.get(reg::CLIP_X), registers.get(reg::CLIP_Y));
+        let scaler = registers.get(reg::SCALER);
+        let step = match scaler & 0xFFFF {
+            0 => 0x400,
+            step => step.max(0x100),
+        };
+        let takes_turns = scaler >> 17 & 1 != 0;
         self.target = Target {
             address: registers.get(reg::DRAW_1),
             stride: (registers.get(reg::DRAW_STRIDE) & 0x1FF) * 8,
             control: registers.get(reg::DRAW_CONTROL),
             clip: [x & 0x7FF, x >> 16 & 0x7FF, y & 0x3FF, y >> 16 & 0x3FF],
+            step,
+            first: if takes_turns && scaler >> 18 & 1 != 0 {
+                step / 2
+            } else {
+                0
+            },
+            is_narrowed: scaler >> 16 & 1 != 0,
+            is_half: takes_turns && step == 0x800 && registers.is_interlaced(),
         };
         self.next.store(0, Ordering::Relaxed);
     }

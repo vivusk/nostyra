@@ -44,6 +44,7 @@ impl SavedState for Console {
         codec.field("region", &mut region);
         codec.bytes(&mut self.memory.ram[..]);
         codec.bytes(&mut self.bus.pvr.vram.data[..]);
+        codec.field("halves", &mut self.bus.pvr.vram.halves);
         codec.field("clock", &mut self.clock);
         codec.field("cpu", &mut self.cpu);
         let bus = &mut self.bus;

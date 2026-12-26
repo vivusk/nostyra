@@ -168,16 +168,13 @@ fn floats(words: &[u32]) -> [f32; 4] {
     std::array::from_fn(|i| f32::from_bits(words[i]))
 }
 
-/// A colour with its brightness.
+/// A colour with its brightness. The chip limits both before it multiplies them, and programs
+/// do give colours that are brighter than white.
 fn lit(color: [f32; 4], light: u32) -> u32 {
-    let light = f32::from_bits(light);
-    let light = if light > 0.0 { light.min(1.0) } else { 0.0 };
-    pack([
-        color[0],
-        color[1] * light,
-        color[2] * light,
-        color[3] * light,
-    ])
+    let limit = |part: f32| if part > 0.0 { part.min(1.0) } else { 0.0 };
+    let light = limit(f32::from_bits(light));
+    let [alpha, red, green, blue] = color.map(limit);
+    pack([alpha, red * light, green * light, blue * light])
 }
 
 /// The upper halves of two numbers.
@@ -664,4 +661,20 @@ fn tile_count(registers: &Registers) -> u32 {
 fn list_base(registers: &Registers, list: u32) -> u32 {
     let before: u32 = (0..list).map(|list| block_size(registers, list)).sum();
     (registers.get(reg::LISTS_BASE) & 0x00FF_FFE0) + before * 4 * tile_count(registers)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn light_dims_a_colour_that_is_too_bright() {
+        let half = 0.5_f32.to_bits();
+        assert_eq!(lit([1.0, 2.0, 1.0, 0.5], half), 0xFF7F_7F3F);
+        assert_eq!(
+            lit([1.0, 2.0, -1.0, f32::NAN], 3.0_f32.to_bits()),
+            0xFFFF_0000
+        );
+        assert_eq!(lit([0.5; 4], f32::NAN.to_bits()), 0x7F00_0000);
+    }
 }

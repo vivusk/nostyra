@@ -1,6 +1,7 @@
 //! Video memory. Textures see it as rows of 64 bits, everything else as two halves of 32 bits
 //! that lie side by side in those rows. It is kept the way textures see it.
 
+use crate::halves::Halves;
 use crate::memory::zeroed;
 
 pub const VRAM: usize = 8 << 20;
@@ -12,6 +13,8 @@ pub struct Vram {
     /// Per page, when it was changed last, on a clock of its own. Not part of a state.
     changes: Box<[u32; PAGES]>,
     time: u32,
+    /// Lines of pictures that did not go here.
+    pub halves: Halves,
 }
 
 /// Where a byte of the 32-bit view is.
@@ -26,6 +29,7 @@ impl Vram {
             data: zeroed!(u8, VRAM),
             changes: zeroed!(u32, PAGES),
             time: 1,
+            halves: Halves::new(),
         }
     }
 

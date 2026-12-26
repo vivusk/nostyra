@@ -334,7 +334,7 @@ impl Painter {
             if !any(&mask) {
                 return;
             }
-            let alpha = self.paints[paint].colors(block, &self.steps)[0];
+            let alpha = self.paints[paint].colors(block, &self.steps, &scene.registers)[0];
             self.work.groups += 1;
             for lane in 0..LANES {
                 if alpha[lane] < limit {
@@ -367,7 +367,7 @@ impl Painter {
                     continue;
                 }
                 let paint = self.paint(scene, number);
-                let colors = self.paints[paint].colors(block, &self.steps);
+                let colors = self.paints[paint].colors(block, &self.steps, &scene.registers);
                 self.work.groups += 1;
                 self.work.opaque += u64::from(covered.count_ones());
                 if covered == 0xFF {
@@ -434,7 +434,7 @@ impl Painter {
     fn blend_piece(&mut self, scene: &Scene, block: usize, face: u32, mask: u32) {
         let paint = self.paint(scene, face);
         let paint = &self.paints[paint];
-        let colors = paint.colors(block, &self.steps);
+        let colors = paint.colors(block, &self.steps, &scene.registers);
         self.work.groups += 1;
         self.work.translucent += u64::from(mask.count_ones());
         blend(paint.mode, &colors, &mut self.colors[block], &halves(mask));
