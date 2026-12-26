@@ -12,24 +12,32 @@ export function placeOnPicture(x: number, y: number, box: { left: number; top: n
   return [place(x, box.left, box.width), place(y, box.top, box.height)];
 }
 
-/** A tap may begin and end between two frames: the game sees it for one frame all the same. */
+/** Many games look at the pen in every second frame. The same on phones (GamePen). */
+const MIN_FRAMES = 2;
+
+/** A tap may be over before the game has looked: it sees the pen for MIN_FRAMES frames all the same. */
 export class PenState {
   private at: Place | null = null;
-  private isDown = false;
+  private isLifted = false;
+  private frames = 0;
 
   touch(at: Place): void {
+    if (!this.at || this.isLifted) this.frames = 0;
     this.at = at;
-    this.isDown = true;
+    this.isLifted = false;
   }
 
   lift(): void {
-    this.isDown = false;
+    this.isLifted = true;
+    if (this.frames >= MIN_FRAMES) this.at = null;
   }
 
-  /** For the next frame. */
+  /** For the next frame; null: the pen is up. */
   next(): Place | null {
     const at = this.at;
-    if (!this.isDown) this.at = null;
+    if (!at) return null;
+    this.frames += 1;
+    if (this.isLifted && this.frames >= MIN_FRAMES) this.at = null;
     return at;
   }
 }
