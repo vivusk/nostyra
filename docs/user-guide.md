@@ -306,8 +306,8 @@ at start (≈ 0.3–1 s in release, picture kept meanwhile).
 Run-ahead (`latency.run_ahead_frames` = 1 or 2) hides 1–2 frames of the game's own
 input lag by emulating ahead and rolling back each frame (single instance); it is off
 while fast-forwarding, rewinding or in the menu, and refused (with rewind) for cores whose save
-states are incomplete or not frame-exact (Nintendo 64, Dreamcast, PSP, GameCube, Wii, PlayStation 2); the pause menu shows the reason. On the
-Nintendo DS run-ahead is allowed but too heavy for most PCs (one run-ahead frame costs about 18 ms, more than a
+states are incomplete or not frame-exact (Nintendo 64 with Mupen64Plus-Next, Dreamcast, PSP, GameCube, Wii, PlayStation 2); the pause menu shows the reason. On the
+Nintendo DS with melonDS DS run-ahead is allowed but too heavy for most PCs (one run-ahead frame costs about 18 ms, more than a
 whole 60 Hz frame), so expect dropped frames; rewind works normally.
 `--print-config` prints the effective settings as JSON (after the core and ROM load;
 the core may print its own text after it) and exits.
