@@ -15,7 +15,7 @@ const pkg = join(repo, "apps", "launcher", "src", "backend", "web", "wasm-pkg");
 
 const wasm = await import(pathToFileURL(join(pkg, "nostyra_web.js")).href);
 wasm.initSync({ module: readFileSync(join(pkg, "nostyra_web_bg.wasm")) });
-const systems = JSON.parse(wasm.system_catalog_json()).filter((system) => system.webCore !== null);
+const systems = JSON.parse(wasm.system_catalog_json()).filter((system) => system.webCore !== null || system.ownCore !== null);
 const folders = wasm.metadata_attribute_folders();
 
 rmSync(target, { recursive: true, force: true });
