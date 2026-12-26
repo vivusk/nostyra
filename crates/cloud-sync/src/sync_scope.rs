@@ -300,6 +300,20 @@ mod tests {
     }
 
     #[test]
+    fn desktop_scope_has_the_cards_of_all_four_dreamcast_controllers() {
+        let scope = SyncScope {
+            sync_states: false,
+            ..SyncScope::default()
+        };
+        for end in ipc_protocol::CARD_FILE_ENDINGS {
+            let card = format!("NSTY-00001{end}");
+            assert!(scope.in_scope(&card, 128 * 1024), "{card}");
+            let copy = format!("{card}.before-import-flycast");
+            assert!(!scope.in_scope(&copy, 128 * 1024), "{copy}");
+        }
+    }
+
+    #[test]
     fn android_scope_includes_in_game_saves_and_excludes_states() {
         let scope = SyncScope {
             android: true,

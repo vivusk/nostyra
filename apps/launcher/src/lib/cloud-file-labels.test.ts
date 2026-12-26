@@ -20,6 +20,9 @@ test("state slots and the resume point", () => {
 test("memory cards", () => {
   assert.equal(cloudFileLabel("Mcd001.ps2"), "Memory card");
   assert.equal(cloudFileLabel("card1.mcd"), "Memory card");
+  assert.equal(cloudFileLabel("T1401N.A1.bin"), "Memory card");
+  assert.equal(cloudFileLabel("T1401N.D1.bin"), "Memory card");
+  assert.equal(cloudFileLabel("rtc.bin"), "rtc.bin");
 });
 
 test("folder saves", () => {
