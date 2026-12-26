@@ -17,8 +17,11 @@ use std::time::Duration;
 const TRIAL: u32 = 12;
 /// The first frames of each way say nothing: the phone has yet to choose its clock again.
 const SETTLE: u32 = 6;
-/// So much waiting is enough to see that it is too much.
-const PATIENCE: Duration = Duration::from_millis(5);
+/// So much waiting in a frame is worth a look.
+const PATIENCE: Duration = Duration::from_micros(1500);
+/// So many pictures in a row that were only waited for are enough to see that the thread is of no
+/// use. A single one may have found it on a processor that the phone soon takes it away from.
+const LATE: u32 = 3;
 /// Turns that show which way is faster when they are close. The scene changes meanwhile.
 const TURNS: u32 = 3;
 /// So much faster the thread has to be, on average and, in play, in the slowest frames.
@@ -111,6 +114,12 @@ pub struct Judge {
     way: Way,
     waited: Duration,
     drawing: Duration,
+    /// Pictures in a row that took as long as if they had been drawn here.
+    late: u32,
+    /// Some of the frames that are looked at now were such pictures.
+    has_late: bool,
+    /// The frames before were already looked at once more because of them.
+    looks_again: bool,
     hold: u32,
 }
 
@@ -123,6 +132,9 @@ impl Judge {
             way: Way::default(),
             waited: Duration::ZERO,
             drawing: Duration::ZERO,
+            late: 0,
+            has_late: false,
+            looks_again: false,
             hold: *HOLDS.start(),
         }
     }
@@ -140,6 +152,12 @@ impl Judge {
         self.way.slowest = self.way.slowest.max(times.frame);
         self.waited += times.waited;
         self.drawing += times.drawing;
+        if times.waited > PATIENCE && times.waited > times.drawing.mul_f32(0.85) {
+            self.late += 1;
+            self.has_late = true;
+        } else if times.drawing > PATIENCE {
+            self.late = 0;
+        }
         let (way, waited, drawing) = (self.way, self.waited, self.drawing);
         let is_over = self.frames == TRIAL;
         // Of the drawing; where the thread pays, a tenth is usual. And of the frames: without
@@ -148,9 +166,11 @@ impl Judge {
         let next = match self.phase {
             _ if way.is_light() && !is_over => return uses_thread,
             _ if way.is_light() => Phase::Watching,
-            // As long as if the drawing had been done here.
-            Phase::Watching if waited > PATIENCE && waited > drawing.mul_f32(0.85) => {
-                self.decide(false, way)
+            Phase::Watching if self.late >= LATE => self.decide(false, way),
+            // Those may have been exceptions, which would speak against the thread in a trial.
+            Phase::Watching if is_over && waits_a_lot && self.has_late && !self.looks_again => {
+                self.looks_again = true;
+                Phase::Watching
             }
             Phase::Watching if is_over && waits_a_lot => Phase::Trying {
                 thread: way,
@@ -160,6 +180,7 @@ impl Judge {
             },
             Phase::Watching if is_over => {
                 self.hold = *HOLDS.start();
+                self.looks_again = false;
                 Phase::Watching
             }
             Phase::Trying {
@@ -217,8 +238,11 @@ impl Judge {
         self.way = Way::default();
         self.waited = Duration::ZERO;
         self.drawing = Duration::ZERO;
+        self.has_late = false;
         if next.uses_thread() != uses_thread {
             self.settling = SETTLE;
+            self.late = 0;
+            self.looks_again = false;
         }
         next.uses_thread()
     }
@@ -260,9 +284,26 @@ mod tests {
     /// drawing here, that of drawing on the thread, and how much of it is waited for. Returns
     /// how long it took, and how long it would have without the thread.
     fn play(judge: &mut Judge, frames: u32, costs: [u64; 4]) -> (Duration, Duration) {
-        let [machine, here, there, waited] = costs.map(|n| Duration::from_micros(n * 100));
-        let mut uses_thread = true;
         let mut all = Duration::ZERO;
+        play_with(judge, frames, costs, true, &mut all);
+        let [machine, here, ..] = costs.map(|n| Duration::from_micros(n * 100));
+        (all, (machine + here) * frames)
+    }
+
+    /// The same, in the middle of a game. Returns whether the thread draws the next frame.
+    fn play_on(judge: &mut Judge, frames: u32, costs: [u64; 4], uses_thread: bool) -> bool {
+        let mut all = Duration::ZERO;
+        play_with(judge, frames, costs, uses_thread, &mut all)
+    }
+
+    fn play_with(
+        judge: &mut Judge,
+        frames: u32,
+        costs: [u64; 4],
+        mut uses_thread: bool,
+        all: &mut Duration,
+    ) -> bool {
+        let [machine, here, there, waited] = costs.map(|n| Duration::from_micros(n * 100));
         for n in 0..frames {
             // Pictures come in every second frame.
             let share = if n % 2 == 0 { 2 } else { 0 };
@@ -280,10 +321,10 @@ mod tests {
                     ..Times::default()
                 }
             };
-            all += times.frame;
+            *all += times.frame;
             uses_thread = judge.uses_thread(times);
         }
-        (all, (machine + here) * frames)
+        uses_thread
     }
 
     #[test]
@@ -406,6 +447,24 @@ mod tests {
             judge.phase = judge.decide(false, Way::default());
             let even = [235, 60, 30, 235, 60, 30];
             assert!(play_scene(&mut judge, 600, pause, [even, HERE]) > 380);
+        }
+    }
+
+    /// The thread was on a slow processor for one or two pictures, as at the start of a game.
+    #[test]
+    fn a_few_slow_pictures_do_not_send_the_thread_away() {
+        for slow in [1, 2] {
+            let mut judge = Judge::new();
+            let mut frames_here = 0;
+            let mut uses_thread = play_on(&mut judge, SETTLE, [60, 80, 80, 5], true);
+            uses_thread = play_on(&mut judge, 2 * slow, [60, 80, 200, 180], uses_thread);
+            assert!(uses_thread, "{slow}");
+            for _ in 0..150 {
+                uses_thread = play_on(&mut judge, 2, [60, 80, 80, 5], uses_thread);
+                frames_here += u32::from(!uses_thread) * 2;
+            }
+            // At most one trial.
+            assert!(frames_here <= SETTLE + TRIAL, "{slow}: {frames_here}");
         }
     }
 
