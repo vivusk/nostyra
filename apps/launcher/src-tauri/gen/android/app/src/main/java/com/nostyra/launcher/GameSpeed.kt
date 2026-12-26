@@ -29,15 +29,17 @@ internal class GameFrameClock {
         remainingInBatch = 1L
     }
 
-    fun waitNanos(started: Long, now: Long, frameInterval: Long): Long {
+    /** [soundNanos]: how much sound is kept ready while it plays. A stall eats it up, so that much time is won back. */
+    fun waitNanos(started: Long, now: Long, frameInterval: Long, soundNanos: Long = 0L): Long {
         if (frameInterval <= 0) {
             reset()
             return 0L
         }
+        val changed = frameInterval != interval
         // Bound catch-up after a stall, a pause, or a speed change.
-        if (frameInterval != interval || started - deadline > maxOf(frameInterval * 3, 24_000_000L)) {
+        if (changed || started - deadline > maxOf(frameInterval * 3, 24_000_000L, soundNanos)) {
             interval = frameInterval
-            deadline = started
+            deadline = if (changed) started else started - soundNanos
             // A few frames per sleep avoid sub-millisecond timer waits at high speed.
             batchSize = (8_000_000L + interval - 1) / interval
             remainingInBatch = batchSize

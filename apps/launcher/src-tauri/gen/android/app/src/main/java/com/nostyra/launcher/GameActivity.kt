@@ -267,6 +267,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             val sampleRate = GameSession.nativeRate().toInt().coerceIn(8000, 192000)
             val size = AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(sampleRate / 5 * 4)
             audio = AudioTrack.Builder().setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()).setAudioFormat(AudioFormat.Builder().setSampleRate(sampleRate).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build()).setTransferMode(AudioTrack.MODE_STREAM).setBufferSizeInBytes(size).build()
+            val soundNanos = TimeUnit.SECONDS.toNanos(audio.bufferSizeInFrames.toLong()) / sampleRate
             var playing = false
             var lastFlush = System.nanoTime()
             var lastPicture = lastFlush - 16_000_000L
@@ -351,14 +352,19 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 }
                 if (normalAudio) {
                     val samples = GameSession.nativeAudio()
-                    if (samples.isNotEmpty()) audio.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
+                    val ready = audio.write(samples, 0, samples.size, AudioTrack.WRITE_NON_BLOCKING).coerceAtLeast(0)
+                    if (ready < samples.size) {
+                        // All the sound that fits is ready, so there is no time to win back.
+                        frameClock.reset()
+                        audio.write(samples, ready, samples.size - ready, AudioTrack.WRITE_BLOCKING)
+                    }
                 }
                 if (!rewinding && System.nanoTime() - lastFlush >= TimeUnit.SECONDS.toNanos(5)) {
                     try { GameSession.nativeFlush() } catch (error: Exception) { showError("Could not save: ${error.message}") }
                     lastFlush = System.nanoTime()
                 }
                 val interval = if (rate == PlaybackSpeed.UNLIMITED) 0L else rate.frameIntervalNanos(GameSession.nativeFps())
-                val remaining = frameClock.waitNanos(started, System.nanoTime(), interval)
+                val remaining = frameClock.waitNanos(started, System.nanoTime(), interval, if (normalAudio) soundNanos else 0L)
                 if (remaining > 0) TimeUnit.NANOSECONDS.sleep(remaining)
                 playNanos += System.nanoTime() - started
             }
