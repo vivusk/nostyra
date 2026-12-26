@@ -1,6 +1,8 @@
 //! What functions return when something is wrong.
 
 pub const ILLEGAL_ADDRESS: u32 = 0x8000_0103;
+pub const ILLEGAL_VALUE: u32 = 0x8000_0104;
+pub const NOT_SUPPORTED: u32 = 0x8000_0003;
 pub const NOT_FOUND: u32 = 0x8001_0002;
 pub const FILE_EXISTS: u32 = 0x8001_0011;
 pub const NO_SPACE: u32 = 0x8001_001C;
@@ -32,9 +34,16 @@ pub const WAIT_DELETED: u32 = 0x8002_01B5;
 pub const ILLEGAL_COUNT: u32 = 0x8002_01BD;
 pub const UNKNOWN_MUTEX: u32 = 0x8002_01C3;
 pub const MUTEX_LOCKED: u32 = 0x8002_01C4;
-pub const NO_CHANNEL: u32 = 0x8026_0002;
-pub const BAD_CHANNEL: u32 = 0x8026_0003;
+pub const SILENT_CHANNEL: u32 = 0x8026_0001;
 pub const BUSY_CHANNEL: u32 = 0x8026_0002;
+pub const BAD_CHANNEL: u32 = 0x8026_0003;
+pub const NO_CHANNEL: u32 = 0x8026_0005;
+pub const BAD_SOUND_LENGTH: u32 = 0x8026_0006;
+pub const BAD_SOUND_FORMAT: u32 = 0x8026_0007;
+pub const FREE_CHANNEL: u32 = 0x8026_0008;
+pub const BAD_SOUND_RATE: u32 = 0x8026_000A;
+pub const BAD_SOUND_VOLUME: u32 = 0x8026_000B;
+pub const TAKEN_CHANNEL: u32 = 0x8026_8002;
 pub const NO_DATA_TO_LOAD: u32 = 0x8011_0307;
 pub const NO_DATA_FOR_LIST: u32 = 0x8011_03C7;
 pub const BUSY: u32 = 0x8000_0021;

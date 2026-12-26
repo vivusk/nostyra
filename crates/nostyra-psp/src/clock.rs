@@ -23,10 +23,6 @@ pub const fn half_cycle(megahertz: u32) -> u64 {
     }
 }
 
-pub const fn samples(count: u64) -> u64 {
-    count * (SECOND / 100) / 441
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -35,6 +31,5 @@ mod tests {
     fn speeds_are_what_programs_ask_for() {
         assert_eq!([222, 333, 266, 111].map(half_cycle), [3, 2, 3, 6]);
         assert_eq!(PICTURE, 22_222_200);
-        assert_eq!(samples(44_100), SECOND);
     }
 }

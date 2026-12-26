@@ -3,7 +3,7 @@
 //! with steps such as `600` (pictures), `start:5` (a button for so many pictures), `shot`,
 //! `threads:3`, `hash`, `where`, `log` (what the program says), `trace` (all calls of the
 //! system), `quiet`, `save:<file>` and `load:<file>` (states), `ram:<file>`, `kinds` (with the
-//! feature `profile`); `stick:<right>,<down>` leaves the stick there, in percent;
+//! feature `profile`), `sound:<file>` (everything heard since the last one, as WAV); `stick:<right>,<down>` leaves the stick there, in percent;
 //! `stick-in:<folder>` puts the memory stick there.
 
 use std::error::Error;
@@ -46,6 +46,19 @@ fn save_picture(dots: &[u32], path: &Path) -> std::io::Result<()> {
     file.write_all(&bytes.collect::<Vec<u8>>())
 }
 
+fn save_sound(samples: &[i16], path: &str) -> std::io::Result<()> {
+    let size = 2 * samples.len() as u32;
+    let mut bytes = b"RIFF".to_vec();
+    bytes.extend((size + 36).to_le_bytes());
+    bytes.extend(b"WAVEfmt \x10\0\0\0\x01\0\x02\0");
+    bytes.extend(44_100_u32.to_le_bytes());
+    bytes.extend((4 * 44_100_u32).to_le_bytes());
+    bytes.extend(b"\x04\0\x10\0data");
+    bytes.extend(size.to_le_bytes());
+    bytes.extend(samples.iter().flat_map(|sample| sample.to_le_bytes()));
+    fs::write(path, bytes)
+}
+
 fn hash(bytes: impl Iterator<Item = u8>) -> u64 {
     bytes.fold(0xCBF2_9CE4_8422_2325, |hash, byte| {
         (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01B3)
@@ -61,6 +74,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     console.set_clock(now);
     let mut frame = 0;
     let mut stick = 0x8080;
+    let mut heard = Vec::new();
     for step in steps {
         let (what, value) = step.split_once(':').unwrap_or((step, ""));
         match what {
@@ -77,6 +91,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                     hash(picture),
                 );
             }
+            "sound" => save_sound(&std::mem::take(&mut heard), value)?,
             "ram" => fs::write(value, &console.memory.ram[..])?,
             "save" => {
                 let mut state = vec![0; console.state_size()];
@@ -114,6 +129,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 let start = now();
                 for _ in 0..count {
                     console.run_picture(true);
+                    heard.extend_from_slice(&console.audio);
                 }
                 frame += count;
                 let time = (now() - start) / f64::from(count.max(1));

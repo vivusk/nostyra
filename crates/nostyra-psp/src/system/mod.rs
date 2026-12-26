@@ -7,6 +7,7 @@ pub mod errors;
 pub mod files;
 pub mod film;
 pub mod graphics;
+pub mod mixer;
 pub mod savedata;
 pub mod sound;
 pub mod sync;
@@ -305,11 +306,15 @@ pub struct Channel {
     pub is_reserved: bool,
     pub length: u32,
     pub format: u32,
+    /// Samples per second.
+    pub rate: u32,
+    /// To the left and to the right.
+    pub volume: [u32; 2],
     /// When it has played everything.
     pub free_at: u64,
 }
 
-state_fields!(Channel: is_reserved, length, format, free_at);
+state_fields!(Channel: is_reserved, length, format, rate, volume, free_at);
 
 /// A dialog of the system.
 #[derive(Clone, Copy, Default)]
@@ -383,6 +388,7 @@ pub struct Kernel {
     pub has_volatile: bool,
     pub umd_callback: u32,
     pub film: film::Film,
+    pub mixer: mixer::Mixer,
 
     /// How many threads and objects there are at most: behind them the tables are empty.
     /// These come from the tables and are not in a state.
@@ -450,6 +456,7 @@ impl StateItem for Kernel {
             has_volatile,
             umd_callback,
             film,
+            mixer,
         );
     }
 }
@@ -499,6 +506,7 @@ impl Kernel {
             has_volatile: false,
             umd_callback: 0,
             film: film::Film::default(),
+            mixer: mixer::Mixer::default(),
             threads_end: 0,
             objects_end: 0,
         }

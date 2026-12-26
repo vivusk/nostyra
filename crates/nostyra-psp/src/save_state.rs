@@ -2,7 +2,7 @@
 
 use nostyra_core_kit::{SavedState, StateCodec};
 
-use crate::clock::{half_cycle, PICTURE};
+use crate::clock::{half_cycle, PICTURE, SECOND};
 use crate::console::Console;
 use crate::system::files::lose_writers;
 use crate::system::THREADS;
@@ -45,6 +45,7 @@ impl SavedState for Console {
         codec.field("cpu", &mut self.cpu);
         codec.field("kernel", &mut self.kernel);
         self.bus.ge.sync(codec);
+        codec.field("speaker", &mut self.speaker);
         if codec.is_loading() {
             self.after_loading();
         }
@@ -76,6 +77,17 @@ impl Console {
             thread.cpu.r[0] = 0;
             thread.cpu_before.r[0] = 0;
         }
+        for channel in &mut kernel.channels {
+            // As long as the longest piece takes at the lowest rate, for every thread.
+            channel.free_at = channel
+                .free_at
+                .min(self.clock + 9 * THREADS as u64 * SECOND);
+            channel.length = channel.length.min(65_472);
+            if channel.rate != 0 {
+                channel.rate = channel.rate.clamp(8_000, 48_000);
+            }
+        }
+        self.speaker.go_to(self.clock);
         for list in &mut kernel.lists {
             list.list.depth = list.list.depth.min(list.list.stack.len() as u32);
         }
