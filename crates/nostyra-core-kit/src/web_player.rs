@@ -19,7 +19,7 @@ pub enum SavedMemory {
     Battery,
     /// [`Memory::Clock`].
     Clock,
-    /// [`Machine::save_file`].
+    /// [`Machine::save_file`], unless it is named after the game (`named_file`).
     SaveFile,
 }
 
@@ -35,8 +35,20 @@ impl SavedMemory {
         match self {
             Self::Battery => machine.memory(Memory::Battery),
             Self::Clock => machine.memory(Memory::Clock),
+            Self::SaveFile if machine.save_file_name().is_some() => &mut [],
             Self::SaveFile => machine.save_file().map_or(&mut [], |(_, memory)| memory),
         }
+    }
+}
+
+/// One of the files that the machine names after the game: [`Machine::save_file`] if it has
+/// such a name, then those of [`Machine::more_save_files`].
+fn named_file<M: Machine>(machine: &mut M, index: usize) -> Option<(String, &mut [u8])> {
+    let name = machine.save_file_name();
+    let more = index.checked_sub(usize::from(name.is_some()));
+    match (name, more) {
+        (Some(name), None) => machine.save_file().map(|(_, memory)| (name, memory)),
+        (_, more) => machine.more_save_files().into_iter().nth(more?),
     }
 }
 
@@ -210,6 +222,32 @@ impl<M: Machine> WebPlayer<M> {
         }
         let shared = memory.len().min(self.buffer.len());
         memory[..shared].copy_from_slice(&self.buffer[..shared]);
+        true
+    }
+
+    /// Puts the name of a file that the machine names after the game into the buffer; 0
+    /// behind the last one.
+    pub fn named_file_name(&mut self, index: usize) -> usize {
+        let file = self.machine.as_mut().and_then(|m| named_file(m, index));
+        let name = file.map(|(name, _)| name).unwrap_or_default();
+        self.answer(name.as_bytes())
+    }
+
+    /// Puts a copy of that file's memory into the buffer; 0 behind the last one.
+    pub fn read_named_file(&mut self, index: usize) -> usize {
+        let file = self.machine.as_mut().and_then(|m| named_file(m, index));
+        let bytes = file.map(|(_, memory)| memory.to_vec()).unwrap_or_default();
+        self.answer(&bytes)
+    }
+
+    /// Fills that memory from the buffer. A file of another size is refused.
+    pub fn write_named_file(&mut self, index: usize) -> bool {
+        let file = self.machine.as_mut().and_then(|m| named_file(m, index));
+        let memory = file.map(|(_, memory)| memory);
+        let Some(memory) = memory.filter(|memory| memory.len() == self.buffer.len()) else {
+            return false;
+        };
+        memory.copy_from_slice(&self.buffer);
         true
     }
 

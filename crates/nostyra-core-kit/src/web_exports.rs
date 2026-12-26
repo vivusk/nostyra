@@ -169,6 +169,22 @@ macro_rules! export_web_player {
                     .is_some_and(|kind| player(|player| player.write_memory(kind)))
             }
 
+            /// The files that the machine names after the game, counted from 0.
+            #[no_mangle]
+            pub extern "C" fn web_named_file_name(index: usize) -> usize {
+                player(|player| player.named_file_name(index))
+            }
+
+            #[no_mangle]
+            pub extern "C" fn web_read_named_file(index: usize) -> usize {
+                player(|player| player.read_named_file(index))
+            }
+
+            #[no_mangle]
+            pub extern "C" fn web_write_named_file(index: usize) -> bool {
+                player(|player| player.write_named_file(index))
+            }
+
             #[no_mangle]
             pub extern "C" fn web_save_state() -> usize {
                 player(|player| player.save_state())
