@@ -532,6 +532,26 @@ impl Bus {
 mod tests {
     use super::*;
 
+    /// Settings from the manual's table (§3.5.1): 240 lines, 480 lines, and a monitor.
+    #[test]
+    fn televisions_have_their_own_pace() {
+        let modes = [
+            (0x0106_0359, 0x140, 0, 59.83, false),
+            (0x020C_0359, 0x150, 0, 60.05, false),
+            (0x0138_035F, 0x180, 0, 49.92, true),
+            (0x0270_035F, 0x190, 0, 50.08, true),
+            (0x020C_0359, 0x100, 1 << 23, 59.94, false),
+        ];
+        for (load, control, show, rate, is_pal) in modes {
+            let mut registers = Registers([0; REGISTERS]);
+            registers.set(reg::SYNC_LOAD, load);
+            registers.set(reg::SYNC_CONTROL, control);
+            registers.set(reg::SHOW_CONTROL, show);
+            assert!((registers.frame_rate() - rate).abs() < 0.01, "{load:X}");
+            assert_eq!(registers.is_pal(), is_pal);
+        }
+    }
+
     #[test]
     fn the_beam_is_where_the_time_says() {
         let mut registers = Registers([0; REGISTERS]);

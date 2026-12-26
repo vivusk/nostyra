@@ -109,7 +109,8 @@ pub struct Settings {
     resonance: i32,
 }
 
-/// Both envelopes move by this much in 32768ths of a step per sample.
+/// The volume moves by this much in 32768ths of a step per sample, and the filter by twice as
+/// much.
 fn speed(rate: u32) -> u32 {
     match rate {
         0 | 1 => 0,
@@ -540,7 +541,7 @@ impl Voice {
             self.level = (self.level + steps).min(SILENT);
         }
         if let Some(cutoffs) = settings.cutoffs {
-            self.cutoff_part += speed(settings.filter_rates[phase]);
+            self.cutoff_part += speed(settings.filter_rates[phase]) * 2;
             let steps = self.cutoff_part >> 15;
             self.cutoff_part &= 0x7FFF;
             let target = cutoffs[phase + 1];
@@ -566,6 +567,38 @@ impl Voice {
             }
             phase::RELEASE if self.level >= SILENT => self.is_on = false,
             _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Times in milliseconds from 8 to 0x1FF8, from the manual's table 8-14. The chip's own
+    /// steps are a bit coarser.
+    #[test]
+    fn the_filter_moves_as_fast_as_the_manual_says() {
+        for (rate, time) in [(20, 680.0), (24, 172.0), (28, 44.0), (30, 22.0), (31, 14.0)] {
+            let mut registers = [0; 18];
+            registers[4] = 0x1F;
+            registers[5] = 15 << 10;
+            registers[11] = 8;
+            registers[12..16].fill(0x1FF8);
+            registers[16] = rate << 8;
+            registers[17] = rate << 8 | rate;
+            let settings = Settings::new(&registers);
+            let mut voice = Voice {
+                cutoff: 8,
+                ..Voice::default()
+            };
+            let mut samples = 0;
+            while voice.cutoff < 0x1FF8 {
+                voice.move_envelopes(&settings);
+                samples += 1;
+            }
+            let took = f64::from(samples) / 44.1;
+            assert!((took / time - 1.0).abs() < 0.12, "{rate}: {took} ms");
         }
     }
 }
