@@ -32,7 +32,8 @@ pub struct CoreSession {
     pub(crate) ctx: *mut HostContext,
     pub(crate) initialized: bool,
     pub(crate) game_loaded: bool,
-    /// Kept alive for the session: some cores reference the ROM buffer/path after load.
+    /// Kept alive for the session: some cores reference the ROM buffer/path after load
+    /// (`drop_rom_data`: for those that do not).
     pub(crate) rom_data: Vec<u8>,
     pub(crate) rom_path: CString,
     pub(crate) core_info: CoreInfo,

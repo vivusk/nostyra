@@ -64,6 +64,13 @@ impl CoreSession {
         self.game_loaded = true;
         Ok(())
     }
+
+    /// Frees the host's copy of the game file, once it is loaded. Only for cores that made
+    /// a copy of their own: others may use the pointer until they are closed, as libretro
+    /// lets them.
+    pub fn drop_rom_data(&mut self) {
+        self.rom_data = Vec::new();
+    }
 }
 
 #[cfg(test)]

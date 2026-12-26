@@ -139,6 +139,23 @@ fn position(log: &[String], entry: &str) -> usize {
 }
 
 #[test]
+fn game_file_is_kept_until_it_is_dropped_on_request() {
+    let _serial = serial();
+    let mut session = start(&FakeProvider::default()).expect("session loads");
+    assert!(!session.rom_data.is_empty());
+    session.drop_rom_data();
+    assert_eq!(session.rom_data.capacity(), 0);
+    session
+        .run_frame(
+            &mut NullVideoSink::default(),
+            &mut NullAudioSink::default(),
+            &mut NullInputSource,
+        )
+        .expect("frame runs");
+    session.reset();
+}
+
+#[test]
 fn session_follows_the_hw_lifecycle_order_end_to_end() {
     let _serial = serial();
     let mut session = start(&FakeProvider::default()).expect("session loads");
