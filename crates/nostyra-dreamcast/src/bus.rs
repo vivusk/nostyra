@@ -127,7 +127,8 @@ impl Bus {
     }
 
     /// Puts back what follows from the rest of a state.
-    pub fn after_loading(&mut self) {
+    pub fn after_loading(&mut self, clock: u64) {
+        self.aica.after_loading(clock);
         self.waiting.forget();
         (self.has_read_changing, self.has_new_code, self.has_fault) = (false, false, false);
         self.pvr.tiles.after_loading();
@@ -267,8 +268,7 @@ impl Bus {
             }
             0x0080_0000..=0x00FF_FFFF => {
                 self.has_read_changing = true;
-                self.aica.catch_up(self.now);
-                self.aica.read_memory(place, size)
+                self.aica.read_memory(place, size, self.now)
             }
             // No modem.
             0x0060_0000..=0x0060_07FF => 0,
@@ -290,8 +290,7 @@ impl Bus {
             }
             0x0071_0000..=0x0071_000B => self.aica.write_calendar(place & 15, value, self.now),
             0x0080_0000..=0x00FF_FFFF => {
-                self.aica.catch_up(self.now);
-                self.aica.write_memory(place, size, value);
+                self.aica.write_memory(place, size, value, self.now);
             }
             _ => self.unknown("write", place, size),
         }
@@ -325,10 +324,7 @@ impl Bus {
                 Event::MapleDone => self.finish_maple(),
                 Event::Drive => self.drive_event(memory.again(), time),
                 Event::SoundDma => self.finish_sound_dma(),
-                Event::Sound => {
-                    self.aica.catch_up(time);
-                    self.after_sound();
-                }
+                Event::Sound => self.sound_event(time),
             }
         }
         self.next_event = self.due.iter().copied().min().unwrap_or(NEVER);

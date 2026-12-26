@@ -60,7 +60,7 @@ impl SavedState for Console {
         codec.bytes(&mut bus.own_cache[..]);
         if codec.is_loading() {
             self.memory.parts().forget_everything();
-            self.bus.after_loading();
+            self.bus.after_loading(self.clock);
         }
     }
 }

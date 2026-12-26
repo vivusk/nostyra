@@ -6,7 +6,8 @@ use nostyra_core_kit::{
     AvInfo, Content, Input, Machine, Memory, Outputs, Picture, Startup, MAX_PORTS,
 };
 
-use crate::console::{Console, SAMPLE_RATE};
+use crate::aica::SAMPLE_RATE;
+use crate::console::Console;
 
 const THREADS_OPTION: &CStr = c"nostyra_dreamcast_threads";
 /// `RETRO_DEVICE_NONE`.

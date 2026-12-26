@@ -6,6 +6,7 @@
 #![deny(unsafe_code)]
 
 mod aica;
+mod arm;
 mod asic;
 mod bios;
 pub mod bus;
@@ -35,4 +36,5 @@ mod sound_dma;
 mod texture;
 mod tile;
 mod tiles;
+mod voice;
 mod vram;

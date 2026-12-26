@@ -4,7 +4,7 @@ use std::io::Read;
 use std::path::Path;
 
 use crate::bios;
-use crate::bus::{Bus, CLOCK};
+use crate::bus::{Bus, Event};
 use crate::cpu::Cpu;
 use crate::disc::Discs;
 use crate::memory::MemoryBox;
@@ -12,7 +12,6 @@ use crate::output::{show, shown_areas, Picture};
 use crate::profile::Unit;
 use crate::run::run;
 
-pub const SAMPLE_RATE: u32 = 44_100;
 /// More than fits into memory, with everything for a debugger.
 const LARGEST_PROGRAM: u64 = 64 << 20;
 
@@ -94,6 +93,7 @@ impl Console {
         // The head of a disc would cover some of this.
         bios::start(&mut self.cpu, &mut memory, &self.bus.flash);
         self.bus.start_video();
+        self.bus.schedule(Event::Sound, 0);
         Ok(())
     }
 
@@ -123,7 +123,6 @@ impl Console {
 
     /// Runs until the beam has drawn a picture.
     pub fn run_picture(&mut self, wants_video: bool, wants_audio: bool) {
-        let start = self.clock;
         loop {
             let is_end = self.bus.handle_events(self.memory.parts(), self.clock);
             if let Some((level, code)) = self.bus.pending_interrupt() {
@@ -147,12 +146,12 @@ impl Console {
         }
         self.bus.now = self.clock;
         self.bus.maple_at_picture_end(&mut self.memory.parts());
+        self.bus.aica.finish(self.clock);
         self.audio.clear();
         if wants_audio {
-            let samples = |time: u64| time * u64::from(SAMPLE_RATE) / CLOCK;
-            let count = samples(self.clock) - samples(start);
-            self.audio.resize(2 * count as usize, 0);
+            std::mem::swap(&mut self.audio, &mut self.bus.aica.chip.heard);
         }
+        self.bus.aica.chip.heard.clear();
         if wants_video {
             self.show();
         }

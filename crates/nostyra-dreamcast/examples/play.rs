@@ -1,7 +1,8 @@
 //! Runs a game and saves pictures of it, and says what it took:
 //! `cargo run --release -p nostyra-dreamcast --example play -- <game> <folder> <step>...`
 //! with steps such as `600` (frames), `start:5` (a button for so many frames), `shot`,
-//! `save:<file>`, `load:<file>`, `ram:<file>`, `threads:3`, `hash`, `messages`, `where`.
+//! `save:<file>`, `load:<file>`, `ram:<file>`, `threads:3`, `hash`, `messages`, `where`;
+//! `sound:<file>` writes what was heard since the last one as a WAV file.
 
 #[path = "../tests/random/mod.rs"]
 #[allow(dead_code)]
@@ -39,6 +40,21 @@ fn save_picture(console: &Console, path: &Path) -> std::io::Result<()> {
     file.write_all(&bytes)
 }
 
+fn save_sound(samples: &[i16], path: &str) -> std::io::Result<()> {
+    let size = 2 * samples.len() as u32;
+    let mut file = Vec::from(*b"RIFF");
+    file.extend((36 + size).to_le_bytes());
+    file.extend(b"WAVEfmt ");
+    // 16 bytes of format: PCM with two channels, 44,100 Hz, 16 bits.
+    for number in [16, 2 << 16 | 1, 44_100, 176_400, 16 << 16 | 4] {
+        file.extend(u32::to_le_bytes(number));
+    }
+    file.extend(b"data");
+    file.extend(size.to_le_bytes());
+    file.extend(samples.iter().flat_map(|sample| sample.to_le_bytes()));
+    fs::write(path, file)
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [game, folder, steps @ ..] = &args[..] else {
@@ -47,6 +63,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut console = Console::open(Path::new(game))?;
     console.bus.profile.clock = Some(now);
     let mut frame = 0;
+    let mut sound = Vec::new();
     for step in steps {
         let (what, value) = step.split_once(':').unwrap_or((step, ""));
         match what {
@@ -79,6 +96,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 );
             }
             "threads" => console.set_threads(value.parse()?),
+            "sound" => save_sound(&std::mem::take(&mut sound), value)?,
             "messages" => console.bus.messages.is_on = true,
             "where" => println!("{}", console.describe()),
             _ => {
@@ -98,6 +116,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                             audio: true,
                         },
                     );
+                    sound.extend_from_slice(&console.audio);
                 }
                 frame += frames;
                 let time = (now() - start) / f64::from(frames.max(1));

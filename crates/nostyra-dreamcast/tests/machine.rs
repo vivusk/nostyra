@@ -76,7 +76,10 @@ fn a_loaded_state_goes_on_like_the_machine_it_came_from() {
     let mut other = load_program();
     for console in [&mut other, &mut console] {
         assert!(console.load_state(&early));
-        assert_eq!(state(console), early);
+        // Where they differ says more than all their bytes.
+        let again = state(console);
+        assert_eq!(again.len(), early.len());
+        assert_eq!(again.iter().zip(&early).position(|(a, b)| a != b), None);
         run(console, 6, ALL);
         assert_eq!(hash(&state(console)), expected);
     }
