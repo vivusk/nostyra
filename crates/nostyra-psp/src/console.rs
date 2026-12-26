@@ -44,6 +44,8 @@ pub struct Console {
     pub traces_calls: bool,
     program: Vec<u8>,
     program_path: String,
+    /// Tells games apart.
+    pub id: u64,
 }
 
 impl Console {
@@ -66,7 +68,7 @@ impl Console {
             } else {
                 data
             };
-            return Self::start(program, "ms0:/PSP/GAME/NOSTYRA/EBOOT.PBP", None);
+            return Self::with_program(program);
         }
         drop(file);
         let mut disc = Disc::open(path)?;
@@ -80,6 +82,11 @@ impl Console {
                 .ok_or_else(elf::encrypted)?;
         }
         Self::start(program, "disc0:/PSP_GAME/SYSDIR/EBOOT.BIN", Some(disc))
+    }
+
+    /// Starts a program that comes without a disc.
+    pub fn with_program(program: Vec<u8>) -> Result<Self, String> {
+        Self::start(program, "ms0:/PSP/GAME/NOSTYRA/EBOOT.PBP", None)
     }
 
     fn start(program: Vec<u8>, path: &str, disc: Option<Disc>) -> Result<Self, String> {
@@ -105,8 +112,12 @@ impl Console {
             traces_calls: false,
             program: Vec::new(),
             program_path: path.to_owned(),
+            id: 0,
         };
         console.boot(&program)?;
+        console.id = program.iter().fold(0xCBF2_9CE4_8422_2325, |id, &byte| {
+            (id ^ u64::from(byte)).wrapping_mul(0x100_0000_01B3)
+        });
         console.program = program;
         Ok(console)
     }
@@ -336,8 +347,14 @@ impl Console {
             .min(self.kernel.next_gap)
     }
 
-    /// Runs until the next gap between two pictures begins, and shows the one before it.
-    pub fn run_picture(&mut self) {
+    /// How many threads help this one to draw. The pictures are always the same.
+    pub fn set_threads(&mut self, helpers: usize) {
+        self.bus.ge.renderer.set_threads(helpers);
+    }
+
+    /// Runs until the next gap between two pictures begins, and shows the one before it if
+    /// somebody wants to see it. Programs may read what they draw, so it is drawn anyway.
+    pub fn run_picture(&mut self, video: bool) {
         let end = self.kernel.next_gap;
         let mut calls = 0;
         while self.kernel.next_gap == end {
@@ -367,7 +384,9 @@ impl Console {
                 _ => self.stop_lost(),
             }
         }
-        self.show();
+        if video {
+            self.show();
+        }
     }
 
     /// The program went to a place where it cannot go on.

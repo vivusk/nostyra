@@ -2,7 +2,7 @@
 //! `cargo run --release -p nostyra-psp --example play -- <game> <folder> <step>...`
 //! with steps such as `600` (pictures), `start:5` (a button for so many pictures), `shot`,
 //! `threads:3`, `hash`, `where`, `log` (what the program says), `trace` (all calls of the
-//! system), `quiet`, `ram:<file>`; `stick:<right>,<down>` leaves the stick there, in percent.
+//! system), `quiet`, `save:<file>` and `load:<file>` (states), `ram:<file>`, `kinds` (with the feature `profile`); `stick:<right>,<down>` leaves the stick there, in percent.
 
 use std::error::Error;
 use std::fs;
@@ -11,6 +11,7 @@ use std::path::Path;
 use std::sync::OnceLock;
 use std::time::Instant;
 
+use nostyra_core_kit::SavedState;
 use nostyra_psp_libretro::console::{Console, HIGH, WIDE};
 
 const BUTTONS: [(&str, u32); 12] = [
@@ -76,13 +77,25 @@ fn main() -> Result<(), Box<dyn Error>> {
                 );
             }
             "ram" => fs::write(value, &console.memory.ram[..])?,
-            "threads" => console.bus.ge.renderer.set_threads(value.parse()?),
+            "save" => {
+                let mut state = vec![0; console.state_size()];
+                console.save_state(&mut state);
+                fs::write(value, state)?;
+            }
+            "load" => {
+                if !console.load_state(&fs::read(value)?) {
+                    return Err("the state does not fit".into());
+                }
+            }
+            "threads" => console.set_threads(value.parse()?),
             "log" => console.log = Some(|text| println!("  {text}")),
             "trace" => {
                 console.log = Some(|text| println!("  {text}"));
                 console.traces_calls = true;
             }
             "quiet" => console.traces_calls = false,
+            #[cfg(feature = "profile")]
+            "kinds" => println!("{}", console.kinds()),
             "where" => println!("{}", console.describe()),
             "stick" => {
                 let (right, down) = value.split_once(',').ok_or("stick:<right>,<down>")?;
@@ -98,7 +111,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 let before = console.costs();
                 let start = now();
                 for _ in 0..count {
-                    console.run_picture();
+                    console.run_picture(true);
                 }
                 frame += count;
                 let time = (now() - start) / f64::from(count.max(1));

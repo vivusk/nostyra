@@ -5,6 +5,8 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 
+use nostyra_core_kit::StateCodec;
+
 use crate::ge_state::{cmd, float, State};
 use crate::geometry::{join, project, Draw, Setup, BAND, BANDS};
 use crate::memory::{in_ram, plain, Memory};
@@ -174,6 +176,20 @@ impl Ge {
             self.textures
                 .retain(|_, texture| now - texture.used < PATIENCE);
         }
+    }
+
+    /// What a save state has of it. Nothing may be on its way.
+    pub fn sync(&mut self, codec: &mut StateCodec<'_>) {
+        for page in 0..PAGES {
+            for word in self.pages.page(page).iter_mut() {
+                codec.item(word);
+            }
+        }
+        codec.bytes(&mut self.palette[..]);
+        codec.field("is hidden", &mut self.is_hidden);
+        codec.field("vertices", &mut self.vertices);
+        codec.field("indices", &mut self.indices);
+        self.state.sync(codec);
     }
 
     /// Memory has changed as a whole.

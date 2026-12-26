@@ -1,5 +1,7 @@
 //! What the commands of the graphics engine have set, as the threads that draw need it.
 
+use nostyra_core_kit::StateCodec;
+
 /// Commands, and at the same time the registers that they set. Each has 24 bits.
 pub mod cmd {
     pub const VERTICES: usize = 0x01;
@@ -165,6 +167,18 @@ impl State {
             projection: [0.0; 16],
             texture: [0.0; 12],
             bones: [[0.0; 12]; 8],
+        }
+    }
+
+    pub fn sync(&mut self, codec: &mut StateCodec<'_>) {
+        codec.field("registers", &mut self.regs);
+        let bones = self.bones.iter_mut().flatten();
+        let numbers = self.world.iter_mut().chain(&mut self.view);
+        let numbers = numbers.chain(&mut self.projection).chain(&mut self.texture);
+        for number in numbers.chain(bones) {
+            let mut bits = number.to_bits();
+            codec.item(&mut bits);
+            *number = f32::from_bits(bits);
         }
     }
 
