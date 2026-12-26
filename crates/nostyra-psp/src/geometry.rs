@@ -330,7 +330,8 @@ struct Builder<'a> {
     setup: &'a Setup,
     warp: Warp<'a>,
     needs: Needs,
-    /// The sign of the area of faces that are not drawn.
+    /// The sign of the area of faces that are not drawn: rows go down, so areas are above 0
+    /// for corners that go round clockwise.
     hidden: Option<bool>,
     levels: usize,
 }
@@ -511,7 +512,7 @@ pub fn bake(chunk: &Chunk) -> Baked {
             setup,
             warp,
             needs,
-            hidden: hides.then(|| state.is_on(cmd::FACE)),
+            hidden: hides.then(|| !state.is_on(cmd::FACE)),
             levels,
         };
         let indices = draw.indices.map(|at| &chunk.indices[at..at + draw.count]);
