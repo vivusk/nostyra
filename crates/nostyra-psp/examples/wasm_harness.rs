@@ -8,6 +8,10 @@
 #[allow(dead_code)]
 mod random;
 
+#[path = "../tests/h264/mod.rs"]
+#[allow(dead_code)]
+mod streams;
+
 use std::cell::RefCell;
 use std::io;
 use std::path::Path;
@@ -17,6 +21,7 @@ use content_file_source::{with_source, ContentFile, ContentFileSource, PagedFile
 use nostyra_core_kit::{Input, Machine, Outputs, SavedState};
 use nostyra_psp_libretro::console::Console;
 use nostyra_psp_libretro::costs::Costs;
+use nostyra_psp_libretro::h264::{Decoder, Picture};
 
 struct Harness {
     console: Option<Console>,
@@ -105,6 +110,22 @@ fn with<T: Default>(what: impl FnOnce(&mut Console, &mut Vec<u8>) -> T) -> T {
             .as_mut()
             .map_or_else(T::default, |console| what(console, buffer))
     })
+}
+
+/// How many of the small films end as with another decoder.
+#[unsafe(no_mangle)]
+pub extern "C" fn right_films() -> usize {
+    let films = streams::STREAMS.into_iter();
+    let is_right =
+        |&(stream, count, sum): &(&[u8], usize, u64)| streams::run(stream, |_| {}) == (count, sum);
+    films.filter(is_right).count()
+}
+
+/// Decodes the film in the buffer, and gives the sum of its pictures.
+#[unsafe(no_mangle)]
+pub extern "C" fn film() -> u64 {
+    let stream = HARNESS.with_borrow_mut(|harness| std::mem::take(&mut harness.buffer));
+    streams::run(&stream, |_| {}).1
 }
 
 /// Makes room for `size` bytes and returns where they go.

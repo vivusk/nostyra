@@ -19,7 +19,7 @@ const DATA: u32 = 0x0891_0000;
 const NAMES: u32 = 0x0892_0000;
 const TEXT: u32 = 0x0893_0000;
 
-fn call(c: &mut Console, name: &str, arguments: &[u32]) -> u32 {
+pub fn call(c: &mut Console, name: &str, arguments: &[u32]) -> u32 {
     c.kernel.imports[0] = hash_of(name).expect("there is such a function");
     c.find_functions();
     c.cpu.r[reg::A0..reg::A0 + arguments.len()].copy_from_slice(arguments);

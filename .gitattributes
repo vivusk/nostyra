@@ -33,4 +33,5 @@ test-assets/roms/*.cso binary
 *.lnx binary
 *.lyx binary
 *.bll binary
+*.h264 binary
 test-assets/roms/*.o binary

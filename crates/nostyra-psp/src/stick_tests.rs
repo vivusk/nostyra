@@ -187,6 +187,182 @@ fn an_interrupted_flush_is_finished_or_forgotten() {
 }
 
 #[test]
+fn an_interrupted_flush_waits_until_it_can_be_finished() {
+    let folder = Folder::new("waits");
+    let write = |name: &str, bytes: &str| {
+        fs::write(folder.0.join(name), bytes).expect("it can be written");
+    };
+    write(&format!("ONE{UNFINISHED}"), "new");
+    write(&format!("TWO{UNFINISHED}"), "new");
+    write(COMPLETE, "ONE\nTWO\nend");
+    let blocked = folder.0.join("TWO");
+    fs::create_dir(&blocked).expect("there is room");
+    let mut stick = folder.stick();
+    assert!(stick.notice.take().is_some_and(|text| text.contains("TWO")));
+    // Other files go on.
+    for (name, bytes) in [("THREE", b"3"), ("FOUR", b"4"), ("ONE", b"1")] {
+        assert_eq!(stick.put_one(name, bytes, 1), Ok(()));
+    }
+    assert_eq!(stick.flush(), Ok(()));
+    assert!(stick.notice.take().is_some_and(|text| text.contains("TWO")));
+    let left = format!("TWO{UNFINISHED}");
+    let expected = [
+        ("FOUR", "4"),
+        ("ONE", "1"),
+        ("THREE", "3"),
+        (&left, "new"),
+        (COMPLETE, "TWO\nend"),
+    ];
+    assert_eq!(folder.content(), pairs(&expected));
+    fs::remove_dir(&blocked).expect("it is empty");
+    assert_eq!(stick.flush(), Ok(()));
+    assert_eq!(stick.notice, None);
+    let expected = [("FOUR", "4"), ("ONE", "1"), ("THREE", "3"), ("TWO", "new")];
+    assert_eq!(folder.content(), pairs(&expected));
+    // The program sees it now.
+    assert_eq!(stick.read_all("TWO").as_deref(), Some(&b"new"[..]));
+
+    // A list that is there but cannot be read.
+    write(&left, "newer");
+    fs::create_dir(folder.0.join(COMPLETE)).expect("there is room");
+    assert!(folder.stick().notice.is_some());
+    assert!(folder.0.join(&left).is_file());
+}
+
+/// What a flush leaves that was stopped when its list was there.
+#[cfg(unix)]
+fn interrupt(folder: &Folder, files: &[(&str, &str)]) {
+    for (name, bytes) in files {
+        let name = folder.0.join(format!("{name}{UNFINISHED}"));
+        fs::write(name, bytes).expect("there is room");
+    }
+    let names = files.iter().map(|(name, _)| *name);
+    write_list(&folder.0, names).expect("there is room");
+}
+
+/// Whether files of a directory can have other names.
+#[cfg(unix)]
+fn allow(folder: &Folder, is_allowed: bool) {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = fs::Permissions::from_mode(if is_allowed { 0o755 } else { 0o555 });
+    fs::set_permissions(folder.0.join("S"), mode).expect("it is ours");
+}
+
+#[cfg(unix)]
+#[test]
+fn files_that_wait_are_known_when_they_have_moved() {
+    let folder = Folder::new("moves");
+    let mut stick = folder.stick();
+    for name in ["S/ONE", "S/TWO", "S/FOUR"] {
+        assert_eq!(stick.put_one(name, b"old", 1), Ok(()));
+    }
+    drop(stick);
+    let names = ["S/ONE", "S/TWO", "S/THREE", "S/FOUR"];
+    interrupt(&folder, &names.map(|name| (name, "newer")));
+    allow(&folder, false);
+    let mut stick = folder.stick();
+    assert_eq!(stick.read_all("S/ONE").as_deref(), Some(&b"old"[..]));
+    assert_eq!(stick.put_one("S/TWO", b"newest", 1), Ok(()));
+    // The complete one must not be written over while it waits.
+    assert!(stick
+        .flush()
+        .is_err_and(|text| text.contains("S/FOUR") || text.contains("S/TWO")));
+    assert!(stick.remove("S/FOUR"));
+    allow(&folder, true);
+    assert_eq!(stick.flush(), Ok(()));
+    for (name, bytes) in [
+        ("S/ONE", "newer"),
+        ("S/THREE", "newer"),
+        ("s/two", "newest"),
+    ] {
+        assert_eq!(stick.size(name) as usize, bytes.len());
+        assert_eq!(stick.read_all(name).as_deref(), Some(bytes.as_bytes()));
+    }
+    assert!(!stick.is_file("S/FOUR"));
+    let expected = [
+        ("S/ONE", "newer"),
+        ("S/THREE", "newer"),
+        ("S/TWO", "newest"),
+    ];
+    assert_eq!(folder.content(), pairs(&expected));
+    assert_eq!(stick.put_one("S/THREE", b"last", 1), Ok(()));
+    assert_eq!(stick.flush(), Ok(()));
+}
+
+#[cfg(unix)]
+#[test]
+fn what_is_deleted_does_not_wait() {
+    let folder = Folder::new("gone");
+    let mut stick = folder.stick();
+    assert_eq!(stick.put_one("S/ONE", b"old", 1), Ok(()));
+    drop(stick);
+    interrupt(&folder, &[("S/ONE", "newer")]);
+    let place = folder.0.join("S/ONE");
+    fs::remove_file(&place).expect("it is there");
+    let mut stick = folder.stick();
+    assert_eq!(stick.read_all("S/ONE").as_deref(), Some(&b"newer"[..]));
+    // Something is in the way now.
+    interrupt(&folder, &[("S/ONE", "newest")]);
+    fs::remove_file(&place).expect("it is there");
+    fs::create_dir(&place).expect("there is room");
+    assert!(stick.remove("S/ONE"));
+    assert_eq!(stick.flush(), Ok(()));
+    fs::remove_dir(&place).expect("it is empty");
+    assert_eq!(folder.content(), []);
+    assert_eq!(stick.flush(), Ok(()));
+    assert_eq!(folder.content(), []);
+}
+
+/// The files of a new save are complete, but one of them cannot take its place at once.
+#[cfg(unix)]
+#[test]
+fn one_refusal_does_not_stop_later_saves() {
+    let folder = Folder::new("refused");
+    let both = |what: &str| {
+        let file = |name: &str| (name.to_owned(), what.as_bytes().to_vec());
+        vec![file("S/ONE"), file("S/TWO")]
+    };
+    let mut is_refused = false;
+    // Somebody holds the directory right when the list is there. That needs some luck.
+    for _ in 0..200 {
+        let _ = fs::remove_dir_all(folder.0.join("S"));
+        let _ = fs::remove_file(folder.0.join(COMPLETE));
+        fs::create_dir(folder.0.join("S")).expect("there is room");
+        let mut stick = folder.stick();
+        assert_eq!(stick.put(both("first"), 1), Ok(()));
+        let list = folder.0.join(COMPLETE);
+        let is_over = std::sync::atomic::AtomicBool::new(false);
+        let order = std::sync::atomic::Ordering::SeqCst;
+        let done = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !list.exists() && !is_over.load(order) {
+                    std::hint::spin_loop();
+                }
+                allow(&folder, false);
+            });
+            let done = stick.flush();
+            is_over.store(true, order);
+            done
+        });
+        allow(&folder, true);
+        if done.is_ok() || !list.exists() {
+            continue;
+        }
+        is_refused = true;
+        for what in ["second", "third"] {
+            assert_eq!(stick.put(both(what), 2), Ok(()));
+            assert_eq!(stick.flush(), Ok(()));
+            let expected = pairs(&[("S/ONE", what), ("S/TWO", what)]);
+            assert_eq!(folder.content(), expected);
+        }
+        break;
+    }
+    if !is_refused {
+        println!("nothing was refused");
+    }
+}
+
+#[test]
 fn what_the_stick_does_not_know_is_not_touched() {
     let folder = Folder::new("unknown");
     let deep = "1/2/3/4/5/6/7/8/9/DEEP";
