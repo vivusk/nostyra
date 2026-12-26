@@ -13,6 +13,7 @@ struct Player {
     disc: usize,
     is_open: bool,
     card: [u8; 4],
+    second_card: [u8; 2],
     input: [i16; 4],
     fps: f64,
     message: Option<String>,
@@ -99,6 +100,7 @@ impl Machine for Player {
                 disc: 0,
                 is_open: false,
                 card: [1; 4],
+                second_card: [5; 2],
                 input: [0; 4],
                 fps: 60.0,
                 message: None,
@@ -133,6 +135,7 @@ impl Machine for Player {
             .pointer
             .map(|at| format!("pressed at {at:?} with {triggers:?}"));
         self.card[3] = self.card[3].saturating_add(u8::from(self.is_open));
+        self.second_card[0] += u8::from(input.pointer.is_some());
         self.fps = if self.disc == 0 { 60.0 } else { 50.0 };
     }
 
@@ -163,6 +166,11 @@ impl Machine for Player {
 
     fn save_file_name(&self) -> Option<String> {
         Some(format!("card of {}", self.game))
+    }
+
+    fn more_save_files(&mut self) -> Vec<(String, &mut [u8])> {
+        let name = |number: u32| format!("card {number} of {}", self.game);
+        vec![(name(2), &mut self.second_card[..]), (name(3), &mut [])]
     }
 
     fn discs(&mut self) -> Option<&mut dyn DiscDrive> {
@@ -319,6 +327,9 @@ fn a_machine_with_discs_uses_everything_the_frontend_offers() {
     run(200);
     assert_eq!(SEEN.take(), ["fps 50", "rumble 1 1 1"]);
     assert_eq!(std::fs::read(&card).unwrap(), [1, 1, 1, 2]);
+    let second_card = folder.join("card 2 of a");
+    assert_eq!(std::fs::read(&second_card).unwrap(), [6, 5]);
+    assert!(!folder.join("card 3 of a").exists());
 
     // A refused state says why, and changes nothing.
     let mut state = vec![0u8; retro_serialize_size()];
@@ -332,15 +343,21 @@ fn a_machine_with_discs_uses_everything_the_frontend_offers() {
     assert_eq!(SEEN.take(), ["another disc"]);
     (discs.set_eject_state)(true);
     run(1);
+    IS_PRESSED.set(true);
+    run(1);
+    IS_PRESSED.set(false);
+    SEEN.take();
     retro_unload_game();
     assert_eq!(SEEN.take(), ["rumble 1 0 0", "rumble 1 1 0"]);
-    assert_eq!(std::fs::read(&card).unwrap(), [1, 1, 1, 3]);
+    assert_eq!(std::fs::read(&second_card).unwrap(), [7, 5]);
+    assert_eq!(std::fs::read(&card).unwrap(), [1, 1, 1, 4]);
     assert!(!folder.join("card of a.tmp").exists());
 
     // The file comes back, and one that is not understood is left alone.
     assert!(load(c"/a.disc"));
     retro_unload_game();
-    assert_eq!(std::fs::read(&card).unwrap(), [1, 1, 1, 3]);
+    assert_eq!(std::fs::read(&card).unwrap(), [1, 1, 1, 4]);
+    assert_eq!(std::fs::read(&second_card).unwrap(), [7, 5]);
     std::fs::write(&card, [7; 5]).unwrap();
     assert!(load(c"/a.disc"));
     assert!(SEEN.take()[0].contains("card of a cannot be read"));

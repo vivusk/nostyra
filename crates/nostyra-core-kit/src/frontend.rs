@@ -195,6 +195,8 @@ pub struct Frontend<M> {
     devices: [c_uint; MAX_PORTS],
     machine: Option<M>,
     save_file: Option<SaveFile>,
+    /// In the order of [`Machine::more_save_files`].
+    more_save_files: Vec<SaveFile>,
     set_rumble: Option<SetRumbleFn>,
     /// What the motors were last told to do.
     rumble: [[u16; 2]; MAX_PORTS],
@@ -216,6 +218,7 @@ impl<M: Machine> Frontend<M> {
             devices: Input::NONE.devices,
             machine: None,
             save_file: None,
+            more_save_files: Vec::new(),
             set_rumble: None,
             rumble: [[0; 2]; MAX_PORTS],
             frame_rate: 0.0,
@@ -380,6 +383,13 @@ impl<M: Machine> Frontend<M> {
             self.host.show(problem);
             self.save_file = Some(file);
         }
+        self.more_save_files.clear();
+        for (name, memory) in machine.more_save_files() {
+            let path = self.host.directory(ENV_GET_SAVE_DIRECTORY);
+            let (file, problem) = SaveFile::open(path.map(|path| path.join(name)), memory);
+            self.host.show(problem);
+            self.more_save_files.push(file);
+        }
         if M::HAS_RUMBLE {
             self.set_rumble = self.host.rumble_function();
         }
@@ -398,7 +408,14 @@ impl<M: Machine> Frontend<M> {
                 file.write(memory);
             }
         }
+        if let Some(machine) = &mut self.machine {
+            let files = self.more_save_files.iter_mut();
+            for (file, (_, memory)) in files.zip(machine.more_save_files()) {
+                file.write(memory);
+            }
+        }
         self.save_file = None;
+        self.more_save_files.clear();
         self.shake([[0; 2]; MAX_PORTS]);
         self.set_rumble = None;
         self.machine = None;
@@ -524,6 +541,10 @@ impl<M: Machine> Frontend<M> {
         }
         samples.clear();
         if let (Some(file), Some((_, memory))) = (&mut self.save_file, machine.save_file()) {
+            file.frame_passed(memory);
+        }
+        let files = self.more_save_files.iter_mut();
+        for (file, (_, memory)) in files.zip(machine.more_save_files()) {
             file.frame_passed(memory);
         }
         if M::HAS_RUMBLE {

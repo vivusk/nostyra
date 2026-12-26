@@ -217,6 +217,13 @@ pub trait Machine: SavedState + Send + Sized {
         None
     }
 
+    /// More memories with files of their own, for machines with several cards: the files'
+    /// names, and the memories. Always the same ones in the same order. A file appears once
+    /// its memory changes.
+    fn more_save_files(&mut self) -> Vec<(String, &mut [u8])> {
+        Vec::new()
+    }
+
     fn discs(&mut self) -> Option<&mut dyn DiscDrive> {
         None
     }
