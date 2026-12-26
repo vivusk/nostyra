@@ -30,7 +30,7 @@ const fn lanes() -> [[[u8; 4]; 128]; 4] {
             };
             let mut i = 0;
             while i < 4 {
-                let place = first + i & 3;
+                let place = (first + i) & 3;
                 let (column, row) = if is_row { (place, line) } else { (line, place) };
                 all[size][register][i] = (matrix * 16 + column * 4 + row) as u8;
                 i += 1;
@@ -460,7 +460,7 @@ impl Unit<'_> {
             }),
             0x18 => {
                 let bytes = s[0].to_le_bytes();
-                self.write_as(bytes.map(|byte| u32::from(byte) * 0x0101_0101 >> 1), 3);
+                self.write_as(bytes.map(|byte| (u32::from(byte) * 0x0101_0101) >> 1), 3);
             }
             0x19 => {
                 let bytes = s[0].to_le_bytes();

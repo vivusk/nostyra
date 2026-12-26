@@ -392,7 +392,7 @@ fn cut(word: u32, format: u32) -> u32 {
     let again = |keep: u32, shift: u32, low: u32| word & keep | (word & keep) >> shift & low;
     match format {
         0 => again(0xF8_00F8, 5, 0x07_0007) | again(0xFC00, 6, 0x0300),
-        1 => again(0xF8_F8F8, 5, 0x07_0707) | (word >> 31) * 0xFF00_0000,
+        1 => again(0xF8_F8F8, 5, 0x07_0707) | ((word >> 31) * 0xFF00_0000),
         2 => again(0xF0F0_F0F0, 4, 0x0F0F_0F0F),
         _ => word,
     }

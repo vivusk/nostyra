@@ -96,9 +96,9 @@ impl Pages {
 }
 
 fn copy_out(page: &Words, offset: usize, into: &mut [u8]) {
-    if offset % 4 == 0 && into.len() % 4 == 0 {
+    if offset.is_multiple_of(4) && into.len().is_multiple_of(4) {
         let words = &page[offset / 4..offset / 4 + into.len() / 4];
-        for (bytes, word) in into.chunks_exact_mut(4).zip(words) {
+        for (bytes, word) in into.as_chunks_mut::<4>().0.iter_mut().zip(words) {
             bytes.copy_from_slice(&word.to_le_bytes());
         }
     } else {
@@ -110,9 +110,9 @@ fn copy_out(page: &Words, offset: usize, into: &mut [u8]) {
 }
 
 fn copy_in(page: &mut Words, offset: usize, data: &[u8]) {
-    if offset % 4 == 0 && data.len() % 4 == 0 {
+    if offset.is_multiple_of(4) && data.len().is_multiple_of(4) {
         let words = &mut page[offset / 4..offset / 4 + data.len() / 4];
-        for (word, bytes) in words.iter_mut().zip(data.chunks_exact(4)) {
+        for (word, bytes) in words.iter_mut().zip(data.as_chunks::<4>().0) {
             *word = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
         }
     } else {

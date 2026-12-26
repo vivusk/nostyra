@@ -46,7 +46,7 @@ impl Op {
                 | (d as u64 & 127) << 9
                 | (s as u64 & 127) << 16
                 | (t as u64 & 127) << 23
-                | (size as u64 - 1 & 3) << 30
+                | ((size as u64 - 1) & 3) << 30
                 | number << 32,
         )
     }
@@ -132,6 +132,7 @@ macro_rules! kinds {
             $(costs[Kind::$name as usize] = $cost;)*
             costs
         };
+        #[cfg(feature = "profile")]
         pub const NAMES: &[&str] = &[$(stringify!($name),)*];
     };
 }

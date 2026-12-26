@@ -66,7 +66,7 @@ impl Console {
         } else if let Some(place) = crate::memory::in_ram(address, 512 * 272 * 4) {
             // Some programs show pictures from main memory.
             let dot = if format & 3 == 3 { 4 } else { 2 };
-            for (row, line) in self.picture.chunks_exact_mut(480).enumerate() {
+            for (row, line) in self.picture.as_chunks_mut::<480>().0.iter_mut().enumerate() {
                 let start = place + row * wide as usize * dot;
                 let bytes = self.memory.ram.get(start..start + 480 * dot);
                 for (to, from) in line.iter_mut().zip(bytes.unwrap_or(&[]).chunks_exact(dot)) {

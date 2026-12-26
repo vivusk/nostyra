@@ -7,7 +7,6 @@ pub mod format {
     pub const C565: u32 = 0;
     pub const C5551: u32 = 1;
     pub const C4444: u32 = 2;
-    pub const C8888: u32 = 3;
     pub const INDEX4: u32 = 4;
     pub const INDEX32: u32 = 7;
     pub const DXT1: u32 = 8;
@@ -59,7 +58,7 @@ pub fn from_5551(color: u32) -> u32 {
     (red << 3 | red >> 2)
         | (green << 3 | green >> 2) << 8
         | (blue << 3 | blue >> 2) << 16
-        | (color >> 15 & 1) * 0xFF00_0000
+        | ((color >> 15 & 1) * 0xFF00_0000)
 }
 
 #[inline(always)]
@@ -198,7 +197,7 @@ impl Texture {
                 let source = if self.key.is_swizzled {
                     let pitch = line.next_multiple_of(16);
                     let start = y / 8 * pitch * 8 + y % 8 * 16;
-                    for (i, part) in buffer.chunks_exact_mut(16).enumerate() {
+                    for (i, part) in buffer.as_chunks_mut::<16>().0.iter_mut().enumerate() {
                         match bytes.get(start + i * 128..start + i * 128 + 16) {
                             Some(piece) => part.copy_from_slice(piece),
                             None => part.fill(0),
@@ -242,22 +241,22 @@ impl Texture {
                 }
             }
             6 => {
-                for (texel, bytes) in row.iter_mut().zip(bytes.chunks_exact(2)) {
+                for (texel, bytes) in row.iter_mut().zip(bytes.as_chunks::<2>().0) {
                     *texel = color(short(bytes));
                 }
             }
             7 => {
-                for (texel, bytes) in row.iter_mut().zip(bytes.chunks_exact(4)) {
+                for (texel, bytes) in row.iter_mut().zip(bytes.as_chunks::<4>().0) {
                     *texel = color(word(bytes));
                 }
             }
             3 => {
-                for (texel, bytes) in row.iter_mut().zip(bytes.chunks_exact(4)) {
+                for (texel, bytes) in row.iter_mut().zip(bytes.as_chunks::<4>().0) {
                     *texel = word(bytes);
                 }
             }
             format => {
-                for (texel, bytes) in row.iter_mut().zip(bytes.chunks_exact(2)) {
+                for (texel, bytes) in row.iter_mut().zip(bytes.as_chunks::<2>().0) {
                     *texel = unpack(short(bytes), format);
                 }
             }

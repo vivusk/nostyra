@@ -24,5 +24,9 @@ nostyra-core-kit.workspace = true
 [dev-dependencies]
 nostyra-core-kit = { workspace = true, features = ["describe"] }
 
+[[example]]
+name = "wasm_harness"
+crate-type = ["cdylib"]
+
 [lints]
 workspace = true

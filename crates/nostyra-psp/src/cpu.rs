@@ -21,7 +21,6 @@ pub mod reg {
     pub const V0: usize = 2;
     pub const V1: usize = 3;
     pub const A0: usize = 4;
-    pub const T0: usize = 8;
     pub const K0: usize = 26;
     pub const GP: usize = 28;
     pub const SP: usize = 29;

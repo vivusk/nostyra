@@ -484,3 +484,9 @@ impl Kernel {
         self.object(kind, uid).map(std::mem::take)
     }
 }
+
+impl Default for Kernel {
+    fn default() -> Self {
+        Self::new()
+    }
+}

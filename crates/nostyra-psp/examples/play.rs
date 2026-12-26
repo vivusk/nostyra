@@ -2,7 +2,8 @@
 //! `cargo run --release -p nostyra-psp --example play -- <game> <folder> <step>...`
 //! with steps such as `600` (pictures), `start:5` (a button for so many pictures), `shot`,
 //! `threads:3`, `hash`, `where`, `log` (what the program says), `trace` (all calls of the
-//! system), `quiet`, `save:<file>` and `load:<file>` (states), `ram:<file>`, `kinds` (with the feature `profile`); `stick:<right>,<down>` leaves the stick there, in percent.
+//! system), `quiet`, `save:<file>` and `load:<file>` (states), `ram:<file>`, `kinds` (with the
+//! feature `profile`); `stick:<right>,<down>` leaves the stick there, in percent.
 
 use std::error::Error;
 use std::fs;

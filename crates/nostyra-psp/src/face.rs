@@ -49,7 +49,7 @@ impl Side {
     /// `a` is above of `b`. Triangles with the same two corners get exactly the same side, so
     /// there is no gap between them, and no dot is drawn twice.
     fn new(a: [i32; 2], b: [i32; 2]) -> Self {
-        let from = a[1] + 7 >> 4;
+        let from = (a[1] + 7) >> 4;
         let high = i64::from(b[1] - a[1]);
         if high <= 0 {
             return Self::default();
@@ -58,7 +58,7 @@ impl Side {
         let below = i64::from(from * 16 + 8 - a[1]);
         Self {
             from,
-            at: (i64::from(a[0]) << 16) + (step * below >> 4),
+            at: (i64::from(a[0]) << 16) + ((step * below) >> 4),
             step,
         }
     }
@@ -119,15 +119,15 @@ impl Face {
         order.sort_by_key(|&i| corners[i].y);
         let [top, middle, low] = order.map(|i| [corners[i].x, corners[i].y]);
         let rows = [
-            (top[1] + 7 >> 4).max(needs.clip[1]),
-            (low[1] + 7 >> 4).min(needs.clip[3]),
+            ((top[1] + 7) >> 4).max(needs.clip[1]),
+            ((low[1] + 7) >> 4).min(needs.clip[3]),
         ];
         let left = corners[0].x.min(corners[1].x).min(corners[2].x);
         let right = corners[0].x.max(corners[1].x).max(corners[2].x);
         if area == 0
             || rows[0] >= rows[1]
-            || right + 7 >> 4 <= needs.clip[0]
-            || left + 7 >> 4 >= needs.clip[2]
+            || (right + 7) >> 4 <= needs.clip[0]
+            || (left + 7) >> 4 >= needs.clip[2]
         {
             return None;
         }
@@ -137,7 +137,7 @@ impl Face {
         let mut face = Self {
             style: needs.style,
             rows,
-            middle: middle[1] + 7 >> 4,
+            middle: (middle[1] + 7) >> 4,
             long: Side::new(top, low),
             short: [Side::new(top, middle), Side::new(middle, low)],
             long_is_left: side < 0,
@@ -209,14 +209,14 @@ impl Face {
     /// A rectangle. Its colour and distance are those of the second corner.
     pub fn sprite(a: &Corner, b: &Corner, needs: &Needs) -> Option<Self> {
         let rows = [
-            (a.y.min(b.y) + 7 >> 4).max(needs.clip[1]),
-            (a.y.max(b.y) + 7 >> 4).min(needs.clip[3]),
+            ((a.y.min(b.y) + 7) >> 4).max(needs.clip[1]),
+            ((a.y.max(b.y) + 7) >> 4).min(needs.clip[3]),
         ];
         let (left, right) = (a.x.min(b.x), a.x.max(b.x));
         if rows[0] >= rows[1]
             || left == right
-            || right + 7 >> 4 <= needs.clip[0]
-            || left + 7 >> 4 >= needs.clip[2]
+            || (right + 7) >> 4 <= needs.clip[0]
+            || (left + 7) >> 4 >= needs.clip[2]
         {
             return None;
         }

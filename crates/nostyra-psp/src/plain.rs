@@ -313,7 +313,7 @@ pub fn run(op: Op, at: usize, cpu: &mut Cpu, memory: &mut Memory<'_>, bus: &mut 
             let value = vfpu::load(&cpu.v, op.vd(), 3);
             if let Some(place) = in_ram(address, 16) {
                 let target = &mut memory.ram[place..place + 16];
-                for (target, word) in target.chunks_exact_mut(4).zip(value) {
+                for (target, word) in target.as_chunks_mut::<4>().0.iter_mut().zip(value) {
                     target.copy_from_slice(&word.to_le_bytes());
                 }
                 if memory.marks[place / PIECE] != 0 {

@@ -177,7 +177,7 @@ impl Ge {
             target.load_row(&self.pages, row, line);
         }
         self.picture += 1;
-        if self.picture % PATIENCE == 0 {
+        if self.picture.is_multiple_of(PATIENCE) {
             let now = self.picture;
             self.textures
                 .retain(|_, texture| now - texture.used < PATIENCE);
@@ -223,7 +223,7 @@ impl Ge {
     /// Puts a number into a matrix. Its place goes on by itself.
     fn matrix(&mut self, number: usize, limit: u32, value: u32) {
         let at = self.state.regs[number];
-        self.state.regs[number] = at + 1 & 0xFF_FFFF;
+        self.state.regs[number] = (at + 1) & 0xFF_FFFF;
         if at >= limit {
             return;
         }
@@ -710,6 +710,12 @@ impl Ge {
             }
         }
         (Stop::Lost, time)
+    }
+}
+
+impl Default for Ge {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

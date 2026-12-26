@@ -121,6 +121,8 @@ fn finish(cpu: &mut Cpu, op: Op, at: usize) -> Option<u32> {
 
 /// Runs until `limit` on the clock, which counts half cycles, or until the program calls the
 /// system.
+// Some jumps do not need to know where they were.
+#[allow(unused_assignments)]
 pub fn run(
     cpu: &mut Cpu,
     mut memory: Memory<'_>,

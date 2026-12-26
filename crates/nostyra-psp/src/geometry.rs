@@ -30,7 +30,6 @@ pub mod primitive {
     pub const TRIANGLES: u8 = 3;
     pub const STRIP: u8 = 4;
     pub const FAN: u8 = 5;
-    pub const SPRITES: u8 = 6;
 }
 
 pub struct Draw {

@@ -41,9 +41,6 @@ pub mod cmd {
     pub const BONE: usize = 0x2B;
     /// Eight.
     pub const MORPH_WEIGHT: usize = 0x2C;
-    pub const PATCH_STEPS: usize = 0x36;
-    pub const PATCH_FORM: usize = 0x37;
-    pub const PATCH_FACE: usize = 0x38;
     pub const WORLD_NUMBER: usize = 0x3A;
     pub const WORLD: usize = 0x3B;
     pub const VIEW_NUMBER: usize = 0x3C;
@@ -112,13 +109,10 @@ pub mod cmd {
     pub const FOG_END: usize = 0xCD;
     pub const FOG_RANGE: usize = 0xCE;
     pub const FOG_COLOR: usize = 0xCF;
-    pub const LEVEL_SLOPE: usize = 0xD0;
     pub const FRAME_FORMAT: usize = 0xD2;
     pub const CLEAR: usize = 0xD3;
     pub const CLIP_FROM: usize = 0xD4;
     pub const CLIP_TO: usize = 0xD5;
-    pub const LEAST_DEPTH: usize = 0xD6;
-    pub const MOST_DEPTH: usize = 0xD7;
     pub const COLOR_TEST: usize = 0xD8;
     pub const COLOR_REFERENCE: usize = 0xD9;
     pub const COLOR_MASK: usize = 0xDA;
