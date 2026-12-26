@@ -3,8 +3,8 @@
 //! shows at the RA addresses, held against the system's default core on the same test ROM.
 //! Skipped, with a note, when a core was not built. For a run that has to count:
 //! `cargo build -p nostyra-snes -p nostyra-nes -p nostyra-gb -p nostyra-gba -p nostyra-sega
-//! -p nostyra-atari -p nostyra-lynx -p nostyra-psx`, then `NOSTYRA_REQUIRE_OWN_CORES=1 cargo test -p
-//! nostyra-runner own_cores_achievements_suite -- --nocapture`: a missing core of ours fails.
+//! -p nostyra-atari -p nostyra-lynx -p nostyra-psx -p nostyra-nds -p nostyra-n64`, then
+//! `NOSTYRA_REQUIRE_OWN_CORES=1 cargo test -p nostyra-runner own_cores_achievements_suite -- --nocapture`: a missing core of ours fails.
 //! A default core that is not installed only skips the comparison with it.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stdout)]
@@ -59,6 +59,8 @@ own_core_suites! {
     own_cores_achievements_suite_atari7800 => "atari7800", (20, 20);
     own_cores_achievements_suite_lynx => "lynx", (16, 16); // A frame sooner than on Handy.
     own_cores_achievements_suite_psx => "psx", (21, 21);
+    own_cores_achievements_suite_nds => "nds", (21, 21); // A frame later than on melonDS DS.
+    own_cores_achievements_suite_n64 => "n64", (21, 21);
 }
 
 #[test]
@@ -68,7 +70,7 @@ fn own_cores_achievements_suite_has_every_system() {
         .filter(|system| own_core(system.id).is_some())
         .map(|system| system.id)
         .collect();
-    assert_eq!(own.len(), 13);
+    assert_eq!(own.len(), 15);
     for system in own {
         assert!(TESTED.contains(&system), "{system}");
         assert!(CASES.iter().any(|(id, ..)| *id == system), "{system}");
@@ -82,6 +84,8 @@ pub(crate) type Table = &'static [(&'static str, Range<usize>)];
 const ONLY_IN_THE_DEFAULT_CORE: Table = &[
     // mGBA shows 64 KiB for a cartridge with 32 KiB of SRAM.
     ("gba", 0x5_0000..0x5_8000),
+    // melonDS DS shows the main memory's mirrors in the place for the memory of a DSi.
+    ("nds", 0x40_0000..0x100_0000),
 ];
 
 /// Other contents after the same frames.
@@ -146,6 +150,17 @@ pub(crate) const OTHER_CONTENTS: Table = &[
     ("psx", 0..0x1_0000),
     // The frame counter: PCSX ReARMed starts the disc a frame sooner.
     ("psx", 0xF_0000..0xF_0001),
+    // The size of the memory, which the console's start leaves for the game. Mupen64Plus-Next
+    // leaves nothing.
+    ("n64", 0x31A..0x31B),
+    ("n64", 0x3F2..0x3F3),
+    // The last byte of what comes back from the controllers: the order to ask them, which
+    // Mupen64Plus-Next takes back.
+    ("n64", 0xE_003C..0xE_003D),
+    // The frame counter: melonDS DS starts the program a frame sooner.
+    ("nds", 0x3F_0008..0x3F_0009),
+    // What the console's start leaves: numbers of the card and the settings of the user.
+    ("nds", 0x3F_F800..0x3F_FD00),
 ];
 
 pub(crate) fn listed(table: Table, system: &str, address: usize) -> bool {

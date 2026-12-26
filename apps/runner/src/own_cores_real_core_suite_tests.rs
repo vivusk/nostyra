@@ -13,8 +13,8 @@ use std::sync::PoisonError;
 use disc_image::test_images::{to_chd, write};
 use disc_image::test_pbp_image::{eboot, packed_disc};
 use system_catalog::{
-    CoreSpec, NOSTYRA_ATARI, NOSTYRA_GB, NOSTYRA_GBA, NOSTYRA_LYNX, NOSTYRA_NES, NOSTYRA_PSX,
-    NOSTYRA_SEGA, NOSTYRA_SNES,
+    CoreSpec, NOSTYRA_ATARI, NOSTYRA_GB, NOSTYRA_GBA, NOSTYRA_LYNX, NOSTYRA_N64, NOSTYRA_NDS,
+    NOSTYRA_NES, NOSTYRA_PSX, NOSTYRA_SEGA, NOSTYRA_SNES,
 };
 
 use crate::real_core_session_loader::{core_built, how_to_get, load_session};
@@ -28,10 +28,11 @@ mod state_files_checks;
 use state_files_checks::{assert_untouched, check_state_files_of_a_launch, write_foreign_states};
 
 /// What each system's core guarantees when all runs share one session.
-/// - Audio: the synths are not in the states (SNES, Atari 2600 and PS1 excepted), so each
+/// - Audio: the synths are not in the states (SNES, Atari 2600, PS1 and DS excepted), so each
 ///   run starts with the sound the previous one left, with run-ahead or without. That
 ///   run-ahead itself changes no sample is checked for every system by
-///   `check_run_ahead_audio`, one session per run.
+///   `check_run_ahead_audio`, one session per run. The N64 has its sound in the states, but
+///   fades from what was heard before one is loaded to what comes then.
 /// - GBA: a load moves the start time of the four timers to at most 2^26 clocks ago (4
 ///   bytes each); nothing reads it for a timer that is off, and a running one is newer.
 /// - GB: the test ROM has an MBC3 with a clock, which ends the state: five counters, the same
@@ -40,7 +41,7 @@ use state_files_checks::{assert_untouched, check_state_files_of_a_launch, write_
 ///   The GBC ROM has no clock: exact.
 fn expectations(system_id: &str) -> RunAheadExpectations {
     RunAheadExpectations {
-        exact_audio: matches!(system_id, "snes" | "atari2600" | "psx"),
+        exact_audio: matches!(system_id, "snes" | "atari2600" | "psx" | "nds"),
         state_jitter_bytes: if system_id == "gba" { 16 } else { 0 },
         clock_at_end: if system_id == "gb" { 26 } else { 0 },
         ..EXACT_RUN_AHEAD
@@ -48,11 +49,12 @@ fn expectations(system_id: &str) -> RunAheadExpectations {
 }
 
 /// Whether the test ROM counts its boots in battery RAM (the reset check needs it).
-fn counts_boots(system_id: &str) -> bool {
-    !matches!(
+fn counts_boots(system_id: &str, rom: &Path) -> bool {
+    let has_none = matches!(
         system_id,
         "sg1000" | "atari2600" | "atari7800" | "lynx" | "psx"
-    )
+    );
+    !has_none && !rom.ends_with("nostyra-test.nds")
 }
 
 /// Runs `core` on `(system id, test ROM)` pairs.
@@ -78,7 +80,7 @@ fn run_rom(core: &'static CoreSpec, system: &str, rom: &Path) {
         core.id
     );
     check_frames_and_input(&mut session);
-    let run_checks = if counts_boots(system.id) {
+    let run_checks = if counts_boots(system.id, rom) {
         run_core_checks
     } else {
         run_state_checks
@@ -136,6 +138,20 @@ fn runner_real_core_suite_nostyra_atari() {
 fn runner_real_core_suite_nostyra_lynx() {
     let roms = [("lynx", "nostyra-test.o"), ("lynx", "nostyra-test.lnx")];
     run_suite(&NOSTYRA_LYNX, &roms);
+}
+
+#[test]
+fn runner_real_core_suite_nostyra_nds() {
+    let roms = [
+        ("nds", "nostyra-test.nds"),
+        ("nds", "nostyra-test-save.nds"),
+    ];
+    run_suite(&NOSTYRA_NDS, &roms);
+}
+
+#[test]
+fn runner_real_core_suite_nostyra_n64() {
+    run_suite(&NOSTYRA_N64, &[("n64", "nostyra-test.z64")]);
 }
 
 /// The test disc: everything with the sheet, and that it plays, saves and goes on in every

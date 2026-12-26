@@ -8,7 +8,7 @@ use nostyra_core_kit::{
 
 use crate::console::{Console, ARM7, ARM9};
 use crate::interrupts::line;
-use crate::memory::{MAIN, MAIN_SIZE};
+use crate::memory::{DTCM, DTCM_SIZE, MAIN, MAIN_SIZE};
 use crate::sound::SAMPLE;
 use crate::video::{HEIGHT, LINES, LINE_TIME, SCREEN, WIDTH};
 
@@ -159,6 +159,15 @@ impl Machine for Console {
             Memory::Clock => &mut [],
             Memory::Work => &mut self.memory.bytes[MAIN..MAIN + MAIN_SIZE],
         }
+    }
+
+    /// Main memory and the ARM9's fast one for data. That one lies wherever the program puts it;
+    /// rcheevos looks for it at an address where nothing else is.
+    fn memory_map(&mut self, add: &mut dyn FnMut(u32, &mut [u8])) {
+        let (main, others) = self.memory.bytes[MAIN..].split_at_mut(MAIN_SIZE);
+        add(0x0200_0000, main);
+        let dtcm = DTCM - MAIN - MAIN_SIZE;
+        add(0x0E00_0000, &mut others[dtcm..dtcm + DTCM_SIZE]);
     }
 }
 

@@ -9,15 +9,15 @@
 //! PlayStation has no such numbers: a core option of each core's own plugs it in.
 //!
 //! `cargo build -p nostyra-snes -p nostyra-nes -p nostyra-gb -p nostyra-gba -p nostyra-sega
-//! -p nostyra-atari -p nostyra-lynx -p nostyra-psx`, then `NOSTYRA_NETPLAY_SYNCTEST=1 cargo test -p
-//! nostyra-runner own_cores_netplay_synctest -- --nocapture`.
+//! -p nostyra-atari -p nostyra-lynx -p nostyra-psx -p nostyra-nds -p nostyra-n64`, then
+//! `NOSTYRA_NETPLAY_SYNCTEST=1 cargo test -p nostyra-runner own_cores_netplay_synctest -- --nocapture`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)] // test code: panics are the failure signal
 
 use system_catalog::{
     analog_sticks_for, core_for_system, multitap_for, multitap_options_for, port_devices_for,
     AnalogSticks, CoreSpec, NetplaySupport, NOSTYRA_ATARI, NOSTYRA_GB, NOSTYRA_GBA, NOSTYRA_LYNX,
-    NOSTYRA_NES, NOSTYRA_PSX, NOSTYRA_SEGA, NOSTYRA_SNES,
+    NOSTYRA_N64, NOSTYRA_NDS, NOSTYRA_NES, NOSTYRA_PSX, NOSTYRA_SEGA, NOSTYRA_SNES,
 };
 
 use crate::netplay_synctest_core_tests::{run_synctest, synctest_wanted, SynctestRoom};
@@ -53,11 +53,18 @@ fn two_players(core: &CoreSpec, system: &str, rom: &str) {
     }
 }
 
+/// Consoles that need no multitap for four players.
+const FOUR_PORTS: &[&str] = &["n64"];
+
 fn four_players(core: &CoreSpec, system: &str, rom: &str) {
     let default = core_for_system(system).unwrap();
     let devices = port_devices_for(default, system, 4);
     let by_option = !multitap_options_for(default, system, 4).is_empty();
-    assert_ne!(by_option, !devices.is_empty(), "{system}: no multitap");
+    if FOUR_PORTS.contains(&system) {
+        assert!(devices.is_empty() && !by_option, "{system}: a multitap");
+    } else {
+        assert_ne!(by_option, !devices.is_empty(), "{system}: no multitap");
+    }
     let own_option = !multitap_options_for(core, system, 4).is_empty();
     assert_eq!(own_option, by_option, "{system}: not plugged in");
     let spec = system_catalog::system(system).unwrap();
@@ -138,4 +145,16 @@ fn own_cores_netplay_synctest_lynx() {
 #[test]
 fn own_cores_netplay_synctest_psx() {
     synctest(&NOSTYRA_PSX, &[("psx", "nostyra-test-psx.cue")], &["psx"]);
+}
+
+/// Offered online: no, whatever this says. The pen is not sent to the other player, and the
+/// core follows the clock of each computer.
+#[test]
+fn own_cores_netplay_synctest_nds() {
+    synctest(&NOSTYRA_NDS, &[("nds", "nostyra-test.nds")], &[]);
+}
+
+#[test]
+fn own_cores_netplay_synctest_n64() {
+    synctest(&NOSTYRA_N64, &[("n64", "nostyra-test.z64")], &["n64"]);
 }

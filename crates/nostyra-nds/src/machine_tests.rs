@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used)] // helpers outside #[test] functions
 
-use nostyra_core_kit::SavedState;
+use nostyra_core_kit::{Machine, SavedState};
 
 use crate::console::{Console, ARM7, ARM9};
 use crate::interrupts::line;
@@ -752,4 +752,29 @@ fn code_in_overlapping_banks_may_change_elsewhere() {
     put(&mut console, BANK_A, &[0xE285_5C01]);
     map(&mut console, 0x8181);
     assert_eq!(added(&mut console), 0x100);
+}
+
+/// The frontend asks for the places once, and reads there from then on.
+#[test]
+fn the_memory_map_stays_where_it_is() {
+    fn blocks(console: &mut Console) -> Vec<(u32, usize, *const u8)> {
+        let mut blocks = Vec::new();
+        console.memory_map(&mut |start, block| blocks.push((start, block.len(), block.as_ptr())));
+        blocks
+    }
+    let mut console = quiet();
+    let before = blocks(&mut console);
+    let sizes: Vec<_> = before.iter().map(|block| (block.0, block.1)).collect();
+    assert_eq!(sizes, [(0x0200_0000, 4 << 20), (0x0E00_0000, 16 << 10)]);
+    put(&mut console, DTCM_AT + 4, &[0x1234_5678]);
+    put(&mut console, 0x0200_0004, &[0x8765_4321]);
+    let mut words = Vec::new();
+    console.memory_map(&mut |_, block| words.push(block[4..8].to_vec()));
+    assert_eq!(words[0], 0x8765_4321_u32.to_le_bytes());
+    assert_eq!(words[1], 0x1234_5678_u32.to_le_bytes());
+    let saved = state(&mut console);
+    console.reset();
+    assert_eq!(blocks(&mut console), before);
+    assert!(console.load_state(&saved));
+    assert_eq!(blocks(&mut console), before);
 }
