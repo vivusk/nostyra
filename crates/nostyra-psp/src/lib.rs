@@ -7,6 +7,7 @@
 
 #![deny(unsafe_code)]
 
+pub mod atrac3;
 pub mod bus;
 mod clock;
 mod code;
