@@ -29,6 +29,7 @@ pub mod log_files;
 mod memory_stick_adoption;
 #[cfg(feature = "native")]
 mod memory_stick_backup;
+mod memory_stick_copy_names;
 mod memory_stick_saves;
 #[cfg(feature = "native")]
 mod native_data_roots;
@@ -51,7 +52,7 @@ pub use browser_swap_files::{is_browser_swap_file, BROWSER_SWAP_FILE_EXT};
 pub use browser_swap_files::{remove_stale_browser_swap_files, STALE_BROWSER_SWAP_AGE};
 #[cfg(feature = "native")]
 pub use core_switch_backup::{backup_before_core_switch, CoreSwitchBackup};
-pub use core_switch_plan::{plan_core_switch_backup, CoreSwitchPlan};
+pub use core_switch_plan::{copy_suffix, plan_core_switch_backup, CoreSwitchPlan};
 #[cfg(feature = "native")]
 pub use data_root_location::{
     data_location_file, data_root, read_data_location, write_data_location,
@@ -65,9 +66,12 @@ pub use game_folder_key::{
 pub use game_folder_key::{find_game_entry, resolve_game_entry};
 #[cfg(feature = "native")]
 pub use memory_stick_adoption::adopt_stick_saves;
+pub use memory_stick_copy_names::{save_of_stick_copy, stick_copy_name};
 #[cfg(feature = "native")]
 pub use memory_stick_saves::may_hold_stick_saves;
-pub use memory_stick_saves::{memory_stick_save, stick_save_key, INTERRUPTED_STICK_WRITES};
+pub use memory_stick_saves::{
+    memory_stick_save, stick_save_key, INTERRUPTED_STICK_WRITES, UNFINISHED_STICK_FILE_ENDING,
+};
 #[cfg(feature = "native")]
 pub use native_data_roots::{game_config_path_for_game, portable_dir, saves_dir_for_game};
 pub use pending_session_record::{pending_session_file_name, PendingSessionRecord};

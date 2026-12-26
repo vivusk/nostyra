@@ -96,6 +96,19 @@ pub fn stick_save_key(path: &str) -> Option<String> {
     web_play_json::stick_save_key(path)
 }
 
+/// Name of the copy of a file on a memory stick before another core plays; `undefined` if it
+/// is no part of a complete save.
+#[wasm_bindgen]
+pub fn stick_copy_name(path: &str, core_id: &str) -> Option<String> {
+    web_play_json::stick_copy_name(path, core_id)
+}
+
+/// The save (as in `stick_save_key`) that such a copy belongs to; `undefined` if to none.
+#[wasm_bindgen]
+pub fn save_of_stick_copy(name: &str, core_id: &str) -> Option<String> {
+    web_play_json::save_of_stick_copy(name, core_id)
+}
+
 /// File name of a web pending play session (`<started ms>-web.json`).
 #[wasm_bindgen]
 pub fn web_pending_session_file_name(started_unix_ms: f64) -> String {

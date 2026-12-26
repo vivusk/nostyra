@@ -168,7 +168,7 @@ fn every_name_that_our_core_can_write_fits() {
     assert_eq!((path.len(), path.split('/').count()), (127, 9));
     let suffix =
         crate::core_switch_plan::copy_suffix("nostyra_psp", Some("google_drive-0123456789abcdef"));
-    assert!(copy_name(&path).len() + suffix.len() + TEMPORARY.len() <= 255);
+    assert!(stick_copy_name(&path, &suffix).len() + TEMPORARY.len() <= 255);
 }
 
 #[test]
@@ -220,24 +220,4 @@ fn links_are_not_followed() {
     symlink(&outside, dir.join("PSP/SAVEDATA/LINKED")).unwrap();
     symlink(&dir, dir.join("PSP/SAVEDATA/GAME1/ROUND")).unwrap();
     assert_eq!(open(&dir, NEW), [copy_of(DATA, NEW)]);
-}
-
-#[test]
-fn the_path_can_be_read_back_from_the_name() {
-    assert_eq!(
-        copy_name("PSP/SAVEDATA/X/%83Z 5%25.DAT"),
-        "PSP%2FSAVEDATA%2FX%2F%83Z 5%2525.DAT"
-    );
-    let mut paths = vec![String::new()];
-    for _ in 0..6 {
-        let longer = paths
-            .iter()
-            .flat_map(|path| ["", "/", "%", "2", "5", "F"].map(|part| format!("{path}{part}")));
-        paths = longer.collect();
-        for path in &paths {
-            let name = copy_name(path);
-            assert!(!name.contains('/'));
-            assert_eq!(&stick_path(&name), path);
-        }
-    }
 }

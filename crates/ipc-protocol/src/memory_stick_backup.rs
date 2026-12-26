@@ -4,14 +4,13 @@
 //!
 //! The copies lie directly in the save folder. Cloud sync leaves them out there in every
 //! version of the app, no core takes them for a part of the stick, and the plan sees from
-//! them that the core has played. Their names are the paths with `%2F` for `/`, and `%25`
-//! for `%` where that would otherwise read as one of the two:
-//! `PSP%2FSAVEDATA%2F<dir>%2F<file>.before-import-<core id>[-<account>]`.
+//! them that the core has played. For their names see `memory_stick_copy_names`.
 //!
 //! All files of a save are first copied under temporary names (`<copy>.tmp`), and only when
 //! the last one is on the disk they get their real names. So temporary files without a copy
 //! of the same save are the rest of an attempt that did not get that far, and those beside
-//! one are complete and only have to be renamed.
+//! one are complete and only have to be renamed. The web edition does the same with the file
+//! functions of a browser (`memory-stick-backup.ts`), in folders that both may use.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -19,6 +18,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::atomic_file_copy::copy_to_disk;
+use crate::memory_stick_copy_names::{save_of_stick_copy, stick_copy_name};
 use crate::memory_stick_saves::{
     may_hold_stick_saves, stick_save_key, CORE_STICK_WRITE, UNFINISHED_STICK_FILE_ENDING,
     WEB_STICK_WRITE,
@@ -63,7 +63,7 @@ impl StickBackup {
         names: &[String],
         suffix: &str,
     ) -> io::Result<BTreeSet<String>> {
-        let save_of = |copy: &str| stick_save_key(&stick_path(copy.strip_suffix(suffix)?));
+        let save_of = |copy: &str| save_of_stick_copy(copy, suffix);
         let copied: BTreeSet<String> = names.iter().filter_map(|name| save_of(name)).collect();
         for name in names {
             let Some(copy) = name.strip_suffix(TEMPORARY) else {
@@ -103,7 +103,7 @@ impl StickBackup {
             if has_ending(&path, UNFINISHED_STICK_FILE_ENDING) {
                 unfinished.insert(save);
             } else {
-                let copy = format!("{}{suffix}", copy_name(&path));
+                let copy = stick_copy_name(&path, suffix);
                 saves.entry(save).or_default().push((path, copy));
             }
         }
@@ -170,17 +170,6 @@ pub(crate) fn list_stick_files(
         }
     }
     Ok(())
-}
-
-/// `path` as one file name; [`stick_path`] reads it back.
-fn copy_name(path: &str) -> String {
-    path.replace("%25", "%2525")
-        .replace("%2F", "%252F")
-        .replace('/', "%2F")
-}
-
-fn stick_path(copy_name: &str) -> String {
-    copy_name.replace("%2F", "/").replace("%25", "%")
 }
 
 pub(crate) fn has_ending(path: &str, ending: &str) -> bool {

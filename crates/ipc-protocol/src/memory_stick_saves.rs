@@ -18,8 +18,7 @@ pub(crate) const CORE_STICK_WRITE: &str = "complete.nostyra.tmp";
 pub(crate) const WEB_STICK_WRITE: &str = "memory-stick.web.tmp";
 
 /// At the end of the names of files that our PSP core has not put in their places yet.
-#[cfg(feature = "native")]
-pub(crate) const UNFINISHED_STICK_FILE_ENDING: &str = ".nostyra.tmp";
+pub const UNFINISHED_STICK_FILE_ENDING: &str = ".nostyra.tmp";
 
 /// The folder of the save that the file `path` (relative to the save folder, `/`-separated)
 /// belongs to: `PSP/SAVEDATA/<dir>` or `PSP/GAME/NOSTYRA`. `None` for everything else on the
