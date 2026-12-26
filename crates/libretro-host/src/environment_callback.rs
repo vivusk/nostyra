@@ -6,7 +6,7 @@ use std::ffi::{c_char, c_int, c_uint, c_void};
 use crate::core_shutdown_request::request_shutdown;
 use crate::environment_av_info::av_info_change;
 use crate::environment_core_messages::{core_message, log_interface};
-use crate::environment_core_options::get_variable;
+use crate::environment_core_options::{get_variable, get_variable_update};
 use crate::environment_disk_control::disk_control;
 use crate::environment_hw_render::{hw_render, shared_context_refused};
 use crate::environment_memory_maps::{
@@ -99,7 +99,10 @@ unsafe fn handle(ctx: &mut HostContext, cmd: c_uint, data: *mut c_void) -> bool 
             // SAFETY: `data` is a `struct retro_variable *` (or null).
             unsafe { get_variable(ctx, data) }
         }
-        RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE => false,
+        RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE => {
+            // SAFETY: `data` is a `bool *` (or null).
+            unsafe { get_variable_update(ctx, data) }
+        }
         RETRO_ENVIRONMENT_GET_DISK_CONTROL_INTERFACE_VERSION
         | RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE
         | RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE => {

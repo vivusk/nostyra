@@ -85,6 +85,10 @@ pub(crate) struct HostContext {
     pub states_need_hw_context: bool,
     /// `GET_VARIABLE` answers (key, value); pointers handed out stay valid all session.
     pub core_options: Vec<(CString, CString)>,
+    /// Values that others replaced: the core may still hold pointers to them.
+    pub retired_options: Vec<CString>,
+    /// A value changed since the core last asked (`GET_VARIABLE_UPDATE`).
+    pub options_changed: bool,
     /// Disk control table registered by the core (multi-disc games).
     pub disk_control: Option<RetroDiskControlExtCallback>,
     /// On-screen core messages not yet taken by the frontend.
@@ -128,6 +132,8 @@ impl HostContext {
             state_size_requery: false,
             states_need_hw_context: false,
             core_options: Vec::new(),
+            retired_options: Vec::new(),
+            options_changed: false,
             disk_control: None,
             core_messages: Vec::new(),
             hw_provider: None,

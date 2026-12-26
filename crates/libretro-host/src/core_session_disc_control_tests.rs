@@ -194,6 +194,49 @@ fn get_variable_answers_known_keys_with_stable_pointers() {
 }
 
 #[test]
+fn a_changed_option_is_announced_once_and_old_pointers_stay_valid() {
+    let text = |text: &str| CString::new(text).unwrap_or_default();
+    let key = text("lid");
+    let read = || {
+        let mut var = RetroVariable {
+            key: key.as_ptr(),
+            value: std::ptr::null(),
+        };
+        assert!(env(RETRO_ENVIRONMENT_GET_VARIABLE, (&raw mut var).cast()));
+        // SAFETY: host-owned CString, valid for the session.
+        unsafe { std::ffi::CStr::from_ptr(var.value) }
+    };
+    let is_new = || {
+        let mut update = false;
+        let known = env(
+            RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE,
+            (&raw mut update).cast(),
+        );
+        assert_eq!(known, update);
+        update
+    };
+    let change = |value: &str| {
+        crate::host_context::with_current(false, |ctx| {
+            ctx.set_core_option(text("lid"), text(value))
+        })
+    };
+    run_with_test_ctx(
+        |ctx| ctx.core_options = vec![(text("lid"), text("open"))],
+        || {
+            let old = read();
+            assert!(!is_new());
+            assert!(!change("open"));
+            assert!(!is_new(), "the same value again");
+            assert!(change("closed"));
+            assert!(is_new());
+            assert!(!is_new(), "only once");
+            assert_eq!(read().to_str(), Ok("closed"));
+            assert_eq!(old.to_str(), Ok("open"));
+        },
+    );
+}
+
+#[test]
 fn core_messages_are_queued_unless_log_only() {
     let shown = CString::new("No PlayStation BIOS file found").unwrap_or_default();
     let log_only = CString::new("internal detail").unwrap_or_default();
