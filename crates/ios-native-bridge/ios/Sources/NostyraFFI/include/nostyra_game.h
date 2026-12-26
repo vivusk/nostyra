@@ -31,6 +31,10 @@ bool nostyra_game_rewind_capture(void);
 int32_t nostyra_game_rewind_step(void);
 bool nostyra_game_analog_pad(bool enabled);
 void nostyra_game_sticks(int32_t lx, int32_t ly, int32_t rx, int32_t ry);
+// The pen on a pixel of the touch screen; below zero: off it. False: no such screen.
+bool nostyra_game_pen(int32_t x, int32_t y);
+// Folds the console or unfolds it. False: it has no lid.
+bool nostyra_game_lid(bool closed);
 // Motors of the first pad: strong in the high 16 bits, weak in the low 16 bits.
 uint32_t nostyra_game_rumble(void);
 

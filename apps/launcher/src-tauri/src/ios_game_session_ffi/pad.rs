@@ -11,6 +11,14 @@ export!(
     })
 );
 export!(
+    nostyra_game_pen(x: i32, y: i32) -> bool,
+    session(|s| Ok(s.pen((x >= 0 && y >= 0).then_some([x, y]))))
+);
+export!(
+    nostyra_game_lid(closed: bool) -> bool,
+    session(|s| Ok(s.lid(closed)))
+);
+export!(
     nostyra_game_rumble() -> u32,
     session(|s| Ok(s.rumble()))
 );

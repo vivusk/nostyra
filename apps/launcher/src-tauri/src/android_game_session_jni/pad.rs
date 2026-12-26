@@ -40,6 +40,34 @@ pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeSticks(
     });
 }
 
+/// A pixel of the touch screen; below zero: the pen is up.
+#[no_mangle]
+pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativePen(
+    _: JNIEnv,
+    _: JClass,
+    x: jint,
+    y: jint,
+) -> jboolean {
+    let at = (x >= 0 && y >= 0).then_some([x, y]);
+    SESSION.with(|session| {
+        let mut session = session.borrow_mut();
+        session.as_mut().is_some_and(|game| game.pen(at)).into()
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeLid(
+    _: JNIEnv,
+    _: JClass,
+    closed: jboolean,
+) -> jboolean {
+    SESSION.with(|session| {
+        let mut session = session.borrow_mut();
+        let game = session.as_mut();
+        game.is_some_and(|game| game.lid(closed == JNI_TRUE)).into()
+    })
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeRumble(
     _: JNIEnv,

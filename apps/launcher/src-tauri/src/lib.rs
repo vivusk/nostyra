@@ -120,6 +120,9 @@ mod mobile_state_slots;
 mod mobile_sync_tree_replies;
 #[cfg(any(mobile, test))]
 mod mobile_token_budget;
+#[cfg(any(mobile, test))]
+#[cfg_attr(not(mobile), allow(dead_code))]
+mod mobile_touch_controls;
 mod relinked_game_files;
 pub mod runner_binary_path;
 mod shader_presets_dir;

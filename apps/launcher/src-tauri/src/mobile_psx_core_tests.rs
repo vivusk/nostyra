@@ -60,12 +60,17 @@ fn library(core: &CoreSpec) -> PathBuf {
     }
 }
 
-/// The right to play, if everything is here. A process has one core session at a time.
-fn ready(files: &[PathBuf]) -> Option<MutexGuard<'static, ()>> {
+/// A process has one core session at a time.
+pub(crate) fn one_session_at_a_time() -> MutexGuard<'static, ()> {
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The right to play, if everything is here.
+fn ready(files: &[PathBuf]) -> Option<MutexGuard<'static, ()>> {
     let missing: Vec<_> = files.iter().filter(|file| !file.exists()).collect();
     if missing.is_empty() {
-        return Some(ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner));
+        return Some(one_session_at_a_time());
     }
     let required = std::env::var("NOSTYRA_REQUIRE_OWN_CORES").is_ok_and(|value| value == "1");
     assert!(!required, "missing: {missing:?}");
@@ -175,11 +180,7 @@ struct Playing {
 
 impl Playing {
     fn run(&mut self, buttons: u32, frames: u32) {
-        let mut input = Pad(PadInput {
-            buttons,
-            sticks: [0; 4],
-            analog: false,
-        });
+        let mut input = PadInput::new(buttons, [0; 4], false, None);
         for _ in 0..frames {
             self.session
                 .run_frame(
@@ -213,15 +214,5 @@ impl Playing {
     fn numbers(&mut self) -> [u8; 2] {
         let first = number_on(self.session.save_ram_mut().unwrap());
         [first, number_on(self.session.save_file().unwrap())]
-    }
-}
-
-/// `PadInput` for the tests on a computer, as `mobile_game_session` has it on phones.
-struct Pad(PadInput);
-
-impl libretro_host::InputSource for Pad {
-    fn poll(&mut self) {}
-    fn state(&mut self, port: u32, device: u32, index: u32, id: u32) -> i16 {
-        self.0.state(port, device, index, id)
     }
 }

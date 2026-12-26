@@ -1,4 +1,5 @@
 use super::GameSession;
+use crate::mobile_touch_controls::{lid_option, pen_pointer};
 
 impl GameSession {
     /// The player moves the switch for the sticks. `false`: this core has none.
@@ -18,5 +19,23 @@ impl GameSession {
 
     pub(crate) fn sticks(&mut self, values: [i32; 4]) {
         self.sticks = values.map(|v| v.clamp(-32767, 32767) as i16);
+    }
+
+    /// The pen on a pixel of the touch screen, or off it. `false`: this core has no such screen.
+    pub(crate) fn pen(&mut self, at: Option<[i32; 2]>) -> bool {
+        let geometry = self.core.av_info().geometry;
+        let size = [geometry.base_width, geometry.base_height];
+        let pointer = |at| self.spec.and_then(|spec| pen_pointer(spec, at, size));
+        self.pen = at.and_then(pointer);
+        pointer([0; 2]).is_some()
+    }
+
+    /// Folds the console, or unfolds it. `false`: this one has no lid.
+    pub(crate) fn lid(&mut self, closed: bool) -> bool {
+        let option = self.spec.and_then(|spec| lid_option(spec, closed));
+        if let Some((key, value)) = option {
+            self.core.set_core_option(key, value);
+        }
+        option.is_some()
     }
 }

@@ -9,8 +9,7 @@ use crate::{
 mod pad;
 mod rewind;
 use libretro_host::{
-    AudioSink, AvEnable, CoreSession, InputSource, PixelFormat, SessionConfig, VideoFrame,
-    VideoSink,
+    AudioSink, AvEnable, CoreSession, PixelFormat, SessionConfig, VideoFrame, VideoSink,
 };
 #[cfg(target_os = "android")]
 pub(crate) use rewind::Step;
@@ -82,12 +81,6 @@ impl AudioSink for Output {
             .extend_from_slice(&samples[..samples.len().min(available)]);
     }
 }
-impl InputSource for PadInput {
-    fn poll(&mut self) {}
-    fn state(&mut self, port: u32, device: u32, index: u32, id: u32) -> i16 {
-        PadInput::state(self, port, device, index, id)
-    }
-}
 pub(crate) struct GameSession {
     achievements: Option<crate::mobile_achievements::Session>,
     pub(crate) core: CoreSession,
@@ -99,6 +92,10 @@ pub(crate) struct GameSession {
     pub(crate) recovered: bool,
     sticks: [i16; 4],
     analog: Option<AnalogPad>,
+    /// The core reads the sticks without a switch.
+    sticks_always_on: bool,
+    pen: Option<[i16; 2]>,
+    spec: Option<&'static system_catalog::CoreSpec>,
     /// Said by the core at the start, about a save file it cannot use.
     core_notice: Option<String>,
     rewind_supported: bool,
@@ -207,6 +204,9 @@ impl GameSession {
             recovered,
             sticks: [0; 4],
             analog: core_id.and_then(AnalogPad::of_core),
+            sticks_always_on: core_id.is_some_and(system_catalog::mobile_sticks_always_on),
+            pen: None,
+            spec,
             core_notice,
             rewind_supported,
             rewind: None,
@@ -294,14 +294,12 @@ pub(crate) fn frame(buttons: u32, video: bool, audio_enabled: bool) -> Result<()
         });
         let mut audio = AudioProxy(std::mem::take(&mut s.output.audio));
         audio.0.clear();
-        let mut input = PadInput {
-            buttons: match &mut s.analog {
-                Some(pad) => pad.buttons_for_frame(buttons),
-                None => buttons,
-            },
-            sticks: s.sticks,
-            analog: s.analog.as_ref().is_some_and(AnalogPad::is_on),
+        let buttons = match &mut s.analog {
+            Some(pad) => pad.buttons_for_frame(buttons),
+            None => buttons,
         };
+        let analog = s.sticks_always_on || s.analog.as_ref().is_some_and(AnalogPad::is_on);
+        let mut input = PadInput::new(buttons, s.sticks, analog, s.pen);
         #[cfg(feature = "ios-bench")]
         let run_started = std::time::Instant::now();
         let result = s.core.run_frame(&mut s.output, &mut audio, &mut input);

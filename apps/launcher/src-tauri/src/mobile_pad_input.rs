@@ -1,24 +1,53 @@
-//! RetroPad input of the phones, kept independent of the platform and libretro FFI.
+//! RetroPad input of the phones, kept independent of the platform.
+
+use libretro_host::InputSource;
+
+use crate::mobile_touch_controls::sticks_with_c_buttons;
 
 pub struct PadInput {
-    pub buttons: u32,
-    pub sticks: [i16; 4],
-    pub analog: bool,
+    buttons: u32,
+    sticks: [i16; 4],
+    analog: bool,
+    pen: Option<[i16; 2]>,
 }
 
 impl PadInput {
-    /// Reads a port-1 RetroPad button or axis.
+    /// `buttons`: a RetroPad, and the C buttons above it. `pen`: where it touches.
+    pub fn new(buttons: u32, sticks: [i16; 4], analog: bool, pen: Option<[i16; 2]>) -> Self {
+        Self {
+            buttons,
+            sticks: sticks_with_c_buttons(buttons, sticks),
+            analog,
+            pen,
+        }
+    }
+
+    /// Reads a port-1 RetroPad button or axis, or the pen.
     pub fn state(&self, port: u32, device: u32, index: u32, id: u32) -> i16 {
         const JOYPAD: u32 = 1;
         const ANALOG: u32 = 5;
+        const POINTER: u32 = 6;
         if port != 0 {
             return 0;
         }
         match device {
             JOYPAD if id < 16 => i16::from(self.buttons & (1 << id) != 0),
             ANALOG if self.analog && index < 2 && id < 2 => self.sticks[(index * 2 + id) as usize],
+            POINTER if index == 0 => match (self.pen, id) {
+                (Some([x, _]), 0) => x,
+                (Some([_, y]), 1) => y,
+                (Some(_), 2) => 1,
+                _ => 0,
+            },
             _ => 0,
         }
+    }
+}
+
+impl InputSource for PadInput {
+    fn poll(&mut self) {}
+    fn state(&mut self, port: u32, device: u32, index: u32, id: u32) -> i16 {
+        PadInput::state(self, port, device, index, id)
     }
 }
 
@@ -193,11 +222,7 @@ mod tests {
 
     #[test]
     fn joypad_preserves_buttons_and_stick_clicks() {
-        let pad = PadInput {
-            buttons: (1 << 0) | (1 << 14) | (1 << 15),
-            sticks: [0; 4],
-            analog: false,
-        };
+        let pad = PadInput::new((1 << 0) | (1 << 14) | (1 << 15), [0; 4], false, None);
         assert_eq!(pad.state(0, 1, 0, 0), 1);
         assert_eq!(pad.state(0, 1, 0, 8), 0);
         assert_eq!(pad.state(0, 1, 0, 14), 1);
@@ -207,11 +232,7 @@ mod tests {
 
     #[test]
     fn analog_reports_four_axes_only_for_enabled_port_one() {
-        let mut pad = PadInput {
-            buttons: 0,
-            sticks: [-32767, 32767, -123, 456],
-            analog: false,
-        };
+        let mut pad = PadInput::new(0, [-32767, 32767, -123, 456], false, None);
         assert_eq!(pad.state(0, 5, 0, 0), 0);
         pad.analog = true;
         assert_eq!(pad.state(0, 5, 0, 0), -32767);
@@ -221,6 +242,18 @@ mod tests {
         assert_eq!(pad.state(0, 5, 2, 0), 0);
         assert_eq!(pad.state(0, 5, 0, 2), 0);
         assert_eq!(pad.state(1, 5, 0, 0), 0);
-        assert_eq!(pad.state(0, 6, 0, 0), 0);
+    }
+
+    #[test]
+    fn mobile_pen_is_the_first_pointer() {
+        let mut pad = PadInput::new(0, [0; 4], false, None);
+        assert_eq!([0, 1, 2].map(|id| pad.state(0, 6, 0, id)), [0; 3]);
+        pad.pen = Some([-300, 20000]);
+        assert_eq!(
+            [0, 1, 2, 3].map(|id| pad.state(0, 6, 0, id)),
+            [-300, 20000, 1, 0]
+        );
+        assert_eq!(pad.state(0, 6, 1, 2), 0, "a second finger");
+        assert_eq!(pad.state(1, 6, 0, 2), 0);
     }
 }

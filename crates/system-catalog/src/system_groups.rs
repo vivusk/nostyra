@@ -2,9 +2,9 @@
 //! outside the registry hard-codes a system id (literal gate).
 
 use crate::{
-    CoreSource, CoreSpec, SystemSpec, ATARI2600, ATARI7800, GB, GBA, GBC, GENESIS, GG, LYNX, NES,
-    NOSTYRA_ATARI, NOSTYRA_GB, NOSTYRA_GBA, NOSTYRA_LYNX, NOSTYRA_NES, NOSTYRA_PSX, NOSTYRA_SEGA,
-    NOSTYRA_SNES, PSX, SG1000, SMS, SNES,
+    system_specs::AnalogSticks, CoreSource, CoreSpec, SystemSpec, ATARI2600, ATARI7800, GB, GBA,
+    GBC, GENESIS, GG, LYNX, NES, NOSTYRA_ATARI, NOSTYRA_GB, NOSTYRA_GBA, NOSTYRA_LYNX, NOSTYRA_NDS,
+    NOSTYRA_NES, NOSTYRA_PSX, NOSTYRA_SEGA, NOSTYRA_SNES, PSX, SG1000, SMS, SNES,
 };
 
 /// Systems supported by the Android launcher.
@@ -95,6 +95,15 @@ pub fn mobile_analog_pad_needs_chord(core_id: &str) -> bool {
     core_id == PSX.default_core_id
 }
 
+/// Whether the sticks of a phone's pad always reach this core: it reads them without a switch.
+pub fn mobile_sticks_always_on(core_id: &str) -> bool {
+    let reads_sticks = |id: &str| {
+        crate::system(id).is_some_and(|system| system.analog_sticks != AnalogSticks::None)
+    };
+    mobile_analog_pad_device(core_id).is_none()
+        && crate::core(core_id).is_some_and(|core| core.systems.iter().any(|id| reads_sticks(id)))
+}
+
 /// Core options for phones, applied after the core's shared options.
 pub fn mobile_core_options(core_id: &str) -> &'static [(&'static str, &'static str)] {
     if core_id == PSX.default_core_id {
@@ -106,6 +115,9 @@ pub fn mobile_core_options(core_id: &str) -> &'static [(&'static str, &'static s
             ("nostyra_psx_bios", "built-in"),
             ("nostyra_psx_controllers", "dualshock"),
         ]
+    } else if core_id == NOSTYRA_NDS.id {
+        // The game screen lays out both screens itself and takes the lower half for the pen.
+        &[("nostyra_nds_swap_screens", "disabled")]
     } else {
         &[]
     }
@@ -271,7 +283,8 @@ mod tests {
         for core in others {
             assert_eq!(mobile_analog_pad_device(core), None, "{core}");
             assert!(!mobile_analog_pad_needs_chord(core), "{core}");
-            assert!(mobile_core_options(core).is_empty(), "{core}");
+            let has_options = !mobile_core_options(core).is_empty();
+            assert_eq!(has_options, core == NOSTYRA_NDS.id, "{core}");
         }
     }
 
