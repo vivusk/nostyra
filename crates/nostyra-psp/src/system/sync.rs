@@ -1,11 +1,10 @@
-//! What threads wait for each other with: semaphores, event flags, mutexes, and pools of
-//! memory.
+//! What threads wait for each other with: semaphores, event flags, and pools of blocks.
 
 use super::{errors, object, wait};
 use crate::console::Console;
 
 /// Waiting threads get it by priority, not by who came first.
-const BY_PRIORITY: u32 = 0x100;
+pub const BY_PRIORITY: u32 = 0x100;
 
 /// What the threads that wait in this way wait for.
 fn object_of(kind: u8) -> Option<u8> {
@@ -14,13 +13,16 @@ fn object_of(kind: u8) -> Option<u8> {
         wait::EVENT_FLAG => object::EVENT_FLAG,
         wait::FIXED_POOL => object::FIXED_POOL,
         wait::MUTEX => object::MUTEX,
+        wait::LIGHT => object::LIGHT,
+        wait::POOL => object::POOL,
+        wait::MAILBOX => object::MAILBOX,
         _ => return None,
     })
 }
 
 /// Whether one thread takes from the others, so that they get it one after the other.
 pub fn is_queue(kind: u8) -> bool {
-    matches!(kind, wait::SEMAPHORE | wait::FIXED_POOL | wait::MUTEX)
+    kind != wait::EVENT_FLAG && object_of(kind).is_some()
 }
 
 impl Console {
@@ -33,13 +35,13 @@ impl Console {
 
     /// Gives a waiting thread what it wants from an object, if it is there. The result is that
     /// of the function that waits.
-    pub fn take(&mut self, number: usize, kind: u8, uid: u32, wanted: [u32; 3]) -> Option<u32> {
+    pub fn take(&mut self, number: usize, kind: u8, uid: u32, wanted: [u32; 4]) -> Option<u32> {
         let of = object_of(kind)?;
         let thread = self.kernel.threads[number].uid;
         let Some(object) = self.kernel.object(of, uid) else {
             return Some(errors::WAIT_DELETED);
         };
-        let [first, second, third] = wanted;
+        let [first, second, third, _] = wanted;
         let is_there = match kind {
             wait::SEMAPHORE => match object.values[1].checked_sub(first) {
                 Some(left) => {
@@ -48,13 +50,16 @@ impl Console {
                 }
                 None => false,
             },
-            wait::MUTEX => {
-                let is_free = object.values[1] == 0;
-                if is_free {
-                    object.values[1] = first;
-                    object.values[2] = thread;
-                }
-                is_free
+            wait::MUTEX | wait::LIGHT => self.get_lock(of, uid, first, thread),
+            wait::MAILBOX => {
+                let message = self.next_message(uid)?;
+                self.write_word(first, message);
+                true
+            }
+            wait::POOL => {
+                let place = self.take_piece(uid, first)?;
+                self.write_word(second, place);
+                true
             }
             wait::FIXED_POOL => {
                 let block = self.take_block(uid)?;
@@ -107,7 +112,21 @@ impl Console {
 
 // Semaphores: attributes, count, first count, most.
 
+/// What a new semaphore or event flag must not have.
+fn check(name: u32, allowed: u32, attributes: u32) -> Result<(), u32> {
+    if name == 0 {
+        Err(errors::ERROR)
+    } else if attributes & !allowed != 0 {
+        Err(errors::ILLEGAL_ATTRIBUTE)
+    } else {
+        Ok(())
+    }
+}
+
 pub fn create_semaphore(c: &mut Console) -> u32 {
+    if let Err(error) = check(c.a(0), 0x1FF, c.a(1)) {
+        return error;
+    }
     let name = c.name(c.a(0));
     let values = [c.a(1), c.a(2), c.a(2), c.a(3), 0, 0];
     let uid = c.kernel.add(object::SEMAPHORE, name, values);
@@ -125,7 +144,7 @@ pub fn delete_semaphore(c: &mut Console) -> u32 {
 
 pub fn signal_semaphore(c: &mut Console) -> u32 {
     let (uid, more) = (c.a(0), c.a(1));
-    let waiting = c.waiting(wait::SEMAPHORE, uid, false).len() as u32;
+    let waiting = c.count_waiting(wait::SEMAPHORE, uid);
     let Some(semaphore) = c.kernel.object(object::SEMAPHORE, uid) else {
         return errors::UNKNOWN_SEMAPHORE;
     };
@@ -151,7 +170,7 @@ pub fn wait_semaphore(c: &mut Console) -> u32 {
         semaphore.values[1] -= wanted;
         return 0;
     }
-    c.sleep_for(wait::SEMAPHORE, uid, [wanted, 0, 0], timeout)
+    c.sleep_for(wait::SEMAPHORE, uid, [wanted, 0, 0, 0], timeout)
 }
 
 pub fn poll_semaphore(c: &mut Console) -> u32 {
@@ -168,7 +187,7 @@ pub fn poll_semaphore(c: &mut Console) -> u32 {
 
 pub fn cancel_semaphore(c: &mut Console) -> u32 {
     let (uid, count, to) = (c.a(0), c.a(1), c.a(2));
-    let waiting = c.waiting(wait::SEMAPHORE, uid, false).len() as u32;
+    let waiting = c.count_waiting(wait::SEMAPHORE, uid);
     let Some(semaphore) = c.kernel.object(object::SEMAPHORE, uid) else {
         return errors::UNKNOWN_SEMAPHORE;
     };
@@ -183,24 +202,22 @@ pub fn cancel_semaphore(c: &mut Console) -> u32 {
 
 pub fn refer_semaphore(c: &mut Console) -> u32 {
     let (uid, to) = (c.a(0), c.a(1));
-    let waiting = c.waiting(wait::SEMAPHORE, uid, false).len() as u32;
+    let waiting = c.count_waiting(wait::SEMAPHORE, uid);
     let Some(semaphore) = c.kernel.object(object::SEMAPHORE, uid).copied() else {
         return errors::UNKNOWN_SEMAPHORE;
     };
-    c.write_bytes(to + 4, &semaphore.name);
     let [attributes, count, first, most, ..] = semaphore.values;
-    for (i, value) in [attributes, first, count, most, waiting]
-        .into_iter()
-        .enumerate()
-    {
-        c.write_word(to + 36 + 4 * i as u32, value);
-    }
+    let values = [attributes, first, count, most, waiting];
+    c.refer(to, &semaphore.name, &values);
     0
 }
 
 // Event flags: attributes, bits.
 
 pub fn create_event_flag(c: &mut Console) -> u32 {
+    if let Err(error) = check(c.a(0), 0x2FF, c.a(1)) {
+        return error;
+    }
     let name = c.name(c.a(0));
     let values = [c.a(1), c.a(2), c.a(2), 0, 0, 0];
     let uid = c.kernel.add(object::EVENT_FLAG, name, values);
@@ -243,7 +260,7 @@ pub fn wait_event_flag(c: &mut Console) -> u32 {
     if c.take_bits(uid, bits, how, to) {
         return 0;
     }
-    c.sleep_for(wait::EVENT_FLAG, uid, [bits, how, to], timeout)
+    c.sleep_for(wait::EVENT_FLAG, uid, [bits, how, to, 0], timeout)
 }
 
 pub fn poll_event_flag(c: &mut Console) -> u32 {
@@ -255,16 +272,40 @@ pub fn poll_event_flag(c: &mut Console) -> u32 {
     }
 }
 
-// Pools with blocks of one size: attributes, start, size, count, block.
+pub fn refer_event_flag(c: &mut Console) -> u32 {
+    let (uid, to) = (c.a(0), c.a(1));
+    let Some(flag) = c.kernel.object(object::EVENT_FLAG, uid).copied() else {
+        return errors::UNKNOWN_EVENT_FLAG;
+    };
+    let [attributes, now, first, ..] = flag.values;
+    let waiting = c.count_waiting(wait::EVENT_FLAG, uid);
+    c.refer(to, &flag.name, &[attributes, first, now, waiting]);
+    0
+}
+
+// Pools with blocks of one size: attributes, start, size, count, the size that was asked for.
 
 pub fn create_fixed_pool(c: &mut Console) -> u32 {
-    let name = c.name(c.a(0));
-    let [attributes, size, count] = [2, 3, 4].map(|i| c.a(i));
-    let size = size.max(1).next_multiple_of(4);
-    let Some(bytes) = size
-        .checked_mul(count)
-        .and_then(|all| all.checked_add(count))
-    else {
+    let [name, part, attributes, size, count] = [0, 1, 2, 3, 4].map(|i| c.a(i));
+    if name == 0 {
+        return errors::NO_MEMORY;
+    }
+    if !super::pools::is_part(part) {
+        return errors::ILLEGAL_ARGUMENT;
+    }
+    if attributes & !0x41FF != 0 {
+        return errors::ILLEGAL_ATTRIBUTE;
+    }
+    if size == 0 || count == 0 {
+        return errors::NO_CHUNK_SIZE;
+    }
+    let name = c.name(name);
+    let asked = size;
+    let whole = size.max(1).checked_next_multiple_of(4);
+    let Some((size, bytes)) = whole.and_then(|size| {
+        let all = size.checked_mul(count)?.checked_add(count)?;
+        Some((size, all))
+    }) else {
         return errors::NO_MEMORY;
     };
     let Some(start) = c.allocate(bytes, attributes & 0x4000 != 0, 256) else {
@@ -272,7 +313,7 @@ pub fn create_fixed_pool(c: &mut Console) -> u32 {
     };
     c.fill(start + size * count, count, 0);
     c.spend(count);
-    let values = [attributes, start, size, count, 0, 0];
+    let values = [attributes, start, size, count, asked];
     let uid = c.kernel.add(object::FIXED_POOL, name, values);
     uid.unwrap_or_else(|| {
         c.free(start);
@@ -299,7 +340,7 @@ pub fn allocate_fixed(c: &mut Console) -> u32 {
         c.write_word(to, block);
         return 0;
     }
-    c.sleep_for(wait::FIXED_POOL, uid, [to, 0, 0], timeout)
+    c.sleep_for(wait::FIXED_POOL, uid, [to, 0, 0, 0], timeout)
 }
 
 pub fn try_allocate_fixed(c: &mut Console) -> u32 {
@@ -328,60 +369,26 @@ pub fn free_fixed(c: &mut Console) -> u32 {
     0
 }
 
-// Mutexes: attributes, how often it is locked, by whom.
-
-pub fn create_mutex(c: &mut Console) -> u32 {
-    let name = c.name(c.a(0));
-    let owner = super::threads::id(c);
-    let count = c.a(2);
-    let values = [c.a(1), count, if count > 0 { owner } else { 0 }, 0, 0, 0];
-    let uid = c.kernel.add(object::MUTEX, name, values);
-    uid.unwrap_or(errors::NO_MEMORY)
-}
-
-pub fn delete_mutex(c: &mut Console) -> u32 {
-    let uid = c.a(0);
-    if c.kernel.remove(object::MUTEX, uid).is_none() {
-        return errors::UNKNOWN_MUTEX;
+pub fn cancel_fixed(c: &mut Console) -> u32 {
+    let (uid, to) = (c.a(0), c.a(1));
+    if c.kernel.object(object::FIXED_POOL, uid).is_none() {
+        return errors::UNKNOWN_FIXED_POOL;
     }
-    c.serve(wait::MUTEX, uid);
+    c.cancel_waits(wait::FIXED_POOL, uid, to);
     0
 }
 
-fn take_mutex(c: &mut Console, uid: u32, count: u32) -> Option<bool> {
-    let thread = super::threads::id(c);
-    let mutex = c.kernel.object(object::MUTEX, uid)?;
-    let is_mine = mutex.values[1] == 0 || mutex.values[2] == thread;
-    if is_mine {
-        mutex.values[1] += count;
-        mutex.values[2] = thread;
-    }
-    Some(is_mine)
-}
-
-pub fn lock_mutex(c: &mut Console) -> u32 {
-    let (uid, count, timeout) = (c.a(0), c.a(1), c.a(2));
-    match take_mutex(c, uid, count) {
-        None => errors::UNKNOWN_MUTEX,
-        Some(true) => 0,
-        Some(false) => c.sleep_for(wait::MUTEX, uid, [count, 0, 0], timeout),
-    }
-}
-
-pub fn try_lock_mutex(c: &mut Console) -> u32 {
-    match take_mutex(c, c.a(0), c.a(1)) {
-        None => errors::UNKNOWN_MUTEX,
-        Some(true) => 0,
-        Some(false) => errors::MUTEX_LOCKED,
-    }
-}
-
-pub fn unlock_mutex(c: &mut Console) -> u32 {
-    let (uid, count) = (c.a(0), c.a(1));
-    let Some(mutex) = c.kernel.object(object::MUTEX, uid) else {
-        return errors::UNKNOWN_MUTEX;
+pub fn refer_fixed(c: &mut Console) -> u32 {
+    let (uid, to) = (c.a(0), c.a(1));
+    let Some(pool) = c.kernel.object(object::FIXED_POOL, uid).copied() else {
+        return errors::UNKNOWN_FIXED_POOL;
     };
-    mutex.values[1] = mutex.values[1].saturating_sub(count);
-    c.serve(wait::MUTEX, uid);
+    let [attributes, start, size, count, asked, ..] = pool.values;
+    let marks = c.read_bytes(start + size * count, count as usize);
+    c.spend(count);
+    let free = marks.iter().filter(|&&is_taken| is_taken == 0).count() as u32;
+    let waiting = c.count_waiting(wait::FIXED_POOL, uid);
+    let values = [attributes, asked, count, free, waiting];
+    c.refer(to, &pool.name, &values);
     0
 }

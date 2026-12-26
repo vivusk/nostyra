@@ -1,7 +1,7 @@
 //! Threads: who runs, who waits and for what, callbacks, and interrupts.
 
 use super::sync::is_queue;
-use super::{errors, object, own, status, wait, Interrupt, Object, Wait};
+use super::{errors, object, own, status, wait, Interrupt, Object, Thread, Wait};
 use super::{INTERRUPT_STACK, RETURNS, THREADS};
 use crate::clock::{MICROSECOND, NEVER};
 use crate::console::Console;
@@ -12,6 +12,12 @@ pub const FILM: u32 = 1;
 
 /// Bytes at the top of each stack that belong to the system.
 const STACK_TOP: u32 = 256;
+
+impl Thread {
+    pub fn can_run(&self) -> bool {
+        self.status == status::READY && !self.is_suspended
+    }
+}
 
 impl Console {
     /// The number of a thread in the table. 0 means the one that runs.
@@ -58,7 +64,7 @@ impl Console {
     }
 
     /// A wait with an address where the program has written how many microseconds it may take.
-    pub fn sleep_for(&mut self, kind: u8, uid: u32, wanted: [u32; 3], timeout: u32) -> u32 {
+    pub fn sleep_for(&mut self, kind: u8, uid: u32, wanted: [u32; 4], timeout: u32) -> u32 {
         let mut deadline = NEVER;
         if timeout != 0 {
             deadline = self.clock + u64::from(self.read_word(timeout)) * MICROSECOND;
@@ -105,6 +111,19 @@ impl Console {
         waiting
     }
 
+    pub fn count_waiting(&self, kind: u8, uid: u32) -> u32 {
+        self.waiting(kind, uid, false).len() as u32
+    }
+
+    /// Nobody waits any more. How many it were, the program may want to know.
+    pub fn cancel_waits(&mut self, kind: u8, uid: u32, to: u32) {
+        if to != 0 {
+            let count = self.count_waiting(kind, uid);
+            self.write_word(to, count);
+        }
+        self.wake_all(kind, uid, errors::WAIT_CANCELLED);
+    }
+
     pub fn wake_all(&mut self, kind: u8, uid: u32, result: u32) {
         for number in self.waiting(kind, uid, false) {
             self.wake(number, result);
@@ -122,7 +141,7 @@ impl Console {
     }
 
     /// The thread that runs stops, and keeps its registers for later.
-    fn leave_thread(&mut self) {
+    pub fn leave_thread(&mut self) {
         let current = self.kernel.current as usize;
         let Some(thread) = self.kernel.threads.get_mut(current) else {
             return;
@@ -147,13 +166,13 @@ impl Console {
         self.start_callbacks();
         let kernel = &mut self.kernel;
         let current = kernel.current as usize;
-        let is_ready = current < THREADS && kernel.threads[current].status == status::READY;
+        let is_ready = current < THREADS && kernel.threads[current].can_run();
         if is_ready && !kernel.may_switch {
             return true;
         }
         let threads = kernel.threads().iter().enumerate();
         let best = threads
-            .filter(|(_, thread)| thread.status == status::READY)
+            .filter(|(_, thread)| thread.can_run())
             .min_by_key(|(number, thread)| {
                 // Who runs already goes on, unless somebody is more important.
                 let order = if *number == current {
@@ -235,14 +254,7 @@ impl Console {
                         alarm: object.uid,
                     });
                 }
-                object::TIMER => {
-                    let [entry, argument, ..] = object.values;
-                    self.interrupt(Interrupt {
-                        entry,
-                        arguments: [object.uid, 0, argument],
-                        alarm: object.uid,
-                    });
-                }
+                object::TIMER => self.interrupt(super::timers::interrupt(&object)),
                 _ => {}
             }
         }
@@ -280,6 +292,21 @@ impl Console {
         cpu.r[reg::SP] = INTERRUPT_STACK - 64;
         cpu.r[reg::RA] = RETURNS + own::INTERRUPT_ENDS % 16 * 16;
         self.cpu = cpu;
+        self.tell_timer();
+    }
+
+    /// An alarm that is gone does not call anybody any more.
+    pub fn forget_interrupts(&mut self, alarm: u32) {
+        let kernel = &mut self.kernel;
+        let count = kernel.interrupt_count as usize;
+        let mut left = 0;
+        for i in 0..count.min(kernel.interrupts.len()) {
+            if kernel.interrupts[i].alarm != alarm {
+                kernel.interrupts[left] = kernel.interrupts[i];
+                left += 1;
+            }
+        }
+        kernel.interrupt_count = left as u32;
     }
 
     pub fn end_interrupt(&mut self) {
@@ -291,12 +318,12 @@ impl Console {
             return;
         }
         // It says when it wants to be called again.
+        if self.kernel.object(object::TIMER, alarm).is_some() {
+            self.end_timer(alarm, result);
+            return;
+        }
         let again = self.clock + u64::from(result) * MICROSECOND;
-        if let Some(timer) = self.kernel.object(object::TIMER, alarm) {
-            if result != 0 {
-                timer.time = again;
-            }
-        } else if result == 0 {
+        if result == 0 {
             self.kernel.remove(object::ALARM, alarm);
         } else if let Some(alarm) = self.kernel.object(object::ALARM, alarm) {
             alarm.time = again;
@@ -318,7 +345,7 @@ impl Console {
     }
 
     /// Threads that wait and allow it run their callbacks now.
-    fn start_callbacks(&mut self) {
+    pub fn start_callbacks(&mut self) {
         for i in 0..self.kernel.objects().len() {
             let callback = self.kernel.objects[i];
             if callback.kind != object::CALLBACK || callback.values[3] == 0 {
@@ -503,6 +530,7 @@ impl Console {
         thread.cpu = cpu;
         thread.priority = thread.first_priority;
         thread.is_uninterrupted = false;
+        thread.is_suspended = false;
         thread.wakeups = 0;
         thread.callback = 0;
         let stack = thread.stack;
@@ -518,10 +546,12 @@ impl Console {
     pub fn end_thread(&mut self, number: usize, result: u32) {
         let thread = &mut self.kernel.threads[number];
         thread.status = status::DORMANT;
+        thread.is_suspended = false;
         thread.exit_status = result;
         let Wait { kind, object, .. } = std::mem::take(&mut thread.wait);
         let uid = thread.uid;
         self.serve(wait::THREAD_END, uid);
+        self.release_locks(uid);
         // It may have stood in front of others.
         self.serve(kind, object);
     }
@@ -555,6 +585,9 @@ pub fn create(c: &mut Console) -> u32 {
 }
 
 pub fn start(c: &mut Console) -> u32 {
+    if c.a(0) == 0 {
+        return errors::ILLEGAL_THREAD;
+    }
     c.start_thread(c.a(0), c.a(1), c.a(2))
 }
 
@@ -658,7 +691,7 @@ pub fn rotate(c: &mut Console) -> u32 {
     let current = c.kernel.current as usize;
     let threads = c.kernel.threads().iter().enumerate();
     let first = threads
-        .filter(|(_, thread)| thread.status == status::READY && thread.priority == priority)
+        .filter(|(_, thread)| thread.can_run() && thread.priority == priority)
         .min_by_key(|(i, thread)| (*i != current, thread.order))
         .map(|(i, _)| i);
     if let Some(first) = first {
@@ -734,7 +767,7 @@ pub fn wait_end(c: &mut Console) -> u32 {
         if thread.status == status::DORMANT {
             thread.exit_status
         } else {
-            c.sleep_for(wait::THREAD_END, uid, [0; 3], timeout)
+            c.sleep_for(wait::THREAD_END, uid, [0; 4], timeout)
         }
     }))
 }
@@ -754,43 +787,36 @@ pub fn free_stack(c: &mut Console) -> u32 {
     result(number(c, c.a(0)).map(|i| c.kernel.threads[i].stack_size / 2))
 }
 
-pub fn refer(c: &mut Console) -> u32 {
-    let to = c.a(1);
-    let Some(number) = c.thread(c.a(0)) else {
-        return errors::UNKNOWN_THREAD;
-    };
-    let thread = c.kernel.threads[number].clone();
-    c.write_bytes(to + 4, &thread.name);
-    let is_running = number == c.kernel.current as usize;
-    let state = match thread.status {
-        status::READY if is_running => 1,
-        status::READY => 2,
-        status::WAITING => 4,
-        _ => 16,
-    };
-    let values = [
-        thread.attributes,
-        state,
-        thread.entry,
-        thread.stack,
-        thread.stack_size,
-        c.kernel.gp,
-        thread.first_priority,
-        thread.priority,
-        u32::from(thread.wait.kind),
-        thread.wait.object,
-        thread.wakeups,
-        thread.exit_status,
-        0,
-        0,
-        0,
-        0,
-        0,
-    ];
-    for (i, value) in values.into_iter().enumerate() {
-        c.write_word(to + 36 + 4 * i as u32, value);
-    }
-    0
+/// A thread stops where it is, in addition to what it may wait for.
+pub fn suspend(c: &mut Console) -> u32 {
+    let uid = c.a(0);
+    result(number(c, uid).and_then(|i| {
+        let is_current = uid == 0 || i == c.kernel.current as usize;
+        let thread = &mut c.kernel.threads[i];
+        if is_current {
+            return Err(errors::ILLEGAL_THREAD);
+        }
+        if thread.status == status::DORMANT {
+            return Err(errors::DORMANT);
+        }
+        if std::mem::replace(&mut thread.is_suspended, true) {
+            return Err(errors::SUSPENDED);
+        }
+        Ok(0)
+    }))
+}
+
+pub fn resume(c: &mut Console) -> u32 {
+    result(number(c, c.a(0)).and_then(|i| {
+        c.kernel.last_order += 1;
+        let order = c.kernel.last_order;
+        let thread = &mut c.kernel.threads[i];
+        if !std::mem::take(&mut thread.is_suspended) {
+            return Err(errors::NOT_SUSPENDED);
+        }
+        thread.order = order;
+        Ok(0)
+    }))
 }
 
 // Callbacks.
@@ -812,6 +838,21 @@ pub fn delete_callback(c: &mut Console) -> u32 {
 
 pub fn notify_callback(c: &mut Console) -> u32 {
     c.notify(c.a(0), c.a(1))
+}
+
+pub fn cancel_callback(c: &mut Console) -> u32 {
+    let uid = c.a(0);
+    let callback = c.kernel.object(object::CALLBACK, uid);
+    callback.map_or(errors::UNKNOWN_CALLBACK, |callback| {
+        callback.values[3] = 0;
+        0
+    })
+}
+
+pub fn count_callback(c: &mut Console) -> u32 {
+    let uid = c.a(0);
+    let callback = c.kernel.object(object::CALLBACK, uid);
+    callback.map_or(errors::UNKNOWN_CALLBACK, |callback| callback.values[3])
 }
 
 pub fn check_callback(c: &mut Console) -> u32 {
@@ -855,6 +896,7 @@ pub fn set_long_alarm(c: &mut Console) -> u32 {
 
 pub fn cancel_alarm(c: &mut Console) -> u32 {
     let uid = c.a(0);
+    c.forget_interrupts(uid);
     c.kernel
         .remove(object::ALARM, uid)
         .map_or(errors::UNKNOWN_ALARM, |_| 0)
@@ -938,9 +980,22 @@ pub fn to_clock(c: &mut Console) -> u32 {
     0
 }
 
+pub fn to_wide_clock(c: &mut Console) -> u32 {
+    c.cpu.r[reg::V1] = 0;
+    c.a(0)
+}
+
+pub fn from_wide_clock(c: &mut Console) -> u32 {
+    let time = u64::from(c.a(0)) | u64::from(c.a(1)) << 32;
+    write_seconds(c, time, c.a(2), c.a(3))
+}
+
 pub fn from_clock(c: &mut Console) -> u32 {
     let time = c.read_long(c.a(0));
-    let (seconds, rest) = (c.a(1), c.a(2));
+    write_seconds(c, time, c.a(1), c.a(2))
+}
+
+fn write_seconds(c: &mut Console, time: u64, seconds: u32, rest: u32) -> u32 {
     if seconds != 0 {
         c.write_word(seconds, (time / 1_000_000) as u32);
         c.write_word(rest, (time % 1_000_000) as u32);

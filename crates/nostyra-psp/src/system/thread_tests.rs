@@ -1,88 +1,7 @@
 //! Threads that wait for each other, with calls as a program makes them.
 
 use super::*;
-use crate::system::table::hash_of;
-
-/// Somewhere in memory for what functions write.
-const DATA: u32 = 0x0890_0000;
-
-/// A console, and threads that nobody runs.
-struct Desk {
-    console: Console,
-}
-
-impl Desk {
-    fn new() -> Self {
-        let console = crate::system::idle_console();
-        Self { console }
-    }
-
-    fn thread(&mut self, priority: u32) -> u32 {
-        let c = &mut self.console;
-        let uid = c.create_thread([0; 32], 0x0880_4000, priority, 0x1000, 0);
-        assert_eq!(c.start_thread(uid, 0, 0), 0);
-        uid
-    }
-
-    /// Lets a thread run, whoever else could.
-    fn become_thread(&mut self, uid: u32) {
-        let number = self.number(uid);
-        self.console.leave_thread();
-        assert_eq!(self.console.kernel.threads[number].status, status::READY);
-        self.console.kernel.current = number as u32;
-        self.console.cpu = self.console.kernel.threads[number].cpu.clone();
-    }
-
-    fn number(&self, uid: u32) -> usize {
-        self.console.thread(uid).expect("the thread is there")
-    }
-
-    fn running(&self) -> u32 {
-        let current = self.console.kernel.current as usize;
-        self.console
-            .kernel
-            .threads
-            .get(current)
-            .map_or(0, |thread| thread.uid)
-    }
-
-    fn waits(&self, uid: u32) -> bool {
-        self.console.kernel.threads[self.number(uid)].status == status::WAITING
-    }
-
-    /// What the function returned that a thread has called.
-    fn returned(&self, uid: u32) -> u32 {
-        self.console.kernel.threads[self.number(uid)].cpu.r[reg::V0]
-    }
-
-    fn call(&mut self, name: &str, arguments: &[u32]) -> u32 {
-        let c = &mut self.console;
-        c.kernel.imports[0] = hash_of(name).expect("there is such a function");
-        c.find_functions();
-        c.cpu.r[reg::A0..reg::A0 + arguments.len()].copy_from_slice(arguments);
-        c.call(0);
-        c.cpu.r[reg::V0]
-    }
-
-    fn call_as(&mut self, uid: u32, name: &str, arguments: &[u32]) -> u32 {
-        self.become_thread(uid);
-        self.call(name, arguments)
-    }
-
-    /// Time passes, and what it brings happens.
-    fn pass(&mut self, microseconds: u64) {
-        self.console.clock += microseconds * MICROSECOND;
-        self.console.check_deadlines();
-        self.console.switch();
-    }
-
-    /// A callback of a thread that waits begins to run.
-    fn begin_callback(&mut self, uid: u32, callback: u32) {
-        self.console.notify(callback, 0);
-        self.console.start_callbacks();
-        assert!(!self.waits(uid));
-    }
-}
+use crate::system::desk::{Desk, DATA};
 
 #[test]
 fn a_turn_in_an_interrupt_keeps_the_registers_of_the_thread() {
@@ -134,8 +53,8 @@ fn what_happens_during_a_callback_is_seen_after_it() {
         let mut desk = Desk::new();
         let (owner, waiter) = (desk.thread(0x20), desk.thread(0x20));
         let callback = desk.call_as(waiter, "sceKernelCreateCallback", &[0, 0x0880_4000, 0]);
-        let mutex = desk.call_as(owner, "sceKernelCreateMutex", &[0, 0, 1, 0]);
-        let semaphore = desk.call("sceKernelCreateSema", &[0, 0, 0, 1, 0]);
+        let mutex = desk.call_as(owner, "sceKernelCreateMutex", &[DATA, 0, 1, 0]);
+        let semaphore = desk.call("sceKernelCreateSema", &[DATA, 0, 0, 1, 0]);
         if deletes {
             desk.call_as(waiter, "sceKernelWaitSemaCB", &[semaphore, 1, 0]);
         } else {
@@ -173,7 +92,7 @@ fn the_next_one_gets_what_the_first_one_gives_up() {
     ] {
         let mut desk = Desk::new();
         let (first, second, third) = (desk.thread(0x20), desk.thread(0x20), desk.thread(0x20));
-        let semaphore = desk.call_as(third, "sceKernelCreateSema", &[0, 0, 1, 2, 0]);
+        let semaphore = desk.call_as(third, "sceKernelCreateSema", &[DATA, 0, 1, 2, 0]);
         desk.console.write_word(DATA, 1000);
         desk.call_as(first, "sceKernelWaitSema", &[semaphore, 2, DATA]);
         desk.call_as(second, "sceKernelWaitSema", &[semaphore, 1, 0]);

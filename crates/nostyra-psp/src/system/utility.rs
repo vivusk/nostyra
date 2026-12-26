@@ -38,7 +38,7 @@ impl Console {
         }
         self.sleep(Wait {
             kind: wait::PAD,
-            wanted: [to, count, is_negative.into()],
+            wanted: [to, count, is_negative.into(), 0],
             ..Wait::default()
         })
     }
