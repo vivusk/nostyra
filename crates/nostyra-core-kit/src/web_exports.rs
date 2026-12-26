@@ -185,6 +185,22 @@ macro_rules! export_web_player {
                 player(|player| player.write_named_file(index))
             }
 
+            /// The files that programs on the machine make.
+            #[no_mangle]
+            pub extern "C" fn web_files_version() -> u32 {
+                player(|player| player.files_version())
+            }
+
+            #[no_mangle]
+            pub extern "C" fn web_read_files() -> usize {
+                player(|player| player.read_files())
+            }
+
+            #[no_mangle]
+            pub extern "C" fn web_write_files() -> bool {
+                player(|player| player.write_files())
+            }
+
             #[no_mangle]
             pub extern "C" fn web_save_state() -> usize {
                 player(|player| player.save_state())

@@ -17,6 +17,7 @@ struct Disc {
     cards: Option<[[u8; 3]; 2]>,
     pixels: [u32; 6],
     samples: Vec<i16>,
+    stick: Vec<(String, u64, Vec<u8>)>,
 }
 
 state_fields!(Disc: last);
@@ -64,6 +65,7 @@ impl Machine for Disc {
             cards: (startup.content.path == Some("/game/B.cue")).then_some([[1; 3], [2; 3]]),
             pixels: [0x0011_2233, 0x0044_5566, 9, 0x0077_8899, 0, 9],
             samples: Vec::new(),
+            stick: Vec::new(),
         })
     }
 
@@ -125,6 +127,32 @@ impl Machine for Disc {
         cards
             .map(|(card, name)| (name.to_owned(), &mut card[..]))
             .collect()
+    }
+
+    fn kept_files_version(&self) -> u32 {
+        self.stick.len() as u32
+    }
+
+    fn kept_files(&self) -> Vec<KeptFile<'_>> {
+        let files = self.stick.iter();
+        files
+            .map(|(path, time, bytes)| KeptFile {
+                path,
+                time: *time,
+                bytes,
+            })
+            .collect()
+    }
+
+    fn set_kept_files(&mut self, files: &[KeptFile<'_>]) -> Result<(), String> {
+        if files.iter().any(|file| file.path == "BAD") {
+            return Err("Bad file.".to_owned());
+        }
+        let files = files.iter();
+        self.stick = files
+            .map(|file| (file.path.to_owned(), file.time, file.bytes.to_vec()))
+            .collect();
+        Ok(())
     }
 
     fn message(&mut self) -> Option<String> {
@@ -291,4 +319,53 @@ fn files_named_after_the_game_go_through_the_buffer() {
     assert_eq!(player.answered(), [4, 5, 6]);
     player.read_named_file(0);
     assert_eq!(player.answered(), [7, 7]);
+}
+
+#[test]
+fn files_of_programs_go_through_the_buffer_all_at_once() {
+    let mut player = started();
+    assert_eq!((player.files_version(), player.read_files()), (0, 0));
+    let files = [
+        KeptFile {
+            path: "A/\u{e9}.BIN",
+            time: 1 << 33,
+            bytes: &[1, 2, 3],
+        },
+        KeptFile {
+            path: "EMPTY",
+            time: 0,
+            bytes: &[],
+        },
+    ];
+    let mut packed = Vec::new();
+    KeptFile::pack(&files, &mut packed);
+    write(&mut player, &packed);
+    assert!(player.write_files());
+    assert_eq!(player.files_version(), 2);
+    assert_eq!(player.read_files(), packed.len());
+    assert_eq!(player.answered(), packed);
+    assert_eq!(KeptFile::unpack(&packed).as_deref(), Some(&files[..]));
+
+    // It is refused if it is cut off, unless a file ends there.
+    let second = packed.len() - 21;
+    for length in 1..packed.len() {
+        let files = KeptFile::unpack(&packed[..length]);
+        assert_eq!(files.is_some(), length == second, "{length}");
+    }
+    write(&mut player, &[0xFF; 40]);
+    assert!(!player.write_files());
+    assert_eq!(message(&mut player), "");
+    let bad = KeptFile {
+        path: "BAD",
+        ..files[0]
+    };
+    KeptFile::pack(&[bad], &mut packed);
+    write(&mut player, &packed);
+    assert!(!player.write_files());
+    assert_eq!(message(&mut player), "Bad file.");
+    assert_eq!(player.files_version(), 2);
+
+    let mut nothing = WebPlayer::<Disc>::new(read);
+    assert_eq!((nothing.files_version(), nothing.read_files()), (0, 0));
+    assert!(!nothing.write_files());
 }

@@ -5,7 +5,7 @@ use std::ops::Range;
 use std::path::Path;
 
 use crate::libretro_types::DEVICE_JOYPAD;
-use crate::SavedState;
+use crate::{KeptFile, SavedState};
 
 /// Controller ports a frontend may set up.
 pub const MAX_PORTS: usize = 8;
@@ -229,6 +229,26 @@ pub trait Machine: SavedState + Send + Sized {
     /// there, such as a memory stick. Called once after the start, and not at all where there
     /// is no directory: then the files are only in memory.
     fn set_save_directory(&mut self, _directory: &Path) {}
+
+    /// For a frontend that keeps those files itself because it has no directory: another
+    /// number each time that something in [`kept_files`](Self::kept_files) has changed.
+    /// Asked after every frame.
+    fn kept_files_version(&self) -> u32 {
+        0
+    }
+
+    /// All files that programs have made or found, without what is only half written.
+    fn kept_files(&self) -> Vec<KeptFile<'_>> {
+        Vec::new()
+    }
+
+    /// What such a frontend has kept. Called once, after the start and before the first
+    /// frame, also if there are no files. They come from outside: one that the machine cannot
+    /// use is not in [`kept_files`](Self::kept_files) afterwards. An error is shown to the
+    /// user, and the game does not go on.
+    fn set_kept_files(&mut self, _files: &[KeptFile<'_>]) -> Result<(), String> {
+        Ok(())
+    }
 
     fn discs(&mut self) -> Option<&mut dyn DiscDrive> {
         None

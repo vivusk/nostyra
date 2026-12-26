@@ -12,6 +12,7 @@ mod disc_machine_tests;
 mod export_macro;
 pub mod frontend;
 mod host_clock;
+mod kept_files;
 #[cfg(test)]
 mod kit_tests;
 pub mod libretro_types;
@@ -27,6 +28,7 @@ pub mod web_player;
 mod web_player_tests;
 
 pub use host_clock::{local_time, utc_time};
+pub use kept_files::KeptFile;
 pub use machine::{
     AvInfo, Content, DiscDrive, Input, Machine, Memory, Outputs, Picture, Startup, MAX_PORTS,
 };

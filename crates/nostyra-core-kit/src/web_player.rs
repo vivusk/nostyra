@@ -10,7 +10,7 @@ use std::rc::Rc;
 use content_file_source::with_source;
 
 use crate::web_files::{PageFiles, ReadPageFile};
-use crate::{AvInfo, Content, Input, Machine, Memory, Outputs, Startup, MAX_PORTS};
+use crate::{AvInfo, Content, Input, KeptFile, Machine, Memory, Outputs, Startup, MAX_PORTS};
 
 /// Memory that the page keeps in files.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -249,6 +249,32 @@ impl<M: Machine> WebPlayer<M> {
         };
         memory.copy_from_slice(&self.buffer);
         true
+    }
+
+    /// Another number each time that the files of [`read_files`](Self::read_files) change.
+    pub fn files_version(&self) -> u32 {
+        self.machine.as_ref().map_or(0, M::kept_files_version)
+    }
+
+    /// Puts a copy of [`Machine::kept_files`] into the buffer, packed (`KeptFile::pack`).
+    pub fn read_files(&mut self) -> usize {
+        let files = self.machine.as_ref().map(M::kept_files);
+        KeptFile::pack(&files.unwrap_or_default(), &mut self.buffer);
+        self.buffer.len()
+    }
+
+    /// Gives the machine the files in the buffer, packed the same way. If it is false,
+    /// [`take_message`](Self::take_message) may say why.
+    pub fn write_files(&mut self) -> bool {
+        // They can be large, and the machine makes a copy of its own.
+        let buffer = std::mem::take(&mut self.buffer);
+        let (Some(machine), Some(files)) = (&mut self.machine, KeptFile::unpack(&buffer)) else {
+            return false;
+        };
+        let done = machine.set_kept_files(&files);
+        let is_done = done.is_ok();
+        self.message = done.err().or(self.message.take());
+        is_done
     }
 
     /// Puts a save state into the buffer; 0 without a game.
