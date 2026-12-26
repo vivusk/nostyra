@@ -212,7 +212,7 @@ impl Band {
             smooths: is_solid && control & SMOOTHS_EDGES != 0,
             marks: is_solid && control & MARKS_EDGES != 0,
             // Neighbours cover these pixels, too, but nothing may show between them.
-            is_full: !is_solid && control & BLENDS != 0,
+            is_full: !is_solid && control & (BLENDS | SMOOTHS_EDGES | MARKS_EDGES) != 0,
         };
         self.fill(corners, polygon, &paint, draw, style);
     }

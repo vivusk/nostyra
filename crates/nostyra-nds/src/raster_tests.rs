@@ -490,6 +490,28 @@ fn smooth_slivers_are_covered_as_on_the_console() {
     }
 }
 
+/// Translucent polygons have all of their borders as soon as any of the effects is on.
+#[test]
+fn translucent_polygons_keep_their_borders_with_every_effect() {
+    let extents = |control: u32| {
+        let mut bench = Bench::new(control);
+        bench.attributes(16 << 16 | 1 << 24);
+        bench.polygon(0, &[[60, 30, 0, 0], [84, 39, 0, 0], [40, 60, 0, 0]]);
+        bench.show();
+        let empty = bench.at(0, 0);
+        let drawn = |y: usize| {
+            let mut line = (0..WIDTH).filter(|&x| bench.at(x, y) != empty);
+            (line.next(), line.next_back())
+        };
+        (30..60).map(drawn).collect::<Vec<_>>()
+    };
+    let whole = extents(BLENDS);
+    assert_ne!(whole, extents(0));
+    for control in [SMOOTH, EDGES, SMOOTH | EDGES, BLENDS | SMOOTH] {
+        assert_eq!(whole, extents(control), "{control:X}");
+    }
+}
+
 #[test]
 fn there_is_no_shadow_without_a_mask() {
     const SHADOW: u32 = 3 << 4 | 15 << 16;
