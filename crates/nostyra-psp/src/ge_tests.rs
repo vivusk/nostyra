@@ -32,6 +32,7 @@ impl Desk {
         for command in [cmd::REGION_TO, cmd::CLIP_TO] {
             desk.set(command, 271 << 10 | 479);
         }
+        desk.set(cmd::DEPTH_RANGE + 1, 0xFFFF);
         desk
     }
 
@@ -415,4 +416,219 @@ fn a_program_with_too_many_textures_loses_the_old_ones() {
         assert!(desk.ge.texture_bytes <= MOST_TEXTURES);
         assert!(desk.ge.textures.len() <= MOST_TEXTURES >> 20);
     }
+}
+
+impl Desk {
+    /// Matrices that change nothing. The picture goes from -1 to 1 in both directions, and
+    /// depth from 65535 to 0.
+    fn simple(&mut self, projection: &[f32; 16]) {
+        const SAME: [f32; 12] = [1., 0., 0., 0., 1., 0., 0., 0., 1., 0., 0., 0.];
+        for number in [cmd::WORLD_NUMBER, cmd::VIEW_NUMBER, cmd::PROJECTION_NUMBER] {
+            self.set(number, 0);
+        }
+        self.numbers(|_| cmd::WORLD, &SAME);
+        self.numbers(|_| cmd::VIEW, &SAME);
+        self.numbers(|_| cmd::PROJECTION, projection);
+        let view = [240., -136., -32767.5, 2048., 2048., 32767.5];
+        self.numbers(|i| cmd::VIEWPORT + i, &view);
+        self.numbers(|i| cmd::TEXTURE_SCALE + i, &[1., 1., 0., 0.]);
+        self.set(cmd::OFFSET_X, (2048 - 240) << 4);
+        self.set(cmd::OFFSET_Y, (2048 - 136) << 4);
+        self.set(cmd::CLAMPS_DEPTH, 1);
+        self.set(cmd::AMBIENT, 0xFF_FFFF);
+        self.set(cmd::IS_SMOOTH, 1);
+        self.set(cmd::BASE, 8 << 16);
+    }
+
+    fn write(&mut self, at: u32, bytes: &[u8]) {
+        let place = in_ram(at, bytes.len()).expect("it is in memory");
+        self.memory.parts().write(place, bytes);
+    }
+
+    /// Vertices of these numbers, for the next drawings.
+    fn vertices(&mut self, kind: u32, numbers: &[f32]) {
+        let bytes: Vec<u8> = numbers.iter().flat_map(|n| n.to_le_bytes()).collect();
+        let place = self.vertices;
+        self.write(place, &bytes);
+        self.set(cmd::VERTEX_TYPE, kind);
+        self.set(cmd::VERTICES, self.vertices & 0xFF_FFFF);
+        self.vertices += bytes.len() as u32;
+    }
+
+    /// The first and the last dot of a row that has a colour.
+    fn span(&mut self, row: usize) -> Option<[usize; 2]> {
+        self.ge.finish();
+        let mut dots = (0..480).filter(|x| self.ge.load(4 * (row * 512 + x), 4) != 0);
+        let first = dots.next()?;
+        Some([first, dots.next_back().unwrap_or(first)])
+    }
+}
+
+const SAME: [f32; 16] = [
+    1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.,
+];
+
+/// Dots of our own programs on PPSSPP, with a tolerance of two.
+fn assert_spans(got: Option<[usize; 2]>, expected: Option<[usize; 2]>, what: &str) {
+    let is_near = match (got, expected) {
+        (Some(got), Some(expected)) => got.iter().zip(expected).all(|(a, b)| a.abs_diff(b) < 3),
+        (got, expected) => got == expected,
+    };
+    assert!(is_near, "{what}: {got:?} instead of {expected:?}");
+}
+
+#[test]
+fn dots_outside_of_the_depth_range_are_not_drawn() {
+    // Whether depth is clamped, the depth at the left and at the right, and what is drawn.
+    let cases = [
+        (true, [30000., 10000.], [20000, 40000], Some([24, 239])),
+        (true, [30000., 50000.], [20000, 40000], Some([24, 239])),
+        (true, [10000., 50000.], [20000, 40000], Some([132, 285])),
+        (true, [50000., 60000.], [20000, 40000], None),
+        (true, [30000., 70000.], [20000, 40000], Some([24, 131])),
+        (true, [30000., -5000.], [20000, 40000], Some([24, 167])),
+        (true, [30000., 30000.], [40000, 20000], None),
+        (true, [-3000., -5000.], [0, 65535], None),
+        (true, [30000., 70000.], [0, 65535], Some([24, 285])),
+        (false, [30000., 10000.], [20000, 40000], Some([24, 239])),
+        (false, [30000., 70000.], [0, 65535], None),
+        (false, [30000., -5000.], [0, 65535], None),
+    ];
+    for (clamps, depths, range, expected) in cases {
+        let mut desk = Desk::new(0, 512, 0);
+        desk.simple(&SAME);
+        desk.set(cmd::CLAMPS_DEPTH, clamps.into());
+        desk.set(cmd::DEPTH_RANGE, range[0]);
+        desk.set(cmd::DEPTH_RANGE + 1, range[1]);
+        let [left, right] = depths.map(|depth: f32| (32767.5 - depth) / 32767.5);
+        let corners = [-0.9, 0.5, left, -0.9, -0.5, left, 0.9, -0.5, right];
+        desk.vertices(3 << 7, &corners);
+        desk.set(cmd::PRIMITIVE, 3 << 16 | 3);
+        desk.run();
+        let what = format!("{clamps} {depths:?} {range:?}");
+        assert_spans(desk.span(150), expected, &what);
+    }
+}
+
+/// A grid of points that go over the picture, with waves.
+fn waves(wide: usize, high: usize) -> Vec<f32> {
+    let point = |i: usize| {
+        let (u, v) = (i % wide, i / wide);
+        let x = -0.8 + 1.6 * u as f32 / (wide - 1) as f32;
+        let y = 0.8 - 1.6 * v as f32 / (high - 1) as f32;
+        let wave = [0.0, 0.2, -0.1][u % 3];
+        [x + if v % 3 == 1 { 0.15 } else { 0.0 }, y + wave, 0.0]
+    };
+    (0..wide * high).flat_map(point).collect()
+}
+
+#[test]
+fn curved_surfaces_lie_where_they_should() {
+    let cases = [
+        (cmd::BEZIER, 4 | 4 << 8, 4 | 4 << 8, 4),
+        (cmd::SPLINE, 7 | 5 << 8, 3 | 3 << 8, 7),
+    ];
+    for (command, points, pieces, wide) in cases {
+        let mut desk = Desk::new(0, 512, 0);
+        desk.simple(&SAME);
+        desk.set(cmd::CURVE_PIECES, pieces);
+        desk.vertices(3 << 7, &waves(wide, (points >> 8) as usize));
+        desk.set(command, points);
+        desk.run();
+        // Bézier patches reach their first and last points, and splines do not.
+        let top_left = desk.dot(4 * (28 * 512 + 49));
+        assert_eq!(top_left != 0, command == cmd::BEZIER);
+        let middle = desk.dot(4 * (136 * 512 + 240));
+        assert_eq!(middle & 0xFF_FFFF, 0xFF_FFFF);
+    }
+    // Splines with open ends reach them, too.
+    let mut desk = Desk::new(0, 512, 0);
+    desk.simple(&SAME);
+    desk.set(cmd::CURVE_PIECES, 3 | 3 << 8);
+    desk.vertices(3 << 7, &waves(7, 5));
+    desk.set(cmd::SPLINE, 7 | 5 << 8 | 15 << 16);
+    desk.run();
+    assert_ne!(desk.dot(4 * (30 * 512 + 49)), 0);
+}
+
+#[test]
+fn curves_of_any_size_do_no_harm() {
+    let mut desk = Desk::new(0, 512, 0);
+    desk.simple(&SAME);
+    desk.set(cmd::CURVE_PIECES, 0x7F7F);
+    // All fields of a vertex, eight times, and indices.
+    for kind in [
+        3 << 7,
+        7 << 18 | 7 << 14 | 3 << 9 | 0x1FF,
+        2 << 11 | 1 << 23 | 0x1FF,
+    ] {
+        for points in [
+            0,
+            3 | 4 << 8,
+            4 | 255 << 8,
+            255 | 255 << 8,
+            255 | 4 << 8 | 15 << 16,
+        ] {
+            for command in [cmd::BEZIER, cmd::SPLINE] {
+                desk.set(cmd::VERTEX_TYPE, kind);
+                desk.set(cmd::VERTICES, 0x90_0000);
+                desk.set(cmd::INDICES, 0x91_0000);
+                desk.set(command, points);
+                desk.run();
+            }
+        }
+    }
+    desk.ge.finish();
+}
+
+#[test]
+fn levels_of_textures_are_chosen_for_each_dot() {
+    const AT: u32 = 0x0900_0000;
+    const COLORS: [u32; 4] = [0xFF, 0xFF00, 0xFF_0000, 0xFF_00FF];
+    // A floor that goes away from the eye: near dots show an earlier level.
+    let floor = |mode: u32, slope: f32, filter: u32| {
+        let mut desk = Desk::new(0, 512, 0);
+        let mut projection = SAME;
+        (projection[11], projection[15]) = (1.0, 0.0);
+        desk.simple(&projection);
+        desk.set(cmd::HAS_TEXTURE, 1);
+        for (i, color) in COLORS.iter().enumerate() {
+            let at = AT + 0x1_0000 * i as u32;
+            let size = 64_usize >> i;
+            let bytes: Vec<u8> = vec![*color; size * size]
+                .into_iter()
+                .flat_map(u32::to_le_bytes)
+                .collect();
+            desk.write(at, &bytes);
+            desk.set(cmd::TEXTURE_AT + i, at & 0xFF_FFFF);
+            desk.set(cmd::TEXTURE_STRIDE + i, at >> 8 & 0xF_0000 | size as u32);
+            desk.set(cmd::TEXTURE_SIZE + i, (6 - i as u32) << 8 | (6 - i as u32));
+        }
+        desk.set(cmd::TEXTURE_FORMAT, 3);
+        desk.set(cmd::TEXTURE_MODE, 3 << 16);
+        desk.set(cmd::FUNCTION, 3);
+        desk.set(cmd::FILTER, filter);
+        desk.set(cmd::LEVEL, mode);
+        desk.set(cmd::LEVEL_SLOPE, slope.to_bits() >> 8);
+        let corners = [
+            [0., 0., -0.9 * 12., 0.8 * 12., 12.],
+            [0., 8., -0.9, -0.9, 1.],
+            [8., 0., 0.9 * 12., 0.8 * 12., 12.],
+            [8., 8., 0.9, -0.9, 1.],
+        ];
+        desk.vertices(3 << 7 | 3, corners.as_flattened());
+        desk.set(cmd::PRIMITIVE, 4 << 16 | 4);
+        desk.run();
+        desk.ge.finish();
+        [27, 60, 100, 115, 200, 215, 250].map(|row| {
+            let color = desk.dot(4 * (row * 512 + 240)) & 0xFF_FFFF;
+            COLORS.iter().position(|known| *known == color)
+        })
+    };
+    let far = |levels: [usize; 7]| levels.map(Some);
+    assert_eq!(floor(0, 0., 4), far([3, 3, 3, 2, 2, 1, 1]));
+    assert_eq!(floor(2, 1., 4), far([3, 3, 3, 2, 2, 1, 1]));
+    // Always the same, and none if the filter does not want any.
+    assert_eq!(floor(1 | 0x20 << 16, 0., 4), far([2; 7]));
+    assert_eq!(floor(2, 1., 0), far([0; 7]));
 }

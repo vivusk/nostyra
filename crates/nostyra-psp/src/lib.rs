@@ -14,6 +14,7 @@ mod code;
 pub mod console;
 pub mod costs;
 mod cpu;
+mod curves;
 mod decode;
 mod disc;
 mod elf;

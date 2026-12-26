@@ -7,14 +7,15 @@ use std::sync::Arc;
 
 use nostyra_core_kit::StateCodec;
 
+use crate::curves::Surface;
 use crate::ge_state::{cmd, float, State};
-use crate::geometry::{join, project, Draw, Setup, BAND, BANDS};
+use crate::geometry::{join, project, skin, Draw, Setup, BAND, BANDS};
 use crate::memory::{in_ram, plain, Memory, RAM};
 use crate::renderer::{read_texture, Renderer};
 use crate::style::{clip, Style};
 use crate::target::{pages, Target};
 use crate::texture::{colors, format, Key, Level, Texture, MOST_LEVELS, PALETTE};
-use crate::vertex::Layout;
+use crate::vertex::{Layout, Vertex};
 use crate::vram::{in_vram, pages_around, pages_of, place_of, Changes, Pages, PAGES, VRAM};
 
 /// Ticks of the clock (`clock.rs`) that commands and vertices take. The real engine draws at
@@ -548,13 +549,77 @@ impl Ge {
                 },
             );
         }
-        self.pass_vertices += vertex_count;
-        self.list_vertices += vertex_count;
+        self.count_vertices(vertex_count);
+        time
+    }
+
+    /// Draws a curved surface as strips of flat pieces.
+    fn draw_curve(&mut self, memory: &mut Memory<'_>, value: u32, is_spline: bool) -> u64 {
+        let Some(surface) = Surface::new(&self.state, value, is_spline) else {
+            return 0;
+        };
+        let count = surface.points();
+        let kind = self.state.get(cmd::VERTEX_TYPE);
+        let layout = Layout::new(kind);
+        let indices = self.indices(memory, count);
+        let (least, most) = match &indices {
+            Some((indices, _)) => {
+                let numbers = || indices.iter().copied();
+                let least = numbers().min().unwrap_or(0);
+                (least.into(), numbers().max().unwrap_or(0).into())
+            }
+            None => (0, count - 1),
+        };
+        let start = self.vertices.wrapping_add((least * layout.stride) as u32);
+        let span = most - least + 1;
+        let mut bytes = vec![0; span * layout.stride];
+        self.copy(memory, start, &mut bytes);
+        if indices.is_none() {
+            self.vertices = self.vertices.wrapping_add(bytes.len() as u32);
+        }
+        let time = count.max(span / 4) as u64 * VERTEX;
+        let area = clip(&self.state);
+        if layout.stride == 0 || area[0] >= area[2] || area[1] >= area[3] {
+            return time;
+        }
+        let state = &self.state;
+        let factors = std::array::from_fn(|i| state.float(cmd::MORPH_WEIGHT + i));
+        let points: Vec<Vertex> = (0..count)
+            .map(|i| {
+                let i = indices.as_ref().map_or(i, |(all, _)| all[i].into()) - least;
+                let mut point = layout.read(&bytes[i * layout.stride..], &factors);
+                if layout.weights > 0 {
+                    skin(state, &layout, &mut point);
+                }
+                point
+            })
+            .collect();
+        let fine = surface.cut(&points, layout.is_flat);
+        // The finer grid has vertices of its own kind.
+        self.state.regs[cmd::VERTEX_TYPE] = fine.kind;
+        self.is_dirty = true;
+        let setup = self.set_up(memory);
+        self.state.regs[cmd::VERTEX_TYPE] = kind;
+        self.is_dirty = true;
+        for strip in fine.data.chunks_exact(fine.strip.max(1)) {
+            let (primitive, count) = (fine.primitive, fine.count);
+            let setup = Arc::clone(&setup);
+            self.add(setup, primitive, count, count, 0, None, |data| {
+                data.extend_from_slice(strip);
+            });
+        }
+        let made = fine.data.len() / fine.strip.max(1) * fine.count;
+        self.count_vertices(made);
+        time + 4 * made as u64 * VERTEX
+    }
+
+    fn count_vertices(&mut self, count: usize) {
+        self.pass_vertices += count;
+        self.list_vertices += count;
         if self.list_vertices > MOST_VERTICES {
             self.end_pass();
             self.list_vertices = 0;
         }
-        time
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -768,7 +833,10 @@ impl Ge {
                 cmd::LOAD_PALETTE => self.load_palette(memory, value),
                 cmd::COPY => time += self.copy_block(memory, value),
                 cmd::FLUSH | cmd::SYNC => self.is_dirty = true,
-                0 | cmd::BEZIER | cmd::SPLINE => {}
+                cmd::BEZIER | cmd::SPLINE => {
+                    time += self.draw_curve(memory, value, command == cmd::SPLINE);
+                }
+                0 => {}
                 _ => {
                     if self.state.regs[command] != value {
                         self.state.regs[command] = value;

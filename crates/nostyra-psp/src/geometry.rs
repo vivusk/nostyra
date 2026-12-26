@@ -6,7 +6,6 @@ use std::sync::Arc;
 use crate::face::{Corner, Face, Needs};
 use crate::ge_state::{cmd, Affine, State};
 use crate::light::{unit, Lights};
-use crate::maths;
 use crate::style::Style;
 use crate::vertex::{Layout, Vertex};
 
@@ -72,7 +71,9 @@ struct Warped {
     corner: Corner,
     /// In front of the eye, and not too far to the side.
     is_seen: bool,
+    /// Too near, or too far.
     is_behind: bool,
+    is_beyond: bool,
 }
 
 #[inline(always)]
@@ -105,6 +106,26 @@ pub fn project(m: &[f32; 16], [x, y, z]: [f32; 3]) -> [f32; 4] {
     std::array::from_fn(|i| m[i] * x + m[4 + i] * y + m[8 + i] * z + m[12 + i])
 }
 
+/// Bones pull at a vertex.
+pub fn skin(state: &State, layout: &Layout, vertex: &mut Vertex) {
+    let mut position = [0.0; 3];
+    let mut normal = [0.0; 3];
+    let weights = &vertex.weights[..layout.weights];
+    for (bone, &weight) in state.bones.iter().zip(weights) {
+        if weight == 0.0 {
+            continue;
+        }
+        let there = place(bone, vertex.position);
+        let way = turn(bone, vertex.normal);
+        for i in 0..3 {
+            position[i] += there[i] * weight;
+            normal[i] += way[i] * weight;
+        }
+    }
+    vertex.position = position;
+    vertex.normal = normal;
+}
+
 /// Everything that is the same for all vertices of a drawing.
 struct Warp<'a> {
     state: &'a State,
@@ -116,6 +137,8 @@ struct Warp<'a> {
     scale: [f32; 3],
     center: [f32; 3],
     offset: [i32; 2],
+    /// Drawings go on where they are too near or too far. If not, they disappear.
+    clamps_depth: bool,
     has_fog: bool,
     fog: [f32; 2],
     lights: Option<Lights>,
@@ -158,6 +181,7 @@ impl<'a> Warp<'a> {
                 (state.get(cmd::OFFSET_X) & 0xFFFF) as i32,
                 (state.get(cmd::OFFSET_Y) & 0xFFFF) as i32,
             ],
+            clamps_depth: state.is_on(cmd::CLAMPS_DEPTH),
             has_fog: setup.style.fog.is_some(),
             fog: [state.float(cmd::FOG_END), state.float(cmd::FOG_RANGE)],
             lights: state.is_on(cmd::HAS_LIGHT).then(|| Lights::new(state)),
@@ -194,32 +218,14 @@ impl<'a> Warp<'a> {
             factor: 1.0,
             is_seen: (-4096.0..4096.0).contains(&x) && (-4096.0..4096.0).contains(&y),
             is_behind: false,
+            is_beyond: false,
         }
-    }
-
-    fn skin(&self, vertex: &mut Vertex) {
-        let mut position = [0.0; 3];
-        let mut normal = [0.0; 3];
-        let weights = &vertex.weights[..self.layout.weights];
-        for (bone, &weight) in self.state.bones.iter().zip(weights) {
-            if weight == 0.0 {
-                continue;
-            }
-            let there = place(bone, vertex.position);
-            let way = turn(bone, vertex.normal);
-            for i in 0..3 {
-                position[i] += there[i] * weight;
-                normal[i] += way[i] * weight;
-            }
-        }
-        vertex.position = position;
-        vertex.normal = normal;
     }
 
     #[inline(always)]
     fn solid(&self, mut vertex: Vertex) -> Warped {
         if self.layout.weights > 0 {
-            self.skin(&mut vertex);
+            skin(self.state, self.layout, &mut vertex);
         }
         let clip = project(&self.whole, vertex.position);
         let mut color = vertex.color.unwrap_or(self.color);
@@ -288,6 +294,7 @@ impl<'a> Warp<'a> {
             let depth = z * near * self.scale[2] + self.center[2];
             // Drawings that go farther than this disappear as a whole.
             is_seen = (0.0..4096.0).contains(&across) && (0.0..4096.0).contains(&along);
+            is_seen &= self.clamps_depth || (0.0..=65535.0).contains(&depth);
             if is_seen {
                 corner.x = (across * 16.0) as i32 - self.offset[0];
                 corner.y = (along * 16.0) as i32 - self.offset[1];
@@ -301,6 +308,7 @@ impl<'a> Warp<'a> {
             corner,
             is_seen,
             is_behind,
+            is_beyond: z > w,
         }
     }
 
@@ -339,16 +347,19 @@ impl<'a> Warp<'a> {
     }
 }
 
+/// Whether something is too near as a whole, or too far.
+fn are_away(corners: &[&Warped]) -> bool {
+    corners.iter().all(|corner| corner.is_behind) || corners.iter().all(|corner| corner.is_beyond)
+}
+
 /// Puts the faces of one drawing into a [`Baked`].
 struct Builder<'a> {
     baked: &'a mut Baked,
-    setup: &'a Setup,
     warp: Warp<'a>,
     needs: Needs,
     /// The sign of the area of faces that are not drawn: rows go down, so areas are above 0
     /// for corners that go round clockwise.
     hidden: Option<bool>,
-    levels: usize,
 }
 
 impl Builder<'_> {
@@ -362,44 +373,21 @@ impl Builder<'_> {
         }
     }
 
-    fn finish(&mut self, mut face: Face, density: f32) {
-        if let Some(look) = &self.setup.style.look {
-            let mut level = 0.0;
-            if self.levels > 1 {
-                level = look.level_bias;
-                if look.level_mode == 0 && density > 0.0 {
-                    level += maths::log2(density) * 0.5;
-                }
-            }
-            face.is_soft = look.is_soft[usize::from(if self.levels > 1 {
-                level <= 0.0
-            } else {
-                density <= 1.0
-            })];
-            // Rounds to the nearest one. No number is 0.
-            let level = ((level + 0.5) as i32).clamp(0, self.levels as i32 - 1);
-            face.level = level as u8;
-        }
-        self.add(face);
-    }
-
     fn screen_triangle(&mut self, corners: &[Corner; 3]) {
         let area = Face::area(corners);
         if self.hidden.is_some_and(|hidden| (area > 0) == hidden) {
             return;
         }
         if let Some(face) = Face::triangle(corners, area, &self.needs) {
-            let density = if self.needs.texture {
-                face.density(corners, area)
-            } else {
-                1.0
-            };
-            self.finish(face, density);
+            self.add(face);
         }
     }
 
     fn triangle(&mut self, corners: [&Warped; 3]) {
-        if corners.iter().any(|corner| corner.is_behind) {
+        if are_away(&corners) {
+            return;
+        }
+        if self.warp.clamps_depth && corners.iter().any(|corner| corner.is_behind) {
             self.cut_triangle(corners);
         } else if corners.iter().all(|corner| corner.is_seen) {
             self.screen_triangle(&corners.map(|corner| corner.corner));
@@ -409,11 +397,6 @@ impl Builder<'_> {
     /// A triangle that is partly behind the eye.
     #[inline(never)]
     fn cut_triangle(&mut self, corners: [&Warped; 3]) {
-        if corners.iter().all(|corner| corner.is_behind)
-            || !self.setup.state.is_on(cmd::CLAMPS_DEPTH)
-        {
-            return;
-        }
         let mut rest = Vec::with_capacity(4);
         for i in 0..3 {
             let (a, b) = (corners[i], corners[(i + 1) % 3]);
@@ -444,20 +427,29 @@ impl Builder<'_> {
     }
 
     fn sprite(&mut self, a: &Warped, b: &Warped) {
-        if a.is_behind || b.is_behind || !a.is_seen || !b.is_seen {
+        if are_away(&[a, b]) || !a.is_seen || !b.is_seen {
             return;
         }
         let (a, b) = (&a.corner, &b.corner);
         if let Some(face) = Face::sprite(a, b, &self.needs) {
-            let texels = (b.texture[0] - a.texture[0]) * (b.texture[1] - a.texture[1]);
-            let dots = (b.x - a.x) as f32 * (b.y - a.y) as f32 / 256.0;
-            self.finish(face, (texels / dots).abs());
+            self.add(face);
         }
     }
 
     /// A line is as wide as one dot.
     fn line(&mut self, a: &Warped, b: &Warped) {
-        if a.is_behind || b.is_behind || !a.is_seen || !b.is_seen {
+        if are_away(&[a, b]) {
+            return;
+        }
+        let (mut a, mut b) = (*a, *b);
+        if self.warp.clamps_depth {
+            if a.is_behind {
+                a = self.warp.cut(&b, &a);
+            } else if b.is_behind {
+                b = self.warp.cut(&a, &b);
+            }
+        }
+        if !a.is_seen || !b.is_seen {
             return;
         }
         let is_steep = (b.corner.y - a.corner.y).abs() > (b.corner.x - a.corner.x).abs();
@@ -478,14 +470,14 @@ impl Builder<'_> {
     }
 
     fn point(&mut self, a: &Warped) {
-        if a.is_behind || !a.is_seen {
+        if are_away(&[a]) || !a.is_seen {
             return;
         }
         let mut end = a.corner;
         end.x += 16;
         end.y += 16;
         if let Some(face) = Face::sprite(&a.corner, &end, &self.needs) {
-            self.finish(face, 1.0);
+            self.add(face);
         }
     }
 }
@@ -521,14 +513,11 @@ pub fn bake(chunk: &Chunk) -> Baked {
         };
         let state = &setup.state;
         let hides = state.is_on(cmd::HIDES_BACKS) && !style.clears && !layout.is_flat;
-        let levels = style.look.as_ref().map_or(1, |look| look.texture.key.count);
         let mut builder = Builder {
             baked: &mut baked,
-            setup,
             warp,
             needs,
             hidden: hides.then(|| !state.is_on(cmd::FACE)),
-            levels,
         };
         let indices = draw.indices.map(|at| &chunk.indices[at..at + draw.count]);
         let nothing = Warped::default();

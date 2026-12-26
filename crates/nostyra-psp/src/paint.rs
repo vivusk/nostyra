@@ -242,6 +242,76 @@ fn sample(texels: &Texels, look: &Look, is_soft: bool, u: &Reals, v: &Reals) -> 
     ]
 }
 
+/// The logarithm to base 2 in sixteenths, nearly: straight between the powers of two.
+#[inline(always)]
+fn logarithm(value: f32) -> i32 {
+    (value.to_bits() >> 19) as i32 - 127 * 16
+}
+
+/// Samples the level that is right for each dot. Rules and digits are those of PPSSPP: the
+/// steps of the texture before the division, and then the distance.
+#[inline(never)]
+fn sample_levels(
+    texels: &[Texels],
+    look: &Look,
+    face: &Face,
+    covered: &Shorts,
+    [u, v, near]: [&Reals; 3],
+) -> Colors {
+    let how = &look.levels;
+    let base = match how.mode {
+        0 => {
+            let [u, v] = [plane::U, plane::V].map(|which| face.planes[which]);
+            let steps = [u.right, u.down, v.right, v.down].map(f32::abs);
+            let most = steps.into_iter().fold(0.0, f32::max);
+            // These are divided already if the distance is the same everywhere.
+            let most = if face.is_even { most * near[0] } else { most };
+            Some(logarithm(most))
+        }
+        2 => Some(16 + logarithm(how.slope.abs())),
+        _ => None,
+    };
+    let levels = lanes(near, |near| {
+        how.bias + base.map_or(0, |base| base - logarithm(near.abs()))
+    });
+    let most = how.most.min(texels.len() as i32 - 1);
+    let half = if how.mixes { 0 } else { 8 };
+    let choices: [(i32, bool); LANES] = std::array::from_fn(|lane| {
+        let level = ((levels[lane] + half) >> 4).clamp(0, most);
+        (level, look.is_soft[usize::from(levels[lane] <= 0)])
+    });
+    let mut to = [[0; LANES]; 4];
+    let mut left = *covered;
+    while let Some(first) = left.iter().position(|lane| *lane != 0) {
+        let (level, is_soft) = choices[first];
+        let same: Shorts = std::array::from_fn(|i| left[i] & mask(choices[i] == choices[first]));
+        let at = |level: i32| {
+            let scale = 1.0 / (1_u32 << level) as f32;
+            let (u, v) = (lanes(u, |u| u * scale), lanes(v, |v| v * scale));
+            sample(&texels[level as usize], look, is_soft, &u, &v)
+        };
+        let mut color = at(level);
+        if how.mixes && level < most {
+            let next = at(level + 1);
+            for (color, next) in color.iter_mut().zip(&next) {
+                for lane in 0..LANES {
+                    let part = if levels[lane] > 0 {
+                        levels[lane] as u16 & 15
+                    } else {
+                        0
+                    };
+                    color[lane] = (color[lane] * (16 - part) + next[lane] * part) >> 4;
+                }
+            }
+        }
+        for (to, color) in to.iter_mut().zip(&color) {
+            *to = choose(&same, color, to);
+        }
+        left = both(&left, &same, |left, same| left & !same);
+    }
+    to
+}
+
 /// The colour of a texture and that of the face.
 #[inline(always)]
 fn combine(look: &Look, texel: &Colors, color: &Colors) -> Colors {
@@ -433,11 +503,11 @@ impl Band {
     fn face(&mut self, face: &Face, style: &Style) {
         let from = face.rows[0].max(self.first_row as i32);
         let to = face.rows[1].min((self.first_row + BAND) as i32);
-        let texels = style.look.as_ref().and_then(|look| {
-            let levels = look.texture.levels();
-            levels.get(usize::from(face.level)).or(levels.last())
-        });
-        let is_fill = style.clears && face.is_plain;
+        let texels = style
+            .look
+            .as_ref()
+            .map_or(&[][..], |look| look.texture.levels());
+        let is_fill = style.clears && face.is_plain && style.depth_range.is_none();
         for row in from..to {
             let [from, to] = face.columns(row, &style.clip);
             if from >= to {
@@ -480,7 +550,7 @@ impl Band {
         &mut self,
         face: &Face,
         style: &Style,
-        texels: Option<&Texels>,
+        texels: &[Texels],
         row: i32,
         column: i32,
         count: u16,
@@ -497,11 +567,19 @@ impl Band {
             return;
         };
 
-        let covered = lanes(&steps.whole, |lane| mask(*lane < count));
+        let mut covered = lanes(&steps.whole, |lane| mask(*lane < count));
         let mut depth = [0; LANES];
         let mut near = covered;
-        if style.writes_depth || style.depth_test != compare::ALWAYS {
+        let has_range = style.depth_range.is_some();
+        if style.writes_depth || style.depth_test != compare::ALWAYS || has_range {
             depth = lanes(&value(plane::DEPTH), |z| (*z as i32).clamp(0, 65535) as u16);
+            if let Some([least, most]) = style.depth_range {
+                let is_there = lanes(&depth, |z| mask(least <= *z && *z <= most));
+                covered = and(&covered, &is_there);
+                if !any(&covered) {
+                    return;
+                }
+            }
             near = and(&covered, &passes(style.depth_test, &depth, depths));
             if !any(&near) && style.stencil.is_none() {
                 return;
@@ -513,19 +591,19 @@ impl Band {
         } else {
             [0, 1, 2, 3].map(|i| channel(&value(plane::RED + i)))
         };
-        if let (Some(look), Some(texels)) = (&style.look, texels) {
+        if let (Some(look), Some(first)) = (&style.look, texels.first()) {
             let (mut u, mut v) = (value(plane::U), value(plane::V));
+            let distance = value(plane::NEAR);
             if !face.is_even {
-                let far = lanes(&value(plane::NEAR), |near| 1.0 / near);
+                let far = lanes(&distance, |near| 1.0 / near);
                 u = both(&u, &far, |a, b| a * b);
                 v = both(&v, &far, |a, b| a * b);
             }
-            if face.level > 0 {
-                let scale = 1.0 / f32::from(1_u16 << face.level);
-                u = lanes(&u, |u| u * scale);
-                v = lanes(&v, |v| v * scale);
-            }
-            let texel = sample(texels, look, face.is_soft, &u, &v);
+            let texel = if look.levels.counts {
+                sample_levels(texels, look, face, &covered, [&u, &v, &distance])
+            } else {
+                sample(first, look, look.is_soft[0], &u, &v)
+            };
             color = combine(look, &texel, &color);
         }
 

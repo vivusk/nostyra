@@ -49,8 +49,41 @@ pub struct Look {
     pub has_alpha: bool,
     pub doubles: bool,
     pub color: u32,
-    pub level_mode: u8,
-    pub level_bias: f32,
+    pub levels: LevelChoice,
+}
+
+/// How the level of a texture is chosen, for each dot. Levels are counted in sixteenths.
+pub struct LevelChoice {
+    /// 0 for the size of texels, 2 for the distance, and otherwise it is always the same.
+    pub mode: u8,
+    pub bias: i32,
+    pub slope: f32,
+    /// The last one.
+    pub most: i32,
+    /// Between two of them.
+    pub mixes: bool,
+    /// Whether anything depends on it at all.
+    pub counts: bool,
+}
+
+impl LevelChoice {
+    fn new(state: &State, texture: &Texture) -> Self {
+        let filter = state.get(cmd::FILTER);
+        let level = state.get(cmd::LEVEL);
+        let most = if filter & 4 != 0 {
+            texture.key.count as i32 - 1
+        } else {
+            0
+        };
+        Self {
+            mode: level as u8 & 3,
+            bias: i32::from((level >> 16) as i8),
+            slope: state.float(cmd::LEVEL_SLOPE),
+            most,
+            mixes: filter & 2 != 0 && most > 0,
+            counts: most > 0 || (filter ^ filter >> 8) & 1 != 0,
+        }
+    }
 }
 
 pub struct Style {
@@ -61,6 +94,8 @@ pub struct Style {
     pub mask: u32,
     pub depth_test: u8,
     pub writes_depth: bool,
+    /// Dots with a depth outside of this are not drawn, whatever the tests say.
+    pub depth_range: Option<[u16; 2]>,
     pub look: Option<Look>,
     pub is_smooth: bool,
     pub has_shine: bool,
@@ -130,7 +165,6 @@ impl Style {
         let function = state.get(cmd::FUNCTION);
         let wrap = state.get(cmd::WRAP);
         let filter = state.get(cmd::FILTER);
-        let level = state.get(cmd::LEVEL);
         Self {
             clip: clip(state),
             clears,
@@ -145,7 +179,10 @@ impl Style {
             } else {
                 depth_on && !state.is_on(cmd::KEEPS_DEPTH)
             },
+            depth_range: Some([0, 1].map(|i| state.get(cmd::DEPTH_RANGE + i) as u16))
+                .filter(|range| *range != [0, u16::MAX] && !state.is_flat()),
             look: texture.map(|texture| Look {
+                levels: LevelChoice::new(state, &texture),
                 texture,
                 clamps: [wrap & 1 != 0, wrap >> 8 & 1 != 0],
                 is_soft: [filter & 1 != 0, filter >> 8 & 1 != 0],
@@ -153,8 +190,6 @@ impl Style {
                 has_alpha: function >> 8 & 1 != 0,
                 doubles: function >> 16 & 1 != 0,
                 color: state.get(cmd::TEXTURE_COLOR),
-                level_mode: level as u8 & 3,
-                level_bias: f32::from((level >> 16) as i8) / 16.0,
             }),
             is_smooth: state.is_on(cmd::IS_SMOOTH) && !clears,
             has_shine: on(cmd::HAS_LIGHT) && state.is_on(cmd::SPECULAR_APART) && !state.is_flat(),
