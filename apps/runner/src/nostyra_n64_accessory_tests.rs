@@ -73,8 +73,8 @@ fn message(address: [u8; 2], value: u8) -> [u8; 64] {
 fn write_program(path: &Path) {
     let mut rom = std::fs::read(repo("test-assets/roms/nostyra-test.z64")).unwrap();
     rom[0x40..0x1000].fill(0);
-    for (place, word) in rom[0x40..].chunks_exact_mut(4).zip(PROGRAM) {
-        place.copy_from_slice(&word.to_be_bytes());
+    for (place, word) in rom[0x40..].as_chunks_mut::<4>().0.iter_mut().zip(PROGRAM) {
+        *place = word.to_be_bytes();
     }
     let unlock = message([0x80, 0x01], 0x80);
     let motor = |on| message([0xC0, 0x1B], on);
