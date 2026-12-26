@@ -138,6 +138,10 @@ targets:
         embed: true
         codeSign: true
         link: false
+      - framework: cores-build/nostyra_psp_libretro.xcframework
+        embed: true
+        codeSign: true
+        link: false
       - framework: cores-build/nostyra_psx_libretro.xcframework
         embed: true
         codeSign: true
@@ -262,6 +266,8 @@ targets:
       - path: ../../../../../test-assets/roms/nostyra-test-dc (Track 2).raw
         buildPhase: resources
       - path: ../../../../../test-assets/roms/nostyra-test-dc (Track 3).bin
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test-psp.iso
         buildPhase: resources
       - path: ../../../../../test-assets/roms/nostyra-test-psx.cue
         buildPhase: resources

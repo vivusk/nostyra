@@ -212,6 +212,7 @@ val testRomAssets by tasks.registering(Copy::class) {
             .map { "nostyra-test.$it" })
         include("nostyra-test-psx.cue", "nostyra-test-psx.bin", "nostyra-test-psx-cards.exe")
         include("nostyra-test-dc.gdi", "nostyra-test-dc (Track *)*")
+        include("nostyra-test-psp.iso")
     }
     from(layout.projectDirectory.dir("../../../../../../test-assets/achievements")) {
         include("nes/achievementsets.json", "snes/achievementsets.json", "gba/achievementsets.json", "genesis/achievementsets.json", "sms/achievementsets.json")

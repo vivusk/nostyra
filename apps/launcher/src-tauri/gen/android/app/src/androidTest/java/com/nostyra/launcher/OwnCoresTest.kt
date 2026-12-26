@@ -28,7 +28,7 @@ class OwnCoresTest {
         "gg" to "nostyra_sega", "sg" to "nostyra_sega", "a26" to "nostyra_atari",
         "a78" to "nostyra_atari", "lnx" to "nostyra_lynx", "cue" to "nostyra_psx",
         "nds" to "nostyra_nds", "z64" to "nostyra_n64",
-        "gdi" to "nostyra_dreamcast",
+        "gdi" to "nostyra_dreamcast", "iso" to "nostyra_psp",
     )
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
@@ -48,6 +48,8 @@ class OwnCoresTest {
             for (track in listOf("1).bin", "2).raw", "3).bin")) {
                 copyAsset("nostyra-test-dc (Track $track", File(directory, "nostyra-test-dc (Track $track"))
             }
+        } else if (ext == "iso") {
+            copyAsset("nostyra-test-psp.iso", rom)
         } else {
             copyAsset("nostyra-test.$ext", rom)
         }

@@ -22,6 +22,7 @@ internal object CatalogInstaller {
     "Atari - 7800.dat",
     "Atari - Lynx.dat",
     "Sony - PlayStation.dat",
+    "Sony - PlayStation Portable.dat",
   )
   internal val paths = names + listOf("LICENSE", "SOURCE.txt") +
     listOf("developer", "genre", "maxusers", "publisher", "releaseyear").flatMap { dir ->

@@ -11,7 +11,7 @@ final class OwnCoresTests: XCTestCase {
         ("gg", "nostyra_sega"), ("sg", "nostyra_sega"), ("a26", "nostyra_atari"),
         ("a78", "nostyra_atari"), ("lnx", "nostyra_lynx"), ("cue", "nostyra_psx"),
         ("nds", "nostyra_nds"), ("z64", "nostyra_n64"),
-        ("gdi", "nostyra_dreamcast"),
+        ("gdi", "nostyra_dreamcast"), ("iso", "nostyra_psp"),
     ]
 
     func testEverySystemRendersAndRestoresAState() async throws {
