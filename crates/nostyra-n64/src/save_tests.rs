@@ -104,6 +104,16 @@ fn a_motor_turns_once_it_is_unlocked() {
     assert_eq!(write(&mut paks, 0, 0x0020, 7), 0);
 }
 
+/// Conker's Bad Fur Day looks for a motor also where there is a memory. Mario Kart 64 saves on
+/// the memory.
+#[test]
+fn games_keep_the_memory_unless_it_hides_the_motor() {
+    assert_eq!(Plugged::for_game(*b"GE"), Plugged::Motor);
+    for code in [b"FU", b"KT"] {
+        assert_eq!(Plugged::for_game(*code), Plugged::Both);
+    }
+}
+
 #[test]
 fn sram_lies_in_swapped_words() {
     let (mut saves, mut ram) = (Saves::new(), Ram::new());

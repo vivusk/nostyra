@@ -4,21 +4,20 @@
 //! addresses, so the first controller has both at once and nobody has to swap them in the
 //! middle of a game. The other three have the motor only.
 //!
-//! Some games look for the memory first, and if they find it, no longer for a motor. Whether
-//! they mean to save there cannot be seen: with a memory, Conker's Bad Fur Day, which never
-//! does, reads the same places in the same order as Mario Kart 64, which does. Only without
-//! one they differ, and then it is too late for the one that wanted to save. So a game keeps
-//! the memory, even if that costs it the motor, unless it is known not to save there. For all
-//! others the player can choose.
+//! Most games that want a motor look for it whether there is a memory or not. GoldenEye 007 does
+//! not: it reads the label of the memory, and if that is right, never asks for a motor. By
+//! then it has its answer, and only later it shows that it leaves the table of files alone. No
+//! way is known to see that in time, so it is on a list. Any other game keeps the memory, even
+//! if that costs it the motor, and the player can choose.
 
 use nostyra_core_kit::state_fields;
 
 use crate::saves::{Saves, PAK};
 
-/// Games that save on the cartridge only and look for a memory first, by the two letters in the
-/// middle of their code: GoldenEye, Conker. Whoever adds one has to have tried it: a game that
-/// is here by mistake cannot save on a Controller Pak.
-const MOTOR_ONLY: [[u8; 2]; 2] = [*b"GE", *b"FU"];
+/// Games that save on the cartridge only and take a memory for a reason not to look for a motor,
+/// by the two letters in the middle of their code: GoldenEye. Whoever adds one has to have tried
+/// it: a game that is here by mistake cannot save on a Controller Pak.
+const MOTOR_ONLY: [[u8; 2]; 1] = [*b"GE"];
 
 /// What is plugged into the first controller.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
