@@ -35,7 +35,8 @@ impl Profile {
     #[inline(always)]
     pub fn count(&mut self, _kind: u8) {
         #[cfg(feature = "profile")]
-        {
+        // Pairs count what they are made of.
+        if usize::from(_kind) < crate::op::NAMES.len() {
             self.instructions += 1;
             self.kinds.resize(256, 0);
             self.kinds[usize::from(_kind)] += 1;

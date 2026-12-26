@@ -13,6 +13,7 @@
 use crate::decode::decode;
 use crate::memory::{Memory, OPS, RAM};
 use crate::op::{cost, ends_run, has_slot, kind, looks_at_events, Op, REST_AT};
+use crate::pairs;
 
 /// Instructions per page.
 pub const PAGE: usize = 0x800;
@@ -84,6 +85,7 @@ impl Memory<'_> {
             *op = *op << (64 - REST_AT) >> (64 - REST_AT) | rest << REST_AT;
         }
         join_divisions(&mut self.ops[at..end]);
+        pairs::join(&mut self.ops[at..end]);
     }
 
     /// Something new was written to a piece with a mark. True if decoded code has changed.

@@ -44,6 +44,7 @@ mod onchip;
 mod op;
 mod output;
 mod paint;
+mod pairs;
 mod plain;
 pub mod profile;
 pub mod pvr;

@@ -36,6 +36,10 @@ impl Op {
         self.0 as u8
     }
     #[inline(always)]
+    pub const fn with_kind(self, kind: u8) -> Self {
+        Self(self.0 & !0xFF | kind as u64)
+    }
+    #[inline(always)]
     pub const fn n(self) -> usize {
         (self.0 >> 8) as usize & 15
     }
@@ -76,6 +80,7 @@ macro_rules! kinds {
         #[allow(non_upper_case_globals)]
         pub mod kind {
             $(pub const $name: u8 = super::Kind::$name as u8;)*
+            pub const LAST: u8 = [$($name),*].len() as u8 - 1;
         }
         const COSTS: [u8; 256] = {
             let mut costs = [2; 256];

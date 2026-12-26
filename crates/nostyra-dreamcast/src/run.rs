@@ -6,6 +6,7 @@ use crate::cpu::{exception, sr, Cpu};
 use crate::decode::decode;
 use crate::memory::{Memory, OPS, RAM};
 use crate::op::{kind as k, Op};
+use crate::pairs::{pair, with_pairs};
 use crate::plain::{self, After};
 use crate::wait;
 use crate::walk::Start;
@@ -125,6 +126,10 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
                 k::Mov => cpu.r[slot.n()] = cpu.r[slot.m()],
                 k::MovImm => cpu.r[slot.n()] = slot.signed(),
                 k::AddImm => cpu.r[slot.n()] = cpu.r[slot.n()].wrapping_add(slot.signed()),
+                k::Add => cpu.r[slot.n()] = cpu.r[slot.n()].wrapping_add(cpu.r[slot.m()]),
+                k::Fldi0 => cpu.f[slot.n()] = 0,
+                k::Fldi1 => cpu.f[slot.n()] = 0x3F80_0000,
+                k::Fsts => cpu.f[slot.n()] = cpu.fpul,
                 _ => {
                     let after;
                     (after, t) = run_apart(slot, at, cpu, t, memory.again(), bus, time);
@@ -149,6 +154,109 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
         }};
     }
 
+    /// What follows a plain instruction. Goes on behind this if it was none.
+    macro_rules! after {
+        ($after:expr) => {
+            match $after {
+                After::Nothing => continue,
+                After::NewCode => {
+                    time = bus.now;
+                    enter!(at);
+                    continue;
+                }
+                After::Look => {
+                    time = bus.now;
+                    if cpu.fault != 0 {
+                        fault!(false);
+                    }
+                    jump_near!(at);
+                    continue;
+                }
+                After::NotPlain => {}
+            }
+        };
+    }
+    macro_rules! branch {
+        (Bt, $op:expr) => {
+            if t != 0 {
+                jump_back!($op);
+            } else {
+                enter!(at);
+            }
+        };
+        (Bf, $op:expr) => {
+            if t == 0 {
+                jump_back!($op);
+            } else {
+                enter!(at);
+            }
+        };
+        (BtS, $op:expr) => {
+            branch!($op, t != 0)
+        };
+        (BfS, $op:expr) => {
+            branch!($op, t == 0)
+        };
+        (Bra, $op:expr) => {{
+            slot!($op);
+            jump_back!($op);
+        }};
+        ($op:expr, $jumps:expr) => {{
+            let jumps = $jumps;
+            slot!($op);
+            if jumps {
+                jump_back!($op);
+            } else {
+                // The slot may have touched something.
+                jump_near!(at + 1);
+            }
+        }};
+    }
+    /// Runs the instruction before `at`, whose kind is known.
+    macro_rules! known {
+        ($kind:ident, $op:expr) => {{
+            let op = $op.with_kind(k::$kind);
+            bus.profile.count(k::$kind);
+            let now = |memory: &Memory<'_>| time - Op(memory.ops[at & (OPS - 1)]).rest();
+            plain::run(op, at - 1, cpu, &mut t, &mut memory, bus, now)
+        }};
+    }
+    /// The second one of a pair.
+    macro_rules! second {
+        () => {{
+            let op = Op(memory.ops[at & (OPS - 1)]);
+            at += 1;
+            op
+        }};
+    }
+    macro_rules! run_pair {
+        (plain { $($name:ident $first:ident $second:ident,)* }
+         jumps { $($jump:ident $before:ident $how:ident,)* } $op:expr) => {
+            match $op.kind() {
+                $(pair::$name => {
+                    let mut after = known!($first, $op);
+                    if after == After::Nothing {
+                        after = known!($second, second!());
+                    }
+                    after!(after);
+                })*
+                $(pair::$jump => {
+                    let after = known!($before, $op);
+                    if after != After::Nothing {
+                        after!(after);
+                    }
+                    let op = second!();
+                    bus.profile.count(k::$how);
+                    branch!($how, op);
+                })*
+                _ => {
+                    cpu.fault = exception::ILLEGAL;
+                    fault!(false);
+                }
+            }
+        };
+    }
+
     enter!(at);
     loop {
         let op = Op(memory.ops[at & (OPS - 1)]);
@@ -157,57 +265,18 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
         // Most instructions are plain. They come first, so that they need only one jump to
         // the code for their kind.
         let now = |memory: &Memory<'_>| time - Op(memory.ops[at & (OPS - 1)]).rest();
-        match plain::run(op, at - 1, cpu, &mut t, &mut memory, bus, now) {
-            After::Nothing => continue,
-            After::NewCode => {
-                time = bus.now;
-                enter!(at);
-                continue;
-            }
-            After::Look => {
-                time = bus.now;
-                if cpu.fault != 0 {
-                    fault!(false);
-                }
-                jump_near!(at);
-                continue;
-            }
-            After::NotPlain => {}
-        }
+        after!(plain::run(op, at - 1, cpu, &mut t, &mut memory, bus, now));
         match op.kind() {
             k::Undecoded => {
                 at -= 1;
                 memory.decode_run(at & (OPS - 1));
                 enter!(at);
             }
-            k::Bt => {
-                if t != 0 {
-                    jump_back!(op);
-                } else {
-                    enter!(at);
-                }
-            }
-            k::Bf => {
-                if t == 0 {
-                    jump_back!(op);
-                } else {
-                    enter!(at);
-                }
-            }
-            k::BtS | k::BfS => {
-                let jumps = (t != 0) == (op.kind() == k::BtS);
-                slot!(op);
-                if jumps {
-                    jump_back!(op);
-                } else {
-                    // The slot may have touched something.
-                    jump_near!(at + 1);
-                }
-            }
-            k::Bra => {
-                slot!(op);
-                jump_back!(op);
-            }
+            k::Bt => branch!(Bt, op),
+            k::Bf => branch!(Bf, op),
+            k::BtS => branch!(BtS, op),
+            k::BfS => branch!(BfS, op),
+            k::Bra => branch!(Bra, op),
             k::Bsr => {
                 cpu.pr = address!(at + 1);
                 slot!(op);
@@ -322,10 +391,7 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
                     }
                 }
             }
-            _ => {
-                cpu.fault = exception::ILLEGAL;
-                fault!(false);
-            }
+            _ => with_pairs!(run_pair op),
         }
     }
 }

@@ -10,6 +10,7 @@ use crate::cpu::{sr, Cpu};
 use crate::decode::{control, decode};
 use crate::memory::{Memory, OPS, RAM};
 use crate::op::{kind as k, Op};
+use crate::pairs;
 use crate::plain;
 use crate::range::{self, Range, What, ANY, FIXED};
 
@@ -334,7 +335,7 @@ impl Walk {
             if self.count > LONGEST {
                 return Err(Stop::Never);
             }
-            let op = Op(memory.ops[self.at & (OPS - 1)]);
+            let op = pairs::single(Op(memory.ops[self.at & (OPS - 1)]));
             let here = self.at;
             self.at += 1;
             let mut world = World {
