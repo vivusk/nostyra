@@ -496,7 +496,7 @@ the script too, but a core that changes during its build comes too late to be em
 and asks to build again. Run the script first to avoid this. A new core also needs its framework entry in `gen/apple/project.yml`; then run `xcodegen generate`
 in `gen/apple`. It takes the app version from `tauri.conf.json`, as `tauri ios build` does.
 
-The first eight device frameworks (without DS and N64) take 6.0 MiB and 2.2 MiB compressed, so an IPA grows by about that much
+The first eight device frameworks (without DS, N64 and Dreamcast) take 6.0 MiB and 2.2 MiB compressed, so an IPA grows by about that much
 (0.7.1 without them: 23,005,082 bytes). Measured on the unsigned frameworks (2026-12-25), not on a
 signed IPA.
 
@@ -611,7 +611,7 @@ There is no Linux package. With the packages listed above (the launcher also nee
 ```sh
 cargo build --release -p nostyra-runner -p nostyra-snes -p nostyra-nes -p nostyra-gb \
   -p nostyra-gba -p nostyra-sega -p nostyra-atari -p nostyra-lynx -p nostyra-psx \
-  -p nostyra-nds -p nostyra-n64
+  -p nostyra-nds -p nostyra-n64 -p nostyra-dreamcast
 cd apps/launcher && npm ci && npx tauri build --no-bundle
 ../../target/release/nostyra-launcher
 ```
@@ -641,11 +641,12 @@ lists. Everything else a new core needs is in the [code standards](code-standard
 | Nostyra PS1 | `nostyra_psx_libretro` | 1,168,432 | 2,348,080 |
 | Nostyra DS | `nostyra_nds_libretro` | 926,400 | 1,893,056 |
 | Nostyra N64 | `nostyra_n64_libretro` | 741,936 | 1,528,368 |
-| **Total** | | **9,222,800** | **18,659,984** |
+| Nostyra Dreamcast | `nostyra_dreamcast_libretro` | 1,391,824 | 2,866,384 |
+| **Total** | | **10,614,624** | **21,526,368** |
 
-Measured on macOS with release builds of `dev` (version 0.7.1), before signing (2026-12-25; DS and N64 2026-12-26).
+Measured on macOS with release builds of `dev` (version 0.7.1), before signing (2026-12-25; DS, N64 and Dreamcast 2026-12-26).
 
-On Android (ARM64) the first eight cores (without DS and N64) take 8,061,168 bytes stripped. They add about 2.6 MiB to a release
+On Android (ARM64) the first eight cores (without DS, N64 and Dreamcast) take 8,061,168 bytes stripped. They add about 2.6 MiB to a release
 APK or AAB (measured by compressing the stripped libraries, not from a signed release). All use 16 KB pages; check a build with
 `llvm-readelf -lW <library> | grep LOAD` (last column `0x4000`).
 

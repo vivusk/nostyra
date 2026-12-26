@@ -16,7 +16,7 @@ you like: every file is identified by its content, and moving or renaming a ROM 
 | Nintendo 64 | Mupen64Plus-Next (OpenGL) | ✅ | ✅ ¹ | ✅ ¹ | ✅ ¹ |
 | Nintendo DS | melonDS DS | ✅ | ✅ ¹ | ✅ ¹ | ✅ ¹ |
 | PSP | PPSSPP (OpenGL) | ✅ | | | |
-| Dreamcast | Flycast (OpenGL) | ✅ | | | |
+| Dreamcast | Flycast (OpenGL) | ✅ | ✅ ¹ | ✅ ¹ | ✅ ¹ |
 | GameCube / Wii | Dolphin (OpenGL) | ✅ | | | |
 | PlayStation 2 | PCEE2 / PCSX2 (your own BIOS) | ✅ | | | |
 

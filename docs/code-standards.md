@@ -53,7 +53,7 @@ Cores we write ourselves, starting with `crates/nostyra-snes`.
 | `nostyra_psx` | PlayStation | Nothing in common with the other systems | In the apps, experimental |
 | `nostyra_nds` | Nintendo DS | Own video and 3D hardware and two processors. Its ARM7 is the CPU of the Game Boy Advance, but it runs together with an ARM9 in one interpreter; sharing it would slow one of the two | In the apps, experimental; the only core on phones and the web |
 | `nostyra_n64` | Nintendo 64 | Nothing in common with the other systems | In the apps, experimental; the only core on phones and the web |
-| `nostyra_dreamcast` | Dreamcast | Nothing in common with the other systems. Its sound chip has an ARM7, but without Thumb and with a time line of its own | In the apps, experimental; the only core on phones |
+| `nostyra_dreamcast` | Dreamcast | Nothing in common with the other systems. Its sound chip has an ARM7, but without Thumb and with a time line of its own | In the apps, experimental; the only core on phones and the web |
 
 Systems not in the table stay on their current libretro cores. "In the apps, experimental" means that the user can choose the core in Settings; the system's default core does not change ([Core choice](system-architecture.md#51-systems-classification-and-relink-m6-m7-m8-m9-m10-m11-m12-m13-m14-m17-m18)).
 

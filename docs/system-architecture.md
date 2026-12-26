@@ -180,7 +180,7 @@ nostyra/
 │   ├── nostyra-psx/           # our own PlayStation core as a libretro cdylib (experimental); see §3.16
 │   ├── nostyra-nds/           # our own Nintendo DS core as a libretro cdylib (experimental); see §3.17
 │   ├── nostyra-n64/           # our own Nintendo 64 core as a libretro cdylib (experimental); see §3.18
-│   ├── nostyra-dreamcast/     # our own Dreamcast core as a libretro cdylib (desktop and phones so far); see §3.19
+│   ├── nostyra-dreamcast/     # our own Dreamcast core as a libretro cdylib (experimental); see §3.19
 │   ├── video-renderer/        # wgpu frame upload, scaling, shaders             [M0/M3]
 │   ├── hw-render-gl/          # OpenGL backend of the hw-render API: hidden SDL3 GL context, FBO, readback [M10]
 │   ├── audio-output/          # SDL3 audio stream, resampler, DRC               [M0]
@@ -418,10 +418,11 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - Save states (`save_state.rs`; file header and codec in `nostyra-core-kit`): tag, version, battery RAM size, then the fields. States of all earlier versions load; newer ones are refused. To add a field, raise `VERSION` and list it behind `since <version>`: older states give it its default. `state_tests.rs` keeps a fingerprint of the field list per version and cartridge kind, and one real state per version in `test-assets/states/nostyra_snes` (write the new one with `cargo test -p nostyra-snes write_state -- --ignored`).
 - Multitap: libretro device 257 on the second port, as for Snes9x. libretro ports 1 to 4 are then controllers 2 to 5.
 - Written from hardware documentation. Snes9x is compared only from the outside (picture, sound, speed, save-state memory); its code is not used.
-- Web: the web edition's own player runs all ten own cores (§5.2, *Own player*). The kit's `export_libretro_core!` macro also exports plain `web_*` functions on `wasm32-unknown-unknown` (`web_exports.rs`, over the tested `WebPlayer` in `web_player.rs`): start, run, pads, pen, picture, sound, memories, states. The module imports one function, `read_file` of module `page`, with which discs are read piece by piece. The page tells the time (`web_set_time`), because this target has no clock.
+- Web: the web edition's own player runs all eleven own cores (§5.2, *Own player*). The kit's `export_libretro_core!` macro also exports plain `web_*` functions on `wasm32-unknown-unknown` (`web_exports.rs`, over the tested `WebPlayer` in `web_player.rs`): start, run, pads, pen, picture, sound, memories, save files named after the game, states. The module imports one function, `read_file` of module `page`, with which discs are read piece by piece. The page tells the time (`web_set_time`), because this target has no clock.
   - Checked on 2026-12-25 in Node 24: state, sound and picture after 3000 frames with scripted input equal the native build in 16 of 16 games of all eight cores. At least 1300 fps on an M4 Pro; the slowest was a PlayStation game (Tear Ring Saga).
   - Checked in Chrome 159 (headless, production headers): one game or more of each of the 12 systems tried (not SG-1000) at 60 pictures a second; states, Continue, fast forward, a 594 MB disc.
   - Nintendo DS and Nintendo 64 on 2026-12-26 in headless Chrome with production headers: test programs, Super Mario 64, New Super Mario Bros., mouse and touch on the lower screen, saves and Continue. In Node 24 on an M4 Pro a frame takes 2.1 to 4.2 ms in the middle; of Rogue Squadron every twentieth frame takes more than 17 ms and single ones 40, where 20 are allowed, so a few come late in a browser, too.
+  - Dreamcast: §3.19.
 - Achievement memory, all own cores: `Machine::memory_map` names blocks of real memory with the console addresses
   rcheevos uses; the kit sends them once per loaded game as `SET_MEMORY_MAPS`. The blocks must not move until the
   game is unloaded (reset and state loads included). GB, GBA, NES and PlayStation have a map; for SNES, Sega, Atari and Lynx
@@ -769,7 +770,7 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - Written from hardware documentation (n64brew.dev, the manuals of the VR4300) and measurements. Mupen64Plus-Next is compared only from the outside; its code is not used.
 
 ### 3.19 Own Dreamcast core (`crates/nostyra-dreamcast`)
-- Goal: play Dreamcast games at full speed on phones without OpenGL, without a recompiler and without BIOS files. On the desktop it is an experimental choice beside Flycast, on phones the only core of the system; **the web edition does not have it yet**. Rules for own cores and the shared `nostyra-core-kit`: as in §3.9; nothing of the host in a state, as in §3.16. Safe Rust only.
+- Goal: play Dreamcast games at full speed on phones without OpenGL, without a recompiler and without BIOS files. On the desktop it is an experimental choice beside Flycast, on Android, iOS and the web it is the only core of the system. Rules for own cores and the shared `nostyra-core-kit`: as in §3.9; nothing of the host in a state, as in §3.16. Safe Rust only.
 - Files: `.gdi`, `.cue`, `.chd`, `.m3u` for games with several discs, and `.elf` for programs of our own. Discs are read sector by sector through `disc-image` and are never in memory as a whole, in a browser neither. `bios.rs` does what programs ask of the BIOS; its font is not there.
 - Phones read the disc in place (`mobile_staged_game.rs`): Android's document provider gives a descriptor, and `content-file-source` puts a link to `/proc/self/fd/N` where the core looks for the track. A link is never opened as a path, which Android forbids for shared storage: the descriptor is duplicated and read with `pread`. Only `com.android.externalstorage.documents` is read this way; other providers may need the network, so their discs are copied. iOS clones the file, which costs neither time nor space on the same APFS volume. A sector that cannot be read ends the command of the drive with "no disc", and the game goes on.
 - One time line of half cycles of the SH-4 (`bus.rs`). Every opcode has a fixed price. Events are looked at only behind a jump that is taken or has a slot, at the end of a page of 4 KiB, and behind loads and stores outside of main memory. These places belong to the program and not to the way in which code is cut, so that a recompiler could do the same later.
@@ -808,13 +809,14 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 
   - MiPad 6 Pro (Snapdragon 8+ Gen 1), 4 threads, **measured at 9cd0f18 and not again after it**: Dead or Alive 2 10.5 / 11.4, Soulcalibur 7.3 / 9.1, Sonic Adventure 2 7.0 / 7.8, Marvel vs. Capcom 2 5.3 / 6.5, Shenmue 4.4 / 10.3.
   - TECNO LJ6, 4 threads, one short run each: Dead or Alive 2 24.7 / 28.6 at 9cd0f18 and 25.1 / 32.5 at 95a5b54, Sonic Adventure 2 20.1 / 26.6 and 20.2 / 23.7. In the app (half a minute each, 2026-12-26) the averages are 27.7 and 21.8 in the first 15 seconds and 25.2 and 20.4 after them, so the app costs next to nothing. These two do not reach 60 fps there. The pairs of instructions that save the Mac 9 to 16 % of the processor's part save nothing on this phone.
+- Web, in headless Chrome on a Mac M4 Pro with production headers (2026-12-26): twelve images of six games in a folder of the disk are listed in about 25 s; Sonic Adventure 2 (1.2 GB) starts in 0.2 s, and the module's memory stays at 113 MB, that of the browser's process at 430 MB. Its intro and menus have full speed and sound; fights in Dead or Alive 2 take 17 to 19 ms and run at 52 to 56 pictures a second. A save made in the game is there after the page was loaded again; Continue, its warning about newer cards, a damaged card (left alone) and a full storage were tried, too.
 - Known differences from the hardware:
   - Timing: fixed prices instead of caches and pipelines; transfers of the sound chip take no time of its ARM7; interlaced television runs at 60.05 and 50.08 Hz instead of 59.94 and 50.00.
   - The errata of the manual say that the chip draws a dot twice if a side lies right beside its middle (number 25). It is drawn once here. The clip bits count in every head of a list as on the chip (number 27), although its text says otherwise.
   - What an opaque polygon in the second buffer leaves in the first one is not known; it is black here.
   - A tile that costs more than its share loses some of its shapes.
 - Not there: Windows CE (the MMU), modem and network, NAOMI, larger pictures than the console's, super-sampled textures, the BIOS font, the screen of memory cards, light guns, keyboards and mice.
-- **Never tried with a real game**: discs for PAL consoles (five American games switch to 50 Hz on a European console), music from audio tracks (only discs that the tests make), a game that asks for its next disc, bump maps, trilinear filters and the second buffer. Also not tried: vibration in a real controller, Windows, Linux, browsers, a game played through by a person.
+- **Never tried with a real game**: discs for PAL consoles (five American games switch to 50 Hz on a European console), music from audio tracks (only discs that the tests make), a game that asks for its next disc, bump maps, trilinear filters and the second buffer. Also not tried: vibration in a real controller, Windows, Linux, browsers other than Chrome, a game played through by a person.
 - Written from the console's developer manuals, those of its chips, and measurements. Flycast is compared only from the outside; its code is not used.
 
 ## 4. Launcher ↔ Runner IPC (M1)
@@ -1482,7 +1484,7 @@ OPFS, desktop migrations unchanged); the desktop `nostyra.db` is never opened.
   more tracks → store-only zip `Blob` of `game.cue` + the original track Files (streamed
   CRC); m3u → first disc; CHD/others as is.
 - **Own player** (`nostyra-player.html`, `src/player/`): plays the system when the user has chosen our own core
-  or EmulatorJS has none for it (Nintendo DS and Nintendo 64; `play-core.ts`, `playsInBrowser`). `scripts/build-web-cores.*` builds the cores of `scripts/own-cores.txt` with SIMD into
+  or EmulatorJS has none for it (Nintendo DS, Nintendo 64 and Dreamcast; `play-core.ts`, `playsInBrowser`). `scripts/build-web-cores.*` builds the cores of `scripts/own-cores.txt` with SIMD into
   `src/player/cores/` (git-ignored); Vite serves them hashed under `assets/`. A build without them offers EmulatorJS only.
   - *Threads:* the core runs in `core-worker.ts` (a disc read must be synchronous: `FileReaderSync`), paced by the worker's
     `requestAnimationFrame` (`frame-pacer.ts`), and draws on an `OffscreenCanvas` (`picture-painter.ts`: whole-number
@@ -1492,10 +1494,12 @@ OPFS, desktop migrations unchanged); the desktop `nostyra.db` is never opened.
     bindings (`player-input.js`, `player-pads.js`) are the same code for both players. Held fast forward runs frames for
     11 ms of every picture. Full screen is asked of the launcher page, whose Exit button and slot picker lie above.
   - *Content:* cartridges keep their file name (after unzipping and patching), because some cores tell the console by
-    the ending. For discs every track, and every disc of an `.m3u`, is passed as a `File`.
-  - *Files:* exactly the desktop's: `CoreSpec` names for battery RAM, clock and memory card 2, states
+    the ending. For discs every track, and every disc of an `.m3u`, is passed as a `File`
+    (`.m3u`, `.cue` and `.gdi` sheets are read for them). CDI images count as games for the desktop app (`opensInBrowser`).
+  - *Files:* exactly the desktop's: `CoreSpec` names for battery RAM, clock and memory card 2, the core's own names for the
+    Dreamcast's cards (only those that `is_card_file_name` accepts), states
     `nostyra-slotN` / `nostyra-auto` with the desktop's sidecar (`own_core_states_json.rs`). Write-back starts from the
-    memory as loaded, so a game that saves nothing leaves no file; a memory card 2 of another size is never written.
+    memory as loaded, so a game that saves nothing leaves no file; a memory card of another size is never written.
     Not written: the copy that Mesen reads (`save_ram_mirror`), as on phones. The Nintendo DS core changes the length of
     its battery RAM while a game runs (`CoreSpec::unsettled_save_ram`): it always writes `save.srm`, at the length the
     desktop would (`sramInFile`). A file that gets shorter is first copied to `save.srm.bak`, and a state names the CRC of

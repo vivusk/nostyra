@@ -77,18 +77,18 @@ uploaded: the site is static files, your ROMs and saves stay on your computer.
   picker turned off (turn on `brave://flags/#file-system-access-api`, restart Brave).
 - **Systems:** NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, Mega Drive / Genesis, Master System,
   Game Gear, SG-1000, PlayStation (multi-disc `.m3u`: disc 1 only; prefer `.chd` for big discs), Atari 2600,
-  Atari 7800, Atari Lynx (save states only: the Lynx cartridge EEPROM is not synced with the desktop), Nintendo 64 and
-  Nintendo DS. Games of other systems in the folder are counted ("N games need the desktop app") but not listed: PSP,
-  Dreamcast, PlayStation 2, GameCube and Wii need the desktop app.
-- **Nintendo 64 and Nintendo DS** play on Nostyra's own cores; there is no other core to choose in the browser. On the
-  DS the mouse, a finger or a pen touches the lower screen, and the bar with the buttons is at the top. Not in the
+  Atari 7800, Atari Lynx (save states only: the Lynx cartridge EEPROM is not synced with the desktop), Nintendo 64,
+  Nintendo DS and Dreamcast (not `.cdi`). Games of other systems in the folder are counted ("N games need the desktop
+  app") but not listed: PSP, PlayStation 2, GameCube, Wii and Dreamcast `.cdi` images need the desktop app.
+- **Nintendo 64, Nintendo DS and Dreamcast** play on Nostyra's own cores; there is no other core to choose in the
+  browser. Some Dreamcast games are [too heavy for full speed](#nostyra-dreamcast-experimental) there. On the DS the mouse, a finger or a pen touches the lower screen, and the bar with the buttons is at the top. Not in the
   browser: closing the lid of the DS, rumble and the core options of the desktop's pause menu.
 - **Nostyra's own cores (Experimental):** Settings → Emulation → Core per system offers our core beside the EmulatorJS
   one for the 13 other systems. In-game saves go on in both; before the first switch they are copied to
   `<file>.before-import-<core>`. With our cores the browser and the desktop app also share **save states** and the
-  resume point, PlayStation memory card 2 and Lynx cartridge saves, if both use the same Data folder and the same
-  core. The choice itself is shared as well: what you pick in the desktop app also plays here (on the Nintendo 64 and DS the
-  browser always plays our core). Discs start at once,
+  resume point, PlayStation memory card 2, the four Dreamcast cards and Lynx cartridge saves, if both use the same Data folder and the same
+  core. The choice itself is shared as well: what you pick in the desktop app also plays here (on the Nintendo 64, the DS
+  and the Dreamcast the browser always plays our core). Discs start at once,
   because only the parts the game asks for are read. The bar at the bottom (move the mouse) has Pause, Save state,
   Load state, Reset, Mute and Full screen. Not yet: changing discs, rumble.
 - **Data folder (saves, settings, controls, BIOS):** the first run asks where to keep it — **browser
@@ -321,9 +321,10 @@ core's own reason when it gives one, e.g. "ROM isn't valid"; the launcher says "
 
 ### Choosing an emulator core (experimental)
 
-On desktop, fifteen systems have a second emulator core, written for Nostyra. These cores are new and
+On desktop, sixteen systems have a second emulator core, written for Nostyra. These cores are new and
 still being tested, so the usual core stays the default and nothing changes until you pick another one. On Android, iOS
-and the web you can choose for thirteen of them: the Nintendo 64 and the Nintendo DS have only the Nostyra core there.
+and the web you can choose for thirteen of them: the Nintendo 64, the Nintendo DS and the Dreamcast have only the
+Nostyra core there.
 
 | System | Default core | Nostyra core |
 |---|---|---|
@@ -337,6 +338,7 @@ and the web you can choose for thirteen of them: the Nintendo 64 and the Nintend
 | PlayStation | PCSX ReARMed | Nostyra PS1 |
 | Nintendo 64 | Mupen64Plus-Next (desktop only) | Nostyra N64 |
 | Nintendo DS | melonDS DS (desktop only) | Nostyra DS |
+| Dreamcast | Flycast (desktop only) | Nostyra Dreamcast |
 
 - **Switch**: **Settings → Emulation**, under **Core per system**. The choice is per system, not per game, and counts
   from the next Play. Nostyra cores come with the app; there is nothing to download.
@@ -364,6 +366,8 @@ Known limits:
 - **Nintendo 64 and Nintendo DS: a save state of the Nostyra core holds the in-game save**, too. Loading one, Continue
   and rewinding take it back to that time. See [Nostyra N64](#nostyra-n64-experimental) and
   [Nostyra DS](#nostyra-ds-experimental).
+- **Dreamcast: a save state of Nostyra Dreamcast holds all four memory cards.** Loading one or Continue takes them back
+  to that time. See [Nostyra Dreamcast](#nostyra-dreamcast-experimental).
 - **SNES games with a clock in the cartridge** (a handful): each core keeps its own time. The save itself is shared.
 - **Lynx games with the largest save chip** (2 KiB): Handy reads only the first half of the save, so going back to
   Handy may lose the second half. The first time you go back, the whole save is kept in
@@ -394,7 +398,7 @@ Known limits:
 Plain TOML files under `<data dir>/config/` (`%APPDATA%\Nostyra\data\config` on Windows),
 lowest precedence first: `global.toml`, `system/<system>.toml` (`snes`, `nes`, `gb`, `gbc`, `gba`, `n64`,
 `genesis`, `sms`, `gg`, `sg1000`, `psx`, `ps2`, `dreamcast`, `psp`, `nds`, `gc`, `wii`, `atari2600`, `atari7800`, `lynx`), `core/<core>.toml` (`snes9x`, `mesen`, `mgba` — shared by `gb`, `gbc`
-and `gba`, `mupen64plus-next`, `genesis_plus_gx` — shared by the four Sega systems, `pcsx-rearmed`, `flycast`, `ppsspp`, `melonds_ds`, `dolphin-emu` — shared by `gc` and `wii`, `stella`, `prosystem`, `handy`, `pcee2`, and `nostyra_snes`, `nostyra_nes`, `nostyra_gb`, `nostyra_gba`, `nostyra_sega`, `nostyra_atari`, `nostyra_lynx`, `nostyra_psx`, `nostyra_n64`, `nostyra_nds` for the Nostyra cores), `game/<system>/<ROM name> [<ID>].toml` (same name
+and `gba`, `mupen64plus-next`, `genesis_plus_gx` — shared by the four Sega systems, `pcsx-rearmed`, `flycast`, `ppsspp`, `melonds_ds`, `dolphin-emu` — shared by `gc` and `wii`, `stella`, `prosystem`, `handy`, `pcee2`, and `nostyra_snes`, `nostyra_nes`, `nostyra_gb`, `nostyra_gba`, `nostyra_sega`, `nostyra_atari`, `nostyra_lynx`, `nostyra_psx`, `nostyra_n64`, `nostyra_nds`, `nostyra_dreamcast` for the Nostyra cores), `game/<system>/<ROM name> [<ID>].toml` (same name
 as the saves folder). Command-line
 flags beat every file. All files are optional; a bad value is ignored with a warning.
 
@@ -646,7 +650,8 @@ Systems:
 | Every other system with a Nostyra core (Nostyra SNES, NES, GB, GBA, Sega, Atari, PS1) | **Experimental** | As with the system's default core above |
 | Nintendo 64 (Nostyra N64) | **Experimental** | 4 |
 | Atari Lynx (Handy), Nintendo DS (both cores) | No (not rollback-safe / too slow to roll back; with Nostyra DS the pen would not reach the other player) | — |
-| Nintendo 64 (Mupen64Plus-Next), Dreamcast, PSP, GameCube, Wii, PlayStation 2 (OpenGL cores) | No | — |
+| Nintendo 64 (Mupen64Plus-Next), Dreamcast (Flycast), PSP, GameCube, Wii, PlayStation 2 (OpenGL cores) | No | — |
+| Dreamcast (Nostyra Dreamcast) | No (its save states are too large to roll back) | — |
 
 Known limits (v1): no joining after the host pressed Start; no reconnect (a dropped player rejoins a new room);
 GL systems are not supported; PlayStation, Atari 7800 and all Nostyra cores are Experimental; GB / GBC / GBA, Game Gear and Lynx rooms have one player
@@ -828,6 +833,32 @@ No BIOS is needed: Flycast's built-in HLE BIOS boots most games.
   reboots the first disc of the playlist.
 - Not yet: Naomi / Atomiswave, rumble (Purupuru), VMU screen and manager, keyboard / mouse / light gun, more than
   two pads, internal resolution / widescreen / core options, Vulkan.
+
+#### Nostyra Dreamcast (experimental)
+
+A Dreamcast core written for Nostyra. On desktop Flycast stays the default; to switch, pick **Nostyra Dreamcast** under
+**Settings → Emulation → Core per system** ([more](#choosing-an-emulator-core-experimental)). On Android, iOS and the
+web it is the only core of the system.
+
+- **No OpenGL and no BIOS file** are needed. The picture has the size of the console and is not sharpened.
+- **Game files**: `.gdi`, `.cue` and `.chd`, and on desktop and the web `.m3u`. It does not read `.cdi`: for those
+  choose Flycast on desktop. Discs are read piece by piece, never as a whole into memory.
+- **Memory cards are shared** with Flycast in both directions, with a backup before the first switch: one card for each
+  of the four controllers, `<product>.A1.bin` to `<product>.D1.bin`. Save states are not shared.
+- **Loading a state takes all four cards back, too**, also with Continue: what you saved in the game since then is gone.
+  Continue warns you when a card is newer; loading a slot does not. To keep the cards, first save a state in another slot.
+- **A save state has 29 MB**, so ten slots and the resume point of one game take about 320 MB. In a browser without a
+  Data folder this counts against the browser's storage. If it is full, in-game saves come first, and Nostyra tells you
+  that the resume point could not be saved. **Run-ahead and rewind are off** (the pause menu says why).
+- **Controllers**: four, with stick, analog triggers and vibration (not on the web). In a browser and on touch screens L and R always go all
+  the way down. Nobody has tried vibration on a real controller yet.
+- **Several discs**: on desktop change them in the pause menu. If a disc cannot be started, Nostyra says so and you can
+  choose another one. Phones and the web play the disc that was started, or the first one of an `.m3u`.
+- **Speed**: the desktop draws with several threads and has power to spare. Heavy games are slower on phones of the lower
+  middle class (Dead or Alive 2 at about 40 of 60 pictures a second on a TECNO LJ6). A browser gives the core one thread
+  only: on a Mac with an M4 Pro, fights in Dead or Alive 2 run at 52 to 56 of 60 pictures a second. Expect
+  less from slower computers; play such games in the desktop app.
+- Not there: Windows CE games, modem and network, light guns, keyboard and mouse, the screen of the memory card.
 
 ### Sony PSP
 
