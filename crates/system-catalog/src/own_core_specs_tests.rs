@@ -3,7 +3,7 @@
 
 use crate::*;
 
-const OWN_CORES: [&CoreSpec; 11] = [
+const OWN_CORES: [&CoreSpec; 12] = [
     &NOSTYRA_SNES,
     &NOSTYRA_NES,
     &NOSTYRA_GB,
@@ -15,6 +15,7 @@ const OWN_CORES: [&CoreSpec; 11] = [
     &NOSTYRA_NDS,
     &NOSTYRA_N64,
     &NOSTYRA_DREAMCAST,
+    &NOSTYRA_PSP,
 ];
 
 fn ids(cores: &[&CoreSpec]) -> Vec<&'static str> {
@@ -257,6 +258,7 @@ fn cores_for_system_lists_the_default_first() {
         ("nds", ["melonds_ds", "nostyra_nds"]),
         ("n64", ["mupen64plus-next", "nostyra_n64"]),
         ("dreamcast", ["flycast", "nostyra_dreamcast"]),
+        ("psp", ["ppsspp", "nostyra_psp"]),
     ];
     for (system, cores) in expected {
         assert_eq!(ids(&cores_for_system(system)), cores, "{system}");

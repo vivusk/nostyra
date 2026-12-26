@@ -15,3 +15,4 @@ nostyra-psx nostyra_psx_libretro
 nostyra-nds nostyra_nds_libretro
 nostyra-n64 nostyra_n64_libretro
 nostyra-dreamcast nostyra_dreamcast_libretro
+nostyra-psp nostyra_psp_libretro

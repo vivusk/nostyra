@@ -36,6 +36,23 @@ const fn drawing_thread(key: &'static str, live: bool) -> PlayerOption {
     }
 }
 
+/// The option of the cores that can share a picture between several processors.
+const fn drawing_threads(key: &'static str) -> PlayerOption {
+    PlayerOption {
+        key,
+        label: "Drawing threads",
+        values: &[
+            ("auto", "Automatic"),
+            ("1", "1"),
+            ("2", "2"),
+            ("3", "3"),
+            ("4", "4"),
+            ("6", "6"),
+        ],
+        live: false,
+    }
+}
+
 /// SNES. The cartridge clock has a file of its own (also in
 /// `ipc_protocol::OWN_CLOCK_FILE_NAME`): Snes9x's 20 bytes carry the time its game was
 /// loaded, not the time the digits belong to, and it goes on from the digits as if the
@@ -216,19 +233,27 @@ pub const NOSTYRA_DREAMCAST: CoreSpec = CoreSpec {
     netplay: NetplaySupport::No,
     card_file_endings: &[".A1.bin", ".B1.bin", ".C1.bin", ".D1.bin"],
     rumble: true,
-    player_options: &[PlayerOption {
-        key: "nostyra_dreamcast_threads",
-        label: "Drawing threads",
-        values: &[
-            ("auto", "Automatic"),
-            ("1", "1"),
-            ("2", "2"),
-            ("3", "3"),
-            ("4", "4"),
-            ("6", "6"),
-        ],
-        live: false,
-    }],
+    player_options: &[drawing_threads("nostyra_dreamcast_threads")],
+    ..OWN_CORE
+};
+
+/// PSP. Draws without a graphics card and needs no system files. The memory stick is the
+/// game's save folder, as with PPSSPP, and the core writes its files there itself. No state
+/// holds them, so loading one takes no save back. PPSSPP loads the saves of this core, but
+/// encrypts its own: this core says that it cannot read those, and never writes over them.
+/// Not online: rollback finds no difference (`own_cores_netplay_synctest_psp`), but takes and
+/// loads such large states all the time.
+pub const NOSTYRA_PSP: CoreSpec = CoreSpec {
+    id: "nostyra_psp",
+    library_stem: "nostyra_psp_libretro",
+    display_name: "Nostyra PSP",
+    systems: &["psp"],
+    // 37 MB, handled like the Dreamcast's. In a quiet scene of Crisis Core on an Apple M4 Pro,
+    // taking one takes 0.9 ms, one frame of run-ahead brings a picture from 0.2 ms to 2.4, and
+    // 64 MiB hold 6 to 11 seconds of rewind. Slower computers have no such room.
+    savestates: SaveStateQuality::TooLarge,
+    netplay: NetplaySupport::No,
+    player_options: &[drawing_threads("nostyra_psp_threads")],
     ..OWN_CORE
 };
 

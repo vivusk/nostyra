@@ -226,7 +226,8 @@ mod tests {
         assert_eq!(by_id("dreamcast")["ownCore"]["hasCardFiles"], true);
         assert_eq!(by_id("psx")["ownCore"]["hasCardFiles"], false);
         assert_eq!(by_id("snes")["ownCore"]["rtcFile"], "rtc.nostyra.bin");
-        assert!(by_id("psp")["ownCore"].is_null());
+        assert_eq!(by_id("psp")["ownCore"]["id"], "nostyra_psp");
+        assert!(by_id("ps2")["ownCore"].is_null());
         assert_eq!(psx["datFile"], "Sony - PlayStation.dat");
         assert_eq!(psx["thumbnailsRepo"], "Sony_-_PlayStation");
     }
