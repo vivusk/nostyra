@@ -1,0 +1,399 @@
+//! The graphics chip: its registers, and the beam that shows the picture.
+
+use nostyra_core_kit::{StateCodec, StateItem};
+
+use crate::asic::normal;
+use crate::bus::{Bus, Event, CLOCK};
+use crate::renderer::Renderer;
+use crate::tiles::Tiles;
+use crate::vram::Vram;
+
+/// Offsets of registers from 0x005F8000.
+pub mod reg {
+    pub const ID: u32 = 0x00;
+    pub const REVISION: u32 = 0x04;
+    pub const SOFT_RESET: u32 = 0x08;
+    pub const START: u32 = 0x14;
+    pub const PARAMETERS: u32 = 0x20;
+    pub const REGIONS: u32 = 0x2C;
+    pub const BORDER: u32 = 0x40;
+    pub const SHOW_CONTROL: u32 = 0x44;
+    pub const DRAW_CONTROL: u32 = 0x48;
+    pub const DRAW_STRIDE: u32 = 0x4C;
+    pub const SHOW_1: u32 = 0x50;
+    pub const SHOW_2: u32 = 0x54;
+    pub const SHOW_SIZE: u32 = 0x5C;
+    pub const DRAW_1: u32 = 0x60;
+    pub const DRAW_2: u32 = 0x64;
+    pub const CLIP_X: u32 = 0x68;
+    pub const CLIP_Y: u32 = 0x6C;
+    pub const FORMAT: u32 = 0x7C;
+    pub const BACK_DEPTH: u32 = 0x88;
+    pub const BACK: u32 = 0x8C;
+    pub const FEED: u32 = 0x98;
+    pub const LINE_INTERRUPT: u32 = 0xC8;
+    pub const PICTURE_INTERRUPT: u32 = 0xCC;
+    pub const SYNC_CONTROL: u32 = 0xD0;
+    pub const SYNC_LOAD: u32 = 0xD8;
+    pub const SYNC_BLANK: u32 = 0xDC;
+    pub const TEXTURE_CONTROL: u32 = 0xE4;
+    pub const VIDEO_CONTROL: u32 = 0xE8;
+    pub const VIDEO_Y: u32 = 0xF0;
+    pub const SCALER: u32 = 0xF4;
+    pub const PALETTE_FORMAT: u32 = 0x108;
+    pub const SYNC_STATUS: u32 = 0x10C;
+    pub const ALPHA_LIMIT: u32 = 0x11C;
+    pub const LISTS_BASE: u32 = 0x124;
+    pub const DATA_BASE: u32 = 0x128;
+    pub const LISTS_LIMIT: u32 = 0x12C;
+    pub const DATA_LIMIT: u32 = 0x130;
+    pub const LISTS_NEXT: u32 = 0x134;
+    pub const DATA_NEXT: u32 = 0x138;
+    pub const TILE_CLIP: u32 = 0x13C;
+    pub const LISTS_CONTROL: u32 = 0x140;
+    pub const LISTS_START: u32 = 0x144;
+    pub const YUV_BASE: u32 = 0x148;
+    pub const YUV_CONTROL: u32 = 0x14C;
+    pub const YUV_COUNT: u32 = 0x150;
+    pub const LISTS_GO_ON: u32 = 0x160;
+    pub const LISTS_FIRST: u32 = 0x164;
+    pub const TILE_POINTERS: u32 = 0x600;
+    pub const PALETTE: u32 = 0x1000;
+}
+
+pub const REGISTERS: usize = 0x2000 / 4;
+
+/// The registers alone, for all who read them.
+pub struct Registers(pub [u32; REGISTERS]);
+
+impl StateItem for Registers {
+    fn sync(&mut self, codec: &mut StateCodec<'_>) {
+        codec.item(&mut self.0);
+    }
+}
+
+impl Registers {
+    #[inline(always)]
+    pub fn get(&self, offset: u32) -> u32 {
+        self.0[offset as usize / 4 % REGISTERS]
+    }
+
+    #[inline(always)]
+    pub fn set(&mut self, offset: u32, value: u32) {
+        self.0[offset as usize / 4 % REGISTERS] = value;
+    }
+
+    /// Half cycles of the SH-4 for `lines` lines.
+    fn time_of(&self, lines: u32) -> u64 {
+        let dots = u64::from(self.get(reg::SYNC_LOAD) & 0x3FF) + 1;
+        let rate = if self.get(reg::SHOW_CONTROL) >> 23 & 1 != 0 {
+            27_000_000
+        } else {
+            13_500_000
+        };
+        (u64::from(lines) * dots * CLOCK / rate).max(1)
+    }
+
+    /// Lines of one passage of the beam.
+    fn lines(&self) -> u32 {
+        let lines = (self.get(reg::SYNC_LOAD) >> 16 & 0x3FF) + 1;
+        if self.is_interlaced() {
+            lines / 2
+        } else {
+            lines
+        }
+        .max(16)
+    }
+
+    pub fn is_interlaced(&self) -> bool {
+        self.get(reg::SYNC_CONTROL) & 1 << 4 != 0
+    }
+
+    pub fn is_pal(&self) -> bool {
+        self.get(reg::SYNC_CONTROL) & 1 << 7 != 0
+    }
+
+    pub fn frame_rate(&self) -> f64 {
+        CLOCK as f64 / self.time_of(self.lines()) as f64
+    }
+}
+
+pub struct Pvr {
+    pub registers: Registers,
+    pub vram: Vram,
+    pub tiles: Tiles,
+    /// Lists that are complete, as bits of their interrupts.
+    pub finished_lists: u32,
+    pub renderer: Renderer,
+    /// The beam's line, when it got there, and which of the two half pictures it draws.
+    line: u32,
+    line_since: u64,
+    field: u32,
+    /// Pieces of a film on their way into memory.
+    yuv: Vec<u8>,
+    yuv_done: u32,
+}
+
+impl Default for Pvr {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Pvr {
+    pub fn new() -> Self {
+        let mut registers = Registers([0; REGISTERS]);
+        for (offset, value) in [
+            (reg::ID, 0x17FD_11DB),
+            (reg::REVISION, 0x11),
+            (reg::SOFT_RESET, 7),
+            (reg::LINE_INTERRUPT, 0x031D_0000),
+            (reg::PICTURE_INTERRUPT, 0x0008_0104),
+            (reg::SYNC_LOAD, 0x0106_0359),
+            (reg::SYNC_BLANK, 0x0008_0104),
+            (reg::VIDEO_CONTROL, 0x0108),
+            (reg::SCALER, 0x0400),
+        ] {
+            registers.set(offset, value);
+        }
+        Self {
+            registers,
+            vram: Vram::new(),
+            tiles: Tiles::new(),
+            finished_lists: 0,
+            renderer: Renderer::new(),
+            line: 0,
+            line_since: 0,
+            field: 0,
+            yuv: Vec::new(),
+            yuv_done: 0,
+        }
+    }
+
+    /// Goes through waiting input for the tiles.
+    pub fn sort_tiles(&mut self) {
+        self.tiles.work(&mut self.registers, &mut self.vram);
+    }
+
+    pub fn field(&self) -> u32 {
+        self.field
+    }
+
+    pub fn sync(&mut self, codec: &mut StateCodec<'_>) {
+        codec.field("registers", &mut self.registers);
+        codec.field("tiles", &mut self.tiles);
+        codec.field("lists", &mut self.finished_lists);
+        codec.field("line", &mut self.line);
+        codec.field("line since", &mut self.line_since);
+        codec.field("field", &mut self.field);
+        codec.field("yuv done", &mut self.yuv_done);
+        // At most one piece waits.
+        let mut size = self.yuv.len() as u32;
+        codec.field("yuv size", &mut size);
+        let mut piece = [0; 512];
+        piece[..self.yuv.len()].copy_from_slice(&self.yuv);
+        codec.bytes(&mut piece);
+        if codec.is_loading() {
+            self.yuv.clear();
+            self.yuv.extend(&piece[..size.min(511) as usize]);
+            self.line &= 0x3FF;
+            self.field &= 1;
+        }
+    }
+
+    /// 32 bytes of a film: blocks of 16x16 dots, colours first.
+    pub fn take_yuv(&mut self, block: &[u8; 32]) {
+        self.yuv.extend(block);
+        let control = self.registers.get(reg::YUV_CONTROL);
+        let has_all_colors = control >> 24 & 1 != 0;
+        let size = if has_all_colors { 512 } else { 384 };
+        if self.yuv.len() < size {
+            return;
+        }
+        let (wide, high) = ((control & 63) + 1, (control >> 8 & 63) + 1);
+        let (column, row) = (self.yuv_done % wide, self.yuv_done / wide);
+        // Either one picture, or one texture of 16x16 for each piece.
+        let (start, stride) = if control >> 16 & 1 == 0 {
+            ((row * wide * 16 + column) * 32, wide * 32)
+        } else {
+            (self.yuv_done * 512, 32)
+        };
+        let base = self.registers.get(reg::YUV_BASE) & 0x00FF_FFF8;
+        let (colors, light) = self.yuv.split_at(size - 256);
+        let (blue, red) = colors.split_at(colors.len() / 2);
+        for y in 0..16 {
+            for x in 0..8 {
+                let color = x + 8 * if has_all_colors { y } else { y / 2 };
+                // Light comes in four blocks of 8x8.
+                let light_at = |x: usize| light[(y / 8 * 2 + x / 8) * 64 + y % 8 * 8 + x % 8];
+                let dots = [
+                    blue[color],
+                    light_at(2 * x),
+                    red[color],
+                    light_at(2 * x + 1),
+                ];
+                let at = base + start + y as u32 * stride + x as u32 * 4;
+                self.vram.write(at & 0x7F_FFFF, 4, u32::from_le_bytes(dots));
+            }
+        }
+        self.yuv.clear();
+        self.yuv_done += 1;
+        self.registers.set(reg::YUV_COUNT, self.yuv_done);
+        if self.yuv_done >= wide * high {
+            self.yuv_done = 0;
+            self.finished_lists |= 1 << normal::YUV_DONE;
+        }
+    }
+}
+
+impl Bus {
+    pub fn read_pvr(&mut self, offset: u32) -> u32 {
+        match offset {
+            reg::SYNC_STATUS => {
+                self.has_read_changing = true;
+                let registers = &self.pvr.registers;
+                let blank = registers.get(reg::SYNC_BLANK);
+                let (from, to) = (blank & 0x3FF, blank >> 16 & 0x3FF);
+                let line = self.pvr.line;
+                let is_blank = if from <= to {
+                    (from..to).contains(&line)
+                } else {
+                    line >= from || line < to
+                };
+                line | self.pvr.field << 10 | u32::from(is_blank) << 13
+            }
+            reg::LISTS_LIMIT..=reg::DATA_NEXT | reg::TILE_POINTERS..0x1000 => {
+                self.pvr.sort_tiles();
+                self.pvr.registers.get(offset)
+            }
+            _ => self.pvr.registers.get(offset),
+        }
+    }
+
+    pub fn write_pvr(&mut self, offset: u32, value: u32) {
+        match offset {
+            reg::ID | reg::REVISION | reg::SYNC_STATUS => return,
+            // Everything about lists counts from here on only.
+            reg::LISTS_BASE..=reg::LISTS_CONTROL | reg::LISTS_FIRST | reg::SOFT_RESET => {
+                self.pvr.sort_tiles();
+            }
+            _ => {}
+        }
+        self.pvr.registers.set(offset, value);
+        match offset {
+            reg::START => self.start_picture(),
+            reg::LISTS_START if value >> 31 != 0 => {
+                self.pvr.sort_tiles();
+                let pvr = &mut self.pvr;
+                pvr.tiles.start(&mut pvr.registers, &mut pvr.vram);
+            }
+            reg::LISTS_GO_ON if value >> 31 != 0 => {
+                self.pvr.sort_tiles();
+                let pvr = &mut self.pvr;
+                pvr.tiles.go_on(&mut pvr.registers, &mut pvr.vram);
+            }
+            reg::YUV_BASE => {
+                self.pvr.yuv.clear();
+                self.pvr.yuv_done = 0;
+                self.pvr.registers.set(reg::YUV_COUNT, 0);
+            }
+            _ => {}
+        }
+    }
+
+    /// Something may have come to the end of a list.
+    pub fn watch_lists(&mut self) {
+        let start = self.profile.start();
+        if self.pvr.tiles.is_full() {
+            self.pvr.sort_tiles();
+            self.profile.stop(crate::profile::Unit::Tiles, start);
+        }
+        let finished = std::mem::take(&mut self.pvr.tiles.finished);
+        if finished != 0 {
+            self.pvr.finished_lists |= finished;
+        }
+        if self.pvr.finished_lists != 0 && self.due[Event::Lists as usize] == u64::MAX {
+            self.schedule(Event::Lists, self.now + 4000);
+        }
+    }
+
+    /// Somebody wants to read or change this place in video memory: makes sure that all
+    /// lists are there, and the picture if that is what it is about.
+    #[inline(always)]
+    pub fn settle_pictures(&mut self, place: u32) {
+        self.pvr.sort_tiles();
+        if self.pvr.renderer.covers(place) {
+            self.finish_picture();
+        }
+    }
+
+    pub fn finish_picture(&mut self) {
+        let start = self.profile.start();
+        self.pvr.renderer.finish(&mut self.pvr.vram);
+        self.profile.stop(crate::profile::Unit::Draw, start);
+    }
+
+    fn start_picture(&mut self) {
+        let start = self.profile.start();
+        self.pvr.sort_tiles();
+        self.profile.stop(crate::profile::Unit::Tiles, start);
+        self.finish_picture();
+        let start = self.profile.start();
+        let tiles = self
+            .pvr
+            .renderer
+            .begin(&self.pvr.registers, &mut self.pvr.vram);
+        self.profile.stop(crate::profile::Unit::Prepare, start);
+        self.profile.pictures += 1;
+        // Roughly: 32x32 dots, some of them more than once, at 100 MHz.
+        self.schedule(
+            Event::PictureDone,
+            self.now + 80_000 + u64::from(tiles) * 6_000,
+        );
+    }
+
+    /// Starts the beam.
+    pub fn start_video(&mut self) {
+        self.due[Event::Line as usize] = 0;
+        self.pvr.line = self.pvr.registers.lines();
+    }
+
+    /// The beam comes to a line where something happens. True where a picture ends.
+    pub fn begin_line(&mut self, time: u64) -> bool {
+        let registers = &self.pvr.registers;
+        let lines = registers.lines();
+        self.pvr.line += 1;
+        if self.pvr.line >= lines {
+            self.pvr.line = 0;
+            if registers.is_interlaced() {
+                self.pvr.field ^= 1;
+            } else {
+                self.pvr.field = 0;
+            }
+            self.pvr.line_since = time;
+        }
+        let line = self.pvr.line;
+        let next = self.pvr.line_since + registers.time_of(line + 1);
+        self.due[Event::Line as usize] = next.max(time + 1);
+        let interrupts = registers.get(reg::PICTURE_INTERRUPT);
+        let blank = registers.get(reg::SYNC_BLANK);
+        let at_line = registers.get(reg::LINE_INTERRUPT);
+        if line == interrupts & 0x3FF {
+            self.interrupt(normal::PICTURE_ENDS);
+        }
+        if line == interrupts >> 16 & 0x3FF {
+            self.interrupt(normal::PICTURE_BEGINS);
+        }
+        let wanted = at_line & 0x3FF;
+        let is_wanted = match at_line >> 12 & 3 {
+            0 => line == wanted,
+            1 => wanted != 0 && line.is_multiple_of(wanted),
+            _ => true,
+        };
+        if is_wanted {
+            self.interrupt(normal::LINE);
+        }
+        // Whatever a program sets, there has to be an end.
+        line == (blank & 0x3FF).min(lines - 1)
+    }
+}

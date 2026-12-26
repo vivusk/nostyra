@@ -1,0 +1,667 @@
+//! The part of the graphics chip that takes polygons and sorts them into tiles of 32x32 dots.
+//!
+//! As on the console, everything it makes lies in video memory: the polygons, and for each
+//! tile a list of those that touch it. So a program can look at them, and a state needs
+//! nothing more.
+
+use nostyra_core_kit::{state_fields, StateCodec, StateItem};
+
+use crate::asic::normal;
+use crate::pvr::{reg, Registers};
+use crate::vram::Vram;
+
+/// Bits of an object list's entry.
+const LINK: u32 = 0xE000_0000;
+const END: u32 = 0xF000_0000;
+const TRIANGLES: u32 = 0x8000_0000;
+const QUADS: u32 = 0xA000_0000;
+
+/// Kinds of lists: opaque, its volumes, translucent, its volumes, punch-through.
+const LISTS: u32 = 5;
+const NO_LIST: u32 = 7;
+/// Blocks of 32 bytes that wait before they are worked on.
+const MOST_WAITING: usize = 2048;
+
+/// Input that has arrived but is not sorted yet. Nobody can tell from outside.
+#[derive(Default)]
+struct Queue {
+    blocks: Vec<[u32; 8]>,
+    /// What has to be known to find the end of a list.
+    list: u32,
+    has_long_corners: bool,
+    is_second_half: bool,
+}
+state_fields!(Queue: list, has_long_corners, is_second_half);
+
+/// How the corners of the current polygon arrive and go to memory.
+#[derive(Default, Clone, Copy)]
+struct Shape {
+    /// The control word, and the three words that go in front of each strip.
+    control: u32,
+    words: [u32; 3],
+    /// Words of a corner behind its position.
+    extra: u32,
+    /// Triangles that share an entry.
+    strip: u32,
+    base: [f32; 4],
+    offset: [f32; 4],
+    is_quad: bool,
+    is_volume: bool,
+}
+
+impl StateItem for Shape {
+    fn sync(&mut self, codec: &mut StateCodec<'_>) {
+        for word in [&mut self.control, &mut self.extra, &mut self.strip] {
+            codec.item(word);
+        }
+        codec.item(&mut self.words);
+        for color in self.base.iter_mut().chain(&mut self.offset) {
+            let mut bits = color.to_bits();
+            codec.item(&mut bits);
+            *color = f32::from_bits(bits);
+        }
+        codec.item(&mut self.is_quad);
+        codec.item(&mut self.is_volume);
+        self.extra = self.extra.min(4);
+        self.strip = self.strip.clamp(1, 6);
+    }
+}
+
+#[derive(Default, Clone, Copy)]
+struct Corner {
+    x: u32,
+    y: u32,
+    z: u32,
+    extra: [u32; 4],
+}
+state_fields!(Corner: x, y, z, extra);
+
+pub struct Tiles {
+    queue: Queue,
+    /// Lists that have ended since somebody asked, as bits of their interrupts.
+    pub finished: u32,
+    /// The list that is open.
+    list: u32,
+    shape: Shape,
+    first_half: [u32; 8],
+    has_first_half: bool,
+    corners: [Corner; 8],
+    count: u32,
+    /// The strip goes on from an odd number of triangles.
+    is_odd: bool,
+    /// Tiles in which polygons count: left, top, right, bottom.
+    clip: [u32; 4],
+}
+state_fields!(Tiles: queue, finished, list, shape, first_half, has_first_half, corners, count,
+    is_odd, clip);
+
+fn interrupt_of(list: u32) -> u32 {
+    1 << if list == 4 {
+        normal::LIST_PUNCH_THROUGH
+    } else {
+        normal::LIST_OPAQUE + list
+    }
+}
+
+/// Whether the corners after a control word have 64 bytes.
+fn has_long_corners(control: u32) -> bool {
+    let has_texture = control & 8 != 0;
+    let has_two_volumes = control & 0x40 != 0;
+    let is_float = control >> 4 & 3 == 1;
+    has_texture && (is_float || has_two_volumes)
+}
+
+fn is_volume_list(list: u32) -> bool {
+    list == 1 || list == 3
+}
+
+impl Queue {
+    /// Takes a block; gives the interrupt of a list that ends with it.
+    #[inline(always)]
+    fn push(&mut self, block: [u32; 8]) -> u32 {
+        self.blocks.push(block);
+        if self.is_second_half {
+            self.is_second_half = false;
+            return 0;
+        }
+        let control = block[0];
+        match control >> 29 {
+            7 => self.is_second_half = self.has_long_corners,
+            0 => {
+                let list = std::mem::replace(&mut self.list, NO_LIST);
+                if list < LISTS {
+                    return interrupt_of(list);
+                }
+            }
+            4 | 5 => {
+                if self.list == NO_LIST {
+                    self.list = control >> 24 & 7;
+                }
+                let is_volume = is_volume_list(self.list);
+                self.has_long_corners =
+                    control >> 29 == 5 || is_volume || has_long_corners(control);
+                self.is_second_half = !is_volume && has_long_head(control);
+            }
+            _ => {}
+        }
+        0
+    }
+}
+
+/// Whether a polygon's own data has 64 bytes: two colours for all of its corners.
+fn has_long_head(control: u32) -> bool {
+    let has_colors = control >> 29 == 4 && control >> 4 & 3 == 2;
+    let has_offset = control & 0xC == 0xC;
+    let has_two_volumes = control & 0x40 != 0;
+    has_colors && (has_offset || has_two_volumes)
+}
+
+/// A colour of four numbers from 0 to 1 (alpha first) in 32 bits.
+fn pack(color: [f32; 4]) -> u32 {
+    color.iter().fold(0, |packed, &part| {
+        // Not a number becomes 0.
+        packed << 8 | (part.clamp(0.0, 1.0) * 255.0) as u32
+    })
+}
+
+fn floats(words: &[u32]) -> [f32; 4] {
+    std::array::from_fn(|i| f32::from_bits(words[i]))
+}
+
+/// A colour with its brightness.
+fn lit(color: [f32; 4], light: u32) -> u32 {
+    let light = f32::from_bits(light);
+    let light = if light > 0.0 { light.min(1.0) } else { 0.0 };
+    pack([
+        color[0],
+        color[1] * light,
+        color[2] * light,
+        color[3] * light,
+    ])
+}
+
+/// The upper halves of two numbers.
+fn halves(u: u32, v: u32) -> u32 {
+    u & 0xFFFF_0000 | v >> 16
+}
+
+impl Tiles {
+    pub fn new() -> Self {
+        Self {
+            queue: Queue {
+                list: NO_LIST,
+                ..Queue::default()
+            },
+            finished: 0,
+            list: NO_LIST,
+            shape: Shape::default(),
+            first_half: [0; 8],
+            has_first_half: false,
+            corners: [Corner::default(); 8],
+            count: 0,
+            is_odd: false,
+            clip: [0, 0, 63, 15],
+        }
+    }
+
+    #[inline(always)]
+    pub fn push(&mut self, block: [u32; 8]) {
+        self.finished |= self.queue.push(block);
+    }
+
+    pub fn is_full(&self) -> bool {
+        self.queue.blocks.len() >= MOST_WAITING
+    }
+
+    /// Repairs what a damaged state may have put here.
+    pub fn after_loading(&mut self) {
+        self.queue.blocks.clear();
+        self.count = self.count.min(7);
+        self.list &= 7;
+    }
+
+    /// Throws everything away and begins anew.
+    pub fn start(&mut self, registers: &mut Registers, vram: &mut Vram) {
+        registers.set(reg::LISTS_NEXT, registers.get(reg::LISTS_FIRST));
+        registers.set(reg::DATA_NEXT, registers.get(reg::DATA_BASE));
+        self.go_on(registers, vram);
+    }
+
+    /// Begins new lists behind the old ones.
+    pub fn go_on(&mut self, registers: &mut Registers, vram: &mut Vram) {
+        *self = Self::new();
+        // All lists are empty until something comes.
+        for list in 0..LISTS {
+            let size = block_size(registers, list);
+            if size > 0 {
+                let base = list_base(registers, list);
+                for tile in 0..tile_count(registers) {
+                    vram.write32(base + tile * size * 4, END);
+                }
+            }
+        }
+    }
+
+    pub fn work(&mut self, registers: &mut Registers, vram: &mut Vram) {
+        if self.queue.blocks.is_empty() {
+            return;
+        }
+        let mut blocks = std::mem::take(&mut self.queue.blocks);
+        for block in &blocks {
+            self.take(block, registers, vram);
+        }
+        blocks.clear();
+        self.queue.blocks = blocks;
+    }
+
+    #[inline(always)]
+    fn take(&mut self, block: &[u32; 8], registers: &mut Registers, vram: &mut Vram) {
+        if self.has_first_half {
+            self.has_first_half = false;
+            let first = self.first_half;
+            if first[0] >> 29 == 7 {
+                self.take_corner(&first, block, registers, vram);
+            } else {
+                self.shape.base = floats(&block[..4]);
+                self.shape.offset = floats(&block[4..]);
+            }
+            return;
+        }
+        match block[0] >> 29 {
+            7 => {
+                let control = self.shape.control;
+                if self.shape.is_quad || self.shape.is_volume || has_long_corners(control) {
+                    self.first_half = *block;
+                    self.has_first_half = true;
+                } else {
+                    self.take_corner(block, &[0; 8], registers, vram);
+                }
+            }
+            0 => {
+                self.close(registers, vram);
+            }
+            1 => self.clip = std::array::from_fn(|i| block[i + 4] & 63),
+            4 | 5 => self.take_head(block, registers),
+            _ => {}
+        }
+    }
+
+    fn close(&mut self, registers: &mut Registers, vram: &mut Vram) {
+        if self.list < LISTS && block_size(registers, self.list) > 0 {
+            for tile in 0..tile_count(registers) {
+                let pointer = registers.get(reg::TILE_POINTERS + tile * 4);
+                vram.write32(pointer & 0x00FF_FFFC, END);
+            }
+        }
+        self.list = NO_LIST;
+        self.count = 0;
+    }
+
+    fn take_head(&mut self, block: &[u32; 8], registers: &mut Registers) {
+        let control = block[0];
+        if self.list == NO_LIST {
+            self.list = control >> 24 & 7;
+            if self.list < LISTS {
+                let (size, base) = (
+                    block_size(registers, self.list),
+                    list_base(registers, self.list),
+                );
+                for tile in 0..tile_count(registers) {
+                    let pointer = base + tile * size * 4;
+                    registers.set(reg::TILE_POINTERS + tile * 4, pointer & 0x00FF_FFFC);
+                }
+            }
+        }
+        self.count = 0;
+        self.is_odd = false;
+        let is_quad = control >> 29 == 5;
+        let is_volume = is_volume_list(self.list);
+        let has_texture = control & 8 != 0;
+        let has_offset = control & 4 != 0 && has_texture;
+        let has_short_uv = control & 1 != 0 && has_texture;
+        let mut extra = 1 + u32::from(has_offset);
+        if has_texture {
+            extra += if has_short_uv { 1 } else { 2 };
+        }
+        // These come from the control word, whatever the other says.
+        let mut first = block[1] & 0xFC3F_FFFF | (control & 15) << 22;
+        if is_quad {
+            first |= 1 << 22;
+            first &= !(1 << 23);
+            extra = 1 + u32::from(has_offset) + u32::from(has_texture);
+        }
+        let shape = &mut self.shape;
+        let strip = if control >> 23 & 1 != 0 {
+            [1, 2, 4, 6][control as usize >> 18 & 3]
+        } else {
+            shape.strip.max(1)
+        };
+        let is_long = !is_volume && has_long_head(control);
+        *shape = Shape {
+            control,
+            words: [first, block[2], block[3]],
+            extra: if is_volume { 0 } else { extra },
+            strip,
+            is_quad,
+            is_volume,
+            ..*shape
+        };
+        if is_long {
+            self.first_half = *block;
+            self.has_first_half = true;
+        } else if is_quad || control >> 4 & 3 == 2 {
+            shape.base = floats(&block[4..]);
+        }
+    }
+
+    #[inline(always)]
+    fn take_corner(
+        &mut self,
+        first: &[u32; 8],
+        second: &[u32; 8],
+        registers: &mut Registers,
+        vram: &mut Vram,
+    ) {
+        let shape = &self.shape;
+        if shape.is_volume {
+            return self.take_volume(first, second, registers, vram);
+        }
+        if shape.is_quad {
+            return self.take_quad(first, second, registers, vram);
+        }
+        let control = shape.control;
+        let has_texture = control & 8 != 0;
+        let has_offset = control & 4 != 0;
+        let has_short_uv = control & 1 != 0;
+        let (base, offset) = match control >> 4 & 3 {
+            // With two volumes, only the colours for outside of them count for now.
+            0 => (first[6], first[7]),
+            1 if has_texture => (pack(floats(&second[..4])), pack(floats(&second[4..]))),
+            1 => (pack(floats(&first[4..])), 0),
+            _ => (lit(shape.base, first[6]), lit(shape.offset, first[7])),
+        };
+        let mut corner = Corner {
+            x: first[1],
+            y: first[2],
+            z: first[3],
+            extra: [base, 0, 0, 0],
+        };
+        if has_texture {
+            corner.extra = match (has_short_uv, has_offset) {
+                (false, _) => [first[4], first[5], base, offset],
+                (true, _) => [first[4], base, offset, 0],
+            };
+        }
+        self.corners[self.count as usize & 7] = corner;
+        self.count += 1;
+        let ends = first[0] >> 28 & 1 != 0;
+        if self.count == self.shape.strip + 2 || ends {
+            self.finish_piece(registers, vram);
+            if ends {
+                self.count = 0;
+                self.is_odd = false;
+            } else {
+                // The strip goes on with the last two corners.
+                let last = self.count as usize;
+                self.corners[0] = self.corners[last - 2];
+                self.corners[1] = self.corners[last - 1];
+                self.is_odd ^= self.shape.strip % 2 == 1;
+                self.count = 2;
+            }
+        }
+    }
+
+    /// Writes the triangles that are there, and puts them into lists.
+    #[inline(always)]
+    fn finish_piece(&mut self, registers: &mut Registers, vram: &mut Vram) {
+        let count = self.count as usize;
+        if count < 3 {
+            return;
+        }
+        let mut corners = self.corners;
+        if self.is_odd {
+            // Only with one triangle per piece: this keeps its front in front.
+            corners.swap(0, 1);
+        }
+        let corners = &corners[..count];
+        let mut boxes = [[0; 4]; 6];
+        let mut all = [i32::MAX, i32::MAX, i32::MIN, i32::MIN];
+        for (rect, three) in boxes.iter_mut().zip(corners.windows(3)) {
+            *rect = box_of(three);
+            all = [
+                all[0].min(rect[0]),
+                all[1].min(rect[1]),
+                all[2].max(rect[2]),
+                all[3].max(rect[3]),
+            ];
+        }
+        let Some([left, top, right, bottom]) = self.limit(all, registers) else {
+            return;
+        };
+        let data = self.write_piece(corners, registers, vram);
+        let entry = self.shape.extra << 21 | data;
+        if left == right && top == bottom {
+            let mask = ((1 << (count - 2)) - 1) << (6 - (count - 2));
+            self.enter(left as u32, top as u32, entry | mask << 25, registers, vram);
+            return;
+        }
+        for y in top..=bottom {
+            for x in left..=right {
+                let mut mask = 0;
+                for (i, rect) in boxes[..count - 2].iter().enumerate() {
+                    let touches = rect[0] <= x && x <= rect[2] && rect[1] <= y && y <= rect[3];
+                    mask |= u32::from(touches) << (30 - i);
+                }
+                if mask != 0 {
+                    self.enter(x as u32, y as u32, entry | mask, registers, vram);
+                }
+            }
+        }
+    }
+
+    /// The tiles of a box that count. `None` if there are none.
+    fn limit(&self, rect: [i32; 4], registers: &Registers) -> Option<[i32; 4]> {
+        let clip = registers.get(reg::TILE_CLIP);
+        let mut limits = [0, 0, (clip & 63) as i32, (clip >> 16 & 15) as i32];
+        if self.shape.control >> 16 & 3 == 2 {
+            let clip = self.clip.map(|tile| tile as i32);
+            limits = [
+                limits[0].max(clip[0]),
+                limits[1].max(clip[1]),
+                limits[2].min(clip[2]),
+                limits[3].min(clip[3]),
+            ];
+        }
+        let rect = [
+            rect[0].max(limits[0]),
+            rect[1].max(limits[1]),
+            rect[2].min(limits[2]),
+            rect[3].min(limits[3]),
+        ];
+        (rect[0] <= rect[2] && rect[1] <= rect[3]).then_some(rect)
+    }
+
+    /// Writes a head and corners. Gives the number for the lists.
+    fn write_piece(&self, corners: &[Corner], registers: &mut Registers, vram: &mut Vram) -> u32 {
+        let start = registers.get(reg::DATA_NEXT) & 0x00FF_FFFC;
+        let mut at = start;
+        let mut put = |word: u32| {
+            vram.write32(at, word);
+            at += 4;
+        };
+        self.shape.words.into_iter().for_each(&mut put);
+        for corner in corners {
+            [corner.x, corner.y, corner.z]
+                .into_iter()
+                .for_each(&mut put);
+            corner.extra[..self.shape.extra as usize]
+                .iter()
+                .copied()
+                .for_each(&mut put);
+        }
+        // Behind the limit everything lands on the same spot.
+        let limit = registers.get(reg::DATA_LIMIT) & 0x00FF_FFFC;
+        if at <= limit || limit == 0 {
+            registers.set(reg::DATA_NEXT, at);
+        }
+        let base = registers.get(reg::DATA_BASE) & 0x00F0_0000;
+        start.wrapping_sub(base) >> 2 & 0x1F_FFFF
+    }
+
+    /// Adds an entry to the list of a tile.
+    #[inline(always)]
+    fn enter(&self, x: u32, y: u32, entry: u32, registers: &mut Registers, vram: &mut Vram) {
+        if self.list >= LISTS {
+            return;
+        }
+        let size = block_size(registers, self.list);
+        if size == 0 {
+            return;
+        }
+        let wide = (registers.get(reg::TILE_CLIP) & 63) + 1;
+        let place = reg::TILE_POINTERS + (y * wide + x) * 4;
+        let pointer = registers.get(place);
+        // Entries used so far in this block, and where the next one goes.
+        let (mut used, mut at) = (pointer >> 24, pointer & 0x00FF_FFFC);
+        if used == size - 1 {
+            let next = registers.get(reg::LISTS_NEXT) & 0x00FF_FFFC;
+            let grows_down = registers.get(reg::LISTS_CONTROL) >> 20 & 1 != 0;
+            let limit = registers.get(reg::LISTS_LIMIT) & 0x00FF_FFFC;
+            let (block, rest) = if grows_down {
+                let block = next.wrapping_sub(size * 4) & 0x00FF_FFFC;
+                (block, block)
+            } else {
+                (next, next + size * 4)
+            };
+            let is_full = if grows_down {
+                block < limit
+            } else {
+                rest > limit
+            };
+            if is_full && limit != 0 {
+                return;
+            }
+            registers.set(reg::LISTS_NEXT, rest);
+            vram.write32(at, LINK | block);
+            (used, at) = (0, block);
+        }
+        vram.write32(at, entry);
+        registers.set(place, (used + 1) << 24 | (at + 4) & 0x00FF_FFFC);
+    }
+
+    /// Four corners, of which the last has only a place on the screen.
+    fn take_quad(
+        &mut self,
+        first: &[u32; 8],
+        second: &[u32; 8],
+        registers: &mut Registers,
+        vram: &mut Vram,
+    ) {
+        let f = f32::from_bits;
+        let [ax, ay, az, bx, by, bz, cx] = std::array::from_fn(|i| f(first[i + 1]));
+        let [cy, cz, dx, dy] = std::array::from_fn(|i| f(second[i]));
+        let uv = [second[5], second[6], second[7]];
+        // D lies in the plane of the others.
+        let (ux, uy, vx, vy) = (ax - bx, ay - by, cx - bx, cy - by);
+        let area = ux * vy - uy * vx;
+        let plane = |a: f32, b: f32, c: f32| {
+            let (px, py) = (dx - bx, dy - by);
+            let along = (px * vy - py * vx) / area;
+            let across = (ux * py - uy * px) / area;
+            b + (a - b) * along + (c - b) * across
+        };
+        let [u, v] = [16, 0].map(|at| uv.map(|uv| f(uv >> at << 16)));
+        let last_uv = halves(
+            plane(u[0], u[1], u[2]).to_bits(),
+            plane(v[0], v[1], v[2]).to_bits(),
+        );
+        let [base, offset] = [self.shape.base[0], self.shape.base[1]].map(f32::to_bits);
+        let has_texture = self.shape.control & 8 != 0;
+        let corner = |x: f32, y: f32, z: f32, uv: u32| Corner {
+            x: x.to_bits(),
+            y: y.to_bits(),
+            z: z.to_bits(),
+            extra: if has_texture {
+                [uv, base, offset, 0]
+            } else {
+                [base, 0, 0, 0]
+            },
+        };
+        let corners = [
+            corner(ax, ay, az, uv[0]),
+            corner(bx, by, bz, uv[1]),
+            corner(cx, cy, cz, uv[2]),
+            corner(dx, dy, plane(az, bz, cz), last_uv),
+        ];
+        let Some([left, top, right, bottom]) = self.limit(box_of(&corners), registers) else {
+            return;
+        };
+        let data = self.write_piece(&corners, registers, vram);
+        let entry = QUADS | self.shape.extra << 21 | data;
+        for y in top..=bottom {
+            for x in left..=right {
+                self.enter(x as u32, y as u32, entry, registers, vram);
+            }
+        }
+    }
+
+    fn take_volume(
+        &mut self,
+        first: &[u32; 8],
+        second: &[u32; 8],
+        registers: &mut Registers,
+        vram: &mut Vram,
+    ) {
+        let corner = |x: u32, y: u32, z: u32| Corner {
+            x,
+            y,
+            z,
+            extra: [0; 4],
+        };
+        let corners = [
+            corner(first[1], first[2], first[3]),
+            corner(first[4], first[5], first[6]),
+            corner(first[7], second[0], second[1]),
+        ];
+        let Some([left, top, right, bottom]) = self.limit(box_of(&corners), registers) else {
+            return;
+        };
+        let data = self.write_piece(&corners, registers, vram);
+        for y in top..=bottom {
+            for x in left..=right {
+                self.enter(x as u32, y as u32, TRIANGLES | data, registers, vram);
+            }
+        }
+    }
+}
+
+/// The tiles that corners span: left, top, right, bottom.
+#[inline(always)]
+fn box_of(corners: &[Corner]) -> [i32; 4] {
+    let (mut left, mut top) = (f32::MAX, f32::MAX);
+    let (mut right, mut bottom) = (f32::MIN, f32::MIN);
+    for corner in corners {
+        let (x, y) = (f32::from_bits(corner.x), f32::from_bits(corner.y));
+        left = if x < left { x } else { left };
+        right = if x > right { x } else { right };
+        top = if y < top { y } else { top };
+        bottom = if y > bottom { y } else { bottom };
+    }
+    [left, top, right, bottom].map(|edge| (edge as i32) >> 5)
+}
+
+/// Words per block of a list, or 0 without the list.
+fn block_size(registers: &Registers, list: u32) -> u32 {
+    [0, 8, 16, 32][registers.get(reg::LISTS_CONTROL) as usize >> (4 * list) & 3]
+}
+
+fn tile_count(registers: &Registers) -> u32 {
+    let clip = registers.get(reg::TILE_CLIP);
+    (((clip & 63) + 1) * ((clip >> 16 & 15) + 1)).min(600)
+}
+
+/// Where the first blocks of a list are, one per tile.
+fn list_base(registers: &Registers, list: u32) -> u32 {
+    let before: u32 = (0..list).map(|list| block_size(registers, list)).sum();
+    (registers.get(reg::LISTS_BASE) & 0x00FF_FFE0) + before * 4 * tile_count(registers)
+}

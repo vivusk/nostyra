@@ -1,0 +1,126 @@
+//! `Console` as a libretro core.
+
+use std::ffi::{c_uint, CStr};
+
+use nostyra_core_kit::{
+    AvInfo, Content, Input, Machine, Memory, Outputs, Picture, Startup, MAX_PORTS,
+};
+
+use crate::console::{Console, SAMPLE_RATE};
+
+const THREADS_OPTION: &CStr = c"nostyra_dreamcast_threads";
+/// `RETRO_DEVICE_NONE`.
+const NO_DEVICE: c_uint = 0;
+
+/// Bits of the controller for the libretro buttons: B, Y, Select, Start, up, down, left,
+/// right, A, X. The button to the right is B here, and the lower one is A.
+const PAD_BITS: [u16; 10] = [2, 10, 16, 3, 4, 5, 6, 7, 1, 9];
+
+fn controller_buttons(pad: u16) -> u16 {
+    let pressed = PAD_BITS
+        .iter()
+        .enumerate()
+        .fold(0_u32, |buttons, (i, bit)| {
+            buttons | u32::from(pad >> i & 1) << bit
+        });
+    !(pressed as u16)
+}
+
+impl Machine for Console {
+    const NAME: &'static CStr = c"nostyra_dreamcast";
+    const CORE_VERSION: &'static CStr =
+        match CStr::from_bytes_with_nul(concat!(env!("CARGO_PKG_VERSION"), "\0").as_bytes()) {
+            Ok(version) => version,
+            Err(_) => c"",
+        };
+    const EXTENSIONS: &'static CStr = c"gdi|cue|chd|m3u|elf";
+    const BUTTONS: c_uint = 14;
+
+    const LOADS_BY_PATH: bool = true;
+    const HAS_STICKS: bool = true;
+    const CHANGES_FRAME_RATE: bool = true;
+    const OPTIONS: &'static [(&'static CStr, &'static CStr)] =
+        &[(THREADS_OPTION, c"Drawing threads; auto|1|2|3|4|6")];
+
+    fn load(_: &Content<'_>, _: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Self> {
+        None
+    }
+
+    fn start(startup: &Startup<'_>) -> Result<Self, String> {
+        let path = startup.content.path.ok_or("The game has no file.")?;
+        let mut console = Self::open(path.as_ref())?;
+        let threads = (startup.option)(THREADS_OPTION)
+            .and_then(|threads| threads.parse::<usize>().ok())
+            .unwrap_or_else(|| {
+                std::thread::available_parallelism().map_or(1, |count| count.get().clamp(1, 4))
+            });
+        console.set_threads(threads.clamp(1, 8) - 1);
+        Ok(console)
+    }
+
+    fn av_info(console: Option<&Self>) -> AvInfo {
+        AvInfo {
+            width: 640,
+            height: 480,
+            max_width: 1024,
+            max_height: 600,
+            aspect_ratio: 4.0 / 3.0,
+            fps: console.map_or(60.0, |console| console.bus.pvr.registers.frame_rate()),
+            sample_rate: SAMPLE_RATE.into(),
+        }
+    }
+
+    fn ports(_: &[c_uint; MAX_PORTS]) -> usize {
+        4
+    }
+
+    fn is_pal(&self) -> bool {
+        self.bus.pvr.registers.is_pal()
+    }
+
+    fn reset(&mut self) {
+        Self::reset(self);
+    }
+
+    fn step(&mut self, input: &Input, outputs: Outputs) {
+        for (port, pad) in self.bus.maple.pads.iter_mut().enumerate() {
+            pad.is_connected = input.devices[port] != NO_DEVICE;
+            pad.buttons = controller_buttons(input.pads[port]);
+            let trigger = |button: u16| (input.pads[port] >> button & 1) as u8 * 0xFF;
+            (pad.left_trigger, pad.right_trigger) = (trigger(12), trigger(13));
+            pad.stick =
+                [0, 1].map(|axis| ((i32::from(input.sticks[port][axis]) + 0x8000) >> 8) as u8);
+        }
+        self.run_picture(outputs.video, outputs.audio);
+    }
+
+    fn picture(&mut self) -> Picture<'_> {
+        Picture {
+            pixels: &self.picture.dots,
+            width: self.picture.width,
+            height: self.picture.height,
+            stride: self.picture.width,
+        }
+    }
+
+    fn audio(&mut self) -> &mut Vec<i16> {
+        &mut self.audio
+    }
+
+    fn memory(&mut self, kind: Memory) -> &mut [u8] {
+        match kind {
+            Memory::Work => &mut self.memory.ram[..],
+            _ => &mut [],
+        }
+    }
+
+    fn memory_map(&mut self, add: &mut dyn FnMut(u32, &mut [u8])) {
+        add(0, &mut self.memory.ram[..]);
+    }
+
+    fn message(&mut self) -> Option<String> {
+        self.message.take()
+    }
+}
+
+nostyra_core_kit::export_libretro_core!(Console);

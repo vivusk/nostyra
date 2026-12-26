@@ -4253,6 +4253,15 @@ name = "nostyra-cpu-6502"
 version = "0.8.0"
 
 [[package]]
+name = "nostyra-dreamcast"
+version = "0.8.0"
+dependencies = [
+ "content-file-source",
+ "disc-image",
+ "nostyra-core-kit",
+]
+
+[[package]]
 name = "nostyra-gb"
 version = "0.8.0"
 dependencies = [
