@@ -44,6 +44,9 @@ pub mod progress {
 const SEEK: u64 = CLOCK / 10;
 const SECTOR: u64 = CLOCK / 800;
 const SHORT: u64 = CLOCK / 5000;
+/// Which of the results says that a transfer is under way. Libraries end it early only then;
+/// else they wait for its end, and forget that there was one.
+const IS_MOVING: usize = 3;
 
 #[derive(Default)]
 pub struct GdRom {
@@ -51,7 +54,7 @@ pub struct GdRom {
     /// The number of the last command, and what became of it.
     pub request: u32,
     pub progress: u32,
-    /// Error and the bytes that have arrived.
+    /// Error, details, the bytes that have arrived, and whether there are more on their way.
     pub results: [u32; 4],
     command: u32,
     parameters: [u32; 4],
@@ -96,10 +99,13 @@ impl Bus {
         }
     }
 
-    /// Takes a command. Gives its number, or 0 if there is one already.
+    /// Takes a command. Gives its number, or 0 if there is one already. One that is done counts
+    /// until its program has asked how it went: libraries remember a single number for all who
+    /// use the drive. Whoever wants something in between tries until this gives a number, and
+    /// would take the news from the one who waits for them.
     pub fn request_drive(&mut self, command: u32, parameters: [u32; 4]) -> u32 {
         let drive = &mut self.drive;
-        if drive.is_waiting || matches!(drive.progress, progress::RUNNING | progress::STREAMING) {
+        if drive.progress != progress::NONE {
             return 0;
         }
         drive.request = drive.request.wrapping_add(1).max(1);
@@ -122,6 +128,7 @@ impl Bus {
         let [first, count, ..] = self.drive.parameters;
         let time = match self.drive.command {
             command::READ | command::READ_DMA | command::STREAM | command::STREAM_DMA => {
+                self.drive.results[IS_MOVING] = 1;
                 let seek = if first == self.drive.position {
                     0
                 } else {
@@ -135,6 +142,18 @@ impl Bus {
         self.schedule(Event::Drive, self.now + time);
     }
 
+    /// The program does not want to wait for the end of a command. It has one all the same,
+    /// which is told as any other.
+    pub fn abort_drive(&mut self, request: u32) {
+        let is_busy = matches!(self.drive.progress, progress::RUNNING | progress::STREAMING);
+        if is_busy && request == self.drive.request {
+            self.stop_drive();
+            self.drive.progress = progress::DONE;
+            self.drive.results[IS_MOVING] = 0;
+        }
+    }
+
+    /// Forgets all commands.
     pub fn stop_drive(&mut self) {
         self.drive.is_waiting = false;
         self.drive.progress = progress::NONE;
@@ -145,6 +164,7 @@ impl Bus {
     pub fn drive_event(&mut self, mut memory: Memory<'_>, _time: u64) {
         let [first, count, target, _] = self.drive.parameters;
         self.drive.progress = progress::DONE;
+        self.drive.results[IS_MOVING] = 0;
         if matches!(
             self.drive.command,
             command::READ
@@ -359,3 +379,7 @@ impl Bus {
         contents
     }
 }
+
+#[cfg(test)]
+#[path = "drive_tests.rs"]
+mod tests;

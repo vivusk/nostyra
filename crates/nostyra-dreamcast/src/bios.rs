@@ -198,7 +198,8 @@ fn serve_settings(
     }
 }
 
-fn serve_drive(bus: &mut Bus, mut memory: Memory<'_>, function: u32, a: u32, b: u32) -> u32 {
+/// What programs ask of the drive.
+pub fn serve_drive(bus: &mut Bus, mut memory: Memory<'_>, function: u32, a: u32, b: u32) -> u32 {
     match function {
         0 => {
             let parameters = if b == 0 {
@@ -260,7 +261,7 @@ fn serve_drive(bus: &mut Bus, mut memory: Memory<'_>, function: u32, a: u32, b: 
             0
         }
         8 => {
-            bus.stop_drive();
+            bus.abort_drive(a);
             0
         }
         10 => {
