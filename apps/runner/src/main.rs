@@ -62,6 +62,8 @@ mod netplay_spike;
 #[cfg(test)]
 mod netplay_synctest_core_tests;
 #[cfg(test)]
+mod nostyra_n64_accessory_tests;
+#[cfg(test)]
 mod nostyra_psx_session_tests;
 mod on_screen_status;
 #[cfg(test)]
