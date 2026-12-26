@@ -5,7 +5,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)] // test code: panics are the failure signal
 
 use std::fs;
-use std::path::PathBuf;
+use std::fs::File;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use libretro_host::{CoreSession, NullAudioSink, NullInputSource, NullVideoSink, SessionConfig};
@@ -15,6 +16,7 @@ use tempfile::TempDir;
 use crate::mobile_core_notices::CoreNotices;
 use crate::mobile_game_saves::GameSaves;
 use crate::mobile_psx_core_tests::{library, ready, repo};
+use crate::mobile_staged_game::{GameFiles, StagedGame};
 use crate::mobile_state_container::MAX_STATE;
 use crate::mobile_state_slots::StateSlots;
 
@@ -40,15 +42,18 @@ impl Phone {
         Self { root, saves }
     }
 
-    /// What `GameSession::open` does.
     fn start(&self) -> Playing {
-        let rom = repo("test-assets/roms/nostyra-test-psp.iso");
+        self.play(&repo("test-assets/roms/nostyra-test-psp.iso"))
+    }
+
+    /// What `GameSession::open` does.
+    fn play(&self, rom: &Path) -> Playing {
         let journal = self.root.path().join("journal");
         let core = Some(&NOSTYRA_PSP);
-        let saves = GameSaves::prepare(&self.saves, &journal, core, &rom, None);
+        let saves = GameSaves::prepare(&self.saves, &journal, core, rom, None);
         let mut session = CoreSession::load(SessionConfig {
             core_path: &library(&NOSTYRA_PSP),
-            rom_path: &rom,
+            rom_path: rom,
             system_dir: self.root.path(),
             save_dir: &self.saves,
             rom_data: None,
@@ -66,7 +71,7 @@ impl Phone {
         let name = session.core_info().name.clone();
         let in_use = saves.writes_core_files();
         let slots =
-            StateSlots::open(NOSTYRA_PSP.id, &self.saves, states, &rom, &name, in_use).unwrap();
+            StateSlots::open(NOSTYRA_PSP.id, &self.saves, states, rom, &name, in_use).unwrap();
         Playing { session, slots }
     }
 }
@@ -167,4 +172,41 @@ fn mobile_psp_says_that_a_save_is_encrypted_while_the_game_runs() {
     assert_eq!(said.len(), 1, "{said:?}");
     assert!(said[0].starts_with("This save is encrypted"), "{said:?}");
     assert_eq!(fs::read(&path).unwrap(), sfo, "it stays");
+}
+
+/// A file of a picked folder that can be opened, but has no path for the core.
+#[cfg(unix)]
+struct Opened(PathBuf);
+
+#[cfg(unix)]
+impl GameFiles for Opened {
+    fn copy(&self, uri: &str, _limit: u64) -> Result<PathBuf, String> {
+        Err(format!("{uri} is copied"))
+    }
+
+    fn open(&self, uri: &str) -> Option<(File, PathBuf)> {
+        Some((File::open(repo(uri)).unwrap(), self.0.join("open")))
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn mobile_psp_plays_a_game_where_it_is() {
+    let Some(_lock) = ready(&[library(&NOSTYRA_PSP)]) else {
+        return;
+    };
+    for name in [
+        "nostyra-test-psp.iso",
+        "nostyra-test-psp.cso",
+        "nostyra-test-psp/EBOOT.PBP",
+    ] {
+        let phone = Phone::new();
+        let (uri, ext) = (format!("test-assets/roms/{name}"), &name[name.len() - 3..]);
+        let files = Opened(phone.root.path().to_owned());
+        let staged = StagedGame::new(&uri, ext, true, &Default::default(), &files).unwrap();
+        assert!(staged.rom.is_symlink());
+        let mut playing = phone.play(&staged.rom);
+        playing.run(60);
+        assert!(phone.saves.join(DATA).is_file(), "{name}");
+    }
 }
