@@ -79,7 +79,8 @@ libretro-database\ - No-Intro / Redump DATs and metadat files compiled by
 shaders\ - CRT / LCD presets from libretro/slang-shaders, unmodified, each file keeps
   its licence header (GPL / GPL-2.0-or-later / public domain): see
   slang-shaders-SOURCE.txt. https://github.com/libretro/slang-shaders
-Noto Sans fonts (embedded in nostyra-runner.exe) - SIL OFL-1.1: NotoSans-OFL-1.1.txt.
+Noto Sans fonts (embedded in nostyra-runner.exe and nostyra_psp_libretro.dll) - SIL OFL-1.1:
+  NotoSans-OFL-1.1.txt.
 Third-party Rust crates: THIRD-PARTY-RUST.txt. Launcher web UI (npm packages):
   THIRD-PARTY-NPM.txt.
 nostyra_*_libretro.dll - Nostyra's own emulator cores, part of Nostyra

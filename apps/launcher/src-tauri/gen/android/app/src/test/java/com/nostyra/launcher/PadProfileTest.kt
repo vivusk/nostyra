@@ -2,6 +2,7 @@ package com.nostyra.launcher
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PadProfileTest {
@@ -36,5 +37,9 @@ class PadProfileTest {
         assertEquals(4f / 3f, profile("nostyra_n64").displayAspect)
         assertEquals(PadKind.DREAMCAST, profile("nostyra_dreamcast").kind)
         assertEquals(4f / 3f, profile("nostyra_dreamcast").displayAspect)
+        // One stick, but a wide screen that no television stretches.
+        assertEquals(PadKind.PSP, profile("nostyra_psp").kind)
+        assertTrue(profile("nostyra_psp").kind.hasOneStick)
+        assertNull(profile("nostyra_psp").displayAspect)
     }
 }

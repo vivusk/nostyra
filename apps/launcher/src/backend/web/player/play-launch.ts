@@ -158,7 +158,7 @@ export async function preparePlay(gameId: number, loadState: StateSlotId | null)
       : await ejsBoot(folder, system, core, data, loaded);
   // Last: nothing above has written, except to finish an interrupted write of a memory stick,
   // and the core touches the files only from here on.
-  await backupBeforeCoreSwitch(data, savesDir, system, core).catch((error) => {
+  await backupBeforeCoreSwitch(data, savesDir, system, core, stick?.files ?? []).catch((error) => {
     throw commandError("storage", `Cannot back up the in-game save before the core change: ${String(error)}`);
   });
   return {

@@ -78,10 +78,10 @@ public enum PadControl: CaseIterable, Equatable, Hashable, Sendable {
         switch (kind, self) {
         case (.ps1, .l): return "L1"
         case (.ps1, .r): return "R1"
-        case (.ps1, .x): return "△"
-        case (.ps1, .y): return "□"
-        case (.ps1, .a): return "○"
-        case (.ps1, .b): return "×"
+        case (.ps1, .x), (.psp, .x): return "△"
+        case (.ps1, .y), (.psp, .y): return "□"
+        case (.ps1, .a), (.psp, .a): return "○"
+        case (.ps1, .b), (.psp, .b): return "×"
         case (.n64, .l2): return "Z"
         case (.n64, .b): return "A"
         case (.n64, .y): return "B"
@@ -171,6 +171,7 @@ public func padLayout(kind: PadKind, portrait: Bool, view: ScreenView = .equal) 
     case .ds: return dualScreenLayout(below: portrait, view: view)
     case .n64: return nintendo64Layout(below: portrait)
     case .dreamcast: return dreamcastLayout(below: portrait)
+    case .psp: return pspLayout(below: portrait)
     case .snes: break
     }
     let p = Zone.portrait

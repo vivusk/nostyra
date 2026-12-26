@@ -288,7 +288,7 @@ final class SharedCoreStateTests: XCTestCase {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let romDest = root.appendingPathComponent("content.\(ext)")
         if !FileManager.default.fileExists(atPath: romDest.path) {
-            let name = ["cue": "nostyra-test-psx", "gdi": "nostyra-test-dc"][ext] ?? "nostyra-test"
+            let name = ["cue": "nostyra-test-psx", "gdi": "nostyra-test-dc", "iso": "nostyra-test-psp"][ext] ?? "nostyra-test"
             let romSrc = try XCTUnwrap(
                 testBundle.url(forResource: name, withExtension: ext),
                 "Missing test ROM \(name).\(ext)"

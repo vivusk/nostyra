@@ -1,4 +1,5 @@
 # Sourced by release-macos.sh and by its test.
+source "$(dirname "${BASH_SOURCE[0]}")/licence-checks.sh"
 
 # The licence texts of Nostyra.app (generate-macos-notices.sh): file, then a text that a
 # complete one contains.
@@ -21,16 +22,5 @@ THIRD-PARTY-NPM.txt|react-dom
 
 # Fails unless the folder $1 holds every licence text.
 check_macos_licences() {
-    local file text missing=0
-    while IFS='|' read -r file text; do
-        [ -n "$file" ] || continue
-        if [ ! -s "$1/$file" ]; then
-            echo "  ✗ licence file missing or empty: $file" >&2
-            missing=1
-        elif ! grep -Fq -- "$text" "$1/$file"; then
-            echo "  ✗ $file does not contain '$text'" >&2
-            missing=1
-        fi
-    done <<< "$MACOS_LICENCE_FILES"
-    return "$missing"
+    check_licence_files "$MACOS_LICENCE_FILES" "$1"
 }

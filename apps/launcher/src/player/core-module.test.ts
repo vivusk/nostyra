@@ -19,6 +19,7 @@ async function load(stem: string, game: string, onDemand: string[] = []): Promis
 }
 
 const DC_DISC = ["nostyra-test-dc.gdi", ...["1).bin", "2).raw", "3).bin"].map((track) => `nostyra-test-dc (Track ${track}`)];
+const PSP_GAMES = ["nostyra-test-psp.iso", "nostyra-test-psp.cso", "nostyra-test-psp/EBOOT.PBP"];
 
 const GAMES: [string, string, string[]?][] = [
   ["nostyra_snes_libretro", "nostyra-test.sfc"],
@@ -37,6 +38,7 @@ const GAMES: [string, string, string[]?][] = [
   ["nostyra_nds_libretro", "nostyra-test.nds"],
   ["nostyra_n64_libretro", "nostyra-test.z64"],
   ["nostyra_dreamcast_libretro", DC_DISC[0], DC_DISC],
+  ...PSP_GAMES.map((game): [string, string, string[]] => ["nostyra_psp_libretro", game, [game]]),
 ];
 
 for (const [stem, game, files] of GAMES) {
@@ -154,6 +156,53 @@ test("the Nintendo DS core learns from the game how large its save memory is", {
 });
 
 const noPsp = !existsSync(`${here}/cores/nostyra_psp_libretro.wasm`) && "core not built";
+
+test("the PSP feels the cross and the stick, and its picture is wide", { skip: noPsp }, async () => {
+  const core = await load("nostyra_psp_libretro", "nostyra-test-psp.iso", ["nostyra-test-psp.iso"]);
+  const picture = (buttons: number, x: number) => {
+    core.setPad(0, { buttons, sticks: [x, 0, 0, 0] });
+    for (let frame = 0; frame < 10; frame++) core.run(true, false);
+    const { pixels, width, height } = core.picture();
+    assert.deepEqual([width, height], [480, 272]);
+    const at = (line: number) => [...pixels.slice(width * line * 4, width * line * 4 + 3)].map((value) => value > 200);
+    return [at(10), at(height - 10)];
+  };
+  assert.ok(Math.abs(core.aspectRatio - 480 / 272) < 0.001);
+  for (let frame = 0; frame < 60; frame++) core.run(false, false);
+  const [red, green, yellow] = [[true, false, false], [false, true, false], [true, true, false]];
+  assert.deepEqual(picture(0, 0)[0], red);
+  assert.deepEqual(picture(1 << 0, 0)[0], green);
+  assert.deepEqual(picture(0, 0x7fff)[1], yellow);
+});
+
+/** PARAM.SFO of a save that says it is encrypted, as PPSSPP writes them. */
+function encryptedSfo(sfo: Uint8Array): Uint8Array {
+  const [bytes, view] = [sfo.slice(), new DataView(sfo.buffer, sfo.byteOffset)];
+  const [keys, values, count] = [8, 12, 16].map((at) => view.getUint32(at, true));
+  for (let entry = 20; entry < 20 + count * 16; entry += 16) {
+    const key = Buffer.from(sfo.subarray(keys + view.getUint16(entry, true)));
+    if (key.subarray(0, 16).toString() === "SAVEDATA_PARAMS\0") bytes[values + view.getUint32(entry + 12, true)] = 0x41;
+  }
+  assert.notDeepEqual(bytes, sfo);
+  return bytes;
+}
+
+test("the PSP leaves encrypted saves alone and says so", { skip: noPsp }, async () => {
+  const start = () => load("nostyra_psp_libretro", "nostyra-test-psp.iso", ["nostyra-test-psp.iso"]);
+  let core = await start();
+  core.writeFiles([]);
+  for (let frame = 0; frame < 120; frame++) core.run(false, false);
+  const theirs = core.readFiles().map((file) => ({ ...file, bytes: file.path.endsWith(".SFO") ? encryptedSfo(file.bytes) : file.bytes }));
+  core = await start();
+  core.writeFiles(theirs);
+  let message: string | null = null;
+  for (let frame = 0; frame < 120; frame++) {
+    core.run(false, false);
+    message ??= core.takeMessage();
+  }
+  assert.match(message ?? "", /encrypted/);
+  assert.deepEqual([core.readFiles(), core.filesVersion], [theirs, 0]);
+});
 
 /** The game saves once by itself when it starts. */
 test("the files on the memory stick of the PSP go in and out", { skip: noPsp }, async () => {

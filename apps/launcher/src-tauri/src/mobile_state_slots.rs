@@ -19,6 +19,8 @@ pub enum StateSlots {
         directory: PathBuf,
         /// `CoreSpec::state_stem_prefix`.
         prefix: &'static str,
+        /// `CoreSpec::max_state_bytes`.
+        max_bytes: usize,
         strict: bool,
         /// The core shows the save file it writes by itself (`CoreSpec::visible_save_file`),
         /// and uses the one on disk. One it cannot read never matches its memory.
@@ -48,6 +50,9 @@ impl StateSlots {
             return Ok(Self::Shared {
                 directory: save.into(),
                 prefix: spec.map_or("", |spec| spec.state_stem_prefix),
+                max_bytes: spec
+                    .and_then(|spec| usize::try_from(spec.max_state_bytes).ok())
+                    .unwrap_or(MAX_STATE),
                 strict: spec.is_some_and(|spec| spec.strict_state_version),
                 uses_save_file: writes_core_files && !has_card_files,
                 has_card_files,
@@ -124,10 +129,16 @@ impl StateSlots {
                 .fold(0, |mask, slot| mask | (1 << slot)),
         }
     }
+    fn max_bytes(&self) -> usize {
+        match self {
+            Self::Shared { max_bytes, .. } => *max_bytes,
+            Self::Legacy { .. } => MAX_STATE,
+        }
+    }
     pub fn save(&self, slot: i32, core: &mut CoreSession) -> Result<(), String> {
         let slot = self.checked_slot(slot)?;
         let bytes = core.serialize().map_err(|error| error.to_string())?;
-        if bytes.is_empty() || bytes.len() > MAX_STATE {
+        if bytes.is_empty() || bytes.len() > self.max_bytes() {
             return Err("Save state is empty or too large.".into());
         }
         let info = core.core_info();
@@ -182,10 +193,11 @@ impl StateSlots {
             Self::Shared {
                 directory,
                 prefix,
+                max_bytes,
                 strict,
                 ..
             } => {
-                let (header, state) = shared::read(directory, prefix, slot, MAX_STATE)?;
+                let (header, state) = shared::read(directory, prefix, slot, *max_bytes)?;
                 if header.core_name != info.name {
                     return Err(format!(
                         "This state was made with {}. This game now uses {}.",

@@ -195,7 +195,13 @@ fn identify(
     let mut game = game_library::build_scanned_game(&file, folder_id, catalogs.get(system.id))
         .map_err(|e| e.reason)?;
     game.rom_path = doc.uri.clone();
-    if game.dat_name.is_none() {
+    // A PSP eboot names itself: its file is always `EBOOT.PBP`. One without a title gets the
+    // name of its folder, which here is ours.
+    let folder = path.parent().and_then(Path::file_name);
+    let names_itself = system.id == system_catalog::PSP.id
+        && ext.eq_ignore_ascii_case("pbp")
+        && folder.is_none_or(|folder| folder != game.title.as_str());
+    if game.dat_name.is_none() && !names_itself {
         let stem = Path::new(&doc.name)
             .file_stem()
             .and_then(|s| s.to_str())
@@ -394,6 +400,56 @@ mod tests {
             // The sheet alone is copied.
             let copies = provider.staged_paths.lock().unwrap().len();
             assert_eq!(copies, if opens { 1 } else { 4 });
+        }
+    }
+    #[cfg(unix)]
+    #[test]
+    fn scans_psp_discs_and_eboots_in_place() {
+        const NAMES: [(&str, &str); 3] = [
+            ("nostyra-test-psp.iso", "nostyra-test-psp"),
+            ("nostyra-test-psp.cso", "nostyra-test-psp"),
+            ("nostyra-test-psp/EBOOT.PBP", "Nostyra Test PSP"),
+        ];
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../test-assets/roms");
+        for opens in [true, false] {
+            let (db, folders, catalogs) = setup();
+            let mut provider = FakeProvider {
+                opens,
+                ..Default::default()
+            };
+            let mut documents = Vec::new();
+            for (path, _) in NAMES {
+                let bytes = std::fs::read(root.join(path)).unwrap();
+                provider.files.insert(path.into(), Ok(bytes));
+                documents.push(document(path, path.rsplit('/').next().unwrap()));
+            }
+            // The title of this one is gone.
+            let mut nameless = std::fs::read(root.join(NAMES[2].0)).unwrap();
+            let title = b"Nostyra Test PSP";
+            let mut places = nameless.windows(title.len());
+            let at = places.position(|bytes| bytes == title).unwrap();
+            nameless[at..at + title.len()].fill(0);
+            provider.files.insert("nameless".into(), Ok(nameless));
+            documents.push(document("nameless", "Game.PBP"));
+            provider.folders.insert("content://a".into(), Ok(documents));
+            provider.folders.insert("content://b".into(), Ok(vec![]));
+            let summary = run(&provider, &db, &folders, &catalogs);
+            assert!(summary.folder_errors.is_empty() && summary.failures.is_empty());
+            let found = games(&db);
+            assert_eq!(found.len(), 4, "{found:?}");
+            let game = |path: &str| found.iter().find(|game| game.rom_path == path).unwrap();
+            for (path, title) in NAMES {
+                let game = game(path);
+                let system = &system_catalog::PSP;
+                let desktop = game_library::game_content_sha1(&root.join(path), system);
+                assert_eq!(game.sha1, desktop.unwrap(), "{path}");
+                assert_eq!(game.platform_id, system.id);
+                assert_eq!(game.title, title, "{path}");
+                assert_eq!(game.serial.as_deref(), Some("NSTY-00001"));
+            }
+            assert_eq!(game("nameless").title, "Game");
+            let copies = provider.staged_paths.lock().unwrap().len();
+            assert_eq!(copies, if opens { 0 } else { 4 });
         }
     }
     #[test]

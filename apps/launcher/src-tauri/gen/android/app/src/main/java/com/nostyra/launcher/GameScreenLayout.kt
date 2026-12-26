@@ -35,7 +35,7 @@ internal class GameScreenLayout(
     pen: () -> GamePen = { GamePen() },
 ) : ViewGroup(context) {
     private val density = resources.displayMetrics.density
-    private val playStation = profile.kind == PadKind.PS1
+    private val twoSticks = profile.kind == PadKind.PS1
     private val toolbar = GameToolbar(context, profile, saveState, loadState, toggleAnalog, onRewind)
     private val menuButton = PadButtonView(context, "Menu", profile.accent, R.drawable.ic_game_menu)
         .apply { setOnClickListener { menu() } }
@@ -50,7 +50,7 @@ internal class GameScreenLayout(
     private val sizeButton = PadButtonView(
         context, PadControl.SCREEN_SIZE.label, profile.accent, R.drawable.ic_game_screens,
     ).apply { setOnClickListener { nextView() } }
-    private val dpad = DpadView(context, split = playStation) { setTouch("D-pad", it) }
+    private val dpad = DpadView(context, split = profile.kind.looksLikePlayStation) { setTouch("D-pad", it) }
     private val padButtons = PadControl.entries.mapNotNull { control ->
         val bit = control.bit ?: return@mapNotNull null
         // The rails have every control of a pad.
@@ -72,7 +72,7 @@ internal class GameScreenLayout(
     private val sticks = if (profile.kind.hasOneStick) mapOf(
         PadControl.STICK_L to AnalogStickView(context, "", { x, y -> setStick(false, x, y) }, null)
             .apply { isEnabled = true },
-    ) else if (playStation) mapOf(
+    ) else if (twoSticks) mapOf(
         PadControl.STICK_L to AnalogStickView(context, "L3",
             { x, y -> setStick(false, x, y) }, { down -> setTouch("L3", if (down) 1 shl 14 else 0) }),
         PadControl.STICK_R to AnalogStickView(context, "R3",
@@ -166,7 +166,7 @@ internal class GameScreenLayout(
 
     fun showAnalog(on: Boolean) {
         toolbar.showAnalog(on)
-        if (playStation) sticks.values.forEach { it.isEnabled = on }
+        if (twoSticks) sticks.values.forEach { it.isEnabled = on }
     }
 
     fun showRewind(available: Boolean, held: Boolean) = toolbar.showRewind(available, held)
@@ -221,6 +221,7 @@ internal class GameScreenLayout(
             else -> false
         }
         val portrait = arrangement.below
+        val playStation = profile.kind.looksLikePlayStation
         val size = when {
             placement.hitPadY > 0f && !shoulder -> 11f
             placement.shape == PadShape.ROUND && profile.kind != PadKind.SNES && !playStation -> placement.w / 3

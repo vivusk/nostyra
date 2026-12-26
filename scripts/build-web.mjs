@@ -32,22 +32,6 @@ const helper = (name) =>
     : run("sh", [join(repo, "scripts", `${name}.sh`)]);
 const git = (...args) => spawnSync("git", args, { cwd: repo, encoding: "utf8" });
 
-/** The Rust notices are made from web-bindings' crates: our own cores may use no others. */
-function checkOwnCoreCrates() {
-  const crates = (packages) => {
-    const args = ["tree", "--locked", "-e", "normal", "--prefix", "none", "--target", "wasm32-unknown-unknown"];
-    const result = spawnSync("cargo", [...args, ...packages.flatMap((name) => ["-p", name])], { cwd: repo, encoding: "utf8" });
-    if (result.status !== 0) throw new Error(`cargo tree failed: ${result.stderr ?? result.error}`);
-    // Third-party lines are "name v1.2.3"; ours add their path.
-    return new Set(result.stdout.split("\n").map((line) => line.replace(/ \((\*|proc-macro)\)/g, "").trim()).filter((line) => /^\S+ v\S+$/.test(line)));
-  };
-  const lines = readFileSync(join(repo, "scripts", "own-cores.txt"), "utf8").split(/\r?\n/);
-  const cores = lines.filter((line) => line.trim() && !line.startsWith("#")).map((line) => line.trim().split(/\s+/)[0]);
-  const listed = crates(["web-bindings"]);
-  const missing = [...crates(cores)].filter((name) => !listed.has(name));
-  if (missing.length > 0) throw new Error(`crates of our own cores missing from the web notices: ${missing.join(", ")}`);
-}
-
 // Version = workspace version; the launcher's package.json must agree (release.ps1 rule).
 const version = /\[workspace\.package\][^[]*?\nversion\s*=\s*"([^"]+)"/.exec(readFileSync(join(repo, "Cargo.toml"), "utf8"))?.[1];
 const packageVersion = JSON.parse(readFileSync(join(launcher, "package.json"), "utf8")).version;
@@ -68,9 +52,9 @@ copyFileSync(join(repo, "LICENSE"), join(notices, "Nostyra-GPL-3.0.txt"));
 for (const text of ["GPL-2.0.txt", "Handy-zlib.txt"]) {
   copyFileSync(join(repo, "third-party", "core-licences", text), join(notices, text));
 }
-checkOwnCoreCrates();
-run("cargo", ["about", "generate", "-m", "crates/web-bindings/Cargo.toml", "--target", "wasm32-unknown-unknown",
-  "--locked", "--fail", "-c", "about.toml", "about-web.hbs", "-o", join(notices, "THIRD-PARTY-RUST.txt")]);
+// The font of the PSP's system dialogs, inside our PSP core.
+copyFileSync(join(repo, "assets", "fonts", "OFL.txt"), join(notices, "NotoSans-OFL-1.1.txt"));
+run("node", [join(repo, "scripts", "generate-rust-notices.mjs"), "web", join(notices, "THIRD-PARTY-RUST.txt")]);
 run("node", [join(repo, "scripts", "generate-npm-notices.mjs"), join(notices, "THIRD-PARTY-NPM.txt"), "--web"]);
 
 // 5–6: Vite web build, bundle gate.

@@ -112,6 +112,7 @@ pub fn adopt_local_saves(
     db: &storage_db::Connection,
 ) -> io::Result<()> {
     let games = storage_db::list_games_including_detached(db).map_err(io::Error::other)?;
+    let mut saves = Vec::new();
     for game in games {
         if !uses_android_account_save_dir(&game.platform_id) {
             continue;
@@ -122,19 +123,38 @@ pub fn adopt_local_saves(
             let journal = checkpoint_dir(root, &target.system, &target.content_sha1, "local");
             let local = mobile_save_dir(dir.clone(), &target.system, "local");
             let assigned = mobile_save_dir(dir, &target.system, account);
-            adopt_local_save(&local, &assigned, &journal)?;
+            // All games before the first copy: the player goes on with the local saves if
+            // one of them stops this, and would find the copies of today next time.
+            check_local_save(&local, &journal).map_err(|error| {
+                io::Error::new(error.kind(), format!("{}: {error}", game.title))
+            })?;
+            saves.push((local, assigned, journal));
         }
+    }
+    for (local, assigned, journal) in saves {
+        adopt_local_save(&local, &assigned, &journal)?;
     }
     Ok(())
 }
 
-pub(crate) fn adopt_local_save(local: &Path, assigned: &Path, journal: &Path) -> io::Result<()> {
+/// Finishes what can be finished, and refuses a save that only its game can repair.
+fn check_local_save(local: &Path, journal: &Path) -> io::Result<()> {
     super::mobile_save_checkpoint::recover(local, journal)?;
     if super::mobile_save_checkpoint::needs_resave(journal) {
         return Err(io::Error::other(
             "Play and save again before enabling cloud saves.",
         ));
     }
+    if cloud_sync::has_interrupted_stick_write(local) {
+        return Err(io::Error::other(
+            "Saving was interrupted. Start the game once before enabling cloud saves.",
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn adopt_local_save(local: &Path, assigned: &Path, journal: &Path) -> io::Result<()> {
+    check_local_save(local, journal)?;
     let scope = cloud_sync::SyncScope {
         android: true,
         sync_states: false,
@@ -160,7 +180,8 @@ pub(crate) fn adopt_local_save(local: &Path, assigned: &Path, journal: &Path) ->
             config_layers::write_atomically(&destination, &fs::read(file.path())?)?;
         }
     }
-    Ok(())
+    // Several files are one save there, so they go together.
+    ipc_protocol::adopt_stick_saves(local, assigned)
 }
 
 pub fn mark_prepared(root: &Path) -> io::Result<()> {

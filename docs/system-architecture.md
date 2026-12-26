@@ -1,6 +1,6 @@
 # Nostyra — System Architecture
 
-Last updated: 2026-12-25 · Status: M0–M4 + M6–M20 implemented (Windows; manual checks pending; M16 = web edition, M17 = Atari 2600 / 7800 / Lynx, M18 = PlayStation 2 on PCEE2, M19 = cloud saves, M20 = online co-op netplay, §3.8)
+Last updated: 2026-12-27 · Status: M0–M4 + M6–M20 implemented (Windows; manual checks pending; M16 = web edition, M17 = Atari 2600 / 7800 / Lynx, M18 = PlayStation 2 on PCEE2, M19 = cloud saves, M20 = online co-op netplay, §3.8)
 
 ## 1. High-Level View
 
@@ -132,17 +132,19 @@ Organizer; GitHub Actions workflows never build iOS.
 
 The Tauri launcher uses Android's Storage Access Framework to scan selected ROM
 folders. A native Android activity hosts the libretro session in the app process.
-Android bundles ARM64 builds of the desktop defaults for every supported system.
+Android bundles ARM64 builds of the desktop defaults, except for the systems that only our own cores play
+there (Nintendo DS, Nintendo 64, Dreamcast and PSP).
 The catalog flag `mobile_core_shares_states` selects desktop slot files in the game's
 save folder for Snes9x (SNES), Genesis Plus GX (Sega) and our own cores. The other cores use
 account-specific containers under `android-states/`.
 
 Cartridge save and RTC writes use a recoverable checkpoint before sync.
 Android uses one destination at a time. Google Drive and Local folder both cover in-game saves across supported systems, including clocks, Lynx EEPROM
-and the memory cards of PlayStation and Dreamcast. Android automatically syncs numbered slots 0–9
+the memory cards of PlayStation and Dreamcast, and the saves on the PSP's memory stick (only those: no add-ons,
+and one save as one unit, see *One save of a memory stick* in §5.1). Android automatically syncs numbered slots 0–9
 for Snes9x and Genesis Plus GX, and those of our own cores (`nostyra-slotN.*`) for every system
-they play, whichever core is chosen, except the Dreamcast (`SaveStateQuality::TooLarge`). Local slots are shared across accounts, except for Lynx,
-whose save folder is per account. Resume points, web states and other cores’ states stay outside
+they play, whichever core is chosen, except the Dreamcast and the PSP (`SaveStateQuality::TooLarge`). Local slots are
+shared across accounts, except for Lynx, PlayStation and PSP, whose save folders are per account. Resume points, web states and other cores’ states stay outside
 Android sync. A base manifest also lists cloud files that were out of scope, on phones and on a
 desktop with **Also sync save states** off; its `late_names` field records which groups were in
 scope, so a file the device has never downloaded is pulled, not deleted in the cloud
@@ -181,6 +183,7 @@ nostyra/
 │   ├── nostyra-nds/           # our own Nintendo DS core as a libretro cdylib (experimental); see §3.17
 │   ├── nostyra-n64/           # our own Nintendo 64 core as a libretro cdylib (experimental); see §3.18
 │   ├── nostyra-dreamcast/     # our own Dreamcast core as a libretro cdylib (experimental); see §3.19
+│   ├── nostyra-psp/           # our own PSP core as a libretro cdylib (experimental); see §3.20
 │   ├── video-renderer/        # wgpu frame upload, scaling, shaders             [M0/M3]
 │   ├── hw-render-gl/          # OpenGL backend of the hw-render API: hidden SDL3 GL context, FBO, readback [M10]
 │   ├── audio-output/          # SDL3 audio stream, resampler, DRC               [M0]
@@ -418,11 +421,11 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - Save states (`save_state.rs`; file header and codec in `nostyra-core-kit`): tag, version, battery RAM size, then the fields. States of all earlier versions load; newer ones are refused. To add a field, raise `VERSION` and list it behind `since <version>`: older states give it its default. `state_tests.rs` keeps a fingerprint of the field list per version and cartridge kind, and one real state per version in `test-assets/states/nostyra_snes` (write the new one with `cargo test -p nostyra-snes write_state -- --ignored`).
 - Multitap: libretro device 257 on the second port, as for Snes9x. libretro ports 1 to 4 are then controllers 2 to 5.
 - Written from hardware documentation. Snes9x is compared only from the outside (picture, sound, speed, save-state memory); its code is not used.
-- Web: the web edition's own player runs all eleven own cores (§5.2, *Own player*). The kit's `export_libretro_core!` macro also exports plain `web_*` functions on `wasm32-unknown-unknown` (`web_exports.rs`, over the tested `WebPlayer` in `web_player.rs`): start, run, pads, pen, picture, sound, memories, save files named after the game, states. The module imports one function, `read_file` of module `page`, with which discs are read piece by piece. The page tells the time (`web_set_time`), because this target has no clock.
+- Web: the web edition's own player runs all twelve own cores (§5.2, *Own player*). The kit's `export_libretro_core!` macro also exports plain `web_*` functions on `wasm32-unknown-unknown` (`web_exports.rs`, over the tested `WebPlayer` in `web_player.rs`): start, run, pads, pen, picture, sound, memories, save files named after the game, states. The module imports one function, `read_file` of module `page`, with which discs are read piece by piece. The page tells the time (`web_set_time`), because this target has no clock.
   - Checked on 2026-12-25 in Node 24: state, sound and picture after 3000 frames with scripted input equal the native build in 16 of 16 games of all eight cores. At least 1300 fps on an M4 Pro; the slowest was a PlayStation game (Tear Ring Saga).
   - Checked in Chrome 159 (headless, production headers): one game or more of each of the 12 systems tried (not SG-1000) at 60 pictures a second; states, Continue, fast forward, a 594 MB disc.
   - Nintendo DS and Nintendo 64 on 2026-12-26 in headless Chrome with production headers: test programs, Super Mario 64, New Super Mario Bros., mouse and touch on the lower screen, saves and Continue. In Node 24 on an M4 Pro a frame takes 2.1 to 4.2 ms in the middle; of Rogue Squadron every twentieth frame takes more than 17 ms and single ones 40, where 20 are allowed, so a few come late in a browser, too.
-  - Dreamcast: §3.19.
+  - Dreamcast: §3.19. PSP: §3.20.
 - Achievement memory, all own cores: `Machine::memory_map` names blocks of real memory with the console addresses
   rcheevos uses; the kit sends them once per loaded game as `SET_MEMORY_MAPS`. The blocks must not move until the
   game is unloaded (reset and state loads included). GB, GBA, NES and PlayStation have a map; for SNES, Sega, Atari and Lynx
@@ -819,6 +822,41 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - **Never tried with a real game**: discs for PAL consoles (five American games switch to 50 Hz on a European console), music from audio tracks (only discs that the tests make), a game that asks for its next disc, bump maps, trilinear filters and the second buffer. Also not tried: vibration in a real controller, Windows, Linux, browsers other than Chrome, a game played through by a person.
 - Written from the console's developer manuals, those of its chips, and measurements. Flycast is compared only from the outside; its code is not used.
 
+### 3.20 Own PSP core (`crates/nostyra-psp`)
+- Goal: play PSP games on phones and the web, where Nostyra had no core for them, without a recompiler, without OpenGL and without firmware files. On the desktop it is an experimental choice beside PPSSPP, on Android, iOS and the web it is the only core of the system. Rules for own cores and the shared `nostyra-core-kit`: as in §3.9; nothing of the host in a state, as in §3.16. Safe Rust only.
+- Files: `.iso`, `.cso`, `.chd`, and `.pbp` for homebrew; `.elf` and `.prx` for programs of our own. Discs are read sector by sector through `disc-image`, on phones in place as in §3.19; an eboot is read into memory as a whole. The program of a disc is `EBOOT.BIN`, or `BOOT.BIN` if the first is encrypted (`~PSP`). If neither can be read, the core says so and does not start: **there are no Sony keys in Nostyra, and there will be none.**
+- System (`src/system`): there is no firmware. The functions that games call are written anew: threads and what they wait for, memory, files, the screen, the pad, sound, films, saved games, letters and dialogs. A function is known by the first four bytes of the SHA-1 of its name (`table.rs`); three numbers with another origin are explained there. The text of dialogs is drawn over the picture with `fontdue` and Noto Sans, never into video memory.
+- One time line (`clock.rs`) in a unit that all clocks of the console are made of. Every instruction has a fixed price. Events are looked at only behind a jump that is taken, at the end of a page and in functions of the system (`code.rs`), so that a compiler could do the same later.
+- CPU (`run.rs`, `plain.rs`, `pairs.rs`): instructions are decoded once; pairs that often follow each other run as one. The FPU, the vector unit and its sines and logarithms (`fpu.rs`, `vfpu.rs`, `maths.rs`) use only what IEEE 754 defines exactly, so the bits are the same on every computer. The real vector unit rounds in ways of its own.
+- Pictures (`ge.rs`, `renderer.rs`, `geometry.rs`, `paint.rs`): 480x272, not enlarged. What a program draws is cut into passes with one target each. In a pass, threads turn corners into faces first, then draw bands of rows, each in the order of the program. The machine goes on meanwhile and waits only for a page of video memory that it touches itself. State, picture and sound are the same with any number of threads.
+- Sound (`voice.rs`, `reverb.rs`, `speaker.rs`, `system/mixer.rs`, `system/sound.rs`): the mixer with 32 voices, ADPCM and reverb, and the channels. What psx-spx does not say was measured on PPSSPP with programs of our own.
+- Music (`atrac3`, `system/music.rs`): ATRAC3, from whole files and from buffers that are filled again and again, with loops. The format is from wiki.multimedia.cx; what is missing there was measured with streams of our own. **ATRAC3+ is silent**, and with it the sound of films and most songs of some games: nobody has described the format publicly. It takes its time, so games go on as if it could be heard.
+- Letters (`letters.rs`, `system/fonts.rs`): the library for fonts (`sceFont`). The fonts of the console are not in Nostyra: all 18 of its list are drawn from Noto Sans, with integers only. **Japanese and Korean letters are missing** and show as `_`, fonts that a game brings along are replaced too, and letters can have other sizes than on the console.
+- Films (`packs.rs`, `h264`, `system/film.rs`): the packs of a PSMF film, and a decoder for the part of H.264 that they use, written from the text of the standard. Everything else in a stream is refused with a word about what it was.
+- Memory stick (`stick.rs`, `names.rs`, `system/savedata.rs`): the same folders as PPSSPP's, in the game's save folder. The core writes the files itself.
+  - What a program writes is a draft until it closes the file. New files are written under other names first, then a list of them, then they take their places (`*.nostyra.tmp`, `complete.nostyra.tmp`). The next start finishes what was interrupted, or gives it up if somebody else has written a newer save since.
+  - Saves are written as they are, and `PARAM.SFO` says so, so PPSSPP loads them. PPSSPP and the console encrypt theirs. Our core can neither load those nor save over them, and says so.
+  - Letters outside of ASCII in names are stored as `%XX`. Files of the launcher in the same folder are hidden from programs. What programs write is held in memory, 64 MB at most.
+  - In a browser there is no folder: `Machine::kept_files` hands the files to the page (§5.2, *Memory stick*).
+  - How the app copies, syncs and moves saves: *One save of a memory stick* in §5.1.
+- Option: `nostyra_psp_threads` (`auto`, `1` to `4`, `6`), threads that draw, with the machine's own one. `auto` takes 4 at most. In a browser everything runs on one thread.
+- Save states (`save_state.rs`): as in §3.9, about 37 MB, most of it the memories. They do not hold the memory stick: loading one never takes an in-game save back, unlike PS1 and Dreamcast. The desktop refuses run-ahead and rewind (`SaveStateQuality::TooLarge`), and there is no online play. **The layout still changes, and no fingerprints of versions are kept yet**: states made before the core is finished may stop loading.
+- Achievements: rcheevos reads the main memory (`Machine::memory_map`); a test compares it with PPSSPP's.
+- Tests:
+  - `cargo test --release -p nostyra-psp`. `tests/random` has programs and pictures of noise whose results have to be the same everywhere; `examples/web/harness.mjs check` runs them in Node.js.
+  - `examples/play` presses buttons and saves pictures, states and sound; `examples/measure` compares numbers of threads.
+  - `test-assets/roms`: `nostyra-test-psp*` (a program in all containers, and one that loads the machine as heavily as games do). Sources are in `src/`.
+- Speed in ms per frame. A frame has 16.7 ms. Measured before there were films and sound, and not again after them:
+
+  | Scene | Mac M4 Pro, 4 threads | 1 thread | WebAssembly in Node.js, 1 thread | TECNO LJ6, 4 threads |
+  |---|---|---|---|---|
+  | Our heavy test program, 222 MHz | 2.6 | 7.6 | 10.2 | 13.9 (99th percentile 18.2) |
+  | Crisis Core, first fight | 1.9 | 5.4 | 6.7 (99th percentile 51) | not measured |
+
+- Not there: encrypted programs and saves, ATRAC3+, curved surfaces (`BEZIER` and `SPLINE` draw nothing), the on-screen keyboard, network and ad hoc play, UMD Video, larger pictures than the console's.
+- **Tried with one real game only**, Crisis Core, by a program that presses buttons and by looking at its pictures: menu, films, the first fights, saving and loading. Nobody has played it by hand or listened to it, on any device. Not tried either: Windows, Linux, other games.
+- Written from documents about the hardware and the system, and from measurements. PPSSPP is compared only from the outside; its code is not used.
+
 ## 4. Launcher ↔ Runner IPC (M1)
 Contract in `crates/ipc-protocol`; launcher side in `crates/runner-session` (Tauri-free).
 - Launcher spawns `nostyra-runner --core --rom --system <id> --content-sha1 <sha1> --data-dir <data> --ipc` (explicit args, no shell,
@@ -1170,7 +1208,21 @@ their artwork files first**, or a reused id would show another game's art.
     modal dialog; `.cargo/config.toml` sets it for tests); `validate_rom` → exit 4 for a non-PSP image forced
     with `--system psp`. Memory stick = the game's save folder (`GET_SAVE_DIRECTORY`): `PSP/SAVEDATA/…`,
     `PSP/GAME/<DISC_ID>/` (updates / DLC), `PSP/NAND/flash0/font/`; no `save.srm`; every eboot's folder is
-    `EBOOT [<id>]`.
+    `EBOOT [<id>]`. Our own core uses the same folder.
+  - *One save of a memory stick* (`ipc_protocol::memory_stick_save`): all files of `PSP/SAVEDATA/<dir>`, or of
+    `PSP/GAME/NOSTYRA`, where homebrew keeps its own. Files of two versions make a save that no game reads, so
+    everything that moves saves moves one as a whole:
+    - *Backup before a core switch* (`memory_stick_backup.rs`): the rule of §5.1, once per save and core. The copies lie
+      flat in the game's save folder: `PSP%2FSAVEDATA%2F<dir>%2F<file>.before-import-<core id>`. `%2F` stands for `/` and `%25` for
+      a `%` that would be misread. PPSSPP's files are copied before our core plays, and ours before PPSSPP does. The web
+      makes the same copies (`memory-stick-backup.ts`); phones have one PSP core and need none.
+    - *Cloud sync* (`whole_stick_saves.rs`), for both cores: a save that changed on both sides, or has a conflict in any
+      file, is one conflict over all files that differ. If one file cannot be replaced, the others are put back. A save
+      whose name differs only in its letters' case is left alone. While our core has a write to finish, sync says
+      "A save was interrupted. Start the game once, then sync.". The desktop syncs the whole stick, phones only
+      the saves.
+    - *First account on a phone* (`memory_stick_adoption.rs`): the saves made without one are copied into the
+      account's stick, each as a whole. An interrupted write refuses it until the game was started once.
   - *States*: `Serialized` (run-ahead / rewind refused). `requery_state_size`: the host asks
     `retro_serialize_size` on every save (128 MiB before the asynchronous boot, 40–72 MiB after), capped by
     `max_state_bytes` (128 MiB). Startup resume waits for the boot (`startup_boot_gate.rs`: state size change,
@@ -1484,7 +1536,7 @@ OPFS, desktop migrations unchanged); the desktop `nostyra.db` is never opened.
   more tracks → store-only zip `Blob` of `game.cue` + the original track Files (streamed
   CRC); m3u → first disc; CHD/others as is.
 - **Own player** (`nostyra-player.html`, `src/player/`): plays the system when the user has chosen our own core
-  or EmulatorJS has none for it (Nintendo DS, Nintendo 64 and Dreamcast; `play-core.ts`, `playsInBrowser`). `scripts/build-web-cores.*` builds the cores of `scripts/own-cores.txt` with SIMD into
+  or EmulatorJS has none for it (Nintendo DS, Nintendo 64, Dreamcast and PSP; `play-core.ts`, `playsInBrowser`). `scripts/build-web-cores.*` builds the cores of `scripts/own-cores.txt` with SIMD into
   `src/player/cores/` (git-ignored); Vite serves them hashed under `assets/`. A build without them offers EmulatorJS only.
   - *Threads:* the core runs in `core-worker.ts` (a disc read must be synchronous: `FileReaderSync`), paced by the worker's
     `requestAnimationFrame` (`frame-pacer.ts`), and draws on an `OffscreenCanvas` (`picture-painter.ts`: whole-number
@@ -1504,11 +1556,18 @@ OPFS, desktop migrations unchanged); the desktop `nostyra.db` is never opened.
     its battery RAM while a game runs (`CoreSpec::unsettled_save_ram`): it always writes `save.srm`, at the length the
     desktop would (`sramInFile`). A file that gets shorter is first copied to `save.srm.bak`, and a state names the CRC of
     the file, not of the memory.
+  - *Memory stick* (`memory-stick-store.ts`, `memory-stick-sync.ts`): the PSP core has no folder in a browser. It hands
+    out its files when they change (`Machine::kept_files`), at most once a second, and gets them back at the start.
+    Only saves are kept; a game that writes anything else is told so. Before several files change, the new ones
+    go into a journal, `memory-stick.web.tmp`, which the next start finishes. If somebody else (the desktop app, another
+    tab, a sync tool) has changed the saves since they were read, nothing is written over: the session's
+    files go to `memory-stick.conflict-<time>`. That file has the journal's format, which no app reads yet. Moving to
+    another Data folder leaves a save out as a whole if the folder has any file of it.
   - *Pen:* a core with a touch screen gets the mouse, a finger or a pen on its picture (`pen-state.ts`; one at a time, a
     tap between two frames still counts for one). The toolbar then lies at the top. There are no core options, so the DS
     lid stays open.
   - *First switch:* `core-switch-backup.ts` makes the desktop's `.before-import-<core>` copies; the rule is
-    `plan_core_switch_backup` in `ipc-protocol`, shared through wasm.
+    `plan_core_switch_backup` in `ipc-protocol`, shared through wasm. Memory sticks: `memory-stick-backup.ts`.
 - **Saves:** `saves/<sys>/<rom key> [ID]/` found/created via wasm `find_entry_name` /
   `new_entry_name`. SRAM rule (D7, `sram-rule.ts`): load `save.web.srm` if present else
   `save.srm`; write `save.srm` unless an existing one has another length → `save.web.srm` (not for a core that learns the length from the game, see *Own player*)
@@ -1557,9 +1616,10 @@ OPFS, desktop migrations unchanged); the desktop `nostyra.db` is never opened.
 - **Packaging + hosting** (phase 09): `scripts/build-web.{ps1,sh}` → `build-web.mjs` runs the
   wasm build, EmulatorJS fetch (sha256), DAT copy, licence notices (`public/notices/`: Nostyra
   GPL-3.0, `GPL-2.0.txt` + `Handy-zlib.txt` from `third-party/core-licences/` (M17: the Stella 2014 and Handy
-  archives ship no `license.txt`), cargo-about over `crates/web-bindings` for `wasm32` with `about-web.hbs`, npm notices
+  archives ship no `license.txt`), cargo-about for `wasm32` over `crates/web-bindings` and every own core with crates of its own, by
+  `scripts/generate-rust-notices.mjs` with `about-parts.hbs`; the licence of Noto Sans, which the PSP core holds; npm notices
   `--web` without Tauri), `npm run build:web`, `check-web-bundle`, then writes
-  `dist/nostyra-web-<version>/` = `play/` (served at nostyra.com/play/, ~35 MB / ~150 files),
+  `dist/nostyra-web-<version>/` = `play/` (served at nostyra.com/play/, ~50 MB / ~190 files),
   `vercel.headers.json`, `DEPLOY.md` (= `docs/web-edition-deploy-guide.md`), `build-info.json`,
   + zip; prints bytes per part and checks Vercel's 100 MB / 15,000-file CLI upload limits.
   Headers have one source, `apps/launcher/web-headers.mjs` (rules never set one key twice on a
@@ -1585,7 +1645,7 @@ Root = `ipc_protocol::data_root()`: the folder chosen in Settings → Data folde
 ├── cloud/        # M19: sync state: base/<account>/ (last synced file lists), received/ (core choices that came from the cloud), backups/, device id, sign-in (desktop)
 ├── sessions/pending/ # M1: runner play-session records awaiting import by the launcher; M16: <ms>-web.json from the web edition (rom_path = web:<folder>/<path>, matched by content_sha1 = games.sha1, any case; kept up to 30 days while no game has that sha1, then dropped)
 ├── temp/staged-content/<pid>/ # M9: content.<ext> staged for a path-loading core while a game runs
-├── saves/        # <platform>/<rom> [<ID>]/ = one folder per game (ps2: save states only, M18): save.srm, rtc.bin (cartridge clock, M7), rtc.nostyra.bin (Nostyra SNES), <file>.before-import-<core id> (copy before a core switch), <file>.before-import-older (the older of two NES EEPROM saves), nostyra-slotN.* / nostyra-auto.* (states of our own cores, same format), slotN.state + slotN.json {core_name, core_version, created_at, sram_crc32?, save_file_crc32? (memory card 2 of Nostyra PS1), rom_patch_crc32?, state_len?, state_crc32?, content_tag? (M14)} + slotN.png thumbnail (clean core frame); auto.* = resume point (M4); M16 web edition files in the same folder: web-slot0..9.* / web-auto.* (never listed, loaded or deleted by the desktop; removing a missing game deletes them with the folder), save.web.srm (web-only SRAM, never read by the desktop); User/ = Dolphin's GCI memory card, Wii NAND and shader cache (gc / wii, M14); content.eeprom = Lynx cartridge EEPROM, written by Handy (M17) and Nostyra Lynx
+├── saves/        # <platform>/<rom> [<ID>]/ = one folder per game (ps2: save states only, M18): save.srm, rtc.bin (cartridge clock, M7), rtc.nostyra.bin (Nostyra SNES), <file>.before-import-<core id> (copy before a core switch), <file>.before-import-older (the older of two NES EEPROM saves), nostyra-slotN.* / nostyra-auto.* (states of our own cores, same format), PSP/SAVEDATA/<dir>/ (the memory stick of both PSP cores; its copies before a core switch are PSP%2FSAVEDATA%2F<dir>%2F<file>.before-import-<core id>; complete.nostyra.tmp and *.nostyra.tmp = a write of our core that the next start finishes), slotN.state + slotN.json {core_name, core_version, created_at, sram_crc32?, save_file_crc32? (memory card 2 of Nostyra PS1), rom_patch_crc32?, state_len?, state_crc32?, content_tag? (M14)} + slotN.png thumbnail (clean core frame); auto.* = resume point (M4); M16 web edition files in the same folder: web-slot0..9.* / web-auto.* (never listed, loaded or deleted by the desktop; removing a missing game deletes them with the folder), save.web.srm (web-only SRAM, never read by the desktop), memory-stick.web.tmp (a write of PSP saves that the next start finishes), memory-stick.conflict-<time> (PSP saves that met newer ones); User/ = Dolphin's GCI memory card, Wii NAND and shader cache (gc / wii, M14); content.eeprom = Lynx cartridge EEPROM, written by Handy (M17) and Nostyra Lynx
 ├── achievements/ # M15: credentials.json {user, token} (plaintext, 0600 on Unix), pending/<ms>-<rand>.json offline journal, games/<sha1>.json runner snapshot for the launcher tab, offline-cache/<user>/ last server answers (login2.json incl. the token, sets/<hash>.json, sessions/<hash>.json; removed on logout / login expiry / account switch)
 ├── cache/achievement-badges/ # M15: <badge>.png, <badge>_lock.png, game_<icon>.png (shared by runner and launcher)
 ├── logs/         # v0.1.0: launcher-<YYYYMMDD-HHMMSS>.log per launcher start, runner-<stamp>-<system>.log per game session (10 MiB cap), nostyra-bug-report-<stamp>.zip; cleanup at every start keeps 10 launcher + 30 runner logs, drops logs > 14 days and zips > 7 days (`ipc_protocol::log_files`); not moved by a data-folder change

@@ -8,7 +8,8 @@
     "resources": {
       "ios-cores/NOTICE.txt": "core-notices/NOTICE.txt",
       "gen/android/app/cores/LICENSE-*.txt": "core-notices/",
-      "../../../LICENSE": "core-notices/LICENSE-Nostyra.txt"
+      "../../../LICENSE": "core-notices/LICENSE-Nostyra.txt",
+      "../../../assets/fonts/OFL.txt": "core-notices/LICENSE-NotoSans.txt"
     },
     "iOS": {
       "minimumSystemVersion": "16.0",

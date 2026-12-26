@@ -71,6 +71,7 @@ fn android_sync_units_use_the_same_account_folders_as_play() {
     for system in [
         system_catalog::PSX,
         system_catalog::LYNX,
+        system_catalog::PSP,
         system_catalog::GBA,
     ] {
         let target = host.game(system.id, SHA1_A);
@@ -95,9 +96,15 @@ fn android_sync_units_use_the_same_account_folders_as_play() {
     }
 }
 
-/// PlayStation cards and Lynx EEPROM already live in per-account folders on Android.
+/// PlayStation cards, Lynx EEPROM and PSP memory sticks live in per-account folders on
+/// phones: their cores write the files, and a stick is a whole folder tree.
 pub fn uses_android_account_save_dir(system: &str) -> bool {
-    system == system_catalog::PSX.id || system == system_catalog::LYNX.id
+    [
+        system_catalog::PSX.id,
+        system_catalog::LYNX.id,
+        system_catalog::PSP.id,
+    ]
+    .contains(&system)
 }
 
 // Keep android-accounts on both platforms to preserve the original save layout.

@@ -189,18 +189,29 @@ class NintendoControlsTest {
         }
     }
 
-    @Test fun dreamcastTakesATriggerTheStickAndAButtonAtOnce() = onMain {
+    @Test fun dreamcastTakesATriggerTheStickAndAButtonAtOnce() = takesAShoulderTheStickAndAButtonAtOnce(
+        "nostyra_dreamcast", 13, listOf("A" to 0, "X" to 1, "Start" to 3, "B" to 8, "Y" to 9, "L" to 12),
+    )
+
+    @Test fun pspTakesAShoulderTheStickAndAButtonAtOnce() = takesAShoulderTheStickAndAButtonAtOnce(
+        "nostyra_psp", 11,
+        listOf("×" to 0, "□" to 1, "Select" to 2, "Start" to 3, "○" to 8, "△" to 9, "L" to 10),
+    )
+
+    private fun takesAShoulderTheStickAndAButtonAtOnce(
+        core: String, right: Int, buttons: List<Pair<String, Int>>,
+    ) = onMain {
         for ((width, height) in displays) {
-            val pad = Pad("nostyra_dreamcast")
+            val pad = Pad(core)
             pad.show(width, height, ScreenView.EQUAL)
             val name = "$width x $height"
             val stick = pad.screen.control("Control stick")
             pad.fingers.press(0, stick)
             pad.fingers.move(0, stick.right - 1f, (stick.top + stick.bottom) / 2f)
             pad.fingers.press(1, pad.screen.control("R"))
-            for ((label, bit) in listOf("A" to 0, "X" to 1, "Start" to 3, "B" to 8, "Y" to 9, "L" to 12)) {
+            for ((label, bit) in buttons) {
                 pad.fingers.press(2, pad.screen.control(label))
-                assertEquals("$name $label", (1 shl 13) or (1 shl bit), pad.controls.buttons())
+                assertEquals("$name $label", (1 shl right) or (1 shl bit), pad.controls.buttons())
                 assertTrue(name, pad.controls.sticks()[0] > 30_000)
                 pad.fingers.lift(2)
             }
@@ -213,7 +224,7 @@ class NintendoControlsTest {
 
     /** A thumb often lands where it wants to push, and stays there. */
     @Test fun stickFollowsAThumbThatOnlyComesDown() = onMain {
-        for (core in listOf("nostyra_n64", "nostyra_dreamcast")) for ((width, height) in displays) {
+        for (core in listOf("nostyra_n64", "nostyra_dreamcast", "nostyra_psp")) for ((width, height) in displays) {
             val pad = Pad(core)
             pad.show(width, height, ScreenView.EQUAL)
             val stick = pad.screen.control("Control stick")

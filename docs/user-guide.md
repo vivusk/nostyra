@@ -44,8 +44,11 @@ On desktop, **Also sync save states** (default on) adds slots and the resume poi
 states from your other devices are downloaded; if a state was changed here meanwhile, Nostyra asks which copy to keep.
 Android and iOS automatically sync compatible slots with the selected destination. Local slots are shared across accounts.
 Android and iOS sync slots 0–9 for SNES, Mega Drive / Genesis, Master System, Game Gear and SG-1000, and those of the
-[Nostyra cores](#choosing-an-emulator-core-experimental) for every system they play except the Dreamcast, whose states
-have 29 MB each and stay on the phone. Its memory cards sync.
+[Nostyra cores](#choosing-an-emulator-core-experimental) for every system they play except the Dreamcast and the PSP, whose states
+have about 29 and 37 MB each and stay on the phone. Their in-game saves sync: the Dreamcast's memory cards, and the
+saves of a PSP game. A PSP save has several files, and they always move together. Updates and add-ons (DLC) of PSP
+games sync between computers only. When you first turn cloud saves on on a phone, the PSP saves already on it are
+copied into those of the account.
 Resume points, web states and save states for other systems are excluded on mobile. PS2 memory cards sync with any PS2 game
 through Google Drive or Local folder. Per-game settings and files over 256 MiB do not sync. A save changed on both devices opens a dialog
 (**This PC** / **Cloud** / **Play without syncing**); the other copy goes to `<data folder>/cloud/backups/` (last 5 per
@@ -78,17 +81,18 @@ uploaded: the site is static files, your ROMs and saves stay on your computer.
 - **Systems:** NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, Mega Drive / Genesis, Master System,
   Game Gear, SG-1000, PlayStation (multi-disc `.m3u`: disc 1 only; prefer `.chd` for big discs), Atari 2600,
   Atari 7800, Atari Lynx (save states only: the Lynx cartridge EEPROM is not synced with the desktop), Nintendo 64,
-  Nintendo DS and Dreamcast (not `.cdi`). Games of other systems in the folder are counted ("N games need the desktop
-  app") but not listed: PSP, PlayStation 2, GameCube, Wii and Dreamcast `.cdi` images need the desktop app.
-- **Nintendo 64, Nintendo DS and Dreamcast** play on Nostyra's own cores; there is no other core to choose in the
-  browser. Some Dreamcast games are [too heavy for full speed](#nostyra-dreamcast-experimental) there. On the DS the mouse, a finger or a pen touches the lower screen, and the bar with the buttons is at the top. Not in the
+  Nintendo DS, Dreamcast (not `.cdi`) and PSP. Games of other systems in the folder are counted ("N games need the desktop
+  app") but not listed: PlayStation 2, GameCube, Wii and Dreamcast `.cdi` images need the desktop app.
+- **Nintendo 64, Nintendo DS, Dreamcast and PSP** play on Nostyra's own cores; there is no other core to choose in the
+  browser. Some Dreamcast games are [too heavy for full speed](#nostyra-dreamcast-experimental) there, and PSP games have
+  [limits](#nostyra-psp-experimental) of their own. On the DS the mouse, a finger or a pen touches the lower screen, and the bar with the buttons is at the top. Not in the
   browser: closing the lid of the DS, rumble and the core options of the desktop's pause menu.
 - **Nostyra's own cores (Experimental):** Settings → Emulation → Core per system offers our core beside the EmulatorJS
   one for the 13 other systems. In-game saves go on in both; before the first switch they are copied to
   `<file>.before-import-<core>`. With our cores the browser and the desktop app also share **save states** and the
-  resume point, PlayStation memory card 2, the four Dreamcast cards and Lynx cartridge saves, if both use the same Data folder and the same
-  core. The choice itself is shared as well: what you pick in the desktop app also plays here (on the Nintendo 64, the DS
-  and the Dreamcast the browser always plays our core). Discs start at once,
+  resume point, PlayStation memory card 2, the four Dreamcast cards, the saves of PSP games and Lynx cartridge saves, if both use the same Data folder and the same
+  core. The choice itself is shared as well: what you pick in the desktop app also plays here (on the Nintendo 64, the DS,
+  the Dreamcast and the PSP the browser always plays our core). Discs start at once,
   because only the parts the game asks for are read. The bar at the bottom (move the mouse) has Pause, Save state,
   Load state, Reset, Mute and Full screen. Not yet: changing discs, rumble.
 - **Data folder (saves, settings, controls, BIOS):** the first run asks where to keep it — **browser
@@ -111,8 +115,9 @@ uploaded: the site is static files, your ROMs and saves stay on your computer.
   with Nostyra PS1), the F2 slot picker. **Play online** shows on the same games as in the desktop app, but it only opens a notice
   ("Online co-op is available in the Nostyra desktop app only") with a link to https://nostyra.com/download/.
 - **Do not play the same game in the browser and the desktop app at the same time:** the last one to save
-  wins. In-game saves are written every 30 s while playing and on Exit game, so closing the tab mid-game can
-  lose up to the last 30 s of in-game progress. One Nostyra Online tab at a time: a second tab says it is
+  wins (PSP saves are [kept beside each other](#nostyra-psp-experimental) instead). In-game saves are written every 30 s
+  while playing and on Exit game, so closing the tab mid-game can lose up to the last 30 s of in-game progress. PSP
+  saves are written as soon as the game has saved. One Nostyra Online tab at a time: a second tab says it is
   already open.
 - **Controls:** keyboard and standard-layout pads (Xbox, PlayStation, most others) use the same bindings as
   the desktop (Settings → Controls edits the shared files). Esc or the Guide button: tap = pause / resume,
@@ -321,10 +326,10 @@ core's own reason when it gives one, e.g. "ROM isn't valid"; the launcher says "
 
 ### Choosing an emulator core (experimental)
 
-On desktop, sixteen systems have a second emulator core, written for Nostyra. These cores are new and
+On desktop, seventeen systems have a second emulator core, written for Nostyra. These cores are new and
 still being tested, so the usual core stays the default and nothing changes until you pick another one. On Android, iOS
-and the web you can choose for thirteen of them: the Nintendo 64, the Nintendo DS and the Dreamcast have only the
-Nostyra core there.
+and the web you can choose for thirteen of them: the Nintendo 64, the Nintendo DS, the Dreamcast and the PSP have only
+the Nostyra core there.
 
 | System | Default core | Nostyra core |
 |---|---|---|
@@ -339,15 +344,17 @@ Nostyra core there.
 | Nintendo 64 | Mupen64Plus-Next (desktop only) | Nostyra N64 |
 | Nintendo DS | melonDS DS (desktop only) | Nostyra DS |
 | Dreamcast | Flycast (desktop only) | Nostyra Dreamcast |
+| PSP | PPSSPP (desktop only) | Nostyra PSP |
 
 - **Switch**: **Settings → Emulation**, under **Core per system**. The choice is per system, not per game, and counts
   from the next Play. Nostyra cores come with the app; there is nothing to download.
 - **Go back**: pick the core marked "default" in the same place.
-- **In-game saves are shared**: a save made in the game itself goes on in the other core, both ways.
+- **In-game saves are shared**: a save made in the game itself goes on in the other core, both ways. The PSP is the
+  exception: PPSSPP loads the saves of Nostyra PSP, but not the other way round ([why](#nostyra-psp-experimental)).
 - **A backup comes first**: before a game's save meets another core for the first time, Nostyra copies it in the
   game's save folder as `<file>.before-import-<core>`, for example `save.srm.before-import-nostyra_snes`. There is one
   copy per core, made the first time only and never renewed. To return to it, quit the game and put the copy in place
-  of the save file (a few NES games by Bandai need more, see below). On phones these copies are inside the app's
+  of the save file (a few NES games by Bandai need more, see below, and so do [PSP saves](#nostyra-psp-experimental)). On phones these copies are inside the app's
   private storage.
 - **Save states are separate**: slots and the resume point of one core cannot be loaded by the other. They are kept:
   **Save states** on the game's page says how many the other core has, and they are back when you switch back.
@@ -368,6 +375,8 @@ Known limits:
   [Nostyra DS](#nostyra-ds-experimental).
 - **Dreamcast: a save state of Nostyra Dreamcast holds all four memory cards.** Loading one or Continue takes them back
   to that time. See [Nostyra Dreamcast](#nostyra-dreamcast-experimental).
+- **PSP: some music and the sound of films are silent, and encrypted games and saves cannot be read** with Nostyra PSP.
+  Read [Nostyra PSP](#nostyra-psp-experimental) before you switch.
 - **SNES games with a clock in the cartridge** (a handful): each core keeps its own time. The save itself is shared.
 - **Lynx games with the largest save chip** (2 KiB): Handy reads only the first half of the save, so going back to
   Handy may lose the second half. The first time you go back, the whole save is kept in
@@ -398,7 +407,7 @@ Known limits:
 Plain TOML files under `<data dir>/config/` (`%APPDATA%\Nostyra\data\config` on Windows),
 lowest precedence first: `global.toml`, `system/<system>.toml` (`snes`, `nes`, `gb`, `gbc`, `gba`, `n64`,
 `genesis`, `sms`, `gg`, `sg1000`, `psx`, `ps2`, `dreamcast`, `psp`, `nds`, `gc`, `wii`, `atari2600`, `atari7800`, `lynx`), `core/<core>.toml` (`snes9x`, `mesen`, `mgba` — shared by `gb`, `gbc`
-and `gba`, `mupen64plus-next`, `genesis_plus_gx` — shared by the four Sega systems, `pcsx-rearmed`, `flycast`, `ppsspp`, `melonds_ds`, `dolphin-emu` — shared by `gc` and `wii`, `stella`, `prosystem`, `handy`, `pcee2`, and `nostyra_snes`, `nostyra_nes`, `nostyra_gb`, `nostyra_gba`, `nostyra_sega`, `nostyra_atari`, `nostyra_lynx`, `nostyra_psx`, `nostyra_n64`, `nostyra_nds`, `nostyra_dreamcast` for the Nostyra cores), `game/<system>/<ROM name> [<ID>].toml` (same name
+and `gba`, `mupen64plus-next`, `genesis_plus_gx` — shared by the four Sega systems, `pcsx-rearmed`, `flycast`, `ppsspp`, `melonds_ds`, `dolphin-emu` — shared by `gc` and `wii`, `stella`, `prosystem`, `handy`, `pcee2`, and `nostyra_snes`, `nostyra_nes`, `nostyra_gb`, `nostyra_gba`, `nostyra_sega`, `nostyra_atari`, `nostyra_lynx`, `nostyra_psx`, `nostyra_n64`, `nostyra_nds`, `nostyra_dreamcast`, `nostyra_psp` for the Nostyra cores), `game/<system>/<ROM name> [<ID>].toml` (same name
 as the saves folder). Command-line
 flags beat every file. All files are optional; a bad value is ignored with a warning.
 
@@ -650,8 +659,8 @@ Systems:
 | Every other system with a Nostyra core (Nostyra SNES, NES, GB, GBA, Sega, Atari, PS1) | **Experimental** | As with the system's default core above |
 | Nintendo 64 (Nostyra N64) | **Experimental** | 4 |
 | Atari Lynx (Handy), Nintendo DS (both cores) | No (not rollback-safe / too slow to roll back; with Nostyra DS the pen would not reach the other player) | — |
-| Nintendo 64 (Mupen64Plus-Next), Dreamcast (Flycast), PSP, GameCube, Wii, PlayStation 2 (OpenGL cores) | No | — |
-| Dreamcast (Nostyra Dreamcast) | No (its save states are too large to roll back) | — |
+| Nintendo 64 (Mupen64Plus-Next), Dreamcast (Flycast), PSP (PPSSPP), GameCube, Wii, PlayStation 2 (OpenGL cores) | No | — |
+| Dreamcast (Nostyra Dreamcast), PSP (Nostyra PSP) | No (their save states are too large to roll back) | — |
 
 Known limits (v1): no joining after the host pressed Start; no reconnect (a dropped player rejoins a new room);
 GL systems are not supported; PlayStation, Atari 7800 and all Nostyra cores are Experimental; GB / GBC / GBA, Game Gear and Lynx rooms have one player
@@ -862,7 +871,7 @@ web it is the only core of the system.
 
 ### Sony PSP
 
-Played by **PPSSPP** (GPL-2.0-or-later; offered for download on the first Play, or Settings → Emulator cores).
+Played on desktop by **PPSSPP** (GPL-2.0-or-later; offered for download on the first Play, or Settings → Emulator cores).
 No BIOS is needed. Installing the core also downloads its system files (fonts, dialog images, compatibility
 table; one progress bar, all or nothing); the runner copies them into `<data>/system/PPSSPP/` before each start
 (again when a re-downloaded core brings new ones). Without them the game does not start: "PPSSPP system files are
@@ -891,6 +900,53 @@ missing (…). Re-download the core in Settings → Cores." (exit code 3).
   (e.g. an unreadable game) the runner ends with exit code 5 and the core's last error line as the reason.
 - Not yet: a memory stick shared by all games, PSN DAT, ZSO / CSO v2 / DAX, UMD Video, multi-UMD playlists,
   texture packs, cheats, ad-hoc / network play, internal resolution / core options, Vulkan / D3D11.
+
+#### Nostyra PSP (experimental)
+
+A PSP core written for Nostyra. On desktop PPSSPP stays the default; to switch, pick **Nostyra PSP** under
+**Settings → Emulation → Core per system** ([more](#choosing-an-emulator-core-experimental)). On Android, iOS and the
+web it is the only core of the system.
+
+- **No OpenGL, no firmware and no extra files** are needed. The picture has the size of the console, 480×272, and is
+  not sharpened.
+- **Game files**: `.iso`, `.cso`, `.chd` and `EBOOT.PBP` (homebrew), on phones up to 4 GiB. Discs are read piece by
+  piece, never as a whole into memory. Phones start a game where it is if it lies in the phone's own storage, and copy
+  it first if it comes from somewhere else, for example a cloud drive.
+- **Encrypted games do not start.** On many discs the program is encrypted, and some of them have a second copy of it that is not.
+  Nostyra PSP can start a game only from a copy that is not encrypted: it has no keys from Sony and never will. It tells you when a game cannot be read. Try
+  such a game in PPSSPP on desktop.
+- **Some sound is missing.** Sound effects and music in the ATRAC3 format play. ATRAC3+ is silent: that is the sound of
+  films and, in some games, most of the songs. There is no public description of that format. The game itself goes on as
+  usual.
+- **Saves**: they are in the same folder as PPSSPP's, `PSP/SAVEDATA/`, but work in one direction only:
+  - PPSSPP loads the saves of Nostyra PSP.
+  - Nostyra PSP cannot read the saves of PPSSPP or of a real PSP, because they are encrypted. The game may say that
+    the save is damaged. Nostyra tells you the reason and never writes over such a save. Save in another slot of the game, or
+    go on in PPSSPP.
+  - As soon as PPSSPP has saved over a save of Nostyra PSP, that one is encrypted, too.
+- **Going back to an older save**: before the other core plays a game for the first time, Nostyra copies each save once
+  (on desktop and the web). The copies lie in the game's save folder, one for each file of the save, with names such as
+  `PSP%2FSAVEDATA%2F<save>%2F<file>.before-import-nostyra_psp`. To put a save back:
+  1. Quit the game. Move the folder `PSP/SAVEDATA/<save>` somewhere else, and make a new empty one with the same name.
+  2. Copy all copies of this save into it.
+  3. Rename each one: remove `PSP%2FSAVEDATA%2F<save>%2F` at the beginning and `.before-import-…` at the end. If a
+     `%2F` is left, it stands for `/`, and `%25` stands for `%`.
+- **Save states** have about 37 MB each, so ten slots and the resume point of one game take about 400 MB. They do not
+  contain in-game saves: loading a state never takes one back. **The core is not finished, and an update may make older states unusable.
+  In-game saves stay, so save in the game, too.** Run-ahead and rewind are off (the pause menu says why).
+- **On the web only saves are kept.** Updates and add-ons (DLC) are not read there, and what else a game writes is gone
+  when you close it; Nostyra tells you.
+- **`memory-stick.conflict-<time>` in the save folder** (web): another app or browser changed the saves of this game while
+  you played. Those stayed as they were, and yours went into this file. Nostyra cannot open it yet, so do not
+  count on it: play a game in one place at a time. If it happens while the game is still open, make a save state: it
+  holds where you are, and you can save in the game again after the next start.
+- **Controls**: as with PPSSPP. The touch controls of phones have ✕ ○ □ △, L, R, Select, Start and the stick. On Android
+  the stick of a controller is not read, so play with the touch stick.
+- **Speed**: the desktop draws with several threads, a browser gives the core one thread only. Heavy games may be slower
+  than on the console on phones and in the browser.
+- **Letters can look different.** Games that use the fonts of the console get letters from the free font Noto Sans. Japanese and
+  Korean letters of these fonts show as `_`. Games that draw their own letters are not affected.
+- Not there: the on-screen keyboard, network and ad hoc play, curved surfaces (some games miss parts of the picture), UMD Video.
 
 ### Nintendo DS
 

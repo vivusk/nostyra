@@ -1,5 +1,6 @@
 //! Both native frontends call on one emulation thread, which owns the core.
 use crate::{
+    mobile_core_notices::CoreNotices,
     mobile_game_saves::{core_files, CoreFiles, GameSaves},
     mobile_pad_input::{AnalogPad, PadInput},
     mobile_save_checkpoint,
@@ -23,8 +24,11 @@ use std::{
 /// Android calls what the Rust runtime of our own cores registered for the end of a thread,
 /// also after the library is gone: leaving a game ended the whole app.
 fn stays_mapped(core: Option<&system_catalog::CoreSpec>) -> bool {
-    let is_ours = core.is_some_and(|core| core.source == system_catalog::CoreSource::Bundled);
-    cfg!(target_os = "android") && is_ours
+    cfg!(target_os = "android") && is_ours(core)
+}
+
+fn is_ours(core: Option<&system_catalog::CoreSpec>) -> bool {
+    core.is_some_and(|core| core.source == system_catalog::CoreSource::Bundled)
 }
 
 static SESSION_OWNER: Mutex<Option<ThreadId>> = Mutex::new(None);
@@ -98,6 +102,7 @@ pub(crate) struct GameSession {
     spec: Option<&'static system_catalog::CoreSpec>,
     /// Said by the core at the start, about a save file it cannot use.
     core_notice: Option<String>,
+    core_notices: CoreNotices,
     rewind_supported: bool,
     rewind: Option<rewind::History>,
     rewind_preview: bool,
@@ -179,6 +184,11 @@ impl GameSession {
             saves.core_loaded_its_files(core_files(&mut core));
             core_notice = Some(core.take_core_messages().join("\n")).filter(|s| !s.is_empty());
         }
+        // Ours say at the start what the player has to know. Others greet, or miss files
+        // that they do without.
+        if !is_ours(spec) {
+            core.take_core_messages();
+        }
         let slots = StateSlots::open(
             core_id.unwrap_or_default(),
             save,
@@ -209,6 +219,7 @@ impl GameSession {
             pen: None,
             spec,
             core_notice,
+            core_notices: CoreNotices::default(),
             rewind_supported,
             rewind: None,
             rewind_preview: false,
@@ -321,14 +332,21 @@ pub(crate) fn frame(buttons: u32, video: bool, audio_enabled: bool) -> Result<()
         Ok(())
     })
 }
+/// What to show over the running game: of the achievements, or else of the core. Asked for
+/// after each frame.
 pub(crate) fn notice() -> Option<String> {
     SESSION.with(|s| {
-        s.borrow_mut().as_mut().and_then(|session| {
-            session
-                .achievements
-                .as_mut()
-                .and_then(|achievements| achievements.take_notice())
-        })
+        let mut session = s.borrow_mut();
+        let session = session.as_mut()?;
+        let achievements = session.achievements.as_mut();
+        achievements
+            .and_then(|achievements| achievements.take_notice())
+            .or_else(|| {
+                let messages = session.core.take_core_messages();
+                session
+                    .core_notices
+                    .notice(messages, std::time::Instant::now())
+            })
     })
 }
 pub(crate) fn idle() {

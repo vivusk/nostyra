@@ -3,8 +3,9 @@
 //! offline is pushed without a question.
 
 use crate::base_manifest_store::BaseManifest;
+use crate::conflict_choice::Choice;
 use crate::providers::fake_cloud_provider::FakeCloudProvider;
-use crate::sync_outcome::{SyncOptions, SyncStatus};
+use crate::sync_outcome::{SyncOptions, SyncStatus, SyncUnitError};
 use crate::sync_test_harness::Pc;
 use crate::{SyncScope, SyncUnit};
 
@@ -169,4 +170,66 @@ fn an_updated_phone_downloads_the_cards_and_deletes_none() {
     let outcome = phone.sync_ok(&cloud, &unit);
     assert_eq!(outcome.pulled, ["T1401N.A1.bin"]);
     assert!(outcome.deleted_remote.is_empty());
+}
+
+/// PSP on a phone: whole saves go both ways. The rest of a desktop's stick and the states
+/// stay in the cloud, and a phone that has not downloaded a save does not delete it.
+#[test]
+fn the_saves_of_a_memory_stick_sync_whole() {
+    const DATA: &str = "PSP/SAVEDATA/ULUS1/DATA.BIN";
+    const ICON: &str = "PSP/SAVEDATA/ULUS1/ICON0.PNG";
+    const SFO: &str = "PSP/SAVEDATA/ULUS1/PARAM.SFO";
+    const OWN: &str = "PSP/GAME/NOSTYRA/saves/1.dat";
+    const ADD_ON: &str = "PSP/GAME/ULUS1/ADDON.EDAT";
+    const DRAFT: &str = "PSP/SAVEDATA/ULUS1/DATA.BIN.nostyra.tmp";
+    const COPY: &str = "PSP%2FSAVEDATA%2FULUS1%2FDATA.BIN.before-import-nostyra_psp";
+    let cloud = FakeCloudProvider::new();
+    let desktop = uploaded(&cloud, &[DATA, ICON, OWN, ADD_ON, OWN_SLOT]);
+    let on_desktop = desktop.game("G");
+    let mut phone = phone(false);
+    phone.scope.own_core_states = false;
+    let unit = phone.game("G");
+    // Saved on the phone before the first sync: another save, nothing to decide.
+    phone.write(&unit, "PSP/SAVEDATA/ULUS2/A", b"phone");
+    let first = phone.sync_ok(&cloud, &unit);
+    assert_eq!(first.pulled, [OWN, DATA, ICON]);
+    assert_eq!(first.pushed, ["PSP/SAVEDATA/ULUS2/A"]);
+    assert!(first.deleted_remote.is_empty());
+
+    for (path, bytes) in [
+        (DATA, &b"new"[..]),
+        (SFO, b"new sfo"),
+        (DRAFT, b"n"),
+        (COPY, b""),
+    ] {
+        phone.write(&unit, path, bytes);
+    }
+    phone.write(&unit, OWN_SLOT, b"of the phone");
+    phone.remove(&unit, ICON);
+    let played = phone.sync_ok(&cloud, &unit);
+    assert_eq!(played.pushed, [DATA, SFO]);
+    assert_eq!(played.deleted_remote, [ICON]);
+    let there = desktop.sync_ok(&cloud, &on_desktop);
+    assert_eq!(there.pulled, [DATA, SFO, "PSP/SAVEDATA/ULUS2/A"]);
+    assert_eq!(there.deleted_local, [ICON]);
+    for path in [ADD_ON, OWN_SLOT, OWN] {
+        assert_eq!(desktop.read(&on_desktop, path), Some(path.into()), "{path}");
+    }
+
+    // Both have changed the same save: one question about all of it.
+    phone.write(&unit, DATA, b"phone");
+    desktop.write(&on_desktop, SFO, b"desktop");
+    desktop.sync_ok(&cloud, &on_desktop);
+    let asked = phone.sync(&cloud, &unit, SyncOptions::both()).unwrap();
+    assert_eq!(asked.status, SyncStatus::NeedsChoice);
+    let paths: Vec<&str> = asked.conflicts.iter().map(|c| c.path.as_str()).collect();
+    assert_eq!(paths, [DATA, SFO]);
+    phone.sync_choosing(&cloud, &unit, Choice::UseRemote);
+    assert_eq!(phone.read(&unit, DATA), Some(b"new".to_vec()));
+    assert_eq!(phone.read(&unit, SFO), Some(b"desktop".to_vec()));
+
+    // The core has not finished a save: nothing goes out until it has.
+    phone.write(&unit, "complete.nostyra.tmp", b"");
+    let stopped = phone.sync(&cloud, &unit, SyncOptions::both());
+    assert!(matches!(stopped, Err(SyncUnitError::InterruptedSave)));
 }

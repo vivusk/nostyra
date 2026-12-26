@@ -4,8 +4,9 @@
 //! desktop imports from `sessions/pending/` (Q5: matched by content sha1).
 
 use ipc_protocol::{
-    is_browser_swap_file, state_incompatibility, PendingSessionRecord, StateSidecar,
-    INTERRUPTED_STICK_WRITES, RTC_FILE_NAME, SRAM_FILE_NAME, WEB_SRAM_FILE_NAME,
+    copy_suffix, is_browser_swap_file, state_incompatibility, PendingSessionRecord, StateSidecar,
+    INTERRUPTED_STICK_WRITES, RTC_FILE_NAME, SRAM_FILE_NAME, UNFINISHED_STICK_FILE_ENDING,
+    WEB_SRAM_FILE_NAME,
 };
 use serde::Serialize;
 
@@ -61,6 +62,24 @@ pub fn stick_save_key(path: &str) -> Option<String> {
     ipc_protocol::stick_save_key(path).filter(|_| !is_browser_swap_file(path))
 }
 
+/// Name of the copy of the stick's file `path` that is made before the core `core_id` plays;
+/// `None` for a file that is no part of a save, or only a draft of one.
+pub fn stick_copy_name(path: &str, core_id: &str) -> Option<String> {
+    let draft = path
+        .to_ascii_lowercase()
+        .ends_with(UNFINISHED_STICK_FILE_ENDING);
+    stick_save_key(path).filter(|_| !draft)?;
+    Some(ipc_protocol::stick_copy_name(
+        path,
+        &copy_suffix(core_id, None),
+    ))
+}
+
+/// The save (as in [`stick_save_key`]) that such a copy is a part of.
+pub fn save_of_stick_copy(name: &str, core_id: &str) -> Option<String> {
+    ipc_protocol::save_of_stick_copy(name, &copy_suffix(core_id, None))
+}
+
 /// `sessions/pending/<started_ms>-web.json`'s name (runner files use the pid).
 pub fn web_pending_session_file_name(started_unix_ms: u64) -> String {
     format!("{started_unix_ms}-web.json")
@@ -111,6 +130,13 @@ mod tests {
         assert_eq!(key.as_deref(), Some("PSP/SAVEDATA/ULUS1"));
         for path in ["PSP/SAVEDATA/ULUS1/DATA.BIN.crswap", "PSP/GAME/ULUS1/A"] {
             assert_eq!(stick_save_key(path), None, "{path}");
+        }
+        let copy = stick_copy_name("PSP/SAVEDATA/Ulus1/DATA.BIN", "core").unwrap();
+        assert_eq!(copy, "PSP%2FSAVEDATA%2FUlus1%2FDATA.BIN.before-import-core");
+        assert_eq!(save_of_stick_copy(&copy, "core"), key);
+        assert_eq!(save_of_stick_copy(&copy, "other"), None);
+        for path in ["PSP/SAVEDATA/ULUS1/DATA.BIN.Nostyra.tmp", "save.srm"] {
+            assert_eq!(stick_copy_name(path, "core"), None, "{path}");
         }
         let names = serde_json::to_value(&DATA_FILE_NAMES).unwrap();
         assert_eq!(names["stickCoreWrite"], "complete.nostyra.tmp");

@@ -30,6 +30,7 @@ final class BundledCoreTests: XCTestCase {
         let files = try FileManager.default.contentsOfDirectory(atPath: assets.path)
         XCTAssertTrue(files.contains("NOTICE.txt"))
         XCTAssertTrue(files.contains("LICENSE-Nostyra.txt"))
+        XCTAssertTrue(files.contains("LICENSE-NotoSans.txt"))
         let cores = [
             ("mgba", ".gba"), ("mesen", ".nes"), ("snes9x", ".sfc"),
             ("genesis_plus_gx", ".gen"), ("stella", ".a26"), ("prosystem", ".a78"),
@@ -38,7 +39,7 @@ final class BundledCoreTests: XCTestCase {
             ("nostyra_gba", ".gba"), ("nostyra_sega", ".gen"), ("nostyra_atari", ".a78"),
             ("nostyra_lynx", ".lnx"), ("nostyra_psx", "-psx.cue"),
             ("nostyra_nds", ".nds"), ("nostyra_n64", ".z64"),
-            ("nostyra_dreamcast", "-dc.gdi")
+            ("nostyra_dreamcast", "-dc.gdi"), ("nostyra_psp", "-psp.iso")
         ]
         // The test host also holds the frameworks of XCTest.
         let bundled = try FileManager.default.contentsOfDirectory(atPath: frameworks.path)

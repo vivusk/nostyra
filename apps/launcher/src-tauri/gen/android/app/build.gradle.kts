@@ -198,6 +198,14 @@ val coreNotices by tasks.registering(Sync::class) {
     from(layout.projectDirectory.file("../../../../../../LICENSE")) {
         rename { "LICENSE-Nostyra.txt" }
     }
+    // The font in our PSP core.
+    from(layout.projectDirectory.file("../../../../../../assets/fonts/OFL.txt")) {
+        rename { "LICENSE-NotoSans.txt" }
+    }
+    // Only a release has these: scripts/generate-mobile-notices.sh android.
+    from(layout.projectDirectory.dir("../../../android-notices")) {
+        include("LICENSE-*.txt", "THIRD-PARTY-*.txt")
+    }
     into(layout.buildDirectory.dir("generated/coreNotices"))
 }
 android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/coreNotices").get().asFile)
@@ -212,6 +220,7 @@ val testRomAssets by tasks.registering(Copy::class) {
             .map { "nostyra-test.$it" })
         include("nostyra-test-psx.cue", "nostyra-test-psx.bin", "nostyra-test-psx-cards.exe")
         include("nostyra-test-dc.gdi", "nostyra-test-dc (Track *)*")
+        include("nostyra-test-psp.iso")
     }
     from(layout.projectDirectory.dir("../../../../../../test-assets/achievements")) {
         include("nes/achievementsets.json", "snes/achievementsets.json", "gba/achievementsets.json", "genesis/achievementsets.json", "sms/achievementsets.json")

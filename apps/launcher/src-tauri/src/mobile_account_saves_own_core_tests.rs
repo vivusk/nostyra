@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime};
 use super::*;
 use crate::mobile_save_checkpoint::{checkpoint, recover, SaveFile};
 use ipc_protocol::battery_save_source;
-use system_catalog::{GBA, LYNX, PSX};
+use system_catalog::{GBA, LYNX, PSP, PSX};
 
 const SHA1: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const MIRROR: &str = "content.eeprom256";
@@ -125,10 +125,38 @@ fn mobile_first_sign_in_adopts_own_core_states() {
 }
 
 #[test]
+fn mobile_first_sign_in_adopts_whole_saves_of_a_memory_stick() {
+    let root = tempfile::tempdir().unwrap();
+    let (local, assigned) = (root.path().join("local"), root.path().join("owner"));
+    let adopt = || adopt_local_save(&local, &assigned, &root.path().join("journal"));
+    let (data, sfo) = (
+        "PSP/SAVEDATA/ULUS1/DATA.BIN",
+        "PSP/SAVEDATA/ULUS1/PARAM.SFO",
+    );
+    fs::create_dir_all(local.join("PSP/SAVEDATA/ULUS1")).unwrap();
+    fs::write(local.join(data), b"data").unwrap();
+    fs::write(local.join(sfo), b"sfo").unwrap();
+    // The core has not put all files in their places yet.
+    fs::write(local.join("complete.nostyra.tmp"), b"").unwrap();
+    assert!(adopt().is_err());
+    assert!(!assigned.exists());
+    fs::remove_file(local.join("complete.nostyra.tmp")).unwrap();
+
+    fs::write(local.join("nostyra-slot1.state"), b"state").unwrap();
+    let copy = "PSP%2FSAVEDATA%2FULUS1%2FDATA.BIN.before-import-nostyra_psp";
+    fs::write(local.join(copy), b"old").unwrap();
+    adopt().unwrap();
+    assert_eq!(names(&assigned), ["PSP", "nostyra-slot1.state"]);
+    assert_eq!(fs::read(assigned.join(data)).unwrap(), b"data");
+    assert_eq!(fs::read(assigned.join(sfo)).unwrap(), b"sfo");
+    assert_eq!(fs::read(local.join(data)).unwrap(), b"data", "copied");
+}
+
+#[test]
 fn mobile_lynx_journal_is_per_account() {
     let root = tempfile::tempdir().unwrap();
     let dir = |system, account| checkpoint_dir(root.path(), system, SHA1, account);
-    for system in [LYNX.id, PSX.id] {
+    for system in [LYNX.id, PSX.id, PSP.id] {
         assert_ne!(dir(system, "a"), dir(system, "b"), "{system}");
     }
     assert_eq!(

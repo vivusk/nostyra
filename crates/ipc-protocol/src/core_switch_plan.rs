@@ -69,7 +69,7 @@ pub fn plan_core_switch_backup(
 }
 
 /// At the end of the name of every copy for this core and account.
-pub(crate) fn copy_suffix(core_id: &str, account: Option<&str>) -> String {
+pub fn copy_suffix(core_id: &str, account: Option<&str>) -> String {
     match account {
         Some(account) => format!(".before-import-{core_id}-{account}"),
         None => format!(".before-import-{core_id}"),

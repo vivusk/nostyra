@@ -53,6 +53,7 @@ signing.env
 *.p12
 *.mobileprovision
 /apps/launcher/src-tauri/ios-notices/
+/apps/launcher/src-tauri/android-notices/
 # Deploy template without secrets (M20 netplay server).
 !/deploy/netplay-server/.env.example
 *.log

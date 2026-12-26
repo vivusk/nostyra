@@ -145,3 +145,4 @@ pub use token_store_files::{
     account_file, delete_account_files, load_account, load_refresh_token, refresh_token_file,
     save_signed_in_account, store_refresh_token, StoredAccount,
 };
+pub use whole_stick_saves::has_interrupted_stick_write;

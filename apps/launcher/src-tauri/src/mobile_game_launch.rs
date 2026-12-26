@@ -121,8 +121,12 @@ pub fn start(app: &AppHandle, game_id: i64, resume: bool) -> CommandResult<()> {
     let files = siblings
         .as_ref()
         .map_or_else(|_| Default::default(), |files| files.files());
-    // Only cores that read through `content_file_source`. The discs of this one are the largest.
-    let in_place = resolution.core.id == system_catalog::NOSTYRA_DREAMCAST.id;
+    // Only cores that read through `content_file_source`. The discs of these are the largest.
+    let in_place = [
+        system_catalog::NOSTYRA_DREAMCAST.id,
+        system_catalog::NOSTYRA_PSP.id,
+    ]
+    .contains(&resolution.core.id);
     let folder = mobile_rom_files::FolderFiles(plugin.inner());
     let staged = StagedGame::new(&game.rom_path, extension, in_place, &files, &folder)
         .map_err(|error| CommandError::new("storage", error))?;

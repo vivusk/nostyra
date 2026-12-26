@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 source ios-release-checks.sh
+source licence-checks.sh
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -83,4 +84,30 @@ done
 printf '# none\n' > "$tmp/no-cores.txt"
 reject "lists no core" check_ios_frameworks "$(bundle)" "$pins" "$tmp/no-cores.txt"
 
-echo "iOS release metadata, binary and framework checks passed"
+# The licence texts of both phone apps: a complete folder passes, each missing or wrong text fails.
+licences() {
+    rm -rf "$tmp/assets"
+    mkdir "$tmp/assets"
+    while IFS='|' read -r file text; do
+        [ -z "$file" ] || echo "$text" >> "$tmp/assets/$file"
+    done <<< "$MOBILE_LICENCE_FILES"
+}
+licences
+check_licence_files "$MOBILE_LICENCE_FILES" "$tmp/assets"
+(cd "$tmp" && zip -qr app.apk assets && mkdir base && cp -R assets base && zip -qr app.aab base)
+check_android_licences "$tmp/app.apk"
+check_android_licences "$tmp/app.aab" base/assets
+grep -v -- '- fontdue' "$tmp/assets/THIRD-PARTY-RUST.txt" > "$tmp/rust.txt"
+mv "$tmp/rust.txt" "$tmp/assets/THIRD-PARTY-RUST.txt"
+reject "THIRD-PARTY-RUST.txt does not contain '- fontdue'" \
+    check_licence_files "$MOBILE_LICENCE_FILES" "$tmp/assets"
+for name in $(cut -d'|' -f1 <<< "$MOBILE_LICENCE_FILES" | awk NF | LC_ALL=C sort -u); do
+    licences
+    rm "$tmp/assets/$name"
+    reject "missing or empty: $name" check_licence_files "$MOBILE_LICENCE_FILES" "$tmp/assets"
+done
+rm "$tmp/app.apk"
+(cd "$tmp" && zip -qr app.apk assets)
+reject "missing or empty: $name" check_android_licences "$tmp/app.apk"
+
+echo "iOS release metadata, binary, framework and licence checks passed"

@@ -28,6 +28,7 @@ cd "$(dirname "$0")/.."
 ROOT=$(pwd)
 
 source "$ROOT/scripts/ios-release-checks.sh"
+source "$ROOT/scripts/licence-checks.sh"
 
 # Never inherit desktop Google Drive OAuth credentials from a macOS release shell.
 unset NOSTYRA_GOOGLE_CLIENT_ID NOSTYRA_GOOGLE_CLIENT_SECRET
@@ -163,7 +164,7 @@ node -e '
 
 echo "▸ Generating iOS release notices"
 (cd apps/launcher && npm ci)
-bash "$ROOT/scripts/generate-ios-notices.sh"
+bash "$ROOT/scripts/generate-mobile-notices.sh" ios
 
 echo "▸ Building App Store IPA"
 case "$BUILD_OUT" in
@@ -216,11 +217,8 @@ echo "  ✓ Info.plist ITSAppUsesNonExemptEncryption = false"
     || { echo "  ✗ PrivacyInfo.xcprivacy missing from app bundle"; exit 1; }
 echo "  ✓ PrivacyInfo.xcprivacy present"
 
-for notice in "${notice_files[@]}"; do
-    [ -s "$APP_BUNDLE/assets/core-notices/$notice" ] \
-        || { echo "  ✗ $notice missing or empty in app bundle"; exit 1; }
-done
-echo "  ✓ release licence notices present"
+check_licence_files "$MOBILE_LICENCE_FILES" "$APP_BUNDLE/assets/core-notices"
+echo "  ✓ licence notices complete"
 
 EXEC_NAME=$(plist_value "$APP_BUNDLE/Info.plist" CFBundleExecutable)
 BINARY="$APP_BUNDLE/$EXEC_NAME"

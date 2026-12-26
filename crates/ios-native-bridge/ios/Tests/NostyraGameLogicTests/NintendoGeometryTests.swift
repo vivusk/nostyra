@@ -64,7 +64,7 @@ final class NintendoGeometryTests: XCTestCase {
     }
 
     func testControlsWithOneStickStayOutsideTheGame() {
-        for (core, display) in ["nostyra_n64", "nostyra_dreamcast"].flatMap({ core in
+        for (core, display) in ["nostyra_n64", "nostyra_dreamcast", "nostyra_psp"].flatMap({ core in
             (phones + tablets + windows).map { (core, $0) }
         }) {
             let layout = layout(core, display)

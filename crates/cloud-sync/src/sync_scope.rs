@@ -6,9 +6,9 @@
 use std::collections::BTreeSet;
 
 use ipc_protocol::{
-    is_browser_swap_file, is_card_file_name, StateSlotId, CONTENT_EEPROM_FILE_NAME, MAX_STATE_SLOT,
-    OWN_CLOCK_FILE_NAME, OWN_CORE_STATE_PREFIX, RTC_FILE_NAME, SECOND_CARD_FILE_NAME,
-    SRAM_FILE_NAME, STATE_SLOT_FILE_EXTS, WEB_STATE_PREFIX,
+    is_browser_swap_file, is_card_file_name, memory_stick_save, StateSlotId,
+    CONTENT_EEPROM_FILE_NAME, MAX_STATE_SLOT, OWN_CLOCK_FILE_NAME, OWN_CORE_STATE_PREFIX,
+    RTC_FILE_NAME, SECOND_CARD_FILE_NAME, SRAM_FILE_NAME, STATE_SLOT_FILE_EXTS, WEB_STATE_PREFIX,
 };
 use serde::{Deserialize, Serialize};
 
@@ -29,7 +29,9 @@ pub struct SyncScope {
     /// "Also sync save states": `slotN.*` / `auto.*` (desktop, `web-` and
     /// `nostyra-` stems).
     pub sync_states: bool,
-    /// Android restricts sync to in-game saves and compatible numbered slots.
+    /// Android restricts sync to in-game saves and compatible numbered slots. Of a PSP
+    /// memory stick that is what `ipc_protocol::memory_stick_save` calls a save: the rest
+    /// stays in the cloud, and would need a [`LateName`] to join later.
     pub android: bool,
     /// Read only with `android`: the numbered slots of our own cores
     /// (`nostyra-slotN.*`), which play the same everywhere, whatever `sync_states` says
@@ -81,26 +83,19 @@ impl SyncScope {
         if self.android {
             let included = match self.late_name(path) {
                 Some(group) => self.includes(group),
-                None => matches!(
-                    path,
-                    SRAM_FILE_NAME
-                        | RTC_FILE_NAME
-                        | CONTENT_EEPROM_FILE_NAME
-                        | SECOND_CARD_FILE_NAME
-                ),
+                None => {
+                    matches!(
+                        path,
+                        SRAM_FILE_NAME
+                            | RTC_FILE_NAME
+                            | CONTENT_EEPROM_FILE_NAME
+                            | SECOND_CARD_FILE_NAME
+                    ) || (memory_stick_save(path).is_some() && !stays_on_device(path))
+                }
             };
             return !included;
         }
-        if is_excluded_dir(path) {
-            return true;
-        }
-        let name = path.rsplit('/').next().unwrap_or(path);
-        let lower = name.to_ascii_lowercase();
-        if lower.ends_with(".tmp")
-            || is_browser_swap_file(name)
-            || lower.contains(".before-import-")
-            || lower.contains(".conflict-")
-        {
+        if is_excluded_dir(path) || stays_on_device(path) {
             return true;
         }
         self.late_name(path)
@@ -186,6 +181,16 @@ pub fn is_excluded_dir(path: &str) -> bool {
             .next()
             .is_some_and(|part| part.eq_ignore_ascii_case(want))
     })
+}
+
+/// Unfinished files and copies that were set aside, in every folder.
+fn stays_on_device(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let lower = name.to_ascii_lowercase();
+    lower.ends_with(".tmp")
+        || is_browser_swap_file(name)
+        || lower.contains(".before-import-")
+        || lower.contains(".conflict-")
 }
 
 pub(crate) fn is_state_thumbnail(path: &str) -> bool {
@@ -363,6 +368,18 @@ mod tests {
             ("nested/T1401N.A1.bin", false, false),
             ("T1401N.A1.bin.before-import-flycast", false, false),
             ("rtc.nostyra.bin.before-import-snes9x", false, false),
+            ("PSP/SAVEDATA/ULUS10041/DATA.BIN", true, true),
+            ("PSP/GAME/NOSTYRA/save/1.dat", true, true),
+            ("PSP/GAME/ULUS10041/ADDON.EDAT", false, false),
+            ("PSP/SYSTEM/ppsspp.ini", false, false),
+            ("PSP/SAVEDATA/ULUS10041/DATA.BIN.nostyra.tmp", false, false),
+            ("PSP/SAVEDATA/ULUS10041/slot1.state", true, true),
+            (
+                "PSP%2FSAVEDATA%2FULUS10041%2FDATA.BIN.before-import-nostyra_psp",
+                false,
+                false,
+            ),
+            ("complete.nostyra.tmp", false, false),
         ];
         let scope = |sync_states, own_core_states| SyncScope {
             android: true,

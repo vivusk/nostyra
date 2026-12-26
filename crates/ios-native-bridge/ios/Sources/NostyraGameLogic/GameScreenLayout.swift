@@ -120,7 +120,7 @@ public struct GameScreenLayout: Equatable, Sendable {
         portrait: Bool,
         kind: PadKind
     ) -> ControlStyleSpec {
-        let playStation = kind == .ps1
+        let playStation = kind.looksLikePlayStation
         let (blue, green, red, yellow): (UInt32, UInt32, UInt32, UInt32) =
             (0xff8fa8ff, 0xff7fd7a8, 0xffff8f8f, 0xfff5c86b)
         let color: UInt32

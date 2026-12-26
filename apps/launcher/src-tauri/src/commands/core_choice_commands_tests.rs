@@ -99,7 +99,7 @@ fn stores_only_usable_cores_of_the_system() {
 #[test]
 fn mobile_choices_are_the_cores_the_app_ships() {
     let data = scratch();
-    config_layers::write_core_choice(data.path(), "psp", "from_newer").unwrap();
+    config_layers::write_core_choice(data.path(), "ps2", "from_newer").unwrap();
     let choices = mobile_core_choices(data.path());
     assert_eq!(choices.len(), 13, "a system not on mobile is never listed");
     for choice in &choices {
@@ -108,11 +108,11 @@ fn mobile_choices_are_the_cores_the_app_ships() {
         assert_eq!(choice.effective_core_id, choice.options[0].core_id);
     }
     let set = |system, core| store_mobile_choice(data.path(), system, core);
-    for (system, core) in [("psp", "ppsspp"), ("nes", "nostyra_snes"), ("nes", "x")] {
+    for (system, core) in [("ps2", "pcsx2"), ("nes", "nostyra_snes"), ("nes", "x")] {
         assert_eq!(set(system, core).unwrap_err().kind, "invalid", "{core}");
     }
     assert_eq!(
-        config_layers::read_core_choice(data.path(), "psp").as_deref(),
+        config_layers::read_core_choice(data.path(), "ps2").as_deref(),
         Some("from_newer")
     );
     set("nes", "nostyra_nes").unwrap();

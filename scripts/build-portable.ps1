@@ -102,7 +102,7 @@ Copy-Item -Recurse (Join-Path $database 'metadat') (Join-Path $stage 'libretro-d
 Copy-Item -Recurse (Join-Path $repoRoot 'third-party\slang-shaders') (Join-Path $stage 'shaders')
 # Licence texts that must travel with the binaries: Nostyra itself with its cores, rcheevos
 # (MIT, compiled into the runner and launcher) and the Noto Sans fonts (OFL-1.1, embedded in
-# the runner).
+# the runner and in the PSP core).
 $licenses = Join-Path $stage 'licenses'
 New-Item -ItemType Directory -Force $licenses | Out-Null
 Copy-Item (Join-Path $repoRoot 'LICENSE') (Join-Path $licenses 'Nostyra-GPL-3.0.txt')

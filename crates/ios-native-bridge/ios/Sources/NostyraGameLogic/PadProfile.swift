@@ -6,9 +6,13 @@ public enum PadKind: CaseIterable, Equatable, Hashable, Sendable {
     case ds
     case n64
     case dreamcast
+    case psp
 
     /// One large stick that is always on.
-    public var hasOneStick: Bool { self == .n64 || self == .dreamcast }
+    public var hasOneStick: Bool { self == .n64 || self == .dreamcast || self == .psp }
+
+    /// Symbols on the face buttons and a D-pad of four parts.
+    public var looksLikePlayStation: Bool { self == .ps1 || self == .psp }
 }
 
 public struct PadProfile: Equatable, Sendable {
@@ -52,15 +56,18 @@ public func padProfile(core: String?, systemLabel: String?) -> PadProfile {
         kind = .n64
     } else if isOne(of: ["nostyra_dreamcast"]) {
         kind = .dreamcast
+    } else if isOne(of: ["nostyra_psp"]) {
+        kind = .psp
     } else {
         kind = .snes
     }
-    let onTelevision = kind == .ps1 || kind.hasOneStick || isOne(of: ["snes9x", "nostyra_snes"])
+    // The PSP has a wide screen of its own.
+    let onTelevision = [.ps1, .n64, .dreamcast].contains(kind) || isOne(of: ["snes9x", "nostyra_snes"])
     let cleanLabel = systemLabel?.trimmingCharacters(in: .whitespacesAndNewlines)
     return PadProfile(
         kind: kind,
         label: (cleanLabel?.isEmpty == false) ? cleanLabel : nil,
-        accent: kind == .ps1 ? 0xff5fb4ff : 0xff8b7cf6,
+        accent: kind.looksLikePlayStation ? 0xff5fb4ff : 0xff8b7cf6,
         displayAspect: onTelevision ? (4.0 / 3.0) : nil
     )
 }

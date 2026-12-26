@@ -66,6 +66,29 @@ class PadLayoutsTest {
         }
     }
 
+    @Test fun pspPadIsThatOfTheDreamcastWithTheButtonsOfItsConsole() {
+        for (portrait in listOf(true, false)) {
+            val places = padLayout(PadKind.PSP, portrait)
+            // Cross, square, Select, Start, circle, triangle, L and R. No L2, R2, L3 or R3.
+            assertEquals(listOf(0, 1, 2, 3, 8, 9, 10, 11), places.mapNotNull { it.control.bit }.sorted())
+            val same = mapOf(PadControl.L to PadControl.L2, PadControl.R to PadControl.R2)
+            val dreamcast = padLayout(PadKind.DREAMCAST, portrait).associateBy { it.control }
+            for (place in places.filter { it.control != PadControl.SELECT }) {
+                val other = same[place.control] ?: place.control
+                assertEquals(dreamcast.getValue(other), place.copy(control = other))
+            }
+            val buttons = places.filter { it.control.bit != null }.associateBy { it.control.label(PadKind.PSP) }
+            assertTrue("L" in buttons && "R" in buttons)
+            val (triangle, square, circle, cross) = listOf("△", "□", "○", "×").map { buttons.getValue(it) }
+            assertTrue(triangle.y < square.y && square.y == circle.y && circle.y < cross.y)
+            assertTrue(square.x < cross.x && cross.x == triangle.x && cross.x < circle.x)
+            for (control in listOf(PadControl.X, PadControl.Y, PadControl.A, PadControl.B)) {
+                assertEquals(control.icon(PadKind.PS1), control.icon(PadKind.PSP))
+                assertEquals(control.color(PadKind.PS1), control.color(PadKind.PSP))
+            }
+        }
+    }
+
     private fun Placement.hitBox() = Box(x, y - hitPadY, x + w, y + h + hitPadY)
 
     private fun overlap(a: Placement, b: Placement): Boolean {

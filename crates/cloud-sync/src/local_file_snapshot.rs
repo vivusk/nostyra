@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
+use ipc_protocol::may_hold_stick_saves;
 use walkdir::WalkDir;
 
 use crate::base_manifest_store::{BaseManifest, LocalStat};
@@ -61,7 +62,8 @@ pub(crate) fn cloud_files_match_base(dir: &Path, base: &BaseManifest, scope: &Sy
 }
 
 /// Walks `dir` (absent folder = empty snapshot). Symlinks and non-UTF-8 names are
-/// skipped (logged). The Android scope only examines files at the root.
+/// skipped (logged). The Android scope only examines files at the root and in the folders
+/// of a memory stick that hold saves.
 pub fn snapshot_local_dir(
     dir: &Path,
     base: Option<&BaseManifest>,
@@ -75,8 +77,11 @@ pub fn snapshot_local_dir(
     let walker = walker.filter_entry(|entry| {
         entry.depth() == 0
             || !entry.file_type().is_dir()
-            || (!scope.android
-                && relative_path(dir, entry.path()).is_none_or(|rel| !is_excluded_dir(&rel)))
+            || match relative_path(dir, entry.path()) {
+                Some(rel) if scope.android => may_hold_stick_saves(&rel),
+                Some(rel) => !is_excluded_dir(&rel),
+                None => !scope.android,
+            }
     });
     for entry in walker {
         let entry = entry.map_err(|err| {
