@@ -8,9 +8,14 @@
 #![deny(unsafe_code)]
 
 pub mod bus;
+mod clock;
 mod code;
+pub mod console;
+mod costs;
 mod cpu;
 mod decode;
+mod disc;
+mod elf;
 mod face;
 mod fpu;
 pub mod ge;
@@ -26,7 +31,9 @@ mod plain;
 pub mod profile;
 pub mod renderer;
 mod run;
+mod stick;
 mod style;
+pub mod system;
 mod target;
 mod texture;
 mod vertex;

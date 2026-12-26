@@ -1,0 +1,449 @@
+//! The system's functions, written anew from their documentation. Programs call them with an
+//! instruction that has a number; which function that is, the program's own list says.
+
+pub mod blocks;
+pub mod errors;
+pub mod files;
+pub mod graphics;
+pub mod sound;
+pub mod sync;
+pub mod table;
+pub mod threads;
+pub mod utility;
+
+use nostyra_core_kit::{state_fields, StateCodec, StateItem};
+
+use crate::clock::{NEVER, PICTURE};
+use crate::cpu::Cpu;
+use crate::ge::List;
+
+/// Functions that a program may import.
+pub const IMPORTS: usize = 2048;
+pub const THREADS: usize = 128;
+pub const OBJECTS: usize = 512;
+pub const HANDLES: usize = 64;
+pub const LISTS: usize = 64;
+
+/// Where the system keeps its own code, in memory that programs do not use.
+pub const RETURNS: u32 = 0x0800_0000;
+/// The end of the stack for interrupts.
+pub const INTERRUPT_STACK: u32 = 0x0802_0000;
+/// Numbers of functions that only the system's own code calls.
+pub mod own {
+    pub const THREAD_ENDS: u32 = 0xF_FF00;
+    pub const CALLBACK_ENDS: u32 = 0xF_FF01;
+    pub const INTERRUPT_ENDS: u32 = 0xF_FF02;
+}
+
+/// What a thread does.
+pub mod status {
+    pub const FREE: u8 = 0;
+    pub const READY: u8 = 1;
+    pub const WAITING: u8 = 2;
+    pub const DORMANT: u8 = 3;
+}
+
+/// What a thread waits for.
+pub mod wait {
+    pub const NOTHING: u8 = 0;
+    /// For its deadline.
+    pub const DELAY: u8 = 1;
+    pub const SLEEP: u8 = 2;
+    pub const THREAD_END: u8 = 3;
+    pub const SEMAPHORE: u8 = 4;
+    pub const EVENT_FLAG: u8 = 5;
+    pub const FIXED_POOL: u8 = 6;
+    pub const POOL: u8 = 7;
+    pub const MAILBOX: u8 = 8;
+    pub const PIPE_FULL: u8 = 9;
+    pub const PIPE_EMPTY: u8 = 10;
+    pub const MUTEX: u8 = 11;
+    pub const GAP: u8 = 12;
+    pub const LIST: u8 = 13;
+    pub const DRAWING: u8 = 14;
+    pub const FILE: u8 = 15;
+    pub const PAD: u8 = 16;
+}
+
+#[derive(Clone, Copy)]
+pub struct Wait {
+    pub kind: u8,
+    /// It may run callbacks in the meantime.
+    pub with_callbacks: bool,
+    pub object: u32,
+    /// What it asks for.
+    pub wanted: [u32; 3],
+    pub deadline: u64,
+    /// What the function returns if the deadline comes first.
+    pub late: u32,
+    /// Where the program wants to know how much time was left.
+    pub timeout: u32,
+    pub order: u64,
+}
+
+impl Default for Wait {
+    fn default() -> Self {
+        Self {
+            kind: wait::NOTHING,
+            with_callbacks: false,
+            object: 0,
+            wanted: [0; 3],
+            deadline: NEVER,
+            late: 0,
+            timeout: 0,
+            order: 0,
+        }
+    }
+}
+
+state_fields!(Wait: kind, with_callbacks, object, wanted, deadline, late, timeout, order);
+
+#[derive(Clone)]
+pub struct Thread {
+    pub uid: u32,
+    pub name: [u8; 32],
+    pub status: u8,
+    pub entry: u32,
+    pub first_priority: u32,
+    pub priority: u32,
+    pub attributes: u32,
+    pub stack: u32,
+    pub stack_size: u32,
+    pub exit_status: u32,
+    pub wakeups: u32,
+    /// Among threads of the same priority, the lowest goes first.
+    pub order: i64,
+    pub wait: Wait,
+    pub cpu: Cpu,
+    /// The callback that it runs, and what it did before.
+    pub callback: u32,
+    pub cpu_before: Cpu,
+    pub wait_before: Wait,
+}
+
+state_fields!(Thread: uid, name, status, entry, first_priority, priority, attributes, stack,
+    stack_size, exit_status, wakeups, order, wait, cpu, callback, cpu_before, wait_before);
+
+impl Thread {
+    fn new() -> Self {
+        Self {
+            uid: 0,
+            name: [0; 32],
+            status: status::FREE,
+            entry: 0,
+            first_priority: 0,
+            priority: 0,
+            attributes: 0,
+            stack: 0,
+            stack_size: 0,
+            exit_status: 0,
+            wakeups: 0,
+            order: 0,
+            wait: Wait::default(),
+            cpu: Cpu::new(),
+            callback: 0,
+            cpu_before: Cpu::new(),
+            wait_before: Wait::default(),
+        }
+    }
+}
+
+/// Kinds of [`Object`]s.
+pub mod object {
+    pub const FREE: u8 = 0;
+    pub const SEMAPHORE: u8 = 1;
+    pub const EVENT_FLAG: u8 = 2;
+    pub const CALLBACK: u8 = 3;
+    pub const FIXED_POOL: u8 = 4;
+    pub const POOL: u8 = 5;
+    pub const BLOCK: u8 = 6;
+    pub const MODULE: u8 = 7;
+    pub const ALARM: u8 = 8;
+    pub const MUTEX: u8 = 9;
+    pub const TIMER: u8 = 10;
+    pub const MAILBOX: u8 = 11;
+}
+
+/// Anything that a program makes and gets a number for. What the values mean, the functions
+/// for its kind know.
+#[derive(Clone, Copy)]
+pub struct Object {
+    pub uid: u32,
+    pub kind: u8,
+    pub name: [u8; 32],
+    pub values: [u32; 6],
+    pub time: u64,
+}
+
+impl Default for Object {
+    fn default() -> Self {
+        Self {
+            uid: 0,
+            kind: object::FREE,
+            name: [0; 32],
+            values: [0; 6],
+            time: NEVER,
+        }
+    }
+}
+
+state_fields!(Object: uid, kind, name, values, time);
+
+/// A list for the graphics engine in the queue.
+#[derive(Clone, Copy, Default)]
+pub struct Queued {
+    /// 0 if there is none.
+    pub uid: u32,
+    pub list: List,
+    pub callback: u32,
+    /// Lower ones go first.
+    pub order: i64,
+    pub is_done: bool,
+}
+
+state_fields!(Queued: uid, list, callback, order, is_done);
+
+impl StateItem for List {
+    fn sync(&mut self, codec: &mut StateCodec<'_>) {
+        codec.item(&mut self.at);
+        codec.item(&mut self.stall);
+        codec.item(&mut self.offset);
+        codec.item(&mut self.depth);
+        for entry in &mut self.stack {
+            codec.item(entry);
+        }
+    }
+}
+
+/// A function of the program that is called in between.
+#[derive(Clone, Copy, Default)]
+pub struct Interrupt {
+    pub entry: u32,
+    pub arguments: [u32; 3],
+    /// The alarm that calls it, if it is one.
+    pub alarm: u32,
+}
+
+state_fields!(Interrupt: entry, arguments, alarm);
+
+/// An open file or directory.
+#[derive(Clone, Copy, Default)]
+pub struct Handle {
+    pub is_used: bool,
+    pub kind: u8,
+    /// The first sector on the disc, or the number of a file in the memory stick.
+    pub place: u32,
+    pub size: u32,
+    pub at: u32,
+    pub result: u64,
+    /// When what it does in the background is finished.
+    pub busy_until: u64,
+    pub has_result: bool,
+    pub closes: bool,
+}
+
+state_fields!(Handle: is_used, kind, place, size, at, result, busy_until, has_result, closes);
+
+/// One of the eight channels, or the ninth that takes everything at once.
+#[derive(Clone, Copy, Default)]
+pub struct Channel {
+    pub is_reserved: bool,
+    pub length: u32,
+    pub format: u32,
+    /// When it has played everything.
+    pub free_at: u64,
+}
+
+state_fields!(Channel: is_reserved, length, format, free_at);
+
+/// A dialog of the system.
+#[derive(Clone, Copy, Default)]
+pub struct Dialog {
+    pub status: u32,
+    pub parameters: u32,
+    /// Pictures that it is there for.
+    pub left: u32,
+}
+
+state_fields!(Dialog: status, parameters, left);
+
+pub struct Kernel {
+    pub threads: Vec<Thread>,
+    pub objects: Vec<Object>,
+    /// The function for each number, by its name's hash.
+    pub imports: Vec<u32>,
+    pub import_count: u32,
+    pub next_uid: u32,
+    /// The thread that runs, or [`THREADS`].
+    pub current: u32,
+    pub first_order: i64,
+    pub last_order: i64,
+    pub wait_order: u64,
+    pub interrupts: [Interrupt; 32],
+    pub interrupt_count: u32,
+    pub in_interrupt: bool,
+    pub running: Interrupt,
+    pub cpu_before: Cpu,
+    pub may_interrupt: bool,
+    pub may_switch: bool,
+    /// Handlers for the gap between pictures: entry, argument, and whether they are on.
+    pub gap_handlers: [[u32; 3]; 32],
+    pub gp: u32,
+    /// The one that the system itself has made for the program.
+    pub first_thread: u32,
+
+    pub next_gap: u64,
+    pub gaps: u32,
+    pub frame: [u32; 3],
+    pub next_frame: [u32; 3],
+    pub lists: [Queued; LISTS],
+    pub list_order: [i64; 2],
+    pub list_uid: u32,
+    /// When the graphics engine has come to where it stops, and why.
+    pub drawn_at: u64,
+    pub stop: [u32; 3],
+
+    pub handles: [Handle; HANDLES],
+    pub channels: [Channel; 9],
+    pub pad: [u32; 2],
+    pub pad_before: u32,
+    pub has_new_pad: bool,
+    pub savedata: Dialog,
+    pub message: Dialog,
+    pub megahertz: [u32; 2],
+    pub has_volatile: bool,
+    pub umd_callback: u32,
+}
+
+impl StateItem for Kernel {
+    fn sync(&mut self, codec: &mut StateCodec<'_>) {
+        for thread in &mut self.threads {
+            codec.item(thread);
+        }
+        for object in &mut self.objects {
+            codec.item(object);
+        }
+        for import in &mut self.imports {
+            codec.item(import);
+        }
+        macro_rules! fields {
+            ($($field:ident),* $(,)?) => {
+                $(codec.field(stringify!($field), &mut self.$field);)*
+            };
+        }
+        fields!(
+            import_count,
+            next_uid,
+            current,
+            first_order,
+            last_order,
+            wait_order,
+            interrupts,
+            interrupt_count,
+            in_interrupt,
+            running,
+            cpu_before,
+            may_interrupt,
+            may_switch,
+            gap_handlers,
+            gp,
+            first_thread,
+            next_gap,
+            gaps,
+            frame,
+            next_frame,
+            lists,
+            list_order,
+            list_uid,
+            drawn_at,
+            stop,
+            handles,
+            channels,
+            pad,
+            pad_before,
+            has_new_pad,
+            savedata,
+            message,
+            megahertz,
+            has_volatile,
+            umd_callback,
+        );
+    }
+}
+
+impl Kernel {
+    pub fn new() -> Self {
+        Self {
+            threads: vec![Thread::new(); THREADS],
+            objects: vec![Object::default(); OBJECTS],
+            imports: vec![0; IMPORTS],
+            import_count: 0,
+            next_uid: 0x100,
+            current: THREADS as u32,
+            first_order: 0,
+            last_order: 0,
+            wait_order: 0,
+            interrupts: [Interrupt::default(); 32],
+            interrupt_count: 0,
+            in_interrupt: false,
+            running: Interrupt::default(),
+            cpu_before: Cpu::new(),
+            may_interrupt: true,
+            may_switch: true,
+            gap_handlers: [[0; 3]; 32],
+            gp: 0,
+            first_thread: 0,
+            next_gap: PICTURE,
+            gaps: 0,
+            frame: [0, 0, 3],
+            next_frame: [0, 0, 3],
+            lists: [Queued::default(); LISTS],
+            list_order: [0; 2],
+            list_uid: 0,
+            drawn_at: NEVER,
+            stop: [0; 3],
+            handles: [Handle::default(); HANDLES],
+            channels: [Channel::default(); 9],
+            pad: [0, 0x8080],
+            pad_before: 0,
+            has_new_pad: false,
+            savedata: Dialog::default(),
+            message: Dialog::default(),
+            megahertz: [222, 111],
+            has_volatile: false,
+            umd_callback: 0,
+        }
+    }
+
+    pub fn new_uid(&mut self) -> u32 {
+        self.next_uid = self.next_uid.wrapping_add(1) & 0x7FFF_FFFF;
+        self.next_uid
+    }
+
+    /// Makes an object. `None` if there are too many.
+    pub fn add(&mut self, kind: u8, name: [u8; 32], values: [u32; 6]) -> Option<u32> {
+        let uid = self.new_uid();
+        let place = self
+            .objects
+            .iter_mut()
+            .find(|object| object.kind == object::FREE)?;
+        *place = Object {
+            uid,
+            kind,
+            name,
+            values,
+            time: NEVER,
+        };
+        Some(uid)
+    }
+
+    pub fn object(&mut self, kind: u8, uid: u32) -> Option<&mut Object> {
+        self.objects
+            .iter_mut()
+            .find(|object| object.kind == kind && object.uid == uid)
+    }
+
+    pub fn remove(&mut self, kind: u8, uid: u32) -> Option<Object> {
+        self.object(kind, uid).map(std::mem::take)
+    }
+}

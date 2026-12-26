@@ -271,10 +271,12 @@ fn runs_do_what_single_steps_do() {
         for limit in [u64::MAX, 40, 1] {
             random.0 = start;
             if limit != u64::MAX {
-                let ops = fast.memory.ops.clone();
+                let known = CODE / 4 - 1..CODE / 4 + 2 * LENGTH;
+                let ops = fast.memory.ops[known.clone()].to_vec();
                 fast.set(&program, &mut random);
-                fast.memory.ops = ops;
-                fast.memory.marks.fill(crate::memory::CODE);
+                fast.memory.ops[known.clone()].copy_from_slice(&ops);
+                let marks = known.start * 4 / 64..known.end * 4 / 64 + 1;
+                fast.memory.marks[marks].fill(crate::memory::CODE);
             }
             let mut until = limit;
             let last = loop {
