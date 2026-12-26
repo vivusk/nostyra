@@ -90,7 +90,13 @@ pub fn clip(state: &State) -> [i32; 4] {
         [(bits & 1023) as i32, (bits >> 10 & 1023) as i32]
     };
     let ([x, y], [right, below]) = (corner(cmd::CLIP_FROM), corner(cmd::CLIP_TO));
-    [x, y, right + 1, below + 1]
+    let (from, to) = (corner(cmd::REGION_FROM), corner(cmd::REGION_TO));
+    [
+        x.max(from[0]),
+        y.max(from[1]),
+        right.min(to[0]) + 1,
+        below.min(to[1]) + 1,
+    ]
 }
 
 impl Style {

@@ -21,6 +21,8 @@ pub mod cmd {
     pub const VERTEX_TYPE: usize = 0x12;
     pub const OFFSET: usize = 0x13;
     pub const ORIGIN: usize = 0x14;
+    pub const REGION_FROM: usize = 0x15;
+    pub const REGION_TO: usize = 0x16;
     pub const HAS_LIGHT: usize = 0x17;
     /// Four.
     pub const LIGHT_ON: usize = 0x18;
