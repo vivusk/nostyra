@@ -17,20 +17,33 @@ use std::time::Duration;
 const TRIAL: u32 = 12;
 /// The first frames of each way say nothing: the phone has yet to choose its clock again.
 const SETTLE: u32 = 6;
+/// Nor do the first ones of all, or after so many frames (`TRIAL`) without a picture. A thread that
+/// has slept is on a slow processor, or for some pictures on the very one that the machine runs
+/// on, until the phone has moved it. And an app is busy when it starts.
+const WAKES: u32 = 120;
 /// So much waiting in a frame is worth a look.
 const PATIENCE: Duration = Duration::from_micros(1500);
 /// So many pictures in a row that were only waited for are enough to see that the thread is of no
 /// use. A single one may have found it on a processor that the phone soon takes it away from.
 const LATE: u32 = 3;
+/// If one frame of a trial takes so many times longer than any other, something else has held it
+/// up, and one frame would decide. If the way itself has slow frames, there are more of them.
+const HELD_UP: f32 = 1.5;
+/// So often the trial is made again. Then there is no other way to have it.
+const REPEATS: u32 = 2;
 /// Turns that show which way is faster when they are close. The scene changes meanwhile.
 const TURNS: u32 = 3;
 /// So much faster the thread has to be, on average and, in play, in the slowest frames.
 const WORTH_IT: f32 = 1.05;
-/// How many frames a decision holds: in play longer each time, up to a few minutes. The first
-/// one may have compared two scenes, so it is soon looked at again.
-const HOLDS: std::ops::RangeInclusive<u32> = 150..=150 << 6;
-/// That the thread stays is no risk, but looking again costs some long frames.
-const STAYS: u32 = 600;
+/// How many frames the thread rests: in play longer each time, up to ten seconds. The first
+/// decision may have compared two scenes, so it is soon looked at again. A wrong one costs much
+/// more than another look at a right one.
+const HOLDS: std::ops::RangeInclusive<u32> = 150..=600;
+/// So many times longer it stays. That is hardly a risk, but looking again costs some long frames.
+const STAYS: u32 = 4;
+/// The thread was sent away in a scene with little to do. If frames take so much longer than
+/// they did then, that says nothing any more.
+const HEAVIER: f32 = 1.5;
 
 #[derive(Clone, Copy)]
 enum Phase {
@@ -49,6 +62,8 @@ enum Phase {
         frames: u32,
         /// There have been pauses since.
         had_pauses: bool,
+        /// What a frame took then, on average.
+        usual: Duration,
     },
 }
 
@@ -110,8 +125,12 @@ pub struct Judge {
     phase: Phase,
     /// Frames that do not count yet.
     settling: u32,
+    /// The thread has had nothing to do for so many frames.
+    idle: u32,
     frames: u32,
     way: Way,
+    /// The frame that took longest but for one.
+    second: Duration,
     waited: Duration,
     drawing: Duration,
     /// Pictures in a row that took as long as if they had been drawn here.
@@ -120,6 +139,8 @@ pub struct Judge {
     has_late: bool,
     /// The frames before were already looked at once more because of them.
     looks_again: bool,
+    /// So many trials in a row were of no use.
+    repeats: u32,
     hold: u32,
 }
 
@@ -128,13 +149,16 @@ impl Judge {
         Self {
             phase: Phase::Watching,
             settling: SETTLE,
+            idle: TRIAL,
             frames: 0,
             way: Way::default(),
+            second: Duration::ZERO,
             waited: Duration::ZERO,
             drawing: Duration::ZERO,
             late: 0,
             has_late: false,
             looks_again: false,
+            repeats: 0,
             hold: *HOLDS.start(),
         }
     }
@@ -142,6 +166,18 @@ impl Judge {
     /// After every frame: whether the thread draws the next one.
     pub fn uses_thread(&mut self, times: Times) -> bool {
         let uses_thread = self.phase.uses_thread();
+        if times.drawing > PATIENCE {
+            if self.idle >= TRIAL {
+                self.settling = WAKES;
+                if matches!(self.phase, Phase::Trying { .. }) {
+                    self.phase = Phase::Watching;
+                }
+                self.look_anew();
+            }
+            self.idle = 0;
+        } else if uses_thread {
+            self.idle += 1;
+        }
         if self.settling > 0 {
             self.settling -= 1;
             return uses_thread;
@@ -149,24 +185,36 @@ impl Judge {
         self.frames += 1;
         self.way.pauses += times.pause;
         self.way.all += times.frame;
-        self.way.slowest = self.way.slowest.max(times.frame);
+        if times.frame > self.way.slowest {
+            self.second = self.way.slowest;
+            self.way.slowest = times.frame;
+        } else {
+            self.second = self.second.max(times.frame);
+        }
         self.waited += times.waited;
         self.drawing += times.drawing;
-        if times.waited > PATIENCE && times.waited > times.drawing.mul_f32(0.85) {
-            self.late += 1;
-            self.has_late = true;
-        } else if times.drawing > PATIENCE {
-            self.late = 0;
+        // Without a picture there may be some waiting for the screen, which says little.
+        if times.drawing > PATIENCE {
+            let is_late = times.waited > times.drawing.mul_f32(0.85);
+            self.late = if is_late { self.late + 1 } else { 0 };
+            self.has_late |= is_late;
         }
         let (way, waited, drawing) = (self.way, self.waited, self.drawing);
         let is_over = self.frames == TRIAL;
         // Of the drawing; where the thread pays, a tenth is usual. And of the frames: without
         // the waiting they would not be much shorter.
         let waits_a_lot = waited > drawing.mul_f32(0.25) && waited > way.all / 10;
+        let is_held_up = way.slowest > self.second.mul_f32(HELD_UP) && self.repeats < REPEATS;
         let next = match self.phase {
             _ if way.is_light() && !is_over => return uses_thread,
             _ if way.is_light() => Phase::Watching,
-            Phase::Watching if self.late >= LATE => self.decide(false, way),
+            // It does not matter who draws next to nothing, and pictures may be about to come.
+            Phase::Watching if is_over && drawing < way.all / 10 => Phase::Watching,
+            Phase::Watching | Phase::Trying { .. } if is_over && is_held_up => {
+                self.repeats += 1;
+                self.phase
+            }
+            Phase::Watching if self.late >= LATE => self.decide(false, way, self.frames),
             // Those may have been exceptions, which would speak against the thread in a trial.
             Phase::Watching if is_over && waits_a_lot && self.has_late && !self.looks_again => {
                 self.looks_again = true;
@@ -205,7 +253,7 @@ impl Judge {
                 // The more turns, the smaller a gain is believed.
                 let is_sure = turns == TURNS || gain > 1.0 + 0.3 / turns as f32;
                 if gain < WORTH_IT || is_sure {
-                    self.decide(gain >= WORTH_IT, here)
+                    self.decide(gain >= WORTH_IT, here, turns * TRIAL)
                 } else {
                     Phase::Trying {
                         thread,
@@ -221,24 +269,31 @@ impl Judge {
                 had_pauses: true,
                 ..
             } if is_over && way.pauses < way.all / 20 => Phase::Watching,
+            // A scene with much more to do.
+            Phase::Sure {
+                uses_thread: false,
+                usual,
+                ..
+            } if is_over && way.all / TRIAL > usual.mul_f32(HEAVIER) => Phase::Watching,
             Phase::Sure { frames, .. } if is_over && frames <= TRIAL => Phase::Watching,
             Phase::Sure {
                 uses_thread,
                 frames,
                 had_pauses,
+                usual,
             } if is_over => Phase::Sure {
                 uses_thread,
                 frames: frames - TRIAL,
                 had_pauses: had_pauses || way.has_pauses(),
+                usual,
             },
             _ => return uses_thread,
         };
+        if !is_held_up {
+            self.repeats = 0;
+        }
         self.phase = next;
-        self.frames = 0;
-        self.way = Way::default();
-        self.waited = Duration::ZERO;
-        self.drawing = Duration::ZERO;
-        self.has_late = false;
+        self.look_anew();
         if next.uses_thread() != uses_thread {
             self.settling = SETTLE;
             self.late = 0;
@@ -247,7 +302,18 @@ impl Judge {
         next.uses_thread()
     }
 
-    fn decide(&mut self, uses_thread: bool, way: Way) -> Phase {
+    /// Counts from the next frame on.
+    fn look_anew(&mut self) {
+        self.frames = 0;
+        self.way = Way::default();
+        self.second = Duration::ZERO;
+        self.waited = Duration::ZERO;
+        self.drawing = Duration::ZERO;
+        self.has_late = false;
+    }
+
+    /// `way` is what these last frames took.
+    fn decide(&mut self, uses_thread: bool, way: Way, count: u32) -> Phase {
         let mut frames = *HOLDS.start();
         if way.has_pauses() {
             frames = self.hold;
@@ -255,12 +321,9 @@ impl Judge {
         }
         Phase::Sure {
             uses_thread,
-            frames: if uses_thread {
-                frames.max(STAYS)
-            } else {
-                frames
-            },
+            frames: if uses_thread { frames * STAYS } else { frames },
             had_pauses: false,
+            usual: way.all / count,
         }
     }
 }
@@ -279,6 +342,14 @@ mod tests {
     use super::*;
 
     const PAUSE: Duration = Duration::from_millis(7);
+
+    /// In the middle of a game.
+    fn in_play() -> Judge {
+        Judge {
+            idle: 0,
+            ..Judge::new()
+        }
+    }
 
     /// Plays frames that take so many tenths of milliseconds: the work of the machine, that of
     /// drawing here, that of drawing on the thread, and how much of it is waited for. Returns
@@ -341,7 +412,7 @@ mod tests {
             // As fast as without it.
             ([60, 50, 100, 49], false),
         ] {
-            let (took, alone) = play(&mut Judge::new(), 10_000, costs);
+            let (took, alone) = play(&mut in_play(), 10_000, costs);
             if saves {
                 let best = alone - Duration::from_micros((costs[1] - costs[3]) * 100) * 10_000;
                 assert!(
@@ -350,7 +421,7 @@ mod tests {
                 );
             } else {
                 assert!(
-                    took < alone.mul_f32(1.01),
+                    took < alone.mul_f32(1.03),
                     "{costs:?}: {took:?} for {alone:?}"
                 );
             }
@@ -402,12 +473,13 @@ mod tests {
 
     #[test]
     fn the_slowest_frames_count_as_well() {
-        let play = |frames, thread| play_scene(&mut Judge::new(), frames, PAUSE, [thread, HERE]);
+        let play = |frames, thread| play_scene(&mut in_play(), frames, PAUSE, [thread, HERE]);
         // Found out before the first second is over, and tried again now and then.
         assert_eq!(play(180, UNEVEN), 18);
-        assert!(play(20_000, UNEVEN) < 150);
+        assert!(play(20_000, UNEVEN) < 700);
         // Faster in every way.
-        assert!(play(20_000, [235, 60, 30, 235, 60, 30]) > 19_500);
+        let count = play(20_000, [235, 60, 30, 235, 60, 30]);
+        assert!(count > 19_400, "{count}");
     }
 
     /// As when the host runs as fast as it can.
@@ -418,8 +490,8 @@ mod tests {
         // Some work of the host between the frames is no pause.
         let work = Duration::from_millis(1);
         assert!(play_scene(&mut judge, 20_000, work, ways) > 18_000);
-        // In play again, that is found out within seconds, and holds for minutes.
-        assert!(play_scene(&mut judge, 20_000, PAUSE, ways) < 800);
+        // In play again, that is found out within seconds.
+        assert!(play_scene(&mut judge, 20_000, PAUSE, ways) < 1300);
         // Without pauses the thread is back in a moment.
         assert!(play_scene(&mut judge, 600, Duration::ZERO, ways) > 500);
         // Unless it is no faster at all.
@@ -429,7 +501,7 @@ mod tests {
 
     #[test]
     fn a_light_scene_says_nothing_about_the_next() {
-        let mut judge = Judge::new();
+        let mut judge = in_play();
         let long = Duration::from_millis(14);
         let mut play = |frames, pause, ways| play_scene(&mut judge, frames, pause, ways);
         let heavy = [[235, 60, 30, 235, 60, 30], HERE];
@@ -443,8 +515,12 @@ mod tests {
     #[test]
     fn a_wrong_first_decision_does_not_last() {
         for pause in [PAUSE, Duration::ZERO] {
-            let mut judge = Judge::new();
-            judge.phase = judge.decide(false, Way::default());
+            let mut judge = in_play();
+            let way = Way {
+                all: Duration::from_millis(12),
+                ..Way::default()
+            };
+            judge.phase = judge.decide(false, way, 1);
             let even = [235, 60, 30, 235, 60, 30];
             assert!(play_scene(&mut judge, 600, pause, [even, HERE]) > 380);
         }
@@ -454,7 +530,7 @@ mod tests {
     #[test]
     fn a_few_slow_pictures_do_not_send_the_thread_away() {
         for slow in [1, 2] {
-            let mut judge = Judge::new();
+            let mut judge = in_play();
             let mut frames_here = 0;
             let mut uses_thread = play_on(&mut judge, SETTLE, [60, 80, 80, 5], true);
             uses_thread = play_on(&mut judge, 2 * slow, [60, 80, 200, 180], uses_thread);
@@ -480,5 +556,118 @@ mod tests {
                 drawing: Duration::ZERO,
             }));
         }
+    }
+
+    /// Frame, waiting and drawing of the first frames of Rogue Squadron in the app on a phone
+    /// (Helio G99), in tenths of milliseconds. The new thread is on slow processors at first,
+    /// and four times on that of the machine.
+    #[rustfmt::skip]
+    const APP_STARTS: [[u64; 3]; 30] = [
+        [531, 4, 372], [138, 0, 156], [280, 20, 291], [162, 6, 122], [544, 2, 434],
+        [370, 11, 119], [722, 63, 494], [598, 21, 82], [580, 15, 585], [129, 11, 160],
+        [474, 91, 435], [120, 14, 81], [232, 12, 243], [140, 12, 143], [409, 161, 412],
+        [114, 24, 61], [708, 9, 551], [276, 12, 127], [502, 313, 486], [110, 14, 83],
+        [185, 12, 184], [95, 11, 97], [695, 512, 702], [102, 13, 70], [184, 12, 186],
+        [114, 15, 113], [613, 436, 626], [108, 13, 72], [177, 2, 185], [108, 17, 105],
+    ];
+
+    /// Rogue Squadron after that, with the thread and without.
+    const APP_RUNS: [[u64; 3]; 2] = [[250, 20, 240], [80, 10, 70]];
+    const APP_RUNS_HERE: [u64; 2] = [345, 122];
+
+    fn times([frame, waited, drawing]: [u64; 3]) -> Times {
+        let time = |n: u64| Duration::from_micros(n * 100);
+        Times {
+            pause: time(17),
+            frame: time(frame),
+            waited: time(waited),
+            drawing: time(drawing),
+        }
+    }
+
+    #[test]
+    fn the_start_of_an_app_does_not_send_the_thread_away() {
+        let mut judge = Judge::new();
+        for (n, frame) in APP_STARTS.into_iter().enumerate() {
+            assert!(judge.uses_thread(times(frame)), "{n}");
+        }
+        for n in 0..3000 {
+            assert!(judge.uses_thread(times(APP_RUNS[n % 2])), "{n}");
+        }
+    }
+
+    /// Something else holds one frame up while the two ways take turns.
+    #[test]
+    fn a_single_stall_does_not_decide() {
+        for pause in [PAUSE, Duration::ZERO] {
+            for stall in 0..TRIAL as usize {
+                let mut judge = in_play();
+                let (mut uses_thread, mut frames_here) = (true, 0);
+                for n in 0..300 {
+                    let length = if uses_thread {
+                        [235, 60, 30]
+                    } else {
+                        [280, 60, 30]
+                    }[n % 3];
+                    let is_held_up = n == SETTLE as usize + stall;
+                    let length = length + if is_held_up { 600 } else { 0 };
+                    frames_here += u32::from(!uses_thread);
+                    let waited = if uses_thread { length / 2 } else { 0 };
+                    let drawing = if uses_thread { length } else { 0 };
+                    uses_thread = judge.uses_thread(Times {
+                        pause,
+                        ..times([length, waited, drawing])
+                    });
+                }
+                // Its turns, and no rest.
+                let turns = TURNS * (SETTLE + TRIAL);
+                assert!(frames_here <= turns, "{pause:?} {stall}: {frames_here}");
+            }
+        }
+    }
+
+    /// Super Mario 64 from its start: nothing is drawn for seconds, but the thread does a half of
+    /// the screen and is waited for. Then the title comes, with the thread on a slow processor.
+    #[test]
+    fn neither_an_empty_screen_nor_the_first_pictures_send_the_thread_away() {
+        let mut judge = Judge::new();
+        for scene in 0..3 {
+            for n in 0..400 {
+                assert!(judge.uses_thread(times([210, 80, 0])), "{scene} {n}");
+            }
+            for n in 0..WAKES {
+                assert!(judge.uses_thread(times([140, 77, 82])), "{scene} {n}");
+            }
+            for n in 0..600 {
+                assert!(judge.uses_thread(times([110, 10, 90])), "{scene} {n}");
+            }
+        }
+        // It is judged all the same if that goes on.
+        let mut frames = 0;
+        while judge.uses_thread(times([140, 77, 82])) {
+            frames += 1;
+        }
+        assert!(frames < 4 * TRIAL, "{frames}");
+    }
+
+    #[test]
+    fn a_heavy_scene_brings_the_thread_back() {
+        let mut judge = in_play();
+        let way = Way {
+            pauses: PAUSE,
+            all: Duration::from_millis(6),
+            ..Way::default()
+        };
+        judge.hold = *HOLDS.end();
+        judge.phase = judge.decide(false, way, 1);
+        // The same scene goes on.
+        for _ in 0..200 {
+            assert!(!judge.uses_thread(times([60, 0, 0])));
+        }
+        let mut frames = 0;
+        while !judge.uses_thread(times([APP_RUNS_HERE[frames % 2], 0, 0])) {
+            frames += 1;
+        }
+        assert!(frames < 2 * TRIAL as usize, "{frames}");
     }
 }
