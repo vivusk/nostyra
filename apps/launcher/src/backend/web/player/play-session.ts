@@ -25,6 +25,18 @@ type SessionError = NonNullable<SessionEndedEvent["error"]>;
 
 const slotLabel = (slot: StateSlotId) => (slot === "auto" ? "the resume point" : `slot ${slot}`);
 
+/** In-game saves that could be written nowhere. */
+function lostSaves(paths: string[]): SessionError {
+  const names = paths.map((path) => path.slice(path.lastIndexOf("/") + 1)).join(", ");
+  return {
+    kind: "core",
+    message: "Your last in-game save could not be stored",
+    detail:
+      `The browser may be out of storage. Not stored: ${names}. The files from before are unchanged.\n` +
+      "To make room, delete save states you do not need, or choose a Data folder on this computer in Settings.",
+  };
+}
+
 export class PlaySession {
   private readonly frame: PlayerFrame;
   private readonly sram: SramSync;
@@ -173,10 +185,8 @@ export class PlaySession {
     for (const timer of this.timers) clearTimeout(timer);
     document.removeEventListener("visibilitychange", this.onHidden);
     closeSlotPicker();
-    const parked = await this.sram.finish().catch((failure) => {
-      console.error("SRAM could not be parked", failure);
-      return [] as string[];
-    });
+    const { parked, lost } = await this.sram.finish();
+    const lostError = lost.length > 0 ? lostSaves(lost) : null;
     // After the in-game saves: a state can fill the storage.
     if (this.autoState && !error) {
       await writeWebState(this.launch.data, this.launch.savesDir, "auto", {
@@ -184,7 +194,7 @@ export class PlaySession {
         ...this.autoState,
       }).catch((failure) => {
         console.error("resume point not written", failure);
-        error = { kind: "core", message: "The resume point could not be saved", detail: `Continue may be missing or lead back to an earlier point.\n${String(failure)}` };
+        error = lostError ?? { kind: "core", message: "The resume point could not be saved", detail: `Continue may be missing or lead back to an earlier point.\n${String(failure)}` };
       });
     }
     this.frame.remove();
@@ -194,6 +204,7 @@ export class PlaySession {
         (failure) => console.error("play time not recorded", failure),
       );
     }
+    error ??= lostError;
     this.onEnd();
     if (parked.length > 0) emit(WEB_EVENTS.pendingSaves, { paths: parked });
     emit<SessionEndedEvent>("session-ended", { gameId: this.gameId, error });

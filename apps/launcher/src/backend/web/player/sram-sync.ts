@@ -3,7 +3,8 @@
 // own menu, and at exit — and only bytes whose CRC changed are written, atomically,
 // to the game's save folder (`sram-rule.ts` picks save.srm or save.web.srm). A busy
 // file (phase 00 D13) is retried after 1 s and 5 s, then at the next flush; bytes
-// still unwritten when the session ends are parked (pending-saves.ts), never lost.
+// still unwritten when the session ends are parked (pending-saves.ts); what cannot be
+// parked either (the browser's storage is full) is reported as lost.
 import type { DataDir } from "../fs/data-dir";
 import { crc32Update } from "./crc32-stream";
 import type { DataFileNames } from "./game-data-paths";
@@ -135,21 +136,27 @@ export class SramSync {
     return this.enabled && bytes && crcOf(bytes) !== this.written[kind] ? this.bytesOf(kind) : null;
   }
 
+  /** Every file on its own: one that fails does not keep the others from being written. */
   private async writeDirty(): Promise<void> {
+    const failures: unknown[] = [];
     for (const kind of Object.keys(this.latest)) {
       const bytes = this.dirty(kind);
-      if (!bytes) continue;
-      const path = this.pathOf(kind, bytes);
-      const memory = crcOf(this.latest[kind]);
-      if (kind === "sram") await this.keepLongerFile(path, bytes.length);
-      await this.data.writeFile(path, bytes);
-      this.written[kind] = memory;
-      // An older parked copy of this file must not beat these bytes at a retry.
-      await removePendingSave(path).catch((error) => console.warn(`stale pending save ${path} not removed`, error));
-      if (path.endsWith(`/${this.names.webSram}`)) this.facts.webSramExists = true;
-      else if (kind === "sram") this.facts.sramLength = bytes.length;
-      if (kind === "sram") [this.fileLength, this.resized] = [bytes.length, null];
+      if (bytes) await this.write(kind, bytes).catch((error) => failures.push(error));
     }
+    if (failures.length > 0) throw failures[0];
+  }
+
+  private async write(kind: Kind, bytes: Uint8Array): Promise<void> {
+    const path = this.pathOf(kind, bytes);
+    const memory = crcOf(this.latest[kind]);
+    if (kind === "sram") await this.keepLongerFile(path, bytes.length);
+    await this.data.writeFile(path, bytes);
+    this.written[kind] = memory;
+    // An older parked copy of this file must not beat these bytes at a retry.
+    await removePendingSave(path).catch((error) => console.warn(`stale pending save ${path} not removed`, error));
+    if (path.endsWith(`/${this.names.webSram}`)) this.facts.webSramExists = true;
+    else if (kind === "sram") this.facts.sramLength = bytes.length;
+    if (kind === "sram") [this.fileLength, this.resized] = [bytes.length, null];
   }
 
   /** The first write that shortens the file leaves a copy of it, as the desktop does. */
@@ -169,19 +176,25 @@ export class SramSync {
   }
 
   /** Last write at the end of the session; whatever still fails is parked for a
-   *  later retry. Resolves to the parked Data folder paths. */
-  async finish(): Promise<string[]> {
+   *  later retry. Resolves to the Data folder paths that are parked, and to those that
+   *  could not even be parked. */
+  async finish(): Promise<{ parked: string[]; lost: string[] }> {
     clearTimeout(this.retryTimer);
     await this.schedule();
-    const parked: string[] = [];
+    const [parked, lost]: [string[], string[]] = [[], []];
     for (const kind of Object.keys(this.latest)) {
       const bytes = this.dirty(kind);
       if (!bytes) continue;
       const path = this.pathOf(kind, bytes);
-      await parkPendingSave(path, bytes);
-      parked.push(path);
+      await parkPendingSave(path, bytes).then(
+        () => parked.push(path),
+        (error) => {
+          console.error(`${path} could not be parked`, error);
+          lost.push(path);
+        },
+      );
     }
     this.enabled = false;
-    return parked;
+    return { parked, lost };
   }
 }

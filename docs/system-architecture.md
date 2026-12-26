@@ -1515,7 +1515,8 @@ OPFS, desktop migrations unchanged); the desktop `nostyra.db` is never opened.
   (desktop never reads it). Write-back (`sram-sync.ts`): player `saveSaveFiles` bytes on the
   30 s flush, tab hidden, EJS menu and exit; CRC-compared, atomic `DataDir.writeFile`; failures
   retried 1 s / 5 s / next flush, still failing at exit → OPFS `pending-saves/saves/…` +
-  launcher banner (Retry; also retried at every start). mGBA `.rtc` ↔ `rtc.bin`.
+  launcher banner (Retry; also retried at every start). Each file is written and parked on its own; one that cannot be
+  parked either (browser storage full) is named in the error of the session. mGBA `.rtc` ↔ `rtc.bin`.
 - **States / resume** (EmulatorJS cores): `web-slot0..9` / `web-auto` `.state/.json/.png` in the same folder
   (wasm `web_state_stem`, sidecar `web_state_sidecar` with `build:"web"`, `core_version
   emulatorjs-4.2.3`, SRAM + patch CRCs); `web_state_refusal` refuses another core/build

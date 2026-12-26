@@ -849,7 +849,7 @@ web it is the only core of the system.
   Continue warns you when a card is newer; loading a slot does not. To keep the cards, first save a state in another slot.
 - **A save state has 29 MB**, so ten slots and the resume point of one game take about 320 MB. In a browser without a
   Data folder this counts against the browser's storage. If it is full, in-game saves come first, and Nostyra tells you
-  that the resume point could not be saved. **Run-ahead and rewind are off** (the pause menu says why).
+  what could not be saved, a memory card or the resume point. **Run-ahead and rewind are off** (the pause menu says why).
 - **Controllers**: four, with stick, analog triggers and vibration (not on the web). In a browser and on touch screens L and R always go all
   the way down. Nobody has tried vibration on a real controller yet.
 - **Several discs**: on desktop change them in the pause menu. If a disc cannot be started, Nostyra says so and you can
