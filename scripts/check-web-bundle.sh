@@ -33,7 +33,7 @@ for stem in $(tr -d '\r' < ../../scripts/own-cores.txt | awk '!/^#/ && NF { prin
         exit 1
     }
 done
-for f in licences.html browser-gate.js static-page.css notices/Nostyra-GPL-3.0.txt notices/THIRD-PARTY-RUST.txt notices/THIRD-PARTY-NPM.txt; do
+for f in licences.html browser-gate.js static-page.css notices/Nostyra-GPL-3.0.txt notices/NotoSans-OFL-1.1.txt notices/THIRD-PARTY-RUST.txt notices/THIRD-PARTY-NPM.txt; do
     [ -f "dist-web/$f" ] || {
         echo "error: dist-web/$f missing: build with scripts/build-web.* (writes public/notices/)" >&2
         exit 1

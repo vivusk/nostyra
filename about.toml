@@ -2,8 +2,8 @@
 # binaries (nostyra-launcher, nostyra-runner). Used by scripts/build-portable.ps1:
 #   cargo about generate --locked about.hbs -o THIRD-PARTY-RUST.html
 # and by scripts/generate-macos-notices.sh with the macOS targets and about-macos.hbs.
-# The web edition (scripts/build-web.mjs) uses it for crates/web-bindings with
-#   --target wasm32-unknown-unknown and the template about-web.hbs.
+# The web edition (scripts/generate-web-rust-notices.mjs) uses it for crates/web-bindings and
+#   its cores with --target wasm32-unknown-unknown and the template about-web.hbs.
 # M20 netplay: the runner links ggrs, matchbox_socket and the webrtc-rs tree (webrtc / rtc_*,
 # rustls, ring, async-tungstenite, smol); all MIT / Apache-2.0 / ISC / BSD-3-Clause /
 # Unicode-3.0, already accepted below. cargo-about scans the whole workspace, so the
