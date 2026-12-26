@@ -64,7 +64,7 @@ final class NintendoGeometryTests: XCTestCase {
     }
 
     func testNintendo64ControlsStayOutsideTheGame() {
-        for display in phones + tablets {
+        for display in phones + tablets + windows {
             let layout = layout("nostyra_n64", display)
             XCTAssertTrue(layout.frame.screens.isEmpty)
             assertControls("\(display)", display, layout, [layout.frame.game])
@@ -168,6 +168,21 @@ final class NintendoGeometryTests: XCTestCase {
             XCTAssertFalse(controlsBelow(kind: kind, width: 873, height: 393))
             XCTAssertFalse(controlsBelow(kind: kind, width: 1024, height: 768))
             if kind != .ds { XCTAssertFalse(controlsBelow(kind: kind, width: 829, height: 690)) }
+        }
+    }
+
+    /// Beside the game the bars do not count; below it they do, also in a wide window.
+    func testSafeAreaCountsWhereTheControlsAreBelow() {
+        let insets = Box(left: 5, top: 24, right: 6, bottom: 20)
+        let sides = Box(left: 5, top: 0, right: 6, bottom: 0)
+        func used(_ kind: PadKind, _ width: Int, _ height: Int) -> Box {
+            usedSafeArea(kind: kind, width: width, height: height, insets: insets)
+        }
+        XCTAssertEqual(used(.ds, 829, 690), insets)
+        XCTAssertEqual(used(.snes, 829, 690), sides)
+        for kind in PadKind.allCases {
+            XCTAssertEqual(used(kind, 690, 829), insets)
+            XCTAssertEqual(used(kind, 1133, 744), sides)
         }
     }
 

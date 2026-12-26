@@ -1,5 +1,7 @@
 #if os(iOS)
+#if canImport(NostyraFFI)
 import NostyraGameLogic
+#endif
 import UIKit
 
 /// Portrait top toolbar displaying the system chip, PS1 Analog toggle chip,

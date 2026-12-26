@@ -1,6 +1,8 @@
 #if os(iOS)
 import Foundation
+#if canImport(NostyraFFI)
 import NostyraGameLogic
+#endif
 
 /// Keeps CAMetalLayer drawable waits off the emulation thread.
 final class GameFramePresenter: @unchecked Sendable {
@@ -9,6 +11,7 @@ final class GameFramePresenter: @unchecked Sendable {
     private let condition = NSCondition()
     private let finished = DispatchSemaphore(value: 0)
     private var hasWork = false
+    private var redrawing = false
     private var stopping = false
 
     init(videoView: GameMetalView) {
@@ -31,6 +34,14 @@ final class GameFramePresenter: @unchecked Sendable {
         condition.unlock()
     }
 
+    /// Draws the last frame once more, for a view that has changed while the game is paused.
+    func redraw() {
+        condition.lock()
+        redrawing = true
+        condition.signal()
+        condition.unlock()
+    }
+
     /// Joins the worker before the emulation session releases the video surface.
     func stop() {
         condition.lock()
@@ -40,22 +51,25 @@ final class GameFramePresenter: @unchecked Sendable {
         finished.wait()
     }
 
-    private func waitForWork() -> Bool {
+    /// Nil: stop. True: also without a new frame.
+    private func waitForWork() -> Bool? {
         condition.lock()
         defer { condition.unlock() }
-        while !hasWork && !stopping {
+        while !hasWork && !redrawing && !stopping {
             condition.wait()
         }
+        defer { redrawing = false }
         hasWork = false
-        return !stopping
+        return stopping ? nil : redrawing
     }
 
     private func presentFrames() {
         defer { finished.signal() }
-        while waitForWork() {
-            frames.take { pixels, width, height, aspect in
-                videoView.render(pixels: pixels, width: width, height: height, displayAspect: aspect)
-            }
+        func draw(pixels: UnsafePointer<UInt32>, width: Int, height: Int, aspect: Float?) {
+            videoView.render(pixels: pixels, width: width, height: height, displayAspect: aspect)
+        }
+        while let redraw = waitForWork() {
+            if !frames.take(draw) && redraw { frames.takeAgain(draw) }
         }
     }
 }

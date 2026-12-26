@@ -1,6 +1,8 @@
 #if os(iOS)
 import Metal
+#if canImport(NostyraFFI)
 import NostyraGameLogic
+#endif
 import QuartzCore
 import UIKit
 
@@ -29,6 +31,8 @@ final class GameMetalView: UIView {
     }
     private var frames = Array(repeating: FrameSlot(), count: 3)
     private var nextFrame = 0
+    /// The last picture no longer fits. Called on the main thread.
+    var onResize: (() -> Void)?
 
     override init(frame: CGRect) {
         let gpu = MTLCreateSystemDefaultDevice()
@@ -62,7 +66,8 @@ final class GameMetalView: UIView {
             layer.contentsScale = scale
         }
         let targetSize = CGSize(width: max(1, pixelW), height: max(1, pixelH))
-        if layer.drawableSize != targetSize {
+        let resized = layer.drawableSize != targetSize
+        if resized {
             layer.drawableSize = targetSize
         }
         sizeLock.lock()
@@ -70,6 +75,7 @@ final class GameMetalView: UIView {
         drawableHeight = pixelH
         isSurfaceReady = pixelW > 0 && pixelH > 0
         sizeLock.unlock()
+        if resized { onResize?() }
     }
 
     /// Where the halves of the picture go, for a console with two screens; empty: one picture.

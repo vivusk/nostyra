@@ -132,7 +132,9 @@ final class AnalogStickView: UIView {
         activeTouch = touch
         downPoint = pt
         downTime = touch.timestamp
-        dragged = false
+        // Without a click there is no tap to wait for.
+        dragged = onClick == nil
+        if dragged { follow(pt) }
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -141,11 +143,7 @@ final class AnalogStickView: UIView {
         if hypot(pt.x - downPoint.x, pt.y - downPoint.y) > touchSlop {
             dragged = true
         }
-        if dragged {
-            let r = Float(min(bounds.width, bounds.height) * 0.5)
-            let vec = stickVector(dx: Float(pt.x - bounds.midX), dy: Float(pt.y - bounds.midY), radius: r)
-            update(x: vec.x, y: vec.y)
-        }
+        if dragged { follow(pt) }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -176,6 +174,12 @@ final class AnalogStickView: UIView {
         }
         clickReleaseWorkItem = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: item)
+    }
+
+    private func follow(_ pt: CGPoint) {
+        let r = Float(min(bounds.width, bounds.height) * 0.5)
+        let vec = stickVector(dx: Float(pt.x - bounds.midX), dy: Float(pt.y - bounds.midY), radius: r)
+        update(x: vec.x, y: vec.y)
     }
 
     private func update(x: Int32, y: Int32) {

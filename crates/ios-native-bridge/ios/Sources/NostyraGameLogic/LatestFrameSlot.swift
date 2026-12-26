@@ -14,6 +14,8 @@ public final class LatestFrameSlot {
     private var writeBuffer: [UInt32] = []
     private var readBuffer: [UInt32] = []
     private var dropped = 0
+    /// What `readBuffer` holds. Only the consumer uses it.
+    private var last: Frame?
 
     public init() {}
 
@@ -54,9 +56,16 @@ public final class LatestFrameSlot {
         pending = nil
         lock.unlock()
 
+        last = frame
+        takeAgain(body)
+        return true
+    }
+
+    /// The frame that was taken last, once more. Called by the consumer.
+    public func takeAgain(_ body: (UnsafePointer<UInt32>, Int, Int, Float?) -> Void) {
+        guard let frame = last else { return }
         readBuffer.withUnsafeBufferPointer {
             body($0.baseAddress!, frame.width, frame.height, frame.displayAspect)
         }
-        return true
     }
 }

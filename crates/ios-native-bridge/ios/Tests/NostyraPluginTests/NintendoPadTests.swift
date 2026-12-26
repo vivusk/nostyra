@@ -1,24 +1,25 @@
 import UIKit
 import XCTest
 
+/// A finger that a test puts where it wants.
+final class FakeFinger: UITouch {
+    var at: CGPoint
+    weak var root: UIView?
+
+    init(_ at: CGPoint, in root: UIView) {
+        self.at = at
+        self.root = root
+        super.init()
+    }
+
+    override func location(in view: UIView?) -> CGPoint { root?.convert(at, to: view) ?? at }
+    override var timestamp: TimeInterval { 1 }
+}
+
 /// Fingers on the pads of the Nintendo DS and the Nintendo 64, matching Android
 /// `NintendoControlsTest.kt`.
 @MainActor
 final class NintendoPadTests: XCTestCase {
-    private final class Finger: UITouch {
-        var at: CGPoint
-        weak var root: UIView?
-
-        init(_ at: CGPoint, in root: UIView) {
-            self.at = at
-            self.root = root
-            super.init()
-        }
-
-        override func location(in view: UIView?) -> CGPoint { root?.convert(at, to: view) ?? at }
-        override var timestamp: TimeInterval { 1 }
-    }
-
     /// The views of the game screen, stacked as there.
     private final class Pad {
         let controls = GameControlState()
@@ -27,7 +28,7 @@ final class NintendoPadTests: XCTestCase {
         let overlay: GamePadOverlayView
         let profile: PadProfile
         var layout: GameScreenLayout!
-        private var owners: [Finger: UIView] = [:]
+        private var owners: [FakeFinger: UIView] = [:]
 
         init(_ core: String) {
             profile = padProfile(core: core, systemLabel: nil)
@@ -57,20 +58,20 @@ final class NintendoPadTests: XCTestCase {
             return CGPoint(x: box.midX, y: box.midY)
         }
 
-        func press(_ at: CGPoint) -> Finger {
-            let finger = Finger(at, in: root)
+        func press(_ at: CGPoint) -> FakeFinger {
+            let finger = FakeFinger(at, in: root)
             let owner = root.hitTest(at, with: nil)
             owners[finger] = owner
             owner?.touchesBegan([finger], with: nil)
             return finger
         }
 
-        func move(_ finger: Finger, to at: CGPoint) {
+        func move(_ finger: FakeFinger, to at: CGPoint) {
             finger.at = at
             owners[finger]?.touchesMoved([finger], with: nil)
         }
 
-        func lift(_ finger: Finger) {
+        func lift(_ finger: FakeFinger) {
             owners.removeValue(forKey: finger)?.touchesEnded([finger], with: nil)
         }
 
@@ -187,5 +188,39 @@ final class NintendoPadTests: XCTestCase {
             pad.lift(z)
             XCTAssertEqual(pad.controls.buttons(), 0, name)
         }
+    }
+
+    /// A thumb often lands where it wants to push, and stays there.
+    func testNintendo64StickFollowsAThumbThatOnlyComesDown() {
+        for (width, height) in displays {
+            let pad = Pad("nostyra_n64")
+            pad.show(width, height)
+            let name = "\(width) x \(height)"
+            let box = pad.layout.controls.first { $0.placement.control == .stickL }!.box.cgRect
+            let edge = pad.press(CGPoint(x: box.maxX - 2, y: box.midY))
+            XCTAssertGreaterThan(pad.controls.sticks().0, 30_000, name)
+            pad.lift(edge)
+            XCTAssertEqual(pad.controls.sticks().0, 0, name)
+            let middle = pad.press(CGPoint(x: box.midX, y: box.midY))
+            XCTAssertEqual(pad.controls.sticks().0, 0, name)
+            pad.lift(middle)
+        }
+    }
+
+    /// The microphone and the pen are used with a controller connected, too.
+    func testOnlyHidingThePadLetsGo() {
+        let pad = Pad("nostyra_nds")
+        pad.show(873, 393)
+        let mic = PadButtonBit.l3.rawValue
+        let button = pad.press(pad.center(.a))
+        XCTAssertNotEqual(pad.controls.buttons(), 0)
+        pad.overlay.applyLayout(pad.layout, touchHidden: true)
+        XCTAssertEqual(pad.controls.buttons(), 0)
+        pad.controls.setBit(source: "touch:mic", bit: mic, pressed: true)
+        pad.controls.pen.touch(PenPixel(x: 9, y: 9))
+        pad.overlay.applyLayout(pad.layout, touchHidden: true)
+        XCTAssertEqual(pad.controls.buttons(), 1 << mic)
+        XCTAssertEqual(pad.controls.pen.next(), PenPixel(x: 9, y: 9))
+        pad.lift(button)
     }
 }

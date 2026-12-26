@@ -1,7 +1,9 @@
 #if os(iOS)
 import Darwin
 import Foundation
+#if canImport(NostyraFFI)
 import NostyraFFI
+#endif
 import UIKit
 
 /// Records a timed gameplay benchmark (default 10 minutes) and writes a JSON report

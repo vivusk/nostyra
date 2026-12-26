@@ -110,15 +110,27 @@ func isTablet(width: Int, height: Int, density: Float) -> Bool {
     Float(min(width, height)) / density >= tabletPoints
 }
 
-/// Safe and gesture boxes carry an inset distance on each edge.
-public func portraitFrame(width: Int, height: Int, safe: Box, density: Float) -> ScreenFrame {
+/// What of the safe area counts. Beside the game no control sits at the top or the bottom edge;
+/// with the controls below it the status bar and the home indicator are in the way.
+public func usedSafeArea(kind: PadKind, width: Int, height: Int, insets: Box) -> Box {
+    if controlsBelow(kind: kind, width: width, height: height) { return insets }
+    return Box(left: insets.left, top: 0, right: insets.right, bottom: 0)
+}
+
+/// Safe and gesture boxes carry an inset distance on each edge. `fitPad`: in a low window the
+/// pad shrinks until it fits under the toolbar.
+public func portraitFrame(
+    width: Int, height: Int, safe: Box, density: Float, fitPad: Bool = false
+) -> ScreenFrame {
     let content = contentBox(width: width, height: height, insets: safe)
     let toolbarHeight = min(toolbarSize * density, content.height)
     let gap = min(toolbarGap * density, content.height - toolbarHeight)
     let sectionHeight = portraitHeight * density
     let widthScale = min(content.width / (portraitWidth * density), maxScale)
     let fullGameHeight = content.width / gameAspect
-    let floor = min(widthScale, minScale, content.height / sectionHeight)
+    let smallestGame = content.height / 4
+    let padSpace = fitPad ? content.height - smallestGame - gap - toolbarHeight : content.height
+    let floor = min(widthScale, minScale, padSpace / sectionHeight)
     let fittingScale = (content.height - fullGameHeight - gap - toolbarHeight) / sectionHeight
     let scale = max(floor, min(fittingScale, widthScale))
     let gameHeight: Float
@@ -126,7 +138,7 @@ public func portraitFrame(width: Int, height: Int, safe: Box, density: Float) ->
         gameHeight = fullGameHeight
     } else {
         gameHeight = min(
-            max(content.height - gap - toolbarHeight - sectionHeight * scale, content.height / 4),
+            max(content.height - gap - toolbarHeight - sectionHeight * scale, smallestGame),
             fullGameHeight
         )
     }

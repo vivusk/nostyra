@@ -1,8 +1,10 @@
 #if os(iOS)
 import Darwin
 import Foundation
+#if canImport(NostyraFFI)
 import NostyraFFI
 import NostyraGameLogic
+#endif
 import os.signpost
 
 /// Owns the single emulation thread and all `nostyra_game_*` FFI calls.
@@ -27,7 +29,7 @@ final class GameEmulationThread {
     private let profileKind: PadKind
     private let displayAspect: Float?
     private let controls: GameControlState
-    private let videoView: GameMetalView
+    private let presenter: GameFramePresenter
     private let audio: GameAudioOutput
 
     let states: GameStateCommands
@@ -98,7 +100,7 @@ final class GameEmulationThread {
         self.profileKind = profileKind
         self.displayAspect = displayAspect
         self.controls = controls
-        self.videoView = videoView
+        self.presenter = GameFramePresenter(videoView: videoView)
         self.audio = audio
         self.states = GameStateCommands(statesPath: args.states)
         rewind.onAvailabilityChanged = { [weak self] in
@@ -123,6 +125,9 @@ final class GameEmulationThread {
         thread = worker
         worker.start()
     }
+
+    /// The view of the picture has changed.
+    func redraw() { presenter.redraw() }
 
     func setPaused(_ value: Bool) {
         stateLock.lock()
@@ -274,7 +279,6 @@ final class GameEmulationThread {
         var startedAt: Int64 = 0
         var playNanos: UInt64 = 0
         let frameClock = GameFrameClock()
-        let presenter = GameFramePresenter(videoView: videoView)
         presenter.start()
         var rumbleSchedule = RumbleSchedule()
 

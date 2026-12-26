@@ -23,6 +23,25 @@ final class LatestFrameSlotTests: XCTestCase {
         XCTAssertFalse(slot.take { _, _, _, _ in XCTFail("Unexpected frame") })
     }
 
+    func testTheLastFrameCanBeDrawnAgain() {
+        let slot = LatestFrameSlot()
+        slot.takeAgain { _, _, _, _ in XCTFail("Unexpected frame") }
+        [UInt32(7), 8].withUnsafeBufferPointer {
+            slot.submit(pixels: $0.baseAddress!, width: 1, height: 2, displayAspect: 2)
+        }
+        slot.takeAgain { _, _, _, _ in XCTFail("Not taken yet") }
+        slot.take { _, _, _, _ in }
+        for _ in 0..<2 {
+            var drawn: [UInt32] = []
+            slot.takeAgain { pixels, width, height, aspect in
+                XCTAssertEqual([width, height], [1, 2])
+                XCTAssertEqual(aspect, 2)
+                drawn = Array(UnsafeBufferPointer(start: pixels, count: 2))
+            }
+            XCTAssertEqual(drawn, [7, 8])
+        }
+    }
+
     func testSubmitDuringTakeDoesNotChangeBorrowedPixels() {
         let slot = LatestFrameSlot()
         [UInt32(1)].withUnsafeBufferPointer {

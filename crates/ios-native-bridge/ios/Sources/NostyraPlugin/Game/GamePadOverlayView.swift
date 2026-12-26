@@ -127,7 +127,7 @@ final class GamePadOverlayView: UIView {
     func applyLayout(_ layout: GameScreenLayout, touchHidden: Bool) {
         currentLayout = layout
         if touchHidden {
-            cancelAllTouches()
+            if !isHidden { cancelAllTouches() }
             isHidden = true
             return
         }

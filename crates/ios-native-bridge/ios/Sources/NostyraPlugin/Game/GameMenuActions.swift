@@ -1,6 +1,8 @@
 #if os(iOS)
 import Foundation
+#if canImport(NostyraFFI)
 import NostyraGameLogic
+#endif
 
 /// Current state rendered by `GameMenuSheetViewController`.
 /// `nil`: the pad has no analog mode, or the console no lid.

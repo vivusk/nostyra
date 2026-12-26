@@ -2,7 +2,9 @@
 import CoreHaptics
 import Foundation
 import GameController
+#if canImport(NostyraFFI)
 import NostyraGameLogic
+#endif
 
 /// Turns the motors of a connected controller, or of the phone while no controller has any.
 /// Orders come from the emulation thread; starting an engine takes time, so they are carried

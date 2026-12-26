@@ -215,14 +215,7 @@ targets:
       - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/SyncBookmarkStore.swift
       - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/SyncFolderIdentity.swift
       - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/SyncTreeIo.swift
-      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/Game/GameAudioRingBuffer.swift
-      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/Game/GameStateCommands.swift
-      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/Game/AnalogStickView.swift
-      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/Game/GamePadOverlayView.swift
-      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/Game/PadButtonView.swift
-      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/Game/PadControlStyle.swift
-      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/Game/PadStyle.swift
-      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/Game/PenView.swift
+      - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraPlugin/Game
       - path: ../../../../../crates/ios-native-bridge/ios/Sources/NostyraGameLogic
       - path: ../../../../../test-assets/achievements
         buildPhase: resources

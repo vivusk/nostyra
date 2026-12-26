@@ -96,7 +96,9 @@ public struct GameScreenLayout: Equatable, Sendable {
                 width: width, height: height, safe: safe, density: density, view: view, gestures: gestures
             )
         } else if below {
-            frame = portraitFrame(width: width, height: height, safe: safe, density: density)
+            frame = portraitFrame(
+                width: width, height: height, safe: safe, density: density, fitPad: profile.kind == .n64
+            )
         } else {
             frame = landscapeFrame(width: width, height: height, safe: safe, density: density, gestures: gestures)
         }

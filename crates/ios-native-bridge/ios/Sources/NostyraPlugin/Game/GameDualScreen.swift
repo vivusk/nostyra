@@ -1,7 +1,9 @@
 #if os(iOS)
 import Foundation
+#if canImport(NostyraFFI)
 import NostyraFFI
 import NostyraGameLogic
+#endif
 
 /// What a Nintendo DS has beside its buttons.
 final class GameDualScreen: @unchecked Sendable {

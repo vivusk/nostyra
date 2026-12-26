@@ -1,7 +1,9 @@
 #if os(iOS)
 import Foundation
 import GameController
+#if canImport(NostyraFFI)
 import NostyraGameLogic
+#endif
 
 /// Bridges MFi / Xbox / PlayStation Bluetooth controllers via `GCController` to `GameControlState`,
 /// including digital buttons, L3/R3, and dual analog thumbsticks.

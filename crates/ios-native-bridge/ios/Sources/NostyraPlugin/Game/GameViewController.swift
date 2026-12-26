@@ -1,5 +1,7 @@
 #if os(iOS)
+#if canImport(NostyraFFI)
 import NostyraGameLogic
+#endif
 import UIKit
 
 /// Fullscreen native game view controller hosting Metal video, audio, touch controls,
@@ -13,10 +15,10 @@ final class GameViewController: UIViewController {
     private let profile: PadProfile
     private let onLaunchResult: (Result<Void, Error>) -> Void
 
-    private let controls = GameControlState()
+    let controls = GameControlState()
     private let videoView = GameMetalView()
     private let audio = GameAudioOutput()
-    private lazy var emulation = GameEmulationThread(
+    private(set) lazy var emulation = GameEmulationThread(
         args: args,
         corePath: corePath,
         profileKind: profile.kind,
@@ -48,7 +50,8 @@ final class GameViewController: UIViewController {
         onFastForwardCancel: { [weak self] in self?.cancelFastForward() },
         onNextViewTap: { [weak self] in self?.showNextView() }
     )
-    private lazy var penView = PenView(pen: controls.pen)
+    /// Only a console with a second screen has one.
+    private lazy var penView = profile.kind == .ds ? PenView(pen: controls.pen) : nil
     private lazy var screenViews = GameScreenViews(statesPath: args.states)
     private lazy var rewindOverlay = GameRewindOverlay(
         onStepBack: { [weak self] completion in
@@ -60,6 +63,8 @@ final class GameViewController: UIViewController {
     )
     private let noticeBanner = GameNoticeBanner()
     private var controllerInput: GameControllerInput?
+    /// The touch controls hide then. A test says it itself, whatever is connected to the Mac.
+    lazy var hasController: () -> Bool = { [weak self] in self?.controllerInput?.hasConnectedController == true }
 
     private let saveRetryOverlay = UIView()
     private let saveRetryLabel = UILabel()
@@ -107,9 +112,10 @@ final class GameViewController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = PadStyle.color(PadStyle.screen)
 
+        videoView.onResize = { [weak self] in self?.emulation.redraw() }
         view.addSubview(videoView)
         // Under the pad, which lets every touch beside its buttons through.
-        view.addSubview(penView)
+        if let penView { view.addSubview(penView) }
         view.addSubview(padOverlay)
         view.addSubview(toolbar)
         view.addSubview(rewindOverlay)
@@ -173,24 +179,20 @@ final class GameViewController: UIViewController {
         super.viewDidLayoutSubviews()
         let bounds = view.bounds
         let safe = view.safeAreaInsets
-        let touchHidden = controllerInput?.hasConnectedController == true
+        let touchHidden = hasController()
         let portrait = bounds.height >= bounds.width
-        let safeBox = Box(
-            left: Float(safe.left),
-            top: Float(portrait ? safe.top : 0),
-            right: Float(safe.right),
-            bottom: Float(portrait ? safe.bottom : 0)
-        )
         let gesturesBox = Box(
             left: Float(safe.left),
             top: Float(safe.top),
             right: Float(safe.right),
             bottom: Float(safe.bottom)
         )
+        let width = Int(bounds.width.rounded())
+        let height = Int(bounds.height.rounded())
         let layout = GameScreenLayout.compute(
-            width: Int(bounds.width.rounded()),
-            height: Int(bounds.height.rounded()),
-            safe: safeBox,
+            width: width,
+            height: height,
+            safe: usedSafeArea(kind: profile.kind, width: width, height: height, insets: gesturesBox),
             gestures: gesturesBox,
             density: 1,
             profile: profile,
@@ -201,7 +203,7 @@ final class GameViewController: UIViewController {
         videoView.frame = layout.frame.game.cgRect
         let screens = layout.frame.screens.map(\.cgRect)
         videoView.showScreens(screens.map { $0.offsetBy(dx: -videoView.frame.minX, dy: -videoView.frame.minY) })
-        penView.frame = screens.last ?? .zero
+        penView?.frame = screens.last ?? .zero
         if let toolbarBox = layout.frame.toolbar {
             toolbar.frame = toolbarBox.cgRect
             toolbar.isHidden = false
@@ -418,7 +420,7 @@ final class GameViewController: UIViewController {
     /// The fingers may lie over something else in a moment: each has to come down again.
     private func releaseTouches() {
         padOverlay.cancelAllTouches()
-        penView.cancel()
+        penView?.cancel()
         controls.clearTouch()
         cancelHoldActions()
     }

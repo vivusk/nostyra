@@ -1,5 +1,7 @@
 #if os(iOS)
+#if canImport(NostyraFFI)
 import NostyraGameLogic
+#endif
 import UIKit
 
 /// Native iOS in-game pause menu presented as a `UISheetPresentationController` sheet on iPhone
@@ -342,7 +344,7 @@ final class GameMenuSheetViewController: UIViewController {
         let container = UIView()
         container.backgroundColor = PadStyle.color(PadStyle.control)
         container.layer.cornerRadius = 13
-        container.heightAnchor.constraint(equalToConstant: 56).isActive = true
+        container.heightAnchor.constraint(greaterThanOrEqualToConstant: 56).isActive = true
 
         let title = UILabel()
         title.text = name
@@ -351,6 +353,7 @@ final class GameMenuSheetViewController: UIViewController {
 
         let sub = UILabel()
         sub.text = detail
+        sub.numberOfLines = 0
         sub.font = UIFont.systemFont(ofSize: 12, weight: .regular)
         sub.textColor = PadStyle.color(PadStyle.softText)
 
@@ -360,6 +363,7 @@ final class GameMenuSheetViewController: UIViewController {
 
         toggle.accessibilityLabel = name
         toggle.onTintColor = Self.accent
+        toggle.setContentCompressionResistancePriority(.required, for: .horizontal)
         toggle.addTarget(self, action: action, for: .valueChanged)
 
         let inner = UIStackView(arrangedSubviews: [labels, toggle])
@@ -373,6 +377,7 @@ final class GameMenuSheetViewController: UIViewController {
             inner.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 14),
             inner.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -14),
             inner.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+            inner.topAnchor.constraint(greaterThanOrEqualTo: container.topAnchor, constant: 8),
         ])
         return container
     }
