@@ -46,6 +46,9 @@ pub(crate) const NOSTYRA_PSX_MULTITAP: &[MultitapSpec] = &[MultitapSpec {
     ..FOUR_PLAYERS
 }];
 
+/// Four controller ports on the console itself.
+pub(crate) const FOUR_PORTS: &[MultitapSpec] = &[FOUR_PLAYERS];
+
 /// Genesis Plus GX. Mega Drive: Sega Team Player (3 buttons) in port A, players on
 /// ports 0–3 (EA 4-Way Play `[1025, 1025]` would be a per-game override, later).
 /// Master System: Master Tap. Game Gear: one unit, one player. SG-1000: 2 pads.

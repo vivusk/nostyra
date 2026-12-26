@@ -4,7 +4,7 @@
 
 use crate::core_spec_types::{CoreSource, CoreSpec, MemoryCardSlot, SaveRamMirror, CORE_DEFAULTS};
 use crate::netplay_core_multitap::{
-    GENESIS_PLUS_GX_MULTITAP, MESEN_MULTITAP, NOSTYRA_PSX_MULTITAP, SNES9X_MULTITAP,
+    FOUR_PORTS, GENESIS_PLUS_GX_MULTITAP, MESEN_MULTITAP, NOSTYRA_PSX_MULTITAP, SNES9X_MULTITAP,
 };
 use crate::netplay_spec_types::{NetplaySupport, SINGLE_PLAYER};
 use crate::system_specs::AnalogSticks;
@@ -154,13 +154,14 @@ pub const NOSTYRA_NDS: CoreSpec = CoreSpec {
     ..OWN_CORE
 };
 
-/// Nintendo 64. Draws without a graphics card, unlike Mupen64Plus-Next.
+/// Nintendo 64. Draws without a graphics card, unlike Mupen64Plus-Next, and its states are
+/// exact: so it can be played online.
 pub const NOSTYRA_N64: CoreSpec = CoreSpec {
     id: "nostyra_n64",
     library_stem: "nostyra_n64_libretro",
     display_name: "Nostyra N64",
     systems: &["n64"],
-    netplay: NetplaySupport::No,
+    multitap: FOUR_PORTS,
     rumble: true,
     ..OWN_CORE
 };
