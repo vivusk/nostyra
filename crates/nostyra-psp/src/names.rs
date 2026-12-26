@@ -6,6 +6,8 @@ use std::fmt::Write;
 
 /// At the end of the names of files that are not complete yet.
 pub const UNFINISHED: &str = ".nostyra.tmp";
+/// What a browser writes beside a file until it is complete.
+const BROWSERS: &str = ".crswap";
 /// Of a path. It has to fit into a [`Handle`](crate::system::Handle).
 const MOST_NAME: usize = 127;
 /// Directories in each other, and a file in the last one.
@@ -48,8 +50,8 @@ pub fn unescape(name: &str) -> Vec<u8> {
 /// Files that the launcher and the web page keep beside the directory `PSP`: states, their
 /// pictures, copies. They are not on the console's memory stick.
 fn is_launchers(name: &str) -> bool {
-    const ENDINGS: [&str; 9] = [
-        ".state", ".json", ".png", ".srm", ".tmp", ".crswap", ".eeprom", ".mcd", ".rtc",
+    const ENDINGS: [&str; 8] = [
+        ".state", ".json", ".png", ".srm", ".tmp", ".eeprom", ".mcd", ".rtc",
     ];
     let name = name.to_ascii_lowercase();
     ENDINGS.iter().any(|ending| name.ends_with(ending))
@@ -69,11 +71,14 @@ pub fn is_name(part: &str) -> bool {
         && (stem.starts_with("COM") || stem.starts_with("LPT"))
         && stem.ends_with(|c: char| c.is_ascii_digit()));
     let is_bad = |c: char| !matches!(c, ' '..='~') || "/\\:*?\"<>|".contains(c);
+    let lower = part.to_ascii_lowercase();
     !part.is_empty()
         && !part.ends_with(['.', ' '])
         && !part.contains(is_bad)
         && !is_device
-        && !part.to_ascii_lowercase().ends_with(UNFINISHED)
+        && ![UNFINISHED, BROWSERS]
+            .iter()
+            .any(|ending| lower.ends_with(ending))
 }
 
 pub fn is_path(name: &str) -> bool {
@@ -108,6 +113,7 @@ mod tests {
             "a:b",
             "é",
             "X.nostyra.tmp",
+            "DATA.BIN.crswap",
         ] {
             assert!(!is_name(name), "{name:?}");
         }
