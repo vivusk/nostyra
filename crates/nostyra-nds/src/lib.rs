@@ -48,6 +48,7 @@ mod raster_band;
 mod raster_fill;
 mod raster_finish;
 mod raster_helper;
+mod raster_shadow;
 mod raster_span;
 #[cfg(test)]
 mod raster_tests;

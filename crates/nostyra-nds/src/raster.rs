@@ -8,6 +8,7 @@ use crate::gx_polygon::{List, Lists, Polygon, Vertex};
 use crate::memory::Memory;
 use crate::raster_band::Band;
 use crate::raster_helper::Helper;
+use crate::raster_shadow;
 use crate::raster_span::{Pixel, FOG};
 use crate::textures::{widen, Texture, Textures};
 use crate::video::{SCREEN, WIDTH};
@@ -337,5 +338,8 @@ impl Raster {
                 .push((u32::from(is_late) << 24 | by_line, i as u16));
         }
         self.order.sort_unstable();
+        if list.polygons().iter().any(raster_shadow::is_shadow) {
+            raster_shadow::put_behind_masks(&mut self.order, list.polygons());
+        }
     }
 }

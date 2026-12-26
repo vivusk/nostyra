@@ -91,7 +91,12 @@ impl Bench {
     }
 
     fn show(&mut self) {
-        self.run(0x50, &[1]);
+        self.show_with(1);
+    }
+
+    /// `flags` as for SWAP_BUFFERS.
+    fn show_with(&mut self, flags: u32) {
+        self.run(0x50, &[flags]);
         self.0.gx.vblank(0);
         let console = &mut self.0;
         console
@@ -531,6 +536,29 @@ fn there_is_no_shadow_without_a_mask() {
         bench.show();
         assert_eq!(bench.at(40, 40) == 31 << 24 | RED, !has_mask);
         assert_eq!(bench.at(75, 40), 31 << 24 | RED);
+    }
+}
+
+/// The console sorts polygons by their last line, and these shadows end above their masks.
+#[test]
+fn a_shadow_that_is_sorted_before_its_mask_is_seen() {
+    const SHADOW: u32 = 3 << 4 | 15 << 16;
+    let mut bench = Bench::new(BLENDS);
+    bench.color(0x1F);
+    bench.rectangle(0, [30, 30, 90, 150]);
+    bench.color(0);
+    for top in [30, 90] {
+        bench.attributes(SHADOW);
+        bench.rectangle(300, [30, top, 60, top + 30]);
+        bench.attributes(SHADOW | 2 << 24);
+        bench.rectangle(-300, [30, top, 90, top + 15]);
+    }
+    bench.show_with(0);
+    const LIT: u32 = 31 << 24 | RED;
+    for top in [30, 90] {
+        assert_ne!(bench.at(40, top + 10), LIT, "{top}");
+        assert_eq!(bench.at(75, top + 10), LIT, "{top}");
+        assert_eq!(bench.at(40, top + 20), LIT, "{top}");
     }
 }
 
