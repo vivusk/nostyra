@@ -8,6 +8,8 @@
 
 #![deny(unsafe_code)]
 
+#[cfg(unix)]
+mod descriptor_links;
 mod memory_files;
 mod paged_file;
 mod virtual_paths;
@@ -17,6 +19,8 @@ use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+#[cfg(unix)]
+pub use descriptor_links::link_to_descriptor;
 pub use memory_files::MemoryFiles;
 pub use paged_file::{PagedFile, ReadAt};
 pub use virtual_paths::lookup_key;
@@ -43,20 +47,33 @@ pub trait ContentFileSource {
     }
 }
 
-/// The OS file system (the default source).
+/// The OS file system (the default source). Links to open files
+/// (`descriptor_links`) are read through their descriptors.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct OsFiles;
 
 impl ContentFileSource for OsFiles {
     fn open(&self, path: &Path) -> io::Result<ContentFile> {
+        #[cfg(unix)]
+        if let Some(file) = descriptor_links::linked_file(path) {
+            return descriptor_links::reader(file?);
+        }
         Ok(Box::new(std::fs::File::open(path)?))
     }
 
     fn len(&self, path: &Path) -> io::Result<u64> {
+        #[cfg(unix)]
+        if let Some(file) = descriptor_links::linked_file(path) {
+            return Ok(file?.metadata()?.len());
+        }
         Ok(std::fs::metadata(path)?.len())
     }
 
     fn is_file(&self, path: &Path) -> bool {
+        #[cfg(unix)]
+        if let Some(file) = descriptor_links::linked_file(path) {
+            return file.is_ok();
+        }
         path.is_file()
     }
 
