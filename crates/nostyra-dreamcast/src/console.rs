@@ -140,7 +140,10 @@ impl Console {
         memory.ram.fill(0);
         memory.forget_everything();
         if let Err(error) = self.start() {
-            self.message = Some(error);
+            let error = error.trim_end_matches('.');
+            self.message = Some(format!(
+                "This disc cannot be started: {error}. Try another one."
+            ));
         }
     }
 
