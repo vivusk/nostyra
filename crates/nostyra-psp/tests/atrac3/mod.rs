@@ -13,6 +13,7 @@ pub const PIECES: [Piece; 2] = [
         Format {
             block: 192,
             is_shared: true,
+            is_single: false,
         },
         0x3C51_7D63_971A_89B8,
     ),
@@ -22,6 +23,7 @@ pub const PIECES: [Piece; 2] = [
         Format {
             block: 384,
             is_shared: false,
+            is_single: false,
         },
         0x780B_1F53_2D91_252F,
     ),

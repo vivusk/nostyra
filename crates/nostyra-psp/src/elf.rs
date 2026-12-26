@@ -2,6 +2,7 @@
 //! when it goes somewhere else, and what it imports.
 
 use crate::console::Console;
+use crate::memory::RAM;
 use crate::system::blocks::USER;
 use crate::system::IMPORTS;
 
@@ -48,6 +49,8 @@ pub struct Program {
     pub entry: u32,
     pub gp: u32,
     pub name: [u8; 32],
+    /// Where its first segment is, and how large that is.
+    pub place: [u32; 2],
 }
 
 struct Segment {
@@ -77,10 +80,15 @@ impl Console {
                 size: file.word(head(i) + 20),
             })
             .collect();
+        // Each piece of memory belongs to one of them.
+        let too_large = || "The program does not fit into memory.".to_owned();
+        let sum = segments.iter().map(|segment| u64::from(segment.size));
+        if sum.sum::<u64>() > RAM as u64 {
+            return Err(too_large());
+        }
         let is_movable = file.short(16) == RELOCATABLE;
         let end = |segment: &Segment| segment.address.saturating_add(segment.size);
         let last = segments.iter().map(end).max().unwrap_or(0);
-        let too_large = || "The program does not fit into memory.".to_owned();
         let base = if is_movable {
             let start = self.allocate_at(USER.start + 0x4000, last);
             start.ok_or_else(too_large)?
@@ -120,6 +128,10 @@ impl Console {
             // Each place changes once, however often its list is named.
             lists.sort_unstable();
             lists.dedup();
+            let sum = lists.iter().map(|[_, size]| *size as u64);
+            if sum.sum::<u64>() > data.len() as u64 {
+                return Err("The program is damaged.".to_owned());
+            }
             for [at, size] in lists {
                 self.relocate(file.piece(at, size), &segments, base);
             }
@@ -133,16 +145,23 @@ impl Console {
                 let offset = s.offset as u32;
                 (offset..offset.saturating_add(s.file_size as u32)).contains(&info)
             })
-            .map(|s| base + s.address + (info - s.offset as u32))
+            .map(|s| {
+                let inside = info.wrapping_sub(s.offset as u32);
+                base.wrapping_add(s.address).wrapping_add(inside)
+            })
             .ok_or("The program does not describe itself.")?;
         let mut name = [0; 32];
-        name[..28].copy_from_slice(&self.read_bytes(info + 4, 28));
-        let gp = self.read_word(info + 32);
-        self.link(self.read_word(info + 44), self.read_word(info + 48));
+        name[..28].copy_from_slice(&self.read_bytes(info.wrapping_add(4), 28));
+        let gp = self.read_word(info.wrapping_add(32));
+        let list = [44, 48].map(|at| self.read_word(info.wrapping_add(at)));
+        self.link(list[0].max(USER.start), list[1].min(USER.end));
         Ok(Program {
             entry: base.wrapping_add(file.word(24)),
             gp,
             name,
+            place: segments
+                .first()
+                .map_or([0; 2], |s| [base.wrapping_add(s.address), s.size]),
         })
     }
 
@@ -211,11 +230,11 @@ impl Console {
                     return;
                 }
                 self.kernel.import_count += 1;
-                self.kernel.imports[number as usize] = self.read_word(hashes + 4 * i);
+                self.kernel.imports[number as usize] = self.read_word(hashes.wrapping_add(4 * i));
                 self.kernel.import_libraries[number as usize] = library;
-                let place = places + 8 * i;
+                let place = places.wrapping_add(8 * i);
                 self.write_word(place, 0x03E0_0008);
-                self.write_word(place + 4, number << 6 | 0xC);
+                self.write_word(place.wrapping_add(4), number << 6 | 0xC);
             }
             at += (sizes & 0xFF).max(5) * 4;
         }
@@ -261,6 +280,34 @@ mod tests {
             put(&mut data, 0x400 + 8 * i, &entry);
         }
         data
+    }
+
+    #[test]
+    fn nobody_waits_for_a_program_that_is_made_up() {
+        let start = std::time::Instant::now();
+        // As many segments as there can be, each as large as memory.
+        let mut data = vec![0; 0x34 + 32 * 0xFFFF];
+        data[..4].copy_from_slice(b"\x7FELF");
+        put(&mut data, 16, &[8 << 16 | RELOCATABLE, 1, 0, 0x34]);
+        for (at, value) in [(42, 32_u16), (44, 0xFFFF)] {
+            data[at..at + 2].copy_from_slice(&value.to_le_bytes());
+        }
+        for i in 0..0xFFFF {
+            put(
+                &mut data,
+                0x34 + 32 * i,
+                &[1, 0, 0, 0, 0, 0x100_0000, 7, 16],
+            );
+        }
+        assert!(Console::with_program(data.clone()).is_err());
+        // One segment, and the same places to change again and again.
+        put(&mut data, 0x34, &[1, 0x34, 0, 0x34, 0x80, 0x100, 7, 16]);
+        for i in 1..0xFFFF {
+            let head = [RELOCATIONS, 8 * i as u32, 0, 0, 0x10_0000, 0, 0, 0];
+            put(&mut data, 0x34 + 32 * i, &head);
+        }
+        assert!(Console::with_program(data).is_err());
+        assert!(start.elapsed().as_secs() < 5);
     }
 
     fn words(data: Vec<u8>) -> [u32; 4] {

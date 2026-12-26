@@ -56,6 +56,8 @@ pub struct Console {
     program_path: String,
     /// Tells games apart.
     pub id: u64,
+    /// A state was loaded, and the date is still that of before.
+    pub is_loaded: bool,
 }
 
 impl Console {
@@ -124,6 +126,7 @@ impl Console {
             program: Vec::new(),
             program_path: path.to_owned(),
             id: 0,
+            is_loaded: false,
         };
         console.boot(&program)?;
         console.id = program.iter().fold(0xCBF2_9CE4_8422_2325, |id, &byte| {
@@ -143,6 +146,8 @@ impl Console {
             .unwrap_or([0; 128]);
         let program = self.load_program(program)?;
         self.kernel.gp = program.gp;
+        self.kernel.program = [program.place[0], program.place[1], program.entry];
+        self.kernel.program_name = program.name;
         self.find_functions();
         // The path of the program is its argument.
         let place = RETURNS + 0x100;
@@ -301,10 +306,13 @@ impl Console {
     }
 
     fn read_letters(&self, address: u32, most: usize) -> &[u8] {
-        let Some(place) = in_ram(address, 1) else {
+        let bytes = if let Some(place) = in_ram(address, 1) {
+            &self.memory.ram[place..]
+        } else if let Some(place) = Bus::in_scratch(address, 1) {
+            &self.bus.scratch[place..]
+        } else {
             return &[];
         };
-        let bytes = &self.memory.ram[place..];
         let bytes = &bytes[..bytes.len().min(most)];
         let end = bytes.iter().position(|&byte| byte == 0);
         &bytes[..end.unwrap_or(bytes.len())]

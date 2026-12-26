@@ -33,10 +33,16 @@ fn clock_offset() -> i64 {
 }
 
 impl Console {
-    /// The console is turned on now.
+    /// Has the console go on with the date of the player's clock. It is let run ahead or behind
+    /// a little: states may be loaded many times in a second, and time must not jump then.
     fn set_time(&mut self) {
-        if let Some(time) = local_time().and_then(|time| u64::try_from(time).ok()) {
-            self.kernel.start = time;
+        let Some(time) = local_time().and_then(|time| u64::try_from(time).ok()) else {
+            return;
+        };
+        // Far behind the year 9999, if the player's clock is that wrong.
+        let start = time.min(1 << 40).saturating_sub(self.clock / SECOND);
+        if start.abs_diff(self.kernel.start) > 2 {
+            self.kernel.start = start;
         }
     }
 }
@@ -95,6 +101,9 @@ impl Machine for Console {
     }
 
     fn step(&mut self, input: &Input, outputs: Outputs) {
+        if std::mem::take(&mut self.is_loaded) {
+            self.set_time();
+        }
         let [right, down, ..] = input.sticks[0];
         let far = |axis: i16| ((i32::from(axis) + 0x8000) >> 8) as u32;
         self.kernel.pad = [buttons(input.pads[0]), far(right) | far(down) << 8];
@@ -144,3 +153,31 @@ impl Machine for Console {
 }
 
 nostyra_core_kit::export_libretro_core!(Console);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nostyra_core_kit::SavedState;
+
+    /// Hours of play later, the state is loaded in a console that was just turned on.
+    #[test]
+    fn a_state_goes_on_with_the_date_of_the_day() {
+        let mut old = crate::system::idle_console();
+        old.clock = 10_000 * SECOND;
+        old.kernel.next_gap = old.clock + 1;
+        let mut state = vec![0; old.state_size()];
+        assert!(old.save_state(&mut state));
+        let mut console = crate::system::idle_console();
+        console.set_time();
+        let now = console.kernel.start;
+        assert!(console.load_state(&state) && console.is_loaded);
+        console.set_time();
+        let date = console.kernel.start + console.clock / SECOND;
+        assert!(date.abs_diff(now) <= 5, "{date} is not {now}");
+        // A little later or earlier, it does not jump.
+        let start = console.kernel.start;
+        console.clock += SECOND;
+        console.set_time();
+        assert_eq!(console.kernel.start, start);
+    }
+}

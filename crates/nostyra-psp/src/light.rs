@@ -1,9 +1,10 @@
 //! Colours of vertices that lights shine on.
 
 use crate::ge_state::{cmd, float, State};
-use crate::maths::power;
 
 type Three = [f32; 3];
+/// Red, green and blue up to 255.
+type Color = [i32; 3];
 
 pub fn dot(a: Three, b: Three) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
@@ -20,8 +21,34 @@ pub fn unit(a: Three) -> Three {
     }
 }
 
-fn color(bits: u32) -> Three {
-    [0, 8, 16].map(|at| (bits >> at & 0xFF) as f32 / 255.0)
+fn color(bits: u32) -> Color {
+    [0, 8, 16].map(|at| (bits >> at & 0xFF) as i32)
+}
+
+// How colours are multiplied and rounded, and the logarithm that is straight between the powers
+// of 2, were measured in PPSSPP.
+
+/// The product of two numbers up to 255 that stand for parts of 1.
+fn times(a: i32, b: i32) -> i32 {
+    ((2 * a + 1) * (2 * b + 1)) >> 10
+}
+
+/// A part of 1 as a number up to 255.
+fn part(value: f32) -> i32 {
+    ((value * 256.0) as i32).clamp(0, 255)
+}
+
+/// `x` to the power of `y`, nearly, for `x` from 0 to 1.
+fn power(x: f32, y: f32) -> f32 {
+    const ONE: i32 = 1.0_f32.to_bits() as i32;
+    if y <= 0.0 {
+        return 1.0;
+    }
+    if x <= 0.0 {
+        return 0.0;
+    }
+    let logarithm = (x.to_bits() as i32 - ONE) as f32 * y;
+    f32::from_bits(ONE.saturating_add(logarithm as i32).max(0) as u32)
 }
 
 struct Light {
@@ -35,21 +62,23 @@ struct Light {
     fading: Three,
     exponent: f32,
     limit: f32,
-    ambient: Three,
-    diffuse: Three,
-    specular: Three,
+    ambient: Color,
+    diffuse: Color,
+    specular: Color,
 }
 
 /// The lights of a drawing and the material they shine on.
 pub struct Lights {
     lights: Vec<Light>,
-    emissive: Three,
-    ambient: Three,
-    diffuse: Three,
-    specular: Three,
-    world: Three,
-    alpha: f32,
-    world_alpha: f32,
+    /// The way to the eye, which is far away in front of the picture.
+    eye: Three,
+    emissive: Color,
+    ambient: Color,
+    diffuse: Color,
+    specular: Color,
+    world: Color,
+    alpha: i32,
+    world_alpha: i32,
     shininess: f32,
     /// Which colours of the material vertices replace.
     from_vertex: u32,
@@ -83,13 +112,14 @@ impl Lights {
             .collect();
         Self {
             lights,
+            eye: unit([2, 5, 8].map(|i| state.view[i])),
             emissive: color(state.get(cmd::EMISSIVE)),
             ambient: color(state.get(cmd::AMBIENT)),
             diffuse: color(state.get(cmd::DIFFUSE)),
             specular: color(state.get(cmd::SPECULAR)),
             world: color(state.get(cmd::WORLD_AMBIENT)),
-            alpha: (state.get(cmd::AMBIENT_ALPHA) & 0xFF) as f32 / 255.0,
-            world_alpha: (state.get(cmd::WORLD_ALPHA) & 0xFF) as f32 / 255.0,
+            alpha: (state.get(cmd::AMBIENT_ALPHA) & 0xFF) as i32,
+            world_alpha: (state.get(cmd::WORLD_ALPHA) & 0xFF) as i32,
             shininess: float(state.get(cmd::SHININESS)),
             from_vertex: state.get(cmd::FROM_VERTEX) & 7,
             is_apart: state.is_on(cmd::SPECULAR_APART),
@@ -104,7 +134,7 @@ impl Lights {
             let given = color(own);
             if self.from_vertex & 1 != 0 {
                 ambient = given;
-                alpha = (own >> 24) as f32 / 255.0;
+                alpha = (own >> 24) as i32;
             }
             if self.from_vertex & 2 != 0 {
                 diffuse = given;
@@ -113,8 +143,9 @@ impl Lights {
                 specular = given;
             }
         }
-        let mut sum: Three = std::array::from_fn(|i| self.emissive[i] + self.world[i] * ambient[i]);
-        let mut shine = [0.0; 3];
+        let mut sum: Color =
+            std::array::from_fn(|i| self.emissive[i] + times(self.world[i], ambient[i]));
+        let mut shine = [0; 3];
         for light in &self.lights {
             let mut strength = 1.0;
             let to_light = if light.is_far {
@@ -133,7 +164,8 @@ impl Lights {
                 unit(way)
             };
             if light.is_spot {
-                let angle = -dot(light.direction, to_light);
+                // The direction is given from the thing to the light, too (measured in PPSSPP).
+                let angle = dot(light.direction, to_light);
                 strength *= if angle >= light.limit {
                     power(angle, light.exponent)
                 } else {
@@ -147,16 +179,16 @@ impl Lights {
             if light.is_powered {
                 front = power(front, self.shininess);
             }
+            let (near, lit) = (part(strength), part(strength * front));
             for i in 0..3 {
-                let light = light.ambient[i] * ambient[i] + light.diffuse[i] * diffuse[i] * front;
-                sum[i] += light * strength;
+                sum[i] += times(times(light.ambient[i], ambient[i]), near);
+                sum[i] += times(times(light.diffuse[i], diffuse[i]), lit);
             }
             if light.has_specular && front > 0.0 {
-                // The eye is far away in front of the picture.
-                let half = unit([to_light[0], to_light[1], to_light[2] + 1.0]);
-                let strength = strength * power(dot(normal, half).max(0.0), self.shininess);
+                let half = unit(std::array::from_fn(|i| to_light[i] + self.eye[i]));
+                let shining = part(strength * power(dot(normal, half).max(0.0), self.shininess));
                 for i in 0..3 {
-                    shine[i] += light.specular[i] * specular[i] * strength;
+                    shine[i] += times(times(light.specular[i], specular[i]), shining);
                 }
             }
         }
@@ -165,9 +197,9 @@ impl Lights {
                 *sum += std::mem::take(shine);
             }
         }
-        let byte = |value: f32| (value * 255.0 + 0.5) as u8;
+        let byte = |value: i32| value.min(255) as u8;
         let [red, green, blue] = sum.map(byte);
-        let alpha = byte(alpha * self.world_alpha);
+        let alpha = byte(times(alpha, self.world_alpha));
         let [r, g, b] = shine.map(byte);
         (
             u32::from_le_bytes([red, green, blue, alpha]),

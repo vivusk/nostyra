@@ -246,23 +246,24 @@ impl<'a> Warp<'a> {
             let [x, y, z] = vertex.position;
             let m = &self.view;
             let depth = m[2] * x + m[5] * y + m[8] * z + m[11];
-            fog = ((depth + self.fog[0]) * self.fog[1]).clamp(0.0, 1.0) * 255.0;
+            fog = ((depth + self.fog[0]) * self.fog[1]).clamp(0.0, 1.0) * 256.0;
         }
         let mut near_factor = 1.0;
         let texture = match self.texture_mode {
             1 => {
                 let source = match self.texture_source {
                     0 => vertex.position,
-                    1 => [vertex.texture[0], vertex.texture[1], 1.0],
+                    1 => [vertex.texture[0], vertex.texture[1], 0.0],
                     2 => unit(vertex.normal),
                     _ => vertex.normal,
                 };
                 let [s, t, q] = place(&self.state.texture, source);
-                if q != 0.0 {
+                if q > 0.0 {
                     near_factor = q;
                     [s / q, t / q]
                 } else {
-                    [s, t]
+                    // The last texel, as in PPSSPP.
+                    [1023.0 / 1024.0; 2]
                 }
             }
             2 => Lights::places(self.state, position, normal),
@@ -296,8 +297,14 @@ impl<'a> Warp<'a> {
             is_seen = (0.0..4096.0).contains(&across) && (0.0..4096.0).contains(&along);
             is_seen &= self.clamps_depth || (0.0..=65535.0).contains(&depth);
             if is_seen {
-                corner.x = (across * 16.0) as i32 - self.offset[0];
-                corner.y = (along * 16.0) as i32 - self.offset[1];
+                // Sixteenths are cut towards the middle of the picture (measured in PPSSPP).
+                // Numbers near the end of the range must not leave it.
+                let cut = |value: f32, center: f32| {
+                    let [value, center] = [value * near, center].map(|part| (part * 16.0) as i32);
+                    value.saturating_add(center).clamp(0, 1 << 16)
+                };
+                corner.x = cut(x * self.scale[0], self.center[0]) - self.offset[0];
+                corner.y = cut(y * self.scale[1], self.center[1]) - self.offset[1];
             }
             corner.depth = depth.clamp(0.0, 65535.0);
             corner.near *= near;
@@ -512,7 +519,7 @@ pub fn bake(chunk: &Chunk) -> Baked {
             shine: style.has_shine,
         };
         let state = &setup.state;
-        let hides = state.is_on(cmd::HIDES_BACKS) && !style.clears && !layout.is_flat;
+        let hides = state.is_on(cmd::HIDES_BACKS) && !style.clears;
         let mut builder = Builder {
             baked: &mut baked,
             warp,

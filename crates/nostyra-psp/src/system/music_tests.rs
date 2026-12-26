@@ -524,3 +524,76 @@ fn noise_does_no_harm() {
     }
     assert!(set > 10 && decoded > 10, "{set} {decoded}");
 }
+
+/// The song with one side: the first unit of each block is all that it has.
+fn single() -> Vec<u8> {
+    let mut song = SONG.to_vec();
+    song[22] = 1;
+    song
+}
+
+#[test]
+fn a_song_with_one_side_is_heard_on_both() {
+    let song = single();
+    let mut heard = [Vec::new(), Vec::new()];
+    let ways = [
+        ("sceAtracSetDataAndGetID", 2),
+        ("sceAtracSetMOutDataAndGetID", 1),
+    ];
+    for ((name, sides), heard) in ways.into_iter().zip(&mut heard) {
+        let mut c = idle_console();
+        c.write_bytes(FILE, &song);
+        assert_eq!(call(&mut c, name, &[FILE, song.len() as u32]), ID);
+        let words = ask(&mut c, "sceAtracGetOutputChannel", 1);
+        assert_eq!(words, (0, vec![sides]));
+        assert_eq!(ask(&mut c, "sceAtracGetChannel", 1), (0, vec![1]));
+        for _ in 0..4 {
+            let (result, samples, _) = decode(&mut c);
+            assert_eq!(result, 0);
+            // `decode` reads two sides.
+            let size = samples.len() / 2 * sides as usize;
+            heard.extend_from_slice(&samples[..size]);
+        }
+    }
+    let [both, one] = heard;
+    let (both, one) = (both.as_chunks::<4>().0, one.as_chunks::<2>().0);
+    assert_eq!(both.len(), one.len());
+    assert!(one.iter().any(|sample| *sample != [0; 2]));
+    for (both, one) in both.iter().zip(one) {
+        assert_eq!((&both[..2], &both[2..]), (&one[..], &one[..]));
+    }
+}
+
+#[test]
+fn a_song_with_two_sides_cannot_be_heard_as_one() {
+    let mut c = idle_console();
+    c.write_bytes(FILE, SONG);
+    let arguments = [FILE, SONG.len() as u32];
+    let new = call(&mut c, "sceAtracSetMOutDataAndGetID", &arguments);
+    assert_eq!(new, 0x8063_0019);
+    assert_eq!(call(&mut c, "sceAtracReleaseAtracID", &[ID]), 0x8063_0005);
+}
+
+/// What `sceAtracReinit` gives, and how many pieces there are then in ATRAC3+ and ATRAC3.
+#[test]
+fn a_program_can_have_other_numbers_of_pieces() {
+    for (normal, plus, result, places) in [
+        (0, 0, 0, [0, 0]),
+        (4, 1, 0, [1, 4]),
+        (6, 0, 0, [0, 6]),
+        (0, 6, 0x8000_0022, [3, 0]),
+        (3, 2, 0x8000_0022, [2, 2]),
+        (u32::MAX, u32::MAX, 0x8000_0022, [3, 0]),
+    ] {
+        let mut c = idle_console();
+        assert_eq!(call(&mut c, "sceAtracReinit", &[normal, plus]), result);
+        let count = |kind| {
+            let ids = (0..7).map(|_| call(&mut c, "sceAtracGetAtracID", &[kind]));
+            ids.filter(|id| *id < 6).count()
+        };
+        assert_eq!([0x1000, 0x1001].map(count), places);
+        if places != [0, 0] {
+            assert_eq!(call(&mut c, "sceAtracReinit", &[2, 2]), 0x8000_0021);
+        }
+    }
+}

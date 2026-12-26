@@ -1,17 +1,22 @@
-//! Dialogs that the system shows over the program's picture: saved games, and messages.
+//! Dialogs that the system shows over the program's picture: saved games and messages, and
+//! what all dialogs have in common. `keyboard.rs` has others.
 //!
 //! A program starts one, and asks for its state and calls its update for every picture until it
 //! is done. What the player does is taken from the pad in the update. Everything that decides
 //! what comes next is in the state; the pictures of it are not, and go over what is on the
 //! screen, never into video memory.
+//!
+//! There is one dialog at a time. What the functions return, and how long a dialog stays after
+//! the last press of a button, is from the same calls in PPSSPP.
 
+use super::dates::date;
 use super::savedata::{mode, result, Request};
-use super::utility::date;
-use super::Dialog;
+use super::{errors, Dialog, Kernel};
 use crate::console::{Console, HIGH, WIDE};
+use crate::cpu::reg;
 use crate::overlay::{Overlay, DARK, LIGHT, LINE_HIGH, WHITE};
 
-mod step {
+pub mod step {
     pub const NONE: u32 = 0;
     pub const BEGINS: u32 = 1;
     pub const RUNS: u32 = 2;
@@ -28,9 +33,19 @@ mod page {
     pub const QUESTION: u32 = 2;
     /// Why something is not possible. The result is in the first of the values.
     pub const NOTICE: u32 = 3;
+    /// It goes away. The result is in the first of the values.
+    pub const CLOSES: u32 = 4;
 }
 
-mod button {
+/// Updates between the press of a button and the end. With a quick press, the button is not
+/// down any more when the program looks at it again.
+const SAVEDATA_CLOSES: u32 = 12;
+pub const MESSAGE_CLOSES: u32 = 13;
+
+/// Which of its values says that this is the dialog that was started last.
+const IS_LATEST: usize = 3;
+
+pub mod button {
     pub const UP: u32 = 0x10;
     pub const RIGHT: u32 = 0x20;
     pub const DOWN: u32 = 0x40;
@@ -52,7 +67,11 @@ mod focus {
 
 /// Of the options of a message.
 const HAS_YES_AND_NO: u32 = 0x10;
+const HAS_OK: u32 = 0x20;
+const HAS_NO_WAY_BACK: u32 = 0x80;
 const BEGINS_WITH_NO: u32 = 0x100;
+/// The structure with a place for the answer. Old programs have a smaller one.
+const HAS_ANSWER: u32 = 580;
 
 /// What the player says to a message.
 mod answer {
@@ -74,19 +93,95 @@ enum Press {
     Side,
 }
 
-fn begin(parameters: u32) -> Dialog {
-    Dialog {
+/// A dialog of the kernel.
+pub type Which = fn(&mut Kernel) -> &mut Dialog;
+
+fn savedata(kernel: &mut Kernel) -> &mut Dialog {
+    &mut kernel.savedata
+}
+
+fn message(kernel: &mut Kernel) -> &mut Dialog {
+    &mut kernel.message
+}
+
+impl Kernel {
+    fn dialogs(&mut self) -> [&mut Dialog; 4] {
+        [
+            &mut self.savedata,
+            &mut self.message,
+            &mut self.keyboard,
+            &mut self.missing,
+        ]
+    }
+}
+
+impl Dialog {
+    /// It goes away after so many updates.
+    pub fn closes_after(&mut self, updates: u32) {
+        self.page = page::CLOSES;
+        self.left = updates;
+    }
+
+    pub fn is_closing(&self) -> bool {
+        self.page == page::CLOSES
+    }
+
+    /// Counts one update. Whether that was the last one.
+    pub fn is_closed_now(&mut self) -> bool {
+        self.left = self.left.saturating_sub(1);
+        self.left == 0
+    }
+}
+
+/// Starts a dialog, if there is none.
+pub fn start(c: &mut Console, which: Which) -> Result<(), u32> {
+    let kernel = &mut c.kernel;
+    // One that was shut down does not count, even if nobody has asked for its state since.
+    let is_there = |dialog: &Dialog| !matches!(dialog.status, step::NONE | step::ENDS);
+    if kernel.dialogs().into_iter().any(|dialog| is_there(dialog)) {
+        return Err(errors::DIALOG_BUSY);
+    }
+    for dialog in kernel.dialogs() {
+        *dialog = Dialog::default();
+    }
+    *which(kernel) = Dialog {
         status: step::BEGINS,
-        parameters,
+        parameters: c.cpu.r[reg::A0],
         left: 2,
         // What is held down now does not count.
         pressed: u32::MAX,
+        values: [0, 0, 0, 1],
         ..Dialog::default()
+    };
+    Ok(())
+}
+
+/// The dialog, if it is the one that was started last.
+pub fn latest(c: &mut Console, which: Which) -> Result<&mut Dialog, u32> {
+    let dialog = which(&mut c.kernel);
+    if dialog.values[IS_LATEST] == 0 {
+        return Err(errors::OTHER_DIALOG);
+    }
+    Ok(dialog)
+}
+
+pub fn end(c: &mut Console, which: Which) -> u32 {
+    match latest(c, which) {
+        Ok(dialog) if dialog.status == step::IS_DONE => {
+            dialog.status = step::ENDS;
+            0
+        }
+        Ok(_) => errors::DIALOG_BUSY,
+        Err(error) => error,
     }
 }
 
 /// The state goes on by one each time that the program asks for it.
-fn ask(dialog: &mut Dialog) -> u32 {
+pub fn ask(c: &mut Console, which: Which) -> u32 {
+    let dialog = match latest(c, which) {
+        Ok(dialog) => dialog,
+        Err(error) => return error,
+    };
     let now = dialog.status;
     dialog.status = match now {
         step::BEGINS => step::RUNS,
@@ -122,35 +217,50 @@ fn press(dialog: &mut Dialog, pad: u32, cross_accepts: bool) -> Press {
 }
 
 /// Whether the program wants the cross for yes.
-fn cross_accepts(c: &Console, parameters: u32) -> bool {
-    c.read_word(parameters + 8) == 1
+pub fn cross_accepts(c: &Console, parameters: u32) -> bool {
+    c.read_word(parameters.wrapping_add(8)) == 1
+}
+
+/// Brings the numbers of a damaged state back to where they can be. Others stay as they are.
+pub fn after_loading(kernel: &mut Kernel) {
+    for dialog in kernel.dialogs() {
+        dialog.page = dialog.page.min(page::CLOSES);
+        dialog.left = dialog.left.min(MESSAGE_CLOSES);
+        let goes_on = matches!(dialog.status, step::BEGINS | step::RUNS);
+        if goes_on && matches!(dialog.page, page::NONE | page::CLOSES) {
+            // What comes next comes after some more updates.
+            dialog.left = dialog.left.max(1);
+        }
+    }
 }
 
 // Saved games.
 
 pub fn start_savedata(c: &mut Console) -> u32 {
-    c.kernel.savedata = begin(c.a(0));
-    0
+    start(c, savedata).err().unwrap_or(0)
 }
 
 pub fn savedata_state(c: &mut Console) -> u32 {
-    ask(&mut c.kernel.savedata)
+    ask(c, savedata)
 }
 
 pub fn end_savedata(c: &mut Console) -> u32 {
-    c.kernel.savedata.status = step::ENDS;
-    0
+    end(c, savedata)
 }
 
 pub fn update_savedata(c: &mut Console) -> u32 {
-    if c.kernel.savedata.status != step::RUNS {
-        return 0;
+    match latest(c, savedata) {
+        Ok(dialog) if dialog.status == step::RUNS => {}
+        other => return other.err().unwrap_or(0),
     }
     let request = c.savedata_request();
     if c.kernel.savedata.left > 0 {
         c.kernel.savedata.left -= 1;
         if c.kernel.savedata.left == 0 {
-            c.open_savedata(&request);
+            match c.kernel.savedata.page {
+                page::CLOSES => c.finish_savedata(c.kernel.savedata.values[0]),
+                _ => c.open_savedata(&request),
+            }
         }
         return 0;
     }
@@ -170,7 +280,15 @@ impl Console {
         self.kernel.savedata.status = step::IS_DONE;
         self.kernel.savedata.page = page::NONE;
         self.say(&format!("Savedata: {result:#x}"));
-        self.write_word(parameters + 28, result);
+        self.write_word(parameters.wrapping_add(28), result);
+    }
+
+    /// The player has said what is to be done, and it is done.
+    fn close_savedata(&mut self, result: u32) {
+        let dialog = &mut self.kernel.savedata;
+        dialog.page = page::CLOSES;
+        dialog.values[0] = result;
+        dialog.left = SAVEDATA_CLOSES;
     }
 
     fn notice_savedata(&mut self, result: u32) {
@@ -240,7 +358,7 @@ impl Console {
         }
         let numbers = || (0..times.len()).filter(|&i| times[i].is_some());
         let empty = |i: &usize| times[*i].is_none();
-        let chosen = match self.read_word(request.at + 1480) {
+        let chosen = match self.read_word(request.at.wrapping_add(1480)) {
             focus::LAST => times.len().checked_sub(1),
             focus::LATEST => numbers().max_by_key(|&i| times[i]),
             focus::OLDEST => numbers().min_by_key(|&i| times[i]),
@@ -286,7 +404,7 @@ impl Console {
                     self.question_savedata(request, has_save);
                 }
             }
-            (page::LIST, Press::Back) => self.finish_savedata(result::CANCELLED),
+            (page::LIST, Press::Back) => self.close_savedata(result::CANCELLED),
             (page::QUESTION, Press::Side) => {
                 let dialog = &mut self.kernel.savedata;
                 dialog.says_yes = !dialog.says_yes;
@@ -299,11 +417,11 @@ impl Console {
                 self.kernel.savedata.page = page::LIST;
             }
             (page::QUESTION, Press::Accept | Press::Back) => {
-                self.finish_savedata(result::CANCELLED);
+                self.close_savedata(result::CANCELLED);
             }
-            (page::NOTICE, Press::Accept | Press::Back) => {
+            (page::NOTICE, Press::Back) => {
                 let result = self.kernel.savedata.values[0];
-                self.finish_savedata(result);
+                self.close_savedata(result);
             }
             _ => {}
         }
@@ -318,7 +436,7 @@ impl Console {
             _ => result::DELETE_NO_DATA,
         };
         if result == result::DONE {
-            self.finish_savedata(result);
+            self.close_savedata(result);
         } else {
             self.notice_savedata(result);
         }
@@ -334,54 +452,85 @@ fn no_data(mode: u32) -> u32 {
 
 // Messages.
 
+/// The options of a message. Old programs have something else in their place.
+fn options(c: &Console, parameters: u32) -> u32 {
+    if c.read_word(parameters) >= HAS_ANSWER {
+        c.read_word(parameters.wrapping_add(572))
+    } else {
+        0
+    }
+}
+
 pub fn start_message(c: &mut Console) -> u32 {
     let parameters = c.a(0);
-    c.kernel.message = begin(parameters);
-    let options = c.read_word(parameters + 572);
+    if let Err(error) = start(c, message) {
+        return error;
+    }
+    let options = options(c, parameters);
     c.kernel.message.says_yes = options & BEGINS_WITH_NO == 0;
-    let text = c.read_text(parameters + 60, 512);
+    let text = c.read_text(parameters.wrapping_add(60), 512);
     c.say(&format!("Message: {text}"));
     0
 }
 
 pub fn message_state(c: &mut Console) -> u32 {
-    ask(&mut c.kernel.message)
+    ask(c, message)
 }
 
 pub fn end_message(c: &mut Console) -> u32 {
-    c.kernel.message.status = step::ENDS;
-    0
+    end(c, message)
 }
 
+/// The program takes it away. Nobody has answered.
 pub fn abort_message(c: &mut Console) -> u32 {
-    if matches!(c.kernel.message.status, step::BEGINS | step::RUNS) {
-        finish_message(c, 0);
+    let dialog = match latest(c, message) {
+        Ok(dialog) => dialog,
+        Err(error) => return error,
+    };
+    if matches!(dialog.status, step::BEGINS | step::RUNS) && dialog.page != page::CLOSES {
+        close_message(dialog, 0);
     }
     0
 }
 
-fn finish_message(c: &mut Console, answer: u32) {
-    let parameters = c.kernel.message.parameters;
-    c.kernel.message.status = step::IS_DONE;
-    c.write_word(parameters + 28, 0);
-    c.write_word(parameters + 576, answer);
+fn close_message(dialog: &mut Dialog, answer: u32) {
+    dialog.values[0] = answer;
+    dialog.closes_after(MESSAGE_CLOSES);
+}
+
+fn finish_message(c: &mut Console) {
+    let dialog = &mut c.kernel.message;
+    dialog.status = step::IS_DONE;
+    let (parameters, answer) = (dialog.parameters, dialog.values[0]);
+    c.write_word(parameters.wrapping_add(28), 0);
+    if c.read_word(parameters) >= HAS_ANSWER {
+        c.write_word(parameters.wrapping_add(576), answer);
+    }
 }
 
 pub fn update_message(c: &mut Console) -> u32 {
-    if c.kernel.message.status != step::RUNS {
+    let dialog = match latest(c, message) {
+        Ok(dialog) if dialog.status == step::RUNS => dialog,
+        other => return other.err().unwrap_or(0),
+    };
+    if dialog.is_closing() {
+        if dialog.is_closed_now() {
+            finish_message(c);
+        }
         return 0;
     }
-    let parameters = c.kernel.message.parameters;
+    let parameters = dialog.parameters;
     let (pad, accepts) = (c.kernel.pad[0], cross_accepts(c, parameters));
-    let press = press(&mut c.kernel.message, pad, accepts);
-    let is_question = c.read_word(parameters + 572) & HAS_YES_AND_NO != 0;
-    let says_yes = c.kernel.message.says_yes;
-    match press {
-        Press::Side if is_question => c.kernel.message.says_yes = !says_yes,
-        Press::Accept if is_question && says_yes => finish_message(c, answer::YES),
-        Press::Accept if is_question => finish_message(c, answer::NO),
-        // All that others have is a way back.
-        Press::Accept | Press::Back => finish_message(c, answer::BACK),
+    let options = options(c, parameters);
+    let is_question = options & HAS_YES_AND_NO != 0;
+    let dialog = &mut c.kernel.message;
+    match press(dialog, pad, accepts) {
+        Press::Side if is_question => dialog.says_yes = !dialog.says_yes,
+        Press::Accept if is_question && !dialog.says_yes => close_message(dialog, answer::NO),
+        Press::Accept if is_question || options & HAS_OK != 0 => {
+            close_message(dialog, answer::YES);
+        }
+        Press::Back if options & HAS_NO_WAY_BACK == 0 => close_message(dialog, answer::BACK),
         _ => {}
     }
     0
@@ -403,24 +552,36 @@ impl Console {
     pub fn show_dialogs(&mut self) {
         // Drawing borrows it, and the saved games.
         let mut picture = std::mem::take(&mut self.picture);
-        if self.kernel.savedata.status == step::RUNS && self.kernel.savedata.page != page::NONE {
+        let is_there = |dialog: &Dialog| dialog.status == step::RUNS && dialog.page != page::CLOSES;
+        if is_there(&self.kernel.savedata) && self.kernel.savedata.page != page::NONE {
             let request = self.savedata_request();
             let mut overlay = Overlay::new(&mut picture, WIDE, HIGH);
             self.show_savedata(&request, &mut overlay);
         }
-        if self.kernel.message.status == step::RUNS {
+        if is_there(&self.kernel.message) {
             let parameters = self.kernel.message.parameters;
             let mut overlay = Overlay::new(&mut picture, WIDE, HIGH);
-            let text = if self.read_word(parameters + 52) == 0 {
-                format!("Error {:08X}", self.read_word(parameters + 56))
+            let text = if self.read_word(parameters.wrapping_add(52)) == 0 {
+                format!("Error {:08X}", self.read_word(parameters.wrapping_add(56)))
             } else {
-                self.read_text(parameters + 60, 512)
+                self.read_text(parameters.wrapping_add(60), 512)
             };
-            let options = self.read_word(parameters + 572);
+            let options = options(self, parameters);
             let is_question = options & HAS_YES_AND_NO != 0;
             let says_yes = self.kernel.message.says_yes;
             overlay.message(&text, is_question.then_some(says_yes));
-            overlay.hints(cross_accepts(self, parameters), is_question);
+            overlay.hints(
+                cross_accepts(self, parameters),
+                options & (HAS_YES_AND_NO | HAS_OK) != 0,
+            );
+        }
+        if is_there(&self.kernel.keyboard) {
+            self.show_keyboard(&mut Overlay::new(&mut picture, WIDE, HIGH));
+        }
+        if is_there(&self.kernel.missing) {
+            let mut overlay = Overlay::new(&mut picture, WIDE, HIGH);
+            overlay.message("This function of the system is not available here.", None);
+            overlay.hints(cross_accepts(self, self.kernel.missing.parameters), false);
         }
         self.picture = picture;
     }

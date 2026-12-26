@@ -1,7 +1,7 @@
 //! Threads: who runs, who waits and for what, callbacks, and interrupts.
 
 use super::sync::is_queue;
-use super::{errors, object, own, status, wait, Interrupt, Object, Thread, Wait};
+use super::{errors, events, object, own, status, wait, Interrupt, Object, Thread, Wait};
 use super::{INTERRUPT_STACK, RETURNS, THREADS};
 use crate::clock::{MICROSECOND, NEVER};
 use crate::console::Console;
@@ -269,6 +269,12 @@ impl Console {
 
     // Interrupts.
 
+    /// How many functions may still be made to wait for being called.
+    pub fn interrupts_left(&self) -> usize {
+        let count = self.kernel.interrupt_count as usize;
+        self.kernel.interrupts.len().saturating_sub(count)
+    }
+
     /// Has a function of the program called as soon as possible.
     pub fn interrupt(&mut self, interrupt: Interrupt) {
         let count = self.kernel.interrupt_count as usize;
@@ -463,6 +469,7 @@ impl Console {
             },
             wait::LIST => (self.list_state(object).unwrap_or(0) == 0).then_some(0),
             wait::DRAWING => self.first_list().is_none().then_some(0),
+            wait::VOLATILE => self.take_volatile(wanted[0], wanted[1]).then_some(0),
             _ => self.take(number, kind, object, wanted),
         }
     }
@@ -518,6 +525,7 @@ impl Console {
         thread.wakeups = 0;
         thread.callback = 0;
         thread.wait = Wait::default();
+        self.tell_event(events::CREATED, uid);
         uid
     }
 
@@ -557,9 +565,10 @@ impl Console {
         let stack = thread.stack;
         self.write_bytes(place, &bytes);
         self.fill(top, STACK_TOP, 0);
-        self.write_word(top + 0xC0, uid);
-        self.write_word(top + 0xC8, stack);
+        self.write_word(top.wrapping_add(0xC0), uid);
+        self.write_word(top.wrapping_add(0xC8), stack);
         self.ready(number);
+        self.tell_event(events::STARTED, uid);
         0
     }
 
@@ -573,6 +582,8 @@ impl Console {
         let uid = thread.uid;
         self.serve(wait::THREAD_END, uid);
         self.release_locks(uid);
+        self.free_locals(0, uid);
+        self.tell_event(events::ENDED, uid);
         // It may have stood in front of others.
         self.serve(kind, object);
     }
@@ -580,9 +591,10 @@ impl Console {
     pub fn delete_thread(&mut self, number: usize) {
         let thread = &mut self.kernel.threads[number];
         thread.status = status::FREE;
-        thread.uid = 0;
+        let uid = std::mem::take(&mut thread.uid);
         let stack = thread.stack;
         self.free(stack);
+        self.tell_event(events::DELETED, uid);
         if self.kernel.current as usize == number {
             self.kernel.current = THREADS as u32;
         }
@@ -639,16 +651,31 @@ pub fn delete(c: &mut Console) -> u32 {
     }))
 }
 
+/// Another thread than the one that runs.
+fn another(c: &Console, uid: u32) -> Result<usize, u32> {
+    let number = number(c, uid)?;
+    if uid == 0 || number == c.kernel.current as usize {
+        return Err(errors::ILLEGAL_THREAD);
+    }
+    Ok(number)
+}
+
 pub fn terminate(c: &mut Console) -> u32 {
-    result(number(c, c.a(0)).map(|number| {
-        c.end_thread(number, errors::WAIT_CANCELLED);
-        0
+    result(another(c, c.a(0)).and_then(|number| {
+        // A thread ends only once.
+        if c.kernel.threads[number].status == status::DORMANT {
+            return Err(errors::DORMANT);
+        }
+        c.end_thread(number, errors::TERMINATED);
+        Ok(0)
     }))
 }
 
 pub fn terminate_and_delete(c: &mut Console) -> u32 {
-    result(number(c, c.a(0)).map(|number| {
-        c.end_thread(number, errors::WAIT_CANCELLED);
+    result(another(c, c.a(0)).map(|number| {
+        if c.kernel.threads[number].status != status::DORMANT {
+            c.end_thread(number, errors::TERMINATED);
+        }
         c.delete_thread(number);
         0
     }))

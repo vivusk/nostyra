@@ -59,6 +59,20 @@ impl<'a> Overlay<'a> {
         self.blend_rows(top, rows, 0x40_60A0, 150);
     }
 
+    /// Behind a key that is chosen.
+    pub fn field(&mut self, left: usize, top: usize, wide: usize, high: usize) {
+        for line in self
+            .picture
+            .chunks_exact_mut(self.wide)
+            .skip(top)
+            .take(high)
+        {
+            for dot in line.iter_mut().skip(left).take(wide) {
+                *dot = mix(*dot, 0x40_60A0, 220);
+            }
+        }
+    }
+
     fn width(text: &str) -> usize {
         let advance = |letter| font().map_or(0.0, |font| font.metrics(letter, SIZE).advance_width);
         text.chars().map(advance).sum::<f32>() as usize
@@ -136,6 +150,11 @@ impl<'a> Overlay<'a> {
         }
     }
 
+    /// A line at the lower end, so many lines above the last.
+    pub fn line(&mut self, above: usize, text: &str) {
+        self.center(self.high - (above + 1) * LINE_HIGH - 6, LIGHT, text);
+    }
+
     /// What the buttons do, at the lower end.
     pub fn hints(&mut self, cross_accepts: bool, has_choice: bool) {
         let (accept, back) = if cross_accepts {
@@ -148,7 +167,7 @@ impl<'a> Overlay<'a> {
         } else {
             format!("{back}: Back")
         };
-        self.center(self.high - LINE_HIGH - 6, LIGHT, &text);
+        self.line(0, &text);
     }
 }
 

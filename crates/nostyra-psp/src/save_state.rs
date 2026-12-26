@@ -66,6 +66,8 @@ impl Console {
             kernel.megahertz[1].clamp(1, 166),
         ];
         kernel.after_loading();
+        crate::system::dialog::after_loading(kernel);
+        self.is_loaded = true;
         // The memory stick is not in the state. What was written of a file until then may not
         // be there any more, or be of another one.
         self.stick.discard_drafts();

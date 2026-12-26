@@ -2,13 +2,17 @@
 //! instruction that has a number; which function that is, the program's own list says.
 
 pub mod blocks;
+pub mod dates;
 pub mod dialog;
 pub mod digests;
 pub mod errors;
+pub mod events;
 pub mod files;
 pub mod film;
 pub mod fonts;
 pub mod graphics;
+pub mod keyboard;
+pub mod locals;
 pub mod locks;
 pub mod mail;
 pub mod mixer;
@@ -17,6 +21,7 @@ pub mod pipes;
 pub mod pools;
 pub mod report;
 pub mod savedata;
+pub mod settings;
 pub mod sound;
 pub mod sync;
 pub mod table;
@@ -82,6 +87,8 @@ pub mod wait {
     pub const FILE: u8 = 15;
     pub const PAD: u8 = 16;
     pub const LIGHT: u8 = 17;
+    pub const LOCALS: u8 = 18;
+    pub const VOLATILE: u8 = 19;
 }
 
 #[derive(Clone, Copy)]
@@ -194,6 +201,10 @@ pub mod object {
     /// The library for fonts, and an open font.
     pub const LETTERS: u8 = 14;
     pub const FONT: u8 = 15;
+    pub const EVENT_HANDLER: u8 = 16;
+    /// Memory that each thread has a block of, and such a block.
+    pub const LOCALS: u8 = 17;
+    pub const LOCAL: u8 = 18;
 }
 
 /// Numbers of an object.
@@ -297,6 +308,8 @@ pub struct Handle {
     pub busy_until: u64,
     pub has_result: bool,
     pub closes: bool,
+    /// The program has wanted to close it while it was busy, and may never come back.
+    pub is_left: bool,
 }
 
 impl Default for Handle {
@@ -313,11 +326,12 @@ impl Default for Handle {
             busy_until: 0,
             has_result: false,
             closes: false,
+            is_left: false,
         }
     }
 }
 
-state_fields!(Handle: is_used, kind, flags, place, name, size, at, result, busy_until, has_result, closes);
+state_fields!(Handle: is_used, kind, flags, place, name, size, at, result, busy_until, has_result, closes, is_left);
 
 /// One of the eight channels, or the ninth that takes everything at once.
 #[derive(Clone, Copy, Default)]
@@ -378,6 +392,9 @@ pub struct Kernel {
     /// Handlers for the gap between pictures: entry, argument, and whether they are on.
     pub gap_handlers: [[u32; 3]; 32],
     pub gp: u32,
+    /// Where the program is, how large that is, and where it begins.
+    pub program: [u32; 3],
+    pub program_name: [u8; 32],
     /// The one that the system itself has made for the program.
     pub first_thread: u32,
 
@@ -395,7 +412,8 @@ pub struct Kernel {
     pub handles: [Handle; HANDLES],
     /// The folder for paths that do not say where they begin.
     pub folder: Text,
-    /// When the console was turned on, in seconds since 1970 on the player's clock.
+    /// When the console was turned on, in seconds since 1970 on the player's clock. States do
+    /// not have it: they go on with the date of the day.
     pub start: u64,
     pub channels: [Channel; 9],
     pub pad: [u32; 2],
@@ -403,12 +421,21 @@ pub struct Kernel {
     pub has_new_pad: bool,
     pub savedata: Dialog,
     pub message: Dialog,
+    pub keyboard: Dialog,
+    /// For what is not there: see `keyboard.rs`.
+    pub missing: Dialog,
+    /// What the player has typed so far, with a zero behind it.
+    pub typed: [u16; keyboard::MOST_LETTERS],
     pub megahertz: [u32; 2],
     pub has_volatile: bool,
     pub umd_callback: u32,
+    /// What the program has set and may ask for: see `settings.rs`.
+    pub settings: [u32; 8],
     pub film: film::Film,
     pub mixer: mixer::Mixer,
     pub music: music::Player,
+    /// How many pieces there can be in ATRAC3+, and in ATRAC3.
+    pub music_places: [u32; 2],
 
     /// How many threads and objects there are at most: behind them the tables are empty.
     /// These come from the tables and are not in a state.
@@ -453,6 +480,8 @@ impl StateItem for Kernel {
             may_switch,
             gap_handlers,
             gp,
+            program,
+            program_name,
             first_thread,
             next_gap,
             gaps,
@@ -465,19 +494,23 @@ impl StateItem for Kernel {
             stop,
             handles,
             folder,
-            start,
             channels,
             pad,
             pad_before,
             has_new_pad,
             savedata,
             message,
+            keyboard,
+            missing,
+            typed,
             megahertz,
             has_volatile,
             umd_callback,
+            settings,
             film,
             mixer,
             music,
+            music_places,
         );
     }
 }
@@ -504,6 +537,8 @@ impl Kernel {
             may_switch: true,
             gap_handlers: [[0; 3]; 32],
             gp: 0,
+            program: [0; 3],
+            program_name: [0; 32],
             first_thread: 0,
             next_gap: PICTURE,
             gaps: 0,
@@ -523,12 +558,17 @@ impl Kernel {
             has_new_pad: false,
             savedata: Dialog::default(),
             message: Dialog::default(),
+            keyboard: Dialog::default(),
+            missing: Dialog::default(),
+            typed: [0; keyboard::MOST_LETTERS],
             megahertz: [222, 111],
             has_volatile: false,
             umd_callback: 0,
+            settings: settings::FIRST,
             film: film::Film::default(),
             mixer: mixer::Mixer::default(),
             music: music::Player::default(),
+            music_places: music::USUAL_PLACES,
             threads_end: 0,
             objects_end: 0,
         }
@@ -638,3 +678,11 @@ mod desk;
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod objects_tests;
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod dates_tests;
+#[cfg(test)]
+mod noise_tests;
+#[cfg(test)]
+mod settings_tests;

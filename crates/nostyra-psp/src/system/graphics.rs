@@ -213,6 +213,11 @@ impl Console {
         uid
     }
 
+    /// The first list waits for the program to write more of it.
+    pub fn is_stalled(&self) -> bool {
+        self.first_list().is_some() && self.kernel.drawn_at == NEVER
+    }
+
     pub fn list_state(&self, uid: u32) -> Option<u32> {
         let list = self.kernel.lists.iter().find(|list| list.uid == uid)?;
         Some(if list.is_done {
@@ -277,7 +282,11 @@ pub fn sync_list(c: &mut Console) -> u32 {
 pub fn sync_drawing(c: &mut Console) -> u32 {
     let is_done = c.first_list().is_none();
     if c.a(0) == 1 {
-        return if is_done { 0 } else { 2 };
+        return match (is_done, c.is_stalled()) {
+            (true, _) => 0,
+            (_, false) => 2,
+            (_, true) => 3,
+        };
     }
     if is_done {
         return 0;
@@ -308,7 +317,7 @@ pub fn go_on(c: &mut Console) -> u32 {
 /// The functions that hear of messages in lists.
 pub fn set_callback(c: &mut Console) -> u32 {
     let from = c.a(0);
-    let values = [0, 1, 2, 3].map(|i| c.read_word(from + 4 * i));
+    let values = [0, 1, 2, 3].map(|i| c.read_word(from.wrapping_add(4 * i)));
     let [a, b, d, e] = values;
     let uid = c
         .kernel
@@ -413,7 +422,8 @@ pub fn current_line(c: &mut Console) -> u32 {
 }
 
 pub fn count_lines(c: &mut Console) -> u32 {
-    c.kernel.gaps.wrapping_mul(286).wrapping_add(line(c))
+    let lines = c.kernel.gaps.wrapping_mul(286).wrapping_add(line(c));
+    lines.wrapping_add(super::settings::lines(c))
 }
 
 pub fn pictures_per_second(c: &mut Console) -> u32 {

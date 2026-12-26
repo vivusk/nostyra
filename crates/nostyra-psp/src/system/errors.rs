@@ -2,14 +2,24 @@
 
 pub const ILLEGAL_ADDRESS: u32 = 0x8000_0103;
 pub const ILLEGAL_VALUE: u32 = 0x8000_0104;
+/// A date that does not exist, and a month or year that does not.
+pub const ILLEGAL_DATE: u32 = 0x8000_01FE;
+pub const ILLEGAL_DATE_ARGUMENT: u32 = 0x8000_01FF;
 pub const NOT_SUPPORTED: u32 = 0x8000_0003;
 pub const NOT_FOUND: u32 = 0x8001_0002;
 pub const FILE_EXISTS: u32 = 0x8001_0011;
 pub const NO_SPACE: u32 = 0x8001_001C;
-pub const BAD_FILE: u32 = 0x8001_0009;
+pub const NO_ACCESS: u32 = 0x8001_000D;
 pub const BAD_ARGUMENT: u32 = 0x8001_0016;
 pub const TOO_MANY_FILES: u32 = 0x8001_0018;
 pub const NO_ASYNC: u32 = 0x8002_032A;
+/// Something in the background is not done, or the program has not asked for its result.
+pub const ASYNC_BUSY: u32 = 0x8002_0329;
+pub const NO_DEVICE: u32 = 0x8002_0321;
+pub const BAD_FILE: u32 = 0x8002_0323;
+pub const BAD_WHENCE: u32 = 0x8002_0324;
+/// The terminal cannot be closed.
+pub const NOT_CLOSED: u32 = 0x8002_00D1;
 pub const ERROR: u32 = 0x8002_0001;
 pub const NO_CHUNK_SIZE: u32 = 0x8002_01B7;
 pub const NO_PIECE: u32 = 0x8002_01B6;
@@ -17,9 +27,13 @@ pub const ILLEGAL_ARGUMENT: u32 = 0x8002_00D2;
 pub const ILLEGAL_RANGE: u32 = 0x8002_00D3;
 pub const ILLEGAL_ATTRIBUTE: u32 = 0x8002_0191;
 pub const ILLEGAL_MODE: u32 = 0x8002_0195;
+pub const ILLEGAL_EVENTS: u32 = 0x8002_0196;
 pub const ILLEGAL_THREAD: u32 = 0x8002_0197;
 pub const NO_MEMORY: u32 = 0x8002_0190;
 pub const ILLEGAL_SIZE: u32 = 0x8002_00D9;
+pub const UNKNOWN_MODULE: u32 = 0x8002_012E;
+pub const ILLEGAL_INDEX: u32 = 0x8000_0102;
+pub const ILLEGAL_MODE_VALUE: u32 = 0x8000_0107;
 pub const NO_CHUNK: u32 = 0x8002_00CB;
 pub const UNKNOWN_THREAD: u32 = 0x8002_0198;
 pub const UNKNOWN_SEMAPHORE: u32 = 0x8002_0199;
@@ -29,6 +43,7 @@ pub const UNKNOWN_POOL: u32 = 0x8002_019C;
 pub const UNKNOWN_FIXED_POOL: u32 = 0x8002_019D;
 pub const UNKNOWN_PIPE: u32 = 0x8002_019E;
 pub const UNKNOWN_ALARM: u32 = 0x8002_019F;
+pub const UNKNOWN_EVENT_HANDLER: u32 = 0x8002_01A0;
 pub const UNKNOWN_CALLBACK: u32 = 0x8002_01A1;
 pub const DORMANT: u32 = 0x8002_01A2;
 pub const SUSPENDED: u32 = 0x8002_01A3;
@@ -37,6 +52,8 @@ pub const NOT_SUSPENDED: u32 = 0x8002_01A5;
 pub const CAN_NOT_WAIT: u32 = 0x8002_01A7;
 pub const WAIT_TIMEOUT: u32 = 0x8002_01A8;
 pub const WAIT_CANCELLED: u32 = 0x8002_01A9;
+/// Another thread has ended it.
+pub const TERMINATED: u32 = 0x8002_01AC;
 pub const SEMAPHORE_ZERO: u32 = 0x8002_01AD;
 pub const SEMAPHORE_OVERFLOW: u32 = 0x8002_01AE;
 pub const EVENT_FLAG_CONDITION: u32 = 0x8002_01AF;
@@ -48,6 +65,11 @@ pub const ILLEGAL_KIND: u32 = 0x8002_01BB;
 pub const ILLEGAL_LENGTH: u32 = 0x8002_01BC;
 pub const UNKNOWN_TIMER: u32 = 0x8002_01BE;
 pub const ILLEGAL_COUNT: u32 = 0x8002_01BD;
+pub const UNKNOWN_LOCALS: u32 = 0x8002_01D0;
+pub const TOO_MANY_LOCALS: u32 = 0x8002_01D1;
+pub const LOCALS_IN_USE: u32 = 0x8002_01D2;
+/// Somebody has the memory that only one can have.
+pub const VOLATILE_IN_USE: u32 = 0x802B_0200;
 pub const UNKNOWN_MUTEX: u32 = 0x8002_01C3;
 pub const MUTEX_LOCKED: u32 = 0x8002_01C4;
 pub const SILENT_CHANNEL: u32 = 0x8026_0001;
@@ -63,3 +85,9 @@ pub const TAKEN_CHANNEL: u32 = 0x8026_8002;
 pub const NO_DATA_TO_LOAD: u32 = 0x8011_0307;
 pub const NO_DATA_FOR_LIST: u32 = 0x8011_03C7;
 pub const BUSY: u32 = 0x8000_0021;
+/// A dialog that is not where it would have to be, or there is one already.
+pub const DIALOG_BUSY: u32 = 0x8011_0001;
+/// Another kind of dialog was started, or none.
+pub const ILLEGAL_DIALOG: u32 = 0x8011_0004;
+pub const NO_CONNECTION: u32 = 0x8011_0601;
+pub const OTHER_DIALOG: u32 = 0x8011_0005;

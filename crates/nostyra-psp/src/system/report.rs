@@ -23,7 +23,7 @@ impl Console {
         }
     }
 
-    fn write_words(&mut self, to: u32, values: &[u32]) {
+    pub fn write_words(&mut self, to: u32, values: &[u32]) {
         for (i, &value) in values.iter().enumerate() {
             self.write_word(to.wrapping_add(4 * i as u32), value);
         }
@@ -149,7 +149,7 @@ pub fn refer_system(c: &mut Console) -> u32 {
 }
 
 /// The numbers of the kinds of objects, from `pspthreadman.h`. Threads are 1.
-const KINDS: [(u32, u8); 9] = [
+const KINDS: [(u32, u8); 10] = [
     (2, object::SEMAPHORE),
     (3, object::EVENT_FLAG),
     (4, object::MAILBOX),
@@ -157,6 +157,7 @@ const KINDS: [(u32, u8); 9] = [
     (6, object::FIXED_POOL),
     (7, object::PIPE),
     (8, object::CALLBACK),
+    (9, object::EVENT_HANDLER),
     (10, object::ALARM),
     (11, object::TIMER),
 ];

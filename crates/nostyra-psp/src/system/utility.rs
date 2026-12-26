@@ -22,11 +22,11 @@ impl Console {
         let [buttons, stick] = self.kernel.pad;
         let buttons = if is_negative { !buttons } else { buttons };
         for i in 0..count.min(64) {
-            let to = to + 16 * i;
+            let to = to.wrapping_add(16 * i);
             self.write_word(to, time);
-            self.write_word(to + 4, buttons);
-            self.write_word(to + 8, stick);
-            self.write_word(to + 12, 0);
+            self.write_word(to.wrapping_add(4), buttons);
+            self.write_word(to.wrapping_add(8), stick);
+            self.write_word(to.wrapping_add(12), 0);
         }
     }
 
@@ -76,7 +76,7 @@ pub fn latch(c: &mut Console) -> u32 {
         .into_iter()
         .enumerate()
     {
-        c.write_word(to + 4 * i as u32, value);
+        c.write_word(to.wrapping_add(4 * i as u32), value);
     }
     1
 }
@@ -183,51 +183,8 @@ pub fn time_of_day(c: &mut Console) -> u32 {
     let rest = c.clock / MICROSECOND % 1_000_000;
     if to != 0 {
         c.write_word(to, seconds(c) as u32);
-        c.write_word(to + 4, rest as u32);
+        c.write_word(to.wrapping_add(4), rest as u32);
     }
-    0
-}
-
-/// Days from year 1 to 1970.
-const DAYS: u64 = 719_162;
-
-pub fn current_tick(c: &mut Console) -> u32 {
-    let to = c.a(0);
-    let ticks = (DAYS * 86_400 + c.kernel.start) * 1_000_000 + c.clock / MICROSECOND;
-    c.write_long(to, ticks);
-    0
-}
-
-pub fn tick_resolution(_: &mut Console) -> u32 {
-    1_000_000
-}
-
-/// A date as programs get it: year, month, day, hour, minute, second as shorts, then
-/// microseconds.
-pub fn date(seconds: u64, microseconds: u32) -> [u8; 16] {
-    // From the first of March of year 0 on, a leap day is the last day of its year.
-    let days = seconds / 86_400 + 719_468;
-    let (era, day) = (days / 146_097, days % 146_097);
-    let year = (day - day / 1460 + day / 36_524 - day / 146_096) / 365;
-    let day = day - (365 * year + year / 4 - year / 100);
-    let month = (5 * day + 2) / 153;
-    let date = day - (153 * month + 2) / 5 + 1;
-    let month = if month < 10 { month + 3 } else { month - 9 };
-    let year = year + era * 400 + u64::from(month <= 2);
-    let rest = seconds % 86_400;
-    let values = [year, month, date, rest / 3600, rest / 60 % 60, rest % 60];
-    let mut bytes = [0; 16];
-    for (to, value) in bytes.as_chunks_mut::<2>().0.iter_mut().zip(values) {
-        *to = (value as u16).to_le_bytes();
-    }
-    bytes[12..].copy_from_slice(&microseconds.to_le_bytes());
-    bytes
-}
-
-pub fn current_date(c: &mut Console) -> u32 {
-    let microseconds = c.clock / MICROSECOND % 1_000_000;
-    let date = date(seconds(c), microseconds as u32);
-    c.write_bytes(c.a(0), &date);
     0
 }
 
@@ -294,7 +251,7 @@ pub fn activate_drive(c: &mut Console) -> u32 {
 
 pub fn disc_info(c: &mut Console) -> u32 {
     let to = c.a(0);
-    c.write_word(to + 4, 0x10);
+    c.write_word(to.wrapping_add(4), 0x10);
     0
 }
 

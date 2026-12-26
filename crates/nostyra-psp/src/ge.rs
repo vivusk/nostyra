@@ -25,10 +25,16 @@ const VERTEX: u64 = 64;
 /// Lists that jump in circles have to end somewhere: after this many ticks, which is far more
 /// than the time of a picture.
 const MOST_TIME: u64 = crate::clock::SECOND / 2;
-/// Vertices after which a pass ends, so that it does not need more and more memory.
+/// Texels that take a tick. A guess: neither a document nor a measurement says how long the
+/// real engine takes, but textures that cost nothing would let a list hold up the program.
+const TEXELS: usize = 16;
+/// Vertices, or indices, after which a pass ends, so that it does not need more and more
+/// memory.
 const MOST_VERTICES: usize = 100_000;
-/// Bytes of textures that are kept.
-const MOST_TEXTURES: usize = 64 << 20;
+/// The same for texels, which are four bytes each.
+const MOST_TEXELS: usize = 16 << 20;
+/// Texels of the textures that are kept.
+const MOST_KEPT: usize = 32 << 20;
 /// Pictures after which a texture is forgotten that nobody uses.
 const PATIENCE: u32 = 30;
 
@@ -56,6 +62,25 @@ pub enum Stop {
     Lost,
 }
 
+/// What the renderer has to keep until it is drawn. It is counted by what a list says, never by
+/// what is known already: that depends on who has looked at the picture, and on states.
+#[derive(Clone, Copy, Default)]
+struct Load {
+    vertices: usize,
+    texels: usize,
+}
+
+impl Load {
+    fn is_much(self) -> bool {
+        self.vertices > MOST_VERTICES || self.texels > MOST_TEXELS
+    }
+
+    fn add(&mut self, vertices: usize, texels: usize) {
+        self.vertices += vertices;
+        self.texels += texels;
+    }
+}
+
 struct Cached {
     texture: Arc<Texture>,
     /// On the clocks for changes, when it was right for the last time.
@@ -75,7 +100,11 @@ pub struct Ge {
     vertices: u32,
     indices: u32,
     setup: Option<Arc<Setup>>,
+    /// Registers have changed, or the memory that they name may have.
     is_dirty: bool,
+    /// Only the pass is over. That depends on who has looked at the picture, so no time may
+    /// depend on it.
+    is_over: bool,
     pages: Pages,
     changes: Changes,
     /// The last pass that draws on a page, and the last one that needs it.
@@ -84,12 +113,14 @@ pub struct Ge {
     target: Option<(Target, [i32; 4], bool)>,
     pub renderer: Renderer,
     textures: HashMap<Key, Cached>,
-    texture_bytes: usize,
-    /// Vertices in the pass that is open. That depends on who has looked at the picture, so
-    /// they count only between lists.
-    pass_vertices: usize,
-    /// Vertices since the list went on, or since a pass ended for having too many.
-    list_vertices: usize,
+    /// Texels of all that are kept.
+    kept: usize,
+    /// The last texture since the list went on.
+    last_key: Option<Key>,
+    /// What came since a pass has ended for having too much: in all lists, and since this one
+    /// went on. The first one counts only between lists.
+    load: Load,
+    list_load: Load,
     pub picture: u32,
 }
 
@@ -113,6 +144,7 @@ impl Ge {
             indices: 0,
             setup: None,
             is_dirty: true,
+            is_over: false,
             renderer: Renderer::new(pages.clone()),
             pages,
             changes: Changes::new(),
@@ -120,11 +152,23 @@ impl Ge {
             needed: vec![0; PAGES],
             target: None,
             textures: HashMap::new(),
-            texture_bytes: 0,
-            pass_vertices: 0,
-            list_vertices: 0,
+            kept: 0,
+            last_key: None,
+            load: Load::default(),
+            list_load: Load::default(),
             picture: 0,
         }
+    }
+
+    /// Where the next vertices and indices are.
+    pub fn cursors(&self) -> [u32; 2] {
+        [self.vertices, self.indices]
+    }
+
+    /// To be called when registers were changed from outside, too.
+    pub fn set_cursors(&mut self, cursors: [u32; 2]) {
+        [self.vertices, self.indices] = cursors;
+        self.is_dirty = true;
     }
 
     fn wait_for(&mut self, pages: Range<usize>, writes: bool) {
@@ -140,7 +184,7 @@ impl Ge {
     fn close(&mut self) {
         if self.renderer.open().is_none() {
             self.target = None;
-            self.is_dirty = true;
+            self.is_over = true;
         }
     }
 
@@ -202,7 +246,7 @@ impl Ge {
             let now = self.picture;
             self.textures
                 .retain(|_, texture| now.wrapping_sub(texture.used) < PATIENCE);
-            self.texture_bytes = self.textures.keys().map(Key::bytes).sum();
+            self.kept = self.textures.keys().map(Key::texels).sum();
         }
     }
 
@@ -238,7 +282,7 @@ impl Ge {
         self.finish();
         self.changes.forget_everything();
         self.textures.clear();
-        self.texture_bytes = 0;
+        self.kept = 0;
         self.colors_of = None;
         self.is_dirty = true;
     }
@@ -309,7 +353,6 @@ impl Ge {
         let wide = (clip[2] as usize).min(target.stride.max(8));
         if !is_same || self.renderer.open().is_none() {
             self.renderer.begin(target, rows, wide);
-            self.pass_vertices = 0;
         }
         let number = self.renderer.open().unwrap_or(0);
         self.renderer.grow(rows, wide, has_depth);
@@ -382,6 +425,13 @@ impl Ge {
             }
         }
         let video = || in_video.iter().take(key.count).flatten().cloned();
+        // In video memory it may be another picture each time.
+        let is_video = video().any(|pages| !pages.is_empty());
+        if (self.is_dirty && is_video) || self.last_key != Some(key) {
+            self.list_load.add(0, key.texels());
+            self.load.add(0, key.texels());
+            self.last_key = Some(key);
+        }
         self.open_pass(has_depth);
         // A pass cannot read what it draws itself.
         let own = self.renderer.open().unwrap_or(0);
@@ -447,18 +497,19 @@ impl Ge {
             vram_time: self.changes.now(),
             used: picture,
         };
-        self.texture_bytes += key.bytes();
-        if self.texture_bytes > MOST_TEXTURES {
+        if self.textures.insert(key, cached).is_none() {
+            self.kept += key.texels();
+        }
+        if self.kept > MOST_KEPT {
             // A program that has so many hardly needs the old ones again.
             self.textures.clear();
-            self.texture_bytes = key.bytes();
+            self.kept = 0;
         }
-        self.textures.insert(key, cached);
         Some(texture)
     }
 
     fn set_up(&mut self, memory: &mut Memory<'_>) -> Arc<Setup> {
-        if let (Some(setup), false) = (&self.setup, self.is_dirty) {
+        if let (Some(setup), false) = (&self.setup, self.is_dirty || self.is_over) {
             return Arc::clone(setup);
         }
         let has_depth = Style::new(&self.state, None).needs_depth();
@@ -469,7 +520,7 @@ impl Ge {
             state: self.state.clone(),
         });
         self.setup = Some(Arc::clone(&setup));
-        self.is_dirty = false;
+        (self.is_dirty, self.is_over) = (false, false);
         setup
     }
 
@@ -517,6 +568,7 @@ impl Ge {
         if !is_there || layout.stride == 0 || area[0] >= area[2] || area[1] >= area[3] {
             return time;
         }
+        let before = self.list_load.texels;
         let setup = self.set_up(memory);
         if in_vram(address, size).is_some() {
             // It may be necessary to wait, and then the pass is over.
@@ -549,19 +601,20 @@ impl Ge {
                 },
             );
         }
-        self.count_vertices(vertex_count);
-        time
+        let texels = self.list_load.texels - before;
+        self.count_vertices(vertex_count.max(count));
+        time + (texels / TEXELS) as u64
     }
 
     /// Draws a curved surface as strips of flat pieces.
     fn draw_curve(&mut self, memory: &mut Memory<'_>, value: u32, is_spline: bool) -> u64 {
-        let Some(surface) = Surface::new(&self.state, value, is_spline) else {
-            return 0;
-        };
-        let count = surface.points();
+        let count = Surface::points(value);
         let kind = self.state.get(cmd::VERTEX_TYPE);
         let layout = Layout::new(kind);
         let indices = self.indices(memory, count);
+        let Some(surface) = Surface::new(&self.state, value, is_spline) else {
+            return count as u64 * VERTEX;
+        };
         let (least, most) = match &indices {
             Some((indices, _)) => {
                 let numbers = || indices.iter().copied();
@@ -598,7 +651,9 @@ impl Ge {
         // The finer grid has vertices of its own kind.
         self.state.regs[cmd::VERTEX_TYPE] = fine.kind;
         self.is_dirty = true;
+        let before = self.list_load.texels;
         let setup = self.set_up(memory);
+        let texels = self.list_load.texels - before;
         self.state.regs[cmd::VERTEX_TYPE] = kind;
         self.is_dirty = true;
         for strip in fine.data.chunks_exact(fine.strip.max(1)) {
@@ -610,15 +665,27 @@ impl Ge {
         }
         let made = fine.data.len() / fine.strip.max(1) * fine.count;
         self.count_vertices(made);
-        time + 4 * made as u64 * VERTEX
+        time + 4 * made as u64 * VERTEX + (texels / TEXELS) as u64
     }
 
+    /// Ends the pass because of what it keeps. Of the others, only the last one may still be on
+    /// its way.
+    fn make_room(&mut self) {
+        let last = self.renderer.open();
+        self.end_pass();
+        if let Some(last) = last {
+            self.renderer.wait(last.saturating_sub(1));
+        }
+        self.load = Load::default();
+    }
+
+    /// After a drawing.
     fn count_vertices(&mut self, count: usize) {
-        self.pass_vertices += count;
-        self.list_vertices += count;
-        if self.list_vertices > MOST_VERTICES {
-            self.end_pass();
-            self.list_vertices = 0;
+        self.load.add(count, 0);
+        self.list_load.add(count, 0);
+        if self.list_load.is_much() {
+            self.make_room();
+            self.list_load = Load::default();
         }
     }
 
@@ -652,7 +719,7 @@ impl Ge {
             vertex_count,
             indices,
         });
-        chunk.vertices += vertex_count;
+        chunk.vertices += vertex_count.max(count);
         self.renderer.added();
     }
 
@@ -711,6 +778,7 @@ impl Ge {
         let size = state.get(cmd::COPY_SIZE);
         // It may go to a texture.
         self.is_dirty = true;
+        self.last_key = None;
         let (wide, high) = ((size & 1023) + 1, (size >> 10 & 1023) + 1);
         let mut line = vec![0; (wide * dot) as usize];
         for row in 0..high {
@@ -728,10 +796,11 @@ impl Ge {
     /// Goes through a list until it ends or has to stop. Gives the time that this takes, too.
     pub fn run(&mut self, memory: &mut Memory<'_>, list: &mut List) -> (Stop, u64) {
         let mut time = 0;
-        if self.pass_vertices > MOST_VERTICES {
-            self.end_pass();
+        if self.load.is_much() {
+            self.make_room();
         }
-        self.list_vertices = 0;
+        self.list_load = Load::default();
+        self.last_key = None;
         // Since the last time, memory may have changed. That must not depend on whether a
         // pass has ended because somebody looked at the picture.
         self.is_dirty = true;

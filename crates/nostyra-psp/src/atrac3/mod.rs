@@ -346,9 +346,11 @@ pub struct Format {
     pub block: u32,
     /// The two sides share what they have in common.
     pub is_shared: bool,
+    /// There is one side only, and it is heard on both.
+    pub is_single: bool,
 }
 
-state_fields!(Format: block, is_shared);
+state_fields!(Format: block, is_shared, is_single);
 
 /// The largest block.
 pub const MOST_BLOCK: usize = 384;
@@ -356,7 +358,15 @@ pub const MOST_BLOCK: usize = 384;
 impl Format {
     /// Whether there are streams like that.
     pub fn is_known(&self) -> bool {
-        [192, 304, MOST_BLOCK as u32].contains(&self.block)
+        // Those that PPSSPP takes.
+        let blocks: &[u32] = if self.is_single {
+            &[96, 152, 192]
+        } else if self.is_shared {
+            &[192]
+        } else {
+            &[152, 192, 304, MOST_BLOCK as u32]
+        };
+        blocks.contains(&self.block)
     }
 }
 
@@ -388,6 +398,12 @@ impl Decoder {
             Ok((units, sharing)) => (units, sharing, Ok(())),
             Err(trouble) => ([Unit::SILENT; 2], self.sharing[1], Err(trouble)),
         };
+        if format.is_single {
+            let mut bands = [[0.0; BAND]; BANDS];
+            self.channels[0].make_bands(&units[0], &mut bands);
+            let side = self.channels[0].join_bands(&bands);
+            return (result, side.map(|sample| [sample; 2]));
+        }
         let mut bands = [[[0.0; BAND]; BANDS]; 2];
         for ((channel, unit), bands) in self.channels.iter_mut().zip(&units).zip(&mut bands) {
             channel.make_bands(unit, bands);
@@ -421,6 +437,10 @@ impl Decoder {
 fn read(format: Format, block: &[u8]) -> Result<([Unit; 2], Sharing), Trouble> {
     if !format.is_known() || block.len() != format.block as usize {
         return Err(Trouble::Damaged);
+    }
+    if format.is_single {
+        let unit = Unit::read(&mut Bits::new(block), HEAD)?;
+        return Ok(([unit, Unit::SILENT], Sharing::default()));
     }
     if !format.is_shared {
         let (first, second) = block.split_at(block.len() / 2);

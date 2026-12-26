@@ -1,7 +1,8 @@
 //! Files on the disc and on the memory stick.
 
+use super::dates::date;
 use super::threads::result;
-use super::utility::{date, seconds};
+use super::utility::seconds;
 use super::{errors, own, text, text_of, wait, Handle, Wait, HANDLES};
 use crate::clock::{MICROSECOND, NEVER};
 use crate::console::Console;
@@ -30,8 +31,14 @@ fn duration(bytes: u32) -> u64 {
     (100 + u64::from(bytes) / 8) * MICROSECOND
 }
 
+/// The same for the memory stick, as measured in PPSSPP.
+fn stick_duration(bytes: u32) -> u64 {
+    (100 + u64::from(bytes) / 100) * MICROSECOND
+}
+
 /// Bits of the flags for opening a file.
 mod flag {
+    pub const READS: u32 = 1;
     pub const WRITES: u32 = 2;
     pub const APPENDS: u32 = 0x100;
     pub const CREATES: u32 = 0x200;
@@ -41,6 +48,18 @@ mod flag {
 }
 
 impl Handle {
+    fn is_directory(&self) -> bool {
+        matches!(self.kind, kind::DISC_DIRECTORY | kind::STICK_DIRECTORY)
+    }
+
+    fn duration(&self, bytes: u32) -> u64 {
+        if self.kind == kind::STICK_FILE {
+            stick_duration(bytes)
+        } else {
+            duration(bytes)
+        }
+    }
+
     fn is_writer(&self) -> bool {
         self.is_used && self.kind == kind::STICK_FILE && self.flags & flag::WRITES != 0
     }
@@ -124,9 +143,31 @@ impl Console {
             .ok_or(errors::BAD_FILE)
     }
 
-    /// Closes a file. One that is lost goes, too, but the program gets an error.
-    fn take_handle(&mut self, number: u32) -> Result<Handle, u32> {
+    fn directory(&mut self, number: u32) -> Result<&mut Handle, u32> {
+        let handle = self.handle(number)?;
+        if handle.is_directory() {
+            Ok(handle)
+        } else {
+            Err(errors::BAD_FILE)
+        }
+    }
+
+    /// A file with nothing on its way.
+    fn free_file(&mut self, number: u32) -> Result<&mut Handle, u32> {
+        let handle = self.handle(number)?;
+        match (handle.is_directory(), handle.has_result) {
+            (true, _) => Err(errors::BAD_FILE),
+            (_, true) => Err(errors::ASYNC_BUSY),
+            _ => Ok(handle),
+        }
+    }
+
+    /// Closes a file or a directory. One that is lost goes, too, but the program gets an error.
+    fn take_handle(&mut self, number: u32, is_directory: bool) -> Result<Handle, u32> {
         if let Ok(handle) = self.handle(number) {
+            if handle.is_directory() != is_directory {
+                return Err(errors::BAD_FILE);
+            }
             return Ok(std::mem::take(handle));
         }
         if let Some(handle) = self.kernel.handles.get_mut(number as usize) {
@@ -176,7 +217,7 @@ impl Console {
                 })
             }
             Place::Stick(name) => self.open_on_stick(&name, flags),
-            Place::Nowhere => errors::NOT_FOUND,
+            Place::Nowhere => errors::NO_DEVICE,
         }
     }
 
@@ -184,6 +225,12 @@ impl Console {
         let Some(path) = text(name).filter(|_| is_path(name)) else {
             return errors::NOT_FOUND;
         };
+        if flags == 0 {
+            return errors::BAD_ARGUMENT;
+        }
+        if self.stick.is_directory(name) {
+            return errors::NOT_FOUND;
+        }
         let has = |flag: u32| flags & flag != 0;
         let is_there = self.stick.is_file(name);
         if is_there && has(flag::CREATES) && has(flag::IS_NEW) {
@@ -225,6 +272,16 @@ impl Console {
         number
     }
 
+    /// Whether a program has this file of the memory stick open.
+    fn is_open(&self, name: &str) -> bool {
+        let mut handles = self.kernel.handles.iter();
+        handles.any(|handle| {
+            handle.is_used
+                && handle.kind == kind::STICK_FILE
+                && text_of(&handle.name).eq_ignore_ascii_case(name)
+        })
+    }
+
     /// A program has closed a file. If nobody else writes to it, what is written takes the
     /// place of what was there.
     fn complete(&mut self, handle: &Handle) -> u32 {
@@ -234,7 +291,8 @@ impl Console {
         let name = text_of(&handle.name);
         let is_same =
             |other: &Handle| other.is_writer() && text_of(&other.name).eq_ignore_ascii_case(&name);
-        if self.kernel.handles.iter().any(is_same) {
+        let mut others = self.kernel.handles.iter().filter(|other| !other.is_left);
+        if others.any(is_same) {
             return 0;
         }
         if !self.stick.commit(&name) {
@@ -269,10 +327,17 @@ impl Console {
     /// Reads into the program's memory. Gives what the function returns, and how many bytes
     /// it were.
     fn read_file(&mut self, number: u32, to: u32, size: u32) -> (u32, u32) {
-        let handle = match self.handle(number) {
+        let handle = match self.free_file(number) {
             Ok(handle) => *handle,
             Err(error) => return (error, 0),
         };
+        let access = handle.flags & (flag::READS | flag::WRITES);
+        if handle.kind == kind::STICK_FILE && access == flag::WRITES {
+            return (errors::BAD_FILE, 0);
+        }
+        if let Err(error) = check_place(to, size) {
+            return (error, 0);
+        }
         // No more than what fits there.
         let room = self.room(to, u32::MAX);
         let size = size.min(match handle.kind {
@@ -316,7 +381,7 @@ impl Console {
         };
         self.write_bytes(to, &bytes);
         if let Ok(handle) = self.handle(number) {
-            handle.at += count;
+            handle.at = handle.at.saturating_add(count);
         }
         (count, bytes.len() as u32)
     }
@@ -327,12 +392,15 @@ impl Console {
             self.say(&String::from_utf8_lossy(&text));
             return size;
         }
-        let handle = match self.handle(number) {
+        let handle = match self.free_file(number) {
             Ok(handle) => *handle,
             Err(error) => return error,
         };
         if handle.kind != kind::STICK_FILE || handle.flags & flag::WRITES == 0 {
             return errors::BAD_FILE;
+        }
+        if let Err(error) = check_place(from, size) {
+            return error;
         }
         let size = self.room(from, size);
         let bytes = self.read_bytes(from, size as usize);
@@ -340,14 +408,16 @@ impl Console {
         if !self.stick.write(&name, handle.at, &bytes, time) {
             return errors::NO_SPACE;
         }
+        self.spend(size);
         if let Ok(handle) = self.handle(number) {
-            handle.at += size;
+            handle.at = handle.at.saturating_add(size);
+            handle.is_left = false;
         }
         size
     }
 
     fn seek(&mut self, number: u32, offset: i64, whence: u32) -> Result<u64, u32> {
-        let mut handle = *self.handle(number)?;
+        let mut handle = *self.free_file(number)?;
         if handle.kind == kind::STICK_FILE {
             handle.size = self.stick.size(&text_of(&handle.name));
         }
@@ -355,7 +425,7 @@ impl Console {
             0 => 0,
             1 => i64::from(handle.at),
             2 => i64::from(handle.size),
-            _ => return Err(errors::BAD_ARGUMENT),
+            _ => return Err(errors::BAD_WHENCE),
         };
         let at = from.saturating_add(offset);
         if !(0..=i64::from(u32::MAX)).contains(&at) {
@@ -367,12 +437,12 @@ impl Console {
 
     /// Notes what something in the background will give, and when.
     fn later(&mut self, number: u32, result: u64, bytes: u32) -> u32 {
-        let busy_until = self.clock + duration(bytes);
+        let clock = self.clock;
         match self.handle(number) {
             Ok(handle) => {
+                handle.busy_until = clock + handle.duration(bytes);
                 handle.result = result;
                 handle.has_result = true;
-                handle.busy_until = busy_until;
                 0
             }
             Err(error) => error,
@@ -387,14 +457,14 @@ impl Console {
             (0x216D, 0x20)
         };
         self.write_word(to, mode);
-        self.write_word(to + 4, attributes);
-        self.write_long(to + 8, entry.size.into());
+        self.write_word(to.wrapping_add(4), attributes);
+        self.write_long(to.wrapping_add(8), entry.size.into());
         // Three dates, on discs 2005-01-01.
         let date = date(entry.time.unwrap_or(1_104_537_600), 0);
         for i in 0..3 {
-            self.write_bytes(to + 16 + 16 * i, &date);
+            self.write_bytes(to.wrapping_add(16 + 16 * i), &date);
         }
-        self.write_word(to + 64, entry.sector);
+        self.write_word(to.wrapping_add(64), entry.sector);
     }
 
     pub fn look(&mut self, path: &str) -> Option<Entry> {
@@ -427,8 +497,19 @@ impl Console {
     }
 }
 
+/// Where the bytes of a program are to go or come from.
+fn check_place(address: u32, size: u32) -> Result<(), u32> {
+    if (size as i32) < 0 {
+        Err(errors::ILLEGAL_RANGE)
+    } else if address == 0 && size > 0 {
+        Err(errors::BAD_ARGUMENT)
+    } else {
+        Ok(())
+    }
+}
+
 /// A 64-bit number as the result.
-fn long(c: &mut Console, value: u64) -> u32 {
+pub fn long(c: &mut Console, value: u64) -> u32 {
     c.cpu.r[reg::V1] = (value >> 32) as u32;
     value as u32
 }
@@ -462,16 +543,45 @@ pub fn open_async(c: &mut Console) -> u32 {
 }
 
 pub fn close(c: &mut Console) -> u32 {
-    match c.take_handle(c.a(0)) {
+    if c.a(0) < FIRST {
+        return errors::NOT_CLOSED;
+    }
+    match c.take_handle(c.a(0), false) {
         Ok(handle) => c.complete(&handle),
         Err(error) => error,
     }
 }
 
+pub fn close_directory(c: &mut Console) -> u32 {
+    result(c.take_handle(c.a(0), true).map(|_| 0))
+}
+
+/// What a function in the background says at once.
+fn begin(c: &mut Console, run: fn(&mut Console, u32) -> (u64, u32)) -> u32 {
+    let number = c.a(0);
+    if let Err(error) = c.free_file(number) {
+        return error;
+    }
+    let (result, bytes) = run(c, number);
+    c.later(number, result, bytes)
+}
+
 pub fn close_async(c: &mut Console) -> u32 {
     let number = c.a(0);
-    let Ok(handle) = c.handle(number) else {
-        return result(c.take_handle(number).map(|_| 0));
+    let handle = match c.free_file(number) {
+        Ok(handle) => handle,
+        Err(errors::ASYNC_BUSY) => {
+            // It stays open, but the program may never come back, and what it has written is
+            // there.
+            if let Ok(handle) = c.handle(number) {
+                handle.is_left = true;
+                let handle = *handle;
+                c.complete(&handle);
+            }
+            return errors::ASYNC_BUSY;
+        }
+        // It may be lost, and then it goes.
+        Err(_) => return result(c.take_handle(number, false).map(|_| 0)),
     };
     let old = *handle;
     // Not every program asks for the result, but the file is complete now.
@@ -484,25 +594,35 @@ pub fn close_async(c: &mut Console) -> u32 {
 pub fn read(c: &mut Console) -> u32 {
     let (result, bytes) = c.read_file(c.a(0), c.a(1), c.a(2));
     if result as i32 > 0 {
-        c.delay(duration(bytes), result);
+        let time = c.handle(c.a(0)).map_or(0, |handle| handle.duration(bytes));
+        c.delay(time, result);
     }
     result
 }
 
 pub fn read_async(c: &mut Console) -> u32 {
-    let number = c.a(0);
-    let (result, bytes) = c.read_file(number, c.a(1), c.a(2));
-    c.later(number, wide(result), bytes)
+    begin(c, |c, number| {
+        let (result, bytes) = c.read_file(number, c.a(1), c.a(2));
+        (wide(result), bytes)
+    })
 }
 
 pub fn write(c: &mut Console) -> u32 {
-    c.write_file(c.a(0), c.a(1), c.a(2))
+    let number = c.a(0);
+    let before = c.clock;
+    let result = c.write_file(number, c.a(1), c.a(2));
+    if result as i32 > 0 && number >= FIRST {
+        let spent = c.clock - before;
+        c.delay(stick_duration(result).saturating_sub(spent), result);
+    }
+    result
 }
 
 pub fn write_async(c: &mut Console) -> u32 {
-    let number = c.a(0);
-    let result = c.write_file(number, c.a(1), c.a(2));
-    c.later(number, wide(result), c.a(2))
+    begin(c, |c, number| {
+        let result = c.write_file(number, c.a(1), c.a(2));
+        (wide(result), if result as i32 > 0 { result } else { 0 })
+    })
 }
 
 /// The offset has 64 bits, so it is in the third and fourth register.
@@ -518,9 +638,10 @@ pub fn seek(c: &mut Console) -> u32 {
 }
 
 pub fn seek_async(c: &mut Console) -> u32 {
-    let number = c.a(0);
-    let result = c.seek(number, far(c), c.a(4)).unwrap_or_else(wide);
-    c.later(number, result, 0)
+    begin(c, |c, number| {
+        let result = c.seek(number, far(c), c.a(4));
+        (result.unwrap_or_else(wide), 0)
+    })
 }
 
 pub fn seek_short(c: &mut Console) -> u32 {
@@ -532,10 +653,11 @@ pub fn seek_short(c: &mut Console) -> u32 {
 }
 
 pub fn seek_short_async(c: &mut Console) -> u32 {
-    let number = c.a(0);
-    let offset = i64::from(c.a(1) as i32);
-    let result = c.seek(number, offset, c.a(2)).unwrap_or_else(wide);
-    c.later(number, result, 0)
+    begin(c, |c, number| {
+        let offset = i64::from(c.a(1) as i32);
+        let result = c.seek(number, offset, c.a(2));
+        (result.unwrap_or_else(wide), 0)
+    })
 }
 
 /// Gives the result of what was done in the background.
@@ -634,9 +756,9 @@ pub fn open_directory(c: &mut Console) -> u32 {
 
 pub fn read_directory(c: &mut Console) -> u32 {
     let (number, to) = (c.a(0), c.a(1));
-    let handle = match c.handle(number) {
+    let handle = match c.directory(number) {
         Ok(handle) => {
-            handle.at += 1;
+            handle.at = handle.at.saturating_add(1);
             *handle
         }
         Err(error) => return error,
@@ -662,7 +784,7 @@ pub fn read_directory(c: &mut Console) -> u32 {
     };
     let count = bytes.len().min(255);
     name[..count].copy_from_slice(&bytes[..count]);
-    c.write_bytes(to + 88, &name);
+    c.write_bytes(to.wrapping_add(88), &name);
     c.delay(duration(0), 1)
 }
 
@@ -682,6 +804,7 @@ pub fn make_directory(c: &mut Console) -> u32 {
 
 pub fn remove_directory(c: &mut Console) -> u32 {
     match place(&c.path(c.a(0))) {
+        Place::Stick(name) if c.stick.is_file(&name) => errors::NO_ACCESS,
         Place::Stick(name) if c.stick.remove_directory(&name) => c.saved(),
         _ => errors::NOT_FOUND,
     }
@@ -701,6 +824,7 @@ pub fn change_folder(c: &mut Console) -> u32 {
 
 pub fn remove(c: &mut Console) -> u32 {
     match place(&c.path(c.a(0))) {
+        Place::Stick(name) if c.stick.is_directory(&name) || c.is_open(&name) => errors::NO_ACCESS,
         Place::Stick(name) if c.stick.remove(&name) => c.saved(),
         _ => errors::NOT_FOUND,
     }
@@ -717,6 +841,11 @@ pub fn rename(c: &mut Console) -> u32 {
         format!("{}{to}", &from[..folder])
     };
     match (place(&from), place(&to)) {
+        (Place::Stick(from), Place::Stick(to))
+            if [&from, &to].iter().all(|name| c.stick.look(name).is_some()) =>
+        {
+            errors::FILE_EXISTS
+        }
         (Place::Stick(from), Place::Stick(to)) if c.stick.rename(&from, &to, time) => c.saved(),
         _ => errors::NOT_FOUND,
     }
@@ -741,7 +870,7 @@ pub fn control_device(c: &mut Console) -> u32 {
             let list = c.read_word(from);
             let free = c.free_clusters();
             for (i, value) in [CLUSTERS, free, free, 512, 64].into_iter().enumerate() {
-                c.write_word(list + 4 * i as u32, value);
+                c.write_word(list.wrapping_add(4 * i as u32), value);
             }
         }
         _ => {}
@@ -752,7 +881,7 @@ pub fn control_device(c: &mut Console) -> u32 {
 /// Questions to a file on the disc.
 pub fn control_file(c: &mut Console) -> u32 {
     let [number, command, _, _, to] = [0, 1, 2, 3, 4].map(|i| c.a(i));
-    let handle = match c.handle(number) {
+    let handle = match c.free_file(number) {
         Ok(handle) => *handle,
         Err(error) => return error,
     };
@@ -763,6 +892,32 @@ pub fn control_file(c: &mut Console) -> u32 {
         _ => {}
     }
     0
+}
+
+pub fn control_file_async(c: &mut Console) -> u32 {
+    begin(c, |c, _| (wide(control_file(c)), 0))
+}
+
+/// What kind of thing an open file is on.
+pub fn device_kind(c: &mut Console) -> u32 {
+    let number = c.a(0);
+    if number < FIRST || c.handle(number).is_ok() {
+        0x10
+    } else {
+        errors::BAD_FILE
+    }
+}
+
+pub fn list_open(c: &mut Console) -> u32 {
+    let (to, most, count_to) = (c.a(0), c.a(1), c.a(2));
+    let open = |&number: &u32| number < FIRST || c.handle(number).is_ok();
+    let mut numbers: Vec<u32> = (0..HANDLES as u32).filter(open).collect();
+    if count_to != 0 {
+        c.write_word(count_to, numbers.len() as u32);
+    }
+    numbers.truncate(most as usize);
+    c.write_words(to, &numbers);
+    numbers.len() as u32
 }
 
 pub fn terminal_in(_: &mut Console) -> u32 {

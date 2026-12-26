@@ -133,6 +133,8 @@ fn spread(color: u32) -> Colors {
     color.to_le_bytes().map(|channel| [channel.into(); LANES])
 }
 
+// How products are rounded was measured for all pairs of numbers in PPSSPP.
+
 /// Two numbers up to 255 as parts of 1.
 #[inline(always)]
 fn times(a: &Shorts, b: &Shorts) -> Shorts {
@@ -146,12 +148,19 @@ fn mix(a: &Shorts, b: &Shorts, part: &Shorts) -> Shorts {
     for lane in 0..LANES {
         let sum = a[lane]
             .wrapping_mul(255 - part[lane])
-            .wrapping_add(b[lane].wrapping_mul(part[lane]))
-            .wrapping_add(128);
-        // Divided by 255.
-        to[lane] = sum.wrapping_add(sum >> 8) >> 8;
+            .wrapping_add(b[lane].wrapping_mul(part[lane]));
+        to[lane] = sum.wrapping_add(255) >> 8;
     }
     to
+}
+
+/// The same as `times`, but for what is put together with the picture: both numbers have half
+/// a step more, (2a + 1)(2b + 1) / 1024.
+#[inline(always)]
+fn share(a: &Shorts, b: &Shorts) -> Shorts {
+    both(a, b, |a, b| {
+        a.wrapping_mul(*b).wrapping_add((a.wrapping_add(*b)) >> 1) >> 8
+    })
 }
 
 #[inline(always)]
@@ -222,23 +231,27 @@ fn sample(texels: &Texels, look: &Look, is_soft: bool, u: &Reals, v: &Reals) -> 
         texel(&texels.words, &x, &below, wide),
         texel(&texels.words, &right, &below, wide),
     ];
+    // First across and then down, and both are rounded down: measured in PPSSPP. Two channels
+    // are in each number.
     let mut pairs = [[0_u32; LANES]; 2];
     for lane in 0..LANES {
-        let (a, b) = (part_x[lane], part_y[lane]);
-        let parts = [(16 - a) * (16 - b), a * (16 - b), (16 - a) * b, a * b];
-        let (mut low, mut high) = (0, 0);
-        for i in 0..4 {
-            low += (words[i][lane] & 0xFF_00FF) * parts[i];
-            high += (words[i][lane] >> 8 & 0xFF_00FF) * parts[i];
-        }
-        pairs[0][lane] = low;
-        pairs[1][lane] = high;
+        let (part_x, part_y) = (part_x[lane], part_y[lane]);
+        let [a, b, c, d] = [0, 1, 2, 3].map(|i| words[i][lane]);
+        let two = |a: u32, b: u32, part: u32| (a * (16 - part) + b * part) >> 4 & 0xFF_00FF;
+        let low = |word: u32| word & 0xFF_00FF;
+        let high = |word: u32| word >> 8 & 0xFF_00FF;
+        let above = two(low(a), low(b), part_x);
+        let below = two(low(c), low(d), part_x);
+        pairs[0][lane] = two(above, below, part_y);
+        let above = two(high(a), high(b), part_x);
+        let below = two(high(c), high(d), part_x);
+        pairs[1][lane] = two(above, below, part_y);
     }
     [
-        lanes(&pairs[0], |pair| (pair >> 8 & 0xFF) as u16),
-        lanes(&pairs[1], |pair| (pair >> 8 & 0xFF) as u16),
-        lanes(&pairs[0], |pair| (pair >> 24) as u16),
-        lanes(&pairs[1], |pair| (pair >> 24) as u16),
+        lanes(&pairs[0], |pair| (pair & 0xFF) as u16),
+        lanes(&pairs[1], |pair| (pair & 0xFF) as u16),
+        lanes(&pairs[0], |pair| (pair >> 16) as u16),
+        lanes(&pairs[1], |pair| (pair >> 16) as u16),
     ]
 }
 
@@ -323,8 +336,12 @@ fn combine(look: &Look, texel: &Colors, color: &Colors) -> Colors {
     };
     match look.function {
         0 => {
+            // Twice as bright before the digits are cut.
+            let shift = if look.doubles { 7 } else { 8 };
             for i in 0..3 {
-                to[i] = times(&texel[i], &color[i]);
+                to[i] = both(&texel[i], &color[i], |a, b| {
+                    (a.wrapping_mul(*b).wrapping_add(*a) >> shift).min(255)
+                });
             }
             to[3] = alpha;
         }
@@ -357,10 +374,25 @@ fn combine(look: &Look, texel: &Colors, color: &Colors) -> Colors {
             to[3] = alpha;
         }
     }
-    if look.doubles {
+    if look.doubles && look.function > 0 {
         for channel in &mut to[..3] {
             *channel = lanes(channel, |value| (value * 2).min(255));
         }
+    }
+    to
+}
+
+/// A colour multiplied with twice an alpha (`which` 6 and 8), or with what twice an alpha leaves
+/// of 1 (7 and 9). Neither is cut: the second goes down to -1.
+#[inline(always)]
+fn twice(which: u8, color: &Shorts, alphas: [&Shorts; 2]) -> [i16; LANES] {
+    let alpha = alphas[usize::from(which >= 8)];
+    let mut to = [0; LANES];
+    for lane in 0..LANES {
+        let part = i32::from(alpha[lane]) * 2;
+        let part = if which & 1 == 0 { part } else { 255 - part };
+        let size = ((i32::from(color[lane]) * 2 + 1) * (part.abs() * 2 + 1)) >> 10;
+        to[lane] = if part < 0 { -size } else { size } as i16;
     }
     to
 }
@@ -369,7 +401,6 @@ fn combine(look: &Look, texel: &Colors, color: &Colors) -> Colors {
 #[inline(always)]
 fn factor(which: u8, other: &Shorts, alphas: [&Shorts; 2], fixed: u32) -> Shorts {
     let from = |part: &Shorts| lanes(part, |part| 255 - part);
-    let twice = |part: &Shorts| lanes(part, |part| (part * 2).min(255));
     match which {
         0 => *other,
         1 => from(other),
@@ -377,10 +408,6 @@ fn factor(which: u8, other: &Shorts, alphas: [&Shorts; 2], fixed: u32) -> Shorts
         3 => from(alphas[0]),
         4 => *alphas[1],
         5 => from(alphas[1]),
-        6 => twice(alphas[0]),
-        7 => from(&twice(alphas[0])),
-        8 => twice(alphas[1]),
-        9 => from(&twice(alphas[1])),
         _ => [fixed as u16 & 0xFF; LANES],
     }
 }
@@ -389,23 +416,33 @@ fn factor(which: u8, other: &Shorts, alphas: [&Shorts; 2], fixed: u32) -> Shorts
 fn blend(how: &Blend, color: &mut Colors, below: &Colors) {
     let alphas = [&color[3].clone(), &below[3]];
     if (how.how, how.source, how.target) == (0, 2, 3) {
+        let rest = lanes(alphas[0], |alpha| 255 - alpha);
         for i in 0..3 {
-            color[i] = mix(&below[i], &color[i], alphas[0]);
+            let (a, b) = (share(&color[i], alphas[0]), share(&below[i], &rest));
+            // Never more than 255.
+            color[i] = both(&a, &b, |a, b| a + b);
         }
         return;
     }
     for i in 0..3 {
         let part = |which, fixed: u32, other| factor(which, other, alphas, fixed >> (8 * i));
-        let source = part(how.source, how.fixed[0], &below[i]);
-        let target = part(how.target, how.fixed[1], &color[i]);
-        let (a, b) = (times(&color[i], &source), times(&below[i], &target));
+        let share = |which, fixed, color: &Shorts, other| match which {
+            6..=9 => twice(which, color, alphas),
+            10.. if fixed >> (8 * i) & 0xFF == 0xFF => lanes(color, |color| *color as i16),
+            _ => lanes(&share(color, &part(which, fixed, other)), |part| {
+                *part as i16
+            }),
+        };
+        let a = share(how.source, how.fixed[0], &color[i], &below[i]);
+        let b = share(how.target, how.fixed[1], &below[i], &color[i]);
         color[i] = match how.how {
-            0 => both(&a, &b, |a, b| (a + b).min(255)),
-            1 => both(&a, &b, |a, b| a.saturating_sub(*b)),
-            2 => both(&a, &b, |a, b| b.saturating_sub(*a)),
+            0 => both(&a, &b, |a, b| (a + b).clamp(0, 255) as u16),
+            1 => both(&a, &b, |a, b| (a - b).clamp(0, 255) as u16),
+            2 => both(&a, &b, |a, b| (b - a).clamp(0, 255) as u16),
             3 => both(&color[i], &below[i], |a, b| *a.min(b)),
             4 => both(&color[i], &below[i], |a, b| *a.max(b)),
-            _ => both(&color[i], &below[i], |a, b| a.abs_diff(*b)),
+            5 => both(&color[i], &below[i], |a, b| a.abs_diff(*b)),
+            _ => color[i],
         };
     }
 }
@@ -699,6 +736,34 @@ mod tests {
             }
             assert_eq!(times(&[a; 8], &[255; 8]), [a; 8]);
             assert_eq!(times(&[a; 8], &[0; 8]), [0; 8]);
+        }
+    }
+
+    /// Dots of our own programs on PPSSPP: a colour of 83 with an alpha of 255.
+    #[test]
+    fn twice_an_alpha_goes_past_the_ends() {
+        let cases = [
+            (0, 6, 10, 0x80, [(7, 169), (38, 185), (100, 216)]),
+            (0, 7, 10, 0xFF, [(7, 0), (69, 0), (100, 17)]),
+            (1, 6, 7, 0, [(7, 173), (38, 204), (100, 255)]),
+            (2, 7, 6, 0, [(7, 97), (38, 159), (100, 255)]),
+            (7, 2, 3, 0, [(7, 83), (38, 83), (100, 83)]),
+        ];
+        for (how, source, target, fixed, dots) in cases {
+            let blend_of = Blend {
+                how,
+                source,
+                target,
+                fixed: [0, fixed * 0x01_0101],
+            };
+            for (below, expected) in dots {
+                let mut color = spread(0xFF53_5353);
+                blend(&blend_of, &mut color, &spread(below * 0x01_0101));
+                assert_eq!(
+                    color[0], [expected; LANES],
+                    "{how} {source} {target} {below}"
+                );
+            }
         }
     }
 
