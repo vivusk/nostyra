@@ -3,16 +3,25 @@
 
 pub mod blocks;
 pub mod dialog;
+pub mod digests;
 pub mod errors;
 pub mod files;
 pub mod film;
+pub mod fonts;
 pub mod graphics;
+pub mod locks;
+pub mod mail;
 pub mod mixer;
+pub mod music;
+pub mod pipes;
+pub mod pools;
+pub mod report;
 pub mod savedata;
 pub mod sound;
 pub mod sync;
 pub mod table;
 pub mod threads;
+pub mod timers;
 pub mod utility;
 
 use nostyra_core_kit::{state_fields, StateCodec, StateItem};
@@ -72,6 +81,7 @@ pub mod wait {
     pub const DRAWING: u8 = 14;
     pub const FILE: u8 = 15;
     pub const PAD: u8 = 16;
+    pub const LIGHT: u8 = 17;
 }
 
 #[derive(Clone, Copy)]
@@ -81,7 +91,7 @@ pub struct Wait {
     pub with_callbacks: bool,
     pub object: u32,
     /// What it asks for.
-    pub wanted: [u32; 3],
+    pub wanted: [u32; 4],
     pub deadline: u64,
     /// What the function returns if the deadline comes first.
     pub late: u32,
@@ -96,7 +106,7 @@ impl Default for Wait {
             kind: wait::NOTHING,
             with_callbacks: false,
             object: 0,
-            wanted: [0; 3],
+            wanted: [0; 4],
             deadline: NEVER,
             late: 0,
             timeout: 0,
@@ -130,11 +140,13 @@ pub struct Thread {
     pub wait_before: Wait,
     /// It has turned interrupts off. They are on while others run.
     pub is_uninterrupted: bool,
+    /// It does not run until another one lets it, whatever it waits for.
+    pub is_suspended: bool,
 }
 
 state_fields!(Thread: uid, name, status, entry, first_priority, priority, attributes, stack,
     stack_size, exit_status, wakeups, order, wait, cpu, callback, cpu_before, wait_before,
-    is_uninterrupted);
+    is_uninterrupted, is_suspended);
 
 impl Thread {
     fn new() -> Self {
@@ -157,6 +169,7 @@ impl Thread {
             cpu_before: Cpu::new(),
             wait_before: Wait::default(),
             is_uninterrupted: false,
+            is_suspended: false,
         }
     }
 }
@@ -175,6 +188,12 @@ pub mod object {
     pub const MUTEX: u8 = 9;
     pub const TIMER: u8 = 10;
     pub const MAILBOX: u8 = 11;
+    pub const PIPE: u8 = 12;
+    /// A mutex that is in the memory of the program.
+    pub const LIGHT: u8 = 13;
+    /// The library for fonts, and an open font.
+    pub const LETTERS: u8 = 14;
+    pub const FONT: u8 = 15;
 }
 
 /// Numbers of an object.
@@ -389,6 +408,7 @@ pub struct Kernel {
     pub umd_callback: u32,
     pub film: film::Film,
     pub mixer: mixer::Mixer,
+    pub music: music::Player,
 
     /// How many threads and objects there are at most: behind them the tables are empty.
     /// These come from the tables and are not in a state.
@@ -457,6 +477,7 @@ impl StateItem for Kernel {
             umd_callback,
             film,
             mixer,
+            music,
         );
     }
 }
@@ -507,6 +528,7 @@ impl Kernel {
             umd_callback: 0,
             film: film::Film::default(),
             mixer: mixer::Mixer::default(),
+            music: music::Player::default(),
             threads_end: 0,
             objects_end: 0,
         }
@@ -608,3 +630,11 @@ pub fn idle_console() -> crate::console::Console {
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod dialog_tests;
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod desk;
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod objects_tests;

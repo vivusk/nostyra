@@ -1,5 +1,4 @@
-//! The rest: the pad, power, dialogs, the drive, modules, and libraries for films and music
-//! that do nothing yet but say so in the right way.
+//! The rest: the pad, power, dialogs, the drive, modules, and other small things.
 
 use super::{errors, object, status, wait, Wait, THREADS};
 use crate::clock::{half_cycle, MICROSECOND};
@@ -39,7 +38,7 @@ impl Console {
         }
         self.sleep(Wait {
             kind: wait::PAD,
-            wanted: [to, count, is_negative.into()],
+            wanted: [to, count, is_negative.into(), 0],
             ..Wait::default()
         })
     }
@@ -314,41 +313,6 @@ pub fn system_number(c: &mut Console) -> u32 {
 pub fn system_text(c: &mut Console) -> u32 {
     let to = c.a(1);
     c.write_bytes(to, b"Nostyra\0");
-    0
-}
-
-// Music in ATRAC3.
-
-pub fn open_music(_: &mut Console) -> u32 {
-    0
-}
-
-/// The end of the piece, right away.
-pub fn decode_music(c: &mut Console) -> u32 {
-    let [count, end, rest] = [2, 3, 4].map(|i| c.a(i));
-    for (to, value) in [(count, 0), (end, 1), (rest, u32::MAX)] {
-        if to != 0 {
-            c.write_word(to, value);
-        }
-    }
-    0x8063_0024
-}
-
-pub fn music_length(c: &mut Console) -> u32 {
-    let to = [1, 2, 3].map(|i| c.a(i));
-    for (to, value) in to.into_iter().zip([0, u32::MAX, u32::MAX]) {
-        if to != 0 {
-            c.write_word(to, value);
-        }
-    }
-    0
-}
-
-pub fn no_music_error(c: &mut Console) -> u32 {
-    let to = c.a(1);
-    if to != 0 {
-        c.write_word(to, 0);
-    }
     0
 }
 

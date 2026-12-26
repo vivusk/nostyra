@@ -7,6 +7,7 @@
 
 #![deny(unsafe_code)]
 
+pub mod atrac3;
 pub mod bus;
 mod clock;
 mod code;
@@ -22,6 +23,7 @@ pub mod ge;
 mod ge_state;
 mod geometry;
 pub mod h264;
+mod letters;
 mod libretro_core;
 mod light;
 mod maths;

@@ -11,7 +11,7 @@
 //! Parameters that cannot be read leave the old ones, which are most likely the same. After
 //! some that are not supported, nothing is decoded until there are others.
 
-mod bits;
+pub mod bits;
 mod cabac;
 mod cabac_tables;
 mod deblock;

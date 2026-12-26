@@ -4,7 +4,7 @@
 //     --example wasm_harness --target wasm32-unknown-unknown --target-dir target/web-cores
 //   node crates/nostyra-psp/examples/web/harness.mjs <command>
 //
-// check                       random programs, pictures and films end as on other computers
+// check                       random programs, pictures, films and music end as on other computers
 // film <stream>               a number for the pictures of a film, and the time for them
 // measure <game> [option]...  milliseconds per frame, and a number for the state at the end:
 //                             frames=120 passes=3 at=60,316 or state=<file>
@@ -59,7 +59,9 @@ function check() {
   console.log(`${right} of ${expected.length} random programs and pictures end alike`);
   const films = core.right_films();
   console.log(`${films} of 3 films end alike`);
-  if (wrong.length > 0 || films !== 3) process.exitCode = 1;
+  const music = core.right_music();
+  console.log(`${music} of 2 pieces of music end alike`);
+  if (wrong.length > 0 || films !== 3 || music !== 2) process.exitCode = 1;
 }
 
 function film() {

@@ -44,7 +44,7 @@ impl Console {
             }
         }
         for number in self.waiting(wait::PAD, 0, false) {
-            let [to, count, is_negative] = self.kernel.threads[number].wait.wanted;
+            let [to, count, is_negative, _] = self.kernel.threads[number].wait.wanted;
             self.write_pad(to, count, is_negative != 0);
             self.kernel.has_new_pad = false;
             self.wake(number, count.min(1));
@@ -369,7 +369,7 @@ fn wait_gaps(c: &mut Console, count: u32) -> u32 {
     let with_callbacks = c.with_callbacks;
     c.sleep(Wait {
         kind: wait::GAP,
-        wanted: [count.max(1), 0, 0],
+        wanted: [count.max(1), 0, 0, 0],
         with_callbacks,
         ..Wait::default()
     })
