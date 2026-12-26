@@ -769,3 +769,123 @@ fn a_damaged_block_does_no_harm() {
     assert!(reload(&mut c));
     call(&mut c, "sceKernelMaxFreeMemSize", &[]);
 }
+
+/// The keyboard, with a text of the program in it.
+fn begin_keyboard(c: &mut Console, kinds: u32, text: &str, limit: u32, room: u32) {
+    const FIELD: u32 = ASK + 0x100;
+    let wide = |text: &str| -> Vec<u8> {
+        let letters = text.encode_utf16().chain([0]);
+        letters.flat_map(u16::to_le_bytes).collect()
+    };
+    c.write_bytes(TEXT, &wide("What name?"));
+    c.write_bytes(TEXT + 0x100, &wide(text));
+    c.write_bytes(TEXT + 0x200, &[0xEE; 64]);
+    for (i, word) in [64, 1, 1].into_iter().enumerate() {
+        c.write_word(ASK + 4 * i as u32, word);
+    }
+    c.write_word(ASK + 48, 1);
+    c.write_word(ASK + 52, FIELD);
+    let field = [
+        0,
+        0,
+        2,
+        0,
+        kinds,
+        1,
+        0,
+        TEXT,
+        TEXT + 0x100,
+        room,
+        TEXT + 0x200,
+        0,
+        limit,
+    ];
+    for (i, word) in field.into_iter().enumerate() {
+        c.write_word(FIELD + 4 * i as u32, word);
+    }
+    assert_eq!(call(c, "sceUtilityOskInitStart", &[ASK]), 0);
+    assert_eq!(call(c, "sceUtilityOskGetStatus", &[]), 1);
+}
+
+/// Presses buttons one after the other. What the program has then, and the result, once the
+/// keyboard is done.
+fn type_all(c: &mut Console, buttons: &[u32]) -> Option<(String, u32)> {
+    let pads = buttons.iter().flat_map(|button| [&0, button]);
+    for &pad in pads.chain(&[0; 14]) {
+        c.kernel.pad[0] = pad;
+        assert_eq!(call(c, "sceUtilityOskUpdate", &[1]), 0);
+    }
+    if call(c, "sceUtilityOskGetStatus", &[]) != 3 {
+        return None;
+    }
+    let bytes = c.read_bytes(TEXT + 0x200, 64);
+    let letters = bytes.as_chunks::<2>().0.iter();
+    let letters = letters.map(|unit| u16::from_le_bytes(*unit));
+    let letters: Vec<u16> = letters.take_while(|letter| *letter != 0).collect();
+    let result = c.read_word(ASK + 0x100 + 44);
+    Some((String::from_utf16_lossy(&letters), result))
+}
+
+const START: u32 = 8;
+const SELECT: u32 = 1;
+const SQUARE: u32 = 0x8000;
+const TRIANGLE: u32 = 0x1000;
+
+#[test]
+fn names_can_be_typed() {
+    let typed = |kinds, text, [limit, room]: [u32; 2], buttons: &[u32]| {
+        let mut c = super::idle_console();
+        begin_keyboard(&mut c, kinds, text, limit, room);
+        let typed = type_all(&mut c, buttons).expect("it is done");
+        assert_eq!(call(&mut c, "sceUtilityOskShutdownStart", &[]), 0);
+        typed
+    };
+    let done = |text: &str| (text.to_owned(), 2);
+    let usual = [8, 16];
+    // The first key is a small q, and the text goes on where it was.
+    let buttons = [CROSS, RIGHT, CROSS, DOWN, CROSS, START];
+    assert_eq!(typed(0, "Ab", usual, &buttons), done("Abqws"));
+    let buttons = [CIRCLE, CIRCLE, CIRCLE, SQUARE, SELECT, CROSS, START];
+    assert_eq!(typed(0, "Ab", usual, &buttons), done(" Q"));
+    // The limit, or the room of the program with its zero.
+    let buttons = [CROSS, CROSS, CROSS, CROSS, START];
+    assert_eq!(typed(0, "Ab", [4, 16], &buttons), done("Abqq"));
+    assert_eq!(typed(0, "Ab", [30, 6], &buttons), done("Abqqq"));
+    assert_eq!(typed(0, "Abcdefgh", [4, 16], &[START]), done("Abcd"));
+    // Only digits, and only large letters.
+    let buttons = [CROSS, SELECT, RIGHT, CROSS, START];
+    assert_eq!(typed(1, "", usual, &buttons), done("12"));
+    assert_eq!(typed(8, "", usual, &[CROSS, START]), done("Q"));
+    // Nothing is written without room, or if the player does not want to.
+    let nothing = "\u{EEEE}".repeat(32);
+    assert_eq!(typed(0, "Ab", [8, 0], &[START]), done(&nothing));
+    let cancelled = typed(0, "Ab", usual, &[CROSS, TRIANGLE]);
+    assert_eq!(cancelled, (nothing, 1));
+}
+
+#[test]
+fn what_is_typed_is_in_a_state() {
+    let mut c = super::idle_console();
+    begin_keyboard(&mut c, 0, "Ab", 8, 16);
+    assert_eq!(type_all(&mut c, &[CROSS, SELECT]), None);
+    let mut state = vec![0; c.state_size()];
+    assert!(c.save_state(&mut state));
+    let mut other = super::idle_console();
+    assert!(other.load_state(&state));
+    let typed = type_all(&mut other, &[CROSS, START]);
+    assert_eq!(typed, Some(("AbqQ".to_owned(), 2)));
+}
+
+#[test]
+fn the_player_can_leave_what_is_not_there() {
+    let mut c = super::idle_console();
+    assert_eq!(call(&mut c, "sceUtilityNetconfInitStart", &[ASK]), 0);
+    assert_eq!(call(&mut c, "sceUtilityNetconfGetStatus", &[]), 1);
+    for pad in [0, CIRCLE].into_iter().chain([0; 13]) {
+        assert_eq!(call(&mut c, "sceUtilityNetconfGetStatus", &[]), 2);
+        c.kernel.pad[0] = pad;
+        assert_eq!(call(&mut c, "sceUtilityNetconfUpdate", &[1]), 0);
+    }
+    assert_eq!(call(&mut c, "sceUtilityNetconfGetStatus", &[]), 3);
+    assert_eq!(result(&c), 2);
+}

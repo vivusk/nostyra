@@ -84,4 +84,6 @@ pub const BUSY: u32 = 0x8000_0021;
 /// A dialog that is not where it would have to be, or there is one already.
 pub const DIALOG_BUSY: u32 = 0x8011_0001;
 /// Another kind of dialog was started, or none.
+pub const ILLEGAL_DIALOG: u32 = 0x8011_0004;
+pub const NO_CONNECTION: u32 = 0x8011_0601;
 pub const OTHER_DIALOG: u32 = 0x8011_0005;

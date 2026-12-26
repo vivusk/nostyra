@@ -11,6 +11,7 @@ pub mod files;
 pub mod film;
 pub mod fonts;
 pub mod graphics;
+pub mod keyboard;
 pub mod locals;
 pub mod locks;
 pub mod mail;
@@ -417,6 +418,11 @@ pub struct Kernel {
     pub has_new_pad: bool,
     pub savedata: Dialog,
     pub message: Dialog,
+    pub keyboard: Dialog,
+    /// For what is not there: see `keyboard.rs`.
+    pub missing: Dialog,
+    /// What the player has typed so far, with a zero behind it.
+    pub typed: [u16; keyboard::MOST_LETTERS],
     pub megahertz: [u32; 2],
     pub has_volatile: bool,
     pub umd_callback: u32,
@@ -490,6 +496,9 @@ impl StateItem for Kernel {
             has_new_pad,
             savedata,
             message,
+            keyboard,
+            missing,
+            typed,
             megahertz,
             has_volatile,
             umd_callback,
@@ -544,6 +553,9 @@ impl Kernel {
             has_new_pad: false,
             savedata: Dialog::default(),
             message: Dialog::default(),
+            keyboard: Dialog::default(),
+            missing: Dialog::default(),
+            typed: [0; keyboard::MOST_LETTERS],
             megahertz: [222, 111],
             has_volatile: false,
             umd_callback: 0,

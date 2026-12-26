@@ -1,4 +1,5 @@
-//! Dialogs that the system shows over the program's picture: saved games, and messages.
+//! Dialogs that the system shows over the program's picture: saved games and messages, and
+//! what all dialogs have in common. `keyboard.rs` has others.
 //!
 //! A program starts one, and asks for its state and calls its update for every picture until it
 //! is done. What the player does is taken from the pad in the update. Everything that decides
@@ -15,7 +16,7 @@ use crate::console::{Console, HIGH, WIDE};
 use crate::cpu::reg;
 use crate::overlay::{Overlay, DARK, LIGHT, LINE_HIGH, WHITE};
 
-mod step {
+pub mod step {
     pub const NONE: u32 = 0;
     pub const BEGINS: u32 = 1;
     pub const RUNS: u32 = 2;
@@ -39,12 +40,12 @@ mod page {
 /// Updates between the press of a button and the end. With a quick press, the button is not
 /// down any more when the program looks at it again.
 const SAVEDATA_CLOSES: u32 = 12;
-const MESSAGE_CLOSES: u32 = 13;
+pub const MESSAGE_CLOSES: u32 = 13;
 
 /// Which of its values says that this is the dialog that was started last.
 const IS_LATEST: usize = 3;
 
-mod button {
+pub mod button {
     pub const UP: u32 = 0x10;
     pub const RIGHT: u32 = 0x20;
     pub const DOWN: u32 = 0x40;
@@ -92,8 +93,8 @@ enum Press {
     Side,
 }
 
-/// A dialog of the kernel: for saved games, or for messages.
-type Which = fn(&mut Kernel) -> &mut Dialog;
+/// A dialog of the kernel.
+pub type Which = fn(&mut Kernel) -> &mut Dialog;
 
 fn savedata(kernel: &mut Kernel) -> &mut Dialog {
     &mut kernel.savedata
@@ -103,16 +104,46 @@ fn message(kernel: &mut Kernel) -> &mut Dialog {
     &mut kernel.message
 }
 
+impl Kernel {
+    fn dialogs(&mut self) -> [&mut Dialog; 4] {
+        [
+            &mut self.savedata,
+            &mut self.message,
+            &mut self.keyboard,
+            &mut self.missing,
+        ]
+    }
+}
+
+impl Dialog {
+    /// It goes away after so many updates.
+    pub fn closes_after(&mut self, updates: u32) {
+        self.page = page::CLOSES;
+        self.left = updates;
+    }
+
+    pub fn is_closing(&self) -> bool {
+        self.page == page::CLOSES
+    }
+
+    /// Counts one update. Whether that was the last one.
+    pub fn is_closed_now(&mut self) -> bool {
+        self.left = self.left.saturating_sub(1);
+        self.left == 0
+    }
+}
+
 /// Starts a dialog, if there is none.
-fn start(c: &mut Console, which: Which) -> Result<(), u32> {
+pub fn start(c: &mut Console, which: Which) -> Result<(), u32> {
     let kernel = &mut c.kernel;
     // One that was shut down does not count, even if nobody has asked for its state since.
     let is_there = |dialog: &Dialog| !matches!(dialog.status, step::NONE | step::ENDS);
-    if is_there(&kernel.savedata) || is_there(&kernel.message) {
+    if kernel.dialogs().into_iter().any(|dialog| is_there(dialog)) {
         return Err(errors::DIALOG_BUSY);
     }
-    kernel.savedata = Dialog::default();
-    kernel.message = Dialog::default();
+    for dialog in kernel.dialogs() {
+        *dialog = Dialog::default();
+    }
     *which(kernel) = Dialog {
         status: step::BEGINS,
         parameters: c.cpu.r[reg::A0],
@@ -126,7 +157,7 @@ fn start(c: &mut Console, which: Which) -> Result<(), u32> {
 }
 
 /// The dialog, if it is the one that was started last.
-fn latest(c: &mut Console, which: Which) -> Result<&mut Dialog, u32> {
+pub fn latest(c: &mut Console, which: Which) -> Result<&mut Dialog, u32> {
     let dialog = which(&mut c.kernel);
     if dialog.values[IS_LATEST] == 0 {
         return Err(errors::OTHER_DIALOG);
@@ -134,7 +165,7 @@ fn latest(c: &mut Console, which: Which) -> Result<&mut Dialog, u32> {
     Ok(dialog)
 }
 
-fn end(c: &mut Console, which: Which) -> u32 {
+pub fn end(c: &mut Console, which: Which) -> u32 {
     match latest(c, which) {
         Ok(dialog) if dialog.status == step::IS_DONE => {
             dialog.status = step::ENDS;
@@ -146,7 +177,7 @@ fn end(c: &mut Console, which: Which) -> u32 {
 }
 
 /// The state goes on by one each time that the program asks for it.
-fn ask(c: &mut Console, which: Which) -> u32 {
+pub fn ask(c: &mut Console, which: Which) -> u32 {
     let dialog = match latest(c, which) {
         Ok(dialog) => dialog,
         Err(error) => return error,
@@ -186,13 +217,13 @@ fn press(dialog: &mut Dialog, pad: u32, cross_accepts: bool) -> Press {
 }
 
 /// Whether the program wants the cross for yes.
-fn cross_accepts(c: &Console, parameters: u32) -> bool {
+pub fn cross_accepts(c: &Console, parameters: u32) -> bool {
     c.read_word(parameters.wrapping_add(8)) == 1
 }
 
 /// Brings the numbers of a damaged state back to where they can be. Others stay as they are.
 pub fn after_loading(kernel: &mut Kernel) {
-    for dialog in [&mut kernel.savedata, &mut kernel.message] {
+    for dialog in kernel.dialogs() {
         dialog.page = dialog.page.min(page::CLOSES);
         dialog.left = dialog.left.min(MESSAGE_CLOSES);
         let goes_on = matches!(dialog.status, step::BEGINS | step::RUNS);
@@ -463,9 +494,8 @@ pub fn abort_message(c: &mut Console) -> u32 {
 }
 
 fn close_message(dialog: &mut Dialog, answer: u32) {
-    dialog.page = page::CLOSES;
     dialog.values[0] = answer;
-    dialog.left = MESSAGE_CLOSES;
+    dialog.closes_after(MESSAGE_CLOSES);
 }
 
 fn finish_message(c: &mut Console) {
@@ -483,9 +513,8 @@ pub fn update_message(c: &mut Console) -> u32 {
         Ok(dialog) if dialog.status == step::RUNS => dialog,
         other => return other.err().unwrap_or(0),
     };
-    if dialog.page == page::CLOSES {
-        dialog.left -= 1;
-        if dialog.left == 0 {
+    if dialog.is_closing() {
+        if dialog.is_closed_now() {
             finish_message(c);
         }
         return 0;
@@ -545,6 +574,14 @@ impl Console {
                 cross_accepts(self, parameters),
                 options & (HAS_YES_AND_NO | HAS_OK) != 0,
             );
+        }
+        if is_there(&self.kernel.keyboard) {
+            self.show_keyboard(&mut Overlay::new(&mut picture, WIDE, HIGH));
+        }
+        if is_there(&self.kernel.missing) {
+            let mut overlay = Overlay::new(&mut picture, WIDE, HIGH);
+            overlay.message("This function of the system is not available here.", None);
+            overlay.hints(cross_accepts(self, self.kernel.missing.parameters), false);
         }
         self.picture = picture;
     }
