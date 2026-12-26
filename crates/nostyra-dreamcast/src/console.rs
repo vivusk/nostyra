@@ -29,8 +29,13 @@ pub struct Console {
     pub id: u64,
     pub region: u8,
     pub message: Option<String>,
-    /// The file for the memory card.
-    pub save_name: String,
+    /// The files for the memory cards.
+    pub save_names: [String; 4],
+}
+
+/// Of the files for the memory cards.
+fn names(product: &str, game: &str) -> [String; 4] {
+    std::array::from_fn(|port| crate::vmu::file_name(product, game, port))
 }
 
 impl Console {
@@ -44,15 +49,15 @@ impl Console {
                 .and_then(|file| file.take(LARGEST_PROGRAM).read_to_end(&mut program))
                 .map_err(|error| error.to_string())?;
             let mut console = Self::with_program(program)?;
-            console.save_name = crate::vmu::file_name("", &stem);
+            console.save_names = names("", &stem);
             return Ok(console);
         }
         let mut discs = Discs::open(path)?;
         let disc = discs.disc().ok_or("There is no disc.")?;
         let (id, region) = (disc.id, disc.region());
-        let save_name = crate::vmu::file_name(&disc.product(), &stem);
+        let save_names = names(&disc.product(), &stem);
         let mut console = Self::new(discs, None, id, region)?;
-        console.save_name = save_name;
+        console.save_names = save_names;
         Ok(console)
     }
 
@@ -77,7 +82,7 @@ impl Console {
             id,
             region,
             message: None,
-            save_name: crate::vmu::file_name("", "nostyra"),
+            save_names: names("", "nostyra"),
         };
         console.bus.drive.discs = discs;
         console.start()?;
@@ -110,7 +115,8 @@ impl Console {
     pub fn reset(&mut self) {
         let old = std::mem::take(&mut self.bus);
         self.bus.drive.discs = old.drive.discs;
-        self.bus.maple.card = old.maple.card;
+        self.bus.drive.discs.is_out = false;
+        self.bus.maple.cards = old.maple.cards;
         self.bus.pvr.renderer = old.pvr.renderer;
         self.bus.pvr.vram.touch_all();
         self.bus.pvr.renderer.forget(&mut self.bus.pvr.vram);
@@ -167,6 +173,10 @@ impl Console {
         self.bus.aica.chip.heard.clear();
         if wants_video {
             self.show();
+        }
+        // Without a disc, the program goes on asking.
+        if std::mem::take(&mut self.bus.is_over) && self.bus.drive.discs.disc().is_some() {
+            self.reset();
         }
     }
 

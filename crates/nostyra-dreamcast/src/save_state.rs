@@ -20,11 +20,17 @@ impl SavedState for Console {
         0
     }
 
-    /// A state names its game and the region of the console.
+    /// A state names its game, the region of the console and the disc in the drive.
     fn accepts(&mut self, fields: &[u8]) -> bool {
         let id = fields.first_chunk().map(|id| u64::from_le_bytes(*id));
         if id == Some(self.id) && fields.get(8) == Some(&self.region) {
-            return true;
+            let disc = fields.get(9..17).and_then(|id| id.first_chunk());
+            let disc = disc.map(|id| u64::from_le_bytes(*id));
+            if disc.is_some_and(|disc| self.bus.drive.discs.find(disc).is_some()) {
+                return true;
+            }
+            self.message = Some("This save state was made with a disc that is not here.".into());
+            return false;
         }
         self.message = Some("This save state was made with another game.".into());
         false
@@ -38,10 +44,15 @@ impl SavedState for Console {
             pvr.sort_tiles();
             pvr.renderer.finish(&mut pvr.vram);
         }
-        // `accepts` looks at the first two.
+        // `accepts` looks at the first three.
         let (mut id, mut region) = (self.id, self.region);
         codec.field("id", &mut id);
         codec.field("region", &mut region);
+        let discs = &mut self.bus.drive.discs;
+        let mut disc = discs.id();
+        codec.field("disc", &mut disc);
+        discs.current = discs.find(disc).unwrap_or(discs.current);
+        codec.field("open", &mut discs.is_out);
         codec.bytes(&mut self.memory.ram[..]);
         codec.bytes(&mut self.bus.pvr.vram.data[..]);
         codec.field("halves", &mut self.bus.pvr.vram.halves);

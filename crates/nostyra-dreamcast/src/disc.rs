@@ -125,8 +125,10 @@ fn identity(head: &[u8]) -> u64 {
 #[derive(Default)]
 pub struct Discs {
     pub list: Vec<Disc>,
-    /// The disc in the drive.
+    /// The disc in the drive, or the one that goes in when it is closed.
     pub current: usize,
+    /// The drive is open.
+    pub is_out: bool,
 }
 
 impl Discs {
@@ -149,11 +151,30 @@ impl Discs {
         if list.is_empty() {
             return Err("The list names no disc.".into());
         }
-        Ok(Self { list, current: 0 })
+        Ok(Self {
+            list,
+            ..Self::default()
+        })
     }
 
     pub fn disc(&mut self) -> Option<&mut Disc> {
+        if self.is_out {
+            return None;
+        }
         self.list.get_mut(self.current)
+    }
+
+    /// Identity of the chosen disc, 0 without one.
+    pub fn id(&self) -> u64 {
+        self.list.get(self.current).map_or(0, |disc| disc.id)
+    }
+
+    /// Where the disc with this identity is. The chosen one comes first: two may be the same.
+    pub fn find(&self, id: u64) -> Option<usize> {
+        if self.id() == id {
+            return Some(self.current);
+        }
+        self.list.iter().position(|disc| disc.id == id)
     }
 
     pub fn label(&self, index: usize) -> Option<String> {

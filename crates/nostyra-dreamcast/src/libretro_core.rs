@@ -3,7 +3,7 @@
 use std::ffi::{c_uint, CStr};
 
 use nostyra_core_kit::{
-    AvInfo, Content, Input, Machine, Memory, Outputs, Picture, Startup, MAX_PORTS,
+    AvInfo, Content, DiscDrive, Input, Machine, Memory, Outputs, Picture, Startup, MAX_PORTS,
 };
 
 use crate::aica::SAMPLE_RATE;
@@ -48,6 +48,8 @@ impl Machine for Console {
     const LOADS_BY_PATH: bool = true;
     const HAS_STICKS: bool = true;
     const HAS_TRIGGERS: bool = true;
+    const HAS_RUMBLE: bool = true;
+    const HAS_DISCS: bool = true;
     const CHANGES_FRAME_RATE: bool = true;
     const OPTIONS: &'static [(&'static CStr, &'static CStr)] =
         &[(THREADS_OPTION, c"Drawing threads; auto|1|2|3|4|6")];
@@ -135,11 +137,38 @@ impl Machine for Console {
     }
 
     fn save_file(&mut self) -> Option<(&'static str, &mut [u8])> {
-        Some(("nostyra.A1.bin", &mut self.bus.maple.card.data[..]))
+        let [card, ..] = &mut self.bus.maple.cards;
+        Some(("nostyra.A1.bin", &mut card.data[..]))
     }
 
     fn save_file_name(&self) -> Option<String> {
-        Some(self.save_name.clone())
+        Some(self.save_names[0].clone())
+    }
+
+    /// The cards of the other three controllers.
+    fn more_save_files(&mut self) -> Vec<(String, &mut [u8])> {
+        let cards = self.bus.maple.cards.iter_mut();
+        let names = self.save_names.iter().cloned();
+        names
+            .zip(cards.map(|card| &mut card.data[..]))
+            .skip(1)
+            .collect()
+    }
+
+    fn discs(&mut self) -> Option<&mut dyn DiscDrive> {
+        (self.count() > 0).then_some(self)
+    }
+
+    /// The pack has one motor, which is as slow as the strong one of other controllers.
+    fn rumble(&self) -> [[u16; 2]; MAX_PORTS] {
+        let mut rumble = [[0; 2]; MAX_PORTS];
+        let maple = &self.bus.maple;
+        for ((strengths, motor), pad) in rumble.iter_mut().zip(&maple.motors).zip(&maple.pads) {
+            if pad.is_connected {
+                strengths[0] = (motor.strength(self.clock) * 0xFFFF / 7) as u16;
+            }
+        }
+        rumble
     }
 
     fn message(&mut self) -> Option<String> {

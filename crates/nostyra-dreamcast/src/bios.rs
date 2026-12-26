@@ -119,9 +119,12 @@ pub fn serve(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus) {
             bus.code_changed(has_changed);
             answer
         }
+        // The menu of the console, from which nothing comes back. There, the user could only
+        // start the disc again, or another one.
         0xE0 => {
-            bus.messages
-                .note(|| format!("the program calls the system: {a:X}"));
+            bus.messages.note(|| format!("the program ends: {a:X}"));
+            bus.is_over = true;
+            cpu.pc = FUNCTIONS + 0xE0;
             0
         }
         _ => {
@@ -228,7 +231,7 @@ fn serve_drive(bus: &mut Bus, mut memory: Memory<'_>, function: u32, a: u32, b: 
         4 => {
             let kind = bus.disc_kind();
             let status = match (kind, bus.drive.progress) {
-                (0, _) => 7,
+                (0, _) => bus.drive_status(),
                 (_, progress::RUNNING) => 0,
                 _ if bus.drive.player.status == status::PLAYS => 3,
                 _ => 1,

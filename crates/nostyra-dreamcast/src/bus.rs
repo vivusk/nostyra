@@ -33,9 +33,11 @@ pub enum Event {
     Sound,
     /// A sector of music from the disc has begun.
     Music,
+    /// The drive closes.
+    Tray,
 }
 
-pub const EVENTS: usize = 12;
+pub const EVENTS: usize = 13;
 
 pub struct Bus {
     /// The time for whoever is asked something by the processor.
@@ -56,6 +58,8 @@ pub struct Bus {
 
     // Not part of a state.
     pub sines: Sines,
+    /// The program is over, and the console would show its menu.
+    pub is_over: bool,
     pub watch: Watch,
     has_new_code: bool,
     has_fault: bool,
@@ -127,6 +131,7 @@ impl Bus {
             flash: vec![0xFF; 0x2_0000],
             own_cache: Box::new([0; 0x2000]),
             sines: Sines::new(),
+            is_over: false,
             watch: Watch::new(),
             has_new_code: false,
             has_fault: false,
@@ -381,6 +386,7 @@ impl Bus {
                 Event::SoundDma => self.finish_sound_dma(),
                 Event::Sound => self.sound_event(time),
                 Event::Music => self.music_event(time),
+                Event::Tray => self.tray_event(),
             }
         }
         self.next_event = self.due.iter().copied().min().unwrap_or(NEVER);
@@ -402,6 +408,7 @@ impl Bus {
             Event::SoundDma,
             Event::Sound,
             Event::Music,
+            Event::Tray,
         ];
         let first = ALL
             .into_iter()

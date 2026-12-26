@@ -1,11 +1,9 @@
-//! Music from a disc that the tests make themselves: 16 sectors of data and two audio tracks,
-//! in which every sample is another one.
-
-use std::path::{Path, PathBuf};
+//! Music from a disc that the tests make themselves.
 
 use super::*;
 use crate::bus::CLOCK;
 use crate::disc::Discs;
+use crate::disc_kit::{sample, write_disc, Folder, END, SECOND, THIRD};
 use crate::memory::MemoryBox;
 
 const PLAY_TRACKS: u32 = 20;
@@ -14,41 +12,7 @@ const PAUSE: u32 = 22;
 const RELEASE: u32 = 23;
 const READ: u32 = 16;
 const POSITION: u32 = 34;
-/// The first sectors of both audio tracks, and the end of the disc.
-const SECOND: u32 = 150 + 16;
-const THIRD: u32 = SECOND + 6;
-const END: u32 = THIRD + 5;
 const ANSWER: u32 = 0x8C10_0000;
-
-fn sample(number: u32) -> [i16; 2] {
-    [(number * 7 + 1) as i16, (number * 5) as i16 ^ 0x5555]
-}
-
-/// Removed when the test is over.
-struct Folder(PathBuf);
-
-impl Drop for Folder {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn write_disc(folder: &Path) -> PathBuf {
-    let mut data = vec![0; 16 * 2048];
-    data[..15].copy_from_slice(b"SEGA SEGAKATANA");
-    let music: Vec<u8> = (0..(END - SECOND) * SECTOR as u32)
-        .flat_map(sample)
-        .flat_map(i16::to_le_bytes)
-        .collect();
-    let sheet = "FILE \"data.bin\" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n\
-        FILE \"music.bin\" BINARY\n  TRACK 02 AUDIO\n    INDEX 01 00:00:00\n\
-        TRACK 03 AUDIO\n    INDEX 01 00:00:06\n";
-    let path = folder.join("disc.cue");
-    std::fs::write(folder.join("data.bin"), data).expect("data");
-    std::fs::write(folder.join("music.bin"), music).expect("music");
-    std::fs::write(&path, sheet).expect("sheet");
-    path
-}
 
 struct Player {
     bus: Bus,
@@ -60,10 +24,9 @@ struct Player {
 impl Player {
     /// A machine whose sound chip plays the left side left and the right side right.
     fn new(name: &str) -> Self {
-        let folder = std::env::temp_dir().join(format!("nostyra-{name}-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).expect("folder");
+        let folder = Folder::new(name);
         let mut bus = Bus::new();
-        bus.drive.discs = Discs::open(&write_disc(&folder)).expect("disc");
+        bus.drive.discs = Discs::open(&write_disc(&folder.0, 1)).expect("disc");
         for (register, value) in [(0x2040, 0xF1F), (0x2044, 0xF0F), (0x2800, 15)] {
             bus.aica.write(register, 4, value, 0);
         }
@@ -71,7 +34,7 @@ impl Player {
             bus,
             memory: MemoryBox::new(),
             time: 0,
-            _folder: Folder(folder),
+            _folder: folder,
         }
     }
 

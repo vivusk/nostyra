@@ -17,7 +17,7 @@ use std::path::Path;
 use std::sync::OnceLock;
 use std::time::Instant;
 
-use nostyra_core_kit::{Input, Machine, Memory, Outputs, SavedState};
+use nostyra_core_kit::{DiscDrive, Input, Machine, Memory, Outputs, SavedState};
 use nostyra_dreamcast_libretro::console::Console;
 
 const BUTTONS: [&str; 14] = [
@@ -99,15 +99,15 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             "threads" => console.set_threads(value.parse()?),
             "sound" => save_sound(&std::mem::take(&mut sound), value)?,
-            "card" => fs::write(value, &console.bus.maple.card.data[..])?,
-            "putcard" => console
-                .bus
-                .maple
-                .card
+            "card" => fs::write(value, &console.bus.maple.cards[0].data[..])?,
+            "putcard" => console.bus.maple.cards[0]
                 .data
                 .copy_from_slice(&fs::read(value)?),
             "nowait" => console.bus.watch.is_off = true,
             "messages" => console.bus.messages.is_on = true,
+            "open" => console.set_open(true),
+            "close" => console.set_open(false),
+            "disc" => assert!(console.select(value.parse()?), "The drive is closed."),
             "where" => println!("{}", console.describe()),
             _ => {
                 let mut input = Input::NONE;

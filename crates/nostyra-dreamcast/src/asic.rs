@@ -3,6 +3,7 @@
 use nostyra_core_kit::state_fields;
 
 use crate::bus::{Bus, Event};
+use crate::maple::Moment;
 use crate::memory::Memory;
 
 /// Numbers of the usual interrupts.
@@ -244,7 +245,11 @@ impl Bus {
 
     fn start_maple(&mut self, memory: &mut Memory<'_>) {
         let table = self.asic.register(MAPLE_TABLE);
-        let (has_changed, bytes) = self.maple.transfer(memory, table);
+        let now = Moment {
+            clock: self.now,
+            calendar: self.aica.seconds(self.now),
+        };
+        let (has_changed, bytes) = self.maple.transfer(memory, table, now);
         self.code_changed(has_changed);
         // 2 Mbit a second.
         let time = 40_000 + u64::from(bytes) * 1600;

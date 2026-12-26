@@ -17,6 +17,8 @@ mod cpu;
 mod decode;
 mod disc;
 #[cfg(test)]
+mod disc_kit;
+#[cfg(test)]
 mod drawing_tests;
 mod dsp;
 mod face;
@@ -50,6 +52,8 @@ mod state_tests;
 mod texture;
 mod tile;
 mod tiles;
+mod tray;
+mod vibration;
 mod vmu;
 mod voice;
 mod volume;

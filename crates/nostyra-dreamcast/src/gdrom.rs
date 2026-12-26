@@ -9,6 +9,7 @@ use crate::bus::{Bus, Event, CLOCK};
 use crate::disc::Discs;
 use crate::memory::Memory;
 use crate::music::{status, Player};
+use crate::tray::trouble;
 
 mod command {
     pub const READ: u32 = 16;
@@ -60,9 +61,11 @@ pub struct GdRom {
     /// What a stream still has to give, in bytes.
     stream: [u32; 2],
     pub player: Player,
+    /// Nobody has been told yet that the drive was open.
+    pub was_open: bool,
 }
 state_fields!(GdRom: request, progress, results, command, parameters, is_waiting, position,
-    stream, player);
+    stream, player, was_open);
 
 impl Bus {
     pub fn read_drive(&mut self, offset: u32) -> u32 {
@@ -71,7 +74,7 @@ impl Bus {
             0x18 | 0x9C => 0x50,
             // Which part of a sector would come next, and the kind of the disc.
             0x84 => 3,
-            0x8C => self.disc_kind() | 2,
+            0x8C => self.disc_kind() | self.drive_status(),
             _ => {
                 self.unknown("read", 0x005F_7000 + offset, 4);
                 0
@@ -153,6 +156,13 @@ impl Bus {
             // The head goes elsewhere.
             self.stop_music(status::NONE);
         }
+        let is_about_drive = matches!(
+            self.drive.command,
+            command::STOP | command::STATUS | command::VERSION
+        );
+        if !is_about_drive && !self.finds_disc() {
+            return;
+        }
         match self.drive.command {
             command::READ | command::READ_DMA => {
                 let size = count.min(0x2000) * SECTOR_DATA_BYTES as u32;
@@ -206,9 +216,13 @@ impl Bus {
         }
     }
 
-    /// What the drive does: it plays music, or waits in its middle, or just stands ready.
+    /// What the drive does: it plays music, or waits in its middle, or just stands ready. Or
+    /// it is open, or empty.
     pub fn drive_status(&self) -> u32 {
+        let discs = &self.drive.discs;
         match self.drive.player.status {
+            _ if discs.is_out => 6,
+            _ if discs.list.is_empty() => 7,
             status::PLAYS => 3,
             status::PAUSED => 1,
             _ => 2,
@@ -281,7 +295,7 @@ impl Bus {
             let sector = self.drive.discs.disc().and_then(|disc| disc.read(frame));
             let Some(sector) = sector else {
                 self.drive.progress = progress::FAILED;
-                self.drive.results[0] = 2;
+                self.drive.results[0] = trouble::NO_DISC;
                 self.messages
                     .note(|| format!("drive: sector {frame} cannot be read"));
                 return;

@@ -24,6 +24,8 @@ pub mod function {
     pub const STORAGE: u32 = 2;
     pub const SCREEN: u32 = 4;
     pub const CLOCK: u32 = 8;
+    /// Not of the card, but of what is in the slot next to it.
+    pub const VIBRATION: u32 = 0x100;
 }
 
 pub struct Card {
@@ -119,14 +121,49 @@ impl Card {
 
 /// The name of the file with the card of a game, as Flycast has it: after the number of the
 /// product, or after the game's file if there is none.
-pub fn file_name(product: &str, game: &str) -> String {
+///
+/// `port` is the controller's: 0 to 3 are called A to D.
+pub fn file_name(product: &str, game: &str, port: usize) -> String {
     let is_empty = |c: char| c.is_control() || c.is_whitespace();
     let name = match product.trim() {
         product if product.chars().all(is_empty) => game.trim(),
         product => product,
     };
     let is_odd = |c: char| c.is_control() || " <>:\"/\\|?*".contains(c);
-    format!("{}.A1.bin", name.replace(is_odd, "_"))
+    let letter = ["A", "B", "C", "D"][port % 4];
+    format!("{}.{letter}1.bin", name.replace(is_odd, "_"))
+}
+
+/// The date and the time as the card gives them, from the seconds since 1950.
+pub fn date(seconds: u32) -> [u8; 8] {
+    let (mut days, rest) = (seconds / 86_400, seconds % 86_400);
+    let mut year = 1950;
+    let is_long = |year: u32| {
+        year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400))
+    };
+    while days >= 365 + u32::from(is_long(year)) {
+        days -= 365 + u32::from(is_long(year));
+        year += 1;
+    }
+    let february = 28 + u32::from(is_long(year));
+    let mut month = 0;
+    let lengths = [31, february, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    while days >= lengths[month] {
+        days -= lengths[month];
+        month += 1;
+    }
+    let [low, high, ..] = year.to_le_bytes();
+    let [day, hour, minute, second] = [days + 1, rest / 3600, rest / 60 % 60, rest % 60];
+    [
+        low,
+        high,
+        month as u8 + 1,
+        day as u8,
+        hour as u8,
+        minute as u8,
+        second as u8,
+        0,
+    ]
 }
 
 #[cfg(test)]
@@ -135,12 +172,26 @@ mod tests {
 
     #[test]
     fn names_are_those_of_flycast() {
-        assert_eq!(file_name("NSTY-00001", "x"), "NSTY-00001.A1.bin");
-        assert_eq!(file_name("T1401N    ", "x"), "T1401N.A1.bin");
-        assert_eq!(file_name("T 12/3:4  ", "x"), "T_12_3_4.A1.bin");
-        assert_eq!(file_name("a_b.c&d'e ", "x"), "a_b.c&d'e.A1.bin");
-        assert_eq!(file_name("  ", "a game"), "a_game.A1.bin");
-        assert_eq!(file_name("\0\0\0", "a game"), "a_game.A1.bin");
+        assert_eq!(file_name("NSTY-00001", "x", 0), "NSTY-00001.A1.bin");
+        assert_eq!(file_name("T1401N    ", "x", 1), "T1401N.B1.bin");
+        assert_eq!(file_name("T 12/3:4  ", "x", 2), "T_12_3_4.C1.bin");
+        assert_eq!(file_name("a_b.c&d'e ", "x", 3), "a_b.c&d'e.D1.bin");
+        assert_eq!(file_name("  ", "a game", 0), "a_game.A1.bin");
+        assert_eq!(file_name("\0\0\0", "a game", 0), "a_game.A1.bin");
+    }
+
+    #[test]
+    fn dates_come_from_seconds() {
+        assert_eq!(date(0), [0x9E, 7, 1, 1, 0, 0, 0, 0]);
+        // Leap days, and the last seconds of a year.
+        let day = 86_400;
+        assert_eq!(date(789 * day)[2..4], [2, 29]);
+        assert_eq!(date(790 * day)[2..4], [3, 1]);
+        assert_eq!(date(1096 * day - 1), [0xA0, 7, 12, 31, 23, 59, 59, 0]);
+        // 2026-12-26 12:34:56, as other calendars count from 1970.
+        let seconds = 1_798_288_496 + 631_152_000;
+        assert_eq!(date(seconds), [0xEA, 7, 12, 26, 12, 34, 56, 0]);
+        assert_eq!(date(u32::MAX)[..2], [0x26, 8]);
     }
 
     #[test]

@@ -40,7 +40,7 @@ fn small_fields(console: &mut Console) -> Vec<Range<usize>> {
     let memories = [
         &mut console.memory.ram[..],
         &mut bus.pvr.vram.data[..],
-        &mut bus.maple.card.data[..],
+        &mut bus.maple.cards[0].data[..],
         &mut bus.aica.ram.0[..],
         &mut bus.flash[..],
         &mut bus.own_cache[..],

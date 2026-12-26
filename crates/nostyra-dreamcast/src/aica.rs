@@ -700,7 +700,8 @@ impl Aica {
         }
     }
 
-    fn seconds(&self, now: u64) -> u32 {
+    /// Of the calendar, since 1950.
+    pub fn seconds(&self, now: u64) -> u32 {
         let passed = now.saturating_sub(self.calendar_since) / CLOCK;
         self.calendar.wrapping_add(passed as u32)
     }
