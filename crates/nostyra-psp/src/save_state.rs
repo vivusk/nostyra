@@ -67,8 +67,7 @@ impl Console {
         ];
         kernel.after_loading();
         crate::system::dialog::after_loading(kernel);
-        // Far behind the year 9999.
-        kernel.start = kernel.start.min(1 << 40);
+        self.is_loaded = true;
         // The memory stick is not in the state. What was written of a file until then may not
         // be there any more, or be of another one.
         self.stick.discard_drafts();

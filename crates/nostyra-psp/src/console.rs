@@ -56,6 +56,8 @@ pub struct Console {
     program_path: String,
     /// Tells games apart.
     pub id: u64,
+    /// A state was loaded, and the date is still that of before.
+    pub is_loaded: bool,
 }
 
 impl Console {
@@ -124,6 +126,7 @@ impl Console {
             program: Vec::new(),
             program_path: path.to_owned(),
             id: 0,
+            is_loaded: false,
         };
         console.boot(&program)?;
         console.id = program.iter().fold(0xCBF2_9CE4_8422_2325, |id, &byte| {

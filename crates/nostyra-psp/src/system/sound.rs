@@ -138,9 +138,39 @@ pub fn reserve(c: &mut Console) -> u32 {
     number as u32
 }
 
-/// Nothing can be recorded.
-pub fn no_microphone(_: &mut Console) -> u32 {
-    errors::NO_MICROPHONE
+/// A microphone in a silent room: what it writes, one number of 16 bits for each sample. The
+/// result is how long that takes.
+fn write_silence(c: &mut Console) -> Result<u64, u32> {
+    let (count, rate, to) = (c.a(0), c.a(1), c.a(2));
+    if count == 0 || !count.is_multiple_of(64) {
+        return Err(errors::BAD_SOUND_LENGTH);
+    }
+    if ![44_100, 22_050, 11_025].contains(&rate) {
+        return Err(errors::BAD_SOUND_RATE);
+    }
+    if to != 0 {
+        let bytes = c.room(to, count.saturating_mul(2));
+        c.fill(to, bytes, 0);
+        c.spend(bytes);
+    }
+    Ok(u64::from(count) * SECOND / u64::from(rate))
+}
+
+pub fn record(c: &mut Console) -> u32 {
+    match write_silence(c) {
+        Ok(_) if c.a(2) == 0 => 0,
+        Ok(_) => c.a(0),
+        Err(error) => error,
+    }
+}
+
+/// Returns when all of it would have been heard.
+pub fn record_and_wait(c: &mut Console) -> u32 {
+    match write_silence(c) {
+        Ok(_) if c.a(2) == 0 => u32::MAX,
+        Ok(time) => c.delay(time, c.a(0)),
+        Err(error) => error,
+    }
 }
 
 pub fn release(c: &mut Console) -> u32 {

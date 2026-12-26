@@ -213,6 +213,11 @@ impl Console {
         uid
     }
 
+    /// The first list waits for the program to write more of it.
+    pub fn is_stalled(&self) -> bool {
+        self.first_list().is_some() && self.kernel.drawn_at == NEVER
+    }
+
     pub fn list_state(&self, uid: u32) -> Option<u32> {
         let list = self.kernel.lists.iter().find(|list| list.uid == uid)?;
         Some(if list.is_done {
@@ -277,7 +282,11 @@ pub fn sync_list(c: &mut Console) -> u32 {
 pub fn sync_drawing(c: &mut Console) -> u32 {
     let is_done = c.first_list().is_none();
     if c.a(0) == 1 {
-        return if is_done { 0 } else { 2 };
+        return match (is_done, c.is_stalled()) {
+            (true, _) => 0,
+            (_, false) => 2,
+            (_, true) => 3,
+        };
     }
     if is_done {
         return 0;

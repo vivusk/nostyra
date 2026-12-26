@@ -749,14 +749,14 @@ fn a_damaged_clock_does_no_harm() {
             println!("no {name}");
             continue;
         }
-        for start in [u64::MAX, u64::MAX / 1_000_000, 1 << 62] {
+        for clock in [u64::MAX, u64::MAX / 1_000_000, 1 << 62] {
             let mut c = super::idle_console();
-            c.kernel.start = start;
+            c.clock = clock;
             assert!(reload(&mut c));
             let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 call(&mut c, name, &[DATA, 0]);
             }));
-            assert!(done.is_ok(), "{name} {start:x}");
+            assert!(done.is_ok(), "{name} {clock:x}");
         }
     }
 }

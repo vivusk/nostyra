@@ -1,6 +1,6 @@
 //! Blocks of main memory.
 
-use super::{errors, object};
+use super::{errors, object, wait};
 use crate::console::Console;
 
 /// Where programs and their memory are.
@@ -124,19 +124,52 @@ pub fn total(c: &mut Console) -> u32 {
     c.gaps().into_iter().map(|[from, to]| to - from).sum()
 }
 
+impl Console {
+    /// The memory that only one can have, if nobody has it. Its address and size are written
+    /// for the program.
+    pub fn take_volatile(&mut self, to: u32, size: u32) -> bool {
+        if self.kernel.has_volatile {
+            return false;
+        }
+        self.kernel.has_volatile = true;
+        if to != 0 {
+            self.write_word(to, VOLATILE[0]);
+        }
+        if size != 0 {
+            self.write_word(size, VOLATILE[1]);
+        }
+        true
+    }
+}
+
 pub fn lock_volatile(c: &mut Console) -> u32 {
-    let (to, size) = (c.a(1), c.a(2));
-    c.kernel.has_volatile = true;
-    if to != 0 {
-        c.write_word(to, VOLATILE[0]);
+    let [mode, to, size] = [0, 1, 2].map(|i| c.a(i));
+    if mode != 0 {
+        errors::ILLEGAL_MODE_VALUE
+    } else if c.take_volatile(to, size) {
+        0
+    } else {
+        c.sleep_for(wait::VOLATILE, 0, [to, size, 0, 0], 0)
     }
-    if size != 0 {
-        c.write_word(size, VOLATILE[1]);
+}
+
+pub fn try_volatile(c: &mut Console) -> u32 {
+    if c.a(0) != 0 {
+        errors::ILLEGAL_MODE_VALUE
+    } else if c.take_volatile(c.a(1), c.a(2)) {
+        0
+    } else {
+        errors::VOLATILE_IN_USE
     }
-    0
 }
 
 pub fn unlock_volatile(c: &mut Console) -> u32 {
-    c.kernel.has_volatile = false;
+    if c.a(0) != 0 {
+        return errors::ILLEGAL_MODE_VALUE;
+    }
+    if !std::mem::take(&mut c.kernel.has_volatile) {
+        return errors::SEMAPHORE_OVERFLOW;
+    }
+    c.serve(wait::VOLATILE, 0);
     0
 }

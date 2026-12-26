@@ -16,6 +16,7 @@ fn object_of(kind: u8) -> Option<u8> {
         wait::LIGHT => object::LIGHT,
         wait::POOL => object::POOL,
         wait::MAILBOX => object::MAILBOX,
+        wait::LOCALS => object::LOCALS,
         _ => return None,
     })
 }
@@ -43,6 +44,7 @@ impl Console {
         };
         let [first, second, third, _] = wanted;
         let is_there = match kind {
+            wait::LOCALS => return self.take_local(uid, thread),
             wait::SEMAPHORE => match object.values[1].checked_sub(first) {
                 Some(left) => {
                     object.values[1] = left;

@@ -12,6 +12,10 @@ pub const DELETED: u32 = 8;
 /// In the place of a thread's number: all threads of the program.
 const ALL: u32 = 0xFFFF_FFF0;
 
+/// Places for calls that events of threads leave to the picture engine, timers and alarms:
+/// a program that misses one of those may wait forever.
+const FOR_OTHERS: usize = 16;
+
 impl Console {
     /// Tells everybody who wants to know what happens to a thread. The values of a handler are
     /// its thread, the events, the function and its argument.
@@ -22,7 +26,7 @@ impl Console {
             let is_meant = handler.kind == object::EVENT_HANDLER
                 && events & event != 0
                 && (thread == ALL || thread == uid);
-            if is_meant {
+            if is_meant && self.interrupts_left() > FOR_OTHERS {
                 self.interrupt(Interrupt {
                     entry,
                     arguments: [event, uid, argument],

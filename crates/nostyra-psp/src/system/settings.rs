@@ -1,7 +1,6 @@
 //! Small things that programs set and ask for, and some that no console here has: batteries
 //! that run down, a microphone, a remote control. The answers are those of PPSSPP.
 
-use super::threads::result;
 use super::{errors, object, wait};
 use crate::console::Console;
 use crate::ge::Ge;
@@ -163,6 +162,12 @@ pub fn cancel_event_flag(c: &mut Console) -> u32 {
         return errors::UNKNOWN_EVENT_FLAG;
     };
     flag.values[1] = bits;
+    for number in c.waiting(wait::EVENT_FLAG, uid, false) {
+        let [_, _, place, _] = c.kernel.threads[number].wait.wanted;
+        if place != 0 {
+            c.write_word(place, bits);
+        }
+    }
     c.cancel_waits(wait::EVENT_FLAG, uid, to);
     0
 }
@@ -209,36 +214,14 @@ pub fn module_gp(c: &mut Console) -> u32 {
     c.kernel.gp
 }
 
-// Memory: blocks with other functions around them.
-
-pub fn allocate_block(c: &mut Console) -> u32 {
-    let (name, how, size) = (c.a(0), c.a(1), c.a(2));
-    result((|| {
-        if name == 0 {
-            return Err(errors::ERROR);
-        }
-        if how > 1 {
-            return Err(errors::ILLEGAL_CHUNK);
-        }
-        let start = c.allocate(size, how == 1, 256);
-        let start = start.ok_or(errors::ILLEGAL_SIZE)?;
-        c.block_at(start).ok_or(errors::ILLEGAL_SIZE)
-    })())
-}
-
-pub fn block_address(c: &mut Console) -> u32 {
-    let address = super::blocks::address(c);
-    if address != 0 {
-        write_if(c, 1, address);
-    }
-    0
-}
-
 // The graphics engine.
 
 const CONTEXT: usize = 512;
 
 pub fn save_context(c: &mut Console) -> u32 {
+    if c.is_stalled() {
+        return u32::MAX;
+    }
     let mut words = [0_u32; CONTEXT];
     for (to, from) in words.iter_mut().zip(c.bus.ge.context()) {
         *to = from;
@@ -248,6 +231,9 @@ pub fn save_context(c: &mut Console) -> u32 {
 }
 
 pub fn restore_context(c: &mut Console) -> u32 {
+    if c.is_stalled() {
+        return errors::BUSY;
+    }
     let bytes = c.read_bytes(c.a(0), 4 * CONTEXT);
     let words: Vec<u32> = bytes
         .as_chunks::<4>()

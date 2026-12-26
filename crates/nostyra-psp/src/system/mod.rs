@@ -87,6 +87,8 @@ pub mod wait {
     pub const FILE: u8 = 15;
     pub const PAD: u8 = 16;
     pub const LIGHT: u8 = 17;
+    pub const LOCALS: u8 = 18;
+    pub const VOLATILE: u8 = 19;
 }
 
 #[derive(Clone, Copy)]
@@ -410,7 +412,8 @@ pub struct Kernel {
     pub handles: [Handle; HANDLES],
     /// The folder for paths that do not say where they begin.
     pub folder: Text,
-    /// When the console was turned on, in seconds since 1970 on the player's clock.
+    /// When the console was turned on, in seconds since 1970 on the player's clock. States do
+    /// not have it: they go on with the date of the day.
     pub start: u64,
     pub channels: [Channel; 9],
     pub pad: [u32; 2],
@@ -491,7 +494,6 @@ impl StateItem for Kernel {
             stop,
             handles,
             folder,
-            start,
             channels,
             pad,
             pad_before,
