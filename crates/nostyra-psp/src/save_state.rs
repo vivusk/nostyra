@@ -68,6 +68,8 @@ impl Console {
         kernel.after_loading();
         crate::system::dialog::after_loading(kernel);
         self.is_loaded = true;
+        let last = self.clock + crate::system::graphics::MOST_WORK;
+        kernel.busy_until = kernel.busy_until.min(last);
         // The memory stick is not in the state. What was written of a file until then may not
         // be there any more, or be of another one.
         self.stick.discard_drafts();

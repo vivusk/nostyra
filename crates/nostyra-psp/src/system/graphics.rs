@@ -1,7 +1,7 @@
 //! The screen, and the queue of lists for the graphics engine.
 
 use super::{errors, wait, Interrupt, Queued, Wait, LISTS};
-use crate::clock::{LINE, NEVER, PICTURE};
+use crate::clock::{LINE, NEVER, PICTURE, SECOND};
 use crate::console::Console;
 use crate::ge::{List, Stop};
 use crate::memory::plain;
@@ -10,6 +10,8 @@ use crate::target::Target;
 use crate::vram::{VRAM, VRAM_START};
 
 const NO_LIST: u32 = 0x8000_0100;
+/// The engine is never busy for longer than this, whatever a program or a damaged state says.
+pub const MOST_WORK: u64 = 10 * SECOND;
 
 /// Numbers for the reasons to stop, as a state has them.
 mod stop {
@@ -123,15 +125,17 @@ impl Console {
             self.stop_clock(Unit::Lists, start);
             self.kernel.lists[number].list = list;
             let uid = self.kernel.lists[number].uid;
+            // It works on what the program has written so far while the program writes more.
+            let time = self.kernel.busy_until.max(self.clock) + time;
+            let time = time.min(self.clock + MOST_WORK);
+            self.kernel.busy_until = time;
             self.kernel.stop = match reason {
-                Stop::Stall => {
-                    return;
-                }
+                Stop::Stall => return,
                 Stop::Signal(_, number) => [stop::SIGNAL, uid, number],
                 Stop::Finish(number) => [stop::FINISH, uid, number],
                 Stop::End | Stop::Lost => [stop::NOTHING, uid, 0],
             };
-            self.kernel.drawn_at = self.clock + time;
+            self.kernel.drawn_at = time;
         }
     }
 
@@ -304,6 +308,7 @@ pub fn break_lists(c: &mut Console) -> u32 {
     if c.a(0) == 1 {
         c.kernel.lists = [Queued::default(); LISTS];
         c.kernel.drawn_at = NEVER;
+        c.kernel.busy_until = 0;
         c.serve_drawing();
     }
     uid
