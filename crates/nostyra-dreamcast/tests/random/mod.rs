@@ -246,6 +246,7 @@ fn draw(console: &mut Console, random: &mut Random) {
         (0x60, 0x30_0000),
         (0x68, 639 << 16),
         (0x6C, 479 << 16),
+        (0x74, random.below(512)),
         (0x7C, 1 << 21),
         (0x88, 0x3A00_0000),
         (0xB0, random.next()),
@@ -291,10 +292,11 @@ fn draw(console: &mut Console, random: &mut Random) {
 fn piece(random: &mut Random, list: u32) -> Vec<[u32; 8]> {
     let is_volume = list == 1 || list == 3;
     let is_sprite = !is_volume && random.below(3) == 0;
-    // Shadow bits stay off: what is inside of a volume has colours of its own.
-    let control = 0x8080_0000 | list << 24 | random.below(4) << 18 | random.below(64);
+    // Shadow bits: usually both or none, as programs have to send them.
+    let shadow = [0, 0xC0, 0x80, random.below(4) << 6][random.below(4) as usize];
+    let control = 0x8080_0000 | list << 24 | random.below(4) << 18 | shadow | random.below(64);
     let control = if is_sprite {
-        control & !0x30 | 0x2000_0001
+        control & !0x70 | 0x2000_0001
     } else {
         control
     };
@@ -302,24 +304,27 @@ fn piece(random: &mut Random, list: u32) -> Vec<[u32; 8]> {
         0 => number(random),
         _ => (random.below(300) as f32 / 256.0).to_bits(),
     };
-    let mut head = [
-        control,
-        random.next(),
-        random.next(),
-        random.next(),
-        0,
-        0,
-        0,
-        0,
-    ];
+    // Volumes have to be complete now and then.
+    let first = if is_volume {
+        random.below(3) << 29
+    } else {
+        random.next()
+    };
+    let mut head = [control, first, random.next(), random.next(), 0, 0, 0, 0];
     for part in &mut head[4..] {
         *part = color(random);
     }
     let mut blocks = vec![head];
-    if !is_volume && !is_sprite && control >> 4 & 3 == 2 && control & 0xC == 0xC {
+    if !is_volume
+        && !is_sprite
+        && control >> 4 & 3 == 2
+        && (control & 0xC == 0xC || control & 0x40 != 0)
+    {
         blocks.push(std::array::from_fn(|_| color(random)));
     }
-    let is_long = is_sprite || is_volume || control >> 4 & 3 == 1 && control & 8 != 0;
+    let is_long = is_sprite
+        || is_volume
+        || (control >> 4 & 3 == 1 || control & 0x40 != 0) && control & 8 != 0;
     let (x, y) = (random.below(640) as f32, random.below(480) as f32);
     let near = |random: &mut Random, middle: f32| match random.below(40) {
         0 => number(random),

@@ -3,10 +3,13 @@
 // Loops over the lanes of several arrays read better with a number.
 #![allow(clippy::needless_range_loop)]
 
-use crate::face::{Face, Outline, Outlines, Plane, Reader, Steps, BLOCKS, LANES, NO_PAINT, SIDE};
+use crate::face::{
+    Face, Inside, Outline, Outlines, Plane, Reader, Steps, BLOCKS, LANES, NO_PAINT, SIDE,
+};
 use crate::paint::{blend, Colors, Paint, Shelf};
 use crate::pvr::reg;
 use crate::scene::{Pass, Scene, Tile};
+use crate::volume::Volumes;
 use crate::vram::word;
 
 /// Nobody has drawn here.
@@ -45,6 +48,10 @@ struct Piece {
 
 const LAST: u32 = u32::MAX;
 
+/// Pieces that a tile may have. No game comes near; it limits the memory that damaged lists
+/// take.
+const MOST_PIECES: usize = 1 << 19;
+
 /// The pieces of a group, from the first to the last.
 #[derive(Clone, Copy)]
 struct Chain {
@@ -77,6 +84,7 @@ pub struct Painter {
     /// Entries of lists that the present tile may still have.
     entries: u32,
     outlines: Vec<Outlines>,
+    volumes: Volumes,
     steps: Steps,
     pub work: Work,
 }
@@ -163,6 +171,7 @@ impl Painter {
             order: Vec::new(),
             entries: 0,
             outlines: Vec::new(),
+            volumes: Volumes::new(),
             steps: Steps::new(),
             work: Work::default(),
         }
@@ -178,12 +187,14 @@ impl Painter {
             x: (tile.x * SIDE as u32) as f32,
             y: (tile.y * SIDE as u32) as f32,
             base: scene.registers.get(reg::PARAMETERS) & 0x00F0_0000,
+            is_darker: scene.registers.get(reg::SHADOW) >> 8 & 1 != 0,
         };
         let back_depth = f32::from_bits(scene.registers.get(reg::BACK_DEPTH) & !15);
         for (number, pass) in scene.passes[tile.passes.clone()].iter().enumerate() {
             if !pass.keeps_depth {
                 self.depth.fill([back_depth; LANES]);
             }
+            let first = self.faces.len();
             let background = if number == 0 {
                 let tag = scene.registers.get(reg::BACK);
                 self.faces.push(reader.background(tag, back_depth));
@@ -192,15 +203,19 @@ impl Painter {
                 NOBODY
             };
             self.owner.fill([background; LANES]);
-            self.draw_pass(&reader, pass);
+            self.draw_pass(&reader, pass, first);
         }
         self.work.faces += self.faces.len() as u64;
     }
 
-    fn draw_pass(&mut self, reader: &Reader<'_>, pass: &Pass) {
+    /// The faces of the pass are those from `first` on, with the background.
+    fn draw_pass(&mut self, reader: &Reader<'_>, pass: &Pass, first: usize) {
         let mut entries = self.entries;
         if let Some(list) = pass.lists[0] {
-            for_each_face(reader, list, &mut entries, |face, outlines| {
+            for_each_face(reader, list, &mut entries, |_, face| {
+                let Some((face, outlines)) = face else {
+                    return;
+                };
                 let number = self.faces.len() as u32;
                 for outline in outlines.iter().flatten() {
                     self.put_in_front(&face, outline, number);
@@ -209,7 +224,10 @@ impl Painter {
             });
         }
         if let Some(list) = pass.lists[4] {
-            for_each_face(reader, list, &mut entries, |face, outlines| {
+            for_each_face(reader, list, &mut entries, |_, face| {
+                let Some((face, outlines)) = face else {
+                    return;
+                };
                 let number = self.faces.len() as u32;
                 self.faces.push(face);
                 for outline in outlines.iter().flatten() {
@@ -218,18 +236,37 @@ impl Painter {
             });
         }
         self.entries = entries;
+        self.read_volumes(reader, pass.lists[1], first);
         self.color_owners(reader.scene);
         if let Some(list) = pass.lists[2] {
             self.chains.fill(EMPTY);
             self.pieces.clear();
             self.front.copy_from_slice(&*self.depth);
+            let first = self.faces.len();
             self.read_translucent(reader, list, pass.is_sorted);
+            // The chip has no volumes for what the program has sorted.
+            let volumes = pass.lists[3].filter(|_| !pass.is_sorted);
+            self.read_volumes(reader, volumes, first);
             for block in 0..BLOCKS {
                 if self.chains[block].first != LAST {
                     self.blend_block(reader.scene, block);
                 }
             }
         }
+    }
+
+    /// Prepares the volumes of a list, if they matter for a face from `first` on.
+    fn read_volumes(&mut self, reader: &Reader<'_>, list: Option<u32>, first: usize) {
+        self.volumes.clear();
+        let is_shaded = |face: &Face| face.inside != Inside::Same;
+        let Some(list) = list.filter(|_| self.faces[first..].iter().any(is_shaded)) else {
+            return;
+        };
+        let mut entries = self.entries;
+        for_each_face(reader, list, &mut entries, |first_word, side| {
+            self.volumes.push(first_word, side, &self.steps);
+        });
+        self.entries = entries;
     }
 
     /// Finds out where translucent triangles can be seen. If the chip has to sort them, the
@@ -241,7 +278,10 @@ impl Painter {
         outlines.clear();
         order.clear();
         let mut entries = self.entries;
-        for_each_face(reader, list, &mut entries, |face, new| {
+        for_each_face(reader, list, &mut entries, |_, face| {
+            let Some((face, new)) = face else {
+                return;
+            };
             order.push(self.faces.len() as u32);
             self.faces.push(face);
             outlines.push(new);
@@ -309,21 +349,22 @@ impl Painter {
 
     /// The paint of a face, prepared when it is needed first.
     #[inline(always)]
-    fn paint(&mut self, scene: &Scene, number: u32) -> usize {
-        let paint = self.faces[number as usize].paint;
+    fn paint(&mut self, scene: &Scene, number: u32, is_inside: bool) -> usize {
+        let paint = self.faces[number as usize].paints[usize::from(is_inside)];
         if paint == NO_PAINT {
-            self.prepare_paint(scene, number)
+            self.prepare_paint(scene, number, is_inside)
         } else {
             paint as usize
         }
     }
 
     #[inline(never)]
-    fn prepare_paint(&mut self, scene: &Scene, number: u32) -> usize {
+    fn prepare_paint(&mut self, scene: &Scene, number: u32, is_inside: bool) -> usize {
         let place = self.paints.len();
         let face = &mut self.faces[number as usize];
-        face.paint = place as u32;
-        self.paints.push(Paint::new(face, scene, &mut self.shelf));
+        face.paints[usize::from(is_inside)] = place as u32;
+        self.paints
+            .push(Paint::new(face, is_inside, scene, &mut self.shelf));
         place
     }
 
@@ -333,7 +374,7 @@ impl Painter {
         let how = face.words[0] >> 29;
         let keeps_depth = face.words[0] >> 26 & 1 != 0;
         let limit = (scene.registers.get(reg::ALPHA_LIMIT) & 0xFF) as u16;
-        let paint = self.paint(scene, number);
+        let paint = self.paint(scene, number, false);
         outline.for_each(&steps, |block, outside| {
             let new = face.depth.lanes(block, &steps);
             let mut mask = compare(how, &new, &self.depth[block], outside);
@@ -360,19 +401,33 @@ impl Painter {
     fn color_owners(&mut self, scene: &Scene) {
         for block in 0..BLOCKS {
             let owners = self.owner[block];
+            let inside = if self.volumes.is_empty() {
+                0
+            } else {
+                self.volumes.inside(block, &self.depth[block])
+            };
             let mut left = 0xFF_u32;
             while left != 0 {
-                let number = owners[left.trailing_zeros() as usize];
+                let lane = left.trailing_zeros();
+                let number = owners[lane as usize];
                 let mut same = [0; LANES];
                 for lane in 0..LANES {
                     same[lane] = u32::from(owners[lane] == number).wrapping_neg();
                 }
-                let covered = bits(&same);
+                let mut covered = bits(&same);
+                let mut is_inside = false;
+                if inside != 0
+                    && number != NOBODY
+                    && self.faces[number as usize].inside != Inside::Same
+                {
+                    is_inside = inside >> lane & 1 != 0;
+                    covered &= if is_inside { inside } else { !inside };
+                }
                 left &= !covered;
                 if number == NOBODY {
                     continue;
                 }
-                let paint = self.paint(scene, number);
+                let paint = self.paint(scene, number, is_inside);
                 let colors = self.paints[paint].colors(block, &self.steps, &scene.registers);
                 self.work.groups += 1;
                 self.work.opaque += u64::from(covered.count_ones());
@@ -400,7 +455,7 @@ impl Painter {
         outline.for_each(&steps, |block, outside| {
             let new = face.depth.lanes(block, &steps);
             let mask = compare(how, &new, &self.depth[block], outside);
-            if !any(&mask) {
+            if !any(&mask) || self.pieces.len() == MOST_PIECES {
                 return;
             }
             let chain = &mut self.chains[block];
@@ -437,8 +492,30 @@ impl Painter {
     }
 
     #[inline(always)]
-    fn blend_piece(&mut self, scene: &Scene, block: usize, face: u32, mask: u32) {
-        let paint = self.paint(scene, face);
+    fn blend_piece(&mut self, scene: &Scene, block: usize, piece: u32, mask: u32) {
+        let Piece { face, depth, .. } = &self.pieces[piece as usize];
+        let face = *face;
+        let mut inside = 0;
+        if !self.volumes.is_empty() && self.faces[face as usize].inside != Inside::Same {
+            inside = self.volumes.inside(block, depth) & mask;
+            if inside != 0 {
+                self.blend_area(scene, block, (face, true), inside);
+            }
+        }
+        if mask != inside {
+            self.blend_area(scene, block, (face, false), mask & !inside);
+        }
+    }
+
+    #[inline(always)]
+    fn blend_area(
+        &mut self,
+        scene: &Scene,
+        block: usize,
+        (face, is_inside): (u32, bool),
+        mask: u32,
+    ) {
+        let paint = self.paint(scene, face, is_inside);
         let paint = &self.paints[paint];
         let colors = paint.colors(block, &self.steps, &scene.registers);
         self.work.groups += 1;
@@ -453,9 +530,12 @@ impl Painter {
         }
         let mut next = chain.first;
         while next != LAST {
-            let piece = self.pieces[next as usize];
-            self.blend_piece(scene, block, piece.face, piece.mask);
-            next = piece.next;
+            let (mask, following) = (
+                self.pieces[next as usize].mask,
+                self.pieces[next as usize].next,
+            );
+            self.blend_piece(scene, block, next, mask);
+            next = following;
         }
     }
 
@@ -500,7 +580,7 @@ impl Painter {
                     .fold(0, |mask, lane| mask | 1 << lane);
                 done |= mask;
                 left[i] &= !mask;
-                self.blend_piece(scene, block, self.pieces[pieces[i] as usize].face, mask);
+                self.blend_piece(scene, block, pieces[i], mask);
             }
             if done == 0 {
                 return;
@@ -509,13 +589,14 @@ impl Painter {
     }
 }
 
-/// Goes through a list of a tile and calls `draw` for every triangle or quad that it may see.
+/// Goes through a list of a tile and calls `draw` for every triangle or quad, with its first
+/// word, and `None` if no dot of the tile can see it.
 #[inline(always)]
 fn for_each_face(
     reader: &Reader<'_>,
     list: u32,
     entries: &mut u32,
-    mut draw: impl FnMut(Face, Outlines),
+    mut draw: impl FnMut(u32, Option<(Face, Outlines)>),
 ) {
     let vram = &reader.scene.vram;
     let mut at = list & 0x00FF_FFFC;
@@ -531,13 +612,8 @@ fn for_each_face(
             continue;
         }
         let start = reader.base.wrapping_add((entry & 0x1F_FFFF) * 4);
-        let has_two_volumes = entry >> 24 & 1 != 0;
-        let skip = entry >> 21 & 7;
-        let (head, stride) = if has_two_volumes {
-            (20, (3 + 2 * skip) * 4)
-        } else {
-            (12, (3 + skip) * 4)
-        };
+        let (is_shaded, skip) = (entry >> 24 & 1 != 0, entry >> 21 & 7);
+        let (head, stride, inside) = reader.layout(start, is_shaded, skip);
         if entry >> 31 == 0 {
             // A strip of up to six triangles.
             let words = reader.words(start);
@@ -548,9 +624,11 @@ fn for_each_face(
                 } else {
                     [corner(1), corner(0), corner(2)]
                 };
-                if let Some((face, outline)) = reader.read(words, corners) {
-                    draw(face, [Some(outline), None]);
-                }
+                let face = reader.read(words, corners).map(|(mut face, outline)| {
+                    face.inside = inside;
+                    (face, [Some(outline), None])
+                });
+                draw(words[0], face);
             }
             continue;
         }
@@ -563,13 +641,15 @@ fn for_each_face(
             let first = start + head;
             let corners = [first, first + stride, first + 2 * stride];
             let words = reader.words(start);
-            if !is_quad {
-                if let Some((face, outline)) = reader.read(words, corners) {
-                    draw(face, [Some(outline), None]);
-                }
-            } else if let Some((face, outlines)) = reader.quad(words, corners, stride) {
-                draw(face, outlines);
-            }
+            let inside = reader.layout(start, is_shaded, skip).2;
+            let face = if is_quad {
+                reader.quad(words, corners, stride)
+            } else {
+                let face = reader.read(words, corners);
+                face.map(|(face, outline)| (face, [Some(outline), None]))
+            };
+            let face = face.map(|(face, outlines)| (Face { inside, ..face }, outlines));
+            draw(words[0], face);
         }
     }
 }

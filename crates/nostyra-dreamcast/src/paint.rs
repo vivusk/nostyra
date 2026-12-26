@@ -5,9 +5,9 @@
 
 use std::sync::{Arc, OnceLock};
 
-use crate::face::{Face, Plane, Steps, LANES};
+use crate::face::{Face, Inside, Plane, Steps, LANES};
 use crate::fog::{Fog, Kind};
-use crate::pvr::Registers;
+use crate::pvr::{reg, Registers};
 use crate::scene::Scene;
 use crate::texture::{Key, Level, Source, Texture};
 use crate::vram::word;
@@ -97,22 +97,40 @@ fn channels(color: u32) -> Colors {
 }
 
 /// The planes of four channels, already divided by the distance; or `None` if all corners
-/// have the same colour.
-fn color_planes(face: &Face, colors: [u32; 3], depths: [f32; 3]) -> Option<[Plane; 4]> {
+/// have the same colour. `scales` are 256ths.
+fn color_planes(
+    face: &Face,
+    colors: [u32; 3],
+    depths: [f32; 3],
+    scales: [u16; 4],
+) -> Option<[Plane; 4]> {
     if colors[0] == colors[1] && colors[1] == colors[2] {
         return None;
     }
-    Some([24, 16, 8, 0].map(|at| {
-        let value = |i: usize| (colors[i] >> at & 0xFF) as f32 * depths[i];
+    Some([0, 1, 2, 3].map(|channel| {
+        let (at, scale) = (24 - 8 * channel, f32::from(scales[channel]) / 256.0);
+        let value = |i: usize| (colors[i] >> at & 0xFF) as f32 * scale * depths[i];
         face.frame.plane([value(0), value(1), value(2)])
     }))
 }
 
 impl Paint {
-    pub fn new(face: &Face, scene: &Scene, shelf: &mut Shelf) -> Self {
-        let read = |corner: usize, i: u32| word(&scene.vram, face.corners[corner] + 12 + i * 4);
-        let all = |i: u32| [0, 1, 2].map(|corner| read(corner, i));
+    /// `is_inside` is for the dots inside of a volume.
+    pub fn new(face: &Face, is_inside: bool, scene: &Scene, shelf: &mut Shelf) -> Self {
+        let inside = if is_inside { face.inside } else { Inside::Same };
         let [first, mode, control] = face.words;
+        let (mode, control, skip) = match inside {
+            Inside::Own(at, skip) => (word(&scene.vram, at), word(&scene.vram, at + 4), skip),
+            _ => (mode, control, 0),
+        };
+        let read =
+            |corner: usize, i: u32| word(&scene.vram, face.corners[corner] + 12 + (skip + i) * 4);
+        let all = |i: u32| [0, 1, 2].map(|corner| read(corner, i));
+        let scale = match inside {
+            Inside::Darker => scene.registers.get(reg::SHADOW) as u16 & 0xFF,
+            _ => 256,
+        };
+        let scales = [256, scale, scale, scale];
         let has_texture = first >> 25 & 1 != 0;
         let has_offset = first >> 24 & 1 != 0 && has_texture;
         let has_short_place = first >> 22 & 1 != 0;
@@ -152,7 +170,11 @@ impl Paint {
         let prepare = |colors: [u32; 3]| {
             // Without smooth colours, the last corner counts.
             let colors = if is_smooth { colors } else { [colors[2]; 3] };
-            (channels(colors[0]), color_planes(face, colors, depths))
+            let mut same = channels(colors[0]);
+            for (channel, scale) in same.iter_mut().zip(scales) {
+                *channel = channel.map(|color| ((u32::from(color) * u32::from(scale)) >> 8) as u16);
+            }
+            (same, color_planes(face, colors, depths, scales))
         };
         (paint.base, paint.base_planes) = prepare(all(next));
         if has_offset {

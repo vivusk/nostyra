@@ -17,6 +17,8 @@ const LINK: u32 = 0xE000_0000;
 const END: u32 = 0xF000_0000;
 const TRIANGLES: u32 = 0x8000_0000;
 const QUADS: u32 = 0xA000_0000;
+/// Volumes matter for this polygon.
+const SHADOW: u32 = 1 << 24;
 
 /// Kinds of lists: opaque, its volumes, translucent, its volumes, punch-through.
 const LISTS: u32 = 5;
@@ -49,6 +51,15 @@ struct Shape {
     offset: [f32; 4],
     is_quad: bool,
     is_volume: bool,
+    /// Colour and texture word for what is inside of volumes.
+    inside_words: [u32; 2],
+}
+
+impl Shape {
+    /// Whether there are second colours and places in the texture, for what is inside.
+    fn has_two_volumes(&self) -> bool {
+        self.control & 0x40 != 0 && !self.is_quad && !self.is_volume
+    }
 }
 
 impl StateItem for Shape {
@@ -64,6 +75,7 @@ impl StateItem for Shape {
         }
         codec.item(&mut self.is_quad);
         codec.item(&mut self.is_volume);
+        codec.item(&mut self.inside_words);
         self.extra = self.extra.min(4);
         self.strip = self.strip.clamp(1, 6);
     }
@@ -88,14 +100,30 @@ pub struct Tiles {
     first_half: [u32; 8],
     has_first_half: bool,
     corners: [Corner; 8],
+    /// Their second colours and places in the texture, if there are any.
+    inside: [[u32; 4]; 8],
     count: u32,
     /// The strip goes on from an odd number of triangles.
     is_odd: bool,
     /// Tiles in which polygons count: left, top, right, bottom.
     clip: [u32; 4],
+    /// The tiles that the triangles of the current volume span so far.
+    volume: [i32; 4],
 }
-state_fields!(Tiles: queue, finished, list, shape, first_half, has_first_half, corners, count,
-    is_odd, clip);
+state_fields!(Tiles: queue, finished, list, shape, first_half, has_first_half, corners, inside,
+    count, is_odd, clip, volume);
+
+/// Spans nothing: left, top, right, bottom.
+const NO_TILES: [i32; 4] = [i32::MAX, i32::MAX, i32::MIN, i32::MIN];
+
+fn unite(a: [i32; 4], b: [i32; 4]) -> [i32; 4] {
+    [
+        a[0].min(b[0]),
+        a[1].min(b[1]),
+        a[2].max(b[2]),
+        a[3].max(b[3]),
+    ]
+}
 
 fn interrupt_of(list: u32) -> u32 {
     1 << if list == 4 {
@@ -197,9 +225,11 @@ impl Tiles {
             first_half: [0; 8],
             has_first_half: false,
             corners: [Corner::default(); 8],
+            inside: [[0; 4]; 8],
             count: 0,
             is_odd: false,
             clip: [0, 0, 63, 15],
+            volume: NO_TILES,
         }
     }
 
@@ -379,6 +409,7 @@ impl Tiles {
             strip,
             is_quad,
             is_volume,
+            inside_words: [block[4], block[5]],
             ..*shape
         };
         if is_long {
@@ -408,8 +439,10 @@ impl Tiles {
         let has_texture = control & 8 != 0;
         let has_offset = control & 4 != 0;
         let has_short_uv = control & 1 != 0;
+        if shape.has_two_volumes() {
+            return self.take_double_corner(first, second, registers, vram);
+        }
         let (base, offset) = match control >> 4 & 3 {
-            // With two volumes, only the colours for outside of them count for now.
             0 => (first[6], first[7]),
             1 if has_texture => (pack(floats(&second[..4])), pack(floats(&second[4..]))),
             1 => (pack(floats(&first[4..])), 0),
@@ -428,8 +461,60 @@ impl Tiles {
             };
         }
         self.corners[self.count as usize & 7] = corner;
+        self.count_corner(first[0] >> 28 & 1 != 0, registers, vram);
+    }
+
+    /// A corner with colours and places in the texture for outside and inside of volumes.
+    #[inline(never)]
+    fn take_double_corner(
+        &mut self,
+        first: &[u32; 8],
+        second: &[u32; 8],
+        registers: &mut Registers,
+        vram: &mut Vram,
+    ) {
+        let shape = &self.shape;
+        let control = shape.control;
+        // The polygon's own two colours are for outside and inside here.
+        let color = |own: [f32; 4], word: u32| match control >> 4 & 3 {
+            2 | 3 => lit(own, word),
+            _ => word,
+        };
+        let extra = |own: [f32; 4], words: [u32; 4]| {
+            let [u, v, base, offset] = words;
+            let (base, offset) = (color(own, base), color(own, offset));
+            if control & 1 != 0 {
+                [u, base, offset, 0]
+            } else {
+                [u, v, base, offset]
+            }
+        };
+        let [outside, inside] = if control & 8 != 0 {
+            [
+                extra(shape.base, [first[4], first[5], first[6], first[7]]),
+                extra(shape.offset, [second[0], second[1], second[2], second[3]]),
+            ]
+        } else {
+            [
+                [color(shape.base, first[4]), 0, 0, 0],
+                [color(shape.offset, first[5]), 0, 0, 0],
+            ]
+        };
+        let place = self.count as usize & 7;
+        self.corners[place] = Corner {
+            x: first[1],
+            y: first[2],
+            z: first[3],
+            extra: outside,
+        };
+        self.inside[place] = inside;
+        self.count_corner(first[0] >> 28 & 1 != 0, registers, vram);
+    }
+
+    /// One more corner is there. Writes the triangles once enough are.
+    #[inline(always)]
+    fn count_corner(&mut self, ends: bool, registers: &mut Registers, vram: &mut Vram) {
         self.count += 1;
-        let ends = first[0] >> 28 & 1 != 0;
         if self.count == self.shape.strip + 2 || ends {
             self.finish_piece(registers, vram);
             if ends {
@@ -440,6 +525,10 @@ impl Tiles {
                 let last = self.count as usize;
                 self.corners[0] = self.corners[last - 2];
                 self.corners[1] = self.corners[last - 1];
+                if self.shape.has_two_volumes() {
+                    self.inside[0] = self.inside[last - 2];
+                    self.inside[1] = self.inside[last - 1];
+                }
                 self.is_odd ^= self.shape.strip % 2 == 1;
                 self.count = 2;
             }
@@ -460,21 +549,23 @@ impl Tiles {
         }
         let corners = &corners[..count];
         let mut boxes = [[0; 4]; 6];
-        let mut all = [i32::MAX, i32::MAX, i32::MIN, i32::MIN];
+        let mut all = NO_TILES;
         for (rect, three) in boxes.iter_mut().zip(corners.windows(3)) {
             *rect = box_of(three);
-            all = [
-                all[0].min(rect[0]),
-                all[1].min(rect[1]),
-                all[2].max(rect[2]),
-                all[3].max(rect[3]),
-            ];
+            all = unite(all, *rect);
         }
         let Some([left, top, right, bottom]) = self.limit(all, registers) else {
             return;
         };
+        // The strip goes on with these corners, so they have to go back.
+        if self.is_odd {
+            self.inside.swap(0, 1);
+        }
         let data = self.write_piece(corners, registers, vram);
-        let entry = self.shape.extra << 21 | data;
+        if self.is_odd {
+            self.inside.swap(0, 1);
+        }
+        let entry = self.shadow_bit() | self.shape.extra << 21 | data;
         if left == right && top == bottom {
             let mask = ((1 << (count - 2)) - 1) << (6 - (count - 2));
             self.enter(left as u32, top as u32, entry | mask << 25, registers, vram);
@@ -516,6 +607,10 @@ impl Tiles {
         (rect[0] <= rect[2] && rect[1] <= rect[3]).then_some(rect)
     }
 
+    fn shadow_bit(&self) -> u32 {
+        (self.shape.control >> 7 & 1) * SHADOW
+    }
+
     /// Writes a head and corners. Gives the number for the lists.
     fn write_piece(&self, corners: &[Corner], registers: &mut Registers, vram: &mut Vram) -> u32 {
         let start = registers.get(reg::DATA_NEXT) & 0x00FF_FFFC;
@@ -525,7 +620,11 @@ impl Tiles {
             at += 4;
         };
         self.shape.words.into_iter().for_each(&mut put);
-        for corner in corners {
+        let is_double = self.shape.has_two_volumes();
+        if is_double {
+            self.shape.inside_words.into_iter().for_each(&mut put);
+        }
+        for (corner, inside) in corners.iter().zip(&self.inside) {
             [corner.x, corner.y, corner.z]
                 .into_iter()
                 .for_each(&mut put);
@@ -533,6 +632,12 @@ impl Tiles {
                 .iter()
                 .copied()
                 .for_each(&mut put);
+            if is_double {
+                inside[..self.shape.extra as usize]
+                    .iter()
+                    .copied()
+                    .for_each(&mut put);
+            }
         }
         // Behind the limit everything lands on the same spot.
         let limit = registers.get(reg::DATA_LIMIT) & 0x00FF_FFFC;
@@ -635,7 +740,7 @@ impl Tiles {
             return;
         };
         let data = self.write_piece(&corners, registers, vram);
-        let entry = QUADS | self.shape.extra << 21 | data;
+        let entry = QUADS | self.shadow_bit() | self.shape.extra << 21 | data;
         for y in top..=bottom {
             for x in left..=right {
                 self.enter(x as u32, y as u32, entry, registers, vram);
@@ -661,7 +766,13 @@ impl Tiles {
             corner(first[4], first[5], first[6]),
             corner(first[7], second[0], second[1]),
         ];
-        let Some([left, top, right, bottom]) = self.limit(box_of(&corners), registers) else {
+        let mut tiles = box_of(&corners);
+        self.volume = unite(self.volume, tiles);
+        // The last triangle of a volume tells every tile of it that the volume is complete.
+        if self.shape.control & 0x40 != 0 {
+            tiles = std::mem::replace(&mut self.volume, NO_TILES);
+        }
+        let Some([left, top, right, bottom]) = self.limit(tiles, registers) else {
             return;
         };
         let data = self.write_piece(&corners, registers, vram);

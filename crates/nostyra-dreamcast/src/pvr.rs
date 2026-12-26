@@ -27,6 +27,7 @@ pub mod reg {
     pub const DRAW_2: u32 = 0x64;
     pub const CLIP_X: u32 = 0x68;
     pub const CLIP_Y: u32 = 0x6C;
+    pub const SHADOW: u32 = 0x74;
     pub const FORMAT: u32 = 0x7C;
     pub const BACK_DEPTH: u32 = 0x88;
     pub const BACK: u32 = 0x8C;

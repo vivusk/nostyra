@@ -37,6 +37,7 @@ const FINE: f32 = 64.0;
 /// Limits that keep all sums within 32 bits.
 const LONGEST: i64 = 1 << 17;
 const FARTHEST: i64 = 1 << 29;
+const MOST_FINE: i32 = 1 << 29;
 
 /// A value that changes evenly over the screen: at the centre of the tile's first dot, and
 /// what one dot to the right or down adds.
@@ -109,8 +110,20 @@ pub struct Face {
     pub depth: Plane,
     /// How far away its middle is.
     pub middle: f32,
-    /// Its number among those that are prepared for colours.
-    pub paint: u32,
+    /// What happens to its colours inside of a volume.
+    pub inside: Inside,
+    /// Its numbers among those that are prepared for colours: outside and inside of volumes.
+    pub paints: [u32; 2],
+}
+
+/// What a volume does to the dots of a triangle that are inside of it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Inside {
+    Same,
+    /// The same colours, times a number that all triangles share.
+    Darker,
+    /// Colours of its own: where its two words are, and how many words of each corner to skip.
+    Own(u32, u32),
 }
 
 /// Not prepared yet.
@@ -226,6 +239,13 @@ fn visible_area(first_word: u32, corners: &Fine) -> Option<i64> {
     (area != 0 && !is_hidden).then_some(area)
 }
 
+/// A place in fine steps from the tile's first dot. Whatever is no number or too large ends at a
+/// limit, so that areas fit into 64 bits.
+#[inline(always)]
+fn fine(value: f32, start: f32) -> i64 {
+    i64::from((((value - start) * FINE) as i32).clamp(-MOST_FINE, MOST_FINE))
+}
+
 /// Reads triangles for one tile.
 pub struct Reader<'a> {
     pub scene: &'a Scene,
@@ -234,6 +254,8 @@ pub struct Reader<'a> {
     pub y: f32,
     /// Where the polygons are.
     pub base: u32,
+    /// Volumes make things darker, for the whole picture, instead of giving them other colours.
+    pub is_darker: bool,
 }
 
 impl Reader<'_> {
@@ -245,8 +267,6 @@ impl Reader<'_> {
     #[inline(always)]
     fn fine(&self, at: u32) -> ([f32; 2], [i64; 2]) {
         let place = [self.number(at), self.number(at + 4)];
-        // Whatever is no number or too large ends at a limit.
-        let fine = |value: f32, start: f32| i64::from(((value - start) * FINE) as i32);
         (place, [fine(place[0], self.x), fine(place[1], self.y)])
     }
 
@@ -293,7 +313,8 @@ impl Reader<'_> {
             } else {
                 middle
             },
-            paint: NO_PAINT,
+            inside: Inside::Same,
+            paints: [NO_PAINT; 2],
         })
     }
 
@@ -303,12 +324,27 @@ impl Reader<'_> {
         [0, 4, 8].map(|offset| word(&self.scene.vram, at + offset))
     }
 
+    /// How polygons whose shadow bit is `is_shaded` lie in memory, with `skip` words of a corner
+    /// behind its position: the bytes in front of the corners, those from one corner to the
+    /// next, and what volumes do.
+    #[inline(always)]
+    pub fn layout(&self, start: u32, is_shaded: bool, skip: u32) -> (u32, u32, Inside) {
+        let single = (12, (3 + skip) * 4);
+        if !is_shaded {
+            (single.0, single.1, Inside::Same)
+        } else if self.is_darker {
+            (single.0, single.1, Inside::Darker)
+        } else {
+            (20, (3 + 2 * skip) * 4, Inside::Own(start + 12, skip))
+        }
+    }
+
     /// What is behind everything. It has no outline.
     pub fn background(&self, tag: u32, depth: f32) -> Face {
         let at = self.base.wrapping_add((tag >> 3 & 0x1F_FFFF) * 4);
-        let stride = (3 + (tag >> 24 & 7)) * 4;
+        let (head, stride, inside) = self.layout(at, tag >> 27 & 1 != 0, tag >> 24 & 7);
         let words = self.words(at);
-        let corners = [0, 1, 2].map(|i| at + 12 + (i + (tag & 7)) * stride);
+        let corners = [0, 1, 2].map(|i| at + head + (i + (tag & 7)) * stride);
         let places = corners.map(|at| [self.number(at), self.number(at + 4)]);
         let mut face = self.face(words, corners, places).unwrap_or(Face {
             words,
@@ -316,8 +352,10 @@ impl Reader<'_> {
             frame: Frame::default(),
             depth: Plane::default(),
             middle: 0.0,
-            paint: NO_PAINT,
+            inside,
+            paints: [NO_PAINT; 2],
         });
+        face.inside = inside;
         // Also if it is not a number.
         if face.depth.at.is_nan() || face.depth.at <= 0.0 {
             face.depth = Plane {
@@ -331,7 +369,26 @@ impl Reader<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::visible_area;
+    use super::{fine, visible_area, Outline};
+
+    /// Only builds that check sums would stop.
+    #[test]
+    fn no_corner_is_too_far_away() {
+        let ends = [f32::MIN, -1e9, 0.0, 1e9, f32::MAX, f32::NAN].map(|end| fine(end, 31.0 * 32.0));
+        let places: Vec<[i64; 2]> = ends
+            .iter()
+            .flat_map(|&x| ends.iter().map(move |&y| [x, y]))
+            .collect();
+        for &a in &places {
+            for &b in &places {
+                for &c in &places {
+                    if let Some(area) = visible_area(0, &[a, b, c]) {
+                        Outline::new(&[a, b, c], area);
+                    }
+                }
+            }
+        }
+    }
 
     /// Flycast hides the same ones; a program of our own cannot show a wrong direction.
     #[test]

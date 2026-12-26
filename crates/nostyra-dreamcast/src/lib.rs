@@ -46,6 +46,9 @@ mod tile;
 mod tiles;
 mod vmu;
 mod voice;
+mod volume;
+#[cfg(test)]
+mod volume_tests;
 mod vram;
 mod wait;
 mod walk;
