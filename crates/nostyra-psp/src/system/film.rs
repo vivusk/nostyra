@@ -1,7 +1,7 @@
 //! Films (PSMF): the functions of `sceMpeg`. A program puts packs into a buffer of its own, gets
 //! pictures and pieces of sound out of it, and has them decoded.
 
-use nostyra_core_kit::{state_fields, StateCodec, StateItem};
+use nostyra_core_kit::{StateCodec, StateItem};
 
 use super::threads::FILM;
 use crate::clock::MICROSECOND;
@@ -10,22 +10,24 @@ use crate::h264::{Decoder, Picture, Trouble};
 use crate::memory::RAM;
 use crate::packs::{Kind, Reader, Unit, MOST_PICTURE, MOST_SOUND, PACK};
 
+// Numbers that PPSSPP gives to a program of our own.
 const NO_DATA: u32 = 0x8061_8001;
-const NOT_A_FILM: u32 = 0x8061_FE00 | 0x01FE;
+const NOT_A_FILM: u32 = 0x8061_01FE;
+const MEMORY: u32 = 0x1_0000;
+const PACKET_MEMORY: u32 = 104 + PACKET;
+const SOUND_OUTPUT: u32 = 8192;
 const PACKET: u32 = PACK as u32;
 /// Numbers of streams in `sceMpegRegistStream`.
 const PICTURES: u32 = 0;
 const SOUND: u32 = 1;
 
 /// A stream that the program wants to have.
-#[derive(Clone, Copy, Default)]
+#[derive(Default)]
 struct Stream {
     uid: u32,
     channel: u8,
     reader: Reader,
 }
-
-state_fields!(Stream: uid, channel, reader);
 
 /// The film that is open.
 #[derive(Default)]
@@ -57,7 +59,11 @@ impl StateItem for Film {
         codec.field("room", &mut self.room);
         codec.field("wanted", &mut self.wanted);
         codec.field("format", &mut self.format);
-        codec.field("streams", &mut self.streams);
+        for (stream, kind) in self.streams.iter_mut().zip([Kind::Picture, Kind::Sound]) {
+            codec.field("uid", &mut stream.uid);
+            codec.field("channel", &mut stream.channel);
+            stream.reader.sync(codec, kind);
+        }
         codec.field("taken", &mut self.taken);
         for picture in &mut self.pictures {
             let mut size = picture.len() as u32;
@@ -70,6 +76,10 @@ impl StateItem for Film {
         self.decoder.sync(codec);
         if codec.is_loading() {
             self.room = self.room.min(MOST_ROOM);
+            let first = self.first();
+            for stream in &mut self.streams {
+                stream.reader.pack = stream.reader.pack.clamp(first, self.given);
+            }
         }
     }
 }
@@ -78,11 +88,16 @@ impl StateItem for Film {
 const MOST_ROOM: u32 = (RAM / PACK) as u32;
 
 impl Film {
+    /// The oldest packet that is still in the buffer.
+    fn first(&self) -> u32 {
+        self.given.saturating_sub(self.room)
+    }
+
     /// The packet that is needed next. Those before it are used up.
     fn needed(&self) -> u32 {
         let used = self.streams.iter().filter(|stream| stream.uid != 0);
         let packs = used.map(|stream| stream.reader.pack);
-        packs.min().unwrap_or(self.given).min(self.given)
+        packs.min().unwrap_or(self.first()).min(self.given)
     }
 
     fn free(&self) -> u32 {
@@ -96,33 +111,50 @@ impl Film {
             stream.reader = Reader::default();
         }
     }
+
+    /// Everything but the buffer.
+    fn forget(&mut self) {
+        (self.packets, self.given) = (0, 0);
+        self.streams = Default::default();
+        self.taken = [false; 2];
+        self.pictures = Default::default();
+        self.decoder = Decoder::default();
+    }
 }
 
 pub fn memory(_: &mut Console) -> u32 {
-    0x1_0000
+    MEMORY
 }
 
 pub fn create(c: &mut Console) -> u32 {
     let (to, data, buffer) = (c.a(0), c.a(1), c.a(3));
-    c.write_word(to, data + 0x30);
+    // The handle points to this name (pspmpeg.h).
+    c.write_bytes(data, b"LIBMPEG\0");
+    c.write_word(to, data);
     if buffer != 0 {
-        c.write_word(buffer + 40, to);
+        c.write_word(buffer.wrapping_add(40), to);
     }
+    c.kernel.film.forget();
+    0
+}
+
+pub fn delete(c: &mut Console) -> u32 {
+    c.kernel.film.forget();
     0
 }
 
 pub fn buffer_memory(c: &mut Console) -> u32 {
-    c.a(0).wrapping_mul(104 + PACKET)
+    c.a(0).wrapping_mul(PACKET_MEMORY)
 }
 
 pub fn create_buffer(c: &mut Console) -> u32 {
     let [to, packets, data, size, callback, argument] = [0, 1, 2, 3, 4, 5].map(|i| c.a(i));
     let end = data.wrapping_add(size);
     let values = [
-        packets, 0, 0, packets, PACKET, data, callback, argument, end, 0, 0,
+        packets, 0, 0, 0, PACKET, data, callback, argument, end, 0, 0,
     ];
     for (i, value) in values.into_iter().enumerate() {
-        c.write_word(to + 4 * i as u32, value);
+        c.write_word(to.wrapping_add(4 * i as u32), value);
     }
     c.kernel.film = Film {
         buffer: to,
@@ -133,7 +165,8 @@ pub fn create_buffer(c: &mut Console) -> u32 {
     0
 }
 
-/// The head of a film says where its packets begin, and how many bytes they have.
+/// The head of a film says where its packets begin (at 8), and how many bytes they have (at
+/// 12). So it is with all films of a game.
 pub fn offset(c: &mut Console) -> u32 {
     let (head, to) = (c.a(1), c.a(2));
     let head = c.read_bytes(head, 128);
@@ -155,7 +188,7 @@ pub fn offset(c: &mut Console) -> u32 {
 
 pub fn size(c: &mut Console) -> u32 {
     let (head, to) = (c.a(0), c.a(1));
-    let size = c.read_word(head + 12).swap_bytes();
+    let size = c.read_word(head.wrapping_add(12)).swap_bytes();
     c.write_word(to, size);
     0
 }
@@ -171,12 +204,16 @@ pub fn put(c: &mut Console) -> u32 {
     // Up to the end of the buffer, where it begins again.
     let at = film.given % film.room.max(1);
     let count = wanted.min(free).min(film.free()).min(film.room - at);
-    let [data, callback, argument] = [20, 24, 28].map(|at| c.read_word(buffer + at));
+    let [data, callback, argument] = [20, 24, 28].map(|at| c.read_word(buffer.wrapping_add(at)));
     if count == 0 || callback == 0 {
         return 0;
     }
     c.kernel.film.wanted = count;
-    c.call_program(callback, [data + at * PACKET, count, argument], FILM);
+    c.call_program(
+        callback,
+        [data.wrapping_add(at * PACKET), count, argument],
+        FILM,
+    );
     0
 }
 
@@ -201,18 +238,19 @@ pub fn flush_decoder(c: &mut Console) -> u32 {
 
 /// The next unit of a stream, whose number is in the second argument.
 fn next(c: &mut Console, number: u32, kind: Kind) -> Option<Unit> {
-    let film = &c.kernel.film;
-    let stream = film.streams[number as usize];
-    let (given, room) = (film.given, film.room.max(1));
-    // When the buffer is full of it, nothing more can come.
-    let is_over = given >= film.packets || given.saturating_sub(stream.reader.pack) >= room;
-    let mut reader = stream.reader;
-    if stream.uid == 0 || reader.pack >= given {
+    let film = &mut c.kernel.film;
+    let stream = &mut film.streams[number as usize];
+    if stream.uid == 0 {
         return None;
     }
-    let data = c.read_word(film.buffer + 20);
+    let (channel, mut reader) = (stream.channel, std::mem::take(&mut stream.reader));
+    let (given, room) = (film.given, film.room.max(1));
+    // Without a head nobody knows how long the film is.
+    let is_over = film.packets != 0 && given >= film.packets;
+    let buffer = film.buffer;
+    let data = c.read_word(buffer.wrapping_add(20));
     let mut packs = 0;
-    let unit = reader.next((kind, stream.channel), given, is_over, |number| {
+    let unit = reader.next((kind, channel), given, is_over, |number| {
         packs += 1;
         c.read_bytes(data.wrapping_add(number % room * PACKET), PACK)
     });
@@ -230,19 +268,17 @@ fn write_unit(c: &mut Console, to: u32, unit: &Unit) {
     } = unit;
     let words = [time >> 32, *time, decoded >> 32, *decoded];
     for (i, word) in words.into_iter().enumerate() {
-        c.write_word(to + 4 * i as u32, word as u32);
+        c.write_word(to.wrapping_add(4 * i as u32), word as u32);
     }
-    c.write_word(to + 20, bytes.len() as u32);
+    c.write_word(to.wrapping_add(20), bytes.len() as u32);
 }
 
 /// The program says where a unit's bytes go: the number of a place for pictures, or an address
 /// for sound.
 pub fn start_unit(c: &mut Console) -> u32 {
     let (place, to) = (c.a(1), c.a(2));
-    // Nothing is known about it yet.
-    c.fill(to, 16, 0xFF);
-    c.write_word(to + 16, place);
-    c.write_word(to + 20, 0);
+    write_unit(c, to, &Unit::default());
+    c.write_word(to.wrapping_add(16), place);
     0
 }
 
@@ -257,9 +293,14 @@ pub fn next_picture(c: &mut Console) -> u32 {
     0
 }
 
+/// Sound that is not compressed: nobody has seen it in a film yet.
+pub fn next_plain_sound(_: &mut Console) -> u32 {
+    NO_DATA
+}
+
 /// Which place for pictures a unit has.
 fn place(c: &mut Console, unit: u32) -> usize {
-    usize::from(c.read_word(unit + 16) == 2)
+    usize::from(c.read_word(unit.wrapping_add(16)) == 2)
 }
 
 pub fn next_sound(c: &mut Console) -> u32 {
@@ -268,7 +309,7 @@ pub fn next_sound(c: &mut Console) -> u32 {
         return NO_DATA;
     };
     write_unit(c, to, &unit);
-    let place = c.read_word(to + 16);
+    let place = c.read_word(to.wrapping_add(16));
     c.write_bytes(place, &unit.bytes);
     0
 }
@@ -280,26 +321,34 @@ const FORMAT_4444: u32 = 2;
 const FORMAT_8888: u32 = 3;
 
 pub fn set_format(c: &mut Console) -> u32 {
-    let format = c.read_word(c.a(1) + 4);
+    let format = c.read_word(c.a(1).wrapping_add(4));
     c.kernel.film.format = format.min(FORMAT_8888);
     0
 }
 
-/// Red, green and blue (ITU-T T.871, 7), in 1/65,536.
-fn colour(y: u8, cb: u8, cr: u8) -> [u32; 3] {
-    let y = (i32::from(y) << 16) + (1 << 15);
-    let (cb, cr) = (i32::from(cb) - 128, i32::from(cr) - 128);
+/// Red, green and blue, in 1/65,536: from all 256 levels (ITU-T T.871, 7), or from levels
+/// between 16 and 235, and 16 and 240 (ITU-R BT.601). The film says which (H.264, E.2.1). A
+/// program of ours cannot see what the console makes of it, and PPSSPP always takes the
+/// second.
+fn colour([y, cb, cr]: [u8; 3], is_full: bool) -> [u32; 3] {
+    let (y, cb, cr) = (i32::from(y), i32::from(cb) - 128, i32::from(cr) - 128);
+    let (y, [red, green_blue, green_red, blue]) = if is_full {
+        (y << 16, [91_881, 22_554, 46_802, 116_130])
+    } else {
+        ((y - 16) * 76_309, [104_597, 25_675, 53_279, 132_201])
+    };
+    let y = y + (1 << 15);
     let sums = [
-        y + 91_881 * cr,
-        y - 22_554 * cb - 46_802 * cr,
-        y + 116_130 * cb,
+        y + red * cr,
+        y - green_blue * cb - green_red * cr,
+        y + blue * cb,
     ];
     sums.map(|sum| (sum >> 16).clamp(0, 255) as u32)
 }
 
 /// Writes a picture to where the program wants it, `line` pixels from one row to the next.
-fn show(c: &mut Console, picture: &Picture, size: [usize; 2], to: u32, line: u32) {
-    let [wide, high] = size.map(|blocks| 16 * blocks);
+fn show(c: &mut Console, picture: &Picture, to: u32, line: u32) {
+    let [wide, high] = picture.size.map(|blocks| 16 * blocks);
     let format = c.kernel.film.format;
     let bytes = if format == FORMAT_8888 { 4 } else { 2 };
     let shown = wide.min(line as usize);
@@ -310,7 +359,7 @@ fn show(c: &mut Console, picture: &Picture, size: [usize; 2], to: u32, line: u32
         let luma = luma[y * wide..].iter().take(shown);
         for (x, &luma) in luma.enumerate() {
             let at = y / 2 * (wide / 2) + x / 2;
-            let [r, g, b] = colour(luma, blue[at], red[at]);
+            let [r, g, b] = colour([luma, blue[at], red[at]], picture.is_full);
             let pixel = match format {
                 FORMAT_5650 => r >> 3 | g >> 2 << 5 | b >> 3 << 11,
                 FORMAT_5551 => r >> 3 | g >> 3 << 5 | b >> 3 << 10,
@@ -319,7 +368,7 @@ fn show(c: &mut Console, picture: &Picture, size: [usize; 2], to: u32, line: u32
             };
             row.extend_from_slice(&pixel.to_le_bytes()[..bytes]);
         }
-        c.write_bytes(to + (y as u32 * line).wrapping_mul(bytes as u32), &row);
+        c.write_bytes(to.wrapping_add(y as u32 * line * bytes as u32), &row);
     }
 }
 
@@ -356,25 +405,28 @@ fn write_picture(c: &mut Console, has_one: bool, to: u32, line: u32, is_ready: u
     if has_one {
         let to = c.read_word(to);
         let decoder = std::mem::take(&mut c.kernel.film.decoder);
-        show(c, decoder.picture(), decoder.size(), to, line.min(1024));
+        show(c, decoder.picture(), to, line.min(1024));
         c.kernel.film.decoder = decoder;
     }
     c.write_word(is_ready, has_one.into());
 }
 
 pub fn decode_sound(c: &mut Console) -> u32 {
-    c.fill(c.a(2), 8192, 0);
+    c.fill(c.a(2), SOUND_OUTPUT, 0);
     0
 }
 
 pub fn register_stream(c: &mut Console) -> u32 {
     let (number, channel) = (c.a(1), c.a(2));
     let uid = c.kernel.new_uid();
-    if let Some(stream) = c.kernel.film.streams.get_mut(number as usize) {
+    let film = &mut c.kernel.film;
+    // It has nothing of what the others have used up.
+    let reader = Reader::new(film.needed());
+    if let Some(stream) = film.streams.get_mut(number as usize) {
         *stream = Stream {
             uid,
             channel: channel as u8,
-            ..Stream::default()
+            reader,
         };
     }
     uid
@@ -413,7 +465,7 @@ pub fn free_picture_buffer(c: &mut Console) -> u32 {
 pub fn sound_sizes(c: &mut Console) -> u32 {
     let (size, output) = (c.a(1), c.a(2));
     c.write_word(size, MOST_SOUND as u32);
-    c.write_word(output, 8192);
+    c.write_word(output, SOUND_OUTPUT);
     0
 }
 

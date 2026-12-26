@@ -18,18 +18,24 @@ pub struct Sequence {
     pub wide: u32,
     pub high: u32,
     pub moves_quarters: bool,
+    /// Brightness goes from 0 to 255.
+    pub is_full: bool,
 }
 
 state_fields!(Sequence: id, frame_number_bits, order_bits, references, wide, high,
-    moves_quarters);
+    moves_quarters, is_full);
 
-/// Of the picture parameter set.
+/// Picture parameter sets that a film may have.
+pub const MOST_SETTINGS: usize = 4;
+
+/// Of a picture parameter set.
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub struct Settings {
-    pub id: u32,
+    /// It has something that is not supported.
+    pub is_refused: bool,
     pub sequence: u32,
     pub has_order_of_bottom: bool,
-    /// How many pictures the two lists have.
+    /// How many pictures the two lists have. 0 if there are no settings yet.
     pub active: [u32; 2],
     pub is_weighted: bool,
     pub quantizer: i32,
@@ -38,7 +44,7 @@ pub struct Settings {
     pub has_redundant: bool,
 }
 
-state_fields!(Settings: id, sequence, has_order_of_bottom, active, is_weighted, quantizer,
+state_fields!(Settings: is_refused, sequence, has_order_of_bottom, active, is_weighted, quantizer,
     chroma_offset, has_filter_control, has_redundant);
 
 /// 1 << the logarithm, times a sample, plus the offset.
@@ -66,6 +72,7 @@ pub enum Kind {
 }
 
 pub struct Head {
+    pub settings: Settings,
     pub first: usize,
     pub kind: Kind,
     /// Other pictures may be made from this one.
@@ -130,14 +137,44 @@ impl Sequence {
             wide,
             high,
             moves_quarters: bits.flag()?,
+            is_full: Self::read_range(&mut bits).unwrap_or(false),
         })
+    }
+
+    /// Whether brightness goes from 0 to 255, from what is not needed to decode anything
+    /// (7.3.2.1, E.1.1).
+    fn read_range(bits: &mut Bits<'_>) -> Result<bool, Trouble> {
+        if bits.flag()? {
+            for _ in 0..4 {
+                bits.short()?;
+            }
+        }
+        if !bits.flag()? {
+            return Ok(false);
+        }
+        if bits.flag()? && bits.number(8)? == 255 {
+            bits.number(32)?;
+        }
+        if bits.flag()? {
+            bits.flag()?;
+        }
+        if !bits.flag()? {
+            return Ok(false);
+        }
+        bits.number(3)?;
+        bits.flag()
     }
 }
 
 impl Settings {
-    pub fn read(bytes: &[u8]) -> Result<Self, Trouble> {
+    /// The number of a set, and what it says.
+    pub fn read(bytes: &[u8]) -> Result<(usize, Result<Self, Trouble>), Trouble> {
         let mut bits = Bits::new(bytes);
         let id = in_range(bits.short()?, 0, 255)?;
+        Ok((id as usize, Self::read_rest(&mut bits)))
+    }
+
+    fn read_rest(bits: &mut Bits<'_>) -> Result<Self, Trouble> {
         let sequence = bits.short()?;
         only(bits.flag()?, "variable length codes")?;
         let has_order_of_bottom = bits.flag()?;
@@ -151,7 +188,7 @@ impl Settings {
         let has_filter_control = bits.flag()?;
         only(!bits.flag()?, "constrained prediction")?;
         Ok(Self {
-            id,
+            is_refused: false,
             sequence,
             has_order_of_bottom,
             active,
@@ -170,7 +207,7 @@ impl Head {
         unit: u8,
         bytes: &'a [u8],
         sequence: &Sequence,
-        settings: &Settings,
+        settings: &[Settings; MOST_SETTINGS],
     ) -> Result<(Self, &'a [u8]), Trouble> {
         let mut bits = Bits::new(bytes);
         let first = bits.short()? as usize;
@@ -180,9 +217,15 @@ impl Head {
             2 => Kind::I,
             _ => return Err(Trouble::Unsupported("switching slices")),
         };
-        if bits.short()? != settings.id || settings.sequence != sequence.id {
-            return Err(Trouble::Unsupported("several parameter sets"));
+        let settings = *settings
+            .get(bits.short()? as usize)
+            .ok_or(Trouble::Unsupported("many parameter sets"))?;
+        only(!settings.is_refused, "parameters")?;
+        if settings.active[0] == 0 {
+            // A stream that begins in the middle.
+            return Err(Trouble::Damaged);
         }
+        only(settings.sequence == sequence.id, "several parameter sets")?;
         let frame_number = bits.number(sequence.frame_number_bits)?;
         let (is_reference, is_start) = (unit >> 5 & 3 != 0, unit & 31 == 5);
         if is_start {
@@ -251,6 +294,7 @@ impl Head {
             }
         }
         let head = Self {
+            settings,
             first,
             kind,
             is_reference,

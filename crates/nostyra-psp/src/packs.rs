@@ -1,8 +1,13 @@
 //! The packs of a film: a program stream as in ITU-T H.222.0, in which every pack has 2048
 //! bytes. Pictures and sound are cut into them wherever a pack ends. Readers put them together
-//! again, and remember no more than where they are.
+//! again.
+//!
+//! How sound is packed is not in a public document. All 77 films of a game have it like this:
+//! four bytes before it in each packet, of which the first is the number of the channel; and
+//! pieces with a head of 8 bytes, which begins with 0F D0 and has the size of the rest in the
+//! last 10 bits of the next two, in units of 8 bytes and less one.
 
-use nostyra_core_kit::state_fields;
+use nostyra_core_kit::StateCodec;
 
 pub const PACK: usize = 2048;
 /// More than a picture has at this size after A.3.1 of H.264 (384 * 510 / 2 bytes).
@@ -21,12 +26,30 @@ pub enum Kind {
     Sound,
 }
 
-/// Where the next unit of a stream begins.
-#[derive(Clone, Copy, Default, Debug)]
+impl Kind {
+    fn most(self) -> usize {
+        match self {
+            Self::Picture => MOST_PICTURE,
+            Self::Sound => MOST_SOUND,
+        }
+    }
+}
+
+/// How far a stream is read.
+#[derive(Clone, Default, Debug)]
 pub struct Reader {
-    /// The number of the pack, and how many bytes of the stream in it are done.
+    /// The number of the next pack, and how many bytes of the stream in it are done.
     pub pack: u32,
-    pub done: u32,
+    done: u32,
+    /// What there is of the next unit, or the last bytes, which may belong to its beginning.
+    kept: Vec<u8>,
+    has_start: bool,
+    /// One more than the pack that the end of it is from, and the times there. 0 if there
+    /// are none.
+    from: u32,
+    from_times: [u64; 2],
+    /// When the unit that is kept is shown and decoded.
+    times: [u64; 2],
     /// One more than the pack in which the last unit began.
     begun: u32,
     /// When the next unit is decoded if it does not say so itself, and how much later units
@@ -34,8 +57,6 @@ pub struct Reader {
     time: u64,
     delay: u64,
 }
-
-state_fields!(Reader: pack, done, begun, time, delay);
 
 /// A picture, or a piece of sound with its head.
 #[derive(Default, Debug)]
@@ -140,8 +161,34 @@ struct Place {
 }
 
 impl Reader {
+    pub fn new(pack: u32) -> Self {
+        Self {
+            pack,
+            ..Self::default()
+        }
+    }
+
+    pub fn sync(&mut self, codec: &mut StateCodec<'_>, kind: Kind) {
+        codec.field("pack", &mut self.pack);
+        codec.field("done", &mut self.done);
+        let mut size = self.kept.len() as u32;
+        codec.field("size", &mut size);
+        // A state always has the same size.
+        self.kept.resize(kind.most(), 0);
+        codec.bytes(&mut self.kept);
+        self.kept.truncate(size as usize);
+        codec.field("has_start", &mut self.has_start);
+        codec.field("from", &mut self.from);
+        codec.field("from_times", &mut self.from_times);
+        codec.field("times", &mut self.times);
+        codec.field("begun", &mut self.begun);
+        codec.field("time", &mut self.time);
+        codec.field("delay", &mut self.delay);
+    }
+
     /// The next unit. `None` if the packs before `last` do not have all of it, unless nothing
-    /// comes after them. `read` gives the pack with a number.
+    /// comes after them. These packs are not needed again then. `read` gives the pack with a
+    /// number.
     pub fn next(
         &mut self,
         (kind, channel): (Kind, u8),
@@ -149,30 +196,46 @@ impl Reader {
         is_over: bool,
         mut read: impl FnMut(u32) -> Vec<u8>,
     ) -> Option<Unit> {
-        let most = match kind {
-            Kind::Picture => MOST_PICTURE,
-            Kind::Sound => MOST_SOUND,
+        let most = kind.most();
+        let mut bytes = std::mem::take(&mut self.kept);
+        let kept = bytes.len();
+        let mut places = vec![Place {
+            start: 0,
+            pack: self.from.wrapping_sub(1),
+            done: 0,
+            times: (self.from != 0).then_some(self.from_times),
+        }];
+        let place = |places: &[Place], at: usize| {
+            let after = places.iter().position(|place| place.start > at);
+            after.unwrap_or(places.len()) - 1
         };
-        let mut bytes = Vec::new();
-        let mut places: Vec<Place> = Vec::new();
-        let (mut start, mut stop) = (None, None);
+        // A unit that is kept begins with what is kept.
+        let mut start = std::mem::take(&mut self.has_start).then_some(0);
+        let mut stop = None;
         for pack in self.pack..last {
             let from = bytes.len().saturating_sub(3);
+            let before = if pack == self.pack { self.done } else { 0 };
             let mut done = 0;
             for part in parts(&read(pack), kind, channel) {
                 let size = part.bytes.len() as u32;
-                let before = if pack == self.pack { self.done } else { 0 };
                 let skipped = before.saturating_sub(done).min(size);
-                places.push(Place {
-                    start: bytes.len(),
-                    pack,
-                    done: done + skipped,
-                    times: part.times,
-                });
+                if skipped < size {
+                    places.push(Place {
+                        start: bytes.len(),
+                        pack,
+                        done: done + skipped,
+                        times: part.times,
+                    });
+                }
                 bytes.extend_from_slice(&part.bytes[skipped as usize..]);
                 done += size;
             }
-            start = start.or_else(|| begin(kind, &bytes, from));
+            if start.is_none() {
+                start = begin(kind, &bytes, from);
+                if let Some(start) = start {
+                    self.times = self.times(kind, &places[place(&places, start)]);
+                }
+            }
             stop = start.and_then(|start| end(kind, &bytes, start, from));
             // It has an end, even if that is not where it should be.
             if stop.is_some() || bytes.len() - start.unwrap_or(0) > most {
@@ -180,22 +243,38 @@ impl Reader {
                 break;
             }
         }
-        if stop.is_none() && !is_over {
-            return None;
-        }
-        let stop = stop.unwrap_or(bytes.len());
-        let place = |at: usize| places.iter().rev().find(|place| place.start <= at);
-        (self.pack, self.done) = match place(stop) {
-            Some(place) if stop < bytes.len() => {
-                (place.pack, place.done + (stop - place.start) as u32)
+        match stop {
+            // The next one begins at the end of what was kept.
+            Some(stop) if stop < kept => self.kept = bytes[stop..kept].to_vec(),
+            Some(stop) => {
+                let place = &places[place(&places, stop)];
+                (self.pack, self.done) = if stop < bytes.len() {
+                    (place.pack, place.done + (stop - place.start) as u32)
+                } else {
+                    (place.pack.wrapping_add(1).max(self.pack), 0)
+                };
+                self.from = 0;
             }
-            Some(place) => (place.pack + 1, 0),
-            None => (last, 0),
-        };
+            None => {
+                (self.pack, self.done) = (self.pack.max(last), 0);
+                if let [.., place] = &places[1..] {
+                    self.from = if place.times.is_some() {
+                        place.pack + 1
+                    } else {
+                        0
+                    };
+                    self.from_times = place.times.unwrap_or_default();
+                }
+                if !is_over || kind == Kind::Sound {
+                    let from = start.unwrap_or(bytes.len().saturating_sub(3));
+                    (self.kept, self.has_start) = (bytes.split_off(from), start.is_some());
+                    return None;
+                }
+            }
+        }
         let start = start?;
-        let place = place(start)?;
-        let [time, decoded] = self.times(kind, place);
-        bytes.truncate(stop.min(start + most));
+        bytes.truncate(stop.unwrap_or(bytes.len()).min(start + most));
+        let [time, decoded] = self.times;
         Some(Unit {
             bytes: bytes.split_off(start),
             time,
@@ -206,8 +285,9 @@ impl Reader {
     /// When a unit is shown and decoded that begins in this place.
     fn times(&mut self, kind: Kind, place: &Place) -> [u64; 2] {
         // Those of a packet belong to the first unit that begins there.
-        let own = place.times.filter(|_| self.begun != place.pack + 1);
-        self.begun = place.pack + 1;
+        let number = place.pack.wrapping_add(1);
+        let own = place.times.filter(|_| self.begun != number);
+        self.begun = number;
         let times = own.unwrap_or([self.time.saturating_add(self.delay), self.time]);
         if own.is_some() {
             // It is longer for a picture that others are shown before.

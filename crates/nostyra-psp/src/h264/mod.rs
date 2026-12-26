@@ -8,6 +8,8 @@
 //!
 //! What comes from a stream is not trusted: sizes and counts have limits, each macroblock is
 //! decoded once at most, and one that cannot be read leaves what the last picture had there.
+//! Parameters that cannot be read leave the old ones, which are most likely the same. After
+//! some that are not supported, nothing is decoded until there are others.
 
 mod bits;
 mod cabac;
@@ -28,7 +30,7 @@ mod transform;
 
 use nostyra_core_kit::{state_fields, StateCodec};
 
-use headers::{Head, Kind, Sequence, Settings};
+use headers::{Head, Kind, Sequence, Settings, MOST_SETTINGS};
 use macroblock::Macroblock;
 use slice::{Slice, Surroundings};
 
@@ -37,6 +39,10 @@ pub const MOST_WIDE: usize = 30;
 pub const MOST_HIGH: usize = 17;
 /// Pictures that others may be made from.
 const MOST_REFERENCES: usize = 2;
+/// Those, and one that waits without being a reference.
+const MOST_PICTURES: usize = MOST_REFERENCES + 1;
+/// Slices that cannot be read, until the rest of a picture is given up.
+const MOST_FAILURES: u32 = 16;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Trouble {
@@ -48,6 +54,10 @@ pub enum Trouble {
 
 #[derive(Default)]
 pub struct Picture {
+    /// Macroblocks in a row, and rows of them.
+    pub size: [usize; 2],
+    /// Levels go from 0 to 255, instead of from 16 to 235.
+    pub is_full: bool,
     /// Brightness, and the two others with half the size.
     pub planes: [Vec<u8>; 3],
     /// Of each macroblock, the blocks that hardly move.
@@ -76,7 +86,7 @@ state_fields!(Before: frame_number, frame_rounds, order_rounds, order);
 #[derive(Default)]
 pub struct Decoder {
     sequence: Sequence,
-    settings: Settings,
+    settings: [Settings; MOST_SETTINGS],
     before: Before,
     /// Those that others are made from, and one that waits.
     pictures: Vec<Picture>,
@@ -96,11 +106,6 @@ pub struct Found {
 }
 
 impl Decoder {
-    /// Macroblocks in a row, and rows of them. 0 if nothing is known yet.
-    pub fn size(&self) -> [usize; 2] {
-        [self.sequence.wide as usize, self.sequence.high as usize]
-    }
-
     /// The picture to show, after a call that has said so.
     pub fn picture(&self) -> &Picture {
         let shown = self.pictures.iter().find(|picture| picture.is_shown);
@@ -111,20 +116,24 @@ impl Decoder {
     pub fn decode(&mut self, stream: &[u8]) -> Found {
         let mut current: Option<(Picture, Head)> = None;
         let mut trouble = None;
-        let mut slices = 0;
+        let (mut slices, mut failures) = (0, 0);
         for unit in bits::units(stream) {
             let Some((&head, bytes)) = unit.split_first() else {
                 continue;
             };
             let bytes = bits::without_guards(bytes);
             let done = match head & 31 {
+                1 | 5 if failures == MOST_FAILURES => break,
                 1 | 5 => {
+                    // Each that is good has a macroblock at least, so that there are few.
                     slices += 1;
-                    self.decode_slice(head, &bytes, &mut current, slices)
+                    let done = self.decode_slice(head, &bytes, &mut current, slices);
+                    failures += u32::from(done.is_err());
+                    done
                 }
                 2..=4 => Err(Trouble::Unsupported("divided slices")),
-                7 => Sequence::read(&bytes).map(|sequence| self.begin(sequence)),
-                8 => Settings::read(&bytes).map(|settings| self.settings = settings),
+                7 => self.begin(Sequence::read(&bytes), current.is_some()),
+                8 => self.set(Settings::read(&bytes)),
                 _ => Ok(()),
             };
             if let Err(error) = done {
@@ -150,14 +159,48 @@ impl Decoder {
         has_one
     }
 
-    fn begin(&mut self, sequence: Sequence) {
+    /// Another sequence begins, unless one is in the middle of a picture.
+    fn begin(
+        &mut self,
+        sequence: Result<Sequence, Trouble>,
+        has_picture: bool,
+    ) -> Result<(), Trouble> {
+        let (sequence, done) = match sequence {
+            Ok(sequence) => (sequence, Ok(())),
+            Err(Trouble::Damaged) => return Err(Trouble::Damaged),
+            Err(error) => (Sequence::default(), Err(error)),
+        };
         if sequence != self.sequence {
-            *self = Self {
-                sequence,
-                settings: self.settings,
-                ..Self::default()
-            };
+            if has_picture {
+                return Err(Trouble::Damaged);
+            }
+            (self.sequence, self.before) = (sequence, Before::default());
+            // The one that waits is shown all the same.
+            for picture in &mut self.pictures {
+                picture.is_reference = false;
+            }
+            self.drop_unused();
         }
+        done
+    }
+
+    /// What is wrong with some settings is told, but does no harm if nothing uses them.
+    fn set(
+        &mut self,
+        read: Result<(usize, Result<Settings, Trouble>), Trouble>,
+    ) -> Result<(), Trouble> {
+        let (id, settings) = read?;
+        let settings = match settings {
+            Err(Trouble::Unsupported(_)) => Settings {
+                is_refused: true,
+                ..Settings::default()
+            },
+            settings => settings?,
+        };
+        if let Some(place) = self.settings.get_mut(id) {
+            *place = settings;
+        }
+        Ok(())
     }
 
     /// `current` is the picture that the slice belongs to, if there was one before.
@@ -168,7 +211,7 @@ impl Decoder {
         current: &mut Option<(Picture, Head)>,
         number: u16,
     ) -> Result<(), Trouble> {
-        if self.sequence.wide == 0 || self.settings.active[0] == 0 {
+        if self.sequence.wide == 0 {
             // A stream that begins in the middle.
             return Err(Trouble::Damaged);
         }
@@ -178,6 +221,7 @@ impl Decoder {
                 let is_same = first.frame_number == head.frame_number
                     && first.is_reference == head.is_reference
                     && first.is_start == head.is_start
+                    && first.settings == head.settings
                     && first.order == head.order;
                 if !is_same {
                     *current = Some((picture, first));
@@ -192,7 +236,7 @@ impl Decoder {
             wide: self.sequence.wide as usize,
             references: &self.pictures,
             lists: [&lists[0], &lists[1]],
-            chroma_offset: self.settings.chroma_offset,
+            chroma_offset: head.settings.chroma_offset,
             moves_quarters: self.sequence.moves_quarters,
             number,
         };
@@ -221,6 +265,8 @@ impl Decoder {
         }
         picture.still.clear();
         picture.still.resize(count, 0);
+        picture.size = [self.sequence.wide, self.sequence.high].map(|size| size as usize);
+        picture.is_full = self.sequence.is_full;
         picture.frame_number = head.frame_number;
         picture.order = self.order(head);
         picture.is_reference = head.is_reference;
@@ -303,11 +349,12 @@ impl Decoder {
     /// Everything of a picture is decoded. Whether there is one to show now.
     fn finish(&mut self, mut picture: Picture, head: &Head) -> bool {
         let wide = self.sequence.wide as usize;
-        let offset = self.settings.chroma_offset;
+        let offset = head.settings.chroma_offset;
         deblock::filter(&mut picture.planes, &self.blocks, wide, offset);
         self.show_none();
         // Without numbers for the order, pictures are shown as they come.
-        picture.waits = self.sequence.order_bits != 0;
+        let has_other = self.pictures.iter().any(|other| other.waits);
+        picture.waits = self.sequence.order_bits != 0 || has_other;
         picture.is_shown = !picture.waits;
         if picture.waits {
             if let Some(other) = self.pictures.iter_mut().find(|other| other.waits) {
@@ -348,14 +395,9 @@ impl Decoder {
     /// Takes away what nobody needs. The one that is shown stays until the next.
     fn drop_unused(&mut self) {
         let is_kept = |picture: &Picture| picture.is_reference || picture.waits;
-        let (mut kept, others) = std::mem::take(&mut self.pictures)
+        let (kept, others) = std::mem::take(&mut self.pictures)
             .into_iter()
             .partition::<Vec<_>, _>(is_kept);
-        // One that waits without being a reference has no place beside two of those.
-        if kept.len() > MOST_REFERENCES {
-            kept.retain(|picture| picture.is_reference);
-            kept.truncate(MOST_REFERENCES);
-        }
         self.pictures = kept;
         for picture in others {
             if picture.is_shown {
@@ -382,7 +424,7 @@ impl Decoder {
                 && sequence.frame_number_bits <= 16
                 && sequence.order_bits <= 16
                 && sequence.references as usize <= MOST_REFERENCES
-                && (-12..=12).contains(&self.settings.chroma_offset);
+                && (self.settings.iter()).all(|set| (-12..=12).contains(&set.chroma_offset));
             if !is_good {
                 *self = Self::default();
             }
@@ -390,9 +432,8 @@ impl Decoder {
             self.before.frame_number &= 0xFFFF;
             self.before.order &= 0xFFFF;
         }
-        let count = (self.sequence.wide * self.sequence.high) as usize;
         let mut nothing = Picture::default();
-        for i in 0..MOST_REFERENCES {
+        for i in 0..MOST_PICTURES {
             let picture = self.pictures.get_mut(i);
             let mut is_there = picture.is_some();
             codec.field("is_there", &mut is_there);
@@ -402,6 +443,14 @@ impl Decoder {
                 None if codec.is_loading() => &mut loaded,
                 None => &mut nothing,
             };
+            let mut size = picture.size.map(|size| size as u32);
+            codec.field("size", &mut size);
+            picture.size = [
+                (size[0] as usize).min(MOST_WIDE),
+                (size[1] as usize).min(MOST_HIGH),
+            ];
+            let count = picture.size[0] * picture.size[1];
+            codec.field("is_full", &mut picture.is_full);
             codec.field("frame_number", &mut picture.frame_number);
             codec.field("order", &mut picture.order);
             codec.field("is_reference", &mut picture.is_reference);
@@ -418,10 +467,21 @@ impl Decoder {
                 codec.field("still", still);
             }
             picture.still.truncate(count);
-            if codec.is_loading() && is_there && count != 0 {
-                loaded.frame_number &= 0xFFFF;
-                self.pictures.push(loaded);
+            if codec.is_loading() && is_there {
+                self.add_loaded(loaded);
             }
+        }
+    }
+
+    /// What a state has is not trusted either.
+    fn add_loaded(&mut self, mut picture: Picture) {
+        let size = [self.sequence.wide, self.sequence.high].map(|size| size as usize);
+        let references = self.pictures.iter().filter(|other| other.is_reference);
+        picture.is_reference &= picture.size == size && references.count() < MOST_REFERENCES;
+        picture.waits &= !self.pictures.iter().any(|other| other.waits);
+        picture.frame_number &= 0xFFFF;
+        if picture.size[0] * picture.size[1] != 0 && (picture.is_reference || picture.waits) {
+            self.pictures.push(picture);
         }
     }
 }

@@ -47,7 +47,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     let mean = times.iter().sum::<f64>() / times.len().max(1) as f64;
     let most = times.into_iter().fold(0.0, f64::max);
-    let size = decoder.size().map(|size| 16 * size);
+    let size = decoder.picture().size.map(|size| 16 * size);
     println!(
         "{count} pictures of {size:?}, {troubles} troubles, {mean:.2} ms, at most {most:.2} ms, {:016x}",
         sum.0

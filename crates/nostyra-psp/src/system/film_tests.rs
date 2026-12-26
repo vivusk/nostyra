@@ -247,3 +247,180 @@ fn damaged_films_end_too() {
         );
     }
 }
+
+/// Bits of a set of parameters.
+#[derive(Default)]
+struct Bits(Vec<bool>);
+
+impl Bits {
+    fn put(&mut self, value: u32, count: u32) {
+        self.0.extend((0..count).rev().map(|i| value >> i & 1 != 0));
+    }
+
+    fn short(&mut self, value: u32) {
+        let size = (value + 1).ilog2();
+        self.put(0, size);
+        self.put(value + 1, size + 1);
+    }
+
+    fn bytes(&self) -> Vec<u8> {
+        let byte = |bits: &[bool]| {
+            (0..8).fold(0, |all, i| all << 1 | u8::from(bits.get(i) == Some(&true)))
+        };
+        self.0.chunks(8).map(byte).collect()
+    }
+}
+
+/// Another sequence after a slice must not change the picture that it belongs to.
+#[test]
+fn a_picture_keeps_its_size() {
+    let parts = pictures(STREAMS[0].0);
+    for (wide, high) in [(30, 17), (1, 1), (17, 17), (2, 17)] {
+        for order in [0, 2] {
+            let mut bits = Bits::default();
+            bits.put(77, 8);
+            bits.put(30, 16);
+            for number in [0, 0, order] {
+                bits.short(number);
+            }
+            if order == 0 {
+                bits.short(2);
+            }
+            bits.short(2);
+            bits.put(0, 1);
+            bits.short(wide - 1);
+            bits.short(high - 1);
+            bits.put(0b11001, 5);
+            let other = [&[0, 0, 1, 0x67][..], &bits.bytes()].concat();
+            for place in 0..3 {
+                let mut c = super::super::idle_console();
+                open(&mut c, 1);
+                for (i, part) in parts.iter().enumerate() {
+                    c.kernel.film.pictures[0] = match place {
+                        _ if i != 1 => part.to_vec(),
+                        0 => [part, &other[..]].concat(),
+                        1 => [part, &other[..], part].concat(),
+                        _ => [&other[..], part].concat(),
+                    };
+                    let arguments = [HANDLE, PICTURE_UNIT, 512, POINTER, POINTER + 4];
+                    call(&mut c, "sceMpegAvcDecode", &arguments);
+                }
+            }
+        }
+    }
+}
+
+/// Plays a film for a program that reads packs only when there is room for so many. Gives the
+/// numbers of pictures and pieces of sound.
+fn play_in_chunks(film: &[Vec<u8>], chunk: u32) -> [usize; 2] {
+    let mut c = super::super::idle_console();
+    open(&mut c, film.len() as u32);
+    let mut found = [0; 2];
+    for _ in 0..4 * film.len() + 100 {
+        let left = film.len() as u32 - c.kernel.film.given;
+        if call(&mut c, "sceMpegRingbufferAvailableSize", &[BUFFER]) >= chunk.min(left) {
+            feed(&mut c, film, chunk);
+        }
+        let picture = call(&mut c, "sceMpegGetAvcAu", &[HANDLE, 1, PICTURE_UNIT, 0]);
+        let sound = call(&mut c, "sceMpegGetAtracAu", &[HANDLE, 2, SOUND_UNIT, 0]);
+        found[0] += usize::from(picture == 0);
+        found[1] += usize::from(sound == 0);
+    }
+    found
+}
+
+#[test]
+fn a_stream_that_is_not_there_does_not_hold_the_film_up() {
+    let units: Vec<Vec<u8>> = (0..8)
+        .flat_map(|_| pictures(STREAMS[2].0))
+        .map(<[u8]>::to_vec)
+        .collect();
+    let many: Vec<Vec<u8>> = (0..20).flat_map(|_| sounds()).collect();
+    let packs = |units: &[Vec<u8>], sound| -> Vec<Vec<u8>> {
+        let packets = packets(units, sound, 3003).into_iter();
+        packets.map(|packet| packet.1).collect()
+    };
+    let (shown, heard) = (packs(&units, false), packs(&sounds(), true));
+    let long = [packs(&units[..3], false), packs(&many, true)].concat();
+    for (film, count) in [
+        (&shown, [units.len(), 0]),
+        (&[heard, shown.clone()].concat(), [units.len(), 12]),
+        (&long, [3, many.len()]),
+    ] {
+        for chunk in [1, 5, 7, 8] {
+            assert_eq!(play_in_chunks(film, chunk), count, "{chunk}");
+        }
+    }
+}
+
+#[test]
+fn a_stream_can_begin_in_the_middle() {
+    let many: Vec<Vec<u8>> = (0..10).flat_map(|_| sounds()).collect();
+    let packets = packets(&many, true, 4180).into_iter();
+    let film: Vec<Vec<u8>> = packets.map(|packet| packet.1).collect();
+    let mut c = super::super::idle_console();
+    open(&mut c, film.len() as u32);
+    let [pictures, sound] = [0, 1].map(|i| c.kernel.film.streams[i].uid);
+    call(&mut c, "sceMpegUnRegistStream", &[HANDLE, pictures]);
+    let mut times = Vec::new();
+    for i in 0..400 {
+        feed(&mut c, &film, ROOM);
+        if i == 60 {
+            call(&mut c, "sceMpegUnRegistStream", &[HANDLE, sound]);
+            call(&mut c, "sceMpegRegistStream", &[HANDLE, 1, 0]);
+            let film = &c.kernel.film;
+            assert!(film.streams[1].reader.pack >= film.given - ROOM);
+        }
+        if call(&mut c, "sceMpegGetAtracAu", &[HANDLE, 1, SOUND_UNIT, 0]) == 0 {
+            times.push(c.read_word(SOUND_UNIT + 4));
+        }
+    }
+    // Nothing from before comes again but what is still in the buffer.
+    let again = times.windows(2).filter(|times| times[0] >= times[1]);
+    assert!(again.count() <= 1);
+    let expected = 93_003 + 4180 * (many.len() as u32 - 1);
+    assert_eq!(times.last(), Some(&expected));
+}
+
+#[test]
+fn each_film_has_both_places_for_pictures() {
+    let mut c = super::super::idle_console();
+    open(&mut c, 1);
+    for end in ["sceMpegDelete", "sceMpegFinish"] {
+        call(
+            &mut c,
+            "sceMpegCreate",
+            &[HANDLE, 0, 0x1_0000, BUFFER, 512, 0],
+        );
+        for place in [1, 2, 0] {
+            assert_eq!(call(&mut c, "sceMpegMallocAvcEsBuf", &[HANDLE]), place);
+        }
+        call(&mut c, end, &[HANDLE]);
+    }
+}
+
+/// Numbers from a damaged state must not make a call endless.
+#[test]
+fn a_state_cannot_have_more_packs_than_the_buffer() {
+    let mut c = super::super::idle_console();
+    open(&mut c, 1);
+    let film = &mut c.kernel.film;
+    (film.given, film.packets) = (u32::MAX - 1, u32::MAX);
+    film.streams[1].reader.pack = 5;
+    let mut state = vec![0; c.state_size()];
+    assert!(c.save_state(&mut state));
+    assert!(c.load_state(&state));
+    assert_eq!(c.kernel.film.streams[1].reader.pack, u32::MAX - 1 - ROOM);
+    for name in ["sceMpegGetAtracAu", "sceMpegGetAvcAu"] {
+        assert_eq!(call(&mut c, name, &[HANDLE, 1, SOUND_UNIT, 0]), NO_DATA);
+    }
+}
+
+#[test]
+fn a_film_says_which_levels_its_colours_have() {
+    assert_eq!(colour([16, 128, 128], false), [0; 3]);
+    assert_eq!(colour([235, 128, 128], false), [255; 3]);
+    assert_eq!(colour([16, 128, 128], true), [16; 3]);
+    assert_eq!(colour([255, 128, 128], true), [255; 3]);
+    assert_eq!(colour([81, 90, 240], false), [254, 0, 0]);
+}
