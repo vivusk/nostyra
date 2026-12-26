@@ -347,6 +347,12 @@ impl Console {
             .min(self.kernel.next_gap)
     }
 
+    /// Measures with a clock that tells milliseconds.
+    pub fn set_clock(&mut self, clock: fn() -> f64) {
+        self.bus.profile.clock = Some(clock);
+        self.bus.ge.renderer.set_clock(Some(clock));
+    }
+
     /// How many threads help this one to draw. The pictures are always the same.
     pub fn set_threads(&mut self, helpers: usize) {
         self.bus.ge.renderer.set_threads(helpers);

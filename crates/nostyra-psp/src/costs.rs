@@ -15,6 +15,8 @@ pub struct Costs {
     /// Milliseconds.
     pub lists: f64,
     pub show: f64,
+    /// For drawing on the machine's own thread, and for waiting until others have drawn.
+    pub waited: f64,
     pub busy: u64,
     pub idle: u64,
     pub calls: u64,
@@ -27,8 +29,12 @@ pub struct Average(Costs, f64);
 
 impl Costs {
     pub fn since(&self, before: &Self, pictures: u32) -> Average {
+        Average(self.minus(before), f64::from(pictures.max(1)))
+    }
+
+    pub fn minus(&self, before: &Self) -> Self {
         let (now, then) = (self, before);
-        let costs = Self {
+        Self {
             work: Work {
                 passes: now.work.passes - then.work.passes,
                 vertices: now.work.vertices - then.work.vertices,
@@ -39,13 +45,13 @@ impl Costs {
             },
             lists: now.lists - then.lists,
             show: now.show - then.show,
+            waited: now.waited - then.waited,
             busy: now.busy - then.busy,
             idle: now.idle - then.idle,
             calls: now.calls - then.calls,
             instructions: now.instructions - then.instructions,
             misses: now.misses - then.misses,
-        };
-        Average(costs, f64::from(pictures.max(1)))
+        }
     }
 }
 
@@ -72,11 +78,13 @@ impl Display for Average {
         )?;
         write!(
             f,
-            "        lists {:.2} ms, vertices {:.2} ms, dots {:.2} ms, show {:.2} ms",
+            "        lists {:.2} ms, vertices {:.2} ms, dots {:.2} ms, show {:.2} ms, \
+             waited {:.2} ms",
             costs.lists / count,
             work.vertex_time / count,
             work.dot_time / count,
             costs.show / count,
+            costs.waited / count,
         )
     }
 }
@@ -88,6 +96,7 @@ impl Console {
             work: self.bus.ge.renderer.work(),
             lists: profile.time[Unit::Lists as usize],
             show: profile.time[Unit::Show as usize],
+            waited: self.bus.ge.renderer.waited,
             busy: profile.busy,
             idle: profile.idle,
             calls: profile.calls,

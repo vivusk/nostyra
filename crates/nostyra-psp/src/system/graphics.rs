@@ -53,7 +53,7 @@ impl Console {
 
     /// Gets the picture that is on the screen from video memory.
     pub fn show(&mut self) {
-        let start = self.bus.profile.start();
+        let start = self.start_clock();
         let [address, wide, format] = self.kernel.frame;
         if address != 0 && plain(address) >= VRAM_START && plain(address) < 0x0800_0000 {
             let target = Target {
@@ -84,7 +84,16 @@ impl Console {
         for dot in self.picture.iter_mut() {
             *dot = dot.swap_bytes() >> 8;
         }
-        self.bus.profile.stop(Unit::Show, start);
+        self.stop_clock(Unit::Show, start);
+    }
+
+    /// The time, without that for which the machine waited for drawings.
+    fn start_clock(&self) -> f64 {
+        self.bus.profile.now() - self.bus.ge.renderer.waited
+    }
+
+    fn stop_clock(&mut self, unit: Unit, start: f64) {
+        self.bus.profile.time[unit as usize] += self.start_clock() - start;
     }
 
     /// The list that is next, or on its way.
@@ -103,11 +112,11 @@ impl Console {
             let Some(number) = self.first_list() else {
                 return;
             };
-            let start = self.bus.profile.start();
+            let start = self.start_clock();
             let mut list = self.kernel.lists[number].list;
             let mut memory = self.memory.parts();
             let (reason, time) = self.bus.ge.run(&mut memory, &mut list);
-            self.bus.profile.stop(Unit::Lists, start);
+            self.stop_clock(Unit::Lists, start);
             self.kernel.lists[number].list = list;
             let uid = self.kernel.lists[number].uid;
             self.kernel.stop = match reason {

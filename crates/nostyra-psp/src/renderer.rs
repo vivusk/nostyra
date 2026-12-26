@@ -287,6 +287,9 @@ pub struct Renderer {
     is_open: bool,
     /// All passes up to this one are known to be finished.
     finished: u64,
+    clock: Option<fn() -> f64>,
+    /// Milliseconds for which the machine waited or drew itself.
+    pub waited: f64,
 }
 
 impl Renderer {
@@ -304,6 +307,8 @@ impl Renderer {
             number: 0,
             is_open: false,
             finished: 0,
+            clock: None,
+            waited: 0.0,
         }
     }
 
@@ -336,6 +341,7 @@ impl Renderer {
 
     pub fn set_clock(&mut self, clock: Option<fn() -> f64>) {
         self.shared.queue().clock = clock;
+        self.clock = clock;
     }
 
     pub fn work(&self) -> Work {
@@ -418,7 +424,9 @@ impl Renderer {
         drop(queue);
         self.shared.begins.notify_one();
         if is_much {
+            let start = self.now();
             self.help();
+            self.waited += self.now() - start;
         }
     }
 
@@ -439,6 +447,10 @@ impl Renderer {
         if is_much {
             self.wait(self.number - MOST_PASSES as u64 / 2);
         }
+    }
+
+    fn now(&self) -> f64 {
+        self.clock.map_or(0.0, |clock| clock())
     }
 
     /// Does one part of the work, if there is one.
@@ -462,12 +474,14 @@ impl Renderer {
             self.end();
         }
         self.shared.begins.notify_all();
+        let start = self.now();
         loop {
             while self.help() {}
             let mut queue = self.shared.queue();
             queue.advance();
             self.finished = queue.finished;
             if self.finished >= number {
+                self.waited += self.now() - start;
                 return;
             }
             let has_more = queue.has_more();

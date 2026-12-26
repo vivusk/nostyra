@@ -11,7 +11,7 @@ pub mod bus;
 mod clock;
 mod code;
 pub mod console;
-mod costs;
+pub mod costs;
 mod cpu;
 mod decode;
 mod disc;

@@ -5,7 +5,7 @@
 pub enum Unit {
     /// Going through lists of commands, with copies of vertices and textures.
     Lists,
-    /// Waiting for a picture that is to be shown, and drawing in the meantime.
+    /// Getting the picture that is on the screen.
     Show,
 }
 
@@ -45,13 +45,7 @@ impl Profile {
         }
     }
 
-    pub fn start(&self) -> f64 {
+    pub fn now(&self) -> f64 {
         self.clock.map_or(0.0, |clock| clock())
-    }
-
-    pub fn stop(&mut self, unit: Unit, start: f64) {
-        if let Some(clock) = self.clock {
-            self.time[unit as usize] += clock() - start;
-        }
     }
 }

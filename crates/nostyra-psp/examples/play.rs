@@ -56,8 +56,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("usage: play <game> <folder> <step>...".into());
     };
     let mut console = Console::open(Path::new(game))?;
-    console.bus.profile.clock = Some(now);
-    console.bus.ge.renderer.set_clock(Some(now));
+    console.set_clock(now);
     let mut frame = 0;
     let mut stick = 0x8080;
     for step in steps {
