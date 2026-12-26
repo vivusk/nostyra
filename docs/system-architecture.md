@@ -139,9 +139,9 @@ account-specific containers under `android-states/`.
 
 Cartridge save and RTC writes use a recoverable checkpoint before sync.
 Android uses one destination at a time. Google Drive and Local folder both cover in-game saves across supported systems, including clocks, Lynx EEPROM
-and PlayStation memory cards. Android automatically syncs numbered slots 0–9
+and the memory cards of PlayStation and Dreamcast. Android automatically syncs numbered slots 0–9
 for Snes9x and Genesis Plus GX, and those of our own cores (`nostyra-slotN.*`) for every system
-they play, whichever core is chosen. Local slots are shared across accounts, except for Lynx,
+they play, whichever core is chosen, except the Dreamcast (`SaveStateQuality::TooLarge`). Local slots are shared across accounts, except for Lynx,
 whose save folder is per account. Resume points, web states and other cores’ states stay outside
 Android sync. A base manifest also lists cloud files that were out of scope, on phones and on a
 desktop with **Also sync save states** off; its `late_names` field records which groups were in
@@ -180,7 +180,7 @@ nostyra/
 │   ├── nostyra-psx/           # our own PlayStation core as a libretro cdylib (experimental); see §3.16
 │   ├── nostyra-nds/           # our own Nintendo DS core as a libretro cdylib (experimental); see §3.17
 │   ├── nostyra-n64/           # our own Nintendo 64 core as a libretro cdylib (experimental); see §3.18
-│   ├── nostyra-dreamcast/     # our own Dreamcast core as a libretro cdylib (desktop only so far); see §3.19
+│   ├── nostyra-dreamcast/     # our own Dreamcast core as a libretro cdylib (desktop and phones so far); see §3.19
 │   ├── video-renderer/        # wgpu frame upload, scaling, shaders             [M0/M3]
 │   ├── hw-render-gl/          # OpenGL backend of the hw-render API: hidden SDL3 GL context, FBO, readback [M10]
 │   ├── audio-output/          # SDL3 audio stream, resampler, DRC               [M0]
@@ -769,8 +769,9 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - Written from hardware documentation (n64brew.dev, the manuals of the VR4300) and measurements. Mupen64Plus-Next is compared only from the outside; its code is not used.
 
 ### 3.19 Own Dreamcast core (`crates/nostyra-dreamcast`)
-- Goal: play Dreamcast games at full speed on phones without OpenGL, without a recompiler and without BIOS files. On the desktop it is an experimental choice beside Flycast; **phones and the web edition do not have it yet**. Rules for own cores and the shared `nostyra-core-kit`: as in §3.9; nothing of the host in a state, as in §3.16. Safe Rust only.
+- Goal: play Dreamcast games at full speed on phones without OpenGL, without a recompiler and without BIOS files. On the desktop it is an experimental choice beside Flycast, on phones the only core of the system; **the web edition does not have it yet**. Rules for own cores and the shared `nostyra-core-kit`: as in §3.9; nothing of the host in a state, as in §3.16. Safe Rust only.
 - Files: `.gdi`, `.cue`, `.chd`, `.m3u` for games with several discs, and `.elf` for programs of our own. Discs are read sector by sector through `disc-image` and are never in memory as a whole, in a browser neither. `bios.rs` does what programs ask of the BIOS; its font is not there.
+- Phones read the disc in place (`mobile_staged_game.rs`): Android's document provider gives a descriptor, and `content-file-source` puts a link to `/proc/self/fd/N` where the core looks for the track. A link is never opened as a path, which Android forbids for shared storage: the descriptor is duplicated and read with `pread`. Only `com.android.externalstorage.documents` is read this way; other providers may need the network, so their discs are copied. iOS clones the file, which costs neither time nor space on the same APFS volume. A sector that cannot be read ends the command of the drive with "no disc", and the game goes on.
 - One time line of half cycles of the SH-4 (`bus.rs`). Every opcode has a fixed price. Events are looked at only behind a jump that is taken or has a slot, at the end of a page of 4 KiB, and behind loads and stores outside of main memory. These places belong to the program and not to the way in which code is cut, so that a recompiler could do the same later.
 - CPU (`run.rs`, `plain.rs`, `code.rs`): opcodes are decoded once, one number of 64 bits for each place in RAM. A write to decoded code throws its page away.
   - Pairs of instructions that often follow each other in all games run as one (`pairs.rs`), and so do rows of division steps. The second one stays in its place, for whoever jumps right to it.

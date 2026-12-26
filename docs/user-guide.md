@@ -44,7 +44,8 @@ On desktop, **Also sync save states** (default on) adds slots and the resume poi
 states from your other devices are downloaded; if a state was changed here meanwhile, Nostyra asks which copy to keep.
 Android and iOS automatically sync compatible slots with the selected destination. Local slots are shared across accounts.
 Android and iOS sync slots 0–9 for SNES, Mega Drive / Genesis, Master System, Game Gear and SG-1000, and those of the
-[Nostyra cores](#choosing-an-emulator-core-experimental) for every system they play.
+[Nostyra cores](#choosing-an-emulator-core-experimental) for every system they play except the Dreamcast, whose states
+have 29 MB each and stay on the phone. Its memory cards sync.
 Resume points, web states and save states for other systems are excluded on mobile. PS2 memory cards sync with any PS2 game
 through Google Drive or Local folder. Per-game settings and files over 256 MiB do not sync. A save changed on both devices opens a dialog
 (**This PC** / **Cloud** / **Play without syncing**); the other copy goes to `<data folder>/cloud/backups/` (last 5 per
