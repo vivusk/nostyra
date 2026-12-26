@@ -11,6 +11,7 @@ use crate::elf;
 use crate::memory::{in_ram, MemoryBox};
 use crate::names::escape;
 use crate::run::{run, Exit};
+use crate::speaker::Speaker;
 use crate::stick::Stick;
 use crate::system::table::{find, Function};
 use crate::system::{
@@ -42,6 +43,7 @@ pub struct Console {
     pub stick: Stick,
     pub picture: Vec<u32>,
     pub audio: Vec<i16>,
+    pub(crate) speaker: Speaker,
     pub message: Option<String>,
     /// For the functions, by the numbers that the program uses.
     functions: Vec<Option<&'static Function>>,
@@ -112,6 +114,7 @@ impl Console {
             stick: Stick::default(),
             picture: vec![0; WIDE * HIGH],
             audio: Vec::new(),
+            speaker: Speaker::default(),
             message: None,
             functions: vec![None; IMPORTS],
             missing: Vec::new(),
@@ -233,6 +236,14 @@ impl Console {
             bytes[..end - place].copy_from_slice(&self.bus.scratch[place..end]);
         }
         bytes
+    }
+
+    /// Samples from memory, and 0 for those from elsewhere.
+    pub fn copy_bytes(&self, address: u32, bytes: &mut [u8]) {
+        match in_ram(address, bytes.len()) {
+            Some(place) => bytes.copy_from_slice(&self.memory.ram[place..place + bytes.len()]),
+            None => bytes.fill(0),
+        }
     }
 
     pub fn write_bytes(&mut self, address: u32, bytes: &[u8]) {
@@ -442,6 +453,8 @@ impl Console {
             }
         }
         self.bus.ge.next_picture();
+        self.audio.clear();
+        self.speaker.listen(self.clock, &mut self.audio);
         if video {
             self.show();
         }
