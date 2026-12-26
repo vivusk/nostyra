@@ -38,6 +38,8 @@ pub(crate) struct CoreLibrary {
     pub set_controller_port_device: Option<unsafe extern "C" fn(c_uint, c_uint)>,
     /// Only cores that complete their memory in the background have it.
     pub prepared_memory: Option<PreparedMemory>,
+    /// `nostyra_save_file_name(index, text, size)` of Nostyra's own cores.
+    pub save_file_name: Option<SaveFileNameFn>,
     /// `None` once [`Self::keep_loaded`] leaked it.
     pub(crate) _lib: Option<libloading::Library>,
 }
@@ -54,6 +56,7 @@ pub(crate) struct PreparedMemory {
 }
 
 pub(crate) type PrepareFn = unsafe extern "C" fn(c_uint, usize, usize);
+pub(crate) type SaveFileNameFn = unsafe extern "C" fn(c_uint, *mut c_char, usize) -> bool;
 
 /// Returned by `nostyra_memory_place`.
 #[repr(C)]
@@ -139,6 +142,7 @@ impl CoreLibrary {
                 get_memory_size: symbol(&lib, "retro_get_memory_size")?,
                 set_controller_port_device: symbol(&lib, "retro_set_controller_port_device").ok(),
                 prepared_memory: PreparedMemory::find(&lib),
+                save_file_name: symbol(&lib, "nostyra_save_file_name").ok(),
                 _lib: Some(lib),
             }
         };
