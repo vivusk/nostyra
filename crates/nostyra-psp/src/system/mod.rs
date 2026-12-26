@@ -8,6 +8,7 @@ pub mod files;
 pub mod film;
 pub mod graphics;
 pub mod mixer;
+pub mod music;
 pub mod savedata;
 pub mod sound;
 pub mod sync;
@@ -389,6 +390,7 @@ pub struct Kernel {
     pub umd_callback: u32,
     pub film: film::Film,
     pub mixer: mixer::Mixer,
+    pub music: music::Player,
 
     /// How many threads and objects there are at most: behind them the tables are empty.
     /// These come from the tables and are not in a state.
@@ -457,6 +459,7 @@ impl StateItem for Kernel {
             umd_callback,
             film,
             mixer,
+            music,
         );
     }
 }
@@ -507,6 +510,7 @@ impl Kernel {
             umd_callback: 0,
             film: film::Film::default(),
             mixer: mixer::Mixer::default(),
+            music: music::Player::default(),
             threads_end: 0,
             objects_end: 0,
         }
