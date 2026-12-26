@@ -6,9 +6,10 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
-use system_catalog::{SystemSpec, PSX};
+use system_catalog::{SystemSpec, ANDROID_SYSTEMS, PSX};
 
 const SHEET_LIMIT: u64 = 64 * 1024;
+/// For patches, and for games of the systems with small ones.
 pub const ROM_LIMIT: u64 = 32 * 1024 * 1024;
 
 pub fn accepts_extension(system: &SystemSpec, ext: &str) -> bool {
@@ -17,12 +18,14 @@ pub fn accepts_extension(system: &SystemSpec, ext: &str) -> bool {
 
 pub fn limit_for(ext: &str) -> u64 {
     if ext.eq_ignore_ascii_case("cue") {
-        SHEET_LIMIT
-    } else if accepts_extension(&PSX, ext) {
-        PSX.max_bytes
-    } else {
-        ROM_LIMIT
+        return SHEET_LIMIT;
     }
+    // The systems of iOS are the same ones.
+    let systems = ANDROID_SYSTEMS.iter();
+    let sizes = systems
+        .filter(|system| accepts_extension(system, ext))
+        .map(|system| system.max_bytes);
+    sizes.fold(ROM_LIMIT, u64::max)
 }
 
 pub struct StagedGame {
@@ -135,4 +138,26 @@ fn move_file(temporary: &Path, target: &Path) -> Result<(), String> {
         let _ = fs::remove_file(temporary);
         error.to_string()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use system_catalog::{NDS, NINTENDO_64};
+
+    #[test]
+    fn mobile_copies_a_game_as_large_as_its_system_allows() {
+        for (ext, limit) in [
+            ("sfc", ROM_LIMIT),
+            ("GBA", ROM_LIMIT),
+            ("cue", SHEET_LIMIT),
+            ("bin", PSX.max_bytes),
+            ("NDS", NDS.max_bytes),
+            ("dsi", NDS.max_bytes),
+            ("z64", NINTENDO_64.max_bytes),
+            ("v64", NINTENDO_64.max_bytes),
+        ] {
+            assert_eq!(limit_for(ext), limit, "{ext}");
+        }
+    }
 }

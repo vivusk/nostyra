@@ -27,6 +27,7 @@ class OwnCoresTest {
         "gba" to "nostyra_gba", "gen" to "nostyra_sega", "sms" to "nostyra_sega",
         "gg" to "nostyra_sega", "sg" to "nostyra_sega", "a26" to "nostyra_atari",
         "a78" to "nostyra_atari", "lnx" to "nostyra_lynx", "cue" to "nostyra_psx",
+        "nds" to "nostyra_nds", "z64" to "nostyra_n64",
     )
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
@@ -59,6 +60,18 @@ class OwnCoresTest {
     private fun copyAsset(name: String, to: File) {
         instrumentation.context.assets.open(name).use { input ->
             to.outputStream().use { input.copyTo(it) }
+        }
+    }
+
+    @Test fun onlyTwoScreensHaveAPenAndALid() {
+        for ((ext, core) in listOf("nds" to "nostyra_nds", "z64" to "nostyra_n64", "nes" to "nostyra_nes")) {
+            session(File(root, "pen-$ext"), core, ext) {
+                val dual = ext == "nds"
+                assertEquals(ext, dual, GameSession.nativePen(100, 60))
+                assertEquals(ext, dual, GameSession.nativeLid(true))
+                repeat(4) { GameSession.nativeFrame(0, true, true) }
+                assertEquals(ext, dual, GameSession.nativeLid(false))
+            }
         }
     }
 

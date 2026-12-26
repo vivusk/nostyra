@@ -3,16 +3,34 @@
 
 use crate::{
     system_specs::AnalogSticks, CoreSource, CoreSpec, SystemSpec, ATARI2600, ATARI7800, GB, GBA,
-    GBC, GENESIS, GG, LYNX, NES, NOSTYRA_ATARI, NOSTYRA_GB, NOSTYRA_GBA, NOSTYRA_LYNX, NOSTYRA_NDS,
-    NOSTYRA_NES, NOSTYRA_PSX, NOSTYRA_SEGA, NOSTYRA_SNES, PSX, SG1000, SMS, SNES,
+    GBC, GENESIS, GG, LYNX, NDS, NES, NINTENDO_64, NOSTYRA_ATARI, NOSTYRA_GB, NOSTYRA_GBA,
+    NOSTYRA_LYNX, NOSTYRA_N64, NOSTYRA_NDS, NOSTYRA_NES, NOSTYRA_PSX, NOSTYRA_SEGA, NOSTYRA_SNES,
+    PSX, SG1000, SMS, SNES,
 };
 
 /// Systems supported by the Android launcher.
 pub const ANDROID_SYSTEMS: &[&SystemSpec] = &[
-    &NES, &SNES, &GB, &GBC, &GBA, &GENESIS, &SMS, &GG, &SG1000, &ATARI2600, &ATARI7800, &LYNX, &PSX,
+    &NES,
+    &SNES,
+    &GB,
+    &GBC,
+    &GBA,
+    &GENESIS,
+    &SMS,
+    &GG,
+    &SG1000,
+    &ATARI2600,
+    &ATARI7800,
+    &LYNX,
+    &PSX,
+    &NDS,
+    &NINTENDO_64,
 ];
 
-/// Our own cores shipped with the Android app beside the default ones.
+/// Systems whose default core is not on phones: ours is the only one there.
+const MOBILE_OWN_CORE_ONLY: &[&SystemSpec] = &[&NDS, &NINTENDO_64];
+
+/// Our own cores shipped with the Android app: beside the default ones, or alone.
 pub const ANDROID_OWN_CORES: &[&CoreSpec] = &[
     &NOSTYRA_SNES,
     &NOSTYRA_NES,
@@ -22,33 +40,35 @@ pub const ANDROID_OWN_CORES: &[&CoreSpec] = &[
     &NOSTYRA_ATARI,
     &NOSTYRA_LYNX,
     &NOSTYRA_PSX,
+    &NOSTYRA_NDS,
+    &NOSTYRA_N64,
 ];
 
-/// Every core the Android app has for this system, the default core first (empty: the
-/// system is not on Android).
+/// Every core the Android app has for this system, the one that plays without a choice first
+/// (empty: the system is not on Android).
 pub fn android_cores_for_system(system_id: &str) -> Vec<&'static CoreSpec> {
     cores_shipped(ANDROID_SYSTEMS, ANDROID_OWN_CORES, system_id)
 }
 
-/// The bundled Android core's library ID and display name.
+/// Library ID and display name of the Android core that plays without a choice.
 pub fn android_core(system_id: &str) -> Option<(&'static str, &'static str)> {
-    bundled(ANDROID_SYSTEMS, system_id)
+    first_shipped(android_cores_for_system(system_id))
 }
 
 /// Candidate systems bundled for iOS.
 pub const IOS_SYSTEMS: &[&SystemSpec] = ANDROID_SYSTEMS;
 
-/// Our own cores shipped with the iOS app beside the default ones.
+/// Our own cores shipped with the iOS app: beside the default ones, or alone.
 pub const IOS_OWN_CORES: &[&CoreSpec] = ANDROID_OWN_CORES;
 
-/// Every core the iOS app has for this system, the default core first.
+/// Every core the iOS app has for this system, the one that plays without a choice first.
 pub fn ios_cores_for_system(system_id: &str) -> Vec<&'static CoreSpec> {
     cores_shipped(IOS_SYSTEMS, IOS_OWN_CORES, system_id)
 }
 
-/// ID and display name of the bundled iOS core.
+/// ID and display name of the iOS core that plays without a choice.
 pub fn ios_core(system_id: &str) -> Option<(&'static str, &'static str)> {
-    bundled(IOS_SYSTEMS, system_id)
+    first_shipped(ios_cores_for_system(system_id))
 }
 /// Framework ID for a supported system.
 pub fn ios_core_id(system_id: &str) -> Option<&'static str> {
@@ -59,10 +79,8 @@ pub fn plays_on_ios(system_id: &str) -> bool {
     ios_core_id(system_id).is_some()
 }
 
-fn bundled(systems: &[&SystemSpec], system_id: &str) -> Option<(&'static str, &'static str)> {
-    let system = systems.iter().find(|system| system.id == system_id)?;
-    let core = crate::core(system.default_core_id)?;
-    Some((core.id, core.display_name))
+fn first_shipped(cores: Vec<&'static CoreSpec>) -> Option<(&'static str, &'static str)> {
+    cores.first().map(|core| (core.id, core.display_name))
 }
 
 fn cores_shipped(
@@ -70,12 +88,14 @@ fn cores_shipped(
     own_cores: &[&'static CoreSpec],
     system_id: &str,
 ) -> Vec<&'static CoreSpec> {
-    let Some(default) = bundled(systems, system_id).and_then(|(id, _)| crate::core(id)) else {
+    let Some(system) = systems.iter().find(|system| system.id == system_id) else {
         return Vec::new();
     };
+    let own_only = MOBILE_OWN_CORE_ONLY.iter().any(|own| own.id == system_id);
+    let default = crate::core(system.default_core_id).filter(|_| !own_only);
     let own = own_cores.iter().copied();
     let own = own.filter(|core| core.systems.contains(&system_id));
-    std::iter::once(default).chain(own).collect()
+    default.into_iter().chain(own).collect()
 }
 
 /// The linked libretro library shipped for this system in the Android app.
@@ -186,7 +206,13 @@ mod tests {
     fn ios_core_mapping() {
         for system in IOS_SYSTEMS {
             assert!(plays_on_ios(system.id));
-            assert_eq!(ios_core_id(system.id), Some(system.default_core_id));
+            let core = match system.id {
+                id if id == NDS.id => NOSTYRA_NDS.id,
+                id if id == NINTENDO_64.id => NOSTYRA_N64.id,
+                _ => system.default_core_id,
+            };
+            assert_eq!(ios_core_id(system.id), Some(core));
+            assert_eq!(android_core_id(system.id), Some(core));
         }
         assert!(!plays_on_ios(crate::PSP.id));
     }
@@ -195,7 +221,16 @@ mod tests {
         for system in ANDROID_SYSTEMS {
             assert_eq!(
                 mobile_core_shares_states(android_core_id(system.id).unwrap()),
-                [SNES.id, GENESIS.id, SMS.id, GG.id, SG1000.id].contains(&system.id)
+                [
+                    SNES.id,
+                    GENESIS.id,
+                    SMS.id,
+                    GG.id,
+                    SG1000.id,
+                    NDS.id,
+                    NINTENDO_64.id
+                ]
+                .contains(&system.id)
             );
             assert_eq!(mobile_rewinds(system.id), system.id == SNES.id);
             assert_eq!(
@@ -217,13 +252,15 @@ mod tests {
                 cores_of(system).iter().map(|core| core.id).collect()
             };
             for system in systems {
-                let shipped = ids(system.id);
-                assert_eq!(shipped[0], system.default_core_id);
+                let mut shipped = ids(system.id);
+                if ![NDS.id, NINTENDO_64.id].contains(&system.id) {
+                    assert_eq!(shipped.remove(0), system.default_core_id);
+                }
                 let own = CORES.iter().filter(|core| {
                     core.source == CoreSource::Bundled && core.systems.contains(&system.id)
                 });
                 let own: Vec<&str> = own.map(|core| core.id).collect();
-                assert_eq!(shipped[1..], own, "{}", system.id);
+                assert_eq!(shipped, own, "{}", system.id);
                 assert_eq!(own.len(), 1, "{}", system.id);
             }
             assert!(ids(crate::PSP.id).is_empty());
@@ -286,6 +323,16 @@ mod tests {
             let has_options = !mobile_core_options(core).is_empty();
             assert_eq!(has_options, core == NOSTYRA_NDS.id, "{core}");
         }
+    }
+
+    #[test]
+    fn mobile_sticks_need_no_switch_where_the_console_had_them() {
+        for core in ANDROID_OWN_CORES {
+            let has_sticks = [NOSTYRA_NDS.id, NOSTYRA_N64.id].contains(&core.id);
+            assert_eq!(mobile_sticks_always_on(core.id), has_sticks, "{}", core.id);
+        }
+        assert!(!mobile_sticks_always_on(PSX.default_core_id));
+        assert!(!mobile_sticks_always_on("no-such-core"));
     }
 
     #[test]

@@ -67,7 +67,7 @@ The store listing links the privacy policy at `https://nostyra.com/privacy/`.
 
 ### Playing on Android
 
-The Android beta supports 13 systems with cores bundled in the ARM64 APK.
+The Android beta supports 15 systems with cores bundled in the ARM64 APK.
 
 | Default core | Nostyra core (experimental) | Systems | ROM files |
 | --- | --- | --- | --- |
@@ -78,6 +78,8 @@ The Android beta supports 13 systems with cores bundled in the ARM64 APK.
 | Stella, ProSystem | Nostyra Atari | Atari 2600, Atari 7800 | `.a26`, `.a78`, DAT-matched Atari `.bin` |
 | Handy | Nostyra Lynx | Atari Lynx | `.lnx`, `.lyx`, BS93 `.o` / `.bll` |
 | PCSX ReARMed | Nostyra PS1 | PlayStation | `.cue` with same-folder `.bin` tracks, single `.bin`, `.iso`, `.chd`, `.pbp` |
+| none | Nostyra DS (the only core) | Nintendo DS | `.nds` |
+| none | Nostyra N64 (the only core) | Nintendo 64 | `.z64`, `.n64`, `.v64` |
 
 The default core plays until you pick another one in **Settings → Emulation → Core per system**. The
 choice counts from the next Play. Both cores use the same in-game save. Save states are separate
@@ -95,6 +97,14 @@ optional BIOS dump from your own console may improve game compatibility. Nostyra
 phone that has a motor, vibrate, and its save states [hold both memory cards](user-guide.md#nostyra-ps1-experimental). Android supports
 single-disc launches. The integrated disc picker and multi-disc
 `.m3u` launches are available in the desktop app.
+
+Nintendo DS shows both screens in 4:3, and a finger on the lower one is the pen. The button with the arrows
+changes their sizes: in portrait equal or full width with smaller buttons, in landscape equal, lower screen
+large or upper screen large. The choice is kept for each game and each way to hold the device. Hold the
+microphone button to blow into the microphone; the lid is in the in-game menu. On an almost square display
+(an unfolded phone) the controls are below the screens in both orientations. Nintendo 64 has Z on the left
+shoulder, the control stick, a small D-pad and four C buttons. Android does not read the stick of a
+controller, so Nintendo 64 needs the touch controls there. Neither system has rewind on phones.
 
 Select or rescan the ROM folder in Settings. Portrait places the game above
 the toolbar and touch controls. Landscape places controls on either side of the

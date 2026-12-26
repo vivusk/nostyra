@@ -54,7 +54,7 @@ ios-arm64 SHA-256 abbe281ae7d4ae88a6245f766eff78750de7a767233644a675394ec2477975
 ios-arm64-simulator SHA-256 f660cf8cd6ca81087ede765dc882580e9bc74a9adef23188985d20971d91db23
 reproducible: yes
 
-Nostyra cores (Nostyra SNES, NES, GB, GBA, Sega, Atari, Lynx and PS1): built from this repository
+Nostyra cores (Nostyra SNES, NES, GB, GBA, Sega, Atari, Lynx, PS1, DS and N64): built from this repository
 together with the app, GPL-3.0-or-later (LICENSE-Nostyra.txt).
 The crates are listed in scripts/own-cores.txt:
 bash scripts/build-ios-own-cores.sh

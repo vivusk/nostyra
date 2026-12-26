@@ -208,7 +208,7 @@ val testRomAssets by tasks.registering(Copy::class) {
     from(layout.projectDirectory.dir("../../../../../../test-assets/saves/android-legacy")) { into("saves") }
     from(layout.projectDirectory.dir("../../../../../../test-assets/states")) { into("states") }
     from(layout.projectDirectory.dir("../../../../../../test-assets/roms")) {
-        include(listOf("nes", "sfc", "gb", "gbc", "gba", "gen", "sms", "gg", "sg", "a26", "a78", "lnx")
+        include(listOf("nes", "sfc", "gb", "gbc", "gba", "gen", "sms", "gg", "sg", "a26", "a78", "lnx", "nds", "z64")
             .map { "nostyra-test.$it" })
         include("nostyra-test-psx.cue", "nostyra-test-psx.bin", "nostyra-test-psx-cards.exe")
     }
