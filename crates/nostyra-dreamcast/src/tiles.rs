@@ -20,6 +20,10 @@ const QUADS: u32 = 0xA000_0000;
 /// Volumes matter for this polygon.
 const SHADOW: u32 = 1 << 24;
 
+/// Where a polygon counts: inside of the clip's tiles only, or outside.
+const INSIDE: u32 = 2;
+const OUTSIDE: u32 = 3;
+
 /// Kinds of lists: opaque, its volumes, translucent, its volumes, punch-through.
 const LISTS: u32 = 5;
 const NO_LIST: u32 = 7;
@@ -257,10 +261,13 @@ impl Tiles {
     /// The parts of video memory that work on what waits, or a new start, may write to, apart
     /// from more blocks for lists: start and size as the processor sees them.
     pub fn areas(&self, registers: &Registers) -> [(u32, u32); 3] {
-        // A block becomes a triangle with three corners of seven words, at most.
+        // A block becomes a triangle with three corners of seven words, at most. Only the first
+        // one may end a whole strip whose other corners came earlier: eight of them, with two
+        // sets of colours.
         const MOST_DATA: u32 = 4 * (3 + 3 * 7);
+        const FIRST_DATA: u32 = 4 * (5 + 8 * 11);
         let get = |register| registers.get(register) & 0x00FF_FFFC;
-        let data = self.queue.blocks.len() as u32 * MOST_DATA;
+        let data = self.queue.blocks.len() as u32 * MOST_DATA + FIRST_DATA;
         let first = list_base(registers, 0);
         // The open list has its places from when it began.
         let pointers = (0..tile_count(registers)).map(|i| get(reg::TILE_POINTERS + i * 4));
@@ -589,7 +596,9 @@ impl Tiles {
     fn limit(&self, rect: [i32; 4], registers: &Registers) -> Option<[i32; 4]> {
         let clip = registers.get(reg::TILE_CLIP);
         let mut limits = [0, 0, (clip & 63) as i32, (clip >> 16 & 15) as i32];
-        if self.shape.control >> 16 & 3 == 2 {
+        // The chip looks at these bits of every head, whether bit 23 is set or not: number 27
+        // in the manual's table 9-4.
+        if self.shape.control >> 16 & 3 == INSIDE {
             let clip = self.clip.map(|tile| tile as i32);
             limits = [
                 limits[0].max(clip[0]),
@@ -604,7 +613,19 @@ impl Tiles {
             rect[2].min(limits[2]),
             rect[3].min(limits[3]),
         ];
-        (rect[0] <= rect[2] && rect[1] <= rect[3]).then_some(rect)
+        let [first, last] = [[rect[0], rect[1]], [rect[2], rect[3]]];
+        let is_away = self.is_cut_out(first) && self.is_cut_out(last);
+        (first[0] <= last[0] && first[1] <= last[1] && !is_away).then_some(rect)
+    }
+
+    /// Whether polygons only count around the tiles of the clip, and this is one of those.
+    #[inline(always)]
+    fn is_cut_out(&self, tile: [i32; 2]) -> bool {
+        let [x, y] = tile.map(|tile| tile as u32);
+        let [left, top, right, bottom] = self.clip;
+        self.shape.control >> 16 & 3 == OUTSIDE
+            && (left..=right).contains(&x)
+            && (top..=bottom).contains(&y)
     }
 
     fn shadow_bit(&self) -> u32 {
@@ -651,7 +672,7 @@ impl Tiles {
     /// Adds an entry to the list of a tile.
     #[inline(always)]
     fn enter(&self, x: u32, y: u32, entry: u32, registers: &mut Registers, vram: &mut Vram) {
-        if self.list >= LISTS {
+        if self.list >= LISTS || self.is_cut_out([x as i32, y as i32]) {
             return;
         }
         let size = block_size(registers, self.list);
@@ -836,6 +857,36 @@ mod tests {
             0xFFFF_0000
         );
         assert_eq!(lit([0.5; 4], f32::NAN.to_bits()), 0x7F00_0000);
+    }
+
+    /// The processor waits for what is not yet worked on only where that may write to. The most
+    /// that one block can make is a strip of six triangles with textures inside and outside.
+    #[test]
+    fn what_waits_writes_only_where_it_says() {
+        for strip in 0..4 {
+            let mut registers = Registers([0; crate::pvr::REGISTERS]);
+            registers.set(reg::TILE_CLIP, 14 << 16 | 19);
+            registers.set(reg::DATA_NEXT, 0x1000);
+            let mut vram = Vram::new();
+            let mut renderer = Renderer::new();
+            let mut tiles = Tiles::new();
+            // Two volumes, a texture, and colours of their own for all corners.
+            tiles.push([0x8080_004C | strip << 18, 0, 0, 0, 0, 0, 0, 0]);
+            let blocks = (0..24).flat_map(|i| {
+                let last = u32::from(i == 23) << 28;
+                [[7 << 29 | last, 0, 0, 0, 1, 1, 1, 1], [1; 8]]
+            });
+            for block in blocks {
+                tiles.push(block);
+                let [(start, size), ..] = tiles.areas(&registers);
+                let start = start & 0x00FF_FFFF;
+                assert_eq!(start, registers.get(reg::DATA_NEXT));
+                tiles.work(&mut registers, &mut vram, &mut renderer);
+                let end = registers.get(reg::DATA_NEXT);
+                assert!(end <= start + size, "{strip}: {} of {size}", end - start);
+            }
+            assert!(registers.get(reg::DATA_NEXT) > 0x1000 + 8 * 11 * 4);
+        }
     }
 
     /// A damaged state may say that more corners wait than a strip can have.

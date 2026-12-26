@@ -1,7 +1,10 @@
 //! Layers that programs put together: bump maps, the chip's second buffer, and textures between
 //! two sizes. The rules come from sections 3.4.6.1, 3.4.7.2 and 3.4.7.3 of the system's manual.
 
-use crate::list_kit::{fit, Lists, Rect, ALL, GLASS, LIGHT, OPAQUE, SOLID, TRANSLUCENT};
+use crate::list_kit::{
+    fit, Lists, Rect, ADD, ALL, GLASS, HALF, LIGHT, OPAQUE, OPAQUE_VOLUMES, SHADED, SOLID,
+    TRANSLUCENT, TWICE,
+};
 
 /// Where the textures of the tests are.
 const TEXTURE: u32 = 0x60_0000;
@@ -213,4 +216,79 @@ fn texels_from_dot_to_dot_are_counted_along_the_way() {
     let words = [mode, word(TEXTURE, RGB565 | LEVELS)];
     lists.textured(OPAQUE, words, ALL, 0.5, places, [0xFFFF_FFFF, 0]);
     assert_eq!(lists.draw(0), [0x00_FF00; 8]);
+}
+
+/// Bump maps with two volumes have a light of their own for each.
+#[test]
+fn volumes_change_the_light_of_bump_maps() {
+    let mut lists = Lists::default();
+    lists.textures.push((TEXTURE, vec![0; 32]));
+    let words = [SOLID | DECAL_ALPHA, word(TEXTURE, BUMP)];
+    let blocks = &mut lists.blocks[OPAQUE as usize];
+    let control = 0x8080_000C | SHADED | TWICE;
+    blocks.push([
+        control,
+        6 << 29,
+        words[0],
+        words[1],
+        words[0],
+        words[1],
+        0,
+        0,
+    ]);
+    for (i, [x, y]) in [[0.0, 0.0], [128.0, 0.0], [0.0, 64.0], [128.0, 64.0_f32]]
+        .into_iter()
+        .enumerate()
+    {
+        let end = u32::from(i == 3) << 28;
+        let [x, y, z] = [x, y, 0.1].map(f32::to_bits);
+        // Only what is always there, a quarter and a half.
+        blocks.push([7 << 29 | end, x, y, z, 0, 0, 0xFF00_0000, 0x4000_0000]);
+        blocks.push([0, 0, 0xFF00_0000, 0x8000_0000, 0, 0, 0, 0]);
+    }
+    lists.volume(OPAQUE_VOLUMES, tile(1), &[0.2], ADD);
+    assert_eq!(
+        lists.draw(HALF & !(1 << 8))[..3],
+        [0x40_4040, 0x80_8080, 0x40_4040]
+    );
+}
+
+/// Of two opaque layers apart, the nearer one is there: it replaces, and never blends.
+#[test]
+fn opaque_layers_go_to_the_second_buffer_too() {
+    let mut lists = Lists::default();
+    let rect = [0.0, 0.0, 64.0, 64.0];
+    let apart = SOLID | TO_APART;
+    lists.strip(OPAQUE, 0, [SOLID; 2], ALL, 0.1, [0xFF00_00FF; 2]);
+    lists.strip(OPAQUE, 0, [apart; 2], rect, 0.3, [0x80FF_4020; 2]);
+    lists.strip(OPAQUE, 0, [apart; 2], rect, 0.2, [0xFF00_FF00; 2]);
+    // Shown in tiles 0 and 2 only. Nothing is apart in the latter.
+    for number in [0, 2] {
+        let mode = REPLACE | FROM_APART;
+        lists.strip(TRANSLUCENT, 0, [mode; 2], tile(number), 0.4, [LIGHT; 2]);
+    }
+    let colors = lists.draw(0);
+    assert_eq!(colors[..4], [0xFF_4020, 0, 0, 0x00_00FF], "{colors:06X?}");
+}
+
+/// Places in a texture that are no numbers, on the way between two sizes: computers do not
+/// agree on the bits of what comes out, and no bit of it may count.
+#[test]
+fn places_that_are_no_numbers_have_the_same_weight_everywhere() {
+    for bits in [
+        0x7F81_2345,
+        0x7FC4_0000,
+        0xFFA8_8000,
+        0x7FD5_5555,
+        0x7F80_0000,
+    ] {
+        for (mode, expected) in [(FIRST_SIZE, 0xFF_FFFF), (SECOND_SIZE, 0)] {
+            let mut lists = Lists::default();
+            lists.textures.push((TEXTURE, sizes([WHITE; 4])));
+            let words = [SOLID | mode | AS_IT_IS, word(TEXTURE, RGB565 | LEVELS)];
+            let places = [[f32::from_bits(bits); 2]; 4];
+            lists.textured(OPAQUE, words, ALL, 0.5, places, [0xFFFF_FFFF, 0]);
+            assert_eq!(lists.draw(0), [expected; 8], "{bits:X} {mode:X}");
+        }
+    }
 }

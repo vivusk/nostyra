@@ -212,3 +212,46 @@ fn strips_keep_the_colours_for_inside() {
         assert_eq!(draw(SHADED | TWICE, strip), expected);
     }
 }
+
+/// Bits 28 and 27 of a side's first word hide it, like any triangle, by the direction of its
+/// corners: 2 those against the clock, 3 those with it.
+#[test]
+fn sides_can_be_hidden_by_their_direction() {
+    let with_clock = [[0.0, 0.0], [300.0, 0.0], [0.0, 300.0]];
+    let against = [with_clock[0], with_clock[2], with_clock[1]];
+    for (corners, hidden) in [(with_clock, 3), (against, 2)] {
+        let dark = [0, 1, 2, 3].map(|mode| {
+            is_dark(|lists| {
+                lists.side(OPAQUE_VOLUMES, corners, 0.2, ADD);
+                lists.blocks[OPAQUE_VOLUMES as usize][0][1] |= mode << 27;
+            })[0]
+        });
+        assert_eq!(dark, [0, 1, 2, 3].map(|mode| mode != hidden));
+    }
+}
+
+/// Two triangles far larger than the screen, which make one volume. A dot on the line between
+/// them belongs to one of them: with both, or with none, it would not be inside.
+#[test]
+fn long_sides_have_no_gap_between_them() {
+    for size in [500.0, 1000.0, 1100.0, 1400.0, 3000.0, 6000.0] {
+        // Through the middles of tiles, a quarter of the way down the picture, and across.
+        for lines in [
+            [[-size, -size], [size, size]],
+            [[size, -size], [-size, size]],
+            [[size + 33.0, -size], [-size, size + 33.0]],
+            [[-size, 16.5], [size, 16.5]],
+            [[48.5, -size], [48.5, size]],
+        ] {
+            let [from, to] = lines;
+            let across = [(to[1] - from[1]) * 4.0, (from[0] - to[0]) * 4.0];
+            let [one, other] =
+                [1.0, -1.0].map(|side| [16.0 + across[0] * side, 16.0 + across[1] * side]);
+            let dark = is_dark(|lists| {
+                lists.side(OPAQUE_VOLUMES, [from, to, one], 0.2, 0);
+                lists.side(OPAQUE_VOLUMES, [to, from, other], 0.2, ADD);
+            });
+            assert_eq!(dark, [true; 4], "{size} {lines:?}");
+        }
+    }
+}

@@ -236,11 +236,12 @@ impl Paint {
     #[inline(never)]
     fn weigh(&self, block: usize, steps: &Steps, colors: &mut Colors) {
         let texels = self.texels_per_dot(block, steps);
-        // How far it is to the next power of two.
-        let part = if texels < 1.0 {
-            0
-        } else {
+        // How far it is to the next power of two. Computers do not agree on the bits of what is
+        // no number.
+        let part = if texels >= 1.0 {
             (texels.to_bits() >> 15 & 0xFF) as u16
+        } else {
+            0
         };
         let is_second = self.mode >> 13 & 1 != 0;
         let weight = if is_second { part } else { 255 - part };

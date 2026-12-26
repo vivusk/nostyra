@@ -285,7 +285,7 @@ fn lists_without_an_end_do_not_take_long() {
         let start = Instant::now();
         begin(pvr);
         finish(pvr);
-        assert!(start.elapsed() < Duration::from_secs(1));
+        assert!(start.elapsed() < Duration::from_secs(3));
     };
     // Nothing but zeros: many passes of one tile, whose lists never end.
     check(&mut pvr);

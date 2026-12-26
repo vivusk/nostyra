@@ -37,6 +37,7 @@ pub struct Volumes {
     cuts: Vec<Cut>,
     /// The first and the last cut of each group.
     chains: Box<[[u32; 2]; BLOCKS]>,
+    counts: Box<[u32; BLOCKS]>,
 }
 
 impl Volumes {
@@ -45,6 +46,7 @@ impl Volumes {
             effects: Vec::new(),
             cuts: Vec::new(),
             chains: Box::new([[LAST; 2]; BLOCKS]),
+            counts: Box::new([0; BLOCKS]),
         }
     }
 
@@ -53,6 +55,7 @@ impl Volumes {
         if !self.cuts.is_empty() {
             self.cuts.clear();
             self.chains.fill([LAST; 2]);
+            self.counts.fill(0);
         }
     }
 
@@ -99,6 +102,7 @@ impl Volumes {
             next: LAST,
             depth,
         });
+        self.counts[block] += 1;
         let [first, last] = &mut self.chains[block];
         if *first == LAST {
             *first = place;
@@ -106,6 +110,11 @@ impl Volumes {
             self.cuts[*last as usize].next = place;
         }
         *last = place;
+    }
+
+    /// Cuts of a group.
+    pub fn count(&self, block: usize) -> u32 {
+        self.counts[block]
     }
 
     /// The dots of a group that are inside, if they are so far away.

@@ -173,7 +173,8 @@ impl Outline {
             let is_inside = y < 0 || (y == 0 && x > 0);
             let mut at = at - i64::from(!is_inside);
             while x.abs().max(y.abs()) > LONGEST {
-                (x, y, at) = (x / 2, y / 2, at / 2);
+                // Its neighbour has -1 - `at` here, and still has to after this.
+                (x, y, at) = (x / 2, y / 2, at >> 1);
             }
             Edge {
                 at: at.clamp(-FARTHEST, FARTHEST) as i32,
@@ -187,6 +188,12 @@ impl Outline {
             rows: [top as usize, bottom as usize],
             columns: [left as usize / LANES, right as usize / LANES],
         })
+    }
+
+    /// Groups of dots that [`Self::for_each`] looks at.
+    pub fn groups(&self) -> u32 {
+        let count = |[first, last]: [usize; 2]| (last - first + 1) as u32;
+        count(self.rows) * count(self.columns)
     }
 
     /// Calls `draw` for each group of dots, with a number per dot that is negative outside.

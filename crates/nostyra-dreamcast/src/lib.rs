@@ -13,6 +13,8 @@ mod battery_tests;
 mod bios;
 mod bump;
 pub mod bus;
+#[cfg(test)]
+mod clip_tests;
 mod code;
 pub mod console;
 mod cpu;
@@ -31,6 +33,8 @@ mod halves;
 #[cfg(test)]
 mod layer_tests;
 mod libretro_core;
+#[cfg(test)]
+mod limits_tests;
 #[cfg(test)]
 mod list_kit;
 mod maple;
