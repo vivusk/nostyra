@@ -1,7 +1,7 @@
 //! Pause-menu config writes: "Save for this game" / "Save as default" write only
-//! the menu option keys (and options of the core that plays) whose live value differs from what the files + CLI
-//! resolve to, and "Reset game settings" removes the menu option keys from the game
-//! layer. Controls / resume keys (launcher-edited) and unknown keys stay.
+//! the menu option keys (and options of the core that plays) whose live value differs
+//! from what the files + CLI resolve to, and "Reset game settings" removes these keys
+//! from the game layer. Controls / resume keys (launcher-edited) and unknown keys stay.
 //! Each write re-resolves, so "changed" always means "differs from what the next
 //! launch would use".
 
@@ -50,7 +50,8 @@ impl EffectiveConfig {
         result.map(|()| written)
     }
 
-    /// Removes every menu option key (and the options of the core that plays) from the game layer and re-resolves.
+    /// Removes every menu option key (and the options of the core that plays) from the
+    /// game layer and re-resolves.
     pub fn reset_game_layer(&mut self) -> Result<(), ConfigError> {
         let options = self.player_options.iter();
         let result = MENU_OPTION_KEYS
