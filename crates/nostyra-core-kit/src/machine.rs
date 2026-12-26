@@ -37,6 +37,10 @@ pub struct Input {
     /// Per port: left stick right and down, right stick right and down. Always 0 without
     /// [`Machine::HAS_STICKS`].
     pub sticks: [[i16; 4]; MAX_PORTS],
+    /// Per port: how far the left and the right trigger (L2 and R2) are pressed, from 0 to
+    /// 0x7FFF. Always 0 without [`Machine::HAS_TRIGGERS`], and where a frontend only knows
+    /// buttons: look at `pads` as well.
+    pub triggers: [[i16; 2]; MAX_PORTS],
     /// Where a finger or the mouse presses on the picture, right and down: from -0x7FFF to
     /// 0x7FFF. Always `None` without [`Machine::HAS_POINTER`].
     pub pointer: Option<[i16; 2]>,
@@ -47,6 +51,7 @@ impl Input {
         pads: [0; MAX_PORTS],
         devices: [DEVICE_JOYPAD; MAX_PORTS],
         sticks: [[0; 4]; MAX_PORTS],
+        triggers: [[0; 2]; MAX_PORTS],
         pointer: None,
     };
 }
@@ -113,6 +118,7 @@ pub trait Machine: SavedState + Send + Sized {
     /// The machine reads its game from the disk, piece by piece: [`Content::data`] is empty.
     const LOADS_BY_PATH: bool = false;
     const HAS_STICKS: bool = false;
+    const HAS_TRIGGERS: bool = false;
     /// Part of the picture is a touch screen.
     const HAS_POINTER: bool = false;
     const HAS_RUMBLE: bool = false;
@@ -203,6 +209,11 @@ pub trait Machine: SavedState + Send + Sized {
     /// one for [`Memory::Battery`]: the file's name, and the memory. The frontend can look at
     /// it as [`MEMORY_SAVE_FILE`](crate::libretro_types::MEMORY_SAVE_FILE).
     fn save_file(&mut self) -> Option<(&'static str, &mut [u8])> {
+        None
+    }
+
+    /// The name of that file, if it depends on the game. Asked once, after the start.
+    fn save_file_name(&self) -> Option<String> {
         None
     }
 

@@ -99,6 +99,16 @@ impl Host {
             .map(|(stick, axis)| unsafe { state(port as c_uint, DEVICE_ANALOG, stick, axis) })
     }
 
+    fn read_triggers(&self, port: usize) -> [i16; 2] {
+        let Some(state) = self.input_state else {
+            return [0; 2];
+        };
+        // SAFETY: the frontend's callback takes plain integers.
+        [BUTTON_L2, BUTTON_R2].map(|button| unsafe {
+            state(port as c_uint, DEVICE_ANALOG, ANALOG_BUTTONS, button).max(0)
+        })
+    }
+
     fn read_pointer(&self) -> Option<[i16; 2]> {
         let state = self.input_state?;
         // SAFETY: the frontend's callback takes plain integers.
@@ -362,7 +372,9 @@ impl<M: Machine> Frontend<M> {
         if !self.host.environment(ENV_SET_PIXEL_FORMAT, &mut format) {
             return false;
         }
+        let own_name = machine.save_file_name();
         if let Some((name, memory)) = machine.save_file() {
+            let name = own_name.as_deref().unwrap_or(name);
             let path = self.host.directory(ENV_GET_SAVE_DIRECTORY);
             let (file, problem) = SaveFile::open(path.map(|path| path.join(name)), memory);
             self.host.show(problem);
@@ -459,6 +471,11 @@ impl<M: Machine> Frontend<M> {
         if M::HAS_STICKS {
             for (port, sticks) in input.sticks[..ports].iter_mut().enumerate() {
                 *sticks = host.read_sticks(port);
+            }
+        }
+        if M::HAS_TRIGGERS {
+            for (port, triggers) in input.triggers[..ports].iter_mut().enumerate() {
+                *triggers = host.read_triggers(port);
             }
         }
         if M::HAS_POINTER {
