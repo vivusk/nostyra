@@ -457,8 +457,15 @@ impl Helper {
         }
     }
 
+    fn wait_for<T>(&mut self, look: impl FnMut(&mut Desk) -> Option<T>) -> T {
+        let start = Instant::now();
+        let found = self.shared.wait_for(look);
+        self.waited += start.elapsed();
+        found
+    }
+
     fn send(&mut self) {
-        let mut empty = self.shared.wait_for(|desk| {
+        let mut empty = self.wait_for(|desk| {
             (desk.queue.len() < LONGEST_QUEUE).then(|| desk.empty.pop().unwrap_or_default())
         });
         std::mem::swap(&mut empty, &mut self.packet);
@@ -515,9 +522,7 @@ impl Helper {
     }
 
     fn receive(&mut self, ram: &mut Ram) {
-        let start = Instant::now();
-        let bytes = self.shared.wait_for(|desk| desk.answer.take());
-        self.waited += start.elapsed();
+        let bytes = self.wait_for(|desk| desk.answer.take());
         let (pages, after) = &self.asked;
         for (page, bytes) in pages.iter().zip(bytes.as_chunks::<SENT_PAGE>().0) {
             let drawn = &mut self.drawn[*page];
@@ -565,7 +570,7 @@ impl Helper {
         }
         vi.draw(screen, own, ram);
         if can_help {
-            let lines = self.shared.wait_for(|desk| desk.lines.take());
+            let lines = self.wait_for(|desk| desk.lines.take());
             vi.put(screen, half, &lines);
         }
     }
@@ -577,9 +582,7 @@ impl Helper {
         }
         self.packet.is_last = true;
         self.send();
-        let start = Instant::now();
-        *pipeline = self.shared.wait_for(|desk| desk.pipeline.take());
-        self.waited += start.elapsed();
+        *pipeline = self.wait_for(|desk| desk.pipeline.take());
         let work = std::mem::take(&mut pipeline.work);
         debug_assert_eq!(work, self.all_work, "the outline has another idea of time");
         let away = (0..PAGES)

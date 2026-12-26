@@ -357,3 +357,25 @@ fn times_of_a_resting_thread_are_forgotten() {
     let helper = consoles[1].rdp.helper.as_mut().unwrap();
     assert_eq!(helper.take_times(), Default::default());
 }
+
+/// Also when nobody looks at the pictures, as in fast forward, the thread can be too slow.
+#[test]
+fn waiting_for_room_counts_as_waiting() {
+    let mut console = Console::new(SMALL).unwrap();
+    let mut helper = crate::rdp_helper::Helper::start().unwrap();
+    let mut send = |command: u64| {
+        helper.command(&[command], &mut console.rdp.pipeline, &mut console.ram);
+    };
+    let picture = 0x10_0000;
+    send(0x3F << 56 | 2 << 51 | 319 << 32 | picture);
+    send(0x2D << 56 | 1280 << 12 | 960);
+    send(0x2F << 56 | 15 << 36 | 1 << 14);
+    let start = std::time::Instant::now();
+    for _ in 0..1000 {
+        send(0x36 << 56 | 1276 << 44 | 956 << 32);
+        send(0x29 << 56);
+    }
+    let took = start.elapsed();
+    let (waited, _) = helper.take_times();
+    assert!(waited > took / 2, "{waited:?} of {took:?}");
+}
