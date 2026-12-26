@@ -8,7 +8,7 @@ import type { DataDir } from "../fs/data-dir";
 import { crc32Update } from "./crc32-stream";
 import type { DataFileNames } from "./game-data-paths";
 import { parkPendingSave, removePendingSave } from "./pending-saves";
-import { sramToWrite, type SramFolderFacts } from "./sram-rule";
+import { sramInFile, sramToWrite, type SramFolderFacts } from "./sram-rule";
 
 const RETRY_DELAYS_MS = [1_000, 5_000];
 
@@ -26,6 +26,11 @@ export class SramSync {
   private retries = 0;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private enabled = true;
+  /** Length of the SRAM file in use. */
+  private fileLength: number | null;
+  /** CRC of the core's memory right after the load, if the file has another length: until the
+   *  memory changes, the file stays as it is. */
+  private resized: { memory: number | null; file: number | null } | null = null;
   /** Files that stay as they are: the core did not understand them. */
   private readonly untouchable = new Set<Kind>();
 
@@ -38,6 +43,7 @@ export class SramSync {
   ) {
     this.written = { sram: crcOf(loaded.sram), rtc: crcOf(loaded.rtc), saveFile: crcOf(loaded.saveFile) };
     this.latest = { ...loaded };
+    this.fileLength = loaded.sram?.length ?? null;
   }
 
   /** What our own core's memory holds with the files loaded: only changes from here on are
@@ -46,14 +52,24 @@ export class SramSync {
   startFrom(memory: SaveBytes): boolean {
     const [file, card] = [this.latest.saveFile, memory.saveFile];
     if (file && file.length !== card?.length) this.untouchable.add("saveFile");
+    const sram = this.latest.sram;
+    if (sram && sram.length !== memory.sram?.length) this.resized = { memory: crcOf(memory.sram), file: crcOf(sram) };
     this.latest = { ...memory };
     this.written = { sram: crcOf(memory.sram), rtc: crcOf(memory.rtc), saveFile: crcOf(memory.saveFile) };
     return !this.untouchable.has("saveFile");
   }
 
-  /** CRC of the game's SRAM now (state sidecars record it); null = no SRAM. */
+  /** CRC of the save file that belongs to the game's SRAM now (state sidecars record it, and
+   *  Continue compares it with the file); null = no SRAM. */
   sramCrc32(): number | null {
-    return crcOf(this.latest.sram);
+    const memory = crcOf(this.latest.sram);
+    return this.resized && this.resized.memory === memory ? this.resized.file : crcOf(this.bytesOf("sram"));
+  }
+
+  /** What the file of `kind` gets. */
+  private bytesOf(kind: Kind): Uint8Array | null {
+    const memory = this.latest[kind];
+    return kind === "sram" && memory ? sramInFile(memory, this.fileLength, this.facts.unsettledSram) : memory;
   }
 
   /** The same for the second save file. */
@@ -97,7 +113,7 @@ export class SramSync {
   private dirty(kind: Kind): Uint8Array | null {
     const bytes = this.latest[kind];
     if (this.untouchable.has(kind) || (kind === "saveFile" && !this.names.saveFile)) return null;
-    return this.enabled && bytes && crcOf(bytes) !== this.written[kind] ? bytes : null;
+    return this.enabled && bytes && crcOf(bytes) !== this.written[kind] ? this.bytesOf(kind) : null;
   }
 
   private async writeDirty(): Promise<void> {
@@ -105,13 +121,23 @@ export class SramSync {
       const bytes = this.dirty(kind);
       if (!bytes) continue;
       const path = this.pathOf(kind, bytes);
+      const memory = crcOf(this.latest[kind]);
+      if (kind === "sram") await this.keepLongerFile(path, bytes.length);
       await this.data.writeFile(path, bytes);
-      this.written[kind] = crcOf(bytes);
+      this.written[kind] = memory;
       // An older parked copy of this file must not beat these bytes at a retry.
       await removePendingSave(path).catch((error) => console.warn(`stale pending save ${path} not removed`, error));
       if (path.endsWith(`/${this.names.webSram}`)) this.facts.webSramExists = true;
       else if (kind === "sram") this.facts.sramLength = bytes.length;
+      if (kind === "sram") [this.fileLength, this.resized] = [bytes.length, null];
     }
+  }
+
+  /** The first write that shortens the file leaves a copy of it, as the desktop does. */
+  private async keepLongerFile(path: string, length: number): Promise<void> {
+    if (!this.resized || this.fileLength === null || length >= this.fileLength) return;
+    const file = await this.data.readFile(path);
+    if (file && file.size > length) await this.data.writeFile(`${path}.bak`, file);
   }
 
   private onWriteError(error: unknown): void {

@@ -16,6 +16,7 @@ import { prepareContent, prepareOwnContent } from "./content-prepare";
 import { backupBeforeCoreSwitch } from "./core-switch-backup";
 import { gameSavesDir, type GameKey } from "./game-data-paths";
 import { resolveGameConfig, resumeSettings } from "./game-config";
+import { playsInBrowser } from "./own-core-files";
 import { playCoreOf, type EjsPlayCore, type OwnPlayCore, type PlayCore } from "./play-core";
 import { EMULATORJS_VERSION, playerSavePaths, type OwnPlayerBoot, type PlayerBoot } from "./player-messages";
 import { openRomFolder, type RomFolder } from "./rom-files";
@@ -45,7 +46,7 @@ async function playableGame(gameId: number) {
   if (!game) throw commandError("invalid", "This game is no longer in the library.");
   if (game.missing) throw commandError("invalid", "The ROM file was not found. Rescan your library.");
   const system = await systemById(game.platformId);
-  if (!system?.webCore) {
+  if (!system || !playsInBrowser(system)) {
     throw commandError("unsupported", `${system?.displayName ?? game.platformId} games need the desktop app.`);
   }
   if ((await dataFolderStatus()).needsAccess) {
@@ -120,6 +121,7 @@ export async function preparePlay(gameId: number, loadState: StateSlotId | null)
   const facts: SramFolderFacts = {
     webSramExists: await data.exists(`${savesDir}/${names.webSram}`),
     sramLength: sramFile ? sramFile.size : null,
+    unsettledSram: core.unsettledSram,
   };
   const source = sramToLoad(facts);
   const saved: SaveBytes = {

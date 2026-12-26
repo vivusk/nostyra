@@ -11,7 +11,7 @@ import { DATA_LOCATION_CHOSEN_SETTING, getSetting } from "../db/settings-queries
 import { dataFolderStatus } from "../fs/data-folder";
 import { addRomFolder, libraryFolders, removeRomFolder } from "../fs/rom-folders";
 import { activeGameId } from "../player/active-session";
-import { ownCoreOf } from "../player/play-core";
+import { ownCoreOf } from "../player/own-core-files";
 import { cancelScan, currentScanProgress, isScanning, startScan } from "../scan/scan-command";
 import { commandError, type CommandTable } from "../web-command-table";
 

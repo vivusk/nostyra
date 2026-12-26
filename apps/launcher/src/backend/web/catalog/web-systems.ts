@@ -1,6 +1,7 @@
 // The system registry as the web edition sees it (`system_catalog_json` from the
 // wasm module, crates/web-bindings catalog_json.rs): one source for labels,
 // extensions, the EmulatorJS core, DAT / metadat / thumbnail names.
+import { playsInBrowser } from "../player/own-core-files";
 import { loadWasm } from "../wasm/wasm-module";
 
 export interface WebSystem {
@@ -14,7 +15,7 @@ export interface WebSystem {
   /** Display name of the desktop core (Settings → BIOS). */
   coreName: string;
   media: "cartridge" | "disc";
-  /** EmulatorJS core; null = the system needs the desktop app. */
+  /** EmulatorJS core; null = it has none for this system. */
   webCore: { ejsCore: string; saveDir: string } | null;
   /** Our own core; null = none for this system. */
   ownCore: OwnWebCore | null;
@@ -41,6 +42,9 @@ export interface OwnWebCore {
   rtcFile: string;
   /** Second save file (memory card 2). */
   saveFile: string | null;
+  /** How much battery RAM the core shows until the game has written (null: always the
+   *  right amount). */
+  unsettledSram: number | null;
   /** Pad actions beyond the system's (sticks). */
   extraPadActions: string[];
 }
@@ -65,9 +69,9 @@ export function allSystems(): Promise<WebSystem[]> {
   return systems;
 }
 
-/** Systems the browser can play (`webCore` set). */
+/** Systems the browser can play. */
 export async function webSystems(): Promise<WebSystem[]> {
-  return (await allSystems()).filter((system) => system.webCore !== null);
+  return (await allSystems()).filter(playsInBrowser);
 }
 
 /** One system by id, or null. */

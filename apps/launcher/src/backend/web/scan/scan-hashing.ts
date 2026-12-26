@@ -5,6 +5,7 @@
 import type { ScanProgress } from "../../../api/tauri-commands";
 import type { ScanProblem } from "../../../api/tauri-events";
 import { systemDat } from "../catalog/system-dat";
+import { playsInBrowser } from "../player/own-core-files";
 import type { NostyraWasm } from "../wasm/wasm-module";
 import { displayPath, problemOf, type DiscoveredGame, type FolderScan } from "./scan-discovery";
 import { registerFolderFiles } from "./scan-file-registry";
@@ -92,7 +93,7 @@ async function resolvePending(
       let hit: WebSystem | null = null;
       for (const id of file.candidates) {
         const system = byId.get(id);
-        if (!system?.webCore) continue;
+        if (!system || !playsInBrowser(system)) continue;
         if (wasm.dat_hit(path, id, await systemDat(system))) {
           hit = system;
           break;

@@ -5,7 +5,8 @@ import { systemById, webSystems, type WebSystem } from "../catalog/web-systems";
 import type { DataDir } from "../fs/data-dir";
 import { currentDataDir, dataFolderStatus } from "../fs/data-folder";
 import { coreChoicePath, coreChoiceText } from "../player/core-choice-file";
-import { ejsPlayCore, ownCoreOf, storedCoreId } from "../player/play-core";
+import { ownCoreOf } from "../player/own-core-files";
+import { ejsPlayCore, storedCoreId } from "../player/play-core";
 import { commandError, type CommandTable } from "../web-command-table";
 import { otherCoreStates } from "./state-commands";
 

@@ -32,7 +32,7 @@ async function target(gameId: number): Promise<Target | null> {
   const game = await getGame(gameId);
   if (!game) throw commandError("invalid", "This game is no longer in the library.");
   const system = await systemById(game.platformId);
-  if (game.missing || !system?.webCore) return null;
+  if (game.missing || !system) return null;
   const relative = splitRomPath(game.romPath)?.relative ?? game.romPath;
   const key = { platformId: game.platformId, sha1: game.sha1, romFileName: relative.slice(relative.lastIndexOf("/") + 1) };
   const data = await currentDataDir();

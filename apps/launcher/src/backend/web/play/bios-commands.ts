@@ -8,9 +8,9 @@ import { takePickedFile } from "../fs/picked-files";
 import { biosFolder, biosImportName, coreBiosView } from "../player/bios-files";
 import { commandError, type CommandTable } from "../web-command-table";
 
-/** Browser systems whose core uses BIOS files, one per core. */
+/** Browser systems whose core uses BIOS files, one per core. Our own cores need none. */
 async function biosSystems() {
-  const systems = (await webSystems()).filter((system) => system.firmware.length > 0);
+  const systems = (await webSystems()).filter((system) => system.webCore && system.firmware.length > 0);
   return systems.filter((system, index) => systems.findIndex((other) => other.coreId === system.coreId) === index);
 }
 
