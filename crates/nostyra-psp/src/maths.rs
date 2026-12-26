@@ -150,17 +150,6 @@ pub fn log2(x: f32) -> f32 {
     logarithm(x.into()) as f32
 }
 
-/// `x` to the power of `y`, for `x` from 0 on.
-pub fn power(x: f32, y: f32) -> f32 {
-    if y == 0.0 {
-        return 1.0;
-    }
-    if x <= 0.0 {
-        return 0.0;
-    }
-    power_of_2(logarithm(x.into()) * f64::from(y)) as f32
-}
-
 /// The arcsine in quarter turns.
 pub fn arcsine(x: f32) -> f32 {
     let value = f64::from(x);
@@ -221,10 +210,6 @@ mod tests {
                 near(arcsine(part), f64::from(part).asin() / FRAC_PI_2),
                 "arcsine of {part}"
             );
-            assert!(near(
-                power(part.abs(), 7.3),
-                f64::from(part.abs()).powf(f64::from(7.3_f32))
-            ));
         }
         assert_eq!([sine(1e30), cosine(1e30)], [0.0, 1.0]);
         assert!(sine(f32::INFINITY).is_nan() && log2(-1.0).is_nan() && arcsine(1.5).is_nan());

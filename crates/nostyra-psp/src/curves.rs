@@ -167,14 +167,15 @@ impl Surface {
             is_line: primitive == 1,
             is_points: primitive > 1,
             turns: state.is_on(cmd::CURVE_FACE),
-            has_color: kind & HAS_COLOR != 0,
+            // The kinds before the fourth do not exist.
+            has_color: kind >> 2 & 7 >= 4,
             has_texture: kind & 3 != 0,
         })
     }
 
     /// Points that the program gives.
-    pub fn points(&self) -> usize {
-        self.sides[0].points * self.sides[1].points
+    pub fn points(value: u32) -> usize {
+        ((value & 0xFF) * (value >> 8 & 0xFF)) as usize
     }
 
     /// Cuts the surface. There are as many points as it needs.

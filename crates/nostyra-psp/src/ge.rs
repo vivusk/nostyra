@@ -590,13 +590,13 @@ impl Ge {
 
     /// Draws a curved surface as strips of flat pieces.
     fn draw_curve(&mut self, memory: &mut Memory<'_>, value: u32, is_spline: bool) -> u64 {
-        let Some(surface) = Surface::new(&self.state, value, is_spline) else {
-            return 0;
-        };
-        let count = surface.points();
+        let count = Surface::points(value);
         let kind = self.state.get(cmd::VERTEX_TYPE);
         let layout = Layout::new(kind);
         let indices = self.indices(memory, count);
+        let Some(surface) = Surface::new(&self.state, value, is_spline) else {
+            return 0;
+        };
         let (least, most) = match &indices {
             Some((indices, _)) => {
                 let numbers = || indices.iter().copied();

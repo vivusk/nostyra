@@ -656,3 +656,120 @@ fn levels_of_textures_are_chosen_for_each_dot() {
     assert_eq!(floor(1 | 0x20 << 16, 0., 4), far([2; 7]));
     assert_eq!(floor(2, 1., 0), far([0; 7]));
 }
+
+impl Desk {
+    /// The red of a dot in the middle of the picture, for a light on a face that fills it.
+    fn lit(&mut self, normal: [f32; 3]) -> u32 {
+        let corner = |x: f32, y: f32| normal.into_iter().chain([x, y, 0.0]);
+        let corners = [(-1., 1.), (1., 1.), (-1., -1.), (1., -1.)];
+        let numbers: Vec<f32> = corners
+            .into_iter()
+            .flat_map(|(x, y)| corner(x, y))
+            .collect();
+        self.set(cmd::HAS_LIGHT, 1);
+        self.set(cmd::LIGHT_ON, 1);
+        self.vertices(3 << 7 | 3 << 5, &numbers);
+        self.set(cmd::PRIMITIVE, 4 << 16 | 4);
+        self.run();
+        self.dot(4 * (136 * 512 + 240)) & 0xFF
+    }
+}
+
+/// The numbers are those of our own programs on PPSSPP.
+#[test]
+fn lights_shine_as_strong_as_they_should() {
+    let desk = |kind| {
+        let mut desk = Desk::new(0, 512, 0);
+        desk.simple(&SAME);
+        desk.set(cmd::AMBIENT, 0);
+        desk.set(cmd::LIGHT_TYPE, kind);
+        desk.numbers(|i| cmd::LIGHT_PLACE + i, &[0., 0., 1.]);
+        desk
+    };
+    let turned = |angle: f32| [angle.sin(), 0.0, angle.cos()];
+    // The angle, the power, and the light.
+    for (angle, power, expected) in [
+        (0.217, 8., 207),
+        (0.434, 8., 97),
+        (0.651, 8., 27),
+        (0.217, 30., 101),
+        (0.651, 2., 151),
+        (0.0, 30., 255),
+    ] {
+        let mut desk = desk(2);
+        desk.set(cmd::DIFFUSE, 0xFF_FFFF);
+        desk.set(cmd::LIGHT_COLOR + 1, 0xFF_FFFF);
+        desk.numbers(|_| cmd::SHININESS, &[power]);
+        assert_eq!(desk.lit(turned(angle)), expected, "{angle} {power}");
+    }
+    // The material, the light, and the product.
+    for (material, light, expected) in [(192, 200, 150), (98, 77, 29), (22, 77, 6), (116, 200, 91)]
+    {
+        let mut desk = desk(0);
+        desk.set(cmd::DIFFUSE, material);
+        desk.set(cmd::LIGHT_COLOR + 1, light);
+        assert_eq!(desk.lit([0., 0., 1.]), expected, "{material} {light}");
+    }
+}
+
+#[test]
+fn the_eye_turns_with_the_view_and_spots_have_a_direction() {
+    let set_up = || {
+        let mut desk = Desk::new(0, 512, 0);
+        desk.simple(&SAME);
+        desk.set(cmd::AMBIENT, 0);
+        desk
+    };
+    for (angle, expected) in [
+        (-1.0_f32, 14),
+        (-0.5, 87),
+        (0.0, 217),
+        (0.5, 227),
+        (1.0, 101),
+    ] {
+        let mut desk = set_up();
+        let (cos, sin) = (angle.cos(), angle.sin());
+        desk.set(cmd::VIEW_NUMBER, 0);
+        let view = [cos, 0., -sin, 0., 1., 0., sin, 0., cos, 0., 0., 0.];
+        desk.numbers(|_| cmd::VIEW, &view);
+        desk.set(cmd::LIGHT_TYPE, 1);
+        desk.set(cmd::SPECULAR, 0xFF_FFFF);
+        desk.set(cmd::LIGHT_COLOR + 2, 0xFF_FFFF);
+        desk.numbers(|_| cmd::SHININESS, &[10.]);
+        desk.numbers(|i| cmd::LIGHT_PLACE + i, &[0.3, 0.2, 1.]);
+        assert_eq!(desk.lit([0., 0., 1.]), expected, "{angle}");
+    }
+    // The way from the thing to the light, and no light if it is turned round.
+    for (way, expected) in [(1.0, 255), (-1.0, 0)] {
+        let mut desk = set_up();
+        desk.set(cmd::AMBIENT, 0xFF_FFFF);
+        desk.set(cmd::LIGHT_TYPE, 2 << 8);
+        desk.set(cmd::LIGHT_COLOR, 0xFF_FFFF);
+        desk.numbers(|i| cmd::LIGHT_FADING + i, &[1., 0., 0.]);
+        desk.numbers(|i| cmd::LIGHT_PLACE + i, &[0., 0., 1000.]);
+        desk.numbers(|i| cmd::LIGHT_DIRECTION + i, &[0., 0., way]);
+        assert_eq!(desk.lit([0., 0., 1.]), expected, "{way}");
+    }
+}
+
+#[test]
+fn places_are_cut_towards_the_middle() {
+    // The left and the right side in dots, and the dots that are drawn (on PPSSPP, too).
+    for (sides, expected) in [
+        ([9.51, 100.0], [10, 99]),
+        ([9.49, 100.0], [9, 99]),
+        ([300.0, 400.55], [300, 399]),
+        ([300.0, 400.57], [300, 400]),
+    ] {
+        let mut desk = Desk::new(0, 512, 0);
+        desk.simple(&SAME);
+        let [left, right] = sides.map(|x: f32| (x - 240.0) / 240.0);
+        let corners = [
+            left, 0.5, 0., right, 0.5, 0., left, -0.5, 0., right, -0.5, 0.,
+        ];
+        desk.vertices(3 << 7, &corners);
+        desk.set(cmd::PRIMITIVE, 4 << 16 | 4);
+        desk.run();
+        assert_eq!(desk.span(130), Some(expected), "{sides:?}");
+    }
+}
