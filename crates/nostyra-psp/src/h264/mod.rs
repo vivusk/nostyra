@@ -19,6 +19,9 @@ mod intra;
 mod macroblock;
 mod slice;
 #[cfg(test)]
+#[path = "../../tests/h264/mod.rs"]
+pub mod streams;
+#[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests;
 mod transform;

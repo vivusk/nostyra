@@ -29,6 +29,7 @@ mod memory;
 mod names;
 mod op;
 mod overlay;
+pub mod packs;
 mod paint;
 mod pairs;
 mod plain;

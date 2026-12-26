@@ -1,8 +1,5 @@
+use super::streams::{pictures, run, Sum, STREAMS};
 use super::*;
-use streams::{pictures, run, Sum, STREAMS};
-
-#[path = "../../tests/h264/mod.rs"]
-mod streams;
 
 const MOTION: &[u8] = STREAMS[0].0;
 const NOISE: &[u8] = STREAMS[2].0;
