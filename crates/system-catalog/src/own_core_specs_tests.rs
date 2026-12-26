@@ -59,6 +59,7 @@ fn own_cores_are_bundled_trials_without_quirks_of_the_old_cores() {
             netplay: core.netplay,
             multitap: core.multitap,
             memory_cards: core.memory_cards,
+            savestates: core.savestates,
             visible_save_file: core.visible_save_file,
             card_file_endings: core.card_file_endings,
             unsettled_save_ram: core.unsettled_save_ram,

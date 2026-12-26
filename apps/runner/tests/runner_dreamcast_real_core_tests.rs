@@ -151,3 +151,80 @@ fn test_gdi_headless_smoke_renders_and_creates_the_vmu() {
         "flash in the shared system folder"
     );
 }
+
+/// Our own core as cargo built it, beside the runner.
+fn own_core() -> Option<PathBuf> {
+    let core = &system_catalog::NOSTYRA_DREAMCAST;
+    let file = format!(
+        "{}{}.{}",
+        std::env::consts::DLL_PREFIX,
+        core.library_stem,
+        std::env::consts::DLL_EXTENSION
+    );
+    let path = Path::new(env!("CARGO_BIN_EXE_nostyra-runner")).with_file_name(file);
+    if !path.exists() {
+        eprintln!("skipped: cargo build -p nostyra-dreamcast first");
+        return None;
+    }
+    Some(path)
+}
+
+/// One folder of cards for both cores: each finds what the other has left, and a copy is made
+/// before each core's first start. The runner opens OpenGL on its own main thread, so this
+/// needs no `gl_test_gate`: without OpenGL it says so itself.
+#[test]
+fn memory_cards_pass_between_both_cores() {
+    let (Some(flycast), Some(ours)) = (flycast(), own_core()) else {
+        return;
+    };
+    let gdi = repo("test-assets/roms/nostyra-test-dc.gdi");
+    let data = scratch("dc-cards");
+    let play = |core: &Path| {
+        let (out, stderr) = run(core, &gdi, &data);
+        let code = out.status.code();
+        assert!(
+            [Some(0), Some(ipc_protocol::EXIT_GRAPHICS)].contains(&code),
+            "{stderr}"
+        );
+        code == Some(0)
+    };
+    if !play(&flycast) {
+        eprintln!("skipped: no OpenGL 3.3");
+        return;
+    }
+    let saves = game_saves_dir(&data, DREAMCAST.id, &gdi);
+    let card = |port: char| saves.join(format!("NSTY-00001.{port}1.bin"));
+    let read = |path: &Path| std::fs::read(path).unwrap();
+    // A game writes to the cards of the first two controllers.
+    let write = |byte: u8| {
+        for port in ['A', 'B'] {
+            let mut bytes = read(&card(port));
+            assert_eq!(bytes.len(), 128 * 1024);
+            bytes[..512].fill(byte);
+            std::fs::write(card(port), bytes).unwrap();
+        }
+    };
+    let copy = |port: char, core: &str| {
+        let name = format!("NSTY-00001.{port}1.bin.before-import-{core}");
+        read(&saves.join(name))[0]
+    };
+    write(1);
+    let before = ['A', 'B'].map(|port| read(&card(port)));
+    assert!(play(&ours));
+    assert!(['A', 'B'].map(|port| read(&card(port))) == before);
+    for port in ['A', 'B'] {
+        assert_eq!(copy(port, "nostyra_dreamcast"), 1);
+    }
+    // More progress on our core, then back.
+    write(2);
+    let before = ['A', 'B'].map(|port| read(&card(port)));
+    assert!(play(&flycast));
+    assert!(['A', 'B'].map(|port| read(&card(port))) == before);
+    write(3);
+    assert!(play(&ours));
+    for port in ['A', 'B'] {
+        assert_eq!(copy(port, CORE), 2, "back on the default core");
+        assert_eq!(copy(port, "nostyra_dreamcast"), 1, "one copy only");
+        assert_eq!(read(&card(port))[0], 3);
+    }
+}

@@ -18,6 +18,9 @@ pub enum SaveStateQuality {
     /// Slots and resume work, but serializing advances the emulation to a safe point
     /// (and may poll input), so run-ahead and rewind are refused.
     Serialized,
+    /// Exact as well, but so large that taking one for every other frame leaves too little time
+    /// for the game: run-ahead and rewind are refused.
+    TooLarge,
 }
 
 /// Where one memory card slot of a core lives in the game's save folder.

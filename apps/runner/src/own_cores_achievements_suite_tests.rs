@@ -3,7 +3,8 @@
 //! shows at the RA addresses, held against the system's default core on the same test ROM.
 //! Skipped, with a note, when a core was not built. For a run that has to count:
 //! `cargo build -p nostyra-snes -p nostyra-nes -p nostyra-gb -p nostyra-gba -p nostyra-sega
-//! -p nostyra-atari -p nostyra-lynx -p nostyra-psx -p nostyra-nds -p nostyra-n64`, then
+//! -p nostyra-atari -p nostyra-lynx -p nostyra-psx -p nostyra-nds -p nostyra-n64
+//! -p nostyra-dreamcast`, then
 //! `NOSTYRA_REQUIRE_OWN_CORES=1 cargo test -p nostyra-runner own_cores_achievements_suite -- --nocapture`: a missing core of ours fails.
 //! A default core that is not installed only skips the comparison with it.
 
@@ -61,6 +62,7 @@ own_core_suites! {
     own_cores_achievements_suite_psx => "psx", (21, 21);
     own_cores_achievements_suite_nds => "nds", (21, 21); // A frame later than on melonDS DS.
     own_cores_achievements_suite_n64 => "n64", (21, 21);
+    own_cores_achievements_suite_dreamcast => "dreamcast", (20, 20);
 }
 
 #[test]
@@ -70,7 +72,7 @@ fn own_cores_achievements_suite_has_every_system() {
         .filter(|system| own_core(system.id).is_some())
         .map(|system| system.id)
         .collect();
-    assert_eq!(own.len(), 15);
+    assert_eq!(own.len(), 16);
     for system in own {
         assert!(TESTED.contains(&system), "{system}");
         assert!(CASES.iter().any(|(id, ..)| *id == system), "{system}");

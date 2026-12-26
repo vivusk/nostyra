@@ -2,7 +2,9 @@
 //! offered beside the default core of each system they play. Adding one is one
 //! [`CoreSpec`] here plus its place in `CORES` and its line in `scripts/own-cores.txt`.
 
-use crate::core_spec_types::{CoreSource, CoreSpec, MemoryCardSlot, SaveRamMirror, CORE_DEFAULTS};
+use crate::core_spec_types::{
+    CoreSource, CoreSpec, MemoryCardSlot, SaveRamMirror, SaveStateQuality, CORE_DEFAULTS,
+};
 use crate::netplay_core_multitap::{
     FOUR_PORTS, GENESIS_PLUS_GX_MULTITAP, MESEN_MULTITAP, NOSTYRA_PSX_MULTITAP, SNES9X_MULTITAP,
 };
@@ -208,6 +210,9 @@ pub const NOSTYRA_DREAMCAST: CoreSpec = CoreSpec {
     library_stem: "nostyra_dreamcast_libretro",
     display_name: "Nostyra Dreamcast",
     systems: &["dreamcast"],
+    // 29 MB. On an Apple M4 Pro, taking one takes 4 to 8 ms, one frame of run-ahead brings Dead
+    // or Alive 2 from 4 ms per picture to 21, and 64 MiB hold less than two seconds of rewind.
+    savestates: SaveStateQuality::TooLarge,
     netplay: NetplaySupport::No,
     card_file_endings: &[".A1.bin", ".B1.bin", ".C1.bin", ".D1.bin"],
     rumble: true,

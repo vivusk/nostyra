@@ -263,7 +263,8 @@ fn m3_sidecar_without_new_fields_has_no_warnings() {
             &old,
             SaveCrcs {
                 sram: Some(5),
-                save_file: Some(6)
+                save_file: Some(6),
+                ..SaveCrcs::default()
             },
             None,
             &lenient(Some("1.63"))

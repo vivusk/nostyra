@@ -61,7 +61,10 @@ pub(crate) fn load_ra_core(
         "n64" if gl.is_none() => {
             overrides.push(("mupen64plus-rdp-plugin".into(), "angrylion".into()))
         }
-        "dreamcast" if gl.is_none() => return Err("no OpenGL 3.3 (Flycast needs it)".into()),
+        // Ours draws by itself.
+        "dreamcast" if gl.is_none() && !core.experimental => {
+            return Err("no OpenGL 3.3 (Flycast needs it)".into())
+        }
         _ => {}
     }
     let gl = matches!(system_id, "n64" | "dreamcast")
