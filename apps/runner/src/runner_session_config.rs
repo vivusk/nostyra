@@ -69,6 +69,9 @@ pub fn configure_session(
         session.abandon_core();
         return Err(err.into());
     }
+    if core.copies_game_file() {
+        session.drop_rom_data();
+    }
     // Dolphin's states segfault without a context (renderer=Null in tests).
     session.require_hw_context_for_states(required);
     // Mupen64Plus-Next hangs on a bad state: wrong sizes never reach it.

@@ -37,8 +37,10 @@ fn own_cores_are_bundled_trials_without_quirks_of_the_old_cores() {
         .filter(|core| core.source == CoreSource::Bundled)
         .collect();
     assert_eq!(ids(&bundled), ids(&OWN_CORES));
+    assert!(!CORE_DEFAULTS.copies_game_file());
     for core in OWN_CORES {
         assert!(core.experimental, "{}", core.id);
+        assert!(core.copies_game_file(), "{}", core.id);
         assert_eq!(core.state_stem_prefix, "nostyra-", "{}", core.id);
         assert_eq!(core.library_stem, format!("{}_libretro", core.id));
         let expected = CoreSpec {

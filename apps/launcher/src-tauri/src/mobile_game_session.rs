@@ -164,6 +164,9 @@ impl GameSession {
             rumble: spec.is_some_and(|spec| spec.rumble),
         })
         .map_err(|e| e.to_string())?;
+        if spec.is_some_and(system_catalog::CoreSpec::copies_game_file) {
+            core.drop_rom_data();
+        }
         if let Some(region) = core.save_ram_mut() {
             saves.load_save(region)?;
         }

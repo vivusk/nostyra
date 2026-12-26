@@ -181,6 +181,14 @@ pub struct CoreSpec {
     pub lid: Option<LidSwitch>,
 }
 
+impl CoreSpec {
+    /// Our own cores copy what they need of the game file while they load it, so the host
+    /// need not hold it as well (`nostyra-core-kit`: a machine cannot keep the borrowed file).
+    pub fn copies_game_file(&self) -> bool {
+        self.source == CoreSource::Bundled
+    }
+}
+
 /// Defaults for the fields most cores do not use; registry entries end with
 /// `..CORE_DEFAULTS` after their own fields.
 pub const CORE_DEFAULTS: CoreSpec = CoreSpec {
