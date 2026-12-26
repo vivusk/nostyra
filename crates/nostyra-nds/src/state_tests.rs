@@ -379,6 +379,42 @@ fn the_swap_of_the_screens_is_rolled_back() {
     }
 }
 
+/// The phone apps lay out the screens themselves.
+#[test]
+fn screens_swapped_in_a_state_go_back_where_nobody_may_swap_them() {
+    let touches_below = |console: &mut Console, pads: u16| {
+        let mut input = Input::NONE;
+        input.pointer = Some([0, 0x4000]);
+        input.pads[0] = pads;
+        let outputs = Outputs {
+            video: true,
+            audio: true,
+        };
+        console.step(&input, outputs);
+        console.spi.pressed
+    };
+    const R3: u16 = 1 << 15;
+    let [mut computer, mut phone] = [EFFECTS_ROM; 2].map(|rom| Console::start(rom).unwrap());
+    phone.options_changed(&|name| {
+        (name == c"nostyra_nds_swap_screens").then(|| "disabled".to_owned())
+    });
+    for _ in 0..90 {
+        assert!(touches_below(&mut computer, 0));
+    }
+    assert!(!touches_below(&mut computer, R3));
+    assert!(!touches_below(&mut computer, 0));
+    assert!(phone.load_state(&state(&mut computer)));
+    assert!(touches_below(&mut phone, 0));
+    assert!(touches_below(&mut computer, R3), "swapped back");
+    let same = phone.picture[..] == computer.picture[..];
+    assert!(same, "the upper screen on top");
+    for pads in [R3, 0, R3] {
+        assert!(touches_below(&mut phone, pads));
+    }
+    phone.reset();
+    assert!(touches_below(&mut phone, R3));
+}
+
 /// A machine that falls asleep stops anywhere in the picture, and a state may be made then.
 #[test]
 fn a_state_of_a_sleeping_machine_has_the_picture() {

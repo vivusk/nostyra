@@ -119,6 +119,8 @@ pub struct Console {
     pub(crate) swap_was_pressed: bool,
     /// The user wants the lower screen on top.
     pub(crate) swaps_screens: bool,
+    /// The frontend wants the upper screen on top at all times.
+    pub(crate) never_swaps: bool,
     /// The user wants the console folded.
     pub(crate) is_closed: bool,
     /// EXMEMCNT, POWCNT1, POSTFLG and the like, which are only kept.
@@ -200,6 +202,7 @@ impl Console {
             cursor: Cursor::default(),
             swap_was_pressed: false,
             swaps_screens: false,
+            never_swaps: false,
             is_closed: false,
             kept: Kept::default(),
             system: Default::default(),

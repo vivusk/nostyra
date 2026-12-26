@@ -15,6 +15,9 @@ use crate::video::{HEIGHT, LINES, LINE_TIME, SCREEN, WIDTH};
 const DRAWING_THREAD: &CStr = c"nostyra_nds_drawing_thread";
 /// Folding the console, for a menu: games are to notice it, but no button does it by chance.
 const LID: &CStr = c"nostyra_nds_lid";
+/// Off where the frontend lays out the screens itself, and must know which half of the picture
+/// is the lower one.
+const SWAP: &CStr = c"nostyra_nds_swap_screens";
 
 const CLOCK: f64 = 67_027_964.0;
 
@@ -60,6 +63,7 @@ impl Machine for Console {
             c"Draw on a second processor; enabled|disabled",
         ),
         (LID, c"Lid of the console; open|closed"),
+        (SWAP, c"Swap the screens with R3; enabled|disabled"),
     ];
     const OPTIONS_CHANGE: bool = true;
 
@@ -89,6 +93,7 @@ impl Machine for Console {
         let draws = option(DRAWING_THREAD).as_deref() != Some("disabled");
         self.raster.draw_on_a_thread(draws);
         self.is_closed = option(LID).as_deref() == Some("closed");
+        self.never_swaps = option(SWAP).as_deref() == Some("disabled");
     }
 
     fn reset(&mut self) {
@@ -97,6 +102,7 @@ impl Machine for Console {
             console.card.backup.reset();
             console.raster.draw_on_a_thread(self.raster.wants_thread());
             console.is_closed = self.is_closed;
+            console.never_swaps = self.never_swaps;
             // The frontend knows where the memory lies.
             let Console { memory, .. } = &console;
             self.memory.bytes.copy_from_slice(&memory.bytes[..]);
@@ -177,7 +183,8 @@ impl Console {
     fn touch(&mut self, pad: u16, input: &Input) {
         let is_new = pad >> SWAP_SCREENS & 1 != 0 && !self.swap_was_pressed;
         self.swap_was_pressed = pad >> SWAP_SCREENS & 1 != 0;
-        self.swaps_screens ^= is_new;
+        // A state may come from a computer where the user had swapped them.
+        self.swaps_screens = (self.swaps_screens ^ is_new) && !self.never_swaps;
 
         let cursor = &mut self.cursor;
         let [_, _, right, down] = input.sticks[0].map(i32::from);
