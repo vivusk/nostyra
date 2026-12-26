@@ -1,6 +1,7 @@
 Noto Sans Regular + Bold (unhinted TTF), used by the runner overlay text
 (crates/video-renderer/src/overlay_ttf_text.rs, embedded with include_bytes!).
-The Regular is also in our PSP core, for the system's dialogs (crates/nostyra-psp/src/overlay.rs).
+The Regular is also in our PSP core, for the system's dialogs (crates/nostyra-psp/src/overlay.rs)
+and for the letters of games (crates/nostyra-psp/src/letters.rs).
 
 Project:  Noto Sans, notofonts/latin-greek-cyrillic
 Release:  NotoSans-v2.015 (2024-11-20)

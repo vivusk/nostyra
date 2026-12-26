@@ -15,12 +15,13 @@ you like: every file is identified by its content, and moving or renaming a ROM 
 | Atari 2600 / 7800 / Lynx | Stella / ProSystem / Handy | ✅ | ✅ | ✅ | ✅ |
 | Nintendo 64 | Mupen64Plus-Next (OpenGL) | ✅ | ✅ ¹ | ✅ ¹ | ✅ ¹ |
 | Nintendo DS | melonDS DS | ✅ | ✅ ¹ | ✅ ¹ | ✅ ¹ |
-| PSP | PPSSPP (OpenGL) | ✅ | | | |
+| PSP | PPSSPP (OpenGL) | ✅ | ✅ ¹ | ✅ ¹ | ✅ ¹ |
 | Dreamcast | Flycast (OpenGL) | ✅ | ✅ ¹ | ✅ ¹ | ✅ ¹ |
 | GameCube / Wii | Dolphin (OpenGL) | ✅ | | | |
 | PlayStation 2 | PCEE2 / PCSX2 (your own BIOS) | ✅ | | | |
 
-¹ On Nostyra's own core, the only one there.
+¹ On Nostyra's own core, the only one there. The PSP has [limits](docs/user-guide.md#nostyra-psp-experimental): encrypted
+games do not start, and some music and the sound of films are missing.
 
 The PlayStation and all cartridge systems can also run on Nostyra's own cores, written from scratch in Rust
 (experimental; on desktop, Android, iOS and the web). The cores above stay the default:
@@ -95,13 +96,14 @@ Nostyra edition stays free: no price, ads, in-app purchases or paid tiers.
   (used under MPL-2.0).
 - **Achievements:** [rcheevos](https://github.com/RetroAchievements/rcheevos) v12.5.0 (MIT), vendored in
   `third-party/rcheevos/`; overlay text in Noto Sans (SIL OFL-1.1, Copyright 2022 The Noto Project Authors)
-  from `assets/fonts/`, rasterized by fontdue. Achievement data and badges come from
+  from `assets/fonts/`, rasterized by fontdue. The PSP core draws its dialogs with the same font. Achievement data and badges come from
   [RetroAchievements](https://retroachievements.org) at runtime.
 - **Online co-op:** [GGRS](https://github.com/gschup/ggrs), [matchbox](https://github.com/johanhelsing/matchbox)
   and [webrtc-rs](https://github.com/webrtc-rs/webrtc) (MIT OR Apache-2.0); the server side uses
   [coturn](https://github.com/coturn/coturn) (BSD-3-Clause), never shipped.
 - Every Rust crate's notice is in `THIRD-PARTY-RUST.txt` of the release: in `licenses\` of the Windows zip and in
-  `Nostyra.app/Contents/Resources/licenses` on macOS (right-click the app → Show Package Contents).
+  `Nostyra.app/Contents/Resources/licenses` on macOS (right-click the app → Show Package Contents). On Android and iOS it
+  is under **Settings → App → About → Open-source licences**.
 
 Network use is optional: everything but downloads, achievements, cloud saves and online co-op works offline.
 `NOSTYRA_OFFLINE=1` disables all launcher downloads.

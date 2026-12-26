@@ -53,7 +53,9 @@ and copies them to `dist/`. The Play version code is set by hand in
 raise it by 1 before every upload, since Play rejects a code it has already seen. The script also
 writes `dist/Nostyra-<version>-android-arm64-native-debug-symbols.zip`; upload it for each new
 version in Play Console (App bundle explorer → the version → Downloads → Native debug symbols)
-so native crashes and ANRs show function names. The manual equivalent is the upload keystore plus
+so native crashes and ANRs show function names. The script needs `cargo-about` 0.9.2 (as for iOS, below):
+`scripts/generate-mobile-notices.sh android` writes the licence notices to `apps/launcher/src-tauri/android-notices/`, and the
+script stops when one is missing in the APK or AAB. The manual equivalent is the upload keystore plus
 `npm run tauri -- android build --aab --target aarch64 --ci`. Publish the matching
 source tag with the core notices, patches and build instructions for that bundle.
 The **Release** workflow builds the same bundle as its `android` artifact
@@ -67,7 +69,7 @@ The store listing links the privacy policy at `https://nostyra.com/privacy/`.
 
 ### Playing on Android
 
-The Android beta supports 16 systems with cores bundled in the ARM64 APK.
+The Android beta supports 17 systems with cores bundled in the ARM64 APK.
 
 | Default core | Nostyra core (experimental) | Systems | ROM files |
 | --- | --- | --- | --- |
@@ -81,6 +83,7 @@ The Android beta supports 16 systems with cores bundled in the ARM64 APK.
 | none | Nostyra DS (the only core) | Nintendo DS | `.nds` |
 | none | Nostyra N64 (the only core) | Nintendo 64 | `.z64`, `.n64`, `.v64` |
 | none | Nostyra Dreamcast (the only core) | Dreamcast | `.gdi` with same-folder `.bin`, `.raw` or `.iso` tracks, `.cue` with same-folder `.bin` tracks, `.chd` |
+| none | Nostyra PSP (the only core) | PSP | `.iso`, `.cso`, `.chd`, `.pbp` |
 
 The default core plays until you pick another one in **Settings → Emulation → Core per system**. The
 choice counts from the next Play. Both cores use the same in-game save. Save states are separate
@@ -116,6 +119,12 @@ says so. iOS clones the files, which takes no space on the device's own storage,
 that there is no disc. The four memory cards sync like other in-game saves. Save states have 29 MB each and stay on
 the device: they neither go to a sync destination nor come from one. Rewind is off, and a game of several discs plays the disc that was started.
 No BIOS file is needed.
+
+PSP has the stick and D-pad of the Dreamcast layout, ✕ ○ □ △, L and R, Select and Start, and a picture in the console's
+shape. The stick of a controller is not read on Android here either. Games of up to 4 GiB are read where they are, under
+the same conditions as Dreamcast discs. The in-game saves of a game sync, each as a whole; updates and add-ons do not, and save
+states (about 37 MB each) stay on the device. Rewind is off. Encrypted games do not start, and some music is silent:
+[limits](user-guide.md#nostyra-psp-experimental).
 
 Select or rescan the ROM folder in Settings. Portrait places the game above
 the toolbar and touch controls. Landscape places controls on either side of the
@@ -172,8 +181,8 @@ Android OAuth client registered in the desktop client's Google Cloud project.
 Local folder works on both Android builds through the system folder picker.
 Neither destination syncs games that Android cannot play.
 
-Both cover in-game saves, cartridge clocks, Lynx EEPROM and the memory cards of PlayStation and Dreamcast.
-Android automatically includes numbered slots 0–9 for Snes9x, Genesis Plus GX and Nostyra cores, except Nostyra Dreamcast (29 MB each).
+Both cover in-game saves, cartridge clocks, Lynx EEPROM, the memory cards of PlayStation and Dreamcast, and the saves of PSP games.
+Android automatically includes numbered slots 0–9 for Snes9x, Genesis Plus GX and Nostyra cores, except Nostyra Dreamcast and Nostyra PSP (29 and about 37 MB each).
 Enable **Also sync save states** on desktop. Local slots are shared across accounts.
 Android excludes resume points, web states and other cores' states. Thumbnails stay local.
 
@@ -398,8 +407,9 @@ cargo build -p nostyra-launcher --target aarch64-apple-ios
 3. **Build and verify locally:**
 
    Install `cargo-about` 0.9.2 with `cargo install cargo-about --version 0.9.2 --locked --features cli`.
-   The release script generates Rust, npm, rcheevos, game database and shader notices under
-   `apps/launcher/src-tauri/ios-notices/` and verifies them in the IPA. They appear in
+   The release script runs `scripts/generate-mobile-notices.sh ios`, which writes the notices of the Rust crates (app and
+   own cores), npm packages, rcheevos, game database and shaders to `apps/launcher/src-tauri/ios-notices/`, and verifies
+   them and the font's licence in the IPA (`scripts/licence-checks.sh`). They appear in
    **Settings → App → About → Open-source licences**. Development builds need no generated notices.
 
    ```sh
@@ -419,7 +429,7 @@ cargo build -p nostyra-launcher --target aarch64-apple-ios
    exactly the pinned and Nostyra's own core frameworks, and the configured iOS Drive client ID. Debug achievement symbols, the
    `ios-bench` sentinel, desktop OAuth secrets, and test ROMs fail verification.
    Run `bash scripts/test-ios-release-checks.sh` on macOS to exercise the metadata,
-   binary and framework checks with unsigned fixtures.
+   binary, framework and licence checks with unsigned fixtures.
 
    The script publishes the verified IPA after its checksum, dSYMs, and build info are in place.
    The verified output contains:
@@ -496,7 +506,7 @@ the script too, but a core that changes during its build comes too late to be em
 and asks to build again. Run the script first to avoid this. A new core also needs its framework entry in `gen/apple/project.yml`; then run `xcodegen generate`
 in `gen/apple`. It takes the app version from `tauri.conf.json`, as `tauri ios build` does.
 
-The first eight device frameworks (without DS, N64 and Dreamcast) take 6.0 MiB and 2.2 MiB compressed, so an IPA grows by about that much
+The first eight device frameworks (without DS, N64, Dreamcast and PSP) take 6.0 MiB and 2.2 MiB compressed, so an IPA grows by about that much
 (0.7.1 without them: 23,005,082 bytes). Measured on the unsigned frameworks (2026-12-25), not on a
 signed IPA.
 
@@ -611,7 +621,7 @@ There is no Linux package. With the packages listed above (the launcher also nee
 ```sh
 cargo build --release -p nostyra-runner -p nostyra-snes -p nostyra-nes -p nostyra-gb \
   -p nostyra-gba -p nostyra-sega -p nostyra-atari -p nostyra-lynx -p nostyra-psx \
-  -p nostyra-nds -p nostyra-n64 -p nostyra-dreamcast
+  -p nostyra-nds -p nostyra-n64 -p nostyra-dreamcast -p nostyra-psp
 cd apps/launcher && npm ci && npx tauri build --no-bundle
 ../../target/release/nostyra-launcher
 ```
@@ -644,9 +654,9 @@ lists. Everything else a new core needs is in the [code standards](code-standard
 | Nostyra Dreamcast | `nostyra_dreamcast_libretro` | 1,391,824 | 2,866,384 |
 | **Total** | | **10,614,624** | **21,526,368** |
 
-Measured on macOS with release builds of `dev` (version 0.7.1), before signing (2026-12-25; DS, N64 and Dreamcast 2026-12-26).
+Measured on macOS with release builds of `dev` (version 0.7.1), before signing (2026-12-25; DS, N64 and Dreamcast 2026-12-26). Nostyra PSP is not measured yet.
 
-On Android (ARM64) the first eight cores (without DS, N64 and Dreamcast) take 8,061,168 bytes stripped. They add about 2.6 MiB to a release
+On Android (ARM64) the first eight cores (without DS, N64, Dreamcast and PSP) take 8,061,168 bytes stripped. They add about 2.6 MiB to a release
 APK or AAB (measured by compressing the stripped libraries, not from a signed release). All use 16 KB pages; check a build with
 `llvm-readelf -lW <library> | grep LOAD` (last column `0x4000`).
 
