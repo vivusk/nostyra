@@ -7,6 +7,8 @@
 //! the same content → adopt; both changed differently → conflict. Without a valid
 //! base every path has B = absent, which yields the first-sync rules: one side only
 //! → push / pull, equal → adopt, different → conflict; nothing is ever tombstoned.
+//!
+//! The files of one save on a PSP memory stick are one decision (`whole_stick_saves`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,6 +18,7 @@ use crate::local_file_snapshot::LocalSnapshot;
 use crate::sync_manifest::RemoteManifest;
 use crate::sync_scope::SyncScope;
 use crate::sync_scope_maps::{scope_maps, ScopedMaps};
+use crate::whole_stick_saves::keep_saves_whole;
 
 /// Why a path needs the user's choice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,6 +29,17 @@ pub enum ConflictKind {
     LocalDeletedRemoteChanged,
     /// Changed on this PC, deleted in the cloud.
     LocalChangedRemoteDeleted,
+}
+
+impl ConflictKind {
+    /// Of a path that differs, by whether each side has the file.
+    pub(crate) fn of(is_here: bool, is_in_cloud: bool) -> Self {
+        match (is_here, is_in_cloud) {
+            (false, _) => Self::LocalDeletedRemoteChanged,
+            (_, false) => Self::LocalChangedRemoteDeleted,
+            _ => Self::BothChanged,
+        }
+    }
 }
 
 /// One conflicted path.
@@ -127,20 +141,16 @@ pub fn plan_sync(
             (false, true) => &mut plan.delete_local,
             (true, true) if l == r => &mut plan.adopt,
             (true, true) => {
-                let kind = match (l, r) {
-                    (None, _) => ConflictKind::LocalDeletedRemoteChanged,
-                    (_, None) => ConflictKind::LocalChangedRemoteDeleted,
-                    _ => ConflictKind::BothChanged,
-                };
                 plan.conflicts.push(Conflict {
                     path: path.clone(),
-                    kind,
+                    kind: ConflictKind::of(l.is_some(), r.is_some()),
                 });
                 continue;
             }
         };
         list.push(path.clone());
     }
+    keep_saves_whole(&mut plan, &maps);
     plan.refresh_unchanged_remote();
     plan
 }

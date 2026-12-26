@@ -64,6 +64,7 @@ mod three_way_sync_planner;
 #[cfg(windows)]
 mod token_store_dpapi;
 mod token_store_files;
+mod whole_stick_saves;
 
 #[cfg(test)]
 mod sync_executor_cancel_tests;
@@ -85,6 +86,8 @@ mod sync_executor_race_tests;
 mod sync_executor_retry_tests;
 #[cfg(test)]
 mod sync_executor_states_toggle_tests;
+#[cfg(test)]
+mod sync_executor_stick_save_tests;
 #[cfg(test)]
 mod sync_executor_tests;
 #[cfg(test)]

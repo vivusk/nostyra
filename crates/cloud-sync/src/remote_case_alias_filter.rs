@@ -3,23 +3,32 @@
 //! or other remote path only by ASCII case would be pulled straight over that file
 //! (no conflict prompt). Such remote entries are dropped from the planned manifest
 //! (logged), exactly like unsafe paths; the stored manifest keeps them.
+//! On a memory stick that concerns the whole save: without one of its files the others
+//! are none.
 
 use std::collections::BTreeSet;
+
+use ipc_protocol::stick_save_key;
 
 use crate::base_manifest_store::BaseManifest;
 use crate::local_file_snapshot::LocalSnapshot;
 use crate::sync_manifest::RemoteManifest;
+use crate::whole_stick_saves::is_file_of;
 
 /// Drops live remote entries that are new to this PC (not a local / base path) yet
 /// equal another local, base or live remote path ignoring ASCII case. Entries the
 /// PC already knows by their exact path are kept, so a drop never turns into a
 /// local delete. Tombstones are kept (never pulled).
+///
+/// Returns the memory stick saves (`ipc_protocol::stick_save_key`) with such a file. All
+/// of their entries are dropped, so that the base claims nothing about them; the caller
+/// must leave these saves alone on this side, too.
 pub(crate) fn drop_case_aliases(
     remote: &mut RemoteManifest,
     local: &LocalSnapshot,
     base: Option<&BaseManifest>,
     unit_key: &str,
-) {
+) -> BTreeSet<String> {
     let known: BTreeSet<&String> = local
         .files
         .keys()
@@ -42,10 +51,13 @@ pub(crate) fn drop_case_aliases(
         })
         .map(|path| (*path).clone())
         .collect();
-    for path in aliased {
+    for path in &aliased {
         tracing::warn!(target: "cloud_sync", "{unit_key}: ignoring case alias {path:?}");
-        remote.files.remove(&path);
+        remote.files.remove(path);
     }
+    let saves: BTreeSet<String> = aliased.iter().filter_map(|p| stick_save_key(p)).collect();
+    remote.files.retain(|path, _| !is_file_of(&saves, path));
+    saves
 }
 
 #[cfg(test)]

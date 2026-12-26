@@ -13,6 +13,7 @@
 //! A lost manifest race (`RevMismatch`, or blobs vanishing under a moved manifest)
 //! restarts the unit once; a second loss ends as `Busy`.
 
+use std::collections::BTreeSet;
 use std::time::Instant;
 
 use crate::conflict_choice::{apply_choice, apply_newer_wins, ConflictRule};
@@ -28,6 +29,7 @@ use crate::sync_remote_state::{cloud_backup_refs, conflict_set, ConflictSet};
 use crate::sync_staging::UnitStaging;
 use crate::sync_unit::SyncUnit;
 use crate::three_way_sync_planner::plan_sync;
+use crate::whole_stick_saves::{has_interrupted_stick_write, leave_out_saves};
 
 /// Restarts allowed after a lost race before the unit ends as `Busy`.
 const MAX_RESTARTS: usize = 1;
@@ -83,6 +85,7 @@ fn run_with_restart(
             outcome: &mut *outcome,
             index_clean_generation: options.index_clean_generation.filter(|_| attempt == 0),
             received,
+            unclear_saves: BTreeSet::new(),
         };
         let step = run.run(options, attempt == 0, &mut chosen);
         if let Err(err) = staging.discard() {
@@ -117,6 +120,8 @@ pub(crate) struct UnitRun<'a, 'c> {
     pub(crate) index_clean_generation: Option<u64>,
     /// Always empty with [`ConflictRule::AskUser`].
     pub(crate) received: ReceivedFiles,
+    /// Memory stick saves that this attempt leaves alone (`drop_case_aliases`).
+    pub(crate) unclear_saves: BTreeSet<String>,
 }
 
 impl UnitRun<'_, '_> {
@@ -131,6 +136,9 @@ impl UnitRun<'_, '_> {
     ) -> Result<Step, SyncUnitError> {
         self.ctx.progress.set_phase(SyncPhase::Transferring);
         self.check_cancel()?;
+        if has_interrupted_stick_write(self.unit.local_dir()) {
+            return Err(SyncUnitError::InterruptedSave);
+        }
         let base = self.ctx.bases.load(self.unit)?;
         let scope = &self.ctx.scope;
         let pull_only = options.direction == SyncDirection::PullOnly;
@@ -149,9 +157,10 @@ impl UnitRun<'_, '_> {
         }
         let snapshot = snapshot_local_dir(self.unit.local_dir(), base.as_ref(), scope)?;
         if let Some(planned) = remote.planned.as_mut() {
-            drop_case_aliases(planned, &snapshot, base.as_ref(), &self.key);
+            self.unclear_saves = drop_case_aliases(planned, &snapshot, base.as_ref(), &self.key);
         }
         let mut plan = plan_sync(&snapshot, base.as_ref(), remote.planned.as_ref(), scope);
+        leave_out_saves(&mut plan, &self.unclear_saves);
         self.outcome.skipped_large.clone_from(&plan.skipped_large);
         if options.conflict_rule == ConflictRule::NewerWins {
             let (base, remote) = (base.as_ref(), remote.planned.as_ref());

@@ -277,3 +277,6 @@ fn newer_wins_table() {
 
 #[path = "three_way_sync_planner_edge_tests.rs"]
 mod edge;
+
+#[path = "three_way_sync_planner_stick_save_tests.rs"]
+mod stick_saves;
