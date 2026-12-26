@@ -21,6 +21,7 @@ mod fpu;
 pub mod ge;
 mod ge_state;
 mod geometry;
+pub mod h264;
 mod libretro_core;
 mod light;
 mod maths;

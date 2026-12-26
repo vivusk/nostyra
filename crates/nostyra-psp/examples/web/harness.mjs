@@ -4,7 +4,8 @@
 //     --example wasm_harness --target wasm32-unknown-unknown --target-dir target/web-cores
 //   node crates/nostyra-psp/examples/web/harness.mjs <command>
 //
-// check                       random programs and pictures end as on other computers
+// check                       random programs, pictures and films end as on other computers
+// film <stream>               a number for the pictures of a film, and the time for them
 // measure <game> [option]...  milliseconds per frame, and a number for the state at the end:
 //                             frames=120 passes=3 at=60,316 or state=<file>
 import { closeSync, fstatSync, openSync, readFileSync, readSync } from "node:fs";
@@ -56,7 +57,16 @@ function check() {
   const wrong = expected.filter((result, seed) => hex(core.random_result(seed)) !== result);
   const right = expected.length - wrong.length;
   console.log(`${right} of ${expected.length} random programs and pictures end alike`);
-  if (wrong.length > 0) process.exitCode = 1;
+  const films = core.right_films();
+  console.log(`${films} of 3 films end alike`);
+  if (wrong.length > 0 || films !== 3) process.exitCode = 1;
+}
+
+function film() {
+  put(readFileSync(name));
+  const start = performance.now();
+  const sum = core.film();
+  console.log(`${hex(sum)} ${(performance.now() - start).toFixed(0)} ms`);
 }
 
 function measure() {
@@ -118,6 +128,8 @@ function measure() {
 
 if (command === "check") {
   check();
+} else if (command === "film") {
+  film();
 } else if (command === "measure") {
   measure();
 } else {
