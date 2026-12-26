@@ -8,6 +8,7 @@ import { systemById, type WebSystem } from "../catalog/web-systems";
 import { getGame } from "../db/game-queries";
 import type { DataDir } from "../fs/data-dir";
 import { currentDataDir, dataFolderStatus } from "../fs/data-folder";
+import { loadWasm } from "../wasm/wasm-module";
 import { commandError } from "../web-command-table";
 import { codeFromKeyName } from "../../../lib/keyboard-event-code";
 import { playerInput } from "../../../lib/web-input-map";
@@ -35,6 +36,8 @@ export interface PlayLaunch {
   savesDir: string;
   facts: SramFolderFacts;
   loaded: SaveBytes;
+  /** Whether a file is a memory card of this core that is named after its game. */
+  isCardFile: (name: string) => boolean;
   patchCrc32: number | null;
   autoSave: boolean;
   boot: PlayerBoot | OwnPlayerBoot;
@@ -97,7 +100,7 @@ async function ownBoot(
   { saved, state, notice, input }: Loaded,
 ): Promise<Prepared<OwnPlayerBoot>> {
   const { path, files, onDemand, patchCrc32 } = await prepareOwnContent(folder, system);
-  const memory = { battery: saved.sram, clock: saved.rtc, saveFile: saved.saveFile };
+  const memory = { battery: saved.sram, clock: saved.rtc, saveFile: saved.saveFile, cards: saved.cards };
   const game = { wasmUrl: new URL(core.wasmUrl, location.href).href, path, files, onDemand, memory, loadState: state };
   return { boot: { kind: "own", game, notice, input }, patchCrc32 };
 }
@@ -128,7 +131,14 @@ export async function preparePlay(gameId: number, loadState: StateSlotId | null)
     sram: source ? await readBytes(data, `${savesDir}/${source === "webSram" ? names.webSram : names.sram}`) : null,
     rtc: await readBytes(data, `${savesDir}/${names.rtc}`),
     saveFile: names.saveFile ? await readBytes(data, `${savesDir}/${names.saveFile}`) : null,
+    cards: {},
   };
+  const wasm = await loadWasm();
+  const isCardFile = (name: string) => names.hasCardFiles === true && wasm.is_card_file_name(name);
+  for (const { name, kind } of names.hasCardFiles ? await data.list(savesDir) : []) {
+    const card = kind === "file" && isCardFile(name) ? await readBytes(data, `${savesDir}/${name}`) : null;
+    if (card) saved.cards[name] = card;
+  }
 
   let state: Uint8Array | null = null;
   let notice: string | null = null;
@@ -156,6 +166,7 @@ export async function preparePlay(gameId: number, loadState: StateSlotId | null)
     savesDir,
     facts,
     loaded: saved,
+    isCardFile,
     patchCrc32,
     autoSave: resumeSettings(config).autoSave,
     boot,

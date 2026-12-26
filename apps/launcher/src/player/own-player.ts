@@ -103,8 +103,8 @@ class Player {
     post({ type: "started", data: { core, memory } });
   }
 
-  private postMemory({ battery, clock, saveFile }: SavedMemory): void {
-    post({ type: "sram", data: { sram: battery, rtc: clock, saveFile } });
+  private postMemory({ battery, clock, saveFile, cards }: SavedMemory): void {
+    post({ type: "sram", data: { sram: battery, rtc: clock, saveFile, cards } });
   }
 
   private act(action: ToolbarAction): void {

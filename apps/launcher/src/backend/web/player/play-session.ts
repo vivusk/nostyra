@@ -2,7 +2,7 @@
 // player, emits `session-started` / `session-launch-timeout` / `session-ended` with
 // the desktop payloads, keeps SRAM in sync (every 30 s and when the tab is hidden),
 // routes the player's Save / Load buttons through the slot picker, and on exit
-// writes the resume point (`resume.auto_save`), the last SRAM and the play time.
+// writes the last SRAM, the resume point (`resume.auto_save`) and the play time.
 import type { SessionEndedEvent } from "../../../api/tauri-events";
 import type { StateSlotId } from "../../../api/tauri-commands-gameplay";
 import { emit } from "../web-event-bus";
@@ -38,7 +38,7 @@ export class PlaySession {
   private readonly onHidden = () => document.visibilityState === "hidden" && this.frame.send({ type: "flush" });
 
   constructor(private readonly launch: PlayLaunch, private readonly onEnd: () => void) {
-    this.sram = new SramSync(launch.data, launch.savesDir, launch.core.names, launch.facts, launch.loaded);
+    this.sram = new SramSync(launch.data, launch.savesDir, launch.core.names, launch.facts, launch.loaded, launch.isCardFile);
     this.frame = openPlayerFrame(launch.boot, (message) => void this.onMessage(message));
     this.timers.push(setTimeout(() => this.startedAtMs ?? emit("session-launch-timeout", { gameId: launch.gameId }), LAUNCH_TIMEOUT_MS));
   }
@@ -101,9 +101,10 @@ export class PlaySession {
 
   private onOwnCoreStarted({ core, memory }: StartedOwnCore): void {
     this.coreVersion = core.version;
-    if (this.sram.startFrom({ sram: memory.battery, rtc: memory.clock, saveFile: memory.saveFile })) return;
-    const name = this.launch.core.names.saveFile;
-    this.frame.send({ type: "message", text: `${name} cannot be read. It stays as it is; nothing new is saved there.` });
+    const refused = this.sram.startFrom({ sram: memory.battery, rtc: memory.clock, saveFile: memory.saveFile, cards: memory.cards });
+    if (refused.length === 0) return;
+    const [verb, rest] = refused.length === 1 ? ["cannot be read. It stays as it is", "there"] : ["cannot be read. They stay as they are", "in them"];
+    this.frame.send({ type: "message", text: `${refused.join(", ")} ${verb}; nothing new is saved ${rest}.` });
   }
 
   /** What a new state of this session records besides itself. */
@@ -113,6 +114,7 @@ export class PlaySession {
       coreVersion: this.coreVersion,
       sramCrc32: this.sram.sramCrc32(),
       saveFileCrc32: this.sram.saveFileCrc32(),
+      cardFilesCrc32: this.sram.cardFilesCrc32(),
       patchCrc32: this.launch.patchCrc32,
     };
   }
@@ -171,16 +173,20 @@ export class PlaySession {
     for (const timer of this.timers) clearTimeout(timer);
     document.removeEventListener("visibilitychange", this.onHidden);
     closeSlotPicker();
-    if (this.autoState && !error) {
-      await writeWebState(this.launch.data, this.launch.savesDir, "auto", {
-        ...this.stateFacts(),
-        ...this.autoState,
-      }).catch((failure) => console.error("resume point not written", failure));
-    }
     const parked = await this.sram.finish().catch((failure) => {
       console.error("SRAM could not be parked", failure);
       return [] as string[];
     });
+    // After the in-game saves: a state can fill the storage.
+    if (this.autoState && !error) {
+      await writeWebState(this.launch.data, this.launch.savesDir, "auto", {
+        ...this.stateFacts(),
+        ...this.autoState,
+      }).catch((failure) => {
+        console.error("resume point not written", failure);
+        error = { kind: "core", message: "The resume point could not be saved", detail: `Continue may be missing or lead back to an earlier point.\n${String(failure)}` };
+      });
+    }
     this.frame.remove();
     if (this.startedAtMs !== null) {
       const { gameId, romPath, sha1 } = this.launch;

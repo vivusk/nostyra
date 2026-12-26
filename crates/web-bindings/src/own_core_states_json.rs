@@ -2,6 +2,7 @@
 //! core runs on both sides and its states are the same everywhere, so names, sidecars and
 //! rules are the desktop's too.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use ipc_protocol::{
@@ -32,6 +33,9 @@ pub struct OwnStateFacts {
     pub created_at: u64,
     pub sram_crc32: Option<u32>,
     pub save_file_crc32: Option<u32>,
+    /// Memory cards named after the game, by file name.
+    #[serde(default)]
+    pub card_files_crc32: BTreeMap<String, u32>,
     pub rom_patch_crc32: Option<u32>,
 }
 
@@ -42,6 +46,7 @@ pub fn own_state_sidecar(facts: OwnStateFacts, state: &[u8]) -> String {
         created_at: facts.created_at,
         sram_crc32: facts.sram_crc32,
         save_file_crc32: facts.save_file_crc32,
+        card_files_crc32: facts.card_files_crc32,
         rom_patch_crc32: facts.rom_patch_crc32,
         state_len: Some(state.len() as u64),
         state_crc32: Some(crc32(state)),
@@ -93,6 +98,12 @@ mod tests {
             (Some(7), Some(8))
         );
         assert_eq!((sidecar.rom_patch_crc32, sidecar.build), (None, None));
+        assert!(sidecar.card_files_crc32.is_empty());
+        let facts = r#"{"coreName":"nostyra_dreamcast","coreVersion":"0.8.0","createdAt":5,"sramCrc32":null,"saveFileCrc32":null,"cardFilesCrc32":{"T.B1.bin":9},"romPatchCrc32":null}"#;
+        let with_cards = own_state_sidecar(serde_json::from_str(facts).unwrap(), b"abc");
+        assert!(with_cards
+            .replace([' ', '\n'], "")
+            .contains(r#""card_files_crc32":{"T.B1.bin":9}"#));
         assert_eq!(own_state_refusal(&json, "nostyra_psx"), None);
         assert_eq!(
             own_state_refusal(&json, "nostyra_nes").as_deref(),

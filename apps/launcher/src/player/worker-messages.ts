@@ -3,7 +3,10 @@
 import type { MemoryKind, PointerPlace } from "./core-module";
 
 /** What the page keeps in files, as far as the game has it. */
-export type SavedMemory = Record<MemoryKind, Uint8Array | null>;
+export type SavedMemory = Record<MemoryKind, Uint8Array | null> & {
+  /** Memory cards that the core names after the game, by file name. */
+  cards: Record<string, Uint8Array>;
+};
 
 export interface GameFile {
   /** Where the core finds it; a sheet names its tracks beside it. */

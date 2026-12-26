@@ -21,6 +21,7 @@ export interface StateSidecarJson {
   created_at: number;
   sram_crc32?: number;
   save_file_crc32?: number;
+  card_files_crc32?: Record<string, number>;
   rom_patch_crc32?: number;
 }
 
@@ -103,23 +104,26 @@ export interface NewWebState {
   screenshot: Uint8Array | null;
   sramCrc32: number | null;
   saveFileCrc32: number | null;
+  cardFilesCrc32: Record<string, number>;
   patchCrc32: number | null;
 }
 
-async function newSidecar({ core, coreVersion, state, sramCrc32, saveFileCrc32, patchCrc32 }: NewWebState): Promise<string> {
+async function newSidecar({ core, coreVersion, state, sramCrc32, saveFileCrc32, cardFilesCrc32, patchCrc32 }: NewWebState): Promise<string> {
   const wasm = await loadWasm();
   const createdAt = Math.floor(Date.now() / 1000);
   if (core.kind === "ejs") return wasm.web_state_sidecar(core.id, createdAt, sramCrc32, patchCrc32, state);
-  const facts = { coreName: core.id, coreVersion, createdAt, sramCrc32, saveFileCrc32, romPatchCrc32: patchCrc32 };
+  const facts = { coreName: core.id, coreVersion, createdAt, sramCrc32, saveFileCrc32, cardFilesCrc32, romPatchCrc32: patchCrc32 };
   return wasm.own_state_sidecar(JSON.stringify(facts), state);
 }
 
 /** Writes the slot (state, thumbnail, then sidecar); an old thumbnail goes when
- *  there is no new one. */
+ *  there is no new one. The old sidecar goes first of all: without one there is no
+ *  Continue, with the old one there would be one that warns by the wrong save. */
 export async function writeWebState(data: DataDir, dir: string, slot: StateSlotId, value: NewWebState): Promise<void> {
   const files = await webStateFiles(dir, slot, value.core);
   const sidecar = await newSidecar(value);
   await data.writeFile(files.state, value.state);
+  await data.remove(files.sidecar);
   if (value.screenshot) await data.writeFile(files.thumbnail, value.screenshot);
   else await data.remove(files.thumbnail);
   await data.writeFile(files.sidecar, sidecar);

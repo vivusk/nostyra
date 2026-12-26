@@ -18,6 +18,8 @@ async function load(stem: string, game: string, onDemand: string[] = []): Promis
   return core;
 }
 
+const DC_DISC = ["nostyra-test-dc.gdi", ...["1).bin", "2).raw", "3).bin"].map((track) => `nostyra-test-dc (Track ${track}`)];
+
 const GAMES: [string, string, string[]?][] = [
   ["nostyra_snes_libretro", "nostyra-test.sfc"],
   ["nostyra_nes_libretro", "nostyra-test.nes"],
@@ -34,6 +36,7 @@ const GAMES: [string, string, string[]?][] = [
   ["nostyra_psx_libretro", "nostyra-test-psx.cue", ["nostyra-test-psx.cue", "nostyra-test-psx.bin"]],
   ["nostyra_nds_libretro", "nostyra-test.nds"],
   ["nostyra_n64_libretro", "nostyra-test.z64"],
+  ["nostyra_dreamcast_libretro", DC_DISC[0], DC_DISC],
 ];
 
 for (const [stem, game, files] of GAMES) {
@@ -78,6 +81,42 @@ test("battery RAM goes in and out", { skip: !existsSync(`${here}/cores/nostyra_s
   assert.ok(core.writeMemory("battery", memory.map((_, i) => i % 256)));
   assert.deepEqual(core.readMemory("battery"), memory.map((_, i) => i % 256));
   assert.equal(core.readMemory("saveFile"), null);
+});
+
+const noDreamcast = !existsSync(`${here}/cores/nostyra_dreamcast_libretro.wasm`) && "core not built";
+
+test("the Dreamcast's four memory cards go in and out under the names of their files", { skip: noDreamcast }, async () => {
+  const start = () => load("nostyra_dreamcast_libretro", DC_DISC[0], DC_DISC);
+  let core = await start();
+  const names = core.namedFiles();
+  assert.deepEqual(names, ["A1", "B1", "C1", "D1"].map((slot) => `NSTY-00001.${slot}.bin`));
+  assert.deepEqual([core.readMemory("battery"), core.readMemory("saveFile")], [null, null]);
+  const cards = names.map((_, index) => core.readNamedFile(index));
+  assert.ok(cards.every((card) => card.length === 0x20000));
+  const written = cards.map((card, index) => card.map((byte, at) => (at < 0x1000 ? index + 1 : byte)));
+  core = await start();
+  written.forEach((card, index) => assert.ok(core.writeNamedFile(index, card)));
+  core.run(true, true);
+  written.forEach((card, index) => assert.ok(Buffer.from(core.readNamedFile(index)).equals(card), names[index]));
+  assert.equal(core.writeNamedFile(0, new Uint8Array(100)), false);
+  assert.equal(core.writeNamedFile(4, written[0]), false);
+});
+
+test("the Dreamcast feels the stick and the triggers, which are buttons here", { skip: noDreamcast }, async () => {
+  const core = await load("nostyra_dreamcast_libretro", DC_DISC[0], DC_DISC);
+  const picture = (buttons: number, x: number) => {
+    core.setPad(0, { buttons, sticks: [x, 0, 0, 0] });
+    for (let frame = 0; frame < 10; frame++) core.run(true, false);
+    const { pixels, width, height } = core.picture();
+    const at = (line: number) => [...pixels.slice(width * line * 4, width * line * 4 + 3)].map((value) => value > 200);
+    return [at(10), at(height - 10)];
+  };
+  for (let frame = 0; frame < 60; frame++) core.run(false, false);
+  const [red, green, yellow, white] = [[true, false, false], [false, true, false], [true, true, false], [true, true, true]];
+  assert.deepEqual(picture(0, 0)[0], red);
+  assert.deepEqual(picture(1 << 0, 0)[0], green);
+  assert.deepEqual(picture(1 << 13, 0)[0], yellow);
+  assert.deepEqual(picture(0, 0x7fff)[1], white);
 });
 
 const noNds = !existsSync(`${here}/cores/nostyra_nds_libretro.wasm`) && "core not built";

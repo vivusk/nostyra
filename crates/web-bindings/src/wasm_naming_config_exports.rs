@@ -84,6 +84,12 @@ pub fn data_file_names() -> Result<String, JsError> {
     to_json(&web_play_json::DATA_FILE_NAMES)
 }
 
+/// Whether this is the file name of a memory card that is named after its game.
+#[wasm_bindgen]
+pub fn is_card_file_name(name: &str) -> bool {
+    ipc_protocol::is_card_file_name(name)
+}
+
 /// File name of a web pending play session (`<started ms>-web.json`).
 #[wasm_bindgen]
 pub fn web_pending_session_file_name(started_unix_ms: f64) -> String {

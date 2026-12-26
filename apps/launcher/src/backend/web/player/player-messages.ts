@@ -50,7 +50,7 @@ export interface PlayerBoot {
 export type FromPlayer =
   | { type: "ready"; data: Record<string, never> }
   | { type: "started"; data: { saveFilePath: string } | StartedOwnCore }
-  | { type: "sram"; data: { sram: Uint8Array | null; rtc: Uint8Array | null; saveFile?: Uint8Array | null } }
+  | { type: "sram"; data: { sram: Uint8Array | null; rtc: Uint8Array | null; saveFile?: Uint8Array | null; cards?: Record<string, Uint8Array> } }
   | { type: "save-state-request"; data: { state: Uint8Array; screenshot: Uint8Array | null } }
   | { type: "load-state-request"; data: Record<string, never> }
   | { type: "auto-state"; data: { state: Uint8Array; screenshot: Uint8Array | null } }

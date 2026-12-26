@@ -1,5 +1,5 @@
 // SRAM write-back of one web play session: the player sends the core's SRAM (and
-// clock, and memory card 2) whenever it saves them — on our 30 s / tab-hidden flush, in its
+// clock, and memory cards) whenever it saves them — on our 30 s / tab-hidden flush, in its
 // own menu, and at exit — and only bytes whose CRC changed are written, atomically,
 // to the game's save folder (`sram-rule.ts` picks save.srm or save.web.srm). A busy
 // file (phase 00 D13) is retried after 1 s and 5 s, then at the next flush; bytes
@@ -12,15 +12,18 @@ import { sramInFile, sramToWrite, type SramFolderFacts } from "./sram-rule";
 
 const RETRY_DELAYS_MS = [1_000, 5_000];
 
-type Kind = "sram" | "rtc" | "saveFile";
-const KINDS: readonly Kind[] = ["sram", "rtc", "saveFile"];
+type Fixed = "sram" | "rtc" | "saveFile";
+/** One of these, or the file name of a memory card that is named after its game. */
+type Kind = string;
 
-export type SaveBytes = Record<Kind, Uint8Array | null>;
+export type SaveBytes = Record<Fixed, Uint8Array | null> & { cards: Record<string, Uint8Array> };
+type ByKind = Record<Kind, Uint8Array | null>;
 
 const crcOf = (bytes: Uint8Array | null) => (bytes ? crc32Update(0, bytes) : null);
+const crcsOf = (bytes: ByKind) => Object.fromEntries(Object.entries(bytes).map(([kind, of]) => [kind, crcOf(of)]));
 
 export class SramSync {
-  private latest: SaveBytes;
+  private latest: ByKind;
   private written: Record<Kind, number | null>;
   private queue: Promise<void> = Promise.resolve();
   private retries = 0;
@@ -40,23 +43,32 @@ export class SramSync {
     private readonly names: DataFileNames,
     private readonly facts: SramFolderFacts,
     loaded: SaveBytes,
+    private readonly isCardFile: (name: string) => boolean,
   ) {
-    this.written = { sram: crcOf(loaded.sram), rtc: crcOf(loaded.rtc), saveFile: crcOf(loaded.saveFile) };
-    this.latest = { ...loaded };
+    this.latest = this.byKind(loaded);
+    this.written = crcsOf(this.latest);
     this.fileLength = loaded.sram?.length ?? null;
   }
 
+  /** The names of cards come from the disc: nothing else than such a name becomes a file. */
+  private byKind({ cards, ...fixed }: SaveBytes): ByKind {
+    return { ...Object.fromEntries(Object.entries(cards).filter(([name]) => this.isCardFile(name))), ...fixed };
+  }
+
   /** What our own core's memory holds with the files loaded: only changes from here on are
-   *  progress, so a game that never saves leaves no file. False: the second save file
-   *  does not fit the core and is left alone. */
-  startFrom(memory: SaveBytes): boolean {
-    const [file, card] = [this.latest.saveFile, memory.saveFile];
-    if (file && file.length !== card?.length) this.untouchable.add("saveFile");
+   *  progress, so a game that never saves leaves no file. Returns the names of the files
+   *  that do not fit the core; they are left alone. */
+  startFrom(saves: SaveBytes): string[] {
+    const memory = this.byKind(saves);
+    for (const kind of Object.keys(memory)) {
+      const file = kind === "sram" || kind === "rtc" ? null : this.latest[kind];
+      if (file && file.length !== memory[kind]?.length) this.untouchable.add(kind);
+    }
     const sram = this.latest.sram;
     if (sram && sram.length !== memory.sram?.length) this.resized = { memory: crcOf(memory.sram), file: crcOf(sram) };
-    this.latest = { ...memory };
-    this.written = { sram: crcOf(memory.sram), rtc: crcOf(memory.rtc), saveFile: crcOf(memory.saveFile) };
-    return !this.untouchable.has("saveFile");
+    this.latest = memory;
+    this.written = crcsOf(memory);
+    return [...this.untouchable].map((kind) => this.nameOf(kind, memory[kind]));
   }
 
   /** CRC of the save file that belongs to the game's SRAM now (state sidecars record it, and
@@ -77,6 +89,12 @@ export class SramSync {
     return crcOf(this.latest.saveFile);
   }
 
+  /** The same for the cards that are named after the game, by file name. */
+  cardFilesCrc32(): Record<string, number> {
+    const cards = Object.entries(this.latest).filter(([kind, bytes]) => bytes && this.isCardFile(kind) && !this.untouchable.has(kind));
+    return Object.fromEntries(cards.map(([name, bytes]) => [name, crc32Update(0, bytes as Uint8Array)]));
+  }
+
   /** Stops writing for this session (the player's save path was not the expected
    *  one: its bytes may belong to another file). */
   disable(): void {
@@ -85,11 +103,11 @@ export class SramSync {
   }
 
   /** New bytes from the player; written when they differ from the file's. */
-  accept({ sram, rtc, saveFile }: Partial<SaveBytes>): void {
+  accept({ sram = null, rtc = null, saveFile = null, cards = {} }: Partial<SaveBytes>): void {
     // A zero-length buffer means "no battery RAM": never create an empty file.
-    if (sram?.length) this.latest.sram = sram;
-    if (rtc?.length) this.latest.rtc = rtc;
-    if (saveFile?.length) this.latest.saveFile = saveFile;
+    for (const [kind, bytes] of Object.entries(this.byKind({ sram, rtc, saveFile, cards }))) {
+      if (bytes?.length) this.latest[kind] = bytes;
+    }
     this.retries = 0;
     this.schedule();
   }
@@ -104,10 +122,11 @@ export class SramSync {
     return `${this.dir}/${this.nameOf(kind, bytes)}`;
   }
 
-  private nameOf(kind: Kind, bytes: Uint8Array): string {
+  private nameOf(kind: Kind, bytes: Uint8Array | null): string {
     if (kind === "rtc") return this.names.rtc;
     if (kind === "saveFile") return this.names.saveFile ?? "";
-    return sramToWrite(this.facts, bytes.length) === "webSram" ? this.names.webSram : this.names.sram;
+    if (kind !== "sram") return kind;
+    return sramToWrite(this.facts, bytes?.length ?? 0) === "webSram" ? this.names.webSram : this.names.sram;
   }
 
   private dirty(kind: Kind): Uint8Array | null {
@@ -117,7 +136,7 @@ export class SramSync {
   }
 
   private async writeDirty(): Promise<void> {
-    for (const kind of KINDS) {
+    for (const kind of Object.keys(this.latest)) {
       const bytes = this.dirty(kind);
       if (!bytes) continue;
       const path = this.pathOf(kind, bytes);
@@ -155,7 +174,7 @@ export class SramSync {
     clearTimeout(this.retryTimer);
     await this.schedule();
     const parked: string[] = [];
-    for (const kind of KINDS) {
+    for (const kind of Object.keys(this.latest)) {
       const bytes = this.dirty(kind);
       if (!bytes) continue;
       const path = this.pathOf(kind, bytes);

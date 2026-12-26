@@ -55,7 +55,7 @@ export async function ownPlayCore(system: WebSystem): Promise<OwnPlayCore | null
     id: core.id,
     displayName: core.displayName,
     wasmUrl,
-    names: { ...(await dataFileNames()), sram: core.sramFile, rtc: core.rtcFile, saveFile: core.saveFile },
+    names: { ...(await dataFileNames()), sram: core.sramFile, rtc: core.rtcFile, saveFile: core.saveFile, hasCardFiles: core.hasCardFiles },
     padActions: [...system.padActions, ...core.extraPadActions.filter((action) => !system.padActions.includes(action))],
     coreLayerId: core.id,
     unsettledSram: core.unsettledSram,

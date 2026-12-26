@@ -47,6 +47,8 @@ export interface DataFileNames {
   rtc: string;
   /** Second save file of a core that has one (memory card 2). */
   saveFile?: string | null;
+  /** The core has memory cards named after the game (wasm `is_card_file_name`). */
+  hasCardFiles?: boolean;
 }
 
 let fileNames: Promise<DataFileNames> | null = null;

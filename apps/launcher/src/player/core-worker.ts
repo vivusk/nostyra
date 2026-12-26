@@ -12,6 +12,11 @@ import type { FromWorker, GameStart, SavedMemory, ToAudio, ToWorker } from "./wo
 const FAST_FORWARD_BUDGET = 11;
 const KINDS = Object.keys(MEMORY) as MemoryKind[];
 
+function memoryOf(core: CoreModule): SavedMemory {
+  const kinds = Object.fromEntries(KINDS.map((kind) => [kind, core.readMemory(kind)])) as Record<MemoryKind, Uint8Array | null>;
+  return { ...kinds, cards: Object.fromEntries(core.namedFiles().map((name, index) => [name, core.readNamedFile(index)])) };
+}
+
 const post = (message: FromWorker) => self.postMessage(message);
 
 class Game {
@@ -76,7 +81,7 @@ class Game {
   }
 
   memory(): SavedMemory {
-    return Object.fromEntries(KINDS.map((kind) => [kind, this.core.readMemory(kind)])) as SavedMemory;
+    return memoryOf(this.core);
   }
 
   async handle(message: Exclude<ToWorker, { type: "start" }>): Promise<void> {
@@ -128,8 +133,12 @@ async function start(game: GameStart, canvas: OffscreenCanvas, audio: MessagePor
     const saved = game.memory[kind];
     if (saved && !core.writeMemory(kind, saved)) console.warn(`the game has no room for its saved ${kind} (${saved.length} bytes)`);
   }
+  core.namedFiles().forEach((name, index) => {
+    const saved = game.memory.cards[name];
+    if (saved && !core.writeNamedFile(index, saved)) console.warn(`${name} does not fit the memory card (${saved.length} bytes)`);
+  });
   // As the files say, before the state brings its own.
-  const memory = Object.fromEntries(KINDS.map((kind) => [kind, core.readMemory(kind)])) as SavedMemory;
+  const memory = memoryOf(core);
   if (game.loadState && !core.loadState(game.loadState)) notices.push("The save state cannot be loaded. Started fresh.");
   const message = core.takeMessage();
   if (message) notices.push(message);

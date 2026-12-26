@@ -29,6 +29,9 @@ interface CoreExports {
   web_sample_count(): number;
   web_read_memory(kind: number): number;
   web_write_memory(kind: number): number;
+  web_named_file_name(index: number): number;
+  web_read_named_file(index: number): number;
+  web_write_named_file(index: number): number;
   web_save_state(): number;
   web_load_state(): number;
   web_take_message(): number;
@@ -177,6 +180,27 @@ export class CoreModule {
   writeMemory(kind: MemoryKind, bytes: Uint8Array): boolean {
     this.put(bytes);
     return this.core.web_write_memory(MEMORY[kind]) !== 0;
+  }
+
+  /** Names of the save files that the core names after the game (memory cards). */
+  namedFiles(): string[] {
+    const names: string[] = [];
+    for (;;) {
+      const length = this.core.web_named_file_name(names.length);
+      if (length === 0) return names;
+      names.push(decoder.decode(this.take(length)));
+    }
+  }
+
+  /** A copy; `index` as in `namedFiles`. */
+  readNamedFile(index: number): Uint8Array<ArrayBuffer> {
+    return this.take(this.core.web_read_named_file(index));
+  }
+
+  /** False: the file has another length than the memory. */
+  writeNamedFile(index: number, bytes: Uint8Array): boolean {
+    this.put(bytes);
+    return this.core.web_write_named_file(index) !== 0;
   }
 
   saveState(): Uint8Array<ArrayBuffer> | null {
