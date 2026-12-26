@@ -9,6 +9,7 @@
 
 use std::collections::VecDeque;
 use std::ops::Range;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -22,6 +23,10 @@ use crate::vi::{Line, Screen, Vi};
 const ENOUGH: u64 = 8000;
 /// Then the other side has to wait.
 const LONGEST_QUEUE: usize = 256;
+/// So long the machine waits without going to sleep. A phone chooses the clock of a processor by
+/// how busy it is. With the work shared by two, and one of them asleep, it halves the clock,
+/// and two threads are slower than one. Longer than what a picture takes at a playable speed.
+const AWAKE: Duration = Duration::from_millis(50);
 /// The bytes of a page and its hidden bits.
 const SENT_PAGE: usize = PAGE + PAGE / 2;
 /// Pages that are brought back at once, because programs read on.
@@ -77,6 +82,8 @@ struct Shared {
     desk: Mutex<Desk>,
     for_helper: Condvar,
     for_machine: Condvar,
+    /// Changes whenever there may be something for the machine.
+    news: AtomicU64,
 }
 
 impl Shared {
@@ -86,22 +93,34 @@ impl Shared {
 
     /// Waits until the helper has something.
     fn wait_for<T>(&self, mut look: impl FnMut(&mut Desk) -> Option<T>) -> T {
-        let mut desk = self.desk();
+        let start = Instant::now();
         loop {
+            let news = self.news.load(Ordering::Acquire);
+            let mut desk = self.desk();
             if let Some(found) = look(&mut desk) {
                 return found;
             }
             assert!(!desk.has_ended, "the drawing thread has failed");
-            desk.machine_waits = true;
-            desk = self
-                .for_machine
-                .wait(desk)
-                .unwrap_or_else(PoisonError::into_inner);
-            desk.machine_waits = false;
+            if start.elapsed() < AWAKE {
+                drop(desk);
+                while self.news.load(Ordering::Acquire) == news && start.elapsed() < AWAKE {
+                    (0..64).for_each(|_| std::hint::spin_loop());
+                    // The helper may need this very processor.
+                    std::thread::yield_now();
+                }
+            } else {
+                desk.machine_waits = true;
+                desk = self
+                    .for_machine
+                    .wait(desk)
+                    .unwrap_or_else(PoisonError::into_inner);
+                desk.machine_waits = false;
+            }
         }
     }
 
     fn tell_machine(&self, desk: &Desk) {
+        self.news.fetch_add(1, Ordering::Release);
         if desk.machine_waits {
             self.for_machine.notify_one();
         }
@@ -113,8 +132,9 @@ struct End<'a>(&'a Shared);
 
 impl Drop for End<'_> {
     fn drop(&mut self) {
-        self.0.desk().has_ended = true;
-        self.0.for_machine.notify_one();
+        let mut desk = self.0.desk();
+        desk.has_ended = true;
+        self.0.tell_machine(&desk);
     }
 }
 
@@ -601,6 +621,51 @@ impl Drop for Helper {
         if let Some(thread) = self.thread.take() {
             // It has failed before if this is an error, and the machine has heard of it.
             let _ = thread.join();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Gives an answer after some time, and says whether the machine was asleep by then.
+    fn answer_after(time: Duration) -> bool {
+        let shared = Shared::default();
+        std::thread::scope(|scope| {
+            let helper = scope.spawn(|| {
+                std::thread::sleep(time);
+                let mut desk = shared.desk();
+                desk.answer = Some(vec![1]);
+                shared.tell_machine(&desk);
+                desk.machine_waits
+            });
+            assert_eq!(shared.wait_for(|desk| desk.answer.take()), [1]);
+            helper.join().unwrap()
+        })
+    }
+
+    #[test]
+    fn the_machine_stays_awake_for_a_short_wait() {
+        // More than once, because something else may keep the helper busy.
+        assert!((0..10).any(|_| !answer_after(Duration::from_millis(5))));
+        assert!(answer_after(AWAKE * 3));
+    }
+
+    /// Whether the machine is awake or not, it hears of it when the helper fails.
+    #[test]
+    fn nobody_waits_for_a_helper_that_has_failed() {
+        for time in [Duration::ZERO, AWAKE * 2] {
+            let shared = Shared::default();
+            let result = std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    let _end = End(&shared);
+                    std::thread::sleep(time);
+                });
+                let wait = || shared.wait_for(|desk| desk.answer.take());
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(wait))
+            });
+            assert!(result.is_err());
         }
     }
 }
