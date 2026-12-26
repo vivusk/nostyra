@@ -1,6 +1,9 @@
 //! All functions of the system that programs can call, by the number that stands for their
-//! name: the first four bytes of its SHA-1. Those that came with later versions of the system
-//! have a number of their own.
+//! name: the first four bytes of its SHA-1. Three have other numbers. They
+//! come from the list of imports of a game, which names only their library, and what they do
+//! from how that game calls them: 342061E5 gets the number of a version (0x03070010) right
+//! before `sceKernelSetCompilerVersion`, EBD177D6 the speeds of the clock, the processor and
+//! the bus, and 8F2DF740 is the last call on the way out of the program.
 
 use super::blocks as b;
 use super::files as f;
@@ -75,7 +78,6 @@ static FUNCTIONS: &[Function] = &[
     plain(0x17C1_684E, "sceKernelReferThreadStatus", t::refer),
     plain(0x1839_852A, "sceKernelMemcpy", u::copy_memory),
     plain(0x1B38_5D8F, "sceIoLseek32Async", f::seek_short_async),
-    plain(0x1B42_17BC, "sceKernelSetCompiledSdkVersion606", u::nothing),
     plain(0x1C0D_95A6, "sceGeListEnQueueHead", g::enqueue_head),
     plain(0x1F40_11E6, "sceCtrlSetSamplingMode", u::nothing),
     plain(0x1F67_52AD, "sceGeEdramGetSize", g::memory_size),
@@ -102,17 +104,15 @@ static FUNCTIONS: &[Function] = &[
     plain(0x2D53_F36E, "sceAudioOutput2OutputBlocking", a::output_whole),
     plain(0x2E09_11AA, "sceKernelUnloadModule", u::unload_module),
     plain(0x30FD_48F0, "sceKernelPollEventFlag", s::poll_event_flag),
-    plain(0x315A_D3A0, "sceKernelSetCompiledSdkVersion380_390", u::nothing),
     plain(0x3251_EA56, "sceIoPollAsync", f::poll_async),
     open(0x328C_546A, "sceKernelWaitEventFlagCB", s::wait_event_flag),
     plain(0x33D4_AB37, "__sceSasRevType", u::nothing),
     plain(0x340B_7686, "sceUmdGetDiscInfo", u::disc_info),
-    plain(0x3420_61E5, "sceKernelSetCompiledSdkVersion370", u::nothing),
+    plain(0x3420_61E5, "SysMemUserForUser_342061E5", u::nothing),
     plain(0x349D_6D6C, "sceKernelCheckCallback", t::check_callback),
     plain(0x34B7_8343, "sceUtilityGetSystemParamString", u::system_text),
     plain(0x34B9_FA9E, "sceKernelDcacheWritebackInvalidateRange", u::nothing),
     plain(0x34F9_C463, "scePowerGetPllClockFrequencyInt", u::main_clock),
-    plain(0x3566_9D4C, "sceKernelSetCompiledSdkVersion603_605", u::nothing),
     open(0x35DB_D746, "sceIoWaitAsyncCB", f::wait_async),
     plain(0x369E_D59D, "sceKernelGetSystemTimeLow", t::time_low),
     plain(0x36AA_6E91, "sceImposeSetLanguageMode", u::nothing),
@@ -208,7 +208,6 @@ static FUNCTIONS: &[Function] = &[
     open(0x77ED_8B3A, "sceDisplayWaitVblankStartMultiCB", g::wait_many_gaps),
     plain(0x780F_88D1, "sceAtracGetAtracID", u::open_music),
     plain(0x787D_04D5, "__sceSasSetPause", u::nothing),
-    plain(0x7893_F79A, "sceKernelSetCompiledSdkVersion600_602", u::nothing),
     plain(0x79D1_C3FA, "sceKernelDcacheWritebackAll", u::nothing),
     plain(0x7A20_E7AF, "sceAtracSetDataAndGetID", u::open_music),
     plain(0x7E65_B999, "sceKernelCancelAlarm", t::cancel_alarm),
@@ -231,10 +230,9 @@ static FUNCTIONS: &[Function] = &[
     plain(0x8C1E_027D, "sceMpegGetPcmAu", v::next_sound),
     open(0x8EB9_EC49, "sceDisplayWaitVblankCB", g::wait_gap),
     plain(0x8EF0_8FCE, "sceUmdWaitDriveStat", u::nothing),
-    plain(0x8F2D_F740, "sceKernelStopUnloadSelfModuleWithStatus", t::exit_and_delete),
+    plain(0x8F2D_F740, "ModuleMgrForUser_8F2DF740", t::exit_and_delete),
     plain(0x8FFD_F9A2, "sceKernelCancelSema", s::cancel_semaphore),
     plain(0x9123_54A7, "sceKernelRotateThreadReadyQueue", t::rotate),
-    plain(0x91DE_343C, "sceKernelSetCompiledSdkVersion500_505", u::nothing),
     plain(0x91E4_F6A7, "sceKernelLibcClock", u::libc_clock),
     plain(0x920F_104A, "sceKernelIcacheInvalidateAll", u::nothing),
     plain(0x94AA_61EE, "sceKernelGetThreadCurrentPriority", t::current_priority),
@@ -353,8 +351,7 @@ static FUNCTIONS: &[Function] = &[
     plain(0xEA74_8E31, "sceKernelChangeCurrentThreadAttr", t::change_attributes),
     plain(0xEADB_1BD7, "sceKernelPowerLock", u::nothing),
     plain(0xEB09_2469, "sceIoDclose", f::close),
-    plain(0xEBD1_77D6, "scePowerSetClockFrequency350", u::set_clock),
-    plain(0xEBD5_C3E6, "sceKernelSetCompiledSdkVersion395", u::nothing),
+    plain(0xEBD1_77D6, "scePower_EBD177D6", u::set_clock),
     plain(0xED14_10E0, "sceKernelDeleteFpl", s::delete_fixed_pool),
     plain(0xEDBA_5844, "sceKernelDeleteCallback", t::delete_callback),
     plain(0xEEDA_2E54, "sceDisplayGetFrameBuf", g::get_frame),
