@@ -78,6 +78,11 @@ impl Code {
         self.page = u32::MAX;
     }
 
+    /// Other memory may lie outside of plain memory now.
+    pub fn forget_all_elsewhere(&mut self) {
+        self.wipe(self.pages[ELSEWHERE]);
+    }
+
     pub fn has_left_page(&self) -> bool {
         self.page == u32::MAX
     }

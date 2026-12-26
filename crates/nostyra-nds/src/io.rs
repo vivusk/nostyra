@@ -217,6 +217,7 @@ impl Console {
     fn memory_moved(&mut self) {
         for side in [ARM9, ARM7] {
             self.end_turn(side);
+            self.cores[side].code.forget_all_elsewhere();
             self.cores[side].code.leave_page();
         }
     }

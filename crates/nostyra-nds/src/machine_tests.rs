@@ -129,7 +129,6 @@ fn a_talking_processor_keeps_up_with_the_other() {
     }
 }
 
-/// A capture writes over the page in which the ARM7 runs, in the middle of its instruction.
 #[test]
 fn a_processor_sees_what_the_other_one_wrote_a_little_earlier() {
     let mut console = quiet();
@@ -175,6 +174,7 @@ fn a_sleeping_processor_wakes_at_the_time_of_the_call() {
     }
 }
 
+/// A capture writes over the page in which the ARM7 runs, in the middle of its instruction.
 #[test]
 fn captured_sound_may_hit_the_running_program() {
     let mut console = quiet();
@@ -722,5 +722,34 @@ fn code_in_overlapping_banks_is_decoded_anew() {
     assert_eq!(added(&mut console), 1);
     // add r5, r5, #0x100, through a mirror
     put(&mut console, at + 0x8_0000, &[0xE285_5C01]);
+    assert_eq!(added(&mut console), 0x100);
+}
+
+/// One of the banks gets other code while it is plain memory.
+#[test]
+fn code_in_overlapping_banks_may_change_elsewhere() {
+    const BANK_A: u32 = 0x0680_0000;
+    const BANK_B: u32 = 0x0682_0000;
+    let mut console = quiet();
+    let map = |console: &mut Console, value| {
+        console.write_io(ARM9, 0x0400_0240, value, 0xFFFF, 0);
+    };
+    map(&mut console, 0x8080);
+    // add r5, r5, #1; bx lr
+    put(&mut console, BANK_A, &[0xE285_5001, 0xE12F_FF1E]);
+    put(&mut console, BANK_B, &[0, 0]);
+    put(&mut console, PROGRAM, &[FOREVER]);
+    let added = |console: &mut Console| {
+        console.cores[ARM9].cpu.r[5] = 0;
+        console.cores[ARM9].cpu.r[14] = PROGRAM;
+        go::<ARM9>(console, 0x0600_0000, 100);
+        console.cores[ARM9].cpu.r[5]
+    };
+    map(&mut console, 0x8181);
+    assert_eq!(added(&mut console), 1);
+    map(&mut console, 0x8080);
+    // add r5, r5, #0x100
+    put(&mut console, BANK_A, &[0xE285_5C01]);
+    map(&mut console, 0x8181);
     assert_eq!(added(&mut console), 0x100);
 }
