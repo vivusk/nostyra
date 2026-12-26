@@ -10,6 +10,7 @@ use std::path::Path;
 use chd::metadata::Metadata;
 use chd::Chd;
 
+use crate::chd_file::open_chd_file;
 use crate::chd_gd_tracks::{track_field, track_table, ChdTrackEntry};
 use crate::disc_sector_reader::{DiscReader, SectorData, SECTOR_DATA_BYTES};
 use crate::DiscError;
@@ -43,7 +44,7 @@ impl ChdTrackReader {
         path: &Path,
         pick: impl FnOnce(&[ChdTrackEntry]) -> Option<&ChdTrackEntry>,
     ) -> Result<Self, DiscError> {
-        let mut chd = Chd::open(BufReader::new(content_file_source::open(path)?), None)?;
+        let mut chd = open_chd_file(path)?;
         let hunk_bytes = u64::from(chd.header().hunk_size());
         if hunk_bytes == 0 || hunk_bytes > MAX_HUNK_BYTES || hunk_bytes % CHD_FRAME_BYTES != 0 {
             return Err(DiscError::Format("CHD is not a CD image (hunk size)"));

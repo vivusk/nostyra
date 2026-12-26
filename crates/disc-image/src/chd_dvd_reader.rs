@@ -9,6 +9,7 @@ use std::path::Path;
 use chd::metadata::Metadata;
 use chd::Chd;
 
+use crate::chd_file::open_chd_file;
 use crate::chd_gd_tracks::track_table;
 use crate::chd_track_reader::ChdTrackReader;
 use crate::disc_sector_reader::{DiscReader, SectorData, SECTOR_DATA_BYTES};
@@ -28,7 +29,7 @@ pub struct ChdDvdReader {
 
 /// Opens a `.chd`: a DVD image as plain sectors, a CD/GD image's track 1 otherwise.
 pub fn open_chd(path: &Path) -> Result<Box<dyn DiscReader>, DiscError> {
-    let mut chd = Chd::open(BufReader::new(content_file_source::open(path)?), None)?;
+    let mut chd = open_chd_file(path)?;
     let metas: Vec<Metadata> = chd.metadata_refs().try_into()?;
     let dvd =
         chd.header().unit_bytes() as usize == SECTOR_DATA_BYTES && track_table(&metas).is_empty();

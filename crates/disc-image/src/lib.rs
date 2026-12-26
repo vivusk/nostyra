@@ -39,6 +39,7 @@ mod cd_image_layouts;
 pub mod cdi_image;
 mod cdi_track_table;
 pub mod chd_dvd_reader;
+mod chd_file;
 mod chd_gd_tracks;
 mod chd_track_list;
 pub mod chd_track_reader;
