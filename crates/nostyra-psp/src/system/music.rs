@@ -208,7 +208,9 @@ struct Buffer {
     turn: u32,
     /// Bytes there that were not decoded.
     left: u32,
-    /// Where the next bytes go, and where that ends.
+    /// Where the next bytes go, and where that ends. It is behind the end if a part of a block
+    /// is there, whose rest has no room: that part has to go to the beginning, but the first
+    /// block is still needed there.
     to: u32,
     to_turn: u32,
     /// Where they are in the file.
@@ -228,13 +230,15 @@ impl Buffer {
 
     /// Goes on writing at the beginning when there is no room for another block.
     fn turn_back(&mut self, block: u32) {
-        if self.to >= self.to_turn {
+        if self.to == self.to_turn {
             (self.to, self.to_turn) = (0, self.whole(block));
         }
     }
 
     fn free(&self) -> u32 {
-        if self.left > 0 && self.to <= self.at {
+        if self.to > self.to_turn {
+            0
+        } else if self.left > 0 && self.to <= self.at {
             self.at - self.to
         } else {
             self.to_turn - self.to
@@ -246,7 +250,7 @@ impl Buffer {
             && self.left <= self.size
             && self.at <= self.turn
             && self.turn <= self.size
-            && self.to <= self.to_turn
+            && self.to <= self.size
             && self.to_turn <= self.size
     }
 }
@@ -282,7 +286,7 @@ impl StateItem for Music {
                 && self.buffer.is_sane()
                 && self.buffer.from <= song.end
                 && self.sample <= song.length
-                && self.block <= song.blocks()
+                && self.is_near()
         };
         if codec.is_loading() && self.is_set && !is_sane() {
             self.is_set = false;
@@ -293,11 +297,25 @@ impl StateItem for Music {
 pub type Player = [Music; PLACES];
 
 impl Music {
+    /// Whether the next block is the one with the next sample, or one of the few before it.
+    fn is_near(&self) -> bool {
+        const MOST_BEFORE: u32 = 66;
+        let [block, _] = self.song.place(self.sample);
+        let is_over = self.sample == self.song.length;
+        (block.saturating_sub(MOST_BEFORE)..=block + u32::from(is_over)).contains(&self.block)
+    }
+
+    /// Whether the loop comes once more after what is in the buffer.
+    fn repeats(&self) -> bool {
+        let song = &self.song;
+        let more = self.loops < 0 || self.loops > self.buffer.loops as i32;
+        song.has_loop && more && song.place(self.sample)[0] <= song.place(song.repeat[1])[0]
+    }
+
     /// Whether the program can add more: up to which place of the file, if it can.
     fn wanted(&self) -> Option<u32> {
         let (song, buffer) = (&self.song, &self.buffer);
-        let repeats = self.loops < 0 || self.loops > buffer.loops as i32;
-        let end = if song.has_loop && repeats && buffer.from < song.loop_end() {
+        let end = if self.repeats() && buffer.from < song.loop_end() {
             song.loop_end()
         } else {
             song.end
@@ -319,12 +337,32 @@ impl Music {
         buffer.to += size;
         buffer.from += size;
         buffer.turn_back(song.format.block);
-        // What comes next may be the beginning of the loop.
-        let repeats = self.loops < 0 || self.loops > buffer.loops as i32;
-        if song.has_loop && repeats && buffer.from == song.loop_end() {
-            buffer.from = song.offset(song.first_block(song.repeat[0]));
-            buffer.loops += 1;
+        self.begin_loop();
+    }
+
+    /// Asks for the beginning of the loop if its end is in the buffer. What is there behind
+    /// the end, from before anybody knew that there is a loop to play, does not count any more.
+    fn begin_loop(&mut self) {
+        let song = self.song;
+        let repeats = self.repeats();
+        let buffer = &mut self.buffer;
+        let Some(behind) = buffer.from.checked_sub(song.loop_end()) else {
+            return;
+        };
+        if buffer.is_whole || !repeats || behind > buffer.left {
+            return;
         }
+        buffer.left -= behind;
+        if behind <= buffer.to {
+            buffer.to -= behind;
+        } else {
+            // Back into the turn in which blocks are read.
+            buffer.to = (buffer.turn + buffer.to).saturating_sub(behind);
+            buffer.to_turn = buffer.turn;
+        }
+        buffer.turn_back(song.format.block);
+        buffer.from = song.offset(song.first_block(song.repeat[0]));
+        buffer.loops += 1;
     }
 
     /// Blocks that are left.
@@ -348,12 +386,13 @@ impl Music {
             if buffer.left < size {
                 return None;
             }
-            if buffer.at + size > buffer.turn {
-                (buffer.at, buffer.turn) = (0, buffer.whole(size));
-            }
             let at = buffer.at;
             buffer.at += size;
             buffer.left -= size;
+            // At once: what is free is counted from there.
+            if buffer.at + size > buffer.turn {
+                (buffer.at, buffer.turn) = (0, buffer.whole(size));
+            }
             at
         };
         self.block += 1;
@@ -372,14 +411,29 @@ impl Music {
     fn decode(&mut self, c: &mut Console) -> Option<[[i16; 2]; SAMPLES]> {
         let address = self.next_block()?;
         c.spend(4 * self.song.step());
+        let mut block = vec![0; self.song.format.block as usize];
+        c.copy_bytes(address, &mut block);
+        self.move_part(c);
         if self.song.is_plus {
             return Some([[0; 2]; SAMPLES]);
         }
-        let mut block = vec![0; self.song.format.block as usize];
-        c.copy_bytes(address, &mut block);
         // One that cannot be read is silent, and the music goes on.
         let (_, samples) = self.decoder.decode(self.song.format, &block);
         Some(samples)
+    }
+
+    /// Moves the part of a block behind the end of the first turn to the beginning, once there
+    /// is room for it.
+    fn move_part(&mut self, c: &mut Console) {
+        let buffer = &mut self.buffer;
+        let part = buffer.to.saturating_sub(buffer.to_turn);
+        let is_free = part <= buffer.at || buffer.left <= part;
+        if buffer.is_whole || part == 0 || !is_free {
+            return;
+        }
+        let bytes = c.read_bytes(buffer.address.wrapping_add(buffer.to_turn), part as usize);
+        c.write_bytes(buffer.address, &bytes);
+        (buffer.to, buffer.to_turn) = (part, buffer.whole(self.song.format.block));
     }
 
     /// Goes to a sample. The buffer is ready for that.
@@ -453,20 +507,15 @@ impl Music {
             },
             ..Self::default()
         };
-        self.go_to(0, c);
-        let buffer = &mut self.buffer;
-        if !buffer.is_whole && given >= turn {
-            // The beginning of a block that has no room there. The first one is not needed
-            // any more.
-            let rest = c.read_bytes(address.wrapping_add(turn), (given - turn) as usize);
-            c.write_bytes(address, &rest);
-            (buffer.to, buffer.to_turn) = (given - turn, buffer.whole(block));
-        }
+        self.buffer.turn_back(block);
+        self.move_part(c);
+        // The buffer begins with the first block, whatever is before the first sample.
+        self.catch_up(c);
     }
 }
 
 /// What a program has read of a file, and looks at.
-const HEAD: u32 = 0x400;
+const HEAD: u32 = 0x4000;
 
 impl Console {
     /// The piece of music with the number in the first argument.
@@ -732,6 +781,7 @@ pub fn set_loops(c: &mut Console) -> u32 {
     match c.music() {
         Ok(music) if music.song.has_loop => {
             music.loops = loops;
+            music.begin_loop();
             0
         }
         Ok(_) => NO_LOOP,
@@ -793,6 +843,7 @@ pub fn reset(c: &mut Console) -> u32 {
         if given > whole.min(song.end - from) {
             return MORE_THAN_ROOM;
         }
+        music.sample = sample;
         music.buffer = Buffer {
             at: 0,
             turn: whole,

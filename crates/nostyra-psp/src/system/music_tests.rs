@@ -240,6 +240,204 @@ fn wrong_calls_get_the_errors_of_a_console() {
     }
 }
 
+/// A song of other lengths, made of the blocks of `SONG`.
+#[derive(Clone, Copy, Debug)]
+struct Shape {
+    blocks: u32,
+    /// Samples before the first one, and samples that are heard.
+    before: u32,
+    length: u32,
+    repeat: Option<[u32; 2]>,
+    /// Bytes of a part that nobody knows. It moves the blocks.
+    extra: u32,
+}
+
+const BLOCK: u32 = 192;
+
+impl Shape {
+    fn file(&self) -> Vec<u8> {
+        let mut file = SONG[..12].to_vec();
+        let mut part = |name: &[u8], body: &[u8]| {
+            file.extend(name);
+            file.extend((body.len() as u32).to_le_bytes());
+            file.extend(body);
+        };
+        let bytes = |words: &[u32]| -> Vec<u8> {
+            words.iter().flat_map(|word| word.to_le_bytes()).collect()
+        };
+        part(b"fmt ", &SONG[20..52]);
+        part(b"fact", &bytes(&[self.length, self.before]));
+        if let Some(repeat) = self.repeat {
+            let mut body = [0; 15];
+            body[7] = 1;
+            (body[11], body[12]) = (repeat[0] + self.before, repeat[1] + self.before);
+            part(b"smpl", &bytes(&body));
+        }
+        part(b"LIST", &vec![0; self.extra as usize]);
+        let blocks = SONG[SONG.len() - 16 * BLOCK as usize..].iter().copied();
+        let size = (self.blocks * BLOCK) as usize;
+        part(b"data", &blocks.cycle().take(size).collect::<Vec<u8>>());
+        file
+    }
+}
+
+/// How a program plays a song.
+#[derive(Clone, Copy, Debug)]
+struct Plan {
+    /// Bytes in the buffer at first, and its size.
+    given: u32,
+    size: u32,
+    /// It adds at most so many bytes, and only before each of so many blocks.
+    most: u32,
+    every: usize,
+    loops: u32,
+    /// Before which block it goes to which sample.
+    jump: Option<(usize, u32)>,
+}
+
+/// Plays up to 150 blocks: each of them, or what went wrong.
+fn heard(file: &[u8], plan: Plan) -> Result<Vec<Vec<u8>>, String> {
+    let mut c = idle_console();
+    let c = &mut c;
+    c.fill(BUFFER + plan.size, 256, 0xA5);
+    c.write_bytes(BUFFER, &file[..plan.given as usize]);
+    let arguments = [BUFFER, plan.given, plan.size];
+    let id = call(c, "sceAtracSetHalfwayBufferAndGetID", &arguments);
+    assert_eq!(id, ID);
+    call(c, "sceAtracSetLoopNum", &[ID, plan.loops]);
+    let (mut blocks, mut jump) = (Vec::new(), plan.jump);
+    for turn in 0..40_000 {
+        if let Some((_, sample)) = jump.take_if(|jump| jump.0 == blocks.len()) {
+            let arguments = [ID, sample, WORDS];
+            call(c, "sceAtracGetBufferInfoForReseting", &arguments);
+            let [to, count, from] = [0, 4, 12].map(|i| c.read_word(WORDS + i));
+            c.write_bytes(to, &file[from as usize..][..count as usize]);
+            let arguments = [ID, sample, count, 0];
+            assert_eq!(call(c, "sceAtracResetPlayPosition", &arguments), 0);
+        }
+        if turn % plan.every == 0 {
+            let (_, words) = ask(c, "sceAtracGetStreamDataInfo", 3);
+            let count = words[1].min(plan.most);
+            if count > 0 {
+                c.write_bytes(words[0], &file[words[2] as usize..][..count as usize]);
+                let result = call(c, "sceAtracAddStreamData", &[ID, count]);
+                assert_eq!(result, 0);
+            }
+        }
+        let (result, samples, [is_over, _]) = decode(c);
+        match result {
+            0 => blocks.push(samples),
+            0x8063_0023 => {}
+            _ => return Err(format!("{result:x} after {} blocks", blocks.len())),
+        }
+        if is_over != 0 || blocks.len() == 150 {
+            let behind = c.read_bytes(BUFFER + plan.size, 256);
+            assert_eq!(behind, [0xA5; 256], "behind the buffer");
+            return Ok(blocks);
+        }
+    }
+    Err(format!("nothing comes after {} blocks", blocks.len()))
+}
+
+/// However a program fills its buffer, it hears the same as if the whole song was in memory.
+#[test]
+fn all_ways_to_fill_the_buffer_sound_alike() {
+    let rounds = std::env::var("NOISE").map_or(20, |rounds| rounds.parse().unwrap_or(20));
+    let mut state = 11_u64;
+    let mut below = move |end: u32| {
+        state = state.wrapping_mul(0x5851_F42D_4C95_7F2D).wrapping_add(1);
+        (state >> 33) as u32 % end.max(1)
+    };
+    for _ in 0..15 * rounds {
+        let blocks = 6 + below(40);
+        let before = [0, 500, 955, 1024, 1024, 2048, 3000][below(7) as usize];
+        let length = blocks * 1024 - before - 69 - below(1000);
+        let first = below(length);
+        let repeat = [first, first + below(length - first)];
+        let shape = Shape {
+            blocks,
+            before,
+            length,
+            repeat: (below(3) > 0).then_some(repeat),
+            extra: 4 * below(100),
+        };
+        let file = shape.file();
+        let end = file.len() as u32;
+        let data = end - blocks * BLOCK;
+        let size = (data + 3 * BLOCK + below(end)).min(end - 1);
+        let least = data + BLOCK;
+        let plan = Plan {
+            given: [size, least + below(size - least + 1)][below(2) as usize],
+            size,
+            most: [u32::MAX, 40 + below(2000)][below(2) as usize],
+            every: [1, 2, 3, 30][below(4) as usize],
+            loops: [0, 1, 2, u32::MAX][below(4) as usize],
+            jump: (below(3) == 0).then(|| (below(5) as usize, below(length))),
+        };
+        let whole = Plan {
+            given: end,
+            size: end,
+            ..plan
+        };
+        let expected = heard(&file, whole).expect("nothing is missing");
+        let samples = heard(&file, plan);
+        assert!(
+            samples.as_ref() == Ok(&expected),
+            "{:?} {shape:?} {plan:?}",
+            samples.err()
+        );
+    }
+}
+
+/// What PPSSPP tells for the same file: the loop's end counts, although there is more in the
+/// buffer already. It is one byte further there.
+#[test]
+fn a_loop_can_be_wanted_when_its_end_is_in_the_buffer() {
+    let mut c = idle_console();
+    let shape = Shape {
+        blocks: 30,
+        before: 1024,
+        length: 25_000,
+        repeat: Some([2000, 9000]),
+        extra: 0,
+    };
+    let file = shape.file();
+    let data = file.len() as u32 - 30 * BLOCK;
+    let size = data + 14 * BLOCK;
+    c.write_bytes(BUFFER, &file[..size as usize]);
+    let arguments = [BUFFER, size, size];
+    call(&mut c, "sceAtracSetHalfwayBufferAndGetID", &arguments);
+    call(&mut c, "sceAtracSetLoopNum", &[ID, 1]);
+    let (_, words) = ask(&mut c, "sceAtracGetStreamDataInfo", 3);
+    let end = data + 10 * BLOCK;
+    assert_eq!(words, [BUFFER + end, size - end, data + BLOCK]);
+}
+
+/// A part of a block does not fit at the end of the buffer. It goes to the beginning, but not
+/// over the first block.
+#[test]
+fn the_first_block_is_heard_before_something_is_written_there() {
+    let mut c = idle_console();
+    let shape = Shape {
+        blocks: 30,
+        before: 0,
+        length: 30_000,
+        repeat: None,
+        extra: 0,
+    };
+    let file = shape.file();
+    let data = file.len() as u32 - 30 * BLOCK;
+    let size = data + 5 * BLOCK - 8;
+    c.write_bytes(BUFFER, &file[..size as usize]);
+    let arguments = [BUFFER, size, size];
+    call(&mut c, "sceAtracSetHalfwayBufferAndGetID", &arguments);
+    let (_, words) = ask(&mut c, "sceAtracGetStreamDataInfo", 3);
+    assert_eq!(words[1..], [0, size]);
+    decode(&mut c);
+    let (_, words) = ask(&mut c, "sceAtracGetStreamDataInfo", 3);
+    assert_eq!(words, [BUFFER + BLOCK - 8, data + 8, size]);
+}
+
 /// Heads of files, calls and states of noise.
 #[test]
 fn noise_does_no_harm() {
