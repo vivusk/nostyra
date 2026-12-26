@@ -1,0 +1,638 @@
+//! Draws faces into a band of rows, eight dots at a time.
+//!
+//! A band holds colours with eight bits per channel, whatever the picture in video memory has;
+//! what does not fit there is cut off as soon as a dot is written.
+
+// Loops over the lanes of several arrays read better with a number.
+#![allow(clippy::needless_range_loop)]
+
+use crate::face::{plane, Face, Plane};
+use crate::geometry::{Baked, BAND};
+use crate::style::{compare, Blend, ColorTest, Look, Style};
+use crate::texture::Texels;
+
+/// Dots that are worked on together.
+const LANES: usize = 8;
+
+type Words = [u32; LANES];
+type Shorts = [u16; LANES];
+type Reals = [f32; LANES];
+/// Red, green, blue and alpha.
+type Colors = [Shorts; 4];
+
+/// The numbers of the lanes. The compiler must not know them, or else it makes something
+/// different of every lane.
+struct Steps {
+    whole: [u16; LANES],
+    real: Reals,
+}
+
+impl Steps {
+    fn new() -> Self {
+        std::hint::black_box(Self {
+            whole: [0, 1, 2, 3, 4, 5, 6, 7],
+            real: [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0],
+        })
+    }
+}
+
+pub struct Band {
+    /// Dots from one row to the next, with some to spare.
+    pub wide: usize,
+    pub first_row: usize,
+    pub colors: Vec<u32>,
+    pub depths: Vec<u16>,
+    steps: Steps,
+    /// Dots that were looked at.
+    pub dots: u64,
+}
+
+#[inline(always)]
+fn lanes<T: Copy + Default, U>(from: &[U; LANES], what: impl Fn(&U) -> T) -> [T; LANES] {
+    let mut to = [T::default(); LANES];
+    for lane in 0..LANES {
+        to[lane] = what(&from[lane]);
+    }
+    to
+}
+
+#[inline(always)]
+fn both<T: Copy + Default, U, V>(
+    a: &[U; LANES],
+    b: &[V; LANES],
+    what: impl Fn(&U, &V) -> T,
+) -> [T; LANES] {
+    let mut to = [T::default(); LANES];
+    for lane in 0..LANES {
+        to[lane] = what(&a[lane], &b[lane]);
+    }
+    to
+}
+
+#[inline(always)]
+fn mask(is: bool) -> u16 {
+    0_u16.wrapping_sub(u16::from(is))
+}
+
+#[inline(always)]
+fn passes(how: u8, a: &Shorts, b: &Shorts) -> Shorts {
+    match how {
+        compare::NEVER => [0; LANES],
+        compare::ALWAYS => [u16::MAX; LANES],
+        2 => both(a, b, |a, b| mask(a == b)),
+        3 => both(a, b, |a, b| mask(a != b)),
+        4 => both(a, b, |a, b| mask(a < b)),
+        5 => both(a, b, |a, b| mask(a <= b)),
+        6 => both(a, b, |a, b| mask(a > b)),
+        _ => both(a, b, |a, b| mask(a >= b)),
+    }
+}
+
+#[inline(always)]
+fn any(mask: &Shorts) -> bool {
+    mask.iter().fold(0, |all, lane| all | lane) != 0
+}
+
+#[inline(always)]
+fn and(a: &Shorts, b: &Shorts) -> Shorts {
+    both(a, b, |a, b| a & b)
+}
+
+#[inline(always)]
+fn choose(mask: &Shorts, a: &Shorts, b: &Shorts) -> Shorts {
+    let mut to = [0; LANES];
+    for lane in 0..LANES {
+        to[lane] = a[lane] & mask[lane] | b[lane] & !mask[lane];
+    }
+    to
+}
+
+#[inline(always)]
+fn split(words: &Words) -> Colors {
+    [
+        lanes(words, |word| (word & 0xFF) as u16),
+        lanes(words, |word| (word >> 8 & 0xFF) as u16),
+        lanes(words, |word| (word >> 16 & 0xFF) as u16),
+        lanes(words, |word| (word >> 24) as u16),
+    ]
+}
+
+#[inline(always)]
+fn unite([red, green, blue, alpha]: &Colors) -> Words {
+    let mut words = [0; LANES];
+    for lane in 0..LANES {
+        words[lane] = u32::from(red[lane])
+            | u32::from(green[lane]) << 8
+            | u32::from(blue[lane]) << 16
+            | u32::from(alpha[lane]) << 24;
+    }
+    words
+}
+
+fn spread(color: u32) -> Colors {
+    color.to_le_bytes().map(|channel| [channel.into(); LANES])
+}
+
+/// Two numbers up to 255 as parts of 1.
+#[inline(always)]
+fn times(a: &Shorts, b: &Shorts) -> Shorts {
+    both(a, b, |a, b| (a.wrapping_mul(*b).wrapping_add(*a)) >> 8)
+}
+
+/// From `a` to `b`, by a part of 255.
+#[inline(always)]
+fn mix(a: &Shorts, b: &Shorts, part: &Shorts) -> Shorts {
+    let mut to = [0; LANES];
+    for lane in 0..LANES {
+        let sum = a[lane]
+            .wrapping_mul(255 - part[lane])
+            .wrapping_add(b[lane].wrapping_mul(part[lane]))
+            .wrapping_add(128);
+        // Divided by 255.
+        to[lane] = sum.wrapping_add(sum >> 8) >> 8;
+    }
+    to
+}
+
+#[inline(always)]
+fn plane(plane: &Plane, across: f32, along: f32, steps: &Steps) -> Reals {
+    let first = plane.at + plane.down * along + plane.right * across;
+    lanes(&steps.real, |step| step * plane.right + first)
+}
+
+/// Numbers up to 255.
+#[inline(always)]
+fn channel(values: &Reals) -> Shorts {
+    lanes(values, |value| (*value as i32).clamp(0, 255) as u16)
+}
+
+/// Whole numbers that are not larger.
+#[inline(always)]
+fn floor(values: &Reals) -> [i32; LANES] {
+    lanes(values, |value| {
+        let whole = *value as i32;
+        // Far below of all textures, the smallest number has nothing under it.
+        whole.wrapping_sub(i32::from(whole as f32 > *value))
+    })
+}
+
+#[inline(always)]
+fn texel(words: &[u32], x: &[i32; LANES], y: &[i32; LANES], wide_bits: u32) -> Words {
+    let mut to = [0; LANES];
+    let Some(last) = words.len().checked_sub(1) else {
+        return to;
+    };
+    for lane in 0..LANES {
+        // The length is a power of two.
+        to[lane] = words[((y[lane] as usize) << wide_bits | x[lane] as usize) & last];
+    }
+    to
+}
+
+#[inline(always)]
+fn wrap(places: &[i32; LANES], bits: u32, clamps: bool) -> [i32; LANES] {
+    let last = (1_i32 << bits) - 1;
+    if clamps {
+        lanes(places, |place| (*place).clamp(0, last))
+    } else {
+        lanes(places, |place| place & last)
+    }
+}
+
+#[inline(always)]
+fn sample(texels: &Texels, look: &Look, is_soft: bool, u: &Reals, v: &Reals) -> Colors {
+    let (wide, high) = (texels.wide_bits, texels.high_bits);
+    if !is_soft {
+        let x = wrap(&floor(u), wide, look.clamps[0]);
+        let y = wrap(&floor(v), high, look.clamps[1]);
+        return split(&texel(&texels.words, &x, &y, wide));
+    }
+    // Sixteenths of a texel.
+    let u = floor(&lanes(u, |u| u * 16.0 - 8.0));
+    let v = floor(&lanes(v, |v| v * 16.0 - 8.0));
+    let next = |place: &[i32; LANES]| lanes(place, |place| (place >> 4) + 1);
+    let x = wrap(&lanes(&u, |u| u >> 4), wide, look.clamps[0]);
+    let y = wrap(&lanes(&v, |v| v >> 4), high, look.clamps[1]);
+    let right = wrap(&next(&u), wide, look.clamps[0]);
+    let below = wrap(&next(&v), high, look.clamps[1]);
+    let (part_x, part_y) = (lanes(&u, |u| *u as u32 & 15), lanes(&v, |v| *v as u32 & 15));
+    let words = [
+        texel(&texels.words, &x, &y, wide),
+        texel(&texels.words, &right, &y, wide),
+        texel(&texels.words, &x, &below, wide),
+        texel(&texels.words, &right, &below, wide),
+    ];
+    let mut pairs = [[0_u32; LANES]; 2];
+    for lane in 0..LANES {
+        let (a, b) = (part_x[lane], part_y[lane]);
+        let parts = [(16 - a) * (16 - b), a * (16 - b), (16 - a) * b, a * b];
+        let (mut low, mut high) = (0, 0);
+        for i in 0..4 {
+            low += (words[i][lane] & 0xFF_00FF) * parts[i];
+            high += (words[i][lane] >> 8 & 0xFF_00FF) * parts[i];
+        }
+        pairs[0][lane] = low;
+        pairs[1][lane] = high;
+    }
+    [
+        lanes(&pairs[0], |pair| (pair >> 8 & 0xFF) as u16),
+        lanes(&pairs[1], |pair| (pair >> 8 & 0xFF) as u16),
+        lanes(&pairs[0], |pair| (pair >> 24) as u16),
+        lanes(&pairs[1], |pair| (pair >> 24) as u16),
+    ]
+}
+
+/// The colour of a texture and that of the face.
+#[inline(always)]
+fn combine(look: &Look, texel: &Colors, color: &Colors) -> Colors {
+    let mut to = *color;
+    let alpha = if look.has_alpha {
+        times(&texel[3], &color[3])
+    } else {
+        color[3]
+    };
+    match look.function {
+        0 => {
+            for i in 0..3 {
+                to[i] = times(&texel[i], &color[i]);
+            }
+            to[3] = alpha;
+        }
+        1 => {
+            for i in 0..3 {
+                to[i] = if look.has_alpha {
+                    mix(&color[i], &texel[i], &texel[3])
+                } else {
+                    texel[i]
+                };
+            }
+        }
+        2 => {
+            let own = spread(look.color);
+            for i in 0..3 {
+                to[i] = mix(&color[i], &own[i], &texel[i]);
+            }
+            to[3] = alpha;
+        }
+        3 => {
+            to[..3].copy_from_slice(&texel[..3]);
+            if look.has_alpha {
+                to[3] = texel[3];
+            }
+        }
+        _ => {
+            for i in 0..3 {
+                to[i] = both(&texel[i], &color[i], |a, b| (a + b).min(255));
+            }
+            to[3] = alpha;
+        }
+    }
+    if look.doubles {
+        for channel in &mut to[..3] {
+            *channel = lanes(channel, |value| (value * 2).min(255));
+        }
+    }
+    to
+}
+
+/// What a colour is multiplied with before two of them are put together.
+#[inline(always)]
+fn factor(which: u8, other: &Shorts, alphas: [&Shorts; 2], fixed: u32) -> Shorts {
+    let from = |part: &Shorts| lanes(part, |part| 255 - part);
+    let twice = |part: &Shorts| lanes(part, |part| (part * 2).min(255));
+    match which {
+        0 => *other,
+        1 => from(other),
+        2 => *alphas[0],
+        3 => from(alphas[0]),
+        4 => *alphas[1],
+        5 => from(alphas[1]),
+        6 => twice(alphas[0]),
+        7 => from(&twice(alphas[0])),
+        8 => twice(alphas[1]),
+        9 => from(&twice(alphas[1])),
+        _ => [fixed as u16 & 0xFF; LANES],
+    }
+}
+
+#[inline(always)]
+fn blend(how: &Blend, color: &mut Colors, below: &Colors) {
+    let alphas = [&color[3].clone(), &below[3]];
+    if (how.how, how.source, how.target) == (0, 2, 3) {
+        for i in 0..3 {
+            color[i] = mix(&below[i], &color[i], alphas[0]);
+        }
+        return;
+    }
+    for i in 0..3 {
+        let part = |which, fixed: u32, other| factor(which, other, alphas, fixed >> (8 * i));
+        let source = part(how.source, how.fixed[0], &below[i]);
+        let target = part(how.target, how.fixed[1], &color[i]);
+        let (a, b) = (times(&color[i], &source), times(&below[i], &target));
+        color[i] = match how.how {
+            0 => both(&a, &b, |a, b| (a + b).min(255)),
+            1 => both(&a, &b, |a, b| a.saturating_sub(*b)),
+            2 => both(&a, &b, |a, b| b.saturating_sub(*a)),
+            3 => both(&color[i], &below[i], |a, b| *a.min(b)),
+            4 => both(&color[i], &below[i], |a, b| *a.max(b)),
+            _ => both(&color[i], &below[i], |a, b| a.abs_diff(*b)),
+        };
+    }
+}
+
+fn logic(how: u8, a: u32, b: u32) -> u32 {
+    match how {
+        0 => 0,
+        1 => a & b,
+        2 => a & !b,
+        3 => a,
+        4 => !a & b,
+        5 => b,
+        6 => a ^ b,
+        7 => a | b,
+        8 => !(a | b),
+        9 => !(a ^ b),
+        10 => !b,
+        11 => a | !b,
+        12 => !a,
+        13 => !a | b,
+        14 => !(a & b),
+        _ => u32::MAX,
+    }
+}
+
+/// What one more is for a stencil with the bits that a format has for it, spread over eight.
+const STENCIL_STEPS: [u16; 4] = [0, 0xFF, 0x11, 1];
+
+fn change_stencil(how: u8, old: &Shorts, reference: u16, format: u32) -> Shorts {
+    let step = STENCIL_STEPS[format as usize & 3];
+    match how {
+        1 => [0; LANES],
+        2 => [reference; LANES],
+        3 => lanes(old, |old| !old & 0xFF),
+        4 => lanes(old, |old| (old + step).min(255)),
+        5 => lanes(old, |old| old.saturating_sub(step)),
+        _ => *old,
+    }
+}
+
+fn color_test(test: &ColorTest, color: &Colors) -> Shorts {
+    let reference = test.reference & test.mask & 0xFF_FFFF;
+    let words = unite(color);
+    lanes(&words, |word| {
+        let is_same = word & test.mask & 0xFF_FFFF == reference;
+        mask(match test.how {
+            0 => false,
+            1 => true,
+            2 => is_same,
+            _ => !is_same,
+        })
+    })
+}
+
+/// What is left of a colour in a picture with fewer bits.
+#[inline(always)]
+fn cut(word: u32, format: u32) -> u32 {
+    // The upper bits of a channel again at its lower end.
+    let again = |keep: u32, shift: u32, low: u32| word & keep | (word & keep) >> shift & low;
+    match format {
+        0 => again(0xF8_00F8, 5, 0x07_0007) | again(0xFC00, 6, 0x0300),
+        1 => again(0xF8_F8F8, 5, 0x07_0707) | ((word >> 31) * 0xFF00_0000),
+        2 => again(0xF0F0_F0F0, 4, 0x0F0F_0F0F),
+        _ => word,
+    }
+}
+
+impl Band {
+    pub fn new() -> Self {
+        Self {
+            wide: 0,
+            first_row: 0,
+            colors: Vec::new(),
+            depths: Vec::new(),
+            steps: Steps::new(),
+            dots: 0,
+        }
+    }
+
+    pub fn set(&mut self, wide: usize, first_row: usize) {
+        self.wide = wide + LANES;
+        self.first_row = first_row;
+        self.colors.resize(self.wide * BAND, 0);
+        self.depths.resize(self.wide * BAND, 0);
+    }
+
+    pub fn draw(&mut self, baked: &Baked) {
+        for &number in &baked.bins[self.first_row / BAND] {
+            let face = &baked.faces[number as usize];
+            let style = &baked.draws[face.style as usize].style;
+            self.face(face, style);
+        }
+    }
+
+    fn face(&mut self, face: &Face, style: &Style) {
+        let from = face.rows[0].max(self.first_row as i32);
+        let to = face.rows[1].min((self.first_row + BAND) as i32);
+        let texels = style.look.as_ref().and_then(|look| {
+            let levels = look.texture.levels();
+            levels.get(usize::from(face.level)).or(levels.last())
+        });
+        let is_fill = style.clears && face.is_plain;
+        for row in from..to {
+            let [from, to] = face.columns(row, &style.clip);
+            if from >= to {
+                continue;
+            }
+            self.dots += (to - from) as u64;
+            if is_fill {
+                self.fill(face, style, row, from as usize..to as usize);
+                continue;
+            }
+            let mut column = from;
+            while column < to {
+                let count = (to - column).min(LANES as i32) as u16;
+                self.group(face, style, texels, row, column, count);
+                column += LANES as i32;
+            }
+        }
+    }
+
+    fn fill(&mut self, face: &Face, style: &Style, row: i32, columns: std::ops::Range<usize>) {
+        let start = (row as usize - self.first_row) * self.wide;
+        let columns = start + columns.start..start + columns.end;
+        let color = cut(face.color, style.format) & style.mask;
+        match style.mask {
+            0 => {}
+            u32::MAX => self.colors[columns.clone()].fill(color),
+            mask => {
+                for word in &mut self.colors[columns.clone()] {
+                    *word = *word & !mask | color;
+                }
+            }
+        }
+        if style.writes_depth {
+            self.depths[columns].fill(face.planes[plane::DEPTH].at as u16);
+        }
+    }
+
+    #[inline(always)]
+    fn group(
+        &mut self,
+        face: &Face,
+        style: &Style,
+        texels: Option<&Texels>,
+        row: i32,
+        column: i32,
+        count: u16,
+    ) {
+        let start = (row as usize - self.first_row) * self.wide + column as usize;
+        let across = (column - face.origin[0]) as f32;
+        let along = (row - face.origin[1]) as f32;
+        let steps = &self.steps;
+        let value = |which: usize| plane(&face.planes[which], across, along, steps);
+        let Some(depths) = self.depths[start..].first_chunk_mut::<LANES>() else {
+            return;
+        };
+        let Some(words) = self.colors[start..].first_chunk_mut::<LANES>() else {
+            return;
+        };
+
+        let covered = lanes(&steps.whole, |lane| mask(*lane < count));
+        let mut depth = [0; LANES];
+        let mut near = covered;
+        if style.writes_depth || style.depth_test != compare::ALWAYS {
+            depth = lanes(&value(plane::DEPTH), |z| (*z as i32).clamp(0, 65535) as u16);
+            near = and(&covered, &passes(style.depth_test, &depth, depths));
+            if !any(&near) && style.stencil.is_none() {
+                return;
+            }
+        }
+
+        let mut color = if face.is_plain {
+            spread(face.color)
+        } else {
+            [0, 1, 2, 3].map(|i| channel(&value(plane::RED + i)))
+        };
+        if let (Some(look), Some(texels)) = (&style.look, texels) {
+            let (mut u, mut v) = (value(plane::U), value(plane::V));
+            if !face.is_even {
+                let far = lanes(&value(plane::NEAR), |near| 1.0 / near);
+                u = both(&u, &far, |a, b| a * b);
+                v = both(&v, &far, |a, b| a * b);
+            }
+            if face.level > 0 {
+                let scale = 1.0 / f32::from(1_u16 << face.level);
+                u = lanes(&u, |u| u * scale);
+                v = lanes(&v, |v| v * scale);
+            }
+            let texel = sample(texels, look, face.is_soft, &u, &v);
+            color = combine(look, &texel, &color);
+        }
+
+        let mut lives = covered;
+        if let Some(test) = &style.alpha_test {
+            let own = lanes(&color[3], |alpha| alpha & u16::from(test.mask));
+            let reference = [u16::from(test.reference & test.mask); LANES];
+            lives = and(&lives, &passes(test.how, &own, &reference));
+        }
+        if let Some(test) = &style.color_test {
+            lives = and(&lives, &color_test(test, &color));
+        }
+        let old = *words;
+        let below = split(&old);
+        let mut writes = and(&lives, &near);
+        let mut stencil = color[3];
+        if let Some(how) = &style.stencil {
+            let bits = u16::from(how.test.mask);
+            let own = [u16::from(how.test.reference) & bits; LANES];
+            let there = lanes(&below[3], |old| old & bits);
+            let holds = passes(how.test.how, &own, &there);
+            let [fails, hidden, seen] = how.changes.map(|change| {
+                change_stencil(change, &below[3], how.test.reference.into(), style.format)
+            });
+            stencil = choose(&holds, &choose(&near, &seen, &hidden), &fails);
+            writes = and(&writes, &holds);
+        }
+        if !any(&writes) && style.stencil.is_none() {
+            return;
+        }
+
+        if style.has_shine {
+            for i in 0..3 {
+                let shine = channel(&value(plane::SHINE + i));
+                color[i] = both(&color[i], &shine, |a, b| (a + b).min(255));
+            }
+        }
+        if let Some(fog) = style.fog {
+            let part = channel(&value(plane::FOG));
+            let fog = spread(fog);
+            for i in 0..3 {
+                color[i] = mix(&fog[i], &color[i], &part);
+            }
+        }
+        if let Some(how) = &style.blend {
+            blend(how, &mut color, &below);
+        }
+        if let Some(matrix) = &style.dither {
+            let line = &matrix[row as usize & 3];
+            for channel in &mut color[..3] {
+                for lane in 0..LANES {
+                    let change = line[(column as usize + lane) & 3];
+                    channel[lane] = (channel[lane] as i16 + change).clamp(0, 255) as u16;
+                }
+            }
+        }
+        if !style.clears {
+            color[3] = stencil;
+        }
+        let mut new = unite(&color);
+        if let Some(how) = style.logic {
+            new = both(&new, &old, |a, b| {
+                logic(how, *a, *b) & 0xFF_FFFF | a & 0xFF00_0000
+            });
+        }
+        // The stencil changes even where the colour does not.
+        let alpha = if style.stencil.is_some() {
+            lives
+        } else {
+            writes
+        };
+        for lane in 0..LANES {
+            let (color, alpha) = (writes[lane] as i16 as u32, alpha[lane] as i16 as u32);
+            let bits = (color & 0xFF_FFFF | alpha & 0xFF00_0000) & style.mask;
+            words[lane] = cut(new[lane] & bits | old[lane] & !bits, style.format);
+        }
+        if style.writes_depth {
+            *depths = choose(&writes, &depth, depths);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mixing_reaches_both_ends() {
+        for a in [0, 1, 77, 255] {
+            for b in [0, 128, 255] {
+                assert_eq!(mix(&[a; 8], &[b; 8], &[0; 8]), [a; 8]);
+                assert_eq!(mix(&[a; 8], &[b; 8], &[255; 8]), [b; 8]);
+            }
+            assert_eq!(times(&[a; 8], &[255; 8]), [a; 8]);
+            assert_eq!(times(&[a; 8], &[0; 8]), [0; 8]);
+        }
+    }
+
+    #[test]
+    fn cut_colors_survive_video_memory() {
+        for word in [0, u32::MAX, 0x1234_5678, 0x89AB_CDEF, 0x7F80_0F70] {
+            for format in 0..3 {
+                let cut = super::cut(word, format);
+                let packed = crate::target::pack(cut, format);
+                let alpha = if format == 0 { 0xFF00_0000 } else { 0 };
+                assert_eq!(crate::texture::unpack(packed, format), cut | alpha);
+            }
+        }
+    }
+}

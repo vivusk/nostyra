@@ -25,7 +25,7 @@ pub type SectorData = [u8; SECTOR_DATA_BYTES];
 
 /// Random access to the user data of a data track, by logical sector (0 = first
 /// sector of the track).
-pub trait DiscReader {
+pub trait DiscReader: Send {
     fn read_user_data(&mut self, lba: u32) -> Result<SectorData, DiscError>;
     /// Sectors readable from sector 0 on.
     fn sector_count(&self) -> u64;

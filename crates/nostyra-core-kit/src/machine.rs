@@ -2,6 +2,7 @@
 
 use std::ffi::{c_uint, CStr};
 use std::ops::Range;
+use std::path::Path;
 
 use crate::libretro_types::DEVICE_JOYPAD;
 use crate::SavedState;
@@ -223,6 +224,11 @@ pub trait Machine: SavedState + Send + Sized {
     fn more_save_files(&mut self) -> Vec<(String, &mut [u8])> {
         Vec::new()
     }
+
+    /// The frontend's save directory, for machines whose programs make files of their own
+    /// there, such as a memory stick. Called once after the start, and not at all where there
+    /// is no directory: then the files are only in memory.
+    fn set_save_directory(&mut self, _directory: &Path) {}
 
     fn discs(&mut self) -> Option<&mut dyn DiscDrive> {
         None

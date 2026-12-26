@@ -361,6 +361,27 @@ load changes every 256 frames: usual (8,400 triangles, half a screen of smoke), 
 (30,000 triangles, 3 screens, the processor always busy) and smoke (3,300 triangles, 6
 screens). No input, no sound. The picture depends on the frame counter only.
 
+nostyra-test-psp-load.elf — Nostyra PSP load program
+====================================================
+
+Author:  Nostyra contributors (self-written, 2026)
+License: GPL-3.0-or-later (full text in ./LICENSE).
+Source:  ./src/build-nostyra-test-psp-load.py with ./src/psp_load_program.py (the
+         program), ./src/psp_test_allegrex.py and, for its patterns,
+         ./src/build-nostyra-test-dreamcast-load.py; Python 3, no toolchain; output
+         is deterministic.
+Rebuild: python test-assets/roms/src/build-nostyra-test-psp-load.py
+SHA1:    nostyra-test-psp-load.elf 6a435c492c84d1f404f6e2dab21f3095bec2f729
+
+A scene as heavy as a 3D game, to measure emulators and compare their pictures
+(nostyra_psp against PPSSPP): a town around the eye, most of it outside of the picture;
+rings with two lights, worms with eight bones, a cloth that the vector unit waves, smoke in
+layers, and work for the processor in a mix of instructions like that of a real game. One
+picture for each sixtieth of a second. The load changes every 256 pictures: usual (222 MHz,
+0.7 million instructions), heavy (222 MHz, 2.6 million), heavy (333 MHz, 4 million) and
+smoke (222 MHz, 0.4 million, and 7 screens of dots). No input, no sound. The picture depends
+on the number of pictures only.
+
 nostyra-test-psp.elf, nostyra-test-psp.iso, nostyra-test-psp.cso,
 nostyra-test-psp/EBOOT.PBP — Nostyra PSP test program and its containers
 =================================================================================

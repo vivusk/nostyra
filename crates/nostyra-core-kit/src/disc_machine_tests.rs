@@ -126,6 +126,10 @@ impl Machine for Player {
         see(format!("now {}", option(c"color").unwrap()));
     }
 
+    fn set_save_directory(&mut self, directory: &Path) {
+        TOLD.set(Some(directory.to_owned()));
+    }
+
     fn reset(&mut self) {}
 
     fn step(&mut self, input: &Input, _: Outputs) {
@@ -188,6 +192,8 @@ export_libretro_core!(Player);
 use exported_libretro_core::*;
 
 thread_local! {
+    /// The save directory, as the machine was told.
+    static TOLD: std::cell::Cell<Option<std::path::PathBuf>> = const { std::cell::Cell::new(None) };
     static SEEN: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     static DISCS: RefCell<Option<&'static DiskControl>> = const { RefCell::new(None) };
     static HAS_NEW_OPTIONS: Cell<bool> = const { Cell::new(false) };
@@ -299,6 +305,7 @@ fn a_machine_with_discs_uses_everything_the_frontend_offers() {
     assert!(load(c"/a.disc"));
     run(200);
     assert_eq!(SEEN.take(), ["rumble 1 0 100"]);
+    assert_eq!(TOLD.take().as_deref(), Some(folder.as_path()));
     let card = folder.join("card of a");
     let data = retro_get_memory_data(MEMORY_SAVE_FILE).cast::<[u8; 4]>();
     assert_eq!(retro_get_memory_size(MEMORY_SAVE_FILE), 4);

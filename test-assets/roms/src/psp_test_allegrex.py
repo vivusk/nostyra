@@ -148,13 +148,14 @@ def module_info(name, stubs):
     return struct.pack("<HH28sIIIII", 0, 0x0101, name.encode("ascii"), 0, 0, 0, *stubs)
 
 
-def elf(segment, entry, modinfo_offset):
+def elf(segment, entry, modinfo_offset, empty=0):
     """ELF32 LE, EM_MIPS, ET_EXEC, one PT_LOAD at BASE from file offset SEG_OFFSET;
-    `modinfo_offset` = module info offset inside `segment`."""
+    `modinfo_offset` = module info offset inside `segment`, `empty` = bytes of zeros
+    behind it that are not in the file."""
     head = bytearray(SEG_OFFSET)
     head[:16] = b"\x7fELF\x01\x01\x01" + bytes(9)
     struct.pack_into("<HHIIIIIHHHHHH", head, 16, 2, 8, 1, entry, 0x34, 0, 0x10A23001,
                      0x34, 0x20, 1, 0x28, 0, 0)
     struct.pack_into("<IIIIIIII", head, 0x34, 1, SEG_OFFSET, BASE,
-                     SEG_OFFSET + modinfo_offset, len(segment), len(segment), 7, 0x10)
+                     SEG_OFFSET + modinfo_offset, len(segment), len(segment) + empty, 7, 0x10)
     return bytes(head) + segment

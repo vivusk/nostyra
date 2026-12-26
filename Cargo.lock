@@ -4366,6 +4366,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "nostyra-psp"
+version = "0.8.0"
+dependencies = [
+ "content-file-source",
+ "disc-image",
+ "fontdue",
+ "nostyra-core-kit",
+]
+
+[[package]]
 name = "nostyra-psx"
 version = "0.8.0"
 dependencies = [
