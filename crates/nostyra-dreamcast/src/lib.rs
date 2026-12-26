@@ -9,6 +9,7 @@ mod aica;
 mod arm;
 mod asic;
 mod bios;
+mod bump;
 pub mod bus;
 mod code;
 pub mod console;
@@ -23,7 +24,11 @@ mod fog;
 mod fpu;
 mod gdrom;
 mod halves;
+#[cfg(test)]
+mod layer_tests;
 mod libretro_core;
+#[cfg(test)]
+mod list_kit;
 mod maple;
 mod memory;
 mod onchip;

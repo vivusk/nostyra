@@ -304,18 +304,9 @@ pub struct Sines(Vec<u32>);
 
 impl Sines {
     pub fn new() -> Self {
-        let step = std::f64::consts::PI / f64::from(0x8000);
         Self(
             (0..=0x4000)
-                .map(|i| {
-                    // From the nearer end, where the series is short.
-                    let value = if i <= 0x2000 {
-                        sine(f64::from(i) * step)
-                    } else {
-                        cosine(f64::from(0x4000 - i) * step)
-                    };
-                    (value as f32).to_bits()
-                })
+                .map(|i| (sine_in_quarter(i, 0x4000) as f32).to_bits())
                 .collect(),
         )
     }
@@ -338,6 +329,17 @@ impl Sines {
     /// Sine and cosine of an angle; 0x10000 is a full turn.
     pub fn both(&self, angle: u32) -> [u32; 2] {
         [self.sine(angle), self.sine(angle.wrapping_add(0x4000))]
+    }
+}
+
+/// The sine of an angle in a quarter turn that has so many steps.
+pub fn sine_in_quarter(angle: u32, steps: u32) -> f64 {
+    let step = std::f64::consts::FRAC_PI_2 / f64::from(steps);
+    // From the nearer end, where the series is short.
+    if angle <= steps / 2 {
+        sine(f64::from(angle) * step)
+    } else {
+        cosine(f64::from(steps - angle) * step)
     }
 }
 

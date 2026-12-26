@@ -5,11 +5,12 @@
 
 use std::sync::{Arc, OnceLock};
 
+use crate::bump::Light;
 use crate::face::{Face, Inside, Plane, Steps, LANES};
 use crate::fog::{Fog, Kind};
 use crate::pvr::{reg, Registers};
 use crate::scene::Scene;
-use crate::texture::{Key, Level, Source, Texture};
+use crate::texture::{is_bump_map, Key, Level, Source, Texture};
 use crate::vram::word;
 
 /// Alpha, red, green and blue of a group of dots.
@@ -30,6 +31,8 @@ pub struct Paint {
     needs_distance: bool,
     texture: Option<Arc<OnceLock<Texture>>>,
     place: [Plane; 2],
+    /// For textures that are bump maps.
+    light: Option<Light>,
     fog: Fog,
     /// The colour word.
     pub mode: u32,
@@ -180,6 +183,19 @@ impl Paint {
         if has_offset {
             (paint.offset, paint.offset_planes) = prepare(all(next + 1));
         }
+        if has_texture && is_bump_map(control) {
+            // Such a triangle has its light there. The last corner counts, and shadows change
+            // it, on the chip too.
+            let mut light = channels(if has_offset { read(2, next + 1) } else { 0 });
+            for (channel, scale) in light.iter_mut().zip(scales) {
+                channel[0] = ((u32::from(channel[0]) * u32::from(scale)) >> 8) as u16;
+            }
+            let light = light
+                .iter()
+                .fold(0, |all, channel| all << 8 | u32::from(channel[0]));
+            paint.light = Some(Light::new(light));
+            paint.has_offset = false;
+        }
         paint.needs_distance = has_texture || paint.base_planes.is_some();
         // Alpha of the corners may not count.
         if mode >> 20 & 1 == 0 {
@@ -198,7 +214,39 @@ impl Paint {
         if self.fog.is_needed() {
             self.add_fog(block, steps, registers, &mut colors);
         }
+        if self.is_between_levels() {
+            self.weigh(block, steps, &mut colors);
+        }
         colors
+    }
+
+    /// The program draws the triangle twice, with one of two sizes of the texture each time.
+    #[inline(always)]
+    fn is_between_levels(&self) -> bool {
+        self.mode >> 14 & 1 != 0 && self.has_levels()
+    }
+
+    fn has_levels(&self) -> bool {
+        let texture = self.texture.as_ref().and_then(|texture| texture.get());
+        texture.is_some_and(|texture| texture.levels.len() > 1)
+    }
+
+    /// Leaves as much of the colours as the size that they come from counts. The chip does it
+    /// at the very end, so that both together have the right fog too.
+    #[inline(never)]
+    fn weigh(&self, block: usize, steps: &Steps, colors: &mut Colors) {
+        let texels = self.texels_per_dot(block, steps);
+        // How far it is to the next power of two.
+        let part = if texels < 1.0 {
+            0
+        } else {
+            (texels.to_bits() >> 15 & 0xFF) as u16
+        };
+        let is_second = self.mode >> 13 & 1 != 0;
+        let weight = if is_second { part } else { 255 - part };
+        for color in colors.as_flattened_mut() {
+            *color = times(*color, weight);
+        }
     }
 
     #[inline(never)]
@@ -305,13 +353,18 @@ impl Paint {
         distance: &[f32; LANES],
     ) -> Colors {
         let number = if texture.levels.len() > 1 {
-            self.level(texture, block, steps, distance)
+            self.level(texture, block, steps)
         } else {
             0
         };
         let level = &texture.levels[number as usize];
         let places = [0, 1].map(|axis| self.place[axis].lanes(block, steps));
-        let is_mixed = self.mode >> 13 & 3 != 0;
+        // Without smaller sizes, there is nothing between them.
+        let is_mixed = match self.mode >> 13 & 3 {
+            0 => false,
+            1 => true,
+            _ => texture.levels.len() > 1,
+        };
         let mut spots = Spots::default();
         // Between two texels, their middles count.
         let half = if is_mixed { 128 } else { 0 };
@@ -321,6 +374,9 @@ impl Paint {
         if !is_mixed {
             for lane in 0..LANES {
                 corners[0][lane] = texture.texels[spots.at[lane] as usize];
+            }
+            if let Some(light) = self.light {
+                shine(light, &mut corners);
             }
             unpack(&corners[0], &mut colors);
             return colors;
@@ -332,36 +388,50 @@ impl Paint {
             corners[2][lane] = square[level.stride];
             corners[3][lane] = square[level.stride + 1];
         }
+        if let Some(light) = self.light {
+            shine(light, &mut corners);
+        }
         mix(&corners, &spots.parts, &mut colors);
         colors
     }
 
     /// Which of the smaller pictures fits: one for the whole group.
     #[inline(always)]
-    fn level(
-        &self,
-        texture: &Texture,
-        block: usize,
-        steps: &Steps,
-        distance: &[f32; LANES],
-    ) -> u32 {
-        let middle = distance[LANES / 2];
-        let mut widest = 0.0_f32;
-        for plane in &self.place {
-            let here = plane.lanes(block, steps)[LANES / 2] * middle;
-            for (step, depth_step) in [
-                (plane.right, self.depth.right),
-                (plane.down, self.depth.down),
-            ] {
-                let change = ((step - here * depth_step) * middle).abs();
-                widest = if change > widest { change } else { widest };
-            }
-        }
-        // Adjusted by the program in quarters, then the power of two.
-        let adjust = (self.mode >> 8 & 15).max(1) as f32 / 4.0;
-        let texels = widest * adjust / 256.0;
+    fn level(&self, texture: &Texture, block: usize, steps: &Steps) -> u32 {
+        let texels = self.texels_per_dot(block, steps);
         let exponent = (texels.to_bits() >> 23 & 0xFF) as i32 - 127;
-        exponent.clamp(0, texture.levels.len() as i32 - 1) as u32
+        // The second one of two sizes is the next smaller one.
+        let is_second = self.mode >> 13 & 3 == 3 && exponent >= 0;
+        let last = texture.levels.len() as i32 - 1;
+        (exponent.clamp(0, last) + i32::from(is_second)).min(last) as u32
+    }
+
+    /// How many texels lie between two dots, in the middle of a group. Section 3.4.7.1 of the
+    /// manual.
+    #[inline(always)]
+    fn texels_per_dot(&self, block: usize, steps: &Steps) -> f32 {
+        let distance = 1.0 / self.depth.lanes(block, steps)[LANES / 2];
+        // The squares of both ways, across and down the screen.
+        let mut ways = [0.0_f32; 2];
+        for plane in &self.place {
+            let here = plane.lanes(block, steps)[LANES / 2] * distance;
+            let right = (plane.right - here * self.depth.right) * distance;
+            let down = (plane.down - here * self.depth.down) * distance;
+            ways[0] += right * right;
+            ways[1] += down * down;
+        }
+        let widest = if ways[1] > ways[0] { ways[1] } else { ways[0] };
+        // Adjusted by the program in quarters.
+        let adjust = (self.mode >> 8 & 15).max(1) as f32 / 4.0;
+        widest.sqrt() * adjust / 256.0
+    }
+}
+
+/// Turns the angles of a bump map into colours.
+#[inline(never)]
+fn shine(light: Light, corners: &mut [[u32; LANES]; 4]) {
+    for texel in corners.as_flattened_mut() {
+        *texel = light.shine(*texel);
     }
 }
 

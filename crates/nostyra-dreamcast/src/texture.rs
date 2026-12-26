@@ -76,8 +76,14 @@ mod format {
     pub const ARGB1555: u32 = 0;
     pub const ARGB4444: u32 = 2;
     pub const YUV: u32 = 3;
+    pub const BUMP: u32 = 4;
     pub const PALETTE_4: u32 = 5;
     pub const PALETTE_8: u32 = 6;
+}
+
+/// Whether the texels are angles, see [`crate::bump`].
+pub fn is_bump_map(control: u32) -> bool {
+    control >> 27 & 7 == format::BUMP
 }
 
 impl Key {
@@ -236,6 +242,8 @@ fn color(kind: u32, color: u32) -> u32 {
     match kind {
         format::ARGB1555 => color1555(color),
         format::ARGB4444 => color4444(color),
+        // Two angles, which get colours only with the light of a triangle.
+        format::BUMP => color,
         _ => color565(color),
     }
 }

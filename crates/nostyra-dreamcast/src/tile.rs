@@ -73,6 +73,11 @@ pub struct Painter {
     depth: Box<[[f32; LANES]; BLOCKS]>,
     owner: Box<[[u32; LANES]; BLOCKS]>,
     pub colors: Box<[Colors; BLOCKS]>,
+    /// The chip's second buffer: programs put several translucent layers together there and
+    /// then draw them as one.
+    apart: Box<[Colors; BLOCKS]>,
+    /// The present tile has something there.
+    has_apart: bool,
     /// The nearest translucent dots so far.
     front: Box<[[f32; LANES]; BLOCKS]>,
     chains: Box<[Chain; BLOCKS]>,
@@ -162,6 +167,8 @@ impl Painter {
             depth: Box::new([[0.0; LANES]; BLOCKS]),
             owner: Box::new([[0; LANES]; BLOCKS]),
             colors: Box::new([[[0; LANES]; 4]; BLOCKS]),
+            apart: Box::new([[[0; LANES]; 4]; BLOCKS]),
+            has_apart: false,
             front: Box::new([[0.0; LANES]; BLOCKS]),
             chains: Box::new([EMPTY; BLOCKS]),
             pieces: Vec::new(),
@@ -181,6 +188,7 @@ impl Painter {
     pub fn draw(&mut self, scene: &Scene, tile: &Tile) {
         self.faces.clear();
         self.paints.clear();
+        self.has_apart = false;
         self.entries = scene.entries_per_tile;
         let reader = Reader {
             scene,
@@ -520,7 +528,30 @@ impl Painter {
         let colors = paint.colors(block, &self.steps, &scene.registers);
         self.work.groups += 1;
         self.work.translucent += u64::from(mask.count_ones());
+        if paint.mode >> 24 & 3 != 0 {
+            let mode = paint.mode;
+            return self.blend_apart(mode, block, colors, mask);
+        }
         blend(paint.mode, &colors, &mut self.colors[block], &halves(mask));
+    }
+
+    /// Blends with the second buffer: into it, or what is there instead of the triangle's own
+    /// colours.
+    #[inline(never)]
+    fn blend_apart(&mut self, mode: u32, block: usize, mut colors: Colors, mask: u32) {
+        if !self.has_apart {
+            self.apart.fill([[0; LANES]; 4]);
+            self.has_apart = true;
+        }
+        if mode >> 25 & 1 != 0 {
+            colors = self.apart[block];
+        }
+        let under = if mode >> 24 & 1 != 0 {
+            &mut self.apart[block]
+        } else {
+            &mut self.colors[block]
+        };
+        blend(mode, &colors, under, &halves(mask));
     }
 
     fn blend_block(&mut self, scene: &Scene, block: usize) {
