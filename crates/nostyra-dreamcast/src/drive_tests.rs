@@ -33,10 +33,7 @@ impl Program {
         );
         let mut console = Console::open(Path::new(program)).expect("program");
         console.bus.drive.discs = Discs::open(&folder.0.join("disc1.cue")).expect("disc");
-        Self {
-            console,
-            folder,
-        }
+        Self { console, folder }
     }
 
     fn call(&mut self, function: u32, a: u32, b: u32) -> u32 {
