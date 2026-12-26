@@ -27,7 +27,6 @@ pub mod http_transport;
 mod late_blob_wait;
 mod local_file_snapshot;
 mod local_save_backups;
-mod manifest_path_safety;
 mod metadata_read_cap;
 mod oauth_endpoints;
 mod oauth_error;

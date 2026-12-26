@@ -1,6 +1,7 @@
 //! Which files [`backup_before_core_switch`](crate::backup_before_core_switch) copies, from
 //! the names in the save folder alone: the web edition follows the same rule with other
-//! file functions.
+//! file functions. The saves on a memory stick are not among them: they lie deeper and are
+//! copied as a whole (`memory_stick_backup`).
 
 use serde::Serialize;
 
@@ -45,19 +46,15 @@ pub fn plan_core_switch_backup(
     other_core_ids: &[&str],
     account: Option<&str>,
 ) -> Option<CoreSwitchPlan> {
-    let suffix = |id: &str, account: Option<&str>| match account {
-        Some(account) => format!(".before-import-{id}-{account}"),
-        None => format!(".before-import-{id}"),
-    };
     let played = |id: &str, account: Option<&str>| {
-        let suffix = suffix(id, account);
+        let suffix = copy_suffix(id, account);
         names.iter().any(|name| name.ends_with(&suffix))
     };
     let mut others = other_core_ids.iter();
     if core_id == default_core_id && !others.any(|id| played(id, account) || played(id, None)) {
         return None;
     }
-    let suffix = suffix(core_id, account);
+    let suffix = copy_suffix(core_id, account);
     let copies = names
         .iter()
         .filter(|name| is_save_file(name))
@@ -69,6 +66,14 @@ pub fn plan_core_switch_backup(
         marker: format!("{NO_SAVE}{suffix}"),
         first_start: !played(core_id, account),
     })
+}
+
+/// At the end of the name of every copy for this core and account.
+pub(crate) fn copy_suffix(core_id: &str, account: Option<&str>) -> String {
+    match account {
+        Some(account) => format!(".before-import-{core_id}-{account}"),
+        None => format!(".before-import-{core_id}"),
+    }
 }
 
 fn is_save_file(name: &str) -> bool {

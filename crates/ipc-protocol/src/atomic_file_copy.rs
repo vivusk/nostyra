@@ -22,13 +22,17 @@ pub(crate) fn copy_atomically(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 fn copy_then_rename(from: &Path, tmp: &Path, to: &Path) -> io::Result<()> {
+    copy_to_disk(from, tmp)?;
+    fs::rename(tmp, to)
+}
+
+/// Copies `from` over `to`, with its time, and waits until the bytes are on the disk.
+pub(crate) fn copy_to_disk(from: &Path, to: &Path) -> io::Result<()> {
     let bytes = fs::read(from)?;
-    let mut file = File::create(tmp)?;
+    let mut file = File::create(to)?;
     file.write_all(&bytes)?;
     if let Ok(modified) = fs::metadata(from).and_then(|meta| meta.modified()) {
         let _ = file.set_modified(modified); // the bytes matter more than the time
     }
-    file.sync_all()?;
-    drop(file);
-    fs::rename(tmp, to)
+    file.sync_all()
 }

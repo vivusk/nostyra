@@ -2,8 +2,8 @@
 //! `<data>/cloud/staging/<unit key>/{pull,push}/` (cleared at the start of every
 //! unit sync: leftovers of a crash), path safety for paths read from a manifest, and
 //! the cheap file operations of the `Applying` phase (rename / hard link, with a copy
-//! fallback that is counted so logs and tests see it). Manifest path safety lives in
-//! `manifest_path_safety` (re-exported here for the executor).
+//! fallback that is counted so logs and tests see it). Path safety lives in
+//! `ipc_protocol` (re-exported here for the executor).
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -22,7 +22,7 @@ pub(crate) enum FsOp {
     Copied,
 }
 
-pub use crate::manifest_path_safety::is_safe_relative_path;
+pub use ipc_protocol::is_safe_relative_path;
 
 /// `dir` joined with a safe relative `/` path.
 pub(crate) fn join_rel(dir: &Path, rel: &str) -> PathBuf {
