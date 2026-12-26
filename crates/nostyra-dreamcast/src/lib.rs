@@ -1,0 +1,71 @@
+//! Nostyra's own Dreamcast core, written from hardware documents.
+//!
+//! The processor runs decoded instructions without a compiler, and pictures are drawn by the
+//! computer's processor, so that it works the same on every platform.
+
+#![deny(unsafe_code)]
+
+mod aica;
+mod arm;
+mod asic;
+#[cfg(test)]
+mod battery_tests;
+mod bios;
+mod bump;
+pub mod bus;
+#[cfg(test)]
+mod clip_tests;
+mod code;
+pub mod console;
+mod cpu;
+mod decode;
+mod disc;
+#[cfg(test)]
+mod disc_kit;
+#[cfg(test)]
+mod drawing_tests;
+mod dsp;
+mod face;
+mod fog;
+mod fpu;
+mod gdrom;
+mod halves;
+#[cfg(test)]
+mod layer_tests;
+mod libretro_core;
+#[cfg(test)]
+mod limits_tests;
+#[cfg(test)]
+mod list_kit;
+mod maple;
+mod memory;
+mod music;
+mod onchip;
+mod op;
+mod output;
+mod paint;
+mod pairs;
+mod plain;
+pub mod profile;
+pub mod pvr;
+mod range;
+mod renderer;
+mod run;
+mod save_state;
+mod scene;
+mod sound_dma;
+#[cfg(test)]
+mod state_tests;
+mod texture;
+mod tile;
+mod tiles;
+mod tray;
+mod vibration;
+mod vmu;
+mod voice;
+mod volume;
+#[cfg(test)]
+mod volume_tests;
+mod vram;
+mod wait;
+mod walk;

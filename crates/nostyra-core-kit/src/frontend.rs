@@ -99,6 +99,16 @@ impl Host {
             .map(|(stick, axis)| unsafe { state(port as c_uint, DEVICE_ANALOG, stick, axis) })
     }
 
+    fn read_triggers(&self, port: usize) -> [i16; 2] {
+        let Some(state) = self.input_state else {
+            return [0; 2];
+        };
+        // SAFETY: the frontend's callback takes plain integers.
+        [BUTTON_L2, BUTTON_R2].map(|button| unsafe {
+            state(port as c_uint, DEVICE_ANALOG, ANALOG_BUTTONS, button).max(0)
+        })
+    }
+
     fn read_pointer(&self) -> Option<[i16; 2]> {
         let state = self.input_state?;
         // SAFETY: the frontend's callback takes plain integers.
@@ -185,6 +195,8 @@ pub struct Frontend<M> {
     devices: [c_uint; MAX_PORTS],
     machine: Option<M>,
     save_file: Option<SaveFile>,
+    /// In the order of [`Machine::more_save_files`].
+    more_save_files: Vec<SaveFile>,
     set_rumble: Option<SetRumbleFn>,
     /// What the motors were last told to do.
     rumble: [[u16; 2]; MAX_PORTS],
@@ -206,6 +218,7 @@ impl<M: Machine> Frontend<M> {
             devices: Input::NONE.devices,
             machine: None,
             save_file: None,
+            more_save_files: Vec::new(),
             set_rumble: None,
             rumble: [[0; 2]; MAX_PORTS],
             frame_rate: 0.0,
@@ -362,11 +375,20 @@ impl<M: Machine> Frontend<M> {
         if !self.host.environment(ENV_SET_PIXEL_FORMAT, &mut format) {
             return false;
         }
+        let own_name = machine.save_file_name();
         if let Some((name, memory)) = machine.save_file() {
+            let name = own_name.as_deref().unwrap_or(name);
             let path = self.host.directory(ENV_GET_SAVE_DIRECTORY);
             let (file, problem) = SaveFile::open(path.map(|path| path.join(name)), memory);
             self.host.show(problem);
             self.save_file = Some(file);
+        }
+        self.more_save_files.clear();
+        for (name, memory) in machine.more_save_files() {
+            let path = self.host.directory(ENV_GET_SAVE_DIRECTORY);
+            let (file, problem) = SaveFile::open(path.map(|path| path.join(name)), memory);
+            self.host.show(problem);
+            self.more_save_files.push(file);
         }
         if M::HAS_RUMBLE {
             self.set_rumble = self.host.rumble_function();
@@ -386,7 +408,14 @@ impl<M: Machine> Frontend<M> {
                 file.write(memory);
             }
         }
+        if let Some(machine) = &mut self.machine {
+            let files = self.more_save_files.iter_mut();
+            for (file, (_, memory)) in files.zip(machine.more_save_files()) {
+                file.write(memory);
+            }
+        }
         self.save_file = None;
+        self.more_save_files.clear();
         self.shake([[0; 2]; MAX_PORTS]);
         self.set_rumble = None;
         self.machine = None;
@@ -461,6 +490,11 @@ impl<M: Machine> Frontend<M> {
                 *sticks = host.read_sticks(port);
             }
         }
+        if M::HAS_TRIGGERS {
+            for (port, triggers) in input.triggers[..ports].iter_mut().enumerate() {
+                *triggers = host.read_triggers(port);
+            }
+        }
         if M::HAS_POINTER {
             input.pointer = host.read_pointer();
         }
@@ -507,6 +541,10 @@ impl<M: Machine> Frontend<M> {
         }
         samples.clear();
         if let (Some(file), Some((_, memory))) = (&mut self.save_file, machine.save_file()) {
+            file.frame_passed(memory);
+        }
+        let files = self.more_save_files.iter_mut();
+        for (file, (_, memory)) in files.zip(machine.more_save_files()) {
             file.frame_passed(memory);
         }
         if M::HAS_RUMBLE {

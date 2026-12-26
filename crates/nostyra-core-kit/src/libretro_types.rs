@@ -5,6 +5,10 @@ use std::ffi::{c_char, c_uint, c_void};
 pub const API_VERSION: c_uint = 1;
 pub const DEVICE_JOYPAD: c_uint = 1;
 pub const DEVICE_ANALOG: c_uint = 5;
+/// The index of [`DEVICE_ANALOG`] that asks how far a button is pressed.
+pub const ANALOG_BUTTONS: c_uint = 2;
+pub const BUTTON_L2: c_uint = 12;
+pub const BUTTON_R2: c_uint = 13;
 pub const DEVICE_POINTER: c_uint = 6;
 pub const REGION_NTSC: c_uint = 0;
 pub const REGION_PAL: c_uint = 1;

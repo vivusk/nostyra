@@ -8,21 +8,22 @@ use chd::Chd;
 use content_file_source::stream_len;
 
 use crate::cd_image::{
-    Area, CdImage, CdTrack, Layout, Pack, Place, Sources, FIRST_FRAME, PACKED_SECTORS, RAW_BYTES,
+    Area, CdImage, CdTrack, Layout, Pack, Place, Sources, FIRST_FRAME, HIGH_DENSITY_FRAME,
+    PACKED_SECTORS, RAW_BYTES,
 };
 use crate::chd_gd_tracks::{is_data, track_field, track_table};
 use crate::chd_track_reader::CHD_FRAME_BYTES;
-use crate::cue_sheet::{CueSheet, TrackMode};
+use crate::cue_sheet::{CueSheet, TrackArea, TrackMode};
 use crate::disc_sector_reader::{open_track_file, SYNC};
 use crate::DiscError;
 
 const MAX_HUNK_BYTES: u32 = 1024 * 1024;
 
-fn to_u32(value: u64) -> Result<u32, DiscError> {
+pub(crate) fn to_u32(value: u64) -> Result<u32, DiscError> {
     u32::try_from(value).map_err(|_| DiscError::Format("image too large for a CD"))
 }
 
-fn track_number(number: u32) -> Result<u8, DiscError> {
+pub(crate) fn track_number(number: u32) -> Result<u8, DiscError> {
     u8::try_from(number)
         .ok()
         .filter(|n| (1..=99).contains(n))
@@ -64,6 +65,7 @@ pub(crate) fn cue_image(path: &Path) -> Result<CdImage, DiscError> {
     let (mut tracks, mut areas, mut sources) = (Vec::new(), Vec::new(), Sources::default());
     // Where the disc goes on.
     let mut frame = FIRST_FRAME;
+    let mut is_high = false;
     for (cue_file, file_path) in sheet.files.iter().zip(sheet.referenced_paths(path)) {
         let mut file = open_track_file(&file_path)?;
         let length = stream_len(file.as_mut())?;
@@ -87,6 +89,11 @@ pub(crate) fn cue_image(path: &Path) -> Result<CdImage, DiscError> {
             if tracks.is_empty() {
                 // The two seconds in front of the first track are there in any case.
                 frame -= stored_pregap.min(frame);
+            }
+            if track.area == TrackArea::High && !is_high {
+                // The second area of a GD-ROM begins at a fixed place.
+                is_high = true;
+                frame = frame.max(HIGH_DENSITY_FRAME - stored_pregap.min(HIGH_DENSITY_FRAME));
             }
             let pregap = frame;
             if !tracks.is_empty() && track.pregap > 0 {

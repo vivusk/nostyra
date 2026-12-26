@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 
 use super::*;
+use crate::test_gd_images::{write_gdi, write_redump_gd_cue};
 use crate::test_images::{ps1_sectors, to_iso, to_raw, write, US_LICENCE};
 use crate::test_pbp_image::{eboot, packed_disc};
 
@@ -200,5 +201,23 @@ fn damaged_images_are_refused_or_read_as_far_as_they_go() {
         if let Ok(mut images) = open_cd_images(&write(dir.path(), "a.pbp", &pbp)) {
             assert!(images[0].read_raw(200, &mut [0; RAW_BYTES]).is_err());
         }
+    }
+}
+
+#[test]
+fn the_second_area_of_a_gd_rom_is_where_the_drive_expects_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let gdi = write_gdi(dir.path(), "game", "T-1234", true);
+    let cue = write_redump_gd_cue(dir.path(), "game2", "T-1234");
+    for path in [gdi, cue] {
+        let mut image = open_cd_images(&path).unwrap().remove(0);
+        assert_eq!(image.tracks()[2].start, HIGH_DENSITY_FRAME);
+        assert!(image.lead_out() > HIGH_DENSITY_FRAME);
+        let boot = image.read_user_data(45_000).unwrap();
+        assert!(boot.starts_with(b"SEGA SEGAKATANA"));
+        // Between the areas there is silence.
+        let mut sector = [1; RAW_BYTES];
+        image.read_raw(40_000, &mut sector).unwrap();
+        assert!(sector.iter().all(|&byte| byte == 0) || image.track_at(40_000).is_data);
     }
 }

@@ -180,6 +180,7 @@ nostyra/
 │   ├── nostyra-psx/           # our own PlayStation core as a libretro cdylib (experimental); see §3.16
 │   ├── nostyra-nds/           # our own Nintendo DS core as a libretro cdylib (experimental); see §3.17
 │   ├── nostyra-n64/           # our own Nintendo 64 core as a libretro cdylib (experimental); see §3.18
+│   ├── nostyra-dreamcast/     # our own Dreamcast core as a libretro cdylib (not in the apps yet); see §3.19
 │   ├── video-renderer/        # wgpu frame upload, scaling, shaders             [M0/M3]
 │   ├── hw-render-gl/          # OpenGL backend of the hw-render API: hidden SDL3 GL context, FBO, readback [M10]
 │   ├── audio-output/          # SDL3 audio stream, resampler, DRC               [M0]
@@ -766,6 +767,54 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - Not there: 64DD, Transfer Pak, other sizes than the original.
 - **Never tried with a real game**: cartridges with the 6105 chip that ask it questions while they run (the answers come from its documentation), SRAM of 768 kbit, the clock in a cartridge (Animal Forest; not emulated). Also not tried: rumble on a real controller, Windows, Linux, browsers, a game played through by a person.
 - Written from hardware documentation (n64brew.dev, the manuals of the VR4300) and measurements. Mupen64Plus-Next is compared only from the outside; its code is not used.
+
+### 3.19 Own Dreamcast core (`crates/nostyra-dreamcast`)
+- Goal: play Dreamcast games at full speed on phones without OpenGL, without a recompiler and without BIOS files. The core is finished but **not in the apps yet**: no registry entry, no packaging, no state fixture. Rules for own cores and the shared `nostyra-core-kit`: as in §3.9; nothing of the host in a state, as in §3.16. Safe Rust only.
+- Files: `.gdi`, `.cue`, `.chd`, `.m3u` for games with several discs, and `.elf` for programs of our own. Discs are read sector by sector through `disc-image` and are never in memory as a whole, in a browser neither. `bios.rs` does what programs ask of the BIOS; its font is not there.
+- One time line of half cycles of the SH-4 (`bus.rs`). Every opcode has a fixed price. Events are looked at only behind a jump that is taken or has a slot, at the end of a page of 4 KiB, and behind loads and stores outside of main memory. These places belong to the program and not to the way in which code is cut, so that a recompiler could do the same later.
+- CPU (`run.rs`, `plain.rs`, `code.rs`): opcodes are decoded once, one number of 64 bits for each place in RAM. A write to decoded code throws its page away.
+  - Pairs of instructions that often follow each other in all games run as one (`pairs.rs`), and so do rows of division steps. The second one stays in its place, for whoever jumps right to it.
+  - Loops that only wait are skipped (`wait.rs`, `walk.rs`): after proof that all rounds until the next event end alike, not after a list of known loops.
+  - FPU (`fpu.rs`): the host's arithmetic only where IEEE 754 leaves no choice; what is no number gets fixed bits; sines come from a table that the core calculates itself.
+- Pictures (`tiles.rs`, `scene.rs`, `tile.rs`, `paint.rs`): triangles are sorted into tiles of 32x32 dots and written to video memory as the chip does it. The start of a picture takes a copy of the pages that have changed; threads draw it tile by tile from there, and whoever looks at the place where it goes waits for it. State, picture and sound are the same with any number of threads.
+  - Everything of the chip that the manual describes but super-sampled textures: all three ways to sort, punch-through, fog, palettes, YUV, compressed and small sizes of textures, bump maps, trilinear filters, modifier volumes with two sets of colours, the second colour buffer, clips.
+  - **A picture has a fixed price** (`cost` in `tile.rs`, `MOST_EFFORT` in `scene.rs`): lists without an end and heaps of shapes in the same place would take minutes. Steps are counted, not time, and tiles share them evenly. The heaviest tile of a game took a tenth of its share.
+- Sound (`aica.rs`, `arm.rs`, `voice.rs`, `dsp.rs`, `music.rs`): the ARM7, 64 channels with ADPCM, the effects processor, and music from audio tracks. Always 44.1 kHz. The layout of the effects processor's instructions is not in any document at hand: it was found out from the programs of three games and checked with our own.
+- **Without a BIOS there is no menu.** A game that leaves to the menu starts again from the disc in the drive. If that disc cannot be started, the core says so once and waits until the drive was opened and closed again (`Console::start`, `GdRom::is_refused`). Cards, calendar and drawing threads stay as they are.
+- **The drive serves one command at a time** (`gdrom.rs`), and keeps it until its program has asked how it went. Taking the next one before that stopped Shenmue at its first door: another part of the game took the news away. A command that is ended early is over like any other, and the fourth word of its results says whether something is on its way; without both, Black-Matrix AD stopped when a line was skipped while its voice was read. Only long runs showed this, so play for a while after changes here.
+- Changing discs (`tray.rs`): programs see the drive open for half a second at least, then the first command fails, as on the console. Soulcalibur, Dead or Alive 2, Sonic Adventure 2 and Black-Matrix AD leave to the menu when the drive is opened.
+- Controllers (`maple.rs`, `vmu.rs`, `vibration.rs`): four, each with a memory card in the first slot and a vibration pack in the second one. Cards have the files of Flycast, `<product>.A1.bin` with 128 KiB, tried in both directions. A1 is the machine's save file; B1 to D1 come from `Machine::more_save_files`, which **the apps do not store yet**. The screen of the card is not shown.
+- Option: `nostyra_dreamcast_threads` (`auto`, `1` to `4`, `6`), threads that draw, with the machine's own one.
+- Save states (`save_state.rs`): as in §3.9. 29 MB, most of it the memories, so they compress well. A state names its game, region and disc; those of others are refused. It holds all four cards: loading one takes them back to that time.
+- How the app waits between frames decides about slow ones. Asleep, Android moves the machine's thread to a slower processor: the 99th percentile of Sonic Adventure 2 is 15 ms, and 7.5 ms if the thread stays awake. The app has to choose when it takes the core over.
+- Tests:
+  - `cargo test --release -p nostyra-dreamcast`, for larger changes with `RUSTFLAGS="-C overflow-checks=on"` too. `tests/random` has 30 programs and pictures of noise whose results have to be the same everywhere; `examples/web/harness.mjs check` runs them in Node.js.
+  - `examples/web/relay.mjs <game> <state> <frames> [buttons]`: the native, the Intel and the WebAssembly build go on with each other's state, a frame each, and every state has to be that of a machine that ran alone.
+  - `test-assets/roms`: `nostyra-test-dc*` (a disc, a second one, and a program that loads the chips as heavily as games do). Sources are in `src/`.
+  - `examples/measure`: `threads=1,4 pace=both wait=sleep,awake state=<file>`; `--features nostyra-dreamcast/profile` counts instructions.
+- Checked with six real games (Dead or Alive 2, Soulcalibur, Sonic Adventure 2, Marvel vs. Capcom 2, Shenmue disc 1, Black-Matrix AD), by a program that presses buttons and by looking at its pictures:
+  - 42,000 to 46,000 frames each, about 12 minutes of play, and before the last repair of the drive about 28 minutes. No crash, and no game stands still any more. Buttons have to be those the game uses: Sonic only walks with the stick, and the first runs left him in one place without anyone noticing.
+  - The relay with 600 frames in each game: every state of ARM, Intel and WebAssembly is equal.
+- Speed, average / 99th percentile in ms per frame with picture and sound at full speed. A frame has 16.7 ms.
+
+  | Scene | Mac M4 Pro, 4 threads | 1 thread | WebAssembly in Node.js, 1 thread |
+  |---|---|---|---|
+  | Dead or Alive 2, fight | 5.1 / 5.5 | 16.0 / 17.3 | 20.0 / 28.6 |
+  | Soulcalibur, fight | 3.7 / 3.9 | 11.3 / 12.6 | 14.1 / 23.0 |
+  | Sonic Adventure 2, first level | 3.7 / 4.1 | 13.6 / 15.6 | 14.9 / 16.9 |
+  | Marvel vs. Capcom 2, fight | 2.6 / 3.1 | 9.6 / 11.5 | 11.2 / 14.3 |
+  | Shenmue, Yokosuka | 1.9 / 3.4 | 6.1 / 11.3 | 7.6 / 11.4 |
+
+  - MiPad 6 Pro (Snapdragon 8+ Gen 1), 4 threads, **measured at 9cd0f18 and not again after it**: Dead or Alive 2 10.5 / 11.4, Soulcalibur 7.3 / 9.1, Sonic Adventure 2 7.0 / 7.8, Marvel vs. Capcom 2 5.3 / 6.5, Shenmue 4.4 / 10.3.
+  - TECNO LJ6, 4 threads, one short run each: Dead or Alive 2 24.7 / 28.6 at 9cd0f18 and 25.1 / 32.5 at 95a5b54, Sonic Adventure 2 20.1 / 26.6 and 20.2 / 23.7. These two do not reach 60 fps there. The pairs of instructions that save the Mac 9 to 16 % of the processor's part save nothing on this phone.
+- Known differences from the hardware:
+  - Timing: fixed prices instead of caches and pipelines; transfers of the sound chip take no time of its ARM7; interlaced television runs at 60.05 and 50.08 Hz instead of 59.94 and 50.00.
+  - The errata of the manual say that the chip draws a dot twice if a side lies right beside its middle (number 25). It is drawn once here. The clip bits count in every head of a list as on the chip (number 27), although its text says otherwise.
+  - What an opaque polygon in the second buffer leaves in the first one is not known; it is black here.
+  - A tile that costs more than its share loses some of its shapes.
+- Not there: Windows CE (the MMU), modem and network, NAOMI, larger pictures than the console's, super-sampled textures, the BIOS font, the screen of memory cards, light guns, keyboards and mice.
+- **Never tried with a real game**: discs for PAL consoles (five American games switch to 50 Hz on a European console), music from audio tracks (only discs that the tests make), a game that asks for its next disc, bump maps, trilinear filters and the second buffer. Also not tried: vibration in a real controller, Windows, Linux, browsers, a game played through by a person.
+- Written from the console's developer manuals, those of its chips, and measurements. Flycast is compared only from the outside; its code is not used.
 
 ## 4. Launcher ↔ Runner IPC (M1)
 Contract in `crates/ipc-protocol`; launcher side in `crates/runner-session` (Tauri-free).

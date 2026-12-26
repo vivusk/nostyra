@@ -12,7 +12,8 @@
 //!   high-density area), data tracks opened by number or rcheevos-style pick and
 //!   read by absolute LBA (achievement hashing).
 //! - [`cd_image`]: a CD as a drive sees it — whole 2352-byte sectors of data and audio
-//!   tracks by position on the disc (`.cue`, `.chd`, `.pbp`, `.m3u`, bare images).
+//!   tracks by position on the disc (`.cue`, `.gdi`, `.chd`, `.pbp`, `.m3u`, bare
+//!   images).
 //! - [`iso9660_root`]: primary volume descriptor + file lookup by path.
 //! - [`playstation_disc_id`]: PS1 recognition (system id + licence), boot serial,
 //!   region; PS2 recognition (`BOOT2`), serial / volume identity key, `VMODE`.
@@ -54,6 +55,7 @@ mod disc_track_lists;
 pub mod dol_elf_executable;
 pub mod dreamcast_disc_id;
 mod dreamcast_ip_track;
+mod gd_image_layout;
 pub mod gdi_sheet;
 pub mod iso9660_root;
 pub mod m3u_playlist;
