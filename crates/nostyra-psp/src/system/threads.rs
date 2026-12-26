@@ -6,6 +6,9 @@ use crate::clock::{MICROSECOND, NEVER};
 use crate::console::Console;
 use crate::cpu::{reg, Cpu};
 
+/// In the place of a callback's number: the program reads packets of a film.
+pub const FILM: u32 = 1;
+
 /// Bytes at the top of each stack that belong to the system.
 const STACK_TOP: u32 = 256;
 
@@ -309,6 +312,23 @@ impl Console {
         self.ready(number);
     }
 
+    /// Runs a function of the program on the thread that has called the system. Its result goes
+    /// to whoever `what` stands for.
+    pub fn call_program(&mut self, entry: u32, arguments: [u32; 3], what: u32) {
+        let Some(number) = self.thread(0).filter(|_| !self.kernel.in_interrupt) else {
+            return;
+        };
+        let thread = &mut self.kernel.threads[number];
+        thread.callback = what;
+        thread.cpu_before = self.cpu.clone();
+        thread.wait_before = Wait::default();
+        thread.cpu = self.cpu.clone();
+        thread.cpu.pc = entry;
+        thread.cpu.r[reg::A0..reg::A0 + 3].copy_from_slice(&arguments);
+        thread.cpu.r[reg::RA] = RETURNS + own::CALLBACK_ENDS % 16 * 16;
+        self.kernel.current = THREADS as u32;
+    }
+
     pub fn end_callback(&mut self) {
         let current = self.kernel.current as usize;
         let result = self.cpu.r[reg::V0];
@@ -319,6 +339,11 @@ impl Console {
         thread.cpu = thread.cpu_before.clone();
         self.kernel.current = THREADS as u32;
         thread.wait = thread.wait_before;
+        if uid == FILM {
+            thread.cpu.r[reg::V0] = result;
+            super::film::has_read(self, result);
+            return;
+        }
         if thread.wait.kind != wait::NOTHING {
             thread.status = status::WAITING;
             // What it waits for may be there by now.

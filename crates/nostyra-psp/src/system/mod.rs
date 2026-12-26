@@ -4,6 +4,7 @@
 pub mod blocks;
 pub mod errors;
 pub mod files;
+pub mod film;
 pub mod graphics;
 pub mod sound;
 pub mod sync;
@@ -313,6 +314,7 @@ pub struct Kernel {
     pub megahertz: [u32; 2],
     pub has_volatile: bool,
     pub umd_callback: u32,
+    pub film: film::Film,
 }
 
 impl StateItem for Kernel {
@@ -367,6 +369,7 @@ impl StateItem for Kernel {
             megahertz,
             has_volatile,
             umd_callback,
+            film,
         );
     }
 }
@@ -412,6 +415,7 @@ impl Kernel {
             megahertz: [222, 111],
             has_volatile: false,
             umd_callback: 0,
+            film: film::Film::default(),
         }
     }
 
