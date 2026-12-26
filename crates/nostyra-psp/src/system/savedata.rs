@@ -9,6 +9,7 @@ use super::files::CLUSTER;
 use super::utility::{date, seconds};
 use crate::console::Console;
 use crate::disc::Entry;
+use crate::names::unescape;
 use crate::sfo::Sfo;
 
 pub mod mode {
@@ -56,6 +57,8 @@ pub mod result {
 const ROOT: &str = "PSP/SAVEDATA";
 const SFO: &str = "PARAM.SFO";
 const ENCRYPTED: &str = "This save is encrypted, so Nostyra can neither load it nor save over it.";
+const UNREADABLE: &str =
+    "The PARAM.SFO of this save cannot be read, so Nostyra does not save over it.";
 /// More names than any program has in its list.
 const MOST_NAMES: u32 = 512;
 /// The files that belong to the system: their names, and where the parameters have them.
@@ -127,16 +130,16 @@ impl Console {
     pub fn savedata_request(&self) -> Request {
         let at = self.kernel.savedata.parameters;
         let list = self.read_word(at + 96);
-        let name = |i: u32| self.read_text(list.wrapping_add(20 * i), 20);
+        let name = |i: u32| self.read_name(list.wrapping_add(20 * i), 20);
         let names = (0..MOST_NAMES)
             .map(name)
             .take_while(|name| !name.is_empty());
         Request {
             at,
             mode: self.read_word(at + 48),
-            game: self.read_text(at + 60, 13),
-            save: self.read_text(at + 76, 20),
-            file: self.read_text(at + 100, 13),
+            game: self.read_name(at + 60, 13),
+            save: self.read_name(at + 76, 20),
+            file: self.read_name(at + 100, 13),
             data: self.read_word(at + 116),
             room: self.read_word(at + 120),
             size: self.read_word(at + 124),
@@ -210,6 +213,11 @@ impl Console {
             self.message = Some(ENCRYPTED.into());
             return result::CAN_NOT_SAVE;
         }
+        if old.is_none() && self.stick.is_file(&format!("{folder}/{SFO}")) {
+            // It may be encrypted as well.
+            self.message = Some(UNREADABLE.into());
+            return result::CAN_NOT_SAVE;
+        }
         let mut sfo = match old {
             Some(mut sfo) => {
                 sfo.secure.retain(|name| *name != request.file);
@@ -243,14 +251,16 @@ impl Console {
             }
         }
         files.push((SFO.to_owned(), sfo.write()));
-        let time = seconds(self);
-        let mut is_done = true;
-        for (name, bytes) in files {
+        for (name, bytes) in &mut files {
             self.spend(bytes.len() as u32);
-            is_done &= self.stick.put(&format!("{folder}/{name}"), &bytes, time);
+            *name = format!("{folder}/{name}");
+        }
+        if let Err(error) = self.stick.put(files, seconds(self)) {
+            self.message = Some(error);
+            return result::CAN_NOT_SAVE;
         }
         // All of it goes to the computer at once.
-        if self.save_stick() && is_done {
+        if self.save_stick() {
             result::DONE
         } else {
             result::CAN_NOT_SAVE
@@ -338,7 +348,8 @@ impl Console {
         for entry in self.stick.list(&folder) {
             self.stick.remove(&format!("{folder}/{}", entry.name));
         }
-        self.stick.remove_directory(&folder)
+        let is_gone = self.stick.remove_directory(&folder);
+        self.save_stick() && is_gone
     }
 
     fn erase(&mut self, request: &Request) -> u32 {
@@ -355,12 +366,17 @@ impl Console {
             if !sfo.is_encrypted {
                 sfo.secure.retain(|name| *name != request.file);
                 let time = seconds(self);
-                self.stick
-                    .put(&format!("{folder}/{SFO}"), &sfo.write(), time);
-                self.save_stick();
+                let files = vec![(format!("{folder}/{SFO}"), sfo.write())];
+                if let Err(error) = self.stick.put(files, time) {
+                    self.message = Some(error);
+                }
             }
         }
-        result::DONE
+        if self.save_stick() {
+            result::DONE
+        } else {
+            result::CAN_NOT_SAVE
+        }
     }
 
     // What there is, and how much room it needs.
@@ -400,8 +416,8 @@ impl Console {
             return result::DONE;
         }
         let of = Request {
-            game: self.read_text(data, 13),
-            save: self.read_text(data + 16, 20),
+            game: self.read_name(data, 13),
+            save: self.read_name(data + 16, 20),
             ..self.savedata_request()
         };
         if !self.has_save(&of, &of.save) {
@@ -421,7 +437,7 @@ impl Console {
     }
 
     fn write_name(&mut self, at: u32, name: &str, room: usize) {
-        let mut bytes = name.as_bytes().to_vec();
+        let mut bytes = unescape(name);
         bytes.truncate(room - 1);
         bytes.resize(room, 0);
         self.write_bytes(at, &bytes);
@@ -435,7 +451,8 @@ impl Console {
         }
         let (most, to) = (self.read_word(list), self.read_word(list + 8));
         let mut names = self.saves_of(&request.game);
-        names.retain(|name| fits(request.save.as_bytes(), name.as_bytes()));
+        let pattern = unescape(&request.save);
+        names.retain(|name| fits(&pattern, &unescape(name)));
         names.truncate(most as usize);
         self.write_word(list + 4, names.len() as u32);
         for (i, name) in names.iter().enumerate() {

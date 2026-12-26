@@ -26,9 +26,6 @@ fn buttons(pad: u16) -> u32 {
         .fold(0, |all, (_, bit)| all | bit)
 }
 
-/// Pictures between two looks at the memory stick.
-const FLUSH_EVERY: u64 = 64;
-
 impl Console {
     /// The console is turned on now.
     fn set_time(&mut self) {
@@ -96,11 +93,6 @@ impl Machine for Console {
         let far = |axis: i16| ((i32::from(axis) + 0x8000) >> 8) as u32;
         self.kernel.pad = [buttons(input.pads[0]), far(right) | far(down) << 8];
         self.run_picture(outputs.video);
-        // Most is written when a file is closed. This is for what is left.
-        let is_time = self.pictures().is_multiple_of(FLUSH_EVERY);
-        if is_time && !self.stick.has_failed && !self.is_writing() {
-            self.save_stick();
-        }
     }
 
     fn set_save_directory(&mut self, directory: &Path) {

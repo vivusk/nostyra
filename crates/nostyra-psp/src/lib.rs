@@ -25,6 +25,7 @@ mod libretro_core;
 mod light;
 mod maths;
 mod memory;
+mod names;
 mod op;
 mod overlay;
 mod paint;

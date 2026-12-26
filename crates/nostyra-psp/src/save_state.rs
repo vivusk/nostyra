@@ -4,6 +4,7 @@ use nostyra_core_kit::{SavedState, StateCodec};
 
 use crate::clock::{half_cycle, PICTURE};
 use crate::console::Console;
+use crate::system::files::lose_writers;
 use crate::system::THREADS;
 
 /// Goes up by one when a release changes what is saved. Never change or reorder the fields
@@ -64,6 +65,10 @@ impl Console {
             kernel.megahertz[1].clamp(1, 166),
         ];
         kernel.after_loading();
+        // The memory stick is not in the state. What was written of a file until then may not
+        // be there any more, or be of another one.
+        self.stick.discard_drafts();
+        lose_writers(&mut kernel.handles);
         // Nobody can write this register, so what reads it does not look at it.
         self.cpu.r[0] = 0;
         kernel.cpu_before.r[0] = 0;

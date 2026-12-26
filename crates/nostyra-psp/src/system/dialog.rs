@@ -154,6 +154,7 @@ pub fn update_savedata(c: &mut Console) -> u32 {
         }
         return 0;
     }
+    c.check_list(&request);
     let accepts = cross_accepts(c, c.kernel.savedata.parameters);
     let pad = c.kernel.pad[0];
     match press(&mut c.kernel.savedata, pad, accepts) {
@@ -207,6 +208,22 @@ impl Console {
             mode::SAVE | mode::LIST_SAVE => !has_save,
             _ => false,
         };
+    }
+
+    /// The memory stick is not in a state, so after loading one a list can be shorter.
+    fn check_list(&mut self, request: &Request) {
+        let is_single = matches!(request.mode, mode::LOAD | mode::SAVE | mode::DELETE);
+        if is_single || !matches!(self.kernel.savedata.page, page::LIST | page::QUESTION) {
+            return;
+        }
+        let count = self.listed(request).len() as u32;
+        if count == 0 {
+            self.notice_savedata(no_data(request.mode));
+        } else if self.kernel.savedata.chosen >= count {
+            self.kernel.savedata.chosen = count - 1;
+            // The question was about another one.
+            self.kernel.savedata.page = page::LIST;
+        }
     }
 
     /// What a list shows. New saves can go to places that are empty.

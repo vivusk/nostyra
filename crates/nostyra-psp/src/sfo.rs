@@ -1,5 +1,7 @@
 //! `PARAM.SFO`: the names and numbers that belong to a saved game.
 
+use crate::names::{escape, unescape};
+
 /// Texts and blocks of bytes, or numbers. The number is the one in the file.
 mod format {
     pub const BYTES: u16 = 0x0004;
@@ -21,6 +23,7 @@ pub struct Sfo {
     pub name: String,
     pub detail: String,
     pub level: u32,
+    /// Names are as `names.rs` has them.
     pub directory: String,
     /// Files that the program gave a key for.
     pub secure: Vec<String>,
@@ -59,14 +62,14 @@ impl Sfo {
                 "TITLE" => sfo.title = text(value),
                 "SAVEDATA_TITLE" => sfo.name = text(value),
                 "SAVEDATA_DETAIL" => sfo.detail = text(value),
-                "SAVEDATA_DIRECTORY" => sfo.directory = text(value),
+                "SAVEDATA_DIRECTORY" => sfo.directory = escape(value),
                 "PARENTAL_LEVEL" => sfo.level = word(value, 0) as u32,
                 "SAVEDATA_PARAMS" => {
                     sfo.is_encrypted = value.first().is_some_and(|&how| how != 0);
                 }
                 "SAVEDATA_FILE_LIST" => {
                     let (entries, _) = value.as_chunks::<LIST_ENTRY>();
-                    let names = entries.iter().map(|entry| text(&entry[..NAME]));
+                    let names = entries.iter().map(|entry| escape(&entry[..NAME]));
                     sfo.secure = names.filter(|name| !name.is_empty()).collect();
                 }
                 _ => {}
@@ -87,11 +90,15 @@ impl Sfo {
         };
         let mut list = Vec::with_capacity(LIST);
         for name in self.secure.iter().take(LIST / LIST_ENTRY) {
-            let mut entry = bytes(name, NAME + 1);
+            let mut entry = unescape(name);
+            entry.truncate(NAME);
             entry.resize(LIST_ENTRY, 0);
             list.extend(entry);
         }
         list.resize(LIST, 0);
+        let mut directory = unescape(&self.directory);
+        directory.truncate(63);
+        directory.push(0);
         let level = self.level.to_le_bytes().to_vec();
         // By name, as they have to be, with the room that each of them has.
         let entries = [
@@ -103,12 +110,7 @@ impl Sfo {
                 bytes(&self.detail, 1024),
                 1024,
             ),
-            (
-                "SAVEDATA_DIRECTORY",
-                format::TEXT,
-                bytes(&self.directory, 64),
-                64,
-            ),
+            ("SAVEDATA_DIRECTORY", format::TEXT, directory, 64),
             ("SAVEDATA_FILE_LIST", format::BYTES, list, LIST),
             // All zeros: nothing is encrypted.
             (

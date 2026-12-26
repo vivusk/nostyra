@@ -7,7 +7,7 @@ use crate::clock::{MICROSECOND, NEVER};
 use crate::console::Console;
 use crate::cpu::reg;
 use crate::disc::{Entry, SECTOR};
-use crate::stick::is_path;
+use crate::names::{is_path, unescape};
 
 /// Kinds of handles.
 pub mod kind {
@@ -18,6 +18,8 @@ pub mod kind {
     pub const STICK_FILE: u8 = 4;
     pub const STICK_DIRECTORY: u8 = 5;
     pub const TERMINAL: u8 = 6;
+    /// A file that was open for writing when the state was saved.
+    pub const LOST: u8 = 7;
 }
 
 /// The first number that programs get for a file. Those before are the terminal's.
@@ -36,6 +38,20 @@ mod flag {
     pub const CLEARS: u32 = 0x400;
     /// Only if there is none yet.
     pub const IS_NEW: u32 = 0x800;
+}
+
+impl Handle {
+    fn is_writer(&self) -> bool {
+        self.is_used && self.kind == kind::STICK_FILE && self.flags & flag::WRITES != 0
+    }
+}
+
+/// Files that were being written cannot go on. Programs get errors for them, so that they do
+/// not take them for complete.
+pub fn lose_writers(handles: &mut [Handle]) {
+    for handle in handles.iter_mut().filter(|handle| handle.is_writer()) {
+        handle.kind = kind::LOST;
+    }
 }
 
 /// Where a path leads.
@@ -77,7 +93,8 @@ fn place(path: &str) -> Place {
             if let (Some(sector), Some(size)) = (number("sce_lbn"), number("_size")) {
                 return Place::Sectors(sector, size);
             }
-            let parts = parts();
+            let as_text = |part: String| String::from_utf8_lossy(&unescape(&part)).into_owned();
+            let parts: Vec<String> = parts().into_iter().map(as_text).collect();
             if parts.is_empty() && device.starts_with("umd") && !rest.contains('/') {
                 Place::WholeDisc
             } else {
@@ -103,8 +120,19 @@ impl Console {
         self.kernel
             .handles
             .get_mut(number as usize)
-            .filter(|handle| handle.is_used)
+            .filter(|handle| handle.is_used && handle.kind != kind::LOST)
             .ok_or(errors::BAD_FILE)
+    }
+
+    /// Closes a file. One that is lost goes, too, but the program gets an error.
+    fn take_handle(&mut self, number: u32) -> Result<Handle, u32> {
+        if let Ok(handle) = self.handle(number) {
+            return Ok(std::mem::take(handle));
+        }
+        if let Some(handle) = self.kernel.handles.get_mut(number as usize) {
+            *handle = Handle::default();
+        }
+        Err(errors::BAD_FILE)
     }
 
     fn add_handle(&mut self, handle: Handle) -> u32 {
@@ -156,20 +184,13 @@ impl Console {
         let Some(path) = text(name).filter(|_| is_path(name)) else {
             return errors::NOT_FOUND;
         };
-        let time = seconds(self);
+        let has = |flag: u32| flags & flag != 0;
         let is_there = self.stick.is_file(name);
-        if is_there && flags & flag::CREATES != 0 && flags & flag::IS_NEW != 0 {
+        if is_there && has(flag::CREATES) && has(flag::IS_NEW) {
             return errors::FILE_EXISTS;
         }
-        if !is_there {
-            if flags & flag::CREATES == 0 {
-                return errors::NOT_FOUND;
-            }
-            if !self.stick.make_file(name, time) {
-                return errors::NO_SPACE;
-            }
-        } else if flags & flag::WRITES != 0 && flags & flag::CLEARS != 0 {
-            self.stick.clear(name, time);
+        if !is_there && !has(flag::CREATES) {
+            return errors::NOT_FOUND;
         }
         let number = self.add_handle(Handle {
             kind: kind::STICK_FILE,
@@ -177,31 +198,67 @@ impl Console {
             name: path,
             ..Handle::default()
         });
-        if flags & flag::APPENDS != 0 {
-            let size = self.stick.size(name);
-            if let Ok(handle) = self.handle(number) {
-                handle.at = size;
+        // Nothing has happened to the file until here.
+        let Some(place) = self
+            .kernel
+            .handles
+            .get(number as usize)
+            .map(|_| number as usize)
+        else {
+            return number;
+        };
+        if !is_there || (has(flag::WRITES) && has(flag::CLEARS)) {
+            if let Err(error) = self.stick.begin(name, seconds(self)) {
+                self.kernel.handles[place] = Handle::default();
+                self.message = Some(error);
+                return errors::NO_SPACE;
             }
+        }
+        if has(flag::APPENDS) {
+            self.kernel.handles[place].at = self.stick.size(name);
+        }
+        if !is_there && !has(flag::WRITES) {
+            // Nobody will write to it, so it is complete.
+            self.stick.commit(name);
+            self.save_stick();
         }
         number
     }
 
-    /// Whether a file is open that the program may not have written to its end.
-    pub fn is_writing(&self) -> bool {
-        let mut handles = self.kernel.handles.iter();
-        handles.any(|handle| {
-            handle.is_used && handle.kind == kind::STICK_FILE && handle.flags & flag::WRITES != 0
-        })
+    /// A program has closed a file. If nobody else writes to it, what is written takes the
+    /// place of what was there.
+    fn complete(&mut self, handle: &Handle) -> u32 {
+        if !handle.is_writer() {
+            return 0;
+        }
+        let name = text_of(&handle.name);
+        let is_same =
+            |other: &Handle| other.is_writer() && text_of(&other.name).eq_ignore_ascii_case(&name);
+        if self.kernel.handles.iter().any(is_same) {
+            return 0;
+        }
+        if !self.stick.commit(&name) {
+            return errors::NO_SPACE;
+        }
+        self.saved()
     }
 
     /// Brings the memory stick to the computer. Whether that has worked.
     pub fn save_stick(&mut self) -> bool {
-        match self.stick.flush() {
-            Ok(()) => true,
-            Err(error) => {
-                self.message = Some(error);
-                false
-            }
+        let done = self.stick.flush();
+        let is_done = done.is_ok();
+        if let Some(text) = done.err().or(self.stick.notice.take()) {
+            self.message = Some(text);
+        }
+        is_done
+    }
+
+    /// The same as a result for programs.
+    fn saved(&mut self) -> u32 {
+        if self.save_stick() {
+            0
+        } else {
+            errors::NO_SPACE
         }
     }
 
@@ -356,7 +413,7 @@ impl Console {
 
     /// The path that a program gives, from its device on.
     pub fn path(&self, address: u32) -> String {
-        let path = self.read_text(address, 1024);
+        let path = self.read_name(address, 1024);
         if path.contains(':') {
             return path;
         }
@@ -405,20 +462,23 @@ pub fn open_async(c: &mut Console) -> u32 {
 }
 
 pub fn close(c: &mut Console) -> u32 {
-    let number = c.a(0);
-    let old = c.handle(number).map(std::mem::take);
-    if old.is_ok_and(|old| old.kind == kind::STICK_FILE && old.flags & flag::WRITES != 0) {
-        c.save_stick();
+    match c.take_handle(c.a(0)) {
+        Ok(handle) => c.complete(&handle),
+        Err(error) => error,
     }
-    result(old.map(|_| 0))
 }
 
 pub fn close_async(c: &mut Console) -> u32 {
     let number = c.a(0);
-    if let Ok(handle) = c.handle(number) {
-        handle.closes = true;
-    }
-    c.later(number, 0, 0)
+    let Ok(handle) = c.handle(number) else {
+        return result(c.take_handle(number).map(|_| 0));
+    };
+    let old = *handle;
+    // Not every program asks for the result, but the file is complete now.
+    handle.closes = true;
+    handle.flags &= !flag::WRITES;
+    let result = c.complete(&old);
+    c.later(number, wide(result), 0)
 }
 
 pub fn read(c: &mut Console) -> u32 {
@@ -492,7 +552,6 @@ fn fetch(c: &mut Console, number: u32, to: u32) -> u32 {
     handle.busy_until = NEVER;
     if handle.closes {
         *handle = Handle::default();
-        c.save_stick();
     }
     if to != 0 {
         c.write_long(to, value);
@@ -583,10 +642,10 @@ pub fn read_directory(c: &mut Console) -> u32 {
         Err(error) => return error,
     };
     let index = handle.at as usize - 1;
-    let entry = if handle.kind == kind::STICK_DIRECTORY {
-        {
-            c.stick.list(&text_of(&handle.name)).into_iter().nth(index)
-        }
+    let is_on_stick = handle.kind == kind::STICK_DIRECTORY;
+    let entry = if is_on_stick {
+        let list = c.stick.list(&text_of(&handle.name));
+        list.into_iter().nth(index)
     } else {
         let disc = c.disc.as_mut();
         disc.and_then(|disc| disc.list(handle.place, handle.size).into_iter().nth(index))
@@ -596,7 +655,11 @@ pub fn read_directory(c: &mut Console) -> u32 {
     };
     c.write_stat(to, &entry);
     let mut name = [0; 256];
-    let bytes = entry.name.as_bytes();
+    let bytes = if is_on_stick {
+        unescape(&entry.name)
+    } else {
+        entry.name.into_bytes()
+    };
     let count = bytes.len().min(255);
     name[..count].copy_from_slice(&bytes[..count]);
     c.write_bytes(to + 88, &name);
@@ -606,9 +669,12 @@ pub fn read_directory(c: &mut Console) -> u32 {
 pub fn make_directory(c: &mut Console) -> u32 {
     match place(&c.path(c.a(0))) {
         Place::Stick(name) if c.stick.look(&name).is_some() => errors::FILE_EXISTS,
-        Place::Stick(name) if c.stick.make_directory(&name, seconds(c)) => {
-            c.save_stick();
-            0
+        Place::Stick(name) if is_path(&name) => {
+            if let Err(error) = c.stick.make_directory(&name, seconds(c)) {
+                c.message = Some(error);
+                return errors::NO_SPACE;
+            }
+            c.saved()
         }
         _ => errors::NOT_FOUND,
     }
@@ -616,7 +682,7 @@ pub fn make_directory(c: &mut Console) -> u32 {
 
 pub fn remove_directory(c: &mut Console) -> u32 {
     match place(&c.path(c.a(0))) {
-        Place::Stick(name) if c.stick.remove_directory(&name) => 0,
+        Place::Stick(name) if c.stick.remove_directory(&name) => c.saved(),
         _ => errors::NOT_FOUND,
     }
 }
@@ -635,14 +701,14 @@ pub fn change_folder(c: &mut Console) -> u32 {
 
 pub fn remove(c: &mut Console) -> u32 {
     match place(&c.path(c.a(0))) {
-        Place::Stick(name) if c.stick.remove(&name) => 0,
+        Place::Stick(name) if c.stick.remove(&name) => c.saved(),
         _ => errors::NOT_FOUND,
     }
 }
 
 pub fn rename(c: &mut Console) -> u32 {
     let (from, time) = (c.path(c.a(0)), seconds(c));
-    let to = c.read_text(c.a(1), 1024);
+    let to = c.read_name(c.a(1), 1024);
     let to = if to.contains([':', '/', '\\']) {
         c.path(c.a(1))
     } else {
@@ -651,7 +717,7 @@ pub fn rename(c: &mut Console) -> u32 {
         format!("{}{to}", &from[..folder])
     };
     match (place(&from), place(&to)) {
-        (Place::Stick(from), Place::Stick(to)) if c.stick.rename(&from, &to, time) => 0,
+        (Place::Stick(from), Place::Stick(to)) if c.stick.rename(&from, &to, time) => c.saved(),
         _ => errors::NOT_FOUND,
     }
 }

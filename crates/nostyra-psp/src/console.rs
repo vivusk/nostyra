@@ -9,6 +9,7 @@ use crate::cpu::{reg, Cpu};
 use crate::disc::Disc;
 use crate::elf;
 use crate::memory::{in_ram, MemoryBox};
+use crate::names::escape;
 use crate::run::{run, Exit};
 use crate::stick::Stick;
 use crate::system::table::{find, Function};
@@ -158,6 +159,8 @@ impl Console {
         self.memory.ram.fill(0);
         self.bus.scratch.fill(0);
         let start = self.kernel.start;
+        // The files that the program was writing are not complete.
+        self.stick.discard_drafts();
         self.kernel = Kernel::new();
         self.kernel.start = start;
         self.cpu = Cpu::new();
@@ -284,14 +287,23 @@ impl Console {
         }
     }
 
-    pub fn read_text(&self, address: u32, most: usize) -> String {
+    fn read_letters(&self, address: u32, most: usize) -> &[u8] {
         let Some(place) = in_ram(address, 1) else {
-            return String::new();
+            return &[];
         };
         let bytes = &self.memory.ram[place..];
         let bytes = &bytes[..bytes.len().min(most)];
         let end = bytes.iter().position(|&byte| byte == 0);
-        String::from_utf8_lossy(&bytes[..end.unwrap_or(bytes.len())]).into_owned()
+        &bytes[..end.unwrap_or(bytes.len())]
+    }
+
+    pub fn read_text(&self, address: u32, most: usize) -> String {
+        String::from_utf8_lossy(self.read_letters(address, most)).into_owned()
+    }
+
+    /// The name of a file, as `names.rs` has them.
+    pub fn read_name(&self, address: u32, most: usize) -> String {
+        escape(self.read_letters(address, most))
     }
 
     /// The name that a program gives to something.
