@@ -73,6 +73,12 @@ impl Host {
         value.to_str().ok().map(str::to_owned)
     }
 
+    /// Whether an option has changed since the last question.
+    fn has_new_options(&self) -> bool {
+        let mut has_new = false;
+        self.environment(ENV_GET_VARIABLE_UPDATE, &mut has_new) && has_new
+    }
+
     fn show(&self, message: Option<String>) {
         let text = message.filter(|text| !text.is_empty());
         if let Some(text) = text.and_then(|text| CString::new(text).ok()) {
@@ -91,6 +97,13 @@ impl Host {
         // SAFETY: the frontend's callback takes plain integers.
         [(0, 0), (0, 1), (1, 0), (1, 1)]
             .map(|(stick, axis)| unsafe { state(port as c_uint, DEVICE_ANALOG, stick, axis) })
+    }
+
+    fn read_pointer(&self) -> Option<[i16; 2]> {
+        let state = self.input_state?;
+        // SAFETY: the frontend's callback takes plain integers.
+        let [x, y, pressed] = [0, 1, 2].map(|id| unsafe { state(0, DEVICE_POINTER, 0, id) });
+        (pressed != 0).then_some([x, y])
     }
 
     fn rumble_function(&self) -> Option<SetRumbleFn> {
@@ -425,6 +438,9 @@ impl<M: Machine> Frontend<M> {
                 *sticks = host.read_sticks(port);
             }
         }
+        if M::HAS_POINTER {
+            input.pointer = host.read_pointer();
+        }
         let mut enabled = VIDEO_ENABLED | AUDIO_ENABLED;
         if !host.environment(ENV_GET_AUDIO_VIDEO_ENABLE, &mut enabled) {
             enabled = VIDEO_ENABLED | AUDIO_ENABLED;
@@ -436,6 +452,9 @@ impl<M: Machine> Frontend<M> {
         let Some(machine) = &mut self.machine else {
             return;
         };
+        if M::OPTIONS_CHANGE && host.has_new_options() {
+            machine.options_changed(&|name| host.option(name));
+        }
         machine.step(&input, outputs);
         host.show(machine.message());
         if M::CHANGES_FRAME_RATE && M::av_info(Some(machine)).fps != self.frame_rate {
