@@ -375,6 +375,9 @@ impl<M: Machine> Frontend<M> {
         if !self.host.environment(ENV_SET_PIXEL_FORMAT, &mut format) {
             return false;
         }
+        if let Some(directory) = self.host.directory(ENV_GET_SAVE_DIRECTORY) {
+            machine.set_save_directory(&directory);
+        }
         let own_name = machine.save_file_name();
         if let Some((name, memory)) = machine.save_file() {
             let name = own_name.as_deref().unwrap_or(name);
