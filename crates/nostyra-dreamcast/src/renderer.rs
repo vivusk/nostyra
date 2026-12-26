@@ -148,9 +148,11 @@ impl Renderer {
         }
     }
 
-    /// Whether the picture that is being drawn goes to this place in video memory.
-    pub fn covers(&self, place: u32) -> bool {
-        self.pending.is_some_and(|(target, _)| target.covers(place))
+    /// Whether the picture that is being drawn goes to one of `size` bytes from this place.
+    #[inline(always)]
+    pub fn covers(&self, place: u32, size: u32) -> bool {
+        self.pending
+            .is_some_and(|(target, _)| target.covers(place, size))
     }
 
     /// Begins a picture. Gives the number of its tiles.

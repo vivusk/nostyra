@@ -317,12 +317,12 @@ impl Bus {
         }
     }
 
-    /// Somebody wants to read or change this place in video memory: makes sure that all
+    /// Somebody wants to read or change bytes in video memory: makes sure that all
     /// lists are there, and the picture if that is what it is about.
     #[inline(always)]
-    pub fn settle_pictures(&mut self, place: u32) {
+    pub fn settle_pictures(&mut self, place: u32, size: u32) {
         self.pvr.sort_tiles();
-        if self.pvr.renderer.covers(place) {
+        if self.pvr.renderer.covers(place, size) {
             self.finish_picture();
         }
     }

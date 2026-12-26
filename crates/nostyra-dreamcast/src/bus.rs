@@ -189,7 +189,7 @@ impl Bus {
         match place >> 26 {
             0 => self.read_devices(memory, place & 0x01FF_FFFF, size),
             1 => {
-                self.settle_pictures(place);
+                self.settle_pictures(place, size);
                 self.pvr.vram.read(place, size)
             }
             7 if address >> 26 == 0x1F => self.read_own_cache(address, size),
@@ -209,7 +209,7 @@ impl Bus {
         match place >> 26 {
             0 => self.write_devices(memory, place & 0x01FF_FFFF, size, value),
             1 => {
-                self.settle_pictures(place);
+                self.settle_pictures(place, size);
                 self.pvr.vram.write(place, size, value);
             }
             7 if address >> 26 == 0x1F => {

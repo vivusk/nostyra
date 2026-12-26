@@ -8,7 +8,7 @@ use crate::bus::{Bus, CLOCK};
 use crate::cpu::Cpu;
 use crate::disc::Discs;
 use crate::memory::MemoryBox;
-use crate::output::{show, Picture};
+use crate::output::{show, shown_areas, Picture};
 use crate::profile::Unit;
 use crate::run::run;
 
@@ -159,12 +159,8 @@ impl Console {
 
     /// Reads the picture that is on the screen now.
     pub fn show(&mut self) {
-        let shown = [crate::pvr::reg::SHOW_1, crate::pvr::reg::SHOW_2]
-            .map(|register| self.bus.pvr.registers.get(register) & 0x007F_FFFC | 1 << 24);
-        for place in shown {
-            // A tile further inside, for pictures that begin somewhere else.
-            self.bus.settle_pictures(place);
-            self.bus.settle_pictures(place + 0x2_0000);
+        for (place, size) in shown_areas(&self.bus.pvr.registers) {
+            self.bus.settle_pictures(place, size);
         }
         let start = self.bus.profile.start();
         show(

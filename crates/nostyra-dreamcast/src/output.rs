@@ -1,9 +1,13 @@
 //! A finished tile on its way to video memory, and from there to the screen.
 
-use crate::face::{BLOCKS, SIDE};
+// Loops over the lanes of several arrays read better with a number.
+#![allow(clippy::needless_range_loop)]
+
+use crate::face::{BLOCKS, LANES, SIDE};
 use crate::paint::Colors;
 use crate::pvr::{reg, Registers};
 use crate::scene::{Scene, Target, Tile};
+use crate::texture::{five, six};
 use crate::vram::{narrow, Vram, VRAM};
 
 /// The colours of a tile as they go to memory.
@@ -15,6 +19,62 @@ pub struct Output {
 
 /// What is added before the lower bits are cut off.
 const PATTERN: [[u32; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+
+/// Dots with 16 bits.
+#[inline(always)]
+fn pack16(control: u32, colors: &Colors, y: usize) -> [u32; LANES] {
+    let mut steps = [0; LANES];
+    if control >> 3 & 1 != 0 {
+        for (lane, step) in steps.iter_mut().enumerate() {
+            *step = PATTERN[y % 4][lane % 4];
+        }
+    }
+    let part = |channel: usize, bits: u32, at: u32| {
+        let mut part = [0; LANES];
+        for lane in 0..LANES {
+            let value = u32::from(colors[channel][lane]) + (steps[lane] << 1 >> (bits - 3));
+            part[lane] = value.min(255) >> (8 - bits) << at;
+        }
+        part
+    };
+    let kind = control & 7;
+    let mut dots = [0; LANES];
+    let [red, green, blue] = match kind {
+        1 => [part(1, 5, 11), part(2, 6, 5), part(3, 5, 0)],
+        2 => [part(1, 4, 8), part(2, 4, 4), part(3, 4, 0)],
+        _ => [part(1, 5, 10), part(2, 5, 5), part(3, 5, 0)],
+    };
+    // What the rest of the bits says depends on the kind.
+    let (extra, limit) = (control >> 15 & 1, control >> 16 & 0xFF);
+    for lane in 0..LANES {
+        let alpha = u32::from(colors[0][lane]);
+        let upper = match kind {
+            0 => extra << 15,
+            1 => 0,
+            2 => alpha >> 4 << 12,
+            _ => u32::from(alpha >= limit) << 15,
+        };
+        dots[lane] = upper | red[lane] | green[lane] | blue[lane];
+    }
+    dots
+}
+
+/// Dots with 24 or 32 bits.
+#[inline(always)]
+fn pack32(control: u32, colors: &Colors) -> [u32; LANES] {
+    let mut dots = [0; LANES];
+    for lane in 0..LANES {
+        let [alpha, red, green, blue] =
+            [0, 1, 2, 3].map(|channel| u32::from(colors[channel][lane]));
+        let upper = if control & 7 == 6 {
+            alpha
+        } else {
+            control >> 8 & 0xFF
+        };
+        dots[lane] = upper << 24 | red << 16 | green << 8 | blue;
+    }
+    dots
+}
 
 impl Output {
     pub fn new() -> Self {
@@ -30,34 +90,17 @@ impl Output {
         let control = scene.target.control;
         let size = scene.target.bytes_per_dot() as usize;
         self.bytes.resize(SIDE * SIDE * size, 0);
-        let extra = control >> 8 & 0xFF;
-        let limit = control >> 16 & 0xFF;
-        let mixes = control >> 3 & 1 != 0;
-        for ((block, colors), bytes) in colors
+        for (block, (colors, bytes)) in colors
             .iter()
+            .zip(self.bytes.chunks_exact_mut(LANES * size))
             .enumerate()
-            .zip(self.bytes.chunks_exact_mut(8 * size))
         {
-            for (lane, bytes) in bytes.chunks_exact_mut(size).enumerate() {
-                let [a, r, g, b] = [0, 1, 2, 3].map(|channel| u32::from(colors[channel][lane]));
-                let step = if mixes {
-                    PATTERN[block / 4 % 4][lane % 4]
-                } else {
-                    0
-                };
-                let (five, six, four) = (
-                    |part: u32| (part + step / 2).min(255) >> 3,
-                    |part: u32| (part + step / 4).min(255) >> 2,
-                    |part: u32| (part + step).min(255) >> 4,
-                );
-                let dot = match control & 7 {
-                    0 => five(r) << 10 | five(g) << 5 | five(b) | extra >> 7 << 15,
-                    1 => five(r) << 11 | six(g) << 5 | five(b),
-                    2 => a >> 4 << 12 | four(r) << 8 | four(g) << 4 | four(b),
-                    3 => five(r) << 10 | five(g) << 5 | five(b) | u32::from(a >= limit) << 15,
-                    6 => a << 24 | r << 16 | g << 8 | b,
-                    _ => extra << 24 | r << 16 | g << 8 | b,
-                };
+            let dots = if size == 2 {
+                pack16(control, colors, block / 4)
+            } else {
+                pack32(control, colors)
+            };
+            for (bytes, dot) in bytes.chunks_exact_mut(size).zip(dots) {
                 bytes.copy_from_slice(&dot.to_le_bytes()[..size]);
             }
         }
@@ -106,23 +149,41 @@ impl Target {
         self.address >> 24 & 1 != 0
     }
 
-    /// Whether it may cover a byte, given as the processor sees video memory.
-    pub fn covers(&self, place: u32) -> bool {
-        let at = if place >> 24 & 1 == 0 {
-            place as usize & (VRAM - 1)
-        } else {
-            narrow(place)
-        };
-        let start = self.address & 0x007F_FFFC;
-        let size = (self.clip[3] + 1) * self.stride + 0x2000;
-        // Where that is for textures.
-        let (start, size) = if self.is_texture() {
-            (start as usize, size as usize)
-        } else {
-            ((start as usize & 0x3F_FFFC) * 2, size as usize * 2)
-        };
-        at.wrapping_sub(start) & (VRAM - 1) < size
+    /// Whether it may cover one of `size` bytes from a place, given as the processor sees video
+    /// memory.
+    pub fn covers(&self, place: u32, size: u32) -> bool {
+        let first_row = self.clip[2] * self.stride;
+        let end = self.clip[3] * self.stride + (self.clip[1] + 1) * self.bytes_per_dot();
+        let view = self.address & 1 << 24;
+        let own = wide_area(
+            view + (self.address & 0x007F_FFFC) + first_row,
+            end - first_row.min(end),
+        );
+        let other = wide_area(place, size);
+        // Memory goes on at its beginning.
+        let distance = |from: usize, to: usize| to.wrapping_sub(from) & (VRAM - 1);
+        distance(own.0, other.0) < own.1 || distance(other.0, own.0) < other.1
     }
+}
+
+/// Where an area is for textures: start and size. In the 32-bit view, it takes every second
+/// word of an area that is twice as large.
+fn wide_area(place: u32, size: u32) -> (usize, usize) {
+    if place >> 24 & 1 == 0 {
+        (place as usize & (VRAM - 1), size as usize)
+    } else {
+        ((place as usize & 0x3F_FFFC) * 2, (size as usize + 3) * 2)
+    }
+}
+
+/// The two fields that the beam shows: start and size in the 32-bit view.
+pub fn shown_areas(registers: &Registers) -> [(u32, u32); 2] {
+    let size = registers.get(reg::SHOW_SIZE);
+    let row_bytes = ((size & 0x3FF) + 1) * 4;
+    let stride = row_bytes + (size >> 20 & 0x3FF).wrapping_sub(1).wrapping_mul(4);
+    let bytes = (size >> 10 & 0x3FF) * stride + row_bytes;
+    [reg::SHOW_1, reg::SHOW_2]
+        .map(|register| (registers.get(register) & 0x007F_FFFC | 1 << 24, bytes))
 }
 
 /// A picture for the screen.
@@ -160,22 +221,31 @@ pub fn show(registers: &Registers, vram: &Vram, picture: &mut Picture) {
             (fields[0], y)
         };
         let start = (start & 0x007F_FFFC).wrapping_add(line * stride);
-        let byte = |at: u32| u32::from(vram.data[narrow(start.wrapping_add(at)) & (VRAM - 1)]);
-        for (x, dot) in (0..).zip(row) {
-            let at = x * bytes_per_dot;
-            *dot = match kind {
-                0 => {
-                    let color = byte(at) | byte(at + 1) << 8;
-                    let part = |at: u32| ((color >> at & 31) * 33) >> 2;
-                    part(10) << 16 | part(5) << 8 | part(0)
+        let word = |at: u32| crate::vram::word(&vram.data, start.wrapping_add(at));
+        match kind {
+            0 | 1 => {
+                for (at, pair) in (0..).step_by(4).zip(row.chunks_mut(2)) {
+                    let word = word(at);
+                    for (dot, color) in pair.iter_mut().zip([word & 0xFFFF, word >> 16]) {
+                        *dot = if kind == 0 {
+                            five(color >> 10) << 16 | five(color >> 5) << 8 | five(color)
+                        } else {
+                            five(color >> 11) << 16 | six(color >> 5) << 8 | five(color)
+                        };
+                    }
                 }
-                1 => {
-                    let color = byte(at) | byte(at + 1) << 8;
-                    let part = |at: u32| ((color >> at & 31) * 33) >> 2;
-                    part(11) << 16 | (((color >> 5 & 63) * 65) >> 4) << 8 | part(0)
+            }
+            2 => {
+                for (x, dot) in (0..).zip(row) {
+                    let byte = |at: u32| word(at & !3) >> (8 * (at & 3)) & 0xFF;
+                    *dot = byte(x * 3 + 2) << 16 | byte(x * 3 + 1) << 8 | byte(x * 3);
                 }
-                _ => byte(at + 2) << 16 | byte(at + 1) << 8 | byte(at),
-            };
+            }
+            _ => {
+                for (x, dot) in (0..).zip(row) {
+                    *dot = word(x * 4) & 0x00FF_FFFF;
+                }
+            }
         }
     }
 }

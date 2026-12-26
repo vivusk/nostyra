@@ -179,9 +179,9 @@ impl Bus {
             self.pvr.take_yuv(block);
         } else {
             let place = target.wrapping_add(offset) & 0x00FF_FFFF;
-            self.settle_pictures(0x0400_0000 | place);
             let is_narrow = self.asic.register(0x084) & 1 != 0;
             let place = place & 0x007F_FFFF | u32::from(is_narrow) << 24;
+            self.settle_pictures(place, 32);
             self.pvr.vram.write_block(place, block);
         }
     }
@@ -208,7 +208,7 @@ impl Bus {
                 self.code_changed(has_changed);
             }
             1 => {
-                self.settle_pictures(target);
+                self.settle_pictures(target, 32);
                 self.pvr.vram.write_block(target, &block);
             }
             _ => {
@@ -224,7 +224,7 @@ impl Bus {
         let [video, main, length, reads] =
             [0x1400, 0x1404, 0x1408, 0x140C].map(|offset| self.asic.register(offset));
         let mut block = [0; 32];
-        self.settle_pictures(video & 0x1FFF_FFFF);
+        self.settle_pictures(video & 0x1FFF_FFFF, length & 0x00FF_FFE0);
         for offset in (0..length & 0x00FF_FFE0).step_by(32) {
             let (video, main) = (video.wrapping_add(offset), main.wrapping_add(offset));
             if reads & 1 == 0 {

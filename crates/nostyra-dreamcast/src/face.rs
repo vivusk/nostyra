@@ -1,6 +1,9 @@
 //! A triangle on its way to the dots of one tile: which dots it covers, and how far away
 //! it is there.
 
+// Loops over the lanes of several arrays read better with a number.
+#![allow(clippy::needless_range_loop)]
+
 use crate::scene::Scene;
 use crate::vram::word;
 
@@ -10,6 +13,24 @@ pub const SIDE: usize = 32;
 pub const LANES: usize = 8;
 /// Such groups in a tile: four in each row.
 pub const BLOCKS: usize = SIDE * SIDE / LANES;
+
+/// The numbers of the lanes, to be multiplied. A compiler that knows them makes something else
+/// of every lane, and then it finds no vector instructions for all of them any more. So it must
+/// not know them: [`Steps::new`] hides them.
+#[derive(Clone, Copy)]
+pub struct Steps {
+    whole: [i32; LANES],
+    real: [f32; LANES],
+}
+
+impl Steps {
+    pub fn new() -> Self {
+        std::hint::black_box(Self {
+            whole: [0, 1, 2, 3, 4, 5, 6, 7],
+            real: [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0],
+        })
+    }
+}
 
 /// Steps per dot for corners.
 const FINE: f32 = 64.0;
@@ -29,10 +50,14 @@ pub struct Plane {
 impl Plane {
     /// Its values in a group of dots.
     #[inline(always)]
-    pub fn lanes(&self, block: usize) -> [f32; LANES] {
+    pub fn lanes(&self, block: usize, steps: &Steps) -> [f32; LANES] {
         let (x, y) = ((block % 4 * LANES) as f32, (block / 4) as f32);
-        let first = self.at + self.down * y;
-        std::array::from_fn(|lane| first + self.right * (x + lane as f32))
+        let first = self.at + self.down * y + self.right * x;
+        let mut lanes = [0.0; LANES];
+        for lane in 0..LANES {
+            lanes[lane] = steps.real[lane] * self.right + first;
+        }
+        lanes
     }
 }
 
@@ -82,6 +107,8 @@ pub struct Face {
     pub corners: [u32; 3],
     pub frame: Frame,
     pub depth: Plane,
+    /// How far away its middle is.
+    pub middle: f32,
     /// Its number among those that are prepared for colours.
     pub paint: u32,
 }
@@ -96,6 +123,9 @@ struct Edge {
     right: i32,
     down: i32,
 }
+
+/// Both halves of a quad, or one triangle.
+pub type Outlines = [Option<Outline>; 2];
 
 /// The dots that a triangle may cover: rows and groups in them, with the last one.
 pub struct Outline {
@@ -148,16 +178,33 @@ impl Outline {
 
     /// Calls `draw` for each group of dots, with a number per dot that is negative outside.
     #[inline(always)]
-    pub fn for_each(&self, mut draw: impl FnMut(usize, &[i32; LANES])) {
+    pub fn for_each(&self, by: &Steps, mut draw: impl FnMut(usize, &[i32; LANES])) {
+        // What each dot of a group adds, and the largest of that.
+        let mut steps = [[0; LANES]; 3];
+        for (steps, edge) in steps.iter_mut().zip(&self.edges) {
+            for lane in 0..LANES {
+                steps[lane] = by.whole[lane] * edge.right;
+            }
+        }
+        let most = self.edges.map(|edge| (edge.right * 7).max(0));
         for y in self.rows[0]..=self.rows[1] {
             let row = self.edges.map(|edge| edge.at + edge.down * y as i32);
             for column in self.columns[0]..=self.columns[1] {
+                let mut first = row;
+                let mut nearest = 0;
+                for i in 0..3 {
+                    first[i] += self.edges[i].right * (column * LANES) as i32;
+                    nearest |= first[i] + most[i];
+                }
+                // All dots are outside of the same edge.
+                if nearest < 0 {
+                    continue;
+                }
                 let mut outside = [0; LANES];
-                for (edge, row) in self.edges.iter().zip(row) {
-                    let first = row + edge.right * (column * LANES) as i32;
-                    for (lane, outside) in (0..).zip(&mut outside) {
-                        *outside |= first + edge.right * lane;
-                    }
+                for lane in 0..LANES {
+                    outside[lane] = (steps[0][lane] + first[0])
+                        | (steps[1][lane] + first[1])
+                        | (steps[2][lane] + first[2]);
                 }
                 draw(y * 4 + column, &outside);
             }
@@ -219,7 +266,7 @@ impl Reader<'_> {
         words: [u32; 3],
         corners: [u32; 3],
         stride: u32,
-    ) -> Option<(Face, [Option<Outline>; 2])> {
+    ) -> Option<(Face, Outlines)> {
         let [a, b, c] = corners.map(|at| self.fine(at));
         let d = self.fine(corners[2] + stride);
         let outlines = [[a.1, b.1, c.1], [c.1, d.1, a.1]]
@@ -232,11 +279,13 @@ impl Reader<'_> {
 
     fn face(&self, words: [u32; 3], corners: [u32; 3], places: [[f32; 2]; 3]) -> Option<Face> {
         let frame = Frame::new(&places, self.x, self.y)?;
+        let depths = corners.map(|at| self.number(at + 8));
         Some(Face {
             words,
             corners,
             frame,
-            depth: frame.plane(corners.map(|at| self.number(at + 8))),
+            depth: frame.plane(depths),
+            middle: (depths[0] + depths[1] + depths[2]) / 3.0,
             paint: NO_PAINT,
         })
     }
@@ -259,6 +308,7 @@ impl Reader<'_> {
             corners,
             frame: Frame::default(),
             depth: Plane::default(),
+            middle: 0.0,
             paint: NO_PAINT,
         });
         // Also if it is not a number.

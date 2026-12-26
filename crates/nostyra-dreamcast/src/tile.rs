@@ -1,6 +1,9 @@
 //! Draws one tile of 32x32 dots: first who is in front, then the colours of those only.
 
-use crate::face::{Face, Outline, Plane, Reader, BLOCKS, LANES, NO_PAINT, SIDE};
+// Loops over the lanes of several arrays read better with a number.
+#![allow(clippy::needless_range_loop)]
+
+use crate::face::{Face, Outline, Outlines, Plane, Reader, Steps, BLOCKS, LANES, NO_PAINT, SIDE};
 use crate::paint::{blend, Colors, Paint, Shelf};
 use crate::pvr::reg;
 use crate::scene::{Pass, Scene, Tile};
@@ -49,6 +52,7 @@ const LAST: u32 = u32::MAX;
 struct Chain {
     first: u32,
     last: u32,
+    last_face: u32,
     /// Each piece is in front of the ones before.
     is_ordered: bool,
 }
@@ -56,6 +60,7 @@ struct Chain {
 const EMPTY: Chain = Chain {
     first: LAST,
     last: LAST,
+    last_face: 0,
     is_ordered: true,
 };
 
@@ -71,6 +76,8 @@ pub struct Painter {
     paints: Vec<Paint>,
     pub shelf: Shelf,
     order: Vec<u32>,
+    outlines: Vec<Outlines>,
+    steps: Steps,
     pub work: Work,
 }
 
@@ -108,6 +115,16 @@ fn compare(
     }
 }
 
+/// Takes the new numbers where `mask` is all ones. With bits, because an `if` for each lane
+/// becomes a branch for each lane.
+#[inline(always)]
+fn replace(old: &mut [f32; LANES], new: &[f32; LANES], mask: &[u32; LANES]) {
+    for lane in 0..LANES {
+        let bits = new[lane].to_bits() & mask[lane] | old[lane].to_bits() & !mask[lane];
+        old[lane] = f32::from_bits(bits);
+    }
+}
+
 #[inline(always)]
 fn any(mask: &[u32; LANES]) -> bool {
     mask.iter().fold(0, |all, lane| all | lane) != 0
@@ -115,12 +132,20 @@ fn any(mask: &[u32; LANES]) -> bool {
 
 #[inline(always)]
 fn bits(mask: &[u32; LANES]) -> u32 {
-    (0..LANES).fold(0, |bits, lane| bits | mask[lane] & 1 << lane)
+    let mut all = 0;
+    for lane in 0..LANES {
+        all |= mask[lane] & 1 << lane;
+    }
+    all
 }
 
 #[inline(always)]
 fn halves(bits: u32) -> [u16; LANES] {
-    std::array::from_fn(|lane| ((bits >> lane & 1) as u16).wrapping_neg())
+    let mut mask = [0; LANES];
+    for (lane, mask) in mask.iter_mut().enumerate() {
+        *mask = ((bits as u16 >> lane) & 1).wrapping_neg();
+    }
+    mask
 }
 
 impl Painter {
@@ -136,6 +161,8 @@ impl Painter {
             paints: Vec::new(),
             shelf: Shelf::new(),
             order: Vec::new(),
+            outlines: Vec::new(),
+            steps: Steps::new(),
             work: Work::default(),
         }
     }
@@ -192,13 +219,7 @@ impl Painter {
             self.chains.fill(EMPTY);
             self.pieces.clear();
             self.front.copy_from_slice(&*self.depth);
-            for_each_face(reader, list, |face, outlines| {
-                let number = self.faces.len() as u32;
-                self.faces.push(face);
-                for outline in outlines.iter().flatten() {
-                    self.collect(&face, outline, number, pass.is_sorted);
-                }
-            });
+            self.read_translucent(reader, list, pass.is_sorted);
             for block in 0..BLOCKS {
                 if self.chains[block].first != LAST {
                     self.blend_block(reader.scene, block);
@@ -207,18 +228,54 @@ impl Painter {
         }
     }
 
+    /// Finds out where translucent triangles can be seen. If the chip has to sort them, the
+    /// farthest come first: then most dots are in order right away.
+    fn read_translucent(&mut self, reader: &Reader<'_>, list: u32, is_sorted: bool) {
+        let first = self.faces.len() as u32;
+        let mut outlines = std::mem::take(&mut self.outlines);
+        let mut order = std::mem::take(&mut self.order);
+        outlines.clear();
+        order.clear();
+        for_each_face(reader, list, |face, new| {
+            order.push(self.faces.len() as u32);
+            self.faces.push(face);
+            outlines.push(new);
+        });
+        if !is_sorted {
+            order.sort_by(|a, b| {
+                let [a, b] = [a, b].map(|number| self.faces[*number as usize].middle);
+                a.total_cmp(&b)
+            });
+        }
+        for &number in &order {
+            let face = self.faces[number as usize];
+            for outline in outlines[(number - first) as usize].iter().flatten() {
+                self.collect(&face, outline, number, is_sorted);
+            }
+        }
+        (self.outlines, self.order) = (outlines, order);
+    }
+
     #[inline(always)]
     fn put_in_front(&mut self, face: &Face, outline: &Outline, number: u32) {
+        let steps = self.steps;
         let how = face.words[0] >> 29;
         let keeps_depth = face.words[0] >> 26 & 1 != 0;
         // The usual one gets a loop of its own.
         if how == 6 && !keeps_depth {
-            outline.for_each(|block, outside| {
-                self.own(&face.depth, 6, false, block, outside, number);
+            outline.for_each(&steps, |block, outside| {
+                self.own(&face.depth, &steps, (6, false), block, outside, number);
             });
         } else {
-            outline.for_each(|block, outside| {
-                self.own(&face.depth, how, keeps_depth, block, outside, number);
+            outline.for_each(&steps, |block, outside| {
+                self.own(
+                    &face.depth,
+                    &steps,
+                    (how, keeps_depth),
+                    block,
+                    outside,
+                    number,
+                );
             });
         }
     }
@@ -227,26 +284,20 @@ impl Painter {
     fn own(
         &mut self,
         plane: &Plane,
-        how: u32,
-        keeps_depth: bool,
+        steps: &Steps,
+        (how, keeps_depth): (u32, bool),
         block: usize,
         outside: &[i32; LANES],
         number: u32,
     ) {
-        let new = plane.lanes(block);
+        let new = plane.lanes(block, steps);
         let (depth, owner) = (&mut self.depth[block], &mut self.owner[block]);
         let mask = compare(how, &new, depth, outside);
         for lane in 0..LANES {
             owner[lane] = number & mask[lane] | owner[lane] & !mask[lane];
         }
         if !keeps_depth {
-            for lane in 0..LANES {
-                depth[lane] = if mask[lane] != 0 {
-                    new[lane]
-                } else {
-                    depth[lane]
-                };
-            }
+            replace(depth, &new, &mask);
         }
     }
 
@@ -272,17 +323,18 @@ impl Painter {
 
     /// Triangles whose texture has holes: dots without alpha are not there at all.
     fn put_with_holes(&mut self, scene: &Scene, face: &Face, outline: &Outline, number: u32) {
+        let steps = self.steps;
         let how = face.words[0] >> 29;
         let keeps_depth = face.words[0] >> 26 & 1 != 0;
         let limit = (scene.registers.get(reg::ALPHA_LIMIT) & 0xFF) as u16;
         let paint = self.paint(scene, number);
-        outline.for_each(|block, outside| {
-            let new = face.depth.lanes(block);
+        outline.for_each(&steps, |block, outside| {
+            let new = face.depth.lanes(block, &steps);
             let mut mask = compare(how, &new, &self.depth[block], outside);
             if !any(&mask) {
                 return;
             }
-            let alpha = self.paints[paint].colors(block)[0];
+            let alpha = self.paints[paint].colors(block, &self.steps)[0];
             self.work.groups += 1;
             for lane in 0..LANES {
                 if alpha[lane] < limit {
@@ -305,16 +357,24 @@ impl Painter {
             let mut left = 0xFF_u32;
             while left != 0 {
                 let number = owners[left.trailing_zeros() as usize];
-                let same = owners.map(|owner| u32::from(owner == number).wrapping_neg());
-                left &= !bits(&same);
+                let mut same = [0; LANES];
+                for lane in 0..LANES {
+                    same[lane] = u32::from(owners[lane] == number).wrapping_neg();
+                }
+                let covered = bits(&same);
+                left &= !covered;
                 if number == NOBODY {
                     continue;
                 }
                 let paint = self.paint(scene, number);
-                let colors = self.paints[paint].colors(block);
+                let colors = self.paints[paint].colors(block, &self.steps);
                 self.work.groups += 1;
-                self.work.opaque += u64::from(bits(&same).count_ones());
-                let mask = same.map(|lane| lane as u16);
+                self.work.opaque += u64::from(covered.count_ones());
+                if covered == 0xFF {
+                    self.colors[block] = colors;
+                    continue;
+                }
+                let mask = halves(covered);
                 for (channel, new) in self.colors[block].iter_mut().zip(&colors) {
                     for lane in 0..LANES {
                         channel[lane] = new[lane] & mask[lane] | channel[lane] & !mask[lane];
@@ -327,34 +387,30 @@ impl Painter {
     /// Notes where a translucent triangle can be seen.
     #[inline(always)]
     fn collect(&mut self, face: &Face, outline: &Outline, number: u32, is_sorted: bool) {
+        let steps = self.steps;
         // Without the program's own order, only what is in front of the opaque ones counts.
         let how = if is_sorted { face.words[0] >> 29 } else { 6 };
         let keeps_depth = !is_sorted || face.words[0] >> 26 & 1 != 0;
-        outline.for_each(|block, outside| {
-            let new = face.depth.lanes(block);
+        outline.for_each(&steps, |block, outside| {
+            let new = face.depth.lanes(block, &steps);
             let mask = compare(how, &new, &self.depth[block], outside);
             if !any(&mask) {
                 return;
             }
             let chain = &mut self.chains[block];
             if !keeps_depth {
-                for lane in 0..LANES {
-                    if mask[lane] != 0 {
-                        self.depth[block][lane] = new[lane];
-                    }
-                }
+                replace(&mut self.depth[block], &new, &mask);
             }
             if !is_sorted {
                 let front = &mut self.front[block];
+                // With the same depth, the order of the list counts.
+                let is_earlier = chain.first != LAST && number < chain.last_face;
                 let mut is_behind = 0;
                 for lane in 0..LANES {
-                    is_behind |= u32::from(new[lane] < front[lane]) & mask[lane];
-                    front[lane] = if mask[lane] != 0 {
-                        new[lane]
-                    } else {
-                        front[lane]
-                    };
+                    let same = u32::from(is_earlier & (new[lane] == front[lane]));
+                    is_behind |= (u32::from(new[lane] < front[lane]) | same) & mask[lane];
                 }
+                replace(front, &new, &mask);
                 chain.is_ordered &= is_behind == 0;
             }
             let place = self.pieces.len() as u32;
@@ -364,6 +420,7 @@ impl Painter {
                 self.pieces[chain.last as usize].next = place;
             }
             chain.last = place;
+            chain.last_face = number;
             self.pieces.push(Piece {
                 face: number,
                 mask: bits(&mask),
@@ -377,7 +434,7 @@ impl Painter {
     fn blend_piece(&mut self, scene: &Scene, block: usize, face: u32, mask: u32) {
         let paint = self.paint(scene, face);
         let paint = &self.paints[paint];
-        let colors = paint.colors(block);
+        let colors = paint.colors(block, &self.steps);
         self.work.groups += 1;
         self.work.translucent += u64::from(mask.count_ones());
         blend(paint.mode, &colors, &mut self.colors[block], &halves(mask));
@@ -406,45 +463,9 @@ impl Painter {
             order.push(next);
             next = self.pieces[next as usize].next;
         }
-        // Often whole pieces can change places.
-        for i in 1..order.len() {
-            let mut at = i;
-            while at > 0 && self.is_behind(order[at], order[at - 1]) {
-                order.swap(at, at - 1);
-                at -= 1;
-            }
-        }
-        let mut front = [f32::NEG_INFINITY; LANES];
-        let is_ordered = order.iter().all(|&number| {
-            let piece = &self.pieces[number as usize];
-            (0..LANES)
-                .filter(|lane| piece.mask >> lane & 1 != 0)
-                .all(|lane| {
-                    let is_next = piece.depth[lane] >= front[lane];
-                    front[lane] = piece.depth[lane];
-                    is_next
-                })
-        });
-        if is_ordered {
-            for &number in &order {
-                let piece = self.pieces[number as usize];
-                self.blend_piece(scene, block, piece.face, piece.mask);
-            }
-        } else {
-            order.sort_unstable();
-            self.blend_by_dot(scene, block, &order);
-        }
+        order.sort_unstable_by_key(|&number| self.pieces[number as usize].face);
+        self.blend_by_dot(scene, block, &order);
         self.order = order;
-    }
-
-    /// Whether a piece is behind another wherever both are.
-    fn is_behind(&self, piece: u32, other: u32) -> bool {
-        let (piece, other) = (&self.pieces[piece as usize], &self.pieces[other as usize]);
-        let both = piece.mask & other.mask;
-        both != 0
-            && (0..LANES)
-                .filter(|lane| both >> lane & 1 != 0)
-                .all(|lane| piece.depth[lane] < other.depth[lane])
     }
 
     /// Takes the farthest piece of every dot, again and again.
@@ -484,7 +505,7 @@ impl Painter {
 
 /// Goes through a list of a tile and calls `draw` for every triangle or quad that it may see.
 #[inline(always)]
-fn for_each_face(reader: &Reader<'_>, list: u32, mut draw: impl FnMut(Face, [Option<Outline>; 2])) {
+fn for_each_face(reader: &Reader<'_>, list: u32, mut draw: impl FnMut(Face, Outlines)) {
     let vram = &reader.scene.vram;
     let mut at = list & 0x00FF_FFFC;
     for _ in 0..MOST_ENTRIES {

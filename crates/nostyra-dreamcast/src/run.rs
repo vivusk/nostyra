@@ -9,18 +9,19 @@ use crate::op::{kind as k, Op};
 use crate::plain::{self, After};
 
 /// The instruction in a slot, or one that is not decoded for good. Rare enough for a function of
-/// its own.
+/// its own. T goes in and out by value: the main loop keeps it in a register.
 #[inline(never)]
 fn run_apart(
     op: Op,
     at: usize,
     cpu: &mut Cpu,
-    t: &mut u32,
+    mut t: u32,
     memory: Memory<'_>,
     bus: &mut Bus,
     clock: u64,
-) -> After {
-    plain::run(op, at, cpu, t, memory, bus, |_| clock)
+) -> (After, u32) {
+    let after = plain::run(op, at, cpu, &mut t, memory, bus, |_| clock);
+    (after, t)
 }
 
 /// The number of an instruction in main memory.
@@ -131,11 +132,12 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
     macro_rules! slot {
         ($op:expr) => {{
             let slot = $op.slot();
-            if slot.kind() != k::Nop
-                && run_apart(slot, at, cpu, &mut t, memory.again(), bus, time) == After::Look
-                && cpu.fault != 0
-            {
-                fault!(true);
+            if slot.kind() != k::Nop {
+                let after;
+                (after, t) = run_apart(slot, at, cpu, t, memory.again(), bus, time);
+                if after == After::Look && cpu.fault != 0 {
+                    fault!(true);
+                }
             }
         }};
     }
@@ -258,7 +260,7 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
                     let load = Op::new(k::LoadL, 0, n as u32, 0);
                     // Loads into R0 and puts that back.
                     let (kept, address) = (cpu.r[0], cpu.r[n]);
-                    run_apart(load, at, cpu, &mut t, memory.again(), bus, time);
+                    (_, t) = run_apart(load, at, cpu, t, memory.again(), bus, time);
                     value = cpu.r[0];
                     cpu.r[0] = kept;
                     cpu.r[n] = address.wrapping_add(4);
@@ -290,7 +292,7 @@ pub fn run(cpu: &mut Cpu, mut memory: Memory<'_>, bus: &mut Bus, clock: &mut u64
                     cpu.fault = exception::ILLEGAL;
                     fault!(false);
                 }
-                run_apart(op, at - 1, cpu, &mut t, memory.again(), bus, time);
+                (_, t) = run_apart(op, at - 1, cpu, t, memory.again(), bus, time);
                 if cpu.fault != 0 {
                     fault!(false);
                 }

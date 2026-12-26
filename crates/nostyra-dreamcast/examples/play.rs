@@ -1,7 +1,7 @@
 //! Runs a game and saves pictures of it, and says what it took:
 //! `cargo run --release -p nostyra-dreamcast --example play -- <game> <folder> <step>...`
 //! with steps such as `600` (frames), `start:5` (a button for so many frames), `shot`,
-//! `save:<file>`, `load:<file>`, `ram:<file>`, `threads:3`, `messages`, `where`.
+//! `save:<file>`, `load:<file>`, `ram:<file>`, `threads:3`, `hash`, `messages`, `where`.
 
 use std::error::Error;
 use std::fs;
@@ -20,6 +20,13 @@ const BUTTONS: [&str; 14] = [
 fn now() -> f64 {
     static START: OnceLock<Instant> = OnceLock::new();
     START.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.0
+}
+
+/// FNV-1a.
+fn hash(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xCBF2_9CE4_8422_2325, |hash, &byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01B3)
+    })
 }
 
 /// An image that needs no compression: PPM.
@@ -62,6 +69,14 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
             }
             "ram" => fs::write(value, console.memory(Memory::Work))?,
+            "hash" => {
+                let mut state = vec![0; console.state_size()];
+                console.save_state(&mut state);
+                println!("{frame:6}: state {:016x} picture {:016x}", hash(&state), {
+                    let dots = console.picture.dots.iter();
+                    hash(&dots.flat_map(|dot| dot.to_le_bytes()).collect::<Vec<_>>())
+                });
+            }
             "threads" => console.set_threads(value.parse()?),
             "messages" => console.bus.messages.is_on = true,
             "where" => println!("{}", console.describe()),

@@ -1,10 +1,13 @@
 //! The colours of a triangle: corners, texture, and how both come together.
 
+// Loops over the lanes of several arrays read better with a number.
+#![allow(clippy::needless_range_loop)]
+
 use std::sync::{Arc, OnceLock};
 
-use crate::face::{Face, Plane, LANES};
+use crate::face::{Face, Plane, Steps, LANES};
 use crate::scene::Scene;
-use crate::texture::{Key, Source, Texture};
+use crate::texture::{Key, Level, Source, Texture};
 use crate::vram::word;
 
 /// Alpha, red, green and blue of a group of dots.
@@ -21,6 +24,8 @@ pub struct Paint {
     offset: Colors,
     offset_planes: Option<[Plane; 4]>,
     has_offset: bool,
+    /// Something in it depends on how far away it is.
+    needs_distance: bool,
     texture: Option<Arc<OnceLock<Texture>>>,
     place: [Plane; 2],
     /// The colour word.
@@ -50,8 +55,9 @@ impl Shelf {
     }
 
     fn get(&mut self, scene: &Scene, mode: u32, control: u32) -> Arc<OnceLock<Texture>> {
-        let mode = mode & 63;
-        let place = (control ^ mode << 5).wrapping_mul(0x9E37_79B9) >> 24;
+        // Its size, and what happens at the border.
+        let mode = mode & 0x7_803F;
+        let place = (control ^ (mode | mode >> 9) << 5).wrapping_mul(0x9E37_79B9) >> 24;
         let slot = &mut self.slots[place as usize];
         match slot {
             Some(slot) if slot.mode == mode && slot.control == control => Arc::clone(&slot.texture),
@@ -148,6 +154,7 @@ impl Paint {
         if has_offset {
             (paint.offset, paint.offset_planes) = prepare(all(next + 1));
         }
+        paint.needs_distance = has_texture || paint.base_planes.is_some();
         // Alpha of the corners may not count.
         if mode >> 20 & 1 == 0 {
             paint.base[0] = [255; LANES];
@@ -156,145 +163,143 @@ impl Paint {
     }
 
     /// The colours of a group of dots, also of those that are not inside.
+    ///
+    /// Everything here is written as loops over the lanes: compilers turn those into vector
+    /// instructions on every platform, but not closures over arrays.
     #[inline(always)]
-    pub fn colors(&self, block: usize) -> Colors {
-        let needs_distance =
-            self.texture.is_some() || self.base_planes.is_some() || self.offset_planes.is_some();
-        let distance = if needs_distance {
-            self.depth.lanes(block).map(|depth| 1.0 / depth)
-        } else {
-            [0.0; LANES]
-        };
+    pub fn colors(&self, block: usize, steps: &Steps) -> Colors {
+        let mut distance = [0.0; LANES];
+        if self.needs_distance {
+            let depth = self.depth.lanes(block, steps);
+            for lane in 0..LANES {
+                distance[lane] = 1.0 / depth[lane];
+            }
+        }
         let mut base = self.base;
         if let Some(planes) = &self.base_planes {
             // Alpha stays as it is if it does not count.
             let first = usize::from(self.mode >> 20 & 1 == 0);
-            for (channel, plane) in base.iter_mut().zip(planes).skip(first) {
-                *channel = interpolate(plane, block, &distance);
+            for channel in first..4 {
+                interpolate(
+                    &planes[channel].lanes(block, steps),
+                    &distance,
+                    &mut base[channel],
+                );
             }
         }
         let Some(texture) = self.texture.as_ref().and_then(|texture| texture.get()) else {
             return base;
         };
-        let texels = self.texels(texture, block, &distance);
-        let mut colors = self.combine(&base, &texels);
+        let mut colors = self.texels(texture, block, steps, &distance);
+        self.combine(&base, &mut colors);
         if self.has_offset {
-            let mut offset = self.offset;
-            if let Some(planes) = &self.offset_planes {
-                for (channel, plane) in offset.iter_mut().zip(planes).skip(1) {
-                    *channel = interpolate(plane, block, &distance);
-                }
-            }
-            for (color, offset) in colors.iter_mut().zip(&offset).skip(1) {
-                for (color, offset) in color.iter_mut().zip(offset) {
-                    *color = (*color + offset).min(255);
-                }
-            }
+            self.add_offset(block, steps, &distance, &mut colors);
         }
         colors
     }
 
-    #[inline(always)]
-    fn combine(&self, base: &Colors, texels: &[u32; LANES]) -> Colors {
-        let mut texel = [24, 16, 8, 0].map(|at| texels.map(|texel| (texel >> at) as u16 & 0xFF));
-        if self.mode >> 19 & 1 != 0 {
-            texel[0] = [255; LANES];
-        }
-        let product = |a: &[u16; LANES], b: &[u16; LANES]| -> [u16; LANES] {
-            std::array::from_fn(|lane| times(a[lane], b[lane]))
-        };
-        match self.mode >> 6 & 3 {
-            0 => texel,
-            2 => {
-                let mut mixed = [base[0]; 4];
-                for i in 1..4 {
-                    mixed[i] = std::array::from_fn(|lane| {
-                        let alpha = texel[0][lane];
-                        times(texel[i][lane], alpha) + times(base[i][lane], 255 - alpha)
-                    });
-                }
-                mixed
+    fn add_offset(
+        &self,
+        block: usize,
+        steps: &Steps,
+        distance: &[f32; LANES],
+        colors: &mut Colors,
+    ) {
+        let mut offset = self.offset;
+        if let Some(planes) = &self.offset_planes {
+            for channel in 1..4 {
+                interpolate(
+                    &planes[channel].lanes(block, steps),
+                    distance,
+                    &mut offset[channel],
+                );
             }
-            how => [
+        }
+        for channel in 1..4 {
+            for lane in 0..LANES {
+                let sum = colors[channel][lane] + offset[channel][lane];
+                colors[channel][lane] = sum.min(255);
+            }
+        }
+    }
+
+    /// Puts the texture and the colours of the corners together.
+    #[inline(always)]
+    fn combine(&self, base: &Colors, colors: &mut Colors) {
+        if self.mode >> 19 & 1 != 0 {
+            colors[0] = [255; LANES];
+        }
+        match self.mode >> 6 & 3 {
+            0 => {}
+            2 => {
+                let mut under = *base;
+                over(colors, &mut under, &[u16::MAX; LANES]);
+                *colors = under;
+                colors[0] = base[0];
+            }
+            how => {
+                let alpha = colors[0];
+                multiply(colors, base);
                 if how == 1 {
-                    texel[0]
-                } else {
-                    product(&texel[0], &base[0])
-                },
-                product(&texel[1], &base[1]),
-                product(&texel[2], &base[2]),
-                product(&texel[3], &base[3]),
-            ],
+                    colors[0] = alpha;
+                }
+            }
         }
     }
 
     #[inline(always)]
-    fn texels(&self, texture: &Texture, block: usize, distance: &[f32; LANES]) -> [u32; LANES] {
-        let mut place = [[0; LANES]; 2];
-        for (place, plane) in place.iter_mut().zip(&self.place) {
-            let lanes = plane.lanes(block);
-            for lane in 0..LANES {
-                place[lane] = (lanes[lane] * distance[lane]) as i32;
-            }
-        }
-        let level = if texture.levels.len() > 1 {
-            self.level(texture, block, distance)
+    fn texels(
+        &self,
+        texture: &Texture,
+        block: usize,
+        steps: &Steps,
+        distance: &[f32; LANES],
+    ) -> Colors {
+        let number = if texture.levels.len() > 1 {
+            self.level(texture, block, steps, distance)
         } else {
             0
         };
-        if level > 0 {
-            place = place.map(|axis| axis.map(|value| value >> level));
-        }
-        let first = texture.levels[level as usize] as usize;
-        let (wide_bits, high_bits) = (
-            texture.wide_bits.saturating_sub(level),
-            texture.high_bits.saturating_sub(level),
-        );
-        let texels = &texture.texels[first..][..1 << (wide_bits + high_bits)];
-        let is_smooth = self.mode >> 13 & 3 != 0;
-        let bits = [wide_bits, high_bits];
-        let around = |axis: usize, texel: [i32; LANES]| {
-            // Flipping and stopping at the border, for this axis.
-            let flips = self.mode >> (18 - axis) & 1 != 0;
-            let stops = self.mode >> (16 - axis) & 1 != 0;
-            let mask = (1 << bits[axis]) - 1;
-            if stops {
-                texel.map(|texel: i32| texel.max(0).min(mask))
-            } else if flips {
-                texel.map(|texel| (texel ^ -(texel >> bits[axis] & 1)) & mask)
-            } else {
-                texel.map(|texel| texel & mask)
+        let level = &texture.levels[number as usize];
+        let places = [0, 1].map(|axis| self.place[axis].lanes(block, steps));
+        let is_mixed = self.mode >> 13 & 3 != 0;
+        let mut spots = Spots::default();
+        // Between two texels, their middles count.
+        let half = if is_mixed { 128 } else { 0 };
+        spots.find(&places, distance, level, number, half);
+        let mut colors = [[0; LANES]; 4];
+        let mut corners = [[0; LANES]; 4];
+        if !is_mixed {
+            for lane in 0..LANES {
+                corners[0][lane] = texture.texels[spots.at[lane] as usize];
             }
-        };
-        let last = texels.len() - 1;
-        let fetch = |x: &[i32; LANES], y: &[i32; LANES]| -> [u32; LANES] {
-            std::array::from_fn(|lane| texels[(y[lane] << wide_bits | x[lane]) as usize & last])
-        };
-        if !is_smooth {
-            let [x, y] = [0, 1].map(|axis| around(axis, place[axis].map(|value| value >> 8)));
-            return fetch(&x, &y);
+            unpack(&corners[0], &mut colors);
+            return colors;
         }
-        let place = place.map(|axis| axis.map(|value| value.wrapping_sub(128)));
-        let [x, y] = [0, 1].map(|axis| around(axis, place[axis].map(|value| value >> 8)));
-        let [next_x, next_y] =
-            [0, 1].map(|axis| around(axis, place[axis].map(|value| (value >> 8) + 1)));
-        let corners = [
-            fetch(&x, &y),
-            fetch(&next_x, &y),
-            fetch(&x, &next_y),
-            fetch(&next_x, &next_y),
-        ];
-        let [right, down] = place.map(|axis| axis.map(|value| value as u32 & 255));
-        mix(&corners, &right, &down)
+        for lane in 0..LANES {
+            let square = &texture.texels[spots.at[lane] as usize..][..level.stride + 2];
+            corners[0][lane] = square[0];
+            corners[1][lane] = square[1];
+            corners[2][lane] = square[level.stride];
+            corners[3][lane] = square[level.stride + 1];
+        }
+        mix(&corners, &spots.parts, &mut colors);
+        colors
     }
 
     /// Which of the smaller pictures fits: one for the whole group.
     #[inline(always)]
-    fn level(&self, texture: &Texture, block: usize, distance: &[f32; LANES]) -> u32 {
+    fn level(
+        &self,
+        texture: &Texture,
+        block: usize,
+        steps: &Steps,
+        distance: &[f32; LANES],
+    ) -> u32 {
         let middle = distance[LANES / 2];
         let mut widest = 0.0_f32;
         for plane in &self.place {
-            let here = plane.lanes(block)[LANES / 2] * middle;
+            let here = plane.lanes(block, steps)[LANES / 2] * middle;
             for (step, depth_step) in [
                 (plane.right, self.depth.right),
                 (plane.down, self.depth.down),
@@ -312,61 +317,173 @@ impl Paint {
 }
 
 #[inline(always)]
-fn interpolate(plane: &Plane, block: usize, distance: &[f32; LANES]) -> [u16; LANES] {
-    let mut values = plane.lanes(block);
-    for (value, distance) in values.iter_mut().zip(distance) {
-        let color = *value * distance + 0.5;
+fn interpolate(values: &[f32; LANES], distance: &[f32; LANES], channel: &mut [u16; LANES]) {
+    for lane in 0..LANES {
+        let color = values[lane] * distance[lane] + 0.5;
         let color = if color > 0.0 { color } else { 0.0 };
-        *value = if color < 255.0 { color } else { 255.0 };
+        let color = if color < 255.0 { color } else { 255.0 };
+        channel[lane] = color as i32 as u16;
     }
-    values.map(|value| value as i32 as u16)
 }
 
-/// Mixes four texels by the place between them.
-#[inline(always)]
-fn mix(corners: &[[u32; LANES]; 4], right: &[u32; LANES], down: &[u32; LANES]) -> [u32; LANES] {
-    let mut mixed = [0; LANES];
+/// Where the texels of a group are.
+///
+/// Compilers find vector instructions for loops over the lanes only if these end in memory. That
+/// is why this and [`mix`] are functions of their own that fill arrays.
+#[derive(Default)]
+struct Spots {
+    /// The nearest one. It is always inside of the level or its border.
+    at: [u32; LANES],
+    /// How far away from its middle, in 256ths, across and down.
+    parts: [[u32; LANES]; 2],
+}
+
+impl Spots {
+    #[inline(never)]
+    fn find(
+        &mut self,
+        places: &[[f32; LANES]; 2],
+        distance: &[f32; LANES],
+        level: &Level,
+        number: u32,
+        half: i32,
+    ) {
+        let mut texels = [[0_i32; LANES]; 2];
+        for axis in 0..2 {
+            let mut place = [0_i32; LANES];
+            for lane in 0..LANES {
+                place[lane] = (places[axis][lane] * distance[lane]) as i32;
+            }
+            for lane in 0..LANES {
+                place[lane] = (place[lane] >> number).wrapping_sub(half);
+                self.parts[axis][lane] = place[lane] as u32 & 255;
+                place[lane] >>= 8;
+            }
+            let last = level.last[axis];
+            if level.stops[axis] {
+                for lane in 0..LANES {
+                    texels[axis][lane] = place[lane].max(-1).min(last) + 1;
+                }
+            } else {
+                for lane in 0..LANES {
+                    texels[axis][lane] = (place[lane] & last) + 1;
+                }
+            }
+        }
+        let (first, stride) = (level.first as u32, level.stride as u32);
+        for lane in 0..LANES {
+            self.at[lane] = first + texels[1][lane] as u32 * stride + texels[0][lane] as u32;
+        }
+    }
+}
+
+/// Mixes four texels.
+#[inline(never)]
+fn mix(corners: &[[u32; LANES]; 4], parts: &[[u32; LANES]; 2], mixed: &mut Colors) {
+    let (mut even, mut odd) = ([0; LANES], [0; LANES]);
     for lane in 0..LANES {
-        let (x, y) = (right[lane], down[lane]);
+        let (x, y) = (parts[0][lane], parts[1][lane]);
         let both = (x * y) >> 8;
         // They add up to 256, so that two channels fit into one word.
         let weights = [256 - x - y + both, x - both, y - both, both];
-        let (mut even, mut odd) = (0, 0);
-        for (corner, weight) in corners.iter().zip(weights) {
-            even += (corner[lane] & 0x00FF_00FF) * weight;
-            odd += (corner[lane] >> 8 & 0x00FF_00FF) * weight;
+        for i in 0..4 {
+            even[lane] += (corners[i][lane] & 0x00FF_00FF) * weights[i];
+            odd[lane] += (corners[i][lane] >> 8 & 0x00FF_00FF) * weights[i];
         }
-        mixed[lane] = even >> 8 & 0x00FF_00FF | odd & 0xFF00_FF00;
     }
-    mixed
+    let mut texels = [0; LANES];
+    for lane in 0..LANES {
+        texels[lane] = even[lane] >> 8 & 0x00FF_00FF | odd[lane] & 0xFF00_FF00;
+    }
+    unpack(&texels, mixed);
+}
+
+#[inline(always)]
+fn unpack(texels: &[u32; LANES], colors: &mut Colors) {
+    for (channel, colors) in colors.iter_mut().enumerate() {
+        for lane in 0..LANES {
+            colors[lane] = (texels[lane] >> (24 - 8 * channel)) as u16 & 0xFF;
+        }
+    }
+}
+
+// All channels in one row: with 32 numbers, compilers see that they are to take eight dots at
+// once, and not the four channels of a dot.
+const FLAT: usize = 4 * LANES;
+
+#[inline(always)]
+fn flat(colors: &Colors) -> &[u16; FLAT] {
+    // The length is always right.
+    colors.as_flattened().first_chunk().unwrap_or(&[0; FLAT])
+}
+
+#[inline(never)]
+fn multiply(colors: &mut Colors, by: &Colors) {
+    let by = flat(by);
+    for (color, by) in colors.as_flattened_mut().iter_mut().zip(by) {
+        *color = times(*color, *by);
+    }
+}
+
+/// Puts colours over others by their alpha, where `mask` is all ones.
+#[inline(never)]
+fn over(colors: &Colors, under: &mut Colors, mask: &[u16; LANES]) {
+    let (alpha, mask) = ([colors[0]; 4], [*mask; 4]);
+    let (colors, alpha, mask) = (flat(colors), flat(&alpha), flat(&mask));
+    let under = under.as_flattened_mut();
+    for i in 0..FLAT {
+        let old = under[i];
+        let sum = times(colors[i], alpha[i]) + times(old, 255 - alpha[i]);
+        under[i] = sum & mask[i] | old & !mask[i];
+    }
 }
 
 /// Puts colours over those that are there, where `mask` is all ones.
 #[inline(always)]
 pub fn blend(mode: u32, colors: &Colors, under: &mut Colors, mask: &[u16; LANES]) {
     let (over_how, under_how) = (mode >> 29, mode >> 26 & 7);
+    // The usual one gets a loop of its own.
+    if (over_how, under_how) == (4, 5) {
+        return over(colors, under, mask);
+    }
     let old = *under;
-    let factor = |how: u32, channel: usize, other: &Colors| -> [u16; LANES] {
-        let part = match how & 6 {
-            0 => [0; LANES],
-            2 => other[channel],
-            4 => colors[0],
-            _ => old[0],
-        };
-        if how & 1 != 0 {
-            part.map(|part| 255 - part)
-        } else {
-            part
-        }
+    let over_factor = factor(over_how, &old, colors, &old);
+    let under_factor = factor(under_how, colors, colors, &old);
+    blend_by(colors, &over_factor, under, &under_factor, mask);
+}
+
+#[inline(never)]
+fn blend_by(
+    colors: &Colors,
+    over: &Colors,
+    under: &mut Colors,
+    under_factor: &Colors,
+    mask: &[u16; LANES],
+) {
+    let mask = [*mask; 4];
+    let (colors, over, mask) = (flat(colors), flat(over), flat(&mask));
+    let (under, under_factor) = (under.as_flattened_mut(), flat(under_factor));
+    for i in 0..FLAT {
+        let old = under[i];
+        let sum = times(colors[i], over[i]) + times(old, under_factor[i]);
+        under[i] = sum.min(255) & mask[i] | old & !mask[i];
+    }
+}
+
+/// How much of a colour counts: nothing, as much as the other one has, or its alpha; or what
+/// is missing there.
+#[inline(always)]
+fn factor(how: u32, other: &Colors, colors: &Colors, old: &Colors) -> Colors {
+    let mut part = match how & 6 {
+        0 => [[0; LANES]; 4],
+        2 => *other,
+        4 => [colors[0]; 4],
+        _ => [old[0]; 4],
     };
-    for channel in 0..4 {
-        let over_factor = factor(over_how, channel, &old);
-        let under_factor = factor(under_how, channel, colors);
-        for lane in 0..LANES {
-            let sum = times(colors[channel][lane], over_factor[lane])
-                + times(old[channel][lane], under_factor[lane]);
-            let sum = sum.min(255);
-            under[channel][lane] = sum & mask[lane] | old[channel][lane] & !mask[lane];
+    if how & 1 != 0 {
+        for part in part.as_flattened_mut() {
+            *part = 255 - *part;
         }
     }
+    part
 }

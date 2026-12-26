@@ -17,6 +17,9 @@ pub struct Key {
     control: u32,
     /// Bits of both sizes.
     size: u32,
+    /// What is beyond the border: bits 0 and 1 down and across if it stops there, 2 and 3 if
+    /// every other copy is flipped.
+    border: u32,
     /// Width in memory if that is not the width of the texture.
     stride: u32,
     /// A number for the colours of a palette.
@@ -26,10 +29,23 @@ pub struct Key {
 pub struct Texture {
     /// Alpha, red, green, blue. The largest picture first, then the smaller ones.
     pub texels: Vec<u32>,
-    /// Where each size begins.
-    pub levels: Vec<u32>,
+    pub levels: Vec<Level>,
     pub wide_bits: u32,
     pub high_bits: u32,
+}
+
+/// One size of a texture, with one more texel on every side. So a texel and the ones to the
+/// right and below always lie next to each other, whatever happens at the border.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Level {
+    /// Where the border's first texel is.
+    pub first: usize,
+    /// Texels from row to row.
+    pub stride: usize,
+    /// The largest place, across and down. A flipped texture lies there twice.
+    pub last: [i32; 2],
+    /// Places beyond are limited, not repeated.
+    pub stops: [bool; 2],
 }
 
 #[derive(Default)]
@@ -81,6 +97,7 @@ impl Key {
         Self {
             control,
             size: mode & 63,
+            border: mode >> 15 & 15,
             stride: if has_stride {
                 (source.registers.get(reg::TEXTURE_CONTROL) & 31) * 32
             } else {
@@ -190,11 +207,11 @@ impl Textures {
 }
 
 /// Repeats the upper bits of a colour part below.
-const fn five(bits: u32) -> u32 {
+pub const fn five(bits: u32) -> u32 {
     let bits = bits & 31;
     bits << 3 | bits >> 2
 }
-const fn six(bits: u32) -> u32 {
+pub const fn six(bits: u32) -> u32 {
     let bits = bits & 63;
     bits << 2 | bits >> 4
 }
@@ -254,20 +271,15 @@ fn unpack(key: &Key, source: &Source<'_>) -> Texture {
         high_bits,
     };
     let start = (key.control as usize & 0x1F_FFFF) << 3;
+    let mut plain = Vec::new();
     if !key.has_levels() {
-        texture.levels.push(0);
-        unpack_level(
-            key,
-            source,
-            start,
-            [wide_bits, high_bits],
-            &mut texture.texels,
-        );
+        let bits = [wide_bits, high_bits];
+        unpack_level(key, source, start, bits, &mut plain);
+        texture.add_level(key, &plain, bits);
         return texture;
     }
     // The smallest one comes first in memory, behind some space.
     for bits in (0..=wide_bits).rev() {
-        texture.levels.push(texture.texels.len() as u32);
         // Texels of all smaller ones.
         let before = ((1_usize << (2 * bits)) - 1) / 3;
         let at = if key.is_packed() {
@@ -279,9 +291,41 @@ fn unpack(key: &Key, source: &Source<'_>) -> Texture {
                 _ => (before + 3) * 2,
             }
         };
-        unpack_level(key, source, start + at, [bits; 2], &mut texture.texels);
+        plain.clear();
+        unpack_level(key, source, start + at, [bits; 2], &mut plain);
+        texture.add_level(key, &plain, [bits; 2]);
     }
     texture
+}
+
+impl Texture {
+    fn add_level(&mut self, key: &Key, plain: &[u32], bits: [u32; 2]) {
+        let stops = [1, 0].map(|bit| key.border >> bit & 1 != 0);
+        let flips = [0, 1].map(|axis| key.border >> (3 - axis) & 1 != 0 && !stops[axis]);
+        let size = bits.map(|bits| 1_usize << bits);
+        let whole = [0, 1].map(|axis| size[axis] << u32::from(flips[axis]));
+        // The texel at a place that counts from the border.
+        let texel = |axis: usize, place: usize| {
+            if stops[axis] {
+                place.saturating_sub(1).min(size[axis] - 1)
+            } else {
+                let place = (place + whole[axis] - 1) % whole[axis];
+                place.min(2 * size[axis] - 1 - place)
+            }
+        };
+        let columns: Vec<usize> = (0..whole[0] + 2).map(|x| texel(0, x)).collect();
+        self.levels.push(Level {
+            first: self.texels.len(),
+            stride: whole[0] + 2,
+            last: whole.map(|size| size as i32 - 1),
+            stops,
+        });
+        self.texels.reserve((whole[0] + 2) * (whole[1] + 2));
+        for y in 0..whole[1] + 2 {
+            let row = &plain[texel(1, y) << bits[0]..][..size[0]];
+            self.texels.extend(columns.iter().map(|&x| row[x]));
+        }
+    }
 }
 
 /// Unpacks one size. With packed textures, `at` leaves out the book of patterns.
