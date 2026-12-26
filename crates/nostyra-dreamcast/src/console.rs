@@ -29,23 +29,31 @@ pub struct Console {
     pub id: u64,
     pub region: u8,
     pub message: Option<String>,
+    /// The file for the memory card.
+    pub save_name: String,
 }
 
 impl Console {
     /// Opens a disc image, a list of them, or an ELF file.
     pub fn open(path: &Path) -> Result<Self, String> {
         let extension = path.extension().unwrap_or_default();
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
         if extension.eq_ignore_ascii_case("elf") {
             let mut program = Vec::new();
             content_file_source::open(path)
                 .and_then(|file| file.take(LARGEST_PROGRAM).read_to_end(&mut program))
                 .map_err(|error| error.to_string())?;
-            return Self::with_program(program);
+            let mut console = Self::with_program(program)?;
+            console.save_name = crate::vmu::file_name("", &stem);
+            return Ok(console);
         }
         let mut discs = Discs::open(path)?;
         let disc = discs.disc().ok_or("There is no disc.")?;
         let (id, region) = (disc.id, disc.region());
-        Self::new(discs, None, id, region)
+        let save_name = crate::vmu::file_name(&disc.product(), &stem);
+        let mut console = Self::new(discs, None, id, region)?;
+        console.save_name = save_name;
+        Ok(console)
     }
 
     pub fn with_program(program: Vec<u8>) -> Result<Self, String> {
@@ -69,6 +77,7 @@ impl Console {
             id,
             region,
             message: None,
+            save_name: crate::vmu::file_name("", "nostyra"),
         };
         console.bus.drive.discs = discs;
         console.start()?;
@@ -101,6 +110,7 @@ impl Console {
     pub fn reset(&mut self) {
         let old = std::mem::take(&mut self.bus);
         self.bus.drive.discs = old.drive.discs;
+        self.bus.maple.card = old.maple.card;
         self.bus.pvr.renderer = old.pvr.renderer;
         self.bus.pvr.vram.touch_all();
         self.bus.pvr.renderer.forget(&mut self.bus.pvr.vram);

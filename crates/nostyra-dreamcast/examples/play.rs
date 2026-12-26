@@ -2,6 +2,7 @@
 //! `cargo run --release -p nostyra-dreamcast --example play -- <game> <folder> <step>...`
 //! with steps such as `600` (frames), `start:5` (a button for so many frames), `shot`,
 //! `save:<file>`, `load:<file>`, `ram:<file>`, `threads:3`, `hash`, `messages`, `where`;
+//! `card:<file>` writes the memory card, `putcard:<file>` reads it;
 //! `nowait` runs all rounds of loops that only wait;
 //! `sound:<file>` writes what was heard since the last one as a WAV file.
 
@@ -98,6 +99,13 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             "threads" => console.set_threads(value.parse()?),
             "sound" => save_sound(&std::mem::take(&mut sound), value)?,
+            "card" => fs::write(value, &console.bus.maple.card.data[..])?,
+            "putcard" => console
+                .bus
+                .maple
+                .card
+                .data
+                .copy_from_slice(&fs::read(value)?),
             "nowait" => console.bus.watch.is_off = true,
             "messages" => console.bus.messages.is_on = true,
             "where" => println!("{}", console.describe()),

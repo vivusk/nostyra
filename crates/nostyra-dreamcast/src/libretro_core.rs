@@ -27,6 +27,14 @@ fn controller_buttons(pad: u16) -> u16 {
     !(pressed as u16)
 }
 
+/// The console has a battery for its calendar. Only here does it learn the date: whoever runs
+/// the machine without a frontend gets the same results every day.
+fn set_date(console: &mut Console) {
+    if let Some(seconds) = nostyra_core_kit::local_time() {
+        console.bus.aica.set_date(seconds, console.clock);
+    }
+}
+
 impl Machine for Console {
     const NAME: &'static CStr = c"nostyra_dreamcast";
     const CORE_VERSION: &'static CStr =
@@ -39,6 +47,7 @@ impl Machine for Console {
 
     const LOADS_BY_PATH: bool = true;
     const HAS_STICKS: bool = true;
+    const HAS_TRIGGERS: bool = true;
     const CHANGES_FRAME_RATE: bool = true;
     const OPTIONS: &'static [(&'static CStr, &'static CStr)] =
         &[(THREADS_OPTION, c"Drawing threads; auto|1|2|3|4|6")];
@@ -56,6 +65,7 @@ impl Machine for Console {
                 std::thread::available_parallelism().map_or(1, |count| count.get().clamp(1, 4))
             });
         console.set_threads(threads.clamp(1, 8) - 1);
+        set_date(&mut console);
         Ok(console)
     }
 
@@ -81,14 +91,19 @@ impl Machine for Console {
 
     fn reset(&mut self) {
         Self::reset(self);
+        set_date(self);
     }
 
     fn step(&mut self, input: &Input, outputs: Outputs) {
         for (port, pad) in self.bus.maple.pads.iter_mut().enumerate() {
             pad.is_connected = input.devices[port] != NO_DEVICE;
             pad.buttons = controller_buttons(input.pads[port]);
-            let trigger = |button: u16| (input.pads[port] >> button & 1) as u8 * 0xFF;
-            (pad.left_trigger, pad.right_trigger) = (trigger(12), trigger(13));
+            // A button is a trigger that is pressed as far as it goes.
+            let trigger = |i: usize| match input.triggers[port][i] {
+                0 => (input.pads[port] >> (12 + i) & 1) as u8 * 0xFF,
+                far => (far >> 7) as u8,
+            };
+            (pad.left_trigger, pad.right_trigger) = (trigger(0), trigger(1));
             pad.stick =
                 [0, 1].map(|axis| ((i32::from(input.sticks[port][axis]) + 0x8000) >> 8) as u8);
         }
@@ -117,6 +132,14 @@ impl Machine for Console {
 
     fn memory_map(&mut self, add: &mut dyn FnMut(u32, &mut [u8])) {
         add(0, &mut self.memory.ram[..]);
+    }
+
+    fn save_file(&mut self) -> Option<(&'static str, &mut [u8])> {
+        Some(("nostyra.A1.bin", &mut self.bus.maple.card.data[..]))
+    }
+
+    fn save_file_name(&self) -> Option<String> {
+        Some(self.save_name.clone())
     }
 
     fn message(&mut self) -> Option<String> {

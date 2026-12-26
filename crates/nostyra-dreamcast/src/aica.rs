@@ -544,6 +544,14 @@ impl Aica {
         self.calendar.wrapping_add(passed as u32)
     }
 
+    /// Seconds since 1970, as a clock on the wall shows them.
+    pub fn set_date(&mut self, seconds: i64, now: u64) {
+        /// The calendar begins in 1950.
+        const TWENTY_YEARS: i64 = 631_152_000;
+        self.calendar = (seconds + TWENTY_YEARS) as u32;
+        self.calendar_since = now;
+    }
+
     pub fn read_calendar(&mut self, offset: u32, now: u64) -> u32 {
         match offset & 12 {
             0 => self.seconds(now) >> 16,

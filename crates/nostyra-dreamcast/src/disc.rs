@@ -96,6 +96,14 @@ impl Disc {
             .unwrap_or(&b'U')
     }
 
+    /// The number of the product, with spaces around it.
+    pub fn product(&self) -> String {
+        self.head[0x40..0x4A]
+            .iter()
+            .map(|&byte| char::from(byte))
+            .collect()
+    }
+
     /// The user data of a sector, or nothing if it cannot be read.
     pub fn read(&mut self, frame: u32) -> Option<[u8; SECTOR_DATA_BYTES]> {
         self.image.read_user_data(frame.checked_sub(150)?).ok()

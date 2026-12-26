@@ -37,6 +37,7 @@ mod sound_dma;
 mod texture;
 mod tile;
 mod tiles;
+mod vmu;
 mod voice;
 mod vram;
 mod wait;
