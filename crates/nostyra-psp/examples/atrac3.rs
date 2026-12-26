@@ -16,7 +16,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let half = |at: usize| u32::from(u16::from_le_bytes([file[at], file[at + 1]]));
     let format = Format {
         block: half(32),
-        is_shared: half(44) != 0,
+        is_shared: half(22) == 2 && half(44) != 0,
+        is_single: half(22) == 1,
     };
     let data = file.windows(4).position(|name| name == b"data");
     let data = &file[data.ok_or("no data")? + 8..];

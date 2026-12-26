@@ -13,6 +13,9 @@ use crate::atrac3::{Decoder, Format, SAMPLES};
 use crate::console::Console;
 
 const NO_PLACE: u32 = 0x8063_0003;
+const NOT_POSSIBLE: u32 = 0x8063_0002;
+const IS_BUSY: u32 = 0x8000_0021;
+const NO_MEMORY: u32 = 0x8000_0022;
 const BAD_CODEC: u32 = 0x8063_0004;
 const BAD_ID: u32 = 0x8063_0005;
 const UNKNOWN_FORMAT: u32 = 0x8063_0006;
@@ -26,6 +29,7 @@ const MORE_THAN_ROOM: u32 = 0x8063_0013;
 const BAD_SAMPLE: u32 = 0x8063_0015;
 const TOO_LITTLE_AFTER_RESET: u32 = 0x8063_0016;
 const TOO_MUCH: u32 = 0x8063_0018;
+const NOT_SINGLE: u32 = 0x8063_0019;
 const NO_LOOP: u32 = 0x8063_0021;
 const EMPTY: u32 = 0x8063_0023;
 const IS_OVER: u32 = 0x8063_0024;
@@ -33,8 +37,10 @@ const IS_OVER: u32 = 0x8063_0024;
 /// As in `sceAtracGetAtracID`.
 const PLUS: u32 = 0x1000;
 const NORMAL: u32 = 0x1001;
-/// Pieces of music at once: two in ATRAC3+, and two in ATRAC3.
-const PLACES: usize = 4;
+/// Pieces of music at once.
+const PLACES: usize = 6;
+/// How many of them are for ATRAC3+ and for ATRAC3, until the program wants others.
+pub const USUAL_PLACES: [u32; 2] = [2, 2];
 /// Nothing in a file, and no buffer, is larger.
 const MOST: u32 = 1 << 28;
 const MOST_BLOCK: u32 = 0x2000;
@@ -148,7 +154,8 @@ impl Song {
                     song.speed = word(body + 8).ok_or(BAD_DATA)? / 125;
                     song.format = Format {
                         block: field(12)?,
-                        is_shared: !song.is_plus && field(24)? != 0,
+                        is_shared: !song.is_plus && song.sides == 2 && field(24)? != 0,
+                        is_single: song.sides == 1,
                     };
                 }
                 b"fact" => {
@@ -170,6 +177,9 @@ impl Song {
         let block = song.format.block;
         if !(1..=2).contains(&song.sides) || !(8..=MOST_BLOCK).contains(&block) {
             return Err(BAD_DATA);
+        }
+        if !song.is_plus && !song.format.is_known() {
+            return Err(NOT_POSSIBLE);
         }
         // Only whole blocks count, and samples that are in them.
         song.end = song.offset(song.blocks());
@@ -268,6 +278,8 @@ pub struct Music {
     block: u32,
     /// How often the loop is played again, or below 0 for ever.
     loops: i32,
+    /// The program gets one side only.
+    is_single: bool,
 }
 
 impl StateItem for Music {
@@ -280,6 +292,7 @@ impl StateItem for Music {
         codec.field("sample", &mut self.sample);
         codec.field("block", &mut self.block);
         codec.field("loops", &mut self.loops);
+        codec.field("is_single", &mut self.is_single);
         let is_sane = || {
             let song = &self.song;
             song.is_sane()
@@ -564,7 +577,9 @@ impl Console {
             return TOO_LITTLE;
         }
         let number = match number {
-            Some(number) if places(song.is_plus).contains(&(number as usize)) => number as usize,
+            Some(number) if self.places(song.is_plus).contains(&(number as usize)) => {
+                number as usize
+            }
             Some(_) => return OTHER_FORMAT,
             None => match self.free_place(song.is_plus) {
                 Some(number) => number,
@@ -577,17 +592,38 @@ impl Console {
         number as u32
     }
 
+    /// The numbers of pieces in ATRAC3+, or in ATRAC3.
+    fn places(&self, is_plus: bool) -> std::ops::Range<usize> {
+        let [plus, normal] = self.kernel.music_places.map(|count| count as usize);
+        let plus = plus.min(PLACES);
+        if is_plus {
+            0..plus
+        } else {
+            plus..plus.saturating_add(normal).min(PLACES)
+        }
+    }
+
     fn free_place(&self, is_plus: bool) -> Option<usize> {
-        places(is_plus).find(|&i| !self.kernel.music[i].is_taken)
+        self.places(is_plus)
+            .find(|&i| !self.kernel.music[i].is_taken)
     }
 }
 
-/// The numbers of pieces in ATRAC3+, or in ATRAC3.
-fn places(is_plus: bool) -> std::ops::Range<usize> {
-    if is_plus {
-        0..PLACES / 2
+/// `sceAtracReinit`: how many pieces of ATRAC3 and of ATRAC3+ there can be. One in ATRAC3+
+/// needs twice as much, and they get theirs first.
+pub fn share_out(c: &mut Console) -> u32 {
+    let (normal, plus) = (c.a(0), c.a(1));
+    if c.kernel.music.iter().any(|music| music.is_taken) {
+        return IS_BUSY;
+    }
+    let most = PLACES as u32;
+    let plus_places = plus.min(most / 2);
+    let places = [plus_places, normal.min(most - 2 * plus_places)];
+    c.kernel.music_places = places;
+    if places == [plus, normal] {
+        0
     } else {
-        PLACES / 2..PLACES
+        NO_MEMORY
     }
 }
 
@@ -643,6 +679,53 @@ pub fn set_new_halfway(c: &mut Console) -> u32 {
     c.set_music(None, c.a(0), c.a(1), c.a(2))
 }
 
+/// `sceAtracSetMOutData` and the like: the program gets one side only, and there has to be only
+/// one.
+fn as_single(c: &mut Console, number: Option<u32>, set: fn(&mut Console) -> u32) -> u32 {
+    let result = set(c);
+    if result as i32 >= 0 {
+        let is_new = number.is_none();
+        let number = number.unwrap_or(result) as usize;
+        if let Some(music) = c.kernel.music.get_mut(number) {
+            if music.song.sides != 1 {
+                *music = Music {
+                    is_taken: !is_new,
+                    ..Music::default()
+                };
+                return NOT_SINGLE;
+            }
+            music.is_single = true;
+        }
+    }
+    result
+}
+
+pub fn set_single(c: &mut Console) -> u32 {
+    as_single(c, Some(c.a(0)), set)
+}
+
+pub fn set_single_halfway(c: &mut Console) -> u32 {
+    as_single(c, Some(c.a(0)), set_halfway)
+}
+
+pub fn set_new_single(c: &mut Console) -> u32 {
+    as_single(c, None, set_new)
+}
+
+pub fn set_new_single_halfway(c: &mut Console) -> u32 {
+    as_single(c, None, set_new_halfway)
+}
+
+/// How many sides the program gets.
+pub fn sides_out(c: &mut Console) -> u32 {
+    let words = c.music().map(|music| [if music.is_single { 1 } else { 2 }]);
+    c.tell(words, 1)
+}
+
+pub fn needs_second_buffer(c: &mut Console) -> u32 {
+    c.music().map_or_else(|error| error, |_| 0)
+}
+
 pub fn decode(c: &mut Console) -> u32 {
     if let Err(error) = c.music() {
         return error;
@@ -651,13 +734,16 @@ pub fn decode(c: &mut Console) -> u32 {
     let mut music = std::mem::take(&mut c.kernel.music[number]);
     let result = music.play(c);
     let (is_over, rest) = (music.sample >= music.song.length, music.rest());
+    let is_single = music.is_single;
     c.kernel.music[number] = music;
     let [to, count] = [c.a(1), c.a(2)];
     match result {
         Ok(samples) => {
             let length = samples.len() as u32;
             if to != 0 {
-                let bytes = samples.into_iter().flatten().flat_map(i16::to_le_bytes);
+                let sides = if is_single { 1 } else { 2 };
+                let samples = samples.iter().flat_map(|sample| &sample[..sides]);
+                let bytes = samples.flat_map(|side| side.to_le_bytes());
                 c.write_bytes(to, &bytes.collect::<Vec<u8>>());
             }
             c.tell(Ok([length, is_over.into(), rest as u32]), 2)

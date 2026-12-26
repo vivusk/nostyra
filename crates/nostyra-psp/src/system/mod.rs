@@ -431,6 +431,8 @@ pub struct Kernel {
     pub film: film::Film,
     pub mixer: mixer::Mixer,
     pub music: music::Player,
+    /// How many pieces there can be in ATRAC3+, and in ATRAC3.
+    pub music_places: [u32; 2],
 
     /// How many threads and objects there are at most: behind them the tables are empty.
     /// These come from the tables and are not in a state.
@@ -506,6 +508,7 @@ impl StateItem for Kernel {
             film,
             mixer,
             music,
+            music_places,
         );
     }
 }
@@ -563,6 +566,7 @@ impl Kernel {
             film: film::Film::default(),
             mixer: mixer::Mixer::default(),
             music: music::Player::default(),
+            music_places: music::USUAL_PLACES,
             threads_end: 0,
             objects_end: 0,
         }
