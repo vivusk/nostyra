@@ -946,7 +946,7 @@ web it is the only core of the system.
   than on the console on phones and in the browser.
 - **Letters can look different.** Games that use the fonts of the console get letters from the free font Noto Sans. Japanese and
   Korean letters of these fonts show as `_`. Games that draw their own letters are not affected.
-- Not there: the on-screen keyboard, network and ad hoc play, curved surfaces (some games miss parts of the picture), UMD Video.
+- Not there: the on-screen keyboard, network and ad hoc play, UMD Video.
 
 ### Nintendo DS
 
