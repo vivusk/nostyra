@@ -11,6 +11,7 @@ import { currentDataDir, dataFolderStatus } from "../fs/data-folder";
 import { loadWasm } from "../wasm/wasm-module";
 import { commandError } from "../web-command-table";
 import { codeFromKeyName } from "../../../lib/keyboard-event-code";
+import type { KeptFile } from "../../../player/core-module";
 import { playerInput } from "../../../lib/web-input-map";
 import { scanBios } from "./bios-files";
 import { prepareContent, prepareOwnContent } from "./content-prepare";
@@ -22,6 +23,8 @@ import { playCoreOf, type EjsPlayCore, type OwnPlayCore, type PlayCore } from ".
 import { EMULATORJS_VERSION, playerSavePaths, type OwnPlayerBoot, type PlayerBoot } from "./player-messages";
 import { openRomFolder, type RomFolder } from "./rom-files";
 import { sramToLoad, type SramFolderFacts } from "./sram-rule";
+import type { MemoryStickStore } from "./memory-stick-store";
+import { openStick } from "./memory-stick-sync";
 import type { SaveBytes } from "./sram-sync";
 import { readWebState } from "./web-state-slots";
 
@@ -38,6 +41,8 @@ export interface PlayLaunch {
   loaded: SaveBytes;
   /** Whether a file is a memory card of this core that is named after its game. */
   isCardFile: (name: string) => boolean;
+  /** Where the files of programs go (a memory stick); null: the core has none. */
+  stick: MemoryStickStore | null;
   patchCrc32: number | null;
   autoSave: boolean;
   boot: PlayerBoot | OwnPlayerBoot;
@@ -58,14 +63,11 @@ async function playableGame(gameId: number) {
   return { game, system };
 }
 
-async function readBytes(data: DataDir, path: string): Promise<Uint8Array | null> {
-  const file = await data.readFile(path);
-  return file ? new Uint8Array(await file.arrayBuffer()) : null;
-}
-
 /** What both kinds of core get, besides the content. */
 interface Loaded {
   saved: SaveBytes;
+  /** Of programs on the machine; only our own cores have them. */
+  keptFiles: KeptFile[];
   state: Uint8Array | null;
   notice: string | null;
   input: PlayerBoot["input"];
@@ -97,11 +99,11 @@ async function ownBoot(
   folder: RomFolder,
   system: WebSystem,
   core: OwnPlayCore,
-  { saved, state, notice, input }: Loaded,
+  { saved, keptFiles, state, notice, input }: Loaded,
 ): Promise<Prepared<OwnPlayerBoot>> {
   const { path, files, onDemand, patchCrc32 } = await prepareOwnContent(folder, system);
   const memory = { battery: saved.sram, clock: saved.rtc, saveFile: saved.saveFile, cards: saved.cards };
-  const game = { wasmUrl: new URL(core.wasmUrl, location.href).href, path, files, onDemand, memory, loadState: state };
+  const game = { wasmUrl: new URL(core.wasmUrl, location.href).href, path, files, onDemand, memory, keptFiles, loadState: state };
   return { boot: { kind: "own", game, notice, input }, patchCrc32 };
 }
 
@@ -128,15 +130,15 @@ export async function preparePlay(gameId: number, loadState: StateSlotId | null)
   };
   const source = sramToLoad(facts);
   const saved: SaveBytes = {
-    sram: source ? await readBytes(data, `${savesDir}/${source === "webSram" ? names.webSram : names.sram}`) : null,
-    rtc: await readBytes(data, `${savesDir}/${names.rtc}`),
-    saveFile: names.saveFile ? await readBytes(data, `${savesDir}/${names.saveFile}`) : null,
+    sram: source ? await data.readBytes(`${savesDir}/${source === "webSram" ? names.webSram : names.sram}`) : null,
+    rtc: await data.readBytes(`${savesDir}/${names.rtc}`),
+    saveFile: names.saveFile ? await data.readBytes(`${savesDir}/${names.saveFile}`) : null,
     cards: {},
   };
   const wasm = await loadWasm();
   const isCardFile = (name: string) => names.hasCardFiles === true && wasm.is_card_file_name(name);
   for (const { name, kind } of names.hasCardFiles ? await data.list(savesDir) : []) {
-    const card = kind === "file" && isCardFile(name) ? await readBytes(data, `${savesDir}/${name}`) : null;
+    const card = kind === "file" && isCardFile(name) ? await data.readBytes(`${savesDir}/${name}`) : null;
     if (card) saved.cards[name] = card;
   }
 
@@ -147,12 +149,15 @@ export async function preparePlay(gameId: number, loadState: StateSlotId | null)
     if ("bytes" in read) state = read.bytes;
     else notice = `${read.refusal} Started fresh.`;
   }
-  const loaded: Loaded = { saved, state, notice, input: playerInput(config, core.padActions, codeFromKeyName) };
+  const stick = core.kind === "own" ? await openStick(data, savesDir) : null;
+  if (stick?.notice) notice = notice ? `${notice} ${stick.notice}` : stick.notice;
+  const loaded: Loaded = { saved, keptFiles: stick?.files ?? [], state, notice, input: playerInput(config, core.padActions, codeFromKeyName) };
   const { boot, patchCrc32 } =
     core.kind === "own"
       ? await ownBoot(folder, system, core, loaded)
       : await ejsBoot(folder, system, core, data, loaded);
-  // Last: nothing above has written, and the core touches the files only from here on.
+  // Last: nothing above has written, except to finish an interrupted write of a memory stick,
+  // and the core touches the files only from here on.
   await backupBeforeCoreSwitch(data, savesDir, system, core).catch((error) => {
     throw commandError("storage", `Cannot back up the in-game save before the core change: ${String(error)}`);
   });
@@ -167,6 +172,7 @@ export async function preparePlay(gameId: number, loadState: StateSlotId | null)
     facts,
     loaded: saved,
     isCardFile,
+    stick: stick?.store ?? null,
     patchCrc32,
     autoSave: resumeSettings(config).autoSave,
     boot,

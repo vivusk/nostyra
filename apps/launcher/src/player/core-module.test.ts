@@ -153,6 +153,32 @@ test("the Nintendo DS core learns from the game how large its save memory is", {
   assert.equal(core.readMemory("battery")?.[0], 2);
 });
 
+const noPsp = !existsSync(`${here}/cores/nostyra_psp_libretro.wasm`) && "core not built";
+
+/** The game saves once by itself when it starts. */
+test("the files on the memory stick of the PSP go in and out", { skip: noPsp }, async () => {
+  const start = () => load("nostyra_psp_libretro", "nostyra-test-psp.iso", ["nostyra-test-psp.iso"]);
+  let core = await start();
+  core.writeFiles([]);
+  assert.deepEqual([core.readFiles(), core.filesVersion], [[], 0]);
+  for (let frame = 0; frame < 120; frame++) core.run(false, false);
+  const files = core.readFiles();
+  const save = "PSP/SAVEDATA/NSTY00001DATA00";
+  assert.deepEqual(files.map(({ path }) => path), [`${save}/DATA.BIN`, `${save}/PARAM.SFO`]);
+  assert.ok(core.filesVersion > 0 && files.every(({ bytes }) => bytes.length > 0));
+  assert.ok(Math.abs(files[0].time - Date.parse("2026-12-25T12:00:00Z") / 1000) < 60, `${files[0].time}`);
+
+  core = await start();
+  const old = [...files, { path: "PSP/SAVEDATA/EMPTY/\u00e9", time: 12.5, bytes: new Uint8Array() }];
+  core.writeFiles([...old, { path: "../out", time: 0, bytes: new Uint8Array(3) }]);
+  const back = core.readFiles().sort((a, b) => a.path.length - b.path.length);
+  assert.deepEqual(back.map(({ path }) => path).sort(), old.map(({ path }) => path).sort());
+  assert.deepEqual([back[0].time, back[0].bytes.length], [12, 0]);
+  assert.deepEqual(back.find(({ path }) => path === files[0].path), files[0]);
+  assert.equal(core.filesVersion, 0);
+  assert.throws(() => core.writeFiles([{ path: "PSP/A", time: 0, bytes: new Uint8Array((64 << 20) + 1) }]), /memory stick/);
+});
+
 test("a file that is no game is refused with a reason", { skip: !existsSync(`${here}/cores/nostyra_gb_libretro.wasm`) && "core not built" }, async () => {
   await assert.rejects(load("nostyra_gb_libretro", "README.txt"), /cannot run/);
 });

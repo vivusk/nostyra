@@ -39,6 +39,11 @@ export class DataDir {
     return (await (await this.file(path, false))?.getFile()) ?? null;
   }
 
+  async readBytes(path: string): Promise<Uint8Array | null> {
+    const file = await this.readFile(path);
+    return file ? new Uint8Array(await file.arrayBuffer()) : null;
+  }
+
   async readText(path: string): Promise<string | null> {
     return (await (await this.readFile(path))?.text()) ?? null;
   }

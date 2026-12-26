@@ -2,7 +2,7 @@
 // clock, and memory cards) whenever it saves them — on our 30 s / tab-hidden flush, in its
 // own menu, and at exit — and only bytes whose CRC changed are written, atomically,
 // to the game's save folder (`sram-rule.ts` picks save.srm or save.web.srm). A busy
-// file (phase 00 D13) is retried after 1 s and 5 s, then at the next flush; bytes
+// file is retried (write-queue.ts), then at the next flush; bytes
 // still unwritten when the session ends are parked (pending-saves.ts); what cannot be
 // parked either (the browser's storage is full) is reported as lost.
 import type { DataDir } from "../fs/data-dir";
@@ -10,8 +10,7 @@ import { crc32Update } from "./crc32-stream";
 import type { DataFileNames } from "./game-data-paths";
 import { parkPendingSave, removePendingSave } from "./pending-saves";
 import { sramInFile, sramToWrite, type SramFolderFacts } from "./sram-rule";
-
-const RETRY_DELAYS_MS = [1_000, 5_000];
+import { WriteQueue } from "./write-queue";
 
 type Fixed = "sram" | "rtc" | "saveFile";
 /** One of these, or the file name of a memory card that is named after its game. */
@@ -26,9 +25,7 @@ const crcsOf = (bytes: ByKind) => Object.fromEntries(Object.entries(bytes).map((
 export class SramSync {
   private latest: ByKind;
   private written: Record<Kind, number | null>;
-  private queue: Promise<void> = Promise.resolve();
-  private retries = 0;
-  private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly queue = new WriteQueue(() => this.writeDirty());
   private enabled = true;
   /** Length of the SRAM file in use. */
   private fileLength: number | null;
@@ -100,7 +97,7 @@ export class SramSync {
    *  one: its bytes may belong to another file). */
   disable(): void {
     this.enabled = false;
-    clearTimeout(this.retryTimer);
+    this.queue.stopRetrying();
   }
 
   /** New bytes from the player; written when they differ from the file's. */
@@ -109,13 +106,7 @@ export class SramSync {
     for (const [kind, bytes] of Object.entries(this.byKind({ sram, rtc, saveFile, cards }))) {
       if (bytes?.length) this.latest[kind] = bytes;
     }
-    this.retries = 0;
-    this.schedule();
-  }
-
-  private schedule(): Promise<void> {
-    this.queue = this.queue.then(() => this.writeDirty().catch((error) => this.onWriteError(error)));
-    return this.queue;
+    void this.queue.push();
   }
 
   /** Data folder path the bytes of `kind` go to now. */
@@ -166,21 +157,11 @@ export class SramSync {
     if (file && file.size > length) await this.data.writeFile(`${path}.bak`, file);
   }
 
-  private onWriteError(error: unknown): void {
-    console.warn("SRAM write to the Data folder failed; kept in memory", error);
-    const delay = RETRY_DELAYS_MS[this.retries];
-    if (delay === undefined) return; // the next flush tries again
-    this.retries += 1;
-    clearTimeout(this.retryTimer);
-    this.retryTimer = setTimeout(() => void this.schedule(), delay);
-  }
-
   /** Last write at the end of the session; whatever still fails is parked for a
    *  later retry. Resolves to the Data folder paths that are parked, and to those that
    *  could not even be parked. */
   async finish(): Promise<{ parked: string[]; lost: string[] }> {
-    clearTimeout(this.retryTimer);
-    await this.schedule();
+    await this.queue.end();
     const [parked, lost]: [string[], string[]] = [[], []];
     for (const kind of Object.keys(this.latest)) {
       const bytes = this.dirty(kind);

@@ -8,6 +8,7 @@ import type { StateSlotId } from "../../../api/tauri-commands-gameplay";
 import { emit } from "../web-event-bus";
 import { openPlayerFrame, type PlayerFrame } from "./player-frame";
 import { playerSavePaths, type FromPlayer, type StartedOwnCore } from "./player-messages";
+import { StickSync } from "./memory-stick-sync";
 import type { PlayLaunch } from "./play-launch";
 import { WEB_EVENTS } from "../../../api/web-commands";
 import { recordSession } from "./session-recorder";
@@ -40,6 +41,7 @@ function lostSaves(paths: string[]): SessionError {
 export class PlaySession {
   private readonly frame: PlayerFrame;
   private readonly sram: SramSync;
+  private readonly stick: StickSync | null;
   private startedAtMs: number | null = null;
   /** What our own core says of itself. */
   private coreVersion = "";
@@ -51,6 +53,7 @@ export class PlaySession {
 
   constructor(private readonly launch: PlayLaunch, private readonly onEnd: () => void) {
     this.sram = new SramSync(launch.data, launch.savesDir, launch.core.names, launch.facts, launch.loaded, launch.isCardFile);
+    this.stick = launch.stick && new StickSync(launch.stick, (text) => this.frame.send({ type: "message", text }));
     this.frame = openPlayerFrame(launch.boot, (message) => void this.onMessage(message));
     this.timers.push(setTimeout(() => this.startedAtMs ?? emit("session-launch-timeout", { gameId: launch.gameId }), LAUNCH_TIMEOUT_MS));
   }
@@ -73,7 +76,10 @@ export class PlaySession {
       case "started":
         return this.onStarted(message.data);
       case "sram":
+        this.stick?.flush();
         return this.sram.accept(message.data);
+      case "kept-files":
+        return this.stick?.accept(message.data.files);
       case "save-state-request":
         return this.saveState(message.data.state, message.data.screenshot);
       case "load-state-request":
@@ -111,8 +117,9 @@ export class PlaySession {
     this.frame.send({ type: "message", text: "Saving is off for this session (unexpected save file)." });
   }
 
-  private onOwnCoreStarted({ core, memory }: StartedOwnCore): void {
+  private onOwnCoreStarted({ core, memory, keptFiles }: StartedOwnCore): void {
     this.coreVersion = core.version;
+    this.stick?.startFrom(keptFiles);
     const refused = this.sram.startFrom({ sram: memory.battery, rtc: memory.clock, saveFile: memory.saveFile, cards: memory.cards });
     if (refused.length === 0) return;
     const [verb, rest] = refused.length === 1 ? ["cannot be read. It stays as it is", "there"] : ["cannot be read. They stay as they are", "in them"];
@@ -186,7 +193,12 @@ export class PlaySession {
     document.removeEventListener("visibilitychange", this.onHidden);
     closeSlotPicker();
     const { parked, lost } = await this.sram.finish();
-    const lostError = lost.length > 0 ? lostSaves(lost) : null;
+    const stick = await this.stick?.finish();
+    if (stick) {
+      parked.push(...stick.parked);
+      lost.push(...stick.lost);
+    }
+    const lostError = lost.length > 0 ? lostSaves(lost) : (stick?.error ?? null);
     // After the in-game saves: a state can fill the storage.
     if (this.autoState && !error) {
       await writeWebState(this.launch.data, this.launch.savesDir, "auto", {

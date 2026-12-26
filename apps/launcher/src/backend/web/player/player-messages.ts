@@ -3,6 +3,7 @@
 // own cores). Files and byte arrays travel by
 // structured clone, so a posted `File` stays a `File` in the iframe's realm.
 import type { PlayerInput } from "../../../lib/web-input-map";
+import type { KeptFile } from "../../../player/core-module";
 import type { GameStart, SavedMemory } from "../../../player/worker-messages";
 
 /** Launcher → player. */
@@ -51,6 +52,8 @@ export type FromPlayer =
   | { type: "ready"; data: Record<string, never> }
   | { type: "started"; data: { saveFilePath: string } | StartedOwnCore }
   | { type: "sram"; data: { sram: Uint8Array | null; rtc: Uint8Array | null; saveFile?: Uint8Array | null; cards?: Record<string, Uint8Array> } }
+  /** All complete files that programs have made, each time that one has changed. */
+  | { type: "kept-files"; data: { files: KeptFile[] } }
   | { type: "save-state-request"; data: { state: Uint8Array; screenshot: Uint8Array | null } }
   | { type: "load-state-request"; data: Record<string, never> }
   | { type: "auto-state"; data: { state: Uint8Array; screenshot: Uint8Array | null } }
@@ -64,6 +67,7 @@ export type FromPlayer =
 export interface StartedOwnCore {
   core: { name: string; version: string };
   memory: SavedMemory;
+  keptFiles: KeptFile[];
 }
 
 /** Version folder of the vendored EmulatorJS (scripts/fetch-emulatorjs.mjs). */

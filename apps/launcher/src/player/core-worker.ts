@@ -10,6 +10,8 @@ import type { FromWorker, GameStart, SavedMemory, ToAudio, ToWorker } from "./wo
 
 /** Time per picture that fast forward fills with frames (ms); the rest is for the browser. */
 const FAST_FORWARD_BUDGET = 11;
+/** Files of programs are sent at most this often (ms): each time it is all of them. */
+const FILES_INTERVAL = 1000;
 const KINDS = Object.keys(MEMORY) as MemoryKind[];
 
 function memoryOf(core: CoreModule): SavedMemory {
@@ -17,7 +19,7 @@ function memoryOf(core: CoreModule): SavedMemory {
   return { ...kinds, cards: Object.fromEntries(core.namedFiles().map((name, index) => [name, core.readNamedFile(index)])) };
 }
 
-const post = (message: FromWorker) => self.postMessage(message);
+const post = (message: FromWorker, transfer: Transferable[] = []) => self.postMessage(message, { transfer });
 
 class Game {
   private readonly pacer = new FramePacer();
@@ -26,12 +28,15 @@ class Game {
   private running = true;
   private fastForward = false;
   private aspect = 0;
+  private sentFiles: number;
+  private filesDue = 0;
 
   constructor(
     private readonly core: CoreModule,
     private readonly painter: PicturePainter,
     private readonly audio: MessagePort,
   ) {
+    this.sentFiles = core.filesVersion;
     this.sendAudio({ gameRate: core.sampleRate });
     requestAnimationFrame(this.onRefresh);
   }
@@ -44,6 +49,7 @@ class Game {
   private readonly onRefresh = (now: number) => {
     try {
       if (this.running) this.runFrames(now);
+      if (now >= this.filesDue) this.sendFiles();
     } catch (error) {
       // A core that has failed once cannot go on.
       return fail(error);
@@ -80,8 +86,12 @@ class Game {
     post({ type: "aspect", ratio });
   }
 
-  memory(): SavedMemory {
-    return memoryOf(this.core);
+  private sendFiles(): void {
+    const version = this.core.filesVersion;
+    if (version === this.sentFiles) return;
+    const files = this.core.readFiles();
+    post({ type: "kept-files", files }, files.slice(0, 1).map(({ bytes }) => bytes.buffer as ArrayBuffer));
+    [this.sentFiles, this.filesDue] = [version, performance.now() + FILES_INTERVAL];
   }
 
   async handle(message: Exclude<ToWorker, { type: "start" }>): Promise<void> {
@@ -106,7 +116,8 @@ class Game {
         if (!this.core.loadState(message.state)) post({ type: "message", text: "This state cannot be loaded here." });
         return;
       case "read-memory":
-        return post({ type: "memory", memory: this.memory() });
+        this.sendFiles();
+        return post({ type: "memory", memory: memoryOf(this.core) });
       case "save-state": {
         const state = this.core.saveState(); // before anything else can run
         const screenshot = await this.painter.screenshot().catch(() => null);
@@ -137,12 +148,13 @@ async function start(game: GameStart, canvas: OffscreenCanvas, audio: MessagePor
     const saved = game.memory.cards[name];
     if (saved && !core.writeNamedFile(index, saved)) console.warn(`${name} does not fit the memory card (${saved.length} bytes)`);
   });
+  core.writeFiles(game.keptFiles);
   // As the files say, before the state brings its own.
   const memory = memoryOf(core);
   if (game.loadState && !core.loadState(game.loadState)) notices.push("The save state cannot be loaded. Started fresh.");
   const message = core.takeMessage();
   if (message) notices.push(message);
-  post({ type: "started", core: core.describe(), memory, notices, touchScreen: core.hasPointer });
+  post({ type: "started", core: core.describe(), memory, keptFiles: core.readFiles(), notices, touchScreen: core.hasPointer });
   return new Game(core, new PicturePainter(canvas), audio);
 }
 
