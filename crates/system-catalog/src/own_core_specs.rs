@@ -2,7 +2,9 @@
 //! offered beside the default core of each system they play. Adding one is one
 //! [`CoreSpec`] here plus its place in `CORES` and its line in `scripts/own-cores.txt`.
 
-use crate::core_spec_types::{CoreSource, CoreSpec, MemoryCardSlot, SaveRamMirror, CORE_DEFAULTS};
+use crate::core_spec_types::{
+    CoreSource, CoreSpec, MemoryCardSlot, SaveRamMirror, SaveStateQuality, CORE_DEFAULTS,
+};
 use crate::netplay_core_multitap::{
     FOUR_PORTS, GENESIS_PLUS_GX_MULTITAP, MESEN_MULTITAP, NOSTYRA_PSX_MULTITAP, SNES9X_MULTITAP,
 };
@@ -31,6 +33,23 @@ const fn drawing_thread(key: &'static str, live: bool) -> PlayerOption {
         label: "Drawing thread",
         values: &[("enabled", "On"), ("disabled", "Off")],
         live,
+    }
+}
+
+/// The option of the cores that can share a picture between several processors.
+const fn drawing_threads(key: &'static str) -> PlayerOption {
+    PlayerOption {
+        key,
+        label: "Drawing threads",
+        values: &[
+            ("auto", "Automatic"),
+            ("1", "1"),
+            ("2", "2"),
+            ("3", "3"),
+            ("4", "4"),
+            ("6", "6"),
+        ],
+        live: false,
     }
 }
 
@@ -196,6 +215,45 @@ pub const NOSTYRA_N64: CoreSpec = CoreSpec {
         },
         drawing_thread("nostyra_n64_drawing_thread", false),
     ],
+    ..OWN_CORE
+};
+
+/// Dreamcast. Draws without a graphics card and needs no BIOS files. Its memory cards are
+/// Flycast's (`ipc_protocol::CARD_FILE_ENDINGS`, kept equal by a runner test), but its states
+/// hold them, so loading one takes them back.
+/// Not online: nobody has tried whether two of them stay together.
+pub const NOSTYRA_DREAMCAST: CoreSpec = CoreSpec {
+    id: "nostyra_dreamcast",
+    library_stem: "nostyra_dreamcast_libretro",
+    display_name: "Nostyra Dreamcast",
+    systems: &["dreamcast"],
+    // 29 MB. On an Apple M4 Pro, taking one takes 4 to 8 ms, one frame of run-ahead brings Dead
+    // or Alive 2 from 4 ms per picture to 21, and 64 MiB hold less than two seconds of rewind.
+    savestates: SaveStateQuality::TooLarge,
+    netplay: NetplaySupport::No,
+    card_file_endings: &[".A1.bin", ".B1.bin", ".C1.bin", ".D1.bin"],
+    rumble: true,
+    player_options: &[drawing_threads("nostyra_dreamcast_threads")],
+    ..OWN_CORE
+};
+
+/// PSP. Draws without a graphics card and needs no system files. The memory stick is the
+/// game's save folder, as with PPSSPP, and the core writes its files there itself. No state
+/// holds them, so loading one takes no save back. PPSSPP loads the saves of this core, but
+/// encrypts its own: this core says that it cannot read those, and never writes over them.
+/// Not online: rollback finds no difference (`own_cores_netplay_synctest_psp`), but takes and
+/// loads such large states all the time.
+pub const NOSTYRA_PSP: CoreSpec = CoreSpec {
+    id: "nostyra_psp",
+    library_stem: "nostyra_psp_libretro",
+    display_name: "Nostyra PSP",
+    systems: &["psp"],
+    // 37 MB, handled like the Dreamcast's. In a quiet scene of Crisis Core on an Apple M4 Pro,
+    // taking one takes 0.9 ms, one frame of run-ahead brings a picture from 0.2 ms to 2.4, and
+    // 64 MiB hold 6 to 11 seconds of rewind. Slower computers have no such room.
+    savestates: SaveStateQuality::TooLarge,
+    netplay: NetplaySupport::No,
+    player_options: &[drawing_threads("nostyra_psp_threads")],
     ..OWN_CORE
 };
 

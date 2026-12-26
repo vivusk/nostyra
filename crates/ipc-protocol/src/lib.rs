@@ -26,10 +26,14 @@ mod game_folder_key;
 #[cfg(feature = "native")]
 pub mod log_files;
 #[cfg(feature = "native")]
+mod memory_stick_backup;
+mod memory_stick_saves;
+#[cfg(feature = "native")]
 mod native_data_roots;
 mod pending_session_record;
 mod rom_key;
 mod runner_events;
+mod safe_relative_path;
 mod save_state_files;
 mod shared_data_paths;
 mod state_compatibility;
@@ -57,6 +61,7 @@ pub use game_folder_key::{
 };
 #[cfg(feature = "native")]
 pub use game_folder_key::{find_game_entry, resolve_game_entry};
+pub use memory_stick_saves::{memory_stick_save, stick_save_key, INTERRUPTED_STICK_WRITES};
 #[cfg(feature = "native")]
 pub use native_data_roots::{game_config_path_for_game, portable_dir, saves_dir_for_game};
 pub use pending_session_record::{pending_session_file_name, PendingSessionRecord};
@@ -65,16 +70,17 @@ pub use runner_events::{
     decode_event_line, encode_event_line, LauncherCommand, NetplayEndReason, NetplayEvent,
     NetplayRole, NetplayRosterEntry, RunnerEvent,
 };
+pub use safe_relative_path::is_safe_relative_path;
 pub use save_state_files::{
     state_file, state_file_for, state_slot_file, StateSidecar, MAX_STATE_SLOT,
     OWN_CORE_STATE_PREFIX, SIDECAR_FILE_EXT, STATE_FILE_EXT, STATE_SLOT_FILE_EXTS,
     THUMBNAIL_FILE_EXT,
 };
 pub use shared_data_paths::{
-    config_dir, game_config_system_dir, pending_sessions_dir, saves_root, saves_system_dir,
-    staged_content_dir, system_dir, CONTENT_EEPROM_FILE_NAME, DATABASE_FILE_NAME, GAME_CONFIG_EXT,
-    OWN_CLOCK_FILE_NAME, PORTABLE_DATA_DIR, PORTABLE_MARKER_FILE, RTC_FILE_NAME,
-    SECOND_CARD_FILE_NAME, SRAM_FILE_NAME,
+    config_dir, game_config_system_dir, is_card_file_name, pending_sessions_dir, saves_root,
+    saves_system_dir, staged_content_dir, system_dir, CARD_FILE_ENDINGS, CONTENT_EEPROM_FILE_NAME,
+    DATABASE_FILE_NAME, GAME_CONFIG_EXT, OWN_CLOCK_FILE_NAME, PORTABLE_DATA_DIR,
+    PORTABLE_MARKER_FILE, RTC_FILE_NAME, SECOND_CARD_FILE_NAME, SRAM_FILE_NAME,
 };
 pub use state_compatibility::{state_incompatibility, StateIncompatibility};
 pub use state_slot_id::{StateSlotId, AUTO_STATE_STEM};

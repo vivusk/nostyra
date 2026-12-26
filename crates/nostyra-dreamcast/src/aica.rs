@@ -785,4 +785,4 @@ impl Bus {
 
 #[cfg(test)]
 #[path = "sound_tests.rs"]
-mod tests;
+pub mod tests;

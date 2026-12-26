@@ -132,7 +132,7 @@ final class GameViewController: UIViewController {
             controls: controls,
             isAnalogEnabled: { [weak self] in
                 guard let self else { return false }
-                return self.profile.kind == .n64 || self.profile.kind == .ps1 && self.emulation.analog.enabled
+                return self.profile.kind.hasOneStick || self.profile.kind == .ps1 && self.emulation.analog.enabled
             },
             onConnectionChanged: { [weak self] _ in
                 self?.view.setNeedsLayout()

@@ -1,9 +1,12 @@
 // Messages between the player page (own-player.ts) and the thread the core runs on
 // (core-worker.ts).
-import type { MemoryKind, PointerPlace } from "./core-module";
+import type { KeptFile, MemoryKind, PointerPlace } from "./core-module";
 
 /** What the page keeps in files, as far as the game has it. */
-export type SavedMemory = Record<MemoryKind, Uint8Array | null>;
+export type SavedMemory = Record<MemoryKind, Uint8Array | null> & {
+  /** Memory cards that the core names after the game, by file name. */
+  cards: Record<string, Uint8Array>;
+};
 
 export interface GameFile {
   /** Where the core finds it; a sheet names its tracks beside it. */
@@ -19,6 +22,8 @@ export interface GameStart {
   /** The core reads the files piece by piece (discs). */
   onDemand: boolean;
   memory: SavedMemory;
+  /** What programs on the machine have made before (a memory stick). */
+  keptFiles: KeptFile[];
   loadState: Uint8Array | null;
 }
 
@@ -37,9 +42,11 @@ export type ToWorker =
   | { type: "save-state"; request: number };
 
 export type FromWorker =
-  | { type: "started"; core: { name: string; version: string }; memory: SavedMemory; notices: string[]; touchScreen: boolean }
+  | { type: "started"; core: { name: string; version: string }; memory: SavedMemory; keptFiles: KeptFile[]; notices: string[]; touchScreen: boolean }
   | { type: "aspect"; ratio: number }
   | { type: "memory"; memory: SavedMemory }
+  /** All files that programs have made, each time that one of them has changed. */
+  | { type: "kept-files"; files: KeptFile[] }
   | { type: "state"; request: number; state: Uint8Array | null; screenshot: Uint8Array | null }
   | { type: "message"; text: string }
   /** The game is over: it did not start, or the core stopped. */

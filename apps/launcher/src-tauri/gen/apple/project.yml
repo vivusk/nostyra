@@ -110,6 +110,10 @@ targets:
         embed: true
         codeSign: true
         link: false
+      - framework: cores-build/nostyra_dreamcast_libretro.xcframework
+        embed: true
+        codeSign: true
+        link: false
       - framework: cores-build/nostyra_gb_libretro.xcframework
         embed: true
         codeSign: true
@@ -250,6 +254,14 @@ targets:
       - path: ../../../../../test-assets/roms/nostyra-test.nds
         buildPhase: resources
       - path: ../../../../../test-assets/roms/nostyra-test.z64
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test-dc.gdi
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test-dc (Track 1).bin
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test-dc (Track 2).raw
+        buildPhase: resources
+      - path: ../../../../../test-assets/roms/nostyra-test-dc (Track 3).bin
         buildPhase: resources
       - path: ../../../../../test-assets/roms/nostyra-test-psx.cue
         buildPhase: resources

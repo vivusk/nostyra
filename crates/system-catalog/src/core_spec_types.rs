@@ -153,6 +153,11 @@ pub struct CoreSpec {
     /// shows as memory (`libretro_host::RETRO_MEMORY_SAVE_FILE`): resume points are
     /// compared with it, too. Other cores answer that memory id with something else.
     pub visible_save_file: Option<&'static str>,
+    /// Memory cards that the core reads and writes by itself in files that it names after the
+    /// game (`<product>.A1.bin`): how those names end. The core tells the host names and
+    /// contents (`CoreSession::own_save_files`), and resume points are compared with all of
+    /// them. Only for cores whose save states hold the cards.
+    pub card_file_endings: &'static [&'static str],
     /// How much battery RAM the core reports until the game has written, if only that tells
     /// which chip its card has: what is empty (0xFF) behind the save file is no part of it
     /// then. The core must start with such an empty memory.
@@ -221,6 +226,7 @@ pub const CORE_DEFAULTS: CoreSpec = CoreSpec {
     state_stem_prefix: "",
     save_ram_file: None,
     visible_save_file: None,
+    card_file_endings: &[],
     unsettled_save_ram: None,
     save_ram_mirror: None,
     rtc_file: None,

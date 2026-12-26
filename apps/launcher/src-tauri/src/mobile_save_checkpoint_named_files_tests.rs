@@ -46,7 +46,7 @@ fn old_file<'a>(name: &'a str, bytes: &'a [u8], minute: u64) -> SaveFile<'a> {
 #[test]
 fn mobile_checkpoint_restores_named_files_at_each_boundary() {
     // The mirror is older than save.srm; the clock did not exist yet.
-    let sets: [(&[SaveFile<'_>], &[&str]); 5] = [
+    let sets: [(&[SaveFile<'_>], &[&str]); 6] = [
         (
             &[old_file("content.eeprom", b"old", 1)],
             &["content.eeprom"],
@@ -73,6 +73,11 @@ fn mobile_checkpoint_restores_named_files_at_each_boundary() {
         (
             &[old_file("save.srm", b"old", 9)],
             &["save.srm", "pcsx-card2.mcd"],
+        ),
+        // Cards of two Dreamcast controllers, and the first save on the second one.
+        (
+            &[old_file("T1401N.A1.bin", b"old", 9)],
+            &["T1401N.A1.bin", "T1401N.B1.bin"],
         ),
     ];
     for (old, written) in sets {

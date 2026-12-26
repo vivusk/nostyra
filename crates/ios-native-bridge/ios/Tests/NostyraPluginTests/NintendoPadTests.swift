@@ -190,12 +190,40 @@ final class NintendoPadTests: XCTestCase {
         }
     }
 
-    /// A thumb often lands where it wants to push, and stays there.
-    func testNintendo64StickFollowsAThumbThatOnlyComesDown() {
+    func testDreamcastTakesATriggerTheStickAndAButtonAtOnce() {
         for (width, height) in displays {
-            let pad = Pad("nostyra_n64")
+            let pad = Pad("nostyra_dreamcast")
             pad.show(width, height)
             let name = "\(width) x \(height)"
+            var edge = pad.center(.stickL)
+            let stick = pad.press(edge)
+            edge.x += 400
+            pad.move(stick, to: edge)
+            let trigger = pad.press(pad.center(.r2))
+            for (control, bit) in [(PadControl.b, 0), (.y, 1), (.start, 3), (.a, 8), (.x, 9), (.l2, 12)] {
+                let finger = pad.press(pad.center(control))
+                XCTAssertEqual(pad.controls.buttons(), 1 << 13 | 1 << UInt32(bit), "\(name) \(control)")
+                XCTAssertGreaterThan(pad.controls.sticks().0, 30_000, name)
+                pad.lift(finger)
+            }
+            // A rotation lets go of everything.
+            pad.letGo()
+            pad.show(height, width)
+            XCTAssertEqual(pad.controls.buttons(), 0, name)
+            XCTAssertEqual(pad.controls.sticks().0, 0, name)
+            pad.lift(trigger)
+            pad.lift(stick)
+        }
+    }
+
+    /// A thumb often lands where it wants to push, and stays there.
+    func testStickFollowsAThumbThatOnlyComesDown() {
+        for (core, (width, height)) in ["nostyra_n64", "nostyra_dreamcast"].flatMap({ core in
+            displays.map { (core, $0) }
+        }) {
+            let pad = Pad(core)
+            pad.show(width, height)
+            let name = "\(core) \(width) x \(height)"
             let box = pad.layout.controls.first { $0.placement.control == .stickL }!.box.cgRect
             let edge = pad.press(CGPoint(x: box.maxX - 2, y: box.midY))
             XCTAssertGreaterThan(pad.controls.sticks().0, 30_000, name)

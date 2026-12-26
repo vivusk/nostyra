@@ -2,7 +2,9 @@
 // `nostyra-data/`, the default) or a folder the user picked — ideally the desktop
 // app's, so both share saves/, config/ and system/. Switching to a folder copies
 // the browser's files without overwriting anything there.
-import { planCopyWithoutOverwrite } from "./data-folder-copy-plan";
+import { stickRule } from "../player/memory-stick-rule";
+import { MemoryStickStore } from "../player/memory-stick-store";
+import { gameFile, planCopyWithoutOverwrite } from "./data-folder-copy-plan";
 import { DataDir } from "./data-dir";
 import { SHARED_ROOTS, looksLikeDesktopDataFolder } from "./data-paths";
 import { deleteFolder, getFolder, putFolder } from "./folder-handle-store";
@@ -68,21 +70,35 @@ export async function pickDataFolder(): Promise<FileSystemDirectoryHandle | null
   }
 }
 
+async function sharedFiles(dir: DataDir): Promise<string[]> {
+  return (await Promise.all(SHARED_ROOTS.map((root) => dir.listFilesDeep(root)))).flat();
+}
+
 /** Uses `handle` as the Data folder after copying the browser's shared files into
  *  it without overwriting (the browser copy stays until cleared). */
 export async function switchToFolder(handle: FileSystemDirectoryHandle): Promise<SwitchResult> {
   const from = await browserDir();
   const to = new DataDir(handle);
-  const source: string[] = [];
-  const target: string[] = [];
-  for (const root of SHARED_ROOTS) {
-    source.push(...(await from.listFilesDeep(root)));
-    target.push(...(await to.listFilesDeep(root)));
+  const rule = await stickRule();
+  for (const path of await sharedFiles(from)) {
+    const file = gameFile(path);
+    if (file?.path === rule.webWrite) await new MemoryStickStore(from, file.dir, rule).finishLast();
   }
-  const plan = planCopyWithoutOverwrite(source, target);
+  const plan = planCopyWithoutOverwrite(await sharedFiles(from), await sharedFiles(to), rule.saveOf);
+  const sticks = new Map<string, string[]>();
   for (const path of plan.copy) {
+    const stick = gameFile(path);
+    if (stick && rule.saveOf(stick.path)) {
+      sticks.set(stick.dir, [...(sticks.get(stick.dir) ?? []), stick.path]);
+      continue;
+    }
     const file = await from.readFile(path);
     if (file) await to.writeFile(path, file);
+  }
+  // All files of a save, or none.
+  for (const [dir, paths] of sticks) {
+    const files = await Promise.all(paths.map(async (path) => ({ path, time: 0, bytes: await from.readBytes(`${dir}/${path}`) })));
+    await new MemoryStickStore(to, dir, rule).write(files.flatMap(({ bytes, ...file }) => (bytes ? [{ ...file, bytes }] : [])));
   }
   await putFolder({ id: DATA_FOLDER_ID, kind: "data", name: handle.name, handle });
   return { copied: plan.copy.length, conflicts: plan.conflicts };

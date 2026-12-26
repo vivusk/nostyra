@@ -27,7 +27,8 @@ declare global {
 
 type StateReply = { state: Uint8Array | null; screenshot: Uint8Array | null };
 
-const post = (message: FromPlayer) => window.parent.postMessage({ from: "player", ...message }, location.origin);
+const post = (message: FromPlayer, transfer: Transferable[] = []) =>
+  window.parent.postMessage({ from: "player", ...message }, location.origin, transfer);
 
 class Player {
   private readonly worker = new Worker(new URL("./core-worker.ts", import.meta.url), { type: "module" });
@@ -77,6 +78,8 @@ class Player {
         this.postMemory(message.memory);
         for (const done of this.memoryArrived.splice(0)) done();
         return;
+      case "kept-files":
+        return post({ type: "kept-files", data: { files: message.files } }, message.files.slice(0, 1).map(({ bytes }) => bytes.buffer as ArrayBuffer));
       case "state":
         this.states.get(message.request)?.(message);
         this.states.delete(message.request);
@@ -88,7 +91,7 @@ class Player {
     }
   }
 
-  private onStarted({ core, memory, notices, touchScreen }: Extract<FromWorker, { type: "started" }>): void {
+  private onStarted({ core, memory, keptFiles, notices, touchScreen }: Extract<FromWorker, { type: "started" }>): void {
     this.started = true;
     const notice = [this.boot.notice, ...notices].filter(Boolean).join(" ");
     if (notice) this.view.show(notice, 5000);
@@ -100,11 +103,11 @@ class Player {
       load: () => post({ type: "load-state-request", data: {} }),
       exit: () => post({ type: "exit-request", data: {} }),
     });
-    post({ type: "started", data: { core, memory } });
+    post({ type: "started", data: { core, memory, keptFiles } });
   }
 
-  private postMemory({ battery, clock, saveFile }: SavedMemory): void {
-    post({ type: "sram", data: { sram: battery, rtc: clock, saveFile } });
+  private postMemory({ battery, clock, saveFile, cards }: SavedMemory): void {
+    post({ type: "sram", data: { sram: battery, rtc: clock, saveFile, cards } });
   }
 
   private act(action: ToolbarAction): void {

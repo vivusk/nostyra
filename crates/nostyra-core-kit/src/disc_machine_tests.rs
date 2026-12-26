@@ -266,6 +266,15 @@ fn load(path: &CStr) -> bool {
     unsafe { retro_load_game(&game) }
 }
 
+fn save_file_name(index: c_uint) -> Option<String> {
+    let mut name = [1 as c_char; 64];
+    // SAFETY: a buffer of that size, which holds a C string if the answer is yes.
+    unsafe {
+        let is_there = nostyra_save_file_name(index, name.as_mut_ptr(), name.len());
+        is_there.then(|| CStr::from_ptr(name.as_ptr()).to_str().unwrap().into())
+    }
+}
+
 fn run(frames: usize) {
     for _ in 0..frames {
         retro_run();
@@ -303,6 +312,26 @@ fn a_machine_with_discs_uses_everything_the_frontend_offers() {
     // SAFETY: a block of that size in the loaded machine.
     assert_eq!(unsafe { *data }, [1; 4]);
     assert!(!Path::new(&card).exists(), "nothing has changed");
+    let names = || [0, 1, 2, 3].map(save_file_name);
+    let named = |number| Some(format!("card {number} of a"));
+    assert_eq!(
+        names(),
+        [Some("card of a".into()), named(2), named(3), None]
+    );
+    let second = retro_get_memory_data(2 * MEMORY_SAVE_FILE).cast::<[u8; 2]>();
+    assert_eq!(retro_get_memory_size(2 * MEMORY_SAVE_FILE), 2);
+    // SAFETY: a block of that size in the loaded machine.
+    assert_eq!(unsafe { *second }, [5; 2]);
+    // The third is empty, there is no fourth, and others are none of ours.
+    for id in [3, 4, 5].map(|n| n * MEMORY_SAVE_FILE) {
+        assert!(retro_get_memory_data(id).is_null());
+    }
+    assert!(retro_get_memory_data(MEMORY_SAVE_FILE + 1).is_null());
+    let mut short = [1 as c_char; 9];
+    // SAFETY: a buffer of that size.
+    assert!(!unsafe { nostyra_save_file_name(0, short.as_mut_ptr(), short.len()) });
+    // SAFETY: nowhere to write to.
+    assert!(!unsafe { nostyra_save_file_name(0, std::ptr::null_mut(), 99) });
 
     IS_PRESSED.set(true);
     run(1);
@@ -368,6 +397,7 @@ fn a_machine_with_discs_uses_everything_the_frontend_offers() {
     std::fs::write(&card, [7; 5]).unwrap();
     assert!(load(c"/a.disc"));
     assert!(SEEN.take()[0].contains("card of a cannot be read"));
+    assert_eq!(names()[..2], [None, named(2)], "it is not the core's");
     (discs.set_eject_state)(true);
     run(130);
     retro_deinit();

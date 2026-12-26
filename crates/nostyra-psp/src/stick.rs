@@ -89,6 +89,9 @@ pub struct Stick {
     deleted: BTreeMap<String, Deleted>,
     /// What went wrong without harm for anything that a program has written.
     pub notice: Option<String>,
+    /// Without a folder: how often complete files have changed, and how many there were then.
+    version: u32,
+    count: usize,
 }
 
 /// How a path is looked up.
@@ -676,6 +679,7 @@ impl Stick {
     /// Brings everything that has changed to the computer, but no drafts.
     pub fn flush(&mut self) -> Result<(), String> {
         let Some(folder) = self.folder.clone() else {
+            self.count_changes();
             return Ok(());
         };
         self.write_all(&folder)
@@ -804,6 +808,8 @@ impl Drop for Stick {
     }
 }
 
+#[path = "stick_page.rs"]
+mod page;
 #[cfg(test)]
 #[path = "stick_tests.rs"]
 #[allow(clippy::expect_used)]

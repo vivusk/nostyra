@@ -63,6 +63,8 @@ fn each_core_gets_one_copy_of_every_save_file_at_its_first_start() {
     let dir = temp.path();
     let saves = [
         "Game.eeprom256",
+        "NSTY-00001.A1.bin",
+        "NSTY-00001.D1.bin",
         CONTENT_EEPROM_FILE_NAME,
         RTC_FILE_NAME,
         OWN_CLOCK_FILE_NAME,

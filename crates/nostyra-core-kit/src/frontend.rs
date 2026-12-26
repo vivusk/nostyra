@@ -180,6 +180,23 @@ fn place_of(memory: Option<&mut [u8]>) -> (*mut c_void, usize) {
     }
 }
 
+/// Writes a C string. False if there is no text, or it does not fit.
+///
+/// # Safety
+/// `to` must be null or valid for writes of `size` bytes.
+unsafe fn write_text(text: Option<String>, to: *mut c_char, size: usize) -> bool {
+    let Some(text) = text.and_then(|text| CString::new(text).ok()) else {
+        return false;
+    };
+    let text = text.as_bytes_with_nul();
+    if to.is_null() || text.len() > size {
+        return false;
+    }
+    // SAFETY: not null, and there is room for the text by the contract.
+    unsafe { std::ptr::copy_nonoverlapping(text.as_ptr().cast(), to, text.len()) };
+    true
+}
+
 fn kind_of(id: c_uint) -> Option<Memory> {
     match id {
         MEMORY_SAVE_RAM => Some(Memory::Battery),
@@ -187,6 +204,12 @@ fn kind_of(id: c_uint) -> Option<Memory> {
         MEMORY_SYSTEM_RAM => Some(Memory::Work),
         _ => None,
     }
+}
+
+/// Which of [`Machine::more_save_files`] is meant, counted from 1.
+fn save_file_index(id: c_uint) -> Option<usize> {
+    let index = id.checked_sub(MEMORY_SAVE_FILE)?;
+    (index > 0 && index.is_multiple_of(MEMORY_SAVE_FILE)).then_some((index >> 8) as usize)
 }
 
 /// The frontend's side of a core and the machine it plays.
@@ -455,16 +478,8 @@ impl<M: Machine> Frontend<M> {
     /// `text` must be null or valid for writes of `size` bytes.
     pub unsafe fn disc_label(&mut self, index: c_uint, text: *mut c_char, size: usize) -> bool {
         let label = self.discs().and_then(|discs| discs.label(index as usize));
-        let Some(label) = label.and_then(|label| CString::new(label).ok()) else {
-            return false;
-        };
-        let label = label.as_bytes_with_nul();
-        if text.is_null() || label.len() > size {
-            return false;
-        }
-        // SAFETY: not null, and there is room for the text by the contract.
-        unsafe { std::ptr::copy_nonoverlapping(label.as_ptr().cast(), text, label.len()) };
-        true
+        // SAFETY: the same contract.
+        unsafe { write_text(label, text, size) }
     }
 
     pub fn reset(&mut self) {
@@ -599,8 +614,46 @@ impl<M: Machine> Frontend<M> {
         let machine = self.machine.as_mut();
         place_of(machine.and_then(|machine| match id {
             MEMORY_SAVE_FILE => machine.save_file().map(|(_, memory)| memory),
-            _ => Some(machine.memory(kind_of(id)?)),
+            _ => match save_file_index(id) {
+                Some(index) => {
+                    let mut files = machine.more_save_files().into_iter();
+                    files.nth(index - 1).map(|(_, memory)| memory)
+                }
+                None => Some(machine.memory(kind_of(id)?)),
+            },
         }))
+    }
+
+    /// The name of one of the files that the core reads and writes by itself: 0 is
+    /// [`Machine::save_file`], then come those of [`Machine::more_save_files`]. `None` also
+    /// for a file that could not be read and stays as it is.
+    fn save_file_name(&mut self, index: usize) -> Option<String> {
+        let machine = self.machine.as_mut()?;
+        let Some(more) = index.checked_sub(1) else {
+            self.save_file.as_ref().filter(|file| file.is_used())?;
+            let own_name = machine.save_file_name();
+            return own_name.or_else(|| machine.save_file().map(|(name, _)| name.to_owned()));
+        };
+        self.more_save_files
+            .get(more)
+            .filter(|file| file.is_used())?;
+        let mut files = machine.more_save_files().into_iter();
+        files.nth(more).map(|(name, _)| name)
+    }
+
+    /// Writes that name as a C string. False if there is none, or it does not fit.
+    ///
+    /// # Safety
+    /// `text` must be null or valid for writes of `size` bytes.
+    pub unsafe fn write_save_file_name(
+        &mut self,
+        index: c_uint,
+        text: *mut c_char,
+        size: usize,
+    ) -> bool {
+        let name = self.save_file_name(index as usize);
+        // SAFETY: the same contract.
+        unsafe { write_text(name, text, size) }
     }
 
     /// The same without waiting for what is in it.

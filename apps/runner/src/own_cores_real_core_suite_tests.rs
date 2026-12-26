@@ -12,16 +12,30 @@ use std::sync::PoisonError;
 
 use disc_image::test_images::{to_chd, write};
 use disc_image::test_pbp_image::{eboot, packed_disc};
+use disc_image::test_psp_containers::dvd_chd;
+use libretro_host::CoreSession;
 use system_catalog::{
-    CoreSpec, NOSTYRA_ATARI, NOSTYRA_GB, NOSTYRA_GBA, NOSTYRA_LYNX, NOSTYRA_N64, NOSTYRA_NDS,
-    NOSTYRA_NES, NOSTYRA_PSX, NOSTYRA_SEGA, NOSTYRA_SNES,
+    CoreSpec, SaveStateQuality, NOSTYRA_ATARI, NOSTYRA_DREAMCAST, NOSTYRA_GB, NOSTYRA_GBA,
+    NOSTYRA_LYNX, NOSTYRA_N64, NOSTYRA_NDS, NOSTYRA_NES, NOSTYRA_PSP, NOSTYRA_PSX, NOSTYRA_SEGA,
+    NOSTYRA_SNES,
 };
 
+use crate::dreamcast_real_core_checks_tests::{check_audio_flows, check_frames_and_input_pixels};
+use crate::psp_real_core_suite_tests::check_reset_reboots;
+use crate::psp_real_core_suite_tests::checks as psp_checks;
 use crate::real_core_session_loader::{core_built, how_to_get, load_session};
 use crate::run_ahead_core_tests::{check_run_ahead_audio, RunAheadExpectations, EXACT_RUN_AHEAD};
+use crate::runner_held_input::HeldInput;
 use crate::runner_real_core_suite::{
-    check_frames_and_input, repo, run_core_checks, run_state_checks, scratch, CORE_LOCK,
+    check_frames_and_input, check_picture_and_input_from, repo, run_core_checks, run_state_checks,
+    scratch, CORE_LOCK,
 };
+
+use crate::save_state_slots_core_tests::check_state_slots;
+use crate::state_policy_core_tests::check_states_refused;
+
+/// All of it, without PPSSPP's crop.
+const PSP_PICTURE: (u32, u32) = (480, 272);
 
 #[path = "own_core_state_files_checks_tests.rs"]
 mod state_files_checks;
@@ -79,6 +93,12 @@ fn run_rom(core: &'static CoreSpec, system: &str, rom: &Path) {
         config_layers::core_layer_id(&session.core_info().name),
         core.id
     );
+    if core.savestates != SaveStateQuality::Deterministic {
+        check_without_run_ahead(core, session, temp.path());
+        assert_untouched(&foreign);
+        check_state_files_of_a_launch(core, system, rom);
+        return;
+    }
     check_frames_and_input(&mut session);
     let run_checks = if counts_boots(system.id, rom) {
         run_core_checks
@@ -90,6 +110,32 @@ fn run_rom(core: &'static CoreSpec, system: &str, rom: &Path) {
     drop(session);
     check_run_ahead_audio(|| load_session(core.id, rom, temp.path()));
     check_state_files_of_a_launch(core, system, rom);
+}
+
+/// The Dreamcast. Its test program is silent, but looks at the stick and a trigger. And the
+/// PSP, whose core has no sound yet.
+fn check_without_run_ahead(core: &CoreSpec, mut session: CoreSession, dir: &Path) {
+    if core.id == NOSTYRA_PSP.id {
+        return check_psp(session, dir);
+    }
+    check_picture_and_input_from(&mut session, 0);
+    check_frames_and_input_pixels(&mut session);
+    check_audio_flows(&mut session);
+    check_state_slots(&mut session, dir, true);
+    check_states_refused(&mut session, core.savestates);
+    session.reset();
+    check_frames_and_input_pixels(&mut session);
+}
+
+fn check_psp(mut session: CoreSession, dir: &Path) {
+    check_picture_and_input_from(&mut session, 0);
+    psp_checks::check_frames_and_input(&mut session, PSP_PICTURE);
+    // The program's 16 bytes, as they are.
+    psp_checks::check_memory_stick_save(dir, 16);
+    check_state_slots(&mut session, dir, true);
+    check_states_refused(&mut session, NOSTYRA_PSP.savestates);
+    check_reset_reboots(&mut session, dir);
+    psp_checks::check_frames_and_input(&mut session, PSP_PICTURE);
 }
 
 #[test]
@@ -152,6 +198,39 @@ fn runner_real_core_suite_nostyra_nds() {
 #[test]
 fn runner_real_core_suite_nostyra_n64() {
     run_suite(&NOSTYRA_N64, &[("n64", "nostyra-test.z64")]);
+}
+
+#[test]
+fn runner_real_core_suite_nostyra_dreamcast() {
+    let files = ["gdi", "cue", "m3u"].map(|extension| format!("nostyra-test-dc.{extension}"));
+    let discs = files.each_ref().map(|file| ("dreamcast", file.as_str()));
+    run_suite(&NOSTYRA_DREAMCAST, &discs);
+}
+
+/// The test disc as `.iso`, and that it plays, saves and goes on in every other format that a
+/// PSP game can have in the library.
+#[test]
+fn runner_real_core_suite_nostyra_psp() {
+    run_suite(&NOSTYRA_PSP, &[("psp", "nostyra-test-psp.iso")]);
+    let _lock = CORE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    if !core_built(NOSTYRA_PSP.id) {
+        return;
+    }
+    let dir = scratch("psp-formats");
+    let iso = std::fs::read(repo("test-assets/roms/nostyra-test-psp.iso")).unwrap();
+    let chd = write(dir.path(), "disc.chd", &dvd_chd(&iso, true));
+    let [cso, pbp] = ["nostyra-test-psp.cso", "nostyra-test-psp/EBOOT.PBP"]
+        .map(|file| repo(&format!("test-assets/roms/{file}")));
+    for rom in [cso, pbp, chd] {
+        eprintln!("{}", rom.display());
+        let saves = scratch("psp-format-saves");
+        let mut session = load_session(NOSTYRA_PSP.id, &rom, saves.path());
+        psp_checks::run(&mut session, HeldInput::None, 10);
+        psp_checks::check_frames_and_input(&mut session, PSP_PICTURE);
+        psp_checks::check_memory_stick_save(saves.path(), 16);
+        drop(session);
+        check_state_files_of_a_launch(&NOSTYRA_PSP, &system_catalog::PSP, &rom);
+    }
 }
 
 /// The test disc: everything with the sheet, and that it plays, saves and goes on in every

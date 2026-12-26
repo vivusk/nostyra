@@ -10,7 +10,7 @@ use std::rc::Rc;
 use content_file_source::with_source;
 
 use crate::web_files::{PageFiles, ReadPageFile};
-use crate::{AvInfo, Content, Input, Machine, Memory, Outputs, Startup, MAX_PORTS};
+use crate::{AvInfo, Content, Input, KeptFile, Machine, Memory, Outputs, Startup, MAX_PORTS};
 
 /// Memory that the page keeps in files.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,7 +19,7 @@ pub enum SavedMemory {
     Battery,
     /// [`Memory::Clock`].
     Clock,
-    /// [`Machine::save_file`].
+    /// [`Machine::save_file`], unless it is named after the game (`named_file`).
     SaveFile,
 }
 
@@ -35,8 +35,20 @@ impl SavedMemory {
         match self {
             Self::Battery => machine.memory(Memory::Battery),
             Self::Clock => machine.memory(Memory::Clock),
+            Self::SaveFile if machine.save_file_name().is_some() => &mut [],
             Self::SaveFile => machine.save_file().map_or(&mut [], |(_, memory)| memory),
         }
+    }
+}
+
+/// One of the files that the machine names after the game: [`Machine::save_file`] if it has
+/// such a name, then those of [`Machine::more_save_files`].
+fn named_file<M: Machine>(machine: &mut M, index: usize) -> Option<(String, &mut [u8])> {
+    let name = machine.save_file_name();
+    let more = index.checked_sub(usize::from(name.is_some()));
+    match (name, more) {
+        (Some(name), None) => machine.save_file().map(|(_, memory)| (name, memory)),
+        (_, more) => machine.more_save_files().into_iter().nth(more?),
     }
 }
 
@@ -211,6 +223,58 @@ impl<M: Machine> WebPlayer<M> {
         let shared = memory.len().min(self.buffer.len());
         memory[..shared].copy_from_slice(&self.buffer[..shared]);
         true
+    }
+
+    /// Puts the name of a file that the machine names after the game into the buffer; 0
+    /// behind the last one.
+    pub fn named_file_name(&mut self, index: usize) -> usize {
+        let file = self.machine.as_mut().and_then(|m| named_file(m, index));
+        let name = file.map(|(name, _)| name).unwrap_or_default();
+        self.answer(name.as_bytes())
+    }
+
+    /// Puts a copy of that file's memory into the buffer; 0 behind the last one.
+    pub fn read_named_file(&mut self, index: usize) -> usize {
+        let file = self.machine.as_mut().and_then(|m| named_file(m, index));
+        let bytes = file.map(|(_, memory)| memory.to_vec()).unwrap_or_default();
+        self.answer(&bytes)
+    }
+
+    /// Fills that memory from the buffer. A file of another size is refused.
+    pub fn write_named_file(&mut self, index: usize) -> bool {
+        let file = self.machine.as_mut().and_then(|m| named_file(m, index));
+        let memory = file.map(|(_, memory)| memory);
+        let Some(memory) = memory.filter(|memory| memory.len() == self.buffer.len()) else {
+            return false;
+        };
+        memory.copy_from_slice(&self.buffer);
+        true
+    }
+
+    /// Another number each time that the files of [`read_files`](Self::read_files) change.
+    pub fn files_version(&self) -> u32 {
+        self.machine.as_ref().map_or(0, M::kept_files_version)
+    }
+
+    /// Puts a copy of [`Machine::kept_files`] into the buffer, packed (`KeptFile::pack`).
+    pub fn read_files(&mut self) -> usize {
+        let files = self.machine.as_ref().map(M::kept_files);
+        KeptFile::pack(&files.unwrap_or_default(), &mut self.buffer);
+        self.buffer.len()
+    }
+
+    /// Gives the machine the files in the buffer, packed the same way. If it is false,
+    /// [`take_message`](Self::take_message) may say why.
+    pub fn write_files(&mut self) -> bool {
+        // They can be large, and the machine makes a copy of its own.
+        let buffer = std::mem::take(&mut self.buffer);
+        let (Some(machine), Some(files)) = (&mut self.machine, KeptFile::unpack(&buffer)) else {
+            return false;
+        };
+        let done = machine.set_kept_files(&files);
+        let is_done = done.is_ok();
+        self.message = done.err().or(self.message.take());
+        is_done
     }
 
     /// Puts a save state into the buffer; 0 without a game.

@@ -24,6 +24,7 @@ use crate::sync_remote_state::RemoteState;
 use crate::sync_staging::{is_safe_relative_path, join_rel, link_or_copy, FsOp};
 use crate::sync_upload::upload_staged;
 use crate::three_way_sync_planner::SyncPlan;
+use crate::whole_stick_saves::forget_saves;
 
 impl UnitRun<'_, '_> {
     /// Pushes, commits and finishes the unit (base, index, GC).
@@ -136,7 +137,7 @@ impl UnitRun<'_, '_> {
         self.outcome.committed_generation = Some(generation);
         self.outcome.pushed.clone_from(&plan.push);
         self.outcome.deleted_remote.clone_from(&plan.delete_remote);
-        let next = next_base(
+        let mut next = next_base(
             &self.ctx.scope,
             &manifest,
             snapshot,
@@ -145,6 +146,7 @@ impl UnitRun<'_, '_> {
             BTreeMap::new(),
             Some(&revision),
         );
+        forget_saves(&mut next, &self.unclear_saves);
         self.ctx.bases.save(self.unit, &next)?;
         self.finish_commit(&manifest, remote, index, now);
         Ok(Step::Done)

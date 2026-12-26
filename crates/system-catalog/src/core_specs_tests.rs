@@ -96,7 +96,7 @@ fn memory_cards_only_for_disc_cores() {
 
 #[test]
 fn state_quality_port_devices_and_exact_size_per_core() {
-    use SaveStateQuality::{Deterministic, Serialized};
+    use SaveStateQuality::{Deterministic, Serialized, TooLarge};
     for core in CORES {
         // (savestates, port devices set, exact state size)
         let expected = match core.id {
@@ -107,6 +107,7 @@ fn state_quality_port_devices_and_exact_size_per_core() {
             "dolphin-emu" => (Serialized, true, false),
             "pcee2" => (Serialized, true, true),
             "handy" => (Deterministic, false, true),
+            "nostyra_dreamcast" | "nostyra_psp" => (TooLarge, false, false),
             _ => (Deterministic, false, false),
         };
         let actual = (

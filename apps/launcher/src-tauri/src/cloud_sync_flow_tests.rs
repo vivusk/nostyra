@@ -82,6 +82,26 @@ fn pending_local_changes_wait_for_the_session_end() {
     assert_eq!(generation(&fake, unit), 2, "pushed after the session");
 }
 
+/// The player reads why, the game may start (and finishes the save), and then it syncs.
+#[test]
+fn a_half_written_memory_stick_is_not_synced_before_the_next_start() {
+    let fake = Arc::new(FakeCloudProvider::new());
+    let account = fake_account(&fake);
+    let a = TestHost::new("PC-A");
+    let ta = a.game(SYSTEM, SHA1_A);
+    let list = "complete.nostyra.tmp";
+    a.write(&ta, list, b"PSP/SAVEDATA/X/DATA.BIN\nend");
+    let skipped = SyncGameResult::Skipped {
+        reason: "A save was interrupted. Start the game once, then sync.".to_string(),
+    };
+    let before_play = a.pre_play(&account, &ta, SyncOptions::pull_only());
+    assert_eq!(before_play, skipped);
+    assert_eq!(a.sync_both(&account, &ta), skipped);
+    assert!(fake.paths().is_empty());
+    std::fs::remove_file(a.save_dir(&ta).join(list)).unwrap();
+    assert_eq!(a.sync_both(&account, &ta), SyncGameResult::Synced);
+}
+
 /// A has v1 in the cloud, B has its own w1 (first sync on B): a conflict.
 fn conflicted() -> (Arc<FakeCloudProvider>, TestHost, TestHost) {
     let fake = Arc::new(FakeCloudProvider::new());

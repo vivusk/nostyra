@@ -133,6 +133,13 @@ pub struct Discs {
 
 impl Discs {
     pub fn open(path: &Path) -> Result<Self, String> {
+        // It would be taken for a broken disc.
+        if path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("cdi"))
+        {
+            return Err("This core does not read CDI images. It plays GDI, CUE and CHD.".into());
+        }
         let images = open_cd_images(path).map_err(|error| error.to_string())?;
         let name = path.file_stem().unwrap_or_default().to_string_lossy();
         let is_alone = images.len() == 1;

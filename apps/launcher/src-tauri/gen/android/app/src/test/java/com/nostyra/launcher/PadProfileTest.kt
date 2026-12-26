@@ -29,10 +29,12 @@ class PadProfileTest {
         assertEquals(profile("pcsx-rearmed"), profile("nostyra_psx"))
     }
 
-    @Test fun eachNintendoCoreHasItsOwnPad() {
+    @Test fun coresWithoutAnotherOneHaveTheirOwnPad() {
         assertEquals(PadKind.DS, profile("nostyra_nds").kind)
         assertNull(profile("nostyra_nds").displayAspect)
         assertEquals(PadKind.N64, profile("nostyra_n64").kind)
         assertEquals(4f / 3f, profile("nostyra_n64").displayAspect)
+        assertEquals(PadKind.DREAMCAST, profile("nostyra_dreamcast").kind)
+        assertEquals(4f / 3f, profile("nostyra_dreamcast").displayAspect)
     }
 }

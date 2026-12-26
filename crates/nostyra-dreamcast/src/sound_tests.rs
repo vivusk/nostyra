@@ -43,7 +43,7 @@ fn state(aica: &mut Aica) -> Vec<u8> {
 
 /// What a sound driver might do, without sense: channels start and stop, timers interrupt,
 /// memory that is being played changes, and loops wait.
-fn random_machine(seed: u64) -> Aica {
+pub fn random_machine(seed: u64) -> Aica {
     let mut random = Random(seed * 0x9E37_79B9 + 1);
     let mut aica = Aica::new();
     for at in (0x2000..0x1_0000).step_by(4) {

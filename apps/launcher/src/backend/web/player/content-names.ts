@@ -41,6 +41,12 @@ export function cueFiles(cueText: string): string[] {
   return files;
 }
 
+/** The tracks of a GDI sheet (`3 45000 4 2352 "Track 03.bin" 0`), in order, as written; the
+ *  first line is their number. */
+export function gdiFiles(gdiText: string): string[] {
+  return [...gdiText.matchAll(/^[ \t]*\d+[ \t]+\d+[ \t]+\d+[ \t]+\d+[ \t]+(?:"([^"]+)"|(\S+))/gm)].map((match) => match[1] ?? match[2]);
+}
+
 /** The discs of an m3u playlist, in order (comments and blank lines skipped). */
 export function playlistEntries(m3uText: string): string[] {
   const lines = m3uText.split(/\r?\n/).map((line) => line.trim());

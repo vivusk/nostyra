@@ -27,7 +27,6 @@ pub mod http_transport;
 mod late_blob_wait;
 mod local_file_snapshot;
 mod local_save_backups;
-mod manifest_path_safety;
 mod metadata_read_cap;
 mod oauth_endpoints;
 mod oauth_error;
@@ -65,6 +64,7 @@ mod three_way_sync_planner;
 #[cfg(windows)]
 mod token_store_dpapi;
 mod token_store_files;
+mod whole_stick_saves;
 
 #[cfg(test)]
 mod sync_executor_cancel_tests;
@@ -86,6 +86,8 @@ mod sync_executor_race_tests;
 mod sync_executor_retry_tests;
 #[cfg(test)]
 mod sync_executor_states_toggle_tests;
+#[cfg(test)]
+mod sync_executor_stick_save_tests;
 #[cfg(test)]
 mod sync_executor_tests;
 #[cfg(test)]

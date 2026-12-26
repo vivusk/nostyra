@@ -38,7 +38,7 @@ class NintendoGeometryTest {
         val portrait = width <= height
         return if (controlsBelow(kind, width, height)) {
             if (kind == PadKind.DS) dualFrameAbovePad(width, height, safe, 1f, view, beside = !portrait)
-            else portraitFrame(width, height, safe, 1f, fitPad = kind == PadKind.N64)
+            else portraitFrame(width, height, safe, 1f, fitPad = kind.hasOneStick)
         } else {
             if (kind == PadKind.DS) dualRailFrame(width, height, safe, 1f, view)
             else landscapeFrame(width, height, safe, 1f)
@@ -62,11 +62,11 @@ class NintendoGeometryTest {
         }
     }
 
-    @Test fun nintendo64ControlsStayOutsideTheGame() {
-        for (display in phones + tablets + windows) {
-            val frame = frame(PadKind.N64, display, ScreenView.EQUAL)
+    @Test fun controlsWithOneStickStayOutsideTheGame() {
+        for (kind in PadKind.entries.filter { it.hasOneStick }) for (display in phones + tablets + windows) {
+            val frame = frame(kind, display, ScreenView.EQUAL)
             assertTrue(frame.screens.isEmpty())
-            assertControls("$display", PadKind.N64, display, ScreenView.EQUAL, frame, listOf(frame.game))
+            assertControls("$kind $display", kind, display, ScreenView.EQUAL, frame, listOf(frame.game))
         }
     }
 

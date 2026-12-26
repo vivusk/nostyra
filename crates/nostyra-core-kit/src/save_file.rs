@@ -48,6 +48,11 @@ impl SaveFile {
         (file, problem)
     }
 
+    /// Whether the memory comes from the file and goes there.
+    pub fn is_used(&self) -> bool {
+        self.path.is_some()
+    }
+
     /// Writes changes once the memory has settled.
     pub fn frame_passed(&mut self, memory: &[u8]) {
         self.frames += 1;

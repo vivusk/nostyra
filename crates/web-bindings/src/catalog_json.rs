@@ -71,6 +71,8 @@ pub struct OwnCoreView {
     pub rtc_file: &'static str,
     /// The second save file of a core that has one.
     pub save_file: Option<&'static str>,
+    /// Its memory cards are files named after the game (`is_card_file_name`).
+    pub has_card_files: bool,
     /// `CoreSpec::unsettled_save_ram`.
     pub unsettled_sram: Option<usize>,
     /// Pad actions beyond the system's (sticks).
@@ -154,6 +156,7 @@ fn own_core(system_id: &str) -> Option<OwnCoreView> {
         sram_file: core.save_ram_file.unwrap_or(ipc_protocol::SRAM_FILE_NAME),
         rtc_file: core.rtc_file.unwrap_or(ipc_protocol::RTC_FILE_NAME),
         save_file: core.visible_save_file,
+        has_card_files: !core.card_file_endings.is_empty(),
         unsettled_sram: core.unsettled_save_ram,
         extra_pad_actions: core.extra_pad_actions,
     })
@@ -220,8 +223,11 @@ mod tests {
         assert_eq!(by_id("lynx")["ownCore"]["sramFile"], "content.eeprom");
         assert_eq!(by_id("nds")["ownCore"]["unsettledSram"], 1 << 20);
         assert!(by_id("n64")["ownCore"]["unsettledSram"].is_null());
+        assert_eq!(by_id("dreamcast")["ownCore"]["hasCardFiles"], true);
+        assert_eq!(by_id("psx")["ownCore"]["hasCardFiles"], false);
         assert_eq!(by_id("snes")["ownCore"]["rtcFile"], "rtc.nostyra.bin");
-        assert!(by_id("psp")["ownCore"].is_null());
+        assert_eq!(by_id("psp")["ownCore"]["id"], "nostyra_psp");
+        assert!(by_id("ps2")["ownCore"].is_null());
         assert_eq!(psx["datFile"], "Sony - PlayStation.dat");
         assert_eq!(psx["thumbnailsRepo"], "Sony_-_PlayStation");
     }

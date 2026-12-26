@@ -20,7 +20,7 @@ const ABORT: u32 = 8;
 
 struct Program {
     console: Console,
-    _folder: Folder,
+    folder: Folder,
 }
 
 impl Program {
@@ -33,10 +33,7 @@ impl Program {
         );
         let mut console = Console::open(Path::new(program)).expect("program");
         console.bus.drive.discs = Discs::open(&folder.0.join("disc1.cue")).expect("disc");
-        Self {
-            console,
-            _folder: folder,
-        }
+        Self { console, folder }
     }
 
     fn call(&mut self, function: u32, a: u32, b: u32) -> u32 {
@@ -119,4 +116,32 @@ fn ending_what_is_over_changes_nothing() {
     assert_eq!(program.ask(first), (progress::DONE, 0));
     program.call(ABORT, first, 0);
     assert_eq!(program.ask(first).0, progress::NONE);
+}
+
+/// A phone's card with the disc on it is pulled out: the game hears that there is no disc, and
+/// everything goes on when it is back.
+#[test]
+fn sectors_that_cannot_be_read_end_the_command() {
+    let mut program = Program::new("gone");
+    let file = program.folder.0.join("data1.bin");
+    let all = std::fs::read(&file).expect("data");
+    let cut = || {
+        let file = std::fs::File::options().write(true).open(&file);
+        file.and_then(|file| file.set_len(0)).expect("size");
+    };
+    for command in [command::READ, command::READ_DMA] {
+        cut();
+        let first = program.request(command, [150, 1, TARGET, 0]);
+        program.call(SERVE, 0, 0);
+        program.wait();
+        assert_eq!(program.ask(first).0, progress::FAILED);
+        let trouble = program.console.memory.parts().read32(RESULTS);
+        assert_eq!(trouble, trouble::NO_DISC);
+
+        std::fs::write(&file, &all).expect("data");
+        let next = program.request(command, [150, 1, TARGET, 0]);
+        program.call(SERVE, 0, 0);
+        program.wait();
+        assert_eq!(program.ask(next).0, progress::DONE);
+    }
 }

@@ -49,6 +49,23 @@ class PadLayoutsTest {
         assertEquals(listOf("Z", "A", "B"), listOf(PadControl.L2, PadControl.B, PadControl.Y).map { it.label(PadKind.N64) })
     }
 
+    @Test fun dreamcastPadHasEveryButtonWhereTheConsoleHasIt() {
+        for (portrait in listOf(true, false)) {
+            val places = padLayout(PadKind.DREAMCAST, portrait)
+            // A, X, Start, B, Y and the triggers. There is no Select.
+            assertEquals(listOf(0, 1, 3, 8, 9, 12, 13), places.mapNotNull { it.control.bit }.sorted())
+            val controls = places.map { it.control }
+            assertTrue(PadControl.STICK_L in controls && PadControl.DPAD in controls)
+            val buttons = places.filter { it.control.bit != null }.associateBy { it.control.label(PadKind.DREAMCAST) }
+            val (a, b, x, y) = listOf("A", "B", "X", "Y").map { buttons.getValue(it) }
+            assertTrue(y.y < x.y && x.y == b.y && b.y < a.y)
+            assertTrue(x.x < a.x && a.x == y.x && a.x < b.x)
+            assertEquals(listOf(PadControl.B, PadControl.A, PadControl.Y, PadControl.X), listOf(a, b, x, y).map { it.control })
+            val colors = listOf(a, b, x, y).map { it.control.color(PadKind.DREAMCAST) }
+            assertEquals(listOf(0xffff8f8f, 0xff8fa8ff, 0xfff5c86b, 0xff7fd7a8).map { it.toInt() }, colors)
+        }
+    }
+
     private fun Placement.hitBox() = Box(x, y - hitPadY, x + w, y + h + hitPadY)
 
     private fun overlap(a: Placement, b: Placement): Boolean {

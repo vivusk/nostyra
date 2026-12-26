@@ -6,13 +6,17 @@
 //! such names out in every version of the app. Nobody who stays with the default core
 //! gets any, except on a device where another core played before the first sign-in: each
 //! account gets one then. Nothing here overwrites or removes a file.
+//!
+//! A save on a PSP memory stick is several files, which are copied all together or not at
+//! all (`memory_stick_backup`), into the same folder and with the same ending.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::atomic_file_copy::copy_atomically;
-use crate::core_switch_plan::plan_core_switch_backup;
+use crate::core_switch_plan::{copy_suffix, plan_core_switch_backup};
+use crate::memory_stick_backup::StickBackup;
 
 /// What [`backup_before_core_switch`] did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -51,10 +55,11 @@ pub fn backup_before_core_switch(
     };
     let marker = saves_dir.join(&plan.marker);
     let first_start = plan.first_start;
-    if first_start && plan.copies.is_empty() {
+    let stick = StickBackup::make(saves_dir, &names, &copy_suffix(core_id, account));
+    let (mut copies, mut failed) = (stick.copies, stick.failed);
+    if first_start && plan.copies.is_empty() && copies.is_empty() && failed.is_none() {
         fs::write(&marker, [])?;
     }
-    let (mut copies, mut failed) = (Vec::new(), None);
     for (name, copy) in &plan.copies {
         let copy = saves_dir.join(copy);
         match copy_atomically(&saves_dir.join(name), &copy) {

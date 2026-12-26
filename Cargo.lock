@@ -4258,6 +4258,7 @@ version = "0.8.0"
 dependencies = [
  "content-file-source",
  "disc-image",
+ "flate2",
  "nostyra-core-kit",
 ]
 
@@ -4298,6 +4299,7 @@ dependencies = [
  "chrono",
  "cloud-sync",
  "config-layers",
+ "content-file-source",
  "core-manager",
  "crc32fast",
  "disc-image",

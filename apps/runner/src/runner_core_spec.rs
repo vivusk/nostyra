@@ -22,11 +22,12 @@ pub fn spec_for(system: &SystemSpec, core_path: &Path) -> &'static CoreSpec {
 #[cfg(test)]
 mod tests {
     use ipc_protocol::{
-        CONTENT_EEPROM_FILE_NAME, OWN_CLOCK_FILE_NAME, OWN_CORE_STATE_PREFIX, SECOND_CARD_FILE_NAME,
+        CARD_FILE_ENDINGS, CONTENT_EEPROM_FILE_NAME, OWN_CLOCK_FILE_NAME, OWN_CORE_STATE_PREFIX,
+        SECOND_CARD_FILE_NAME,
     };
     use system_catalog::{
-        CoreSource, MemoryCardSlot, CORES, GB, GBA, LYNX, NOSTYRA_LYNX, NOSTYRA_NES, NOSTYRA_PSX,
-        NOSTYRA_SNES, PSX, SNES,
+        CoreSource, MemoryCardSlot, CORES, GB, GBA, LYNX, NOSTYRA_DREAMCAST, NOSTYRA_LYNX,
+        NOSTYRA_NES, NOSTYRA_PSX, NOSTYRA_SNES, PSX, SNES,
     };
 
     use super::*;
@@ -73,6 +74,8 @@ mod tests {
             let named = core.save_ram_file.is_some() || core.rtc_file.is_some();
             assert!(!named || [NOSTYRA_SNES.id, NOSTYRA_LYNX.id].contains(&core.id));
             assert_eq!(core.save_ram_mirror.is_some(), core.id == NOSTYRA_NES.id);
+            let has_card_files = !core.card_file_endings.is_empty();
+            assert_eq!(has_card_files, core.id == NOSTYRA_DREAMCAST.id);
             for slot in core.memory_cards {
                 if let MemoryCardSlot::CoreFile(name) = slot {
                     assert_eq!(*name, SECOND_CARD_FILE_NAME, "{}", core.id);
@@ -80,5 +83,6 @@ mod tests {
             }
         }
         assert_eq!(NOSTYRA_PSX.visible_save_file, Some(SECOND_CARD_FILE_NAME));
+        assert_eq!(NOSTYRA_DREAMCAST.card_file_endings, CARD_FILE_ENDINGS);
     }
 }

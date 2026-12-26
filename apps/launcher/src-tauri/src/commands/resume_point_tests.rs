@@ -1,7 +1,9 @@
 //! Resume point reading and warnings against scratch save folders.
 
 use ipc_protocol::{CONTENT_EEPROM_FILE_NAME, SECOND_CARD_FILE_NAME, SRAM_FILE_NAME};
-use system_catalog::{HANDY, MESEN, NOSTYRA_LYNX, NOSTYRA_NES, NOSTYRA_PSX, PCSX_REARMED};
+use system_catalog::{
+    FLYCAST, HANDY, MESEN, NOSTYRA_DREAMCAST, NOSTYRA_LYNX, NOSTYRA_NES, NOSTYRA_PSX, PCSX_REARMED,
+};
 
 use super::*;
 
@@ -145,6 +147,43 @@ fn a_newer_second_card_warns_like_the_first_one() {
     assert!(!warns(&PCSX_REARMED, new, old));
 }
 
+/// Continue on our Dreamcast core brings back the cards of all four controllers.
+#[test]
+fn a_newer_card_in_any_controller_warns() {
+    let temp = scratch("card-files");
+    let dir = temp.path();
+    let warns = |core, cards: &[(&str, &[u8])]| {
+        let rule = StateLoadRule::for_core(core, None, None);
+        let auto = |ext| state_file_for(dir, rule.state_stem_prefix, StateSlotId::Auto, ext);
+        let crcs = cards.iter();
+        let saved = StateSidecar {
+            core_name: core.id.into(),
+            card_files_crc32: crcs
+                .map(|(name, card)| ((*name).to_owned(), crc32fast::hash(card)))
+                .collect(),
+            ..sidecar(None, None)
+        };
+        std::fs::write(auto(STATE_FILE_EXT), [0u8; 16]).unwrap();
+        std::fs::write(auto(SIDECAR_FILE_EXT), serde_json::to_vec(&saved).unwrap()).unwrap();
+        let warnings = read_resume_point(dir, None, &rule).unwrap().warnings;
+        warnings == [ResumeWarning::SramNewer]
+    };
+    let ours = &NOSTYRA_DREAMCAST;
+    assert!(!warns(ours, &[("X.A1.bin", b"old")]), "no card yet");
+    for name in ["X.A1.bin", "X.D1.bin", "other.bin"] {
+        std::fs::write(dir.join(name), b"new").unwrap();
+    }
+    assert!(!warns(ours, &[]), "a resume point without cards");
+    assert!(!warns(ours, &[("X.A1.bin", b"new"), ("X.D1.bin", b"new")]));
+    assert!(warns(ours, &[("X.A1.bin", b"new"), ("X.D1.bin", b"old")]));
+    assert!(warns(ours, &[("X.A1.bin", b"old"), ("X.D1.bin", b"new")]));
+    assert!(!warns(ours, &[("other.bin", b"old")]), "not a card");
+    assert!(
+        !warns(&FLYCAST, &[("X.A1.bin", b"old")]),
+        "its states leave the cards alone"
+    );
+}
+
 #[test]
 fn a_mirrored_save_is_compared_with_the_file_the_core_would_load() {
     let temp = scratch("mirrored-save");
@@ -224,7 +263,8 @@ fn m3_sidecar_without_new_fields_has_no_warnings() {
             &old,
             SaveCrcs {
                 sram: Some(5),
-                save_file: Some(6)
+                save_file: Some(6),
+                ..SaveCrcs::default()
             },
             None,
             &lenient(Some("1.63"))

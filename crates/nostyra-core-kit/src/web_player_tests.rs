@@ -13,8 +13,11 @@ struct Disc {
     last: u8,
     battery: [u8; 4],
     card: [u8; 2],
+    /// The card is named after the game, and there are two more.
+    cards: Option<[[u8; 3]; 2]>,
     pixels: [u32; 6],
     samples: Vec<i16>,
+    stick: Vec<(String, u64, Vec<u8>)>,
 }
 
 state_fields!(Disc: last);
@@ -59,8 +62,10 @@ impl Machine for Disc {
             last: 0,
             battery: [0; 4],
             card: [7; 2],
+            cards: (startup.content.path == Some("/game/B.cue")).then_some([[1; 3], [2; 3]]),
             pixels: [0x0011_2233, 0x0044_5566, 9, 0x0077_8899, 0, 9],
             samples: Vec::new(),
+            stick: Vec::new(),
         })
     }
 
@@ -113,6 +118,43 @@ impl Machine for Disc {
         Some(("card", &mut self.card))
     }
 
+    fn save_file_name(&self) -> Option<String> {
+        self.cards.map(|_| "B.1".to_owned())
+    }
+
+    fn more_save_files(&mut self) -> Vec<(String, &mut [u8])> {
+        let cards = self.cards.iter_mut().flatten().zip(["B.2", "B.3"]);
+        cards
+            .map(|(card, name)| (name.to_owned(), &mut card[..]))
+            .collect()
+    }
+
+    fn kept_files_version(&self) -> u32 {
+        self.stick.len() as u32
+    }
+
+    fn kept_files(&self) -> Vec<KeptFile<'_>> {
+        let files = self.stick.iter();
+        files
+            .map(|(path, time, bytes)| KeptFile {
+                path,
+                time: *time,
+                bytes,
+            })
+            .collect()
+    }
+
+    fn set_kept_files(&mut self, files: &[KeptFile<'_>]) -> Result<(), String> {
+        if files.iter().any(|file| file.path == "BAD") {
+            return Err("Bad file.".to_owned());
+        }
+        let files = files.iter();
+        self.stick = files
+            .map(|file| (file.path.to_owned(), file.time, file.bytes.to_vec()))
+            .collect();
+        Ok(())
+    }
+
     fn message(&mut self) -> Option<String> {
         (self.last == 12).then(|| "twelve".to_owned())
     }
@@ -132,16 +174,20 @@ fn write(player: &mut WebPlayer<Disc>, bytes: &[u8]) {
 }
 
 fn started() -> WebPlayer<Disc> {
+    started_with("/game/A.cue")
+}
+
+fn started_with(sheet: &str) -> WebPlayer<Disc> {
     let mut player = WebPlayer::new(read);
-    for (number, (path, file)) in [("/game/A.cue", SHEET), ("/game/Track.bin", TRACK)]
+    for (number, (path, file)) in [(sheet, SHEET), ("/game/Track.bin", TRACK)]
         .into_iter()
         .enumerate()
     {
         write(&mut player, path.as_bytes());
         player.add_file(number as u32, file.len() as u64);
     }
-    write(&mut player, b"/game/A.cue");
-    assert!(player.start(11));
+    write(&mut player, sheet.as_bytes());
+    assert!(player.start(sheet.len()));
     player
 }
 
@@ -240,4 +286,86 @@ fn memory_and_states_go_through_the_buffer() {
     assert_eq!(player.answered(), [1, 2, 3, 4]);
     write(&mut player, b"not a state");
     assert!(!player.load_state());
+}
+
+#[test]
+fn files_named_after_the_game_go_through_the_buffer() {
+    let names = |player: &mut WebPlayer<Disc>| {
+        let mut names = Vec::new();
+        while player.named_file_name(names.len()) > 0 {
+            names.push(String::from_utf8(player.answered().to_vec()).unwrap());
+        }
+        names
+    };
+    // A second save file with a fixed name is `SavedMemory::SaveFile` alone.
+    let mut player = started();
+    assert!(names(&mut player).is_empty());
+    assert_eq!(player.read_named_file(0), 0);
+    write(&mut player, &[]);
+    assert!(!player.write_named_file(0));
+
+    let mut player = started_with("/game/B.cue");
+    assert_eq!(names(&mut player), ["B.1", "B.2", "B.3"]);
+    assert_eq!(player.read_memory(SavedMemory::SaveFile), 0);
+    for (index, memory) in [&[7, 7][..], &[1; 3], &[2; 3]].into_iter().enumerate() {
+        assert_eq!(player.read_named_file(index), memory.len());
+        assert_eq!(player.answered(), memory);
+    }
+    write(&mut player, &[4, 5, 6]);
+    assert!(player.write_named_file(2));
+    assert!(!player.write_named_file(0), "another size");
+    assert!(!player.write_named_file(3));
+    player.read_named_file(2);
+    assert_eq!(player.answered(), [4, 5, 6]);
+    player.read_named_file(0);
+    assert_eq!(player.answered(), [7, 7]);
+}
+
+#[test]
+fn files_of_programs_go_through_the_buffer_all_at_once() {
+    let mut player = started();
+    assert_eq!((player.files_version(), player.read_files()), (0, 0));
+    let files = [
+        KeptFile {
+            path: "A/\u{e9}.BIN",
+            time: 1 << 33,
+            bytes: &[1, 2, 3],
+        },
+        KeptFile {
+            path: "EMPTY",
+            time: 0,
+            bytes: &[],
+        },
+    ];
+    let mut packed = Vec::new();
+    KeptFile::pack(&files, &mut packed);
+    write(&mut player, &packed);
+    assert!(player.write_files());
+    assert_eq!(player.files_version(), 2);
+    assert_eq!(player.read_files(), packed.len());
+    assert_eq!(player.answered(), packed);
+    assert_eq!(KeptFile::unpack(&packed).as_deref(), Some(&files[..]));
+
+    // It is refused if it is cut off, unless a file ends there.
+    let second = packed.len() - 21;
+    for length in 1..packed.len() {
+        let files = KeptFile::unpack(&packed[..length]);
+        assert_eq!(files.is_some(), length == second, "{length}");
+    }
+    write(&mut player, &[0xFF; 40]);
+    assert!(!player.write_files());
+    assert_eq!(message(&mut player), "");
+    let bad = KeptFile {
+        path: "BAD",
+        ..files[0]
+    };
+    KeptFile::pack(&[bad], &mut packed);
+    write(&mut player, &packed);
+    assert!(!player.write_files());
+    assert_eq!(message(&mut player), "Bad file.");
+    assert_eq!(player.files_version(), 2);
+
+    let mut nothing = WebPlayer::<Disc>::new(read);
+    assert_eq!((nothing.files_version(), nothing.read_files()), (0, 0));
+    assert!(!nothing.write_files());
 }

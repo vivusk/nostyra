@@ -13,6 +13,7 @@
 //! before any file is read. Hardcore (`HardcoreGate`) refuses every load first: this
 //! is the one chokepoint of F3, the menu, `--load-state` and the resume point.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -24,7 +25,7 @@ use libretro_host::{CoreSession, HostError};
 
 use crate::hardcore_gate::{HardcoreGate, HardcoreLoadRefused};
 use crate::runner_data_paths::RunnerDataPaths;
-use crate::sram_persistence::{save_file_crc32, sidecar_crc32, SaveFileLength};
+use crate::sram_persistence::{card_files_crc32, save_file_crc32, sidecar_crc32, SaveFileLength};
 use crate::state_file_guard::StateFileGuard;
 use crate::state_load_checks::{check_state_size, unserialize_or_restore};
 
@@ -48,6 +49,8 @@ pub struct SaveStateSlots {
     /// The core shows the save file it writes by itself and uses the one on disk (sidecar
     /// `save_file_crc32`).
     uses_save_file: bool,
+    /// The core keeps its memory cards in files of its own (sidecar `card_files_crc32`).
+    has_card_files: bool,
     guard: StateFileGuard,
     /// Achievement hardcore: loads refused while active (saving stays allowed).
     hardcore: HardcoreGate,
@@ -63,6 +66,7 @@ impl SaveStateSlots {
             rom_patch_crc32: None,
             save_file_length: SaveFileLength::default(),
             uses_save_file: false,
+            has_card_files: false,
             guard: StateFileGuard::default(),
             hardcore: HardcoreGate::default(),
         }
@@ -74,6 +78,7 @@ impl SaveStateSlots {
         let dir = paths.states_dir.clone();
         Self {
             guard: StateFileGuard::new(core, paths.state_content_tag.clone()),
+            has_card_files: !core.card_file_endings.is_empty(),
             ..Self::new(dir, core.max_state_bytes, core.state_stem_prefix)
         }
     }
@@ -170,6 +175,10 @@ impl SaveStateSlots {
                 .uses_save_file
                 .then(|| save_file_crc32(session))
                 .flatten(),
+            card_files_crc32: match self.has_card_files {
+                true => card_files_crc32(session),
+                false => BTreeMap::new(),
+            },
             rom_patch_crc32: self.rom_patch_crc32,
             achievements_progress: progress,
             ..StateSidecar::default()

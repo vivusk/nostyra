@@ -7,6 +7,8 @@
 //! caller's buffer is reused (no per-frame allocation for run-ahead/rewind) and the
 //! core is told the savestate context.
 
+use std::ffi::{c_char, CStr};
+
 use crate::core_session::CoreSession;
 use crate::ffi_types::{
     RETRO_MEMORY_RTC, RETRO_MEMORY_SAVE_FILE, RETRO_MEMORY_SAVE_RAM, RETRO_MEMORY_SYSTEM_RAM,
@@ -15,6 +17,9 @@ use crate::host_context::AvEnable;
 use crate::host_error::{HostError, HostResult};
 use crate::savestate_context::SavestateContext;
 use crate::serialization_quirks::SerializationQuirks;
+
+/// Buffer for the name of a save file.
+const SAVE_FILE_NAME_LEN: usize = 1024;
 
 impl CoreSession {
     /// Outputs the core should produce from the next `run_frame` on. Disabled ones are
@@ -175,6 +180,36 @@ impl CoreSession {
     /// whose spec says so.
     pub fn save_file(&mut self) -> Option<&[u8]> {
         self.memory_mut(RETRO_MEMORY_SAVE_FILE).map(|file| &*file)
+    }
+
+    /// Every file that a core of ours reads and writes by itself, with what it would hold if
+    /// it were written now: [`Self::save_file`] and more of its kind. Without those that the
+    /// core leaves alone because it could not read them. Empty for other cores, and for our
+    /// cores without such files.
+    pub fn own_save_files(&mut self) -> Vec<(String, &[u8])> {
+        let Some(name_of) = self.core.save_file_name else {
+            return Vec::new();
+        };
+        let mut files = Vec::new();
+        for index in 0.. {
+            let id = (index + 1) * RETRO_MEMORY_SAVE_FILE;
+            let Some((data, size)) = self.memory_info(id) else {
+                break;
+            };
+            let mut name = [0 as c_char; SAVE_FILE_NAME_LEN];
+            // SAFETY: the core writes a C string of at most this many bytes, or says no.
+            if !unsafe { name_of(index, name.as_mut_ptr(), SAVE_FILE_NAME_LEN) } {
+                continue;
+            }
+            name[SAVE_FILE_NAME_LEN - 1] = 0;
+            // SAFETY: NUL-terminated (forced above).
+            let name = unsafe { CStr::from_ptr(name.as_ptr()) };
+            // SAFETY: `size` bytes at `data`, owned by the core for the session, and only read
+            // while `&mut self` is held.
+            let memory = unsafe { std::slice::from_raw_parts(data, size) };
+            files.push((name.to_string_lossy().into_owned(), memory));
+        }
+        files
     }
 
     /// The console's main RAM (`RETRO_MEMORY_SYSTEM_RAM`; Dolphin: MEM1, 24 MiB), if

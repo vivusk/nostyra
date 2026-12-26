@@ -97,7 +97,7 @@ public struct GameScreenLayout: Equatable, Sendable {
             )
         } else if below {
             frame = portraitFrame(
-                width: width, height: height, safe: safe, density: density, fitPad: profile.kind == .n64
+                width: width, height: height, safe: safe, density: density, fitPad: profile.kind.hasOneStick
             )
         } else {
             frame = landscapeFrame(width: width, height: height, safe: safe, density: density, gestures: gestures)
@@ -121,14 +121,16 @@ public struct GameScreenLayout: Equatable, Sendable {
         kind: PadKind
     ) -> ControlStyleSpec {
         let playStation = kind == .ps1
+        let (blue, green, red, yellow): (UInt32, UInt32, UInt32, UInt32) =
+            (0xff8fa8ff, 0xff7fd7a8, 0xffff8f8f, 0xfff5c86b)
         let color: UInt32
         switch placement.control {
-        case .x: color = 0xff8fa8ff
-        case .y: color = 0xff7fd7a8
-        case .a: color = 0xffff8f8f
-        // This one is the blue A button of a Nintendo 64.
-        case .b: color = kind == .n64 ? 0xff8fa8ff : 0xfff5c86b
-        case .cUp, .cDown, .cLeft, .cRight: color = 0xfff5c86b
+        case .x: color = kind == .dreamcast ? green : blue
+        case .y: color = kind == .dreamcast ? yellow : green
+        case .a: color = kind == .dreamcast ? blue : red
+        // The blue A button of a Nintendo 64, the red one of a Dreamcast.
+        case .b: color = kind == .n64 ? blue : kind == .dreamcast ? red : yellow
+        case .cUp, .cDown, .cLeft, .cRight: color = yellow
         case .select, .start: color = softTextColor
         default: color = textColor
         }

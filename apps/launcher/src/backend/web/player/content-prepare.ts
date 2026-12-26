@@ -11,7 +11,7 @@ import { loadWasm } from "../wasm/wasm-module";
 import { commandError } from "../web-command-table";
 import { crc32OfBlob } from "./crc32-stream";
 import type { GameFile } from "../../../player/worker-messages";
-import { cueFiles, firstPlaylistEntry, patchChain, playlistEntries, siblingPath } from "./content-names";
+import { cueFiles, firstPlaylistEntry, gdiFiles, patchChain, playlistEntries, siblingPath } from "./content-names";
 import { CONTENT_STEM } from "./player-messages";
 import { readRomFile, siblingNames, type RomFolder } from "./rom-files";
 import { storeZip, type ZipPart } from "./store-zip";
@@ -63,14 +63,16 @@ export async function prepareOwnContent(folder: RomFolder, system: WebSystem): P
   return { path, files: [{ path, file: new File([image as BlobPart], name) }], onDemand: false, patchCrc32 };
 }
 
+const SHEETS: Record<string, ((text: string) => string[]) | undefined> = { m3u: playlistEntries, cue: cueFiles, gdi: gdiFiles };
+
 /** Adds `file` and what it names: a playlist's discs, a sheet's tracks. */
 async function collectDiscFiles(folder: RomFolder, relative: string, file: File, files: GameFile[]): Promise<void> {
   const path = OWN_CONTENT_DIR + relative;
   if (files.some((known) => known.path === path)) return; // also ends playlists that name themselves
   files.push({ path, file });
   const ext = extensionOf(relative);
-  const names = ext === "m3u" ? playlistEntries(await file.text()) : ext === "cue" ? cueFiles(await file.text()) : [];
-  for (const name of names) {
+  const namesIn = SHEETS[ext];
+  for (const name of namesIn ? namesIn(await file.text()) : []) {
     const named = siblingPath(relative, name);
     await collectDiscFiles(folder, named, await mustRead(folder, named), files);
   }

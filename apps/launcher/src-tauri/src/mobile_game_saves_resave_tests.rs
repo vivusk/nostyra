@@ -29,7 +29,9 @@ fn interrupted(phone: &Phone, core: &'static CoreSpec, size: usize, blocked: &st
     // A folder where the temporary file belongs makes the write fail.
     let temporary = phone.saves.join(format!("{blocked}.tmp"));
     fs::create_dir(&temporary).unwrap();
-    assert!(session.flush(Some(vec![9; size]), None, None).is_err());
+    assert!(session
+        .flush(Some(vec![9; size]), None, CoreFiles::new())
+        .is_err());
     fs::remove_dir(&temporary).unwrap();
     session.closed();
     assert!(phone.journal.join("pending").exists());
@@ -88,7 +90,7 @@ fn mobile_clean_old_core_session_clears_needs_resave() {
         assert!(needs_resave(&phone.journal), "{system}");
         // The old core has no battery RAM to flush; it writes its file when it is unloaded.
         let mut session = phone.open(old, None);
-        session.flush(None, None, None).unwrap();
+        session.flush(None, None, CoreFiles::new()).unwrap();
         phone.put(file, &vec![2; size], 5);
         session.closed();
         assert!(!needs_resave(&phone.journal), "{system}");
@@ -106,12 +108,16 @@ fn mobile_needs_resave_stays_without_a_save_of_the_old_core() {
     interrupted(&phone, &NOSTYRA_NES, 8192, SRAM_FILE_NAME);
     let mut session = phone.open(mesen, None);
     session.load_save(&mut [0; 8192]).unwrap();
-    session.flush(Some(vec![1; 8192]), None, None).unwrap();
+    session
+        .flush(Some(vec![1; 8192]), None, CoreFiles::new())
+        .unwrap();
     session.closed();
     assert!(needs_resave(&phone.journal), "nothing was saved again");
     let mut session = phone.open(mesen, None);
     session.load_save(&mut [0; 8192]).unwrap();
-    session.flush(Some(vec![2; 8192]), None, None).unwrap();
+    session
+        .flush(Some(vec![2; 8192]), None, CoreFiles::new())
+        .unwrap();
     assert!(!needs_resave(&phone.journal), "a new save");
 
     // Our own core never clears it by just closing, nor any core without the file.

@@ -4,8 +4,8 @@
 //! desktop imports from `sessions/pending/` (Q5: matched by content sha1).
 
 use ipc_protocol::{
-    state_incompatibility, PendingSessionRecord, StateSidecar, RTC_FILE_NAME, SRAM_FILE_NAME,
-    WEB_SRAM_FILE_NAME,
+    is_browser_swap_file, state_incompatibility, PendingSessionRecord, StateSidecar,
+    INTERRUPTED_STICK_WRITES, RTC_FILE_NAME, SRAM_FILE_NAME, WEB_SRAM_FILE_NAME,
 };
 use serde::Serialize;
 
@@ -40,13 +40,26 @@ pub struct DataFileNames {
     pub sram: &'static str,
     pub web_sram: &'static str,
     pub rtc: &'static str,
+    /// There while a save on a memory stick is half written, by our core on the desktop and
+    /// by the web.
+    pub stick_core_write: &'static str,
+    pub stick_web_write: &'static str,
 }
 
 pub const DATA_FILE_NAMES: DataFileNames = DataFileNames {
     sram: SRAM_FILE_NAME,
     web_sram: WEB_SRAM_FILE_NAME,
     rtc: RTC_FILE_NAME,
+    stick_core_write: INTERRUPTED_STICK_WRITES[0],
+    stick_web_write: INTERRUPTED_STICK_WRITES[1],
 };
+
+/// The save on a memory stick that the file `path` in a save folder belongs to, the same text
+/// for all its files; `None` for a file that is no part of a save. What an interrupted write
+/// of the browser has left beside a file is none.
+pub fn stick_save_key(path: &str) -> Option<String> {
+    ipc_protocol::stick_save_key(path).filter(|_| !is_browser_swap_file(path))
+}
 
 /// `sessions/pending/<started_ms>-web.json`'s name (runner files use the pid).
 pub fn web_pending_session_file_name(started_unix_ms: u64) -> String {
@@ -90,6 +103,18 @@ mod tests {
             Some("Made by another EmulatorJS version")
         );
         assert_eq!(web_state_refusal("not json", "snes9x"), None);
+    }
+
+    #[test]
+    fn a_memory_stick_has_the_desktop_rule_and_names() {
+        let key = stick_save_key("PSP/SaveData/Ulus1/DATA.BIN");
+        assert_eq!(key.as_deref(), Some("PSP/SAVEDATA/ULUS1"));
+        for path in ["PSP/SAVEDATA/ULUS1/DATA.BIN.crswap", "PSP/GAME/ULUS1/A"] {
+            assert_eq!(stick_save_key(path), None, "{path}");
+        }
+        let names = serde_json::to_value(&DATA_FILE_NAMES).unwrap();
+        assert_eq!(names["stickCoreWrite"], "complete.nostyra.tmp");
+        assert_eq!(names["stickWebWrite"], "memory-stick.web.tmp");
     }
 
     #[test]

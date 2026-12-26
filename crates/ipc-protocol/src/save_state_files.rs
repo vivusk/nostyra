@@ -6,6 +6,7 @@
 //! in the core that wrote them, so our own cores, which can replace a system's default
 //! core, put [`OWN_CORE_STATE_PREFIX`] before the stem and never touch its files.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -63,6 +64,10 @@ pub struct StateSidecar {
     /// (`CoreSpec::visible_save_file`: memory card 2); `None` for every other core.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub save_file_crc32: Option<u32>,
+    /// The same for every memory card of a core that keeps them in files named after the game
+    /// (`CoreSpec::card_file_endings`), by file name; empty for every other core.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub card_files_crc32: BTreeMap<String, u32>,
     /// CRC32 of the soft-patch file found next to the ROM, applied or not; `None` =
     /// no patch file. A different CRC later means the patch changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -137,6 +142,7 @@ mod tests {
         let sidecar: StateSidecar = serde_json::from_slice(old).unwrap();
         assert_eq!((sidecar.sram_crc32, sidecar.rom_patch_crc32), (None, None));
         assert_eq!(sidecar.save_file_crc32, None);
+        assert!(sidecar.card_files_crc32.is_empty());
         assert_eq!(
             (
                 sidecar.state_len,
@@ -157,6 +163,7 @@ mod tests {
         let full = StateSidecar {
             sram_crc32: Some(7),
             save_file_crc32: Some(8),
+            card_files_crc32: [("X.A1.bin".to_owned(), 12)].into(),
             rom_patch_crc32: Some(9),
             state_len: Some(4),
             state_crc32: Some(11),
@@ -168,6 +175,7 @@ mod tests {
         let json = serde_json::to_string(&full).unwrap();
         assert!(json.contains("\"sram_crc32\":7") && json.contains("\"rom_patch_crc32\":9"));
         assert!(json.contains("\"save_file_crc32\":8"));
+        assert!(json.contains("\"card_files_crc32\":{\"X.A1.bin\":12}"));
         assert!(json.contains("\"state_len\":4") && json.contains("\"state_crc32\":11"));
         assert!(json.contains("\"content_tag\":\"GALE01:0:0\""));
         assert!(json.contains("\"achievements_progress\":\"00ff\""));

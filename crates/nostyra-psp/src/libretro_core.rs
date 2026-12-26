@@ -4,8 +4,8 @@ use std::ffi::{c_uint, CStr};
 use std::path::Path;
 
 use nostyra_core_kit::{
-    local_time, utc_time, AvInfo, Content, Input, Machine, Memory, Outputs, Picture, Startup,
-    MAX_PORTS,
+    local_time, utc_time, AvInfo, Content, Input, KeptFile, Machine, Memory, Outputs, Picture,
+    Startup, MAX_PORTS,
 };
 
 use crate::clock::{PICTURE, SECOND};
@@ -24,6 +24,12 @@ fn buttons(pad: u16) -> u32 {
     let bits = PAD_BITS.iter().enumerate();
     bits.filter(|(i, _)| pad >> i & 1 != 0)
         .fold(0, |all, (_, bit)| all | bit)
+}
+
+/// What the player's clock is ahead of the world's, in seconds.
+fn clock_offset() -> i64 {
+    let times = local_time().zip(utc_time());
+    times.map_or(0, |(local, utc)| local - utc)
 }
 
 impl Console {
@@ -96,11 +102,20 @@ impl Machine for Console {
     }
 
     fn set_save_directory(&mut self, directory: &Path) {
-        // The player's clock and the world's are not the same.
-        let offset = local_time().zip(utc_time());
-        self.stick
-            .attach(directory, offset.map_or(0, |(local, utc)| local - utc));
+        self.stick.attach(directory, clock_offset());
         self.message = self.stick.notice.take().or(self.message.take());
+    }
+
+    fn kept_files_version(&self) -> u32 {
+        self.stick.version()
+    }
+
+    fn kept_files(&self) -> Vec<KeptFile<'_>> {
+        self.stick.complete_files()
+    }
+
+    fn set_kept_files(&mut self, files: &[KeptFile<'_>]) -> Result<(), String> {
+        self.stick.take_in(files, clock_offset())
     }
 
     fn picture(&mut self) -> Picture<'_> {

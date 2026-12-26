@@ -6,6 +6,7 @@
 //! [`sram_crc32`] fingerprints the live SRAM, [`sidecar_crc32`] the save file that
 //! belongs to it, for state sidecars.
 
+use std::collections::BTreeMap;
 use std::io;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -242,6 +243,15 @@ pub fn sidecar_crc32(session: &mut CoreSession, length: SaveFileLength) -> Optio
 /// cores that show it (`CoreSpec::visible_save_file`).
 pub fn save_file_crc32(session: &mut CoreSession) -> Option<u32> {
     session.save_file().map(crc32fast::hash)
+}
+
+/// CRC32 of every memory card that the core keeps in a file of its own, as it would write it
+/// now, by file name (`CoreSpec::card_file_endings`).
+pub fn card_files_crc32(session: &mut CoreSession) -> BTreeMap<String, u32> {
+    let cards = session.own_save_files().into_iter();
+    cards
+        .map(|(name, memory)| (name, crc32fast::hash(memory)))
+        .collect()
 }
 
 /// Whether the core uses the save file that it writes by itself; call right after the load.

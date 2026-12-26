@@ -11,6 +11,14 @@ export function ownCoreOf(system: WebSystem): { core: OwnWebCore; wasmUrl: strin
   return core && wasmUrl ? { core, wasmUrl } : null;
 }
 
+/** Images that only the desktop's core of their system reads. */
+const DESKTOP_IMAGES = ["cdi"];
+
+/** Whether the browser can open a game file of a system it plays. */
+export function opensInBrowser(system: WebSystem, extension: string): boolean {
+  return playsInBrowser(system) && !DESKTOP_IMAGES.includes(extension);
+}
+
 /** Whether the browser has a core for the system; the others need the desktop app. */
 export function playsInBrowser(system: WebSystem): boolean {
   return system.webCore !== null || ownCoreOf(system) !== null;

@@ -69,7 +69,7 @@ internal class GameScreenLayout(
         listOf(sizeButton, padButtons.getValue(PadControl.MIC), menuButton)
     } else listOf(menuButton)
     private val penView = if (profile.kind == PadKind.DS) PenView(context, pen) else null
-    private val sticks = if (profile.kind == PadKind.N64) mapOf(
+    private val sticks = if (profile.kind.hasOneStick) mapOf(
         PadControl.STICK_L to AnalogStickView(context, "", { x, y -> setStick(false, x, y) }, null)
             .apply { isEnabled = true },
     ) else if (playStation) mapOf(
@@ -186,7 +186,7 @@ internal class GameScreenLayout(
         val view = arrangement.view
         val frame = if (arrangement.below) {
             if (dual) dualFrameAbovePad(width, height, safe, density, view, beside = !arrangement.portrait)
-            else portraitFrame(width, height, safe, density, fitPad = profile.kind == PadKind.N64)
+            else portraitFrame(width, height, safe, density, fitPad = profile.kind.hasOneStick)
         } else {
             // A landscape cutout is a small hole at the side edge, where no control sits, so
             // only the system bars count: the game stays centered on the screen.

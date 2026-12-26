@@ -2,7 +2,7 @@
 // reading and sibling paths of the web player's content preparation.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cueFiles, firstPlaylistEntry, patchChain, playlistEntries, siblingPath, stemOf } from "./content-names.ts";
+import { cueFiles, gdiFiles, firstPlaylistEntry, patchChain, playlistEntries, siblingPath, stemOf } from "./content-names.ts";
 
 test("patch chain: bps, ups, ips, each plain then numbered until a gap; any case", () => {
   const siblings = ["Game.sfc", "Game.IPS", "Game.ips1", "Game.ips3", "game.bps", "Game.ups2", "Other.ips", "Game.sfc.ips"];
@@ -20,6 +20,12 @@ test("cue sheets list their files once, quoted or not", () => {
     'file "Game (Track 1).bin" BINARY',
   ].join("\n");
   assert.deepEqual(cueFiles(cue), ["Game (Track 1).bin", "track2.bin"]);
+});
+
+test("GDI sheets list their tracks, quoted or not", () => {
+  const gdi = '3\r\n1 0 4 2352 track01.bin 0\r\n 2 756 0 2352  "Game (Track 2).raw" 0\r\n3 45000 4 2048 track03.iso\r\n';
+  assert.deepEqual(gdiFiles(gdi), ["track01.bin", "Game (Track 2).raw", "track03.iso"]);
+  assert.deepEqual(gdiFiles("3\n"), []);
 });
 
 test("m3u: first disc, comments and blank lines skipped", () => {

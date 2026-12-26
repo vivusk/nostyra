@@ -22,6 +22,7 @@ disc-image.workspace = true
 nostyra-core-kit.workspace = true
 
 [dev-dependencies]
+flate2.workspace = true
 nostyra-core-kit = { workspace = true, features = ["describe"] }
 
 [[example]]

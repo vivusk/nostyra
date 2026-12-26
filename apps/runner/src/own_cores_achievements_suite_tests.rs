@@ -3,7 +3,8 @@
 //! shows at the RA addresses, held against the system's default core on the same test ROM.
 //! Skipped, with a note, when a core was not built. For a run that has to count:
 //! `cargo build -p nostyra-snes -p nostyra-nes -p nostyra-gb -p nostyra-gba -p nostyra-sega
-//! -p nostyra-atari -p nostyra-lynx -p nostyra-psx -p nostyra-nds -p nostyra-n64`, then
+//! -p nostyra-atari -p nostyra-lynx -p nostyra-psx -p nostyra-nds -p nostyra-n64
+//! -p nostyra-dreamcast -p nostyra-psp`, then
 //! `NOSTYRA_REQUIRE_OWN_CORES=1 cargo test -p nostyra-runner own_cores_achievements_suite -- --nocapture`: a missing core of ours fails.
 //! A default core that is not installed only skips the comparison with it.
 
@@ -12,11 +13,13 @@
 use std::ops::Range;
 use std::sync::PoisonError;
 
-use system_catalog::cores_for_system;
+use system_catalog::{cores_for_system, PSP};
 
+use crate::achievements_real_core_loader::load_ra_core;
 use crate::achievements_real_core_suite_tests::run_case_on;
-use crate::ra_memory_regions_real_core_tests::{check_system, CASES};
-use crate::runner_real_core_suite::CORE_LOCK;
+use crate::psp_real_core_suite_tests::checks::boot;
+use crate::ra_memory_regions_real_core_tests::{check_system, Probe, CASES};
+use crate::runner_real_core_suite::{repo, CORE_LOCK};
 
 /// Our core of `system`, if it has one.
 fn own_core(system: &str) -> Option<&'static str> {
@@ -61,6 +64,8 @@ own_core_suites! {
     own_cores_achievements_suite_psx => "psx", (21, 21);
     own_cores_achievements_suite_nds => "nds", (21, 21); // A frame later than on melonDS DS.
     own_cores_achievements_suite_n64 => "n64", (21, 21);
+    own_cores_achievements_suite_dreamcast => "dreamcast", (20, 20);
+    own_cores_achievements_suite_psp => "psp", (21, 21);
 }
 
 #[test]
@@ -70,7 +75,7 @@ fn own_cores_achievements_suite_has_every_system() {
         .filter(|system| own_core(system.id).is_some())
         .map(|system| system.id)
         .collect();
-    assert_eq!(own.len(), 15);
+    assert_eq!(own.len(), 17);
     for system in own {
         assert!(TESTED.contains(&system), "{system}");
         assert!(CASES.iter().any(|(id, ..)| *id == system), "{system}");
@@ -161,6 +166,17 @@ pub(crate) const OTHER_CONTENTS: Table = &[
     ("nds", 0x3F_0008..0x3F_0009),
     // What the console's start leaves: numbers of the card and the settings of the user.
     ("nds", 0x3F_F800..0x3F_FD00),
+    // What belongs to the system: each core has its own. It also writes the numbers of its
+    // functions into the program's list of them.
+    ("psp", 0..0x80_0000),
+    ("psp", 0x80_5058..0x80_50AC),
+    // The buttons, with the time when they were read and with bytes of no meaning.
+    ("psp", 0x80_5130..0x80_5140),
+    // The frame counter: PPSSPP starts the program when it is ready.
+    ("psp", 0x80_5F50..0x80_5F54),
+    // The number of the thread at both ends of its stack, and behind it what PPSSPP leaves.
+    ("psp", 0x1FC_0000..0x1FC_0004),
+    ("psp", 0x1FF_FFC0..0x200_0000),
 ];
 
 pub(crate) fn listed(table: Table, system: &str, address: usize) -> bool {
@@ -177,6 +193,9 @@ fn own_cores_achievements_suite_memory_is_where_the_default_core_has_it() {
         let Some(core) = own_core(system) else {
             continue;
         };
+        if system == PSP.id {
+            continue; // `own_cores_achievements_suite_psp_memory_is_where_ppsspp_has_it`
+        }
         let ours = check_system(system, Some(core), rom, probes, None);
         let theirs = check_system(system, None, rom, probes, None);
         let (ours, theirs) = match (ours, theirs) {
@@ -193,6 +212,34 @@ fn own_cores_achievements_suite_memory_is_where_the_default_core_has_it() {
             } else if !listed(OTHER_CONTENTS, system, address) {
                 assert_eq!(ours, theirs, "{system} ${address:X}");
             }
+        }
+    }
+}
+
+/// The same for the PSP. PPSSPP starts the program on a thread of its own, which has to be
+/// waited for.
+#[test]
+fn own_cores_achievements_suite_psp_memory_is_where_ppsspp_has_it() {
+    let _lock = CORE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let rom = "nostyra-test-psp.iso";
+    let counter = [Probe::Changes(0x80_5F50)];
+    let ours = match check_system(PSP.id, own_core(PSP.id), rom, &counter, None) {
+        Ok(ours) => ours,
+        Err(reason) => return println!("not compared ({reason})"),
+    };
+    let rom = repo(&format!("test-assets/roms/{rom}"));
+    let mut ppsspp = match load_ra_core(PSP.id, None, &rom, None) {
+        Ok(core) => core.session,
+        Err(reason) => return println!("not compared ({reason})"),
+    };
+    boot(&mut ppsspp, 60);
+    let theirs = ppsspp.system_ram().unwrap();
+    // The first model's memory. The table has room for the later ones, which had twice as much.
+    assert_eq!(theirs.len(), 32 << 20);
+    for (address, ours) in ours.iter().enumerate() {
+        let theirs = theirs.get(address);
+        if !listed(OTHER_CONTENTS, PSP.id, address) {
+            assert_eq!(ours.as_ref(), theirs, "${address:X}");
         }
     }
 }

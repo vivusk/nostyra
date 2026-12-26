@@ -16,6 +16,7 @@ use crate::sync_progress::SyncPhase;
 use crate::sync_remote_state::RemoteState;
 use crate::sync_staging::{is_safe_relative_path, join_rel, move_file, FsOp};
 use crate::three_way_sync_planner::SyncPlan;
+use crate::whole_stick_saves::undo_half_saves;
 
 impl UnitRun<'_, '_> {
     /// Downloads every pulled file into staging. `Some(broken)` = blobs missing or
@@ -108,7 +109,8 @@ impl UnitRun<'_, '_> {
     /// Backs up replaced / deleted local files (rename into `<data>/cloud/backups`)
     /// and renames staged files into place (phase `Applying`; old backups are pruned
     /// after it, back in `Transferring`). A file that cannot be moved (held open) is
-    /// left as it was and reported in `skipped`. `Cancelled` (nothing touched) when
+    /// left as it was and reported in `skipped`, with the other files of its save if it is
+    /// one of several (`whole_stick_saves`). `Cancelled` (nothing touched) when
     /// the job was cancelled before the pass could start.
     pub(crate) fn apply_pull(&mut self, plan: &SyncPlan) -> Result<AppliedLocal, SyncUnitError> {
         let mut applied = AppliedLocal::default();
@@ -159,6 +161,7 @@ impl UnitRun<'_, '_> {
                 Err(err) => self.skip(path, &err, &mut applied),
             }
         }
+        undo_half_saves(&dir, &backup, &mut applied);
         for path in applied.pulled.keys().chain(applied.deleted.iter()) {
             if path.contains('/') || !path.ends_with(".state") {
                 continue;

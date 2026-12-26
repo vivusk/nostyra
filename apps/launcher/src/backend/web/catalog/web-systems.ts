@@ -42,6 +42,8 @@ export interface OwnWebCore {
   rtcFile: string;
   /** Second save file (memory card 2). */
   saveFile: string | null;
+  /** Its memory cards are files named after the game. */
+  hasCardFiles: boolean;
   /** How much battery RAM the core shows until the game has written (null: always the
    *  right amount). */
   unsettledSram: number | null;

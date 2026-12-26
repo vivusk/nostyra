@@ -37,6 +37,8 @@ pub struct StateLoadRule {
     pub save_ram_file: Option<&'static str>,
     /// `CoreSpec::visible_save_file` of that core.
     pub visible_save_file: Option<&'static str>,
+    /// That core keeps its memory cards in files of its own (`CoreSpec::card_file_endings`).
+    pub has_card_files: bool,
     /// `CoreSpec::save_ram_mirror` of that core.
     pub save_ram_mirror: Option<SaveRamMirror>,
 }
@@ -69,6 +71,7 @@ impl StateLoadRule {
             content_tag,
             save_ram_file: core.save_ram_file,
             visible_save_file: core.visible_save_file,
+            has_card_files: !core.card_file_endings.is_empty(),
             save_ram_mirror: core.save_ram_mirror,
         }
     }

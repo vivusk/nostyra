@@ -54,11 +54,22 @@ pub(crate) fn boot(session: &mut CoreSession, settle: usize) {
     run(session, HeldInput::None, settle);
 }
 
-/// Upright red/blue 480×270 picture whose bottom changes every frame; ✕ (RetroPad B)
-/// turns the top green, the stick right the bottom yellow; the tone flows.
+/// [`check_frames_and_input`] on PPSSPP's software backend (16:9 crop); the tone flows.
 pub(crate) fn check_frames_input_and_audio(session: &mut CoreSession) {
+    check_frames_and_input(session, (480, 270));
+    let (_, samples) = run(session, HeldInput::None, 60);
+    let per_frame = samples / 60;
+    assert!(
+        (600..=900).contains(&per_frame),
+        "{per_frame} stereo frames per frame"
+    );
+}
+
+/// Upright red/blue picture of `size` whose bottom changes every frame; ✕ (RetroPad B)
+/// turns the top green, the stick right the bottom yellow.
+pub(crate) fn check_frames_and_input(session: &mut CoreSession, size: (u32, u32)) {
     let (video, _) = run(session, HeldInput::None, 2);
-    assert_eq!(video.size(), (480, 270), "software backend, 16:9 crop");
+    assert_eq!(video.size(), size);
     let [r, g, b] = top(&video);
     assert!(
         r > 200 && g < 50 && b < 50,
@@ -86,19 +97,13 @@ pub(crate) fn check_frames_input_and_audio(session: &mut CoreSession) {
     );
     let released = top(&run(session, HeldInput::None, 4).0);
     assert!(released[0] > 200 && released[1] < 50, "released: red again");
-    let (_, samples) = run(session, HeldInput::None, 60);
-    let per_frame = samples / 60;
-    assert!(
-        (600..=900).contains(&per_frame),
-        "{per_frame} stereo frames per frame"
-    );
 }
 
 /// The boot-time AUTOSAVE landed on the memory stick = the game's save folder
-/// (`DATA.BIN`: the 16 data bytes as PPSSPP stores them, 32 bytes; spike).
-pub(crate) fn check_memory_stick_save(save_dir: &Path) {
+/// (`DATA.BIN`, `size` bytes).
+pub(crate) fn check_memory_stick_save(save_dir: &Path, size: u64) {
     let save = save_dir.join("PSP/SAVEDATA/NSTY00001DATA00");
     let data = std::fs::metadata(save.join("DATA.BIN")).map(|m| m.len());
-    assert_eq!(data.ok(), Some(32), "{}", save.display());
+    assert_eq!(data.ok(), Some(size), "{}", save.display());
     assert!(save.join("PARAM.SFO").is_file());
 }

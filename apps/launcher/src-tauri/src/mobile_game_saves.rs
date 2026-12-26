@@ -1,16 +1,18 @@
 //! The in-game save files of one mobile session: which files the core's battery RAM and
 //! clock belong to, copies before another core of the system touches them, loading, and
 //! writing them together (`mobile_save_checkpoint`). The same rules as the desktop runner.
-//! Takes bytes instead of the core, so all of it runs in desktop tests.
+//! [`GameSaves`] takes bytes instead of the core, so all of it runs in desktop tests.
 
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
 use ipc_protocol::{
-    backup_before_core_switch, battery_save_source, core_uses_save_file, keep_superseded,
-    RTC_FILE_NAME, SRAM_FILE_NAME,
+    backup_before_core_switch, battery_save_source, core_uses_save_file, is_card_file_name,
+    keep_superseded, RTC_FILE_NAME, SRAM_FILE_NAME,
 };
+use libretro_host::CoreSession;
 use system_catalog::{ines_mapper, CoreSpec, SaveRamMirror, CORES, CORE_DEFAULTS};
 
 use crate::cloud_unit_guard::uses_android_account_save_dir;
@@ -21,8 +23,22 @@ use crate::mobile_save_checkpoint::{
 /// Bytes of an iNES header.
 const HEADER_BYTES: u64 = 16;
 
-/// Battery RAM, clock, and the save file that the core writes by itself.
-type Contents = [Option<Vec<u8>>; 3];
+/// Files that the core writes by itself, by name.
+pub type CoreFiles = BTreeMap<String, Vec<u8>>;
+
+/// The files that a core of ours writes by itself, with what they would hold now.
+pub fn core_files(core: &mut CoreSession) -> CoreFiles {
+    let files = core.own_save_files().into_iter();
+    files.map(|(name, bytes)| (name, bytes.to_vec())).collect()
+}
+
+/// Everything that is saved, as last loaded or written.
+#[derive(Default, PartialEq)]
+struct Contents {
+    save: Option<Vec<u8>>,
+    clock: Option<Vec<u8>>,
+    core_files: CoreFiles,
+}
 
 pub struct GameSaves {
     save_dir: PathBuf,
@@ -38,7 +54,6 @@ pub struct GameSaves {
     superseded: Vec<String>,
     /// Some file still has other contents than the memory last loaded or written.
     out_of_step: bool,
-    /// Battery RAM, clock and the core's own file as last loaded or written.
     last: Contents,
     /// The last write did not succeed.
     failed: bool,
@@ -67,7 +82,7 @@ impl GameSaves {
             mirrors: Vec::new(),
             superseded: Vec::new(),
             out_of_step: false,
-            last: [None, None, None],
+            last: Contents::default(),
             failed: false,
         }
     }
@@ -86,44 +101,52 @@ impl GameSaves {
         if !self.load_mirrored(region) {
             load_region(&self.save_dir.join(self.save_file()), region)?;
         }
-        self.last[0] = Some(region.to_vec());
+        self.last.save = Some(region.to_vec());
         Ok(())
     }
 
     /// Fills the core's clock memory.
     pub fn load_clock(&mut self, region: &mut [u8]) -> Result<(), String> {
         load_region(&self.save_dir.join(self.clock_file()), region)?;
-        self.last[1] = Some(region.to_vec());
+        self.last.clock = Some(region.to_vec());
         Ok(())
     }
 
-    /// The core has filled its memory from its own file (`CoreSpec::visible_save_file`).
-    /// `content`: that memory. Without this call, or if the core could not read the file,
-    /// the file is never written here.
-    pub fn core_loaded_its_file(&mut self, content: &[u8]) {
-        let Some(name) = self.core.visible_save_file else {
-            return;
-        };
-        let is_used = core_uses_save_file(&self.save_dir.join(name), content);
-        self.last[2] = is_used.then(|| content.to_vec());
+    /// Whether the core shows files that it writes by itself, second memory cards for
+    /// example: then ask it for `CoreSession::own_save_files`.
+    pub fn core_has_files(core: Option<&CoreSpec>) -> bool {
+        core.is_some_and(|core| {
+            core.visible_save_file.is_some() || !core.card_file_endings.is_empty()
+        })
     }
 
-    /// Whether [`Self::flush`] takes the content of the core's own file.
-    pub fn writes_core_file(&self) -> bool {
-        self.last[2].is_some()
+    /// The core has filled its memory from `files`, its own ones; each with that memory. One
+    /// that is missing here, or that the core could not read, is never written here.
+    pub fn core_loaded_its_files(&mut self, files: CoreFiles) {
+        let visible = self.core.visible_save_file;
+        let is_known = |name: &str| visible == Some(name) || is_card_file_name(name);
+        let is_used = |name: &str, content: &[u8]| {
+            is_known(name) && core_uses_save_file(&self.save_dir.join(name), content)
+        };
+        let files = files.into_iter();
+        self.last.core_files = files
+            .filter(|(name, content)| is_used(name, content))
+            .collect();
+    }
+
+    /// Whether [`Self::flush`] takes files of the core.
+    pub fn writes_core_files(&self) -> bool {
+        !self.last.core_files.is_empty()
     }
 
     /// Whether the core's own file has to be written to hold `content`. The core writes it,
     /// too, and a loaded state can bring back what was written here before that: only the
     /// file itself tells.
-    fn core_file_is_due(&self, content: Option<&[u8]>) -> bool {
-        let (Some(name), Some(content)) = (self.core.visible_save_file, content) else {
-            return false;
-        };
+    fn core_file_is_due(&self, name: &str, content: &[u8]) -> bool {
         match fs::read(self.save_dir.join(name)) {
             Ok(file) => file != content,
             // Only with something new: a game that never uses it gets no such file.
-            Err(_) => self.last[2].as_deref() != Some(content),
+            Err(_) => self.last.core_files.get(name).map(Vec::as_slice) != Some(content),
         }
     }
 
@@ -166,18 +189,24 @@ impl GameSaves {
         true
     }
 
-    /// Writes the core's battery RAM, clock and own file if they changed. After an error the
-    /// next call tries again. The core writes its own file, too, with the same contents.
+    /// Writes the core's battery RAM, clock and own files if they changed. After an error the
+    /// next call tries again. The core writes its own files, too, with the same contents.
     pub fn flush(
         &mut self,
         save: Option<Vec<u8>>,
         clock: Option<Vec<u8>>,
-        core_file: Option<Vec<u8>>,
+        mut core_files: CoreFiles,
     ) -> Result<(), String> {
-        let core_file = core_file.filter(|_| self.writes_core_file());
-        let current = [save, clock, core_file];
-        let is_due =
-            self.out_of_step || self.failed || self.core_file_is_due(current[2].as_deref());
+        core_files.retain(|name, _| self.last.core_files.contains_key(name));
+        let current = Contents {
+            save,
+            clock,
+            core_files,
+        };
+        let mut files = current.core_files.iter();
+        let is_due = self.out_of_step
+            || self.failed
+            || files.any(|(name, content)| self.core_file_is_due(name, content));
         if current == self.last && !is_due {
             return Ok(());
         }
@@ -191,7 +220,7 @@ impl GameSaves {
 
     /// Superseded progress is copied before it is overwritten. A file whose copy fails is
     /// left out; the others are still written, and the error is returned.
-    fn write(&mut self, [save, clock, core_file]: &Contents) -> io::Result<()> {
+    fn write(&mut self, contents: &Contents) -> io::Result<()> {
         let mut not_copied = None;
         let dir = &self.save_dir;
         self.superseded
@@ -203,21 +232,21 @@ impl GameSaves {
                 _ => false,
             });
         let mut files = Vec::new();
-        if let Some(bytes) = save {
+        if let Some(bytes) = &contents.save {
             let names =
                 std::iter::once(self.save_file()).chain(self.mirrors.iter().map(String::as_str));
             let names = names.filter(|name| !self.superseded.iter().any(|kept| kept == name));
             files.extend(names.map(|name| SaveFile::new(name, bytes)));
         }
-        if let Some(bytes) = clock {
+        if let Some(bytes) = &contents.clock {
             files.push(SaveFile::new(self.clock_file(), bytes));
         }
-        if let (Some(name), Some(bytes)) = (self.core.visible_save_file, core_file) {
-            // A failed checkpoint puts the old file back: before the look at it, not after.
+        if !contents.core_files.is_empty() {
+            // A failed checkpoint puts the old files back: before the look at them, not after.
             recover(&self.save_dir, &self.journal_dir)?;
-            if self.core_file_is_due(Some(bytes)) {
-                files.push(SaveFile::new(name, bytes));
-            }
+            let core_files = contents.core_files.iter();
+            let due = core_files.filter(|(name, bytes)| self.core_file_is_due(name, bytes));
+            files.extend(due.map(|(name, bytes)| SaveFile::new(name, bytes)));
         }
         checkpoint(&self.save_dir, &self.journal_dir, &files)?;
         not_copied.map_or(Ok(()), Err)

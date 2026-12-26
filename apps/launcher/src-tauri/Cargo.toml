@@ -29,6 +29,7 @@ config-layers = { workspace = true, features = ["fs"] }
 core-manager.workspace = true
 # Resume-point warnings: CRC of save.srm / the soft-patch file vs the sidecar.
 crc32fast.workspace = true
+content-file-source.workspace = true
 disc-image.workspace = true
 game-library.workspace = true
 http-download-util.workspace = true

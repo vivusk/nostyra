@@ -39,6 +39,11 @@ export class DataDir {
     return (await (await this.file(path, false))?.getFile()) ?? null;
   }
 
+  async readBytes(path: string): Promise<Uint8Array | null> {
+    const file = await this.readFile(path);
+    return file ? new Uint8Array(await file.arrayBuffer()) : null;
+  }
+
   async readText(path: string): Promise<string | null> {
     return (await (await this.readFile(path))?.text()) ?? null;
   }
@@ -47,17 +52,21 @@ export class DataDir {
     return (await this.file(path, false)) !== null;
   }
 
-  /** Replaces `path` atomically (folders created as needed). */
+  /** Replaces `path` atomically (folders created as needed). After a failure the file is as
+   *  before; a new one is not there, for an empty one would pass for a damaged save. */
   async writeFile(path: string, data: Uint8Array | BufferSource | Blob | string): Promise<void> {
     if (!isWritableDataPath(path)) throw new Error(`the web edition does not write ${path}`);
+    const isNew = !(await this.exists(path));
     const handle = await this.file(path, true);
     if (!handle) throw new Error(`cannot create ${path}`);
-    const writable = await handle.createWritable({ keepExistingData: false });
+    let writable: FileSystemWritableFileStream | null = null;
     try {
+      writable = await handle.createWritable({ keepExistingData: false });
       await writable.write(data as FileSystemWriteChunkType);
       await writable.close();
     } catch (error) {
-      await writable.abort().catch(() => undefined);
+      await writable?.abort().catch(() => undefined);
+      if (isNew) await this.remove(path).catch(() => undefined);
       throw error;
     }
   }

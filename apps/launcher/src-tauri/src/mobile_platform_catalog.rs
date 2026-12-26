@@ -101,4 +101,18 @@ mod tests {
             }
         }
     }
+
+    /// Android copies the names of games out of the package, file by file.
+    #[test]
+    fn android_installs_the_game_names_of_every_system() {
+        let installer = include_str!(
+            "../gen/android/app/src/main/java/com/nostyra/launcher/CatalogInstaller.kt"
+        );
+        for system in MOBILE_SYSTEMS {
+            for file in [system.dat_file, system.metadat_file] {
+                let line = format!("\"{file}\",");
+                assert!(installer.contains(&line), "{file} in CatalogInstaller.kt");
+            }
+        }
+    }
 }

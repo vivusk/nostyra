@@ -3,7 +3,7 @@
 
 use crate::*;
 
-const OWN_CORES: [&CoreSpec; 10] = [
+const OWN_CORES: [&CoreSpec; 12] = [
     &NOSTYRA_SNES,
     &NOSTYRA_NES,
     &NOSTYRA_GB,
@@ -14,6 +14,8 @@ const OWN_CORES: [&CoreSpec; 10] = [
     &NOSTYRA_PSX,
     &NOSTYRA_NDS,
     &NOSTYRA_N64,
+    &NOSTYRA_DREAMCAST,
+    &NOSTYRA_PSP,
 ];
 
 fn ids(cores: &[&CoreSpec]) -> Vec<&'static str> {
@@ -58,7 +60,9 @@ fn own_cores_are_bundled_trials_without_quirks_of_the_old_cores() {
             netplay: core.netplay,
             multitap: core.multitap,
             memory_cards: core.memory_cards,
+            savestates: core.savestates,
             visible_save_file: core.visible_save_file,
+            card_file_endings: core.card_file_endings,
             unsettled_save_ram: core.unsettled_save_ram,
             analog_sticks: core.analog_sticks,
             extra_pad_actions: core.extra_pad_actions,
@@ -138,7 +142,13 @@ fn only_three_own_cores_change_where_in_game_saves_go() {
 /// Rooms of our cores are as large as those of the default core, with the same devices.
 #[test]
 fn online_rooms_are_set_up_as_with_the_default_core() {
-    for core in OWN_CORES {
+    // Not online, and in its own rooms all four controllers are plugged in anyway.
+    let without_rooms = NOSTYRA_DREAMCAST.id;
+    assert_eq!(NOSTYRA_DREAMCAST.netplay, NetplaySupport::No);
+    for core in OWN_CORES
+        .into_iter()
+        .filter(|core| core.id != without_rooms)
+    {
         for system in core.systems {
             let default = core_for_system(system).expect("default core");
             for players in [2, 4] {
@@ -180,12 +190,17 @@ fn what_only_our_ps1_core_knows_stays_its_own() {
             || core.rumble
     };
     let found: Vec<_> = CORES.into_iter().filter(differs).collect();
-    assert_eq!(ids(&found), ["nostyra_psx", "nostyra_n64"]);
-    let motors_only = CoreSpec {
-        rumble: false,
-        ..NOSTYRA_N64
-    };
-    assert!(!differs(&&motors_only));
+    assert_eq!(
+        ids(&found),
+        ["nostyra_psx", "nostyra_n64", "nostyra_dreamcast"]
+    );
+    for core in [NOSTYRA_N64, NOSTYRA_DREAMCAST] {
+        let without_motors = CoreSpec {
+            rumble: false,
+            ..core
+        };
+        assert!(!differs(&&without_motors), "{}", core.id);
+    }
     let (ours, theirs) = (&NOSTYRA_PSX, &PCSX_REARMED);
     assert_eq!(analog_sticks_for(&PSX, ours), AnalogSticks::Both);
     assert_eq!(analog_sticks_for(&PSX, theirs), AnalogSticks::None);
@@ -242,6 +257,8 @@ fn cores_for_system_lists_the_default_first() {
         ("psx", ["pcsx-rearmed", "nostyra_psx"]),
         ("nds", ["melonds_ds", "nostyra_nds"]),
         ("n64", ["mupen64plus-next", "nostyra_n64"]),
+        ("dreamcast", ["flycast", "nostyra_dreamcast"]),
+        ("psp", ["ppsspp", "nostyra_psp"]),
     ];
     for (system, cores) in expected {
         assert_eq!(ids(&cores_for_system(system)), cores, "{system}");

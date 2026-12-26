@@ -132,8 +132,9 @@ impl Machine for Console {
         }
     }
 
+    /// rcheevos asks for the main memory where the processor sees it.
     fn memory_map(&mut self, add: &mut dyn FnMut(u32, &mut [u8])) {
-        add(0, &mut self.memory.ram[..]);
+        add(0x0C00_0000, &mut self.memory.ram[..]);
     }
 
     fn save_file(&mut self) -> Option<(&'static str, &mut [u8])> {

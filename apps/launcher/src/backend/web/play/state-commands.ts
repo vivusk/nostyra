@@ -17,6 +17,7 @@ import { ejsPlayCore, ownPlayCore, playCoreOf, type PlayCore } from "../player/p
 import { openRomFolder } from "../player/rom-files";
 import { deleteWebState, listWebStates, readWebStateSidecar, webStateFiles } from "../player/web-state-slots";
 import { splitRomPath } from "../scan/scan-paths";
+import { loadWasm } from "../wasm/wasm-module";
 import { commandError, type CommandTable } from "../web-command-table";
 
 interface Target {
@@ -74,8 +75,12 @@ async function resumeInfo(gameId: number): Promise<ResumeInfo> {
   const { names } = found.core;
   const sram = await currentSramCrc(found.data, dir, names);
   const card = names.saveFile ? await crcOfFile(await found.data.readFile(`${dir}/${names.saveFile}`)) : null;
+  const isCardFile = names.hasCardFiles ? (await loadWasm()).is_card_file_name : () => false;
+  const cards = Object.entries(sidecar.card_files_crc32 ?? {}).filter(([name]) => isCardFile(name));
+  const cardsNow = await Promise.all(cards.map(async ([name]) => crcOfFile(await found.data.readFile(`${dir}/${name}`))));
   const isNewer = (saved: number | undefined, now: number | null) => saved !== undefined && now !== null && saved !== now;
-  if (isNewer(sidecar.sram_crc32, sram) || isNewer(sidecar.save_file_crc32, card)) warnings.push("sram-newer");
+  const isCardNewer = cards.some(([, saved], index) => isNewer(saved, cardsNow[index]));
+  if (isNewer(sidecar.sram_crc32, sram) || isNewer(sidecar.save_file_crc32, card) || isCardNewer) warnings.push("sram-newer");
   const patch = await currentPatchCrc(found.game.romPath);
   if (patch !== undefined && (sidecar.rom_patch_crc32 ?? null) !== patch) warnings.push("patch-changed");
   if (auto.incompatibleReason) warnings.push("state-incompatible");

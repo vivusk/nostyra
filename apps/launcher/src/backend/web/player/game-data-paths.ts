@@ -45,8 +45,14 @@ export interface DataFileNames {
   sram: string;
   webSram: string;
   rtc: string;
+  /** In the save folder while a save on a memory stick is half written: by the desktop's
+   *  core, and by the web (`memory-stick-store.ts`). */
+  stickCoreWrite: string;
+  stickWebWrite: string;
   /** Second save file of a core that has one (memory card 2). */
   saveFile?: string | null;
+  /** The core has memory cards named after the game (wasm `is_card_file_name`). */
+  hasCardFiles?: boolean;
 }
 
 let fileNames: Promise<DataFileNames> | null = null;

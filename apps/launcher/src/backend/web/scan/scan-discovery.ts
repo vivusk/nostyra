@@ -5,7 +5,7 @@
 // browser cannot play. Runs in the scan worker.
 import type { ScanProblem } from "../../../api/tauri-events";
 import type { WebSystem } from "../catalog/web-systems";
-import { playsInBrowser } from "../player/own-core-files";
+import { opensInBrowser } from "../player/own-core-files";
 import type { NostyraWasm } from "../wasm/wasm-module";
 import { splitDatPending, type PendingFile } from "./scan-dat-pending";
 import { registerFolderFiles } from "./scan-file-registry";
@@ -87,7 +87,7 @@ export async function discoverFolder(
   let desktopOnly = 0;
   classified.forEach(({ walked, system }, index) => {
     if (hidden.has(index)) return;
-    if (!playsInBrowser(system)) {
+    if (!opensInBrowser(system, extensionOf(walked.relative))) {
       desktopOnly += 1;
       return;
     }

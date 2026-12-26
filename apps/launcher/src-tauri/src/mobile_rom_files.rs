@@ -1,6 +1,9 @@
 //! Load ROMs and their sidecar patches through the selected Android document tree.
 
-use crate::{mobile_library_scan_core::Document, mobile_staged_game::ROM_LIMIT};
+use crate::{
+    mobile_library_scan_core::Document,
+    mobile_staged_game::{GameFiles, ROM_LIMIT},
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
@@ -58,6 +61,46 @@ pub fn stage_file_up_to(
         .run_mobile_plugin("stageFile", StageArgs { uri, limit })
         .map_err(|error| error.to_string())?;
     Ok(staged.path)
+}
+
+#[cfg(target_os = "android")]
+#[derive(Deserialize)]
+struct Opened {
+    /// `None`: only a copy can be read at any place in it.
+    fd: Option<std::os::fd::RawFd>,
+    path: PathBuf,
+}
+
+/// The file itself instead of a copy, and an unused path in the folder of the copies.
+#[cfg(target_os = "android")]
+pub fn open_file(plugin: &PluginHandle<Wry>, uri: &str) -> Option<(fs::File, PathBuf)> {
+    use std::os::fd::FromRawFd;
+    let opened: Result<Opened, _> = plugin.run_mobile_plugin("openFile", UriArg { uri });
+    let opened = opened.map_err(|error| tracing::warn!(%error, "cannot open the file in place"));
+    let Opened { fd, path } = opened.ok()?;
+    // SAFETY: the plugin has detached the descriptor and keeps no copy of the number.
+    #[allow(unsafe_code)]
+    let file = unsafe { fs::File::from_raw_fd(fd?) };
+    Some((file, path))
+}
+
+/// Copies are clones on Apple's file system: they take neither time nor space.
+#[cfg(not(target_os = "android"))]
+pub fn open_file(_: &PluginHandle<Wry>, _: &str) -> Option<(fs::File, PathBuf)> {
+    None
+}
+
+/// The files of a ROM folder, through the plugin.
+pub struct FolderFiles<'a>(pub &'a PluginHandle<Wry>);
+
+impl GameFiles for FolderFiles<'_> {
+    fn copy(&self, uri: &str, limit: u64) -> Result<PathBuf, String> {
+        stage_file_up_to(self.0, uri, limit)
+    }
+
+    fn open(&self, uri: &str) -> Option<(fs::File, PathBuf)> {
+        open_file(self.0, uri)
+    }
 }
 
 pub fn list_siblings(plugin: &PluginHandle<Wry>, uri: &str) -> Result<Siblings, String> {

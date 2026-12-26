@@ -12,8 +12,8 @@ use walkdir::WalkDir;
 use crate::base_manifest_store::{BaseManifest, LocalStat};
 use crate::cloud_sync_error::CloudSyncError;
 use crate::content_hash::sha256_file;
-use crate::manifest_path_safety::is_safe_relative_path;
 use crate::sync_scope::{is_excluded_dir, SyncScope};
+use crate::sync_staging::is_safe_relative_path;
 
 /// One local file.
 #[derive(Debug, Clone, PartialEq, Eq)]

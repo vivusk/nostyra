@@ -11,9 +11,12 @@ mod support;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use disc_image::test_cdi_image::{cdi_image, CDI_V35};
 use disc_image::test_gd_images::write_gdi;
-use support::{game_saves_dir, gl_test_gate, registry_core, repo, result_line, runner, scratch};
-use system_catalog::DREAMCAST;
+use support::{
+    game_saves_dir, gl_test_gate, own_core, registry_core, repo, result_line, runner, scratch,
+};
+use system_catalog::{DREAMCAST, NOSTYRA_DREAMCAST};
 
 const CORE: &str = "flycast";
 /// The GL probe initialises SDL in this test process: one GL test at a time.
@@ -150,4 +153,83 @@ fn test_gdi_headless_smoke_renders_and_creates_the_vmu() {
         data.join("system/dc/dc_nvmem.bin").is_file(),
         "flash in the shared system folder"
     );
+}
+
+/// One folder of cards for both cores: each finds what the other has left, and a copy is made
+/// before each core's first start. The runner opens OpenGL on its own main thread, so this
+/// needs no `gl_test_gate`: without OpenGL it says so itself.
+#[test]
+fn memory_cards_pass_between_both_cores() {
+    let (Some(flycast), Some(ours)) = (flycast(), own_core(&NOSTYRA_DREAMCAST)) else {
+        return;
+    };
+    let gdi = repo("test-assets/roms/nostyra-test-dc.gdi");
+    let data = scratch("dc-cards");
+    let play = |core: &Path| {
+        let (out, stderr) = run(core, &gdi, &data);
+        let code = out.status.code();
+        assert!(
+            [Some(0), Some(ipc_protocol::EXIT_GRAPHICS)].contains(&code),
+            "{stderr}"
+        );
+        code == Some(0)
+    };
+    if !play(&flycast) {
+        eprintln!("skipped: no OpenGL 3.3");
+        return;
+    }
+    let saves = game_saves_dir(&data, DREAMCAST.id, &gdi);
+    let card = |port: char| saves.join(format!("NSTY-00001.{port}1.bin"));
+    let read = |path: &Path| std::fs::read(path).unwrap();
+    // A game writes to the cards of the first two controllers.
+    let write = |byte: u8| {
+        for port in ['A', 'B'] {
+            let mut bytes = read(&card(port));
+            assert_eq!(bytes.len(), 128 * 1024);
+            bytes[..512].fill(byte);
+            std::fs::write(card(port), bytes).unwrap();
+        }
+    };
+    let copy = |port: char, core: &str| {
+        let name = format!("NSTY-00001.{port}1.bin.before-import-{core}");
+        read(&saves.join(name))[0]
+    };
+    write(1);
+    let before = ['A', 'B'].map(|port| read(&card(port)));
+    assert!(play(&ours));
+    assert!(['A', 'B'].map(|port| read(&card(port))) == before);
+    for port in ['A', 'B'] {
+        assert_eq!(copy(port, "nostyra_dreamcast"), 1);
+    }
+    // More progress on our core, then back.
+    write(2);
+    let before = ['A', 'B'].map(|port| read(&card(port)));
+    assert!(play(&flycast));
+    assert!(['A', 'B'].map(|port| read(&card(port))) == before);
+    write(3);
+    assert!(play(&ours));
+    for port in ['A', 'B'] {
+        assert_eq!(copy(port, CORE), 2, "back on the default core");
+        assert_eq!(copy(port, "nostyra_dreamcast"), 1, "one copy only");
+        assert_eq!(read(&card(port))[0], 3);
+    }
+}
+
+/// Only Flycast reads DiscJuggler images. The player has to learn that, and not that the disc
+/// is broken.
+#[test]
+fn our_core_says_that_it_does_not_read_cdi_images() {
+    let Some(ours) = own_core(&NOSTYRA_DREAMCAST) else {
+        return;
+    };
+    let data = scratch("dc-cdi");
+    let image = data.join("game.cdi");
+    std::fs::write(&image, cdi_image(CDI_V35, "NSTY-00001")).unwrap();
+    let (out, stderr) = run(&ours, &image, &data);
+    assert_eq!(
+        out.status.code(),
+        Some(ipc_protocol::EXIT_ROM_LOAD),
+        "{stderr}"
+    );
+    assert!(stderr.contains("CDI"), "{stderr}");
 }

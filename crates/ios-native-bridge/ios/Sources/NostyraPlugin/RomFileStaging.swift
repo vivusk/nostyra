@@ -42,7 +42,9 @@ enum RomFileStaging {
                     return dest
                 } catch {
                     try? manager.removeItem(at: dest)
-                    throw error
+                    // A clone needs none; a disc from another volume is copied.
+                    let isFull = (error as? CocoaError)?.code == .fileWriteOutOfSpace
+                    throw isFull ? RomFolderError.noSpace : error
                 }
             }
         }

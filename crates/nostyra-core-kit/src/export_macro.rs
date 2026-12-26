@@ -170,7 +170,7 @@ macro_rules! export_libretro_core {
                 core().memory(id).1
             }
 
-            // Two functions that libretro does not have, for a frontend that reads a few
+            // Two of the functions that libretro does not have, for a frontend that reads a few
             // bytes after every frame. It looks for both by name and does without them where
             // a core has none.
 
@@ -186,6 +186,22 @@ macro_rules! export_libretro_core {
             #[no_mangle]
             pub extern "C" fn nostyra_prepare_memory(id: c_uint, offset: usize, length: usize) {
                 core().prepare_memory(id, offset, length);
+            }
+
+            /// The name of a file that the core reads and writes by itself, counted from 0. Its
+            /// memory is `retro_get_memory_data((index + 1) << 8)`. False if there is no such
+            /// file, or the core leaves it alone because it could not read it.
+            ///
+            /// # Safety
+            /// `text` must be null or valid for writes of `size` bytes.
+            #[no_mangle]
+            pub unsafe extern "C" fn nostyra_save_file_name(
+                index: c_uint,
+                text: *mut c_char,
+                size: usize,
+            ) -> bool {
+                // SAFETY: the same contract.
+                unsafe { core().write_save_file_name(index, text, size) }
             }
 
             // Offered to the frontend by machines with discs.

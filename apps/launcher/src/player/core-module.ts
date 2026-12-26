@@ -29,6 +29,12 @@ interface CoreExports {
   web_sample_count(): number;
   web_read_memory(kind: number): number;
   web_write_memory(kind: number): number;
+  web_named_file_name(index: number): number;
+  web_read_named_file(index: number): number;
+  web_write_named_file(index: number): number;
+  web_files_version(): number;
+  web_read_files(): number;
+  web_write_files(): number;
   web_save_state(): number;
   web_load_state(): number;
   web_take_message(): number;
@@ -43,6 +49,18 @@ export interface CorePicture {
   width: number;
   height: number;
 }
+
+/** A file that a program on the machine has made, for instance on a memory stick. */
+export interface KeptFile {
+  /** Relative to the game's save folder. */
+  path: string;
+  /** The last change, in seconds since 1970. */
+  time: number;
+  bytes: Uint8Array;
+}
+
+/** In front of each file (`KeptFile::pack` in the kit): lengths of path and bytes, time. */
+const FILE_HEAD = 16;
 
 /** Where the pen is on the picture, right and down: from -0x7FFF to 0x7FFF. */
 export type PointerPlace = readonly [number, number];
@@ -177,6 +195,62 @@ export class CoreModule {
   writeMemory(kind: MemoryKind, bytes: Uint8Array): boolean {
     this.put(bytes);
     return this.core.web_write_memory(MEMORY[kind]) !== 0;
+  }
+
+  /** Names of the save files that the core names after the game (memory cards). */
+  namedFiles(): string[] {
+    const names: string[] = [];
+    for (;;) {
+      const length = this.core.web_named_file_name(names.length);
+      if (length === 0) return names;
+      names.push(decoder.decode(this.take(length)));
+    }
+  }
+
+  /** A copy; `index` as in `namedFiles`. */
+  readNamedFile(index: number): Uint8Array<ArrayBuffer> {
+    return this.take(this.core.web_read_named_file(index));
+  }
+
+  /** False: the file has another length than the memory. */
+  writeNamedFile(index: number, bytes: Uint8Array): boolean {
+    this.put(bytes);
+    return this.core.web_write_named_file(index) !== 0;
+  }
+
+  /** Another number each time that `readFiles` has something new. */
+  get filesVersion(): number {
+    return this.core.web_files_version();
+  }
+
+  /** All complete files that programs have made. Their bytes are parts of one copy. */
+  readFiles(): KeptFile[] {
+    const packed = this.take(this.core.web_read_files());
+    const view = new DataView(packed.buffer);
+    const files: KeptFile[] = [];
+    for (let at = 0; at < packed.length; ) {
+      const path = at + FILE_HEAD;
+      const bytes = path + view.getUint32(at, true);
+      const end = bytes + view.getUint32(at + 4, true);
+      const time = Number(view.getBigUint64(at + 8, true));
+      files.push({ path: decoder.decode(packed.subarray(path, bytes)), time, bytes: packed.subarray(bytes, end) });
+      at = end;
+    }
+    return files;
+  }
+
+  /** Hands back such files, once, before the first frame, also if there are none. Throws the
+   *  core's reason. */
+  writeFiles(files: readonly KeptFile[]): void {
+    const parts = files.flatMap(({ path, time, bytes }) => {
+      const [name, head] = [encoder.encode(path), new DataView(new ArrayBuffer(FILE_HEAD))];
+      head.setUint32(0, name.length, true);
+      head.setUint32(4, bytes.length, true);
+      head.setBigUint64(8, BigInt(Math.max(0, Math.floor(time))), true);
+      return [new Uint8Array(head.buffer), name, bytes];
+    });
+    this.put(...parts);
+    if (!this.core.web_write_files()) throw new Error(this.takeMessage() ?? "The core cannot use the saved files.");
   }
 
   saveState(): Uint8Array<ArrayBuffer> | null {

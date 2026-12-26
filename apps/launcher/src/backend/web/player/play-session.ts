@@ -2,12 +2,13 @@
 // player, emits `session-started` / `session-launch-timeout` / `session-ended` with
 // the desktop payloads, keeps SRAM in sync (every 30 s and when the tab is hidden),
 // routes the player's Save / Load buttons through the slot picker, and on exit
-// writes the resume point (`resume.auto_save`), the last SRAM and the play time.
+// writes the last SRAM, the resume point (`resume.auto_save`) and the play time.
 import type { SessionEndedEvent } from "../../../api/tauri-events";
 import type { StateSlotId } from "../../../api/tauri-commands-gameplay";
 import { emit } from "../web-event-bus";
 import { openPlayerFrame, type PlayerFrame } from "./player-frame";
 import { playerSavePaths, type FromPlayer, type StartedOwnCore } from "./player-messages";
+import { StickSync } from "./memory-stick-sync";
 import type { PlayLaunch } from "./play-launch";
 import { WEB_EVENTS } from "../../../api/web-commands";
 import { recordSession } from "./session-recorder";
@@ -25,9 +26,22 @@ type SessionError = NonNullable<SessionEndedEvent["error"]>;
 
 const slotLabel = (slot: StateSlotId) => (slot === "auto" ? "the resume point" : `slot ${slot}`);
 
+/** In-game saves that could be written nowhere. */
+function lostSaves(paths: string[]): SessionError {
+  const names = paths.map((path) => path.slice(path.lastIndexOf("/") + 1)).join(", ");
+  return {
+    kind: "core",
+    message: "Your last in-game save could not be stored",
+    detail:
+      `The browser may be out of storage. Not stored: ${names}. The files from before are unchanged.\n` +
+      "To make room, delete save states you do not need, or choose a Data folder on this computer in Settings.",
+  };
+}
+
 export class PlaySession {
   private readonly frame: PlayerFrame;
   private readonly sram: SramSync;
+  private readonly stick: StickSync | null;
   private startedAtMs: number | null = null;
   /** What our own core says of itself. */
   private coreVersion = "";
@@ -38,7 +52,8 @@ export class PlaySession {
   private readonly onHidden = () => document.visibilityState === "hidden" && this.frame.send({ type: "flush" });
 
   constructor(private readonly launch: PlayLaunch, private readonly onEnd: () => void) {
-    this.sram = new SramSync(launch.data, launch.savesDir, launch.core.names, launch.facts, launch.loaded);
+    this.sram = new SramSync(launch.data, launch.savesDir, launch.core.names, launch.facts, launch.loaded, launch.isCardFile);
+    this.stick = launch.stick && new StickSync(launch.stick, (text) => this.frame.send({ type: "message", text }));
     this.frame = openPlayerFrame(launch.boot, (message) => void this.onMessage(message));
     this.timers.push(setTimeout(() => this.startedAtMs ?? emit("session-launch-timeout", { gameId: launch.gameId }), LAUNCH_TIMEOUT_MS));
   }
@@ -61,7 +76,10 @@ export class PlaySession {
       case "started":
         return this.onStarted(message.data);
       case "sram":
+        this.stick?.flush();
         return this.sram.accept(message.data);
+      case "kept-files":
+        return this.stick?.accept(message.data.files);
       case "save-state-request":
         return this.saveState(message.data.state, message.data.screenshot);
       case "load-state-request":
@@ -99,11 +117,13 @@ export class PlaySession {
     this.frame.send({ type: "message", text: "Saving is off for this session (unexpected save file)." });
   }
 
-  private onOwnCoreStarted({ core, memory }: StartedOwnCore): void {
+  private onOwnCoreStarted({ core, memory, keptFiles }: StartedOwnCore): void {
     this.coreVersion = core.version;
-    if (this.sram.startFrom({ sram: memory.battery, rtc: memory.clock, saveFile: memory.saveFile })) return;
-    const name = this.launch.core.names.saveFile;
-    this.frame.send({ type: "message", text: `${name} cannot be read. It stays as it is; nothing new is saved there.` });
+    this.stick?.startFrom(keptFiles);
+    const refused = this.sram.startFrom({ sram: memory.battery, rtc: memory.clock, saveFile: memory.saveFile, cards: memory.cards });
+    if (refused.length === 0) return;
+    const [verb, rest] = refused.length === 1 ? ["cannot be read. It stays as it is", "there"] : ["cannot be read. They stay as they are", "in them"];
+    this.frame.send({ type: "message", text: `${refused.join(", ")} ${verb}; nothing new is saved ${rest}.` });
   }
 
   /** What a new state of this session records besides itself. */
@@ -113,6 +133,7 @@ export class PlaySession {
       coreVersion: this.coreVersion,
       sramCrc32: this.sram.sramCrc32(),
       saveFileCrc32: this.sram.saveFileCrc32(),
+      cardFilesCrc32: this.sram.cardFilesCrc32(),
       patchCrc32: this.launch.patchCrc32,
     };
   }
@@ -171,16 +192,23 @@ export class PlaySession {
     for (const timer of this.timers) clearTimeout(timer);
     document.removeEventListener("visibilitychange", this.onHidden);
     closeSlotPicker();
+    const { parked, lost } = await this.sram.finish();
+    const stick = await this.stick?.finish();
+    if (stick) {
+      parked.push(...stick.parked);
+      lost.push(...stick.lost);
+    }
+    const lostError = lost.length > 0 ? lostSaves(lost) : (stick?.error ?? null);
+    // After the in-game saves: a state can fill the storage.
     if (this.autoState && !error) {
       await writeWebState(this.launch.data, this.launch.savesDir, "auto", {
         ...this.stateFacts(),
         ...this.autoState,
-      }).catch((failure) => console.error("resume point not written", failure));
+      }).catch((failure) => {
+        console.error("resume point not written", failure);
+        error = lostError ?? { kind: "core", message: "The resume point could not be saved", detail: `Continue may be missing or lead back to an earlier point.\n${String(failure)}` };
+      });
     }
-    const parked = await this.sram.finish().catch((failure) => {
-      console.error("SRAM could not be parked", failure);
-      return [] as string[];
-    });
     this.frame.remove();
     if (this.startedAtMs !== null) {
       const { gameId, romPath, sha1 } = this.launch;
@@ -188,6 +216,7 @@ export class PlaySession {
         (failure) => console.error("play time not recorded", failure),
       );
     }
+    error ??= lostError;
     this.onEnd();
     if (parked.length > 0) emit(WEB_EVENTS.pendingSaves, { paths: parked });
     emit<SessionEndedEvent>("session-ended", { gameId: this.gameId, error });

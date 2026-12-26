@@ -1,7 +1,7 @@
-//! Whether a path read from a remote manifest (user-editable in a visible cloud
-//! folder) is a plain relative path inside the unit that names exactly one file on
-//! Windows: no traversal, and no Win32 name aliasing (trailing dot / space that
-//! Win32 strips, reserved characters, device names such as `NUL` or `COM1.txt`).
+//! Whether a path that may come from outside (a cloud manifest, which the user can edit)
+//! is a plain relative path inside its folder that names exactly one file on Windows: no
+//! traversal, and no Win32 name aliasing (trailing dot / space that Win32 strips,
+//! reserved characters, device names such as `NUL` or `COM1.txt`).
 
 /// Characters Win32 refuses in a file name (besides `\`, `/`, `:` checked apart).
 const RESERVED_CHARS: [char; 6] = ['<', '>', '"', '|', '?', '*'];
@@ -9,9 +9,9 @@ const RESERVED_CHARS: [char; 6] = ['<', '>', '"', '|', '?', '*'];
 /// Device names reserved in every folder, with or without an extension.
 const DEVICE_NAMES: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
 
-/// Whether a manifest path is a plain relative path inside the unit: non-empty
+/// Whether `path` is a plain relative path inside its folder: non-empty
 /// `/`-separated segments, none `.` / `..`, and each segment a name Win32 maps to
-/// itself (see [`is_plain_segment`]). Never write outside the unit or onto an alias.
+/// itself (see `is_plain_segment`). Never write outside the folder or onto an alias.
 pub fn is_safe_relative_path(path: &str) -> bool {
     !path.is_empty() && path.split('/').all(is_plain_segment)
 }

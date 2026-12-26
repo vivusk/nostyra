@@ -140,6 +140,11 @@ pub enum SyncUnitError {
     Cloud(#[from] CloudError),
     #[error(transparent)]
     Local(#[from] CloudSyncError),
+    /// The save folder holds a memory stick whose files are partly new and partly old
+    /// (`ipc_protocol::INTERRUPTED_STICK_WRITES`): nothing may be sent from there, and what
+    /// is downloaded would be written over when the save is finished.
+    #[error("A save was interrupted. Start the game once, then sync.")]
+    InterruptedSave,
     /// [`SyncProgress::cancel`] was called during a transfer.
     #[error("cloud sync cancelled")]
     Cancelled,

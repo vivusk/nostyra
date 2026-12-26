@@ -113,6 +113,21 @@ pub(crate) fn check_frames_and_input(session: &mut CoreSession) {
 /// [`check_frames_and_input`] comparing frames from `skip` on after each load (1 for
 /// cores whose first frame after an unserialize is stale: Stella, Handy).
 pub(crate) fn check_frames_and_input_from(session: &mut CoreSession, skip: usize) {
+    check_picture_and_input_from(session, skip);
+    let start = session.serialize().unwrap();
+    let mut video = NullVideoSink::default();
+    let mut sound = LoudestSample(0);
+    for _ in 0..10 {
+        session
+            .run_frame(&mut video, &mut sound, &mut HeldInput::None)
+            .unwrap();
+    }
+    assert!(sound.0 > 1000, "square wave is audible (peak {})", sound.0);
+    session.unserialize(&start).unwrap();
+}
+
+/// [`check_frames_and_input_from`] for a test program without sound.
+pub(crate) fn check_picture_and_input_from(session: &mut CoreSession, skip: usize) {
     // Past boot first: a state taken before the first `retro_run` restores without
     // the core's first-frame setup, so its first frame differs.
     let (mut video, mut audio) = (NullVideoSink::default(), NullAudioSink::default());
@@ -147,14 +162,6 @@ pub(crate) fn check_frames_and_input_from(session: &mut CoreSession, skip: usize
         frames(session, HeldInput::B)[skip..],
         "input changes the frame"
     );
-    session.unserialize(&start).unwrap();
-    let mut sound = LoudestSample(0);
-    for _ in 0..10 {
-        session
-            .run_frame(&mut video, &mut sound, &mut HeldInput::None)
-            .unwrap();
-    }
-    assert!(sound.0 > 1000, "square wave is audible (peak {})", sound.0);
     session.unserialize(&start).unwrap();
 }
 

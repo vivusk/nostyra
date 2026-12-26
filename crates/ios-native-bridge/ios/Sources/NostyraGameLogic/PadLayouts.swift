@@ -85,6 +85,13 @@ public enum PadControl: CaseIterable, Equatable, Hashable, Sendable {
         case (.n64, .l2): return "Z"
         case (.n64, .b): return "A"
         case (.n64, .y): return "B"
+        // A RetroPad has the letters of the SNES, on other sides than here.
+        case (.dreamcast, .l2): return "L"
+        case (.dreamcast, .r2): return "R"
+        case (.dreamcast, .x): return "Y"
+        case (.dreamcast, .y): return "X"
+        case (.dreamcast, .a): return "B"
+        case (.dreamcast, .b): return "A"
         default: return label
         }
     }
@@ -163,6 +170,7 @@ public func padLayout(kind: PadKind, portrait: Bool, view: ScreenView = .equal) 
     case .ps1: return playStationLayout(portrait: portrait)
     case .ds: return dualScreenLayout(below: portrait, view: view)
     case .n64: return nintendo64Layout(below: portrait)
+    case .dreamcast: return dreamcastLayout(below: portrait)
     case .snes: break
     }
     let p = Zone.portrait

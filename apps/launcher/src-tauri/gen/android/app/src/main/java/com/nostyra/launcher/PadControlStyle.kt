@@ -8,11 +8,15 @@ private const val RED = 0xffff8f8f.toInt()
 private const val YELLOW = 0xfff5c86b.toInt()
 
 internal fun PadControl.color(kind: PadKind): Int = when (this) {
-    PadControl.X -> BLUE
-    PadControl.Y -> GREEN
-    PadControl.A -> RED
-    // This one is the blue A button of a Nintendo 64.
-    PadControl.B -> if (kind == PadKind.N64) BLUE else YELLOW
+    PadControl.X -> if (kind == PadKind.DREAMCAST) GREEN else BLUE
+    PadControl.Y -> if (kind == PadKind.DREAMCAST) YELLOW else GREEN
+    PadControl.A -> if (kind == PadKind.DREAMCAST) BLUE else RED
+    PadControl.B -> when (kind) {
+        // The blue A button of a Nintendo 64, the red one of a Dreamcast.
+        PadKind.N64 -> BLUE
+        PadKind.DREAMCAST -> RED
+        else -> YELLOW
+    }
     in C_BUTTONS -> YELLOW
     PadControl.SELECT, PadControl.START -> PadStyle.SOFT_TEXT
     else -> PadStyle.TEXT

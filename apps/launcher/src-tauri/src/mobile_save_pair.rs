@@ -31,9 +31,12 @@ struct ExtraFile {
     modified_ms: Option<u64>,
 }
 
-/// The clock of our SNES core, and the mirrors of battery RAM.
+/// The clock of our SNES core, the mirrors of battery RAM, and memory cards named after the
+/// game.
 fn is_extra(name: &str) -> bool {
-    name == ipc_protocol::OWN_CLOCK_FILE_NAME || is_mirror_name(name)
+    name == ipc_protocol::OWN_CLOCK_FILE_NAME
+        || is_mirror_name(name)
+        || ipc_protocol::is_card_file_name(name)
 }
 
 impl SavePair {

@@ -78,10 +78,22 @@ pub fn core_switch_plan(
     own_core_states_json::core_switch_plan_json(&names, core_id, default_core_id, &other_core_ids)
 }
 
-/// Per-game file names shared with the desktop (JSON `{sram, webSram, rtc}`).
+/// Per-game file names shared with the desktop (JSON `DataFileNames`).
 #[wasm_bindgen]
 pub fn data_file_names() -> Result<String, JsError> {
     to_json(&web_play_json::DATA_FILE_NAMES)
+}
+
+/// Whether this is the file name of a memory card that is named after its game.
+#[wasm_bindgen]
+pub fn is_card_file_name(name: &str) -> bool {
+    ipc_protocol::is_card_file_name(name)
+}
+
+/// The save on a memory stick that a file belongs to; `undefined` if to none.
+#[wasm_bindgen]
+pub fn stick_save_key(path: &str) -> Option<String> {
+    web_play_json::stick_save_key(path)
 }
 
 /// File name of a web pending play session (`<started ms>-web.json`).

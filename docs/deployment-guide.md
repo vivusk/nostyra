@@ -67,7 +67,7 @@ The store listing links the privacy policy at `https://nostyra.com/privacy/`.
 
 ### Playing on Android
 
-The Android beta supports 15 systems with cores bundled in the ARM64 APK.
+The Android beta supports 16 systems with cores bundled in the ARM64 APK.
 
 | Default core | Nostyra core (experimental) | Systems | ROM files |
 | --- | --- | --- | --- |
@@ -80,6 +80,7 @@ The Android beta supports 15 systems with cores bundled in the ARM64 APK.
 | PCSX ReARMed | Nostyra PS1 | PlayStation | `.cue` with same-folder `.bin` tracks, single `.bin`, `.iso`, `.chd`, `.pbp` |
 | none | Nostyra DS (the only core) | Nintendo DS | `.nds` |
 | none | Nostyra N64 (the only core) | Nintendo 64 | `.z64`, `.n64`, `.v64` |
+| none | Nostyra Dreamcast (the only core) | Dreamcast | `.gdi` with same-folder `.bin`, `.raw` or `.iso` tracks, `.cue` with same-folder `.bin` tracks, `.chd` |
 
 The default core plays until you pick another one in **Settings → Emulation → Core per system**. The
 choice counts from the next Play. Both cores use the same in-game save. Save states are separate
@@ -105,6 +106,16 @@ microphone button to blow into the microphone; the lid is in the in-game menu. O
 (an unfolded phone) the controls are below the screens in both orientations. Nintendo 64 has Z on the left
 shoulder, the control stick, a small D-pad and four C buttons. Android does not read the stick of a
 controller, so Nintendo 64 needs the touch controls there. Neither system has rewind on phones.
+
+Dreamcast has the same stick and D-pad as Nintendo 64, A, B, X and Y as on the console, and L and R, which always go all
+the way down. The stick of a controller is not read on Android here either.
+
+Dreamcast discs have about 1 GB, so the app reads them where they are, for scanning and for play. This works in folders on the
+device and on its SD card. A folder of a cloud app on Android needs free space for a copy of the disc; without it the app
+says so. iOS clones the files, which takes no space on the device's own storage, but does on a USB drive. If the card is pulled out during play, the game is told
+that there is no disc. The four memory cards sync like other in-game saves. Save states have 29 MB each and stay on
+the device: they neither go to a sync destination nor come from one. Rewind is off, and a game of several discs plays the disc that was started.
+No BIOS file is needed.
 
 Select or rescan the ROM folder in Settings. Portrait places the game above
 the toolbar and touch controls. Landscape places controls on either side of the
@@ -161,8 +172,8 @@ Android OAuth client registered in the desktop client's Google Cloud project.
 Local folder works on both Android builds through the system folder picker.
 Neither destination syncs games that Android cannot play.
 
-Both cover in-game saves, cartridge clocks, Lynx EEPROM and PlayStation memory cards.
-Android automatically includes numbered slots 0–9 for Snes9x, Genesis Plus GX and Nostyra cores.
+Both cover in-game saves, cartridge clocks, Lynx EEPROM and the memory cards of PlayStation and Dreamcast.
+Android automatically includes numbered slots 0–9 for Snes9x, Genesis Plus GX and Nostyra cores, except Nostyra Dreamcast (29 MB each).
 Enable **Also sync save states** on desktop. Local slots are shared across accounts.
 Android excludes resume points, web states and other cores' states. Thumbnails stay local.
 
@@ -485,7 +496,7 @@ the script too, but a core that changes during its build comes too late to be em
 and asks to build again. Run the script first to avoid this. A new core also needs its framework entry in `gen/apple/project.yml`; then run `xcodegen generate`
 in `gen/apple`. It takes the app version from `tauri.conf.json`, as `tauri ios build` does.
 
-The first eight device frameworks (without DS and N64) take 6.0 MiB and 2.2 MiB compressed, so an IPA grows by about that much
+The first eight device frameworks (without DS, N64 and Dreamcast) take 6.0 MiB and 2.2 MiB compressed, so an IPA grows by about that much
 (0.7.1 without them: 23,005,082 bytes). Measured on the unsigned frameworks (2026-12-25), not on a
 signed IPA.
 
@@ -600,7 +611,7 @@ There is no Linux package. With the packages listed above (the launcher also nee
 ```sh
 cargo build --release -p nostyra-runner -p nostyra-snes -p nostyra-nes -p nostyra-gb \
   -p nostyra-gba -p nostyra-sega -p nostyra-atari -p nostyra-lynx -p nostyra-psx \
-  -p nostyra-nds -p nostyra-n64
+  -p nostyra-nds -p nostyra-n64 -p nostyra-dreamcast
 cd apps/launcher && npm ci && npx tauri build --no-bundle
 ../../target/release/nostyra-launcher
 ```
@@ -630,11 +641,12 @@ lists. Everything else a new core needs is in the [code standards](code-standard
 | Nostyra PS1 | `nostyra_psx_libretro` | 1,168,432 | 2,348,080 |
 | Nostyra DS | `nostyra_nds_libretro` | 926,400 | 1,893,056 |
 | Nostyra N64 | `nostyra_n64_libretro` | 741,936 | 1,528,368 |
-| **Total** | | **9,222,800** | **18,659,984** |
+| Nostyra Dreamcast | `nostyra_dreamcast_libretro` | 1,391,824 | 2,866,384 |
+| **Total** | | **10,614,624** | **21,526,368** |
 
-Measured on macOS with release builds of `dev` (version 0.7.1), before signing (2026-12-25; DS and N64 2026-12-26).
+Measured on macOS with release builds of `dev` (version 0.7.1), before signing (2026-12-25; DS, N64 and Dreamcast 2026-12-26).
 
-On Android (ARM64) the first eight cores (without DS and N64) take 8,061,168 bytes stripped. They add about 2.6 MiB to a release
+On Android (ARM64) the first eight cores (without DS, N64 and Dreamcast) take 8,061,168 bytes stripped. They add about 2.6 MiB to a release
 APK or AAB (measured by compressing the stripped libraries, not from a signed release). All use 16 KB pages; check a build with
 `llvm-readelf -lW <library> | grep LOAD` (last column `0x4000`).
 
