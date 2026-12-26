@@ -187,6 +187,38 @@ fn an_interrupted_flush_is_finished_or_forgotten() {
 }
 
 #[test]
+fn an_interrupted_flush_waits_until_it_can_be_finished() {
+    let folder = Folder::new("waits");
+    let write = |name: &str, bytes: &str| {
+        fs::write(folder.0.join(name), bytes).expect("it can be written");
+    };
+    write(&format!("ONE{UNFINISHED}"), "new");
+    write(&format!("TWO{UNFINISHED}"), "new");
+    write(COMPLETE, "ONE\nTWO\nend");
+    let blocked = folder.0.join("TWO");
+    fs::create_dir(&blocked).expect("there is room");
+    let mut stick = folder.stick();
+    assert!(stick.notice.is_some());
+    assert_eq!(stick.put_one("THREE", b"3", 1), Ok(()));
+    assert!(stick.flush().is_err());
+    let left = format!("TWO{UNFINISHED}");
+    let list = (COMPLETE.to_owned(), "ONE\nTWO\nend".to_owned());
+    let mut expected = pairs(&[("ONE", "new"), (&left, "new")]);
+    expected.push(list);
+    assert_eq!(folder.content(), expected);
+    fs::remove_dir(&blocked).expect("it is empty");
+    assert_eq!(stick.flush(), Ok(()));
+    let expected = pairs(&[("ONE", "new"), ("THREE", "3"), ("TWO", "new")]);
+    assert_eq!(folder.content(), expected);
+
+    // A list that is there but cannot be read.
+    write(&left, "newer");
+    fs::create_dir(folder.0.join(COMPLETE)).expect("there is room");
+    assert!(folder.stick().notice.is_some());
+    assert!(folder.0.join(&left).is_file());
+}
+
+#[test]
 fn what_the_stick_does_not_know_is_not_touched() {
     let folder = Folder::new("unknown");
     let deep = "1/2/3/4/5/6/7/8/9/DEEP";

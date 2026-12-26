@@ -100,6 +100,7 @@ impl Machine for Console {
         let offset = local_time().zip(utc_time());
         self.stick
             .attach(directory, offset.map_or(0, |(local, utc)| local - utc));
+        self.message = self.stick.notice.take().or(self.message.take());
     }
 
     fn picture(&mut self) -> Picture<'_> {

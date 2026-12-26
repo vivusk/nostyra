@@ -122,34 +122,44 @@ impl Stick {
         self.files.clear();
         self.deleted.clear();
         self.folder = Some(folder.to_owned());
-        let is_finished = Self::finish(folder);
-        self.look_into(folder, ["", ""], offset, is_finished);
+        let finished = Self::finish(folder);
+        self.look_into(folder, ["", ""], offset, finished.is_ok());
+        self.notice = finished.err().map(|error| {
+            format!("The last save could not be brought to the memory stick: {error}")
+        });
     }
 
-    /// Finishes a flush that was interrupted. False if that is not possible now.
-    fn finish(folder: &Path) -> bool {
+    /// Finishes a flush that was interrupted, or forgets it if nothing had taken its place
+    /// yet.
+    fn finish(folder: &Path) -> Result<(), String> {
         let list = folder.join(COMPLETE);
-        let Ok(text) = fs::read_to_string(&list) else {
-            return true;
+        let text = match fs::read_to_string(&list) {
+            Ok(text) => text,
+            // Not even the list was complete.
+            Err(error) if error.kind() == ErrorKind::InvalidData => String::new(),
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error.to_string()),
         };
         let places: Vec<&str> = text.lines().collect();
-        let Some((&LAST_LINE, places)) = places.split_last() else {
-            // Nothing had taken its place yet.
-            return true;
-        };
-        for place in places {
-            let name = escape(&unescape(place));
-            let from = unfinished(&folder.join(place));
-            // Those that are not there have been moved.
-            let is_new = is_path(&name) && fs::symlink_metadata(&from).is_ok_and(|it| it.is_file());
-            if is_new
-                && (obstacle(folder, place, true, false).is_some()
-                    || fs::rename(from, folder.join(place)).is_err())
-            {
-                return false;
+        if let Some((&LAST_LINE, places)) = places.split_last() {
+            for place in places {
+                let name = escape(&unescape(place));
+                let from = unfinished(&folder.join(place));
+                if !is_path(&name) {
+                    continue;
+                }
+                match fs::symlink_metadata(&from) {
+                    Ok(about) if about.is_file() => {}
+                    Ok(_) => continue,
+                    // It has been moved.
+                    Err(error) if error.kind() == ErrorKind::NotFound => continue,
+                    Err(error) => return Err(error.to_string()),
+                }
+                obstacle(folder, place, true, false).map_or(Ok(()), Err)?;
+                fs::rename(from, folder.join(place)).map_err(|error| error.to_string())?;
             }
         }
-        fs::remove_file(list).is_ok()
+        fs::remove_file(list).map_err(|error| error.to_string())
     }
 
     /// `before` is the path of the folder, as a name and as a place.
@@ -566,7 +576,9 @@ impl Stick {
         let Some(folder) = self.folder.clone() else {
             return Ok(());
         };
-        self.write_changed(&folder)
+        // What was complete before has to be there before anything new.
+        Self::finish(&folder)
+            .and_then(|()| self.write_changed(&folder))
             .map_err(|error| format!("The memory stick cannot be written: {error}"))?;
         // Those in a directory come after it in the order, and have to go before it.
         for (key, deleted) in std::mem::take(&mut self.deleted).into_iter().rev() {
@@ -595,11 +607,6 @@ impl Stick {
         files.retain(|(_, file)| file.is_changed);
         let mut news = Vec::new();
         let mut write = || {
-            // One that is left would speak of files that are about to be written again.
-            match fs::remove_file(folder.join(COMPLETE)) {
-                Err(error) if error.kind() != ErrorKind::NotFound => return Err(text(error)),
-                _ => {}
-            }
             for (key, file) in &files {
                 let is_known = file.is_on_computer || self.deleted.contains_key(*key);
                 let obstacle = obstacle(folder, &file.place, is_known, file.is_directory);

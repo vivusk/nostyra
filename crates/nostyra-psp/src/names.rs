@@ -80,7 +80,7 @@ pub fn is_path(name: &str) -> bool {
     name.len() <= MOST_NAME
         && name.split('/').count() <= MOST_PARTS
         && name.split('/').all(is_name)
-        && (name.contains('/') || !is_launchers(name))
+        && !name.split('/').next().is_some_and(is_launchers)
 }
 
 #[cfg(test)]
@@ -113,6 +113,7 @@ mod tests {
         }
         for name in [
             "slot1.state",
+            "slot1.state/X",
             "auto.PNG",
             "save.srm",
             "rtc.bin",
