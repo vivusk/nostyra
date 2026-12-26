@@ -413,7 +413,8 @@ pub fn current_line(c: &mut Console) -> u32 {
 }
 
 pub fn count_lines(c: &mut Console) -> u32 {
-    c.kernel.gaps.wrapping_mul(286).wrapping_add(line(c))
+    let lines = c.kernel.gaps.wrapping_mul(286).wrapping_add(line(c));
+    lines.wrapping_add(super::settings::lines(c))
 }
 
 pub fn pictures_per_second(c: &mut Console) -> u32 {

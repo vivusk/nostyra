@@ -2,13 +2,16 @@
 //! instruction that has a number; which function that is, the program's own list says.
 
 pub mod blocks;
+pub mod dates;
 pub mod dialog;
 pub mod digests;
 pub mod errors;
+pub mod events;
 pub mod files;
 pub mod film;
 pub mod fonts;
 pub mod graphics;
+pub mod locals;
 pub mod locks;
 pub mod mail;
 pub mod mixer;
@@ -17,6 +20,7 @@ pub mod pipes;
 pub mod pools;
 pub mod report;
 pub mod savedata;
+pub mod settings;
 pub mod sound;
 pub mod sync;
 pub mod table;
@@ -194,6 +198,10 @@ pub mod object {
     /// The library for fonts, and an open font.
     pub const LETTERS: u8 = 14;
     pub const FONT: u8 = 15;
+    pub const EVENT_HANDLER: u8 = 16;
+    /// Memory that each thread has a block of, and such a block.
+    pub const LOCALS: u8 = 17;
+    pub const LOCAL: u8 = 18;
 }
 
 /// Numbers of an object.
@@ -378,6 +386,9 @@ pub struct Kernel {
     /// Handlers for the gap between pictures: entry, argument, and whether they are on.
     pub gap_handlers: [[u32; 3]; 32],
     pub gp: u32,
+    /// Where the program is, how large that is, and where it begins.
+    pub program: [u32; 3],
+    pub program_name: [u8; 32],
     /// The one that the system itself has made for the program.
     pub first_thread: u32,
 
@@ -406,6 +417,8 @@ pub struct Kernel {
     pub megahertz: [u32; 2],
     pub has_volatile: bool,
     pub umd_callback: u32,
+    /// What the program has set and may ask for: see `settings.rs`.
+    pub settings: [u32; 8],
     pub film: film::Film,
     pub mixer: mixer::Mixer,
     pub music: music::Player,
@@ -453,6 +466,8 @@ impl StateItem for Kernel {
             may_switch,
             gap_handlers,
             gp,
+            program,
+            program_name,
             first_thread,
             next_gap,
             gaps,
@@ -475,6 +490,7 @@ impl StateItem for Kernel {
             megahertz,
             has_volatile,
             umd_callback,
+            settings,
             film,
             mixer,
             music,
@@ -504,6 +520,8 @@ impl Kernel {
             may_switch: true,
             gap_handlers: [[0; 3]; 32],
             gp: 0,
+            program: [0; 3],
+            program_name: [0; 32],
             first_thread: 0,
             next_gap: PICTURE,
             gaps: 0,
@@ -526,6 +544,7 @@ impl Kernel {
             megahertz: [222, 111],
             has_volatile: false,
             umd_callback: 0,
+            settings: settings::FIRST,
             film: film::Film::default(),
             mixer: mixer::Mixer::default(),
             music: music::Player::default(),
@@ -640,4 +659,9 @@ mod desk;
 mod objects_tests;
 
 #[cfg(test)]
+#[allow(clippy::expect_used)]
+mod dates_tests;
+#[cfg(test)]
 mod noise_tests;
+#[cfg(test)]
+mod settings_tests;

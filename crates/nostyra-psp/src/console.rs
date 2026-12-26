@@ -143,6 +143,8 @@ impl Console {
             .unwrap_or([0; 128]);
         let program = self.load_program(program)?;
         self.kernel.gp = program.gp;
+        self.kernel.program = [program.place[0], program.place[1], program.entry];
+        self.kernel.program_name = program.name;
         self.find_functions();
         // The path of the program is its argument.
         let place = RETURNS + 0x100;

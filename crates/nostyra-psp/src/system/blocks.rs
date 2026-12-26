@@ -73,7 +73,7 @@ impl Console {
         Some(start)
     }
 
-    fn block_at(&self, start: u32) -> Option<u32> {
+    pub fn block_at(&self, start: u32) -> Option<u32> {
         let mut objects = self.kernel.objects().iter();
         objects
             .find(|object| object.kind == object::BLOCK && object.values[0] == start)

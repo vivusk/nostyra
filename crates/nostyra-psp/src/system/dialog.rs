@@ -8,8 +8,8 @@
 //! There is one dialog at a time. What the functions return, and how long a dialog stays after
 //! the last press of a button, is from the same calls in PPSSPP.
 
+use super::dates::date;
 use super::savedata::{mode, result, Request};
-use super::utility::date;
 use super::{errors, Dialog, Kernel};
 use crate::console::{Console, HIGH, WIDE};
 use crate::cpu::reg;

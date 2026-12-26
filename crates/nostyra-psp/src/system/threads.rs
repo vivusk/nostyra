@@ -1,7 +1,7 @@
 //! Threads: who runs, who waits and for what, callbacks, and interrupts.
 
 use super::sync::is_queue;
-use super::{errors, object, own, status, wait, Interrupt, Object, Thread, Wait};
+use super::{errors, events, object, own, status, wait, Interrupt, Object, Thread, Wait};
 use super::{INTERRUPT_STACK, RETURNS, THREADS};
 use crate::clock::{MICROSECOND, NEVER};
 use crate::console::Console;
@@ -518,6 +518,7 @@ impl Console {
         thread.wakeups = 0;
         thread.callback = 0;
         thread.wait = Wait::default();
+        self.tell_event(events::CREATED, uid);
         uid
     }
 
@@ -560,6 +561,7 @@ impl Console {
         self.write_word(top.wrapping_add(0xC0), uid);
         self.write_word(top.wrapping_add(0xC8), stack);
         self.ready(number);
+        self.tell_event(events::STARTED, uid);
         0
     }
 
@@ -573,6 +575,8 @@ impl Console {
         let uid = thread.uid;
         self.serve(wait::THREAD_END, uid);
         self.release_locks(uid);
+        self.free_locals(|[_, _, thread]| thread == uid);
+        self.tell_event(events::ENDED, uid);
         // It may have stood in front of others.
         self.serve(kind, object);
     }
@@ -580,9 +584,10 @@ impl Console {
     pub fn delete_thread(&mut self, number: usize) {
         let thread = &mut self.kernel.threads[number];
         thread.status = status::FREE;
-        thread.uid = 0;
+        let uid = std::mem::take(&mut thread.uid);
         let stack = thread.stack;
         self.free(stack);
+        self.tell_event(events::DELETED, uid);
         if self.kernel.current as usize == number {
             self.kernel.current = THREADS as u32;
         }

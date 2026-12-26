@@ -49,6 +49,8 @@ pub struct Program {
     pub entry: u32,
     pub gp: u32,
     pub name: [u8; 32],
+    /// Where its first segment is, and how large that is.
+    pub place: [u32; 2],
 }
 
 struct Segment {
@@ -157,6 +159,9 @@ impl Console {
             entry: base.wrapping_add(file.word(24)),
             gp,
             name,
+            place: segments
+                .first()
+                .map_or([0; 2], |s| [base.wrapping_add(s.address), s.size]),
         })
     }
 

@@ -138,6 +138,11 @@ pub fn reserve(c: &mut Console) -> u32 {
     number as u32
 }
 
+/// Nothing can be recorded.
+pub fn no_microphone(_: &mut Console) -> u32 {
+    errors::NO_MICROPHONE
+}
+
 pub fn release(c: &mut Console) -> u32 {
     let number = c.a(0) as usize;
     match c.kernel.channels.get_mut(number) {

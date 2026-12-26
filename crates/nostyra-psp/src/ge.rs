@@ -154,6 +154,17 @@ impl Ge {
         }
     }
 
+    /// Where the next vertices and indices are.
+    pub fn cursors(&self) -> [u32; 2] {
+        [self.vertices, self.indices]
+    }
+
+    /// To be called when registers were changed from outside, too.
+    pub fn set_cursors(&mut self, cursors: [u32; 2]) {
+        [self.vertices, self.indices] = cursors;
+        self.is_dirty = true;
+    }
+
     fn wait_for(&mut self, pages: Range<usize>, writes: bool) {
         let numbers = if writes { &self.needed } else { &self.drawn };
         let last = numbers[pages].iter().copied().max().unwrap_or(0);

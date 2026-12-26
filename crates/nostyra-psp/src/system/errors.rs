@@ -1,7 +1,11 @@
 //! What functions return when something is wrong.
 
+pub const NO_MICROPHONE: u32 = 0x8000_0001;
 pub const ILLEGAL_ADDRESS: u32 = 0x8000_0103;
 pub const ILLEGAL_VALUE: u32 = 0x8000_0104;
+/// A date that does not exist, and a month or year that does not.
+pub const ILLEGAL_DATE: u32 = 0x8000_01FE;
+pub const ILLEGAL_DATE_ARGUMENT: u32 = 0x8000_01FF;
 pub const NOT_SUPPORTED: u32 = 0x8000_0003;
 pub const NOT_FOUND: u32 = 0x8001_0002;
 pub const FILE_EXISTS: u32 = 0x8001_0011;
@@ -24,9 +28,14 @@ pub const ILLEGAL_ARGUMENT: u32 = 0x8002_00D2;
 pub const ILLEGAL_RANGE: u32 = 0x8002_00D3;
 pub const ILLEGAL_ATTRIBUTE: u32 = 0x8002_0191;
 pub const ILLEGAL_MODE: u32 = 0x8002_0195;
+pub const ILLEGAL_EVENTS: u32 = 0x8002_0196;
 pub const ILLEGAL_THREAD: u32 = 0x8002_0197;
 pub const NO_MEMORY: u32 = 0x8002_0190;
 pub const ILLEGAL_SIZE: u32 = 0x8002_00D9;
+pub const ILLEGAL_CHUNK: u32 = 0x8002_00D8;
+pub const UNKNOWN_MODULE: u32 = 0x8002_012E;
+pub const ILLEGAL_INDEX: u32 = 0x8000_0102;
+pub const ILLEGAL_MODE_VALUE: u32 = 0x8000_0107;
 pub const NO_CHUNK: u32 = 0x8002_00CB;
 pub const UNKNOWN_THREAD: u32 = 0x8002_0198;
 pub const UNKNOWN_SEMAPHORE: u32 = 0x8002_0199;
@@ -36,6 +45,7 @@ pub const UNKNOWN_POOL: u32 = 0x8002_019C;
 pub const UNKNOWN_FIXED_POOL: u32 = 0x8002_019D;
 pub const UNKNOWN_PIPE: u32 = 0x8002_019E;
 pub const UNKNOWN_ALARM: u32 = 0x8002_019F;
+pub const UNKNOWN_EVENT_HANDLER: u32 = 0x8002_01A0;
 pub const UNKNOWN_CALLBACK: u32 = 0x8002_01A1;
 pub const DORMANT: u32 = 0x8002_01A2;
 pub const SUSPENDED: u32 = 0x8002_01A3;
@@ -55,6 +65,7 @@ pub const ILLEGAL_KIND: u32 = 0x8002_01BB;
 pub const ILLEGAL_LENGTH: u32 = 0x8002_01BC;
 pub const UNKNOWN_TIMER: u32 = 0x8002_01BE;
 pub const ILLEGAL_COUNT: u32 = 0x8002_01BD;
+pub const UNKNOWN_LOCALS: u32 = 0x8002_01D0;
 pub const UNKNOWN_MUTEX: u32 = 0x8002_01C3;
 pub const MUTEX_LOCKED: u32 = 0x8002_01C4;
 pub const SILENT_CHANNEL: u32 = 0x8026_0001;

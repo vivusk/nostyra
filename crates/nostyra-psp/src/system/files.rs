@@ -1,7 +1,8 @@
 //! Files on the disc and on the memory stick.
 
+use super::dates::date;
 use super::threads::result;
-use super::utility::{date, seconds};
+use super::utility::seconds;
 use super::{errors, own, text, text_of, wait, Handle, Wait, HANDLES};
 use crate::clock::{MICROSECOND, NEVER};
 use crate::console::Console;
@@ -506,7 +507,7 @@ fn check_place(address: u32, size: u32) -> Result<(), u32> {
 }
 
 /// A 64-bit number as the result.
-fn long(c: &mut Console, value: u64) -> u32 {
+pub fn long(c: &mut Console, value: u64) -> u32 {
     c.cpu.r[reg::V1] = (value >> 32) as u32;
     value as u32
 }
@@ -878,6 +879,32 @@ pub fn control_file(c: &mut Console) -> u32 {
         _ => {}
     }
     0
+}
+
+pub fn control_file_async(c: &mut Console) -> u32 {
+    begin(c, |c, _| (wide(control_file(c)), 0))
+}
+
+/// What kind of thing an open file is on.
+pub fn device_kind(c: &mut Console) -> u32 {
+    let number = c.a(0);
+    if number < FIRST || c.handle(number).is_ok() {
+        0x10
+    } else {
+        errors::BAD_FILE
+    }
+}
+
+pub fn list_open(c: &mut Console) -> u32 {
+    let (to, most, count_to) = (c.a(0), c.a(1), c.a(2));
+    let open = |&number: &u32| number < FIRST || c.handle(number).is_ok();
+    let mut numbers: Vec<u32> = (0..HANDLES as u32).filter(open).collect();
+    if count_to != 0 {
+        c.write_word(count_to, numbers.len() as u32);
+    }
+    numbers.truncate(most as usize);
+    c.write_words(to, &numbers);
+    numbers.len() as u32
 }
 
 pub fn terminal_in(_: &mut Console) -> u32 {

@@ -5,8 +5,9 @@
 //! Its files are written as they are, and its `PARAM.SFO` says so. Files that are encrypted can
 //! not be read here, and are never written over.
 
+use super::dates::date;
 use super::files::CLUSTER;
-use super::utility::{date, seconds};
+use super::utility::seconds;
 use crate::console::Console;
 use crate::disc::Entry;
 use crate::names::unescape;
