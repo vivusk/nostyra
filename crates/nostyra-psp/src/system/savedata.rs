@@ -125,6 +125,8 @@ fn size_text(kilobytes: u64) -> [u8; 8] {
     bytes
 }
 
+/// Our own limit: real ones have about five kilobytes. Of a larger one, only the start is
+/// read, and if the parameters are not in there, the save is not written over.
 const MOST_SFO: u32 = 0x1_0000;
 const KILOBYTES: u32 = CLUSTER / 1024;
 
@@ -186,7 +188,6 @@ impl Console {
     pub fn about_save(&mut self, request: &Request, save: &str) -> Option<(Sfo, u64)> {
         let name = format!("{}/{SFO}", Self::folder_of(request, save));
         let time = self.stick.look(&name)?.time?;
-        // Some have a few kilobytes. What says that it is larger is not one of them.
         Some((Sfo::read(&self.stick.read(&name, 0, MOST_SFO)?)?, time))
     }
 

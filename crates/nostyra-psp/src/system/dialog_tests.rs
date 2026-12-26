@@ -217,7 +217,7 @@ fn messages_give_the_answer() {
     begin_message(&mut c, 572, 0x11);
     call(&mut c, "sceUtilityMsgDialogGetStatus", &[]);
     c.write_word(ASK + 576, 77);
-    let status = [0, CROSS]
+    let status = [0, CIRCLE]
         .into_iter()
         .chain([0; 13])
         .map(|pad| update_message(&mut c, pad));
@@ -592,4 +592,180 @@ fn files_tell_what_is_wrong() {
     }
     assert_eq!(it.close(number), 0);
     assert_eq!((it.close(number), it.close(1)), (BAD, 0x8002_00D1));
+}
+
+fn reload(c: &mut Console) -> bool {
+    let mut state = vec![0; c.state_size()];
+    c.save_state(&mut state) && c.load_state(&state)
+}
+
+/// PPSSPP takes the next dialog 1 ms after `ShutdownStart`, without any `GetStatus`.
+#[test]
+fn a_dialog_that_was_shut_down_does_not_block_the_next_one() {
+    let mut it = WithFolder::new("shutdown");
+    let c = &mut it.c;
+    begin(c, mode::AUTOSAVE, "DATA0", b"old");
+    assert_eq!(press(c, &[0]), 3);
+    assert_eq!(call(c, "sceUtilitySavedataShutdownStart", &[]), 0);
+    // The program goes on and does not ask any more. Much later it saves again.
+    c.clock += 60 * crate::clock::SECOND;
+    text(c, DATA, "new");
+    let started = call(c, "sceUtilitySavedataInitStart", &[ASK]);
+    // If it does not look at the result, it sees a dialog that has ended well.
+    let seen = [0; 3].map(|_| {
+        call(c, "sceUtilitySavedataUpdate", &[1]);
+        call(c, "sceUtilitySavedataGetStatus", &[])
+    });
+    let on_disk = it.on_disk("PSP/SAVEDATA/TEST00001DATA0/DATA.BIN");
+    assert_eq!(
+        started,
+        0,
+        "states {seen:?}, result {:#x}, on disk {on_disk:?}",
+        result(&it.c)
+    );
+}
+
+/// PPSSPP: circle closes it, whatever lies behind the 572 bytes.
+#[test]
+fn a_message_of_an_old_program_can_be_closed() {
+    for behind in [0, 0x10, 0x20, 0x80, 0x90, u32::MAX] {
+        let mut c = super::idle_console();
+        assert_eq!(begin_message(&mut c, 572, behind), 0);
+        let pads = [0, 0, 0, CIRCLE].into_iter().chain([0; 20]);
+        let is_closed = pads.map(|pad| update_message(&mut c, pad)).last() == Some(3);
+        assert!(is_closed, "{behind:#x}");
+    }
+}
+
+/// PPSSPP has the file afterwards.
+#[test]
+fn a_file_that_is_closed_too_early_is_not_lost() {
+    let mut it = WithFolder::new("early");
+    it.save("ms0:/SAVE.DAT", b"old");
+    let number = it.open("ms0:/SAVE.DAT", 0x602);
+    it.c.write_bytes(DATA, b"new");
+    assert_eq!(call(&mut it.c, "sceIoWriteAsync", &[number, DATA, 3]), 0);
+    call(&mut it.c, "sceIoCloseAsync", &[number]);
+    assert_eq!(call(&mut it.c, "sceIoWaitAsync", &[number, DATA + 16]), 0);
+    let before = it.on_disk("SAVE.DAT");
+    it.restart();
+    assert_eq!(
+        (before.as_deref(), it.on_disk("SAVE.DAT").as_deref()),
+        (Some("new"), Some("new"))
+    );
+}
+
+/// A handle that the program has wanted to close does not hold up the next one.
+#[test]
+fn a_file_that_was_closed_too_early_can_be_written_again() {
+    let mut it = WithFolder::new("again");
+    let first = it.open("ms0:/SAVE.DAT", 0x602);
+    it.c.write_bytes(DATA, b"one");
+    assert_eq!(call(&mut it.c, "sceIoWriteAsync", &[first, DATA, 3]), 0);
+    assert_eq!(call(&mut it.c, "sceIoCloseAsync", &[first]), 0x8002_0329);
+    assert_eq!(it.on_disk("SAVE.DAT").as_deref(), Some("one"));
+    it.save("ms0:/SAVE.DAT", b"second");
+    assert_eq!(it.on_disk("SAVE.DAT").as_deref(), Some("second"));
+    // The first one is still open, as in PPSSPP, and closes when it is asked again.
+    assert_eq!(call(&mut it.c, "sceIoWaitAsync", &[first, DATA + 16]), 0);
+    assert_eq!(it.close(first), 0);
+    assert_eq!(it.on_disk("SAVE.DAT").as_deref(), Some("second"));
+}
+
+fn encrypted(long: usize) -> Vec<u8> {
+    let sfo = Sfo {
+        secure: vec!["DATA.BIN".into()],
+        ..Sfo::default()
+    };
+    let mut sfo = sfo.write();
+    let how = sfo.len() - 128 * 3;
+    sfo[how] = 0x21;
+    if long > 0 {
+        // Values begin later.
+        let values = u32::from_le_bytes(sfo[12..16].try_into().expect("four")) as usize;
+        sfo.splice(values..values, vec![0; long]);
+        sfo[12..16].copy_from_slice(&((values + long) as u32).to_le_bytes());
+    }
+    sfo
+}
+
+#[test]
+fn encrypted_saves_stay_whatever_their_parameters_look_like() {
+    let folder = "PSP/SAVEDATA/TEST00001DATA0";
+    let good = encrypted(0);
+    let mut wrong = Vec::new();
+    let mut cases = vec![("long".to_owned(), encrypted(0x1_0000))];
+    for end in (100..good.len()).step_by(700).chain([good.len() - 1]) {
+        cases.push((format!("cut at {end}"), good[..end].to_vec()));
+    }
+    for (name, sfo) in cases {
+        let mut c = super::idle_console();
+        let files = vec![
+            (format!("{folder}/PARAM.SFO"), sfo),
+            (format!("{folder}/DATA.BIN"), b"secret".to_vec()),
+        ];
+        assert_eq!(c.stick.put(files, 1), Ok(()));
+        begin(&mut c, mode::AUTOSAVE, "DATA0", b"new");
+        press(&mut c, &[0]);
+        let data = c.stick.read_all(&format!("{folder}/DATA.BIN"));
+        if data.as_deref() != Some(&b"secret"[..]) || result(&c) != result::CAN_NOT_SAVE {
+            wrong.push(name);
+        }
+    }
+    assert_eq!(wrong, Vec::<String>::new());
+}
+
+#[test]
+fn a_damaged_message_ends() {
+    let mut c = super::idle_console();
+    begin_message(&mut c, 580, 0x11);
+    call(&mut c, "sceUtilityMsgDialogGetStatus", &[]);
+    (c.kernel.message.page, c.kernel.message.left) = (4, 0);
+    assert!(reload(&mut c));
+    let status = [0; 40].map(|_| update_message(&mut c, CIRCLE));
+    assert_eq!(status[39], 3);
+}
+
+#[test]
+fn a_damaged_savedata_dialog_ends() {
+    for page in [4, 5, u32::MAX] {
+        let mut c = super::idle_console();
+        begin(&mut c, mode::SAVE, "DATA0", b"one");
+        (c.kernel.savedata.page, c.kernel.savedata.left) = (page, 0);
+        assert!(reload(&mut c));
+        assert_eq!(press(&mut c, &[0, CIRCLE, CROSS, CIRCLE]), 3, "{page}");
+    }
+}
+
+#[test]
+fn a_damaged_clock_does_no_harm() {
+    for name in [
+        "sceRtcGetCurrentTick",
+        "sceKernelLibcTime",
+        "sceKernelLibcGettimeofday",
+        "sceRtcGetCurrentClockLocalTime",
+    ] {
+        if hash_of(name).is_none() {
+            println!("no {name}");
+            continue;
+        }
+        for start in [u64::MAX, u64::MAX / 1_000_000, 1 << 62] {
+            let mut c = super::idle_console();
+            c.kernel.start = start;
+            assert!(reload(&mut c));
+            let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                call(&mut c, name, &[DATA, 0]);
+            }));
+            assert!(done.is_ok(), "{name} {start:x}");
+        }
+    }
+}
+
+#[test]
+fn a_damaged_block_does_no_harm() {
+    let mut c = super::idle_console();
+    c.kernel
+        .add(super::object::BLOCK, [0; 32], [0x0900_0000, 0xFFFF_FF00]);
+    assert!(reload(&mut c));
+    call(&mut c, "sceKernelMaxFreeMemSize", &[]);
 }

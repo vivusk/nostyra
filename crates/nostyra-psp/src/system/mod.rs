@@ -305,6 +305,8 @@ pub struct Handle {
     pub busy_until: u64,
     pub has_result: bool,
     pub closes: bool,
+    /// The program has wanted to close it while it was busy, and may never come back.
+    pub is_left: bool,
 }
 
 impl Default for Handle {
@@ -321,11 +323,12 @@ impl Default for Handle {
             busy_until: 0,
             has_result: false,
             closes: false,
+            is_left: false,
         }
     }
 }
 
-state_fields!(Handle: is_used, kind, flags, place, name, size, at, result, busy_until, has_result, closes);
+state_fields!(Handle: is_used, kind, flags, place, name, size, at, result, busy_until, has_result, closes, is_left);
 
 /// One of the eight channels, or the ninth that takes everything at once.
 #[derive(Clone, Copy, Default)]

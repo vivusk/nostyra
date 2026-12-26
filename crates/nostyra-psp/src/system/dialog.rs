@@ -106,11 +106,13 @@ fn message(kernel: &mut Kernel) -> &mut Dialog {
 /// Starts a dialog, if there is none.
 fn start(c: &mut Console, which: Which) -> Result<(), u32> {
     let kernel = &mut c.kernel;
-    if kernel.savedata.status != step::NONE || kernel.message.status != step::NONE {
+    // One that was shut down does not count, even if nobody has asked for its state since.
+    let is_there = |dialog: &Dialog| !matches!(dialog.status, step::NONE | step::ENDS);
+    if is_there(&kernel.savedata) || is_there(&kernel.message) {
         return Err(errors::DIALOG_BUSY);
     }
-    kernel.savedata.values[IS_LATEST] = 0;
-    kernel.message.values[IS_LATEST] = 0;
+    kernel.savedata = Dialog::default();
+    kernel.message = Dialog::default();
     *which(kernel) = Dialog {
         status: step::BEGINS,
         parameters: c.cpu.r[reg::A0],
@@ -186,6 +188,19 @@ fn press(dialog: &mut Dialog, pad: u32, cross_accepts: bool) -> Press {
 /// Whether the program wants the cross for yes.
 fn cross_accepts(c: &Console, parameters: u32) -> bool {
     c.read_word(parameters.wrapping_add(8)) == 1
+}
+
+/// Brings the numbers of a damaged state back to where they can be. Others stay as they are.
+pub fn after_loading(kernel: &mut Kernel) {
+    for dialog in [&mut kernel.savedata, &mut kernel.message] {
+        dialog.page = dialog.page.min(page::CLOSES);
+        dialog.left = dialog.left.min(MESSAGE_CLOSES);
+        let goes_on = matches!(dialog.status, step::BEGINS | step::RUNS);
+        if goes_on && matches!(dialog.page, page::NONE | page::CLOSES) {
+            // What comes next comes after some more updates.
+            dialog.left = dialog.left.max(1);
+        }
+    }
 }
 
 // Saved games.
@@ -406,12 +421,21 @@ fn no_data(mode: u32) -> u32 {
 
 // Messages.
 
+/// The options of a message. Old programs have something else in their place.
+fn options(c: &Console, parameters: u32) -> u32 {
+    if c.read_word(parameters) >= HAS_ANSWER {
+        c.read_word(parameters.wrapping_add(572))
+    } else {
+        0
+    }
+}
+
 pub fn start_message(c: &mut Console) -> u32 {
     let parameters = c.a(0);
     if let Err(error) = start(c, message) {
         return error;
     }
-    let options = c.read_word(parameters.wrapping_add(572));
+    let options = options(c, parameters);
     c.kernel.message.says_yes = options & BEGINS_WITH_NO == 0;
     let text = c.read_text(parameters.wrapping_add(60), 512);
     c.say(&format!("Message: {text}"));
@@ -468,7 +492,7 @@ pub fn update_message(c: &mut Console) -> u32 {
     }
     let parameters = dialog.parameters;
     let (pad, accepts) = (c.kernel.pad[0], cross_accepts(c, parameters));
-    let options = c.read_word(parameters.wrapping_add(572));
+    let options = options(c, parameters);
     let is_question = options & HAS_YES_AND_NO != 0;
     let dialog = &mut c.kernel.message;
     match press(dialog, pad, accepts) {
@@ -513,7 +537,7 @@ impl Console {
             } else {
                 self.read_text(parameters.wrapping_add(60), 512)
             };
-            let options = self.read_word(parameters.wrapping_add(572));
+            let options = options(self, parameters);
             let is_question = options & HAS_YES_AND_NO != 0;
             let says_yes = self.kernel.message.says_yes;
             overlay.message(&text, is_question.then_some(says_yes));

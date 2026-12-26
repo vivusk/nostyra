@@ -28,7 +28,7 @@ impl Console {
             if start > at {
                 gaps.push([at, start]);
             }
-            at = at.max(start + size);
+            at = at.max(start.saturating_add(size));
         }
         gaps
     }

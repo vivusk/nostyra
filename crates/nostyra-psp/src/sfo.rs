@@ -50,6 +50,7 @@ impl Sfo {
         }
         let (keys, values) = (word(data, 8), word(data, 12));
         let mut sfo = Self::default();
+        let mut is_known = false;
         for i in 0..word(data, 16).min(64) {
             let entry = 20 + 16 * i;
             let key = data.get(keys.saturating_add(word(data, entry) & 0xFFFF)..);
@@ -65,6 +66,7 @@ impl Sfo {
                 "SAVEDATA_DIRECTORY" => sfo.directory = escape(value),
                 "PARENTAL_LEVEL" => sfo.level = word(value, 0) as u32,
                 "SAVEDATA_PARAMS" => {
+                    is_known = !value.is_empty();
                     sfo.is_encrypted = value.first().is_some_and(|&how| how != 0);
                 }
                 "SAVEDATA_FILE_LIST" => {
@@ -75,7 +77,8 @@ impl Sfo {
                 _ => {}
             }
         }
-        Some(sfo)
+        // Without that, nobody knows whether its files are encrypted, and they may only be read.
+        is_known.then_some(sfo)
     }
 
     pub fn write(&self) -> Vec<u8> {

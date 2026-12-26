@@ -291,7 +291,8 @@ impl Console {
         let name = text_of(&handle.name);
         let is_same =
             |other: &Handle| other.is_writer() && text_of(&other.name).eq_ignore_ascii_case(&name);
-        if self.kernel.handles.iter().any(is_same) {
+        let mut others = self.kernel.handles.iter().filter(|other| !other.is_left);
+        if others.any(is_same) {
             return 0;
         }
         if !self.stick.commit(&name) {
@@ -410,6 +411,7 @@ impl Console {
         self.spend(size);
         if let Ok(handle) = self.handle(number) {
             handle.at = handle.at.saturating_add(size);
+            handle.is_left = false;
         }
         size
     }
@@ -568,7 +570,16 @@ pub fn close_async(c: &mut Console) -> u32 {
     let number = c.a(0);
     let handle = match c.free_file(number) {
         Ok(handle) => handle,
-        Err(errors::ASYNC_BUSY) => return errors::ASYNC_BUSY,
+        Err(errors::ASYNC_BUSY) => {
+            // It stays open, but the program may never come back, and what it has written is
+            // there.
+            if let Ok(handle) = c.handle(number) {
+                handle.is_left = true;
+                let handle = *handle;
+                c.complete(&handle);
+            }
+            return errors::ASYNC_BUSY;
+        }
         // It may be lost, and then it goes.
         Err(_) => return result(c.take_handle(number, false).map(|_| 0)),
     };
@@ -598,9 +609,11 @@ pub fn read_async(c: &mut Console) -> u32 {
 
 pub fn write(c: &mut Console) -> u32 {
     let number = c.a(0);
+    let before = c.clock;
     let result = c.write_file(number, c.a(1), c.a(2));
     if result as i32 > 0 && number >= FIRST {
-        c.delay(stick_duration(result), result);
+        let spent = c.clock - before;
+        c.delay(stick_duration(result).saturating_sub(spent), result);
     }
     result
 }
