@@ -13,8 +13,10 @@ use std::process::{Command, Output};
 
 use disc_image::test_cdi_image::{cdi_image, CDI_V35};
 use disc_image::test_gd_images::write_gdi;
-use support::{game_saves_dir, gl_test_gate, registry_core, repo, result_line, runner, scratch};
-use system_catalog::DREAMCAST;
+use support::{
+    game_saves_dir, gl_test_gate, own_core, registry_core, repo, result_line, runner, scratch,
+};
+use system_catalog::{DREAMCAST, NOSTYRA_DREAMCAST};
 
 const CORE: &str = "flycast";
 /// The GL probe initialises SDL in this test process: one GL test at a time.
@@ -153,29 +155,12 @@ fn test_gdi_headless_smoke_renders_and_creates_the_vmu() {
     );
 }
 
-/// Our own core as cargo built it, beside the runner.
-fn own_core() -> Option<PathBuf> {
-    let core = &system_catalog::NOSTYRA_DREAMCAST;
-    let file = format!(
-        "{}{}.{}",
-        std::env::consts::DLL_PREFIX,
-        core.library_stem,
-        std::env::consts::DLL_EXTENSION
-    );
-    let path = Path::new(env!("CARGO_BIN_EXE_nostyra-runner")).with_file_name(file);
-    if !path.exists() {
-        eprintln!("skipped: cargo build -p nostyra-dreamcast first");
-        return None;
-    }
-    Some(path)
-}
-
 /// One folder of cards for both cores: each finds what the other has left, and a copy is made
 /// before each core's first start. The runner opens OpenGL on its own main thread, so this
 /// needs no `gl_test_gate`: without OpenGL it says so itself.
 #[test]
 fn memory_cards_pass_between_both_cores() {
-    let (Some(flycast), Some(ours)) = (flycast(), own_core()) else {
+    let (Some(flycast), Some(ours)) = (flycast(), own_core(&NOSTYRA_DREAMCAST)) else {
         return;
     };
     let gdi = repo("test-assets/roms/nostyra-test-dc.gdi");
@@ -234,7 +219,9 @@ fn memory_cards_pass_between_both_cores() {
 /// is broken.
 #[test]
 fn our_core_says_that_it_does_not_read_cdi_images() {
-    let Some(ours) = own_core() else { return };
+    let Some(ours) = own_core(&NOSTYRA_DREAMCAST) else {
+        return;
+    };
     let data = scratch("dc-cdi");
     let image = data.join("game.cdi");
     std::fs::write(&image, cdi_image(CDI_V35, "NSTY-00001")).unwrap();

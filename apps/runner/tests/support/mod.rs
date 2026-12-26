@@ -42,6 +42,23 @@ pub fn registry_core(core_id: &str, fetch_script: &str) -> Option<PathBuf> {
     }
 }
 
+/// Our own core as cargo built it, beside the runner, or `None` (with a skip note).
+pub fn own_core(core: &system_catalog::CoreSpec) -> Option<PathBuf> {
+    let file = format!(
+        "{}{}.{}",
+        std::env::consts::DLL_PREFIX,
+        core.library_stem,
+        std::env::consts::DLL_EXTENSION
+    );
+    let path = Path::new(env!("CARGO_BIN_EXE_nostyra-runner")).with_file_name(file);
+    if !path.exists() {
+        let package = core.id.replace('_', "-");
+        eprintln!("skipped: cargo build -p {package} first");
+        return None;
+    }
+    Some(path)
+}
+
 pub fn test_rom() -> PathBuf {
     repo("test-assets/roms/nostyra-test.sfc")
 }

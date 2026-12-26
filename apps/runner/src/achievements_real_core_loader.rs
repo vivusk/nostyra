@@ -50,7 +50,8 @@ pub(crate) fn load_ra_core(
     let mut overrides: Vec<(String, String)> = Vec::new();
     match system_id {
         "psx" => overrides.push(("pcsx_rearmed_bios".into(), "HLE".into())),
-        "psp" => {
+        // Ours draws by itself and needs no system files.
+        "psp" if !core.experimental => {
             overrides.push(("ppsspp_backend".into(), "none".into()));
             ensure_core_assets(core, system_dir.path(), cores_dir_of(&core_path(core.id))).unwrap();
         }

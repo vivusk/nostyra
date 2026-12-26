@@ -24,6 +24,7 @@ use crate::runner_real_core_suite::{core_path, load_session_with, repo, scratch,
 mod game_boy_clock_tests;
 mod late_length_tests;
 mod lynx_eeprom_tests;
+mod memory_stick_tests;
 mod nes_eeprom_tests;
 mod playstation_cards_tests;
 mod snes_clock_tests;

@@ -32,11 +32,13 @@ use crate::{runner_core_options, save_state_slots_core_tests, state_policy_core_
 use checks::{boot, check_frames_input_and_audio, check_memory_stick_save, run};
 
 #[path = "psp_real_core_checks_tests.rs"]
-mod checks;
+pub(crate) mod checks;
 /// GameCube / Wii on Dolphin (M14): same binary, same `CORE_LOCK`.
 #[path = "gamecube_wii_real_core/mod.rs"]
 mod gamecube_wii_real_core;
 
+/// The 16 bytes of the program as PPSSPP stores them.
+const ENCRYPTED_SAVE: u64 = 32;
 const ELF: &str = "test-assets/roms/nostyra-test-psp.elf";
 const CONTAINERS: [&str; 3] = [
     "test-assets/roms/nostyra-test-psp.iso",
@@ -64,7 +66,7 @@ fn psp_suite_ppsspp() {
         let mut session = load(&repo(ELF), saves.path());
         check_pre_boot_guard(&mut session);
         check_frames_input_and_audio(&mut session);
-        check_memory_stick_save(saves.path());
+        check_memory_stick_save(saves.path(), ENCRYPTED_SAVE);
         check_state_size_and_slots(&mut session, saves.path());
         check_reset_reboots(&mut session, saves.path());
     }
@@ -86,7 +88,7 @@ fn psp_suite_ppsspp() {
         let mut session = load(rom, saves.path());
         boot(&mut session, 30);
         check_frames_input_and_audio(&mut session);
-        check_memory_stick_save(saves.path());
+        check_memory_stick_save(saves.path(), ENCRYPTED_SAVE);
     }
     check_gl_smoke(core.id, system.path(), &repo(CONTAINERS[0]));
 }
@@ -117,7 +119,7 @@ fn check_state_size_and_slots(session: &mut CoreSession, saves: &Path) {
 /// `retro_reset` reboots the program: the boot-time AUTOSAVE runs again. `DATA.BIN` is
 /// deleted first, so only a real reboot can bring it back (the picture is the same
 /// before and after, it cannot tell).
-fn check_reset_reboots(session: &mut CoreSession, saves: &Path) {
+pub(crate) fn check_reset_reboots(session: &mut CoreSession, saves: &Path) {
     let data = saves.join("PSP/SAVEDATA/NSTY00001DATA00/DATA.BIN");
     std::fs::remove_file(&data).unwrap();
     session.reset();

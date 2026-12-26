@@ -66,6 +66,8 @@ mod nostyra_dreamcast_session_tests;
 #[cfg(test)]
 mod nostyra_n64_accessory_tests;
 #[cfg(test)]
+mod nostyra_psp_session_tests;
+#[cfg(test)]
 mod nostyra_psx_session_tests;
 mod on_screen_status;
 #[cfg(test)]

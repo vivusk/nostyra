@@ -10,7 +10,7 @@
 //!
 //! `cargo build -p nostyra-snes -p nostyra-nes -p nostyra-gb -p nostyra-gba -p nostyra-sega
 //! -p nostyra-atari -p nostyra-lynx -p nostyra-psx -p nostyra-nds -p nostyra-n64
-//! -p nostyra-dreamcast`, then
+//! -p nostyra-dreamcast -p nostyra-psp`, then
 //! `NOSTYRA_NETPLAY_SYNCTEST=1 cargo test -p nostyra-runner own_cores_netplay_synctest -- --nocapture`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)] // test code: panics are the failure signal
@@ -18,8 +18,8 @@
 use system_catalog::{
     analog_sticks_for, core_for_system, multitap_for, multitap_options_for, port_devices_for,
     AnalogSticks, CoreSpec, NetplaySupport, NOSTYRA_ATARI, NOSTYRA_DREAMCAST, NOSTYRA_GB,
-    NOSTYRA_GBA, NOSTYRA_LYNX, NOSTYRA_N64, NOSTYRA_NDS, NOSTYRA_NES, NOSTYRA_PSX, NOSTYRA_SEGA,
-    NOSTYRA_SNES,
+    NOSTYRA_GBA, NOSTYRA_LYNX, NOSTYRA_N64, NOSTYRA_NDS, NOSTYRA_NES, NOSTYRA_PSP, NOSTYRA_PSX,
+    NOSTYRA_SEGA, NOSTYRA_SNES,
 };
 
 use crate::netplay_synctest_core_tests::{run_synctest, synctest_wanted, SynctestRoom};
@@ -161,6 +161,12 @@ fn own_cores_netplay_synctest_nds() {
 fn own_cores_netplay_synctest_dreamcast() {
     let discs = [("dreamcast", "nostyra-test-dc.gdi")];
     synctest(&NOSTYRA_DREAMCAST, &discs, &[]);
+}
+
+/// Offered online: no. Only reported.
+#[test]
+fn own_cores_netplay_synctest_psp() {
+    synctest(&NOSTYRA_PSP, &[("psp", "nostyra-test-psp.iso")], &[]);
 }
 
 #[test]

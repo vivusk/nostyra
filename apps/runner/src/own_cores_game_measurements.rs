@@ -1,6 +1,7 @@
 //! What a real game costs on one of our cores (never commit one): `NOSTYRA_GAME=<path>
 //! cargo test --release -p nostyra-runner own_core_game -- --ignored --nocapture`. The game's
-//! file says which system it is for. The PlayStation has measurements of its own.
+//! file says which system it is for, or `NOSTYRA_GAME_SYSTEM=psp` where systems share an
+//! extension. The PlayStation has measurements of its own.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)] // test code: panics are the failure signal
 
@@ -49,7 +50,11 @@ fn game() -> Option<(PathBuf, &'static SystemSpec, &'static CoreSpec)> {
         return None;
     };
     let extension = rom.extension().unwrap().to_string_lossy().to_lowercase();
+    let wanted = std::env::var("NOSTYRA_GAME_SYSTEM").ok();
     system_catalog::ALL_SYSTEMS.iter().find_map(|system| {
+        if wanted.as_ref().is_some_and(|wanted| wanted != system.id) {
+            return None;
+        }
         let core = cores_for_system(system.id)
             .into_iter()
             .find(|c| c.experimental)?;
