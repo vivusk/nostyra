@@ -90,8 +90,6 @@ pub struct Face {
     pub is_plain: bool,
     pub is_even: bool,
     pub color: u32,
-    pub level: u8,
-    pub is_soft: bool,
 }
 
 /// What a drawing needs of its faces.
@@ -146,8 +144,6 @@ impl Face {
             is_plain: true,
             is_even: true,
             color: corners[2].color,
-            level: 0,
-            is_soft: false,
         };
         face.set_planes(corners, area, needs);
         Some(face)
@@ -178,6 +174,7 @@ impl Face {
             if self.is_even {
                 self.planes[plane::U] = plane(corners.map(|corner| corner.texture[0]));
                 self.planes[plane::V] = plane(corners.map(|corner| corner.texture[1]));
+                self.planes[plane::NEAR].at = a.near;
             } else {
                 self.planes[plane::U] = plane(corners.map(|c| c.texture[0] * c.near));
                 self.planes[plane::V] = plane(corners.map(|c| c.texture[1] * c.near));
@@ -228,6 +225,7 @@ impl Face {
         let mut planes = [Plane::default(); plane::COUNT];
         planes[plane::DEPTH].at = b.depth;
         planes[plane::FOG].at = b.fog;
+        planes[plane::NEAR].at = b.near;
         for i in 0..3 {
             planes[plane::SHINE + i].at = (b.shine >> (8 * i) & 0xFF) as f32;
         }
@@ -263,16 +261,7 @@ impl Face {
             is_plain: true,
             is_even: true,
             color: b.color,
-            level: 0,
-            is_soft: false,
         })
-    }
-
-    /// Texels per dot, squared.
-    pub fn density(&self, corners: &[Corner; 3], area: i64) -> f32 {
-        let [a, b, c] = corners.map(|corner| corner.texture);
-        let texels = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
-        texels.abs() * 256.0 / area.unsigned_abs() as f32
     }
 
     /// Its dots in a row: from, and to but without the last.

@@ -14,6 +14,7 @@ fn desk() -> (Desk, u32) {
     let mut desk = Desk::new();
     let uid = desk.thread(0x20);
     desk.become_thread(uid);
+    desk.console.write_word(DATA + 4, 18);
     let library = desk.call("sceFontNewLib", &[DATA, ERROR]);
     assert_eq!(desk.console.read_word(ERROR), 0);
     (desk, library)
@@ -286,5 +287,69 @@ fn noise_does_no_harm() {
             desk.console.write_word(CANVAS + 4 * i, value);
         }
         desk.call(name, &arguments);
+    }
+}
+
+/// As PPSSPP answers the same calls.
+#[test]
+fn a_library_opens_so_many_different_fonts_and_each_four_times() {
+    let cases: [(u32, &[u32], usize); 6] = [
+        (0, &[1], 0),
+        (1, &[1, 1, 1, 1, 1], 4),
+        (4, &[1, 1, 2, 3, 4, 5], 5),
+        (4, &[2, 2, 1, 1, 1, 1, 1], 6),
+        (3, &[1, 1, 2, 2, 3, 3, 1, 1, 1], 8),
+        (9, &[1, 1, 1, 1, 1], 4),
+    ];
+    for (most, numbers, good) in cases {
+        let (mut desk, _) = desk();
+        desk.console.write_word(DATA + 4, most);
+        let library = desk.call("sceFontNewLib", &[DATA, ERROR]);
+        let mut open = |number| {
+            let uid = desk.call("sceFontOpen", &[library, number, 0, ERROR]);
+            (uid, desk.console.read_word(ERROR))
+        };
+        let fonts: Vec<_> = numbers.iter().map(|&number| open(number)).collect();
+        assert!(fonts[..good]
+            .iter()
+            .all(|&(uid, error)| uid != 0 && error == 0));
+        assert_eq!(fonts[good..], [(0, super::TOO_MANY)], "{most} {numbers:?}");
+        for (a, font) in numbers[..good].iter().zip(&fonts) {
+            for (b, other) in numbers.iter().zip(&fonts[..good]) {
+                assert_eq!(a == b, font == other);
+            }
+        }
+    }
+    // There is room as soon as it was closed as often as it was opened.
+    let (mut desk, _) = desk();
+    desk.console.write_word(DATA + 4, 1);
+    let library = desk.call("sceFontNewLib", &[DATA, ERROR]);
+    let font = open(&mut desk, library, 1);
+    assert_eq!(open(&mut desk, library, 1), font);
+    desk.call("sceFontClose", &[font]);
+    assert_eq!(desk.call("sceFontGetFontInfo", &[font, TO]), 0);
+    assert_eq!(desk.call("sceFontOpen", &[library, 3, 0, ERROR]), 0);
+    desk.call("sceFontClose", &[font]);
+    open(&mut desk, library, 3);
+}
+
+#[test]
+fn nothing_is_written_to_nowhere() {
+    let (mut desk, library) = desk();
+    let font = open(&mut desk, library, 1);
+    for (name, first, second) in [
+        ("sceFontGetFontInfo", font, 0),
+        ("sceFontGetFontList", library, 0),
+        ("sceFontGetNumFontList", library, 0),
+        ("sceFontGetFontInfoByIndexNumber", library, 0),
+        ("sceFontGetCharInfo", font, 65),
+        ("sceFontGetCharImageRect", font, 65),
+        ("sceFontGetCharGlyphImage", font, 65),
+    ] {
+        assert_eq!(
+            desk.call(name, &[first, second, 0]),
+            super::BAD_ARGUMENT,
+            "{name}"
+        );
     }
 }

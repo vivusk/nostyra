@@ -205,7 +205,7 @@ fn change(random: &mut Random, lists: &mut Lists) {
     let any = random.next();
     let part = (any >> 8 & 0xFFFF) as f32 / 65536.0;
     let pick = |from: &[u32]| from[(any >> 8) as usize % from.len()];
-    match random.below(20) {
+    match random.below(21) {
         // Lights, culling, texture, fog, dithering, blending, the tests, logic, normals.
         0..=3 => lists.set(
             pick(&[
@@ -282,6 +282,15 @@ fn change(random: &mut Random, lists: &mut Lists) {
             lists.set(0xE2 + (any & 3), random.next());
             lists.set(0xE6, random.below(16));
         }
+        // Depths that are drawn, how far a texture slopes, and the parts of curves.
+        19 => {
+            lists.set(0xD6, random.below(3) / 2 * (any & 0x7FFF));
+            lists.set(0xD7, 0xFFFF - random.below(3) / 2 * (any >> 8 & 0x7FFF));
+            lists.set_float(0xD0, part * 8.0);
+            lists.set(0x36, random.below(9) << 8 | random.below(9));
+            lists.set(0x37, any & 3);
+            lists.set(0x38, any >> 2 & 1);
+        }
         _ => {
             let is_rare = random.below(4) == 0;
             lists.set(0xD3, u32::from(is_rare) * (1 | random.next() & 0x700));
@@ -312,6 +321,7 @@ fn set_up(random: &mut Random, lists: &mut Lists) {
         (0xB0, TEXTURES_AT),
         (0xB1, TEXTURES_AT >> 8),
         (0xDE, 7),
+        (0x36, 4 << 8 | 4),
     ] {
         lists.set(command, value);
     }
@@ -385,7 +395,13 @@ fn draw(console: &mut Console, random: &mut Random) {
                 kind |= random.below(8) << 18;
             }
         }
-        let count = 2 + random.below(20);
+        // Curves have rows of points.
+        let is_curve = random.below(8) == 0;
+        let (wide, high) = (4 + random.below(5), 4 + random.below(5));
+        let count = match is_curve {
+            true => wide * high,
+            false => 2 + random.below(20),
+        };
         lists.align(4);
         let place = lists.vertices.len() as u32;
         for _ in 0..count {
@@ -403,7 +419,12 @@ fn draw(console: &mut Console, random: &mut Random) {
         }
         lists.set(0x12, kind | index << 11);
         lists.set_address(1, VERTICES_AT + place);
-        lists.set(4, random.below(7) << 16 | count);
+        if is_curve {
+            let ends = random.below(16) << 16;
+            lists.set(5 + random.below(2), ends | high << 8 | wide);
+        } else {
+            lists.set(4, random.below(7) << 16 | count);
+        }
         if random.below(20) == 0 {
             // Copies a block, perhaps over a texture.
             let to = [TEXTURES_AT, VIDEO_AT][random.below(2) as usize];

@@ -330,20 +330,7 @@ impl Look {
             });
             straighten(&points.collect::<Vec<_>>())
         });
-        let mut lines: Vec<_> = scaled.collect();
-        if self.is_bold {
-            // The letter again and again, each time a little further to the right.
-            let single = lines.clone();
-            for i in 1..=3 {
-                let step = self.more() * i / 3;
-                let moved = single.iter().map(|line| {
-                    let points = line.iter().map(|&[x, y]| [x + step, y]);
-                    points.collect()
-                });
-                lines.extend(moved);
-            }
-        }
-        lines
+        scaled.collect()
     }
 
     /// What is known about a letter without drawing it. `None` if there is no such letter.
@@ -368,6 +355,7 @@ impl Look {
                 ..Letter::default()
             };
         };
+        let right = right + self.more();
         let floor = |value: i32| value.div_euclid(PART);
         let ceil = |value: i32| -floor(-value);
         let part = |value: i32| value.div_euclid(PART / 64);
@@ -401,7 +389,7 @@ impl Look {
             for line in 0..LINES {
                 let step = PART / LINES;
                 let y = (letter.top - row) * PART - step * line - step / 2;
-                cover(&mut covered, &crossings(&lines, y), move_x);
+                cover(&mut covered, &crossings(&lines, y), move_x, self.more());
             }
             let all = (LINES * PART) as u32;
             let dark = |&part: &u32| ((part * DARKEST + all / 2) / all) as u8;
@@ -471,15 +459,18 @@ fn crossings(lines: &[Vec<[i32; 2]>], y: i32) -> Vec<(i32, i32)> {
     crossings
 }
 
-/// Adds how much of each dot is inside, on one line.
-fn cover(dots: &mut [u32], crossings: &[(i32, i32)], move_x: i32) {
-    let mut turns = 0;
+/// Adds how much of each dot is inside, on one line. Everything reaches `more` further to the
+/// right.
+fn cover(dots: &mut [u32], crossings: &[(i32, i32)], move_x: i32, more: i32) {
+    let (mut turns, mut done) = (0, 0);
     for pair in crossings.windows(2) {
         turns += pair[0].1;
         if turns == 0 {
             continue;
         }
-        let [from, to] = [pair[0].0, pair[1].0].map(|x| (x + move_x).max(0));
+        let from = (pair[0].0 + move_x).max(done);
+        let to = (pair[1].0 + move_x + more).max(from);
+        done = to;
         for (i, dot) in dots.iter_mut().enumerate().skip((from / PART) as usize) {
             let left = i as i32 * PART;
             if left >= to {
@@ -491,7 +482,8 @@ fn cover(dots: &mut [u32], crossings: &[(i32, i32)], move_x: i32) {
 }
 
 /// The letters that fonts of the console have: Latin, Greek and Cyrillic ones, and signs. The
-/// file has more, but some of them would need far more room than programs keep.
+/// file has more, but some of them would need far more room than programs keep. Which
+/// ones these are is our own choice.
 const CODES: [std::ops::RangeInclusive<u16>; 7] = [
     0x20..=0x7E,
     0xA0..=0x17F,
@@ -578,7 +570,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(hash, 0xB396_2365_E027_F4DA, "{hash:#x}");
+        assert_eq!(hash, 0x6F97_1F9D_B017_E698, "{hash:#x}");
     }
 
     #[test]
