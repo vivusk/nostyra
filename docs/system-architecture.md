@@ -87,6 +87,12 @@ session for the picture file of a slot (`StateSlots::thumbnail`), so pictures fo
   after 500 ms; pause, menu, rewind, background and end stop it. Never felt on real hardware yet.
 - Our own cores stay mapped on Android until the app ends (`stays_mapped`): their Rust runtime registers a function for
   the end of the game thread, and Android calls it even if the library is gone, which crashed the app.
+- `GameFrameClock` (`GameSpeed.kt`) paces the frames, with 200 ms of sound ready in the `AudioTrack`. At normal speed the
+  clock lets a game be late by up to that much and then catches up; it starts over only when the buffer is full. Else a
+  few slow frames at the start would cost the cushion for the whole game.
+- `GameScreenLayout` chooses the arrangement from the size it is measured with. `Configuration` leaves out the system
+  bars before Android 15, which makes an almost square window look wide.
+- The host frees its copy of the game file once one of our own cores has loaded it (`CoreSpec::copies_game_file`).
 - An interrupted checkpoint blocks sync until the game is saved again. A core that writes its
   save by itself (Handy, Mesen with an EEPROM) lifts the block with a clean exit.
 - The ROM is staged as `content.<ext>`, so our NES and Atari cores cannot see a `(Europe)` in
@@ -172,8 +178,8 @@ nostyra/
 │   ├── nostyra-atari/         # our own Atari 2600 and 7800 core as a libretro cdylib (experimental); see §3.14
 │   ├── nostyra-lynx/          # our own Atari Lynx core as a libretro cdylib (experimental); see §3.15
 │   ├── nostyra-psx/           # our own PlayStation core as a libretro cdylib (experimental); see §3.16
-│   ├── nostyra-nds/           # our own Nintendo DS core as a libretro cdylib (desktop, as a trial); see §3.17
-│   ├── nostyra-n64/           # our own Nintendo 64 core as a libretro cdylib (desktop, as a trial); see §3.18
+│   ├── nostyra-nds/           # our own Nintendo DS core as a libretro cdylib (experimental); see §3.17
+│   ├── nostyra-n64/           # our own Nintendo 64 core as a libretro cdylib (experimental); see §3.18
 │   ├── video-renderer/        # wgpu frame upload, scaling, shaders             [M0/M3]
 │   ├── hw-render-gl/          # OpenGL backend of the hw-render API: hidden SDL3 GL context, FBO, readback [M10]
 │   ├── audio-output/          # SDL3 audio stream, resampler, DRC               [M0]
@@ -356,7 +362,7 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
   host's core is known only from the join reply, so a guest refused after it (core, version, game not in the
   library) keeps the seat until `PENDING_SEAT_TTL` (5 minutes) is over. If that filled the room, joining again
   before then says "Room is full".
-- **Own cores** (§3.9–§3.16) are `Experimental` with the multitap table of the system's default core. Every system,
+- **Own cores** (§3.9–§3.18, but not the Nintendo DS) are `Experimental` with the multitap table of the system's default core. Every system,
   and four players where there is a multitap, has to pass `own_cores_netplay_synctest_tests.rs` with 0
   mismatches. Known limit: cartridge clocks (GB MBC3, GBA) follow each computer's time, so a game that copies the
   clock into its RAM can report a desync when the second changes; mGBA has the same limit.
@@ -411,9 +417,10 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - Save states (`save_state.rs`; file header and codec in `nostyra-core-kit`): tag, version, battery RAM size, then the fields. States of all earlier versions load; newer ones are refused. To add a field, raise `VERSION` and list it behind `since <version>`: older states give it its default. `state_tests.rs` keeps a fingerprint of the field list per version and cartridge kind, and one real state per version in `test-assets/states/nostyra_snes` (write the new one with `cargo test -p nostyra-snes write_state -- --ignored`).
 - Multitap: libretro device 257 on the second port, as for Snes9x. libretro ports 1 to 4 are then controllers 2 to 5.
 - Written from hardware documentation. Snes9x is compared only from the outside (picture, sound, speed, save-state memory); its code is not used.
-- Web: the web edition's own player runs all eight own cores (§5.2, *Own player*). The kit's `export_libretro_core!` macro also exports plain `web_*` functions on `wasm32-unknown-unknown` (`web_exports.rs`, over the tested `WebPlayer` in `web_player.rs`): start, run, pads, picture, sound, memories, states. The module imports one function, `read_file` of module `page`, with which discs are read piece by piece. The page tells the time (`web_set_time`), because this target has no clock.
+- Web: the web edition's own player runs all ten own cores (§5.2, *Own player*). The kit's `export_libretro_core!` macro also exports plain `web_*` functions on `wasm32-unknown-unknown` (`web_exports.rs`, over the tested `WebPlayer` in `web_player.rs`): start, run, pads, pen, picture, sound, memories, states. The module imports one function, `read_file` of module `page`, with which discs are read piece by piece. The page tells the time (`web_set_time`), because this target has no clock.
   - Checked on 2026-12-25 in Node 24: state, sound and picture after 3000 frames with scripted input equal the native build in 16 of 16 games of all eight cores. At least 1300 fps on an M4 Pro; the slowest was a PlayStation game (Tear Ring Saga).
   - Checked in Chrome 159 (headless, production headers): one game or more of each of the 12 systems tried (not SG-1000) at 60 pictures a second; states, Continue, fast forward, a 594 MB disc.
+  - Nintendo DS and Nintendo 64 on 2026-12-26 in headless Chrome with production headers: test programs, Super Mario 64, New Super Mario Bros., mouse and touch on the lower screen, saves and Continue. In Node 24 on an M4 Pro a frame takes 2.1 to 4.2 ms in the middle; of Rogue Squadron every twentieth frame takes more than 17 ms and single ones 40, where 20 are allowed, so a few come late in a browser, too.
 - Achievement memory, all own cores: `Machine::memory_map` names blocks of real memory with the console addresses
   rcheevos uses; the kit sends them once per loaded game as `SET_MEMORY_MAPS`. The blocks must not move until the
   game is unloaded (reset and state loads included). GB, GBA, NES and PlayStation have a map; for SNES, Sega, Atari and Lynx
@@ -631,7 +638,7 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - Written from hardware documentation (psx-spx by Martin Korth and others) and hardware tests. PCSX ReARMed is compared only from the outside; its code is not used.
 
 ### 3.17 Own Nintendo DS core (`crates/nostyra-nds`)
-- Goal: replace melonDS DS and bring the DS to phones and the web. The desktop app offers the core as a trial beside melonDS DS; on Android and iOS it is the only core of the system. Rules for own cores and the shared `nostyra-core-kit`: as in §3.9; no JIT and nothing of the host in a state, as in §3.16. Safe Rust only.
+- Goal: replace melonDS DS and bring the DS to phones and the web. The desktop app offers the core as a trial beside melonDS DS; on Android, iOS and the web it is the only core of the system. Rules for own cores and the shared `nostyra-core-kit`: as in §3.9; no JIT and nothing of the host in a state, as in §3.16. Safe Rust only.
 - Files: decrypted `.nds`. Encrypted, cut and foreign files are refused with a message. No BIOS or firmware file: `bios*.rs` and the small ARM programs in `bios/` do what the documentation says, `firmware.rs` makes the user settings, and a game starts at once without the console's menu.
 - One time line in cycles of 67 MHz for both processors. They take turns until the next event, at most 256 cycles each while both are awake; an event happens when both have reached it. Longer turns hide from one what the other has just written: with 1024 cycles the story of Phantom Hourglass ran a third too slowly.
 - The ARM9's caches are not emulated. An access through the data cache costs three cycles more, which is what the misses come to on average (`Wait::CACHED`). This decides how fast games load and unpack: with less, Phantom Hourglass gets ahead of itself and shows a garbled name in its Battle menu.
@@ -685,11 +692,11 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
   - 2D: windows compare lines with 8 bits only. Video memory given to somebody else in mid-frame counts from the next line on. A layer switched on in mid-frame appears at once. A bank shown directly must be mapped as plain memory. Writes to VCOUNT and the switches in POWCNT for single units do nothing. Capture with 128 pixels reads source B, and scrolled 3D, as if it were full size. Darkening by one half gives 32 for the brightest of 64 steps where melonDS DS gives 31.
   - A state saved in mid-picture (only a sleeping machine stops there) draws its 3D picture anew: it can differ in that one picture if a program has changed the textures or the 3D registers since line 215, or while it is being captured.
   - `reset` keeps a second copy of the ROM for a moment.
-- Not tested: real phones other than for speed, browsers, Windows and Linux, playing by hand for long, the sound by ear.
+- Not tested: Windows and Linux, playing by hand for long, the sound by ear.
 - Written from hardware documentation (GBATEK by Martin Korth, ARM manuals). melonDS DS is compared only from the outside; its code is not used.
 
 ### 3.18 Own Nintendo 64 core (`crates/nostyra-n64`)
-- Goal: replace Mupen64Plus-Next, and play Nintendo 64 games at full speed on phones without OpenGL and without a recompiler. The desktop app offers the core as a trial beside Mupen64Plus-Next; on Android and iOS it is the only core of the system. Rules for own cores and the shared `nostyra-core-kit`: as in §3.9; nothing of the host in a state, as in §3.16. Safe Rust only.
+- Goal: replace Mupen64Plus-Next, and play Nintendo 64 games at full speed on phones without OpenGL and without a recompiler. The desktop app offers the core as a trial beside Mupen64Plus-Next; on Android, iOS and the web it is the only core of the system. Rules for own cores and the shared `nostyra-core-kit`: as in §3.9; nothing of the host in a state, as in §3.16. Safe Rust only.
 - Files: `.z64`, `.v64`, `.n64`; all three give the same states. Always with the Expansion Pak (8 MB). No PIF or other system file is needed: `boot_chip.rs` answers for the chip in the cartridge.
 - One time line of 93.75 MHz. The units run in slices whose ends depend on that clock alone, never on the host or on what is decoded already.
 - CPU: opcodes decoded once and run in blocks (`code.rs`, `run.rs`); loops that only wait are skipped (`run.rs`). Caches count for the timing only; what runs is always what is in memory. FPU (`fpu.rs`): the host's arithmetic only where IEEE 754 leaves no choice, everything else in whole numbers (`soft_float.rs`). `fpu_check.rs` boils 400,000 rounds of operations down to one number, the same on every platform.
@@ -1315,7 +1322,7 @@ their artwork files first**, or a reused id would show another game's art.
 
     A choice that came from one account also loses to any choice in the next account. In all cases picking the core
     again settles it.
-  - The web edition reads and writes the same files (`core-choice-file.ts`), so a shared Data folder has one choice. It offers EmulatorJS's core under the id of the desktop default, and our own. Any other stored core plays the default.
+  - The web edition reads and writes the same files (`core-choice-file.ts`), so a shared Data folder has one choice. It offers EmulatorJS's core under the id of the desktop default, and our own. Any other stored core plays the default. A system without an EmulatorJS core plays ours, whatever is stored.
 - **Battery memory** (runner `sram_persistence`): `SAVE_RAM` → `save.srm`, and `RETRO_MEMORY_RTC` →
   `rtc.bin` when the core keeps a cartridge clock apart from SRAM (mGBA's Game Boy MBC3 games: 48 bytes,
   restored before the first frame so the in-game clock advances by the time the game was closed; GBA
@@ -1425,7 +1432,7 @@ OPFS, desktop migrations unchanged); the desktop `nostyra.db` is never opened.
   more tracks → store-only zip `Blob` of `game.cue` + the original track Files (streamed
   CRC); m3u → first disc; CHD/others as is.
 - **Own player** (`nostyra-player.html`, `src/player/`): plays the system when the user has chosen our own core
-  (`play-core.ts`). `scripts/build-web-cores.*` builds the cores of `scripts/own-cores.txt` with SIMD into
+  or EmulatorJS has none for it (Nintendo DS and Nintendo 64; `play-core.ts`, `playsInBrowser`). `scripts/build-web-cores.*` builds the cores of `scripts/own-cores.txt` with SIMD into
   `src/player/cores/` (git-ignored); Vite serves them hashed under `assets/`. A build without them offers EmulatorJS only.
   - *Threads:* the core runs in `core-worker.ts` (a disc read must be synchronous: `FileReaderSync`), paced by the worker's
     `requestAnimationFrame` (`frame-pacer.ts`), and draws on an `OffscreenCanvas` (`picture-painter.ts`: whole-number
@@ -1439,12 +1446,18 @@ OPFS, desktop migrations unchanged); the desktop `nostyra.db` is never opened.
   - *Files:* exactly the desktop's: `CoreSpec` names for battery RAM, clock and memory card 2, states
     `nostyra-slotN` / `nostyra-auto` with the desktop's sidecar (`own_core_states_json.rs`). Write-back starts from the
     memory as loaded, so a game that saves nothing leaves no file; a memory card 2 of another size is never written.
-    Not written: the copy that Mesen reads (`save_ram_mirror`), as on phones.
+    Not written: the copy that Mesen reads (`save_ram_mirror`), as on phones. The Nintendo DS core changes the length of
+    its battery RAM while a game runs (`CoreSpec::unsettled_save_ram`): it always writes `save.srm`, at the length the
+    desktop would (`sramInFile`). A file that gets shorter is first copied to `save.srm.bak`, and a state names the CRC of
+    the file, not of the memory.
+  - *Pen:* a core with a touch screen gets the mouse, a finger or a pen on its picture (`pen-state.ts`; one at a time, a
+    tap between two frames still counts for one). The toolbar then lies at the top. There are no core options, so the DS
+    lid stays open.
   - *First switch:* `core-switch-backup.ts` makes the desktop's `.before-import-<core>` copies; the rule is
     `plan_core_switch_backup` in `ipc-protocol`, shared through wasm.
 - **Saves:** `saves/<sys>/<rom key> [ID]/` found/created via wasm `find_entry_name` /
   `new_entry_name`. SRAM rule (D7, `sram-rule.ts`): load `save.web.srm` if present else
-  `save.srm`; write `save.srm` unless an existing one has another length → `save.web.srm`
+  `save.srm`; write `save.srm` unless an existing one has another length → `save.web.srm` (not for a core that learns the length from the game, see *Own player*)
   (desktop never reads it). Write-back (`sram-sync.ts`): player `saveSaveFiles` bytes on the
   30 s flush, tab hidden, EJS menu and exit; CRC-compared, atomic `DataDir.writeFile`; failures
   retried 1 s / 5 s / next flush, still failing at exit → OPFS `pending-saves/saves/…` +

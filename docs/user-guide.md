@@ -76,14 +76,18 @@ uploaded: the site is static files, your ROMs and saves stay on your computer.
   picker turned off (turn on `brave://flags/#file-system-access-api`, restart Brave).
 - **Systems:** NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, Mega Drive / Genesis, Master System,
   Game Gear, SG-1000, PlayStation (multi-disc `.m3u`: disc 1 only; prefer `.chd` for big discs), Atari 2600,
-  Atari 7800 and Atari Lynx (save states only: the Lynx cartridge EEPROM is not synced with the desktop). Games of
-  other systems in the folder are counted ("N games need the desktop app") but not listed. N64 / DS / PSP may
-  follow later; Dreamcast, PlayStation 2, GameCube and Wii stay desktop-only (EmulatorJS has no PS2 core).
+  Atari 7800, Atari Lynx (save states only: the Lynx cartridge EEPROM is not synced with the desktop), Nintendo 64 and
+  Nintendo DS. Games of other systems in the folder are counted ("N games need the desktop app") but not listed: PSP,
+  Dreamcast, PlayStation 2, GameCube and Wii need the desktop app.
+- **Nintendo 64 and Nintendo DS** play on Nostyra's own cores; there is no other core to choose in the browser. On the
+  DS the mouse, a finger or a pen touches the lower screen, and the bar with the buttons is at the top. Not in the
+  browser: closing the lid of the DS, rumble and the core options of the desktop's pause menu.
 - **Nostyra's own cores (Experimental):** Settings → Emulation → Core per system offers our core beside the EmulatorJS
-  one for all 13 systems. In-game saves go on in both; before the first switch they are copied to
+  one for the 13 other systems. In-game saves go on in both; before the first switch they are copied to
   `<file>.before-import-<core>`. With our cores the browser and the desktop app also share **save states** and the
   resume point, PlayStation memory card 2 and Lynx cartridge saves, if both use the same Data folder and the same
-  core. The choice itself is shared as well: what you pick in the desktop app also plays here. Discs start at once,
+  core. The choice itself is shared as well: what you pick in the desktop app also plays here (on the Nintendo 64 and DS the
+  browser always plays our core). Discs start at once,
   because only the parts the game asks for are read. The bar at the bottom (move the mouse) has Pause, Save state,
   Load state, Reset, Mute and Full screen. Not yet: changing discs, rumble.
 - **Data folder (saves, settings, controls, BIOS):** the first run asks where to keep it — **browser
@@ -97,7 +101,7 @@ uploaded: the site is static files, your ROMs and saves stay on your computer.
   Chrome / Edge ask for folder access again on later visits unless you choose "Allow on every visit".
 - **Not shared:** library, play history, favourites and covers (each edition keeps its own) and the save states
   of the EmulatorJS cores (they are `web-slot0..9` / `web-auto` in the same game folder; the desktop never lists them and
-  the browser never loads desktop states). A browser save whose size differs from the desktop's file is kept
+  the browser never loads desktop states). With the EmulatorJS cores, a browser save whose size differs from the desktop's file is kept
   as `save.web.srm`, which the desktop does not read. Play time from the browser joins the desktop's history
   once the desktop has scanned that ROM; a desktop app of v0.2.0 or earlier discards those browser play
   records, so update it first.
@@ -316,8 +320,9 @@ core's own reason when it gives one, e.g. "ROM isn't valid"; the launcher says "
 
 ### Choosing an emulator core (experimental)
 
-On desktop, Android and iOS, thirteen systems have a second emulator core, written for Nostyra. These cores are new and
-still being tested, so the usual core stays the default and nothing changes until you pick another one.
+On desktop, fifteen systems have a second emulator core, written for Nostyra. These cores are new and
+still being tested, so the usual core stays the default and nothing changes until you pick another one. On Android, iOS
+and the web you can choose for thirteen of them: the Nintendo 64 and the Nintendo DS have only the Nostyra core there.
 
 | System | Default core | Nostyra core |
 |---|---|---|
@@ -329,6 +334,8 @@ still being tested, so the usual core stays the default and nothing changes unti
 | Atari 2600, Atari 7800 | Stella, ProSystem | Nostyra Atari |
 | Atari Lynx | Handy | Nostyra Lynx |
 | PlayStation | PCSX ReARMed | Nostyra PS1 |
+| Nintendo 64 | Mupen64Plus-Next (desktop only) | Nostyra N64 |
+| Nintendo DS | melonDS DS (desktop only) | Nostyra DS |
 
 - **Switch**: **Settings → Emulation**, under **Core per system**. The choice is per system, not per game, and counts
   from the next Play. Nostyra cores come with the app; there is nothing to download.
@@ -353,6 +360,9 @@ Known limits:
 - **PlayStation: a save state of Nostyra PS1 holds both memory cards.** Loading one, Continue and rewinding take the
   cards back to that time, and what you saved in the game since then is gone. PCSX ReARMed does not do that. Read
   [Nostyra PS1](#nostyra-ps1-experimental) before you load an old state.
+- **Nintendo 64 and Nintendo DS: a save state of the Nostyra core holds the in-game save**, too. Loading one, Continue
+  and rewinding take it back to that time. See [Nostyra N64](#nostyra-n64-experimental) and
+  [Nostyra DS](#nostyra-ds-experimental).
 - **SNES games with a clock in the cartridge** (a handful): each core keeps its own time. The save itself is shared.
 - **Lynx games with the largest save chip** (2 KiB): Handy reads only the first half of the save, so going back to
   Handy may lose the second half. The first time you go back, the whole save is kept in
@@ -383,7 +393,7 @@ Known limits:
 Plain TOML files under `<data dir>/config/` (`%APPDATA%\Nostyra\data\config` on Windows),
 lowest precedence first: `global.toml`, `system/<system>.toml` (`snes`, `nes`, `gb`, `gbc`, `gba`, `n64`,
 `genesis`, `sms`, `gg`, `sg1000`, `psx`, `ps2`, `dreamcast`, `psp`, `nds`, `gc`, `wii`, `atari2600`, `atari7800`, `lynx`), `core/<core>.toml` (`snes9x`, `mesen`, `mgba` — shared by `gb`, `gbc`
-and `gba`, `mupen64plus-next`, `genesis_plus_gx` — shared by the four Sega systems, `pcsx-rearmed`, `flycast`, `ppsspp`, `melonds_ds`, `dolphin-emu` — shared by `gc` and `wii`, `stella`, `prosystem`, `handy`, `pcee2`, and `nostyra_snes`, `nostyra_nes`, `nostyra_gb`, `nostyra_gba`, `nostyra_sega`, `nostyra_atari`, `nostyra_lynx`, `nostyra_psx` for the Nostyra cores), `game/<system>/<ROM name> [<ID>].toml` (same name
+and `gba`, `mupen64plus-next`, `genesis_plus_gx` — shared by the four Sega systems, `pcsx-rearmed`, `flycast`, `ppsspp`, `melonds_ds`, `dolphin-emu` — shared by `gc` and `wii`, `stella`, `prosystem`, `handy`, `pcee2`, and `nostyra_snes`, `nostyra_nes`, `nostyra_gb`, `nostyra_gba`, `nostyra_sega`, `nostyra_atari`, `nostyra_lynx`, `nostyra_psx`, `nostyra_n64`, `nostyra_nds` for the Nostyra cores), `game/<system>/<ROM name> [<ID>].toml` (same name
 as the saves folder). Command-line
 flags beat every file. All files are optional; a bad value is ignored with a warning.
 
@@ -633,8 +643,9 @@ Systems:
 | Atari 7800 (ProSystem) | **Experimental** | 2 |
 | Atari Lynx (Nostyra Lynx) | **Experimental** | 1 player, others watch |
 | Every other system with a Nostyra core (Nostyra SNES, NES, GB, GBA, Sega, Atari, PS1) | **Experimental** | As with the system's default core above |
-| Atari Lynx (Handy), Nintendo DS | No (not rollback-safe / too slow to roll back) | — |
-| Nintendo 64, Dreamcast, PSP, GameCube, Wii, PlayStation 2 (OpenGL cores) | No | — |
+| Nintendo 64 (Nostyra N64) | **Experimental** | 4 |
+| Atari Lynx (Handy), Nintendo DS (both cores) | No (not rollback-safe / too slow to roll back; with Nostyra DS the pen would not reach the other player) | — |
+| Nintendo 64 (Mupen64Plus-Next), Dreamcast, PSP, GameCube, Wii, PlayStation 2 (OpenGL cores) | No | — |
 
 Known limits (v1): no joining after the host pressed Start; no reconnect (a dropped player rejoins a new room);
 GL systems are not supported; PlayStation, Atari 7800 and all Nostyra cores are Experimental; GB / GBC / GBA, Game Gear and Lynx rooms have one player
@@ -766,6 +777,25 @@ cores). No BIOS is needed.
 - Not yet: rumble pak, transfer pak, 64DD, texture packs, resolution / widescreen / core options, more than one
   player, Vulkan (ParaLLEl-RDP).
 
+#### Nostyra N64 (experimental)
+
+A Nintendo 64 core written for Nostyra. On desktop Mupen64Plus-Next stays the default; to switch, pick **Nostyra N64**
+under **Settings → Emulation → Core per system** ([more](#choosing-an-emulator-core-experimental)). On Android, iOS and
+the web it is the only core of the system.
+
+- **No OpenGL** and no extra files are needed. The picture has the size of the console and is not sharpened.
+- **In-game saves are shared** with Mupen64Plus-Next, with a backup before the first switch. Save states are not.
+- **Loading a state takes the in-game save back, too**, also with Continue and rewind: what you saved in the game since
+  then is gone. To keep it, first save a state in another slot.
+- **Rewind and run-ahead work** on desktop. The core keeps 256 MB of history unless you set another size; phones and
+  the web have no rewind for it.
+- **Memory card or rumble**: the first controller has both a Controller Pak and a motor. If a game does not rumble,
+  choose `rumble pak` in the options of the pause menu (desktop) and start the game again. Nobody has tried rumble on a
+  real controller yet.
+- **Android and iOS**: Z is on the left shoulder, and the four C buttons are around the right thumb. On Android the
+  sticks of a controller are not read, so play with the touch stick.
+- **Speed**: heavy scenes, for example in Rogue Squadron, may stutter on phones.
+
 ### Sega Dreamcast
 
 Played by **Flycast** (GPL-2.0-or-later; offered for download on the first Play, or Settings → Emulator cores).
@@ -875,6 +905,22 @@ The picture is drawn by the software renderer, so no OpenGL driver is needed.
 - Not yet: OpenGL renderer with up-scaling, your own BIOS / firmware (for encrypted dumps), DSi mode and
   DSiWare, GBA slot-2 games, a real microphone, rumble / sensors, Wi-Fi, the lid button, rotated / hybrid screen
   layouts, archives, Download Play / DSi DATs, `.dsv` save conversion, core options.
+
+#### Nostyra DS (experimental)
+
+A Nintendo DS core written for Nostyra. On desktop melonDS DS stays the default; to switch, pick **Nostyra DS** under
+**Settings → Emulation → Core per system** ([more](#choosing-an-emulator-core-experimental)). On Android, iOS and the web
+it is the only core of the system.
+
+- **Decrypted `.nds` files only**, as with melonDS DS. No BIOS or firmware file is needed.
+- **In-game saves are shared** with melonDS DS, with a backup before the first switch. Save states are not.
+- **Loading a state takes the in-game save back, too**, as with melonDS DS.
+- **Controls** are those above. On desktop R3 swaps the upper and the lower screen; there is no view side by side.
+- **Closing the lid**, which some puzzles ask for: **Close the lid** in the pause menu, on Android and iOS in the
+  in-game menu. On desktop it can have a hotkey (`toggle_lid`). Not in the browser.
+- **Android and iOS**: a finger on the lower screen is the pen. The button with the arrows changes the size of the
+  screens, and the choice is kept for each game and each way to hold the device. Hold the microphone button to blow.
+- **Not yet**: games that save on NAND or on 8 MiB flash, DSi mode, Wi-Fi, the GBA slot.
 
 ### Nintendo GameCube and Wii
 

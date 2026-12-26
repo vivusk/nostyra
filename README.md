@@ -13,15 +13,17 @@ you like: every file is identified by its content, and moving or renaming a ROM 
 | Mega Drive / Genesis, Master System, Game Gear, SG-1000 | Genesis Plus GX | ✅ | ✅ | ✅ | ✅ |
 | PlayStation | PCSX ReARMed | ✅ | ✅ | ✅ | ✅ |
 | Atari 2600 / 7800 / Lynx | Stella / ProSystem / Handy | ✅ | ✅ | ✅ | ✅ |
-| Nintendo 64 | Mupen64Plus-Next (OpenGL) | ✅ | | | |
-| Nintendo DS | melonDS DS | ✅ | | | |
+| Nintendo 64 | Mupen64Plus-Next (OpenGL) | ✅ | ✅ ¹ | ✅ ¹ | ✅ ¹ |
+| Nintendo DS | melonDS DS | ✅ | ✅ ¹ | ✅ ¹ | ✅ ¹ |
 | PSP | PPSSPP (OpenGL) | ✅ | | | |
 | Dreamcast | Flycast (OpenGL) | ✅ | | | |
 | GameCube / Wii | Dolphin (OpenGL) | ✅ | | | |
 | PlayStation 2 | PCEE2 / PCSX2 (your own BIOS) | ✅ | | | |
 
-The PlayStation and all cartridge systems except Nintendo DS and Nintendo 64 can also run on Nostyra's own cores, written from scratch in Rust
-(experimental; on desktop, Android and iOS). The cores above stay the default:
+¹ On Nostyra's own core, the only one there.
+
+The PlayStation and all cartridge systems can also run on Nostyra's own cores, written from scratch in Rust
+(experimental; on desktop, Android, iOS and the web). The cores above stay the default:
 [how to choose](docs/user-guide.md#choosing-an-emulator-core-experimental).
 
 Android and iOS bundle ARM64 builds of the default cores from the same source revisions.
