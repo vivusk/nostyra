@@ -117,10 +117,9 @@ impl Pages {
         }
     }
 
-    pub fn remove(&mut self, other: &Self) {
-        for (a, b) in self.0.iter_mut().zip(&other.0) {
-            *a &= !b;
-        }
+    /// The pages that both have.
+    pub fn both(&self, other: &Self) -> Self {
+        Self(std::array::from_fn(|i| self.0[i] & other.0[i]))
     }
 
     pub fn is_empty(&self) -> bool {

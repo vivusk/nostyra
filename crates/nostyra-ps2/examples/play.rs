@@ -1,7 +1,7 @@
 //! Runs a disc or a program without a window and says what happened.
 //!
 //! `play <file> [press=field:buttons,...] [fields=600] [every=60] [out=folder] [translated] [no-gpu]
-//! [dump=file for main memory] [state]`
+//! [dump=file for main memory] [state] [scene=field to list what is drawn in it]`
 
 mod common;
 
@@ -14,10 +14,13 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 /// The console owns its graphics card; this keeps a hand on it.
-struct Shared(Arc<Mutex<(Gpu, f64)>>);
+struct Shared(Arc<Mutex<(Gpu, f64)>>, Arc<std::sync::atomic::AtomicBool>);
 
 impl Chip for Shared {
     fn draw(&mut self, scene: Scene) {
+        if self.1.load(std::sync::atomic::Ordering::Relaxed) {
+            common::tell(&scene);
+        }
         let begun = Instant::now();
         let mut gpu = self.0.lock().expect("one thread");
         gpu.0.draw(scene);
@@ -44,6 +47,7 @@ fn main() -> Result<(), String> {
     let out = option("out").map(PathBuf::from);
 
     let mut console = Console::new();
+    let telling = Arc::new(std::sync::atomic::AtomicBool::new(false));
     if has("translated") {
         console.way = Way::Translated;
     }
@@ -53,7 +57,7 @@ fn main() -> Result<(), String> {
         let gpu = Gpu::new()?;
         println!("{}", gpu.name);
         let gpu = Arc::new(Mutex::new((gpu, 0.0)));
-        console.gs.chip = Some(Box::new(Shared(gpu.clone())));
+        console.gs.chip = Some(Box::new(Shared(gpu.clone(), telling.clone())));
         Some(gpu)
     };
     console.open(&path)?;
@@ -74,6 +78,10 @@ fn main() -> Result<(), String> {
         if let Some((_, buttons)) = presses.iter().rev().find(|(from, _)| *from <= field) {
             console.side.buttons = !buttons;
         }
+        telling.store(
+            number("scene", u64::MAX) == field,
+            std::sync::atomic::Ordering::Relaxed,
+        );
         let begun = Instant::now();
         console.run_field();
         times.push(begun.elapsed().as_secs_f64() * 1000.0);

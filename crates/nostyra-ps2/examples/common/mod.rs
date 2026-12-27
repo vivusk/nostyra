@@ -48,3 +48,39 @@ pub fn save_png(path: &Path, [width, height]: [u32; 2], rgba: &[u8]) -> std::io:
     }
     std::fs::write(path, out)
 }
+
+/// Lists what a scene does.
+pub fn tell(scene: &nostyra_ps2_libretro::gs::scene::Scene) {
+    use nostyra_ps2_libretro::gs::scene::Work;
+    println!("scene: {} looks", scene.looks.len());
+    for work in &scene.work {
+        match work {
+            Work::Pass(pass) => {
+                println!("  pass {:X?}", pass.target);
+                for run in &pass.runs {
+                    let l = &scene.looks[run.look as usize];
+                    println!(
+                        "    {}x {:?} cut {:?} flags {:X} test {:X} alpha {:X} fix {:X} mask {:X} \
+                         texture {:X}/{} format {:X} size {:X} clamp {:X?} filter {:X}",
+                        run.count, run.shape, run.scissor, l.flags, l.test, l.alpha, l.fix,
+                        l.mask, l.texture & 0x3FFF, l.texture >> 14, l.format, l.size, l.clamp,
+                        l.filter,
+                    );
+                    for corner in scene.corners[run.first as usize..].iter().take(3) {
+                        println!("      {corner:?}");
+                    }
+                }
+            }
+            Work::Upload(upload) => {
+                let blocks = &upload.blocks;
+                println!(
+                    "  upload {} blocks {:X?}.., {} parts",
+                    blocks.len(),
+                    &blocks[..blocks.len().min(8)],
+                    upload.parts.len()
+                );
+            }
+            other => println!("  {other:X?}"),
+        }
+    }
+}

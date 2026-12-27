@@ -65,11 +65,13 @@ struct Look {
 @group(0) @binding(5) var<storage, read> palettes: array<u32>;
 // Four words a tile: x and y, first entry, count; behind all of them the entries.
 @group(0) @binding(6) var<storage, read> lists: array<u32>;
+// The memory as it was before a shape that reads where it writes.
+@group(0) @binding(7) var<storage, read> copied: array<u32>;
 
 // A texel as red, green, blue, alpha.
 fn texel(look: u32, format: u32, base: u32, width: u32, x: u32, y: u32) -> vec4<i32> {
     let at = address(format, base, width, x, y);
-    let word = LOAD(at.x) >> at.y;
+    let word = LOAD_TEXEL(at.x) >> at.y;
     switch (format) {
         case 0x00u, 0x30u: { return from_32(word); }
         case 0x01u, 0x31u: {

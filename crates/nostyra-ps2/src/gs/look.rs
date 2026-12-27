@@ -79,6 +79,7 @@ impl Gs {
             self.open = Some(Pass {
                 target,
                 runs: Vec::new(),
+                own: Pages::default(),
             });
         }
         self.touched.read.join(&read);

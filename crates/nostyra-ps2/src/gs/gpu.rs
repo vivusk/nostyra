@@ -77,6 +77,8 @@ struct Buffers {
     lists: Growing,
     data: Growing,
     between: wgpu::Buffer,
+    /// Pages of `memory` as they were before a shape that reads where it writes.
+    copied: wgpu::Buffer,
     shown: wgpu::Buffer,
 }
 
@@ -165,6 +167,7 @@ impl Gpu {
             entry(4, READ, false),
             entry(5, READ, false),
             entry(6, READ, false),
+            entry(7, READ, false),
         ]);
         let work_layout = layout(&[
             entry(0, uniform, true),
@@ -199,6 +202,7 @@ impl Gpu {
             lists: growing("lists"),
             data: growing("data"),
             between: storage(&device, "between", MOVED),
+            copied: storage(&device, "copied", WORDS as u64 * 4),
             shown: storage(&device, "shown", SHOWN),
         };
         Self {
@@ -341,6 +345,19 @@ struct Step<'a> {
     size: [u32; 2],
 }
 
+/// The bytes of a set of pages: beginning and length, neighbours joined.
+fn ranges(pages: &Pages) -> Vec<(u64, u64)> {
+    let mut ranges: Vec<(u64, u64)> = Vec::new();
+    for page in (0..PAGES).filter(|page| pages.has(*page as u32)) {
+        let at = (page * PAGE_BYTES) as u64;
+        match ranges.last_mut() {
+            Some((start, size)) if *start + *size == at => *size += PAGE_BYTES as u64,
+            _ => ranges.push((at, PAGE_BYTES as u64)),
+        }
+    }
+    ranges
+}
+
 /// Fills the uniform blocks of a scene.
 #[derive(Default)]
 struct Blocks(Vec<u8>);
@@ -356,6 +373,8 @@ impl Blocks {
 
 /// What a piece of work comes down to, before the bind groups exist.
 enum Planned {
+    /// Keeps a copy of pages.
+    Copy(Pages),
     Draw(Kind, u32, u32),
     Blocks(u32, u32),
     Parts(u32, u32),
@@ -371,7 +390,11 @@ impl Gpu {
                 Work::Pass(pass) => {
                     let Tiles { mut first, count } = self.bins.add(pass, &scene.corners);
                     let target = pass.target;
-                    let kind = Kind::of(target.format, target.depth_format);
+                    let own = !pass.own.is_empty();
+                    let kind = Kind::of(target.format, target.depth_format, own);
+                    if own {
+                        planned.push(Planned::Copy(pass.own));
+                    }
                     let end = first + count;
                     while first < end {
                         let count = (end - first).min(MOST_GROUPS);
@@ -505,6 +528,7 @@ impl Chip for Gpu {
                 &b.looks.buffer,
                 &b.palettes.buffer,
                 &b.lists.buffer,
+                &b.copied,
             ],
         );
         let upload = self.group(&self.work_layout, &[uniforms, &b.memory, &b.data.buffer]);
@@ -512,15 +536,27 @@ impl Chip for Gpu {
         let show = self.group(&self.show_layout, &[uniforms, &b.memory, &b.shown]);
 
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        let mut pass = encoder.begin_compute_pass(&Default::default());
-        let mut run = |step: Step| {
-            pass.set_pipeline(step.pipeline);
-            pass.set_bind_group(0, step.group, &[step.uniform]);
-            pass.dispatch_workgroups(step.size[0], step.size[1], 1);
-        };
+        let mut pass = encoder
+            .begin_compute_pass(&Default::default())
+            .forget_lifetime();
         let pipelines = &self.pipelines;
         for step in planned {
+            let mut run = |step: Step| {
+                pass.set_pipeline(step.pipeline);
+                pass.set_bind_group(0, step.group, &[step.uniform]);
+                pass.dispatch_workgroups(step.size[0], step.size[1], 1);
+            };
             let (pipeline, group, uniform, size) = match step {
+                Planned::Copy(pages) => {
+                    drop(pass);
+                    for (at, size) in ranges(&pages) {
+                        encoder.copy_buffer_to_buffer(&b.memory, at, &b.copied, at, size);
+                    }
+                    pass = encoder
+                        .begin_compute_pass(&Default::default())
+                        .forget_lifetime();
+                    continue;
+                }
                 Planned::Draw(kind, block, count) => {
                     (&pipelines.draw[&kind], &draw, block, [count, 1])
                 }
@@ -556,10 +592,7 @@ impl Chip for Gpu {
     #[cfg(not(target_arch = "wasm32"))]
     fn read(&mut self, pages: &Pages, memory: &mut [u32]) -> bool {
         let list: Vec<usize> = (0..PAGES).filter(|page| pages.has(*page as u32)).collect();
-        let ranges: Vec<_> = list
-            .iter()
-            .map(|page| ((page * PAGE_BYTES) as u64, PAGE_BYTES as u64))
-            .collect();
+        let ranges = ranges(pages);
         let size = (list.len() * PAGE_BYTES) as u64;
         let Some(bytes) = self.fetch(&self.buffers.memory, &ranges, size) else {
             return false;

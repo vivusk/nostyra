@@ -226,7 +226,7 @@ impl Gs {
 
     /// Ends the pass in the making.
     pub(crate) fn close(&mut self) {
-        let Some(pass) = self.open.take() else {
+        let Some(mut pass) = self.open.take() else {
             return;
         };
         self.look_changed = true;
@@ -238,6 +238,7 @@ impl Gs {
                 self.stale[page as usize / 2] |= 0xFFFF_FFFF << (page % 2 * 32);
             }
         }
+        pass.own = self.touched.read.both(&self.touched.written);
         self.counts.passes += 1;
         self.scene.work.push(Work::Pass(pass));
         self.uploaded = Pages::default();

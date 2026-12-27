@@ -9,16 +9,19 @@ pub struct Kind {
     pub frame_24: bool,
     pub depth_16: bool,
     pub depth_24: bool,
+    /// The texture is read from a copy, as the shape itself writes there.
+    pub own: bool,
 }
 
 impl Kind {
-    pub fn of(format: u32, depth_format: u32) -> Self {
+    pub fn of(format: u32, depth_format: u32, own: bool) -> Self {
         let is_16 = |format: u32| matches!(format & 15, 2 | 10);
         Self {
             frame_16: is_16(format),
             frame_24: format & 15 == 1,
             depth_16: is_16(depth_format),
             depth_24: depth_format & 15 == 1,
+            own,
         }
     }
 }
@@ -41,13 +44,18 @@ fn STORE(at: u32, value: u32) { memory[at] = value; }
 fn STORE_PART(at: u32, mask: u32, value: u32) { memory[at] = (memory[at] & ~mask) | value; }
 "
     };
+    let texels = if kind.own {
+        "fn LOAD_TEXEL(at: u32) -> u32 { return copied[at]; }\n"
+    } else {
+        "fn LOAD_TEXEL(at: u32) -> u32 { return LOAD(at); }\n"
+    };
     let body = include_str!("wgsl/draw.wgsl")
         .replace("MEMORY_WORD", if shared { "atomic<u32>" } else { "u32" })
         .replace("IS_FRAME_16", &kind.frame_16.to_string())
         .replace("IS_FRAME_24", &kind.frame_24.to_string())
         .replace("IS_DEPTH_16", &kind.depth_16.to_string())
         .replace("IS_DEPTH_24", &kind.depth_24.to_string());
-    [MEMORY, functions, &body].concat()
+    [MEMORY, functions, texels, &body].concat()
 }
 
 pub fn upload() -> &'static str {
