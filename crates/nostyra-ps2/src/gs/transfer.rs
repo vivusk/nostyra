@@ -53,6 +53,47 @@ impl Transfer {
     }
 }
 
+/// A pixel of a picture as it comes in, `BITS` each.
+#[inline(always)]
+fn pixel<const BITS: usize>(data: &[u8], number: usize) -> u32 {
+    let at = number * BITS / 8;
+    let byte = |i: usize| u32::from(data[at + i]) << (i * 8);
+    match BITS {
+        32 => byte(0) | byte(1) | byte(2) | byte(3),
+        24 => byte(0) | byte(1) | byte(2),
+        16 => byte(0) | byte(1),
+        8 => byte(0),
+        _ => byte(0) >> (number % 2 * 4) & 15,
+    }
+}
+
+/// Puts a whole line of a block. In every format the pixels eight further on, if there are
+/// any, are in the same words, and in each word at the same distance from each other.
+#[inline(always)]
+fn put_line<const BITS: usize, const EIGHTS: usize>(
+    words: &mut [u32; 64],
+    masks: &mut [u32; 64],
+    line: &[u16; 32],
+    data: &[u8],
+) {
+    let mut bytes = [0; 32];
+    let size = EIGHTS * BITS;
+    bytes[..size].copy_from_slice(&data[..size]);
+    let mut mask = 0;
+    for eight in 0..EIGHTS {
+        mask |= u32::MAX >> (32 - BITS) << (eight * 32 / EIGHTS);
+    }
+    for (i, place) in line[..8].iter().enumerate() {
+        let (word, shift) = (usize::from(place >> 5) & 63, place & 31);
+        let mut value = 0;
+        for eight in 0..EIGHTS {
+            value |= pixel::<BITS>(&bytes, i + eight * 8) << (eight * 32 / EIGHTS);
+        }
+        words[word] = words[word] & !(mask << shift) | value << shift;
+        masks[word] |= mask << shift;
+    }
+}
+
 impl Gs {
     pub(super) fn start_transfer(&mut self) {
         self.finish_transfer();
@@ -94,33 +135,16 @@ impl Gs {
             &joined[..]
         };
         let count = data.len() * 8 / pixel_bits as usize;
-        let mask = if pixel_bits == 32 {
-            u32::MAX
-        } else {
-            (1 << pixel_bits) - 1
-        };
         let mut used = 0;
         while used < count && transfer.active {
             let left = (transfer.size[0] - transfer.x) as usize;
             let run = left.min(count - used);
             match pixel_bits {
-                32 => self.put_run(&mut transfer, run, mask, |i| {
-                    let at = (used + i) * 4;
-                    u32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]])
-                }),
-                24 => self.put_run(&mut transfer, run, mask, |i| {
-                    let at = (used + i) * 3;
-                    u32::from_le_bytes([data[at], data[at + 1], data[at + 2], 0])
-                }),
-                16 => self.put_run(&mut transfer, run, mask, |i| {
-                    let at = (used + i) * 2;
-                    u32::from(u16::from_le_bytes([data[at], data[at + 1]]))
-                }),
-                8 => self.put_run(&mut transfer, run, mask, |i| u32::from(data[used + i])),
-                _ => self.put_run(&mut transfer, run, mask, |i| {
-                    let at = used + i;
-                    u32::from(data[at / 2]) >> (at % 2 * 4) & 15
-                }),
+                32 => self.put_run::<32>(&mut transfer, run, data, used),
+                24 => self.put_run::<24>(&mut transfer, run, data, used),
+                16 => self.put_run::<16>(&mut transfer, run, data, used),
+                8 => self.put_run::<8>(&mut transfer, run, data, used),
+                _ => self.put_run::<4>(&mut transfer, run, data, used),
             }
             used += run;
             transfer.x += run as u32;
@@ -142,14 +166,15 @@ impl Gs {
         }
     }
 
-    /// Puts pixels of one line where they belong, from the transfer's place on.
+    /// Puts pixels of one line where they belong, from the transfer's place on. They begin
+    /// with pixel `first` of the data.
     #[inline(always)]
-    fn put_run(
+    fn put_run<const BITS: usize>(
         &mut self,
         transfer: &mut Transfer,
         count: usize,
-        mask: u32,
-        value: impl Fn(usize) -> u32,
+        data: &[u8],
+        first: usize,
     ) {
         let format = transfer.format;
         let across = 1 << block_shape(format).0;
@@ -163,11 +188,23 @@ impl Gs {
             let block = block_of(format, transfer.base, transfer.width, x, y);
             let at = self.entry(transfer, block);
             let masks = &mut transfer.blocks[at].1;
-            let words = &mut self.memory[block as usize * 64..][..64];
-            for (i, place) in line[inside as usize..][..run].iter().enumerate() {
-                let (word, shift) = (usize::from(place >> 5) & 63, place & 31);
-                words[word] = words[word] & !(mask << shift) | value(done + i) << shift;
-                masks[word] |= mask << shift;
+            let words = &mut self.memory.as_chunks_mut::<64>().0[block as usize];
+            let begins = (first + done) * BITS;
+            if run == across as usize && begins.is_multiple_of(8) {
+                let data = &data[begins / 8..];
+                match run {
+                    8 => put_line::<BITS, 1>(words, masks, line, data),
+                    16 => put_line::<BITS, 2>(words, masks, line, data),
+                    _ => put_line::<BITS, 4>(words, masks, line, data),
+                }
+            } else {
+                let mask = u32::MAX >> (32 - BITS);
+                for (i, place) in line[inside as usize..][..run].iter().enumerate() {
+                    let (word, shift) = (usize::from(place >> 5) & 63, place & 31);
+                    let value = pixel::<BITS>(data, first + done + i);
+                    words[word] = words[word] & !(mask << shift) | value << shift;
+                    masks[word] |= mask << shift;
+                }
             }
             done += run;
         }
@@ -351,16 +388,7 @@ impl Gs {
         } else {
             (1 << pixel_bits) - 1
         };
-        let mut transfer = Transfer {
-            active: true,
-            format: to[2],
-            base: to[0],
-            width: to[1],
-            left: to[3],
-            top: to[4],
-            size,
-            ..Transfer::default()
-        };
+        let mut transfer = Transfer::default();
         for y in 0..size[1] {
             for x in 0..size[0] {
                 // The order matters where source and target overlap.
@@ -374,8 +402,12 @@ impl Gs {
                     (from[4] + y) & 2047,
                 );
                 let value = self.memory[word] >> shift & mask;
-                (transfer.x, transfer.y) = (x, y);
-                self.put_run(&mut transfer, 1, mask, |_| value);
+                let (x, y) = ((to[3] + x) & 2047, (to[4] + y) & 2047);
+                let (word, shift) = address(to[2], to[0], to[1], x, y);
+                let at = self.entry(&mut transfer, word as u32 / 64);
+                transfer.blocks[at].1[word % 64] |= mask << shift;
+                let word = &mut self.memory[word];
+                *word = *word & !(mask << shift) | value << shift;
             }
         }
         self.upload(&transfer.blocks);
@@ -384,5 +416,47 @@ impl Gs {
     /// Whether a picture on its way in has pixels of 24 bits, three to twelve bytes.
     pub fn receives_24(&self) -> bool {
         matches!(self.transfer.format, CT24 | Z24)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::memory::CT32;
+    use super::super::memory::{CT16, CT16S, T4, T4HH, T4HL, T8, T8H, Z16, Z16S, Z32};
+    use super::*;
+
+    /// Pictures in every format, at places where their lines begin and end inside of blocks
+    /// and where they fill them, come in as `address` says.
+    #[test]
+    fn pictures_come_in_pixel_by_pixel() {
+        let formats = [
+            CT32, CT24, CT16, CT16S, T8, T4, T8H, T4HL, T4HH, Z32, Z24, Z16, Z16S,
+        ];
+        for format in formats {
+            for (left, size) in [(0, [64, 20]), (6, [70, 18]), (32, [32, 16])] {
+                let bits = depth(format).0;
+                let bytes = (size[0] * size[1] * bits / 8) as usize;
+                let data: Vec<u8> = (0..bytes).map(|i| (i * 37 + i / 251) as u8).collect();
+                let mut gs = Gs::new();
+                gs.memory.fill(0x1234_5678);
+                let mut wanted = gs.memory.clone();
+                for i in 0..size[0] * size[1] {
+                    let at = (i * bits) as usize;
+                    let byte = |n: usize| u32::from(data.get(at / 8 + n).copied().unwrap_or(0));
+                    let word = byte(0) | byte(1) << 8 | byte(2) << 16 | byte(3) << 24;
+                    let mask = u32::MAX >> (32 - bits);
+                    let (x, y) = (left + i % size[0], 5 + i / size[0]);
+                    let (place, shift) = address(format, 32, 2, x, y);
+                    let value = word >> (at % 8) & mask;
+                    wanted[place] = wanted[place] & !(mask << shift) | value << shift;
+                }
+                gs.write(0x50, u64::from(32 | 2 << 16 | format << 24) << 32);
+                gs.write(0x51, u64::from(left | 5 << 16) << 32);
+                gs.write(0x52, u64::from(size[0]) | u64::from(size[1]) << 32);
+                gs.write(0x53, 0);
+                gs.receive(&data);
+                assert!(gs.memory == wanted, "format {format:X} from {left} on");
+            }
+        }
     }
 }
