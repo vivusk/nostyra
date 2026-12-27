@@ -10,9 +10,12 @@ use crate::cpu::Cpu;
 
 /// The longest round that is looked for, in cycles.
 const LONGEST_ROUND: i32 = 12_000;
-/// Slices to let pass at most after a look for nothing: in code that has waited before,
-/// and elsewhere.
-const PAUSES: [u32; 2] = [8, 256];
+/// Cycles after which the state to compare with is taken anew for the first time.
+const FIRST_LOOK: i32 = 1000;
+/// Slices to let pass at most after a look for nothing: anywhere, and in code that has
+/// waited before. The two are counted apart, so that a game that waits after much work is
+/// seen at once.
+const PAUSES: [u32; 2] = [256, 8];
 
 #[derive(Default)]
 pub struct Rounds {
@@ -24,10 +27,11 @@ pub struct Rounds {
     before: Vec<(u32, u32)>,
     /// Cycles of a round. 0 when none is known.
     length: i32,
-    /// Where blocks of such loops began.
+    /// Where blocks of such loops began, and the longest round of them.
     known: HashSet<u32>,
-    pause: u32,
-    last_pause: u32,
+    longest: i32,
+    pause: [u32; 2],
+    last_pause: [u32; 2],
     pub off: bool,
 }
 
@@ -44,8 +48,8 @@ impl Rounds {
     pub fn end(&mut self) {
         if self.length != 0 {
             self.length = 0;
-            self.pause = 0;
-            self.last_pause = 0;
+            self.pause = [0; 2];
+            self.last_pause = [0; 2];
         }
     }
 }
@@ -80,11 +84,13 @@ impl Console {
             return;
         }
         if self.rounds.length == 0 {
-            if self.rounds.pause > 0 {
-                self.rounds.pause -= 1;
+            let been_here = self.rounds.known.contains(&self.cpu.pc);
+            let pause = &mut self.rounds.pause[usize::from(been_here)];
+            if *pause > 0 {
+                *pause -= 1;
                 return;
             }
-            self.look_for_rounds();
+            self.look_for_rounds(been_here);
         }
         let length = self.rounds.length;
         if length != 0 && self.cpu.slice > length {
@@ -94,12 +100,16 @@ impl Console {
         }
     }
 
-    fn look_for_rounds(&mut self) {
-        let been_here = self.rounds.known.contains(&self.cpu.pc);
+    fn look_for_rounds(&mut self, been_here: bool) {
+        let limit = if been_here {
+            FIRST_LOOK + 2 * self.rounds.longest
+        } else {
+            2 * LONGEST_ROUND
+        };
         let mut blocks = Vec::new();
         self.rounds.watching = true;
         self.rounds.reached_out = false;
-        let length = self.watch(&mut blocks);
+        let length = self.watch(&mut blocks, limit);
         self.rounds.watching = false;
         self.rounds.before.clear();
         if let Some(length) = length {
@@ -107,24 +117,27 @@ impl Console {
             // A few loops are plenty; more would be a mistake that grows.
             if self.rounds.known.len() > 10_000 {
                 self.rounds.known.clear();
+                self.rounds.longest = 0;
             }
+            self.rounds.longest = self.rounds.longest.max(length);
             self.rounds.known.extend(blocks);
         } else {
-            let longest = PAUSES[usize::from(!been_here)];
-            self.rounds.last_pause = (self.rounds.last_pause * 2).clamp(1, longest);
-            self.rounds.pause = self.rounds.last_pause;
+            let i = usize::from(been_here);
+            let pause = (self.rounds.last_pause[i] * 2).clamp(1, PAUSES[i]);
+            self.rounds.last_pause[i] = pause;
+            self.rounds.pause[i] = pause;
         }
     }
 
     /// Goes on by interpreting until the state from a moment ago comes back; gives the
     /// cycles between.
-    fn watch(&mut self, blocks: &mut Vec<u32>) -> Option<i32> {
+    fn watch(&mut self, blocks: &mut Vec<u32>, limit: i32) -> Option<i32> {
         let start = self.cpu.slice;
         let mut old = self.cpu.clone();
-        let mut next_look = 1000;
+        let mut next_look = FIRST_LOOK;
         while self.interpret_block() {
             let gone = start - self.cpu.slice;
-            if self.rounds.reached_out || self.cpu.slice <= 0 || gone > 2 * LONGEST_ROUND {
+            if self.rounds.reached_out || self.cpu.slice <= 0 || gone > limit {
                 return None;
             }
             blocks.push(self.cpu.pc);

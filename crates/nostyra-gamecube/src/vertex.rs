@@ -2,101 +2,59 @@
 
 use crate::scene::VERTEX_HEAD;
 
-/// The descriptors of a draw.
-pub struct Layout<'a> {
-    pub cp: &'a [u32; 256],
-    pub format: usize,
-    pub coordinates: usize,
+/// The longest vertex for the GPU: the head and eight texture coordinates.
+const LONGEST: usize = VERTEX_HEAD + 8 * 8;
+/// Where the parts lie in it.
+const NORMAL: usize = 12;
+const COLOURS: usize = 24;
+const MATRICES: usize = 32;
+
+/// How the numbers of a part are written.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    U8,
+    I8,
+    U16,
+    I16,
+    Float,
+    Colour(u8),
 }
 
-/// Reads numbers from the stream or from an array in memory.
-struct Reader<'a> {
-    data: &'a [u8],
-    at: usize,
-}
-
-impl Reader<'_> {
-    fn u8(&mut self) -> u32 {
-        let value = self.data.get(self.at).copied().unwrap_or(0);
-        self.at += 1;
-        u32::from(value)
-    }
-
-    fn u16(&mut self) -> u32 {
-        self.u8() << 8 | self.u8()
-    }
-
-    fn number(&mut self, kind: u32, scale: f32) -> f32 {
-        match kind & 7 {
-            0 => self.u8() as f32 * scale,
-            1 => f32::from(self.u8() as i8) * scale,
-            2 => self.u16() as f32 * scale,
-            3 => f32::from(self.u16() as i16) * scale,
-            _ => f32::from_bits(self.u16() << 16 | self.u16()),
-        }
-    }
-
-    fn colour(&mut self, kind: u32) -> [u8; 4] {
-        let wide = |value: u32, bits: u32| (value * 255 / ((1 << bits) - 1)) as u8;
-        match kind & 7 {
-            0 => {
-                let v = self.u16();
-                [wide(v >> 11, 5), wide(v >> 5 & 63, 6), wide(v & 31, 5), 255]
-            }
-            1 | 2 => {
-                let c = [self.u8() as u8, self.u8() as u8, self.u8() as u8, 255];
-                self.at += usize::from(kind & 7 == 2);
-                c
-            }
-            3 => {
-                let v = self.u16();
-                [
-                    wide(v >> 12, 4),
-                    wide(v >> 8 & 15, 4),
-                    wide(v >> 4 & 15, 4),
-                    wide(v & 15, 4),
-                ]
-            }
-            4 => {
-                let v = self.u8() << 16 | self.u16();
-                [
-                    wide(v >> 18, 6),
-                    wide(v >> 12 & 63, 6),
-                    wide(v >> 6 & 63, 6),
-                    wide(v & 63, 6),
-                ]
-            }
-            _ => [
-                self.u8() as u8,
-                self.u8() as u8,
-                self.u8() as u8,
-                self.u8() as u8,
-            ],
-        }
-    }
-}
-
-/// How one part of a vertex is given.
+/// One part of a vertex.
 #[derive(Clone, Copy)]
-struct Part {
-    how: u32,
-    kind: u32,
-    count: usize,
+struct Step {
+    /// 1: it stands in the stream itself; 2 and 3: an index of one or two bytes does.
+    how: u8,
+    kind: Kind,
+    /// Numbers that are wanted.
+    count: u8,
+    /// Bytes to pass in the stream.
+    bytes: u8,
+    /// Which array the index is for.
+    array: u8,
+    /// Where it goes.
+    to: u8,
     scale: f32,
-    array: usize,
 }
 
-pub struct Decoder<'a> {
-    ram: &'a [u8],
-    cp: &'a [u32; 256],
-    matrix_flags: u32,
-    matrices: [u8; 9],
-    position: Part,
-    normal: Part,
-    separate_normals: bool,
-    colours: [Part; 2],
-    textures: [Part; 8],
-    coordinates: usize,
+/// The registers that say what vertices look like.
+type Key = [u32; 5];
+
+/// What to do for each vertex of one format.
+#[derive(Default)]
+pub struct Decoder {
+    key: Option<Key>,
+    steps: Vec<Step>,
+}
+
+fn component(kind: u32) -> (Kind, usize) {
+    match kind & 7 {
+        0 => (Kind::U8, 1),
+        1 => (Kind::I8, 1),
+        2 => (Kind::U16, 2),
+        3 => (Kind::I16, 2),
+        _ => (Kind::Float, 4),
+    }
 }
 
 fn scaled(kind: u32, fraction: u32) -> f32 {
@@ -107,151 +65,186 @@ fn scaled(kind: u32, fraction: u32) -> f32 {
     }
 }
 
-impl<'a> Decoder<'a> {
-    pub fn new(layout: &Layout<'a>, ram: &'a [u8]) -> Self {
-        let cp = layout.cp;
-        let (low, high) = (cp[0x50], cp[0x60]);
-        let (a, b, c) = (
-            cp[0x70 + layout.format],
-            cp[0x80 + layout.format],
-            cp[0x90 + layout.format],
-        );
-        let mut matrices = [0; 9];
-        for (i, matrix) in matrices.iter_mut().enumerate() {
-            let word = cp[if i < 5 { 0x30 } else { 0x40 }];
-            *matrix = (word >> (6 * (i % 5)) & 63) as u8;
-        }
-        let normal_kind = a >> 10 & 7;
-        let normal_scale = match normal_kind {
-            1 => 1.0 / 64.0,
-            3 => 1.0 / 16384.0,
-            _ => 1.0,
-        };
-        // Count, format and fraction of each coordinate lie in three registers.
-        let texture = |i: usize| {
-            let (bits, fraction) = match i {
-                0 => (a >> 21, a >> 25),
-                1 => (b, b >> 4),
-                2 => (b >> 9, b >> 13),
-                3 => (b >> 18, b >> 22),
-                4 => (b >> 27, c),
-                5 => (c >> 5, c >> 9),
-                6 => (c >> 14, c >> 18),
-                _ => (c >> 23, c >> 27),
-            };
-            let kind = bits >> 1 & 7;
-            Part {
-                how: high >> (2 * i) & 3,
+fn steps([low, high, a, b, c]: Key) -> Vec<Step> {
+    let mut steps = Vec::new();
+    let mut add = |how: u32, kind: u32, counts: [usize; 2], scale: f32, array: u8, to: usize| {
+        let (kind, size) = component(kind);
+        if how & 3 != 0 {
+            steps.push(Step {
+                how: (how & 3) as u8,
                 kind,
-                count: 1 + (bits & 1) as usize,
-                scale: scaled(kind, fraction),
-                array: 4 + i,
+                count: counts[0] as u8,
+                bytes: (size * counts[1]) as u8,
+                array,
+                to: to as u8,
+                scale,
+            });
+        }
+    };
+    let position = 2 + (a & 1) as usize;
+    let scale = scaled(a >> 1, a >> 4);
+    add(low >> 9, a >> 1, [position; 2], scale, 0, 0);
+    let scale = match a >> 10 & 7 {
+        1 => 1.0 / 64.0,
+        3 => 1.0 / 16384.0,
+        _ => 1.0,
+    };
+    // Tangents are only passed over, and so are their indices.
+    let tangents = a >> 9 & 1 != 0;
+    let numbers = if tangents { 9 } else { 3 };
+    add(low >> 11, a >> 10, [3, numbers], scale, 1, NORMAL);
+    if tangents && a >> 31 != 0 && low >> 11 & 3 >= 2 {
+        let size = (low >> 11 & 3) as usize - 1;
+        add(1, 0, [0, 2 * size], 1.0, 1, NORMAL);
+    }
+    // Count, format and fraction of each coordinate lie in three registers.
+    for (i, (bits, fraction)) in [
+        (a >> 21, a >> 25),
+        (b, b >> 4),
+        (b >> 9, b >> 13),
+        (b >> 18, b >> 22),
+        (b >> 27, c),
+        (c >> 5, c >> 9),
+        (c >> 14, c >> 18),
+        (c >> 23, c >> 27),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (kind, count) = (bits >> 1, 1 + (bits & 1) as usize);
+        let to = VERTEX_HEAD + 8 * i;
+        let scale = scaled(kind, fraction);
+        add(high >> (2 * i), kind, [count; 2], scale, 4 + i as u8, to);
+    }
+    // Colours stand between the normal and the coordinates.
+    let before = steps.iter().filter(|step| step.array < 2).count();
+    for i in (0..2).rev() {
+        let how = (low >> (13 + 2 * i) & 3) as u8;
+        let kind = (a >> (14 + 4 * i) & 7) as u8;
+        if how != 0 {
+            let step = Step {
+                how,
+                kind: Kind::Colour(kind),
+                count: 1,
+                bytes: [2, 3, 4, 2, 3, 4, 4, 4][usize::from(kind)],
+                array: 2 + i as u8,
+                to: (COLOURS + 4 * i) as u8,
+                scale: 1.0,
+            };
+            steps.insert(before, step);
+        }
+    }
+    steps
+}
+
+fn colour(kind: u8, data: &[u8]) -> [u8; 4] {
+    let wide = |value: u32, bits: u32| (value * 255 / ((1 << bits) - 1)) as u8;
+    let byte = |i: usize| data.get(i).copied().unwrap_or(0);
+    let word = |bytes: usize| (0..bytes).fold(0, |v, i| v << 8 | u32::from(byte(i)));
+    match kind {
+        0 => {
+            let v = word(2);
+            [wide(v >> 11, 5), wide(v >> 5 & 63, 6), wide(v & 31, 5), 255]
+        }
+        1 | 2 => [byte(0), byte(1), byte(2), 255],
+        3 => [12, 8, 4, 0].map(|shift| wide(word(2) >> shift & 15, 4)),
+        4 => [18, 12, 6, 0].map(|shift| wide(word(3) >> shift & 63, 6)),
+        _ => [byte(0), byte(1), byte(2), byte(3)],
+    }
+}
+
+impl Step {
+    /// Reads the part at the start of `data` into its place of a vertex.
+    fn read(&self, data: &[u8], vertex: &mut [u8; LONGEST]) {
+        fn each<const N: usize>(data: &[u8], to: &mut [u8], number: impl Fn([u8; N]) -> f32) {
+            let to = to.as_chunks_mut::<4>().0;
+            for (to, from) in to.iter_mut().zip(data.as_chunks::<N>().0) {
+                *to = number(*from).to_le_bytes();
             }
+        }
+        let (to, scale) = (usize::from(self.to), self.scale);
+        let Some(to) = vertex.get_mut(to..to + 4 * usize::from(self.count)) else {
+            return;
         };
-        let colour = |i: usize| Part {
-            how: low >> (13 + 2 * i) & 3,
-            kind: a >> (14 + 4 * i) & 7,
-            count: 1,
-            scale: 1.0,
-            array: 2 + i,
-        };
-        Self {
-            ram,
-            cp,
-            matrix_flags: low & 0x1FF,
-            matrices,
-            position: Part {
-                how: low >> 9 & 3,
-                kind: a >> 1 & 7,
-                count: 2 + (a & 1) as usize,
-                scale: scaled(a >> 1, a >> 4),
-                array: 0,
-            },
-            normal: Part {
-                how: low >> 11 & 3,
-                kind: normal_kind,
-                count: if a >> 9 & 1 != 0 { 9 } else { 3 },
-                scale: normal_scale,
-                array: 1,
-            },
-            separate_normals: a >> 31 != 0 && a >> 9 & 1 != 0,
-            colours: [colour(0), colour(1)],
-            textures: std::array::from_fn(texture),
-            coordinates: layout.coordinates,
+        match self.kind {
+            Kind::Float => each(data, to, f32::from_be_bytes),
+            Kind::I16 => each(data, to, |b| f32::from(i16::from_be_bytes(b)) * scale),
+            Kind::U16 => each(data, to, |b| f32::from(u16::from_be_bytes(b)) * scale),
+            Kind::I8 => each(data, to, |[b]| f32::from(b as i8) * scale),
+            Kind::U8 => each(data, to, |[b]| f32::from(b) * scale),
+            Kind::Colour(kind) => to.copy_from_slice(&colour(kind, data)),
+        }
+    }
+}
+
+impl Decoder {
+    /// Gets ready for vertices of a format.
+    pub fn prepare(&mut self, cp: &[u32; 256], format: usize) {
+        let key = [
+            cp[0x50],
+            cp[0x60],
+            cp[0x70 + format],
+            cp[0x80 + format],
+            cp[0x90 + format],
+        ];
+        if self.key != Some(key) {
+            self.key = Some(key);
+            self.steps = steps(key);
         }
     }
 
-    /// Follows an index, or stays in the stream.
-    fn part<T>(
+    /// Appends `count` vertices of the stream, with so many texture coordinates.
+    pub fn decode(
         &self,
-        stream: &mut Reader<'_>,
-        part: Part,
-        read: impl FnOnce(&mut Reader<'_>) -> T,
-    ) -> Option<T> {
-        let index = match part.how {
-            0 => return None,
-            1 => return Some(read(stream)),
-            2 => stream.u8() as usize,
-            _ => stream.u16() as usize,
-        };
-        let base = (self.cp[0xA0 + part.array] & 0x3FF_FFFF) as usize;
-        let stride = (self.cp[0xB0 + part.array] & 0xFF) as usize;
-        Some(read(&mut Reader {
-            data: self.ram,
-            at: base + index * stride,
-        }))
-    }
-
-    /// Appends `count` vertices of the stream.
-    pub fn decode(&self, data: &[u8], count: usize, out: &mut Vec<u8>) {
-        let mut stream = Reader { data, at: 0 };
-        out.reserve(count * (VERTEX_HEAD + 8 * self.coordinates));
+        cp: &[u32; 256],
+        ram: &[u8],
+        mut data: &[u8],
+        count: usize,
+        coordinates: usize,
+        out: &mut Vec<u8>,
+    ) {
+        let length = VERTEX_HEAD + 8 * coordinates;
+        let flags = self.key.map_or(0, |key| key[0] & 0x1FF);
+        let mut vertex = [0; LONGEST];
+        vertex[COLOURS..MATRICES].fill(255);
+        // The first matrix is a word of its own, the others are bytes.
+        let matrix = |i: usize| MATRICES + if i == 0 { 0 } else { 3 + i };
+        for i in 0..9 {
+            let word = cp[if i < 5 { 0x30 } else { 0x40 }];
+            vertex[matrix(i)] = (word >> (6 * (i % 5)) & 63) as u8;
+        }
+        let arrays: [(usize, usize); 12] = std::array::from_fn(|i| {
+            let (base, stride) = (cp[0xA0 + i] & 0x3FF_FFFF, cp[0xB0 + i] & 0xFF);
+            (base as usize, stride as usize)
+        });
+        out.reserve(count * length);
         for _ in 0..count {
-            let mut matrices = self.matrices;
-            for (i, matrix) in matrices.iter_mut().enumerate() {
-                if self.matrix_flags >> i & 1 != 0 {
-                    *matrix = stream.u8() as u8 & 63;
+            for i in (0..9).filter(|i| flags != 0 && flags >> i & 1 != 0) {
+                if let Some((&number, rest)) = data.split_first() {
+                    vertex[matrix(i)] = number & 63;
+                    data = rest;
                 }
             }
-            let numbers = |r: &mut Reader<'_>, part: Part| {
-                let mut values = [0.0f32; 3];
-                for value in values.iter_mut().take(part.count.min(3)) {
-                    *value = r.number(part.kind, part.scale);
-                }
-                // Tangents are only passed over.
-                for _ in 3..part.count {
-                    r.number(part.kind, part.scale);
-                }
-                values
-            };
-            let position = self
-                .part(&mut stream, self.position, |r| numbers(r, self.position))
-                .unwrap_or_default();
-            let normal = self
-                .part(&mut stream, self.normal, |r| numbers(r, self.normal))
-                .unwrap_or_default();
-            if self.separate_normals && self.normal.how >= 2 {
-                stream.at += 2 * if self.normal.how == 2 { 1 } else { 2 };
-            }
-            for value in position.iter().chain(&normal) {
-                out.extend_from_slice(&value.to_le_bytes());
-            }
-            for part in self.colours {
-                let colour = self
-                    .part(&mut stream, part, |r| r.colour(part.kind))
-                    .unwrap_or([255; 4]);
-                out.extend_from_slice(&colour);
-            }
-            out.extend_from_slice(&u32::from(matrices[0]).to_le_bytes());
-            out.extend_from_slice(&matrices[1..9]);
-            for (i, &part) in self.textures.iter().enumerate() {
-                let values = self.part(&mut stream, part, |r| numbers(r, part));
-                if i < self.coordinates {
-                    let values = values.unwrap_or_default();
-                    out.extend_from_slice(&values[0].to_le_bytes());
-                    out.extend_from_slice(&values[1].to_le_bytes());
+            for step in &self.steps {
+                let passed = match step.how {
+                    1 => usize::from(step.bytes),
+                    how => usize::from(how) - 1,
+                };
+                let (own, rest) = data.split_at(passed.min(data.len()));
+                data = rest;
+                if step.how == 1 {
+                    step.read(own, &mut vertex);
+                } else {
+                    let index = own.iter().fold(0, |v, &b| v << 8 | usize::from(b));
+                    let (base, stride) = arrays[usize::from(step.array)];
+                    let at = base + index * stride;
+                    // Outside of memory it stays as the vertex before.
+                    if let Some(there) = ram.get(at..at + usize::from(step.bytes)) {
+                        step.read(there, &mut vertex);
+                    }
                 }
             }
+            out.extend_from_slice(&vertex[..length]);
         }
     }
 }

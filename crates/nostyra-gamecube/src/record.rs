@@ -10,7 +10,7 @@ use crate::scene::{
 };
 use crate::shader::rows;
 use crate::texture;
-use crate::vertex::{triangles, Decoder, Layout};
+use crate::vertex::{triangles, Decoder};
 use nostyra_core_kit::state_codec::StateCodec;
 
 struct Known {
@@ -37,6 +37,8 @@ pub struct Recorder {
     pub changed_pixel: bool,
     palettes: Vec<u8>,
     ready: Option<Draw>,
+    /// One for each vertex format.
+    decoders: [Decoder; 8],
     pub lines: u64,
 }
 
@@ -417,11 +419,6 @@ impl Gx {
             self.new_batch(ram);
         }
         let stride = VERTEX_HEAD + 8 * coordinates;
-        let layout = Layout {
-            cp: &self.cp,
-            format,
-            coordinates,
-        };
         let scene = &mut self.recorder.scene;
         let Some(Work::Draw(draw)) = scene.work.last_mut() else {
             return;
@@ -431,7 +428,9 @@ impl Gx {
             self.recorder.lines += 1;
             return;
         }
-        Decoder::new(&layout, ram).decode(data, count, &mut scene.vertices);
+        let decoder = &mut self.recorder.decoders[format & 7];
+        decoder.prepare(&self.cp, format & 7);
+        decoder.decode(&self.cp, ram, data, count, coordinates, &mut scene.vertices);
         draw.indices = scene.indices.len() as u32 - draw.first_index;
     }
 
