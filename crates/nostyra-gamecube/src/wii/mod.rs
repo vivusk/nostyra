@@ -92,6 +92,9 @@ fn moved_device(at: u32) -> Option<u32> {
     (at & 0xFFFF_F000 == 0x0D00_6000).then_some(at & 0x7FFF)
 }
 
+/// A stick this far from its middle is one that somebody moves.
+const MOVED: u16 = 0x4000;
+
 impl Console {
     /// One field with these controls. A player whose controller is not plugged in holds a
     /// remote without batteries.
@@ -103,6 +106,10 @@ impl Console {
             let is_there = input.devices[number] != NO_DEVICE && grip != Grip::Nothing;
             let held = is_there.then(|| hand.hold(number, input, grip));
             wii.ios.radio.hold(number, held);
+            let is_moved = |by: &i16| by.unsigned_abs() > MOVED;
+            if input.pads[number] != 0 || input.sticks[number].iter().any(is_moved) {
+                wii.ios.radio.wake(number);
+            }
         }
     }
 

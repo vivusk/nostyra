@@ -70,19 +70,13 @@ impl Radio {
     pub(super) fn call_console(&mut self, number: usize) {
         let (before, rest) = self.links.split_at_mut(number);
         let link = &mut rest[0];
-        let Some(held) = link.remote.held else {
-            if link.is_connected() {
-                // Its batteries are gone.
-                let [low, high] = link.handle().to_le_bytes();
-                link.end();
+        if link.remote.held.is_none() {
+            let handle = link.is_connected().then(|| link.handle().to_le_bytes());
+            link.switch_off();
+            if let Some([low, high]) = handle {
                 self.event(DISCONNECTED, &[0, low, high, 0x08]);
-            } else if link.state == State::Asleep {
-                link.state = State::Away;
             }
             return;
-        };
-        if link.state == State::Asleep && held.buttons != 0 {
-            link.state = State::Away;
         }
         let is_next = !before.iter().any(Link::is_on_the_way);
         if self.listens && link.state == State::Away && is_next {
@@ -232,7 +226,7 @@ impl Radio {
                 self.complete(command, &result);
             }
             0x0C03 => {
-                self.links.iter_mut().for_each(Link::end);
+                self.links.iter_mut().for_each(Link::restart);
                 self.listens = false;
                 self.data.packets.clear();
                 self.complete(command, &[0]);
@@ -347,7 +341,7 @@ impl Radio {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wii::radio::remote::{button, Held};
+    use crate::wii::radio::remote::Held;
 
     /// The remote whose call waits for an answer.
     fn caller(radio: &mut Radio) -> Option<usize> {
@@ -368,11 +362,14 @@ mod tests {
     #[test]
     fn remotes_come_in_the_order_of_their_players() {
         let mut radio = Radio::default();
-        for number in [0, 2, 3] {
+        for number in 0..4 {
             radio.hold(number, Some(Held::default()));
         }
         assert_eq!(caller(&mut radio), None);
         radio.command(&[0x1A, 0x0C, 1, 2]);
+        // Nobody touched the second one.
+        radio.wake(2);
+        radio.wake(3);
         for number in [0, 2, 3] {
             assert_eq!(caller(&mut radio), Some(number));
             accept(&mut radio, number);
@@ -388,6 +385,7 @@ mod tests {
         let mut radio = Radio::default();
         radio.hold(0, Some(Held::default()));
         radio.hold(1, Some(Held::default()));
+        radio.wake(1);
         radio.command(&[0x1A, 0x0C, 1, 2]);
         assert_eq!(caller(&mut radio), Some(0));
         accept(&mut radio, 0);
@@ -398,14 +396,13 @@ mod tests {
         accept(&mut radio, 1);
         radio.links[1].remote.order(&[0x11, 0x20]);
         assert_eq!(caller(&mut radio), None);
-        let buttons = button::A;
-        radio.hold(
-            0,
-            Some(Held {
-                buttons,
-                ..Held::default()
-            }),
-        );
+        // Nor does the chip's new beginning wake it.
+        radio.command(&[0x03, 0x0C, 0]);
+        radio.command(&[0x1A, 0x0C, 1, 2]);
+        assert_eq!(caller(&mut radio), Some(1));
+        accept(&mut radio, 1);
+        radio.links[1].remote.order(&[0x11, 0x20]);
+        radio.wake(0);
         assert_eq!(caller(&mut radio), Some(0));
     }
 }

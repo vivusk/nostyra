@@ -96,6 +96,13 @@ impl Radio {
         }
     }
 
+    /// Somebody uses the remote.
+    pub fn wake(&mut self, number: usize) {
+        if let Some(link) = self.links.get_mut(number) {
+            link.wake();
+        }
+    }
+
     pub fn rumbles(&self, number: usize) -> bool {
         self.links
             .get(number)

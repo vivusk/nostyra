@@ -38,7 +38,7 @@ pub enum State {
     /// The console was called and did not answer yet.
     Calling,
     Connected,
-    /// The console sent it away: it calls again when somebody presses a button.
+    /// Nobody used it yet, or the console sent it away: it calls once somebody does.
     Asleep,
 }
 
@@ -79,6 +79,17 @@ pub fn key(number: usize) -> [u8; 16] {
     [0x4E + number as u8; 16]
 }
 
+/// How a remote waits that nobody touched. The first player's is on from the start, so that
+/// nobody has to press a button to begin; the others as in reality, or a game would see four
+/// players wherever nobody says how many there are.
+pub fn resting(number: usize) -> State {
+    if number == 0 {
+        State::Away
+    } else {
+        State::Asleep
+    }
+}
+
 fn half(bytes: &[u8], at: usize) -> u16 {
     match bytes.get(at..at + 2) {
         Some(b) => u16::from_le_bytes([b[0], b[1]]),
@@ -93,7 +104,7 @@ impl Link {
         Self {
             number,
             address,
-            state: State::Away,
+            state: resting(number),
             remote: Remote::new(number),
             channels: Default::default(),
             signal: 0,
@@ -134,6 +145,28 @@ impl Link {
     pub fn send_away(&mut self) {
         self.end();
         self.state = State::Asleep;
+    }
+
+    /// Its batteries were taken out.
+    pub fn switch_off(&mut self) {
+        self.end();
+        self.state = resting(self.number);
+    }
+
+    /// The chip begins from new. Who was connected calls again.
+    pub fn restart(&mut self) {
+        let state = self.state;
+        self.end();
+        if state == State::Asleep {
+            self.state = state;
+        }
+    }
+
+    /// Somebody uses it.
+    pub fn wake(&mut self) {
+        if self.state == State::Asleep {
+            self.state = State::Away;
+        }
     }
 
     /// It calls, or it is connected and the console did not say yet which player it is.

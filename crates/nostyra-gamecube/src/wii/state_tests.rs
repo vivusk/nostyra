@@ -28,6 +28,9 @@ fn wii() -> Wii {
     ios.radio.events.packets.push_back(vec![1, 2, 3]);
     let span = Span { at: 8, bytes: 9 };
     ios.radio.data.orders.push_back((4, span));
+    for link in &mut ios.radio.links {
+        link.state = State::Away;
+    }
     let link = &mut ios.radio.links[2];
     link.state = State::Connected;
     link.message = vec![7; 9];
