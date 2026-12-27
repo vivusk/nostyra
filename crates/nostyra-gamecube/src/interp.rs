@@ -462,8 +462,16 @@ impl Console {
                 };
             }
             467 => self.write_spr(op.spr(), s),
-            210 => self.cpu.sr[op.a() & 15] = s,
-            242 => self.cpu.sr[(b >> 28) as usize] = s,
+            210 | 242 => {
+                let number = if op.0 >> 1 & 0x3FF == 210 {
+                    op.a() & 15
+                } else {
+                    (b >> 28) as usize
+                };
+                self.cpu.sr[number] = s;
+                self.pages.forget();
+            }
+            306 => self.pages.forget(),
             595 => self.cpu.gpr[op.d()] = self.cpu.sr[op.a() & 15],
             659 => self.cpu.gpr[op.d()] = self.cpu.sr[(b >> 28) as usize],
             1014 => {
@@ -477,7 +485,7 @@ impl Console {
                 self.forget_code(at & !31, 32);
             }
             // Caches, address translation and the order of accesses.
-            54 | 86 | 246 | 278 | 306 | 370 | 470 | 566 | 598 | 854 => {}
+            54 | 86 | 246 | 278 | 370 | 470 | 566 | 598 | 854 => {}
             533 | 597 | 661 | 725 => {
                 let (indexed, immediate) = (self.indexed(op), self.ra0(op));
                 let bytes = u32::from(self.cpu.string_bytes);

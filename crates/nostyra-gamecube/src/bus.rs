@@ -57,7 +57,7 @@ macro_rules! access {
 
 impl Console {
     /// The operating system of the console maps memory at 0x8000_0000, and without the
-    /// cache at 0xC000_0000. Page tables are not looked at.
+    /// cache at 0xC000_0000. For everything else see `pages`.
     pub fn physical(&self, at: u32) -> u32 {
         if self.cpu.msr & msr::DR == 0 {
             at
@@ -66,13 +66,19 @@ impl Console {
         }
     }
 
-    fn place(&self, at: u32) -> Place {
+    fn place(&mut self, at: u32) -> Place {
         if at >> 28 == 0xE {
             return Place::Cache(at as usize & (CACHE_BYTES - 1));
         }
         let physical = self.physical(at);
         if (physical as usize) < RAM_BYTES {
-            Place::Ram(physical as usize)
+            return Place::Ram(physical as usize);
+        }
+        let window = self.cpu.msr & msr::DR == 0 || at >> 28 & 0xB == 8;
+        if window {
+            Place::Hardware(physical)
+        } else if let Some(place) = self.page(at) {
+            Place::Ram(place as usize)
         } else {
             Place::Hardware(physical)
         }

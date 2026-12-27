@@ -22,6 +22,7 @@ pub mod hw;
 pub mod interp;
 #[cfg(all(target_arch = "aarch64", unix))]
 pub mod jit;
+mod pages;
 mod paired;
 pub mod record;
 pub mod remembered;

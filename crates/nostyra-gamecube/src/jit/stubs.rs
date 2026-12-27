@@ -40,6 +40,8 @@ pub struct Stubs {
     pub leave: usize,
     /// Leaves after a round of a loop that only waits.
     pub wait: usize,
+    /// Leaves because the block's code is not what it was.
+    pub stale: usize,
     pub reads: [usize; 4],
     pub writes: [usize; 4],
     pub execute: usize,
@@ -47,14 +49,20 @@ pub struct Stubs {
     pub cut: usize,
 }
 
+/// Why translated code came back, if not for the time.
+pub const WAITS: u64 = 1;
+pub const STALE: u64 = 2;
+
 pub fn build(asm: &mut Asm, calls: &Calls) -> Stubs {
     let mut stubs = Stubs::default();
     leave(asm);
-    stubs.wait = asm.here();
-    asm.set(VALUE, 1);
-    asm.str_x(VALUE, SP, WAITED_AT);
-    let hole = asm.b();
-    asm.fill(hole, stubs.leave);
+    for (stub, why) in [(&mut stubs.wait, WAITS), (&mut stubs.stale, STALE)] {
+        *stub = asm.here();
+        asm.set(VALUE, why as u32);
+        asm.str_x(VALUE, SP, WAITED_AT);
+        let hole = asm.b();
+        asm.fill(hole, stubs.leave);
+    }
     for size in 0..4 {
         stubs.reads[size] = asm.here();
         access(asm, size, false, calls);

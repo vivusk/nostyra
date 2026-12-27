@@ -371,12 +371,17 @@ impl Translator<'_> {
                 self.resume_if(vec![hole], op.0);
             }
             // Caches, address translation and the order of accesses.
-            54 | 86 | 246 | 278 | 306 | 370 | 470 | 566 | 598 | 854 => {}
+            54 | 86 | 246 | 278 | 370 | 470 | 566 | 598 | 854 => {}
             // Loads and stores in the order of the opcodes with displacement.
             _ if kind & 31 == 23 && kind >> 5 < 14 => {
                 self.access(op, (32 + (kind >> 5)) & !1, kind & 32 != 0, true);
             }
             535 | 567 | 599 | 631 | 663 | 695 | 727 | 759 | 983 => self.floating(op.0),
+            // Blocks may be out of date now: they are only looked at outside of them.
+            982 => {
+                self.interpret(op.0);
+                self.leave();
+            }
             _ if ends => self.interpret_branch(op.0, true),
             _ => self.interpret(op.0),
         }

@@ -7,6 +7,7 @@ use crate::dsp::Dsp;
 use crate::exi::Exi;
 use crate::gx::Gx;
 use crate::hw::Hw;
+use crate::pages::{self, Pages};
 use crate::rounds::Rounds;
 use nostyra_core_kit::state_codec::StateCodec;
 
@@ -70,6 +71,7 @@ pub struct Console {
     #[cfg(all(target_arch = "aarch64", unix))]
     pub jit: Option<Box<crate::jit::Jit>>,
     pub rounds: Rounds,
+    pub pages: Pages,
     /// The longest slice in cycles; short ones are for finding mistakes.
     pub longest_slice: u64,
 }
@@ -96,6 +98,7 @@ impl Console {
             #[cfg(all(target_arch = "aarch64", unix))]
             jit: None,
             rounds: Rounds::default(),
+            pages: Pages::new(),
             longest_slice: 100_000,
         };
         console.schedule(Event::Line, CYCLES_PER_LINE);
@@ -203,6 +206,7 @@ impl Console {
     pub fn forget_everything(&mut self) {
         self.changed_code.clear();
         self.rounds.forget();
+        self.pages.forget();
         #[cfg(all(target_arch = "aarch64", unix))]
         if let Some(jit) = &mut self.jit {
             jit.clear();
@@ -338,6 +342,10 @@ impl Console {
             921 => {
                 self.cpu.spr[921] = value & !1;
                 self.cpu.pipe_bytes = 0;
+            }
+            pages::TABLES => {
+                self.cpu.spr[number as usize] = value;
+                self.pages.forget();
             }
             _ => self.cpu.spr[(number & 1023) as usize] = value,
         }

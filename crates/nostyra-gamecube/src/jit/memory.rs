@@ -62,9 +62,9 @@ impl CodeMemory {
         }
     }
 
-    /// Runs translated code from `at` until it comes back; tells whether it is in a
-    /// loop that only waits.
-    pub fn enter(&self, entry: usize, at: usize, console: &mut Console, table: &[u32]) -> bool {
+    /// Runs translated code from `at` until it comes back; tells why, see `stubs::WAITS`
+    /// and `STALE`.
+    pub fn enter(&self, entry: usize, at: usize, console: &mut Console, table: &[u32]) -> u64 {
         type Entry = unsafe extern "C" fn(
             *mut Cpu,
             *mut u8,
@@ -85,7 +85,7 @@ impl CodeMemory {
             let ram = (*console).ram.as_mut_ptr();
             let cache = (*console).cache.as_mut_ptr();
             let goal = self.start.add(at);
-            run(cpu, ram, table.as_ptr(), self.start, goal, console, cache) != 0
+            run(cpu, ram, table.as_ptr(), self.start, goal, console, cache)
         }
     }
 }

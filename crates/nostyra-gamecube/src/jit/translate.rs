@@ -4,7 +4,7 @@ use std::mem::offset_of;
 
 use super::asm::{Asm, Cond, Hole, Reg, ZR};
 use super::regs::Regs;
-use super::stubs::{Stubs, AT, CODE, CPU, LIMIT, SLICE, TABLE, TWO, VALUE, WHERE};
+use super::stubs::{Stubs, AT, CODE, CPU, LIMIT, RAM, SLICE, TABLE, TWO, VALUE, WHERE};
 use crate::blocks::{ends_block, LONGEST};
 use crate::console::{Console, CYCLES_PER_INSTRUCTION};
 use crate::cpu::{msr, Cpu};
@@ -27,6 +27,9 @@ pub(super) enum Compared {
 
 /// Registers to write back: number and place, integers then floating point.
 type Changed = (Vec<(usize, Reg)>, Vec<(usize, Reg)>);
+
+/// The handlers of exceptions lie below.
+const HANDLERS: u32 = 0x3000;
 
 /// Where the value of a slow access lies.
 #[derive(Clone, Copy)]
@@ -154,6 +157,7 @@ impl<'a> Translator<'a> {
 
     /// The block at the console's program counter, or nothing outside memory.
     pub fn block(mut self) -> Option<Block> {
+        self.check_handler();
         loop {
             let Some(code) = self.console.code_at(self.pc) else {
                 if self.count == 0 {
@@ -186,6 +190,26 @@ impl<'a> Translator<'a> {
             links: self.links,
             length: self.count,
         })
+    }
+
+    /// Games may replace the handlers of exceptions without telling the caches. The first
+    /// word of a handler is looked at each time.
+    fn check_handler(&mut self) {
+        let at = self.start & 0x3FFF_FFFF;
+        if at >= HANDLERS {
+            return;
+        }
+        let Some(word) = self.console.code_at(self.start) else {
+            return;
+        };
+        self.asm.set(VALUE, at);
+        self.asm.ldr_at(VALUE, RAM, VALUE);
+        self.asm.set(0, word.swap_bytes());
+        self.asm.cmp(VALUE, 0);
+        let right = self.asm.b_if(Cond::Eq);
+        self.asm.set(AT, self.start);
+        self.jump(self.stubs.stale, false);
+        self.asm.fill_here(right);
     }
 
     pub(super) fn cycles(&self) -> u32 {
@@ -280,6 +304,13 @@ impl<'a> Translator<'a> {
                 self.jump(self.stubs.leave, false);
             }
         }
+    }
+
+    /// Ends the block and gives the console a look at things, with or without time left.
+    pub(super) fn leave(&mut self) {
+        self.asm.subs_const(SLICE, SLICE, self.cycles());
+        self.asm.set(AT, self.pc.wrapping_add(4));
+        self.jump(self.stubs.leave, false);
     }
 
     fn goal(&self, pc: u32) -> Option<usize> {

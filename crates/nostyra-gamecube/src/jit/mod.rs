@@ -15,7 +15,7 @@ use crate::bus::RAM_BYTES;
 use crate::console::{Console, CYCLES_PER_INSTRUCTION};
 use asm::Asm;
 use memory::CodeMemory;
-use stubs::Stubs;
+use stubs::{Stubs, STALE, WAITS};
 use translate::Translator;
 
 /// Room for translated code, in instructions of this machine.
@@ -91,12 +91,15 @@ impl Jit {
                 }
             }
             let before = console.now();
-            let waits = self
+            let why = self
                 .memory
                 .enter(self.stubs.enter, at, console, &self.table);
             let passed = console.now().wrapping_sub(before);
             console.counts.instructions += passed / CYCLES_PER_INSTRUCTION as u64;
-            if waits && console.waits_for_memory(console.cpu.pc) {
+            if why == STALE {
+                self.clear();
+            }
+            if why == WAITS && console.waits_for_memory(console.cpu.pc) {
                 console.idle();
             }
         }

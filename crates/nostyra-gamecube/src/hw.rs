@@ -138,7 +138,12 @@ impl Console {
                 (gone * 858 / crate::console::CYCLES_PER_LINE + 1) as u16
             }
             _ if (0x5000..0x5040).contains(&at) => self.dsp_read(at),
-            _ if at < 0x80 => self.gx.cp_read(at, &self.hw),
+            // The graphics processor is quick: what was sent before is read by now. Some games
+            // note the places in the ring right after sending.
+            _ if at < 0x80 => {
+                self.run_commands();
+                self.gx.cp_read(at, &self.hw)
+            }
             _ if (PI..PI + 0x40).contains(&at) || (EXI..EXI + 0x40).contains(&at) => {
                 let word = self.register_read32(at & !3);
                 if at & 2 == 0 {
