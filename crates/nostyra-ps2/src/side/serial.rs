@@ -4,8 +4,13 @@
 use super::{card, dma, pad, Due, Side};
 
 const LINE: u32 = 17;
-/// Cycles for a byte there and back, at 250 kHz.
-const BYTE: u64 = 36_864 * 8 / 250;
+/// Cycles for a byte there and back: eight bits at 48 MHz, divided by what stands in bits
+/// 16 to 23 of the port's first register. Pads have 192 there, which makes 250 kHz, and
+/// memory cards two. Those need a moment for each byte; how long is a guess.
+fn byte_time(port: u32) -> u64 {
+    let divider = u64::from((port >> 16 & 0xFF).max(1));
+    (divider * 8 * 36_864 / 48_000).max(74)
+}
 
 /// The first answer register: every part was answered, or some were not. Those have a bit
 /// each from bit 16 on, which is where the pad modules of games look.
@@ -106,7 +111,7 @@ impl Side {
         let sent = std::mem::take(&mut serial.incoming);
         serial.outgoing.clear();
         serial.outgoing_at = 0;
-        let (mut at, mut bytes, mut missing) = (0, 0, 0);
+        let (mut at, mut time, mut missing) = (0, 0, 0);
         for (i, part) in serial.parts.into_iter().enumerate() {
             if part == 0 {
                 break;
@@ -135,7 +140,7 @@ impl Side {
             };
             serial.outgoing.extend(answer);
             at += step;
-            bytes += length as u64;
+            time += length as u64 * byte_time(serial.ports[(part as usize & 3) * 2]);
         }
         serial.block = 0;
         serial.parts = [0; 16];
@@ -144,7 +149,7 @@ impl Side {
             _ => NOTHING | missing << 16,
         };
         serial.answers = [first, 0xF, 0];
-        self.plan(bytes.max(1) * BYTE, Due::Serial);
+        self.plan(time.max(74), Due::Serial);
     }
 
     pub fn serial_done(&mut self) {

@@ -14,6 +14,8 @@ mod pad;
 mod serial;
 mod sound;
 mod system;
+#[cfg(test)]
+mod tests;
 mod timers;
 
 use crate::disc::Disc;
