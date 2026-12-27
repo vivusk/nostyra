@@ -4,7 +4,7 @@ use crate::console::Console;
 use crate::cpu::msr;
 #[cfg(target_arch = "wasm32")]
 use crate::jit::sites;
-use crate::model::place_of;
+use crate::model::{place_of, RAM_BYTES};
 
 pub const CACHE_BYTES: usize = 16 * 1024;
 const HARDWARE: u32 = 0x0C00_0000;
@@ -167,6 +167,11 @@ impl Console {
     pub fn ram_block(&mut self, at: u32, bytes: usize) -> Option<&mut [u8]> {
         self.rounds.end();
         let at = place_of(at & 0x3FFF_FFFF);
-        self.ram.get_mut(at..at.checked_add(bytes)?)
+        let end = at.checked_add(bytes)?;
+        // The Wii's second memory comes next here, but is somewhere else for programs.
+        if at < RAM_BYTES && end > RAM_BYTES {
+            return None;
+        }
+        self.ram.get_mut(at..end)
     }
 }

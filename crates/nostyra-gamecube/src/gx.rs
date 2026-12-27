@@ -1,7 +1,7 @@
 //! The graphics processor's command stream.
 
 use crate::console::Console;
-use crate::hw::Hw;
+use crate::hw::{cause, Hw};
 use crate::model::graphics_place;
 use crate::record::Recorder;
 use nostyra_core_kit::state_codec::StateCodec;
@@ -33,6 +33,7 @@ pub struct Gx {
     distance: u32,
     finish: bool,
     token: Option<(u16, bool)>,
+    calls: Calls,
     /// The last commands, and what was not one.
     last: [u8; 8],
     pub lost: Vec<String>,
@@ -41,6 +42,22 @@ pub struct Gx {
     pub recorder: Recorder,
     pub last_descriptors: u32,
 }
+
+/// What the game hears of the marks that call it. This processor needs no time for a picture,
+/// so many marks can come at once where a real one has the game answer in between.
+#[derive(Default)]
+struct Calls {
+    /// Every one is kept: on the GameCube the mark without a call, which the library sends
+    /// after each, still takes the call away.
+    kept: bool,
+    /// The game answers, so that the next one can wait for it.
+    answered: bool,
+    /// One was not answered yet.
+    open: bool,
+}
+
+/// Begins the command for a mark that calls.
+const CALLING_MARK: [u8; 2] = [0x61, 0x48];
 
 impl Default for Gx {
     fn default() -> Self {
@@ -55,6 +72,7 @@ impl Default for Gx {
             distance: 0,
             finish: false,
             token: None,
+            calls: Calls::default(),
             last: [0; 8],
             lost: Vec::new(),
             tev: [[0.0; 4]; 8],
@@ -113,6 +131,12 @@ impl Gx {
             .min(crate::model::Model::Wii.memory_bytes() as u32);
     }
 
+    /// The next mark waits until the game has answered the one before. Without that, nothing
+    /// complete stays here.
+    fn held(&self) -> bool {
+        self.stream.len() >= 5 && self.stream.starts_with(&CALLING_MARK)
+    }
+
     pub fn interrupt(&self, hw: &Hw) -> bool {
         let control = hw.get(ring::CONTROL);
         control & 0x20 != 0 && self.at_stop(hw)
@@ -126,7 +150,7 @@ impl Gx {
         match at {
             // Idle, and all commands read.
             ring::STATUS => {
-                let empty = self.distance == 0;
+                let empty = self.distance == 0 && !self.held();
                 0x0C & if empty { 0x0C } else { 0 } | u16::from(self.at_stop(hw)) << 4
             }
             ring::DISTANCE => self.distance as u16,
@@ -230,8 +254,14 @@ impl Gx {
         }
         match register {
             0x45 if value & 2 != 0 => self.finish = true,
-            0x47 => self.token = Some((value as u16, false)),
-            0x48 => self.token = Some((value as u16, true)),
+            0x47 => {
+                let calls = self.calls.kept && self.token.is_some_and(|(_, calls)| calls);
+                self.token = Some((value as u16, calls));
+            }
+            0x48 => {
+                self.token = Some((value as u16, true));
+                self.calls.open = true;
+            }
             0x65 => self.load_palette(ram),
             0x66 => self.recorder.epoch += 1,
             0x52 => {
@@ -364,6 +394,10 @@ impl Gx {
         let mut at = 0;
         while at < data.len() {
             let mut list = None;
+            let waits = self.calls.kept && self.calls.answered && self.calls.open;
+            if waits && !inside_list && data[at..].starts_with(&CALLING_MARK) {
+                break;
+            }
             let Some(bytes) = self.command(&data[at..], ram, &mut list) else {
                 break;
             };
@@ -423,6 +457,16 @@ impl Console {
 
     /// Reads commands from the ring as far as it is allowed to.
     pub fn run_commands(&mut self) {
+        let marks = self.hw.get(0x100A);
+        self.gx.calls = Calls {
+            kept: self.wii.is_some(),
+            answered: marks & 1 != 0 && self.hw.get32(0x3004) & cause::TOKEN != 0,
+            open: marks & 4 != 0,
+        };
+        let held = self.gx.held();
+        if held && self.gx.calls.answered && self.gx.calls.open {
+            return;
+        }
         let base = pair(&self.hw, ring::BASE) & !31;
         let end = pair(&self.hw, ring::END) & !31;
         let mut read = pair(&self.hw, ring::READ) & !31;
@@ -440,7 +484,7 @@ impl Console {
             self.gx.distance -= 32;
             moved = true;
         }
-        if !moved {
+        if !moved && !held {
             return;
         }
         self.rounds.end();
@@ -464,3 +508,7 @@ impl Console {
         self.look_for_interrupts();
     }
 }
+
+#[cfg(test)]
+#[path = "gx_marks_tests.rs"]
+mod marks_tests;

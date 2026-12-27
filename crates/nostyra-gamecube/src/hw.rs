@@ -23,7 +23,7 @@ const EXI: u32 = 0x6800;
 pub const AI: u32 = 0x6C00;
 
 /// Bits of the processor interface's list of interrupts.
-mod cause {
+pub mod cause {
     pub const DISC: u32 = 1 << 2;
     pub const SERIAL: u32 = 1 << 3;
     pub const EXPANSION: u32 = 1 << 4;
