@@ -14,6 +14,7 @@ mod translate;
 
 use crate::console::{Console, Event};
 use crate::hw::AI;
+use crate::model::Model;
 use bus::{Bus, Devices};
 use nostyra_core_kit::state_codec::{StateCodec, StateItem};
 
@@ -74,6 +75,14 @@ impl StateItem for Dsp {
 }
 
 impl Dsp {
+    pub fn of(model: Model) -> Self {
+        let mut dsp = Self::default();
+        if model == Model::Wii {
+            dsp.aram = Vec::new();
+        }
+        dsp
+    }
+
     /// After a state was loaded: a damaged one may have any time in it.
     pub fn bring_into_range(&mut self, now: u64) {
         self.ran_until = self.ran_until.max(now.saturating_sub(1_000_000));
@@ -206,12 +215,14 @@ impl Console {
         self.look_for_interrupts();
     }
 
+    /// A copy between main memory and that for sounds. A Wii says that it is done and gives
+    /// zeros.
     fn aram_copy(&mut self) {
         let (main, sound) = (self.hw.get32(0x5020), self.hw.get32(0x5024));
         let count = self.hw.get32(0x5028);
         let bytes = (count & 0x03FF_FFE0) as usize;
         let sound = sound as usize & 0x3FF_FFFF;
-        let sound_end = (sound + bytes).min(ARAM_BYTES);
+        let sound_end = (sound + bytes).min(self.dsp.aram.len());
         let there = sound_end.saturating_sub(sound);
         if count >> 31 != 0 {
             let mut data = vec![0; bytes];

@@ -113,7 +113,7 @@ impl Console {
             hw: Hw::of(model),
             gx: Gx::of(model),
             exi: Exi::default(),
-            dsp: Dsp::default(),
+            dsp: Dsp::of(model),
             stream: Stream::default(),
             sound: Sound::of(model),
             disc: None,

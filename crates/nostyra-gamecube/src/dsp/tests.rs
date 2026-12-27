@@ -1,5 +1,6 @@
 //! Small programs for the sound processor, written by hand.
 
+use super::accelerator::Accelerator;
 use super::bus::{Bus, Devices};
 use super::core::{exception, status, Core};
 use super::{control, rom, CONTROL, CPU_CYCLES};
@@ -113,6 +114,25 @@ fn packed_samples_come_out_until_the_end() {
     // It goes on from the start when the program sets the sample before.
     sound.set_register(0xFFDC, 0);
     assert_eq!(sound.next_sample(&aram), (0, false));
+}
+
+#[test]
+fn a_wii_plays_from_its_main_memory() {
+    let mut memory = vec![0; crate::model::Model::Wii.memory_bytes()];
+    let last = memory.len() - 2;
+    memory[last..].copy_from_slice(&[0x12, 0x34]);
+    let sound = &mut Accelerator::default();
+    // Words; the place is the last one of the second memory.
+    sound.set_register(0xFFD1, 0x0A);
+    let find = |sound: &mut Accelerator| {
+        sound.set_register(0xFFD8, 0x09FF);
+        sound.set_register(0xFFD9, 0xFFFF);
+    };
+    find(sound);
+    assert_eq!(sound.read_raw(&memory).0, 0x1234);
+    find(sound);
+    sound.write_raw(&mut memory, 0x5678);
+    assert_eq!(memory[last..], [0x56, 0x78]);
 }
 
 #[test]

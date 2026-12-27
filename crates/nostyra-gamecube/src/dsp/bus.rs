@@ -11,6 +11,7 @@ use crate::model::place_of;
 /// Its devices, and the memories outside of it.
 pub struct Bus<'a> {
     pub ram: &'a mut [u8],
+    /// The GameCube's memory for sounds. A Wii has none: there they are in main memory.
     pub aram: &'a mut [u8],
     pub devices: &'a mut Devices,
 }
@@ -96,6 +97,15 @@ pub fn words_from(ram: &[u8], at: u32, out: &mut [u16]) {
     }
 }
 
+/// The memory that sounds come from.
+fn sounds<'a>(ram: &'a mut [u8], aram: &'a mut [u8]) -> &'a mut [u8] {
+    if aram.is_empty() {
+        ram
+    } else {
+        aram
+    }
+}
+
 impl Core {
     pub fn read(&mut self, bus: &mut Bus, at: u16) -> u16 {
         match at {
@@ -131,13 +141,13 @@ impl Core {
             0xFFCE | 0xFFCF => devices.copy_main[at as usize - 0xFFCE],
             0xFFD3 => {
                 self.changes += 1;
-                let (word, ended) = devices.accelerator.read_raw(bus.aram);
+                let (word, ended) = devices.accelerator.read_raw(sounds(bus.ram, bus.aram));
                 self.pending |= u32::from(ended) << exception::RAW_READ_END;
                 word
             }
             0xFFDD => {
                 self.changes += 1;
-                let (sample, ended) = devices.accelerator.next_sample(bus.aram);
+                let (sample, ended) = devices.accelerator.next_sample(sounds(bus.ram, bus.aram));
                 self.pending |= u32::from(ended) << exception::SAMPLE_END;
                 sample as u16
             }
@@ -159,7 +169,9 @@ impl Core {
             0xFFCD => devices.copy_to = value,
             0xFFCE | 0xFFCF => devices.copy_main[at as usize - 0xFFCE] = value,
             0xFFD3 => {
-                let ended = devices.accelerator.write_raw(bus.aram, value);
+                let memory = sounds(bus.ram, bus.aram);
+                let ended = devices.accelerator.write_raw(memory, value);
+                devices.wrote = true;
                 self.pending |= u32::from(ended) << exception::RAW_WRITE_END;
             }
             _ => devices.accelerator.set_register(at, value),

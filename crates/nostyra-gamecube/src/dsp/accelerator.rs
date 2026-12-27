@@ -2,6 +2,8 @@
 
 use nostyra_core_kit::state_fields;
 
+use crate::model::place_of;
+
 #[derive(Default)]
 pub struct Accelerator {
     pub coefficients: [i16; 16],
@@ -32,6 +34,12 @@ fn half(word: &mut u32, upper: bool, value: u16) {
     } else {
         *word & !0xFFFF | u32::from(value)
     };
+}
+
+/// A byte of the memory for sounds. The GameCube's begins at 0 and is smaller than its main
+/// memory, so that the same rule fits both consoles.
+fn byte(memory: &[u8], at: u32) -> u8 {
+    memory.get(place_of(at)).copied().unwrap_or(0)
 }
 
 impl Accelerator {
@@ -80,7 +88,7 @@ impl Accelerator {
     /// The piece at the present place, as it lies in memory.
     fn piece(&self, aram: &[u8]) -> u16 {
         let place = self.at & 0x7FFF_FFFF;
-        let byte = |at: u32| aram.get(at as usize).copied().unwrap_or(0);
+        let byte = |at: u32| byte(aram, at);
         match self.format & 3 {
             0 => {
                 let both = byte(place >> 1);
@@ -107,7 +115,7 @@ impl Accelerator {
     }
 
     pub fn write_raw(&mut self, aram: &mut [u8], value: u16) -> bool {
-        let place = (self.at & 0x7FFF_FFFF) as usize * 2;
+        let place = place_of((self.at & 0x7FFF_FFFF) << 1);
         if let Some(bytes) = aram.get_mut(place..place + 2) {
             bytes.copy_from_slice(&value.to_be_bytes());
         }
@@ -122,8 +130,7 @@ impl Accelerator {
         let packed = self.format & 12 == 0;
         if packed && self.at & 15 == 0 {
             // A frame of 14 samples begins with its own scale and predictor.
-            let at = (self.at >> 1) as usize;
-            self.head = aram.get(at).copied().unwrap_or(0).into();
+            self.head = byte(aram, self.at >> 1).into();
             self.at += 2;
         }
         let raw = if self.format & 4 != 0 {
