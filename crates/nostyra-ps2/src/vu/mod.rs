@@ -50,6 +50,20 @@ pub struct Registers {
     pub pc: u32,
 }
 
+kept!(Registers {
+    vf,
+    acc,
+    vi,
+    q,
+    p,
+    i,
+    r,
+    mac,
+    status,
+    clip,
+    pc
+});
+
 pub struct Vu {
     pub reg: Registers,
     /// 64 bits a pair.
@@ -70,6 +84,9 @@ pub struct Vu {
     /// The main processor was seen to look at the flags of the first unit.
     pub status_wanted: bool,
 }
+
+kept!(Vu { reg, code, data, top, itop, status_wanted }
+    but pairs, looks_at_mac, looks_at_status, looks_known, pairs_run);
 
 impl std::ops::Deref for Vu {
     type Target = Registers;
@@ -114,6 +131,14 @@ impl Vu {
             pairs_run: 0,
             status_wanted: false,
         }
+    }
+
+    /// Whether this may have come out of a program: see `state`.
+    pub fn is_possible(&self, bytes: usize) -> bool {
+        (self.code.len(), self.data.len()) == (bytes, bytes)
+            && self.reg.vf[0] == [0, 0, 0, 0x3F80_0000]
+            && self.reg.vi[0] == 0
+            && self.reg.vi.iter().all(|value| *value <= 0xFFFF)
     }
 
     pub fn set_vector(&mut self, number: usize, value: Vector) {

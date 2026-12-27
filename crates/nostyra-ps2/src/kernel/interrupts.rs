@@ -12,7 +12,18 @@ pub enum Source {
     Channel(u32),
 }
 
-#[derive(Clone, Copy, Debug)]
+kept_choice!(Source {
+    0 Line(number),
+    1 Channel(number),
+});
+
+impl Default for Source {
+    fn default() -> Self {
+        Self::Line(0)
+    }
+}
+
+#[derive(Clone, Copy, Default, Debug)]
 pub struct Handler {
     id: u32,
     source: Source,
@@ -22,15 +33,30 @@ pub struct Handler {
     on: bool,
 }
 
+kept!(Handler {
+    id,
+    source,
+    function,
+    argument,
+    gp,
+    on
+});
+
 /// A call to be made.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Default, Debug)]
 pub struct Call {
     function: u32,
     arguments: [u32; 3],
     gp: u32,
 }
 
-#[derive(Clone, Copy, Debug)]
+kept!(Call {
+    function,
+    arguments,
+    gp
+});
+
+#[derive(Clone, Copy, Default, Debug)]
 pub struct Alarm {
     id: u32,
     at: u64,
@@ -39,6 +65,15 @@ pub struct Alarm {
     argument: u32,
     gp: u32,
 }
+
+kept!(Alarm {
+    id,
+    at,
+    lines,
+    function,
+    argument,
+    gp
+});
 
 const FAILED: u32 = u32::MAX;
 

@@ -31,6 +31,17 @@ pub struct Reverb {
     made: [[i16; MADE]; 2],
 }
 
+kept!(Reverb {
+    places,
+    strengths,
+    volume,
+    start,
+    end,
+    place,
+    heard,
+    made
+});
+
 fn clamp(value: i32) -> i16 {
     value.clamp(-0x8000, 0x7FFF) as i16
 }
@@ -47,6 +58,10 @@ impl Reverb {
             heard: [[0; HEARD]; 2],
             made: [[0; MADE]; 2],
         }
+    }
+
+    pub fn is_possible(&self) -> bool {
+        self.start.max(self.end) < SOUND_RAM as u32
     }
 
     pub fn set_start(&mut self, start: u32) {

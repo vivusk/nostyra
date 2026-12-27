@@ -5,13 +5,20 @@ use super::{words, Answer};
 use crate::console::Console;
 
 /// Which of the two layouts a program's library has, and where its places are.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub struct Port {
     pub place: u32,
     pub new: bool,
     pub frame: u32,
     pub port: u32,
 }
+
+kept!(Port {
+    place,
+    new,
+    frame,
+    port
+});
 
 const STABLE: u8 = 6;
 /// A pad with sticks, whose buttons do not tell how hard they are pressed.

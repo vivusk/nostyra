@@ -30,6 +30,14 @@ pub struct Loose {
     pub rdram: [u32; 2],
 }
 
+kept!(Loose {
+    stat,
+    mask,
+    gif_mode,
+    sif,
+    rdram
+});
+
 impl Console {
     /// One of the interrupt controller's lines goes up.
     pub fn interrupt(&mut self, line: u32) {

@@ -2,7 +2,7 @@
 //!
 //! `play <file> [press=field:buttons,...] [fields=600] [every=60] [out=folder] [translated] [no-gpu] [never-waits]
 //! [dump=file for main memory] [side=file for the other computer's] [state]
-//! [interpret=field from which on nothing is translated] [card=file for the memory card] [sound=file.wav] [measure=field from which on every part is timed]
+//! [interpret=field from which on nothing is translated] [card=file for the memory card] [sound=file.wav] [clock: this computer's time] [measure=field from which on every part is timed]
 //! [after=field before which there are no pictures] [scene=field to list what is drawn in it, with at=x,y only there]`
 
 mod common;
@@ -47,6 +47,9 @@ impl Chip for Shared {
     fn ask(&mut self, pages: &Pages) {
         self.gpu().0.ask(pages);
     }
+    fn forget(&mut self) {
+        self.gpu().0.forget();
+    }
     fn answer(&mut self) -> Option<(Pages, Option<Vec<u8>>)> {
         self.gpu().0.answer()
     }
@@ -89,6 +92,11 @@ fn main() -> Result<(), String> {
     console.open(&path)?;
     let card = option("card").map(PathBuf::from);
     if let Some(card) = &card {
+        if arguments.iter().any(|a| a == "clock") {
+            let time = nostyra_core_kit::utc_time().zip(nostyra_core_kit::local_time());
+            let (greenwich, here) = time.ok_or("no clock")?;
+            console.set_clock(greenwich, here);
+        }
         if !console.side.insert_card(0, std::fs::read(card).ok()) {
             return Err("this is no memory card".into());
         }

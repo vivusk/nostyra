@@ -5,7 +5,8 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::gpu::Gpu;
-use super::memory::{Pages, PAGES};
+use super::memory::{Pages, BLOCKS, PAGES};
+use super::scene::{Upload, Work};
 use super::Gs;
 
 const PAGE_BYTES: usize = 8192;
@@ -122,6 +123,31 @@ impl Gs {
         }
     }
 
+    /// Brings everything here that only the graphics card has. False if it has yet to
+    /// answer.
+    pub fn gather(&mut self) -> bool {
+        self.finish_transfer();
+        self.flush();
+        let mut all = Pages::default();
+        (0..PAGES as u32).for_each(|page| all.add(page));
+        self.refresh(&all);
+        self.chip.is_none() || self.stale.iter().all(|blocks| *blocks == 0)
+    }
+
+    /// Gives the graphics card everything that is here, and nothing else counts.
+    pub fn restore_picture_memory(&mut self) {
+        let Some(chip) = &mut self.chip else {
+            return;
+        };
+        chip.forget();
+        self.scene.work.push(Work::Upload(Upload {
+            blocks: (0..BLOCKS).collect(),
+            words: self.memory.clone(),
+            parts: Vec::new(),
+        }));
+        self.flush();
+    }
+
     /// Takes what the graphics card was asked for and has answered since.
     pub(super) fn take_answers(&mut self) {
         while let Some((pages, data)) = self.chip.as_mut().and_then(|chip| chip.answer()) {
@@ -174,6 +200,9 @@ mod tests {
         }
         fn ask(&mut self, pages: &Pages) {
             self.asked.push(*pages);
+        }
+        fn forget(&mut self) {
+            self.asked.clear();
         }
         fn answer(&mut self) -> Option<(Pages, Option<Vec<u8>>)> {
             let (value, ready) = *self.value.lock().unwrap();

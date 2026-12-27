@@ -1,5 +1,7 @@
 //! The clock in the console, which goes on with the machine's own time.
 
+use crate::state::codec::{Codec, Kept};
+
 /// Cycles in a second.
 const SECOND: u64 = 36_864_000;
 
@@ -9,6 +11,12 @@ const START: i64 = 1_735_689_600;
 /// What it showed when the console was switched on, in seconds since 1970.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Clock(pub i64);
+
+impl Kept for Clock {
+    fn sync(&mut self, codec: &mut Codec<'_>) {
+        self.0.sync(codec);
+    }
+}
 
 impl Default for Clock {
     fn default() -> Self {

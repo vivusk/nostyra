@@ -19,6 +19,17 @@ pub struct Corner {
     pub fog: f32,
 }
 
+kept!(Corner {
+    x,
+    y,
+    z,
+    rgba,
+    s,
+    t,
+    q,
+    fog
+});
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Shape {
     Triangle,

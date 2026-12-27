@@ -1,9 +1,17 @@
 //! The registers of the main processor, the Emotion Engine.
 
+use crate::state::codec::{Codec, Kept};
+
 /// A register of 128 bits, lower half first.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 #[repr(C, align(16))]
 pub struct Quad(pub [u64; 2]);
+
+impl Kept for Quad {
+    fn sync(&mut self, codec: &mut Codec<'_>) {
+        self.0.sync(codec);
+    }
+}
 
 impl Quad {
     #[inline(always)]
@@ -84,6 +92,20 @@ pub struct Cpu {
     pub goal: u32,
     pub cop0: [u32; 32],
 }
+
+kept!(Cpu {
+    gpr,
+    hi,
+    lo,
+    fpr,
+    acc,
+    fcr31,
+    sa,
+    pc,
+    slice,
+    goal,
+    cop0
+});
 
 impl Default for Cpu {
     fn default() -> Self {

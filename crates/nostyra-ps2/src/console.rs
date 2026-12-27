@@ -56,6 +56,8 @@ pub struct Counts {
 }
 
 pub struct Console {
+    /// Tells the discs and programs apart, for saved states.
+    pub game: u64,
     pub cpu: Cpu,
     pub memory: Vec<u8>,
     pub vu0: Vu,
@@ -95,7 +97,7 @@ pub struct Console {
     pub line_seen: u64,
     pub fields: u64,
     /// When the next vertical blank begins.
-    next_field: u64,
+    pub(crate) next_field: u64,
     /// How the television is driven.
     pub timing: Timing,
 
@@ -110,6 +112,13 @@ pub struct Console {
     pub halted: bool,
 }
 
+kept!(Console {
+    game, cpu, memory, vu0, vu1, vu0_start, vifs, gs, dma, timers, loose, kernel, side, ipu,
+    third_path, third, third_at, gif_masked, first_path, held_back, resuming, moving,
+    vu1_free_at, vu1_begun_at, deadline, events, holds_until, line_seen, fields, next_field,
+    timing, halted
+} but way, jit, said, notes, counts);
+
 impl Default for Console {
     fn default() -> Self {
         Self::new()
@@ -121,6 +130,7 @@ impl Console {
         let mut events = [u64::MAX; EVENTS];
         events[Event::Vblank as usize] = screen::NTSC.seen();
         Self {
+            game: 0,
             cpu: Cpu::default(),
             memory: vec![0; MEMORY_BYTES],
             vu0: Vu::new(4 << 10),

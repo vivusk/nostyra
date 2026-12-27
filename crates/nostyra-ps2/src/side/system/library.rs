@@ -8,13 +8,20 @@ use crate::side::dma;
 const EXPORTS: u32 = 0x41C0_0000;
 
 /// A library out of a module: its name, version and functions.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, Default, PartialEq, Debug)]
 pub struct Library {
     pub at: u32,
     pub name: String,
     pub version: u16,
     pub functions: Vec<u32>,
 }
+
+kept!(Library {
+    at,
+    name,
+    version,
+    functions
+});
 
 /// Those of the system itself. The place in this list, plus one, is what a call has.
 pub const KERNEL: [&str; 22] = [

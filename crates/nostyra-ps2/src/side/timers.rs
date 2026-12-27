@@ -1,7 +1,7 @@
 //! The six timers of the other computer.
 
 use super::{Due, Side, RATIO};
-use crate::screen::NTSC;
+use crate::screen::{Timing, NTSC};
 
 mod mode {
     pub const RESET: u32 = 1 << 3;
@@ -29,6 +29,14 @@ pub struct Timer {
     line: u64,
 }
 
+kept!(Timer {
+    mode,
+    target,
+    count,
+    since,
+    line
+});
+
 impl Default for Timer {
     fn default() -> Self {
         Self {
@@ -42,6 +50,11 @@ impl Default for Timer {
 }
 
 impl Timer {
+    pub fn is_possible(&self, latest: u64) -> bool {
+        let known = Timing::all().iter().any(|timing| timing.line == self.line);
+        known && self.since <= latest
+    }
+
     /// Cycles for a step, as a fraction.
     fn step(&self, number: usize) -> (u64, u64) {
         let outside = self.mode & mode::OUTSIDE != 0;

@@ -1,5 +1,7 @@
 //! From brightness and two differences to red, green and blue, and to fewer colours.
 
+use crate::state::codec::{Codec, Kept};
+
 /// A macroblock: 16 by 16 samples of brightness, then 8 by 8 of blue and of red.
 pub const SAMPLES: usize = 384;
 pub const PIXELS: usize = 256;
@@ -14,6 +16,13 @@ const BLUE_BLUE: i32 = 258;
 /// Colours below the first limit become nothing at all, below the second half see-through.
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub struct Limits(pub u16, pub u16);
+
+impl Kept for Limits {
+    fn sync(&mut self, codec: &mut Codec<'_>) {
+        self.0.sync(codec);
+        self.1.sync(codec);
+    }
+}
 
 /// Four bytes for each pixel, red first.
 pub fn colours(samples: &[u8; SAMPLES], limits: Limits) -> [[u8; 4]; PIXELS] {

@@ -75,7 +75,7 @@ pub const fn back_to(place: u32) -> u32 {
 }
 
 /// A function that runs as an interrupt handler.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub struct Job {
     pub function: u32,
     pub gp: u32,
@@ -83,9 +83,17 @@ pub struct Job {
     pub then: Then,
 }
 
+kept!(Job {
+    function,
+    gp,
+    arguments,
+    then
+});
+
 /// What its result means.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub enum Then {
+    #[default]
     Nothing,
     /// Zero turns the line off.
     Line(u32),
@@ -93,6 +101,13 @@ pub enum Then {
     Alarm(u32),
     Timer(usize),
 }
+
+kept_choice!(Then {
+    0 Nothing,
+    1 Line(number),
+    2 Alarm(number),
+    3 Timer(number),
+});
 
 #[derive(Default)]
 pub struct System {
@@ -131,6 +146,35 @@ pub struct System {
     pub arrived: u32,
 }
 
+kept!(System {
+    threads,
+    ready,
+    running,
+    semas,
+    events,
+    boxes,
+    pools,
+    heaps,
+    blocks,
+    handlers,
+    fields,
+    alarms,
+    hard_timers,
+    jobs,
+    interrupted,
+    interrupts_off,
+    threads_stay,
+    stale,
+    libraries,
+    modules,
+    next_module,
+    servers,
+    commands,
+    drive,
+    sent,
+    arrived
+});
+
 /// A new entry in a list where numbers begin with 1.
 fn enter<T>(list: &mut Vec<Option<T>>, entry: T) -> u32 {
     let free = (1..list.len()).find(|i| list[*i].is_none());
@@ -149,6 +193,16 @@ fn entry<T>(list: &mut [Option<T>], number: u32) -> Option<&mut T> {
 impl System {
     pub fn idle(&self) -> bool {
         self.running.is_none() && self.interrupted.is_none()
+    }
+
+    /// Whether every number in it means something: see `state`.
+    pub fn is_possible(&self) -> bool {
+        let threads = self.threads.len();
+        let timer = |then: &Then| !matches!(then, Then::Timer(number) if *number >= 6);
+        self.running.is_none_or(|number| number < threads)
+            && self.ready.iter().all(|number| *number < threads)
+            && self.jobs.iter().all(|job| timer(&job.then))
+            && self.interrupted.iter().all(|(_, then)| timer(then))
     }
 
     pub fn in_handler(&self) -> bool {

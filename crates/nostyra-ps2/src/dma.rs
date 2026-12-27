@@ -39,6 +39,17 @@ pub struct Channel {
     moved: u32,
 }
 
+kept!(Channel {
+    chcr,
+    madr,
+    qwc,
+    tadr,
+    asr,
+    sadr,
+    last,
+    moved
+});
+
 #[derive(Clone, PartialEq, Debug)]
 pub struct Dma {
     pub channels: [Channel; 10],
@@ -51,6 +62,18 @@ pub struct Dma {
     pub stadr: u32,
     pub enable: u32,
 }
+
+kept!(Dma {
+    channels,
+    ctrl,
+    stat,
+    pcr,
+    sqwc,
+    rbsr,
+    rbor,
+    stadr,
+    enable
+});
 
 impl Default for Dma {
     fn default() -> Self {

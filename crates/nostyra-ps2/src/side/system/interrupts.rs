@@ -5,7 +5,7 @@ use super::{error, Job, Side, Then};
 use crate::side::cpu::{GP, V0};
 use crate::side::{dma, timers, Due};
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub struct Handler {
     function: u32,
     argument: u32,
@@ -15,7 +15,15 @@ pub struct Handler {
     order: u32,
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+kept!(Handler {
+    function,
+    argument,
+    gp,
+    kind,
+    order
+});
+
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub struct Alarm {
     number: u32,
     function: u32,
@@ -24,6 +32,14 @@ pub struct Alarm {
     /// The time it was meant for.
     at: u64,
 }
+
+kept!(Alarm {
+    number,
+    function,
+    argument,
+    gp,
+    at
+});
 
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub struct HardTimer {
@@ -34,6 +50,15 @@ pub struct HardTimer {
     mode: u32,
     compare: u32,
 }
+
+kept!(HardTimer {
+    used,
+    function,
+    argument,
+    gp,
+    mode,
+    compare
+});
 
 /// Lines of the DMA channels have numbers from here on.
 const CHANNELS: u32 = 0x20;

@@ -24,6 +24,21 @@ pub struct Transfer {
     pub blocks: Vec<(u32, [u32; 64])>,
 }
 
+kept!(Transfer { active, format, base, width, left, top, size, x, y, rest } but blocks);
+
+impl Transfer {
+    pub fn is_possible(&self) -> bool {
+        let inside = self.x < self.size[0] && self.y < self.size[1];
+        (!self.active || inside)
+            && self.size.iter().all(|size| *size < 1 << 12)
+            && self.left.max(self.top) < 1 << 11
+            && self.width < 1 << 6
+            && self.base < 1 << 14
+            && self.format < 1 << 6
+            && self.rest.len() < 4
+    }
+}
+
 impl Gs {
     pub(super) fn start_transfer(&mut self) {
         self.finish_transfer();

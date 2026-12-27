@@ -13,6 +13,8 @@ pub struct Bits {
     begun: bool,
 }
 
+kept!(Bits { data, at, begun });
+
 impl Bits {
     pub fn clear(&mut self, at: u32) {
         self.data.clear();
@@ -30,6 +32,10 @@ impl Bits {
         } else {
             0
         }
+    }
+
+    pub fn is_possible(&self) -> bool {
+        self.at < 128 && self.data.len() <= 16 * (QUEUE + HELD)
     }
 
     /// How many quadwords may come.

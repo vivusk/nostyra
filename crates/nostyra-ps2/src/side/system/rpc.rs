@@ -23,7 +23,7 @@ mod field {
     pub const QUEUE: u32 = 0x40;
 }
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, Default, PartialEq, Debug)]
 pub struct Server {
     /// Where its description is in memory.
     pub at: u32,
@@ -33,7 +33,14 @@ pub struct Server {
     waiting: VecDeque<Request>,
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+kept!(Server {
+    at,
+    service,
+    queue,
+    waiting
+});
+
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
 struct Request {
     who: [u32; 4],
     number: u32,
@@ -41,6 +48,14 @@ struct Request {
     to: u32,
     room: u32,
 }
+
+kept!(Request {
+    who,
+    number,
+    size,
+    to,
+    room
+});
 
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct Commands {
@@ -53,6 +68,14 @@ pub struct Commands {
     /// The order in which services were called.
     order: VecDeque<u32>,
 }
+
+kept!(Commands {
+    handlers,
+    registers,
+    copies,
+    current,
+    order
+});
 
 impl Side {
     // ---- sending ----

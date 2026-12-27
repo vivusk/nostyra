@@ -6,23 +6,29 @@ use super::{enter, entry, error, Side};
 /// The longest list of messages that is followed.
 const MESSAGES: usize = 4096;
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, Default, PartialEq, Debug)]
 pub struct Sema {
     about: [u32; 4],
     count: u32,
 }
 
-#[derive(Clone, PartialEq, Debug)]
+kept!(Sema { about, count });
+
+#[derive(Clone, Default, PartialEq, Debug)]
 pub struct Events {
     about: [u32; 3],
     bits: u32,
 }
 
-#[derive(Clone, PartialEq, Debug)]
+kept!(Events { about, bits });
+
+#[derive(Clone, Default, PartialEq, Debug)]
 pub struct Mailbox {
     about: [u32; 2],
     messages: std::collections::VecDeque<u32>,
 }
+
+kept!(Mailbox { about, messages });
 
 mod how {
     pub const ANY: u32 = 1;

@@ -11,6 +11,8 @@ pub struct Cpu {
     pub pc: u32,
 }
 
+kept!(Cpu { r, hi, lo, pc });
+
 pub const V0: usize = 2;
 pub const A0: usize = 4;
 pub const GP: usize = 28;

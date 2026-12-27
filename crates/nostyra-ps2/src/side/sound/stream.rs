@@ -29,6 +29,18 @@ pub struct Stream {
     filled: u32,
 }
 
+kept!(Stream {
+    moved,
+    left,
+    filled
+});
+
+impl Stream {
+    pub fn is_possible(&self) -> bool {
+        self.moved.max(self.left) <= 1 << 28 && self.filled <= 1 << 12
+    }
+}
+
 /// What the buffers hold for a side from a sample on.
 pub fn samples(
     ram: &mut SoundRam<'_>,

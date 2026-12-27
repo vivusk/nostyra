@@ -16,6 +16,20 @@ pub struct Context {
     pub mips: [u64; 2],
 }
 
+kept!(Context {
+    tex0,
+    tex1,
+    clamp,
+    offset,
+    scissor,
+    alpha,
+    test,
+    fba,
+    frame,
+    zbuf,
+    mips
+});
+
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct Registers {
     pub context: [Context; 2],
@@ -39,6 +53,29 @@ pub struct Registers {
     pub trxreg: u64,
     pub trxdir: u64,
 }
+
+kept!(Registers {
+    context,
+    prim,
+    prmode,
+    prmodecont,
+    rgbaq,
+    st,
+    uv,
+    fog,
+    texclut,
+    texa,
+    fogcol,
+    dimx,
+    dthe,
+    colclamp,
+    pabe,
+    scanmsk,
+    bitbltbuf,
+    trxpos,
+    trxreg,
+    trxdir
+});
 
 /// Numbers of registers.
 pub mod number {
@@ -71,6 +108,22 @@ pub struct Privileged {
     pub busdir: u64,
     pub siglblid: u64,
 }
+
+kept!(Privileged {
+    pmode,
+    smode1,
+    smode2,
+    dispfb,
+    display,
+    extbuf,
+    extdata,
+    extwrite,
+    bgcolor,
+    csr,
+    imr,
+    busdir,
+    siglblid
+});
 
 /// Bits of the status register that ask for an interrupt.
 pub mod csr {

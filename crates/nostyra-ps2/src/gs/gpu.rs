@@ -581,6 +581,10 @@ impl Chip for Gpu {
         self.ask_for(pages);
     }
 
+    fn forget(&mut self) {
+        self.asked.clear();
+    }
+
     fn answer(&mut self) -> Option<(Pages, Option<Vec<u8>>)> {
         self.next_answer()
     }

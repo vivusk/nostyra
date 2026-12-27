@@ -29,6 +29,18 @@ enum Step {
     Search,
 }
 
+kept_choice!(Step {
+    0 Kind,
+    1 FieldLines,
+    2 Scale,
+    3 Pattern,
+    4 Block,
+    5 First,
+    6 Rest,
+    7 Address,
+    8 Search,
+});
+
 /// What a run of steps ended with.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Outcome {
@@ -61,6 +73,22 @@ pub struct Decoder {
     predicted: [i16; 3],
     pub samples: [i16; SAMPLES],
 }
+
+kept!(Decoder {
+    step,
+    many,
+    intra,
+    field_lines,
+    has_field_flag,
+    scale,
+    pattern,
+    block,
+    at,
+    sum,
+    coefficients,
+    predicted,
+    samples
+});
 
 impl Default for Decoder {
     fn default() -> Self {
@@ -129,6 +157,10 @@ impl Decoder {
         self.pattern = 0x3F;
         self.block = 0;
         self.step = if intra { Step::Block } else { Step::Pattern };
+    }
+
+    pub fn is_possible(&self) -> bool {
+        self.block < 6 && self.at <= 64 && self.scale <= 0x9F
     }
 
     pub fn pattern(&self) -> u32 {

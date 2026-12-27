@@ -124,13 +124,13 @@ impl Machine for Player {
     }
 }
 
-/// There are no states yet.
+/// The console makes and checks its states itself, see `state`; its version counts.
 impl SavedState for Player {
-    const VERSION: u32 = 1;
+    const VERSION: u32 = crate::state::VERSION;
     const MAX_BATTERY_RAM: usize = 0;
 
     fn tag(&self) -> [u8; 8] {
-        *b"NSTYRPS2"
+        crate::state::TAG
     }
 
     fn battery_ram_size(&self) -> usize {
@@ -140,15 +140,15 @@ impl SavedState for Player {
     fn sync_state(&mut self, _: &mut StateCodec<'_>, _: usize) {}
 
     fn state_size(&mut self) -> usize {
-        0
+        self.console.state_size()
     }
 
-    fn save_state(&mut self, _: &mut [u8]) -> bool {
-        false
+    fn save_state(&mut self, buffer: &mut [u8]) -> bool {
+        self.console.save_state(buffer)
     }
 
-    fn load_state(&mut self, _: &[u8]) -> bool {
-        false
+    fn load_state(&mut self, buffer: &[u8]) -> bool {
+        self.console.load_state(buffer)
     }
 }
 

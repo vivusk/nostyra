@@ -10,7 +10,8 @@ use crate::console::Console;
 /// What a call gives: its result, data for other places, and cycles that it takes.
 type Answer = (Vec<u8>, Vec<(u32, Vec<u8>)>, u64);
 
-/// Cycles to read a sector from the disc, at the drive's usual speed.
+/// Cycles to read a sector from the disc. Not measured: the own choice of 4 MB a second,
+/// three times the speed of a film, where the drive may reach four times.
 const SECTOR_TIME: u64 = 150_000;
 
 fn words(words: &[u32]) -> Vec<u8> {

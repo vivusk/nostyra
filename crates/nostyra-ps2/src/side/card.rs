@@ -21,6 +21,14 @@ pub struct Card {
     at: usize,
 }
 
+kept!(Card {
+    data,
+    changed,
+    last,
+    page,
+    at
+});
+
 impl Default for Card {
     fn default() -> Self {
         Self {
@@ -38,6 +46,11 @@ fn sum(data: &[u8]) -> u8 {
 }
 
 impl Card {
+    pub fn is_possible(&self) -> bool {
+        let fits = self.data.as_ref().is_none_or(|data| data.len() == BYTES);
+        fits && self.page < PAGES && self.at <= 1 << 30
+    }
+
     /// Puts a card in; `None` if this is not what a card holds.
     pub fn insert(&mut self, data: Vec<u8>) -> Option<()> {
         (data.len() == BYTES).then(|| {

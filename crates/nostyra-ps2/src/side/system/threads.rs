@@ -13,8 +13,9 @@ mod status {
 }
 
 /// What a thread waits for.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub enum Wait {
+    #[default]
     Nothing,
     Sleep,
     Delay,
@@ -30,6 +31,19 @@ pub enum Wait {
     Module(u32),
     Drive,
 }
+
+kept_choice!(Wait {
+    0 Nothing,
+    1 Sleep,
+    2 Delay,
+    3 Sema(id),
+    4 Event(id, bits, mode, to),
+    5 Mail(id, to),
+    6 Pool(id, size),
+    7 Field(which),
+    8 Module(number),
+    9 Drive,
+});
 
 impl Wait {
     /// The kind and the number, as programs see them.
@@ -47,7 +61,7 @@ impl Wait {
     }
 }
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, Default, PartialEq, Debug)]
 pub struct Thread {
     pub cpu: Cpu,
     pub wait: Wait,
@@ -68,6 +82,24 @@ pub struct Thread {
     /// The module whose start this is.
     pub module: Option<u32>,
 }
+
+kept!(Thread {
+    cpu,
+    wait,
+    suspended,
+    dormant,
+    priority,
+    first_priority,
+    wakeups,
+    entry,
+    stack,
+    stack_size,
+    gp,
+    attributes,
+    option,
+    request,
+    module
+});
 
 impl Thread {
     fn status(&self) -> u32 {

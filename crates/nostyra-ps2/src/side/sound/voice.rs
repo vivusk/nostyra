@@ -81,6 +81,26 @@ pub struct Voice {
     samples: [i16; EARLIER + BLOCK],
 }
 
+kept!(Voice {
+    volume,
+    pitch,
+    start,
+    repeat,
+    rates,
+    phase,
+    envelope,
+    address,
+    flags,
+    position,
+    samples
+});
+
+impl Default for Voice {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Voice {
     pub fn new() -> Self {
         Self {
@@ -96,6 +116,10 @@ impl Voice {
             position: 0,
             samples: [0; EARLIER + BLOCK],
         }
+    }
+
+    pub fn is_possible(&self) -> bool {
+        self.position < (BLOCK as u32) << POINT && self.address < 2 * SOUND_RAM as u32
     }
 
     pub fn key_on(&mut self, ram: &mut SoundRam<'_>) {

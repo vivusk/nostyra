@@ -23,8 +23,9 @@ pub struct Player {
 
 fn start(path: &Path) -> Result<Console, String> {
     let mut console = Console::new();
-    if let Some(seconds) = nostyra_core_kit::local_time() {
-        console.side.set_clock(seconds);
+    let time = nostyra_core_kit::utc_time().zip(nostyra_core_kit::local_time());
+    if let Some((greenwich, here)) = time {
+        console.set_clock(greenwich, here);
     }
     console.way = Way::Translated;
     console.open(path)?;

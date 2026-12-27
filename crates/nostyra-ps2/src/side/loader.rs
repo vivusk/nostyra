@@ -14,8 +14,9 @@ const PRIORITY: u32 = 8;
 const STACK: u32 = 0x2000;
 
 /// Who is told when a module has started.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub enum Asked {
+    #[default]
     Nobody,
     /// The main program, with the call that is answered.
     Main,
@@ -23,7 +24,13 @@ pub enum Asked {
     Thread(usize, u32),
 }
 
-#[derive(Clone, PartialEq, Debug)]
+kept_choice!(Asked {
+    0 Nobody,
+    1 Main,
+    2 Thread(number, to),
+});
+
+#[derive(Clone, Default, PartialEq, Debug)]
 pub struct Module {
     pub number: u32,
     pub name: String,
@@ -33,6 +40,16 @@ pub struct Module {
     gp: u32,
     pub asked: Asked,
 }
+
+kept!(Module {
+    number,
+    name,
+    at,
+    size,
+    entry,
+    gp,
+    asked
+});
 
 fn half(data: &[u8], at: usize) -> Option<u16> {
     let bytes = data.get(at..at.checked_add(2)?)?;

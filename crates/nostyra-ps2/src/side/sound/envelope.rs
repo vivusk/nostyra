@@ -104,6 +104,8 @@ pub struct Envelope {
     counter: u16,
 }
 
+kept!(Envelope { level, counter });
+
 impl Envelope {
     pub fn new(level: i16) -> Self {
         Self { level, counter: 0 }
@@ -141,6 +143,8 @@ pub struct Volume {
     pub register: u16,
     pub now: Envelope,
 }
+
+kept!(Volume { register, now });
 
 impl Volume {
     pub fn write(&mut self, value: u16) {

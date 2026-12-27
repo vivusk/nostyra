@@ -29,7 +29,8 @@ mod function {
 /// The command that brings a result, and how much of the buffer belongs to it.
 const RESULT: u32 = 0x8000_0011;
 const RESULT_BYTES: usize = 164;
-/// Cycles between the answer of a call and the result.
+/// Cycles between the answer of a call and the result. Not measured: the own choice of a
+/// quarter of a millisecond, long enough for a program to wait for it.
 const LATER: u64 = 80_000;
 
 /// A result, data for other places, and cycles that it takes.

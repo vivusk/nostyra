@@ -28,6 +28,8 @@ pub trait Chip {
     /// so far. None if it cannot be waited for; then it can be asked.
     fn read(&mut self, pages: &Pages) -> Option<Vec<u8>>;
     fn ask(&mut self, pages: &Pages);
+    /// Whatever it was asked for is not wanted any more.
+    fn forget(&mut self) {}
     /// Pages that it was asked for, once they are there; without data if that failed.
     fn answer(&mut self) -> Option<(Pages, Option<Vec<u8>>)>;
 }
@@ -38,7 +40,7 @@ pub struct Gs {
     /// The chip's memory, as far as programs filled it themselves.
     pub memory: Vec<u32>,
     /// Blocks that the graphics card has drawn to since: `memory` is out of date there.
-    stale: Vec<u64>,
+    pub(crate) stale: Vec<u64>,
     /// Pages that the graphics card was asked for and has not drawn to since.
     asked: Pages,
     clut: Vec<u16>,
@@ -68,6 +70,13 @@ pub struct Gs {
     /// A program asked for an interrupt.
     pub interrupt: bool,
 }
+
+// Everything is handed over and brought back before a state is made, see `gather`: then
+// nothing is on its way, and `memory` is all there is.
+kept!(Gs {
+    reg, private, memory, clut, clut_bases, transfer, outgoing, corners, waiting, next_q, interrupt
+} but stale, asked, clut_version, transfer_places, scene, open, touched, uploaded, look_changed,
+    palette_known, chip, counts);
 
 impl Default for Gs {
     fn default() -> Self {
@@ -225,6 +234,14 @@ impl Gs {
             *place = value;
             self.look_changed = true;
         }
+    }
+
+    /// Whether this may have come out of a program: see `state`.
+    pub fn is_possible(&self) -> bool {
+        self.memory.len() == WORDS
+            && self.clut.len() == 512
+            && self.waiting <= 2
+            && self.transfer.is_possible()
     }
 
     /// Raises one of the bits of the status register; the mask decides on the interrupt.

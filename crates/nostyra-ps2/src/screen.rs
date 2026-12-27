@@ -19,6 +19,15 @@ pub struct Timing {
     wide: bool,
 }
 
+kept!(Timing {
+    line,
+    half_lines,
+    seen,
+    fifty,
+    full,
+    wide
+});
+
 const fn line(lines: u64, fields: [u64; 2]) -> u64 {
     CLOCK * fields[1] * 2 / (lines * fields[0])
 }
@@ -87,6 +96,18 @@ impl Timing {
             0x53 => PROGRESSIVE_576,
             _ => return None,
         })
+    }
+
+    /// All that there are, for `state`.
+    pub fn all() -> [Self; 6] {
+        [
+            NTSC,
+            PAL,
+            PROGRESSIVE_480,
+            INTERLACED_1080,
+            PROGRESSIVE_720,
+            PROGRESSIVE_576,
+        ]
     }
 
     /// Whether two fields can make a frame.

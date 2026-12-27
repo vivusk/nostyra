@@ -13,12 +13,19 @@ pub mod state {
     pub const DORMANT: u32 = 16;
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub enum Wait {
+    #[default]
     Nothing,
     Sleep,
     Sema(usize),
 }
+
+kept_choice!(Wait {
+    0 Nothing,
+    1 Sleep,
+    2 Sema(number),
+});
 
 #[derive(Clone)]
 pub struct Thread {
@@ -35,6 +42,27 @@ pub struct Thread {
     pub priority: u32,
     pub attr: u32,
     pub option: u32,
+}
+
+kept!(Thread {
+    cpu,
+    status,
+    wait,
+    wakeups,
+    entry,
+    stack,
+    stack_size,
+    gp,
+    first_priority,
+    priority,
+    attr,
+    option
+});
+
+impl Default for Thread {
+    fn default() -> Self {
+        Self::first(0)
+    }
 }
 
 impl Thread {

@@ -4,6 +4,7 @@
 mod calls;
 mod interrupts;
 mod sema;
+mod settings;
 mod threads;
 
 use crate::console::Console;
@@ -59,13 +60,49 @@ pub struct Kernel {
     heap_end: u32,
     main_stack: [u32; 2],
     pub(crate) arguments: Vec<String>,
-    os_settings: u32,
+    settings: settings::Settings,
     /// Where calls that the program made its own go on, and the return address that they
     /// must not change.
     own_calls: Vec<(u32, u64)>,
 }
 
+kept!(Kernel {
+    threads,
+    running,
+    ready,
+    semas,
+    handlers,
+    next_handler,
+    calls,
+    interrupted,
+    alarms,
+    vblank_flags,
+    heap_end,
+    main_stack,
+    arguments,
+    settings,
+    own_calls
+});
+
 impl Kernel {
+    /// Whether every number in it means something: see `state`.
+    pub fn is_possible(&self) -> bool {
+        let threads = self.threads.len();
+        self.ready.len() == 128
+            && self.running.is_none_or(|id| id < threads)
+            && self.ready.iter().flatten().all(|id| *id < threads)
+            && self
+                .semas
+                .iter()
+                .flatten()
+                .all(|sema| sema.is_possible(threads))
+            && self
+                .threads
+                .iter()
+                .flatten()
+                .all(|thread| thread.priority < 128)
+    }
+
     /// Nothing to do until something happens.
     pub fn idle(&self) -> bool {
         self.running.is_none() && self.interrupted.is_none()
@@ -109,7 +146,7 @@ impl Console {
             threads: vec![None],
             semas: vec![None],
             next_handler: 1,
-            os_settings: old.os_settings,
+            settings: old.settings,
             arguments,
             ..Kernel::default()
         };

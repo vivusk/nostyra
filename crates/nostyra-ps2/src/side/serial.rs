@@ -36,6 +36,21 @@ pub struct Serial {
     pub cards: [card::Card; 2],
 }
 
+kept!(Serial {
+    parts,
+    ports,
+    control,
+    answers,
+    stat,
+    incoming,
+    outgoing,
+    outgoing_at,
+    block,
+    wanted,
+    pads,
+    cards
+});
+
 impl Side {
     pub fn read_serial(&mut self, at: u32, bytes: u32) -> u32 {
         let serial = &mut self.serial;
@@ -162,6 +177,12 @@ impl Side {
 }
 
 impl Serial {
+    pub fn is_possible(&self) -> bool {
+        self.outgoing_at <= 1 << 30
+            && self.block <= 1 << 20
+            && self.cards.iter().all(card::Card::is_possible)
+    }
+
     fn next(&mut self) -> u8 {
         let byte = self.outgoing.get(self.outgoing_at).copied().unwrap_or(0);
         self.outgoing_at += 1;

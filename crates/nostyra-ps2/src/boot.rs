@@ -3,6 +3,7 @@
 use crate::bus::RAM_BYTES;
 use crate::console::Console;
 use crate::disc::Disc;
+use crate::state;
 use std::path::Path;
 
 /// A program out of an ELF file.
@@ -73,11 +74,14 @@ impl Console {
             .is_some_and(|ext| ext.eq_ignore_ascii_case("elf"));
         if is_program {
             let data = std::fs::read(path).map_err(|e| e.to_string())?;
+            self.game = state::sum(&data);
             let entry = self.load_program_file(&data)?;
             self.start_program(entry, 0, vec!["host:program.elf".into()]);
             return Ok(());
         }
         let mut disc = Disc::open(path)?;
+        // The description of the whole disc: its name, its size and when it was made.
+        self.game = state::sum(&disc.sector(16));
         let boot = disc
             .boot_path()
             .ok_or("the disc does not start on this console")?;

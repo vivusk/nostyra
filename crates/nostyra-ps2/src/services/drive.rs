@@ -17,6 +17,8 @@ pub struct Stream {
     runs: bool,
 }
 
+kept!(Stream { sector, runs });
+
 /// The description of a file as the drive's library has it.
 pub fn description(name: &str, file: File) -> Vec<u8> {
     let mut out = words(&[file.sector, file.size]);

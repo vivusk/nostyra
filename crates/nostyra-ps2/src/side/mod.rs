@@ -33,7 +33,7 @@ pub const RATIO: u64 = 8;
 const TURN: u64 = 1024;
 
 /// Something that happens at a time.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Due {
     Dma(usize),
     Timer(usize),
@@ -41,6 +41,7 @@ pub enum Due {
     Wake(usize),
     Alarm(u32),
     /// The answers on the serial port are there.
+    #[default]
     Serial,
     /// The drive has done what it was told.
     Drive,
@@ -50,6 +51,17 @@ pub enum Due {
     Sent(u32, u32),
 }
 
+kept_choice!(Due {
+    0 Dma(channel),
+    1 Timer(number),
+    2 Wake(thread),
+    3 Alarm(number),
+    4 Serial,
+    5 Drive,
+    6 Sound,
+    7 Sent(function, argument),
+});
+
 /// The interrupt controller.
 #[derive(Clone, Default, PartialEq, Debug)]
 struct Lines {
@@ -57,6 +69,8 @@ struct Lines {
     mask: u32,
     on: bool,
 }
+
+kept!(Lines { stat, mask, on });
 
 /// What somebody does with a pad.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -128,6 +142,8 @@ pub struct Side {
     pub seconds: f64,
 }
 
+kept!(Side { memory, scratch, cpu, time, used, look, due, io, dma, timers, serial, sound, system, flags, registers, main_buffer, ready, out, services, built_in, module_call_from_main, open_files, file_results, modules, version, clock, pads, stream } but disc, held, notes, said, busy, seconds);
+
 impl Default for Side {
     fn default() -> Self {
         Self {
@@ -176,6 +192,31 @@ impl Default for Side {
 }
 
 impl Side {
+    /// Whether this may have come out of a program: see `state`.
+    pub fn is_possible(&self) -> bool {
+        let latest = self.time + (1 << 32);
+        self.memory.len() == MEMORY
+            && self.scratch.len() == 1024
+            && self.cpu.r[0] == 0
+            && self.time <= 1 << 60
+            && self.due.iter().all(|(_, due)| self.can_be_due(due))
+            && self.due.iter().all(|(at, _)| *at <= 1 << 60)
+            && self.timers.iter().all(|timer| timer.is_possible(latest))
+            && self.serial.is_possible()
+            && self.sound.is_possible(self.time)
+            && self.system.is_possible()
+            && (0..1 << 40).contains(&self.clock.0)
+    }
+
+    fn can_be_due(&self, due: &Due) -> bool {
+        match *due {
+            Due::Dma(number) => number < dma::CHANNELS,
+            Due::Timer(number) => number < self.timers.len(),
+            Due::Wake(thread) => thread < self.system.threads.len(),
+            _ => true,
+        }
+    }
+
     /// Puts a memory card into a slot, a new one without `data`. False if this is not what
     /// a card holds.
     pub fn insert_card(&mut self, slot: usize, data: Option<Vec<u8>>) -> bool {
@@ -204,6 +245,15 @@ impl Side {
     pub fn take_over(&mut self, old: &mut Self) {
         std::mem::swap(&mut self.serial.cards, &mut old.serial.cards);
         self.held = old.held;
+    }
+
+    /// What does not belong to a saved state stays as it is.
+    pub fn keep_surroundings(&mut self, old: &mut Self) {
+        self.disc = old.disc.take();
+        self.held = old.held;
+        self.notes = std::mem::take(&mut old.notes);
+        self.said = std::mem::take(&mut old.said);
+        (self.busy, self.seconds) = (old.busy, old.seconds);
     }
 
     /// What the clock shows, as the drive tells it.

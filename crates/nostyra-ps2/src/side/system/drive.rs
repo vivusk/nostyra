@@ -6,8 +6,10 @@ use crate::disc::SECTOR;
 use crate::side::cpu::GP;
 use crate::side::Due;
 
-/// Cycles for a sector at the usual speed.
+/// Cycles for a sector. Not measured: the own choice of 4 MB a second, see `services`.
 const SECTOR_TIME: u64 = 18_000;
+/// Cycles to go to another place, however far. The own choice of 3 milliseconds, much less
+/// than a real drive takes.
 const SEEK_TIME: u64 = 100_000;
 
 const DVD: u32 = 0x14;
@@ -28,6 +30,15 @@ pub struct Drive {
     stream: u32,
     streams: bool,
 }
+
+kept!(Drive {
+    busy,
+    function,
+    gp,
+    place,
+    stream,
+    streams
+});
 
 impl Side {
     fn read_sectors(&mut self, first: u32, count: u32, to: u32) {

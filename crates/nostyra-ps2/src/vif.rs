@@ -32,6 +32,29 @@ pub struct Vif {
     pub path: crate::gif::Path,
 }
 
+kept!(Vif {
+    stat,
+    err,
+    mark,
+    cycle,
+    mode,
+    mask,
+    code,
+    itops,
+    base,
+    offset,
+    tops,
+    itop,
+    top,
+    row,
+    column,
+    waiting,
+    at,
+    stopped,
+    wanted,
+    path
+});
+
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 enum Wanted {
     #[default]
@@ -46,7 +69,17 @@ enum Wanted {
     Unpack(Unpack),
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+kept_choice!(Wanted {
+    0 Code,
+    1 Mask,
+    2 Row(from),
+    3 Column(from),
+    4 Program(place, left),
+    5 Direct(left),
+    6 Unpack(unpack),
+});
+
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
 struct Unpack {
     kind: u32,
     masked: bool,
@@ -58,6 +91,15 @@ struct Unpack {
     step: u32,
 }
 
+kept!(Unpack {
+    kind,
+    masked,
+    signed,
+    left,
+    address,
+    step
+});
+
 const STAT_DOUBLE: u32 = 1 << 7;
 const STAT_INTERRUPT: u32 = 1 << 11;
 const STAT_STOPPED: u32 = 1 << 10;
@@ -65,6 +107,10 @@ const STAT_STOPPED: u32 = 1 << 10;
 impl Vif {
     pub fn data(&self) -> usize {
         self.waiting.len() - self.at
+    }
+
+    pub fn is_possible(&self) -> bool {
+        self.at <= self.waiting.len()
     }
 
     /// Throws everything away, as FBRST does.

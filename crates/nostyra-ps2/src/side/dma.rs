@@ -21,6 +21,13 @@ pub struct Channel {
     pub tadr: u32,
 }
 
+kept!(Channel {
+    madr,
+    bcr,
+    chcr,
+    tadr
+});
+
 impl Channel {
     pub fn words(&self) -> u32 {
         let size = match self.bcr & 0xFFFF {
@@ -44,6 +51,13 @@ pub struct Dma {
     pub icr: [u32; 2],
     enable: [u32; 2],
 }
+
+kept!(Dma {
+    channels,
+    control,
+    icr,
+    enable
+});
 
 /// The channel and which of its registers.
 fn channel_at(at: u32) -> Option<(usize, u32)> {

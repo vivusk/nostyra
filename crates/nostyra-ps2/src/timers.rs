@@ -16,6 +16,15 @@ pub struct Timer {
     line: u64,
 }
 
+kept!(Timer {
+    mode,
+    compare,
+    hold,
+    count,
+    since,
+    line
+});
+
 impl Default for Timer {
     fn default() -> Self {
         Self {
@@ -26,6 +35,13 @@ impl Default for Timer {
             since: 0,
             line: NTSC.line,
         }
+    }
+}
+
+impl Timer {
+    pub fn is_possible(&self, latest: u64) -> bool {
+        let known = Timing::all().iter().any(|timing| timing.line == self.line);
+        known && self.count <= 0xFFFF && self.since <= latest
     }
 }
 

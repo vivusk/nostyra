@@ -50,6 +50,16 @@ pub struct Message {
     pub fetch: Option<([u32; 3], usize)>,
 }
 
+kept!(Message {
+    at,
+    data,
+    packet,
+    restarted,
+    number,
+    after,
+    fetch
+});
+
 pub fn get(data: &[u8], at: usize) -> u32 {
     data.get(at..at + 4)
         .map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))

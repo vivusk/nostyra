@@ -2,6 +2,8 @@
 
 #![deny(unsafe_code)]
 
+#[macro_use]
+pub mod state;
 mod boot;
 pub mod bus;
 pub mod console;

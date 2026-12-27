@@ -16,6 +16,15 @@ pub struct Pad {
     pub rumble: [u8; 2],
 }
 
+kept!(Pad {
+    sticks,
+    locked,
+    setting_up,
+    mask,
+    motors,
+    rumble
+});
+
 impl Default for Pad {
     fn default() -> Self {
         Self {

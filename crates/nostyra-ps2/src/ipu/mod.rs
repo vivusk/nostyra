@@ -51,6 +51,18 @@ enum Doing {
     Pack,
 }
 
+kept_choice!(Doing {
+    0 Nothing,
+    1 Many,
+    2 One,
+    3 Codes,
+    4 Look,
+    5 Weights,
+    6 Palette,
+    7 Convert,
+    8 Pack,
+});
+
 pub struct Ipu {
     control: u32,
     /// The answer to a command that reads.
@@ -71,6 +83,22 @@ pub struct Ipu {
     /// Bytes that came for a command that takes many.
     taken: Vec<u8>,
 }
+
+kept!(Ipu {
+    control,
+    result,
+    command,
+    doing,
+    skip,
+    left,
+    bits,
+    out,
+    decoder,
+    weights,
+    palette,
+    limits,
+    taken
+});
 
 impl Default for Ipu {
     fn default() -> Self {
@@ -103,6 +131,14 @@ enum Pause {
 }
 
 impl Ipu {
+    pub fn is_possible(&self) -> bool {
+        self.bits.is_possible()
+            && self.decoder.is_possible()
+            && self.skip < 64
+            && self.left <= 0x7FF
+            && self.taken.len() <= PIXELS * 4
+    }
+
     fn busy(&self) -> bool {
         self.doing != Doing::Nothing
     }

@@ -115,12 +115,8 @@ impl Console {
             0x44 => return self.wait_sema(a),
             0x45 => self.poll_sema(a),
             0x47 => self.refer_sema(a, b),
-            0x4A => {
-                self.kernel.os_settings = self.read32(a);
-                0
-            }
-            0x4B => {
-                self.write32(a, self.kernel.os_settings);
+            0x4A | 0x4B => {
+                self.first_settings(a, number == 0x4A);
                 0
             }
             // The translation of addresses is fixed.
@@ -134,7 +130,11 @@ impl Console {
                 }
                 0
             }
-            0x66 | 0x67 | 0x6E | 0x6F => 0,
+            0x66 | 0x67 => 0,
+            0x6E | 0x6F => {
+                self.second_settings(a, b, c, number == 0x6E);
+                0
+            }
             0x6B => 0,
             0x70 => self.gs.private.imr as u32,
             0x71 => {

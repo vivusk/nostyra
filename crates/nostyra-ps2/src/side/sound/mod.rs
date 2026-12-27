@@ -108,6 +108,31 @@ struct Half {
     has_interrupt: bool,
 }
 
+kept!(Half {
+    voices,
+    main,
+    volumes,
+    reverb,
+    stream,
+    starting,
+    ending,
+    ended,
+    noise,
+    noise_timer,
+    place,
+    has_interrupt
+});
+
+impl Half {
+    fn is_possible(&self) -> bool {
+        self.voices.len() == VOICES
+            && self.voices.iter().all(Voice::is_possible)
+            && self.reverb.is_possible()
+            && self.place < SOUND_RAM
+            && self.stream.is_possible()
+    }
+}
+
 impl Default for Half {
     fn default() -> Self {
         Self {
@@ -141,6 +166,8 @@ pub struct Sound {
     pub heard: Vec<i16>,
 }
 
+kept!(Sound { registers, memory, halves, played, awake } but heard);
+
 impl Default for Sound {
     fn default() -> Self {
         Self {
@@ -161,6 +188,15 @@ fn clamp(value: i32) -> i16 {
 type Sides = [[i32; BATCH]; 2];
 
 impl Sound {
+    /// Whether this may have come out of a program: see `state`.
+    pub fn is_possible(&self, time: u64) -> bool {
+        let is_near = (self.played * SAMPLE).abs_diff(time) <= 1 << 24;
+        self.registers.len() == 0x400
+            && self.memory.len() == SOUND_RAM
+            && (is_near || !self.awake && self.played * SAMPLE <= time)
+            && self.halves.iter().all(Half::is_possible)
+    }
+
     fn register(&self, half: usize, at: usize) -> u16 {
         self.registers[half * 0x200 + at / 2]
     }

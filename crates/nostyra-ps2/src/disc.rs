@@ -6,7 +6,7 @@ use std::path::Path;
 
 pub const SECTOR: usize = 2048;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct File {
     pub sector: u32,
     pub size: u32,
@@ -14,6 +14,13 @@ pub struct File {
     /// Year since 1900, month, day, hour, minute, second.
     pub date: [u8; 6],
 }
+
+kept!(File {
+    sector,
+    size,
+    folder,
+    date
+});
 
 pub struct Disc {
     reader: Box<dyn DiscReader>,

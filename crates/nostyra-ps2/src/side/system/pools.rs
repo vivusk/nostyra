@@ -4,7 +4,7 @@ use super::threads::Wait;
 use super::{enter, entry, error, Side};
 
 /// A pool hands out parts of one block; `part` is their size, or zero if any size goes.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, Default, PartialEq, Debug)]
 pub struct Pool {
     attributes: u32,
     option: u32,
@@ -15,13 +15,29 @@ pub struct Pool {
     used: Vec<(u32, u32)>,
 }
 
-#[derive(Clone, PartialEq, Debug)]
+kept!(Pool {
+    attributes,
+    option,
+    at,
+    size,
+    part,
+    used
+});
+
+#[derive(Clone, Default, PartialEq, Debug)]
 pub struct Heap {
     pub number: u32,
     step: u32,
     grows: bool,
     pools: Vec<Pool>,
 }
+
+kept!(Heap {
+    number,
+    step,
+    grows,
+    pools
+});
 
 impl Pool {
     fn take(&mut self, size: u32) -> Option<u32> {

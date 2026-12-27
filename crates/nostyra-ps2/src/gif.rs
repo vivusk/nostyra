@@ -18,6 +18,15 @@ pub struct Path {
     last: bool,
 }
 
+kept!(Path {
+    loops,
+    register,
+    count,
+    kind,
+    descriptors,
+    last
+});
+
 impl Path {
     /// Whether the last packet is over.
     pub fn idle(&self) -> bool {

@@ -15,6 +15,21 @@ pub struct Sema {
     waiting: VecDeque<usize>,
 }
 
+kept!(Sema {
+    count,
+    most,
+    first,
+    attr,
+    option,
+    waiting
+});
+
+impl Sema {
+    pub fn is_possible(&self, threads: usize) -> bool {
+        self.waiting.iter().all(|id| *id < threads)
+    }
+}
+
 const FAILED: u32 = u32::MAX;
 
 impl Kernel {
