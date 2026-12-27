@@ -1,19 +1,17 @@
 //! The main processor's program: the work of a game's logic, then a list for the
 //! graphics, every field.
 
-use super::scene::LIST;
-
 const PROGRAM: u32 = 0x10_0000;
 const OBJECTS: u32 = 0x20_0000;
 const RESULTS: u32 = 0x100_0000;
 
-const fn i(kind: u32, t: u32, s: u32, value: i32) -> u32 {
+pub const fn i(kind: u32, t: u32, s: u32, value: i32) -> u32 {
     kind << 26 | s << 21 | t << 16 | value as u32 & 0xFFFF
 }
-const fn r(function: u32, d: u32, s: u32, t: u32) -> u32 {
+pub const fn r(function: u32, d: u32, s: u32, t: u32) -> u32 {
     s << 21 | t << 16 | d << 11 | function
 }
-const fn shift(function: u32, d: u32, t: u32, by: u32) -> u32 {
+pub const fn shift(function: u32, d: u32, t: u32, by: u32) -> u32 {
     t << 16 | d << 11 | by << 6 | function
 }
 const fn single(function: u32, d: u32, s: u32, t: u32) -> u32 {
@@ -124,21 +122,9 @@ fn object(code: &mut Vec<u32>, small: u32) {
     ]);
 }
 
-/// The program's parts, each with its place, and where it begins.
-pub fn build(objects: u32) -> (Vec<(u32, Vec<u32>)>, u32) {
-    // A small function first: mixes a number in a short loop.
-    let mut code = vec![
-        i(9, 2, 0, 4),
-        r(33, 3, 0, 7),
-        shift(0, 3, 3, 1),
-        r(38, 3, 3, 7),
-        i(9, 2, 2, -1),
-        i(5, 0, 2, -4),
-        r(33, 3, 3, 2),
-        r(8, 0, 31, 0),
-        i(43, 3, DST, 88),
-    ];
-    let start = PROGRAM + code.len() as u32 * 4;
+/// Has the system set the screen up, and shows 640 by 448 pixels from the beginning of the
+/// graphics memory.
+pub fn set_up(code: &mut Vec<u32>) {
     let high = |t, at: u32| i(15, t, 0, (at >> 16) as i32);
     // The system sets the screen up: 525 lines in two fields, each with its own lines.
     // Nothing is to interrupt the program afterwards. Then all units begin anew.
@@ -176,6 +162,25 @@ pub fn build(objects: u32) -> (Vec<(u32, Vec<u32>)>, u32) {
             i(63, 8, 21, at),
         ]);
     }
+}
+
+/// The program's parts, each with its place, and where it begins.
+pub fn build(objects: u32, list: u32) -> (Vec<(u32, Vec<u32>)>, u32) {
+    // A small function first: mixes a number in a short loop.
+    let mut code = vec![
+        i(9, 2, 0, 4),
+        r(33, 3, 0, 7),
+        shift(0, 3, 3, 1),
+        r(38, 3, 3, 7),
+        i(9, 2, 2, -1),
+        i(5, 0, 2, -4),
+        r(33, 3, 3, 2),
+        r(8, 0, 31, 0),
+        i(43, 3, DST, 88),
+    ];
+    let start = PROGRAM + code.len() as u32 * 4;
+    let high = |t, at: u32| i(15, t, 0, (at >> 16) as i32);
+    set_up(&mut code);
     code.extend([
         // The table, a limit, and D1's registers.
         high(16, 0x60_0000),
@@ -209,7 +214,7 @@ pub fn build(objects: u32) -> (Vec<(u32, Vec<u32>)>, u32) {
     to(&mut code, 5, 0, 8, wait);
     code.extend([
         0,
-        high(8, LIST),
+        high(8, list),
         i(43, 8, 20, 0x30),
         i(43, 0, 20, 0x20),
         i(9, 8, 0, 0x105),

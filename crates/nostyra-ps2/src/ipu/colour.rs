@@ -11,7 +11,7 @@ const GREEN_RED: i32 = -104;
 const GREEN_BLUE: i32 = -50;
 const BLUE_BLUE: i32 = 258;
 
-/// Colours below the first limit are see-through, below the second half so.
+/// Colours below the first limit become nothing at all, below the second half see-through.
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub struct Limits(pub u16, pub u16);
 
@@ -23,22 +23,22 @@ pub fn colours(samples: &[u8; SAMPLES], limits: Limits) -> [[u8; 4]; PIXELS] {
             let chroma = y / 2 * 8 + x / 2;
             let blue = i32::from(samples[256 + chroma]) - 128;
             let red = i32::from(samples[320 + chroma]) - 128;
-            let light = (i32::from(samples[y * 16 + x]) - 16) * LIGHT + 64;
-            let level = |value: i32| (value >> 7).clamp(0, 255) as u8;
+            // Each part is cut to halves by itself, and only the sum is rounded.
+            let half = |value: i32| value >> 6;
+            let light = half((i32::from(samples[y * 16 + x]) - 16).max(0) * LIGHT);
+            let level = |value: i32| ((light + value + 1) >> 1).clamp(0, 255) as u8;
             let pixel = [
-                level(light + red * RED_RED),
-                level(light + red * GREEN_RED + blue * GREEN_BLUE),
-                level(light + blue * BLUE_BLUE),
+                level(half(red * RED_RED)),
+                level(half(red * GREEN_RED) + half(blue * GREEN_BLUE)),
+                level(half(blue * BLUE_BLUE)),
             ];
             let below = |limit: u16| pixel.iter().all(|part| u16::from(*part) < limit);
-            let alpha = if below(limits.0) {
-                0
-            } else if below(limits.1) {
-                0x40
+            out[y * 16 + x] = if below(limits.0) {
+                [0; 4]
             } else {
-                0x80
+                let alpha = if below(limits.1) { 0x40 } else { 0x80 };
+                [pixel[0], pixel[1], pixel[2], alpha]
             };
-            out[y * 16 + x] = [pixel[0], pixel[1], pixel[2], alpha];
         }
     }
     out
@@ -76,4 +76,26 @@ pub fn nearest(pixels: &[u16; PIXELS], palette: &[u16; 16]) -> [u8; PIXELS / 2] 
         best.unwrap_or(0) as u8
     };
     std::array::from_fn(|i| find(pixels[i * 2]) | find(pixels[i * 2 + 1]) << 4)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Measured with a program of our own on another console.
+    #[test]
+    fn parts_are_cut_before_they_are_added() {
+        let one = |light: u8, blue: u8, red: u8| {
+            let mut samples = [light; SAMPLES];
+            samples[256..320].fill(blue);
+            samples[320..].fill(red);
+            colours(&samples, Limits(0x20, 0x40))[0]
+        };
+        // Darker than black is black, whatever the colour says.
+        assert_eq!(one(0, 128, 160), one(16, 128, 160));
+        assert_eq!(one(16, 128, 128), [0, 0, 0, 0]);
+        assert_eq!(one(24, 128, 128), [0; 4]);
+        assert_eq!(one(50, 128, 128), [40, 40, 40, 0x40]);
+        assert_eq!(one(235, 128, 128), [255, 255, 255, 0x80]);
+    }
 }

@@ -82,7 +82,7 @@ fn main() -> Result<(), String> {
         console.gs.chip = Some(Box::new(Shared(gpu.clone(), number("tell", 0))));
         Some(gpu)
     };
-    let (mut parts, entry) = program::build(number("objects", 30_000));
+    let (mut parts, entry) = program::build(number("objects", 30_000), scene::LIST);
     parts.push((
         scene::LIST,
         scene::build(number("triangles", 40_000), number("layers", 0)),
