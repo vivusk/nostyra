@@ -125,6 +125,7 @@ impl Core {
         }
     }
 
+    #[inline(never)]
     fn device_read(&mut self, bus: &mut Bus, at: u16) -> u16 {
         let devices = &mut *bus.devices;
         match at {
@@ -155,6 +156,7 @@ impl Core {
         }
     }
 
+    #[inline(never)]
     fn device_write(&mut self, bus: &mut Bus, at: u16, value: u16) {
         let devices = &mut *bus.devices;
         match at {
@@ -179,6 +181,8 @@ impl Core {
     }
 
     /// A copy between main memory and one of the processor's own memories.
+    #[cold]
+    #[inline(never)]
     fn copy(&mut self, bus: &mut Bus, bytes: u16) {
         let devices = &*bus.devices;
         let main = u32::from(devices.copy_main[0]) << 16 | u32::from(devices.copy_main[1]);
