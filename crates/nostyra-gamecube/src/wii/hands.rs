@@ -155,12 +155,20 @@ impl Hand {
         } else {
             Held::default().acceleration
         };
-        acceleration[0] += shake;
+        // Up and down, which is what New Super Mario Bros. Wii looks for, and upright to the
+        // sides too.
+        if sideways {
+            acceleration[0] -= shake * FRAC_1_SQRT_2;
+            acceleration[2] += shake * FRAC_1_SQRT_2;
+        } else {
+            acceleration[0] += shake;
+            acceleration[2] += shake;
+        }
         let nunchuk = (grip == Grip::Nunchuk).then(|| Nunchuk {
             c: pressed(pad::L),
             z: pressed(pad::L2) || input.triggers[number][0] > 0x3FFF,
             stick: [x, -y],
-            acceleration: [shake, 0.0, 1.0],
+            acceleration: [shake, 0.0, 1.0 + shake],
         });
         Held {
             buttons,

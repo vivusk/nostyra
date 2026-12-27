@@ -116,6 +116,16 @@ impl Radio {
         }
     }
 
+    /// For a Nunchuk that was given a new key.
+    fn look_for_tables(&mut self, ram: &[u8]) {
+        for link in &mut self.links {
+            let extension = &mut link.remote.extension;
+            if std::mem::take(&mut extension.asks) {
+                extension.tables = extension::tables(&extension.key(), ram).unwrap_or_default();
+            }
+        }
+    }
+
     /// Data that the program sends to a remote.
     fn take_data(&mut self, packet: &[u8]) {
         let half = |at: usize| match packet.get(at..at + 2) {
@@ -152,6 +162,7 @@ impl Ios {
             (BULK, 0..0x80) => {
                 let packet = console.bytes(span);
                 self.radio.take_data(&packet);
+                self.radio.look_for_tables(&console.ram);
                 Some((span.bytes as i32, TO_ANSWER))
             }
             (number, _) => {

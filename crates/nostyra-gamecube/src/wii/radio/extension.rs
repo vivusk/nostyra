@@ -28,10 +28,23 @@ impl Default for Nunchuk {
 const STICK: f32 = 100.0;
 const IDENTITY: [u8; 6] = [0, 0, 0xA4, 0x20, 0, 0];
 
+/// Where the program puts the key for what the Nunchuk sends, and switches that on.
+const KEY: usize = 0x40;
+const KEY_BYTES: usize = 16;
+const SCRAMBLES: usize = 0xF0;
+const ON: u8 = 0xAA;
+/// Both tables of the key without anything in it.
+const NO_KEY: u8 = 0x97;
+
 /// The registers of whatever is plugged in.
 #[derive(Clone)]
 pub struct Registers {
     pub memory: [u8; 0x100],
+    /// The program undoes `(byte ^ tables[8..][i]) + tables[..8][i]`, so with zeros everything
+    /// is sent as it is.
+    pub tables: [u8; 16],
+    /// A new key arrived whose tables are not known yet.
+    pub asks: bool,
 }
 
 impl Default for Registers {
@@ -41,8 +54,27 @@ impl Default for Registers {
         let calibration = calibration();
         memory[0x20..0x30].copy_from_slice(&calibration);
         memory[0x30..0x40].copy_from_slice(&calibration);
-        Self { memory }
+        Self {
+            memory,
+            tables: [0; 16],
+            asks: false,
+        }
     }
+}
+
+/// The tables for a key. How they come from it is written down nowhere, but the program needs
+/// them too: the library in the games keeps them right behind its key.
+pub fn tables(key: &[u8; KEY_BYTES], ram: &[u8]) -> Option<[u8; 16]> {
+    if *key == [0; KEY_BYTES] {
+        return Some([NO_KEY; 16]);
+    }
+    let (words, _) = ram.as_chunks::<4>();
+    let (first, rest) = key.split_first_chunk::<4>()?;
+    let places = words.iter().enumerate().filter(|(_, word)| *word == first);
+    places
+        .filter_map(|(i, _)| ram.get(i * 4 + 4..)?.strip_prefix(rest)?.first_chunk())
+        .find(|tables| **tables != [0; 16])
+        .copied()
 }
 
 /// How strong nothing and 1 g are, then the ends and the middle of the stick, and two sums. As
@@ -61,6 +93,29 @@ fn calibration() -> [u8; 16] {
 }
 
 impl Registers {
+    /// After the program wrote here: a switch or the last part of the key.
+    pub fn written(&mut self, place: usize, bytes: usize) {
+        let written = place..place + bytes;
+        if written.contains(&SCRAMBLES) {
+            self.tables = [0; 16];
+        }
+        if written.contains(&(KEY + KEY_BYTES - 1)) && self.memory[SCRAMBLES] == ON {
+            self.asks = true;
+        }
+    }
+
+    pub fn key(&self) -> [u8; KEY_BYTES] {
+        std::array::from_fn(|i| self.memory[KEY + i])
+    }
+
+    /// What the program gets for data that is at this place.
+    pub fn scramble(&self, place: usize, data: &mut [u8]) {
+        for (i, byte) in data.iter_mut().enumerate() {
+            let i = (place + i) % 8;
+            *byte = byte.wrapping_sub(self.tables[i]) ^ self.tables[8 + i];
+        }
+    }
+
     /// Puts what the Nunchuk measures where the remote reads it.
     pub fn measure(&mut self, nunchuk: &Nunchuk) -> [u8; 6] {
         let stick = nunchuk
@@ -81,5 +136,54 @@ impl Registers {
         self.memory[8..14].copy_from_slice(&data);
         self.memory[..6].copy_from_slice(&data);
         data
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const KEY_HERE: [u8; 16] = *b"a key of 16 byte";
+
+    /// What the library in the games does with a byte.
+    fn undone(tables: &[u8; 16], place: usize, byte: u8) -> u8 {
+        (byte ^ tables[8 + place % 8]).wrapping_add(tables[place % 8])
+    }
+
+    #[test]
+    fn the_program_understands_what_is_sent() {
+        let mut registers = Registers::default();
+        let plain = registers.memory;
+        registers.memory[SCRAMBLES] = ON;
+        registers.memory[KEY..KEY + 16].copy_from_slice(&KEY_HERE);
+        registers.written(KEY + 12, 4);
+        assert!(registers.asks);
+        // The key alone somewhere else, and then with its tables.
+        let mut ram = vec![0; 0x100];
+        ram[0x20..0x30].copy_from_slice(&KEY_HERE);
+        assert_eq!(tables(&registers.key(), &ram), None);
+        ram[0x84..0x94].copy_from_slice(&KEY_HERE);
+        for (i, byte) in ram[0x94..0xA4].iter_mut().enumerate() {
+            *byte = (i as u8 + 3).wrapping_mul(41);
+        }
+        registers.tables = tables(&registers.key(), &ram).expect("tables");
+        let mut data = plain;
+        registers.scramble(0x20, &mut data[0x20..0x40]);
+        for place in 0x20..0x40 {
+            let byte = undone(&registers.tables, place, data[place]);
+            assert_eq!(byte, plain[place]);
+        }
+        // Switched off, everything is as it is.
+        registers.written(SCRAMBLES, 1);
+        let mut data = plain;
+        registers.scramble(0, &mut data);
+        assert_eq!(data, plain);
+    }
+
+    #[test]
+    fn damaged_or_short_memory_has_no_tables() {
+        assert_eq!(tables(&KEY_HERE, &[]), None);
+        assert_eq!(tables(&KEY_HERE, &KEY_HERE), None);
+        assert_eq!(tables(&[0; 16], &[]), Some([NO_KEY; 16]));
     }
 }

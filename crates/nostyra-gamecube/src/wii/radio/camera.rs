@@ -4,28 +4,28 @@
 /// The camera's picture.
 const WIDTH: f32 = 1024.0;
 const HEIGHT: f32 = 768.0;
-/// How far from the middle the lamps are when somebody sits in front of a television, and how
-/// much further up or down the picture is than the bar: chosen so that the edges of the picture
-/// are reached well before the lamps leave the camera's.
+/// How far from the middle the lamps are when somebody sits in front of a television.
 const HALF_BAR: f32 = 100.0;
-const REACH: [f32; 2] = [340.0, 250.0];
+/// What the camera sees when somebody points at the middle of the television: the bar is above
+/// it, as the settings say. Then how much a half of the television moves that. Measured with
+/// Super Mario Galaxy and Mario Kart Wii: a finger on the picture is where they show their hand.
+const MIDDLE: [f32; 2] = [WIDTH / 2.0, 469.0];
+const REACH: [f32; 2] = [-227.0, 230.0];
 /// The size of a lamp, of 15.
 const SIZE: u8 = 3;
 
-/// The lamps for a place on the television, from -1 to 1, right and down.
-pub fn lamps(pointer: Option<[f32; 2]>, roll: f32) -> [Option<[u16; 2]>; 4] {
-    let mut lamps = [None; 4];
-    if let Some([x, y]) = pointer {
-        // Pointing right moves the bar left, but the camera's picture is turned around too.
-        let middle = [WIDTH / 2.0 + x * REACH[0], HEIGHT / 2.0 + y * REACH[1]];
-        let (sin, cos) = roll.sin_cos();
-        for (lamp, side) in lamps.iter_mut().zip([-HALF_BAR, HALF_BAR]) {
-            let [x, y] = [middle[0] + side * cos, middle[1] + side * sin];
-            let inside = (0.0..WIDTH - 1.0).contains(&x) && (0.0..HEIGHT - 1.0).contains(&y);
-            *lamp = inside.then_some([x as u16, y as u16]);
-        }
-    }
-    lamps
+/// The lamps for a place on the television, from -1 to 1, right and down. The remote is held
+/// upright: shaking it changes what it feels, not what it sees.
+pub fn lamps(pointer: Option<[f32; 2]>) -> [Option<[u16; 2]>; 4] {
+    let Some(pointer) = pointer else {
+        return [None; 4];
+    };
+    let [x, y]: [f32; 2] = std::array::from_fn(|i| MIDDLE[i] + pointer[i] * REACH[i]);
+    let lamp = |x: f32| {
+        let inside = (0.0..WIDTH - 1.0).contains(&x) && (0.0..HEIGHT - 1.0).contains(&y);
+        inside.then_some([x as u16, y as u16])
+    };
+    [lamp(x - HALF_BAR), lamp(x + HALF_BAR), None, None]
 }
 
 /// Two lamps in five bytes: a nothing has all bits set.
@@ -101,10 +101,10 @@ mod tests {
     fn the_whole_television_can_be_reached() {
         for x in [-1.0, 1.0] {
             for y in [-1.0, 1.0] {
-                let seen = lamps(Some([x, y]), 0.0);
+                let seen = lamps(Some([x, y]));
                 assert!(seen[0].is_some() && seen[1].is_some());
             }
         }
-        assert_eq!(lamps(None, 0.0), [None; 4]);
+        assert_eq!(lamps(None), [None; 4]);
     }
 }

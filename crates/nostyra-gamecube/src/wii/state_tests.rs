@@ -49,7 +49,7 @@ fn wii() -> Wii {
 const DUE: [u64; 2] = [77, u64::MAX];
 
 /// Once this is released, a change here means that states of players can no longer be read.
-const LAYOUT: u64 = 0x9209_7ADE_8AC3_6344;
+const LAYOUT: u64 = 0x5893_E2BA_43C6_EE44;
 
 #[test]
 fn everything_comes_back() {

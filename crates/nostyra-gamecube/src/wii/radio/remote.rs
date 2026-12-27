@@ -131,6 +131,11 @@ fn memory() -> Vec<u8> {
     memory
 }
 
+/// Whether an address of a register belongs to what is plugged in.
+fn is_extension(at: u32) -> bool {
+    at >> 16 & 0xFE == 0xA4
+}
+
 impl Remote {
     pub fn new(number: usize) -> Self {
         let mut remote = Self {
@@ -235,7 +240,7 @@ impl Remote {
     fn device(&mut self, at: u32) -> Result<&mut [u8], u8> {
         match at >> 16 & 0xFE {
             0xA2 => Ok(&mut self.speaker),
-            0xA4 if self.plugged => Ok(&mut self.extension.memory),
+            _ if is_extension(at) && self.plugged => Ok(&mut self.extension.memory),
             0xB0 => Ok(&mut self.camera),
             _ => Err(NOTHING_THERE),
         }
@@ -247,7 +252,8 @@ impl Remote {
         };
         let at = u32::from_be_bytes([0, a, b, c]);
         let data = &data[..data.len().min(usize::from(count & 31)).min(16)];
-        let (place, memory) = if space & 0x0C == 0 {
+        let registers = space & 0x0C != 0;
+        let (place, memory) = if !registers {
             (at as usize & 0xFFFF, Ok(&mut self.memory[..]))
         } else {
             (at as usize & 0xFF, self.device(at))
@@ -256,10 +262,13 @@ impl Remote {
             Ok(memory) => match memory.get_mut(place..place + data.len()) {
                 Some(place) => {
                     place.copy_from_slice(data);
+                    if registers && is_extension(at) {
+                        self.extension.written(at as usize & 0xFF, data.len());
+                    }
                     0
                 }
                 // Registers that are not known take everything.
-                None if space & 0x0C != 0 => 0,
+                None if registers => 0,
                 None => NO_PLACE,
             },
             Err(error) => error,
@@ -291,6 +300,12 @@ impl Remote {
                     piece
                 })
             };
+            let piece = piece.map(|mut piece| {
+                if space & 0x0C != 0 && is_extension(from) {
+                    self.extension.scramble(from as usize, &mut piece);
+                }
+                piece
+            });
             let error = piece.as_ref().err().copied().unwrap_or(0);
             let mut report = vec![MEMORY, x, y, (bytes as u8 - 1) << 4 | error];
             report.extend((from as u16).to_be_bytes());
@@ -331,13 +346,15 @@ impl Remote {
         let [mut a, mut b] = self.buttons();
         let [x, y, z] = held.acceleration.map(gravity);
         let lamps = if self.sees {
-            // The roll follows from what is down.
-            let [left, _, up] = held.acceleration;
-            camera::lamps(held.pointer, left.atan2(up))
+            camera::lamps(held.pointer)
         } else {
             [None; 4]
         };
-        let nunchuk = held.nunchuk.map(|nunchuk| self.extension.measure(&nunchuk));
+        let nunchuk = held.nunchuk.map(|nunchuk| {
+            let mut data = self.extension.measure(&nunchuk);
+            self.extension.scramble(0, &mut data);
+            data
+        });
         let more = |bytes: usize| {
             let mut data = nunchuk.map_or(Vec::new(), |data| data.to_vec());
             data.resize(bytes, 0);
