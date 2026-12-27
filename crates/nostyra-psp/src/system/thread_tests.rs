@@ -122,13 +122,45 @@ fn nobody_waits_for_lists_that_are_gone() {
         let mut desk = Desk::new();
         let (draws, other) = (desk.thread(0x20), desk.thread(0x20));
         // It stops at once, and waits for more.
-        let list = desk.call_as(draws, "sceGeListEnQueue", &[DATA, DATA, 0, 0]);
+        let mut list = desk.call_as(draws, "sceGeListEnQueue", &[DATA, DATA, 0, 0]);
+        if ends == "sceGeListDeQueue" {
+            // Only one that has not begun can go.
+            assert_eq!(desk.call(ends, &[list]), 0x8000_0021);
+            assert_eq!(desk.call("sceGeListSync", &[list, 1]), 3);
+            list = desk.call("sceGeListEnQueue", &[DATA + 64, 0, 0, 0]);
+            assert_eq!(desk.call("sceGeListSync", &[list, 1]), 1);
+        }
         let argument = if wait == "sceGeListSync" { list } else { 0 };
         desk.call(wait, &[argument, 0]);
         assert!(desk.waits(draws));
         let argument = if ends == "sceGeBreak" { 1 } else { list };
         desk.call_as(other, ends, &[argument, 0]);
         assert!(!desk.waits(draws), "{wait} {ends}");
+        if ends == "sceGeListDeQueue" {
+            assert_eq!(desk.call("sceGeListSync", &[list, 1]), 0x8000_0100);
+        }
+    }
+}
+
+/// Two lists per picture need all numbers within nine minutes. What is left of the first round
+/// is in the way only in the second.
+#[test]
+fn numbers_of_lists_can_begin_again() {
+    let mut desk = Desk::new();
+    let end = [0x0F00_0000_u32, 0x0C00_0000].map(u32::to_le_bytes);
+    desk.console.write_bytes(DATA, end.as_flattened());
+    // Behind its end is the next one, which nobody has asked for.
+    desk.console.write_bytes(DATA + 8, end.as_flattened());
+    let mut last = 0;
+    for _ in 0..0x2_0000 {
+        let list = desk.call("sceGeListEnQueue", &[DATA, 0, 0, 0]);
+        assert_ne!(list, last);
+        last = list;
+        assert_eq!(desk.console.list_state(list), Some(2));
+        desk.console.clock = desk.console.kernel.drawn_at;
+        desk.console.stop_list();
+        assert_eq!(desk.console.list_state(list), Some(0));
+        assert!(desk.console.first_list().is_none());
     }
 }
 
@@ -193,6 +225,27 @@ fn callbacks_hear_when_files_are_finished() {
         assert_eq!(heard(&mut desk), 1, "{name}");
     }
     assert_eq!(tell(&mut desk, file, callback), errors::BAD_FILE);
+
+    // With interrupts off, everything is told that was finished in time.
+    let file = desk.call("sceIoOpenAsync", &[DATA, 1, 0]);
+    assert_eq!(tell(&mut desk, file, callback), 0);
+    let finish = |desk: &mut Desk| {
+        desk.console.clock += 20_000 * crate::clock::MICROSECOND;
+        assert_eq!(desk.call("sceIoPollAsync", &[file, 0]), 0);
+    };
+    finish(&mut desk);
+    assert_eq!(desk.call("sceIoReadAsync", &[file, DATA, 0]), 0);
+    assert_eq!(heard(&mut desk), 1);
+    finish(&mut desk);
+    assert_eq!(desk.call("sceIoClose", &[file]), 0);
+    assert_eq!(heard(&mut desk), 1);
+    // But not what is still on its way when the file is closed.
+    let file = desk.call("sceIoOpenAsync", &[DATA, 1, 0]);
+    assert_eq!(tell(&mut desk, file, callback), 0);
+    assert_eq!(desk.call("sceIoClose", &[file]), 0);
+    desk.pass(20_000);
+    assert_eq!(heard(&mut desk), 0);
+
     let file = desk.call("sceIoOpenAsync", &[DATA, 1, 0]);
     assert_eq!(tell(&mut desk, file, 0), errors::ILLEGAL_ARGUMENT);
 }

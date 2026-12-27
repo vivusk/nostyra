@@ -832,7 +832,7 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - Sound (`voice.rs`, `reverb.rs`, `speaker.rs`, `system/mixer.rs`, `system/sound.rs`): the mixer with 32 voices, ADPCM and reverb, and the channels. What psx-spx does not say was measured on PPSSPP with programs of our own.
 - Music (`atrac3`, `system/music.rs`): ATRAC3, from whole files and from buffers that are filled again and again, with loops. The format is from wiki.multimedia.cx; what is missing there was measured with streams of our own. ATRAC3+ (`atrac3plus`), which films and most songs of some games use, is not publicly described: that folder is a port of FFmpeg's decoder to safe Rust and has its licence, LGPL-2.1-or-later (`LICENSE.LGPL-2.1.txt` there). It is the only part of the core that comes from another program. Both use only what IEEE 754 defines exactly, and random blocks and real songs come out as from FFmpeg, but for the rounding.
 - Letters (`letters.rs`, `system/fonts.rs`): the library for fonts (`sceFont`). The fonts of the console are not in Nostyra: all 18 of its list are drawn from Noto Sans, with integers only. **Japanese and Korean letters are missing** and show as `_`, fonts that a game brings along are replaced too, and letters can have other sizes than on the console.
-- Films (`packs.rs`, `h264`, `system/film.rs`): the packs of a PSMF film, and a decoder for the part of H.264 that they use, written from the text of the standard. Everything else in a stream is refused with a word about what it was.
+- Films (`packs.rs`, `h264`, `system/film.rs`, `system/pictures.rs`, `system/heads.rs`): the packs of a PSMF film, and a decoder for the part of H.264 that they use, written from the text of the standard. Everything else in a stream is refused with a word about what it was.
 - Memory stick (`stick.rs`, `names.rs`, `system/savedata.rs`): the same folders as PPSSPP's, in the game's save folder. The core writes the files itself.
   - What a program writes is a draft until it closes the file. New files are written under other names first, then a list of them, then they take their places (`*.nostyra.tmp`, `complete.nostyra.tmp`). The next start finishes what was interrupted, or gives it up if somebody else has written a newer save since.
   - Saves are written as they are, and `PARAM.SFO` says so, so PPSSPP loads them. PPSSPP and the console encrypt theirs. Our core can neither load those nor save over them, and says so.
@@ -859,7 +859,11 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
   The heavy program makes no sound. On the TECNO one frame was drawn per sixtieth of a second, so its processor slows down in easy scenes. Later than 16.7 ms there: 15% of the frames of the heavy program at 222 MHz, 52% at 333 MHz, 7% of the fight and of the film.
 
 - Not there: encrypted programs and saves, network and ad hoc play, UMD Video, larger pictures than the console's.
-- **Tried with one real game only**, Crisis Core, by a program that presses buttons and by looking at its pictures: menu, films, the first fights, saving and loading. Nobody has played it by hand or listened to it, on any device. Not tried either: Windows, Linux, other games.
+- **Tried with four real games**, by a program that presses buttons and by looking at their pictures. Nobody has played them by hand or listened to them, on any device. Not tried either: Windows, Linux, other games.
+  - Crisis Core: menu, films, the first fights, saving and loading.
+  - Final Fantasy Tactics: films, two battles, the map, saving and loading.
+  - Lumines: a round of the first mode, saving and loading. Its sound is as loud as in PPSSPP, second by second.
+  - Patapon: the opening film, and the first mission up to the first soldiers; not its saving.
 - Written from documents about the hardware and the system, and from measurements. PPSSPP is compared only from the outside; its code is not used. The exception is ATRAC3+, see above.
 
 ## 4. Launcher ↔ Runner IPC (M1)
