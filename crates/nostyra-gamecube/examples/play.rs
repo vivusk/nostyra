@@ -5,6 +5,14 @@ use std::time::Instant;
 
 use nostyra_gamecube::console::Console;
 use nostyra_gamecube::disc::Disc;
+use nostyra_gamecube::gpu::Gpu;
+
+/// Writes a picture that every viewer opens.
+fn save(path: &str, size: [u32; 2], pixels: &[u8]) -> std::io::Result<()> {
+    let mut data = format!("P6 {} {} 255\n", size[0], size[1]).into_bytes();
+    data.extend(pixels.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]));
+    std::fs::write(path, data)
+}
 
 fn main() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
@@ -17,10 +25,34 @@ fn main() -> Result<(), String> {
     } else {
         console.start_disc(Disc::open(Path::new(&file)).map_err(|e| e.to_string())?)?;
     }
+    // `GPU=2` draws with twice the console's resolution; `SHOTS=folder` keeps a picture
+    // per line.
+    let mut gpu = match std::env::var("GPU").ok().and_then(|n| n.parse().ok()) {
+        Some(scale) => Some(Gpu::new(scale)?),
+        None => None,
+    };
+    let shots = std::env::var("SHOTS").ok();
+    console.gx.recorder.on = gpu.is_some();
+    let (mut machine, mut record, mut wait) = (0.0f64, 0.0f64, 0.0f64);
+    let mut worst = 0.0f64;
     let (mut counts, mut load) = (console.counts, console.gx.load);
     let mut start = Instant::now();
     for field in 1..=fields {
+        let field_start = Instant::now();
         console.run_field();
+        let ran = field_start.elapsed().as_secs_f64() * 1000.0;
+        machine += ran;
+        if let Some(gpu) = &mut gpu {
+            let scene = console.gx.take_scene();
+            let start = Instant::now();
+            gpu.draw(&scene);
+            let drawn = start.elapsed().as_secs_f64() * 1000.0;
+            record += drawn;
+            let start = Instant::now();
+            gpu.wait();
+            wait += start.elapsed().as_secs_f64() * 1000.0;
+            worst = worst.max(ran + drawn);
+        }
         if field % every == 0 {
             let (c, l) = (console.counts, console.gx.load);
             let per = |a: u64, b: u64| (a - b) as f64 / every as f64;
@@ -36,6 +68,21 @@ fn main() -> Result<(), String> {
                 per(l.copies + l.texture_copies, load.copies + load.texture_copies),
                 start.elapsed().as_secs_f64() * 1000.0 / every as f64,
             );
+            if let Some(gpu) = &gpu {
+                let n = every as f64;
+                println!(
+                    "      machine {:.2} ms, commands {:.2} ms, GPU {:.2} ms, worst {worst:.1} ms; {:?}",
+                    machine / n,
+                    record / n,
+                    wait / n,
+                    gpu.cost
+                );
+                if let (Some(folder), Some(pixels)) = (&shots, gpu.read_shown()) {
+                    let path = format!("{folder}/{field:06}.ppm");
+                    save(&path, gpu.shown_size, &pixels).map_err(|e| e.to_string())?;
+                }
+            }
+            (machine, record, wait, worst) = (0.0, 0.0, 0.0, 0.0);
             (counts, load) = (c, l);
             start = Instant::now();
         }

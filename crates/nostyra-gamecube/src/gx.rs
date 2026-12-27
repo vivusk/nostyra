@@ -2,6 +2,7 @@
 
 use crate::console::Console;
 use crate::hw::Hw;
+use crate::record::Recorder;
 
 const COMMANDS_PER_LOOK: usize = 32;
 
@@ -35,6 +36,10 @@ pub struct Gx {
     /// The last commands, and what was not one.
     last: [u8; 8],
     pub lost: Vec<String>,
+    /// Colour registers 0 to 3, then the constants: red, green, blue, alpha.
+    pub tev: [[f32; 4]; 8],
+    pub recorder: Recorder,
+    pub last_descriptors: u32,
 }
 
 impl Default for Gx {
@@ -53,6 +58,9 @@ impl Default for Gx {
             token: None,
             last: [0; 8],
             lost: Vec::new(),
+            tev: [[0.0; 4]; 8],
+            recorder: Recorder::default(),
+            last_descriptors: 0,
         }
     }
 }
@@ -183,18 +191,31 @@ impl Gx {
         self.load.stages[(self.bp[0] >> 10 & 15) as usize + 1] += 1;
     }
 
-    fn bp_write(&mut self, word: u32) {
+    fn bp_write(&mut self, word: u32, ram: &mut [u8]) {
         let (register, value) = ((word >> 24) as usize, word & 0xFF_FFFF);
         // The mask counts for the next register only.
         let mask = std::mem::replace(&mut self.bp[0xFE], 0xFF_FFFF);
         let value = self.bp[register] & !mask | value & mask;
+        let changed = self.bp[register] != value;
         self.bp[register] = value;
         self.load.registers += 1;
+        match register {
+            0xE0..=0xE7 => self.colour_register(register, value),
+            0x59 if changed => {
+                self.recorder.changed_vertex = true;
+                self.recorder.changed_pixel = true;
+            }
+            0x45..=0x52 | 0x64..=0x67 | 0xFE => {}
+            _ => self.recorder.changed_pixel |= changed,
+        }
         match register {
             0x45 if value & 2 != 0 => self.finish = true,
             0x47 => self.token = Some((value as u16, false)),
             0x48 => self.token = Some((value as u16, true)),
+            0x65 => self.load_palette(ram),
+            0x66 => self.recorder.epoch += 1,
             0x52 => {
+                self.copy_frame(value, ram);
                 if value & 0x4000 != 0 {
                     self.load.copies += 1;
                 } else {
@@ -205,9 +226,45 @@ impl Gx {
         }
     }
 
+    fn colour_register(&mut self, register: usize, value: u32) {
+        // Constants are plain bytes, registers signed numbers of eleven bits.
+        let constant = value >> 23 & 1 != 0;
+        let number = |bits: u32| {
+            if constant {
+                (bits & 0xFF) as f32
+            } else {
+                (((bits & 0x7FF) << 21) as i32 >> 21) as f32
+            }
+        };
+        let place = (register - 0xE0) / 2 + if constant { 4 } else { 0 };
+        let (low, high) = (number(value), number(value >> 12));
+        let colour = &mut self.tev[place];
+        let old = *colour;
+        if register & 1 == 0 {
+            (colour[0], colour[3]) = (low, high);
+        } else {
+            (colour[2], colour[1]) = (low, high);
+        }
+        self.recorder.changed_pixel |= old != *colour;
+    }
+
+    fn xf_write(&mut self, at: usize, value: u32) {
+        if let Some(place) = self.xf.get_mut(at) {
+            if *place != value {
+                *place = value;
+                self.recorder.changed_vertex = true;
+            }
+        }
+    }
+
     /// Runs one command; how many bytes it had, or none if some are missing. `list` gets
     /// the place of a list to call.
-    fn command(&mut self, data: &[u8], ram: &[u8], list: &mut Option<(u32, u32)>) -> Option<usize> {
+    fn command(
+        &mut self,
+        data: &[u8],
+        ram: &mut [u8],
+        list: &mut Option<(u32, u32)>,
+    ) -> Option<usize> {
         let word = |at: usize| -> Option<u32> {
             Some(u32::from_be_bytes(data.get(at..at + 4)?.try_into().ok()?))
         };
@@ -229,9 +286,8 @@ impl Gx {
                 let bytes = 5 + count * 4;
                 let values = data.get(5..bytes)?;
                 for (i, value) in values.chunks_exact(4).enumerate() {
-                    if let Some(place) = self.xf.get_mut(at + i) {
-                        *place = u32::from_be_bytes([value[0], value[1], value[2], value[3]]);
-                    }
+                    let value = u32::from_be_bytes([value[0], value[1], value[2], value[3]]);
+                    self.xf_write(at + i, value);
                 }
                 self.load.registers += count as u64;
                 bytes
@@ -243,9 +299,9 @@ impl Gx {
                 let from = base + index * (self.cp[0xB0 + array] & 0xFF) as usize;
                 for i in 0..(place >> 12) + 1 {
                     let value = ram.get(from + i * 4..from + i * 4 + 4);
-                    let to = self.xf.get_mut((place & 0xFFF) + i);
-                    if let (Some(value), Some(to)) = (value, to) {
-                        *to = u32::from_be_bytes([value[0], value[1], value[2], value[3]]);
+                    if let Some(value) = value {
+                        let value = u32::from_be_bytes([value[0], value[1], value[2], value[3]]);
+                        self.xf_write((place & 0xFFF) + i, value);
                     }
                 }
                 5
@@ -255,14 +311,16 @@ impl Gx {
                 9
             }
             0x61 => {
-                self.bp_write(word(1)?);
+                self.bp_write(word(1)?, ram);
                 5
             }
             0x80..=0xBF => {
                 let count = half(1)? as usize;
                 let bytes = 3 + count * self.vertex_bytes(code as usize & 7);
-                data.get(3..bytes)?;
-                self.count_draw(code >> 3 & 7, count as u64, bytes - 3);
+                let vertices = data.get(3..bytes)?;
+                let kind = code >> 3 & 7;
+                self.count_draw(kind, count as u64, bytes - 3);
+                self.draw(kind, code as usize & 7, count, vertices, ram);
                 bytes
             }
             0x00 | 0x48 => 1,
@@ -282,7 +340,7 @@ impl Gx {
     }
 
     /// Runs what is complete; returns how many bytes were used.
-    fn run(&mut self, data: &[u8], ram: &[u8], inside_list: bool) -> usize {
+    fn run(&mut self, data: &[u8], ram: &mut [u8], inside_list: bool) -> usize {
         let mut at = 0;
         while at < data.len() {
             let mut list = None;
@@ -294,7 +352,8 @@ impl Gx {
                 let from = (from & 0x3FF_FFFF) as usize;
                 self.load.lists += 1;
                 if let Some(list) = ram.get(from..from + bytes as usize) {
-                    self.run(list, ram, true);
+                    let list = list.to_vec();
+                    self.run(&list, ram, true);
                 }
             }
         }
@@ -357,7 +416,7 @@ impl Console {
             return;
         }
         let stream = std::mem::take(&mut self.gx.stream);
-        let used = self.gx.run(&stream, &self.ram, false);
+        let used = self.gx.run(&stream, &mut self.ram, false);
         self.gx.stream = stream;
         self.gx.stream.drain(..used);
         let mut flags = 0;
