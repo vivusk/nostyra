@@ -1,7 +1,7 @@
 // The thread a core runs on: starts the game, runs its frames when the screen asks for
 // them, draws, and sends the sound to the audio thread. Discs are read here too, because
 // only a worker can read a file at once.
-import { CoreModule, MEMORY, type MemoryKind } from "./core-module";
+import { CoreModule, MEMORY, type CoreGlue, type MemoryKind } from "./core-module";
 import { FramePacer } from "./frame-pacer";
 import { PenState } from "./pen-state";
 import { FAST_FORWARD_ID, PadState, PLAYERS } from "./pad-state";
@@ -26,6 +26,8 @@ class Game {
   private readonly pads = new PadState();
   private readonly pen = new PenState();
   private running = true;
+  /** States on their way; the game stands still for them. */
+  private saving = 0;
   private fastForward = false;
   private aspect = 0;
   private sentFiles: number;
@@ -48,7 +50,7 @@ class Game {
 
   private readonly onRefresh = (now: number) => {
     try {
-      if (this.running) this.runFrames(now);
+      if (this.running && this.saving === 0) this.runFrames(now);
       if (now >= this.filesDue) this.sendFiles();
     } catch (error) {
       // A core that has failed once cannot go on.
@@ -73,7 +75,8 @@ class Game {
       const samples = this.core.samples();
       if (samples.length > 0) this.sendAudio(samples);
     }
-    this.painter.paint(this.core.picture());
+    const picture = this.core.picture();
+    if (picture) this.painter.paint(picture);
     this.tellAspect();
     const message = this.core.takeMessage();
     if (message) post({ type: "message", text: message });
@@ -119,10 +122,19 @@ class Game {
         this.sendFiles();
         return post({ type: "memory", memory: memoryOf(this.core) });
       case "save-state": {
-        const state = this.core.saveState(); // before anything else can run
-        const screenshot = await this.painter.screenshot().catch(() => null);
-        return post({ type: "state", request: message.request, state, screenshot });
+        const [state, screenshot] = await this.save();
+        return post({ type: "state", request: message.request, state, screenshot }, state ? [state.buffer] : []);
       }
+    }
+  }
+
+  private async save() {
+    this.saving++;
+    try {
+      return await Promise.all([this.core.saveState(), this.painter.screenshot().catch(() => null)]);
+    } finally {
+      this.saving--;
+      this.pacer.restart();
     }
   }
 }
@@ -130,10 +142,13 @@ class Game {
 async function start(game: GameStart, canvas: OffscreenCanvas, audio: MessagePort): Promise<Game> {
   const reader = new FileReaderSync();
   const module = await WebAssembly.compileStreaming(fetch(game.wasmUrl));
+  const glue = game.glueUrl ? ((await import(/* @vite-ignore */ game.glueUrl)) as CoreGlue) : null;
   const core = await CoreModule.create(
     module,
     (number, offset, size) => new Uint8Array(reader.readAsArrayBuffer(game.files[number].file.slice(offset, offset + size))),
+    glue,
   );
+  await core.prepareDrawing();
   core.setTime(new Date());
   if (game.onDemand) game.files.forEach(({ path, file }, number) => core.addFile(number, path, file.size));
   const main = game.files.find(({ path }) => path === game.path);

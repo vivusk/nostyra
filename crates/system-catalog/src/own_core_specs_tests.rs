@@ -98,8 +98,7 @@ fn packaging_list_names_every_bundled_core() {
     assert_eq!(listed, bundled, "scripts/own-cores.txt and CORES differ");
 }
 
-/// The third word there keeps a core that translates code out of the packages for iOS and the
-/// web.
+/// The third word there keeps a core that translates code out of the packages for iOS.
 #[test]
 fn packaging_list_marks_the_cores_that_need_translated_code() {
     let marked: Vec<_> = include_str!("../../../scripts/own-cores.txt")

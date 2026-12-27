@@ -30,7 +30,7 @@ fn is_known(code: u16) -> bool {
     let counts = readable(register) && !matches!(register, 12..=15);
     match code {
         0x0000 | 0x0004..=0x001F => true,
-        0x0040..=0x005F | 0x0060..=0x007F => counts,
+        0x0040..=0x007F => counts,
         0x0080..=0x009F | 0x00C0..=0x00DF => writable(register),
         0x00E0..=0x00FF => readable(register),
         0x0200..=0x03FF => match code & 0xFF {

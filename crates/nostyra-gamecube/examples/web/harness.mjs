@@ -9,7 +9,7 @@
 //   jit=0 for the interpreter alone
 import { fstatSync, openSync, readFileSync, readSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { translatedCode } from "./jit.mjs";
+import { translatedCode } from "../../../../apps/launcher/src/player/translated-code.ts";
 
 const root = new URL("../../../../", import.meta.url);
 const built = "target/web-cores/wasm32-unknown-unknown/release/examples/wasm_harness.wasm";

@@ -30,6 +30,8 @@ struct Screen {
     settings: wgpu::SurfaceConfiguration,
     layout: wgpu::BindGroupLayout,
     pipeline: wgpu::RenderPipeline,
+    /// A picture went to the canvas since `web_drew` was asked last.
+    drew: bool,
 }
 
 /// The graphics chip and the canvas, since `web_prepare`.
@@ -64,6 +66,13 @@ pub async fn web_state_ready() {
         let bytes = pictures.bytes().await;
         *kept.lock().unwrap_or_else(PoisonError::into_inner) = Some((moment, bytes.into()));
     }
+}
+
+/// Whether the canvas has a new picture since the last time. It is there until the page
+/// lets the browser go on.
+#[wasm_bindgen]
+pub fn web_drew() -> bool {
+    parts(|_, screen| std::mem::take(&mut screen.drew)).unwrap_or_default()
 }
 
 /// See `web_state_ready`.
@@ -107,6 +116,7 @@ impl Screen {
             settings,
             layout,
             pipeline,
+            drew: false,
         })
     }
 
@@ -152,6 +162,7 @@ impl Screen {
         drop(pass);
         gpu.queue.submit([encoder.finish()]);
         gpu.queue.present(frame);
+        self.drew = true;
     }
 }
 

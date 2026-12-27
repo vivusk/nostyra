@@ -22,11 +22,13 @@ export class PicturePainter {
     if (this.source.canvas.width > 1) this.enlarge();
   }
 
-  paint({ pixels, width, height }: CorePicture): void {
+  paint(picture: CorePicture): void {
+    const { width, height } = picture;
     if (width === 0 || height === 0) return;
     const { canvas } = this.source;
     if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
-    this.source.putImageData(new ImageData(pixels, width, height), 0, 0);
+    if ("pixels" in picture) this.source.putImageData(new ImageData(picture.pixels, width, height), 0, 0);
+    else this.source.drawImage(picture, 0, 0);
     this.enlarge();
   }
 

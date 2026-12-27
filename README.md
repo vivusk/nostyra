@@ -17,12 +17,12 @@ you like: every file is identified by its content, and moving or renaming a ROM 
 | Nintendo DS | melonDS DS | ✅ | ✅ ¹ | ✅ ¹ | ✅ ¹ |
 | PSP | PPSSPP (OpenGL) | ✅ | ✅ ¹ | ✅ ¹ | ✅ ¹ |
 | Dreamcast | Flycast (OpenGL) | ✅ | ✅ ¹ | ✅ ¹ | ✅ ¹ |
-| GameCube | Dolphin (OpenGL) | ✅ | ✅ ¹ | | |
+| GameCube | Dolphin (OpenGL) | ✅ | ✅ ¹ | | ✅ ¹ |
 | Wii | Dolphin (OpenGL) | ✅ | | | |
 | PlayStation 2 | PCEE2 / PCSX2 (your own BIOS) | ✅ | | | |
 
 ¹ On Nostyra's own core, the only one there. The PSP has [limits](docs/user-guide.md#nostyra-psp-experimental): encrypted
-games do not start, and some music and the sound of films are missing.
+games do not start, and some music and the sound of films are missing. GameCube on the web needs a browser with WebGPU.
 
 The PlayStation and all cartridge systems can also run on Nostyra's own cores, written from scratch in Rust
 (experimental; on desktop, Android, iOS and the web). The cores above stay the default:

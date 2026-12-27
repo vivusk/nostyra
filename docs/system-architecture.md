@@ -184,7 +184,7 @@ nostyra/
 │   ├── nostyra-n64/           # our own Nintendo 64 core as a libretro cdylib (experimental); see §3.18
 │   ├── nostyra-dreamcast/     # our own Dreamcast core as a libretro cdylib (experimental); see §3.19
 │   ├── nostyra-psp/           # our own PSP core as a libretro cdylib (experimental); see §3.20
-│   ├── nostyra-gamecube/      # our own GameCube core as a libretro cdylib (experimental, desktop only); see §3.21
+│   ├── nostyra-gamecube/      # our own GameCube core as a libretro cdylib (experimental); see §3.21
 │   ├── video-renderer/        # wgpu frame upload, scaling, shaders             [M0/M3]
 │   ├── hw-render-gl/          # OpenGL backend of the hw-render API: hidden SDL3 GL context, FBO, readback [M10]
 │   ├── audio-output/          # SDL3 audio stream, resampler, DRC               [M0]
@@ -868,23 +868,29 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - Written from documents about the hardware and the system, and from measurements. PPSSPP is compared only from the outside; its code is not used. The exception is ATRAC3+, see above.
 
 ### 3.21 Own GameCube core (`crates/nostyra-gamecube`)
-- Goal: a second core beside Dolphin on the desktop and the only one on Android, with our own save states, without OpenGL and without system files. Rules for own cores and the shared `nostyra-core-kit`: as in §3.9, with two differences: it translates the console's code into the computer's, and it draws with the graphics card. The web has neither for it, and iOS allows no translated code, so `scripts/own-cores.txt` marks it `jit`, and the lists for iOS in `system_groups.rs` are those of Android without it. No Wii.
+- Goal: a second core beside Dolphin on the desktop and the only one on Android and the web, with our own save states, without OpenGL and without system files. Rules for own cores and the shared `nostyra-core-kit`: as in §3.9, with two differences: it translates the console's code into the computer's, and it draws with the graphics card. iOS allows no translated code, so `scripts/own-cores.txt` marks it `jit`, and the lists for iOS in `system_groups.rs` are those of Android without it. No Wii.
 - Files: `.iso`, `.gcm`, `.rvz` (Zstandard), `.ciso`, `.gcz`, `.m3u` through `disc-image`, and `.dol`. The console's program that starts a disc is not in Nostyra: `boot.rs` does what it leaves behind. The two fonts that it offers games are made from Noto Sans and Noto Sans JP (`examples/letters.rs`, `assets/fonts/system-letters*.yay0`).
-- CPU: an interpreter (`interp.rs`, `paired.rs`) that says what is right, and a translator (`jit`) that has to agree with it bit for bit. `jit/arm64` is for Apple processors and ARM64 Linux and Android, `jit/x64` for processors with AVX, FMA3, BMI1, BMI2, LZCNT and MOVBE; others keep the interpreter. A block of up to 96 instructions becomes one piece of code; blocks jump to each other. Every instruction has a fixed price, and a loop that only waits is skipped. The code memory is the only place with `unsafe` (`jit/memory.rs` and the files beside it). Nothing of the translator is in a state.
+- CPU: an interpreter (`interp.rs`, `paired.rs`) that says what is right, and a translator (`jit`) that has to agree with it bit for bit. `jit/arm64` is for Apple processors and ARM64 Linux and Android, `jit/x64` for processors with AVX, FMA3, BMI1, BMI2, LZCNT and MOVBE; others keep the interpreter. `jit/wasm` is for browsers, see below. A block of up to 96 instructions becomes one piece of code; blocks jump to each other. Every instruction has a fixed price, and a loop that only waits is skipped. The code memory is the only place with `unsafe` (`jit/memory.rs` and the files beside it). Nothing of the translator is in a state.
 - What is no number comes out in the bits of ARM64 on both kinds of processors, so states are the same on both.
 - Graphics (`gx.rs`, `record.rs`, `shader.rs`, `gpu*.rs`): the commands of a field become a scene, and a thread of its own draws it with wgpu. Shaders are written per configuration of the console's stages. What a game has used before is in `User/Cache/nostyra-gamecube.pipelines` of its save folder and is made at the next start; neither sync nor backups take that folder. A program's look at the frame buffer is answered from the pictures of one or two fields ago. Pictures that a program writes into memory itself: `screen.rs`.
 - Sound (`dsp`, `sound.rs`, `stream.rs`): the sound processor runs the game's own program in an interpreter. The core's only knowledge of its ROM is what programs need of it (`dsp/rom.rs`). Music that the drive plays from the disc is mixed in.
 - Memory card (`card.rs`, `card_files.rs`): slot A, 2 MB, `gamecube-card-a.raw` (`OWN_GAMECUBE_CARD_FILE_NAME`), a card as a whole where Dolphin has a file per save. If there is none yet, the core puts Dolphin's `.gci` files of the game onto the new one. It is `CoreSpec::visible_save_file`: resume points know its CRC.
 - Option: `nostyra_gamecube_resolution`, `1x` to `4x`. Phones have no menu for it and play at 1x.
 - Android: the disc is read in place through its descriptor. `gamecube-card-a.raw` is written with every flush, kept per account (`mobile_save_pair.rs`) and synced; states stay on the phone. Touch controls: `PadLayoutsGameCube.kt`, after the console's controller, with a C stick; L and R always go all the way down.
+- Web:
+  - *Translated code* (`jit/wasm`): a page cannot write machine code, so blocks become small WebAssembly modules, many at a time. The page compiles them at once and puts their functions into tables (`apps/launcher/src/player/translated-code.ts`); `bridge.rs` is the only `unsafe` part. Instructions seen to reach the locked cache or the gather pipe get code of their own for that (`sites.rs`). The sound processor's programs are translated too (`dsp/translate`), only here: in a page there is no second thread for the drawing.
+  - *Drawing* (`page.rs`): WebGPU through wgpu, on a canvas that the page makes. A page's thread must not wait, so the page calls `web_prepare` before the start and, when a state needs pictures from the graphics card, `web_state_ready`. `web_drew` says whether the canvas has a new picture.
+  - *Glue*: wgpu needs JavaScript from wasm-bindgen, which `scripts/web-core-glue.mjs` puts beside the `.wasm`. In Nostyra Online `CoreModule` takes it as `CoreGlue`.
+  - Always 1x. Pipelines are not made ahead, and Dolphin's saves are not copied: the core sees no save folder there. Triggers are buttons.
 - Save states (`state.rs`, `player.rs`): about 48 MB, the memories, which disc is in the drive, and the pictures that only the graphics card has, at the console's resolution. The size changes with the number of pictures (`Machine::STATE_SIZE_CHANGES`). They hold the memory card. The desktop refuses run-ahead and rewind (`SaveStateQuality::TooLarge`), and there is no online play.
 - Tests:
   - `cargo test --release -p nostyra-gamecube`: random programs run both ways (`tests/translated.rs`), special values of the FPU with results that have to be the same everywhere. For the x86-64 half on a Mac: `--target x86_64-apple-darwin` with `ROSETTA_ADVERTISE_AVX=1`; without it nothing is compared.
   - `examples/lockstep` runs a game both ways at once and stops at the first difference; `examples/states` compares states with and without the translator; `examples/play` presses buttons and saves pictures and sound.
+  - WebAssembly: `examples/web/run-tests.mjs` runs the same tests in Node, `examples/web/harness.mjs` a game without drawing, and `examples/web/browser.mjs` a game in a hidden Chrome with the player's own code, with pictures and states. The web core is also in `core-module.test.ts`, up to where it asks for a graphics card.
   - `test-assets/roms/nostyra-test.dol` in the runner's suites, the program that Dolphin's suite runs too.
-- Speed on a Mac M4 Pro, core alone, middle of all frames: Animal Crossing 1.2 ms, Fire Emblem 1.7 ms, Wind Waker 2.3 ms at 1x and 9.5 ms at 4x. The worst single frames are at the start, about 100 ms.
+- Speed on a Mac M4 Pro, core alone, middle of all frames: Animal Crossing 1.2 ms, Fire Emblem 1.7 ms, Wind Waker 2.3 ms at 1x and 9.5 ms at 4x. The worst single frames are at the start, about 100 ms. In Chrome on the same Mac, running and drawing: Wind Waker 9 ms, a race in F-Zero GX 13 ms once the code is translated. When Chrome sees a game's shaders for the first time ever, single frames take up to 4 s.
 - Not there: bounding boxes (Paper Mario: The Thousand-Year Door uses them), copies of the frame buffer in main memory, writes of the program into the frame buffer, faults of the memory management, the estimates of `fres` and `frsqrte` as the console rounds them, `.wia`.
-- **Tried with seven American games** by a program that presses buttons, and pictures compared by eye with Dolphin's. Nobody has played them by hand. Not tried: Windows, Linux, real Intel and AMD processors (only Rosetta), PAL and Japanese discs, a game with two discs.
+- **Tried with seven American games** by a program that presses buttons, and pictures compared by eye with Dolphin's. Nobody has played them by hand. Not tried: Windows, Linux, real Intel and AMD processors (only Rosetta), other browsers than Chrome, PAL and Japanese discs, a game with two discs.
 - Written from public descriptions of the hardware and from what games do. Dolphin is compared only from the outside; its code is not used.
 
 ## 4. Launcher ↔ Runner IPC (M1)
@@ -1567,18 +1573,19 @@ OPFS, desktop migrations unchanged); the desktop `nostyra.db` is never opened.
   more tracks → store-only zip `Blob` of `game.cue` + the original track Files (streamed
   CRC); m3u → first disc; CHD/others as is.
 - **Own player** (`nostyra-player.html`, `src/player/`): plays the system when the user has chosen our own core
-  or EmulatorJS has none for it (Nintendo DS, Nintendo 64, Dreamcast and PSP; `play-core.ts`, `playsInBrowser`). `scripts/build-web-cores.*` builds the cores of `scripts/own-cores.txt` with SIMD into
+  or EmulatorJS has none for it (Nintendo DS, Nintendo 64, Dreamcast, PSP and GameCube; `play-core.ts`, `playsInBrowser`). `scripts/build-web-cores.*` builds the cores of `scripts/own-cores.txt` with SIMD into
   `src/player/cores/` (git-ignored); Vite serves them hashed under `assets/`. A build without them offers EmulatorJS only.
   - *Threads:* the core runs in `core-worker.ts` (a disc read must be synchronous: `FileReaderSync`), paced by the worker's
     `requestAnimationFrame` (`frame-pacer.ts`), and draws on an `OffscreenCanvas` (`picture-painter.ts`: whole-number
     enlargement, then the browser fits it). Sound goes over a `MessagePort` directly to an `AudioWorklet`
-    (`audio-stream.ts` resamples). No `SharedArrayBuffer`, so no COOP / COEP headers; no `unsafe-eval`.
+    (`audio-stream.ts` resamples). A core that draws by itself gets a canvas for WebGPU, from which the painter copies; for its
+    states the game stands still until the pictures are there (§3.21). No `SharedArrayBuffer`, so no COOP / COEP headers; no `unsafe-eval`.
   - *Page:* `own-player.ts` speaks the messages of `player-messages.ts`, so sessions, the slot picker, write-back and
     bindings (`player-input.js`, `player-pads.js`) are the same code for both players. Held fast forward runs frames for
     11 ms of every picture. Full screen is asked of the launcher page, whose Exit button and slot picker lie above.
   - *Content:* cartridges keep their file name (after unzipping and patching), because some cores tell the console by
     the ending. For discs every track, and every disc of an `.m3u`, is passed as a `File`
-    (`.m3u`, `.cue` and `.gdi` sheets are read for them). CDI images count as games for the desktop app (`opensInBrowser`).
+    (`.m3u`, `.cue` and `.gdi` sheets are read for them). CDI, WIA and ELF files count as games for the desktop app (`opensInBrowser`).
   - *Files:* exactly the desktop's: `CoreSpec` names for battery RAM, clock and memory card 2, the core's own names for the
     Dreamcast's cards (only those that `is_card_file_name` accepts), states
     `nostyra-slotN` / `nostyra-auto` with the desktop's sidecar (`own_core_states_json.rs`). Write-back starts from the

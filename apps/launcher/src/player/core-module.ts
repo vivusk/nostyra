@@ -1,6 +1,7 @@
 // One of Nostyra's own cores as a WebAssembly module: the page's side of
-// crates/nostyra-core-kit/src/web_exports.rs. Import-free (node --test runs it with the
-// real cores).
+// crates/nostyra-core-kit/src/web_exports.rs. Imports only from this folder (node --test
+// runs it with the real cores).
+import { translatedCode, type TranslatingCore } from "./translated-code.ts";
 
 /** Memory kept in files (`SavedMemory` in the kit). */
 export const MEMORY = { battery: 0, clock: 1, saveFile: 2 } as const;
@@ -40,15 +41,27 @@ interface CoreExports {
   web_take_message(): number;
 }
 
+/** The JavaScript that comes with a core that draws by itself (scripts/web-core-glue.mjs). */
+export interface CoreGlue {
+  __wbg_set_wasm(exports: WebAssembly.Exports): void;
+  web_prepare(canvas: OffscreenCanvas, scale: number): Promise<void>;
+  web_drew(): boolean;
+  web_state_ready(): Promise<void>;
+}
+
 /** Reads `size` bytes at `offset` of a file the core was offered, at once. */
 export type ReadFile = (number: number, offset: number, size: number) => Uint8Array;
 
-export interface CorePicture {
+export interface CorePixels {
   /** RGBA; a view that is good until the core is called again. */
   pixels: Uint8ClampedArray<ArrayBuffer>;
   width: number;
   height: number;
 }
+
+/** Pixels, or the canvas that the core has drawn on, which is empty again when the browser
+ *  goes on. */
+export type CorePicture = CorePixels | OffscreenCanvas;
 
 /** A file that a program on the machine has made, for instance on a memory stick. */
 export interface KeptFile {
@@ -76,12 +89,16 @@ const decoder = new TextDecoder();
 
 export class CoreModule {
   private readonly core: CoreExports;
+  private readonly glue: CoreGlue | null;
+  private canvas: OffscreenCanvas | null = null;
 
-  private constructor(instance: WebAssembly.Instance) {
+  private constructor(instance: WebAssembly.Instance, glue: CoreGlue | null) {
     this.core = instance.exports as unknown as CoreExports;
+    this.glue = glue;
   }
 
-  static async create(module: WebAssembly.Module, readFile: ReadFile): Promise<CoreModule> {
+  /** `glue`: for a core that has it. */
+  static async create(module: WebAssembly.Module, readFile: ReadFile, glue: CoreGlue | null = null): Promise<CoreModule> {
     const read = (number: number, offset: number, to: number, size: number): number => {
       try {
         const bytes = readFile(number, offset, size);
@@ -93,8 +110,34 @@ export class CoreModule {
         return 0;
       }
     };
-    const core: CoreModule = new CoreModule(await WebAssembly.instantiate(module, { page: { read_file: read } }));
+    const imports: WebAssembly.Imports = { page: { read_file: read } };
+    if (glue) {
+      // The core names its glue by the file that it had when it was built.
+      const file = WebAssembly.Module.imports(module).find(({ module: from }) => from.startsWith("./"));
+      if (file) imports[file.module] = glue as unknown as WebAssembly.ModuleImports;
+      imports.jit = translatedCode(() => core.core as unknown as TranslatingCore);
+    }
+    const instance = await WebAssembly.instantiate(module, imports);
+    const core: CoreModule = new CoreModule(instance, glue);
+    if (glue) {
+      glue.__wbg_set_wasm(instance.exports);
+      (instance.exports.__wbindgen_start as (() => void) | undefined)?.();
+    }
     return core;
+  }
+
+  /** Before `start`: a core that draws by itself gets the graphics chip and a canvas. */
+  async prepareDrawing(): Promise<void> {
+    if (!this.glue) return;
+    const canvas = new OffscreenCanvas(1, 1);
+    try {
+      if (!("gpu" in navigator)) throw new Error("it is missing");
+      await this.glue.web_prepare(canvas, 1);
+    } catch (error) {
+      console.error("no WebGPU", error);
+      throw new Error("This game needs WebGPU, which this browser does not offer on this computer. The Nostyra desktop app can play it.");
+    }
+    this.canvas = canvas;
   }
 
   /** Copies `parts` into the core's buffer, one after the other. */
@@ -173,7 +216,9 @@ export class CoreModule {
     return this.core.web_aspect_ratio();
   }
 
-  picture(): CorePicture {
+  /** Null: the last one is still right. */
+  picture(): CorePicture | null {
+    if (this.glue) return this.glue.web_drew() ? this.canvas : null;
     const [width, height] = [this.core.web_picture_width(), this.core.web_picture_height()];
     const pixels = new Uint8ClampedArray(this.core.memory.buffer as ArrayBuffer, this.core.web_picture(), width * height * 4);
     return { pixels, width, height };
@@ -253,8 +298,14 @@ export class CoreModule {
     if (!this.core.web_write_files()) throw new Error(this.takeMessage() ?? "The core cannot use the saved files.");
   }
 
-  saveState(): Uint8Array<ArrayBuffer> | null {
-    const length = this.core.web_save_state();
+  /** The game must not run until it is there: a core that draws by itself waits for its
+   *  pictures. */
+  async saveState(): Promise<Uint8Array<ArrayBuffer> | null> {
+    let length = this.core.web_save_state();
+    if (length === 0 && this.glue) {
+      await this.glue.web_state_ready();
+      length = this.core.web_save_state();
+    }
     return length > 0 ? this.take(length) : null;
   }
 

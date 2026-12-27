@@ -27,9 +27,10 @@ done
     echo "error: dist-web/nostyra-player.html missing" >&2
     exit 1
 }
-for stem in $(tr -d '\r' < ../../scripts/own-cores.txt | awk '!/^#/ && NF == 2 { print $2 }'); do
-    ls dist-web/assets/"$stem"-*.wasm >/dev/null 2>&1 || {
-        echo "error: dist-web has no $stem: run scripts/build-web-cores first" >&2
+for file in $(tr -d '\r' < ../../scripts/own-cores.txt | awk '!/^#/ && NF { print $2 "-*.wasm"; if ($3 == "jit") print $2 "-*.js" }'); do
+    # shellcheck disable=SC2086 # the star stands for the file's hash
+    ls dist-web/assets/$file >/dev/null 2>&1 || {
+        echo "error: dist-web has no $file: run scripts/build-web-cores first" >&2
         exit 1
     }
 done

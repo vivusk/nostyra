@@ -25,6 +25,7 @@ export interface EjsPlayCore extends PlayCoreBase {
 export interface OwnPlayCore extends PlayCoreBase {
   kind: "own";
   wasmUrl: string;
+  glueUrl: string | null;
 }
 export type PlayCore = EjsPlayCore | OwnPlayCore;
 
@@ -49,12 +50,13 @@ export async function ejsPlayCore(system: WebSystem): Promise<EjsPlayCore | null
 export async function ownPlayCore(system: WebSystem): Promise<OwnPlayCore | null> {
   const own = ownCoreOf(system);
   if (!own) return null;
-  const { core, wasmUrl } = own;
+  const { core, wasmUrl, glueUrl } = own;
   return {
     kind: "own",
     id: core.id,
     displayName: core.displayName,
     wasmUrl,
+    glueUrl,
     names: { ...(await dataFileNames()), sram: core.sramFile, rtc: core.rtcFile, saveFile: core.saveFile, hasCardFiles: core.hasCardFiles },
     padActions: [...system.padActions, ...core.extraPadActions.filter((action) => !system.padActions.includes(action))],
     coreLayerId: core.id,

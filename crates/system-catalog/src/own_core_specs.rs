@@ -261,8 +261,8 @@ pub const NOSTYRA_PSP: CoreSpec = CoreSpec {
 /// kept equal by a runner test).
 const GAMECUBE_CARD_FILE: &str = "gamecube-card-a.raw";
 
-/// GameCube, on the desktop and on Android: it draws with the graphics card and needs a system
-/// that lets a program translate code. No system files. Wii games stay with Dolphin. The memory card
+/// GameCube, on the desktop, on Android and in browsers with WebGPU: it draws with the graphics
+/// card and needs a system that lets a program translate code. No system files. Wii games stay with Dolphin. The memory card
 /// is one file, where Dolphin has a file for every save: a new card begins with Dolphin's saves,
 /// but nothing goes the other way. States hold the card, as on PS1.
 pub const NOSTYRA_GAMECUBE: CoreSpec = CoreSpec {

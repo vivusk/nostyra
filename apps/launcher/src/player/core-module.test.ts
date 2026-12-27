@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { CoreModule } from "./core-module.ts";
+import { CoreModule, type CoreGlue } from "./core-module.ts";
 
 const here = import.meta.dirname;
 const rom = (name: string) => new Uint8Array(readFileSync(`${here}/../../../../test-assets/roms/${name}`));
@@ -62,16 +62,16 @@ for (const [stem, game, files] of GAMES) {
     assert.ok(pixels.every((value, i) => i % 4 !== 3 || value === 255), "no pixel is transparent");
     if (!game.includes("psx")) assert.ok(pixels.some((value, i) => i % 4 !== 3 && value > 0), "the picture is not black");
 
-    const state = core.saveState();
+    const state = await core.saveState();
     assert.ok(state);
     const goOn = () => {
       for (let frame = 0; frame < 30; frame++) core.run(frame === 29, true);
       return core.saveState();
     };
-    const first = goOn();
+    const first = await goOn();
     assert.notDeepEqual(first, state);
     assert.ok(core.loadState(state));
-    assert.deepEqual(goOn(), first);
+    assert.deepEqual(await goOn(), first);
     assert.equal(core.loadState(new Uint8Array(50)), false);
   });
 }
@@ -226,6 +226,18 @@ test("the files on the memory stick of the PSP go in and out", { skip: noPsp }, 
   assert.deepEqual(back.find(({ path }) => path === files[0].path), files[0]);
   assert.equal(core.filesVersion, 0);
   assert.throws(() => core.writeFiles([{ path: "PSP/A", time: 0, bytes: new Uint8Array((64 << 20) + 1) }]), /memory stick/);
+});
+
+/** Its pictures need WebGPU: crates/nostyra-gamecube/examples/web/browser.mjs. */
+test("the GameCube core comes with its glue, and does not start without WebGPU", { skip: !existsSync(`${here}/cores/nostyra_gamecube_libretro.js`) && "core not built" }, async () => {
+  const glue = (await import(`${here}/cores/nostyra_gamecube_libretro.js`)) as CoreGlue;
+  const module = await WebAssembly.compile(readFileSync(`${here}/cores/nostyra_gamecube_libretro.wasm`));
+  const game = rom("nostyra-test.dol");
+  const core = await CoreModule.create(module, (_, offset, size) => game.subarray(offset, offset + size), glue);
+  assert.equal(core.describe().name, "nostyra_gamecube");
+  assert.equal(core.picture(), null);
+  core.addFile(0, "/game/nostyra-test.dol", game.length);
+  assert.throws(() => core.start("/game/nostyra-test.dol", new Uint8Array()), /graphics card/);
 });
 
 test("a file that is no game is refused with a reason", { skip: !existsSync(`${here}/cores/nostyra_gb_libretro.wasm`) && "core not built" }, async () => {

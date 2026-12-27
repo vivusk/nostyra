@@ -4,7 +4,7 @@
 //     cargo test --release -p nostyra-gamecube --test translated --test special_values \
 //     --target wasm32-unknown-unknown --target-dir target/web-cores
 import { readFileSync } from "node:fs";
-import { translatedCode } from "./jit.mjs";
+import { translatedCode } from "../../../../apps/launcher/src/player/translated-code.ts";
 
 const module = new WebAssembly.Module(readFileSync(process.argv[2]));
 const imports = {

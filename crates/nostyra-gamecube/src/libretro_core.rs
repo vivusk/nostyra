@@ -127,8 +127,10 @@ impl Machine for Player {
 
     fn picture(&mut self) -> Picture<'_> {
         let [width, height] = self.shown.size;
+        // A page has the picture on its canvas.
+        let on_canvas = cfg!(target_arch = "wasm32");
         Picture {
-            pixels: &self.shown.pixels,
+            pixels: if on_canvas { &[] } else { &self.shown.pixels },
             width,
             height,
             stride: width,

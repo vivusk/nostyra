@@ -103,7 +103,9 @@ async function ownBoot(
 ): Promise<Prepared<OwnPlayerBoot>> {
   const { path, files, onDemand, patchCrc32 } = await prepareOwnContent(folder, system);
   const memory = { battery: saved.sram, clock: saved.rtc, saveFile: saved.saveFile, cards: saved.cards };
-  const game = { wasmUrl: new URL(core.wasmUrl, location.href).href, path, files, onDemand, memory, keptFiles, loadState: state };
+  const absolute = (url: string) => new URL(url, location.href).href;
+  const urls = { wasmUrl: absolute(core.wasmUrl), glueUrl: core.glueUrl && absolute(core.glueUrl) };
+  const game = { ...urls, path, files, onDemand, memory, keptFiles, loadState: state };
   return { boot: { kind: "own", game, notice, input }, patchCrc32 };
 }
 

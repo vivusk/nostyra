@@ -16,6 +16,8 @@ export interface GameFile {
 
 export interface GameStart {
   wasmUrl: string;
+  /** The JavaScript of a core that has some (`CoreGlue`). */
+  glueUrl: string | null;
   /** The file to start, one of `files`. */
   path: string;
   files: GameFile[];

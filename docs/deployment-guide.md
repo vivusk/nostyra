@@ -634,7 +634,7 @@ dev server at `localhost:1420`.
 
 The cores written for Nostyra (GPL-3.0-or-later) are built from this repository and ship inside the
 desktop, Android and iOS apps; all other desktop cores are downloaded on first use. `scripts/own-cores.txt` lists them, one
-`<cargo package> <library stem>` per line (a third word, `desktop`: not for phones and the web), and the packaging scripts build, copy and count what it
+`<cargo package> <library stem>` per line (a third word, `jit`: not for iOS), and the packaging scripts build, copy and count what it
 lists. Everything else a new core needs is in the [code standards](code-standards.md#own-emulation-cores)
 ("Adding a finished core to the apps"). The launcher looks beside its executable, then in
 `../Frameworks` (`bundled_core_path.rs`).
@@ -762,7 +762,7 @@ project on Vercel** — never by Git-triggered builds or GitHub Actions.
 1. Release first (above) so the tag `v<version>` holds this source: the web licences page links
    `https://github.com/vivusk/nostyra/tree/v<version>` (GPL-3.0). The build warns when it does not.
 2. `powershell -File scripts/build-web.ps1` (or `bash scripts/build-web.sh`; needs wasm-pack
-   0.15.0, cargo-about 0.9.2, `npm ci` in `apps/launcher`, network for the first EmulatorJS
+   0.15.0 (it also fetches the wasm-bindgen that `scripts/web-core-glue.mjs` uses), cargo-about 0.9.2, `npm ci` in `apps/launcher`, network for the first EmulatorJS
    fetch) → `dist/nostyra-web-<version>/` + `.zip`, size per part printed.
 3. Optional local check under the production headers: `cd apps/launcher && npx vite preview
    --mode web --port 4174 --strictPort` → `http://localhost:4174/play/`.

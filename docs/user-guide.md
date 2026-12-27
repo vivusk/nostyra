@@ -81,11 +81,11 @@ uploaded: the site is static files, your ROMs and saves stay on your computer.
 - **Systems:** NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, Mega Drive / Genesis, Master System,
   Game Gear, SG-1000, PlayStation (multi-disc `.m3u`: disc 1 only; prefer `.chd` for big discs), Atari 2600,
   Atari 7800, Atari Lynx (save states only: the Lynx cartridge EEPROM is not synced with the desktop), Nintendo 64,
-  Nintendo DS, Dreamcast (not `.cdi`) and PSP. Games of other systems in the folder are counted ("N games need the desktop
-  app") but not listed: PlayStation 2, GameCube, Wii and Dreamcast `.cdi` images need the desktop app.
-- **Nintendo 64, Nintendo DS, Dreamcast and PSP** play on Nostyra's own cores; there is no other core to choose in the
+  Nintendo DS, Dreamcast (not `.cdi`), PSP and GameCube (not `.wia` and `.elf`). Games of other systems in the folder are counted ("N games need the desktop
+  app") but not listed: PlayStation 2, Wii and Dreamcast `.cdi` images need the desktop app.
+- **Nintendo 64, Nintendo DS, Dreamcast, PSP and GameCube** play on Nostyra's own cores; there is no other core to choose in the
   browser. Some Dreamcast games are [too heavy for full speed](#nostyra-dreamcast-experimental) there, and PSP games have
-  [limits](#nostyra-psp-experimental) of their own. On the DS the mouse, a finger or a pen touches the lower screen, and the bar with the buttons is at the top. Not in the
+  [limits](#nostyra-psp-experimental) of their own. GameCube games need [WebGPU](#nostyra-gamecube-experimental) and a fast computer. On the DS the mouse, a finger or a pen touches the lower screen, and the bar with the buttons is at the top. Not in the
   browser: closing the lid of the DS, rumble and the core options of the desktop's pause menu.
 - **Nostyra's own cores (Experimental):** Settings → Emulation → Core per system offers our core beside the EmulatorJS
   one for the 13 other systems. In-game saves go on in both; before the first switch they are copied to
@@ -345,7 +345,7 @@ the Nostyra core there.
 | Nintendo DS | melonDS DS (desktop only) | Nostyra DS |
 | Dreamcast | Flycast (desktop only) | Nostyra Dreamcast |
 | PSP | PPSSPP (desktop only) | Nostyra PSP |
-| GameCube (not Wii) | Dolphin (desktop only) | Nostyra GameCube (desktop and Android) |
+| GameCube (not Wii) | Dolphin (desktop only) | Nostyra GameCube (not on iPhone and iPad) |
 
 - **Switch**: **Settings → Emulation**, under **Core per system**. The choice is per system, not per game, and counts
   from the next Play. Nostyra cores come with the app; there is nothing to download.
@@ -1089,16 +1089,20 @@ before each start, as for the PSP. No BIOS / IPL is needed: Dolphin boots discs 
 #### Nostyra GameCube (experimental)
 
 A GameCube core written for Nostyra. On desktop Dolphin stays the default; to switch, pick **Nostyra GameCube** under
-**Settings → Emulation → Core per system** ([more](#choosing-an-emulator-core-experimental)). On Android it is the only
-core, and there is nothing to choose. iOS and the browser do not allow what it needs. **Wii games always play in Dolphin**,
+**Settings → Emulation → Core per system** ([more](#choosing-an-emulator-core-experimental)). On Android and
+in the browser it is the only core, and there is nothing to choose. iOS does not allow what it needs. **Wii games always play in Dolphin**,
 so only on desktop.
 
 - **What it needs**: a graphics card with Vulkan, Direct3D 12 or Metal. No OpenGL, no BIOS file, and nothing to
   download. On an Intel processor from before 2013 or an AMD one from before 2015 most
   games are too slow.
+- **In the browser** it needs WebGPU. Chrome and Edge have it on Windows and macOS; on Linux it may be turned off. Without
+  it the game does not start and Nostyra says why. Expect about four times the work of the desktop app, so an older
+  computer may be too slow. The first minutes of a new game can stop for a few seconds in all, while the browser prepares
+  what the game draws.
 - **Game files**: `.iso`, `.gcm`, `.rvz`, `.ciso`, `.gcz`, `.dol` and `.m3u`. It does not read `.wia` and `.elf`: for
   those choose Dolphin.
-- **Resolution**: 1× to 4× the console's, in the pause menu's Options. It counts from the next start. Android always has 1×.
+- **Resolution**: 1× to 4× the console's, in the pause menu's Options. It counts from the next start. Android and the browser always have 1×.
 - **In-game saves**: one memory card per game, `gamecube-card-a.raw` in the game's save folder.
   - The first time you play a game with this core, the saves that Dolphin has for it are copied onto the new card.
     Dolphin's files stay as they are.
@@ -1107,12 +1111,14 @@ so only on desktop.
     saved with this core is then only in that file.
   - A few games tie their saves to the card they were made on and may refuse the copied ones.
   - Cloud saves bring the card to an Android phone and back, but not Dolphin's own files. To go on with a save from
-    Dolphin on the phone, start the game once on desktop with Nostyra GameCube.
+    Dolphin on the phone, start the game once on desktop with Nostyra GameCube. The same goes for a Data folder that the
+    browser shares with the desktop app: the browser does not copy Dolphin's saves.
 - **Loading a state takes the memory card back, too**, also with Continue: what you saved in the game since then is
   gone. Continue warns you when the card is newer; loading a slot does not.
 - **A save state has about 48 MB**, so ten slots and the resume point of one game take about 530 MB. **Run-ahead and
   rewind are off** (the pause menu says why).
-- **Controllers**: four, laid out as with Dolphin, with analog triggers and vibration.
+- **Controllers**: four, laid out as with Dolphin, with analog triggers and vibration. In the browser a trigger is
+  always pressed all the way, and there is no vibration.
 - **Several discs**: put them in an `.m3u` and change them in the pause menu, on desktop only.
 - **Speed**: on a Mac with an M4 Pro most of a game takes 1 to 5 ms of the 16.7 ms that a picture may take. The first time
   a game shows something new, it can stop for a moment; the next start is smoother.

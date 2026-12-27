@@ -28,12 +28,16 @@ if (-not (Test-Path (Join-Path $dist 'nostyra-player.html'))) {
     Write-Error 'dist-web/nostyra-player.html missing'
     exit 1
 }
-$stems = Get-Content (Join-Path $PSScriptRoot 'own-cores.txt') |
-    Where-Object { $_.Trim() -and -not $_.StartsWith('#') -and $_ -notmatch '\sjit\s*$' } |
-    ForEach-Object { ($_.Trim() -split '\s+')[1] }
-foreach ($stem in $stems) {
-    if (-not (Test-Path (Join-Path $dist "assets\$stem-*.wasm"))) {
-        Write-Error "dist-web has no $($stem): run scripts/build-web-cores first"
+$files = Get-Content (Join-Path $PSScriptRoot 'own-cores.txt') |
+    Where-Object { $_.Trim() -and -not $_.StartsWith('#') } |
+    ForEach-Object {
+        $null, $stem, $needs = $_.Trim() -split '\s+'
+        "$stem-*.wasm"
+        if ($needs -eq 'jit') { "$stem-*.js" }
+    }
+foreach ($file in $files) {
+    if (-not (Test-Path (Join-Path $dist "assets\$file"))) {
+        Write-Error "dist-web has no $($file): run scripts/build-web-cores first"
         exit 1
     }
 }
