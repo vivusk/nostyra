@@ -2,15 +2,15 @@
 
 use std::mem::offset_of;
 
-use super::asm::{Asm, Cond, Lanes::Words, SP, ZR};
 use super::calculate::{calculate, only_calculated, Names, Result, Second};
-use super::flags::four_bits;
-use super::integers::UNIT;
-use super::stubs::{AT, VALUE, WEIGHTS_AT};
-use super::unit_stubs::{
-    integer, UnitStubs, BEFORE, CLIP, CLIP_WEIGHTS_AT, CODE, CYCLES, SPARE_AT, STATE, STATUS, TAKEN,
-};
-use super::vectors::{Home, Vectors, QUOTIENTS, V0, V1, V2, V3};
+use super::names::unit::{integer, BEFORE, CLIP, CODE, CYCLES, STATE, STATUS, TAKEN};
+use super::names::UNIT;
+use super::names::{Cond, SP, ZR};
+use super::names::{AT, VALUE};
+use super::vectors::{Home, Vectors, QUOTIENTS, V0, V1, V3};
+use crate::jit::machine::asm::Asm;
+use crate::jit::machine::{Unit, UnitStubs, SPARE_AT};
+use crate::jit::memory::UNIT as UNIT_BYTES;
 use crate::jit::plan::{End, Landing, Plan, Source, Step};
 use crate::jit::units::{self, Exit, Programs};
 use crate::vu::pair::{what, Word};
@@ -45,7 +45,6 @@ pub struct UnitTranslator<'a> {
     pub stubs: &'a UnitStubs,
     programs: &'a mut Programs,
     exits: &'a mut Vec<Exit>,
-    at: usize,
     /// Q is surely a number in range.
     q_clean: bool,
     /// The register whose old value is in `SPARE`.
@@ -65,13 +64,12 @@ impl<'a> UnitTranslator<'a> {
     ) -> Self {
         let last_pc = (vu.code.len() / 8 - 1) as u32;
         Self {
-            asm: Asm::default(),
+            asm: Asm::new(at),
             regs: Vectors::new(home),
             vu,
             stubs,
             programs,
             exits,
-            at,
             q_clean: false,
             moved: None,
             hidden: (0, 0),
@@ -79,7 +77,7 @@ impl<'a> UnitTranslator<'a> {
         }
     }
 
-    pub fn block(mut self, plan: &Plan) -> Vec<u32> {
+    pub fn block(mut self, plan: &Plan) -> Vec<Unit> {
         if plan.end == End::Waiting {
             // The pair may be a branch itself, with a goal of its own.
             self.asm.ldr(0, STATE, units::GOAL * 4);
@@ -110,12 +108,6 @@ impl<'a> UnitTranslator<'a> {
             self.finish(plan);
         }
         self.asm.code
-    }
-
-    /// Goes to a place in the code memory.
-    pub fn branch_to(&mut self, goal: usize, link: bool) {
-        let here = self.at + self.asm.here();
-        self.asm.b_by(goal as i64 - here as i64, link);
     }
 
     // ---- what shows late ----
@@ -207,7 +199,7 @@ impl<'a> UnitTranslator<'a> {
         }
         self.asm.str(AT, UNIT, offset_of!(Registers, pc));
         self.asm.set(AT, units::DONE as u32);
-        self.branch_to(self.stubs.leave, false);
+        self.asm.jump(self.stubs.leave);
     }
 
     /// The pair behind the block.
@@ -249,16 +241,15 @@ impl<'a> UnitTranslator<'a> {
     fn exit(&mut self, plan: &Plan, pc: u32) {
         let key = plan.after(Some(self.vu.pair(pc)));
         let number = self.programs.number(&key, self.vu.code.len() / 8);
-        let known = self.programs.tables[number][pc as usize] as usize / 4;
-        let place = self.at + self.asm.here();
+        let known = self.programs.tables[number][pc as usize] as usize / UNIT_BYTES;
         if known != 0 {
-            return self.branch_to(known, false);
+            return self.asm.jump(known);
         }
-        self.asm.b_by(1, false);
+        let place = self.asm.jump_later(None);
         let exit = self.exits.len() as u64;
         self.exits.push(Exit { pc, key, place });
         self.asm.set_x(AT, exit << 32 | units::EXIT);
-        self.branch_to(self.stubs.leave, false);
+        self.asm.jump(self.stubs.leave);
     }
 
     /// Goes on with the pair in `TAKEN`.
@@ -274,7 +265,7 @@ impl<'a> UnitTranslator<'a> {
         self.asm.fill_here(unknown);
         self.asm.str(TAKEN, STATE, units::PLACE * 4);
         self.asm.set_x(AT, (number as u64) << 32 | units::LOOKUP);
-        self.branch_to(self.stubs.leave, false);
+        self.asm.jump(self.stubs.leave);
     }
 
     // ---- pairs ----
@@ -345,10 +336,8 @@ impl<'a> UnitTranslator<'a> {
     fn mac(&mut self, i: usize, result: &Result) {
         let asm = &mut self.asm;
         let from = only_calculated(asm, result);
-        asm.sshr(Words, V3, from, 31);
-        four_bits(asm, 0, V3, WEIGHTS_AT);
-        asm.fcmeq_zero(V3, from);
-        four_bits(asm, 1, V3, WEIGHTS_AT);
+        asm.signs(0, from, V3);
+        asm.zeros(1, from, V3);
         asm.orr_x_shifted(0, 1, 0, 4);
         asm.str(0, STATE, (units::OWN_MACS + i) * 4);
     }
@@ -357,18 +346,7 @@ impl<'a> UnitTranslator<'a> {
         let (asm, regs) = (&mut self.asm, &mut self.regs);
         let s = regs.operand(asm, op.fs() as u8, 7, V0);
         let t = regs.operand(asm, op.ft() as u8, 8, V1);
-        asm.dup(V1, t, 3);
-        asm.fabs(V1, V1);
-        asm.fcmgt(V2, s, V1);
-        asm.neg_words(V1, V1);
-        asm.fcmgt(V3, V1, s);
-        asm.ldr_q(V1, SP, CLIP_WEIGHTS_AT);
-        asm.and_q(V2, V2, V1);
-        asm.and_q(V3, V3, V1);
-        asm.shl(Words, V3, V3, 1);
-        asm.orr_q(V2, V2, V3);
-        asm.addv(V2, V2);
-        asm.fmov_w_s(0, V2);
+        asm.outside(0, s, t);
         asm.orr_x_shifted(CLIP, 0, CLIP, 6);
         asm.and_const(CLIP, CLIP, 0xFF_FFFF, VALUE);
         if step.keeps_clip {

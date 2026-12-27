@@ -3,26 +3,18 @@
 
 use std::mem::offset_of;
 
-use super::asm::{Asm, Cond, Lanes::Words, Reg, SP, ZR};
 use super::block::Translator;
 use super::calculate::{only_calculated, Result};
-use super::integers::{FLAG_LAST, FLAG_SIGNS, FLAG_ZEROS, UNIT};
-use super::stubs::WEIGHTS_AT;
-use super::vectors::{V0, V1, V2};
+use super::integers::{FLAG_LAST, FLAG_SIGNS, FLAG_ZEROS};
+use super::names::{Cond, ZR};
+use super::names::{AT, UNIT};
+use super::vectors::{V0, V2};
 use crate::vu::Registers;
 
 #[derive(Clone, Default)]
 pub struct Flags {
     /// Something was calculated since they were made.
     begun: bool,
-}
-
-/// Four bits, x highest, from the words of `from` that are all ones; V2 is used.
-pub fn four_bits(asm: &mut Asm, to: Reg, from: Reg, weights: usize) {
-    asm.ldr_q(V2, SP, weights);
-    asm.and_q(V2, V2, from);
-    asm.addv(V2, V2);
-    asm.fmov_w_s(to, V2);
 }
 
 impl Translator<'_> {
@@ -57,34 +49,28 @@ impl Translator<'_> {
         let asm = &mut self.asm;
         let regs = &mut self.regs.vectors;
         let last = regs.read(asm, FLAG_LAST);
-        asm.sshr(Words, V0, last, 31);
-        four_bits(asm, 0, V0, WEIGHTS_AT);
-        asm.fcmeq_zero(V0, last);
-        four_bits(asm, 1, V0, WEIGHTS_AT);
+        asm.signs(0, last, V0);
+        asm.zeros(1, last, V0);
         // mac
-        asm.orr_x_shifted(16, 1, 0, 4);
-        asm.str(16, UNIT, offset_of!(Registers, mac));
+        asm.orr_x_shifted(AT, 1, 0, 4);
+        asm.str(AT, UNIT, offset_of!(Registers, mac));
         // The two bits of now.
         asm.cmp_const(1, 0, ZR);
         asm.cset(1, Cond::Ne);
         asm.cmp_const(0, 0, ZR);
         asm.cset(0, Cond::Ne);
         asm.orr_x_shifted(1, 1, 0, 1);
-        asm.ldr(16, UNIT, offset_of!(Registers, status));
-        asm.bfi(16, 1, 0, 2);
+        asm.ldr(AT, UNIT, offset_of!(Registers, status));
+        asm.bfi(AT, 1, 0, 2);
         // The two that stay.
         let signs = regs.read(asm, FLAG_SIGNS);
         let zeros = regs.read(asm, FLAG_ZEROS);
-        asm.sshr(Words, V0, signs, 31);
-        asm.addv(V0, V0);
-        asm.addv(V1, zeros);
-        for (from, bit) in [(V1, 6), (V0, 7)] {
-            asm.fmov_w_s(0, from);
-            asm.cmp_const(0, 0, ZR);
-            asm.cset(0, Cond::Ne);
-            asm.orr_x_shifted(16, 16, 0, bit);
+        // Words that are all ones have a sign as well.
+        for (from, bit) in [(zeros, 6), (signs, 7)] {
+            asm.any_sign(0, from, V0);
+            asm.orr_x_shifted(AT, AT, 0, bit);
         }
-        asm.str(16, UNIT, offset_of!(Registers, status));
+        asm.str(AT, UNIT, offset_of!(Registers, status));
         for key in [FLAG_LAST, FLAG_SIGNS, FLAG_ZEROS] {
             regs.drop(key);
         }

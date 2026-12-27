@@ -1,8 +1,10 @@
 //! The upper instructions of the vector units, for programs of the units and for the main
 //! processor's own use of the first one. See `vu::upper`.
 
-use super::asm::{Asm, Lanes::Words, Reg, ZR};
+use super::names::{Lanes::Words, Reg, ZR};
 use super::vectors::{hold, Vectors, HIGHEST, V0, V1, V2, V3};
+use crate::jit::machine::asm::Asm;
+use crate::jit::machine::ORDERS_ZEROS;
 use crate::vu::pair::Word;
 
 /// How the registers of a unit are called in `Vectors`, and where Q and I are.
@@ -199,7 +201,7 @@ pub fn calculate(
         }
         Larger | Smaller => {
             let b = spread(asm, b);
-            let both = a_clean & wanted == wanted && b_clean == 15;
+            let both = ORDERS_ZEROS && a_clean & wanted == wanted && b_clean == 15;
             if both {
                 if kind == Larger {
                     asm.fmax(to, a, b);

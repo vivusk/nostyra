@@ -2,38 +2,19 @@
 
 use std::mem::offset_of;
 
-use super::asm::{Asm, Reg, SP};
-use super::integers::UNIT;
-use super::stubs::{restore_machine, save_machine, set_up_numbers, AT, VALUE, WEIGHTS_AT};
+use super::asm::Asm;
+use super::stubs::{restore_machine, save_machine, set_up_numbers, WEIGHTS_AT};
 use super::stubs::{ROUNDING, ROUNDING_AT};
-use super::vectors::QUOTIENTS;
 use crate::jit::memory::Calls;
+use crate::jit::translate::names::unit::{
+    integer, BEFORE, CLIP, CODE, CYCLES, DATA, STATE, STATUS,
+};
+use crate::jit::translate::names::{Reg, AT, SP, UNIT, VALUE};
+use crate::jit::translate::vectors::QUOTIENTS;
 use crate::jit::units::{BEFORE as BEFORE_AT, CLIP as CLIP_AT, CYCLES as CYCLES_AT, NEXT_Q};
 use crate::vu::Registers;
 
-pub const STATE: Reg = 19;
-pub const DATA: Reg = 20;
-pub const STATUS: Reg = 22;
-pub const CODE: Reg = 23;
-/// `clip` as the next one finds it.
-pub const CLIP: Reg = 24;
-pub const CYCLES: Reg = 25;
-/// An integer register as it was before the last pair.
-pub const BEFORE: Reg = 28;
-/// Whether a branch is taken, or where it goes.
-pub const TAKEN: Reg = 2;
 const LINK: Reg = 30;
-
-/// The machine's registers for the integer registers 1 to 15, for the whole program.
-const INTEGERS: [Reg; 15] = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 26, 27];
-
-/// The register that holds an integer register.
-pub fn integer(number: usize) -> Reg {
-    match number {
-        0 => super::asm::ZR,
-        n => INTEGERS[n - 1],
-    }
-}
 
 const CALL_AT: usize = 0;
 /// Room for a vector, and the weights of three bits for `clip`.
@@ -80,8 +61,8 @@ fn enter(asm: &mut Asm) {
     asm.str_x(VALUE, SP, CLIP_WEIGHTS_AT);
     asm.set_x(VALUE, 16);
     asm.str_x(VALUE, SP, CLIP_WEIGHTS_AT + 8);
-    for (i, reg) in INTEGERS.into_iter().enumerate() {
-        asm.ldr(reg, UNIT, offset_of!(Registers, vi) + (i + 1) * 4);
+    for i in 1..16 {
+        asm.ldr(integer(i), UNIT, offset_of!(Registers, vi) + i * 4);
     }
     asm.ldr(STATUS, UNIT, offset_of!(Registers, status));
     asm.ldr(CLIP, STATE, CLIP_AT * 4);
@@ -94,8 +75,8 @@ fn enter(asm: &mut Asm) {
 }
 
 fn leave(asm: &mut Asm) {
-    for (i, reg) in INTEGERS.into_iter().enumerate() {
-        asm.str(reg, UNIT, offset_of!(Registers, vi) + (i + 1) * 4);
+    for i in 1..16 {
+        asm.str(integer(i), UNIT, offset_of!(Registers, vi) + i * 4);
     }
     asm.str(STATUS, UNIT, offset_of!(Registers, status));
     asm.str(CLIP, STATE, CLIP_AT * 4);

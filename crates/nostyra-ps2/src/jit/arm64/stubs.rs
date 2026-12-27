@@ -2,27 +2,18 @@
 
 use std::mem::offset_of;
 
-use super::asm::{Asm, Cond, Reg, SP, ZR};
-use super::integers::{CPU, UNIT};
-use super::vectors::{HIGHEST, LOWEST};
+use super::asm::Asm;
 use crate::bus::{RAM_BYTES, SCRATCH_BYTES};
 use crate::ee::cpu::Cpu;
 use crate::float;
 use crate::jit::memory::Calls;
+use crate::jit::translate::names::{
+    Cond, Reg, AT, CODE, CPU, RAM, SLICE, SP, TABLE, UNIT, VALUE, WHERE, ZR,
+};
+use crate::jit::translate::vectors::{HIGHEST, LOWEST};
+use crate::jit::translate::OUTSIDE;
 use crate::jit::INTERPRET;
 
-pub const RAM: Reg = 20;
-pub const TABLE: Reg = 22;
-pub const CODE: Reg = 23;
-/// What a branch found out before its delay slot ran.
-pub const TAKEN: Reg = 24;
-pub const SLICE: Reg = 25;
-/// The address of an access, or the program counter on the way out.
-pub const AT: Reg = 16;
-/// The value of an access.
-pub const VALUE: Reg = 17;
-/// The next instruction's address below, the cycles so far above.
-pub const WHERE: Reg = 2;
 const LINK: Reg = 30;
 
 /// The frame: the console, the machine's own rounding, room for a vector, the weights of
@@ -39,9 +30,6 @@ const KEPT: i32 = 128 + 28 * 16;
 
 /// Towards zero, denormals are zero.
 pub const ROUNDING: u32 = 0x01C0_0000;
-
-/// An address that is in main memory, not one of its other names.
-pub const OUTSIDE: u32 = !(RAM_BYTES as u32 - 1);
 
 #[derive(Default, Clone)]
 pub struct Stubs {
@@ -207,26 +195,6 @@ fn call_out(asm: &mut Asm, goal: u64, quad: bool) {
     asm.ret();
 }
 
-pub fn load(asm: &mut Asm, size: usize, to: Reg, at: Reg) {
-    match size {
-        0 => asm.ldrb_at(to, RAM, at),
-        1 => asm.ldrh_at(to, RAM, at),
-        2 => asm.ldr_at(to, RAM, at),
-        3 => asm.ldr_x_at(to, RAM, at),
-        _ => asm.ldr_q_at(to, RAM, at),
-    }
-}
-
-pub fn store(asm: &mut Asm, size: usize, from: Reg, at: Reg) {
-    match size {
-        0 => asm.strb_at(from, RAM, at),
-        1 => asm.strh_at(from, RAM, at),
-        2 => asm.str_at(from, RAM, at),
-        3 => asm.str_x_at(from, RAM, at),
-        _ => asm.str_q_at(from, RAM, at),
-    }
-}
-
 /// An access under one of the other names of main memory, in the scratchpad, or
 /// elsewhere, which Rust does. See `bus::place`. The value is in `VALUE`, or in vector
 /// register 0.
@@ -237,9 +205,9 @@ fn access(asm: &mut Asm, size: usize, write: bool, calls: &Calls) {
     let reach = |asm: &mut Asm| {
         let value = if size == 4 { 0 } else { VALUE };
         if write {
-            store(asm, size, value, 0);
+            asm.store(size, value, 0);
         } else {
-            load(asm, size, value, 0);
+            asm.load(size, value, 0);
         }
         asm.ret();
     };

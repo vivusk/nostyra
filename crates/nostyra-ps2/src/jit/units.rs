@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use super::machine::{self, UnitStubs, LARGEST_BLOCK};
 use super::memory::{self, CodeMemory, UNIT};
 use super::plan::{Key, Plan};
+use super::translate::UnitTranslator;
 use super::Work;
 use crate::vu::Vu;
 
@@ -179,8 +180,8 @@ impl Units {
         }
         let plan = Plan::new(vu, pc, key);
         let at = self.free;
-        let block = machine::UnitTranslator::new(vu, &self.stubs, programs, &mut self.exits, at)
-            .block(&plan);
+        let block =
+            UnitTranslator::new(vu, &self.stubs, programs, &mut self.exits, at).block(&plan);
         self.memory.write(at, &block);
         self.free += block.len();
         programs.tables[number][pc as usize] = (at * UNIT) as u32;

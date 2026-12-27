@@ -1,8 +1,8 @@
 //! The multimedia instructions. See `ee::media`.
 
-use super::asm::{Lanes, Reg, ZR};
 use super::block::Translator;
 use super::integers::{HI1, LO1, QUAD_HI, QUAD_LO, SHIFT};
+use super::names::{Lanes, Reg, ZR};
 use super::vectors::{V0, V1, V2, V3};
 use crate::ee::op::Op;
 
@@ -143,16 +143,7 @@ impl Translator<'_> {
         let by = self.regs.read32(&mut self.asm, SHIFT);
         let (s, t, d) = self.quads(op);
         let asm = &mut self.asm;
-        // The places 0 to 15, moved on by that number, in two registers side by side.
-        asm.set_x(0, 0x0706_0504_0302_0100);
-        asm.ins_x(V3, 0, 0);
-        asm.set_x(0, 0x0F0E_0D0C_0B0A_0908);
-        asm.ins_x(V3, 1, 0);
-        asm.put(0x4E01_0C00 | by << 5 | V0);
-        asm.vadd(Bytes, V3, V3, V0);
-        asm.mov_q(V1, t);
-        asm.mov_q(V2, s);
-        asm.tbl_two(d, V1, V3);
+        asm.funnel(d, t, s, by);
         true
     }
 
@@ -187,7 +178,7 @@ impl Translator<'_> {
             19 => asm.eor_q(d, s, t),
             26 | 27 => {
                 // The halves of each part turned around; then two of them back.
-                asm.put(0x4E60_0800 | t << 5 | V1);
+                asm.rev_halves(V1, t);
                 if sa == 26 {
                     // h2 h1 h0 h3: the turned ones moved on by one half.
                     asm.shl(Doubles, V2, V1, 48);
@@ -305,9 +296,8 @@ impl Translator<'_> {
                 if sa == 3 {
                     asm.uzp1(Halves, V1, low, high);
                 } else {
-                    // Held to 16 bits: narrowed into the lower half, then the upper.
-                    asm.put(0x0E61_4800 | low << 5 | V1);
-                    asm.put(0x4E61_4800 | high << 5 | V1);
+                    // Held to 16 bits.
+                    asm.narrow_words(V1, low, high);
                 }
                 // l0 l2 l4 l6 h0 h2 h4 h6 becomes l0 l2 h0 h2 l4 l6 h4 h6.
                 asm.mov_q(V2, V1);

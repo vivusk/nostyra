@@ -1,9 +1,9 @@
 //! Integer instructions, loads and stores.
 
-use super::asm::{Cond, ZR};
 use super::block::{Moved, Translator};
 use super::integers::{FPR, HI, HI1, LO, LO1, SHIFT, VF};
-use super::stubs::VALUE;
+use super::names::VALUE;
+use super::names::{Cond, ZR};
 use crate::ee::op::Op;
 
 const SIGNED: Moved = Moved::Integer { signed: true };

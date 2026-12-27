@@ -1,14 +1,15 @@
 //! The floating-point unit. See `ee::fpu` and `crate::float`.
 
-use super::asm::{Cond, Reg, ZR};
 use super::block::Translator;
 use super::calculate::single_by_bits;
 use super::integers::{FCR31, FPR, FPU_ACC};
-use super::stubs::VALUE;
+use super::names::VALUE;
+use super::names::{Cond, Reg, ZR};
 use super::vectors::{V0, V1, V2, V3};
 use crate::ee::cpu::fcr31;
 use crate::ee::op::Op;
 use crate::float;
+use crate::jit::machine::ORDERS_ZEROS;
 
 const NOW: u32 = fcr31::INVALID | fcr31::DIVIDED_BY_ZERO;
 const INVALID: u32 = fcr31::INVALID | fcr31::STICKY_INVALID;
@@ -126,7 +127,7 @@ impl Translator<'_> {
 
     fn choose(&mut self, s: u8, t: u8, d: u8, larger: bool) {
         let (asm, regs) = (&mut self.asm, &mut self.regs.vectors);
-        let clean = regs.clean(s) & regs.clean(t) & 1 != 0;
+        let clean = ORDERS_ZEROS && regs.clean(s) & regs.clean(t) & 1 != 0;
         let (a, b) = (regs.read(asm, s), regs.read(asm, t));
         if clean {
             let to = regs.write(asm, d, 15);

@@ -3,15 +3,13 @@
 
 use std::mem::offset_of;
 
-use super::asm::{Asm, Reg, ZR};
+use super::names::{Reg, CPU, UNIT, ZR};
 use super::vectors::{Home, Vectors};
 use crate::ee::cpu::Cpu;
+use crate::jit::machine::asm::Asm;
 use crate::vu::Registers;
 
-pub const CPU: Reg = 19;
-/// The registers of the first vector unit.
-pub const UNIT: Reg = 21;
-const REGISTERS: [Reg; 16] = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 26, 27, 28];
+const REGISTERS: [Reg; crate::jit::machine::INTEGERS.len()] = crate::jit::machine::INTEGERS;
 /// For constants on their way to memory.
 const SPARE: Reg = 17;
 
@@ -52,8 +50,8 @@ pub fn home(key: u8) -> Home {
         ),
         VU_ACC => (UNIT, offset_of!(Registers, acc), false),
         _ => (
-            super::asm::SP,
-            super::stubs::FLAGS_AT + usize::from(key - FLAG_SIGNS) * 16,
+            super::names::SP,
+            crate::jit::machine::FLAGS_AT + usize::from(key - FLAG_SIGNS) * 16,
             false,
         ),
     };

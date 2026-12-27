@@ -2,12 +2,12 @@
 
 use std::mem::offset_of;
 
-use super::asm::{Cond, Reg, ZR};
 use super::calculate::{merge, words};
-use super::integers::UNIT;
-use super::stubs::{AT, VALUE};
+use super::names::unit::{integer, CLIP, DATA, STATE, STATUS};
+use super::names::UNIT;
+use super::names::{Cond, Reg, ZR};
+use super::names::{AT, VALUE};
 use super::unit::{UnitTranslator, NUMBER, SPARE};
-use super::unit_stubs::{integer, CLIP, DATA, STATE, STATUS};
 use super::vectors::{hold, QUOTIENTS, V0, V1, V2};
 use crate::float;
 use crate::jit::plan::Step;
@@ -71,7 +71,7 @@ impl UnitTranslator<'_> {
         if pair.is(what::ELEMENTARY) {
             self.regs.save(&mut self.asm, op.fs() as u8);
             self.asm.set(AT, op.0);
-            self.branch_to(self.stubs.function, true);
+            self.asm.call(self.stubs.function);
             return self.asm.str(VALUE, STATE, units::NEXT_P * 4);
         }
         match op.0 >> 25 {
@@ -269,7 +269,7 @@ impl UnitTranslator<'_> {
             169 if it != 0 => self.asm.ldr(integer(it), STATE, units::ITOP * 4),
             172 => {
                 self.asm.mov(AT, integer(is));
-                self.branch_to(self.stubs.kick, true);
+                self.asm.call(self.stubs.kick);
             }
             _ => {}
         }

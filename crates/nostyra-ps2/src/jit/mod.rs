@@ -12,6 +12,8 @@ mod native;
 #[cfg(target_arch = "aarch64")]
 mod plan;
 #[cfg(target_arch = "aarch64")]
+mod translate;
+#[cfg(target_arch = "aarch64")]
 mod units;
 
 #[cfg(test)]

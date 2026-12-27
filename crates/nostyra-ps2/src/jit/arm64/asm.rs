@@ -1,67 +1,15 @@
 //! Writes AArch64 instructions. Encodings from the Arm architecture manual. Grown out of
 //! the one of the GameCube core.
 
-pub type Reg = u32;
-
-/// The zero register, or the stack pointer where an instruction takes that.
-pub const ZR: Reg = 31;
-pub const SP: Reg = 31;
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[repr(u32)]
-#[allow(dead_code)]
-pub enum Cond {
-    Eq = 0,
-    Ne = 1,
-    Cs = 2,
-    Lo = 3,
-    Mi = 4,
-    Pl = 5,
-    Hi = 8,
-    Ls = 9,
-    Ge = 10,
-    Lt = 11,
-    Gt = 12,
-    Le = 13,
-}
-
-impl Cond {
-    pub fn not(self) -> Self {
-        use Cond::*;
-        match self {
-            Eq => Ne,
-            Ne => Eq,
-            Cs => Lo,
-            Lo => Cs,
-            Mi => Pl,
-            Pl => Mi,
-            Hi => Ls,
-            Ls => Hi,
-            Ge => Lt,
-            Lt => Ge,
-            Gt => Le,
-            Le => Gt,
-        }
-    }
-}
-
-/// The size of a vector's parts, as many instructions have it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[repr(u32)]
-pub enum Lanes {
-    Bytes = 0,
-    Halves = 1,
-    Words = 2,
-    Doubles = 3,
-}
-
-/// A branch whose goal is not known yet.
-#[derive(Clone, Copy, Debug)]
-pub struct Hole(pub usize);
+use super::stubs::WEIGHTS_AT;
+use super::unit_stubs::CLIP_WEIGHTS_AT;
+use crate::jit::translate::names::{Cond, Hole, Lanes, Reg, RAM, SP, ZR};
 
 #[derive(Default)]
 pub struct Asm {
     pub code: Vec<u32>,
+    /// Where the code will lie, from the start of the code memory.
+    pub base: usize,
 }
 
 /// `value` as an immediate of the logical instructions on 32 bits: a turned run of ones.
@@ -129,6 +77,13 @@ macro_rules! pair {
 
 #[allow(dead_code)]
 impl Asm {
+    pub fn new(base: usize) -> Self {
+        Self {
+            code: Vec::new(),
+            base,
+        }
+    }
+
     pub fn put(&mut self, word: u32) {
         self.code.push(word);
     }
@@ -454,6 +409,28 @@ impl Asm {
         self.put(0x3200_0000 | logical(value).unwrap_or(0) | n << 5 | d);
     }
 
+    // Moves of `1 << size` bytes of main memory, `at` from its start.
+
+    pub fn load(&mut self, size: usize, to: Reg, at: Reg) {
+        match size {
+            0 => self.ldrb_at(to, RAM, at),
+            1 => self.ldrh_at(to, RAM, at),
+            2 => self.ldr_at(to, RAM, at),
+            3 => self.ldr_x_at(to, RAM, at),
+            _ => self.ldr_q_at(to, RAM, at),
+        }
+    }
+
+    pub fn store(&mut self, size: usize, from: Reg, at: Reg) {
+        match size {
+            0 => self.strb_at(from, RAM, at),
+            1 => self.strh_at(from, RAM, at),
+            2 => self.str_at(from, RAM, at),
+            3 => self.str_x_at(from, RAM, at),
+            _ => self.str_q_at(from, RAM, at),
+        }
+    }
+
     // Vectors.
 
     /// Shifts by a constant: to the left, to the right with zeros or with the sign.
@@ -517,6 +494,80 @@ impl Asm {
         self.put(0x6E00_0000 | m << 16 | from << 11 | n << 5 | d);
     }
 
+    /// The four halves of each part turned around.
+    pub fn rev_halves(&mut self, d: Reg, n: Reg) {
+        self.put(0x4E60_0800 | n << 5 | d);
+    }
+
+    /// The words of both, held to 16 bits with a sign.
+    pub fn narrow_words(&mut self, d: Reg, low: Reg, high: Reg) {
+        self.put(0x0E61_4800 | low << 5 | d);
+        self.put(0x4E61_4800 | high << 5 | d);
+    }
+
+    /// Sixteen bytes from byte `by` on of `low` and `high` side by side. Vector registers 0
+    /// to 3 and register 0 are used.
+    pub fn funnel(&mut self, d: Reg, low: Reg, high: Reg, by: Reg) {
+        // The places 0 to 15, moved on by that number.
+        self.set_x(0, 0x0706_0504_0302_0100);
+        self.ins_x(3, 0, 0);
+        self.set_x(0, 0x0F0E_0D0C_0B0A_0908);
+        self.ins_x(3, 1, 0);
+        self.put(0x4E01_0C00 | by << 5);
+        self.vadd(Lanes::Bytes, 3, 3, 0);
+        self.mov_q(1, low);
+        self.mov_q(2, high);
+        self.tbl_two(d, 1, 3);
+    }
+
+    /// Four bits, x highest, from the words of `from` that are all ones; vector register 2
+    /// is used.
+    pub fn four_bits(&mut self, to: Reg, from: Reg) {
+        self.ldr_q(2, SP, WEIGHTS_AT);
+        self.and_q(2, 2, from);
+        self.addv(2, 2);
+        self.fmov_w_s(to, 2);
+    }
+
+    /// The same from the words with a sign, and from those that are zero; `spare` is used
+    /// as well.
+    pub fn signs(&mut self, to: Reg, from: Reg, spare: Reg) {
+        self.sshr(Lanes::Words, spare, from, 31);
+        self.four_bits(to, spare);
+    }
+
+    pub fn zeros(&mut self, to: Reg, from: Reg, spare: Reg) {
+        self.fcmeq_zero(spare, from);
+        self.four_bits(to, spare);
+    }
+
+    /// Whether any word has a sign.
+    pub fn any_sign(&mut self, to: Reg, from: Reg, spare: Reg) {
+        self.sshr(Lanes::Words, spare, from, 31);
+        self.addv(spare, spare);
+        self.fmov_w_s(to, spare);
+        self.cmp_const(to, 0, ZR);
+        self.cset(to, Cond::Ne);
+    }
+
+    /// Two bits for each of x, y and z: larger than the last word of `limit` without its
+    /// sign, and smaller than that word's negative. Vector registers 1 to 3 are used;
+    /// `limit` may be the first of them.
+    pub fn outside(&mut self, to: Reg, s: Reg, limit: Reg) {
+        self.dup(1, limit, 3);
+        self.fabs(1, 1);
+        self.fcmgt(2, s, 1);
+        self.neg_words(1, 1);
+        self.fcmgt(3, 1, s);
+        self.ldr_q(1, SP, CLIP_WEIGHTS_AT);
+        self.and_q(2, 2, 1);
+        self.and_q(3, 3, 1);
+        self.shl(Lanes::Words, 3, 3, 1);
+        self.orr_q(2, 2, 3);
+        self.addv(2, 2);
+        self.fmov_w_s(to, 2);
+    }
+
     /// All words of `n` times word `i` of `m`.
     pub fn fmul_one(&mut self, d: Reg, n: Reg, m: Reg, i: u32) {
         self.put(0x4F80_9000 | (i & 1) << 21 | (i >> 1) << 11 | m << 16 | n << 5 | d);
@@ -532,6 +583,24 @@ impl Asm {
     }
 
     // Branches. Goals are counted in instructions from the start of `code`.
+
+    /// Goes to a place in the code memory.
+    pub fn jump(&mut self, goal: usize) {
+        self.b_by(goal as i64 - (self.base + self.here()) as i64, false);
+    }
+
+    /// The same with a way back.
+    pub fn call(&mut self, goal: usize) {
+        self.b_by(goal as i64 - (self.base + self.here()) as i64, true);
+    }
+
+    /// A branch that gets its goal later, see `link`: until then it goes on behind itself.
+    /// Gives its place in the code memory.
+    pub fn jump_later(&mut self, known: Option<usize>) -> usize {
+        let place = self.base + self.here();
+        self.b_by(known.map_or(1, |goal| goal as i64 - place as i64), false);
+        place
+    }
 
     /// A branch over a known distance, with or without a way back.
     pub fn b_by(&mut self, distance: i64, link: bool) {

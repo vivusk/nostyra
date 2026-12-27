@@ -3,11 +3,12 @@
 
 use std::mem::offset_of;
 
-use super::asm::ZR;
 use super::block::Translator;
 use super::calculate::{calculate, merge, words, Names, Second};
-use super::integers::{UNIT, VF, VI, VU_ACC};
-use super::stubs::VALUE;
+use super::integers::{VF, VI, VU_ACC};
+use super::names::UNIT;
+use super::names::VALUE;
+use super::names::ZR;
 use super::vectors::{V0, V1};
 use crate::ee::op::Op;
 use crate::vu::pair::Word;
@@ -87,7 +88,7 @@ impl Translator<'_> {
             }
             125 if op.ft() != 0 => {
                 let s = self.regs.read32(&mut self.asm, VI + op.is() as u8);
-                self.asm.put(0x1300_3C00 | s << 5 | VALUE);
+                self.asm.sxth(VALUE, s);
                 self.asm.dup_w(V0, VALUE);
                 let to = VF + op.ft() as u8;
                 merge(
@@ -103,7 +104,7 @@ impl Translator<'_> {
             // Loads, stores, division, programs, what looks at `clip`: rare enough.
             _ => {}
         }
-        let mut scalar = |asm: &mut super::asm::Asm, second: Second| {
+        let mut scalar = |asm: &mut crate::jit::machine::asm::Asm, second: Second| {
             let at = if second == Second::Q {
                 offset_of!(Registers, q)
             } else {

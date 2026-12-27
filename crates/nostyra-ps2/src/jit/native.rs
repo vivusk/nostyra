@@ -2,8 +2,9 @@
 
 use std::collections::HashMap;
 
-use super::machine::{self, Stubs, Translator, Unit, LARGEST_BLOCK};
+use super::machine::{self, Stubs, Unit, LARGEST_BLOCK};
 use super::memory::{self, CodeMemory, UNIT};
+use super::translate::Translator;
 use super::{Suspects, Work, INTERPRET, PAGE};
 use crate::bus::RAM_BYTES;
 use crate::console::Console;
@@ -106,7 +107,7 @@ impl Native {
         self.free += block.code.len();
         self.table[pc as usize / 4] = (at * UNIT) as u32;
         for (goal, place) in block.links {
-            self.links.entry(goal).or_default().push(at + place);
+            self.links.entry(goal).or_default().push(place);
         }
         for &place in self.links.get(&pc).into_iter().flatten() {
             self.memory.write(place, &machine::link(place, at));

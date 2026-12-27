@@ -1,12 +1,15 @@
 //! Translates one block of the main processor's code.
 
-use super::asm::{Asm, Cond, Hole, Reg, ZR};
-use super::integers::{self, Integers, FCR31};
-use super::stubs::{self, Stubs, AT, CODE, OUTSIDE, RAM, SLICE, TABLE, TAKEN, VALUE, WHERE};
+use super::integers::{Integers, FCR31};
+use super::names::{Cond, Hole, Reg, ZR};
+use super::names::{AT, CODE, CPU, RAM, SLICE, TABLE, TAKEN, VALUE, WHERE};
 use super::vectors::V0;
+use super::OUTSIDE;
 use crate::bus::{RAM_BYTES, SCRATCH_BYTES};
 use crate::console::Console;
 use crate::ee::op::{branches, cycles, ends_block, stands_alone, Op, LONGEST};
+use crate::jit::machine::asm::Asm;
+use crate::jit::machine::Stubs;
 use crate::jit::native::Block;
 
 /// What an access moves.
@@ -38,8 +41,6 @@ pub struct Translator<'a> {
     pub console: &'a Console,
     pub stubs: &'a Stubs,
     known: &'a dyn Fn(u32) -> Option<usize>,
-    /// Where the code will lie.
-    at: usize,
     links: Vec<(u32, usize)>,
     cold: Vec<Cold>,
     /// Ways out with nothing left of the slice, and the address where to go on.
@@ -61,12 +62,11 @@ impl<'a> Translator<'a> {
         at: usize,
     ) -> Self {
         Self {
-            asm: Asm::default(),
+            asm: Asm::new(at),
             regs: Integers::new(),
             console,
             stubs,
             known,
-            at,
             links: Vec::new(),
             cold: Vec::new(),
             tired: Vec::new(),
@@ -100,7 +100,7 @@ impl<'a> Translator<'a> {
         // Loops that wait are better off with `shorten`.
         if codes.is_empty() || self.console.only_waits(start) {
             self.asm.set(AT, start);
-            self.branch_to(self.stubs.interpret, false);
+            self.asm.jump(self.stubs.interpret);
             if codes.is_empty() {
                 codes.push(code_at(start));
             }
@@ -128,11 +128,8 @@ impl<'a> Translator<'a> {
             self.instruction(code);
             if ends_block(code) {
                 // The interpreter left the place to go on.
-                self.asm.ldr(
-                    AT,
-                    integers::CPU,
-                    std::mem::offset_of!(crate::ee::cpu::Cpu, pc),
-                );
+                self.asm
+                    .ldr(AT, CPU, std::mem::offset_of!(crate::ee::cpu::Cpu, pc));
                 self.leave_by_register();
                 return;
             }
@@ -155,7 +152,7 @@ impl<'a> Translator<'a> {
         self.shift = None;
         self.set_where(self.pc + 4);
         self.asm.set(AT, code);
-        self.branch_to(self.stubs.execute, true);
+        self.asm.call(self.stubs.execute);
     }
 
     /// Everything that memory does not know yet goes there.
@@ -173,12 +170,6 @@ impl<'a> Translator<'a> {
         self.asm.set_x(WHERE, place);
     }
 
-    /// Goes to a place in the code memory.
-    fn branch_to(&mut self, goal: usize, link: bool) {
-        let here = self.at + self.asm.here();
-        self.asm.b_by(goal as i64 - here as i64, link);
-    }
-
     // ---- the end of a block ----
 
     /// Goes to the block at a known address.
@@ -189,16 +180,13 @@ impl<'a> Translator<'a> {
         self.tired.push((hole, goal));
         if goal & (OUTSIDE | 3) != 0 {
             self.asm.set(AT, goal);
-            return self.branch_to(self.stubs.leave, false);
+            return self.asm.jump(self.stubs.leave);
         }
         // Until the block exists, this goes to the next instruction.
-        self.links.push((goal, self.asm.here()));
-        match (self.known)(goal) {
-            Some(place) => self.branch_to(place, false),
-            None => self.asm.b_by(1, false),
-        }
+        let place = self.asm.jump_later((self.known)(goal));
+        self.links.push((goal, place));
         self.asm.set(AT, goal);
-        self.branch_to(self.stubs.leave, false);
+        self.asm.jump(self.stubs.leave);
     }
 
     /// Goes to the address in `AT`.
@@ -213,21 +201,20 @@ impl<'a> Translator<'a> {
         self.asm.br(VALUE);
         self.asm.fill_here(tired);
         self.asm.fill_here(away);
-        self.branch_to(self.stubs.leave, false);
+        self.asm.jump(self.stubs.leave);
     }
 
     fn finish(&mut self) {
         for (hole, goal) in std::mem::take(&mut self.tired) {
             self.asm.fill_here(hole);
             self.asm.set(AT, goal);
-            self.branch_to(self.stubs.leave, false);
+            self.asm.jump(self.stubs.leave);
         }
         for cold in std::mem::take(&mut self.cold) {
             self.asm.fill_here(cold.hole);
             self.asm.set_x(WHERE, cold.place);
             self.elsewhere(cold.size, cold.write, cold.moved, cold.reg);
-            let back = cold.back as i64 - self.asm.here() as i64;
-            self.asm.b_by(back, false);
+            self.asm.jump(self.asm.base + cold.back);
         }
     }
 
@@ -456,8 +443,8 @@ impl<'a> Translator<'a> {
             },
             (Moved::Single, false) => asm.ldr_s_at(reg, RAM, at),
             (Moved::Single, true) => asm.str_s_at(reg, RAM, at),
-            (_, false) => stubs::load(asm, size, reg, at),
-            (_, true) => stubs::store(asm, size, reg, at),
+            (_, false) => asm.load(size, reg, at),
+            (_, true) => asm.store(size, reg, at),
         }
     }
 
@@ -469,9 +456,9 @@ impl<'a> Translator<'a> {
                 Moved::Single => self.asm.fmov_w_s(VALUE, reg),
                 Moved::Quad => self.asm.mov_q(V0, reg),
             }
-            return self.branch_to(self.stubs.writes[size], true);
+            return self.asm.call(self.stubs.writes[size]);
         }
-        self.branch_to(self.stubs.reads[size], true);
+        self.asm.call(self.stubs.reads[size]);
         let asm = &mut self.asm;
         match moved {
             Moved::Integer { signed: true } if size < 3 => match size {

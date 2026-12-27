@@ -1,7 +1,8 @@
 //! Which of the machine's vector registers hold which of the console's while a block runs,
 //! and calculations on them by the rules of `crate::float`.
 
-use super::asm::{Asm, Lanes::Words, Reg};
+use super::names::{Lanes::Words, Reg};
+use crate::jit::machine::asm::Asm;
 
 /// The base register and the distance at which memory holds a register.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -23,7 +24,7 @@ pub const LOWEST: Reg = 5;
 /// Q of a running program of a vector unit, and the next one beside it.
 pub const QUOTIENTS: Reg = 6;
 const FIRST: Reg = 7;
-const COUNT: usize = 32 - FIRST as usize;
+const COUNT: usize = crate::jit::machine::VECTORS;
 
 #[derive(Clone, Copy, Default)]
 struct Held {

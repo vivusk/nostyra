@@ -1,28 +1,24 @@
 //! Translation for processors of the ARM64 family.
 
-mod asm;
-mod block;
-mod calculate;
-mod flags;
-mod floating;
-mod integer;
-mod integers;
-mod media;
+pub mod asm;
 mod stubs;
-mod unit;
-mod unit_lower;
 mod unit_stubs;
-mod vector;
-mod vectors;
 
-pub use block::Translator;
-pub use stubs::Stubs;
-pub use unit::UnitTranslator;
-pub use unit_stubs::UnitStubs;
+pub use stubs::{Stubs, FLAGS_AT};
+pub use unit_stubs::{UnitStubs, SPARE_AT};
+
+use super::translate::names::Reg;
 
 use super::memory::Calls;
 
 pub type Unit = u32;
+
+/// The registers for what the main processor's blocks calculate with.
+pub const INTEGERS: [Reg; 16] = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 26, 27, 28];
+/// As many vector registers, from number 7 on.
+pub const VECTORS: usize = 25;
+/// The larger one of two zeros is the one without a sign, for `fmax` and `fmin`.
+pub const ORDERS_ZEROS: bool = true;
 
 /// More than any block takes.
 pub const LARGEST_BLOCK: usize = 32 << 10;
