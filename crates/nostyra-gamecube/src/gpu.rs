@@ -227,18 +227,12 @@ impl Gpu {
             self.upload(texture);
         }
         self.prepare_buffers(scene);
-        for work in &scene.work {
-            match work {
-                Work::Draw(draw) if draw.indices != 0 => self.prepare(draw),
-                Work::Copy(copy) => self.prepare_copy(copy),
-                _ => {}
-            }
-        }
         let mut encoder = self.device.create_command_encoder(&Default::default());
         let mut at = 0;
         let mut copies = 0;
         while at < scene.work.len() {
             if let Work::Copy(copy) = &scene.work[at] {
+                self.prepare_copy(copy);
                 self.copy(&mut encoder, copy, copies);
                 copies += 1;
                 at += 1;
@@ -248,6 +242,14 @@ impl Gpu {
                 .iter()
                 .position(|w| matches!(w, Work::Copy(_)))
                 .map_or(scene.work.len(), |n| at + n);
+            // Only now: a copy may just have made a texture anew.
+            for work in &scene.work[at..end] {
+                if let Work::Draw(draw) = work {
+                    if draw.indices != 0 {
+                        self.prepare(draw);
+                    }
+                }
+            }
             self.draw_pass(&mut encoder, &scene.work[at..end]);
             at = end;
         }
