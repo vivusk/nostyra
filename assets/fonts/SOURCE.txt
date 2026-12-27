@@ -21,7 +21,9 @@ Fetched:  2026-10-28
 
 ----------------------------------------------------------------------------------------------
 
-Japanese letters (NotoSansJP-Letters.ttf), used only by our PSP core, for the same things.
+Japanese letters (NotoSansJP-Letters.ttf), used by our PSP core for the same things. Pictures of
+3760 of them, 24 by 24 dots with four shades, are in system-letters-japanese.yay0 for our GameCube
+core, made by the same program as those above.
 
 Project:  Noto Sans CJK, notofonts/noto-cjk
 Release:  tag Sans2.004

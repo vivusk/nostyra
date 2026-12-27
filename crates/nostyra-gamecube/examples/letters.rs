@@ -1,83 +1,177 @@
 //! Makes the letters that stand in for those in the console's own start-up chip, from
-//! Noto Sans: `cargo run -p nostyra-gamecube --example letters` in the main folder writes
-//! `assets/fonts/system-letters.yay0`.
+//! Noto Sans: `cargo run --release -p nostyra-gamecube --example letters` in the main
+//! folder writes `assets/fonts/system-letters.yay0`, and `system-letters-japanese.yay0`
+//! for the consoles of Japan.
 //!
 //! The layout is the one that the system library of the games reads: a head, the widths of
-//! the letters, and one sheet of cells with two bits a dot, in blocks of 8 by 8 dots. All
-//! of it is packed as "Yay0": bits that say what follows, places to copy from, and bytes.
+//! the letters, and sheets of cells with two bits a dot, in blocks of 8 by 8 dots. All of it
+//! is packed as "Yay0": bits that say what follows, places to copy from, and bytes.
 
-const FIRST: usize = 0x20;
-const LAST: usize = 0xFF;
-const CELL: [usize; 2] = [22, 24];
-const SHEET: [usize; 2] = [512, 256];
-/// Dots from line to line, and those above the line the letters stand on.
-const SIZE: f32 = 19.0;
-const ABOVE: i32 = 18;
+use encoding_rs::SHIFT_JIS;
+
 const WIDTHS_AT: usize = 0x30;
-const SHEET_AT: usize = 0x120;
-/// What the games read of the chip.
-const ROOM: usize = 0x3000;
 
-fn letters() -> Result<Vec<u8>, String> {
-    let file: &[u8] = include_bytes!("../../../assets/fonts/NotoSans-Regular.ttf");
-    let font = fontdue::Font::from_bytes(file, Default::default())?;
-    let mut out = vec![0u8; SHEET_AT + SHEET[0] * SHEET[1] / 4];
-    let columns = SHEET[0] / CELL[0];
-    let mut widest = 0;
-    for code in FIRST..=LAST {
+/// Also for what the Japanese one does not have.
+const LATIN: &[u8] = include_bytes!("../../../assets/fonts/NotoSans-Regular.ttf");
+
+/// One of the console's two sets of letters.
+struct Set {
+    file: &'static [u8],
+    /// What letter each cell shows.
+    letters: Vec<char>,
+    /// First and last code.
+    codes: [usize; 2],
+    cell: [usize; 2],
+    sheet: [usize; 2],
+    /// Dots from line to line, and those above the line the letters stand on.
+    size: f32,
+    above: i32,
+    /// What the games read of the chip.
+    room: usize,
+}
+
+fn latin() -> Set {
+    Set {
+        file: LATIN,
         // Between 0x7F and 0x9F are no letters.
-        let letter = if (0x7F..0xA0).contains(&code) {
-            ' '
+        letters: (0x20..=0xFFu8)
+            .map(|code| match code {
+                0x7F..=0x9F => ' ',
+                _ => code as char,
+            })
+            .collect(),
+        codes: [0x20, 0xFF],
+        cell: [22, 24],
+        sheet: [512, 256],
+        size: 19.0,
+        above: 18,
+        room: 0x3000,
+    }
+}
+
+/// Shift JIS codes in a row, by lead byte and place in its row of 188: the first, how many
+/// there are, and the first one's cell. So the library's table has them.
+const ROWS: [(usize, usize, usize, usize); 21] = [
+    (0x81, 0, 108, 0),
+    (0x81, 119, 8, 108),
+    (0x81, 135, 7, 116),
+    (0x81, 153, 15, 123),
+    (0x81, 175, 8, 138),
+    (0x81, 187, 1, 146),
+    (0x82, 14, 10, 147),
+    (0x82, 31, 26, 157),
+    (0x82, 64, 26, 183),
+    (0x82, 94, 83, 209),
+    (0x83, 0, 86, 292),
+    (0x83, 94, 24, 378),
+    (0x83, 126, 24, 402),
+    (0x84, 0, 33, 426),
+    (0x84, 47, 33, 459),
+    (0x84, 94, 32, 492),
+    (0x87, 0, 30, 713),
+    (0x87, 31, 23, 743),
+    (0x87, 61, 30, 766),
+    // The first half of the Chinese letters, to 0x9872.
+    (0x88, 94, 94, 796),
+    (0x89, 0, 15 * 188 + 51, 890),
+];
+
+fn japanese() -> Set {
+    let mut letters = vec![' '; 890 + 15 * 188 + 51];
+    let letter = |code: &[u8]| {
+        let (text, _, wrong) = SHIFT_JIS.decode(code);
+        text.chars().next().filter(|_| !wrong).unwrap_or(' ')
+    };
+    // Letters of half the width: Latin ones and Katakana.
+    for (first, last, cell) in [(0x20u8, 0x7E, 524), (0xA1, 0xDF, 619)] {
+        for (i, code) in (first..=last).enumerate() {
+            letters[cell + i] = letter(&[code]);
+        }
+    }
+    for (lead, place, count, cell) in ROWS {
+        for i in 0..count {
+            let (row, place) = ((place + i) / 188, (place + i) % 188);
+            // 0x7F is never a second byte.
+            let second = 0x40 + place + usize::from(place >= 63);
+            letters[cell + i] = letter(&[(lead + row) as u8, second as u8]);
+        }
+    }
+    Set {
+        file: include_bytes!("../../../assets/fonts/NotoSansJP-Letters.ttf"),
+        letters,
+        codes: [0x20, 0x9872],
+        cell: [24, 24],
+        sheet: [512, 512],
+        size: 20.0,
+        above: 19,
+        room: 0x4_D000,
+    }
+}
+
+fn pictures(set: &Set) -> Result<Vec<u8>, String> {
+    let Set { cell, sheet, .. } = *set;
+    let font = fontdue::Font::from_bytes(set.file, Default::default())?;
+    let other = fontdue::Font::from_bytes(LATIN, Default::default())?;
+    let columns = sheet[0] / cell[0];
+    let rows = sheet[1] / cell[1];
+    let sheets = set.letters.len().div_ceil(columns * rows);
+    let sheet_at = (WIDTHS_AT + set.letters.len()).next_multiple_of(32);
+    let sheet_bytes = sheet[0] * sheet[1] / 4;
+    let mut out = vec![0u8; sheet_at + sheets * sheet_bytes];
+    let mut widest = 0;
+    for (number, &letter) in set.letters.iter().enumerate() {
+        let font = if font.has_glyph(letter) {
+            &font
         } else {
-            code as u8 as char
+            &other
         };
-        let (about, dots) = font.rasterize(letter, SIZE);
-        let width = (about.advance_width.round() as usize).min(CELL[0]);
+        let (about, dots) = font.rasterize(letter, set.size);
+        let width = (about.advance_width.round() as usize).min(cell[0]);
         widest = widest.max(width);
-        let number = code - FIRST;
         out[WIDTHS_AT + number] = width as u8;
-        let corner = [number % columns * CELL[0], number / columns * CELL[1]];
-        let top = ABOVE - about.height as i32 - about.ymin;
+        let picture = sheet_at + number / (columns * rows) * sheet_bytes;
+        let number = number % (columns * rows);
+        let corner = [number % columns * cell[0], number / columns * cell[1]];
+        let top = set.above - about.height as i32 - about.ymin;
         for (i, dark) in dots.iter().enumerate() {
             let x = i % about.width + about.xmin.max(0) as usize;
             let y = (i / about.width) as i32 + top;
-            if x >= CELL[0] || !(0..CELL[1] as i32).contains(&y) {
+            if x >= cell[0] || !(0..cell[1] as i32).contains(&y) {
                 continue;
             }
             let (x, y) = (corner[0] + x, corner[1] + y as usize);
-            let block = y / 8 * (SHEET[0] / 8) + x / 8;
+            let block = y / 8 * (sheet[0] / 8) + x / 8;
             let dot = block * 64 + y % 8 * 8 + x % 8;
             let shade = (u32::from(*dark) * 3 + 127) / 255;
-            out[SHEET_AT + dot / 4] |= (shade as u8) << (6 - dot % 4 * 2);
+            out[picture + dot / 4] |= (shade as u8) << (6 - dot % 4 * 2);
         }
     }
     let mut half = |at: usize, value: usize| {
         out[at..at + 2].copy_from_slice(&(value as u16).to_be_bytes());
     };
-    let below = CELL[1] - ABOVE as usize;
     for (at, value) in [
-        (0x02, FIRST),
-        (0x04, LAST),
+        (0x02, set.codes[0]),
+        (0x04, set.codes[1]),
         (0x06, '?' as usize),
-        (0x08, ABOVE as usize),
-        (0x0A, below),
+        (0x08, set.above as usize),
+        (0x0A, cell[1] - set.above as usize),
         (0x0C, widest),
-        (0x0E, CELL[1]),
-        (0x10, CELL[0]),
-        (0x12, CELL[1]),
-        (0x16, SHEET[0] * SHEET[1] / 2),
+        (0x0E, cell[1]),
+        (0x10, cell[0]),
+        (0x12, cell[1]),
         (0x1A, columns),
-        (0x1C, SHEET[1] / CELL[1]),
-        (0x1E, SHEET[0]),
-        (0x20, SHEET[1]),
+        (0x1C, rows),
+        (0x1E, sheet[0]),
+        (0x20, sheet[1]),
         (0x22, WIDTHS_AT),
-        (0x26, SHEET_AT),
+        (0x26, sheet_at),
     ] {
         half(at, value);
     }
-    // Sizes that need more than 16 bits, and the four shades.
-    out[0x14..0x18].copy_from_slice(&(SHEET[0] as u32 * SHEET[1] as u32 / 2).to_be_bytes());
-    out[0x28..0x2C].copy_from_slice(&(SHEET[0] as u32 * SHEET[1] as u32 / 2).to_be_bytes());
+    // Sizes with four bits a dot, as the games unpack them, and the four shades.
+    let unpacked = (sheet[0] * sheet[1] / 2) as u32;
+    out[0x14..0x18].copy_from_slice(&unpacked.to_be_bytes());
+    out[0x28..0x2C].copy_from_slice(&(unpacked * sheets as u32).to_be_bytes());
     out[0x2C..0x30].copy_from_slice(&[0x00, 0x55, 0xAA, 0xFF]);
     Ok(out)
 }
@@ -141,8 +235,12 @@ fn pack(data: &[u8]) -> Vec<u8> {
 }
 
 fn main() -> Result<(), String> {
-    let packed = pack(&letters()?);
-    assert!(packed.len() <= ROOM, "{} bytes are too many", packed.len());
-    println!("{} bytes", packed.len());
-    std::fs::write("assets/fonts/system-letters.yay0", packed).map_err(|e| e.to_string())
+    for (set, name) in [(latin(), ""), (japanese(), "-japanese")] {
+        let packed = pack(&pictures(&set)?);
+        println!("{} bytes of {}", packed.len(), set.room);
+        assert!(packed.len() <= set.room);
+        std::fs::write(format!("assets/fonts/system-letters{name}.yay0"), packed)
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }

@@ -14,8 +14,6 @@ use nostyra_core_kit::state_codec::StateCodec;
 pub const CPU_HZ: u64 = 486_000_000;
 /// The time base and the decrementer count at a quarter of the bus clock.
 pub const CYCLES_PER_TICK: u64 = 12;
-/// A field has 262.5 lines, 59.94 fields a second.
-pub const CYCLES_PER_LINE: u64 = 30_888;
 /// What an instruction costs. The real processor does up to two at once and then waits
 /// for memory; with two cycles each, the sound of a game's film had gaps.
 pub const CYCLES_PER_INSTRUCTION: i32 = 1;
@@ -104,7 +102,8 @@ impl Console {
             pages: Pages::new(),
             longest_slice: 100_000,
         };
-        console.schedule(Event::Line, CYCLES_PER_LINE);
+        let line = console.hw.cycles_per_line();
+        console.schedule(Event::Line, line);
         console
     }
 
@@ -228,14 +227,14 @@ impl Console {
             *due = (*due).clamp(now.saturating_sub(1_000_000), LONG);
         }
         let line = &mut self.due[Event::Line as usize];
-        *line = (*line).min(now + CYCLES_PER_LINE);
+        *line = (*line).min(now + self.hw.cycles_per_line());
         self.dsp.bring_into_range(now);
     }
 
     fn happen(&mut self, event: Event) {
         match event {
             Event::Line => {
-                self.schedule(Event::Line, CYCLES_PER_LINE);
+                self.schedule(Event::Line, self.hw.cycles_per_line());
                 self.next_line();
             }
             Event::Decrementer => self.hw.decrementer_due = true,

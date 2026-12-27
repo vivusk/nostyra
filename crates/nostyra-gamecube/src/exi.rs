@@ -9,6 +9,9 @@ use nostyra_core_kit::state_fields;
 /// from Noto Sans by `examples/letters.rs`.
 const LETTERS: u32 = 0x1F_CF00;
 static LETTERS_DATA: &[u8] = include_bytes!("../../../assets/fonts/system-letters.yay0");
+/// Those of the consoles of Japan.
+const JAPANESE: u32 = 0x1A_FF00;
+static JAPANESE_DATA: &[u8] = include_bytes!("../../../assets/fonts/system-letters-japanese.yay0");
 const CLOCK: u32 = 0x80_0000;
 const SETTINGS: u32 = 0x80_0004;
 const TEXT: u32 = 0x80_0400;
@@ -249,9 +252,14 @@ impl Console {
             let seconds = self.exi.clock.wrapping_add(gone);
             return seconds.to_be_bytes()[(position & 3) as usize];
         }
-        if (LETTERS..SETTINGS).contains(&at) {
-            let at = (at - LETTERS + position) as usize;
-            return LETTERS_DATA.get(at).copied().unwrap_or(0);
+        if (JAPANESE..SETTINGS).contains(&at) {
+            let (from, data) = if at < LETTERS {
+                (JAPANESE, JAPANESE_DATA)
+            } else {
+                (LETTERS, LETTERS_DATA)
+            };
+            let at = (at - from + position) as usize;
+            return data.get(at).copied().unwrap_or(0);
         }
         setting
             .and_then(|at| self.exi.settings.get(at).copied())

@@ -61,6 +61,12 @@ impl Console {
         ] {
             self.put_word(at, value);
         }
+        // The disc says for which country it is, and a console of that country starts it.
+        match word(&head, 0x458) {
+            0 => self.hw.set(0x206E, 2),
+            2 => self.put_word(0xCC, 1),
+            _ => {}
+        }
         self.disc = Some(disc);
         Ok(())
     }

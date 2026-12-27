@@ -6,6 +6,8 @@ use nostyra_core_kit::state_codec::{StateCodec, StateItem};
 /// Where the devices begin, by the low 16 bits of the address.
 const PE: u32 = 0x1000;
 const VI: u32 = 0x2000;
+/// The picture has 13.5 million dots a second.
+const CYCLES_PER_DOT: u64 = 36;
 const PI: u32 = 0x3000;
 const DSP: u32 = 0x5000;
 const DI: u32 = 0x6000;
@@ -63,7 +65,7 @@ pub struct Hw {
     /// Every 16-bit register, as last written.
     pub regs: Vec<u16>,
     pub decrementer_due: bool,
-    /// The line being drawn, from 1 to 525.
+    /// The line being drawn, from 1 to `lines`.
     line: u32,
     pub pads: [Pad; 4],
 }
@@ -89,7 +91,7 @@ impl StateItem for Hw {
         }
         codec.item(&mut self.decrementer_due);
         codec.item(&mut self.line);
-        self.line = self.line.clamp(1, 525);
+        self.line = self.line.clamp(1, 625);
     }
 }
 
@@ -100,6 +102,24 @@ impl Hw {
 
     pub fn set(&mut self, at: u32, value: u16) {
         self.regs[(at & 0x7FFF) as usize / 2] = value;
+    }
+
+    /// Television of 50 fields a second, as the game set it.
+    pub fn fifty(&self) -> bool {
+        self.get(VI + 2) >> 8 & 3 == 1
+    }
+
+    /// The lines of two fields.
+    fn lines(&self) -> u32 {
+        if self.fifty() {
+            625
+        } else {
+            525
+        }
+    }
+
+    pub fn cycles_per_line(&self) -> u64 {
+        CYCLES_PER_DOT * if self.fifty() { 864 } else { 858 }
     }
 
     pub fn get32(&self, at: u32) -> u32 {
@@ -153,9 +173,9 @@ impl Console {
             // The beam's place.
             0x202C => self.hw.line as u16,
             0x202E => {
-                let rest = self.until(Event::Line).min(crate::console::CYCLES_PER_LINE);
-                let gone = crate::console::CYCLES_PER_LINE - rest;
-                (gone * 858 / crate::console::CYCLES_PER_LINE + 1) as u16
+                let line = self.hw.cycles_per_line();
+                let gone = line - self.until(Event::Line).min(line);
+                (gone / CYCLES_PER_DOT + 1) as u16
             }
             _ if (0x5000..0x5040).contains(&at) => self.dsp_read(at),
             // The graphics processor is quick: what was sent before is read by now. Some games
@@ -214,6 +234,8 @@ impl Console {
                 self.hw.set(at, value & 3 | flags);
                 self.look_for_interrupts();
             }
+            // Which country the console is from cannot be written.
+            0x206E => {}
             _ if (0x5000..0x5040).contains(&at) => self.dsp_write(at, value),
             _ => {
                 self.hw.set(at, value);
@@ -283,7 +305,8 @@ impl Console {
 
     /// The next line of the picture begins.
     pub fn next_line(&mut self) {
-        self.hw.line = self.hw.line % 525 + 1;
+        let lines = self.hw.lines();
+        self.hw.line = self.hw.line % lines + 1;
         for i in 0..4 {
             let at = VI + 0x30 + i * 4;
             let wanted = u32::from(self.hw.get(at)) & 0x7FF;
@@ -291,7 +314,7 @@ impl Console {
                 self.hw.set(at, self.hw.get(at) | 0x8000);
             }
         }
-        if self.hw.line == 1 || self.hw.line == 263 {
+        if self.hw.line == 1 || self.hw.line == lines.div_ceil(2) {
             self.fields += 1;
         }
         self.ask_pads();
@@ -303,7 +326,7 @@ impl Console {
     fn ask_pads(&mut self) {
         let how = self.hw.get32(SI + 0x30);
         let (lines, times) = ((how >> 16 & 0x3FF).max(1), (how >> 8 & 0xFF).max(1));
-        let line = (self.hw.line - 1) % 263;
+        let line = (self.hw.line - 1) % self.hw.lines().div_ceil(2);
         if line.is_multiple_of(lines) && line / lines < times {
             let mut status = self.hw.get32(SI + 0x38);
             for (i, pad) in self.hw.pads.iter().enumerate() {
@@ -408,5 +431,20 @@ impl Console {
         self.hw.set32(DI + 0x1C, self.hw.get32(DI + 0x1C) & !1);
         self.hw.set32(DI, self.hw.get32(DI) | 0x10);
         self.look_for_interrupts();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn europe_has_fifty_fields_a_second() {
+        let mut hw = Hw::default();
+        let picture = |hw: &Hw| u64::from(hw.lines()) * hw.cycles_per_line();
+        // 30 pictures of two fields take a thousandth longer than a second.
+        assert_eq!(picture(&hw) * 30_000, crate::console::CPU_HZ * 1001);
+        hw.set(VI + 2, 0x101);
+        assert_eq!(picture(&hw) * 25, crate::console::CPU_HZ);
     }
 }
