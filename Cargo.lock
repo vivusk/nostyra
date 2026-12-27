@@ -1767,6 +1767,7 @@ dependencies = [
  "content-file-source",
  "flate2",
  "lz4_flex",
+ "ruzstd",
  "system-catalog",
  "tempfile",
  "thiserror 2.0.21",
@@ -4260,6 +4261,14 @@ dependencies = [
  "disc-image",
  "flate2",
  "nostyra-core-kit",
+]
+
+[[package]]
+name = "nostyra-gamecube"
+version = "0.8.0"
+dependencies = [
+ "content-file-source",
+ "disc-image",
 ]
 
 [[package]]

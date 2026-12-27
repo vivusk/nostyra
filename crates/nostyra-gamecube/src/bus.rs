@@ -1,0 +1,124 @@
+//! Reads and writes of the processor. Memory keeps the console's byte order.
+
+use crate::console::Console;
+use crate::cpu::msr;
+
+pub const RAM_BYTES: usize = 24 * 1024 * 1024;
+pub const CACHE_BYTES: usize = 16 * 1024;
+const HARDWARE: u32 = 0x0C00_0000;
+const FIFO: u32 = 0x0C00_8000;
+const EFB: u32 = 0x0800_0000;
+
+/// Where an address leads.
+enum Place {
+    Ram(usize),
+    /// The half of the data cache that a program may lock and use as memory.
+    Cache(usize),
+    Hardware(u32),
+}
+
+macro_rules! access {
+    ($read:ident, $write:ident, $type:ty, $bytes:literal) => {
+        pub fn $read(&mut self, at: u32) -> $type {
+            match self.place(at) {
+                Place::Ram(at) => match self.ram.get(at..at + $bytes) {
+                    Some(b) => <$type>::from_be_bytes(b.try_into().unwrap_or_default()),
+                    None => 0,
+                },
+                Place::Cache(at) => match self.cache.get(at..at + $bytes) {
+                    Some(b) => <$type>::from_be_bytes(b.try_into().unwrap_or_default()),
+                    None => 0,
+                },
+                Place::Hardware(at) => self.hardware_read(at, $bytes) as $type,
+            }
+        }
+
+        pub fn $write(&mut self, at: u32, value: $type) {
+            match self.place(at) {
+                Place::Ram(at) => {
+                    if let Some(b) = self.ram.get_mut(at..at + $bytes) {
+                        b.copy_from_slice(&value.to_be_bytes());
+                    }
+                }
+                Place::Cache(at) => {
+                    if let Some(b) = self.cache.get_mut(at..at + $bytes) {
+                        b.copy_from_slice(&value.to_be_bytes());
+                    }
+                }
+                Place::Hardware(at) => self.hardware_write(at, u64::from(value), $bytes),
+            }
+        }
+    };
+}
+
+impl Console {
+    /// The operating system of the console maps memory at 0x8000_0000, and without the
+    /// cache at 0xC000_0000. Page tables are not looked at.
+    pub fn physical(&self, at: u32) -> u32 {
+        if self.cpu.msr & msr::DR == 0 {
+            at
+        } else {
+            at & 0x3FFF_FFFF
+        }
+    }
+
+    fn place(&self, at: u32) -> Place {
+        if at >> 28 == 0xE {
+            return Place::Cache(at as usize & (CACHE_BYTES - 1));
+        }
+        let physical = self.physical(at);
+        if (physical as usize) < RAM_BYTES {
+            Place::Ram(physical as usize)
+        } else {
+            Place::Hardware(physical)
+        }
+    }
+
+    access!(read8, write8, u8, 1);
+    access!(read16, write16, u16, 2);
+    access!(read32, write32, u32, 4);
+    access!(read64, write64, u64, 8);
+
+    fn hardware_read(&mut self, at: u32, bytes: u32) -> u64 {
+        if at & 0xFFFF_0000 != HARDWARE {
+            if at & 0xF800_0000 != EFB {
+                let pc = self.cpu.pc;
+                self.note(|| format!("read of {at:08X} before {pc:08X}"));
+            }
+            return 0;
+        }
+        match bytes {
+            1 => {
+                let half = self.register_read(at & 0xFFFE);
+                u64::from(if at & 1 == 0 { half >> 8 } else { half & 0xFF })
+            }
+            2 => u64::from(self.register_read(at & 0xFFFE)),
+            4 => u64::from(self.register_read32(at & 0xFFFC)),
+            _ => 0,
+        }
+    }
+
+    fn hardware_write(&mut self, at: u32, value: u64, bytes: u32) {
+        if at & !31 == FIFO {
+            return self.gather(value, bytes as usize);
+        }
+        if at & 0xFFFF_0000 != HARDWARE {
+            if at & 0xF800_0000 != EFB {
+                let pc = self.cpu.pc;
+                self.note(|| format!("write to {at:08X} before {pc:08X}"));
+            }
+            return;
+        }
+        match bytes {
+            2 => self.register_write(at & 0xFFFE, value as u16),
+            4 => self.register_write32(at & 0xFFFC, value as u32),
+            _ => self.note(|| format!("write of {bytes} bytes to {at:08X}")),
+        }
+    }
+
+    /// A stretch of memory for devices that copy by themselves.
+    pub fn ram_block(&mut self, at: u32, bytes: usize) -> Option<&mut [u8]> {
+        let at = at as usize & 0x3FFF_FFFF;
+        self.ram.get_mut(at..at.checked_add(bytes)?)
+    }
+}

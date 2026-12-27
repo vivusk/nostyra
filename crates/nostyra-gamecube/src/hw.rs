@@ -1,0 +1,347 @@
+//! Registers of the devices at 0x0C00_0000: video timing, drive, controllers, interrupts.
+
+use crate::console::{Console, Event, CPU_HZ};
+
+/// Where the devices begin, by the low 16 bits of the address.
+const PE: u32 = 0x1000;
+const VI: u32 = 0x2000;
+const PI: u32 = 0x3000;
+const DSP: u32 = 0x5000;
+const DI: u32 = 0x6000;
+const SI: u32 = 0x6400;
+const EXI: u32 = 0x6800;
+const AI: u32 = 0x6C00;
+
+/// Bits of the processor interface's list of interrupts.
+mod cause {
+    pub const DISC: u32 = 1 << 2;
+    pub const SERIAL: u32 = 1 << 3;
+    pub const EXPANSION: u32 = 1 << 4;
+    pub const AUDIO: u32 = 1 << 5;
+    pub const DSP: u32 = 1 << 6;
+    pub const VIDEO: u32 = 1 << 8;
+    pub const TOKEN: u32 = 1 << 9;
+    pub const FINISH: u32 = 1 << 10;
+    pub const COMMANDS: u32 = 1 << 11;
+}
+
+/// Bytes the drive delivers in a second.
+const DISC_SPEED: u64 = 8_000_000;
+
+#[derive(Default, Clone, Copy)]
+pub struct Pad {
+    /// Start, Y, X, B, A, L, R, Z, up, down, right, left from bit 12 on as in the
+    /// controller's answer.
+    pub buttons: u16,
+    pub stick: [u8; 2],
+    pub c_stick: [u8; 2],
+    pub triggers: [u8; 2],
+}
+
+pub struct Hw {
+    /// Every 16-bit register, as last written.
+    pub regs: Vec<u16>,
+    pub decrementer_due: bool,
+    /// The line being drawn, from 1 to 525.
+    line: u32,
+    pub pad: Pad,
+}
+
+impl Default for Hw {
+    fn default() -> Self {
+        Self {
+            regs: vec![0; 0x4000],
+            decrementer_due: false,
+            line: 1,
+            pad: Pad {
+                stick: [128; 2],
+                c_stick: [128; 2],
+                ..Pad::default()
+            },
+        }
+    }
+}
+
+impl Hw {
+    pub fn get(&self, at: u32) -> u16 {
+        self.regs[(at & 0x7FFF) as usize / 2]
+    }
+
+    pub fn set(&mut self, at: u32, value: u16) {
+        self.regs[(at & 0x7FFF) as usize / 2] = value;
+    }
+
+    pub fn get32(&self, at: u32) -> u32 {
+        u32::from(self.get(at)) << 16 | u32::from(self.get(at + 2))
+    }
+
+    pub fn set32(&mut self, at: u32, value: u32) {
+        self.set(at, (value >> 16) as u16);
+        self.set(at + 2, value as u16);
+    }
+}
+
+impl Console {
+    /// Interrupts that wait, and are let through.
+    pub fn interrupts(&self) -> u32 {
+        self.causes() & self.hw.get32(PI + 4)
+    }
+
+    fn causes(&self) -> u32 {
+        let hw = &self.hw;
+        let mut causes = 1 << 16;
+        let mut add = |yes: bool, cause: u32| {
+            if yes {
+                causes |= cause;
+            }
+        };
+        let di = hw.get32(DI);
+        add(di & di << 1 & 0x54 != 0, cause::DISC);
+        let si = hw.get32(SI + 0x34);
+        add(si & si << 1 & 0x8000_0000 != 0, cause::SERIAL);
+        add(self.exi.interrupt(), cause::EXPANSION);
+        let ai = hw.get32(AI);
+        add(ai & 0x0C == 0x0C, cause::AUDIO);
+        let dsp = hw.get(DSP + 0x0A);
+        // Each flag has its mask one bit above.
+        add([3, 5, 7].iter().any(|&bit| dsp >> bit & 3 == 3), cause::DSP);
+        let video = (0..4).any(|i| hw.get(VI + 0x30 + i * 4) & 0x9000 == 0x9000);
+        add(video, cause::VIDEO);
+        let pe = hw.get(PE + 0x0A);
+        add(pe & 5 == 5, cause::TOKEN);
+        add(pe & 10 == 10, cause::FINISH);
+        add(self.gx.interrupt(hw), cause::COMMANDS);
+        causes
+    }
+
+    pub fn register_read(&mut self, at: u32) -> u16 {
+        let at = at & 0x7FFE;
+        match at {
+            0x2C02 => 1,
+            // The beam's place.
+            0x202C => self.hw.line as u16,
+            0x202E => {
+                let rest = self.until(Event::Line).min(crate::console::CYCLES_PER_LINE);
+                let gone = crate::console::CYCLES_PER_LINE - rest;
+                (gone * 858 / crate::console::CYCLES_PER_LINE + 1) as u16
+            }
+            _ if (0x5000..0x5040).contains(&at) => self.dsp_read(at),
+            _ if at < 0x80 => self.gx.cp_read(at, &self.hw),
+            _ if (PI..PI + 0x40).contains(&at) || (EXI..EXI + 0x40).contains(&at) => {
+                let word = self.register_read32(at & !3);
+                if at & 2 == 0 {
+                    (word >> 16) as u16
+                } else {
+                    word as u16
+                }
+            }
+            _ => self.hw.get(at),
+        }
+    }
+
+    pub fn register_read32(&mut self, at: u32) -> u32 {
+        let at = at & 0x7FFC;
+        match at {
+            0x3000 => self.causes(),
+            0x302C => 0x2465_00B1,
+            _ if (EXI..EXI + 0x40).contains(&at) => self.exi.read(at),
+            0x6404 | 0x6408 => {
+                self.hw
+                    .set32(SI + 0x38, self.hw.get32(SI + 0x38) & !0x2000_0000);
+                let pad = self.pad_words();
+                pad[(at - 0x6404) as usize / 4]
+            }
+            // Controllers 2 to 4 do not answer.
+            0x6410 | 0x641C | 0x6428 => 0x8000_0000,
+            0x6C08 => self.stream_samples(),
+            _ if (PI..PI + 0x40).contains(&at) => self.hw.get32(at),
+            _ => u32::from(self.register_read(at)) << 16 | u32::from(self.register_read(at + 2)),
+        }
+    }
+
+    pub fn register_write(&mut self, at: u32, value: u16) {
+        let at = at & 0x7FFE;
+        match at {
+            _ if at < 0x80 => {
+                self.gx.cp_write(at, value, &mut self.hw);
+                self.run_commands();
+            }
+            0x100A => {
+                // Writing a one takes the flag away.
+                let flags = self.hw.get(at) & 0x0C & !value;
+                self.hw.set(at, value & 3 | flags);
+                self.look_for_interrupts();
+            }
+            _ if (0x5000..0x5040).contains(&at) => self.dsp_write(at, value),
+            _ => {
+                self.hw.set(at, value);
+                if (0x2030..0x2040).contains(&at) {
+                    self.look_for_interrupts();
+                }
+            }
+        }
+    }
+
+    pub fn register_write32(&mut self, at: u32, value: u32) {
+        let at = at & 0x7FFC;
+        match at {
+            0x3000 => {}
+            0x3004 => {
+                self.hw.set32(at, value);
+                self.look_for_interrupts();
+            }
+            DI => {
+                let flags = self.hw.get32(DI) & 0x54 & !value;
+                self.hw.set32(DI, value & 0x2A | flags);
+                self.look_for_interrupts();
+            }
+            0x6004 => self.hw.set32(at, value & 2),
+            0x601C => {
+                self.hw.set32(at, value);
+                if value & 1 != 0 {
+                    self.start_disc_command();
+                }
+            }
+            _ if (EXI..EXI + 0x40).contains(&at) => self.exi_write(at, value),
+            0x6434 => {
+                let flags = self.hw.get32(at) & 0x8000_0000 & !value;
+                self.hw.set32(at, value & 0x7FFF_FFFE | flags);
+                if value & 1 != 0 {
+                    self.serial_transfer(value);
+                }
+                self.look_for_interrupts();
+            }
+            0x6438 => self.hw.set32(at, 0),
+            0x6C00 => {
+                if value & 0x20 != 0 {
+                    self.hw.set32(AI + 8, 0);
+                    self.dsp.stream_since = self.now();
+                }
+                let flag = self.hw.get32(at) & 8 & !value;
+                self.hw.set32(at, value & !0x28 | flag);
+                self.look_for_interrupts();
+            }
+            _ => {
+                self.register_write(at, (value >> 16) as u16);
+                self.register_write(at + 2, value as u16);
+            }
+        }
+    }
+
+    fn stream_samples(&self) -> u32 {
+        if self.hw.get32(AI) & 1 == 0 {
+            return 0;
+        }
+        ((self.now() - self.dsp.stream_since) / (CPU_HZ / 48_000)) as u32
+    }
+
+    /// The next line of the picture begins.
+    pub fn next_line(&mut self) {
+        self.hw.line = self.hw.line % 525 + 1;
+        for i in 0..4 {
+            let at = VI + 0x30 + i * 4;
+            let wanted = u32::from(self.hw.get(at)) & 0x7FF;
+            if wanted == self.hw.line {
+                self.hw.set(at, self.hw.get(at) | 0x8000);
+            }
+        }
+        if self.hw.line == 1 || self.hw.line == 263 {
+            self.fields += 1;
+            self.hw
+                .set32(SI + 0x38, self.hw.get32(SI + 0x38) | 0x2000_0000);
+        }
+        self.look_for_interrupts();
+    }
+
+    fn pad_words(&self) -> [u32; 2] {
+        let pad = &self.hw.pad;
+        [
+            u32::from(pad.buttons | 0x80) << 16
+                | u32::from(pad.stick[0]) << 8
+                | u32::from(pad.stick[1]),
+            u32::from_be_bytes([
+                pad.c_stick[0],
+                pad.c_stick[1],
+                pad.triggers[0],
+                pad.triggers[1],
+            ]),
+        ]
+    }
+
+    /// Asks a controller directly.
+    fn serial_transfer(&mut self, control: u32) {
+        let buffer = SI + 0x80;
+        let command = self.hw.get(buffer) >> 8;
+        if control >> 1 & 3 == 0 {
+            match command {
+                0x00 | 0xFF => self.hw.set32(buffer, 0x0900_0000),
+                0x41 | 0x42 => {
+                    let pad = self.pad_words();
+                    self.hw.set32(buffer, pad[0]);
+                    self.hw.set32(buffer + 4, pad[1]);
+                    self.hw.set32(buffer + 8, 0);
+                }
+                _ => self.note(|| format!("controller command {command:02X}")),
+            }
+        } else {
+            let status = SI + 0x38;
+            let silent = 0x0800_0000 >> (8 * (control >> 1 & 3));
+            self.hw.set32(status, self.hw.get32(status) | silent);
+            let at = SI + 0x34;
+            self.hw.set32(at, self.hw.get32(at) | 0x2000_0000);
+        }
+        let at = SI + 0x34;
+        let error = if control >> 1 & 3 == 0 {
+            0
+        } else {
+            0x2000_0000
+        };
+        let kept = self.hw.get32(at) & !0x2000_0001;
+        self.hw.set32(at, kept | error | 0x8000_0000);
+    }
+
+    fn start_disc_command(&mut self) {
+        let command = self.hw.get32(DI + 8);
+        let bytes = self.hw.get32(DI + 0x18);
+        let delay = match command >> 24 {
+            0xA8 => u64::from(bytes) * CPU_HZ / DISC_SPEED + CPU_HZ / 2000,
+            _ => CPU_HZ / 5000,
+        };
+        self.schedule(Event::Disc, delay);
+    }
+
+    pub fn disc_done(&mut self) {
+        let command = self.hw.get32(DI + 8);
+        let at = u64::from(self.hw.get32(DI + 12)) << 2;
+        let (to, bytes) = (self.hw.get32(DI + 0x14), self.hw.get32(DI + 0x18));
+        match command >> 24 {
+            0xA8 => {
+                let mut data = vec![0; bytes as usize & 0x1FF_FFFF];
+                let read = match &mut self.disc {
+                    Some(disc) => disc.read(at, &mut data).map_err(|e| e.to_string()),
+                    None => Err("no disc".into()),
+                };
+                if let Err(error) = read {
+                    self.note(|| format!("disc: {error}"));
+                }
+                if let Some(block) = self.ram_block(to, data.len()) {
+                    block.copy_from_slice(&data);
+                }
+                self.forget_code(to, bytes);
+            }
+            0x12 => {
+                if let Some(block) = self.ram_block(to, 32) {
+                    block.fill(0);
+                    block[4..8].copy_from_slice(&0x2001_0608u32.to_be_bytes());
+                    block[8] = 0x61;
+                }
+            }
+            0xAB | 0xE0..=0xE4 => self.hw.set32(DI + 0x20, 0),
+            other => self.note(|| format!("drive command {other:02X}")),
+        }
+        self.hw.set32(DI + 0x18, 0);
+        self.hw.set32(DI + 0x1C, self.hw.get32(DI + 0x1C) & !1);
+        self.hw.set32(DI, self.hw.get32(DI) | 0x10);
+        self.look_for_interrupts();
+    }
+}

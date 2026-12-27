@@ -15,6 +15,8 @@ flate2.workspace = true
 # ZSO (LZ4-block compressed ISO) decoding; `default-features = false` + `std` keeps
 # the wasm32 build of the web edition working.
 lz4_flex.workspace = true
+# RVZ images (already in the lock via chd).
+ruzstd.workspace = true
 # std-only registry: the `DiscProbe` trait this crate implements.
 system-catalog.workspace = true
 thiserror.workspace = true

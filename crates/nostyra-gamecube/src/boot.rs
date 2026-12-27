@@ -1,0 +1,124 @@
+//! What the console's own start-up program leaves behind: the game's program in memory,
+//! the disc's list of files, and the values at the bottom of memory.
+
+use crate::bus::RAM_BYTES;
+use crate::console::{Console, CPU_HZ};
+use crate::cpu::msr;
+use crate::disc::Disc;
+
+const BASE: u32 = 0x8000_0000;
+
+fn word(bytes: &[u8], at: usize) -> u32 {
+    bytes
+        .get(at..at + 4)
+        .and_then(|b| b.try_into().ok())
+        .map_or(0, u32::from_be_bytes)
+}
+
+impl Console {
+    /// Starts the game on a disc.
+    pub fn start_disc(&mut self, mut disc: Disc) -> Result<(), String> {
+        let read = |disc: &mut Disc, at: u32, bytes: usize| {
+            let mut data = vec![0; bytes];
+            disc.read(u64::from(at), &mut data)
+                .map_err(|e| e.to_string())?;
+            Ok::<_, String>(data)
+        };
+        let head = read(&mut disc, 0, 0x2440)?;
+        if word(&head, 0x1C) != 0xC233_9F3D {
+            return Err("not a GameCube disc".into());
+        }
+        let program_at = word(&head, 0x420);
+        let (files_at, files_bytes, files_max) =
+            (word(&head, 0x424), word(&head, 0x428), word(&head, 0x42C));
+        if files_max as usize > RAM_BYTES / 2 || files_bytes > files_max {
+            return Err("damaged list of files".into());
+        }
+        let layout = read(&mut disc, program_at, 0x100)?;
+        let length = (0..18)
+            .map(|i| word(&layout, i * 4).saturating_add(word(&layout, 0x90 + i * 4)))
+            .max()
+            .unwrap_or(0);
+        if length as usize > RAM_BYTES {
+            return Err("damaged program".into());
+        }
+        let program = read(&mut disc, program_at, length as usize)?;
+        self.prepare();
+        self.start_program(&program)?;
+        let files_to = (RAM_BYTES as u32 - files_max) & !31;
+        let files = read(&mut disc, files_at, files_bytes as usize)?;
+        self.put_block(files_to, &files);
+        let info_to = files_to - 0x2000;
+        self.put_block(info_to, &head[0x440..0x2440]);
+        self.put_block(0, &head[..0x20]);
+        for (at, value) in [
+            (0x34, BASE | info_to),
+            (0x38, BASE | files_to),
+            (0x3C, files_max),
+            (0xEC, BASE | info_to),
+            (0xF4, BASE | info_to),
+        ] {
+            self.put_word(at, value);
+        }
+        self.disc = Some(disc);
+        Ok(())
+    }
+
+    /// Starts a program without a disc.
+    pub fn start_dol(&mut self, program: &[u8]) -> Result<(), String> {
+        self.prepare();
+        self.put_word(0x34, BASE | RAM_BYTES as u32);
+        self.start_program(program)
+    }
+
+    fn prepare(&mut self) {
+        for (at, value) in [
+            (0x20, 0x0D15_EA5E),
+            (0x24, 1),
+            (0x28, RAM_BYTES as u32),
+            (0x2C, 3),
+            (0xD0, 16 * 1024 * 1024),
+            (0xF0, RAM_BYTES as u32),
+            (0xF8, (CPU_HZ / 3) as u32),
+            (0xFC, CPU_HZ as u32),
+        ] {
+            self.put_word(at, value);
+        }
+        self.cpu.msr = msr::EE & 0 | msr::FP | msr::IR | msr::DR | msr::RI | 0x1000;
+        // Paired singles, quantized loads, the gather pipe.
+        self.cpu.spr[920] = 0xE000_0000;
+        self.cpu.spr[1008] = 0x8000_C000;
+        self.cpu.gpr[1] = BASE | 0x0010_0000;
+        self.time_offset = 0x0010_0000_0000;
+    }
+
+    fn start_program(&mut self, program: &[u8]) -> Result<(), String> {
+        for i in 0..18 {
+            let at = word(program, i * 4) as usize;
+            let to = word(program, 0x48 + i * 4) & 0x3FFF_FFFF;
+            let bytes = word(program, 0x90 + i * 4) as usize;
+            if bytes == 0 {
+                continue;
+            }
+            let data = program
+                .get(at..at + bytes)
+                .ok_or("the program is cut short")?;
+            if to as usize + bytes > RAM_BYTES {
+                return Err("the program does not fit into memory".into());
+            }
+            self.put_block(to, data);
+        }
+        self.cpu.pc = word(program, 0xE0);
+        Ok(())
+    }
+
+    fn put_block(&mut self, at: u32, data: &[u8]) {
+        if let Some(block) = self.ram_block(at, data.len()) {
+            block.copy_from_slice(data);
+        }
+    }
+
+    fn put_word(&mut self, at: u32, value: u32) {
+        self.put_block(at, &value.to_be_bytes());
+    }
+}

@@ -1,0 +1,19 @@
+[package]
+name = "nostyra-gamecube"
+description = "Nostyra's own GameCube emulator core, written from scratch: a speed trial."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "nostyra_gamecube"
+crate-type = ["rlib"]
+
+[dependencies]
+content-file-source.workspace = true
+disc-image.workspace = true
+
+[lints]
+workspace = true

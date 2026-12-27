@@ -1,0 +1,283 @@
+//! The whole machine, and what happens when.
+
+use crate::cpu::{msr, vector, Cpu};
+use crate::disc::Disc;
+use crate::dsp::Dsp;
+use crate::exi::Exi;
+use crate::gx::Gx;
+use crate::hw::Hw;
+
+pub const CPU_HZ: u64 = 486_000_000;
+/// The time base and the decrementer count at a quarter of the bus clock.
+pub const CYCLES_PER_TICK: u64 = 12;
+/// A field has 262.5 lines, 59.94 fields a second.
+pub const CYCLES_PER_LINE: u64 = 30_888;
+/// What an instruction costs. The real processor needs about one or two cycles each,
+/// with its waits for memory.
+pub const CYCLES_PER_INSTRUCTION: i32 = 2;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Event {
+    Line,
+    Decrementer,
+    Disc,
+    AudioBlock,
+}
+
+const EVENTS: [Event; 4] = [
+    Event::Line,
+    Event::Decrementer,
+    Event::Disc,
+    Event::AudioBlock,
+];
+
+/// What was done, for measuring.
+#[derive(Default, Clone, Copy, Debug)]
+pub struct Counts {
+    pub instructions: u64,
+    pub idle_cycles: u64,
+    pub interrupts: u64,
+}
+
+pub struct Console {
+    pub cpu: Cpu,
+    pub ram: Vec<u8>,
+    pub cache: Vec<u8>,
+    pub hw: Hw,
+    pub gx: Gx,
+    pub exi: Exi,
+    pub dsp: Dsp,
+    pub disc: Option<Disc>,
+    /// When the present slice ends, in cycles.
+    slice_end: u64,
+    due: [u64; EVENTS.len()],
+    /// The time base at time 0.
+    pub time_offset: u64,
+    pub counts: Counts,
+    pub fields: u64,
+    pub notes: Vec<String>,
+}
+
+impl Console {
+    pub fn new() -> Self {
+        let mut console = Self {
+            cpu: Cpu::default(),
+            ram: vec![0; crate::bus::RAM_BYTES],
+            cache: vec![0; crate::bus::CACHE_BYTES],
+            hw: Hw::default(),
+            gx: Gx::default(),
+            exi: Exi::default(),
+            dsp: Dsp::default(),
+            disc: None,
+            slice_end: 0,
+            due: [u64::MAX; EVENTS.len()],
+            time_offset: 0,
+            counts: Counts::default(),
+            fields: 0,
+            notes: Vec::new(),
+        };
+        console.schedule(Event::Line, CYCLES_PER_LINE);
+        console
+    }
+
+    /// Something unexpected, told once.
+    pub fn note(&mut self, text: impl FnOnce() -> String) {
+        if self.notes.len() < 200 {
+            let text = text();
+            if !self.notes.contains(&text) {
+                self.notes.push(text);
+            }
+        }
+    }
+
+    pub fn now(&self) -> u64 {
+        self.slice_end.wrapping_sub(self.cpu.slice as i64 as u64)
+    }
+
+    pub fn time_base(&self) -> u64 {
+        self.time_offset.wrapping_add(self.now() / CYCLES_PER_TICK)
+    }
+
+    /// Ends the slice now, so that `run` looks at interrupts and events.
+    pub fn end_slice(&mut self) {
+        self.slice_end = self.now();
+        self.cpu.slice = 0;
+    }
+
+    pub fn schedule(&mut self, event: Event, cycles: u64) {
+        self.due[event as usize] = self.now() + cycles;
+        self.end_slice();
+    }
+
+    pub fn cancel(&mut self, event: Event) {
+        self.due[event as usize] = u64::MAX;
+    }
+
+    /// Cycles until an event.
+    pub fn until(&self, event: Event) -> u64 {
+        self.due[event as usize].saturating_sub(self.now())
+    }
+
+    pub fn look_for_interrupts(&mut self) {
+        if self.cpu.msr & msr::EE != 0 && (self.interrupts() != 0 || self.hw.decrementer_due) {
+            self.end_slice();
+        }
+    }
+
+    /// Runs until the picture's next field.
+    pub fn run_field(&mut self) {
+        let field = self.fields;
+        while self.fields == field {
+            self.run_slice();
+        }
+    }
+
+    fn run_slice(&mut self) {
+        if self.cpu.msr & msr::EE != 0 {
+            let pc = self.cpu.pc;
+            if self.interrupts() != 0 {
+                self.counts.interrupts += 1;
+                self.cpu.interrupt(vector::EXTERNAL, pc, 0);
+            } else if std::mem::take(&mut self.hw.decrementer_due) {
+                self.cpu.interrupt(vector::DECREMENTER, pc, 0);
+            }
+        }
+        let now = self.now();
+        let next = self.due.iter().copied().min().unwrap_or(now);
+        let length = next.saturating_sub(now).min(100_000);
+        self.slice_end = now + length;
+        self.cpu.slice = length as i32;
+        self.interpret();
+        self.run_commands();
+        let now = self.now();
+        for event in EVENTS {
+            if self.due[event as usize] <= now {
+                self.due[event as usize] = u64::MAX;
+                self.happen(event);
+            }
+        }
+    }
+
+    fn happen(&mut self, event: Event) {
+        match event {
+            Event::Line => {
+                self.schedule(Event::Line, CYCLES_PER_LINE);
+                self.next_line();
+            }
+            Event::Decrementer => self.hw.decrementer_due = true,
+            Event::Disc => self.disc_done(),
+            Event::AudioBlock => self.audio_block_done(),
+        }
+    }
+
+    fn interpret(&mut self) {
+        while self.cpu.slice > 0 {
+            let pc = self.cpu.pc;
+            let at = (pc & 0x3FFF_FFFF) as usize;
+            let code = match self.ram.get(at..at + 4) {
+                Some(b) => u32::from_be_bytes([b[0], b[1], b[2], b[3]]),
+                None => {
+                    self.note(|| format!("the program left memory: {pc:08X}"));
+                    self.idle();
+                    return;
+                }
+            };
+            // A branch to itself waits for an interrupt.
+            if code == 0x4800_0000 {
+                self.idle();
+                return;
+            }
+            self.cpu.slice -= CYCLES_PER_INSTRUCTION;
+            self.counts.instructions += 1;
+            self.execute(code);
+        }
+    }
+
+    /// Lets the rest of the slice pass.
+    pub fn idle(&mut self) {
+        self.counts.idle_cycles += self.cpu.slice.max(0) as u64;
+        self.cpu.slice = 0;
+    }
+
+    /// Code changed: nothing to forget without translated code.
+    pub fn forget_code(&mut self, _at: u32, _bytes: u32) {}
+
+    pub fn read_spr(&mut self, number: u32) -> u32 {
+        match number {
+            1 => self.cpu.xer(),
+            8 => self.cpu.lr,
+            9 => self.cpu.ctr,
+            18 => self.cpu.dsisr,
+            19 => self.cpu.dar,
+            22 => (self.until(Event::Decrementer) / CYCLES_PER_TICK) as u32,
+            26 => self.cpu.srr0,
+            27 => self.cpu.srr1,
+            // Version of the processor.
+            287 => 0x0008_3214,
+            912..=919 => self.cpu.gqr[(number - 912) as usize],
+            _ => self.cpu.spr[(number & 1023) as usize],
+        }
+    }
+
+    pub fn write_spr(&mut self, number: u32, value: u32) {
+        match number {
+            1 => self.cpu.set_xer(value),
+            8 => self.cpu.lr = value,
+            9 => self.cpu.ctr = value,
+            18 => self.cpu.dsisr = value,
+            19 => self.cpu.dar = value,
+            22 => {
+                self.hw.decrementer_due = false;
+                self.schedule(Event::Decrementer, (u64::from(value) + 1) * CYCLES_PER_TICK);
+            }
+            26 => self.cpu.srr0 = value,
+            27 => self.cpu.srr1 = value,
+            284 | 285 => {
+                let time = self.time_base();
+                let wanted = if number == 284 {
+                    time & !0xFFFF_FFFF | u64::from(value)
+                } else {
+                    time & 0xFFFF_FFFF | u64::from(value) << 32
+                };
+                self.time_offset = self.time_offset.wrapping_add(wanted.wrapping_sub(time));
+            }
+            912..=919 => self.cpu.gqr[(number - 912) as usize] = value,
+            // The length starts a copy between memory and the locked cache.
+            923 => {
+                self.cpu.spr[923] = value & !2;
+                if value & 2 != 0 {
+                    self.cache_copy(self.cpu.spr[922], value);
+                }
+            }
+            // The gather pipe is always taken as empty.
+            921 => {
+                self.cpu.spr[921] = value & !1;
+                self.gx.reset_pipe();
+            }
+            _ => self.cpu.spr[(number & 1023) as usize] = value,
+        }
+    }
+
+    fn cache_copy(&mut self, upper: u32, lower: u32) {
+        let lines = (upper & 0x1F) << 2 | lower >> 2 & 3;
+        let bytes = if lines == 0 { 128 } else { lines } * 32;
+        let (mut ram, mut cache) = (upper & !0x1F, lower & !0x1F);
+        for _ in 0..bytes / 4 {
+            if lower & 0x10 != 0 {
+                let value = self.read32(ram | 0x8000_0000);
+                self.write32(cache, value);
+            } else {
+                let value = self.read32(cache);
+                self.write32(ram | 0x8000_0000, value);
+            }
+            ram = ram.wrapping_add(4);
+            cache = cache.wrapping_add(4);
+        }
+    }
+}
+
+impl Default for Console {
+    fn default() -> Self {
+        Self::new()
+    }
+}
