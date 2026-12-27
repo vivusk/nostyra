@@ -206,6 +206,9 @@ impl Console {
                 (gone / self.hw.model.cycles_per_dot() + 1) as u16
             }
             _ if (0x5000..0x5040).contains(&at) => self.dsp_read(at),
+            // Whether a mark or the finished picture calls is not seen here: a game writes back
+            // what it reads and its own flag, which would take away the other call as well.
+            0x100A => self.hw.get(at) & 3,
             // The graphics processor is quick: what was sent before is read by now. Some games
             // note the places in the ring right after sending.
             _ if at < 0x80 => {

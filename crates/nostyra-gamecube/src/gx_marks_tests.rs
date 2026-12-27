@@ -51,6 +51,18 @@ fn the_wii_hears_every_call() {
     assert_eq!(console.gx.cp_read(ring::STATUS, &console.hw) & 0x0C, 0x0C);
 }
 
+/// The library answers a call by writing back what it read, with the flag of that call.
+#[test]
+fn an_answer_leaves_the_other_call() {
+    for model in [Model::GameCube, Model::Wii] {
+        let mut console = with_commands(model, &[0x4800_0001, 0x4500_0002]);
+        assert_eq!(heard(&mut console), (1, 3));
+        let read = console.register_read(0x100A);
+        console.register_write(0x100A, read | 4);
+        assert_eq!(heard(&mut console), (1, 2));
+    }
+}
+
 #[test]
 fn a_wii_game_that_does_not_listen_is_not_waited_for() {
     let mut console = with_commands(Model::Wii, &COMMANDS);
