@@ -116,5 +116,6 @@ impl Player {
         console.side.take_over(&mut old.side);
         console.gs.chip = old.gs.chip.take();
         self.console = console;
+        self.console.gs.restore_picture_memory();
     }
 }

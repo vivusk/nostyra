@@ -101,9 +101,10 @@ impl Console {
         match at & 0x1FFF_F000 {
             0x1000_5000 => {
                 let mut data = [0; 16];
-                let count = self.gs.outgoing.len().min(16);
-                data[..count].copy_from_slice(&self.gs.outgoing[..count]);
-                self.gs.outgoing.drain(..count);
+                let outgoing = self.gs.outgoing();
+                let count = outgoing.len().min(16);
+                data[..count].copy_from_slice(&outgoing[..count]);
+                outgoing.drain(..count);
                 quad(&data)
             }
             0x1000_7000 => quad(&self.take_from_ipu()),
@@ -267,6 +268,9 @@ impl Console {
     pub fn look_at_screen(&mut self) {
         if std::mem::take(&mut self.gs.interrupt) {
             self.interrupt(irq::GS);
+        }
+        if self.gs.waits() {
+            self.look_soon();
         }
     }
 }

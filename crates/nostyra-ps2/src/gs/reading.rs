@@ -1,6 +1,7 @@
 //! Programs may look at what was drawn. Then the graphics card has to say what is in the
-//! chip's memory. Where it cannot be waited for, as in a page, it is asked, and until the
-//! answer is there the program sees what it saw last.
+//! chip's memory. Where it cannot be waited for, as in a page, it is asked, and the machine
+//! stands still until the next time that it is to run. Only where that is too late, for
+//! colours of textures, the program goes on with what was there last.
 
 use std::future::{poll_fn, Future};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -123,13 +124,7 @@ impl Gs {
     /// Brings `memory` up to date in these pages, or as close to that as can be.
     pub fn refresh(&mut self, pages: &Pages) {
         self.take_answers();
-        let mut old = Pages::default();
-        for page in 0..PAGES as u32 {
-            let word = self.stale[page as usize / 2] >> (page % 2 * 32);
-            if pages.has(page) && word & 0xFFFF_FFFF != 0 {
-                old.add(page);
-            }
-        }
+        let old = self.out_of_date(pages);
         if old.is_empty() {
             return;
         }
@@ -147,7 +142,28 @@ impl Gs {
         if !new.is_empty() {
             chip.ask(&new);
             self.asked.join(&new);
+            self.unanswered += 1;
         }
+    }
+
+    /// Those of these pages in which `memory` is out of date.
+    pub(super) fn out_of_date(&self, pages: &Pages) -> Pages {
+        let mut old = Pages::default();
+        for page in 0..PAGES as u32 {
+            let word = self.stale[page as usize / 2] >> (page % 2 * 32);
+            if pages.has(page) && word & 0xFFFF_FFFF != 0 {
+                old.add(page);
+            }
+        }
+        old
+    }
+
+    /// Whether the program has to wait for a picture that it reads back.
+    pub fn waits(&mut self) -> bool {
+        if self.fetch.is_some() {
+            self.take_answers();
+        }
+        self.fetch.is_some()
     }
 
     /// Brings everything here that only the graphics card has. False if it has yet to
@@ -158,7 +174,7 @@ impl Gs {
         let mut all = Pages::default();
         (0..PAGES as u32).for_each(|page| all.add(page));
         self.refresh(&all);
-        self.chip.is_none() || self.stale.iter().all(|blocks| *blocks == 0)
+        self.chip.is_none() || self.fetch.is_none() && self.stale.iter().all(|blocks| *blocks == 0)
     }
 
     /// Gives the graphics card everything that is here, and nothing else counts.
@@ -182,6 +198,13 @@ impl Gs {
             self.asked.remove(&pages);
             if let Some(data) = data {
                 self.arrived(&pages, &data, &current);
+            }
+            self.unanswered = self.unanswered.saturating_sub(1);
+            if let Some(fetch) = &mut self.fetch {
+                fetch.answers = fetch.answers.saturating_sub(1);
+            }
+            if let Some(fetch) = self.fetch.filter(|fetch| fetch.answers == 0) {
+                self.hand_out(&fetch);
             }
         }
     }
@@ -266,6 +289,31 @@ mod tests {
         assert_eq!(gs.memory[3 * 2048], 1);
         assert_eq!(gs.memory[3 * 2048 + 64], 7);
         assert_eq!(gs.stale[1], 0);
+    }
+
+    #[test]
+    fn a_program_waits_for_the_picture_that_it_reads_back() {
+        let state = Arc::new(Mutex::new((7, false)));
+        let mut gs = Gs::new();
+        gs.chip = Some(Box::new(Slow {
+            value: state.clone(),
+            asked: Vec::new(),
+        }));
+        // Page 3 as a picture of 8 by 2 pixels, back to the program.
+        gs.stale[1] = 0xFFFF_FFFF << 32;
+        gs.write(0x50, 96 + (1 << 16));
+        gs.write(0x52, 8 + (2 << 32));
+        gs.write(0x53, 1);
+        assert!(gs.waits());
+        assert!(!gs.gather(), "a state would not have the picture");
+        *state.lock().unwrap() = (9, true);
+        assert!(!gs.waits());
+        assert_eq!(gs.outgoing()[..], 9u32.to_le_bytes().repeat(16));
+        // What is here already nobody has to wait for.
+        state.lock().unwrap().1 = false;
+        gs.write(0x53, 1);
+        assert!(!gs.waits());
+        assert_eq!(gs.outgoing().len(), 64);
     }
 
     #[test]

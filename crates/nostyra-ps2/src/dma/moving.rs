@@ -100,13 +100,13 @@ impl Console {
     /// A picture that the graphics chip sends back.
     fn receive_from_screen(&mut self, channel: Channel) {
         let bytes = channel.qwc as usize * 16;
-        let mut data = std::mem::take(&mut self.gs.outgoing);
+        let mut data = std::mem::take(self.gs.outgoing());
         data.resize(data.len().max(bytes), 0);
         if let Some(to) = self.stretch(channel.madr, bytes) {
             to.copy_from_slice(&data[..bytes]);
         }
         self.memory_changed(channel.madr, bytes as u32);
         data.drain(..bytes);
-        self.gs.outgoing = data;
+        *self.gs.outgoing() = data;
     }
 }

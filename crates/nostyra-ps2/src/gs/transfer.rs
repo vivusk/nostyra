@@ -28,6 +28,18 @@ pub struct Transfer {
 
 kept!(Transfer { active, format, base, width, left, top, size, x, y, rest } but blocks);
 
+/// A picture on its way out.
+#[derive(Clone, Copy)]
+pub(super) struct Fetch {
+    format: u32,
+    base: u32,
+    width: u32,
+    /// Left, top, right, bottom.
+    area: [u32; 4],
+    /// How many answers of the graphics card it still waits for.
+    pub answers: u32,
+}
+
 impl Transfer {
     pub fn is_possible(&self) -> bool {
         let inside = self.x < self.size[0] && self.y < self.size[1];
@@ -231,12 +243,44 @@ impl Gs {
         );
         let (left, top) = (bits(position, 0, 11), bits(position, 16, 11));
         let area = [left, top, left + size[0], top + size[1]];
-        self.refresh(&Pages::of(format, base, width, area));
+        let pages = Pages::of(format, base, width, area);
+        self.refresh(&pages);
+        let fetch = Fetch {
+            format,
+            base,
+            width,
+            area,
+            answers: self.unanswered,
+        };
+        if fetch.answers > 0 && !self.out_of_date(&pages).is_empty() {
+            self.fetch = Some(fetch);
+        } else {
+            self.hand_out(&fetch);
+        }
+    }
+
+    /// What the program reads back; it is there even if the graphics card has not answered.
+    pub fn outgoing(&mut self) -> &mut Vec<u8> {
+        if let Some(fetch) = self.fetch {
+            self.hand_out(&fetch);
+        }
+        &mut self.outgoing
+    }
+
+    pub(super) fn hand_out(&mut self, fetch: &Fetch) {
+        let Fetch {
+            format,
+            base,
+            width,
+            area: [left, top, right, bottom],
+            ..
+        } = *fetch;
+        self.fetch = None;
         self.outgoing.clear();
         let (pixel_bits, _) = depth(format);
         let mut half = None;
-        for y in top..top + size[1] {
-            for x in left..left + size[0] {
+        for y in top..bottom {
+            for x in left..right {
                 let (word, shift) = address(format, base, width, x & 2047, y & 2047);
                 let value = self.memory[word] >> shift;
                 if pixel_bits == 4 {

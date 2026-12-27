@@ -217,10 +217,11 @@ impl Console {
         self.note(|| format!("break {code:08X} before {pc:08X}"));
     }
 
-    /// Runs until the next vertical blank begins.
+    /// Runs until the next vertical blank begins, or until the program has to wait for the
+    /// graphics card where nobody can: then the next call goes on.
     pub fn run_field(&mut self) {
         let field = self.fields;
-        while self.fields == field && !self.halted {
+        while self.fields == field && !self.halted && !self.gs.waits() {
             self.happen();
             self.serve();
             let next = self.events.iter().copied().min().unwrap_or(u64::MAX);

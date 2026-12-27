@@ -56,22 +56,24 @@ async function run() {
   const refresh = () => new Promise((done) => requestAnimationFrame(done));
   let field = Number(settings.from ?? 0);
   let pictures = 0;
+  /** Runs that ended early because the game waits for the graphics card. */
+  let waits = 0;
   let samples = 0;
   const runField = (video) => {
-    field++;
-    const press = presses.findLast(([at]) => Number(at) <= field);
+    const press = presses.findLast(([at]) => Number(at) <= field + 1);
     const start = performance.now();
     core.setPad(0, { buttons: libretro(parseInt(press?.[1] ?? "0", 16)), sticks: [0, 0, 0, 0] });
     core.run(video, true);
     const heard = core.samples();
     samples += heard.length / 2;
     if (settings.sound) sound.push(heard);
-    return performance.now() - start;
-  };
-  const show = () => {
     const picture = core.picture();
-    if (picture) painter.paint(picture);
-    pictures += picture ? 1 : 0;
+    if (picture) {
+      painter.paint(picture);
+      pictures++;
+      field++;
+    } else waits++;
+    return performance.now() - start;
   };
 
   /** Runs fields whenever the page's own clock wants them, and follows the queue of sound. */
@@ -83,7 +85,6 @@ async function run() {
     while (times.length < count) {
       const now = await refresh();
       for (let due = pacer.framesDue(now, core.fps); due > 0; due--) times.push(runField(due === 1));
-      show();
       const end = performance.now();
       const wanted = ((end - last) * core.sampleRate) / 1000;
       last = end;
@@ -107,10 +108,7 @@ async function run() {
   const oneByOne = async (count) => {
     const times = [];
     while (times.length < count) {
-      const start = performance.now();
-      runField(true);
-      show();
-      times.push(performance.now() - start);
+      times.push(runField(true));
       // The browser needs a moment for what was drawn, as between two pictures of a screen.
       await refresh();
     }
@@ -131,7 +129,7 @@ async function run() {
         `${late} of ${times.length} over 16.7, ${slow} pairs over 33.3; core ${heap()} MB, ${await (await fetch("/memory")).text()}`,
     );
   }
-  await say(`${pictures} pictures`);
+  await say(`${pictures} pictures, ${waits} waits for the graphics card`);
   if (settings.sound) await post("/sound", new Blob(sound));
   if (settings.cardout) await post("/cardout", core.readMemory("saveFile"));
   if (settings.shot) await post("/shot", await painter.screenshot());

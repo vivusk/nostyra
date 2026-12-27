@@ -51,7 +51,11 @@ pub struct Gs {
     /// Where each block is in the list of the transfer, if it is there.
     transfer_places: Vec<u16>,
     /// What a program reads back from the chip.
-    pub outgoing: Vec<u8>,
+    outgoing: Vec<u8>,
+    /// Answers that the graphics card has yet to give.
+    unanswered: u32,
+    /// A picture that goes to `outgoing` when the graphics card has answered.
+    fetch: Option<transfer::Fetch>,
 
     corners: [Corner; 3],
     waiting: usize,
@@ -75,7 +79,7 @@ pub struct Gs {
 // nothing is on its way, and `memory` is all there is.
 kept!(Gs {
     reg, private, memory, clut, clut_bases, transfer, outgoing, corners, waiting, next_q, interrupt
-} but stale, asked, clut_version, transfer_places, scene, open, touched, uploaded, look_changed,
+} but stale, asked, unanswered, fetch, clut_version, transfer_places, scene, open, touched, uploaded, look_changed,
     palette_known, chip, counts);
 
 impl Default for Gs {
@@ -105,6 +109,8 @@ impl Gs {
             transfer: Transfer::default(),
             transfer_places: vec![0; BLOCKS as usize],
             outgoing: Vec::new(),
+            unanswered: 0,
+            fetch: None,
             corners: [Corner::default(); 3],
             waiting: 0,
             next_q: 1.0,
