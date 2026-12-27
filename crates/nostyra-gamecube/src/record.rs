@@ -596,6 +596,11 @@ impl Gx {
             format: four >> 1 | (four & 1) << 3,
             intensity: control >> 15 & 1 != 0,
             from_depth: bp[0x43] & 7 == 3,
+            alpha: if self.recorder.complete {
+                bp[0x43] & 7 == 1
+            } else {
+                bp[0x41] >> 4 & 1 != 0
+            },
             clear,
             clear_mask: [
                 bp[0x41] >> 3 & 1 != 0,

@@ -143,6 +143,8 @@ pub struct Copy {
     pub format: u32,
     pub intensity: bool,
     pub from_depth: bool,
+    /// The copy gets the frame buffer's alpha; without one it is solid.
+    pub alpha: bool,
     pub clear: Option<([f32; 4], f32)>,
     pub clear_mask: [bool; 3],
     /// Goes to the television instead of a texture.

@@ -923,7 +923,7 @@ fn copy_block(copy: &Copy, _scale: u32) -> Vec<u8> {
         [
             format,
             u32::from(copy.intensity && !copy.show),
-            u32::from(copy.clear_mask[1]),
+            u32::from(copy.alpha),
             0,
         ],
     )
