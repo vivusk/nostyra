@@ -148,6 +148,7 @@ impl Console {
     }
 
     fn read_register(&mut self, at: u32) -> u32 {
+        self.wait_for_bus();
         if let Some((unit, register)) = Self::vif_register(at) {
             return self.read_vif(unit, register);
         }
@@ -171,6 +172,7 @@ impl Console {
     }
 
     fn write_register(&mut self, at: u32, value: u32) {
+        self.wait_for_bus();
         if let Some((unit, register)) = Self::vif_register(at) {
             return self.write_vif(unit, register, value);
         }

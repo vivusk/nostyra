@@ -1,6 +1,8 @@
 //! The way of packets to the graphics chip. Each of the three paths may stop in the
 //! middle of a packet and go on with the next data.
 
+use crate::console::Console;
+use crate::dma::GIF;
 use crate::gs::Gs;
 
 /// Where a path is in its packet.
@@ -138,4 +140,69 @@ pub fn long(bytes: &[u8]) -> u64 {
     let mut eight = [0; 8];
     eight.copy_from_slice(&bytes[..8]);
     u64::from_le_bytes(eight)
+}
+
+/// The third path, which data from memory takes. It can be masked; then the data waits.
+impl Console {
+    pub fn third_path_waits(&self) -> bool {
+        self.third_at < self.third.len()
+    }
+
+    fn third_path_masked(&self) -> bool {
+        self.gif_masked || self.loose.gif_mode & 1 != 0
+    }
+
+    pub fn feed_third_path(&mut self, data: &[u8]) {
+        if !self.third_path_waits() && !self.third_path_masked() {
+            self.third_path.take(&mut self.gs, data, false);
+            return self.look_at_screen();
+        }
+        if !self.third_path_waits() {
+            self.third.clear();
+            self.third_at = 0;
+        }
+        self.third.extend_from_slice(data);
+        self.run_third_path();
+    }
+
+    /// `mskpath3`. Programs open the path for a moment to let one packet through.
+    pub fn mask_third_path(&mut self, masked: bool) {
+        let opens = self.gif_masked && !masked;
+        self.gif_masked = masked;
+        if opens && self.third_path_waits() && !self.third_path_masked() {
+            let data = std::mem::take(&mut self.third);
+            self.third_at += self
+                .third_path
+                .take(&mut self.gs, &data[self.third_at..], true);
+            self.third = data;
+            self.third_path_moved();
+        }
+    }
+
+    /// Lets everything through that waits, if the path is open.
+    pub fn run_third_path(&mut self) {
+        if !self.third_path_waits() || self.third_path_masked() {
+            return;
+        }
+        let data = std::mem::take(&mut self.third);
+        self.third_path
+            .take(&mut self.gs, &data[self.third_at..], false);
+        self.third_at = data.len();
+        self.third = data;
+        self.third_path_moved();
+    }
+
+    fn third_path_moved(&mut self) {
+        self.look_at_screen();
+        if !self.third_path_waits() {
+            self.release(GIF);
+        }
+    }
+
+    pub fn reset_third_path(&mut self) {
+        self.third_path = Path::default();
+        self.third.clear();
+        self.third_at = 0;
+        self.release(GIF);
+    }
 }

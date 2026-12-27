@@ -1,9 +1,12 @@
 //! The DMA controller. A transfer happens at once when it is started; that it is over
 //! shows after the time it would have taken.
 
-use crate::bus::{RAM_BYTES, SCRATCH_BYTES};
+mod moving;
+mod tags;
+#[cfg(test)]
+mod tests;
+
 use crate::console::{Console, Event};
-use crate::gif::{long, Path};
 
 pub const VIF0: usize = 0;
 pub const VIF1: usize = 1;
@@ -15,6 +18,8 @@ pub const FROM_SPR: usize = 8;
 pub const TO_SPR: usize = 9;
 
 const RUNS: u32 = 1 << 8;
+/// In the control register: the processor gets the bus now and then during a transfer.
+const SHARES: u32 = 1 << 1;
 const TAG_INTERRUPT: u32 = 1 << 7;
 const TAG_TOO: u32 = 1 << 6;
 /// Quadwords that one start may move before other things get their turn.
@@ -172,6 +177,25 @@ impl Console {
         }
     }
 
+    /// The channels of the scratchpad, which never wait for a unit, keep the bus until they
+    /// are done, and the processor waits when it wants to reach a register, unless it was
+    /// told to get its turns. So it is in ps2tek ("D_CTRL"), if it is read backwards; the
+    /// film player of a game relies on it: it starts the next transfer without looking.
+    pub fn wait_for_bus(&mut self) {
+        for number in [FROM_SPR, TO_SPR] {
+            let event = Event::Dma0 as usize + number;
+            while self.dma.channels[number].chcr & RUNS != 0
+                && self.dma.ctrl & SHARES == 0
+                && self.events[event] != u64::MAX
+            {
+                let left = self.events[event].saturating_sub(self.now());
+                self.cpu.slice -= left as i32;
+                self.events[event] = u64::MAX;
+                self.channel_due(number);
+            }
+        }
+    }
+
     /// Channels that were started while the controller stood still.
     pub fn start_waiting_channels(&mut self) {
         for number in 0..10 {
@@ -207,17 +231,36 @@ impl Console {
             let channel = self.dma.channels[number];
             if channel.qwc > 0 {
                 let from_spr = number == FROM_SPR && self.ring_reader().is_some();
-                self.move_data(number, channel, from_spr);
-                portion += channel.qwc;
+                // Interleaved: so many quadwords moved, so many left out.
+                let (skip, run) = (self.dma.sqwc & 0xFF, self.dma.sqwc >> 16 & 0xFF);
+                let is_interleaved = channel.chcr >> 2 & 3 == 2 && run > 0;
+                let count = if is_interleaved {
+                    channel.qwc.min(run)
+                } else {
+                    channel.qwc
+                };
+                let part = Channel {
+                    qwc: count,
+                    ..channel
+                };
+                self.move_data(number, part, from_spr);
+                portion += count;
                 let channel = &mut self.dma.channels[number];
-                channel.moved += channel.qwc;
-                channel.madr = channel.madr.wrapping_add(channel.qwc * 16);
+                channel.moved += count;
+                channel.madr = channel.madr.wrapping_add(count * 16);
                 if from_spr {
                     let dma = &mut self.dma;
                     let madr = &mut dma.channels[number].madr;
                     *madr = dma.rbor | *madr & dma.rbsr;
                 }
-                self.dma.channels[number].qwc = 0;
+                let channel = &mut self.dma.channels[number];
+                channel.qwc -= count;
+                if is_interleaved {
+                    channel.madr = channel.madr.wrapping_add(skip * 16);
+                    if channel.qwc > 0 {
+                        continue;
+                    }
+                }
             }
             if channel.chcr >> 2 & 3 != 1 || channel.last {
                 break;
@@ -290,7 +333,7 @@ impl Console {
         }
     }
 
-    fn release(&mut self, number: usize) {
+    pub(crate) fn release(&mut self, number: usize) {
         if self.held_back >> number & 1 != 0 {
             self.held_back &= !(1 << number);
             let now = self.now();
@@ -319,265 +362,5 @@ impl Console {
         if self.dma.stat >> (16 + number) & 1 != 0 {
             self.look_soon();
         }
-    }
-
-    fn next_tag(&mut self, number: usize) {
-        let channel = self.dma.channels[number];
-        if matches!(number, FROM_SPR) {
-            // A chain with the tags in the data: they are in the scratchpad.
-            let tag = self.scratch_quad(channel.sadr);
-            let low = long(&tag);
-            let to = &mut self.dma.channels[number];
-            to.sadr = (to.sadr + 16) & 0x3FFF;
-            to.qwc = low as u32 & 0xFFFF;
-            to.madr = (low >> 32) as u32 & !15;
-            to.chcr = to.chcr & 0xFFFF | low as u32 & 0xFFFF_0000;
-            to.last = low >> 28 & 7 == 7 || low >> 31 & 1 != 0 && to.chcr & TAG_INTERRUPT != 0;
-            return;
-        }
-        let ring = (self.ring_reader() == Some(number)).then_some((self.dma.rbor, self.dma.rbsr));
-        let mut tag = [0; 16];
-        if let Some(from) = self.stretch(channel.tadr, 16) {
-            tag.copy_from_slice(from);
-        }
-        let low = long(&tag);
-        let address = (low >> 32) as u32 & !15;
-        let to = &mut self.dma.channels[number];
-        to.qwc = low as u32 & 0xFFFF;
-        to.chcr = to.chcr & 0xFFFF | low as u32 & 0xFFFF_0000;
-        let behind = channel.tadr.wrapping_add(16);
-        let in_ring = |at: u32| ring.map_or(at, |(base, mask)| base | at & mask);
-        let depth = channel.chcr >> 4 & 3;
-        let id = low >> 28 & 7;
-        to.last = low >> 31 & 1 != 0 && to.chcr & TAG_INTERRUPT != 0;
-        let after_data = behind.wrapping_add(to.qwc * 16);
-        match id {
-            0 => {
-                to.madr = address;
-                to.tadr = in_ring(behind);
-                to.last = true;
-            }
-            1 => {
-                to.madr = in_ring(behind);
-                to.tadr = in_ring(after_data);
-            }
-            2 => {
-                to.madr = in_ring(behind);
-                to.tadr = address;
-            }
-            3 | 4 => {
-                to.madr = address;
-                to.tadr = in_ring(behind);
-            }
-            5 => {
-                to.madr = in_ring(behind);
-                to.tadr = address;
-                if depth < 2 {
-                    to.asr[depth as usize] = after_data;
-                    to.chcr = to.chcr & !(3 << 4) | (depth + 1) << 4;
-                } else {
-                    to.last = true;
-                }
-            }
-            6 => {
-                to.madr = in_ring(behind);
-                if depth > 0 {
-                    to.tadr = to.asr[depth as usize - 1];
-                    to.chcr = to.chcr & !(3 << 4) | (depth - 1) << 4;
-                } else {
-                    to.last = true;
-                }
-            }
-            _ => {
-                to.madr = in_ring(behind);
-                to.last = true;
-            }
-        }
-        to.moved += 1;
-        if channel.chcr & TAG_TOO != 0 {
-            match number {
-                VIF0 | VIF1 => self.feed_vif(number, &tag[8..]),
-                _ => {}
-            }
-        }
-        if number == TO_SPR && channel.chcr & TAG_TOO != 0 {
-            self.write_scratch(channel.sadr, &tag);
-            let to = &mut self.dma.channels[number];
-            to.sadr = (to.sadr + 16) & 0x3FFF;
-        }
-    }
-
-    fn scratch_quad(&self, at: u32) -> [u8; 16] {
-        let from = RAM_BYTES + (at as usize & (SCRATCH_BYTES - 16));
-        let mut quad = [0; 16];
-        quad.copy_from_slice(&self.memory[from..from + 16]);
-        quad
-    }
-
-    fn write_scratch(&mut self, at: u32, data: &[u8]) {
-        for (i, quad) in data.as_chunks::<16>().0.iter().enumerate() {
-            let to = RAM_BYTES + ((at as usize + i * 16) & (SCRATCH_BYTES - 16));
-            self.memory[to..to + 16].copy_from_slice(quad);
-        }
-    }
-
-    /// The data of a channel, out of memory; what is not there is zero.
-    fn collect(&mut self, number: usize, channel: Channel) -> Vec<u8> {
-        let bytes = channel.qwc as usize * 16;
-        let mut data = std::mem::take(&mut self.moving);
-        data.clear();
-        data.reserve(bytes);
-        let ring = (self.ring_reader() == Some(number)
-            && channel.madr & !self.dma.rbsr == self.dma.rbor)
-            .then_some((self.dma.rbor, self.dma.rbsr));
-        let mut at = channel.madr;
-        while data.len() < bytes {
-            let mut count = bytes - data.len();
-            // Up to the end of the ring, of the scratchpad, of memory.
-            if let Some((_, mask)) = ring {
-                count = count.min((mask - (at & mask) + 16) as usize & !15).max(16);
-            }
-            if at >> 31 != 0 {
-                count = count.min(SCRATCH_BYTES - (at as usize & (SCRATCH_BYTES - 1)));
-            } else {
-                let physical = at as usize & 0x1FFF_FFFF;
-                if physical < RAM_BYTES {
-                    count = count.min(RAM_BYTES - physical);
-                }
-            }
-            match self.stretch(at, count) {
-                Some(from) => data.extend_from_slice(from),
-                None => data.resize(data.len() + count, 0),
-            }
-            at = at.wrapping_add(count as u32);
-            if let Some((base, mask)) = ring {
-                at = base | at & mask;
-            }
-        }
-        data
-    }
-
-    fn move_data(&mut self, number: usize, channel: Channel, into_ring: bool) {
-        match number {
-            VIF1 if channel.chcr & 1 == 0 => self.receive_from_screen(channel),
-            VIF0 | VIF1 | GIF => {
-                let data = self.collect(number, channel);
-                if number == GIF {
-                    self.feed_third_path(&data);
-                } else {
-                    self.feed_vif(number, &data);
-                }
-                self.moving = data;
-            }
-            TO_SPR => {
-                let data = self.collect(number, channel);
-                self.write_scratch(channel.sadr, &data);
-                self.moving = data;
-                let to = &mut self.dma.channels[number];
-                to.sadr = (to.sadr + channel.qwc * 16) & 0x3FFF;
-            }
-            _ => self.out_of_scratch(channel, into_ring),
-        }
-    }
-
-    fn out_of_scratch(&mut self, channel: Channel, into_ring: bool) {
-        // Interleaved: so many quadwords moved, so many left out.
-        let skips = channel.chcr >> 2 & 3 == 2;
-        let (skip, run) = (self.dma.sqwc & 0xFF, self.dma.sqwc >> 16 & 0xFF);
-        let mut to = channel.madr;
-        for i in 0..channel.qwc {
-            let quad = self.scratch_quad(channel.sadr + i * 16);
-            if into_ring {
-                to = self.dma.rbor | to & self.dma.rbsr;
-            }
-            let place = to;
-            if let Some(memory) = self.stretch(place, 16) {
-                memory.copy_from_slice(&quad);
-            }
-            self.memory_changed(place, 16);
-            to = to.wrapping_add(16);
-            if skips && run > 0 && (i + 1) % run == 0 {
-                to = to.wrapping_add(skip * 16);
-            }
-        }
-        let from = &mut self.dma.channels[FROM_SPR];
-        from.sadr = (from.sadr + channel.qwc * 16) & 0x3FFF;
-    }
-
-    /// A picture that the graphics chip sends back.
-    fn receive_from_screen(&mut self, channel: Channel) {
-        let bytes = channel.qwc as usize * 16;
-        let mut data = std::mem::take(&mut self.gs.outgoing);
-        data.resize(data.len().max(bytes), 0);
-        if let Some(to) = self.stretch(channel.madr, bytes) {
-            to.copy_from_slice(&data[..bytes]);
-        }
-        self.memory_changed(channel.madr, bytes as u32);
-        data.drain(..bytes);
-        self.gs.outgoing = data;
-    }
-
-    // ---- the third path to the graphics chip ----
-
-    pub fn third_path_waits(&self) -> bool {
-        self.third_at < self.third.len()
-    }
-
-    fn third_path_masked(&self) -> bool {
-        self.gif_masked || self.loose.gif_mode & 1 != 0
-    }
-
-    pub fn feed_third_path(&mut self, data: &[u8]) {
-        if !self.third_path_waits() && !self.third_path_masked() {
-            self.third_path.take(&mut self.gs, data, false);
-            return self.look_at_screen();
-        }
-        if !self.third_path_waits() {
-            self.third.clear();
-            self.third_at = 0;
-        }
-        self.third.extend_from_slice(data);
-        self.run_third_path();
-    }
-
-    /// `mskpath3`. Programs open the path for a moment to let one packet through.
-    pub fn mask_third_path(&mut self, masked: bool) {
-        let opens = self.gif_masked && !masked;
-        self.gif_masked = masked;
-        if opens && self.third_path_waits() && !self.third_path_masked() {
-            let data = std::mem::take(&mut self.third);
-            self.third_at += self
-                .third_path
-                .take(&mut self.gs, &data[self.third_at..], true);
-            self.third = data;
-            self.third_path_moved();
-        }
-    }
-
-    /// Lets everything through that waits, if the path is open.
-    pub fn run_third_path(&mut self) {
-        if !self.third_path_waits() || self.third_path_masked() {
-            return;
-        }
-        let data = std::mem::take(&mut self.third);
-        self.third_path
-            .take(&mut self.gs, &data[self.third_at..], false);
-        self.third_at = data.len();
-        self.third = data;
-        self.third_path_moved();
-    }
-
-    fn third_path_moved(&mut self) {
-        self.look_at_screen();
-        if !self.third_path_waits() {
-            self.release(GIF);
-        }
-    }
-
-    pub fn reset_third_path(&mut self) {
-        self.third_path = Path::default();
-        self.third.clear();
-        self.third_at = 0;
-        self.release(GIF);
     }
 }
