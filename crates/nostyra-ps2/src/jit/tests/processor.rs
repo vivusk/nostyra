@@ -304,3 +304,58 @@ fn translated_code_really_runs() {
     let work = console.jit.work();
     assert!(work.instructions >= 60, "{work:?}");
 }
+
+/// Loops that wait, each with the register 8 pointing to what it asks for.
+const WAITS: [(u32, &[u32]); 8] = [
+    // A word in memory, a timer's count, the screen's register, a channel.
+    (DATA, &[0x8D02_0000, 0x1040_FFFE, 0]),
+    (0x1000_0000, &[0x8D02_0000, 0x2C42_0300, 0x1440_FFFD, 0]),
+    (0x1200_1000, &[0xDD02_0000, 0x3042_0004, 0x1040_FFFD, 0]),
+    (
+        0x1000_9000,
+        &[0x8D02_0000, 0x3042_0100, 0x5040_FFFD, 0x0002_1840],
+    ),
+    // Whether the second vector unit runs, both ways to ask.
+    (DATA, &[0x4842_E800, 0x3042_0100, 0x1440_FFFD, 0]),
+    (DATA, &[0x4901_FFFF, 0]),
+    // One that counts, and one that walks through memory: no turn is like the other.
+    (DATA, &[0x2442_0001, 0x2C43_4000, 0x1460_FFFD, 0]),
+    (DATA - 1024, &[0x8D02_0000, 0x1440_FFFE, 0x2508_0004]),
+];
+
+#[test]
+fn waiting_loops_take_the_same_time() {
+    for (number, (at, codes)) in WAITS.iter().enumerate() {
+        for start in 0..40u64 {
+            let mut all = [0, 1, 2].map(|way| {
+                let mut random = Random(5 + start);
+                let mut console = console(&mut random, codes);
+                console.write32(DATA, 0);
+                console.cpu.gpr[8] = Quad([u64::from(*at), 0]);
+                console.cpu.gpr[2] = Quad([0, 0]);
+                console.timers[0].mode = 0x80;
+                console.vu1_free_at = 3000 + start * 37;
+                console.line_seen = 0;
+                for part in 0..6 {
+                    let cycles = 1 + random.below(if part == 5 { 40_000 } else { 900 });
+                    console.deadline += u64::from(cycles);
+                    console.cpu.slice += cycles as i32;
+                    match way {
+                        0 => {
+                            while console.cpu.slice > 0 {
+                                console.interpret_block();
+                            }
+                        }
+                        1 => console.interpret_slice(),
+                        _ => console.run_translated(),
+                    }
+                }
+                (console.cpu, console.gs.private.csr)
+            });
+            let right = all[0].clone();
+            for (way, other) in all.iter_mut().enumerate().skip(1) {
+                assert!(right == *other, "loop {number}, start {start}, way {way}");
+            }
+        }
+    }
+}

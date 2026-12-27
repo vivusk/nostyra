@@ -93,6 +93,7 @@ impl Timer {
 impl Console {
     pub fn read_timer(&mut self, at: u32) -> u32 {
         let now = self.now();
+        self.holds_until = now;
         let timer = &mut self.timers[at as usize >> 11 & 3];
         timer.advance(now);
         match at & 0x7F0 {

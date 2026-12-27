@@ -97,10 +97,13 @@ impl<'a> Translator<'a> {
                 break;
             }
         }
-        if codes.is_empty() {
+        // Loops that wait are better off with `wait_out`.
+        if codes.is_empty() || self.console.only_looks(start) {
             self.asm.set(AT, start);
             self.branch_to(self.stubs.interpret, false);
-            codes.push(code_at(start));
+            if codes.is_empty() {
+                codes.push(code_at(start));
+            }
         } else {
             self.instructions(start, &codes);
         }

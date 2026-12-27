@@ -58,7 +58,7 @@ impl Console {
             22 => vu.q,
             26 => vu.pc,
             // Which units run: the first never does when the main processor looks.
-            29 => u32::from(self.vu1_busy()) << 8,
+            29 => u32::from(self.ask_vu1_busy()) << 8,
             _ => 0,
         }
     }

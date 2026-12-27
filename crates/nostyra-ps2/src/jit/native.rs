@@ -77,7 +77,11 @@ impl Native {
                 .memory
                 .enter(self.stubs.enter, at, console, &self.table);
             if why == INTERPRET {
+                let start = console.cpu.pc;
                 console.interpret_block();
+                if console.cpu.pc == start && console.only_looks(start) {
+                    console.wait_out();
+                }
             }
         }
     }

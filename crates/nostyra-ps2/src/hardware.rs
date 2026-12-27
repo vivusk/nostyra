@@ -224,6 +224,10 @@ impl Console {
             if line != self.line_seen {
                 self.gs.private.csr |= csr::HSYNC;
             }
+            if self.gs.private.csr & csr::HSYNC == 0 {
+                let next = (line + 1) * crate::console::LINE;
+                self.holds_until = self.holds_until.min(next);
+            }
             // The queue is empty; a revision and an identity as programs expect them.
             return self.gs.private.csr & 0x3FFF | 0x4000 | 0x551B_0000;
         }

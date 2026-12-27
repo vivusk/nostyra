@@ -171,9 +171,7 @@ impl Console {
             self.jit.native = Some(native);
             return;
         }
-        while self.cpu.slice > 0 {
-            self.interpret_block();
-        }
+        self.interpret_slice();
     }
 
     /// Runs a program of a vector unit; gives the cycles it took.

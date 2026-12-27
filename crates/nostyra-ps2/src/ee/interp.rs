@@ -84,7 +84,7 @@ impl Console {
                 let set = match kind {
                     16 => self.dma_condition(),
                     17 => self.cpu.fcr31 & super::cpu::fcr31::CONDITION != 0,
-                    _ => self.vu1_busy(),
+                    _ => self.ask_vu1_busy(),
                 };
                 (near(set == (rt & 1 != 0)), rt & 2 != 0)
             }

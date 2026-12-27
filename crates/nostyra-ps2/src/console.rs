@@ -93,6 +93,9 @@ pub struct Console {
     /// The time at which the processor's slice ends.
     pub deadline: u64,
     pub events: [u64; EVENTS],
+    /// Until when the answers that the program got from the hardware stay the same, unless
+    /// an event comes before.
+    pub holds_until: u64,
     pub line_seen: u64,
     pub fields: u64,
     /// When the next vertical blank begins.
@@ -146,6 +149,7 @@ impl Console {
             vu1_begun_at: 0,
             deadline: 0,
             events,
+            holds_until: u64::MAX,
             line_seen: 0,
             fields: 0,
             next_field: LINE * SEEN_LINES,
@@ -222,11 +226,7 @@ impl Console {
             }
             self.cpu.slice = length as i32;
             match self.way {
-                Way::Interpreter => {
-                    while self.cpu.slice > 0 {
-                        self.interpret_block();
-                    }
-                }
+                Way::Interpreter => self.interpret_slice(),
                 Way::Translated => self.run_translated(),
             }
             self.counts.busy += self.now() - now;
