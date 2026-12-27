@@ -4,14 +4,15 @@
 //! (audio tracks fail the PlayStation probe). Broken sheets were already reported
 //! once by the classifier; here they only hide what clearly belongs to them:
 //! a same-stem `.bin` beside a cue, and bins whose stem starts with the cue's stem
-//! or a missing `FILE`'s stem (a renamed track 1). A game's fingerprint covers its
+//! or a missing `FILE`'s stem (a renamed track 1). Without any sheet, `X (Track 2).bin`
+//! and so on belong to the game `X (Track 1).bin` ([`DiscGrouping::loose_tracks`]). A game's fingerprint covers its
 //! files ([`DiscGrouping::members`]: the caller sums sizes, keeps the newest mtime).
 //!
 //! Pure over the content source (sheets, `is_file`, `canonical`), so the desktop
 //! scanner (OS files) and the web edition (registered File System Access files)
 //! group the same way.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use content_file_source::{canonical, is_file};
@@ -37,6 +38,19 @@ pub struct DiscGrouping {
     /// Per visible sheet (index into the files): its existing referenced files
     /// (canonical paths), which make up the game's fingerprint.
     pub members: Vec<(usize, Vec<PathBuf>)>,
+    /// Per visible first track (index into the files) without a sheet: how many of the
+    /// failures are its other tracks. They are in `hidden_failures`.
+    pub loose_tracks: Vec<(usize, usize)>,
+}
+
+/// What a scan says about a game with loose tracks: it plays, but only its first track is
+/// known to the emulator.
+pub fn loose_tracks_note(count: usize) -> String {
+    let files = if count == 1 { "file" } else { "files" };
+    format!(
+        "added, but plays without the music in its {count} other track {files}: \
+         the .cue file that lists them is missing in this folder"
+    )
 }
 
 /// What one sheet references.
@@ -65,9 +79,6 @@ pub fn group_disc_files(
         .map(sheet_refs)
         .collect();
     let mut grouping = DiscGrouping::default();
-    if sheets.is_empty() {
-        return grouping;
-    }
     let referenced: HashSet<PathBuf> = sheets.iter().flat_map(|s| s.existing.clone()).collect();
     // Referenced files (cues of a playlist included) and, for non-sheets, the cue stem
     // rules. Failures on such paths go too (they belong to a listed or reported game).
@@ -93,7 +104,45 @@ pub fn group_disc_files(
             grouping.hidden_failures.push(index);
         }
     }
+    hide_loose_tracks(files, failures, &disc_ext, &mut grouping);
     grouping
+}
+
+/// Track files whose sheet is missing: failures `X (Track 2).bin`, … beside a listed disc
+/// `X (Track 1).bin` are tracks of that game.
+fn hide_loose_tracks(
+    files: &[DiscGroupCandidate<'_>],
+    failures: &[&Path],
+    disc_ext: &dyn Fn(&Path) -> bool,
+    grouping: &mut DiscGrouping,
+) {
+    let mut games = HashMap::new();
+    for (index, file) in files.iter().enumerate() {
+        if let Some((disc, 1)) = track_of(file.path) {
+            if file.disc_classified && !grouping.hidden_files.contains(&index) {
+                games.insert(disc, (index, 0));
+            }
+        }
+    }
+    for (index, path) in failures.iter().enumerate() {
+        let track = track_of(path).filter(|_| disc_ext(path));
+        let game = track.and_then(|(disc, _)| games.get_mut(&disc));
+        let Some((_, count)) = game else { continue };
+        if !grouping.hidden_failures.contains(&index) {
+            grouping.hidden_failures.push(index);
+            *count += 1;
+        }
+    }
+    let games = games.into_values().filter(|(_, count)| *count > 0);
+    grouping.loose_tracks.extend(games);
+    grouping.loose_tracks.sort_unstable();
+}
+
+/// The disc and the number of a Redump track file: `X (Track 02).bin`.
+fn track_of(path: &Path) -> Option<(PathBuf, u32)> {
+    let stem = stem(path);
+    let (disc, number) = stem.strip_suffix(')')?.rsplit_once("(track ")?;
+    Some((path.with_file_name(disc.trim_end()), number.parse().ok()?))
 }
 
 fn sheet_refs(sheet: &Path) -> SheetRefs {

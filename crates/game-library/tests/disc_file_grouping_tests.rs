@@ -88,12 +88,32 @@ fn cue_with_tracks_is_one_game_and_track_failures_vanish() {
     let found = discover_rom_files(dir.path(), &ALL_SYSTEMS);
     assert_eq!(names(&found), ["G.cue"]);
     assert!(found.failures.is_empty(), "{:?}", found.failures);
+    assert!(found.notes.is_empty(), "{:?}", found.notes);
     let total = cue.len() + disc.len() + 2 * 2352 * 10;
     assert_eq!(
         found.files[0].size, total as u64,
         "fingerprint covers all files"
     );
     assert_eq!(found.files[0].system.id, "psx");
+}
+
+#[test]
+fn tracks_without_a_cue_are_one_note_of_their_game() {
+    let dir = temp();
+    put(dir.path(), "G/G (Track 01).bin", &ps1_disc("SLUS_012.34"));
+    put(dir.path(), "G/G (Track 02).bin", &[5u8; 2352 * 10]);
+    put(dir.path(), "G/g (track 11).BIN", &[6u8; 2352 * 10]);
+    // Not tracks of it: another folder, another disc, and no first track at all.
+    put(dir.path(), "G (Track 03).bin", &[7u8; 2352 * 10]);
+    put(dir.path(), "G/H (Track 02).bin", &[8u8; 2352 * 10]);
+    put(dir.path(), "G/G.bin", &[9u8; 2352 * 10]);
+    let found = discover_rom_files(dir.path(), &ALL_SYSTEMS);
+    assert_eq!(names(&found), ["G/G (Track 01).bin"]);
+    let failed = found.failures.len() + found.dat_pending.len();
+    assert_eq!(failed, 3, "{:?} {:?}", found.failures, found.dat_pending);
+    assert_eq!(found.notes.len(), 1, "{:?}", found.notes);
+    assert!(found.notes[0].path.ends_with("G/G (Track 01).bin"));
+    assert!(found.notes[0].reason.contains("2 other track files"));
 }
 
 #[test]

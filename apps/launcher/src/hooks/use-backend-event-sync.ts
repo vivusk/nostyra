@@ -26,6 +26,7 @@ import { refreshCoreChoiceViews } from "./use-core-choices";
 import { openCloudConflict, refreshCloudViews } from "./use-cloud-queries";
 import { commands, type SetupState } from "../api/tauri-commands";
 import { deviceNoun } from "../lib/platform-flags";
+import { scanNotesText } from "../lib/scan-notes-text";
 import { cloudCommands } from "../api/tauri-commands-cloud";
 import { useCreateBugReport } from "./use-bug-report";
 import { endNetplayLobby, subscribeNetplayEvents } from "./use-netplay-session";
@@ -133,12 +134,18 @@ export function useBackendEventSync() {
         refreshLibrary();
         if (e.payload.error) showError("Library scan failed", scanErrorLabels(e.payload.error));
         const notAdded = e.payload.failedFiles;
+        const notes = e.payload.notes;
         queryClient.setQueryData(queryKeys.scanProblems, e.payload.failures);
+        queryClient.setQueryData(queryKeys.scanNotes, notes);
+        const details = {
+          label: "Details",
+          onClick: () => queryClient.setQueryData(queryKeys.scanProblemsOpen, true),
+        };
         if (notAdded > 0) {
-          showNotice(`${notAdded} ${notAdded === 1 ? "file" : "files"} not added`, {
-            label: "Details",
-            onClick: () => queryClient.setQueryData(queryKeys.scanProblemsOpen, true),
-          });
+          showNotice(`${notAdded} ${notAdded === 1 ? "file" : "files"} not added`, details);
+        } else if (notes.length > 0 && e.payload.added > 0) {
+          // Only when games are new: these play, and the same notes come with every scan.
+          showNotice(scanNotesText(notes.length), details);
         }
         const moved = e.payload.relinked;
         if (moved > 0) {

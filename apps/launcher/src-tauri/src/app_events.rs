@@ -62,6 +62,8 @@ pub struct ScanFinishedPayload {
     pub failed_files: usize,
     /// Why files were not added (first `MAX_SCAN_PROBLEMS`; `failed_files` counts all).
     pub failures: Vec<ScanProblem>,
+    /// What to know about games that were added (first `MAX_SCAN_PROBLEMS`).
+    pub notes: Vec<ScanProblem>,
     pub cancelled: bool,
     /// A folder that could not be scanned at all (e.g. drive unplugged).
     pub error: Option<String>,
@@ -70,7 +72,7 @@ pub struct ScanFinishedPayload {
 /// Scan problems listed in the "files not added" dialog at most.
 pub const MAX_SCAN_PROBLEMS: usize = 100;
 
-/// One file a scan could not add, with a readable reason.
+/// One file a scan could not add, or has a note about, with a readable reason.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScanProblem {

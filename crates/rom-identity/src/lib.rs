@@ -44,7 +44,9 @@ pub use dat_facts::{dat_facts, DatFacts};
 pub use dat_identified_bin::{dat_identified_system, dat_pending_hint};
 pub use dat_index::{display_region, display_title, DatIndex};
 pub use dat_load_error::DatLoadError;
-pub use disc_file_grouping::{group_disc_files, DiscGroupCandidate, DiscGrouping};
+pub use disc_file_grouping::{
+    group_disc_files, loose_tracks_note, DiscGroupCandidate, DiscGrouping,
+};
 pub use game_content_sha1::game_content_sha1;
 pub use game_identity::{game_identity, match_dat, DatMatch, GameIdentity, IdentityError};
 pub use game_metadata_lookup::{scanned_game_metadata, stored_game_metadata};

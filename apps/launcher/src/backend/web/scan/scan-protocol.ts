@@ -60,6 +60,8 @@ export interface FolderDiscovered {
   /** Games of systems the browser cannot play (counted, not listed). */
   desktopOnly: number;
   failures: ScanProblem[];
+  /** What to know about games that were found. */
+  notes: ScanProblem[];
 }
 
 export type ScanMessage =

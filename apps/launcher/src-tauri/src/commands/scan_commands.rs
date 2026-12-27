@@ -4,9 +4,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use game_library::read_scan_options;
-use game_library::ScanSummary;
 #[cfg(not(mobile))]
 use game_library::{scan_library_with_options, ScanProgress};
+use game_library::{ScanFailure, ScanSummary};
 use tauri::{AppHandle, Manager, State};
 
 use crate::app_events::{emit, ScanFinishedPayload, ScanProgressPayload, SCAN_FINISHED};
@@ -60,6 +60,8 @@ pub fn start_scan(app: AppHandle, state: State<'_, AppState>) -> CommandResult<(
             // folder errors describe the last pass; added/updated/missing/relinked add up.
             total.skipped = 0;
             total.failed_files = 0;
+            total.failures.clear();
+            total.notes.clear();
             errors.clear();
             scan_all_folders(&worker_app, &state, &cancel, &mut total, &mut errors);
             // Checked under the scan_cancel lock, so a request queued by start_scan
@@ -189,11 +191,21 @@ fn add_summary(total: &mut ScanFinishedPayload, summary: &ScanSummary) {
     for failure in &summary.failures {
         tracing::info!(path = %failure.path.display(), reason = %failure.reason, "file not scanned");
         if total.failures.len() < MAX_SCAN_PROBLEMS {
-            total.failures.push(ScanProblem {
-                path: failure.path.display().to_string(),
-                reason: failure.reason.clone(),
-            });
+            total.failures.push(problem(failure));
         }
+    }
+    for note in &summary.notes {
+        tracing::info!(path = %note.path.display(), note = %note.reason, "scan note");
+        if total.notes.len() < MAX_SCAN_PROBLEMS {
+            total.notes.push(problem(note));
+        }
+    }
+}
+
+fn problem(failure: &ScanFailure) -> ScanProblem {
+    ScanProblem {
+        path: failure.path.display().to_string(),
+        reason: failure.reason.clone(),
     }
 }
 

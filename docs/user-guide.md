@@ -677,7 +677,8 @@ and iOS include it). You can choose [Nostyra PS1](#nostyra-ps1-experimental) ins
 
 - **Game files**: Redump `.cue` + `.bin` tracks (keep them together; the `.cue` is the game, its track
   files are hidden from the library), a single `.bin` or `.iso`, `.chd`, PS1 classic `EBOOT.PBP`. A
-  `.bin` whose `.cue` is missing still plays, but a multi-track game then has no CD music. A cue whose
+  `.bin` whose `.cue` is missing still plays, but a multi-track game then has no CD music: the scan says so
+  once when it adds the game, and Settings → ROM folders names it after every scan. A cue whose
   `FILE` line names a missing file is not listed: the scan notice "N files not added — Details" (and
   Settings → ROM folders) shows the reason ("track file 'X' not found — fix the FILE line or rename
   the file").

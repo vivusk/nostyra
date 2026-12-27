@@ -62,4 +62,22 @@ fn groups_a_registered_playlist_like_the_desktop() {
         4,
         "both cues and both bins"
     );
+    assert!(grouping.notes.is_empty());
+}
+
+#[test]
+fn tracks_without_a_sheet_become_a_note() {
+    let walk = [GroupFile {
+        path: "/web/1/G (Track 1).bin".into(),
+        disc: true,
+    }];
+    let failures = ["/web/1/G (Track 2).bin".to_string()];
+    let grouping = with_source(Rc::new(MemoryFiles::new()), || {
+        group_files(&walk, &failures)
+    });
+    assert!(grouping.hidden_files.is_empty());
+    assert_eq!(grouping.hidden_failures, [0]);
+    assert_eq!(grouping.notes.len(), 1);
+    assert_eq!(grouping.notes[0].index, 0);
+    assert!(grouping.notes[0].note.contains(".cue"));
 }

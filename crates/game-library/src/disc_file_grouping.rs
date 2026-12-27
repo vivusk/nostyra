@@ -6,10 +6,10 @@
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
-use rom_identity::{group_disc_files as group, DiscGroupCandidate};
+use rom_identity::{group_disc_files as group, loose_tracks_note, DiscGroupCandidate};
 use system_catalog::{Media, SystemSpec};
 
-use crate::folder_scanner::DiscoveredFiles;
+use crate::folder_scanner::{DiscoveredFiles, ScanFailure};
 
 /// Groups the disc games in `found` (one walk of one library root).
 pub(crate) fn group_disc_files(found: &mut DiscoveredFiles, systems: &[&'static SystemSpec]) {
@@ -38,6 +38,12 @@ pub(crate) fn group_disc_files(found: &mut DiscoveredFiles, systems: &[&'static 
                 file.mtime_ns = file.mtime_ns.max(mtime_ns(&meta));
             }
         }
+    }
+    for &(index, count) in &grouping.loose_tracks {
+        found.notes.push(ScanFailure {
+            path: found.files[index].path.clone().into(),
+            reason: loose_tracks_note(count),
+        });
     }
     retain_unhidden(&mut found.files, &grouping.hidden_files);
     retain_unhidden(&mut found.failures, &grouping.hidden_failures);

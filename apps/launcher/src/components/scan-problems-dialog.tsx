@@ -2,10 +2,17 @@ import { useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "../api/query-keys";
 import type { ScanProblem } from "../api/tauri-events";
+import { scanNotesText } from "../lib/scan-notes-text";
+
+function useScanList(queryKey: typeof queryKeys.scanProblems | typeof queryKeys.scanNotes): ScanProblem[] {
+  const { data = [] } = useQuery<ScanProblem[]>({ queryKey, queryFn: () => [], staleTime: Infinity });
+  return data;
+}
 
 /** "Files not added" after a scan (opened from the scan notice's Details): each
  *  file with the reason it was not added (broken cue sheet, unknown disc, bad
- *  header…), copyable as text. Mounted once in the app shell. */
+ *  header…), then games that were added but miss something; copyable as text.
+ *  Mounted once in the app shell. */
 export function ScanProblemsHost() {
   const queryClient = useQueryClient();
   const { data: open = false } = useQuery<boolean>({
@@ -13,33 +20,32 @@ export function ScanProblemsHost() {
     queryFn: () => false,
     staleTime: Infinity,
   });
-  const { data: problems = [] } = useQuery<ScanProblem[]>({
-    queryKey: queryKeys.scanProblems,
-    queryFn: () => [],
-    staleTime: Infinity,
-  });
+  const problems = useScanList(queryKeys.scanProblems);
+  const notes = useScanList(queryKeys.scanNotes);
   if (!open) return null;
   return (
     <ScanProblemsDialog
       problems={problems}
+      notes={notes}
       onClose={() => queryClient.setQueryData(queryKeys.scanProblemsOpen, false)}
     />
   );
 }
 
 /** "Last scan: N files not added — Details" (Settings → ROM folders) while the last
- *  scan of this launcher run left problems; nothing otherwise. */
+ *  scan of this launcher run left problems or notes; nothing otherwise. */
 export function LastScanProblemsLink() {
   const queryClient = useQueryClient();
-  const { data: problems = [] } = useQuery<ScanProblem[]>({
-    queryKey: queryKeys.scanProblems,
-    queryFn: () => [],
-    staleTime: Infinity,
-  });
-  if (problems.length === 0) return null;
+  const problems = useScanList(queryKeys.scanProblems);
+  const notes = useScanList(queryKeys.scanNotes);
+  if (problems.length + notes.length === 0) return null;
+  const parts = [
+    problems.length > 0 && `${problems.length} ${problems.length === 1 ? "file" : "files"} not added`,
+    notes.length > 0 && scanNotesText(notes.length),
+  ];
   return (
-    <p className="m-0 text-xs text-warning">
-      Last scan: {problems.length} {problems.length === 1 ? "file" : "files"} not added{" "}
+    <p className={`m-0 text-xs ${problems.length > 0 ? "text-warning" : "text-text-soft"}`}>
+      Last scan: {parts.filter(Boolean).join(", ")}{" "}
       <button
         type="button"
         onClick={() => queryClient.setQueryData(queryKeys.scanProblemsOpen, true)}
@@ -51,10 +57,16 @@ export function LastScanProblemsLink() {
   );
 }
 
-function ScanProblemsDialog({ problems, onClose }: { problems: ScanProblem[]; onClose: () => void }) {
+interface DialogProps {
+  problems: ScanProblem[];
+  notes: ScanProblem[];
+  onClose: () => void;
+}
+
+function ScanProblemsDialog({ problems, notes, onClose }: DialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   useEffect(() => dialogRef.current?.showModal(), []);
-  const text = problems.map((p) => `${p.path}\n  ${p.reason}`).join("\n");
+  const text = [...problems, ...notes].map((p) => `${p.path}\n  ${p.reason}`).join("\n");
 
   return (
     <dialog
@@ -65,19 +77,18 @@ function ScanProblemsDialog({ problems, onClose }: { problems: ScanProblem[]; on
     >
       <div className="flex flex-col gap-4 p-7">
         <h2 id="scan-problems-title" className="m-0 font-display text-[22px] font-semibold">
-          Files not added
+          {problems.length > 0 ? "Files not added" : "Games without their music"}
         </h2>
         {problems.length >= 100 && (
           <p className="m-0 text-xs text-muted">Showing the first 100 files; the log lists every one.</p>
         )}
-        <ul className="m-0 flex max-h-[50vh] list-none flex-col gap-3 overflow-auto p-0 text-sm">
-          {problems.map((p) => (
-            <li key={p.path} className="flex flex-col gap-1">
-              <span className="break-all text-text">{p.path}</span>
-              <span className="text-text-soft">{p.reason}</span>
-            </li>
-          ))}
-        </ul>
+        <div className="flex max-h-[50vh] flex-col gap-4 overflow-auto">
+          <ScanList items={problems} />
+          {problems.length > 0 && notes.length > 0 && (
+            <h3 className="m-0 font-body text-sm font-bold text-text">Games without their music</h3>
+          )}
+          <ScanList items={notes} />
+        </div>
         <div className="flex justify-end gap-3">
           <button
             type="button"
@@ -96,5 +107,19 @@ function ScanProblemsDialog({ problems, onClose }: { problems: ScanProblem[]; on
         </div>
       </div>
     </dialog>
+  );
+}
+
+function ScanList({ items }: { items: ScanProblem[] }) {
+  if (items.length === 0) return null;
+  return (
+    <ul className="m-0 flex list-none flex-col gap-3 p-0 text-sm">
+      {items.map((item) => (
+        <li key={item.path} className="flex flex-col gap-1">
+          <span className="break-all text-text">{item.path}</span>
+          <span className="text-text-soft">{item.reason}</span>
+        </li>
+      ))}
+    </ul>
   );
 }

@@ -30,6 +30,8 @@ pub struct ScanSummary {
     /// Unchanged games the DAT identified this run (no re-hash needed).
     pub rematched: usize,
     pub failures: Vec<ScanFailure>,
+    /// What to know about games that are in the library.
+    pub notes: Vec<ScanFailure>,
     /// `(folder path, error)` of folders that could not be scanned (missing root,
     /// database error); their rows are left as they were.
     pub folder_errors: Vec<(String, String)>,

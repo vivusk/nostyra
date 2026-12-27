@@ -43,6 +43,8 @@ pub struct DiscoveredFiles {
     /// Unreadable entries, non-UTF-8 paths and failed content probes ("missing
     /// iNES header"); the walk continues past them.
     pub failures: Vec<ScanFailure>,
+    /// What to know about games that were found (tracks without their sheet).
+    pub notes: Vec<ScanFailure>,
     /// Unclassified loose files that may match a DAT (Atari `.bin`); resolved in pass
     /// B, not listed in `failures`.
     pub dat_pending: Vec<DatPendingFile>,

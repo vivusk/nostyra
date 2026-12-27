@@ -80,7 +80,7 @@ export async function discoverFolder(
       JSON.stringify(classified.map((c) => ({ path: virtualPathOf(token, c.walked.relative), disc: c.system.media === "disc" }))),
       JSON.stringify(problems.map((p) => virtualPathOf(token, p.relative))),
     ),
-  ) as { hiddenFiles: number[]; hiddenFailures: number[]; members: { index: number; paths: string[] }[] };
+  ) as { hiddenFiles: number[]; hiddenFailures: number[]; members: { index: number; paths: string[] }[]; notes: { index: number; note: string }[] };
   const filesByPath = new Map(walk.files.map((f) => [virtualPathOf(token, f.relative), f.file]));
   const hidden = new Set(grouping.hiddenFiles);
   const games: DiscoveredGame[] = [];
@@ -122,6 +122,10 @@ export async function discoverFolder(
       skipped,
       desktopOnly,
       failures: failures.map((f) => problemOf(input.name, f.relative, f.reason)),
+      notes: grouping.notes.flatMap(({ index, note }) => {
+        const found = classified[index];
+        return found ? [problemOf(input.name, found.walked.relative, note)] : [];
+      }),
     },
   };
 }

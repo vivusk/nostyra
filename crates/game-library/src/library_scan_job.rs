@@ -128,6 +128,7 @@ fn scan_discovered_folder(
     summary.missing += missing;
     summary.skipped += discovered.skipped;
     summary.failures.extend(discovered.failures);
+    summary.notes.extend(discovered.notes);
     let (unchanged, to_hash): (Vec<&DiscoveredFile>, Vec<&DiscoveredFile>) = discovered
         .files
         .iter()

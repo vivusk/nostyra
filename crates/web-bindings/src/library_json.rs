@@ -6,8 +6,8 @@ use std::path::Path;
 
 use rom_identity::serial_match_keys::serial_rule;
 use rom_identity::{
-    group_disc_files, metadata_attribute_folders, stored_game_metadata, DatIndex,
-    DiscGroupCandidate, MetadataIndex, MetadataRecord,
+    group_disc_files, loose_tracks_note, metadata_attribute_folders, stored_game_metadata,
+    DatIndex, DiscGroupCandidate, MetadataIndex, MetadataRecord,
 };
 use serde::{Deserialize, Serialize};
 use system_catalog::{system, Media, ALL_SYSTEMS};
@@ -79,6 +79,14 @@ pub struct GroupingView {
     pub hidden_files: Vec<usize>,
     pub hidden_failures: Vec<usize>,
     pub members: Vec<SheetMembers>,
+    pub notes: Vec<GameNote>,
+}
+
+/// What to know about a game of the walk (index into its files).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GameNote {
+    pub index: usize,
+    pub note: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -116,6 +124,14 @@ pub fn group_files(files: &[GroupFile], failures: &[String]) -> GroupingView {
                     .iter()
                     .map(|p| p.to_string_lossy().into_owned())
                     .collect(),
+            })
+            .collect(),
+        notes: grouping
+            .loose_tracks
+            .into_iter()
+            .map(|(index, count)| GameNote {
+                index,
+                note: loose_tracks_note(count),
             })
             .collect(),
     }

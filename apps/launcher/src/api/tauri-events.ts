@@ -89,13 +89,15 @@ export interface ScanFinishedEvent {
   failedFiles: number;
   /** Why files were not added (first 100; `failedFiles` counts all). */
   failures: ScanProblem[];
+  /** What to know about games that were added (first 100). */
+  notes: ScanProblem[];
   cancelled: boolean;
   error: string | null;
   /** Web edition only: games found whose system the browser cannot play. */
   desktopOnly?: number;
 }
 
-/** A file a scan could not add, with a readable reason. */
+/** A file a scan could not add, or has a note about, with a readable reason. */
 export interface ScanProblem {
   path: string;
   reason: string;

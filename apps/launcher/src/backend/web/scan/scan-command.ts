@@ -57,14 +57,14 @@ export function cancelScan(): void {
 async function runScans(): Promise<void> {
   const total: WebScanFinished = {
     added: 0, updated: 0, missing: 0, relinked: 0, skipped: 0, failedFiles: 0,
-    failures: [], cancelled: false, error: null, desktopOnly: 0,
+    failures: [], notes: [], cancelled: false, error: null, desktopOnly: 0,
   };
   const errors: string[] = [];
   do {
     // Per pass (desktop): a rerun re-sees unchanged files, so skipped / failed / folder
     // errors describe the last pass; added / updated / missing / relinked add up.
     rerun = false;
-    Object.assign(total, { skipped: 0, failedFiles: 0, failures: [], desktopOnly: 0 });
+    Object.assign(total, { skipped: 0, failedFiles: 0, failures: [], notes: [], desktopOnly: 0 });
     errors.length = 0;
     total.cancelled = await scanPass(total, errors).catch((error: unknown) => {
       errors.push(error instanceof Error ? error.message : String(error));
@@ -110,6 +110,7 @@ async function scanPass(total: WebScanFinished, errors: string[]): Promise<boole
         total.skipped += message.skipped;
         total.desktopOnly += message.desktopOnly;
         addFailures(message.failures);
+        total.notes.push(...message.notes.slice(0, Math.max(0, MAX_SCAN_PROBLEMS - total.notes.length)));
         const vanished = vanishedPaths(
           Object.keys(known.get(message.token) ?? {}),
           new Set(message.present),

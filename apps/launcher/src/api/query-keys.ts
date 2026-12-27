@@ -50,6 +50,8 @@ export const queryKeys = {
   memoryCards: (gameId: number) => ["memory-cards", gameId] as const,
   /** Files the last scan could not add (reasons), shown by the scan problems dialog. */
   scanProblems: ["scan-problems"] as const,
+  /** What the last scan has to say about games that it did add. */
+  scanNotes: ["scan-notes"] as const,
   /** Scan problems dialog open (true) or closed. */
   scanProblemsOpen: ["scan-problems-open"] as const,
   /** RetroAchievements login (null = logged out). */
