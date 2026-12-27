@@ -1,7 +1,8 @@
 //! Runs a disc or a program without a window and says what happened.
 //!
 //! `play <file> [press=field:buttons,...] [fields=600] [every=60] [out=folder] [translated] [no-gpu]
-//! [dump=file for main memory] [state] [scene=field to list what is drawn in it]`
+//! [dump=file for main memory] [state]
+//! [card=file for the memory card] [scene=field to list what is drawn in it]`
 
 mod common;
 
@@ -65,6 +66,12 @@ fn main() -> Result<(), String> {
         Some(gpu)
     };
     console.open(&path)?;
+    let card = option("card").map(PathBuf::from);
+    if let Some(card) = &card {
+        if !console.side.insert_card(0, std::fs::read(card).ok()) {
+            return Err("this is no memory card".into());
+        }
+    }
     let mut times = Vec::new();
     let mut before = (console.counts, console.gs.counts);
     let mut side = (0.0, 0);
@@ -142,6 +149,11 @@ fn main() -> Result<(), String> {
         if console.halted {
             break;
         }
+    }
+    if let (Some(path), true) = (&card, console.side.card_changed(0)) {
+        let data = console.side.card(0).unwrap_or_default();
+        std::fs::write(path, data).map_err(|e| e.to_string())?;
+        println!("the card was written");
     }
     if has("state") {
         println!("{}", console.situation());

@@ -143,6 +143,32 @@ impl Default for Side {
 }
 
 impl Side {
+    /// Puts a memory card into a slot, a new one without `data`. False if this is not what
+    /// a card holds.
+    pub fn insert_card(&mut self, slot: usize, data: Option<Vec<u8>>) -> bool {
+        let Some(card) = self.serial.cards.get_mut(slot) else {
+            return false;
+        };
+        match data {
+            Some(data) => card.insert(data).is_some(),
+            None => {
+                card.insert_new();
+                true
+            }
+        }
+    }
+
+    /// What the card in a slot holds.
+    pub fn card(&self, slot: usize) -> Option<&[u8]> {
+        self.serial.cards.get(slot)?.data()
+    }
+
+    /// Whether the card in a slot was written since this was last asked.
+    pub fn card_changed(&mut self, slot: usize) -> bool {
+        let card = self.serial.cards.get_mut(slot);
+        card.is_some_and(card::Card::take_changed)
+    }
+
     fn note(&mut self, text: impl FnOnce() -> String) {
         if self.notes.len() < 300 {
             let text = text();

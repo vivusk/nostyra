@@ -7,9 +7,10 @@ const LINE: u32 = 17;
 /// Cycles for a byte there and back, at 250 kHz.
 const BYTE: u64 = 36_864 * 8 / 250;
 
-/// The first answer register: something was connected, or nothing was.
+/// The first answer register: every part was answered, or some were not. Those have a bit
+/// each from bit 16 on, which is where the pad modules of games look.
 const CONNECTED: u32 = 0x1100;
-const NOTHING: u32 = 0x1_D100;
+const NOTHING: u32 = 0xD100;
 
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct Serial {
@@ -59,8 +60,8 @@ impl Side {
             0x60 => serial.incoming.push(value as u8),
             0x68 => {
                 serial.control = value & !1;
-                if value & 0xC != 0 {
-                    // Empties the queues.
+                // Empties the queues. Programs leave these bits set when they start.
+                if value & 0xD == 0xC {
                     serial.incoming.clear();
                     serial.outgoing.clear();
                     serial.outgoing_at = 0;
@@ -105,8 +106,8 @@ impl Side {
         let sent = std::mem::take(&mut serial.incoming);
         serial.outgoing.clear();
         serial.outgoing_at = 0;
-        let (mut at, mut bytes, mut connected) = (0, 0, true);
-        for part in serial.parts {
+        let (mut at, mut bytes, mut missing) = (0, 0, 0);
+        for (i, part) in serial.parts.into_iter().enumerate() {
             if part == 0 {
                 break;
             }
@@ -124,7 +125,7 @@ impl Side {
                 0x81 => serial.cards[port].answer(&data),
                 _ => None,
             };
-            connected &= answer.is_some();
+            missing |= u32::from(answer.is_none()) << i;
             let mut answer = answer.unwrap_or_default();
             answer.resize(length, 0xFF);
             let step = if serial.block > 0 {
@@ -139,7 +140,11 @@ impl Side {
         }
         serial.block = 0;
         serial.parts = [0; 16];
-        serial.answers = [if connected { CONNECTED } else { NOTHING }, 0xF, 0];
+        let first = match missing {
+            0 => CONNECTED,
+            _ => NOTHING | missing << 16,
+        };
+        serial.answers = [first, 0xF, 0];
         self.plan(bytes.max(1) * BYTE, Due::Serial);
     }
 
