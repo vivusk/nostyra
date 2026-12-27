@@ -904,7 +904,7 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - Arithmetic (`float.rs`): the console knows neither infinity nor denormals and cuts results off. An operand with the highest exponent counts as the largest number, one with the lowest as zero, and every exact result is cut towards zero. ARM and x86 do that once their rounding is set so. The interpreter and WebAssembly, which has no such setting, calculate with twice the precision and cut then; `float/four.rs` does it for four numbers at once.
 - Graphics (`gs`): registers and corners become a scene, and a thread of its own draws it with wgpu. The chip's memory is one buffer; compute shaders do everything to it, at the console's resolution. A program that reads a picture back waits for the graphics card.
 - Sound (`side/sound`), the MPEG decoder (`ipu`), the drive, the timers and the serial port with pads and cards (`side`) are done in whole numbers, the same on every machine.
-- Controls: two pads with sticks, pressure and rumble. Memory card: the first slot, 8 MB, `ps2-card-1.ps2` in the game's save folder, always 8,650,752 bytes, with the check bytes behind every page as PCEE2 has them. PCEE2 read the cards that both test games had written here.
+- Controls: two pads with sticks and rumble. Buttons are pressed fully or not at all. Memory card: the first slot, 8 MB, `ps2-card-1.ps2` in the game's save folder, always 8,650,752 bytes, with the check bytes behind every page as PCEE2 has them. PCEE2 read the cards that both test games had written here.
 - Save states (`state`): about 50.7 MB, 10 to 35 ms to save or load, with a version. They hold the memory card: an older state takes it back to that time. A state goes on in the same way in the interpreter and in translated code, on ARM64, x86-64 and WebAssembly: 400 to 600 fields of both battles below gave the same state and the same sound, byte for byte. Damaged states are refused or go on without a crash.
 - Web (nothing in Nostyra Online uses it yet):
   - *Translated code* (`jit/wasm`): blocks become small WebAssembly modules, many at a time, through the same imports as the GameCube core's.
@@ -915,13 +915,13 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 
   | | translated | interpreter | Chrome |
   |---|---|---|---|
-  | Berwick Saga, a battle | 4.0 / 4.5 ms | 5.5 / 5.9 ms | 5.9 / 6.6 ms |
+  | Berwick Saga, a battle | 4.0 / 4.5 ms | 5.5 / 5.9 ms | 5.9 / 6.7 ms |
   | Final Fantasy X, a battle | 6.7 / 12.9 ms | **24.7 / 48.7 ms** | 12.6 / 24.6 ms |
   | the same, the first 10 s after loading a state | 7.0 / 14.4 ms | | 13.8 / 36 ms |
 
   - Final Fantasy X draws 30 pictures a second: a heavy field and one with next to nothing to do take turns, so two fields together count. In Chrome a pair takes about 26 of 33.3 ms, never more once the code is translated, and the game keeps its full speed and sound. **There is about a fifth to spare: heavy 3D games in a page need a computer not much slower than this one.**
   - In the first 10 seconds in Chrome about 30 pairs took too long: 98.5 to 98.9 % of the speed, and the sound broke off once at most. The worst field, 82 ms, makes 236 modules. Translating little by little would mean interpreting meanwhile, which is slower still.
-  - The very first start of a new build had single fields of 100 to 240 ms.
+  - The very first start of a new build had a single field of 216 ms in one game and 241 ms in the other.
   - Without translated code, as on iOS, light games have a chance, Final Fantasy X has none. No phone was measured.
   - A page takes 440 to 500 MB, 170 to 174 MB of it the core, and the browser's graphics process 120 to 145 MB.
 - Chosen here or concluded from games, because no public document says it:
