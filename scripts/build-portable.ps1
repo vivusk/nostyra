@@ -26,7 +26,7 @@ if (-not (Test-Path $releaseNotes)) { throw "missing $releaseNotes (write the re
 $ownCores = @(Get-Content (Join-Path $PSScriptRoot 'own-cores.txt') |
     ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') } |
     ForEach-Object {
-        $package, $stem = $_ -split '\s+'
+        $package, $stem, $null = $_ -split '\s+'
         if (-not $stem) { throw "own-cores.txt: no library stem for '$package'" }
         [pscustomobject]@{ Package = $package; Dll = "$stem.dll" }
     })

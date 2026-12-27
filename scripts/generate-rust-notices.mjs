@@ -53,7 +53,8 @@ function cratesOf(name) {
 }
 
 const list = readFileSync(join(repo, "scripts", "own-cores.txt"), "utf8").split(/\r?\n/);
-const cores = list.filter((line) => line.trim() && !line.startsWith("#")).map((line) => line.trim().split(/\s+/)[0]);
+const words = list.filter((line) => line.trim() && !line.startsWith("#")).map((line) => line.trim().split(/\s+/));
+const cores = words.filter(([, , only]) => only !== "desktop").map(([name]) => name);
 const listed = new Set();
 const packages = [edition.main, ...cores.map((name) => ({ name, folder: `crates/${name}` }))].filter(({ name }) => {
   const crates = cratesOf(name).filter((crate) => !listed.has(crate));

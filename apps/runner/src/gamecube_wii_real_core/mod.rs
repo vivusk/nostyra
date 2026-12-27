@@ -28,7 +28,7 @@ use crate::runner_core_options;
 use crate::runner_real_core_suite::{core_path, repo, scratch};
 
 #[path = "checks_tests.rs"]
-mod checks;
+pub(crate) mod checks;
 #[path = "gl_state_suite_tests.rs"]
 mod gl_state_suite_tests;
 #[path = "gl_suite_tests.rs"]

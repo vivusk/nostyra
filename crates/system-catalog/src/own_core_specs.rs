@@ -257,6 +257,40 @@ pub const NOSTYRA_PSP: CoreSpec = CoreSpec {
     ..OWN_CORE
 };
 
+/// Memory card in slot A of our GameCube core (`ipc_protocol::OWN_GAMECUBE_CARD_FILE_NAME`,
+/// kept equal by a runner test).
+const GAMECUBE_CARD_FILE: &str = "gamecube-card-a.raw";
+
+/// GameCube, on the desktop only: it draws with the graphics card and needs a computer that
+/// lets a program translate code. No system files. Wii games stay with Dolphin. The memory card
+/// is one file, where Dolphin has a file for every save: a new card begins with Dolphin's saves,
+/// but nothing goes the other way. States hold the card, as on PS1.
+pub const NOSTYRA_GAMECUBE: CoreSpec = CoreSpec {
+    id: "nostyra_gamecube",
+    library_stem: "nostyra_gamecube_libretro",
+    display_name: "Nostyra GameCube",
+    systems: &["gc"],
+    // 47 MB at every resolution. On an Apple M4 Pro, taking one takes 10 to 48 ms, most of it
+    // for the pictures that only the graphics card has.
+    savestates: SaveStateQuality::TooLarge,
+    max_state_bytes: 128 * 1024 * 1024,
+    netplay: NetplaySupport::No,
+    visible_save_file: Some(GAMECUBE_CARD_FILE),
+    rumble: true,
+    player_options: &[PlayerOption {
+        key: "nostyra_gamecube_resolution",
+        label: "Resolution",
+        values: &[
+            ("1x", "1× (console)"),
+            ("2x", "2×"),
+            ("3x", "3×"),
+            ("4x", "4×"),
+        ],
+        live: false,
+    }],
+    ..OWN_CORE
+};
+
 #[cfg(test)]
 #[path = "own_core_specs_tests.rs"]
 mod tests;

@@ -23,11 +23,11 @@ pub fn spec_for(system: &SystemSpec, core_path: &Path) -> &'static CoreSpec {
 mod tests {
     use ipc_protocol::{
         CARD_FILE_ENDINGS, CONTENT_EEPROM_FILE_NAME, OWN_CLOCK_FILE_NAME, OWN_CORE_STATE_PREFIX,
-        SECOND_CARD_FILE_NAME,
+        OWN_GAMECUBE_CARD_FILE_NAME, SECOND_CARD_FILE_NAME,
     };
     use system_catalog::{
-        CoreSource, MemoryCardSlot, CORES, GB, GBA, LYNX, NOSTYRA_DREAMCAST, NOSTYRA_LYNX,
-        NOSTYRA_NES, NOSTYRA_PSX, NOSTYRA_SNES, PSX, SNES,
+        CoreSource, MemoryCardSlot, CORES, GB, GBA, LYNX, NOSTYRA_DREAMCAST, NOSTYRA_GAMECUBE,
+        NOSTYRA_LYNX, NOSTYRA_NES, NOSTYRA_PSX, NOSTYRA_SNES, PSX, SNES,
     };
 
     use super::*;
@@ -83,6 +83,8 @@ mod tests {
             }
         }
         assert_eq!(NOSTYRA_PSX.visible_save_file, Some(SECOND_CARD_FILE_NAME));
+        let card = NOSTYRA_GAMECUBE.visible_save_file;
+        assert_eq!(card, Some(OWN_GAMECUBE_CARD_FILE_NAME));
         assert_eq!(NOSTYRA_DREAMCAST.card_file_endings, CARD_FILE_ENDINGS);
     }
 }

@@ -44,6 +44,7 @@ fn every_core_has_the_spike_00_verdict() {
         ("nostyra_n64", Ok(Experimental)),
         ("nostyra_dreamcast", Err(NotSupported)),
         ("nostyra_psp", Err(NotSupported)),
+        ("nostyra_gamecube", Err(NotSupported)),
     ];
     assert_eq!(expected.len(), CORES.len(), "every core listed");
     for (id, verdict) in expected {

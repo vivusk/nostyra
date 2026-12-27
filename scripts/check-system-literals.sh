@@ -10,7 +10,7 @@
 # "stella", "prosystem", "handy" (+ "_libretro" stems), our own "nostyra_snes",
 # "nostyra_nes", "nostyra_gb", "nostyra_gba", "nostyra_sega", "nostyra_atari",
 # "nostyra_lynx", "nostyra_psx", "nostyra_nds", "nostyra_n64",
-# "nostyra_dreamcast", "nostyra_psp" (+ "_libretro" stems), and the labels "2600",
+# "nostyra_dreamcast", "nostyra_psp", "nostyra_gamecube" (+ "_libretro" stems), and the labels "2600",
 # "7800", "Lynx" and the upper-case ones), a Flycast, PCEE2, PPSSPP, melonDS DS,
 # Dolphin, Stella, ProSystem or Handy core option ("reicast_*", "pcsx2_*", "ppsspp_*",
 # "melonds_*", "dolphin_*", "stella_*", "prosystem_*", "handy_*") or a ROM extension inside a
@@ -48,7 +48,7 @@ ALLOW=(
   "apps/launcher/src/lib/cloud-file-labels.ts" # memory-card extensions ("ps2", "gci") / "GC" folder: file labels in cloud conflict dialog
 )
 
-pattern='"(nes|snes|snes9x|mesen|SNES|NES|gb|gbc|gba|mgba|GB|GBC|GBA|psx|pcsx-rearmed|pcsx_rearmed|PS1|n64|N64|mupen64plus-next|mupen64plus_next|genesis|sms|gg|sg1000|genesis_plus_gx|MD|SMS|GG|SG|dreamcast|flycast|flycast_libretro|DC|ps2|PS2|pcee2|pcee2_libretro|psp|ppsspp|ppsspp_libretro|PSP|nds|NDS|melonds_ds|melondsds_libretro|gc|GC|wii|Wii|dolphin-emu|dolphin_libretro|atari2600|atari7800|lynx|2600|7800|Lynx|stella|prosystem|handy|nostyra_(snes|nes|gb|gba|sega|atari|lynx|psx|nds|n64|dreamcast|psp)(_libretro)?)"|"reicast_[^"]*"|"pcsx2_[^"]*"|"ppsspp_[^"]*"|"melonds_[^"]*"|"dolphin_[^"]*"|"stella_[^"]*"|"prosystem_[^"]*"|"handy_[^"]*"|"[^"]*\.(sfc|nes|gb|gbc|gba|z64|v64|n64|md|gen|smd|sms|gg|sg|cue|bin|iso|chd|pbp|m3u|gdi|cdi|cso|zso|nds|dsi|ids|gcm|ciso|gcz|rvz|wia|wbfs|dol|elf|a26|a78|lnx|lyx|bll)[^"]*"|"[^"]*\.o"'
+pattern='"(nes|snes|snes9x|mesen|SNES|NES|gb|gbc|gba|mgba|GB|GBC|GBA|psx|pcsx-rearmed|pcsx_rearmed|PS1|n64|N64|mupen64plus-next|mupen64plus_next|genesis|sms|gg|sg1000|genesis_plus_gx|MD|SMS|GG|SG|dreamcast|flycast|flycast_libretro|DC|ps2|PS2|pcee2|pcee2_libretro|psp|ppsspp|ppsspp_libretro|PSP|nds|NDS|melonds_ds|melondsds_libretro|gc|GC|wii|Wii|dolphin-emu|dolphin_libretro|atari2600|atari7800|lynx|2600|7800|Lynx|stella|prosystem|handy|nostyra_(snes|nes|gb|gba|sega|atari|lynx|psx|nds|n64|dreamcast|psp|gamecube)(_libretro)?)"|"reicast_[^"]*"|"pcsx2_[^"]*"|"ppsspp_[^"]*"|"melonds_[^"]*"|"dolphin_[^"]*"|"stella_[^"]*"|"prosystem_[^"]*"|"handy_[^"]*"|"[^"]*\.(sfc|nes|gb|gbc|gba|z64|v64|n64|md|gen|smd|sms|gg|sg|cue|bin|iso|chd|pbp|m3u|gdi|cdi|cso|zso|nds|dsi|ids|gcm|ciso|gcz|rvz|wia|wbfs|dol|elf|a26|a78|lnx|lyx|bll)[^"]*"|"[^"]*\.o"'
 found=0
 while IFS= read -r file; do
   case "${file}" in

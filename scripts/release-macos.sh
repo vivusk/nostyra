@@ -35,7 +35,7 @@ DMG="$DIST/Nostyra-$VERSION-macos-universal.dmg"
 echo "▸ Checking prerequisites (version $VERSION)"
 CORE_PACKAGES=()
 CORE_LIBS=()
-while read -r package stem; do
+while read -r package stem _; do
     [ -n "$stem" ] || { echo "  ✗ scripts/own-cores.txt: no library stem for '$package'"; exit 1; }
     CORE_PACKAGES+=(-p "$package")
     CORE_LIBS+=("lib$stem.dylib")

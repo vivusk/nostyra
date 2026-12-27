@@ -22,7 +22,7 @@ while read -r package stem; do
   [[ -n $stem ]] || { echo "scripts/own-cores.txt: no library stem for '$package'" >&2; exit 1; }
   packages+=(-p "$package")
   stems+=("$stem")
-done < <(tr -d '\r' <scripts/own-cores.txt | grep -Ev '^[[:space:]]*(#|$)')
+done < <(tr -d '\r' <scripts/own-cores.txt | grep -Ev '^[[:space:]]*(#|$)|[[:space:]]desktop[[:space:]]*$')
 [[ ${#stems[@]} -gt 0 ]] || { echo "scripts/own-cores.txt lists no core" >&2; exit 1; }
 
 for target in aarch64-apple-ios aarch64-apple-ios-sim; do

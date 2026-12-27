@@ -66,6 +66,10 @@ pub const CONTENT_EEPROM_FILE_NAME: &str = "content.eeprom";
 /// (`CoreSpec::memory_cards`, kept equal by a runner test).
 pub const SECOND_CARD_FILE_NAME: &str = "pcsx-card2.mcd";
 
+/// Memory card in slot A of our GameCube core, which reads and writes it by itself
+/// (`CoreSpec::visible_save_file`, kept equal by a runner test). Dolphin has files of its own.
+pub const OWN_GAMECUBE_CARD_FILE_NAME: &str = "gamecube-card-a.raw";
+
 /// Memory cards of a Dreamcast game in the four controllers. Both cores read and write them by
 /// themselves and name them after the game (`<product>.A1.bin`; `CoreSpec::card_file_endings`,
 /// kept equal by a runner test).

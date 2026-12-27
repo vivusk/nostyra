@@ -3,7 +3,7 @@
 
 use crate::*;
 
-const OWN_CORES: [&CoreSpec; 12] = [
+const OWN_CORES: [&CoreSpec; 13] = [
     &NOSTYRA_SNES,
     &NOSTYRA_NES,
     &NOSTYRA_GB,
@@ -16,6 +16,7 @@ const OWN_CORES: [&CoreSpec; 12] = [
     &NOSTYRA_N64,
     &NOSTYRA_DREAMCAST,
     &NOSTYRA_PSP,
+    &NOSTYRA_GAMECUBE,
 ];
 
 fn ids(cores: &[&CoreSpec]) -> Vec<&'static str> {
@@ -61,6 +62,7 @@ fn own_cores_are_bundled_trials_without_quirks_of_the_old_cores() {
             multitap: core.multitap,
             memory_cards: core.memory_cards,
             savestates: core.savestates,
+            max_state_bytes: core.max_state_bytes,
             visible_save_file: core.visible_save_file,
             card_file_endings: core.card_file_endings,
             unsettled_save_ram: core.unsettled_save_ram,
@@ -94,6 +96,26 @@ fn packaging_list_names_every_bundled_core() {
     listed.sort_unstable();
     bundled.sort_unstable();
     assert_eq!(listed, bundled, "scripts/own-cores.txt and CORES differ");
+}
+
+/// The third word there keeps a core out of the packages for phones and the web.
+#[test]
+fn packaging_list_marks_the_cores_that_only_the_desktop_has() {
+    let listed: Vec<_> = include_str!("../../../scripts/own-cores.txt")
+        .lines()
+        .map(|line| line.split_whitespace().collect::<Vec<_>>())
+        .filter(|words| words.len() > 2 && words[0] != "#")
+        .collect();
+    let on_phones = |core: &&CoreSpec| ANDROID_OWN_CORES.iter().any(|own| own.id == core.id);
+    let expected: Vec<_> = OWN_CORES
+        .into_iter()
+        .filter(|core| !on_phones(core))
+        .collect();
+    assert_eq!(ids(&expected), ["nostyra_gamecube"]);
+    for (words, core) in listed.iter().zip(&expected) {
+        assert_eq!(words[1..], [core.library_stem, "desktop"]);
+    }
+    assert_eq!(listed.len(), expected.len());
 }
 
 /// What the menu offers is what the core declares: a core ignores a key or a value that it
@@ -142,12 +164,14 @@ fn only_three_own_cores_change_where_in_game_saves_go() {
 /// Rooms of our cores are as large as those of the default core, with the same devices.
 #[test]
 fn online_rooms_are_set_up_as_with_the_default_core() {
-    // Not online, and in its own rooms all four controllers are plugged in anyway.
-    let without_rooms = NOSTYRA_DREAMCAST.id;
-    assert_eq!(NOSTYRA_DREAMCAST.netplay, NetplaySupport::No);
+    // Not online, and in their own rooms all four controllers are plugged in anyway.
+    let without_rooms = [&NOSTYRA_DREAMCAST, &NOSTYRA_GAMECUBE];
+    for core in without_rooms {
+        assert_eq!(core.netplay, NetplaySupport::No);
+    }
     for core in OWN_CORES
         .into_iter()
-        .filter(|core| core.id != without_rooms)
+        .filter(|core| without_rooms.iter().all(|without| without.id != core.id))
     {
         for system in core.systems {
             let default = core_for_system(system).expect("default core");
@@ -192,11 +216,17 @@ fn what_only_our_ps1_core_knows_stays_its_own() {
     let found: Vec<_> = CORES.into_iter().filter(differs).collect();
     assert_eq!(
         ids(&found),
-        ["nostyra_psx", "nostyra_n64", "nostyra_dreamcast"]
+        [
+            "nostyra_psx",
+            "nostyra_n64",
+            "nostyra_dreamcast",
+            "nostyra_gamecube"
+        ]
     );
-    for core in [NOSTYRA_N64, NOSTYRA_DREAMCAST] {
+    for core in [NOSTYRA_N64, NOSTYRA_DREAMCAST, NOSTYRA_GAMECUBE] {
         let without_motors = CoreSpec {
             rumble: false,
+            visible_save_file: None,
             ..core
         };
         assert!(!differs(&&without_motors), "{}", core.id);
@@ -259,6 +289,7 @@ fn cores_for_system_lists_the_default_first() {
         ("n64", ["mupen64plus-next", "nostyra_n64"]),
         ("dreamcast", ["flycast", "nostyra_dreamcast"]),
         ("psp", ["ppsspp", "nostyra_psp"]),
+        ("gc", ["dolphin-emu", "nostyra_gamecube"]),
     ];
     for (system, cores) in expected {
         assert_eq!(ids(&cores_for_system(system)), cores, "{system}");

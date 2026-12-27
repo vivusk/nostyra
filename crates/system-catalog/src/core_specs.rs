@@ -17,8 +17,8 @@ use crate::netplay_core_multitap::{
 };
 use crate::netplay_spec_types::{NetplaySupport, SINGLE_PLAYER};
 use crate::own_core_specs::{
-    NOSTYRA_ATARI, NOSTYRA_DREAMCAST, NOSTYRA_GB, NOSTYRA_GBA, NOSTYRA_LYNX, NOSTYRA_N64,
-    NOSTYRA_NDS, NOSTYRA_NES, NOSTYRA_PSP, NOSTYRA_PSX, NOSTYRA_SEGA, NOSTYRA_SNES,
+    NOSTYRA_ATARI, NOSTYRA_DREAMCAST, NOSTYRA_GAMECUBE, NOSTYRA_GB, NOSTYRA_GBA, NOSTYRA_LYNX,
+    NOSTYRA_N64, NOSTYRA_NDS, NOSTYRA_NES, NOSTYRA_PSP, NOSTYRA_PSX, NOSTYRA_SEGA, NOSTYRA_SNES,
     PLAYSTATION_CARDS,
 };
 use crate::ps2_core_specs::PCEE2;
@@ -149,7 +149,7 @@ pub const MUPEN64PLUS_NEXT: CoreSpec = CoreSpec {
 };
 
 /// Every known core.
-pub const CORES: [&CoreSpec; 26] = [
+pub const CORES: [&CoreSpec; 27] = [
     &SNES9X,
     &MESEN,
     &MGBA,
@@ -176,4 +176,5 @@ pub const CORES: [&CoreSpec; 26] = [
     &NOSTYRA_N64,
     &NOSTYRA_DREAMCAST,
     &NOSTYRA_PSP,
+    &NOSTYRA_GAMECUBE,
 ];

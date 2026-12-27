@@ -6,16 +6,17 @@
 use serde::Serialize;
 
 use crate::shared_data_paths::{
-    is_card_file_name, CONTENT_EEPROM_FILE_NAME, OWN_CLOCK_FILE_NAME, RTC_FILE_NAME,
-    SECOND_CARD_FILE_NAME, SRAM_FILE_NAME,
+    is_card_file_name, CONTENT_EEPROM_FILE_NAME, OWN_CLOCK_FILE_NAME, OWN_GAMECUBE_CARD_FILE_NAME,
+    RTC_FILE_NAME, SECOND_CARD_FILE_NAME, SRAM_FILE_NAME,
 };
 
-const SAVE_FILES: [&str; 5] = [
+const SAVE_FILES: [&str; 6] = [
     SRAM_FILE_NAME,
     RTC_FILE_NAME,
     OWN_CLOCK_FILE_NAME,
     CONTENT_EEPROM_FILE_NAME,
     SECOND_CARD_FILE_NAME,
+    OWN_GAMECUBE_CARD_FILE_NAME,
 ];
 /// Files a core names after the ROM.
 const SAVE_ENDINGS: [&str; 2] = [".eeprom128", ".eeprom256"];

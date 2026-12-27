@@ -36,6 +36,7 @@ pub(crate) mod checks;
 /// GameCube / Wii on Dolphin (M14): same binary, same `CORE_LOCK`.
 #[path = "gamecube_wii_real_core/mod.rs"]
 mod gamecube_wii_real_core;
+pub(crate) use gamecube_wii_real_core::checks as gamecube_checks;
 
 /// The 16 bytes of the program as PPSSPP stores them.
 const ENCRYPTED_SAVE: u64 = 32;

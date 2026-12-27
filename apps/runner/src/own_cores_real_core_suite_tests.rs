@@ -15,12 +15,13 @@ use disc_image::test_pbp_image::{eboot, packed_disc};
 use disc_image::test_psp_containers::dvd_chd;
 use libretro_host::CoreSession;
 use system_catalog::{
-    CoreSpec, SaveStateQuality, NOSTYRA_ATARI, NOSTYRA_DREAMCAST, NOSTYRA_GB, NOSTYRA_GBA,
-    NOSTYRA_LYNX, NOSTYRA_N64, NOSTYRA_NDS, NOSTYRA_NES, NOSTYRA_PSP, NOSTYRA_PSX, NOSTYRA_SEGA,
-    NOSTYRA_SNES,
+    CoreSpec, SaveStateQuality, NOSTYRA_ATARI, NOSTYRA_DREAMCAST, NOSTYRA_GAMECUBE, NOSTYRA_GB,
+    NOSTYRA_GBA, NOSTYRA_LYNX, NOSTYRA_N64, NOSTYRA_NDS, NOSTYRA_NES, NOSTYRA_PSP, NOSTYRA_PSX,
+    NOSTYRA_SEGA, NOSTYRA_SNES,
 };
 
 use crate::dreamcast_real_core_checks_tests::{check_audio_flows, check_frames_and_input_pixels};
+use crate::nostyra_gamecube_session_tests::check_program;
 use crate::psp_real_core_suite_tests::check_reset_reboots;
 use crate::psp_real_core_suite_tests::checks as psp_checks;
 use crate::real_core_session_loader::{core_built, how_to_get, load_session};
@@ -113,10 +114,17 @@ fn run_rom(core: &'static CoreSpec, system: &str, rom: &Path) {
 }
 
 /// The Dreamcast. Its test program is silent, but looks at the stick and a trigger. And the
-/// PSP, whose core has no sound yet.
+/// PSP, whose core has no sound yet, and the GameCube with a program for Dolphin.
 fn check_without_run_ahead(core: &CoreSpec, mut session: CoreSession, dir: &Path) {
     if core.id == NOSTYRA_PSP.id {
         return check_psp(session, dir);
+    }
+    if core.id == NOSTYRA_GAMECUBE.id {
+        check_program(&mut session);
+        check_state_slots(&mut session, dir, true);
+        check_states_refused(&mut session, core.savestates);
+        session.reset();
+        return check_program(&mut session);
     }
     check_picture_and_input_from(&mut session, 0);
     check_frames_and_input_pixels(&mut session);
@@ -205,6 +213,12 @@ fn runner_real_core_suite_nostyra_dreamcast() {
     let files = ["gdi", "cue", "m3u"].map(|extension| format!("nostyra-test-dc.{extension}"));
     let discs = files.each_ref().map(|file| ("dreamcast", file.as_str()));
     run_suite(&NOSTYRA_DREAMCAST, &discs);
+}
+
+/// The program that Dolphin's suite runs, too. It draws the picture itself, in memory.
+#[test]
+fn runner_real_core_suite_nostyra_gamecube() {
+    run_suite(&NOSTYRA_GAMECUBE, &[("gc", "nostyra-test.dol")]);
 }
 
 /// The test disc as `.iso`, and that it plays, saves and goes on in every other format that a
