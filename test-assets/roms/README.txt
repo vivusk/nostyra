@@ -561,6 +561,30 @@ CHD / CSO / ZSO twins are built from the ISO in test code. RetroAchievements has
 (md5 of "NSTR_000.01" + the ELF) 11f4d27b1591e25cdb2edf0b0e0fdd6b. No Sony code or
 data; it never ran on real hardware.
 
+nostyra-test-ps2-cards.elf, nostyra-test-ps2-cards-old.elf — PlayStation 2 memory cards
+=======================================================================================
+
+Licence: GPL-3.0-or-later, like the rest of Nostyra; self-written, no PS2SDK
+Source:  ./src/build-nostyra-test-ps2-cards.py with ./src/ps2_card_program.py and
+         ./src/ps2_test_elf.py; byte-for-byte reproducible, prints both SHA1s
+Rebuild: python test-assets/roms/src/build-nostyra-test-ps2-cards.py
+SHA1:    nostyra-test-ps2-cards.elf      92a09ece69fd4feecf96b3c717e88a464eeefd6d
+         nostyra-test-ps2-cards-old.elf  88e43322845a5a59dfe926a20a92711d79287cad
+
+What they do: go through the functions of the memory card service that is built into the
+console (format, open, read, write, seek, list, change, delete, folders), check every
+answer, and leave NOSTYRA-TEST/data (3000 bytes) on the card. The first uses the newer
+modules (rom0:XMCMAN, rom0:XMCSERV), the other the older ones (rom0:MCMAN, rom0:MCSERV).
+The answers that count as right are those of these modules in PCEE2. Green: everything
+was right. Red: something was not.
+They only work on a card without a format, and stop with red at any other before they
+write anything.
+RAM: at EE 0x00108000 'NSTY', the frame counter, the order it is at, how many answers
+were wrong, the first wrong order, and what was there instead. The build script's
+--names lists the orders.
+Used by the tests of crates/nostyra-ps2. No Sony code or data; they never ran on real
+hardware.
+
 Frame counters in RAM (RetroAchievements tests, M15)
 =====================================================
 

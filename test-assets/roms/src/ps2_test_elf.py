@@ -54,9 +54,8 @@ def gif_packet(colour):
     return tag + b"".join(ad(r, v) for r, v in regs)
 
 
-def program():
-    """The loadable segment: code at BASE, the GIF packet at BASE + PACKET_OFFSET."""
-    a = Allegrex(BASE)
+def switch_on_screen(a):
+    """NTSC, one picture of 640x448 at address 0. Leaves GS_PRIV in T0."""
     a.li(V1, 2)  # SetGsCrt(interlace=1, mode=2 NTSC, ffmd=0 frame)
     a.li(A0, 1)
     a.li(A1, 2)
@@ -83,6 +82,12 @@ def program():
     a.li(T1, 0xFF25)  # PMODE: EN1, CRTMD, MMOD, ALP 0xFF
     a.sw(T1, 0x0000, T0)
     a.sw(ZERO, 0x0004, T0)
+
+
+def program():
+    """The loadable segment: code at BASE, the GIF packet at BASE + PACKET_OFFSET."""
+    a = Allegrex(BASE)
+    switch_on_screen(a)
     a.li(T2, UNCACHED | DEBUG_BLOCK)
     a.li(T1, 0x5954534E)  # 'NSTY'
     a.sw(T1, 0, T2)
