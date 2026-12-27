@@ -47,6 +47,9 @@ pub struct Recorder {
     /// Looks of the processor at the frame buffer in this field, and what came of others.
     pub(crate) peeks: u32,
     pub answers: Answers,
+    /// Operations on the bits of the picture that draws wanted, for a note about those that
+    /// blending cannot do.
+    pub(crate) operations: u16,
     /// The shape of the last draw, for the shader's key.
     shape: u32,
     /// From where to where the last copies for the television went, the newest first.
@@ -522,6 +525,9 @@ impl Gx {
         self.recorder.changed_vertex = false;
         self.recorder.changed_pixel = false;
         let mut raster = self.raster();
+        if let Some(operation) = raster.operation() {
+            self.recorder.operations |= 1 << operation;
+        }
         let fixed = self.has_fixed_alpha(&raster);
         // With blending the colour needs the shader's alpha.
         let alpha_after = fixed && raster.blend & (Raster::BLENDS | Raster::SUBTRACTS) != 0;

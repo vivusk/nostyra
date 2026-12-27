@@ -146,7 +146,7 @@ impl Hw {
 
     pub fn cycles_per_line(&self) -> u64 {
         let dots = if self.fifty() { 864 } else { 858 };
-        self.model.cycles_per_dot() * dots >> u32::from(self.progressive())
+        (self.model.cycles_per_dot() * dots) >> u32::from(self.progressive())
     }
 
     pub fn get32(&self, at: u32) -> u32 {

@@ -226,4 +226,40 @@ mod tests {
         );
         let _ = std::fs::remove_file(path);
     }
+
+    /// A disc of two layers, in a file that leaves out what is empty.
+    #[test]
+    fn the_second_layer_is_read() {
+        const BLOCK: usize = 0x20_0000;
+        const LAST: usize = 0x1_FB4E_0000 / BLOCK - 1;
+        let mut first = image(true);
+        // The partition reaches to the end of the disc.
+        let bytes = ((LAST + 1) * BLOCK - 0x5_8000) as u64;
+        first[0x5_02BC..0x5_02C0].copy_from_slice(&((bytes >> 2) as u32).to_be_bytes());
+        first.resize(BLOCK, 0);
+        let mut file = b"CISO".to_vec();
+        file.extend((BLOCK as u32).to_le_bytes());
+        file.resize(0x8000, 0);
+        // The first layer ends at 0x1_1830_0000.
+        let used = [0, 0x1_1840_0000 / BLOCK, LAST];
+        for block in used {
+            file[8 + block] = 1;
+        }
+        file.extend(&first);
+        for number in 1..used.len() as u8 {
+            file.extend(vec![number; BLOCK]);
+        }
+        let (mut disc, path) = open(&file, "layers.ciso");
+        let found = partitions(&mut disc, &first[..0x62]).expect("a partition");
+        let mut read = |at: usize| {
+            let mut data = [9; 4];
+            let at = (at - 0x5_8000) as u64;
+            found[0].read(&mut disc, at, &mut data).map(|()| data)
+        };
+        assert_eq!(read(used[1] * BLOCK), Ok([1; 4]));
+        assert_eq!(read((LAST + 1) * BLOCK - 4), Ok([2; 4]));
+        assert_eq!(read(LAST * BLOCK - 2), Ok([0, 0, 2, 2]));
+        assert!(read((LAST + 1) * BLOCK).is_err());
+        let _ = std::fs::remove_file(path);
+    }
 }

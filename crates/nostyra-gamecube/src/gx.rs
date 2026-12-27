@@ -498,6 +498,11 @@ impl Console {
         let used = self.gx.run(&stream, &mut self.ram, false);
         self.gx.stream = stream;
         self.gx.stream.drain(..used);
+        // From the eighth on they begin with an opposite, and are drawn as copies.
+        let operations = std::mem::take(&mut self.gx.recorder.operations) >> 8;
+        if operations != 0 {
+            self.note(|| format!("operations {operations:02X}00 on the picture's bits"));
+        }
         let mut flags = 0;
         if std::mem::take(&mut self.gx.finish) {
             flags |= 8;

@@ -132,9 +132,8 @@ pub fn target(raster: &Raster) -> wgpu::ColorTargetState {
         dst_factor: dst,
         operation,
     };
-    let operation = raster.logic && mode & 1 == 0 && mode & 2 != 0;
-    let blend = if operation {
-        logic(mode >> 12 & 15).map(|(src, dst)| {
+    let blend = if let Some(operation) = raster.operation() {
+        logic(operation).map(|(src, dst)| {
             let part = part(src, dst, wgpu::BlendOperation::Add);
             wgpu::BlendState {
                 color: part,

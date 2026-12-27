@@ -64,6 +64,12 @@ impl Raster {
     pub const SUBTRACTS: u32 = 1 << 11;
     pub const WRITES_DEPTH: u32 = 1 << 4;
 
+    /// What is done with the bits of the picture instead of blending.
+    pub fn operation(self) -> Option<u32> {
+        let mode = self.blend;
+        (self.logic && mode & Self::BLENDS == 0 && mode & 2 != 0).then_some(mode >> 12 & 15)
+    }
+
     /// Only a constant alpha, where a draw with this state has just been.
     fn for_alpha(self) -> Self {
         let mut depth = self.depth & !Self::WRITES_DEPTH;
@@ -194,5 +200,68 @@ impl Scene {
         self.work
             .iter()
             .any(|work| matches!(work, Work::Copy(copy) if copy.show))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_constant_alpha_follows_what_is_blended() {
+        let draw = |alpha_after, depth| Draw {
+            shader: Arc::new(ShaderKey::default()),
+            raster: Raster {
+                blend: Raster::BLENDS | Raster::WRITES_COLOUR,
+                depth,
+                alpha: true,
+                ..Raster::default()
+            },
+            vertex_block: 1,
+            pixel_block: 2,
+            textures: [TextureId::Memory(3); 8],
+            samplers: [4; 8],
+            scissor: [5; 4],
+            first_index: 6,
+            indices: 7,
+            vertices_at: 8,
+            alpha_after,
+        };
+        // Nearer, and written: the second draw is as near as the first.
+        let less = 1 << 1 | 1 | Raster::WRITES_DEPTH;
+        let mut scene = Scene::default();
+        let works = [draw(false, less), draw(true, less), draw(true, 7 << 1 | 1)];
+        scene.work.extend(works.map(Work::Draw));
+        scene.complete();
+        let draws: Vec<_> = scene
+            .work
+            .iter()
+            .filter_map(|work| match work {
+                Work::Draw(draw) => Some(draw),
+                _ => None,
+            })
+            .collect();
+        let of = |draw: &&Draw| {
+            (
+                draw.shader.fixed_alpha,
+                draw.raster.blend,
+                draw.raster.depth,
+            )
+        };
+        let blended = Raster::BLENDS | Raster::WRITES_COLOUR;
+        let seen: Vec<_> = draws.iter().map(of).collect();
+        assert_eq!(
+            seen,
+            [
+                (false, blended, less),
+                (false, blended, less),
+                (true, Raster::WRITES_ALPHA, 3 << 1 | 1),
+                (false, blended, 7 << 1 | 1),
+                (true, Raster::WRITES_ALPHA, 7 << 1 | 1),
+            ]
+        );
+        assert!(draws
+            .iter()
+            .all(|draw| draw.first_index == 6 && draw.indices == 7));
     }
 }
