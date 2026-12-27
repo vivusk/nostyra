@@ -333,6 +333,11 @@ impl Decoder {
             at += 1;
         }
         for step in &self.steps {
+            // Without numbers it is only passed over.
+            if step.count == 0 {
+                at += passed(step);
+                continue;
+            }
             let array = usize::from(step.array);
             step.run(Vertices {
                 data: data.get(at..).unwrap_or_default(),
@@ -410,7 +415,9 @@ mod tests {
         decoder.prepare(&cp, 0);
         decoder.decode(&cp, ram, data, count, 0, &mut out);
         assert_eq!(out.len(), count * VERTEX_HEAD);
-        out.chunks_exact(VERTEX_HEAD)
+        out.as_chunks::<VERTEX_HEAD>()
+            .0
+            .iter()
             .map(|vertex| {
                 let numbers = vertex.as_chunks::<4>().0;
                 std::array::from_fn(|i| f32::from_le_bytes(numbers[i]))
@@ -428,5 +435,17 @@ mod tests {
         let places: Vec<_> = made.iter().map(|v| [v[0], v[1], v[2]]).collect();
         let (one, two) = ([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]);
         assert_eq!(places, [one, two, two, one]);
+    }
+
+    #[test]
+    fn the_indices_of_tangents_are_only_passed_over() {
+        // A normal in bytes, sixty-fourths, with tangents and an index for each of the three.
+        let format = 1 | 1 << 9 | 1 << 10 | 1 << 31;
+        let registers = [(0x50, 1 << 9 | 2 << 11), (0x70, format), (0xB1, 9)];
+        let mut ram = vec![0; 64];
+        ram[..3].copy_from_slice(&[64, 128 + 64, 32]);
+        let made = vertices(&registers, &ram, &[7, 8, 9, 0, 5, 6, 1, 2, 3, 0, 5, 6], 2);
+        assert_eq!(made[0], [7.0, 8.0, 9.0, 1.0, -1.0, 0.5]);
+        assert_eq!(made[1], [1.0, 2.0, 3.0, 1.0, -1.0, 0.5]);
     }
 }
