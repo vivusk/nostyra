@@ -121,19 +121,36 @@ pub const fn address(format: u32, base: u32, width: u32, x: u32, y: u32) -> (usi
     ((block * 64 + word) as usize, shift)
 }
 
-/// A set of pages.
+/// A set of pages. The upper eight bits of all words of a page count for themselves:
+/// programs keep pictures there while they draw with the other 24.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct Pages([u64; PAGES / 64]);
+pub struct Pages([u64; PAGES / 32]);
+
+/// Which parts of the words a format uses: the lower 24 bits, the upper eight.
+const fn parts(format: u32) -> [bool; 2] {
+    match format {
+        CT24 | Z24 => [true, false],
+        T8H | T4HL | T4HH => [false, true],
+        _ => [true, true],
+    }
+}
 
 impl Pages {
     pub fn add(&mut self, page: u32) {
+        self.add_parts(page, [true, true]);
+    }
+
+    fn add_parts(&mut self, page: u32, parts: [bool; 2]) {
         let page = page as usize & (PAGES - 1);
-        self.0[page / 64] |= 1 << (page % 64);
+        for (part, used) in parts.into_iter().enumerate() {
+            self.0[part * (PAGES / 64) + page / 64] |= u64::from(used) << (page % 64);
+        }
     }
 
     pub fn has(&self, page: u32) -> bool {
         let page = page as usize & (PAGES - 1);
-        self.0[page / 64] >> (page % 64) & 1 != 0
+        let words = self.0[page / 64] | self.0[PAGES / 64 + page / 64];
+        words >> (page % 64) & 1 != 0
     }
 
     pub fn meets(&self, other: &Self) -> bool {
@@ -146,13 +163,8 @@ impl Pages {
         }
     }
 
-    /// The pages that both have.
-    pub fn both(&self, other: &Self) -> Self {
-        Self(std::array::from_fn(|i| self.0[i] & other.0[i]))
-    }
-
     pub fn is_empty(&self) -> bool {
-        self.0 == [0; PAGES / 64]
+        self.0 == [0; PAGES / 32]
     }
 
     /// The pages of a rectangle, right and bottom not included, of a picture.
@@ -168,9 +180,9 @@ impl Pages {
         for y in y0 >> page_y..=(y1 - 1) >> page_y {
             for x in x0 >> page_x..=(x1 - 1) >> page_x {
                 let page = (base >> 5) + y * across + x;
-                pages.add(page);
+                pages.add_parts(page, parts(format));
                 if more != 0 {
-                    pages.add(page + 1);
+                    pages.add_parts(page + 1, parts(format));
                 }
             }
         }

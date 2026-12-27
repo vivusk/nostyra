@@ -77,7 +77,8 @@ pub struct Pass {
     pub target: Target,
     /// Runs of shapes: shape, look, first corner, number of shapes, cut to a rectangle.
     pub runs: Vec<Run>,
-    /// Pages that its only shape both reads and writes. It reads what was there before.
+    /// Pages that its only shape reads, if it writes some of them too. It reads what was
+    /// there before.
     pub own: Pages,
 }
 

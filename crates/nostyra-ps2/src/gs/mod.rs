@@ -241,7 +241,10 @@ impl Gs {
                 self.stale[page as usize / 2] |= 0xFFFF_FFFF << (page % 2 * 32);
             }
         }
-        pass.own = self.touched.read.both(&self.touched.written);
+        // It reads nothing but the copy then, so that has to have everything.
+        if self.touched.read.meets(&self.touched.written) {
+            pass.own = self.touched.read;
+        }
         self.counts.passes += 1;
         self.scene.work.push(Work::Pass(pass));
         self.uploaded = Pages::default();
