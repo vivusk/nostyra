@@ -8,6 +8,7 @@ use crate::gs::gpu::Gpu;
 use crate::gs::memory::Pages;
 use crate::gs::scene::{Scene, Work};
 use crate::gs::Chip;
+use crate::player::Shown;
 
 /// Scenes that may wait for the drawing. More would only make the picture late; fewer
 /// would stop the machine whenever a new shader is made.
@@ -17,14 +18,6 @@ enum Job {
     Scene(Scene),
     /// Something else to do between two scenes.
     Other(Box<dyn FnOnce(&mut Gpu) + Send>),
-}
-
-/// A picture as the frontend wants it.
-pub struct Shown {
-    pub pixels: Vec<u32>,
-    pub size: [usize; 2],
-    /// Width by height on the television.
-    pub shape: f32,
 }
 
 /// The newest picture, if nobody took it yet.

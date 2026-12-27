@@ -2,7 +2,7 @@
 //! without translated code, and compares sound and everything else with the machine that
 //! just went on.
 //!
-//! `states <file> at=field [fields=600] [press=field:buttons,...] [card=file] [no-gpu]
+//! `states <file> at=field [fields=600] [press=field:buttons,...] [card=file] [no-gpu] [two-pads]
 //! [broken=how many damaged states to try] [keep=folder] [from=file] [with=folder]`
 //!
 //! `keep` writes the state, and the end and the sound of what followed; `with` goes on from
@@ -20,6 +20,8 @@ struct Setting {
     card: Option<Vec<u8>>,
     presses: Vec<(u64, u16)>,
     draws: bool,
+    /// The second pad is there, too, as with the players of the app.
+    two_pads: bool,
 }
 
 impl Setting {
@@ -31,6 +33,7 @@ impl Setting {
         }
         console.open(&self.path)?;
         console.side.insert_card(0, self.card.clone());
+        console.side.held[1].plugged = self.two_pads;
         Ok(console)
     }
 
@@ -158,6 +161,7 @@ fn main() -> Result<(), String> {
             })
             .collect(),
         draws: !arguments.iter().any(|a| a == "no-gpu"),
+        two_pads: arguments.iter().any(|a| a == "two-pads"),
     };
     let (at, fields) = (number("at", 600), number("fields", 600));
 

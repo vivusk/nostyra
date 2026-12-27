@@ -21,6 +21,12 @@ wgpu.workspace = true
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 pollster.workspace = true
 
+# In a page the graphics card and what comes back from it need promises.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.129"
+wasm-bindgen-futures = "=0.4.79"
+web-sys = { version = "=0.3.106", features = ["OffscreenCanvas"] }
+
 [dev-dependencies]
 nostyra-core-kit = { workspace = true, features = ["describe"] }
 

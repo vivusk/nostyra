@@ -19,9 +19,9 @@ pub mod hardware;
 mod ipu;
 pub mod jit;
 pub mod kernel;
-#[cfg(not(target_arch = "wasm32"))]
 mod libretro_core;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(target_arch = "wasm32")]
+mod page;
 pub mod player;
 pub mod screen;
 mod services;

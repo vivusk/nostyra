@@ -2,11 +2,23 @@
 //! memory card.
 
 use std::path::{Path, PathBuf};
-use std::sync::PoisonError;
 
 use crate::console::{Console, Way};
-use crate::drawing::{Drawing, Newest, Shown};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::drawing::{Drawing, Newest};
+#[cfg(not(target_arch = "wasm32"))]
 use crate::gs::gpu::Gpu;
+use crate::gs::Chip;
+#[cfg(target_arch = "wasm32")]
+use crate::page::{self, Drawing};
+
+/// A picture as the frontend wants it.
+pub struct Shown {
+    pub pixels: Vec<u32>,
+    pub size: [usize; 2],
+    /// Width by height on the television.
+    pub shape: f32,
+}
 
 /// In the game's save folder: the card in the first slot, as other programs have it, with
 /// the bytes for checks behind every page.
@@ -14,6 +26,7 @@ pub const CARD_FILE: &str = "ps2-card-1.ps2";
 
 pub struct Player {
     pub console: Console,
+    #[cfg(not(target_arch = "wasm32"))]
     newest: Newest,
     pub shown: Shown,
     pub sound: Vec<i16>,
@@ -36,15 +49,24 @@ impl Player {
     pub fn open(path: &Path) -> Result<Self, String> {
         let mut console = start(path)?;
         console.side.insert_card(0, None);
+        #[cfg(not(target_arch = "wasm32"))]
         let newest = Newest::default();
-        let drawing = Gpu::new()
-            .and_then(|gpu| Drawing::new(gpu, newest.clone()).map_err(|e| e.to_string()))
-            .map_err(|e| format!("The graphics card cannot be used: {e}"))?;
-        console.gs.chip = Some(Box::new(drawing));
+        #[cfg(not(target_arch = "wasm32"))]
+        let drawing =
+            Gpu::new().and_then(|gpu| Drawing::new(gpu, newest.clone()).map_err(|e| e.to_string()));
+        #[cfg(target_arch = "wasm32")]
+        let drawing = Drawing::new().ok_or("it is not there");
+        let drawing = drawing.map_err(|e| format!("The graphics card cannot be used: {e}"))?;
+        console.gs.chip = Some(Box::new(drawing) as Box<dyn Chip + Send>);
         Ok(Self {
             console,
+            #[cfg(not(target_arch = "wasm32"))]
             newest,
             shown: Shown {
+                // In a page pictures never come here.
+                #[cfg(target_arch = "wasm32")]
+                pixels: Vec::new(),
+                #[cfg(not(target_arch = "wasm32"))]
                 pixels: vec![0; 640 * 448],
                 size: [640, 448],
                 shape: 4.0 / 3.0,
@@ -59,9 +81,23 @@ impl Player {
     pub fn run_field(&mut self) {
         self.console.run_field();
         self.sound.append(&mut self.console.take_sound());
-        let mut newest = self.newest.lock().unwrap_or_else(PoisonError::into_inner);
+        self.take_picture();
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn take_picture(&mut self) {
+        let newest = self.newest.lock();
+        let mut newest = newest.unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(shown) = newest.take() {
             self.shown = shown;
+        }
+    }
+
+    /// The picture is on the canvas already.
+    #[cfg(target_arch = "wasm32")]
+    fn take_picture(&mut self) {
+        if let Some((size, shape)) = page::shown().filter(|(size, _)| size[0] * size[1] != 0) {
+            (self.shown.size, self.shown.shape) = (size, shape);
         }
     }
 

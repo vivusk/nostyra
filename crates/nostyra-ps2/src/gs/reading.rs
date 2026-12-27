@@ -2,7 +2,9 @@
 //! chip's memory. Where it cannot be waited for, as in a page, it is asked, and until the
 //! answer is there the program sees what it saw last.
 
+use std::future::{poll_fn, Future};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::task::{Poll, Waker};
 
 use super::gpu::Gpu;
 use super::memory::{Pages, BLOCKS, PAGES};
@@ -31,8 +33,14 @@ pub(super) fn ranges(pages: &Pages) -> Vec<(u64, u64)> {
 pub(super) struct Asked {
     pages: Pages,
     buffer: wgpu::Buffer,
-    /// Whether they are there; false if that failed.
-    done: Arc<Mutex<Option<bool>>>,
+    done: Done,
+}
+
+/// Whether an answer is there, or false if that failed; and who waits for it.
+type Done = Arc<Mutex<(Option<bool>, Option<Waker>)>>;
+
+fn look(done: &Done) -> std::sync::MutexGuard<'_, (Option<bool>, Option<Waker>)> {
+    done.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Gpu {
@@ -66,10 +74,14 @@ impl Gpu {
 
     pub(super) fn ask_for(&mut self, pages: &Pages) {
         let buffer = self.copy_out(&self.buffers.memory, &ranges(pages));
-        let done = Arc::new(Mutex::new(None));
+        let done = Done::default();
         let tell = done.clone();
         buffer.map_async(wgpu::MapMode::Read, .., move |result| {
-            *tell.lock().unwrap_or_else(PoisonError::into_inner) = Some(result.is_ok());
+            let mut tell = look(&tell);
+            tell.0 = Some(result.is_ok());
+            if let Some(waker) = tell.1.take() {
+                waker.wake();
+            }
         });
         self.asked.push_back(Asked {
             pages: *pages,
@@ -78,14 +90,29 @@ impl Gpu {
         });
     }
 
+    /// Everything that was asked for so far has an answer.
+    #[cfg_attr(not(target_arch = "wasm32"), expect(dead_code))]
+    pub(crate) fn answers_come(&self) -> impl Future<Output = ()> + use<> {
+        let all: Vec<Done> = self.asked.iter().map(|asked| asked.done.clone()).collect();
+        poll_fn(move |context| {
+            for done in &all {
+                let mut done = look(done);
+                if done.0.is_none() {
+                    done.1 = Some(context.waker().clone());
+                    return Poll::Pending;
+                }
+            }
+            Poll::Ready(())
+        })
+    }
+
     /// The oldest answer, if it is there.
     pub(super) fn next_answer(&mut self) -> Option<(Pages, Option<Vec<u8>>)> {
         self.asked.front()?;
         // In a page the browser does this by itself.
         let _ = self.device.poll(wgpu::PollType::Poll);
         let asked = self.asked.front()?;
-        let done = *asked.done.lock().unwrap_or_else(PoisonError::into_inner);
-        let arrived = done?;
+        let arrived = look(&asked.done).0?;
         let asked = self.asked.pop_front()?;
         let data = arrived.then(|| asked.buffer.get_mapped_range(..).ok().map(|d| d.to_vec()));
         Some((asked.pages, data.flatten()))

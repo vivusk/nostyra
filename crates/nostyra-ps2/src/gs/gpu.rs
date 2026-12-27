@@ -127,18 +127,17 @@ fn entry(binding: u32, ty: wgpu::BufferBindingType, moves: bool) -> wgpu::BindGr
 const READ: wgpu::BufferBindingType = wgpu::BufferBindingType::Storage { read_only: true };
 const WRITTEN: wgpu::BufferBindingType = wgpu::BufferBindingType::Storage { read_only: false };
 
-#[cfg(not(target_arch = "wasm32"))]
-fn instance() -> wgpu::Instance {
+pub(crate) fn instance() -> wgpu::Instance {
     wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle().with_env())
 }
 
 impl Gpu {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn new() -> Result<Self, String> {
-        pollster::block_on(Self::open(&instance()))
+        pollster::block_on(Self::open(&instance())).map(|(gpu, _)| gpu)
     }
 
-    pub async fn open(instance: &wgpu::Instance) -> Result<Self, String> {
+    pub async fn open(instance: &wgpu::Instance) -> Result<(Self, wgpu::Adapter), String> {
         let options = wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             ..Default::default()
@@ -153,7 +152,7 @@ impl Gpu {
         let device = adapter.request_device(&descriptor).await;
         let (device, queue) = device.map_err(|e| e.to_string())?;
         let name = format!("{} ({:?})", info.name, info.backend);
-        Ok(Self::with_device(device, queue, name))
+        Ok((Self::with_device(device, queue, name), adapter))
     }
 
     fn with_device(device: wgpu::Device, queue: wgpu::Queue, name: String) -> Self {
@@ -226,6 +225,12 @@ impl Gpu {
             queue,
             name,
         }
+    }
+
+    /// The colours of the picture on the television, line by line.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn picture(&self) -> &wgpu::Buffer {
+        &self.buffers.shown
     }
 
     /// Waits until everything is drawn.
