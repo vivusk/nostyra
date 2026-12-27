@@ -75,13 +75,22 @@ pub const fn ends_block(code: u32) -> bool {
 /// another unit, or its delay slot (`slot`) holds something that cannot be there.
 pub const fn stands_alone(code: u32, slot: u32) -> bool {
     let op = Op(code);
-    branches(code) && (matches!(op.kind(), 16 | 18) || ends_block(slot))
+    branches(code) && (matches!(op.kind(), 16 | 18) || !Op(slot).is_plain() && ends_block(slot))
 }
 
 /// The cycles an instruction costs. The processor starts up to two instructions a cycle,
 /// but waits for memory and results; on the whole that is about one a cycle for simple
 /// instructions.
+#[inline(always)]
 pub const fn cycles(code: u32) -> u32 {
+    let op = Op(code);
+    if op.is_plain() {
+        return 1;
+    }
+    cost(code)
+}
+
+const fn cost(code: u32) -> u32 {
     let op = Op(code);
     match op.kind() {
         0 => match op.function() {
@@ -105,5 +114,63 @@ pub const fn cycles(code: u32) -> u32 {
             _ => 1,
         },
         _ => 1,
+    }
+}
+
+/// For each instruction, by `Op::index`: it costs one cycle and never ends a block, so
+/// nothing about it needs a closer look.
+const PLAIN: [bool; 128] = {
+    let mut plain = [false; 128];
+    let mut index = 0;
+    while index < 128 {
+        plain[index] = match index {
+            // Branches, coprocessors, the second group of multiplications.
+            0..=7 | 16..=23 | 28 => false,
+            // jr, jalr, syscall, break, multiplications and divisions.
+            72 | 73 | 76 | 77 | 88..=91 => false,
+            _ => true,
+        };
+        index += 1;
+    }
+    plain
+};
+
+impl Op {
+    /// The instruction's kind, and for the kind 0 its function behind the others.
+    #[inline(always)]
+    pub const fn index(self) -> usize {
+        match self.kind() {
+            0 => 64 + self.function() as usize,
+            kind => kind as usize,
+        }
+    }
+
+    #[inline(always)]
+    pub const fn is_plain(self) -> bool {
+        PLAIN[self.index()]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_instructions_and_branches_cost_one_cycle_and_plain_ones_end_no_block() {
+        for index in 0..128u32 {
+            for rest in [0, 0x0210_0000, 0x0100_0000, 0x001F_FFC0, 0x03FF_FFC0] {
+                let code = if index < 64 {
+                    index << 26 | rest
+                } else {
+                    (index - 64) | rest
+                };
+                if Op(code).is_plain() {
+                    assert!(!ends_block(code), "{code:08X}");
+                }
+                if Op(code).is_plain() || branches(code) {
+                    assert_eq!(cost(code), 1, "{code:08X}");
+                }
+            }
+        }
     }
 }

@@ -15,13 +15,21 @@ impl Console {
         for count in 0..LONGEST {
             let pc = self.cpu.pc;
             let code = self.code_at(pc);
-            if branches(code) && count > 0 && stands_alone(code, self.code_at(pc.wrapping_add(4))) {
+            if Op(code).is_plain() {
+                self.cpu.slice -= 1;
+                self.cpu.pc = pc.wrapping_add(4);
+                self.execute(code);
+                continue;
+            }
+            if branches(code) {
+                let slot = self.code_at(pc.wrapping_add(4));
+                if count == 0 || !stands_alone(code, slot) {
+                    self.cpu.slice -= 1;
+                    self.branch(code, slot, pc);
+                }
                 return;
             }
             self.cpu.slice -= cycles(code) as i32;
-            if branches(code) {
-                return self.branch(code, pc);
-            }
             self.cpu.pc = pc.wrapping_add(4);
             self.execute(code);
             if ends_block(code) {
@@ -31,14 +39,13 @@ impl Console {
     }
 
     /// A branch with its delay slot.
-    fn branch(&mut self, code: u32, pc: u32) {
+    fn branch(&mut self, code: u32, slot: u32, pc: u32) {
         let (goal, likely) = self.goal(code, pc);
         let after = pc.wrapping_add(8);
         if goal.is_none() && likely {
             self.cpu.pc = after;
             return;
         }
-        let slot = self.code_at(pc.wrapping_add(4));
         self.cpu.slice -= cycles(slot) as i32;
         self.cpu.pc = goal.unwrap_or(after);
         self.execute(slot);
