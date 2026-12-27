@@ -22,6 +22,12 @@ use std::time::Instant;
 /// The graphics card, and how many pictures are still to be told about.
 struct Shared(Arc<Mutex<Gpu>>, u32);
 
+impl Shared {
+    fn gpu(&self) -> std::sync::MutexGuard<'_, Gpu> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
 impl Chip for Shared {
     fn draw(&mut self, scene: Scene) {
         if self.1 > 0 {
@@ -33,11 +39,14 @@ impl Chip for Shared {
             .unwrap_or_else(PoisonError::into_inner)
             .draw(scene);
     }
-    fn read(&mut self, pages: &Pages, memory: &mut [u32]) -> bool {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .read(pages, memory)
+    fn read(&mut self, pages: &Pages) -> Option<Vec<u8>> {
+        self.gpu().read(pages)
+    }
+    fn ask(&mut self, pages: &Pages) {
+        self.gpu().ask(pages);
+    }
+    fn answer(&mut self) -> Option<(Pages, Option<Vec<u8>>)> {
+        self.gpu().answer()
     }
 }
 

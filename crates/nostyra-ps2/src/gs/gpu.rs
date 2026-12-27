@@ -1,16 +1,16 @@
 //! Draws scenes with wgpu, which runs on every platform and in browsers. The graphics
 //! chip's memory is one buffer, and everything is done to it by compute shaders.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use super::bins::{Bins, Tiles, PREPARED_WORDS};
-use super::memory::{Pages, PAGES, WORDS};
+use super::memory::{Pages, WORDS};
+use super::reading::{ranges, Asked};
 use super::scene::{Corner, Look, Move, Scene, Show, Upload, Work, LOOK_WORDS};
 use super::shader::{self, Kind};
 use super::Chip;
 use crate::time::seconds as now;
 
-const PAGE_BYTES: usize = 8192;
 const BLOCK: u64 = 256;
 /// The widest picture times the highest.
 const SHOWN: u64 = 1024 * 1024 * 4;
@@ -67,8 +67,8 @@ struct Pipelines {
     draw: HashMap<Kind, wgpu::ComputePipeline>,
 }
 
-struct Buffers {
-    memory: wgpu::Buffer,
+pub(super) struct Buffers {
+    pub(super) memory: wgpu::Buffer,
     uniforms: Growing,
     corners: Growing,
     shapes: Growing,
@@ -90,10 +90,12 @@ pub struct Gpu {
     work_layout: wgpu::BindGroupLayout,
     show_layout: wgpu::BindGroupLayout,
     pipelines: Pipelines,
-    buffers: Buffers,
+    pub(super) buffers: Buffers,
     bins: Bins,
     pub shown_size: [u32; 2],
-    /// Milliseconds of the graphics card for the last scenes, if it is measured.
+    /// Whether programs that look at what was drawn wait for it. Never so in a page.
+    pub waits: bool,
+    pub(super) asked: VecDeque<Asked>,
     pub cost: Cost,
 }
 
@@ -215,6 +217,8 @@ impl Gpu {
             bins: Bins::default(),
             shown_size: [0; 2],
             cost: Cost::default(),
+            waits: true,
+            asked: VecDeque::new(),
             device,
             queue,
             name,
@@ -235,29 +239,7 @@ impl Gpu {
         if size == 0 {
             return None;
         }
-        self.fetch(&self.buffers.shown, &[(0, size)], size)
-    }
-
-    /// Puts ranges of a buffer one behind the other and waits for them.
-    #[cfg(not(target_arch = "wasm32"))]
-    fn fetch(&self, from: &wgpu::Buffer, ranges: &[(u64, u64)], size: u64) -> Option<Vec<u8>> {
-        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("fetched"),
-            size,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut encoder = self.device.create_command_encoder(&Default::default());
-        let mut to = 0;
-        for (at, count) in ranges {
-            encoder.copy_buffer_to_buffer(from, *at, &buffer, to, *count);
-            to += count;
-        }
-        self.queue.submit([encoder.finish()]);
-        buffer.map_async(wgpu::MapMode::Read, .., |_| {});
-        self.wait();
-        let data = buffer.get_mapped_range(..).ok()?;
-        Some(data.to_vec())
+        self.fetch(&self.buffers.shown, &[(0, size)])
     }
 
     fn group(&self, layout: &wgpu::BindGroupLayout, buffers: &[&wgpu::Buffer]) -> wgpu::BindGroup {
@@ -344,19 +326,6 @@ struct Step<'a> {
     group: &'a wgpu::BindGroup,
     uniform: u32,
     size: [u32; 2],
-}
-
-/// The bytes of a set of pages: beginning and length, neighbours joined.
-fn ranges(pages: &Pages) -> Vec<(u64, u64)> {
-    let mut ranges: Vec<(u64, u64)> = Vec::new();
-    for page in (0..PAGES).filter(|page| pages.has(*page as u32)) {
-        let at = (page * PAGE_BYTES) as u64;
-        match ranges.last_mut() {
-            Some((start, size)) if *start + *size == at => *size += PAGE_BYTES as u64,
-            _ => ranges.push((at, PAGE_BYTES as u64)),
-        }
-    }
-    ranges
 }
 
 /// Fills the uniform blocks of a scene.
@@ -591,25 +560,24 @@ impl Chip for Gpu {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn read(&mut self, pages: &Pages, memory: &mut [u32]) -> bool {
-        let list: Vec<usize> = (0..PAGES).filter(|page| pages.has(*page as u32)).collect();
-        let ranges = ranges(pages);
-        let size = (list.len() * PAGE_BYTES) as u64;
-        let Some(bytes) = self.fetch(&self.buffers.memory, &ranges, size) else {
-            return false;
-        };
-        for (page, bytes) in list.iter().zip(bytes.as_chunks::<PAGE_BYTES>().0) {
-            let from = page * PAGE_BYTES / 4;
-            for (word, bytes) in memory[from..].iter_mut().zip(bytes.as_chunks::<4>().0) {
-                *word = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
-            }
+    fn read(&mut self, pages: &Pages) -> Option<Vec<u8>> {
+        if !self.waits {
+            return None;
         }
-        true
+        self.fetch(&self.buffers.memory, &ranges(pages))
     }
 
     /// A page cannot wait for the graphics card.
     #[cfg(target_arch = "wasm32")]
-    fn read(&mut self, _: &Pages, _: &mut [u32]) -> bool {
-        false
+    fn read(&mut self, _: &Pages) -> Option<Vec<u8>> {
+        None
+    }
+
+    fn ask(&mut self, pages: &Pages) {
+        self.ask_for(pages);
+    }
+
+    fn answer(&mut self) -> Option<(Pages, Option<Vec<u8>>)> {
+        self.next_answer()
     }
 }

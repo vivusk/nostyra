@@ -60,6 +60,7 @@ impl Gs {
 
     /// The end of a field: hands everything over, with the picture to show.
     pub fn end_field(&mut self) {
+        self.take_answers();
         self.close();
         self.uploaded = Pages::default();
         if let Some(show) = self.show() {

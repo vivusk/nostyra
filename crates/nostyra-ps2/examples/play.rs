@@ -1,6 +1,6 @@
 //! Runs a disc or a program without a window and says what happened.
 //!
-//! `play <file> [press=field:buttons,...] [fields=600] [every=60] [out=folder] [translated] [no-gpu]
+//! `play <file> [press=field:buttons,...] [fields=600] [every=60] [out=folder] [translated] [no-gpu] [never-waits]
 //! [dump=file for main memory] [state]
 //! [interpret=field from which on nothing is translated] [card=file for the memory card] [sound=file.wav] [scene=field to list what is drawn in it, with at=x,y only there]`
 
@@ -21,6 +21,12 @@ struct Shared(
     Option<(i32, i32)>,
 );
 
+impl Shared {
+    fn gpu(&self) -> std::sync::MutexGuard<'_, (Gpu, f64)> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
 impl Chip for Shared {
     fn draw(&mut self, scene: Scene) {
         if self.1.load(std::sync::atomic::Ordering::Relaxed) {
@@ -34,12 +40,14 @@ impl Chip for Shared {
         gpu.0.draw(scene);
         gpu.1 += begun.elapsed().as_secs_f64();
     }
-    fn read(&mut self, pages: &Pages, memory: &mut [u32]) -> bool {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .0
-            .read(pages, memory)
+    fn read(&mut self, pages: &Pages) -> Option<Vec<u8>> {
+        self.gpu().0.read(pages)
+    }
+    fn ask(&mut self, pages: &Pages) {
+        self.gpu().0.ask(pages);
+    }
+    fn answer(&mut self) -> Option<(Pages, Option<Vec<u8>>)> {
+        self.gpu().0.answer()
     }
 }
 
@@ -70,7 +78,8 @@ fn main() -> Result<(), String> {
     let gpu = if has("no-gpu") {
         None
     } else {
-        let gpu = Gpu::new()?;
+        let mut gpu = Gpu::new()?;
+        gpu.waits = !has("never-waits");
         println!("{}", gpu.name);
         let gpu = Arc::new(Mutex::new((gpu, 0.0)));
         console.gs.chip = Some(Box::new(Shared(gpu.clone(), telling.clone(), at)));

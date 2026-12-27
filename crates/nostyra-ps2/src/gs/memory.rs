@@ -163,6 +163,15 @@ impl Pages {
         }
     }
 
+    /// Takes pages out, both parts of them.
+    pub fn remove(&mut self, other: &Self) {
+        for i in 0..PAGES / 64 {
+            let gone = other.0[i] | other.0[PAGES / 64 + i];
+            self.0[i] &= !gone;
+            self.0[PAGES / 64 + i] &= !gone;
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.0 == [0; PAGES / 32]
     }

@@ -8,6 +8,7 @@ pub mod gpu;
 mod kick;
 mod look;
 pub mod memory;
+mod reading;
 pub mod registers;
 pub mod scene;
 pub mod shader;
@@ -23,8 +24,12 @@ use transfer::Transfer;
 pub trait Chip {
     /// Takes everything there is to draw.
     fn draw(&mut self, scene: Scene);
-    /// Brings some pages of the chip's memory, after everything drawn so far.
-    fn read(&mut self, pages: &Pages, memory: &mut [u32]) -> bool;
+    /// Brings some pages of the chip's memory, one behind the other, after everything drawn
+    /// so far. None if it cannot be waited for; then it can be asked.
+    fn read(&mut self, pages: &Pages) -> Option<Vec<u8>>;
+    fn ask(&mut self, pages: &Pages);
+    /// Pages that it was asked for, once they are there; without data if that failed.
+    fn answer(&mut self) -> Option<(Pages, Option<Vec<u8>>)>;
 }
 
 pub struct Gs {
@@ -34,6 +39,8 @@ pub struct Gs {
     pub memory: Vec<u32>,
     /// Blocks that the graphics card has drawn to since: `memory` is out of date there.
     stale: Vec<u64>,
+    /// Pages that the graphics card was asked for and has not drawn to since.
+    asked: Pages,
     clut: Vec<u16>,
     clut_bases: [u32; 2],
     /// Goes up when the colours change.
@@ -82,6 +89,7 @@ impl Gs {
             },
             memory: vec![0; WORDS],
             stale: vec![0; BLOCKS as usize / 64],
+            asked: Pages::default(),
             clut: vec![0; 512],
             clut_bases: [0; 2],
             clut_version: 0,
@@ -241,6 +249,7 @@ impl Gs {
                 self.stale[page as usize / 2] |= 0xFFFF_FFFF << (page % 2 * 32);
             }
         }
+        self.asked.remove(&self.touched.written);
         // It reads nothing but the copy then, so that has to have everything.
         if self.touched.read.meets(&self.touched.written) {
             pass.own = self.touched.read;
@@ -270,30 +279,5 @@ impl Gs {
     pub(crate) fn made_fresh(&mut self, block: u32) {
         let block = (block & (BLOCKS - 1)) as usize;
         self.stale[block / 64] &= !(1 << (block % 64));
-    }
-
-    /// Brings `memory` up to date in these pages.
-    pub fn refresh(&mut self, pages: &Pages) {
-        let mut old = Pages::default();
-        for page in 0..memory::PAGES as u32 {
-            let word = self.stale[page as usize / 2] >> (page % 2 * 32);
-            if pages.has(page) && word & 0xFFFF_FFFF != 0 {
-                old.add(page);
-            }
-        }
-        if old.is_empty() {
-            return;
-        }
-        self.flush();
-        if let Some(chip) = &mut self.chip {
-            if !chip.read(&old, &mut self.memory) {
-                return;
-            }
-        }
-        for page in 0..memory::PAGES as u32 {
-            if old.has(page) {
-                self.stale[page as usize / 2] &= !(0xFFFF_FFFF << (page % 2 * 32));
-            }
-        }
     }
 }
