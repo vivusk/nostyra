@@ -345,14 +345,18 @@ the Nostyra core there.
 | Nintendo DS | melonDS DS (desktop only) | Nostyra DS |
 | Dreamcast | Flycast (desktop only) | Nostyra Dreamcast |
 | PSP | PPSSPP (desktop only) | Nostyra PSP |
-| GameCube (not Wii) | Dolphin (desktop only) | Nostyra GameCube (not on iPhone and iPad) |
+| GameCube | Dolphin (desktop only) | Nostyra GameCube (not on iPhone and iPad) |
+| Wii (desktop only) | Dolphin | Nostyra GameCube |
+| PlayStation 2 (desktop only) | PCEE2 | Nostyra PS2 |
 
 - **Switch**: **Settings → Emulation**, under **Core per system**. The choice is per system, not per game, and counts
   from the next Play. Nostyra cores come with the app; there is nothing to download.
 - **Go back**: pick the core marked "default" in the same place.
-- **In-game saves are shared**: a save made in the game itself goes on in the other core, both ways. There are two
-  exceptions: PPSSPP loads the saves of Nostyra PSP, but not the other way round ([why](#nostyra-psp-experimental)), and
-  Nostyra GameCube takes over Dolphin's saves only once ([how](#nostyra-gamecube-experimental)).
+- **In-game saves are shared**: a save made in the game itself goes on in the other core, both ways. There are three
+  exceptions: PPSSPP loads the saves of Nostyra PSP, but not the other way round ([why](#nostyra-psp-experimental));
+  Nostyra GameCube takes over Dolphin's saves only once ([how](#nostyra-gamecube-experimental), also for
+  [Wii games](#wii-games-with-nostyra-gamecube-experimental)); and Nostyra PS2 has memory cards of its own
+  ([more](#nostyra-ps2-experimental)).
 - **A backup comes first**: before a game's save meets another core for the first time, Nostyra copies it in the
   game's save folder as `<file>.before-import-<core>`, for example `save.srm.before-import-nostyra_snes`. There is one
   copy per core, made the first time only and never renewed. To return to it, quit the game and put the copy in place
@@ -378,7 +382,10 @@ Known limits:
 - **Dreamcast: a save state of Nostyra Dreamcast holds all four memory cards.** Loading one or Continue takes them back
   to that time. See [Nostyra Dreamcast](#nostyra-dreamcast-experimental).
 - **GameCube: a save state of Nostyra GameCube holds the memory card**, and what you save there does not reach Dolphin.
-  Read [Nostyra GameCube](#nostyra-gamecube-experimental) before you switch.
+  Read [Nostyra GameCube](#nostyra-gamecube-experimental) before you switch. The same is true of
+  [Wii games](#wii-games-with-nostyra-gamecube-experimental) and their saves.
+- **PlayStation 2: a save state of Nostyra PS2 holds the memory card**, and the card is not the one PCEE2 uses.
+  Read [Nostyra PS2](#nostyra-ps2-experimental) before you switch.
 - **PSP: encrypted games and saves cannot be read** with Nostyra PSP.
   Read [Nostyra PSP](#nostyra-psp-experimental) before you switch.
 - **SNES games with a clock in the cartridge** (a handful): each core keeps its own time. The save itself is shared.
@@ -411,7 +418,7 @@ Known limits:
 Plain TOML files under `<data dir>/config/` (`%APPDATA%\Nostyra\data\config` on Windows),
 lowest precedence first: `global.toml`, `system/<system>.toml` (`snes`, `nes`, `gb`, `gbc`, `gba`, `n64`,
 `genesis`, `sms`, `gg`, `sg1000`, `psx`, `ps2`, `dreamcast`, `psp`, `nds`, `gc`, `wii`, `atari2600`, `atari7800`, `lynx`), `core/<core>.toml` (`snes9x`, `mesen`, `mgba` — shared by `gb`, `gbc`
-and `gba`, `mupen64plus-next`, `genesis_plus_gx` — shared by the four Sega systems, `pcsx-rearmed`, `flycast`, `ppsspp`, `melonds_ds`, `dolphin-emu` — shared by `gc` and `wii`, `stella`, `prosystem`, `handy`, `pcee2`, and `nostyra_snes`, `nostyra_nes`, `nostyra_gb`, `nostyra_gba`, `nostyra_sega`, `nostyra_atari`, `nostyra_lynx`, `nostyra_psx`, `nostyra_n64`, `nostyra_nds`, `nostyra_dreamcast`, `nostyra_psp`, `nostyra_gamecube` for the Nostyra cores), `game/<system>/<ROM name> [<ID>].toml` (same name
+and `gba`, `mupen64plus-next`, `genesis_plus_gx` — shared by the four Sega systems, `pcsx-rearmed`, `flycast`, `ppsspp`, `melonds_ds`, `dolphin-emu` — shared by `gc` and `wii`, `stella`, `prosystem`, `handy`, `pcee2`, and `nostyra_snes`, `nostyra_nes`, `nostyra_gb`, `nostyra_gba`, `nostyra_sega`, `nostyra_atari`, `nostyra_lynx`, `nostyra_psx`, `nostyra_n64`, `nostyra_nds`, `nostyra_dreamcast`, `nostyra_psp`, `nostyra_gamecube`, `nostyra_ps2` for the Nostyra cores), `game/<system>/<ROM name> [<ID>].toml` (same name
 as the saves folder). Command-line
 flags beat every file. All files are optional; a bad value is ignored with a warning.
 
@@ -477,7 +484,7 @@ Mega Drive rows read `A (Y)`, `B (B)`, `C (A)`, `X (L)`, `Y (X)`, `Z (R)`, `Mode
 system's button name with the shared RetroPad name in brackets; Master System / Game Gear / SG-1000:
 `1 (B)`, `2 (A)`, Start, on the Master System `Pause (Start)`; Nintendo 64 has 18 rows: `A (B)`, `B (Y)`,
 `Z (L2)`, `L (L)`, `R (R)`, Start, D-pad, `Stick Up (Left stick ↑)` … and `C-Up (Right stick ↑)` … — the stick rows have no
-gamepad default because the pad's own sticks feed the analog axes); Dreamcast has `A (B)`, `B (A)`, `X (Y)`, `Y (X)`, Start, D-pad, `LT (L2)`, `RT (R2)` and the 4 left-stick rows (the system's button name with the shared RetroPad name in brackets); PSP has `✕ (B)`, `○ (A)`, `□ (Y)`, `△ (X)`, Select, Start, D-pad, `L (L)`, `R (R)` and the 4 left-stick rows `Stick Up` … `Stick Right`; Nintendo DS has B, A, Y, X, Select, Start, D-pad, L, R, `Touch (stick cursor) (R2)`, `Microphone (blow) (L3)`, `Swap screens (R3)` and `Cursor Up` … `Cursor Right` (right stick). GameCube has A, B, X, Y, Start, D-pad, `Z (R)`, `L (L2)`, `R (R2)`, `L (light press) (L3)`, `R (light press) (R3)`, `Stick …` and `C-Stick …` (right stick); Wii has A, B, `Nunchuk C (X)`, `Nunchuk Z (Y)`, `1 (Start)`, `2 (Select)`, D-pad, `− (L)`, `+ (R)`, `Shake Nunchuk (L2)`, `Shake Remote (R2)`, `Home (R3)`, `Nunchuk Stick …` and `Tilt Remote …` (right stick). Atari 2600 has `Fire (B)`, `Game Select (Select)`, `Game Reset (Start)`, `Left difficulty A (L)`, `Left difficulty B (L2)`, `Right difficulty A (R)`, `Right difficulty B (R2)`, `Colour (L3)`, `B/W (R3)` and the D-pad; Atari 7800 has `Button 1 (B)`, `Button 2 (A)`, `Reset (X)`, Select, `Pause (Start)`, `Left difficulty (hold = A) (L)`, `Right difficulty (hold = A) (R)` and the D-pad; Atari Lynx has A, B, `Option 1 (L)`, `Option 2 (R)`, `Pause (Start)` and the D-pad; PlayStation 2 has the DualShock 2: `Cross (B)`, `Circle (A)`, `Square (Y)`, `Triangle (X)`, Select, Start, D-pad, `L1 (L)`, `R1 (R)`, `L2 (L2)`, `R2 (R2)`, `L3 (L3)`, `R3 (R3)` and the 8 stick rows `Left Stick Up` … `Right Stick Right`. L3 / R3 (stick clicks) exist on the DS, GameCube, Wii, Atari 2600, PlayStation 2 and, with Nostyra PS1, PlayStation; keyboard has no default for them. The Turbo A shortcut fires RetroPad A,
+gamepad default because the pad's own sticks feed the analog axes); Dreamcast has `A (B)`, `B (A)`, `X (Y)`, `Y (X)`, Start, D-pad, `LT (L2)`, `RT (R2)` and the 4 left-stick rows (the system's button name with the shared RetroPad name in brackets); PSP has `✕ (B)`, `○ (A)`, `□ (Y)`, `△ (X)`, Select, Start, D-pad, `L (L)`, `R (R)` and the 4 left-stick rows `Stick Up` … `Stick Right`; Nintendo DS has B, A, Y, X, Select, Start, D-pad, L, R, `Touch (stick cursor) (R2)`, `Microphone (blow) (L3)`, `Swap screens (R3)` and `Cursor Up` … `Cursor Right` (right stick). GameCube has A, B, X, Y, Start, D-pad, `Z (R)`, `L (L2)`, `R (R2)`, `L (light press) (L3)`, `R (light press) (R3)`, `Stick …` and `C-Stick …` (right stick); Wii has A, B, `Nunchuk C (X)`, `Nunchuk Z (Y)`, `1 (Start)`, `2 (Select)`, D-pad, `− (L)`, `+ (R)`, `Shake Nunchuk (L2)`, `Shake Remote (R2)`, `Home (R3)`, `Nunchuk Stick …` and `Tilt / Point …` (right stick; it tilts the Remote in Dolphin and moves the pointer in Nostyra GameCube). Atari 2600 has `Fire (B)`, `Game Select (Select)`, `Game Reset (Start)`, `Left difficulty A (L)`, `Left difficulty B (L2)`, `Right difficulty A (R)`, `Right difficulty B (R2)`, `Colour (L3)`, `B/W (R3)` and the D-pad; Atari 7800 has `Button 1 (B)`, `Button 2 (A)`, `Reset (X)`, Select, `Pause (Start)`, `Left difficulty (hold = A) (L)`, `Right difficulty (hold = A) (R)` and the D-pad; Atari Lynx has A, B, `Option 1 (L)`, `Option 2 (R)`, `Pause (Start)` and the D-pad; PlayStation 2 has the DualShock 2: `Cross (B)`, `Circle (A)`, `Square (Y)`, `Triangle (X)`, Select, Start, D-pad, `L1 (L)`, `R1 (R)`, `L2 (L2)`, `R2 (R2)`, `L3 (L3)`, `R3 (R3)` and the 8 stick rows `Left Stick Up` … `Right Stick Right`. L3 / R3 (stick clicks) exist on the DS, GameCube, Wii, Atari 2600, PlayStation 2 and, with Nostyra PS1, PlayStation; keyboard has no default for them. The Turbo A shortcut fires RetroPad A,
 which is C on the Mega Drive, B on the Dreamcast, ○ on the PSP, Circle on the PlayStation 2, A on the GameCube and Wii, Button 2 on the Atari 7800 and nothing on the Nintendo 64 and Atari 2600.
 L2 / R2 sit on the gamepad triggers by default. In a PlayStation, PlayStation 2, Dreamcast, GameCube, Wii or Atari 2600 game the triggers press L2 / R2 (GameCube: analog L / R; Wii: shakes; 2600: difficulty B) and
 the fast-forward / rewind hold shortcuts give them up (silently, unless you rebound those shortcuts
@@ -586,7 +593,7 @@ Nintendo 64, Dreamcast, PSP, Nintendo DS, Atari 2600, Atari 7800 and Atari Lynx.
 - **Known limits**:
   - PlayStation `EBOOT.PBP` games: "achievements not available for this format" (rcheevos cannot hash PS1
     eboots; use the `.cue` / `.chd`).
-  - GameCube and Wii: not supported (Dolphin's libretro core has no RA support; the tab says "RetroAchievements
+  - GameCube and Wii: not supported with either core (Dolphin's libretro core has no RA support; the tab says "RetroAchievements
     is not available for …").
   - Titles in Chinese, Japanese or Korean show boxes (□) for those characters: the bundled font covers Latin,
     Greek and Cyrillic only.
@@ -663,8 +670,8 @@ Systems:
 | Every other system with a Nostyra core (Nostyra SNES, NES, GB, GBA, Sega, Atari, PS1) | **Experimental** | As with the system's default core above |
 | Nintendo 64 (Nostyra N64) | **Experimental** | 4 |
 | Atari Lynx (Handy), Nintendo DS (both cores) | No (not rollback-safe / too slow to roll back; with Nostyra DS the pen would not reach the other player) | — |
-| Nintendo 64 (Mupen64Plus-Next), Dreamcast (Flycast), PSP (PPSSPP), GameCube, Wii, PlayStation 2 (OpenGL cores) | No | — |
-| Dreamcast (Nostyra Dreamcast), PSP (Nostyra PSP), GameCube (Nostyra GameCube) | No (their save states are too large to roll back) | — |
+| Nintendo 64 (Mupen64Plus-Next), Dreamcast (Flycast), PSP (PPSSPP), GameCube and Wii (Dolphin), PlayStation 2 (PCEE2) | No | — |
+| Dreamcast (Nostyra Dreamcast), PSP (Nostyra PSP), GameCube and Wii (Nostyra GameCube), PlayStation 2 (Nostyra PS2) | No (their save states are too large to roll back) | — |
 
 Known limits (v1): no joining after the host pressed Start; no reconnect (a dropped player rejoins a new room);
 GL systems are not supported; PlayStation, Atari 7800 and all Nostyra cores are Experimental; GB / GBC / GBA, Game Gear and Lynx rooms have one player
@@ -1090,8 +1097,8 @@ before each start, as for the PSP. No BIOS / IPL is needed: Dolphin boots discs 
 
 A GameCube core written for Nostyra. On desktop Dolphin stays the default; to switch, pick **Nostyra GameCube** under
 **Settings → Emulation → Core per system** ([more](#choosing-an-emulator-core-experimental)). On Android and
-in the browser it is the only core, and there is nothing to choose. iOS does not allow what it needs. **Wii games always play in Dolphin**,
-so only on desktop.
+in the browser it is the only core, and there is nothing to choose. iOS does not allow what it needs. On desktop it plays
+[Wii games](#wii-games-with-nostyra-gamecube-experimental), too; that is a choice of its own.
 
 - **What it needs**: a graphics card with Vulkan, Direct3D 12 or Metal. No OpenGL, no BIOS file, and nothing to
   download. On an Intel processor from before 2013 or an AMD one from before 2015 most
@@ -1125,7 +1132,46 @@ so only on desktop.
 - **The core is young, so save in the game, too.** Seven games were tried by a program that presses buttons, and nobody has
   played one through. Not tried at all: Windows, Linux, Intel and AMD processors, European and Japanese discs, games with
   two discs.
-- Not there: Wii games, online play, achievements, the microphone, the Game Boy Player and the broadband adapter.
+- Not there: online play, achievements, the microphone, the Game Boy Player and the broadband adapter.
+
+#### Wii games with Nostyra GameCube (experimental)
+
+On desktop only. Dolphin stays the default; to switch, pick **Nostyra GameCube** for the **Wii** under
+**Settings → Emulation → Core per system**. The choice for the GameCube does not change with it. What it needs of the
+computer is as [above](#nostyra-gamecube-experimental).
+
+- **Game files**: `.rvz`, disc images that are already decrypted, and `.dol`. The core has no key of the console. The game
+  does not start from an encrypted image, as a copy of a disc usually is, and Nostyra says why. It does not read
+  `.wbfs`, `.wia` and `.elf`. For all of these choose Dolphin.
+- **Controls** in the pause menu's Options say what your controller is. They count from the next start.
+
+  | Controller | Remote + Nunchuk, or Remote | Remote sideways |
+  |---|---|---|
+  | A / B | A / B | 2 / 1 |
+  | X / Y | Nunchuk C / Z | A / B |
+  | LB / RB | − / + | − / + |
+  | Start / Select | 1 / 2 | + / − |
+  | LT / RT | shake the Nunchuk / the Remote | shake the Remote |
+  | Left stick | Nunchuk stick | control pad |
+  | Right stick | pointer | tilt |
+  | L3 | pointer to the middle | |
+  | R3 | Home | Home |
+
+  **GameCube pad** is for games that take one. Its triggers are always pressed all the way.
+- **Pointer**: the mouse over the picture, or the right stick. Mouse buttons do nothing. In Dolphin the right stick tilts
+  the Remote instead.
+- **Up to four players.** The first Remote is there at once, the others when somebody presses a button on their controller. Remotes vibrate.
+- **Picture**: 16:9 or 4:3, in the pause menu's Options, from the next start. The resolution is chosen there, too.
+- **In-game saves**: `wii-saves.bin` in the game's save folder. The first time you play a game with this core, Dolphin's
+  saves of the game are copied into it; Dolphin's files stay as they are. After that each core has saves of its own, and
+  nothing is copied back.
+- **Loading a state takes the saves back, too**, also with Continue. A save state has about 100 MB, so ten slots and the
+  resume point of one game can take 1.1 GB. Run-ahead and rewind are off.
+- **Speed**: on a Mac with an M4 Pro three games took 5 to 7 ms of the 16.7 ms that a picture may take.
+- **The core is young, so save in the game, too.** Three games were tried by a program that presses buttons, and nobody
+  has played one through. Not tried at all: Windows, Linux, Intel and AMD processors, European and Japanese discs.
+- Not there: the Classic Controller, the Remote's speaker, real Wii Remotes, the network, the Wii Menu, online play and
+  achievements.
 
 ### Atari 2600, 7800 and Lynx
 
@@ -1231,3 +1277,30 @@ bundled). **Desktop only**: Nostyra Online has no PlayStation 2 core. Windows an
 - Not yet: Vulkan / Direct3D host backends, upscaling / widescreen / aspect settings, per-game memory cards or a
   card UI, multitap, pressure-sensitive buttons, rumble, light guns / USB devices, cheats (`.pnach`), `.gz`,
   homebrew `.elf` in the library, core options.
+
+#### Nostyra PS2 (experimental)
+
+A PlayStation 2 core written for Nostyra, on desktop only. PCEE2 stays the default; to switch, pick **Nostyra PS2** under
+**Settings → Emulation → Core per system** ([more](#choosing-an-emulator-core-experimental)).
+
+- **What it needs**: a graphics card with Vulkan, Direct3D 12 or Metal. **No BIOS file**, no OpenGL, and nothing to
+  download. On an Intel processor from before 2013 or an AMD one from before 2015 heavy 3D games are too slow.
+- **Game files**: `.iso`, `.cue` / `.bin`, `.cso` and `.chd`. It does not read `.zso` and `.m3u`, and discs cannot be changed
+  while a game runs: for those choose PCEE2.
+- **Memory card**: one per game, `ps2-card-1.ps2` in the game's save folder (8 MB, slot 1 only). It is not the card that
+  PCEE2 uses, and nothing is copied between them. To take your saves along, quit the game and copy PCEE2's
+  `<data>/system/pcsx2/memcards/Mcd001.ps2` over that file, under its name; the format is the same. The other direction
+  works too, but PCEE2's card belongs to all games, so keep a copy of it.
+- **Loading a state takes the memory card back, too**, also with Continue: what you saved in the game since then is
+  gone. Continue warns you when the card is newer; loading a slot does not.
+- **A save state has about 51 MB**, so ten slots and the resume point of one game take about 560 MB. **Run-ahead and
+  rewind are off** (the pause menu says why).
+- **Controllers**: two, laid out as with PCEE2, with vibration. Buttons are pressed all the way or not at all.
+- **RetroAchievements** work, as with PCEE2.
+- **Resolution**: that of the console; there is nothing to set.
+- **Speed**: on a Mac with an M4 Pro a battle in Berwick Saga takes 4 ms and one in Final Fantasy X 7 ms of the 16.7 ms
+  that a picture may take.
+- **The core is young, so save in the game, too.** Those two games were tried by a program that presses buttons, and nobody
+  has played one through. Other games may stop, or show or play something wrong; then go back to PCEE2. Not tried at all:
+  Windows, Linux, Intel and AMD processors, European discs, games on CD.
+- Not there: the second card slot, multitap, pressure-sensitive buttons, USB devices, the network and online play.

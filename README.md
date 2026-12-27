@@ -23,6 +23,7 @@ you like: every file is identified by its content, and moving or renaming a ROM 
 
 ¹ On Nostyra's own core, the only one there. The PSP has [limits](docs/user-guide.md#nostyra-psp-experimental): encrypted
 games do not start, and some music and the sound of films are missing. GameCube on the web needs a browser with WebGPU.
+On the desktop you can also choose our own cores for the Wii and the PlayStation 2 (experimental, the latter without a BIOS).
 
 The PlayStation and all cartridge systems can also run on Nostyra's own cores, written from scratch in Rust
 (experimental; on desktop, Android, iOS and the web). The cores above stay the default:
