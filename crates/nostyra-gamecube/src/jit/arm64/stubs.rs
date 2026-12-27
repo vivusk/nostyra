@@ -204,7 +204,7 @@ fn in_more(asm: &mut Asm, size: usize, write: bool, model: Model) {
     }
     asm.ubfx(0, AT, 26, 6);
     // The bit that tells the two windows apart does not matter.
-    asm.and_const(0, 0, 0x2F, ZR);
+    asm.and_const(0, 0, 0x2F, 1);
     asm.cmp_const(0, 0x24, ZR);
     let elsewhere = asm.b_if(Cond::Ne);
     asm.ubfx(0, AT, 0, 26);

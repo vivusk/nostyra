@@ -11,6 +11,7 @@ use super::machine::Unit;
 use super::UNIT;
 use crate::console::Console;
 use crate::cpu::Cpu;
+use crate::model::{Model, MORE_BYTES};
 #[cfg(unix)]
 use unix as system;
 #[cfg(windows)]
@@ -57,6 +58,14 @@ impl Drop for CodeMemory {
     }
 }
 
+/// Whether an access has to come here: translated code does those to the Wii's second memory
+/// by itself.
+fn is_slow(console: &Console, at: u32, bytes: usize) -> bool {
+    let is_there = matches!(at >> 26, 0x24 | 0x34);
+    let is_whole = (at & 0x03FF_FFFF) as usize <= MORE_BYTES - bytes;
+    console.hw.model == Model::GameCube || !is_there || !is_whole
+}
+
 /// Everything that crosses between Rust and translated code, with the calling convention
 /// `$abi`. Values cross as they lie in the console's memory, first byte lowest.
 macro_rules! crossing {
@@ -74,11 +83,15 @@ macro_rules! crossing {
         $(
             unsafe extern $abi fn $read(console: *mut Console, at: u32, _: u64) -> u64 {
                 // SAFETY: see `enter`.
-                u64::from(unsafe { &mut *console }.$from(at).swap_bytes())
+                let console = unsafe { &mut *console };
+                debug_assert!(is_slow(console, at, size_of::<$type>()), "{at:#X}");
+                u64::from(console.$from(at).swap_bytes())
             }
             unsafe extern $abi fn $write(console: *mut Console, at: u32, value: u64) -> u64 {
                 // SAFETY: see `enter`.
-                unsafe { &mut *console }.$to(at, (value as $type).swap_bytes());
+                let console = unsafe { &mut *console };
+                debug_assert!(is_slow(console, at, size_of::<$type>()), "{at:#X}");
+                console.$to(at, (value as $type).swap_bytes());
                 0
             }
         )*

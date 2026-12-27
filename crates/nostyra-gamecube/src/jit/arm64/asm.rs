@@ -188,6 +188,12 @@ impl Asm {
     }
 
     /// `d = n + value`; `spare` holds a large constant for a moment.
+    /// A constant that no instruction holds goes through a register of its own.
+    fn spare(&mut self, spare: Reg, value: u32) {
+        debug_assert!(spare != ZR, "{value:#X} needs a register");
+        self.set(spare, value);
+    }
+
     pub fn add_const(&mut self, d: Reg, n: Reg, value: u32, spare: Reg) {
         let less = value.wrapping_neg();
         match (value, less) {
@@ -197,7 +203,7 @@ impl Asm {
             (v, _) if v & 0xFFF == 0 && v >> 24 == 0 => self.immediate(0x1140_0000, d, n, v >> 12),
             (_, v) if v & 0xFFF == 0 && v >> 24 == 0 => self.immediate(0x5140_0000, d, n, v >> 12),
             _ => {
-                self.set(spare, value);
+                self.spare(spare, value);
                 self.add(d, n, spare);
             }
         }
@@ -231,7 +237,7 @@ impl Asm {
         } else if value.wrapping_neg() < 4096 {
             self.immediate(0x3100_0000, ZR, n, value.wrapping_neg());
         } else {
-            self.set(spare, value);
+            self.spare(spare, value);
             self.cmp(n, spare);
         }
     }
@@ -242,7 +248,7 @@ impl Asm {
             (u32::MAX, _) => self.mov(d, n),
             (_, Some(field)) => self.put(0x1200_0000 | field | n << 5 | d),
             _ => {
-                self.set(spare, value);
+                self.spare(spare, value);
                 self.and(d, n, spare);
             }
         }
@@ -253,7 +259,7 @@ impl Asm {
             (0, _) => self.mov(d, n),
             (_, Some(field)) => self.put(0x3200_0000 | field | n << 5 | d),
             _ => {
-                self.set(spare, value);
+                self.spare(spare, value);
                 self.orr(d, n, spare);
             }
         }
@@ -264,7 +270,7 @@ impl Asm {
             (0, _) => self.mov(d, n),
             (_, Some(field)) => self.put(0x5200_0000 | field | n << 5 | d),
             _ => {
-                self.set(spare, value);
+                self.spare(spare, value);
                 self.eor(d, n, spare);
             }
         }

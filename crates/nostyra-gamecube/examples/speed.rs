@@ -1,12 +1,14 @@
 //! How long the parts of a field take in real play: `speed <file> <state> <fields> <script>`,
 //! with a state and a script as `controls` has them. Each row goes on from the same state and
 //! does more than the one before: the machine alone, sound, the list of draws, drawing.
-//! `JIT=0` interprets, `GRIP=name` chooses the Wii's controls.
+//! `JIT=0` interprets, `GRIP=name` chooses the Wii's controls, `USED=file` makes the
+//! pipelines of an earlier run first, `SLOW=10` tells of every part that took longer.
 
 use std::path::Path;
 use std::time::Instant;
 
 use nostyra_core_kit::SavedState;
+use nostyra_gamecube_libretro::console::Console;
 use nostyra_gamecube_libretro::gpu::Gpu;
 use nostyra_gamecube_libretro::wii::{start, Grip};
 
@@ -27,6 +29,14 @@ fn show(name: &str, times: &mut [f64]) {
         at(50),
         at(99)
     );
+}
+
+/// Blocks translated so far.
+fn work(console: &Console) -> u64 {
+    #[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", unix)))]
+    return console.jit.as_ref().map_or(0, |jit| jit.work.blocks);
+    #[cfg(not(any(target_arch = "x86_64", all(target_arch = "aarch64", unix))))]
+    return 0;
 }
 
 fn main() -> Result<(), String> {
@@ -60,21 +70,36 @@ fn main() -> Result<(), String> {
         if let Some(gpu) = &mut gpu {
             gpu.restore(state.get(console.state_size() + 4..).unwrap_or_default());
         }
+        if let (Some(gpu), Ok(path)) = (&mut gpu, std::env::var("USED")) {
+            gpu.expect(&std::fs::read(path).map_err(|e| e.to_string())?);
+        }
+        let slow: Option<f64> = std::env::var("SLOW").ok().and_then(|n| n.parse().ok());
+        let is_slow = |time: f64| slow.is_some_and(|limit| time > limit);
         let (mut machine, mut commands, mut chip) = (Vec::new(), Vec::new(), Vec::new());
         let mut heard = Vec::new();
         let since = |start: Instant| start.elapsed().as_secs_f64() * 1000.0;
         for field in 1..=fields {
             console.hold_remotes(&script::input(&script, field as u64), grip);
+            let translated = work(&console);
             let start = Instant::now();
             console.run_field();
             console.take_sound(&mut heard);
-            machine.push(since(start));
+            let ran = since(start);
+            machine.push(ran);
+            if is_slow(ran) {
+                let new = work(&console) - translated;
+                println!("{field:5} machine {ran:.1} ms, {new} new blocks");
+            }
             heard.clear();
             let scene = console.gx.take_scene();
             if let Some(gpu) = &mut gpu {
                 let start = Instant::now();
                 gpu.draw(&scene);
-                commands.push(since(start));
+                let drawn = since(start);
+                commands.push(drawn);
+                if is_slow(drawn) {
+                    println!("{field:5} commands {drawn:.1} ms: {:?}", gpu.cost);
+                }
                 let start = Instant::now();
                 gpu.wait();
                 chip.push(since(start));
