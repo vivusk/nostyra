@@ -4,7 +4,7 @@ use nostyra_core_kit::state_codec::{StateCodec, StateItem};
 
 /// Of a card with 251 blocks for games.
 const BYTES: usize = 2 * 1024 * 1024;
-const SECTOR: usize = 0x2000;
+pub(crate) const SECTOR: usize = 0x2000;
 const PAGE: usize = 128;
 
 mod command {
@@ -187,12 +187,12 @@ impl StateItem for Card {
     }
 }
 
-fn put(block: &mut [u8], at: usize, value: u16) {
+pub(crate) fn put(block: &mut [u8], at: usize, value: u16) {
     block[at..at + 2].copy_from_slice(&value.to_be_bytes());
 }
 
 /// The two sums that a block carries.
-fn seal(block: &mut [u8], covered: std::ops::Range<usize>, at: usize) {
+pub(crate) fn seal(block: &mut [u8], covered: std::ops::Range<usize>, at: usize) {
     let (mut sum, mut inverse) = (0u16, 0u16);
     for word in block[covered].as_chunks::<2>().0 {
         let word = u16::from_be_bytes(*word);

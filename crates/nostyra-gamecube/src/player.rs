@@ -165,8 +165,17 @@ impl Player {
         self.drawing.ask(|gpu| gpu.restore(&[]));
     }
 
-    /// The game's folder, for what makes its next start smoother.
+    /// The game's folder: for what makes its next start smoother, and because a new card
+    /// begins with the saves that Dolphin has there.
     pub fn use_folder(&mut self, folder: &Path) {
+        if let Some(card) = &mut self.console.exi.cards[0] {
+            if !folder.join(&self.card_name).exists() {
+                let count = card.add_saves_of_dolphin(folder);
+                if count != 0 {
+                    self.message = Some(format!("Saves copied from Dolphin: {count}"));
+                }
+            }
+        }
         let path = folder.join(PIPELINES);
         if let Ok(used) = std::fs::read(&path) {
             self.drawing.ask(move |gpu| gpu.expect(&used));

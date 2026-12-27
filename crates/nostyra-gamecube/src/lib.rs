@@ -7,6 +7,7 @@ pub mod blocks;
 pub mod boot;
 pub mod bus;
 pub mod card;
+mod card_files;
 pub mod console;
 pub mod cpu;
 pub mod disc;
