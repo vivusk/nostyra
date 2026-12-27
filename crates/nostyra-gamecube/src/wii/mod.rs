@@ -20,6 +20,7 @@ mod stm;
 use crate::console::Console;
 use ipc::Mailbox;
 pub use partition::{Kind, Partition};
+use radio::remote::Held;
 
 /// The registers: also at 0x0D80_0000, where only trusted programs may write on the real one.
 const FLAGS: u32 = 0x30;
@@ -76,6 +77,18 @@ fn moved_device(at: u32) -> Option<u32> {
 }
 
 impl Console {
+    /// For measuring: how remote `number` is held, its buttons as in a report.
+    pub fn hold_remote(&mut self, number: usize, buttons: u16, pointer: Option<[f32; 2]>) {
+        if let Some(wii) = &mut self.wii {
+            let held = Held {
+                buttons,
+                pointer,
+                ..Held::default()
+            };
+            wii.ios.radio.hold(number, Some(held));
+        }
+    }
+
     /// Reads a word of what only the Wii has. `None` if there is nothing.
     pub fn wii_read32(&mut self, at: u32) -> Option<u32> {
         if let Some(at) = moved_device(at) {

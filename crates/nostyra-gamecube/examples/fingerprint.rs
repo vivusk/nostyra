@@ -46,7 +46,7 @@ fn main() -> Result<(), String> {
     console.gx.recorder.on = true;
     #[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", unix)))]
     if std::env::var("JIT").as_deref() != Ok("0") {
-        console.jit = nostyra_gamecube_libretro::jit::Jit::new().map(Box::new);
+        console.jit = nostyra_gamecube_libretro::jit::Jit::of(console.hw.model).map(Box::new);
     }
     let mut gpu = Gpu::new(1)?;
     console.gx.recorder.answers = gpu.answers();
@@ -57,6 +57,8 @@ fn main() -> Result<(), String> {
             .iter()
             .filter(|(at, _)| (*at..at + 5).contains(&field))
             .fold(0, |held, (_, buttons)| held | buttons);
+        let held = console.hw.pads[0].buttons;
+        console.hold_remote(0, held, Some([0.0; 2]));
         let start = Instant::now();
         console.run_field();
         times.push(start.elapsed().as_secs_f64() * 1000.0);

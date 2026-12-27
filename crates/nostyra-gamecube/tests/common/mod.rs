@@ -1,13 +1,19 @@
 //! What tests of translated code share.
 
 use nostyra_gamecube_libretro::jit::Jit;
+use nostyra_gamecube_libretro::model::Model;
 
 /// A translator that translates every block at once, or nothing where there is none.
 pub fn translator() -> Option<Box<Jit>> {
+    translator_of(Model::GameCube)
+}
+
+#[allow(dead_code)]
+pub fn translator_of(model: Model) -> Option<Box<Jit>> {
     #[cfg(target_arch = "wasm32")]
     say_what_failed();
     #[cfg_attr(not(target_arch = "wasm32"), expect(unused_mut))]
-    let mut jit = Box::new(Jit::new()?);
+    let mut jit = Box::new(Jit::of(model)?);
     #[cfg(target_arch = "wasm32")]
     {
         jit.patience = 0;

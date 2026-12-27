@@ -136,7 +136,7 @@ impl Radio {
                 }
             }
             // The key of a remote, or none. Every key is right.
-            0x040B | 0x040C | 0x040D | 0x040E => {
+            0x040B..=0x040E => {
                 let mut result = vec![0];
                 result.extend(&address);
                 self.complete(command, &result);

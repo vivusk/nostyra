@@ -103,7 +103,7 @@ impl Console {
         wii.ios.make_data_folder();
         self.wii = Some(Box::new(wii));
         self.disc = Some(disc);
-        self.schedule(Event::Radio, 0);
+        self.schedule(Event::Radio, 1);
         Ok(())
     }
 

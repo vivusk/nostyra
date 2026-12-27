@@ -10,6 +10,7 @@ use crate::cpu::Cpu;
 use crate::jit::memory::Calls;
 use crate::jit::regs::Reg;
 use crate::jit::{STALE, WAITS};
+use crate::model::{Model, MORE_BYTES, RAM_BYTES};
 
 // Registers with a fixed use.
 
@@ -121,7 +122,7 @@ impl Constants {
     }
 }
 
-pub fn build(asm: &mut Asm, calls: &Calls) -> Stubs {
+pub fn build(asm: &mut Asm, calls: &Calls, model: Model) -> Stubs {
     let mut stubs = Stubs::default();
     leave(asm);
     for (stub, why) in [(&mut stubs.wait, WAITS), (&mut stubs.stale, STALE)] {
@@ -131,8 +132,10 @@ pub fn build(asm: &mut Asm, calls: &Calls) -> Stubs {
     }
     for size in 0..4 {
         stubs.reads[size] = asm.here();
+        in_more(asm, size, false, model);
         read(asm, size, calls);
         stubs.writes[size] = asm.here();
+        in_more(asm, size, true, model);
         write(asm, size, calls);
     }
     stubs.execute = asm.here();
@@ -268,6 +271,31 @@ fn in_cache(asm: &mut Asm, size: usize) -> [Hole; 2] {
     let over_the_end = asm.jump_if(Cond::Above);
     asm.alu_x(Alu::Add, PLACE, frame(CACHE_AT, 1));
     [elsewhere, over_the_end]
+}
+
+/// An access to the Wii's second memory, through its windows at 0x9000_0000 and
+/// 0xD000_0000. It lies behind the first one.
+fn in_more(asm: &mut Asm, size: usize, write: bool, model: Model) {
+    if model == Model::GameCube {
+        return;
+    }
+    asm.mov(PLACE, AT);
+    // The bit that tells the two windows apart does not matter.
+    asm.alu_const(Alu::And, PLACE, 0xBC00_0000);
+    asm.alu_const(Alu::Cmp, PLACE, 0x9000_0000);
+    let elsewhere = asm.jump_if(Cond::NotEqual);
+    asm.mov(PLACE, AT);
+    asm.alu_const(Alu::And, PLACE, MORE_BYTES as u32 - 1);
+    asm.alu_const(Alu::Cmp, PLACE, (MORE_BYTES - (1 << size)) as u32);
+    let over_the_end = asm.jump_if(Cond::Above);
+    if write {
+        asm.store(size, ram(RAM_BYTES), VALUE);
+    } else {
+        asm.load(size, VALUE, ram(RAM_BYTES));
+    }
+    asm.ret();
+    asm.fill_here(elsewhere);
+    asm.fill_here(over_the_end);
 }
 
 /// Reads that are not in main memory: the locked cache is done here, everything else in

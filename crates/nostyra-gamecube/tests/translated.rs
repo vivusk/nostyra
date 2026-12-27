@@ -8,11 +8,14 @@
 use nostyra_gamecube_libretro::console::Console;
 
 mod common;
-use common::translator;
+use common::{translator, translator_of};
+use nostyra_gamecube_libretro::model::Model;
 
 const PROGRAM: u32 = 0x8000_4000;
 const NOTHING: u32 = 0x6000_0000;
 const DATA: u32 = 0x8010_0000;
+/// The Wii's second memory begins here.
+const MORE: u32 = 0x1000_0000;
 
 struct Random(u64);
 
@@ -153,9 +156,15 @@ fn instruction(random: &mut Random) -> u32 {
 }
 
 /// A console with program `seed`, where the instructions in `without` do nothing.
-fn console(seed: u64, without: &[bool]) -> Console {
+fn console(model: Model, seed: u64, without: &[bool]) -> Console {
     let mut random = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
-    let mut console = Console::new();
+    let mut console = Console::of(model);
+    // On a Wii everything is in the second memory, or half of it.
+    let [program, data] = match (model, random.0 & 0x300) {
+        (Model::GameCube, _) => [PROGRAM, DATA],
+        (Model::Wii, 0) => [PROGRAM, DATA | MORE],
+        (Model::Wii, _) => [PROGRAM | MORE, DATA | MORE],
+    };
     // Address translation and the floating-point unit are on.
     console.cpu.msr = 0x2032;
     let count = 20 + random.below(300);
@@ -164,11 +173,11 @@ fn console(seed: u64, without: &[bool]) -> Console {
         if without.get(i as usize).copied().unwrap_or(false) {
             code = NOTHING;
         }
-        console.write32(PROGRAM + 4 * i, code);
+        console.write32(program + 4 * i, code);
     }
     // Every way out ends in branches to themselves.
     for i in count..count + 200 {
-        console.write32(PROGRAM + 4 * i, 0x4800_0000);
+        console.write32(program + 4 * i, 0x4800_0000);
     }
     for i in 0..0x1000 {
         // Small numbers of both kinds beside bits that mean nothing.
@@ -177,14 +186,14 @@ fn console(seed: u64, without: &[bool]) -> Console {
             1 => random.below(0x1_0000),
             _ => random.next(),
         };
-        console.write32(DATA + 4 * i, value);
+        console.write32(data + 4 * i, value);
     }
     let cpu = &mut console.cpu;
     for register in cpu.gpr.iter_mut() {
         *register = random.next() >> random.below(32);
     }
     for i in 3..7 {
-        cpu.gpr[i] = DATA + 0x400 * i as u32;
+        cpu.gpr[i] = data + 0x400 * i as u32;
     }
     cpu.gpr[7] = random.below(64) * 8;
     // Now and then the gather pipe and the locked cache.
@@ -209,7 +218,7 @@ fn console(seed: u64, without: &[bool]) -> Console {
             half(&mut random) | half(&mut random) << 16
         };
     }
-    cpu.pc = PROGRAM;
+    cpu.pc = program;
     cpu.set_cr(random.next());
     cpu.ca = random.below(2) as u8;
     console
@@ -219,10 +228,11 @@ fn same(a: f64, b: f64) -> bool {
     a.to_bits() == b.to_bits() || cfg!(target_arch = "aarch64") && a.is_nan() && b.is_nan()
 }
 
-/// Runs a program both ways. Gives the first difference, and the program counter.
-fn compare(seed: u64, without: &[bool]) -> (Option<String>, u32) {
-    let (mut slow, mut fast) = (console(seed, without), console(seed, without));
-    fast.jit = translator();
+/// Runs a program both ways. Gives the first difference, and the program counter in the
+/// first memory.
+fn compare(model: Model, seed: u64, without: &[bool]) -> (Option<String>, u32) {
+    let [mut slow, mut fast] = [(); 2].map(|()| console(model, seed, without));
+    fast.jit = translator_of(model);
     for _ in 0..2 {
         slow.run_slice();
         // Most programs know from the interpreter where they reach out of memory.
@@ -255,7 +265,9 @@ fn compare(seed: u64, without: &[bool]) -> (Option<String>, u32) {
     number("lr".into(), a.lr, b.lr);
     number("ctr".into(), a.ctr, b.ctr);
     number("fpscr".into(), a.fpscr, b.fpscr);
-    if let Some(at) = slow.ram.iter().zip(&fast.ram).position(|(a, b)| a != b) {
+    if slow.ram == fast.ram {
+        // Looking for the place takes long.
+    } else if let Some(at) = slow.ram.iter().zip(&fast.ram).position(|(a, b)| a != b) {
         let byte = |ram: &[u8]| u32::from(ram[at]);
         number(format!("memory {at:08X}"), byte(&slow.ram), byte(&fast.ram));
     }
@@ -265,7 +277,7 @@ fn compare(seed: u64, without: &[bool]) -> (Option<String>, u32) {
             found.push(format!("f{}.{}: {a:?} {b:?}", i / 2, i % 2));
         }
     }
-    (found.into_iter().next(), a.pc)
+    (found.into_iter().next(), a.pc & !MORE)
 }
 
 /// Runs a few instructions at `at` both ways, with an address in r4.
@@ -313,14 +325,27 @@ fn edges_are_the_same() {
 
 #[test]
 fn translated_code_does_what_the_interpreter_does() {
+    let finished = compare_many(Model::GameCube, 1000);
+    // Most programs must have come to their end, not into an exception.
+    assert!(finished > 830, "only {finished} of 1000 programs ended");
+}
+
+#[test]
+fn it_does_so_in_the_second_memory() {
+    let finished = compare_many(Model::Wii, 200);
+    assert!(finished > 160, "only {finished} of 200 programs ended");
+}
+
+/// Gives how many programs came to their end.
+fn compare_many(model: Model, programs: u64) -> u32 {
     if translator().is_none() {
         // See `special_values`.
         eprintln!("no translated code on this machine: nothing is compared");
-        return;
+        return u32::MAX;
     }
     let mut finished = 0;
-    for seed in 0..1000 {
-        let (difference, pc) = compare(seed, &[]);
+    for seed in 0..programs {
+        let (difference, pc) = compare(model, seed, &[]);
         finished += u32::from(pc > PROGRAM);
         if difference.is_none() {
             continue;
@@ -329,22 +354,21 @@ fn translated_code_does_what_the_interpreter_does() {
         let mut without = vec![false; 320];
         for i in 0..without.len() {
             without[i] = true;
-            if compare(seed, &without).0.is_none() {
+            if compare(model, seed, &without).0.is_none() {
                 without[i] = false;
             }
         }
-        let console = console(seed, &without);
+        let console = console(model, seed, &without);
         let left: Vec<String> = (0..320)
-            .filter_map(|i| console.code_at(PROGRAM + 4 * i))
+            .filter_map(|i| console.code_at((console.cpu.pc & !0xFFFF | PROGRAM & 0xFFFF) + 4 * i))
             .filter(|&code| code != NOTHING && code != 0x4800_0000)
             .map(|code| format!("{code:08X}"))
             .collect();
         panic!(
             "seed {seed}: {:?} from {left:?}, formats {:08X?}",
-            compare(seed, &without).0,
+            compare(model, seed, &without).0,
             console.cpu.gqr
         );
     }
-    // Most programs must have come to their end, not into an exception.
-    assert!(finished > 830, "only {finished} of 1000 programs ended");
+    finished
 }

@@ -141,8 +141,12 @@ fn main() -> Result<(), String> {
     console.sound.wanted = std::env::var("SOUND").is_ok();
     #[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", unix)))]
     if std::env::var("JIT").as_deref() != Ok("0") {
-        console.jit = nostyra_gamecube_libretro::jit::Jit::new().map(Box::new);
+        console.jit = nostyra_gamecube_libretro::jit::Jit::of(console.hw.model).map(Box::new);
     }
+    let point = std::env::var("POINT").ok().and_then(|text| {
+        let (x, y) = text.split_once(',')?;
+        Some([x.parse().ok()?, y.parse().ok()?])
+    });
     let (mut machine, mut record, mut wait) = (0.0f64, 0.0f64, 0.0f64);
     let mut worst = 0.0f64;
     let (mut counts, mut load) = (console.counts, console.gx.load);
@@ -161,6 +165,8 @@ fn main() -> Result<(), String> {
             _ => 0x80,
         };
         console.hw.pads[0].stick = [way(1, 2), way(4, 8)];
+        // On a Wii the presses are those of a remote, and `POINT=x,y` is where it points.
+        console.hold_remote(0, held, point);
         let field_start = Instant::now();
         console.run_field();
         if console.sound.wanted {

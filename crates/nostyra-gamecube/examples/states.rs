@@ -19,7 +19,7 @@ fn start(path: &str, translate: bool) -> Result<Console, String> {
     console.gx.recorder.on = true;
     #[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", unix)))]
     if translate {
-        console.jit = nostyra_gamecube_libretro::jit::Jit::new().map(Box::new);
+        console.jit = nostyra_gamecube_libretro::jit::Jit::of(console.hw.model).map(Box::new);
     }
     #[cfg(not(any(target_arch = "x86_64", all(target_arch = "aarch64", unix))))]
     let _ = translate;

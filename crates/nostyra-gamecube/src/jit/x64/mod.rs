@@ -19,6 +19,7 @@ pub use stubs::Stubs;
 pub use translate::Translator;
 
 use super::memory::Calls;
+use crate::model::Model;
 
 /// Instructions have any number of bytes.
 pub type Unit = u8;
@@ -39,9 +40,9 @@ pub fn ready() -> bool {
 }
 
 /// The code that all blocks share, for the start of the code memory.
-pub fn stubs(calls: &Calls) -> (Vec<Unit>, Stubs) {
+pub fn stubs(calls: &Calls, model: Model) -> (Vec<Unit>, Stubs) {
     let mut asm = Asm::default();
-    let stubs = stubs::build(&mut asm, calls);
+    let stubs = stubs::build(&mut asm, calls, model);
     asm.align(ALIGNMENT);
     (asm.code, stubs)
 }

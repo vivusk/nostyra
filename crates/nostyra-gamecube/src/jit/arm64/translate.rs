@@ -10,6 +10,7 @@ use crate::cpu::{msr, Cpu};
 use crate::interp::{needs_fpu, Op};
 use crate::jit::regs::{Reg, Regs};
 use crate::jit::Block;
+use crate::model::Model;
 
 /// Registers that blocks may use for the console's.
 const INTEGERS: &[Reg] = &[3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 26, 27, 28];
@@ -319,7 +320,14 @@ impl<'a> Translator<'a> {
     /// Goes on at the address in `AT` if there is time left (flags) and a block.
     fn look_up(&mut self) {
         let over = self.asm.b_if(Cond::Le);
-        self.asm.ubfx(VALUE, AT, 2, 23);
+        match self.console.hw.model {
+            Model::GameCube => self.asm.ubfx(VALUE, AT, 2, 23),
+            Model::Wii => {
+                self.asm.ubfx(VALUE, AT, 2, 24);
+                self.asm.ubfx(0, AT, 28, 1);
+                self.asm.bfi(VALUE, 0, 24, 1);
+            }
+        }
         self.asm.ldr_words(VALUE, TABLE, VALUE);
         self.asm.add_x(VALUE, CODE, VALUE);
         self.asm.br(VALUE);

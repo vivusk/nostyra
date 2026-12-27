@@ -4,9 +4,9 @@ use std::collections::HashMap;
 
 use super::machine::{self, Stubs, Translator, Unit, LARGEST_BLOCK};
 use super::memory::{self, CodeMemory};
-use super::{entry, Work, ENTRIES, STALE, WAITS};
+use super::{entries, entry, line, Work, STALE, WAITS};
 use crate::console::{Console, CYCLES_PER_INSTRUCTION};
-use crate::model::RAM_BYTES;
+use crate::model::Model;
 
 /// Room for translated code, in units: instructions of a machine where all have the same
 /// length, or bytes.
@@ -40,19 +40,23 @@ pub struct Jit {
 impl Jit {
     /// `None` where a program may not make code, or for a processor that is too old.
     pub fn new() -> Option<Self> {
+        Self::of(Model::GameCube)
+    }
+
+    pub fn of(model: Model) -> Option<Self> {
         if !machine::ready() {
             return None;
         }
         let mut memory = CodeMemory::new(ROOM)?;
-        let (code, stubs) = machine::stubs(&memory::calls());
+        let (code, stubs) = machine::stubs(&memory::calls(), model);
         memory.write(0, &code);
         let free = code.len();
         Some(Self {
             memory,
             stubs,
-            table: vec![0; ENTRIES],
+            table: vec![0; entries(model)],
             filled: Vec::new(),
-            lines: vec![false; RAM_BYTES / 32],
+            lines: vec![false; model.memory_bytes() / 32],
             waiting: HashMap::new(),
             first_free: free,
             free,
@@ -65,7 +69,7 @@ impl Jit {
         while console.cpu.slice > 0 {
             self.forget_changed(console);
             let pc = console.cpu.pc;
-            let mut at = self.table[entry(pc)] as usize / UNIT;
+            let mut at = self.table[entry(pc, self.table.len())] as usize / UNIT;
             if at == 0 {
                 match self.translate(console) {
                     Some(new) => at = new,
@@ -98,7 +102,7 @@ impl Jit {
         }
         let at = self.free;
         let table = &self.table;
-        let known = |pc: u32| match table[entry(pc)] {
+        let known = |pc: u32| match table[entry(pc, table.len())] {
             0 => None,
             offset => Some(offset as usize / UNIT),
         };
@@ -106,10 +110,11 @@ impl Jit {
         let pc = console.cpu.pc;
         self.memory.write(at, &block.code);
         self.free += block.code.len();
-        self.table[entry(pc)] = (at * UNIT) as u32;
+        let entry = entry(pc, self.table.len());
+        self.table[entry] = (at * UNIT) as u32;
         self.filled.push(pc);
-        for line in (pc & !31..pc + block.length * 4).step_by(32) {
-            if let Some(line) = self.lines.get_mut((line & 0x3FFF_FFFF) as usize / 32) {
+        for at in (pc & !31..pc + block.length * 4).step_by(32) {
+            if let Some(line) = self.lines.get_mut(line(at)) {
                 *line = true;
             }
         }
@@ -129,10 +134,10 @@ impl Jit {
         if console.changed_code.is_empty() {
             return;
         }
-        let touched = console.changed_code.drain(..).any(|at| {
-            let line = (at & 0x3FFF_FFFF) as usize / 32;
-            self.lines.get(line).copied().unwrap_or(false)
-        });
+        let touched = console
+            .changed_code
+            .drain(..)
+            .any(|at| self.lines.get(line(at)).copied().unwrap_or(false));
         if touched {
             self.clear();
         }
@@ -141,9 +146,10 @@ impl Jit {
     /// Forgets all translated code.
     pub fn clear(&mut self) {
         for pc in self.filled.drain(..) {
-            self.table[entry(pc)] = 0;
+            let entry = entry(pc, self.table.len());
+            self.table[entry] = 0;
             // Every line of a block is marked; the longest block has this many.
-            let first = (pc & 0x3FFF_FFFF) as usize / 32;
+            let first = line(pc);
             let last = first + crate::blocks::LONGEST as usize / 8 + 1;
             let end = last.min(self.lines.len() - 1);
             self.lines[first.min(end)..=end].fill(false);

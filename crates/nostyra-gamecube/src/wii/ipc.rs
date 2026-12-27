@@ -127,7 +127,7 @@ impl Console {
     /// The remotes say how they are held.
     pub fn radio(&mut self, due: u64) {
         let next = due + self.hw.model.hz() / REPORTS;
-        self.schedule(Event::Radio, next.saturating_sub(self.now()));
+        self.schedule(Event::Radio, next.saturating_sub(self.now()).max(1));
         if let Some(mut wii) = self.wii.take() {
             wii.ios.radio.moment();
             wii.ios.deliver_radio(self);
@@ -143,7 +143,9 @@ impl Console {
     pub(super) fn await_mail(&mut self) {
         let due = self.wii.as_ref().and_then(|wii| wii.mailbox.due());
         match due {
-            Some(due) => self.schedule(Event::Mail, due.saturating_sub(self.now())),
+            // Never at once: a slice without any time still runs a block when it looks for
+            // waiting loops.
+            Some(due) => self.schedule(Event::Mail, due.saturating_sub(self.now()).max(1)),
             None => self.cancel(Event::Mail),
         }
     }

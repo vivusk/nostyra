@@ -8,7 +8,7 @@ use crate::cpu::Cpu;
 use crate::jit::memory::Calls;
 use crate::jit::regs::Reg;
 use crate::jit::{STALE, WAITS};
-use crate::model::RAM_BYTES;
+use crate::model::{Model, MORE_BYTES, RAM_BYTES};
 
 /// Registers with a fixed use.
 pub const CPU: Reg = 19;
@@ -52,7 +52,7 @@ pub struct Stubs {
     pub cut: usize,
 }
 
-pub fn build(asm: &mut Asm, calls: &Calls) -> Stubs {
+pub fn build(asm: &mut Asm, calls: &Calls, model: Model) -> Stubs {
     let mut stubs = Stubs::default();
     leave(asm);
     for (stub, why) in [(&mut stubs.wait, WAITS), (&mut stubs.stale, STALE)] {
@@ -64,8 +64,10 @@ pub fn build(asm: &mut Asm, calls: &Calls) -> Stubs {
     }
     for size in 0..4 {
         stubs.reads[size] = asm.here();
+        in_more(asm, size, false, model);
         access(asm, size, false, calls);
         stubs.writes[size] = asm.here();
+        in_more(asm, size, true, model);
         access(asm, size, true, calls);
     }
     stubs.execute = asm.here();
@@ -192,6 +194,33 @@ pub fn store_raw(asm: &mut Asm, size: usize, from: Reg, base: Reg, at: Reg) {
         2 => asm.str_at(from, base, at),
         _ => asm.str_x_at(from, base, at),
     }
+}
+
+/// An access to the Wii's second memory, through its windows at 0x9000_0000 and
+/// 0xD000_0000. It lies behind the first one.
+fn in_more(asm: &mut Asm, size: usize, write: bool, model: Model) {
+    if model == Model::GameCube {
+        return;
+    }
+    asm.ubfx(0, AT, 26, 6);
+    // The bit that tells the two windows apart does not matter.
+    asm.and_const(0, 0, 0x2F, ZR);
+    asm.cmp_const(0, 0x24, ZR);
+    let elsewhere = asm.b_if(Cond::Ne);
+    asm.ubfx(0, AT, 0, 26);
+    asm.set(1, (MORE_BYTES - (1 << size)) as u32);
+    asm.cmp(0, 1);
+    let over_the_end = asm.b_if(Cond::Hi);
+    asm.set(1, RAM_BYTES as u32);
+    asm.add(0, 0, 1);
+    if write {
+        store_raw(asm, size, VALUE, RAM, 0);
+    } else {
+        load_raw(asm, size, VALUE, RAM, 0);
+    }
+    asm.ret();
+    asm.fill_here(elsewhere);
+    asm.fill_here(over_the_end);
 }
 
 /// An access that is not in main memory: the locked cache and the gather pipe are done

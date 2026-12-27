@@ -1,6 +1,8 @@
 //! Translates the console's code into this machine's, a block at a time. Everything here
 //! can be thrown away at any moment: saved states never contain any of it.
 
+use crate::model::{place_of, Model};
+
 #[cfg(target_arch = "aarch64")]
 mod arm64;
 #[cfg(not(target_arch = "wasm32"))]
@@ -28,8 +30,19 @@ pub use wasm::sites;
 #[cfg(target_arch = "wasm32")]
 pub use wasm::Jit;
 
-/// Entries of the table of blocks: one for every instruction that memory can hold.
-const ENTRIES: usize = 8 << 20;
+/// The table of blocks has an entry for every instruction that memory can hold: 32 MB on a
+/// GameCube. On a Wii it is that of 64 MB, and again so many for the second memory.
+const fn entries(model: Model) -> usize {
+    match model {
+        Model::GameCube => 8 << 20,
+        Model::Wii => 32 << 20,
+    }
+}
+
+/// The part of an address that finds its entry among those of one memory on a Wii, and the
+/// bit that tells which memory.
+const WITHIN: u32 = 0x03FF_FFFC;
+const MORE_BIT: u32 = 0x1000_0000;
 
 /// Why translated code came back, if not for the time: a round of a loop that only waits
 /// is over, or a block's code is not what it was.
@@ -45,6 +58,13 @@ pub struct Work {
     pub cleared: u64,
 }
 
-fn entry(pc: u32) -> usize {
-    (pc >> 2) as usize & (ENTRIES - 1)
+/// The entry of an address in a table of `entries`.
+fn entry(pc: u32, entries: usize) -> usize {
+    let more = (pc & MORE_BIT) >> 2;
+    (((pc & WITHIN) | more) >> 2) as usize & (entries - 1)
+}
+
+/// The line of 32 bytes that an address is in, counted through both memories.
+fn line(at: u32) -> usize {
+    place_of(at & 0x3FFF_FFFF) / 32
 }

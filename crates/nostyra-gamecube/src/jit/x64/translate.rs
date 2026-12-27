@@ -2,7 +2,7 @@
 
 use std::mem::offset_of;
 
-use super::arithmetic::Alu;
+use super::arithmetic::{Alu, Shift};
 use super::asm::{Asm, Cond, Place, RAX, RSI};
 use super::cold::Cold;
 use super::conditions::Compared;
@@ -13,7 +13,8 @@ use crate::console::{Console, CYCLES_PER_INSTRUCTION};
 use crate::cpu::Cpu;
 use crate::interp::needs_fpu;
 use crate::jit::regs::{Reg, Regs};
-use crate::jit::{Block, ENTRIES};
+use crate::jit::{entries, Block, MORE_BIT, WITHIN};
+use crate::model::Model;
 
 /// Registers that blocks may use for the console's.
 const INTEGERS: &[Reg] = &[RSI, 7, 8, 9, 10, 11, 12, 13, 14, 15];
@@ -269,7 +270,19 @@ impl<'a> Translator<'a> {
         // An entry has four bytes, as an instruction of the console.
         const _: () = assert!(size_of::<u32>() == 4);
         self.asm.mov(RAX, AT);
-        self.asm.alu_const(Alu::And, RAX, (ENTRIES as u32 - 1) << 2);
+        match self.console.hw.model {
+            Model::GameCube => {
+                let within = (entries(Model::GameCube) as u32 - 1) << 2;
+                self.asm.alu_const(Alu::And, RAX, within);
+            }
+            Model::Wii => {
+                self.asm.alu_const(Alu::And, RAX, WITHIN);
+                self.asm.mov(PLACE, AT);
+                self.asm.alu_const(Alu::And, PLACE, MORE_BIT);
+                self.asm.shift_x_const(Shift::Right, PLACE, 2);
+                self.asm.alu(Alu::Or, RAX, PLACE);
+            }
+        }
         self.asm.mov_x(PLACE, TABLE);
         self.asm.mov(RAX, Place::Sum(PLACE, RAX, 0));
         self.asm.alu_x(Alu::Add, RAX, CODE);

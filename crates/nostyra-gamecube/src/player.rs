@@ -99,7 +99,7 @@ fn start(path: &Path) -> Result<Console, String> {
         all(target_arch = "aarch64", unix)
     ))]
     {
-        console.jit = crate::jit::Jit::new().map(Box::new);
+        console.jit = crate::jit::Jit::of(console.hw.model).map(Box::new);
     }
     console.sound.wanted = true;
     Ok(console)

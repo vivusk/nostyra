@@ -11,11 +11,11 @@ mod integer;
 pub mod sites;
 mod translate;
 
-use super::{entry, Work, ENTRIES};
+use super::{entries, entry, line, Work};
 use crate::blocks::ends_block;
 use crate::console::{Console, CYCLES_PER_INSTRUCTION};
 use crate::interp::Op;
-use crate::model::RAM_BYTES;
+use crate::model::Model;
 use bridge::Code;
 use translate::Places;
 
@@ -58,20 +58,20 @@ pub struct Jit {
     pub work: Work,
 }
 
-fn line(at: u32) -> usize {
-    (at & 0x3FFF_FFFF) as usize / 32
-}
-
 impl Jit {
     pub fn new() -> Option<Self> {
+        Self::of(Model::GameCube)
+    }
+
+    pub fn of(model: Model) -> Option<Self> {
         let mut nothing = asm::Asm::default();
         translate::leave(&mut nothing, 0);
         Some(Self {
             code: Code::new(&asm::stubs(nothing))?,
-            table: vec![0; ENTRIES],
-            heat: vec![0; ENTRIES],
+            table: vec![0; entries(model)],
+            heat: vec![0; entries(model)],
             modules: Vec::new(),
-            lines: vec![false; RAM_BYTES / 32],
+            lines: vec![false; model.memory_bytes() / 32],
             free: 1,
             memories: [0; 2],
             patience: PATIENCE,
@@ -90,13 +90,14 @@ impl Jit {
         while console.cpu.slice > 0 {
             self.forget_changed(console);
             let pc = console.cpu.pc;
-            let mut function = self.table[entry(pc)];
+            let mut function = self.table[entry(pc, self.table.len())];
             if function == 0 {
-                let heat = &mut self.heat[entry(pc)];
+                let place = entry(pc, self.table.len());
+                let heat = &mut self.heat[place];
                 *heat = heat.saturating_add(1);
                 if *heat > self.patience {
                     self.translate(console);
-                    function = self.table[entry(pc)];
+                    function = self.table[place];
                 }
             }
             if function == 0 {
@@ -151,7 +152,8 @@ impl Jit {
         self.work.blocks += blocks.len() as u64;
         self.work.written += module.len() as u64;
         for (i, (pc, length)) in blocks.iter().zip(&lengths).enumerate() {
-            self.table[entry(*pc)] = base + i as u32;
+            let entry = entry(*pc, self.table.len());
+            self.table[entry] = base + i as u32;
             self.work.instructions += u64::from(*length);
             for at in (*pc & !31..*pc + length * 4).step_by(32) {
                 if let Some(line) = self.lines.get_mut(line(at)) {
@@ -176,7 +178,8 @@ impl Jit {
         while let Some(&start) = found.get(next) {
             next += 1;
             for goal in goals(console, start) {
-                let known = self.table[entry(goal)] != 0 || self.heat[entry(goal)] == 0;
+                let known = self.table[entry(goal, self.table.len())] != 0
+                    || self.heat[entry(goal, self.table.len())] == 0;
                 if !known && !found.contains(&goal) && found.len() < LARGEST_MODULE {
                     found.push(goal);
                 }
@@ -212,7 +215,8 @@ impl Jit {
             if self.modules[i].blocks.iter().any(|&(pc, n)| gone(pc, n)) {
                 let module = self.modules.swap_remove(i);
                 for &(pc, _) in &module.blocks {
-                    self.table[entry(pc)] = 0;
+                    let entry = entry(pc, self.table.len());
+                    self.table[entry] = 0;
                 }
                 let end = module.base + module.blocks.len() as u32;
                 self.code.forget(module.base, end);

@@ -125,7 +125,11 @@ pub extern "C" fn start(size: f64) -> bool {
 #[unsafe(no_mangle)]
 pub extern "C" fn translate(on: bool) {
     with(|console, _, _| {
-        console.jit = if on { Jit::new().map(Box::new) } else { None };
+        console.jit = if on {
+            Jit::of(console.hw.model).map(Box::new)
+        } else {
+            None
+        };
     });
 }
 

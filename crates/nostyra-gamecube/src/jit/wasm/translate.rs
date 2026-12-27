@@ -8,12 +8,13 @@ use std::mem::offset_of;
 use super::asm::{op, Access, Asm, Hint, Kind, Local, CPU, PC, SLICE};
 use super::bridge::Calls;
 use super::conditions::Compare;
-use super::{ENTRIES, REFUSED, STALE, WAITS};
+use super::{REFUSED, STALE, WAITS};
 use crate::blocks::{ends_block, LONGEST};
 use crate::console::{Console, CYCLES_PER_INSTRUCTION};
 use crate::cpu::{msr, Cpu};
 use crate::interp::needs_fpu;
-use crate::jit::entry;
+use crate::jit::{entries, entry, MORE_BIT, WITHIN};
+use crate::model::Model;
 
 /// The handlers of exceptions lie below.
 const HANDLERS: u32 = 0x3000;
@@ -619,13 +620,25 @@ impl<'a> Translator<'a> {
                     return self.asm.go(function);
                 }
                 self.asm.i32(0);
-                let place = table + entry(goal) as u32 * 4;
+                let place = table + entry(goal, entries(self.console.hw.model)) as u32 * 4;
                 self.asm.access(Access::I32Load, place, true);
             }
             _ => {
                 // An entry has four bytes, as an instruction of the console.
                 self.asm.get(PC);
-                self.asm.with((ENTRIES as u32 - 1) << 2, op::I32_AND);
+                match self.console.hw.model {
+                    Model::GameCube => {
+                        let within = (entries(Model::GameCube) as u32 - 1) << 2;
+                        self.asm.with(within, op::I32_AND);
+                    }
+                    Model::Wii => {
+                        self.asm.with(WITHIN, op::I32_AND);
+                        self.asm.get(PC);
+                        self.asm.with(MORE_BIT, op::I32_AND);
+                        self.asm.with(2, op::I32_SHR_U);
+                        self.asm.op(op::I32_OR);
+                    }
+                }
                 self.asm.access(Access::I32Load, table, true);
             }
         }
