@@ -169,6 +169,7 @@ pub struct Counts {
     pub triangles: u64,
     pub sprites: u64,
     pub others: u64,
+    /// About as many as the shapes have before any test.
     pub pixels: u64,
     pub uploads: u64,
     pub upload_words: u64,

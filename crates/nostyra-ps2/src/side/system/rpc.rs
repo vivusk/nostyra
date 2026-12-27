@@ -59,7 +59,7 @@ impl Side {
 
     pub(crate) fn link_call(&mut self, function: u32, [a, b, c, d]: [u32; 4]) -> u32 {
         match function {
-            4 | 5 | 6 => 0,
+            4..=6 => 0,
             7 => self.send_list(a, b, None),
             32 => self.send_list(a, b, Some((c, d))),
             8 => {

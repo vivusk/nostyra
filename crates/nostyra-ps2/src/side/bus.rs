@@ -4,7 +4,6 @@ use super::{Side, MEMORY};
 
 /// The registers between the two computers.
 const LINK: u32 = 0x1D00_0000;
-pub const SOUND: u32 = 0x1F90_0000;
 
 macro_rules! access {
     ($read:ident $write:ident $type:ty, $bytes:literal) => {

@@ -9,7 +9,6 @@ const STUFFING: i16 = 0x22;
 
 /// Bits of a macroblock's type.
 pub const INTRA: i16 = 1;
-pub const PATTERN: i16 = 2;
 pub const QUANT: i16 = 16;
 
 /// Table B.1, how far the next macroblock is.

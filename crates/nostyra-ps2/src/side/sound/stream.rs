@@ -58,7 +58,7 @@ impl Side {
         self.run_sound();
         let channel = self.dma.channels[channel(half)];
         let words = channel.words();
-        if self.streams(half) && channel.from_memory() {
+        if self.streams(half) && channel.leaves_memory() {
             let stream = &mut self.sound.halves[half].stream;
             (stream.moved, stream.left) = (0, words * 4);
             self.fill_buffer(half);
@@ -72,7 +72,7 @@ impl Side {
         }
         let touched = self.sound.moved(half, words as usize * 2);
         self.tell_of_sound(touched);
-        if channel.from_memory() {
+        if channel.leaves_memory() {
             let data = self.stretch(channel.madr, words * 4).to_vec();
             for pair in data.as_chunks::<2>().0 {
                 self.sound.write_data(half, u16::from_le_bytes(*pair));

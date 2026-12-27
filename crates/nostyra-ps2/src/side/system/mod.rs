@@ -36,12 +36,10 @@ pub mod error {
     pub const NO_LIBRARY: u32 = minus(213);
     pub const NO_MEMORY: u32 = minus(400);
     pub const BAD_PRIORITY: u32 = minus(403);
-    pub const BAD_THREAD: u32 = minus(406);
     pub const NO_THREAD: u32 = minus(407);
     pub const NO_SEMA: u32 = minus(408);
     pub const NO_EVENT: u32 = minus(409);
     pub const NO_BOX: u32 = minus(410);
-    pub const NO_VPL: u32 = minus(411);
     pub const NO_FPL: u32 = minus(412);
     pub const DORMANT: u32 = minus(413);
     pub const NOT_DORMANT: u32 = minus(414);

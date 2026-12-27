@@ -336,7 +336,7 @@ impl Side {
     /// The library that loads modules, as modules call it.
     pub(crate) fn module_call(&mut self, function: u32, [a, b, c, d]: [u32; 4]) -> Option<u32> {
         Some(match function {
-            5 | 6 | 7 => {
+            5..=7 => {
                 let path = self.text(a);
                 let Some(data) = self.read_file(&path) else {
                     self.note(|| format!("no module {path}"));

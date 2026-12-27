@@ -5,7 +5,6 @@ use super::{Due, Side};
 
 pub const SOUND_0: usize = 4;
 pub const SOUND_1: usize = 7;
-pub const LINK_OUT: usize = 9;
 pub const TO_SERIAL: usize = 11;
 pub const FROM_SERIAL: usize = 12;
 pub const CHANNELS: usize = 13;
@@ -32,7 +31,7 @@ impl Channel {
             .min(super::MEMORY as u32 / 4)
     }
 
-    pub fn from_memory(&self) -> bool {
+    pub fn leaves_memory(&self) -> bool {
         self.chcr & 1 != 0
     }
 }

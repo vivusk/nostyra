@@ -123,13 +123,16 @@ impl Gs {
         if left >= right || top >= bottom {
             return;
         }
+        let mut pixels = (right - left) as u64 * (bottom - top) as u64;
         if shape == Shape::Triangle {
             let area = i64::from(b.x - a.x) * i64::from(c.y - a.y)
                 - i64::from(c.x - a.x) * i64::from(b.y - a.y);
             if area == 0 {
                 return;
             }
+            pixels = pixels.min(area.unsigned_abs() >> 9);
         }
+        self.counts.pixels += pixels;
         self.cover([left, top, right, bottom]);
         match shape {
             Shape::Triangle => self.counts.triangles += 1,

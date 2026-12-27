@@ -2,7 +2,8 @@
 //!
 //! `play <file> [press=field:buttons,...] [fields=600] [every=60] [out=folder] [translated] [no-gpu] [never-waits]
 //! [dump=file for main memory] [state]
-//! [interpret=field from which on nothing is translated] [card=file for the memory card] [sound=file.wav] [scene=field to list what is drawn in it, with at=x,y only there]`
+//! [interpret=field from which on nothing is translated] [card=file for the memory card] [sound=file.wav] [measure=field from which on every part is timed]
+//! [after=field before which there are no pictures] [scene=field to list what is drawn in it, with at=x,y only there]`
 
 mod common;
 
@@ -92,6 +93,10 @@ fn main() -> Result<(), String> {
             return Err("this is no memory card".into());
         }
     }
+    // `measure=3000`: from field 3000 on every field is taken apart.
+    let measured_from = number("measure", u64::MAX);
+    let mut measured: Vec<[f64; 7]> = Vec::new();
+    let mut counted = None;
     let mut times = Vec::new();
     let mut heard = Vec::new();
     let mut before = (console.counts, console.gs.counts);
@@ -111,6 +116,9 @@ fn main() -> Result<(), String> {
         if let Some((_, buttons)) = presses.iter().rev().find(|(from, _)| *from <= field) {
             console.side.buttons = !buttons;
         }
+        if field == measured_from {
+            counted = Some(console.gs.counts);
+        }
         if number("interpret", u64::MAX) == field {
             console.way = Way::Interpreter;
         }
@@ -118,9 +126,35 @@ fn main() -> Result<(), String> {
             number("scene", u64::MAX) == field,
             std::sync::atomic::Ordering::Relaxed,
         );
+        let parts = |console: &Console| {
+            let cost = gpu.as_ref().map(|gpu| {
+                let gpu = gpu.lock().unwrap_or_else(PoisonError::into_inner);
+                (gpu.0.cost.sorting, gpu.0.cost.handing)
+            });
+            let (sorting, handing) = cost.unwrap_or_default();
+            [
+                console.counts.vu1_time,
+                console.side.seconds,
+                sorting,
+                handing,
+            ]
+        };
+        let earlier = parts(&console);
         let begun = Instant::now();
         console.run_field();
-        times.push(begun.elapsed().as_secs_f64() * 1000.0);
+        let whole = begun.elapsed().as_secs_f64();
+        times.push(whole * 1000.0);
+        if field >= measured_from {
+            let later = parts(&console);
+            let begun = Instant::now();
+            if let Some(gpu) = &gpu {
+                gpu.lock().unwrap_or_else(PoisonError::into_inner).0.wait();
+            }
+            let waited = begun.elapsed().as_secs_f64();
+            let [vu1, side, sorting, handing] = std::array::from_fn(|i| later[i] - earlier[i]);
+            let rest = whole - vu1 - side - sorting - handing;
+            measured.push([whole, rest, vu1, side, sorting, handing, waited]);
+        }
         heard.extend(console.take_sound());
         for note in &console.notes[noted..] {
             println!("  [{field}] {note}");
@@ -130,7 +164,7 @@ fn main() -> Result<(), String> {
             let said = std::mem::take(&mut console.said);
             print!("  [{field}] says: {}", String::from_utf8_lossy(&said));
         }
-        if field % every == 0 || console.halted {
+        if field % every == 0 && field >= number("after", 0) || console.halted {
             let (c, g) = (console.counts, console.gs.counts);
             let n = every as f64;
             let recent = &times[times.len().saturating_sub(every as usize)..];
@@ -179,6 +213,16 @@ fn main() -> Result<(), String> {
         let data = console.side.card(0).unwrap_or_default();
         std::fs::write(path, data).map_err(|e| e.to_string())?;
         println!("the card was written");
+    }
+    if let Some(before) = counted {
+        common::tell_times(&measured);
+        let (now, n) = (console.gs.counts, measured.len() as f64);
+        println!(
+            "a field: {:.0} triangles, {:.0} sprites, {:.0} thousand pixels",
+            (now.triangles - before.triangles) as f64 / n,
+            (now.sprites - before.sprites) as f64 / n,
+            (now.pixels - before.pixels) as f64 / n / 1000.0,
+        );
     }
     if let Some(path) = option("sound") {
         std::fs::write(path, common::wave(&heard)).map_err(|e| e.to_string())?;

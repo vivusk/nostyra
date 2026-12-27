@@ -447,7 +447,7 @@ impl Side {
                 .min(BATCH as u64);
             let touched = self.sound.play(count as usize);
             self.tell_of_sound(touched);
-            if self.sound.played % stream::BUFFER == 0 {
+            if self.sound.played.is_multiple_of(stream::BUFFER) {
                 self.streams_cross();
             }
         }

@@ -54,7 +54,6 @@ pub fn save_png(path: &Path, [width, height]: [u32; 2], rgba: &[u8]) -> std::io:
     std::fs::write(path, out)
 }
 
-/// Lists what a scene does.
 /// Lists the shapes that cover a pixel.
 #[allow(dead_code)]
 pub fn tell_at(scene: &nostyra_ps2_libretro::gs::scene::Scene, x: i32, y: i32) {
@@ -94,6 +93,7 @@ pub fn tell_at(scene: &nostyra_ps2_libretro::gs::scene::Scene, x: i32, y: i32) {
     }
 }
 
+/// Lists what a scene does.
 pub fn tell(scene: &nostyra_ps2_libretro::gs::scene::Scene) {
     use nostyra_ps2_libretro::gs::scene::Work;
     println!("scene: {} looks", scene.looks.len());
@@ -141,6 +141,7 @@ pub fn tell(scene: &nostyra_ps2_libretro::gs::scene::Scene) {
 }
 
 /// A sound file: both sides, 48,000 times a second.
+#[allow(dead_code)]
 pub fn wave(heard: &[i16]) -> Vec<u8> {
     let bytes = heard.len() as u32 * 2;
     let mut file = Vec::with_capacity(bytes as usize + 44);
@@ -156,4 +157,25 @@ pub fn wave(heard: &[i16]) -> Vec<u8> {
     file.extend(bytes.to_le_bytes());
     file.extend(heard.iter().flat_map(|sample| sample.to_le_bytes()));
     file
+}
+
+/// Mean and the 99th of 100 for each part of the fields' time, in milliseconds.
+#[allow(dead_code)]
+pub fn tell_times(measured: &[[f64; 7]]) {
+    let names = [
+        "whole field without the graphics card",
+        "main processor and the rest",
+        "vector unit 1 and forming shapes",
+        "other computer and sound",
+        "preparing the picture",
+        "handing it over",
+        "then waiting for the graphics card",
+    ];
+    for (i, name) in names.into_iter().enumerate() {
+        let mut times: Vec<f64> = measured.iter().map(|part| part[i] * 1000.0).collect();
+        times.sort_by(f64::total_cmp);
+        let mean = times.iter().sum::<f64>() / times.len().max(1) as f64;
+        let high = times.get(times.len() * 99 / 100).copied().unwrap_or(0.0);
+        println!("{name}: mean {mean:.2} ms, p99 {high:.2} ms");
+    }
 }

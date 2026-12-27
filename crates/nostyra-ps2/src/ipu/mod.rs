@@ -474,7 +474,7 @@ impl Console {
 
     fn empty_ipu(&mut self) -> bool {
         let mut moved = false;
-        while self.channel_runs(FROM_IPU) {
+        if self.channel_runs(FROM_IPU) {
             let channel = self.dma.channels[FROM_IPU];
             let count = channel.qwc.min(self.ipu.out.len() as u32);
             if count > 0 {
@@ -495,7 +495,6 @@ impl Console {
             if self.dma.channels[FROM_IPU].qwc == 0 {
                 self.finish_channel(FROM_IPU);
             }
-            break;
         }
         moved
     }

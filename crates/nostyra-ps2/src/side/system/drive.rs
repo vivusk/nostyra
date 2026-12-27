@@ -146,7 +146,7 @@ impl Side {
 
     /// Between sectors and minutes, seconds and 75ths of them.
     fn drive_time(&mut self, function: u32, a: u32, b: u32) -> u32 {
-        let two = |value: u32| (value / 10 << 4 | value % 10) as u8;
+        let two = |value: u32| (value / 10 * 16 + value % 10) as u8;
         if function == 17 {
             let whole = a.wrapping_add(150);
             let time = [two(whole / 4500), two(whole / 75 % 60), two(whole % 75), 0];

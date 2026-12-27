@@ -75,8 +75,8 @@ mod tests {
                 c[(next() % 64) as usize] = (next() % 600) as i16 - 300;
             }
             let got = samples(&c);
-            for y in 0..8 {
-                for x in 0..8 {
+            for (y, line) in got.iter().enumerate() {
+                for (x, sample) in line.iter().enumerate() {
                     let mut sum = 0.0;
                     for v in 0..8 {
                         for u in 0..8 {
@@ -90,7 +90,7 @@ mod tests {
                         }
                     }
                     let sum = sum.clamp(-256.0, 255.0);
-                    let off = (f64::from(got[y][x]) - sum).abs();
+                    let off = (f64::from(*sample) - sum).abs();
                     worst = worst.max(off);
                     wrong += u32::from(off > 0.56);
                 }
