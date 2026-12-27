@@ -4,6 +4,7 @@
 - Branch model: `dev` (local work) → `main` (one commit per release, pushed with tag). `scripts/release.ps1 <version>` creates the release commit with dev's exact tree + annotated tag; never pushes. Guide: `docs/deployment-guide.md`. Repo: https://github.com/vivusk/nostyra.
 
 ## [Unreleased]
+- fix(content-file-source): `.chd` discs are read whole in Nostyra Online, and on Android where a game starts without a copy. A read across the end of a 64 KB page came back short, so parts of the disc were zeros without a word, or reading failed. Desktop was not affected.
 - feat(nostyra-gamecube): The core runs Wii games from discs that are already decrypted, with Wii Remotes on ordinary controllers, saves of their own, 16:9, 480p and save states. **No app offers it yet**; Dolphin still plays all Wii games. Checked with three real games; speed and limits: [architecture §3.21](system-architecture.md#321-own-gamecube-core-cratesnostyra-gamecube).
 - fix(nostyra-gamecube): GameCube games: shadows below the machines in F-Zero GX and the dark line around people in Fire Emblem are drawn. A game hears of every mark in its graphics commands, and no longer misses that a picture is finished when both come together. Surfaces with bump maps are lit right. Older save states load.
 - perf(nostyra-gamecube): The interpreter, for devices that allow no translated code, is up to twice as fast. In a page its tables take memory only where a game has code, instead of 48 MB.
