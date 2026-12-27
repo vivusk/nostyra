@@ -1,7 +1,7 @@
 //! Integer instructions, loads and stores, branches.
 
 use super::cpu::Quad;
-use super::op::{branches, cycles, ends_block, Op, LONGEST};
+use super::op::{branches, cycles, ends_block, stands_alone, Op, LONGEST};
 use crate::console::Console;
 
 const fn wide(value: u32) -> u64 {
@@ -12,9 +12,12 @@ impl Console {
     /// Runs one block. Time and interrupts are looked at between blocks only, here as in
     /// translated code.
     pub fn interpret_block(&mut self) {
-        for _ in 0..LONGEST {
+        for count in 0..LONGEST {
             let pc = self.cpu.pc;
             let code = self.code_at(pc);
+            if branches(code) && count > 0 && stands_alone(code, self.code_at(pc.wrapping_add(4))) {
+                return;
+            }
             self.cpu.slice -= cycles(code) as i32;
             if branches(code) {
                 return self.branch(code, pc);

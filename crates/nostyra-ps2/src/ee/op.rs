@@ -71,6 +71,13 @@ pub const fn ends_block(code: u32) -> bool {
     }
 }
 
+/// Whether a branch begins a block of its own that is always interpreted: it looks at
+/// another unit, or its delay slot (`slot`) holds something that cannot be there.
+pub const fn stands_alone(code: u32, slot: u32) -> bool {
+    let op = Op(code);
+    branches(code) && (matches!(op.kind(), 16 | 18) || ends_block(slot))
+}
+
 /// The cycles an instruction costs. The processor starts up to two instructions a cycle,
 /// but waits for memory and results; on the whole that is about one a cycle for simple
 /// instructions.

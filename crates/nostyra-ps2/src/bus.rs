@@ -14,6 +14,10 @@ const SCRATCH: u32 = 0x7000_0000;
 /// Where an address lies in main memory or the scratchpad.
 #[inline(always)]
 pub fn place(at: u32) -> Option<usize> {
+    // The kernel maps memory a second time at 0x30000000, for writes that are gathered.
+    if at >> 28 == 3 {
+        return Some((at as usize) & (RAM_BYTES - 1));
+    }
     let physical = (at & 0x1FFF_FFFF) as usize;
     if physical < RAM_BYTES {
         return Some(physical);
