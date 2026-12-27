@@ -249,6 +249,17 @@ impl Console {
         codec.item(&mut self.fields);
     }
 
+    /// When what only the Wii has is due.
+    pub fn wii_due(&self) -> [u64; 2] {
+        [Event::Mail, Event::Radio].map(|event| self.due[event as usize])
+    }
+
+    pub fn set_wii_due(&mut self, due: [u64; 2]) {
+        for (event, due) in [Event::Mail, Event::Radio].into_iter().zip(due) {
+            self.due[event as usize] = due;
+        }
+    }
+
     /// Before a state is loaded: everything that was worked out from the old one goes.
     pub fn forget_everything(&mut self) {
         self.changed_code.clear();

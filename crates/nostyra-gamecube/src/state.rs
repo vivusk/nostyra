@@ -11,6 +11,7 @@ use crate::card::Card;
 use crate::console::Console;
 use crate::cpu::Cpu;
 use crate::gx::Gx;
+use crate::model::Model;
 #[cfg(test)]
 use crate::model::RAM_BYTES;
 
@@ -19,6 +20,7 @@ const HEADER: usize = 16;
 const MOST_COMMANDS: u32 = 16 << 20;
 const MOST_COPIES: u32 = 1 << 16;
 const COPY_BYTES: u32 = 12;
+const WII_LENGTH: usize = 4;
 
 /// The first fields of a state: whose it is, and how long the parts are that have no fixed
 /// size.
@@ -120,7 +122,10 @@ impl SavedState for Console {
     const MAX_BATTERY_RAM: usize = 0;
 
     fn tag(&self) -> [u8; 8] {
-        *b"NOSTGCUB"
+        match self.hw.model {
+            Model::GameCube => *b"NOSTGCUB",
+            Model::Wii => *b"NOSTYWII",
+        }
     }
 
     fn battery_ram_size(&self) -> usize {
@@ -144,6 +149,9 @@ impl SavedState for Console {
         codec.item(&mut self.dsp);
         codec.item(&mut self.stream);
         self.exi.sync(codec, head.cards);
+        if self.wii.is_some() {
+            self.sync_wii(codec);
+        }
         if codec.is_loading() {
             self.bring_into_range();
         }
@@ -160,7 +168,8 @@ impl SavedState for Console {
         let (mut head, own) = (Head::default(), self.head());
         let mut codec = StateCodec::load(fields, 0, Self::VERSION);
         codec.item(&mut head);
-        let wanted = self.state_size() - own.bytes() + head.bytes();
+        let own_wii = self.wii_state().map_or(0, |state| state.len());
+        let wanted = self.state_size() - own_wii - own.bytes() + head.bytes();
         if codec.position() > fields.len()
             || head.game != own.game
             || !head.is_possible()
@@ -168,12 +177,45 @@ impl SavedState for Console {
         {
             return false;
         }
+        // The Wii's part comes last, behind its length.
+        let new = match &self.wii {
+            Some(wii) => {
+                let bytes = buffer[wanted - WII_LENGTH..].first_chunk();
+                let bytes = bytes.map_or(0, |bytes| u32::from_le_bytes(*bytes));
+                let part = buffer.get(wanted..wanted.saturating_add(bytes as usize));
+                let Some(new) = part.and_then(|part| wii.load(part)) else {
+                    return false;
+                };
+                Some(new)
+            }
+            None => None,
+        };
         self.sync_state(&mut StateCodec::load(buffer, HEADER, Self::VERSION), 0);
+        if let Some((wii, due)) = new {
+            self.wii = Some(Box::new(wii));
+            self.set_wii_due(due);
+            self.bring_into_range();
+        }
         true
     }
 }
 
 impl Console {
+    fn wii_state(&mut self) -> Option<Vec<u8>> {
+        let due = self.wii_due();
+        Some(self.wii.as_mut()?.save(due))
+    }
+
+    /// Writes the Wii's part, or passes over it: `load_state` has read it already.
+    fn sync_wii(&mut self, codec: &mut StateCodec<'_>) {
+        if codec.is_loading() {
+            return;
+        }
+        let mut state = self.wii_state().unwrap_or_default();
+        codec.item(&mut (state.len() as u32));
+        codec.bytes(&mut state);
+    }
+
     fn head(&self) -> Head {
         debug_assert_eq!(
             (self.ram.len(), self.cache.len()),

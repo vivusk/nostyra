@@ -81,7 +81,7 @@ pub fn soon(result: i32) -> Answer {
 
 #[derive(Default)]
 pub struct Ios {
-    files: Vec<Option<Open>>,
+    pub(super) files: Vec<Option<Open>>,
     pub nand: Nand,
     pub drive: Drive,
     pub radio: Radio,

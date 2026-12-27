@@ -96,7 +96,7 @@ const PRESSED: f32 = 0.5;
 /// How far the pointer goes in a field with the stick at its end; the picture is two wide.
 const POINTER_STEP: f32 = 0.045;
 /// Fields for one shake to and fro, and how strong it is, in g.
-const SHAKE_FIELDS: u8 = 10;
+pub const SHAKE_FIELDS: u8 = 10;
 const SHAKE: f32 = 3.0;
 
 /// A stick's way, from -1 to 1, without its rest.

@@ -41,12 +41,12 @@ pub enum State {
 }
 
 #[derive(Clone, Copy, Default, Debug)]
-struct Channel {
+pub struct Channel {
     /// The console's number for it; 0 while it is closed.
-    theirs: u16,
+    pub theirs: u16,
     /// Each side says how it wants the channel.
-    we_did: bool,
-    they_did: bool,
+    pub we_did: bool,
+    pub they_did: bool,
 }
 
 impl Channel {
@@ -61,10 +61,10 @@ pub struct Link {
     pub state: State,
     pub remote: Remote,
     /// The control channel and the one for reports.
-    channels: [Channel; 2],
-    signal: u8,
+    pub channels: [Channel; 2],
+    pub signal: u8,
     /// A message that comes in several packets.
-    message: Vec<u8>,
+    pub message: Vec<u8>,
 }
 
 /// Addresses that nobody else has; the low byte is last here, and first on air.

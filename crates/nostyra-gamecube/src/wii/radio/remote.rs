@@ -86,23 +86,23 @@ pub struct Remote {
     pub held: Option<Held>,
     pub answers: VecDeque<Vec<u8>>,
     pub rumbles: bool,
-    memory: Vec<u8>,
-    speaker: [u8; 10],
-    camera: [u8; 0x34],
-    extension: Registers,
-    lamps: u8,
+    pub(in crate::wii) memory: Vec<u8>,
+    pub(in crate::wii) speaker: [u8; 10],
+    pub(in crate::wii) camera: [u8; 0x34],
+    pub(in crate::wii) extension: Registers,
+    pub(in crate::wii) lamps: u8,
     /// The camera and the speaker are on.
-    sees: bool,
-    speaks: bool,
+    pub(in crate::wii) sees: bool,
+    pub(in crate::wii) speaks: bool,
     /// Which report the console wants, and whether also without news.
-    kind: u8,
-    always: bool,
+    pub(in crate::wii) kind: u8,
+    pub(in crate::wii) always: bool,
     /// The console has to choose a report again after something was plugged in or out.
-    silent: bool,
-    plugged: bool,
-    last: Vec<u8>,
+    pub(in crate::wii) silent: bool,
+    pub(in crate::wii) plugged: bool,
+    pub(in crate::wii) last: Vec<u8>,
     /// The second half of a picture in two reports is next.
-    half: bool,
+    pub(in crate::wii) half: bool,
 }
 
 /// Each block of the memory ends with its sum and 0x55.

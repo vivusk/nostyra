@@ -34,22 +34,23 @@ pub const TO_ANSWER: u64 = 30_000;
 pub const ORDER_BYTES: usize = 0x20;
 
 /// An order that was done, but the program does not know yet.
-struct Answer {
-    due: u64,
-    order: u32,
-    result: i32,
+#[derive(Default)]
+pub(super) struct Answer {
+    pub due: u64,
+    pub order: u32,
+    pub result: i32,
 }
 
 #[derive(Default)]
 pub struct Mailbox {
-    order: u32,
-    answer: u32,
-    flags: u32,
+    pub(super) order: u32,
+    pub(super) answer: u32,
+    pub(super) flags: u32,
     /// The answer before was looked at.
-    ready: bool,
+    pub(super) ready: bool,
     /// Orders on their way, and when they arrive.
-    orders: VecDeque<(u64, u32)>,
-    answers: Vec<Answer>,
+    pub(super) orders: VecDeque<(u64, u32)>,
+    pub(super) answers: Vec<Answer>,
 }
 
 impl Mailbox {

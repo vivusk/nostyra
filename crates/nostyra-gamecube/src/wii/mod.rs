@@ -21,6 +21,7 @@ pub mod radio;
 mod saves;
 pub use saves::Saves;
 mod settings;
+mod state;
 mod stm;
 
 use nostyra_core_kit::Input;

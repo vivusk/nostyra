@@ -130,6 +130,11 @@ impl Nand {
         self.changes
     }
 
+    /// Takes the place of another memory, which counts as a change.
+    pub fn follow(&mut self, other: &Self) {
+        self.changes = other.changes.wrapping_add(1);
+    }
+
     pub fn file(&self, path: &str) -> Option<&[u8]> {
         self.nodes.get(path)?.data.as_deref()
     }

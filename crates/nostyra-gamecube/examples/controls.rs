@@ -7,7 +7,7 @@
 use std::io::Write;
 use std::path::Path;
 
-use nostyra_core_kit::{Input, Machine, Outputs};
+use nostyra_core_kit::{Input, Machine, Outputs, SavedState};
 use nostyra_gamecube_libretro::player::Player;
 use nostyra_gamecube_libretro::wii::Grip;
 
@@ -73,6 +73,13 @@ fn main() -> Result<(), String> {
     if let Some(folder) = &folder {
         player.set_save_directory(Path::new(folder));
     }
+    // `LOAD=file` goes on from a state, `KEEP=file` leaves one at the end.
+    if let Some(path) = setting("LOAD") {
+        let state = std::fs::read(path).map_err(|e| e.to_string())?;
+        if !player.load_state(&state) {
+            return Err("not a state of this game".into());
+        }
+    }
     let mut sound: Vec<i16> = Vec::new();
     for field in 1..=fields {
         let outputs = Outputs {
@@ -92,6 +99,13 @@ fn main() -> Result<(), String> {
     }
     for note in &player.console.notes {
         println!("note: {note}");
+    }
+    if let Some(path) = setting("KEEP") {
+        let mut state = vec![0; player.state_size()];
+        if !player.save_state(&mut state) {
+            return Err("no state".into());
+        }
+        std::fs::write(path, state).map_err(|e| e.to_string())?;
     }
     if let Some(path) = setting("SOUND") {
         let bytes: Vec<u8> = sound.iter().flat_map(|by| by.to_le_bytes()).collect();

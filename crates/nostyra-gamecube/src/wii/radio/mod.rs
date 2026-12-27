@@ -5,7 +5,7 @@
 mod camera;
 mod extension;
 mod hci;
-mod link;
+pub(super) mod link;
 pub mod remote;
 
 use std::collections::VecDeque;
@@ -33,9 +33,9 @@ pub const REMOTES: usize = 4;
 
 /// The way to the program: what waits to be fetched, and orders that wait for something.
 #[derive(Default)]
-struct Queue {
-    packets: VecDeque<Vec<u8>>,
-    orders: VecDeque<(u32, Span)>,
+pub(super) struct Queue {
+    pub packets: VecDeque<Vec<u8>>,
+    pub orders: VecDeque<(u32, Span)>,
 }
 
 impl Queue {
@@ -64,13 +64,13 @@ impl Queue {
 }
 
 pub struct Radio {
-    events: Queue,
-    data: Queue,
-    links: [Link; REMOTES],
+    pub(super) events: Queue,
+    pub(super) data: Queue,
+    pub(super) links: [Link; REMOTES],
     /// Whether remotes may call the console: bit 1 of the scan setting.
-    listens: bool,
+    pub(super) listens: bool,
     /// The name and class that the program gave the console.
-    class: [u8; 3],
+    pub(super) class: [u8; 3],
     /// Notes for whoever looks for mistakes.
     strange: Vec<String>,
 }

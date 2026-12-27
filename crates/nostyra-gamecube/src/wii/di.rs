@@ -25,7 +25,7 @@ const LOOKS: u64 = 1000;
 #[derive(Default)]
 pub struct Drive {
     pub chosen: Chosen,
-    trouble: u32,
+    pub trouble: u32,
 }
 
 impl Ios {
