@@ -41,6 +41,8 @@ pub enum Due {
     Serial,
     /// The drive has done what it was told.
     Drive,
+    /// The sound chip has to be looked after.
+    Sound,
     /// Data has reached the main processor's memory, and a function wants to know it.
     Sent(u32, u32),
 }
@@ -67,7 +69,7 @@ pub struct Side {
     dma: dma::Dma,
     timers: [timers::Timer; 6],
     serial: serial::Serial,
-    sound: sound::Sound,
+    pub(crate) sound: sound::Sound,
     pub(crate) system: System,
 
     pub disc: Option<Disc>,
@@ -249,6 +251,7 @@ impl Side {
                 Due::Wake(thread) => self.delay_over(thread),
                 Due::Alarm(number) => self.alarm_due(number),
                 Due::Serial => self.serial_done(),
+                Due::Sound => self.sound_due(),
                 Due::Drive => self.drive_done(),
                 Due::Sent(function, argument) => self.sent(function, argument),
             }

@@ -139,3 +139,21 @@ pub fn tell(scene: &nostyra_ps2_libretro::gs::scene::Scene) {
         }
     }
 }
+
+/// A sound file: both sides, 48,000 times a second.
+pub fn wave(heard: &[i16]) -> Vec<u8> {
+    let bytes = heard.len() as u32 * 2;
+    let mut file = Vec::with_capacity(bytes as usize + 44);
+    file.extend(b"RIFF");
+    file.extend((bytes + 36).to_le_bytes());
+    file.extend(b"WAVEfmt ");
+    file.extend(16_u32.to_le_bytes());
+    file.extend([1, 0, 2, 0]);
+    file.extend(48_000_u32.to_le_bytes());
+    file.extend(192_000_u32.to_le_bytes());
+    file.extend([4, 0, 16, 0]);
+    file.extend(b"data");
+    file.extend(bytes.to_le_bytes());
+    file.extend(heard.iter().flat_map(|sample| sample.to_le_bytes()));
+    file
+}

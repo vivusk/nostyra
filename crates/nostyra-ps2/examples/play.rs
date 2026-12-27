@@ -2,7 +2,7 @@
 //!
 //! `play <file> [press=field:buttons,...] [fields=600] [every=60] [out=folder] [translated] [no-gpu]
 //! [dump=file for main memory] [state]
-//! [interpret=field from which on nothing is translated] [card=file for the memory card] [scene=field to list what is drawn in it, with at=x,y only there]`
+//! [interpret=field from which on nothing is translated] [card=file for the memory card] [sound=file.wav] [scene=field to list what is drawn in it, with at=x,y only there]`
 
 mod common;
 
@@ -84,6 +84,7 @@ fn main() -> Result<(), String> {
         }
     }
     let mut times = Vec::new();
+    let mut heard = Vec::new();
     let mut before = (console.counts, console.gs.counts);
     let mut side = (0.0, 0);
     let mut noted = 0;
@@ -111,6 +112,7 @@ fn main() -> Result<(), String> {
         let begun = Instant::now();
         console.run_field();
         times.push(begun.elapsed().as_secs_f64() * 1000.0);
+        heard.extend(console.take_sound());
         for note in &console.notes[noted..] {
             println!("  [{field}] {note}");
         }
@@ -168,6 +170,9 @@ fn main() -> Result<(), String> {
         let data = console.side.card(0).unwrap_or_default();
         std::fs::write(path, data).map_err(|e| e.to_string())?;
         println!("the card was written");
+    }
+    if let Some(path) = option("sound") {
+        std::fs::write(path, common::wave(&heard)).map_err(|e| e.to_string())?;
     }
     if has("state") {
         println!("{}", console.situation());

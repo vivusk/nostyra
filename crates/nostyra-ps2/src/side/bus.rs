@@ -102,7 +102,7 @@ impl Side {
                 self.look = true;
             }
             0x1F80_1080..=0x1F80_10FF | 0x1F80_1500..=0x1F80_157F => {
-                self.write_dma(at & !3, value);
+                self.write_dma_part(at, bytes, value);
             }
             0x1F80_1100..=0x1F80_112F | 0x1F80_1480..=0x1F80_14AF => {
                 self.write_timer(at & !3, value);

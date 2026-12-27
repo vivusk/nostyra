@@ -247,6 +247,7 @@ impl Console {
     pub(crate) fn side_field_turn(&mut self, kind: u32) {
         self.catch_up_side();
         self.side.field_turn(kind);
+        self.side.run_sound();
         self.plan_side();
         self.said.append(&mut self.side.said);
         for note in std::mem::take(&mut self.side.notes) {

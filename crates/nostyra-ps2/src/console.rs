@@ -237,6 +237,11 @@ impl Console {
         }
     }
 
+    /// What was heard since this was last asked: 48,000 times a second left and right.
+    pub fn take_sound(&mut self) -> Vec<i16> {
+        std::mem::take(&mut self.side.sound.heard)
+    }
+
     pub fn events_at(&self, event: Event) -> u64 {
         self.events[event as usize]
     }

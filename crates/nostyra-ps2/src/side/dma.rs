@@ -78,6 +78,31 @@ impl Side {
         }
     }
 
+    /// Drivers write the two halves of a register one after the other, the count of blocks
+    /// last.
+    pub fn write_dma_part(&mut self, at: u32, bytes: u32, value: u32) {
+        let shift = at % 4 * 8;
+        let mask = match bytes {
+            1 => 0xFF,
+            2 => 0xFFFF,
+            _ => u32::MAX,
+        } << shift;
+        let whole = match channel_at(at) {
+            _ if mask == u32::MAX => 0,
+            Some((number, 1)) => self.dma.channels[number].bcr,
+            Some((number, 2)) => self.dma.channels[number].chcr,
+            Some((number, 3)) => self.dma.channels[number].tadr,
+            Some((number, _)) => self.dma.channels[number].madr,
+            // The flags there go down where a one is written.
+            None => match at & 0xFFFC {
+                0x10F4 => self.dma.icr[0] & 0x00FF_FFFF,
+                0x1574 => self.dma.icr[1] & 0x00FF_FFFF,
+                _ => self.read_dma(at & !3),
+            },
+        };
+        self.write_dma(at & !3, whole & !mask | value << shift & mask);
+    }
+
     pub fn write_dma(&mut self, at: u32, value: u32) {
         if let Some((number, register)) = channel_at(at) {
             let channel = &mut self.dma.channels[number];
@@ -89,6 +114,9 @@ impl Side {
                     let ran = channel.chcr & RUNS != 0;
                     channel.chcr = value;
                     if value & RUNS == 0 {
+                        if matches!(number, SOUND_0 | SOUND_1) {
+                            self.sound_dma_done(usize::from(number == SOUND_1));
+                        }
                         self.cancel(Due::Dma(number));
                     } else if !ran {
                         self.start_channel(number);
@@ -137,7 +165,7 @@ impl Side {
     }
 
     /// Where a channel is in memory now.
-    fn dma_place(&self, number: usize) -> u32 {
+    fn dma_place(&mut self, number: usize) -> u32 {
         match number {
             SOUND_0 | SOUND_1 => self.sound_dma_place(usize::from(number == SOUND_1)),
             _ => self.dma.channels[number].madr,
@@ -145,16 +173,17 @@ impl Side {
     }
 
     pub fn channel_done(&mut self, number: usize) {
-        let channel = &mut self.dma.channels[number];
+        let channel = &self.dma.channels[number];
         if channel.chcr & RUNS == 0 {
             return;
         }
-        channel.chcr &= !(RUNS | 1 << 28);
-        channel.madr = (channel.madr + channel.words() * 4) & 0x00FF_FFFF;
-        channel.bcr &= 0xFFFF;
         if matches!(number, SOUND_0 | SOUND_1) {
             self.sound_dma_done(usize::from(number == SOUND_1));
         }
+        let channel = &mut self.dma.channels[number];
+        channel.chcr &= !(RUNS | 1 << 28);
+        channel.madr = (channel.madr + channel.words() * 4) & 0x00FF_FFFF;
+        channel.bcr &= 0xFFFF;
         let (half, bit) = if number < 7 {
             (0, number)
         } else {
