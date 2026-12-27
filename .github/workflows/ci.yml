@@ -214,6 +214,7 @@ jobs:
           python3 test-assets/roms/src/build-nostyra-test-gc.py
           python3 test-assets/roms/src/build-nostyra-test-atari-roms.py
           python3 test-assets/roms/src/build-nostyra-test-ps2.py
+          python3 test-assets/roms/src/build-nostyra-test-ps2-cards.py
           git diff --exit-code -- test-assets/roms/
 
       # Canned RetroAchievements sets of the test ROMs (hash + RA counter address per
