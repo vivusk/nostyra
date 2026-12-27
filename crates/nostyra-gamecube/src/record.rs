@@ -503,10 +503,7 @@ impl Gx {
 
     /// Whether the frame buffer gets a constant instead of the shader's alpha.
     fn has_fixed_alpha(&self, raster: &Raster) -> bool {
-        self.recorder.complete
-            && self.bp[0x42] >> 8 & 1 != 0
-            && raster.alpha
-            && raster.blend & Raster::WRITES_ALPHA != 0
+        self.bp[0x42] >> 8 & 1 != 0 && raster.alpha && raster.blend & Raster::WRITES_ALPHA != 0
     }
 
     fn new_batch(&mut self, ram: &[u8]) {
