@@ -4,7 +4,9 @@
 //!
 //! All is kept in the console's own resolution, so that a state fits every device.
 
-use crate::gpu::{block, picture, read_picture, write_level, Gpu, Picture, COPY_BLOCK, COPY_USAGE};
+use crate::gpu::{
+    block, order_picture, picture, write_level, Gpu, Ordered, Picture, COPY_BLOCK, COPY_USAGE,
+};
 use crate::gpu_pipelines::COLOUR;
 
 /// Lines and columns that a picture may have.
@@ -14,18 +16,38 @@ const HEAD: usize = 12;
 const FRAME: u32 = u32::MAX;
 const DEPTHS: u32 = u32::MAX - 1;
 
-impl Gpu {
-    /// The frame buffer and the copies that went to these addresses, for `restore`.
-    pub fn pictures(&self, places: &[u32]) -> Vec<u8> {
+/// The pictures of a state on their way, by address.
+pub(crate) struct Pictures(Vec<(u32, Ordered)>);
+
+impl Pictures {
+    pub async fn bytes(self) -> Vec<u8> {
         let mut out = Vec::new();
-        let mut keep = |at: u32, small: Picture| {
-            let Some(pixels) = read_picture(&self.device, &self.queue, &small) else {
-                return;
+        for (at, ordered) in self.0 {
+            let [width, height] = ordered.size;
+            let Some(pixels) = ordered.bytes().await else {
+                continue;
             };
-            for word in [at, small.texture.width(), small.texture.height()] {
+            for word in [at, width, height] {
                 out.extend(word.to_le_bytes());
             }
             out.extend(pixels);
+        }
+        out
+    }
+}
+
+impl Gpu {
+    /// The frame buffer and the copies that went to these addresses, for `restore`.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn pictures(&self, places: &[u32]) -> Vec<u8> {
+        pollster::block_on(self.order_pictures(places).bytes())
+    }
+
+    /// Asks for them: they are as at this moment, whenever they come.
+    pub(crate) fn order_pictures(&self, places: &[u32]) -> Pictures {
+        let mut list = Vec::new();
+        let mut keep = |at: u32, small: Picture| {
+            list.push((at, order_picture(&self.device, &self.queue, &small)));
         };
         let (depths, none) = (&self.depth, &self.empty_depth());
         let colours = &self.copy_colours;
@@ -36,7 +58,7 @@ impl Gpu {
                 keep(at, self.shrunk(copy, colours, none));
             }
         }
-        out
+        Pictures(list)
     }
 
     /// Brings the pictures back. What is damaged ends the list.

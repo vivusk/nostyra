@@ -1,6 +1,9 @@
 //! Draws a [`Scene`] with wgpu, which runs on every platform and in browsers.
 
 use std::collections::{HashMap, HashSet};
+use std::future::poll_fn;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::task::{Poll, Waker};
 
 use crate::gpu_pipelines::{sampler, COLOUR, COPY_SHADER, DEPTH};
 use crate::peek::{Answers, Waiting};
@@ -85,14 +88,22 @@ fn bytes<const N: usize>(rows: &[[[f32; 4]; N]]) -> Vec<u8> {
 
 impl Gpu {
     /// `scale` times as many lines and columns as the console draws.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn new(scale: u32) -> Result<Self, String> {
-        let descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
-        let instance = wgpu::Instance::new(descriptor.with_env());
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        pollster::block_on(Self::open(&instance(), scale)).map(|(gpu, _)| gpu)
+    }
+
+    /// The same where nothing can wait; also gives the graphics chip.
+    pub(crate) async fn open(
+        instance: &wgpu::Instance,
+        scale: u32,
+    ) -> Result<(Self, wgpu::Adapter), String> {
+        let options = wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             ..Default::default()
-        }))
-        .map_err(|e| e.to_string())?;
+        };
+        let adapter = instance.request_adapter(&options).await;
+        let adapter = adapter.map_err(|e| e.to_string())?;
         let info = adapter.get_info();
         let descriptor = wgpu::DeviceDescriptor {
             label: Some("nostyra-gamecube"),
@@ -102,14 +113,10 @@ impl Gpu {
             },
             ..Default::default()
         };
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&descriptor)).map_err(|e| e.to_string())?;
-        Ok(Self::with_device(
-            device,
-            queue,
-            format!("{} ({:?})", info.name, info.backend),
-            scale,
-        ))
+        let device = adapter.request_device(&descriptor).await;
+        let (device, queue) = device.map_err(|e| e.to_string())?;
+        let name = format!("{} ({:?})", info.name, info.backend);
+        Ok((Self::with_device(device, queue, name, scale), adapter))
     }
 
     fn with_device(device: wgpu::Device, queue: wgpu::Queue, name: String, scale: u32) -> Self {
@@ -174,7 +181,14 @@ impl Gpu {
         });
         let special = |entry: &str, depth, writes| {
             let layout = pipeline_layout(&[Some(&copy_layout)]);
-            full_screen(&device, &layout, &copy_module, entry, depth, writes)
+            full_screen(
+                &device,
+                &layout,
+                &copy_module,
+                entry,
+                depth,
+                (COLOUR, writes),
+            )
         };
         let copy_pipeline = |entry| special(entry, None, wgpu::ColorWrites::ALL);
         let target = |format| {
@@ -565,7 +579,7 @@ impl Gpu {
                 &self.copy_module,
                 "clear",
                 Some(always(depth)),
-                writes,
+                (COLOUR, writes),
             );
             self.clears.insert(copy.clear_mask, pipeline);
         }
@@ -668,22 +682,75 @@ impl Gpu {
     }
 
     /// Waits until everything is drawn.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn wait(&self) {
         let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
     }
 
     /// The picture on the television, as RGBA.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn read_shown(&self) -> Option<Vec<u8>> {
-        read_picture(&self.device, &self.queue, self.shown.as_ref()?)
+        let ordered = order_picture(&self.device, &self.queue, self.shown.as_ref()?);
+        pollster::block_on(ordered.bytes())
+    }
+
+    /// Shows a picture that the machine made without the graphics chip, as RGBA.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn show_pixels(&mut self, pixels: &[u8], dimensions: [u32; 2]) {
+        let new = picture(&self.device, dimensions, 1, COLOUR, COPY_USAGE);
+        write_level(&self.queue, &new, 0, dimensions, pixels);
+        self.shown = Some(new);
+        self.shown_size = dimensions;
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn shown(&self) -> Option<&Picture> {
+        self.shown.as_ref()
     }
 }
 
-/// A picture's pixels, once everything before is drawn.
-pub(crate) fn read_picture(
+/// Where graphics chips are found.
+pub(crate) fn instance() -> wgpu::Instance {
+    wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle().with_env())
+}
+
+/// A picture on its way out of the graphics chip.
+pub(crate) struct Ordered {
+    buffer: wgpu::Buffer,
+    pub size: [u32; 2],
+    row: u32,
+    come: Arc<Mutex<(Option<bool>, Option<Waker>)>>,
+}
+
+impl Ordered {
+    /// The picture's pixels, when they have come.
+    pub async fn bytes(self) -> Option<Vec<u8>> {
+        let there = poll_fn(|context| {
+            let mut come = self.come.lock().unwrap_or_else(PoisonError::into_inner);
+            come.1 = Some(context.waker().clone());
+            come.0.map_or(Poll::Pending, Poll::Ready)
+        });
+        if !there.await {
+            return None;
+        }
+        let data = self.buffer.get_mapped_range(..).ok()?;
+        let lines = data.chunks_exact(self.row as usize);
+        Some(
+            lines
+                .flat_map(|line| &line[..self.size[0] as usize * 4])
+                .copied()
+                .collect(),
+        )
+    }
+}
+
+/// Asks for a picture as it is once everything before is drawn. Only a browser goes on
+/// meanwhile.
+pub(crate) fn order_picture(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     picture: &Picture,
-) -> Option<Vec<u8>> {
+) -> Ordered {
     let (width, height) = (picture.texture.width(), picture.texture.height());
     let row = (width * 4).next_multiple_of(256);
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -706,16 +773,23 @@ pub(crate) fn read_picture(
         picture.texture.size(),
     );
     queue.submit([encoder.finish()]);
-    buffer.map_async(wgpu::MapMode::Read, .., |_| {});
+    let come: Arc<Mutex<(Option<bool>, Option<Waker>)>> = Arc::default();
+    let to = come.clone();
+    buffer.map_async(wgpu::MapMode::Read, .., move |result| {
+        let mut come = to.lock().unwrap_or_else(PoisonError::into_inner);
+        come.0 = Some(result.is_ok());
+        if let Some(waker) = come.1.take() {
+            waker.wake();
+        }
+    });
+    #[cfg(not(target_arch = "wasm32"))]
     let _ = device.poll(wgpu::PollType::wait_indefinitely());
-    let data = buffer.get_mapped_range(..).ok()?;
-    let lines = data.chunks_exact(row as usize);
-    Some(
-        lines
-            .flat_map(|line| &line[..width as usize * 4])
-            .copied()
-            .collect(),
-    )
+    Ordered {
+        buffer,
+        size: [width, height],
+        row,
+        come,
+    }
 }
 
 /// Uploads one level of a picture.
@@ -774,13 +848,13 @@ pub(crate) fn picture(
     }
 }
 
-fn full_screen(
+pub(crate) fn full_screen(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     module: &wgpu::ShaderModule,
     entry: &str,
     depth_stencil: Option<wgpu::DepthStencilState>,
-    write_mask: wgpu::ColorWrites,
+    (format, write_mask): (wgpu::TextureFormat, wgpu::ColorWrites),
 ) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(entry),
@@ -799,7 +873,7 @@ fn full_screen(
             entry_point: Some(entry),
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
-                format: COLOUR,
+                format,
                 blend: None,
                 write_mask,
             })],

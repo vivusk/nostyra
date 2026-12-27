@@ -11,8 +11,13 @@ use nostyra_core_kit::SavedState;
 use crate::card::Card;
 use crate::console::Console;
 use crate::disc::Disc;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::drawing::Drawing;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::gpu::Gpu;
+#[cfg(target_arch = "wasm32")]
+use crate::page::{self, Drawing};
+use crate::peek::Answers;
 
 /// Seconds from 1970 to 2000, where the console's clock begins.
 const TO_2000: i64 = 946_684_800;
@@ -30,6 +35,8 @@ pub struct Shown {
 
 /// The newest picture, if nobody took it yet.
 type Newest = Arc<Mutex<Option<Shown>>>;
+/// The graphics chip's part of a state, and from which moment.
+pub type Kept = Arc<Mutex<Option<(u64, Arc<[u8]>)>>>;
 
 pub struct Player {
     pub console: Console,
@@ -45,10 +52,10 @@ pub struct Player {
     draws: bool,
     /// Goes up with everything that changes the pictures.
     moment: u64,
-    /// The graphics chip's part of a state, and from which moment.
-    kept: Option<(u64, Vec<u8>)>,
+    kept: Kept,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn show(gpu: &Gpu, newest: &Newest) {
     let Some(bytes) = gpu.read_shown() else {
         return;
@@ -86,7 +93,11 @@ fn start(path: &Path) -> Result<Console, String> {
     } else {
         console.start_disc(open(path)?)?;
     }
-    #[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", unix)))]
+    #[cfg(any(
+        target_arch = "x86_64",
+        target_arch = "wasm32",
+        all(target_arch = "aarch64", unix)
+    ))]
     {
         console.jit = crate::jit::Jit::new().map(Box::new);
     }
@@ -107,12 +118,11 @@ impl Player {
         };
         let mut console = start(discs.first().ok_or("The list has no disc.")?)?;
         console.exi.cards[0] = Some(Card::formatted(0, console.hw.is_japanese()));
-        let gpu = Gpu::new(scale).map_err(|e| format!("The graphics card cannot be used: {e}"))?;
-        console.gx.recorder.answers = gpu.answers();
-        console.gx.recorder.on = true;
         let newest = Newest::default();
-        let to = newest.clone();
-        let drawing = Drawing::new(gpu, move |gpu| show(gpu, &to)).map_err(|e| e.to_string())?;
+        let (drawing, answers) = Self::drawing(scale, &newest)
+            .map_err(|e| format!("The graphics card cannot be used: {e}"))?;
+        console.gx.recorder.answers = answers;
+        console.gx.recorder.on = true;
         Ok(Self {
             console,
             drawing,
@@ -129,8 +139,25 @@ impl Player {
             scale,
             draws: true,
             moment: 0,
-            kept: None,
+            kept: Kept::default(),
         })
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn drawing(scale: u32, newest: &Newest) -> Result<(Drawing, Answers), String> {
+        let gpu = Gpu::new(scale)?;
+        let answers = gpu.answers();
+        let to = newest.clone();
+        let drawing = Drawing::new(gpu, move |gpu| show(gpu, &to)).map_err(|e| e.to_string())?;
+        Ok((drawing, answers))
+    }
+
+    /// In a page the resolution was chosen when the graphics chip was asked for.
+    #[cfg(target_arch = "wasm32")]
+    fn drawing(_: u32, _: &Newest) -> Result<(Drawing, Answers), String> {
+        let drawing = Drawing::new().ok_or("it is not there")?;
+        let answers = drawing.ask(|gpu| gpu.answers()).unwrap_or_default();
+        Ok((drawing, answers))
     }
 
     /// Runs one field of the picture.
@@ -147,7 +174,13 @@ impl Player {
         if let Some(shown) = newest.take() {
             self.shown = shown;
         }
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.shown.size = self.drawing.shown_size();
+        }
         if let Some((pixels, size)) = self.console.picture_in_memory() {
+            #[cfg(target_arch = "wasm32")]
+            self.drawing.show_pixels(&pixels, size);
             self.shown = Shown { pixels, size };
         }
     }
@@ -207,15 +240,30 @@ impl Player {
         }
     }
 
-    /// Asks the graphics chip for its part of a state, once a moment.
-    fn pictures(&mut self) -> &[u8] {
-        let places = self.console.gx.recorder.copy_places();
-        let moment = self.moment;
-        if self.kept.as_ref().is_none_or(|(of, _)| *of != moment) {
-            let pictures = self.drawing.ask(move |gpu| gpu.pictures(&places));
-            self.kept = Some((moment, pictures.unwrap_or_default()));
+    /// The graphics chip's part of a state, once a moment. In a page it may have to come
+    /// first, see `page::web_state_ready`.
+    fn pictures(&mut self) -> Option<Arc<[u8]>> {
+        let kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, pictures)) = kept.as_ref().filter(|(of, _)| *of == self.moment) {
+            return Some(pictures.clone());
         }
-        self.kept.as_ref().map_or(&[], |(_, pictures)| pictures)
+        drop(kept);
+        self.ask_for_pictures(self.console.gx.recorder.copy_places())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn ask_for_pictures(&mut self, places: Vec<u32>) -> Option<Arc<[u8]>> {
+        let pictures = self.drawing.ask(move |gpu| gpu.pictures(&places));
+        let pictures: Arc<[u8]> = pictures.unwrap_or_default().into();
+        self.kept = Arc::new(Mutex::new(Some((self.moment, pictures.clone()))));
+        Some(pictures)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn ask_for_pictures(&mut self, places: Vec<u32>) -> Option<Arc<[u8]>> {
+        let pictures = self.drawing.ask(|gpu| gpu.order_pictures(&places))?;
+        page::want(self.moment, pictures, self.kept.clone());
+        None
     }
 }
 
@@ -250,19 +298,21 @@ impl SavedState for Player {
     }
 
     fn state_size(&mut self) -> usize {
-        self.console.state_size() + 4 + self.pictures().len()
+        self.console.state_size() + 4 + self.pictures().map_or(0, |pictures| pictures.len())
     }
 
     fn save_state(&mut self, buffer: &mut [u8]) -> bool {
         let own = self.console.state_size();
         let disc = (self.disc as u32).to_le_bytes();
-        let pictures = self.pictures();
+        let Some(pictures) = self.pictures() else {
+            return false;
+        };
         let end = own + 4 + pictures.len();
         if buffer.len() < end {
             return false;
         }
         buffer[own..own + 4].copy_from_slice(&disc);
-        buffer[own + 4..end].copy_from_slice(pictures);
+        buffer[own + 4..end].copy_from_slice(&pictures);
         // Whatever more room there is ends the list of pictures.
         buffer[end..].fill(0);
         self.console.save_state(&mut buffer[..own])

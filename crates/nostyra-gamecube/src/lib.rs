@@ -22,14 +22,18 @@ mod gpu_pipelines;
 pub mod gx;
 pub mod hw;
 pub mod interp;
-#[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", unix)))]
+#[cfg(any(
+    target_arch = "x86_64",
+    target_arch = "wasm32",
+    all(target_arch = "aarch64", unix)
+))]
 pub mod jit;
-#[cfg(not(target_arch = "wasm32"))]
 mod libretro_core;
+#[cfg(target_arch = "wasm32")]
+mod page;
 mod pages;
 mod paired;
 pub mod peek;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod player;
 pub mod record;
 pub mod remembered;

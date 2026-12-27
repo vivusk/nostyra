@@ -69,16 +69,16 @@ pub fn negative_multiply_add(a: f64, c: f64, b: f64) -> f64 {
 }
 
 /// The result of a calculation with some operands: as the processor gives it on ARM.
-#[cfg(not(target_arch = "x86_64"))]
+#[cfg(target_arch = "aarch64")]
 #[inline(always)]
 fn settled<const N: usize>(result: f64, _operands: [f64; N]) -> f64 {
     result
 }
 
 /// The result of a calculation with some operands. What is no number has many forms, and
-/// processors of the x86 family choose others than ARM's. Saved states are to go on the
+/// processors of the x86 family choose others than ARM's; a browser may run on either. Saved states are to go on the
 /// same everywhere, so here is ARM's rule. Translated code leaves these cases to this.
-#[cfg(target_arch = "x86_64")]
+#[cfg(not(target_arch = "aarch64"))]
 #[inline(always)]
 fn settled<const N: usize>(result: f64, operands: [f64; N]) -> f64 {
     if result.is_nan() {
@@ -90,7 +90,7 @@ fn settled<const N: usize>(result: f64, operands: [f64; N]) -> f64 {
 
 /// A signalling operand goes before a quiet one, then the first; without any, there is one
 /// form for all. A quiet first summand gives way to infinity times 0.
-#[cfg(target_arch = "x86_64")]
+#[cfg(not(target_arch = "aarch64"))]
 #[cold]
 fn no_number(operands: &[f64]) -> f64 {
     const QUIET: u64 = 1 << 51;

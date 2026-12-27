@@ -1,8 +1,14 @@
 //! Translated code against the interpreter, with programs made at random.
-#![cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", unix)))]
+#![cfg(any(
+    target_arch = "x86_64",
+    target_arch = "wasm32",
+    all(target_arch = "aarch64", unix)
+))]
 
 use nostyra_gamecube_libretro::console::Console;
-use nostyra_gamecube_libretro::jit::Jit;
+
+mod common;
+use common::translator;
 
 const PROGRAM: u32 = 0x8000_4000;
 const NOTHING: u32 = 0x6000_0000;
@@ -216,7 +222,7 @@ fn same(a: f64, b: f64) -> bool {
 /// Runs a program both ways. Gives the first difference, and the program counter.
 fn compare(seed: u64, without: &[bool]) -> (Option<String>, u32) {
     let (mut slow, mut fast) = (console(seed, without), console(seed, without));
-    fast.jit = Jit::new().map(Box::new);
+    fast.jit = translator();
     for _ in 0..2 {
         slow.run_slice();
         fast.run_slice();
@@ -259,7 +265,7 @@ fn compare(seed: u64, without: &[bool]) -> (Option<String>, u32) {
 
 /// Runs a few instructions at `at` both ways, with an address in r4.
 fn short(at: u32, code: &[u32], r3: u32, r4: u32) -> [(u32, u32, [u64; 2], Vec<u8>); 2] {
-    [None, Jit::new().map(Box::new)].map(|jit| {
+    [None, translator()].map(|jit| {
         let mut console = Console::new();
         console.cpu.msr = 0x2032;
         for (at, &code) in (at..).step_by(4).zip(code) {
@@ -302,7 +308,7 @@ fn edges_are_the_same() {
 
 #[test]
 fn translated_code_does_what_the_interpreter_does() {
-    if Jit::new().is_none() {
+    if translator().is_none() {
         // See `special_values`.
         eprintln!("no translated code on this machine: nothing is compared");
         return;

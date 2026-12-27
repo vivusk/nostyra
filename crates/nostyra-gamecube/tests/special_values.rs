@@ -3,10 +3,16 @@
 //!
 //! Without AVX and the like there is no translated code. Apple's Rosetta hides them, unless
 //! `ROSETTA_ADVERTISE_AVX=1` is set.
-#![cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", unix)))]
+#![cfg(any(
+    target_arch = "x86_64",
+    target_arch = "wasm32",
+    all(target_arch = "aarch64", unix)
+))]
 
 use nostyra_gamecube_libretro::console::Console;
-use nostyra_gamecube_libretro::jit::Jit;
+
+mod common;
+use common::translator;
 
 const PROGRAM: u32 = 0x8000_4000;
 const DATA: u32 = 0x8010_0000;
@@ -31,7 +37,7 @@ impl Both {
             console.write32(PROGRAM + 4 * program.len() as u32, 0x4800_0000);
             console.longest_slice = program.len() as u64 + 8;
         }
-        both[1].jit = Jit::new().map(Box::new);
+        both[1].jit = translator();
         if both[1].jit.is_none() {
             eprintln!("no translated code on this machine: nothing is compared");
         }
