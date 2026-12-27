@@ -1,5 +1,6 @@
 //! The whole machine, and what happens when.
 
+use crate::blocks::{ends_block, LONGEST};
 use crate::cpu::{msr, vector, Cpu};
 use crate::disc::Disc;
 use crate::dsp::Dsp;
@@ -56,6 +57,12 @@ pub struct Console {
     pub counts: Counts,
     pub fields: u64,
     pub notes: Vec<String>,
+    /// Lines of code that the program declared changed, for translated code to forget.
+    pub changed_code: Vec<u32>,
+    #[cfg(all(target_arch = "aarch64", unix))]
+    pub jit: Option<Box<crate::jit::Jit>>,
+    /// The longest slice in cycles; short ones are for finding mistakes.
+    pub longest_slice: u64,
 }
 
 impl Console {
@@ -75,6 +82,10 @@ impl Console {
             counts: Counts::default(),
             fields: 0,
             notes: Vec::new(),
+            changed_code: Vec::new(),
+            #[cfg(all(target_arch = "aarch64", unix))]
+            jit: None,
+            longest_slice: 100_000,
         };
         console.schedule(Event::Line, CYCLES_PER_LINE);
         console
@@ -132,7 +143,7 @@ impl Console {
         }
     }
 
-    fn run_slice(&mut self) {
+    pub fn run_slice(&mut self) {
         if self.cpu.msr & msr::EE != 0 {
             let pc = self.cpu.pc;
             if self.interrupts() != 0 {
@@ -144,9 +155,16 @@ impl Console {
         }
         let now = self.now();
         let next = self.due.iter().copied().min().unwrap_or(now);
-        let length = next.saturating_sub(now).min(100_000);
+        let length = next.saturating_sub(now).min(self.longest_slice);
         self.slice_end = now + length;
         self.cpu.slice = length as i32;
+        #[cfg(all(target_arch = "aarch64", unix))]
+        if let Some(jit) = self.jit.take() {
+            self.jit = Some(jit.run(self));
+        } else {
+            self.interpret();
+        }
+        #[cfg(not(all(target_arch = "aarch64", unix)))]
         self.interpret();
         self.run_commands();
         let now = self.now();
@@ -170,26 +188,32 @@ impl Console {
         }
     }
 
+    /// Runs the slice one instruction at a time, looking at the time where translated code
+    /// does: between blocks.
     fn interpret(&mut self) {
         while self.cpu.slice > 0 {
-            let pc = self.cpu.pc;
-            let at = (pc & 0x3FFF_FFFF) as usize;
-            let code = match self.ram.get(at..at + 4) {
-                Some(b) => u32::from_be_bytes([b[0], b[1], b[2], b[3]]),
-                None => {
+            let start = self.cpu.pc;
+            for done in 1..=LONGEST {
+                let pc = self.cpu.pc;
+                let Some(code) = self.code_at(pc) else {
                     self.note(|| format!("the program left memory: {pc:08X}"));
                     self.idle();
                     return;
+                };
+                self.cpu.slice -= CYCLES_PER_INSTRUCTION;
+                self.counts.instructions += 1;
+                self.execute(code);
+                if ends_block(code) || self.cpu.pc != pc.wrapping_add(4) || done == LONGEST {
+                    if self.cpu.pc == start
+                        && self.cpu.slice > 0
+                        && self.waits(start, pc)
+                        && self.waits_for_memory(start)
+                    {
+                        self.idle();
+                    }
+                    break;
                 }
-            };
-            // A branch to itself waits for an interrupt.
-            if code == 0x4800_0000 {
-                self.idle();
-                return;
             }
-            self.cpu.slice -= CYCLES_PER_INSTRUCTION;
-            self.counts.instructions += 1;
-            self.execute(code);
         }
     }
 
@@ -199,8 +223,10 @@ impl Console {
         self.cpu.slice = 0;
     }
 
-    /// Code changed: nothing to forget without translated code.
-    pub fn forget_code(&mut self, _at: u32, _bytes: u32) {}
+    /// Code changed: what was translated of it is not valid any more.
+    pub fn forget_code(&mut self, at: u32, _bytes: u32) {
+        self.changed_code.push(at);
+    }
 
     pub fn read_spr(&mut self, number: u32) -> u32 {
         match number {
@@ -252,7 +278,7 @@ impl Console {
             // The gather pipe is always taken as empty.
             921 => {
                 self.cpu.spr[921] = value & !1;
-                self.gx.reset_pipe();
+                self.cpu.pipe_bytes = 0;
             }
             _ => self.cpu.spr[(number & 1023) as usize] = value,
         }

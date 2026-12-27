@@ -55,6 +55,9 @@ pub struct Cpu {
     pub dsisr: u32,
     pub reserved: u32,
     pub sr: [u32; 16],
+    /// The gather pipe: writes to the graphics processor on their way.
+    pub pipe: [u8; 40],
+    pub pipe_bytes: u32,
     pub spr: Box<[u32; 1024]>,
 }
 
@@ -81,6 +84,8 @@ impl Default for Cpu {
             dsisr: 0,
             reserved: 0,
             sr: [0; 16],
+            pipe: [0; 40],
+            pipe_bytes: 0,
             spr: Box::new([0; 1024]),
         }
     }

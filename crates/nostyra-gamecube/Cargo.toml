@@ -17,5 +17,8 @@ disc-image.workspace = true
 pollster.workspace = true
 wgpu.workspace = true
 
+[target.'cfg(all(target_arch = "aarch64", unix))'.dependencies]
+libc = "0.2"
+
 [lints]
 workspace = true

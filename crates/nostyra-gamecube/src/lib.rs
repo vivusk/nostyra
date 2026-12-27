@@ -2,6 +2,7 @@
 
 #![deny(unsafe_code)]
 
+pub mod blocks;
 pub mod boot;
 pub mod bus;
 pub mod console;
@@ -15,6 +16,8 @@ mod gpu_pipelines;
 pub mod gx;
 pub mod hw;
 pub mod interp;
+#[cfg(all(target_arch = "aarch64", unix))]
+pub mod jit;
 mod paired;
 pub mod record;
 pub mod scene;

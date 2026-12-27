@@ -3,7 +3,7 @@
 
 use crate::console::Console;
 use crate::cpu::{msr, vector, EQ, GT, LT, SO};
-use crate::float::{multiply_add, single, store_single, to_integer};
+use crate::float::{multiply_add, negative_multiply_add, single, store_single, to_integer};
 
 pub struct Op(pub u32);
 
@@ -540,8 +540,8 @@ impl Console {
             25 => a * c,
             28 => multiply_add(a, c, -b),
             29 => multiply_add(a, c, b),
-            30 => -multiply_add(a, c, -b),
-            31 => -multiply_add(a, c, b),
+            30 => negative_multiply_add(a, c, -b),
+            31 => negative_multiply_add(a, c, b),
             _ => return self.illegal(self.cpu.pc.wrapping_sub(4), op.0),
         };
         self.cpu.ps[op.d()] = [single(value); 2];
@@ -566,8 +566,8 @@ impl Console {
             26 => 1.0 / b.sqrt(),
             28 => multiply_add(a, c, -b),
             29 => multiply_add(a, c, b),
-            30 => -multiply_add(a, c, -b),
-            31 => -multiply_add(a, c, b),
+            30 => negative_multiply_add(a, c, -b),
+            31 => negative_multiply_add(a, c, b),
             _ => return self.group63_long(op, a, b),
         };
         self.cpu.ps[op.d()][0] = value;
@@ -653,8 +653,8 @@ impl Console {
             26 => each(&|_, b, _| 1.0 / b.sqrt()),
             28 => each(&|a, b, c| multiply_add(a, c, -b)),
             29 => each(&|a, b, c| multiply_add(a, c, b)),
-            30 => each(&|a, b, c| -multiply_add(a, c, -b)),
-            31 => each(&|a, b, c| -multiply_add(a, c, b)),
+            30 => each(&|a, b, c| negative_multiply_add(a, c, -b)),
+            31 => each(&|a, b, c| negative_multiply_add(a, c, b)),
             6 | 7 => return self.paired_indexed(op),
             _ => match op.0 >> 1 & 0x3FF {
                 0 | 32 => return self.compare_floats(op.d() >> 2, a[0], b[0]),

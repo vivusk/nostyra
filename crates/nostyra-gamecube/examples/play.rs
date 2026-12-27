@@ -65,6 +65,10 @@ fn main() -> Result<(), String> {
     };
     let shots = std::env::var("SHOTS").ok();
     console.gx.recorder.on = gpu.is_some();
+    #[cfg(all(target_arch = "aarch64", unix))]
+    if std::env::var("JIT").as_deref() != Ok("0") {
+        console.jit = nostyra_gamecube::jit::Jit::new().map(Box::new);
+    }
     let (mut machine, mut record, mut wait) = (0.0f64, 0.0f64, 0.0f64);
     let mut worst = 0.0f64;
     let (mut counts, mut load) = (console.counts, console.gx.load);
@@ -121,6 +125,10 @@ fn main() -> Result<(), String> {
             (counts, load) = (c, l);
             start = Instant::now();
         }
+    }
+    #[cfg(all(target_arch = "aarch64", unix))]
+    if let Some(jit) = &console.jit {
+        println!("translated: {:?}", jit.work);
     }
     for note in &console.notes {
         println!("note: {note}");

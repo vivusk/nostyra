@@ -22,8 +22,6 @@ pub struct Load {
 }
 
 pub struct Gx {
-    /// The processor's gather pipe.
-    pipe: Vec<u8>,
     /// Commands taken from memory, not yet understood in full.
     stream: Vec<u8>,
     pub cp: [u32; 256],
@@ -47,7 +45,6 @@ impl Default for Gx {
         let mut bp = [0; 256];
         bp[0xFE] = 0xFF_FFFF;
         Self {
-            pipe: Vec::with_capacity(64),
             stream: Vec::new(),
             cp: [0; 256],
             xf: vec![0; 0x1060],
@@ -160,19 +157,13 @@ impl Gx {
         bytes
     }
 
-    /// The processor gives the pipe a new place, which empties it.
-    pub fn reset_pipe(&mut self) {
-        self.pipe.clear();
-    }
-
     /// Where the stream stands, for a look from outside.
     pub fn describe(&self) -> String {
         let first = &self.stream[..self.stream.len().min(32)];
         format!(
-            "distance {} waiting {} in the pipe {} first {first:02X?} vertex {:X} {:X}",
+            "distance {} waiting {} first {first:02X?} vertex {:X} {:X}",
             self.distance,
             self.stream.len(),
-            self.pipe.len(),
             self.cp[0x50],
             self.cp[0x60],
         )
@@ -364,14 +355,21 @@ impl Gx {
 impl Console {
     /// The processor writes to the gather pipe.
     pub fn gather(&mut self, value: u64, bytes: usize) {
-        self.gx
-            .pipe
-            .extend_from_slice(&value.to_be_bytes()[8 - bytes..]);
-        if self.gx.pipe.len() < 32 {
-            return;
+        let at = self.cpu.pipe_bytes as usize;
+        self.cpu.pipe[at..at + bytes].copy_from_slice(&value.to_be_bytes()[8 - bytes..]);
+        self.cpu.pipe_bytes += bytes as u32;
+        if self.cpu.pipe_bytes >= 32 {
+            self.burst();
         }
+    }
+
+    /// Thirty-two bytes leave the pipe for memory.
+    pub fn burst(&mut self) {
         let write = self.hw.get32(0x3014) & 0x03FF_FFE0;
-        let line: Vec<u8> = self.gx.pipe.drain(..32).collect();
+        let mut line = [0; 32];
+        line.copy_from_slice(&self.cpu.pipe[..32]);
+        self.cpu.pipe.copy_within(32.., 0);
+        self.cpu.pipe_bytes -= 32;
         if let Some(block) = self.ram_block(write, 32) {
             block.copy_from_slice(&line);
         }

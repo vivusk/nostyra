@@ -39,3 +39,9 @@ pub fn to_integer(value: f64, rounding: u32) -> u32 {
 pub fn multiply_add(a: f64, c: f64, b: f64) -> f64 {
     a.mul_add(c, b)
 }
+
+/// `fnmadd` and its kin: the sign turns after rounding. Kept apart for the compiler, which
+/// otherwise makes one instruction of both that gives +0 where the console gives -0.
+pub fn negative_multiply_add(a: f64, c: f64, b: f64) -> f64 {
+    -std::hint::black_box(a.mul_add(c, b))
+}
