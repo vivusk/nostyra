@@ -121,6 +121,8 @@ pub struct Saves {
     /// The memory's count of changes at the last look, and fields since it was another.
     seen: u32,
     quiet: u32,
+    /// The file has everything of that count.
+    settled: bool,
     /// For a page: how often the file has changed, and when.
     version: u32,
     time: u64,
@@ -170,14 +172,20 @@ impl Saves {
         self.seen = ios.nand.changes();
         // What was copied from elsewhere has to be written soon.
         self.quiet = 0;
+        self.settled = false;
+    }
+
+    fn look(&mut self, ios: &Ios) {
+        if self.seen != ios.nand.changes() {
+            self.seen = ios.nand.changes();
+            self.quiet = 0;
+            self.settled = false;
+        }
     }
 
     /// Writes changes once the program is done with them. The text is a problem to show.
     pub fn field_passed(&mut self, ios: &Ios) -> Option<String> {
-        if self.seen != ios.nand.changes() {
-            self.seen = ios.nand.changes();
-            self.quiet = 0;
-        }
+        self.look(ios);
         self.quiet = self.quiet.saturating_add(1);
         let is_due = match self.quiet {
             LEFT_OPEN => true,
@@ -212,8 +220,13 @@ impl Saves {
     }
 
     fn write(&mut self, ios: &Ios) -> Option<String> {
+        self.look(ios);
+        if self.settled {
+            return None;
+        }
         let data = pack(&ios.nand, ios.title);
         if data == self.written {
+            self.settled = true;
             return None;
         }
         if let Some(path) = &self.path {
@@ -221,6 +234,7 @@ impl Saves {
                 return Some(format!("The save could not be written: {error}"));
             }
         }
+        self.settled = true;
         self.written = data;
         self.version = self.version.wrapping_add(1);
         let now = nostyra_core_kit::utc_time().unwrap_or_default();

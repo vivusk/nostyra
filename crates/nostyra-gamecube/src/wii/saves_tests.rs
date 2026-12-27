@@ -97,6 +97,22 @@ fn what_is_half_written_does_not_replace_a_save() {
 }
 
 #[test]
+fn a_save_that_could_not_be_written_is_tried_again() {
+    let folder = folder("again");
+    let (mut ios, mut saves) = (ios(), Saves::default());
+    saves.attach(&mut ios, &folder);
+    // A folder in the place of the file.
+    std::fs::create_dir_all(folder.join(FILE).join("x")).expect("a folder");
+    put(&mut ios, "game.sav", &[1; 9]);
+    let problems = (0..LEFT_OPEN).filter_map(|_| saves.field_passed(&ios));
+    assert_eq!(problems.count(), (LEFT_OPEN / SETTLED) as usize);
+    std::fs::remove_dir_all(folder.join(FILE)).expect("no folder");
+    assert_eq!(saves.finish(&ios), None);
+    assert!(folder.join(FILE).is_file());
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
 fn a_damaged_file_stays_as_it_is() {
     let mut full = ios();
     put(&mut full, "game.sav", &[5; 40]);
