@@ -306,7 +306,7 @@ fn translated_code_really_runs() {
 }
 
 /// Loops that wait, each with the register 8 pointing to what it asks for.
-const WAITS: [(u32, &[u32]); 8] = [
+const WAITS: [(u32, &[u32]); 12] = [
     // A word in memory, a timer's count, the screen's register, a channel.
     (DATA, &[0x8D02_0000, 0x1040_FFFE, 0]),
     (0x1000_0000, &[0x8D02_0000, 0x2C42_0300, 0x1440_FFFD, 0]),
@@ -321,6 +321,36 @@ const WAITS: [(u32, &[u32]); 8] = [
     // One that counts, and one that walks through memory: no turn is like the other.
     (DATA, &[0x2442_0001, 0x2C43_4000, 0x1460_FFFD, 0]),
     (DATA - 1024, &[0x8D02_0000, 0x1440_FFFE, 0x2508_0004]),
+    // A word that is counted down and up to what register 9 has, which is far or near;
+    // the last time by the delay slot, after the comparison.
+    (
+        DATA,
+        &[
+            0x8D02_0000,
+            0x2442_FFFF,
+            0xAD02_0000,
+            0x8D03_0000,
+            0,
+            0x1469_FFFA,
+            0,
+        ],
+    ),
+    (DATA, &[0x8D02_0000, 0x2442_0001, 0x1522_FFFD, 0xAD02_0000]),
+    // Two that look the same, but change what the next turn needs.
+    (
+        DATA,
+        &[
+            0x8D02_0000,
+            0x2442_0001,
+            0xAD02_0000,
+            0x1449_FFFC,
+            0x2449_0002,
+        ],
+    ),
+    (
+        DATA,
+        &[0x8D08_0000, 0x2508_0001, 0xAD08_0000, 0x1509_FFFC, 0],
+    ),
 ];
 
 #[test]
@@ -331,6 +361,15 @@ fn waiting_loops_take_the_same_time() {
                 let mut random = Random(5 + start);
                 let mut console = console(&mut random, codes);
                 console.write32(DATA, 0);
+                let goals = [
+                    0,
+                    1,
+                    300,
+                    0u64.wrapping_sub(1),
+                    0u64.wrapping_sub(900),
+                    1 << 40,
+                ];
+                console.cpu.gpr[9] = Quad([goals[start as usize % goals.len()], 0]);
                 console.cpu.gpr[8] = Quad([u64::from(*at), 0]);
                 console.cpu.gpr[2] = Quad([0, 0]);
                 console.timers[0].mode = 0x80;
@@ -350,7 +389,7 @@ fn waiting_loops_take_the_same_time() {
                         _ => console.run_translated(),
                     }
                 }
-                (console.cpu, console.gs.private.csr)
+                (console.cpu, console.gs.private.csr, console.memory)
             });
             let right = all[0].clone();
             for (way, other) in all.iter_mut().enumerate().skip(1) {

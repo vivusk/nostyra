@@ -97,8 +97,8 @@ impl<'a> Translator<'a> {
                 break;
             }
         }
-        // Loops that wait are better off with `wait_out`.
-        if codes.is_empty() || self.console.only_looks(start) {
+        // Loops that wait are better off with `shorten`.
+        if codes.is_empty() || self.console.only_waits(start) {
             self.asm.set(AT, start);
             self.branch_to(self.stubs.interpret, false);
             if codes.is_empty() {

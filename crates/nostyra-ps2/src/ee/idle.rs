@@ -53,7 +53,7 @@ fn looks(code: u32) -> Option<u32> {
 
 impl Console {
     /// Whether the block at `start` is a loop in which no turn does anything for the next.
-    pub fn only_looks(&self, start: u32) -> bool {
+    fn only_looks(&self, start: u32) -> bool {
         let (mut read, mut written) = (0u32, 0u32);
         for i in 0..LONGEST {
             let pc = start.wrapping_add(i * 4);
@@ -78,7 +78,7 @@ impl Console {
     }
 
     /// Runs a loop that only looks, from its start on, until it is over or the slice is.
-    pub fn wait_out(&mut self) {
+    fn wait_out(&mut self) {
         let start = self.cpu.pc;
         while self.cpu.slice > 0 && self.cpu.pc == start {
             let (before, slice) = (self.cpu.gpr, self.cpu.slice);
@@ -97,6 +97,21 @@ impl Console {
         }
     }
 
+    /// Whether the block at `start` is a loop that `shorten` can do something about.
+    #[cfg(target_arch = "aarch64")]
+    pub fn only_waits(&self, start: u32) -> bool {
+        self.only_looks(start) || self.counting(start).is_some()
+    }
+
+    /// Takes many turns of a loop that only waits at once. The processor is at its start.
+    pub fn shorten(&mut self, start: u32) {
+        if self.only_looks(start) {
+            self.wait_out();
+        } else if let Some(counting) = self.counting(start) {
+            self.count_out(&counting);
+        }
+    }
+
     /// The interpreter's loop.
     pub fn interpret_slice(&mut self) {
         let mut turns = 0u32;
@@ -105,8 +120,8 @@ impl Console {
             self.interpret_block();
             if self.cpu.pc == start {
                 turns += 1;
-                if turns.is_multiple_of(16) && self.only_looks(start) {
-                    self.wait_out();
+                if turns.is_multiple_of(16) {
+                    self.shorten(start);
                 }
             } else {
                 turns = 0;

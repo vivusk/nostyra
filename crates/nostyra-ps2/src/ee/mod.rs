@@ -1,5 +1,6 @@
 //! The main processor: its registers and the interpreter, which says what is right.
 
+mod counting;
 pub mod cpu;
 mod fpu;
 mod idle;
