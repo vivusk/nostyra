@@ -1,7 +1,8 @@
 # Nostyra's own emulator cores: built from this repository and shipped with the app.
 # Read by the packaging scripts. One core per line, two words separated by spaces:
 #   <cargo package> <library stem>
-# A third word, "desktop", keeps a core out of the packages for Android, iOS and the web.
+# A third word, "jit", is for a core that has to translate code: it stays out of the packages
+# for iOS and the web, which do not allow that.
 # The stem is the package's [lib] name and CoreSpec.library_stem in crates/system-catalog;
 # the built file is lib<stem>.dylib / lib<stem>.so / <stem>.dll.
 # Readers skip empty lines and lines starting with #, and must accept CRLF line ends.
@@ -17,4 +18,4 @@ nostyra-nds nostyra_nds_libretro
 nostyra-n64 nostyra_n64_libretro
 nostyra-dreamcast nostyra_dreamcast_libretro
 nostyra-psp nostyra_psp_libretro
-nostyra-gamecube nostyra_gamecube_libretro desktop
+nostyra-gamecube nostyra_gamecube_libretro jit

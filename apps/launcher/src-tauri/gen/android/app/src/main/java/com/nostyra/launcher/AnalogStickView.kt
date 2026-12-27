@@ -30,6 +30,7 @@ internal class AnalogStickView(
     private val onMove: (Int, Int) -> Unit,
     /** Null: this stick is no button. */
     private val onClick: ((Boolean) -> Unit)?,
+    private val labelColor: Int = PadStyle.ARROW,
 ) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.DEFAULT_BOLD
@@ -52,6 +53,7 @@ internal class AnalogStickView(
         contentDescription = when (label) {
             "L3" -> "Left stick, press for L3"
             "R3" -> "Right stick, press for R3"
+            "C" -> "C stick"
             else -> "Control stick"
         }
         if (onClick != null) setOnClickListener {
@@ -100,7 +102,7 @@ internal class AnalogStickView(
         circle(canvas, knobX, knobY, knob, 0x1affffff)
         circle(canvas, knobX, knobY, knob - unit, 0xff2d3043.toInt())
         circle(canvas, knobX, knobY, knob - (if (wide) 6f else 7f) * unit, 0xff262938.toInt())
-        paint.color = 0xff7d809a.toInt()
+        paint.color = labelColor
         paint.textSize = (if (wide) 10f else 11f) * unit
         canvas.drawText(label, knobX, knobY - (paint.ascent() + paint.descent()) / 2, paint)
     }

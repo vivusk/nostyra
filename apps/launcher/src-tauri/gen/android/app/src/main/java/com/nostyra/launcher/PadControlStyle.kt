@@ -5,16 +5,28 @@ internal val C_BUTTONS = setOf(PadControl.C_UP, PadControl.C_DOWN, PadControl.C_
 private const val BLUE = 0xff8fa8ff.toInt()
 private const val GREEN = 0xff7fd7a8.toInt()
 private const val RED = 0xffff8f8f.toInt()
-private const val YELLOW = 0xfff5c86b.toInt()
+internal const val YELLOW = 0xfff5c86b.toInt()
 
 internal fun PadControl.color(kind: PadKind): Int = when (this) {
-    PadControl.X -> if (kind == PadKind.DREAMCAST) GREEN else BLUE
-    PadControl.Y -> if (kind == PadKind.DREAMCAST) YELLOW else GREEN
-    PadControl.A -> if (kind == PadKind.DREAMCAST) BLUE else RED
+    PadControl.X -> when (kind) {
+        PadKind.DREAMCAST -> GREEN
+        PadKind.GAMECUBE -> PadStyle.TEXT
+        else -> BLUE
+    }
+    PadControl.Y -> when (kind) {
+        PadKind.DREAMCAST -> YELLOW
+        PadKind.GAMECUBE -> PadStyle.TEXT
+        else -> GREEN
+    }
+    PadControl.A -> when (kind) {
+        PadKind.DREAMCAST -> BLUE
+        PadKind.GAMECUBE -> GREEN
+        else -> RED
+    }
     PadControl.B -> when (kind) {
-        // The blue A button of a Nintendo 64, the red one of a Dreamcast.
+        // The blue A button of a Nintendo 64, the red one of a Dreamcast, a GameCube's B.
         PadKind.N64 -> BLUE
-        PadKind.DREAMCAST -> RED
+        PadKind.DREAMCAST, PadKind.GAMECUBE -> RED
         else -> YELLOW
     }
     in C_BUTTONS -> YELLOW

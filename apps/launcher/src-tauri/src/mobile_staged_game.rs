@@ -16,10 +16,12 @@ pub const ROM_LIMIT: u64 = 32 * 1024 * 1024;
 /// PlayStation Portable allows more, but its discs hold 1.8 GB.
 const LARGEST_GAME: u64 = 4 * 1024 * 1024 * 1024;
 
-/// Files that phones list as a game. Not playlists, and no CDI images: only the desktop has a
-/// core that reads them.
+/// Files that phones list as a game. Not playlists, and no CDI, WIA and ELF files: only the
+/// desktop has a core that reads them.
 pub fn accepts_extension(system: &SystemSpec, ext: &str) -> bool {
-    let left_out = ["m3u", "cdi"].iter().any(|e| ext.eq_ignore_ascii_case(e));
+    let left_out = ["m3u", "cdi", "wia", "elf"]
+        .iter()
+        .any(|e| ext.eq_ignore_ascii_case(e));
     system.has_extension(ext) && !(system.media == Media::Disc && left_out)
 }
 
@@ -47,7 +49,7 @@ pub fn limit_for(ext: &str) -> u64 {
 
 /// The largest game of the systems with this extension.
 fn game_limit(ext: &str) -> u64 {
-    // The systems of iOS are the same ones.
+    // Those of iOS are among them.
     let systems = ANDROID_SYSTEMS.iter();
     let sizes = systems
         .filter(|system| accepts_extension(system, ext))
@@ -246,7 +248,7 @@ fn move_file(temporary: &Path, target: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use system_catalog::{DREAMCAST, NDS, NINTENDO_64, PSX};
+    use system_catalog::{DREAMCAST, GC, NDS, NINTENDO_64, PSX};
 
     #[test]
     fn mobile_copies_a_game_as_large_as_its_system_allows() {
@@ -261,15 +263,19 @@ mod tests {
             ("bin", PSX.max_bytes),
             ("NDS", NDS.max_bytes),
             ("dsi", NDS.max_bytes),
+            ("rvz", GC.max_bytes),
+            ("gcm", GC.max_bytes),
             ("z64", NINTENDO_64.max_bytes),
             ("v64", NINTENDO_64.max_bytes),
         ] {
             assert_eq!(limit_for(ext), limit, "{ext}");
         }
-        let discs = ["gdi", "cue", "chd", "iso", "cso", "pbp"];
+        let discs = [
+            "gdi", "cue", "chd", "iso", "cso", "pbp", "rvz", "gcm", "ciso", "gcz", "dol",
+        ];
         assert!(discs.iter().all(|ext| is_disc_only(ext)));
-        // Mega Drive games are .bin files as well; playlists and CDI are not on phones.
-        assert!(["bin", "sfc", "m3u", "cdi", "raw"]
+        // Mega Drive games are .bin files as well; the others are not on phones.
+        assert!(["bin", "sfc", "m3u", "cdi", "wia", "elf", "raw"]
             .iter()
             .all(|ext| !is_disc_only(ext)));
     }

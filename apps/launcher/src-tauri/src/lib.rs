@@ -144,6 +144,8 @@ mod cloud_test_harness;
 mod cloud_unit_guard_tests;
 #[cfg(test)]
 mod mobile_dreamcast_core_tests;
+#[cfg(all(test, unix))]
+mod mobile_gamecube_core_tests;
 #[cfg(test)]
 mod mobile_psp_core_tests;
 #[cfg(test)]

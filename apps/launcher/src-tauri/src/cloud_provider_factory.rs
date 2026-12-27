@@ -328,7 +328,7 @@ pub(crate) fn check_provider(
 mod tests {
     use super::*;
     use cloud_sync::SyncUnit;
-    use system_catalog::{ANDROID_SYSTEMS, DREAMCAST, NES, PSP, PSX, SNES};
+    use system_catalog::{ANDROID_SYSTEMS, DREAMCAST, GC, NES, PSP, PSX, SNES};
 
     #[test]
     fn mobile_scope_for_unit_table() {
@@ -349,6 +349,7 @@ mod tests {
             (PSX.id, false, true),
             (DREAMCAST.id, false, false),
             (PSP.id, false, false),
+            (GC.id, false, false),
         ] {
             assert_eq!(covers(system, "slot1.state"), slots, "{system}");
             assert_eq!(covers(system, "nostyra-slot1.state"), own, "{system}");
@@ -361,11 +362,12 @@ mod tests {
             assert!(covers(DREAMCAST.id, &format!("T1401N{end}")), "{end}");
         }
         assert!(covers(PSP.id, "PSP/SAVEDATA/ULUS10041/DATA.BIN"));
+        assert!(covers(GC.id, ipc_protocol::OWN_GAMECUBE_CARD_FILE_NAME));
         // The scope has no way to see the chosen core, so with `nostyra_nes` chosen
         // `slot1.state` of a NES game stays out as above.
         for system in ANDROID_SYSTEMS {
             let syncs = scope(system.id).own_core_states;
-            let has_large = [DREAMCAST.id, PSP.id].contains(&system.id);
+            let has_large = [DREAMCAST.id, PSP.id, GC.id].contains(&system.id);
             assert_eq!(syncs, !has_large, "{}", system.id);
         }
         let cards = SyncUnit::ps2_memcards(Path::new("data"));

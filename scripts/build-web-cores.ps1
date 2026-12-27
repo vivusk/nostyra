@@ -7,7 +7,7 @@ $repo = Split-Path $PSScriptRoot -Parent
 $out = Join-Path $repo 'apps/launcher/src/player/cores'
 $target = Join-Path $repo 'target/web-cores'
 $cores = Get-Content (Join-Path $PSScriptRoot 'own-cores.txt') |
-    Where-Object { $_.Trim() -and -not $_.StartsWith('#') -and $_ -notmatch '\sdesktop\s*$' } |
+    Where-Object { $_.Trim() -and -not $_.StartsWith('#') -and $_ -notmatch '\sjit\s*$' } |
     ForEach-Object { $package, $stem = $_.Trim() -split '\s+'; @{ Package = $package; Stem = $stem } }
 $packages = $cores | ForEach-Object { '-p'; $_.Package }
 $flags = $env:RUSTFLAGS

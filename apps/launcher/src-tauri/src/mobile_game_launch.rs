@@ -125,6 +125,7 @@ pub fn start(app: &AppHandle, game_id: i64, resume: bool) -> CommandResult<()> {
     let in_place = [
         system_catalog::NOSTYRA_DREAMCAST.id,
         system_catalog::NOSTYRA_PSP.id,
+        system_catalog::NOSTYRA_GAMECUBE.id,
     ]
     .contains(&resolution.core.id);
     let folder = mobile_rom_files::FolderFiles(plugin.inner());

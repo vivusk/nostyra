@@ -159,8 +159,8 @@ val buildOwnCores by tasks.registering(Exec::class) {
     outputs.upToDateWhen { false }
     // Cargo package to library stem.
     val lines = list.readLines().map { it.trim().split(Regex("\\s+")) }.filter { it[0].isNotEmpty() && !it[0].startsWith("#") }
-    val cores = lines.filter { it.getOrNull(2) != "desktop" }.map { words ->
-        require(words.size == 2) { "scripts/own-cores.txt: expected '<cargo package> <library stem>', got '${words.joinToString(" ")}'" }
+    val cores = lines.map { words ->
+        require(words.size == 2 || words.getOrNull(2) == "jit") { "scripts/own-cores.txt: expected '<cargo package> <library stem>', got '${words.joinToString(" ")}'" }
         words[0] to words[1]
     }
     require(cores.isNotEmpty()) { "scripts/own-cores.txt lists no core" }
@@ -198,7 +198,7 @@ val coreNotices by tasks.registering(Sync::class) {
     from(layout.projectDirectory.file("../../../../../../LICENSE")) {
         rename { "LICENSE-Nostyra.txt" }
     }
-    // The fonts in our PSP core.
+    // The fonts in our PSP and GameCube cores.
     from(layout.projectDirectory.file("../../../../../../assets/fonts/OFL.txt")) {
         rename { "LICENSE-NotoSans.txt" }
     }
@@ -223,7 +223,7 @@ val testRomAssets by tasks.registering(Copy::class) {
     from(layout.projectDirectory.dir("../../../../../../test-assets/saves/android-legacy")) { into("saves") }
     from(layout.projectDirectory.dir("../../../../../../test-assets/states")) { into("states") }
     from(layout.projectDirectory.dir("../../../../../../test-assets/roms")) {
-        include(listOf("nes", "sfc", "gb", "gbc", "gba", "gen", "sms", "gg", "sg", "a26", "a78", "lnx", "nds", "z64")
+        include(listOf("nes", "sfc", "gb", "gbc", "gba", "gen", "sms", "gg", "sg", "a26", "a78", "lnx", "nds", "z64", "dol")
             .map { "nostyra-test.$it" })
         include("nostyra-test-psx.cue", "nostyra-test-psx.bin", "nostyra-test-psx-cards.exe")
         include("nostyra-test-dc.gdi", "nostyra-test-dc (Track *)*")

@@ -51,7 +51,9 @@ impl StateLoadRule {
             return Ok(Self::default());
         };
         let version = core_version(&state.db(), core)?;
+        // Phones compare states with their game on their own (`mobile_state_slots`).
         let content_tag = system_catalog::system(&target.system)
+            .filter(|_| !cfg!(mobile))
             .and_then(|system| game_library::state_content_tag(system, &target.rom_path));
         Ok(Self::for_core(core, version, content_tag))
     }

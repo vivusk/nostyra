@@ -28,7 +28,7 @@ class OwnCoresTest {
         "gg" to "nostyra_sega", "sg" to "nostyra_sega", "a26" to "nostyra_atari",
         "a78" to "nostyra_atari", "lnx" to "nostyra_lynx", "cue" to "nostyra_psx",
         "nds" to "nostyra_nds", "z64" to "nostyra_n64",
-        "gdi" to "nostyra_dreamcast", "iso" to "nostyra_psp",
+        "gdi" to "nostyra_dreamcast", "iso" to "nostyra_psp", "dol" to "nostyra_gamecube",
     )
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext

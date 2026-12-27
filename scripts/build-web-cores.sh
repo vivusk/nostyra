@@ -7,7 +7,7 @@ set -eu
 cd "$(dirname "$0")/.."
 out="apps/launcher/src/player/cores"
 target="target/web-cores"
-cores=$(tr -d '\r' < scripts/own-cores.txt | grep -v '^#' | grep -Ev '^[[:space:]]*$|[[:space:]]desktop[[:space:]]*$')
+cores=$(tr -d '\r' < scripts/own-cores.txt | grep -v '^#' | grep -Ev '^[[:space:]]*$|[[:space:]]jit[[:space:]]*$')
 packages=$(echo "$cores" | awk '{ printf "-p %s ", $1 }')
 # shellcheck disable=SC2086 # word splitting of the package list is intended
 RUSTFLAGS="-C target-feature=+simd128 -C strip=symbols" cargo build --locked --release --lib $packages \

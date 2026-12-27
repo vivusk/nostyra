@@ -98,24 +98,21 @@ fn packaging_list_names_every_bundled_core() {
     assert_eq!(listed, bundled, "scripts/own-cores.txt and CORES differ");
 }
 
-/// The third word there keeps a core out of the packages for phones and the web.
+/// The third word there keeps a core that translates code out of the packages for iOS and the
+/// web.
 #[test]
-fn packaging_list_marks_the_cores_that_only_the_desktop_has() {
-    let listed: Vec<_> = include_str!("../../../scripts/own-cores.txt")
+fn packaging_list_marks_the_cores_that_need_translated_code() {
+    let marked: Vec<_> = include_str!("../../../scripts/own-cores.txt")
         .lines()
         .map(|line| line.split_whitespace().collect::<Vec<_>>())
         .filter(|words| words.len() > 2 && words[0] != "#")
+        .map(|words| (words[1], words[2]))
         .collect();
-    let on_phones = |core: &&CoreSpec| ANDROID_OWN_CORES.iter().any(|own| own.id == core.id);
-    let expected: Vec<_> = OWN_CORES
-        .into_iter()
-        .filter(|core| !on_phones(core))
-        .collect();
-    assert_eq!(ids(&expected), ["nostyra_gamecube"]);
-    for (words, core) in listed.iter().zip(&expected) {
-        assert_eq!(words[1..], [core.library_stem, "desktop"]);
-    }
-    assert_eq!(listed.len(), expected.len());
+    assert_eq!(ids(ANDROID_OWN_CORES), ids(&OWN_CORES));
+    let on_ios = |core: &&CoreSpec| IOS_OWN_CORES.iter().any(|own| own.id == core.id);
+    let expected = OWN_CORES.into_iter().filter(|core| !on_ios(core));
+    let expected: Vec<_> = expected.map(|core| (core.library_stem, "jit")).collect();
+    assert_eq!(marked, expected);
 }
 
 /// What the menu offers is what the core declares: a core ignores a key or a value that it

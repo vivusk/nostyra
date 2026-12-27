@@ -89,6 +89,27 @@ class PadLayoutsTest {
         }
     }
 
+    @Test fun gameCubePadHasEveryButtonAroundALargeA() {
+        for (portrait in listOf(true, false)) {
+            val places = padLayout(PadKind.GAMECUBE, portrait)
+            // B, Y, Start, A, X, Z and the triggers. There is no Select.
+            assertEquals(listOf(0, 1, 3, 8, 9, 11, 12, 13), places.mapNotNull { it.control.bit }.sorted())
+            val controls = places.map { it.control }
+            assertTrue(PadControl.STICK_L in controls && PadControl.STICK_R in controls && PadControl.DPAD in controls)
+            val buttons = places.filter { it.control.bit != null }.associateBy { it.control.label(PadKind.GAMECUBE) }
+            assertTrue(listOf("L", "R", "Z", "Start").all { it in buttons })
+            val (a, b, x, y) = listOf("A", "B", "X", "Y").map { buttons.getValue(it) }
+            assertEquals(listOf(PadControl.A, PadControl.B, PadControl.X, PadControl.Y), listOf(a, b, x, y).map { it.control })
+            assertTrue(listOf(b, x, y).all { it.w < a.w })
+            assertTrue(b.middle().first < a.middle().first && b.middle().second > a.middle().second)
+            assertTrue(x.middle().first > a.middle().first && y.middle().second < a.middle().second)
+            val colors = listOf(a, b, x, y).map { it.control.color(PadKind.GAMECUBE) }
+            assertEquals(listOf(0xff7fd7a8, 0xffff8f8f, 0xffe9eaf2, 0xffe9eaf2).map { it.toInt() }, colors)
+        }
+    }
+
+    private fun Placement.middle() = x + w / 2 to y + h / 2
+
     private fun Placement.hitBox() = Box(x, y - hitPadY, x + w, y + h + hitPadY)
 
     private fun overlap(a: Placement, b: Placement): Boolean {

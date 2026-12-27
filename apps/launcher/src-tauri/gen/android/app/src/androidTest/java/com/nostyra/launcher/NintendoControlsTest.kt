@@ -198,6 +198,27 @@ class NintendoControlsTest {
         listOf("×" to 0, "□" to 1, "Select" to 2, "Start" to 3, "○" to 8, "△" to 9, "L" to 10),
     )
 
+    @Test fun gameCubeTakesATriggerTheStickAndAButtonAtOnce() = takesAShoulderTheStickAndAButtonAtOnce(
+        "nostyra_gamecube", 13,
+        listOf("A" to 8, "B" to 0, "X" to 9, "Y" to 1, "Z" to 11, "Start" to 3, "L" to 12),
+    )
+
+    @Test fun theCStickIsTheRightOneOfTheGameCube() = onMain {
+        for ((width, height) in displays) {
+            val pad = Pad("nostyra_gamecube")
+            pad.show(width, height, ScreenView.EQUAL)
+            val name = "$width x $height"
+            val stick = pad.screen.control("C stick")
+            pad.fingers.press(0, stick)
+            pad.fingers.move(0, stick.right - 1f, (stick.top + stick.bottom) / 2f)
+            assertTrue(name, pad.controls.sticks()[2] > 30_000)
+            assertEquals(name, 0, pad.controls.sticks()[0])
+            assertEquals(name, 0, pad.controls.buttons())
+            pad.fingers.lift(0)
+            assertArrayEquals(name, IntArray(4), pad.controls.sticks())
+        }
+    }
+
     private fun takesAShoulderTheStickAndAButtonAtOnce(
         core: String, right: Int, buttons: List<Pair<String, Int>>,
     ) = onMain {
@@ -224,7 +245,7 @@ class NintendoControlsTest {
 
     /** A thumb often lands where it wants to push, and stays there. */
     @Test fun stickFollowsAThumbThatOnlyComesDown() = onMain {
-        for (core in listOf("nostyra_n64", "nostyra_dreamcast", "nostyra_psp")) for ((width, height) in displays) {
+        for (core in listOf("nostyra_n64", "nostyra_dreamcast", "nostyra_psp", "nostyra_gamecube")) for ((width, height) in displays) {
             val pad = Pad(core)
             pad.show(width, height, ScreenView.EQUAL)
             val stick = pad.screen.control("Control stick")

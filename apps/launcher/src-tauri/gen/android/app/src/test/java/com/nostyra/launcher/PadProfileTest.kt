@@ -39,7 +39,10 @@ class PadProfileTest {
         assertEquals(4f / 3f, profile("nostyra_dreamcast").displayAspect)
         // One stick, but a wide screen that no television stretches.
         assertEquals(PadKind.PSP, profile("nostyra_psp").kind)
-        assertTrue(profile("nostyra_psp").kind.hasOneStick)
+        assertTrue(profile("nostyra_psp").kind.hasLargeStick)
         assertNull(profile("nostyra_psp").displayAspect)
+        assertEquals(PadKind.GAMECUBE, profile("nostyra_gamecube").kind)
+        assertTrue(profile("nostyra_gamecube").kind.hasLargeStick)
+        assertEquals(4f / 3f, profile("nostyra_gamecube").displayAspect)
     }
 }

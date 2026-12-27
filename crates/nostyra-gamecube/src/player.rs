@@ -1,6 +1,7 @@
 //! The console with everything around it: a graphics chip that draws beside it, a memory
 //! card, and the discs of a game.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -15,10 +16,10 @@ use crate::gpu::Gpu;
 
 /// Seconds from 1970 to 2000, where the console's clock begins.
 const TO_2000: i64 = 946_684_800;
-/// The pipelines that a game used, in its save folder: next time they are ready.
-/// In the game's folder: the card in slot A, as Dolphin has it.
+/// In the game's save folder: the card in slot A, as Dolphin has it.
 pub const CARD_FILE: &str = "gamecube-card-a.raw";
-/// Likewise, where Dolphin also keeps what can be made again: neither synced nor backed up.
+/// The pipelines that a game used: next time they are ready. In the same folder, where Dolphin
+/// also keeps what can be made again: neither synced nor backed up.
 const PIPELINES: &str = "User/Cache/nostyra-gamecube.pipelines";
 
 /// A picture as the frontend wants it.
@@ -66,6 +67,12 @@ fn open(path: &Path) -> Result<Disc, String> {
     Disc::open(path).map_err(|e| e.to_string())
 }
 
+fn read(path: &Path) -> std::io::Result<Vec<u8>> {
+    let mut data = Vec::new();
+    content_file_source::open(path)?.read_to_end(&mut data)?;
+    Ok(data)
+}
+
 fn start(path: &Path) -> Result<Console, String> {
     let mut console = Console::new();
     if let Some(seconds) = nostyra_core_kit::local_time() {
@@ -75,7 +82,7 @@ fn start(path: &Path) -> Result<Console, String> {
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("dol"))
     {
-        console.start_dol(&std::fs::read(path).map_err(|e| e.to_string())?)?;
+        console.start_dol(&read(path).map_err(|e| e.to_string())?)?;
     } else {
         console.start_disc(open(path)?)?;
     }
