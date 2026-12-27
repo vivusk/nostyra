@@ -8,19 +8,10 @@ use std::time::{Duration, Instant};
 
 use nostyra_gamecube_libretro::console::Console;
 use nostyra_gamecube_libretro::cpu::Cpu;
-use nostyra_gamecube_libretro::disc::Disc;
 use nostyra_gamecube_libretro::jit::Jit;
 
 fn start(path: &str) -> Result<Console, String> {
-    let mut console = Console::new();
-    if path.ends_with(".dol") {
-        console.start_dol(&std::fs::read(path).map_err(|e| e.to_string())?)?;
-    } else {
-        console = nostyra_gamecube_libretro::wii::start(
-            Disc::open(Path::new(path)).map_err(|e| e.to_string())?,
-        )?;
-    }
-    Ok(console)
+    nostyra_gamecube_libretro::wii::start(Path::new(path), None)
 }
 
 /// Numbers that are not numbers count as equal.

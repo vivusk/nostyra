@@ -9,12 +9,10 @@ use std::time::Instant;
 use nostyra_core_kit::SavedState;
 use nostyra_gamecube_libretro::card::Card;
 use nostyra_gamecube_libretro::console::Console;
-use nostyra_gamecube_libretro::disc::Disc;
 use nostyra_gamecube_libretro::gpu::Gpu;
 
 fn start(path: &str, translate: bool) -> Result<Console, String> {
-    let mut console = Console::new();
-    console.start_disc(Disc::open(Path::new(path)).map_err(|e| e.to_string())?)?;
+    let mut console = nostyra_gamecube_libretro::wii::start(Path::new(path), None)?;
     // As with a renderer: copies of the picture leave their marks in memory.
     console.gx.recorder.on = true;
     #[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", unix)))]

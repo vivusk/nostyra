@@ -7,9 +7,8 @@ use std::time::Instant;
 
 use nostyra_core_kit::SavedState;
 use nostyra_gamecube_libretro::card::Card;
-use nostyra_gamecube_libretro::console::Console;
-use nostyra_gamecube_libretro::disc::Disc;
 use nostyra_gamecube_libretro::gpu::Gpu;
+use nostyra_gamecube_libretro::wii::start;
 
 /// FNV-1a over words, which is enough to see a difference.
 fn add(hash: &mut u64, bytes: &[u8]) {
@@ -33,14 +32,7 @@ fn main() -> Result<(), String> {
             Some((at.parse().ok()?, u16::from_str_radix(buttons, 16).ok()?))
         })
         .collect();
-    let mut console = Console::new();
-    if path.ends_with(".dol") {
-        console.start_dol(&std::fs::read(&path).map_err(|e| e.to_string())?)?;
-    } else {
-        console = nostyra_gamecube_libretro::wii::start(
-            Disc::open(Path::new(&path)).map_err(|e| e.to_string())?,
-        )?;
-    }
+    let mut console = start(Path::new(&path), None)?;
     console.exi.cards[0] = Some(Card::formatted(0, false));
     console.sound.wanted = true;
     console.gx.recorder.on = true;

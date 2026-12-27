@@ -168,3 +168,62 @@ pub struct Chosen {
 }
 
 state_fields!(Chosen: there, number);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    /// An image with one partition for a game, which holds the word 7 and little else.
+    fn image(decrypted: bool) -> Vec<u8> {
+        let mut data = vec![0u8; 0x6_0000];
+        let mut put =
+            |at: usize, value: u32| data[at..at + 4].copy_from_slice(&value.to_be_bytes());
+        put(0x18, WII);
+        put(TABLES as usize, 1);
+        put(TABLES as usize + 4, 0x4_0020 >> 2);
+        put(0x4_0020, 0x5_0000 >> 2);
+        put(0x5_0000 + 0x2A4, 0x1E4);
+        put(0x5_0000 + 0x2A8, 0x2C0 >> 2);
+        put(0x5_0000 + 0x2B8, 0x8000 >> 2);
+        put(0x5_0000 + 0x2BC, 0x100 >> 2);
+        put(0x5_0000 + 0x2C0 + 0x188, 58);
+        put(0x5_8000, 7);
+        if decrypted {
+            data[0x60..0x62].fill(1);
+        }
+        data
+    }
+
+    fn open(data: &[u8], name: &str) -> (Disc, std::path::PathBuf) {
+        let name = format!("nostyra-wii-{}-{name}", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        let made = std::fs::File::create(&path).and_then(|mut file| file.write_all(data));
+        made.expect("a temporary file");
+        (Disc::open(&path).expect("an image"), path)
+    }
+
+    #[test]
+    fn only_decrypted_discs_are_read() {
+        let (mut disc, path) = open(&image(true), "plain.iso");
+        let found = partitions(&mut disc, &image(true)[..0x62]).expect("a partition");
+        assert_eq!((found.len(), found[0].system()), (1, 58));
+        let mut start = [0; 4];
+        assert!(found[0].read(&mut disc, 0, &mut start).is_ok());
+        assert_eq!(start, [0, 0, 0, 7]);
+        assert!(found[0].read(&mut disc, 0xFE, &mut start).is_err());
+        let _ = std::fs::remove_file(path);
+
+        let (_, path) = open(&image(false), "secret.iso");
+        let error = crate::wii::start(&path, None).err();
+        assert_eq!(error.as_deref(), Some(ENCRYPTED));
+        let _ = std::fs::remove_file(path);
+
+        let (_, path) = open(&[&b"WBFS"[..], &[0; 0x200]].concat(), "disc.iso");
+        assert_eq!(
+            crate::wii::start(&path, None).err().as_deref(),
+            Some(ENCRYPTED)
+        );
+        let _ = std::fs::remove_file(path);
+    }
+}

@@ -4,11 +4,10 @@ use std::path::Path;
 use std::time::Instant;
 
 use nostyra_gamecube_libretro::card::Card;
-use nostyra_gamecube_libretro::console::Console;
-use nostyra_gamecube_libretro::disc::Disc;
 use nostyra_gamecube_libretro::drawing::Drawing;
 use nostyra_gamecube_libretro::gpu::Gpu;
 use nostyra_gamecube_libretro::sound::RATE;
+use nostyra_gamecube_libretro::wii::start;
 
 /// Every draw of a field in one line.
 fn list(scene: &nostyra_gamecube_libretro::scene::Scene) {
@@ -76,14 +75,7 @@ fn main() -> Result<(), String> {
     let file = args.next().ok_or("which file?")?;
     let fields: u64 = args.next().and_then(|n| n.parse().ok()).unwrap_or(600);
     let every: u64 = args.next().and_then(|n| n.parse().ok()).unwrap_or(60);
-    let mut console = Console::new();
-    if file.ends_with(".dol") {
-        console.start_dol(&std::fs::read(&file).map_err(|e| e.to_string())?)?;
-    } else {
-        console = nostyra_gamecube_libretro::wii::start(
-            Disc::open(Path::new(&file)).map_err(|e| e.to_string())?,
-        )?;
-    }
+    let mut console = start(Path::new(&file), None)?;
     // `CARD=file` is the card in the first slot; a new one is made if there is no file.
     let card = std::env::var("CARD").ok();
     if let Some(path) = &card {

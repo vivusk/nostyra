@@ -1,6 +1,9 @@
 //! What the Wii's start-up program leaves behind. After WiiBrew, "Memory map".
 
-use super::partition::{partitions, Kind, Region};
+use std::io::Read;
+use std::path::Path;
+
+use super::partition::{partitions, Kind, Partition, Region};
 use super::settings::{self, Choices};
 use super::Wii;
 use crate::boot::word;
@@ -8,6 +11,11 @@ use crate::console::{Console, Event, CYCLES_PER_TICK};
 use crate::cpu::msr;
 use crate::disc::Disc;
 use crate::model::{Model, MORE_AT, MORE_BYTES, RAM_BYTES};
+use disc_image::dol_elf_executable::read_executable_kind;
+use disc_image::NintendoDiscKind;
+
+/// The title of programs that are none: one's own, in the letters "NOST".
+const OWN_TITLE: u64 = 0x0001_0001_4E4F_5354;
 
 const BASE: u32 = 0x8000_0000;
 const MORE_BASE: u32 = BASE | MORE_AT;
@@ -15,20 +23,80 @@ const MORE_BASE: u32 = BASE | MORE_AT;
 const LAST_FREE: u32 = MORE_BASE + 0x033E_0000;
 const ORDERS_END: u32 = MORE_BASE + 0x0340_0000;
 
-/// Starts a disc for either console on the right one.
-pub fn start(mut disc: Disc) -> Result<Console, String> {
+/// Starts a disc or a program for either console on the right one. `clock` is the time, in
+/// seconds from the start of the year 2000.
+pub fn start(path: &Path, clock: Option<u32>) -> Result<Console, String> {
+    let program = read_executable_kind(path).map_err(|e| e.to_string())?;
+    let console = |model: Model| {
+        let mut console = Console::of(model);
+        console.exi.clock = clock.unwrap_or(console.exi.clock);
+        console
+    };
+    let ending = path.extension().unwrap_or_default();
+    if ending.eq_ignore_ascii_case("dol") {
+        let mut data = Vec::new();
+        let mut file = content_file_source::open(path).map_err(|e| e.to_string())?;
+        file.read_to_end(&mut data).map_err(|e| e.to_string())?;
+        if program == Some(NintendoDiscKind::Wii) {
+            let mut console = console(Model::Wii);
+            console.start_wii_program(&data)?;
+            return Ok(console);
+        }
+        let mut console = console(Model::GameCube);
+        console.start_dol(&data)?;
+        return Ok(console);
+    }
+    let mut disc = Disc::open(path).map_err(|e| e.to_string())?;
     let mut head = [0; 0x62];
     disc.read(0, &mut head).map_err(|e| e.to_string())?;
-    let mut console = match Kind::of(&head) {
-        Some(Kind::Wii) => Console::of(Model::Wii),
+    if head.starts_with(b"WBFS") {
+        return Err(super::partition::ENCRYPTED.into());
+    }
+    let mut console = console(match Kind::of(&head) {
+        Some(Kind::Wii) => Model::Wii,
         // What is neither has its own message.
-        _ => Console::new(),
-    };
+        _ => Model::GameCube,
+    });
     console.start_disc(disc)?;
     Ok(console)
 }
 
 impl Console {
+    /// A program without a disc, on the last IOS that programs of one's own like.
+    fn start_wii_program(&mut self, program: &[u8]) -> Result<(), String> {
+        self.prepare_wii(58);
+        self.put_word(0x34, BASE | RAM_BYTES as u32);
+        self.put_word(0x3110, BASE | RAM_BYTES as u32);
+        self.start_program(program)?;
+        self.put_ios(Region::default(), Vec::new(), None, OWN_TITLE);
+        Ok(())
+    }
+
+    /// The other processor with its files, and the partition that is open.
+    fn put_ios(
+        &mut self,
+        region: Region,
+        partitions: Vec<Partition>,
+        chosen: Option<usize>,
+        title: u64,
+    ) {
+        let mut wii = Wii::default();
+        let choices = Choices {
+            region,
+            wide: false,
+        };
+        settings::fill(&mut wii.ios.nand, choices);
+        wii.ios.title = title;
+        wii.ios.partitions = partitions;
+        if let Some(number) = chosen {
+            wii.ios.drive.chosen.there = true;
+            wii.ios.drive.chosen.number = number as u32;
+        }
+        wii.ios.make_data_folder();
+        self.wii = Some(Box::new(wii));
+        self.schedule(Event::Radio, 1);
+    }
+
     pub(crate) fn start_wii_disc(&mut self, mut disc: Disc) -> Result<(), String> {
         let mut front = [0; 0x62];
         disc.read(0, &mut front).map_err(|e| e.to_string())?;
@@ -87,23 +155,9 @@ impl Console {
         if region == Region::Europe {
             self.put_word(0xCC, 1);
         }
-        let mut wii = Wii::default();
-        settings::fill(
-            &mut wii.ios.nand,
-            Choices {
-                region,
-                wide: false,
-            },
-        );
-        wii.ios.title = title;
-        wii.ios.partitions = found;
         // The start-up program opened the game's partition.
-        wii.ios.drive.chosen.there = true;
-        wii.ios.drive.chosen.number = number as u32;
-        wii.ios.make_data_folder();
-        self.wii = Some(Box::new(wii));
+        self.put_ios(region, found, Some(number), title);
         self.disc = Some(disc);
-        self.schedule(Event::Radio, 1);
         Ok(())
     }
 

@@ -1,7 +1,6 @@
 //! The console with everything around it: a graphics chip that draws beside it, a memory
 //! card, and the discs of a game.
 
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -74,25 +73,10 @@ fn open(path: &Path) -> Result<Disc, String> {
     Disc::open(path).map_err(|e| e.to_string())
 }
 
-fn read(path: &Path) -> std::io::Result<Vec<u8>> {
-    let mut data = Vec::new();
-    content_file_source::open(path)?.read_to_end(&mut data)?;
-    Ok(data)
-}
-
 fn start(path: &Path) -> Result<Console, String> {
-    let mut console = Console::new();
-    if let Some(seconds) = nostyra_core_kit::local_time() {
-        console.exi.clock = (seconds - TO_2000).clamp(0, u32::MAX.into()) as u32;
-    }
-    if path
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("dol"))
-    {
-        console.start_dol(&read(path).map_err(|e| e.to_string())?)?;
-    } else {
-        console.start_disc(open(path)?)?;
-    }
+    let clock = nostyra_core_kit::local_time()
+        .map(|seconds| (seconds - TO_2000).clamp(0, u32::MAX.into()) as u32);
+    let mut console = crate::wii::start(path, clock)?;
     #[cfg(any(
         target_arch = "x86_64",
         target_arch = "wasm32",
