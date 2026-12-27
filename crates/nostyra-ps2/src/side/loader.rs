@@ -71,7 +71,8 @@ fn parse(data: &[u8]) -> Option<Image> {
     };
     let (table, size) = (word(data, 28)? as usize, half(data, 42)? as usize);
     for i in 0..half(data, 44)? as usize {
-        let at = table + i * size;
+        let at = table.checked_add(i * size)?;
+        data.get(at..)?;
         let (from, in_file) = (word(data, at + 4)? as usize, word(data, at + 16)? as usize);
         let part = data.get(from..from.checked_add(in_file)?)?;
         match word(data, at)? {
@@ -91,7 +92,8 @@ fn parse(data: &[u8]) -> Option<Image> {
     }
     let (table, size) = (word(data, 32)? as usize, half(data, 46)? as usize);
     for i in 0..half(data, 48)? as usize {
-        let at = table + i * size;
+        let at = table.checked_add(i * size)?;
+        data.get(at..)?;
         if word(data, at + 4)? != 9 {
             continue;
         }
@@ -356,7 +358,8 @@ impl Side {
                 let data = self.stretch(a, super::MEMORY as u32).to_vec();
                 self.load_module(&data, (function == 9).then_some(b))
             }
-            // Functions that take care of files that are locked to one console.
+            // Checks of files that are locked to one console: there are none here, and nothing
+            // is unlocked.
             12..=14 => 0,
             _ => {
                 self.note(|| format!("module function {function}: {a:X} {b:X} {c:X} {d:X}"));

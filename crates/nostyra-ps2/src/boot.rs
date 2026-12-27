@@ -12,12 +12,12 @@ struct Program {
 }
 
 fn half(data: &[u8], at: usize) -> Option<u16> {
-    let bytes = data.get(at..at + 2)?;
+    let bytes = data.get(at..at.checked_add(2)?)?;
     Some(u16::from_le_bytes([bytes[0], bytes[1]]))
 }
 
 fn word(data: &[u8], at: usize) -> Option<u32> {
-    let bytes = data.get(at..at + 4)?;
+    let bytes = data.get(at..at.checked_add(4)?)?;
     Some(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
 }
 
@@ -29,7 +29,7 @@ fn parse(data: &[u8]) -> Option<Program> {
     let (size, count) = (half(data, 42)? as usize, half(data, 44)? as usize);
     let mut parts = Vec::new();
     for i in 0..count.min(64) {
-        let at = table + i * size;
+        let at = table.checked_add(i * size)?;
         if word(data, at)? != 1 {
             continue;
         }

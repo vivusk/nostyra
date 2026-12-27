@@ -2,10 +2,10 @@
 
 mod card;
 pub(crate) mod drive;
+mod files;
 pub(crate) mod pad;
 
 use crate::console::Console;
-use crate::disc::SECTOR;
 
 /// What a call gives: its result, data for other places, and cycles that it takes.
 type Answer = (Vec<u8>, Vec<(u32, Vec<u8>)>, u64);
@@ -16,8 +16,6 @@ const SECTOR_TIME: u64 = 150_000;
 fn words(words: &[u32]) -> Vec<u8> {
     words.iter().flat_map(|word| word.to_le_bytes()).collect()
 }
-
-const FAILED: u32 = u32::MAX;
 
 impl Console {
     /// A field is over: whatever the other computer does each time.
@@ -103,52 +101,5 @@ impl Console {
             }
         };
         (words(&result), Vec::new(), 0)
-    }
-
-    fn serve_files(&mut self, function: u32, at: u32) -> Answer {
-        let word = |i: u32| self.side.word(at + i * 4);
-        let (first, second, third, fourth) = (word(0), word(1), word(2), word(3));
-        let mut more = Vec::new();
-        let mut time = 0;
-        let result = match function {
-            0 => {
-                let name = self.side_text(at + 4);
-                let disc = self.side.disc.as_ref();
-                match disc.and_then(|disc| disc.find(&name)) {
-                    Some(file) => {
-                        let free = (3..).find(|id| !self.side.open_files.contains_key(id));
-                        let id = free.unwrap_or(3);
-                        self.side.open_files.insert(id, (file, 0));
-                        id
-                    }
-                    None => {
-                        self.note(|| format!("no file {name}"));
-                        FAILED
-                    }
-                }
-            }
-            1 => {
-                self.side.open_files.remove(&first);
-                0
-            }
-            2 => {
-                let data = self.side.read_open_file(first, third);
-                time = data.len().div_ceil(SECTOR) as u64 * SECTOR_TIME;
-                let count = data.len() as u32;
-                // Whole parts go straight to their place, so nothing is left for the
-                // main processor to copy.
-                more.push((second, data));
-                if fourth != 0 {
-                    more.push((fourth, vec![0; 16]));
-                }
-                count
-            }
-            4 => self.side.seek_open_file(first, second, third),
-            _ => {
-                self.note(|| format!("file function {function} {first:X} {second:X}"));
-                0
-            }
-        };
-        (words(&[result]), more, time)
     }
 }

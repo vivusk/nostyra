@@ -277,6 +277,7 @@ impl Console {
                 side.out.clear();
                 side.services.clear();
                 side.open_files.clear();
+                side.file_results = 0;
                 side.pads.clear();
                 side.built_in.clear();
                 side.module_call_from_main = None;
@@ -400,7 +401,7 @@ impl Console {
         }
     }
 
-    fn answer_main(&mut self, data: Vec<(u32, Vec<u8>)>, packet: Vec<u8>, time: u64) {
+    pub(crate) fn answer_main(&mut self, data: Vec<(u32, Vec<u8>)>, packet: Vec<u8>, time: u64) {
         let at = self.now() + ANSWER.max(time);
         self.side.queue_message(Message {
             at,

@@ -8,7 +8,7 @@ mod card;
 mod clock;
 mod cpu;
 mod dma;
-mod link;
+pub(crate) mod link;
 mod loader;
 mod pad;
 mod serial;
@@ -110,6 +110,8 @@ pub struct Side {
     /// The main program waits for a module's start: where the result goes, and who asked.
     module_call_from_main: Option<(u32, u32, [u32; 4])>,
     pub open_files: BTreeMap<u32, (crate::disc::File, u32)>,
+    /// Where results of file functions go, in main memory, if the program wants them there.
+    pub(crate) file_results: u32,
     pub modules: u32,
     /// Of the module that loads others.
     pub(crate) version: [u8; 4],
@@ -152,6 +154,7 @@ impl Default for Side {
             built_in: Vec::new(),
             module_call_from_main: None,
             open_files: BTreeMap::new(),
+            file_results: 0,
             modules: 0,
             version: *b"2000",
             held: [
