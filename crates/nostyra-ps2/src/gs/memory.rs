@@ -81,13 +81,42 @@ const fn in_block(format: u32, x: u32, y: u32) -> (u32, u32) {
     (word, shift)
 }
 
-/// The word and the first bit of a pixel of a picture that begins at block `base` and is
-/// `width` times 64 pixels wide.
-pub const fn address(format: u32, base: u32, width: u32, x: u32, y: u32) -> (usize, u32) {
+/// The size of a block of a format in pixels, as powers of two.
+pub const fn block_shape(format: u32) -> (u32, u32) {
+    match format {
+        CT16 | CT16S | Z16 | Z16S => (4, 3),
+        T8 => (4, 4),
+        T4 => (5, 4),
+        _ => (3, 3),
+    }
+}
+
+/// Where each pixel of a block lies: word times 32 plus first bit, 32 pixels a line.
+pub fn block_table(format: u32) -> &'static [[u16; 32]; 16] {
+    use std::sync::OnceLock;
+    static TABLES: [OnceLock<[[u16; 32]; 16]>; 64] = [const { OnceLock::new() }; 64];
+    TABLES[format as usize & 63].get_or_init(|| {
+        std::array::from_fn(|y| {
+            std::array::from_fn(|x| {
+                let (word, shift) = in_block(format, x as u32, y as u32);
+                (word * 32 + shift) as u16
+            })
+        })
+    })
+}
+
+/// The number of the block of a pixel, see `address`.
+pub const fn block_of(format: u32, base: u32, width: u32, x: u32, y: u32) -> u32 {
     let (page_x, page_y) = page_shape(format);
     let pages = if page_x == 7 { width >> 1 } else { width };
     let page = (y >> page_y) * pages + (x >> page_x);
-    let block = base + page * 32 + block(format, x, y) & BLOCKS - 1;
+    base + page * 32 + block(format, x, y) & BLOCKS - 1
+}
+
+/// The word and the first bit of a pixel of a picture that begins at block `base` and is
+/// `width` times 64 pixels wide.
+pub const fn address(format: u32, base: u32, width: u32, x: u32, y: u32) -> (usize, u32) {
+    let block = block_of(format, base, width, x, y);
     let (word, shift) = in_block(format, x, y);
     ((block * 64 + word) as usize, shift)
 }

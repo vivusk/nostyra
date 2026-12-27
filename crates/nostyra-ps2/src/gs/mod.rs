@@ -39,6 +39,8 @@ pub struct Gs {
     /// Goes up when the colours change.
     clut_version: u64,
     transfer: Transfer,
+    /// Where each block is in the list of the transfer, if it is there.
+    transfer_places: Vec<u16>,
     /// What a program reads back from the chip.
     pub outgoing: Vec<u8>,
 
@@ -84,6 +86,7 @@ impl Gs {
             clut_bases: [0; 2],
             clut_version: 0,
             transfer: Transfer::default(),
+            transfer_places: vec![0; BLOCKS as usize],
             outgoing: Vec::new(),
             corners: [Corner::default(); 3],
             waiting: 0,

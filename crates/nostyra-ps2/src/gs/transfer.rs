@@ -1,6 +1,6 @@
 //! Pictures on their way into the chip's memory, out of it, and inside of it.
 
-use super::memory::{address, depth, Pages, CT24, Z24};
+use super::memory::{address, block_of, block_shape, block_table, depth, Pages, CT24, Z24};
 use super::registers::bits;
 use super::scene::{Move, Upload, Work};
 use super::Gs;
@@ -71,29 +71,34 @@ impl Gs {
             (1 << pixel_bits) - 1
         };
         let mut used = 0;
-        for i in 0..count {
-            let value = match pixel_bits {
-                32 => u32::from_le_bytes([
-                    data[i * 4],
-                    data[i * 4 + 1],
-                    data[i * 4 + 2],
-                    data[i * 4 + 3],
-                ]),
-                24 => u32::from_le_bytes([data[i * 3], data[i * 3 + 1], data[i * 3 + 2], 0]),
-                16 => u32::from(u16::from_le_bytes([data[i * 2], data[i * 2 + 1]])),
-                8 => u32::from(data[i]),
-                _ => u32::from(data[i / 2]) >> (i % 2 * 4) & 15,
-            };
-            self.put(&mut transfer, value, mask);
-            used = i + 1;
-            transfer.x += 1;
+        while used < count && transfer.active {
+            let left = (transfer.size[0] - transfer.x) as usize;
+            let run = left.min(count - used);
+            match pixel_bits {
+                32 => self.put_run(&mut transfer, run, mask, |i| {
+                    let at = (used + i) * 4;
+                    u32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]])
+                }),
+                24 => self.put_run(&mut transfer, run, mask, |i| {
+                    let at = (used + i) * 3;
+                    u32::from_le_bytes([data[at], data[at + 1], data[at + 2], 0])
+                }),
+                16 => self.put_run(&mut transfer, run, mask, |i| {
+                    let at = (used + i) * 2;
+                    u32::from(u16::from_le_bytes([data[at], data[at + 1]]))
+                }),
+                8 => self.put_run(&mut transfer, run, mask, |i| u32::from(data[used + i])),
+                _ => self.put_run(&mut transfer, run, mask, |i| {
+                    let at = used + i;
+                    u32::from(data[at / 2]) >> (at % 2 * 4) & 15
+                }),
+            }
+            used += run;
+            transfer.x += run as u32;
             if transfer.x == transfer.size[0] {
                 transfer.x = 0;
                 transfer.y += 1;
-                if transfer.y == transfer.size[1] {
-                    transfer.active = false;
-                    break;
-                }
+                transfer.active = transfer.y != transfer.size[1];
             }
         }
         transfer.rest = if transfer.active {
@@ -108,24 +113,47 @@ impl Gs {
         }
     }
 
-    fn put(&mut self, transfer: &mut Transfer, value: u32, mask: u32) {
-        let (x, y) = (
-            transfer.left + transfer.x & 2047,
-            transfer.top + transfer.y & 2047,
-        );
-        let (word, shift) = address(transfer.format, transfer.base, transfer.width, x, y);
-        self.memory[word] = self.memory[word] & !(mask << shift) | value << shift;
-        let block = word as u32 / 64;
-        // Neighbours are mostly in the same block, or in the ones of the line before.
-        let found = transfer
-            .blocks
-            .iter()
-            .rposition(|(number, _)| *number == block);
-        let at = found.unwrap_or_else(|| {
-            transfer.blocks.push((block, [0; 64]));
-            transfer.blocks.len() - 1
-        });
-        transfer.blocks[at].1[word % 64] |= mask << shift;
+    /// Puts pixels of one line where they belong, from the transfer's place on.
+    #[inline(always)]
+    fn put_run(
+        &mut self,
+        transfer: &mut Transfer,
+        count: usize,
+        mask: u32,
+        value: impl Fn(usize) -> u32,
+    ) {
+        let format = transfer.format;
+        let across = 1 << block_shape(format).0;
+        let y = transfer.top + transfer.y & 2047;
+        let line = &block_table(format)[y as usize & (1 << block_shape(format).1) - 1];
+        let mut done = 0;
+        while done < count {
+            let x = transfer.left + transfer.x + done as u32 & 2047;
+            let inside = x & across - 1;
+            let run = ((across - inside) as usize).min(count - done);
+            let block = block_of(format, transfer.base, transfer.width, x, y);
+            let at = self.entry(transfer, block);
+            let masks = &mut transfer.blocks[at].1;
+            let words = &mut self.memory[block as usize * 64..][..64];
+            for (i, place) in line[inside as usize..][..run].iter().enumerate() {
+                let (word, shift) = (usize::from(place >> 5) & 63, place & 31);
+                words[word] = words[word] & !(mask << shift) | value(done + i) << shift;
+                masks[word] |= mask << shift;
+            }
+            done += run;
+        }
+    }
+
+    /// Where the transfer notes what it changed in a block.
+    fn entry(&mut self, transfer: &mut Transfer, block: u32) -> usize {
+        let known = &mut self.transfer_places[block as usize];
+        let at = *known as usize;
+        if transfer.blocks.get(at).is_some_and(|(b, _)| *b == block) {
+            return at;
+        }
+        *known = transfer.blocks.len() as u16;
+        transfer.blocks.push((block, [0; 64]));
+        *known as usize
     }
 
     /// Hands what has come in so far to the graphics card.
@@ -286,7 +314,7 @@ impl Gs {
                 );
                 let value = self.memory[word] >> shift & mask;
                 (transfer.x, transfer.y) = (x, y);
-                self.put(&mut transfer, value, mask);
+                self.put_run(&mut transfer, 1, mask, |_| value);
             }
         }
         self.upload(&transfer.blocks);
