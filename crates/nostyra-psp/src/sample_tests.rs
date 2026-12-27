@@ -28,7 +28,7 @@ const LAYOUTS: [u64; VERSION as usize] = [0x178D_D656_0755_BF54, 0x8ADF_0CE5_CF5
 /// and everything in it has gone on for a while. Another number means that the emulation does
 /// something else than before: change it only if that was the aim. The files themselves never
 /// change.
-const AFTERWARDS: [u64; VERSION as usize] = [0x799B_939F_9541_0BFE, 0xBFD0_3CEE_A562_5082];
+const AFTERWARDS: [u64; VERSION as usize] = [0x3191_F4C3_80D7_EB00, 0x41E9_88E2_F3CF_1EE0];
 
 const SONG: &[u8] = include_bytes!("../tests/atrac3/shared.at3");
 /// One in ATRAC3+, which states have since version 2.

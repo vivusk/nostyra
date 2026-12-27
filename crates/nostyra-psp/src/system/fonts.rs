@@ -1,6 +1,6 @@
 //! The library for fonts. The console has a number of them inside. Nobody may copy those, so
-//! programs get letters from Noto Sans instead, in the same sizes and under the same names,
-//! by which programs look for them. What the functions return when, and which font comes out
+//! programs get letters from Noto Sans and Noto Sans JP instead, in the same sizes and under the
+//! same names, by which programs look for them. What the functions return when, and which font comes out
 //! of a search, is from the same calls in PPSSPP.
 
 use std::sync::OnceLock;
@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 use super::{errors, object};
 use crate::clock::MICROSECOND;
 use crate::console::Console;
-use crate::letters::{codes, Letter, Look};
+use crate::letters::{Letter, Letters, Look};
 
 const BAD_LIBRARY: u32 = 0x8046_0002;
 const BAD_ARGUMENT: u32 = 0x8046_0003;
@@ -40,6 +40,8 @@ struct Style {
     file: &'static str,
 }
 
+/// The language of the font with Japanese letters.
+const JAPANESE: u16 = 1;
 const SANS: u16 = 1;
 const SERIF: u16 = 2;
 const LARGE: f32 = 10.125;
@@ -69,7 +71,7 @@ static STYLES: [Style; 18] = [
         size: LARGE,
         family: SANS,
         style: 103,
-        language: 1,
+        language: JAPANESE,
         country: 1,
         name: "FTT-NewRodin Pro DB",
         file: "jpn0.pgf",
@@ -107,6 +109,11 @@ const STYLE_SIZE: u32 = 168;
 impl Style {
     fn look(&self) -> Look {
         Look {
+            letters: if self.language == JAPANESE {
+                Letters::Japanese
+            } else {
+                Letters::Latin
+            },
             size: (self.size * DOTS / POINTS * 64.0) as i32,
             is_bold: matches!(self.style, 5 | 6),
             is_slanted: matches!(self.style, 2 | 6),
@@ -249,7 +256,7 @@ impl Console {
         let known = [code, instead].map(|code| code as u16);
         // The end of a text is not a letter that is missing.
         let known = if known[0] == 0 { &known[..1] } else { &known };
-        let code = known.iter().find(|&&code| look.measure(code).is_some());
+        let code = known.iter().find(|&&code| look.has(code));
         Some((look, code.copied().unwrap_or(0)))
     }
 
@@ -499,10 +506,21 @@ fn numbers(look: Look, letter: &Letter) -> [i32; 10] {
 /// The largest numbers of all letters, the largest image, and how many letters there are.
 type Largest = ([i32; 10], [usize; 2], u32);
 
+/// The same for the font with Japanese letters, the first one. To look at all of them takes as
+/// long as several pictures.
+const LARGEST_JAPANESE: Largest = (
+    [1675, 1307, 1147, -288, 821, 1147, -23, 552, 1779, 1152],
+    [27, 21],
+    7795,
+);
+
 /// The same for each font whenever somebody asks, and slow to find out.
 fn largest_of(number: usize) -> Option<Largest> {
     static KNOWN: [OnceLock<Largest>; STYLES.len()] = [const { OnceLock::new() }; STYLES.len()];
     let style = STYLES.get(number)?;
+    if style.language == JAPANESE {
+        return Some(LARGEST_JAPANESE);
+    }
     Some(*KNOWN.get(number)?.get_or_init(|| largest(style.look())))
 }
 
@@ -511,7 +529,7 @@ fn largest_of(number: usize) -> Option<Largest> {
 fn largest(look: Look) -> Largest {
     let (mut most, mut size, mut count) = ([i32::MIN; 10], [0; 2], 0);
     most[3] = 0;
-    for letter in codes().filter_map(|code| look.measure(code)) {
+    for letter in look.codes().filter_map(|code| look.measure(code)) {
         count += 1;
         if letter.wide == 0 {
             continue;

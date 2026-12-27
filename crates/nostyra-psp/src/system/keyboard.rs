@@ -19,7 +19,10 @@ const ROWS: usize = 4;
 /// Where the choice is at first, if that is a key: the first letter.
 const FIRST_LETTER: usize = COLUMNS;
 
-const PAGES: [[&str; ROWS]; 6] = [
+/// The first pages with kana, and the signs that go with them.
+const HIRAGANA_PAGE: usize = 6;
+const KATAKANA_PAGE: usize = 8;
+const PAGES: [[&str; ROWS]; 10] = [
     [
         "1234567890-_",
         "qwertyuiop[]",
@@ -56,6 +59,30 @@ const PAGES: [[&str; ROWS]; 6] = [
         "ЛМНОПРСТУФХЦ",
         "ЧШЩЪЫЬЭЮЯ,.?",
     ],
+    [
+        "あいうえおかきくけこやゆ",
+        "さしすせそたちつてとよわ",
+        "なにぬねのはひふへほをん",
+        "まみむめもらりるれろー、",
+    ],
+    [
+        "がぎぐげござじずぜぞゃゅ",
+        "だぢづでどばびぶべぼょっ",
+        "ぱぴぷぺぽぁぃぅぇぉゎ　",
+        "。「」『』・！？～…ー、",
+    ],
+    [
+        "アイウエオカキクケコヤユ",
+        "サシスセソタチツテトヨワ",
+        "ナニヌネノハヒフヘホヲン",
+        "マミムメモラリルレロー、",
+    ],
+    [
+        "ガギグゲゴザジズゼゾャュ",
+        "ダヂヅデドバビブベボョッ",
+        "パピプペポァィゥェォヮヴ",
+        "。「」『』・！？～…ー　",
+    ],
 ];
 
 /// Keys that a program can ask for. The Japanese ones that are the same letters count, too.
@@ -64,12 +91,14 @@ mod kind {
     pub const SIGNS: u32 = 0x202;
     pub const SMALL: u32 = 0x404;
     pub const LARGE: u32 = 0x808;
+    pub const HIRAGANA: u32 = 0x1000;
+    pub const KATAKANA: u32 = 0x4000;
     pub const SMALL_RUSSIAN: u32 = 0x1_0000;
     pub const LARGE_RUSSIAN: u32 = 0x2_0000;
     /// Addresses of web pages.
     pub const ADDRESS: u32 = 0x8_0000;
     /// What there are keys for.
-    pub const KNOWN: u32 = 0xB_0F0F;
+    pub const KNOWN: u32 = 0xB_5F0F;
     /// Letters with accents and such, for programs that take everything.
     pub const OTHERS: u32 = 1 << 31;
 }
@@ -114,8 +143,11 @@ struct Request {
     most: usize,
 }
 
-fn class(letter: char) -> u32 {
+/// The keys that a letter on a page belongs to.
+fn class(page: usize, letter: char) -> u32 {
     match letter {
+        _ if page >= KATAKANA_PAGE => kind::KATAKANA,
+        _ if page >= HIRAGANA_PAGE => kind::HIRAGANA,
         '0'..='9' => kind::DIGITS | kind::ADDRESS,
         'а'..='я' | 'ё' => kind::SMALL_RUSSIAN,
         'А'..='Я' | 'Ё' => kind::LARGE_RUSSIAN,
@@ -130,7 +162,7 @@ fn class(letter: char) -> u32 {
 fn key(page: u32, place: usize, kinds: u32) -> Option<char> {
     let rows = PAGES.get(page as usize)?;
     let letter = rows.get(place / COLUMNS)?.chars().nth(place % COLUMNS)?;
-    (class(letter) & kinds != 0).then_some(letter)
+    (class(page as usize, letter) & kinds != 0).then_some(letter)
 }
 
 /// The first place with a key on a page, letters first.
@@ -190,7 +222,7 @@ impl Console {
         let room = word(9).saturating_sub(1);
         Request {
             at,
-            // There are no Japanese and Korean letters. Others are better than none.
+            // There are no keys for Korean, Chinese and narrow letters. Others are better than none.
             kinds: if kinds == 0 {
                 kind::KNOWN | kind::OTHERS
             } else {
@@ -263,12 +295,10 @@ impl Console {
         overlay.text(LEFT, 16, ROOM, LIGHT, &question.replace('\n', " "));
         let text = self.typed();
         // The end of a long one.
-        let mut shown = String::from_utf16_lossy(text) + "_";
-        while Overlay::width(&shown) > ROOM {
-            shown.remove(0);
-        }
+        let shown = String::from_utf16_lossy(text) + "_";
+        let shown = Overlay::end_of(&shown, ROOM);
         overlay.bar(48, LINE_HIGH + 8);
-        overlay.text(LEFT, 52, ROOM, WHITE, &shown);
+        overlay.text(LEFT, 52, ROOM, WHITE, shown);
         let count = format!("{}/{}", text.len(), request.most);
         overlay.text(LEFT, 80, 100, DARK, &count);
         for place in 0..COLUMNS * ROWS {
@@ -291,7 +321,7 @@ impl Console {
         };
         overlay.line(
             1,
-            &format!("{accept}: Type   {back}: Delete   Square: Space   Select: Capitals, signs"),
+            &format!("{accept}: Type   {back}: Delete   Square: Space   Select: Other keys"),
         );
         overlay.line(0, "Start: Done    Triangle: Cancel");
     }

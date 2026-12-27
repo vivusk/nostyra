@@ -95,6 +95,32 @@ fn each_letter_fits_into_what_the_font_says() {
     }
 }
 
+#[test]
+fn the_largest_japanese_letter_is_known() {
+    let look = super::STYLES[0].look();
+    assert_eq!(super::largest(look), super::LARGEST_JAPANESE);
+}
+
+#[test]
+fn only_the_first_font_has_japanese_letters() {
+    let (mut desk, library) = desk();
+    let mut size = |number, code| {
+        let font = open(&mut desk, library, number);
+        assert_eq!(desk.call("sceFontGetCharInfo", &[font, code, TO]), 0);
+        desk.call("sceFontClose", &[font]);
+        [0, 4, 48].map(|i| desk.console.read_word(TO + i))
+    };
+    for code in ['あ', '永', '龍'].map(u32::from) {
+        let [wide, high, advance] = size(0, code);
+        assert!((14..=19).contains(&wide) && (14..=20).contains(&high));
+        assert_eq!(advance, 1152);
+        assert_eq!(size(1, code), size(1, super::INSTEAD));
+    }
+    // Korean ones are nowhere.
+    assert_eq!(size(0, 0xAC00), size(0, super::INSTEAD));
+    assert_eq!(size(0, 0x41), size(1, 0x41));
+}
+
 /// Draws a letter and gives the bytes.
 fn drawn(desk: &mut Desk, font: u32, canvas: [i32; 6], name: &str, part: [u32; 4]) -> Vec<u8> {
     let [format, x, y, wide, high, row_size] = canvas;

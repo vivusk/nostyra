@@ -4372,7 +4372,6 @@ dependencies = [
  "content-file-source",
  "disc-image",
  "flate2",
- "fontdue",
  "nostyra-core-kit",
 ]
 

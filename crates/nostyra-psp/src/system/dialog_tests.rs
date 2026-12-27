@@ -857,6 +857,10 @@ fn names_can_be_typed() {
     let buttons = [CROSS, SELECT, RIGHT, CROSS, START];
     assert_eq!(typed(1, "", usual, &buttons), done("12"));
     assert_eq!(typed(8, "", usual, &[CROSS, START]), done("Q"));
+    // Names in Japanese.
+    let buttons = [CROSS, RIGHT, CROSS, SELECT, CROSS, START];
+    assert_eq!(typed(0x1000, "ゆ", usual, &buttons), done("ゆさしぢ"));
+    assert_eq!(typed(0x4000, "", usual, &[CROSS, START]), done("サ"));
     // Nothing is written without room, or if the player does not want to.
     let nothing = "\u{EEEE}".repeat(32);
     assert_eq!(typed(0, "Ab", [8, 0], &[START]), done(&nothing));
@@ -920,6 +924,10 @@ fn every_sign_that_a_program_wants_has_a_key() {
             }
         }
         let missing: String = ('!'..='~')
+            .chain('ぁ'..='ん')
+            .chain('ァ'..='ヴ')
+            // Letters that nobody writes any more.
+            .filter(|it| !"ゐゑヰヱ".contains(*it))
             .filter(|&it| wanted(it) && !found.contains(&it))
             .collect();
         assert_eq!(missing, "", "{kinds:x}");
@@ -927,9 +935,13 @@ fn every_sign_that_a_program_wants_has_a_key() {
     };
     all(0, &|_| true);
     all(2, &|it| it.is_ascii_punctuation());
-    all(0x8_0000, &|_| true);
+    all(0x8_0000, &|it| it.is_ascii());
+    let hiragana = all(0x1000, &|it| ('ぁ'..='ん').contains(&it));
+    let katakana = all(0x4000, &|it| ('ァ'..='ヴ').contains(&it));
+    assert!(!hiragana.contains(&'ア') && !katakana.contains(&'あ'));
+    assert!(hiragana.contains(&'ー') && katakana.contains(&'ー'));
     // Nothing that the program does not take.
-    assert!(all(15, &|_| true).iter().all(char::is_ascii));
+    assert!(all(15, &|it| it.is_ascii()).iter().all(char::is_ascii));
     // The choice does not go where nothing is.
     let buttons = [(DOWN, 1), (LEFT, 1), (CROSS, 1), (RIGHT, 1), (CROSS, 1)];
     assert_eq!(hold_all(1, "", &buttons), "01");

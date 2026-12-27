@@ -1,10 +1,16 @@
-//! Letters for the programs of the console, drawn from the outlines of Noto Sans. What comes
-//! out goes into the memory of programs, so it has to be the same everywhere: everything here
-//! is done with whole numbers. The tables are read as the TrueType specification has them.
+//! Letters for the programs of the console and for the dialogs of the system, drawn from the
+//! outlines of Noto Sans and Noto Sans JP. What comes out goes into the memory of programs, so
+//! it has to be the same everywhere: everything here is done with whole numbers. The tables are
+//! read as the TrueType specification has them.
 
 use std::sync::OnceLock;
 
-const FILE: &[u8] = include_bytes!("../../../assets/fonts/NotoSans-Regular.ttf");
+static LATIN: File = File(include_bytes!("../../../assets/fonts/NotoSans-Regular.ttf"));
+/// The letters of JIS X 0208 and a few more. How this file is made is in
+/// `scripts/make-japanese-letters.py`.
+static JAPANESE: File = File(include_bytes!(
+    "../../../assets/fonts/NotoSansJP-Letters.ttf"
+));
 
 /// Parts of a dot in the outlines.
 const PART: i32 = 256;
@@ -19,8 +25,20 @@ const DEPTH: u32 = 4;
 /// Dots around a letter that its shadow is larger.
 const BLUR: usize = 2;
 
+/// Which letters there are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Letters {
+    /// Those in [`CODES`].
+    Latin,
+    /// Japanese ones, and [`CODES`]. Signs that are in both files are as wide as Japanese ones.
+    Japanese,
+    /// All that the files have. Signs that are in both are as in Latin texts.
+    All,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Look {
+    pub letters: Letters,
     /// Dots from line to line, in 64ths.
     pub size: i32,
     pub is_bold: bool,
@@ -50,6 +68,8 @@ pub struct Letter {
 
 /// An image, row by row, with values up to [`DARKEST`].
 pub struct Image {
+    /// What is known about the letter in it.
+    pub letter: Letter,
     pub wide: usize,
     pub dots: Vec<u8>,
 }
@@ -63,8 +83,11 @@ struct Point {
 
 type Outline = Vec<Vec<Point>>;
 
-/// Where the tables are in the file.
+struct File(&'static [u8]);
+
+/// Where the tables are in a file.
 struct Face {
+    file: &'static File,
     glyphs: usize,
     places: usize,
     widths: usize,
@@ -74,54 +97,75 @@ struct Face {
 }
 
 // Reading beyond the end gives 0.
+impl File {
+    fn byte(&self, at: usize) -> usize {
+        self.0.get(at).copied().unwrap_or(0).into()
+    }
 
-fn byte(at: usize) -> usize {
-    FILE.get(at).copied().unwrap_or(0).into()
+    fn short(&self, at: usize) -> usize {
+        self.byte(at) << 8 | self.byte(at + 1)
+    }
+
+    fn signed(&self, at: usize) -> i32 {
+        (self.short(at) as u16 as i16).into()
+    }
+
+    fn long(&self, at: usize) -> usize {
+        self.short(at) << 16 | self.short(at + 2)
+    }
 }
 
-fn short(at: usize) -> usize {
-    byte(at) << 8 | byte(at + 1)
-}
-
-fn signed(at: usize) -> i32 {
-    (short(at) as u16 as i16).into()
-}
-
-fn long(at: usize) -> usize {
-    short(at) << 16 | short(at + 2)
-}
-
-fn face() -> &'static Face {
+fn latin() -> &'static Face {
     static FACE: OnceLock<Face> = OnceLock::new();
-    FACE.get_or_init(|| {
-        let table = |name: &[u8; 4]| {
-            let mut entries = (0..short(4)).map(|i| 12 + 16 * i);
-            let entry = entries.find(|&at| long(at) == u32::from_be_bytes(*name) as usize);
-            entry.map_or(FILE.len(), |at| long(at + 8))
-        };
-        let map = table(b"cmap");
-        let mut maps = (0..short(map + 2)).map(|i| map + 4 + 8 * i);
-        let unicode = maps.find(|&at| long(at) == 0x0003_0001);
-        Face {
-            glyphs: table(b"glyf"),
-            places: table(b"loca"),
-            widths: table(b"hmtx"),
-            width_count: short(table(b"hhea") + 34).max(1),
-            letters: unicode.map_or(FILE.len(), |at| map + long(at + 4)),
-            units: (short(table(b"head") + 18) as i32).max(1),
-        }
-    })
+    FACE.get_or_init(|| Face::new(&LATIN))
+}
+
+fn japanese() -> &'static Face {
+    static FACE: OnceLock<Face> = OnceLock::new();
+    FACE.get_or_init(|| Face::new(&JAPANESE))
 }
 
 impl Face {
+    fn new(file: &'static File) -> Self {
+        let table = |name: &[u8; 4]| {
+            let mut entries = (0..file.short(4)).map(|i| 12 + 16 * i);
+            let entry = entries.find(|&at| file.long(at) == u32::from_be_bytes(*name) as usize);
+            entry.map_or(file.0.len(), |at| file.long(at + 8))
+        };
+        let map = table(b"cmap");
+        let mut maps = (0..file.short(map + 2)).map(|i| map + 4 + 8 * i);
+        let unicode = maps.find(|&at| file.long(at) == 0x0003_0001);
+        Self {
+            file,
+            glyphs: table(b"glyf"),
+            places: table(b"loca"),
+            widths: table(b"hmtx"),
+            width_count: file.short(table(b"hhea") + 34).max(1),
+            letters: unicode.map_or(file.0.len(), |at| map + file.long(at + 4)),
+            units: (file.short(table(b"head") + 18) as i32).max(1),
+        }
+    }
+
     /// The number of the glyph for a letter. 0 if there is none.
     fn glyph(&self, code: u16) -> usize {
+        let short = |at: usize| self.file.short(at);
         let (map, code) = (self.letters, usize::from(code));
         let count = short(map + 6) / 2;
         let ends = map + 14;
-        let Some(i) = (0..count).find(|i| short(ends + 2 * i) >= code) else {
+        // The first range that does not end before the letter.
+        let (mut i, mut rest) = (0, count);
+        while rest > 0 {
+            let half = rest / 2;
+            if short(ends + 2 * (i + half)) < code {
+                i += half + 1;
+                rest -= half + 1;
+            } else {
+                rest = half;
+            }
+        }
+        if i == count {
             return 0;
-        };
+        }
         let starts = ends + 2 * count + 2;
         let start = short(starts + 2 * i);
         if start > code {
@@ -142,18 +186,20 @@ impl Face {
     }
 
     fn width(&self, glyph: usize) -> i32 {
-        short(self.widths + 4 * glyph.min(self.width_count - 1)) as i32
+        self.file
+            .short(self.widths + 4 * glyph.min(self.width_count - 1)) as i32
     }
 
     /// The outline of a glyph in the units of the file.
     fn outline(&self, glyph: usize, depth: u32) -> Outline {
-        let [at, end] = [glyph, glyph + 1].map(|i| self.glyphs + long(self.places + 4 * i));
+        let [at, end] =
+            [glyph, glyph + 1].map(|i| self.glyphs + self.file.long(self.places + 4 * i));
         if end <= at {
             return Vec::new();
         }
-        let count = signed(at);
+        let count = self.file.signed(at);
         if count >= 0 {
-            simple(at + 10, count as usize)
+            self.simple(at + 10, count as usize)
         } else if depth > 0 {
             self.compound(at + 10, depth)
         } else {
@@ -162,6 +208,9 @@ impl Face {
     }
 
     fn compound(&self, mut at: usize, depth: u32) -> Outline {
+        let byte = |at: usize| self.file.byte(at);
+        let short = |at: usize| self.file.short(at);
+        let signed = |at: usize| self.file.signed(at);
         let mut outline = Vec::new();
         loop {
             let (flags, glyph) = (short(at), short(at + 2));
@@ -199,52 +248,54 @@ impl Face {
             }
         }
     }
-}
 
-fn simple(at: usize, count: usize) -> Outline {
-    let ends: Vec<usize> = (0..count).map(|i| short(at + 2 * i) + 1).collect();
-    let points = ends.last().copied().unwrap_or(0);
-    let mut at = at + 2 * count;
-    at += 2 + short(at);
-    let mut flags = Vec::with_capacity(points);
-    while flags.len() < points {
-        let flag = byte(at);
-        at += 1;
-        let mut times = 1;
-        if flag & 8 != 0 {
-            times += byte(at);
+    fn simple(&self, at: usize, count: usize) -> Outline {
+        let byte = |at: usize| self.file.byte(at);
+        let short = |at: usize| self.file.short(at);
+        let ends: Vec<usize> = (0..count).map(|i| short(at + 2 * i) + 1).collect();
+        let points = ends.last().copied().unwrap_or(0);
+        let mut at = at + 2 * count;
+        at += 2 + short(at);
+        let mut flags = Vec::with_capacity(points);
+        while flags.len() < points {
+            let flag = byte(at);
             at += 1;
-        }
-        flags.resize(flags.len() + times, flag);
-    }
-    let mut read = |is_short: usize, is_same: usize| -> Vec<i32> {
-        let mut value = 0;
-        let values = flags[..points].iter().map(|flag| {
-            if flag & is_short != 0 {
-                let step = byte(at) as i32;
+            let mut times = 1;
+            if flag & 8 != 0 {
+                times += byte(at);
                 at += 1;
-                value += if flag & is_same != 0 { step } else { -step };
-            } else if flag & is_same == 0 {
-                value += signed(at);
-                at += 2;
             }
-            value
-        });
-        values.collect()
-    };
-    let (x, y) = (read(2, 0x10), read(4, 0x20));
-    let mut outline = Vec::with_capacity(count);
-    let mut from = 0;
-    for end in ends {
-        let line = (from..end).map(|i| Point {
-            x: x[i],
-            y: y[i],
-            is_on: flags[i] & 1 != 0,
-        });
-        outline.push(line.collect());
-        from = end;
+            flags.resize(flags.len() + times, flag);
+        }
+        let mut read = |is_short: usize, is_same: usize| -> Vec<i32> {
+            let mut value = 0;
+            let values = flags[..points].iter().map(|flag| {
+                if flag & is_short != 0 {
+                    let step = byte(at) as i32;
+                    at += 1;
+                    value += if flag & is_same != 0 { step } else { -step };
+                } else if flag & is_same == 0 {
+                    value += self.file.signed(at);
+                    at += 2;
+                }
+                value
+            });
+            values.collect()
+        };
+        let (x, y) = (read(2, 0x10), read(4, 0x20));
+        let mut outline = Vec::with_capacity(count);
+        let mut from = 0;
+        for end in ends {
+            let line = (from..end).map(|i| Point {
+                x: x[i],
+                y: y[i],
+                is_on: flags[i] & 1 != 0,
+            });
+            outline.push(line.collect());
+            from = end;
+        }
+        outline
     }
-    outline
 }
 
 /// Divides and rounds, always in the same direction.
@@ -300,9 +351,34 @@ fn straighten(line: &[Point]) -> Vec<[i32; 2]> {
 }
 
 impl Look {
-    fn scale(self, units: i32) -> i32 {
+    /// Where a letter is: the file, and its number there. `None` if there is no such letter.
+    fn find(self, code: u16) -> Option<(&'static Face, usize)> {
+        let find = |face: &'static Face| match face.glyph(code) {
+            0 => None,
+            glyph => Some((face, glyph)),
+        };
+        let is_usual = || CODES.iter().any(|codes| codes.contains(&code));
+        match self.letters {
+            Letters::Latin if is_usual() => find(latin()),
+            Letters::Latin => None,
+            Letters::Japanese if is_usual() => find(japanese()).or_else(|| find(latin())),
+            Letters::Japanese => find(japanese()),
+            Letters::All => find(latin()).or_else(|| find(japanese())),
+        }
+    }
+
+    pub fn has(self, code: u16) -> bool {
+        self.find(code).is_some()
+    }
+
+    /// All letters that there are.
+    pub fn codes(self) -> impl Iterator<Item = u16> {
+        (0..=u16::MAX).filter(move |&code| self.has(code))
+    }
+
+    fn scale(self, face: &Face, units: i32) -> i32 {
         let units = i64::from(units) * i64::from(self.size) * i64::from(PART / 64);
-        divide(units, face().units.into())
+        divide(units, face.units.into())
     }
 
     /// How much wider bold lines are.
@@ -315,11 +391,11 @@ impl Look {
     }
 
     /// The closed lines around a letter, in parts of a dot.
-    fn lines(self, glyph: usize) -> Vec<Vec<[i32; 2]>> {
-        let outline = face().outline(glyph, DEPTH);
+    fn lines(self, face: &Face, glyph: usize) -> Vec<Vec<[i32; 2]>> {
+        let outline = face.outline(glyph, DEPTH);
         let scaled = outline.into_iter().map(|line| {
             let points = line.into_iter().map(|point| {
-                let (x, y) = (self.scale(point.x), self.scale(point.y));
+                let (x, y) = (self.scale(face, point.x), self.scale(face, point.y));
                 // A slant of one to five.
                 let slant = if self.is_slanted { y.div_euclid(5) } else { 0 };
                 Point {
@@ -335,15 +411,23 @@ impl Look {
 
     /// What is known about a letter without drawing it. `None` if there is no such letter.
     pub fn measure(self, code: u16) -> Option<Letter> {
-        let glyph = has(code).then(|| face().glyph(code))?;
-        Some(self.measure_lines(glyph, &self.lines(glyph)))
+        let (face, glyph) = self.find(code)?;
+        let advance = self.advance_of(face, glyph);
+        Some(self.measure_lines(advance, &self.lines(face, glyph)))
     }
 
-    fn measure_lines(self, glyph: usize, lines: &[Vec<[i32; 2]>]) -> Letter {
-        let advance = divide(
-            i64::from(self.scale(face().width(glyph)) + self.more()),
-            i64::from(PART / 64),
-        );
+    /// How far it is from a letter to the next one, in 64ths of a dot.
+    pub fn advance(self, code: u16) -> Option<i32> {
+        let (face, glyph) = self.find(code)?;
+        Some(self.advance_of(face, glyph))
+    }
+
+    fn advance_of(self, face: &Face, glyph: usize) -> i32 {
+        let wide = self.scale(face, face.width(glyph)) + self.more();
+        divide(wide.into(), (PART / 64).into())
+    }
+
+    fn measure_lines(self, advance: i32, lines: &[Vec<[i32; 2]>]) -> Letter {
         let points = || lines.iter().flatten();
         let ends = |axis: usize| {
             let values = || points().map(move |point| point[axis]);
@@ -377,25 +461,24 @@ impl Look {
     /// Draws a letter, so many 64ths of a dot further to the right. For that the image is one
     /// dot wider.
     pub fn draw(self, code: u16, further: i32) -> Option<Image> {
-        let glyph = has(code).then(|| face().glyph(code))?;
-        let lines = self.lines(glyph);
-        let letter = self.measure_lines(glyph, &lines);
+        let (face, glyph) = self.find(code)?;
+        let lines = self.lines(face, glyph);
+        let letter = self.measure_lines(self.advance_of(face, glyph), &lines);
         let further = further.clamp(0, 63) * (PART / 64);
         let wide = letter.wide + usize::from(further > 0);
         let move_x = further - letter.left * PART;
         let mut dots = Vec::with_capacity(wide * letter.high);
-        for row in 0..letter.high as i32 {
+        let crossings = crossings(&lines, letter.top, letter.high);
+        for row in crossings.as_chunks::<{ LINES as usize }>().0 {
             let mut covered = vec![0; wide];
-            for line in 0..LINES {
-                let step = PART / LINES;
-                let y = (letter.top - row) * PART - step * line - step / 2;
-                cover(&mut covered, &crossings(&lines, y), move_x, self.more());
+            for line in row {
+                cover(&mut covered, line, move_x, self.more());
             }
             let all = (LINES * PART) as u32;
             let dark = |&part: &u32| ((part * DARKEST + all / 2) / all) as u8;
             dots.extend(covered.iter().map(dark));
         }
-        Some(Image { wide, dots })
+        Some(Image { letter, wide, dots })
     }
 
     /// The shadow of a letter is its image without sharp edges, and larger on all sides.
@@ -417,7 +500,11 @@ impl Look {
         }
         let count = ((2 * BLUR + 1) * (2 * BLUR + 1)) as u32;
         let dots = sums.into_iter().map(|sum| (sum / count) as u8).collect();
-        Some(Image { wide, dots })
+        Some(Image {
+            letter: image.letter.shadow(),
+            wide,
+            dots,
+        })
     }
 }
 
@@ -439,15 +526,25 @@ impl Letter {
     }
 }
 
-/// Where the lines cross a height, from left to right, and whether they go up there or down.
-fn crossings(lines: &[Vec<[i32; 2]>], y: i32) -> Vec<(i32, i32)> {
-    let mut crossings = Vec::new();
-    for line in lines {
-        for pair in line.windows(2) {
-            let ([x0, y0], [x1, y1]) = (pair[0], pair[1]);
-            if (y0 <= y) == (y1 <= y) {
-                continue;
-            }
+/// Where a line around a letter goes through a height, and whether it goes up there or down.
+type Crossing = (i32, i32);
+
+/// The crossings at each height that is looked at, from the top row of dots down, and there from
+/// left to right.
+fn crossings(lines: &[Vec<[i32; 2]>], top: i32, rows: usize) -> Vec<Vec<Crossing>> {
+    const STEP: i32 = PART / LINES;
+    let mut crossings = vec![Vec::new(); rows * LINES as usize];
+    let first = top * PART - STEP / 2;
+    for pair in lines.iter().flat_map(|line| line.windows(2)) {
+        let ([x0, y0], [x1, y1]) = (pair[0], pair[1]);
+        // From the lower end on, but not the upper end itself.
+        let from = (first - y0.max(y1)).div_euclid(STEP) + 1;
+        let to = (first - y0.min(y1)).div_euclid(STEP);
+        for i in from.max(0)..=to {
+            let Some(crossings) = crossings.get_mut(i as usize) else {
+                break;
+            };
+            let y = first - i * STEP;
             let (far, all) = (i64::from(y - y0), i64::from(y1 - y0));
             let part = i64::from(x1 - x0) * far;
             let (part, all) = if all < 0 { (-part, -all) } else { (part, all) };
@@ -455,13 +552,15 @@ fn crossings(lines: &[Vec<[i32; 2]>], y: i32) -> Vec<(i32, i32)> {
             crossings.push((x0 + divide(part, all), turn));
         }
     }
-    crossings.sort_unstable();
+    for crossings in &mut crossings {
+        crossings.sort_unstable();
+    }
     crossings
 }
 
 /// Adds how much of each dot is inside, on one line. Everything reaches `more` further to the
 /// right.
-fn cover(dots: &mut [u32], crossings: &[(i32, i32)], move_x: i32, more: i32) {
+fn cover(dots: &mut [u32], crossings: &[Crossing], move_x: i32, more: i32) {
     let (mut turns, mut done) = (0, 0);
     for pair in crossings.windows(2) {
         turns += pair[0].1;
@@ -481,7 +580,7 @@ fn cover(dots: &mut [u32], crossings: &[(i32, i32)], move_x: i32, more: i32) {
     }
 }
 
-/// The letters that fonts of the console have: Latin, Greek and Cyrillic ones, and signs. The
+/// The letters that Latin fonts of the console have: Latin, Greek and Cyrillic ones, and signs. The
 /// file has more, but some of them would need far more room than programs keep. Which
 /// ones these are is our own choice.
 const CODES: [std::ops::RangeInclusive<u16>; 7] = [
@@ -494,20 +593,12 @@ const CODES: [std::ops::RangeInclusive<u16>; 7] = [
     0x2122..=0x2122,
 ];
 
-fn has(code: u16) -> bool {
-    CODES.iter().any(|codes| codes.contains(&code)) && face().glyph(code) != 0
-}
-
-/// All letters that there are.
-pub fn codes() -> impl Iterator<Item = u16> {
-    CODES.into_iter().flatten().filter(|&code| has(code))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const PLAIN: Look = Look {
+        letters: Letters::Latin,
         size: 18 * 64,
         is_bold: false,
         is_slanted: false,
@@ -515,6 +606,7 @@ mod tests {
 
     fn looks() -> impl Iterator<Item = Look> {
         (0..8).map(|i| Look {
+            letters: Letters::Latin,
             size: if i & 1 != 0 { 796 } else { 1152 },
             is_bold: i & 2 != 0,
             is_slanted: i & 4 != 0,
@@ -528,18 +620,47 @@ mod tests {
         rows.collect::<Vec<_>>().join("\n")
     }
 
+    const JAPANESE: Look = Look {
+        letters: Letters::Japanese,
+        ..PLAIN
+    };
+
+    fn hash(looks: impl Iterator<Item = Look>) -> u64 {
+        // FNV-1a over all letters.
+        let mut hash = 0xCBF2_9CE4_8422_2325_u64;
+        for look in looks {
+            for code in look.codes() {
+                for further in [0, 21] {
+                    let dots = look.draw(code, further).map(|image| image.dots);
+                    for dot in dots.unwrap_or_default() {
+                        hash = (hash ^ u64::from(dot)).wrapping_mul(0x0100_0000_01B3);
+                    }
+                }
+            }
+        }
+        hash
+    }
+
     #[test]
     fn letters_look_like_letters() {
-        let letter = PLAIN.draw(b'L'.into(), 0).map(|image| show(&image));
-        let expected = include_str!("../tests/letters/plain-l.txt");
-        assert_eq!(letter.as_deref(), Some(expected.trim_end()));
+        for (look, code, expected) in [
+            (PLAIN, 'L', include_str!("../tests/letters/plain-l.txt")),
+            (
+                JAPANESE,
+                '永',
+                include_str!("../tests/letters/eternity.txt"),
+            ),
+        ] {
+            let letter = look.draw(code as u16, 0).map(|image| show(&image));
+            assert_eq!(letter.as_deref(), Some(expected.trim_end()));
+        }
     }
 
     #[test]
     fn images_have_the_size_that_was_said() {
         let mut count = 0;
-        for look in looks() {
-            for code in codes() {
+        for look in looks().chain([JAPANESE]) {
+            for code in look.codes() {
                 let letter = look.measure(code).unwrap_or_default();
                 for further in [0, 1, 63] {
                     let image = look.draw(code, further);
@@ -553,24 +674,17 @@ mod tests {
                 count += 1;
             }
         }
-        assert!(count > 8 * 400, "{count}");
+        assert!(count > 8 * 400 + 7_800, "{count}");
     }
 
     #[test]
     fn all_images_are_the_same_everywhere() {
-        // FNV-1a over all letters in all looks.
-        let mut hash = 0xCBF2_9CE4_8422_2325_u64;
-        for look in looks() {
-            for code in codes() {
-                for further in [0, 21] {
-                    let dots = look.draw(code, further).map(|image| image.dots);
-                    for dot in dots.unwrap_or_default() {
-                        hash = (hash ^ u64::from(dot)).wrapping_mul(0x0100_0000_01B3);
-                    }
-                }
-            }
+        for (hash, expected) in [
+            (hash(looks()), 0x6F97_1F9D_B017_E698),
+            (hash([JAPANESE].into_iter()), 0xAF63_2EDB_1C56_3B5F),
+        ] {
+            assert_eq!(hash, expected, "{hash:#x}");
         }
-        assert_eq!(hash, 0x6F97_1F9D_B017_E698, "{hash:#x}");
     }
 
     #[test]
@@ -578,5 +692,18 @@ mod tests {
         for code in [0, 0x1F, 0x7F, 0x3042, 0x4E00, 0xFFFF] {
             assert_eq!(PLAIN.measure(code), None);
         }
+        for code in [0, 0x1F, 0x7F, 0xAC00, 0xE000, 0xFFFF] {
+            assert_eq!(JAPANESE.measure(code), None);
+        }
+    }
+
+    #[test]
+    fn japanese_letters_are_as_wide_as_they_are_high() {
+        for letter in "あんアン、。ー永龍熙①㈱Ａ".chars() {
+            let code = letter as u16;
+            assert_eq!(JAPANESE.advance(code), Some(JAPANESE.size), "{letter}");
+        }
+        assert_eq!(JAPANESE.advance('ｱ' as u16), Some(JAPANESE.size / 2));
+        assert_eq!(JAPANESE.advance('A' as u16), PLAIN.advance('A' as u16));
     }
 }
