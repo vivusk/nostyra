@@ -915,9 +915,6 @@ web it is the only core of the system.
 - **Encrypted games do not start.** On many discs the program is encrypted, and some of them have a second copy of it that is not.
   Nostyra PSP can start a game only from a copy that is not encrypted: it has no keys from Sony and never will. It tells you when a game cannot be read. Try
   such a game in PPSSPP on desktop.
-- **Some sound is missing.** Sound effects and music in the ATRAC3 format play. ATRAC3+ is silent: that is the sound of
-  films and, in some games, most of the songs. There is no public description of that format. The game itself goes on as
-  usual.
 - **Saves**: they are in the same folder as PPSSPP's, `PSP/SAVEDATA/`, but work in one direction only:
   - PPSSPP loads the saves of Nostyra PSP.
   - Nostyra PSP cannot read the saves of PPSSPP or of a real PSP, because they are encrypted. The game may say that

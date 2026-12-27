@@ -3,6 +3,7 @@ use nostyra_core_kit::SavedState;
 use super::super::dialog_tests::call;
 use super::super::idle_console;
 use super::*;
+use crate::atrac3plus::pieces::PIECES;
 
 const SONG: &[u8] = include_bytes!("../../tests/atrac3/shared.at3");
 const FILE: u32 = 0x0890_0000;
@@ -595,5 +596,76 @@ fn a_program_can_have_other_numbers_of_pieces() {
         if places != [0, 0] {
             assert_eq!(call(&mut c, "sceAtracReinit", &[2, 2]), 0x8000_0021);
         }
+    }
+}
+
+/// Decodes a block of the first piece in ATRAC3+: what the function gives, and the samples.
+fn decode_plus(c: &mut Console) -> (u32, Vec<u8>) {
+    let result = call(
+        c,
+        "sceAtracDecodeData",
+        &[0, OUTPUT, WORDS, WORDS + 4, WORDS + 8],
+    );
+    let count = c.read_word(WORDS) as usize;
+    (result, c.read_bytes(OUTPUT, 4 * count))
+}
+
+#[test]
+fn songs_in_the_other_format_are_heard() {
+    for piece in PIECES {
+        let file = piece.file;
+        let samples = piece.decode().0.into_iter().skip(368).flatten();
+        let song: Vec<u8> = samples.flat_map(i16::to_le_bytes).collect();
+        let mut c = idle_console();
+        // At once, and piece by piece with a state in between.
+        c.write_bytes(FILE, file);
+        let id = call(
+            &mut c,
+            "sceAtracSetDataAndGetID",
+            &[FILE, file.len() as u32],
+        );
+        assert_eq!(id, 0);
+        let mut heard = Vec::new();
+        while heard.len() < song.len() {
+            let (result, more) = decode_plus(&mut c);
+            assert_eq!(result, 0);
+            heard.extend(more);
+        }
+        assert!(heard == song);
+
+        // One block before is enough to go on elsewhere, but for the last bits of what was
+        // before that.
+        let sample = 5 * 2048 + 100;
+        assert_eq!(
+            call(&mut c, "sceAtracResetPlayPosition", &[0, sample, 0, 0]),
+            0
+        );
+        let at = 4 * sample as usize;
+        let first = decode_plus(&mut c).1.len();
+        let more = decode_plus(&mut c).1;
+        assert!(more == song[at + first..][..more.len()]);
+        assert_eq!(call(&mut c, "sceAtracReleaseAtracID", &[0]), 0);
+
+        c.write_bytes(BUFFER, &file[..0x1000]);
+        let arguments = [BUFFER, 0x1000, 0x1000];
+        call(&mut c, "sceAtracSetHalfwayBufferAndGetID", &arguments);
+        let mut heard = Vec::new();
+        while heard.len() < song.len() {
+            let mut state = vec![0; c.state_size()];
+            assert!(c.save_state(&mut state));
+            c = idle_console();
+            assert!(c.load_state(&state));
+            for _ in 0..2 {
+                let words = [0, WORDS, WORDS + 4, WORDS + 8];
+                call(&mut c, "sceAtracGetStreamDataInfo", &words);
+                let [to, count, from] = [0, 4, 8].map(|i| c.read_word(WORDS + i));
+                c.write_bytes(to, &file[from as usize..][..count as usize]);
+                call(&mut c, "sceAtracAddStreamData", &[0, count]);
+            }
+            let (result, more) = decode_plus(&mut c);
+            assert_eq!(result, 0);
+            heard.extend(more);
+        }
+        assert!(heard == song);
     }
 }

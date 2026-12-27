@@ -3,13 +3,11 @@
 //!
 //! A program has a whole file in memory, or it goes on filling a buffer. Blocks lie in it one
 //! after the other, up to where no other one fits. The next one is at its beginning then.
-//!
-//! ATRAC3+ is silent: nobody has described it well enough. Everything else is as if it could
-//! be heard.
 
 use nostyra_core_kit::{StateCodec, StateItem};
 
 use crate::atrac3::{Decoder, Format, SAMPLES};
+use crate::atrac3plus;
 use crate::console::Console;
 
 const NO_PLACE: u32 = 0x8063_0003;
@@ -76,7 +74,11 @@ nostyra_core_kit::state_fields!(Song: is_plus, format, sides, speed, data, end, 
 impl Song {
     /// Samples of a side in a block.
     fn step(&self) -> u32 {
-        SAMPLES as u32 * if self.is_plus { 2 } else { 1 }
+        if self.is_plus {
+            atrac3plus::SAMPLES as u32
+        } else {
+            SAMPLES as u32
+        }
     }
 
     /// Samples that a decoder is late, which are in no file.
@@ -272,7 +274,9 @@ pub struct Music {
     is_set: bool,
     song: Song,
     buffer: Buffer,
+    /// One of them is at work, whichever the song needs.
     decoder: Decoder,
+    plus: Box<atrac3plus::Decoder>,
     /// The next sample, and the next block.
     sample: u32,
     block: u32,
@@ -293,6 +297,7 @@ impl StateItem for Music {
         codec.field("block", &mut self.block);
         codec.field("loops", &mut self.loops);
         codec.field("is_single", &mut self.is_single);
+        codec.later_field(2, "plus", &mut *self.plus);
         let is_sane = || {
             let song = &self.song;
             song.is_sane()
@@ -421,18 +426,19 @@ impl Music {
         }
     }
 
-    fn decode(&mut self, c: &mut Console) -> Option<[[i16; 2]; SAMPLES]> {
+    fn decode(&mut self, c: &mut Console) -> Option<Vec<[i16; 2]>> {
         let address = self.next_block()?;
         c.spend(4 * self.song.step());
         let mut block = vec![0; self.song.format.block as usize];
         c.copy_bytes(address, &mut block);
         self.move_part(c);
-        if self.song.is_plus {
-            return Some([[0; 2]; SAMPLES]);
-        }
+        let format = self.song.format;
         // One that cannot be read is silent, and the music goes on.
-        let (_, samples) = self.decoder.decode(self.song.format, &block);
-        Some(samples)
+        Some(if self.song.is_plus {
+            self.plus.decode(format.is_single, &block).1.to_vec()
+        } else {
+            self.decoder.decode(format, &block).1.to_vec()
+        })
     }
 
     /// Moves the part of a block behind the end of the first turn to the beginning, once there
@@ -488,8 +494,8 @@ impl Music {
             self.buffer.loops = self.buffer.loops.saturating_sub(1);
             self.go_to(song.repeat[0], c);
         }
-        let samples = samples.into_iter().cycle();
         Ok(samples
+            .into_iter()
             .skip(before as usize)
             .take(length as usize)
             .collect())
@@ -943,6 +949,7 @@ pub fn reset(c: &mut Console) -> u32 {
         music.add(given);
     }
     music.decoder = Decoder::default();
+    *music.plus = atrac3plus::Decoder::default();
     let mut music = std::mem::take(&mut c.kernel.music[number]);
     music.go_to(sample, c);
     c.kernel.music[number] = music;

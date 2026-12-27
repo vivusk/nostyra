@@ -5,7 +5,8 @@
 //! How sound is packed is not in a public document. All 77 films of a game have it like this:
 //! four bytes before it in each packet, of which the first is the number of the channel; and
 //! pieces with a head of 8 bytes, which begins with 0F D0 and has the size of the rest in the
-//! last 10 bits of the next two, in units of 8 bytes and less one.
+//! last 10 bits of the next two, in units of 8 bytes and less one. The 3 bits before are the
+//! number of sides. The rest is a block of ATRAC3+.
 
 use nostyra_core_kit::StateCodec;
 
@@ -148,6 +149,14 @@ fn end(kind: Kind, bytes: &[u8], start: usize, from: usize) -> Option<usize> {
             let size = usize::from(head[2] & 3) << 8 | usize::from(head[3]);
             Some(start + 8 + 8 * (size + 1)).filter(|&end| end <= bytes.len())
         }
+    }
+}
+
+/// Whether a piece of sound has one side only, and the block in it.
+pub fn block(sound: &[u8]) -> Option<(bool, &[u8])> {
+    match sound {
+        [0x0F, 0xD0, sides, _, _, _, _, _, block @ ..] => Some((sides >> 2 & 7 == 1, block)),
+        _ => None,
     }
 }
 

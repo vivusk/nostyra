@@ -4,11 +4,12 @@
 use nostyra_core_kit::{StateCodec, StateItem};
 
 use super::threads::FILM;
+use crate::atrac3plus;
 use crate::clock::MICROSECOND;
 use crate::console::Console;
 use crate::h264::{Decoder, Picture, Trouble};
 use crate::memory::RAM;
-use crate::packs::{Kind, Reader, Unit, MOST_PICTURE, MOST_SOUND, PACK};
+use crate::packs::{self, Kind, Reader, Unit, MOST_PICTURE, MOST_SOUND, PACK};
 
 // Numbers that PPSSPP gives to a program of our own.
 const NO_DATA: u32 = 0x8061_8001;
@@ -47,6 +48,7 @@ pub struct Film {
     taken: [bool; 2],
     pictures: [Vec<u8>; 2],
     decoder: Decoder,
+    pub sound: Box<atrac3plus::Decoder>,
     /// The player knows that something cannot be shown. Not in a state.
     is_told: bool,
 }
@@ -74,6 +76,7 @@ impl StateItem for Film {
             picture.truncate(size as usize);
         }
         self.decoder.sync(codec);
+        codec.later_field(2, "sound", &mut *self.sound);
         if codec.is_loading() {
             self.room = self.room.min(MOST_ROOM);
             let first = self.first();
@@ -110,6 +113,7 @@ impl Film {
         for stream in &mut self.streams {
             stream.reader = Reader::default();
         }
+        *self.sound = atrac3plus::Decoder::default();
     }
 
     /// Everything but the buffer.
@@ -119,6 +123,7 @@ impl Film {
         self.taken = [false; 2];
         self.pictures = Default::default();
         self.decoder = Decoder::default();
+        *self.sound = atrac3plus::Decoder::default();
     }
 }
 
@@ -411,8 +416,18 @@ fn write_picture(c: &mut Console, has_one: bool, to: u32, line: u32, is_ready: u
     c.write_word(is_ready, has_one.into());
 }
 
+/// Decodes what `next_sound` has found. A piece that cannot be read is silent.
 pub fn decode_sound(c: &mut Console) -> u32 {
-    c.fill(c.a(2), SOUND_OUTPUT, 0);
+    let (unit, to) = (c.a(1), c.a(2));
+    let [place, size] = [16, 20].map(|at| c.read_word(unit.wrapping_add(at)));
+    let bytes = c.read_bytes(place, MOST_SOUND.min(size as usize));
+    let (is_single, block) = packs::block(&bytes).unwrap_or_default();
+    let (_, samples) = c.kernel.film.sound.decode(is_single, block);
+    // As much as for music.
+    c.spend(4 * atrac3plus::SAMPLES as u32);
+    let samples = samples.as_flattened().iter();
+    let bytes: Vec<u8> = samples.flat_map(|side| side.to_le_bytes()).collect();
+    c.write_bytes(to, &bytes);
     0
 }
 

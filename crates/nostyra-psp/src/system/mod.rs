@@ -310,6 +310,11 @@ pub struct Handle {
     pub closes: bool,
     /// The program has wanted to close it while it was busy, and may never come back.
     pub is_left: bool,
+    /// What hears that something in the background is finished, with this argument, and when
+    /// that is. 0 if there is nothing.
+    pub callback: u32,
+    pub argument: u32,
+    pub tells_at: u64,
 }
 
 impl Default for Handle {
@@ -327,11 +332,15 @@ impl Default for Handle {
             has_result: false,
             closes: false,
             is_left: false,
+            callback: 0,
+            argument: 0,
+            tells_at: 0,
         }
     }
 }
 
-state_fields!(Handle: is_used, kind, flags, place, name, size, at, result, busy_until, has_result, closes, is_left);
+state_fields!(Handle: is_used, kind, flags, place, name, size, at, result, busy_until, has_result, closes, is_left;
+    since 2: callback, argument, tells_at);
 
 /// One of the eight channels, or the ninth that takes everything at once.
 #[derive(Clone, Copy, Default)]
@@ -412,6 +421,8 @@ pub struct Kernel {
     pub stop: [u32; 3],
 
     pub handles: [Handle; HANDLES],
+    /// No callback hears of a file before this time.
+    pub files_tell_at: u64,
     /// The folder for paths that do not say where they begin.
     pub folder: Text,
     /// When the console was turned on, in seconds since 1970 on the player's clock. States do
@@ -515,6 +526,7 @@ impl StateItem for Kernel {
             music,
             music_places,
         );
+        codec.later_field(2, "files_tell_at", &mut self.files_tell_at);
     }
 }
 
@@ -554,6 +566,7 @@ impl Kernel {
             busy_until: 0,
             stop: [0; 3],
             handles: [Handle::default(); HANDLES],
+            files_tell_at: NEVER,
             folder: [0; 128],
             start: START,
             channels: [Channel::default(); 9],
@@ -639,6 +652,12 @@ impl Kernel {
         self.objects[..self.objects_end]
             .iter_mut()
             .find(|object| object.kind == kind && object.uid == uid)
+    }
+
+    /// A list for the graphics engine. No list has the number 0.
+    pub fn list(&mut self, uid: u32) -> Option<&mut Queued> {
+        let mut lists = self.lists.iter_mut();
+        lists.find(|list| uid != 0 && list.uid == uid)
     }
 
     pub fn remove(&mut self, kind: u8, uid: u32) -> Option<Object> {

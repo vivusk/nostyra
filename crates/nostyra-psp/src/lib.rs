@@ -8,10 +8,12 @@
 #![deny(unsafe_code)]
 
 pub mod atrac3;
+pub mod atrac3plus;
 pub mod bus;
 mod clock;
 mod code;
 pub mod console;
+mod cosines;
 pub mod costs;
 mod cpu;
 mod curves;

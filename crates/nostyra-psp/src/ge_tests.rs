@@ -812,3 +812,21 @@ fn places_far_away_do_not_overflow() {
     desk.run();
     desk.ge.finish();
 }
+
+#[test]
+fn lists_can_be_in_video_memory() {
+    for helpers in [0, 2] {
+        let mut desk = Desk::new(0, 64, helpers);
+        desk.rectangle([0, 0], [[0, 0], [16, 16]], GREEN);
+        // The commands of this list go there, and are called with a signal.
+        let place = 0x0010_0000;
+        let mut commands = std::mem::take(&mut desk.commands);
+        commands.extend([0x0E12_0000, 0x0C00_0000]);
+        let bytes: Vec<u8> = commands.iter().flat_map(|c| c.to_le_bytes()).collect();
+        desk.ge.write(place, &bytes);
+        desk.commands = vec![0x0E11_0410, 0x0C00_0000];
+        desk.run();
+        assert_eq!(desk.dot(0), GREEN);
+        desk.ge.finish();
+    }
+}

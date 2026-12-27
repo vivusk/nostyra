@@ -7,11 +7,11 @@ use std::sync::LazyLock;
 use nostyra_core_kit::{StateCodec, StateItem};
 
 use super::{Gains, Unit, BANDS, SAMPLES};
-use crate::maths::{cosine, exp2, sine};
+use crate::cosines::Cosines;
+use crate::maths::{exp2, sine};
 
 /// Coefficients of a band, and the samples that a block has of it.
 pub const BAND: usize = 256;
-/// Complex numbers in the transform.
 const HALF: usize = BAND / 2;
 /// Half of the filter that joins two bands, with all digits that are published. The other half
 /// is its mirror.
@@ -51,9 +51,7 @@ const RAMP: usize = 8;
 const MOST: f32 = 1.0e12;
 
 struct Tables {
-    /// Turns of the numbers before and after the transform, and inside of it.
-    turns: [[f32; 2]; HALF],
-    steps: [[f32; 2]; HALF / 2],
+    cosines: Cosines,
     window: [f32; BAND],
     /// For even and for odd samples, the oldest first.
     join: [[f32; TAPS]; 2],
@@ -61,13 +59,11 @@ struct Tables {
 
 static TABLES: LazyLock<Tables> = LazyLock::new(|| {
     // In quarters of a turn.
-    let turn = |angle: f32| [cosine(angle), -sine(angle)];
     let rise: [f32; BAND] =
         std::array::from_fn(|i| (sine((i as f32 + 0.5) / 128.0 - 1.0) + 1.0) / 2.0);
     let whole = |i: usize| 2.0 * JOIN[i.min(2 * TAPS - 1 - i)];
     Tables {
-        turns: std::array::from_fn(|i| turn((8 * i + 1) as f32 / (4 * BAND) as f32)),
-        steps: std::array::from_fn(|i| turn((4 * i) as f32 / HALF as f32)),
+        cosines: Cosines::new(BAND),
         window: std::array::from_fn(|i| {
             let [here, there] = [rise[i], rise[BAND - 1 - i]];
             here / (here * here + there * there)
@@ -75,38 +71,6 @@ static TABLES: LazyLock<Tables> = LazyLock::new(|| {
         join: [1, 0].map(|odd| std::array::from_fn(|i| whole(2 * i + odd))),
     }
 });
-
-fn times([a, b]: [f32; 2], [c, d]: [f32; 2]) -> [f32; 2] {
-    [a * c - b * d, a * d + b * c]
-}
-
-/// The cosine transform of type 4: `sum(x[k] * cos(pi / 256 * (n + 0.5) * (k + 0.5)))`, by way
-/// of a Fourier transform of half its size.
-pub fn transform(x: &mut [f32; BAND]) {
-    let tables = &*TABLES;
-    let mut z = [[0.0; 2]; HALF];
-    for (i, turn) in tables.turns.iter().enumerate() {
-        let to = i.reverse_bits() >> (usize::BITS - HALF.ilog2());
-        z[to] = times([x[2 * i], x[BAND - 1 - 2 * i]], *turn);
-    }
-    let mut size = 1;
-    while size < HALF {
-        for part in z.chunks_exact_mut(2 * size) {
-            let (even, odd) = part.split_at_mut(size);
-            let steps = tables.steps.iter().step_by(HALF / 2 / size);
-            for ((even, odd), step) in even.iter_mut().zip(odd).zip(steps) {
-                let [a, b] = *even;
-                let [c, d] = times(*odd, *step);
-                (*even, *odd) = ([a + c, b + d], [a - c, b - d]);
-            }
-        }
-        size *= 2;
-    }
-    for (i, (z, turn)) in z.iter().zip(&tables.turns).enumerate() {
-        let [a, b] = times(*z, *turn);
-        (x[2 * i], x[BAND - 1 - 2 * i]) = (a, -b);
-    }
-}
 
 /// One of the three filters: two bands become one with twice as many samples.
 #[derive(Clone, Copy)]
@@ -158,7 +122,7 @@ impl Default for Channel {
     }
 }
 
-fn sync_samples(codec: &mut StateCodec<'_>, samples: &mut [f32]) {
+pub fn sync_samples(codec: &mut StateCodec<'_>, samples: &mut [f32]) {
     for sample in samples {
         let mut bits = sample.to_bits();
         codec.item(&mut bits);
@@ -229,7 +193,7 @@ impl Channel {
             if band % 2 == 1 {
                 x.reverse();
             }
-            transform(&mut x);
+            TABLES.cosines.run(&mut x);
             let rest = &mut self.rest[band];
             let volume = unit.gains[band].first();
             // The transform has its samples from the middle on, and mirrors of them.

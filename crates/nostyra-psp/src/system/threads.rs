@@ -222,7 +222,8 @@ impl Console {
         let alarms = objects
             .filter(|object| matches!(object.kind, object::ALARM | object::TIMER))
             .map(|object| object.time);
-        waiting.chain(alarms).min().unwrap_or(NEVER)
+        let first = waiting.chain(alarms).min().unwrap_or(NEVER);
+        first.min(self.kernel.files_tell_at)
     }
 
     /// Wakes everybody whose time has come.
@@ -264,6 +265,9 @@ impl Console {
                 object::TIMER => self.interrupt(super::timers::interrupt(&object)),
                 _ => {}
             }
+        }
+        if self.kernel.files_tell_at <= self.clock {
+            self.tell_of_files();
         }
     }
 
