@@ -62,8 +62,19 @@ pub fn tell(scene: &nostyra_ps2_libretro::gs::scene::Scene) {
                     println!(
                         "    {}x {:?} cut {:?} flags {:X} test {:X} alpha {:X} fix {:X} mask {:X} \
                          texture {:X}/{} format {:X} size {:X} clamp {:X?} filter {:X}",
-                        run.count, run.shape, run.scissor, l.flags, l.test, l.alpha, l.fix,
-                        l.mask, l.texture & 0x3FFF, l.texture >> 14, l.format, l.size, l.clamp,
+                        run.count,
+                        run.shape,
+                        run.scissor,
+                        l.flags,
+                        l.test,
+                        l.alpha,
+                        l.fix,
+                        l.mask,
+                        l.texture & 0x3FFF,
+                        l.texture >> 14,
+                        l.format,
+                        l.size,
+                        l.clamp,
                         l.filter,
                     );
                     for corner in scene.corners[run.first as usize..].iter().take(3) {

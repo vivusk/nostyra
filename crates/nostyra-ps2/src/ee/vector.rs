@@ -40,11 +40,18 @@ impl Console {
         let vu = &self.vu0;
         match number {
             0..=15 => vu.vi[number],
-            16 => {
-                self.vu0.status_wanted = true;
-                self.vu0.status
+            16 | 17 => {
+                if !vu.status_wanted {
+                    self.vu0.status_wanted = true;
+                    self.vu0.looks_known = false;
+                    self.jit.programs_changed(0);
+                }
+                if number == 16 {
+                    self.vu0.status
+                } else {
+                    self.vu0.mac
+                }
             }
-            17 => vu.mac,
             18 => vu.clip,
             20 => vu.r,
             21 => vu.i,

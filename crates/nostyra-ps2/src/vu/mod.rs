@@ -63,11 +63,10 @@ pub struct Vu {
     /// the bits of the status register that stay. If not, they are not kept.
     pub looks_at_mac: bool,
     pub looks_at_status: bool,
-    looks_known: bool,
+    pub(crate) looks_known: bool,
     /// Pairs run, for measuring.
     pub pairs_run: u64,
-    /// The first unit's instructions may also come from the main processor; it was seen
-    /// to look at the status register.
+    /// The main processor was seen to look at the flags of the first unit.
     pub status_wanted: bool,
 }
 
@@ -201,7 +200,8 @@ impl Vu {
             return;
         }
         self.looks_known = true;
-        (self.looks_at_mac, self.looks_at_status) = (false, false);
+        // The main processor may look at them as well.
+        (self.looks_at_mac, self.looks_at_status) = (self.status_wanted, self.status_wanted);
         for pc in 0..self.pairs.len() as u32 {
             let (upper, lower) = self.words(pc);
             if upper >> 31 != 0 {

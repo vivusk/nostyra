@@ -77,6 +77,7 @@ macro_rules! crossing {
             *mut u8,
             *mut u32,
             *const Unit,
+            *const Unit,
             *mut UnitCall<'_>,
         ) -> u64;
         type Call = unsafe extern $abi fn(*mut Console, u32, u64) -> u64;
@@ -172,7 +173,7 @@ impl CodeMemory {
         entry: usize,
         at: usize,
         vu: &mut Vu,
-        state: &mut [u32; super::UNIT_STATE],
+        state: &mut [u32; super::units::STATE],
         kick: &mut dyn FnMut(&mut Vu, u32),
     ) -> u64 {
         assert!(entry < self.units && at < self.units);
@@ -194,6 +195,7 @@ impl CodeMemory {
                 registers,
                 data,
                 state.as_mut_ptr(),
+                self.start,
                 self.start.add(at),
                 &raw mut call,
             )

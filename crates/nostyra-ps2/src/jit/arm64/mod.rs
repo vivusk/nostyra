@@ -10,11 +10,15 @@ mod integers;
 mod media;
 mod stubs;
 mod unit;
+mod unit_lower;
+mod unit_stubs;
 mod vector;
 mod vectors;
 
 pub use block::Translator;
 pub use stubs::Stubs;
+pub use unit::UnitTranslator;
+pub use unit_stubs::UnitStubs;
 
 use super::memory::Calls;
 
@@ -26,6 +30,13 @@ pub const LARGEST_BLOCK: usize = 32 << 10;
 pub fn stubs(calls: &Calls) -> (Vec<Unit>, Stubs) {
     let mut asm = asm::Asm::default();
     let stubs = stubs::build(&mut asm, calls);
+    (asm.code, stubs)
+}
+
+/// The same for programs of the vector units.
+pub fn unit_stubs(calls: &Calls) -> (Vec<Unit>, UnitStubs) {
+    let mut asm = asm::Asm::default();
+    let stubs = unit_stubs::build(&mut asm, calls);
     (asm.code, stubs)
 }
 

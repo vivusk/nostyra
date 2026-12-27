@@ -10,6 +10,8 @@ mod memory;
 #[cfg(target_arch = "aarch64")]
 mod native;
 #[cfg(target_arch = "aarch64")]
+mod plan;
+#[cfg(target_arch = "aarch64")]
 mod units;
 
 #[cfg(test)]
@@ -18,6 +20,7 @@ mod tests;
 
 use crate::bus::RAM_BYTES;
 use crate::console::Console;
+use crate::vu::Vu;
 
 /// Bytes of main memory that are looked at together when something was written there.
 const PAGE: u32 = 4096;
@@ -25,10 +28,6 @@ const PAGE: u32 = 4096;
 /// Why translated code came back: the next block is one for the interpreter.
 #[cfg(target_arch = "aarch64")]
 const INTERPRET: u64 = 1;
-
-/// Words that a vector unit's program has for its pipelines.
-#[cfg(target_arch = "aarch64")]
-const UNIT_STATE: usize = 64;
 
 #[derive(Default, Clone, Copy, Debug)]
 pub struct Work {
@@ -91,6 +90,10 @@ pub struct Jit {
     /// Away while it runs.
     #[cfg(target_arch = "aarch64")]
     native: Option<Box<native::Native>>,
+    /// The vector units' programs have memory of their own: they run while a block of the
+    /// main processor waits for them.
+    #[cfg(target_arch = "aarch64")]
+    units: Option<Box<units::Units>>,
     #[cfg(target_arch = "aarch64")]
     refused: bool,
 }
@@ -102,13 +105,23 @@ impl Default for Jit {
             #[cfg(target_arch = "aarch64")]
             native: None,
             #[cfg(target_arch = "aarch64")]
+            units: None,
+            #[cfg(target_arch = "aarch64")]
             refused: false,
         }
     }
 }
 
 impl Jit {
-    pub fn programs_changed(&mut self, _: usize) {}
+    /// The program memory of a vector unit has another content, or its flags are wanted.
+    pub fn programs_changed(&mut self, unit: usize) {
+        #[cfg(target_arch = "aarch64")]
+        if let Some(units) = &mut self.units {
+            units.contents[unit] = None;
+        }
+        #[cfg(not(target_arch = "aarch64"))]
+        let _ = unit;
+    }
 
     pub fn memory_changed(&mut self, at: u32, bytes: u32) {
         let first = at as usize & (RAM_BYTES - 1);
@@ -120,6 +133,19 @@ impl Jit {
     #[cfg(target_arch = "aarch64")]
     pub fn work(&self) -> Work {
         self.native.as_ref().map_or(Work::default(), |n| n.work)
+    }
+
+    #[cfg(target_arch = "aarch64")]
+    pub fn unit_work(&self) -> Work {
+        self.units.as_ref().map_or(Work::default(), |u| u.work)
+    }
+
+    #[cfg(target_arch = "aarch64")]
+    fn take_units(&mut self) -> Option<Box<units::Units>> {
+        if self.units.is_none() && !self.refused {
+            self.units = units::Units::new().map(Box::new);
+        }
+        self.units.take()
     }
 
     #[cfg(target_arch = "aarch64")]
@@ -150,13 +176,28 @@ impl Console {
         }
     }
 
+    /// Runs a program of a vector unit; gives the cycles it took.
     pub fn run_unit_translated(&mut self, unit: usize, pc: u32) -> u32 {
-        if unit == 0 {
-            return self.vu0.run(pc, &mut |_, _| {});
-        }
+        #[cfg(target_arch = "aarch64")]
+        let mut units = self.jit.take_units();
+        let vu = if unit == 0 {
+            &mut self.vu0
+        } else {
+            &mut self.vu1
+        };
         let (gs, path) = (&mut self.gs, &mut self.first_path);
-        self.vu1.run(pc, &mut |vu, (at, _)| {
-            crate::console::send(gs, path, &vu.data, at);
-        })
+        // Only the second unit has a way to the graphics chip.
+        let mut kick = |vu: &mut Vu, at: u32| {
+            if unit == 1 {
+                crate::console::send(gs, path, &vu.data, at);
+            }
+        };
+        #[cfg(target_arch = "aarch64")]
+        if let Some(running) = &mut units {
+            let cycles = running.run(unit, vu, pc, &mut kick);
+            self.jit.units = units;
+            return cycles;
+        }
+        vu.run(pc, &mut |vu, (at, _)| kick(vu, at))
     }
 }

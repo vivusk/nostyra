@@ -153,7 +153,7 @@ impl Asm {
         ldr_at 0xB860_6800 ldrsw_at 0xB8A0_6800 ldr_x_at 0xF860_6800 ldr_q_at 0x3CE0_6800
         ldr_s_at 0xBC60_6800
         strb_at 0x3820_6800 strh_at 0x7820_6800 str_at 0xB820_6800 str_x_at 0xF820_6800
-        str_q_at 0x3CA0_6800 str_s_at 0xBC20_6800
+        str_d_at 0xFC20_6800 str_q_at 0x3CA0_6800 str_s_at 0xBC20_6800
         ldr_words 0xB860_7800
         and_q 0x4E20_1C00 orr_q 0x4EA0_1C00 eor_q 0x6E20_1C00 bic_q 0x4E60_1C00
         bsl 0x6E60_1C00 bit 0x6EA0_1C00 bif 0x6EE0_1C00
@@ -433,6 +433,11 @@ impl Asm {
 
     pub fn cset(&mut self, d: Reg, cond: Cond) {
         self.put(0x1A9F_07E0 | (cond.not() as u32) << 12 | d);
+    }
+
+    /// One word from memory into all four.
+    pub fn neg_words(&mut self, d: Reg, n: Reg) {
+        self.put(0x6EA0_F800 | n << 5 | d);
     }
 
     pub fn fcmp_zero(&mut self, n: Reg) {

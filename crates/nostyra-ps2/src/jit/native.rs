@@ -22,8 +22,8 @@ pub struct Block {
 }
 
 pub struct Native {
-    pub(super) memory: CodeMemory,
-    pub(super) stubs: Stubs,
+    memory: CodeMemory,
+    stubs: Stubs,
     /// Bytes from the start of the code memory to each address's block; 0 leads out.
     table: Vec<u32>,
     /// What each block was made from.
@@ -33,8 +33,7 @@ pub struct Native {
     /// Branches to a block, whether it exists or not.
     links: HashMap<u32, Vec<usize>>,
     first_free: usize,
-    pub(super) free: usize,
-    pub(super) units: [super::units::Programs; 2],
+    free: usize,
     pub work: Work,
 }
 
@@ -54,7 +53,6 @@ impl Native {
             links: HashMap::new(),
             first_free: free,
             free,
-            units: Default::default(),
             work: Work::default(),
         })
     }
@@ -85,7 +83,7 @@ impl Native {
     }
 
     /// Makes room for one more piece of code. What was there may be gone afterwards.
-    pub(super) fn make_room(&mut self) {
+    fn make_room(&mut self) {
         if self.free + LARGEST_BLOCK > self.memory.units() {
             self.clear();
         }
@@ -170,7 +168,6 @@ impl Native {
         }
         self.pages.clear();
         self.links.clear();
-        self.units = Default::default();
         self.free = self.first_free;
         self.work.cleared += 1;
     }

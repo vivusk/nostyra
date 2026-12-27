@@ -56,10 +56,6 @@ pub struct Stubs {
     pub reads: [usize; 5],
     pub writes: [usize; 5],
     pub execute: usize,
-    pub unit_enter: usize,
-    pub unit_leave: usize,
-    pub unit_kick: usize,
-    pub unit_function: usize,
 }
 
 pub fn build(asm: &mut Asm, calls: &Calls) -> Stubs {
@@ -81,7 +77,6 @@ pub fn build(asm: &mut Asm, calls: &Calls) -> Stubs {
     execute(asm, calls.execute);
     stubs.enter = asm.here();
     enter(asm);
-    super::unit::stubs(asm, calls, &mut stubs);
     stubs
 }
 
@@ -120,7 +115,7 @@ pub fn set_up_numbers(asm: &mut Asm, rounding: usize, weights: usize) {
     set_bounds(asm);
 }
 
-fn set_bounds(asm: &mut Asm) {
+pub fn set_bounds(asm: &mut Asm) {
     asm.set(VALUE, float::LARGEST);
     asm.dup_w(HIGHEST, VALUE);
     asm.set(VALUE, float::LARGEST | 0x8000_0000);

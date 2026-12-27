@@ -8,9 +8,9 @@ use super::{status, Vu};
 
 /// Cycles until the result of a calculation can be used, and until its flags show.
 pub const LATENCY: u32 = 4;
-/// A program that is still not over after so many cycles is stopped until the next time
-/// the unit is looked at.
-pub const LONGEST_RUN: u32 = 2_000_000;
+/// A program that is still not over after so many cycles is stopped. That is looked at
+/// after branches, and where the program goes on at the start of its memory.
+pub const LONGEST_RUN: u32 = if cfg!(test) { 4 << 12 } else { 488 << 12 };
 
 /// A result that shows later: when, and what.
 #[derive(Clone, Copy, Default, Debug)]
@@ -64,18 +64,20 @@ impl Vu {
         // Where the pair after the next one is, after a branch.
         let mut goal = None;
         let mut ends = false;
+        let mut slot = false;
         loop {
             let pair = self.pair(pc);
             let next = pc + 1 & last;
             let branch = self.step(&pair, pc, &mut pipes, kick);
             self.pairs_run += 1;
-            let over = ends || pipes.now > LONGEST_RUN;
+            let over = ends || (slot || next == 0) && pipes.now > LONGEST_RUN;
             pc = goal.take().unwrap_or(next);
             goal = branch.map(|to| to & last);
             if over {
                 break;
             }
             ends = pair.is(what::END);
+            slot = pair.is(what::BRANCH);
         }
         // What is under way comes to its end.
         pipes.now += 64;
@@ -97,7 +99,15 @@ impl Vu {
                     if clip {
                         self.reg.clip = later.value;
                     } else {
+                        // Only what the program looks at is kept.
+                        let (mac, status) = (self.reg.mac, self.reg.status);
                         self.set_flags(later.value);
+                        if !self.looks_at_mac {
+                            self.reg.mac = mac;
+                        }
+                        if !self.looks_at_status {
+                            self.reg.status = status;
+                        }
                     }
                 }
             }

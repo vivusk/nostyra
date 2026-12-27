@@ -20,7 +20,9 @@ pub const V3: Reg = 3;
 /// 0x7F7FFFFF and 0xFF7FFFFF in all words.
 pub const HIGHEST: Reg = 4;
 pub const LOWEST: Reg = 5;
-const FIRST: Reg = 6;
+/// Q of a running program of a vector unit, and the next one beside it.
+pub const QUOTIENTS: Reg = 6;
+const FIRST: Reg = 7;
 const COUNT: usize = 32 - FIRST as usize;
 
 #[derive(Clone, Copy, Default)]
@@ -162,10 +164,6 @@ impl Vectors {
         for place in 0..COUNT {
             self.store(asm, place);
         }
-    }
-
-    pub fn forget(&mut self) {
-        self.held = [Held::default(); COUNT];
     }
 
     /// The value of `key` as an operand of a calculation: numbers in range in the words
