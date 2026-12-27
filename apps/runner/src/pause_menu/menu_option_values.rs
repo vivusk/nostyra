@@ -60,7 +60,7 @@ pub struct OptionValues {
     /// Why rewind cannot be used with this core (row shown disabled).
     pub rewind_unavailable: Option<&'static str>,
     /// Options of the core that plays, and what they are set to.
-    core_options: &'static [PlayerOption],
+    core_options: Vec<&'static PlayerOption>,
     core_values: CoreOptions,
 }
 
@@ -90,20 +90,23 @@ impl OptionValues {
             run_ahead_unavailable,
             rewind: config.rewind.enabled,
             rewind_unavailable,
-            core_options: &[],
+            core_options: Vec::new(),
             core_values: config.core_options.clone(),
         }
     }
 
     /// Adds the rows of the core that plays.
-    pub fn with_core_options(mut self, options: &'static [PlayerOption]) -> Self {
-        self.core_options = options;
+    pub fn with_core_options(
+        mut self,
+        options: impl IntoIterator<Item = &'static PlayerOption>,
+    ) -> Self {
+        self.core_options = options.into_iter().collect();
         self
     }
 
     /// The rows of the screen.
     pub fn items(&self) -> Vec<OptionItem> {
-        let core = self.core_options.iter().map(OptionItem::Core);
+        let core = self.core_options.iter().copied().map(OptionItem::Core);
         VALUE_ITEMS
             .into_iter()
             .chain(core)

@@ -90,7 +90,8 @@ pub use shared_data_paths::{
     config_dir, game_config_system_dir, is_card_file_name, pending_sessions_dir, saves_root,
     saves_system_dir, staged_content_dir, system_dir, CARD_FILE_ENDINGS, CONTENT_EEPROM_FILE_NAME,
     DATABASE_FILE_NAME, GAME_CONFIG_EXT, OWN_CLOCK_FILE_NAME, OWN_GAMECUBE_CARD_FILE_NAME,
-    PORTABLE_DATA_DIR, PORTABLE_MARKER_FILE, RTC_FILE_NAME, SECOND_CARD_FILE_NAME, SRAM_FILE_NAME,
+    OWN_PS2_CARD_FILE_NAME, OWN_WII_SAVES_FILE_NAME, PORTABLE_DATA_DIR, PORTABLE_MARKER_FILE,
+    RTC_FILE_NAME, SECOND_CARD_FILE_NAME, SRAM_FILE_NAME,
 };
 pub use state_compatibility::{state_incompatibility, StateIncompatibility};
 pub use state_slot_id::{StateSlotId, AUTO_STATE_STEM};

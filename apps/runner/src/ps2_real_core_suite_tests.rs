@@ -34,7 +34,7 @@ use checks::{
 };
 
 #[path = "ps2_real_core_checks_tests.rs"]
-mod checks;
+pub(crate) mod checks;
 
 const ISO: &str = "test-assets/roms/nostyra-test-ps2.iso";
 const SLOT: StateSlotId = StateSlotId::Numbered(1);

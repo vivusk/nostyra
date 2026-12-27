@@ -68,6 +68,8 @@ mod nostyra_gamecube_session_tests;
 #[cfg(test)]
 mod nostyra_n64_accessory_tests;
 #[cfg(test)]
+mod nostyra_ps2_session_tests;
+#[cfg(test)]
 mod nostyra_psp_session_tests;
 #[cfg(test)]
 mod nostyra_psx_session_tests;

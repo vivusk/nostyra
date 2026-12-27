@@ -149,12 +149,13 @@ pub const WII: SystemSpec = SystemSpec {
         ("lstick_down", "Nunchuk Stick Down"),
         ("lstick_left", "Nunchuk Stick Left"),
         ("lstick_right", "Nunchuk Stick Right"),
-        ("rstick_up", "Tilt Remote Up"),
-        ("rstick_down", "Tilt Remote Down"),
-        ("rstick_left", "Tilt Remote Left"),
-        ("rstick_right", "Tilt Remote Right"),
+        ("rstick_up", "Tilt / Point Up"),
+        ("rstick_down", "Tilt / Point Down"),
+        ("rstick_left", "Tilt / Point Left"),
+        ("rstick_right", "Tilt / Point Right"),
     ],
-    // Left stick = Nunchuk stick; right stick = Wii Remote tilt (IR mode 2).
+    // Left stick = Nunchuk stick; right stick = Wii Remote tilt (Dolphin's IR mode 2), or
+    // where it points (our core).
     analog_sticks: AnalogSticks::Both,
     analog_triggers: false,
     // IR pointer = the mouse over the whole picture (`MousePointer` in the runner).

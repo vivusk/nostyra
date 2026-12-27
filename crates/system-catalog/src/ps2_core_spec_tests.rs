@@ -23,7 +23,7 @@ fn pcee2_is_the_registered_ps2_core() {
             .collect::<Vec<_>>(),
         ["ps2"]
     );
-    assert_eq!(cores_for_system(PS2.id), [&PCEE2]);
+    assert_eq!(cores_for_system(PS2.id), [&PCEE2, &crate::NOSTYRA_PS2]);
     assert!(
         core("parallel_ps2").is_none(),
         "LRPS2 is not shipped (spike D1)"

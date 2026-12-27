@@ -4,8 +4,8 @@
 
 use serde::Serialize;
 use system_catalog::{
-    core_for_system, cores_for_system, netplay_eligibility, netplay_max_players, web_shared_core,
-    CoreSource, Media, NetplaySupport, SystemSpec, ALL_SYSTEMS, DISPLAY_ORDER,
+    core_for_system, netplay_eligibility, netplay_max_players, own_core_beyond_desktop,
+    web_shared_core, Media, NetplaySupport, SystemSpec, ALL_SYSTEMS, DISPLAY_ORDER,
 };
 
 #[derive(Debug, Serialize)]
@@ -146,9 +146,7 @@ fn view(spec: &'static SystemSpec) -> WebSystemView {
 }
 
 fn own_core(system_id: &str) -> Option<OwnCoreView> {
-    let core = cores_for_system(system_id)
-        .into_iter()
-        .find(|core| core.source == CoreSource::Bundled)?;
+    let core = own_core_beyond_desktop(system_id)?;
     Some(OwnCoreView {
         id: core.id,
         display_name: core.display_name,

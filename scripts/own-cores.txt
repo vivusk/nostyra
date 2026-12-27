@@ -3,7 +3,8 @@
 #   <cargo package> <library stem>
 # A third word, "jit", is for a core that has to translate code and draws with the graphics
 # card: it stays out of the packages for iOS, which does not allow that, and gets a part in
-# JavaScript for the web (scripts/web-core-glue.mjs).
+# JavaScript for the web (scripts/web-core-glue.mjs). "desktop" is for one that only the
+# desktop app has so far: it stays out of the packages for Android, iOS and the web.
 # The stem is the package's [lib] name and CoreSpec.library_stem in crates/system-catalog;
 # the built file is lib<stem>.dylib / lib<stem>.so / <stem>.dll.
 # Readers skip empty lines and lines starting with #, and must accept CRLF line ends.
@@ -20,3 +21,4 @@ nostyra-n64 nostyra_n64_libretro
 nostyra-dreamcast nostyra_dreamcast_libretro
 nostyra-psp nostyra_psp_libretro
 nostyra-gamecube nostyra_gamecube_libretro jit
+nostyra-ps2 nostyra_ps2_libretro desktop

@@ -70,6 +70,14 @@ pub const SECOND_CARD_FILE_NAME: &str = "pcsx-card2.mcd";
 /// (`CoreSpec::visible_save_file`, kept equal by a runner test). Dolphin has files of its own.
 pub const OWN_GAMECUBE_CARD_FILE_NAME: &str = "gamecube-card-a.raw";
 
+/// What a Wii game keeps in our core, which reads and writes the file by itself
+/// (`CoreSpec::other_visible_save_file`, kept equal by a runner test).
+pub const OWN_WII_SAVES_FILE_NAME: &str = "wii-saves.bin";
+
+/// Memory card in slot 1 of our PS2 core, which reads and writes it by itself
+/// (`CoreSpec::visible_save_file`, kept equal by a runner test). PCEE2 has one for all games.
+pub const OWN_PS2_CARD_FILE_NAME: &str = "ps2-card-1.ps2";
+
 /// Memory cards of a Dreamcast game in the four controllers. Both cores read and write them by
 /// themselves and name them after the game (`<product>.A1.bin`; `CoreSpec::card_file_endings`,
 /// kept equal by a runner test).

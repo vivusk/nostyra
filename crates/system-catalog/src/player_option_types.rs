@@ -12,6 +12,8 @@ pub struct PlayerOption {
     pub values: &'static [(&'static str, &'static str)],
     /// The core takes a new value while the game runs, not only at its start.
     pub live: bool,
+    /// The only one of the core's systems that has it (`None`: they all do).
+    pub only_on: Option<&'static str>,
 }
 
 impl PlayerOption {

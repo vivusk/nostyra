@@ -102,7 +102,7 @@ impl EmulationApp<'_> {
             self.run_ahead.unavailable_reason(),
             self.rewind.unavailable_reason(),
         )
-        .with_core_options(self.core.player_options)
+        .with_core_options(self.config_layers.player_options())
     }
 
     pub(super) fn set_title_status(&self, status: &str) {

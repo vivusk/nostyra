@@ -107,7 +107,9 @@ fn state_quality_port_devices_and_exact_size_per_core() {
             "dolphin-emu" => (Serialized, true, false),
             "pcee2" => (Serialized, true, true),
             "handy" => (Deterministic, false, true),
-            "nostyra_dreamcast" | "nostyra_psp" | "nostyra_gamecube" => (TooLarge, false, false),
+            "nostyra_dreamcast" | "nostyra_psp" | "nostyra_gamecube" | "nostyra_ps2" => {
+                (TooLarge, false, false)
+            }
             _ => (Deterministic, false, false),
         };
         let actual = (

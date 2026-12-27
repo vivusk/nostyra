@@ -23,11 +23,12 @@ pub fn spec_for(system: &SystemSpec, core_path: &Path) -> &'static CoreSpec {
 mod tests {
     use ipc_protocol::{
         CARD_FILE_ENDINGS, CONTENT_EEPROM_FILE_NAME, OWN_CLOCK_FILE_NAME, OWN_CORE_STATE_PREFIX,
-        OWN_GAMECUBE_CARD_FILE_NAME, SECOND_CARD_FILE_NAME,
+        OWN_GAMECUBE_CARD_FILE_NAME, OWN_PS2_CARD_FILE_NAME, OWN_WII_SAVES_FILE_NAME,
+        SECOND_CARD_FILE_NAME,
     };
     use system_catalog::{
         CoreSource, MemoryCardSlot, CORES, GB, GBA, LYNX, NOSTYRA_DREAMCAST, NOSTYRA_GAMECUBE,
-        NOSTYRA_LYNX, NOSTYRA_NES, NOSTYRA_PSX, NOSTYRA_SNES, PSX, SNES,
+        NOSTYRA_LYNX, NOSTYRA_NES, NOSTYRA_PS2, NOSTYRA_PSX, NOSTYRA_SNES, PS2, PSX, SNES, WII,
     };
 
     use super::*;
@@ -85,6 +86,10 @@ mod tests {
         assert_eq!(NOSTYRA_PSX.visible_save_file, Some(SECOND_CARD_FILE_NAME));
         let card = NOSTYRA_GAMECUBE.visible_save_file;
         assert_eq!(card, Some(OWN_GAMECUBE_CARD_FILE_NAME));
+        let saves = NOSTYRA_GAMECUBE.visible_save_file_on(WII.id);
+        assert_eq!(saves, Some(OWN_WII_SAVES_FILE_NAME));
+        let card = NOSTYRA_PS2.visible_save_file_on(PS2.id);
+        assert_eq!(card, Some(OWN_PS2_CARD_FILE_NAME));
         assert_eq!(NOSTYRA_DREAMCAST.card_file_endings, CARD_FILE_ENDINGS);
     }
 }

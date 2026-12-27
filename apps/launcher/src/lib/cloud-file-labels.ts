@@ -8,6 +8,8 @@ const STATE_EXTS = new Set(["state", "json", "png"]);
 const BATTERY_EXTS = new Set(["srm", "sav", "eep", "fla", "mpk", "sra", "dsv"]);
 /** Dreamcast cards, one for each controller (`T1401N.A1.bin`). */
 const MEMORY_CARD_NAME = /.\.[a-d]1\.bin$/i;
+/** What a Wii game keeps with Nostyra GameCube. */
+const WII_SAVES_NAME = "wii-saves.bin";
 const MEMORY_CARD_EXTS = new Set(["ps2", "mcd", "mcr", "mc", "raw", "gci"]);
 
 /** Label of one conflicted file. */
@@ -21,6 +23,7 @@ export function cloudFileLabel(path: string): string {
   // `save.web.srm`, `save.srm` and the like: the extension decides.
   if (BATTERY_EXTS.has(ext)) return "Battery save";
   if (MEMORY_CARD_EXTS.has(ext) || MEMORY_CARD_NAME.test(name)) return "Memory card";
+  if (name === WII_SAVES_NAME) return "Save data";
   if (STATE_EXTS.has(ext)) {
     if (stem.startsWith(WEB_STATE_PREFIX)) stem = stem.slice(WEB_STATE_PREFIX.length);
     if (stem === "auto") return "Resume point";

@@ -221,7 +221,11 @@ fn mobile_checkpoint_needs_every_copy_of_the_marker() {
 fn mobile_checkpoint_knows_the_file_names_of_every_core() {
     check_name(NOSTYRA_LYNX.save_ram_file.unwrap()).unwrap();
     check_name(NOSTYRA_SNES.rtc_file.unwrap()).unwrap();
-    for core in system_catalog::CORES {
+    let on_phones = |core: &&&system_catalog::CoreSpec| {
+        let mut systems = core.systems.iter();
+        systems.any(|system| system_catalog::plays_on_android(system))
+    };
+    for core in system_catalog::CORES.iter().filter(on_phones) {
         let names = [core.save_ram_file, core.rtc_file, core.visible_save_file];
         for name in names.into_iter().flatten() {
             check_name(name).unwrap();

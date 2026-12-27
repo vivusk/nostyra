@@ -215,6 +215,6 @@ mod tests {
         let wii = systems.iter().find(|s| s.id == system_catalog::WII.id);
         let wii = serde_json::to_value(wii.unwrap()).unwrap();
         let tilt = &wii["padLabels"].as_array().unwrap().last().unwrap()["label"];
-        assert_eq!(tilt, "Tilt Remote Right");
+        assert_eq!(tilt, "Tilt / Point Right");
     }
 }

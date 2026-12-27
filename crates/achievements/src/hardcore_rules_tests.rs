@@ -6,7 +6,7 @@ use super::*;
 
 /// `library_name` each pinned core reports (M15 spike step 6, M17 spike; Dolphin:
 /// rcheevos' key).
-const LIBRARY_NAMES: [(&str, &str); 27] = [
+const LIBRARY_NAMES: [(&str, &str); 28] = [
     ("snes9x", "Snes9x"),
     ("mesen", "Mesen"),
     ("mgba", "mGBA"),
@@ -34,6 +34,7 @@ const LIBRARY_NAMES: [(&str, &str); 27] = [
     ("nostyra_dreamcast", "nostyra_dreamcast"),
     ("nostyra_psp", "nostyra_psp"),
     ("nostyra_gamecube", "nostyra_gamecube"),
+    ("nostyra_ps2", "nostyra_ps2"),
 ];
 
 fn library_name(core_id: &str) -> &'static str {

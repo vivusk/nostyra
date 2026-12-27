@@ -44,27 +44,29 @@ pub struct CoreSetupStatus {
     pub bundled: bool,
     /// Offered as a trial (see `CoreSpec::experimental`).
     pub experimental: bool,
-    /// System ids it plays.
-    pub systems: &'static [&'static str],
+    /// System ids it plays in this edition of the app.
+    pub systems: Vec<&'static str>,
 }
 
 fn core_setup_statuses(cores_dir: &Path) -> Vec<CoreSetupStatus> {
+    let plays = |core: &system_catalog::CoreSpec, id: &str| {
+        let shipped = || crate::mobile_platform_catalog::mobile_cores_for_system(id);
+        !cfg!(mobile) || shipped().iter().any(|own| own.id == core.id)
+    };
     system_catalog::CORES
         .iter()
-        .filter(|core| {
-            !cfg!(mobile)
-                || core.systems.iter().any(|id| {
-                    let shipped = crate::mobile_platform_catalog::mobile_cores_for_system(id);
-                    shipped.iter().any(|own| own.id == core.id)
-                })
+        .map(|core| {
+            let systems = core.systems.iter().copied();
+            (core, systems.filter(|id| plays(core, id)).collect())
         })
-        .map(|core| CoreSetupStatus {
+        .filter(|(_, systems): &(_, Vec<_>)| !systems.is_empty())
+        .map(|(core, systems)| CoreSetupStatus {
             id: core.id,
             display_name: core.display_name,
             installed: cfg!(mobile) || available_core(core, cores_dir).is_some(),
             bundled: core.source == system_catalog::CoreSource::Bundled,
             experimental: core.experimental,
-            systems: core.systems,
+            systems,
         })
         .collect()
 }

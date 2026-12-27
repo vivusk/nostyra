@@ -195,3 +195,4 @@ mod atari_suite;
 /// PlayStation 2 on PCEE2 (M18): gated on the DLL and on `NOSTYRA_PS2_BIOS_DIR`.
 #[path = "ps2_real_core_suite_tests.rs"]
 mod ps2_suite;
+pub(crate) use ps2_suite::checks as ps2_checks;

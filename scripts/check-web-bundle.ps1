@@ -29,7 +29,7 @@ if (-not (Test-Path (Join-Path $dist 'nostyra-player.html'))) {
     exit 1
 }
 $files = Get-Content (Join-Path $PSScriptRoot 'own-cores.txt') |
-    Where-Object { $_.Trim() -and -not $_.StartsWith('#') } |
+    Where-Object { $_.Trim() -and -not $_.StartsWith('#') -and $_ -notmatch '\sdesktop\s*$' } |
     ForEach-Object {
         $null, $stem, $needs = $_.Trim() -split '\s+'
         "$stem-*.wasm"

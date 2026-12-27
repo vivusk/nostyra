@@ -16,8 +16,8 @@ use disc_image::test_psp_containers::dvd_chd;
 use libretro_host::CoreSession;
 use system_catalog::{
     CoreSpec, SaveStateQuality, NOSTYRA_ATARI, NOSTYRA_DREAMCAST, NOSTYRA_GAMECUBE, NOSTYRA_GB,
-    NOSTYRA_GBA, NOSTYRA_LYNX, NOSTYRA_N64, NOSTYRA_NDS, NOSTYRA_NES, NOSTYRA_PSP, NOSTYRA_PSX,
-    NOSTYRA_SEGA, NOSTYRA_SNES,
+    NOSTYRA_GBA, NOSTYRA_LYNX, NOSTYRA_N64, NOSTYRA_NDS, NOSTYRA_NES, NOSTYRA_PS2, NOSTYRA_PSP,
+    NOSTYRA_PSX, NOSTYRA_SEGA, NOSTYRA_SNES,
 };
 
 use crate::dreamcast_real_core_checks_tests::{check_audio_flows, check_frames_and_input_pixels};
@@ -28,10 +28,11 @@ use crate::real_core_session_loader::{core_built, how_to_get, load_session};
 use crate::run_ahead_core_tests::{check_run_ahead_audio, RunAheadExpectations, EXACT_RUN_AHEAD};
 use crate::runner_held_input::HeldInput;
 use crate::runner_real_core_suite::{
-    check_frames_and_input, check_picture_and_input_from, repo, run_core_checks, run_state_checks,
-    scratch, CORE_LOCK,
+    check_frames_and_input, check_picture_and_input_from, ps2_checks, repo, run_core_checks,
+    run_state_checks, scratch, CORE_LOCK,
 };
 
+use crate::save_state_slots::{SaveStateSlots, StateSlotId};
 use crate::save_state_slots_core_tests::check_state_slots;
 use crate::state_policy_core_tests::check_states_refused;
 
@@ -114,7 +115,8 @@ fn run_rom(core: &'static CoreSpec, system: &str, rom: &Path) {
 }
 
 /// The Dreamcast. Its test program is silent, but looks at the stick and a trigger. And the
-/// PSP, whose core has no sound yet, and the GameCube with a program for Dolphin.
+/// PSP, whose core has no sound yet, the GameCube with a program for Dolphin, and the PS2 with
+/// one for PCEE2.
 fn check_without_run_ahead(core: &CoreSpec, mut session: CoreSession, dir: &Path) {
     if core.id == NOSTYRA_PSP.id {
         return check_psp(session, dir);
@@ -126,6 +128,17 @@ fn check_without_run_ahead(core: &CoreSpec, mut session: CoreSession, dir: &Path
         session.reset();
         return check_program(&mut session);
     }
+    if core.id == NOSTYRA_PS2.id {
+        ps2_checks::boot(&mut session);
+        // The graphics card shows a picture some fields later.
+        ps2_checks::run(&mut session, 10);
+        ps2_checks::check_picture(&mut session);
+        ps2_checks::check_counter_advances(&mut session);
+        check_ps2_state(&mut session, dir);
+        check_states_refused(&mut session, core.savestates);
+        ps2_checks::run(&mut session, 60);
+        return ps2_checks::check_reset_reboots(&mut session);
+    }
     check_picture_and_input_from(&mut session, 0);
     check_frames_and_input_pixels(&mut session);
     check_audio_flows(&mut session);
@@ -133,6 +146,21 @@ fn check_without_run_ahead(core: &CoreSpec, mut session: CoreSession, dir: &Path
     check_states_refused(&mut session, core.savestates);
     session.reset();
     check_frames_and_input_pixels(&mut session);
+}
+
+/// The picture comes from the graphics card whenever that is done, so the program's counter
+/// has to say whether a state is right.
+fn check_ps2_state(session: &mut CoreSession, dir: &Path) {
+    let slots = SaveStateSlots::new(dir.into(), NOSTYRA_PS2.max_state_bytes, "nostyra-");
+    let slot = StateSlotId::Numbered(1);
+    slots.save(session, slot, None).unwrap();
+    let saved = ps2_checks::counter(session);
+    ps2_checks::run(session, 30);
+    assert!(ps2_checks::counter(session) > saved + 20);
+    slots.load(session, slot).unwrap();
+    assert_eq!(ps2_checks::counter(session), saved);
+    ps2_checks::check_picture(session);
+    ps2_checks::check_counter_advances(session);
 }
 
 fn check_psp(mut session: CoreSession, dir: &Path) {
@@ -219,6 +247,12 @@ fn runner_real_core_suite_nostyra_dreamcast() {
 #[test]
 fn runner_real_core_suite_nostyra_gamecube() {
     run_suite(&NOSTYRA_GAMECUBE, &[("gc", "nostyra-test.dol")]);
+}
+
+/// The disc that PCEE2's suite plays, too.
+#[test]
+fn runner_real_core_suite_nostyra_ps2() {
+    run_suite(&NOSTYRA_PS2, &[("ps2", "nostyra-test-ps2.iso")]);
 }
 
 /// The test disc as `.iso`, and that it plays, saves and goes on in every other format that a

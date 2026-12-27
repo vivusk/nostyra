@@ -55,7 +55,8 @@ pub(crate) fn load_ra_core(
             overrides.push(("ppsspp_backend".into(), "none".into()));
             ensure_core_assets(core, system_dir.path(), cores_dir_of(&core_path(core.id))).unwrap();
         }
-        "ps2" => {
+        // Ours needs none.
+        "ps2" if !core.experimental => {
             // No HLE BIOS: without the user's dump the case skips (phase-06 gate).
             ps2_bios_gate::install_user_bios(system_dir.path())?;
         }

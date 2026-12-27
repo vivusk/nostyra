@@ -158,7 +158,7 @@ val buildOwnCores by tasks.registering(Exec::class) {
     outputs.dir(ownCoreOutput)
     outputs.upToDateWhen { false }
     // Cargo package to library stem.
-    val lines = list.readLines().map { it.trim().split(Regex("\\s+")) }.filter { it[0].isNotEmpty() && !it[0].startsWith("#") }
+    val lines = list.readLines().map { it.trim().split(Regex("\\s+")) }.filter { it[0].isNotEmpty() && !it[0].startsWith("#") && it.getOrNull(2) != "desktop" }
     val cores = lines.map { words ->
         require(words.size == 2 || words.getOrNull(2) == "jit") { "scripts/own-cores.txt: expected '<cargo package> <library stem>', got '${words.joinToString(" ")}'" }
         words[0] to words[1]

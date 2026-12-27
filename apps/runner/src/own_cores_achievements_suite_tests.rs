@@ -4,7 +4,7 @@
 //! Skipped, with a note, when a core was not built. For a run that has to count:
 //! `cargo build -p nostyra-snes -p nostyra-nes -p nostyra-gb -p nostyra-gba -p nostyra-sega
 //! -p nostyra-atari -p nostyra-lynx -p nostyra-psx -p nostyra-nds -p nostyra-n64
-//! -p nostyra-dreamcast -p nostyra-psp`, then
+//! -p nostyra-dreamcast -p nostyra-psp -p nostyra-ps2`, then
 //! `NOSTYRA_REQUIRE_OWN_CORES=1 cargo test -p nostyra-runner own_cores_achievements_suite -- --nocapture`: a missing core of ours fails.
 //! A default core that is not installed only skips the comparison with it.
 
@@ -66,17 +66,18 @@ own_core_suites! {
     own_cores_achievements_suite_n64 => "n64", (21, 21);
     own_cores_achievements_suite_dreamcast => "dreamcast", (20, 20);
     own_cores_achievements_suite_psp => "psp", (21, 21);
+    own_cores_achievements_suite_ps2 => "ps2", (20, 20);
 }
 
 #[test]
 fn own_cores_achievements_suite_has_every_system() {
     let own: Vec<_> = system_catalog::ALL_SYSTEMS
         .iter()
-        // RetroAchievements has none for the GameCube.
+        // RetroAchievements has none for the GameCube and the Wii.
         .filter(|system| system.ra_console_id.is_some() && own_core(system.id).is_some())
         .map(|system| system.id)
         .collect();
-    assert_eq!(own.len(), 17);
+    assert_eq!(own.len(), 18);
     for system in own {
         assert!(TESTED.contains(&system), "{system}");
         assert!(CASES.iter().any(|(id, ..)| *id == system), "{system}");

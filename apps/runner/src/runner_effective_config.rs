@@ -54,7 +54,7 @@ pub struct EffectiveConfig {
     /// core's defaults; the launcher resolves with the same ones.
     rules: GameRules,
     /// The core options that the menu shows and saves.
-    player_options: &'static [PlayerOption],
+    player_options: Vec<&'static PlayerOption>,
     /// What the files + CLI give right now (what the next launch would use).
     resolved: ResolvedConfig,
 }
@@ -90,7 +90,7 @@ impl EffectiveConfig {
                 system: system_catalog::pad_actions_of_every_core(system),
                 rewind_buffer_mb: core.rewind_buffer_mb,
             },
-            player_options: core.player_options,
+            player_options: core.player_options_on(system.id),
             resolved: ResolvedConfig::default(),
         };
         config.reload();
@@ -99,6 +99,11 @@ impl EffectiveConfig {
 
     pub fn resolved(&self) -> &ResolvedConfig {
         &self.resolved
+    }
+
+    /// The options of the core that this game's menu has.
+    pub fn player_options(&self) -> Vec<&'static PlayerOption> {
+        self.player_options.clone()
     }
 
     /// The bindings of this session, with their warnings. An action that only another core

@@ -30,7 +30,9 @@ pub fn require_bios(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use system_catalog::{firmware_dir, ps2_bios_test_image::ps2_bios_image, PCEE2, PCSX_REARMED};
+    use system_catalog::{
+        firmware_dir, ps2_bios_test_image::ps2_bios_image, NOSTYRA_PS2, PCEE2, PCSX_REARMED,
+    };
 
     fn temp() -> tempfile::TempDir {
         tempfile::Builder::new()
@@ -77,5 +79,6 @@ mod tests {
     fn hle_cores_never_block_play() {
         let dir = temp(); // no BIOS folder at all
         require_bios(dir.path(), &PCSX_REARMED, "psx").unwrap();
+        require_bios(dir.path(), &NOSTYRA_PS2, "ps2").unwrap();
     }
 }

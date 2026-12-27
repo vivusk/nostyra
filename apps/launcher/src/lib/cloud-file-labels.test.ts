@@ -26,6 +26,7 @@ test("memory cards", () => {
 });
 
 test("folder saves", () => {
+  assert.equal(cloudFileLabel("wii-saves.bin"), "Save data");
   assert.equal(cloudFileLabel("PSP/SAVEDATA/ULUS10041/DATA.BIN"), "Save data ULUS10041");
   assert.equal(cloudFileLabel("PSP/SAVEDATA/ULUS10041/ICON0.PNG"), "Save data ULUS10041");
   assert.equal(cloudFileLabel("GC/USA/Card A/01-GALE-x.gci"), "Memory card");

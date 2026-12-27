@@ -163,7 +163,6 @@ fn resume_point_is_the_one_of_the_core_that_plays() {
 fn no_other_core_no_count() {
     let temp = scratch();
     write_states(temp.path());
-    assert!(count_other_states(temp.path(), "wii", "").is_empty());
     assert!(count_other_states(temp.path(), "no-such-system", "").is_empty());
 }
 

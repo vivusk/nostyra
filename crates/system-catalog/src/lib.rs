@@ -120,7 +120,8 @@ pub use netplay_spec_types::{
 pub use nintendo_64_system_spec::NINTENDO_64;
 pub use own_core_specs::{
     NOSTYRA_ATARI, NOSTYRA_DREAMCAST, NOSTYRA_GAMECUBE, NOSTYRA_GB, NOSTYRA_GBA, NOSTYRA_LYNX,
-    NOSTYRA_N64, NOSTYRA_NDS, NOSTYRA_NES, NOSTYRA_PSP, NOSTYRA_PSX, NOSTYRA_SEGA, NOSTYRA_SNES,
+    NOSTYRA_N64, NOSTYRA_NDS, NOSTYRA_NES, NOSTYRA_PS2, NOSTYRA_PSP, NOSTYRA_PSX, NOSTYRA_SEGA,
+    NOSTYRA_SNES,
 };
 pub use per_extension_probe::{dat_identified_candidates, ExtCheck, ExtensionCheck};
 pub use player_option_types::{LidSwitch, PlayerOption};
@@ -143,9 +144,9 @@ pub use system_groups::{
     android_core, android_core_id, android_cores_for_system, has_large_states, ios_core,
     ios_core_id, ios_cores_for_system, mobile_analog_pad_device, mobile_analog_pad_needs_chord,
     mobile_core_options, mobile_core_rewinds, mobile_core_shares_states, mobile_rewinds,
-    mobile_sticks_always_on, plays_from_zip_archive, plays_on_android, plays_on_ios,
-    ANDROID_OWN_CORES, ANDROID_SYSTEMS, IOS_OWN_CORES, IOS_SYSTEMS, LARGE_STATE_SYSTEMS,
-    ZIP_ARCHIVE_SYSTEMS,
+    mobile_sticks_always_on, own_core_beyond_desktop, plays_from_zip_archive, plays_on_android,
+    plays_on_ios, ANDROID_OWN_CORES, ANDROID_SYSTEMS, IOS_OWN_CORES, IOS_SYSTEMS,
+    LARGE_STATE_SYSTEMS, ZIP_ARCHIVE_SYSTEMS,
 };
 pub use system_specs::{system, AnalogSticks, SystemSpec, ALL_SYSTEMS, DISPLAY_ORDER, NES, SNES};
 pub use touch_screen_rule::{touch_rect, TouchRect, TouchScreenRule};

@@ -33,6 +33,7 @@ const fn drawing_thread(key: &'static str, live: bool) -> PlayerOption {
         label: "Drawing thread",
         values: &[("enabled", "On"), ("disabled", "Off")],
         live,
+        only_on: None,
     }
 }
 
@@ -50,6 +51,7 @@ const fn drawing_threads(key: &'static str) -> PlayerOption {
             ("6", "6"),
         ],
         live: false,
+        only_on: None,
     }
 }
 
@@ -212,6 +214,7 @@ pub const NOSTYRA_N64: CoreSpec = CoreSpec {
                 ("rumble pak", "Rumble"),
             ],
             live: false,
+            only_on: None,
         },
         drawing_thread("nostyra_n64_drawing_thread", false),
     ],
@@ -261,33 +264,86 @@ pub const NOSTYRA_PSP: CoreSpec = CoreSpec {
 /// kept equal by a runner test).
 const GAMECUBE_CARD_FILE: &str = "gamecube-card-a.raw";
 
+/// What a Wii game keeps (`ipc_protocol::OWN_WII_SAVES_FILE_NAME`, kept equal by a runner test).
+const WII_SAVES_FILE: &str = "wii-saves.bin";
+
 /// GameCube, on the desktop, on Android and in browsers with WebGPU: it draws with the graphics
-/// card and needs a system that lets a program translate code. No system files. Wii games stay with Dolphin. The memory card
+/// card and needs a system that lets a program translate code. No system files. The memory card
 /// is one file, where Dolphin has a file for every save: a new card begins with Dolphin's saves,
 /// but nothing goes the other way. States hold the card, as on PS1.
+///
+/// Wii, on the desktop only (`system_groups::own_core_beyond_desktop`), and only discs that are
+/// decrypted already. Its saves are one file too, handled like the card.
 pub const NOSTYRA_GAMECUBE: CoreSpec = CoreSpec {
     id: "nostyra_gamecube",
     library_stem: "nostyra_gamecube_libretro",
     display_name: "Nostyra GameCube",
-    systems: &["gc"],
-    // 47 MB at every resolution. On an Apple M4 Pro, taking one takes 10 to 48 ms, most of it
-    // for the pictures that only the graphics card has.
+    systems: &["gc", "wii"],
+    // 47 MB at every resolution, 97 to 107 MB on the Wii; games with more pictures have more. On
+    // an Apple M4 Pro, taking one takes 10 to 48 ms, most of it for the pictures that only the
+    // graphics card has.
+    savestates: SaveStateQuality::TooLarge,
+    max_state_bytes: 256 * 1024 * 1024,
+    netplay: NetplaySupport::No,
+    visible_save_file: Some(GAMECUBE_CARD_FILE),
+    other_visible_save_file: Some((WII, WII_SAVES_FILE)),
+    rumble: true,
+    player_options: &[
+        PlayerOption {
+            key: "nostyra_gamecube_resolution",
+            label: "Resolution",
+            values: &[
+                ("1x", "1× (console)"),
+                ("2x", "2×"),
+                ("3x", "3×"),
+                ("4x", "4×"),
+            ],
+            live: false,
+            only_on: None,
+        },
+        PlayerOption {
+            key: "nostyra_gamecube_wii_controls",
+            label: "Controls",
+            values: &[
+                ("Wii Remote and Nunchuk", "Remote + Nunchuk"),
+                ("Wii Remote", "Remote"),
+                ("Wii Remote sideways", "Remote sideways"),
+                ("GameCube controller", "GameCube pad"),
+            ],
+            live: false,
+            only_on: Some(WII),
+        },
+        PlayerOption {
+            key: "nostyra_gamecube_wii_picture",
+            label: "Picture",
+            values: &[("16:9", "16:9"), ("4:3", "4:3")],
+            live: false,
+            only_on: Some(WII),
+        },
+    ],
+    ..OWN_CORE
+};
+const WII: &str = "wii";
+
+/// Memory card in slot 1 of our PS2 core (`ipc_protocol::OWN_PS2_CARD_FILE_NAME`, kept equal by a
+/// runner test).
+const PS2_CARD_FILE: &str = "ps2-card-1.ps2";
+
+/// PlayStation 2, on the desktop only (`system_groups::own_core_beyond_desktop`): it draws with
+/// the graphics card and needs a computer that lets a program translate code. No BIOS file, no
+/// OpenGL. Every game has a memory card of its own, where PCEE2 has one for all; the files have
+/// the same format. States hold the card, as on PS1.
+pub const NOSTYRA_PS2: CoreSpec = CoreSpec {
+    id: "nostyra_ps2",
+    library_stem: "nostyra_ps2_libretro",
+    display_name: "Nostyra PS2",
+    systems: &["ps2"],
+    // 51 MB.
     savestates: SaveStateQuality::TooLarge,
     max_state_bytes: 128 * 1024 * 1024,
     netplay: NetplaySupport::No,
-    visible_save_file: Some(GAMECUBE_CARD_FILE),
+    visible_save_file: Some(PS2_CARD_FILE),
     rumble: true,
-    player_options: &[PlayerOption {
-        key: "nostyra_gamecube_resolution",
-        label: "Resolution",
-        values: &[
-            ("1x", "1× (console)"),
-            ("2x", "2×"),
-            ("3x", "3×"),
-            ("4x", "4×"),
-        ],
-        live: false,
-    }],
     ..OWN_CORE
 };
 

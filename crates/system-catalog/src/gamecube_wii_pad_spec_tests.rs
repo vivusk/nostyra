@@ -90,8 +90,8 @@ fn wii_pad_is_remote_and_nunchuk_with_tilt_on_the_right_stick() {
         ("r2", "Shake Remote"),
         ("r3", "Home"),
         ("lstick_up", "Nunchuk Stick Up"),
-        ("rstick_down", "Tilt Remote Down"),
-        ("rstick_left", "Tilt Remote Left"),
+        ("rstick_down", "Tilt / Point Down"),
+        ("rstick_left", "Tilt / Point Left"),
     ] {
         assert_eq!(label(&WII, action), Some(want), "{action}");
     }

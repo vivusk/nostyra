@@ -35,7 +35,7 @@ pub struct StateLoadRule {
     pub content_tag: Option<String>,
     /// `CoreSpec::save_ram_file` of that core (`None` = `save.srm`).
     pub save_ram_file: Option<&'static str>,
-    /// `CoreSpec::visible_save_file` of that core.
+    /// `CoreSpec::visible_save_file_on` of that core for the game's system.
     pub visible_save_file: Option<&'static str>,
     /// That core keeps its memory cards in files of its own (`CoreSpec::card_file_endings`).
     pub has_card_files: bool,
@@ -55,7 +55,10 @@ impl StateLoadRule {
         let content_tag = system_catalog::system(&target.system)
             .filter(|_| !cfg!(mobile))
             .and_then(|system| game_library::state_content_tag(system, &target.rom_path));
-        Ok(Self::for_core(core, version, content_tag))
+        Ok(Self {
+            visible_save_file: core.visible_save_file_on(&target.system),
+            ..Self::for_core(core, version, content_tag)
+        })
     }
 
     /// The rule for states loaded into `core`.

@@ -257,7 +257,7 @@ pub fn card_files_crc32(session: &mut CoreSession) -> BTreeMap<String, u32> {
 /// Whether the core uses the save file that it writes by itself; call right after the load.
 /// `false` for cores that do not show it.
 pub fn uses_save_file(paths: &RunnerDataPaths, session: &mut CoreSession) -> bool {
-    let name = paths.core.visible_save_file;
+    let name = paths.core.visible_save_file_on(paths.system.id);
     let memory = name.and_then(|_| session.save_file());
     name.zip(memory)
         .is_some_and(|(name, memory)| core_uses_save_file(&paths.saves_dir.join(name), memory))

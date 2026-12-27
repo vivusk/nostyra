@@ -57,6 +57,13 @@ pub fn android_cores_for_system(system_id: &str) -> Vec<&'static CoreSpec> {
     cores_shipped(ANDROID_SYSTEMS, ANDROID_OWN_CORES, system_id)
 }
 
+/// Our core for this system on phones and in browsers: not what only the desktop app has (Wii
+/// and PlayStation 2).
+pub fn own_core_beyond_desktop(system_id: &str) -> Option<&'static CoreSpec> {
+    let mut cores = android_cores_for_system(system_id).into_iter();
+    cores.find(|core| core.source == CoreSource::Bundled)
+}
+
 /// Library ID and display name of the Android core that plays without a choice.
 pub fn android_core(system_id: &str) -> Option<(&'static str, &'static str)> {
     first_shipped(android_cores_for_system(system_id))
@@ -231,6 +238,21 @@ mod tests {
             assert_eq!(android_core_id(system.id), Some(core));
         }
         assert!(!plays_on_ios(crate::PS2.id));
+    }
+
+    #[test]
+    fn wii_and_ps2_have_a_core_of_ours_on_the_desktop_only() {
+        for system in [crate::WII, crate::PS2] {
+            let own = crate::cores_for_system(system.id)
+                .into_iter()
+                .filter(|core| core.source == CoreSource::Bundled);
+            assert_eq!(own.count(), 1, "{}", system.id);
+            assert_eq!(own_core_beyond_desktop(system.id), None);
+        }
+        for core in ANDROID_OWN_CORES {
+            let beyond = own_core_beyond_desktop(core.systems[0]);
+            assert_eq!(beyond.map(|own| own.id), Some(core.id));
+        }
     }
 
     #[test]

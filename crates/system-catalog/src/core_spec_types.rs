@@ -153,6 +153,9 @@ pub struct CoreSpec {
     /// shows as memory (`libretro_host::RETRO_MEMORY_SAVE_FILE`): resume points are
     /// compared with it, too. Other cores answer that memory id with something else.
     pub visible_save_file: Option<&'static str>,
+    /// `(system, file)`: the one of the core's systems where that file is another. Ask
+    /// [`CoreSpec::visible_save_file_on`].
+    pub other_visible_save_file: Option<(&'static str, &'static str)>,
     /// Memory cards that the core reads and writes by itself in files that it names after the
     /// game (`<product>.A1.bin`): how those names end. The core tells the host names and
     /// contents (`CoreSession::own_save_files`), and resume points are compared with all of
@@ -192,6 +195,22 @@ impl CoreSpec {
     pub fn copies_game_file(&self) -> bool {
         self.source == CoreSource::Bundled
     }
+
+    /// `visible_save_file` for games of `system_id`.
+    pub fn visible_save_file_on(&self, system_id: &str) -> Option<&'static str> {
+        match self.other_visible_save_file {
+            Some((system, file)) if system == system_id => Some(file),
+            _ => self.visible_save_file,
+        }
+    }
+
+    /// `player_options` for games of `system_id`.
+    pub fn player_options_on(&self, system_id: &str) -> Vec<&'static PlayerOption> {
+        let options = self.player_options.iter();
+        options
+            .filter(|option| option.only_on.is_none_or(|system| system == system_id))
+            .collect()
+    }
 }
 
 /// Defaults for the fields most cores do not use; registry entries end with
@@ -226,6 +245,7 @@ pub const CORE_DEFAULTS: CoreSpec = CoreSpec {
     state_stem_prefix: "",
     save_ram_file: None,
     visible_save_file: None,
+    other_visible_save_file: None,
     card_file_endings: &[],
     unsettled_save_ram: None,
     save_ram_mirror: None,

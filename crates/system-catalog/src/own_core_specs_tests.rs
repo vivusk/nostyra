@@ -3,7 +3,7 @@
 
 use crate::*;
 
-const OWN_CORES: [&CoreSpec; 13] = [
+const OWN_CORES: [&CoreSpec; 14] = [
     &NOSTYRA_SNES,
     &NOSTYRA_NES,
     &NOSTYRA_GB,
@@ -17,6 +17,7 @@ const OWN_CORES: [&CoreSpec; 13] = [
     &NOSTYRA_DREAMCAST,
     &NOSTYRA_PSP,
     &NOSTYRA_GAMECUBE,
+    &NOSTYRA_PS2,
 ];
 
 fn ids(cores: &[&CoreSpec]) -> Vec<&'static str> {
@@ -64,6 +65,7 @@ fn own_cores_are_bundled_trials_without_quirks_of_the_old_cores() {
             savestates: core.savestates,
             max_state_bytes: core.max_state_bytes,
             visible_save_file: core.visible_save_file,
+            other_visible_save_file: core.other_visible_save_file,
             card_file_endings: core.card_file_endings,
             unsettled_save_ram: core.unsettled_save_ram,
             analog_sticks: core.analog_sticks,
@@ -98,20 +100,25 @@ fn packaging_list_names_every_bundled_core() {
     assert_eq!(listed, bundled, "scripts/own-cores.txt and CORES differ");
 }
 
-/// The third word there keeps a core that translates code out of the packages for iOS.
+/// The third word there keeps a core out of packages: `jit` out of that for iOS, because it
+/// translates code, `desktop` out of all but the desktop's.
 #[test]
-fn packaging_list_marks_the_cores_that_need_translated_code() {
+fn packaging_list_marks_the_cores_that_some_packages_leave_out() {
     let marked: Vec<_> = include_str!("../../../scripts/own-cores.txt")
         .lines()
         .map(|line| line.split_whitespace().collect::<Vec<_>>())
         .filter(|words| words.len() > 2 && words[0] != "#")
         .map(|words| (words[1], words[2]))
         .collect();
-    assert_eq!(ids(ANDROID_OWN_CORES), ids(&OWN_CORES));
-    let on_ios = |core: &&CoreSpec| IOS_OWN_CORES.iter().any(|own| own.id == core.id);
-    let expected = OWN_CORES.into_iter().filter(|core| !on_ios(core));
-    let expected: Vec<_> = expected.map(|core| (core.library_stem, "jit")).collect();
+    let in_list = |list: &[&CoreSpec], core: &CoreSpec| list.iter().any(|own| own.id == core.id);
+    let word = |core: &CoreSpec| match () {
+        () if !in_list(ANDROID_OWN_CORES, core) => Some((core.library_stem, "desktop")),
+        () if !in_list(IOS_OWN_CORES, core) => Some((core.library_stem, "jit")),
+        () => None,
+    };
+    let expected: Vec<_> = OWN_CORES.into_iter().filter_map(word).collect();
     assert_eq!(marked, expected);
+    assert_eq!(expected.len(), 2);
 }
 
 /// What the menu offers is what the core declares: a core ignores a key or a value that it
@@ -161,7 +168,7 @@ fn only_three_own_cores_change_where_in_game_saves_go() {
 #[test]
 fn online_rooms_are_set_up_as_with_the_default_core() {
     // Not online, and in their own rooms all four controllers are plugged in anyway.
-    let without_rooms = [&NOSTYRA_DREAMCAST, &NOSTYRA_GAMECUBE];
+    let without_rooms = [&NOSTYRA_DREAMCAST, &NOSTYRA_GAMECUBE, &NOSTYRA_PS2];
     for core in without_rooms {
         assert_eq!(core.netplay, NetplaySupport::No);
     }
@@ -216,10 +223,16 @@ fn what_only_our_ps1_core_knows_stays_its_own() {
             "nostyra_psx",
             "nostyra_n64",
             "nostyra_dreamcast",
-            "nostyra_gamecube"
+            "nostyra_gamecube",
+            "nostyra_ps2"
         ]
     );
-    for core in [NOSTYRA_N64, NOSTYRA_DREAMCAST, NOSTYRA_GAMECUBE] {
+    for core in [
+        NOSTYRA_N64,
+        NOSTYRA_DREAMCAST,
+        NOSTYRA_GAMECUBE,
+        NOSTYRA_PS2,
+    ] {
         let without_motors = CoreSpec {
             rumble: false,
             visible_save_file: None,
@@ -237,6 +250,26 @@ fn what_only_our_ps1_core_knows_stays_its_own() {
     for system in ALL_SYSTEMS.into_iter().filter(|system| system.id != "psx") {
         assert_eq!(pad_actions_of_every_core(system), system.pad_actions);
     }
+}
+
+#[test]
+fn wii_games_have_options_and_a_save_file_of_their_own() {
+    let keys = |system| -> Vec<_> {
+        let options = NOSTYRA_GAMECUBE.player_options_on(system).into_iter();
+        options
+            .map(|option| option.key.trim_start_matches("nostyra_gamecube_"))
+            .collect()
+    };
+    assert_eq!(keys("gc"), ["resolution"]);
+    assert_eq!(keys("wii"), ["resolution", "wii_controls", "wii_picture"]);
+    let file = |system| NOSTYRA_GAMECUBE.visible_save_file_on(system);
+    assert_eq!(file("gc"), Some("gamecube-card-a.raw"));
+    assert_eq!(file("wii"), Some("wii-saves.bin"));
+    assert_eq!(
+        NOSTYRA_PS2.visible_save_file_on("ps2"),
+        Some("ps2-card-1.ps2")
+    );
+    assert_eq!(DOLPHIN.visible_save_file_on("wii"), None);
 }
 
 /// Both PS1 cores keep the same two cards; ours also lets the host look at the second.
@@ -286,6 +319,8 @@ fn cores_for_system_lists_the_default_first() {
         ("dreamcast", ["flycast", "nostyra_dreamcast"]),
         ("psp", ["ppsspp", "nostyra_psp"]),
         ("gc", ["dolphin-emu", "nostyra_gamecube"]),
+        ("wii", ["dolphin-emu", "nostyra_gamecube"]),
+        ("ps2", ["pcee2", "nostyra_ps2"]),
     ];
     for (system, cores) in expected {
         assert_eq!(ids(&cores_for_system(system)), cores, "{system}");
@@ -296,7 +331,6 @@ fn cores_for_system_lists_the_default_first() {
         expected.len(),
         "every own core's system listed"
     );
-    assert_eq!(ids(&cores_for_system("ps2")), ["pcee2"]);
     assert!(cores_for_system("no-such-system").is_empty());
 }
 
