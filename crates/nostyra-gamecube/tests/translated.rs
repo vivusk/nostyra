@@ -260,6 +260,8 @@ fn compare(seed: u64, without: &[bool]) -> (Option<String>, u32) {
 #[test]
 fn translated_code_does_what_the_interpreter_does() {
     if Jit::new().is_none() {
+        // See `special_values`.
+        eprintln!("no translated code on this machine: nothing is compared");
         return;
     }
     let mut finished = 0;

@@ -1,5 +1,8 @@
 //! Translated code against the interpreter, with the values that processors treat in their
 //! own ways: the edges of ranges, infinity, numbers that are none.
+//!
+//! Without AVX and the like there is no translated code. Apple's Rosetta hides them, unless
+//! `ROSETTA_ADVERTISE_AVX=1` is set.
 #![cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", unix)))]
 
 use nostyra_gamecube::console::Console;
@@ -29,6 +32,9 @@ impl Both {
             console.longest_slice = program.len() as u64 + 8;
         }
         both[1].jit = Jit::new().map(Box::new);
+        if both[1].jit.is_none() {
+            eprintln!("no translated code on this machine: nothing is compared");
+        }
         Self {
             consoles: both,
             print: 0,
@@ -258,6 +264,39 @@ fn calculations() {
         [0x2DD9_3FA5_FBE7_B94E, 0x371A_0540_840C_42B8],
         "{prints:X?}"
     );
+}
+
+/// One rounding: sums in which nearly everything of the product goes away show the rest.
+#[test]
+fn fused_calculations() {
+    let numbers = |d: u32| d << 21 | 1 << 16 | 2 << 11 | 3 << 6;
+    let mut program = Vec::new();
+    for (i, kind) in [28, 29, 30, 31].into_iter().enumerate() {
+        program.push(63 << 26 | numbers(4 + i as u32) | kind << 1);
+        program.push(59 << 26 | numbers(8 + i as u32) | kind << 1);
+        program.push(4 << 26 | numbers(12 + i as u32) | kind << 1);
+    }
+    let mut both = Both::new(&program);
+    let mut state = 0x9E37_79B9_7F4A_7C15u64;
+    let mut random = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        // From about a millionth to a million, with either sign.
+        let exponent = 1003 + (state >> 52) % 41;
+        f64::from_bits(state & 0x800F_FFFF_FFFF_FFFF | exponent << 52)
+    };
+    for i in 0..20_000u64 {
+        let (a, c, other) = (random(), random(), random());
+        let near = f64::from_bits((a * c).to_bits() + i % 5);
+        let b = [near, -near, other, near * 1e-290][i as usize % 4];
+        let found = both.run(|console| {
+            console.cpu.ps[1] = [a, c];
+            console.cpu.ps[2] = [b, -b];
+            console.cpu.ps[3] = [c, a];
+        });
+        assert_eq!(found, None, "{a:?} {b:?} {c:?}");
+    }
 }
 
 /// Comparisons, conversions and stores.
