@@ -3,7 +3,9 @@
 
 use crate::console::Console;
 use crate::cpu::{msr, vector, EQ, GT, LT, SO};
-use crate::float::{multiply_add, negative_multiply_add, single, store_single, to_integer};
+use crate::float::{
+    class, multiply_add, negative_multiply_add, result_of, single, store_single, to_integer,
+};
 
 pub struct Op(pub u32);
 
@@ -581,6 +583,27 @@ impl Console {
         self.record_float(op);
     }
 
+    /// The status register for `mcrfs`. The kind of the last result is found only here, from
+    /// the calculation that stands before: few programs ask, and all would pay for keeping it.
+    fn status(&self) -> u32 {
+        const BACK: u32 = 16;
+        let here = self.cpu.pc.wrapping_sub(4);
+        for back in 1..=BACK {
+            let Some(code) = self.code_at(here.wrapping_sub(4 * back)) else {
+                break;
+            };
+            if let Some((d, single)) = result_of(code) {
+                return self.cpu.fpscr & !0x1_F000 | class(self.cpu.ps[d][0], single);
+            }
+            let compares = code >> 26 == 63 && matches!(code >> 1 & 0x3FF, 0 | 32);
+            let goes_away = code >> 26 == 18 || code & 0xFE80_0000 == 0x4E80_0000;
+            if compares || goes_away {
+                break;
+            }
+        }
+        self.cpu.fpscr
+    }
+
     fn group63_long(&mut self, op: &Op, a: f64, b: f64) {
         let integer = |value: u32| f64::from_bits(0xFFF8_0000_0000_0000 | u64::from(value));
         let value = match op.0 >> 1 & 0x3FF {
@@ -606,7 +629,7 @@ impl Console {
             }
             64 => {
                 let shift = 28 - (op.a() as u32 & !3);
-                self.cpu.cr[op.d() >> 2] = (self.cpu.fpscr >> shift & 15) as u8;
+                self.cpu.cr[op.d() >> 2] = (self.status() >> shift & 15) as u8;
                 return;
             }
             134 => {

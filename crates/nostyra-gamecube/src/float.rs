@@ -45,3 +45,77 @@ pub fn multiply_add(a: f64, c: f64, b: f64) -> f64 {
 pub fn negative_multiply_add(a: f64, c: f64, b: f64) -> f64 {
     -std::hint::black_box(a.mul_add(c, b))
 }
+
+/// What kind of number a result is, as the five bits of the status register that say so.
+pub fn class(value: f64, single: bool) -> u32 {
+    use std::num::FpCategory::{Infinite, Nan, Normal, Subnormal, Zero};
+    let kind = if single {
+        (value as f32).classify()
+    } else {
+        value.classify()
+    };
+    let bits = match (kind, value.is_sign_negative()) {
+        (Nan, _) => 0b10001,
+        (Infinite, true) => 0b01001,
+        (Normal, true) => 0b01000,
+        (Subnormal, true) => 0b11000,
+        (Zero, true) => 0b10010,
+        (Zero, false) => 0b00010,
+        (Subnormal, false) => 0b10100,
+        (Normal, false) => 0b00100,
+        (Infinite, false) => 0b00101,
+    };
+    bits << 12
+}
+
+/// The register that an instruction's result goes to when that sets the status bits of
+/// `class`, and whether the result is single.
+pub fn result_of(code: u32) -> Option<(usize, bool)> {
+    let low = code >> 1 & 31;
+    let sets = match code >> 26 {
+        59 => true,
+        63 => matches!(low, 18 | 20 | 21 | 25 | 26 | 28..=31) || code >> 1 & 0x3FF == 12,
+        4 => matches!(low, 10..=15 | 18 | 20 | 21 | 24..=26 | 28..=31),
+        _ => false,
+    };
+    let single = code >> 26 != 63 || low == 12;
+    sets.then_some(((code >> 21 & 31) as usize, single))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::console::Console;
+
+    #[test]
+    fn programs_see_what_kind_the_last_result_is() {
+        // The four bits of `mcrfs` for the status bits 12 to 15 and 16 to 19.
+        for (value, high, low) in [
+            (1.0, 0, 0b0100),
+            (-1.0, 0, 0b1000),
+            (0.0, 0, 0b0010),
+            (-0.0, 1, 0b0010),
+            (f64::INFINITY, 0, 0b0101),
+            (f64::NEG_INFINITY, 0, 0b1001),
+            (f64::NAN, 1, 0b0001),
+            // A normal number of double precision, but not of single.
+            (1e-40, 1, 0b0100),
+        ] {
+            let mut console = Console::new();
+            console.write32(0x1000, 0xFC40_0818); // frsp f2, f1
+            console.write32(0x1004, 0xFC90_0080); // mcrfs cr1, 4
+            console.write32(0x1008, 0xFC0C_0080); // mcrfs cr0, 3
+            console.cpu.msr |= 0x2000;
+            console.cpu.pc = 0x1000;
+            console.cpu.ps[1][0] = value;
+            for _ in 0..3 {
+                let code = console.read32(console.cpu.pc);
+                console.execute(code);
+            }
+            assert_eq!(
+                (console.cpu.cr[0], console.cpu.cr[1]),
+                (high, low),
+                "{value}"
+            );
+        }
+    }
+}
