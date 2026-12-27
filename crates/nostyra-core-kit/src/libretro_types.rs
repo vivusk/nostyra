@@ -34,6 +34,9 @@ pub const ENV_SET_SYSTEM_AV_INFO: c_uint = 32;
 pub const ENV_SET_MEMORY_MAPS: c_uint = 36 | 0x1_0000;
 pub const ENV_GET_DISK_CONTROL_VERSION: c_uint = 57;
 pub const ENV_SET_DISK_CONTROL_EXT: c_uint = 58;
+pub const ENV_SET_SERIALIZATION_QUIRKS: c_uint = 44;
+/// Quirk: ask for the size before every state.
+pub const STATE_SIZE_IS_VARIABLE: u64 = 1 << 2;
 pub const ENV_GET_AUDIO_VIDEO_ENABLE: c_uint = 47 | 0x1_0000;
 /// Bit of the audio / video enable answer: the frontend wants the picture.
 pub const VIDEO_ENABLED: u32 = 1;

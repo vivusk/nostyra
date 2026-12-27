@@ -127,6 +127,8 @@ pub trait Machine: SavedState + Send + Sized {
     const HAS_DISCS: bool = false;
     /// The frame rate depends on what the program does.
     const CHANGES_FRAME_RATE: bool = false;
+    /// One state may be larger than the one before.
+    const STATE_SIZE_CHANGES: bool = false;
     /// Name of each option, and `"What it is; default|other|..."`.
     const OPTIONS: &'static [(&'static CStr, &'static CStr)] = &[];
     /// Options may change while the game runs: [`options_changed`](Self::options_changed)

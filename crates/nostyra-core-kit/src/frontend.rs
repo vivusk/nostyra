@@ -416,6 +416,11 @@ impl<M: Machine> Frontend<M> {
             self.host.show(problem);
             self.more_save_files.push(file);
         }
+        if M::STATE_SIZE_CHANGES {
+            let mut quirks = STATE_SIZE_IS_VARIABLE;
+            self.host
+                .environment(ENV_SET_SERIALIZATION_QUIRKS, &mut quirks);
+        }
         if M::HAS_RUMBLE {
             self.set_rumble = self.host.rumble_function();
         }
