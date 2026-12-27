@@ -41,8 +41,10 @@ impl<R: ReadAt> Read for PagedFile<R> {
         if want == 0 {
             return Ok(0);
         }
+        // A read that crosses the end of the page starts a new one: some readers (the CHD
+        // library) take the first answer for everything there is.
         let page_end = self.page_start + self.page.len() as u64;
-        if !(self.page_start..page_end).contains(&self.pos) {
+        if self.pos < self.page_start || self.pos + want > page_end {
             let size = want.max(READ_AHEAD).min(rest) as usize;
             self.page = self.reader.read_at(self.pos, size)?;
             self.page_start = self.pos;
@@ -99,6 +101,12 @@ mod tests {
         }
         assert!(seen == bytes);
         assert_eq!(reads.load(std::sync::atomic::Ordering::Relaxed), 4);
+
+        // Across the end of a page, too, all of it comes at once.
+        file.seek(SeekFrom::Start(0)).unwrap();
+        file.read_exact(&mut [0; 65_000]).unwrap();
+        assert_eq!(file.read(&mut sector).unwrap(), sector.len());
+        assert_eq!(sector[..], bytes[65_000..][..sector.len()]);
 
         assert_eq!(file.seek(SeekFrom::End(-3)).unwrap(), 199_997);
         assert_eq!(file.read(&mut sector).unwrap(), 3);
