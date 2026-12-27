@@ -22,7 +22,7 @@ mod gpu_pipelines;
 pub mod gx;
 pub mod hw;
 pub mod interp;
-#[cfg(all(target_arch = "aarch64", unix))]
+#[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", unix)))]
 pub mod jit;
 #[cfg(not(target_arch = "wasm32"))]
 mod libretro_core;

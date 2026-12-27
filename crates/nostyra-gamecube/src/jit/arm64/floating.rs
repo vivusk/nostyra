@@ -2,11 +2,12 @@
 
 use std::mem::offset_of;
 
-use super::asm::{Cond, Reg};
+use super::asm::Cond;
 use super::stubs::{AT, CPU, RAM, VALUE, WHERE};
 use super::translate::{Compared, Holds, Translator};
 use crate::cpu::Cpu;
 use crate::interp::Op;
+use crate::jit::regs::Reg;
 
 impl Translator<'_> {
     pub(super) fn floating(&mut self, code: u32) {

@@ -1,5 +1,5 @@
 //! Translated code against the interpreter, with programs made at random.
-#![cfg(all(target_arch = "aarch64", unix))]
+#![cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", unix)))]
 
 use nostyra_gamecube_libretro::console::Console;
 use nostyra_gamecube_libretro::jit::Jit;
@@ -34,6 +34,8 @@ fn instruction(random: &mut Random) -> u32 {
     let record = random.below(4) / 3;
     let three = d << 21 | a << 16 | b << 11;
     let base = 3 + random.below(4);
+    // No program loads pairs from hardware, where register 5 may lead.
+    let pair_base = if base == 5 { 4 } else { base };
     let near = random.next() & 0x7F8;
     let other = d << 16 | a << 21 | b << 11;
     match random.below(16) {
@@ -42,6 +44,17 @@ fn instruction(random: &mut Random) -> u32 {
             random.pick(&[7, 8, 12, 13, 14, 15]) << 26 | d << 21 | a << 16 | random.next() & 0xFFFF
         }
         1 => (24 + random.below(6)) << 26 | a << 21 | d << 16 | random.next() & 0xFFFF,
+        2 if random.below(8) == 0 => {
+            // Many registers at once, and loads and stores that move the address on.
+            match random.below(3) {
+                0 => (46 + random.below(2)) << 26 | (20 + a % 12) << 21 | base << 16 | near,
+                1 => {
+                    let kind = random.pick(&[33, 35, 37, 39, 41, 43, 45, 49, 51, 53, 55]);
+                    kind << 26 | d << 21 | base << 16 | near & 0x1F
+                }
+                _ => random.pick(&[57, 61]) << 26 | d << 21 | pair_base << 16 | near & 0x701F,
+            }
+        }
         2 => {
             (10 + random.below(2)) << 26 | random.below(8) << 23 | a << 16 | random.next() & 0xFFFF
         }
@@ -73,7 +86,9 @@ fn instruction(random: &mut Random) -> u32 {
             4 => 31 << 26 | d << 21 | random.pick(&[1, 8, 9]) << 16 | 339 << 1,
             _ => {
                 let kind = random.pick(&[33, 129, 193, 225, 257, 289, 417, 449]);
-                19 << 26 | c << 21 | random.below(32) << 16 | random.below(32) << 11 | kind << 1
+                let bit = random.below(32);
+                let other = random.pick(&[bit, bit, b]);
+                19 << 26 | c << 21 | bit << 16 | other << 11 | kind << 1
             }
         },
         // Loads and stores.
@@ -87,8 +102,8 @@ fn instruction(random: &mut Random) -> u32 {
             ]);
             31 << 26 | d << 21 | base << 16 | 7 << 11 | kind << 1
         }
-        // A skip forward over nothing: a branch out if taken.
-        13 => 16 << 26 | random.pick(&[4, 12]) << 21 | c << 16 | 0x100,
+        // A skip forward over nothing: a branch out if taken. Some count as well.
+        13 => 16 << 26 | random.pick(&[4, 12, 4, 12, 0, 2, 8, 10, 18]) << 21 | c << 16 | 0x100,
         // Floating point.
         14 => {
             let numbers = d << 21 | a << 16 | b << 11 | c << 6;
@@ -125,7 +140,7 @@ fn instruction(random: &mut Random) -> u32 {
                     let kind = random.pick(&[40, 72, 136, 264, 528, 560, 592, 624]);
                     4 << 26 | d << 21 | a << 16 | b << 11 | kind << 1
                 }
-                _ => random.pick(&[56, 60]) << 26 | d << 21 | base << 16 | format | near,
+                _ => random.pick(&[56, 60]) << 26 | d << 21 | pair_base << 16 | format | near,
             }
         }
     }
@@ -166,11 +181,20 @@ fn console(seed: u64, without: &[bool]) -> Console {
         cpu.gpr[i] = DATA + 0x400 * i as u32;
     }
     cpu.gpr[7] = random.below(64) * 8;
+    // Now and then the gather pipe and the locked cache.
+    if random.below(4) == 0 {
+        cpu.gpr[5] = 0xCC00_8000;
+    }
+    if random.below(4) == 0 {
+        cpu.gpr[6] = 0xE000_3C00;
+    }
     for pair in cpu.ps.iter_mut().flatten() {
         *pair = f64::from(random.below(4000) as f32 / 32.0 - 60.0);
     }
     cpu.ps[9] = [f64::NAN, f64::INFINITY];
     cpu.ps[10] = [-0.0, 1e-42];
+    // Other forms of what is no number: with a sign, and one that signals.
+    cpu.ps[11] = [0xFFF8_1234_6000_0000, 0x7FF0_0000_2000_0000].map(f64::from_bits);
     for (i, format) in cpu.gqr.iter_mut().enumerate() {
         let half = |random: &mut Random| random.pick(&[0, 4, 5, 6, 7]) | random.below(64) << 8;
         *format = if i == 0 {
@@ -186,7 +210,7 @@ fn console(seed: u64, without: &[bool]) -> Console {
 }
 
 fn same(a: f64, b: f64) -> bool {
-    a.to_bits() == b.to_bits() || a.is_nan() && b.is_nan()
+    a.to_bits() == b.to_bits() || cfg!(target_arch = "aarch64") && a.is_nan() && b.is_nan()
 }
 
 /// Runs a program both ways. Gives the first difference, and the program counter.
@@ -199,6 +223,12 @@ fn compare(seed: u64, without: &[bool]) -> (Option<String>, u32) {
     }
     let (a, b) = (&slow.cpu, &fast.cpu);
     let mut found = Vec::new();
+    if slow.cache != fast.cache {
+        found.push("the locked cache".into());
+    }
+    if (a.pipe, a.pipe_bytes) != (b.pipe, b.pipe_bytes) {
+        found.push("the gather pipe".into());
+    }
     let mut number = |name: String, a: u32, b: u32| {
         if a != b {
             found.push(format!("{name}: {a:08X} {b:08X}"));
@@ -230,6 +260,8 @@ fn compare(seed: u64, without: &[bool]) -> (Option<String>, u32) {
 #[test]
 fn translated_code_does_what_the_interpreter_does() {
     if Jit::new().is_none() {
+        // See `special_values`.
+        eprintln!("no translated code on this machine: nothing is compared");
         return;
     }
     let mut finished = 0;

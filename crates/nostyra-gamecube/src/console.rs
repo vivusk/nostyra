@@ -74,7 +74,7 @@ pub struct Console {
     pub changed_code: Vec<u32>,
     /// Lines of code that cleared themselves while they ran, see `clear_line`.
     pub cleared_code: Vec<(u32, [u8; 32])>,
-    #[cfg(all(target_arch = "aarch64", unix))]
+    #[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", unix)))]
     pub jit: Option<Box<crate::jit::Jit>>,
     pub rounds: Rounds,
     pub pages: Pages,
@@ -104,7 +104,7 @@ impl Console {
             notes: Vec::new(),
             changed_code: Vec::new(),
             cleared_code: Vec::new(),
-            #[cfg(all(target_arch = "aarch64", unix))]
+            #[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", unix)))]
             jit: None,
             rounds: Rounds::default(),
             pages: Pages::new(),
@@ -185,13 +185,13 @@ impl Console {
         self.slice_end = now + length;
         self.cpu.slice = length as i32;
         self.skip_rounds();
-        #[cfg(all(target_arch = "aarch64", unix))]
+        #[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", unix)))]
         if let Some(jit) = self.jit.take() {
             self.jit = Some(jit.run(self));
         } else {
             self.interpret();
         }
-        #[cfg(not(all(target_arch = "aarch64", unix)))]
+        #[cfg(not(any(target_arch = "x86_64", all(target_arch = "aarch64", unix))))]
         self.interpret();
         self.run_commands();
         self.run_dsp();
@@ -218,7 +218,7 @@ impl Console {
         self.cleared_code.clear();
         self.rounds.forget();
         self.pages.forget();
-        #[cfg(all(target_arch = "aarch64", unix))]
+        #[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", unix)))]
         if let Some(jit) = &mut self.jit {
             jit.clear();
         }

@@ -137,7 +137,7 @@ fn main() -> Result<(), String> {
     console.gx.recorder.on = gpu.is_some() || drawing.is_some();
     let mut sound = Vec::new();
     console.sound.wanted = std::env::var("SOUND").is_ok();
-    #[cfg(all(target_arch = "aarch64", unix))]
+    #[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", unix)))]
     if std::env::var("JIT").as_deref() != Ok("0") {
         console.jit = nostyra_gamecube_libretro::jit::Jit::new().map(Box::new);
     }
@@ -228,7 +228,7 @@ fn main() -> Result<(), String> {
             start = Instant::now();
         }
     }
-    #[cfg(all(target_arch = "aarch64", unix))]
+    #[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", unix)))]
     if let Some(jit) = &console.jit {
         println!("translated: {:?}", jit.work);
     }

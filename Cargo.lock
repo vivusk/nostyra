@@ -4275,6 +4275,7 @@ dependencies = [
  "nostyra-core-kit",
  "pollster",
  "wgpu",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]

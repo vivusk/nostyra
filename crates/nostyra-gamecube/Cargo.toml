@@ -23,8 +23,12 @@ wgpu.workspace = true
 encoding_rs = "0.8"
 fontdue.workspace = true
 
-[target.'cfg(all(target_arch = "aarch64", unix))'.dependencies]
+# Memory for translated code.
+[target.'cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))'.dependencies]
 libc = "0.2"
+
+[target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_System_Memory"] }
 
 [lints]
 workspace = true

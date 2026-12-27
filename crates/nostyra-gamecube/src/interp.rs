@@ -4,7 +4,8 @@
 use crate::console::Console;
 use crate::cpu::{msr, vector, EQ, GT, LT, SO};
 use crate::float::{
-    class, multiply_add, negative_multiply_add, result_of, single, store_single, to_integer,
+    add, class, divide, inverse_root, multiply, multiply_add, negative_multiply_add, result_of,
+    single, store_single, subtract, to_integer,
 };
 
 pub struct Op(pub u32);
@@ -542,11 +543,11 @@ impl Console {
         let ps = &self.cpu.ps;
         let (a, b, c) = (ps[op.a()][0], ps[op.b()][0], ps[op.c()][0]);
         let value = match op.0 >> 1 & 31 {
-            18 => a / b,
-            20 => a - b,
-            21 => a + b,
-            24 => 1.0 / b,
-            25 => a * c,
+            18 => divide(a, b),
+            20 => subtract(a, b),
+            21 => add(a, b),
+            24 => divide(1.0, b),
+            25 => multiply(a, c),
             28 => multiply_add(a, c, -b),
             29 => multiply_add(a, c, b),
             30 => negative_multiply_add(a, c, -b),
@@ -561,9 +562,9 @@ impl Console {
         let ps = &self.cpu.ps;
         let (a, b, c) = (ps[op.a()][0], ps[op.b()][0], ps[op.c()][0]);
         let value = match op.0 >> 1 & 31 {
-            18 => a / b,
-            20 => a - b,
-            21 => a + b,
+            18 => divide(a, b),
+            20 => subtract(a, b),
+            21 => add(a, b),
             23 => {
                 if a >= 0.0 {
                     c
@@ -571,8 +572,8 @@ impl Console {
                     b
                 }
             }
-            25 => a * c,
-            26 => 1.0 / b.sqrt(),
+            25 => multiply(a, c),
+            26 => inverse_root(b),
             28 => multiply_add(a, c, -b),
             29 => multiply_add(a, c, b),
             30 => negative_multiply_add(a, c, -b),
@@ -659,10 +660,10 @@ impl Console {
             [single(f(a[0], b[0], c[0])), single(f(a[1], b[1], c[1]))]
         };
         let value = match op.0 >> 1 & 31 {
-            10 => [single(a[0] + b[1]), c[1]],
-            11 => [c[0], single(a[0] + b[1])],
-            12 => [single(a[0] * c[0]), single(a[1] * c[0])],
-            13 => [single(a[0] * c[1]), single(a[1] * c[1])],
+            10 => [single(add(a[0], b[1])), c[1]],
+            11 => [c[0], single(add(a[0], b[1]))],
+            12 => [single(multiply(a[0], c[0])), single(multiply(a[1], c[0]))],
+            13 => [single(multiply(a[0], c[1])), single(multiply(a[1], c[1]))],
             14 => [
                 single(multiply_add(a[0], c[0], b[0])),
                 single(multiply_add(a[1], c[0], b[1])),
@@ -671,16 +672,16 @@ impl Console {
                 single(multiply_add(a[0], c[1], b[0])),
                 single(multiply_add(a[1], c[1], b[1])),
             ],
-            18 => each(&|a, b, _| a / b),
-            20 => each(&|a, b, _| a - b),
-            21 => each(&|a, b, _| a + b),
+            18 => each(&|a, b, _| divide(a, b)),
+            20 => each(&|a, b, _| subtract(a, b)),
+            21 => each(&|a, b, _| add(a, b)),
             23 => {
                 let pick = |i: usize| if a[i] >= 0.0 { c[i] } else { b[i] };
                 [pick(0), pick(1)]
             }
-            24 => each(&|_, b, _| 1.0 / b),
-            25 => each(&|a, _, c| a * c),
-            26 => each(&|_, b, _| 1.0 / b.sqrt()),
+            24 => each(&|_, b, _| divide(1.0, b)),
+            25 => each(&|a, _, c| multiply(a, c)),
+            26 => each(&|_, b, _| inverse_root(b)),
             28 => each(&|a, b, c| multiply_add(a, c, -b)),
             29 => each(&|a, b, c| multiply_add(a, c, b)),
             30 => each(&|a, b, c| negative_multiply_add(a, c, -b)),

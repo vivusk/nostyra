@@ -1,6 +1,7 @@
 //! Writes AArch64 instructions. Encodings from the Arm architecture manual.
 
-pub type Reg = u32;
+use crate::jit::regs::Reg;
+
 /// The zero register, or the stack pointer where an instruction takes that.
 pub const ZR: Reg = 31;
 pub const SP: Reg = 31;

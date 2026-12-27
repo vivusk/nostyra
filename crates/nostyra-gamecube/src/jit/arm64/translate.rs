@@ -2,13 +2,14 @@
 
 use std::mem::offset_of;
 
-use super::asm::{Asm, Cond, Hole, Reg, ZR};
-use super::regs::Regs;
+use super::asm::{Asm, Cond, Hole, ZR};
 use super::stubs::{Stubs, AT, CODE, CPU, LIMIT, RAM, SLICE, TABLE, TWO, VALUE, WHERE};
 use crate::blocks::{ends_block, LONGEST};
 use crate::console::{Console, CYCLES_PER_INSTRUCTION};
 use crate::cpu::{msr, Cpu};
 use crate::interp::{needs_fpu, Op};
+use crate::jit::regs::{Reg, Regs};
+use crate::jit::Block;
 
 /// Registers that blocks may use for the console's.
 const INTEGERS: &[Reg] = &[3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 26, 27, 28];
@@ -86,15 +87,6 @@ pub(super) enum Goal {
     Known(u32),
     /// A field of the processor's state: the link or count register, or `pc`.
     Field(usize),
-}
-
-pub struct Block {
-    pub code: Vec<u32>,
-    /// Branches to blocks that did not exist yet: the block's address, and the place of
-    /// the branch.
-    pub links: Vec<(u32, usize)>,
-    /// Instructions of the console in it.
-    pub length: u32,
 }
 
 pub struct Translator<'a> {

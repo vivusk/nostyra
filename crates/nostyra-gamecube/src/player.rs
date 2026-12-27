@@ -77,7 +77,7 @@ fn start(path: &Path) -> Result<Console, String> {
     } else {
         console.start_disc(open(path)?)?;
     }
-    #[cfg(all(target_arch = "aarch64", unix))]
+    #[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", unix)))]
     {
         console.jit = crate::jit::Jit::new().map(Box::new);
     }

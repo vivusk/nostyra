@@ -23,7 +23,7 @@ fn start(path: &str) -> Result<Console, String> {
 
 /// Numbers that are not numbers count as equal.
 fn same(a: f64, b: f64) -> bool {
-    a.to_bits() == b.to_bits() || a.is_nan() && b.is_nan()
+    a.to_bits() == b.to_bits() || cfg!(target_arch = "aarch64") && a.is_nan() && b.is_nan()
 }
 
 fn differences(a: &Cpu, b: &Cpu) -> Vec<String> {
