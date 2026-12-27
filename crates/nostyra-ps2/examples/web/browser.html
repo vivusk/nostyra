@@ -1,0 +1,6 @@
+<!doctype html>
+<title>PlayStation 2 core</title>
+<script type="module">
+  const worker = new Worker("/worker.mjs", { type: "module" });
+  worker.onerror = (event) => fetch("/end", { method: "POST", body: `${event.message} ${event.filename}:${event.lineno}` });
+</script>

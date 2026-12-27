@@ -1,0 +1,204 @@
+//! Code at the start of the code memory that the blocks of the main processor share.
+
+use std::mem::offset_of;
+
+use super::asm::Asm;
+use crate::ee::cpu::Cpu;
+use crate::float;
+use crate::jit::calls::Calls;
+use crate::jit::translate::access::access;
+use crate::jit::translate::names::{Reg, AT, CODE, CPU, RAM, SLICE, SP, TABLE, UNIT, VALUE, WHERE};
+use crate::jit::translate::vectors::{HIGHEST, LOWEST};
+use crate::jit::INTERPRET;
+
+const LINK: Reg = 30;
+
+/// The frame: the console, the machine's own rounding, room for a vector, the weights of
+/// the four flags.
+const CONSOLE_AT: usize = 0;
+pub const ROUNDING_AT: usize = 8;
+const QUAD_AT: usize = 16;
+pub const WEIGHTS_AT: usize = 32;
+/// Room for the flags in the making, three vectors.
+pub const FLAGS_AT: usize = 48;
+const FRAME: i32 = 96;
+/// What a call out of a block keeps: x2 to x15 and x30, q4 to q31.
+const KEPT: i32 = 128 + 28 * 16;
+
+/// Towards zero, denormals are zero.
+pub const ROUNDING: u32 = 0x01C0_0000;
+
+#[derive(Default, Clone)]
+pub struct Stubs {
+    pub enter: usize,
+    /// Leaves with the program counter in `AT`. At the start, so that an empty entry of
+    /// the table leads here.
+    pub leave: usize,
+    /// The same, and asks for the interpreter.
+    pub interpret: usize,
+    pub reads: [usize; 5],
+    pub writes: [usize; 5],
+    pub execute: usize,
+}
+
+pub fn build(asm: &mut Asm, calls: &Calls) -> Stubs {
+    let mut stubs = Stubs::default();
+    asm.set(0, 0);
+    leave(asm);
+    stubs.interpret = asm.here();
+    asm.set(0, INTERPRET as u32);
+    leave(asm);
+    for size in 0..5 {
+        stubs.reads[size] = asm.here();
+        access(asm, size, false);
+        call_out(asm, calls.reads[size], size == 4);
+        stubs.writes[size] = asm.here();
+        access(asm, size, true);
+        call_out(asm, calls.writes[size], size == 4);
+    }
+    stubs.execute = asm.here();
+    execute(asm, calls.execute);
+    stubs.enter = asm.here();
+    enter(asm);
+    stubs
+}
+
+/// Saves what the caller's side of the calling convention wants back.
+pub fn save_machine(asm: &mut Asm) {
+    asm.add_sp(-160);
+    for (i, reg) in (19..31).step_by(2).enumerate() {
+        asm.stp_x(reg, reg + 1, SP, i as i32 * 16);
+    }
+    for (i, reg) in (8..16).step_by(2).enumerate() {
+        asm.stp_d(reg, reg + 1, SP, 96 + i as i32 * 16);
+    }
+}
+
+pub fn restore_machine(asm: &mut Asm) {
+    for (i, reg) in (19..31).step_by(2).enumerate() {
+        asm.ldp_x(reg, reg + 1, SP, i as i32 * 16);
+    }
+    for (i, reg) in (8..16).step_by(2).enumerate() {
+        asm.ldp_d(reg, reg + 1, SP, 96 + i as i32 * 16);
+    }
+    asm.add_sp(160);
+}
+
+/// The rounding and the constants that calculations need; `rounding` is the place in the
+/// frame for the machine's own, `weights` that of the flags' weights.
+pub fn set_up_numbers(asm: &mut Asm, rounding: usize, weights: usize) {
+    asm.read_rounding(VALUE);
+    asm.str_x(VALUE, SP, rounding);
+    asm.set(VALUE, ROUNDING);
+    asm.write_rounding(VALUE);
+    asm.set_x(VALUE, 4 << 32 | 8);
+    asm.str_x(VALUE, SP, weights);
+    asm.set_x(VALUE, 1 << 32 | 2);
+    asm.str_x(VALUE, SP, weights + 8);
+    set_bounds(asm);
+}
+
+pub fn set_bounds(asm: &mut Asm) {
+    asm.set(VALUE, float::LARGEST);
+    asm.dup_w(HIGHEST, VALUE);
+    asm.set(VALUE, float::LARGEST | 0x8000_0000);
+    asm.dup_w(LOWEST, VALUE);
+}
+
+fn enter(asm: &mut Asm) {
+    save_machine(asm);
+    asm.add_sp(-FRAME);
+    asm.str_x(6, SP, CONSOLE_AT);
+    asm.mov_x(CPU, 0);
+    asm.mov_x(RAM, 1);
+    asm.mov_x(UNIT, 2);
+    asm.mov_x(TABLE, 3);
+    asm.mov_x(CODE, 4);
+    set_up_numbers(asm, ROUNDING_AT, WEIGHTS_AT);
+    asm.ldr(SLICE, CPU, offset_of!(Cpu, slice));
+    asm.br(5);
+}
+
+/// Register 0 says why.
+fn leave(asm: &mut Asm) {
+    asm.str(AT, CPU, offset_of!(Cpu, pc));
+    asm.str(SLICE, CPU, offset_of!(Cpu, slice));
+    asm.ldr_x(VALUE, SP, ROUNDING_AT);
+    asm.write_rounding(VALUE);
+    asm.add_sp(FRAME);
+    restore_machine(asm);
+    asm.ret();
+}
+
+/// Calls Rust with the console, `AT` and `VALUE`; keeps every register that blocks use.
+fn call_out(asm: &mut Asm, goal: u64, quad: bool) {
+    let registers = [3, 5, 7, 9, 11, 13];
+    asm.add_sp(-KEPT);
+    asm.stp_x(WHERE, LINK, SP, 0);
+    for (i, &reg) in registers.iter().enumerate() {
+        asm.stp_x(reg, reg + 1, SP, 16 + i as i32 * 16);
+    }
+    asm.str_x(15, SP, 112);
+    for i in 0..14 {
+        asm.stp_q(4 + 2 * i, 5 + 2 * i, SP, 128 + i as i32 * 32);
+    }
+    let frame = KEPT as usize;
+    asm.ldr_x(0, SP, frame + ROUNDING_AT);
+    asm.write_rounding(0);
+    asm.lsr_x_const(0, WHERE, 32);
+    asm.sub(0, SLICE, 0);
+    asm.str(0, CPU, offset_of!(Cpu, slice));
+    asm.str(WHERE, CPU, offset_of!(Cpu, pc));
+    asm.ldr_x(0, SP, frame + CONSOLE_AT);
+    asm.mov(1, AT);
+    if quad {
+        asm.str_q(0, SP, frame + QUAD_AT);
+        // The address, by way of an addition that takes the stack pointer.
+        asm.put(0x9100_0000 | ((frame + QUAD_AT) as u32) << 10 | SP << 5 | 2);
+    } else {
+        asm.mov_x(2, VALUE);
+    }
+    asm.set_x(VALUE, goal);
+    asm.blr(VALUE);
+    asm.mov_x(VALUE, 0);
+    if quad {
+        asm.ldr_q(0, SP, frame + QUAD_AT);
+    }
+    asm.ldp_x(WHERE, LINK, SP, 0);
+    for (i, &reg) in registers.iter().enumerate() {
+        asm.ldp_x(reg, reg + 1, SP, 16 + i as i32 * 16);
+    }
+    asm.ldr_x(15, SP, 112);
+    for i in 0..14 {
+        asm.ldp_q(4 + 2 * i, 5 + 2 * i, SP, 128 + i as i32 * 32);
+    }
+    asm.ldr(SLICE, CPU, offset_of!(Cpu, slice));
+    asm.lsr_x_const(0, WHERE, 32);
+    asm.add(SLICE, SLICE, 0);
+    asm.set(0, ROUNDING);
+    asm.write_rounding(0);
+    asm.add_sp(KEPT);
+    asm.ret();
+}
+
+/// Lets the interpreter run the instruction in `AT`. The block has written everything
+/// back and expects nothing in registers.
+fn execute(asm: &mut Asm, goal: u64) {
+    asm.lsr_x_const(26, WHERE, 32);
+    asm.mov_x(27, LINK);
+    asm.ldr_x(0, SP, ROUNDING_AT);
+    asm.write_rounding(0);
+    asm.sub(0, SLICE, 26);
+    asm.str(0, CPU, offset_of!(Cpu, slice));
+    asm.str(WHERE, CPU, offset_of!(Cpu, pc));
+    asm.ldr_x(0, SP, CONSOLE_AT);
+    asm.mov(1, AT);
+    asm.set_x(AT, goal);
+    asm.blr(AT);
+    asm.ldr(SLICE, CPU, offset_of!(Cpu, slice));
+    asm.add(SLICE, SLICE, 26);
+    asm.set(VALUE, ROUNDING);
+    asm.write_rounding(VALUE);
+    set_bounds(asm);
+    asm.br(27);
+}
