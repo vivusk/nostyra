@@ -49,4 +49,5 @@ pub mod texture;
 mod tray;
 pub mod vertex;
 mod wide;
+pub mod wii;
 pub mod workshop;

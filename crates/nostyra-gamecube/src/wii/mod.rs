@@ -1,0 +1,119 @@
+//! What the Wii has beside a quicker GameCube: the registers of its big chip, and the second
+//! processor with its operating system, IOS. That one does not run here: programs only see its
+//! answers, so this part gives them.
+//!
+//! After WiiBrew ("Hardware/IPC", "Hollywood/Registers", "IOS") and what games do with it.
+
+mod boot;
+pub use boot::start;
+mod di;
+mod es;
+mod fs;
+mod ios;
+mod ipc;
+pub mod nand;
+mod partition;
+pub mod radio;
+mod settings;
+mod stm;
+
+use crate::console::Console;
+use ipc::Mailbox;
+pub use partition::{Kind, Partition};
+
+/// The registers: also at 0x0D80_0000, where only trusted programs may write on the real one.
+const FLAGS: u32 = 0x30;
+const MASK: u32 = 0x34;
+const TIMER: u32 = 0x10;
+const VERSION: u32 = 0x214;
+/// The timer counts at 1.898 MHz.
+const CYCLES_PER_COUNT: u64 = 384;
+/// The interrupt of the mailbox.
+const MAIL: u32 = 1 << 30;
+const REGISTERS: usize = 0x400 / 4;
+
+pub struct Wii {
+    registers: [u32; REGISTERS],
+    mailbox: Mailbox,
+    pub ios: ios::Ios,
+}
+
+impl Default for Wii {
+    fn default() -> Self {
+        let mut registers = [0; REGISTERS];
+        // The chip of the consoles that were sold.
+        registers[VERSION as usize / 4] = 0x11;
+        Self {
+            registers,
+            mailbox: Mailbox::default(),
+            ios: ios::Ios::default(),
+        }
+    }
+}
+
+impl Wii {
+    /// An interrupt of the big chip waits and is let through.
+    pub fn calls(&self) -> bool {
+        self.registers[FLAGS as usize / 4] & self.registers[MASK as usize / 4] != 0
+    }
+
+    fn look_for_mail(&mut self) {
+        if self.mailbox.calls() {
+            self.registers[FLAGS as usize / 4] |= MAIL;
+        }
+    }
+}
+
+/// Whether an address is one of these registers.
+fn register(at: u32) -> Option<u32> {
+    let is_one = matches!(at >> 16, 0x0D00 | 0x0D80) && at & 0xFFFF < REGISTERS as u32 * 4;
+    is_one.then_some(at & 0x3FC)
+}
+
+/// The devices that a GameCube has 16 MB lower.
+fn moved_device(at: u32) -> Option<u32> {
+    (at & 0xFFFF_F000 == 0x0D00_6000).then_some(at & 0x7FFF)
+}
+
+impl Console {
+    /// Reads a word of what only the Wii has. `None` if there is nothing.
+    pub fn wii_read32(&mut self, at: u32) -> Option<u32> {
+        if let Some(at) = moved_device(at) {
+            return self.wii.is_some().then(|| self.register_read32(at));
+        }
+        let time = self.now() / CYCLES_PER_COUNT;
+        let wii = self.wii.as_mut()?;
+        let register = register(at)?;
+        Some(match register {
+            0..0x10 => wii.mailbox.read(register),
+            TIMER => time as u32,
+            _ => wii.registers[register as usize / 4],
+        })
+    }
+
+    pub fn wii_write32(&mut self, at: u32, value: u32) -> Option<()> {
+        if let Some(at) = moved_device(at) {
+            self.wii.as_ref()?;
+            self.register_write32(at, value);
+            return Some(());
+        }
+        let now = self.now();
+        let wii = self.wii.as_mut()?;
+        let register = register(at)?;
+        match register {
+            0..0x10 => {
+                wii.mailbox.write(register, value, now);
+                wii.look_for_mail();
+                self.await_mail();
+            }
+            FLAGS => {
+                wii.registers[register as usize / 4] &= !value;
+                wii.look_for_mail();
+            }
+            VERSION | TIMER => {}
+            _ => wii.registers[register as usize / 4] = value,
+        }
+        self.look_for_interrupts();
+        Some(())
+    }
+}

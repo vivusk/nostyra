@@ -100,6 +100,15 @@ impl Console {
             return self.peek(at, bytes);
         }
         if at & 0xFFFF_0000 != HARDWARE {
+            if self.wii.is_some() {
+                if bytes == 8 {
+                    return self.hardware_read(at, 4) << 32 | self.hardware_read(at + 4, 4);
+                }
+                if let Some(word) = self.wii_read32(at & !3) {
+                    let below = 32 - (at & 3) * 8 - bytes * 8;
+                    return u64::from(word) >> below & ((1 << (bytes * 8)) - 1);
+                }
+            }
             let pc = self.cpu.pc;
             self.note(|| format!("read of {at:08X} before {pc:08X}"));
             return 0;
@@ -123,6 +132,9 @@ impl Console {
             return self.gather(value, bytes as usize);
         }
         if at & 0xFFFF_0000 != HARDWARE {
+            if self.wii.is_some() && self.wii_write(at, value, bytes).is_some() {
+                return;
+            }
             if at & 0xFC00_0000 != EFB {
                 let pc = self.cpu.pc;
                 self.note(|| format!("write to {at:08X} before {pc:08X}"));
@@ -137,6 +149,17 @@ impl Console {
                 self.hardware_write(at + 4, value & 0xFFFF_FFFF, 4);
             }
             _ => self.note(|| format!("write of {bytes} bytes to {at:08X}")),
+        }
+    }
+
+    fn wii_write(&mut self, at: u32, value: u64, bytes: u32) -> Option<()> {
+        match bytes {
+            4 => self.wii_write32(at & !3, value as u32),
+            8 => {
+                self.wii_write32(at, (value >> 32) as u32)?;
+                self.wii_write32(at + 4, value as u32)
+            }
+            _ => None,
         }
     }
 

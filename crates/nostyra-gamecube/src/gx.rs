@@ -394,7 +394,8 @@ impl Console {
 
     /// Thirty-two bytes leave the pipe for memory.
     pub fn burst(&mut self) {
-        let write = self.hw.get32(0x3014) & 0x03FF_FFE0;
+        let bits = self.hw.model.graphics_bits() & !31;
+        let write = self.hw.get32(0x3014) & bits;
         let mut line = [0; 32];
         line.copy_from_slice(&self.cpu.pipe[..32]);
         self.cpu.pipe.copy_within(32.., 0);
@@ -402,9 +403,9 @@ impl Console {
         if let Some(block) = self.ram_block(write, 32) {
             block.copy_from_slice(&line);
         }
-        let end = self.hw.get32(0x3010) & 0x03FF_FFE0;
+        let end = self.hw.get32(0x3010) & bits;
         let next = if write == end {
-            self.hw.get32(0x300C) & 0x03FF_FFE0
+            self.hw.get32(0x300C) & bits
         } else {
             write + 32
         };

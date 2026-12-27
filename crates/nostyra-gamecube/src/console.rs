@@ -12,6 +12,7 @@ use crate::pages::{self, Pages};
 use crate::rounds::Rounds;
 use crate::sound::Sound;
 use crate::stream::Stream;
+use crate::wii::Wii;
 use nostyra_core_kit::state_codec::StateCodec;
 
 /// The time base and the decrementer count at a quarter of the bus clock.
@@ -29,9 +30,12 @@ pub enum Event {
     CardA,
     CardB,
     StreamCount,
+    /// Only on the Wii, and in its own part of a state.
+    Mail,
+    Radio,
 }
 
-const EVENTS: [Event; 7] = [
+const EVENTS: [Event; 9] = [
     Event::Line,
     Event::Decrementer,
     Event::Disc,
@@ -39,7 +43,11 @@ const EVENTS: [Event; 7] = [
     Event::CardA,
     Event::CardB,
     Event::StreamCount,
+    Event::Mail,
+    Event::Radio,
 ];
+/// How many of them the GameCube has.
+const SHARED: usize = 7;
 
 /// What was done, for measuring.
 #[derive(Default, Clone, Copy, Debug)]
@@ -63,6 +71,7 @@ pub struct Console {
     pub stream: Stream,
     pub sound: Sound,
     pub disc: Option<Disc>,
+    pub wii: Option<Box<Wii>>,
     /// The disc's name for the game, its maker, the disc's number and its version.
     pub game: [u8; 8],
     /// When the present slice ends, in cycles.
@@ -108,6 +117,7 @@ impl Console {
             stream: Stream::default(),
             sound: Sound::of(model),
             disc: None,
+            wii: None,
             game: [0; 8],
             slice_end: 0,
             due: [u64::MAX; EVENTS.len()],
@@ -232,7 +242,9 @@ impl Console {
     /// Saves or loads what the machine's clock says.
     pub fn sync_time(&mut self, codec: &mut StateCodec<'_>) {
         codec.item(&mut self.slice_end);
-        codec.item(&mut self.due);
+        for due in &mut self.due[..SHARED] {
+            codec.item(due);
+        }
         codec.item(&mut self.time_offset);
         codec.item(&mut self.fields);
     }
@@ -284,6 +296,8 @@ impl Console {
             Event::CardA => self.card_done(0),
             Event::CardB => self.card_done(1),
             Event::StreamCount => self.count_arrived(),
+            Event::Mail => self.mail(),
+            Event::Radio => self.radio(due),
         }
     }
 
@@ -348,7 +362,10 @@ impl Console {
             26 => self.cpu.srr0,
             27 => self.cpu.srr1,
             // Version of the processor.
-            287 => 0x0008_3214,
+            287 => match self.hw.model {
+                Model::GameCube => 0x0008_3214,
+                Model::Wii => 0x0008_7102,
+            },
             912..=919 => self.cpu.gqr[(number - 912) as usize],
             _ => self.cpu.spr[(number & 1023) as usize],
         }

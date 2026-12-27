@@ -37,7 +37,9 @@ fn main() -> Result<(), String> {
     if path.ends_with(".dol") {
         console.start_dol(&std::fs::read(&path).map_err(|e| e.to_string())?)?;
     } else {
-        console.start_disc(Disc::open(Path::new(&path)).map_err(|e| e.to_string())?)?;
+        console = nostyra_gamecube_libretro::wii::start(
+            Disc::open(Path::new(&path)).map_err(|e| e.to_string())?,
+        )?;
     }
     console.exi.cards[0] = Some(Card::formatted(0, false));
     console.sound.wanted = true;

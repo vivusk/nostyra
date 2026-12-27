@@ -33,6 +33,7 @@ mod cause {
     pub const TOKEN: u32 = 1 << 9;
     pub const FINISH: u32 = 1 << 10;
     pub const COMMANDS: u32 = 1 << 11;
+    pub const WII: u32 = 1 << 14;
 }
 
 /// Bytes the drive delivers in a second.
@@ -173,6 +174,7 @@ impl Console {
         add(pe & 5 == 5, cause::TOKEN);
         add(pe & 10 == 10, cause::FINISH);
         add(self.gx.interrupt(hw), cause::COMMANDS);
+        add(self.wii.as_ref().is_some_and(|wii| wii.calls()), cause::WII);
         causes
     }
 

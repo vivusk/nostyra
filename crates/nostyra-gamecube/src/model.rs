@@ -49,7 +49,7 @@ impl Model {
     }
 
     /// The bits of an address that the graphics processor has.
-    const fn graphics_bits(self) -> u32 {
+    pub const fn graphics_bits(self) -> u32 {
         match self {
             Self::GameCube => 0x03FF_FFFF,
             Self::Wii => 0x1FFF_FFFF,

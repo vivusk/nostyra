@@ -4,17 +4,28 @@
 use crate::console::{Console, CYCLES_PER_TICK};
 use crate::cpu::msr;
 use crate::disc::Disc;
-use crate::model::{Model, RAM_BYTES};
+use crate::model::{place_of, Model, RAM_BYTES};
+use crate::wii::Kind;
 
 const CPU_HZ: u64 = Model::GameCube.hz();
 
 const BASE: u32 = 0x8000_0000;
 
-fn word(bytes: &[u8], at: usize) -> u32 {
+pub(crate) fn word(bytes: &[u8], at: usize) -> u32 {
     bytes
         .get(at..at + 4)
         .and_then(|b| b.try_into().ok())
         .map_or(0, u32::from_be_bytes)
+}
+
+/// The length of a program, by its first 0x100 bytes.
+pub(crate) fn program_bytes(layout: &[u8]) -> Result<usize, String> {
+    let ends = (0..18).map(|i| word(layout, i * 4).saturating_add(word(layout, 0x90 + i * 4)));
+    let length = ends.max().unwrap_or(0) as usize;
+    if length > RAM_BYTES {
+        return Err("damaged program".into());
+    }
+    Ok(length)
 }
 
 impl Console {
@@ -27,8 +38,10 @@ impl Console {
             Ok::<_, String>(data)
         };
         let head = read(&mut disc, 0, 0x2440)?;
-        if word(&head, 0x1C) != 0xC233_9F3D {
-            return Err("not a GameCube disc".into());
+        match (Kind::of(&head), self.hw.model) {
+            (Some(Kind::GameCube), Model::GameCube) => {}
+            (Some(Kind::Wii), Model::Wii) => return self.start_wii_disc(disc),
+            _ => return Err("not a GameCube disc".into()),
         }
         let program_at = word(&head, 0x420);
         let (files_at, files_bytes, files_max) =
@@ -37,14 +50,7 @@ impl Console {
             return Err("damaged list of files".into());
         }
         let layout = read(&mut disc, program_at, 0x100)?;
-        let length = (0..18)
-            .map(|i| word(&layout, i * 4).saturating_add(word(&layout, 0x90 + i * 4)))
-            .max()
-            .unwrap_or(0);
-        if length as usize > RAM_BYTES {
-            return Err("damaged program".into());
-        }
-        let program = read(&mut disc, program_at, length as usize)?;
+        let program = read(&mut disc, program_at, program_bytes(&layout)?)?;
         self.prepare();
         self.game.copy_from_slice(&head[..8]);
         self.start_program(&program)?;
@@ -102,7 +108,7 @@ impl Console {
         self.time_offset = u64::from(self.exi.clock) * (CPU_HZ / CYCLES_PER_TICK);
     }
 
-    fn start_program(&mut self, program: &[u8]) -> Result<(), String> {
+    pub(crate) fn start_program(&mut self, program: &[u8]) -> Result<(), String> {
         for i in 0..18 {
             let at = word(program, i * 4) as usize;
             let to = word(program, 0x48 + i * 4) & 0x3FFF_FFFF;
@@ -113,7 +119,7 @@ impl Console {
             let data = program
                 .get(at..at + bytes)
                 .ok_or("the program is cut short")?;
-            if to as usize + bytes > RAM_BYTES {
+            if place_of(to) + bytes > self.ram.len() {
                 return Err("the program does not fit into memory".into());
             }
             self.put_block(to, data);
@@ -122,13 +128,13 @@ impl Console {
         Ok(())
     }
 
-    fn put_block(&mut self, at: u32, data: &[u8]) {
+    pub(crate) fn put_block(&mut self, at: u32, data: &[u8]) {
         if let Some(block) = self.ram_block(at, data.len()) {
             block.copy_from_slice(data);
         }
     }
 
-    fn put_word(&mut self, at: u32, value: u32) {
+    pub(crate) fn put_word(&mut self, at: u32, value: u32) {
         self.put_block(at, &value.to_be_bytes());
     }
 }

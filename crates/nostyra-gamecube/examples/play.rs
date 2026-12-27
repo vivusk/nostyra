@@ -80,7 +80,9 @@ fn main() -> Result<(), String> {
     if file.ends_with(".dol") {
         console.start_dol(&std::fs::read(&file).map_err(|e| e.to_string())?)?;
     } else {
-        console.start_disc(Disc::open(Path::new(&file)).map_err(|e| e.to_string())?)?;
+        console = nostyra_gamecube_libretro::wii::start(
+            Disc::open(Path::new(&file)).map_err(|e| e.to_string())?,
+        )?;
     }
     // `CARD=file` is the card in the first slot; a new one is made if there is no file.
     let card = std::env::var("CARD").ok();
