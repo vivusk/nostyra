@@ -439,7 +439,7 @@ pub static FUNCTIONS: &[Function] = &[
     plain(0xA0B5_A7C2, "sceIoReadAsync", f::read_async),
     plain(0xA0CF_2FA4, "__sceSasSetKeyOff", m::key_off),
     plain(0xA11C_7026, "sceMpegAvcDecodeMode", v::set_format),
-    plain(0xA12A_0514, "sceIoSetAsyncCallback", u::nothing),
+    plain(0xA12A_0514, "sceIoSetAsyncCallback", f::set_async_callback),
     plain(0xA14F_40B2, "sceKernelVolatileMemTryLock", b::try_volatile),
     plain(0xA232_CBE6, "__sceSasSetTrianglarWave", m::set_wave),
     plain(0xA291_F107, "sceKernelMaxFreeMemSize", b::largest),

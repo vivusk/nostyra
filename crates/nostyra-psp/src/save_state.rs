@@ -9,7 +9,7 @@ use crate::system::THREADS;
 
 /// Goes up by one when a release changes what is saved. Never change or reorder the fields
 /// of a released version: add new ones as `since` the next version.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 impl SavedState for Console {
     const VERSION: u32 = VERSION;

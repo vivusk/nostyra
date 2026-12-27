@@ -1,5 +1,7 @@
 //! Threads that wait for each other, with calls as a program makes them.
 
+use nostyra_core_kit::SavedState;
+
 use super::*;
 use crate::system::desk::{Desk, DATA};
 
@@ -128,4 +130,69 @@ fn nobody_waits_for_lists_that_are_gone() {
         desk.call_as(other, ends, &[argument, 0]);
         assert!(!desk.waits(draws), "{wait} {ends}");
     }
+}
+
+/// As PPSSPP does it with the same calls.
+#[test]
+fn nobody_waits_for_lists_that_never_were() {
+    const NO_LIST: u32 = 0x8000_0100;
+    let mut desk = Desk::new();
+    for list in [0, 1, u32::MAX] {
+        for how in [0, 1] {
+            assert_eq!(desk.call("sceGeListSync", &[list, how]), NO_LIST);
+        }
+        assert_eq!(desk.call("sceGeListDeQueue", &[list]), NO_LIST);
+        assert_eq!(desk.call("sceGeListUpdateStallAddr", &[list, 0]), NO_LIST);
+    }
+    assert_eq!(desk.call("sceGeBreak", &[0]), 0x8000_0020);
+    assert_eq!(desk.call("sceGeDrawSync", &[2]), 0x8000_0107);
+}
+
+/// When and how often is what PPSSPP does with the same calls.
+#[test]
+fn callbacks_hear_when_files_are_finished() {
+    let mut desk = Desk::new();
+    let thread = desk.thread(0x20);
+    desk.become_thread(thread);
+    desk.console.write_bytes(DATA, b"ms0:/A.BIN\0");
+    let callback = desk.call("sceKernelCreateCallback", &[DATA, 0x0880_4000, 7]);
+    let heard = |desk: &mut Desk| {
+        let number = desk.number(thread);
+        assert_eq!(desk.console.kernel.current as usize, number);
+        let count = desk.call("sceKernelGetCallbackCount", &[callback]);
+        desk.call("sceKernelCancelCallback", &[callback]);
+        count
+    };
+    // A loaded state has no files that are open for writing.
+    desk.call("sceIoOpen", &[DATA, 0x602, 0o777]);
+    desk.pass(20_000);
+    let file = desk.returned(thread);
+    desk.become_thread(thread);
+    assert_eq!(desk.call("sceIoClose", &[file]), 0);
+    let file = desk.call("sceIoOpenAsync", &[DATA, 1, 0]);
+    let tell =
+        |desk: &mut Desk, file, callback| desk.call("sceIoSetAsyncCallback", &[file, callback, 5]);
+    assert_eq!(tell(&mut desk, file, callback), 0);
+    assert_eq!(heard(&mut desk), 0);
+    // A state in between changes nothing.
+    let mut state = vec![0; desk.console.state_size()];
+    assert!(desk.console.save_state(&mut state) && desk.console.load_state(&state));
+    desk.pass(20_000);
+    assert_eq!(heard(&mut desk), 1);
+    desk.pass(20_000);
+    assert_eq!(heard(&mut desk), 0);
+    // Not of what is finished already, but of everything that comes later.
+    assert_eq!(tell(&mut desk, file, callback), 0);
+    desk.pass(20_000);
+    assert_eq!(heard(&mut desk), 0);
+    desk.call("sceIoWaitAsync", &[file, 0]);
+    for name in ["sceIoReadAsync", "sceIoLseek32Async", "sceIoCloseAsync"] {
+        assert_eq!(desk.call(name, &[file, DATA, 0]), 0, "{name}");
+        desk.pass(20_000);
+        assert_eq!(desk.call("sceIoPollAsync", &[file, 0]), 0, "{name}");
+        assert_eq!(heard(&mut desk), 1, "{name}");
+    }
+    assert_eq!(tell(&mut desk, file, callback), errors::BAD_FILE);
+    let file = desk.call("sceIoOpenAsync", &[DATA, 1, 0]);
+    assert_eq!(tell(&mut desk, file, 0), errors::ILLEGAL_ARGUMENT);
 }

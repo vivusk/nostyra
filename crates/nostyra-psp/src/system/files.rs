@@ -3,7 +3,7 @@
 use super::dates::date;
 use super::threads::result;
 use super::utility::seconds;
-use super::{errors, own, text, text_of, wait, Handle, Wait, HANDLES};
+use super::{errors, object, own, text, text_of, wait, Handle, Wait, HANDLES};
 use crate::clock::{MICROSECOND, NEVER};
 use crate::console::Console;
 use crate::cpu::reg;
@@ -443,9 +443,29 @@ impl Console {
                 handle.busy_until = clock + handle.duration(bytes);
                 handle.result = result;
                 handle.has_result = true;
+                if handle.callback != 0 {
+                    handle.tells_at = handle.busy_until;
+                    let first = handle.tells_at.min(self.kernel.files_tell_at);
+                    self.kernel.files_tell_at = first;
+                }
                 0
             }
             Err(error) => error,
+        }
+    }
+
+    /// Tells the callbacks of files that are finished with something.
+    pub fn tell_of_files(&mut self) {
+        self.kernel.files_tell_at = NEVER;
+        for number in 0..HANDLES {
+            let handle = &mut self.kernel.handles[number];
+            if handle.tells_at > self.clock {
+                let first = handle.tells_at.min(self.kernel.files_tell_at);
+                self.kernel.files_tell_at = first;
+            } else if std::mem::take(&mut handle.tells_at) != 0 {
+                let (callback, argument) = (handle.callback, handle.argument);
+                self.notify(callback, argument);
+            }
         }
     }
 
@@ -673,7 +693,11 @@ fn fetch(c: &mut Console, number: u32, to: u32) -> u32 {
     handle.has_result = false;
     handle.busy_until = NEVER;
     if handle.closes {
-        *handle = Handle::default();
+        let old = std::mem::take(handle);
+        // The file is gone before its time has come.
+        if old.tells_at != 0 {
+            c.notify(old.callback, old.argument);
+        }
     }
     if to != 0 {
         c.write_long(to, value);
@@ -692,6 +716,12 @@ pub fn wait_async(c: &mut Console) -> u32 {
     let result = fetch(c, number, to);
     if until > clock {
         let with_callbacks = c.with_callbacks;
+        // It runs its callback before it goes on.
+        let handle = &mut c.kernel.handles[number as usize];
+        if with_callbacks && handle.tells_at != 0 {
+            handle.tells_at = clock;
+            c.tell_of_files();
+        }
         c.sleep(Wait {
             kind: wait::FILE,
             object: number,
@@ -712,6 +742,26 @@ pub fn poll_async(c: &mut Console) -> u32 {
         Ok(_) => fetch(c, number, to),
         Err(error) => error,
     }
+}
+
+/// Which callback hears when something in the background is finished. What is finished already
+/// is not told any more. All as PPSSPP does it with a program of our own.
+pub fn set_async_callback(c: &mut Console) -> u32 {
+    let (number, callback, argument) = (c.a(0), c.a(1), c.a(2));
+    if let Err(error) = c.handle(number) {
+        return error;
+    }
+    if c.kernel.object(object::CALLBACK, callback).is_none() {
+        return errors::ILLEGAL_ARGUMENT;
+    }
+    let clock = c.clock;
+    let handle = &mut c.kernel.handles[number as usize];
+    (handle.callback, handle.argument) = (callback, argument);
+    if handle.has_result && handle.busy_until > clock {
+        handle.tells_at = handle.busy_until;
+        c.kernel.files_tell_at = c.kernel.files_tell_at.min(handle.tells_at);
+    }
+    0
 }
 
 pub fn stat_async(c: &mut Console) -> u32 {

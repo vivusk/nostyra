@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use nostyra_core_kit::{SavedState, StateCodec, StateItem};
 
+use crate::atrac3plus::pieces::{Piece, PIECES};
 use crate::clock::{MICROSECOND, NEVER};
 use crate::console::Console;
 use crate::disc::Disc;
@@ -21,15 +22,17 @@ use crate::system::{Dialog, Interrupt, Kernel};
 
 /// What each version saves. Once a version is released its row stays: a changed one means that
 /// states of players can no longer be read.
-const LAYOUTS: [u64; VERSION as usize] = [0x178D_D656_0755_BF54];
+const LAYOUTS: [u64; VERSION as usize] = [0x178D_D656_0755_BF54, 0x8ADF_0CE5_CF5A_40BA];
 
 /// What a state, the picture and the sound come to, after the file of each version was loaded
 /// and everything in it has gone on for a while. Another number means that the emulation does
 /// something else than before: change it only if that was the aim. The files themselves never
 /// change.
-const AFTERWARDS: [u64; VERSION as usize] = [0x799B_939F_9541_0BFE];
+const AFTERWARDS: [u64; VERSION as usize] = [0x799B_939F_9541_0BFE, 0xBFD0_3CEE_A562_5082];
 
 const SONG: &[u8] = include_bytes!("../tests/atrac3/shared.at3");
+/// One in ATRAC3+, which states have since version 2.
+const PLUS_SONG: Piece = PIECES[0];
 
 /// All that the sample needs of the main memory, with the film at its start.
 const RESERVED: [u32; 2] = [0x0894_0000, 0x0016_0000];
@@ -46,12 +49,15 @@ const SAMPLES: u32 = DATA + 0x9000;
 const MIXED: u32 = DATA + 0xA000;
 const ASK: u32 = DATA + 0xC000;
 const TYPED: u32 = DATA + 0xD000;
+const PLUS_MUSIC: u32 = DATA + 0x1_0000;
+const SOUND: u32 = DATA + 0x1_8000;
 
 /// Functions of the program: one that only goes back, and one that plays sound for ever.
 const GOES_BACK: u32 = CODE;
 const PLAYS: u32 = CODE + 0x40;
 const GRAIN: u32 = 256;
-/// The number of the song, behind one place for ATRAC3+.
+/// The numbers of the songs.
+const PLUS_PIECE: u32 = 0;
 const PIECE: u32 = 1;
 
 const CROSS: u32 = 0x4000;
@@ -80,6 +86,15 @@ fn state(console: &mut Console) -> Vec<u8> {
     state
 }
 
+/// Only what this version saves, so that it stays the same with later ones.
+fn fields(console: &mut Console, version: u32) -> Vec<u8> {
+    let mut size = StateCodec::measure(0, version);
+    console.sync_state(&mut size, 0);
+    let mut fields = vec![0; size.position()];
+    console.sync_state(&mut StateCodec::save(&mut fields, 0, version), 0);
+    fields
+}
+
 fn hash(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xCBF2_9CE4_8422_2325, |hash, &byte| {
         (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01B3)
@@ -99,8 +114,8 @@ fn item(item: &mut impl StateItem) -> Vec<u8> {
     bytes(|codec| codec.item(&mut **item.borrow_mut()))
 }
 
-/// Everything but the main memory, by its name.
-fn parts(console: &mut Console) -> Vec<(&'static str, Vec<u8>)> {
+/// Everything but the main memory that this version saves, by its name.
+fn parts(console: &mut Console, version: u32) -> Vec<(&'static str, Vec<u8>)> {
     let scratch = console.bus.scratch.to_vec();
     let video = {
         let ge = RefCell::new(&mut console.bus.ge);
@@ -177,6 +192,11 @@ fn parts(console: &mut Console) -> Vec<(&'static str, Vec<u8>)> {
         music,
         music_places,
     );
+    if version >= 2 {
+        parts.push(("ATRAC3+", item(&mut kernel.music[0])));
+        parts.push(("callbacks of files", item(&mut kernel.files_tell_at)));
+        parts.push(("sound of films", item(&mut *kernel.film.sound)));
+    }
     parts
 }
 
@@ -210,7 +230,7 @@ fn states_written_by_every_version_go_on() {
         let mut console = console();
         // Before there is a program.
         let program = std::mem::take(&mut console.kernel);
-        let fresh = parts(&mut console);
+        let fresh = parts(&mut console, version);
         console.kernel = program;
         assert!(console.load_state(&saved), "version {version}");
         if version == VERSION {
@@ -223,7 +243,7 @@ fn states_written_by_every_version_go_on() {
                 changed[0]
             );
         }
-        let now = parts(&mut console).into_iter().zip(fresh);
+        let now = parts(&mut console, version).into_iter().zip(fresh);
         let untouched = now.filter(|((_, now), (_, fresh))| now == fresh);
         let untouched: Vec<_> = untouched.map(|((name, _), _)| name).collect();
         assert!(untouched.is_empty(), "{untouched:?} as at power-on");
@@ -260,7 +280,11 @@ fn go_on(mut console: Console, version: u32) -> u64 {
 
     let mut desk = Sample::with(console);
     // The song and the film go on.
-    assert_eq!(desk.music(), (0, 1024));
+    assert_eq!(desk.music(PIECE), (0, 1024));
+    if version >= 2 {
+        assert_eq!(desk.music(PLUS_PIECE), (0, 2048));
+        desk.film_sound(3);
+    }
     assert!(desk.film(3) > 0, "version {version}: no film");
     // The keyboard has what was typed, and takes more.
     for pad in [0, RIGHT, 0, CROSS, 0, START].into_iter().chain([0; 13]) {
@@ -269,7 +293,7 @@ fn go_on(mut console: Console, version: u32) -> u64 {
     let console = &mut desk.desk.console;
     assert_eq!(console.read_bytes(TYPED, 10), *b"q\0q\0w\0e\0\0\0");
 
-    let mut after = state(console).split_off(16);
+    let mut after = fields(console, version);
     after.extend(pictures.into_iter().flat_map(u64::to_le_bytes));
     after.extend(heard.into_iter().flat_map(i16::to_le_bytes));
     hash(&after)
@@ -343,8 +367,8 @@ impl Sample {
     }
 
     /// Decodes a block of the song: the result, and how many samples there are.
-    fn music(&mut self) -> (u32, u32) {
-        let arguments = [PIECE, HEARD, WORDS, WORDS + 4, WORDS + 8];
+    fn music(&mut self, piece: u32) -> (u32, u32) {
+        let arguments = [piece, HEARD, WORDS, WORDS + 4, WORDS + 8];
         let result = self.make("sceAtracDecodeData", &arguments);
         (result, self.desk.console.read_word(WORDS))
     }
@@ -362,6 +386,22 @@ impl Sample {
             shown += self.desk.console.read_word(POINTER + 4) as usize;
         }
         shown
+    }
+
+    /// Decodes a block of the other song as sound of the film.
+    fn film_sound(&mut self, number: usize) {
+        let mut sound = vec![0x0F, 0xD0, 0x28, (PLUS_SONG.size / 8 - 1) as u8, 0, 0, 0, 0];
+        sound.extend(PLUS_SONG.blocks().nth(number).unwrap());
+        self.desk.console.write_bytes(SOUND, &sound);
+        self.desk.console.write_word(WORDS + 16, SOUND);
+        self.desk.console.write_word(WORDS + 20, sound.len() as u32);
+        self.make("sceMpegAtracDecode", &[films::HANDLE, WORDS, HEARD, 1]);
+        assert!(self
+            .desk
+            .console
+            .read_bytes(HEARD, 8192)
+            .iter()
+            .any(|&byte| byte != 0));
     }
 
     /// One picture of the keyboard.
@@ -535,8 +575,8 @@ impl Sample {
         let piece = self.make("sceAtracSetHalfwayBufferAndGetID", &[MUSIC, 1000, 0x1000]);
         assert_eq!(piece, PIECE);
         self.make("sceAtracSetLoopNum", &[PIECE, 2]);
-        assert_eq!(self.music(), (0, 955));
-        assert_eq!(self.music(), (0, 1024));
+        assert_eq!(self.music(PIECE), (0, 955));
+        assert_eq!(self.music(PIECE), (0, 1024));
         // Some more of it, for whoever loads this.
         let words = [WORDS, WORDS + 4, WORDS + 8];
         self.make(
@@ -548,6 +588,14 @@ impl Sample {
         assert!(room >= 1000, "{room}");
         self.desk.console.write_bytes(to, more);
         self.make("sceAtracAddStreamData", &[PIECE, room]);
+
+        let file = PLUS_SONG.file;
+        self.desk.console.write_bytes(PLUS_MUSIC, file);
+        let piece = self.make("sceAtracSetDataAndGetID", &[PLUS_MUSIC, file.len() as u32]);
+        assert_eq!(piece, PLUS_PIECE);
+        for length in [2048 - 368, 2048] {
+            assert_eq!(self.music(PLUS_PIECE), (0, length));
+        }
     }
 
     fn open_keyboard(&mut self) {
@@ -674,6 +722,7 @@ fn write_state_of_this_version() {
     sample.make_sound();
     films::open(&mut sample.desk.console, sample.film.len() as u32);
     assert!(sample.film(6) > 0);
+    sample.film_sound(2);
     // Some more than it takes.
     films::feed(&mut sample.desk.console, &sample.film, 4);
     sample.open_keyboard();
@@ -685,6 +734,8 @@ fn write_state_of_this_version() {
     sample.make_objects();
     sample.make_calls();
     sample.make("sceIoReadAsync", &[file, WORDS + 0x800, 0x700]);
+    let hears = sample.make("sceKernelCreateCallback", &[NAME, GOES_BACK, 8]);
+    sample.make("sceIoSetAsyncCallback", &[file, hears, 9]);
     sample.wait("sceIoWaitAsync", &[file, WORDS + 0x40]);
     let list = sample.stall_list();
     sample.write_code(list);

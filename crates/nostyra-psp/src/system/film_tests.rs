@@ -2,6 +2,7 @@
 
 use super::super::dialog_tests::call;
 use super::*;
+use crate::atrac3plus::pieces::PIECES;
 use crate::h264::streams::{pictures, STREAMS};
 use nostyra_core_kit::SavedState;
 
@@ -423,4 +424,29 @@ fn a_film_says_which_levels_its_colours_have() {
     assert_eq!(colour([16, 128, 128], true), [16; 3]);
     assert_eq!(colour([255, 128, 128], true), [255; 3]);
     assert_eq!(colour([81, 90, 240], false), [254, 0, 0]);
+}
+
+#[test]
+fn sound_is_decoded() {
+    let mut c = super::super::idle_console();
+    for piece in PIECES {
+        let sides = if piece.is_single { 0x24 } else { 0x28 };
+        let size = piece.size / 8 - 1;
+        let head = [0x0F, 0xD0, sides | (size >> 8) as u8, size as u8];
+        call(&mut c, "sceMpegFlushAllStream", &[HANDLE]);
+        c.write_word(SOUND_UNIT + 16, SOUND_BYTES);
+        c.write_word(SOUND_UNIT + 20, 8 + piece.size as u32);
+        let mut decode = |head: [u8; 4], block: &[u8]| {
+            c.write_bytes(SOUND_BYTES, &[&head[..], &[0; 4], block].concat());
+            let arguments = [HANDLE, SOUND_UNIT, TO, 1];
+            assert_eq!(call(&mut c, "sceMpegAtracDecode", &arguments), 0);
+            c.read_bytes(TO, SOUND_OUTPUT as usize)
+        };
+        let heard: Vec<u8> = piece.blocks().flat_map(|it| decode(head, it)).collect();
+        let samples = piece.decode().0.into_iter().flatten();
+        assert!(heard.into_iter().eq(samples.flat_map(i16::to_le_bytes)));
+        // What is something else is silent after the end of the last piece.
+        let ends = [0; 2].map(|_| decode([0; 4], piece.file));
+        assert_eq!(ends[1][1000..], [0; 7192]);
+    }
 }
