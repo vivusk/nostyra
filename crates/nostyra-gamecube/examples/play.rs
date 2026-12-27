@@ -101,6 +101,11 @@ fn main() -> Result<(), String> {
         gpu.expect(&std::fs::read(path).unwrap_or_default());
     }
     let shots = std::env::var("SHOTS").ok();
+    // `FROM=3000` says nothing before that field.
+    let from: u64 = std::env::var("FROM")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0);
     // `THREAD=1` draws beside the machine; the times are then those of the whole.
     let mut drawing = None;
     if std::env::var("THREAD").is_ok() {
@@ -176,7 +181,7 @@ fn main() -> Result<(), String> {
             wait += start.elapsed().as_secs_f64() * 1000.0;
             worst = worst.max(ran + drawn);
         }
-        if field % every == 0 {
+        if field % every == 0 && field >= from {
             let (c, l) = (console.counts, console.gx.load);
             let per = |a: u64, b: u64| (a - b) as f64 / every as f64;
             println!(

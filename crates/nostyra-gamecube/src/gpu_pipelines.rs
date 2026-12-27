@@ -44,6 +44,7 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) at: vec2<f32> 
     default: { return x; }
   }
 }
+// The three bytes of a depth lie where red, green and blue are in a copy of colours.
 @fragment fn depths(in: Out) -> @location(0) vec4<f32> {
   let size = vec2<f32>(textureDimensions(depth));
   let z = u32(clamp(textureLoad(depth, vec2<i32>(in.at * size), 0) * 16777216.0, 0.0, 16777215.0));
@@ -51,11 +52,11 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) at: vec2<f32> 
   let middle = f32((z >> 8u) & 255u) / 255.0;
   let low = f32(z & 255u) / 255.0;
   switch (c.how.x) {
-    case 3u, 11u: { return vec4<f32>(middle, middle, middle, high); }
+    case 3u, 11u: { return vec4<f32>(high, high, high, middle); }
     case 6u: { return vec4<f32>(high, middle, low, 1.0); }
     case 9u: { return vec4<f32>(middle); }
     case 10u: { return vec4<f32>(low); }
-    case 12u: { return vec4<f32>(low, low, low, middle); }
+    case 12u: { return vec4<f32>(middle, middle, middle, low); }
     default: { return vec4<f32>(high); }
   }
 }
