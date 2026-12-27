@@ -9,8 +9,12 @@ pub use boot::start;
 mod di;
 mod es;
 mod fs;
+mod hands;
+pub use hands::Grip;
 mod ios;
 mod ipc;
+mod kd;
+mod messages;
 pub mod nand;
 mod partition;
 pub mod radio;
@@ -18,6 +22,8 @@ mod saves;
 pub use saves::Saves;
 mod settings;
 mod stm;
+
+use nostyra_core_kit::Input;
 
 use crate::console::Console;
 use ipc::Mailbox;
@@ -35,10 +41,14 @@ const CYCLES_PER_COUNT: u64 = 384;
 const MAIL: u32 = 1 << 30;
 const REGISTERS: usize = 0x400 / 4;
 
+/// `RETRO_DEVICE_NONE`.
+pub const NO_DEVICE: std::ffi::c_uint = 0;
+
 pub struct Wii {
     registers: [u32; REGISTERS],
     mailbox: Mailbox,
     pub ios: ios::Ios,
+    pub hands: [hands::Hand; radio::REMOTES],
 }
 
 impl Default for Wii {
@@ -50,6 +60,7 @@ impl Default for Wii {
             registers,
             mailbox: Mailbox::default(),
             ios: ios::Ios::default(),
+            hands: hands::hands(),
         }
     }
 }
@@ -79,6 +90,19 @@ fn moved_device(at: u32) -> Option<u32> {
 }
 
 impl Console {
+    /// One field with these controls. A player whose controller is not plugged in holds a
+    /// remote without batteries.
+    pub fn hold_remotes(&mut self, input: &Input, grip: Grip) {
+        let Some(wii) = &mut self.wii else {
+            return;
+        };
+        for (number, hand) in wii.hands.iter_mut().enumerate() {
+            let is_there = input.devices[number] != NO_DEVICE && grip != Grip::Nothing;
+            let held = is_there.then(|| hand.hold(number, input, grip));
+            wii.ios.radio.hold(number, held);
+        }
+    }
+
     /// For measuring: how remote `number` is held, its buttons as in a report.
     pub fn hold_remote(&mut self, number: usize, buttons: u16, pointer: Option<[f32; 2]>) {
         if let Some(wii) = &mut self.wii {

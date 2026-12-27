@@ -11,10 +11,10 @@ use nostyra_core_kit::{
 use crate::disc::Disc;
 use crate::player::{Player, CARD_FILE};
 use crate::sound::RATE;
+use crate::wii::{Grip, NO_DEVICE};
 
 const SCALE_OPTION: &CStr = c"nostyra_gamecube_resolution";
-/// `RETRO_DEVICE_NONE`.
-const NO_DEVICE: c_uint = 0;
+const GRIP_OPTION: &CStr = c"nostyra_gamecube_wii_controls";
 
 /// The controller's bits for the libretro buttons: B, Y, Select, Start, up, down, left,
 /// right, A, X, L, R. Z is above the right trigger.
@@ -55,13 +55,21 @@ impl Machine for Player {
     const LOADS_BY_PATH: bool = true;
     const HAS_STICKS: bool = true;
     const HAS_TRIGGERS: bool = true;
+    /// Where a Wii Remote points.
+    const HAS_POINTER: bool = true;
     const HAS_RUMBLE: bool = true;
     const HAS_DISCS: bool = true;
     const CHANGES_FRAME_RATE: bool = true;
     /// With the pictures that the graphics chip has.
     const STATE_SIZE_CHANGES: bool = true;
     const OPTIONS: &'static [(&'static CStr, &'static CStr)] =
-        &[(SCALE_OPTION, c"Resolution; 1x|2x|3x|4x")];
+        &[
+            (SCALE_OPTION, c"Resolution; 1x|2x|3x|4x"),
+            (
+                GRIP_OPTION,
+                c"Wii controls; Wii Remote and Nunchuk|Wii Remote|Wii Remote sideways|GameCube controller",
+            ),
+        ];
 
     fn load(_: &Content<'_>, _: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Self> {
         None
@@ -72,7 +80,9 @@ impl Machine for Player {
         let scale = (startup.option)(SCALE_OPTION)
             .and_then(|scale| scale.trim_end_matches('x').parse().ok())
             .unwrap_or(1);
-        Self::open(path.as_ref(), scale)
+        let mut player = Self::open(path.as_ref(), scale)?;
+        player.grip = (startup.option)(GRIP_OPTION).map_or(Grip::default(), |name| Grip::of(&name));
+        Ok(player)
     }
 
     fn av_info(player: Option<&Self>) -> AvInfo {
@@ -103,9 +113,12 @@ impl Machine for Player {
     }
 
     fn step(&mut self, input: &Input, _: Outputs) {
+        self.console.hold_remotes(input, self.grip);
+        // The Wii has the sockets too, but nobody holds two controllers.
+        let uses_pads = self.console.wii.is_none() || self.grip == Grip::Nothing;
         for (port, pad) in self.console.hw.pads.iter_mut().enumerate() {
             let pressed = |button: usize| input.pads[port] >> button & 1 != 0;
-            pad.plugged = input.devices[port] != NO_DEVICE;
+            pad.plugged = input.devices[port] != NO_DEVICE && uses_pads;
             pad.buttons = PAD_BITS
                 .iter()
                 .enumerate()
@@ -185,7 +198,8 @@ impl Machine for Player {
     fn rumble(&self) -> [[u16; 2]; MAX_PORTS] {
         let mut rumble = [[0; 2]; MAX_PORTS];
         for (port, strengths) in rumble.iter_mut().enumerate().take(4) {
-            if self.console.shakes(port) {
+            let wii = self.console.wii.as_ref();
+            if self.console.shakes(port) || wii.is_some_and(|wii| wii.ios.radio.rumbles(port)) {
                 strengths[0] = 0xFFFF;
             }
         }
@@ -247,5 +261,20 @@ mod tests {
         assert_eq!(trigger(0x2000, true, false), 0x40);
         assert!(trigger(0, false, true) < CLICK_FROM);
         assert_eq!(trigger(0, false, false), 0);
+    }
+
+    #[test]
+    fn the_options_have_the_names_of_the_grips() {
+        let option = Player::OPTIONS
+            .iter()
+            .find(|(name, _)| *name == GRIP_OPTION);
+        let text = option
+            .and_then(|(_, text)| text.to_str().ok())
+            .unwrap_or("");
+        let names: Vec<&str> = text
+            .trim_start_matches("Wii controls; ")
+            .split('|')
+            .collect();
+        assert_eq!(names, Grip::NAMES.map(|(name, _)| name));
     }
 }

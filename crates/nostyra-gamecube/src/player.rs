@@ -18,7 +18,7 @@ use crate::model::Model;
 #[cfg(target_arch = "wasm32")]
 use crate::page::{self, Drawing};
 use crate::peek::Answers;
-use crate::wii::Saves;
+use crate::wii::{Grip, Saves};
 
 /// Seconds from 1970 to 2000, where the console's clock begins.
 const TO_2000: i64 = 946_684_800;
@@ -56,6 +56,7 @@ pub struct Player {
     kept: Kept,
     /// The Wii's saves.
     pub saves: Saves,
+    pub grip: Grip,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -131,6 +132,7 @@ impl Player {
             moment: 0,
             kept: Kept::default(),
             saves: Saves::default(),
+            grip: Grip::default(),
         })
     }
 

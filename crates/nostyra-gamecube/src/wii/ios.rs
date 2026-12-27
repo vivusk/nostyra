@@ -66,6 +66,9 @@ pub enum Open {
     StmButtons,
     /// The Bluetooth chip.
     Radio,
+    /// WiiConnect24, and its clock.
+    Messages,
+    WorldTime,
 }
 
 /// What comes back, and after how many cycles. `None` if not now.
@@ -161,6 +164,8 @@ impl Ios {
             "/dev/stm/immediate" => Open::Stm,
             "/dev/stm/eventhook" => Open::StmButtons,
             "/dev/usb/oh1/57e/305" => Open::Radio,
+            "/dev/net/kd/request" => Open::Messages,
+            "/dev/net/kd/time" => Open::WorldTime,
             _ if path.starts_with("/dev/") => {
                 console.note(|| format!("no {path}"));
                 return error::NOT_THERE;
@@ -232,6 +237,8 @@ impl Ios {
                 None
             }
             Open::Radio => self.radio(console, call, order),
+            Open::Messages => soon(self.messages(console, call)),
+            Open::WorldTime => soon(self.world_time(console, call)),
         }
     }
 }

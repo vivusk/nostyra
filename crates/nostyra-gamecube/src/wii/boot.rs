@@ -86,6 +86,7 @@ impl Console {
             wide: false,
         };
         settings::fill(&mut wii.ios.nand, choices);
+        super::messages::fill(&mut wii.ios.nand);
         wii.ios.title = title;
         wii.ios.partitions = partitions;
         if let Some(number) = chosen {

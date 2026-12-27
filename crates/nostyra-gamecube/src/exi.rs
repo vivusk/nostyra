@@ -128,6 +128,12 @@ impl Exi {
 }
 
 impl Console {
+    /// What the console's clock says: seconds from the start of the year 2000.
+    pub fn clock_seconds(&self) -> u32 {
+        let gone = (self.now() / self.hw.model.hz()) as u32;
+        self.exi.clock.wrapping_add(gone)
+    }
+
     pub fn exi_write(&mut self, at: u32, value: u32) {
         let number = ((at & 0x3F) / 0x14) as usize;
         let address_bits = match self.hw.model {
@@ -254,9 +260,7 @@ impl Console {
             return 0;
         }
         if at == CLOCK {
-            let gone = (self.now() / self.hw.model.hz()) as u32;
-            let seconds = self.exi.clock.wrapping_add(gone);
-            return seconds.to_be_bytes()[(position & 3) as usize];
+            return self.clock_seconds().to_be_bytes()[(position & 3) as usize];
         }
         if (JAPANESE..SETTINGS).contains(&at) {
             let (from, data) = if at < LETTERS {
