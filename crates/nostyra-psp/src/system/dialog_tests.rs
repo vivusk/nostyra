@@ -857,6 +857,8 @@ fn names_can_be_typed() {
     let buttons = [CROSS, SELECT, RIGHT, CROSS, START];
     assert_eq!(typed(1, "", usual, &buttons), done("12"));
     assert_eq!(typed(8, "", usual, &[CROSS, START]), done("Q"));
+    // Letters and digits are on the same page.
+    assert_eq!(typed(9, "", usual, &[CROSS, 0x10, CROSS, START]), done("Q1"));
     // Names in Japanese.
     let buttons = [CROSS, RIGHT, CROSS, SELECT, CROSS, START];
     assert_eq!(typed(0x1000, "ゆ", usual, &buttons), done("ゆさしぢ"));

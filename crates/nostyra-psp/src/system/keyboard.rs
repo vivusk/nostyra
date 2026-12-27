@@ -172,6 +172,15 @@ fn first_key(page: u32, kinds: u32) -> Option<usize> {
     places.next()
 }
 
+/// The page with the most keys that the program wants, the first one of those.
+fn largest_page(kinds: u32) -> u32 {
+    let count = |&page: &u32| {
+        let places = 0..COLUMNS * ROWS;
+        places.filter(|&it| key(page, it, kinds).is_some()).count()
+    };
+    (0..PAGES.len() as u32).rev().max_by_key(count).unwrap_or(0)
+}
+
 /// The next page with a key that no page before it has.
 fn next_page(page: u32, kinds: u32) -> u32 {
     let count = PAGES.len() as u32;
@@ -339,7 +348,7 @@ pub fn start_keyboard(c: &mut Console) -> u32 {
     let text = whole(&text);
     c.kernel.typed = [0; MOST_LETTERS];
     c.kernel.typed[..text.len()].copy_from_slice(text);
-    let page = next_page(PAGES.len() as u32 - 1, request.kinds);
+    let page = largest_page(request.kinds);
     c.kernel.keyboard.values[value::PAGE] = page;
     c.kernel.keyboard.chosen = first_key(page, request.kinds).unwrap_or(0) as u32;
     0
