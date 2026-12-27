@@ -3,12 +3,14 @@
 //! buttons (A B X Y L R L2 R2 L3 R3 START SELECT UP DOWN LEFT RIGHT), sticks (LX LY RX RY from
 //! -1 to 1, right and down) and a finger on the picture. `SHOTS=folder` keeps every
 //! `EVERY`-th picture, `GRIP=name` chooses the Wii's controls, `SOUND=file` keeps the sound,
-//! `WIDE=1` is a television of 16:9.
+//! `WIDE=1` is a television of 16:9. `CLOCK=0` starts the console's clock at that second of
+//! the year 2000 and not at today's time, for runs that have to come out the same.
 
 use std::io::Write;
 use std::path::Path;
 
 use nostyra_core_kit::{Machine, Outputs, SavedState};
+use nostyra_gamecube_libretro::console::CYCLES_PER_TICK;
 use nostyra_gamecube_libretro::player::Player;
 use nostyra_gamecube_libretro::wii::Grip;
 
@@ -41,6 +43,12 @@ fn main() -> Result<(), String> {
     let every: u64 = setting("EVERY").and_then(|n| n.parse().ok()).unwrap_or(60);
     let mut player = Player::open(Path::new(&file), 1, setting("WIDE").is_some())?;
     player.grip = setting("GRIP").map_or(Grip::default(), |name| Grip::of(&name));
+    if let Some(clock) = setting("CLOCK").and_then(|n| n.parse().ok()) {
+        let console = &mut player.console;
+        let ticks = console.hw.model.hz() / CYCLES_PER_TICK;
+        console.exi.clock = clock;
+        console.time_offset = u64::from(clock) * ticks;
+    }
     if let Some(folder) = &folder {
         player.set_save_directory(Path::new(folder));
     }
@@ -64,10 +72,14 @@ fn main() -> Result<(), String> {
             println!("{field}: {message}");
         }
         sound.append(player.audio());
-        if let (Some(shots), 0) = (setting("SHOTS"), field % every) {
+        // The picture of the field before, which was waited for.
+        if let (Some(shots), 1.., 0) = (setting("SHOTS"), field - 1, (field - 1) % every) {
             let shown = &player.shown;
-            let path = format!("{shots}/{field:06}.ppm");
+            let path = format!("{shots}/{:06}.ppm", field - 1);
             save(&path, &shown.pixels, shown.size).map_err(|e| e.to_string())?;
+        }
+        if field % every == 0 {
+            player.state_size();
         }
         if let (Some(path), true) = (setting("KEEP"), middle == Some(field)) {
             keep(&mut player, &format!("{path}.{field}"))?;
