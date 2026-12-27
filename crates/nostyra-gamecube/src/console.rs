@@ -13,9 +13,9 @@ pub const CPU_HZ: u64 = 486_000_000;
 pub const CYCLES_PER_TICK: u64 = 12;
 /// A field has 262.5 lines, 59.94 fields a second.
 pub const CYCLES_PER_LINE: u64 = 30_888;
-/// What an instruction costs. The real processor needs about one or two cycles each,
-/// with its waits for memory.
-pub const CYCLES_PER_INSTRUCTION: i32 = 2;
+/// What an instruction costs. The real processor does up to two at once and then waits
+/// for memory; with two cycles each, the sound of a game's film had gaps.
+pub const CYCLES_PER_INSTRUCTION: i32 = 1;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Event {
@@ -167,6 +167,7 @@ impl Console {
         #[cfg(not(all(target_arch = "aarch64", unix)))]
         self.interpret();
         self.run_commands();
+        self.run_dsp();
         let now = self.now();
         for event in EVENTS {
             if self.due[event as usize] <= now {

@@ -232,7 +232,7 @@ impl Console {
         if self.hw.get32(AI) & 1 == 0 {
             return 0;
         }
-        ((self.now() - self.dsp.stream_since) / (CPU_HZ / 48_000)) as u32
+        ((self.now() - self.dsp.stream_since) / crate::dsp::CYCLES_PER_STREAM_SAMPLE) as u32
     }
 
     /// The next line of the picture begins.

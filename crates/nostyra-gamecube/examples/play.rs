@@ -52,6 +52,22 @@ fn save(path: &str, size: [u32; 2], pixels: &[u8]) -> std::io::Result<()> {
     std::fs::write(path, data)
 }
 
+/// Writes sound that every player opens.
+fn save_sound(path: &str, rate: u32, samples: &[i16]) -> std::io::Result<()> {
+    let bytes = samples.len() as u32 * 2;
+    let mut data = b"RIFF".to_vec();
+    data.extend((bytes + 36).to_le_bytes());
+    data.extend(b"WAVEfmt \x10\0\0\0\x01\0\x02\0");
+    data.extend(rate.to_le_bytes());
+    data.extend((rate * 4).to_le_bytes());
+    data.extend(b"\x04\0\x10\0data");
+    data.extend(bytes.to_le_bytes());
+    // The console's buffer has the right side first.
+    let sides = samples.as_chunks::<2>().0.iter().flat_map(|s| [s[1], s[0]]);
+    data.extend(sides.flat_map(i16::to_le_bytes));
+    std::fs::write(path, data)
+}
+
 fn main() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
     let file = args.next().ok_or("which file?")?;
@@ -80,6 +96,7 @@ fn main() -> Result<(), String> {
         })
         .collect();
     console.gx.recorder.on = gpu.is_some();
+    console.dsp.record = std::env::var("SOUND").is_ok();
     #[cfg(all(target_arch = "aarch64", unix))]
     if std::env::var("JIT").as_deref() != Ok("0") {
         console.jit = nostyra_gamecube::jit::Jit::new().map(Box::new);
@@ -196,12 +213,17 @@ fn main() -> Result<(), String> {
         );
     }
     println!("text: {}", console.exi.text);
-    let log = &console.dsp.log;
     println!(
-        "{} words to the DSP: {:08X?}",
-        log.len(),
-        &log[..log.len().min(60)]
+        "sound processor: {} M instructions, does not know {:04X?}",
+        console.dsp.core.instructions / 1_000_000,
+        console.dsp.unknown()
     );
+    // `SOUND=file` keeps the sound.
+    if let Ok(path) = std::env::var("SOUND") {
+        let samples = &console.dsp.samples;
+        let rate = console.dsp.rate(&console.hw);
+        save_sound(&path, rate, samples).map_err(|e| e.to_string())?;
+    }
     println!("stages: {:?}", console.gx.load.stages);
     Ok(())
 }
