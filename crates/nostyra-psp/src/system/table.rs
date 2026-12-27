@@ -14,12 +14,14 @@ use super::files as f;
 use super::film as v;
 use super::fonts as e;
 use super::graphics as g;
+use super::heads as i;
 use super::keyboard as z;
 use super::locals as y;
 use super::locks as k;
 use super::mail as l;
 use super::mixer as m;
 use super::music as n;
+use super::pictures as j;
 use super::pipes as p;
 use super::pools as o;
 use super::report as r;
@@ -95,6 +97,7 @@ pub static FUNCTIONS: &[Function] = &[
     plain(0x099E_F33C, "sceFontFindOptimumFont", e::find_nearest),
     plain(0x0AFD_0D8B, "scePowerIsBatteryExist", u::one),
     plain(0x0B58_8501, "sceCtrlReadLatch", u::latch),
+    plain(0x0BA5_14E5, "scePsmfGetVideoInfo", i::picture_size),
     plain(0x0BF6_08FB, "sceGeRestoreContext", q::restore_context),
     plain(0x0C10_6E53, "sceKernelRegisterThreadEventHandler", x::register),
     plain(0x0D5B_C6D2, "sceUtilityLoadUsbModule", u::nothing),
@@ -140,6 +143,7 @@ pub static FUNCTIONS: &[Function] = &[
     plain(0x20FF_F560, "sceKernelCreateVTimer", w::create),
     plain(0x2103_8913, "sceDisplayIsVsync", u::nothing),
     plain(0x210E_AB3A, "sceDisplayGetAccumulatedHcount", g::count_lines),
+    plain(0x211A_057C, "sceMpegAvcQueryYCbCrSize", j::levels_size),
     plain(0x21FF_80E4, "sceMpegQueryStreamOffset", v::offset),
     plain(0x237D_BD4F, "sceKernelAllocPartitionMemory", b::allocate),
     plain(0x23C3_1FFE, "scePowerVolatileMemLock", b::lock_volatile),
@@ -173,6 +177,7 @@ pub static FUNCTIONS: &[Function] = &[
     plain(0x30FD_48F0, "sceKernelPollEventFlag", s::poll_event_flag),
     plain(0x311C_87FB, "sceKernelStopUnloadSelfModuleWithStatus", t::exit_and_delete),
     plain(0x3166_8BAA, "sceAtracGetChannel", n::sides),
+    plain(0x31BD_0272, "sceMpegAvcCsc", j::convert),
     plain(0x31C4_BAA8, "sceDisplayGetBrightness", q::brightness),
     plain(0x3251_EA56, "sceIoPollAsync", f::poll_async),
     open(0x328C_546A, "sceKernelWaitEventFlagCB", s::wait_event_flag),
@@ -249,6 +254,7 @@ pub static FUNCTIONS: &[Function] = &[
     plain(0x4AEC_D179, "sceUtilityGamedataInstallUpdate", z::update_missing),
     plain(0x4B1B_5E82, "sceRtcCheckValid", c::check),
     plain(0x4B85_C861, "sceUtilityOskUpdate", z::update_keyboard),
+    plain(0x4BC9_BDE0, "scePsmfSpecifyStream", i::choose),
     plain(0x4C06_E472, "sceGeContinue", g::go_on),
     plain(0x4C14_5944, "sceKernelReferLwMutexStatusByID", k::refer_light_by_uid),
     plain(0x4CFA_57B0, "sceRtcGetCurrentClock", c::current_date),
@@ -310,6 +316,7 @@ pub static FUNCTIONS: &[Function] = &[
     plain(0x64D4_540E, "sceKernelReferThreadProfiler", u::nothing),
     plain(0x64D5_0C56, "sceUtilityUnloadNetModule", u::nothing),
     plain(0x6652_B8CA, "sceKernelSetAlarm", t::set_alarm),
+    plain(0x6717_9B1B, "sceMpegAvcInitYCbCr", j::start_levels),
     plain(0x67AF_3428, "sceUtilityMsgDialogShutdownStart", d::end_message),
     plain(0x67F1_7ED7, "sceFontNewLib", e::new_library),
     plain(0x681E_61A7, "sceFontFindFont", e::find),
@@ -317,6 +324,7 @@ pub static FUNCTIONS: &[Function] = &[
     plain(0x6876_60FA, "sceCtrlGetIdleCancelThreshold", q::idle),
     plain(0x6896_3324, "sceIoLseek32", f::seek_short),
     plain(0x68A4_6B95, "__sceSasGetEndFlag", m::ended),
+    plain(0x68D4_2328, "scePsmfGetNumberOfSpecificStreams", i::streams_of),
     open(0x68DA_9E36, "sceKernelDelayThreadCB", t::delay),
     plain(0x6A27_74F3, "sceCtrlSetSamplingCycle", q::set_pad_cycle),
     plain(0x6A63_8D83, "sceIoRead", f::read),
@@ -438,7 +446,7 @@ pub static FUNCTIONS: &[Function] = &[
     plain(0xA089_ECA4, "sceKernelMemset", u::set_memory),
     plain(0xA0B5_A7C2, "sceIoReadAsync", f::read_async),
     plain(0xA0CF_2FA4, "__sceSasSetKeyOff", m::key_off),
-    plain(0xA11C_7026, "sceMpegAvcDecodeMode", v::set_format),
+    plain(0xA11C_7026, "sceMpegAvcDecodeMode", j::set_format),
     plain(0xA12A_0514, "sceIoSetAsyncCallback", f::set_async_callback),
     plain(0xA14F_40B2, "sceKernelVolatileMemTryLock", b::try_volatile),
     plain(0xA232_CBE6, "__sceSasSetTrianglarWave", m::set_wave),
@@ -522,6 +530,7 @@ pub static FUNCTIONS: &[Function] = &[
     plain(0xC132_E22F, "sceMpegQueryMemSize", v::memory),
     plain(0xC152_080A, "sceCtrlPeekBufferNegative", u::peek_pad_negative),
     plain(0xC173_4599, "sceKernelReferLwMutexStatus", k::refer_light),
+    plain(0xC22C_8327, "scePsmfSetPsmf", i::open),
     plain(0xC28A_2329, "sceKernelSetCompiledSdkVersion500_505", q::set_version),
     plain(0xC2DF_770E, "sceKernelIcacheInvalidateRange", u::nothing),
     plain(0xC41C_2853, "sceRtcGetTickResolution", c::tick_resolution),
@@ -531,6 +540,7 @@ pub static FUNCTIONS: &[Function] = &[
     plain(0xC663_B3B9, "sceRtcFormatRFC2822", c::mail_date),
     plain(0xC68D_9437, "sceKernelStartVTimer", w::start),
     plain(0xC6A6_0449, "sceKernelSetCompiledSdkVersion395", q::set_version),
+    plain(0xC7DB_3A5B, "scePsmfGetCurrentStreamType", i::kind),
     plain(0xC818_6A58, "sceKernelUtilsMd5Digest", h::md5),
     plain(0xC8CD_158C, "sceKernelUSec2SysClockWide", t::to_wide_clock),
     plain(0xCA04_A2B9, "sceKernelRegisterSubIntrHandler", t::register_handler),
@@ -589,6 +599,7 @@ pub static FUNCTIONS: &[Function] = &[
     plain(0xE088_7BC8, "sceImposeGetUMDPopup", u::nothing),
     plain(0xE0C7_FA9C, "sceKernelSetCompiledSdkVersion600_602", q::set_version),
     plain(0xE0D6_8148, "sceGeListUpdateStallAddr", g::update_stall),
+    plain(0xE128_3895, "scePsmfGetPsmfVersion", i::version_of),
     plain(0xE161_9D7C, "sceKernelSysClock2USecWide", t::from_wide_clock),
     plain(0xE175_EF66, "__sceSasGetOutputmode", m::mode),
     plain(0xE1CD_9561, "__sceSasSetVoicePCM", m::set_plain_samples),
@@ -615,6 +626,7 @@ pub static FUNCTIONS: &[Function] = &[
     plain(0xEA38_2A27, "scePowerGetPllClockFrequencyFloat", u::main_clock_float),
     plain(0xEA74_8E31, "sceKernelChangeCurrentThreadAttr", t::change_attributes),
     plain(0xEADB_1BD7, "sceKernelPowerLock", u::nothing),
+    plain(0xEAED_89CD, "scePsmfGetNumberOfStreams", i::streams),
     plain(0xEB09_2469, "sceIoDclose", f::close_directory),
     plain(0xEBD1_77D6, "scePower_EBD177D6", u::set_clock),
     open(0xEC0A_693F, "sceKernelAllocateVplCB", o::allocate),
@@ -629,7 +641,9 @@ pub static FUNCTIONS: &[Function] = &[
     plain(0xF006_F264, "sceRtcSetDosTime", c::from_dos),
     plain(0xF0A2_6395, "sceKernelGetModuleId", u::module_id),
     plain(0xF0B7_DA1C, "sceKernelDeleteMsgPipe", p::delete),
+    plain(0xF0EB_1125, "sceMpegAvcDecodeYCbCr", v::decode_levels),
     plain(0xF27A_9C51, "sceIoRemove", f::remove),
+    plain(0xF293_0C9C, "sceMpegAvcDecodeStopYCbCr", v::end_levels),
     plain(0xF2A4_AFE5, "sceRtcTickAddSeconds", c::add_seconds),
     open(0xF398_6382, "sceKernelReceiveMbxCB", l::receive),
     plain(0xF3F7_6017, "sceUtilityOskGetStatus", z::keyboard_state),

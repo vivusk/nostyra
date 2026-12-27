@@ -419,11 +419,11 @@ fn a_state_cannot_have_more_packs_than_the_buffer() {
 
 #[test]
 fn a_film_says_which_levels_its_colours_have() {
-    assert_eq!(colour([16, 128, 128], false), [0; 3]);
-    assert_eq!(colour([235, 128, 128], false), [255; 3]);
-    assert_eq!(colour([16, 128, 128], true), [16; 3]);
-    assert_eq!(colour([255, 128, 128], true), [255; 3]);
-    assert_eq!(colour([81, 90, 240], false), [254, 0, 0]);
+    assert_eq!(pictures::colour([16, 128, 128], false), [0; 3]);
+    assert_eq!(pictures::colour([235, 128, 128], false), [255; 3]);
+    assert_eq!(pictures::colour([16, 128, 128], true), [16; 3]);
+    assert_eq!(pictures::colour([255, 128, 128], true), [255; 3]);
+    assert_eq!(pictures::colour([81, 90, 240], false), [254, 0, 0]);
 }
 
 #[test]
@@ -448,5 +448,97 @@ fn sound_is_decoded() {
         // What is something else is silent after the end of the last piece.
         let ends = [0; 2].map(|_| decode([0; 4], piece.file));
         assert_eq!(ends[1][1000..], [0; 7192]);
+    }
+}
+
+/// A program that turns pictures into colours itself gets the same ones. What is not a picture
+/// is refused, as by PPSSPP.
+#[test]
+fn levels_become_the_same_colours() {
+    const LEVELS: u32 = 0x08B0_0000;
+    const COLOURS: u32 = 0x08C0_0000;
+    const PART: u32 = 0x0894_0500;
+    const DONE: u32 = POINTER + 4;
+    let parts = pictures(STREAMS[0].0);
+    let mut c = super::super::idle_console();
+    open(&mut c, 1);
+    for (kind, wide, high, size) in [
+        (1, 480, 272, 0x2_FD80),
+        (2, 480, 272, 0x80),
+        (1, 16, 16, 0x200),
+    ] {
+        let to = &[HANDLE, kind, wide, high, DONE];
+        assert_eq!(call(&mut c, "sceMpegAvcQueryYCbCrSize", to), 0);
+        assert_eq!(c.read_word(DONE), size);
+    }
+    for (kind, wide, high) in [
+        (0, 480, 272),
+        (3, 480, 272),
+        (1, 500, 272),
+        (1, 0, 0),
+        (1, 8, 8),
+    ] {
+        for name in ["sceMpegAvcQueryYCbCrSize", "sceMpegAvcInitYCbCr"] {
+            let to = &[HANDLE, kind, wide, high, LEVELS];
+            assert_eq!(call(&mut c, name, to), NOT_A_FILM);
+        }
+    }
+
+    let mut decoder = Decoder::default();
+    decoder.decode(parts[0]);
+    decoder.end();
+    let [wide, high] = decoder.picture().size.map(|blocks| 16 * blocks as u32);
+    let init = &[HANDLE, 1, wide, high, LEVELS];
+    assert_eq!(call(&mut c, "sceMpegAvcInitYCbCr", init), 0);
+    // The same pictures, once as colours and once as levels.
+    let mut plain = super::super::idle_console();
+    open(&mut plain, 1);
+    c.write_word(POINTER, LEVELS);
+    let mut shown = 0;
+    for part in &parts {
+        for c in [&mut plain, &mut c] {
+            c.kernel.film.pictures[0] = part.to_vec();
+        }
+        let to = &[HANDLE, PICTURE_UNIT, 512, POINTER, DONE];
+        call(&mut plain, "sceMpegAvcDecode", to);
+        let to = &[HANDLE, PICTURE_UNIT, POINTER, DONE];
+        call(&mut c, "sceMpegAvcDecodeYCbCr", to);
+        assert_eq!(c.read_word(DONE), plain.read_word(DONE));
+        if c.read_word(DONE) == 0 {
+            continue;
+        }
+        shown += 1;
+        for [x, y, columns, rows] in [[0, 0, 480, 272], [16, 0, 16, 16], [0, 16, 512, 288]] {
+            c.write_bytes(COLOURS, &[0xEE; 512 * 272 * 4]);
+            for (i, value) in [x, y, columns, rows].into_iter().enumerate() {
+                c.write_word(PART + 4 * i as u32, value);
+            }
+            let to = &[HANDLE, LEVELS, PART, 512, COLOURS];
+            assert_eq!(call(&mut c, "sceMpegAvcCsc", to), 0);
+            for (row, column) in (0..272).flat_map(|row| (0..512).map(move |x| (row, x))) {
+                let is_in = column < columns.min(wide.saturating_sub(x))
+                    && row < rows.min(high.saturating_sub(y));
+                let expected = match is_in {
+                    true => plain.read_word(TO + 4 * (512 * (row + y) + column + x)),
+                    false => 0xEEEE_EEEE,
+                };
+                let found = c.read_word(COLOURS + 4 * (512 * row + column));
+                assert_eq!(found, expected, "{row} {column}");
+            }
+        }
+    }
+    assert_ne!(shown, 0);
+    for (at, value) in [(0, 8), (4, -16_i32 as u32), (12, 20)] {
+        c.write_bytes(PART, &[0; 16]);
+        c.write_word(PART + at, value);
+        let to = &[HANDLE, LEVELS, PART, 512, COLOURS];
+        assert_eq!(call(&mut c, "sceMpegAvcCsc", to), NOT_A_FILM);
+    }
+    // A head that a program has made up.
+    c.write_bytes(PART, &[0; 16]);
+    for size in [0, 18, 0x1000_0011, u32::MAX] {
+        c.write_word(LEVELS, size);
+        let to = &[HANDLE, LEVELS, PART, 512, COLOURS];
+        assert_eq!(call(&mut c, "sceMpegAvcCsc", to), NOT_A_FILM);
     }
 }

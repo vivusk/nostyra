@@ -3,6 +3,7 @@
 
 use nostyra_core_kit::{StateCodec, StateItem};
 
+use super::pictures::{self, FORMAT_8888, WHOLE};
 use super::threads::FILM;
 use crate::atrac3plus;
 use crate::clock::MICROSECOND;
@@ -13,7 +14,7 @@ use crate::packs::{self, Kind, Reader, Unit, MOST_PICTURE, MOST_SOUND, PACK};
 
 // Numbers that PPSSPP gives to a program of our own.
 const NO_DATA: u32 = 0x8061_8001;
-const NOT_A_FILM: u32 = 0x8061_01FE;
+pub const NOT_A_FILM: u32 = 0x8061_01FE;
 const MEMORY: u32 = 0x1_0000;
 const PACKET_MEMORY: u32 = 104 + PACKET;
 const SOUND_OUTPUT: u32 = 8192;
@@ -41,7 +42,7 @@ pub struct Film {
     room: u32,
     wanted: u32,
     /// The format of pictures as in `SceMpegAvcMode`.
-    format: u32,
+    pub format: u32,
     /// By their number, pictures first.
     streams: [Stream; 2],
     /// Which places for pictures the program has, and what is in them until it is decoded.
@@ -319,68 +320,10 @@ pub fn next_sound(c: &mut Console) -> u32 {
     0
 }
 
-/// Formats of pictures.
-const FORMAT_5650: u32 = 0;
-const FORMAT_5551: u32 = 1;
-const FORMAT_4444: u32 = 2;
-const FORMAT_8888: u32 = 3;
-
-pub fn set_format(c: &mut Console) -> u32 {
-    let format = c.read_word(c.a(1).wrapping_add(4));
-    c.kernel.film.format = format.min(FORMAT_8888);
-    0
-}
-
-/// Red, green and blue, in 1/65,536: from all 256 levels (ITU-T T.871, 7), or from levels
-/// between 16 and 235, and 16 and 240 (ITU-R BT.601). The film says which (H.264, E.2.1). A
-/// program of ours cannot see what the console makes of it, and PPSSPP always takes the
-/// second.
-fn colour([y, cb, cr]: [u8; 3], is_full: bool) -> [u32; 3] {
-    let (y, cb, cr) = (i32::from(y), i32::from(cb) - 128, i32::from(cr) - 128);
-    let (y, [red, green_blue, green_red, blue]) = if is_full {
-        (y << 16, [91_881, 22_554, 46_802, 116_130])
-    } else {
-        ((y - 16) * 76_309, [104_597, 25_675, 53_279, 132_201])
-    };
-    let y = y + (1 << 15);
-    let sums = [
-        y + red * cr,
-        y - green_blue * cb - green_red * cr,
-        y + blue * cb,
-    ];
-    sums.map(|sum| (sum >> 16).clamp(0, 255) as u32)
-}
-
-/// Writes a picture to where the program wants it, `line` pixels from one row to the next.
-fn show(c: &mut Console, picture: &Picture, to: u32, line: u32) {
-    let [wide, high] = picture.size.map(|blocks| 16 * blocks);
-    let format = c.kernel.film.format;
-    let bytes = if format == FORMAT_8888 { 4 } else { 2 };
-    let shown = wide.min(line as usize);
-    let mut row = Vec::with_capacity(4 * shown);
-    let [luma, blue, red] = &picture.planes;
-    for y in 0..high {
-        row.clear();
-        let luma = luma[y * wide..].iter().take(shown);
-        for (x, &luma) in luma.enumerate() {
-            let at = y / 2 * (wide / 2) + x / 2;
-            let [r, g, b] = colour([luma, blue[at], red[at]], picture.is_full);
-            let pixel = match format {
-                FORMAT_5650 => r >> 3 | g >> 2 << 5 | b >> 3 << 11,
-                FORMAT_5551 => r >> 3 | g >> 3 << 5 | b >> 3 << 10,
-                FORMAT_4444 => r >> 4 | g >> 4 << 4 | b >> 4 << 8,
-                _ => r | g << 8 | b << 16,
-            };
-            row.extend_from_slice(&pixel.to_le_bytes()[..bytes]);
-        }
-        c.write_bytes(to.wrapping_add(y as u32 * line * bytes as u32), &row);
-    }
-}
-
 /// Decodes what `next_picture` has found. The program gets a picture as soon as nothing can come
 /// before it any more, and until then a 0 for that.
-pub fn decode_picture(c: &mut Console) -> u32 {
-    let (unit, line, to, is_ready) = (c.a(1), c.a(2), c.a(3), c.a(4));
+fn decode(c: &mut Console) -> bool {
+    let unit = c.a(1);
     let place = place(c, unit);
     let film = &mut c.kernel.film;
     let bytes = std::mem::take(&mut film.pictures[place]);
@@ -392,25 +335,62 @@ pub fn decode_picture(c: &mut Console) -> u32 {
             c.message.get_or_insert(text);
         }
     }
-    write_picture(c, found.has_picture, to, line, is_ready);
-    c.delay(DECODING, 0)
+    found.has_picture
 }
 
 /// An estimate: the program has to be ready with everything 30 times per second.
 const DECODING: u64 = 5000 * MICROSECOND;
 
+pub fn decode_picture(c: &mut Console) -> u32 {
+    let (line, to, is_ready) = (c.a(2), c.a(3), c.a(4));
+    let has_one = decode(c);
+    write_picture(c, has_one, is_ready, |c, picture| {
+        let to = c.read_word(to);
+        pictures::show(c, picture, WHOLE, to, line);
+    });
+    c.delay(DECODING, 0)
+}
+
 pub fn end_pictures(c: &mut Console) -> u32 {
     let (line, to, is_ready) = (c.a(1), c.a(2), c.a(3));
     let has_one = c.kernel.film.decoder.end();
-    write_picture(c, has_one, to, line, is_ready);
+    write_picture(c, has_one, is_ready, |c, picture| {
+        let to = c.read_word(to);
+        pictures::show(c, picture, WHOLE, to, line);
+    });
     0
 }
 
-fn write_picture(c: &mut Console, has_one: bool, to: u32, line: u32, is_ready: u32) {
-    if has_one {
+/// The same for a program that turns the picture into colours later.
+pub fn decode_levels(c: &mut Console) -> u32 {
+    let (to, is_ready) = (c.a(2), c.a(3));
+    let has_one = decode(c);
+    write_picture(c, has_one, is_ready, |c, picture| {
         let to = c.read_word(to);
+        pictures::keep_levels(c, picture, to);
+    });
+    c.delay(DECODING, 0)
+}
+
+pub fn end_levels(c: &mut Console) -> u32 {
+    let (to, is_ready) = (c.a(1), c.a(2));
+    let has_one = c.kernel.film.decoder.end();
+    write_picture(c, has_one, is_ready, |c, picture| {
+        let to = c.read_word(to);
+        pictures::keep_levels(c, picture, to);
+    });
+    0
+}
+
+fn write_picture(
+    c: &mut Console,
+    has_one: bool,
+    is_ready: u32,
+    write: impl FnOnce(&mut Console, &Picture),
+) {
+    if has_one {
         let decoder = std::mem::take(&mut c.kernel.film.decoder);
-        show(c, decoder.picture(), to, line.min(1024));
+        write(c, decoder.picture());
         c.kernel.film.decoder = decoder;
     }
     c.write_word(is_ready, has_one.into());
