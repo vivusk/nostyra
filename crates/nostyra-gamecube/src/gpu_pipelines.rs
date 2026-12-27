@@ -105,6 +105,26 @@ fn factor(number: u32, source: bool, alpha: bool) -> wgpu::BlendFactor {
     }
 }
 
+/// An operation on the bits of the picture and of what is drawn, as factors for both. That is
+/// right where one of them has no bit set or all; WebGPU has nothing better.
+fn logic(operation: u32) -> Option<(wgpu::BlendFactor, wgpu::BlendFactor)> {
+    use wgpu::BlendFactor as F;
+    Some(match operation {
+        // Nothing is left; and; only where the picture has none; and with the opposite.
+        0 => (F::Zero, F::Zero),
+        1 => (F::Dst, F::Zero),
+        2 => (F::OneMinusDst, F::Zero),
+        4 => (F::Zero, F::OneMinusSrc),
+        // The picture stays.
+        5 => (F::Zero, F::One),
+        // Either; one of both.
+        6 => (F::OneMinusDst, F::OneMinusSrc),
+        7 => (F::One, F::OneMinusSrc),
+        // The others begin with an opposite that no factor gives; a copy needs none.
+        _ => return None,
+    })
+}
+
 pub fn target(raster: &Raster) -> wgpu::ColorTargetState {
     let mode = raster.blend;
     let part = |src, dst, operation| wgpu::BlendComponent {
@@ -112,7 +132,16 @@ pub fn target(raster: &Raster) -> wgpu::ColorTargetState {
         dst_factor: dst,
         operation,
     };
-    let blend = if mode >> 11 & 1 != 0 {
+    let operation = raster.logic && mode & 1 == 0 && mode & 2 != 0;
+    let blend = if operation {
+        logic(mode >> 12 & 15).map(|(src, dst)| {
+            let part = part(src, dst, wgpu::BlendOperation::Add);
+            wgpu::BlendState {
+                color: part,
+                alpha: part,
+            }
+        })
+    } else if mode >> 11 & 1 != 0 {
         use wgpu::BlendFactor::One;
         let part = part(One, One, wgpu::BlendOperation::ReverseSubtract);
         Some(wgpu::BlendState {

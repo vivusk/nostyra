@@ -360,7 +360,15 @@ fn pixel(key: &ShaderKey, out: &mut String) {
     } else {
         out.push_str("  let shown = vec3<f32>(colour) / 255.0;\n");
     }
-    out.push_str("  out.colour = vec4<f32>(shown, f32(alpha) / 255.0);\n  return out;\n}\n");
+    let alpha = if key.fixed_alpha {
+        "p.r[17].w"
+    } else {
+        "f32(alpha) / 255.0"
+    };
+    let _ = writeln!(
+        out,
+        "  out.colour = vec4<f32>(shown, {alpha});\n  return out;\n}}"
+    );
 }
 
 /// The last texture's texel replaces the depth or is added to it.

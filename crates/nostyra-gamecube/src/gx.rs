@@ -2,7 +2,7 @@
 
 use crate::console::Console;
 use crate::hw::{cause, Hw};
-use crate::model::graphics_place;
+use crate::model::{graphics_place, Model};
 use crate::record::Recorder;
 use nostyra_core_kit::state_codec::StateCodec;
 
@@ -104,6 +104,12 @@ fn set_pair(hw: &mut Hw, at: u32, value: u32) {
 }
 
 impl Gx {
+    pub fn of(model: Model) -> Self {
+        let mut gx = Self::default();
+        gx.recorder.complete = model.is_complete();
+        gx
+    }
+
     /// Bytes of commands that wait for their rest, and the number of copies known.
     pub fn lengths(&self) -> (u32, u32) {
         (self.stream.len() as u32, self.recorder.copies_known())
@@ -459,7 +465,7 @@ impl Console {
     pub fn run_commands(&mut self) {
         let marks = self.hw.get(0x100A);
         self.gx.calls = Calls {
-            kept: self.wii.is_some(),
+            kept: self.hw.model.is_complete(),
             answered: marks & 1 != 0 && self.hw.get32(0x3004) & cause::TOKEN != 0,
             open: marks & 4 != 0,
         };

@@ -111,7 +111,7 @@ impl Console {
             #[cfg(target_arch = "wasm32")]
             sites: crate::jit::sites::Sites::of(model),
             hw: Hw::of(model),
-            gx: Gx::default(),
+            gx: Gx::of(model),
             exi: Exi::default(),
             dsp: Dsp::default(),
             stream: Stream::default(),

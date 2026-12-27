@@ -1,7 +1,6 @@
 //! Marks that call the game while it has not answered the one before.
 
 use super::*;
-use crate::model::Model;
 
 const RING: u32 = 0x10_0000;
 
@@ -43,7 +42,6 @@ fn heard(console: &mut Console) -> (u16, u16) {
 #[test]
 fn the_wii_hears_every_call() {
     let mut console = with_commands(Model::Wii, &COMMANDS);
-    console.wii = Some(Default::default());
     assert_eq!(heard(&mut console), (1, 1));
     // Nothing goes on without an answer.
     assert_eq!(heard(&mut console), (1, 1));
@@ -56,7 +54,6 @@ fn the_wii_hears_every_call() {
 #[test]
 fn a_wii_game_that_does_not_listen_is_not_waited_for() {
     let mut console = with_commands(Model::Wii, &COMMANDS);
-    console.wii = Some(Default::default());
     console.hw.set(0x100A, 0);
     assert_eq!(heard(&mut console), (3, 3));
 }

@@ -28,6 +28,8 @@ pub struct Recorder {
     pub scene: Scene,
     /// Without a renderer nothing is recorded.
     pub on: bool,
+    /// See `Model::is_complete`.
+    pub(crate) complete: bool,
     textures: HashMap<[u32; 5], Known>,
     next_texture: u32,
     /// Copies out of the frame buffer: the first bytes at the place, to notice when the
@@ -226,7 +228,8 @@ impl Gx {
         ];
         let fog = self.bp[0xF2];
         let part = |shift: u32| (fog >> shift & 0xFF) as f32 / 255.0;
-        block[rows::FOG_COLOUR] = [part(16), part(8), part(0), 0.0];
+        let alpha = (self.bp[0x42] & 0xFF) as f32 / 255.0;
+        block[rows::FOG_COLOUR] = [part(16), part(8), part(0), alpha];
         block[rows::FOG] = [
             fog_number(self.bp[0xEE]),
             (self.bp[0xEF] & 0xFF_FFFF) as f32,
@@ -302,6 +305,7 @@ impl Gx {
                 bp[0xF1] & 0xF0_0000
             },
             depth_texture: bp[0xF5] & 15,
+            fixed_alpha: false,
             wide: self.recorder.shape,
         }
     }
@@ -478,6 +482,30 @@ impl Gx {
         draw.indices = scene.indices.len() as u32 - draw.first_index;
     }
 
+    fn raster(&self) -> Raster {
+        let bp = &self.bp;
+        Raster {
+            blend: bp[0x41] & 0xFFFB,
+            depth: bp[0x40] & 0x1F,
+            // Lines and points have no back.
+            cull: if self.recorder.shape == 0 {
+                bp[0] >> 14 & 3
+            } else {
+                0
+            },
+            alpha: bp[0x43] & 7 == 1,
+            logic: self.recorder.complete,
+        }
+    }
+
+    /// Whether the frame buffer gets a constant instead of the shader's alpha.
+    fn has_fixed_alpha(&self, raster: &Raster) -> bool {
+        self.recorder.complete
+            && self.bp[0x42] >> 8 & 1 != 0
+            && raster.alpha
+            && raster.blend & Raster::WRITES_ALPHA != 0
+    }
+
     fn new_batch(&mut self, ram: &[u8]) {
         let vertex_changed =
             self.recorder.changed_vertex || self.recorder.scene.vertex_blocks.is_empty();
@@ -493,24 +521,22 @@ impl Gx {
         }
         self.recorder.changed_vertex = false;
         self.recorder.changed_pixel = false;
-        let key = self.shader_key();
+        let mut raster = self.raster();
+        let fixed = self.has_fixed_alpha(&raster);
+        // With blending the colour needs the shader's alpha.
+        let alpha_after = fixed && raster.blend & (Raster::BLENDS | Raster::SUBTRACTS) != 0;
+        if alpha_after {
+            raster.blend &= !Raster::WRITES_ALPHA;
+        }
+        let key = ShaderKey {
+            fixed_alpha: fixed && !alpha_after,
+            ..self.shader_key()
+        };
         let shader = match &self.recorder.ready {
             Some(ready) if *ready.shader == key => ready.shader.clone(),
             _ => Arc::new(key),
         };
         let (textures, samplers) = self.bind_textures(&shader, ram);
-        let bp = &self.bp;
-        let raster = Raster {
-            blend: bp[0x41] & 0xFFFB,
-            depth: bp[0x40] & 0x1F,
-            // Lines and points have no back.
-            cull: if self.recorder.shape == 0 {
-                bp[0] >> 14 & 3
-            } else {
-                0
-            },
-            alpha: bp[0x43] & 7 == 1,
-        };
         let scissor = self.scissor();
         let scene = &mut self.recorder.scene;
         let draw = Draw {
@@ -524,6 +550,7 @@ impl Gx {
             first_index: scene.indices.len() as u32,
             indices: 0,
             vertices_at: scene.vertices.len() as u32,
+            alpha_after,
         };
         self.recorder.ready = Some(draw.clone());
         scene.work.push(Work::Draw(draw));
@@ -617,6 +644,8 @@ impl Gx {
         self.recorder.ready = None;
         self.recorder.epoch += 1;
         self.recorder.peeks = 0;
-        std::mem::take(&mut self.recorder.scene)
+        let mut scene = std::mem::take(&mut self.recorder.scene);
+        scene.complete();
+        scene
     }
 }

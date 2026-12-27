@@ -39,6 +39,8 @@ pub struct ShaderKey {
     pub alpha_test: u32,
     pub fog: u32,
     pub depth_texture: u32,
+    /// The alpha that is written is a constant, whatever the test saw.
+    pub fixed_alpha: bool,
     /// Lines or points instead of triangles, see `wide::shape`.
     pub wide: u32,
 }
@@ -51,6 +53,35 @@ pub struct Raster {
     pub cull: u32,
     /// The frame buffer keeps alpha.
     pub alpha: bool,
+    /// Operations on the bits of the picture are done, as far as blending can.
+    pub logic: bool,
+}
+
+impl Raster {
+    pub const BLENDS: u32 = 1;
+    pub const WRITES_COLOUR: u32 = 1 << 3;
+    pub const WRITES_ALPHA: u32 = 1 << 4;
+    pub const SUBTRACTS: u32 = 1 << 11;
+    pub const WRITES_DEPTH: u32 = 1 << 4;
+
+    /// Only a constant alpha, where a draw with this state has just been.
+    fn for_alpha(self) -> Self {
+        let mut depth = self.depth & !Self::WRITES_DEPTH;
+        if self.depth & Self::WRITES_DEPTH != 0 {
+            // What was nearer before is as near as itself now: less, and greater.
+            let or_equal = match self.depth >> 1 & 7 {
+                1 => 3,
+                4 => 6,
+                other => other,
+            };
+            depth = depth & !(7 << 1) | or_equal << 1;
+        }
+        Self {
+            blend: Self::WRITES_ALPHA,
+            depth,
+            ..self
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
@@ -84,6 +115,24 @@ pub struct Draw {
     pub indices: u32,
     /// Where the draw's vertices begin, in bytes.
     pub vertices_at: u32,
+    /// The colour is blended, but the alpha that is written is a constant.
+    pub alpha_after: bool,
+}
+
+impl Draw {
+    /// Blending needs the alpha that the shader made, so a constant one takes a second draw.
+    fn alpha_draw(&self) -> Self {
+        let shader = ShaderKey {
+            fixed_alpha: true,
+            ..(*self.shader).clone()
+        };
+        Self {
+            shader: Arc::new(shader),
+            raster: self.raster.for_alpha(),
+            alpha_after: false,
+            ..self.clone()
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -120,6 +169,24 @@ pub struct Scene {
 }
 
 impl Scene {
+    /// Everything is there: puts in the draws that only write alpha.
+    pub fn complete(&mut self) {
+        let twice = |work: &Work| matches!(work, Work::Draw(draw) if draw.alpha_after);
+        if !self.work.iter().any(twice) {
+            return;
+        }
+        let list = std::mem::take(&mut self.work);
+        self.work.reserve(list.len() * 2);
+        for work in list {
+            let after = match &work {
+                Work::Draw(draw) if draw.alpha_after => Some(draw.alpha_draw()),
+                _ => None,
+            };
+            self.work.push(work);
+            self.work.extend(after.map(Work::Draw));
+        }
+    }
+
     /// Whether the television gets a new picture.
     pub fn shows(&self) -> bool {
         self.work
