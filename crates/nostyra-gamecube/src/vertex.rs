@@ -138,7 +138,16 @@ fn steps([low, high, a, b, c]: Key) -> Vec<Step> {
     steps
 }
 
+#[inline(always)]
 fn colour(kind: u8, data: &[u8]) -> [u8; 4] {
+    match (kind, data.first_chunk()) {
+        (5.., Some(whole)) => *whole,
+        _ => other_colour(kind, data),
+    }
+}
+
+/// Fewer bytes, or a vertex that is cut off.
+fn other_colour(kind: u8, data: &[u8]) -> [u8; 4] {
     let wide = |value: u32, bits: u32| (value * 255 / ((1 << bits) - 1)) as u8;
     let byte = |i: usize| data.get(i).copied().unwrap_or(0);
     let word = |bytes: usize| (0..bytes).fold(0, |v, i| v << 8 | u32::from(byte(i)));
@@ -226,12 +235,31 @@ impl Decoder {
         &self,
         cp: &[u32; 256],
         ram: &[u8],
-        mut data: &[u8],
+        data: &[u8],
         count: usize,
         coordinates: usize,
         out: &mut Vec<u8>,
     ) {
-        let length = VERTEX_HEAD + 8 * coordinates;
+        // Pieces of a fixed size: these are far quicker to copy.
+        macro_rules! with {
+            ($($n:literal)*) => {
+                match coordinates {
+                    $($n => self.append::<{ VERTEX_HEAD + 8 * $n }>(cp, ram, data, count, out),)*
+                    _ => self.append::<LONGEST>(cp, ram, data, count, out),
+                }
+            };
+        }
+        with!(0 1 2 3 4 5 6 7)
+    }
+
+    fn append<const LENGTH: usize>(
+        &self,
+        cp: &[u32; 256],
+        ram: &[u8],
+        mut data: &[u8],
+        count: usize,
+        out: &mut Vec<u8>,
+    ) {
         let flags = self.key.map_or(0, |key| key[0] & 0x1FF);
         let mut vertex = [0; LONGEST];
         vertex[COLOURS..MATRICES].fill(255);
@@ -245,9 +273,8 @@ impl Decoder {
             let stride = cp[0xB0 + i] & 0xFF;
             (graphics_place(ram, cp[0xA0 + i]), stride as usize)
         });
-        let start = out.len();
-        out.resize(start + count * length, 0);
-        for out in out[start..].chunks_exact_mut(length) {
+        out.reserve(count * LENGTH);
+        for _ in 0..count {
             let mut left = flags;
             while left != 0 {
                 if let Some((&number, rest)) = data.split_first() {
@@ -279,14 +306,8 @@ impl Decoder {
                     }
                 }
             }
-            // Pieces of a fixed size: these are far quicker to copy.
-            if let Some((head, rest)) = out.split_first_chunk_mut::<VERTEX_HEAD>() {
-                let (from, coordinates) = vertex.split_at(VERTEX_HEAD);
-                head.copy_from_slice(from);
-                let coordinates = coordinates.as_chunks::<8>().0;
-                for (to, from) in rest.as_chunks_mut::<8>().0.iter_mut().zip(coordinates) {
-                    *to = *from;
-                }
+            if let Some(whole) = vertex.first_chunk::<LENGTH>() {
+                out.extend_from_slice(whole);
             }
         }
     }
