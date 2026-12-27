@@ -137,7 +137,7 @@ impl Console {
         let next = due + self.hw.model.hz() / REPORTS;
         self.schedule(Event::Radio, next.saturating_sub(self.now()).max(1));
         if let Some(mut wii) = self.wii.take() {
-            wii.ios.radio.moment();
+            wii.ios.radio.moment(&self.ram);
             wii.ios.deliver_radio(self);
             let has_answers = !wii.ios.done.is_empty();
             self.wii = Some(wii);

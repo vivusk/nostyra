@@ -260,6 +260,7 @@ impl Pack for Remote {
         bag.item(&mut self.camera);
         bag.item(&mut self.extension.memory);
         bag.item(&mut self.extension.tables);
+        bag.item(&mut self.extension.asks);
         for byte in [&mut self.lamps, &mut self.kind] {
             bag.item(byte);
         }

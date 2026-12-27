@@ -33,6 +33,10 @@ const KEY: usize = 0x40;
 const KEY_BYTES: usize = 16;
 const SCRAMBLES: usize = 0xF0;
 const ON: u8 = 0xAA;
+/// For how many moments of the radio the tables of a key are looked for, and how many lie
+/// between two looks: a look goes through all memory.
+const PATIENCE: u8 = 100;
+const PAUSE: u8 = 20;
 /// Both tables of the key without anything in it.
 const NO_KEY: u8 = 0x97;
 
@@ -43,8 +47,9 @@ pub struct Registers {
     /// The program undoes `(byte ^ tables[8..][i]) + tables[..8][i]`, so with zeros everything
     /// is sent as it is.
     pub tables: [u8; 16],
-    /// A new key arrived whose tables are not known yet.
-    pub asks: bool,
+    /// A new key arrived whose tables are not known yet: for how many moments they are still
+    /// looked for.
+    pub asks: u8,
 }
 
 impl Default for Registers {
@@ -57,14 +62,14 @@ impl Default for Registers {
         Self {
             memory,
             tables: [0; 16],
-            asks: false,
+            asks: 0,
         }
     }
 }
 
 /// The tables for a key. How they come from it is written down nowhere, but the program needs
 /// them too: the library in the games keeps them right behind its key.
-pub fn tables(key: &[u8; KEY_BYTES], ram: &[u8]) -> Option<[u8; 16]> {
+fn tables(key: &[u8; KEY_BYTES], ram: &[u8]) -> Option<[u8; 16]> {
     if *key == [0; KEY_BYTES] {
         return Some([NO_KEY; 16]);
     }
@@ -98,13 +103,37 @@ impl Registers {
         let written = place..place + bytes;
         if written.contains(&SCRAMBLES) {
             self.tables = [0; 16];
+            self.asks = 0;
         }
         if written.contains(&(KEY + KEY_BYTES - 1)) && self.memory[SCRAMBLES] == ON {
-            self.asks = true;
+            self.asks = PATIENCE;
         }
     }
 
-    pub fn key(&self) -> [u8; KEY_BYTES] {
+    /// The key just arrived.
+    pub fn is_new_key(&self) -> bool {
+        self.asks == PATIENCE
+    }
+
+    /// A moment passed. `false`: there are no tables for this key, and nobody looks any more.
+    pub fn look_for_tables(&mut self, ram: &[u8]) -> bool {
+        if self.asks == 0 {
+            return true;
+        }
+        // A damaged state may have more.
+        let left = self.asks.min(PATIENCE);
+        let is_time = (PATIENCE - left).is_multiple_of(PAUSE);
+        self.asks = left - 1;
+        if is_time {
+            if let Some(tables) = tables(&self.key(), ram) {
+                (self.tables, self.asks) = (tables, 0);
+                return true;
+            }
+        }
+        self.asks != 0
+    }
+
+    fn key(&self) -> [u8; KEY_BYTES] {
         std::array::from_fn(|i| self.memory[KEY + i])
     }
 
@@ -157,16 +186,20 @@ mod tests {
         registers.memory[SCRAMBLES] = ON;
         registers.memory[KEY..KEY + 16].copy_from_slice(&KEY_HERE);
         registers.written(KEY + 12, 4);
-        assert!(registers.asks);
         // The key alone somewhere else, and then with its tables.
         let mut ram = vec![0; 0x100];
         ram[0x20..0x30].copy_from_slice(&KEY_HERE);
         assert_eq!(tables(&registers.key(), &ram), None);
+        assert!((0..PATIENCE / 2).all(|_| registers.look_for_tables(&ram)));
+        assert_eq!(registers.tables, [0; 16]);
         ram[0x84..0x94].copy_from_slice(&KEY_HERE);
         for (i, byte) in ram[0x94..0xA4].iter_mut().enumerate() {
             *byte = (i as u8 + 3).wrapping_mul(41);
         }
-        registers.tables = tables(&registers.key(), &ram).expect("tables");
+        // It takes until the next look.
+        (0..PAUSE).for_each(|_| assert!(registers.look_for_tables(&ram)));
+        assert_ne!(registers.tables, [0; 16]);
+        assert_eq!(registers.asks, 0);
         let mut data = plain;
         registers.scramble(0x20, &mut data[0x20..0x40]);
         for place in 0x20..0x40 {
@@ -178,6 +211,17 @@ mod tests {
         let mut data = plain;
         registers.scramble(0, &mut data);
         assert_eq!(data, plain);
+    }
+
+    #[test]
+    fn a_program_without_tables_is_not_searched_for_ever() {
+        let mut registers = Registers::default();
+        registers.memory[SCRAMBLES] = ON;
+        registers.memory[KEY..KEY + 16].copy_from_slice(&KEY_HERE);
+        registers.written(KEY, 16);
+        let failed = (0..1000).filter(|_| !registers.look_for_tables(&[0; 64]));
+        assert_eq!(failed.count(), 1);
+        assert_eq!((registers.asks, registers.tables), (0, [0; 16]));
     }
 
     #[test]

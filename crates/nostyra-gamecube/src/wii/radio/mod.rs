@@ -103,7 +103,8 @@ impl Radio {
     }
 
     /// A moment passed: remotes call the console, and say how they are held.
-    pub fn moment(&mut self) {
+    pub fn moment(&mut self, ram: &[u8]) {
+        self.look_for_tables(ram, false);
         for i in 0..REMOTES {
             self.call_console(i);
             let link = &mut self.links[i];
@@ -117,11 +118,13 @@ impl Radio {
     }
 
     /// For a Nunchuk that was given a new key.
-    fn look_for_tables(&mut self, ram: &[u8]) {
+    fn look_for_tables(&mut self, ram: &[u8], only_new: bool) {
         for link in &mut self.links {
-            let extension = &mut link.remote.extension;
-            if std::mem::take(&mut extension.asks) {
-                extension.tables = extension::tables(&extension.key(), ram).unwrap_or_default();
+            if only_new && !link.remote.extension.is_new_key() {
+                continue;
+            }
+            if !link.remote.extension.look_for_tables(ram) {
+                self.strange.push("no tables for the Nunchuk's key".into());
             }
         }
     }
@@ -162,7 +165,8 @@ impl Ios {
             (BULK, 0..0x80) => {
                 let packet = console.bytes(span);
                 self.radio.take_data(&packet);
-                self.radio.look_for_tables(&console.ram);
+                // At once: the program may read from the Nunchuk before the next moment.
+                self.radio.look_for_tables(&console.ram, true);
                 Some((span.bytes as i32, TO_ANSWER))
             }
             (number, _) => {

@@ -49,7 +49,7 @@ fn wii() -> Wii {
 const DUE: [u64; 2] = [77, u64::MAX];
 
 /// Once this is released, a change here means that states of players can no longer be read.
-const LAYOUT: u64 = 0x5893_E2BA_43C6_EE44;
+const LAYOUT: u64 = 0x25D3_BFD9_21E3_3CB8;
 
 #[test]
 fn everything_comes_back() {
@@ -84,7 +84,7 @@ fn damaged_states_are_refused_or_harmless() {
             let mut bad = state.clone();
             bad[at] ^= 1 << bit;
             if let Some((mut new, due)) = Wii::default().load(&bad) {
-                new.ios.radio.moment();
+                new.ios.radio.moment(&[]);
                 new.save(due);
             }
         }
