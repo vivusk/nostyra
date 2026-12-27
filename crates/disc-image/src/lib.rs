@@ -70,6 +70,7 @@ pub mod playstation_disc_id;
 mod ps2_disc_probe;
 pub mod psp_disc_id;
 pub mod rvz_image;
+mod rvz_padding;
 mod sheet_text;
 
 pub use cd_image::{open_cd_images, CdImage, CdTrack, RawSector};

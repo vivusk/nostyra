@@ -1,33 +1,49 @@
-//! GameCube discs in `.rvz` files: any bytes of the disc, unpacked piece by piece.
+//! GameCube and Wii discs in `.rvz` files: any bytes of the disc, unpacked piece by piece.
 //!
 //! Written from the format description `docs/WiaAndRvz.md` of the Dolphin project. All
 //! numbers are big-endian. The disc is cut into chunks; each is stored plain or as a
 //! zstandard frame, and may be "packed": runs of the padding that Nintendo's tools made
 //! with a pseudorandom generator are kept as the generator's seed.
 //!
-//! Not read yet: the encrypted partitions of Wii discs, and other compression methods.
+//! The partitions of Wii discs lie in the file without their encryption and without the
+//! checksums between the data. They are read as the console's drive gives them to a game:
+//! only the data, see [`RvzReader::read_partition`]. On the disc itself, as `read` has it,
+//! their places are zeros.
+//!
+//! Not read: other compression methods.
 
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use content_file_source::ContentFile;
 
+use crate::rvz_padding::unpack_runs;
 use crate::DiscError;
 
 const HEAD_BYTES: usize = 0x48;
 const DISC_BYTES: usize = 0xDC;
 const RAW_ENTRY_BYTES: usize = 24;
 const GROUP_ENTRY_BYTES: usize = 12;
-const SECTOR_BYTES: u64 = 0x8000;
+/// A key, and two areas of four numbers.
+const PARTITION_ENTRY_BYTES: usize = 48;
+const MAX_PARTITIONS: u32 = 64;
+pub(crate) const SECTOR_BYTES: u64 = 0x8000;
+/// What a sector of a partition holds beside its checksums.
+const SECTOR_DATA_BYTES: u64 = 0x7C00;
+/// For so much of a partition's sectors there is a list of checksums that differ.
+const LIST_BYTES: u64 = 0x20_0000;
+/// The longest list: a number, and two checksums with their places for each of 1664.
+const MAX_LIST_BYTES: usize = 2 + 3328 * CHECKSUM_BYTES;
+const CHECKSUM_BYTES: usize = 22;
 const ZSTANDARD: u32 = 5;
 const NOT_COMPRESSED: u32 = 0;
 const MAX_CHUNK_BYTES: u32 = 32 * 1024 * 1024;
 const MAX_GROUPS: u32 = 4 * 1024 * 1024;
 /// Chunks kept unpacked.
 const KEPT_CHUNKS: usize = 16;
-const TOP_BIT: u32 = 0x8000_0000;
+pub(crate) const TOP_BIT: u32 = 0x8000_0000;
 
-const DAMAGED: DiscError = DiscError::Format("damaged RVZ image");
+pub(crate) const DAMAGED: DiscError = DiscError::Format("damaged RVZ image");
 
 #[derive(Clone, Copy)]
 struct Group {
@@ -38,26 +54,36 @@ struct Group {
 }
 
 #[derive(Clone, Copy)]
-struct RawArea {
+struct Area {
     start: u64,
     bytes: u64,
     first_group: u32,
     groups: u32,
 }
 
+/// Data with addresses of its own: the disc, or a partition's.
+struct Space {
+    areas: Vec<Area>,
+    chunk_bytes: u64,
+    /// Lists of checksums before each chunk's data.
+    lists: usize,
+    /// Where a partition's sectors begin on the disc.
+    on_disc: u64,
+}
+
 /// A disc in an RVZ file.
 pub struct RvzReader {
     file: BufReader<ContentFile>,
     disc_bytes: u64,
-    chunk_bytes: u64,
-    areas: Vec<RawArea>,
+    /// The disc, then its partitions.
+    spaces: Vec<Space>,
     groups: Vec<Group>,
     head: [u8; 0x80],
     /// The most recently used comes last.
     kept: Vec<(u32, Vec<u8>)>,
 }
 
-fn be32(bytes: &[u8], at: usize) -> u32 {
+pub(crate) fn be32(bytes: &[u8], at: usize) -> u32 {
     bytes
         .get(at..at + 4)
         .and_then(|b| b.try_into().ok())
@@ -83,17 +109,22 @@ impl RvzReader {
                 "this RVZ image uses a compression that is not supported",
             ));
         }
-        if be32(disc, 0x90) != 0 {
-            return Err(DiscError::Format("Wii RVZ images are not supported"));
-        }
         let chunk_bytes = be32(disc, 0x0C);
         let (raw_count, group_count) = (be32(disc, 0xB4), be32(disc, 0xC4));
+        let partition_count = be32(disc, 0x90);
         if !(SECTOR_BYTES as u32..=MAX_CHUNK_BYTES).contains(&chunk_bytes)
             || group_count > MAX_GROUPS
             || raw_count > group_count
+            || partition_count > MAX_PARTITIONS
+            || partition_count != 0 && be32(disc, 0x94) != PARTITION_ENTRY_BYTES as u32
         {
             return Err(DAMAGED);
         }
+        let partitions = read_at(
+            &mut file,
+            be64(disc, 0x98),
+            partition_count * PARTITION_ENTRY_BYTES as u32,
+        )?;
         let mut table = |offset: u64, stored: u32, bytes: usize| {
             let packed = read_at(&mut file, offset, stored)?;
             if compression == NOT_COMPRESSED {
@@ -124,7 +155,7 @@ impl RvzReader {
             .map(|entry| {
                 let (at, bytes) = (be64(entry, 0), be64(entry, 8));
                 let skipped = at % SECTOR_BYTES;
-                RawArea {
+                Area {
                     start: at - skipped,
                     bytes: bytes.saturating_add(skipped),
                     first_group: be32(entry, 16),
@@ -146,10 +177,17 @@ impl RvzReader {
             .collect();
         let mut head = [0; 0x80];
         head.copy_from_slice(&disc[0x10..0x90]);
+        let mut spaces = vec![Space {
+            areas,
+            chunk_bytes: chunk_bytes.into(),
+            lists: 0,
+            on_disc: 0,
+        }];
+        let entries = partitions.as_chunks::<PARTITION_ENTRY_BYTES>().0;
+        spaces.extend(entries.iter().map(|entry| partition(entry, chunk_bytes)));
         Ok(Self {
             disc_bytes: be64(&start, 0x24),
-            chunk_bytes: u64::from(chunk_bytes),
-            areas,
+            spaces,
             groups,
             head,
             kept: Vec::new(),
@@ -164,37 +202,7 @@ impl RvzReader {
 
     /// Fills `out` with the disc's bytes from `at` on. Past the end there are zeros.
     pub fn read(&mut self, at: u64, out: &mut [u8]) -> Result<(), DiscError> {
-        let mut done = 0;
-        while done < out.len() {
-            let here = at.saturating_add(done as u64);
-            let rest = &mut out[done..];
-            let Some(area) = self
-                .areas
-                .iter()
-                .find(|a| here >= a.start && here - a.start < a.bytes)
-                .copied()
-            else {
-                let next = self.areas.iter().map(|a| a.start).filter(|&s| s > here);
-                let gap = next.min().map_or(rest.len() as u64, |s| s - here);
-                let count = gap.min(rest.len() as u64) as usize;
-                rest[..count].fill(0);
-                done += count;
-                continue;
-            };
-            let inside = here - area.start;
-            let index = inside / self.chunk_bytes;
-            if index >= u64::from(area.groups) {
-                return Err(DAMAGED);
-            }
-            let chunk_start = index * self.chunk_bytes;
-            let chunk_bytes = (area.bytes - chunk_start).min(self.chunk_bytes) as usize;
-            let group = area.first_group.checked_add(index as u32).ok_or(DAMAGED)?;
-            let chunk = self.chunk(group, area.start + chunk_start, chunk_bytes)?;
-            let from = (inside - chunk_start) as usize;
-            let count = (chunk_bytes - from).min(rest.len());
-            rest[..count].copy_from_slice(&chunk[from..from + count]);
-            done += count;
-        }
+        self.read_space(0, at, out)?;
         if let Some(head) = usize::try_from(at).ok().and_then(|at| self.head.get(at..)) {
             let count = head.len().min(out.len());
             out[..count].copy_from_slice(&head[..count]);
@@ -202,13 +210,73 @@ impl RvzReader {
         Ok(())
     }
 
-    fn chunk(&mut self, group: u32, at: u64, bytes: usize) -> Result<&[u8], DiscError> {
+    /// The number of the partition whose sectors begin at `at` on the disc.
+    pub fn partition_at(&self, at: u64) -> Option<usize> {
+        let mut partitions = self.spaces.iter().skip(1);
+        partitions.position(|space| space.on_disc == at)
+    }
+
+    /// Fills `out` with a partition's data from `at` on, as a game counts it: without the
+    /// checksums. Past the end there are zeros.
+    pub fn read_partition(
+        &mut self,
+        number: usize,
+        at: u64,
+        out: &mut [u8],
+    ) -> Result<(), DiscError> {
+        self.read_space(number + 1, at, out)
+    }
+
+    fn read_space(&mut self, number: usize, at: u64, out: &mut [u8]) -> Result<(), DiscError> {
+        let mut done = 0;
+        while done < out.len() {
+            let here = at.saturating_add(done as u64);
+            let rest = &mut out[done..];
+            let space = self.spaces.get(number).ok_or(DAMAGED)?;
+            let (size, lists) = (space.chunk_bytes, space.lists);
+            let Some(area) = space
+                .areas
+                .iter()
+                .find(|a| here >= a.start && here - a.start < a.bytes)
+                .copied()
+            else {
+                let next = space.areas.iter().map(|a| a.start).filter(|&s| s > here);
+                let gap = next.min().map_or(rest.len() as u64, |s| s - here);
+                let count = gap.min(rest.len() as u64) as usize;
+                rest[..count].fill(0);
+                done += count;
+                continue;
+            };
+            let inside = here - area.start;
+            let index = inside / size;
+            if index >= u64::from(area.groups) {
+                return Err(DAMAGED);
+            }
+            let chunk_start = index * size;
+            let chunk_bytes = (area.bytes - chunk_start).min(size) as usize;
+            let group = area.first_group.checked_add(index as u32).ok_or(DAMAGED)?;
+            let chunk = self.chunk(group, area.start + chunk_start, chunk_bytes, lists)?;
+            let from = (inside - chunk_start) as usize;
+            let count = (chunk_bytes - from).min(rest.len());
+            rest[..count].copy_from_slice(&chunk[from..from + count]);
+            done += count;
+        }
+        Ok(())
+    }
+
+    fn chunk(
+        &mut self,
+        group: u32,
+        at: u64,
+        bytes: usize,
+        lists: usize,
+    ) -> Result<&[u8], DiscError> {
         if let Some(place) = self.kept.iter().position(|(kept, _)| *kept == group) {
             let last = self.kept.len() - 1;
             self.kept[place..=last].rotate_left(1);
         } else {
             let info = *self.groups.get(group as usize).ok_or(DAMAGED)?;
-            let data = self.unpack(info, at, bytes)?;
+            let data = self.unpack(info, at, bytes, lists)?;
             if self.kept.len() == KEPT_CHUNKS {
                 self.kept.remove(0);
             }
@@ -217,7 +285,13 @@ impl RvzReader {
         self.kept.last().map(|(_, data)| &data[..]).ok_or(DAMAGED)
     }
 
-    fn unpack(&mut self, group: Group, at: u64, bytes: usize) -> Result<Vec<u8>, DiscError> {
+    fn unpack(
+        &mut self,
+        group: Group,
+        at: u64,
+        bytes: usize,
+        lists: usize,
+    ) -> Result<Vec<u8>, DiscError> {
         if group.bytes == 0 {
             return Ok(vec![0; bytes]);
         }
@@ -227,7 +301,21 @@ impl RvzReader {
         let mut data = read_at(&mut self.file, group.offset, group.bytes)?;
         let packed = group.packed_bytes as usize;
         if group.compressed {
-            data = unpack_frame(&data, if packed == 0 { bytes } else { packed })?;
+            let wanted = if packed == 0 { bytes } else { packed };
+            data = unpack_frame(&data, wanted + lists * MAX_LIST_BYTES)?;
+        }
+        if lists != 0 {
+            let mut end = 0;
+            for _ in 0..lists {
+                let count = data.get(end..end + 2).ok_or(DAMAGED)?;
+                let count = u16::from_be_bytes([count[0], count[1]]);
+                end += 2 + usize::from(count) * CHECKSUM_BYTES;
+            }
+            // Only what is not compressed goes on at a multiple of four.
+            if !group.compressed {
+                end = end.next_multiple_of(4);
+            }
+            data.drain(..end.min(data.len()));
         }
         if packed != 0 {
             data = unpack_runs(data.get(..packed).ok_or(DAMAGED)?, at, bytes)?;
@@ -237,6 +325,23 @@ impl RvzReader {
         }
         data.truncate(bytes);
         Ok(data)
+    }
+}
+
+fn partition(entry: &[u8; PARTITION_ENTRY_BYTES], chunk_bytes: u32) -> Space {
+    let data = |sectors: u32| u64::from(sectors) * SECTOR_DATA_BYTES;
+    let first = be32(entry, 16);
+    let area = |at: usize| Area {
+        start: data(be32(entry, at).saturating_sub(first)),
+        bytes: data(be32(entry, at + 4)),
+        first_group: be32(entry, at + 8),
+        groups: be32(entry, at + 12),
+    };
+    Space {
+        areas: vec![area(16), area(32)],
+        chunk_bytes: data(chunk_bytes / SECTOR_BYTES as u32),
+        lists: (u64::from(chunk_bytes) / LIST_BYTES).max(1) as usize,
+        on_disc: u64::from(first) * SECTOR_BYTES,
     }
 }
 
@@ -260,81 +365,6 @@ fn unpack_frame(packed: &[u8], bytes: usize) -> Result<Vec<u8>, DiscError> {
     Ok(out)
 }
 
-/// Runs of plain bytes and of padding, each with its length before it. `at` is where the
-/// chunk lies on the disc: the padding begins anew in every sector.
-fn unpack_runs(mut packed: &[u8], at: u64, bytes: usize) -> Result<Vec<u8>, DiscError> {
-    let mut out = Vec::with_capacity(bytes);
-    while packed.len() >= 4 && out.len() < bytes {
-        let word = be32(packed, 0);
-        let count = (word & !TOP_BIT) as usize;
-        packed = &packed[4..];
-        if count > bytes - out.len() {
-            return Err(DAMAGED);
-        }
-        if word & TOP_BIT == 0 {
-            out.extend_from_slice(packed.get(..count).ok_or(DAMAGED)?);
-            packed = &packed[count..];
-        } else {
-            let seed = packed.get(..Padding::SEED_BYTES).ok_or(DAMAGED)?;
-            let skip = (at + out.len() as u64) % SECTOR_BYTES;
-            Padding::new(seed).write(skip as usize, count, &mut out);
-            packed = &packed[Padding::SEED_BYTES..];
-        }
-    }
-    Ok(out)
-}
-
-/// The generator of the padding: a lagged Fibonacci generator with exclusive or, lags 32
-/// and 521.
-struct Padding {
-    words: [u32; Self::WORDS],
-}
-
-impl Padding {
-    const WORDS: usize = 521;
-    const LAG: usize = 32;
-    const SEED_WORDS: usize = 17;
-    const SEED_BYTES: usize = Self::SEED_WORDS * 4;
-
-    fn new(seed: &[u8]) -> Self {
-        let mut words = [0; Self::WORDS];
-        for (i, word) in words.iter_mut().take(Self::SEED_WORDS).enumerate() {
-            *word = be32(seed, i * 4);
-        }
-        for i in Self::SEED_WORDS..Self::WORDS {
-            words[i] = words[i - 17] << 23 ^ words[i - 16] >> 9 ^ words[i - 1];
-        }
-        let mut padding = Self { words };
-        for _ in 0..4 {
-            padding.advance();
-        }
-        padding
-    }
-
-    fn advance(&mut self) {
-        for i in 0..Self::LAG {
-            self.words[i] ^= self.words[i + Self::WORDS - Self::LAG];
-        }
-        for i in Self::LAG..Self::WORDS {
-            self.words[i] ^= self.words[i - Self::LAG];
-        }
-    }
-
-    fn write(&mut self, skip: usize, count: usize, out: &mut Vec<u8>) {
-        let buffer = Self::WORDS * 4;
-        for _ in 0..skip / buffer {
-            self.advance();
-        }
-        let mut at = skip % buffer;
-        for _ in 0..count {
-            if at == buffer {
-                self.advance();
-                at = 0;
-            }
-            let word = self.words[at / 4];
-            // The second byte really is shifted by 18.
-            out.push((word >> [24, 18, 8, 0][at % 4]) as u8);
-            at += 1;
-        }
-    }
-}
+#[cfg(test)]
+#[path = "rvz_image_tests.rs"]
+mod tests;
