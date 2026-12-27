@@ -140,6 +140,7 @@ impl SavedState for Console {
         codec.item(&mut self.gx);
         self.gx.recorder.sync(codec, head.copies);
         codec.item(&mut self.dsp);
+        codec.item(&mut self.stream);
         self.exi.sync(codec, head.cards);
         if codec.is_loading() {
             self.bring_into_range();

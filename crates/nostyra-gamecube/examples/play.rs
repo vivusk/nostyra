@@ -8,6 +8,7 @@ use nostyra_gamecube::console::Console;
 use nostyra_gamecube::disc::Disc;
 use nostyra_gamecube::drawing::Drawing;
 use nostyra_gamecube::gpu::Gpu;
+use nostyra_gamecube::sound::RATE;
 
 /// Every draw of a field in one line.
 fn list(scene: &nostyra_gamecube::scene::Scene) {
@@ -65,9 +66,7 @@ fn save_sound(path: &str, rate: u32, samples: &[i16]) -> std::io::Result<()> {
     data.extend((rate * 4).to_le_bytes());
     data.extend(b"\x04\0\x10\0data");
     data.extend(bytes.to_le_bytes());
-    // The console's buffer has the right side first.
-    let sides = samples.as_chunks::<2>().0.iter().flat_map(|s| [s[1], s[0]]);
-    data.extend(sides.flat_map(i16::to_le_bytes));
+    data.extend(samples.iter().flat_map(|s| s.to_le_bytes()));
     std::fs::write(path, data)
 }
 
@@ -135,7 +134,8 @@ fn main() -> Result<(), String> {
         .collect();
     console.rounds.off = std::env::var("ROUNDS").as_deref() == Ok("0");
     console.gx.recorder.on = gpu.is_some() || drawing.is_some();
-    console.dsp.record = std::env::var("SOUND").is_ok();
+    let mut sound = Vec::new();
+    console.sound.wanted = std::env::var("SOUND").is_ok();
     #[cfg(all(target_arch = "aarch64", unix))]
     if std::env::var("JIT").as_deref() != Ok("0") {
         console.jit = nostyra_gamecube::jit::Jit::new().map(Box::new);
@@ -160,6 +160,9 @@ fn main() -> Result<(), String> {
         console.hw.pads[0].stick = [way(1, 2), way(4, 8)];
         let field_start = Instant::now();
         console.run_field();
+        if console.sound.wanted {
+            console.take_sound(&mut sound);
+        }
         let ran = field_start.elapsed().as_secs_f64() * 1000.0;
         machine += ran;
         if slow.is_some_and(|limit| ran > limit) {
@@ -285,9 +288,7 @@ fn main() -> Result<(), String> {
     );
     // `SOUND=file` keeps the sound.
     if let Ok(path) = std::env::var("SOUND") {
-        let samples = &console.dsp.samples;
-        let rate = console.dsp.rate(&console.hw);
-        save_sound(&path, rate, samples).map_err(|e| e.to_string())?;
+        save_sound(&path, RATE.round() as u32, &sound).map_err(|e| e.to_string())?;
     }
     println!("stages: {:?}", console.gx.load.stages);
     Ok(())

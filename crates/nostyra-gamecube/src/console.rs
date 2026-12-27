@@ -9,6 +9,8 @@ use crate::gx::Gx;
 use crate::hw::Hw;
 use crate::pages::{self, Pages};
 use crate::rounds::Rounds;
+use crate::sound::Sound;
+use crate::stream::Stream;
 use nostyra_core_kit::state_codec::StateCodec;
 
 pub const CPU_HZ: u64 = 486_000_000;
@@ -26,15 +28,17 @@ pub enum Event {
     AudioBlock,
     CardA,
     CardB,
+    StreamCount,
 }
 
-const EVENTS: [Event; 6] = [
+const EVENTS: [Event; 7] = [
     Event::Line,
     Event::Decrementer,
     Event::Disc,
     Event::AudioBlock,
     Event::CardA,
     Event::CardB,
+    Event::StreamCount,
 ];
 
 /// What was done, for measuring.
@@ -53,6 +57,8 @@ pub struct Console {
     pub gx: Gx,
     pub exi: Exi,
     pub dsp: Dsp,
+    pub stream: Stream,
+    pub sound: Sound,
     pub disc: Option<Disc>,
     /// The disc's name for the game, its maker, the disc's number and its version.
     pub game: [u8; 8],
@@ -86,6 +92,8 @@ impl Console {
             gx: Gx::default(),
             exi: Exi::default(),
             dsp: Dsp::default(),
+            stream: Stream::default(),
+            sound: Sound::default(),
             disc: None,
             game: [0; 8],
             slice_end: 0,
@@ -190,8 +198,8 @@ impl Console {
         let now = self.now();
         for event in EVENTS {
             if self.due[event as usize] <= now {
-                self.due[event as usize] = u64::MAX;
-                self.happen(event);
+                let due = std::mem::replace(&mut self.due[event as usize], u64::MAX);
+                self.happen(event, due);
             }
         }
     }
@@ -229,19 +237,23 @@ impl Console {
         let line = &mut self.due[Event::Line as usize];
         *line = (*line).min(now + self.hw.cycles_per_line());
         self.dsp.bring_into_range(now);
+        self.stream.bring_into_range(now);
+        self.sound.start_over(now);
     }
 
-    fn happen(&mut self, event: Event) {
+    /// `due` is a little before now. What happens again and again counts from there.
+    fn happen(&mut self, event: Event, due: u64) {
         match event {
             Event::Line => {
-                self.schedule(Event::Line, self.hw.cycles_per_line());
+                self.due[event as usize] = due + self.hw.cycles_per_line();
                 self.next_line();
             }
             Event::Decrementer => self.hw.decrementer_due = true,
             Event::Disc => self.disc_done(),
-            Event::AudioBlock => self.audio_block_done(),
+            Event::AudioBlock => self.audio_block_done(due),
             Event::CardA => self.card_done(0),
             Event::CardB => self.card_done(1),
+            Event::StreamCount => self.count_arrived(),
         }
     }
 

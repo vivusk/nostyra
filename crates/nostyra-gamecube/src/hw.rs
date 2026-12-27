@@ -20,7 +20,7 @@ const ALL_NEW: u32 = 0x2020_2020;
 /// What a controller port says when nobody answers.
 const NO_ANSWER: u32 = 0x8000_0000;
 const EXI: u32 = 0x6800;
-const AI: u32 = 0x6C00;
+pub const AI: u32 = 0x6C00;
 
 /// Bits of the processor interface's list of interrupts.
 mod cause {
@@ -215,7 +215,7 @@ impl Console {
                 let new = self.hw.get32(SI + 0x38) & ALL_NEW != 0;
                 self.hw.get32(at) | u32::from(new) << 28
             }
-            0x6C08 => self.stream_samples(),
+            0x6C08 => self.stream_count(),
             _ if (PI..PI + 0x40).contains(&at) => self.hw.get32(at),
             _ => u32::from(self.register_read(at)) << 16 | u32::from(self.register_read(at + 2)),
         }
@@ -280,27 +280,21 @@ impl Console {
                 let left = self.hw.get32(at) & !(value & 0x0F0F_0F0F);
                 self.hw.set32(at, left);
             }
-            0x6C00 => {
-                if value & 0x20 != 0 {
-                    self.hw.set32(AI + 8, 0);
-                    self.dsp.stream_since = self.now();
-                }
-                let flag = self.hw.get32(at) & 8 & !value;
-                self.hw.set32(at, value & !0x28 | flag);
-                self.look_for_interrupts();
+            AI => self.write_stream_control(value),
+            0x6C04 => {
+                self.play_stream();
+                self.hw.set32(at, value);
+            }
+            0x6C08 => {}
+            0x6C0C => {
+                self.hw.set32(at, value);
+                self.await_count();
             }
             _ => {
                 self.register_write(at, (value >> 16) as u16);
                 self.register_write(at + 2, value as u16);
             }
         }
-    }
-
-    fn stream_samples(&self) -> u32 {
-        if self.hw.get32(AI) & 1 == 0 {
-            return 0;
-        }
-        ((self.now() - self.dsp.stream_since) / crate::dsp::CYCLES_PER_STREAM_SAMPLE) as u32
     }
 
     /// The next line of the picture begins.
@@ -316,6 +310,7 @@ impl Console {
         }
         if self.hw.line == 1 || self.hw.line == lines.div_ceil(2) {
             self.fields += 1;
+            self.play_stream();
         }
         self.ask_pads();
         self.look_for_interrupts();
@@ -424,7 +419,12 @@ impl Console {
                     block[8] = 0x61;
                 }
             }
-            0xAB | 0xE0..=0xE4 => self.hw.set32(DI + 0x20, 0),
+            0xE1 => self.stream_command(command, at as u32, self.hw.get32(DI + 16)),
+            0xE2 => {
+                let answer = self.stream_answer(command);
+                self.hw.set32(DI + 0x20, answer);
+            }
+            0xAB | 0xE0 | 0xE3 | 0xE4 => self.hw.set32(DI + 0x20, 0),
             other => self.note(|| format!("drive command {other:02X}")),
         }
         self.hw.set32(DI + 0x18, 0);

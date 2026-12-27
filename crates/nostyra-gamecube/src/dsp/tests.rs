@@ -224,11 +224,3 @@ fn an_exception_waits_until_it_is_allowed() {
     assert_eq!(machine.core.pc, exception::SAMPLE_END as u16 * 2 + 1);
     assert_eq!(machine.core.calls.top(), 0x19);
 }
-
-#[test]
-fn samples_last_as_long_as_the_picture_clock_says() {
-    let mut console = Console::new();
-    assert_eq!(console.dsp.rate(&console.hw), 48_043);
-    console.hw.set32(0x6C00, 0x40);
-    assert_eq!(console.dsp.rate(&console.hw), 32_028);
-}
