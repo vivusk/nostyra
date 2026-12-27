@@ -155,7 +155,7 @@ impl Console {
     }
 
     pub(super) fn create_thread(&mut self, at: u32) -> u32 {
-        let word = |console: &mut Self, i: u32| console.read32(at + i * 4);
+        let word = |console: &mut Self, i: u32| console.read32(at.wrapping_add(i * 4));
         let mut thread = Thread::first(word(self, 1));
         thread.status = state::DORMANT;
         thread.stack = word(self, 2);
@@ -192,7 +192,10 @@ impl Console {
         cpu.set32(4, argument);
         cpu.set32(28, thread.gp);
         // Room for what functions keep of their arguments.
-        cpu.set32(29, ((thread.stack + thread.stack_size) & !15) - 0x100);
+        cpu.set32(
+            29,
+            (thread.stack.wrapping_add(thread.stack_size) & !15).wrapping_sub(0x100),
+        );
         cpu.set32(31, THREAD_END);
         *thread.cpu = cpu;
         thread.status = state::READY;
@@ -342,7 +345,7 @@ impl Console {
             self.answer(id);
             self.reschedule();
         } else {
-            thread.wakeups += 1;
+            thread.wakeups = thread.wakeups.saturating_add(1);
         }
         id
     }

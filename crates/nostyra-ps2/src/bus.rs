@@ -87,7 +87,7 @@ impl Console {
         let Some(start) = place(at) else {
             return String::new();
         };
-        let bytes = &self.memory[start..(start + 1024).min(RAM_BYTES)];
+        let bytes = &self.memory[start..(start + 1024).min(MEMORY_BYTES)];
         let end = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
         String::from_utf8_lossy(&bytes[..end]).into_owned()
     }

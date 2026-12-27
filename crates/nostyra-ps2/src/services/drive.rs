@@ -1,6 +1,7 @@
 //! The disc drive.
 
 use super::{words, Answer, SECTOR_TIME};
+use crate::bus::RAM_BYTES;
 use crate::console::Console;
 use crate::disc::{File, SECTOR};
 
@@ -62,8 +63,15 @@ impl Console {
         }
     }
 
+    /// Reads for a stretch of main memory; no more than fits there.
+    fn sectors_for(&mut self, to: u32, first: u32, count: u32) -> Vec<u8> {
+        let room = RAM_BYTES as u32 - (to & (RAM_BYTES as u32 - 1));
+        self.sectors(first, count.min(room.div_ceil(SECTOR as u32)))
+    }
+
+    /// Up to as much as main memory holds.
     fn sectors(&mut self, first: u32, count: u32) -> Vec<u8> {
-        let count = count.min(16 << 10);
+        let count = count.min((RAM_BYTES / SECTOR) as u32);
         let mut data = Vec::with_capacity(count as usize * SECTOR);
         if let Some(disc) = &mut self.side.disc {
             for i in 0..count {
@@ -84,7 +92,7 @@ impl Console {
                 if kind != 0 {
                     self.note(|| format!("sectors of kind {kind} are asked for"));
                 }
-                let data = self.sectors(first, count);
+                let data = self.sectors_for(to, first, count);
                 let time = u64::from(count) * SECTOR_TIME;
                 let mut more = vec![(to, data)];
                 if rest != 0 {
@@ -92,21 +100,25 @@ impl Console {
                     more.push((rest, vec![0; 16]));
                 }
                 if place != 0 {
-                    more.push((place, words(&[count * SECTOR as u32])));
+                    more.push((place, words(&[count.wrapping_mul(SECTOR as u32)])));
                 }
                 (Vec::new(), more, time)
             }
             5..=8 | 0x0E => (ready, Vec::new(), 0),
             9 => self.serve_stream(first, count, to, mode),
             0x0F => {
+                // All parts together get no more than main memory holds.
+                let mut left = (RAM_BYTES / SECTOR) as u32;
                 let (mut more, mut time) = (Vec::new(), 0);
                 for i in 0..64 {
                     let [first, count, to] =
                         std::array::from_fn(|j| self.side.word(at + i * 12 + j as u32 * 4));
-                    if first == u32::MAX || count == u32::MAX {
+                    if first == u32::MAX || count == u32::MAX || left == 0 {
                         break;
                     }
-                    let data = self.sectors(first, count);
+                    let count = count.min(left);
+                    left -= count;
+                    let data = self.sectors_for(to, first, count);
                     time += u64::from(count) * SECTOR_TIME;
                     if to & 1 == 0 {
                         more.push((to, data));
@@ -148,8 +160,8 @@ impl Console {
             }
             2 if stream.runs => {
                 let from = stream.sector;
-                stream.sector += count;
-                more.push((to, self.sectors(from, count)));
+                stream.sector = from.wrapping_add(count);
+                more.push((to, self.sectors_for(to, from, count)));
                 count
             }
             3 => {

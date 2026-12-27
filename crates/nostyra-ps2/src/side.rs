@@ -154,8 +154,9 @@ impl Console {
     /// `SifSetDma`: a list of places here, places there, sizes and attributes.
     pub(crate) fn send_to_side(&mut self, list: u32, count: u32) -> u32 {
         for i in 0..count.min(64) {
-            let at = list + i * 16;
-            let [from, to, size] = std::array::from_fn(|i| self.read32(at + i as u32 * 4));
+            let at = list.wrapping_add(i * 16);
+            let [from, to, size] =
+                std::array::from_fn(|i| self.read32(at.wrapping_add(i as u32 * 4)));
             let size = size.min(MEMORY as u32) as usize;
             let mut data = vec![0; size];
             if let Some(memory) = self.stretch(from & 0x1FFF_FFFF, size) {

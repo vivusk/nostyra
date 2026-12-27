@@ -69,7 +69,7 @@ impl Console {
         let result = match function {
             1 => {
                 let place = self.side.heap;
-                self.side.heap = place + first.next_multiple_of(256);
+                self.side.heap = place.saturating_add(first.min(1 << 24).next_multiple_of(256));
                 place
             }
             _ => 0,
@@ -165,13 +165,15 @@ impl Console {
         else {
             return Vec::new();
         };
-        let count = bytes.min(file.size.saturating_sub(*place)) as usize;
+        let count = bytes
+            .min(file.size.saturating_sub(*place))
+            .min(crate::bus::RAM_BYTES as u32) as usize;
         let mut data = Vec::with_capacity(count + SECTOR * 2);
         let skipped = *place as usize % SECTOR;
         let mut sector = file.sector + *place / SECTOR as u32;
         while data.len() < skipped + count {
             data.extend_from_slice(&disc.sector(sector));
-            sector += 1;
+            sector = sector.wrapping_add(1);
         }
         *place += count as u32;
         data.drain(..skipped);

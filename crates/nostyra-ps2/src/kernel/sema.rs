@@ -31,7 +31,7 @@ impl Kernel {
 
 impl Console {
     pub(super) fn create_sema(&mut self, at: u32) -> u32 {
-        let mut word = |i: u32| self.read32(at + i * 4);
+        let mut word = |i: u32| self.read32(at.wrapping_add(i * 4));
         let first = word(2) as i32;
         let sema = Sema {
             count: first,

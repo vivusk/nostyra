@@ -180,7 +180,7 @@ impl Console {
     fn texts(&mut self, list: u32, count: u32) -> Vec<String> {
         (0..count.min(16))
             .map(|i| {
-                let at = self.read32(list + i * 4);
+                let at = self.read32(list.wrapping_add(i * 4));
                 self.text(at)
             })
             .collect()
@@ -188,7 +188,13 @@ impl Console {
 
     fn set_screen_mode(&mut self, interlaced: u32, mode: u32, field: u32) -> u32 {
         self.gs.private.smode2 = u64::from(interlaced & 1 | (field & 1) << 1);
-        self.pal = mode == 3;
+        match mode {
+            2 => self.pal = false,
+            3 => self.pal = true,
+            // 480p, 1080i, 720p and the ones for monitors: their timing is not there yet, so
+            // the old one stays.
+            _ => self.note(|| format!("NOT DONE: screen mode {mode:X}, runs with the old timing")),
+        }
         self.note(|| format!("screen mode {mode}, interlaced {interlaced}, frame mode {field}"));
         0
     }
@@ -196,7 +202,7 @@ impl Console {
     /// The main thread's stack and arguments. Gives the stack pointer.
     fn setup_main(&mut self, gp: u32, [stack, size]: [u32; 2], arguments: u32) -> u32 {
         let base = if stack == u32::MAX {
-            crate::bus::RAM_BYTES as u32 - size
+            (crate::bus::RAM_BYTES as u32).wrapping_sub(size)
         } else {
             stack
         };
@@ -210,18 +216,18 @@ impl Console {
         let texts = std::mem::take(&mut self.kernel.arguments);
         if arguments != 0 {
             self.write32(arguments, texts.len().min(16) as u32);
-            let mut at = arguments + 4 + 16 * 4;
+            let mut at = arguments.wrapping_add(4 + 16 * 4);
             for (i, text) in texts.iter().take(16).enumerate() {
-                self.write32(arguments + 4 + i as u32 * 4, at);
+                self.write32(arguments.wrapping_add(4 + i as u32 * 4), at);
                 for byte in text.bytes().chain([0]).take(200) {
                     self.write8(at, byte);
-                    at += 1;
+                    at = at.wrapping_add(1);
                 }
             }
         }
         self.kernel.arguments = texts;
         self.cpu.cop0[12] |= status::EIE | status::IE;
-        ((base + size) & !15) - 0x100
+        (base.wrapping_add(size) & !15).wrapping_sub(0x100)
     }
 
     /// Calls of the development machines; one of them writes a message. The others fail, as
