@@ -93,7 +93,10 @@ fn vertex(key: &ShaderKey, out: &mut String) {
   let w = clip.w;
   let s = v.r[206];
   let d = v.r[207];
-  out.position = vec4<f32>(clip.x * s.x + s.y * w, clip.y * s.z + s.w * w, clip.z * d.x + d.y * w, w);
+  var depth = clip.z * d.x + d.y * w;
+  // Inside the view the depth is held to its 24 bits.
+  if (clip.z <= 0.0) { depth = min(depth, w * 0.99999994); }
+  out.position = vec4<f32>(clip.x * s.x + s.y * w, clip.y * s.z + s.w * w, depth, w);
 ",
     );
     for i in 0..2 {

@@ -64,6 +64,15 @@ fn main() -> Result<(), String> {
         None => None,
     };
     let shots = std::env::var("SHOTS").ok();
+    // `PRESS=600:1000,700:0100` presses Start in field 600 and A in field 700.
+    let presses: Vec<(u64, u16)> = std::env::var("PRESS")
+        .unwrap_or_default()
+        .split(',')
+        .filter_map(|press| {
+            let (at, buttons) = press.split_once(':')?;
+            Some((at.parse().ok()?, u16::from_str_radix(buttons, 16).ok()?))
+        })
+        .collect();
     console.gx.recorder.on = gpu.is_some();
     #[cfg(all(target_arch = "aarch64", unix))]
     if std::env::var("JIT").as_deref() != Ok("0") {
@@ -74,6 +83,19 @@ fn main() -> Result<(), String> {
     let (mut counts, mut load) = (console.counts, console.gx.load);
     let mut start = Instant::now();
     for field in 1..=fields {
+        // Every press lasts five fields.
+        console.hw.pad.buttons = presses
+            .iter()
+            .filter(|(at, _)| (*at..at + 5).contains(&(field as u64)))
+            .fold(0, |held, (_, buttons)| held | buttons);
+        // The stick goes with the cross.
+        let held = console.hw.pad.buttons;
+        let way = |less: u16, more: u16| match (held & less != 0, held & more != 0) {
+            (true, false) => 0x18,
+            (false, true) => 0xE8,
+            _ => 0x80,
+        };
+        console.hw.pad.stick = [way(1, 2), way(4, 8)];
         let field_start = Instant::now();
         console.run_field();
         let ran = field_start.elapsed().as_secs_f64() * 1000.0;
