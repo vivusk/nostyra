@@ -1,0 +1,123 @@
+//! Runs a disc or a program without a window and says what happened.
+//!
+//! `play <file> [fields=600] [every=60] [out=folder] [translated] [no-gpu]
+//! [dump=file for main memory] [state]`
+
+mod common;
+
+use nostyra_ps2_libretro::console::{Console, Way};
+use nostyra_ps2_libretro::gs::gpu::Gpu;
+use nostyra_ps2_libretro::gs::scene::Scene;
+use nostyra_ps2_libretro::gs::{memory::Pages, Chip};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+/// The console owns its graphics card; this keeps a hand on it.
+struct Shared(Arc<Mutex<(Gpu, f64)>>);
+
+impl Chip for Shared {
+    fn draw(&mut self, scene: Scene) {
+        let begun = Instant::now();
+        let mut gpu = self.0.lock().expect("one thread");
+        gpu.0.draw(scene);
+        gpu.1 += begun.elapsed().as_secs_f64();
+    }
+    fn read(&mut self, pages: &Pages, memory: &mut [u32]) -> bool {
+        self.0.lock().expect("one thread").0.read(pages, memory)
+    }
+}
+
+fn main() -> Result<(), String> {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let path = PathBuf::from(arguments.first().ok_or("which file?")?);
+    let option = |name: &str| {
+        let begins = format!("{name}=");
+        arguments
+            .iter()
+            .find_map(|a| a.strip_prefix(&begins).map(str::to_string))
+    };
+    let has = |name: &str| arguments.iter().any(|a| a == name);
+    let number =
+        |name: &str, usual: u64| option(name).map_or(usual, |text| text.parse().unwrap_or(usual));
+    let (fields, every) = (number("fields", 600), number("every", 60).max(1));
+    let out = option("out").map(PathBuf::from);
+
+    let mut console = Console::new();
+    if has("translated") {
+        console.way = Way::Translated;
+    }
+    let gpu = if has("no-gpu") {
+        None
+    } else {
+        let gpu = Gpu::new()?;
+        println!("{}", gpu.name);
+        let gpu = Arc::new(Mutex::new((gpu, 0.0)));
+        console.gs.chip = Some(Box::new(Shared(gpu.clone())));
+        Some(gpu)
+    };
+    console.open(&path)?;
+    let mut times = Vec::new();
+    let mut before = (console.counts, console.gs.counts);
+    let mut noted = 0;
+    let mut last_drawing = 0.0;
+    for field in 1..=fields {
+        let begun = Instant::now();
+        console.run_field();
+        times.push(begun.elapsed().as_secs_f64() * 1000.0);
+        for note in &console.notes[noted..] {
+            println!("  [{field}] {note}");
+        }
+        noted = console.notes.len();
+        if !console.said.is_empty() {
+            let said = std::mem::take(&mut console.said);
+            print!("  [{field}] says: {}", String::from_utf8_lossy(&said));
+        }
+        if field % every == 0 || console.halted {
+            let (c, g) = (console.counts, console.gs.counts);
+            let n = every as f64;
+            let recent = &times[times.len().saturating_sub(every as usize)..];
+            let mean = recent.iter().sum::<f64>() / recent.len() as f64;
+            let drawing = gpu.as_ref().map_or(0.0, |gpu| gpu.lock().expect("one").1);
+            println!(
+                "{field}: {mean:.2} ms (vu1 {:.2}, handing over {:.2}); ee {:.0}% vu0 {:.0} vu1 {:.0} \
+                 cycles in {:.0} runs; {:.0} triangles {:.0} sprites {:.0} others {:.1} passes \
+                 {:.1} uploads {:.0} KB {:.1} palettes; pc {:08X}",
+                (c.vu1_time - before.0.vu1_time) * 1000.0 / n,
+                (drawing - last_drawing) * 1000.0 / n,
+                (c.busy - before.0.busy) as f64 / n / 49_200.0,
+                (c.vu0_cycles - before.0.vu0_cycles) as f64 / n,
+                (c.vu1_cycles - before.0.vu1_cycles) as f64 / n,
+                (c.vu1_runs - before.0.vu1_runs) as f64 / n,
+                (g.triangles - before.1.triangles) as f64 / n,
+                (g.sprites - before.1.sprites) as f64 / n,
+                (g.others - before.1.others) as f64 / n,
+                (g.passes - before.1.passes) as f64 / n,
+                (g.uploads - before.1.uploads) as f64 / n,
+                (g.upload_words - before.1.upload_words) as f64 / n / 256.0,
+                (g.palettes - before.1.palettes) as f64 / n,
+                console.cpu.pc,
+            );
+            before = (c, g);
+            last_drawing = drawing;
+            if let (Some(out), Some(gpu)) = (&out, &gpu) {
+                let gpu = gpu.lock().expect("one thread");
+                if let Some(picture) = gpu.0.read_shown() {
+                    let path = out.join(format!("{field:06}.png"));
+                    common::save_png(&path, gpu.0.shown_size, &picture)
+                        .map_err(|e| e.to_string())?;
+                }
+            }
+        }
+        if console.halted {
+            break;
+        }
+    }
+    if has("state") {
+        println!("{}", console.situation());
+    }
+    if let Some(path) = option("dump") {
+        std::fs::write(path, &console.memory).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}

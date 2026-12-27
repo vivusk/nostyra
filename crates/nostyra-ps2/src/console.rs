@@ -1,0 +1,338 @@
+//! The whole machine: its parts, its time, and what happens when.
+
+use crate::bus::MEMORY_BYTES;
+use crate::dma::Dma;
+use crate::ee::cpu::Cpu;
+use crate::gif::Path;
+use crate::gs::registers::csr;
+use crate::gs::Gs;
+use crate::hardware::{irq, Loose};
+use crate::kernel::Kernel;
+use crate::side::Side;
+use crate::timers::Timer;
+use crate::vif::Vif;
+use crate::vu::Vu;
+
+/// Cycles of the main processor in a second.
+pub const CLOCK: u64 = 294_912_000;
+/// And for a line of the picture, at 59.94 fields of 262.5 lines.
+pub const LINE: u64 = 18_743;
+const HALF_LINES: u64 = 525;
+/// 50 fields of 312.5 lines.
+const PAL_LINE: u64 = 18_875;
+const PAL_HALF_LINES: u64 = 625;
+const PAL_SEEN_LINES: u64 = 288;
+const SEEN_LINES: u64 = 240;
+
+/// What can happen at a time.
+#[derive(Clone, Copy, Debug)]
+#[repr(usize)]
+pub enum Event {
+    Vblank,
+    VblankEnd,
+    Dma0,
+    Timer0 = Event::Dma0 as usize + 10,
+    Alarm = Event::Timer0 as usize + 4,
+    Side,
+    Count,
+}
+
+const EVENTS: usize = Event::Count as usize;
+
+/// How code of the main processor and the vector units is run.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Way {
+    Interpreter,
+    Translated,
+}
+
+/// Counts for measuring.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Counts {
+    /// Cycles in which the main processor had something to do.
+    pub busy: u64,
+    pub vu0_cycles: u64,
+    pub vu1_cycles: u64,
+    pub vu1_runs: u64,
+    pub interrupts: u64,
+    pub syscalls: u64,
+    /// Seconds spent in the vector units and in the graphics front end.
+    pub vu1_time: f64,
+}
+
+pub struct Console {
+    pub cpu: Cpu,
+    pub memory: Vec<u8>,
+    pub vu0: Vu,
+    pub vu1: Vu,
+    /// Where `vcallmsr` starts the first vector unit.
+    pub vu0_start: u32,
+    pub vifs: [Vif; 2],
+    pub gs: Gs,
+    pub dma: Dma,
+    pub timers: [Timer; 4],
+    pub loose: Loose,
+    pub kernel: Kernel,
+    pub side: Side,
+
+    /// The third path to the graphics chip: its state, and data that waits.
+    pub third_path: Path,
+    pub third: Vec<u8>,
+    pub third_at: usize,
+    pub gif_masked: bool,
+    pub first_path: Path,
+    /// Channels whose end waits for a unit; those that go on with their chain.
+    pub held_back: u32,
+    pub resuming: u32,
+    pub moving: Vec<u8>,
+
+    /// When the second vector unit is done, and when its last program began.
+    pub vu1_free_at: u64,
+    pub vu1_begun_at: u64,
+
+    /// The time at which the processor's slice ends.
+    pub deadline: u64,
+    pub events: [u64; EVENTS],
+    pub line_seen: u64,
+    pub fields: u64,
+    /// When the next vertical blank begins.
+    next_field: u64,
+    /// 50 fields a second.
+    pub pal: bool,
+
+    pub way: Way,
+    pub jit: crate::jit::Jit,
+    /// What the program wrote for its makers to read.
+    pub said: Vec<u8>,
+    /// Things that went wrong or are not there yet, each once.
+    pub notes: Vec<String>,
+    pub counts: Counts,
+    /// The program ended itself, or cannot go on.
+    pub halted: bool,
+}
+
+impl Default for Console {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Console {
+    pub fn new() -> Self {
+        let mut events = [u64::MAX; EVENTS];
+        events[Event::Vblank as usize] = LINE * SEEN_LINES;
+        Self {
+            cpu: Cpu::default(),
+            memory: vec![0; MEMORY_BYTES],
+            vu0: Vu::new(4 << 10),
+            vu1: Vu::new(16 << 10),
+            vu0_start: 0,
+            vifs: Default::default(),
+            gs: Gs::new(),
+            dma: Dma::default(),
+            timers: Default::default(),
+            loose: Loose::default(),
+            kernel: Kernel::default(),
+            side: Side::default(),
+            third_path: Path::default(),
+            third: Vec::new(),
+            third_at: 0,
+            gif_masked: false,
+            first_path: Path::default(),
+            held_back: 0,
+            resuming: 0,
+            moving: Vec::new(),
+            vu1_free_at: 0,
+            vu1_begun_at: 0,
+            deadline: 0,
+            events,
+            line_seen: 0,
+            fields: 0,
+            next_field: LINE * SEEN_LINES,
+            pal: false,
+            way: Way::Interpreter,
+            jit: crate::jit::Jit::default(),
+            said: Vec::new(),
+            notes: Vec::new(),
+            counts: Counts::default(),
+            halted: false,
+        }
+    }
+
+    /// The time, in cycles of the main processor.
+    #[inline(always)]
+    pub fn now(&self) -> u64 {
+        self.deadline
+            .wrapping_add_signed(-i64::from(self.cpu.slice))
+    }
+
+    /// Something is to be looked at as soon as the running block is over.
+    pub fn look_soon(&mut self) {
+        if self.cpu.slice > 0 {
+            self.deadline = self.now();
+            self.cpu.slice = 0;
+        }
+    }
+
+    /// Sets the time of an event.
+    pub fn plan(&mut self, event: usize, at: u64) {
+        self.events[event] = at;
+        if at < self.deadline {
+            // The slice may be over already; then the time only goes on from here.
+            let now = self.now();
+            let at = at.max(now);
+            self.cpu.slice = (at - now) as i32;
+            self.deadline = at;
+        }
+    }
+
+    pub fn note(&mut self, text: impl FnOnce() -> String) {
+        if self.notes.len() < 500 {
+            let text = text();
+            if !self.notes.contains(&text) {
+                self.notes.push(text);
+            }
+        }
+    }
+
+    /// An instruction that is none.
+    pub fn stray(&mut self, code: u32) {
+        let pc = self.cpu.pc;
+        self.note(|| format!("no instruction: {code:08X} before {pc:08X}"));
+    }
+
+    pub fn breakpoint(&mut self, code: u32) {
+        let pc = self.cpu.pc;
+        self.note(|| format!("break {code:08X} before {pc:08X}"));
+    }
+
+    /// Runs until the next vertical blank begins.
+    pub fn run_field(&mut self) {
+        let field = self.fields;
+        while self.fields == field && !self.halted {
+            self.happen();
+            self.serve();
+            let next = self.events.iter().copied().min().unwrap_or(u64::MAX);
+            let now = self.now();
+            let length = next.saturating_sub(now).min(1 << 24);
+            self.deadline = now + length;
+            if self.kernel.idle() {
+                self.cpu.slice = 0;
+                continue;
+            }
+            self.cpu.slice = length as i32;
+            match self.way {
+                Way::Interpreter => {
+                    while self.cpu.slice > 0 {
+                        self.interpret_block();
+                    }
+                }
+                Way::Translated => self.run_translated(),
+            }
+            self.counts.busy += self.now() - now;
+        }
+    }
+
+    /// Everything whose time has come.
+    fn happen(&mut self) {
+        let now = self.now();
+        for event in 0..EVENTS {
+            if self.events[event] > now {
+                continue;
+            }
+            self.events[event] = u64::MAX;
+            const DMA: usize = Event::Dma0 as usize;
+            const TIMER: usize = Event::Timer0 as usize;
+            const ALARM: usize = Event::Alarm as usize;
+            match event {
+                0 => self.vblank(now),
+                1 => {
+                    self.interrupt(irq::VBLANK_END);
+                }
+                DMA..TIMER => self.channel_due(event - DMA),
+                TIMER..ALARM => self.timer_due(event - TIMER),
+                ALARM => self.alarm_due(),
+                _ => self.side_due(),
+            }
+        }
+    }
+
+    fn vblank(&mut self, now: u64) {
+        self.fields += 1;
+        let (field, seen) = if self.pal {
+            (PAL_LINE * PAL_HALF_LINES / 2, PAL_LINE * PAL_SEEN_LINES)
+        } else {
+            (LINE * HALF_LINES / 2, LINE * SEEN_LINES)
+        };
+        self.next_field += field;
+        self.events[Event::Vblank as usize] = self.next_field;
+        self.events[Event::VblankEnd as usize] = now + field - seen;
+        self.gs.private.csr ^= csr::FIELD;
+        self.gs.ask(csr::VSYNC);
+        self.look_at_screen();
+        self.gs.end_field();
+        self.interrupt(irq::VBLANK);
+        self.vblank_flag();
+        self.side_field();
+    }
+
+    // ---- the vector units ----
+
+    pub fn vu1_busy(&self) -> bool {
+        self.now() < self.vu1_free_at
+    }
+
+    pub fn run_vu0(&mut self, pc: u32) {
+        let cycles = match self.way {
+            Way::Interpreter => self.vu0.run(pc, &mut |_, _| {}),
+            Way::Translated => self.run_unit_translated(0, pc),
+        };
+        self.counts.vu0_cycles += u64::from(cycles);
+        // Whoever starts it waits for it sooner or later.
+        self.cpu.slice -= cycles as i32;
+    }
+
+    /// Runs a program of the second unit; its packets go out on the first path.
+    pub fn start_vu1(&mut self, pc: u32) {
+        let begun = crate::time::seconds();
+        let cycles = match self.way {
+            Way::Interpreter => {
+                let (gs, path) = (&mut self.gs, &mut self.first_path);
+                self.vu1.run(pc, &mut |vu, (at, _)| {
+                    send(gs, path, &vu.data, at);
+                })
+            }
+            Way::Translated => self.run_unit_translated(1, pc),
+        };
+        self.counts.vu1_time += crate::time::seconds() - begun;
+        self.look_at_screen();
+        self.counts.vu1_cycles += u64::from(cycles);
+        self.counts.vu1_runs += 1;
+        self.vu1_begun_at = self.vu1_free_at.max(self.now());
+        self.vu1_free_at = self.vu1_begun_at + u64::from(cycles);
+    }
+
+    /// The program memory of a vector unit is another one now.
+    pub fn programs_changed(&mut self, unit: usize) {
+        self.jit.programs_changed(unit);
+    }
+
+    /// Something else than the processor wrote to main memory.
+    pub fn memory_changed(&mut self, at: u32, bytes: u32) {
+        self.jit.memory_changed(at, bytes);
+    }
+}
+
+/// A packet out of the second unit's data memory, which it may wrap around.
+pub fn send(gs: &mut Gs, path: &mut Path, data: &[u8], at: u32) {
+    let mut at = at as usize * 16 & (data.len() - 1);
+    // No packet is longer than the memory.
+    for _ in 0..2 {
+        let used = path.take(gs, &data[at..], true);
+        if path.idle() {
+            return;
+        }
+        at = at + used & (data.len() - 1);
+    }
+    *path = Path::default();
+}

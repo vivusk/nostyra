@@ -95,6 +95,18 @@ fn order(bits: u32) -> i32 {
     bits as i32 ^ ((bits as i32 >> 31) as u32 >> 1) as i32
 }
 
+/// The key by which values compare: both zeros and everything tiny are one, and so is
+/// everything with the highest exponent.
+#[inline(always)]
+pub fn order_of_value(bits: u32) -> i32 {
+    let value = operand(bits);
+    if value & !SIGN == 0 {
+        0
+    } else {
+        order(value)
+    }
+}
+
 /// The larger one, by bits alone: nothing is held to a range.
 #[inline(always)]
 pub fn larger(a: u32, b: u32) -> u32 {
