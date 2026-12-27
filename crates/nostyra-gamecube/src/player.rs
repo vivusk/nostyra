@@ -50,6 +50,7 @@ pub struct Player {
     pub message: Option<String>,
     pipelines: Option<PathBuf>,
     pub scale: u32,
+    wide: bool,
     draws: bool,
     /// Goes up with everything that changes the pictures.
     moment: u64,
@@ -78,10 +79,10 @@ fn open(path: &Path) -> Result<Disc, String> {
     Disc::open(path).map_err(|e| e.to_string())
 }
 
-fn start(path: &Path) -> Result<Console, String> {
+fn start(path: &Path, wide: bool) -> Result<Console, String> {
     let clock = nostyra_core_kit::local_time()
         .map(|seconds| (seconds - TO_2000).clamp(0, u32::MAX.into()) as u32);
-    let mut console = crate::wii::start(path, clock)?;
+    let mut console = crate::wii::start(path, clock, wide)?;
     #[cfg(any(
         target_arch = "x86_64",
         target_arch = "wasm32",
@@ -95,8 +96,8 @@ fn start(path: &Path) -> Result<Console, String> {
 }
 
 impl Player {
-    /// `scale` times the console's own resolution.
-    pub fn open(path: &Path, scale: u32) -> Result<Self, String> {
+    /// `scale` times the console's own resolution; `wide` is a Wii's television of 16:9.
+    pub fn open(path: &Path, scale: u32, wide: bool) -> Result<Self, String> {
         let list = path
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("m3u"));
@@ -105,7 +106,7 @@ impl Player {
         } else {
             vec![path.to_owned()]
         };
-        let mut console = start(discs.first().ok_or("The list has no disc.")?)?;
+        let mut console = start(discs.first().ok_or("The list has no disc.")?, wide)?;
         if console.hw.model == Model::GameCube {
             console.exi.cards[0] = Some(Card::formatted(0, console.hw.is_japanese()));
         }
@@ -128,6 +129,7 @@ impl Player {
             message: None,
             pipelines: None,
             scale,
+            wide,
             draws: true,
             moment: 0,
             kept: Kept::default(),
@@ -184,7 +186,7 @@ impl Player {
 
     /// The button on the console. Memory that others look at stays where it is.
     pub fn reset(&mut self) {
-        let mut console = match start(&self.discs[self.disc]) {
+        let mut console = match start(&self.discs[self.disc], self.wide) {
             Ok(console) => console,
             Err(error) => {
                 self.message = Some(error);

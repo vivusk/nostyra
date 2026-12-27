@@ -5,6 +5,7 @@ use super::nand::{Nand, Rights};
 use super::partition::Region;
 use super::radio::known_remotes;
 
+const SYSCONF: &str = "/shared2/sys/SYSCONF";
 const FILE_BYTES: usize = 0x4000;
 
 enum Value<'a> {
@@ -15,15 +16,8 @@ enum Value<'a> {
     Flag(bool),
 }
 
-/// What the player chose.
-#[derive(Clone, Copy, Debug)]
-pub struct Choices {
-    pub region: Region,
-    pub wide: bool,
-}
-
-fn sysconf(choices: Choices) -> Vec<u8> {
-    let language = u8::from(choices.region != Region::Japan);
+fn sysconf(region: Region) -> Vec<u8> {
+    let language = u8::from(region != Region::Japan);
     let remotes = known_remotes();
     let items = [
         ("BT.DINF", Value::Big(&remotes)),
@@ -32,7 +26,7 @@ fn sysconf(choices: Choices) -> Vec<u8> {
         ("BT.BAR", Value::Byte(1)),
         ("BT.SPKV", Value::Byte(0x58)),
         ("BT.MOT", Value::Byte(1)),
-        ("IPL.AR", Value::Byte(u8::from(choices.wide))),
+        ("IPL.AR", Value::Byte(0)),
         ("IPL.CB", Value::Long(0)),
         ("IPL.CD", Value::Flag(true)),
         ("IPL.CD2", Value::Flag(true)),
@@ -42,7 +36,8 @@ fn sysconf(choices: Choices) -> Vec<u8> {
         ("IPL.IDL", Value::Small(&[0, 1])),
         ("IPL.LNG", Value::Byte(language)),
         ("IPL.NIK", Value::Small(&[0; 0x16])),
-        ("IPL.PGS", Value::Byte(0)),
+        // The best picture that there is, as over the right cable.
+        ("IPL.PGS", Value::Byte(1)),
         ("IPL.SND", Value::Byte(1)),
         ("IPL.SSV", Value::Byte(0)),
         ("IPL.UPT", Value::Byte(0)),
@@ -92,6 +87,26 @@ fn sysconf(choices: Choices) -> Vec<u8> {
     data
 }
 
+/// Whether the television is a wide one, as programs find it in their settings.
+pub fn is_wide(nand: &Nand) -> bool {
+    let data = nand.file(SYSCONF).unwrap_or_default();
+    width_at(data).and_then(|at| data.get(at)) == Some(&1)
+}
+
+pub fn set_wide(nand: &mut Nand, wide: bool) {
+    let place = nand.file(SYSCONF).and_then(width_at);
+    if let Some(at) = place {
+        let done = nand.write(SYSCONF, at, &[wide.into()]);
+        debug_assert!(done.is_ok());
+    }
+}
+
+fn width_at(sysconf: &[u8]) -> Option<usize> {
+    let name = b"IPL.AR";
+    let found = sysconf.windows(name.len()).position(|part| part == name);
+    found.map(|at| at + name.len())
+}
+
 /// The other file is hidden behind a changing pattern.
 fn setting_txt(region: Region) -> Vec<u8> {
     let (area, video, game) = match region {
@@ -115,12 +130,12 @@ fn setting_txt(region: Region) -> Vec<u8> {
 }
 
 /// Puts the files there that every console has. The memory is still empty.
-pub fn fill(nand: &mut Nand, choices: Choices) {
+pub fn fill(nand: &mut Nand, region: Region) {
     let settings = [
-        ("/shared2/sys/SYSCONF", sysconf(choices)),
+        (SYSCONF, sysconf(region)),
         (
             "/title/00000001/00000002/data/setting.txt",
-            setting_txt(choices.region),
+            setting_txt(region),
         ),
     ];
     for (path, data) in settings {
@@ -138,10 +153,7 @@ mod tests {
 
     #[test]
     fn the_settings_list_leads_to_its_items() {
-        let data = sysconf(Choices {
-            region: Region::Europe,
-            wide: true,
-        });
+        let data = sysconf(Region::Europe);
         assert_eq!(
             (data.len(), &data[FILE_BYTES - 4..]),
             (0x4000, &b"SCed"[..])
@@ -151,9 +163,23 @@ mod tests {
         let found = (0..count).find_map(|i| {
             let item = &data[half(6 + 2 * i)..half(8 + 2 * i)];
             let name = 1 + usize::from(item[0] & 31) + 1;
-            (&item[1..name] == b"IPL.AR").then(|| (item[0] >> 5, item[name..].to_vec()))
+            (&item[1..name] == b"IPL.LNG").then(|| (item[0] >> 5, item[name..].to_vec()))
         });
         assert_eq!(found, Some((3, vec![1])));
+    }
+
+    #[test]
+    fn the_television_is_as_wide_as_it_was_chosen() {
+        let mut nand = Nand::default();
+        set_wide(&mut nand, true);
+        assert!(!is_wide(&nand));
+        fill(&mut nand, Region::Japan);
+        let old = nand.file(SYSCONF).map(<[u8]>::len);
+        for wide in [false, true, false] {
+            set_wide(&mut nand, wide);
+            assert_eq!(is_wide(&nand), wide);
+            assert_eq!(nand.file(SYSCONF).map(<[u8]>::len), old);
+        }
     }
 
     #[test]

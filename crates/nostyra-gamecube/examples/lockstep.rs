@@ -11,7 +11,7 @@ use nostyra_gamecube_libretro::cpu::Cpu;
 use nostyra_gamecube_libretro::jit::Jit;
 
 fn start(path: &str) -> Result<Console, String> {
-    nostyra_gamecube_libretro::wii::start(Path::new(path), None)
+    nostyra_gamecube_libretro::wii::start(Path::new(path), None, false)
 }
 
 /// Numbers that are not numbers count as equal.

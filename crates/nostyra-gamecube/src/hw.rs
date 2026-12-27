@@ -116,7 +116,22 @@ impl Hw {
         self.get(VI + 2) >> 8 & 3 == 1
     }
 
-    /// The lines of two fields.
+    /// The picture comes at twice the speed, so that each field is all of it: 480p.
+    fn progressive(&self) -> bool {
+        self.get(VI + 0x6C) & 1 != 0
+    }
+
+    /// The lines of a field, the longer one if there are two.
+    fn lines_of_field(&self) -> u32 {
+        let lines = self.lines();
+        if self.progressive() {
+            lines
+        } else {
+            lines.div_ceil(2)
+        }
+    }
+
+    /// The lines of a whole picture.
     fn lines(&self) -> u32 {
         if self.fifty() {
             625
@@ -130,7 +145,8 @@ impl Hw {
     }
 
     pub fn cycles_per_line(&self) -> u64 {
-        self.model.cycles_per_dot() * if self.fifty() { 864 } else { 858 }
+        let dots = if self.fifty() { 864 } else { 858 };
+        self.model.cycles_per_dot() * dots >> u32::from(self.progressive())
     }
 
     pub fn get32(&self, at: u32) -> u32 {
@@ -320,7 +336,8 @@ impl Console {
                 self.hw.set(at, self.hw.get(at) | 0x8000);
             }
         }
-        if self.hw.line == 1 || self.hw.line == lines.div_ceil(2) {
+        let is_second = !self.hw.progressive() && self.hw.line == lines.div_ceil(2);
+        if self.hw.line == 1 || is_second {
             self.fields += 1;
             self.play_stream();
         }
@@ -333,7 +350,7 @@ impl Console {
     fn ask_pads(&mut self) {
         let how = self.hw.get32(SI + 0x30);
         let (lines, times) = ((how >> 16 & 0x3FF).max(1), (how >> 8 & 0xFF).max(1));
-        let line = (self.hw.line - 1) % self.hw.lines().div_ceil(2);
+        let line = (self.hw.line - 1) % self.hw.lines_of_field();
         if line.is_multiple_of(lines) && line / lines < times {
             let mut status = self.hw.get32(SI + 0x38);
             for (i, pad) in self.hw.pads.iter().enumerate() {
@@ -466,5 +483,29 @@ mod tests {
         assert_eq!(picture(&hw) * 30_000, hw.model.hz() * 1001);
         hw.set(VI + 2, 0x101);
         assert_eq!(picture(&hw) * 25, hw.model.hz());
+    }
+
+    #[test]
+    fn a_whole_picture_in_each_field_takes_as_long() {
+        for model in [Model::GameCube, Model::Wii] {
+            let mut console = Console::of(model);
+            let mut lines_of = |fields: u64| {
+                let end = console.fields + fields;
+                let lines = (1..).take_while(|_| {
+                    console.next_line();
+                    console.fields != end
+                });
+                (lines.count() as u64 + 1) * console.hw.cycles_per_line()
+            };
+            let two_fields = lines_of(2);
+            console.hw.set(VI + 0x6C, 1);
+            let mut fields = 0;
+            let start = console.fields;
+            while console.fields != start + 2 {
+                console.next_line();
+                fields += console.hw.cycles_per_line();
+            }
+            assert_eq!(fields, two_fields);
+        }
     }
 }

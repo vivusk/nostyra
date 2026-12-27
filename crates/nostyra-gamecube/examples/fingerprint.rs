@@ -32,7 +32,7 @@ fn main() -> Result<(), String> {
             Some((at.parse().ok()?, u16::from_str_radix(buttons, 16).ok()?))
         })
         .collect();
-    let mut console = start(Path::new(&path), None)?;
+    let mut console = start(Path::new(&path), None, false)?;
     console.exi.cards[0] = Some(Card::formatted(0, false));
     console.sound.wanted = true;
     console.gx.recorder.on = true;

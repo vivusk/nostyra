@@ -215,13 +215,13 @@ mod tests {
         let _ = std::fs::remove_file(path);
 
         let (_, path) = open(&image(false), "secret.iso");
-        let error = crate::wii::start(&path, None).err();
+        let error = crate::wii::start(&path, None, false).err();
         assert_eq!(error.as_deref(), Some(ENCRYPTED));
         let _ = std::fs::remove_file(path);
 
         let (_, path) = open(&[&b"WBFS"[..], &[0; 0x200]].concat(), "disc.iso");
         assert_eq!(
-            crate::wii::start(&path, None).err().as_deref(),
+            crate::wii::start(&path, None, false).err().as_deref(),
             Some(ENCRYPTED)
         );
         let _ = std::fs::remove_file(path);

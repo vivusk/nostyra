@@ -12,7 +12,7 @@ use nostyra_gamecube_libretro::console::Console;
 use nostyra_gamecube_libretro::gpu::Gpu;
 
 fn start(path: &str, translate: bool) -> Result<Console, String> {
-    let mut console = nostyra_gamecube_libretro::wii::start(Path::new(path), None)?;
+    let mut console = nostyra_gamecube_libretro::wii::start(Path::new(path), None, false)?;
     // As with a renderer: copies of the picture leave their marks in memory.
     console.gx.recorder.on = true;
     #[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", unix)))]

@@ -76,7 +76,7 @@ fn main() -> Result<(), String> {
     let file = args.next().ok_or("which file?")?;
     let fields: u64 = args.next().and_then(|n| n.parse().ok()).unwrap_or(600);
     let every: u64 = args.next().and_then(|n| n.parse().ok()).unwrap_or(60);
-    let mut console = start(Path::new(&file), None)?;
+    let mut console = start(Path::new(&file), None, false)?;
     // `CARD=file` is the card in the first slot; a new one is made if there is no file.
     let card = std::env::var("CARD").ok();
     if let Some(path) = &card {

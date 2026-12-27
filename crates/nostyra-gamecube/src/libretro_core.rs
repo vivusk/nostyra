@@ -14,6 +14,7 @@ use crate::sound::RATE;
 use crate::wii::{Grip, NO_DEVICE};
 
 const SCALE_OPTION: &CStr = c"nostyra_gamecube_resolution";
+const WIDTH_OPTION: &CStr = c"nostyra_gamecube_wii_picture";
 const GRIP_OPTION: &CStr = c"nostyra_gamecube_wii_controls";
 
 /// The controller's bits for the libretro buttons: B, Y, Select, Start, up, down, left,
@@ -65,6 +66,7 @@ impl Machine for Player {
     const OPTIONS: &'static [(&'static CStr, &'static CStr)] =
         &[
             (SCALE_OPTION, c"Resolution; 1x|2x|3x|4x"),
+            (WIDTH_OPTION, c"Wii picture; 16:9|4:3"),
             (
                 GRIP_OPTION,
                 c"Wii controls; Wii Remote and Nunchuk|Wii Remote|Wii Remote sideways|GameCube controller",
@@ -80,7 +82,8 @@ impl Machine for Player {
         let scale = (startup.option)(SCALE_OPTION)
             .and_then(|scale| scale.trim_end_matches('x').parse().ok())
             .unwrap_or(1);
-        let mut player = Self::open(path.as_ref(), scale)?;
+        let wide = (startup.option)(WIDTH_OPTION).is_none_or(|picture| picture != "4:3");
+        let mut player = Self::open(path.as_ref(), scale, wide)?;
         player.grip = (startup.option)(GRIP_OPTION).map_or(Grip::default(), |name| Grip::of(&name));
         Ok(player)
     }
@@ -89,12 +92,13 @@ impl Machine for Player {
         let [width, height] = player.map_or([640, 480], |player| player.shown.size);
         let scale = player.map_or(1, |player| player.scale as usize);
         let fifty = player.is_some_and(Self::is_pal);
+        let wide = player.is_some_and(|player| player.console.is_wide());
         AvInfo {
             width,
             height,
             max_width: 720 * scale,
             max_height: 576 * scale,
-            aspect_ratio: 4.0 / 3.0,
+            aspect_ratio: if wide { 16.0 / 9.0 } else { 4.0 / 3.0 },
             fps: if fifty { 50.0 } else { 60_000.0 / 1001.0 },
             sample_rate: RATE,
         }

@@ -4,7 +4,7 @@ use std::io::Read;
 use std::path::Path;
 
 use super::partition::{partitions, Kind, Partition, Region};
-use super::settings::{self, Choices};
+use super::settings;
 use super::Wii;
 use crate::boot::word;
 use crate::console::{Console, Event, CYCLES_PER_TICK};
@@ -24,8 +24,8 @@ const LAST_FREE: u32 = MORE_BASE + 0x033E_0000;
 const ORDERS_END: u32 = MORE_BASE + 0x0340_0000;
 
 /// Starts a disc or a program for either console on the right one. `clock` is the time, in
-/// seconds from the start of the year 2000.
-pub fn start(path: &Path, clock: Option<u32>) -> Result<Console, String> {
+/// seconds from the start of the year 2000; `wide` is a Wii's television of 16:9.
+pub fn start(path: &Path, clock: Option<u32>, wide: bool) -> Result<Console, String> {
     let program = read_executable_kind(path).map_err(|e| e.to_string())?;
     let console = |model: Model| {
         let mut console = Console::of(model);
@@ -40,6 +40,7 @@ pub fn start(path: &Path, clock: Option<u32>) -> Result<Console, String> {
         if program == Some(NintendoDiscKind::Wii) {
             let mut console = console(Model::Wii);
             console.start_wii_program(&data)?;
+            console.choose_television(wide);
             return Ok(console);
         }
         let mut console = console(Model::GameCube);
@@ -58,10 +59,23 @@ pub fn start(path: &Path, clock: Option<u32>) -> Result<Console, String> {
         _ => Model::GameCube,
     });
     console.start_disc(disc)?;
+    console.choose_television(wide);
     Ok(console)
 }
 
 impl Console {
+    fn choose_television(&mut self, wide: bool) {
+        if let Some(wii) = &mut self.wii {
+            settings::set_wide(&mut wii.ios.nand, wide);
+        }
+    }
+
+    /// Whether the picture is for a television of 16:9.
+    pub fn is_wide(&self) -> bool {
+        let wii = self.wii.as_ref();
+        wii.is_some_and(|wii| settings::is_wide(&wii.ios.nand))
+    }
+
     /// A program without a disc, on the last IOS that programs of one's own like.
     fn start_wii_program(&mut self, program: &[u8]) -> Result<(), String> {
         self.prepare_wii(58);
@@ -81,11 +95,7 @@ impl Console {
         title: u64,
     ) {
         let mut wii = Wii::default();
-        let choices = Choices {
-            region,
-            wide: false,
-        };
-        settings::fill(&mut wii.ios.nand, choices);
+        settings::fill(&mut wii.ios.nand, region);
         super::messages::fill(&mut wii.ios.nand);
         wii.ios.title = title;
         wii.ios.partitions = partitions;
@@ -151,7 +161,7 @@ impl Console {
             self.put_word(at, value);
         }
         if region == Region::Japan {
-            self.hw.set(0x206E, 2);
+            self.hw.set(0x206E, self.hw.get(0x206E) | 2);
         }
         if region == Region::Europe {
             self.put_word(0xCC, 1);
@@ -166,6 +176,8 @@ impl Console {
     fn prepare_wii(&mut self, system: u32) {
         let hz = Model::Wii.hz();
         let system = system << 16 | 0xFFFF;
+        // The cable takes whole pictures, 480p.
+        self.hw.set(0x206E, 1);
         for (at, value) in [
             (0x20, 0x0D15_EA5E),
             (0x24, 1),

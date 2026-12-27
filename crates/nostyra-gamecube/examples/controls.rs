@@ -2,7 +2,8 @@
 //! saves]`. The script is text like `100-110 A; 200-400 LX=1 R; 300 P=0.2,-0.5`: fields, then
 //! buttons (A B X Y L R L2 R2 L3 R3 START SELECT UP DOWN LEFT RIGHT), sticks (LX LY RX RY from
 //! -1 to 1, right and down) and a finger on the picture. `SHOTS=folder` keeps every
-//! `EVERY`-th picture, `GRIP=name` chooses the Wii's controls, `SOUND=file` keeps the sound.
+//! `EVERY`-th picture, `GRIP=name` chooses the Wii's controls, `SOUND=file` keeps the sound,
+//! `WIDE=1` is a television of 16:9.
 
 use std::io::Write;
 use std::path::Path;
@@ -76,7 +77,7 @@ fn main() -> Result<(), String> {
     let folder = args.next();
     let setting = |name: &str| std::env::var(name).ok();
     let every: u64 = setting("EVERY").and_then(|n| n.parse().ok()).unwrap_or(60);
-    let mut player = Player::open(Path::new(&file), 1)?;
+    let mut player = Player::open(Path::new(&file), 1, setting("WIDE").is_some())?;
     player.grip = setting("GRIP").map_or(Grip::default(), |name| Grip::of(&name));
     if let Some(folder) = &folder {
         player.set_save_directory(Path::new(folder));
@@ -110,6 +111,10 @@ fn main() -> Result<(), String> {
             keep(&mut player, &format!("{path}.{field}"))?;
         }
     }
+    let hw = &player.console.hw;
+    let (whole, fifty) = (hw.get(0x206C) & 1 != 0, hw.fifty());
+    let wide = player.console.is_wide();
+    println!("wide {wide}, whole pictures {whole}, fifty fields {fifty}");
     for note in &player.console.notes {
         println!("note: {note}");
     }
