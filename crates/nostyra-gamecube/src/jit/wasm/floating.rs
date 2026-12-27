@@ -543,12 +543,10 @@ impl Translator<'_> {
             self.hold_float(d);
         }
         self.find(format.size(), write, false);
-        if self.formats_checked >> number & 1 == 0 {
-            self.load_field(Access::I32Load, offset_of!(Cpu, gqr) + 4 * number);
-            self.asm.with(register, op::I32_NE);
-            self.asm.op(op::I32_OR);
-            self.formats_checked |= 1 << number;
-        }
+        // Each time: the interpreter doing the one before says nothing about this one.
+        self.load_field(Access::I32Load, offset_of!(Cpu, gqr) + 4 * number);
+        self.asm.with(register, op::I32_NE);
+        self.asm.op(op::I32_OR);
         if write && format.plain() {
             self.read_pair(d);
             self.asm.simd(simd::F32X4_DEMOTE);

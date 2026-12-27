@@ -12,7 +12,7 @@
 use nostyra_gamecube_libretro::console::Console;
 
 mod common;
-use common::translator;
+use common::{translator, NOTHING_COMPARED};
 
 const PROGRAM: u32 = 0x8000_4000;
 const DATA: u32 = 0x8010_0000;
@@ -38,8 +38,10 @@ impl Both {
             console.longest_slice = program.len() as u64 + 8;
         }
         both[1].jit = translator();
+        // Looking for loops that wait begins with the interpreter.
+        both[1].rounds.off = true;
         if both[1].jit.is_none() {
-            eprintln!("no translated code on this machine: nothing is compared");
+            eprintln!("{NOTHING_COMPARED}");
         }
         Self {
             consoles: both,

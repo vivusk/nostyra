@@ -94,13 +94,11 @@ impl Translator<'_> {
         };
         let a = update.then(|| self.change(op.a()));
         let d = self.float(op.d(), write, !write);
-        let checked = self.formats_checked >> number & 1 != 0;
-        let hole = (!checked).then(|| {
-            // Translated for this format; with another the interpreter does it.
-            let place = field(offset_of!(Cpu, gqr) + 4 * number);
-            self.asm.alu_const(Alu::Cmp, place, register);
-            self.asm.jump_if(Cond::NotEqual)
-        });
+        // Translated for this format; with another the interpreter does it, and does the same
+        // for the next one in this block.
+        let place = field(offset_of!(Cpu, gqr) + 4 * number);
+        self.asm.alu_const(Alu::Cmp, place, register);
+        let other = self.asm.jump_if(Cond::NotEqual);
         if write {
             self.quantize(d, format);
             self.store_value(format.size());
@@ -111,17 +109,14 @@ impl Translator<'_> {
         if let Some(a) = a {
             self.asm.mov(a, AT);
         }
-        if let Some(hole) = hole {
-            let addresses = self.held_from(0);
-            let base = |held: &(usize, Reg)| held.0 == op.a() && update;
-            let used = |held: &(usize, Reg)| held.0 == op.a() || held.0 == op.b();
-            let gives = addresses.iter().copied().filter(used).collect();
-            let takes = addresses.iter().copied().filter(base).collect();
-            let pair = vec![(op.d(), d)];
-            let loaded = if write { vec![] } else { pair.clone() };
-            self.lend_if(vec![hole], op.0, (gives, pair), (takes, loaded));
-            self.formats_checked |= 1 << number;
-        }
+        let addresses = self.held_from(0);
+        let base = |held: &(usize, Reg)| held.0 == op.a() && update;
+        let used = |held: &(usize, Reg)| held.0 == op.a() || held.0 == op.b();
+        let gives = addresses.iter().copied().filter(used).collect();
+        let takes = addresses.iter().copied().filter(base).collect();
+        let pair = vec![(op.d(), d)];
+        let loaded = if write { vec![] } else { pair.clone() };
+        self.lend_if(vec![other], op.0, (gives, pair), (takes, loaded));
     }
 
     /// Numbers in `VALUE` become a pair.

@@ -50,8 +50,6 @@ pub struct Translator<'a> {
     pub(super) cold: Vec<Cold>,
     links: Vec<(u32, usize)>,
     pub(super) fpu_checked: bool,
-    /// Formats of quantized numbers that this block has looked at, as bits.
-    pub(super) formats_checked: u32,
 }
 
 pub(super) fn gpr(number: usize) -> Place {
@@ -83,7 +81,6 @@ impl<'a> Translator<'a> {
             cold: Vec::new(),
             links: Vec::new(),
             fpu_checked: false,
-            formats_checked: 0,
         }
     }
 

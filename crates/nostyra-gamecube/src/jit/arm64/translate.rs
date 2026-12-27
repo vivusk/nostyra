@@ -107,7 +107,6 @@ pub struct Translator<'a> {
     pub(super) cold: Vec<Cold>,
     links: Vec<(u32, usize)>,
     fpu_checked: bool,
-    pub(super) formats_checked: u32,
 }
 
 pub(super) fn gpr(number: usize) -> usize {
@@ -144,7 +143,6 @@ impl<'a> Translator<'a> {
             cold: Vec::new(),
             links: Vec::new(),
             fpu_checked: false,
-            formats_checked: 0,
         }
     }
 
@@ -354,7 +352,6 @@ impl<'a> Translator<'a> {
         self.integers.forget();
         self.floats.forget();
         self.flags = None;
-        self.formats_checked = 0;
     }
 
     /// Lets the interpreter run an instruction that may go elsewhere.

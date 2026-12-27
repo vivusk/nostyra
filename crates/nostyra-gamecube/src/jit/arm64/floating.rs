@@ -112,14 +112,12 @@ impl Translator<'_> {
         let place = offset_of!(Cpu, gqr) + 4 * number;
         let a = if update { self.change(op.a()) } else { 0 };
         let d = self.float(op.d(), write, !write);
-        let mut holes = Vec::new();
-        if self.formats_checked >> number & 1 == 0 {
-            // Translated for this format; with another the interpreter does it.
-            self.asm.ldr(VALUE, CPU, place);
-            self.asm.cmp_const(VALUE, register, 0);
-            holes.push(self.asm.b_if(Cond::Ne));
-            self.flags = None;
-        }
+        // Translated for this format; with another the interpreter does it, and does the same
+        // for the next one in this block.
+        self.asm.ldr(VALUE, CPU, place);
+        self.asm.cmp_const(VALUE, register, 0);
+        let other = self.asm.b_if(Cond::Ne);
+        self.flags = None;
         // Two to the power of the format's scale, the other way round for loads.
         let exponent = ((format >> 8 & 0x3F) as i32) << 26 >> 26;
         let exponent = if write { exponent } else { -exponent };
@@ -165,10 +163,7 @@ impl Translator<'_> {
         if update {
             self.asm.mov(a, AT);
         }
-        if !holes.is_empty() {
-            self.resume_if(holes, op.0);
-            self.formats_checked |= 1 << number;
-        }
+        self.resume_if(vec![other], op.0);
     }
 
     /// Numbers in memory's order in register 0 become a pair.

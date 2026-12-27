@@ -8,7 +8,8 @@
 use nostyra_gamecube_libretro::console::Console;
 
 mod common;
-use common::{translator, translator_of};
+use common::{translator, translator_of, NOTHING_COMPARED};
+use nostyra_gamecube_libretro::jit::Jit;
 use nostyra_gamecube_libretro::model::Model;
 
 const PROGRAM: u32 = 0x8000_4000;
@@ -233,6 +234,8 @@ fn same(a: f64, b: f64) -> bool {
 fn compare(model: Model, seed: u64, without: &[bool]) -> (Option<String>, u32) {
     let [mut slow, mut fast] = [(); 2].map(|()| console(model, seed, without));
     fast.jit = translator_of(model);
+    // Looking for loops that wait begins with the interpreter.
+    fast.rounds.off = true;
     for _ in 0..2 {
         slow.run_slice();
         // Most programs know from the interpreter where they reach out of memory.
@@ -284,6 +287,15 @@ fn compare(model: Model, seed: u64, without: &[bool]) -> (Option<String>, u32) {
     (found.into_iter().next(), a.pc & !MORE)
 }
 
+/// Runs a slice with a translator, if one is given or there already.
+fn run_all(console: &mut Console, jit: Option<Box<Jit>>) {
+    console.jit = jit.or(console.jit.take());
+    // Looking for loops that wait begins with the interpreter.
+    console.rounds.off = true;
+    console.run_slice();
+    assert_ne!(console.jit.as_ref().map(|jit| jit.work.blocks), Some(0));
+}
+
 /// Runs a few instructions at `at` both ways, with an address in r4.
 fn short(at: u32, code: &[u32], r3: u32, r4: u32) -> [(u32, u32, [u64; 2], Vec<u8>); 2] {
     [None, translator()].map(|jit| {
@@ -296,8 +308,7 @@ fn short(at: u32, code: &[u32], r3: u32, r4: u32) -> [(u32, u32, [u64; 2], Vec<u
         console.cpu.gpr[3..5].copy_from_slice(&[r3, r4]);
         console.cpu.ps[2] = [f64::from_bits(0x0123_4567_89AB_CDEF); 2];
         console.cpu.pc = at;
-        console.jit = jit;
-        console.run_slice();
+        run_all(&mut console, jit);
         let (cpu, cache) = (&console.cpu, console.cache.clone());
         (cpu.pc, cpu.gpr[3], cpu.ps[1].map(f64::to_bits), cache)
     })
@@ -334,6 +345,47 @@ fn translated_code_does_what_the_interpreter_does() {
     assert!(finished > 830, "only {finished} of 1000 programs ended");
 }
 
+/// The same block again after the program chose other formats for quantized numbers.
+#[test]
+fn a_block_works_with_other_formats() {
+    let quantized =
+        |kind: u32, pair: u32, at: u32| kind << 26 | pair << 21 | 4 << 16 | 1 << 12 | at;
+    let code = [
+        quantized(56, 1, 0),
+        quantized(56, 2, 8),
+        quantized(56, 3, 16),
+        quantized(60, 1, 32),
+        quantized(60, 2, 40),
+        quantized(60, 3, 48),
+        0x4800_0000,
+    ];
+    let formats = [0, 0x0004_0004, 0x3D07_3D07, 0x0605_0605, 0x0406_0506];
+    for first in formats {
+        for second in formats {
+            let ends = [None, translator()].map(|jit| {
+                let mut console = Console::new();
+                console.cpu.msr = 0x2032;
+                for (at, &code) in (PROGRAM..).step_by(4).zip(&code) {
+                    console.write32(at, code);
+                }
+                for i in 0..6 {
+                    console.write32(DATA + 4 * i, 0x4148_0000 + 0x0102_0304 * i);
+                }
+                console.cpu.gpr[4] = DATA;
+                let mut jit = jit;
+                for format in [first, second] {
+                    console.cpu.gqr[1] = format;
+                    console.cpu.pc = PROGRAM;
+                    run_all(&mut console, jit.take());
+                }
+                let pairs = console.cpu.ps.map(|pair| pair.map(f64::to_bits));
+                (pairs, console.ram)
+            });
+            assert!(ends[0] == ends[1], "{first:08X}, then {second:08X}");
+        }
+    }
+}
+
 #[test]
 fn it_does_so_in_the_second_memory() {
     let finished = compare_many(Model::Wii, 200);
@@ -350,7 +402,7 @@ fn compare_many(model: Model, programs: u64) -> u32 {
         ));
         assert!(!must, "there should be a translator here");
         // See `special_values`.
-        eprintln!("no translated code on this machine: nothing is compared");
+        eprintln!("{NOTHING_COMPARED}");
         return u32::MAX;
     }
     let mut finished = 0;

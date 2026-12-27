@@ -84,8 +84,6 @@ pub struct Translator<'a> {
     pub(super) status: Option<Compare>,
     /// Variables for what comparisons compared, by field.
     pub(super) compared: [[Option<Local>; 4]; 8],
-    /// Formats of quantized numbers that this block has looked at, as bits.
-    pub(super) formats_checked: u32,
     /// The block branches to itself.
     repeats: bool,
     /// The registers that stay in variables from round to round, and the depth inside.
@@ -192,7 +190,6 @@ impl<'a> Translator<'a> {
             fields: [None; 8],
             status: None,
             compared: [[None; 4]; 8],
-            formats_checked: 0,
             repeats: false,
             kept: kept.map(|used| (used, 0)),
             spare,
@@ -481,7 +478,6 @@ impl<'a> Translator<'a> {
             held.held = false;
         }
         self.singles = 0;
-        self.formats_checked = 0;
     }
 
     /// Lets the interpreter run an instruction that may go elsewhere.

@@ -84,7 +84,6 @@ impl Translator<'_> {
         self.call_execute(code, self.pc, self.cycles());
         self.integers.forget();
         self.floats.forget();
-        self.formats_checked = 0;
     }
 
     /// Lets the interpreter run an instruction that may go elsewhere.

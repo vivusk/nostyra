@@ -3,6 +3,11 @@
 use nostyra_gamecube_libretro::jit::Jit;
 use nostyra_gamecube_libretro::model::Model;
 
+/// What the tests say where there is no translated code.
+#[allow(dead_code)]
+pub const NOTHING_COMPARED: &str = "no translated code on this machine: NOTHING IS COMPARED. \
+    Under Apple's Rosetta set ROSETTA_ADVERTISE_AVX=1.";
+
 /// A translator that translates every block at once, or nothing where there is none.
 pub fn translator() -> Option<Box<Jit>> {
     translator_of(Model::GameCube)
