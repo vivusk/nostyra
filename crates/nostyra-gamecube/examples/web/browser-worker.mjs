@@ -51,7 +51,7 @@ async function run() {
   core.start(settings.name, new Uint8Array());
   if (settings.kept) {
     const bytes = new Uint8Array(await (await fetch("/kept")).arrayBuffer());
-    core.writeFiles([{ path: "wii-saves.bin", time: 1, bytes }]);
+    if (bytes.length) core.writeFiles([{ path: "wii-saves.bin", time: 1, bytes }]);
   }
   const megabytes = () => `${(core.core.memory.buffer.byteLength / 2 ** 20).toFixed(0)} MB`;
   await say(`${megabytes()} after the start`);
@@ -76,9 +76,14 @@ async function run() {
       core.setPad(0, now ?? { buttons, sticks: [0, 0, 0, 0] });
       if (now) core.setPointer(now.pointer);
       core.run(true, true);
+      const ran = performance.now() - start;
       const picture = core.picture();
       if (picture) painter.paint(picture);
-      times.push(performance.now() - start);
+      const time = performance.now() - start;
+      times.push(time);
+      if (time >= Number(settings.slow ?? Infinity)) {
+        await say(`field ${field + 1}: ${time.toFixed(1)} ms, running ${ran.toFixed(1)}`);
+      }
       pictures += picture ? 1 : 0;
       if (settings.sound) sound.push(core.samples());
       // The browser needs a moment for what was drawn, as between two pictures of a screen.

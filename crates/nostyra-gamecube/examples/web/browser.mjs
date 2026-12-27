@@ -9,7 +9,8 @@
 //   press=<field>:<libretro bits in hex>,..., save=<file> for a state at the end,
 //   card=<file> in slot A, written back at the end
 //   script=<text> as in `controls`, sound=<file> for the samples,
-//   kept=<file> with the saves of a Wii game, written back at the end
+//   slow=<milliseconds>: names the fields that need as long,
+//   kept=<file> with the saves of a Wii game, or an empty one, written back at the end
 import { spawn } from "node:child_process";
 import { createReadStream, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
