@@ -437,6 +437,7 @@ impl Console {
 
     /// Notes what something in the background will give, and when.
     fn later(&mut self, number: u32, result: u64, bytes: u32) -> u32 {
+        self.tell_in_time();
         let clock = self.clock;
         match self.handle(number) {
             Ok(handle) => {
@@ -451,6 +452,13 @@ impl Console {
                 0
             }
             Err(error) => error,
+        }
+    }
+
+    /// While interrupts are off, a callback may not have heard yet of what is finished.
+    fn tell_in_time(&mut self) {
+        if self.kernel.files_tell_at <= self.clock {
+            self.tell_of_files();
         }
     }
 
@@ -566,6 +574,8 @@ pub fn close(c: &mut Console) -> u32 {
     if c.a(0) < FIRST {
         return errors::NOT_CLOSED;
     }
+    // Of something that is not finished, nobody hears any more. PPSSPP does the same.
+    c.tell_in_time();
     match c.take_handle(c.a(0), false) {
         Ok(handle) => c.complete(&handle),
         Err(error) => error,
@@ -754,6 +764,7 @@ pub fn set_async_callback(c: &mut Console) -> u32 {
     if c.kernel.object(object::CALLBACK, callback).is_none() {
         return errors::ILLEGAL_ARGUMENT;
     }
+    c.tell_in_time();
     let clock = c.clock;
     let handle = &mut c.kernel.handles[number as usize];
     (handle.callback, handle.argument) = (callback, argument);

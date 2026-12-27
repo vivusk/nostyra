@@ -633,8 +633,8 @@ fn songs_in_the_other_format_are_heard() {
         }
         assert!(heard == song);
 
-        // One block before is enough to go on elsewhere, but for the last bits of what was
-        // before that.
+        // One block before is enough to go on elsewhere here. In other streams, some blocks
+        // after that can differ a little, as they do in FFmpeg.
         let sample = 5 * 2048 + 100;
         assert_eq!(
             call(&mut c, "sceAtracResetPlayPosition", &[0, sample, 0, 0]),

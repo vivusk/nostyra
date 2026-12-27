@@ -12,7 +12,9 @@ use crate::vram::{VRAM, VRAM_START};
 // What PPSSPP says to a program of our own.
 const NO_LIST: u32 = 0x8000_0100;
 const NOT_RUNNING: u32 = 0x8000_0020;
-const IS_DONE: u32 = 0x8000_0021;
+const HAS_BEGUN: u32 = 0x8000_0021;
+/// What `sceGeListSync` says of a list with another before it.
+const WAITS: u32 = 1;
 const BAD_MODE: u32 = 0x8000_0107;
 /// The engine is never busy for longer than this, whatever a program or a damaged state says.
 pub const MOST_WORK: u64 = 10 * SECOND;
@@ -226,13 +228,14 @@ impl Console {
         self.first_list().is_some() && self.kernel.drawn_at == NEVER
     }
 
+    /// 0 for a list that is done, 2 for one that is drawn, and 3 if it waits for more.
     pub fn list_state(&self, uid: u32) -> Option<u32> {
         let mut lists = self.kernel.lists.iter();
         let list = lists.find(|list| uid != 0 && list.uid == uid)?;
         Some(if list.is_done {
             0
         } else if self.first_list().map(|i| self.kernel.lists[i].uid) != Some(uid) {
-            1
+            WAITS
         } else if self.kernel.drawn_at == NEVER {
             3
         } else {
@@ -249,17 +252,19 @@ pub fn enqueue_head(c: &mut Console) -> u32 {
     c.enqueue(true)
 }
 
+/// Takes away a list that has not begun. One that has begun stays, also if it waits for more.
 pub fn dequeue(c: &mut Console) -> u32 {
     let uid = c.a(0);
-    match c.kernel.list(uid) {
-        Some(list) if list.is_done => IS_DONE,
-        Some(list) => {
-            list.is_done = true;
-            c.serve_drawing();
-            0
-        }
-        None => NO_LIST,
+    match c.list_state(uid) {
+        None => return NO_LIST,
+        Some(WAITS) => {}
+        Some(_) => return HAS_BEGUN,
     }
+    if let Some(list) = c.kernel.list(uid) {
+        (list.uid, list.is_done) = (0, true);
+    }
+    c.serve_drawing();
+    0
 }
 
 pub fn update_stall(c: &mut Console) -> u32 {
