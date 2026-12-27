@@ -80,8 +80,7 @@ impl<M: Machine> WebPlayer<M> {
 
     /// Room for `size` bytes.
     pub fn buffer(&mut self, size: usize) -> &mut [u8] {
-        self.buffer.clear();
-        self.buffer.resize(size, 0);
+        make_room(&mut self.buffer, size);
         &mut self.buffer
     }
 
@@ -282,8 +281,7 @@ impl<M: Machine> WebPlayer<M> {
         let Some(machine) = &mut self.machine else {
             return 0;
         };
-        self.buffer.clear();
-        self.buffer.resize(machine.state_size(), 0);
+        make_room(&mut self.buffer, machine.state_size());
         if machine.save_state(&mut self.buffer) {
             self.buffer.len()
         } else {
@@ -307,6 +305,17 @@ impl<M: Machine> WebPlayer<M> {
         let message = self.message.take().unwrap_or_default();
         self.answer(message.as_bytes())
     }
+}
+
+/// Leaves `size` zeros in the buffer. A page never gives memory back, so an old buffer that is
+/// too small goes before the new one comes, and the new one is no larger than needed.
+fn make_room(buffer: &mut Vec<u8>, size: usize) {
+    if buffer.capacity() < size {
+        *buffer = Vec::new();
+        buffer.reserve_exact(size);
+    }
+    buffer.clear();
+    buffer.resize(size, 0);
 }
 
 /// XRGB8888 as the bytes R, G, B, A.
