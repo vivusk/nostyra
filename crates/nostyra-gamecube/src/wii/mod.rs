@@ -14,6 +14,8 @@ mod ipc;
 pub mod nand;
 mod partition;
 pub mod radio;
+mod saves;
+pub use saves::Saves;
 mod settings;
 mod stm;
 

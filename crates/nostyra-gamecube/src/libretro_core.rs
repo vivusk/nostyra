@@ -4,7 +4,8 @@ use std::ffi::{c_uint, CStr};
 use std::path::Path;
 
 use nostyra_core_kit::{
-    AvInfo, Content, DiscDrive, Input, Machine, Memory, Outputs, Picture, Startup, MAX_PORTS,
+    AvInfo, Content, DiscDrive, Input, KeptFile, Machine, Memory, Outputs, Picture, Startup,
+    MAX_PORTS,
 };
 
 use crate::disc::Disc;
@@ -159,6 +160,21 @@ impl Machine for Player {
 
     fn set_save_directory(&mut self, directory: &Path) {
         self.use_folder(directory);
+    }
+
+    fn kept_files_version(&self) -> u32 {
+        self.saves.version()
+    }
+
+    fn kept_files(&self) -> Vec<KeptFile<'_>> {
+        self.saves.kept_files()
+    }
+
+    fn set_kept_files(&mut self, files: &[KeptFile<'_>]) -> Result<(), String> {
+        match &mut self.console.wii {
+            Some(wii) => self.saves.take_in(&mut wii.ios, files),
+            None => Ok(()),
+        }
     }
 
     fn discs(&mut self) -> Option<&mut dyn DiscDrive> {

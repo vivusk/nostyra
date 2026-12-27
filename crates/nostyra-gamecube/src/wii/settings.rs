@@ -1,7 +1,7 @@
 //! The console's settings, made anew: `SYSCONF` and `setting.txt`. After WiiBrew,
 //! "/shared2/sys/SYSCONF" and "/title/00000001/00000002/data/setting.txt".
 
-use super::nand::Nand;
+use super::nand::{Nand, Rights};
 use super::partition::Region;
 use super::radio::known_remotes;
 
@@ -114,18 +114,21 @@ fn setting_txt(region: Region) -> Vec<u8> {
     bytes
 }
 
-/// Puts the files there that every console has.
+/// Puts the files there that every console has. The memory is still empty.
 pub fn fill(nand: &mut Nand, choices: Choices) {
-    nand.put("/shared2/sys/SYSCONF", sysconf(choices));
-    let place = "/title/00000001/00000002/data/setting.txt";
-    nand.put(place, setting_txt(choices.region));
+    let settings = [
+        ("/shared2/sys/SYSCONF", sysconf(choices)),
+        (
+            "/title/00000001/00000002/data/setting.txt",
+            setting_txt(choices.region),
+        ),
+    ];
+    for (path, data) in settings {
+        let done = nand.put(path, Rights::ALL, &data);
+        debug_assert!(done.is_ok());
+    }
     for folder in ["/tmp", "/sys", "/ticket", "/import", "/meta", "/shared1"] {
-        let rights = super::nand::Rights {
-            modes: [3; 3],
-            ..Default::default()
-        };
-        // It cannot be there yet.
-        let _ = nand.make(folder, rights, true);
+        nand.make_all(folder);
     }
 }
 

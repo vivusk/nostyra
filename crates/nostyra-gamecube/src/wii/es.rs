@@ -42,13 +42,14 @@ pub fn data_folder(title: u64) -> String {
 }
 
 impl Ios {
-    /// The folder is there before the program asks for it.
-    pub fn make_data_folder(&mut self) {
-        let folder = data_folder(self.title);
-        // The file takes all folders above it along.
-        let file = format!("{folder}/x");
-        self.nand.put(&file, Vec::new());
-        let _ = self.nand.remove(&file);
+    /// The folders are there before the program asks for them: Mario Kart Wii also wants to
+    /// know how large the one with the title's own programs is.
+    pub fn make_folders(&mut self) {
+        let data = data_folder(self.title);
+        let content = data.replace("/data", "/content");
+        for folder in [data, content] {
+            self.nand.make_all(&folder);
+        }
     }
 
     pub fn titles(&mut self, console: &mut Console, call: &Call) -> i32 {

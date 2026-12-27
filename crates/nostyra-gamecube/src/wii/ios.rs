@@ -1,8 +1,9 @@
 //! Files and devices of IOS, as a program opens and asks them.
 
 use super::di::Drive;
+use super::es::data_folder;
 use super::ipc::{ORDER_BYTES, TO_ANSWER};
-use super::nand::Nand;
+use super::nand::{is_within, Nand, WRITES};
 use super::partition::Partition;
 use super::radio::Radio;
 use crate::console::Console;
@@ -12,10 +13,14 @@ pub mod error {
     pub const INVALID: i32 = -4;
     pub const NOT_THERE: i32 = -6;
     pub const TOO_MANY: i32 = -5;
+    /// There are more orders than IOS has room for.
+    pub const NO_ROOM: i32 = -8;
 }
 
-/// How many files may be open at once.
+/// How many files and devices may be open at once.
 const MOST_FILES: usize = 32;
+/// Orders that wait for the same thing, or for their turn. Programs have one or two.
+pub const MOST_ORDERS: usize = 64;
 
 /// A stretch of the program's memory.
 #[derive(Clone, Copy, Debug, Default)]
@@ -106,7 +111,7 @@ impl Ios {
         let span = Span { at: a, bytes: b };
         let answer = match kind {
             2 => {
-                self.files[file as usize] = None;
+                self.release(file as i32);
                 return soon(0);
             }
             3 => soon(self.read(console, &mut open, span)),
@@ -165,6 +170,9 @@ impl Ios {
                     console.note(|| format!("no file {path}"));
                     return super::fs::NOT_THERE;
                 }
+                if mode > 3 {
+                    return super::fs::INVALID;
+                }
                 Open::File {
                     path: path.to_owned(),
                     position: 0,
@@ -172,6 +180,28 @@ impl Ios {
                 }
             }
         };
+        self.hold(open)
+    }
+
+    /// Whether a program has that file open, or one in that folder.
+    pub fn is_open(&self, path: &str) -> bool {
+        self.files.iter().flatten().any(|open| match open {
+            Open::File { path: open, .. } => is_within(open, path),
+            _ => false,
+        })
+    }
+
+    /// Whether a program may still write to one of the files that are kept.
+    pub fn writes(&self) -> bool {
+        let folder = data_folder(self.title);
+        self.files.iter().flatten().any(|open| match open {
+            Open::File { path, mode, .. } => mode & WRITES != 0 && is_within(path, &folder),
+            _ => false,
+        })
+    }
+
+    /// Gives something open a number.
+    pub(super) fn hold(&mut self, open: Open) -> i32 {
         let place = match self.files.iter().position(Option::is_none) {
             Some(place) => place,
             None if self.files.len() < MOST_FILES => {
@@ -182,6 +212,12 @@ impl Ios {
         };
         self.files[place] = Some(open);
         place as i32
+    }
+
+    pub(super) fn release(&mut self, file: i32) {
+        if let Some(place) = self.files.get_mut(file as usize) {
+            *place = None;
+        }
     }
 
     fn call(&mut self, console: &mut Console, open: &Open, call: &Call, order: u32) -> Answer {
@@ -213,6 +249,14 @@ impl Console {
         let bytes = self.bytes(span);
         let text = bytes.split(|byte| *byte == 0).next().unwrap_or_default();
         String::from_utf8_lossy(text).into_owned()
+    }
+
+    /// As much as shall be read to a stretch of memory, still empty. `None` if that memory is
+    /// not all there: programs may ask for more than any computer has.
+    pub(super) fn room(&mut self, to: Span, bytes: u32) -> Option<Vec<u8>> {
+        let bytes = bytes.min(to.bytes) as usize;
+        self.ram_block(to.at, bytes)?;
+        Some(vec![0; bytes])
     }
 
     /// Writes as much as the program wants. Gives how much that was.

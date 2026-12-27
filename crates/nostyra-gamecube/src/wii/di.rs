@@ -115,8 +115,9 @@ impl Ios {
 
     /// Reads the disc as it is, without partitions.
     fn read_disc(&mut self, console: &mut Console, call: &Call, at: u64, bytes: u32) -> i32 {
-        let bytes = bytes.min(call.wanted(0).bytes);
-        let mut data = vec![0; bytes as usize];
+        let Some(mut data) = console.room(call.wanted(0), bytes) else {
+            return WRONG;
+        };
         let read = console.disc.as_mut().map(|disc| disc.read(at, &mut data));
         if !matches!(read, Some(Ok(()))) {
             self.drive.trouble = NO_PLACE;
@@ -127,14 +128,15 @@ impl Ios {
     }
 
     fn read_partition(&mut self, console: &mut Console, call: &Call, at: u64, bytes: u32) -> i32 {
-        let bytes = bytes.min(call.wanted(0).bytes);
         let chosen = self.drive.chosen;
         let partition = self.partitions.get(chosen.number as usize);
         let Some(partition) = partition.filter(|_| chosen.there) else {
             self.drive.trouble = NO_COMMAND;
             return TROUBLE;
         };
-        let mut data = vec![0; bytes as usize];
+        let Some(mut data) = console.room(call.wanted(0), bytes) else {
+            return WRONG;
+        };
         let read = match &mut console.disc {
             Some(disc) => partition.read(disc, at, &mut data),
             None => Err("no disc".into()),

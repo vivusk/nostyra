@@ -18,8 +18,8 @@ const TICKET_BYTES: usize = 0x2A4;
 const MOST_PARTITIONS: u32 = 64;
 const MOST_TMD_BYTES: u32 = 0x49E4;
 
-pub const ENCRYPTED: &str = "This Wii disc is encrypted, and Nostyra has no key for it. \
-     Convert the disc to RVZ with Dolphin and open that file.";
+pub const ENCRYPTED: &str = "This Wii disc is still encrypted, and Nostyra has no key for it. \
+     It plays .rvz files and disc images that are already decrypted.";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {

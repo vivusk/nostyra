@@ -1,17 +1,19 @@
 //! `/dev/fs` and the files behind it. After WiiBrew, "/dev/fs".
 
 use super::ios::{word, Call, Ios, Open, Span};
-use super::nand::{Rights, Trouble};
+use super::nand::{Rights, Trouble, BLOCKS, NAMES, READS, WRITES};
 use crate::console::Console;
 
-const INVALID: i32 = -101;
+pub const INVALID: i32 = -101;
+const FORBIDDEN: i32 = -102;
 const EXISTS: i32 = -105;
 pub const NOT_THERE: i32 = -106;
+const NO_NAMES: i32 = -107;
+const NO_BLOCKS: i32 = -108;
+const TOO_DEEP: i32 = -110;
+const IS_OPEN: i32 = -111;
 const NOT_EMPTY: i32 = -115;
 
-/// The flash memory: blocks of 16 KB, and room for names.
-const BLOCKS: u32 = 0x7EC0;
-const NAMES: u32 = 0x17FF;
 const NAME_BYTES: usize = 0x40;
 
 fn number(trouble: Result<(), Trouble>) -> i32 {
@@ -21,6 +23,9 @@ fn number(trouble: Result<(), Trouble>) -> i32 {
         Err(Trouble::Exists) => EXISTS,
         Err(Trouble::NotThere) => NOT_THERE,
         Err(Trouble::NotEmpty) => NOT_EMPTY,
+        Err(Trouble::NoNames) => NO_NAMES,
+        Err(Trouble::NoBlocks) => NO_BLOCKS,
+        Err(Trouble::TooDeep) => TOO_DEEP,
     }
 }
 
@@ -43,9 +48,17 @@ fn description(bytes: &[u8]) -> (String, Rights) {
 
 impl Ios {
     pub fn read(&mut self, console: &mut Console, open: &mut Open, to: Span) -> i32 {
-        let Open::File { path, position, .. } = open else {
+        let Open::File {
+            path,
+            position,
+            mode,
+        } = open
+        else {
             return INVALID;
         };
+        if *mode & READS == 0 {
+            return FORBIDDEN;
+        }
         let Some(data) = self.nand.file(path) else {
             return NOT_THERE;
         };
@@ -56,9 +69,17 @@ impl Ios {
     }
 
     pub fn write(&mut self, console: &mut Console, open: &mut Open, from: Span) -> i32 {
-        let Open::File { path, position, .. } = open else {
+        let Open::File {
+            path,
+            position,
+            mode,
+        } = open
+        else {
             return INVALID;
         };
+        if *mode & WRITES == 0 {
+            return FORBIDDEN;
+        }
         let data = console.bytes(from);
         let result = number(self.nand.write(path, *position as usize, &data));
         if result != 0 {
@@ -107,7 +128,8 @@ impl Ios {
             2 => {
                 let [used, names] = self.nand.usage("/");
                 let free = BLOCKS.saturating_sub(used);
-                let numbers = [0x4000, free, used, 0x10, 0x300, NAMES - names, names];
+                let free_names = NAMES.saturating_sub(names);
+                let numbers = [0x4000, free, used, 0x10, 0x300, free_names, names];
                 console.give_words(call.wanted(0), &numbers);
                 0
             }
@@ -138,13 +160,7 @@ impl Ios {
             }
             5 => {
                 let (path, rights) = description(&given);
-                match self.nand.get_mut(&path) {
-                    Some(node) => {
-                        node.rights = rights;
-                        0
-                    }
-                    None => NOT_THERE,
-                }
+                number(self.nand.set_rights(&path, rights))
             }
             6 => {
                 let path = text(&given);
@@ -155,16 +171,27 @@ impl Ios {
                 let mut answer = vec![0; 0x4C];
                 answer[..4].copy_from_slice(&rights.owner.to_be_bytes());
                 answer[4..6].copy_from_slice(&rights.group.to_be_bytes());
-                answer[6..6 + path.len().min(NAME_BYTES)].copy_from_slice(path.as_bytes());
+                // What is there has a name that fits.
+                answer[6..6 + path.len()].copy_from_slice(path.as_bytes());
                 answer[0x46..0x49].copy_from_slice(&rights.modes);
                 answer[0x49] = rights.attributes;
                 console.give(call.wanted(0), &answer);
                 0
             }
-            7 => number(self.nand.remove(&text(&given))),
+            7 => {
+                let path = text(&given);
+                if self.is_open(&path) {
+                    return IS_OPEN;
+                }
+                number(self.nand.remove(&path))
+            }
             8 => {
                 let (from, to) = given.split_at(given.len().min(NAME_BYTES));
-                number(self.nand.rename(&text(from), &text(to)))
+                let [from, to] = [text(from), text(to)];
+                if self.is_open(&from) || self.is_open(&to) {
+                    return IS_OPEN;
+                }
+                number(self.nand.rename(&from, &to))
             }
             12 => {
                 let path = text(&given);

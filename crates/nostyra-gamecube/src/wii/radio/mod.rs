@@ -10,7 +10,7 @@ pub mod remote;
 
 use std::collections::VecDeque;
 
-use super::ios::{word, Answer, Call, Ios, Span};
+use super::ios::{error, soon, word, Answer, Call, Ios, Span, MOST_ORDERS};
 use super::ipc::TO_ANSWER;
 use crate::console::Console;
 use link::Link;
@@ -43,6 +43,15 @@ impl Queue {
         if self.packets.len() < MOST_WAITING {
             self.packets.push_back(packet);
         }
+    }
+
+    /// The order gets the next packet.
+    fn wait(&mut self, order: u32, to: Span) -> Answer {
+        if self.orders.len() >= MOST_ORDERS {
+            return soon(error::NO_ROOM);
+        }
+        self.orders.push_back((order, to));
+        None
     }
 
     fn deliver(&mut self, console: &mut Console, done: &mut Vec<(u32, i32)>) {
@@ -138,14 +147,8 @@ impl Ios {
                 self.radio.command(&command);
                 Some((span.bytes as i32, TO_ANSWER))
             }
-            (INTERRUPT, EVENTS) => {
-                self.radio.events.orders.push_back((order, span));
-                None
-            }
-            (BULK, DATA) => {
-                self.radio.data.orders.push_back((order, span));
-                None
-            }
+            (INTERRUPT, EVENTS) => self.radio.events.wait(order, span),
+            (BULK, DATA) => self.radio.data.wait(order, span),
             (BULK, 0..0x80) => {
                 let packet = console.bytes(span);
                 self.radio.take_data(&packet);
@@ -153,7 +156,7 @@ impl Ios {
             }
             (number, _) => {
                 console.note(|| format!("Bluetooth question {number}, {way:X}"));
-                Some((super::ios::error::INVALID, TO_ANSWER))
+                soon(error::INVALID)
             }
         };
         self.deliver_radio(console);

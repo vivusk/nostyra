@@ -218,9 +218,14 @@ fn main() -> Result<(), String> {
                     wait / n,
                     gpu.cost
                 );
-                if let (Some(folder), Some(pixels)) = (&shots, gpu.read_shown()) {
+                let in_memory = console.picture_in_memory().map(|(pixels, size)| {
+                    let pixels = pixels.iter().flat_map(|p| (p << 8 | 0xFF).to_be_bytes());
+                    (pixels.collect(), size.map(|n| n as u32))
+                });
+                let shown = in_memory.or_else(|| Some((gpu.read_shown()?, gpu.shown_size)));
+                if let (Some(folder), Some((pixels, size))) = (&shots, shown) {
                     let path = format!("{folder}/{field:06}.ppm");
-                    save(&path, gpu.shown_size, &pixels).map_err(|e| e.to_string())?;
+                    save(&path, size, &pixels).map_err(|e| e.to_string())?;
                 }
             }
             (machine, record, wait, worst) = (0.0, 0.0, 0.0, 0.0);

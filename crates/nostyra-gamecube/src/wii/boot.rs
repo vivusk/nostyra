@@ -92,7 +92,7 @@ impl Console {
             wii.ios.drive.chosen.there = true;
             wii.ios.drive.chosen.number = number as u32;
         }
-        wii.ios.make_data_folder();
+        wii.ios.make_folders();
         self.wii = Some(Box::new(wii));
         self.schedule(Event::Radio, 1);
     }

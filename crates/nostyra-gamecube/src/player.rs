@@ -14,9 +14,11 @@ use crate::disc::Disc;
 use crate::drawing::Drawing;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::gpu::Gpu;
+use crate::model::Model;
 #[cfg(target_arch = "wasm32")]
 use crate::page::{self, Drawing};
 use crate::peek::Answers;
+use crate::wii::Saves;
 
 /// Seconds from 1970 to 2000, where the console's clock begins.
 const TO_2000: i64 = 946_684_800;
@@ -52,6 +54,8 @@ pub struct Player {
     /// Goes up with everything that changes the pictures.
     moment: u64,
     kept: Kept,
+    /// The Wii's saves.
+    pub saves: Saves,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -101,7 +105,9 @@ impl Player {
             vec![path.to_owned()]
         };
         let mut console = start(discs.first().ok_or("The list has no disc.")?)?;
-        console.exi.cards[0] = Some(Card::formatted(0, console.hw.is_japanese()));
+        if console.hw.model == Model::GameCube {
+            console.exi.cards[0] = Some(Card::formatted(0, console.hw.is_japanese()));
+        }
         let newest = Newest::default();
         let (drawing, answers) = Self::drawing(scale, &newest)
             .map_err(|e| format!("The graphics card cannot be used: {e}"))?;
@@ -124,6 +130,7 @@ impl Player {
             draws: true,
             moment: 0,
             kept: Kept::default(),
+            saves: Saves::default(),
         })
     }
 
@@ -148,6 +155,10 @@ impl Player {
     pub fn run_field(&mut self) {
         self.console.run_field();
         self.console.take_sound(&mut self.sound);
+        if let Some(wii) = &self.console.wii {
+            let problem = self.saves.field_passed(&wii.ios);
+            self.message = problem.or(self.message.take());
+        }
         self.moment += 1;
         let drawn = self.drawing.draw(self.console.gx.take_scene());
         if self.draws && !drawn {
@@ -179,6 +190,9 @@ impl Player {
             }
         };
         let old = &mut self.console;
+        if let (Some(old), Some(new)) = (&old.wii, &mut console.wii) {
+            self.message = self.saves.restart(&old.ios, &mut new.ios);
+        }
         old.ram.copy_from_slice(&console.ram);
         std::mem::swap(&mut old.ram, &mut console.ram);
         std::mem::swap(&mut old.exi.cards, &mut console.exi.cards);
@@ -202,6 +216,9 @@ impl Player {
                     self.message = Some(format!("Saves copied from Dolphin: {count}"));
                 }
             }
+        }
+        if let Some(wii) = &mut self.console.wii {
+            self.message = self.saves.attach(&mut wii.ios, folder);
         }
         let path = folder.join(PIPELINES);
         if let Ok(used) = std::fs::read(&path) {
@@ -253,6 +270,10 @@ impl Player {
 
 impl Drop for Player {
     fn drop(&mut self) {
+        if let Some(wii) = &self.console.wii {
+            // There is nobody left to tell.
+            let _ = self.saves.finish(&wii.ios);
+        }
         if let Some(path) = &self.pipelines {
             if let Some(used) = self.drawing.ask(|gpu| gpu.used()) {
                 // Without it the next start is a little less smooth.

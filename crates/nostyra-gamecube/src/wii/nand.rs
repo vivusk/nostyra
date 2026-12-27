@@ -13,6 +13,16 @@ pub struct Rights {
     pub attributes: u8,
 }
 
+impl Rights {
+    /// Everybody may do everything.
+    pub const ALL: Self = Self {
+        owner: 0,
+        group: 0,
+        modes: [3; 3],
+        attributes: 0,
+    };
+}
+
 #[derive(Clone, Debug)]
 pub struct Node {
     pub rights: Rights,
@@ -26,27 +36,46 @@ pub enum Trouble {
     Exists,
     NotThere,
     NotEmpty,
+    /// Too many files and folders, or too much in them.
+    NoNames,
+    NoBlocks,
+    TooDeep,
 }
+
+/// What a file may be opened for, as in [`Rights::modes`].
+pub const READS: u32 = 1;
+pub const WRITES: u32 = 2;
+
+/// How many blocks there are for files, and how many files and folders there may be.
+pub const BLOCKS: u32 = 0x7EC0;
+pub const NAMES: u32 = 0x17FF;
+const BLOCK_BYTES: usize = 0x4000;
+/// Folders in each other.
+const MOST_DEPTH: usize = 8;
 
 /// Everything by its path; the root is "/".
 pub struct Nand {
     nodes: BTreeMap<String, Node>,
+    /// All blocks that files use.
+    blocks: u32,
+    /// Goes up with every change.
+    changes: u32,
 }
 
-/// The longest file, for damaged programs.
-const MOST_BYTES: usize = 512 << 20;
+fn blocks(bytes: usize) -> u32 {
+    bytes.div_ceil(BLOCK_BYTES) as u32
+}
 
 impl Default for Nand {
     fn default() -> Self {
         let root = Node {
-            rights: Rights {
-                modes: [3; 3],
-                ..Rights::default()
-            },
+            rights: Rights::ALL,
             data: None,
         };
         Self {
             nodes: BTreeMap::from([("/".to_owned(), root)]),
+            blocks: 0,
+            changes: 0,
         }
     }
 }
@@ -63,13 +92,26 @@ fn inside(path: &str) -> String {
     format!("{}/", path.trim_end_matches('/'))
 }
 
-/// Names have up to twelve letters, paths up to 64.
-fn is_valid(path: &str) -> bool {
-    path.len() < 64
-        && path.starts_with('/')
-        && path[1..]
-            .split('/')
-            .all(|name| (1..=12).contains(&name.len()))
+/// Whether a path is that file or folder, or in it.
+pub fn is_within(path: &str, folder: &str) -> bool {
+    let rest = path.strip_prefix(folder.trim_end_matches('/'));
+    rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+/// Names have up to twelve letters, paths up to 63. Only letters that are the same everywhere,
+/// so that a text has as many bytes as the program's.
+fn check(path: &str) -> Result<(), Trouble> {
+    let names = path.strip_prefix('/').ok_or(Trouble::Invalid)?.split('/');
+    let is_name = |name: &str| {
+        (1..=12).contains(&name.len()) && name.bytes().all(|byte| matches!(byte, b' '..=b'~'))
+    };
+    if path.len() > 63 || !names.clone().all(is_name) {
+        return Err(Trouble::Invalid);
+    }
+    if names.count() > MOST_DEPTH + 1 {
+        return Err(Trouble::TooDeep);
+    }
+    Ok(())
 }
 
 impl Nand {
@@ -77,21 +119,58 @@ impl Nand {
         self.nodes.get(path)
     }
 
-    pub fn get_mut(&mut self, path: &str) -> Option<&mut Node> {
-        self.nodes.get_mut(path)
+    pub fn set_rights(&mut self, path: &str, rights: Rights) -> Result<(), Trouble> {
+        self.nodes.get_mut(path).ok_or(Trouble::NotThere)?.rights = rights;
+        self.changes = self.changes.wrapping_add(1);
+        Ok(())
+    }
+
+    /// Another number each time that something has changed.
+    pub fn changes(&self) -> u32 {
+        self.changes
     }
 
     pub fn file(&self, path: &str) -> Option<&[u8]> {
         self.nodes.get(path)?.data.as_deref()
     }
 
+    /// Everything in a folder, by the whole paths. The folder's name ends with a slash.
+    pub fn within<'a>(&'a self, folder: &'a str) -> impl Iterator<Item = (&'a str, &'a Node)> {
+        let nodes = self.nodes.range(folder.to_owned()..);
+        nodes
+            .take_while(move |(path, _)| path.starts_with(folder))
+            .filter(move |(path, _)| path.len() > folder.len())
+            .map(|(path, node)| (&path[..], node))
+    }
+
+    /// Replaces a folder by the one of another memory. `false` if there is no room for it; then
+    /// nothing has changed.
+    pub fn take_over(&mut self, folder: &str, mut from: Self) -> bool {
+        let used = |nand: &Self| nand.usage(folder);
+        let ([old, old_names], [new, new_names]) = (used(self), used(&from));
+        let names = self.nodes.len() as u32 - old_names + new_names;
+        if self.blocks - old + new > BLOCKS || names > NAMES {
+            return false;
+        }
+        let start = inside(folder);
+        let gone: Vec<String> = self.below(folder).cloned().collect();
+        gone.iter().for_each(|path| self.take(path));
+        let mut nodes = from.nodes.split_off(&start);
+        nodes.retain(|path, _| path.starts_with(&start));
+        self.nodes.append(&mut nodes);
+        self.blocks += new;
+        self.changes = self.changes.wrapping_add(1);
+        true
+    }
+
     /// Makes an empty file, or a folder.
     pub fn make(&mut self, path: &str, rights: Rights, folder: bool) -> Result<(), Trouble> {
-        if !is_valid(path) {
-            return Err(Trouble::Invalid);
-        }
+        check(path)?;
         if self.nodes.contains_key(path) {
             return Err(Trouble::Exists);
+        }
+        if self.nodes.len() >= NAMES as usize {
+            return Err(Trouble::NoNames);
         }
         match self.nodes.get(parent(path)) {
             Some(Node { data: None, .. }) => {}
@@ -99,34 +178,44 @@ impl Nand {
         }
         let data = (!folder).then(Vec::new);
         self.nodes.insert(path.to_owned(), Node { rights, data });
+        self.changes = self.changes.wrapping_add(1);
         Ok(())
     }
 
-    /// Puts a file there with all folders above it.
-    pub fn put(&mut self, path: &str, data: Vec<u8>) {
-        let rights = Rights {
-            modes: [3; 3],
-            ..Rights::default()
-        };
-        for (at, _) in path.match_indices('/').skip(1) {
-            // What is there already stays.
-            let _ = self.make(&path[..at], rights, true);
+    /// Makes a folder with all folders above it. What is there already stays.
+    pub fn make_all(&mut self, path: &str) {
+        let ends = path.match_indices('/').skip(1).map(|(at, _)| at);
+        for end in ends.chain([path.len()]) {
+            let _ = self.make(&path[..end], Rights::ALL, true);
         }
-        let data = Some(data);
-        self.nodes.insert(path.to_owned(), Node { rights, data });
+    }
+
+    /// Puts a file there with all folders above it.
+    pub fn put(&mut self, path: &str, rights: Rights, data: &[u8]) -> Result<(), Trouble> {
+        check(path)?;
+        self.make_all(parent(path));
+        match self.make(path, rights, false) {
+            Ok(()) | Err(Trouble::Exists) => {}
+            Err(trouble) => return Err(trouble),
+        }
+        self.set_rights(path, rights)?;
+        self.write(path, 0, data)
     }
 
     pub fn write(&mut self, path: &str, at: usize, new: &[u8]) -> Result<(), Trouble> {
         let node = self.nodes.get_mut(path).ok_or(Trouble::NotThere)?;
         let data = node.data.as_mut().ok_or(Trouble::Invalid)?;
         let end = at.saturating_add(new.len());
-        if end > MOST_BYTES {
-            return Err(Trouble::Invalid);
-        }
         if data.len() < end {
+            let others = self.blocks - blocks(data.len());
+            if end.div_ceil(BLOCK_BYTES) > (BLOCKS - others) as usize {
+                return Err(Trouble::NoBlocks);
+            }
+            self.blocks = others + blocks(end);
             data.resize(end, 0);
         }
         data[at..end].copy_from_slice(new);
+        self.changes = self.changes.wrapping_add(1);
         Ok(())
     }
 
@@ -157,12 +246,26 @@ impl Nand {
         if path == "/" {
             return Err(Trouble::Invalid);
         }
-        self.nodes.remove(path).ok_or(Trouble::NotThere)?;
-        let below: Vec<String> = self.below(path).cloned().collect();
-        for path in below {
-            self.nodes.remove(&path);
+        if !self.nodes.contains_key(path) {
+            return Err(Trouble::NotThere);
         }
+        let mut gone: Vec<String> = self.below(path).cloned().collect();
+        gone.push(path.to_owned());
+        for path in gone {
+            self.take(&path);
+        }
+        self.changes = self.changes.wrapping_add(1);
         Ok(())
+    }
+
+    fn take(&mut self, path: &str) {
+        let node = self.nodes.remove(path);
+        if let Some(Node {
+            data: Some(old), ..
+        }) = node
+        {
+            self.blocks -= blocks(old.len());
+        }
     }
 
     /// Moves a file or a folder. A file that is there already gives way.
@@ -170,7 +273,8 @@ impl Nand {
         if from == to {
             return Ok(());
         }
-        if !is_valid(to) || from == "/" || to.starts_with(&inside(from)) {
+        check(to)?;
+        if from == "/" || is_within(to, from) {
             return Err(Trouble::Invalid);
         }
         if !matches!(self.nodes.get(parent(to)), Some(Node { data: None, .. })) {
@@ -181,63 +285,34 @@ impl Nand {
         {
             return Err(Trouble::NotEmpty);
         }
-        let node = self.nodes.remove(from).ok_or(Trouble::NotThere)?;
-        let start = inside(from).len();
-        let below: Vec<String> = self.below(from).cloned().collect();
-        for path in below {
+        if !self.nodes.contains_key(from) {
+            return Err(Trouble::NotThere);
+        }
+        let mut moved: Vec<String> = self.below(from).cloned().collect();
+        moved.push(from.to_owned());
+        let place = |path: &str| to.to_owned() + &path[from.len()..];
+        // All of them have to fit in their new places.
+        moved.iter().try_for_each(|path| check(&place(path)))?;
+        self.take(to);
+        for path in moved {
             if let Some(node) = self.nodes.remove(&path) {
-                self.nodes.insert(inside(to) + &path[start..], node);
+                self.nodes.insert(place(&path), node);
             }
         }
-        self.nodes.insert(to.to_owned(), node);
+        self.changes = self.changes.wrapping_add(1);
         Ok(())
     }
 
     /// Blocks of 16 KB and entries that a folder and all in it use.
     pub fn usage(&self, path: &str) -> [u32; 2] {
         let files = self.below(path).filter_map(|path| self.nodes.get(path));
-        files.fold([0, 1], |[blocks, entries], node| {
+        files.fold([0, 1], |[count, entries], node| {
             let bytes = node.data.as_ref().map_or(0, Vec::len);
-            [blocks + bytes.div_ceil(0x4000) as u32, entries + 1]
+            [count + blocks(bytes), entries + 1]
         })
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn folders_hold_files_and_move_with_them() {
-        let mut nand = Nand::default();
-        nand.put("/title/00010000/data/a.bin", vec![1; 0x4001]);
-        nand.put("/title/00010000/data/b.bin", vec![2]);
-        nand.put("/title/00010000/database", vec![3]);
-        assert_eq!(nand.list("/title").ok(), Some(vec!["00010000"]));
-        assert_eq!(
-            nand.list("/title/00010000/data").ok(),
-            Some(vec!["a.bin", "b.bin"])
-        );
-        assert_eq!(nand.usage("/title/00010000/data"), [3, 3]);
-        assert!(nand.rename("/title/00010000/data", "/tmp/data").is_err());
-        assert!(nand.make("/tmp", Rights::default(), true).is_ok());
-        assert!(nand.rename("/title/00010000/data", "/tmp/data").is_ok());
-        assert_eq!(nand.file("/tmp/data/b.bin"), Some(&[2][..]));
-        assert_eq!(nand.list("/title/00010000").ok(), Some(vec!["database"]));
-        assert!(nand.write("/tmp/data/b.bin", 3, &[9]).is_ok());
-        assert_eq!(nand.file("/tmp/data/b.bin"), Some(&[2, 0, 0, 9][..]));
-        assert!(nand.remove("/tmp").is_ok());
-        assert!(nand.get("/tmp/data/b.bin").is_none());
-    }
-
-    #[test]
-    fn strange_names_are_refused() {
-        let mut nand = Nand::default();
-        for path in ["", "a", "/", "//", "/a/", "/thirteen-long", "/no/folder"] {
-            assert!(nand.make(path, Rights::default(), false).is_err(), "{path}");
-        }
-        assert!(nand.remove("/").is_err());
-        assert!(nand.make("/a", Rights::default(), true).is_ok());
-        assert!(nand.rename("/a", "/a/b").is_err());
-    }
-}
+#[path = "nand_tests.rs"]
+mod tests;

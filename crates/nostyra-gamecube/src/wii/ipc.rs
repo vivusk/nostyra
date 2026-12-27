@@ -3,6 +3,7 @@
 
 use std::collections::VecDeque;
 
+use super::ios::MOST_ORDERS;
 use super::radio::REPORTS;
 use crate::console::{Console, Event};
 
@@ -68,7 +69,8 @@ impl Mailbox {
                 let kept = self.flags & !value & (control::TAKEN | control::ANSWERED);
                 self.flags = kept | value & control::CALLS;
                 self.ready |= value & control::READY != 0;
-                if value & control::SEND != 0 {
+                // More than any program has under way: a damaged one.
+                if value & control::SEND != 0 && self.orders.len() < MOST_ORDERS {
                     self.orders.push_back((now + TO_TAKE, self.order));
                 }
             }
@@ -89,6 +91,11 @@ impl Mailbox {
         self.answers.insert(place, Answer { due, order, result });
     }
 
+    /// A program that does not look at answers gets no more of them.
+    fn has_room(&self) -> bool {
+        self.answers.len() < 4 * MOST_ORDERS
+    }
+
     fn can_answer(&self) -> bool {
         self.ready && self.flags & control::ANSWERED == 0
     }
@@ -96,14 +103,14 @@ impl Mailbox {
     /// When there is something to do next.
     fn due(&self) -> Option<u64> {
         let order = self.orders.front().map(|(due, _)| *due);
-        let order = order.filter(|_| self.flags & control::TAKEN == 0);
+        let order = order.filter(|_| self.flags & control::TAKEN == 0 && self.has_room());
         let answer = self.answers.first().map(|answer| answer.due);
         let answer = answer.filter(|_| self.can_answer());
         order.into_iter().chain(answer).min()
     }
 
     fn take_order(&mut self, now: u64) -> Option<u32> {
-        if self.flags & control::TAKEN != 0 {
+        if self.flags & control::TAKEN != 0 || !self.has_room() {
             return None;
         }
         let (_, order) = self.orders.pop_front_if(|(due, _)| *due <= now)?;
