@@ -114,7 +114,7 @@ fn main() -> Result<(), String> {
         .collect();
     for field in 1..=fields {
         if let Some((_, buttons)) = presses.iter().rev().find(|(from, _)| *from <= field) {
-            console.side.buttons = !buttons;
+            console.side.held[0].buttons = !buttons;
         }
         if field == measured_from {
             counted = Some(console.gs.counts);

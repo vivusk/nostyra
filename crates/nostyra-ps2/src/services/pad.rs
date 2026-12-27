@@ -97,8 +97,8 @@ impl Console {
             let here = pad.port == 0;
             let mut report = [0u8; 32];
             report[1] = WITH_STICKS;
-            report[2..4].copy_from_slice(&self.side.buttons.to_le_bytes());
-            report[4..8].copy_from_slice(&self.side.sticks);
+            report[2..4].copy_from_slice(&self.side.held[0].buttons.to_le_bytes());
+            report[4..8].copy_from_slice(&self.side.held[0].sticks);
             let state = if here { STABLE } else { 0 };
             let length = if here { 8u32 } else { 0 };
             let entry = if pad.new {

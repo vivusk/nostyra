@@ -7,6 +7,8 @@ pub mod bus;
 pub mod console;
 pub mod disc;
 pub mod dma;
+#[cfg(not(target_arch = "wasm32"))]
+mod drawing;
 pub mod ee;
 pub mod float;
 pub mod gif;
@@ -15,6 +17,10 @@ pub mod hardware;
 mod ipu;
 pub mod jit;
 pub mod kernel;
+#[cfg(not(target_arch = "wasm32"))]
+mod libretro_core;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod player;
 mod services;
 pub mod side;
 pub mod time;

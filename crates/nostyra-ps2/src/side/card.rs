@@ -57,6 +57,10 @@ impl Card {
         self.data.as_deref()
     }
 
+    pub fn data_mut(&mut self) -> Option<&mut [u8]> {
+        self.data.as_deref_mut()
+    }
+
     /// Whether it was written since this was last asked.
     pub fn take_changed(&mut self) -> bool {
         std::mem::take(&mut self.changed)

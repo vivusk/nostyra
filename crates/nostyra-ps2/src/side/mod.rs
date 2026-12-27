@@ -5,6 +5,7 @@
 
 mod bus;
 mod card;
+mod clock;
 mod cpu;
 mod dma;
 mod link;
@@ -55,6 +56,26 @@ struct Lines {
     on: bool,
 }
 
+/// What somebody does with a pad.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Held {
+    pub plugged: bool,
+    /// A bit for each button, low when it is held.
+    pub buttons: u16,
+    /// Right and down of the right stick, then of the left one.
+    pub sticks: [u8; 4],
+}
+
+impl Default for Held {
+    fn default() -> Self {
+        Self {
+            plugged: true,
+            buttons: 0xFFFF,
+            sticks: [0x80; 4],
+        }
+    }
+}
+
 pub struct Side {
     pub memory: Vec<u8>,
     scratch: Vec<u8>,
@@ -90,9 +111,8 @@ pub struct Side {
     pub modules: u32,
     /// Of the module that loads others.
     pub(crate) version: [u8; 4],
-    /// Buttons held, a bit each and low when held; the sticks.
-    pub buttons: u16,
-    pub sticks: [u8; 4],
+    pub held: [Held; 2],
+    clock: clock::Clock,
     pub(crate) pads: Vec<Port>,
     pub(crate) stream: Stream,
 
@@ -132,8 +152,14 @@ impl Default for Side {
             open_files: BTreeMap::new(),
             modules: 0,
             version: *b"2000",
-            buttons: 0xFFFF,
-            sticks: [0x80; 4],
+            held: [
+                Held::default(),
+                Held {
+                    plugged: false,
+                    ..Held::default()
+                },
+            ],
+            clock: clock::Clock::default(),
             pads: Vec::new(),
             stream: Stream::default(),
             notes: Vec::new(),
@@ -163,6 +189,27 @@ impl Side {
     /// What the card in a slot holds.
     pub fn card(&self, slot: usize) -> Option<&[u8]> {
         self.serial.cards.get(slot)?.data()
+    }
+
+    pub fn card_data(&mut self, slot: usize) -> Option<&mut [u8]> {
+        self.serial.cards.get_mut(slot)?.data_mut()
+    }
+
+    /// Takes the cards and what is held from a console that was switched off.
+    pub fn take_over(&mut self, old: &mut Self) {
+        std::mem::swap(&mut self.serial.cards, &mut old.serial.cards);
+        self.held = old.held;
+    }
+
+    /// Sets the clock, in seconds since 1970.
+    pub fn set_clock(&mut self, seconds: i64) {
+        self.clock = clock::Clock(seconds);
+    }
+
+    /// How strongly the big and the small motor of a pad run.
+    pub fn rumble(&self, port: usize) -> [u8; 2] {
+        let [small, big] = self.serial.pads[port & 1].rumble;
+        [big, small]
     }
 
     /// Whether the card in a slot was written since this was last asked.

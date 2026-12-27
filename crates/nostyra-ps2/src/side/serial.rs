@@ -118,10 +118,9 @@ impl Side {
             let mut data = sent[at.min(end)..end].to_vec();
             data.resize(length, 0);
             let first = data.first().copied().unwrap_or(0);
-            let (buttons, sticks) = (self.buttons, self.sticks);
+            let held = self.held[port];
             let answer = match first {
-                // The second port is empty.
-                0x01 if port == 0 => serial.pads[port].answer(&data, buttons, sticks),
+                0x01 if held.plugged => serial.pads[port].answer(&data, held.buttons, held.sticks),
                 0x81 => serial.cards[port].answer(&data),
                 _ => None,
             };

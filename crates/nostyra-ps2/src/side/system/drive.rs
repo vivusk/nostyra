@@ -86,9 +86,9 @@ impl Side {
             13 => READY,
             16 | 17 => self.drive_time(function, a, b),
             21 => u32::from(self.system.drive.busy.is_none()),
-            // The clock always shows the same moment.
             24 => {
-                self.put(a, &[0, 0, 0, 0, 0, 1, 1, 0x25]);
+                let time = self.clock.at(self.now());
+                self.put(a, &time);
                 1
             }
             28 | 90 => PAUSED,

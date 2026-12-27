@@ -63,7 +63,7 @@ pub struct Gs {
     uploaded: Pages,
     look_changed: bool,
     palette_known: Option<(look::PaletteKey, u32)>,
-    pub chip: Option<Box<dyn Chip>>,
+    pub chip: Option<Box<dyn Chip + Send>>,
     pub counts: Counts,
     /// A program asked for an interrupt.
     pub interrupt: bool,
