@@ -60,6 +60,7 @@ mod gd_image_layout;
 pub mod gdi_sheet;
 pub mod iso9660_root;
 pub mod m3u_playlist;
+pub mod nintendo_block_image;
 mod nintendo_disc_containers;
 pub mod nintendo_disc_header;
 mod nintendo_disc_probe;
