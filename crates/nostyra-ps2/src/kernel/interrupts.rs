@@ -2,7 +2,7 @@
 //! at the time is set aside until all of them are done.
 
 use super::{Kernel, RETURN};
-use crate::console::{Console, Event, LINE};
+use crate::console::{Console, Event};
 use crate::ee::cpu::status;
 
 /// Who raised an interrupt.
@@ -194,7 +194,7 @@ impl Console {
         let id = id.unwrap_or(1);
         self.kernel.alarms.push(Alarm {
             id,
-            at: self.now() + u64::from(lines) * LINE,
+            at: self.now() + u64::from(lines) * self.timing.line,
             lines,
             function,
             argument,

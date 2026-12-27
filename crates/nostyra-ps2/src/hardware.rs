@@ -223,12 +223,12 @@ impl Console {
 
     fn read_screen(&mut self, at: u32) -> u64 {
         if at == 0x1200_1000 {
-            let line = self.now() / crate::console::LINE;
+            let line = self.now() / self.timing.line;
             if line != self.line_seen {
                 self.gs.private.csr |= csr::HSYNC;
             }
             if self.gs.private.csr & csr::HSYNC == 0 {
-                let next = (line + 1) * crate::console::LINE;
+                let next = (line + 1) * self.timing.line;
                 self.holds_until = self.holds_until.min(next);
             }
             // The queue is empty; a revision and an identity as programs expect them.
@@ -242,7 +242,7 @@ impl Console {
             0x1200_1000 => {
                 self.gs.private.csr &= !(value & 0x1F);
                 if value & csr::HSYNC != 0 {
-                    self.line_seen = self.now() / crate::console::LINE;
+                    self.line_seen = self.now() / self.timing.line;
                 }
             }
             _ => {

@@ -23,6 +23,8 @@ enum Job {
 pub struct Shown {
     pub pixels: Vec<u32>,
     pub size: [usize; 2],
+    /// Width by height on the television.
+    pub shape: f32,
 }
 
 /// The newest picture, if nobody took it yet.
@@ -41,6 +43,7 @@ fn show(gpu: &Gpu, newest: &Newest) {
             .map(|&[r, g, b, _]| u32::from_be_bytes([0, r, g, b]))
             .collect(),
         size: gpu.shown_size.map(|n| n as usize),
+        shape: gpu.shown_shape,
     };
     *newest.lock().unwrap_or_else(PoisonError::into_inner) = Some(shown);
 }

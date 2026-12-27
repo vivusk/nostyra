@@ -3,7 +3,7 @@
 struct Circuit {
     base: u32, width: u32, format: u32, on: u32,
     from_x: u32, from_y: u32, at_x: i32, at_y: i32,
-    size_x: u32, size_y: u32, spare_a: u32, spare_b: u32,
+    size_x: u32, size_y: u32, lines: u32, spare: u32,
 }
 struct Screen {
     pmode: u32, background: u32, width: u32, height: u32,
@@ -21,8 +21,18 @@ fn seen(i: u32, x: i32, y: i32) -> vec4<i32> {
     if (c.on == 0u || at.x < 0 || at.y < 0 || at.x >= i32(c.size_x) || at.y >= i32(c.size_y)) {
         return vec4<i32>(0, 0, 0, -1);
     }
+    if (c.lines == 0u) { return point(c, u32(at.x), u32(at.y)); }
+    // This field has every other line. What lies between them is in between.
+    let line = at.y - i32(c.lines) + 1;
+    let last = i32(c.size_y / 2u) - 1;
+    let above = point(c, u32(at.x), u32(clamp(line >> 1u, 0, last)));
+    let below = point(c, u32(at.x), u32(clamp((line + 1) >> 1u, 0, last)));
+    return (above + below + 1) / 2;
+}
+
+fn point(c: Circuit, x: u32, y: u32) -> vec4<i32> {
     let place = address(c.format, c.base, c.width,
-        (c.from_x + u32(at.x)) & 2047u, (c.from_y + u32(at.y)) & 2047u);
+        (c.from_x + x) & 2047u, (c.from_y + y) & 2047u);
     let word = memory[place.x] >> place.y;
     if (is_16(c.format)) {
         return vec4<i32>(from_16(word), i32((word >> 15u) & 1u) * 128);

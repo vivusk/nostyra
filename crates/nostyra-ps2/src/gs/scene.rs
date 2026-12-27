@@ -119,6 +119,21 @@ pub struct Show {
     pub circuits: [Circuit; 2],
     pub width: u32,
     pub height: u32,
+    pub lines: Lines,
+    /// Width by height on the television.
+    pub shape: f32,
+}
+
+/// Which lines of the picture a field has.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Lines {
+    /// All: the picture in memory has as many lines as two fields together, or there is
+    /// but one field.
+    #[default]
+    All,
+    /// Every other one, and the picture in memory is only of these.
+    Upper,
+    Lower,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

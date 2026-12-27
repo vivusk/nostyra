@@ -21,6 +21,7 @@ pub mod kernel;
 mod libretro_core;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod player;
+pub mod screen;
 mod services;
 pub mod side;
 pub mod time;

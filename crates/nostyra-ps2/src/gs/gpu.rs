@@ -8,12 +8,13 @@ use super::memory::{Pages, WORDS};
 use super::reading::{ranges, Asked};
 use super::scene::{Corner, Look, Move, Scene, Show, Upload, Work, LOOK_WORDS};
 use super::shader::{self, Kind};
+use super::show::LARGEST;
 use super::Chip;
 use crate::time::seconds as now;
 
 const BLOCK: u64 = 256;
 /// The widest picture times the highest.
-const SHOWN: u64 = 1024 * 1024 * 4;
+const SHOWN: u64 = LARGEST[0] as u64 * LARGEST[1] as u64 * 4;
 const MOVED: u64 = 2048 * 2048 * 4;
 /// Workgroups that one call may have.
 const MOST_GROUPS: u32 = 65535;
@@ -93,6 +94,7 @@ pub struct Gpu {
     pub(super) buffers: Buffers,
     bins: Bins,
     pub shown_size: [u32; 2],
+    pub shown_shape: f32,
     /// Whether programs that look at what was drawn wait for it. Never so in a page.
     pub waits: bool,
     pub(super) asked: VecDeque<Asked>,
@@ -216,6 +218,7 @@ impl Gpu {
             buffers,
             bins: Bins::default(),
             shown_size: [0; 2],
+            shown_shape: 4.0 / 3.0,
             cost: Cost::default(),
             waits: true,
             asked: VecDeque::new(),
@@ -392,6 +395,7 @@ impl Gpu {
                 }
                 Work::Show(show) => {
                     self.shown_size = [show.width, show.height];
+                    self.shown_shape = show.shape;
                     let block = blocks.add(&show_block(show));
                     planned.push(Planned::Show(
                         block,
@@ -420,7 +424,7 @@ fn show_block(show: &Show) -> Vec<u32> {
     for c in &show.circuits {
         block.extend([c.base, c.width, c.format, u32::from(c.size[0] > 0)]);
         block.extend([c.from[0], c.from[1], c.at[0] as u32, c.at[1] as u32]);
-        block.extend([c.size[0], c.size[1], 0, 0]);
+        block.extend([c.size[0], c.size[1], show.lines as u32, 0]);
     }
     block
 }

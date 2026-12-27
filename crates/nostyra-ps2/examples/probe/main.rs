@@ -1,7 +1,7 @@
 //! Programs of our own that try single things, for comparing with another console: shapes
 //! and textures on the screen, and what the picture decoder makes of data.
 //!
-//! `probe <elf to write> [out=picture.png] [memory=file for the results]`
+//! `probe <elf to write> [out=picture.png] [memory=file for the results] [screen=…]`
 
 #[path = "../common/mod.rs"]
 #[allow(dead_code)]
@@ -61,9 +61,9 @@ impl Probe {
 }
 
 /// A small program that follows the orders, then waits for ever.
-fn build(probe: &Probe) -> (Vec<(u32, Vec<u32>)>, u32) {
+fn build(probe: &Probe, screen: &program::Screen) -> (Vec<(u32, Vec<u32>)>, u32) {
     let mut code = Vec::new();
-    program::set_up(&mut code);
+    program::set_up(&mut code, screen);
     let (list, kind, a, b, c, value) = (16, 8, 9, 10, 11, 12);
     code.push(i(15, list, 0, (ORDERS >> 16) as i32));
     let next = code.len();
@@ -143,10 +143,29 @@ impl Chip for Shared {
 fn main() -> Result<(), String> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let option = |name: &str| arguments.iter().find_map(|a| a.strip_prefix(name));
+    let mut screen = program::USUAL;
+    // interlaced,mode,whole,first left,top,zoom across,down,width,height[,the second's top]
+    if let Some(text) = option("screen=") {
+        let numbers: Vec<u64> = text.split(',').filter_map(|n| n.parse().ok()).collect();
+        let [a, b, c, left, top, across, down, width, height, ..] = numbers[..] else {
+            return Err("nine numbers, please".into());
+        };
+        let display = |top: u64| {
+            let size = (width * across - 1) << 32 | (height * down - 1) << 44;
+            left | top << 12 | (across - 1) << 23 | (down - 1) << 27 | size
+        };
+        screen = program::Screen {
+            interlaced: a as i32,
+            mode: b as i32,
+            whole: c as i32,
+            display: display(top),
+            second: numbers.get(9).map(|top| display(*top)),
+        };
+    }
     let mut probe = Probe::default();
     shapes::add(&mut probe);
     decoder::add(&mut probe);
-    let (parts, entry) = build(&probe);
+    let (parts, entry) = build(&probe, &screen);
     let file = program::file(&parts, entry);
     let path = arguments.first().ok_or("where does the program go?")?;
     std::fs::write(path, &file).map_err(|e| e.to_string())?;
@@ -169,6 +188,7 @@ fn main() -> Result<(), String> {
     if let Some(path) = option("out=") {
         let gpu = gpu.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(picture) = gpu.read_shown() {
+            println!("shown {:?}, halted {}", gpu.shown_size, console.halted);
             common::save_png(std::path::Path::new(path), gpu.shown_size, &picture)
                 .map_err(|e| e.to_string())?;
         }

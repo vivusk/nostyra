@@ -12,7 +12,7 @@ mod reading;
 pub mod registers;
 pub mod scene;
 pub mod shader;
-mod show;
+pub mod show;
 mod transfer;
 
 use memory::{Pages, BLOCKS, WORDS};

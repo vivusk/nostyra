@@ -5,6 +5,7 @@ use super::threads::state;
 use super::THREAD_END;
 use crate::console::Console;
 use crate::ee::cpu::status;
+use crate::screen::Timing;
 
 const FAILED: u32 = u32::MAX;
 
@@ -188,14 +189,13 @@ impl Console {
 
     fn set_screen_mode(&mut self, interlaced: u32, mode: u32, field: u32) -> u32 {
         self.gs.private.smode2 = u64::from(interlaced & 1 | (field & 1) << 1);
-        match mode {
-            2 => self.pal = false,
-            3 => self.pal = true,
-            // 480p, 1080i, 720p and the ones for monitors: their timing is not there yet, so
-            // the old one stays.
-            _ => self.note(|| format!("NOT DONE: screen mode {mode:X}, runs with the old timing")),
+        match Timing::of_mode(mode) {
+            Some(timing) => self.set_timing(timing),
+            None => {
+                self.note(|| format!("NOT DONE: screen mode {mode:X}, runs with the old timing"))
+            }
         }
-        self.note(|| format!("screen mode {mode}, interlaced {interlaced}, frame mode {field}"));
+        self.note(|| format!("screen mode {mode:X}, interlaced {interlaced}, frame mode {field}"));
         0
     }
 

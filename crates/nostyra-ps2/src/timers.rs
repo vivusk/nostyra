@@ -1,9 +1,10 @@
 //! The main processor's four timers. They are counted when somebody looks.
 
-use crate::console::{Console, Event, LINE};
+use crate::console::{Console, Event};
 use crate::hardware::irq;
+use crate::screen::{Timing, NTSC};
 
-#[derive(Clone, Copy, Default, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Timer {
     pub mode: u32,
     pub compare: u32,
@@ -11,6 +12,21 @@ pub struct Timer {
     /// The count at `since`, a time in cycles.
     count: u32,
     since: u64,
+    /// Cycles for a line of the picture.
+    line: u64,
+}
+
+impl Default for Timer {
+    fn default() -> Self {
+        Self {
+            mode: 0,
+            compare: 0,
+            hold: 0,
+            count: 0,
+            since: 0,
+            line: NTSC.line,
+        }
+    }
 }
 
 const CLEARS: u32 = 1 << 6;
@@ -23,7 +39,7 @@ const OVERFLOWED: u32 = 1 << 11;
 impl Timer {
     /// Cycles of the processor for one step.
     fn pace(&self) -> u64 {
-        [2, 32, 512, LINE][self.mode as usize & 3]
+        [2, 32, 512, self.line][self.mode as usize & 3]
     }
 
     /// Brings the count up to a time, and sets the flags for what happened meanwhile.
@@ -91,6 +107,20 @@ impl Timer {
 }
 
 impl Console {
+    /// Drives the television in another way. What was counted until now stays.
+    pub fn set_timing(&mut self, timing: Timing) {
+        self.timing = timing;
+        let now = self.now();
+        for number in 0..self.timers.len() {
+            let timer = &mut self.timers[number];
+            timer.advance(now);
+            timer.line = timing.line;
+            let next = timer.next();
+            self.plan(Event::Timer0 as usize + number, next);
+        }
+        self.side.set_line(timing.line);
+    }
+
     pub fn read_timer(&mut self, at: u32) -> u32 {
         let now = self.now();
         self.holds_until = now;

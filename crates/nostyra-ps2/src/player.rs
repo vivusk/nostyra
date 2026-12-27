@@ -46,6 +46,7 @@ impl Player {
             shown: Shown {
                 pixels: vec![0; 640 * 448],
                 size: [640, 448],
+                shape: 4.0 / 3.0,
             },
             sound: Vec::new(),
             path: path.to_owned(),

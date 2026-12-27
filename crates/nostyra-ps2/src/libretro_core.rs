@@ -7,6 +7,7 @@ use nostyra_core_kit::{
     AvInfo, Content, Input, Machine, Memory, Outputs, Picture, SavedState, Startup, MAX_PORTS,
 };
 
+use crate::gs::show::LARGEST;
 use crate::player::{Player, CARD_FILE};
 
 /// `RETRO_DEVICE_NONE`.
@@ -52,16 +53,16 @@ impl Machine for Player {
         AvInfo {
             width,
             height,
-            max_width: 1024,
-            max_height: 1024,
-            aspect_ratio: 4.0 / 3.0,
+            max_width: LARGEST[0] as usize,
+            max_height: LARGEST[1] as usize,
+            aspect_ratio: player.map_or(4.0 / 3.0, |player| player.shown.shape),
             fps: if fifty { 50.0 } else { 60_000.0 / 1001.0 },
             sample_rate: 48_000.0,
         }
     }
 
     fn is_pal(&self) -> bool {
-        self.console.pal
+        self.console.timing.fifty
     }
 
     fn reset(&mut self) {

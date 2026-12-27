@@ -1,9 +1,7 @@
 //! The six timers of the other computer.
 
-use super::{Due, Side};
-
-/// Its cycles for a line of the picture and for a dot of it.
-const LINE_CYCLES: u64 = 2343;
+use super::{Due, Side, RATIO};
+use crate::screen::NTSC;
 
 mod mode {
     pub const RESET: u32 = 1 << 3;
@@ -20,13 +18,27 @@ mod mode {
 /// The interrupt lines.
 const LINES: [u32; 6] = [4, 5, 6, 14, 15, 16];
 
-#[derive(Clone, Copy, Default, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Timer {
     pub mode: u32,
     pub target: u32,
     /// The count at the time `since`.
     count: u32,
     since: u64,
+    /// Cycles of the main processor for a line of the picture.
+    line: u64,
+}
+
+impl Default for Timer {
+    fn default() -> Self {
+        Self {
+            mode: 0,
+            target: 0,
+            count: 0,
+            since: 0,
+            line: NTSC.line,
+        }
+    }
 }
 
 impl Timer {
@@ -36,7 +48,7 @@ impl Timer {
         match number {
             // 13.5 MHz out of 36.864
             0 if outside => (36_864, 13_500),
-            1 | 3 if outside => (LINE_CYCLES, 1),
+            1 | 3 if outside => (self.line, RATIO),
             2 if self.mode & mode::SLOW_2 != 0 => (8, 1),
             4 | 5 => ([1, 8, 16, 256][self.mode as usize >> 13 & 3], 1),
             _ => (1, 1),
@@ -96,6 +108,17 @@ impl Side {
 
     pub fn timer_count(&self, number: usize) -> u32 {
         self.timers[number].now(number, self.now()) as u32
+    }
+
+    /// The lines of the picture take another time.
+    pub fn set_line(&mut self, cycles: u64) {
+        let now = self.now();
+        for number in 0..self.timers.len() {
+            let timer = &mut self.timers[number];
+            timer.count = timer.now(number, now) as u32;
+            (timer.since, timer.line) = (now, cycles);
+            self.plan_timer(number);
+        }
     }
 
     /// Register 0 is the count, 1 the mode, 2 the target.

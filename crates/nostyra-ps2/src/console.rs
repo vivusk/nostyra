@@ -9,6 +9,7 @@ use crate::gs::Gs;
 use crate::hardware::{irq, Loose};
 use crate::ipu::Ipu;
 use crate::kernel::Kernel;
+use crate::screen::{self, Timing};
 use crate::side::Side;
 use crate::timers::Timer;
 use crate::vif::Vif;
@@ -16,14 +17,6 @@ use crate::vu::Vu;
 
 /// Cycles of the main processor in a second.
 pub const CLOCK: u64 = 294_912_000;
-/// And for a line of the picture, at 59.94 fields of 262.5 lines.
-pub const LINE: u64 = 18_743;
-const HALF_LINES: u64 = 525;
-/// 50 fields of 312.5 lines.
-const PAL_LINE: u64 = 18_875;
-const PAL_HALF_LINES: u64 = 625;
-const PAL_SEEN_LINES: u64 = 288;
-const SEEN_LINES: u64 = 240;
 
 /// What can happen at a time.
 #[derive(Clone, Copy, Debug)]
@@ -103,8 +96,8 @@ pub struct Console {
     pub fields: u64,
     /// When the next vertical blank begins.
     next_field: u64,
-    /// 50 fields a second.
-    pub pal: bool,
+    /// How the television is driven.
+    pub timing: Timing,
 
     pub way: Way,
     pub jit: crate::jit::Jit,
@@ -126,7 +119,7 @@ impl Default for Console {
 impl Console {
     pub fn new() -> Self {
         let mut events = [u64::MAX; EVENTS];
-        events[Event::Vblank as usize] = LINE * SEEN_LINES;
+        events[Event::Vblank as usize] = screen::NTSC.seen();
         Self {
             cpu: Cpu::default(),
             memory: vec![0; MEMORY_BYTES],
@@ -156,8 +149,8 @@ impl Console {
             holds_until: u64::MAX,
             line_seen: 0,
             fields: 0,
-            next_field: LINE * SEEN_LINES,
-            pal: false,
+            next_field: screen::NTSC.seen(),
+            timing: screen::NTSC,
             way: Way::Interpreter,
             jit: crate::jit::Jit::default(),
             said: Vec::new(),
@@ -275,18 +268,14 @@ impl Console {
 
     fn vblank(&mut self, now: u64) {
         self.fields += 1;
-        let (field, seen) = if self.pal {
-            (PAL_LINE * PAL_HALF_LINES / 2, PAL_LINE * PAL_SEEN_LINES)
-        } else {
-            (LINE * HALF_LINES / 2, LINE * SEEN_LINES)
-        };
+        let (field, seen) = (self.timing.field(), self.timing.seen());
         self.next_field += field;
         self.events[Event::Vblank as usize] = self.next_field;
         self.events[Event::VblankEnd as usize] = now + field - seen;
         self.gs.private.csr ^= csr::FIELD;
         self.gs.ask(csr::VSYNC);
         self.look_at_screen();
-        self.gs.end_field();
+        self.gs.end_field(&self.timing);
         self.interrupt(irq::VBLANK);
         self.vblank_flag();
         self.side_field(0);

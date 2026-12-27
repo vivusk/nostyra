@@ -122,16 +122,35 @@ fn object(code: &mut Vec<u32>, small: u32) {
     ]);
 }
 
-/// Has the system set the screen up, and shows 640 by 448 pixels from the beginning of the
+/// How the picture is shown.
+pub struct Screen {
+    pub interlaced: i32,
+    pub mode: i32,
+    /// Each field shows all lines, not every other one.
+    pub whole: i32,
+    pub display: u64,
+    pub second: Option<u64>,
+}
+
+/// 640 by 448, one circuit.
+pub const USUAL: Screen = Screen {
+    interlaced: 1,
+    mode: 2,
+    whole: 0,
+    display: 636 | 50 << 12 | 3 << 23 | 2559 << 32 | 447 << 44,
+    second: None,
+};
+
+/// Has the system set the screen up, and shows a picture from the beginning of the
 /// graphics memory.
-pub fn set_up(code: &mut Vec<u32>) {
+pub fn set_up(code: &mut Vec<u32>, screen: &Screen) {
     let high = |t, at: u32| i(15, t, 0, (at >> 16) as i32);
     // The system sets the screen up: 525 lines in two fields, each with its own lines.
     // Nothing is to interrupt the program afterwards. Then all units begin anew.
     code.extend([
-        i(9, 4, 0, 1),
-        i(9, 5, 0, 2),
-        i(9, 6, 0, 0),
+        i(9, 4, 0, screen.interlaced),
+        i(9, 5, 0, screen.mode),
+        i(9, 6, 0, screen.whole),
         i(9, 3, 0, 2),
         12,
         16 << 26 | 16 << 21 | 57, // di
@@ -145,11 +164,17 @@ pub fn set_up(code: &mut Vec<u32>) {
         i(43, 8, 20, 0),
         high(21, 0x1200_0000),
     ]);
-    // One circuit, 640 by 448.
+    let first = if screen.second.is_some() {
+        0xFF67
+    } else {
+        0xFF65
+    };
     for (at, value) in [
-        (0x00, 0xFF65),
+        (0x00, first),
         (0x70, 10 << 9),
-        (0x80, 636 | 50 << 12 | 3 << 23 | 2559 << 32 | 447 << 44),
+        (0x80, screen.display),
+        (0x90, 10 << 9),
+        (0xA0, screen.second.unwrap_or(0)),
         (0xE0, 0u64),
     ] {
         code.extend([
@@ -180,7 +205,7 @@ pub fn build(objects: u32, list: u32) -> (Vec<(u32, Vec<u32>)>, u32) {
     ];
     let start = PROGRAM + code.len() as u32 * 4;
     let high = |t, at: u32| i(15, t, 0, (at >> 16) as i32);
-    set_up(&mut code);
+    set_up(&mut code, &USUAL);
     code.extend([
         // The table, a limit, and D1's registers.
         high(16, 0x60_0000),
