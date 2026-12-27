@@ -163,52 +163,108 @@ fn other_colour(kind: u8, data: &[u8]) -> [u8; 4] {
     }
 }
 
+/// The vertices of a draw, for one part after the other.
+struct Vertices<'a> {
+    /// The stream from this part of the first vertex on.
+    data: &'a [u8],
+    /// Bytes of a vertex in the stream.
+    stride: usize,
+    ram: &'a [u8],
+    /// Where the part's array is, and from entry to entry.
+    array: (usize, usize),
+    out: &'a mut [u8],
+    /// Bytes of a vertex for the GPU.
+    length: usize,
+}
+
 impl Step {
-    /// Reads the part at the start of `data` into its place of a vertex.
-    #[inline(always)]
-    fn read(&self, data: &[u8], vertex: &mut [u8; LONGEST]) {
-        let to = usize::from(self.to);
+    fn run(&self, vertices: Vertices<'_>) {
+        match self.how {
+            1 => self.numbers::<1>(vertices),
+            2 => self.numbers::<2>(vertices),
+            _ => self.numbers::<3>(vertices),
+        }
+    }
+
+    fn numbers<const HOW: u8>(&self, vertices: Vertices<'_>) {
         match self.count {
-            2 => self.numbers::<2>(data, vertex.get_mut(to..to + 8)),
-            3 => self.numbers::<3>(data, vertex.get_mut(to..to + 12)),
-            _ => self.numbers::<1>(data, vertex.get_mut(to..to + 4)),
+            2 => self.kinds::<HOW, 2>(vertices),
+            3 => self.kinds::<HOW, 3>(vertices),
+            _ => self.kinds::<HOW, 1>(vertices),
         }
     }
 
     #[inline(always)]
-    fn numbers<const N: usize>(&self, data: &[u8], to: Option<&mut [u8]>) {
-        #[inline(always)]
-        fn each<const N: usize, const B: usize>(
-            data: &[u8],
-            to: &mut [u8],
-            number: impl Fn([u8; B]) -> f32,
-        ) {
-            // At the end of the stream a vertex may be cut off.
-            let (from, _) = data.as_chunks::<B>();
-            let (to, _) = to.as_chunks_mut::<4>();
-            if let (Some(from), Some(to)) = (from.first_chunk::<N>(), to.first_chunk_mut::<N>()) {
-                for i in 0..N {
-                    to[i] = number(from[i]).to_le_bytes();
-                }
-            } else {
-                for (to, from) in to.iter_mut().zip(from) {
-                    *to = number(*from).to_le_bytes();
-                }
-            }
-        }
-        let (Some(to), scale) = (to, self.scale) else {
-            return;
-        };
+    fn kinds<const HOW: u8, const N: usize>(&self, vertices: Vertices<'_>) {
+        let scale = self.scale;
         match self.kind {
-            Kind::Float => each::<N, 4>(data, to, f32::from_be_bytes),
-            Kind::I16 => each::<N, 2>(data, to, |b| f32::from(i16::from_be_bytes(b)) * scale),
-            Kind::U16 => each::<N, 2>(data, to, |b| f32::from(u16::from_be_bytes(b)) * scale),
-            Kind::I8 => each::<N, 1>(data, to, |[b]| f32::from(b as i8) * scale),
-            Kind::U8 => each::<N, 1>(data, to, |[b]| f32::from(b) * scale),
-            Kind::Colour(kind) => {
-                if let Some(to) = to.first_chunk_mut() {
-                    *to = colour(kind, data);
+            Kind::Float => self.each::<HOW, N, 4>(vertices, f32::from_be_bytes),
+            Kind::I16 => {
+                self.each::<HOW, N, 2>(vertices, |b| f32::from(i16::from_be_bytes(b)) * scale)
+            }
+            Kind::U16 => {
+                self.each::<HOW, N, 2>(vertices, |b| f32::from(u16::from_be_bytes(b)) * scale)
+            }
+            Kind::I8 => self.each::<HOW, N, 1>(vertices, |[b]| f32::from(b as i8) * scale),
+            Kind::U8 => self.each::<HOW, N, 1>(vertices, |[b]| f32::from(b) * scale),
+            Kind::Colour(kind) => self.place::<HOW, 1>(vertices, |data| [colour(kind, data)]),
+        }
+    }
+
+    #[inline(always)]
+    fn each<const HOW: u8, const N: usize, const B: usize>(
+        &self,
+        vertices: Vertices<'_>,
+        number: impl Fn([u8; B]) -> f32,
+    ) {
+        self.place::<HOW, N>(vertices, |data| {
+            let (from, _) = data.as_chunks::<B>();
+            // There are always so many: `bytes` was made from the count.
+            let from = from.first_chunk::<N>().copied().unwrap_or([[0; B]; N]);
+            from.map(|bytes| number(bytes).to_le_bytes())
+        });
+    }
+
+    /// Puts what `read` makes of the part's bytes into each vertex.
+    #[inline(always)]
+    fn place<const HOW: u8, const N: usize>(
+        &self,
+        vertices: Vertices<'_>,
+        read: impl Fn(&[u8]) -> [[u8; 4]; N],
+    ) {
+        let Vertices {
+            data,
+            stride,
+            ram,
+            array: (base, step),
+            out,
+            length,
+        } = vertices;
+        let (to, bytes) = (usize::from(self.to), usize::from(self.bytes));
+        // Outside of memory it stays as in the vertex before.
+        let mut before = None;
+        for (own, vertex) in data.chunks(stride).zip(out.chunks_exact_mut(length)) {
+            let there = match HOW {
+                1 => own.get(..bytes),
+                _ => {
+                    let index = match own {
+                        [high, low, ..] if HOW == 3 => {
+                            usize::from(u16::from_be_bytes([*high, *low]))
+                        }
+                        [low, ..] => usize::from(*low),
+                        [] => 0,
+                    };
+                    let at = base + index * step;
+                    ram.get(at..at + bytes)
                 }
+            };
+            let Some(to) = vertex.get_mut(to..to + 4 * N) else {
+                return;
+            };
+            let new = there.map(&read).or(before);
+            if let (Some(to), Some(new)) = (to.as_chunks_mut::<4>().0.first_chunk_mut(), new) {
+                *to = new;
+                before = Some(new);
             }
         }
     }
@@ -240,27 +296,7 @@ impl Decoder {
         coordinates: usize,
         out: &mut Vec<u8>,
     ) {
-        // Pieces of a fixed size: these are far quicker to copy.
-        macro_rules! with {
-            ($($n:literal)*) => {
-                match coordinates {
-                    $($n => self.append::<{ VERTEX_HEAD + 8 * $n }>(cp, ram, data, count, out),)*
-                    _ => self.append::<LONGEST>(cp, ram, data, count, out),
-                }
-            };
-        }
-        with!(0 1 2 3 4 5 6 7)
-    }
-
-    fn append<const LENGTH: usize>(
-        &self,
-        cp: &[u32; 256],
-        ram: &[u8],
-        mut data: &[u8],
-        count: usize,
-        out: &mut Vec<u8>,
-    ) {
-        let flags = self.key.map_or(0, |key| key[0] & 0x1FF);
+        // Everything that the stream does not have.
         let mut vertex = [0; LONGEST];
         vertex[COLOURS..MATRICES].fill(255);
         // The first matrix is a word of its own, the others are bytes.
@@ -269,46 +305,56 @@ impl Decoder {
             let word = cp[if i < 5 { 0x30 } else { 0x40 }];
             vertex[matrix(i)] = (word >> (6 * (i % 5)) & 63) as u8;
         }
-        let arrays: [(usize, usize); 12] = std::array::from_fn(|i| {
-            let stride = cp[0xB0 + i] & 0xFF;
-            (graphics_place(ram, cp[0xA0 + i]), stride as usize)
-        });
+        let start = out.len();
+        // Pieces of a fixed size: these are far quicker to copy.
+        macro_rules! with {
+            ($($n:literal)*) => {
+                match coordinates {
+                    $($n => repeat::<{ VERTEX_HEAD + 8 * $n }>(&vertex, count, out),)*
+                    _ => repeat::<LONGEST>(&vertex, count, out),
+                }
+            };
+        }
+        with!(0 1 2 3 4 5 6 7);
+        let out = &mut out[start..];
+        let length = VERTEX_HEAD + 8 * coordinates;
+        let flags = self.key.map_or(0, |key| key[0] & 0x1FF);
+        let passed = |step: &Step| match step.how {
+            1 => usize::from(step.bytes),
+            how => usize::from(how) - 1,
+        };
+        let stride = flags.count_ones() as usize + self.steps.iter().map(passed).sum::<usize>();
+        let mut at = 0;
+        for i in (0..9).filter(|i| flags >> i & 1 != 0) {
+            let numbers = data.iter().skip(at).step_by(stride);
+            for (number, vertex) in numbers.zip(out.chunks_exact_mut(length)) {
+                vertex[matrix(i)] = number & 63;
+            }
+            at += 1;
+        }
+        for step in &self.steps {
+            let array = usize::from(step.array);
+            step.run(Vertices {
+                data: data.get(at..).unwrap_or_default(),
+                stride,
+                ram,
+                array: (
+                    graphics_place(ram, cp[0xA0 + array]),
+                    (cp[0xB0 + array] & 0xFF) as usize,
+                ),
+                out,
+                length,
+            });
+            at += passed(step);
+        }
+    }
+}
+
+fn repeat<const LENGTH: usize>(vertex: &[u8; LONGEST], count: usize, out: &mut Vec<u8>) {
+    if let Some(whole) = vertex.first_chunk::<LENGTH>() {
         out.reserve(count * LENGTH);
         for _ in 0..count {
-            let mut left = flags;
-            while left != 0 {
-                if let Some((&number, rest)) = data.split_first() {
-                    vertex[matrix(left.trailing_zeros() as usize)] = number & 63;
-                    data = rest;
-                }
-                left &= left - 1;
-            }
-            for step in &self.steps {
-                let passed = match step.how {
-                    1 => usize::from(step.bytes),
-                    how => usize::from(how) - 1,
-                };
-                let (own, rest) = data.split_at(passed.min(data.len()));
-                data = rest;
-                if step.how == 1 {
-                    step.read(own, &mut vertex);
-                } else {
-                    let index = match *own {
-                        [high, low] => usize::from(high) << 8 | usize::from(low),
-                        [low] => usize::from(low),
-                        _ => 0,
-                    };
-                    let (base, stride) = arrays[usize::from(step.array)];
-                    let at = base + index * stride;
-                    // Outside of memory it stays as the vertex before.
-                    if let Some(there) = ram.get(at..at + usize::from(step.bytes)) {
-                        step.read(there, &mut vertex);
-                    }
-                }
-            }
-            if let Some(whole) = vertex.first_chunk::<LENGTH>() {
-                out.extend_from_slice(whole);
-            }
+            out.extend_from_slice(whole);
         }
     }
 }
@@ -342,5 +388,45 @@ pub fn triangles(kind: u8, count: u32, base: u32, out: &mut Vec<u32>) {
             }
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The vertices that the registers make of a stream, as numbers.
+    fn vertices(
+        registers: &[(usize, u32)],
+        ram: &[u8],
+        data: &[u8],
+        count: usize,
+    ) -> Vec<[f32; 6]> {
+        let mut cp = [0; 256];
+        for &(register, value) in registers {
+            cp[register] = value;
+        }
+        let (mut decoder, mut out) = (Decoder::default(), Vec::new());
+        decoder.prepare(&cp, 0);
+        decoder.decode(&cp, ram, data, count, 0, &mut out);
+        assert_eq!(out.len(), count * VERTEX_HEAD);
+        out.chunks_exact(VERTEX_HEAD)
+            .map(|vertex| {
+                let numbers = vertex.as_chunks::<4>().0;
+                std::array::from_fn(|i| f32::from_le_bytes(numbers[i]))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_place_outside_of_memory_leaves_the_vertex_before() {
+        let mut ram = vec![0; 64];
+        ram[..6].copy_from_slice(&[1, 2, 3, 4, 5, 6]);
+        // Three bytes each through an index of one byte.
+        let registers = [(0x50, 2 << 9), (0x70, 1), (0xB0, 3)];
+        let made = vertices(&registers, &ram, &[0, 1, 200, 0], 4);
+        let places: Vec<_> = made.iter().map(|v| [v[0], v[1], v[2]]).collect();
+        let (one, two) = ([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]);
+        assert_eq!(places, [one, two, two, one]);
     }
 }
