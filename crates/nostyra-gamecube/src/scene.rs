@@ -112,3 +112,12 @@ pub struct Scene {
     pub dropped: Vec<u32>,
     pub work: Vec<Work>,
 }
+
+impl Scene {
+    /// Whether the television gets a new picture.
+    pub fn shows(&self) -> bool {
+        self.work
+            .iter()
+            .any(|work| matches!(work, Work::Copy(copy) if copy.show))
+    }
+}

@@ -1,14 +1,13 @@
 //! Draws a [`Scene`] with wgpu, which runs on every platform and in browsers.
 
-use std::collections::HashMap;
-use std::sync::Arc;
+use std::collections::{HashMap, HashSet};
 
-use crate::gpu_pipelines::{attributes, depth_state, sampler, target, COLOUR, COPY_SHADER, DEPTH};
+use crate::gpu_pipelines::{sampler, COLOUR, COPY_SHADER, DEPTH};
+use crate::remembered;
 use crate::scene::{
-    Copy, Draw, PixelBlock, Raster, Scene, ShaderKey, TextureData, TextureId, VertexBlock, Work,
-    EFB_HEIGHT, EFB_WIDTH, VERTEX_HEAD,
+    Copy, Draw, PixelBlock, Scene, TextureData, TextureId, VertexBlock, Work, EFB_HEIGHT, EFB_WIDTH,
 };
-use crate::shader;
+use crate::workshop::{Place, Workshop};
 
 const VERTEX_BLOCK: u64 = std::mem::size_of::<VertexBlock>() as u64;
 const PIXEL_BLOCK: u64 = std::mem::size_of::<PixelBlock>() as u64;
@@ -33,7 +32,6 @@ struct Buffers {
 pub struct Cost {
     pub draws: u32,
     pub new_pipelines: u32,
-    pub new_shaders: u32,
     pub texture_bytes: u64,
     pub uniform_bytes: u64,
     pub vertex_bytes: u64,
@@ -48,15 +46,14 @@ pub struct Gpu {
     depth: Picture,
     constants_layout: wgpu::BindGroupLayout,
     textures_layout: wgpu::BindGroupLayout,
-    draw_layout: wgpu::PipelineLayout,
+    workshop: Workshop,
     copy_layout: wgpu::BindGroupLayout,
     copy_module: wgpu::ShaderModule,
     copy_colours: wgpu::RenderPipeline,
     copy_depths: wgpu::RenderPipeline,
     clears: HashMap<[bool; 3], wgpu::RenderPipeline>,
     smooth: wgpu::Sampler,
-    modules: HashMap<Arc<ShaderKey>, wgpu::ShaderModule>,
-    pipelines: HashMap<(Arc<ShaderKey>, Raster), wgpu::RenderPipeline>,
+    pipelines: HashMap<Place, wgpu::RenderPipeline>,
     samplers: HashMap<u32, wgpu::Sampler>,
     textures: HashMap<u32, Picture>,
     copies: HashMap<u32, Picture>,
@@ -200,10 +197,9 @@ impl Gpu {
             ),
             constants_layout,
             textures_layout,
-            draw_layout,
+            workshop: Workshop::new(&device, &draw_layout),
             copy_layout,
             copy_module,
-            modules: HashMap::new(),
             pipelines: HashMap::new(),
             samplers: HashMap::new(),
             textures: HashMap::new(),
@@ -227,6 +223,7 @@ impl Gpu {
             self.upload(texture);
         }
         self.prepare_buffers(scene);
+        self.prepare_pipelines(scene);
         let mut encoder = self.device.create_command_encoder(&Default::default());
         let mut at = 0;
         let mut copies = 0;
@@ -381,15 +378,9 @@ impl Gpu {
         }
     }
 
-    /// Makes the pipeline and the textures of a draw, unless they are there.
+    /// Makes the samplers and the textures of a draw, unless they are there.
     fn prepare(&mut self, draw: &Draw) {
         self.cost.draws += 1;
-        let place = (draw.shader.clone(), draw.raster);
-        if !self.pipelines.contains_key(&place) {
-            let pipeline = self.make_pipeline(draw);
-            self.pipelines.insert(place, pipeline);
-            self.cost.new_pipelines += 1;
-        }
         for &mode in &draw.samplers {
             let device = &self.device;
             self.samplers
@@ -434,56 +425,31 @@ impl Gpu {
         self.groups.insert(place, group);
     }
 
-    fn make_pipeline(&mut self, draw: &Draw) -> wgpu::RenderPipeline {
-        let device = &self.device;
-        let cost = &mut self.cost;
-        let module = self.modules.entry(draw.shader.clone()).or_insert_with(|| {
-            cost.new_shaders += 1;
-            let source = shader::source(&draw.shader);
-            if let Ok(folder) = std::env::var("SHADERS") {
-                let name = format!("{folder}/{}.wgsl", cost.new_shaders);
-                let _ = std::fs::write(name, &source);
+    /// Makes the pipelines that a scene needs and that are not there, all at once.
+    fn prepare_pipelines(&mut self, scene: &Scene) {
+        let mut missing = HashSet::new();
+        for work in &scene.work {
+            if let Work::Draw(draw) = work {
+                let place = (draw.shader.clone(), draw.raster);
+                if draw.indices != 0 && !self.pipelines.contains_key(&place) {
+                    missing.insert(place);
+                }
             }
-            device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: None,
-                source: wgpu::ShaderSource::Wgsl(source.into()),
-            })
-        });
-        let coordinates = draw.shader.coordinates as usize;
-        let attributes = attributes(coordinates);
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: None,
-            layout: Some(&self.draw_layout),
-            vertex: wgpu::VertexState {
-                module,
-                entry_point: Some("vertex"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: (VERTEX_HEAD + 8 * coordinates) as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &attributes,
-                })],
-            },
-            primitive: wgpu::PrimitiveState {
-                front_face: wgpu::FrontFace::Cw,
-                cull_mode: match draw.raster.cull {
-                    1 => Some(wgpu::Face::Back),
-                    2 => Some(wgpu::Face::Front),
-                    _ => None,
-                },
-                ..Default::default()
-            },
-            depth_stencil: Some(depth_state(&draw.raster)),
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module,
-                entry_point: Some("pixel"),
-                compilation_options: Default::default(),
-                targets: &[Some(target(&draw.raster))],
-            }),
-            multiview_mask: None,
-            cache: None,
-        })
+        }
+        if !missing.is_empty() {
+            self.cost.new_pipelines = missing.len() as u32;
+            self.pipelines.extend(self.workshop.get(&missing));
+        }
+    }
+
+    /// The pipelines used so far, to give to `expect` in the game's next run.
+    pub fn used(&self) -> Vec<u8> {
+        remembered::write(self.pipelines.keys())
+    }
+
+    /// Makes pipelines that will be needed, beside the drawing.
+    pub fn expect(&mut self, used: &[u8]) {
+        self.workshop.order(remembered::read(used));
     }
 
     fn draw_pass(&self, encoder: &mut wgpu::CommandEncoder, work: &[Work]) {

@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use nostyra_gamecube::console::Console;
 use nostyra_gamecube::disc::Disc;
+use nostyra_gamecube::drawing::Drawing;
 use nostyra_gamecube::gpu::Gpu;
 
 /// Every draw of a field in one line.
@@ -85,7 +86,21 @@ fn main() -> Result<(), String> {
         Some(scale) => Some(Gpu::new(scale)?),
         None => None,
     };
+    // `USED=file` remembers the pipelines from run to run.
+    let used = std::env::var("USED").ok();
+    if let (Some(gpu), Some(path)) = (&mut gpu, &used) {
+        gpu.expect(&std::fs::read(path).unwrap_or_default());
+    }
     let shots = std::env::var("SHOTS").ok();
+    // `THREAD=1` draws beside the machine; the times are then those of the whole.
+    let mut drawing = None;
+    if std::env::var("THREAD").is_ok() {
+        if let Some(gpu) = gpu.take() {
+            let drawn = Drawing::new(gpu, |gpu| gpu.wait()).map_err(|e| e.to_string())?;
+            drawing = Some(drawn);
+        }
+    }
+    let slow: Option<f64> = std::env::var("SLOW").ok().and_then(|n| n.parse().ok());
     // `PRESS=600:1000,700:0100` presses Start in field 600 and A in field 700.
     let presses: Vec<(u64, u16)> = std::env::var("PRESS")
         .unwrap_or_default()
@@ -96,7 +111,7 @@ fn main() -> Result<(), String> {
         })
         .collect();
     console.rounds.off = std::env::var("ROUNDS").as_deref() == Ok("0");
-    console.gx.recorder.on = gpu.is_some();
+    console.gx.recorder.on = gpu.is_some() || drawing.is_some();
     console.dsp.record = std::env::var("SOUND").is_ok();
     #[cfg(all(target_arch = "aarch64", unix))]
     if std::env::var("JIT").as_deref() != Ok("0") {
@@ -124,6 +139,16 @@ fn main() -> Result<(), String> {
         console.run_field();
         let ran = field_start.elapsed().as_secs_f64() * 1000.0;
         machine += ran;
+        if slow.is_some_and(|limit| ran > limit) {
+            println!("{field:5} machine {ran:.1} ms");
+        }
+        if let Some(drawing) = &drawing {
+            drawing.draw(console.gx.take_scene());
+            let late = field_start.elapsed().as_secs_f64() * 1000.0 - ran;
+            if slow.is_some_and(|limit| late > limit) {
+                println!("{field:5} waited {late:.1} ms for the drawing");
+            }
+        }
         if let Some(gpu) = &mut gpu {
             let scene = console.gx.take_scene();
             if std::env::var("LIST").is_ok_and(|n| n.parse() == Ok(field)) {
@@ -133,6 +158,10 @@ fn main() -> Result<(), String> {
             gpu.draw(&scene);
             let drawn = start.elapsed().as_secs_f64() * 1000.0;
             record += drawn;
+            // `SLOW=8` tells of every field whose commands took longer.
+            if slow.is_some_and(|limit| drawn > limit) {
+                println!("{field:5} commands {drawn:.1} ms: {:?}", gpu.cost);
+            }
             let start = Instant::now();
             gpu.wait();
             wait += start.elapsed().as_secs_f64() * 1000.0;
@@ -181,6 +210,12 @@ fn main() -> Result<(), String> {
     }
     for lost in &console.gx.lost {
         println!("not a command: {lost}");
+    }
+    if let Some(drawing) = drawing.take() {
+        gpu = drawing.finish();
+    }
+    if let (Some(gpu), Some(path)) = (&gpu, &used) {
+        std::fs::write(path, gpu.used()).map_err(|e| e.to_string())?;
     }
     // `RAM=file` keeps the memory for a look at it.
     if let Ok(path) = std::env::var("RAM") {
