@@ -1,5 +1,10 @@
 //! Decodes macroblocks. The input may run dry anywhere, so this goes in steps that either
 //! take all their bits or none, and remembers where it was.
+//!
+//! Compared with PCEE2 on made-up macroblocks (`examples/probe`), this is the same but for
+//! the last bit of the transform and two places where it keeps to the standard, as a film
+//! needs: the five bits for the first quantiser of a whole slice are a code, as they are for
+//! a single macroblock, and a weight belongs to its place, whichever way the scan goes.
 
 use super::bits::Bits;
 use super::colour::SAMPLES;
@@ -370,11 +375,15 @@ impl Decoder {
 
     fn finish_block(&mut self) {
         let has = self.pattern >> (5 - self.block) & 1 != 0;
-        let samples = if has {
+        let mut samples = if has {
             transform::samples(&self.coefficients)
         } else {
             [[0; 8]; 8]
         };
+        if self.intra {
+            // Nothing is added to these any more, so they are the picture's own.
+            samples = samples.map(|row| row.map(|sample| sample.max(0)));
+        }
         let (first, step) = match self.block {
             n @ 0..=3 if self.field_lines => ((n & 1) * 8 + (n >> 1) * 16, 32),
             n @ 0..=3 => ((n & 1) * 8 + (n >> 1) * 128, 16),
@@ -389,5 +398,27 @@ impl Decoder {
             (6, false) => Step::Search,
             _ => Step::Block,
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Sinks below black in half of its columns, which only a difference may.
+    #[test]
+    fn a_whole_picture_has_no_negative_samples() {
+        for (intra, lowest) in [(true, 0), (false, -256)] {
+            let mut decoder = Decoder {
+                intra,
+                pattern: 63,
+                ..Decoder::default()
+            };
+            decoder.coefficients[1] = 2047;
+            decoder.finish_block();
+            let samples = &decoder.samples[..8];
+            assert_eq!(samples.iter().min(), Some(&lowest));
+            assert_eq!(samples.iter().max(), Some(&255));
+        }
     }
 }

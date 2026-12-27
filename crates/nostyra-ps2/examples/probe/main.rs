@@ -24,7 +24,7 @@ const PROGRAM: u32 = 0x10_0000;
 const ORDERS: u32 = 0x20_0000;
 /// Where the decoder's results go.
 pub const RESULTS: u32 = 0x100_0000;
-pub const RESULT_BYTES: usize = 0x4_0000;
+pub const RESULT_BYTES: usize = 0x8_0000;
 
 /// What the program does, one after the other.
 #[derive(Clone, Copy)]

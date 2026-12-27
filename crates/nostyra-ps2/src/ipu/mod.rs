@@ -203,7 +203,7 @@ impl Ipu {
             Outcome::Dry => Pause::Dry,
             Outcome::Over => Pause::Done,
             Outcome::Whole if self.doing == Doing::One => {
-                self.control = self.control & !0x3F00 | self.decoder.pattern() << 8;
+                self.tell_pattern();
                 let samples = self.decoder.samples;
                 for part in samples.as_chunks::<8>().0 {
                     let mut quad = [0; 16];
@@ -216,6 +216,7 @@ impl Ipu {
                 Pause::Worked
             }
             Outcome::Whole => {
+                self.tell_pattern();
                 let samples = self
                     .decoder
                     .samples
@@ -224,6 +225,11 @@ impl Ipu {
                 Pause::Worked
             }
         }
+    }
+
+    /// Which blocks of the macroblock were in the stream.
+    fn tell_pattern(&mut self) {
+        self.control = self.control & !0x3F00 | self.decoder.pattern() << 8;
     }
 
     fn give_colours(&mut self, samples: &[u8; SAMPLES]) {
