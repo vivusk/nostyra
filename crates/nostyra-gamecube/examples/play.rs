@@ -3,15 +3,16 @@
 use std::path::Path;
 use std::time::Instant;
 
+use nostyra_core_kit::SavedState;
 use nostyra_gamecube_libretro::card::Card;
 use nostyra_gamecube_libretro::drawing::Drawing;
 use nostyra_gamecube_libretro::gpu::Gpu;
+use nostyra_gamecube_libretro::scene::Work;
 use nostyra_gamecube_libretro::sound::RATE;
 use nostyra_gamecube_libretro::wii::start;
 
 /// Every draw of a field in one line.
 fn list(scene: &nostyra_gamecube_libretro::scene::Scene) {
-    use nostyra_gamecube_libretro::scene::Work;
     for (i, work) in scene.work.iter().enumerate() {
         match work {
             Work::Copy(copy) => println!("{i} {copy:?}"),
@@ -139,6 +140,18 @@ fn main() -> Result<(), String> {
         let (x, y) = text.split_once(',')?;
         Some([x.parse().ok()?, y.parse().ok()?])
     });
+    // `LOAD=file` goes on from a state that `controls` kept.
+    if let Ok(path) = std::env::var("LOAD") {
+        let state = std::fs::read(path).map_err(|e| e.to_string())?;
+        if !console.load_state(&state) {
+            return Err("not a state of this game".into());
+        }
+        console.gx.take_scene();
+        let pictures = state.get(console.state_size() + 4..).unwrap_or_default();
+        if let Some(gpu) = &mut gpu {
+            gpu.restore(pictures);
+        }
+    }
     let (mut machine, mut record, mut wait) = (0.0f64, 0.0f64, 0.0f64);
     let mut worst = 0.0f64;
     let (mut counts, mut load) = (console.counts, console.gx.load);
@@ -177,9 +190,15 @@ fn main() -> Result<(), String> {
             }
         }
         if let Some(gpu) = &mut gpu {
-            let scene = console.gx.take_scene();
+            let mut scene = console.gx.take_scene();
             if std::env::var("LIST").is_ok_and(|n| n.parse() == Ok(field)) {
                 list(&scene);
+                // `UNTIL=100` draws only so much of it, and shows what is there then.
+                if let Some(end) = std::env::var("UNTIL").ok().and_then(|n| n.parse().ok()) {
+                    let rest = scene.work.split_off(end);
+                    let shows = |work: &Work| matches!(work, Work::Copy(copy) if copy.show);
+                    scene.work.extend(rest.into_iter().rfind(shows));
+                }
             }
             let start = Instant::now();
             gpu.draw(&scene);

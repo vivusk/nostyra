@@ -60,6 +60,14 @@ fn save(path: &str, pixels: &[u32], size: [usize; 2]) -> std::io::Result<()> {
         .try_for_each(|pixel| file.write_all(&pixel.to_be_bytes()[1..]))
 }
 
+fn keep(player: &mut Player, path: &str) -> Result<(), String> {
+    let mut state = vec![0; player.state_size()];
+    if !player.save_state(&mut state) {
+        return Err("no state".into());
+    }
+    std::fs::write(path, state).map_err(|e| e.to_string())
+}
+
 fn main() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
     let file = args.next().ok_or("which file?")?;
@@ -80,6 +88,8 @@ fn main() -> Result<(), String> {
             return Err("not a state of this game".into());
         }
     }
+    // `KEEP_AT=100` leaves one more after that field, in a file with the number behind its name.
+    let middle: Option<u64> = setting("KEEP_AT").and_then(|n| n.parse().ok());
     let mut sound: Vec<i16> = Vec::new();
     for field in 1..=fields {
         let outputs = Outputs {
@@ -96,16 +106,15 @@ fn main() -> Result<(), String> {
             let path = format!("{shots}/{field:06}.ppm");
             save(&path, &shown.pixels, shown.size).map_err(|e| e.to_string())?;
         }
+        if let (Some(path), true) = (setting("KEEP"), middle == Some(field)) {
+            keep(&mut player, &format!("{path}.{field}"))?;
+        }
     }
     for note in &player.console.notes {
         println!("note: {note}");
     }
     if let Some(path) = setting("KEEP") {
-        let mut state = vec![0; player.state_size()];
-        if !player.save_state(&mut state) {
-            return Err("no state".into());
-        }
-        std::fs::write(path, state).map_err(|e| e.to_string())?;
+        keep(&mut player, &path)?;
     }
     if let Some(path) = setting("SOUND") {
         let bytes: Vec<u8> = sound.iter().flat_map(|by| by.to_le_bytes()).collect();
