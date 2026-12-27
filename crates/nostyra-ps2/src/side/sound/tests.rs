@@ -54,6 +54,18 @@ fn a_voice_is_heard_on_both_sides_as_loud_as_told() {
 }
 
 #[test]
+fn a_silenced_half_plays_on_unheard() {
+    let mut side = playing();
+    side.write_sound(0x400 + register::ATTRIBUTES as u32, 0x8000);
+    pass(&mut side, 2000);
+    assert!(side.sound.heard.iter().all(|sample| *sample == 0));
+    assert_eq!(side.read_sound(0x400 + register::ENDED as u32), 1);
+    side.write_sound(0x400 + register::ATTRIBUTES as u32, 0xC000);
+    pass(&mut side, 100);
+    assert!(side.sound.heard.last().is_some_and(|right| *right > 0x3000));
+}
+
+#[test]
 fn a_place_that_is_watched_raises_an_interrupt() {
     let mut side = playing();
     side.write_sound(register::WATCHED as u32 + 2, 0x3003);

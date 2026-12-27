@@ -4,7 +4,9 @@
 //! come, a stream that needs more, or the end of the field.
 //!
 //! The registers are those of ps2sdk's `libsd` (`spu2regs.h`), the streams and their
-//! places in memory those of ps2tek ("SPU2 AutoDMA").
+//! places in memory those of ps2tek ("SPU2 AutoDMA"). Left out, as no public document tells
+//! of it for this chip: the areas where it keeps what it played last. The voices that came to
+//! their end can only be read, as on the first PlayStation.
 
 mod envelope;
 mod reverb;
@@ -69,6 +71,9 @@ mod attribute {
     pub const DMA: u16 = 1 << 5;
     pub const INTERRUPT: u16 = 1 << 6;
     pub const REVERB: u16 = 1 << 7;
+    /// The chip runs, and its voices are heard: both have to be set. The streams do not care
+    /// (psx-spx, "SPU Control Register"; both games set one after the other).
+    pub const HEARD: u16 = 3 << 14;
 }
 
 /// Bits of the mixer, for the left side; the right one's are below. `libsd` sets 0xFF0 for
@@ -269,10 +274,11 @@ impl Sound {
         let first = self.played;
         for side in 0..2 {
             let is_on = |bit: u16| mixer & bit >> side != 0;
-            if !is_on(mixer::VOICES) {
+            let is_heard = attributes & attribute::HEARD == attribute::HEARD;
+            if !is_heard || !is_on(mixer::VOICES) {
                 direct[side] = [0; BATCH];
             }
-            if !is_on(mixer::VOICES_ECHO) {
+            if !is_heard || !is_on(mixer::VOICES_ECHO) {
                 echoes[side] = [0; BATCH];
             }
             let streamed = stream::samples(ram, number, side, first, count);

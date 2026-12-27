@@ -1,7 +1,7 @@
 //! Runs a disc or a program without a window and says what happened.
 //!
 //! `play <file> [press=field:buttons,...] [fields=600] [every=60] [out=folder] [translated] [no-gpu] [never-waits]
-//! [dump=file for main memory] [state]
+//! [dump=file for main memory] [side=file for the other computer's] [state]
 //! [interpret=field from which on nothing is translated] [card=file for the memory card] [sound=file.wav] [measure=field from which on every part is timed]
 //! [after=field before which there are no pictures] [scene=field to list what is drawn in it, with at=x,y only there]`
 
@@ -232,6 +232,9 @@ fn main() -> Result<(), String> {
     }
     if let Some(path) = option("dump") {
         std::fs::write(path, &console.memory).map_err(|e| e.to_string())?;
+    }
+    if let Some(path) = option("side") {
+        std::fs::write(path, &console.side.memory).map_err(|e| e.to_string())?;
     }
     Ok(())
 }
