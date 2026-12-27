@@ -28,6 +28,7 @@ const WORDS: usize = 35;
 /// Where things are in the core's memory, and the functions to call.
 pub struct Places {
     pub ram: u32,
+    pub cache: u32,
     /// Numbers of the blocks' functions, by address.
     pub table: u32,
     pub calls: Calls,
@@ -89,6 +90,10 @@ pub struct Translator<'a> {
     /// The registers that stay in variables from round to round, and the depth inside.
     kept: Option<(Used, u32)>,
     pub(super) spare: Spare,
+    /// Where `place` counts from, for the present load or store.
+    pub(super) base: u32,
+    /// The present store may go into the gather pipe.
+    pub(super) gathers: bool,
 }
 
 /// Variables that nothing keeps for longer than an instruction.
@@ -98,6 +103,7 @@ pub(super) struct Spare {
     pub place: Local,
     pub word: Local,
     pub other: Local,
+    pub gathered: Local,
     pub long: Local,
     pub double: Local,
     pub pair: Local,
@@ -165,6 +171,7 @@ impl<'a> Translator<'a> {
             place: asm.local(Kind::I32),
             word: asm.local(Kind::I32),
             other: asm.local(Kind::I32),
+            gathered: asm.local(Kind::I32),
             long: asm.local(Kind::I64),
             double: asm.local(Kind::F64),
             pair: asm.local(Kind::V128),
@@ -188,6 +195,8 @@ impl<'a> Translator<'a> {
             repeats: false,
             kept: kept.map(|used| (used, 0)),
             spare,
+            base: places.ram,
+            gathers: false,
         }
     }
 

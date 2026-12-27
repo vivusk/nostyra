@@ -45,6 +45,11 @@ impl Format {
         }
     }
 
+    /// Bytes of all numbers, likewise.
+    fn size(self) -> usize {
+        self.each() + usize::from(!self.one)
+    }
+
     fn scale(self) -> f32 {
         f32::from_bits(((127 + self.exponent) as u32) << 23)
     }
@@ -86,14 +91,14 @@ impl Translator<'_> {
         let place = self.spare.place;
         match kind {
             48 | 50 => {
-                self.check(op::I32_LT_U);
+                self.find(if kind == 48 { 2 } else { 3 }, false, true);
                 self.asm.if_(Hint::Often, Some(Kind::V128));
                 self.asm.get(place);
                 if kind == 48 {
-                    self.asm.access(Access::Splat32, self.places.ram, false);
+                    self.asm.access(Access::Splat32, self.base, false);
                     self.turn_lanes(4);
                 } else {
-                    self.asm.access(Access::Splat64, self.places.ram, false);
+                    self.asm.access(Access::Splat64, self.base, false);
                     self.turn_lanes(8);
                 }
                 self.asm.else_();
@@ -147,7 +152,7 @@ impl Translator<'_> {
 
     /// Stores the first number in `from`, of `1 << size` bytes.
     fn store_first(&mut self, from: Local, size: usize) {
-        self.check(op::I32_LT_U);
+        self.find(size, true, true);
         self.asm.if_(Hint::Often, None);
         self.asm.get(self.spare.place);
         self.asm.get(from);
@@ -537,7 +542,7 @@ impl Translator<'_> {
         if write {
             self.hold_float(d);
         }
-        self.check(op::I32_GE_U);
+        self.find(format.size(), write, false);
         if self.formats_checked >> number & 1 == 0 {
             self.load_field(Access::I32Load, offset_of!(Cpu, gqr) + 4 * number);
             self.asm.with(register, op::I32_NE);
@@ -576,7 +581,7 @@ impl Translator<'_> {
 
     /// Numbers at the place on the stack become a pair.
     fn unquantize(&mut self, format: Format) {
-        let ram = self.places.ram;
+        let ram = self.base;
         match (format.each(), format.one) {
             (0, true) => {
                 self.asm.access(Access::I32Load8, ram, false);
@@ -666,6 +671,6 @@ impl Translator<'_> {
                 self.turn_lanes(2);
             }
         }
-        self.store_lane(format.each() + usize::from(!format.one));
+        self.store_lane(format.size());
     }
 }

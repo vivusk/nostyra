@@ -2,6 +2,8 @@
 
 use crate::console::Console;
 use crate::cpu::msr;
+#[cfg(target_arch = "wasm32")]
+use crate::jit::sites;
 
 pub const RAM_BYTES: usize = 24 * 1024 * 1024;
 pub const CACHE_BYTES: usize = 16 * 1024;
@@ -68,6 +70,8 @@ impl Console {
 
     fn place(&mut self, at: u32) -> Place {
         if at >> 28 == 0xE {
+            #[cfg(target_arch = "wasm32")]
+            self.sites.note(self.cpu.pc, sites::CACHE);
             return Place::Cache(at as usize & (CACHE_BYTES - 1));
         }
         let physical = self.physical(at);
@@ -113,6 +117,8 @@ impl Console {
     fn hardware_write(&mut self, at: u32, value: u64, bytes: u32) {
         self.rounds.reached_out = true;
         if at & !31 == FIFO {
+            #[cfg(target_arch = "wasm32")]
+            self.sites.note(self.cpu.pc, sites::PIPE);
             return self.gather(value, bytes as usize);
         }
         if at & 0xFFFF_0000 != HARDWARE {

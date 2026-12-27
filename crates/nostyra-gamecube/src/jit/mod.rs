@@ -24,6 +24,8 @@ use x64 as machine;
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::Jit;
 #[cfg(target_arch = "wasm32")]
+pub(crate) use wasm::sites;
+#[cfg(target_arch = "wasm32")]
 pub use wasm::Jit;
 
 /// Entries of the table of blocks: one for every instruction that memory can hold.

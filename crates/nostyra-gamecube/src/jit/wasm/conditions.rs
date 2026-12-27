@@ -182,7 +182,7 @@ impl Translator<'_> {
     /// `bc`, `bclr`, `bcctr`.
     pub(super) fn conditional(&mut self, op: &Op, goal: Goal, ends: bool) {
         let how = op.d() as u32;
-        if op.rc() && matches!(goal, Goal::Word(_)) {
+        if op.rc() && matches!(goal, Goal::Word(LR)) {
             return self.interpret_branch(op.0, ends);
         }
         if op.rc() {

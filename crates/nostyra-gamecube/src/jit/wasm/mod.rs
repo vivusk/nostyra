@@ -8,6 +8,7 @@ mod bridge;
 mod conditions;
 mod floating;
 mod integer;
+pub mod sites;
 mod translate;
 
 use super::{entry, Work, ENTRIES};
@@ -50,8 +51,8 @@ pub struct Jit {
     lines: Vec<bool>,
     /// The next function's number.
     free: u32,
-    /// Where the console's memory is.
-    ram: usize,
+    /// Where the console's memory and its locked cache are.
+    memories: [usize; 2],
     /// See `PATIENCE`.
     pub patience: u8,
     pub work: Work,
@@ -70,7 +71,7 @@ impl Jit {
             modules: Vec::new(),
             lines: vec![false; RAM_BYTES / 32],
             free: 1,
-            ram: 0,
+            memories: [0; 2],
             patience: PATIENCE,
             work: Work::default(),
         })
@@ -78,10 +79,10 @@ impl Jit {
 
     /// Runs the console's slice.
     pub(crate) fn run(mut self: Box<Self>, console: &mut Console) -> Box<Self> {
-        let ram = console.ram.as_ptr() as usize;
-        if ram != self.ram {
+        let memories = [&console.ram, &console.cache].map(|memory| memory.as_ptr() as usize);
+        if memories != self.memories {
             self.clear();
-            self.ram = ram;
+            self.memories = memories;
         }
         while console.cpu.slice > 0 {
             self.forget_changed(console);
@@ -121,9 +122,10 @@ impl Jit {
             self.clear();
         }
         let blocks = self.neighbours(console);
-        let ram = console.ram.as_ptr() as u32;
+        let [ram, cache] = self.memories.map(|at| at as u32);
         let places = Places {
             ram,
+            cache,
             table: self.table.as_ptr() as u32,
             calls: bridge::calls(),
         };

@@ -155,24 +155,51 @@ fn colour(kind: u8, data: &[u8]) -> [u8; 4] {
 
 impl Step {
     /// Reads the part at the start of `data` into its place of a vertex.
+    #[inline(always)]
     fn read(&self, data: &[u8], vertex: &mut [u8; LONGEST]) {
-        fn each<const N: usize>(data: &[u8], to: &mut [u8], number: impl Fn([u8; N]) -> f32) {
-            let to = to.as_chunks_mut::<4>().0;
-            for (to, from) in to.iter_mut().zip(data.as_chunks::<N>().0) {
-                *to = number(*from).to_le_bytes();
+        let to = usize::from(self.to);
+        match self.count {
+            2 => self.numbers::<2>(data, vertex.get_mut(to..to + 8)),
+            3 => self.numbers::<3>(data, vertex.get_mut(to..to + 12)),
+            _ => self.numbers::<1>(data, vertex.get_mut(to..to + 4)),
+        }
+    }
+
+    #[inline(always)]
+    fn numbers<const N: usize>(&self, data: &[u8], to: Option<&mut [u8]>) {
+        #[inline(always)]
+        fn each<const N: usize, const B: usize>(
+            data: &[u8],
+            to: &mut [u8],
+            number: impl Fn([u8; B]) -> f32,
+        ) {
+            // At the end of the stream a vertex may be cut off.
+            let (from, _) = data.as_chunks::<B>();
+            let (to, _) = to.as_chunks_mut::<4>();
+            if let (Some(from), Some(to)) = (from.first_chunk::<N>(), to.first_chunk_mut::<N>()) {
+                for i in 0..N {
+                    to[i] = number(from[i]).to_le_bytes();
+                }
+            } else {
+                for (to, from) in to.iter_mut().zip(from) {
+                    *to = number(*from).to_le_bytes();
+                }
             }
         }
-        let (to, scale) = (usize::from(self.to), self.scale);
-        let Some(to) = vertex.get_mut(to..to + 4 * usize::from(self.count)) else {
+        let (Some(to), scale) = (to, self.scale) else {
             return;
         };
         match self.kind {
-            Kind::Float => each(data, to, f32::from_be_bytes),
-            Kind::I16 => each(data, to, |b| f32::from(i16::from_be_bytes(b)) * scale),
-            Kind::U16 => each(data, to, |b| f32::from(u16::from_be_bytes(b)) * scale),
-            Kind::I8 => each(data, to, |[b]| f32::from(b as i8) * scale),
-            Kind::U8 => each(data, to, |[b]| f32::from(b) * scale),
-            Kind::Colour(kind) => to.copy_from_slice(&colour(kind, data)),
+            Kind::Float => each::<N, 4>(data, to, f32::from_be_bytes),
+            Kind::I16 => each::<N, 2>(data, to, |b| f32::from(i16::from_be_bytes(b)) * scale),
+            Kind::U16 => each::<N, 2>(data, to, |b| f32::from(u16::from_be_bytes(b)) * scale),
+            Kind::I8 => each::<N, 1>(data, to, |[b]| f32::from(b as i8) * scale),
+            Kind::U8 => each::<N, 1>(data, to, |[b]| f32::from(b) * scale),
+            Kind::Colour(kind) => {
+                if let Some(to) = to.first_chunk_mut() {
+                    *to = colour(kind, data);
+                }
+            }
         }
     }
 }
@@ -217,13 +244,16 @@ impl Decoder {
             let (base, stride) = (cp[0xA0 + i] & 0x3FF_FFFF, cp[0xB0 + i] & 0xFF);
             (base as usize, stride as usize)
         });
-        out.reserve(count * length);
-        for _ in 0..count {
-            for i in (0..9).filter(|i| flags != 0 && flags >> i & 1 != 0) {
+        let start = out.len();
+        out.resize(start + count * length, 0);
+        for out in out[start..].chunks_exact_mut(length) {
+            let mut left = flags;
+            while left != 0 {
                 if let Some((&number, rest)) = data.split_first() {
-                    vertex[matrix(i)] = number & 63;
+                    vertex[matrix(left.trailing_zeros() as usize)] = number & 63;
                     data = rest;
                 }
+                left &= left - 1;
             }
             for step in &self.steps {
                 let passed = match step.how {
@@ -235,7 +265,11 @@ impl Decoder {
                 if step.how == 1 {
                     step.read(own, &mut vertex);
                 } else {
-                    let index = own.iter().fold(0, |v, &b| v << 8 | usize::from(b));
+                    let index = match *own {
+                        [high, low] => usize::from(high) << 8 | usize::from(low),
+                        [low] => usize::from(low),
+                        _ => 0,
+                    };
                     let (base, stride) = arrays[usize::from(step.array)];
                     let at = base + index * stride;
                     // Outside of memory it stays as the vertex before.
@@ -244,7 +278,15 @@ impl Decoder {
                     }
                 }
             }
-            out.extend_from_slice(&vertex[..length]);
+            // Pieces of a fixed size: these are far quicker to copy.
+            if let Some((head, rest)) = out.split_first_chunk_mut::<VERTEX_HEAD>() {
+                let (from, coordinates) = vertex.split_at(VERTEX_HEAD);
+                head.copy_from_slice(from);
+                let coordinates = coordinates.as_chunks::<8>().0;
+                for (to, from) in rest.as_chunks_mut::<8>().0.iter_mut().zip(coordinates) {
+                    *to = *from;
+                }
+            }
         }
     }
 }

@@ -53,6 +53,9 @@ pub struct Console {
     pub cpu: Cpu,
     pub ram: Vec<u8>,
     pub cache: Vec<u8>,
+    /// Which instructions reach out of memory, for the translator.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) sites: crate::jit::sites::Sites,
     pub hw: Hw,
     pub gx: Gx,
     pub exi: Exi,
@@ -92,6 +95,8 @@ impl Console {
             cpu: Cpu::default(),
             ram: vec![0; crate::bus::RAM_BYTES],
             cache: vec![0; crate::bus::CACHE_BYTES],
+            #[cfg(target_arch = "wasm32")]
+            sites: Default::default(),
             hw: Hw::default(),
             gx: Gx::default(),
             exi: Exi::default(),

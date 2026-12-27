@@ -1,9 +1,18 @@
 //! Loads and stores of integers, and the way to memory.
 
+use std::mem::offset_of;
+
 use super::asm::{op, simd, Access, Hint, Kind, CPU};
+use super::sites;
 use super::translate::Translator;
 use crate::blocks::NEAR;
+use crate::bus::CACHE_BYTES;
+use crate::cpu::Cpu;
 use crate::interp::Op;
+
+const CACHE: u32 = 0xE000_0000;
+/// The gather pipe, where the console's operating system has it.
+const PIPE: u32 = 0xCC00_8000;
 
 /// Addresses below are surely in memory, with room for a whole `lmw` or `dcbz`.
 const LIMIT: u32 = crate::bus::RAM_BYTES as u32 - 256;
@@ -38,6 +47,75 @@ impl Translator<'_> {
         self.asm.with(0x3FFF_FFFF, op::I32_AND);
         self.asm.tee(self.spare.place);
         self.asm.with(LIMIT, how);
+    }
+
+    /// Finds the variable `place` for a load or store of `1 << size` bytes at `at`, and
+    /// puts on the stack whether `place` is good, or whether it is not. What is in the
+    /// console's memory counts from `base`.
+    pub(super) fn find(&mut self, size: usize, write: bool, good: bool) {
+        let site = self.console.sites.before(self.pc.wrapping_add(4));
+        self.gathers = write && site & sites::PIPE != 0;
+        if !self.gathers && site & sites::CACHE == 0 {
+            self.base = self.places.ram;
+            return self.check(if good { op::I32_LT_U } else { op::I32_GE_U });
+        }
+        self.base = 0;
+        let (at, place, word, other) = {
+            let spare = &self.spare;
+            (spare.at, spare.place, spare.word, spare.other)
+        };
+        // `other`: it is there. `word`: its place there.
+        if self.gathers {
+            // The bytes that fill the pipe go the slow way.
+            self.load_field(Access::I32Load, offset_of!(Cpu, pipe_bytes));
+            self.asm.tee(word);
+            self.asm.with(32 - (1 << size), op::I32_LT_U);
+            self.asm.get(at);
+            self.asm.with(PIPE, op::I32_EQ);
+            self.asm.op(op::I32_AND);
+        } else {
+            self.asm.get(at);
+            self.asm.with(CACHE, op::I32_SUB);
+            self.asm.tee(word);
+            self.asm.with(CACHE_BYTES as u32 - 7, op::I32_LT_U);
+        }
+        self.asm.set(other);
+        self.check(op::I32_LT_U);
+        self.asm.get(other);
+        self.asm.op(op::I32_OR);
+        if !good {
+            self.asm.op(op::I32_EQZ);
+        }
+        self.asm.get(word);
+        if self.gathers {
+            self.asm.get(CPU);
+            self.asm.op(op::I32_ADD);
+            self.asm.with(offset_of!(Cpu, pipe) as u32, op::I32_ADD);
+        } else {
+            self.asm.with(self.places.cache, op::I32_ADD);
+        }
+        self.asm.get(place);
+        self.asm.with(self.places.ram, op::I32_ADD);
+        self.asm.get(other);
+        self.asm.op(op::SELECT);
+        self.asm.set(place);
+        if self.gathers {
+            self.asm.get(other);
+            self.asm.with(size as u32, op::I32_SHL);
+            self.asm.set(self.spare.gathered);
+        }
+    }
+
+    /// After a store to the place that `find` gave.
+    pub(super) fn stored(&mut self) {
+        if self.gathers {
+            let bytes = offset_of!(Cpu, pipe_bytes);
+            self.store_field(Access::I32Store, bytes, |t| {
+                t.load_field(Access::I32Load, bytes);
+                t.asm.get(t.spare.gathered);
+                t.asm.op(op::I32_ADD);
+            });
+        }
     }
 
     /// Turns the 32 bits on the stack around.
@@ -99,7 +177,7 @@ impl Translator<'_> {
         } else {
             self.displaced(op, op.simm());
         }
-        let (ram, place) = (self.places.ram, self.spare.place);
+        let place = self.spare.place;
         let size = match kind {
             32 | 36 => 2,
             34 | 38 => 0,
@@ -107,7 +185,8 @@ impl Translator<'_> {
         };
         if matches!(kind, 36 | 38 | 44) {
             let s = self.hold(op.d());
-            self.check(op::I32_LT_U);
+            self.find(size, true, true);
+            let ram = self.base;
             self.asm.if_(Hint::Often, None);
             self.asm.get(place);
             self.asm.get(s);
@@ -122,6 +201,7 @@ impl Translator<'_> {
                     self.asm.access(Access::I32Store, ram, false);
                 }
             }
+            self.stored();
             self.asm.else_();
             self.write_slowly(size, |t| {
                 t.asm.get(s);
@@ -129,7 +209,8 @@ impl Translator<'_> {
             });
             self.asm.end();
         } else {
-            self.check(op::I32_LT_U);
+            self.find(size, false, true);
+            let ram = self.base;
             self.asm.if_(Hint::Often, Some(Kind::I32));
             self.asm.get(place);
             match size {
@@ -231,7 +312,8 @@ impl Translator<'_> {
 
     /// Stores the first `1 << size` bytes of the vector on the stack.
     pub(super) fn store_lane(&mut self, size: usize) {
-        self.asm.store_lane(size as u32, self.places.ram);
+        self.asm.store_lane(size as u32, self.base);
+        self.stored();
     }
 
     /// The first number of the vector on the stack, for a slow write.
