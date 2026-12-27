@@ -86,8 +86,9 @@ impl Side {
             13 => READY,
             16 | 17 => self.drive_time(function, a, b),
             21 => u32::from(self.system.drive.busy.is_none()),
-            24 => {
-                let time = self.clock.at(self.now());
+            // Cards ask by the second number.
+            24 | 51 => {
+                let time = self.time_and_date();
                 self.put(a, &time);
                 1
             }
@@ -104,11 +105,6 @@ impl Side {
                 1
             }
             44 => 0,
-            // Cards ask whether the drive lets them.
-            51 => {
-                self.give(a, 0);
-                1
-            }
             56 => 1,
             // How many, to where; tells about errors.
             57 => {

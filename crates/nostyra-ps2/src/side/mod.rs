@@ -206,6 +206,11 @@ impl Side {
         self.held = old.held;
     }
 
+    /// What the clock shows, as the drive tells it.
+    pub fn time_and_date(&self) -> [u8; 8] {
+        self.clock.at(self.now())
+    }
+
     /// Sets the clock, in seconds since 1970.
     pub fn set_clock(&mut self, seconds: i64) {
         self.clock = clock::Clock(seconds);

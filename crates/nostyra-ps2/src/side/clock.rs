@@ -21,7 +21,7 @@ fn two_digits(value: i64) -> u8 {
 }
 
 impl Clock {
-    /// As the drive tells it: 0, second, minute, hour, 0, day, month, year.
+    /// As the drive tells it: 0 (a bit for each fault), second, minute, hour, 0, day, month, year.
     pub fn at(self, cycles: u64) -> [u8; 8] {
         let now = self.0.max(0) + (cycles / SECOND) as i64;
         let (mut day, time) = (now / 86400, now % 86400);

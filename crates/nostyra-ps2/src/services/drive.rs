@@ -182,8 +182,10 @@ impl Console {
     pub(super) fn serve_drive_questions(&mut self, function: u32, at: u32) -> Answer {
         let first = self.side.word(at);
         let result = match function {
-            // The clock always shows the same moment, so that a run can be repeated.
-            1 => vec![1, 0x0000_0000, 0x2501_0100],
+            1 => {
+                let [a, b, c, d, rest @ ..] = self.side.time_and_date();
+                vec![1, u32::from_le_bytes([a, b, c, d]), u32::from_le_bytes(rest)]
+            }
             3 => vec![DVD],
             4 => vec![0],
             5 => vec![1, 0],
