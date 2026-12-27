@@ -3,17 +3,38 @@ use crate::console::Way;
 use crate::gs::memory::Pages;
 use crate::gs::scene::Scene;
 use crate::gs::Chip;
+use content_file_source::{with_source, ContentFile, ContentFileSource};
+use std::io;
 use std::path::Path;
+use std::rc::Rc;
 
 /// Changes only together with `VERSION`: a released version keeps what it has.
 const LAYOUT: u64 = 15_656_481_316_679_574_040;
 
+/// In the program itself, as tests in WebAssembly have no files.
+static TEST_DISC: &[u8] = include_bytes!("../../../../test-assets/roms/nostyra-test-ps2.iso");
+
+struct TestDisc;
+
+impl ContentFileSource for TestDisc {
+    fn open(&self, _: &Path) -> io::Result<ContentFile> {
+        Ok(Box::new(io::Cursor::new(TEST_DISC)))
+    }
+
+    fn len(&self, _: &Path) -> io::Result<u64> {
+        Ok(TEST_DISC.len() as u64)
+    }
+
+    fn is_file(&self, _: &Path) -> bool {
+        true
+    }
+}
+
 fn start(way: Way) -> Console {
     let mut console = Console::new();
     console.way = way;
-    let disc = "../../test-assets/roms/nostyra-test-ps2.iso";
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(disc);
-    console.open(&path).expect("the test disc starts");
+    with_source(Rc::new(TestDisc), || console.open(Path::new("test.iso")))
+        .expect("the test disc starts");
     console.side.insert_card(0, None);
     console
 }

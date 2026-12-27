@@ -4,13 +4,22 @@ use super::integers::{Integers, FCR31};
 use super::names::{Cond, Hole, Reg, ZR};
 use super::names::{AT, CODE, CPU, RAM, SLICE, TABLE, TAKEN, VALUE, WHERE};
 use super::vectors::V0;
-use super::OUTSIDE;
+use super::{Way, OUTSIDE};
 use crate::bus::{RAM_BYTES, SCRATCH_BYTES};
 use crate::console::Console;
 use crate::ee::op::{branches, cycles, ends_block, stands_alone, Op, LONGEST};
 use crate::jit::machine::asm::Asm;
-use crate::jit::machine::Stubs;
-use crate::jit::native::Block;
+use crate::jit::machine::{Base, Code, Stubs, APART};
+
+/// A block of the console's code, translated.
+pub struct Block {
+    pub code: Code,
+    /// Branches to other blocks: the block's address, and the place of the branch.
+    #[cfg_attr(target_arch = "wasm32", expect(dead_code))]
+    pub links: Vec<(u32, usize)>,
+    /// The instructions it was made from.
+    pub source: Vec<u32>,
+}
 
 /// What an access moves.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -40,7 +49,7 @@ pub struct Translator<'a> {
     pub regs: Integers,
     pub console: &'a Console,
     pub stubs: &'a Stubs,
-    known: &'a dyn Fn(u32) -> Option<usize>,
+    way: &'a dyn Fn(u32) -> Way,
     links: Vec<(u32, usize)>,
     cold: Vec<Cold>,
     /// Ways out with nothing left of the slice, and the address where to go on.
@@ -58,15 +67,15 @@ impl<'a> Translator<'a> {
     pub fn new(
         console: &'a Console,
         stubs: &'a Stubs,
-        known: &'a dyn Fn(u32) -> Option<usize>,
-        at: usize,
+        way: &'a dyn Fn(u32) -> Way,
+        base: Base,
     ) -> Self {
         Self {
-            asm: Asm::new(at),
+            asm: Asm::new(base),
             regs: Integers::new(),
             console,
             stubs,
-            known,
+            way,
             links: Vec::new(),
             cold: Vec::new(),
             tired: Vec::new(),
@@ -183,7 +192,7 @@ impl<'a> Translator<'a> {
             return self.asm.jump(self.stubs.leave);
         }
         // Until the block exists, this goes to the next instruction.
-        let place = self.asm.jump_later((self.known)(goal));
+        let place = self.asm.jump_later((self.way)(goal));
         self.links.push((goal, place));
         self.asm.set(AT, goal);
         self.asm.jump(self.stubs.leave);
@@ -415,6 +424,13 @@ impl<'a> Translator<'a> {
             (self.asm.b_if(Cond::Ne), AT)
         };
         self.direct(at, size, write, moved, reg);
+        if !APART {
+            let done = self.asm.b();
+            self.asm.fill_here(hole);
+            self.asm.set_x(WHERE, place);
+            self.elsewhere(size, write, moved, reg);
+            return self.asm.fill_here(done);
+        }
         self.cold.push(Cold {
             hole,
             back: self.asm.here(),

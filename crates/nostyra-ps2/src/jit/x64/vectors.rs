@@ -6,7 +6,7 @@ use super::constants::{at, x, ABSOLUTE, LOWER_BYTES, LOWER_HALVES, PLACES};
 use super::registers::{SPARE, X_OTHER, X_SPARE};
 use super::writer::{Hard, Place, Writer};
 use crate::jit::translate::names::{Lanes, Reg, ZR};
-use crate::jit::translate::vectors::V1;
+use crate::jit::translate::vectors::{HIGHEST, LOWEST, V1};
 
 macro_rules! same {
     ($($name:ident $as:ident)*) => {
@@ -315,6 +315,13 @@ impl Asm {
         self.out.pshufb(X_SPARE, x(low), X_SPARE);
         self.out.pshufb(X_OTHER, x(high), X_OTHER);
         self.out.por(x(d), X_SPARE, X_OTHER);
+    }
+
+    /// Numbers with the highest exponent become the largest ones. Those with the lowest
+    /// one are zeros to every calculation as they are.
+    pub fn hold(&mut self, to: Reg, from: Reg) {
+        self.smin(Lanes::Words, to, from, HIGHEST);
+        self.umin(Lanes::Words, to, to, LOWEST);
     }
 }
 

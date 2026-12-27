@@ -76,6 +76,7 @@ pub enum Cond {
 }
 
 impl Cond {
+    #[cfg_attr(target_arch = "wasm32", expect(dead_code))]
     pub fn not(self) -> Self {
         use Cond::*;
         match self {

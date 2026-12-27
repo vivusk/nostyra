@@ -10,9 +10,16 @@ pub use unit_stubs::{UnitStubs, SPARE_AT};
 
 use super::translate::names::Reg;
 
-use super::memory::Calls;
+use super::calls::Calls;
 
 pub type Unit = u32;
+pub type Code = Vec<Unit>;
+/// Where code goes in the code memory.
+pub type Base = usize;
+/// What is seldom needed is behind the rest of a block.
+pub const APART: bool = true;
+/// How often a program of a vector unit is interpreted before it is translated.
+pub const PATIENCE: u32 = 0;
 
 /// The registers for what the main processor's blocks calculate with.
 pub const INTEGERS: [Reg; 16] = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 26, 27, 28];

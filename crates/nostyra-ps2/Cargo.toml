@@ -31,5 +31,9 @@ libc = "0.2"
 [target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_System_Memory"] }
 
+[[example]]
+name = "wasm_harness"
+crate-type = ["cdylib"]
+
 [lints]
 workspace = true

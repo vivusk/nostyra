@@ -98,7 +98,11 @@ impl Console {
     }
 
     /// Whether the block at `start` is a loop that `shorten` can do something about.
-    #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
+    #[cfg(any(
+        target_arch = "aarch64",
+        target_arch = "x86_64",
+        target_arch = "wasm32"
+    ))]
     pub fn only_waits(&self, start: u32) -> bool {
         self.only_looks(start) || self.counting(start).is_some()
     }

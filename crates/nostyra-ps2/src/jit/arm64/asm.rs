@@ -2,6 +2,7 @@
 //! the one of the GameCube core.
 
 use crate::jit::translate::names::{Cond, Hole, Lanes, Reg, RAM, SP, ZR};
+use crate::jit::translate::Way;
 
 #[derive(Default)]
 pub struct Asm {
@@ -466,9 +467,12 @@ impl Asm {
 
     /// A branch that gets its goal later, see `link`: until then it goes on behind itself.
     /// Gives its place in the code memory.
-    pub fn jump_later(&mut self, known: Option<usize>) -> usize {
+    pub fn jump_later(&mut self, way: Way) -> usize {
         let place = self.base + self.here();
-        self.b_by(known.map_or(1, |goal| goal as i64 - place as i64), false);
+        self.b_by(
+            way.known.map_or(1, |goal| goal as i64 - place as i64),
+            false,
+        );
         place
     }
 

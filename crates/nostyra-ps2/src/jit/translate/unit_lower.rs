@@ -8,7 +8,7 @@ use super::names::UNIT;
 use super::names::{Cond, Reg, ZR};
 use super::names::{AT, VALUE};
 use super::unit::{UnitTranslator, NUMBER, SPARE};
-use super::vectors::{hold, QUOTIENTS, V0, V1, V2};
+use super::vectors::{QUOTIENTS, V0, V1, V2};
 use crate::float;
 use crate::jit::plan::Step;
 use crate::jit::units;
@@ -323,7 +323,7 @@ impl UnitTranslator<'_> {
         let from = self.regs.read(&mut self.asm, key);
         self.asm.dup(to, from, word as u32);
         if self.regs.clean(key) >> word & 1 == 0 {
-            hold(&mut self.asm, to, to);
+            self.asm.hold(to, to);
         }
     }
 

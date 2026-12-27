@@ -17,10 +17,17 @@ pub use registers::{INTEGERS, VECTORS};
 pub use stubs::{Stubs, FLAGS_AT};
 pub use unit_stubs::{UnitStubs, SPARE_AT};
 
-use super::memory::Calls;
+use super::calls::Calls;
 
 /// Instructions have any number of bytes.
 pub type Unit = u8;
+pub type Code = Vec<Unit>;
+/// Where code goes in the code memory.
+pub type Base = usize;
+/// What is seldom needed is behind the rest of a block.
+pub const APART: bool = true;
+/// How often a program of a vector unit is interpreted before it is translated.
+pub const PATIENCE: u32 = 0;
 
 /// More than any block takes.
 pub const LARGEST_BLOCK: usize = 256 << 10;

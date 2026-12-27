@@ -3,10 +3,11 @@
 //! just went on.
 //!
 //! `states <file> at=field [fields=600] [press=field:buttons,...] [card=file] [no-gpu]
-//! [broken=how many damaged states to try] [keep=folder] [with=folder]`
+//! [broken=how many damaged states to try] [keep=folder] [from=file] [with=folder]`
 //!
 //! `keep` writes the state, and the end and the sound of what followed; `with` goes on from
-//! a state that `keep` wrote, perhaps on another machine, and compares.
+//! a state that `keep` wrote, perhaps on another machine, and compares. `from` is a state to
+//! begin with instead of field `at`; that is for `keep` alone.
 
 use nostyra_ps2_libretro::console::{Console, Way};
 use nostyra_ps2_libretro::gs::gpu::Gpu;
@@ -164,7 +165,14 @@ fn main() -> Result<(), String> {
         return try_other(&setting, Path::new(&folder), fields);
     }
     let mut first = setting.start(Way::Translated)?;
-    setting.run(&mut first, at);
+    if let Some(file) = option("from") {
+        let state = std::fs::read(file).map_err(|e| e.to_string())?;
+        if !first.load_state(&state) {
+            return Err("the state was refused".into());
+        }
+    } else {
+        setting.run(&mut first, at);
+    }
     let begun = Instant::now();
     let state = save(&mut first)?;
     let took = begun.elapsed().as_secs_f64() * 1000.0;

@@ -9,8 +9,7 @@ use super::names::{Cond, SP, ZR};
 use super::names::{AT, VALUE};
 use super::vectors::{Home, Vectors, QUOTIENTS, V0, V1, V3};
 use crate::jit::machine::asm::Asm;
-use crate::jit::machine::{Unit, UnitStubs, SPARE_AT};
-use crate::jit::memory::UNIT as UNIT_BYTES;
+use crate::jit::machine::{Base, Code, UnitStubs, SPARE_AT};
 use crate::jit::plan::{End, Landing, Plan, Source, Step};
 use crate::jit::units::{self, Exit, Programs};
 use crate::vu::pair::{what, Word};
@@ -60,11 +59,11 @@ impl<'a> UnitTranslator<'a> {
         stubs: &'a UnitStubs,
         programs: &'a mut Programs,
         exits: &'a mut Vec<Exit>,
-        at: usize,
+        base: Base,
     ) -> Self {
         let last_pc = (vu.code.len() / 8 - 1) as u32;
         Self {
-            asm: Asm::of_unit(at),
+            asm: Asm::of_unit(base),
             regs: Vectors::new(home),
             vu,
             stubs,
@@ -77,7 +76,7 @@ impl<'a> UnitTranslator<'a> {
         }
     }
 
-    pub fn block(mut self, plan: &Plan) -> Vec<Unit> {
+    pub fn block(mut self, plan: &Plan) -> Code {
         if plan.end == End::Waiting {
             // The pair may be a branch itself, with a goal of its own.
             self.asm.ldr(0, STATE, units::GOAL * 4);
@@ -241,11 +240,11 @@ impl<'a> UnitTranslator<'a> {
     fn exit(&mut self, plan: &Plan, pc: u32) {
         let key = plan.after(Some(self.vu.pair(pc)));
         let number = self.programs.number(&key, self.vu.code.len() / 8);
-        let known = self.programs.tables[number][pc as usize] as usize / UNIT_BYTES;
-        if known != 0 {
-            return self.asm.jump(known);
+        let way = self.programs.way(number, pc);
+        let place = self.asm.jump_later(way);
+        if way.known.is_some() {
+            return;
         }
-        let place = self.asm.jump_later(None);
         let exit = self.exits.len() as u64;
         self.exits.push(Exit { pc, key, place });
         self.asm.set_x(AT, exit << 32 | units::EXIT);

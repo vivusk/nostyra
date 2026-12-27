@@ -5,9 +5,9 @@ use crate::jit::units::Units;
 use crate::vu::Vu;
 
 const END: u32 = 1 << 30;
-const NOP: u32 = 0x2FF;
+pub const NOP: u32 = 0x2FF;
 /// A lower instruction that does nothing.
-const IDLE: u32 = 0x8000_0000 | 0x33C;
+pub const IDLE: u32 = 0x8000_0000 | 0x33C;
 
 fn group(number: u32) -> u32 {
     if number < 60 {
@@ -160,7 +160,7 @@ fn program(random: &mut Random) -> Vec<[u32; 2]> {
     pairs
 }
 
-fn unit(random: &mut Random, pairs: &[[u32; 2]], bytes: usize) -> Vu {
+pub fn unit(random: &mut Random, pairs: &[[u32; 2]], bytes: usize) -> Vu {
     let mut vu = Vu::new(bytes);
     let mut code: Vec<u8> = Vec::new();
     for at in 0..bytes / 8 {
@@ -229,25 +229,12 @@ fn compare(units: &mut Units, seed: u64, pairs: &[[u32; 2]]) -> Option<String> {
 
 #[test]
 fn random_programs_do_the_same() {
-    let seeds: Vec<u64> = (1..=6000).collect();
-    let failures: Vec<String> = std::thread::scope(|scope| {
-        let parts = seeds.chunks(seeds.len() / 4).map(|seeds| {
-            scope.spawn(move || {
-                let mut units = Units::new().expect("memory for code");
-                let found = seeds
-                    .iter()
-                    .find_map(|&seed| check(&mut units, seed * 0x9E37_79B9_7F4A_7C15));
-                assert!(units.work.instructions > 1000);
-                found
-            })
-        });
-        let parts: Vec<_> = parts.collect();
-        parts
-            .into_iter()
-            .filter_map(|part| part.join().unwrap())
-            .collect()
+    super::try_parts(6000, |seeds| {
+        let mut units = Units::new().expect("memory for code");
+        let found = seeds.iter().find_map(|&seed| check(&mut units, seed));
+        assert!(units.work.instructions > 1000);
+        found
     });
-    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
 
 fn check(units: &mut Units, seed: u64) -> Option<String> {

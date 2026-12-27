@@ -1,5 +1,6 @@
-//! Memory that holds and runs translated code, and the calls between that and Rust. With
-//! the files beside it for each system, the only place of this core with unsafe code.
+//! Memory that holds and runs translated code, on processors that run it from memory. With
+//! the files beside it for each system, `calls` and the bridge to a page, the only place
+//! of this core with unsafe code.
 #![allow(unsafe_code)]
 
 #[cfg(unix)]
@@ -7,9 +8,10 @@ mod unix;
 #[cfg(windows)]
 mod windows;
 
+use super::calls::UnitCall;
 use super::machine::Unit;
 use crate::console::Console;
-use crate::ee::cpu::{Cpu, Quad};
+use crate::ee::cpu::Cpu;
 use crate::vu::{Registers, Vu};
 #[cfg(unix)]
 use unix as system;
@@ -59,10 +61,9 @@ impl Drop for CodeMemory {
     }
 }
 
-/// Everything that crosses between Rust and translated code, with the calling convention
-/// `$abi`. Values cross as numbers, vectors through memory.
-macro_rules! crossing {
-    ($abi:literal; $($read:ident $write:ident $from:ident $to:ident $type:ty;)*) => {
+/// How translated code is entered, with the calling convention `$abi`.
+macro_rules! entries {
+    ($abi:literal) => {
         type Entry = unsafe extern $abi fn(
             *mut Cpu,
             *mut u8,
@@ -80,73 +81,13 @@ macro_rules! crossing {
             *const Unit,
             *mut UnitCall<'_>,
         ) -> u64;
-        type Call = unsafe extern $abi fn(*mut Console, u32, u64) -> u64;
-        type CallOfUnit = unsafe extern $abi fn(*mut UnitCall<'_>, u32, u32) -> u64;
-        $(
-            unsafe extern $abi fn $read(console: *mut Console, at: u32, _: u64) -> u64 {
-                // SAFETY: see `enter`.
-                u64::from(unsafe { &mut *console }.$from(at))
-            }
-            unsafe extern $abi fn $write(console: *mut Console, at: u32, value: u64) -> u64 {
-                // SAFETY: see `enter`.
-                unsafe { &mut *console }.$to(at, value as $type);
-                0
-            }
-        )*
-        unsafe extern $abi fn slow_read128(console: *mut Console, at: u32, to: u64) -> u64 {
-            // SAFETY: see `enter`; `to` is a place for a vector in the code's own frame.
-            unsafe { *(to as *mut Quad) = (*console).read128(at & !15) };
-            0
-        }
-        unsafe extern $abi fn slow_write128(console: *mut Console, at: u32, from: u64) -> u64 {
-            // SAFETY: as above.
-            unsafe { (*console).write128(at & !15, *(from as *const Quad)) };
-            0
-        }
-        unsafe extern $abi fn execute(console: *mut Console, code: u32, _: u64) -> u64 {
-            // SAFETY: see `enter`.
-            unsafe { &mut *console }.execute(code);
-            0
-        }
-        unsafe extern $abi fn kick(call: *mut UnitCall<'_>, at: u32, _: u32) -> u64 {
-            // SAFETY: see `run_unit`.
-            let call = unsafe { &mut *call };
-            (call.kick)(call.vu, at);
-            0
-        }
-        unsafe extern $abi fn function(call: *mut UnitCall<'_>, code: u32, _: u32) -> u64 {
-            use crate::vu::{elementary::elementary, pair::Word};
-            // SAFETY: see `run_unit`.
-            let vu = unsafe { &mut *(*call).vu };
-            let op = Word(code);
-            u64::from(elementary(op, &vu.reg.vf[op.fs()]))
-        }
     };
 }
 
-/// One convention for x86-64 on every system. The compiler does what Windows wants
-/// otherwise, on both sides of a call.
 #[cfg(target_arch = "x86_64")]
-macro_rules! with_convention {
-    ($($rest:tt)*) => { crossing! { "sysv64"; $($rest)* } };
-}
+entries!("sysv64");
 #[cfg(not(target_arch = "x86_64"))]
-macro_rules! with_convention {
-    ($($rest:tt)*) => { crossing! { "C"; $($rest)* } };
-}
-
-with_convention! {
-    slow_read8 slow_write8 read8 write8 u8;
-    slow_read16 slow_write16 read16 write16 u16;
-    slow_read32 slow_write32 read32 write32 u32;
-    slow_read64 slow_write64 read64 write64 u64;
-}
-
-/// What a program of a vector unit calls Rust with.
-pub struct UnitCall<'a> {
-    vu: *mut Vu,
-    kick: &'a mut dyn FnMut(*mut Vu, u32),
-}
+entries!("C");
 
 impl CodeMemory {
     /// Runs translated code from `at` until it comes back; tells why.
@@ -200,40 +141,5 @@ impl CodeMemory {
                 &raw mut call,
             )
         }
-    }
-}
-
-/// Addresses of the functions that translated code calls.
-pub struct Calls {
-    pub reads: [u64; 5],
-    pub writes: [u64; 5],
-    pub execute: u64,
-    pub kick: u64,
-    pub function: u64,
-}
-
-pub fn calls() -> Calls {
-    let address = |call: Call| call as usize as u64;
-    let of_unit = |call: CallOfUnit| call as usize as u64;
-    Calls {
-        reads: [
-            slow_read8,
-            slow_read16,
-            slow_read32,
-            slow_read64,
-            slow_read128,
-        ]
-        .map(|c| address(c as Call)),
-        writes: [
-            slow_write8,
-            slow_write16,
-            slow_write32,
-            slow_write64,
-            slow_write128,
-        ]
-        .map(|c| address(c as Call)),
-        execute: address(execute),
-        kick: of_unit(kick),
-        function: of_unit(function),
     }
 }

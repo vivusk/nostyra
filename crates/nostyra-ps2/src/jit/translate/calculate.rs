@@ -2,7 +2,7 @@
 //! processor's own use of the first one. See `vu::upper`.
 
 use super::names::{Lanes::Words, Reg, ZR};
-use super::vectors::{hold, Vectors, HIGHEST, V0, V1, V2, V3};
+use super::vectors::{Vectors, HIGHEST, V0, V1, V2, V3};
 use crate::jit::machine::asm::Asm;
 use crate::vu::pair::Word;
 
@@ -133,7 +133,7 @@ pub fn calculate(
                 if is_clean || raw {
                     (reg, Some(0), if is_clean { 15 } else { 0 })
                 } else {
-                    hold(asm, V1, reg);
+                    asm.hold(V1, reg);
                     (V1, Some(0), 15)
                 }
             }

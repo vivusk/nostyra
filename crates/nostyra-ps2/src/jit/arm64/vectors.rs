@@ -5,6 +5,7 @@ use super::asm::Asm;
 use super::stubs::WEIGHTS_AT;
 use super::unit_stubs::CLIP_WEIGHTS_AT;
 use crate::jit::translate::names::{Cond, Lanes, Reg, SP, ZR};
+use crate::jit::translate::vectors::{HIGHEST, LOWEST};
 
 #[allow(dead_code)]
 impl Asm {
@@ -146,5 +147,12 @@ impl Asm {
     /// All words of `n` times word `i` of `m`.
     pub fn fmul_one(&mut self, d: Reg, n: Reg, m: Reg, i: u32) {
         self.put(0x4F80_9000 | (i & 1) << 21 | (i >> 1) << 11 | m << 16 | n << 5 | d);
+    }
+
+    /// Numbers with the highest exponent become the largest ones. Those with the lowest
+    /// one are zeros to every calculation as they are.
+    pub fn hold(&mut self, to: Reg, from: Reg) {
+        self.smin(Lanes::Words, to, from, HIGHEST);
+        self.umin(Lanes::Words, to, to, LOWEST);
     }
 }

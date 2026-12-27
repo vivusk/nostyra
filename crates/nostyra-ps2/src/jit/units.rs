@@ -3,15 +3,11 @@
 
 use std::collections::HashMap;
 
-use super::machine::{self, UnitStubs, LARGEST_BLOCK};
-use super::memory::{self, CodeMemory, UNIT};
-use super::plan::{Key, Plan};
-use super::translate::UnitTranslator;
+use super::machine::PATIENCE;
+use super::plan::Key;
+use super::unit_code::UnitCode;
 use super::Work;
 use crate::vu::Vu;
-
-/// Room for translated programs, in units.
-const ROOM: usize = (48 << 20) / UNIT;
 
 /// Words of the state that a running program keeps outside of the machine's registers.
 pub const STATE: usize = 192;
@@ -31,6 +27,9 @@ pub const TOP: usize = 7;
 pub const ITOP: usize = 8;
 /// The address that `LOOKUP` means, and that a delay slot goes to.
 pub const PLACE: usize = 9;
+/// What the page's own code calls Rust with.
+#[cfg(target_arch = "wasm32")]
+pub const CALL: usize = 10;
 /// Flags on their way, by the cycles until they show.
 pub const MACS: usize = 12;
 pub const CLIPS: usize = 18;
@@ -53,20 +52,28 @@ pub struct Exit {
     pub place: usize,
 }
 
-/// The blocks for one state of the pipelines, by address; 0: none.
+/// The blocks for one state of the pipelines, by address: where they are. 0: none.
 type Table = Box<[u32]>;
 
 /// All blocks made from one content of the program memory.
 #[derive(Default)]
 pub struct Programs {
-    keys: HashMap<Key, usize>,
+    numbers: HashMap<Key, usize>,
+    /// By number.
+    pub keys: Vec<Key>,
     pub tables: Vec<Table>,
+    /// How often one of them ran, up to `PATIENCE`.
+    runs: u32,
+    /// The blocks that are translated together now: numbers and addresses.
+    #[cfg(target_arch = "wasm32")]
+    pub group: Vec<(usize, u32)>,
 }
 
 impl Programs {
     pub fn number(&mut self, key: &Key, pairs: usize) -> usize {
-        let tables = &mut self.tables;
-        *self.keys.entry(*key).or_insert_with(|| {
+        let (keys, tables) = (&mut self.keys, &mut self.tables);
+        *self.numbers.entry(*key).or_insert_with(|| {
+            keys.push(*key);
             tables.push(vec![0; pairs].into_boxed_slice());
             tables.len() - 1
         })
@@ -74,15 +81,12 @@ impl Programs {
 }
 
 pub struct Units {
-    memory: CodeMemory,
-    pub(super) stubs: UnitStubs,
+    code: UnitCode,
     /// By unit and content of its program memory.
     programs: HashMap<(usize, u64), Programs>,
     /// The content now, once it is known.
     pub(super) contents: [Option<u64>; 2],
     exits: Vec<Exit>,
-    first_free: usize,
-    free: usize,
     state: Box<[u32; STATE]>,
     pub work: Work,
 }
@@ -101,21 +105,11 @@ fn sum(code: &[u8]) -> u64 {
 
 impl Units {
     pub fn new() -> Option<Self> {
-        if !machine::ready() {
-            return None;
-        }
-        let mut memory = CodeMemory::new(ROOM)?;
-        let (code, stubs) = machine::unit_stubs(&memory::calls());
-        memory.write(0, &code);
-        let free = code.len();
         Some(Self {
-            memory,
-            stubs,
+            code: UnitCode::new()?,
             programs: HashMap::new(),
             contents: [None; 2],
             exits: Vec::new(),
-            first_free: free,
-            free,
             state: Box::new([0; STATE]),
             work: Work::default(),
         })
@@ -134,63 +128,76 @@ impl Units {
             // What the flags are kept for counts as well.
             sum(&vu.code) ^ u64::from(vu.looks_at_mac) ^ u64::from(vu.looks_at_status) << 1
         });
+        if self.code.moved(unit, vu) {
+            self.clear();
+        }
         let mut programs = self.programs.remove(&(unit, content)).unwrap_or_default();
+        let cycles = if programs.runs != PATIENCE {
+            programs.runs += 1;
+            vu.run(pc, &mut |vu, (at, _)| kick(vu, at))
+        } else {
+            self.run_translated(vu, &mut programs, pc, kick)
+        };
+        self.programs.insert((unit, content), programs);
+        cycles
+    }
+
+    fn run_translated(
+        &mut self,
+        vu: &mut Vu,
+        programs: &mut Programs,
+        pc: u32,
+        kick: &mut dyn FnMut(&mut Vu, u32),
+    ) -> u32 {
         self.state[CYCLES] = 0;
         self.state[CLIP] = vu.reg.clip;
         (self.state[TOP], self.state[ITOP]) = (vu.top, vu.itop);
         let last = (vu.code.len() / 8 - 1) as u32;
-        let mut at = self.find(vu, &mut programs, pc & last, &Key::default());
+        let mut at = self.find(vu, programs, pc & last, &Key::default());
         loop {
-            let why = self
-                .memory
-                .run_unit(self.stubs.enter, at, vu, &mut self.state, kick);
+            let why = self.code.run(at, vu, &mut self.state, kick);
             let number = (why >> 32) as usize;
             match why & 3 {
                 EXIT => {
                     let Exit { pc, key, place } = self.exits[number];
                     let cleared = self.work.cleared;
-                    at = self.find(vu, &mut programs, pc, &key);
+                    at = self.find(vu, programs, pc, &key);
                     if self.work.cleared == cleared {
-                        self.memory.write(place, &machine::link(place, at));
+                        self.code.link(place, at);
                     }
                 }
                 LOOKUP => {
-                    let key = programs.keys.iter().find(|(_, n)| **n == number);
-                    let key = key.map_or(Key::default(), |(key, _)| *key);
-                    at = self.find(vu, &mut programs, self.state[PLACE] & last, &key);
+                    let key = programs.keys.get(number).copied().unwrap_or_default();
+                    at = self.find(vu, programs, self.state[PLACE] & last, &key);
                 }
                 _ => break,
             }
         }
-        self.programs.insert((unit, content), programs);
         self.state[CYCLES]
+    }
+
+    /// Forgets all translated programs.
+    fn clear(&mut self) {
+        self.programs.clear();
+        self.exits.clear();
+        self.code.clear();
+        self.work.cleared += 1;
     }
 
     /// The block at `pc`, translated now if it has to be.
     fn find(&mut self, vu: &mut Vu, programs: &mut Programs, pc: u32, key: &Key) -> usize {
-        if self.free + LARGEST_BLOCK > self.memory.units() {
-            self.programs.clear();
-            self.exits.clear();
-            *programs = Programs::default();
-            self.free = self.first_free;
-            self.work.cleared += 1;
+        if self.code.is_full() {
+            self.clear();
+            *programs = Programs {
+                runs: programs.runs,
+                ..Programs::default()
+            };
         }
-        let pairs = vu.code.len() / 8;
-        let number = programs.number(key, pairs);
-        let known = programs.tables[number][pc as usize];
-        if known != 0 {
-            return known as usize / UNIT;
+        let number = programs.number(key, vu.code.len() / 8);
+        if programs.tables[number][pc as usize] == 0 {
+            let (exits, work) = (&mut self.exits, &mut self.work);
+            self.code.translate(vu, programs, exits, (number, pc), work);
         }
-        let plan = Plan::new(vu, pc, key);
-        let at = self.free;
-        let block =
-            UnitTranslator::new(vu, &self.stubs, programs, &mut self.exits, at).block(&plan);
-        self.memory.write(at, &block);
-        self.free += block.len();
-        programs.tables[number][pc as usize] = (at * UNIT) as u32;
-        self.work.blocks += 1;
-        self.work.instructions += plan.steps.len() as u64;
-        self.work.written += block.len() as u64;
-        at
+        self.code.place(programs.tables[number][pc as usize])
     }
 }

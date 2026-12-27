@@ -1,7 +1,7 @@
 //! Which of the machine's vector registers hold which of the console's while a block runs,
 //! and calculations on them by the rules of `crate::float`.
 
-use super::names::{Lanes::Words, Reg};
+use super::names::Reg;
 use crate::jit::machine::asm::Asm;
 
 /// The base register and the distance at which memory holds a register.
@@ -174,13 +174,7 @@ impl Vectors {
         if self.clean(key) & wanted == wanted {
             return reg;
         }
-        hold(asm, spare, reg);
+        asm.hold(spare, reg);
         spare
     }
-}
-
-/// Numbers with the highest exponent become the largest ones.
-pub fn hold(asm: &mut Asm, to: Reg, from: Reg) {
-    asm.smin(Words, to, from, HIGHEST);
-    asm.umin(Words, to, to, LOWEST);
 }

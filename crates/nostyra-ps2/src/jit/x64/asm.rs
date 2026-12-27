@@ -5,6 +5,7 @@
 use super::registers::{Real, OF_BLOCKS, OF_UNITS, SPARE};
 use super::writer::{Hard, Place, Writer, RSP};
 use crate::jit::translate::names::{Cond, Hole, Reg, RAM, SP, ZR};
+use crate::jit::translate::Way;
 
 pub struct Asm {
     pub out: Writer,
@@ -261,8 +262,8 @@ impl Asm {
 
     /// A jump that gets its goal later, see `link`: until then it goes on behind itself.
     /// Gives its place in the code memory.
-    pub fn jump_later(&mut self, known: Option<usize>) -> usize {
-        match known {
+    pub fn jump_later(&mut self, way: Way) -> usize {
+        match way.known {
             Some(goal) => self.out.jump(goal),
             None => {
                 self.out.jump_somewhere();

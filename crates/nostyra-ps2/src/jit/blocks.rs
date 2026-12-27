@@ -2,10 +2,11 @@
 
 use std::collections::HashMap;
 
-use super::machine::{self, Stubs, Unit, LARGEST_BLOCK};
-use super::memory::{self, CodeMemory, UNIT};
-use super::translate::Translator;
-use super::{Suspects, Work, INTERPRET, PAGE};
+use super::calls;
+use super::machine::{self, Stubs, LARGEST_BLOCK};
+use super::memory::{CodeMemory, UNIT};
+use super::translate::{Translator, Way};
+use super::{Work, INTERPRET, PAGE};
 use crate::bus::RAM_BYTES;
 use crate::console::Console;
 
@@ -13,16 +14,7 @@ use crate::console::Console;
 /// length, or bytes.
 const ROOM: usize = (96 << 20) / UNIT;
 
-/// A block of the console's code, translated.
-pub struct Block {
-    pub code: Vec<Unit>,
-    /// Branches to other blocks: the block's address, and the place of the branch.
-    pub links: Vec<(u32, usize)>,
-    /// The instructions it was made from.
-    pub source: Vec<u32>,
-}
-
-pub struct Native {
+pub struct Blocks {
     memory: CodeMemory,
     stubs: Stubs,
     /// Bytes from the start of the code memory to each address's block; 0 leads out.
@@ -38,14 +30,14 @@ pub struct Native {
     pub work: Work,
 }
 
-impl Native {
+impl Blocks {
     /// `None` where a program may not make code.
     pub fn new() -> Option<Self> {
         if !machine::ready() {
             return None;
         }
         let mut memory = CodeMemory::new(ROOM)?;
-        let (code, stubs) = machine::stubs(&memory::calls());
+        let (code, stubs) = machine::stubs(&calls::calls());
         memory.write(0, &code);
         let free = code.len();
         Some(Self {
@@ -101,11 +93,8 @@ impl Native {
         self.make_room();
         let at = self.free;
         let table = &self.table;
-        let known = |pc: u32| match table[pc as usize / 4] {
-            0 => None,
-            offset => Some(offset as usize / UNIT),
-        };
-        let block = Translator::new(console, &self.stubs, &known, at).block(pc);
+        let way = |pc: u32| Way::to(table[pc as usize / 4] as usize / UNIT);
+        let block = Translator::new(console, &self.stubs, &way, at).block(pc);
         self.memory.write(at, &block.code);
         self.free += block.code.len();
         self.table[pc as usize / 4] = (at * UNIT) as u32;
@@ -178,18 +167,5 @@ impl Native {
         self.links.clear();
         self.free = self.first_free;
         self.work.cleared += 1;
-    }
-}
-
-impl Suspects {
-    fn take(&mut self) -> Vec<u32> {
-        self.any = false;
-        let all: Vec<u32> = (0..self.pages.len() as u32)
-            .filter(|page| self.pages[*page as usize] == super::Page::Suspect)
-            .collect();
-        for &page in &all {
-            self.pages[page as usize] = super::Page::Code;
-        }
-        all
     }
 }

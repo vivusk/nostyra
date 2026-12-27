@@ -5,7 +5,7 @@ use std::mem::offset_of;
 use super::asm::Asm;
 use crate::ee::cpu::Cpu;
 use crate::float;
-use crate::jit::memory::Calls;
+use crate::jit::calls::Calls;
 use crate::jit::translate::access::access;
 use crate::jit::translate::names::{Reg, AT, CODE, CPU, RAM, SLICE, SP, TABLE, UNIT, VALUE, WHERE};
 use crate::jit::translate::vectors::{HIGHEST, LOWEST};

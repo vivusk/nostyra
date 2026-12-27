@@ -5,7 +5,7 @@ use std::mem::offset_of;
 use super::asm::Asm;
 use super::stubs::{restore_machine, save_machine, set_up_numbers, WEIGHTS_AT};
 use super::stubs::{ROUNDING, ROUNDING_AT};
-use crate::jit::memory::Calls;
+use crate::jit::calls::Calls;
 use crate::jit::translate::names::unit::{
     integer, BEFORE, CLIP, CODE, CYCLES, DATA, STATE, STATUS,
 };

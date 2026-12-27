@@ -8,7 +8,7 @@ use super::registers::UNIT_CODE_AT;
 use super::stubs::{restore_machine, restore_registers, save_machine, save_registers, IN_CALL};
 use super::writer::Place::At;
 use super::writer::{Writer, RAX, RBP, RBX, RCX, RDI, RDX, RSI, RSP};
-use crate::jit::memory::Calls;
+use crate::jit::calls::Calls;
 use crate::jit::translate::names::unit::{integer, BEFORE, CLIP, CYCLES, STATE, STATUS};
 use crate::jit::translate::names::{UNIT, VALUE};
 use crate::jit::translate::vectors::QUOTIENTS;

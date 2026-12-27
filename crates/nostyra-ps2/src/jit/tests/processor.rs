@@ -144,7 +144,7 @@ fn branch(random: &mut Random, left: u32) -> u32 {
     }
 }
 
-fn console(random: &mut Random, instructions: &[u32]) -> Console {
+pub fn console(random: &mut Random, instructions: &[u32]) -> Console {
     let mut console = Console::new();
     for (i, code) in instructions.iter().enumerate() {
         console.write32(PROGRAM + i as u32 * 4, *code);
@@ -184,7 +184,7 @@ fn console(random: &mut Random, instructions: &[u32]) -> Console {
     console
 }
 
-fn run(console: &mut Console, way: Way, cycles: i32) {
+pub fn run(console: &mut Console, way: Way, cycles: i32) {
     console.way = way;
     console.deadline = cycles as u64;
     console.cpu.slice = cycles;
@@ -233,22 +233,7 @@ fn compare(seed: u64, instructions: &[u32]) -> Option<String> {
 
 #[test]
 fn random_programs_do_the_same() {
-    let seeds: Vec<u64> = (1..=3000).collect();
-    let failures: Vec<String> = std::thread::scope(|scope| {
-        let parts = seeds.chunks(seeds.len() / 4).map(|seeds| {
-            scope.spawn(move || {
-                seeds
-                    .iter()
-                    .find_map(|&seed| check(seed * 0x9E37_79B9_7F4A_7C15))
-            })
-        });
-        let parts: Vec<_> = parts.collect();
-        parts
-            .into_iter()
-            .filter_map(|part| part.join().unwrap())
-            .collect()
-    });
-    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+    super::try_parts(3000, |seeds| seeds.iter().find_map(|&seed| check(seed)));
 }
 
 /// Tries one program, and makes a failing one as short as it gets.

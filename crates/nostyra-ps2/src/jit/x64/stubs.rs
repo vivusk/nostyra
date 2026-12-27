@@ -8,7 +8,7 @@ use super::registers::{CODE_AT, LOST_IN_CALLS, TABLE_AT, WHERE_AT, X_LOST_IN_CAL
 use super::writer::Place::At;
 use super::writer::{Alu, Hard, Shift, Writer, RAX, RBP, RBX, RCX, RDI, RDX, RSI, RSP};
 use crate::ee::cpu::Cpu;
-use crate::jit::memory::Calls;
+use crate::jit::calls::Calls;
 use crate::jit::translate::access;
 use crate::jit::INTERPRET;
 
