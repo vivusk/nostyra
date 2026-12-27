@@ -1,6 +1,7 @@
 //! Registers of the devices at 0x0C00_0000: video timing, drive, controllers, interrupts.
 
 use crate::console::{Console, Event, CPU_HZ};
+use nostyra_core_kit::state_codec::{StateCodec, StateItem};
 
 /// Where the devices begin, by the low 16 bits of the address.
 const PE: u32 = 0x1000;
@@ -59,6 +60,17 @@ impl Default for Hw {
                 ..Pad::default()
             },
         }
+    }
+}
+
+impl StateItem for Hw {
+    fn sync(&mut self, codec: &mut StateCodec<'_>) {
+        for register in &mut self.regs {
+            codec.item(register);
+        }
+        codec.item(&mut self.decrementer_due);
+        codec.item(&mut self.line);
+        self.line = self.line.clamp(1, 525);
     }
 }
 

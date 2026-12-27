@@ -1,5 +1,7 @@
 //! A memory card: flash memory behind the serial bus, and an empty one's contents.
 
+use nostyra_core_kit::state_codec::{StateCodec, StateItem};
+
 /// Of a card with 251 blocks for games.
 const BYTES: usize = 2 * 1024 * 1024;
 const SECTOR: usize = 0x2000;
@@ -32,8 +34,11 @@ pub struct Card {
 impl Card {
     /// Takes the contents of a card. They must have a size that cards had.
     pub fn new(data: Vec<u8>) -> Option<Self> {
-        let fits = data.len().is_power_of_two() && (1 << 19..=1 << 24).contains(&data.len());
-        fits.then(|| Self::holding(data))
+        Self::has_size(data.len()).then(|| Self::holding(data))
+    }
+
+    pub fn has_size(bytes: usize) -> bool {
+        bytes.is_power_of_two() && (1 << 19..=1 << 24).contains(&bytes)
     }
 
     /// An empty card, ready for games. `number` tells cards apart.
@@ -71,6 +76,11 @@ impl Card {
             changed: true,
             ..Self::holding(data)
         }
+    }
+
+    /// Stands for an empty slot in a saved state.
+    pub fn nothing() -> Self {
+        Self::holding(Vec::new())
     }
 
     fn holding(data: Vec<u8>) -> Self {
@@ -157,6 +167,19 @@ impl Card {
             // Nothing ever fails, so there is no status to clear.
             _ => 0,
         }
+    }
+}
+
+impl StateItem for Card {
+    fn sync(&mut self, codec: &mut StateCodec<'_>) {
+        codec.bytes(&mut self.data);
+        codec.item(&mut self.interrupts);
+        let mut position = self.position as u32;
+        codec.item(&mut position);
+        self.position = position as usize & 0xFFFF;
+        codec.item(&mut self.head);
+        codec.item(&mut self.page);
+        self.changed |= codec.is_loading();
     }
 }
 

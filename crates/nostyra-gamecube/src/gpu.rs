@@ -11,11 +11,16 @@ use crate::workshop::{Place, Workshop};
 
 const VERTEX_BLOCK: u64 = std::mem::size_of::<VertexBlock>() as u64;
 const PIXEL_BLOCK: u64 = std::mem::size_of::<PixelBlock>() as u64;
-const COPY_BLOCK: u64 = 256;
+pub(crate) const COPY_BLOCK: u64 = 256;
+/// Copies of the frame buffer are drawn, used as textures, saved and brought back.
+pub(crate) const COPY_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::RENDER_ATTACHMENT
+    .union(wgpu::TextureUsages::TEXTURE_BINDING)
+    .union(wgpu::TextureUsages::COPY_SRC)
+    .union(wgpu::TextureUsages::COPY_DST);
 
-struct Picture {
-    view: wgpu::TextureView,
-    texture: wgpu::Texture,
+pub(crate) struct Picture {
+    pub view: wgpu::TextureView,
+    pub texture: wgpu::Texture,
 }
 
 struct Buffers {
@@ -38,27 +43,29 @@ pub struct Cost {
 }
 
 pub struct Gpu {
-    device: wgpu::Device,
-    queue: wgpu::Queue,
+    pub(crate) device: wgpu::Device,
+    pub(crate) queue: wgpu::Queue,
     pub name: String,
-    scale: u32,
-    colour: Picture,
-    depth: Picture,
+    pub(crate) scale: u32,
+    pub(crate) colour: Picture,
+    pub(crate) depth: Picture,
     constants_layout: wgpu::BindGroupLayout,
     textures_layout: wgpu::BindGroupLayout,
     workshop: Workshop,
     copy_layout: wgpu::BindGroupLayout,
     copy_module: wgpu::ShaderModule,
-    copy_colours: wgpu::RenderPipeline,
+    pub(crate) copy_colours: wgpu::RenderPipeline,
     copy_depths: wgpu::RenderPipeline,
+    pub(crate) depth_bits: wgpu::RenderPipeline,
+    pub(crate) depth_back: wgpu::RenderPipeline,
     clears: HashMap<[bool; 3], wgpu::RenderPipeline>,
     smooth: wgpu::Sampler,
     pipelines: HashMap<Place, wgpu::RenderPipeline>,
     samplers: HashMap<u32, wgpu::Sampler>,
     textures: HashMap<u32, Picture>,
-    copies: HashMap<u32, Picture>,
-    groups: HashMap<([TextureId; 8], [u32; 8]), wgpu::BindGroup>,
-    empty: Picture,
+    pub(crate) copies: HashMap<u32, Picture>,
+    pub(crate) groups: HashMap<([TextureId; 8], [u32; 8]), wgpu::BindGroup>,
+    pub(crate) empty: Picture,
     buffers: Option<Buffers>,
     shown: Option<Picture>,
     pub shown_size: [u32; 2],
@@ -162,16 +169,11 @@ impl Gpu {
             label: Some("copy"),
             source: wgpu::ShaderSource::Wgsl(COPY_SHADER.into()),
         });
-        let copy_pipeline = |entry: &str| {
-            full_screen(
-                &device,
-                &pipeline_layout(&[Some(&copy_layout)]),
-                &copy_module,
-                entry,
-                None,
-                wgpu::ColorWrites::ALL,
-            )
+        let special = |entry: &str, depth, writes| {
+            let layout = pipeline_layout(&[Some(&copy_layout)]);
+            full_screen(&device, &layout, &copy_module, entry, depth, writes)
         };
+        let copy_pipeline = |entry| special(entry, None, wgpu::ColorWrites::ALL);
         let target = |format| {
             picture(
                 &device,
@@ -186,6 +188,8 @@ impl Gpu {
             depth: target(DEPTH),
             copy_colours: copy_pipeline("colours"),
             copy_depths: copy_pipeline("depths"),
+            depth_bits: copy_pipeline("bits"),
+            depth_back: special("back", Some(always(true)), wgpu::ColorWrites::empty()),
             clears: HashMap::new(),
             smooth: sampler(&device, 0x90),
             empty: picture(
@@ -272,21 +276,7 @@ impl Gpu {
             let width = (data.width >> level).max(1);
             let height = (data.height >> level).max(1);
             self.cost.texture_bytes += pixels.len() as u64;
-            self.queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &picture.texture,
-                    mip_level: level as u32,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                pixels,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(width * 4),
-                    rows_per_image: Some(height),
-                },
-                size([width, height]),
-            );
+            write_level(&self.queue, &picture, level as u32, [width, height], pixels);
         }
         self.textures.insert(data.id, picture);
     }
@@ -484,7 +474,7 @@ impl Gpu {
     }
 
     /// Goes on in the frame buffer.
-    fn pass<'a>(&self, encoder: &'a mut wgpu::CommandEncoder) -> wgpu::RenderPass<'a> {
+    pub(crate) fn pass<'a>(&self, encoder: &'a mut wgpu::CommandEncoder) -> wgpu::RenderPass<'a> {
         encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: None,
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -512,9 +502,7 @@ impl Gpu {
 
     fn prepare_copy(&mut self, copy: &Copy) {
         let wanted = copy_size(copy, self.scale);
-        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
-            | wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_SRC;
+        let usage = COPY_USAGE;
         let fits = |picture: Option<&Picture>| {
             picture.is_some_and(|p| [p.texture.width(), p.texture.height()] == wanted)
         };
@@ -537,13 +525,6 @@ impl Gpu {
             if alpha {
                 writes |= wgpu::ColorWrites::ALPHA;
             }
-            let state = wgpu::DepthStencilState {
-                format: DEPTH,
-                depth_write_enabled: Some(depth),
-                depth_compare: Some(wgpu::CompareFunction::Always),
-                stencil: Default::default(),
-                bias: Default::default(),
-            };
             let layout = self
                 .device
                 .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -556,11 +537,68 @@ impl Gpu {
                 &layout,
                 &self.copy_module,
                 "clear",
-                Some(state),
+                Some(always(depth)),
                 writes,
             );
             self.clears.insert(copy.clear_mask, pipeline);
         }
+    }
+
+    /// What a pass of the copy's shader reads.
+    pub(crate) fn copy_group(
+        &self,
+        constants: &wgpu::Buffer,
+        colour: &wgpu::TextureView,
+        depth: &wgpu::TextureView,
+    ) -> wgpu::BindGroup {
+        let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
+        self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &self.copy_layout,
+            entries: &[
+                entry(
+                    0,
+                    wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: constants,
+                        offset: 0,
+                        size: std::num::NonZeroU64::new(48),
+                    }),
+                ),
+                entry(1, wgpu::BindingResource::TextureView(colour)),
+                entry(2, wgpu::BindingResource::TextureView(depth)),
+                entry(3, wgpu::BindingResource::Sampler(&self.smooth)),
+            ],
+        })
+    }
+
+    /// Fills a picture with the copy's shader; `block` says where its constants are.
+    pub(crate) fn copy_pass(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        to: &Picture,
+        pipeline: &wgpu::RenderPipeline,
+        source: &wgpu::BindGroup,
+        block: u32,
+    ) {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: None,
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &to.view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, source, &[block]);
+        pass.draw(0..3, 0..1);
     }
 
     fn copy(&self, encoder: &mut wgpu::CommandEncoder, copy: &Copy, number: u32) {
@@ -571,64 +609,18 @@ impl Gpu {
             self.copies.get(&copy.to)
         };
         let Some(to) = to else { return };
-        let group = |colour: &wgpu::TextureView, depth: &wgpu::TextureView| {
-            self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: None,
-                layout: &self.copy_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                            buffer: &buffers.copies,
-                            offset: 0,
-                            size: std::num::NonZeroU64::new(48),
-                        }),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(colour),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: wgpu::BindingResource::TextureView(depth),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: wgpu::BindingResource::Sampler(&self.smooth),
-                    },
-                ],
-            })
+        let source = self.copy_group(&buffers.copies, &self.colour.view, &self.depth.view);
+        let place = number * 2 * COPY_BLOCK as u32;
+        let pipeline = if copy.from_depth {
+            &self.copy_depths
+        } else {
+            &self.copy_colours
         };
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: None,
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &to.view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_pipeline(if copy.from_depth {
-                &self.copy_depths
-            } else {
-                &self.copy_colours
-            });
-            let source = group(&self.colour.view, &self.depth.view);
-            pass.set_bind_group(0, &source, &[number * 2 * COPY_BLOCK as u32]);
-            pass.draw(0..3, 0..1);
-        }
+        self.copy_pass(encoder, to, pipeline, &source, place);
         if let (Some(_), Some(pipeline)) = (copy.clear, self.clears.get(&copy.clear_mask)) {
             // The frame buffer cannot be read while it is cleared.
             let depth = self.empty_depth();
-            let nothing = group(&self.empty.view, &depth);
+            let nothing = self.copy_group(&buffers.copies, &self.empty.view, &depth);
             let mut pass = self.pass(encoder);
             let [x, y, w, h] = copy.source;
             let (x, y) = (x.min(EFB_WIDTH), y.min(EFB_HEIGHT));
@@ -643,7 +635,7 @@ impl Gpu {
         }
     }
 
-    fn empty_depth(&self) -> wgpu::TextureView {
+    pub(crate) fn empty_depth(&self) -> wgpu::TextureView {
         let usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT;
         picture(&self.device, [1, 1], 1, DEPTH, usage).view
     }
@@ -655,38 +647,73 @@ impl Gpu {
 
     /// The picture on the television, as RGBA.
     pub fn read_shown(&self) -> Option<Vec<u8>> {
-        let shown = self.shown.as_ref()?;
-        let [width, height] = self.shown_size;
-        let row = (width * 4).next_multiple_of(256);
-        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: u64::from(row * height),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut encoder = self.device.create_command_encoder(&Default::default());
-        encoder.copy_texture_to_buffer(
-            shown.texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row),
-                    rows_per_image: Some(height),
-                },
-            },
-            shown.texture.size(),
-        );
-        self.queue.submit([encoder.finish()]);
-        buffer.map_async(wgpu::MapMode::Read, .., |_| {});
-        self.wait();
-        let data = buffer.get_mapped_range(..).ok()?;
-        Some(
-            data.chunks_exact(row as usize)
-                .flat_map(|line| line[..width as usize * 4].to_vec())
-                .collect(),
-        )
+        read_picture(&self.device, &self.queue, self.shown.as_ref()?)
     }
+}
+
+/// A picture's pixels, once everything before is drawn.
+pub(crate) fn read_picture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    picture: &Picture,
+) -> Option<Vec<u8>> {
+    let (width, height) = (picture.texture.width(), picture.texture.height());
+    let row = (width * 4).next_multiple_of(256);
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: u64::from(row * height),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    encoder.copy_texture_to_buffer(
+        picture.texture.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(row),
+                rows_per_image: Some(height),
+            },
+        },
+        picture.texture.size(),
+    );
+    queue.submit([encoder.finish()]);
+    buffer.map_async(wgpu::MapMode::Read, .., |_| {});
+    let _ = device.poll(wgpu::PollType::wait_indefinitely());
+    let data = buffer.get_mapped_range(..).ok()?;
+    let lines = data.chunks_exact(row as usize);
+    Some(
+        lines
+            .flat_map(|line| &line[..width as usize * 4])
+            .copied()
+            .collect(),
+    )
+}
+
+/// Uploads one level of a picture.
+pub(crate) fn write_level(
+    queue: &wgpu::Queue,
+    picture: &Picture,
+    level: u32,
+    [width, height]: [u32; 2],
+    pixels: &[u8],
+) {
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture: &picture.texture,
+            mip_level: level,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        pixels,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(width * 4),
+            rows_per_image: Some(height),
+        },
+        size([width, height]),
+    );
 }
 
 fn size([width, height]: [u32; 2]) -> wgpu::Extent3d {
@@ -697,7 +724,7 @@ fn size([width, height]: [u32; 2]) -> wgpu::Extent3d {
     }
 }
 
-fn picture(
+pub(crate) fn picture(
     device: &wgpu::Device,
     dimensions: [u32; 2],
     levels: u32,
@@ -763,7 +790,18 @@ fn copy_size(copy: &Copy, scale: u32) -> [u32; 2] {
     ]
 }
 
-fn block(rect: [f32; 4], colour: [f32; 4], how: [u32; 4]) -> Vec<u8> {
+/// Writes depths without a look at those before, or leaves them.
+fn always(write: bool) -> wgpu::DepthStencilState {
+    wgpu::DepthStencilState {
+        format: DEPTH,
+        depth_write_enabled: Some(write),
+        depth_compare: Some(wgpu::CompareFunction::Always),
+        stencil: Default::default(),
+        bias: Default::default(),
+    }
+}
+
+pub(crate) fn block(rect: [f32; 4], colour: [f32; 4], how: [u32; 4]) -> Vec<u8> {
     let mut data: Vec<u8> = rect
         .iter()
         .chain(&colour)

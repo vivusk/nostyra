@@ -3,6 +3,8 @@
 
 use std::f64::consts::PI;
 
+use nostyra_core_kit::state_codec::{StateCodec, StateItem};
+
 use super::bus::{words_from, Bus};
 use super::core::{exception, Core};
 
@@ -31,6 +33,18 @@ pub struct Boot {
     from: u32,
     to: u16,
     bytes: u16,
+}
+
+impl StateItem for Boot {
+    fn sync(&mut self, codec: &mut StateCodec<'_>) {
+        let (mut there, mut what) = (self.what.is_some(), self.what.unwrap_or(0));
+        codec.item(&mut there);
+        codec.item(&mut what);
+        self.what = there.then_some(what);
+        codec.item(&mut self.from);
+        codec.item(&mut self.to);
+        codec.item(&mut self.bytes);
+    }
 }
 
 impl Core {

@@ -3,6 +3,7 @@
 use crate::console::Console;
 use crate::hw::Hw;
 use crate::record::Recorder;
+use nostyra_core_kit::state_codec::StateCodec;
 
 const COMMANDS_PER_LOOK: usize = 32;
 
@@ -84,6 +85,31 @@ fn set_pair(hw: &mut Hw, at: u32, value: u32) {
 }
 
 impl Gx {
+    /// Bytes of commands that wait for their rest, and the number of copies known.
+    pub fn lengths(&self) -> (u32, u32) {
+        (self.stream.len() as u32, self.recorder.copies_known())
+    }
+
+    /// For the commands of a state that will be loaded.
+    pub fn make_room(&mut self, commands: u32) {
+        self.stream.resize(commands as usize, 0);
+    }
+
+    pub fn sync_stream(&mut self, codec: &mut StateCodec<'_>) {
+        codec.bytes(&mut self.stream);
+        codec.item(&mut self.distance);
+        codec.item(&mut self.finish);
+        let (mut token, mut calls) = self.token.unwrap_or_default();
+        let mut there = self.token.is_some();
+        codec.item(&mut token);
+        codec.item(&mut calls);
+        codec.item(&mut there);
+        self.token = there.then_some((token, calls));
+        codec.item(&mut self.last_descriptors);
+        // More than all of memory is a damaged file.
+        self.distance = self.distance.min(crate::bus::RAM_BYTES as u32);
+    }
+
     pub fn interrupt(&self, hw: &Hw) -> bool {
         let control = hw.get(ring::CONTROL);
         control & 0x20 != 0 && self.at_stop(hw)

@@ -1,5 +1,7 @@
 //! The part that fetches samples from the sound memory and unpacks them.
 
+use nostyra_core_kit::state_fields;
+
 #[derive(Default)]
 pub struct Accelerator {
     pub coefficients: [i16; 16],
@@ -18,6 +20,11 @@ pub struct Accelerator {
     stopped: bool,
     no_copies: u16,
 }
+
+state_fields!(
+    Accelerator: coefficients, format, unknown, start, end, at, head, before, gain, input,
+    stopped, no_copies
+);
 
 fn half(word: &mut u32, upper: bool, value: u16) {
     *word = if upper {

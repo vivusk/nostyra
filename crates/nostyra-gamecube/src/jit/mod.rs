@@ -151,7 +151,8 @@ impl Jit {
         }
     }
 
-    fn clear(&mut self) {
+    /// Forgets all translated code.
+    pub fn clear(&mut self) {
         for pc in self.filled.drain(..) {
             self.table[entry(pc)] = 0;
             // Every line of a block is marked; the longest block has this many.

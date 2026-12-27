@@ -6,7 +6,8 @@ pub const COLOUR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 pub const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 /// Copies a part of the frame buffer, changed into what a texture of the wanted format
-/// would show; and clears a part of it.
+/// would show; and clears a part of it. `bits` and `back` keep depths as they are in a
+/// picture's four bytes, for saved states.
 pub const COPY_SHADER: &str = r"
 struct Copy { rect: vec4<f32>, colour: vec4<f32>, how: vec4<u32> };
 @group(0) @binding(0) var<uniform> c: Copy;
@@ -57,6 +58,16 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) at: vec2<f32> 
     case 12u: { return vec4<f32>(low, low, low, middle); }
     default: { return vec4<f32>(high); }
   }
+}
+@fragment fn bits(in: Out) -> @location(0) vec4<f32> {
+  let size = vec2<f32>(textureDimensions(depth));
+  return unpack4x8unorm(bitcast<u32>(textureLoad(depth, vec2<i32>(in.at * size), 0)));
+}
+struct Back { @location(0) colour: vec4<f32>, @builtin(frag_depth) depth: f32 };
+@fragment fn back(in: Out) -> Back {
+  let size = vec2<f32>(textureDimensions(picture));
+  let x = textureLoad(picture, vec2<i32>(in.at * size), 0);
+  return Back(vec4<f32>(0.0), clamp(bitcast<f32>(pack4x8unorm(x)), 0.0, 1.0));
 }
 ";
 

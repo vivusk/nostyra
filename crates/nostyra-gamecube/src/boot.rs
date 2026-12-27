@@ -44,6 +44,7 @@ impl Console {
         }
         let program = read(&mut disc, program_at, length as usize)?;
         self.prepare();
+        self.game.copy_from_slice(&head[..8]);
         self.start_program(&program)?;
         let files_to = (RAM_BYTES as u32 - files_max) & !31;
         let files = read(&mut disc, files_at, files_bytes as usize)?;

@@ -3,6 +3,9 @@
 //! Written from the "GameCube DSP User's Manual" and from what the games' own sound
 //! programs need where it says nothing.
 
+use nostyra_core_kit::state_codec::{StateCodec, StateItem};
+use nostyra_core_kit::state_fields;
+
 use super::bus::Bus;
 
 pub const PROGRAM_WORDS: usize = 0x1000;
@@ -123,6 +126,51 @@ pub struct Core {
     /// Grows with everything that changes outside of the registers.
     pub(super) changes: u64,
     last_turn: Turn,
+}
+
+state_fields!(Stack: words, depth);
+state_fields!(
+    Turn: pc, changes, addresses, ac, ax, product, status, stacks
+);
+
+impl StateItem for Core {
+    fn sync(&mut self, codec: &mut StateCodec<'_>) {
+        codec.item(&mut self.pc);
+        codec.item(&mut *self.program);
+        codec.item(&mut *self.data);
+        for registers in [&mut self.ar, &mut self.ix, &mut self.wr] {
+            codec.item(registers);
+        }
+        for stack in [
+            &mut self.calls,
+            &mut self.values,
+            &mut self.loop_ends,
+            &mut self.loop_counts,
+        ] {
+            codec.item(stack);
+            stack.depth = stack.depth.min(8);
+        }
+        codec.item(&mut self.ac);
+        codec.item(&mut self.ax_low);
+        codec.item(&mut self.ax_high);
+        codec.item(&mut self.product);
+        codec.item(&mut self.product_m2);
+        codec.item(&mut self.page);
+        codec.item(&mut self.modes);
+        codec.item(&mut self.result);
+        codec.item(&mut self.result_wide);
+        codec.item(&mut self.carry);
+        codec.item(&mut self.overflow);
+        codec.item(&mut self.pending);
+        codec.item(&mut self.halted);
+        codec.item(&mut self.changes);
+        codec.item(&mut self.last_turn);
+        // More than 40 bits only come from a damaged file.
+        self.ac = self.ac.map(wrap40);
+        self.product = wrap40(self.product);
+        self.changes &= u64::MAX >> 1;
+        self.page &= 0xFF;
+    }
 }
 
 impl Default for Core {

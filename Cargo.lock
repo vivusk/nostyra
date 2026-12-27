@@ -4270,6 +4270,7 @@ dependencies = [
  "content-file-source",
  "disc-image",
  "libc",
+ "nostyra-core-kit",
  "pollster",
  "wgpu",
 ]

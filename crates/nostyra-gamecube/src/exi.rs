@@ -2,6 +2,8 @@
 
 use crate::card::Card;
 use crate::console::{Console, Event, CPU_HZ};
+use nostyra_core_kit::state_codec::StateCodec;
+use nostyra_core_kit::state_fields;
 
 const CLOCK: u32 = 0x80_0000;
 const SETTINGS: u32 = 0x80_0004;
@@ -64,7 +66,30 @@ impl Default for Exi {
     }
 }
 
+state_fields!(Channel: status, address, length, control, data, command, position);
+
 impl Exi {
+    /// Saves or loads everything; `cards` are the sizes of the cards in the state.
+    pub fn sync(&mut self, codec: &mut StateCodec<'_>, cards: [u32; 2]) {
+        codec.item(&mut self.channels);
+        codec.item(&mut self.settings);
+        for (slot, bytes) in self.cards.iter_mut().zip(cards) {
+            if codec.is_loading() {
+                let same = slot
+                    .as_ref()
+                    .is_some_and(|c| c.data().len() == bytes as usize);
+                if !same {
+                    *slot = Card::new(vec![0; bytes as usize]);
+                }
+            }
+            // An empty slot takes the room of a card without contents.
+            match slot {
+                Some(card) => codec.item(card),
+                None => codec.item(&mut Card::nothing()),
+            }
+        }
+    }
+
     pub fn interrupt(&self) -> bool {
         self.channels
             .iter()

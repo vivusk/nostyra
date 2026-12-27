@@ -32,6 +32,14 @@ pub struct Rounds {
 }
 
 impl Rounds {
+    /// Another state was loaded.
+    pub fn forget(&mut self) {
+        *self = Self {
+            off: self.off,
+            ..Self::default()
+        };
+    }
+
     /// Something happened that the loop may wait for.
     pub fn end(&mut self) {
         if self.length != 0 {

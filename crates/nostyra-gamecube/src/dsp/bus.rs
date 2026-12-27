@@ -1,6 +1,8 @@
 //! What the sound processor reaches: its data memory, the registers of its devices, the
 //! copies from and to main memory.
 
+use nostyra_core_kit::state_fields;
+
 use super::accelerator::Accelerator;
 use super::core::{exception, Core};
 use super::rom;
@@ -48,6 +50,11 @@ pub struct Devices {
     /// Codes, and entries of the built-in memory, that nobody knows.
     pub unknown: Vec<u16>,
 }
+
+state_fields!(Mailbox: high, low);
+state_fields!(
+    Devices: to_cpu, to_dsp, interrupt, accelerator, copy_control, copy_to, copy_main, boot
+);
 
 impl Default for Devices {
     fn default() -> Self {

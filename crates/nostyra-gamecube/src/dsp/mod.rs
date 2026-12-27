@@ -12,6 +12,7 @@ mod tests;
 
 use crate::console::{Console, Event, CPU_HZ};
 use bus::{Bus, Devices};
+use nostyra_core_kit::state_codec::{StateCodec, StateItem};
 
 const CONTROL: u32 = 0x500A;
 const ARAM_BYTES: usize = 16 * 1024 * 1024;
@@ -64,7 +65,24 @@ impl Default for Dsp {
     }
 }
 
+impl StateItem for Dsp {
+    fn sync(&mut self, codec: &mut StateCodec<'_>) {
+        codec.bytes(&mut self.aram);
+        codec.item(&mut self.core);
+        codec.item(&mut self.devices);
+        codec.item(&mut self.ran_until);
+        codec.item(&mut self.blocks_left);
+        codec.item(&mut self.stream_since);
+    }
+}
+
 impl Dsp {
+    /// After a state was loaded: a damaged one may have any time in it.
+    pub fn bring_into_range(&mut self, now: u64) {
+        self.ran_until = self.ran_until.max(now.saturating_sub(1_000_000));
+        self.stream_since = self.stream_since.min(now);
+    }
+
     /// What the processor met and does not know.
     pub fn unknown(&self) -> &[u16] {
         &self.devices.unknown

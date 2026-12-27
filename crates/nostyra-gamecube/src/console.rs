@@ -8,6 +8,7 @@ use crate::exi::Exi;
 use crate::gx::Gx;
 use crate::hw::Hw;
 use crate::rounds::Rounds;
+use nostyra_core_kit::state_codec::StateCodec;
 
 pub const CPU_HZ: u64 = 486_000_000;
 /// The time base and the decrementer count at a quarter of the bus clock.
@@ -54,6 +55,8 @@ pub struct Console {
     pub exi: Exi,
     pub dsp: Dsp,
     pub disc: Option<Disc>,
+    /// The disc's name for the game, its maker, the disc's number and its version.
+    pub game: [u8; 8],
     /// When the present slice ends, in cycles.
     slice_end: u64,
     due: [u64; EVENTS.len()],
@@ -82,6 +85,7 @@ impl Console {
             exi: Exi::default(),
             dsp: Dsp::default(),
             disc: None,
+            game: [0; 8],
             slice_end: 0,
             due: [u64::MAX; EVENTS.len()],
             time_offset: 0,
@@ -185,6 +189,39 @@ impl Console {
                 self.happen(event);
             }
         }
+    }
+
+    /// Saves or loads what the machine's clock says.
+    pub fn sync_time(&mut self, codec: &mut StateCodec<'_>) {
+        codec.item(&mut self.slice_end);
+        codec.item(&mut self.due);
+        codec.item(&mut self.time_offset);
+        codec.item(&mut self.fields);
+    }
+
+    /// Before a state is loaded: everything that was worked out from the old one goes.
+    pub fn forget_everything(&mut self) {
+        self.changed_code.clear();
+        self.rounds.forget();
+        #[cfg(all(target_arch = "aarch64", unix))]
+        if let Some(jit) = &mut self.jit {
+            jit.clear();
+        }
+    }
+
+    /// After a state was loaded: a damaged one must not stop the clock or let anything
+    /// run for ages.
+    pub fn bring_into_range(&mut self) {
+        const LONG: u64 = 1 << 62;
+        self.cpu.slice = self.cpu.slice.clamp(-1_000_000, 0);
+        self.slice_end = self.slice_end.min(LONG);
+        let now = self.now();
+        for due in self.due.iter_mut().filter(|due| **due != u64::MAX) {
+            *due = (*due).clamp(now.saturating_sub(1_000_000), LONG);
+        }
+        let line = &mut self.due[Event::Line as usize];
+        *line = (*line).min(now + CYCLES_PER_LINE);
+        self.dsp.bring_into_range(now);
     }
 
     fn happen(&mut self, event: Event) {

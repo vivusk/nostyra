@@ -11,6 +11,7 @@ use crate::scene::{
 use crate::shader::rows;
 use crate::texture;
 use crate::vertex::{triangles, Decoder, Layout};
+use nostyra_core_kit::state_codec::StateCodec;
 
 struct Known {
     id: u32,
@@ -37,6 +38,45 @@ pub struct Recorder {
     palettes: Vec<u8>,
     ready: Option<Draw>,
     pub lines: u64,
+}
+
+/// The texture memory where palettes are kept.
+const PALETTE_BYTES: usize = 1024 * 512 + 0x1_0000;
+
+impl Recorder {
+    pub fn copies_known(&self) -> u32 {
+        self.copies.len() as u32
+    }
+
+    /// Where copies of the frame buffer went that may still be used as textures.
+    pub fn copy_places(&self) -> Vec<u32> {
+        let mut places: Vec<u32> = self.copies.keys().copied().collect();
+        places.sort_unstable();
+        places
+    }
+
+    /// Saves or loads what the next draws build on; `copies` is how many copies the state
+    /// has.
+    pub fn sync(&mut self, codec: &mut StateCodec<'_>, copies: u32) {
+        codec.item(&mut self.copy_number);
+        self.palettes.resize(PALETTE_BYTES, 0);
+        codec.bytes(&mut self.palettes);
+        let mut list: Vec<(u32, u64)> = self.copies.drain().collect();
+        list.sort_unstable();
+        list.resize(copies as usize, (0, 0));
+        for (at, mark) in &mut list {
+            codec.item(at);
+            codec.item(mark);
+        }
+        self.copies = list.into_iter().collect();
+        if codec.is_loading() {
+            self.scene = Scene::default();
+        }
+        self.ready = None;
+        self.epoch += 1;
+        self.changed_vertex = true;
+        self.changed_pixel = true;
+    }
 }
 
 fn hash_bytes(bytes: &[u8]) -> u64 {
@@ -506,7 +546,7 @@ impl Gx {
         let from = ((self.bp[0x64] & 0xFF_FFFF) << 5 & 0x3FF_FFFF) as usize;
         let to = (self.bp[0x65] as usize & 0x3FF) << 9;
         let bytes = (self.bp[0x65] as usize >> 10 & 0x7FF) * 32;
-        self.recorder.palettes.resize(1024 * 512 + 0x10000, 0);
+        self.recorder.palettes.resize(PALETTE_BYTES, 0);
         if let (Some(data), Some(place)) = (
             ram.get(from..from + bytes),
             self.recorder.palettes.get_mut(to..to + bytes),
