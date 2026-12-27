@@ -195,13 +195,18 @@ fn identify(
     let mut game = game_library::build_scanned_game(&file, folder_id, catalogs.get(system.id))
         .map_err(|e| e.reason)?;
     game.rom_path = doc.uri.clone();
-    // A PSP eboot names itself: its file is always `EBOOT.PBP`. One without a title gets the
-    // name of its folder, which here is ours.
+    // The path is ours, so what the title has from it is not the user's name for the game. That is
+    // also so for a game that the DAT knows by its serial alone.
     let folder = path.parent().and_then(Path::file_name);
-    let names_itself = system.id == system_catalog::PSP.id
-        && ext.eq_ignore_ascii_case("pbp")
-        && folder.is_none_or(|folder| folder != game.title.as_str());
-    if game.dat_name.is_none() && !names_itself {
+    let from_path = [path.file_stem(), folder]
+        .into_iter()
+        .flatten()
+        .filter_map(|name| name.to_str())
+        .any(|name| game.title == name || game.title == game_library::display_title(name));
+    // A PSP eboot names itself: its file is always `EBOOT.PBP`.
+    let names_itself =
+        system.id == system_catalog::PSP.id && ext.eq_ignore_ascii_case("pbp") && !from_path;
+    if from_path || (game.dat_name.is_none() && !names_itself) {
         let stem = Path::new(&doc.name)
             .file_stem()
             .and_then(|s| s.to_str())
@@ -450,6 +455,41 @@ mod tests {
             assert_eq!(game("nameless").title, "Game");
             let copies = provider.staged_paths.lock().unwrap().len();
             assert_eq!(copies, if opens { 0 } else { 4 });
+        }
+    }
+    #[cfg(unix)]
+    #[test]
+    fn a_game_known_by_its_serial_keeps_the_name_of_its_file() {
+        let database = tempfile::tempdir().unwrap();
+        let dat = r#"clrmamepro (
+	name "Sony - PlayStation Portable"
+)
+
+game (
+	name "Another Name (USA)"
+	region "USA"
+	serial "NSTY-00001"
+	rom ( name "Another Name (USA).iso" size 1 crc 00000001 sha1 0000000000000000000000000000000000000001 serial "NSTY-00001" )
+)
+"#;
+        std::fs::write(database.path().join("Sony - PlayStation Portable.dat"), dat).unwrap();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../test-assets/roms");
+        for opens in [true, false] {
+            let (db, folders, _) = setup();
+            let catalogs = SystemCatalogs::new(Some(database.path().into()));
+            let mut provider = FakeProvider {
+                opens,
+                ..Default::default()
+            };
+            let bytes = std::fs::read(root.join("nostyra-test-psp.iso")).unwrap();
+            provider.files.insert("disc".into(), Ok(bytes));
+            let documents = vec![document("disc", "My Game (Europe).iso")];
+            provider.folders.insert("content://a".into(), Ok(documents));
+            provider.folders.insert("content://b".into(), Ok(vec![]));
+            run(&provider, &db, &folders, &catalogs);
+            let game = games(&db).remove(0);
+            assert_eq!(game.dat_name.as_deref(), Some("Another Name (USA)"));
+            assert_eq!(game.title, "My Game");
         }
     }
     #[test]

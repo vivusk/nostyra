@@ -18,7 +18,8 @@ pub struct SystemView {
     pub id: &'static str,
     pub display_name: &'static str,
     pub short_label: &'static str,
-    pub extensions: &'static [&'static str],
+    /// Files that this edition of the app lists as its games.
+    pub extensions: Vec<&'static str>,
     /// RetroPad actions its pad has, in UI order (Controls editor subset).
     pub pad_actions: Vec<&'static str>,
     /// The system's own button names (Mega Drive `y` → "A"); empty = RetroPad names.
@@ -59,6 +60,14 @@ pub fn pad_actions_of_edition(spec: &SystemSpec) -> Vec<&'static str> {
     }
 }
 
+fn extensions_of_edition(spec: &'static SystemSpec) -> Vec<&'static str> {
+    let extensions = spec.extensions.iter().copied();
+    #[cfg(mobile)]
+    let extensions =
+        extensions.filter(|ext| crate::mobile_staged_game::accepts_extension(spec, ext));
+    extensions.collect()
+}
+
 fn system_views(data_root: &Path) -> Vec<SystemView> {
     system_catalog::ALL_SYSTEMS
         .iter()
@@ -72,7 +81,7 @@ fn system_views(data_root: &Path) -> Vec<SystemView> {
                 id: spec.id,
                 display_name: spec.display_name,
                 short_label: spec.short_label,
-                extensions: spec.extensions,
+                extensions: extensions_of_edition(spec),
                 pad_actions: pad_actions_of_edition(spec),
                 pad_labels: spec
                     .pad_labels
