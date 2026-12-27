@@ -57,7 +57,7 @@ Copy the package's `play/` folder so that it becomes `<site static output>/play/
   it copies verbatim (`public/` in most frameworks) and check the built output contains
   `play/emulatorjs/4.2.3/cores/*.data` unchanged (eight cores, incl. `stella2014-`, `prosystem-` and
   `handy-legacy-wasm.data` for the Atari systems) and `play/notices/` (licence texts the licences page links,
-  e.g. `GPL-2.0.txt`, `Handy-zlib.txt`, `THIRD-PARTY-RUST.txt`, `NotoSans-OFL-1.1.txt`). There is no PlayStation 2 core: PS2 (M18) is desktop-only (EmulatorJS has
+  e.g. `GPL-2.0.txt`, `Handy-zlib.txt`, `THIRD-PARTY-RUST.txt`, `NotoSans-OFL-1.1.txt`, `FFmpeg-LGPL-2.1.txt`). There is no PlayStation 2 core: PS2 (M18) is desktop-only (EmulatorJS has
   none), so nothing PS2-related is deployed and PS2 discs in a folder only count towards "N games need the
   desktop app".
 - If the site's repo ignores large or binary files (`.gitignore`, Git LFS rules), make sure

@@ -15,6 +15,7 @@ export PATH="$PATH:${CARGO_HOME:-$HOME/.cargo}/bin"
 cp LICENSE "$OUT/Nostyra-GPL-3.0.txt"
 cp third-party/rcheevos/LICENSE "$OUT/rcheevos-MIT.txt"
 cp assets/fonts/OFL.txt "$OUT/NotoSans-OFL-1.1.txt"
+cp crates/nostyra-psp/src/atrac3plus/LICENSE.LGPL-2.1.txt "$OUT/FFmpeg-LGPL-2.1.txt"
 cp third-party/libretro-database/LICENSE "$OUT/libretro-database-LICENSE.txt"
 cp third-party/libretro-database/SOURCE.txt "$OUT/libretro-database-SOURCE.txt"
 cp third-party/slang-shaders/SOURCE.txt "$OUT/slang-shaders-SOURCE.txt"
@@ -83,6 +84,10 @@ Contents/Resources/shaders - CRT / LCD presets from libretro/slang-shaders, unmo
   slang-shaders-SOURCE.txt. https://github.com/libretro/slang-shaders
 Noto Sans fonts (embedded in nostyra-runner and libnostyra_psp_libretro.dylib) - SIL OFL-1.1:
   NotoSans-OFL-1.1.txt.
+ATRAC3+ decoder (in libnostyra_psp_libretro.dylib), ported to Rust from FFmpeg n8.0,
+  Copyright (c) 2006-2013 Maxim Poliakovski, Copyright (c) 2006-2008 Benjamin Larsson -
+  LGPL-2.1-or-later: FFmpeg-LGPL-2.1.txt. Source: crates/nostyra-psp/src/atrac3plus.
+  https://ffmpeg.org
 Third-party Rust crates: THIRD-PARTY-RUST.txt. Launcher web UI (npm packages):
   THIRD-PARTY-NPM.txt.
 Contents/Frameworks/libnostyra_*_libretro.dylib - Nostyra's own emulator cores, part of

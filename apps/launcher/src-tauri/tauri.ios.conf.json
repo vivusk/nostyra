@@ -9,7 +9,8 @@
       "ios-cores/NOTICE.txt": "core-notices/NOTICE.txt",
       "gen/android/app/cores/LICENSE-*.txt": "core-notices/",
       "../../../LICENSE": "core-notices/LICENSE-Nostyra.txt",
-      "../../../assets/fonts/OFL.txt": "core-notices/LICENSE-NotoSans.txt"
+      "../../../assets/fonts/OFL.txt": "core-notices/LICENSE-NotoSans.txt",
+      "../../../crates/nostyra-psp/src/atrac3plus/LICENSE.LGPL-2.1.txt": "core-notices/LICENSE-FFmpeg.txt"
     },
     "iOS": {
       "minimumSystemVersion": "16.0",

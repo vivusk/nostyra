@@ -101,13 +101,14 @@ Get-ChildItem $database -File | Copy-Item -Destination (Join-Path $stage 'libret
 Copy-Item -Recurse (Join-Path $database 'metadat') (Join-Path $stage 'libretro-database\metadat')
 Copy-Item -Recurse (Join-Path $repoRoot 'third-party\slang-shaders') (Join-Path $stage 'shaders')
 # Licence texts that must travel with the binaries: Nostyra itself with its cores, rcheevos
-# (MIT, compiled into the runner and launcher) and the Noto Sans fonts (OFL-1.1, embedded in
-# the runner and in the PSP core).
+# (MIT, compiled into the runner and launcher), the Noto Sans fonts (OFL-1.1, embedded in the
+# runner and in the PSP core) and FFmpeg (LGPL-2.1, the ATRAC3+ decoder of the PSP core).
 $licenses = Join-Path $stage 'licenses'
 New-Item -ItemType Directory -Force $licenses | Out-Null
 Copy-Item (Join-Path $repoRoot 'LICENSE') (Join-Path $licenses 'Nostyra-GPL-3.0.txt')
 Copy-Item (Join-Path $repoRoot 'third-party\rcheevos\LICENSE') (Join-Path $licenses 'rcheevos-MIT.txt')
 Copy-Item (Join-Path $repoRoot 'assets\fonts\OFL.txt') (Join-Path $licenses 'NotoSans-OFL-1.1.txt')
+Copy-Item (Join-Path $repoRoot 'crates\nostyra-psp\src\atrac3plus\LICENSE.LGPL-2.1.txt') (Join-Path $licenses 'FFmpeg-LGPL-2.1.txt')
 # Bundled data: libretro-database (CC-BY-SA-4.0) and slang-shaders (per-file headers).
 Copy-Item (Join-Path $database 'LICENSE') (Join-Path $licenses 'libretro-database-LICENSE.txt')
 Copy-Item (Join-Path $database 'SOURCE.txt') (Join-Path $licenses 'libretro-database-SOURCE.txt')
