@@ -82,16 +82,8 @@ fn module() -> Vec<u8> {
         (PARAMETERS + 8, 2),
     ];
     let content = words.len() as u32 * 4;
-    let about: Vec<u32> = vec![
-        0,
-        0,
-        0,
-        content,
-        0,
-        0,
-        u32::from_le_bytes(*b"\x01\x01co"),
-        { u32::from_le_bytes(*b"unt\0") },
-    ];
+    let text = |bytes: &[u8; 4]| u32::from_le_bytes(*bytes);
+    let about = [0, 0, 0, content, 0, 0, text(b"\x01\x01co"), text(b"unt\0")];
     let (in_file, about_at) = (0x100, 0x100 + content);
     let places_at = about_at + 32;
     let mut file: Vec<u32> = vec![
@@ -152,7 +144,7 @@ fn broken_modules_do_no_harm() {
     let mut seed = 99u32;
     let mut random = |end: usize| {
         seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        (u64::from(seed) * end as u64 >> 32) as usize
+        ((u64::from(seed) * end as u64) >> 32) as usize
     };
     let mut ran = 0;
     for _ in 0..400 {
