@@ -465,8 +465,8 @@ impl Gpu {
             primitive: wgpu::PrimitiveState {
                 front_face: wgpu::FrontFace::Cw,
                 cull_mode: match draw.raster.cull {
-                    1 => Some(wgpu::Face::Front),
-                    2 => Some(wgpu::Face::Back),
+                    1 => Some(wgpu::Face::Back),
+                    2 => Some(wgpu::Face::Front),
                     _ => None,
                 },
                 ..Default::default()

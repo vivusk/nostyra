@@ -7,6 +7,38 @@ use nostyra_gamecube::console::Console;
 use nostyra_gamecube::disc::Disc;
 use nostyra_gamecube::gpu::Gpu;
 
+/// Every draw of a field in one line.
+fn list(scene: &nostyra_gamecube::scene::Scene) {
+    use nostyra_gamecube::scene::Work;
+    for (i, work) in scene.work.iter().enumerate() {
+        match work {
+            Work::Copy(copy) => println!("{i} {copy:?}"),
+            Work::Draw(d) => {
+                let k = &d.shader;
+                let p = &scene.pixel_blocks[d.pixel_block as usize];
+                let v = &scene.vertex_blocks[d.vertex_block as usize];
+                let position = |n: usize| {
+                    let at = d.vertices_at as usize
+                        + n * (nostyra_gamecube::scene::VERTEX_HEAD + 8 * k.coordinates as usize);
+                    let number = |j: usize| {
+                        let b = &scene.vertices[at + 4 * j..][..4];
+                        f32::from_le_bytes([b[0], b[1], b[2], b[3]])
+                    };
+                    [number(0), number(1), number(2)]
+                };
+                println!(
+                    "{i} n {} blend {:04X} depth {:02X} cull {} scissor {:?} stages {} colour {:06X?} alpha {:06X?} test {:06X} light {:04X?} channels {} fog {:06X} fogc {:.2?} tex {:?} reg {:?} konst {:?} amb {:?} mat {:?} view {:?} proj {:?} m0 {:?} v0 {:?}",
+                    d.indices, d.raster.blend, d.raster.depth, d.raster.cull, d.scissor, k.stages,
+                    &k.colour_env[..k.stages as usize], &k.alpha_env[..k.stages as usize],
+                    k.alpha_test, k.lighting, k.channels, k.fog, &p[17..19], &d.textures[..2], &p[0..4],
+                    &p[4..8], &v[200..202], &v[202..204], &v[206..208], &v[204..206], &v[0..3],
+                    position(0),
+                );
+            }
+        }
+    }
+}
+
 /// Writes a picture that every viewer opens.
 fn save(path: &str, size: [u32; 2], pixels: &[u8]) -> std::io::Result<()> {
     let mut data = format!("P6 {} {} 255\n", size[0], size[1]).into_bytes();
@@ -44,6 +76,9 @@ fn main() -> Result<(), String> {
         machine += ran;
         if let Some(gpu) = &mut gpu {
             let scene = console.gx.take_scene();
+            if std::env::var("LIST").is_ok_and(|n| n.parse() == Ok(field)) {
+                list(&scene);
+            }
             let start = Instant::now();
             gpu.draw(&scene);
             let drawn = start.elapsed().as_secs_f64() * 1000.0;
