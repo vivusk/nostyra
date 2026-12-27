@@ -299,6 +299,14 @@ impl Ge {
         }
     }
 
+    /// A command. Lists can be in video memory, too.
+    fn opcode(&mut self, memory: &Memory<'_>, address: u32) -> Option<u32> {
+        if let Some(place) = in_ram(address, 4) {
+            return Some(memory.opcode(place / 4));
+        }
+        in_vram(address, 4).map(|place| self.load(place, 4))
+    }
+
     fn set_number(&mut self, command: usize, value: u32) {
         self.state.regs[command] = value;
     }
@@ -812,10 +820,9 @@ impl Ge {
             if at == plain(list.stall) {
                 return (Stop::Stall, time);
             }
-            let Some(place) = in_ram(at & !3, 4) else {
+            let Some(word) = self.opcode(memory, at & !3) else {
                 return (Stop::Lost, time);
             };
-            let word = memory.opcode(place / 4);
             let (command, value) = ((word >> 24) as usize, word & 0xFF_FFFF);
             list.at = at + 4;
             time += COMMAND;
@@ -855,7 +862,7 @@ impl Ge {
                     self.set_number(command, value);
                 }
                 cmd::END => {
-                    let before = place.checked_sub(4).map_or(0, |at| memory.opcode(at / 4));
+                    let before = self.opcode(memory, (at & !3).wrapping_sub(4)).unwrap_or(0);
                     let number = before & 0xFFFF;
                     match (before >> 24) as usize {
                         cmd::SIGNAL => {

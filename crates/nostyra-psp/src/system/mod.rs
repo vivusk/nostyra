@@ -641,6 +641,12 @@ impl Kernel {
             .find(|object| object.kind == kind && object.uid == uid)
     }
 
+    /// A list for the graphics engine. No list has the number 0.
+    pub fn list(&mut self, uid: u32) -> Option<&mut Queued> {
+        let mut lists = self.lists.iter_mut();
+        lists.find(|list| uid != 0 && list.uid == uid)
+    }
+
     pub fn remove(&mut self, kind: u8, uid: u32) -> Option<Object> {
         self.object(kind, uid).map(std::mem::take)
     }

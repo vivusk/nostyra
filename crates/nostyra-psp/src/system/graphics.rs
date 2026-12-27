@@ -9,7 +9,11 @@ use crate::profile::Unit;
 use crate::target::Target;
 use crate::vram::{VRAM, VRAM_START};
 
+// What PPSSPP says to a program of our own.
 const NO_LIST: u32 = 0x8000_0100;
+const NOT_RUNNING: u32 = 0x8000_0020;
+const IS_DONE: u32 = 0x8000_0021;
+const BAD_MODE: u32 = 0x8000_0107;
 /// The engine is never busy for longer than this, whatever a program or a damaged state says.
 pub const MOST_WORK: u64 = 10 * SECOND;
 
@@ -143,7 +147,7 @@ impl Console {
     pub fn stop_list(&mut self) {
         self.kernel.drawn_at = NEVER;
         let [reason, uid, number] = self.kernel.stop;
-        let list = self.kernel.lists.iter_mut().find(|list| list.uid == uid);
+        let list = self.kernel.list(uid);
         if let Some(list) = list {
             let callback = list.callback;
             if reason != stop::SIGNAL {
@@ -223,7 +227,8 @@ impl Console {
     }
 
     pub fn list_state(&self, uid: u32) -> Option<u32> {
-        let list = self.kernel.lists.iter().find(|list| list.uid == uid)?;
+        let mut lists = self.kernel.lists.iter();
+        let list = lists.find(|list| uid != 0 && list.uid == uid)?;
         Some(if list.is_done {
             0
         } else if self.first_list().map(|i| self.kernel.lists[i].uid) != Some(uid) {
@@ -246,7 +251,8 @@ pub fn enqueue_head(c: &mut Console) -> u32 {
 
 pub fn dequeue(c: &mut Console) -> u32 {
     let uid = c.a(0);
-    match c.kernel.lists.iter_mut().find(|list| list.uid == uid) {
+    match c.kernel.list(uid) {
+        Some(list) if list.is_done => IS_DONE,
         Some(list) => {
             list.is_done = true;
             c.serve_drawing();
@@ -258,9 +264,12 @@ pub fn dequeue(c: &mut Console) -> u32 {
 
 pub fn update_stall(c: &mut Console) -> u32 {
     let (uid, stall) = (c.a(0), c.a(1));
-    let Some(list) = c.kernel.lists.iter_mut().find(|list| list.uid == uid) else {
+    let Some(list) = c.kernel.list(uid) else {
         return NO_LIST;
     };
+    if list.is_done {
+        return NOT_RUNNING;
+    }
     list.list.stall = plain(stall);
     c.run_lists();
     0
@@ -271,6 +280,9 @@ pub fn sync_list(c: &mut Console) -> u32 {
     let Some(state) = c.list_state(uid) else {
         return NO_LIST;
     };
+    if how > 1 {
+        return BAD_MODE;
+    }
     if how == 1 || state == 0 {
         return state;
     }
@@ -285,6 +297,9 @@ pub fn sync_list(c: &mut Console) -> u32 {
 
 pub fn sync_drawing(c: &mut Console) -> u32 {
     let is_done = c.first_list().is_none();
+    if c.a(0) > 1 {
+        return BAD_MODE;
+    }
     if c.a(0) == 1 {
         return match (is_done, c.is_stalled()) {
             (true, _) => 0,
@@ -304,7 +319,9 @@ pub fn sync_drawing(c: &mut Console) -> u32 {
 }
 
 pub fn break_lists(c: &mut Console) -> u32 {
-    let uid = c.first_list().map_or(0, |i| c.kernel.lists[i].uid);
+    let Some(uid) = c.first_list().map(|i| c.kernel.lists[i].uid) else {
+        return NOT_RUNNING;
+    };
     if c.a(0) == 1 {
         c.kernel.lists = [Queued::default(); LISTS];
         c.kernel.drawn_at = NEVER;
