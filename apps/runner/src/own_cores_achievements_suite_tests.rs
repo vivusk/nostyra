@@ -72,7 +72,8 @@ own_core_suites! {
 fn own_cores_achievements_suite_has_every_system() {
     let own: Vec<_> = system_catalog::ALL_SYSTEMS
         .iter()
-        .filter(|system| own_core(system.id).is_some())
+        // RetroAchievements has none for the GameCube.
+        .filter(|system| system.ra_console_id.is_some() && own_core(system.id).is_some())
         .map(|system| system.id)
         .collect();
     assert_eq!(own.len(), 17);
