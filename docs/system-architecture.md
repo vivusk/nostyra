@@ -893,6 +893,54 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - **Tried with seven American games** by a program that presses buttons, and pictures compared by eye with Dolphin's. Nobody has played them by hand. Not tried: Windows, Linux, real Intel and AMD processors (only Rosetta), other browsers than Chrome, PAL and Japanese discs, a game with two discs.
 - Written from public descriptions of the hardware and from what games do. Dolphin is compared only from the outside; its code is not used.
 
+### 3.22 Own PlayStation 2 core (`crates/nostyra-ps2`)
+- Goal: a core beside PCEE2 that needs no BIOS file and no OpenGL, with our own save states, and that can run where PCEE2 cannot: phones and the web. **No app offers it yet**: the launcher, the runner and `scripts/own-cores.txt` do not know it. Rules for own cores and the shared `nostyra-core-kit`: as in §3.9; like the GameCube core (§3.21) it translates the console's code and draws with the graphics card.
+- Files: `.iso`, `.cue` / `.bin`, `.cso`, `.chd` through `disc-image`, and `.elf`.
+- The console's own system is not in Nostyra and not asked for. `kernel` does what the main processor's system does, and `side/system` what the other processor's system does, both at the level of the calls that programs make, from the public descriptions of homebrew libraries. **Modules that a game brings on its disc run as they are** on that other processor. Of the modules built into the console only the pads' has an equivalent (`services/pad.rs`); the others are said to be loaded and do nothing.
+- Main processor (`ee`), its floating-point unit and the two vector units (`vu`): an interpreter that says what is right, and a translator (`jit`) that agrees with it bit for bit.
+  - `jit/translate` is the translator for all machines. It writes with an `Asm` that `jit/arm64`, `jit/x64` and `jit/wasm` each have. x86-64 needs AVX2, BMI2 and LZCNT; other processors keep the interpreter, which is slower than the console in heavy 3D scenes. `cfg(translates)` from `build.rs` names the machines.
+  - Blocks have up to 96 instructions, every instruction has a fixed price, and loops that only wait are skipped (`ee/idle.rs`, `ee/counting.rs`). A program of a vector unit runs from start to end at once; its translated blocks are kept by address and by what is under way in the pipelines (`jit/plan.rs`).
+  - `unsafe` is only in `jit/memory.rs` with the files beside it, `jit/calls.rs`, and the bridge to the page (`jit/wasm/bridge.rs`). Nothing of the translator is in a state.
+- Arithmetic (`float.rs`): the console knows neither infinity nor denormals and cuts results off. An operand with the highest exponent counts as the largest number, one with the lowest as zero, and every exact result is cut towards zero. ARM and x86 do that once their rounding is set so. The interpreter and WebAssembly, which has no such setting, calculate with twice the precision and cut then; `float/four.rs` does it for four numbers at once.
+- Graphics (`gs`): registers and corners become a scene, and a thread of its own draws it with wgpu. The chip's memory is one buffer; compute shaders do everything to it, at the console's resolution. A program that reads a picture back waits for the graphics card.
+- Sound (`side/sound`), the MPEG decoder (`ipu`), the drive, the timers and the serial port with pads and cards (`side`) are done in whole numbers, the same on every machine.
+- Controls: two pads with sticks, pressure and rumble. Memory card: the first slot, 8 MB, `ps2-card-1.ps2` in the game's save folder, always 8,650,752 bytes, with the check bytes behind every page as PCEE2 has them. PCEE2 read the cards that both test games had written here.
+- Save states (`state`): about 50.7 MB, 10 to 35 ms to save or load, with a version. They hold the memory card: an older state takes it back to that time. A state goes on in the same way in the interpreter and in translated code, on ARM64, x86-64 and WebAssembly: 400 to 600 fields of both battles below gave the same state and the same sound, byte for byte. Damaged states are refused or go on without a crash.
+- Web (nothing in Nostyra Online uses it yet):
+  - *Translated code* (`jit/wasm`): blocks become small WebAssembly modules, many at a time, through the same imports as the GameCube core's.
+  - *Drawing* (`page.rs`): `web_prepare`, `web_state_ready` and `web_drew` as in §3.21. A page's thread must not wait. When a game reads a picture back, the machine stands still in the middle of the field, that run of the player gives no picture and only the sound so far, and the next run goes on once the graphics card has answered. The result is that of the other platforms, bit for bit. Final Fantasy X needs 13 such runs, about 0.2 s, for the picture behind its pause.
+  - *Limits*: colours of textures that a game takes from something just drawn are those of one moment before (seen in neither game). A game that reads back in every field would run at about half speed; that is concluded from the design, not measured.
+  - *Try it*: the first lines of `examples/web/browser.mjs` say how to build the core and run a game in a hidden Chrome, with pictures, states, cards and speed. It uses the player code of Nostyra Online.
+- **Speed** on a Mac M4 Pro, running and drawing together, average and 99 % of the fields, best of three (16.7 ms is full speed):
+
+  | | translated | interpreter | Chrome |
+  |---|---|---|---|
+  | Berwick Saga, a battle | 4.0 / 4.5 ms | 5.5 / 5.9 ms | 5.9 / 6.6 ms |
+  | Final Fantasy X, a battle | 6.7 / 12.9 ms | **24.7 / 48.7 ms** | 12.6 / 24.6 ms |
+  | the same, the first 10 s after loading a state | 7.0 / 14.4 ms | | 13.8 / 36 ms |
+
+  - Final Fantasy X draws 30 pictures a second: a heavy field and one with next to nothing to do take turns, so two fields together count. In Chrome a pair takes about 26 of 33.3 ms, never more once the code is translated, and the game keeps its full speed and sound. **There is about a fifth to spare: heavy 3D games in a page need a computer not much slower than this one.**
+  - In the first 10 seconds in Chrome about 30 pairs took too long: 98.5 to 98.9 % of the speed, and the sound broke off once at most. The worst field, 82 ms, makes 236 modules. Translating little by little would mean interpreting meanwhile, which is slower still.
+  - The very first start of a new build had single fields of 100 to 240 ms.
+  - Without translated code, as on iOS, light games have a chance, Final Fantasy X has none. No phone was measured.
+  - A page takes 440 to 500 MB, 170 to 174 MB of it the core, and the browser's graphics process 120 to 145 MB.
+- Chosen here or concluded from games, because no public document says it:
+  - Channels of the scratchpad keep the bus, and the main processor waits when it reaches for a register (concluded from ps2tek and the films of Final Fantasy X).
+  - 768 cycles for a macroblock, 4 MB a second for the drive, 74 cycles of the other processor for a byte on the serial port.
+  - The step of `IDEC` is a code that has to be looked up, and weights follow the place in the second scanning order, as the MPEG standard has it. PCEE2 does otherwise; neither game uses that order.
+  - Texture formats without a name in the manuals count as the known one beside them. That is known for number 9 only, from Final Fantasy X.
+- Not clear: music in battles of Berwick Saga runs about 0.6 % slower than in PCEE2, while our timer ticks exactly as the game sets it. In Final Fantasy X the turns of a battle come in another order than in PCEE2; that may be its random numbers, which depend on the time. There was no console to compare with.
+- Not there:
+  - A card for games that use the card module built into the console: they are told that there is none. Both test games bring their own.
+  - The second card slot, multitaps, USB devices, network, changing discs, larger drawing than the console's.
+  - The sound chip's end marks written by programs, and its capture areas.
+- **Tried with two games**, Berwick Saga (Japanese) and Final Fantasy X (American), by programs that press buttons, up to battles, saving and loading; pictures and sound compared with PCEE2 from the outside. Nobody has played them by hand. Not tried: Windows (not even compiled), Linux, real Intel and AMD processors (only Rosetta), Safari, Firefox, phones, PAL discs, games on CD, 480p and more.
+- Tests:
+  - `cargo test --release -p nostyra-ps2`: random programs run both ways, for both processors' units, and arithmetic against exact calculation. x86-64 on a Mac: `--target x86_64-apple-darwin` with `ROSETTA_ADVERTISE_AVX=1`. WebAssembly in Node: `examples/web/run-tests.mjs`.
+  - `examples/play` presses buttons and saves pictures and sound, `examples/live` takes orders while it runs, `examples/states` compares states between machines, `examples/bench` measures, `examples/heavy` is a heavy scene of our own.
+  - `test-assets/roms/nostyra-test-ps2.elf` and `.iso`, the programs that PCEE2's suite runs too.
+- Written from public descriptions of the hardware (ps2tek, the documents of the processors, ps2sdk as a description of calls) and from what games do. PCEE2 is compared only from the outside; no code of another emulator and nothing of a console's system is used.
+
 ## 4. Launcher ↔ Runner IPC (M1)
 Contract in `crates/ipc-protocol`; launcher side in `crates/runner-session` (Tauri-free).
 - Launcher spawns `nostyra-runner --core --rom --system <id> --content-sha1 <sha1> --data-dir <data> --ipc` (explicit args, no shell,
