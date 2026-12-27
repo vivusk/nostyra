@@ -16,6 +16,8 @@ mod ipc;
 mod kd;
 mod messages;
 pub mod nand;
+#[cfg(test)]
+mod order_tests;
 mod partition;
 pub mod radio;
 mod saves;

@@ -244,6 +244,10 @@ fn compare(model: Model, seed: u64, without: &[bool]) -> (Option<String>, u32) {
     }
     let (a, b) = (&slow.cpu, &fast.cpu);
     let mut found = Vec::new();
+    // Without this the interpreter could be compared with itself.
+    if fast.jit.as_ref().is_none_or(|jit| jit.work.blocks == 0) {
+        found.push("nothing was translated".into());
+    }
     if slow.cache != fast.cache {
         found.push("the locked cache".into());
     }
@@ -339,6 +343,12 @@ fn it_does_so_in_the_second_memory() {
 /// Gives how many programs came to their end.
 fn compare_many(model: Model, programs: u64) -> u32 {
     if translator().is_none() {
+        // On other machines than these the interpreter is what there is.
+        let must = cfg!(any(
+            all(target_arch = "aarch64", unix),
+            target_arch = "wasm32"
+        ));
+        assert!(!must, "there should be a translator here");
         // See `special_values`.
         eprintln!("no translated code on this machine: nothing is compared");
         return u32::MAX;

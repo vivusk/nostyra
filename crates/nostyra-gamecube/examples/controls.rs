@@ -54,7 +54,7 @@ fn input(script: &str, field: u64) -> Input {
 
 fn save(path: &str, pixels: &[u32], size: [usize; 2]) -> std::io::Result<()> {
     let mut file = std::io::BufWriter::new(std::fs::File::create(path)?);
-    write!(file, "P6 {} {} 255\n", size[0], size[1])?;
+    writeln!(file, "P6 {} {} 255", size[0], size[1])?;
     pixels
         .iter()
         .try_for_each(|pixel| file.write_all(&pixel.to_be_bytes()[1..]))

@@ -4,8 +4,10 @@ use crate::wii::ios::Open;
 const TITLE: u64 = 0x0001_0000_534D_4E45;
 
 fn ios() -> Ios {
-    let mut ios = Ios::default();
-    ios.title = TITLE;
+    let mut ios = Ios {
+        title: TITLE,
+        ..Ios::default()
+    };
     ios.make_folders();
     ios
 }

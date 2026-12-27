@@ -180,10 +180,9 @@ impl Saves {
         }
         self.quiet = self.quiet.saturating_add(1);
         let is_due = match self.quiet {
-            SETTLED => !ios.writes(),
             LEFT_OPEN => true,
-            // It was open then.
-            SETTLED..LEFT_OPEN => self.quiet % SETTLED == 0 && !ios.writes(),
+            // Again if it was open the first time.
+            SETTLED..LEFT_OPEN => self.quiet.is_multiple_of(SETTLED) && !ios.writes(),
             _ => false,
         };
         is_due.then(|| self.write(ios)).flatten()
@@ -250,10 +249,11 @@ impl Saves {
 fn write_file(path: &Path, data: &[u8]) -> std::io::Result<()> {
     let mut new = path.to_owned().into_os_string();
     new.push(".tmp");
-    let mut file = std::fs::File::create(&new)?;
-    file.write_all(data)?;
-    file.sync_all()?;
-    drop(file);
+    {
+        let mut file = std::fs::File::create(&new)?;
+        file.write_all(data)?;
+        file.sync_all()?;
+    }
     std::fs::rename(&new, path)
 }
 
