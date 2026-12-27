@@ -214,6 +214,22 @@ mod tests {
         state
     }
 
+    /// What each version saves. Once a version is released its number stays: a changed one means
+    /// that states of players can no longer be read.
+    const LAYOUTS: [u64; Console::VERSION as usize] = [0xD916_3098_DFFB_C0C1];
+
+    #[test]
+    fn released_versions_keep_their_layout() {
+        for (version, layout) in (1..).zip(LAYOUTS) {
+            let mut console = console();
+            console.exi.cards = [0, 1].map(|slot| Some(Card::formatted(slot, false)));
+            console.gx.make_room(77);
+            let mut codec = StateCodec::describe(version);
+            console.sync_state(&mut codec, 0);
+            assert_eq!(codec.fingerprint(), layout, "{:#X}", codec.fingerprint());
+        }
+    }
+
     #[test]
     fn a_machine_goes_on_from_its_state() {
         let mut first = console();
