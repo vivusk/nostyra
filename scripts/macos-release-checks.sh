@@ -7,6 +7,7 @@ MACOS_LICENCE_FILES='
 Nostyra-GPL-3.0.txt|GNU GENERAL PUBLIC LICENSE
 rcheevos-MIT.txt|MIT License
 NotoSans-OFL-1.1.txt|SIL OPEN FONT LICENSE
+NotoSansJP-OFL-1.1.txt|2014-2021 Adobe
 FFmpeg-LGPL-2.1.txt|GNU LESSER GENERAL PUBLIC LICENSE
 libretro-database-LICENSE.txt|Attribution-ShareAlike 4.0
 libretro-database-SOURCE.txt|https://github.com/libretro/libretro-database

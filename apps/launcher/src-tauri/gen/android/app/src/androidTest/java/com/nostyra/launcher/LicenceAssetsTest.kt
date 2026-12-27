@@ -12,6 +12,7 @@ class LicenceAssetsTest {
         assertTrue("NOTICE.txt" in names)
         assertTrue("LICENSE-Nostyra.txt" in names)
         assertTrue("LICENSE-NotoSans.txt" in names)
+        assertTrue("LICENSE-NotoSansJP.txt" in names)
         assertTrue("LICENSE-FFmpeg.txt" in names)
         assertTrue("LICENSE-snes9x.txt" in names)
         assertTrue("LICENSE-genesis_plus_gx.txt" in names)

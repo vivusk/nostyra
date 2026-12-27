@@ -6,12 +6,12 @@ MOBILE_LICENCE_FILES='
 NOTICE.txt|Nostyra cores
 LICENSE-Nostyra.txt|GNU GENERAL PUBLIC LICENSE
 LICENSE-NotoSans.txt|SIL OPEN FONT LICENSE
+LICENSE-NotoSansJP.txt|2014-2021 Adobe
 LICENSE-FFmpeg.txt|GNU LESSER GENERAL PUBLIC LICENSE
 LICENSE-rcheevos.txt|MIT License
 LICENSE-libretro-database.txt|Attribution-ShareAlike 4.0
 LICENSE-slang-shaders.txt|https://github.com/libretro/slang-shaders
 THIRD-PARTY-RUST.txt|- tauri
-THIRD-PARTY-RUST.txt|- fontdue
 THIRD-PARTY-NPM.txt|react-dom
 '
 

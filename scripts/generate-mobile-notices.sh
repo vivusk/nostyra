@@ -2,7 +2,7 @@
 # Generates the licence texts that only a release of a phone app carries, into
 # apps/launcher/src-tauri/<ios | android>-notices. Run it after npm ci in apps/launcher.
 # Usage: scripts/generate-mobile-notices.sh <ios | android>
-# What every build carries (NOTICE.txt, the licences of Nostyra, the bundled cores, and the font
+# What every build carries (NOTICE.txt, the licences of Nostyra, the bundled cores, and the fonts
 # and the ATRAC3+ decoder of the PSP core) is in tauri.ios.conf.json and in the coreNotices task of build.gradle.kts.
 set -euo pipefail
 

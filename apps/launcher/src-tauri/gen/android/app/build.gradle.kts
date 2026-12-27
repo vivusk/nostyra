@@ -198,9 +198,12 @@ val coreNotices by tasks.registering(Sync::class) {
     from(layout.projectDirectory.file("../../../../../../LICENSE")) {
         rename { "LICENSE-Nostyra.txt" }
     }
-    // The font in our PSP core.
+    // The fonts in our PSP core.
     from(layout.projectDirectory.file("../../../../../../assets/fonts/OFL.txt")) {
         rename { "LICENSE-NotoSans.txt" }
+    }
+    from(layout.projectDirectory.file("../../../../../../assets/fonts/OFL-NotoSansJP.txt")) {
+        rename { "LICENSE-NotoSansJP.txt" }
     }
     // The ATRAC3+ decoder in our PSP core, ported from FFmpeg.
     from(layout.projectDirectory.file("../../../../../../crates/nostyra-psp/src/atrac3plus/LICENSE.LGPL-2.1.txt")) {

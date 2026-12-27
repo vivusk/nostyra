@@ -81,6 +81,9 @@ shaders\ - CRT / LCD presets from libretro/slang-shaders, unmodified, each file 
   slang-shaders-SOURCE.txt. https://github.com/libretro/slang-shaders
 Noto Sans fonts (embedded in nostyra-runner.exe and nostyra_psp_libretro.dll) - SIL OFL-1.1:
   NotoSans-OFL-1.1.txt.
+Japanese letters (in nostyra_psp_libretro.dll), a modified version of Noto Sans JP,
+  Copyright (c) 2014-2021 Adobe (http://www.adobe.com/) - SIL OFL-1.1: NotoSansJP-OFL-1.1.txt.
+  https://github.com/notofonts/noto-cjk
 ATRAC3+ decoder (in nostyra_psp_libretro.dll), ported to Rust from FFmpeg n8.0,
   Copyright (c) 2006-2013 Maxim Poliakovski, Copyright (c) 2006-2008 Benjamin Larsson -
   LGPL-2.1-or-later: FFmpeg-LGPL-2.1.txt. Source: crates/nostyra-psp/src/atrac3plus.

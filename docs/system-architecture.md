@@ -1627,7 +1627,7 @@ OPFS, desktop migrations unchanged); the desktop `nostyra.db` is never opened.
   wasm build, EmulatorJS fetch (sha256), DAT copy, licence notices (`public/notices/`: Nostyra
   GPL-3.0, `GPL-2.0.txt` + `Handy-zlib.txt` from `third-party/core-licences/` (M17: the Stella 2014 and Handy
   archives ship no `license.txt`), cargo-about for `wasm32` over `crates/web-bindings` and every own core with crates of its own, by
-  `scripts/generate-rust-notices.mjs` with `about-parts.hbs`; the licences of Noto Sans and of FFmpeg's ATRAC3+ decoder, both in the PSP core; npm notices
+  `scripts/generate-rust-notices.mjs` with `about-parts.hbs`; the licences of Noto Sans, Noto Sans JP and FFmpeg's ATRAC3+ decoder, both in the PSP core; npm notices
   `--web` without Tauri), `npm run build:web`, `check-web-bundle`, then writes
   `dist/nostyra-web-<version>/` = `play/` (served at nostyra.com/play/, ~50 MB / ~190 files),
   `vercel.headers.json`, `DEPLOY.md` (= `docs/web-edition-deploy-guide.md`), `build-info.json`,

@@ -60,6 +60,8 @@ The crates are listed in scripts/own-cores.txt:
 bash scripts/build-ios-own-cores.sh
 The PSP core also contains the font Noto Sans (Copyright 2022 The Noto Project Authors,
 https://github.com/notofonts/latin-greek-cyrillic), SIL Open Font License 1.1 (LICENSE-NotoSans.txt).
+Its Japanese letters are a modified version of Noto Sans JP (© 2014-2021 Adobe (http://www.adobe.com/),
+https://github.com/notofonts/noto-cjk), SIL Open Font License 1.1 (LICENSE-NotoSansJP.txt).
 Its decoder for ATRAC3+ sound is ported to Rust from FFmpeg n8.0 (https://ffmpeg.org):
 Copyright (c) 2006-2013 Maxim Poliakovski, Copyright (c) 2006-2008 Benjamin Larsson, GNU Lesser
 General Public License 2.1 or later (LICENSE-FFmpeg.txt). Source: crates/nostyra-psp/src/atrac3plus.

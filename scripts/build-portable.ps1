@@ -108,6 +108,7 @@ New-Item -ItemType Directory -Force $licenses | Out-Null
 Copy-Item (Join-Path $repoRoot 'LICENSE') (Join-Path $licenses 'Nostyra-GPL-3.0.txt')
 Copy-Item (Join-Path $repoRoot 'third-party\rcheevos\LICENSE') (Join-Path $licenses 'rcheevos-MIT.txt')
 Copy-Item (Join-Path $repoRoot 'assets\fonts\OFL.txt') (Join-Path $licenses 'NotoSans-OFL-1.1.txt')
+Copy-Item (Join-Path $repoRoot 'assets\fonts\OFL-NotoSansJP.txt') (Join-Path $licenses 'NotoSansJP-OFL-1.1.txt')
 Copy-Item (Join-Path $repoRoot 'crates\nostyra-psp\src\atrac3plus\LICENSE.LGPL-2.1.txt') (Join-Path $licenses 'FFmpeg-LGPL-2.1.txt')
 # Bundled data: libretro-database (CC-BY-SA-4.0) and slang-shaders (per-file headers).
 Copy-Item (Join-Path $database 'LICENSE') (Join-Path $licenses 'libretro-database-LICENSE.txt')

@@ -52,8 +52,9 @@ copyFileSync(join(repo, "LICENSE"), join(notices, "Nostyra-GPL-3.0.txt"));
 for (const text of ["GPL-2.0.txt", "Handy-zlib.txt"]) {
   copyFileSync(join(repo, "third-party", "core-licences", text), join(notices, text));
 }
-// The font of the PSP's system dialogs, inside our PSP core.
+// The fonts inside our PSP core.
 copyFileSync(join(repo, "assets", "fonts", "OFL.txt"), join(notices, "NotoSans-OFL-1.1.txt"));
+copyFileSync(join(repo, "assets", "fonts", "OFL-NotoSansJP.txt"), join(notices, "NotoSansJP-OFL-1.1.txt"));
 // The ATRAC3+ decoder in our PSP core, ported from FFmpeg.
 copyFileSync(
   join(repo, "crates", "nostyra-psp", "src", "atrac3plus", "LICENSE.LGPL-2.1.txt"),

@@ -97,9 +97,8 @@ check_licence_files "$MOBILE_LICENCE_FILES" "$tmp/assets"
 (cd "$tmp" && zip -qr app.apk assets && mkdir base && cp -R assets base && zip -qr app.aab base)
 check_android_licences "$tmp/app.apk"
 check_android_licences "$tmp/app.aab" base/assets
-grep -v -- '- fontdue' "$tmp/assets/THIRD-PARTY-RUST.txt" > "$tmp/rust.txt"
-mv "$tmp/rust.txt" "$tmp/assets/THIRD-PARTY-RUST.txt"
-reject "THIRD-PARTY-RUST.txt does not contain '- fontdue'" \
+echo '- another crate' > "$tmp/assets/THIRD-PARTY-RUST.txt"
+reject "THIRD-PARTY-RUST.txt does not contain '- tauri'" \
     check_licence_files "$MOBILE_LICENCE_FILES" "$tmp/assets"
 for name in $(cut -d'|' -f1 <<< "$MOBILE_LICENCE_FILES" | awk NF | LC_ALL=C sort -u); do
     licences

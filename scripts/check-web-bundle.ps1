@@ -37,7 +37,7 @@ foreach ($stem in $stems) {
         exit 1
     }
 }
-foreach ($f in 'licences.html', 'browser-gate.js', 'static-page.css', 'notices/Nostyra-GPL-3.0.txt', 'notices/NotoSans-OFL-1.1.txt', 'notices/FFmpeg-LGPL-2.1.txt', 'notices/THIRD-PARTY-RUST.txt', 'notices/THIRD-PARTY-NPM.txt') {
+foreach ($f in 'licences.html', 'browser-gate.js', 'static-page.css', 'notices/Nostyra-GPL-3.0.txt', 'notices/NotoSans-OFL-1.1.txt', 'notices/NotoSansJP-OFL-1.1.txt', 'notices/FFmpeg-LGPL-2.1.txt', 'notices/THIRD-PARTY-RUST.txt', 'notices/THIRD-PARTY-NPM.txt') {
     if (-not (Test-Path (Join-Path $dist $f))) {
         Write-Error "dist-web/$f missing: build with scripts/build-web.* (writes public/notices/)"
         exit 1

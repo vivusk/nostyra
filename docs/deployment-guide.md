@@ -698,7 +698,7 @@ Writes `dist\Nostyra-<version>-windows-x64-portable.zip`: `Nostyra.exe`,
 `nostyra-runner.exe`, [Nostyra's own cores](#nostyras-own-cores-in-a-release)
 (`nostyra_*_libretro.dll`), the Visual C++ runtime DLLs the runner needs (copied app-local
 from `System32`), `libretro-database\`, `shaders\`, `licenses\` (Nostyra's GPL-3.0, the rcheevos MIT
-licence, the Noto Sans OFL-1.1 text, the LGPL-2.1 of FFmpeg for the ATRAC3+ decoder, the libretro-database `LICENSE` / `SOURCE.txt` and slang-shaders
+licence, the OFL-1.1 texts of Noto Sans and Noto Sans JP, the LGPL-2.1 of FFmpeg for the ATRAC3+ decoder, the libretro-database `LICENSE` / `SOURCE.txt` and slang-shaders
 `SOURCE.txt`, plus generated notices: `THIRD-PARTY-RUST.txt` from [cargo-about](https://github.com/EmbarkStudios/cargo-about)
 0.9.2 with `about.toml` / `about.hbs`, `THIRD-PARTY-NATIVE.txt` from `scripts/generate-native-notices.ps1` (SDL3,
 glslang, SPIRV-Cross, SQLite, VC++ runtime) and `THIRD-PARTY-NPM.txt` from `scripts/generate-npm-notices.mjs`),
