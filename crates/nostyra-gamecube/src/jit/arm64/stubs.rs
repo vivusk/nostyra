@@ -2,10 +2,12 @@
 
 use std::mem::offset_of;
 
-use super::asm::{Asm, Cond, Hole, Reg, SP, ZR};
-use super::memory::Calls;
+use super::asm::{Asm, Cond, Hole, SP, ZR};
 use crate::bus::{CACHE_BYTES, RAM_BYTES};
 use crate::cpu::Cpu;
+use crate::jit::memory::Calls;
+use crate::jit::regs::Reg;
+use crate::jit::{STALE, WAITS};
 
 /// Registers with a fixed use.
 pub const CPU: Reg = 19;
@@ -48,10 +50,6 @@ pub struct Stubs {
     /// Makes the bits of a single from a double in register 0, as `stfs` does it.
     pub cut: usize,
 }
-
-/// Why translated code came back, if not for the time.
-pub const WAITS: u64 = 1;
-pub const STALE: u64 = 2;
 
 pub fn build(asm: &mut Asm, calls: &Calls) -> Stubs {
     let mut stubs = Stubs::default();

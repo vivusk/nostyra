@@ -35,15 +35,77 @@ pub fn to_integer(value: f64, rounding: u32) -> u32 {
     rounded as i32 as u32
 }
 
+/// The arithmetic of doubles, see `settled`.
+pub fn add(a: f64, b: f64) -> f64 {
+    settled(a + b, [a, b])
+}
+
+pub fn subtract(a: f64, b: f64) -> f64 {
+    settled(a - b, [a, b])
+}
+
+pub fn multiply(a: f64, b: f64) -> f64 {
+    settled(a * b, [a, b])
+}
+
+pub fn divide(a: f64, b: f64) -> f64 {
+    settled(a / b, [a, b])
+}
+
+/// One divided by the square root, as `frsqrte` estimates it.
+pub fn inverse_root(b: f64) -> f64 {
+    settled(1.0 / b.sqrt(), [b])
+}
+
 /// `fmadd` and its kin: one rounding.
 pub fn multiply_add(a: f64, c: f64, b: f64) -> f64 {
-    a.mul_add(c, b)
+    settled(a.mul_add(c, b), [b, a, c])
 }
 
 /// `fnmadd` and its kin: the sign turns after rounding. Kept apart for the compiler, which
 /// otherwise makes one instruction of both that gives +0 where the console gives -0.
 pub fn negative_multiply_add(a: f64, c: f64, b: f64) -> f64 {
-    -std::hint::black_box(a.mul_add(c, b))
+    -std::hint::black_box(multiply_add(a, c, b))
+}
+
+/// The result of a calculation with some operands: as the processor gives it on ARM.
+#[cfg(not(target_arch = "x86_64"))]
+#[inline(always)]
+fn settled<const N: usize>(result: f64, _operands: [f64; N]) -> f64 {
+    result
+}
+
+/// The result of a calculation with some operands. What is no number has many forms, and
+/// processors of the x86 family choose others than ARM's. Saved states are to go on the
+/// same everywhere, so here is ARM's rule. Translated code leaves these cases to this.
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+fn settled<const N: usize>(result: f64, operands: [f64; N]) -> f64 {
+    if result.is_nan() {
+        no_number(&operands)
+    } else {
+        result
+    }
+}
+
+/// A signalling operand goes before a quiet one, then the first; without any, there is one
+/// form for all. A quiet first summand gives way to infinity times 0.
+#[cfg(target_arch = "x86_64")]
+#[cold]
+fn no_number(operands: &[f64]) -> f64 {
+    const QUIET: u64 = 1 << 51;
+    const OWN: f64 = f64::from_bits(0x7FF8_0000_0000_0000);
+    let quiet = |value: f64| value.to_bits() & QUIET != 0;
+    let mut found = operands.iter().copied().filter(|value| value.is_nan());
+    if let Some(loud) = found.clone().find(|value| !quiet(*value)) {
+        return f64::from_bits(loud.to_bits() | QUIET);
+    }
+    if let [_, a, c] = *operands {
+        if a.is_infinite() && c == 0.0 || a == 0.0 && c.is_infinite() {
+            return OWN;
+        }
+    }
+    found.next().unwrap_or(OWN)
 }
 
 /// What kind of number a result is, as the five bits of the status register that say so.

@@ -1,29 +1,45 @@
 //! Translates the console's code into this machine's, a block at a time. Everything here
 //! can be thrown away at any moment: saved states never contain any of it.
 
-mod asm;
-mod floating;
-mod integer;
+#[cfg(target_arch = "aarch64")]
+mod arm64;
 mod memory;
 mod regs;
-mod stubs;
-mod translate;
+#[cfg(target_arch = "x86_64")]
+mod x64;
 
 use std::collections::HashMap;
 
 use crate::bus::RAM_BYTES;
 use crate::console::{Console, CYCLES_PER_INSTRUCTION};
-use asm::Asm;
+#[cfg(target_arch = "aarch64")]
+use arm64 as machine;
+use machine::{Stubs, Translator, Unit, LARGEST_BLOCK};
 use memory::CodeMemory;
-use stubs::{Stubs, STALE, WAITS};
-use translate::Translator;
+#[cfg(target_arch = "x86_64")]
+use x64 as machine;
 
-/// Room for translated code, in instructions of this machine.
-const ROOM: usize = 16 << 20;
-/// More than any block needs.
-const LARGEST_BLOCK: usize = 16 << 10;
+/// Room for translated code, in units: instructions of a machine where all have the same
+/// length, or bytes.
+const ROOM: usize = (64 << 20) / UNIT;
+const UNIT: usize = size_of::<Unit>();
 /// Entries of the table: one for every instruction that memory can hold.
 const ENTRIES: usize = 8 << 20;
+
+/// Why translated code came back, if not for the time: a round of a loop that only waits
+/// is over, or a block's code is not what it was.
+const WAITS: u64 = 1;
+const STALE: u64 = 2;
+
+/// A block of the console's code, translated.
+struct Block {
+    code: Vec<Unit>,
+    /// Branches to blocks that did not exist yet: the block's address, and the place of
+    /// the branch.
+    links: Vec<(u32, usize)>,
+    /// Instructions of the console in it.
+    length: u32,
+}
 
 /// What the translator did, for measuring.
 #[derive(Default, Clone, Copy, Debug)]
@@ -54,13 +70,15 @@ fn entry(pc: u32) -> usize {
 }
 
 impl Jit {
-    /// `None` where a program may not make code.
+    /// `None` where a program may not make code, or for a processor that is too old.
     pub fn new() -> Option<Self> {
+        if !machine::ready() {
+            return None;
+        }
         let mut memory = CodeMemory::new(ROOM)?;
-        let mut asm = Asm::default();
-        let stubs = stubs::build(&mut asm, &memory::calls());
-        memory.write(0, &asm.code);
-        let free = asm.code.len();
+        let (code, stubs) = machine::stubs(&memory::calls());
+        memory.write(0, &code);
+        let free = code.len();
         Some(Self {
             memory,
             stubs,
@@ -79,7 +97,7 @@ impl Jit {
         while console.cpu.slice > 0 {
             self.forget_changed(console);
             let pc = console.cpu.pc;
-            let mut at = self.table[entry(pc)] as usize / 4;
+            let mut at = self.table[entry(pc)] as usize / UNIT;
             if at == 0 {
                 match self.translate(console) {
                     Some(new) => at = new,
@@ -107,20 +125,20 @@ impl Jit {
     }
 
     fn translate(&mut self, console: &Console) -> Option<usize> {
-        if self.free + LARGEST_BLOCK > self.memory.words() {
+        if self.free + LARGEST_BLOCK > self.memory.units() {
             self.clear();
         }
         let at = self.free;
         let table = &self.table;
         let known = |pc: u32| match table[entry(pc)] {
             0 => None,
-            offset => Some(offset as usize / 4),
+            offset => Some(offset as usize / UNIT),
         };
         let block = Translator::new(console, &self.stubs, &known, at).block()?;
         let pc = console.cpu.pc;
         self.memory.write(at, &block.code);
         self.free += block.code.len();
-        self.table[entry(pc)] = at as u32 * 4;
+        self.table[entry(pc)] = (at * UNIT) as u32;
         self.filled.push(pc);
         for line in (pc & !31..pc + block.length * 4).step_by(32) {
             if let Some(line) = self.lines.get_mut((line & 0x3FFF_FFFF) as usize / 32) {
@@ -131,9 +149,7 @@ impl Jit {
             self.waiting.entry(goal).or_default().push(at + place);
         }
         for place in self.waiting.remove(&pc).unwrap_or_default() {
-            let mut branch = Asm::default();
-            branch.b_by(at as i64 - place as i64, false);
-            self.memory.write(place, &branch.code);
+            self.memory.write(place, &machine::link(place, at));
         }
         self.work.blocks += 1;
         self.work.instructions += u64::from(block.length);

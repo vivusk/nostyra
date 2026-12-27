@@ -127,7 +127,7 @@ fn main() -> Result<(), String> {
     console.rounds.off = std::env::var("ROUNDS").as_deref() == Ok("0");
     console.gx.recorder.on = gpu.is_some() || drawing.is_some();
     console.dsp.record = std::env::var("SOUND").is_ok();
-    #[cfg(all(target_arch = "aarch64", unix))]
+    #[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", unix)))]
     if std::env::var("JIT").as_deref() != Ok("0") {
         console.jit = nostyra_gamecube::jit::Jit::new().map(Box::new);
     }
@@ -215,7 +215,7 @@ fn main() -> Result<(), String> {
             start = Instant::now();
         }
     }
-    #[cfg(all(target_arch = "aarch64", unix))]
+    #[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", unix)))]
     if let Some(jit) = &console.jit {
         println!("translated: {:?}", jit.work);
     }

@@ -2,12 +2,13 @@
 
 use std::mem::offset_of;
 
-use super::asm::{Cond, Reg, ZR};
+use super::asm::{Cond, ZR};
 use super::stubs::{load_raw, store_raw, AT, CPU, RAM, VALUE};
 use super::translate::{Compared, Goal, Holds, Translator};
 use crate::blocks::NEAR;
 use crate::cpu::Cpu;
 use crate::interp::Op;
+use crate::jit::regs::Reg;
 
 const CARRY: usize = offset_of!(Cpu, ca);
 

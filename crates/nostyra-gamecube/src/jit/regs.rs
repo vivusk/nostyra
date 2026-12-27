@@ -1,6 +1,7 @@
 //! Which register of this machine holds which of the console's while a block runs.
 
-use super::asm::Reg;
+/// A register of this machine, by its number.
+pub type Reg = u32;
 
 #[derive(Clone)]
 pub struct Regs {

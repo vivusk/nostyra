@@ -17,11 +17,11 @@ fn start(path: &str, translate: bool) -> Result<Console, String> {
     console.start_disc(Disc::open(Path::new(path)).map_err(|e| e.to_string())?)?;
     // As with a renderer: copies of the picture leave their marks in memory.
     console.gx.recorder.on = true;
-    #[cfg(all(target_arch = "aarch64", unix))]
+    #[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", unix)))]
     if translate {
         console.jit = nostyra_gamecube::jit::Jit::new().map(Box::new);
     }
-    #[cfg(not(all(target_arch = "aarch64", unix)))]
+    #[cfg(not(any(target_arch = "x86_64", all(target_arch = "aarch64", unix))))]
     let _ = translate;
     Ok(console)
 }
