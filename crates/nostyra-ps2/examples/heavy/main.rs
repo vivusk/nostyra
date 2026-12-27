@@ -3,9 +3,9 @@
 //! second vector unit moves, lights and projects every corner; the graphics chip draws
 //! small textured triangles, some of them see-through.
 //!
-//! `heavy [objects=9000] [triangles=40000] [fields=120] [out=picture.png] [interpreted]
+//! `heavy [objects=30000] [triangles=40000] [layers=0] [fields=120] [out=picture.png] [interpreted]
 //! [no-gpu] [wait]`: `wait` waits for the graphics card after every field, so that the
-//! difference is what it needed.
+//! difference is what it needed. `elf=file` keeps the program for another console.
 
 #[path = "../common/mod.rs"]
 mod common;
@@ -73,8 +73,17 @@ fn main() -> Result<(), String> {
         console.gs.chip = Some(Box::new(Shared(gpu.clone(), number("tell", 0))));
         Some(gpu)
     };
-    scene::load(&mut console, number("triangles", 40_000));
-    program::load(&mut console, number("objects", 9000));
+    let (mut parts, entry) = program::build(number("objects", 30_000));
+    parts.push((
+        scene::LIST,
+        scene::build(number("triangles", 40_000), number("layers", 0)),
+    ));
+    let file = program::file(&parts, entry);
+    if let Some(path) = option("elf") {
+        std::fs::write(path, &file).map_err(|e| e.to_string())?;
+    }
+    let entry = console.load_program_file(&file)?;
+    console.start_program(entry, 0, Vec::new());
 
     let (mut all, mut waits) = (Vec::new(), Vec::new());
     let mut unit = 0.0;

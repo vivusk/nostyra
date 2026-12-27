@@ -2,7 +2,6 @@
 //! graphics, every field.
 
 use super::scene::LIST;
-use nostyra_ps2_libretro::console::Console;
 
 const PROGRAM: u32 = 0x10_0000;
 const OBJECTS: u32 = 0x20_0000;
@@ -125,7 +124,8 @@ fn object(code: &mut Vec<u32>, small: u32) {
     ]);
 }
 
-pub fn load(console: &mut Console, objects: u32) {
+/// The program's parts, each with its place, and where it begins.
+pub fn build(objects: u32) -> (Vec<(u32, Vec<u32>)>, u32) {
     // A small function first: mixes a number in a short loop.
     let mut code = vec![
         i(9, 2, 0, 4),
@@ -140,6 +140,42 @@ pub fn load(console: &mut Console, objects: u32) {
     ];
     let start = PROGRAM + code.len() as u32 * 4;
     let high = |t, at: u32| i(15, t, 0, (at >> 16) as i32);
+    // The system sets the screen up: 525 lines in two fields, each with its own lines.
+    // Nothing is to interrupt the program afterwards. Then all units begin anew.
+    code.extend([
+        i(9, 4, 0, 1),
+        i(9, 5, 0, 2),
+        i(9, 6, 0, 0),
+        i(9, 3, 0, 2),
+        12,
+        16 << 26 | 16 << 21 | 57, // di
+        high(20, 0x1000_0000),
+        i(9, 8, 0, 1),
+        i(9, 9, 0, 0x200),
+        i(43, 8, 20, 0x3000),
+        i(43, 8, 20, 0x3C10),
+        18 << 26 | 6 << 21 | 9 << 16 | 28 << 11, // ctc2
+        i(13, 20, 20, 0xE000u16 as i16 as i32),
+        i(43, 8, 20, 0),
+        high(21, 0x1200_0000),
+    ]);
+    // One circuit, 640 by 448.
+    for (at, value) in [
+        (0x00, 0xFF65),
+        (0x70, 10 << 9),
+        (0x80, 636 | 50 << 12 | 3 << 23 | 2559 << 32 | 447 << 44),
+        (0xE0, 0u64),
+    ] {
+        code.extend([
+            i(15, 8, 0, (value >> 48) as i32),
+            i(13, 8, 8, (value >> 32) as i32),
+            shift(56, 8, 8, 16),
+            i(13, 8, 8, (value >> 16) as i32),
+            shift(56, 8, 8, 16),
+            i(13, 8, 8, value as i32),
+            i(63, 8, 21, at),
+        ]);
+    }
     code.extend([
         // The table, a limit, and D1's registers.
         high(16, 0x60_0000),
@@ -188,16 +224,39 @@ pub fn load(console: &mut Console, objects: u32) {
     to(&mut code, 4, 0, 0, frame);
     code.push(0);
 
-    for (n, word) in code.iter().enumerate() {
-        console.write32(PROGRAM + n as u32 * 4, *word);
-    }
     let mut seed = 99u32;
-    for at in (0..(objects + 1) * 64).step_by(4) {
+    let numbers = (0..(objects + 1) * 16).map(|_| {
         seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        let value = (seed >> 8) as f32 / (1 << 23) as f32 - 1.0;
-        console.write32(OBJECTS + at, value.to_bits());
+        ((seed >> 8) as f32 / (1 << 23) as f32 - 1.0).to_bits()
+    });
+    let numbers = numbers.collect();
+    (vec![(PROGRAM, code), (OBJECTS, numbers)], start)
+}
+
+/// A program file with these parts.
+pub fn file(parts: &[(u32, Vec<u32>)], entry: u32) -> Vec<u8> {
+    let count = parts.len() as u32;
+    let mut at = 52 + count * 32;
+    let mut words = vec![
+        0x464C_457F,
+        0x0001_0101,
+        0,
+        0,
+        8 << 16 | 2,
+        1,
+        entry,
+        52,
+        0,
+        0x2092_4001,
+        32 << 16 | 52,
+        count,
+        0,
+    ];
+    for (to, part) in parts {
+        let size = part.len() as u32 * 4;
+        words.extend([1, at, *to, *to, size, size, 7, 16]);
+        at += size;
     }
-    console.start_program(start, 0, Vec::new());
-    // Nothing is to interrupt it.
-    console.cpu.cop0[12] &= !1;
+    words.extend(parts.iter().flat_map(|(_, part)| part));
+    words.iter().flat_map(|word| word.to_le_bytes()).collect()
 }

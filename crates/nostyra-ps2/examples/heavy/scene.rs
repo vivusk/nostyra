@@ -1,8 +1,6 @@
 //! What the second vector unit and the graphics chip get: a list for the DMA controller
 //! that sends the unit's program, its constants and all strips.
 
-use nostyra_ps2_libretro::console::Console;
-
 pub const LIST: u32 = 0x80_0000;
 const CORNERS: u32 = 48;
 const NOP: u32 = 0x2FF;
@@ -184,8 +182,9 @@ fn colours() -> Vec<[u32; 4]> {
     packet
 }
 
-/// Puts the list into memory.
-pub fn load(console: &mut Console, triangles: u32) {
+/// The list, for the place in memory above. `layers` are see-through sheets over all of
+/// the picture.
+pub fn build(triangles: u32, layers: u32) -> Vec<u32> {
     let mut words = Words::default();
     // BASE 32, OFFSET 400
     words.0.extend([0x0300_0020, 0x0200_0190, 0, 0]);
@@ -293,26 +292,33 @@ pub fn load(console: &mut Console, triangles: u32) {
     }
     words.fill();
 
-    // One link of the list for every piece.
-    let mut at = LIST;
-    let pieces: Vec<&[u32]> = words.0.chunks(60_000).collect();
-    for (i, piece) in pieces.iter().enumerate() {
-        let count = piece.len() as u32 / 4;
-        let kind = if i + 1 == pieces.len() { 7 } else { 1 };
-        console.write32(at, count | kind << 28);
-        for (i, word) in piece.iter().enumerate() {
-            console.write32(at + 16 + i as u32 * 4, *word);
-        }
-        at += 16 + count * 16;
+    for layer in 0..layers {
+        // Every other one from a texture, each at another place.
+        let textured = layer % 2;
+        let tex0 = texture_base(layer % TEXTURES) | 4 << 14 | 0x13 << 20 | 8 << 26 | 8 << 30;
+        let shift = u64::from(layer * 40);
+        words.direct(&settings(&[
+            (0x06, tex0 | COLOURS << 37 | 1 << 61),
+            (0x47, 0x30000),
+            (0x00, u64::from(6 | textured << 4 | 1 << 6 | 1 << 8)),
+            (0x01, 0x1080_7060 + u64::from(layer * 0x50301)),
+            (0x03, shift | shift << 16),
+            (0x05, (2048 - 320) * 16 | (2048 - 224) * 16 << 16),
+            (0x03, (shift + 4000) | (shift + 3000) << 16),
+            (0x05, (2048 + 320) * 16 | (2048 + 224) * 16 << 16),
+            (0x47, 0x50000),
+        ]));
     }
-    println!("list of {} KB", (at - LIST) >> 10);
+    words.fill();
 
-    // Both circuits off but the first; 640 by 448.
-    console.write64(0x1200_0000, 0xFF65);
-    console.write64(0x1200_0020, 1);
-    console.write64(0x1200_0070, 10 << 9);
-    console.write64(
-        0x1200_0080,
-        636 | 50 << 12 | 3 << 23 | 2559 << 32 | 447 << 44,
-    );
+    // One link of the list for every piece.
+    let mut list = Vec::new();
+    let pieces = words.0.chunks(60_000);
+    let count = pieces.len();
+    for (i, piece) in pieces.enumerate() {
+        let kind = if i + 1 == count { 7 } else { 1 };
+        list.extend([piece.len() as u32 / 4 | kind << 28, 0, 0, 0]);
+        list.extend(piece);
+    }
+    list
 }
