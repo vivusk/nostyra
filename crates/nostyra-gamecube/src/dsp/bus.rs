@@ -36,6 +36,8 @@ pub struct Devices {
     pub to_dsp: Mailbox,
     /// The program wants the main processor to look.
     pub interrupt: bool,
+    /// Main memory changed.
+    pub wrote: bool,
     pub accelerator: Accelerator,
     copy_control: u16,
     copy_to: u16,
@@ -53,6 +55,7 @@ impl Default for Devices {
             to_cpu: Mailbox::default(),
             to_dsp: Mailbox::default(),
             interrupt: false,
+            wrote: false,
             accelerator: Accelerator::default(),
             copy_control: 0,
             copy_to: 0,
@@ -173,6 +176,7 @@ impl Core {
             words_from(bus.ram, main, place);
             return;
         }
+        bus.devices.wrote = true;
         let at = main as usize & 0x3FFF_FFFF;
         if let Some(out) = bus.ram.get_mut(at..at + place.len() * 2) {
             for (bytes, word) in out.as_chunks_mut::<2>().0.iter_mut().zip(place) {

@@ -20,6 +20,7 @@ pub mod interp;
 pub mod jit;
 mod paired;
 pub mod record;
+pub mod rounds;
 pub mod scene;
 pub mod shader;
 pub mod texture;

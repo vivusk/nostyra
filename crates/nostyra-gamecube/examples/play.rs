@@ -95,6 +95,7 @@ fn main() -> Result<(), String> {
             Some((at.parse().ok()?, u16::from_str_radix(buttons, 16).ok()?))
         })
         .collect();
+    console.rounds.off = std::env::var("ROUNDS").as_deref() == Ok("0");
     console.gx.recorder.on = gpu.is_some();
     console.dsp.record = std::env::var("SOUND").is_ok();
     #[cfg(all(target_arch = "aarch64", unix))]

@@ -413,6 +413,7 @@ impl Console {
         if !moved {
             return;
         }
+        self.rounds.end();
         let stream = std::mem::take(&mut self.gx.stream);
         let used = self.gx.run(&stream, &mut self.ram, false);
         self.gx.stream = stream;

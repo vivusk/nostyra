@@ -108,6 +108,9 @@ impl Console {
         };
         let too_far = dsp.core.run(&mut bus, cycles as i64);
         dsp.ran_until += (cycles + too_far as u64) * CPU_CYCLES;
+        if std::mem::take(&mut dsp.devices.wrote) {
+            self.rounds.end();
+        }
         if std::mem::take(&mut dsp.devices.interrupt) {
             self.dsp_interrupt(control::DSP_CALLS);
         }

@@ -453,6 +453,7 @@ impl Console {
             }
             339 => self.cpu.gpr[op.d()] = self.read_spr(op.spr()),
             371 => {
+                self.rounds.reached_out = true;
                 let time = self.time_base();
                 self.cpu.gpr[op.d()] = if op.spr() == 269 {
                     (time >> 32) as u32

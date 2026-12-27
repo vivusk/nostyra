@@ -61,6 +61,8 @@ fn main() -> Result<(), String> {
     let fields = number().unwrap_or(100);
     let exact = number().unwrap_or(u64::MAX);
     let (mut slow, mut fast) = (start(&path)?, start(&path)?);
+    // Skipping rounds must change nothing.
+    slow.rounds.off = true;
     fast.jit = Some(Box::new(Jit::new().ok_or("no memory for code")?));
     let mut times = [Duration::ZERO; 2];
     let mut slices = 0u64;

@@ -7,6 +7,7 @@ use crate::dsp::Dsp;
 use crate::exi::Exi;
 use crate::gx::Gx;
 use crate::hw::Hw;
+use crate::rounds::Rounds;
 
 pub const CPU_HZ: u64 = 486_000_000;
 /// The time base and the decrementer count at a quarter of the bus clock.
@@ -61,6 +62,7 @@ pub struct Console {
     pub changed_code: Vec<u32>,
     #[cfg(all(target_arch = "aarch64", unix))]
     pub jit: Option<Box<crate::jit::Jit>>,
+    pub rounds: Rounds,
     /// The longest slice in cycles; short ones are for finding mistakes.
     pub longest_slice: u64,
 }
@@ -85,6 +87,7 @@ impl Console {
             changed_code: Vec::new(),
             #[cfg(all(target_arch = "aarch64", unix))]
             jit: None,
+            rounds: Rounds::default(),
             longest_slice: 100_000,
         };
         console.schedule(Event::Line, CYCLES_PER_LINE);
@@ -148,8 +151,10 @@ impl Console {
             let pc = self.cpu.pc;
             if self.interrupts() != 0 {
                 self.counts.interrupts += 1;
+                self.rounds.end();
                 self.cpu.interrupt(vector::EXTERNAL, pc, 0);
             } else if std::mem::take(&mut self.hw.decrementer_due) {
+                self.rounds.end();
                 self.cpu.interrupt(vector::DECREMENTER, pc, 0);
             }
         }
@@ -158,6 +163,7 @@ impl Console {
         let length = next.saturating_sub(now).min(self.longest_slice);
         self.slice_end = now + length;
         self.cpu.slice = length as i32;
+        self.skip_rounds();
         #[cfg(all(target_arch = "aarch64", unix))]
         if let Some(jit) = self.jit.take() {
             self.jit = Some(jit.run(self));
@@ -192,30 +198,34 @@ impl Console {
     /// Runs the slice one instruction at a time, looking at the time where translated code
     /// does: between blocks.
     fn interpret(&mut self) {
-        while self.cpu.slice > 0 {
-            let start = self.cpu.pc;
-            for done in 1..=LONGEST {
-                let pc = self.cpu.pc;
-                let Some(code) = self.code_at(pc) else {
-                    self.note(|| format!("the program left memory: {pc:08X}"));
+        while self.cpu.slice > 0 && self.interpret_block() {}
+    }
+
+    /// Runs one block. False if the program left memory.
+    pub fn interpret_block(&mut self) -> bool {
+        let start = self.cpu.pc;
+        for done in 1..=LONGEST {
+            let pc = self.cpu.pc;
+            let Some(code) = self.code_at(pc) else {
+                self.note(|| format!("the program left memory: {pc:08X}"));
+                self.idle();
+                return false;
+            };
+            self.cpu.slice -= CYCLES_PER_INSTRUCTION;
+            self.counts.instructions += 1;
+            self.execute(code);
+            if ends_block(code) || self.cpu.pc != pc.wrapping_add(4) || done == LONGEST {
+                if self.cpu.pc == start
+                    && self.cpu.slice > 0
+                    && self.waits(start, pc)
+                    && self.waits_for_memory(start)
+                {
                     self.idle();
-                    return;
-                };
-                self.cpu.slice -= CYCLES_PER_INSTRUCTION;
-                self.counts.instructions += 1;
-                self.execute(code);
-                if ends_block(code) || self.cpu.pc != pc.wrapping_add(4) || done == LONGEST {
-                    if self.cpu.pc == start
-                        && self.cpu.slice > 0
-                        && self.waits(start, pc)
-                        && self.waits_for_memory(start)
-                    {
-                        self.idle();
-                    }
-                    break;
                 }
+                break;
             }
         }
+        true
     }
 
     /// Lets the rest of the slice pass.
@@ -226,6 +236,7 @@ impl Console {
 
     /// Code changed: what was translated of it is not valid any more.
     pub fn forget_code(&mut self, at: u32, _bytes: u32) {
+        self.rounds.reached_out = true;
         self.changed_code.push(at);
     }
 
@@ -236,7 +247,10 @@ impl Console {
             9 => self.cpu.ctr,
             18 => self.cpu.dsisr,
             19 => self.cpu.dar,
-            22 => (self.until(Event::Decrementer) / CYCLES_PER_TICK) as u32,
+            22 => {
+                self.rounds.reached_out = true;
+                (self.until(Event::Decrementer) / CYCLES_PER_TICK) as u32
+            }
             26 => self.cpu.srr0,
             27 => self.cpu.srr1,
             // Version of the processor.
@@ -247,6 +261,7 @@ impl Console {
     }
 
     pub fn write_spr(&mut self, number: u32, value: u32) {
+        self.rounds.reached_out |= matches!(number, 22 | 284 | 285 | 921 | 923);
         match number {
             1 => self.cpu.set_xer(value),
             8 => self.cpu.lr = value,

@@ -36,11 +36,15 @@ macro_rules! access {
         pub fn $write(&mut self, at: u32, value: $type) {
             match self.place(at) {
                 Place::Ram(at) => {
+                    if self.rounds.watching {
+                        self.keep_word(at, $bytes);
+                    }
                     if let Some(b) = self.ram.get_mut(at..at + $bytes) {
                         b.copy_from_slice(&value.to_be_bytes());
                     }
                 }
                 Place::Cache(at) => {
+                    self.rounds.reached_out = true;
                     if let Some(b) = self.cache.get_mut(at..at + $bytes) {
                         b.copy_from_slice(&value.to_be_bytes());
                     }
@@ -80,6 +84,7 @@ impl Console {
     access!(read64, write64, u64, 8);
 
     fn hardware_read(&mut self, at: u32, bytes: u32) -> u64 {
+        self.rounds.reached_out = true;
         if at & 0xFFFF_0000 != HARDWARE {
             if at & 0xF800_0000 != EFB {
                 let pc = self.cpu.pc;
@@ -99,6 +104,7 @@ impl Console {
     }
 
     fn hardware_write(&mut self, at: u32, value: u64, bytes: u32) {
+        self.rounds.reached_out = true;
         if at & !31 == FIFO {
             return self.gather(value, bytes as usize);
         }
@@ -118,6 +124,7 @@ impl Console {
 
     /// A stretch of memory for devices that copy by themselves.
     pub fn ram_block(&mut self, at: u32, bytes: usize) -> Option<&mut [u8]> {
+        self.rounds.end();
         let at = at as usize & 0x3FFF_FFFF;
         self.ram.get_mut(at..at.checked_add(bytes)?)
     }
