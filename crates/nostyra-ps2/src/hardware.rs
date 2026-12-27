@@ -42,6 +42,7 @@ impl Console {
     pub fn read_hardware(&mut self, at: u32, count: u32) -> u64 {
         let at = at & 0x1FFF_FFFF;
         match at >> 24 {
+            0x10 if at >> 8 == 0x10_0020 => self.read_ipu(at) >> (at % 8 * 8),
             0x10 => {
                 let word = self.read_register(at & !3);
                 u64::from(word >> (at % 4 * 8))
@@ -97,6 +98,7 @@ impl Console {
                 self.gs.outgoing.drain(..count);
                 quad(&data)
             }
+            0x1000_7000 => quad(&self.take_from_ipu()),
             _ => Quad([self.read_hardware(at, 8), self.read_hardware(at + 8, 8)]),
         }
     }
@@ -106,7 +108,7 @@ impl Console {
             0x1000_4000 => self.feed_vif(0, &bytes(value)),
             0x1000_5000 => self.feed_vif(1, &bytes(value)),
             0x1000_6000 => self.feed_third_path(&bytes(value)),
-            0x1000_7000 => {}
+            0x1000_7000 => self.feed_ipu(&bytes(value)),
             _ => {
                 self.write_hardware(at, 8, value.0[0]);
                 if at >> 24 & 0x1F != 0x10 {
@@ -175,6 +177,7 @@ impl Console {
         match at {
             0x1000_0000..=0x1000_1FFF => self.write_timer(at, value),
             0x1000_8000..=0x1000_E0FF => self.write_dma(at, value),
+            0x1000_2000..=0x1000_20FF => self.write_ipu(at, value),
             0x1000_3000 if value & 1 != 0 => self.reset_third_path(),
             0x1000_3010 => {
                 self.loose.gif_mode = value;

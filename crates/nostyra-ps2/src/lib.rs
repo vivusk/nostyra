@@ -12,6 +12,7 @@ pub mod float;
 pub mod gif;
 pub mod gs;
 pub mod hardware;
+mod ipu;
 pub mod jit;
 pub mod kernel;
 mod services;

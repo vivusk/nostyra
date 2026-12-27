@@ -197,7 +197,8 @@ impl Console {
             return;
         }
         match number {
-            SIF0..=7 | FROM_IPU | TO_IPU => return self.run_side_channel(number),
+            SIF0..=7 => return self.run_side_channel(number),
+            FROM_IPU | TO_IPU => return self.ipu_goes_on(),
             _ => {}
         }
         let begun = self.vu1_free_at.max(self.now());
@@ -256,6 +257,30 @@ impl Console {
             return;
         }
         self.plan(Event::Dma0 as usize + number, time);
+    }
+
+    /// Whether a channel that moves data bit by bit has some to move.
+    pub fn channel_runs(&self, number: usize) -> bool {
+        self.dma.channels[number].chcr & RUNS != 0
+            && self.dma.ctrl & 1 != 0
+            && self.dma.enable >> 16 & 1 == 0
+            // It is over; that just does not show yet.
+            && self.events[Event::Dma0 as usize + number] == u64::MAX
+    }
+
+    /// Such a channel goes on with its next tag, if it has one.
+    pub fn next_part(&mut self, number: usize) -> bool {
+        let channel = self.dma.channels[number];
+        if channel.chcr >> 2 & 3 != 1 || channel.last {
+            return false;
+        }
+        self.next_tag(number);
+        true
+    }
+
+    pub fn finish_channel(&mut self, number: usize) {
+        let now = self.now();
+        self.plan(Event::Dma0 as usize + number, now + 32);
     }
 
     /// A unit goes on that had stopped; perhaps its channel is over now.

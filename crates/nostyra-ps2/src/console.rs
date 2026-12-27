@@ -7,6 +7,7 @@ use crate::gif::Path;
 use crate::gs::registers::csr;
 use crate::gs::Gs;
 use crate::hardware::{irq, Loose};
+use crate::ipu::Ipu;
 use crate::kernel::Kernel;
 use crate::side::Side;
 use crate::timers::Timer;
@@ -34,6 +35,7 @@ pub enum Event {
     Timer0 = Event::Dma0 as usize + 10,
     Alarm = Event::Timer0 as usize + 4,
     Side,
+    Ipu,
     Count,
 }
 
@@ -74,6 +76,7 @@ pub struct Console {
     pub loose: Loose,
     pub kernel: Kernel,
     pub side: Side,
+    pub ipu: Ipu,
 
     /// The third path to the graphics chip: its state, and data that waits.
     pub third_path: Path,
@@ -137,6 +140,7 @@ impl Console {
             loose: Loose::default(),
             kernel: Kernel::default(),
             side: Side::default(),
+            ipu: Ipu::default(),
             third_path: Path::default(),
             third: Vec::new(),
             third_at: 0,
@@ -233,6 +237,10 @@ impl Console {
         }
     }
 
+    pub fn events_at(&self, event: Event) -> u64 {
+        self.events[event as usize]
+    }
+
     /// Everything whose time has come.
     fn happen(&mut self) {
         let now = self.now();
@@ -244,6 +252,7 @@ impl Console {
             const DMA: usize = Event::Dma0 as usize;
             const TIMER: usize = Event::Timer0 as usize;
             const ALARM: usize = Event::Alarm as usize;
+            const SIDE: usize = Event::Side as usize;
             match event {
                 0 => self.vblank(now),
                 1 => {
@@ -253,7 +262,8 @@ impl Console {
                 DMA..TIMER => self.channel_due(event - DMA),
                 TIMER..ALARM => self.timer_due(event - TIMER),
                 ALARM => self.alarm_due(),
-                _ => self.side_due(),
+                SIDE => self.side_due(),
+                _ => self.ipu_goes_on(),
             }
         }
     }
