@@ -24,6 +24,7 @@ use nostyra_core_kit::{state_fields, StateCodec, StateItem};
 use crate::h264::bits::Bits;
 use crate::h264::Trouble;
 use crate::maths::exp2;
+pub(crate) use synthesis::sync_samples;
 use synthesis::{Channel, BAND};
 
 /// Samples of a side in a block.

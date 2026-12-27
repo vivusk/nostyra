@@ -60,8 +60,8 @@ function check() {
   const films = core.right_films();
   console.log(`${films} of 3 films end alike`);
   const music = core.right_music();
-  console.log(`${music} of 2 pieces of music end alike`);
-  if (wrong.length > 0 || films !== 3 || music !== 2) process.exitCode = 1;
+  console.log(`${music} of 5 pieces of music end alike`);
+  if (wrong.length > 0 || films !== 3 || music !== 5) process.exitCode = 1;
 }
 
 function film() {

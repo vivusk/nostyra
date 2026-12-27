@@ -15,6 +15,9 @@ mod streams;
 #[path = "../tests/atrac3/mod.rs"]
 mod pieces;
 
+#[path = "../tests/atrac3plus/mod.rs"]
+mod plus_pieces;
+
 use std::cell::RefCell;
 use std::io;
 use std::path::Path;
@@ -23,6 +26,7 @@ use std::rc::Rc;
 use content_file_source::{with_source, ContentFile, ContentFileSource, PagedFile, ReadAt};
 use nostyra_core_kit::{Input, Machine, Outputs, SavedState};
 use nostyra_psp_libretro::atrac3::{Decoder as MusicDecoder, Format, SAMPLES};
+use nostyra_psp_libretro::atrac3plus::{Decoder as PlusDecoder, SAMPLES as PLUS_SAMPLES};
 use nostyra_psp_libretro::console::Console;
 use nostyra_psp_libretro::costs::Costs;
 use nostyra_psp_libretro::h264::{Decoder, Picture};
@@ -129,9 +133,9 @@ pub extern "C" fn right_films() -> usize {
 #[unsafe(no_mangle)]
 pub extern "C" fn right_music() -> usize {
     let pieces = pieces::PIECES.into_iter();
-    pieces
-        .filter(|&(file, _, format, hash)| pieces::decode(file, format).1 == hash)
-        .count()
+    let pieces = pieces.filter(|&(file, _, format, hash)| pieces::decode(file, format).1 == hash);
+    let plus = plus_pieces::PIECES.into_iter();
+    pieces.count() + plus.filter(|piece| piece.decode().1 == piece.hash).count()
 }
 
 /// Decodes the film in the buffer, and gives the sum of its pictures.

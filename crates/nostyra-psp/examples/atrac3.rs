@@ -1,10 +1,11 @@
-//! Decodes music in ATRAC3 to samples of 16 bits, to compare with other decoders:
+//! Decodes music in ATRAC3 or ATRAC3+ to samples of 16 bits, to compare with other decoders:
 //! `atrac3 <file.at3> <samples.raw>`.
 
 use std::error::Error;
 use std::fs;
 
 use nostyra_psp_libretro::atrac3::{Decoder, Format};
+use nostyra_psp_libretro::atrac3plus::Decoder as PlusDecoder;
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut arguments = std::env::args().skip(1);
@@ -21,10 +22,17 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     let data = file.windows(4).position(|name| name == b"data");
     let data = &file[data.ok_or("no data")? + 8..];
-    let mut decoder = Decoder::default();
+    let is_plus = half(20) == 0xFFFE;
+    let (mut decoder, mut plus) = (Decoder::default(), PlusDecoder::default());
     let (mut samples, mut damaged) = (Vec::new(), 0);
     for block in data.chunks_exact(format.block as usize) {
-        let (result, block) = decoder.decode(format, block);
+        let (result, block) = if is_plus {
+            let (result, block) = plus.decode(format.is_single, block);
+            (result, block.to_vec())
+        } else {
+            let (result, block) = decoder.decode(format, block);
+            (result, block.to_vec())
+        };
         damaged += u32::from(result.is_err());
         samples.extend(
             block

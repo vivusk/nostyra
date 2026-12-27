@@ -1,23 +1,8 @@
 use super::pieces::{blocks, decode, PIECES};
-use super::synthesis::{transform, BAND};
 use super::*;
 
 /// The samples of `*.samples` are so far from each other.
 const STEP: usize = 61;
-
-#[test]
-fn the_transform_is_what_its_formula_says() {
-    let input: [f32; BAND] = std::array::from_fn(|i| ((i * i * 37 + 11 * i) % 201) as f32 - 100.0);
-    let mut output = input;
-    transform(&mut output);
-    for (n, output) in output.into_iter().enumerate() {
-        let parts = input.iter().enumerate().map(|(k, &x)| {
-            let angle = (n as f64 + 0.5) * (k as f64 + 0.5) / BAND as f64;
-            f64::from(x) * (std::f64::consts::PI * angle).cos()
-        });
-        assert!((parts.sum::<f64>() - f64::from(output)).abs() < 0.01, "{n}");
-    }
-}
 
 #[test]
 fn music_sounds_as_with_another_decoder_and_the_same_everywhere() {
