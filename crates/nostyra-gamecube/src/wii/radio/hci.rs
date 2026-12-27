@@ -1,7 +1,7 @@
 //! Commands to the Bluetooth chip and the events that answer them. The numbers are those of the
 //! Core Specification 2.0, volume 2, part E, chapter 7.
 
-use super::link::{self, State};
+use super::link::{self, Link, State};
 use super::{remote, Radio};
 
 /// Events.
@@ -65,19 +65,27 @@ impl Radio {
             .position(|link| link.address[..] == *address)
     }
 
-    /// A remote that is held and not connected calls, once the console listens.
+    /// A remote that is held and not connected calls, once the console listens. They come one
+    /// after the other: programs count players in the order in which they are connected.
     pub(super) fn call_console(&mut self, number: usize) {
-        let link = &mut self.links[number];
-        if link.remote.held.is_none() {
+        let (before, rest) = self.links.split_at_mut(number);
+        let link = &mut rest[0];
+        let Some(held) = link.remote.held else {
             if link.is_connected() {
                 // Its batteries are gone.
                 let [low, high] = link.handle().to_le_bytes();
                 link.end();
                 self.event(DISCONNECTED, &[0, low, high, 0x08]);
+            } else if link.state == State::Asleep {
+                link.state = State::Away;
             }
             return;
+        };
+        if link.state == State::Asleep && held.buttons != 0 {
+            link.state = State::Away;
         }
-        if self.listens && link.state == State::Away {
+        let is_next = !before.iter().any(Link::is_on_the_way);
+        if self.listens && link.state == State::Away && is_next {
             link.state = State::Calling;
             let mut parameters = link.address.to_vec();
             parameters.extend(remote::CLASS);
@@ -117,7 +125,7 @@ impl Radio {
             0x0406 => match connected {
                 Some(number) => {
                     self.begun(command, 0);
-                    self.links[number].end();
+                    self.links[number].send_away();
                     self.event(DISCONNECTED, &[0, handle[0], handle[1], ENDED_BY_US]);
                 }
                 None => self.begun(command, NO_CONNECTION),
@@ -132,7 +140,7 @@ impl Radio {
             0x040A => {
                 self.begun(command, 0);
                 if let Some(number) = called {
-                    self.links[number].end();
+                    self.links[number].send_away();
                 }
             }
             // The key of a remote, or none. Every key is right.
@@ -224,7 +232,7 @@ impl Radio {
                 self.complete(command, &result);
             }
             0x0C03 => {
-                self.links.iter_mut().for_each(link::Link::end);
+                self.links.iter_mut().for_each(Link::end);
                 self.listens = false;
                 self.data.packets.clear();
                 self.complete(command, &[0]);
@@ -333,5 +341,71 @@ impl Radio {
             self.event(ROLE, &parameters);
         }
         self.data.push(calls);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wii::radio::remote::{button, Held};
+
+    /// The remote whose call waits for an answer.
+    fn caller(radio: &mut Radio) -> Option<usize> {
+        (0..4).for_each(|number| radio.call_console(number));
+        let calling = |link: &Link| link.state == State::Calling;
+        assert!(radio.links.iter().filter(|link| calling(link)).count() <= 1);
+        radio.links.iter().position(calling)
+    }
+
+    fn accept(radio: &mut Radio, number: usize) {
+        let mut command = vec![0x09, 0x04, 7];
+        command.extend(radio.links[number].address);
+        command.push(1);
+        radio.command(&command);
+        assert!(radio.links[number].is_connected());
+    }
+
+    #[test]
+    fn remotes_come_in_the_order_of_their_players() {
+        let mut radio = Radio::default();
+        for number in [0, 2, 3] {
+            radio.hold(number, Some(Held::default()));
+        }
+        assert_eq!(caller(&mut radio), None);
+        radio.command(&[0x1A, 0x0C, 1, 2]);
+        for number in [0, 2, 3] {
+            assert_eq!(caller(&mut radio), Some(number));
+            accept(&mut radio, number);
+            // The next one waits until this one has its lamp.
+            assert_eq!(caller(&mut radio), None);
+            radio.links[number].remote.order(&[0x11, 0x10]);
+        }
+        assert_eq!(caller(&mut radio), None);
+    }
+
+    #[test]
+    fn a_remote_that_was_sent_away_calls_again_after_a_button() {
+        let mut radio = Radio::default();
+        radio.hold(0, Some(Held::default()));
+        radio.hold(1, Some(Held::default()));
+        radio.command(&[0x1A, 0x0C, 1, 2]);
+        assert_eq!(caller(&mut radio), Some(0));
+        accept(&mut radio, 0);
+        let [low, high] = radio.links[0].handle().to_le_bytes();
+        radio.command(&[0x06, 0x04, 3, low, high, 0x13]);
+        // It keeps nobody else waiting.
+        assert_eq!(caller(&mut radio), Some(1));
+        accept(&mut radio, 1);
+        radio.links[1].remote.order(&[0x11, 0x20]);
+        assert_eq!(caller(&mut radio), None);
+        let buttons = button::A;
+        radio.hold(
+            0,
+            Some(Held {
+                buttons,
+                ..Held::default()
+            }),
+        );
+        assert_eq!(caller(&mut radio), Some(0));
     }
 }

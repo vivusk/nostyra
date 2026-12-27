@@ -281,7 +281,7 @@ impl Pack for Remote {
 
 impl Pack for Link {
     fn pack(&mut self, bag: &mut Bag<'_>) {
-        const STATES: [State; 3] = [State::Away, State::Calling, State::Connected];
+        const STATES: [State; 4] = [State::Away, State::Calling, State::Connected, State::Asleep];
         let state = STATES.iter().position(|state| *state == self.state);
         let mut state = state.unwrap_or(0) as u8;
         bag.item(&mut state);

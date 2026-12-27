@@ -38,6 +38,8 @@ pub enum State {
     /// The console was called and did not answer yet.
     Calling,
     Connected,
+    /// The console sent it away: it calls again when somebody presses a button.
+    Asleep,
 }
 
 #[derive(Clone, Copy, Default, Debug)]
@@ -126,6 +128,22 @@ impl Link {
         self.channels = Default::default();
         self.message.clear();
         self.remote.start_over();
+    }
+
+    /// The console ends the connection.
+    pub fn send_away(&mut self) {
+        self.end();
+        self.state = State::Asleep;
+    }
+
+    /// It calls, or it is connected and the console did not say yet which player it is.
+    pub fn is_on_the_way(&self) -> bool {
+        match self.state {
+            State::Calling => true,
+            State::Connected => self.remote.lamps == 0,
+            State::Away => self.remote.held.is_some(),
+            State::Asleep => false,
+        }
     }
 
     /// Connected: the remote asks for the first channel.
