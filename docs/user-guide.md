@@ -941,10 +941,10 @@ web it is the only core of the system.
   the stick of a controller is not read, so play with the touch stick.
 - **Speed**: the desktop draws with several threads, a browser gives the core one thread only. Heavy games may be slower
   than on the console on phones and in the browser.
-- **Letters can look different.** Games that use the fonts of the console get letters from the free font Noto Sans. Japanese and
-  Korean letters of these fonts show as `_`. Games that draw their own letters are not affected.
+- **Letters can look different.** Games that use the fonts of the console get letters from the free fonts Noto Sans
+  and Noto Sans JP. Korean letters of these fonts show as `_`. Games that draw their own letters are not affected.
 - **Games that ask for a name** get a keyboard on the screen, used with the pad; the buttons are named below it. It has Latin
-  letters, digits, signs and Russian letters. Japanese ones cannot be typed.
+  letters, digits, signs, Russian letters, hiragana and katakana. Kanji cannot be typed.
 - Not there: network and ad hoc play, UMD Video. Games that ask for a network are told that there is no connection.
 
 ### Nintendo DS

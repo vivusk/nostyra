@@ -1,22 +1,71 @@
 //! Text over a picture, for the dialogs of the system.
 
-use std::sync::OnceLock;
-
-use fontdue::{Font, FontSettings};
+use crate::letters::{Letters, Look, DARKEST};
 
 pub const WHITE: u32 = 0xFF_FFFF;
 pub const LIGHT: u32 = 0xC8_C8D0;
 pub const DARK: u32 = 0x90_90A0;
 pub const LINE_HIGH: usize = 18;
-const SIZE: f32 = 14.0;
 /// From the top of a line to where the letters stand.
 const ASCENT: i32 = 14;
+const LOOK: Look = Look {
+    letters: Letters::All,
+    size: 14 * 64,
+    is_bold: false,
+    is_slanted: false,
+};
+/// What is shown for letters that are missing.
+const INSTEAD: u16 = b'_' as u16;
 
-fn font() -> Option<&'static Font> {
-    static FONT: OnceLock<Option<Font>> = OnceLock::new();
-    let bytes: &[u8] = include_bytes!("../../../assets/fonts/NotoSans-Regular.ttf");
-    let load = || Font::from_bytes(bytes, FontSettings::default()).ok();
-    FONT.get_or_init(load).as_ref()
+/// The code of a letter that there is.
+fn code(letter: char) -> u16 {
+    let code = u16::try_from(u32::from(letter)).ok();
+    code.filter(|&code| LOOK.has(code)).unwrap_or(INSTEAD)
+}
+
+/// How far it is to the next letter, in 64ths of a dot.
+fn advance(letter: char) -> i32 {
+    if letter.is_control() {
+        return 0;
+    }
+    LOOK.advance(code(letter)).unwrap_or(0)
+}
+
+/// Whether a line may end between two letters. Japanese has no spaces between words, but no
+/// line begins with the end of a sentence.
+fn may_end(before: char, after: char) -> bool {
+    let is_wide = |letter: char| letter >= '\u{3000}';
+    let stays = "、。，．・」』）】！？ーっゃゅょッャュョ".contains(after);
+    before == ' ' || (is_wide(before) || is_wide(after)) && !stays
+}
+
+/// Cuts a text into lines that are not wider than the room.
+fn cut(text: &str, room: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    for line in text.lines() {
+        // Where the line begins, the last place where it may end, and how wide it is up to there
+        // and up to now.
+        let (mut from, mut end, mut wide_to_end, mut wide) = (0, 0, 0, 0);
+        let mut before = None;
+        for (at, letter) in line.char_indices() {
+            if before.is_some_and(|before| may_end(before, letter)) {
+                (end, wide_to_end) = (at, wide);
+            }
+            before = Some(letter);
+            let more = advance(letter);
+            if wide + more > room as i32 * 64 && letter != ' ' && at > from {
+                if end <= from {
+                    (end, wide_to_end) = (at, wide);
+                }
+                lines.push(line[from..end].trim_end().to_owned());
+                from = end;
+                wide -= wide_to_end;
+            }
+            wide += more;
+        }
+        lines.push(line[from..].trim_end().to_owned());
+    }
+    lines
 }
 
 pub struct Overlay<'a> {
@@ -74,32 +123,43 @@ impl<'a> Overlay<'a> {
     }
 
     pub fn width(text: &str) -> usize {
-        let advance = |letter| font().map_or(0.0, |font| font.metrics(letter, SIZE).advance_width);
-        text.chars().map(advance).sum::<f32>() as usize
+        let wide: i32 = text.chars().map(advance).sum();
+        (wide / 64) as usize
+    }
+
+    /// The end of a text that has room.
+    pub fn end_of(text: &str, room: usize) -> &str {
+        let mut left = room as i32 * 64;
+        let fits = |&(_, letter): &(usize, char)| {
+            left -= advance(letter);
+            left >= 0
+        };
+        let start = text.char_indices().rev().take_while(fits).last();
+        &text[start.map_or(text.len(), |(at, _)| at)..]
     }
 
     /// One line, cut where the room ends.
     pub fn text(&mut self, left: usize, top: usize, room: usize, color: u32, text: &str) {
-        let Some(font) = font() else {
-            return;
-        };
-        let mut at = left as f32;
+        let mut at = left as i32 * 64;
         for letter in text.chars().filter(|letter| !letter.is_control()) {
-            let (metrics, dots) = font.rasterize(letter, SIZE);
-            if at + metrics.advance_width > (left + room) as f32 {
+            let Some(image) = LOOK.draw(code(letter), at % 64) else {
+                continue;
+            };
+            let next = at + image.letter.advance;
+            if next > (left + room) as i32 * 64 {
                 break;
             }
-            let x = at as i32 + metrics.xmin;
-            let y = top as i32 + ASCENT - metrics.ymin - metrics.height as i32;
-            for (i, &part) in dots.iter().enumerate() {
-                let x = x + (i % metrics.width) as i32;
-                let y = y + (i / metrics.width) as i32;
-                if x >= 0 && y >= 0 && (x as usize) < self.wide && (y as usize) < self.high {
-                    let dot = &mut self.picture[y as usize * self.wide + x as usize];
-                    *dot = mix(*dot, color, part.into());
+            let from = at / 64 + image.letter.left;
+            let rows = image.dots.chunks(image.wide.max(1));
+            for (row, y) in rows.zip(top as i32 + ASCENT - image.letter.top..) {
+                for (&part, x) in row.iter().zip(from..) {
+                    if x >= 0 && y >= 0 && (x as usize) < self.wide && (y as usize) < self.high {
+                        let dot = &mut self.picture[y as usize * self.wide + x as usize];
+                        *dot = mix(*dot, color, u32::from(part) * 255 / DARKEST);
+                    }
                 }
             }
-            at += metrics.advance_width;
+            at = next;
         }
     }
 
@@ -112,23 +172,7 @@ impl<'a> Overlay<'a> {
     pub fn message(&mut self, text: &str, says_yes: Option<bool>) {
         self.darken(0, self.high);
         let room = self.wide - 64;
-        let mut lines = Vec::new();
-        for line in text.lines() {
-            let mut now = String::new();
-            for word in line.split(' ') {
-                let longer = if now.is_empty() {
-                    word.to_owned()
-                } else {
-                    format!("{now} {word}")
-                };
-                if Self::width(&longer) > room && !now.is_empty() {
-                    lines.push(std::mem::replace(&mut now, word.to_owned()));
-                } else {
-                    now = longer;
-                }
-            }
-            lines.push(now);
-        }
+        let mut lines = cut(text, room);
         lines.truncate((self.high - 80) / LINE_HIGH);
         let high = lines.len() * LINE_HIGH;
         let top = (self.high - 48 - high) / 2;
@@ -174,6 +218,31 @@ impl<'a> Overlay<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lines_end_between_words_and_japanese_letters() {
+        let lines = |text: &str, letters: usize| cut(text, letters * 14);
+        assert_eq!(lines("one two three", 4), ["one two", "three"]);
+        assert_eq!(lines("a\n\nb", 4), ["a", "", "b"]);
+        assert_eq!(lines("セーブしました。", 4), ["セーブし", "ました。"]);
+        // The point does not stand alone.
+        assert_eq!(lines("あいうえ。おか", 4), ["あいう", "え。おか"]);
+        assert_eq!(lines("日本 PSP", 4), ["日本", "PSP"]);
+        // A word without an end is cut anywhere, and nothing is lost.
+        let wide = "W".repeat(300);
+        let cut = lines(&wide, 20);
+        assert!(cut.iter().all(|line| Overlay::width(line) <= 280));
+        assert_eq!(cut.concat(), wide);
+        // Not even room for one letter.
+        assert_eq!(lines("あい", 0), ["あ", "い"]);
+    }
+
+    #[test]
+    fn the_end_of_a_text_is_shown() {
+        assert_eq!(Overlay::end_of("あいう", 28), "いう");
+        assert_eq!(Overlay::end_of("あいう", 13), "");
+        assert_eq!(Overlay::end_of("あいう", 100), "あいう");
+    }
 
     #[test]
     fn long_and_strange_texts_stay_on_the_picture() {
