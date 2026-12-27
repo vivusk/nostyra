@@ -194,18 +194,23 @@ impl Console {
 
     fn enqueue(&mut self, at_head: bool) -> u32 {
         let [start, stall, callback] = [0, 1, 2].map(|i| self.a(i));
-        // Lists that are done make room.
+        // Lists that are done make room, the oldest first. Numbers begin again after some
+        // minutes, and by then nothing may be left of a list that had the same.
+        let newest = self.kernel.list_uid;
         let free = self.kernel.lists.iter().enumerate();
         let place = free
             .filter(|(_, list)| list.uid == 0 || list.is_done)
-            .min_by_key(|(_, list)| list.uid)
+            .min_by_key(|(_, list)| match list.uid {
+                0 => 0,
+                uid => 0x1_0000 - (newest.wrapping_sub(uid) & 0xFFFF),
+            })
             .map(|(number, _)| number);
         let Some(place) = place else {
             return errors::NO_MEMORY;
         };
         let kernel = &mut self.kernel;
-        kernel.list_uid = kernel.list_uid.wrapping_add(1) & 0xFFFF;
-        let uid = 0x3500_0000 | kernel.list_uid.max(1);
+        kernel.list_uid = (kernel.list_uid.wrapping_add(1) & 0xFFFF).max(1);
+        let uid = 0x3500_0000 | kernel.list_uid;
         let order = &mut kernel.list_order[usize::from(at_head)];
         *order += if at_head { -1 } else { 1 };
         kernel.lists[place] = Queued {

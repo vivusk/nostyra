@@ -142,6 +142,28 @@ fn nobody_waits_for_lists_that_are_gone() {
     }
 }
 
+/// Two lists per picture need all numbers within nine minutes. What is left of the first round
+/// is in the way only in the second.
+#[test]
+fn numbers_of_lists_can_begin_again() {
+    let mut desk = Desk::new();
+    let end = [0x0F00_0000_u32, 0x0C00_0000].map(u32::to_le_bytes);
+    desk.console.write_bytes(DATA, end.as_flattened());
+    // Behind its end is the next one, which nobody has asked for.
+    desk.console.write_bytes(DATA + 8, end.as_flattened());
+    let mut last = 0;
+    for _ in 0..0x2_0000 {
+        let list = desk.call("sceGeListEnQueue", &[DATA, 0, 0, 0]);
+        assert_ne!(list, last);
+        last = list;
+        assert_eq!(desk.console.list_state(list), Some(2));
+        desk.console.clock = desk.console.kernel.drawn_at;
+        desk.console.stop_list();
+        assert_eq!(desk.console.list_state(list), Some(0));
+        assert!(desk.console.first_list().is_none());
+    }
+}
+
 /// As PPSSPP does it with the same calls.
 #[test]
 fn nobody_waits_for_lists_that_never_were() {
