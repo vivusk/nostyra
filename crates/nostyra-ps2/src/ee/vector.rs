@@ -4,9 +4,9 @@
 use super::cpu::Quad;
 use super::op::Op;
 use crate::console::Console;
-use crate::vu::lower::divided;
+use crate::vu::lower::{divided, kind_of};
 use crate::vu::pair::Word;
-use crate::vu::upper::{flags_of, put};
+use crate::vu::upper::{flags_of, put, Upper};
 
 /// The lower instructions of a program that a word of the main processor stands for.
 const LOWER: u32 = 0x8000_0000;
@@ -80,7 +80,10 @@ impl Console {
 
     pub fn vector_instruction(&mut self, op: Word) {
         match op.number() {
-            48..=53 | 112..=119 | 124..=131 => self.vector_lower(op),
+            48..=53 | 112..=119 | 124..=131 => {
+                let op = Word(op.0 | LOWER);
+                self.vu0.lower(kind_of(op), op);
+            }
             56 => self.run_vu0(op.0 >> 6 & 0x7FFF),
             57 => self.run_vu0(self.vu0_start),
             95 => {
@@ -98,32 +101,21 @@ impl Console {
             111 | 123 => {}
             number => {
                 let vu = &mut self.vu0;
-                let Some(calculated) = vu.reg.calculate(op) else {
+                let upper = Upper::new(op);
+                let Some(value) = vu.reg.calculate(&upper) else {
                     return self.stray(op.0);
                 };
                 let fields = op.fields();
-                if calculated.accumulator {
-                    put(&mut vu.reg.acc, fields, &calculated.value);
+                if upper.accumulator {
+                    put(&mut vu.reg.acc, fields, &value);
                 } else {
                     let to = if number < 64 { op.fd() } else { op.ft() };
-                    vu.write_vector((to as u8, fields as u8), &calculated.value);
+                    vu.write_vector((to as u8, fields as u8), &value);
                 }
                 if !matches!(number, 16..=23 | 29 | 31 | 43 | 47 | 80..=87 | 93) {
-                    vu.set_flags(flags_of(&calculated.value, fields));
+                    vu.set_flags(flags_of(&value, fields));
                 }
             }
-        }
-    }
-
-    fn vector_lower(&mut self, op: Word) {
-        let pair = crate::vu::pair::Pair::new(0x2FF, op.0 | LOWER);
-        let result = self.vu0.lower(Word(pair.lower));
-        if let Some(value) = result.vector {
-            self.vu0.write_vector(pair.writes[1], &value);
-        }
-        if let (Some(value), true) = (result.integer, pair.integer_written != 0) {
-            let number = pair.integer_written.trailing_zeros() as usize;
-            self.vu0.reg.vi[number] = value;
         }
     }
 }

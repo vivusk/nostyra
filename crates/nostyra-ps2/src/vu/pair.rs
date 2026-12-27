@@ -1,5 +1,8 @@
 //! Two instructions that start together, and what they read and write.
 
+use super::lower::{kind_of, FCSET, FSSET};
+use super::upper::Upper;
+
 /// The fields of an instruction word, upper or lower.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Word(pub u32);
@@ -81,6 +84,12 @@ pub struct Pair {
     pub integers_read: u16,
     pub integer_written: u16,
     pub what: u16,
+    /// The upper instruction taken apart, and `lower::kind_of`.
+    pub above: Upper,
+    pub below: u8,
+    /// All fields of all vectors that are read, a bit each, and those that are written.
+    pub fields_read: u128,
+    pub fields_written: u128,
 }
 
 /// Bits of `Pair::what`.
@@ -101,6 +110,8 @@ pub mod what {
     pub const LOOKS_AT_MAC: u16 = 1 << 10;
     pub const LOOKS_AT_STATUS: u16 = 1 << 11;
     pub const LOOKS_AT_CLIP: u16 = 1 << 12;
+    /// The lower instruction does something else than `Vu::lower` can do.
+    pub const APART: u16 = 1 << 13;
 }
 
 const ALL: u8 = 15;
@@ -130,6 +141,25 @@ impl Pair {
             if write.0 == 0 {
                 write.1 = 0;
             }
+        }
+        pair.above = Upper::new(Word(upper));
+        pair.below = kind_of(Word(lower));
+        let all = |uses: &[Use]| {
+            let fields = |(number, fields): &Use| u128::from(*fields) << (number * 4);
+            uses.iter().fold(0, |all, one| all | fields(one))
+        };
+        // Register 0 is always there.
+        pair.fields_read = all(&pair.reads) & !15;
+        pair.fields_written = all(&pair.writes);
+        const ONE_OF_ALL: u16 = what::NUMBER
+            | what::BRANCH
+            | what::DIVIDES
+            | what::ELEMENTARY
+            | what::LOOKS_AT_MAC
+            | what::LOOKS_AT_STATUS
+            | what::LOOKS_AT_CLIP;
+        if pair.is(ONE_OF_ALL) || matches!(pair.below, 164 | 172 | FCSET | FSSET) {
+            pair.what |= what::APART;
         }
         pair.integer_written &= !1;
         pair.integers_read &= !1;

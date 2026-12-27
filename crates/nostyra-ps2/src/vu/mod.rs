@@ -149,25 +149,23 @@ impl Vu {
 
     pub fn load(&self, at: u32) -> Vector {
         let at = (at as usize * 16) & (self.data.len() - 1);
-        let bytes = &self.data[at..at + 16];
-        std::array::from_fn(|i| {
-            u32::from_le_bytes([
-                bytes[i * 4],
-                bytes[i * 4 + 1],
-                bytes[i * 4 + 2],
-                bytes[i * 4 + 3],
-            ])
-        })
+        let mut bytes = [0; 16];
+        bytes.copy_from_slice(&self.data[at..at + 16]);
+        let all = u128::from_le_bytes(bytes);
+        [0, 32, 64, 96].map(|shift| (all >> shift) as u32)
     }
 
     /// Stores the fields in `fields`, x being the highest of the four bits.
     pub fn store(&mut self, at: u32, fields: u32, value: Vector) {
-        let at = (at as usize * 16) & (self.data.len() - 1);
-        for (i, word) in value.iter().enumerate() {
-            if fields >> (3 - i) & 1 != 0 {
-                self.data[at + i * 4..][..4].copy_from_slice(&word.to_le_bytes());
-            }
+        let mut all = value;
+        if fields != 15 {
+            all = self.load(at);
+            upper::put(&mut all, fields, &value);
         }
+        let at = (at as usize * 16) & (self.data.len() - 1);
+        let words = all.iter().rev();
+        let all = words.fold(0, |all, word| all << 32 | u128::from(*word));
+        self.data[at..at + 16].copy_from_slice(&all.to_le_bytes());
     }
 
     /// Writes program code. Gives whether anything changed.

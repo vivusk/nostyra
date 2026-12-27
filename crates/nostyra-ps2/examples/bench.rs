@@ -1,12 +1,13 @@
 //! Measures the core as an app runs it, with the drawing beside it: milliseconds per field.
 //!
 //! `bench <file> [state=file] [from=field] [card=file] [press=field:buttons,...]
-//! [fields=600] [passes=3] [real]`
+//! [fields=600] [passes=3] [real] [interpreter]`
 //!
 //! `from` is the field at which the state was made, for `press`. With `real` fields begin
 //! when the console would begin them, otherwise one after the other.
 
 use nostyra_core_kit::Machine;
+use nostyra_ps2_libretro::console::Way;
 use nostyra_ps2_libretro::player::Player;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -32,6 +33,9 @@ fn main() -> Result<(), String> {
         }
     }
     player.console.side.held[1].plugged = true;
+    if arguments.iter().any(|a| a == "interpreter") {
+        player.console.way = Way::Interpreter;
+    }
     if let Some(state) = read("state").map_err(|e| e.to_string())? {
         let begun = Instant::now();
         if !player.console.load_state(&state) {
@@ -48,6 +52,7 @@ fn main() -> Result<(), String> {
         })
         .collect();
     let mut field = number("from", 0);
+    let counts = player.console.counts;
     for pass in 0..number("passes", 3) {
         let mut times = Vec::new();
         let (begun, mut due, mut late) = (Instant::now(), Instant::now(), 0);
@@ -82,5 +87,12 @@ fn main() -> Result<(), String> {
             if real { format!(", {late} too late for the sound") } else { String::new() },
         );
     }
+    let now = player.console.counts;
+    let fields = (field - number("from", 0)) as f64;
+    println!(
+        "the second vector unit: {:.2} ms and {:.0} cycles a field",
+        (now.vu1_time - counts.vu1_time) * 1e3 / fields,
+        (now.vu1_cycles - counts.vu1_cycles) as f64 / fields,
+    );
     Ok(())
 }

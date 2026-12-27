@@ -13,21 +13,29 @@
 //! denormals are off. Here, and in WebAssembly, which has no such setting, the result is
 //! calculated with twice the precision and then cut.
 
+pub mod four;
+
 /// The largest number, without its sign.
 pub const LARGEST: u32 = 0x7F7F_FFFF;
 const SIGN: u32 = 0x8000_0000;
 const EXPONENT: u32 = 0x7F80_0000;
 
+/// The smallest number, and the largest, with twice the precision.
+const SMALLEST_WIDE: f64 = f32::MIN_POSITIVE as f64;
+const LARGEST_WIDE: f64 = f32::MAX as f64;
+/// The bits that only a number of twice the precision has.
+const MORE: u64 = 0x1FFF_FFFF;
+
 /// What an operand counts as.
 #[inline(always)]
 pub fn operand(bits: u32) -> u32 {
     let exponent = bits & EXPONENT;
-    if exponent == 0 {
-        bits & SIGN
-    } else if exponent == EXPONENT {
-        bits & SIGN | LARGEST
+    let sign = bits & SIGN;
+    let small = if exponent == 0 { sign } else { bits };
+    if exponent == EXPONENT {
+        sign | LARGEST
     } else {
-        bits
+        small
     }
 }
 
@@ -39,16 +47,17 @@ fn wide(bits: u32) -> f64 {
 /// Cuts a number off to single precision.
 #[inline(always)]
 fn cut(value: f64) -> u32 {
-    let bits = value.to_bits();
-    let sign = (bits >> 32) as u32 & SIGN;
-    let exponent = (bits >> 52) as i32 & 0x7FF;
-    if exponent < 1023 - 126 {
-        return sign;
+    let value = f64::from_bits(value.to_bits() & !MORE);
+    let size = value.abs();
+    // Exact if it is in the range.
+    let bits = (value as f32).to_bits();
+    let sign = bits & SIGN;
+    let small = if size < SMALLEST_WIDE { sign } else { bits };
+    if size > LARGEST_WIDE {
+        sign | LARGEST
+    } else {
+        small
     }
-    if exponent > 1023 + 127 {
-        return sign | LARGEST;
-    }
-    sign | ((exponent - (1023 - 127)) as u32) << 23 | (bits >> 29) as u32 & 0x7F_FFFF
 }
 
 #[inline(always)]
@@ -58,13 +67,9 @@ pub fn add(a: u32, b: u32) -> u32 {
     // What the sum in double precision lost.
     let part = sum - a;
     let lost = (a - (sum - part)) + (b - part);
-    let result = cut(sum);
-    // The exact sum is a little nearer to zero than `sum`. That matters only if nothing
-    // else is there to cut off.
-    if lost != 0.0 && (lost < 0.0) != (sum < 0.0) && sum.to_bits() << 35 == 0 {
-        return result - 1;
-    }
-    result
+    // The exact sum is then a little nearer to zero than `sum`.
+    let nearer = (lost != 0.0) & ((lost < 0.0) != (sum < 0.0));
+    cut(f64::from_bits(sum.to_bits() - u64::from(nearer)))
 }
 
 #[inline(always)]

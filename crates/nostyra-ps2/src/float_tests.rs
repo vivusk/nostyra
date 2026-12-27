@@ -120,3 +120,26 @@ fn integers_and_back() {
     assert_eq!(from_integer(24, 4), bits(1.5));
     assert_eq!(from_integer(0x7FFF_FFFF, 0), 0x4EFF_FFFF);
 }
+
+#[test]
+fn four_at_once_are_the_same() {
+    type Both = (
+        fn(&four::Four, &four::Four) -> four::Four,
+        fn(u32, u32) -> u32,
+    );
+    let all: [Both; 5] = [
+        (four::add, add),
+        (four::subtract, subtract),
+        (four::multiply, multiply),
+        (four::larger, larger),
+        (four::smaller, smaller),
+    ];
+    let numbers: Vec<(u32, u32)> = numbers().collect();
+    for part in numbers.as_chunks::<4>().0 {
+        let (a, b) = (part.map(|pair| pair.0), part.map(|pair| pair.1));
+        for (i, (four, one)) in all.iter().enumerate() {
+            let single = std::array::from_fn(|i| one(a[i], b[i]));
+            assert_eq!(four(&a, &b), single, "{i}: {a:08X?} {b:08X?}");
+        }
+    }
+}

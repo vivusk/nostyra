@@ -34,40 +34,48 @@ pub fn divided(op: Word, s: u32, t: u32) -> (u32, u32) {
     }
 }
 
-/// What a lower instruction writes when the pair is over.
-#[derive(Default)]
-pub struct Lower {
-    pub vector: Option<Vector>,
-    pub integer: Option<u32>,
+/// Numbers for all lower instructions: those of the large group have their own, the
+/// others come behind them.
+const OTHERS: u8 = 192;
+/// It does nothing.
+pub const NOTHING: u8 = 255;
+
+pub const fn kind_of(op: Word) -> u8 {
+    match op.0 >> 25 {
+        // A move to the register that never changes: so programs say that nothing is to do.
+        GROUP if op.number() == 112 && op.ft() == 0 => NOTHING,
+        GROUP => op.number() as u8,
+        other @ 0..=0x2F => OTHERS + other as u8,
+        _ => NOTHING,
+    }
 }
+
+const LQ: u8 = OTHERS;
+const SQ: u8 = OTHERS + 1;
+const ILW: u8 = OTHERS + 4;
+const ISW: u8 = OTHERS + 5;
+const IADDIU: u8 = OTHERS + 8;
+const ISUBIU: u8 = OTHERS + 9;
+pub const FCSET: u8 = OTHERS + 0x11;
+pub const FSSET: u8 = OTHERS + 0x15;
 
 impl Vu {
     fn integer(&self, number: usize) -> u32 {
-        self.reg.vi[number]
+        self.reg.vi[number & 15]
+    }
+
+    fn set_integer(&mut self, number: usize, value: u32) {
+        self.reg.vi[number & 15] = value & 0xFFFF;
+        self.reg.vi[0] = 0;
+    }
+
+    fn put_vector(&mut self, op: Word, value: &Vector) {
+        self.write_vector((op.ft() as u8, op.fields() as u8), value);
     }
 
     /// The place in data memory that an integer register and a distance mean.
     fn place(&self, base: usize, distance: u32) -> u32 {
         self.integer(base).wrapping_add(distance) & 0xFFFF
-    }
-
-    /// Does what the instruction says but for results, which come back.
-    pub fn lower(&mut self, op: Word) -> Lower {
-        let (is, it) = (op.is(), op.it());
-        let fields = op.fields();
-        let mut result = Lower::default();
-        let mut integer = |value: u32| result.integer = Some(value & 0xFFFF);
-        match op.0 >> 25 {
-            0x00 => result.vector = Some(self.load(self.place(is, op.near()))),
-            0x01 => self.store(self.place(it, op.near()), fields, self.reg.vf[op.fs()]),
-            0x04 => integer(self.load_integer(self.place(is, op.near()), fields)),
-            0x05 => self.store(self.place(is, op.near()), fields, [self.integer(it); 4]),
-            0x08 => integer(self.integer(is).wrapping_add(op.long())),
-            0x09 => integer(self.integer(is).wrapping_sub(op.long())),
-            GROUP => return self.group(op),
-            _ => {}
-        }
-        result
     }
 
     fn load_integer(&self, at: u32, fields: u32) -> u32 {
@@ -76,63 +84,78 @@ impl Vu {
         vector[place]
     }
 
-    fn group(&mut self, op: Word) -> Lower {
-        let (is, it) = (op.is(), op.it());
+    /// Does what an instruction says; `kind` is its `kind_of`. Vectors come before what
+    /// the upper instruction writes.
+    #[inline(always)]
+    pub fn lower(&mut self, kind: u8, op: Word) {
+        let (is, it, id) = (op.is(), op.it(), op.id());
         let fields = op.fields();
         let s = self.reg.vf[op.fs()];
-        let mut result = Lower::default();
-        let mut integer = |value: u32| result.integer = Some(value & 0xFFFF);
-        match op.number() {
-            48 => integer(self.integer(is).wrapping_add(self.integer(it))),
-            49 => integer(self.integer(is).wrapping_sub(self.integer(it))),
-            50 => integer(
-                self.integer(is)
-                    .wrapping_add(((op.0 << 21) as i32 >> 27) as u32),
-            ),
-            52 => integer(self.integer(is) & self.integer(it)),
-            53 => integer(self.integer(is) | self.integer(it)),
-            112 => result.vector = Some(s),
-            113 => result.vector = Some([s[1], s[2], s[3], s[0]]),
+        match kind {
+            LQ => {
+                let value = self.load(self.place(is, op.near()));
+                self.put_vector(op, &value);
+            }
+            SQ => self.store(self.place(it, op.near()), fields, s),
+            ILW => self.set_integer(it, self.load_integer(self.place(is, op.near()), fields)),
+            ISW => self.store(self.place(is, op.near()), fields, [self.integer(it); 4]),
+            IADDIU => self.set_integer(it, self.integer(is).wrapping_add(op.long())),
+            ISUBIU => self.set_integer(it, self.integer(is).wrapping_sub(op.long())),
+            48 => self.set_integer(id, self.integer(is).wrapping_add(self.integer(it))),
+            49 => self.set_integer(id, self.integer(is).wrapping_sub(self.integer(it))),
+            50 => {
+                let number = ((op.0 << 21) as i32 >> 27) as u32;
+                self.set_integer(it, self.integer(is).wrapping_add(number));
+            }
+            52 => self.set_integer(id, self.integer(is) & self.integer(it)),
+            53 => self.set_integer(id, self.integer(is) | self.integer(it)),
+            112 => self.put_vector(op, &s),
+            113 => self.put_vector(op, &[s[1], s[2], s[3], s[0]]),
             116 => {
-                integer(self.integer(is).wrapping_add(1));
-                result.vector = Some(self.load(self.integer(is)));
+                let at = self.integer(is);
+                self.set_integer(is, at.wrapping_add(1));
+                let value = self.load(at);
+                self.put_vector(op, &value);
             }
             118 => {
                 let at = self.place(is, u32::MAX);
-                integer(at);
-                result.vector = Some(self.load(at));
+                self.set_integer(is, at);
+                let value = self.load(at);
+                self.put_vector(op, &value);
             }
             117 => {
-                integer(self.integer(it).wrapping_add(1));
-                self.store(self.integer(it), fields, s);
+                let at = self.integer(it);
+                self.set_integer(it, at.wrapping_add(1));
+                self.store(at, fields, s);
             }
             119 => {
                 let at = self.place(it, u32::MAX);
-                integer(at);
+                self.set_integer(it, at);
                 self.store(at, fields, s);
             }
-            124 => integer(s[op.fsf()]),
-            125 => result.vector = Some([self.integer(is) as i16 as u32; 4]),
-            126 => integer(self.load_integer(self.integer(is), fields)),
+            124 => self.set_integer(it, s[op.fsf()]),
+            125 => self.put_vector(op, &[self.integer(is) as i16 as u32; 4]),
+            126 => self.set_integer(it, self.load_integer(self.integer(is), fields)),
             127 => self.store(self.integer(is), fields, [self.integer(it); 4]),
             128 => {
                 self.reg.r = next_random(self.reg.r);
-                result.vector = Some([self.reg.r; 4]);
+                self.put_vector(op, &[self.reg.r; 4]);
             }
-            129 => result.vector = Some([self.reg.r; 4]),
+            129 => self.put_vector(op, &[self.reg.r; 4]),
             130 => self.reg.r = ONE | s[op.fsf()] & 0x7F_FFFF,
             131 => self.reg.r = ONE | (self.reg.r ^ s[op.fsf()]) & 0x7F_FFFF,
-            168 => integer(self.top),
-            169 => integer(self.itop),
+            168 => self.set_integer(it, self.top),
+            169 => self.set_integer(it, self.itop),
             _ => {}
         }
-        result
     }
 
     /// Writes one result of a pair.
+    #[inline(always)]
     pub fn write_vector(&mut self, (number, fields): super::pair::Use, value: &Vector) {
         if number != 0 {
-            put(&mut self.reg.vf[number as usize], u32::from(fields), value);
+            let to = &mut self.reg.vf[number as usize & 31];
+            put(to, u32::from(fields), value);
         }
     }
 }
