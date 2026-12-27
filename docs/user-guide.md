@@ -44,7 +44,7 @@ On desktop, **Also sync save states** (default on) adds slots and the resume poi
 states from your other devices are downloaded; if a state was changed here meanwhile, Nostyra asks which copy to keep.
 Android and iOS automatically sync compatible slots with the selected destination. Local slots are shared across accounts.
 Android and iOS sync slots 0–9 for SNES, Mega Drive / Genesis, Master System, Game Gear and SG-1000, and those of the
-[Nostyra cores](#choosing-an-emulator-core-experimental) for every system they play except the Dreamcast and the PSP, whose states
+[Nostyra cores](#choosing-an-emulator-core-experimental) for every system they play except the Dreamcast, the PSP and the GameCube, whose states
 have about 29 and 37 MB each and stay on the phone. Their in-game saves sync: the Dreamcast's memory cards, and the
 saves of a PSP game. A PSP save has several files, and they always move together. Updates and add-ons (DLC) of PSP
 games sync between computers only. When you first turn cloud saves on on a phone, the PSP saves already on it are
@@ -345,12 +345,14 @@ the Nostyra core there.
 | Nintendo DS | melonDS DS (desktop only) | Nostyra DS |
 | Dreamcast | Flycast (desktop only) | Nostyra Dreamcast |
 | PSP | PPSSPP (desktop only) | Nostyra PSP |
+| GameCube (not Wii) | Dolphin (desktop only) | Nostyra GameCube (desktop only) |
 
 - **Switch**: **Settings → Emulation**, under **Core per system**. The choice is per system, not per game, and counts
   from the next Play. Nostyra cores come with the app; there is nothing to download.
 - **Go back**: pick the core marked "default" in the same place.
-- **In-game saves are shared**: a save made in the game itself goes on in the other core, both ways. The PSP is the
-  exception: PPSSPP loads the saves of Nostyra PSP, but not the other way round ([why](#nostyra-psp-experimental)).
+- **In-game saves are shared**: a save made in the game itself goes on in the other core, both ways. There are two
+  exceptions: PPSSPP loads the saves of Nostyra PSP, but not the other way round ([why](#nostyra-psp-experimental)), and
+  Nostyra GameCube takes over Dolphin's saves only once ([how](#nostyra-gamecube-experimental)).
 - **A backup comes first**: before a game's save meets another core for the first time, Nostyra copies it in the
   game's save folder as `<file>.before-import-<core>`, for example `save.srm.before-import-nostyra_snes`. There is one
   copy per core, made the first time only and never renewed. To return to it, quit the game and put the copy in place
@@ -375,7 +377,9 @@ Known limits:
   [Nostyra DS](#nostyra-ds-experimental).
 - **Dreamcast: a save state of Nostyra Dreamcast holds all four memory cards.** Loading one or Continue takes them back
   to that time. See [Nostyra Dreamcast](#nostyra-dreamcast-experimental).
-- **PSP: some music and the sound of films are silent, and encrypted games and saves cannot be read** with Nostyra PSP.
+- **GameCube: a save state of Nostyra GameCube holds the memory card**, and what you save there does not reach Dolphin.
+  Read [Nostyra GameCube](#nostyra-gamecube-experimental) before you switch.
+- **PSP: encrypted games and saves cannot be read** with Nostyra PSP.
   Read [Nostyra PSP](#nostyra-psp-experimental) before you switch.
 - **SNES games with a clock in the cartridge** (a handful): each core keeps its own time. The save itself is shared.
 - **Lynx games with the largest save chip** (2 KiB): Handy reads only the first half of the save, so going back to
@@ -407,7 +411,7 @@ Known limits:
 Plain TOML files under `<data dir>/config/` (`%APPDATA%\Nostyra\data\config` on Windows),
 lowest precedence first: `global.toml`, `system/<system>.toml` (`snes`, `nes`, `gb`, `gbc`, `gba`, `n64`,
 `genesis`, `sms`, `gg`, `sg1000`, `psx`, `ps2`, `dreamcast`, `psp`, `nds`, `gc`, `wii`, `atari2600`, `atari7800`, `lynx`), `core/<core>.toml` (`snes9x`, `mesen`, `mgba` — shared by `gb`, `gbc`
-and `gba`, `mupen64plus-next`, `genesis_plus_gx` — shared by the four Sega systems, `pcsx-rearmed`, `flycast`, `ppsspp`, `melonds_ds`, `dolphin-emu` — shared by `gc` and `wii`, `stella`, `prosystem`, `handy`, `pcee2`, and `nostyra_snes`, `nostyra_nes`, `nostyra_gb`, `nostyra_gba`, `nostyra_sega`, `nostyra_atari`, `nostyra_lynx`, `nostyra_psx`, `nostyra_n64`, `nostyra_nds`, `nostyra_dreamcast`, `nostyra_psp` for the Nostyra cores), `game/<system>/<ROM name> [<ID>].toml` (same name
+and `gba`, `mupen64plus-next`, `genesis_plus_gx` — shared by the four Sega systems, `pcsx-rearmed`, `flycast`, `ppsspp`, `melonds_ds`, `dolphin-emu` — shared by `gc` and `wii`, `stella`, `prosystem`, `handy`, `pcee2`, and `nostyra_snes`, `nostyra_nes`, `nostyra_gb`, `nostyra_gba`, `nostyra_sega`, `nostyra_atari`, `nostyra_lynx`, `nostyra_psx`, `nostyra_n64`, `nostyra_nds`, `nostyra_dreamcast`, `nostyra_psp`, `nostyra_gamecube` for the Nostyra cores), `game/<system>/<ROM name> [<ID>].toml` (same name
 as the saves folder). Command-line
 flags beat every file. All files are optional; a bad value is ignored with a warning.
 
@@ -660,7 +664,7 @@ Systems:
 | Nintendo 64 (Nostyra N64) | **Experimental** | 4 |
 | Atari Lynx (Handy), Nintendo DS (both cores) | No (not rollback-safe / too slow to roll back; with Nostyra DS the pen would not reach the other player) | — |
 | Nintendo 64 (Mupen64Plus-Next), Dreamcast (Flycast), PSP (PPSSPP), GameCube, Wii, PlayStation 2 (OpenGL cores) | No | — |
-| Dreamcast (Nostyra Dreamcast), PSP (Nostyra PSP) | No (their save states are too large to roll back) | — |
+| Dreamcast (Nostyra Dreamcast), PSP (Nostyra PSP), GameCube (Nostyra GameCube) | No (their save states are too large to roll back) | — |
 
 Known limits (v1): no joining after the host pressed Start; no reconnect (a dropped player rejoins a new room);
 GL systems are not supported; PlayStation, Atari 7800 and all Nostyra cores are Experimental; GB / GBC / GBA, Game Gear and Lynx rooms have one player
@@ -1081,6 +1085,38 @@ before each start, as for the PSP. No BIOS / IPL is needed: Dolphin boots discs 
   GameCube pad in Wii games, Classic Controller / sideways Remote, aiming with the right stick, mouse buttons as
   A / B, a pointer for player 2, motion / rumble, real Wii Remotes, `.wad`, `.tgc`, NKit, cheats, Game Boy Advance
   link, state compression, core options.
+
+#### Nostyra GameCube (experimental)
+
+A GameCube core written for Nostyra, on desktop only. Dolphin stays the default; to switch, pick **Nostyra GameCube**
+under **Settings → Emulation → Core per system** ([more](#choosing-an-emulator-core-experimental)). **Wii games always
+play in Dolphin.**
+
+- **What it needs**: a graphics card with Vulkan, Direct3D 12 or Metal. No OpenGL, no BIOS file, and nothing to
+  download. On an Intel processor from before 2013 or an AMD one from before 2015 most
+  games are too slow.
+- **Game files**: `.iso`, `.gcm`, `.rvz`, `.ciso`, `.gcz`, `.dol` and `.m3u`. It does not read `.wia` and `.elf`: for
+  those choose Dolphin.
+- **Resolution**: 1× to 4× the console's, in the pause menu's Options. It counts from the next start.
+- **In-game saves**: one memory card per game, `gamecube-card-a.raw` in the game's save folder.
+  - The first time you play a game with this core, the saves that Dolphin has for it are copied onto the new card.
+    Dolphin's files stay as they are.
+  - After that, each core has saves of its own. Nothing is copied back to Dolphin, and later saves from Dolphin do not
+    appear here. To take them over again, quit the game and move `gamecube-card-a.raw` to another folder; what you
+    saved with this core is then only in that file.
+  - A few games tie their saves to the card they were made on and may refuse the copied ones.
+- **Loading a state takes the memory card back, too**, also with Continue: what you saved in the game since then is
+  gone. Continue warns you when the card is newer; loading a slot does not.
+- **A save state has about 48 MB**, so ten slots and the resume point of one game take about 530 MB. **Run-ahead and
+  rewind are off** (the pause menu says why).
+- **Controllers**: four, laid out as with Dolphin, with analog triggers and vibration.
+- **Several discs**: put them in an `.m3u` and change them in the pause menu.
+- **Speed**: on a Mac with an M4 Pro most of a game takes 1 to 5 ms of the 16.7 ms that a picture may take. The first time
+  a game shows something new, it can stop for a moment; the next start is smoother.
+- **The core is young, so save in the game, too.** Seven games were tried by a program that presses buttons, and nobody has
+  played one through. Not tried at all: Windows, Linux, Intel and AMD processors, European and Japanese discs, games with
+  two discs.
+- Not there: Wii games, online play, achievements, the microphone, the Game Boy Player and the broadband adapter.
 
 ### Atari 2600, 7800 and Lynx
 

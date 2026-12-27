@@ -96,7 +96,7 @@ Nostyra edition stays free: no price, ads, in-app purchases or paid tiers.
   (used under MPL-2.0).
 - **Achievements:** [rcheevos](https://github.com/RetroAchievements/rcheevos) v12.5.0 (MIT), vendored in
   `third-party/rcheevos/`; overlay text in Noto Sans (SIL OFL-1.1, Copyright 2022 The Noto Project Authors)
-  from `assets/fonts/`, rasterized by fontdue. The PSP core draws letters with the same font, and
+  from `assets/fonts/`, rasterized by fontdue. The PSP and GameCube cores draw letters with the same font, and
   Japanese ones with a modified version of Noto Sans JP (SIL OFL-1.1, © 2014-2021 Adobe). Achievement data and badges come from
   [RetroAchievements](https://retroachievements.org) at runtime.
 - **ATRAC3+ sound** in the PSP core: the decoder of [FFmpeg](https://ffmpeg.org) n8.0, ported to Rust in

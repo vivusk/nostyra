@@ -621,7 +621,7 @@ There is no Linux package. With the packages listed above (the launcher also nee
 ```sh
 cargo build --release -p nostyra-runner -p nostyra-snes -p nostyra-nes -p nostyra-gb \
   -p nostyra-gba -p nostyra-sega -p nostyra-atari -p nostyra-lynx -p nostyra-psx \
-  -p nostyra-nds -p nostyra-n64 -p nostyra-dreamcast -p nostyra-psp
+  -p nostyra-nds -p nostyra-n64 -p nostyra-dreamcast -p nostyra-psp -p nostyra-gamecube
 cd apps/launcher && npm ci && npx tauri build --no-bundle
 ../../target/release/nostyra-launcher
 ```
@@ -634,7 +634,7 @@ dev server at `localhost:1420`.
 
 The cores written for Nostyra (GPL-3.0-or-later) are built from this repository and ship inside the
 desktop, Android and iOS apps; all other desktop cores are downloaded on first use. `scripts/own-cores.txt` lists them, one
-`<cargo package> <library stem>` per line, and the packaging scripts build, copy and count what it
+`<cargo package> <library stem>` per line (a third word, `desktop`: not for phones and the web), and the packaging scripts build, copy and count what it
 lists. Everything else a new core needs is in the [code standards](code-standards.md#own-emulation-cores)
 ("Adding a finished core to the apps"). The launcher looks beside its executable, then in
 `../Frameworks` (`bundled_core_path.rs`).
