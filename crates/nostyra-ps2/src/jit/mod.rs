@@ -2,18 +2,10 @@
 //! units, rewritten for the machine that runs the core. Whatever it does, it does bit for
 //! bit as the interpreter does it.
 
-#[cfg(any(
-    target_arch = "aarch64",
-    target_arch = "x86_64",
-    target_arch = "wasm32"
-))]
+#[cfg(translates)]
 #[cfg_attr(target_arch = "wasm32", path = "wasm/blocks.rs")]
 mod blocks;
-#[cfg(any(
-    target_arch = "aarch64",
-    target_arch = "x86_64",
-    target_arch = "wasm32"
-))]
+#[cfg(translates)]
 mod calls;
 #[cfg(target_arch = "aarch64")]
 #[path = "arm64/mod.rs"]
@@ -26,38 +18,18 @@ mod machine;
 mod machine;
 #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
 mod memory;
-#[cfg(any(
-    target_arch = "aarch64",
-    target_arch = "x86_64",
-    target_arch = "wasm32"
-))]
+#[cfg(translates)]
 mod plan;
-#[cfg(any(
-    target_arch = "aarch64",
-    target_arch = "x86_64",
-    target_arch = "wasm32"
-))]
+#[cfg(translates)]
 mod translate;
-#[cfg(any(
-    target_arch = "aarch64",
-    target_arch = "x86_64",
-    target_arch = "wasm32"
-))]
+#[cfg(translates)]
 #[cfg_attr(target_arch = "wasm32", path = "wasm/unit_code.rs")]
 mod unit_code;
-#[cfg(any(
-    target_arch = "aarch64",
-    target_arch = "x86_64",
-    target_arch = "wasm32"
-))]
+#[cfg(translates)]
 mod units;
 
 #[cfg(test)]
-#[cfg(any(
-    target_arch = "aarch64",
-    target_arch = "x86_64",
-    target_arch = "wasm32"
-))]
+#[cfg(translates)]
 mod tests;
 
 use crate::bus::RAM_BYTES;
@@ -68,11 +40,7 @@ use crate::vu::Vu;
 const PAGE: u32 = 4096;
 
 /// Why translated code came back: the next block is one for the interpreter.
-#[cfg(any(
-    target_arch = "aarch64",
-    target_arch = "x86_64",
-    target_arch = "wasm32"
-))]
+#[cfg(translates)]
 const INTERPRET: u64 = 1;
 
 #[derive(Default, Clone, Copy, Debug)]
@@ -108,31 +76,19 @@ impl Suspects {
         }
     }
 
-    #[cfg(any(
-        target_arch = "aarch64",
-        target_arch = "x86_64",
-        target_arch = "wasm32"
-    ))]
+    #[cfg(translates)]
     fn is_empty(&self) -> bool {
         !self.any
     }
 
-    #[cfg(any(
-        target_arch = "aarch64",
-        target_arch = "x86_64",
-        target_arch = "wasm32"
-    ))]
+    #[cfg(translates)]
     fn watch(&mut self, page: u32) {
         if let Some(page) = self.pages.get_mut(page as usize) {
             *page = Page::Code;
         }
     }
 
-    #[cfg(any(
-        target_arch = "aarch64",
-        target_arch = "x86_64",
-        target_arch = "wasm32"
-    ))]
+    #[cfg(translates)]
     fn take(&mut self) -> Vec<u32> {
         self.any = false;
         let all: Vec<u32> = (0..self.pages.len() as u32)
@@ -158,25 +114,13 @@ impl Suspects {
 pub struct Jit {
     suspects: Suspects,
     /// Away while it runs.
-    #[cfg(any(
-        target_arch = "aarch64",
-        target_arch = "x86_64",
-        target_arch = "wasm32"
-    ))]
+    #[cfg(translates)]
     blocks: Option<Box<blocks::Blocks>>,
     /// The vector units' programs have memory of their own: they run while a block of the
     /// main processor waits for them.
-    #[cfg(any(
-        target_arch = "aarch64",
-        target_arch = "x86_64",
-        target_arch = "wasm32"
-    ))]
+    #[cfg(translates)]
     units: Option<Box<units::Units>>,
-    #[cfg(any(
-        target_arch = "aarch64",
-        target_arch = "x86_64",
-        target_arch = "wasm32"
-    ))]
+    #[cfg(translates)]
     refused: bool,
 }
 
@@ -184,23 +128,11 @@ impl Default for Jit {
     fn default() -> Self {
         Self {
             suspects: Suspects::new(),
-            #[cfg(any(
-                target_arch = "aarch64",
-                target_arch = "x86_64",
-                target_arch = "wasm32"
-            ))]
+            #[cfg(translates)]
             blocks: None,
-            #[cfg(any(
-                target_arch = "aarch64",
-                target_arch = "x86_64",
-                target_arch = "wasm32"
-            ))]
+            #[cfg(translates)]
             units: None,
-            #[cfg(any(
-                target_arch = "aarch64",
-                target_arch = "x86_64",
-                target_arch = "wasm32"
-            ))]
+            #[cfg(translates)]
             refused: false,
         }
     }
@@ -209,19 +141,11 @@ impl Default for Jit {
 impl Jit {
     /// The program memory of a vector unit has another content, or its flags are wanted.
     pub fn programs_changed(&mut self, unit: usize) {
-        #[cfg(any(
-            target_arch = "aarch64",
-            target_arch = "x86_64",
-            target_arch = "wasm32"
-        ))]
+        #[cfg(translates)]
         if let Some(units) = &mut self.units {
             units.contents[unit] = None;
         }
-        #[cfg(not(any(
-            target_arch = "aarch64",
-            target_arch = "x86_64",
-            target_arch = "wasm32"
-        )))]
+        #[cfg(not(translates))]
         let _ = unit;
     }
 
@@ -232,29 +156,17 @@ impl Jit {
             .suspect(first / PAGE as usize, last / PAGE as usize);
     }
 
-    #[cfg(any(
-        target_arch = "aarch64",
-        target_arch = "x86_64",
-        target_arch = "wasm32"
-    ))]
+    #[cfg(translates)]
     pub fn work(&self) -> Work {
         self.blocks.as_ref().map_or(Work::default(), |b| b.work)
     }
 
-    #[cfg(any(
-        target_arch = "aarch64",
-        target_arch = "x86_64",
-        target_arch = "wasm32"
-    ))]
+    #[cfg(translates)]
     pub fn unit_work(&self) -> Work {
         self.units.as_ref().map_or(Work::default(), |u| u.work)
     }
 
-    #[cfg(any(
-        target_arch = "aarch64",
-        target_arch = "x86_64",
-        target_arch = "wasm32"
-    ))]
+    #[cfg(translates)]
     fn take_units(&mut self) -> Option<Box<units::Units>> {
         if self.units.is_none() && !self.refused {
             self.units = units::Units::new().map(Box::new);
@@ -263,11 +175,7 @@ impl Jit {
         self.units.take()
     }
 
-    #[cfg(any(
-        target_arch = "aarch64",
-        target_arch = "x86_64",
-        target_arch = "wasm32"
-    ))]
+    #[cfg(translates)]
     fn take(&mut self) -> Option<Box<blocks::Blocks>> {
         if self.blocks.is_none() && !self.refused {
             self.blocks = blocks::Blocks::new().map(Box::new);
@@ -284,11 +192,7 @@ impl Console {
     }
 
     pub fn run_translated(&mut self) {
-        #[cfg(any(
-            target_arch = "aarch64",
-            target_arch = "x86_64",
-            target_arch = "wasm32"
-        ))]
+        #[cfg(translates)]
         if let Some(mut blocks) = self.jit.take() {
             blocks.run(self);
             self.jit.blocks = Some(blocks);
@@ -299,11 +203,7 @@ impl Console {
 
     /// Runs a program of a vector unit; gives the cycles it took.
     pub fn run_unit_translated(&mut self, unit: usize, pc: u32) -> u32 {
-        #[cfg(any(
-            target_arch = "aarch64",
-            target_arch = "x86_64",
-            target_arch = "wasm32"
-        ))]
+        #[cfg(translates)]
         let mut units = self.jit.take_units();
         let vu = if unit == 0 {
             &mut self.vu0
@@ -317,11 +217,7 @@ impl Console {
                 crate::console::send(gs, path, &vu.data, at);
             }
         };
-        #[cfg(any(
-            target_arch = "aarch64",
-            target_arch = "x86_64",
-            target_arch = "wasm32"
-        ))]
+        #[cfg(translates)]
         if let Some(running) = &mut units {
             let cycles = running.run(unit, vu, pc, &mut kick);
             self.jit.units = units;
