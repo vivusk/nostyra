@@ -40,8 +40,8 @@ fn heard(console: &mut Console) -> (u16, u16) {
 }
 
 #[test]
-fn the_wii_hears_every_call() {
-    let mut console = with_commands(Model::Wii, &COMMANDS);
+fn every_call_is_heard() {
+    let mut console = with_commands(Model::GameCube, &COMMANDS);
     assert_eq!(heard(&mut console), (1, 1));
     // Nothing goes on without an answer.
     assert_eq!(heard(&mut console), (1, 1));
@@ -64,14 +64,8 @@ fn an_answer_leaves_the_other_call() {
 }
 
 #[test]
-fn a_wii_game_that_does_not_listen_is_not_waited_for() {
-    let mut console = with_commands(Model::Wii, &COMMANDS);
+fn a_game_that_does_not_listen_is_not_waited_for() {
+    let mut console = with_commands(Model::GameCube, &COMMANDS);
     console.hw.set(0x100A, 0);
     assert_eq!(heard(&mut console), (3, 3));
-}
-
-#[test]
-fn the_gamecube_stays_as_it_was() {
-    let mut console = with_commands(Model::GameCube, &COMMANDS);
-    assert_eq!(heard(&mut console), (3, 2));
 }

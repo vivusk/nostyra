@@ -47,9 +47,6 @@ pub struct Gx {
 /// so many marks can come at once where a real one has the game answer in between.
 #[derive(Default)]
 struct Calls {
-    /// Every one is kept: on the GameCube the mark without a call, which the library sends
-    /// after each, still takes the call away.
-    kept: bool,
     /// The game answers, so that the next one can wait for it.
     answered: bool,
     /// One was not answered yet.
@@ -261,7 +258,7 @@ impl Gx {
         match register {
             0x45 if value & 2 != 0 => self.finish = true,
             0x47 => {
-                let calls = self.calls.kept && self.token.is_some_and(|(_, calls)| calls);
+                let calls = self.token.is_some_and(|(_, calls)| calls);
                 self.token = Some((value as u16, calls));
             }
             0x48 => {
@@ -400,7 +397,7 @@ impl Gx {
         let mut at = 0;
         while at < data.len() {
             let mut list = None;
-            let waits = self.calls.kept && self.calls.answered && self.calls.open;
+            let waits = self.calls.answered && self.calls.open;
             if waits && !inside_list && data[at..].starts_with(&CALLING_MARK) {
                 break;
             }
@@ -465,7 +462,6 @@ impl Console {
     pub fn run_commands(&mut self) {
         let marks = self.hw.get(0x100A);
         self.gx.calls = Calls {
-            kept: self.hw.model.is_complete(),
             answered: marks & 1 != 0 && self.hw.get32(0x3004) & cause::TOKEN != 0,
             open: marks & 4 != 0,
         };
