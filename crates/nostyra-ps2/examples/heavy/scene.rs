@@ -303,9 +303,9 @@ pub fn build(triangles: u32, layers: u32) -> Vec<u32> {
             (0x00, u64::from(6 | textured << 4 | 1 << 6 | 1 << 8)),
             (0x01, 0x1080_7060 + u64::from(layer * 0x50301)),
             (0x03, shift | shift << 16),
-            (0x05, (2048 - 320) * 16 | (2048 - 224) * 16 << 16),
+            (0x05, ((2048 - 320) * 16) | (((2048 - 224) * 16) << 16)),
             (0x03, (shift + 4000) | (shift + 3000) << 16),
-            (0x05, (2048 + 320) * 16 | (2048 + 224) * 16 << 16),
+            (0x05, ((2048 + 320) * 16) | (((2048 + 224) * 16) << 16)),
             (0x47, 0x50000),
         ]));
     }
@@ -317,7 +317,7 @@ pub fn build(triangles: u32, layers: u32) -> Vec<u32> {
     let count = pieces.len();
     for (i, piece) in pieces.enumerate() {
         let kind = if i + 1 == count { 7 } else { 1 };
-        list.extend([piece.len() as u32 / 4 | kind << 28, 0, 0, 0]);
+        list.extend([(piece.len() as u32 / 4) | (kind << 28), 0, 0, 0]);
         list.extend(piece);
     }
     list
