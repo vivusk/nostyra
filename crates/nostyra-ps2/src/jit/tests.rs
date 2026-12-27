@@ -8,7 +8,9 @@ mod unit;
 /// Tries all seeds from 1 to `count`, in parts at the same time where that is possible;
 /// each part gives the first failure it finds.
 fn try_parts(count: u64, part: impl Fn(&[u64]) -> Option<String> + Sync) {
-    let seeds: Vec<u64> = (1..=count).map(|n| n * 0x9E37_79B9_7F4A_7C15).collect();
+    let seeds: Vec<u64> = (1..=count)
+        .map(|n| n.wrapping_mul(0x9E37_79B9_7F4A_7C15))
+        .collect();
     #[cfg(target_arch = "wasm32")]
     let failures: Vec<String> = {
         say_what_failed();
