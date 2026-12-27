@@ -301,6 +301,11 @@ impl<'a> Translator<'a> {
         self.jump(self.stubs.leave, false);
     }
 
+    /// The number in register 0 as a single without rounding, into `VALUE`.
+    pub(super) fn cut_to_single(&mut self) {
+        self.jump(self.stubs.cut, true);
+    }
+
     fn call_execute(&mut self, code: u32, pc: u32, cycles: u32) {
         self.asm.set(AT, code);
         self.asm

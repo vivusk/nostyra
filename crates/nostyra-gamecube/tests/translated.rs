@@ -1,0 +1,264 @@
+//! Translated code against the interpreter, with programs made at random.
+#![cfg(all(target_arch = "aarch64", unix))]
+
+use nostyra_gamecube::console::Console;
+use nostyra_gamecube::jit::Jit;
+
+const PROGRAM: u32 = 0x8000_4000;
+const NOTHING: u32 = 0x6000_0000;
+const DATA: u32 = 0x8010_0000;
+
+struct Random(u64);
+
+impl Random {
+    fn next(&mut self) -> u32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 16) as u32
+    }
+
+    fn below(&mut self, end: u32) -> u32 {
+        self.next() % end
+    }
+
+    fn pick(&mut self, list: &[u32]) -> u32 {
+        list[self.below(list.len() as u32) as usize]
+    }
+}
+
+/// Registers 3 to 6 hold addresses and 7 a small index; the others may change.
+fn instruction(random: &mut Random) -> u32 {
+    let d = 8 + random.below(24);
+    let (a, b, c) = (3 + random.below(29), 3 + random.below(29), random.below(32));
+    let record = random.below(4) / 3;
+    let three = d << 21 | a << 16 | b << 11;
+    let base = 3 + random.below(4);
+    let near = random.next() & 0x7F8;
+    let other = d << 16 | a << 21 | b << 11;
+    match random.below(16) {
+        // Immediate arithmetic, logic and comparisons.
+        0 => {
+            random.pick(&[7, 8, 12, 13, 14, 15]) << 26 | d << 21 | a << 16 | random.next() & 0xFFFF
+        }
+        1 => (24 + random.below(6)) << 26 | a << 21 | d << 16 | random.next() & 0xFFFF,
+        2 => {
+            (10 + random.below(2)) << 26 | random.below(8) << 23 | a << 16 | random.next() & 0xFFFF
+        }
+        // Rotates.
+        3 | 4 => {
+            let kind = random.pick(&[20, 21, 21, 23]);
+            kind << 26 | other & !0xF800 | b << 11 | random.next() & 0x7FE | record
+        }
+        // Arithmetic with registers.
+        5 | 6 => {
+            let kind = random.pick(&[
+                8, 10, 40, 104, 136, 138, 200, 202, 232, 234, 266, 235, 459, 491, 11, 75, 778, 522,
+            ]);
+            31 << 26 | three | kind << 1 | record
+        }
+        // Logic, shifts and extensions.
+        7 | 8 => {
+            let kind = random.pick(&[
+                24, 536, 792, 824, 26, 28, 60, 124, 284, 316, 412, 444, 476, 922, 954,
+            ]);
+            31 << 26 | other | kind << 1 | record
+        }
+        // Conditions and special registers.
+        9 => match random.below(6) {
+            0 => 31 << 26 | random.below(8) << 23 | a << 16 | b << 11 | random.pick(&[0, 32]) << 1,
+            1 => 31 << 26 | d << 21 | 19 << 1,
+            2 => 31 << 26 | a << 21 | (random.next() & 0xFF) << 12 | 144 << 1,
+            3 => 19 << 26 | random.below(8) << 23 | random.below(8) << 18,
+            4 => 31 << 26 | d << 21 | random.pick(&[1, 8, 9]) << 16 | 339 << 1,
+            _ => {
+                let kind = random.pick(&[33, 129, 193, 225, 257, 289, 417, 449]);
+                19 << 26 | c << 21 | random.below(32) << 16 | random.below(32) << 11 | kind << 1
+            }
+        },
+        // Loads and stores.
+        10 | 11 => {
+            let kind = random.pick(&[32, 34, 36, 38, 40, 42, 44, 48, 50, 52, 54]);
+            kind << 26 | d << 21 | base << 16 | near
+        }
+        12 => {
+            let kind = random.pick(&[
+                23, 87, 151, 215, 279, 343, 407, 534, 662, 790, 918, 535, 599, 663, 727, 983, 1014,
+            ]);
+            31 << 26 | d << 21 | base << 16 | 7 << 11 | kind << 1
+        }
+        // A skip forward over nothing: a branch out if taken.
+        13 => 16 << 26 | random.pick(&[4, 12]) << 21 | c << 16 | 0x100,
+        // Floating point.
+        14 => {
+            let numbers = d << 21 | a << 16 | b << 11 | c << 6;
+            match random.below(4) {
+                0 => 59 << 26 | numbers | random.pick(&[18, 20, 21, 24, 25, 28, 29, 30, 31]) << 1,
+                1 => {
+                    63 << 26 | numbers | random.pick(&[18, 20, 21, 23, 25, 26, 28, 29, 30, 31]) << 1
+                }
+                2 => {
+                    let kind = random.pick(&[12, 14, 15, 40, 72, 136, 264, 583]);
+                    63 << 26 | d << 21 | b << 11 | kind << 1
+                }
+                _ => {
+                    63 << 26
+                        | random.below(8) << 23
+                        | a << 16
+                        | b << 11
+                        | random.pick(&[0, 32]) << 1
+                }
+            }
+        }
+        // Paired singles.
+        _ => {
+            let numbers = d << 21 | a << 16 | b << 11 | c << 6;
+            let format = random.below(8) << 12 | random.below(2) << 15;
+            match random.below(4) {
+                0 | 1 => {
+                    let kind = random.pick(&[
+                        10, 11, 12, 13, 14, 15, 18, 20, 21, 23, 24, 25, 26, 28, 29, 30, 31,
+                    ]);
+                    4 << 26 | numbers | kind << 1
+                }
+                2 => {
+                    let kind = random.pick(&[40, 72, 136, 264, 528, 560, 592, 624]);
+                    4 << 26 | d << 21 | a << 16 | b << 11 | kind << 1
+                }
+                _ => random.pick(&[56, 60]) << 26 | d << 21 | base << 16 | format | near,
+            }
+        }
+    }
+}
+
+/// A console with program `seed`, where the instructions in `without` do nothing.
+fn console(seed: u64, without: &[bool]) -> Console {
+    let mut random = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+    let mut console = Console::new();
+    // Address translation and the floating-point unit are on.
+    console.cpu.msr = 0x2032;
+    let count = 20 + random.below(300);
+    for i in 0..count {
+        let mut code = instruction(&mut random);
+        if without.get(i as usize).copied().unwrap_or(false) {
+            code = NOTHING;
+        }
+        console.write32(PROGRAM + 4 * i, code);
+    }
+    // Every way out ends in branches to themselves.
+    for i in count..count + 200 {
+        console.write32(PROGRAM + 4 * i, 0x4800_0000);
+    }
+    for i in 0..0x1000 {
+        // Small numbers of both kinds beside bits that mean nothing.
+        let value = match random.below(3) {
+            0 => (random.below(2000) as f32 / 16.0 - 60.0).to_bits(),
+            1 => random.below(0x1_0000),
+            _ => random.next(),
+        };
+        console.write32(DATA + 4 * i, value);
+    }
+    let cpu = &mut console.cpu;
+    for register in cpu.gpr.iter_mut() {
+        *register = random.next() >> random.below(32);
+    }
+    for i in 3..7 {
+        cpu.gpr[i] = DATA + 0x400 * i as u32;
+    }
+    cpu.gpr[7] = random.below(64) * 8;
+    for pair in cpu.ps.iter_mut().flatten() {
+        *pair = f64::from(random.below(4000) as f32 / 32.0 - 60.0);
+    }
+    cpu.ps[9] = [f64::NAN, f64::INFINITY];
+    cpu.ps[10] = [-0.0, 1e-42];
+    for (i, format) in cpu.gqr.iter_mut().enumerate() {
+        let half = |random: &mut Random| random.pick(&[0, 4, 5, 6, 7]) | random.below(64) << 8;
+        *format = if i == 0 {
+            0
+        } else {
+            half(&mut random) | half(&mut random) << 16
+        };
+    }
+    cpu.pc = PROGRAM;
+    cpu.set_cr(random.next());
+    cpu.ca = random.below(2) as u8;
+    console
+}
+
+fn same(a: f64, b: f64) -> bool {
+    a.to_bits() == b.to_bits() || a.is_nan() && b.is_nan()
+}
+
+/// Runs a program both ways. Gives the first difference, and the program counter.
+fn compare(seed: u64, without: &[bool]) -> (Option<String>, u32) {
+    let (mut slow, mut fast) = (console(seed, without), console(seed, without));
+    fast.jit = Jit::new().map(Box::new);
+    for _ in 0..2 {
+        slow.run_slice();
+        fast.run_slice();
+    }
+    let (a, b) = (&slow.cpu, &fast.cpu);
+    let mut found = Vec::new();
+    let mut number = |name: String, a: u32, b: u32| {
+        if a != b {
+            found.push(format!("{name}: {a:08X} {b:08X}"));
+        }
+    };
+    number("pc".into(), a.pc, b.pc);
+    number("slice".into(), a.slice as u32, b.slice as u32);
+    for i in 0..32 {
+        number(format!("r{i}"), a.gpr[i], b.gpr[i]);
+    }
+    number("cr".into(), a.cr(), b.cr());
+    number("xer".into(), a.xer(), b.xer());
+    number("lr".into(), a.lr, b.lr);
+    number("ctr".into(), a.ctr, b.ctr);
+    number("fpscr".into(), a.fpscr, b.fpscr);
+    if let Some(at) = slow.ram.iter().zip(&fast.ram).position(|(a, b)| a != b) {
+        let word = |ram: &[u8]| u32::from_be_bytes(ram[at & !3..][..4].try_into().unwrap());
+        number(format!("memory {at:08X}"), word(&slow.ram), word(&fast.ram));
+    }
+    for i in 0..64 {
+        let (a, b) = (a.ps[i / 2][i % 2], b.ps[i / 2][i % 2]);
+        if !same(a, b) {
+            found.push(format!("f{}.{}: {a:?} {b:?}", i / 2, i % 2));
+        }
+    }
+    (found.into_iter().next(), a.pc)
+}
+
+#[test]
+fn translated_code_does_what_the_interpreter_does() {
+    if Jit::new().is_none() {
+        return;
+    }
+    let mut finished = 0;
+    for seed in 0..1000 {
+        let (difference, pc) = compare(seed, &[]);
+        finished += u32::from(pc > PROGRAM);
+        if difference.is_none() {
+            continue;
+        }
+        // Leave out every instruction that the difference does not need.
+        let mut without = vec![false; 320];
+        for i in 0..without.len() {
+            without[i] = true;
+            if compare(seed, &without).0.is_none() {
+                without[i] = false;
+            }
+        }
+        let console = console(seed, &without);
+        let left: Vec<String> = (0..320)
+            .filter_map(|i| console.code_at(PROGRAM + 4 * i))
+            .filter(|&code| code != NOTHING && code != 0x4800_0000)
+            .map(|code| format!("{code:08X}"))
+            .collect();
+        panic!(
+            "seed {seed}: {:?} from {left:?}, formats {:08X?}",
+            compare(seed, &without).0,
+            console.cpu.gqr
+        );
+    }
+    // Most programs must have come to their end, not into an exception.
+    assert!(finished > 830, "only {finished} of 1000 programs ended");
+}

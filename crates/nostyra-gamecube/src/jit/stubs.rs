@@ -43,6 +43,8 @@ pub struct Stubs {
     pub reads: [usize; 4],
     pub writes: [usize; 4],
     pub execute: usize,
+    /// Makes the bits of a single from a double in register 0, as `stfs` does it.
+    pub cut: usize,
 }
 
 pub fn build(asm: &mut Asm, calls: &Calls) -> Stubs {
@@ -61,9 +63,36 @@ pub fn build(asm: &mut Asm, calls: &Calls) -> Stubs {
     }
     stubs.execute = asm.here();
     execute(asm, calls.execute);
+    stubs.cut = asm.here();
+    cut(asm);
     stubs.enter = asm.here();
     enter(asm);
     stubs
+}
+
+/// See `float::store_single`.
+fn cut(asm: &mut Asm) {
+    asm.lsr_x_const(VALUE, 0, 32);
+    asm.lsr_x_const(0, 0, 29);
+    asm.ubfx(1, VALUE, 20, 11);
+    asm.cmp_const(1, 896, ZR);
+    let small = asm.b_if(Cond::Ls);
+    asm.and_const(VALUE, VALUE, 0xC000_0000, ZR);
+    asm.bfi(VALUE, 0, 0, 30);
+    asm.ret();
+    // No normal single: a denormal by shifting, or nothing.
+    asm.fill_here(small);
+    asm.and_const(VALUE, VALUE, 0x8000_0000, ZR);
+    asm.cmp_const(1, 874, ZR);
+    let nothing = asm.b_if(Cond::Lo);
+    asm.ubfx(0, 0, 0, 23);
+    asm.orr_const(0, 0, 0x80_0000, ZR);
+    asm.sub_const(1, 1, 897);
+    asm.sub(1, ZR, 1);
+    asm.lsr_x(0, 0, 1);
+    asm.orr(VALUE, VALUE, 0);
+    asm.fill_here(nothing);
+    asm.ret();
 }
 
 fn enter(asm: &mut Asm) {

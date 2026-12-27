@@ -3,7 +3,7 @@
 use std::mem::offset_of;
 
 use super::asm::{Cond, Reg, ZR};
-use super::stubs::{AT, CPU, RAM, VALUE};
+use super::stubs::{AT, CPU, RAM, VALUE, WHERE};
 use super::translate::{Compared, Holds, Translator};
 use crate::cpu::Cpu;
 use crate::interp::Op;
@@ -99,10 +99,7 @@ impl Translator<'_> {
         self.asm.fcmp(1, s);
         let same = self.asm.b_if(Cond::Eq);
         self.asm.fmov_x_d(0, s);
-        self.asm.lsr_x_const(VALUE, 0, 32);
-        self.asm.and_const(VALUE, VALUE, 0xC000_0000, ZR);
-        self.asm.lsr_x_const(0, 0, 29);
-        self.asm.bfi(VALUE, 0, 0, 30);
+        self.cut_to_single();
         self.asm.fill_here(same);
         self.flags = None;
     }
@@ -219,10 +216,10 @@ impl Translator<'_> {
                 return self.asm.rev(VALUE, VALUE);
             }
             self.asm.dup_second(2, s);
-            self.asm.mov(1, VALUE);
+            self.asm.mov(WHERE, VALUE);
             self.single_bits(2);
             // The first one is the upper half before the bytes turn round.
-            self.asm.put(0xAA00_8000 | 1 << 16 | VALUE << 5 | VALUE);
+            self.asm.put(0xAA00_8000 | WHERE << 16 | VALUE << 5 | VALUE);
             return self.asm.rev_x(VALUE, VALUE);
         }
         let asm = &mut self.asm;
