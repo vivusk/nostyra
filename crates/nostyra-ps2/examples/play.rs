@@ -1,6 +1,6 @@
 //! Runs a disc or a program without a window and says what happened.
 //!
-//! `play <file> [fields=600] [every=60] [out=folder] [translated] [no-gpu]
+//! `play <file> [press=field:buttons,...] [fields=600] [every=60] [out=folder] [translated] [no-gpu]
 //! [dump=file for main memory] [state]`
 
 mod common;
@@ -61,7 +61,19 @@ fn main() -> Result<(), String> {
     let mut before = (console.counts, console.gs.counts);
     let mut noted = 0;
     let mut last_drawing = 0.0;
+    // `press=300:4000,360:0`: from field 300 on cross is held, from 360 on nothing.
+    let presses: Vec<(u64, u16)> = option("press")
+        .unwrap_or_default()
+        .split(',')
+        .filter_map(|part| {
+            let (field, buttons) = part.split_once(':')?;
+            Some((field.parse().ok()?, u16::from_str_radix(buttons, 16).ok()?))
+        })
+        .collect();
     for field in 1..=fields {
+        if let Some((_, buttons)) = presses.iter().rev().find(|(from, _)| *from <= field) {
+            console.side.buttons = !buttons;
+        }
         let begun = Instant::now();
         console.run_field();
         times.push(begun.elapsed().as_secs_f64() * 1000.0);

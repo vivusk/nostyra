@@ -124,6 +124,8 @@ impl Console {
         self.cpu.set(29, u64::from(0x0200_0000 - 0x100u32));
         self.kernel.threads.push(Some(Thread::first(entry)));
         self.kernel.running = Some(1);
+        // The system leaves the line of its alarms' timer on.
+        self.loose.mask = 1 << 12;
         self.memory_changed(RETURN, 40);
         self.memory_changed(CALL_CODE, CALLS * 16);
     }
