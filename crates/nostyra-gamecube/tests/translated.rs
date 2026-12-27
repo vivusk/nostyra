@@ -257,6 +257,49 @@ fn compare(seed: u64, without: &[bool]) -> (Option<String>, u32) {
     (found.into_iter().next(), a.pc)
 }
 
+/// Runs a few instructions at `at` both ways, with an address in r4.
+fn short(at: u32, code: &[u32], r3: u32, r4: u32) -> [(u32, u32, [u64; 2], Vec<u8>); 2] {
+    [None, Jit::new().map(Box::new)].map(|jit| {
+        let mut console = Console::new();
+        console.cpu.msr = 0x2032;
+        for (at, &code) in (at..).step_by(4).zip(code) {
+            console.write32(at, code);
+        }
+        console.write32(DATA, 0x4800_0000);
+        console.cpu.gpr[3..5].copy_from_slice(&[r3, r4]);
+        console.cpu.ps[2] = [f64::from_bits(0x0123_4567_89AB_CDEF); 2];
+        console.cpu.pc = at;
+        console.jit = jit;
+        console.run_slice();
+        let (cpu, cache) = (&console.cpu, console.cache.clone());
+        (cpu.pc, cpu.gpr[3], cpu.ps[1].map(f64::to_bits), cache)
+    })
+}
+
+#[test]
+fn edges_are_the_same() {
+    let same = |[a, b]: [_; 2]| assert!(a == b);
+    // `mtlr`, `blr`, then `mtctr`, `bctr`, to an address with its lowest bits set.
+    for code in [[0x7C68_03A6, 0x4E80_0020], [0x7C69_03A6, 0x4E80_0420]] {
+        let ends = short(PROGRAM, &code, DATA | 3, 0);
+        assert_eq!(ends[0].0, DATA);
+        same(ends);
+    }
+    // `stfd` and `lfd` over the end of the locked cache.
+    let code = [0xD844_0000, 0xC824_0000, 0x4800_0000];
+    for at in 0xE000_3FF4..0xE000_4000 {
+        same(short(PROGRAM, &code, 0, at));
+    }
+    // `psq_l` of two registers of the hardware.
+    let ends = short(PROGRAM, &[0xE024_0000, 0x4800_0000], 0, 0xCC00_3028);
+    assert_ne!(ends[0].2, [0; 2]);
+    same(ends);
+    // `addi r3, r3, 1` as memory's last word.
+    let last = 0x8000_0000 + nostyra_gamecube_libretro::bus::RAM_BYTES as u32 - 4;
+    let ends = short(last, &[0x3863_0001], 5, 0);
+    assert_eq!((ends[0].1, ends[1].1), (6, 6));
+}
+
 #[test]
 fn translated_code_does_what_the_interpreter_does() {
     if Jit::new().is_none() {

@@ -199,8 +199,10 @@ fn access(asm: &mut Asm, size: usize, write: bool, calls: &Calls) {
     asm.ubfx(0, AT, 28, 4);
     asm.cmp_const(0, 0xE, 1);
     let elsewhere = asm.b_if(Cond::Ne);
-    asm.ldr_x(1, SP, CACHE_AT);
     asm.and_const(0, AT, CACHE_BYTES as u32 - 1, ZR);
+    asm.cmp_const(0, CACHE_BYTES as u32 - (1 << size), 1);
+    let over_the_end = asm.b_if(Cond::Hi);
+    asm.ldr_x(1, SP, CACHE_AT);
     if write {
         store_raw(asm, size, VALUE, 1, 0);
     } else {
@@ -224,6 +226,7 @@ fn access(asm: &mut Asm, size: usize, write: bool, calls: &Calls) {
         asm.ret();
         asm.fill_here(other);
     }
+    asm.fill_here(over_the_end);
     call_out(
         asm,
         if write {

@@ -155,6 +155,7 @@ impl<'a> Translator<'a> {
                 if self.count == 0 {
                     return None;
                 }
+                self.write_back();
                 self.exit(Goal::Known(self.pc), self.cycles());
                 break;
             };
@@ -275,6 +276,8 @@ impl<'a> Translator<'a> {
         match goal {
             Goal::Field(place) => {
                 self.asm.ldr(AT, CPU, place);
+                // The link and count registers keep two bits that no address has.
+                self.asm.and_const(AT, AT, !3, ZR);
                 self.look_up();
             }
             Goal::Known(goal) => {

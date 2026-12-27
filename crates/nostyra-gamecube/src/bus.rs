@@ -106,7 +106,7 @@ impl Console {
             }
             2 => u64::from(self.register_read(at & 0xFFFE)),
             4 => u64::from(self.register_read32(at & 0xFFFC)),
-            _ => 0,
+            _ => self.hardware_read(at, 4) << 32 | self.hardware_read(at + 4, 4),
         }
     }
 
@@ -125,6 +125,10 @@ impl Console {
         match bytes {
             2 => self.register_write(at & 0xFFFE, value as u16),
             4 => self.register_write32(at & 0xFFFC, value as u32),
+            8 => {
+                self.hardware_write(at, value >> 32, 4);
+                self.hardware_write(at + 4, value & 0xFFFF_FFFF, 4);
+            }
             _ => self.note(|| format!("write of {bytes} bytes to {at:08X}")),
         }
     }
