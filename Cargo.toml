@@ -61,6 +61,8 @@ members = [
     "crates/nostyra-psp",
     # Our own GameCube core (a speed trial).
     "crates/nostyra-gamecube",
+    # Our own PlayStation 2 core.
+    "crates/nostyra-ps2",
 ]
 
 [workspace.package]
@@ -266,6 +268,9 @@ opt-level = 3
 [profile.dev.package.nostyra-gamecube]
 opt-level = 3
 
+[profile.dev.package.nostyra-ps2]
+opt-level = 3
+
 [profile.dev.package.nostyra-dreamcast]
 opt-level = 3
 
@@ -317,6 +322,9 @@ codegen-units = 1
 codegen-units = 1
 
 [profile.release.package.nostyra-gamecube]
+codegen-units = 1
+
+[profile.release.package.nostyra-ps2]
 codegen-units = 1
 
 [profile.release.package.nostyra-dreamcast]

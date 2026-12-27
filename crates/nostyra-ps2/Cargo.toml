@@ -1,0 +1,35 @@
+[package]
+name = "nostyra-ps2"
+description = "Nostyra's own PlayStation 2 emulator core (libretro API), written from scratch."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+# cdylib: the libretro core; rlib: tests and the examples.
+name = "nostyra_ps2_libretro"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+content-file-source.workspace = true
+disc-image.workspace = true
+nostyra-core-kit.workspace = true
+wgpu.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+pollster.workspace = true
+
+[dev-dependencies]
+nostyra-core-kit = { workspace = true, features = ["describe"] }
+
+# Memory for translated code.
+[target.'cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))'.dependencies]
+libc = "0.2"
+
+[target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_System_Memory"] }
+
+[lints]
+workspace = true

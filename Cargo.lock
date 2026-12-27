@@ -4385,6 +4385,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "nostyra-ps2"
+version = "0.8.0"
+dependencies = [
+ "content-file-source",
+ "disc-image",
+ "libc",
+ "nostyra-core-kit",
+ "pollster",
+ "wgpu",
+ "windows-sys 0.60.2",
+]
+
+[[package]]
 name = "nostyra-psp"
 version = "0.8.0"
 dependencies = [
