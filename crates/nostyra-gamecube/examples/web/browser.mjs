@@ -8,6 +8,8 @@
 //   state=<file>, fields=60, passes=3, shot=<file.png> of the last picture,
 //   press=<field>:<libretro bits in hex>,..., save=<file> for a state at the end,
 //   card=<file> in slot A, written back at the end
+//   script=<text> as in `controls`, sound=<file> for the samples,
+//   kept=<file> with the saves of a Wii game, written back at the end
 import { spawn } from "node:child_process";
 import { createReadStream, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -35,6 +37,7 @@ const files = {
 for (const name of ["core-module.ts", "translated-code.ts", "picture-painter.ts"]) {
   files[`/${name}`] = [join(cores, "..", name), "text/javascript"];
 }
+if (settings.kept) files["/kept"] = [settings.kept, "application/octet-stream"];
 if (settings.card) files["/card"] = [settings.card, "application/octet-stream"];
 if (settings.state) files["/state"] = [settings.state, "application/octet-stream"];
 

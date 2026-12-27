@@ -13,8 +13,8 @@ use crate::blocks::{ends_block, LONGEST};
 use crate::console::{Console, CYCLES_PER_INSTRUCTION};
 use crate::cpu::{msr, Cpu};
 use crate::interp::needs_fpu;
-use crate::jit::{entries, entry, MORE_BIT, WITHIN};
-use crate::model::Model;
+
+use super::pages::{self, Pages};
 
 /// The handlers of exceptions lie below.
 const HANDLERS: u32 = 0x3000;
@@ -27,11 +27,11 @@ pub(super) const CA: usize = 34;
 const WORDS: usize = 35;
 
 /// Where things are in the core's memory, and the functions to call.
-pub struct Places {
+pub struct Places<'a> {
     pub ram: u32,
     pub cache: u32,
     /// Numbers of the blocks' functions, by address.
-    pub table: u32,
+    pub table: &'a Pages<u32>,
     pub calls: Calls,
 }
 
@@ -66,7 +66,7 @@ pub struct Used {
 pub struct Translator<'a> {
     pub(super) asm: Asm,
     pub(super) console: &'a Console,
-    pub(super) places: &'a Places,
+    pub(super) places: &'a Places<'a>,
     /// The function in this module that is the block at an address.
     inside: &'a dyn Fn(u32) -> Option<u32>,
     start: u32,
@@ -131,7 +131,7 @@ fn ps(number: usize) -> usize {
 /// The block at the console's program counter, or nothing outside memory.
 pub fn block(
     console: &Console,
-    places: &Places,
+    places: &Places<'_>,
     inside: &dyn Fn(u32) -> Option<u32>,
     pc: u32,
 ) -> Option<Translated> {
@@ -159,7 +159,7 @@ pub(super) fn leave(asm: &mut Asm, why: u32) {
 impl<'a> Translator<'a> {
     fn new(
         console: &'a Console,
-        places: &'a Places,
+        places: &'a Places<'a>,
         inside: &'a dyn Fn(u32) -> Option<u32>,
         start: u32,
         kept: Option<Used>,
@@ -609,35 +609,26 @@ impl<'a> Translator<'a> {
         for local in [CPU, SLICE, PC] {
             self.asm.get(local);
         }
-        let table = self.places.table;
-        match goal {
-            Goal::Known(goal) => {
-                if let Some(function) = (self.inside)(goal) {
-                    return self.asm.go(function);
-                }
-                self.asm.i32(0);
-                let place = table + entry(goal, entries(self.console.hw.model)) as u32 * 4;
-                self.asm.access(Access::I32Load, place, true);
+        if let Goal::Known(goal) = goal {
+            if let Some(function) = (self.inside)(goal) {
+                return self.asm.go(function);
             }
-            _ => {
-                // An entry has four bytes, as an instruction of the console.
-                self.asm.get(PC);
-                match self.console.hw.model {
-                    Model::GameCube => {
-                        let within = (entries(Model::GameCube) as u32 - 1) << 2;
-                        self.asm.with(within, op::I32_AND);
-                    }
-                    Model::Wii => {
-                        self.asm.with(WITHIN, op::I32_AND);
-                        self.asm.get(PC);
-                        self.asm.with(MORE_BIT, op::I32_AND);
-                        self.asm.with(2, op::I32_SHR_U);
-                        self.asm.op(op::I32_OR);
-                    }
-                }
-                self.asm.access(Access::I32Load, table, true);
+            if let Some(place) = self.places.table.place(goal) {
+                self.asm.i32(0);
+                self.asm.access(Access::I32Load, place, true);
+                return self.asm.go_indirect();
             }
         }
+        // An entry has four bytes, as an instruction of the console.
+        self.asm.get(PC);
+        self.asm.with(pages::SHIFT, op::I32_SHR_U);
+        self.asm.with(pages::PART, op::I32_AND);
+        let directory = self.places.table.directory();
+        self.asm.access(Access::I32Load, directory, true);
+        self.asm.get(PC);
+        self.asm.with(pages::WITHIN, op::I32_AND);
+        self.asm.op(op::I32_ADD);
+        self.asm.access(Access::I32Load, 0, true);
         self.asm.go_indirect();
     }
 

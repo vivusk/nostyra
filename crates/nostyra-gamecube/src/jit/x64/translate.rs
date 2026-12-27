@@ -12,8 +12,9 @@ use crate::blocks::{ends_block, LONGEST};
 use crate::console::{Console, CYCLES_PER_INSTRUCTION};
 use crate::cpu::Cpu;
 use crate::interp::needs_fpu;
+use crate::jit::native::{entries, MORE_BIT, WITHIN};
 use crate::jit::regs::{Reg, Regs};
-use crate::jit::{entries, Block, MORE_BIT, WITHIN};
+use crate::jit::Block;
 use crate::model::Model;
 
 /// Registers that blocks may use for the console's.

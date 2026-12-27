@@ -12,8 +12,8 @@ use std::rc::Rc;
 use content_file_source::{with_source, ContentFile, ContentFileSource, PagedFile, ReadAt};
 use nostyra_core_kit::SavedState;
 use nostyra_gamecube_libretro::console::Console;
-use nostyra_gamecube_libretro::disc::Disc;
 use nostyra_gamecube_libretro::jit::Jit;
+use nostyra_gamecube_libretro::wii;
 
 #[derive(Default)]
 struct Harness {
@@ -108,16 +108,15 @@ pub extern "C" fn start(size: f64) -> bool {
     HARNESS.with_borrow_mut(|harness| {
         let name = String::from_utf8_lossy(&harness.buffer).into_owned();
         let game = Rc::new(Game { size: size as u64 });
-        let mut console = Console::new();
-        let started = with_source(game, || {
-            let disc = Disc::open(Path::new(&name)).map_err(|e| e.to_string())?;
-            console.start_disc(disc)
-        });
+        let started = with_source(game, || wii::start(Path::new(&name), None, false));
+        harness.console = started.ok();
+        let Some(console) = &mut harness.console else {
+            return false;
+        };
         console.gx.recorder.on = true;
         console.sound.wanted = true;
         console.hw.pads[0].plugged = true;
-        harness.console = started.ok().map(|()| console);
-        harness.console.is_some()
+        true
     })
 }
 

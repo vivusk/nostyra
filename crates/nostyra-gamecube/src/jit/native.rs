@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use super::machine::{self, Stubs, Translator, Unit, LARGEST_BLOCK};
 use super::memory::{self, CodeMemory};
-use super::{entries, entry, line, Work, STALE, WAITS};
+use super::{line, Work, STALE, WAITS};
 use crate::console::{Console, CYCLES_PER_INSTRUCTION};
 use crate::model::Model;
 
@@ -12,6 +12,20 @@ use crate::model::Model;
 /// length, or bytes.
 const ROOM: usize = (64 << 20) / UNIT;
 pub(super) const UNIT: usize = size_of::<Unit>();
+/// The table of blocks has an entry for every instruction that memory can hold: 32 MB on a
+/// GameCube. On a Wii it is that of 64 MB, and again so many for the second memory.
+pub(super) const fn entries(model: Model) -> usize {
+    match model {
+        Model::GameCube => 8 << 20,
+        Model::Wii => 32 << 20,
+    }
+}
+
+/// The part of an address that finds its entry among those of one memory on a Wii, and the
+/// bit that tells which memory.
+pub(super) const WITHIN: u32 = 0x03FF_FFFC;
+pub(super) const MORE_BIT: u32 = 0x1000_0000;
+
 /// A block of the console's code, translated.
 pub(super) struct Block {
     pub code: Vec<Unit>,
@@ -20,6 +34,12 @@ pub(super) struct Block {
     pub links: Vec<(u32, usize)>,
     /// Instructions of the console in it.
     pub length: u32,
+}
+
+/// The entry of an address in a table of `entries`.
+fn entry(pc: u32, entries: usize) -> usize {
+    let more = (pc & MORE_BIT) >> 2;
+    (((pc & WITHIN) | more) >> 2) as usize & (entries - 1)
 }
 
 pub struct Jit {

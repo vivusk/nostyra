@@ -8,15 +8,17 @@ pub mod bridge;
 mod conditions;
 mod floating;
 mod integer;
+mod pages;
 pub mod sites;
 mod translate;
 
-use super::{entries, entry, line, Work};
+use super::{line, Work};
 use crate::blocks::ends_block;
 use crate::console::{Console, CYCLES_PER_INSTRUCTION};
 use crate::interp::Op;
 use crate::model::Model;
 use bridge::Code;
+use pages::Pages;
 use translate::Places;
 
 const WAITS: u32 = super::WAITS as u32;
@@ -43,9 +45,9 @@ struct Module {
 pub struct Jit {
     code: Code,
     /// The function of each address's block; 0 leads out.
-    table: Vec<u32>,
+    table: Pages<u32>,
     /// How often the interpreter ran the block at each address.
-    heat: Vec<u8>,
+    heat: Pages<u8>,
     modules: Vec<Module>,
     /// Lines of 32 bytes that blocks come from.
     lines: Vec<bool>,
@@ -68,8 +70,8 @@ impl Jit {
         translate::leave(&mut nothing, 0);
         Some(Self {
             code: Code::new(&asm::stubs(nothing))?,
-            table: vec![0; entries(model)],
-            heat: vec![0; entries(model)],
+            table: Pages::new(),
+            heat: Pages::new(),
             modules: Vec::new(),
             lines: vec![false; model.memory_bytes() / 32],
             free: 1,
@@ -90,14 +92,13 @@ impl Jit {
         while console.cpu.slice > 0 {
             self.forget_changed(console);
             let pc = console.cpu.pc;
-            let mut function = self.table[entry(pc, self.table.len())];
+            let mut function = self.table.get(pc);
             if function == 0 {
-                let place = entry(pc, self.table.len());
-                let heat = &mut self.heat[place];
-                *heat = heat.saturating_add(1);
-                if *heat > self.patience {
+                let heat = self.heat.get(pc).saturating_add(1);
+                self.heat.set(pc, heat);
+                if heat > self.patience {
                     self.translate(console);
-                    function = self.table[place];
+                    function = self.table.get(pc);
                 }
             }
             if function == 0 {
@@ -130,7 +131,7 @@ impl Jit {
         let places = Places {
             ram,
             cache,
-            table: self.table.as_ptr() as u32,
+            table: &self.table,
             calls: bridge::calls(),
         };
         let inside = |pc: u32| blocks.iter().position(|at| *at == pc).map(|i| i as u32);
@@ -152,8 +153,7 @@ impl Jit {
         self.work.blocks += blocks.len() as u64;
         self.work.written += module.len() as u64;
         for (i, (pc, length)) in blocks.iter().zip(&lengths).enumerate() {
-            let entry = entry(*pc, self.table.len());
-            self.table[entry] = base + i as u32;
+            self.table.set(*pc, base + i as u32);
             self.work.instructions += u64::from(*length);
             for at in (*pc & !31..*pc + length * 4).step_by(32) {
                 if let Some(line) = self.lines.get_mut(line(at)) {
@@ -178,8 +178,7 @@ impl Jit {
         while let Some(&start) = found.get(next) {
             next += 1;
             for goal in goals(console, start) {
-                let known = self.table[entry(goal, self.table.len())] != 0
-                    || self.heat[entry(goal, self.table.len())] == 0;
+                let known = self.table.get(goal) != 0 || self.heat.get(goal) == 0;
                 if !known && !found.contains(&goal) && found.len() < LARGEST_MODULE {
                     found.push(goal);
                 }
@@ -215,8 +214,7 @@ impl Jit {
             if self.modules[i].blocks.iter().any(|&(pc, n)| gone(pc, n)) {
                 let module = self.modules.swap_remove(i);
                 for &(pc, _) in &module.blocks {
-                    let entry = entry(pc, self.table.len());
-                    self.table[entry] = 0;
+                    self.table.set(pc, 0);
                 }
                 let end = module.base + module.blocks.len() as u32;
                 self.code.forget(module.base, end);
@@ -231,7 +229,7 @@ impl Jit {
     pub fn clear(&mut self) {
         self.forget_modules(|_, _| true);
         self.lines.fill(false);
-        self.heat.fill(0);
+        self.heat.clear();
         self.free = 1;
     }
 }

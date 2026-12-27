@@ -9,13 +9,15 @@ use crate::blocks::NEAR;
 use crate::bus::CACHE_BYTES;
 use crate::cpu::Cpu;
 use crate::interp::Op;
+use crate::model::{Model, MORE_AT, MORE_BYTES, RAM_BYTES};
 
 const CACHE: u32 = 0xE000_0000;
 /// The gather pipe, where the console's operating system has it.
 const PIPE: u32 = 0xCC00_8000;
 
-/// Addresses below are surely in memory, with room for a whole `lmw` or `dcbz`.
-const LIMIT: u32 = crate::model::RAM_BYTES as u32 - 256;
+/// Room for a whole `lmw` or `dcbz` behind an address that is surely in memory.
+const ROOM: u32 = 256;
+const FIRST_LIMIT: u32 = RAM_BYTES as u32 - ROOM;
 
 impl Translator<'_> {
     /// The address of a load or store with a displacement goes into the variable `at`.
@@ -46,7 +48,23 @@ impl Translator<'_> {
         self.asm.get(self.spare.at);
         self.asm.with(0x3FFF_FFFF, op::I32_AND);
         self.asm.tee(self.spare.place);
-        self.asm.with(LIMIT, how);
+        if self.console.hw.model == Model::GameCube {
+            return self.asm.with(FIRST_LIMIT, how);
+        }
+        // The second memory lies right behind the first; what is in neither goes behind both.
+        let place = self.spare.place;
+        self.asm.with(FIRST_LIMIT, op::I32_GE_U);
+        self.asm.if_(Hint::Seldom, None);
+        self.asm.get(place);
+        self.asm.with(MORE_AT - RAM_BYTES as u32, op::I32_SUB);
+        self.asm.i32(u32::MAX);
+        self.asm.get(place);
+        self.asm.with(MORE_AT, op::I32_GE_U);
+        self.asm.op(op::SELECT);
+        self.asm.set(place);
+        self.asm.end();
+        self.asm.get(place);
+        self.asm.with((RAM_BYTES + MORE_BYTES) as u32 - ROOM, how);
     }
 
     /// Finds the variable `place` for a load or store of `1 << size` bytes at `at`, and

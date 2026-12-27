@@ -109,7 +109,7 @@ impl Console {
             ram: vec![0; model.memory_bytes()],
             cache: vec![0; crate::bus::CACHE_BYTES],
             #[cfg(target_arch = "wasm32")]
-            sites: crate::jit::sites::Sites::of(model),
+            sites: crate::jit::sites::Sites::default(),
             hw: Hw::of(model),
             gx: Gx::of(model),
             exi: Exi::default(),
