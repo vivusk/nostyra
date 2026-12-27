@@ -1,0 +1,264 @@
+//! The console with everything around it: a graphics chip that draws beside it, a memory
+//! card, and the discs of a game.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use nostyra_core_kit::state_codec::StateCodec;
+use nostyra_core_kit::SavedState;
+
+use crate::card::Card;
+use crate::console::Console;
+use crate::disc::Disc;
+use crate::drawing::Drawing;
+use crate::gpu::Gpu;
+
+/// Seconds from 1970 to 2000, where the console's clock begins.
+const TO_2000: i64 = 946_684_800;
+/// The pipelines that a game used, in its save folder: next time they are ready.
+const PIPELINES: &str = "nostyra-gamecube.pipelines";
+
+/// A picture as the frontend wants it.
+pub struct Shown {
+    pub pixels: Vec<u32>,
+    pub size: [usize; 2],
+}
+
+/// The newest picture, if nobody took it yet.
+type Newest = Arc<Mutex<Option<Shown>>>;
+
+pub struct Player {
+    pub console: Console,
+    drawing: Drawing,
+    newest: Newest,
+    pub shown: Shown,
+    pub sound: Vec<i16>,
+    pub discs: Vec<PathBuf>,
+    pub disc: usize,
+    pub message: Option<String>,
+    pub card_name: String,
+    pipelines: Option<PathBuf>,
+    pub scale: u32,
+    draws: bool,
+    /// Goes up with everything that changes the pictures.
+    moment: u64,
+    /// The graphics chip's part of a state, and from which moment.
+    kept: Option<(u64, Vec<u8>)>,
+}
+
+fn show(gpu: &Gpu, newest: &Newest) {
+    let Some(bytes) = gpu.read_shown() else {
+        return;
+    };
+    let colours = bytes.as_chunks::<4>().0.iter();
+    let shown = Shown {
+        pixels: colours
+            .map(|&[r, g, b, _]| u32::from_be_bytes([0, r, g, b]))
+            .collect(),
+        size: gpu.shown_size.map(|n| n as usize),
+    };
+    *newest.lock().unwrap_or_else(PoisonError::into_inner) = Some(shown);
+}
+
+fn open(path: &Path) -> Result<Disc, String> {
+    Disc::open(path).map_err(|e| e.to_string())
+}
+
+fn start(path: &Path) -> Result<Console, String> {
+    let mut console = Console::new();
+    if let Some(seconds) = nostyra_core_kit::local_time() {
+        console.exi.clock = (seconds - TO_2000).clamp(0, u32::MAX.into()) as u32;
+    }
+    if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("dol"))
+    {
+        console.start_dol(&std::fs::read(path).map_err(|e| e.to_string())?)?;
+    } else {
+        console.start_disc(open(path)?)?;
+    }
+    #[cfg(all(target_arch = "aarch64", unix))]
+    {
+        console.jit = crate::jit::Jit::new().map(Box::new);
+    }
+    console.sound.wanted = true;
+    Ok(console)
+}
+
+impl Player {
+    /// `scale` times the console's own resolution.
+    pub fn open(path: &Path, scale: u32) -> Result<Self, String> {
+        let list = path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("m3u"));
+        let discs = if list {
+            disc_image::playlist_entries(path).map_err(|e| e.to_string())?
+        } else {
+            vec![path.to_owned()]
+        };
+        let mut console = start(discs.first().ok_or("The list has no disc.")?)?;
+        console.exi.cards[0] = Some(Card::formatted(0, console.hw.is_japanese()));
+        let gpu = Gpu::new(scale).map_err(|e| format!("The graphics card cannot be used: {e}"))?;
+        console.gx.recorder.answers = gpu.answers();
+        console.gx.recorder.on = true;
+        let newest = Newest::default();
+        let to = newest.clone();
+        let drawing = Drawing::new(gpu, move |gpu| show(gpu, &to)).map_err(|e| e.to_string())?;
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+        Ok(Self {
+            console,
+            drawing,
+            newest,
+            shown: Shown {
+                pixels: vec![0; 640 * 480],
+                size: [640, 480],
+            },
+            sound: Vec::new(),
+            discs,
+            disc: 0,
+            message: None,
+            card_name: format!("{stem}.CardA.raw"),
+            pipelines: None,
+            scale,
+            draws: true,
+            moment: 0,
+            kept: None,
+        })
+    }
+
+    /// Runs one field of the picture.
+    pub fn run_field(&mut self) {
+        self.console.run_field();
+        self.console.take_sound(&mut self.sound);
+        self.moment += 1;
+        let drawn = self.drawing.draw(self.console.gx.take_scene());
+        if self.draws && !drawn {
+            self.message = Some("The graphics card stopped working.".into());
+        }
+        self.draws = drawn;
+        let mut newest = self.newest.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(shown) = newest.take() {
+            self.shown = shown;
+        }
+    }
+
+    /// The button on the console. Memory that others look at stays where it is.
+    pub fn reset(&mut self) {
+        let mut console = match start(&self.discs[self.disc]) {
+            Ok(console) => console,
+            Err(error) => {
+                self.message = Some(error);
+                return;
+            }
+        };
+        let old = &mut self.console;
+        old.ram.copy_from_slice(&console.ram);
+        std::mem::swap(&mut old.ram, &mut console.ram);
+        std::mem::swap(&mut old.exi.cards, &mut console.exi.cards);
+        for (new, old) in console.hw.pads.iter_mut().zip(&old.hw.pads) {
+            *new = *old;
+        }
+        console.gx.recorder.answers = old.gx.recorder.answers.clone();
+        console.gx.recorder.on = true;
+        self.console = console;
+        self.moment += 1;
+        self.drawing.ask(|gpu| gpu.restore(&[]));
+    }
+
+    /// The game's folder, for what makes its next start smoother.
+    pub fn use_folder(&mut self, folder: &Path) {
+        let path = folder.join(PIPELINES);
+        if let Ok(used) = std::fs::read(&path) {
+            self.drawing.ask(move |gpu| gpu.expect(&used));
+        }
+        self.pipelines = Some(path);
+    }
+
+    /// The disc that was in the drive when a state was made.
+    fn put_in(&mut self, disc: usize) {
+        if disc == self.disc {
+            return;
+        }
+        let Some(path) = self.discs.get(disc) else {
+            return;
+        };
+        match open(path) {
+            Ok(new) => (self.console.disc, self.disc) = (Some(new), disc),
+            Err(error) => self.message = Some(error),
+        }
+    }
+
+    /// Asks the graphics chip for its part of a state, once a moment.
+    fn pictures(&mut self) -> &[u8] {
+        let places = self.console.gx.recorder.copy_places();
+        let moment = self.moment;
+        if self.kept.as_ref().is_none_or(|(of, _)| *of != moment) {
+            let pictures = self.drawing.ask(move |gpu| gpu.pictures(&places));
+            self.kept = Some((moment, pictures.unwrap_or_default()));
+        }
+        self.kept.as_ref().map_or(&[], |(_, pictures)| pictures)
+    }
+}
+
+impl Drop for Player {
+    fn drop(&mut self) {
+        if let Some(path) = &self.pipelines {
+            if let Some(used) = self.drawing.ask(|gpu| gpu.used()) {
+                // Without it the next start is a little less smooth.
+                let _ = std::fs::write(path, used);
+            }
+        }
+    }
+}
+
+/// The machine's state, and behind it which disc is in the drive and the pictures that
+/// only the graphics chip has.
+impl SavedState for Player {
+    const VERSION: u32 = Console::VERSION;
+    const MAX_BATTERY_RAM: usize = 0;
+
+    fn tag(&self) -> [u8; 8] {
+        self.console.tag()
+    }
+
+    fn battery_ram_size(&self) -> usize {
+        0
+    }
+
+    fn sync_state(&mut self, codec: &mut StateCodec<'_>, battery_ram: usize) {
+        self.console.sync_state(codec, battery_ram);
+    }
+
+    fn state_size(&mut self) -> usize {
+        self.console.state_size() + 4 + self.pictures().len()
+    }
+
+    fn save_state(&mut self, buffer: &mut [u8]) -> bool {
+        let own = self.console.state_size();
+        let disc = (self.disc as u32).to_le_bytes();
+        let pictures = self.pictures();
+        let end = own + 4 + pictures.len();
+        if buffer.len() < end {
+            return false;
+        }
+        buffer[own..own + 4].copy_from_slice(&disc);
+        buffer[own + 4..end].copy_from_slice(pictures);
+        // Whatever more room there is ends the list of pictures.
+        buffer[end..].fill(0);
+        self.console.save_state(&mut buffer[..own])
+    }
+
+    fn load_state(&mut self, buffer: &[u8]) -> bool {
+        if !self.console.load_state(buffer) {
+            return false;
+        }
+        self.moment += 1;
+        self.console.gx.take_scene();
+        let rest = &buffer[self.console.state_size()..];
+        let (disc, pictures) = rest.split_first_chunk().unwrap_or((&[0; 4], &[]));
+        self.put_in(u32::from_le_bytes(*disc) as usize);
+        let pictures = pictures.to_vec();
+        self.drawing.ask(move |gpu| gpu.restore(&pictures));
+        true
+    }
+}

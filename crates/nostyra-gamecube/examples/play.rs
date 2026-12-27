@@ -3,16 +3,16 @@
 use std::path::Path;
 use std::time::Instant;
 
-use nostyra_gamecube::card::Card;
-use nostyra_gamecube::console::Console;
-use nostyra_gamecube::disc::Disc;
-use nostyra_gamecube::drawing::Drawing;
-use nostyra_gamecube::gpu::Gpu;
-use nostyra_gamecube::sound::RATE;
+use nostyra_gamecube_libretro::card::Card;
+use nostyra_gamecube_libretro::console::Console;
+use nostyra_gamecube_libretro::disc::Disc;
+use nostyra_gamecube_libretro::drawing::Drawing;
+use nostyra_gamecube_libretro::gpu::Gpu;
+use nostyra_gamecube_libretro::sound::RATE;
 
 /// Every draw of a field in one line.
-fn list(scene: &nostyra_gamecube::scene::Scene) {
-    use nostyra_gamecube::scene::Work;
+fn list(scene: &nostyra_gamecube_libretro::scene::Scene) {
+    use nostyra_gamecube_libretro::scene::Work;
     for (i, work) in scene.work.iter().enumerate() {
         match work {
             Work::Copy(copy) => println!("{i} {copy:?}"),
@@ -23,7 +23,8 @@ fn list(scene: &nostyra_gamecube::scene::Scene) {
                 let v = &scene.vertex_blocks[d.vertex_block as usize];
                 let position = |n: usize| {
                     let at = d.vertices_at as usize
-                        + n * (nostyra_gamecube::scene::VERTEX_HEAD + 8 * k.coordinates as usize);
+                        + n * (nostyra_gamecube_libretro::scene::VERTEX_HEAD
+                            + 8 * k.coordinates as usize);
                     let number = |j: usize| {
                         let b = &scene.vertices[at + 4 * j..][..4];
                         f32::from_le_bytes([b[0], b[1], b[2], b[3]])
@@ -138,7 +139,7 @@ fn main() -> Result<(), String> {
     console.sound.wanted = std::env::var("SOUND").is_ok();
     #[cfg(all(target_arch = "aarch64", unix))]
     if std::env::var("JIT").as_deref() != Ok("0") {
-        console.jit = nostyra_gamecube::jit::Jit::new().map(Box::new);
+        console.jit = nostyra_gamecube_libretro::jit::Jit::new().map(Box::new);
     }
     let (mut machine, mut record, mut wait) = (0.0f64, 0.0f64, 0.0f64);
     let mut worst = 0.0f64;

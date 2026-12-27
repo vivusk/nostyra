@@ -94,6 +94,10 @@ impl Card {
         }
     }
 
+    pub fn data_mut(&mut self) -> &mut [u8] {
+        &mut self.data
+    }
+
     pub fn data(&self) -> &[u8] {
         &self.data
     }

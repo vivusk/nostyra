@@ -7,10 +7,10 @@ use std::path::Path;
 use std::time::Instant;
 
 use nostyra_core_kit::SavedState;
-use nostyra_gamecube::card::Card;
-use nostyra_gamecube::console::Console;
-use nostyra_gamecube::disc::Disc;
-use nostyra_gamecube::gpu::Gpu;
+use nostyra_gamecube_libretro::card::Card;
+use nostyra_gamecube_libretro::console::Console;
+use nostyra_gamecube_libretro::disc::Disc;
+use nostyra_gamecube_libretro::gpu::Gpu;
 
 fn start(path: &str, translate: bool) -> Result<Console, String> {
     let mut console = Console::new();
@@ -19,7 +19,7 @@ fn start(path: &str, translate: bool) -> Result<Console, String> {
     console.gx.recorder.on = true;
     #[cfg(all(target_arch = "aarch64", unix))]
     if translate {
-        console.jit = nostyra_gamecube::jit::Jit::new().map(Box::new);
+        console.jit = nostyra_gamecube_libretro::jit::Jit::new().map(Box::new);
     }
     #[cfg(not(all(target_arch = "aarch64", unix)))]
     let _ = translate;

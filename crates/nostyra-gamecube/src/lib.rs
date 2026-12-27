@@ -1,4 +1,5 @@
-//! Nostyra's own GameCube core: so far a trial of how fast it can be.
+//! Nostyra's own GameCube core. `Console` is the machine, `Gpu` draws what it wants drawn,
+//! and `Player` is both with a card and discs, for the libretro interface.
 
 #![deny(unsafe_code)]
 
@@ -22,9 +23,13 @@ pub mod hw;
 pub mod interp;
 #[cfg(all(target_arch = "aarch64", unix))]
 pub mod jit;
+#[cfg(not(target_arch = "wasm32"))]
+mod libretro_core;
 mod pages;
 mod paired;
 pub mod peek;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod player;
 pub mod record;
 pub mod remembered;
 pub mod rounds;
@@ -34,6 +39,7 @@ pub mod sound;
 mod state;
 pub mod stream;
 pub mod texture;
+mod tray;
 pub mod vertex;
 mod wide;
 pub mod workshop;

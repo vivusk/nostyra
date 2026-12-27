@@ -1,6 +1,7 @@
 //! Registers of the devices at 0x0C00_0000: video timing, drive, controllers, interrupts.
 
 use crate::console::{Console, Event, CPU_HZ};
+use crate::tray::{COVER, OPEN_ERROR};
 use nostyra_core_kit::state_codec::{StateCodec, StateItem};
 
 /// Where the devices begin, by the low 16 bits of the address.
@@ -118,6 +119,10 @@ impl Hw {
         }
     }
 
+    pub fn is_japanese(&self) -> bool {
+        self.get(0x206E) & 2 != 0
+    }
+
     pub fn cycles_per_line(&self) -> u64 {
         CYCLES_PER_DOT * if self.fifty() { 864 } else { 858 }
     }
@@ -147,7 +152,7 @@ impl Console {
             }
         };
         let di = hw.get32(DI);
-        add(di & di << 1 & 0x54 != 0, cause::DISC);
+        add(di & di << 1 & 0x54 != 0 || self.cover_calls(), cause::DISC);
         let si = hw.get32(SI + 0x34);
         let new = si & 0x0800_0000 != 0 && hw.get32(SI + 0x38) & ALL_NEW != 0;
         add(si & si << 1 & 0x8000_0000 != 0 || new, cause::SERIAL);
@@ -259,7 +264,7 @@ impl Console {
                 self.hw.set32(DI, value & 0x2A | flags);
                 self.look_for_interrupts();
             }
-            0x6004 => self.hw.set32(at, value & 2),
+            COVER => self.write_cover(value),
             0x601C => {
                 self.hw.set32(at, value);
                 if value & 1 != 0 {
@@ -397,7 +402,9 @@ impl Console {
         let command = self.hw.get32(DI + 8);
         let at = u64::from(self.hw.get32(DI + 12)) << 2;
         let (to, bytes) = (self.hw.get32(DI + 0x14), self.hw.get32(DI + 0x18));
+        let refused = self.is_open() && command >> 24 != 0xE0;
         match command >> 24 {
+            _ if refused => {}
             0xA8 => {
                 let mut data = vec![0; bytes as usize & 0x1FF_FFFF];
                 let read = match &mut self.disc {
@@ -424,12 +431,17 @@ impl Console {
                 let answer = self.stream_answer(command);
                 self.hw.set32(DI + 0x20, answer);
             }
-            0xAB | 0xE0 | 0xE3 | 0xE4 => self.hw.set32(DI + 0x20, 0),
+            0xE0 => {
+                let trouble = if self.is_open() { OPEN_ERROR } else { 0 };
+                self.hw.set32(DI + 0x20, trouble);
+            }
+            0xAB | 0xE3 | 0xE4 => self.hw.set32(DI + 0x20, 0),
             other => self.note(|| format!("drive command {other:02X}")),
         }
         self.hw.set32(DI + 0x18, 0);
         self.hw.set32(DI + 0x1C, self.hw.get32(DI + 0x1C) & !1);
-        self.hw.set32(DI, self.hw.get32(DI) | 0x10);
+        self.hw
+            .set32(DI, self.hw.get32(DI) | if refused { 4 } else { 0x10 });
         self.look_for_interrupts();
     }
 }

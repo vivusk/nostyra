@@ -1,6 +1,6 @@
 [package]
 name = "nostyra-gamecube"
-description = "Nostyra's own GameCube emulator core, written from scratch: a speed trial."
+description = "Nostyra's own GameCube emulator core (libretro API), written from scratch."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,8 +8,9 @@ license.workspace = true
 publish = false
 
 [lib]
-name = "nostyra_gamecube"
-crate-type = ["rlib"]
+# cdylib: the libretro core; rlib: tests and the examples.
+name = "nostyra_gamecube_libretro"
+crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 content-file-source.workspace = true

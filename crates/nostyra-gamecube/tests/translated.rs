@@ -1,8 +1,8 @@
 //! Translated code against the interpreter, with programs made at random.
 #![cfg(all(target_arch = "aarch64", unix))]
 
-use nostyra_gamecube::console::Console;
-use nostyra_gamecube::jit::Jit;
+use nostyra_gamecube_libretro::console::Console;
+use nostyra_gamecube_libretro::jit::Jit;
 
 const PROGRAM: u32 = 0x8000_4000;
 const NOTHING: u32 = 0x6000_0000;

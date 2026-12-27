@@ -6,10 +6,10 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use nostyra_gamecube::console::Console;
-use nostyra_gamecube::cpu::Cpu;
-use nostyra_gamecube::disc::Disc;
-use nostyra_gamecube::jit::Jit;
+use nostyra_gamecube_libretro::console::Console;
+use nostyra_gamecube_libretro::cpu::Cpu;
+use nostyra_gamecube_libretro::disc::Disc;
+use nostyra_gamecube_libretro::jit::Jit;
 
 fn start(path: &str) -> Result<Console, String> {
     let mut console = Console::new();
