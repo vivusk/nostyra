@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::gx::Gx;
+use crate::model::graphics_place;
 use crate::peek::{Answers, Peek, MOST};
 use crate::scene::{
     Copy, Draw, PixelBlock, Raster, Scene, ShaderKey, TextureData, TextureId, VertexBlock, Work,
@@ -358,7 +359,7 @@ impl Gx {
         } else {
             0
         };
-        let from = (at & 0x3FF_FFFF) as usize;
+        let from = graphics_place(ram, at);
         if let Some(&mark) = self.recorder.copies.get(&at) {
             if ram.get(from..from + 32).map(hash_bytes) == Some(mark) {
                 return TextureId::Copy(at);
@@ -581,7 +582,7 @@ impl Gx {
         if !show {
             // A mark in memory: if it is gone, the game has put another texture there.
             self.recorder.copy_number += 1;
-            let at = (to & 0x3FF_FFFF) as usize;
+            let at = graphics_place(ram, to);
             if let Some(place) = ram.get_mut(at..at + 32) {
                 for (i, part) in place.as_chunks_mut::<8>().0.iter_mut().enumerate() {
                     let mark =
@@ -596,7 +597,7 @@ impl Gx {
 
     /// Palettes go into the texture memory.
     pub fn load_palette(&mut self, ram: &[u8]) {
-        let from = ((self.bp[0x64] & 0xFF_FFFF) << 5 & 0x3FF_FFFF) as usize;
+        let from = graphics_place(ram, (self.bp[0x64] & 0xFF_FFFF) << 5);
         let to = (self.bp[0x65] as usize & 0x3FF) << 9;
         let bytes = (self.bp[0x65] as usize >> 10 & 0x7FF) * 32;
         self.recorder.palettes.resize(PALETTE_BYTES, 0);

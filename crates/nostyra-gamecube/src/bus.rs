@@ -4,8 +4,8 @@ use crate::console::Console;
 use crate::cpu::msr;
 #[cfg(target_arch = "wasm32")]
 use crate::jit::sites;
+use crate::model::place_of;
 
-pub const RAM_BYTES: usize = 24 * 1024 * 1024;
 pub const CACHE_BYTES: usize = 16 * 1024;
 const HARDWARE: u32 = 0x0C00_0000;
 const FIFO: u32 = 0x0C00_8000;
@@ -75,8 +75,9 @@ impl Console {
             return Place::Cache(at as usize & (CACHE_BYTES - 1));
         }
         let physical = self.physical(at);
-        if (physical as usize) < RAM_BYTES {
-            return Place::Ram(physical as usize);
+        let place = place_of(physical);
+        if place < self.ram.len() {
+            return Place::Ram(place);
         }
         let window = self.cpu.msr & msr::DR == 0 || at >> 28 & 0xB == 8;
         if window {
@@ -142,7 +143,7 @@ impl Console {
     /// A stretch of memory for devices that copy by themselves.
     pub fn ram_block(&mut self, at: u32, bytes: usize) -> Option<&mut [u8]> {
         self.rounds.end();
-        let at = at as usize & 0x3FFF_FFFF;
+        let at = place_of(at & 0x3FFF_FFFF);
         self.ram.get_mut(at..at.checked_add(bytes)?)
     }
 }

@@ -13,9 +13,9 @@ mod translate;
 
 use super::{entry, Work, ENTRIES};
 use crate::blocks::ends_block;
-use crate::bus::RAM_BYTES;
 use crate::console::{Console, CYCLES_PER_INSTRUCTION};
 use crate::interp::Op;
+use crate::model::RAM_BYTES;
 use bridge::Code;
 use translate::Places;
 

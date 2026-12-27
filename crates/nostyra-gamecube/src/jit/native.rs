@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use super::machine::{self, Stubs, Translator, Unit, LARGEST_BLOCK};
 use super::memory::{self, CodeMemory};
 use super::{entry, Work, ENTRIES, STALE, WAITS};
-use crate::bus::RAM_BYTES;
 use crate::console::{Console, CYCLES_PER_INSTRUCTION};
+use crate::model::RAM_BYTES;
 
 /// Room for translated code, in units: instructions of a machine where all have the same
 /// length, or bytes.

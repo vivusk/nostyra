@@ -33,7 +33,7 @@ impl Translator<'_> {
     /// registers of the instruction must have been asked for before.
     pub(super) fn check(&mut self) -> Hole {
         // Addresses below are surely in memory, with room for a whole `lmw` or `dcbz`.
-        const LIMIT: u32 = crate::bus::RAM_BYTES as u32 - 256;
+        const LIMIT: u32 = crate::model::RAM_BYTES as u32 - 256;
         self.asm.mov(PLACE, AT);
         self.asm.alu_const(Alu::And, PLACE, 0x3FFF_FFFF);
         self.asm.alu_const(Alu::Cmp, PLACE, LIMIT);

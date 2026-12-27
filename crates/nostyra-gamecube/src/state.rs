@@ -6,11 +6,13 @@ use nostyra_core_kit::state_codec::{StateCodec, StateItem};
 use nostyra_core_kit::state_fields;
 use nostyra_core_kit::SavedState;
 
-use crate::bus::{CACHE_BYTES, RAM_BYTES};
+use crate::bus::CACHE_BYTES;
 use crate::card::Card;
 use crate::console::Console;
 use crate::cpu::Cpu;
 use crate::gx::Gx;
+#[cfg(test)]
+use crate::model::RAM_BYTES;
 
 /// The tag, the version, and a word that other cores use.
 const HEADER: usize = 16;
@@ -173,7 +175,10 @@ impl SavedState for Console {
 
 impl Console {
     fn head(&self) -> Head {
-        debug_assert_eq!((self.ram.len(), self.cache.len()), (RAM_BYTES, CACHE_BYTES));
+        debug_assert_eq!(
+            (self.ram.len(), self.cache.len()),
+            (self.hw.model.memory_bytes(), CACHE_BYTES)
+        );
         let (commands, copies) = self.gx.lengths();
         let card = |card: &Option<Card>| card.as_ref().map_or(0, |card| card.data().len() as u32);
         Head {

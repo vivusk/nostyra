@@ -3,6 +3,7 @@
 
 use crate::console::Console;
 use crate::interp::Op;
+use crate::model::place_of;
 
 /// The most instructions in a block.
 pub const LONGEST: u32 = 96;
@@ -83,13 +84,15 @@ const LINES_KEPT: usize = 64;
 impl Console {
     /// The instruction word at an address, if it is in memory.
     pub fn code_at(&self, pc: u32) -> Option<u32> {
-        let at = (pc & 0x3FFF_FFFF) as usize;
-        let mut b = self.ram.get(at..at + 4)?;
+        let at = pc & 0x3FFF_FFFF;
+        let place = place_of(at);
+        let mut b = self.ram.get(place..place + 4)?;
         // Zero is no instruction.
         if b == [0; 4] {
             let mut kept = self.cleared_code.iter();
-            if let Some((_, line)) = kept.find(|(line, _)| *line as usize == at & !31) {
-                b = &line[at & 28..(at & 28) + 4];
+            if let Some((_, line)) = kept.find(|(line, _)| *line == at & !31) {
+                let at = at as usize & 28;
+                b = &line[at..at + 4];
             }
         }
         Some(u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
@@ -100,7 +103,8 @@ impl Console {
     pub fn clear_line(&mut self, at: u32) {
         if (at ^ self.cpu.pc) & NEAR == 0 {
             let line = at & 0x3FFF_FFE0;
-            let data = self.ram.get(line as usize..line as usize + 32);
+            let place = place_of(line);
+            let data = self.ram.get(place..place + 32);
             if let Some(data) = data.filter(|data| data.iter().any(|b| *b != 0)) {
                 let data = data.try_into().unwrap_or_default();
                 self.cleared_code.retain(|(kept, _)| *kept != line);
@@ -140,9 +144,9 @@ impl Console {
                 _ => continue,
             };
             let base = if base == 0 { 0 } else { self.cpu.gpr[base] };
-            let at = self.physical(base.wrapping_add(index)) as usize;
+            let at = place_of(self.physical(base.wrapping_add(index)));
             // A load over its own base leaves no address to look at.
-            if op.d() == op.a() || at >= crate::bus::RAM_BYTES {
+            if op.d() == op.a() || at >= self.ram.len() {
                 return false;
             }
         }

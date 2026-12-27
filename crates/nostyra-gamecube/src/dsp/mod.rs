@@ -14,7 +14,6 @@ mod translate;
 
 use crate::console::{Console, Event};
 use crate::hw::AI;
-use crate::stream::{CYCLES_AT_32, CYCLES_AT_48};
 use bus::{Bus, Devices};
 use nostyra_core_kit::state_codec::{StateCodec, StateItem};
 
@@ -96,9 +95,9 @@ impl Dsp {
     /// Cycles of the main processor that a sample lasts.
     fn cycles_per_sample(hw: &crate::hw::Hw) -> u64 {
         if hw.get32(AI) & 0x40 != 0 {
-            CYCLES_AT_32
+            hw.model.cycles_at_32()
         } else {
-            CYCLES_AT_48
+            hw.model.cycles_at_48()
         }
     }
 }

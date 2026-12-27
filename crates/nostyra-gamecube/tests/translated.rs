@@ -306,7 +306,7 @@ fn edges_are_the_same() {
     assert_ne!(ends[0].2, [0; 2]);
     same(ends);
     // `addi r3, r3, 1` as memory's last word.
-    let last = 0x8000_0000 + nostyra_gamecube_libretro::bus::RAM_BYTES as u32 - 4;
+    let last = 0x8000_0000 + nostyra_gamecube_libretro::model::RAM_BYTES as u32 - 4;
     let ends = short(last, &[0x3863_0001], 5, 0);
     assert_eq!((ends[0].1, ends[1].1), (6, 6));
 }

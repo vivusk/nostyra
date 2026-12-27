@@ -1,10 +1,12 @@
 //! What the console's own start-up program leaves behind: the game's program in memory,
 //! the disc's list of files, and the values at the bottom of memory.
 
-use crate::bus::RAM_BYTES;
-use crate::console::{Console, CPU_HZ, CYCLES_PER_TICK};
+use crate::console::{Console, CYCLES_PER_TICK};
 use crate::cpu::msr;
 use crate::disc::Disc;
+use crate::model::{Model, RAM_BYTES};
+
+const CPU_HZ: u64 = Model::GameCube.hz();
 
 const BASE: u32 = 0x8000_0000;
 

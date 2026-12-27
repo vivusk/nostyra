@@ -1,7 +1,7 @@
 //! Sound that the drive reads from the disc and sends to the loudspeakers by itself, and
 //! the counter of its samples. The commands are those that the library in the games sends.
 
-use crate::console::{Console, Event, CPU_HZ};
+use crate::console::{Console, Event};
 use crate::hw::AI;
 use nostyra_core_kit::state_fields;
 
@@ -11,11 +11,6 @@ const BLOCK: usize = 32;
 const MOMENTS: usize = 28;
 /// What is read at once.
 const PIECE: usize = 256 * BLOCK;
-/// The sound output divides the 54 MHz of the picture by 1124 or 1686, so its 48 and 32 kHz
-/// are a little faster: recordings beside another emulator drifted by 0.09 % with the round
-/// numbers.
-pub const CYCLES_AT_48: u64 = CPU_HZ / 54_000_000 * 1124;
-pub const CYCLES_AT_32: u64 = CPU_HZ / 54_000_000 * 1686;
 
 /// How the two samples before go into the next one, in 64ths: the four ways of the sound
 /// on CD-ROMs.
@@ -87,10 +82,10 @@ impl Stream {
     }
 
     /// After a state was loaded: a damaged one may have anything in it.
-    pub fn bring_into_range(&mut self, now: u64) {
+    pub fn bring_into_range(&mut self, sample: u64, now: u64) {
         self.piece.clear();
         // It goes on in every field, of which each has 961 samples at most.
-        self.until = self.until.max((now / CYCLES_AT_48).saturating_sub(1000));
+        self.until = self.until.max(sample.saturating_sub(1000));
         self.count_since = self.count_since.min(now);
         for sample in self.before.iter_mut().flatten() {
             *sample = i32::from(*sample as i16);
@@ -159,7 +154,7 @@ impl Console {
 
     /// Plays on until now.
     pub fn play_stream(&mut self) {
-        let now = self.now() / CYCLES_AT_48;
+        let now = self.now() / self.hw.model.cycles_at_48();
         if self.stream.playing && self.hw.get32(AI) & control::PLAYS != 0 {
             let [left, right] = [0, 8].map(|bit| self.hw.get32(AI + 4) >> bit & 0xFF);
             for place in self.stream.until..now {
@@ -197,9 +192,9 @@ impl Console {
 
     fn cycles_per_count(&self) -> u64 {
         if self.hw.get32(AI) & control::AT_48 != 0 {
-            CYCLES_AT_48
+            self.hw.model.cycles_at_48()
         } else {
-            CYCLES_AT_32
+            self.hw.model.cycles_at_32()
         }
     }
 
@@ -268,7 +263,10 @@ mod tests {
         let mut console = Console::new();
         console.hw.set32(AI + 12, 100);
         console.write_stream_control(control::PLAYS | control::AT_48 | control::COUNT_ANEW);
-        assert_eq!(console.until(Event::StreamCount), 100 * CYCLES_AT_48);
+        assert_eq!(
+            console.until(Event::StreamCount),
+            100 * console.hw.model.cycles_at_48()
+        );
         console.count_arrived();
         assert_ne!(console.hw.get32(AI) & control::CALLS, 0);
         // A one takes the flag away, and the counter stands still.

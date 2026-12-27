@@ -3,11 +3,12 @@
 use std::mem::offset_of;
 
 use super::asm::{Asm, Cond, Hole, SP, ZR};
-use crate::bus::{CACHE_BYTES, RAM_BYTES};
+use crate::bus::CACHE_BYTES;
 use crate::cpu::Cpu;
 use crate::jit::memory::Calls;
 use crate::jit::regs::Reg;
 use crate::jit::{STALE, WAITS};
+use crate::model::RAM_BYTES;
 
 /// Registers with a fixed use.
 pub const CPU: Reg = 19;

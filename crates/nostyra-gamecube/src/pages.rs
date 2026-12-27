@@ -4,8 +4,8 @@
 //! After the PowerPC's "Programming Environments" manual, chapter 7. A page that is not
 //! there raises no exception: no game has been seen that waits for one.
 
-use crate::bus::RAM_BYTES;
 use crate::console::Console;
+use crate::model::place_of;
 
 const PAGE: u32 = 0x1000;
 const KEPT: usize = 64;
@@ -48,13 +48,13 @@ impl Console {
         let hash = id & 0x7_FFFF ^ at >> 12 & 0xFFFF;
         for (second, hash) in [(0, hash), (0x40, !hash)] {
             let group = tables & 0xFFFF_0000 | (hash >> 10 & tables & 0x1FF) << 16;
-            let group = (group | (hash & 0x3FF) << 6) as usize;
+            let group = place_of(group | (hash & 0x3FF) << 6);
             let wanted = 1 << 31 | id << 7 | second | at >> 22 & 0x3F;
             let entries = self.ram.get(group..group + 64)?.as_chunks::<4>().0;
             for entry in entries.as_chunks::<2>().0 {
                 if u32::from_be_bytes(entry[0]) == wanted {
                     let place = u32::from_be_bytes(entry[1]) & !(PAGE - 1);
-                    return Some(place).filter(|place| (*place as usize) < RAM_BYTES);
+                    return Some(place).filter(|place| place_of(*place) < self.ram.len());
                 }
             }
         }

@@ -7,13 +7,13 @@ use crate::dsp::Dsp;
 use crate::exi::Exi;
 use crate::gx::Gx;
 use crate::hw::Hw;
+use crate::model::Model;
 use crate::pages::{self, Pages};
 use crate::rounds::Rounds;
 use crate::sound::Sound;
 use crate::stream::Stream;
 use nostyra_core_kit::state_codec::StateCodec;
 
-pub const CPU_HZ: u64 = 486_000_000;
 /// The time base and the decrementer count at a quarter of the bus clock.
 pub const CYCLES_PER_TICK: u64 = 12;
 /// What an instruction costs. The real processor does up to two at once and then waits
@@ -91,18 +91,22 @@ pub struct Console {
 
 impl Console {
     pub fn new() -> Self {
+        Self::of(Model::GameCube)
+    }
+
+    pub fn of(model: Model) -> Self {
         let mut console = Self {
             cpu: Cpu::default(),
-            ram: vec![0; crate::bus::RAM_BYTES],
+            ram: vec![0; model.memory_bytes()],
             cache: vec![0; crate::bus::CACHE_BYTES],
             #[cfg(target_arch = "wasm32")]
             sites: Default::default(),
-            hw: Hw::default(),
+            hw: Hw::of(model),
             gx: Gx::default(),
             exi: Exi::default(),
             dsp: Dsp::default(),
             stream: Stream::default(),
-            sound: Sound::default(),
+            sound: Sound::of(model),
             disc: None,
             game: [0; 8],
             slice_end: 0,
@@ -262,7 +266,8 @@ impl Console {
         let line = &mut self.due[Event::Line as usize];
         *line = (*line).min(now + self.hw.cycles_per_line());
         self.dsp.bring_into_range(now);
-        self.stream.bring_into_range(now);
+        self.stream
+            .bring_into_range(now / self.hw.model.cycles_at_48(), now);
         self.sound.start_over(now);
     }
 

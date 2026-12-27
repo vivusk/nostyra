@@ -15,7 +15,7 @@ const CACHE: u32 = 0xE000_0000;
 const PIPE: u32 = 0xCC00_8000;
 
 /// Addresses below are surely in memory, with room for a whole `lmw` or `dcbz`.
-const LIMIT: u32 = crate::bus::RAM_BYTES as u32 - 256;
+const LIMIT: u32 = crate::model::RAM_BYTES as u32 - 256;
 
 impl Translator<'_> {
     /// The address of a load or store with a displacement goes into the variable `at`.

@@ -29,6 +29,7 @@ pub mod interp;
 ))]
 pub mod jit;
 mod libretro_core;
+pub mod model;
 #[cfg(target_arch = "wasm32")]
 mod page;
 mod pages;

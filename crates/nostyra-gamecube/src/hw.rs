@@ -1,14 +1,13 @@
 //! Registers of the devices at 0x0C00_0000: video timing, drive, controllers, interrupts.
 
-use crate::console::{Console, Event, CPU_HZ};
+use crate::console::{Console, Event};
+use crate::model::Model;
 use crate::tray::{COVER, OPEN_ERROR};
 use nostyra_core_kit::state_codec::{StateCodec, StateItem};
 
 /// Where the devices begin, by the low 16 bits of the address.
 const PE: u32 = 0x1000;
 const VI: u32 = 0x2000;
-/// The picture has 13.5 million dots a second.
-const CYCLES_PER_DOT: u64 = 36;
 const PI: u32 = 0x3000;
 const DSP: u32 = 0x5000;
 const DI: u32 = 0x6000;
@@ -63,6 +62,7 @@ impl Default for Pad {
 }
 
 pub struct Hw {
+    pub model: Model,
     /// Every 16-bit register, as last written.
     pub regs: Vec<u16>,
     pub decrementer_due: bool,
@@ -73,15 +73,7 @@ pub struct Hw {
 
 impl Default for Hw {
     fn default() -> Self {
-        Self {
-            regs: vec![0; 0x4000],
-            decrementer_due: false,
-            line: 1,
-            pads: std::array::from_fn(|i| Pad {
-                plugged: i == 0,
-                ..Pad::default()
-            }),
-        }
+        Self::of(Model::GameCube)
     }
 }
 
@@ -97,6 +89,19 @@ impl StateItem for Hw {
 }
 
 impl Hw {
+    pub fn of(model: Model) -> Self {
+        Self {
+            model,
+            regs: vec![0; 0x4000],
+            decrementer_due: false,
+            line: 1,
+            pads: std::array::from_fn(|i| Pad {
+                plugged: i == 0,
+                ..Pad::default()
+            }),
+        }
+    }
+
     pub fn get(&self, at: u32) -> u16 {
         self.regs[(at & 0x7FFF) as usize / 2]
     }
@@ -124,7 +129,7 @@ impl Hw {
     }
 
     pub fn cycles_per_line(&self) -> u64 {
-        CYCLES_PER_DOT * if self.fifty() { 864 } else { 858 }
+        self.model.cycles_per_dot() * if self.fifty() { 864 } else { 858 }
     }
 
     pub fn get32(&self, at: u32) -> u32 {
@@ -180,7 +185,7 @@ impl Console {
             0x202E => {
                 let line = self.hw.cycles_per_line();
                 let gone = line - self.until(Event::Line).min(line);
-                (gone / CYCLES_PER_DOT + 1) as u16
+                (gone / self.hw.model.cycles_per_dot() + 1) as u16
             }
             _ if (0x5000..0x5040).contains(&at) => self.dsp_read(at),
             // The graphics processor is quick: what was sent before is read by now. Some games
@@ -391,9 +396,10 @@ impl Console {
     fn start_disc_command(&mut self) {
         let command = self.hw.get32(DI + 8);
         let bytes = self.hw.get32(DI + 0x18);
+        let hz = self.hw.model.hz();
         let delay = match command >> 24 {
-            0xA8 => u64::from(bytes) * CPU_HZ / DISC_SPEED + CPU_HZ / 2000,
-            _ => CPU_HZ / 5000,
+            0xA8 => u64::from(bytes) * hz / DISC_SPEED + hz / 2000,
+            _ => hz / 5000,
         };
         self.schedule(Event::Disc, delay);
     }
@@ -455,8 +461,8 @@ mod tests {
         let mut hw = Hw::default();
         let picture = |hw: &Hw| u64::from(hw.lines()) * hw.cycles_per_line();
         // 30 pictures of two fields take a thousandth longer than a second.
-        assert_eq!(picture(&hw) * 30_000, crate::console::CPU_HZ * 1001);
+        assert_eq!(picture(&hw) * 30_000, hw.model.hz() * 1001);
         hw.set(VI + 2, 0x101);
-        assert_eq!(picture(&hw) * 25, crate::console::CPU_HZ);
+        assert_eq!(picture(&hw) * 25, hw.model.hz());
     }
 }

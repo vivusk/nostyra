@@ -1,7 +1,8 @@
 //! The serial bus of the memory cards and of the chip with the clock and the settings.
 
 use crate::card::Card;
-use crate::console::{Console, Event, CPU_HZ};
+use crate::console::{Console, Event};
+use crate::model::Model;
 use nostyra_core_kit::state_codec::StateCodec;
 use nostyra_core_kit::state_fields;
 
@@ -26,9 +27,9 @@ mod status {
     pub const FLAGS: u32 = CHIP_CALLS | COPY_DONE | CARD_MOVED;
 }
 
-/// How long a card is busy with writing: a guess, for the games only need it to call
-/// some time after the command.
-const CARD_BUSY: u64 = CPU_HZ / 10_000;
+/// Into how many parts of a second a card's writing fits: a guess, for the games only need
+/// it to call some time after the command.
+const CARD_WRITES: u64 = 10_000;
 
 pub struct Exi {
     channels: [Channel; 3],
@@ -129,6 +130,10 @@ impl Exi {
 impl Console {
     pub fn exi_write(&mut self, at: u32, value: u32) {
         let number = ((at & 0x3F) / 0x14) as usize;
+        let address_bits = match self.hw.model {
+            Model::GameCube => 0x03FF_FFE0,
+            Model::Wii => 0x1FFF_FFE0,
+        };
         let Some(c) = self.exi.channels.get_mut(number) else {
             return;
         };
@@ -142,7 +147,7 @@ impl Console {
                 }
                 self.look_for_interrupts();
             }
-            4 => c.address = value & 0x03FF_FFE0,
+            4 => c.address = value & address_bits,
             8 => c.length = value & 0x03FF_FFE0,
             12 => {
                 c.control = value & !1;
@@ -166,7 +171,8 @@ impl Console {
         };
         let first = 1 << 7;
         if old == first && card.release() {
-            self.schedule([Event::CardA, Event::CardB][number], CARD_BUSY);
+            let busy = self.hw.model.hz() / CARD_WRITES;
+            self.schedule([Event::CardA, Event::CardB][number], busy);
         }
         if selected == first {
             if let Some(Some(card)) = self.exi.cards.get_mut(number) {
@@ -248,7 +254,7 @@ impl Console {
             return 0;
         }
         if at == CLOCK {
-            let gone = (self.now() / CPU_HZ) as u32;
+            let gone = (self.now() / self.hw.model.hz()) as u32;
             let seconds = self.exi.clock.wrapping_add(gone);
             return seconds.to_be_bytes()[(position & 3) as usize];
         }

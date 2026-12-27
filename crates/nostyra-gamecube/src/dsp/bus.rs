@@ -6,6 +6,7 @@ use nostyra_core_kit::state_fields;
 use super::accelerator::Accelerator;
 use super::core::{exception, Core};
 use super::rom;
+use crate::model::place_of;
 
 /// Its devices, and the memories outside of it.
 pub struct Bus<'a> {
@@ -85,7 +86,7 @@ impl Devices {
 
 /// Copies words from main memory; what lies outside of it reads as zero.
 pub fn words_from(ram: &[u8], at: u32, out: &mut [u16]) {
-    let at = at as usize & 0x3FFF_FFFF;
+    let at = place_of(at & 0x3FFF_FFFF);
     for (i, word) in out.iter_mut().enumerate() {
         let place = at + i * 2;
         *word = match ram.get(place..place + 2) {
@@ -187,7 +188,7 @@ impl Core {
             return;
         }
         bus.devices.wrote = true;
-        let at = main as usize & 0x3FFF_FFFF;
+        let at = place_of(main & 0x3FFF_FFFF);
         if let Some(out) = bus.ram.get_mut(at..at + place.len() * 2) {
             for (bytes, word) in out.as_chunks_mut::<2>().0.iter_mut().zip(place) {
                 *bytes = word.to_be_bytes();

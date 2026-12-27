@@ -2,6 +2,7 @@
 
 use crate::console::Console;
 use crate::hw::Hw;
+use crate::model::graphics_place;
 use crate::record::Recorder;
 use nostyra_core_kit::state_codec::StateCodec;
 
@@ -107,7 +108,9 @@ impl Gx {
         self.token = there.then_some((token, calls));
         codec.item(&mut self.last_descriptors);
         // More than all of memory is a damaged file.
-        self.distance = self.distance.min(crate::bus::RAM_BYTES as u32);
+        self.distance = self
+            .distance
+            .min(crate::model::Model::Wii.memory_bytes() as u32);
     }
 
     pub fn interrupt(&self, hw: &Hw) -> bool {
@@ -312,7 +315,7 @@ impl Gx {
             0x20 | 0x28 | 0x30 | 0x38 => {
                 let (index, place) = (half(1)? as usize, half(3)? as usize);
                 let array = 12 + (code as usize - 0x20) / 8;
-                let base = (self.cp[0xA0 + array] & 0x3FF_FFFF) as usize;
+                let base = graphics_place(ram, self.cp[0xA0 + array]);
                 let from = base + index * (self.cp[0xB0 + array] & 0xFF) as usize;
                 for i in 0..(place >> 12) + 1 {
                     let value = ram.get(from + i * 4..from + i * 4 + 4);
@@ -366,7 +369,7 @@ impl Gx {
             };
             at += bytes;
             if let (Some((from, bytes)), false) = (list, inside_list) {
-                let from = (from & 0x3FF_FFFF) as usize;
+                let from = graphics_place(ram, from);
                 self.load.lists += 1;
                 if let Some(list) = ram.get(from..from + bytes as usize) {
                     let list = list.to_vec();
@@ -427,7 +430,7 @@ impl Console {
             && self.hw.get(ring::CONTROL) & 1 != 0
             && !self.gx.at_stop(&self.hw)
         {
-            let from = (read & 0x03FF_FFE0) as usize;
+            let from = graphics_place(&self.ram, read);
             if let Some(line) = self.ram.get(from..from + 32) {
                 self.gx.stream.extend_from_slice(line);
             }

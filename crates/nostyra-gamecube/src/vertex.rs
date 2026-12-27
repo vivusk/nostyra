@@ -1,5 +1,6 @@
 //! Vertices as the game writes them, to vertices as the GPU reads them.
 
+use crate::model::graphics_place;
 use crate::scene::VERTEX_HEAD;
 
 /// The longest vertex for the GPU: the head and eight texture coordinates.
@@ -241,8 +242,8 @@ impl Decoder {
             vertex[matrix(i)] = (word >> (6 * (i % 5)) & 63) as u8;
         }
         let arrays: [(usize, usize); 12] = std::array::from_fn(|i| {
-            let (base, stride) = (cp[0xA0 + i] & 0x3FF_FFFF, cp[0xB0 + i] & 0xFF);
-            (base as usize, stride as usize)
+            let stride = cp[0xB0 + i] & 0xFF;
+            (graphics_place(ram, cp[0xA0 + i]), stride as usize)
         });
         let start = out.len();
         out.resize(start + count * length, 0);

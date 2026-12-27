@@ -7,6 +7,7 @@ use std::collections::HashSet;
 
 use crate::console::Console;
 use crate::cpu::Cpu;
+use crate::model::address_of;
 
 /// The longest round that is looked for, in cycles.
 const LONGEST_ROUND: i32 = 12_000;
@@ -71,8 +72,9 @@ impl Console {
     /// Notes a word before it is written.
     pub fn keep_word(&mut self, at: usize, bytes: usize) {
         for at in (at & !3..at + bytes).step_by(4) {
-            if let Some(word) = self.code_at(at as u32) {
-                self.rounds.before.push((at as u32, word));
+            let at = address_of(at);
+            if let Some(word) = self.code_at(at) {
+                self.rounds.before.push((at, word));
             }
         }
     }
