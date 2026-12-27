@@ -109,7 +109,7 @@ impl<'a> Translator<'a> {
         }
         self.finish();
         Block {
-            code: self.asm.code,
+            code: self.asm.into_code(),
             links: self.links,
             source: codes,
         }
@@ -214,7 +214,7 @@ impl<'a> Translator<'a> {
             self.asm.fill_here(cold.hole);
             self.asm.set_x(WHERE, cold.place);
             self.elsewhere(cold.size, cold.write, cold.moved, cold.reg);
-            self.asm.jump(self.asm.base + cold.back);
+            self.asm.jump_back(cold.back);
         }
     }
 

@@ -3,15 +3,12 @@
 use std::mem::offset_of;
 
 use super::asm::Asm;
-use crate::bus::{RAM_BYTES, SCRATCH_BYTES};
 use crate::ee::cpu::Cpu;
 use crate::float;
 use crate::jit::memory::Calls;
-use crate::jit::translate::names::{
-    Cond, Reg, AT, CODE, CPU, RAM, SLICE, SP, TABLE, UNIT, VALUE, WHERE, ZR,
-};
+use crate::jit::translate::access::access;
+use crate::jit::translate::names::{Reg, AT, CODE, CPU, RAM, SLICE, SP, TABLE, UNIT, VALUE, WHERE};
 use crate::jit::translate::vectors::{HIGHEST, LOWEST};
-use crate::jit::translate::OUTSIDE;
 use crate::jit::INTERPRET;
 
 const LINK: Reg = 30;
@@ -39,8 +36,6 @@ pub struct Stubs {
     pub leave: usize,
     /// The same, and asks for the interpreter.
     pub interpret: usize,
-    /// Goes to the block at `AT`, or leaves.
-    pub dispatch: usize,
     pub reads: [usize; 5],
     pub writes: [usize; 5],
     pub execute: usize,
@@ -53,13 +48,13 @@ pub fn build(asm: &mut Asm, calls: &Calls) -> Stubs {
     stubs.interpret = asm.here();
     asm.set(0, INTERPRET as u32);
     leave(asm);
-    stubs.dispatch = asm.here();
-    dispatch(asm, stubs.leave);
     for size in 0..5 {
         stubs.reads[size] = asm.here();
-        access(asm, size, false, calls);
+        access(asm, size, false);
+        call_out(asm, calls.reads[size], size == 4);
         stubs.writes[size] = asm.here();
-        access(asm, size, true, calls);
+        access(asm, size, true);
+        call_out(asm, calls.writes[size], size == 4);
     }
     stubs.execute = asm.here();
     execute(asm, calls.execute);
@@ -135,15 +130,6 @@ fn leave(asm: &mut Asm) {
     asm.ret();
 }
 
-fn dispatch(asm: &mut Asm, leave: usize) {
-    asm.test_run(AT, OUTSIDE | 3);
-    let away = asm.b_if(Cond::Ne);
-    asm.ldr_at(VALUE, TABLE, AT);
-    asm.add_x(VALUE, VALUE, CODE);
-    asm.br(VALUE);
-    asm.fill(away, leave);
-}
-
 /// Calls Rust with the console, `AT` and `VALUE`; keeps every register that blocks use.
 fn call_out(asm: &mut Asm, goal: u64, quad: bool) {
     let registers = [3, 5, 7, 9, 11, 13];
@@ -193,44 +179,6 @@ fn call_out(asm: &mut Asm, goal: u64, quad: bool) {
     asm.write_rounding(0);
     asm.add_sp(KEPT);
     asm.ret();
-}
-
-/// An access under one of the other names of main memory, in the scratchpad, or
-/// elsewhere, which Rust does. See `bus::place`. The value is in `VALUE`, or in vector
-/// register 0.
-fn access(asm: &mut Asm, size: usize, write: bool, calls: &Calls) {
-    if size == 4 {
-        asm.and_const(AT, AT, !15, 0);
-    }
-    let reach = |asm: &mut Asm| {
-        let value = if size == 4 { 0 } else { VALUE };
-        if write {
-            asm.store(size, value, 0);
-        } else {
-            asm.load(size, value, 0);
-        }
-        asm.ret();
-    };
-    asm.test_run(AT, 0x1E00_0000);
-    let other = asm.b_if(Cond::Ne);
-    asm.and_const(0, AT, RAM_BYTES as u32 - 1, 0);
-    reach(asm);
-    asm.fill_here(other);
-    asm.lsr_const(1, AT, 28);
-    asm.cmp_const(1, 7, ZR);
-    let no_scratchpad = asm.b_if(Cond::Ne);
-    asm.and_const(0, AT, SCRATCH_BYTES as u32 - 1, 0);
-    asm.set(1, RAM_BYTES as u32);
-    asm.add(0, 0, 1);
-    reach(asm);
-    asm.fill_here(no_scratchpad);
-    asm.cmp_const(1, 3, ZR);
-    let elsewhere = asm.b_if(Cond::Ne);
-    asm.and_const(0, AT, RAM_BYTES as u32 - 1, 0);
-    reach(asm);
-    asm.fill_here(elsewhere);
-    let list = if write { &calls.writes } else { &calls.reads };
-    call_out(asm, list[size], size == 4);
 }
 
 /// Lets the interpreter run the instruction in `AT`. The block has written everything

@@ -3,12 +3,15 @@
 //! just went on.
 //!
 //! `states <file> at=field [fields=600] [press=field:buttons,...] [card=file] [no-gpu]
-//! [broken=how many damaged states to try]`
+//! [broken=how many damaged states to try] [keep=folder] [with=folder]`
+//!
+//! `keep` writes the state, and the end and the sound of what followed; `with` goes on from
+//! a state that `keep` wrote, perhaps on another machine, and compares.
 
 use nostyra_ps2_libretro::console::{Console, Way};
 use nostyra_ps2_libretro::gs::gpu::Gpu;
 use nostyra_ps2_libretro::state::{sum, HEADER};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 struct Setting {
@@ -106,6 +109,31 @@ fn try_broken(setting: &Setting, state: &[u8], count: u64) -> Result<(), String>
     Ok(())
 }
 
+/// Goes on from the state of another machine and compares with how it went on there.
+fn try_other(setting: &Setting, folder: &Path, fields: u64) -> Result<(), String> {
+    let read = |name: &str| std::fs::read(folder.join(name)).map_err(|e| format!("{name}: {e}"));
+    let (state, end, sound) = (read("at.state")?, read("end.state")?, read("sound")?);
+    for way in [Way::Translated, Way::Interpreter] {
+        let mut console = setting.start(way)?;
+        if !console.load_state(&state) {
+            return Err("the state was refused".into());
+        }
+        println!("{way:?} on {}:", std::env::consts::ARCH);
+        tell("saved again at once", &state, &save(&mut console)?);
+        let begun = Instant::now();
+        let heard = bytes(&setting.run(&mut console, fields));
+        let took = begun.elapsed().as_secs_f64() * 1000.0 / fields as f64;
+        tell("the end", &end, &save(&mut console)?);
+        let same = heard == sound;
+        println!("  sound the same: {same}, {took:.1} ms per field");
+    }
+    Ok(())
+}
+
+fn bytes(sound: &[i16]) -> Vec<u8> {
+    sound.iter().flat_map(|s| s.to_le_bytes()).collect()
+}
+
 fn main() -> Result<(), String> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let option = |name: &str| {
@@ -132,6 +160,9 @@ fn main() -> Result<(), String> {
     };
     let (at, fields) = (number("at", 600), number("fields", 600));
 
+    if let Some(folder) = option("with") {
+        return try_other(&setting, Path::new(&folder), fields);
+    }
     let mut first = setting.start(Way::Translated)?;
     setting.run(&mut first, at);
     let begun = Instant::now();
@@ -140,6 +171,14 @@ fn main() -> Result<(), String> {
     println!("state of {} bytes at field {at}, {took:.0} ms", state.len());
     if let Some(count) = option("broken").and_then(|text| text.parse().ok()) {
         return try_broken(&setting, &state, count);
+    }
+    if let Some(folder) = option("keep") {
+        let sound = bytes(&setting.run(&mut first, fields));
+        let end = save(&mut first)?;
+        for (name, bytes) in [("at.state", &state), ("end.state", &end), ("sound", &sound)] {
+            std::fs::write(Path::new(&folder).join(name), bytes).map_err(|e| e.to_string())?;
+        }
+        return Ok(());
     }
 
     // The same without ever saving, then from the state in both ways, all at once.

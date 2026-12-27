@@ -2,6 +2,7 @@
 //! machine that runs the core come from `machine::asm`, which has the same functions on
 //! all of them; what they do is what ARM64 does with the instruction of that name.
 
+pub mod access;
 mod block;
 mod calculate;
 mod flags;

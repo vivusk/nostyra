@@ -101,6 +101,9 @@ fn sum(code: &[u8]) -> u64 {
 
 impl Units {
     pub fn new() -> Option<Self> {
+        if !machine::ready() {
+            return None;
+        }
         let mut memory = CodeMemory::new(ROOM)?;
         let (code, stubs) = machine::unit_stubs(&memory::calls());
         memory.write(0, &code);

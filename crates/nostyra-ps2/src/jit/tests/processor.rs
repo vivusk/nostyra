@@ -297,6 +297,12 @@ fn check(seed: u64) -> Option<String> {
 
 #[test]
 fn translated_code_really_runs() {
+    // Not a reason to pass: the other tests would then compare the interpreter with itself.
+    assert!(
+        crate::jit::machine::ready(),
+        "this processor lacks what translated code uses, so NOTHING IS TESTED here; under \
+         Rosetta, set ROSETTA_ADVERTISE_AVX=1"
+    );
     let mut random = Random(77);
     let program: Vec<u32> = (0..60).map(|_| instruction(&mut random)).collect();
     let mut console = console(&mut random, &program);

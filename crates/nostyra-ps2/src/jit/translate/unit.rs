@@ -64,7 +64,7 @@ impl<'a> UnitTranslator<'a> {
     ) -> Self {
         let last_pc = (vu.code.len() / 8 - 1) as u32;
         Self {
-            asm: Asm::new(at),
+            asm: Asm::of_unit(at),
             regs: Vectors::new(home),
             vu,
             stubs,
@@ -95,7 +95,7 @@ impl<'a> UnitTranslator<'a> {
         self.asm.add_const(CYCLES, CYCLES, cycles, VALUE);
         if plan.over {
             self.finish(plan);
-            return self.asm.code;
+            return self.asm.into_code();
         }
         let too_long = plan.looks_at_time.then(|| {
             self.asm.cmp_const(CYCLES, LONGEST_RUN, VALUE);
@@ -107,7 +107,7 @@ impl<'a> UnitTranslator<'a> {
             self.asm.fill_here(hole);
             self.finish(plan);
         }
-        self.asm.code
+        self.asm.into_code()
     }
 
     // ---- what shows late ----

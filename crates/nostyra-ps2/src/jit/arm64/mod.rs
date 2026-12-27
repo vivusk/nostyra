@@ -3,6 +3,7 @@
 pub mod asm;
 mod stubs;
 mod unit_stubs;
+mod vectors;
 
 pub use stubs::{Stubs, FLAGS_AT};
 pub use unit_stubs::{UnitStubs, SPARE_AT};
@@ -17,8 +18,11 @@ pub type Unit = u32;
 pub const INTEGERS: [Reg; 16] = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 26, 27, 28];
 /// As many vector registers, from number 7 on.
 pub const VECTORS: usize = 25;
-/// The larger one of two zeros is the one without a sign, for `fmax` and `fmin`.
-pub const ORDERS_ZEROS: bool = true;
+
+/// Every processor of the family has what translated code uses.
+pub fn ready() -> bool {
+    true
+}
 
 /// More than any block takes.
 pub const LARGEST_BLOCK: usize = 32 << 10;

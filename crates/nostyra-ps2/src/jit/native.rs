@@ -41,6 +41,9 @@ pub struct Native {
 impl Native {
     /// `None` where a program may not make code.
     pub fn new() -> Option<Self> {
+        if !machine::ready() {
+            return None;
+        }
         let mut memory = CodeMemory::new(ROOM)?;
         let (code, stubs) = machine::stubs(&memory::calls());
         memory.write(0, &code);
