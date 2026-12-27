@@ -37,6 +37,8 @@ impl Machine for Player {
     const HAS_STICKS: bool = true;
     const HAS_RUMBLE: bool = true;
     const CHANGES_FRAME_RATE: bool = true;
+    /// With what the programs of the other processor have open.
+    const STATE_SIZE_CHANGES: bool = true;
 
     fn load(_: &Content<'_>, _: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Self> {
         None

@@ -175,6 +175,12 @@ impl Machine for Player {
         Some((CARD_FILE, card.data_mut()))
     }
 
+    /// A Wii game's saves, which `saves` reads and writes.
+    fn own_save_file(&mut self) -> Option<&mut [u8]> {
+        let wii = self.console.wii.as_ref()?;
+        Some(self.saves.show(&wii.ios))
+    }
+
     fn set_save_directory(&mut self, directory: &Path) {
         self.use_folder(directory);
     }

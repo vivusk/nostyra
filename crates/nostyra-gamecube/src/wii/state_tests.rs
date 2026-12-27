@@ -44,7 +44,8 @@ fn wii() -> Wii {
     wii.hands[1] = Hand {
         points: true,
         pointer: [1.0, -1.0],
-        shaken: 4,
+        shaken: [4, 7],
+        ..Hand::default()
     };
     wii
 }
@@ -52,7 +53,7 @@ fn wii() -> Wii {
 const DUE: [u64; 2] = [77, u64::MAX];
 
 /// Once this is released, a change here means that states of players can no longer be read.
-const LAYOUT: u64 = 0x25D3_BFD9_21E3_3CB8;
+const LAYOUT: u64 = 0x6588_05D1_689B_EBEF;
 
 #[test]
 fn everything_comes_back() {

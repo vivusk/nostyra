@@ -109,11 +109,14 @@ impl Host {
         })
     }
 
-    fn read_pointer(&self) -> Option<[i16; 2]> {
-        let state = self.input_state?;
+    /// Where the pointer is, and whether it presses.
+    fn read_pointer(&self) -> ([i16; 2], bool) {
+        let Some(state) = self.input_state else {
+            return ([0; 2], false);
+        };
         // SAFETY: the frontend's callback takes plain integers.
         let [x, y, pressed] = [0, 1, 2].map(|id| unsafe { state(0, DEVICE_POINTER, 0, id) });
-        (pressed != 0).then_some([x, y])
+        ([x, y], pressed != 0)
     }
 
     fn rumble_function(&self) -> Option<SetRumbleFn> {
@@ -521,7 +524,9 @@ impl<M: Machine> Frontend<M> {
             }
         }
         if M::HAS_POINTER {
-            input.pointer = host.read_pointer();
+            let (at, pressed) = host.read_pointer();
+            input.pointer = pressed.then_some(at);
+            input.mouse = at;
         }
         let mut enabled = VIDEO_ENABLED | AUDIO_ENABLED;
         if !host.environment(ENV_GET_AUDIO_VIDEO_ENABLE, &mut enabled) {
@@ -624,6 +629,8 @@ impl<M: Machine> Frontend<M> {
     pub fn memory(&mut self, id: c_uint) -> (*mut c_void, usize) {
         let machine = self.machine.as_mut();
         place_of(machine.and_then(|machine| match id {
+            // Not `or_else`: the borrow of the first would last.
+            MEMORY_SAVE_FILE if machine.save_file().is_none() => machine.own_save_file(),
             MEMORY_SAVE_FILE => machine.save_file().map(|(_, memory)| memory),
             _ => match save_file_index(id) {
                 Some(index) => {

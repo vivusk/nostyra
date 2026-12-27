@@ -170,6 +170,23 @@ fn saves_of_dolphin_are_copied_once() {
 }
 
 #[test]
+fn what_is_shown_is_what_the_file_gets() {
+    let folder = folder("shown");
+    let (mut first, mut saves) = (ios(), Saves::default());
+    assert_eq!(saves.attach(&mut first, &folder), None);
+    put(&mut first, "game.sav", &[1; 9]);
+    let shown = saves.show(&first).to_vec();
+    pass(&mut saves, &first, SETTLED + 1);
+    let file = std::fs::read(folder.join(FILE)).expect("the file");
+    assert_eq!(shown, file);
+    // The same right after the next start.
+    let (mut second, mut saves) = (ios(), Saves::default());
+    assert_eq!(saves.attach(&mut second, &folder), None);
+    assert_eq!(saves.show(&second), file);
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
 fn a_page_keeps_the_file_itself() {
     let (mut first, mut saves) = (ios(), Saves::default());
     assert!(saves.take_in(&mut first, &[]).is_ok());

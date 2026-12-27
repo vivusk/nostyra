@@ -37,7 +37,7 @@ impl Grip {
     }
 }
 
-/// The controller's bits, as in [`Input::pads`].
+/// The controller's bits, as in [`Input::pads`]. L2 and R2 shake, see [`Hand::hold`].
 mod pad {
     pub const B: usize = 0;
     pub const Y: usize = 1;
@@ -57,15 +57,16 @@ mod pad {
     pub const R3: usize = 15;
 }
 
-const UPRIGHT: [(usize, u16); 12] = [
+/// Where Dolphin has them, too: the names in the app's settings are those of both. X and Y are
+/// the Nunchuk's.
+const UPRIGHT: &[(usize, u16)] = &[
     (pad::A, button::A),
     (pad::B, button::B),
-    (pad::R2, button::B),
-    (pad::X, button::ONE),
-    (pad::Y, button::TWO),
-    (pad::START, button::PLUS),
-    (pad::SELECT, button::MINUS),
-    (pad::L3, button::HOME),
+    (pad::START, button::ONE),
+    (pad::SELECT, button::TWO),
+    (pad::L, button::MINUS),
+    (pad::R, button::PLUS),
+    (pad::R3, button::HOME),
     (pad::UP, button::UP),
     (pad::DOWN, button::DOWN),
     (pad::LEFT, button::LEFT),
@@ -73,15 +74,16 @@ const UPRIGHT: [(usize, u16); 12] = [
 ];
 
 /// The remote's front points to the left: what was up is left now.
-const TURNED: [(usize, u16); 12] = [
+const TURNED: &[(usize, u16)] = &[
     (pad::A, button::TWO),
     (pad::B, button::ONE),
     (pad::X, button::A),
     (pad::Y, button::B),
-    (pad::R2, button::B),
     (pad::START, button::PLUS),
     (pad::SELECT, button::MINUS),
-    (pad::L3, button::HOME),
+    (pad::L, button::MINUS),
+    (pad::R, button::PLUS),
+    (pad::R3, button::HOME),
     (pad::LEFT, button::UP),
     (pad::RIGHT, button::DOWN),
     (pad::UP, button::RIGHT),
@@ -113,8 +115,10 @@ pub struct Hand {
     /// the way of the others.
     pub points: bool,
     pub pointer: [f32; 2],
-    /// Fields since the shaking began, up to one to and fro.
-    pub shaken: u8,
+    /// Fields since the shaking began, up to one to and fro: the Nunchuk, the remote.
+    pub shaken: [u8; 2],
+    /// Where the mouse was. Not in a state: it is on the player's table.
+    pub mouse: [i16; 2],
 }
 
 impl Hand {
@@ -127,12 +131,12 @@ impl Hand {
     }
 
     /// One field with these controls. A finger or the mouse on the picture belongs to the first
-    /// player.
+    /// player. Whatever moved last says where the remote points: stick, mouse or finger.
     pub fn hold(&mut self, number: usize, input: &Input, grip: Grip) -> Held {
         let pressed = |button: usize| input.pads[number] >> button & 1 != 0;
         let [x, y, right_x, right_y] = input.sticks[number].map(way);
         let sideways = grip == Grip::Sideways;
-        let list = if sideways { &TURNED } else { &UPRIGHT };
+        let list = if sideways { TURNED } else { UPRIGHT };
         let list = list.iter().filter(|(button, _)| pressed(*button));
         let mut buttons = list.fold(0, |buttons, (_, bit)| buttons | bit);
         if sideways {
@@ -140,13 +144,18 @@ impl Hand {
             let far = sides.filter(|(far, _)| *far > PRESSED);
             buttons |= far.fold(0, |buttons, (_, bit)| buttons | bit);
         } else {
+            let mouse = std::mem::replace(&mut self.mouse, input.mouse);
+            let moved = Some(input.mouse).filter(|at| *at != mouse);
             self.point(
                 [right_x, right_y],
-                pressed(pad::R3),
-                input.pointer.filter(|_| number == 0),
+                pressed(pad::L3),
+                input.pointer.or(moved).filter(|_| number == 0),
             );
         }
-        let shake = self.shake(pressed(pad::R));
+        let [other, shake] = [pad::L2, pad::R2].map(pressed);
+        // Without a Nunchuk either button is as good.
+        let shake = shake || other && grip != Grip::Nunchuk;
+        let [other, shake] = self.shake([other, shake]);
         let mut acceleration = if sideways {
             // Between flat and upright, as people hold it. Turned like a wheel, to the right
             // with the front up.
@@ -165,10 +174,10 @@ impl Hand {
             acceleration[2] += shake;
         }
         let nunchuk = (grip == Grip::Nunchuk).then(|| Nunchuk {
-            c: pressed(pad::L),
-            z: pressed(pad::L2) || input.triggers[number][0] > 0x3FFF,
+            c: pressed(pad::X),
+            z: pressed(pad::Y),
             stick: [x, -y],
-            acceleration: [shake, 0.0, 1.0 + shake],
+            acceleration: [other, 0.0, 1.0 + other],
         });
         Held {
             buttons,
@@ -193,13 +202,16 @@ impl Hand {
     }
 
     /// To and fro as long as the button is held, and once at least.
-    fn shake(&mut self, pressed: bool) -> f32 {
-        if self.shaken == 0 && !pressed {
-            return 0.0;
-        }
-        let part = f32::from(self.shaken) / f32::from(SHAKE_FIELDS);
-        self.shaken = (self.shaken + 1) % SHAKE_FIELDS;
-        ((part + 0.05) * TAU).sin() * SHAKE
+    fn shake(&mut self, pressed: [bool; 2]) -> [f32; 2] {
+        std::array::from_fn(|half| {
+            let shaken = &mut self.shaken[half];
+            if *shaken == 0 && !pressed[half] {
+                return 0.0;
+            }
+            let part = f32::from(*shaken) / f32::from(SHAKE_FIELDS);
+            *shaken = (*shaken + 1) % SHAKE_FIELDS;
+            ((part + 0.05) * TAU).sin() * SHAKE
+        })
     }
 }
 
@@ -220,7 +232,7 @@ mod tests {
     #[test]
     fn a_pad_is_a_remote_with_a_nunchuk() {
         let mut hand = Hand::new(0);
-        let buttons = 1 << pad::A | 1 << pad::UP | 1 << pad::L;
+        let buttons = 1 << pad::A | 1 << pad::UP | 1 << pad::X;
         let held = hand.hold(0, &input(buttons, [0x7FFF, 0, 0, 0]), Grip::Nunchuk);
         assert_eq!(held.buttons, button::A | button::UP);
         assert_eq!(held.pointer, Some([0.0; 2]));
@@ -256,14 +268,44 @@ mod tests {
             hand.hold(0, &finger, Grip::Alone).pointer,
             Some([-1.0, 0.0])
         );
-        let middle = hand.hold(0, &input(1 << pad::R3, [0; 4]), Grip::Alone);
+        let middle = hand.hold(0, &input(1 << pad::L3, [0; 4]), Grip::Alone);
         assert_eq!(middle.pointer, Some([0.0; 2]));
+    }
+
+    #[test]
+    fn the_pointer_follows_the_mouse_until_the_stick_moves_it() {
+        let mut hand = Hand::new(0);
+        let mut mouse = Input::NONE;
+        mouse.mouse = [0x7FFF, -0x7FFF];
+        let held = hand.hold(0, &mouse, Grip::Nunchuk);
+        assert_eq!(held.pointer, Some([1.0, -1.0]));
+        mouse.sticks[0] = [0, 0, -0x8000, 0];
+        for _ in 0..100 {
+            hand.hold(0, &mouse, Grip::Nunchuk);
+        }
+        mouse.sticks[0] = [0; 4];
+        let held = hand.hold(0, &mouse, Grip::Nunchuk);
+        assert_eq!(held.pointer, Some([-1.0, -1.0]), "the mouse lies still");
+        // It is the first player's.
+        let mut other = Hand::new(1);
+        assert_eq!(other.hold(1, &mouse, Grip::Nunchuk).pointer, None);
+    }
+
+    #[test]
+    fn each_hand_shakes_what_it_holds() {
+        for (button, moves) in [(pad::L2, [true, false]), (pad::R2, [false, true])] {
+            let held = Hand::new(0).hold(0, &input(1 << button, [0; 4]), Grip::Nunchuk);
+            let nunchuk = held.nunchuk.expect("a Nunchuk").acceleration;
+            assert_eq!([nunchuk[0] != 0.0, held.acceleration[0] != 0.0], moves);
+            let held = Hand::new(0).hold(0, &input(1 << button, [0; 4]), Grip::Alone);
+            assert!(held.acceleration[0] != 0.0);
+        }
     }
 
     #[test]
     fn a_shake_goes_to_and_fro_and_ends() {
         let mut hand = Hand::new(0);
-        let mut ways = vec![hand.hold(0, &input(1 << pad::R, [0; 4]), Grip::Alone)];
+        let mut ways = vec![hand.hold(0, &input(1 << pad::R2, [0; 4]), Grip::Alone)];
         ways.extend((1..20).map(|_| hand.hold(0, &Input::NONE, Grip::Alone)));
         let ways: Vec<f32> = ways.iter().map(|held| held.acceleration[0]).collect();
         assert!(ways.iter().any(|by| *by > 2.0) && ways.iter().any(|by| *by < -2.0));

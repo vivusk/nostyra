@@ -338,7 +338,7 @@ impl Pack for Hand {
         bag.item(&mut self.points);
         bag.floats(&mut self.pointer);
         bag.item(&mut self.shaken);
-        self.shaken = self.shaken.min(super::hands::SHAKE_FIELDS - 1);
+        self.shaken = self.shaken.map(|n| n.min(super::hands::SHAKE_FIELDS - 1));
     }
 }
 

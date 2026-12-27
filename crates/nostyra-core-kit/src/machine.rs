@@ -45,6 +45,9 @@ pub struct Input {
     /// Where a finger or the mouse presses on the picture, right and down: from -0x7FFF to
     /// 0x7FFF. Always `None` without [`Machine::HAS_POINTER`].
     pub pointer: Option<[i16; 2]>,
+    /// Where the mouse is, pressed or not. It stays 0 where a frontend only knows presses:
+    /// look for changes.
+    pub mouse: [i16; 2],
 }
 
 impl Input {
@@ -54,6 +57,7 @@ impl Input {
         sticks: [[0; 4]; MAX_PORTS],
         triggers: [[0; 2]; MAX_PORTS],
         pointer: None,
+        mouse: [0; 2],
     };
 }
 
@@ -212,6 +216,12 @@ pub trait Machine: SavedState + Send + Sized {
     /// one for [`Memory::Battery`]: the file's name, and the memory. The frontend can look at
     /// it as [`MEMORY_SAVE_FILE`](crate::libretro_types::MEMORY_SAVE_FILE).
     fn save_file(&mut self) -> Option<(&'static str, &mut [u8])> {
+        None
+    }
+
+    /// The same for a machine that writes such a file itself, into the
+    /// [save directory](Self::set_save_directory): what is in it once it is up to date.
+    fn own_save_file(&mut self) -> Option<&mut [u8]> {
         None
     }
 

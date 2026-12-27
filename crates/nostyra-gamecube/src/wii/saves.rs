@@ -123,6 +123,8 @@ pub struct Saves {
     quiet: u32,
     /// The file has everything of that count.
     settled: bool,
+    /// What [`Saves::show`] gave out.
+    shown: Vec<u8>,
     /// For a page: how often the file has changed, and when.
     version: u32,
     time: u64,
@@ -217,6 +219,20 @@ impl Saves {
         }
         self.start(new);
         problem
+    }
+
+    /// What the file holds once it is up to date. As long as the program writes, that is what
+    /// it has now. It stays where it is until something changes.
+    pub fn show(&mut self, ios: &Ios) -> &mut [u8] {
+        let data = if ios.writes() {
+            self.written.clone()
+        } else {
+            pack(&ios.nand, ios.title)
+        };
+        if self.shown != data {
+            self.shown = data;
+        }
+        &mut self.shown
     }
 
     fn write(&mut self, ios: &Ios) -> Option<String> {
