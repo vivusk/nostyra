@@ -10,6 +10,8 @@ const PI: u32 = 0x3000;
 const DSP: u32 = 0x5000;
 const DI: u32 = 0x6000;
 const SI: u32 = 0x6400;
+/// The first controller's answer was not read yet.
+const PAD_NEW: u32 = 0x2000_0000;
 const EXI: u32 = 0x6800;
 const AI: u32 = 0x6C00;
 
@@ -110,7 +112,8 @@ impl Console {
         let di = hw.get32(DI);
         add(di & di << 1 & 0x54 != 0, cause::DISC);
         let si = hw.get32(SI + 0x34);
-        add(si & si << 1 & 0x8000_0000 != 0, cause::SERIAL);
+        let new = si & 0x0800_0000 != 0 && hw.get32(SI + 0x38) & PAD_NEW != 0;
+        add(si & si << 1 & 0x8000_0000 != 0 || new, cause::SERIAL);
         add(self.exi.interrupt(), cause::EXPANSION);
         let ai = hw.get32(AI);
         add(ai & 0x0C == 0x0C, cause::AUDIO);
@@ -164,12 +167,16 @@ impl Console {
             _ if (EXI..EXI + 0x40).contains(&at) => self.exi.read(at),
             0x6404 | 0x6408 => {
                 self.hw
-                    .set32(SI + 0x38, self.hw.get32(SI + 0x38) & !0x2000_0000);
+                    .set32(SI + 0x38, self.hw.get32(SI + 0x38) & !PAD_NEW);
                 let pad = self.pad_words();
                 pad[(at - 0x6404) as usize / 4]
             }
             // Controllers 2 to 4 do not answer.
             0x6410 | 0x641C | 0x6428 => 0x8000_0000,
+            0x6434 => {
+                let new = self.hw.get32(SI + 0x38) & PAD_NEW != 0;
+                self.hw.get32(at) | u32::from(new) << 28
+            }
             0x6C08 => self.stream_samples(),
             _ if (PI..PI + 0x40).contains(&at) => self.hw.get32(at),
             _ => u32::from(self.register_read(at)) << 16 | u32::from(self.register_read(at + 2)),
@@ -222,13 +229,17 @@ impl Console {
             _ if (EXI..EXI + 0x40).contains(&at) => self.exi_write(at, value),
             0x6434 => {
                 let flags = self.hw.get32(at) & 0x8000_0000 & !value;
-                self.hw.set32(at, value & 0x7FFF_FFFE | flags);
+                self.hw.set32(at, value & 0x6FFF_FFFE | flags);
                 if value & 1 != 0 {
                     self.serial_transfer(value);
                 }
                 self.look_for_interrupts();
             }
-            0x6438 => self.hw.set32(at, 0),
+            // A one takes a mistake of the transfers away.
+            0x6438 => {
+                let left = self.hw.get32(at) & !(value & 0x0F0F_0F0F);
+                self.hw.set32(at, left);
+            }
             0x6C00 => {
                 if value & 0x20 != 0 {
                     self.hw.set32(AI + 8, 0);
@@ -264,10 +275,21 @@ impl Console {
         }
         if self.hw.line == 1 || self.hw.line == 263 {
             self.fields += 1;
-            self.hw
-                .set32(SI + 0x38, self.hw.get32(SI + 0x38) | 0x2000_0000);
         }
+        self.ask_pads();
         self.look_for_interrupts();
+    }
+
+    /// The console asks the controllers by itself, so many times a field and with so many
+    /// lines between; some games want to be called each time.
+    fn ask_pads(&mut self) {
+        let how = self.hw.get32(SI + 0x30);
+        let (lines, times) = ((how >> 16 & 0x3FF).max(1), (how >> 8 & 0xFF).max(1));
+        let line = (self.hw.line - 1) % 263;
+        if line.is_multiple_of(lines) && line / lines < times {
+            let status = self.hw.get32(SI + 0x38);
+            self.hw.set32(SI + 0x38, status | PAD_NEW);
+        }
     }
 
     fn pad_words(&self) -> [u32; 2] {

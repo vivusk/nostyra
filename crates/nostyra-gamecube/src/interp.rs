@@ -476,9 +476,7 @@ impl Console {
             659 => self.cpu.gpr[op.d()] = self.cpu.sr[(b >> 28) as usize],
             1014 => {
                 let at = self.indexed(op) & !31;
-                for i in 0..8 {
-                    self.write32(at + i * 4, 0);
-                }
+                self.clear_line(at);
             }
             982 => {
                 let at = self.indexed(op);

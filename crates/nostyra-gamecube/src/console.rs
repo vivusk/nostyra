@@ -68,6 +68,8 @@ pub struct Console {
     pub notes: Vec<String>,
     /// Lines of code that the program declared changed, for translated code to forget.
     pub changed_code: Vec<u32>,
+    /// Lines of code that cleared themselves while they ran, see `clear_line`.
+    pub cleared_code: Vec<(u32, [u8; 32])>,
     #[cfg(all(target_arch = "aarch64", unix))]
     pub jit: Option<Box<crate::jit::Jit>>,
     pub rounds: Rounds,
@@ -95,6 +97,7 @@ impl Console {
             fields: 0,
             notes: Vec::new(),
             changed_code: Vec::new(),
+            cleared_code: Vec::new(),
             #[cfg(all(target_arch = "aarch64", unix))]
             jit: None,
             rounds: Rounds::default(),
@@ -205,6 +208,7 @@ impl Console {
     /// Before a state is loaded: everything that was worked out from the old one goes.
     pub fn forget_everything(&mut self) {
         self.changed_code.clear();
+        self.cleared_code.clear();
         self.rounds.forget();
         self.pages.forget();
         #[cfg(all(target_arch = "aarch64", unix))]
@@ -284,6 +288,8 @@ impl Console {
     /// Code changed: what was translated of it is not valid any more.
     pub fn forget_code(&mut self, at: u32, _bytes: u32) {
         self.rounds.reached_out = true;
+        self.cleared_code
+            .retain(|(line, _)| *line != at & 0x3FFF_FFE0);
         self.changed_code.push(at);
     }
 

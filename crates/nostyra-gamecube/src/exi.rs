@@ -5,6 +5,10 @@ use crate::console::{Console, Event, CPU_HZ};
 use nostyra_core_kit::state_codec::StateCodec;
 use nostyra_core_kit::state_fields;
 
+/// Western letters that programs may read, in place of the console's own. They are made
+/// from Noto Sans by `examples/letters.rs`.
+const LETTERS: u32 = 0x1F_CF00;
+static LETTERS_DATA: &[u8] = include_bytes!("../../../assets/fonts/system-letters.yay0");
 const CLOCK: u32 = 0x80_0000;
 const SETTINGS: u32 = 0x80_0004;
 const TEXT: u32 = 0x80_0400;
@@ -239,6 +243,10 @@ impl Console {
             // Seconds since the year 2000; always the same start.
             let seconds = 800_000_000 + (self.now() / CPU_HZ) as u32;
             return seconds.to_be_bytes()[(position & 3) as usize];
+        }
+        if (LETTERS..SETTINGS).contains(&at) {
+            let at = (at - LETTERS + position) as usize;
+            return LETTERS_DATA.get(at).copied().unwrap_or(0);
         }
         setting
             .and_then(|at| self.exi.settings.get(at).copied())

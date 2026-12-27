@@ -75,12 +75,42 @@ pub fn only_waits(code: impl Iterator<Item = u32>) -> bool {
     read_first[0] & written[0] == 0 && read_first[1] & written[1] == 0
 }
 
+/// Addresses that are the same in these bits are so close that they may be in one loop.
+pub const NEAR: u32 = 0x3FFF_FF00;
+/// The most lines kept of code that cleared itself.
+const LINES_KEPT: usize = 64;
+
 impl Console {
     /// The instruction word at an address, if it is in memory.
     pub fn code_at(&self, pc: u32) -> Option<u32> {
         let at = (pc & 0x3FFF_FFFF) as usize;
-        let b = self.ram.get(at..at + 4)?;
+        let mut b = self.ram.get(at..at + 4)?;
+        // Zero is no instruction.
+        if b == [0; 4] {
+            let mut kept = self.cleared_code.iter();
+            if let Some((_, line)) = kept.find(|(line, _)| *line as usize == at & !31) {
+                b = &line[at & 28..(at & 28) + 4];
+            }
+        }
         Some(u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+    }
+
+    /// Clears a line of memory. The last thing a disc's start-up program does is to clear
+    /// itself; the instruction cache of the console still has it, and so it runs on.
+    pub fn clear_line(&mut self, at: u32) {
+        if (at ^ self.cpu.pc) & NEAR == 0 {
+            let line = at & 0x3FFF_FFE0;
+            let data = self.ram.get(line as usize..line as usize + 32);
+            if let Some(data) = data.filter(|data| data.iter().any(|b| *b != 0)) {
+                let data = data.try_into().unwrap_or_default();
+                self.cleared_code.retain(|(kept, _)| *kept != line);
+                self.cleared_code.truncate(LINES_KEPT - 1);
+                self.cleared_code.insert(0, (line, data));
+            }
+        }
+        for i in 0..8 {
+            self.write32(at + i * 4, 0);
+        }
     }
 
     /// Whether the block at `start` that ends with a branch at `last` back to `start` is a
@@ -117,5 +147,31 @@ impl Console {
             }
         }
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn code_that_clears_itself_runs_on() {
+        let mut console = Console::new();
+        for (i, word) in [
+            0x3860_1000u32, // li r3, 0x1000
+            0x7C00_1FEC,    // dcbz 0, r3
+            0x3880_0007,    // li r4, 7
+            0x4800_0000,    // here for ever
+        ]
+        .iter()
+        .enumerate()
+        {
+            console.write32(0x1000 + i as u32 * 4, *word);
+        }
+        console.cpu.pc = 0x1000;
+        console.run_slice();
+        assert_eq!((console.cpu.gpr[4], console.read32(0x1004)), (7, 0));
+        console.forget_code(0x8000_1000, 32);
+        assert_eq!(console.code_at(0x1004), Some(0));
     }
 }

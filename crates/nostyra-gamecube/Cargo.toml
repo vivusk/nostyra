@@ -18,6 +18,9 @@ nostyra-core-kit.workspace = true
 pollster.workspace = true
 wgpu.workspace = true
 
+[dev-dependencies]
+fontdue.workspace = true
+
 [target.'cfg(all(target_arch = "aarch64", unix))'.dependencies]
 libc = "0.2"
 

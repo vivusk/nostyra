@@ -5,6 +5,7 @@ use std::mem::offset_of;
 use super::asm::{Cond, Reg, ZR};
 use super::stubs::{load_raw, store_raw, AT, CPU, RAM, VALUE};
 use super::translate::{Compared, Goal, Holds, Translator};
+use crate::blocks::NEAR;
 use crate::cpu::Cpu;
 use crate::interp::Op;
 
@@ -364,11 +365,15 @@ impl Translator<'_> {
             1014 => {
                 self.indexed(op);
                 self.asm.and_const(AT, AT, !31, ZR);
+                self.asm.and_const(0, AT, NEAR, ZR);
+                self.asm.set(VALUE, self.pc & NEAR);
+                self.asm.cmp(0, VALUE);
+                let own = self.asm.b_if(Cond::Eq);
                 let hole = self.check();
                 self.asm.add_x(0, RAM, 0);
                 self.asm.zero_q(0);
                 self.asm.stp_q(0, 0, 0, 0);
-                self.resume_if(vec![hole], op.0);
+                self.resume_if(vec![own, hole], op.0);
             }
             // Caches, address translation and the order of accesses.
             54 | 86 | 246 | 278 | 370 | 470 | 566 | 598 | 854 => {}
