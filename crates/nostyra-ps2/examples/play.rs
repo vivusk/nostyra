@@ -2,7 +2,7 @@
 //!
 //! `play <file> [press=field:buttons,...] [fields=600] [every=60] [out=folder] [translated] [no-gpu]
 //! [dump=file for main memory] [state]
-//! [card=file for the memory card] [scene=field to list what is drawn in it]`
+//! [interpret=field from which on nothing is translated] [card=file for the memory card] [scene=field to list what is drawn in it, with at=x,y only there]`
 
 mod common;
 
@@ -15,12 +15,19 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 /// The console owns its graphics card; this keeps a hand on it.
-struct Shared(Arc<Mutex<(Gpu, f64)>>, Arc<std::sync::atomic::AtomicBool>);
+struct Shared(
+    Arc<Mutex<(Gpu, f64)>>,
+    Arc<std::sync::atomic::AtomicBool>,
+    Option<(i32, i32)>,
+);
 
 impl Chip for Shared {
     fn draw(&mut self, scene: Scene) {
         if self.1.load(std::sync::atomic::Ordering::Relaxed) {
-            common::tell(&scene);
+            match self.2 {
+                Some((x, y)) => common::tell_at(&scene, x, y),
+                None => common::tell(&scene),
+            }
         }
         let begun = Instant::now();
         let mut gpu = self.0.lock().unwrap_or_else(PoisonError::into_inner);
@@ -56,13 +63,17 @@ fn main() -> Result<(), String> {
     if has("translated") {
         console.way = Way::Translated;
     }
+    let at = option("at").and_then(|text| {
+        let (x, y) = text.split_once(',')?;
+        Some((x.parse().ok()?, y.parse().ok()?))
+    });
     let gpu = if has("no-gpu") {
         None
     } else {
         let gpu = Gpu::new()?;
         println!("{}", gpu.name);
         let gpu = Arc::new(Mutex::new((gpu, 0.0)));
-        console.gs.chip = Some(Box::new(Shared(gpu.clone(), telling.clone())));
+        console.gs.chip = Some(Box::new(Shared(gpu.clone(), telling.clone(), at)));
         Some(gpu)
     };
     console.open(&path)?;
@@ -89,6 +100,9 @@ fn main() -> Result<(), String> {
     for field in 1..=fields {
         if let Some((_, buttons)) = presses.iter().rev().find(|(from, _)| *from <= field) {
             console.side.buttons = !buttons;
+        }
+        if number("interpret", u64::MAX) == field {
+            console.way = Way::Interpreter;
         }
         telling.store(
             number("scene", u64::MAX) == field,

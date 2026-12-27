@@ -213,7 +213,12 @@ impl Plan {
         let mut wraps = false;
         loop {
             let pair = vu.pair(pc);
+            let sent = pipes.now;
             pipes.wait(&pair);
+            if pipes.now > sent {
+                // Whatever the pair before wrote has arrived meanwhile.
+                before = 0;
+            }
             let lands = pipes.land();
             let i = steps.len();
             let now = pipes.now;

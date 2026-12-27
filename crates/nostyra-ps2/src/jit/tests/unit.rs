@@ -283,3 +283,32 @@ fn check(units: &mut Units, seed: u64) -> Option<String> {
         .collect();
     Some(format!("seed {seed:X}\n{}\n{what}", list.join("\n")))
 }
+
+/// A branch right behind the pair that wrote its register goes by the old value; if it had
+/// to wait for something else meanwhile, by the new one.
+#[test]
+fn a_branch_that_waits_sees_the_new_value() {
+    // iaddiu vi1,vi0,1
+    let write = 0x08 << 25 | 1 << 16 | 1;
+    // ilw.x vi2,0(vi0): four cycles until it can be used.
+    let load = 0x04 << 25 | 8 << 21 | 2 << 16;
+    // ibne vi1,vi2,+3; the data are zero.
+    let branch = 0x29 << 25 | 2 << 16 | 1 << 11 | 3;
+    // iaddiu vi3,vi0,7: only without the branch.
+    let passed = 0x08 << 25 | 3 << 16 | 7;
+    for (first, expected) in [(IDLE, 7), (load, 0)] {
+        let pairs = [first, write, branch, IDLE, passed, IDLE].map(|low| [low, NOP]);
+        let new = || {
+            let mut vu = unit(&mut Random(5), &pairs, 4 << 10);
+            vu.data.fill(0);
+            vu.reg.vi[1..4].fill(0);
+            vu
+        };
+        let mut units = Units::new().expect("memory for code");
+        let (mut a, mut b) = (new(), new());
+        a.run(0, &mut |_, _| ());
+        units.run(0, &mut b, 0, &mut |_, _| ());
+        assert!(units.work.instructions > 0);
+        assert_eq!((a.reg.vi[3], b.reg.vi[3]), (expected, expected));
+    }
+}

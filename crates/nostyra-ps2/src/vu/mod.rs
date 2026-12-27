@@ -6,7 +6,8 @@
 //!   earlier waits;
 //! - the flags of a calculation show after four cycles, and nobody waits for them;
 //! - a quotient shows after 7 or 13 cycles, or when the program waits for it;
-//! - a branch does not see the integer register that the pair before it wrote.
+//! - a branch does not see the integer register that the pair before it wrote, unless it
+//!   had to wait for something else. Programs of games count on both.
 //!
 //! The flags for overflow and underflow are always clear.
 

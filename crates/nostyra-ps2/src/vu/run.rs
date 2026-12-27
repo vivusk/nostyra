@@ -168,8 +168,13 @@ impl Vu {
         pipes: &mut Pipes,
         kick: &mut dyn FnMut(&mut Vu, Kick),
     ) -> Option<u32> {
+        let sent = pipes.now;
         self.wait(pair, pipes);
         let now = pipes.now;
+        if now > sent {
+            // Whatever the pair before wrote has arrived meanwhile.
+            pipes.before = (0, 0);
+        }
         let place = (now + LATENCY) as usize & 7;
         let (upper, lower) = (Word(pair.upper), Word(pair.lower));
 

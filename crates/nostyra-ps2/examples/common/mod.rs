@@ -55,6 +55,45 @@ pub fn save_png(path: &Path, [width, height]: [u32; 2], rgba: &[u8]) -> std::io:
 }
 
 /// Lists what a scene does.
+/// Lists the shapes that cover a pixel.
+#[allow(dead_code)]
+pub fn tell_at(scene: &nostyra_ps2_libretro::gs::scene::Scene, x: i32, y: i32) {
+    use nostyra_ps2_libretro::gs::scene::{Shape, Work};
+    let (x, y) = (i64::from(x) * 16 + 8, i64::from(y) * 16 + 8);
+    for work in &scene.work {
+        let Work::Pass(pass) = work else {
+            continue;
+        };
+        for run in &pass.runs {
+            for i in 0..run.count {
+                let c = &scene.corners[(run.first + i * 3) as usize..][..3];
+                let side = |a: usize, b: usize| {
+                    let (a, b) = (&c[a], &c[b]);
+                    i64::from(b.x - a.x) * (y - i64::from(a.y))
+                        - i64::from(b.y - a.y) * (x - i64::from(a.x))
+                };
+                let sides = [side(0, 1), side(1, 2), side(2, 0)];
+                let covers = match run.shape {
+                    Shape::Triangle => {
+                        sides.iter().all(|s| *s >= 0) || sides.iter().all(|s| *s <= 0)
+                    }
+                    _ => {
+                        (i64::from(c[0].x)..i64::from(c[1].x)).contains(&x)
+                            && (i64::from(c[0].y)..i64::from(c[1].y)).contains(&y)
+                    }
+                };
+                if covers {
+                    let look = &scene.looks[run.look as usize];
+                    println!("  {i} of {:?} to {:X?}: {look:X?}", run.shape, pass.target);
+                    for corner in c {
+                        println!("      {corner:?}");
+                    }
+                }
+            }
+        }
+    }
+}
+
 pub fn tell(scene: &nostyra_ps2_libretro::gs::scene::Scene) {
     use nostyra_ps2_libretro::gs::scene::Work;
     println!("scene: {} looks", scene.looks.len());
