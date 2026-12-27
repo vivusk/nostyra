@@ -6,6 +6,7 @@ MOBILE_LICENCE_FILES='
 NOTICE.txt|Nostyra cores
 LICENSE-Nostyra.txt|GNU GENERAL PUBLIC LICENSE
 LICENSE-NotoSans.txt|SIL OPEN FONT LICENSE
+LICENSE-FFmpeg.txt|GNU LESSER GENERAL PUBLIC LICENSE
 LICENSE-rcheevos.txt|MIT License
 LICENSE-libretro-database.txt|Attribution-ShareAlike 4.0
 LICENSE-slang-shaders.txt|https://github.com/libretro/slang-shaders

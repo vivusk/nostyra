@@ -54,4 +54,7 @@ The crates are listed in scripts/own-cores.txt: cargo build --release --target
 aarch64-linux-android, linked with the clang of Android NDK 28.2.13676358 for API 29.
 The PSP core also contains the font Noto Sans (Copyright 2022 The Noto Project Authors,
 https://github.com/notofonts/latin-greek-cyrillic), SIL Open Font License 1.1 (LICENSE-NotoSans.txt).
+Its decoder for ATRAC3+ sound is ported to Rust from FFmpeg n8.0 (https://ffmpeg.org):
+Copyright (c) 2006-2013 Maxim Poliakovski, Copyright (c) 2006-2008 Benjamin Larsson, GNU Lesser
+General Public License 2.1 or later (LICENSE-FFmpeg.txt). Source: crates/nostyra-psp/src/atrac3plus.
 The Rust crates in the app and in these cores are in THIRD-PARTY-RUST.txt of every release.

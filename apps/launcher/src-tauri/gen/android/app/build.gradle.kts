@@ -202,6 +202,10 @@ val coreNotices by tasks.registering(Sync::class) {
     from(layout.projectDirectory.file("../../../../../../assets/fonts/OFL.txt")) {
         rename { "LICENSE-NotoSans.txt" }
     }
+    // The ATRAC3+ decoder in our PSP core, ported from FFmpeg.
+    from(layout.projectDirectory.file("../../../../../../crates/nostyra-psp/src/atrac3plus/LICENSE.LGPL-2.1.txt")) {
+        rename { "LICENSE-FFmpeg.txt" }
+    }
     // Only a release has these: scripts/generate-mobile-notices.sh android.
     from(layout.projectDirectory.dir("../../../android-notices")) {
         include("LICENSE-*.txt", "THIRD-PARTY-*.txt")

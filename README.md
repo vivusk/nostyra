@@ -98,6 +98,9 @@ Nostyra edition stays free: no price, ads, in-app purchases or paid tiers.
   `third-party/rcheevos/`; overlay text in Noto Sans (SIL OFL-1.1, Copyright 2022 The Noto Project Authors)
   from `assets/fonts/`, rasterized by fontdue. The PSP core draws its dialogs with the same font. Achievement data and badges come from
   [RetroAchievements](https://retroachievements.org) at runtime.
+- **ATRAC3+ sound** in the PSP core: the decoder of [FFmpeg](https://ffmpeg.org) n8.0, ported to Rust in
+  `crates/nostyra-psp/src/atrac3plus` (LGPL-2.1-or-later, Copyright 2006-2013 Maxim Poliakovski, 2006-2008 Benjamin
+  Larsson).
 - **Online co-op:** [GGRS](https://github.com/gschup/ggrs), [matchbox](https://github.com/johanhelsing/matchbox)
   and [webrtc-rs](https://github.com/webrtc-rs/webrtc) (MIT OR Apache-2.0); the server side uses
   [coturn](https://github.com/coturn/coturn) (BSD-3-Clause), never shipped.

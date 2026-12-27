@@ -846,12 +846,17 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
   - `cargo test --release -p nostyra-psp`. `tests/random` has programs and pictures of noise whose results have to be the same everywhere; `examples/web/harness.mjs check` runs them in Node.js.
   - `examples/play` presses buttons and saves pictures, states and sound; `examples/measure` compares numbers of threads.
   - `test-assets/roms`: `nostyra-test-psp*` (a program in all containers, and one that loads the machine as heavily as games do). Sources are in `src/`.
-- Speed in ms per frame. A frame has 16.7 ms. Measured before there were films and sound, and not again after them:
+- Speed in ms per frame, average and 99th percentile, with films and sound (commit 2aede90). A frame has 16.7 ms:
 
   | Scene | Mac M4 Pro, 4 threads | 1 thread | WebAssembly in Node.js, 1 thread | TECNO LJ6, 4 threads |
   |---|---|---|---|---|
-  | Our heavy test program, 222 MHz | 2.6 | 7.6 | 10.2 | 13.9 (99th percentile 18.2) |
-  | Crisis Core, first fight | 1.9 | 5.4 | 6.7 (99th percentile 51) | not measured |
+  | Our heavy test program, 222 MHz | 2.6 (2.8) | 7.2 (7.7) | 10.8 (11.6) | 14.4 (18.3) |
+  | Our heavy test program, 333 MHz | 3.9 (4.2) | 8.7 (9.7) | 13.4 (14.0) | 15.7 (20.0) |
+  | Crisis Core, first fight | 0.9 (2.3) | 3.0 (6.7) | 3.7 (7.9) | 7.3 (20.4) |
+  | Crisis Core, the slowest of 15 later moments | 1.5 (5.0) | 5.3 (16.2) | 6.9 (21.0) | not measured |
+  | Crisis Core, opening film | 0.8 (2.1) | 1.1 (2.7) | 1.5 (3.6) | 7.8 (20.0) |
+
+  The heavy program makes no sound. On the TECNO one frame was drawn per sixtieth of a second, so its processor slows down in easy scenes. Later than 16.7 ms there: 15% of the frames of the heavy program at 222 MHz, 52% at 333 MHz, 7% of the fight and of the film.
 
 - Not there: encrypted programs and saves, network and ad hoc play, UMD Video, larger pictures than the console's.
 - **Tried with one real game only**, Crisis Core, by a program that presses buttons and by looking at its pictures: menu, films, the first fights, saving and loading. Nobody has played it by hand or listened to it, on any device. Not tried either: Windows, Linux, other games.
@@ -1188,7 +1193,8 @@ their artwork files first**, or a reused id would show another game's art.
   - *Formats* (`disc-image`): ISO9660 lookup by path through nested, multi-sector directories
     (`iso9660_root.rs`), CISO v1 `.cso` (`cso_image.rs`: deflate / plain blocks, index read per entry, flate2;
     ZSO / CSO v2 refused with a reason), DVD CHD from `chdman createdvd` (`chd_dvd_reader.rs`: 2048-byte units,
-    no CD / GD track metadata), `PARAM.SFO` (`param_sfo.rs`, shared with eboots) and PBP kind
+    no CD / GD track metadata; `chd_file.rs` checks the header and metadata of every CHD before the `chd` crate,
+    which would take gigabytes for a damaged one), `PARAM.SFO` (`param_sfo.rs`, shared with eboots) and PBP kind
     (`pbp_sfo.rs`: PS1 classic or PSP eboot).
   - *Disc id* (`psp_disc_id.rs`): ISO9660 system id `PSP GAME` or a `PSP_GAME` directory; serial from
     `UMD_DATA.BIN` or `PARAM.SFO` `DISC_ID`; title from `PARAM.SFO`; UMD Video / Audio refused with a reason.
@@ -1617,7 +1623,7 @@ OPFS, desktop migrations unchanged); the desktop `nostyra.db` is never opened.
   wasm build, EmulatorJS fetch (sha256), DAT copy, licence notices (`public/notices/`: Nostyra
   GPL-3.0, `GPL-2.0.txt` + `Handy-zlib.txt` from `third-party/core-licences/` (M17: the Stella 2014 and Handy
   archives ship no `license.txt`), cargo-about for `wasm32` over `crates/web-bindings` and every own core with crates of its own, by
-  `scripts/generate-rust-notices.mjs` with `about-parts.hbs`; the licence of Noto Sans, which the PSP core holds; npm notices
+  `scripts/generate-rust-notices.mjs` with `about-parts.hbs`; the licences of Noto Sans and of FFmpeg's ATRAC3+ decoder, both in the PSP core; npm notices
   `--web` without Tauri), `npm run build:web`, `check-web-bundle`, then writes
   `dist/nostyra-web-<version>/` = `play/` (served at nostyra.com/play/, ~50 MB / ~190 files),
   `vercel.headers.json`, `DEPLOY.md` (= `docs/web-edition-deploy-guide.md`), `build-info.json`,
