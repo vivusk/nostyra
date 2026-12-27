@@ -8,7 +8,7 @@ use nostyra_core_kit::{
 };
 
 use crate::disc::Disc;
-use crate::player::Player;
+use crate::player::{Player, CARD_FILE};
 use crate::sound::RATE;
 
 const SCALE_OPTION: &CStr = c"nostyra_gamecube_resolution";
@@ -57,6 +57,8 @@ impl Machine for Player {
     const HAS_RUMBLE: bool = true;
     const HAS_DISCS: bool = true;
     const CHANGES_FRAME_RATE: bool = true;
+    /// With the pictures that the graphics chip has.
+    const STATE_SIZE_CHANGES: bool = true;
     const OPTIONS: &'static [(&'static CStr, &'static CStr)] =
         &[(SCALE_OPTION, c"Resolution; 1x|2x|3x|4x")];
 
@@ -150,11 +152,7 @@ impl Machine for Player {
 
     fn save_file(&mut self) -> Option<(&'static str, &mut [u8])> {
         let card = self.console.exi.cards[0].as_mut()?;
-        Some(("CardA.raw", card.data_mut()))
-    }
-
-    fn save_file_name(&self) -> Option<String> {
-        Some(self.card_name.clone())
+        Some((CARD_FILE, card.data_mut()))
     }
 
     fn set_save_directory(&mut self, directory: &Path) {

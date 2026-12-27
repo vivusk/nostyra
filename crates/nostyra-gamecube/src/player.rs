@@ -16,7 +16,10 @@ use crate::gpu::Gpu;
 /// Seconds from 1970 to 2000, where the console's clock begins.
 const TO_2000: i64 = 946_684_800;
 /// The pipelines that a game used, in its save folder: next time they are ready.
-const PIPELINES: &str = "nostyra-gamecube.pipelines";
+/// In the game's folder: the card in slot A, as Dolphin has it.
+pub const CARD_FILE: &str = "gamecube-card-a.raw";
+/// Likewise, where Dolphin also keeps what can be made again: neither synced nor backed up.
+const PIPELINES: &str = "User/Cache/nostyra-gamecube.pipelines";
 
 /// A picture as the frontend wants it.
 pub struct Shown {
@@ -36,7 +39,6 @@ pub struct Player {
     pub discs: Vec<PathBuf>,
     pub disc: usize,
     pub message: Option<String>,
-    pub card_name: String,
     pipelines: Option<PathBuf>,
     pub scale: u32,
     draws: bool,
@@ -104,7 +106,6 @@ impl Player {
         let newest = Newest::default();
         let to = newest.clone();
         let drawing = Drawing::new(gpu, move |gpu| show(gpu, &to)).map_err(|e| e.to_string())?;
-        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
         Ok(Self {
             console,
             drawing,
@@ -117,7 +118,6 @@ impl Player {
             discs,
             disc: 0,
             message: None,
-            card_name: format!("{stem}.CardA.raw"),
             pipelines: None,
             scale,
             draws: true,
@@ -139,6 +139,9 @@ impl Player {
         let mut newest = self.newest.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(shown) = newest.take() {
             self.shown = shown;
+        }
+        if let Some((pixels, size)) = self.console.picture_in_memory() {
+            self.shown = Shown { pixels, size };
         }
     }
 
@@ -169,7 +172,7 @@ impl Player {
     /// begins with the saves that Dolphin has there.
     pub fn use_folder(&mut self, folder: &Path) {
         if let Some(card) = &mut self.console.exi.cards[0] {
-            if !folder.join(&self.card_name).exists() {
+            if !folder.join(CARD_FILE).exists() {
                 let count = card.add_saves_of_dolphin(folder);
                 if count != 0 {
                     self.message = Some(format!("Saves copied from Dolphin: {count}"));
@@ -214,7 +217,8 @@ impl Drop for Player {
         if let Some(path) = &self.pipelines {
             if let Some(used) = self.drawing.ask(|gpu| gpu.used()) {
                 // Without it the next start is a little less smooth.
-                let _ = std::fs::write(path, used);
+                let folder = path.parent().map(std::fs::create_dir_all);
+                let _ = folder.map(|_| std::fs::write(path, used));
             }
         }
     }

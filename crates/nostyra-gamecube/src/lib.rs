@@ -35,6 +35,7 @@ pub mod record;
 pub mod remembered;
 pub mod rounds;
 pub mod scene;
+mod screen;
 pub mod shader;
 pub mod sound;
 mod state;

@@ -46,6 +46,8 @@ pub struct Recorder {
     pub answers: Answers,
     /// The shape of the last draw, for the shader's key.
     shape: u32,
+    /// From where to where the last copies for the television went, the newest first.
+    pub(crate) television: [[u32; 2]; 4],
 }
 
 /// The texture memory where palettes are kept.
@@ -58,6 +60,19 @@ impl Recorder {
             self.scene.work.push(Work::Peek(peek));
             self.ready = None;
         }
+    }
+
+    /// Whether a copy of the frame buffer went to this place.
+    pub(crate) fn went_to_television(&self, at: u32) -> bool {
+        let mut places = self.television.iter();
+        places.any(|&[from, to]| (from..to).contains(&at))
+    }
+
+    fn goes_to_television(&mut self, from: u32, to: u32) {
+        let places = &mut self.television;
+        let old = places.iter().position(|place| place[0] == from);
+        places[..=old.unwrap_or(3)].rotate_right(1);
+        places[0] = [from, to];
     }
 
     pub fn copies_known(&self) -> u32 {
@@ -75,6 +90,9 @@ impl Recorder {
     /// has.
     pub fn sync(&mut self, codec: &mut StateCodec<'_>, copies: u32) {
         codec.item(&mut self.copy_number);
+        for place in self.television.iter_mut().flatten() {
+            codec.item(place);
+        }
         self.palettes.resize(PALETTE_BYTES, 0);
         codec.bytes(&mut self.palettes);
         let mut list: Vec<(u32, u64)> = self.copies.drain().collect();
@@ -531,6 +549,12 @@ impl Gx {
         });
         let to = (bp[0x4B] & 0xFF_FFFF) << 5;
         let show = control >> 14 & 1 != 0;
+        if show {
+            // The lines may be stretched to twice as many.
+            let bytes = (bp[0x4D] & 0x3FF) << 5;
+            let end = to + bytes * ((size >> 10 & 0x3FF) + 1) * 2;
+            self.recorder.goes_to_television(to, end.max(to + 32));
+        }
         let four = control >> 3 & 15;
         let copy = Copy {
             source: [
