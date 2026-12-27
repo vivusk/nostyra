@@ -1,6 +1,6 @@
 //! The services of the other computer, by their numbers.
 
-mod card;
+pub(crate) mod card;
 pub(crate) mod drive;
 mod files;
 pub(crate) mod pad;

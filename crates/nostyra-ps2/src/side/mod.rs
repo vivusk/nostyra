@@ -4,7 +4,7 @@
 //! written here in `system`.
 
 mod bus;
-mod card;
+pub(crate) mod card;
 mod clock;
 mod cpu;
 mod dma;
@@ -19,6 +19,7 @@ mod tests;
 mod timers;
 
 use crate::disc::Disc;
+use crate::services::card::Desk;
 use crate::services::drive::Stream;
 use crate::services::pad::Port;
 use cpu::{Cpu, Stop};
@@ -132,6 +133,8 @@ pub struct Side {
     pub held: [Held; 2],
     clock: clock::Clock,
     pub(crate) pads: Vec<Port>,
+    /// What the built-in modules for memory cards remember.
+    pub(crate) desk: Desk,
     pub(crate) stream: Stream,
 
     /// Things to tell, each once.
@@ -142,7 +145,7 @@ pub struct Side {
     pub seconds: f64,
 }
 
-kept!(Side { memory, scratch, cpu, time, used, look, due, io, dma, timers, serial, sound, system, flags, registers, main_buffer, ready, out, services, built_in, module_call_from_main, open_files, file_results, modules, version, clock, pads, stream } but disc, held, notes, said, busy, seconds);
+kept!(Side { memory, scratch, cpu, time, used, look, due, io, dma, timers, serial, sound, system, flags, registers, main_buffer, ready, out, services, built_in, module_call_from_main, open_files, file_results, modules, version, clock, pads, desk, stream } but disc, held, notes, said, busy, seconds);
 
 impl Default for Side {
     fn default() -> Self {
@@ -182,6 +185,7 @@ impl Default for Side {
             ],
             clock: clock::Clock::default(),
             pads: Vec::new(),
+            desk: Desk::default(),
             stream: Stream::default(),
             notes: Vec::new(),
             said: Vec::new(),
@@ -203,6 +207,7 @@ impl Side {
             && self.due.iter().all(|(at, _)| *at <= 1 << 60)
             && self.timers.iter().all(|timer| timer.is_possible(latest))
             && self.serial.is_possible()
+            && self.desk.is_possible()
             && self.sound.is_possible(self.time)
             && self.system.is_possible()
             && (0..1 << 40).contains(&self.clock.0)
@@ -259,6 +264,14 @@ impl Side {
     /// What the clock shows, as the drive tells it.
     pub fn time_and_date(&self) -> [u8; 8] {
         self.clock.at(self.now())
+    }
+
+    pub(crate) fn time_for_cards(&self) -> [u8; 8] {
+        self.clock.for_cards(self.now())
+    }
+
+    pub(crate) fn desk_and_cards(&mut self) -> (&mut Desk, &mut [card::Card]) {
+        (&mut self.desk, &mut self.serial.cards)
     }
 
     /// Sets the clock, in seconds since 1970.

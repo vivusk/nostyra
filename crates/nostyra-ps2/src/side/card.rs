@@ -4,7 +4,7 @@
 
 pub const PAGE: usize = 512 + 16;
 pub const PAGES: usize = 16 << 10;
-const BLOCK: usize = 16;
+pub const BLOCK: usize = 16;
 pub const BYTES: usize = PAGE * PAGES;
 
 /// What every answer has near its end, before the byte that the program chose.
@@ -72,6 +72,11 @@ impl Card {
 
     pub fn data_mut(&mut self) -> Option<&mut [u8]> {
         self.data.as_deref_mut()
+    }
+
+    /// Somebody wrote into what `data_mut` gives.
+    pub fn set_changed(&mut self) {
+        self.changed = true;
     }
 
     /// Whether it was written since this was last asked.

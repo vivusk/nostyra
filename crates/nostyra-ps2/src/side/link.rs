@@ -5,6 +5,7 @@ use super::loader::Asked;
 use super::{Side, MEMORY, RATIO};
 use crate::console::{Console, Event};
 use crate::dma::SIF0;
+use crate::services::card::Desk;
 
 /// Where commands arrive in its memory.
 const COMMANDS: u32 = 0x0001_F000;
@@ -290,6 +291,7 @@ impl Console {
                 side.file_results = 0;
                 side.pads.clear();
                 side.built_in.clear();
+                side.desk = Desk::default();
                 side.module_call_from_main = None;
                 side.ready = true;
                 side.start_system();

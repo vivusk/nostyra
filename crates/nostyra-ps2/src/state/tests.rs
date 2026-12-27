@@ -9,7 +9,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 /// Changes only together with `VERSION`: a released version keeps what it has.
-const LAYOUT: u64 = 15_656_481_316_679_574_040;
+const LAYOUT: u64 = 7_955_954_821_731_872_069;
 
 /// In the program itself, as tests in WebAssembly have no files.
 static TEST_DISC: &[u8] = include_bytes!("../../../../test-assets/roms/nostyra-test-ps2.iso");

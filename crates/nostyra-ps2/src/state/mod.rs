@@ -13,7 +13,7 @@ use crate::console::Console;
 use codec::{Codec, Kept};
 
 /// Goes up when something else is saved. Never change what a released version has.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 pub const TAG: [u8; 8] = *b"NOSTYPS2";
 /// The tag, the version, the size of the rest, the game, and a sum over the rest.
 pub const HEADER: usize = 32;

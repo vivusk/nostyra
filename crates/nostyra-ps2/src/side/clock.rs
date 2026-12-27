@@ -50,6 +50,14 @@ impl Clock {
         let [day, month, year] = [day + 1, month as i64 + 1, year].map(two_digits);
         [0, second, minute, hour, 0, day, month, year]
     }
+
+    /// As memory cards have it: 0, second, minute, hour, day, month, and all of the year.
+    pub fn for_cards(self, cycles: u64) -> [u8; 8] {
+        let number = |digits: u8| digits / 16 * 10 + digits % 16;
+        let [_, second, minute, hour, _, day, month, year] = self.at(cycles).map(number);
+        let [low, high] = (2000 + u16::from(year)).to_le_bytes();
+        [0, second, minute, hour, day, month, low, high]
+    }
 }
 
 #[cfg(test)]
@@ -64,5 +72,6 @@ mod tests {
         let clock = Clock(1_709_251_199);
         assert_eq!(clock.at(0), [0, 0x59, 0x59, 0x23, 0, 0x29, 2, 0x24]);
         assert_eq!(clock.at(SECOND), [0, 0, 0, 0, 0, 1, 3, 0x24]);
+        assert_eq!(clock.for_cards(0), [0, 59, 59, 23, 29, 2, 0xE8, 7]);
     }
 }
