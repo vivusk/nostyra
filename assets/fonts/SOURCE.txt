@@ -1,7 +1,7 @@
 Noto Sans Regular + Bold (unhinted TTF), used by the runner overlay text
 (crates/video-renderer/src/overlay_ttf_text.rs, embedded with include_bytes!).
-The Regular is also in our PSP core, for the system's dialogs (crates/nostyra-psp/src/overlay.rs)
-and for the letters of games (crates/nostyra-psp/src/letters.rs).
+The Regular is also in our PSP core, for the system's dialogs and for the letters of games
+(crates/nostyra-psp/src/letters.rs).
 
 Project:  Noto Sans, notofonts/latin-greek-cyrillic
 Release:  NotoSans-v2.015 (2024-11-20)
@@ -16,3 +16,25 @@ Licence:  SIL Open Font License 1.1 (OFL-1.1), see OFL.txt.
           Copyright 2022 The Noto Project Authors.
 Changes:  none (files copied unmodified).
 Fetched:  2026-10-28
+
+----------------------------------------------------------------------------------------------
+
+Japanese letters (NotoSansJP-Letters.ttf), used only by our PSP core, for the same things.
+
+Project:  Noto Sans CJK, notofonts/noto-cjk
+Release:  tag Sans2.004
+URL:      https://github.com/notofonts/noto-cjk/raw/Sans2.004/Sans/SubsetOTF/JP/NotoSansJP-Regular.otf
+          4533028 B, sha256 dff723ba59d57d136764a04b9b2d03205544f7cd785a711442d6d2d085ac5073
+Files:    NotoSansJP-Letters.ttf  1949288 B
+            sha256 43a1bdd384544201447cd286bde1cd708bb0b2301c30930094f939b93c060f0d
+          OFL-NotoSansJP.txt (the copyright line of the font, then the licence text, which is the
+          LICENSE file of the same repository)
+Licence:  SIL Open Font License 1.1 (OFL-1.1), see OFL-NotoSansJP.txt.
+          © 2014-2021 Adobe (http://www.adobe.com/). No reserved font name.
+Changes:  made from the file above by scripts/make-japanese-letters.py with fontTools 4.60.1:
+            python -I scripts/make-japanese-letters.py NotoSansJP-Regular.otf NotoSansJP-Letters.ttf
+          Only the 7395 letters of JIS X 0208 and of Microsoft's code page 932 that the font has
+          (U+2252 is not in it), quadratic curves on a grid of 512 units instead of cubic ones on
+          1000, no other tables than those that are needed. The name of the family is
+          "Noto Sans JP Letters".
+Fetched:  2026-12-27
