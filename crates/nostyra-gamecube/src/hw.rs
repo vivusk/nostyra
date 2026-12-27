@@ -10,8 +10,13 @@ const PI: u32 = 0x3000;
 const DSP: u32 = 0x5000;
 const DI: u32 = 0x6000;
 const SI: u32 = 0x6400;
-/// The first controller's answer was not read yet.
+/// For the first controller, and eight bits lower for each one after it: its answer was
+/// not read yet, and nobody answered.
 const PAD_NEW: u32 = 0x2000_0000;
+const PAD_SILENT: u32 = 0x0800_0000;
+const ALL_NEW: u32 = 0x2020_2020;
+/// What a controller port says when nobody answers.
+const NO_ANSWER: u32 = 0x8000_0000;
 const EXI: u32 = 0x6800;
 const AI: u32 = 0x6C00;
 
@@ -31,8 +36,9 @@ mod cause {
 /// Bytes the drive delivers in a second.
 const DISC_SPEED: u64 = 8_000_000;
 
-#[derive(Default, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct Pad {
+    pub plugged: bool,
     /// Start, Y, X, B, A, L, R, Z, up, down, right, left from bit 12 on as in the
     /// controller's answer.
     pub buttons: u16,
@@ -41,13 +47,25 @@ pub struct Pad {
     pub triggers: [u8; 2],
 }
 
+impl Default for Pad {
+    fn default() -> Self {
+        Self {
+            plugged: false,
+            buttons: 0,
+            stick: [128; 2],
+            c_stick: [128; 2],
+            triggers: [0; 2],
+        }
+    }
+}
+
 pub struct Hw {
     /// Every 16-bit register, as last written.
     pub regs: Vec<u16>,
     pub decrementer_due: bool,
     /// The line being drawn, from 1 to 525.
     line: u32,
-    pub pad: Pad,
+    pub pads: [Pad; 4],
 }
 
 impl Default for Hw {
@@ -56,11 +74,10 @@ impl Default for Hw {
             regs: vec![0; 0x4000],
             decrementer_due: false,
             line: 1,
-            pad: Pad {
-                stick: [128; 2],
-                c_stick: [128; 2],
+            pads: std::array::from_fn(|i| Pad {
+                plugged: i == 0,
                 ..Pad::default()
-            },
+            }),
         }
     }
 }
@@ -112,7 +129,7 @@ impl Console {
         let di = hw.get32(DI);
         add(di & di << 1 & 0x54 != 0, cause::DISC);
         let si = hw.get32(SI + 0x34);
-        let new = si & 0x0800_0000 != 0 && hw.get32(SI + 0x38) & PAD_NEW != 0;
+        let new = si & 0x0800_0000 != 0 && hw.get32(SI + 0x38) & ALL_NEW != 0;
         add(si & si << 1 & 0x8000_0000 != 0 || new, cause::SERIAL);
         add(self.exi.interrupt(), cause::EXPANSION);
         let ai = hw.get32(AI);
@@ -165,16 +182,17 @@ impl Console {
             0x3000 => self.causes(),
             0x302C => 0x2465_00B1,
             _ if (EXI..EXI + 0x40).contains(&at) => self.exi.read(at),
-            0x6404 | 0x6408 => {
-                self.hw
-                    .set32(SI + 0x38, self.hw.get32(SI + 0x38) & !PAD_NEW);
-                let pad = self.pad_words();
-                pad[(at - 0x6404) as usize / 4]
+            // Three words for each controller: what is sent to it, and its answer.
+            _ if (SI..SI + 0x30).contains(&at) && !(at - SI).is_multiple_of(12) => {
+                let (number, word) = ((at - SI) / 12, (at - SI) % 12 / 4 - 1);
+                let status = self.hw.get32(SI + 0x38);
+                let read = PAD_NEW >> (8 * number);
+                self.hw.set32(SI + 0x38, status & !read);
+                self.pad_words(number as usize)
+                    .map_or(NO_ANSWER, |words| words[word as usize])
             }
-            // Controllers 2 to 4 do not answer.
-            0x6410 | 0x641C | 0x6428 => 0x8000_0000,
             0x6434 => {
-                let new = self.hw.get32(SI + 0x38) & PAD_NEW != 0;
+                let new = self.hw.get32(SI + 0x38) & ALL_NEW != 0;
                 self.hw.get32(at) | u32::from(new) << 28
             }
             0x6C08 => self.stream_samples(),
@@ -287,14 +305,27 @@ impl Console {
         let (lines, times) = ((how >> 16 & 0x3FF).max(1), (how >> 8 & 0xFF).max(1));
         let line = (self.hw.line - 1) % 263;
         if line.is_multiple_of(lines) && line / lines < times {
-            let status = self.hw.get32(SI + 0x38);
-            self.hw.set32(SI + 0x38, status | PAD_NEW);
+            let mut status = self.hw.get32(SI + 0x38);
+            for (i, pad) in self.hw.pads.iter().enumerate() {
+                let asked = how >> (7 - i) & 1 != 0;
+                if asked {
+                    let bit = if pad.plugged { PAD_NEW } else { PAD_SILENT };
+                    status |= bit >> (8 * i);
+                }
+            }
+            self.hw.set32(SI + 0x38, status);
         }
     }
 
-    fn pad_words(&self) -> [u32; 2] {
-        let pad = &self.hw.pad;
-        [
+    /// Whether a game wants a controller to shake.
+    pub fn shakes(&self, number: usize) -> bool {
+        let sent = self.hw.get32(SI + 12 * (number as u32 & 3));
+        sent >> 16 & 0xFF == 0x40 && sent & 3 == 1
+    }
+
+    fn pad_words(&self, number: usize) -> Option<[u32; 2]> {
+        let pad = self.hw.pads.get(number).filter(|pad| pad.plugged)?;
+        Some([
             u32::from(pad.buttons | 0x80) << 16
                 | u32::from(pad.stick[0]) << 8
                 | u32::from(pad.stick[1]),
@@ -304,18 +335,19 @@ impl Console {
                 pad.triggers[0],
                 pad.triggers[1],
             ]),
-        ]
+        ])
     }
 
     /// Asks a controller directly.
     fn serial_transfer(&mut self, control: u32) {
         let buffer = SI + 0x80;
         let command = self.hw.get(buffer) >> 8;
-        if control >> 1 & 3 == 0 {
+        let number = control >> 1 & 3;
+        let mut error = 0;
+        if let Some(pad) = self.pad_words(number as usize) {
             match command {
                 0x00 | 0xFF => self.hw.set32(buffer, 0x0900_0000),
-                0x41 | 0x42 => {
-                    let pad = self.pad_words();
+                0x40..=0x42 => {
                     self.hw.set32(buffer, pad[0]);
                     self.hw.set32(buffer + 4, pad[1]);
                     self.hw.set32(buffer + 8, 0);
@@ -323,18 +355,12 @@ impl Console {
                 _ => self.note(|| format!("controller command {command:02X}")),
             }
         } else {
-            let status = SI + 0x38;
-            let silent = 0x0800_0000 >> (8 * (control >> 1 & 3));
-            self.hw.set32(status, self.hw.get32(status) | silent);
-            let at = SI + 0x34;
-            self.hw.set32(at, self.hw.get32(at) | 0x2000_0000);
+            let status = self.hw.get32(SI + 0x38);
+            self.hw
+                .set32(SI + 0x38, status | PAD_SILENT >> (8 * number));
+            error = 0x2000_0000;
         }
         let at = SI + 0x34;
-        let error = if control >> 1 & 3 == 0 {
-            0
-        } else {
-            0x2000_0000
-        };
         let kept = self.hw.get32(at) & !0x2000_0001;
         self.hw.set32(at, kept | error | 0x8000_0000);
     }

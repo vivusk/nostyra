@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::gx::Gx;
+use crate::peek::{Answers, Peek, MOST};
 use crate::scene::{
     Copy, Draw, PixelBlock, Raster, Scene, ShaderKey, TextureData, TextureId, VertexBlock, Work,
     EFB_HEIGHT, EFB_WIDTH, PIXEL_ROWS, VERTEX_HEAD, VERTEX_ROWS,
@@ -11,6 +12,7 @@ use crate::scene::{
 use crate::shader::rows;
 use crate::texture;
 use crate::vertex::{triangles, Decoder};
+use crate::wide::{self, corners, CORNER};
 use nostyra_core_kit::state_codec::StateCodec;
 
 struct Known {
@@ -39,13 +41,25 @@ pub struct Recorder {
     ready: Option<Draw>,
     /// One for each vertex format.
     decoders: [Decoder; 8],
-    pub lines: u64,
+    /// Looks of the processor at the frame buffer in this field, and what came of others.
+    pub(crate) peeks: u32,
+    pub answers: Answers,
+    /// The shape of the last draw, for the shader's key.
+    shape: u32,
 }
 
 /// The texture memory where palettes are kept.
 const PALETTE_BYTES: usize = 1024 * 512 + 0x1_0000;
 
 impl Recorder {
+    pub(crate) fn peek(&mut self, peek: Peek) {
+        if self.peeks < MOST as u32 {
+            self.peeks += 1;
+            self.scene.work.push(Work::Peek(peek));
+            self.ready = None;
+        }
+    }
+
     pub fn copies_known(&self) -> u32 {
         self.copies.len() as u32
     }
@@ -269,6 +283,7 @@ impl Gx {
                 bp[0xF1] & 0xF0_0000
             },
             depth_texture: bp[0xF5] & 15,
+            wide: self.recorder.shape,
         }
     }
 
@@ -409,28 +424,38 @@ impl Gx {
         }
         let coordinates = (self.bp[0] & 15).min(8) as usize;
         let descriptors = self.cp[0x50] >> 13 & 15;
+        let shape = wide::shape(kind, |i| self.bp[0x30 + 2 * i]);
         let same = self.recorder.ready.is_some()
             && !self.recorder.changed_vertex
             && !self.recorder.changed_pixel
             && self.recorder.scene.work.last().is_some()
+            && self.recorder.shape == shape
             && self.last_descriptors == descriptors;
         if !same {
             self.last_descriptors = descriptors;
+            self.recorder.shape = shape;
             self.new_batch(ram);
         }
-        let stride = VERTEX_HEAD + 8 * coordinates;
-        let scene = &mut self.recorder.scene;
+        let recorder = &mut self.recorder;
+        let decoder = &mut recorder.decoders[format & 7];
+        decoder.prepare(&self.cp, format & 7);
+        let scene = &mut recorder.scene;
         let Some(Work::Draw(draw)) = scene.work.last_mut() else {
             return;
         };
-        let base = (scene.vertices.len() - draw.vertices_at as usize) / stride;
-        if !triangles(kind, count as u32, base as u32, &mut scene.indices) {
-            self.recorder.lines += 1;
-            return;
+        let stride = VERTEX_HEAD + 8 * coordinates + if shape == 0 { 0 } else { CORNER };
+        let base = ((scene.vertices.len() - draw.vertices_at as usize) / stride) as u32;
+        let indices = &mut scene.indices;
+        if shape == 0 {
+            triangles(kind, count as u32, base, indices);
+            decoder.decode(&self.cp, ram, data, count, coordinates, &mut scene.vertices);
+        } else {
+            let mut own = Vec::new();
+            decoder.decode(&self.cp, ram, data, count, coordinates, &mut own);
+            let widths = self.bp[0x22];
+            let out = &mut scene.vertices;
+            corners(kind, widths, &own, coordinates, base, out, indices);
         }
-        let decoder = &mut self.recorder.decoders[format & 7];
-        decoder.prepare(&self.cp, format & 7);
-        decoder.decode(&self.cp, ram, data, count, coordinates, &mut scene.vertices);
         draw.indices = scene.indices.len() as u32 - draw.first_index;
     }
 
@@ -459,7 +484,12 @@ impl Gx {
         let raster = Raster {
             blend: bp[0x41] & 0xFFFB,
             depth: bp[0x40] & 0x1F,
-            cull: bp[0] >> 14 & 3,
+            // Lines and points have no back.
+            cull: if self.recorder.shape == 0 {
+                bp[0] >> 14 & 3
+            } else {
+                0
+            },
             alpha: bp[0x43] & 7 == 1,
         };
         let scissor = self.scissor();
@@ -561,6 +591,7 @@ impl Gx {
     pub fn take_scene(&mut self) -> Scene {
         self.recorder.ready = None;
         self.recorder.epoch += 1;
+        self.recorder.peeks = 0;
         std::mem::take(&mut self.recorder.scene)
     }
 }

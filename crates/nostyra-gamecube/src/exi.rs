@@ -31,6 +31,9 @@ pub struct Exi {
     channels: [Channel; 3],
     settings: [u8; 64],
     pub cards: [Option<Card>; 2],
+    /// Seconds from the start of the year 2000 to the machine's start, in local time. To
+    /// be set before a game starts.
+    pub clock: u32,
     pub text: String,
 }
 
@@ -65,6 +68,7 @@ impl Default for Exi {
             channels: [Channel::default(); 3],
             settings,
             cards: [None, None],
+            clock: 800_000_000,
             text: String::new(),
         }
     }
@@ -77,6 +81,7 @@ impl Exi {
     pub fn sync(&mut self, codec: &mut StateCodec<'_>, cards: [u32; 2]) {
         codec.item(&mut self.channels);
         codec.item(&mut self.settings);
+        codec.item(&mut self.clock);
         for (slot, bytes) in self.cards.iter_mut().zip(cards) {
             if codec.is_loading() {
                 let same = slot
@@ -240,8 +245,8 @@ impl Console {
             return 0;
         }
         if at == CLOCK {
-            // Seconds since the year 2000; always the same start.
-            let seconds = 800_000_000 + (self.now() / CPU_HZ) as u32;
+            let gone = (self.now() / CPU_HZ) as u32;
+            let seconds = self.exi.clock.wrapping_add(gone);
             return seconds.to_be_bytes()[(position & 3) as usize];
         }
         if (LETTERS..SETTINGS).contains(&at) {

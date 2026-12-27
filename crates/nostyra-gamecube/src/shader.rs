@@ -5,6 +5,7 @@
 use std::fmt::Write;
 
 use crate::scene::ShaderKey;
+use crate::wide;
 
 /// Rows of the vertex constants.
 pub mod rows {
@@ -53,6 +54,43 @@ struct PixelConstants { r: array<vec4<f32>, 32> };
 
 fn row(at: u32, x: vec4<f32>) -> f32 { return dot(v.r[at], x); }
 fn rgba(x: vec4<f32>) -> vec4<i32> { return vec4<i32>(round(x * 255.0)); }
+
+fn moved(position: vec3<f32>, m: u32) -> vec3<f32> {
+  let at = vec4<f32>(position, 1.0);
+  return vec3<f32>(row(m, at), row(m + 1u, at), row(m + 2u, at));
+}
+fn projected(place: vec3<f32>) -> vec4<f32> {
+  let a = v.r[204];
+  let b = v.r[205];
+  var clip: vec4<f32>;
+  if (b.z == 0.0) {
+    clip = vec4<f32>(a.x * place.x + a.y * place.z, a.z * place.y + a.w * place.z, b.x * place.z + b.y, -place.z);
+  } else {
+    clip = vec4<f32>(a.x * place.x + a.y, a.z * place.y + a.w, b.x * place.z + b.y, 1.0);
+  }
+  let w = clip.w;
+  let s = v.r[206];
+  let d = v.r[207];
+  var depth = clip.z * d.x + d.y * w;
+  // Inside the view the depth is held to its 24 bits.
+  if (clip.z <= 0.0) { depth = min(depth, w * 0.99999994); }
+  return vec4<f32>(clip.x * s.x + s.y * w, clip.y * s.z + s.w * w, depth, w);
+}
+";
+
+/// Moves the corners of a line apart, across the direction it mostly has.
+const LINE: &str = r"
+  let dots = vec2<f32>(320.0, 264.0);
+  let there = projected(moved(in.other, u32(in.corner.w)));
+  let way = abs((there.xy / there.w - out.position.xy / w) * dots);
+  let across = select(vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0), way.x > way.y);
+  out.position += vec4<f32>(across * in.corner.x * in.corner.z / dots * w, 0.0, 0.0);
+";
+
+/// A point is a square, with its texture's first line above.
+const POINT: &str = r"
+  let dots = vec2<f32>(320.0, -264.0);
+  out.position += vec4<f32>(in.corner.xy * in.corner.z / dots * w, 0.0, 0.0);
 ";
 
 pub fn source(key: &ShaderKey) -> String {
@@ -68,6 +106,14 @@ fn vertex(key: &ShaderKey, out: &mut String) {
     for i in 0..n {
         let _ = writeln!(out, "  @location({}) x{i}: vec2<f32>,", 6 + i);
     }
+    if key.wide != 0 {
+        let _ = writeln!(
+            out,
+            "  @location({}) other: vec3<f32>,\n  @location({}) corner: vec4<f32>,",
+            6 + n,
+            7 + n
+        );
+    }
     out.push_str("};\nstruct Out {\n  @builtin(position) position: vec4<f32>,\n  @location(0) c0: vec4<f32>,\n  @location(1) c1: vec4<f32>,\n");
     for i in 0..n {
         let _ = writeln!(out, "  @location({}) x{i}: vec3<f32>,", 2 + i);
@@ -76,27 +122,13 @@ fn vertex(key: &ShaderKey, out: &mut String) {
         r"};
 @vertex fn vertex(in: In) -> Out {
   var out: Out;
-  let at = vec4<f32>(in.position, 1.0);
   let m = in.matrix;
-  let place = vec3<f32>(row(m, at), row(m + 1u, at), row(m + 2u, at));
+  let place = moved(in.position, m);
   let nm = 64u + (m & 31u);
   let n = vec3<f32>(dot(v.r[nm].xyz, in.normal), dot(v.r[nm + 1u].xyz, in.normal), dot(v.r[nm + 2u].xyz, in.normal));
   let normal = n / max(length(n), 1e-20);
-  let a = v.r[204];
-  let b = v.r[205];
-  var clip: vec4<f32>;
-  if (b.z == 0.0) {
-    clip = vec4<f32>(a.x * place.x + a.y * place.z, a.z * place.y + a.w * place.z, b.x * place.z + b.y, -place.z);
-  } else {
-    clip = vec4<f32>(a.x * place.x + a.y, a.z * place.y + a.w, b.x * place.z + b.y, 1.0);
-  }
-  let w = clip.w;
-  let s = v.r[206];
-  let d = v.r[207];
-  var depth = clip.z * d.x + d.y * w;
-  // Inside the view the depth is held to its 24 bits.
-  if (clip.z <= 0.0) { depth = min(depth, w * 0.99999994); }
-  out.position = vec4<f32>(clip.x * s.x + s.y * w, clip.y * s.z + s.w * w, depth, w);
+  out.position = projected(place);
+  let w = out.position.w;
 ",
     );
     for i in 0..2 {
@@ -104,7 +136,18 @@ fn vertex(key: &ShaderKey, out: &mut String) {
     }
     for i in 0..n {
         texture_coordinate(key, i, out);
+        if key.wide >> (8 + i) & 1 != 0 {
+            let _ = writeln!(
+                out,
+                "  out.x{i} += vec3<f32>(max(in.corner.xy, vec2<f32>(0.0)) * in.corner.w * out.x{i}.z, 0.0);"
+            );
+        }
     }
+    out.push_str(match key.wide & 3 {
+        wide::LINE => LINE,
+        wide::POINT => POINT,
+        _ => "",
+    });
     out.push_str("  return out;\n}\n");
 }
 

@@ -3,6 +3,8 @@
 
 use std::sync::Arc;
 
+use crate::peek::Peek;
+
 pub const EFB_WIDTH: u32 = 640;
 pub const EFB_HEIGHT: u32 = 528;
 /// Vertex bytes before the texture coordinates.
@@ -37,6 +39,8 @@ pub struct ShaderKey {
     pub alpha_test: u32,
     pub fog: u32,
     pub depth_texture: u32,
+    /// Lines or points instead of triangles, see `wide::shape`.
+    pub wide: u32,
 }
 
 /// Blending, depth and culling, as the registers have them.
@@ -99,6 +103,8 @@ pub struct Copy {
 pub enum Work {
     Draw(Draw),
     Copy(Copy),
+    /// The processor looks at a point.
+    Peek(Peek),
 }
 
 #[derive(Default)]

@@ -192,8 +192,9 @@ pub fn sampler(device: &wgpu::Device, mode: u32) -> wgpu::Sampler {
     })
 }
 
-/// The attributes of a vertex with so many texture coordinates.
-pub fn attributes(coordinates: usize) -> Vec<wgpu::VertexAttribute> {
+/// The attributes of a vertex with so many texture coordinates, and of a line's or a
+/// point's corner.
+pub fn attributes(coordinates: usize, wide: bool) -> Vec<wgpu::VertexAttribute> {
     use wgpu::VertexFormat as F;
     let mut list = vec![
         (F::Float32x3, 0),
@@ -205,6 +206,10 @@ pub fn attributes(coordinates: usize) -> Vec<wgpu::VertexAttribute> {
     ];
     for i in 0..coordinates {
         list.push((F::Float32x2, (VERTEX_HEAD + 8 * i) as u64));
+    }
+    if wide {
+        let at = (VERTEX_HEAD + 8 * coordinates) as u64;
+        list.extend([(F::Float32x3, at), (F::Float32x4, at + 12)]);
     }
     list.iter()
         .enumerate()

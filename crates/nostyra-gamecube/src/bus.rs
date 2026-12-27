@@ -91,11 +91,12 @@ impl Console {
 
     fn hardware_read(&mut self, at: u32, bytes: u32) -> u64 {
         self.rounds.reached_out = true;
+        if at & 0xFC00_0000 == EFB {
+            return self.peek(at, bytes);
+        }
         if at & 0xFFFF_0000 != HARDWARE {
-            if at & 0xF800_0000 != EFB {
-                let pc = self.cpu.pc;
-                self.note(|| format!("read of {at:08X} before {pc:08X}"));
-            }
+            let pc = self.cpu.pc;
+            self.note(|| format!("read of {at:08X} before {pc:08X}"));
             return 0;
         }
         match bytes {
@@ -115,7 +116,7 @@ impl Console {
             return self.gather(value, bytes as usize);
         }
         if at & 0xFFFF_0000 != HARDWARE {
-            if at & 0xF800_0000 != EFB {
+            if at & 0xFC00_0000 != EFB {
                 let pc = self.cpu.pc;
                 self.note(|| format!("write to {at:08X} before {pc:08X}"));
             }

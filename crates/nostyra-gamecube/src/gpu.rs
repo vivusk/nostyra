@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::gpu_pipelines::{sampler, COLOUR, COPY_SHADER, DEPTH};
+use crate::peek::{Answers, Waiting};
 use crate::remembered;
 use crate::scene::{
     Copy, Draw, PixelBlock, Scene, TextureData, TextureId, VertexBlock, Work, EFB_HEIGHT, EFB_WIDTH,
@@ -67,6 +68,8 @@ pub struct Gpu {
     pub(crate) groups: HashMap<([TextureId; 8], [u32; 8]), wgpu::BindGroup>,
     pub(crate) empty: Picture,
     buffers: Option<Buffers>,
+    pub(crate) looks: Vec<Waiting>,
+    pub(crate) answers: Answers,
     shown: Option<Picture>,
     pub shown_size: [u32; 2],
     pub cost: Cost,
@@ -210,6 +213,8 @@ impl Gpu {
             copies: HashMap::new(),
             groups: HashMap::new(),
             buffers: None,
+            looks: Vec::new(),
+            answers: Answers::default(),
             shown: None,
             shown_size: [0; 2],
             cost: Cost::default(),
@@ -223,6 +228,7 @@ impl Gpu {
     /// Draws everything in `scene`.
     pub fn draw(&mut self, scene: &Scene) {
         self.cost = Cost::default();
+        self.answer();
         for texture in &scene.textures {
             self.upload(texture);
         }
@@ -231,6 +237,10 @@ impl Gpu {
         let mut encoder = self.device.create_command_encoder(&Default::default());
         let mut at = 0;
         let mut copies = 0;
+        // The constants of the looks lie behind those of the copies.
+        let count = |wanted: fn(&Work) -> bool| scene.work.iter().filter(|w| wanted(w)).count();
+        let mut peek_block = count(|w| matches!(w, Work::Copy(_))) as u32 * 2 * COPY_BLOCK as u32;
+        let mut looks = Vec::new();
         while at < scene.work.len() {
             if let Work::Copy(copy) = &scene.work[at] {
                 self.prepare_copy(copy);
@@ -239,9 +249,20 @@ impl Gpu {
                 at += 1;
                 continue;
             }
+            let peeks = scene.work[at..].iter();
+            let peeks = peeks.take_while(|w| matches!(w, Work::Peek(_))).count();
+            if peeks != 0 {
+                if let Some(buffers) = &self.buffers {
+                    let work = &scene.work[at..at + peeks];
+                    looks.push(self.look(&mut encoder, work, &buffers.copies, peek_block));
+                }
+                peek_block += peeks as u32 * COPY_BLOCK as u32;
+                at += peeks;
+                continue;
+            }
             let end = scene.work[at..]
                 .iter()
-                .position(|w| matches!(w, Work::Copy(_)))
+                .position(|w| !matches!(w, Work::Draw(_)))
                 .map_or(scene.work.len(), |n| at + n);
             // Only now: a copy may just have made a texture anew.
             for work in &scene.work[at..end] {
@@ -255,6 +276,7 @@ impl Gpu {
             at = end;
         }
         self.queue.submit([encoder.finish()]);
+        self.fetch(looks);
         for id in &scene.dropped {
             self.textures.remove(id);
         }
@@ -290,6 +312,11 @@ impl Gpu {
             if let Work::Copy(copy) = work {
                 copies.extend(copy_block(copy, self.scale));
                 copies.extend(clear_block(copy));
+            }
+        }
+        for work in &scene.work {
+            if let Work::Peek(peek) = work {
+                copies.extend(Self::peek_block(peek));
             }
         }
         self.cost.uniform_bytes = (vertex_blocks.len() + pixel_blocks.len()) as u64;

@@ -2,7 +2,7 @@
 //! the disc's list of files, and the values at the bottom of memory.
 
 use crate::bus::RAM_BYTES;
-use crate::console::{Console, CPU_HZ};
+use crate::console::{Console, CPU_HZ, CYCLES_PER_TICK};
 use crate::cpu::msr;
 use crate::disc::Disc;
 
@@ -90,7 +90,8 @@ impl Console {
         self.cpu.spr[920] = 0xE000_0000;
         self.cpu.spr[1008] = 0x8000_C000;
         self.cpu.gpr[1] = BASE | 0x0010_0000;
-        self.time_offset = 0x0010_0000_0000;
+        // The console sets its time base by the clock.
+        self.time_offset = u64::from(self.exi.clock) * (CPU_HZ / CYCLES_PER_TICK);
     }
 
     fn start_program(&mut self, program: &[u8]) -> Result<(), String> {

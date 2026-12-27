@@ -15,6 +15,7 @@ fn list(scene: &nostyra_gamecube::scene::Scene) {
     for (i, work) in scene.work.iter().enumerate() {
         match work {
             Work::Copy(copy) => println!("{i} {copy:?}"),
+            Work::Peek(peek) => println!("{i} {peek:?}"),
             Work::Draw(d) => {
                 let k = &d.shader;
                 let p = &scene.pixel_blocks[d.pixel_block as usize];
@@ -89,12 +90,20 @@ fn main() -> Result<(), String> {
             Err(_) => Some(Card::formatted(0, false)),
         };
     }
+    // `PADS=4` plugs four controllers in.
+    let pads = std::env::var("PADS").ok().and_then(|n| n.parse().ok());
+    for pad in console.hw.pads.iter_mut().take(pads.unwrap_or(1)) {
+        pad.plugged = true;
+    }
     // `GPU=2` draws with twice the console's resolution; `SHOTS=folder` keeps a picture
     // per line.
     let mut gpu = match std::env::var("GPU").ok().and_then(|n| n.parse().ok()) {
         Some(scale) => Some(Gpu::new(scale)?),
         None => None,
     };
+    if let Some(gpu) = &gpu {
+        console.gx.recorder.answers = gpu.answers();
+    }
     // `USED=file` remembers the pipelines from run to run.
     let used = std::env::var("USED").ok();
     if let (Some(gpu), Some(path)) = (&mut gpu, &used) {
@@ -137,18 +146,18 @@ fn main() -> Result<(), String> {
     let mut start = Instant::now();
     for field in 1..=fields {
         // Every press lasts five fields.
-        console.hw.pad.buttons = presses
+        console.hw.pads[0].buttons = presses
             .iter()
             .filter(|(at, _)| (*at..at + 5).contains(&{ field }))
             .fold(0, |held, (_, buttons)| held | buttons);
         // The stick goes with the cross.
-        let held = console.hw.pad.buttons;
+        let held = console.hw.pads[0].buttons;
         let way = |less: u16, more: u16| match (held & less != 0, held & more != 0) {
             (true, false) => 0x18,
             (false, true) => 0xE8,
             _ => 0x80,
         };
-        console.hw.pad.stick = [way(1, 2), way(4, 8)];
+        console.hw.pads[0].stick = [way(1, 2), way(4, 8)];
         let field_start = Instant::now();
         console.run_field();
         let ran = field_start.elapsed().as_secs_f64() * 1000.0;

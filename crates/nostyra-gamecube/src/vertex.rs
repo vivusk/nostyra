@@ -249,14 +249,18 @@ impl Decoder {
     }
 }
 
-/// Triangles of a draw, as numbers of its vertices from `base` on. False for lines and
-/// points.
-pub fn triangles(kind: u8, count: u32, base: u32, out: &mut Vec<u32>) -> bool {
+/// Triangles of a draw, as numbers of its vertices from `base` on.
+pub fn triangles(kind: u8, count: u32, base: u32, out: &mut Vec<u32>) {
     match kind {
         0 | 1 => {
             for quad in 0..count / 4 {
                 let v = base + quad * 4;
                 out.extend_from_slice(&[v, v + 1, v + 2, v, v + 2, v + 3]);
+            }
+            // Three corners that are left over are a triangle. Wind Waker draws the sun's
+            // rays so.
+            if count % 4 == 3 {
+                out.extend(base + count - 3..base + count);
             }
         }
         2 => out.extend(base..base + count / 3 * 3),
@@ -273,7 +277,6 @@ pub fn triangles(kind: u8, count: u32, base: u32, out: &mut Vec<u32>) -> bool {
                 out.extend_from_slice(&[base, base + i, base + i + 1]);
             }
         }
-        _ => return false,
+        _ => {}
     }
-    true
 }

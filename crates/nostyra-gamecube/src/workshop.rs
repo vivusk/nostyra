@@ -8,6 +8,7 @@ use std::thread::JoinHandle;
 use crate::gpu_pipelines::{attributes, depth_state, target};
 use crate::scene::{Raster, ShaderKey, VERTEX_HEAD};
 use crate::shader;
+use crate::wide::CORNER;
 
 /// What a pipeline is made of.
 pub type Place = (Arc<ShaderKey>, Raster);
@@ -185,6 +186,7 @@ fn pipeline(
     (shader, raster): &Place,
 ) -> wgpu::RenderPipeline {
     let coordinates = shader.coordinates as usize;
+    let wide = shader.wide != 0;
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: None,
         layout: Some(layout),
@@ -193,9 +195,10 @@ fn pipeline(
             entry_point: Some("vertex"),
             compilation_options: Default::default(),
             buffers: &[Some(wgpu::VertexBufferLayout {
-                array_stride: (VERTEX_HEAD + 8 * coordinates) as u64,
+                array_stride: (VERTEX_HEAD + 8 * coordinates + if wide { CORNER } else { 0 })
+                    as u64,
                 step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &attributes(coordinates),
+                attributes: &attributes(coordinates, wide),
             })],
         },
         primitive: wgpu::PrimitiveState {
