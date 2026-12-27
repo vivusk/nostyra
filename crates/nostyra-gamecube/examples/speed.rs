@@ -46,6 +46,8 @@ fn main() -> Result<(), String> {
     let state = std::fs::read(state).map_err(|e| e.to_string())?;
     let fields: usize = args.next().and_then(|n| n.parse().ok()).unwrap_or(600);
     let script = args.next().unwrap_or_default();
+    let scale = std::env::var("SCALE").ok().and_then(|n| n.parse().ok());
+    let scale: u32 = scale.unwrap_or(1);
     let grip = std::env::var("GRIP").map_or(Grip::default(), |name| Grip::of(&name));
     for (sound, list, draw) in [
         (false, false, false),
@@ -58,7 +60,7 @@ fn main() -> Result<(), String> {
         if std::env::var("JIT").as_deref() != Ok("0") {
             console.jit = nostyra_gamecube_libretro::jit::Jit::of(console.hw.model).map(Box::new);
         }
-        let mut gpu = if draw { Some(Gpu::new(1)?) } else { None };
+        let mut gpu = if draw { Some(Gpu::new(scale)?) } else { None };
         if let Some(gpu) = &gpu {
             console.gx.recorder.answers = gpu.answers();
         }

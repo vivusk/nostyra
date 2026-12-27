@@ -26,8 +26,9 @@ struct Block {
     waits: bool,
 }
 
-/// Blocks that are known at the same time, a power of two.
-const BLOCKS: usize = 1 << 16;
+/// Places for blocks, a power of two: two whose addresses lie this many instructions apart
+/// share one.
+const BLOCKS: usize = 1 << 18;
 /// With so many steps everything is forgotten: they take 16 MB.
 const STEPS: usize = 1 << 20;
 
