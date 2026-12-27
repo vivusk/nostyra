@@ -1,7 +1,8 @@
 //! The whole machine, and what happens when.
 
-use crate::blocks::{ends_block, LONGEST};
+use crate::blocks::{ends_block, may_end_block, LONGEST};
 use crate::cpu::{msr, vector, Cpu};
+use crate::decoded::Decoded;
 use crate::disc::Disc;
 use crate::dsp::Dsp;
 use crate::exi::Exi;
@@ -86,6 +87,8 @@ pub struct Console {
     pub changed_code: Vec<u32>,
     /// Lines of code that cleared themselves while they ran, see `clear_line`.
     pub cleared_code: Vec<(u32, [u8; 32])>,
+    /// Blocks that the interpreter knows.
+    pub decoded: Decoded,
     #[cfg(any(
         target_arch = "x86_64",
         target_arch = "wasm32",
@@ -127,6 +130,7 @@ impl Console {
             notes: Vec::new(),
             changed_code: Vec::new(),
             cleared_code: Vec::new(),
+            decoded: Decoded::default(),
             #[cfg(any(
                 target_arch = "x86_64",
                 target_arch = "wasm32",
@@ -264,6 +268,7 @@ impl Console {
     pub fn forget_everything(&mut self) {
         self.changed_code.clear();
         self.cleared_code.clear();
+        self.decoded.clear();
         self.rounds.forget();
         self.pages.forget();
         #[cfg(any(
@@ -312,12 +317,6 @@ impl Console {
         }
     }
 
-    /// Runs the slice one instruction at a time, looking at the time where translated code
-    /// does: between blocks.
-    fn interpret(&mut self) {
-        while self.cpu.slice > 0 && self.interpret_block() {}
-    }
-
     /// Runs one block. False if the program left memory.
     pub fn interpret_block(&mut self) -> bool {
         let start = self.cpu.pc;
@@ -331,7 +330,10 @@ impl Console {
             self.cpu.slice -= CYCLES_PER_INSTRUCTION;
             self.counts.instructions += 1;
             self.execute(code);
-            if ends_block(code) || self.cpu.pc != pc.wrapping_add(4) || done == LONGEST {
+            if may_end_block(code) && ends_block(code)
+                || self.cpu.pc != pc.wrapping_add(4)
+                || done == LONGEST
+            {
                 if self.cpu.pc == start
                     && self.cpu.slice > 0
                     && self.waits(start, pc)

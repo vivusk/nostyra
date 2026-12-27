@@ -8,7 +8,7 @@ use super::cold::Cold;
 use super::conditions::Compared;
 use super::stubs::{field, ram_at, Stubs, AT, CODE, PLACE, TABLE};
 use super::ALIGNMENT;
-use crate::blocks::{ends_block, LONGEST};
+use crate::blocks::{ends_block, HANDLERS, LONGEST};
 use crate::console::{Console, CYCLES_PER_INSTRUCTION};
 use crate::cpu::Cpu;
 use crate::interp::needs_fpu;
@@ -23,9 +23,6 @@ const FLOATS: &[Reg] = &[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
 
 /// Registers of the console with their places here: integers, then floating point.
 pub(super) type Held = (Vec<(usize, Reg)>, Vec<(usize, Reg)>);
-
-/// The handlers of exceptions lie below.
-const HANDLERS: u32 = 0x3000;
 
 #[derive(Clone, Copy)]
 pub(super) enum Goal {

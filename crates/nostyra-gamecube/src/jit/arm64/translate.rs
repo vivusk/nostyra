@@ -4,7 +4,7 @@ use std::mem::offset_of;
 
 use super::asm::{Asm, Cond, Hole, ZR};
 use super::stubs::{Stubs, AT, CODE, CPU, LIMIT, RAM, SLICE, TABLE, TWO, VALUE, WHERE};
-use crate::blocks::{ends_block, LONGEST};
+use crate::blocks::{ends_block, HANDLERS, LONGEST};
 use crate::console::{Console, CYCLES_PER_INSTRUCTION};
 use crate::cpu::{msr, Cpu};
 use crate::interp::{needs_fpu, Op};
@@ -29,9 +29,6 @@ pub(super) enum Compared {
 
 /// Registers to write back: number and place, integers then floating point.
 type Changed = (Vec<(usize, Reg)>, Vec<(usize, Reg)>);
-
-/// The handlers of exceptions lie below.
-const HANDLERS: u32 = 0x3000;
 
 /// Where the value of a slow access lies.
 #[derive(Clone, Copy)]

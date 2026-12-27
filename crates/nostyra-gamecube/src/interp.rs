@@ -67,6 +67,7 @@ pub fn needs_fpu(op: u32) -> bool {
 }
 
 impl Console {
+    #[inline(always)]
     fn ra0(&self, op: &Op) -> u32 {
         if op.a() == 0 {
             0
@@ -75,19 +76,12 @@ impl Console {
         }
     }
 
+    #[inline(always)]
     fn indexed(&self, op: &Op) -> u32 {
         self.ra0(op).wrapping_add(self.cpu.gpr[op.b()])
     }
 
-    /// The address of a load or store with a displacement, and with update.
-    fn displaced(&mut self, op: &Op, update: bool) -> u32 {
-        let at = self.ra0(op).wrapping_add(op.simm());
-        if update {
-            self.cpu.gpr[op.a()] = at;
-        }
-        at
-    }
-
+    #[inline(always)]
     fn put(&mut self, register: usize, value: u32, record: bool) {
         self.cpu.gpr[register] = value;
         if record {
@@ -96,6 +90,7 @@ impl Console {
     }
 
     /// Adds with a carry in, for everything that adds or subtracts.
+    #[inline(always)]
     fn add(&mut self, op: &Op, a: u32, b: u32, carry: u32, keep_carry: bool) {
         let wide = u64::from(a) + u64::from(b) + u64::from(carry);
         let sum = wide as u32;
@@ -108,6 +103,7 @@ impl Console {
         self.put(op.d(), sum, op.rc());
     }
 
+    #[inline(always)]
     fn overflow(&mut self, yes: bool) {
         self.cpu.ov = u8::from(yes);
         self.cpu.so |= u8::from(yes);
@@ -115,6 +111,12 @@ impl Console {
 
     /// Runs the instruction at `pc`, which becomes the next one's.
     pub fn execute(&mut self, code: u32) {
+        self.step(code);
+    }
+
+    /// The same, to be made anew where more is known about the instruction, see `decoded`.
+    #[inline(always)]
+    pub fn step(&mut self, code: u32) {
         let pc = self.cpu.pc;
         self.cpu.pc = pc.wrapping_add(4);
         if self.cpu.msr & msr::FP == 0 && needs_fpu(code) {
@@ -186,7 +188,31 @@ impl Console {
             28 => self.put(op.a(), self.cpu.gpr[op.d()] & op.uimm(), true),
             29 => self.put(op.a(), self.cpu.gpr[op.d()] & op.uimm() << 16, true),
             31 => self.group31(op, pc),
-            code @ 32..=55 => self.displaced_access(op, code),
+            // Each on its own, so that nobody has to ask again which one it is.
+            32 => self.displaced_access::<32>(op),
+            33 => self.displaced_access::<33>(op),
+            34 => self.displaced_access::<34>(op),
+            35 => self.displaced_access::<35>(op),
+            36 => self.displaced_access::<36>(op),
+            37 => self.displaced_access::<37>(op),
+            38 => self.displaced_access::<38>(op),
+            39 => self.displaced_access::<39>(op),
+            40 => self.displaced_access::<40>(op),
+            41 => self.displaced_access::<41>(op),
+            42 => self.displaced_access::<42>(op),
+            43 => self.displaced_access::<43>(op),
+            44 => self.displaced_access::<44>(op),
+            45 => self.displaced_access::<45>(op),
+            46 => self.multiple(op, true),
+            47 => self.multiple(op, false),
+            48 => self.displaced_access::<48>(op),
+            49 => self.displaced_access::<49>(op),
+            50 => self.displaced_access::<50>(op),
+            51 => self.displaced_access::<51>(op),
+            52 => self.displaced_access::<52>(op),
+            53 => self.displaced_access::<53>(op),
+            54 => self.displaced_access::<54>(op),
+            55 => self.displaced_access::<55>(op),
             code @ (56 | 57 | 60 | 61) => {
                 let offset = ((op.0 << 20) as i32 >> 20) as u32;
                 let at = self.ra0(op).wrapping_add(offset);
@@ -211,12 +237,14 @@ impl Console {
         self.cpu.interrupt(vector::PROGRAM, pc, 0x0008_0000);
     }
 
+    #[inline(always)]
     fn link(&mut self, op: &Op, pc: u32) {
         if op.rc() {
             self.cpu.lr = pc.wrapping_add(4);
         }
     }
 
+    #[inline(always)]
     fn branch_taken(&mut self, op: &Op) -> bool {
         let bo = op.d() as u32;
         let mut taken = true;
@@ -240,6 +268,7 @@ impl Console {
         }
     }
 
+    #[inline(always)]
     fn group19(&mut self, op: &Op, pc: u32) {
         match op.0 >> 1 & 0x3FF {
             0 => self.cpu.cr[op.d() >> 2] = self.cpu.cr[op.a() >> 2],
@@ -282,19 +311,17 @@ impl Console {
         }
     }
 
-    fn displaced_access(&mut self, op: &Op, code: u32) {
-        if code == 46 || code == 47 {
-            return self.multiple(op, code == 46);
-        }
-        let update = code & 1 != 0;
-        let at = self.displaced(op, false);
-        self.access(op.d(), at, code & !1);
-        if update {
+    #[inline(always)]
+    fn displaced_access<const CODE: u32>(&mut self, op: &Op) {
+        let at = self.ra0(op).wrapping_add(op.simm());
+        self.access(op.d(), at, CODE & !1);
+        if CODE & 1 != 0 {
             self.cpu.gpr[op.a()] = at;
         }
     }
 
     /// `kind` is the primary opcode without its update bit.
+    #[inline(always)]
     fn access(&mut self, d: usize, at: u32, kind: u32) {
         match kind {
             32 => self.cpu.gpr[d] = self.read32(at),
@@ -312,7 +339,7 @@ impl Console {
     }
 
     fn multiple(&mut self, op: &Op, load: bool) {
-        let mut at = self.displaced(op, false);
+        let mut at = self.ra0(op).wrapping_add(op.simm());
         for register in op.d()..32 {
             if load {
                 self.cpu.gpr[register] = self.read32(at);
@@ -341,6 +368,7 @@ impl Console {
         }
     }
 
+    #[inline(always)]
     fn group31(&mut self, op: &Op, pc: u32) {
         let kind = op.0 >> 1 & 0x3FF;
         let (s, a, b) = (
@@ -522,6 +550,7 @@ impl Console {
         }
     }
 
+    #[inline(always)]
     fn compare_floats(&mut self, field: usize, a: f64, b: f64) {
         let result = match a.partial_cmp(&b) {
             Some(std::cmp::Ordering::Less) => LT,
@@ -533,12 +562,14 @@ impl Console {
         self.cpu.fpscr = self.cpu.fpscr & !0xF000 | u32::from(result) << 12;
     }
 
+    #[inline(always)]
     fn record_float(&mut self, op: &Op) {
         if op.rc() {
             self.cpu.cr[1] = (self.cpu.fpscr >> 28) as u8;
         }
     }
 
+    #[inline(always)]
     fn group59(&mut self, op: &Op) {
         let ps = &self.cpu.ps;
         let (a, b, c) = (ps[op.a()][0], ps[op.b()][0], ps[op.c()][0]);
@@ -558,6 +589,7 @@ impl Console {
         self.record_float(op);
     }
 
+    #[inline(always)]
     fn group63(&mut self, op: &Op) {
         let ps = &self.cpu.ps;
         let (a, b, c) = (ps[op.a()][0], ps[op.b()][0], ps[op.c()][0]);
@@ -605,6 +637,7 @@ impl Console {
         self.cpu.fpscr
     }
 
+    #[inline(always)]
     fn group63_long(&mut self, op: &Op, a: f64, b: f64) {
         let integer = |value: u32| f64::from_bits(0xFFF8_0000_0000_0000 | u64::from(value));
         let value = match op.0 >> 1 & 0x3FF {
@@ -653,12 +686,15 @@ impl Console {
         self.record_float(op);
     }
 
+    #[inline(always)]
     fn paired(&mut self, op: &Op) {
         let ps = &self.cpu.ps;
         let (a, b, c) = (ps[op.a()], ps[op.b()], ps[op.c()]);
-        let each = |f: &dyn Fn(f64, f64, f64) -> f64| {
-            [single(f(a[0], b[0], c[0])), single(f(a[1], b[1], c[1]))]
-        };
+        macro_rules! each {
+            ($f:expr) => {
+                [0, 1].map(|i| single($f(a[i], b[i], c[i])))
+            };
+        }
         let value = match op.0 >> 1 & 31 {
             10 => [single(add(a[0], b[1])), c[1]],
             11 => [c[0], single(add(a[0], b[1]))],
@@ -672,20 +708,20 @@ impl Console {
                 single(multiply_add(a[0], c[1], b[0])),
                 single(multiply_add(a[1], c[1], b[1])),
             ],
-            18 => each(&|a, b, _| divide(a, b)),
-            20 => each(&|a, b, _| subtract(a, b)),
-            21 => each(&|a, b, _| add(a, b)),
+            18 => each!(|a: f64, b: f64, _| divide(a, b)),
+            20 => each!(|a: f64, b: f64, _| subtract(a, b)),
+            21 => each!(|a: f64, b: f64, _| add(a, b)),
             23 => {
                 let pick = |i: usize| if a[i] >= 0.0 { c[i] } else { b[i] };
                 [pick(0), pick(1)]
             }
-            24 => each(&|_, b, _| divide(1.0, b)),
-            25 => each(&|a, _, c| multiply(a, c)),
-            26 => each(&|_, b, _| inverse_root(b)),
-            28 => each(&|a, b, c| multiply_add(a, c, -b)),
-            29 => each(&|a, b, c| multiply_add(a, c, b)),
-            30 => each(&|a, b, c| negative_multiply_add(a, c, -b)),
-            31 => each(&|a, b, c| negative_multiply_add(a, c, b)),
+            24 => each!(|_, b: f64, _| divide(1.0, b)),
+            25 => each!(|a: f64, _, c: f64| multiply(a, c)),
+            26 => each!(|_, b: f64, _| inverse_root(b)),
+            28 => each!(|a: f64, b: f64, c: f64| multiply_add(a, c, -b)),
+            29 => each!(|a: f64, b: f64, c: f64| multiply_add(a, c, b)),
+            30 => each!(|a: f64, b: f64, c: f64| negative_multiply_add(a, c, -b)),
+            31 => each!(|a: f64, b: f64, c: f64| negative_multiply_add(a, c, b)),
             6 | 7 => return self.paired_indexed(op),
             _ => match op.0 >> 1 & 0x3FF {
                 0 | 32 => return self.compare_floats(op.d() >> 2, a[0], b[0]),
@@ -712,6 +748,7 @@ impl Console {
         self.record_float(op);
     }
 
+    #[inline(always)]
     fn paired_indexed(&mut self, op: &Op) {
         let at = self.indexed(op);
         let (one, gqr) = (op.0 & 0x400 != 0, (op.0 >> 7 & 7) as usize);

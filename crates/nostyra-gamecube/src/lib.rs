@@ -10,6 +10,7 @@ pub mod card;
 mod card_files;
 pub mod console;
 pub mod cpu;
+mod decoded;
 pub mod disc;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod drawing;

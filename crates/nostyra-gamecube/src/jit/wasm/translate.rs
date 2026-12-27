@@ -9,15 +9,12 @@ use super::asm::{op, Access, Asm, Hint, Kind, Local, CPU, PC, SLICE};
 use super::bridge::Calls;
 use super::conditions::Compare;
 use super::{REFUSED, STALE, WAITS};
-use crate::blocks::{ends_block, LONGEST};
+use crate::blocks::{ends_block, HANDLERS, LONGEST};
 use crate::console::{Console, CYCLES_PER_INSTRUCTION};
 use crate::cpu::{msr, Cpu};
 use crate::interp::needs_fpu;
 
 use super::pages::{self, Pages};
-
-/// The handlers of exceptions lie below.
-const HANDLERS: u32 = 0x3000;
 
 /// Registers of 32 bits with a local variable each: the integer registers, then these.
 pub(super) const LR: usize = 32;

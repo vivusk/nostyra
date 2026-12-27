@@ -7,6 +7,8 @@ use crate::jit::sites;
 use crate::model::{place_of, RAM_BYTES};
 
 pub const CACHE_BYTES: usize = 16 * 1024;
+/// The first digit of addresses in the locked cache.
+const LOCKED: u32 = 0xE;
 const HARDWARE: u32 = 0x0C00_0000;
 const FIFO: u32 = 0x0C00_8000;
 const EFB: u32 = 0x0800_0000;
@@ -20,8 +22,20 @@ enum Place {
 }
 
 macro_rules! access {
-    ($read:ident, $write:ident, $type:ty, $bytes:literal) => {
+    ($read:ident, $write:ident, $read_far:ident, $write_far:ident, $type:ty, $bytes:literal) => {
+        #[inline(always)]
         pub fn $read(&mut self, at: u32) -> $type {
+            if at >> 28 != LOCKED {
+                let place = place_of(self.physical(at));
+                if let Some(b) = self.ram.get(place..place + $bytes) {
+                    return <$type>::from_be_bytes(b.try_into().unwrap_or_default());
+                }
+            }
+            self.$read_far(at)
+        }
+
+        #[inline(never)]
+        fn $read_far(&mut self, at: u32) -> $type {
             match self.place(at) {
                 Place::Ram(at) => match self.ram.get(at..at + $bytes) {
                     Some(b) => <$type>::from_be_bytes(b.try_into().unwrap_or_default()),
@@ -35,7 +49,20 @@ macro_rules! access {
             }
         }
 
+        #[inline(always)]
         pub fn $write(&mut self, at: u32, value: $type) {
+            if at >> 28 != LOCKED && !self.rounds.watching {
+                let place = place_of(self.physical(at));
+                if let Some(b) = self.ram.get_mut(place..place + $bytes) {
+                    b.copy_from_slice(&value.to_be_bytes());
+                    return;
+                }
+            }
+            self.$write_far(at, value);
+        }
+
+        #[inline(never)]
+        fn $write_far(&mut self, at: u32, value: $type) {
             match self.place(at) {
                 Place::Ram(at) => {
                     if self.rounds.watching {
@@ -60,6 +87,7 @@ macro_rules! access {
 impl Console {
     /// The operating system of the console maps memory at 0x8000_0000, and without the
     /// cache at 0xC000_0000. For everything else see `pages`.
+    #[inline(always)]
     pub fn physical(&self, at: u32) -> u32 {
         if self.cpu.msr & msr::DR == 0 {
             at
@@ -69,7 +97,7 @@ impl Console {
     }
 
     fn place(&mut self, at: u32) -> Place {
-        if at >> 28 == 0xE {
+        if at >> 28 == LOCKED {
             #[cfg(target_arch = "wasm32")]
             self.sites.note(self.cpu.pc, sites::CACHE);
             return Place::Cache(at as usize & (CACHE_BYTES - 1));
@@ -89,10 +117,10 @@ impl Console {
         }
     }
 
-    access!(read8, write8, u8, 1);
-    access!(read16, write16, u16, 2);
-    access!(read32, write32, u32, 4);
-    access!(read64, write64, u64, 8);
+    access!(read8, write8, read_far8, write_far8, u8, 1);
+    access!(read16, write16, read_far16, write_far16, u16, 2);
+    access!(read32, write32, read_far32, write_far32, u32, 4);
+    access!(read64, write64, read_far64, write_far64, u64, 8);
 
     fn hardware_read(&mut self, at: u32, bytes: u32) -> u64 {
         self.rounds.reached_out = true;

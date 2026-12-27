@@ -7,6 +7,15 @@ use crate::model::place_of;
 
 /// The most instructions in a block.
 pub const LONGEST: u32 = 96;
+/// The handlers of exceptions lie below.
+pub const HANDLERS: u32 = 0x3000;
+
+/// Whether it is of a group in which `ends_block` finds something: quicker to see.
+#[inline(always)]
+pub fn may_end_block(code: u32) -> bool {
+    const GROUPS: u64 = 1 << 3 | 1 << 16 | 1 << 17 | 1 << 18 | 1 << 19 | 1 << 31;
+    GROUPS >> (code >> 26) & 1 != 0
+}
 
 /// Whether nothing after this instruction belongs to its block.
 pub fn ends_block(code: u32) -> bool {
