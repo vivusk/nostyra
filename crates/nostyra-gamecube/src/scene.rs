@@ -53,8 +53,6 @@ pub struct Raster {
     pub cull: u32,
     /// The frame buffer keeps alpha.
     pub alpha: bool,
-    /// Operations on the bits of the picture are done, as far as blending can.
-    pub logic: bool,
 }
 
 impl Raster {
@@ -64,10 +62,10 @@ impl Raster {
     pub const SUBTRACTS: u32 = 1 << 11;
     pub const WRITES_DEPTH: u32 = 1 << 4;
 
-    /// What is done with the bits of the picture instead of blending.
+    /// What is done with the bits of the picture instead of blending, as far as blending can.
     pub fn operation(self) -> Option<u32> {
         let mode = self.blend;
-        (self.logic && mode & Self::BLENDS == 0 && mode & 2 != 0).then_some(mode >> 12 & 15)
+        (mode & Self::BLENDS == 0 && mode & 2 != 0).then_some(mode >> 12 & 15)
     }
 
     /// Only a constant alpha, where a draw with this state has just been.

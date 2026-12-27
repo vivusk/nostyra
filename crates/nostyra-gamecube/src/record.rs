@@ -497,7 +497,6 @@ impl Gx {
                 0
             },
             alpha: bp[0x43] & 7 == 1,
-            logic: self.recorder.complete,
         }
     }
 

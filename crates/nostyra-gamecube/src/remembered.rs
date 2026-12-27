@@ -6,8 +6,8 @@ use crate::scene::{Raster, ShaderKey};
 use crate::workshop::Place;
 
 /// Changes whenever a number in the list gets another meaning.
-const VERSION: u32 = 0x4E47_5303;
-const WORDS: usize = 101;
+const VERSION: u32 = 0x4E47_5304;
+const WORDS: usize = 100;
 
 fn words((key, raster): &Place) -> Vec<u32> {
     let mut words = vec![
@@ -27,7 +27,6 @@ fn words((key, raster): &Place) -> Vec<u32> {
         raster.depth,
         raster.cull,
         raster.alpha.into(),
-        raster.logic.into(),
     ];
     for list in [
         &key.texgens[..],
@@ -68,7 +67,6 @@ fn place(words: &[u32]) -> Option<Place> {
         depth: next()?,
         cull: next()?,
         alpha: next()? != 0,
-        logic: next()? != 0,
     };
     for list in [
         &mut key.texgens[..],
