@@ -28,8 +28,6 @@ pub struct Recorder {
     pub scene: Scene,
     /// Without a renderer nothing is recorded.
     pub on: bool,
-    /// See `Model::is_complete`.
-    pub(crate) complete: bool,
     textures: HashMap<[u32; 5], Known>,
     next_texture: u32,
     /// Copies out of the frame buffer: the first bytes at the place, to notice when the
@@ -598,11 +596,7 @@ impl Gx {
             format: four >> 1 | (four & 1) << 3,
             intensity: control >> 15 & 1 != 0,
             from_depth: bp[0x43] & 7 == 3,
-            alpha: if self.recorder.complete {
-                bp[0x43] & 7 == 1
-            } else {
-                bp[0x41] >> 4 & 1 != 0
-            },
+            alpha: bp[0x43] & 7 == 1,
             clear,
             clear_mask: [
                 bp[0x41] >> 3 & 1 != 0,

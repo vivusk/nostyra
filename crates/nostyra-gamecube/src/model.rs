@@ -17,14 +17,6 @@ pub enum Model {
 }
 
 impl Model {
-    /// Games of the Wii showed what was missing in parts that both consoles share: marks that
-    /// call the game, a constant alpha, operations on the picture's bits, and copies that keep
-    /// their alpha while drawing does not change it. The GameCube goes without until its games
-    /// were played with them.
-    pub const fn is_complete(self) -> bool {
-        matches!(self, Self::Wii)
-    }
-
     /// Clock of the main processor.
     pub const fn hz(self) -> u64 {
         match self {

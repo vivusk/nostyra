@@ -1,6 +1,7 @@
 //! Marks that call the game while it has not answered the one before.
 
 use super::*;
+use crate::model::Model;
 
 const RING: u32 = 0x10_0000;
 
