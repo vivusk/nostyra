@@ -3,6 +3,7 @@
 use std::path::Path;
 use std::time::Instant;
 
+use nostyra_gamecube::card::Card;
 use nostyra_gamecube::console::Console;
 use nostyra_gamecube::disc::Disc;
 use nostyra_gamecube::drawing::Drawing;
@@ -79,6 +80,14 @@ fn main() -> Result<(), String> {
         console.start_dol(&std::fs::read(&file).map_err(|e| e.to_string())?)?;
     } else {
         console.start_disc(Disc::open(Path::new(&file)).map_err(|e| e.to_string())?)?;
+    }
+    // `CARD=file` is the card in the first slot; a new one is made if there is no file.
+    let card = std::env::var("CARD").ok();
+    if let Some(path) = &card {
+        console.exi.cards[0] = match std::fs::read(path) {
+            Ok(data) => Some(Card::new(data).ok_or("no memory card")?),
+            Err(_) => Some(Card::formatted(0, false)),
+        };
     }
     // `GPU=2` draws with twice the console's resolution; `SHOTS=folder` keeps a picture
     // per line.
@@ -247,6 +256,12 @@ fn main() -> Result<(), String> {
             "CP {:04X?}",
             (0..32).map(|i| console.hw.get(i * 2)).collect::<Vec<_>>()
         );
+    }
+    if let (Some(path), Some(card)) = (&card, &mut console.exi.cards[0]) {
+        if card.take_changed() {
+            std::fs::write(path, card.data()).map_err(|e| e.to_string())?;
+            println!("the card was written");
+        }
     }
     println!("text: {}", console.exi.text);
     println!(

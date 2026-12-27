@@ -1,13 +1,30 @@
-//! The serial bus of memory cards and of the chip with the clock and the settings.
+//! The serial bus of the memory cards and of the chip with the clock and the settings.
 
-use crate::console::Console;
+use crate::card::Card;
+use crate::console::{Console, Event, CPU_HZ};
 
 const CLOCK: u32 = 0x80_0000;
 const SETTINGS: u32 = 0x80_0004;
+const TEXT: u32 = 0x80_0400;
+
+/// Bits of a channel's status.
+mod status {
+    pub const CHIP_CALLS: u32 = 1 << 1;
+    pub const COPY_DONE: u32 = 1 << 3;
+    pub const CHIP_SELECT: u32 = 7 << 7;
+    pub const CARD_MOVED: u32 = 1 << 11;
+    pub const CARD_THERE: u32 = 1 << 12;
+    pub const FLAGS: u32 = CHIP_CALLS | COPY_DONE | CARD_MOVED;
+}
+
+/// How long a card is busy with writing: a guess, for the games only need it to call
+/// some time after the command.
+const CARD_BUSY: u64 = CPU_HZ / 10_000;
 
 pub struct Exi {
     channels: [Channel; 3],
     settings: [u8; 64],
+    pub cards: [Option<Card>; 2],
     pub text: String,
 }
 
@@ -18,8 +35,8 @@ struct Channel {
     length: u32,
     control: u32,
     data: u32,
-    /// The first word after the chip was selected.
-    command: Option<u32>,
+    /// The first four bytes since the chip was selected, and how many came.
+    command: u32,
     position: u32,
 }
 
@@ -36,9 +53,12 @@ impl Default for Exi {
         }
         settings[..2].copy_from_slice(&sum.to_be_bytes());
         settings[2..4].copy_from_slice(&inverse.to_be_bytes());
+        // The sums of the cards' identities, which are all zero.
+        settings[0x3A..0x3C].fill(0xFF);
         Self {
             channels: [Channel::default(); 3],
             settings,
+            cards: [None, None],
             text: String::new(),
         }
     }
@@ -48,15 +68,19 @@ impl Exi {
     pub fn interrupt(&self) -> bool {
         self.channels
             .iter()
-            .any(|c| c.status & c.status << 1 & 0x80A != 0)
+            .any(|c| c.status & c.status << 1 & status::FLAGS != 0)
     }
 
     pub fn read(&self, at: u32) -> u32 {
-        let Some(c) = self.channels.get(((at & 0x3F) / 0x14) as usize) else {
+        let number = ((at & 0x3F) / 0x14) as usize;
+        let Some(c) = self.channels.get(number) else {
             return 0;
         };
         match (at & 0x3F) % 0x14 {
-            0 => c.status,
+            0 => {
+                let card = self.cards.get(number).is_some_and(Option::is_some);
+                c.status | if card { status::CARD_THERE } else { 0 }
+            }
             4 => c.address,
             8 => c.length,
             12 => c.control,
@@ -73,11 +97,13 @@ impl Console {
         };
         match (at & 0x3F) % 0x14 {
             0 => {
-                let flags = c.status & 0x80A & !value;
-                if (c.status ^ value) & 0x380 != 0 {
-                    c.command = None;
+                let flags = c.status & status::FLAGS & !value;
+                let old = c.status & status::CHIP_SELECT;
+                c.status = value & !(status::FLAGS | status::CARD_THERE) | flags;
+                if old != value & status::CHIP_SELECT {
+                    self.exi_select(number, old);
                 }
-                c.status = value & !0x180A | flags;
+                self.look_for_interrupts();
             }
             4 => c.address = value & 0x03FF_FFE0,
             8 => c.length = value & 0x03FF_FFE0,
@@ -85,12 +111,36 @@ impl Console {
                 c.control = value & !1;
                 if value & 1 != 0 {
                     self.exi_transfer(number, value);
-                    self.exi.channels[number].status |= 8;
+                    self.exi.channels[number].status |= status::COPY_DONE;
                     self.look_for_interrupts();
                 }
             }
             _ => c.data = value,
         }
+    }
+
+    /// Another chip of a channel is selected, or none.
+    fn exi_select(&mut self, number: usize, old: u32) {
+        let c = &mut self.exi.channels[number];
+        (c.command, c.position) = (0, 0);
+        let selected = c.status & status::CHIP_SELECT;
+        let Some(Some(card)) = self.exi.cards.get_mut(number) else {
+            return;
+        };
+        let first = 1 << 7;
+        if old == first && card.release() {
+            self.schedule([Event::CardA, Event::CardB][number], CARD_BUSY);
+        }
+        if selected == first {
+            if let Some(Some(card)) = self.exi.cards.get_mut(number) {
+                card.select();
+            }
+        }
+    }
+
+    pub fn card_done(&mut self, number: usize) {
+        self.exi.channels[number].status |= status::CHIP_CALLS;
+        self.look_for_interrupts();
     }
 
     fn exi_transfer(&mut self, number: usize, control: u32) {
@@ -99,66 +149,74 @@ impl Console {
         let chip = c.status >> 7 & 7;
         if control & 2 != 0 {
             let bytes = c.length as usize;
+            let mut data = vec![0; bytes];
+            if write {
+                if let Some(block) = self.ram_block(c.address, bytes) {
+                    data.copy_from_slice(block);
+                }
+            }
+            for byte in &mut data {
+                *byte = self.exi_byte(number, chip, *byte);
+            }
             if !write {
-                let data: Vec<u8> = (0..bytes).map(|_| self.exi_byte(number, chip, 0)).collect();
                 if let Some(block) = self.ram_block(c.address, bytes) {
                     block.copy_from_slice(&data);
                 }
             }
             return;
         }
-        let count = (control >> 4 & 3) + 1;
-        if write {
-            if self.exi.channels[number].command.is_none() && count == 4 {
-                self.exi.channels[number].command = Some(c.data);
-                self.exi.channels[number].position = 0;
+        let mut data = 0;
+        for i in 0..(control >> 4 & 3) + 1 {
+            let shift = 24 - 8 * i;
+            let out = if control >> 2 & 3 == 0 {
+                0
             } else {
-                for i in 0..count {
-                    self.exi_byte(number, chip, (c.data >> (24 - 8 * i)) as u8);
-                }
-            }
-        } else {
-            let mut data = 0;
-            for i in 0..count {
-                data |= u32::from(self.exi_byte(number, chip, 0)) << (24 - 8 * i);
-            }
+                (c.data >> shift) as u8
+            };
+            data |= u32::from(self.exi_byte(number, chip, out)) << shift;
+        }
+        if !write {
             self.exi.channels[number].data = data;
         }
     }
 
+    /// One byte each way.
     fn exi_byte(&mut self, number: usize, chip: u32, value: u8) -> u8 {
-        let c = &mut self.exi.channels[number];
-        let Some(command) = c.command else { return 0 };
+        if chip == 1 {
+            return match self.exi.cards.get_mut(number) {
+                Some(Some(card)) => card.exchange(value),
+                _ => 0,
+            };
+        }
         if number != 0 || chip != 2 {
-            // No memory card and nothing else there.
             return 0;
         }
-        let at = (command & 0x7FFF_FFFF) >> 6;
-        let position = c.position;
+        let c = &mut self.exi.channels[0];
+        if c.position < 4 {
+            c.command = c.command << 8 | u32::from(value);
+            c.position += 1;
+            return 0;
+        }
+        let position = c.position - 4;
         c.position += 1;
-        if command >> 31 != 0 {
-            if at == 0x80_0400 {
+        let at = (c.command & 0x7FFF_FFFF) >> 6;
+        let setting = at.checked_sub(SETTINGS).map(|at| (at + position) as usize);
+        if c.command >> 31 != 0 {
+            if at == TEXT {
                 let letter = if value == b'\r' { '\n' } else { value as char };
                 self.exi.text.push(letter);
-            } else if (SETTINGS..SETTINGS + 64).contains(&at) {
-                let place = (at - SETTINGS + position) as usize;
-                if let Some(byte) = self.exi.settings.get_mut(place) {
-                    *byte = value;
-                }
+            } else if let Some(byte) = setting.and_then(|at| self.exi.settings.get_mut(at)) {
+                *byte = value;
             }
             return 0;
         }
-        match at {
+        if at == CLOCK {
             // Seconds since the year 2000; always the same start.
-            CLOCK => {
-                let seconds = 800_000_000 + (self.now() / crate::console::CPU_HZ) as u32;
-                seconds.to_be_bytes()[(position & 3) as usize]
-            }
-            _ if at >= SETTINGS => {
-                let place = (at - SETTINGS + position) as usize;
-                self.exi.settings.get(place).copied().unwrap_or(0)
-            }
-            _ => 0,
+            let seconds = 800_000_000 + (self.now() / CPU_HZ) as u32;
+            return seconds.to_be_bytes()[(position & 3) as usize];
         }
+        setting
+            .and_then(|at| self.exi.settings.get(at).copied())
+            .unwrap_or(0)
     }
 }

@@ -5,6 +5,7 @@
 pub mod blocks;
 pub mod boot;
 pub mod bus;
+pub mod card;
 pub mod console;
 pub mod cpu;
 pub mod disc;

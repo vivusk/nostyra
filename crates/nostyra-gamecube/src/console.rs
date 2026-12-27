@@ -24,13 +24,17 @@ pub enum Event {
     Decrementer,
     Disc,
     AudioBlock,
+    CardA,
+    CardB,
 }
 
-const EVENTS: [Event; 4] = [
+const EVENTS: [Event; 6] = [
     Event::Line,
     Event::Decrementer,
     Event::Disc,
     Event::AudioBlock,
+    Event::CardA,
+    Event::CardB,
 ];
 
 /// What was done, for measuring.
@@ -192,6 +196,8 @@ impl Console {
             Event::Decrementer => self.hw.decrementer_due = true,
             Event::Disc => self.disc_done(),
             Event::AudioBlock => self.audio_block_done(),
+            Event::CardA => self.card_done(0),
+            Event::CardB => self.card_done(1),
         }
     }
 
