@@ -223,8 +223,9 @@ pub struct Frontend<M> {
     set_rumble: Option<SetRumbleFn>,
     /// What the motors were last told to do.
     rumble: [[u16; 2]; MAX_PORTS],
-    /// What the frontend was last told, for machines that change it.
-    frame_rate: f64,
+    /// The frame rate and the shape of the picture that the frontend was last told, for
+    /// machines that change them.
+    rate_and_shape: (f64, f32),
 }
 
 impl<M: Machine> Frontend<M> {
@@ -244,7 +245,7 @@ impl<M: Machine> Frontend<M> {
             more_save_files: Vec::new(),
             set_rumble: None,
             rumble: [[0; 2]; MAX_PORTS],
-            frame_rate: 0.0,
+            rate_and_shape: (0.0, 0.0),
         }
     }
 
@@ -425,7 +426,8 @@ impl<M: Machine> Frontend<M> {
             self.set_rumble = self.host.rumble_function();
         }
         self.host.show(machine.message());
-        self.frame_rate = M::av_info(Some(&machine)).fps;
+        let info = M::av_info(Some(&machine));
+        self.rate_and_shape = (info.fps, info.aspect_ratio);
         // The machine has reached its place: from here on its memory does not move.
         let machine = self.machine.insert(machine);
         self.host.announce_memory(machine);
@@ -537,10 +539,14 @@ impl<M: Machine> Frontend<M> {
         }
         machine.step(&input, outputs);
         host.show(machine.message());
-        if M::CHANGES_FRAME_RATE && M::av_info(Some(machine)).fps != self.frame_rate {
-            let mut info = Self::av_info_of(Some(machine));
-            self.frame_rate = info.timing.fps;
-            host.environment(ENV_SET_SYSTEM_AV_INFO, &mut info);
+        if M::CHANGES_FRAME_RATE {
+            let info = M::av_info(Some(machine));
+            let now = (info.fps, info.aspect_ratio);
+            if now != self.rate_and_shape {
+                self.rate_and_shape = now;
+                let mut info = Self::av_info_of(Some(machine));
+                host.environment(ENV_SET_SYSTEM_AV_INFO, &mut info);
+            }
         }
         if let Some(video) = host.video {
             let picture = machine.picture();
