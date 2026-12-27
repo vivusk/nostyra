@@ -66,14 +66,14 @@ const fn in_block(format: u32, x: u32, y: u32) -> (u32, u32) {
         CT16 | CT16S | Z16 | Z16S => (x & 7, y & 7, (x >> 3 & 1) * 16),
         T8 | T4 => {
             // Every other pair of lines begins in the middle.
-            let turned = (y + 2 >> 2 & 1) * 4;
+            let turned = ((y + 2) >> 2 & 1) * 4;
             let line = (y >> 2 & 3) * 2 + (y & 1);
             let shift = if format == T8 {
                 (x >> 3 & 1) * 16 + (y >> 1 & 1) * 8
             } else {
                 (x >> 3 & 3) * 8 + (y >> 1 & 1) * 4
             };
-            (x + turned & 7, line, shift)
+            ((x + turned) & 7, line, shift)
         }
         _ => (x & 7, y & 7, depth(format).1),
     };
@@ -110,7 +110,7 @@ pub const fn block_of(format: u32, base: u32, width: u32, x: u32, y: u32) -> u32
     let (page_x, page_y) = page_shape(format);
     let pages = if page_x == 7 { width >> 1 } else { width };
     let page = (y >> page_y) * pages + (x >> page_x);
-    base + page * 32 + block(format, x, y) & BLOCKS - 1
+    (base + page * 32 + block(format, x, y)) & (BLOCKS - 1)
 }
 
 /// The word and the first bit of a pixel of a picture that begins at block `base` and is
@@ -165,8 +165,8 @@ impl Pages {
         let across = if page_x == 7 { width >> 1 } else { width };
         // A picture that begins inside of a page reaches into the next one.
         let more = u32::from(base & 31 != 0);
-        for y in y0 >> page_y..=y1 - 1 >> page_y {
-            for x in x0 >> page_x..=x1 - 1 >> page_x {
+        for y in y0 >> page_y..=(y1 - 1) >> page_y {
+            for x in x0 >> page_x..=(x1 - 1) >> page_x {
                 let page = (base >> 5) + y * across + x;
                 pages.add(page);
                 if more != 0 {
@@ -205,9 +205,9 @@ mod tests {
             for x in 0..128u32 {
                 let width = 128;
                 let block = (y & !15) * width + (x & !15) * 2;
-                let turned = (y + 2 >> 2 & 1) * 4;
-                let line = ((y & !3) >> 1) + (y & 1) & 7;
-                let column = line * width * 2 + (x + turned & 7) * 4;
+                let turned = ((y + 2) >> 2 & 1) * 4;
+                let line = (((y & !3) >> 1) + (y & 1)) & 7;
+                let column = line * width * 2 + ((x + turned) & 7) * 4;
                 let byte = (y >> 1 & 1) + (x >> 2 & 2);
                 let at = block + column + byte;
                 let (word, shift) = address(CT32, 0, 1, at / 4 % 64, at / 256);

@@ -192,7 +192,7 @@ impl Console {
         cpu.set32(4, argument);
         cpu.set32(28, thread.gp);
         // Room for what functions keep of their arguments.
-        cpu.set32(29, (thread.stack + thread.stack_size & !15) - 0x100);
+        cpu.set32(29, ((thread.stack + thread.stack_size) & !15) - 0x100);
         cpu.set32(31, THREAD_END);
         *thread.cpu = cpu;
         thread.status = state::READY;

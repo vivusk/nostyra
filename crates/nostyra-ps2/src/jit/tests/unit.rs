@@ -13,7 +13,7 @@ fn group(number: u32) -> u32 {
     if number < 60 {
         number
     } else {
-        60 | number & 3 | (number - 64 >> 2) << 6
+        60 | number & 3 | ((number - 64) >> 2) << 6
     }
 }
 
@@ -95,7 +95,7 @@ fn lower(random: &mut Random) -> u32 {
         }
         21 => {
             let number = [128, 129, 164, 126, 127][random.below(5) as usize];
-            let (s, t) = if number >= 164 || number < 127 {
+            let (s, t) = if !(127..164).contains(&number) {
                 (is, it)
             } else {
                 (is, t)
@@ -168,7 +168,7 @@ fn unit(random: &mut Random, pairs: &[[u32; 2]], bytes: usize) -> Vu {
         code.extend(pair.iter().flat_map(|word| word.to_le_bytes()));
     }
     vu.write_code(0, &code);
-    for bytes in vu.data.chunks_exact_mut(4) {
+    for bytes in vu.data.as_chunks_mut::<4>().0 {
         bytes.copy_from_slice(&random.word().to_le_bytes());
     }
     for i in 1..32 {

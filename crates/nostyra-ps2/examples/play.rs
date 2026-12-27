@@ -10,7 +10,7 @@ use nostyra_ps2_libretro::gs::gpu::Gpu;
 use nostyra_ps2_libretro::gs::scene::Scene;
 use nostyra_ps2_libretro::gs::{memory::Pages, Chip};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 /// The console owns its graphics card; this keeps a hand on it.
@@ -22,12 +22,16 @@ impl Chip for Shared {
             common::tell(&scene);
         }
         let begun = Instant::now();
-        let mut gpu = self.0.lock().expect("one thread");
+        let mut gpu = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         gpu.0.draw(scene);
         gpu.1 += begun.elapsed().as_secs_f64();
     }
     fn read(&mut self, pages: &Pages, memory: &mut [u32]) -> bool {
-        self.0.lock().expect("one thread").0.read(pages, memory)
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .0
+            .read(pages, memory)
     }
 }
 
@@ -98,7 +102,9 @@ fn main() -> Result<(), String> {
             let n = every as f64;
             let recent = &times[times.len().saturating_sub(every as usize)..];
             let mean = recent.iter().sum::<f64>() / recent.len() as f64;
-            let drawing = gpu.as_ref().map_or(0.0, |gpu| gpu.lock().expect("one").1);
+            let drawing = gpu.as_ref().map_or(0.0, |gpu| {
+                gpu.lock().unwrap_or_else(PoisonError::into_inner).1
+            });
             println!(
                 "{field}: {mean:.2} ms (vu1 {:.2}, handing over {:.2}); ee {:.0}% vu0 {:.0} vu1 {:.0} \
                  cycles in {:.0} runs; {:.0} triangles {:.0} sprites {:.0} others {:.1} passes \
@@ -121,7 +127,7 @@ fn main() -> Result<(), String> {
             before = (c, g);
             last_drawing = drawing;
             if let (Some(out), Some(gpu)) = (&out, &gpu) {
-                let gpu = gpu.lock().expect("one thread");
+                let gpu = gpu.lock().unwrap_or_else(PoisonError::into_inner);
                 if let Some(picture) = gpu.0.read_shown() {
                     let path = out.join(format!("{field:06}.png"));
                     common::save_png(&path, gpu.0.shown_size, &picture)

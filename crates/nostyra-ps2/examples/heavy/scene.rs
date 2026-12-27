@@ -12,7 +12,7 @@ const fn number(n: u32) -> u32 {
     if n < 60 {
         n
     } else {
-        60 | n & 3 | (n - 64 >> 2) << 6
+        60 | n & 3 | ((n - 64) >> 2) << 6
     }
 }
 
@@ -151,7 +151,7 @@ fn upload(i: u32) -> Vec<[u32; 4]> {
     packet[0][0] &= !0x8000;
     packet.push([4096 | 0x8000, 2 << 26, 0, 0]);
     let texel = |x: u32, y: u32| {
-        let wave = (x * (3 + i) ^ y * (5 + i)) & 63;
+        let wave = ((x * (3 + i)) ^ (y * (5 + i))) & 63;
         (wave + (x / 32 + y / 32) % 4 * 64) & 255
     };
     for y in 0..256 {
@@ -178,7 +178,7 @@ fn colours() -> Vec<[u32; 4]> {
     for at in (0..256u32).step_by(4) {
         packet.push(std::array::from_fn(|i| {
             let c = at + i as u32;
-            0x8000_0000 | (c * 3 & 255) << 16 | (c * 7 & 255) << 8 | (255 - c)
+            0x8000_0000 | ((c * 3) & 255) << 16 | ((c * 7) & 255) << 8 | (255 - c)
         }));
     }
     packet
@@ -230,14 +230,14 @@ pub fn load(console: &mut Console, triangles: u32) {
         (0x47, 0x30000),
         (0x00, 6),
         (0x01, 0x8020_1008),
-        (0x05, (2048 - 320) * 16 | (2048 - 224) * 16 << 16),
-        (0x05, (2048 + 320) * 16 | (2048 + 224) * 16 << 16),
+        (0x05, ((2048 - 320) * 16) | (((2048 - 224) * 16) << 16)),
+        (0x05, ((2048 + 320) * 16) | (((2048 + 224) * 16) << 16)),
         (0x47, 0x50000),
     ];
     let mut set = vec![
         (0x4C, 10 << 16),
         (0x4E, 0x8C | 1 << 24),
-        (0x18, (2048 - 320) * 16 | ((2048 - 224) * 16) << 32),
+        (0x18, ((2048 - 320) * 16) | (((2048 - 224) * 16) << 32)),
         (0x40, 639 << 16 | 447 << 48),
         (0x1A, 1),
         (0x46, 1),
@@ -274,7 +274,7 @@ pub fn load(console: &mut Console, triangles: u32) {
         let mut batch = vec![[CORNERS | 0x8000, 1 << 14 | prim << 15 | 3 << 28, 0x512, 0]];
         let (x, y, z) = (random(-2.2, 2.0), random(-2.2, 2.2), random(2.0, 6.0));
         let bend = random(-0.03, 0.03);
-        let mut turn = random(0.0, 6.28);
+        let mut turn = random(0.0, std::f32::consts::TAU);
         let (mut x, mut y) = (x, y);
         for i in 0..CORNERS {
             let side = if i % 2 == 0 { -0.03 } else { 0.03 };

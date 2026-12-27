@@ -122,7 +122,7 @@ impl Vu {
     }
 
     pub fn load(&self, at: u32) -> Vector {
-        let at = at as usize * 16 & (self.data.len() - 1);
+        let at = (at as usize * 16) & (self.data.len() - 1);
         let bytes = &self.data[at..at + 16];
         std::array::from_fn(|i| {
             u32::from_le_bytes([
@@ -136,7 +136,7 @@ impl Vu {
 
     /// Stores the fields in `fields`, x being the highest of the four bits.
     pub fn store(&mut self, at: u32, fields: u32, value: Vector) {
-        let at = at as usize * 16 & (self.data.len() - 1);
+        let at = (at as usize * 16) & (self.data.len() - 1);
         for (i, word) in value.iter().enumerate() {
             if fields >> (3 - i) & 1 != 0 {
                 self.data[at + i * 4..][..4].copy_from_slice(&word.to_le_bytes());
@@ -148,7 +148,7 @@ impl Vu {
     pub fn write_code(&mut self, at: usize, bytes: &[u8]) -> bool {
         let mut changed = false;
         for (i, chunk) in bytes.chunks(8).enumerate() {
-            let at = at + i * 8 & (self.code.len() - 1);
+            let at = (at + i * 8) & (self.code.len() - 1);
             let Some(old) = self.code.get_mut(at..at + chunk.len()) else {
                 break;
             };
@@ -171,7 +171,7 @@ impl Vu {
     }
 
     pub fn words(&self, pc: u32) -> (u32, u32) {
-        let at = pc as usize * 8 & (self.code.len() - 1);
+        let at = (pc as usize * 8) & (self.code.len() - 1);
         let word = |at: usize| {
             u32::from_le_bytes([
                 self.code[at],

@@ -273,7 +273,7 @@ impl Gs {
     pub fn refresh(&mut self, pages: &Pages) {
         let mut old = Pages::default();
         for page in 0..memory::PAGES as u32 {
-            let word = self.stale[page as usize / 2] >> (page % 2 * 32) as u32;
+            let word = self.stale[page as usize / 2] >> (page % 2 * 32);
             if pages.has(page) && word & 0xFFFF_FFFF != 0 {
                 old.add(page);
             }

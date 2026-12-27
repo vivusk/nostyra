@@ -25,7 +25,7 @@ pub fn flags_of(value: &Vector, fields: u32) -> u32 {
 
 /// The two bits of the status register that belong to such flags.
 pub fn status_of(mac: u32) -> u32 {
-    u32::from(mac & 15 != 0) * status::ZERO | u32::from(mac & 0xF0 != 0) * status::SIGN
+    (u32::from(mac & 15 != 0) * status::ZERO) | (u32::from(mac & 0xF0 != 0) * status::SIGN)
 }
 
 fn each(f: impl Fn(usize) -> u32) -> Vector {

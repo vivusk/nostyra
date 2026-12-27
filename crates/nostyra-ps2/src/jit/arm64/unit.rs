@@ -213,7 +213,7 @@ impl<'a> UnitTranslator<'a> {
     /// The pair behind the block.
     fn after(&self, plan: &Plan) -> u32 {
         let last = plan.steps.last().map_or(0, |step| step.pc);
-        last + 1 & self.last_pc
+        (last + 1) & self.last_pc
     }
 
     fn leave(&mut self, plan: &Plan) {

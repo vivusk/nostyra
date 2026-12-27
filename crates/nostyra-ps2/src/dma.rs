@@ -303,7 +303,7 @@ impl Console {
             let tag = self.scratch_quad(channel.sadr);
             let low = long(&tag);
             let to = &mut self.dma.channels[number];
-            to.sadr = to.sadr + 16 & 0x3FFF;
+            to.sadr = (to.sadr + 16) & 0x3FFF;
             to.qwc = low as u32 & 0xFFFF;
             to.madr = (low >> 32) as u32 & !15;
             to.chcr = to.chcr & 0xFFFF | low as u32 & 0xFFFF_0000;
@@ -378,20 +378,20 @@ impl Console {
         if number == TO_SPR && channel.chcr & TAG_TOO != 0 {
             self.write_scratch(channel.sadr, &tag);
             let to = &mut self.dma.channels[number];
-            to.sadr = to.sadr + 16 & 0x3FFF;
+            to.sadr = (to.sadr + 16) & 0x3FFF;
         }
     }
 
     fn scratch_quad(&self, at: u32) -> [u8; 16] {
-        let from = RAM_BYTES + (at as usize & SCRATCH_BYTES - 16);
+        let from = RAM_BYTES + (at as usize & (SCRATCH_BYTES - 16));
         let mut quad = [0; 16];
         quad.copy_from_slice(&self.memory[from..from + 16]);
         quad
     }
 
     fn write_scratch(&mut self, at: u32, data: &[u8]) {
-        for (i, quad) in data.chunks_exact(16).enumerate() {
-            let to = RAM_BYTES + (at as usize + i * 16 & SCRATCH_BYTES - 16);
+        for (i, quad) in data.as_chunks::<16>().0.iter().enumerate() {
+            let to = RAM_BYTES + ((at as usize + i * 16) & (SCRATCH_BYTES - 16));
             self.memory[to..to + 16].copy_from_slice(quad);
         }
     }
@@ -449,13 +449,13 @@ impl Console {
                 self.write_scratch(channel.sadr, &data);
                 self.moving = data;
                 let to = &mut self.dma.channels[number];
-                to.sadr = to.sadr + channel.qwc * 16 & 0x3FFF;
+                to.sadr = (to.sadr + channel.qwc * 16) & 0x3FFF;
             }
-            _ => self.from_scratch(channel, into_ring),
+            _ => self.out_of_scratch(channel, into_ring),
         }
     }
 
-    fn from_scratch(&mut self, channel: Channel, into_ring: bool) {
+    fn out_of_scratch(&mut self, channel: Channel, into_ring: bool) {
         // Interleaved: so many quadwords moved, so many left out.
         let skips = channel.chcr >> 2 & 3 == 2;
         let (skip, run) = (self.dma.sqwc & 0xFF, self.dma.sqwc >> 16 & 0xFF);
@@ -476,7 +476,7 @@ impl Console {
             }
         }
         let from = &mut self.dma.channels[FROM_SPR];
-        from.sadr = from.sadr + channel.qwc * 16 & 0x3FFF;
+        from.sadr = (from.sadr + channel.qwc * 16) & 0x3FFF;
     }
 
     /// A picture that the graphics chip sends back.

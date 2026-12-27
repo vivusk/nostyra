@@ -25,7 +25,7 @@ const fn vector(d: u32, s: u32, t: u32, number: u32) -> u32 {
     let low = if number < 60 {
         d << 6 | number
     } else {
-        60 | number & 3 | (number - 64 >> 2) << 6
+        60 | number & 3 | ((number - 64) >> 2) << 6
     };
     18 << 26 | 1 << 25 | 15 << 21 | t << 16 | s << 11 | low
 }
@@ -159,7 +159,7 @@ pub fn load(console: &mut Console, objects: u32) {
     ]);
     let begin = code.len();
     object(&mut code, PROGRAM);
-    let mut to = |code: &mut Vec<u32>, kind, t, s, goal: usize| {
+    let to = |code: &mut Vec<u32>, kind, t, s, goal: usize| {
         let distance = goal as i32 - code.len() as i32 - 1;
         code.push(i(kind, t, s, distance));
     };

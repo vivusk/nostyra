@@ -88,11 +88,14 @@ pub struct Units {
 
 /// A number that two contents hardly ever share.
 fn sum(code: &[u8]) -> u64 {
-    code.chunks_exact(8).fold(0x9E37_79B9_7F4A_7C15, |sum, b| {
-        let pair = u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]);
-        let mixed = (sum ^ pair).wrapping_mul(0xFF51_AFD7_ED55_8CCD);
-        mixed ^ mixed >> 32
-    })
+    code.as_chunks::<8>()
+        .0
+        .iter()
+        .fold(0x9E37_79B9_7F4A_7C15, |sum, b| {
+            let pair = u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]);
+            let mixed = (sum ^ pair).wrapping_mul(0xFF51_AFD7_ED55_8CCD);
+            mixed ^ mixed >> 32
+        })
 }
 
 impl Units {

@@ -16,7 +16,7 @@ use nostyra_ps2_libretro::console::{Console, Way};
 use nostyra_ps2_libretro::gs::gpu::Gpu;
 use nostyra_ps2_libretro::gs::scene::Scene;
 use nostyra_ps2_libretro::gs::{memory::Pages, Chip};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 /// The graphics card, and how many pictures are still to be told about.
@@ -28,10 +28,16 @@ impl Chip for Shared {
             self.1 -= 1;
             common::tell(&scene);
         }
-        self.0.lock().expect("one thread").draw(scene);
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .draw(scene);
     }
     fn read(&mut self, pages: &Pages, memory: &mut [u32]) -> bool {
-        self.0.lock().expect("one thread").read(pages, memory)
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .read(pages, memory)
     }
 }
 
@@ -85,7 +91,7 @@ fn main() -> Result<(), String> {
         console.run_field();
         let handed = begun.elapsed().as_secs_f64();
         if let (true, Some(gpu)) = (has("wait"), &gpu) {
-            gpu.lock().expect("one thread").wait();
+            gpu.lock().unwrap_or_else(PoisonError::into_inner).wait();
             waits.push((begun.elapsed().as_secs_f64() - handed) * 1000.0);
         }
         all.push(handed * 1000.0);
@@ -108,10 +114,15 @@ fn main() -> Result<(), String> {
     for note in &console.notes {
         println!("  {note}");
     }
-    let sum = console.memory.chunks_exact(8).fold(0u64, |sum, b| {
-        let word = u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]);
-        (sum.rotate_left(5) ^ word).wrapping_mul(0x9E37_79B9_7F4A_7C15)
-    });
+    let sum = console
+        .memory
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .fold(0u64, |sum, b| {
+            let word = u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]);
+            (sum.rotate_left(5) ^ word).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        });
     println!("main memory's sum {sum:016X}, registers {:016X}", {
         let r = &console.cpu.gpr;
         r.iter().fold(0u64, |sum, q| {
@@ -119,7 +130,7 @@ fn main() -> Result<(), String> {
         })
     });
     if let (Some(path), Some(gpu)) = (option("out"), &gpu) {
-        let gpu = gpu.lock().expect("one thread");
+        let gpu = gpu.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(picture) = gpu.read_shown() {
             common::save_png(std::path::Path::new(&path), gpu.shown_size, &picture)
                 .map_err(|e| e.to_string())?;

@@ -111,7 +111,7 @@ impl UnitTranslator<'_> {
     fn address(&mut self, base: usize, distance: u32) {
         let bits = self.vu.data.len().trailing_zeros();
         if base == 0 {
-            let at = distance.wrapping_mul(16) & (1 << bits) - 1;
+            let at = distance.wrapping_mul(16) & ((1 << bits) - 1);
             return self.asm.set(AT, at);
         }
         self.asm.add_const(AT, integer(base), distance, VALUE);

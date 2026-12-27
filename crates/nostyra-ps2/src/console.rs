@@ -325,14 +325,14 @@ impl Console {
 
 /// A packet out of the second unit's data memory, which it may wrap around.
 pub fn send(gs: &mut Gs, path: &mut Path, data: &[u8], at: u32) {
-    let mut at = at as usize * 16 & (data.len() - 1);
+    let mut at = (at as usize * 16) & (data.len() - 1);
     // No packet is longer than the memory.
     for _ in 0..2 {
         let used = path.take(gs, &data[at..], true);
         if path.idle() {
             return;
         }
-        at = at + used & (data.len() - 1);
+        at = (at + used) & (data.len() - 1);
     }
     *path = Path::default();
 }

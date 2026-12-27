@@ -73,7 +73,7 @@ impl Gs {
             };
             put(first + i, value as u16);
             if format == CT32 && !in_rows {
-                put((first + i & 255) + 256, (value >> 16) as u16);
+                put(((first + i) & 255) + 256, (value >> 16) as u16);
             }
         }
         if changed {
@@ -91,7 +91,7 @@ impl Gs {
             out.push(if matches!(format, CT16 | CT16S) {
                 self.expanded(low)
             } else {
-                low | u32::from(self.clut[((first + i & 255) + 256) as usize]) << 16
+                low | u32::from(self.clut[(((first + i) & 255) + 256) as usize]) << 16
             });
         }
     }

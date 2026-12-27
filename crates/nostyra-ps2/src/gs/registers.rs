@@ -83,5 +83,5 @@ pub mod csr {
 
 #[inline(always)]
 pub const fn bits(value: u64, from: u32, count: u32) -> u32 {
-    (value >> from & (1 << count) - 1) as u32
+    ((value >> from) & ((1 << count) - 1)) as u32
 }

@@ -67,7 +67,7 @@ impl Vu {
         let mut slot = false;
         loop {
             let pair = self.pair(pc);
-            let next = pc + 1 & last;
+            let next = (pc + 1) & last;
             let branch = self.step(&pair, pc, &mut pipes, kick);
             self.pairs_run += 1;
             let over = ends || (slot || next == 0) && pipes.now > LONGEST_RUN;

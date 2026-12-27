@@ -104,7 +104,10 @@ impl Gs {
         let [a, b, c] = corners;
         let range = |a: i32, b: i32, c: i32, low: i32, high: i32| {
             let (first, last) = (a.min(b).min(c), a.max(b).max(c));
-            ((first + 15 >> 4).max(low), (last + 15 >> 4).min(high + 1))
+            (
+                ((first + 15) >> 4).max(low),
+                ((last + 15) >> 4).min(high + 1),
+            )
         };
         let ((mut left, mut right), (mut top, mut bottom)) = (
             range(a.x, b.x, c.x, cut[0], cut[2]),

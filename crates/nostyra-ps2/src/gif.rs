@@ -41,7 +41,7 @@ impl Path {
                     at += 16;
                 }
                 1 => {
-                    for half in quad.chunks_exact(8) {
+                    for half in quad.as_chunks::<8>().0 {
                         if self.loops == 0 {
                             break;
                         }

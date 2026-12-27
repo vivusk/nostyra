@@ -124,12 +124,12 @@ impl Gs {
     ) {
         let format = transfer.format;
         let across = 1 << block_shape(format).0;
-        let y = transfer.top + transfer.y & 2047;
-        let line = &block_table(format)[y as usize & (1 << block_shape(format).1) - 1];
+        let y = (transfer.top + transfer.y) & 2047;
+        let line = &block_table(format)[y as usize & ((1 << block_shape(format).1) - 1)];
         let mut done = 0;
         while done < count {
-            let x = transfer.left + transfer.x + done as u32 & 2047;
-            let inside = x & across - 1;
+            let x = (transfer.left + transfer.x + done as u32) & 2047;
+            let inside = x & (across - 1);
             let run = ((across - inside) as usize).min(count - done);
             let block = block_of(format, transfer.base, transfer.width, x, y);
             let at = self.entry(transfer, block);
@@ -309,8 +309,8 @@ impl Gs {
                     from[2],
                     from[0],
                     from[1],
-                    from[3] + x & 2047,
-                    from[4] + y & 2047,
+                    (from[3] + x) & 2047,
+                    (from[4] + y) & 2047,
                 );
                 let value = self.memory[word] >> shift & mask;
                 (transfer.x, transfer.y) = (x, y);

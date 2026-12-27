@@ -145,12 +145,17 @@ impl Prepared {
 
     /// Whether a triangle may cover a pixel of a tile.
     fn meets(&self, x: i32, y: i32) -> bool {
-        self.edges.chunks_exact(3).enumerate().all(|(i, edge)| {
-            // The corner of the tile that is furthest inside.
-            let x = if edge[0] > 0 { x + TILE - 1 } else { x };
-            let y = if edge[1] > 0 { y + TILE - 1 } else { y };
-            x * edge[0] + y * edge[1] - edge[2] >= (self.rests >> (12 + i) & 1) as i32
-        })
+        self.edges
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .enumerate()
+            .all(|(i, edge)| {
+                // The corner of the tile that is furthest inside.
+                let x = if edge[0] > 0 { x + TILE - 1 } else { x };
+                let y = if edge[1] > 0 { y + TILE - 1 } else { y };
+                x * edge[0] + y * edge[1] - edge[2] >= (self.rests >> (12 + i) & 1) as i32
+            })
     }
 }
 
@@ -159,7 +164,12 @@ fn prepare(shape: Shape, corners: [&Corner; 3], cut: [i32; 4]) -> (Prepared, [i3
     let [a, b, c] = corners;
     let (x0, x1) = (a.x.min(b.x).min(c.x), a.x.max(b.x).max(c.x));
     let (y0, y1) = (a.y.min(b.y).min(c.y), a.y.max(b.y).max(c.y));
-    let mut range = [x0 + 15 >> 4, y0 + 15 >> 4, x1 + 15 >> 4, y1 + 15 >> 4];
+    let mut range = [
+        (x0 + 15) >> 4,
+        (y0 + 15) >> 4,
+        (x1 + 15) >> 4,
+        (y1 + 15) >> 4,
+    ];
     if matches!(shape, Shape::Line | Shape::Point) {
         range = [range[0] - 1, range[1] - 1, range[2] + 1, range[3] + 1];
     }
@@ -215,9 +225,15 @@ mod tests {
     }
 
     fn covers(shape: &Prepared, x: i32, y: i32) -> bool {
-        shape.edges.chunks_exact(3).enumerate().all(|(i, edge)| {
-            x * edge[0] + y * edge[1] - edge[2] >= (shape.rests >> (12 + i) & 1) as i32
-        })
+        shape
+            .edges
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .enumerate()
+            .all(|(i, edge)| {
+                x * edge[0] + y * edge[1] - edge[2] >= (shape.rests >> (12 + i) & 1) as i32
+            })
     }
 
     #[test]
@@ -262,7 +278,7 @@ mod tests {
         for y in 0..448 {
             for x in 0..640 {
                 if covers(&bins.shapes[0], x, y) {
-                    let tile = (x / TILE | y / TILE << 16) as u32;
+                    let tile = ((x / TILE) | ((y / TILE) << 16)) as u32;
                     assert!(bins.tiles.iter().any(|t| t[0] == tile), "{x} {y}");
                 }
             }

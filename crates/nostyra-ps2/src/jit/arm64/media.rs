@@ -35,7 +35,7 @@ impl Translator<'_> {
             24..=27 => self.multiply(op, HI1, LO1),
             40 => return self.media1(op),
             41 => return self.media3(op),
-            48 => return self.from_both(op),
+            48 => return self.both_operands(op),
             49 => {
                 // The even words of `lo` and `hi` get the words of the register.
                 let (asm, regs) = (&mut self.asm, &mut self.regs);
@@ -287,7 +287,7 @@ impl Translator<'_> {
         }
     }
 
-    fn from_both(&mut self, op: Op) -> bool {
+    fn both_operands(&mut self, op: Op) -> bool {
         if !matches!(op.sa(), 0 | 1 | 3 | 4) {
             return false;
         }

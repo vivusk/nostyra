@@ -221,7 +221,7 @@ impl Console {
         }
         self.kernel.arguments = texts;
         self.cpu.cop0[12] |= status::EIE | status::IE;
-        (base + size & !15) - 0x100
+        ((base + size) & !15) - 0x100
     }
 
     /// Calls of the development machines; one of them writes a message. The others fail, as

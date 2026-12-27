@@ -18,7 +18,7 @@ impl Random {
     }
 
     pub fn below(&mut self, limit: u32) -> u32 {
-        ((self.next() >> 32) * u64::from(limit) >> 32) as u32
+        (((self.next() >> 32) * u64::from(limit)) >> 32) as u32
     }
 
     /// Words of the kinds that cause trouble.
@@ -117,7 +117,7 @@ fn instruction(random: &mut Random) -> u32 {
         _ => {
             let mask = random.next() as u32 & 15;
             let number = random.below(68) + 64;
-            let low = 60 | number & 3 | (number - 64 >> 2) << 6;
+            let low = 60 | number & 3 | ((number - 64) >> 2) << 6;
             let registers = random.below(32) << 16 | random.below(32) << 11;
             18 << 26 | 1 << 25 | mask << 21 | registers | low
         }

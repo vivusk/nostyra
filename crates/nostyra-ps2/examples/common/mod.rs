@@ -17,7 +17,12 @@ pub fn save_png(path: &Path, [width, height]: [u32; 2], rgba: &[u8]) -> std::io:
     let mut lines = Vec::new();
     for line in rgba.chunks_exact(width as usize * 4) {
         lines.push(0);
-        lines.extend(line.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]));
+        lines.extend(
+            line.as_chunks::<4>()
+                .0
+                .iter()
+                .flat_map(|p| [p[0], p[1], p[2]]),
+        );
     }
     let mut packed = vec![0x78, 0x01];
     let count = lines.len().div_ceil(65535);

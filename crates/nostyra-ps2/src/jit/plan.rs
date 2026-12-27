@@ -156,9 +156,11 @@ impl Pipes {
 
     fn land(&mut self) -> Landing {
         let now = self.now;
-        let mut landing = Landing::default();
-        landing.q = self.q.take_if(|at| *at <= now).is_some();
-        landing.p = self.p.take_if(|at| *at <= now).is_some();
+        let mut landing = Landing {
+            q: self.q.take_if(|at| *at <= now).is_some(),
+            p: self.p.take_if(|at| *at <= now).is_some(),
+            ..Landing::default()
+        };
         let landed = |list: &mut Vec<(Source, u32)>| {
             let sources: Vec<Source> = list
                 .iter()
@@ -261,7 +263,7 @@ impl Plan {
                 sees_before,
             });
             wraps |= pc == last_pc;
-            pc = pc + 1 & last_pc;
+            pc = (pc + 1) & last_pc;
             if slot {
                 end = if i == 0 {
                     End::Waiting

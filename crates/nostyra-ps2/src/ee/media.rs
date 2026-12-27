@@ -55,7 +55,7 @@ impl Console {
             24..=27 => return self.multiply_unit(op, 1),
             40 => return self.media1(op, s, t),
             41 => return self.media3(op, s, t),
-            48 => return self.from_both(op),
+            48 => return self.both_operands(op),
             49 => {
                 let ([a, b, c, d], mut low, mut high) = (s.words(), cpu.lo.words(), cpu.hi.words());
                 (low[0], high[0], low[2], high[2]) = (a, b, c, d);
@@ -249,7 +249,7 @@ impl Console {
     }
 
     /// `pmfhl`: both multiply units' results into one register.
-    fn from_both(&mut self, op: Op) {
+    fn both_operands(&mut self, op: Op) {
         let (low, high) = (self.cpu.lo.words(), self.cpu.hi.words());
         let (l, h) = (self.cpu.lo.halves(), self.cpu.hi.halves());
         let result = match op.sa() {

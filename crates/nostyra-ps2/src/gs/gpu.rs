@@ -123,7 +123,8 @@ fn entry(binding: u32, ty: wgpu::BufferBindingType, moves: bool) -> wgpu::BindGr
 const READ: wgpu::BufferBindingType = wgpu::BufferBindingType::Storage { read_only: true };
 const WRITTEN: wgpu::BufferBindingType = wgpu::BufferBindingType::Storage { read_only: false };
 
-pub(crate) fn instance() -> wgpu::Instance {
+#[cfg(not(target_arch = "wasm32"))]
+fn instance() -> wgpu::Instance {
     wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle().with_env())
 }
 
@@ -597,9 +598,9 @@ impl Chip for Gpu {
         let Some(bytes) = self.fetch(&self.buffers.memory, &ranges, size) else {
             return false;
         };
-        for (page, bytes) in list.iter().zip(bytes.chunks_exact(PAGE_BYTES)) {
+        for (page, bytes) in list.iter().zip(bytes.as_chunks::<PAGE_BYTES>().0) {
             let from = page * PAGE_BYTES / 4;
-            for (word, bytes) in memory[from..].iter_mut().zip(bytes.chunks_exact(4)) {
+            for (word, bytes) in memory[from..].iter_mut().zip(bytes.as_chunks::<4>().0) {
                 *word = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
             }
         }
