@@ -87,7 +87,12 @@ async function run() {
       pictures += picture ? 1 : 0;
       if (settings.sound) sound.push(core.samples());
       // The browser needs a moment for what was drawn, as between two pictures of a screen.
+      const drawn = performance.now();
       await new Promise((done) => requestAnimationFrame(done));
+      const wait = performance.now() - drawn;
+      if (wait >= Number(settings.slow ?? Infinity)) {
+        await say(`field ${field + 1}: the browser took ${wait.toFixed(1)} ms`);
+      }
     }
     const sorted = times.toSorted((a, b) => a - b);
     const mean = times.reduce((sum, time) => sum + time, 0) / times.length;
