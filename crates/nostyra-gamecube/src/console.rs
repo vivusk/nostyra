@@ -55,7 +55,7 @@ pub struct Console {
     pub cache: Vec<u8>,
     /// Which instructions reach out of memory, for the translator.
     #[cfg(target_arch = "wasm32")]
-    pub(crate) sites: crate::jit::sites::Sites,
+    pub sites: crate::jit::sites::Sites,
     pub hw: Hw,
     pub gx: Gx,
     pub exi: Exi,

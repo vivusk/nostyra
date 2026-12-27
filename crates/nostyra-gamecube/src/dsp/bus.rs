@@ -181,6 +181,9 @@ impl Core {
         };
         if devices.copy_control & 1 == 0 {
             words_from(bus.ram, main, place);
+            if devices.copy_control & 2 != 0 {
+                self.program_changed();
+            }
             return;
         }
         bus.devices.wrote = true;

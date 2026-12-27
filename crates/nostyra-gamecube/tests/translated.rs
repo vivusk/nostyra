@@ -225,6 +225,11 @@ fn compare(seed: u64, without: &[bool]) -> (Option<String>, u32) {
     fast.jit = translator();
     for _ in 0..2 {
         slow.run_slice();
+        // Most programs know from the interpreter where they reach out of memory.
+        #[cfg(target_arch = "wasm32")]
+        if !seed.is_multiple_of(4) {
+            std::mem::swap(&mut slow.sites, &mut fast.sites);
+        }
         fast.run_slice();
     }
     let (a, b) = (&slow.cpu, &fast.cpu);

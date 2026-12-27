@@ -105,6 +105,7 @@ impl Core {
         let start = (to as usize).min(self.program.len());
         let end = (start + bytes as usize / 2).min(self.program.len());
         words_from(ram, from, &mut self.program[start..end]);
+        self.program_changed();
     }
 
     fn load_as_registers_say(&mut self, bus: &mut Bus) -> i64 {

@@ -80,7 +80,7 @@ impl<'a> StateCodec<'a> {
             }
             Direction::Measure => {}
             #[cfg(any(test, feature = "describe"))]
-            Direction::Describe(hash) => mix(hash, &value.len().to_le_bytes()),
+            Direction::Describe(hash) => mix(hash, &(value.len() as u64).to_le_bytes()),
         }
     }
 

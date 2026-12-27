@@ -4,6 +4,19 @@
 use super::bus::Bus;
 use super::core::{status, Core};
 
+/// Whether an instruction has a second word.
+pub fn is_long(code: u16) -> bool {
+    match code >> 8 {
+        0 => code & 0xE0 == 0x60 || code & 0x80 != 0 && code & 0xE0 != 0xA0,
+        2 | 3 => {
+            let low = code & 0xFF;
+            low & 0x1F == 0 || matches!(low & 0xF0, 0x90 | 0xB0)
+        }
+        0x11 | 0x16 => true,
+        _ => false,
+    }
+}
+
 impl Core {
     /// Does an instruction whose first word is fetched. Gives the cycles beyond the first.
     pub fn execute(&mut self, bus: &mut Bus, code: u16) -> i64 {
@@ -241,27 +254,19 @@ impl Core {
         0
     }
 
-    /// Whether an instruction has a second word.
-    fn is_long(code: u16) -> bool {
-        match code >> 8 {
-            0 => code & 0xE0 == 0x60 || code & 0x80 != 0 && code & 0xE0 != 0xA0,
-            2 | 3 => {
-                let low = code & 0xFF;
-                low & 0x1F == 0 || matches!(low & 0xF0, 0x90 | 0xB0)
-            }
-            0x11 | 0x16 => true,
-            _ => false,
-        }
-    }
-
     fn skip_instruction(&mut self) {
         let code = self.fetch();
-        self.pc = self.pc.wrapping_add(Self::is_long(code).into());
+        self.pc = self.pc.wrapping_add(is_long(code).into());
     }
 
     /// Does the next instruction many times.
     fn repeat(&mut self, bus: &mut Bus, count: u16) -> i64 {
         let code = self.fetch();
+        if matches!(code, 0x0040..=0x005F | 0x1000..=0x10FF) {
+            // Nobody knows what a repeated repetition does. No program has one.
+            bus.devices.note(code);
+            return 0;
+        }
         for _ in 0..count {
             self.execute(bus, code);
         }

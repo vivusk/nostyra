@@ -42,8 +42,8 @@ pub mod exception {
 /// One of the four small stacks. The top is the register a program sees.
 #[derive(Clone, Copy, Default, PartialEq)]
 pub struct Stack {
-    words: [u16; 8],
-    depth: u8,
+    pub(super) words: [u16; 8],
+    pub(super) depth: u8,
 }
 
 impl Stack {
@@ -60,6 +60,12 @@ impl Stack {
         let word = self.top();
         self.depth = self.depth.saturating_sub(1);
         word
+    }
+
+    /// What is on it.
+    #[cfg(target_arch = "wasm32")]
+    pub(super) fn words(&self) -> impl Iterator<Item = u16> + '_ {
+        self.words.iter().take(self.depth.into()).copied()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -126,6 +132,12 @@ pub struct Core {
     /// Grows with everything that changes outside of the registers.
     pub(super) changes: u64,
     last_turn: Turn,
+    /// The program changed, and what was translated of it is not valid any more.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) new_program: bool,
+    /// Where translated code leaves the cycles that are left.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) left: i32,
 }
 
 state_fields!(Stack: words, depth);
@@ -170,6 +182,7 @@ impl StateItem for Core {
         self.product = wrap40(self.product);
         self.changes &= u64::MAX >> 1;
         self.page &= 0xFF;
+        self.program_changed();
     }
 }
 
@@ -204,6 +217,10 @@ impl Default for Core {
             instructions: 0,
             changes: 0,
             last_turn: Turn::default(),
+            #[cfg(target_arch = "wasm32")]
+            new_program: true,
+            #[cfg(target_arch = "wasm32")]
+            left: 0,
         }
     }
 }
@@ -212,11 +229,23 @@ impl Core {
     /// Starts anew; what is in the memories stays.
     pub fn reset(&mut self, pc: u16) {
         let old = std::mem::take(self);
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.new_program = old.new_program;
+        }
         self.program = old.program;
         self.data = old.data;
         self.halted = old.halted;
         self.instructions = old.instructions;
         self.pc = pc;
+    }
+
+    /// Something wrote into the program's memory.
+    pub(super) fn program_changed(&mut self) {
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.new_program = true;
+        }
     }
 
     pub fn status(&self) -> u16 {
@@ -459,30 +488,43 @@ impl Core {
     /// far. While the program waits, the time passes at once.
     pub fn run(&mut self, bus: &mut Bus, cycles: i64) -> i64 {
         let mut left = cycles;
+        self.begin();
+        while left > 0 && !self.halted {
+            let Some(passed) = self.next(bus) else {
+                break;
+            };
+            left -= passed;
+        }
+        (-left).max(0)
+    }
+
+    pub(super) fn begin(&mut self) {
         self.waiting = false;
         // Something may have changed outside.
         self.changes += 1;
-        while left > 0 && !self.halted {
-            if self.pending != 0 {
-                self.take_exceptions();
-            }
-            if self.waiting {
-                break;
-            }
-            if self.pc >= 0x8000 {
-                left -= self.run_rom(bus);
-                continue;
-            }
-            left -= 1;
-            self.instructions += 1;
-            let code = self.fetch();
-            self.fell_through = true;
-            left -= self.execute(bus, code);
-            if self.fell_through && !self.loop_ends.is_empty() {
-                self.look_for_loop_end();
-            }
+    }
+
+    /// Runs an instruction, or a piece of the built-in program. Gives the cycles, or
+    /// nothing if the program waits.
+    #[inline(always)]
+    pub(super) fn next(&mut self, bus: &mut Bus) -> Option<i64> {
+        if self.pending != 0 {
+            self.take_exceptions();
         }
-        (-left).max(0)
+        if self.waiting {
+            return None;
+        }
+        if self.pc >= 0x8000 {
+            return Some(self.run_rom(bus));
+        }
+        self.instructions += 1;
+        let code = self.fetch();
+        self.fell_through = true;
+        let more = self.execute(bus, code);
+        if self.fell_through && !self.loop_ends.is_empty() {
+            self.look_for_loop_end();
+        }
+        Some(1 + more)
     }
 
     /// A loop that comes back with nothing changed only waits for the main processor.

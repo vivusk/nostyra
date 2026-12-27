@@ -3,8 +3,8 @@
 //! often is translated together with the code around it.
 
 mod access;
-mod asm;
-mod bridge;
+pub mod asm;
+pub mod bridge;
 mod conditions;
 mod floating;
 mod integer;
@@ -64,8 +64,10 @@ fn line(at: u32) -> usize {
 
 impl Jit {
     pub fn new() -> Option<Self> {
+        let mut nothing = asm::Asm::default();
+        translate::leave(&mut nothing, 0);
         Some(Self {
-            code: Code::new(&asm::stubs())?,
+            code: Code::new(&asm::stubs(nothing))?,
             table: vec![0; ENTRIES],
             heat: vec![0; ENTRIES],
             modules: Vec::new(),
@@ -79,6 +81,7 @@ impl Jit {
 
     /// Runs the console's slice.
     pub(crate) fn run(mut self: Box<Self>, console: &mut Console) -> Box<Self> {
+        console.dsp.translate();
         let memories = [&console.ram, &console.cache].map(|memory| memory.as_ptr() as usize);
         if memories != self.memories {
             self.clear();

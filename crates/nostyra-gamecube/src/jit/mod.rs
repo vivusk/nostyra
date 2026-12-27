@@ -10,7 +10,7 @@ mod native;
 #[cfg(not(target_arch = "wasm32"))]
 mod regs;
 #[cfg(target_arch = "wasm32")]
-mod wasm;
+pub(crate) mod wasm;
 #[cfg(target_arch = "x86_64")]
 mod x64;
 
@@ -24,7 +24,7 @@ use x64 as machine;
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::Jit;
 #[cfg(target_arch = "wasm32")]
-pub(crate) use wasm::sites;
+pub use wasm::sites;
 #[cfg(target_arch = "wasm32")]
 pub use wasm::Jit;
 

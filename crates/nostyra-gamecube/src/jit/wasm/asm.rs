@@ -25,8 +25,14 @@ pub mod op {
     pub const I32_LT_U: u8 = 0x49;
     pub const I32_GT_S: u8 = 0x4A;
     pub const I32_GT_U: u8 = 0x4B;
+    pub const I32_GE_S: u8 = 0x4E;
     pub const I32_GE_U: u8 = 0x4F;
+    pub const I64_EQZ: u8 = 0x50;
     pub const I64_NE: u8 = 0x52;
+    pub const I64_LT_S: u8 = 0x53;
+    pub const I64_GT_S: u8 = 0x55;
+    pub const I64_GT_U: u8 = 0x56;
+    pub const I64_GE_U: u8 = 0x5A;
     pub const F64_EQ: u8 = 0x61;
     pub const F64_NE: u8 = 0x62;
     pub const F64_LT: u8 = 0x63;
@@ -47,8 +53,11 @@ pub mod op {
     pub const I32_ROTL: u8 = 0x77;
     pub const I32_ROTR: u8 = 0x78;
     pub const I64_ADD: u8 = 0x7C;
+    pub const I64_SUB: u8 = 0x7D;
     pub const I64_MUL: u8 = 0x7E;
+    pub const I64_AND: u8 = 0x83;
     pub const I64_OR: u8 = 0x84;
+    pub const I64_XOR: u8 = 0x85;
     pub const I64_SHL: u8 = 0x86;
     pub const I64_SHR_S: u8 = 0x87;
     pub const I64_SHR_U: u8 = 0x88;
@@ -116,6 +125,8 @@ pub enum Access {
     I32Store,
     I32Store8,
     I32Store16,
+    I64Load,
+    I64Store,
     V128Load,
     V128Store,
     /// The same 32 bits in all lanes.
@@ -134,6 +145,8 @@ impl Access {
             Self::I32Store => (&[0x36], 2),
             Self::I32Store8 => (&[0x3A], 0),
             Self::I32Store16 => (&[0x3B], 1),
+            Self::I64Load => (&[0x29], 3),
+            Self::I64Store => (&[0x37], 3),
             Self::V128Load => (&[0xFD, 0x00], 4),
             Self::V128Store => (&[0xFD, 0x0B], 4),
             Self::Splat32 => (&[0xFD, 0x09], 2),
@@ -333,6 +346,11 @@ impl Asm {
         self.with_number(0x0C, self.depth - depth);
     }
 
+    /// The same if the number on the stack is not 0.
+    pub fn br_if(&mut self, depth: u32) {
+        self.with_number(0x0D, self.depth - depth);
+    }
+
     /// Ends this function by calling one of the same module.
     pub fn go(&mut self, function: u32) {
         self.with_number(0x12, function);
@@ -456,14 +474,13 @@ pub fn module(functions: &[Asm], base: u32, export: bool) -> Vec<u8> {
 }
 
 /// The module that every table begins with: `enter`, which runs the block with the number
-/// in place of the program counter, and at 0 what a block goes to that does not exist.
-pub fn stubs() -> Vec<u8> {
+/// in place of the program counter, and `nothing` at 0, what a block goes to that does not
+/// exist.
+pub fn stubs(nothing: Asm) -> Vec<u8> {
     let mut enter = Asm::default();
     for local in [CPU, SLICE, PC, PC] {
         enter.get(local);
     }
     enter.call_block();
-    let mut nothing = Asm::default();
-    super::translate::leave(&mut nothing, 0);
     module(&[enter, nothing], 0, true)
 }

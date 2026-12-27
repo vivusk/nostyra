@@ -2,13 +2,15 @@
 
 mod accelerator;
 mod beside;
-mod bus;
+pub(crate) mod bus;
 mod calculate;
 pub mod core;
 mod execute;
 mod rom;
 #[cfg(test)]
 mod tests;
+#[cfg(target_arch = "wasm32")]
+mod translate;
 
 use crate::console::{Console, Event};
 use crate::hw::AI;
@@ -44,6 +46,8 @@ pub struct Dsp {
     /// Until when the processor has run, in cycles of the main one.
     ran_until: u64,
     blocks_left: u32,
+    #[cfg(target_arch = "wasm32")]
+    translator: Option<Box<translate::Translator>>,
 }
 
 impl Default for Dsp {
@@ -54,6 +58,8 @@ impl Default for Dsp {
             devices: Devices::default(),
             ran_until: 0,
             blocks_left: 0,
+            #[cfg(target_arch = "wasm32")]
+            translator: None,
         }
     }
 }
@@ -72,6 +78,14 @@ impl Dsp {
     /// After a state was loaded: a damaged one may have any time in it.
     pub fn bring_into_range(&mut self, now: u64) {
         self.ran_until = self.ran_until.max(now.saturating_sub(1_000_000));
+    }
+
+    /// Programs are translated from now on, if they are not yet.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn translate(&mut self) {
+        if self.translator.is_none() {
+            self.translator = translate::Translator::new().map(Box::new);
+        }
     }
 
     /// What the processor met and does not know.
@@ -107,6 +121,12 @@ impl Console {
             aram: &mut dsp.aram,
             devices: &mut dsp.devices,
         };
+        #[cfg(target_arch = "wasm32")]
+        let too_far = match &mut dsp.translator {
+            Some(translator) => translator.run(&mut dsp.core, &mut bus, cycles as i64),
+            None => dsp.core.run(&mut bus, cycles as i64),
+        };
+        #[cfg(not(target_arch = "wasm32"))]
         let too_far = dsp.core.run(&mut bus, cycles as i64);
         dsp.ran_until += (cycles + too_far as u64) * CPU_CYCLES;
         if std::mem::take(&mut dsp.devices.wrote) {

@@ -2,10 +2,13 @@
 //! machines, the only place of this core with unsafe code.
 #![allow(unsafe_code)]
 
+use std::cell::Cell;
 use std::mem::offset_of;
 
 use crate::console::Console;
 use crate::cpu::Cpu;
+use crate::dsp::bus::Bus;
+use crate::dsp::core::Core;
 
 #[link(wasm_import_module = "jit")]
 unsafe extern "C" {
@@ -19,8 +22,8 @@ unsafe extern "C" {
     fn close(table: usize);
 }
 
-type Entry = unsafe extern "C" fn(*mut Cpu, i32, u32) -> u32;
-type Call = unsafe extern "C" fn(*mut Cpu, u32, u64) -> u64;
+type Entry<T> = unsafe extern "C" fn(*mut T, i32, u32) -> u32;
+type Call<T> = unsafe extern "C" fn(*mut T, u32, u64) -> u64;
 
 /// Translated code and its table, both outside of this core's memory.
 pub struct Code {
@@ -52,9 +55,30 @@ impl Code {
         // bounds, and calls the functions below only with the pointer given here, while no
         // other reference to the console is in use.
         unsafe {
-            let enter: Entry = std::mem::transmute(self.table);
+            let enter: Entry<Cpu> = std::mem::transmute(self.table);
             let slice = (*console).cpu.slice;
             enter(&raw mut (*console).cpu, slice, number)
+        }
+    }
+
+    /// The same for the sound processor, with the cycles that are left. Gives also how
+    /// many are left then.
+    pub fn enter_sound(
+        &self,
+        number: u32,
+        left: i32,
+        core: &mut Core,
+        bus: &mut Bus,
+    ) -> (u32, i32) {
+        let core: *mut Core = core;
+        BUS.set((&raw mut *bus).cast());
+        // SAFETY: as in `enter`. The bus stays where it is for as long as this lasts, and
+        // is only used through `BUS` meanwhile.
+        unsafe {
+            let enter: Entry<Core> = std::mem::transmute(self.table);
+            let why = enter(core, left, number);
+            BUS.set(std::ptr::null_mut());
+            (why, (*core).left)
         }
     }
 }
@@ -112,10 +136,45 @@ pub struct Calls {
 }
 
 pub fn calls() -> Calls {
-    let number = |call: Call| call as usize as u32;
+    let number = |call: Call<Cpu>| call as usize as u32;
     Calls {
-        reads: [read8, read16, read32, read64].map(|call| number(call as Call)),
-        writes: [write8, write16, write32, write64].map(|call| number(call as Call)),
+        reads: [read8, read16, read32, read64].map(|call| number(call as Call<Cpu>)),
+        writes: [write8, write16, write32, write64].map(|call| number(call as Call<Cpu>)),
         execute: number(execute),
     }
+}
+
+thread_local! {
+    /// What the sound processor reaches, while its translated code runs.
+    static BUS: Cell<*mut ()> = const { Cell::new(std::ptr::null_mut()) };
+}
+
+/// A bit above the word that comes back: the console has to look at things.
+const STOP: u64 = 1 << 16;
+
+fn stop(core: &Core) -> u64 {
+    if core.pending != 0 || core.new_program {
+        STOP
+    } else {
+        0
+    }
+}
+
+unsafe extern "C" fn read_sound(core: *mut Core, at: u32, _: u64) -> u64 {
+    // SAFETY: only translated code calls this, from inside of `enter_sound`.
+    let (core, bus) = unsafe { (&mut *core, &mut *BUS.get().cast::<Bus>()) };
+    u64::from(core.read(bus, at as u16)) | stop(core)
+}
+
+unsafe extern "C" fn write_sound(core: *mut Core, at: u32, value: u64) -> u64 {
+    // SAFETY: only translated code calls this, from inside of `enter_sound`.
+    let (core, bus) = unsafe { (&mut *core, &mut *BUS.get().cast::<Bus>()) };
+    core.write(bus, at as u16, value as u16);
+    stop(core)
+}
+
+/// Numbers of the functions that read and write for the sound processor.
+pub fn sound_calls() -> (u32, u32) {
+    let number = |call: Call<Core>| call as usize as u32;
+    (number(read_sound), number(write_sound))
 }
