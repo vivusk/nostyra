@@ -215,8 +215,8 @@ fn compare(seed: u64, without: &[bool]) -> (Option<String>, u32) {
     number("ctr".into(), a.ctr, b.ctr);
     number("fpscr".into(), a.fpscr, b.fpscr);
     if let Some(at) = slow.ram.iter().zip(&fast.ram).position(|(a, b)| a != b) {
-        let word = |ram: &[u8]| u32::from_be_bytes(ram[at & !3..][..4].try_into().unwrap());
-        number(format!("memory {at:08X}"), word(&slow.ram), word(&fast.ram));
+        let byte = |ram: &[u8]| u32::from(ram[at]);
+        number(format!("memory {at:08X}"), byte(&slow.ram), byte(&fast.ram));
     }
     for i in 0..64 {
         let (a, b) = (a.ps[i / 2][i % 2], b.ps[i / 2][i % 2]);

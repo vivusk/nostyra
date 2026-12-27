@@ -29,7 +29,7 @@ impl Default for Exi {
         // Stereo, and the first start is over.
         settings[0x13] = 0x2C;
         let (mut sum, mut inverse) = (0u16, 0u16);
-        for pair in settings[0x0C..0x14].chunks_exact(2) {
+        for pair in settings[0x0C..0x14].as_chunks::<2>().0 {
             let half = u16::from_be_bytes([pair[0], pair[1]]);
             sum = sum.wrapping_add(half);
             inverse = inverse.wrapping_add(!half);

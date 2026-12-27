@@ -218,7 +218,7 @@ fn texture_coordinate(key: &ShaderKey, i: usize, out: &mut String) {
             out.push_str("    x = x / max(length(x), 1e-20);\n");
         }
         let at = rows::POST as u32 + (post & 63);
-        let _ = writeln!(out, "    let y = vec4<f32>(x, 1.0);\n    x = vec3<f32>(row({at}u, y), row({}u, y), row({}u, y));", rows::POST as u32 + (post + 1 & 63), rows::POST as u32 + (post + 2 & 63));
+        let _ = writeln!(out, "    let y = vec4<f32>(x, 1.0);\n    x = vec3<f32>(row({at}u, y), row({}u, y), row({}u, y));", rows::POST as u32 + ((post + 1) & 63), rows::POST as u32 + ((post + 2) & 63));
     }
     let _ = writeln!(out, "    out.x{i} = x;\n  }}");
 }
@@ -276,7 +276,7 @@ fn pixel(key: &ShaderKey, out: &mut String) {
         let order = key.indirect_orders >> (6 * i);
         let (map, coordinate) = (order & 7, (order >> 3 & 7) as usize);
         if coordinate < n {
-            let _ = writeln!(out, "  let bump{i} = rgba(textureSampleBias(t{map}, s{map}, x{coordinate} * p.r[{}].x{} * p.r[{}].zw, 0.0)).wzy;", rows::INDIRECT_SCALE + i, "y", rows::SIZES + map as usize);
+            let _ = writeln!(out, "  let bump{i} = rgba(textureSampleBias(t{map}, s{map}, x{coordinate} * p.r[{}].xy * p.r[{}].zw, 0.0)).wzy;", rows::INDIRECT_SCALE + i, rows::SIZES + map as usize);
         } else {
             let _ = writeln!(out, "  let bump{i} = vec3<i32>(0);");
         }

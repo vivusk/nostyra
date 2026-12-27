@@ -41,10 +41,6 @@ impl CodeMemory {
         self.words
     }
 
-    pub fn base(&self) -> *const u32 {
-        self.start
-    }
-
     /// Puts code at `at` and makes the processor see it.
     pub fn write(&mut self, at: usize, code: &[u32]) {
         assert!(at + code.len() <= self.words);
@@ -102,14 +98,17 @@ impl CodeMemory {
 unsafe fn clear_cache(start: usize, bytes: usize) {
     use std::arch::asm;
     let end = start + bytes;
-    for at in (start & !63..end).step_by(64) {
-        asm!("dc cvau, {}", in(reg) at);
+    // SAFETY: cache maintenance changes no memory, and the caller vouches for the range.
+    unsafe {
+        for at in (start & !63..end).step_by(64) {
+            asm!("dc cvau, {}", in(reg) at);
+        }
+        asm!("dsb ish");
+        for at in (start & !63..end).step_by(64) {
+            asm!("ic ivau, {}", in(reg) at);
+        }
+        asm!("dsb ish", "isb");
     }
-    asm!("dsb ish");
-    for at in (start & !63..end).step_by(64) {
-        asm!("ic ivau, {}", in(reg) at);
-    }
-    asm!("dsb ish", "isb");
 }
 
 impl Drop for CodeMemory {

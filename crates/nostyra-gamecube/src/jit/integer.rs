@@ -374,7 +374,7 @@ impl Translator<'_> {
             54 | 86 | 246 | 278 | 306 | 370 | 470 | 566 | 598 | 854 => {}
             // Loads and stores in the order of the opcodes with displacement.
             _ if kind & 31 == 23 && kind >> 5 < 14 => {
-                self.access(op, 32 + (kind >> 5) & !1, kind & 32 != 0, true);
+                self.access(op, (32 + (kind >> 5)) & !1, kind & 32 != 0, true);
             }
             535 | 567 | 599 | 631 | 663 | 695 | 727 | 759 | 983 => self.floating(op.0),
             _ if ends => self.interpret_branch(op.0, true),

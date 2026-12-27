@@ -42,7 +42,13 @@ fn list(scene: &nostyra_gamecube::scene::Scene) {
 /// Writes a picture that every viewer opens.
 fn save(path: &str, size: [u32; 2], pixels: &[u8]) -> std::io::Result<()> {
     let mut data = format!("P6 {} {} 255\n", size[0], size[1]).into_bytes();
-    data.extend(pixels.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]));
+    data.extend(
+        pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|p| [p[0], p[1], p[2]]),
+    );
     std::fs::write(path, data)
 }
 
@@ -86,7 +92,7 @@ fn main() -> Result<(), String> {
         // Every press lasts five fields.
         console.hw.pad.buttons = presses
             .iter()
-            .filter(|(at, _)| (*at..at + 5).contains(&(field as u64)))
+            .filter(|(at, _)| (*at..at + 5).contains(&{ field }))
             .fold(0, |held, (_, buttons)| held | buttons);
         // The stick goes with the cross.
         let held = console.hw.pad.buttons;

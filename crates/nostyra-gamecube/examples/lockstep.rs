@@ -78,7 +78,7 @@ fn main() -> Result<(), String> {
         slices += 1;
         let mut list = differences(&slow.cpu, &fast.cpu);
         // Memory at every field, or after every block of the exact part.
-        if slow.fields != field || slices > exact && slices % 64 == 0 {
+        if slow.fields != field || slices > exact && slices.is_multiple_of(64) {
             field = slow.fields;
             if slow.ram != fast.ram {
                 let at = slow.ram.iter().zip(&fast.ram).position(|(a, b)| a != b);

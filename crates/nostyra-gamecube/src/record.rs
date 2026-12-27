@@ -41,14 +41,14 @@ pub struct Recorder {
 
 fn hash_bytes(bytes: &[u8]) -> u64 {
     let mut hash = 0x9E37_79B9_7F4A_7C15u64 ^ bytes.len() as u64;
-    let mut chunks = bytes.chunks_exact(8);
-    for chunk in &mut chunks {
-        let word = u64::from_le_bytes(chunk.try_into().unwrap_or_default());
+    let (chunks, rest) = bytes.as_chunks::<8>();
+    for chunk in chunks {
+        let word = u64::from_le_bytes(*chunk);
         hash = (hash ^ word)
             .wrapping_mul(0x2545_F491_4F6C_DD1D)
             .rotate_left(29);
     }
-    for &byte in chunks.remainder() {
+    for &byte in rest {
         hash = (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01B3);
     }
     hash ^ hash >> 32
@@ -78,9 +78,8 @@ impl Gx {
             *row = std::array::from_fn(|j| self.number(i * 4 + j));
         }
         for i in 0..32 {
-            for j in 0..3 {
-                block[rows::NORMALS + i][j] = self.number(0x400 + i * 3 + j);
-            }
+            let part = |j| self.number(0x400 + i * 3 + j);
+            block[rows::NORMALS + i] = [part(0), part(1), part(2), 0.0];
         }
         for i in 0..64 {
             block[rows::POST + i] = std::array::from_fn(|j| self.number(0x500 + i * 4 + j));
@@ -89,9 +88,8 @@ impl Gx {
             let (from, to) = (0x600 + i * 16, rows::LIGHTS + i * 5);
             block[to] = self.colour(from + 3);
             for part in 0..4 {
-                for j in 0..3 {
-                    block[to + 1 + part][j] = self.number(from + 4 + part * 3 + j);
-                }
+                let one = |j| self.number(from + 4 + part * 3 + j);
+                block[to + 1 + part] = [one(0), one(1), one(2), 0.0];
             }
         }
         for i in 0..2 {
@@ -130,10 +128,8 @@ impl Gx {
 
     fn pixel_block(&self) -> PixelBlock {
         let mut block = [[0.0; 4]; PIXEL_ROWS];
-        for i in 0..4 {
-            block[rows::REGISTERS + i] = self.tev[i];
-            block[rows::KONSTANTS + i] = self.tev[4 + i];
-        }
+        // The registers, then the constants.
+        block[rows::REGISTERS..][..8].copy_from_slice(&self.tev);
         for i in 0..8 {
             let (s, t) = (self.bp[0x30 + 2 * i], self.bp[0x31 + 2 * i]);
             let size = self.map_register(0x88, i);
@@ -494,7 +490,7 @@ impl Gx {
             self.recorder.copy_number += 1;
             let at = (to & 0x3FF_FFFF) as usize;
             if let Some(place) = ram.get_mut(at..at + 32) {
-                for (i, part) in place.chunks_exact_mut(8).enumerate() {
+                for (i, part) in place.as_chunks_mut::<8>().0.iter_mut().enumerate() {
                     let mark =
                         hash_bytes(&(self.recorder.copy_number * 4 + i as u64).to_le_bytes());
                     part.copy_from_slice(&mark.to_be_bytes());

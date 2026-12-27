@@ -84,7 +84,7 @@ impl Console {
         ] {
             self.put_word(at, value);
         }
-        self.cpu.msr = msr::EE & 0 | msr::FP | msr::IR | msr::DR | msr::RI | 0x1000;
+        self.cpu.msr = msr::FP | msr::IR | msr::DR | msr::RI | 0x1000;
         // Paired singles, quantized loads, the gather pipe.
         self.cpu.spr[920] = 0xE000_0000;
         self.cpu.spr[1008] = 0x8000_C000;

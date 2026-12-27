@@ -71,7 +71,7 @@ macro_rules! two {
 macro_rules! offset {
     ($($name:ident $base:literal $size:literal)*) => {
         $(pub fn $name(&mut self, t: Reg, n: Reg, at: usize) {
-            debug_assert!(at % $size == 0 && at / $size < 4096);
+            debug_assert!(at.is_multiple_of($size) && at / $size < 4096);
             self.put($base | (at as u32 / $size) << 10 | n << 5 | t);
         })*
     };
@@ -95,7 +95,7 @@ impl Asm {
 
     three! {
         add 0x0B00_0000 sub 0x4B00_0000 adds 0x2B00_0000 subs 0x6B00_0000
-        add_x 0x8B00_0000 sub_x 0xCB00_0000
+        add_x 0x8B00_0000
         adcs 0x3A00_0000 sbcs 0x7A00_0000
         and 0x0A00_0000 bic 0x0A20_0000 orr 0x2A00_0000 orn 0x2A20_0000
         eor 0x4A00_0000 eon 0x4A20_0000 orr_x 0xAA00_0000
@@ -106,7 +106,7 @@ impl Asm {
         str_at 0xB820_6800 str_x_at 0xF820_6800 strh_at 0x7820_6800 strb_at 0x3820_6800
         ldr_words 0xB860_7800
         ldr_s_at 0xBC60_6800 ldr_d_at 0xFC60_6800 ldr_h_at 0x7C60_6800
-        str_s_at 0xBC20_6800 str_d_at 0xFC20_6800 str_h_at 0x7C20_6800
+        str_d_at 0xFC20_6800
         fadd 0x1E60_2800 fsub 0x1E60_3800 fmul 0x1E60_0800 fdiv 0x1E60_1800
         fadd2 0x4E60_D400 fsub2 0x4EE0_D400 fmul2 0x6E60_DC00 fdiv2 0x6E60_FC00
         fmla2 0x4E60_CC00 fmul2_first 0x4FC0_9000 fmul2_second 0x4FC0_9800
@@ -116,15 +116,15 @@ impl Asm {
     }
     two! {
         clz 0x5AC0_1000 rev 0x5AC0_0800 rev16 0x5AC0_0400 rev_x 0xDAC0_0C00
-        sxtb 0x1300_1C00 sxth 0x1300_3C00 uxth 0x5300_3C00
+        sxtb 0x1300_1C00 sxth 0x1300_3C00
         fneg 0x1E61_4000 fabs 0x1E60_C000 fsqrt 0x1E61_C000
         fcvt_s_d 0x1E62_4000 fcvt_d_s 0x1E22_C000 fcvtzs 0x1E78_0000
         fmov_x_d 0x9E66_0000 fmov_d_x 0x9E67_0000 fmov_w_s 0x1E26_0000 fmov_s_w 0x1E27_0000
         fneg2 0x6EE0_F800 fabs2 0x4EE0_F800 fsqrt2 0x6EE1_F800
         fcvtn 0x0E61_6800 fcvtl 0x0E61_7800
         dup_first 0x4E08_0400 dup_second 0x4E18_0400 dup_2s_w 0x0E04_0C00
-        ins_first_first 0x6E08_0400 ins_second_second 0x6E18_4400
-        ins_first_second 0x6E08_4400 ins_second_first 0x6E18_0400
+        ins_first_first 0x6E08_0400
+        ins_second_first 0x6E18_0400
         fcmge2_zero 0x6EE0_C800
         rev32_8b 0x2E20_0800 rev16_8b 0x0E20_1800 rev64_8b 0x0E20_0800
         ushll_4s 0x2F10_A400 sshll_4s 0x0F10_A400 ushll_8h 0x2F08_A400 sshll_8h 0x0F08_A400

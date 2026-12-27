@@ -117,7 +117,7 @@ impl RvzReader {
             return Err(DAMAGED);
         }
         let areas = raw
-            .chunks_exact(RAW_ENTRY_BYTES)
+            .as_chunks::<RAW_ENTRY_BYTES>().0.iter()
             .take(raw_count as usize)
             .map(|entry| {
                 let (at, bytes) = (be64(entry, 0), be64(entry, 8));
@@ -131,7 +131,7 @@ impl RvzReader {
             })
             .collect();
         let groups = list
-            .chunks_exact(GROUP_ENTRY_BYTES)
+            .as_chunks::<GROUP_ENTRY_BYTES>().0.iter()
             .take(group_count as usize)
             .map(|entry| Group {
                 offset: u64::from(be32(entry, 0)) * 4,

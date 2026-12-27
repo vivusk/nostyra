@@ -2,7 +2,7 @@
 
 use std::mem::offset_of;
 
-use super::asm::{Cond, Reg, ZR};
+use super::asm::{Cond, Reg};
 use super::stubs::{AT, CPU, RAM, VALUE, WHERE};
 use super::translate::{Compared, Holds, Translator};
 use crate::cpu::Cpu;
@@ -24,7 +24,7 @@ impl Translator<'_> {
                     self.asm.str_at(VALUE, RAM, 0);
                     return self.slow(hole, true, 2, Holds::Value);
                 }
-                self.access_float(op, 32 + (kind >> 5) & !1, kind & 32 != 0);
+                self.access_float(op, (32 + (kind >> 5)) & !1, kind & 32 != 0);
             }
             48..=55 => {
                 self.displaced(op, op.simm());
@@ -250,7 +250,6 @@ impl Translator<'_> {
             }
         }
         asm.fmov_w_s(VALUE, 0);
-        let _ = one;
     }
 
     fn compare(&mut self, op: &Op, second: bool) {

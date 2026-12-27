@@ -276,7 +276,7 @@ impl Gx {
                 let (count, at) = (half(1)? as usize + 1, half(3)? as usize);
                 let bytes = 5 + count * 4;
                 let values = data.get(5..bytes)?;
-                for (i, value) in values.chunks_exact(4).enumerate() {
+                for (i, value) in values.as_chunks::<4>().0.iter().enumerate() {
                     let value = u32::from_be_bytes([value[0], value[1], value[2], value[3]]);
                     self.xf_write(at + i, value);
                 }

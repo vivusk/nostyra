@@ -97,7 +97,7 @@ pub fn decode(
                 }
             };
             if format == 14 {
-                for (i, part) in block.chunks_exact(8).enumerate() {
+                for (i, part) in block.as_chunks::<8>().0.iter().enumerate() {
                     compressed(part, |x, y, c| put(i % 2 * 4 + x, i / 2 * 4 + y, c));
                 }
                 continue;

@@ -387,11 +387,11 @@ impl Console {
             32 => self.cpu.compare(op.d() >> 2, &a, &b),
             4 => self.trap(op, pc, b),
             11 => {
-                let high = (u64::from(a) * u64::from(b) >> 32) as u32;
+                let high = ((u64::from(a) * u64::from(b)) >> 32) as u32;
                 self.put(op.d(), high, op.rc());
             }
             75 => {
-                let high = (i64::from(a as i32) * i64::from(b as i32) >> 32) as u32;
+                let high = ((i64::from(a as i32) * i64::from(b as i32)) >> 32) as u32;
                 self.put(op.d(), high, op.rc());
             }
             19 => self.cpu.gpr[op.d()] = self.cpu.cr(),
@@ -503,7 +503,7 @@ impl Console {
             438 => self.write32(self.indexed(op), s),
             _ if kind & 31 == 23 && kind >> 5 < 24 => {
                 let at = self.indexed(op);
-                self.access(op.d(), at, 32 + (kind >> 5) & !1);
+                self.access(op.d(), at, (32 + (kind >> 5)) & !1);
                 if kind & 32 != 0 {
                     self.cpu.gpr[op.a()] = at;
                 }
