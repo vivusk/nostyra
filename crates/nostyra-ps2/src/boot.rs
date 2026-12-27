@@ -82,6 +82,7 @@ impl Console {
             .boot_path()
             .ok_or("the disc does not start on this console")?;
         self.side.disc = Some(disc);
+        self.side.start_system();
         self.side.started();
         self.start_from_disc(&boot, vec![boot.clone()])
     }

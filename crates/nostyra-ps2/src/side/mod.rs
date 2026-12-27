@@ -1,0 +1,233 @@
+//! The other computer in the console, which has the drive, the pads, the cards and the
+//! sound: a slower processor with memory of its own. Modules that games bring on the disc
+//! run on it as they are; the ones that a console has built in, its system among them, are
+//! written here in `system`.
+
+mod bus;
+mod card;
+mod cpu;
+mod dma;
+mod link;
+mod loader;
+mod pad;
+mod serial;
+mod sound;
+mod system;
+mod timers;
+
+use crate::disc::Disc;
+use crate::services::drive::Stream;
+use crate::services::pad::Port;
+use cpu::{Cpu, Stop};
+use link::{Message, FLAG_COMMANDS, FLAG_READY, FLAG_STARTED};
+use std::collections::{BTreeMap, VecDeque};
+use system::System;
+
+pub const MEMORY: usize = 2 << 20;
+/// Cycles of the main processor for one here.
+pub const RATIO: u64 = 8;
+/// While it has something to do, it runs this many cycles at a time.
+const TURN: u64 = 1024;
+
+/// Something that happens at a time.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Due {
+    Dma(usize),
+    Timer(usize),
+    /// A thread has waited long enough.
+    Wake(usize),
+    Alarm(u32),
+    /// The answers on the serial port are there.
+    Serial,
+    /// The drive has done what it was told.
+    Drive,
+    /// Data has reached the main processor's memory, and a function wants to know it.
+    Sent(u32, u32),
+}
+
+/// The interrupt controller.
+#[derive(Clone, Default, PartialEq, Debug)]
+struct Lines {
+    stat: u32,
+    mask: u32,
+    on: bool,
+}
+
+pub struct Side {
+    pub memory: Vec<u8>,
+    scratch: Vec<u8>,
+    pub(crate) cpu: Cpu,
+    /// Its time in cycles, and those that the running processor used since.
+    time: u64,
+    used: u32,
+    /// The processor is to stop: there is something to look at.
+    look: bool,
+    due: Vec<(u64, Due)>,
+    io: Lines,
+    dma: dma::Dma,
+    timers: [timers::Timer; 6],
+    serial: serial::Serial,
+    sound: sound::Sound,
+    pub(crate) system: System,
+
+    pub disc: Option<Disc>,
+    flags: u32,
+    registers: BTreeMap<u32, u32>,
+    /// Where the main program wants its commands.
+    main_buffer: u32,
+    /// The main program can take a packet.
+    ready: bool,
+    out: VecDeque<Message>,
+    /// The services that are described rather than run, and where their arguments go.
+    services: BTreeMap<u32, u32>,
+    /// Services of built-in modules that were started.
+    built_in: Vec<u32>,
+    /// The main program waits for a module's start: where the result goes, and who asked.
+    module_call_from_main: Option<(u32, u32, [u32; 4])>,
+    pub open_files: BTreeMap<u32, (crate::disc::File, u32)>,
+    pub modules: u32,
+    /// Of the module that loads others.
+    pub(crate) version: [u8; 4],
+    /// Buttons held, a bit each and low when held; the sticks.
+    pub buttons: u16,
+    pub sticks: [u8; 4],
+    pub(crate) pads: Vec<Port>,
+    pub(crate) stream: Stream,
+
+    /// Things to tell, each once.
+    pub notes: Vec<String>,
+    pub said: Vec<u8>,
+    /// Cycles in which it had something to do, and seconds that took.
+    pub busy: u64,
+    pub seconds: f64,
+}
+
+impl Default for Side {
+    fn default() -> Self {
+        Self {
+            memory: vec![0; MEMORY],
+            scratch: vec![0; 1024],
+            cpu: Cpu::default(),
+            time: 0,
+            used: 0,
+            look: false,
+            due: Vec::new(),
+            io: Lines::default(),
+            dma: dma::Dma::default(),
+            timers: Default::default(),
+            serial: serial::Serial::default(),
+            sound: sound::Sound::default(),
+            system: System::default(),
+            disc: None,
+            flags: FLAG_READY | FLAG_COMMANDS | FLAG_STARTED,
+            registers: BTreeMap::new(),
+            main_buffer: 0,
+            ready: true,
+            out: VecDeque::new(),
+            services: BTreeMap::new(),
+            built_in: Vec::new(),
+            module_call_from_main: None,
+            open_files: BTreeMap::new(),
+            modules: 0,
+            version: *b"2000",
+            buttons: 0xFFFF,
+            sticks: [0x80; 4],
+            pads: Vec::new(),
+            stream: Stream::default(),
+            notes: Vec::new(),
+            said: Vec::new(),
+            busy: 0,
+            seconds: 0.0,
+        }
+    }
+}
+
+impl Side {
+    fn note(&mut self, text: impl FnOnce() -> String) {
+        if self.notes.len() < 300 {
+            let text = text();
+            if !self.notes.contains(&text) {
+                self.notes.push(text);
+            }
+        }
+    }
+
+    fn now(&self) -> u64 {
+        self.time + u64::from(self.used)
+    }
+
+    fn plan(&mut self, cycles: u64, due: Due) {
+        self.due.push((self.now() + cycles, due));
+        self.look = true;
+    }
+
+    fn cancel(&mut self, due: Due) {
+        self.due.retain(|(_, other)| *other != due);
+    }
+
+    /// An interrupt line goes up.
+    fn interrupt(&mut self, line: u32) {
+        self.io.stat |= 1 << line;
+        self.look = true;
+    }
+
+    /// Runs up to a time. Whoever calls it has seen to it that nothing from outside comes
+    /// before.
+    pub fn run_until(&mut self, target: u64) {
+        let begun = crate::time::seconds();
+        self.time += u64::from(std::mem::take(&mut self.used));
+        while self.time < target {
+            self.happen();
+            self.system_turn();
+            let next = self.due.iter().map(|(at, _)| *at).min();
+            let end = next.unwrap_or(u64::MAX).clamp(self.time + 1, target);
+            if self.system.idle() {
+                self.time = end;
+                continue;
+            }
+            let (used, stop) = self.run_cpu((end - self.time) as u32);
+            self.used = 0;
+            self.time += u64::from(used);
+            self.busy += u64::from(used);
+            if let Stop::Call(number) = stop {
+                self.call(number);
+                self.time += u64::from(std::mem::take(&mut self.used));
+            }
+        }
+        self.seconds += crate::time::seconds() - begun;
+    }
+
+    /// When it wants to run again, if nothing comes from outside.
+    fn next_turn(&self) -> u64 {
+        if !self.system.idle() {
+            return self.time + TURN;
+        }
+        self.due
+            .iter()
+            .map(|(at, _)| *at)
+            .min()
+            .unwrap_or(u64::MAX / RATIO)
+    }
+
+    fn happen(&mut self) {
+        let mut i = 0;
+        while i < self.due.len() {
+            if self.due[i].0 > self.time {
+                i += 1;
+                continue;
+            }
+            let (_, due) = self.due.remove(i);
+            match due {
+                Due::Dma(number) => self.channel_done(number),
+                Due::Timer(number) => self.timer_due(number),
+                Due::Wake(thread) => self.delay_over(thread),
+                Due::Alarm(number) => self.alarm_due(number),
+                Due::Serial => self.serial_done(),
+                Due::Drive => self.drive_done(),
+                Due::Sent(function, argument) => self.sent(function, argument),
+            }
+            // Others may have been planned or cancelled.
+            i = 0;
+        }
+    }
+}

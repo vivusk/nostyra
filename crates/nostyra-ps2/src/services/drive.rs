@@ -18,7 +18,7 @@ pub struct Stream {
 }
 
 /// The description of a file as the drive's library has it.
-fn description(name: &str, file: File) -> Vec<u8> {
+pub fn description(name: &str, file: File) -> Vec<u8> {
     let mut out = words(&[file.sector, file.size]);
     let name = name.rsplit(['/', '\\']).next().unwrap_or(name);
     let mut text = [0; 16];

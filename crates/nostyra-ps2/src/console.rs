@@ -248,6 +248,7 @@ impl Console {
                 0 => self.vblank(now),
                 1 => {
                     self.interrupt(irq::VBLANK_END);
+                    self.side_field(1);
                 }
                 DMA..TIMER => self.channel_due(event - DMA),
                 TIMER..ALARM => self.timer_due(event - TIMER),
@@ -273,7 +274,7 @@ impl Console {
         self.gs.end_field();
         self.interrupt(irq::VBLANK);
         self.vblank_flag();
-        self.side_field();
+        self.side_field(0);
     }
 
     // ---- the vector units ----

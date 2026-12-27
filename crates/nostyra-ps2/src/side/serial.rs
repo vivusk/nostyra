@@ -1,0 +1,161 @@
+//! The serial port for pads and memory cards. A program writes what it wants to send, up to
+//! sixteen parts for one port each, and starts it; the answers come back all at once.
+
+use super::{card, dma, pad, Due, Side};
+
+const LINE: u32 = 17;
+/// Cycles for a byte there and back, at 250 kHz.
+const BYTE: u64 = 36_864 * 8 / 250;
+
+/// The first answer register: something was connected, or nothing was.
+const CONNECTED: u32 = 0x1100;
+const NOTHING: u32 = 0x1_D100;
+
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Serial {
+    parts: [u32; 16],
+    ports: [u32; 8],
+    control: u32,
+    answers: [u32; 3],
+    stat: u32,
+    incoming: Vec<u8>,
+    outgoing: Vec<u8>,
+    outgoing_at: usize,
+    /// The words of each part, if the DMA controller brought them: every part begins a
+    /// block of its own then.
+    block: usize,
+    /// Somebody waits for the answers with the DMA controller.
+    wanted: bool,
+    pub pads: [pad::Pad; 2],
+    pub cards: [card::Card; 2],
+}
+
+impl Side {
+    pub fn read_serial(&mut self, at: u32, bytes: u32) -> u32 {
+        let serial = &mut self.serial;
+        let word = match at & 0xFC {
+            0x64 => {
+                let mut word = 0;
+                for i in 0..bytes {
+                    word |= u32::from(serial.next()) << (i * 8);
+                }
+                return word;
+            }
+            place @ 0x00..=0x3C => serial.parts[place as usize / 4],
+            place @ 0x40..=0x5C => serial.ports[(place as usize - 0x40) / 4],
+            0x68 => serial.control,
+            place @ 0x6C..=0x74 => serial.answers[(place as usize - 0x6C) / 4],
+            0x80 => serial.stat,
+            _ => 0,
+        };
+        word >> (at % 4 * 8)
+    }
+
+    pub fn write_serial(&mut self, at: u32, value: u32) {
+        let serial = &mut self.serial;
+        match at & 0xFC {
+            place @ 0x00..=0x3C => serial.parts[place as usize / 4] = value,
+            place @ 0x40..=0x5C => serial.ports[(place as usize - 0x40) / 4] = value,
+            0x60 => serial.incoming.push(value as u8),
+            0x68 => {
+                serial.control = value & !1;
+                if value & 0xC != 0 {
+                    // Empties the queues.
+                    serial.incoming.clear();
+                    serial.outgoing.clear();
+                    serial.outgoing_at = 0;
+                    serial.block = 0;
+                }
+                if value & 1 != 0 {
+                    self.exchange();
+                }
+            }
+            0x80 => serial.stat &= !value,
+            _ => {}
+        }
+    }
+
+    pub fn serial_dma_in(&mut self) {
+        let channel = self.dma.channels[dma::TO_SERIAL];
+        let data = self.stretch(channel.madr, channel.words() * 4).to_vec();
+        self.serial.block = (channel.bcr & 0xFFFF) as usize * 4;
+        self.serial.incoming.extend(data);
+    }
+
+    pub fn serial_dma_out(&mut self) {
+        self.serial.wanted = true;
+        if self.serial.outgoing_at < self.serial.outgoing.len() {
+            self.send_answers();
+        }
+    }
+
+    /// Puts the answers into memory.
+    fn send_answers(&mut self) {
+        self.serial.wanted = false;
+        let channel = self.dma.channels[dma::FROM_SERIAL];
+        let count = channel.words() as usize * 4;
+        let data: Vec<u8> = (0..count).map(|_| self.serial.next()).collect();
+        self.put(channel.madr, &data);
+        self.plan(channel.words().max(16).into(), Due::Dma(dma::FROM_SERIAL));
+    }
+
+    /// Sends all parts and works out what comes back.
+    fn exchange(&mut self) {
+        let serial = &mut self.serial;
+        let sent = std::mem::take(&mut serial.incoming);
+        serial.outgoing.clear();
+        serial.outgoing_at = 0;
+        let (mut at, mut bytes, mut connected) = (0, 0, true);
+        for part in serial.parts {
+            if part == 0 {
+                break;
+            }
+            let port = part as usize & 1;
+            // How long it really is, with the byte that says who is meant.
+            let length = (part >> 18 & 0x1FF) as usize;
+            let end = (at + length).min(sent.len());
+            let mut data = sent[at.min(end)..end].to_vec();
+            data.resize(length, 0);
+            let first = data.first().copied().unwrap_or(0);
+            let (buttons, sticks) = (self.buttons, self.sticks);
+            let answer = match first {
+                // The second port is empty.
+                0x01 if port == 0 => serial.pads[port].answer(&data, buttons, sticks),
+                0x81 => serial.cards[port].answer(&data),
+                _ => None,
+            };
+            connected &= answer.is_some();
+            let mut answer = answer.unwrap_or_default();
+            answer.resize(length, 0xFF);
+            let step = if serial.block > 0 {
+                answer.resize(serial.block.max(length), 0);
+                serial.block
+            } else {
+                length
+            };
+            serial.outgoing.extend(answer);
+            at += step;
+            bytes += length as u64;
+        }
+        serial.block = 0;
+        serial.parts = [0; 16];
+        serial.answers = [if connected { CONNECTED } else { NOTHING }, 0xF, 0];
+        self.plan(bytes.max(1) * BYTE, Due::Serial);
+    }
+
+    pub fn serial_done(&mut self) {
+        self.serial.stat |= 1;
+        self.interrupt(LINE);
+        if self.serial.wanted {
+            self.send_answers();
+        }
+    }
+}
+
+impl Serial {
+    fn next(&mut self) -> u8 {
+        let byte = self.outgoing.get(self.outgoing_at).copied().unwrap_or(0);
+        self.outgoing_at += 1;
+        byte
+    }
+}

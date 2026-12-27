@@ -67,6 +67,7 @@ fn main() -> Result<(), String> {
     console.open(&path)?;
     let mut times = Vec::new();
     let mut before = (console.counts, console.gs.counts);
+    let mut side = (0.0, 0);
     let mut noted = 0;
     let mut last_drawing = 0.0;
     // `press=300:4000,360:0`: from field 300 on cross is held, from 360 on nothing.
@@ -106,10 +107,12 @@ fn main() -> Result<(), String> {
                 gpu.lock().unwrap_or_else(PoisonError::into_inner).1
             });
             println!(
-                "{field}: {mean:.2} ms (vu1 {:.2}, handing over {:.2}); ee {:.0}% vu0 {:.0} vu1 {:.0} \
+                "{field}: {mean:.2} ms (vu1 {:.2}, other computer {:.2} at {:.0}%, handing over {:.2}); ee {:.0}% vu0 {:.0} vu1 {:.0} \
                  cycles in {:.0} runs; {:.0} triangles {:.0} sprites {:.0} others {:.1} passes \
                  {:.1} uploads {:.0} KB {:.1} palettes; pc {:08X}",
                 (c.vu1_time - before.0.vu1_time) * 1000.0 / n,
+                (console.side.seconds - side.0) * 1000.0 / n,
+                (console.side.busy - side.1) as f64 / n / 6_150.0,
                 (drawing - last_drawing) * 1000.0 / n,
                 (c.busy - before.0.busy) as f64 / n / 49_200.0,
                 (c.vu0_cycles - before.0.vu0_cycles) as f64 / n,
@@ -125,6 +128,7 @@ fn main() -> Result<(), String> {
                 console.cpu.pc,
             );
             before = (c, g);
+            side = (console.side.seconds, console.side.busy);
             last_drawing = drawing;
             if let (Some(out), Some(gpu)) = (&out, &gpu) {
                 let gpu = gpu.lock().unwrap_or_else(PoisonError::into_inner);

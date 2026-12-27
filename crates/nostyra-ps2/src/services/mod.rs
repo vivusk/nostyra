@@ -21,7 +21,11 @@ const FAILED: u32 = u32::MAX;
 
 impl Console {
     /// A field is over: whatever the other computer does each time.
-    pub fn side_field(&mut self) {
+    pub fn side_field(&mut self, kind: u32) {
+        self.side_field_turn(kind);
+        if kind == 1 {
+            return;
+        }
         self.show_pads();
     }
 
@@ -67,25 +71,17 @@ impl Console {
     fn serve_heap(&mut self, function: u32, at: u32) -> Answer {
         let first = self.side.word(at);
         let result = match function {
-            1 => {
-                let place = self.side.heap;
-                self.side.heap = place.saturating_add(first.min(1 << 24).next_multiple_of(256));
-                place
-            }
+            1 => self.side.allocate(0, first, 0),
+            2 => self.side.free(first),
             _ => 0,
         };
         (words(&[result]), Vec::new(), 0)
     }
 
     fn serve_modules(&mut self, function: u32, at: u32) -> Answer {
+        let first = self.side.word(at);
         let result = match function {
             0xFF => return (self.side.version.to_vec(), Vec::new(), 0),
-            0 | 6 => {
-                let name = self.side_text(at + 8);
-                self.note(|| format!("module {name}"));
-                self.side.modules += 1;
-                vec![self.side.modules + 30, 0]
-            }
             1 => {
                 let name = self.side_text(at + 8);
                 self.note(|| format!("loads program {name}"));
@@ -96,7 +92,15 @@ impl Console {
                 let entry = data.and_then(|data| self.load_program_file(&data).ok());
                 vec![entry.unwrap_or(0), 0]
             }
-            _ => vec![0, 0],
+            8 => vec![self.side.unload(first), 0],
+            9 => {
+                let name = self.side_text(at + 8);
+                vec![self.side.module_named(&name).unwrap_or(u32::MAX), 0]
+            }
+            _ => {
+                self.note(|| format!("module question {function}"));
+                vec![0, 0]
+            }
         };
         (words(&result), Vec::new(), 0)
     }
@@ -128,7 +132,7 @@ impl Console {
                 0
             }
             2 => {
-                let data = self.read_open_file(first, third);
+                let data = self.side.read_open_file(first, third);
                 time = data.len().div_ceil(SECTOR) as u64 * SECTOR_TIME;
                 let count = data.len() as u32;
                 // Whole parts go straight to their place, so nothing is left for the
@@ -139,45 +143,12 @@ impl Console {
                 }
                 count
             }
-            4 => match self.side.open_files.get_mut(&first) {
-                Some((file, place)) => {
-                    let from = match third {
-                        1 => *place,
-                        2 => file.size,
-                        _ => 0,
-                    };
-                    *place = from.wrapping_add(second);
-                    *place
-                }
-                None => FAILED,
-            },
+            4 => self.side.seek_open_file(first, second, third),
             _ => {
                 self.note(|| format!("file function {function} {first:X} {second:X}"));
                 0
             }
         };
         (words(&[result]), more, time)
-    }
-
-    fn read_open_file(&mut self, id: u32, bytes: u32) -> Vec<u8> {
-        let side = &mut self.side;
-        let (Some((file, place)), Some(disc)) = (side.open_files.get_mut(&id), &mut side.disc)
-        else {
-            return Vec::new();
-        };
-        let count = bytes
-            .min(file.size.saturating_sub(*place))
-            .min(crate::bus::RAM_BYTES as u32) as usize;
-        let mut data = Vec::with_capacity(count + SECTOR * 2);
-        let skipped = *place as usize % SECTOR;
-        let mut sector = file.sector + *place / SECTOR as u32;
-        while data.len() < skipped + count {
-            data.extend_from_slice(&disc.sector(sector));
-            sector = sector.wrapping_add(1);
-        }
-        *place += count as u32;
-        data.drain(..skipped);
-        data.truncate(count);
-        data
     }
 }
