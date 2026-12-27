@@ -86,7 +86,7 @@ const MOST: [u32; 2] = [480, 272];
 fn size(kind: u32, wide: u32, high: u32) -> Option<u32> {
     let fits = |size: u32, most: u32| size != 0 && size <= most && size.is_multiple_of(16);
     let is_known = matches!(kind, 1 | 2) && fits(wide, MOST[0]) && fits(high, MOST[1]);
-    is_known.then_some(wide * high)
+    is_known.then(|| wide * high)
 }
 
 /// How large a place has to be.
