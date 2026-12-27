@@ -19,6 +19,19 @@ pub const Z24: u32 = 0x31;
 pub const Z16: u32 = 0x32;
 pub const Z16S: u32 = 0x3A;
 
+/// The format that six bits of a register name. Numbers without a meaning in the manuals
+/// are the format without the bit 8: Final Fantasy X reads the picture behind its pause as
+/// 9 and has put 24 bits a pixel there. For the rest nothing is known.
+pub const fn format_of(number: u32) -> u32 {
+    match number {
+        CT32 | CT24 | CT16 | CT16S | T8 | T4 | T8H | T4HL | T4HH | Z32 | Z24 | Z16 | Z16S => number,
+        _ => match number & !8 {
+            other @ (CT24 | T8 | T4 | T4HL | Z32 | Z24) => other,
+            _ => CT32,
+        },
+    }
+}
+
 /// The size of a page of a format in pixels, as powers of two.
 pub const fn page_shape(format: u32) -> (u32, u32) {
     match format {
@@ -202,6 +215,18 @@ impl Pages {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_number_without_a_meaning_is_a_known_format() {
+        assert_eq!(format_of(9), CT24);
+        assert_eq!(
+            [CT16S, Z16S, T8H, T4HH].map(format_of),
+            [CT16S, Z16S, T8H, T4HH]
+        );
+        for number in 0..64 {
+            assert_eq!(format_of(format_of(number)), format_of(number));
+        }
+    }
 
     #[test]
     fn every_pixel_has_a_place_of_its_own() {

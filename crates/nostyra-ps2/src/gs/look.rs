@@ -1,7 +1,7 @@
 //! How shapes look: the registers that count, put together for the shader.
 
 use super::clut::few_colours;
-use super::memory::{Pages, CT24, Z24};
+use super::memory::{format_of, Pages, CT24, Z24};
 use super::registers::bits;
 use super::scene::{Look, Pass, Target};
 use super::Gs;
@@ -32,9 +32,9 @@ impl Gs {
         let target = Target {
             frame: bits(frame, 0, 9),
             width: bits(frame, 16, 6),
-            format: bits(frame, 24, 6),
+            format: format_of(bits(frame, 24, 6)),
             depth: bits(zbuf, 0, 9),
-            depth_format: bits(zbuf, 24, 4) | 0x30,
+            depth_format: format_of(bits(zbuf, 24, 4) | 0x30),
             depth_written: !kept,
             depth_used: depth_test || !kept,
         };
@@ -109,7 +109,7 @@ impl Gs {
         if textured {
             let (tex0, tex1) = (context.tex0, context.tex1);
             look.texture = bits(tex0, 0, 20);
-            look.format = bits(tex0, 20, 6);
+            look.format = format_of(bits(tex0, 20, 6));
             look.size = bits(tex0, 26, 4).min(10)
                 | bits(tex0, 30, 4).min(10) << 4
                 | bits(tex0, 34, 1) << 8
@@ -138,7 +138,7 @@ impl Gs {
 
     /// Where the colours of a texture are among those of the scene.
     fn palette(&mut self, tex0: u64) -> u32 {
-        if few_colours(bits(tex0, 20, 6)).is_none() {
+        if few_colours(format_of(bits(tex0, 20, 6))).is_none() {
             return 0;
         }
         const COLOURS: u64 = 0x1FFF << 51 | 0x3F << 20;
@@ -175,7 +175,7 @@ impl Gs {
             top = bits(clamp, 24, 10);
             bottom = bits(clamp, 34, 10) + 1;
         }
-        let format = bits(tex0, 20, 6);
+        let format = format_of(bits(tex0, 20, 6));
         let mut pages = Pages::of(
             format,
             bits(tex0, 0, 14),

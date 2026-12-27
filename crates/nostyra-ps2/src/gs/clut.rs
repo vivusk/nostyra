@@ -1,6 +1,6 @@
 //! The chip's small memory for the colours of textures with few of them.
 
-use super::memory::{address, Pages, CT16, CT16S, CT32, T4, T4HH, T4HL, T8, T8H};
+use super::memory::{address, format_of, Pages, CT16, CT16S, CT32, T4, T4HH, T4HL, T8, T8H};
 use super::registers::bits;
 use super::Gs;
 
@@ -30,7 +30,7 @@ impl Gs {
             }
             _ => false,
         };
-        let Some(count) = few_colours(bits(tex0, 20, 6)).filter(|_| loads) else {
+        let Some(count) = few_colours(format_of(bits(tex0, 20, 6))).filter(|_| loads) else {
             return;
         };
         let format = bits(tex0, 51, 4);
@@ -83,7 +83,7 @@ impl Gs {
 
     /// The colours for a texture as the shader wants them, with alpha made from TEXA.
     pub(super) fn colours(&self, tex0: u64, out: &mut Vec<u32>) {
-        let count = few_colours(bits(tex0, 20, 6)).unwrap_or(0);
+        let count = few_colours(format_of(bits(tex0, 20, 6))).unwrap_or(0);
         let format = bits(tex0, 51, 4);
         let first = bits(tex0, 56, 5) * 16;
         for i in 0..count {

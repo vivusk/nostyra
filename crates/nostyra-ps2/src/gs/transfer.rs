@@ -1,6 +1,8 @@
 //! Pictures on their way into the chip's memory, out of it, and inside of it.
 
-use super::memory::{address, block_of, block_shape, block_table, depth, Pages, CT24, Z24};
+use super::memory::{
+    address, block_of, block_shape, block_table, depth, format_of, Pages, CT24, Z24,
+};
 use super::registers::bits;
 use super::scene::{Move, Upload, Work};
 use super::Gs;
@@ -49,7 +51,7 @@ impl Gs {
             0 => {
                 self.transfer = Transfer {
                     active: size[0] > 0 && size[1] > 0,
-                    format: bits(buffer, 56, 6),
+                    format: format_of(bits(buffer, 56, 6)),
                     base: bits(buffer, 32, 14),
                     width: bits(buffer, 48, 6),
                     left: bits(position, 32, 11),
@@ -225,7 +227,7 @@ impl Gs {
         let (base, width, format) = (
             bits(buffer, 0, 14),
             bits(buffer, 16, 6),
-            bits(buffer, 24, 6),
+            format_of(bits(buffer, 24, 6)),
         );
         let (left, top) = (bits(position, 0, 11), bits(position, 16, 11));
         let area = [left, top, left + size[0], top + size[1]];
@@ -258,14 +260,14 @@ impl Gs {
         let from = [
             bits(buffer, 0, 14),
             bits(buffer, 16, 6),
-            bits(buffer, 24, 6),
+            format_of(bits(buffer, 24, 6)),
             bits(position, 0, 11),
             bits(position, 16, 11),
         ];
         let to = [
             bits(buffer, 32, 14),
             bits(buffer, 48, 6),
-            bits(buffer, 56, 6),
+            format_of(bits(buffer, 56, 6)),
             bits(position, 32, 11),
             bits(position, 48, 11),
         ];

@@ -15,15 +15,23 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
+/// The graphics card, the seconds it took, and how many pages the program has wanted back
+/// in this field, each time that it did.
+type Card = (Gpu, f64, Vec<u32>);
+
+fn count(pages: &Pages) -> u32 {
+    (0..512).map(|page| u32::from(pages.has(page))).sum()
+}
+
 /// The console owns its graphics card; this keeps a hand on it.
 struct Shared(
-    Arc<Mutex<(Gpu, f64)>>,
+    Arc<Mutex<Card>>,
     Arc<std::sync::atomic::AtomicBool>,
     Option<(i32, i32)>,
 );
 
 impl Shared {
-    fn gpu(&self) -> std::sync::MutexGuard<'_, (Gpu, f64)> {
+    fn gpu(&self) -> std::sync::MutexGuard<'_, Card> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
@@ -42,7 +50,9 @@ impl Chip for Shared {
         gpu.1 += begun.elapsed().as_secs_f64();
     }
     fn read(&mut self, pages: &Pages) -> Option<Vec<u8>> {
-        self.gpu().0.read(pages)
+        let mut gpu = self.gpu();
+        gpu.2.push(count(pages));
+        gpu.0.read(pages)
     }
     fn ask(&mut self, pages: &Pages) {
         self.gpu().0.ask(pages);
@@ -85,18 +95,18 @@ fn main() -> Result<(), String> {
         let mut gpu = Gpu::new()?;
         gpu.waits = !has("never-waits");
         println!("{}", gpu.name);
-        let gpu = Arc::new(Mutex::new((gpu, 0.0)));
+        let gpu = Arc::new(Mutex::new((gpu, 0.0, Vec::new())));
         console.gs.chip = Some(Box::new(Shared(gpu.clone(), telling.clone(), at)));
         Some(gpu)
     };
     console.open(&path)?;
+    if has("clock") {
+        let time = nostyra_core_kit::utc_time().zip(nostyra_core_kit::local_time());
+        let (greenwich, here) = time.ok_or("no clock")?;
+        console.set_clock(greenwich, here);
+    }
     let card = option("card").map(PathBuf::from);
     if let Some(card) = &card {
-        if arguments.iter().any(|a| a == "clock") {
-            let time = nostyra_core_kit::utc_time().zip(nostyra_core_kit::local_time());
-            let (greenwich, here) = time.ok_or("no clock")?;
-            console.set_clock(greenwich, here);
-        }
         if !console.side.insert_card(0, std::fs::read(card).ok()) {
             return Err("this is no memory card".into());
         }
@@ -162,6 +172,13 @@ fn main() -> Result<(), String> {
             let [vu1, side, sorting, handing] = std::array::from_fn(|i| later[i] - earlier[i]);
             let rest = whole - vu1 - side - sorting - handing;
             measured.push([whole, rest, vu1, side, sorting, handing, waited]);
+        }
+        let wanted = gpu.as_ref().map(|gpu| {
+            let mut gpu = gpu.lock().unwrap_or_else(PoisonError::into_inner);
+            std::mem::take(&mut gpu.2)
+        });
+        if let Some(pages) = wanted.filter(|pages| !pages.is_empty()) {
+            println!("  [{field}] pages wanted back from the graphics card: {pages:?}");
         }
         heard.extend(console.take_sound());
         for note in &console.notes[noted..] {
