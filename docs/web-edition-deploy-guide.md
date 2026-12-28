@@ -57,8 +57,8 @@ Copy the package's `play/` folder so that it becomes `<site static output>/play/
   it copies verbatim (`public/` in most frameworks) and check the built output contains
   `play/emulatorjs/4.2.3/cores/*.data` unchanged (eight cores, incl. `stella2014-`, `prosystem-` and
   `handy-legacy-wasm.data` for the Atari systems) and `play/notices/` (licence texts the licences page links,
-  e.g. `GPL-2.0.txt`, `Handy-zlib.txt`, `THIRD-PARTY-RUST.txt`, `NotoSans-OFL-1.1.txt`, `NotoSansJP-OFL-1.1.txt`, `FFmpeg-LGPL-2.1.txt`). There is no PlayStation 2 core: PS2 (M18) is desktop-only (EmulatorJS has
-  none), so nothing PS2-related is deployed and PS2 discs in a folder only count towards "N games need the
+  e.g. `GPL-2.0.txt`, `Handy-zlib.txt`, `THIRD-PARTY-RUST.txt`, `NotoSans-OFL-1.1.txt`, `NotoSansJP-OFL-1.1.txt`, `FFmpeg-LGPL-2.1.txt`). There is no core for PlayStation 2 and Wii: both are desktop-only,
+  so nothing for them is deployed and their discs in a folder only count towards "N games need the
   desktop app".
 - If the site's repo ignores large or binary files (`.gitignore`, Git LFS rules), make sure
   `play/**` is kept; total ≈ 50 MB, largest file ≈ 4 MB (`libretro-database/Sony - PlayStation.dat`).
@@ -94,8 +94,8 @@ site's `vercel.json` (create the array if missing). Keep the order. Do not edit 
 - No `cleanUrls` effect on `/play/player.html`, `/play/nostyra-player.html`, `/play/licences.html`: the app loads
   both player pages by their exact names (with `cleanUrls: true` Vercel redirects `.html` URLs;
   check § 5 still gives 200, else exclude `/play`).
-- No GitHub Actions, CI job or Git-triggered build for this. Nostyra's GitHub Actions are
-  disabled on purpose; do not add or trigger any.
+- No GitHub Actions, CI job or Git-triggered build for this. None of Nostyra's
+  workflows deploys the web edition, on purpose; do not add or trigger any.
 - No middleware / edge function on `/play/**`, no analytics or third-party script
   injected into these pages (the CSP blocks them and the page promises nothing leaves the
   computer).
@@ -134,7 +134,7 @@ curl -sI "$SITE/play/licences.html" | head -1
 ```
 For the `.wasm` MIME, open DevTools → Network on `/play/`, filter `wasm`:
 `assets/nostyra_web_bg-*.wasm` and `assets/sqlite3-*.wasm` (and `assets/nostyra_*_libretro-*.wasm` once a game
-runs on one of Nostyra's own cores) must be `200`,
+runs: Nostyra's own cores play by default) must be `200`,
 `application/wasm` (or take a name from the folder: `ls play/assets/*.wasm` and
 `curl -sI "$SITE/play/assets/<name>.wasm"`).
 
@@ -145,6 +145,8 @@ Browser check (the owner, or an agent with a real browser):
 2. "Choose folder" → pick a ROM folder → allow → the library fills (scan notice, then games).
 3. Step 2 "Where to keep saves and settings" → pick a folder (e.g. `Documents\Nostyra`) or
    browser storage → Library. Play a game: it starts in the page; quit with "Exit game".
+   Games play on Nostyra's own cores by default. To check EmulatorJS too, choose the other core of a system
+   under Settings → Emulation → Core per system and play again.
 4. Open `/play/` in a **second tab** → "Nostyra Online is already open".
 5. **Firefox** (or Safari, or a phone) → "Nostyra Online needs Chrome or Edge on a
    computer" with a link to nostyra.com. (Brave with default settings shows the same page
@@ -157,7 +159,7 @@ Browser check (the owner, or an agent with a real browser):
 |---|---|
 | Console: "Refused to evaluate a string as JavaScript" in the player, game never starts | `/play/player.html` did not get its own CSP (rule order changed, or a site-wide CSP is merged in). § 2. |
 | Games stay "needs review", DAT errors | `libretro-database/*.dat` answered with HTML (SPA fallback) or were modified. § 3. |
-| "Failed to start game" for every system | Core `.data` files rewritten, compressed again or answered with HTML. Check § 5 `.data` curl. |
+| "Failed to start game" for every game on an EmulatorJS core | Core `.data` files rewritten, compressed again or answered with HTML. Check § 5 `.data` curl. |
 | Page loads an old version | Browser cached `index.html`: check `Cache-Control: no-cache` on `/play/`. |
 | A PlayStation pad does nothing | Steam Input (Steam running with PlayStation controller support) or DS4Windows / HidHide hides the pad from the browser: exit Steam or turn off Steam Input for PlayStation controllers, reconnect the pad, press a button on the page. |
 | "Can't open this folder … contains system files" | Chrome refuses folders under `AppData`; pick e.g. `Documents\Nostyra`. |

@@ -32,7 +32,7 @@ logs. The pinned core archives and their source revisions are listed in
 
 Every Android build also compiles [Nostyra's own cores](#nostyras-own-cores-in-a-release): the Gradle task
 `buildOwnCores` runs `cargo build --release --target aarch64-linux-android` for each line of
-`scripts/own-cores.txt`, links with the clang of `NDK_HOME` and packages the result as
+`scripts/own-cores.txt` that is not marked `desktop`, links with the clang of `NDK_HOME` and packages the result as
 `lib/arm64-v8a/libnostyra_<core id>.so`. The build stops if a core or the NDK is missing.
 
 The device tests (`src/androidTest`) need a finished `android build` first. Then run in
@@ -69,7 +69,7 @@ The store listing links the privacy policy at `https://nostyra.com/privacy/`.
 
 ### Playing on Android
 
-The Android beta supports 17 systems with cores bundled in the ARM64 APK.
+The Android beta supports 18 systems with cores bundled in the ARM64 APK.
 
 | Other core | Nostyra core (default, experimental) | Systems | ROM files |
 | --- | --- | --- | --- |
@@ -84,6 +84,7 @@ The Android beta supports 17 systems with cores bundled in the ARM64 APK.
 | none | Nostyra N64 (the only core) | Nintendo 64 | `.z64`, `.n64`, `.v64` |
 | none | Nostyra Dreamcast (the only core) | Dreamcast | `.gdi` with same-folder `.bin`, `.raw` or `.iso` tracks, `.cue` with same-folder `.bin` tracks, `.chd` |
 | none | Nostyra PSP (the only core) | PSP | `.iso`, `.cso`, `.chd`, `.pbp` |
+| none | Nostyra GameCube (the only core; not on iOS) | GameCube | `.iso`, `.gcm`, `.ciso`, `.gcz`, `.rvz`, `.dol` |
 
 The Nostyra core plays until you pick the other one, on the game's page, when you press Play or in
 **Settings → Emulation → Core per system**. The choice counts from the next Play. Both cores use the same in-game save. Save states are separate
@@ -123,19 +124,24 @@ No BIOS file is needed.
 PSP has the stick and D-pad of the Dreamcast layout, ✕ ○ □ △, L and R, Select and Start, and a picture in the console's
 shape. The stick of a controller is not read on Android here either. Games of up to 4 GiB are read where they are, under
 the same conditions as Dreamcast discs. The in-game saves of a game sync, each as a whole; updates and add-ons do not, and save
-states (about 37 MB each) stay on the device. Rewind is off. Encrypted games do not start, and some music is silent:
+states (about 37 MB each) stay on the device. Rewind is off. Encrypted games do not start:
 [limits](user-guide.md#nostyra-psp-experimental).
+
+GameCube has touch controls after the console's controller, with a C stick; L and R always go all the way down. The sticks of
+a controller are not read on Android here either. Discs are read where they are, under the same conditions as Dreamcast discs. The
+memory card syncs; save states (about 48 MB each) stay on the device. Rewind is off, and the picture always has the console's
+resolution: [limits](user-guide.md#nostyra-gamecube-experimental).
 
 Select or rescan the ROM folder in Settings. Portrait places the game above
 the toolbar and touch controls. Landscape places controls on either side of the
-game. SNES and PlayStation display in 4:3. Other systems keep their original
+game. SNES, PlayStation, Nintendo 64, Dreamcast and GameCube display in 4:3. Other systems keep their original
 aspect ratio within the 4:3 game area.
 
 Open **Menu** to pause, resume, save, load, change the active slot, change game
 speed, or exit. The portrait toolbar also has **Quick save** and **Quick load**
 for the active slot.
 
-SNES and Sega use the same cores as desktop, Snes9x and Genesis Plus GX. Both platforms
+The other cores of SNES and Sega are the same as on desktop, Snes9x and Genesis Plus GX. Both platforms
 can load each other's slots 0–9 when the state formats match. Each slot consists of
 `slotN.state` and `slotN.json` in `saves/<system>/<rom key> [ID8]/`. These slots are shared
 across Google accounts on the device. Android saves a resume point on clean exit by default. The next Play offers Continue or
@@ -181,8 +187,8 @@ Android OAuth client registered in the desktop client's Google Cloud project.
 Local folder works on both Android builds through the system folder picker.
 Neither destination syncs games that Android cannot play.
 
-Both cover in-game saves, cartridge clocks, Lynx EEPROM, the memory cards of PlayStation and Dreamcast, and the saves of PSP games.
-Android automatically includes numbered slots 0–9 for Snes9x, Genesis Plus GX and Nostyra cores, except Nostyra Dreamcast and Nostyra PSP (29 and about 37 MB each).
+Both cover in-game saves, cartridge clocks, Lynx EEPROM, the memory cards of PlayStation, Dreamcast and GameCube (Nostyra GameCube's, not Dolphin's save files), and the saves of PSP games.
+Android automatically includes numbered slots 0–9 for Snes9x, Genesis Plus GX and Nostyra cores, except Nostyra Dreamcast, Nostyra PSP and Nostyra GameCube (29, about 37 and about 48 MB each).
 Enable **Also sync save states** on desktop. Local slots are shared across accounts.
 Android excludes resume points, web states and other cores' states. Thumbnails stay local.
 
@@ -330,7 +336,7 @@ Pass means the described check succeeded. Open items still need direct verificat
    and a stalled provider while quitting and changing folders. Confirm Play falls back
    to local saves and the next sync starts immediately.
 
-Nostyra ships as a Windows x64 portable zip on GitHub Releases: <https://github.com/vivusk/nostyra/releases>.
+For computers, Nostyra ships as a Windows x64 portable zip and a universal macOS DMG on GitHub Releases: <https://github.com/vivusk/nostyra/releases>.
 
 
 ### iOS save sync
@@ -462,11 +468,9 @@ protect on-device cached data, which qualifies as exempt under Apple's encryptio
   [export compliance](app-store-listing.md#app-review-notes) using the listing answers.
 - Use version **0.8.0** for internal TestFlight and let the export pick the build number.
   Paste the [What to Test text](app-store-listing.md#what-to-test-testflight) into the build's test information.
-- Ship the first App Store version with the next version bump. Include an iOS section in that release's
-  `docs/release-notes-v<version>.md` covering changes since the previous release. Keep the published
-  [0.7.0 release notes](release-notes-v0.7.0.md) as released. Introduce iOS features in the first App Store
-  version's description. Use the corresponding release notes for **What's New in This Version**, which is
-  available starting with the first update. [Apple platform version information](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information).
+- The first App Store version was 0.7.1 ([release notes](release-notes-v0.7.1.md)). For every update, include an iOS
+  section in that release's `docs/release-notes-v<version>.md` covering changes since the previous release, and use
+  it for **What's New in This Version**. [Apple platform version information](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information).
 - **Privacy Policy URL:** `https://nostyra.com/privacy/` — external dependency: ensure the iOS
   privacy section is published in the separate `nostyra-web` repository before submitting for review.
 - **Listing & screenshots:** follow [app-store-listing.md](app-store-listing.md) and the **Free
@@ -498,7 +502,7 @@ Android source revisions and prints binary and ZIP hashes. Compare the binary ha
 with the notices using the same Xcode and SDK. ZIP metadata can vary.
 
 [Nostyra's own cores](#nostyras-own-cores-in-a-release) are not pinned: `scripts/build-ios-own-cores.sh`
-compiles every line of `scripts/own-cores.txt` for `aarch64-apple-ios` and `aarch64-apple-ios-sim`, wraps
+compiles every line of `scripts/own-cores.txt` that is not marked `jit` or `desktop` for `aarch64-apple-ios` and `aarch64-apple-ios-sim`, wraps
 each library as `<library stem>.framework`, checks both slices (arm64, platform, iOS 16.0, install name,
 `retro_run`) and writes `gen/apple/cores-build/<library stem>.xcframework`. It needs both Rust targets:
 `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`. An unchanged core is left alone. Xcode runs
@@ -506,7 +510,7 @@ the script too, but a core that changes during its build comes too late to be em
 and asks to build again. Run the script first to avoid this. A new core also needs its framework entry in `gen/apple/project.yml`; then run `xcodegen generate`
 in `gen/apple`. It takes the app version from `tauri.conf.json`, as `tauri ios build` does.
 
-The first eight device frameworks (without DS, N64, Dreamcast and PSP) take 6.0 MiB and 2.2 MiB compressed, so an IPA grows by about that much
+The first eight device frameworks (without DS, N64, Dreamcast, PSP and GameCube) take 6.0 MiB and 2.2 MiB compressed, so an IPA grows by about that much
 (0.7.1 without them: 23,005,082 bytes). Measured on the unsigned frameworks (2026-12-25), not on a
 signed IPA.
 
@@ -621,7 +625,8 @@ There is no Linux package. With the packages listed above (the launcher also nee
 ```sh
 cargo build --release -p nostyra-runner -p nostyra-snes -p nostyra-nes -p nostyra-gb \
   -p nostyra-gba -p nostyra-sega -p nostyra-atari -p nostyra-lynx -p nostyra-psx \
-  -p nostyra-nds -p nostyra-n64 -p nostyra-dreamcast -p nostyra-psp -p nostyra-gamecube
+  -p nostyra-nds -p nostyra-n64 -p nostyra-dreamcast -p nostyra-psp -p nostyra-gamecube \
+  -p nostyra-ps2
 cd apps/launcher && npm ci && npx tauri build --no-bundle
 ../../target/release/nostyra-launcher
 ```
@@ -633,7 +638,7 @@ dev server at `localhost:1420`.
 ### Nostyra's own cores in a release
 
 The cores written for Nostyra (GPL-3.0-or-later) are built from this repository and ship inside the
-desktop, Android and iOS apps; all other desktop cores are downloaded on first use. `scripts/own-cores.txt` lists them, one
+desktop, Android and iOS apps and with Nostyra Online; all other desktop cores are downloaded on first use. `scripts/own-cores.txt` lists them, one
 `<cargo package> <library stem>` per line (a third word, `jit`: not for iOS, or `desktop`: only for the desktop app), and the packaging scripts build, copy and count what it
 lists. Everything else a new core needs is in the [code standards](code-standards.md#own-emulation-cores)
 ("Adding a finished core to the apps"). The launcher looks beside its executable, then in
@@ -641,22 +646,25 @@ lists. Everything else a new core needs is in the [code standards](code-standard
 
 | Core | Library stem | arm64 (bytes) | macOS universal (bytes) |
 | --- | --- | ---: | ---: |
-| Nostyra SNES | `nostyra_snes_libretro` | 1,126,880 | 2,372,064 |
-| Nostyra NES | `nostyra_nes_libretro` | 686,944 | 1,375,072 |
-| Nostyra GB | `nostyra_gb_libretro` | 535,344 | 1,076,016 |
-| Nostyra GBA | `nostyra_gba_libretro` | 768,032 | 1,554,464 |
-| Nostyra Sega | `nostyra_sega_libretro` | 1,911,712 | 3,763,104 |
-| Nostyra Atari | `nostyra_atari_libretro` | 840,768 | 1,709,120 |
-| Nostyra Lynx | `nostyra_lynx_libretro` | 516,352 | 1,040,640 |
-| Nostyra PS1 | `nostyra_psx_libretro` | 1,168,432 | 2,348,080 |
-| Nostyra DS | `nostyra_nds_libretro` | 926,400 | 1,893,056 |
-| Nostyra N64 | `nostyra_n64_libretro` | 741,936 | 1,528,368 |
-| Nostyra Dreamcast | `nostyra_dreamcast_libretro` | 1,391,824 | 2,866,384 |
-| **Total** | | **10,614,624** | **21,526,368** |
+| Nostyra SNES | `nostyra_snes_libretro` | 1,127,520 | 2,372,704 |
+| Nostyra NES | `nostyra_nes_libretro` | 687,776 | 1,375,904 |
+| Nostyra GB | `nostyra_gb_libretro` | 553,920 | 1,110,976 |
+| Nostyra GBA | `nostyra_gba_libretro` | 768,816 | 1,555,248 |
+| Nostyra Sega | `nostyra_sega_libretro` | 1,912,112 | 3,763,504 |
+| Nostyra Atari | `nostyra_atari_libretro` | 841,248 | 1,709,600 |
+| Nostyra Lynx | `nostyra_lynx_libretro` | 517,008 | 1,041,296 |
+| Nostyra PS1 | `nostyra_psx_libretro` | 1,212,976 | 2,441,776 |
+| Nostyra DS | `nostyra_nds_libretro` | 943,264 | 1,909,920 |
+| Nostyra N64 | `nostyra_n64_libretro` | 742,240 | 1,528,672 |
+| Nostyra Dreamcast | `nostyra_dreamcast_libretro` | 1,416,848 | 2,907,792 |
+| Nostyra PSP | `nostyra_psp_libretro` | 4,796,032 | 9,645,696 |
+| Nostyra GameCube | `nostyra_gamecube_libretro` | 7,082,256 | 14,291,216 |
+| Nostyra PS2 | `nostyra_ps2_libretro` | 6,896,416 | 14,007,072 |
+| **Total** | | **29,498,432** | **59,661,376** |
 
-Measured on macOS with release builds of `dev` (version 0.7.1), before signing (2026-12-25; DS, N64 and Dreamcast 2026-12-26). Nostyra PSP is not measured yet.
+Measured on macOS with release builds of `dev` (version 0.8.0), before signing (2026-12-28).
 
-On Android (ARM64) the first eight cores (without DS, N64, Dreamcast and PSP) take 8,061,168 bytes stripped. They add about 2.6 MiB to a release
+On Android (ARM64) the first eight cores (without DS, N64, Dreamcast, PSP and GameCube) take 8,061,168 bytes stripped. They add about 2.6 MiB to a release
 APK or AAB (measured by compressing the stripped libraries, not from a signed release). All use 16 KB pages; check a build with
 `llvm-readelf -lW <library> | grep LOAD` (last column `0x4000`).
 
@@ -733,10 +741,10 @@ in the devtools console to insert fake games (capped at 5 000, re-runnable). Rem
 `seed-library` folder in Settings to clean up. Release builds return an error.
 
 ## Branch model
-- **`dev`** — all daily work (local only, never pushed). Full commit history lives here.
+- **`dev`** — all daily work, pushed to GitHub. Full commit history lives here.
 - **`main`** — one commit per release, pushed to GitHub together with the release tag (`v<major>.<minor>.<patch>`). Each release commit has exactly dev's tree at release time and the previous release as parent (the first release, v0.1.0, has none).
-- Other local branches (`spike/*`, `hd-remaster`) are never pushed.
-- CI (`.github/workflows/ci.yml`) runs on pushes to `main` and on pull requests.
+- Other local branches (`core/*`, `spike/*`, `hd-remaster`) are never pushed.
+- CI (`.github/workflows/ci.yml`) starts only by hand (`workflow_dispatch`), never on a push or a pull request; the local gates below replace it.
 - A pull request on GitHub targets `main`; bring its change into `dev` by hand (cherry-pick / re-apply), then it ships with the next release.
 
 ## Releasing a version
@@ -744,14 +752,12 @@ in the devtools console to insert fake games (capped at 5 000, re-runnable). Rem
    - `Cargo.toml` → `[workspace.package] version`
    - `apps/launcher/src-tauri/tauri.conf.json` → `version`
    - `apps/launcher/package.json` → `version`
-2. Write `docs/release-notes-v<version>.md` (features, systems Stable/Experimental, known limitations, privacy, reporting bugs) and add a `docs/project-changelog.md` entry. Replace the entries of the app's What's New page in `apps/launcher/src/lib/whats-new-entries.ts` with what changed since the last release (`npm test` fails while its version is not the one in `package.json`). Commit on `dev`.
+2. Write `docs/release-notes-v<version>.md` (only what changed since the last release) and add a `docs/project-changelog.md` entry. Replace the entries of the app's What's New page in `apps/launcher/src/lib/whats-new-entries.ts` with what changed since the last release (`npm test` fails while its version is not the one in `package.json`). Commit on `dev`.
 3. Run the gates (fmt, clippy `-D warnings`, workspace tests, `npm test`, `npm run typecheck` + `npm run build`).
 4. `powershell -File scripts/release.ps1 <version>` — checks the branch, a clean tree, the three versions and the release notes; creates the release commit on `main` with `git commit-tree` (never conflicts; deletions carry over) and the annotated tag `v<version>`. It never pushes.
-5. Build the zip: `powershell -File scripts/build-portable.ps1` (needs `cargo-about` installed and `npm ci` in `apps/launcher`; `dev` has the same tree as the release commit, so the zip matches the tagged source as GPL-3.0 requires). The Google Drive OAuth client (`NOSTYRA_GOOGLE_CLIENT_ID` / `NOSTYRA_GOOGLE_CLIENT_SECRET`, a Google "Desktop app" client of the published Nostyra project, scope `drive.file`) must be in the user environment: the script embeds it at build time and warns when it is missing (that build then has no Google Drive); check with `Select-String -Path target
-elease
-ostyra-launcher.exe -Pattern apps.googleusercontent.com -SimpleMatch -Quiet` style search of the exe. Never commit the client secret (GitHub push protection flags `GOCSPX-`).
+5. Build the zip: `powershell -File scripts/build-portable.ps1` (needs `cargo-about` installed and `npm ci` in `apps/launcher`; `dev` has the same tree as the release commit, so the zip matches the tagged source as GPL-3.0 requires). The Google Drive OAuth client (`NOSTYRA_GOOGLE_CLIENT_ID` / `NOSTYRA_GOOGLE_CLIENT_SECRET`, a Google "Desktop app" client of the published Nostyra project, scope `drive.file`) must be in the user environment: the script embeds it at build time and warns when it is missing (that build then has no Google Drive); check with `Select-String -Path target\release\nostyra-launcher.exe -Pattern apps.googleusercontent.com -SimpleMatch -Quiet` style search of the exe. Never commit the client secret (GitHub push protection flags `GOCSPX-`). On a Mac, `bash scripts/release-macos.sh` builds the DMG ([macOS app and DMG](#macos-app-and-dmg)) and takes the same two variables.
 6. Push only main and the tag: `git push origin main v<version>`.
-7. GitHub → Releases → Draft a new release → tag `v<version>`, paste the release notes, attach `dist/Nostyra-<version>-windows-x64-portable.zip`, publish.
+7. GitHub → Releases → Draft a new release → tag `v<version>`, paste the release notes, attach `dist/Nostyra-<version>-windows-x64-portable.zip` and `dist/Nostyra-<version>-macos-universal.dmg`, publish.
 
 ## If something went wrong before pushing
 The release commit and tag exist only locally until step 6: delete the tag (`git tag -d v<version>`) and move `main` back (`git update-ref refs/heads/main <previous release commit>`), fix on `dev`, run the script again.
@@ -775,7 +781,7 @@ project on Vercel** — never by Git-triggered builds or GitHub Actions.
 Online co-op (M20) needs one small self-hosted service: the signaling server (`apps/netplay-server`)
 plus coturn (STUN / TURN), deployed with Docker on the VPS that already serves other sites through
 nginx. The desktop app defaults to `wss://netplay.nostyra.com` (`NETPLAY_DEFAULT_SERVER_URL`; a build
-can override it with the build-time env `NOSTYRA_NETPLAY_SERVER`, a user under Settings → Netplay →
+can override it with the build-time env `NOSTYRA_NETPLAY_SERVER`, a user under Settings → Online → Netplay →
 Advanced). Files: `deploy/netplay-server/` (its `README.md` is the short version of this section);
 first-time VPS preparation (Docker, DNS, firewall, certbot placeholder vhost) is the plan's
 `vps-prep-guide.md` (local, under `plans/`). It is never part of the portable zip and has nothing
@@ -815,8 +821,7 @@ sh ~/nostyra/scripts/netplay-server-smoke.sh https://netplay.nostyra.com
 NETPLAY_SMOKE_TURN=1 sh ~/nostyra/scripts/netplay-server-smoke.sh https://netplay.nostyra.com
 ```
 If the other vhosts are IPv4 only, drop the two `listen [::]:…` lines of the snippet. After the
-deploy, open the other sites once to make sure they still serve. Until a release carries
-`deploy/netplay-server/` on `main`, copy the repo to the VPS instead of cloning.
+deploy, open the other sites once to make sure they still serve.
 
 ### Environment (`.env`, git-ignored, never committed)
 | Variable | Default | Meaning |

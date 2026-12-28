@@ -53,10 +53,10 @@ have about 29, 37 and 48 MB each and stay on the phone. Their in-game saves sync
 of [Nostyra GameCube](#nostyra-gamecube-experimental) (not Dolphin's save files), and the saves of a PSP game. A PSP save has several files, and they always move together. Updates and add-ons (DLC) of PSP
 games sync between computers only. When you first turn cloud saves on on a phone, the PSP saves already on it are
 copied into those of the account.
-Resume points, web states and save states for other systems are excluded on mobile. PS2 memory cards sync with any PS2 game
-through Google Drive or Local folder. Per-game settings and files over 256 MiB do not sync. A save changed on both devices opens a dialog
-(**This PC** / **Cloud** / **Play without syncing**); the other copy goes to `<data folder>/cloud/backups/` (last 5 per
-game). Builds from source get Google Drive only
+Resume points, web states and the states of all other cores are excluded on mobile. PCEE2's PS2 memory cards sync with
+any PS2 game through Google Drive or Local folder. Per-game settings and files over 256 MiB do not sync. A save
+changed on both devices opens a dialog (**This PC** / **Cloud** / **Play without syncing**); the other copy goes to
+`<data folder>/cloud/backups/` (last 5 per game). Builds from source get Google Drive only
 when `NOSTYRA_GOOGLE_CLIENT_ID` / `NOSTYRA_GOOGLE_CLIENT_SECRET` (desktop) or `NOSTYRA_GOOGLE_IOS_CLIENT_ID` (iOS) are set at build
 time. **Sign out** removes the sign-in on this device. To disconnect all devices, remove Nostyra's access in Google Account → Security → Third-party apps & services.
 
@@ -75,28 +75,29 @@ Only Nostyra understands the folder format. Mobile skips games it cannot play.
 ## Nostyra Online (web edition)
 
 The same launcher in the browser at **https://nostyra.com/play**: pick your ROM folder, browse the library
-and play in the page through [EmulatorJS](https://emulatorjs.org) 4.2.3 (self-hosted, GPL-3.0) or, if you choose them,
-through Nostyra's own cores. Nothing is
+and play in the page on Nostyra's own cores or, if you choose them, on those of
+[EmulatorJS](https://emulatorjs.org) 4.2.3 (self-hosted, GPL-3.0). Nothing is
 uploaded: the site is static files, your ROMs and saves stay on your computer.
 
 - **Browsers:** desktop **Chrome or Edge** 122+ (Opera usually works). It needs the File System Access folder
   picker: Firefox, Safari, phones and tablets get a "use Chrome or Edge on a computer" page; Brave ships the
   picker turned off (turn on `brave://flags/#file-system-access-api`, restart Brave).
 - **Systems:** NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, Mega Drive / Genesis, Master System,
-  Game Gear, SG-1000, PlayStation (multi-disc `.m3u`: disc 1 only; prefer `.chd` for big discs), Atari 2600,
-  Atari 7800, Atari Lynx (save states only: the Lynx cartridge EEPROM is not synced with the desktop), Nintendo 64,
-  Nintendo DS, Dreamcast (not `.cdi`), PSP and GameCube (not `.wia` and `.elf`). Games of other systems in the folder are counted ("N games need the desktop
-  app") but not listed: PlayStation 2, Wii and Dreamcast `.cdi` images need the desktop app.
+  Game Gear, SG-1000, PlayStation (multi-disc `.m3u`: disc 1 only; with PCSX ReARMed prefer `.chd` for big discs),
+  Atari 2600, Atari 7800, Atari Lynx (with Handy, save states only: the cartridge EEPROM is not synced with the
+  desktop), Nintendo 64, Nintendo DS, Dreamcast (not `.cdi`), PSP and GameCube (not `.wia` and `.elf`). Games of other
+  systems in the folder are counted ("N games need the desktop app") but not listed: PlayStation 2, Wii and Dreamcast
+  `.cdi` images need the desktop app.
 - **Nintendo 64, Nintendo DS, Dreamcast, PSP and GameCube** play on Nostyra's own cores; there is no other core to choose in the
   browser. Some Dreamcast games are [too heavy for full speed](#nostyra-dreamcast-experimental) there, and PSP games have
   [limits](#nostyra-psp-experimental) of their own. GameCube games need [WebGPU](#nostyra-gamecube-experimental) and a fast computer. On the DS the mouse, a finger or a pen touches the lower screen, and the bar with the buttons is at the top. Not in the
   browser: closing the lid of the DS, rumble and the core options of the desktop's pause menu.
-- **Nostyra's own cores (Experimental):** Settings → Emulation → Core per system offers our core beside the EmulatorJS
-  one for the 13 other systems. In-game saves go on in both; before the first switch they are copied to
+- **Nostyra's own cores (Experimental)** play by default. For the 13 other systems, Settings → Emulation → Core per
+  system offers the EmulatorJS core beside ours. In-game saves go on in both; before the first switch they are copied to
   `<file>.before-import-<core>`. With our cores the browser and the desktop app also share **save states** and the
   resume point, PlayStation memory card 2, the four Dreamcast cards, the saves of PSP games and Lynx cartridge saves, if both use the same Data folder and the same
   core. The choice itself is shared as well: what you pick in the desktop app also plays here (on the Nintendo 64, the DS,
-  the Dreamcast and the PSP the browser always plays our core). Discs start at once,
+  the Dreamcast, the PSP and the GameCube the browser always plays our core). With our cores discs start at once,
   because only the parts the game asks for are read. The bar at the bottom (move the mouse) has Pause, Save state,
   Load state, Reset, Mute and Full screen. Not yet: changing discs, rumble.
 - **Data folder (saves, settings, controls, BIOS):** the first run asks where to keep it — **browser
@@ -115,9 +116,9 @@ uploaded: the site is static files, your ROMs and saves stay on your computer.
   once the desktop has scanned that ROM; a desktop app of v0.2.0 or earlier discards those browser play
   records, so update it first.
 - **Desktop app only** (shown disabled): core downloads, shaders, scaling modes, run-ahead, rewind,
-  RetroAchievements, logs and bug reports, show in folder, memory-card import, PlayStation memory card 2 (except
-  with Nostyra PS1), the F2 slot picker. **Play online** shows on the same games as in the desktop app, but it only opens a notice
-  ("Online co-op is available in the Nostyra desktop app only") with a link to https://nostyra.com/download/.
+  RetroAchievements, logs and bug reports, show in folder, memory-card import, PlayStation memory card 2 with
+  PCSX ReARMed, the F2 slot picker. **Play online** shows on the same games as in the desktop app, but it only opens a
+  notice ("Online co-op is available in the Nostyra desktop app only") with a link to https://nostyra.com/download/.
 - **Do not play the same game in the browser and the desktop app at the same time:** the last one to save
   wins (PSP saves are [kept beside each other](#nostyra-psp-experimental) instead). In-game saves are written every 30 s
   while playing and on Exit game, so closing the tab mid-game can lose up to the last 30 s of in-game progress. PSP
@@ -218,8 +219,9 @@ files (see [Sega](#sega-mega-drive-master-system-game-gear-sg-1000)), Nintendo 6
 [Atari](#atari-2600-7800-and-lynx); a loose `.bin` counts as Atari 2600 / 7800 only when the bundled DAT knows
 it) and PlayStation 2 discs (see [PlayStation 2](#sony-playstation-2)). Moving a ROM to
 another folder or renaming it keeps its play time, favorite, edited metadata, saves and
-per-game settings. No emulator core is needed up front: the first Play of a system offers
-to download its core (also in Settings → Emulator cores).
+per-game settings. No emulator core has to be downloaded: Nostyra's own cores come with the app. If you
+[choose another core](#choosing-an-emulator-core-experimental) on desktop, the first Play with it offers the download
+(also in Settings → Emulator cores).
 
 On desktop, choose **Delete game** in a Library card's menu or on the game's **Detail** page.
 The confirmation lists the ROM files that will be permanently deleted. Related disc files are
@@ -324,10 +326,10 @@ at start (≈ 0.3–1 s in release, picture kept meanwhile).
 Run-ahead (`latency.run_ahead_frames` = 1 or 2) hides 1–2 frames of the game's own
 input lag by emulating ahead and rolling back each frame (single instance); it is off
 while fast-forwarding, rewinding or in the menu, and refused (with rewind) for cores whose save
-states are incomplete or not frame-exact (Nintendo 64 with Mupen64Plus-Next, Dreamcast, PSP, GameCube, Wii, PlayStation 2); the pause menu shows the reason. On the
-Nintendo DS with melonDS DS run-ahead is allowed but too heavy for most PCs (one run-ahead frame costs about 18 ms, more than a
-whole 60 Hz frame), so expect dropped frames; rewind works normally.
-`--print-config` prints the effective settings as JSON (after the core and ROM load;
+states are incomplete, not frame-exact or too large (Nintendo 64 with Mupen64Plus-Next, Dreamcast, PSP, GameCube, Wii,
+PlayStation 2); the pause menu shows the reason. On the Nintendo DS with melonDS DS run-ahead is allowed but too heavy
+for most PCs (one run-ahead frame costs about 18 ms, more than a whole 60 Hz frame), so expect dropped frames; rewind
+works normally. `--print-config` prints the effective settings as JSON (after the core and ROM load;
 the core may print its own text after it) and exits.
 
 Launcher mode: `--ipc` (JSON events on stdout + a pending play-session file under
@@ -366,7 +368,7 @@ and the GameCube have only the Nostyra core there.
   Nostyra cores come with the app; on desktop the other cores are downloaded the first time you play with them.
   The **(i)** beside the notice explains why Nostyra has cores of its own and what to expect of them.
 - **When Play asks**: with a resume point, as always. Without one it asks for the core if **Resume** (Settings →
-  Emulation) is set to ask, or if the other core has kept save states of the game. If it is set to never resume, and in
+  Gameplay) is set to ask, or if the other core has kept save states of the game. If it is set to never resume, and in
   achievement hardcore, the game starts at once.
 - **If you played before these cores became the default**: a system for which you never chose a core now plays on the
   Nostyra core. Your in-game saves go on there, with the exceptions below. Your save states and resume points are kept
@@ -491,8 +493,8 @@ The fullscreen shortcut (F11 by default) still switches modes during play.
 Edit them in the launcher: Settings → Controls (all games) or a game's Detail →
 Settings → Controls (per game: each button or shortcut is "Default" or overridden).
 Pick Keyboard or Gamepad, click Add and press the key or pad button (Esc cancels).
-Each game button and each of the 8 shortcuts (pause menu, save / load state,
-previous / next slot, fullscreen, fast-forward hold, rewind hold) takes up to two
+Each game button and each of the 9 shortcuts (pause menu, save state, select slot, load state,
+fullscreen, fast-forward hold, rewind hold, Turbo A, Nintendo DS lid) takes up to two
 inputs. An input already used on the same device moves to the new action ("Z removed
 from B"), so the launcher never creates a conflict. Changes apply the next time a
 game starts. Gamepad inputs are stored by position (south, east, …) and shown with
@@ -508,9 +510,10 @@ gamepad default because the pad's own sticks feed the analog axes); Dreamcast ha
 which is C on the Mega Drive, B on the Dreamcast, ○ on the PSP, Circle on the PlayStation 2, A on the GameCube and Wii, Button 2 on the Atari 7800 and nothing on the Nintendo 64 and Atari 2600.
 L2 / R2 sit on the gamepad triggers by default. In a PlayStation, PlayStation 2, Dreamcast, GameCube, Wii or Atari 2600 game the triggers press L2 / R2 (GameCube: analog L / R; Wii: shakes; 2600: difficulty B) and
 the fast-forward / rewind hold shortcuts give them up (silently, unless you rebound those shortcuts
-yourself — then Controls shows a notice); on the Nintendo 64 the left trigger is Z (rewind is off there
-anyway) and the right trigger keeps fast-forward; on the DS the right trigger is touch (R2) and gives up
-fast-forward, the left trigger keeps rewind; in every other system (not PlayStation, PlayStation 2, Dreamcast, N64, DS, GameCube, Wii, Atari 2600) the triggers keep fast-forward /
+yourself — then Controls shows a notice); on the Nintendo 64 the left trigger is Z (hold the
+rewind key on the keyboard instead) and the right trigger keeps fast-forward; on the DS the right trigger is touch
+(R2) and gives up fast-forward, the left trigger keeps rewind; in every other system (not PlayStation, PlayStation 2,
+Dreamcast, N64, DS, GameCube, Wii, Atari 2600) the triggers keep fast-forward /
 rewind (the PSP has no triggers; rewind is off there).
 
 Fixed, never rebindable: Esc (keyboard) and Guide / PS (pad) open the pause menu and
@@ -530,9 +533,9 @@ thumb-slide support across buttons). Use the portrait toolbar or landscape rail
 buttons for Quick save, Quick load, Fast-forward (tap to toggle or hold while
 playing), Rewind (SNES, hold in the toolbar or open from the menu), and the
 in-game Menu sheet (Resume, Save state, Load state, Save slot picker with
-thumbnails and timestamps, Game speed `0.5x`–`10x`, and Exit). SNES and Sega
-save states use the shared desktop/Android slot format and appear in the
-launcher's Save states tab. On PlayStation, toggle **ANALOG** in the toolbar or
+thumbnails and timestamps, Game speed `0.5x`–`10x`, and Exit). Save states of the
+Nostyra cores, Snes9x and Genesis Plus GX use the shared desktop/Android slot format
+and appear in the launcher's Save states tab. On PlayStation, toggle **ANALOG** in the toolbar or
 in-game menu to switch between digital and DualShock analog mode with dual
 on-screen sticks (tap a stick for L3/R3). Connecting a Bluetooth MFi, Xbox, or
 PlayStation controller maps buttons, L3/R3, and both analog thumbsticks
@@ -556,9 +559,9 @@ continues without asking (unless there is a warning), `never` always starts norm
 in-game saves and the resume point. The dialog warns, and focuses Start fresh, when
 the in-game save (`save.srm`; with Nostyra PS1 also memory card 2) is newer than the resume point, the patch file
 changed, or the core version changed. With Nostyra PS1, Continue also takes both memory cards back to the time of the
-resume point: [what that means](#nostyra-ps1-experimental). A resume point the game cannot load (GameCube / Wii: made by another Dolphin
-version, or on another disc or revision of the game) shows the reason and only Start fresh. Turn saving off with `resume.auto_save = false`
-(Settings → Gameplay defaults, or per game).
+resume point: [what that means](#nostyra-ps1-experimental). A resume point the game cannot load (for example with
+Dolphin: made by another Dolphin version, or on another disc or revision of the game) shows the reason and only Start
+fresh. Turn saving off with `resume.auto_save = false` (Settings → Gameplay defaults, or per game).
 
 ### RetroAchievements
 
@@ -618,7 +621,7 @@ Nintendo 64, Dreamcast, PSP, Nintendo DS, Atari 2600, Atari 7800 and Atari Lynx.
   - Titles in Chinese, Japanese or Korean show boxes (□) for those characters: the bundled font covers Latin,
     Greek and Cyrillic only.
   - Copier `.smd` Mega Drive dumps are not recognised by RA (it knows the raw `.md` / `.gen` dumps).
-  - SNES SA-1 games: achievements on the SA-1's own RAM may not work (Snes9x exposes no memory map; Nostyra
+  - SNES SA-1 games: achievements on the SA-1's own RAM may not work (neither core exposes a memory map; Nostyra
     reads its main RAM and save RAM).
   - The launcher shows your points only right after logging in (not after a restart).
   - Offline: a disc swap keeps the previous disc's set (the new disc is not looked up); the cached set is the
@@ -629,7 +632,7 @@ Nintendo 64, Dreamcast, PSP, Nintendo DS, Atari 2600, Atari 7800 and Atari Lynx.
 
 ### Online co-op (netplay)
 
-Play a game together over the internet (desktop app, Windows). Every PC runs the same game with the same
+Play a game together over the internet (desktop app). Every PC runs the same game with the same
 core; only button presses travel, and **rollback** hides the network delay: each PC runs ahead with a guess of
 the others' input and quietly corrects itself when the real input arrives. No port forwarding is needed: PCs
 connect directly when they can and through the Nostyra relay server when they cannot (strict NAT, CGNAT).
@@ -687,24 +690,25 @@ Systems:
 | PlayStation (PCSX ReARMed) | **Experimental** — may desync | 4 (Multitap on port 1) |
 | Atari 7800 (ProSystem) | **Experimental** | 2 |
 | Atari Lynx (Nostyra Lynx) | **Experimental** | 1 player, others watch |
-| Every other system with a Nostyra core (Nostyra SNES, NES, GB, GBA, Sega, Atari, PS1) | **Experimental** | As with the system's default core above |
+| Every other system with a Nostyra core (Nostyra SNES, NES, GB, GBA, Sega, Atari, PS1) | **Experimental** | As with the system's other core above |
 | Nintendo 64 (Nostyra N64) | **Experimental** | 4 |
 | Atari Lynx (Handy), Nintendo DS (both cores) | No (not rollback-safe / too slow to roll back; with Nostyra DS the pen would not reach the other player) | — |
 | Nintendo 64 (Mupen64Plus-Next), Dreamcast (Flycast), PSP (PPSSPP), GameCube and Wii (Dolphin), PlayStation 2 (PCEE2) | No | — |
 | Dreamcast (Nostyra Dreamcast), PSP (Nostyra PSP), GameCube and Wii (Nostyra GameCube), PlayStation 2 (Nostyra PS2) | No (their save states are too large to roll back) | — |
 
 Known limits (v1): no joining after the host pressed Start; no reconnect (a dropped player rejoins a new room);
-GL systems are not supported; PlayStation, Atari 7800 and all Nostyra cores are Experimental; GB / GBC / GBA, Game Gear and Lynx rooms have one player
-(the second seat of a 2-player room has nothing to drive); a Game Boy game that reads the real-time clock may
-drift out of sync (use Resync); the netplay HUD is hidden while achievement pop-ups are on screen; hardcore achievements are off; Windows desktop only — the web edition has no
+cores that need OpenGL are not supported; PlayStation, Atari 7800 and all Nostyra cores are Experimental; GB / GBC /
+GBA, Game Gear and Lynx rooms have one player (the second seat of a 2-player room has nothing to drive); a Game Boy
+game that reads the real-time clock may drift out of sync (use Resync); the netplay HUD is hidden while achievement
+pop-ups are on screen; hardcore achievements are off; desktop only — the phone apps and the web edition have no
 Play online; the waiting room and HUD draw nicknames with a basic font (non-Latin letters show as `?`).
 
 ## Systems
 
 ### PlayStation
 
-Played by **PCSX ReARMed** (on desktop offered for download on the first Play, or in Settings → Emulator cores; Android
-and iOS include it). You can choose [Nostyra PS1](#nostyra-ps1-experimental) instead.
+Played by [Nostyra PS1](#nostyra-ps1-experimental) unless you choose **PCSX ReARMed** (on desktop offered for download on
+the first Play with it, or in Settings → Emulator cores; Android and iOS include it).
 
 - **Game files**: Redump `.cue` + `.bin` tracks (keep them together; the `.cue` is the game, its track
   files are hidden from the library), a single `.bin` or `.iso`, `.chd`, PS1 classic `EBOOT.PBP`. A
@@ -720,9 +724,9 @@ and iOS include it). You can choose [Nostyra PS1](#nostyra-ps1-experimental) ins
 - **Identification**: the first data track's SHA1 against the Redump DAT gives the official title; a
   disc that matches only by its boot serial (translations, hacks, other dumps) keeps its file name as
   title but gets the DAT's region, artwork and metadata. `.chd` / `.pbp` match by serial only.
-- **BIOS**: not needed — the core's built-in HLE BIOS runs most games. Some games need a real BIOS (PCSX ReARMed only; Nostyra PS1 always uses its own):
-  Settings → BIOS → **Add BIOS file…** copies a BIOS you dumped from your own console into
-  `<data>/system/` (known dumps get the name the core looks for, e.g. `scph1001.bin`) and shows what
+- **BIOS**: not needed. Nostyra PS1 always uses its own. PCSX ReARMed's built-in HLE BIOS runs most games; for those
+  that need a real one with that core: Settings → BIOS → **Add BIOS file…** copies a BIOS you dumped from your own
+  console into `<data>/system/` (known dumps get the name the core looks for, e.g. `scph1001.bin`) and shows what
   each region (JP / US / EU) boots. One BIOS of any region is used for every disc. Nostyra never
   includes or downloads BIOS files.
 - **Memory cards**: card 1 is the game's `save.srm` (128 KiB raw card, same format as ePSXe `.mcr`,
@@ -769,10 +773,11 @@ plays the same game files as PCSX ReARMed, which you can choose if a game does n
 
 ### Sega (Mega Drive, Master System, Game Gear, SG-1000)
 
-Played by **Genesis Plus GX** (non-commercial licence). The desktop app offers it
-on the first Play or in Settings → Emulator cores. No BIOS is needed.
-The Android beta bundles the same Genesis Plus GX core and can load compatible desktop
-[save states](deployment-guide.md#playing-on-android) in slots 0–9 and vice versa.
+Played by **Nostyra Sega** unless you choose **Genesis Plus GX** (non-commercial licence;
+[how to switch](#choosing-an-emulator-core-experimental)). The desktop app offers Genesis Plus GX for download on the
+first Play with it or in Settings → Emulator cores. No BIOS is needed.
+Android and iOS include both cores and can load the desktop
+[save states](deployment-guide.md#playing-on-android) of the same core in slots 0–9 and vice versa.
 To share slots, use Google Drive or Local folder on both devices and enable **Also sync save states** on desktop.
 
 - **Game files**: Mega Drive / Genesis `.md` (No-Intro), `.gen`, `.smd` (copier dumps) and `.bin`;
@@ -785,23 +790,25 @@ To share slots, use Google Drive or Local folder on both devices and enable **Al
   same-name `.cue` stays a game.
 - **Identification**: `.smd` files are de-interleaved before hashing, so they match the No-Intro entry
   of the raw dump and share its saves. 32X games (`.bin` with `SEGA 32X`) are listed as Mega Drive but
-  do not run (Genesis Plus GX has no 32X); Sega CD discs are not supported yet.
-- **Saves**: battery RAM / EEPROM in `save.srm`; the core saves up to the last used byte, so the file
-  may be small (a few bytes for some games). A game that never touched its save memory writes none.
-- **Soft patches** (`.ips` / `.ups` / `.bps` beside the ROM) work: the patched ROM is handed to the
-  core as a short temporary file. Patches are made for raw dumps — patching an `.smd` breaks the game.
-  ROM paths of 256 characters or more play the same way (the core cannot open such paths itself).
+  do not run (neither core has a 32X); Sega CD discs are not supported yet.
+- **Saves**: battery RAM / EEPROM in `save.srm`. Genesis Plus GX saves up to the last used byte, so its file
+  may be small (a few bytes for some games), and writes none for a game that never touched its save memory.
+- **Soft patches** (`.ips` / `.ups` / `.bps` beside the ROM) work: Genesis Plus GX gets the patched ROM
+  as a short temporary file. Patches are made for raw dumps — patching an `.smd` breaks the game.
+  ROM paths of 256 characters or more play the same way (that core cannot open such paths itself).
 - **Pads**: 6-button games get X / Y / Z / Mode automatically (from the cartridge header); other games
   use a 3-button pad.
-- Not yet: Sega CD, 32X, Pico, light guns / mouse / multitap, core options (region, overscan, FM sound
-  chip), `.68k` / `.sgd` / `.mdx` / `.bms`.
+- Not yet: Sega CD, 32X, Pico, light guns / mouse, multitap outside [online rooms](#online-co-op-netplay), core
+  options (region, overscan, FM sound chip), `.68k` / `.sgd` / `.mdx` / `.bms`.
 
 ### Nintendo 64
 
-Played by **Mupen64Plus-Next** (GPL-2.0-or-later; offered for download on the first Play, or Settings → Emulator
-cores). No BIOS is needed.
+Played by [Nostyra N64](#nostyra-n64-experimental) unless you choose **Mupen64Plus-Next** (desktop only,
+GPL-2.0-or-later; offered for download on the first Play with it, or Settings → Emulator cores). No BIOS is needed. The
+game files, soft patches and button layout below are the same for both cores; everything else describes
+Mupen64Plus-Next.
 
-- **Needs OpenGL 3.3**: the core draws with the GPU (GLideN64) into a hidden OpenGL context; the picture is read
+- **Needs OpenGL 3.3**: Mupen64Plus-Next draws with the GPU (GLideN64) into a hidden OpenGL context; the picture is read
   back and shown like every other system (shaders, thumbnails and fullscreen work the same). A PC without OpenGL
   3.3 gets "This system needs OpenGL 3.3 graphics — update the graphics driver." (runner exit code 6).
 - **Game files**: `.z64` (No-Intro, big-endian), `.v64` (byte-swapped) and `.n64` (little-endian), 4 KiB to
@@ -811,7 +818,7 @@ cores). No BIOS is needed.
 - **Picture**: rendered at a fixed 960×720 (4:3); the window opens 720 px high (at most 90 % of the screen).
 - **Saves**: one `save.srm` (296 960 bytes, the same layout as RetroArch) holds EEPROM, SRAM, Flash and the
   Controller Pak (memory pak) in port 1. Save states work (about 16 MiB each); **run-ahead and rewind are off**
-  for the Nintendo 64 (the core's states are not frame-exact; the pause menu says so). A state file of the wrong
+  with Mupen64Plus-Next (the core's states are not frame-exact; the pause menu says so). A state file of the wrong
   size is refused; a damaged state of the right size can hang the game (close the window and start fresh).
   Pause menu → Reset game takes about a second (the console resets through its NMI).
 - **Pads**: left stick = N64 stick, right stick = C-buttons, left trigger = Z, A / B on the pad's south / west
@@ -820,8 +827,8 @@ cores). No BIOS is needed.
 - **Soft patches** are applied to the file as it is: most patches are made for `.z64` dumps, so patch a `.z64`
   (a `.z64` patch on a `.v64` / `.n64` breaks the game).
 - The core keeps its settings file and the GLideN64 shader cache in `<data>/system/Mupen64plus/`.
-- Not yet: rumble pak, transfer pak, 64DD, texture packs, resolution / widescreen / core options, more than one
-  player, Vulkan (ParaLLEl-RDP).
+- Not yet with Mupen64Plus-Next: rumble pak, transfer pak, 64DD, texture packs, resolution / widescreen / core
+  options, more than one player, Vulkan (ParaLLEl-RDP).
 
 #### Nostyra N64 (experimental)
 
@@ -844,13 +851,15 @@ the web it is the only core of the system.
 
 ### Sega Dreamcast
 
-Played by **Flycast** (GPL-2.0-or-later; offered for download on the first Play, or Settings → Emulator cores).
-No BIOS is needed: Flycast's built-in HLE BIOS boots most games.
+Played by [Nostyra Dreamcast](#nostyra-dreamcast-experimental) unless you choose **Flycast** (desktop only,
+GPL-2.0-or-later; offered for download on the first Play with it, or Settings → Emulator cores). No BIOS is needed:
+Flycast's built-in HLE BIOS boots most games, and Nostyra Dreamcast needs no BIOS file either. The notes on OpenGL,
+BIOS, saves, pads and what is missing describe Flycast.
 
-- **Needs OpenGL 3.3**, like the Nintendo 64 (same message and exit code 6 without it). The picture is rendered
-  at 1280×960 (2× the console) and read back like every other system.
+- **Needs OpenGL 3.3**, like the Nintendo 64 with Mupen64Plus-Next (same message and exit code 6 without it). The
+  picture is rendered at 1280×960 (2× the console) and read back like every other system.
 - **Game files**: TOSEC `.gdi` + track files, Redump `.cue` + `(Track N).bin` files, `.chd` (GD-ROM or CD),
-  DiscJuggler `.cdi` (MIL-CD / self-boot) and `.m3u` playlists. A disc is recognised by its IP.BIN (`SEGA
+  DiscJuggler `.cdi` (MIL-CD / self-boot; Flycast only) and `.m3u` playlists. A disc is recognised by its IP.BIN (`SEGA
   SEGAKATANA`), never by its extension: a `.cue` / `.chd` / `.m3u` of a PlayStation game stays PlayStation. Track
   files are hidden; a missing track file is listed under "files not added" with its name. A `.cue` and a `.gdi` of
   the same tracks are one game: the `.gdi` is listed. `.bin` alone (Flycast
@@ -873,8 +882,8 @@ No BIOS is needed: Flycast's built-in HLE BIOS boots most games.
   so fast-forward / rewind hold stay on the keyboard.
 - **Multi-disc**: put the discs in an `.m3u` (one row); pause menu → Disc swaps when the game asks. Reset game
   reboots the first disc of the playlist.
-- Not yet: Naomi / Atomiswave, rumble (Purupuru), VMU screen and manager, keyboard / mouse / light gun, more than
-  two pads, internal resolution / widescreen / core options, Vulkan.
+- Not yet with Flycast: Naomi / Atomiswave, rumble (Purupuru), VMU screen and manager, keyboard / mouse / light gun,
+  more than two pads, internal resolution / widescreen / core options, Vulkan.
 
 #### Nostyra Dreamcast (experimental)
 
@@ -904,13 +913,14 @@ web it is the only core of the system.
 
 ### Sony PSP
 
-Played on desktop by **PPSSPP** (GPL-2.0-or-later; offered for download on the first Play, or Settings → Emulator cores).
-No BIOS is needed. Installing the core also downloads its system files (fonts, dialog images, compatibility
-table; one progress bar, all or nothing); the runner copies them into `<data>/system/PPSSPP/` before each start
-(again when a re-downloaded core brings new ones). Without them the game does not start: "PPSSPP system files are
-missing (…). Re-download the core in Settings → Cores." (exit code 3).
+Played by [Nostyra PSP](#nostyra-psp-experimental) unless you choose **PPSSPP** (desktop only, GPL-2.0-or-later; offered
+for download on the first Play with it, or Settings → Emulator cores). No BIOS is needed. The notes on OpenGL, save
+states, errors and what is missing describe PPSSPP. Installing PPSSPP also downloads its system files (fonts, dialog
+images, compatibility table; one progress bar, all or nothing); the runner copies them into `<data>/system/PPSSPP/`
+before each start (again when a re-downloaded core brings new ones). Without them the game does not start: "PPSSPP
+system files are missing (…). Re-download the core in Settings → Cores." (exit code 3).
 
-- **Needs OpenGL 3.3**, like the Nintendo 64 and Dreamcast (same message and exit code 6 without it). The
+- **Needs OpenGL 3.3**, like Mupen64Plus-Next and Flycast (same message and exit code 6 without it). The
   picture is rendered at 960×544 (2× the PSP screen), shown 16:9 (the core crops to 960×540) and read back like every other system.
 - **Game files**: UMD dumps as `.iso`, `.cso` (CISO v1) or `.chd` (made with `chdman createdvd`), and
   `EBOOT.PBP` (PSN games, homebrew), up to 8 GiB. A UMD is recognised by its content (`PSP GAME` volume or
@@ -931,7 +941,7 @@ missing (…). Re-download the core in Settings → Cores." (exit code 3).
   Right Shift = Select. The triggers keep fast-forward / rewind hold.
 - **Errors**: a disc that is not a PSP game started with `--system psp` fails with exit code 4; when the core stops
   (e.g. an unreadable game) the runner ends with exit code 5 and the core's last error line as the reason.
-- Not yet: a memory stick shared by all games, PSN DAT, ZSO / CSO v2 / DAX, UMD Video, multi-UMD playlists,
+- Not yet with PPSSPP: a memory stick shared by all games, PSN DAT, ZSO / CSO v2 / DAX, UMD Video, multi-UMD playlists,
   texture packs, cheats, ad-hoc / network play, internal resolution / core options, Vulkan / D3D11.
 
 #### Nostyra PSP (experimental)
@@ -982,10 +992,12 @@ web it is the only core of the system.
 
 ### Nintendo DS
 
-Played by **melonDS DS** (GPL-3.0-or-later; offered for download on the first Play, or Settings → Emulator
-cores; `scripts/fetch-melondsds-core.*` for development). No BIOS or firmware is needed: the core uses its
-built-in FreeBIOS and generated firmware (language English, user name "melonDS DS") and boots the game directly.
-The picture is drawn by the software renderer, so no OpenGL driver is needed.
+Played by [Nostyra DS](#nostyra-ds-experimental) unless you choose **melonDS DS** (desktop only, GPL-3.0-or-later;
+offered for download on the first Play with it, or Settings → Emulator cores; `scripts/fetch-melondsds-core.*` for
+development). Dumps, game files, identification and in-game saves are the same for both cores; the rest describes
+melonDS DS, and what is different with our core is under [Nostyra DS](#nostyra-ds-experimental). No BIOS or firmware
+is needed: melonDS DS uses its built-in FreeBIOS and generated firmware (language English, user name "melonDS DS") and
+boots the game directly. The picture is drawn by the software renderer, so no OpenGL driver is needed.
 
 - **Decrypted dumps only**: the built-in BIOS cannot boot a dump whose secure area is still encrypted. Use the
   No-Intro "Decrypted" set (what the bundled DAT lists). An encrypted dump is listed in the library (it is a DS
@@ -1021,8 +1033,8 @@ The picture is drawn by the software renderer, so no OpenGL driver is needed.
   newer in-game save made after that state is lost; keep that in mind before loading an old slot. Rewind works;
   run-ahead works but costs about 18 ms per frame (dropped frames on most PCs; leave it off). The stick touch
   cursor is not part of a state: after a load it stays where it was, and with run-ahead it moves faster.
-- **Memory**: the core keeps several copies of the game in memory, so a 512 MiB game needs about 2 GB of RAM.
-- Not yet: OpenGL renderer with up-scaling, your own BIOS / firmware (for encrypted dumps), DSi mode and
+- **Memory**: melonDS DS keeps several copies of the game in memory, so a 512 MiB game needs about 2 GB of RAM.
+- Not yet with melonDS DS: OpenGL renderer with up-scaling, your own BIOS / firmware (for encrypted dumps), DSi mode and
   DSiWare, GBA slot-2 games, a real microphone, rumble / sensors, Wi-Fi, the lid button, rotated / hybrid screen
   layouts, archives, Download Play / DSi DATs, `.dsv` save conversion, core options.
 
@@ -1032,7 +1044,7 @@ A Nintendo DS core written for Nostyra. On desktop it is the default, and melonD
 not run ([how to switch](#choosing-an-emulator-core-experimental)). On Android, iOS and the web
 it is the only core of the system.
 
-- **Decrypted `.nds` files only**, as with melonDS DS. No BIOS or firmware file is needed.
+- **Decrypted dumps only**, as with melonDS DS. No BIOS or firmware file is needed.
 - **In-game saves are shared** with melonDS DS, with a backup before the first switch. Save states are not.
 - **Loading a state takes the in-game save back, too**, as with melonDS DS.
 - **Controls** are those above. On desktop R3 swaps the upper and the lower screen; there is no view side by side.
@@ -1044,13 +1056,16 @@ it is the only core of the system.
 
 ### Nintendo GameCube and Wii
 
-Played by **Dolphin** (GPL-2.0-or-later; offered for download on the first Play, or Settings → Emulator cores;
-`scripts/fetch-dolphin-core.*` for development). Installing the core also downloads Dolphin's system files
-(`Dolphin.zip`, one progress bar, all or nothing); the runner copies them into `<data>/system/dolphin-emu/Sys/`
+Played by [Nostyra GameCube](#nostyra-gamecube-experimental) unless you choose **Dolphin** (desktop only,
+GPL-2.0-or-later; offered for download on the first Play with it, or Settings → Emulator cores;
+`scripts/fetch-dolphin-core.*` for development). Discs are identified in the same way for both cores. The rest of this
+section describes Dolphin; what is different with our core is under [Nostyra GameCube](#nostyra-gamecube-experimental)
+and [Wii games](#wii-games-with-nostyra-gamecube-experimental). Installing Dolphin also downloads Dolphin's system
+files (`Dolphin.zip`, one progress bar, all or nothing); the runner copies them into `<data>/system/dolphin-emu/Sys/`
 before each start, as for the PSP. No BIOS / IPL is needed: Dolphin boots discs with its built-in replacement
 (no GameCube boot animation) and has the Wii keys built in.
 
-- **Needs OpenGL 3.3**, like the Nintendo 64, Dreamcast and PSP (same message and exit code 6 without it). Without
+- **Needs OpenGL 3.3**, like Mupen64Plus-Next, Flycast and PPSSPP (same message and exit code 6 without it). Without
   it Dolphin would silently run with a black picture, so Nostyra stops with the message instead. The picture is
   rendered at the console's own size (1×, 640×528) and read back like every other system; a Wii game set to 16:9
   shows 16:9 and a normal window resizes to the new shape. Dolphin gets exactly OpenGL 3.3, so effects that need
@@ -1108,7 +1123,7 @@ before each start, as for the PSP. No BIOS / IPL is needed: Dolphin boots discs 
     row (they share one content id): play history / favourites may swap rows; saves are unaffected.
   - Windows CI runs no Dolphin save-state test (no OpenGL there); those run on Linux CI (llvmpipe) and on a PC
     with a GPU.
-- Not yet: dual-core CPU, Vulkan / D3D, newer OpenGL for Dolphin (bounding box), 2× internal resolution /
+- Not yet with Dolphin: dual-core CPU, Vulkan / D3D, newer OpenGL for Dolphin (bounding box), 2× internal resolution /
   upscaling / widescreen-hack settings, your own IPL, a memory card / NAND shared by all games, 4 players,
   GameCube pad in Wii games, Classic Controller / sideways Remote, aiming with the right stick, mouse buttons as
   A / B, a pointer for player 2, motion / rumble, real Wii Remotes, `.wad`, `.tgc`, NKit, cheats, Game Boy Advance
@@ -1189,18 +1204,21 @@ computer is as [above](#nostyra-gamecube-experimental).
 - **Loading a state takes the saves back, too**, also with Continue. A save state has about 100 MB, so ten slots and the
   resume point of one game can take 1.1 GB. Run-ahead and rewind are off.
 - **Speed**: on a Mac with an M4 Pro three games took 5 to 7 ms of the 16.7 ms that a picture may take.
-- **The core is young, so save in the game, too.** Three games were tried by a program that presses buttons, and nobody
-  has played one through. Not tried at all: Windows, Linux, Intel and AMD processors, European and Japanese discs.
+- **The core is young, so save in the game, too.** Three games were tried by a program that presses buttons. A game
+  was also played by hand on a Mac, for a few minutes, but nobody has played one through. Not tried at all:
+  Windows, Linux, Intel and AMD processors, European and Japanese discs.
 - Not there: the Classic Controller, the Remote's speaker, real Wii Remotes, the network, the Wii Menu, online play and
   achievements.
 
 ### Atari 2600, 7800 and Lynx
 
-Played by **Stella** (Atari 2600, GPL-2.0-or-later), **ProSystem** (Atari 7800, GPL-2.0-or-later) and **Handy** (Atari
-Lynx, zlib). The desktop app offers them on the first Play or in Settings → Emulator cores
-(`scripts/fetch-{stella,prosystem,handy}-core.*` for development). The Android beta includes them. No BIOS is needed: ProSystem
+Played by **Nostyra Atari** (2600 and 7800) and **Nostyra Lynx** unless you
+[choose](#choosing-an-emulator-core-experimental) **Stella** (Atari 2600, GPL-2.0-or-later), **ProSystem** (Atari 7800,
+GPL-2.0) or **Handy** (Atari Lynx, zlib). The desktop app offers those three for download on the first Play with them
+or in Settings → Emulator cores (`scripts/fetch-{stella,prosystem,handy}-core.*` for development); Android and iOS
+include them. No BIOS is needed: the Nostyra cores never use one, ProSystem
 starts cartridges directly and Handy has a built-in boot. A `7800 BIOS (U).rom` / `7800 BIOS (E).rom` or
-`lynxboot.img` you put in `<data>/system/` yourself is used by the core; Nostyra does not check or manage these
+`lynxboot.img` you put in `<data>/system/` yourself is used by ProSystem or Handy; Nostyra does not check or manage these
 files.
 
 - **Game files**: Atari 2600 `.a26` and `.bin` (2 KiB to 1 MiB); Atari 7800 `.a78` (with or without the A78
@@ -1229,20 +1247,22 @@ files.
   holds give way). 7800: B = Button 1, A = Button 2, X = Reset, Select, Start = Pause, L / R = left / right
   difficulty (A while held, B otherwise). Lynx: A, B, L = Option 1, R = Option 2, Start = Pause. Paddle,
   driving and keypad games play with the D-pad.
-- **Lynx screen**: vertical games are rotated automatically (from the cartridge header or Handy's database) and
-  a normal window resizes to the new shape; there is no rotate button.
+- **Lynx screen**: vertical games are rotated automatically (from the cartridge header or the core's list of known
+  games) and a normal window resizes to the new shape; there is no rotate button.
 - Not yet: analog paddles / driving controllers / keypads, latched 7800 difficulty switches, a BIOS setting,
-  Atari 5200 / Jaguar / ST, `.bin` lookup inside ZIPs, Lynx EEPROM sync in Nostyra Online, core options.
+  Atari 5200 / Jaguar / ST, `.bin` lookup inside ZIPs, Lynx EEPROM sync with Handy in Nostyra Online, core options.
 
 ### Sony PlayStation 2
 
-Played by **PCEE2** (the PCSX2 libretro core, upstream PCSX2 v2.9, GPL-3.0-or-later; offered for download on the
-first Play, or Settings → Emulator cores; `scripts/fetch-pcee2-core.*` for development; a 44 MiB core, never
-bundled). **Desktop only**: Nostyra Online has no PlayStation 2 core. Windows and Linux builds are the targets
-(macOS later; the buildbot ships the core for all three) — tested on Windows so far.
+Played by [Nostyra PS2](#nostyra-ps2-experimental), which needs no BIOS, unless you choose **PCEE2** (the PCSX2 libretro
+core, upstream PCSX2 v2.9, GPL-3.0-or-later; offered for download on the first Play with it, or Settings → Emulator
+cores; `scripts/fetch-pcee2-core.*` for development; a 44 MiB core, never bundled). **Desktop only**: phones and Nostyra
+Online have no PlayStation 2 core. Discs are identified in the same way for both cores. The rest of this section
+describes PCEE2; what is different with our core is under [Nostyra PS2](#nostyra-ps2-experimental). Of PCEE2, Windows
+and Linux builds are the targets (macOS later; the buildbot ships the core for all three) — tested on Windows so far.
 
-- **BIOS — required**: the PS2 has no built-in BIOS replacement, so a game starts only with a BIOS dumped from
-  **your own console**. Settings → BIOS → PCEE2 → **Add BIOS file…** accepts the dump under any name
+- **BIOS — required with PCEE2**: it has no built-in BIOS replacement, so a game starts only with a BIOS dumped from
+  **your own console**. Settings → BIOS → PlayStation 2 → **Add BIOS file…** accepts the dump under any name
   (`SCPH-39001_….BIN`, `SCPH-77001_….ROM0`, …): Nostyra checks that the file is a 4–8 MiB PS2 ROM with a
   `ROMVER` entry (the `.ROM1` / `.ROM2` / `.DIFF` / `.NVM` / `.MEC` files beside a dump are not the BIOS and are
   refused with that reason), stores it as `<data>/system/pcsx2/bios/<name>.bin` and copies its sidecars with the
@@ -1250,8 +1270,8 @@ bundled). **Desktop only**: Nostyra Online has no PlayStation 2 core. Windows an
   date ("v1.60 · USA · 2002-02-07"; v1.00 gets a warning — prefer a later version) and shows which file each disc
   region (JP / US / EU) boots: a valid BIOS of the disc's region, else any valid BIOS, newest version first (the
   runner picks the same file and logs it). Several dumps may coexist. The folder must stay writable: the core
-  creates `<name>.nvm` / `.mec` (clock, settings) beside the dump on the first boot. Without any valid BIOS, Play
-  opens the **"PlayStation 2 BIOS needed"** dialog before anything starts: **Choose BIOS file…** imports the dump
+  creates `<name>.nvm` / `.mec` (clock, settings) beside the dump on the first boot. Without any valid BIOS, Play with
+  PCEE2 opens the **"PlayStation 2 BIOS needed"** dialog before anything starts: **Choose BIOS file…** imports the dump
   exactly like Settings → BIOS and then starts the game; **Settings** opens the BIOS section. (Should the folder be
   emptied after that check, the runner still refuses before the core loads: "PlayStation 2 needs your BIOS dump —
   Settings → BIOS", exit code 4.) Nostyra never includes or downloads a BIOS.
@@ -1268,11 +1288,11 @@ bundled). **Desktop only**: Nostyra Online has no PlayStation 2 core. Windows an
   GameCube / Wii). A disc whose `BOOT2` names no serial-shaped executable (homebrew, demo discs:
   `BOOT2 = cdrom0:\BOOT.ELF;1`) is identified by its volume id + boot path instead (no DAT name; two builds sharing
   both share saves). Covers come from libretro-thumbnails like every system.
-- **Memory cards**: shared by every game, as on a real console: `<data>/system/pcsx2/memcards/Mcd001.ps2` and
+- **Memory cards** (PCEE2): shared by every game, as on a real console: `<data>/system/pcsx2/memcards/Mcd001.ps2` and
   `Mcd002.ps2` (8 MiB each, created by the core at the first boot; the game or the PS2 browser formats them on
   first use). No per-game cards, no card import or UI. Settings → Data folder → Change… moves the whole `system/`
   folder (BIOS and cards included); there is no backup feature — copy the two files yourself. `saves/ps2/<game>
-  [<ID>]/` holds save states only.
+  [<ID>]/` holds only save states of PCEE2, and everything of Nostyra PS2.
 - **Save states** work (96 MiB each, about 0.2–0.3 s to save; cap 128 MiB); **run-ahead and rewind are off**
   (the pause menu says why). A state loads only in the PCEE2 version that made it (after a core update Continue
   is hidden and old slots read "made by another PCEE2 version") and only on the disc / revision it came from
@@ -1295,8 +1315,8 @@ bundled). **Desktop only**: Nostyra Online has no PlayStation 2 core. Windows an
 - **Known limits**: dumps of one serial share saves and name (above); a `.bin` without its `.cue` plays, but a
   multi-track CD game then has no CD audio; the real-core PS2 tests need your BIOS (`NOSTYRA_PS2_BIOS_DIR`), so
   they never run in CI; Linux / macOS not tested yet.
-- Not yet: Vulkan / Direct3D host backends, upscaling / widescreen / aspect settings, per-game memory cards or a
-  card UI, multitap, pressure-sensitive buttons, rumble, light guns / USB devices, cheats (`.pnach`), `.gz`,
+- Not yet with PCEE2: Vulkan / Direct3D host backends, upscaling / widescreen / aspect settings, per-game memory cards
+  or a card UI, multitap, pressure-sensitive buttons, rumble, light guns / USB devices, cheats (`.pnach`), `.gz`,
   homebrew `.elf` in the library, core options.
 
 #### Nostyra PS2 (experimental)
@@ -1322,7 +1342,8 @@ not run ([how to switch](#choosing-an-emulator-core-experimental)).
 - **Resolution**: that of the console; there is nothing to set.
 - **Speed**: on a Mac with an M4 Pro a battle in Berwick Saga takes 4 ms and one in Final Fantasy X 7 ms of the 16.7 ms
   that a picture may take.
-- **The core is young, so save in the game, too.** Those two games were tried by a program that presses buttons, and nobody
-  has played one through. Other games may stop, or show or play something wrong; then go back to PCEE2. Not tried at all:
-  Windows, Linux, Intel and AMD processors, European discs, games on CD.
+- **The core is young, so save in the game, too.** Those two games were tried by a program that presses buttons. A game
+  was also played by hand on a Mac, for a few minutes, but nobody has played one through. Other games may stop,
+  or show or play something wrong; then go back to PCEE2. Not tried at all: Windows, Linux, Intel and AMD processors,
+  European discs, games on CD.
 - Not there: the second card slot, multitap, pressure-sensitive buttons, USB devices, the network and online play.

@@ -3,7 +3,7 @@
 | Path | Purpose |
 |------|---------|
 | `apps/runner` | `nostyra-runner` binary (plays one ROM with one core) |
-| `apps/launcher` | `nostyra-launcher` desktop app: React UI (`src/`) + Tauri backend (`src-tauri/`) |
+| `apps/launcher` | `nostyra-launcher`, the app for desktop, Android and iOS, and the web edition: React UI (`src/`) + Tauri backend (`src-tauri/`) |
 | `crates/libretro-host` | core loading + hand-written libretro FFI |
 | `crates/nostyra-core-kit` | What our own cores share: the libretro boundary (`Machine`, `export_libretro_core!`), save states (`SavedState`, `StateCodec`), the local time, the functions the web player calls (`web_*`) and the benchmark. To compare a core with the one it replaces: `cargo run --release -p libretro-host --example compare_cores -- <core> <core> <rom>` |
 | `crates/nostyra-snes` | Our own SNES libretro core in Rust (`nostyra_snes_libretro`). Experimental, and the default; Snes9x can be chosen instead. Cartridge chips are in `src/chips`: SA-1, SuperFX, DSP-1 to DSP-3, CX4, S-DD1, SPC7110 (with clock), OBC1, S-RTC and ST010 work without extra files; DSP-4, ST011 and ST018 run the user's own firmware (`dsp4.rom`, `st011.rom`, `st018.rom` in the libretro system directory, or appended to the ROM) and refuse to load without it. SA-1, SuperFX, DSP-1, CX4 and S-DD1 are checked with one real game each against Snes9x, DSP-3 against a published bus recording, the other chips only with self-written programs; Snes9x save states cannot be loaded, its `.srm` files can. Try it with `nostyra-runner --core`; speed: `cargo run --release -p nostyra-snes --example bench -- <rom>` |
@@ -32,10 +32,17 @@
 | `apps/launcher/src-tauri/src/mobile_library_scan.rs` | Android and iOS document trees feed the shared scanner through the native plugin, using the platform catalog and bundled DATs |
 | `apps/launcher/src-tauri/src/mobile_local_folder_account.rs` | Verifies folder access and connects the Android SAF / iOS Files sync bridge to the active save owner |
 | `crates/rewind-ring` | Memory-capped save-state history for rewind on desktop, Android, and iOS |
+| `crates/core-manager` | Downloads cores from the libretro buildbot and installs them into `<data>/cores/` (desktop) |
+| `crates/ipc-protocol` | Contract between launcher and runner: JSON-line events, exit codes, shared data paths, save-state files, log files |
+| `crates/runner-session` | Starts and follows the runner for the launcher: events, exit status, probing a core, play time |
+| `crates/web-bindings` | The shared Rust rules as WebAssembly for the web edition: catalog, identity, DAT match, ZIP, patches, settings |
+| `apps/launcher/src/player` | The web player for our own cores |
 | `crates/audio-output` | SDL3 audio with dynamic rate control |
 | `crates/input-mapping` | SDL3 gamepad/keyboard → libretro joypad + analog sticks, pointer state (DS touch screen, Wii Remote pointer) |
 | `crates/storage-db` | launcher SQLite database: schema migrations + repositories |
 | `crates/game-library` | ROM folder scan, header-aware CRC32/SHA1 (streamed for large files), No-Intro / Redump DAT matching (hash, disc serial, DS game code, GameCube / Wii game ID), multi-file disc games |
+| `crates/rom-identity` | Game identity without a database, shared by the scanner, the runner and the web edition: header-aware hashes, single-ROM ZIPs, disc identity, DAT parsing and matching |
+| `crates/content-file-source` | The one door for reading ROM and disc files: the file system, or a source that the web edition installs |
 | `crates/disc-image` | disc images without loading them: cue/gdi/m3u sheets, sectors (raw, ISO, CHD incl. GD-ROM and DVD, DiscJuggler CDI, CISO `.cso`, LZ4 ZSO `.zso`), ISO9660 paths, PlayStation disc id + serial, PlayStation 2 disc id (`SYSTEM.CNF` `BOOT2` serial, `VMODE`), Dreamcast IP.BIN, PSP disc id (`PARAM.SFO`, `UMD_DATA.BIN`), PBP kind (PS1 / PSP), GameCube / Wii disc headers (ISO, CISO, GCZ, WIA, RVZ, WBFS) and `.dol` / `.elf` programs, serial rules per system |
 | `crates/rom-patch` | soft-patching: IPS / UPS / BPS applied to the ROM in memory |
 | `crates/http-download-util` | shared HTTPS client (timeouts, offline switch), size-capped downloads |

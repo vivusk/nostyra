@@ -5,32 +5,36 @@
 Free, open-source retro game launcher and libretro frontend. Point it at one ROM folder, organised any way
 you like: every file is identified by its content, and moving or renaming a ROM keeps its history and saves.
 
-| System | Core (desktop) | Desktop | Web | Android | iOS |
-|---|---|:-:|:-:|:-:|:-:|
-| SNES | Snes9x | ✅ | ✅ | ✅ | ✅ |
-| NES | Mesen | ✅ | ✅ | ✅ | ✅ |
-| Game Boy / Color / Advance | mGBA | ✅ | ✅ | ✅ | ✅ |
-| Mega Drive / Genesis, Master System, Game Gear, SG-1000 | Genesis Plus GX | ✅ | ✅ | ✅ | ✅ |
-| PlayStation | PCSX ReARMed | ✅ | ✅ | ✅ | ✅ |
-| Atari 2600 / 7800 / Lynx | Stella / ProSystem / Handy | ✅ | ✅ | ✅ | ✅ |
-| Nintendo 64 | Mupen64Plus-Next (OpenGL) | ✅ | ✅ ¹ | ✅ ¹ | ✅ ¹ |
-| Nintendo DS | melonDS DS | ✅ | ✅ ¹ | ✅ ¹ | ✅ ¹ |
-| PSP | PPSSPP (OpenGL) | ✅ | ✅ ¹ | ✅ ¹ | ✅ ¹ |
-| Dreamcast | Flycast (OpenGL) | ✅ | ✅ ¹ | ✅ ¹ | ✅ ¹ |
-| GameCube | Dolphin (OpenGL) | ✅ | ✅ ¹ | | ✅ ¹ |
-| Wii | Dolphin (OpenGL) | ✅ | | | |
-| PlayStation 2 | PCEE2 / PCSX2 (your own BIOS) | ✅ | | | |
+| System | Nostyra core (default) | Other core | Desktop | Web | Android | iOS |
+|---|---|---|:-:|:-:|:-:|:-:|
+| SNES | Nostyra SNES | Snes9x | ✅ | ✅ | ✅ | ✅ |
+| NES | Nostyra NES | Mesen | ✅ | ✅ | ✅ | ✅ |
+| Game Boy / Color | Nostyra GB | mGBA | ✅ | ✅ | ✅ | ✅ |
+| Game Boy Advance | Nostyra GBA | mGBA | ✅ | ✅ | ✅ | ✅ |
+| Mega Drive / Genesis, Master System, Game Gear, SG-1000 | Nostyra Sega | Genesis Plus GX | ✅ | ✅ | ✅ | ✅ |
+| Atari 2600 / 7800 | Nostyra Atari | Stella / ProSystem | ✅ | ✅ | ✅ | ✅ |
+| Atari Lynx | Nostyra Lynx | Handy | ✅ | ✅ | ✅ | ✅ |
+| PlayStation | Nostyra PS1 | PCSX ReARMed | ✅ | ✅ | ✅ | ✅ |
+| Nintendo 64 | Nostyra N64 | Mupen64Plus-Next (OpenGL) | ✅ | ✅ ¹ | ✅ ¹ | ✅ ¹ |
+| Nintendo DS | Nostyra DS | melonDS DS | ✅ | ✅ ¹ | ✅ ¹ | ✅ ¹ |
+| PSP | Nostyra PSP ² | PPSSPP (OpenGL) | ✅ | ✅ ¹ | ✅ ¹ | ✅ ¹ |
+| Dreamcast | Nostyra Dreamcast | Flycast (OpenGL) | ✅ | ✅ ¹ | ✅ ¹ | ✅ ¹ |
+| GameCube | Nostyra GameCube ³ | Dolphin (OpenGL) | ✅ | ✅ ¹ | ✅ ¹ | |
+| Wii | Nostyra GameCube ³ | Dolphin (OpenGL) | ✅ | | | |
+| PlayStation 2 | Nostyra PS2 ³ | PCEE2 / PCSX2 (OpenGL, your own BIOS) | ✅ | | | |
 
-¹ On Nostyra's own core, the only one there. The PSP has [limits](docs/user-guide.md#nostyra-psp-experimental): encrypted
-games do not start, and some music and the sound of films are missing. GameCube on the web needs a browser with WebGPU.
-On the desktop our own cores also play the Wii and the PlayStation 2 (experimental, the latter without a BIOS).
+¹ On Nostyra's own core, the only one there.
+² Encrypted games do not start, and encrypted saves cannot be read ([limits](docs/user-guide.md#nostyra-psp-experimental)).
+³ Needs a graphics card with Vulkan, Direct3D 12 or Metal, on the web a browser with WebGPU. Wii discs must be decrypted
+already.
 
-Games play on Nostyra's own cores by default, written from scratch in Rust (experimental; on desktop, Android, iOS and
-the web). If a game does not run on one, choose the core above:
-[how to choose](docs/user-guide.md#choosing-an-emulator-core-experimental).
+Games play on Nostyra's own cores by default. They are written in Rust, need no BIOS files, and their save states work
+the same on every platform. They are still experimental: if a game does not run on one, choose the other core
+([how to choose](docs/user-guide.md#choosing-an-emulator-core-experimental)).
 
-Android and iOS bundle ARM64 builds of the other cores from the same source revisions.
-SNES and Sega save states use the desktop format. See the
+Android and iOS bundle ARM64 builds of the other cores from the same source revisions; the web edition has those of
+EmulatorJS.
+Save states of SNES and Sega games use the desktop format on these, too. See the
 [Android core list](apps/launcher/src-tauri/gen/android/app/cores/NOTICE.txt) and
 [iOS core list](apps/launcher/src-tauri/ios-cores/NOTICE.txt).
 
@@ -65,7 +69,7 @@ Nostyra never includes games or BIOS files: use games you own and a BIOS dumped 
   [product overview](docs/project-overview-pdr.md), [roadmap](docs/development-roadmap.md),
   [changelog](docs/project-changelog.md).
 
-Quick build (the cores are downloaded into `./cores/` by `scripts/fetch-*-core.sh` / `.ps1`):
+Quick build (the other cores are downloaded into `./cores/` by `scripts/fetch-*-core.sh` / `.ps1`):
 
 ```sh
 cargo build --workspace && cargo test --workspace
@@ -80,7 +84,7 @@ Genesis Plus GX, ProSystem) as long as each core's own terms are met, and it may
 stores such as Google Play and the Apple App Store. Snes9x and Genesis Plus GX forbid commercial use, so every
 Nostyra edition stays free: no price, ads, in-app purchases or paid tiers.
 
-- **Cores:** Nostyra's own cores (GPL-3.0-or-later) come with the desktop, Android and iOS apps. The desktop app downloads
+- **Cores:** Nostyra's own cores (GPL-3.0-or-later) come with every edition. The desktop app downloads
   all other cores from the libretro buildbot on first use; Android and iOS bundle ARM64 builds of them
   ([Android sources and licences](apps/launcher/src-tauri/gen/android/app/cores/NOTICE.txt),
   [iOS sources and licences](apps/launcher/src-tauri/ios-cores/NOTICE.txt)). Licences: Snes9x and
