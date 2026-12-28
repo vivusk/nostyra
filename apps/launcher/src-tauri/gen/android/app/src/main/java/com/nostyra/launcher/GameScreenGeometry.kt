@@ -33,7 +33,7 @@ internal const val TOOLBAR_HEIGHT = 44f
 internal const val TOOLBAR_GAP = 4f
 private const val MIN_SCALE = .85f
 internal const val MAX_SCALE = 1.3f
-private const val GAME_ASPECT = 4f / 3f
+internal const val GAME_ASPECT = 4f / 3f
 /** Landscape controls span this share of their rail's width, centered in it. */
 private const val RAIL_FILL = .9f
 /** How far control sizes may outgrow the height before positions are compressed. */
@@ -150,6 +150,12 @@ internal fun contentBox(width: Int, height: Int, insets: Box): Box {
     val top = insets.top.coerceIn(0f, height.toFloat())
     return Box(left, top, (width - insets.right).coerceIn(left, width.toFloat()),
         (height - insets.bottom).coerceIn(top, height.toFloat()))
+}
+
+/** Where a picture of this shape is drawn in an area, as [gameFrameBounds] does. */
+internal fun pictureBox(area: Box, aspect: Float): Box {
+    val width = minOf(area.width, area.height * aspect)
+    return centeredBox(area, width, width / aspect)
 }
 
 private fun centeredTop(area: Box, height: Float) = area.top + (area.height - height) / 2

@@ -29,6 +29,7 @@ class OwnCoresTest {
         "a78" to "nostyra_atari", "lnx" to "nostyra_lynx", "cue" to "nostyra_psx",
         "nds" to "nostyra_nds", "z64" to "nostyra_n64",
         "gdi" to "nostyra_dreamcast", "iso" to "nostyra_psp", "dol" to "nostyra_gamecube",
+        "wii" to "nostyra_gamecube", "ps2" to "nostyra_ps2",
     )
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
@@ -39,7 +40,9 @@ class OwnCoresTest {
 
     private fun session(directory: File, core: String, ext: String, frames: Int = 8, check: () -> Unit) {
         directory.mkdirs()
-        val rom = File(directory, "content.$ext")
+        // Two consoles share the ending of their games with others.
+        val shared = mapOf("wii" to "dol", "ps2" to "iso")[ext]
+        val rom = File(directory, "content.${shared ?: ext}")
         if (ext == "cue") {
             copyAsset("nostyra-test-psx.cue", rom)
             copyAsset("nostyra-test-psx.bin", File(directory, "nostyra-test-psx.bin"))
@@ -50,6 +53,8 @@ class OwnCoresTest {
             }
         } else if (ext == "iso") {
             copyAsset("nostyra-test-psp.iso", rom)
+        } else if (shared != null) {
+            copyAsset("nostyra-test-$ext.$shared", rom)
         } else {
             copyAsset("nostyra-test.$ext", rom)
         }
@@ -79,6 +84,21 @@ class OwnCoresTest {
                 assertEquals(ext, dual, GameSession.nativeLid(true))
                 repeat(4) { GameSession.nativeFrame(0, true, true) }
                 assertEquals(ext, dual, GameSession.nativeLid(false))
+            }
+        }
+    }
+
+    @Test fun aWiiRemoteIsHeldInFourWays() {
+        for ((ext, core) in listOf("wii" to "nostyra_gamecube", "ps2" to "nostyra_ps2", "nes" to "nostyra_nes")) {
+            session(File(root, "grip-$ext"), core, ext) {
+                val wii = ext == "wii"
+                for (grip in WiiGrip.entries) {
+                    assertEquals("$ext $grip", wii, GameSession.nativeGrip(grip.ordinal))
+                    assertEquals(ext, wii, GameSession.nativePen(100, 60))
+                    GameSession.nativeFrame(0, true, true)
+                }
+                assertFalse(ext, GameSession.nativeGrip(WiiGrip.entries.size))
+                assertFalse(ext, GameSession.nativeGrip(-1))
             }
         }
     }

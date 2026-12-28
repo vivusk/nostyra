@@ -6,15 +6,15 @@ internal enum class PadControl(val label: String, val bit: Int? = null) {
     STICK_L("L3"), STICK_R("R3"),
     SELECT("Select", 2), START("Start", 3), FAST_FORWARD("Fast-forward"), MENU("Menu"),
     SAVE_STATE("Quick save"), LOAD_STATE("Quick load"),
-    SCREEN_SIZE("Screen sizes"), MIC("Blow into the microphone", 14),
+    SCREEN_SIZE("Screen sizes"), MIC("Blow into the microphone", 14), HOME("Home", 15),
     // The C buttons lie above the bits of a RetroPad; mobile_touch_controls.rs knows them.
     C_UP("C up", 16), C_DOWN("C down", 17), C_LEFT("C left", 18), C_RIGHT("C right", 19);
 
     fun label(kind: PadKind): String = when (kind) {
         PadKind.SNES, PadKind.DS -> label
-        PadKind.PS1, PadKind.PSP -> when (this) {
-            L -> if (kind == PadKind.PS1) "L1" else label
-            R -> if (kind == PadKind.PS1) "R1" else label
+        PadKind.PS1, PadKind.PS2, PadKind.PSP -> when (this) {
+            L -> if (kind == PadKind.PSP) label else "L1"
+            R -> if (kind == PadKind.PSP) label else "R1"
             X -> "△"
             Y -> "□"
             A -> "○"
@@ -43,6 +43,7 @@ internal enum class PadControl(val label: String, val bit: Int? = null) {
             R -> "Z"
             else -> label
         }
+        PadKind.WII, PadKind.WII_REMOTE, PadKind.WII_SIDEWAYS -> wiiLabel(sideways = kind == PadKind.WII_SIDEWAYS)
     }
 }
 
@@ -62,12 +63,15 @@ internal fun Zone.place(
 /** [portrait]: the controls are below the picture. [view] matters to consoles with two screens. */
 internal fun padLayout(kind: PadKind, portrait: Boolean, view: ScreenView = ScreenView.EQUAL): List<Placement> {
     when (kind) {
-        PadKind.PS1 -> return playStationLayout(portrait)
+        PadKind.PS1, PadKind.PS2 -> return playStationLayout(portrait)
         PadKind.DS -> return dualScreenLayout(portrait, view)
         PadKind.N64 -> return nintendo64Layout(portrait)
         PadKind.DREAMCAST -> return dreamcastLayout(portrait)
         PadKind.PSP -> return pspLayout(portrait)
         PadKind.GAMECUBE -> return gameCubeLayout(portrait)
+        PadKind.WII -> return wiiUprightLayout(portrait, nunchuk = true)
+        PadKind.WII_REMOTE -> return wiiUprightLayout(portrait, nunchuk = false)
+        PadKind.WII_SIDEWAYS -> return wiiSidewaysLayout(portrait)
         PadKind.SNES -> {}
     }
     val p = Zone.PORTRAIT

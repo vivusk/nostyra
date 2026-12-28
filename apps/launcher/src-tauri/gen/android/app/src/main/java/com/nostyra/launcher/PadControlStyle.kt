@@ -7,7 +7,8 @@ private const val GREEN = 0xff7fd7a8.toInt()
 private const val RED = 0xffff8f8f.toInt()
 internal const val YELLOW = 0xfff5c86b.toInt()
 
-internal fun PadControl.color(kind: PadKind): Int = when (this) {
+/** The buttons of a Wii Remote are plain: all in the accent of the pad. */
+internal fun PadControl.color(kind: PadKind): Int = if (kind.isWii) ACCENT else when (this) {
     PadControl.X -> when (kind) {
         PadKind.DREAMCAST -> GREEN
         PadKind.GAMECUBE -> PadStyle.TEXT
@@ -32,6 +33,28 @@ internal fun PadControl.color(kind: PadKind): Int = when (this) {
     in C_BUTTONS -> YELLOW
     PadControl.SELECT, PadControl.START -> PadStyle.SOFT_TEXT
     else -> PadStyle.TEXT
+}
+
+/** For a screen reader. "Shake" alone does not say which hand. */
+internal fun PadControl.spokenLabel(kind: PadKind): String = when {
+    !kind.isWii || this != PadControl.L2 && this != PadControl.R2 -> label(kind)
+    this == PadControl.L2 && kind == PadKind.WII -> "Shake the Nunchuk"
+    else -> "Shake the Remote"
+}
+
+/** What is written on a stick. L3 and R3 are buttons too, see [clickBit]. */
+internal fun PadControl.stickLabel(kind: PadKind): String = when {
+    kind == PadKind.PS1 || kind == PadKind.PS2 -> label
+    kind == PadKind.WII_SIDEWAYS -> "Tilt"
+    this == PadControl.STICK_R -> "C"
+    else -> ""
+}
+
+/** The button that a tap on this stick presses. */
+internal fun PadControl.clickBit(kind: PadKind): Int? = when {
+    kind != PadKind.PS1 && kind != PadKind.PS2 -> null
+    this == PadControl.STICK_L -> 14
+    else -> 15
 }
 
 /** Drawn instead of the label. */

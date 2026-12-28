@@ -96,6 +96,12 @@ class GameScreenGeometryTest {
         assertEquals(390f - rail.bottom, rail.top, .001f)
     }
 
+    @Test fun aWidePictureLiesInTheMiddleOfItsArea() {
+        assertEquals(Box(0f, 37.5f, 400f, 262.5f), pictureBox(Box(0f, 0f, 400f, 300f), 16f / 9f))
+        assertEquals(Box(10f, 20f, 410f, 320f), pictureBox(Box(10f, 20f, 410f, 320f), 4f / 3f))
+        assertEquals(Box(100f, 0f, 500f, 300f), pictureBox(Box(0f, 0f, 600f, 300f), 4f / 3f))
+    }
+
     @Test fun widthLimitsScaleOnNarrowPortraitAndSplitScreenRetainsGame() {
         val narrow = portraitFrame(320, 568, Box(0f, 20f, 0f, 0f), 1f)
         assertEquals(320f / 390f, narrow.scale, .001f)

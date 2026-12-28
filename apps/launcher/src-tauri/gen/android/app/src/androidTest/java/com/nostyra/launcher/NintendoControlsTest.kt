@@ -1,13 +1,8 @@
 package com.nostyra.launcher
 
-import android.graphics.RectF
-import android.os.SystemClock
-import android.view.InputDevice
-import android.view.MotionEvent
 import android.view.View
 import androidx.core.view.children
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -18,77 +13,6 @@ import org.junit.runner.RunWith
 /** Fingers on the pads of the Nintendo DS and of the consoles with one stick. */
 @RunWith(AndroidJUnit4::class)
 class NintendoControlsTest {
-    private class Fingers(private val screen: View) {
-        private val at = sortedMapOf<Int, Pair<Float, Float>>()
-        private val downTime = SystemClock.uptimeMillis()
-
-        fun press(id: Int, x: Float, y: Float) {
-            at[id] = x to y
-            send(if (at.size == 1) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_POINTER_DOWN, id)
-        }
-
-        fun press(id: Int, view: View) = press(id, (view.left + view.right) / 2f, (view.top + view.bottom) / 2f)
-
-        fun move(id: Int, x: Float, y: Float) {
-            at[id] = x to y
-            send(MotionEvent.ACTION_MOVE, id)
-        }
-
-        fun lift(id: Int) {
-            send(if (at.size == 1) MotionEvent.ACTION_UP else MotionEvent.ACTION_POINTER_UP, id)
-            at.remove(id)
-        }
-
-        private fun send(action: Int, id: Int) {
-            val index = if (action == MotionEvent.ACTION_MOVE) 0 else at.keys.indexOf(id)
-            val pointers = at.keys.map { MotionEvent.PointerProperties().apply { this.id = it } }.toTypedArray()
-            val points = at.values.map { (px, py) ->
-                MotionEvent.PointerCoords().apply { x = px; y = py; pressure = 1f; size = 1f }
-            }.toTypedArray()
-            val event = MotionEvent.obtain(
-                downTime, SystemClock.uptimeMillis(), action or (index shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),
-                at.size, pointers, points, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0,
-            )
-            try {
-                screen.dispatchTouchEvent(event)
-            } finally {
-                event.recycle()
-            }
-        }
-    }
-
-    private class Pad(core: String) {
-        val controls = GameControls()
-        val surface: View
-        val screen: GameScreenLayout
-        val fingers: Fingers
-        private var view = ScreenView.EQUAL
-
-        init {
-            val context = dpContext(InstrumentationRegistry.getInstrumentation().targetContext)
-            surface = View(context)
-            screen = GameScreenLayout(context, surface, padProfile("/cores/libnostyra_$core.so", null), controls::set, {}, {}, {}, {},
-                setStick = controls::setTouchStick, chosenView = { view }, onRearranged = controls::clearTouch,
-                pen = { controls.pen })
-            fingers = Fingers(screen)
-        }
-
-        fun show(width: Int, height: Int, view: ScreenView) {
-            this.view = view
-            // As the size button does; a rotation only comes with another size.
-            screen.rearrange()
-            screen.layoutAt(width, height)
-        }
-
-        /** The lower screen as it is drawn. */
-        fun lower() = RectF(screen.screens[1]).apply { offset(surface.left.toFloat(), surface.top.toFloat()) }
-    }
-
-    private fun onMain(test: () -> Unit) = InstrumentationRegistry.getInstrumentation().runOnMainSync(test)
-
-    /** A phone, a tablet and an unfolded phone, held both ways. */
-    private val displays = listOf(393 to 873, 873 to 393, 360 to 640, 640 to 360, 720 to 1152, 1152 to 720, 690 to 829, 829 to 690)
-
     private fun everyView(check: (Pad, String) -> Unit) = onMain {
         for ((width, height) in displays) for (view in ScreenView.order(width <= height)) {
             val pad = Pad("nostyra_nds")

@@ -158,9 +158,9 @@ val buildOwnCores by tasks.registering(Exec::class) {
     outputs.dir(ownCoreOutput)
     outputs.upToDateWhen { false }
     // Cargo package to library stem.
-    val lines = list.readLines().map { it.trim().split(Regex("\\s+")) }.filter { it[0].isNotEmpty() && !it[0].startsWith("#") && it.getOrNull(2) != "desktop" }
+    val lines = list.readLines().map { it.trim().split(Regex("\\s+")) }.filter { it[0].isNotEmpty() && !it[0].startsWith("#") }
     val cores = lines.map { words ->
-        require(words.size == 2 || words.getOrNull(2) == "jit") { "scripts/own-cores.txt: expected '<cargo package> <library stem>', got '${words.joinToString(" ")}'" }
+        require(words.size == 2 || words.getOrNull(2) == "gpu") { "scripts/own-cores.txt: expected '<cargo package> <library stem>', got '${words.joinToString(" ")}'" }
         words[0] to words[1]
     }
     require(cores.isNotEmpty()) { "scripts/own-cores.txt lists no core" }
@@ -227,7 +227,7 @@ val testRomAssets by tasks.registering(Copy::class) {
             .map { "nostyra-test.$it" })
         include("nostyra-test-psx.cue", "nostyra-test-psx.bin", "nostyra-test-psx-cards.exe")
         include("nostyra-test-dc.gdi", "nostyra-test-dc (Track *)*")
-        include("nostyra-test-psp.iso")
+        include("nostyra-test-psp.iso", "nostyra-test-wii.dol", "nostyra-test-ps2.iso")
     }
     from(layout.projectDirectory.dir("../../../../../../test-assets/achievements")) {
         include("nes/achievementsets.json", "snes/achievementsets.json", "gba/achievementsets.json", "genesis/achievementsets.json", "sms/achievementsets.json")

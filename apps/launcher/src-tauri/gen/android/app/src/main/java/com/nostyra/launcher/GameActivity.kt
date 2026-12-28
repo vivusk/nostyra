@@ -71,6 +71,10 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private val speed = GameSpeed()
     private val analog = GameAnalog()
     private val dualScreen = GameDualScreen()
+    private val wiiRemote = GameWiiRemote()
+    private val wiiGrip by lazy {
+        GameWiiGrip(getSharedPreferences("wii-grips", Context.MODE_PRIVATE), gameKey)
+    }
     private val views by lazy {
         GameScreenViews(getSharedPreferences("screen-views", Context.MODE_PRIVATE), gameKey)
     }
@@ -80,7 +84,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private var fastForwardDownTime = 0L
     private var worker: Thread? = null
     private val menu = GameMenu()
-    private val profile by lazy { padProfile(intent.getStringExtra("core"), intent.getStringExtra("systemLabel")) }
+    /** Another one when a Wii Remote is held in another way; the worker reads only what stays the same. */
+    private lateinit var profile: PadProfile
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -92,6 +97,29 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         val firstActivity = owner == null
         if (firstActivity) owner = this
         currentActivity = this
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) {
+                LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else {
+                LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        buildScreen()
+        (getSystemService(Context.INPUT_SERVICE) as InputManager).registerInputDeviceListener(inputListener, null)
+        val values = listOf("core", "rom", "system", "save", "journal", "states").map { intent.getStringExtra(it) }
+        if (values.any { it.isNullOrBlank() }) { finish(); return }
+        @Suppress("UNCHECKED_CAST") val args = values as List<String>
+        if (firstActivity) {
+            intent.getStringExtra("patchNotice")?.let { showError(it) }
+            worker = Thread({ runGame(args) }, "nostyra-emulation").also { it.start() }
+        }
+    }
+
+    /** The picture and the pad for the way the game is played now. */
+    private fun buildScreen() {
+        profile = padProfile(intent.getStringExtra("core"), intent.getStringExtra("systemLabel"), wiiGrip.chosen)
+        sessionOwner.wiiRemote.grip = profile.grip
         surface = SurfaceView(this).also { it.holder.addCallback(this) }
         screen = GameScreenLayout(
             context = this,
@@ -116,24 +144,19 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         showSpeed()
         showRewind()
         screen.showAnalog(sessionOwner.analog.enabled)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.attributes = window.attributes.apply {
-            layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) {
-                LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            } else {
-                LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            }
-        }
         setContentView(screen)
         updateOrientation(resources.configuration)
-        (getSystemService(Context.INPUT_SERVICE) as InputManager).registerInputDeviceListener(inputListener, null)
-        val values = listOf("core", "rom", "system", "save", "journal", "states").map { intent.getStringExtra(it) }
-        if (values.any { it.isNullOrBlank() }) { finish(); return }
-        @Suppress("UNCHECKED_CAST") val args = values as List<String>
-        if (firstActivity) {
-            intent.getStringExtra("patchNotice")?.let { showError(it) }
-            worker = Thread({ runGame(args) }, "nostyra-emulation").also { it.start() }
-        }
+    }
+
+    /** The menu closes: another way to hold a Wii Remote needs another pad. Rebuilt in place, so
+     *  an exit chosen at the same moment never meets an Activity that is being created again. */
+    private fun showChosenGrip() {
+        val shown = profile.grip ?: return
+        if (isFinishing || isDestroyed || wiiGrip.chosen == shown) return
+        screen.cancelTouches()
+        sessionOwner.buttons.clearTouch()
+        cancelHold()
+        buildScreen()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -219,6 +242,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             speed = session.speed.base,
             analog = if (profile.kind == PadKind.PS1) session.analog.enabled else null,
             lidClosed = if (profile.kind == PadKind.DS) session.dualScreen.closed else null,
+            grip = profile.grip,
         ), GameMenuActions(
             save = { queueState(Action.SAVE_STATE) },
             load = { queueState(Action.LOAD_STATE) },
@@ -230,8 +254,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             },
             toggleAnalog = ::toggleAnalog,
             toggleLid = { session.dualScreen.closed = !session.dualScreen.closed },
+            chooseGrip = { wiiGrip.chosen = it },
             exit = { session.commands.offer(Command(Action.EXIT)) },
-        ))
+        ), onClosing = ::showChosenGrip)
     }
 
     private fun queueState(action: Action) {
@@ -319,10 +344,12 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                     val video = normalAudio || started - lastPicture >= rate.previewIntervalNanos
                     when (profile.kind) {
                         PadKind.PS1 -> analog.beforeFrame(buttons)
-                        PadKind.N64, PadKind.DREAMCAST, PadKind.PSP, PadKind.GAMECUBE -> sendSticks(buttons)
+                        PadKind.N64, PadKind.DREAMCAST, PadKind.PSP, PadKind.GAMECUBE, PadKind.PS2,
+                        PadKind.WII, PadKind.WII_REMOTE, PadKind.WII_SIDEWAYS -> sendSticks(buttons)
                         PadKind.DS -> dualScreen.beforeFrame(buttons)
                         PadKind.SNES -> {}
                     }
+                    wiiRemote.beforeFrame(buttons)
                     val frame = GameSession.nativeFrame(inputMask, video, normalAudio)
                     rumble.afterFrame(GameSession.nativeRumble(), TimeUnit.NANOSECONDS.toMillis(started))
                     rewind.afterFrame(rate)

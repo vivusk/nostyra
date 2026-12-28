@@ -18,7 +18,7 @@ class PadLayoutsTest {
             }
             for ((index, place) in places.withIndex()) {
                 val box = place.hitBox()
-                val minHeight = if (kind == PadKind.PS1 && portrait &&
+                val minHeight = if (kind in listOf(PadKind.PS1, PadKind.PS2) && portrait &&
                     place.control in listOf(PadControl.SELECT, PadControl.START)) 40 else 44
                 assertTrue("$kind $portrait ${place.control}", box.width >= 44 && box.height >= minHeight)
                 assertTrue(box.left >= 0 && box.top >= 0 && box.right <= width && box.bottom <= height)
@@ -106,6 +106,20 @@ class PadLayoutsTest {
             val colors = listOf(a, b, x, y).map { it.control.color(PadKind.GAMECUBE) }
             assertEquals(listOf(0xff7fd7a8, 0xffff8f8f, 0xffe9eaf2, 0xffe9eaf2).map { it.toInt() }, colors)
         }
+    }
+
+    @Test fun playStation2PadIsThatOfThePlayStationWithSticksThatAreAlwaysOn() {
+        for (portrait in listOf(true, false)) {
+            val places = padLayout(PadKind.PS2, portrait)
+            assertEquals(padLayout(PadKind.PS1, portrait), places)
+            for (control in places.map { it.control }) {
+                assertEquals(control.label(PadKind.PS1), control.label(PadKind.PS2))
+                assertEquals(control.icon(PadKind.PS1), control.icon(PadKind.PS2))
+                assertEquals(control.color(PadKind.PS1), control.color(PadKind.PS2))
+            }
+        }
+        val sticks = listOf(PadControl.STICK_L, PadControl.STICK_R)
+        assertEquals(listOf("L3" to 14, "R3" to 15), sticks.map { it.stickLabel(PadKind.PS2) to it.clickBit(PadKind.PS2) })
     }
 
     private fun Placement.middle() = x + w / 2 to y + h / 2

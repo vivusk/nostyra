@@ -54,6 +54,7 @@ internal class AnalogStickView(
             "L3" -> "Left stick, press for L3"
             "R3" -> "Right stick, press for R3"
             "C" -> "C stick"
+            "Tilt" -> "Tilt the Remote"
             else -> "Control stick"
         }
         if (onClick != null) setOnClickListener {

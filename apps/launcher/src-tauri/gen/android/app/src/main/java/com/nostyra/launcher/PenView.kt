@@ -5,13 +5,15 @@ import android.content.Context
 import android.view.MotionEvent
 import android.view.View
 
-/** Lies over the lower screen. The first finger is the pen until it lifts, wherever it goes. */
+/** Lies over what a finger can touch: [columns] by [rows]. The first finger is the pen until it lifts, wherever it goes. */
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
-internal class PenView(context: Context, private val pen: () -> GamePen) : View(context) {
+internal class PenView(
+    context: Context, name: String, private val columns: Int, private val rows: Int, private val pen: () -> GamePen,
+) : View(context) {
     private var pointer = -1
 
     init {
-        contentDescription = "Touch screen"
+        contentDescription = name
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -26,7 +28,7 @@ internal class PenView(context: Context, private val pen: () -> GamePen) : View(
             }
         }
         val index = event.findPointerIndex(pointer)
-        if (index >= 0) pen().touch(penPixel(event.getX(index), event.getY(index), width, height))
+        if (index >= 0) pen().touch(penPixel(event.getX(index), event.getY(index), width, height, columns, rows))
         return true
     }
 

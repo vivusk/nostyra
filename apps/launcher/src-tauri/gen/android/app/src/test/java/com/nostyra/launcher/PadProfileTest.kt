@@ -2,7 +2,6 @@ package com.nostyra.launcher
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PadProfileTest {
@@ -39,10 +38,31 @@ class PadProfileTest {
         assertEquals(4f / 3f, profile("nostyra_dreamcast").displayAspect)
         // One stick, but a wide screen that no television stretches.
         assertEquals(PadKind.PSP, profile("nostyra_psp").kind)
-        assertTrue(profile("nostyra_psp").kind.hasLargeStick)
         assertNull(profile("nostyra_psp").displayAspect)
         assertEquals(PadKind.GAMECUBE, profile("nostyra_gamecube").kind)
-        assertTrue(profile("nostyra_gamecube").kind.hasLargeStick)
         assertEquals(4f / 3f, profile("nostyra_gamecube").displayAspect)
+    }
+
+    @Test fun playStation2HasThePadAndTheColoursOfThePlayStation() {
+        assertEquals(profile("nostyra_psx").copy(kind = PadKind.PS2), profile("nostyra_ps2"))
+    }
+
+    @Test fun onlyAWiiGameGetsThePadOfAWiiRemote() {
+        fun profile(core: String, label: String?, grip: WiiGrip) = padProfile("/lib/libnostyra_$core.so", label, grip)
+        val kinds = listOf(PadKind.WII, PadKind.WII_REMOTE, PadKind.WII_SIDEWAYS, PadKind.GAMECUBE)
+        for ((grip, kind) in WiiGrip.entries.zip(kinds)) {
+            val wii = profile("nostyra_gamecube", "Wii", grip)
+            assertEquals(kind, wii.kind)
+            assertEquals(grip, wii.grip)
+            assertEquals(16f / 9f, wii.displayAspect)
+            for (label in listOf("GC", "", null, "GameCube")) {
+                val other = profile("nostyra_gamecube", label, grip)
+                assertEquals(PadKind.GAMECUBE, other.kind)
+                assertNull(other.grip)
+                assertEquals(4f / 3f, other.displayAspect)
+            }
+            assertNull(profile("nostyra_ps2", "Wii", grip).grip)
+        }
+        assertEquals(WiiGrip.NUNCHUK, padProfile("/lib/libnostyra_nostyra_gamecube.so", "Wii").grip)
     }
 }

@@ -53,13 +53,13 @@ internal fun <T> play(intent: Intent, checks: (ActivityScenario<GameActivity>) -
         }
     }
 
-internal fun game(temp: File, core: String = "mesen", extension: String = "nes"): Pair<Intent, File> {
+internal fun game(temp: File, core: String = "mesen", extension: String = "nes", asset: String = "nostyra-test.$extension"): Pair<Intent, File> {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val context = instrumentation.targetContext
     val system = File(temp, "system").apply { mkdirs() }
     val save = File(temp, "save").apply { mkdirs() }
     val rom = File(temp, "test.$extension")
-    instrumentation.context.assets.open("nostyra-test.$extension").use { input ->
+    instrumentation.context.assets.open(asset).use { input ->
         rom.outputStream().use { input.copyTo(it) }
     }
     val intent = Intent(context, GameActivity::class.java).apply {

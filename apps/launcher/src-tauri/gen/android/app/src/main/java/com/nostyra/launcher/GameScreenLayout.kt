@@ -35,7 +35,10 @@ internal class GameScreenLayout(
     pen: () -> GamePen = { GamePen() },
 ) : ViewGroup(context) {
     private val density = resources.displayMetrics.density
-    private val twoSticks = profile.kind == PadKind.PS1
+    /** Only the PS1 has a switch for its sticks. */
+    private val sticksSwitch = profile.kind == PadKind.PS1
+    /** The rails have every control of a pad. */
+    private val controls = padLayout(profile.kind, portrait = false).map { it.control }
     private val toolbar = GameToolbar(context, profile, saveState, loadState, toggleAnalog, onRewind)
     private val menuButton = PadButtonView(context, "Menu", profile.accent, R.drawable.ic_game_menu)
         .apply { setOnClickListener { menu() } }
@@ -53,12 +56,11 @@ internal class GameScreenLayout(
     private val dpad = DpadView(context, split = profile.kind.looksLikePlayStation) { setTouch("D-pad", it) }
     private val padButtons = PadControl.entries.mapNotNull { control ->
         val bit = control.bit ?: return@mapNotNull null
-        // The rails have every control of a pad.
-        if (padLayout(profile.kind, portrait = false).none { it.control == control }) return@mapNotNull null
+        if (control !in controls) return@mapNotNull null
         val icon = control.icon(profile.kind)
         control to PadButtonView(context, control.label(profile.kind), profile.accent, icon) { event ->
             setTouch(control.label, if (event.actionMasked == MotionEvent.ACTION_DOWN) 1 shl bit else 0)
-        }
+        }.apply { contentDescription = control.spokenLabel(profile.kind) }
     }.toMap() + mapOf(
         PadControl.FAST_FORWARD to speedButton, PadControl.MENU to menuButton,
         PadControl.SAVE_STATE to saveButton, PadControl.LOAD_STATE to loadButton,
@@ -68,17 +70,22 @@ internal class GameScreenLayout(
     private val barButtons = if (profile.kind == PadKind.DS) {
         listOf(sizeButton, padButtons.getValue(PadControl.MIC), menuButton)
     } else listOf(menuButton)
-    private val penView = if (profile.kind == PadKind.DS) PenView(context, pen) else null
-    private val sticks = if (profile.kind.hasLargeStick) listOfNotNull(
-        PadControl.STICK_L to AnalogStickView(context, "", { x, y -> setStick(false, x, y) }, null),
-        if (profile.kind != PadKind.GAMECUBE) null
-        else PadControl.STICK_R to AnalogStickView(context, "C", { x, y -> setStick(true, x, y) }, null, YELLOW),
-    ).toMap().onEach { it.value.isEnabled = true } else if (twoSticks) mapOf(
-        PadControl.STICK_L to AnalogStickView(context, "L3",
-            { x, y -> setStick(false, x, y) }, { down -> setTouch("L3", if (down) 1 shl 14 else 0) }),
-        PadControl.STICK_R to AnalogStickView(context, "R3",
-            { x, y -> setStick(true, x, y) }, { down -> setTouch("R3", if (down) 1 shl 15 else 0) }),
-    ) else emptyMap()
+    /** Over the lower screen of a Nintendo DS, or over the picture that a Wii Remote points at. */
+    private val penView = when {
+        profile.kind == PadKind.DS -> PenView(context, "Touch screen", PEN_WIDTH, PEN_HEIGHT, pen)
+        profile.grip?.points == true -> PenView(context, "Pointer", POINTER_STEPS, POINTER_STEPS, pen)
+        else -> null
+    }
+    private val sticks = listOf(PadControl.STICK_L, PadControl.STICK_R).filter { it in controls }.associateWith { stick ->
+        val label = stick.stickLabel(profile.kind)
+        val click = stick.clickBit(profile.kind)?.let { bit ->
+            { down: Boolean -> setTouch(stick.label, if (down) 1 shl bit else 0) }
+        }
+        AnalogStickView(
+            context, label, { x, y -> setStick(stick == PadControl.STICK_R, x, y) }, click,
+            labelColor = if (label == "C") YELLOW else PadStyle.ARROW,
+        ).apply { isEnabled = !sticksSwitch }
+    }
     private var arrangement = Arrangement(portrait = true, below = true, ScreenView.EQUAL)
     val portrait get() = arrangement.portrait
     private var placements = padLayout(profile.kind, portrait = true)
@@ -167,7 +174,7 @@ internal class GameScreenLayout(
 
     fun showAnalog(on: Boolean) {
         toolbar.showAnalog(on)
-        if (twoSticks) sticks.values.forEach { it.isEnabled = on }
+        if (sticksSwitch) sticks.values.forEach { it.isEnabled = on }
     }
 
     fun showRewind(available: Boolean, held: Boolean) = toolbar.showRewind(available, held)
@@ -187,7 +194,7 @@ internal class GameScreenLayout(
         val view = arrangement.view
         val frame = if (arrangement.below) {
             if (dual) dualFrameAbovePad(width, height, safe, density, view, beside = !arrangement.portrait)
-            else portraitFrame(width, height, safe, density, fitPad = profile.kind.hasLargeStick)
+            else portraitFrame(width, height, safe, density, fitPad = profile.kind.fitsLowWindows)
         } else {
             // A landscape cutout is a small hole at the side edge, where no control sits, so
             // only the system bars count: the game stays centered on the screen.
@@ -199,7 +206,9 @@ internal class GameScreenLayout(
         childBounds.clear()
         measureChildAt(surface, frame.game)
         screens = frame.screens.map { it.inside(frame.game) }
-        penView?.let { measureChildAt(it, frame.screens.last()) }
+        penView?.let { view ->
+            measureChildAt(view, frame.screens.lastOrNull() ?: pictureBox(frame.game, profile.displayAspect ?: GAME_ASPECT))
+        }
         frame.toolbar?.let { measureChildAt(toolbar, it) }
         val unit = frame.scale * density
         for (placement in placements) {
@@ -222,10 +231,11 @@ internal class GameScreenLayout(
             else -> false
         }
         val portrait = arrangement.below
+        val isWord = placement.control.label(profile.kind).length > 1
         val playStation = profile.kind.looksLikePlayStation
         val size = when {
-            placement.hitPadY > 0f && !shoulder -> 11f
-            placement.shape == PadShape.ROUND && profile.kind != PadKind.SNES && !playStation -> placement.w / 3
+            placement.hitPadY > 0f && isWord -> 11f
+            placement.shape == PadShape.ROUND && profile.kind != PadKind.SNES && !playStation -> placement.w / if (isWord) 4 else 3
             placement.shape == PadShape.ROUND && playStation -> if (portrait) 24f else 20f
             placement.shape == PadShape.ROUND -> if (portrait) 21f else 19f
             shoulder && playStation -> if (portrait) 15f else 14f

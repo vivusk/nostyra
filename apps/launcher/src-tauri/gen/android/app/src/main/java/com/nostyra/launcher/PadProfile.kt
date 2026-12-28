@@ -1,43 +1,62 @@
 package com.nostyra.launcher
 
 internal enum class PadKind {
-    SNES, PS1, DS, N64, DREAMCAST, PSP, GAMECUBE;
+    SNES, PS1, PS2, DS, N64, DREAMCAST, PSP, GAMECUBE,
+    /** The Remote with a Nunchuk, alone, and held sideways; see [WiiGrip]. */
+    WII, WII_REMOTE, WII_SIDEWAYS;
 
-    /** One large stick. All sticks of these pads are always on. */
-    val hasLargeStick get() = this == N64 || this == DREAMCAST || this == PSP || this == GAMECUBE
+    /** In a low window the pad shrinks until it fits under the picture. */
+    val fitsLowWindows get() = this != SNES && this != PS1 && this != PS2 && this != DS
+
+    val isWii get() = this == WII || this == WII_REMOTE || this == WII_SIDEWAYS
 
     /** Symbols on the face buttons and a D-pad of four parts. */
-    val looksLikePlayStation get() = this == PS1 || this == PSP
+    val looksLikePlayStation get() = this == PS1 || this == PS2 || this == PSP
 }
 
-internal data class PadProfile(val kind: PadKind, val label: String?, val accent: Int, val displayAspect: Float?)
+internal const val ACCENT = 0xff8b7cf6.toInt()
+private const val PLAYSTATION_ACCENT = 0xff5fb4ff.toInt()
+
+/** [grip]: only for a Wii game. */
+internal data class PadProfile(
+    val kind: PadKind, val label: String?, val accent: Int, val displayAspect: Float?, val grip: WiiGrip? = null,
+)
 
 private val SNES_CORES = listOf("snes9x", "nostyra_snes")
 private val PS1_CORES = listOf("pcsx-rearmed", "nostyra_psx")
+private val PS2_CORES = listOf("nostyra_ps2")
 private val DS_CORES = listOf("nostyra_nds")
 private val N64_CORES = listOf("nostyra_n64")
 private val DREAMCAST_CORES = listOf("nostyra_dreamcast")
 private val PSP_CORES = listOf("nostyra_psp")
 private val GAMECUBE_CORES = listOf("nostyra_gamecube")
+/** GameCube and Wii have one core. This is `WII.short_label` in crates/system-catalog. */
+private const val WII_LABEL = "Wii"
 
-internal fun padProfile(corePath: String?, systemLabel: String?): PadProfile {
+/** [grip]: what the player chose, in case it is a Wii game. */
+internal fun padProfile(corePath: String?, systemLabel: String?, grip: WiiGrip = WiiGrip.NUNCHUK): PadProfile {
     fun isOneOf(cores: List<String>) = cores.any { corePath?.endsWith("/libnostyra_$it.so") == true }
+    val wii = isOneOf(GAMECUBE_CORES) && systemLabel == WII_LABEL
     val kind = when {
         isOneOf(PS1_CORES) -> PadKind.PS1
+        isOneOf(PS2_CORES) -> PadKind.PS2
         isOneOf(DS_CORES) -> PadKind.DS
         isOneOf(N64_CORES) -> PadKind.N64
         isOneOf(DREAMCAST_CORES) -> PadKind.DREAMCAST
         isOneOf(PSP_CORES) -> PadKind.PSP
+        wii -> grip.kind
         isOneOf(GAMECUBE_CORES) -> PadKind.GAMECUBE
         else -> PadKind.SNES
     }
-    val accent = if (kind.looksLikePlayStation) 0xff5fb4ff else 0xff8b7cf6
+    val accent = if (kind.looksLikePlayStation) PLAYSTATION_ACCENT else ACCENT
     // The PSP has a wide screen of its own.
-    val onTelevision = kind in listOf(PadKind.PS1, PadKind.N64, PadKind.DREAMCAST, PadKind.GAMECUBE) || isOneOf(SNES_CORES)
+    val onTelevision = isOneOf(SNES_CORES) ||
+        kind in listOf(PadKind.PS1, PadKind.PS2, PadKind.N64, PadKind.DREAMCAST, PadKind.GAMECUBE)
     return PadProfile(
         kind,
         systemLabel?.takeIf { it.isNotBlank() },
-        accent.toInt(),
-        if (onTelevision) 4f / 3f else null,
+        accent,
+        if (wii) 16f / 9f else if (onTelevision) 4f / 3f else null,
+        grip.takeIf { wii },
     )
 }

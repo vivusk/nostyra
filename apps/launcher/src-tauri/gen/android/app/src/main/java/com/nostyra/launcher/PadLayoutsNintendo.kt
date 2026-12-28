@@ -59,15 +59,19 @@ internal fun nintendo64Layout(below: Boolean): List<Placement> {
 }
 
 /** The row under the shoulders: a slip from Menu or fast-forward never saves or loads. */
-internal fun systemButtons(y: Int, select: Boolean): List<Placement> {
+internal fun systemButtons(y: Int, select: Boolean) =
+    systemButtons(y, if (select) PadControl.SELECT else null, PadControl.START)
+
+/** [left] and [right]: what is in the middle of each rail. */
+internal fun systemButtons(y: Int, left: PadControl?, right: PadControl): List<Placement> {
     val l = Zone.LEFT_RAIL
     val r = Zone.RIGHT_RAIL
     return listOfNotNull(
         l.place(PadControl.MENU, 0, y, 44, 44),
-        if (select) l.place(PadControl.SELECT, 50, y + 7, 62, 30, PadShape.PILL, 7) else null,
+        left?.let { l.place(it, 50, y + 7, 62, 30, PadShape.PILL, 7) },
         l.place(PadControl.LOAD_STATE, 118, y, 44, 44),
         r.place(PadControl.SAVE_STATE, 0, y, 44, 44),
-        r.place(PadControl.START, 50, y + 7, 62, 30, PadShape.PILL, 7),
+        r.place(right, 50, y + 7, 62, 30, PadShape.PILL, 7),
         r.place(PadControl.FAST_FORWARD, 118, y, 44, 44),
     )
 }

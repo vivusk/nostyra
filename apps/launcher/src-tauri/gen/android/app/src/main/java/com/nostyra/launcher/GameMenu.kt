@@ -10,7 +10,8 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import kotlin.math.roundToInt
 
-/** What the pause menu shows. Null: the pad has no analog mode, or the console no lid. */
+/** What the pause menu shows. Null: the pad has no analog mode, the console
+ *  no lid, or the game no Wii Remote. */
 internal data class GameMenuState(
     val label: String?,
     val slot: Int,
@@ -18,6 +19,7 @@ internal data class GameMenuState(
     val speed: PlaybackSpeed,
     val analog: Boolean?,
     val lidClosed: Boolean? = null,
+    val grip: WiiGrip? = null,
 )
 
 internal class GameMenuActions(
@@ -27,6 +29,7 @@ internal class GameMenuActions(
     val selectSpeed: (PlaybackSpeed) -> Unit,
     val toggleAnalog: () -> Unit,
     val toggleLid: () -> Unit,
+    val chooseGrip: (WiiGrip) -> Unit,
     val exit: () -> Unit,
 )
 
@@ -39,7 +42,8 @@ internal class GameMenu {
     @Volatile var open = false
         private set
 
-    fun show(activity: Activity, state: GameMenuState, actions: GameMenuActions) {
+    /** [onClosing] runs before the game goes on. */
+    fun show(activity: Activity, state: GameMenuState, actions: GameMenuActions, onClosing: () -> Unit) {
         if (sheet != null) return
         open = true
         sheetActivity = activity
@@ -50,6 +54,7 @@ internal class GameMenu {
             sheetActivity = null
             this.state = null
             this.actions = null
+            onClosing()
             open = false
         }
         sheet = created
@@ -97,6 +102,11 @@ internal class GameMenu {
                 actions.toggleLid()
                 update { it.copy(lidClosed = it.lidClosed?.not()) }
             },
+            nextGrip = {
+                val next = state.grip?.next()
+                if (next != null) actions.chooseGrip(next)
+                update { it.copy(grip = next) }
+            },
             exit = { close(actions.exit) },
         ))
         sheet.setContent(panel.build(), animate)
@@ -111,6 +121,7 @@ private class PanelActions(
     val selectSpeed: (PlaybackSpeed) -> Unit,
     val toggleAnalog: () -> Unit,
     val toggleLid: () -> Unit,
+    val nextGrip: () -> Unit,
     val exit: () -> Unit,
 )
 
@@ -187,6 +198,9 @@ private class GameMenuPanel(
         state.lidClosed?.let { closed ->
             val row = switchRow("Close the lid", "Some puzzles need it; open it again to go on", closed, actions.toggleLid)
             parent.addView(row, views.fullWidth(LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(Phi.MD) })
+        }
+        state.grip?.let { grip ->
+            parent.addView(gripRow(grip), views.fullWidth(LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(Phi.MD) })
         }
     }
 
@@ -272,7 +286,21 @@ private class GameMenuPanel(
             setOnClickListener { if (!selected) actions.selectSpeed(speed) }
         }
 
-    private fun switchRow(title: String, detail: String, on: Boolean, toggle: () -> Unit) = views.row(views.surface(PadStyle.CONTROL, dp(Phi.MD))).apply {
+    private fun switchRow(title: String, detail: String, on: Boolean, toggle: () -> Unit) = detailRow(title, detail).apply {
+        addView(MenuSwitch(context, on, accent), LinearLayout.LayoutParams(dp(44), dp(26)))
+        contentDescription = "$title, " + if (on) "on" else "off"
+        setOnClickListener { toggle() }
+    }
+
+    /** How the player holds a Wii Remote; every tap shows the next way. */
+    private fun gripRow(grip: WiiGrip) = detailRow("Controls", grip.detail).apply {
+        addView(views.text(grip.title, 13f, PadStyle.SOFT_TEXT).apply { setPadding(dp(Phi.SM), 0, 0, 0) })
+        addView(views.text("›", 21f, PadStyle.ARROW).apply { setPadding(dp(Phi.SM), 0, 0, dp(Phi.XXS)) })
+        contentDescription = "Controls, ${grip.title}, change"
+        setOnClickListener { actions.nextGrip() }
+    }
+
+    private fun detailRow(title: String, detail: String) = views.row(views.surface(PadStyle.CONTROL, dp(Phi.MD))).apply {
         minimumHeight = dp(Phi.CONTROL)
         setPadding(dp(Phi.MD), dp(Phi.SM), dp(Phi.MD), dp(Phi.SM))
         addView(LinearLayout(context).apply {
@@ -283,9 +311,6 @@ private class GameMenuPanel(
                 maxLines = 3
             })
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        addView(MenuSwitch(context, on, accent), LinearLayout.LayoutParams(dp(44), dp(26)))
-        contentDescription = "$title, " + if (on) "on" else "off"
-        setOnClickListener { toggle() }
     }
 
     private fun column() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
