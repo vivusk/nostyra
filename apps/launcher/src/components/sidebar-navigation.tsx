@@ -43,14 +43,14 @@ export function SidebarNavigation({
         <HomeIcon />
         Home
       </NavButton>
-      <NavButton active={currentPage === "whats-new"} onClick={() => onNavigate("whats-new")}>
-        <WhatsNewIcon />
-        What's New
-      </NavButton>
       <NavButton active={currentPage === "library"} onClick={() => onNavigate("library")}>
         <LibraryIcon />
         Library
         {gameCount !== undefined && <span className="ml-auto hidden text-[13px] text-muted-dim md:block tablet:hidden">{gameCount}</span>}
+      </NavButton>
+      <NavButton active={currentPage === "whats-new"} onClick={() => onNavigate("whats-new")}>
+        <WhatsNewIcon />
+        What's New
       </NavButton>
 
       {systems.length > 0 && (

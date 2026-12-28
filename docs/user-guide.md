@@ -33,7 +33,7 @@ over your Nostyra folder; your games, saves and settings are kept. The check is 
 most once a day, with the user agent `Nostyra/<version>` and nothing else (see [Privacy](../README.md#privacy));
 `NOSTYRA_OFFLINE=1` turns it off.
 
-**What's New**, below Home, lists what changed in the version you have since the one before it, in every edition. Choose
+**What's New**, below Library, lists what changed in the version you have since the one before it, in every edition. Choose
 an entry to read more about it. Only changes that apply to your device are shown.
 
 **Cloud saves** (desktop, Android, and iOS, experimental). **Settings → Online → Cloud saves** syncs saves for all desktop systems through
