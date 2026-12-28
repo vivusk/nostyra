@@ -83,9 +83,10 @@ Contents/Resources/libretro-database - No-Intro / Redump DATs and metadat files 
 Contents/Resources/shaders - CRT / LCD presets from libretro/slang-shaders, unmodified, each
   file keeps its licence header (GPL / GPL-2.0-or-later / public domain): see
   slang-shaders-SOURCE.txt. https://github.com/libretro/slang-shaders
-Noto Sans fonts (embedded in nostyra-runner and libnostyra_psp_libretro.dylib) - SIL OFL-1.1:
+Noto Sans fonts (embedded in nostyra-runner, libnostyra_psp_libretro.dylib and
+  libnostyra_gamecube_libretro.dylib) - SIL OFL-1.1:
   NotoSans-OFL-1.1.txt.
-Japanese letters (in libnostyra_psp_libretro.dylib), a modified version of Noto Sans JP,
+Japanese letters (in the same two cores), a modified version of Noto Sans JP,
   © 2014-2021 Adobe (http://www.adobe.com/) - SIL OFL-1.1: NotoSansJP-OFL-1.1.txt.
   https://github.com/notofonts/noto-cjk
 ATRAC3+ decoder (in libnostyra_psp_libretro.dylib), ported to Rust from FFmpeg n8.0,

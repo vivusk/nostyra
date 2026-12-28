@@ -89,3 +89,4 @@ Write-Host '  2. Push only main and the tag:'
 Write-Host "       git push origin main $tag"
 Write-Host "  3. GitHub -> Releases -> Draft a new release -> tag $tag,"
 Write-Host "     paste docs/release-notes-v$Version.md, attach dist/Nostyra-$Version-windows-x64-portable.zip"
+Write-Host "     and the macOS DMG from scripts/release-macos.sh"
