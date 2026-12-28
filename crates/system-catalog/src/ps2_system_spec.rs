@@ -24,7 +24,7 @@ pub const PS2: SystemSpec = SystemSpec {
     header_rule: HeaderRule::None,
     min_bytes: 16,
     max_bytes: 9 * 1024 * 1024 * 1024,
-    default_core_id: "pcee2",
+    standard_core_id: "pcee2",
     dat_file: "Sony - PlayStation 2.dat",
     metadat_file: "Sony - PlayStation 2.dat",
     thumbnails_repo: "Sony_-_PlayStation_2",

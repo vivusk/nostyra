@@ -3,7 +3,7 @@
 //! read and write them by themselves, so the copy is made before the core is loaded.
 //!
 //! The copies are named `<file>.before-import-<core id>[-<account>]`: cloud sync leaves
-//! such names out in every version of the app. Nobody who stays with the default core
+//! such names out in every version of the app. Nobody who stays with the standard core
 //! gets any, except on a device where another core played before the first sign-in: each
 //! account gets one then. Nothing here overwrites or removes a file.
 //!
@@ -29,7 +29,7 @@ pub struct CoreSwitchBackup {
 }
 
 /// Copies every in-game save file of `saves_dir` that has no copy for `core_id` yet, if
-/// `core_id` is not the system's default core, or one of `other_core_ids` (the system's
+/// `core_id` is not the system's standard core, or one of `other_core_ids` (the system's
 /// other cores) has played the game before. `account`: the copies belong to this
 /// account, for devices where several share the folder. What another core did there before
 /// the first sign-in counts for every account: whose save it became cannot be told.
@@ -44,12 +44,12 @@ pub struct CoreSwitchBackup {
 pub fn backup_before_core_switch(
     saves_dir: &Path,
     core_id: &str,
-    default_core_id: &str,
+    standard_core_id: &str,
     other_core_ids: &[&str],
     account: Option<&str>,
 ) -> io::Result<CoreSwitchBackup> {
     let names = file_names(saves_dir)?;
-    let plan = plan_core_switch_backup(&names, core_id, default_core_id, other_core_ids, account);
+    let plan = plan_core_switch_backup(&names, core_id, standard_core_id, other_core_ids, account);
     let Some(plan) = plan else {
         return Ok(CoreSwitchBackup::default());
     };

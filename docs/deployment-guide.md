@@ -71,7 +71,7 @@ The store listing links the privacy policy at `https://nostyra.com/privacy/`.
 
 The Android beta supports 17 systems with cores bundled in the ARM64 APK.
 
-| Default core | Nostyra core (experimental) | Systems | ROM files |
+| Other core | Nostyra core (default, experimental) | Systems | ROM files |
 | --- | --- | --- | --- |
 | Mesen | Nostyra NES | NES | `.nes` |
 | Snes9x | Nostyra SNES | SNES | `.sfc`, `.smc` |
@@ -85,8 +85,8 @@ The Android beta supports 17 systems with cores bundled in the ARM64 APK.
 | none | Nostyra Dreamcast (the only core) | Dreamcast | `.gdi` with same-folder `.bin`, `.raw` or `.iso` tracks, `.cue` with same-folder `.bin` tracks, `.chd` |
 | none | Nostyra PSP (the only core) | PSP | `.iso`, `.cso`, `.chd`, `.pbp` |
 
-The default core plays until you pick another one in **Settings → Emulation → Core per system**. The
-choice counts from the next Play. Both cores use the same in-game save. Save states are separate
+The Nostyra core plays until you pick the other one, on the game's page, when you press Play or in
+**Settings → Emulation → Core per system**. The choice counts from the next Play. Both cores use the same in-game save. Save states are separate
 and stay on the device when you switch: those of a Nostyra core are `nostyra-slotN.*` and
 `nostyra-auto.*` in the game's save folder.
 
@@ -140,7 +140,7 @@ can load each other's slots 0–9 when the state formats match. Each slot consis
 `slotN.state` and `slotN.json` in `saves/<system>/<rom key> [ID8]/`. These slots are shared
 across Google accounts on the device. Android saves a resume point on clean exit by default. The next Play offers Continue or
 Start fresh according to the resume setting. Android creates local previews for numbered slots and resume points.
-Load from the in-game menu. The default cores of other systems have device-local slots 0–5; Nostyra cores
+Load from the in-game menu. The other cores of the remaining systems have device-local slots 0–5; Nostyra cores
 have slots 0–9 on every system.
 
 Before upgrading from a beta, save in the game's own menu. Android warns once per game

@@ -18,7 +18,7 @@ pub fn back_up(paths: &RunnerDataPaths) -> Option<String> {
         .map(|other| other.id)
         .filter(|&id| id != core.id)
         .collect();
-    let default = paths.system.default_core_id;
+    let default = paths.system.standard_core_id;
     match backup_before_core_switch(&paths.saves_dir, core.id, default, &others, None) {
         Ok(backup) if backup.copies.is_empty() => None,
         Ok(backup) => {

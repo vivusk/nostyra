@@ -72,7 +72,7 @@ fn test_options() -> Vec<(String, String)> {
 #[test]
 fn nds_suite_melonds_ds() {
     let _lock = CORE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-    let core = system_catalog::core_for_system(NDS.id).unwrap().id;
+    let core = system_catalog::standard_core_for_system(NDS.id).unwrap().id;
     if !core_path(core).exists() {
         eprintln!("skipped: run scripts/fetch-melondsds-core first");
         return;

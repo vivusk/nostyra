@@ -27,7 +27,7 @@ const ISO: &str = "test-assets/roms/nostyra-test-ps2.iso";
 const DEADLINE: Duration = Duration::from_secs(240);
 
 fn pcee2() -> Option<PathBuf> {
-    let core = system_catalog::core_for_system(PS2.id).unwrap();
+    let core = system_catalog::standard_core_for_system(PS2.id).unwrap();
     assert_eq!(core.id, PCEE2.id);
     registry_core(core.id, FETCH)
 }

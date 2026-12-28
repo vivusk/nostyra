@@ -20,11 +20,11 @@ fn game(data: &Path) -> Game<'_> {
 #[test]
 fn cross_core_save_exchange_nintendo_ds_both_ways() {
     let _lock = CORE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-    let cores = [NDS.default_core_id, OWN];
+    let cores = [NDS.standard_core_id, OWN];
     if !available(cores) {
         return;
     }
-    for [first, second] in [cores, [OWN, NDS.default_core_id]] {
+    for [first, second] in [cores, [OWN, NDS.standard_core_id]] {
         let data = scratch(&format!("exchange-{first}-nds"));
         let game = game(data.path());
         let srm = game.file("save.srm");

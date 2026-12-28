@@ -309,7 +309,9 @@ fn back_up(save_dir: &Path, core: &'static CoreSpec, account: Option<&str>) {
     let account = account.filter(|_| !own_folder);
     let is_default = |core: &CoreSpec| {
         let mut systems = core.systems.iter();
-        systems.any(|id| system_catalog::core_for_system(id).is_some_and(|def| def.id == core.id))
+        systems.any(|id| {
+            system_catalog::standard_core_for_system(id).is_some_and(|def| def.id == core.id)
+        })
     };
     let others: Vec<&str> = other_cores(core).map(|other| other.id).collect();
     let default = if is_default(core) {

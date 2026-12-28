@@ -44,7 +44,8 @@ fn the_stored_choice_decides_and_is_never_rewritten() {
     add_library(with_core.path(), &NOSTYRA_GBA);
     // (stored id, core file present, core that plays, fallback name + reason)
     let table = [
-        (None, true, "snes9x", None),
+        (None, true, "nostyra_snes", None),
+        (None, false, "snes9x", None),
         (Some("snes9x"), true, "snes9x", None),
         (Some("snes9x"), false, "snes9x", None),
         (Some("nostyra_snes"), true, "nostyra_snes", None),
@@ -54,17 +55,22 @@ fn the_stored_choice_decides_and_is_never_rewritten() {
             "snes9x",
             Some((Some("Nostyra SNES"), FileMissing)),
         ),
-        (Some("nostyra_snes9"), true, "snes9x", Some((None, Unknown))),
+        (
+            Some("nostyra_snes9"),
+            true,
+            "nostyra_snes",
+            Some((None, Unknown)),
+        ),
         (
             Some("nostyra_gba"),
             true,
-            "snes9x",
+            "nostyra_snes",
             Some((Some("Nostyra GBA"), NotForSystem)),
         ),
         (
             Some("mesen"),
             true,
-            "snes9x",
+            "nostyra_snes",
             Some((Some("Mesen"), NotForSystem)),
         ),
     ];
@@ -95,13 +101,10 @@ fn a_choice_counts_for_its_own_system_only() {
     let data = scratch();
     let dirs = [data.path().to_path_buf()];
     add_library(data.path(), &system_catalog::NOSTYRA_GB);
-    config_layers::write_core_choice(data.path(), "gb", "nostyra_gb").unwrap();
+    config_layers::write_core_choice(data.path(), "gb", "mgba").unwrap();
     let core = |system| chosen_core_in(data.path(), &dirs, system).unwrap().core.id;
-    assert_eq!(core("gb"), "nostyra_gb");
-    assert_eq!(
-        core("gbc"),
-        system_catalog::core_for_system("gbc").unwrap().id
-    );
+    assert_eq!(core("gb"), "mgba");
+    assert_eq!(core("gbc"), "nostyra_gb");
 }
 
 #[test]

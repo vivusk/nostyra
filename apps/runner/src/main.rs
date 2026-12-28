@@ -38,6 +38,7 @@ mod dreamcast_real_core_checks_tests;
 #[cfg(test)]
 mod dreamcast_real_core_suite_tests;
 mod emulation_main_loop;
+mod first_ps2_card;
 mod frame_pacer;
 mod game_launch;
 mod game_save_data;

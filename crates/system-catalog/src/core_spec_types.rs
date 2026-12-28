@@ -140,11 +140,11 @@ pub struct CoreSpec {
     pub multitap: &'static [MultitapSpec],
     /// Where the library comes from: the buildbot, or built with the app.
     pub source: CoreSource,
-    /// Offered as a trial: never a system's default core, labelled in Settings.
+    /// Still being tested: labelled in Settings, and Play names the standard core to turn to.
     pub experimental: bool,
     /// Prefix of the core's save-state file names. States are core-specific, so a
     /// core that can replace another on the same system keeps its own (`nostyra-` →
-    /// `nostyra-slot3.state`); empty for the default cores (`slot3.state`).
+    /// `nostyra-slot3.state`); empty for the standard cores (`slot3.state`).
     pub state_stem_prefix: &'static str,
     /// File in the game's save folder for `RETRO_MEMORY_SAVE_RAM` instead of
     /// `save.srm`: the name another core of the system writes by itself.

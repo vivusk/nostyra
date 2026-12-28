@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime};
 
 use super::*;
 use crate::cloud_unit_guard::mobile_save_dir;
-use system_catalog::{core_for_system, LYNX, NOSTYRA_LYNX, NOSTYRA_NES, NOSTYRA_SNES};
+use system_catalog::{standard_core_for_system, LYNX, NOSTYRA_LYNX, NOSTYRA_NES, NOSTYRA_SNES};
 
 /// Mapper of the Bandai boards with an EEPROM, and an ordinary one.
 const EEPROM_BOARD: u8 = 16;
@@ -64,7 +64,7 @@ impl Phone {
 }
 
 fn default_core(system: &str) -> &'static CoreSpec {
-    core_for_system(system).unwrap()
+    standard_core_for_system(system).unwrap()
 }
 
 #[test]
@@ -105,7 +105,7 @@ fn mobile_clock_goes_to_the_file_of_the_core() {
     let mut session = phone.open(&NOSTYRA_SNES, None);
     let mut clock = [0; 20];
     session.load_clock(&mut clock).unwrap();
-    assert_eq!(clock, [0; 20], "the default core's clock is not read");
+    assert_eq!(clock, [0; 20], "the standard core's clock is not read");
     session
         .flush(None, Some(vec![3; 20]), CoreFiles::new())
         .unwrap();
@@ -238,7 +238,7 @@ fn mobile_backup_before_first_own_core_session() {
     assert_eq!(
         phone.names(),
         [SRAM_FILE_NAME],
-        "nothing for the default core"
+        "nothing for the standard core"
     );
     let copy = "save.srm.before-import-nostyra_snes";
     let mut session = phone.open(&NOSTYRA_SNES, None);
@@ -253,7 +253,7 @@ fn mobile_backup_before_first_own_core_session() {
         .unwrap();
     drop(phone.open(&NOSTYRA_SNES, None));
     assert_eq!(phone.read(copy).unwrap(), b"by snes9x", "never replaced");
-    // Back to the default core: its first session after ours has a copy, too.
+    // Back to the standard core: its first session after ours has a copy, too.
     drop(phone.open(default_core("snes"), None));
     let back = "save.srm.before-import-snes9x";
     assert_eq!(phone.read(back).unwrap(), b"by ours..");

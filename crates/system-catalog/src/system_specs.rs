@@ -39,8 +39,9 @@ pub struct SystemSpec {
     /// scanner and refused by the runner, so Play never fails on a listed game.
     pub min_bytes: u64,
     pub max_bytes: u64,
-    /// Core used to play this system (an id in `CORES`).
-    pub default_core_id: &'static str,
+    /// The released libretro core of this system (an id in `CORES`). Our own core plays by
+    /// default (`default_core_for_system`); this one is there when ours does not run a game.
+    pub standard_core_id: &'static str,
     /// No-Intro DAT file name in the vendored libretro-database folder.
     pub dat_file: &'static str,
     /// File name inside each `metadat/<attribute>/` folder.

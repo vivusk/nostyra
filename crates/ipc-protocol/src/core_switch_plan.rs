@@ -24,7 +24,7 @@ const SAVE_FILES: [&str; 8] = [
 /// Files a core names after the ROM.
 const SAVE_ENDINGS: [&str; 2] = [".eeprom128", ".eeprom256"];
 /// Stands in for the copies when the game had no save yet or none could be copied: it
-/// still tells the default core, when the player returns to it, that another core has
+/// still tells the standard core, when the player returns to it, that another core has
 /// played.
 const NO_SAVE: &str = "no-save";
 
@@ -46,7 +46,7 @@ pub struct CoreSwitchPlan {
 pub fn plan_core_switch_backup(
     names: &[String],
     core_id: &str,
-    default_core_id: &str,
+    standard_core_id: &str,
     other_core_ids: &[&str],
     account: Option<&str>,
 ) -> Option<CoreSwitchPlan> {
@@ -55,7 +55,7 @@ pub fn plan_core_switch_backup(
         names.iter().any(|name| name.ends_with(&suffix))
     };
     let mut others = other_core_ids.iter();
-    if core_id == default_core_id && !others.any(|id| played(id, account) || played(id, None)) {
+    if core_id == standard_core_id && !others.any(|id| played(id, account) || played(id, None)) {
         return None;
     }
     let suffix = copy_suffix(core_id, account);

@@ -1,7 +1,7 @@
 //! Dreamcast spec checks: shared disc extensions, registry order, pad, core.
 
 use super::*;
-use crate::{core_for_system, ALL_SYSTEMS, PSX};
+use crate::{standard_core_for_system, ALL_SYSTEMS, PSX};
 
 #[test]
 fn dreamcast_shares_disc_extensions_with_playstation_but_not_bin() {
@@ -30,5 +30,8 @@ fn dreamcast_shares_disc_extensions_with_playstation_but_not_bin() {
     );
     assert_eq!(dc.pad_labels[0], ("b", "A"));
     assert!(dc.pad_actions.contains(&"r2") && !dc.pad_actions.contains(&"select"));
-    assert_eq!(core_for_system("dreamcast").map(|c| c.id), Some("flycast"));
+    assert_eq!(
+        standard_core_for_system("dreamcast").map(|c| c.id),
+        Some("flycast")
+    );
 }

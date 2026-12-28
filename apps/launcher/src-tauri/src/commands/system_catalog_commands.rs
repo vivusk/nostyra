@@ -75,7 +75,7 @@ fn system_views(data_root: &Path) -> Vec<SystemView> {
             let core_id = if cfg!(mobile) {
                 chosen_mobile_core(data_root, spec.id)?.core.id
             } else {
-                spec.default_core_id
+                system_catalog::default_core_for_system(spec.id)?.id
             };
             Some(SystemView {
                 id: spec.id,

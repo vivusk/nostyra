@@ -42,7 +42,7 @@ const SLOT: StateSlotId = StateSlotId::Numbered(1);
 #[test]
 fn ps2_suite_pcee2() {
     let _lock = CORE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-    let core = system_catalog::core_for_system(PS2.id).unwrap();
+    let core = system_catalog::standard_core_for_system(PS2.id).unwrap();
     if !core_path(core.id).exists() {
         eprintln!("skipped: run scripts/fetch-{}-core first", core.id);
         return;

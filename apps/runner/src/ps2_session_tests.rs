@@ -80,7 +80,7 @@ fn fixed_options_and_the_bios_answer_make_up_the_session_options() {
 #[test]
 fn state_rules_of_a_fake_pcee2_follow_the_registry() {
     // Through the registry lookup, so the flag asserts are not constant folds.
-    let core = system_catalog::core_for_system(PS2.id).unwrap();
+    let core = system_catalog::standard_core_for_system(PS2.id).unwrap();
     assert_eq!(core.savestates, SaveStateQuality::Serialized);
     assert_eq!(
         state_refusal(false, SaveStateQuality::Serialized),

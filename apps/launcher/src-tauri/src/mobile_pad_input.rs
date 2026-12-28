@@ -186,7 +186,7 @@ mod tests {
 
     #[test]
     fn mobile_switch_of_pcsx_rearmed_presses_the_chord_after_every_replug() {
-        let mut pad = AnalogPad::of_core(PSX.default_core_id).unwrap();
+        let mut pad = AnalogPad::of_core(PSX.standard_core_id).unwrap();
         assert_eq!(devices(|plug_in| pad.state_loaded(plug_in)), [1]);
         assert_eq!(pad.buttons_for_frame(ANALOG_MODE_COMBO), ANALOG_MODE_COMBO);
         for start in [true, false] {
@@ -199,7 +199,7 @@ mod tests {
             assert_eq!(frames, [0, ANALOG_MODE_COMBO, 0]);
         }
         assert_eq!(devices(|plug_in| pad.switch(false, plug_in)), [1]);
-        assert!(AnalogPad::of_core(SNES.default_core_id).is_none());
+        assert!(AnalogPad::of_core(SNES.standard_core_id).is_none());
     }
 
     #[test]

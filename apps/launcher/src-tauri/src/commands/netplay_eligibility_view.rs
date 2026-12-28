@@ -80,12 +80,12 @@ mod tests {
 
     #[test]
     fn registry_precheck_and_dto_labels() {
-        let snes = system_catalog::core_for_system("snes").unwrap();
+        let snes = system_catalog::standard_core_for_system("snes").unwrap();
         assert_eq!(
             registry_precheck(snes, "snes").unwrap(),
             NetplaySupport::Yes
         );
-        let nds = system_catalog::core_for_system("nds").unwrap();
+        let nds = system_catalog::standard_core_for_system("nds").unwrap();
         let err = registry_precheck(nds, "nds").unwrap_err();
         assert_eq!(err.kind, NETPLAY_ERROR_KIND);
         assert!(
@@ -94,7 +94,7 @@ mod tests {
             err.message
         );
         let view = |id: &str| {
-            let view = netplay_support_of(system_catalog::core_for_system(id), id, &[]);
+            let view = netplay_support_of(system_catalog::standard_core_for_system(id), id, &[]);
             (view.support, view.max_players)
         };
         assert_eq!(view("nds").0, "no");
@@ -102,7 +102,7 @@ mod tests {
         assert_eq!(view("psx").0, "experimental");
         assert_eq!(view("gba"), ("yes", 2), "one pad: smallest room");
         assert_eq!(view("no-such-system"), ("no", 2));
-        // The core that plays decides, not the system's default core.
+        // The core that plays decides, not the system's standard core.
         let own = netplay_support_of(Some(&system_catalog::NOSTYRA_SNES), "snes", &[]);
         let expected = match system_catalog::NOSTYRA_SNES.netplay {
             NetplaySupport::Yes => "yes",
@@ -117,16 +117,16 @@ mod tests {
         let cores = scratch();
         add_library(cores.path(), &system_catalog::NOSTYRA_LYNX);
         let with_ours = [cores.path().to_path_buf()];
-        // (hosting, joining) with the system's default core.
+        // (hosting, joining) with the system's standard core.
         let view = |id: &str, dirs: &[PathBuf]| {
-            let view = netplay_support_of(system_catalog::core_for_system(id), id, dirs);
+            let view = netplay_support_of(system_catalog::standard_core_for_system(id), id, dirs);
             (view.support, view.join_support)
         };
         assert_eq!(view("lynx", &with_ours), ("no", "experimental"));
         assert_eq!(view("lynx", &[]), ("no", "no"), "our core is not here");
         assert_eq!(view("nds", &with_ours), ("no", "no"));
         assert_eq!(view("no-such-system", &with_ours), ("no", "no"));
-        // An Experimental core chosen here still joins a room of the default core.
+        // An Experimental core chosen here still joins a room of the standard core.
         let own = netplay_support_of(Some(&system_catalog::NOSTYRA_SNES), "snes", &[]);
         assert_eq!(own.join_support, "yes");
     }

@@ -81,8 +81,8 @@ mod ra_console_id_tests;
 pub use atari_core_specs::{HANDY, PROSYSTEM, STELLA};
 pub use atari_system_specs::{ATARI2600, ATARI7800, LYNX};
 pub use core_lookups::{
-    analog_sticks_for, core, core_for_library, core_for_system, cores_for_system, pad_actions_for,
-    pad_actions_of_every_core, resolve_core, systems_for_core,
+    analog_sticks_for, core, core_for_library, cores_for_system, default_core_for_system,
+    pad_actions_for, pad_actions_of_every_core, standard_core_for_system, systems_for_core,
 };
 pub use core_specs::{
     BiosOptionSwitch, CoreAssets, CoreSource, CoreSpec, FirmwareFile, FirmwareRule, MemoryCardSlot,

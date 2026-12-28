@@ -7,13 +7,12 @@ use std::path::Path;
 pub use system_catalog::ANDROID_SYSTEMS as MOBILE_SYSTEMS;
 #[cfg(not(target_os = "ios"))]
 pub use system_catalog::{
-    android_core_id as mobile_core_id, android_cores_for_system as mobile_cores_for_system,
-    plays_on_android as plays_on_mobile,
+    android_cores_for_system as mobile_cores_for_system, plays_on_android as plays_on_mobile,
 };
 #[cfg(target_os = "ios")]
 pub use system_catalog::{
-    ios_core_id as mobile_core_id, ios_cores_for_system as mobile_cores_for_system,
-    plays_on_ios as plays_on_mobile, IOS_SYSTEMS as MOBILE_SYSTEMS,
+    ios_cores_for_system as mobile_cores_for_system, plays_on_ios as plays_on_mobile,
+    IOS_SYSTEMS as MOBILE_SYSTEMS,
 };
 
 use crate::commands::core_resolution::{resolve_choice, CoreResolution};
@@ -34,16 +33,16 @@ mod tests {
     use crate::commands::core_resolution::CoreFallbackReason::{
         FileMissing, NotForSystem, Unknown,
     };
-    use system_catalog::{core_for_system, NOSTYRA_NES, NOSTYRA_SNES};
+    use system_catalog::{default_core_for_system, MESEN, NOSTYRA_NES, NOSTYRA_SNES};
 
     #[test]
     fn mobile_core_choice_resolves_without_writing() {
-        let default = core_for_system("nes").unwrap();
-        // A core of the registry that mobile does not ship, on a system it does play.
+        let default = default_core_for_system("nes").unwrap();
+        assert_eq!(default.id, NOSTYRA_NES.id);
         let table = [
             (None, default.id, None),
             (Some(default.id), default.id, None),
-            (Some(NOSTYRA_NES.id), NOSTYRA_NES.id, None),
+            (Some(MESEN.id), MESEN.id, None),
             (Some("from_newer_app"), default.id, Some(Unknown)),
             (Some(NOSTYRA_SNES.id), default.id, Some(NotForSystem)),
         ];
@@ -67,7 +66,7 @@ mod tests {
         }
         // Known, plays the system, but not in this app.
         let data = tempfile::tempdir().unwrap();
-        config_layers::write_core_choice(data.path(), "nes", NOSTYRA_NES.id).unwrap();
+        config_layers::write_core_choice(data.path(), "nes", MESEN.id).unwrap();
         let missing = resolve_choice(data.path(), "nes", default, |core| core.id == default.id);
         assert_eq!(missing.core.id, default.id);
         assert_eq!(missing.fallback.unwrap().reason, FileMissing);

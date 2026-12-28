@@ -93,7 +93,7 @@ mod tests {
     use crate::commands::state_load_rule::StateLoadRule;
     use crate::mobile_shared_state_files as shared;
     use ipc_protocol::{StateSidecar, StateSlotId};
-    use system_catalog::{core_for_system, LYNX, NOSTYRA_LYNX, NOSTYRA_SNES, SNES};
+    use system_catalog::{standard_core_for_system, LYNX, NOSTYRA_LYNX, NOSTYRA_SNES, SNES};
 
     fn target(system: &str) -> GameDataTarget {
         GameDataTarget {
@@ -140,7 +140,7 @@ mod tests {
             let point = read_resume_point(&folder, None, &rule).unwrap();
             assert_eq!(point.warnings, [ResumeWarning::SramNewer]);
         }
-        let handy = core_for_system(LYNX.id).unwrap();
+        let handy = standard_core_for_system(LYNX.id).unwrap();
         let found = resume_location(root.path(), &game, handy, || account(Some("owner-a")));
         let container = root.path().join("android-states/owner-a/lynx/aa11");
         assert_eq!(found, Ok(Some(ResumeLocation::Container(container))));
@@ -150,7 +150,7 @@ mod tests {
     fn mobile_shared_folders_do_not_ask_for_the_account() {
         let (root, game) = (Path::new("data"), target(SNES.id));
         let folder = game.saves_dir(root).unwrap();
-        for core in [core_for_system(SNES.id).unwrap(), &NOSTYRA_SNES] {
+        for core in [standard_core_for_system(SNES.id).unwrap(), &NOSTYRA_SNES] {
             let found = resume_location(root, &game, core, || Err("not needed"));
             assert_eq!(found, Ok(Some(ResumeLocation::Files(folder.clone()))));
         }

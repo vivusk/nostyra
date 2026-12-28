@@ -33,7 +33,7 @@ pub(crate) struct RaCoreSession {
     _system: tempfile::TempDir,
 }
 
-/// Loads `rom` for `system_id` on `core_id` (`None`: the system's default core);
+/// Loads `rom` for `system_id` on `core_id` (`None`: the system's standard core);
 /// `Err(reason)` when the case must be skipped here.
 pub(crate) fn load_ra_core(
     system_id: &str,
@@ -41,7 +41,12 @@ pub(crate) fn load_ra_core(
     rom: &Path,
     gl: Option<&dyn HwRenderProvider>,
 ) -> Result<RaCoreSession, String> {
-    let core = system_catalog::resolve_core(system_id, core_id).unwrap();
+    let core = core_id
+        .map_or_else(
+            || system_catalog::standard_core_for_system(system_id),
+            system_catalog::core,
+        )
+        .unwrap();
     assert!(core_id.is_none_or(|id| id == core.id), "{core_id:?}");
     if !core_built(core.id) {
         return Err(how_to_get(core.id));

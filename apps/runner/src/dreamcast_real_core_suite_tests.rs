@@ -36,7 +36,9 @@ const VMU_BYTES: u64 = 128 * 1024;
 #[test]
 fn dreamcast_suite_flycast() {
     let _lock = CORE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-    let core = system_catalog::core_for_system(DREAMCAST.id).unwrap().id;
+    let core = system_catalog::standard_core_for_system(DREAMCAST.id)
+        .unwrap()
+        .id;
     if !core_path(core).exists() {
         eprintln!("skipped: run scripts/fetch-{core}-core first");
         return;

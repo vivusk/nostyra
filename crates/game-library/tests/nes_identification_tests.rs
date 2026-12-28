@@ -172,7 +172,7 @@ fn every_registry_system_has_a_platforms_row() {
             .unwrap_or_else(|err| panic!("platforms row for {}: {err}", system.id));
         assert_eq!(
             (core.as_str(), dat.as_str()),
-            (system.default_core_id, system.dat_file)
+            (system.standard_core_id, system.dat_file)
         );
     }
 }

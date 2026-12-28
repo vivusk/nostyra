@@ -1,5 +1,5 @@
 //! The cores we write ourselves (`crates/nostyra-*`): built and shipped with the app,
-//! offered beside the default core of each system they play. Adding one is one
+//! playing their systems by default, with the standard core to choose instead. Adding one is one
 //! [`CoreSpec`] here plus its place in `CORES` and its line in `scripts/own-cores.txt`.
 
 use crate::core_spec_types::{
@@ -13,7 +13,7 @@ use crate::player_option_types::{LidSwitch, PlayerOption};
 use crate::system_specs::AnalogSticks;
 
 /// What all our own cores share. Their states keep names of their own beside the
-/// default core's (`ipc_protocol::OWN_CORE_STATE_PREFIX`, kept equal by a runner test).
+/// standard core's (`ipc_protocol::OWN_CORE_STATE_PREFIX`, kept equal by a runner test).
 /// Online play: every core passed the runner's `own_cores_netplay_synctest` on all its
 /// systems, with the multitaps below, but no player has used them online yet. A new core
 /// that has not passed says `netplay: NetplaySupport::No`.

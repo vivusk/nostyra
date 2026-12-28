@@ -145,7 +145,8 @@ mod tests {
     /// phase 03): a refused request stays a warning, never exit 6.
     #[test]
     fn ps2_refusal_is_a_warning_only() {
-        let core = system_catalog::core_for_system(system_catalog::PS2.id).expect("PS2 core");
+        let core =
+            system_catalog::standard_core_for_system(system_catalog::PS2.id).expect("PS2 core");
         assert!(!core.hw_render_required);
         assert!(fatal_hw_refusal(core.hw_render_required, true, false).is_none());
     }

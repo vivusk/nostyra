@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use cloud_sync::providers::fake_cloud_provider::FakeCloudProvider;
 use cloud_sync::{SyncOptions, SyncScope, SyncUnit};
-use system_catalog::{core_for_system, LYNX, NES, NOSTYRA_LYNX, NOSTYRA_NES};
+use system_catalog::{standard_core_for_system, LYNX, NES, NOSTYRA_LYNX, NOSTYRA_NES};
 
 use super::tests::Phone;
 use super::*;
@@ -64,8 +64,8 @@ fn sync(phone: &mut Phone, system: &str) -> SyncGameResult {
 
 #[test]
 fn mobile_clean_old_core_session_clears_needs_resave() {
-    let handy = core_for_system(LYNX.id).unwrap();
-    let mesen = core_for_system(NES.id).unwrap();
+    let handy = standard_core_for_system(LYNX.id).unwrap();
+    let mesen = standard_core_for_system(NES.id).unwrap();
     for (system, mapper, own, size, file, old) in [
         (LYNX.id, MMC1, &NOSTYRA_LYNX, 128, "content.eeprom", handy),
         (
@@ -101,7 +101,7 @@ fn mobile_clean_old_core_session_clears_needs_resave() {
 
 #[test]
 fn mobile_needs_resave_stays_without_a_save_of_the_old_core() {
-    let mesen = core_for_system(NES.id).unwrap();
+    let mesen = standard_core_for_system(NES.id).unwrap();
     // An ordinary cartridge: Mesen saves through the same battery RAM as our core.
     let phone = Phone::new(MMC1);
     phone.put(SRAM_FILE_NAME, &[1; 8192], 0);
@@ -127,6 +127,8 @@ fn mobile_needs_resave_stays_without_a_save_of_the_old_core() {
     phone.open(&NOSTYRA_LYNX, None).closed();
     assert!(needs_resave(&phone.journal));
     fs::remove_file(phone.saves.join("content.eeprom")).unwrap();
-    phone.open(core_for_system(LYNX.id).unwrap(), None).closed();
+    phone
+        .open(standard_core_for_system(LYNX.id).unwrap(), None)
+        .closed();
     assert!(needs_resave(&phone.journal));
 }

@@ -18,6 +18,7 @@ use crate::achievement_session::{start_for_runner, SessionStart};
 use crate::core_save_dir::CoreSaveDir;
 use crate::core_switch_save_backup;
 use crate::emulation_main_loop::EmulationApp;
+use crate::first_ps2_card;
 use crate::game_save_data::GameSaveData;
 use crate::headless_runner;
 use crate::hw_render_setup::HwRenderSetup;
@@ -82,7 +83,10 @@ pub fn run(
     let save_dir = CoreSaveDir::new(own_saves, &paths.saves_dir)?;
     // Before the load: some cores read and write their save files by themselves.
     let backup_notice = own_saves
-        .then(|| core_switch_save_backup::back_up(&paths))
+        .then(|| {
+            let backup = core_switch_save_backup::back_up(&paths);
+            first_ps2_card::bring_over(&paths).or(backup)
+        })
         .flatten();
     let mut session = CoreSession::load(SessionConfig {
         core_path: core,

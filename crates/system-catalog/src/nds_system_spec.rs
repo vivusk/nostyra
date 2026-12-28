@@ -20,7 +20,7 @@ pub const NDS: SystemSpec = SystemSpec {
     header_rule: HeaderRule::None,
     min_bytes: 0x1000,
     max_bytes: 512 * 1024 * 1024,
-    default_core_id: "melonds_ds",
+    standard_core_id: "melonds_ds",
     dat_file: "Nintendo - Nintendo DS.dat",
     metadat_file: "Nintendo - Nintendo DS.dat",
     thumbnails_repo: "Nintendo_-_Nintendo_DS",

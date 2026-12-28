@@ -103,7 +103,7 @@ fn usage_and_eligibility_refusals() {
         ipc_protocol::EXIT_NETPLAY_INELIGIBLE,
         "GL core"
     );
-    // Two cores of one system: the loaded core decides, not the system's default core.
+    // Two cores of one system: the loaded core decides, not the system's standard core.
     let lynx = |core| prepare(&join, core, Some(env(SeatRole::Player, 2)), &reporter);
     let err = lynx(&HANDY).err().unwrap();
     assert_eq!(

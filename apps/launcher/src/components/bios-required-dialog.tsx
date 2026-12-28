@@ -48,7 +48,7 @@ function PromptDialog({ prompt, onClose }: { prompt: BiosRequiredPrompt; onClose
     const added = await addBios.mutateAsync(core).catch(() => null);
     if (!added) return;
     onClose();
-    play(prompt.gameId);
+    play(prompt.gameId, undefined, true);
   };
 
   return (

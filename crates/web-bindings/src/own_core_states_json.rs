@@ -67,11 +67,11 @@ pub fn own_state_refusal(sidecar_json: &str, core_name: &str) -> Option<String> 
 pub fn core_switch_plan_json(
     names: &[String],
     core_id: &str,
-    default_core_id: &str,
+    standard_core_id: &str,
     other_core_ids: &[String],
 ) -> String {
     let others: Vec<&str> = other_core_ids.iter().map(String::as_str).collect();
-    let plan = plan_core_switch_backup(names, core_id, default_core_id, &others, None);
+    let plan = plan_core_switch_backup(names, core_id, standard_core_id, &others, None);
     serde_json::to_string(&plan).unwrap_or_else(|_| "null".to_owned())
 }
 

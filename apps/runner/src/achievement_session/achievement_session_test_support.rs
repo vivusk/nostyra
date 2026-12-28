@@ -97,7 +97,7 @@ pub(super) fn try_start_with(
         data_root: data,
         content_id: "ABCDEF",
         system,
-        core: system_catalog::resolve_core(system.id, None).unwrap(),
+        core: system_catalog::standard_core_for_system(system.id).unwrap(),
         rom,
         patched: None,
         core_stem: "test_libretro",

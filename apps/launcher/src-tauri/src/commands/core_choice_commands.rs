@@ -14,7 +14,7 @@ use crate::cloud_core_choice_sync::{spawn_sync_after_choice, while_choices_are_i
 use crate::cloud_game_sync::CloudHost;
 use crate::command_error::{CommandError, CommandResult};
 use crate::commands::blocking::run_blocking;
-use crate::commands::core_resolution::{core_by_id, is_usable_in, resolve_choice};
+use crate::commands::core_resolution::{core_by_id, default_core_of, is_usable_in, resolve_choice};
 use crate::mobile_platform_catalog::mobile_cores_for_system;
 
 /// The core choice of one system.
@@ -29,7 +29,7 @@ pub struct SystemCoreChoice {
     pub effective_core_id: &'static str,
     /// The stored core when it cannot be used here (the default core plays).
     pub unavailable: Option<UnavailableCore>,
-    /// Default core first.
+    /// Our core first.
     pub options: Vec<CoreOption>,
 }
 
@@ -124,14 +124,15 @@ fn choices_from(
         .collect()
 }
 
-/// `cores`: default core first; `None` when there is none (system not on this platform).
+/// `cores`: our core first; `None` when there is none (system not on this platform).
 fn system_choice(
     data_root: &Path,
     system: &'static SystemSpec,
     cores: &[OfferedCore],
 ) -> Option<SystemCoreChoice> {
-    let (default, _) = cores.first()?;
     let usable = |wanted: &CoreSpec| cores.iter().any(|(core, ok)| core.id == wanted.id && *ok);
+    let specs: Vec<_> = cores.iter().map(|(core, _)| *core).collect();
+    let default = default_core_of(&specs, usable)?;
     let resolution = resolve_choice(data_root, system.id, default, usable);
     let options = cores.iter().map(|&(core, available)| CoreOption {
         core_id: core.id,

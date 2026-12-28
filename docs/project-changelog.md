@@ -4,6 +4,9 @@
 - Branch model: `dev` (local work) → `main` (one commit per release, pushed with tag). `scripts/release.ps1 <version>` creates the release commit with dev's exact tree + annotated tag; never pushes. Guide: `docs/deployment-guide.md`. Repo: https://github.com/vivusk/nostyra.
 
 ## [Unreleased]
+- feat(own-cores): **Nostyra's own cores play by default**, on desktop, phones and in Nostyra Online; the released core of each system can be chosen instead. A core that the user chose before stays chosen. Without a choice, in-game saves go on in our core (not those of PPSSPP, which are encrypted), and save states wait for the other core.
+- feat(launcher): The core can be chosen where a game is played: on the game's page and in the window that Play opens, with a notice that our core is still being tested and which core to turn to if the game does not run. Play opens that window without a resume point, too, unless resuming is set to "never" or "always"; with "always" it asks when only the other core has save states of the game.
+- feat(nostyra-ps2): A game without a memory card starts with a copy of PCEE2's, so that its saves are there.
 - fix(library): A Dreamcast game that comes with both a `.gdi` and a `.cue` for the same tracks is listed once, as the `.gdi`, on desktop and in Nostyra Online. The saves are the same for both.
 - fix(library): The `._` files that macOS leaves beside games on exFAT and network drives are no longer named under "files not added", on desktop, phones and in Nostyra Online.
 - feat(library): Large games show up at once when the desktop app scans a folder. PlayStation, Dreamcast, PSP and DS games over 32 MB are listed by the beginning of the file and read whole later, in the background; Play reads its game first and shows how far it is. Games moved to another drive are recognised without being read again. The scan counts file by file, and games appear while it runs.

@@ -4,8 +4,9 @@
 
 use serde::Serialize;
 use system_catalog::{
-    core_for_system, netplay_eligibility, netplay_max_players, own_core_beyond_desktop,
-    web_shared_core, Media, NetplaySupport, SystemSpec, ALL_SYSTEMS, DISPLAY_ORDER,
+    default_core_for_system, netplay_eligibility, netplay_max_players, own_core_beyond_desktop,
+    standard_core_for_system, web_shared_core, Media, NetplaySupport, SystemSpec, ALL_SYSTEMS,
+    DISPLAY_ORDER,
 };
 
 #[derive(Debug, Serialize)]
@@ -107,8 +108,8 @@ fn view(spec: &'static SystemSpec) -> WebSystemView {
             .iter()
             .map(|&(action, label)| PadLabel { action, label })
             .collect(),
-        core_id: spec.default_core_id,
-        core_name: core_for_system(spec.id).map_or("", |core| core.display_name),
+        core_id: spec.standard_core_id,
+        core_name: standard_core_for_system(spec.id).map_or("", |core| core.display_name),
         media: match spec.media {
             Media::Cartridge => "cartridge",
             Media::Disc => "disc",
@@ -127,9 +128,9 @@ fn view(spec: &'static SystemSpec) -> WebSystemView {
             .position(|shown| shown.id == spec.id)
             .unwrap_or(usize::MAX),
         desktop_netplay: desktop_netplay(spec.id),
-        desktop_netplay_players: core_for_system(spec.id)
+        desktop_netplay_players: default_core_for_system(spec.id)
             .map_or(0, |core| netplay_max_players(core, spec.id)),
-        firmware: core_for_system(spec.id)
+        firmware: standard_core_for_system(spec.id)
             .map(|core| core.firmware)
             .unwrap_or_default()
             .iter()
@@ -162,7 +163,7 @@ fn own_core(system_id: &str) -> Option<OwnCoreView> {
 
 /// The desktop launcher's registry-only netplay pre-check, as a JSON tag.
 fn desktop_netplay(system_id: &str) -> &'static str {
-    let support = core_for_system(system_id)
+    let support = default_core_for_system(system_id)
         .and_then(|core| netplay_eligibility(core, core.savestates, None).ok());
     match support {
         Some(NetplaySupport::Yes) => "yes",
@@ -199,7 +200,7 @@ mod tests {
         assert!(nes["coreLayerId"].is_null());
         assert!(nes.get("displayName").is_some() && nes.get("padActions").is_some());
         assert_eq!(nes["displayRank"], 0, "NES leads the Library filter");
-        assert_eq!(nes["desktopNetplay"], "yes");
+        assert_eq!(nes["desktopNetplay"], "experimental", "our core");
         assert_eq!(psx["desktopNetplay"], "experimental");
         let by_id = |id: &str| {
             json.as_array()
@@ -208,11 +209,11 @@ mod tests {
                 .find(|s| s["id"] == id)
                 .unwrap()
         };
-        assert_eq!(by_id("lynx")["desktopNetplay"], "no");
+        assert_eq!(by_id("lynx")["desktopNetplay"], "experimental");
         assert_eq!(
-            by_id("n64")["desktopNetplay"],
+            by_id("dreamcast")["desktopNetplay"],
             "no",
-            "GL cores never offer netplay"
+            "neither core plays online"
         );
         assert!(by_id("snes")["desktopNetplayPlayers"].as_u64().unwrap() >= 2);
         assert_eq!(psx["ownCore"]["id"], "nostyra_psx");

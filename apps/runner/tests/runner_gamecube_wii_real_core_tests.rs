@@ -27,7 +27,7 @@ const NULL: [&str; 2] = ["--core-option", "dolphin_renderer=Null"];
 static GL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn dolphin() -> Option<PathBuf> {
-    let core = system_catalog::core_for_system(GC.id).unwrap();
+    let core = system_catalog::standard_core_for_system(GC.id).unwrap();
     registry_core(core.id, FETCH)
 }
 

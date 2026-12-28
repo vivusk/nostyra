@@ -3,7 +3,7 @@
 //! cores: a core that was not built fails, and a core or a multitap that the registry
 //! offers online must show 0 mismatches. What is not offered is only reported.
 //!
-//! Rooms of four use the multitap of the system's default core: the numbers our cores
+//! Rooms of four use the multitap of the system's standard core: the numbers our cores
 //! understand, too. They come from that core's table, not from our core's own one, so
 //! that the multitap is really plugged in before our core has an entry for it. Only the
 //! PlayStation has no such numbers: a core option of each core's own plugs it in.
@@ -16,10 +16,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)] // test code: panics are the failure signal
 
 use system_catalog::{
-    analog_sticks_for, core_for_system, multitap_for, multitap_options_for, port_devices_for,
-    AnalogSticks, CoreSpec, NetplaySupport, NOSTYRA_ATARI, NOSTYRA_DREAMCAST, NOSTYRA_GB,
-    NOSTYRA_GBA, NOSTYRA_LYNX, NOSTYRA_N64, NOSTYRA_NDS, NOSTYRA_NES, NOSTYRA_PSP, NOSTYRA_PSX,
-    NOSTYRA_SEGA, NOSTYRA_SNES,
+    analog_sticks_for, multitap_for, multitap_options_for, port_devices_for,
+    standard_core_for_system, AnalogSticks, CoreSpec, NetplaySupport, NOSTYRA_ATARI,
+    NOSTYRA_DREAMCAST, NOSTYRA_GB, NOSTYRA_GBA, NOSTYRA_LYNX, NOSTYRA_N64, NOSTYRA_NDS,
+    NOSTYRA_NES, NOSTYRA_PSP, NOSTYRA_PSX, NOSTYRA_SEGA, NOSTYRA_SNES,
 };
 
 use crate::netplay_synctest_core_tests::{run_synctest, synctest_wanted, SynctestRoom};
@@ -59,7 +59,7 @@ fn two_players(core: &CoreSpec, system: &str, rom: &str) {
 const FOUR_PORTS: &[&str] = &["n64"];
 
 fn four_players(core: &CoreSpec, system: &str, rom: &str) {
-    let default = core_for_system(system).unwrap();
+    let default = standard_core_for_system(system).unwrap();
     let devices = port_devices_for(default, system, 4);
     let by_option = !multitap_options_for(default, system, 4).is_empty();
     if FOUR_PORTS.contains(&system) {

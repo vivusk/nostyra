@@ -95,7 +95,7 @@ fn each_core_lists_its_own_save_states_and_counts_the_others() {
         }]
     );
 
-    // The chosen core is not here: the default core's states, ours are only counted.
+    // The chosen core is not here: the standard core's states, ours are only counted.
     let fallback = rule("nostyra_snes", false);
     assert_eq!(core_names(dir, &fallback), [pair("1", "Snes9x")]);
     assert_eq!(others(&fallback), own_kept);
@@ -124,6 +124,7 @@ fn deleting_from_a_list_of_the_former_core_is_refused() {
     add_library(data.path(), &NOSTYRA_SNES);
     let dirs = [data.path().to_path_buf()];
     let plays = || chosen_core_in(data.path(), &dirs, "snes").unwrap().core;
+    config_layers::write_core_choice(data.path(), "snes", "snes9x").unwrap();
     write_states(temp.path());
     let list = || {
         let rule = StateLoadRule::for_core(plays(), None, None);

@@ -20,7 +20,7 @@ pub const PSP: SystemSpec = SystemSpec {
     header_rule: HeaderRule::None,
     min_bytes: 16,
     max_bytes: 8 * 1024 * 1024 * 1024,
-    default_core_id: "ppsspp",
+    standard_core_id: "ppsspp",
     dat_file: "Sony - PlayStation Portable.dat",
     metadat_file: "Sony - PlayStation Portable.dat",
     thumbnails_repo: "Sony_-_PlayStation_Portable",

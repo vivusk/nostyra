@@ -192,8 +192,8 @@ mod tests {
             own.incompatible_reason(&named("")).as_deref(),
             Some("Made by another core")
         );
-        // Every default core reports a `library_name` that maps to its registry id.
-        let snes = system_catalog::core_for_system("snes").unwrap();
+        // Every standard core reports a `library_name` that maps to its registry id.
+        let snes = system_catalog::standard_core_for_system("snes").unwrap();
         let default = StateLoadRule::for_core(snes, None, None);
         assert_eq!(default.incompatible_reason(&named("Snes9x")), None);
         assert!(default

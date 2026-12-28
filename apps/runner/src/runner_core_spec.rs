@@ -1,20 +1,22 @@
 //! Which registry core the launch plays with: the one whose library file `--core`
-//! names, so a system's other cores get their own rules (options, state size, state
-//! file names …) and never those of its default core.
+//! names, so each core of a system gets its own rules (options, state size, state file
+//! names …).
 
 use std::path::Path;
 
-use system_catalog::{core_for_library, resolve_core, CoreSpec, SystemSpec, CORE_DEFAULTS};
+use system_catalog::{
+    core_for_library, standard_core_for_system, CoreSpec, SystemSpec, CORE_DEFAULTS,
+};
 
 /// The registry core of `core_path` for `system`. A library file the registry does not
-/// know (renamed by the user) gets the rules of the system's default core.
+/// know (renamed by the user) gets the rules of the system's standard core.
 pub fn spec_for(system: &SystemSpec, core_path: &Path) -> &'static CoreSpec {
     let stem = core_path.file_stem().unwrap_or_default().to_string_lossy();
     if let Some(core) = core_for_library(system.id, &stem) {
         return core;
     }
-    // Every registry system has a default core; the bare defaults only satisfy the type.
-    let core = resolve_core(system.id, None).unwrap_or(&CORE_DEFAULTS);
+    // Every registry system has a standard core; the bare defaults only satisfy the type.
+    let core = standard_core_for_system(system.id).unwrap_or(&CORE_DEFAULTS);
     tracing::warn!(file = %stem, rules = core.id, "unknown core file name");
     core
 }
@@ -48,7 +50,7 @@ mod tests {
     }
 
     #[test]
-    fn unknown_file_names_get_the_default_core() {
+    fn unknown_file_names_get_the_standard_core() {
         assert_eq!(id(&SNES, "my-snes9x-build.dylib"), "snes9x");
         assert_eq!(id(&SNES, "libnostyra_gb_libretro.dylib"), "snes9x");
         assert_eq!(id(&SNES, ""), "snes9x");

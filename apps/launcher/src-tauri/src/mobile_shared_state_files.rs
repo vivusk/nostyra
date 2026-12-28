@@ -121,7 +121,7 @@ fn desktop_slots() {
 fn mobile_states_of_two_cores_do_not_overwrite_each_other() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
-    let default = system_catalog::core_for_system(system_catalog::SNES.id).unwrap();
+    let default = system_catalog::standard_core_for_system(system_catalog::SNES.id).unwrap();
     let cores = [default, &system_catalog::NOSTYRA_SNES];
     let body = |core: &system_catalog::CoreSpec| core.id.as_bytes().to_vec();
     for slot in [StateSlotId::Numbered(2), StateSlotId::Auto] {

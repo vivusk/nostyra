@@ -1,4 +1,4 @@
-//! The save file and clock of the default cores as one pair, interrupted at each step.
+//! The save file and clock of the standard cores as one pair, interrupted at each step.
 
 use super::*;
 

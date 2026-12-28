@@ -8,7 +8,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
-use system_catalog::{core_for_system, MemoryCardSlot};
+use system_catalog::{standard_core_for_system, MemoryCardSlot};
 use tauri::{AppHandle, Manager};
 
 use crate::app_state::{lock, AppState};
@@ -105,7 +105,7 @@ pub async fn import_memory_card(
 
 /// File name per slot, from the system's core (no system literals here).
 fn card_files(system: &str) -> Vec<String> {
-    core_for_system(system)
+    standard_core_for_system(system)
         .map(|core| core.memory_cards)
         .unwrap_or_default()
         .iter()

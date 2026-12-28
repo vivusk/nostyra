@@ -6,8 +6,8 @@ use std::path::Path;
 
 use super::*;
 use crate::{
-    candidates_for_extension, classify, core_for_system, DiscProbe, ALL_SYSTEMS, DISPLAY_ORDER,
-    PCEE2, PSP, PSX,
+    candidates_for_extension, classify, standard_core_for_system, DiscProbe, ALL_SYSTEMS,
+    DISPLAY_ORDER, PCEE2, PSP, PSX,
 };
 
 /// Records the signatures asked about; answers "no".
@@ -142,7 +142,7 @@ fn ps2_ra_id_data_names_and_web_core() {
 /// The spec itself is checked in `ps2_core_spec_tests`.
 #[test]
 fn pcee2_is_the_default_core_and_ps2_states_are_large() {
-    assert_eq!(core_for_system("ps2").map(|c| c.id), Some("pcee2"));
+    assert_eq!(standard_core_for_system("ps2").map(|c| c.id), Some("pcee2"));
     assert_eq!(PCEE2.library_stem, "pcee2_libretro");
     assert_eq!(PCEE2.systems, ["ps2"]);
     assert!(PCEE2.license.starts_with("GPL-3.0"));

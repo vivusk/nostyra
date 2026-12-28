@@ -57,7 +57,7 @@ fn states_dir_of(
     Ok(target.saves_dir(data_root))
 }
 
-/// Mobile: some default cores have a private folder.
+/// Mobile: some standard cores have a private folder.
 #[cfg(mobile)]
 fn states_dir_of(
     data_root: &Path,

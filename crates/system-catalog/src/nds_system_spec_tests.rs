@@ -2,8 +2,8 @@
 
 use super::*;
 use crate::{
-    candidates_for_extension, core_for_system, system, AnalogSticks, SaveStateQuality, ALL_SYSTEMS,
-    MELONDS_DS, NINTENDO_64,
+    candidates_for_extension, standard_core_for_system, system, AnalogSticks, SaveStateQuality,
+    ALL_SYSTEMS, MELONDS_DS, NINTENDO_64,
 };
 
 #[test]
@@ -101,7 +101,7 @@ fn only_the_ds_reads_the_right_stick_alone() {
 
 #[test]
 fn melonds_ds_core_spec_follows_the_spike() {
-    let core = core_for_system("nds").expect("default core");
+    let core = standard_core_for_system("nds").expect("standard core");
     assert_eq!(core, &MELONDS_DS);
     assert_eq!(core.id, "melonds_ds", "core_layer_id(\"melonDS DS\")");
     assert_eq!(core.library_stem, "melondsds_libretro");

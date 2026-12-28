@@ -36,7 +36,7 @@ fn refusal(core_id: &str, version: &str, present: bool) -> (&'static str, String
 
 #[test]
 fn a_host_core_that_is_here_plays() {
-    // The system's default core and another one, downloaded or shipped with the app.
+    // The system's standard core and another one, downloaded or shipped with the app.
     assert_eq!(join("snes9x", "1.62", true).unwrap().id, "snes9x");
     assert_eq!(join("nostyra_snes", HERE, true).unwrap(), &NOSTYRA_SNES);
     // The handshake, not this check, compares versions of downloaded cores.

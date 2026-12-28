@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::commands::core_resolution::tests::{add_library, scratch};
-use system_catalog::{core_for_system, CoreSource, CORES, NOSTYRA_SNES};
+use system_catalog::{CoreSource, CORES, NOSTYRA_SNES};
 
 fn choice(choices: &[SystemCoreChoice], system: &str) -> SystemCoreChoice {
     let found = choices.iter().find(|choice| choice.system_id == system);
@@ -10,7 +10,7 @@ fn choice(choices: &[SystemCoreChoice], system: &str) -> SystemCoreChoice {
 }
 
 #[test]
-fn lists_the_systems_our_cores_play_with_the_default_first() {
+fn lists_the_systems_our_cores_play_with_ours_first() {
     let (data, cores) = (scratch(), scratch());
     add_library(cores.path(), &NOSTYRA_SNES);
     let choices = core_choices_in(data.path(), &[cores.path().to_path_buf()]);
@@ -27,25 +27,35 @@ fn lists_the_systems_our_cores_play_with_the_default_first() {
     assert_eq!(listed, expected);
     assert_eq!(listed.len(), 20);
     for choice in &choices {
-        let default = core_for_system(choice.system_id).unwrap().id;
-        assert_eq!(choice.effective_core_id, default, "nothing chosen yet");
+        // Ours plays where this copy of the app has it, else the standard core.
+        let cores = cores_for_system(choice.system_id);
+        let has_ours = choice.system_id == "snes";
+        let [ours, standard] = cores[..] else {
+            panic!("two cores: {}", choice.system_id)
+        };
+        let default = if has_ours { ours } else { standard };
+        assert_eq!(choice.effective_core_id, default.id, "nothing chosen yet");
         assert_eq!(choice.stored_core_id, None);
         assert_eq!(choice.unavailable, None);
-        assert!(choice.options[0].is_default && choice.options[0].core_id == default);
-        assert!(choice.options[0].available, "downloadable on Play");
+        let listed: Vec<_> = choice.options.iter().map(|option| option.core_id).collect();
+        assert_eq!(listed, [ours.id, standard.id]);
+        for option in &choice.options {
+            assert_eq!(option.is_default, option.core_id == default.id);
+        }
+        assert_eq!(choice.options[0].available, has_ours, "no file elsewhere");
+        assert!(choice.options[1].available, "downloadable on Play");
     }
     let snes = serde_json::to_value(choice(&choices, "snes")).unwrap();
     assert_eq!(
-        snes["options"][1],
+        snes["options"][0],
         serde_json::json!({
             "coreId": "nostyra_snes",
             "displayName": "Nostyra SNES",
-            "isDefault": false,
+            "isDefault": true,
             "experimental": true,
             "available": true,
         })
     );
-    assert!(!choice(&choices, "nes").options[1].available, "no file");
 }
 
 #[test]
@@ -87,13 +97,14 @@ fn stores_only_usable_cores_of_the_system() {
         assert_eq!(set(system, core).unwrap_err().kind, "invalid", "{core}");
         assert_eq!(stored(system), None);
     }
-    set("snes", "nostyra_snes").unwrap();
-    assert_eq!(stored("snes").as_deref(), Some("nostyra_snes"));
-    let choices = core_choices_in(data.path(), &dirs);
-    assert_eq!(choice(&choices, "snes").effective_core_id, "nostyra_snes");
-    // "Default" stores the default core's id, downloaded or not.
+    // The standard core may be chosen before it is downloaded.
     set("snes", "snes9x").unwrap();
     assert_eq!(stored("snes").as_deref(), Some("snes9x"));
+    let choices = core_choices_in(data.path(), &dirs);
+    assert_eq!(choice(&choices, "snes").effective_core_id, "snes9x");
+    // Back to the default stores its id, too.
+    set("snes", "nostyra_snes").unwrap();
+    assert_eq!(stored("snes").as_deref(), Some("nostyra_snes"));
 }
 
 #[test]
@@ -115,7 +126,7 @@ fn mobile_choices_are_the_cores_the_app_ships() {
         config_layers::read_core_choice(data.path(), "ps2").as_deref(),
         Some("from_newer")
     );
-    set("nes", "nostyra_nes").unwrap();
+    set("nes", "mesen").unwrap();
     let nes = choice(&mobile_core_choices(data.path()), "nes");
-    assert_eq!(nes.effective_core_id, "nostyra_nes");
+    assert_eq!(nes.effective_core_id, "mesen");
 }

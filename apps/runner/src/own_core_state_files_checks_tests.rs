@@ -1,4 +1,4 @@
-//! Our own cores' state files beside those of the default core (called from
+//! Our own cores' state files beside those of the standard core (called from
 //! `own_cores_real_core_suite_tests`).
 
 use std::path::{Path, PathBuf};
@@ -17,9 +17,9 @@ use crate::runner_core_spec::spec_for;
 use crate::runner_data_paths::RunnerDataPaths;
 use crate::runner_real_core_suite::scratch;
 
-/// Slot of the default core that the Nostyra session also uses.
+/// Slot of the standard core that the Nostyra session also uses.
 const SHARED: StateSlotId = StateSlotId::Numbered(3);
-/// Slot only the default core has.
+/// Slot only the standard core has.
 const FOREIGN_ONLY: u8 = 5;
 
 /// States another core left in `dir`: slots 0, 3, 5 and the resume point.
@@ -34,7 +34,7 @@ pub(super) fn write_foreign_states(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     for id in slots {
         for ext in STATE_SLOT_FILE_EXTS {
             let path = state_file(dir, id, ext);
-            let bytes = format!("{id} {ext} of the default core").into_bytes();
+            let bytes = format!("{id} {ext} of the standard core").into_bytes();
             std::fs::write(&path, &bytes).unwrap();
             files.push((path, bytes));
         }
@@ -49,7 +49,7 @@ pub(super) fn assert_untouched(files: &[(PathBuf, Vec<u8>)]) {
 }
 
 /// The path a launch takes: the spec from the library file, then F1 / F3 and the
-/// resume point write and read `nostyra-*` only, and the default core's slots are
+/// resume point write and read `nostyra-*` only, and the standard core's slots are
 /// neither offered nor changed.
 pub(super) fn check_state_files_of_a_launch(
     core: &'static CoreSpec,
@@ -96,7 +96,7 @@ pub(super) fn check_state_files_of_a_launch(
     check_foreign_state_is_refused(&paths, &mut session);
 }
 
-/// Second barrier: a default core's state renamed to our file name is refused by the
+/// Second barrier: a standard core's state renamed to our file name is refused by the
 /// core name in its sidecar.
 fn check_foreign_state_is_refused(paths: &RunnerDataPaths, session: &mut CoreSession) {
     let id = StateSlotId::Numbered(7);

@@ -256,14 +256,14 @@ fn a_choice_arriving_during_a_game_counts_from_the_next_play() {
     let fake = Arc::new(FakeCloudProvider::new());
     let account = fake_account(&fake);
     let (a, b) = (TestHost::new("A"), TestHost::new("B"));
-    choose(&a, "snes", "nostyra_snes");
+    choose(&a, "snes", "snes9x");
     sync_core_choices(&a, &account);
 
     let cores = scratch();
     add_library(cores.path(), &NOSTYRA_SNES);
     let dirs = [cores.path().to_path_buf()];
     let next_play = || chosen_core_in(b.root(), &dirs, "snes").unwrap().core.id;
-    assert_eq!(next_play(), "snes9x");
+    assert_eq!(next_play(), "nostyra_snes");
     let game = b.game("snes", SHA1_A);
     b.start_session(&game);
     let held = |host: &TestHost| {
@@ -274,7 +274,7 @@ fn a_choice_arriving_during_a_game_counts_from_the_next_play() {
     assert!(running.is_some());
     assert_eq!(pass(&b, &account).synced_units, 1);
     assert_eq!(held(&b), running, "the session goes on as it was");
-    assert_eq!(next_play(), "nostyra_snes");
+    assert_eq!(next_play(), "snes9x");
 }
 
 #[test]

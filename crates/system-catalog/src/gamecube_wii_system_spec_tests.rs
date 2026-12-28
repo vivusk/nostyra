@@ -7,8 +7,8 @@ use std::path::Path;
 
 use super::*;
 use crate::{
-    candidates_for_extension, classify, core_for_system, system, DiscProbe, SaveStateQuality,
-    ALL_SYSTEMS, CORES, DOLPHIN,
+    candidates_for_extension, classify, standard_core_for_system, system, DiscProbe,
+    SaveStateQuality, ALL_SYSTEMS, CORES, DOLPHIN,
 };
 
 /// Records the signatures asked about; answers "no".
@@ -82,7 +82,7 @@ fn data_names_analog_fields_and_the_wii_pointer() {
     for spec in [GC, WII] {
         assert_eq!(spec.metadat_file, spec.dat_file);
         assert_eq!(spec.analog_sticks, AnalogSticks::Both);
-        assert_eq!(spec.default_core_id, DOLPHIN.id);
+        assert_eq!(spec.standard_core_id, DOLPHIN.id);
     }
     assert_eq!((GC.analog_triggers, WII.analog_triggers), (true, false));
     assert_eq!((GC.short_label, WII.short_label), ("GC", "Wii"));
@@ -92,8 +92,8 @@ fn data_names_analog_fields_and_the_wii_pointer() {
 
 #[test]
 fn dolphin_core_spec_follows_the_spike() {
-    assert_eq!(core_for_system("gc"), Some(&DOLPHIN));
-    assert_eq!(core_for_system("wii"), Some(&DOLPHIN));
+    assert_eq!(standard_core_for_system("gc"), Some(&DOLPHIN));
+    assert_eq!(standard_core_for_system("wii"), Some(&DOLPHIN));
     // `core_layer_id("dolphin-emu")` keeps the dash.
     assert_eq!(
         (DOLPHIN.id, DOLPHIN.library_stem),

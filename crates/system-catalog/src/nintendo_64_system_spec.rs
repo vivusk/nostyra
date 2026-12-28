@@ -24,7 +24,7 @@ pub const NINTENDO_64: SystemSpec = SystemSpec {
     header_rule: HeaderRule::N64ByteOrder,
     min_bytes: 4 * 1024,
     max_bytes: 64 * 1024 * 1024,
-    default_core_id: "mupen64plus-next",
+    standard_core_id: "mupen64plus-next",
     dat_file: "Nintendo - Nintendo 64.dat",
     metadat_file: "Nintendo - Nintendo 64.dat",
     thumbnails_repo: "Nintendo_-_Nintendo_64",

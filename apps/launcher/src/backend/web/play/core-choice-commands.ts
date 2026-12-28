@@ -19,11 +19,11 @@ async function choiceOf(system: WebSystem, data: DataDir): Promise<SystemCoreCho
     systemId: system.id,
     systemName: system.displayName,
     storedCoreId: stored,
-    effectiveCoreId: stored === own.id ? own.id : system.coreId,
+    effectiveCoreId: stored === system.coreId ? system.coreId : own.id,
     unavailable: known ? null : { id: stored, displayName: stored },
     options: [
-      { coreId: system.coreId, displayName: standard.displayName, isDefault: true, experimental: false, available: true },
-      { coreId: own.id, displayName: own.displayName, isDefault: false, experimental: true, available: true },
+      { coreId: own.id, displayName: own.displayName, isDefault: true, experimental: true, available: true },
+      { coreId: system.coreId, displayName: standard.displayName, isDefault: false, experimental: false, available: true },
     ],
   };
 }

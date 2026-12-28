@@ -41,7 +41,7 @@ fn options_hash_ignores_order_and_sees_multitap_options() {
 
 #[test]
 fn bios_list_is_sorted_or_hle() {
-    let core = system_catalog::core_for_system(PSX.id).expect("PSX core");
+    let core = system_catalog::standard_core_for_system(PSX.id).expect("PSX core");
     let dir = tempfile::tempdir().unwrap();
     assert_eq!(bios_md5s(core, dir.path(), &[]), ["hle"], "no file: HLE");
     let forced = opts(&[("pcsx_rearmed_bios", "HLE")]);
@@ -79,7 +79,7 @@ fn content_crc_uses_the_patched_bytes_and_skips_discs() {
     let patched_crc = content_crc32(Media::Cartridge, &patched, &rom);
     assert_ne!(patched_crc, file_crc);
     assert_eq!(content_crc32(Media::Disc, &plain, &rom), None);
-    let core = system_catalog::core_for_system(SNES.id).expect("SNES core");
+    let core = system_catalog::standard_core_for_system(SNES.id).expect("SNES core");
     let input = FingerprintInputs {
         core,
         system: &SNES,

@@ -54,7 +54,7 @@ fn decode(file: &[u8]) -> Option<(StateSidecar, &[u8])> {
 }
 
 /// The message about beta states when `core` opens a game with the container folder `dir`.
-/// Never for our cores: what is in there was made by the system's default core, which
+/// Never for our cores: what is in there was made by the system's standard core, which
 /// still loads it.
 pub fn notice_for_core(core: Option<&CoreSpec>, dir: &Path, name: &str) -> Option<String> {
     if core.is_some_and(|core| core.source == CoreSource::Bundled) {
@@ -124,7 +124,7 @@ fn notices_once() {
 fn mobile_no_beta_notice_for_own_cores() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
-    let body = b"state of the default core";
+    let body = b"state of the standard core";
     let header = StateSidecar {
         core_name: "Mesen".into(),
         state_len: Some(body.len() as u64),
@@ -139,8 +139,8 @@ fn mobile_no_beta_notice_for_own_cores() {
     assert_eq!(fs::read(dir.join("slot1.state")).unwrap(), file);
     assert_eq!(fs::read_dir(dir).unwrap().count(), 1);
 
-    // A default core that moved to the desktop files still reports its beta states.
-    let snes = system_catalog::core_for_system(system_catalog::SNES.id);
+    // A standard core that moved to the desktop files still reports its beta states.
+    let snes = system_catalog::standard_core_for_system(system_catalog::SNES.id);
     let notice = notice_for_core(snes, dir, "Snes9x").unwrap();
     assert!(
         notice.starts_with("1 ") && notice.contains("Mesen"),

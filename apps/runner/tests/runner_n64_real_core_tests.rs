@@ -24,7 +24,7 @@ use support::{repo, result_line, scratch};
 const SAVE_RAM_BYTES: usize = 296_960;
 
 fn mupen() -> Option<PathBuf> {
-    let core = system_catalog::core_for_system(NINTENDO_64.id).unwrap();
+    let core = system_catalog::standard_core_for_system(NINTENDO_64.id).unwrap();
     support::registry_core(core.id, "fetch-mupen64plus-next-core")
 }
 

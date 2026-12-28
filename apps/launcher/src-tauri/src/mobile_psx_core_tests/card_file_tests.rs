@@ -3,7 +3,7 @@
 use super::*;
 
 fn old_core() -> &'static CoreSpec {
-    system_catalog::core(PSX.default_core_id).unwrap()
+    system_catalog::core(PSX.standard_core_id).unwrap()
 }
 
 /// Runs the test `name` of this file in a process of its own; `true` in that process.

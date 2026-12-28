@@ -29,7 +29,7 @@ fn gl_gate() -> Option<std::sync::MutexGuard<'static, ()>> {
 const FETCH: &str = "fetch-flycast-core";
 
 fn flycast() -> Option<PathBuf> {
-    let core = system_catalog::core_for_system(DREAMCAST.id).unwrap();
+    let core = system_catalog::standard_core_for_system(DREAMCAST.id).unwrap();
     assert_eq!(core.id, CORE);
     registry_core(CORE, FETCH)
 }
@@ -209,7 +209,7 @@ fn memory_cards_pass_between_both_cores() {
     write(3);
     assert!(play(&ours));
     for port in ['A', 'B'] {
-        assert_eq!(copy(port, CORE), 2, "back on the default core");
+        assert_eq!(copy(port, CORE), 2, "back on the standard core");
         assert_eq!(copy(port, "nostyra_dreamcast"), 1, "one copy only");
         assert_eq!(read(&card(port))[0], 3);
     }

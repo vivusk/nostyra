@@ -3,7 +3,7 @@
 //! SRAM inside EmulatorJS's file system, and which desktop core is the same
 //! libretro core (for the shared `config/core/<id>.toml` layer).
 
-use crate::core_lookups::core_for_system;
+use crate::core_lookups::standard_core_for_system;
 use crate::core_specs::CoreSpec;
 use crate::system_specs::system;
 
@@ -91,7 +91,7 @@ pub const WEB_ONLY_CORES: [&str; 2] = ["fceumm", "stella2014"];
 /// system is not on the web or its web core differs from the desktop one (NES).
 pub fn web_shared_core(system_id: &str) -> Option<&'static CoreSpec> {
     let web = system(system_id)?.web_core?;
-    let desktop = core_for_system(system_id)?;
+    let desktop = standard_core_for_system(system_id)?;
     SAME_LIBRETRO_CORE
         .iter()
         .any(|&(ejs, id)| ejs == web.ejs_core && id == desktop.id)

@@ -97,20 +97,18 @@ pub fn scope_for_unit(mut scope: SyncScope, unit: &cloud_sync::SyncUnit) -> Sync
             cloud_sync::SyncUnit::Game { system, .. } => Some(system.as_str()),
             _ => None,
         };
-        let default = system.and_then(crate::mobile_platform_catalog::mobile_core_id);
+        let shipped = system.map(crate::mobile_platform_catalog::mobile_cores_for_system);
+        let shipped = shipped.unwrap_or_default();
+        let is_ours =
+            |core: &system_catalog::CoreSpec| core.source == system_catalog::CoreSource::Bundled;
         let states_fit = |core: &system_catalog::CoreSpec| {
             core.savestates != system_catalog::SaveStateQuality::TooLarge
         };
-        scope.sync_states &= default.is_some_and(|id| {
-            system_catalog::mobile_core_shares_states(id)
-                && system_catalog::core(id).is_some_and(states_fit)
+        // `slotN.*` are the standard core's.
+        scope.sync_states &= shipped.iter().any(|core| {
+            !is_ours(core) && system_catalog::mobile_core_shares_states(core.id) && states_fit(core)
         });
-        scope.own_core_states = system.is_some_and(|system| {
-            let shipped = crate::mobile_platform_catalog::mobile_cores_for_system(system);
-            let mut shipped = shipped.iter();
-            let is_ours = |source| source == system_catalog::CoreSource::Bundled;
-            shipped.any(|core| is_ours(core.source) && states_fit(core))
-        });
+        scope.own_core_states = shipped.iter().any(|core| is_ours(core) && states_fit(core));
     }
     scope
 }
@@ -328,7 +326,7 @@ pub(crate) fn check_provider(
 mod tests {
     use super::*;
     use cloud_sync::SyncUnit;
-    use system_catalog::{ANDROID_SYSTEMS, DREAMCAST, GC, NES, PSP, PSX, SNES};
+    use system_catalog::{ANDROID_SYSTEMS, DREAMCAST, GC, NDS, NES, PSP, PSX, SNES};
 
     #[test]
     fn mobile_scope_for_unit_table() {
@@ -342,11 +340,12 @@ mod tests {
             scope_for_unit(phone, &unit)
         };
         let covers = |system: &str, file: &str| scope(system).in_scope(file, 1);
-        // (system, slots of the default core, slots of our core)
+        // (system, slots of the standard core, slots of our core)
         for (system, slots, own) in [
             (SNES.id, true, true),
             (NES.id, false, true),
             (PSX.id, false, true),
+            (NDS.id, false, true),
             (DREAMCAST.id, false, false),
             (PSP.id, false, false),
             (GC.id, false, false),

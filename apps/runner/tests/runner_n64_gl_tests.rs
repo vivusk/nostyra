@@ -16,7 +16,7 @@ const CORE: &str = "mupen64plus-next";
 const FETCH: &str = "fetch-mupen64plus-next-core";
 
 fn n64_core() -> Option<PathBuf> {
-    let core = system_catalog::core_for_system(system_catalog::NINTENDO_64.id).unwrap();
+    let core = system_catalog::standard_core_for_system(system_catalog::NINTENDO_64.id).unwrap();
     assert_eq!(core.id, CORE);
     registry_core(CORE, FETCH)
 }

@@ -1,4 +1,4 @@
-//! Snapshots and switch journal with the files of the default cores.
+//! Snapshots and switch journal with the files of the standard cores.
 
 use super::*;
 use crate::mobile_save_checkpoint::SaveFile;

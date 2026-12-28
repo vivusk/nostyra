@@ -72,10 +72,10 @@ pub fn own_state_refusal(sidecar_json: &str, core_name: &str) -> Option<String> 
 pub fn core_switch_plan(
     names: Vec<String>,
     core_id: &str,
-    default_core_id: &str,
+    standard_core_id: &str,
     other_core_ids: Vec<String>,
 ) -> String {
-    own_core_states_json::core_switch_plan_json(&names, core_id, default_core_id, &other_core_ids)
+    own_core_states_json::core_switch_plan_json(&names, core_id, standard_core_id, &other_core_ids)
 }
 
 /// Per-game file names shared with the desktop (JSON `DataFileNames`).

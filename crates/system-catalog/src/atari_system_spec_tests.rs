@@ -3,7 +3,7 @@
 
 use crate::per_extension_probe::ExtCheck;
 use crate::{
-    core, core_for_system, ContentProbe, HeaderRule, ALL_SYSTEMS, ATARI2600, ATARI7800,
+    core, standard_core_for_system, ContentProbe, HeaderRule, ALL_SYSTEMS, ATARI2600, ATARI7800,
     DISPLAY_ORDER, LYNX,
 };
 
@@ -75,7 +75,7 @@ fn each_atari_system_has_its_own_core() {
         ("atari7800", "prosystem", "prosystem_libretro"),
         ("lynx", "handy", "handy_libretro"),
     ] {
-        let spec = core_for_system(system).unwrap();
+        let spec = standard_core_for_system(system).unwrap();
         assert_eq!((spec.id, spec.library_stem), (core_id, stem));
         assert_eq!(spec.systems, [system]);
         assert!(spec.firmware.is_empty(), "no BIOS entries");

@@ -20,7 +20,7 @@ pub const PSX: SystemSpec = SystemSpec {
     header_rule: HeaderRule::None,
     min_bytes: 16,
     max_bytes: 4 * 1024 * 1024 * 1024,
-    default_core_id: "pcsx-rearmed",
+    standard_core_id: "pcsx-rearmed",
     dat_file: "Sony - PlayStation.dat",
     metadat_file: "Sony - PlayStation.dat",
     thumbnails_repo: "Sony_-_PlayStation",

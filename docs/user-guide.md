@@ -334,12 +334,12 @@ core's own reason when it gives one, e.g. "ROM isn't valid"; the launcher says "
 
 ### Choosing an emulator core (experimental)
 
-On desktop, seventeen systems have a second emulator core, written for Nostyra. These cores are new and
-still being tested, so the usual core stays the default and nothing changes until you pick another one. On Android, iOS
-and the web you can choose for thirteen of them: the Nintendo 64, the Nintendo DS, the Dreamcast and the PSP have only
-the Nostyra core there.
+Games play on cores written for Nostyra unless you choose otherwise. These cores are new and still being tested, so on
+desktop every system keeps a second core, the one that Nostyra used before: **if a game does not run, choose that one**.
+On Android, iOS and the web you can choose for thirteen systems: the Nintendo 64, the Nintendo DS, the Dreamcast, the PSP
+and the GameCube have only the Nostyra core there.
 
-| System | Default core | Nostyra core |
+| System | Other core | Nostyra core (default) |
 |---|---|---|
 | SNES | Snes9x | Nostyra SNES |
 | NES | Mesen | Nostyra NES |
@@ -357,13 +357,20 @@ the Nostyra core there.
 | Wii (desktop only) | Dolphin | Nostyra GameCube |
 | PlayStation 2 (desktop only) | PCEE2 | Nostyra PS2 |
 
-- **Switch**: **Settings → Emulation**, under **Core per system**. The choice is per system, not per game, and counts
-  from the next Play. Nostyra cores come with the app; there is nothing to download.
-- **Go back**: pick the core marked "default" in the same place.
+- **Switch**: on the game's page below **Play**, in the window that opens when you press Play, or in **Settings →
+  Emulation** under **Core per system**. It is one choice, for all games of the system, and counts from the next Play.
+  Nostyra cores come with the app; on desktop the other cores are downloaded the first time you play with them.
+- **When Play asks**: with a resume point, as always. Without one it asks for the core if **Resume** (Settings →
+  Emulation) is set to ask, or if the other core has kept save states of the game. If it is set to never resume, and in
+  achievement hardcore, the game starts at once.
+- **If you played before these cores became the default**: a system for which you never chose a core now plays on the
+  Nostyra core. Your in-game saves go on there, with the exceptions below. Your save states and resume points are kept
+  for the other core: choose it to use them.
 - **In-game saves are shared**: a save made in the game itself goes on in the other core, both ways. There are three
   exceptions: PPSSPP loads the saves of Nostyra PSP, but not the other way round ([why](#nostyra-psp-experimental));
   Nostyra GameCube takes over Dolphin's saves only once ([how](#nostyra-gamecube-experimental), also for
-  [Wii games](#wii-games-with-nostyra-gamecube-experimental)); and Nostyra PS2 has memory cards of its own
+  [Wii games](#wii-games-with-nostyra-gamecube-experimental)); and Nostyra PS2 starts each game with a copy of PCEE2's
+  memory card and then keeps its own
   ([more](#nostyra-ps2-experimental)).
 - **A backup comes first**: before a game's save meets another core for the first time, Nostyra copies it in the
   game's save folder as `<file>.before-import-<core>`, for example `save.srm.before-import-nostyra_snes`. There is one
@@ -372,7 +379,7 @@ the Nostyra core there.
   private storage.
 - **Save states are separate**: slots and the resume point of one core cannot be loaded by the other. They are kept:
   **Save states** on the game's page says how many the other core has, and they are back when you switch back.
-- **When the chosen core is missing** on a device, the game starts with the default core and Nostyra tells you once.
+- **When the chosen core is missing** on a device, the game starts with the system's other core and Nostyra tells you once.
   Settings shows "not available". Your choice and the save states are kept for when the core is back.
 - **Several devices**: with cloud saves on, your choice follows to your other devices. If two devices changed the
   same system, the later change wins without asking. If an older one ever comes back, for example because a device's
@@ -726,9 +733,8 @@ and iOS include it). You can choose [Nostyra PS1](#nostyra-ps1-experimental) ins
 
 #### Nostyra PS1 (experimental)
 
-A PlayStation core written for Nostyra. PCSX ReARMed stays the default. To switch, open **Settings → Emulation**
-and pick **Nostyra PS1** for PlayStation under **Core per system**; it counts from the next Play. There is nothing to
-download, no BIOS file is needed, and it plays the same game files. More about switching:
+A PlayStation core written for Nostyra, and the default. There is nothing to download, no BIOS file is needed, and it
+plays the same game files as PCSX ReARMed, which you can choose if a game does not run. More about switching:
 [Choosing an emulator core](#choosing-an-emulator-core-experimental).
 
 - **Memory cards are shared**: both cores use the same two cards, so an in-game save goes on in the other core. Before
@@ -814,8 +820,8 @@ cores). No BIOS is needed.
 
 #### Nostyra N64 (experimental)
 
-A Nintendo 64 core written for Nostyra. On desktop Mupen64Plus-Next stays the default; to switch, pick **Nostyra N64**
-under **Settings → Emulation → Core per system** ([more](#choosing-an-emulator-core-experimental)). On Android, iOS and
+A Nintendo 64 core written for Nostyra. On desktop it is the default, and Mupen64Plus-Next is there if a
+game does not run ([how to switch](#choosing-an-emulator-core-experimental)). On Android, iOS and
 the web it is the only core of the system.
 
 - **No OpenGL** and no extra files are needed. The picture has the size of the console and is not sharpened.
@@ -867,8 +873,8 @@ No BIOS is needed: Flycast's built-in HLE BIOS boots most games.
 
 #### Nostyra Dreamcast (experimental)
 
-A Dreamcast core written for Nostyra. On desktop Flycast stays the default; to switch, pick **Nostyra Dreamcast** under
-**Settings → Emulation → Core per system** ([more](#choosing-an-emulator-core-experimental)). On Android, iOS and the
+A Dreamcast core written for Nostyra. On desktop it is the default, and Flycast is there if a game does not
+run ([how to switch](#choosing-an-emulator-core-experimental)). On Android, iOS and the
 web it is the only core of the system.
 
 - **No OpenGL and no BIOS file** are needed. The picture has the size of the console and is not sharpened.
@@ -925,8 +931,8 @@ missing (…). Re-download the core in Settings → Cores." (exit code 3).
 
 #### Nostyra PSP (experimental)
 
-A PSP core written for Nostyra. On desktop PPSSPP stays the default; to switch, pick **Nostyra PSP** under
-**Settings → Emulation → Core per system** ([more](#choosing-an-emulator-core-experimental)). On Android, iOS and the
+A PSP core written for Nostyra. On desktop it is the default. **Choose PPSSPP for encrypted games and to
+go on with saves made in PPSSPP** ([how to switch](#choosing-an-emulator-core-experimental)). On Android, iOS and the
 web it is the only core of the system.
 
 - **No OpenGL, no firmware and no extra files** are needed. The picture has the size of the console, 480×272, and is
@@ -1017,8 +1023,8 @@ The picture is drawn by the software renderer, so no OpenGL driver is needed.
 
 #### Nostyra DS (experimental)
 
-A Nintendo DS core written for Nostyra. On desktop melonDS DS stays the default; to switch, pick **Nostyra DS** under
-**Settings → Emulation → Core per system** ([more](#choosing-an-emulator-core-experimental)). On Android, iOS and the web
+A Nintendo DS core written for Nostyra. On desktop it is the default, and melonDS DS is there if a game does
+not run ([how to switch](#choosing-an-emulator-core-experimental)). On Android, iOS and the web
 it is the only core of the system.
 
 - **Decrypted `.nds` files only**, as with melonDS DS. No BIOS or firmware file is needed.
@@ -1105,8 +1111,8 @@ before each start, as for the PSP. No BIOS / IPL is needed: Dolphin boots discs 
 
 #### Nostyra GameCube (experimental)
 
-A GameCube core written for Nostyra. On desktop Dolphin stays the default; to switch, pick **Nostyra GameCube** under
-**Settings → Emulation → Core per system** ([more](#choosing-an-emulator-core-experimental)). On Android and
+A GameCube core written for Nostyra. On desktop it is the default, and Dolphin is there if a game does not
+run ([how to switch](#choosing-an-emulator-core-experimental)). On Android and
 in the browser it is the only core, and there is nothing to choose. iOS does not allow what it needs. On desktop it plays
 [Wii games](#wii-games-with-nostyra-gamecube-experimental), too; that is a choice of its own.
 
@@ -1146,8 +1152,8 @@ in the browser it is the only core, and there is nothing to choose. iOS does not
 
 #### Wii games with Nostyra GameCube (experimental)
 
-On desktop only. Dolphin stays the default; to switch, pick **Nostyra GameCube** for the **Wii** under
-**Settings → Emulation → Core per system**. The choice for the GameCube does not change with it. What it needs of the
+On desktop only, where it is the default. Choose Dolphin if a game does not run, and for discs that are still encrypted.
+The choice for the GameCube is one of its own. What it needs of the
 computer is as [above](#nostyra-gamecube-experimental).
 
 - **Game files**: `.rvz`, disc images that are already decrypted, and `.dol`. The core has no key of the console. The game
@@ -1290,15 +1296,16 @@ bundled). **Desktop only**: Nostyra Online has no PlayStation 2 core. Windows an
 
 #### Nostyra PS2 (experimental)
 
-A PlayStation 2 core written for Nostyra, on desktop only. PCEE2 stays the default; to switch, pick **Nostyra PS2** under
-**Settings → Emulation → Core per system** ([more](#choosing-an-emulator-core-experimental)).
+A PlayStation 2 core written for Nostyra, on desktop only, where it is the default. PCEE2 is there if a game does
+not run ([how to switch](#choosing-an-emulator-core-experimental)).
 
 - **What it needs**: a graphics card with Vulkan, Direct3D 12 or Metal. **No BIOS file**, no OpenGL, and nothing to
   download. On an Intel processor from before 2013 or an AMD one from before 2015 heavy 3D games are too slow.
 - **Game files**: `.iso`, `.cue` / `.bin`, `.cso` and `.chd`. It does not read `.zso` and `.m3u`, and discs cannot be changed
   while a game runs: for those choose PCEE2.
-- **Memory card**: one per game, `ps2-card-1.ps2` in the game's save folder (8 MB, slot 1 only). It is not the card that
-  PCEE2 uses, and nothing is copied between them. To take your saves along, quit the game and copy PCEE2's
+- **Memory card**: one per game, `ps2-card-1.ps2` in the game's save folder (8 MB, slot 1 only). A game that has none
+  yet starts with a copy of PCEE2's card in slot 1, if there is one, so your saves come along. After that each core
+  writes to its own card. To bring later saves over, quit the game and copy PCEE2's
   `<data>/system/pcsx2/memcards/Mcd001.ps2` over that file, under its name; the format is the same. The other direction
   works too, but PCEE2's card belongs to all games, so keep a copy of it.
 - **Loading a state takes the memory card back, too**, also with Continue: what you saved in the game since then is

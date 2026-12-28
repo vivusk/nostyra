@@ -67,7 +67,7 @@ function PromptDialog({ prompt, onClose }: { prompt: CoreInstallPrompt; onClose:
             disabled={!status?.installed}
             onClick={() => {
               onClose();
-              play(prompt.gameId, prompt.online);
+              play(prompt.gameId, prompt.online, true);
             }}
             className="h-11 cursor-pointer rounded-control border-0 bg-accent-strong px-5 font-body font-bold text-white hover:bg-accent disabled:cursor-default disabled:opacity-50"
           >

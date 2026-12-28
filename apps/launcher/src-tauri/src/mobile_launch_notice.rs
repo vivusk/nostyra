@@ -28,7 +28,7 @@ pub fn launch_notice(
 mod tests {
     use super::*;
     use crate::mobile_platform_catalog::chosen_mobile_core;
-    use system_catalog::{core_for_system, NOSTYRA_NES};
+    use system_catalog::{default_core_for_system, NOSTYRA_NES};
 
     #[test]
     fn mobile_fallback_notice_once_per_system_and_core() {
@@ -38,7 +38,7 @@ mod tests {
         choose("gb", "from_newer").unwrap();
         choose("nes", NOSTYRA_NES.id).unwrap();
         let resolve = |system| chosen_mobile_core(data.path(), system).unwrap();
-        let name = |system| core_for_system(system).unwrap().display_name;
+        let name = |system| default_core_for_system(system).unwrap().display_name;
         let text = |system| {
             format!(
                 "from_newer is not available on this device. Playing with {} instead. Its save states are kept.",

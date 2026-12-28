@@ -21,7 +21,7 @@ use system_catalog::NDS;
 const ROM_B: &str = "test-assets/roms/nostyra-test-save.nds";
 
 fn melonds_ds() -> Option<PathBuf> {
-    let core = system_catalog::core_for_system(NDS.id).unwrap();
+    let core = system_catalog::standard_core_for_system(NDS.id).unwrap();
     registry_core(core.id, "fetch-melondsds-core")
 }
 

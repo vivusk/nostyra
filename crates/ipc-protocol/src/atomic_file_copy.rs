@@ -7,7 +7,7 @@ use std::path::Path;
 /// Copies `from` to `to` (replaced if it exists) through a temporary file. The copy
 /// keeps the time of `from`: which save is newer is decided by file times, also after
 /// somebody puts a copy back.
-pub(crate) fn copy_atomically(from: &Path, to: &Path) -> io::Result<()> {
+pub fn copy_atomically(from: &Path, to: &Path) -> io::Result<()> {
     let mut tmp = to.as_os_str().to_owned();
     tmp.push(".tmp");
     let tmp = Path::new(&tmp);

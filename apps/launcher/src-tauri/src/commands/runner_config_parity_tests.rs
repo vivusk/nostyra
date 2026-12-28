@@ -104,7 +104,7 @@ fn launcher_resolution_matches_runner_print_config() {
 }
 
 fn check_parity(system: &str, rom: &Path, prepare_data: impl FnOnce(&Path)) {
-    let spec = system_catalog::core_for_system(system).unwrap();
+    let spec = system_catalog::standard_core_for_system(system).unwrap();
     let (runner, core) = (
         runner_exe(),
         repo(&format!(

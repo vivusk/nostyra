@@ -45,7 +45,7 @@ fn check_cards(cores: [&str; 3]) {
         .iter()
         .flat_map(|card| [cores[0], cores[1]].map(|core| format!("{card}.before-import-{core}")))
         .collect();
-    if cores[0] != PSX.default_core_id {
+    if cores[0] != PSX.standard_core_id {
         // Ours was the first one: there was nothing to copy, and that is noted.
         backups.push(format!("no-save.before-import-{}", cores[0]));
     }

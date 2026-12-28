@@ -126,7 +126,7 @@ impl GameSession {
         let core_id = crate::mobile_core_library_id::core_id_from_library_path(core);
         // Direct JNI opens can bypass the launcher and its one-time notice.
         #[cfg(target_os = "android")]
-        if core_id == Some(system_catalog::GENESIS.default_core_id)
+        if core_id == Some(system_catalog::GENESIS.standard_core_id)
             && !crate::mobile_game_launch::has_active_launch()
             && rom
                 .extension()

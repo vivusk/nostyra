@@ -30,10 +30,10 @@ pub const ANDROID_SYSTEMS: &[&SystemSpec] = &[
     &GC,
 ];
 
-/// Systems whose default core is not on phones: ours is the only one there.
+/// Systems whose standard core is not on phones: ours is the only one there.
 const MOBILE_OWN_CORE_ONLY: &[&SystemSpec] = &[&NDS, &NINTENDO_64, &DREAMCAST, &PSP, &GC];
 
-/// Our own cores shipped with the Android app: beside the default ones, or alone. The last one
+/// Our own cores shipped with the Android app: beside the standard ones, or alone. The last one
 /// is not on iOS.
 pub const ANDROID_OWN_CORES: &[&CoreSpec] = &[
     &NOSTYRA_SNES,
@@ -72,7 +72,7 @@ pub fn android_core(system_id: &str) -> Option<(&'static str, &'static str)> {
 /// Candidate systems bundled for iOS: not the GameCube, whose core has to translate code.
 pub const IOS_SYSTEMS: &[&SystemSpec] = all_but_the_last(ANDROID_SYSTEMS);
 
-/// Our own cores shipped with the iOS app: beside the default ones, or alone.
+/// Our own cores shipped with the iOS app: beside the standard ones, or alone.
 pub const IOS_OWN_CORES: &[&CoreSpec] = all_but_the_last(ANDROID_OWN_CORES);
 
 const fn all_but_the_last<T>(all: &[T]) -> &[T] {
@@ -113,10 +113,10 @@ fn cores_shipped(
         return Vec::new();
     };
     let own_only = MOBILE_OWN_CORE_ONLY.iter().any(|own| own.id == system_id);
-    let default = crate::core(system.default_core_id).filter(|_| !own_only);
+    let standard = crate::core(system.standard_core_id).filter(|_| !own_only);
     let own = own_cores.iter().copied();
     let own = own.filter(|core| core.systems.contains(&system_id));
-    default.into_iter().chain(own).collect()
+    own.chain(standard).collect()
 }
 
 /// The linked libretro library shipped for this system in the Android app.
@@ -127,13 +127,13 @@ pub fn android_core_id(system_id: &str) -> Option<&'static str> {
 /// Port device that turns the sticks on, for a core with an analog switch on phones.
 pub fn mobile_analog_pad_device(core_id: &str) -> Option<u32> {
     // RETRO_DEVICE_SUBCLASS(ANALOG, 1): the DualShock of both PlayStation cores.
-    (core_id == PSX.default_core_id || core_id == NOSTYRA_PSX.id).then_some((2 << 8) | 5)
+    (core_id == PSX.standard_core_id || core_id == NOSTYRA_PSX.id).then_some((2 << 8) | 5)
 }
 
 /// Whether the core only plugs that pad in and then waits for L3 + R3
 /// (`mobile_core_options`) to turn the sticks on. To our core they are buttons of the game.
 pub fn mobile_analog_pad_needs_chord(core_id: &str) -> bool {
-    core_id == PSX.default_core_id
+    core_id == PSX.standard_core_id
 }
 
 /// Whether the sticks of a phone's pad always reach this core: it reads them without a switch.
@@ -147,7 +147,7 @@ pub fn mobile_sticks_always_on(core_id: &str) -> bool {
 
 /// Core options for phones, applied after the core's shared options.
 pub fn mobile_core_options(core_id: &str) -> &'static [(&'static str, &'static str)] {
-    if core_id == PSX.default_core_id {
+    if core_id == PSX.standard_core_id {
         &[("pcsx_rearmed_analog_combo", "l3+r3")]
     } else if core_id == NOSTYRA_PSX.id {
         // As on computers without any setting: no BIOS file is needed, and the game turns
@@ -171,7 +171,7 @@ pub fn mobile_rewinds(system_id: &str) -> bool {
 
 /// Whether the bundled Android core can back a rewind session.
 pub fn mobile_core_rewinds(core_id: &str) -> bool {
-    core_id == SNES.default_core_id || core_id == NOSTYRA_SNES.id
+    core_id == SNES.standard_core_id || core_id == NOSTYRA_SNES.id
 }
 
 /// Whether the Android app ships a core for this system.
@@ -213,8 +213,8 @@ pub fn has_large_states(system_id: &str) -> bool {
 /// Mobile cores that use the desktop slot layout and serialization format. Ours do on
 /// every platform; their file names carry `CoreSpec::state_stem_prefix`.
 pub fn mobile_core_shares_states(core_id: &str) -> bool {
-    core_id == SNES.default_core_id
-        || core_id == GENESIS.default_core_id
+    core_id == SNES.standard_core_id
+        || core_id == GENESIS.standard_core_id
         || crate::core(core_id).is_some_and(|core| core.source == CoreSource::Bundled)
 }
 
@@ -227,15 +227,9 @@ mod tests {
     fn ios_core_mapping() {
         for system in IOS_SYSTEMS {
             assert!(plays_on_ios(system.id));
-            let core = match system.id {
-                id if id == NDS.id => NOSTYRA_NDS.id,
-                id if id == NINTENDO_64.id => NOSTYRA_N64.id,
-                id if id == DREAMCAST.id => NOSTYRA_DREAMCAST.id,
-                id if id == PSP.id => NOSTYRA_PSP.id,
-                _ => system.default_core_id,
-            };
-            assert_eq!(ios_core_id(system.id), Some(core));
-            assert_eq!(android_core_id(system.id), Some(core));
+            let core = crate::default_core_for_system(system.id).map(|core| core.id);
+            assert_eq!(ios_core_id(system.id), core);
+            assert_eq!(android_core_id(system.id), core);
         }
         assert!(!plays_on_ios(crate::PS2.id));
     }
@@ -269,21 +263,12 @@ mod tests {
     #[test]
     fn android_rewind_is_snes_only() {
         for system in ANDROID_SYSTEMS {
+            assert!(mobile_core_shares_states(
+                android_core_id(system.id).unwrap()
+            ));
             assert_eq!(
-                mobile_core_shares_states(android_core_id(system.id).unwrap()),
-                [
-                    SNES.id,
-                    GENESIS.id,
-                    SMS.id,
-                    GG.id,
-                    SG1000.id,
-                    NDS.id,
-                    NINTENDO_64.id,
-                    DREAMCAST.id,
-                    PSP.id,
-                    GC.id
-                ]
-                .contains(&system.id)
+                mobile_core_shares_states(system.standard_core_id),
+                [SNES.id, GENESIS.id, SMS.id, GG.id, SG1000.id].contains(&system.id)
             );
             assert_eq!(mobile_rewinds(system.id), system.id == SNES.id);
             assert_eq!(
@@ -294,7 +279,7 @@ mod tests {
     }
 
     #[test]
-    fn mobile_apps_offer_our_cores_after_the_default_one() {
+    fn mobile_apps_play_our_cores_first_and_offer_the_standard_ones() {
         type CoresOf = fn(&str) -> Vec<&'static CoreSpec>;
         let apps: [(_, CoresOf); 2] = [
             (ANDROID_SYSTEMS, android_cores_for_system),
@@ -307,7 +292,7 @@ mod tests {
             for system in systems {
                 let mut shipped = ids(system.id);
                 if !MOBILE_OWN_CORE_ONLY.contains(system) {
-                    assert_eq!(shipped.remove(0), system.default_core_id);
+                    assert_eq!(shipped.pop(), Some(system.standard_core_id));
                 }
                 let own = CORES.iter().filter(|core| {
                     core.source == CoreSource::Bundled && core.systems.contains(&system.id)
@@ -330,18 +315,14 @@ mod tests {
     }
 
     #[test]
-    fn android_uses_its_bundled_cores_for_sega() {
+    fn android_plays_with_our_cores_when_none_is_chosen() {
         assert_eq!(
             android_core(SNES.id),
-            Some((SNES.default_core_id, "Snes9x"))
+            Some((NOSTYRA_SNES.id, "Nostyra SNES"))
         );
         for system in [GENESIS, SMS, GG, SG1000] {
-            assert_eq!(
-                android_core(system.id),
-                Some((GENESIS.default_core_id, "Genesis Plus GX"))
-            );
+            assert_eq!(android_core_id(system.id), Some(NOSTYRA_SEGA.id));
         }
-        assert_eq!(android_core_id(NES.id), Some(NES.default_core_id));
         assert_eq!(android_core_id(crate::PS2.id), None);
         assert!(ANDROID_SYSTEMS
             .iter()
@@ -350,7 +331,7 @@ mod tests {
 
     #[test]
     fn android_playstation_cores_have_an_analog_switch_of_their_own() {
-        let core = android_core_id(PSX.id).unwrap();
+        let core = PSX.standard_core_id;
         assert_eq!(mobile_analog_pad_device(core), Some(517));
         assert!(mobile_analog_pad_needs_chord(core));
         assert_eq!(
@@ -391,7 +372,7 @@ mod tests {
             .contains(&core.id);
             assert_eq!(mobile_sticks_always_on(core.id), has_sticks, "{}", core.id);
         }
-        assert!(!mobile_sticks_always_on(PSX.default_core_id));
+        assert!(!mobile_sticks_always_on(PSX.standard_core_id));
         assert!(!mobile_sticks_always_on("no-such-core"));
     }
 

@@ -25,7 +25,7 @@ const FETCH: &str = "fetch-ppsspp-core";
 const SOFTWARE: &str = "ppsspp_backend=none";
 
 fn ppsspp() -> Option<PathBuf> {
-    let core = system_catalog::core_for_system(PSP.id).unwrap();
+    let core = system_catalog::standard_core_for_system(PSP.id).unwrap();
     assert_eq!(core.id, CORE);
     registry_core(CORE, FETCH)
 }

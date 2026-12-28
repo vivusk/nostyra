@@ -1,6 +1,6 @@
-// Which core plays a system in the browser: EmulatorJS's by default, our own if EmulatorJS has
-// none for it or if the user chose it (Settings, or the desktop app on the same Data folder), and everything
-// that depends on that: file names, bindings, the config layer.
+// Which core plays a system in the browser: our own by default, EmulatorJS's if this build has
+// none of ours or if the user chose the system's standard core (here, or in the desktop app on
+// the same Data folder), and everything that depends on that: file names, bindings, the config layer.
 import type { WebSystem } from "../catalog/web-systems";
 import type { DataDir } from "../fs/data-dir";
 import { coreChoicePath, parseCoreChoice } from "./core-choice-file";
@@ -69,5 +69,5 @@ export async function ownPlayCore(system: WebSystem): Promise<OwnPlayCore | null
 export async function playCoreOf(system: WebSystem, data: DataDir): Promise<PlayCore | null> {
   const [standard, own] = [await ejsPlayCore(system), await ownPlayCore(system)];
   if (!standard || !own) return standard ?? own;
-  return (await storedCoreId(data, system.id)) === own.id ? own : standard;
+  return (await storedCoreId(data, system.id)) === system.coreId ? standard : own;
 }

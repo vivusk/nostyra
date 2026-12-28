@@ -23,7 +23,7 @@ export interface SystemCoreChoice {
   /** The stored core when it cannot be used here (the default core plays). `displayName`
    *  is the id again for a core this version does not know. */
   unavailable: { id: string; displayName: string } | null;
-  /** Default core first. */
+  /** Nostyra's own core first: it plays by default. */
   options: CoreOption[];
 }
 

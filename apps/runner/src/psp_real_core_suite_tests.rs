@@ -50,7 +50,7 @@ const CONTAINERS: [&str; 3] = [
 #[test]
 fn psp_suite_ppsspp() {
     let _lock = CORE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-    let core = system_catalog::core_for_system(PSP.id).unwrap();
+    let core = system_catalog::standard_core_for_system(PSP.id).unwrap();
     if !core_path(core.id).exists() {
         eprintln!("skipped: run scripts/fetch-{}-core first", core.id);
         return;

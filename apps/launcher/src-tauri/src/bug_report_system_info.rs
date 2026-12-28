@@ -48,7 +48,8 @@ fn changed_core_choices(data_root: &Path) -> Vec<(&'static str, String)> {
         .iter()
         .filter_map(|system| {
             let core_id = config_layers::read_core_choice(data_root, system.id)?;
-            (core_id != system.default_core_id).then_some((system.id, core_id))
+            let default = system_catalog::default_core_for_system(system.id)?;
+            (core_id != default.id).then_some((system.id, core_id))
         })
         .collect()
 }
@@ -154,8 +155,8 @@ mod tests {
         let root = temp.path();
         assert!(changed_core_choices(root).is_empty());
         let choose = |system, core| config_layers::write_core_choice(root, system, core).unwrap();
-        choose("snes", "nostyra_snes");
-        choose("nes", "mesen");
+        choose("snes", "snes9x");
+        choose("nes", "nostyra_nes");
         choose("gba", "from_a_newer_version");
         let mut choices = changed_core_choices(root);
         choices.sort();
@@ -163,7 +164,7 @@ mod tests {
             choices,
             [
                 ("gba", "from_a_newer_version".to_owned()),
-                ("snes", "nostyra_snes".to_owned())
+                ("snes", "snes9x".to_owned())
             ]
         );
     }

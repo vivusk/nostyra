@@ -1,17 +1,20 @@
 import { useCallback, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { commands } from "../api/tauri-commands";
-import { gameplayCommands, type ResumeInfo } from "../api/tauri-commands-gameplay";
+import { gameplayCommands } from "../api/tauri-commands-gameplay";
 import { queryKeys } from "../api/query-keys";
 import { capabilities } from "../backend";
+import { fetchCoreFacts } from "../hooks/use-core-choices";
 import { useLaunchGame, type PlayRequest } from "../hooks/use-game-session";
 import { useNetplayHost, type NetplayHostOptions } from "../hooks/use-netplay-play";
-import { PlayGameContext, resumeDecision } from "../hooks/use-play-game";
+import { PlayGameContext, resumeDecision, type CoreFacts, type PlayGame } from "../hooks/use-play-game";
 import { CloudPrePlayContext, useCloudPrePlayState } from "../hooks/use-cloud-pre-play";
 import { CloudConflictDialog } from "./cloud-conflict-dialog";
 import { CloudDialogsHost } from "./cloud-dialogs-host";
 import { CoreInstallDialog } from "./core-install-dialog";
 import { ResumeDialog } from "./resume-dialog";
+
+const NO_CHOICE: CoreFacts = { canChoose: false, otherStates: false };
 
 /** Provides `usePlayGame()` and renders the Resume dialog (Continue / Start fresh) and
  *  the missing-core install prompt once for the whole app, so every Play entry point
@@ -23,7 +26,7 @@ export function ResumeFlowProvider({ children }: { children: ReactNode }) {
   const { mutate: launchLocal } = useLaunchGame();
   const { mutate: host } = useNetplayHost();
   const { syncBeforePlay, pending: cloudConflict } = useCloudPrePlayState();
-  const [asking, setAsking] = useState<{ gameId: number; info: ResumeInfo; online?: NetplayHostOptions } | null>(null);
+  const [asking, setAsking] = useState<{ gameId: number; online?: NetplayHostOptions } | null>(null);
   // One decision at a time: a double click must not launch twice.
   const deciding = useRef(false);
 
@@ -37,7 +40,7 @@ export function ResumeFlowProvider({ children }: { children: ReactNode }) {
     [launchLocal, host],
   );
   const play = useCallback(
-    async (gameId: number, online?: NetplayHostOptions) => {
+    async (gameId: number, online?: NetplayHostOptions, coreChosen = false) => {
       const launch = (request: PlayRequest) => launchWith(request, online);
       if (deciding.current) return;
       deciding.current = true;
@@ -50,10 +53,12 @@ export function ResumeFlowProvider({ children }: { children: ReactNode }) {
           queryFn: () => gameplayCommands.getResumeInfo(gameId),
           staleTime: 0,
         });
-        const decision = resumeDecision(info);
+        // Online the room's dialog has named the core already.
+        const cores = online || coreChosen || info.available ? NO_CHOICE : await fetchCoreFacts(queryClient, gameId);
+        const decision = resumeDecision(info, cores);
         if (decision === "fresh") launch(gameId);
         else if (decision === "continue") launch({ gameId, loadState: "auto" });
-        else setAsking({ gameId, info, online });
+        else setAsking({ gameId, online });
       } catch (error) {
         // No resume info (e.g. no ROM to key saves on): launch normally; play_game
         // reports any real problem.
@@ -65,7 +70,7 @@ export function ResumeFlowProvider({ children }: { children: ReactNode }) {
     },
     [queryClient, launchWith, syncBeforePlay],
   );
-  const playGame = useCallback((gameId: number, online?: NetplayHostOptions) => void play(gameId, online), [play]);
+  const playGame = useCallback<PlayGame>((...request) => void play(...request), [play]);
 
   return (
     <PlayGameContext.Provider value={playGame}>
@@ -85,7 +90,7 @@ export function ResumeFlowProvider({ children }: { children: ReactNode }) {
       {asking && (
         <ResumeDialog
           gameId={asking.gameId}
-          info={asking.info}
+          online={asking.online !== undefined}
           onContinue={() => launchWith({ gameId: asking.gameId, loadState: "auto" }, asking.online)}
           onStartFresh={() => launchWith(asking.gameId, asking.online)}
           onClose={() => setAsking(null)}

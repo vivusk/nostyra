@@ -104,7 +104,7 @@ fn ra_memory_regions_reach_ready_on_every_core() {
     }
 }
 
-/// Runs 60 frames of `rom` on `core_id` (`None`: the default core), checks the probes and
+/// Runs 60 frames of `rom` on `core_id` (`None`: the standard core), checks the probes and
 /// gives the whole RA address space as it is then (`None`: nothing there).
 pub(crate) fn check_system(
     system_id: &str,

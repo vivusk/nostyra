@@ -31,12 +31,12 @@ pub const STATE_SLOT_FILE_EXTS: [&str; 3] = [STATE_FILE_EXT, SIDECAR_FILE_EXT, T
 pub const OWN_CORE_STATE_PREFIX: &str = "nostyra-";
 
 /// `<saves dir>/<prefix><slotN|auto>.<ext>`: the only place state file names are
-/// built. `prefix`: the core's `state_stem_prefix` (empty for a default core).
+/// built. `prefix`: the core's `state_stem_prefix` (empty for a standard core).
 pub fn state_file_for(saves_dir: &Path, prefix: &str, id: StateSlotId, ext: &str) -> PathBuf {
     saves_dir.join(format!("{prefix}{}.{ext}", id.file_stem()))
 }
 
-/// `<saves dir>/<slotN|auto>.<ext>`: a state file of a system's default core.
+/// `<saves dir>/<slotN|auto>.<ext>`: a state file of a system's standard core.
 pub fn state_file(saves_dir: &Path, id: StateSlotId, ext: &str) -> PathBuf {
     state_file_for(saves_dir, "", id, ext)
 }

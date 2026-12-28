@@ -44,6 +44,8 @@ mod state_slot_id;
 mod web_state_names;
 
 #[cfg(feature = "native")]
+pub use atomic_file_copy::copy_atomically;
+#[cfg(feature = "native")]
 pub use battery_save_source::{
     battery_save_file, battery_save_source, core_uses_save_file, keep_superseded, BatterySaveSource,
 };

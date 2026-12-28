@@ -76,7 +76,7 @@ fn run_case(system: &str) {
     run_case_on(None, system, (soft, hard));
 }
 
-/// The fake set of `system` on `core_id` (`None`: the default core): softcore from boot,
+/// The fake set of `system` on `core_id` (`None`: the standard core): softcore from boot,
 /// then hardcore after a reset, unlocking on the pinned `(softcore, hardcore)` frames.
 pub(crate) fn run_case_on(
     core_id: Option<&str>,

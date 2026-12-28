@@ -13,10 +13,9 @@ export interface CoreSelectChoice {
 const notAvailable = (name: string) => `${name} — not available`;
 
 function optionLabel(option: CoreOption): string {
-  // Without the notes: the select cuts longer labels off.
+  // Without the note: the select cuts longer labels off.
   if (!option.available) return notAvailable(option.displayName);
-  const notes = [option.isDefault && "default", option.experimental && "Experimental"].filter(Boolean);
-  return notes.length > 0 ? `${option.displayName} (${notes.join(", ")})` : option.displayName;
+  return option.isDefault ? `${option.displayName} (default)` : option.displayName;
 }
 
 /** The core the select shows: the stored one even when it cannot be used here. */
@@ -36,6 +35,24 @@ export function coreSelectChoices(choice: SystemCoreChoice): CoreSelectChoice[] 
     choices.push({ value: stored.id, label: notAvailable(stored.displayName), disabled: true });
   }
   return choices;
+}
+
+/** The released core to turn to when a Nostyra core does not run a game. */
+function fallbackCore(choice: SystemCoreChoice): CoreOption | undefined {
+  return choice.options.find((option) => option.available && !option.experimental);
+}
+
+/** Notice beside the core picker while a core that is still being tested is selected. */
+export function experimentalCoreText(choice: SystemCoreChoice): string | undefined {
+  const used = choice.options.find(({ coreId }) => coreId === choice.effectiveCoreId);
+  const other = fallbackCore(choice);
+  if (!used?.experimental || !other) return undefined;
+  return `${used.displayName} is still being tested. If the game does not run, choose ${other.displayName}.`;
+}
+
+/** Whether there is anything to choose on this device. */
+export function offersCores(choice: SystemCoreChoice | undefined): boolean {
+  return (choice?.options.filter((option) => option.available).length ?? 0) >= 2;
 }
 
 /** Line under a system whose chosen core cannot be used here. */
@@ -63,6 +80,12 @@ export function plainCoreName(coreName: string | null): string | null {
 export function detailFallbackText(coreName: string | null, fallback: CoreFallback): string {
   const used = plainCoreName(coreName) ?? "the default core";
   return `Playing with ${used} — ${fallback.wantedName ?? fallback.wantedId} is not available on this device`;
+}
+
+/** Play dialog, beside the core picker: states another core has kept. */
+export function keptStatesText({ coreName, count }: OtherCoreStates): string {
+  const one = count === 1;
+  return `${count} save ${one ? "state" : "states"} from ${coreName} ${one ? "is" : "are"} kept. Choose that core to use ${one ? "it" : "them"}.`;
 }
 
 /** Save states tab: states another core has kept, and how to get back to them. Settings

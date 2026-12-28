@@ -1,7 +1,9 @@
 import type { GameDetail } from "../../api/tauri-commands-artwork";
+import { useCoreChoicePending } from "../../hooks/use-core-choices";
 import { useResumeInfo } from "../../hooks/use-resume-info-query";
 import { assetUrl, useResolvedAsset } from "../../lib/asset-url";
 import { detailMetaLine, monogram, tileColor } from "../../lib/game-display";
+import { CorePicker } from "../core-picker";
 import { CoverImage } from "../cover-image";
 import { PlayOnlineMenu } from "../netplay/play-online-menu";
 import { DetailBadges } from "./detail-badges";
@@ -17,9 +19,9 @@ interface DetailHeroHeaderProps {
   onPlay: () => void;
 }
 
-/** 460 px header per mockup: blurred snap (else tile colour + big monogram), back pill,
+/** Header of at least 460 px per mockup: blurred snap (else tile colour + big monogram), back pill,
  *  overlapping 150 px cover (letterboxed), badges, 52 px title, meta, Play, Play
- *  online ▾ (desktop) + heart. */
+ *  online ▾ (desktop) + heart, and the core that plays the game. */
 export function DetailHeroHeader({ game, backLabel, onBack, sessionGameId, onPlay }: DetailHeroHeaderProps) {
   const snap = useResolvedAsset(assetUrl(game.heroPath));
   const meta = game.metadata;
@@ -33,9 +35,10 @@ export function DetailHeroHeader({ game, backLabel, onBack, sessionGameId, onPla
   const disabledReason = game.missing ? "The ROM file is missing" : sessionGameId !== null && !running ? "Another game is running" : null;
   const playLabel = running ? "Running…" : game.lastPlayedAt !== null ? "Continue" : "Play";
   const { data: resume } = useResumeInfo(game.id);
+  const switching = useCoreChoicePending();
 
   return (
-    <header className="relative h-[460px] overflow-hidden phone:flex phone:h-auto phone:min-h-[225px] phone:flex-col phone:justify-end phone:pt-f55" style={{ backgroundColor: tileColor(game.title) }}>
+    <header className="relative flex min-h-[460px] flex-col justify-end overflow-hidden pt-[138px] phone:min-h-[225px] phone:pt-f55" style={{ backgroundColor: tileColor(game.title) }}>
       {snap ? (
         <img src={snap} alt="" aria-hidden="true" className="absolute inset-0 size-full scale-110 object-cover [filter:blur(18px)_brightness(.55)]" />
       ) : (
@@ -56,7 +59,7 @@ export function DetailHeroHeader({ game, backLabel, onBack, sessionGameId, onPla
         </svg>
         {backLabel}
       </button>
-      <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-end gap-7 bg-[rgba(10,10,16,0.78)] px-10 py-9 phone:relative phone:items-center phone:gap-f13 phone:px-f21 phone:py-f13">
+      <div className="relative flex flex-wrap items-end gap-7 bg-[rgba(10,10,16,0.78)] px-10 py-9 phone:items-center phone:gap-f13 phone:px-f21 phone:py-f13">
         <CoverImage
           src={assetUrl(game.coverPath, game.coverCheckedAt)}
           title={game.title}
@@ -67,22 +70,25 @@ export function DetailHeroHeader({ game, backLabel, onBack, sessionGameId, onPla
           <h1 className="m-0 line-clamp-2 font-display text-[52px] leading-tight phone:text-phi-lg font-bold tracking-[-0.02em]">{game.title}</h1>
           {metaLine && <span className="text-text-soft phone:text-xs">{metaLine}</span>}
         </div>
-        <div className="flex flex-wrap items-center gap-3 phone:basis-full phone:gap-f8">
-          <button
-            type="button"
-            onClick={onPlay}
-            disabled={running || disabledReason !== null}
-            title={disabledReason ?? undefined}
-            className="inline-flex h-14 cursor-pointer items-center gap-3 rounded-card border-0 bg-accent-strong px-9 font-body text-[17px] font-bold phone:h-11 phone:grow phone:justify-center phone:gap-2 phone:px-3 phone:text-sm text-white hover:bg-accent disabled:cursor-default disabled:opacity-60"
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M7 4v16l13-8z" />
-            </svg>
-            {playLabel}
-          </button>
-          <PlayOnlineMenu game={game} sessionRunning={sessionGameId !== null} />
-          <FavoriteToggleButton gameId={game.id} favorite={game.favorite} />
-          {resume?.hardcore && <span className="basis-full text-xs text-muted">Hardcore: resume disabled</span>}
+        <div className="flex max-w-[420px] flex-col gap-3 phone:max-w-none phone:basis-full phone:gap-f8">
+          <div className="flex flex-wrap items-center gap-3 phone:gap-f8">
+            <button
+              type="button"
+              onClick={onPlay}
+              disabled={running || switching || disabledReason !== null}
+              title={disabledReason ?? undefined}
+              className="inline-flex h-14 cursor-pointer items-center gap-3 rounded-card border-0 bg-accent-strong px-9 font-body text-[17px] font-bold phone:h-11 phone:grow phone:justify-center phone:gap-2 phone:px-3 phone:text-sm text-white hover:bg-accent disabled:cursor-default disabled:opacity-60"
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M7 4v16l13-8z" />
+              </svg>
+              {playLabel}
+            </button>
+            <PlayOnlineMenu game={game} sessionRunning={sessionGameId !== null} />
+            <FavoriteToggleButton gameId={game.id} favorite={game.favorite} />
+            {resume?.hardcore && <span className="basis-full text-xs text-muted">Hardcore: resume disabled</span>}
+          </div>
+          <CorePicker systemId={game.platformId} controlId="detail-core" />
         </div>
       </div>
     </header>

@@ -1,4 +1,4 @@
-//! Our own cores in the registry: beside the default cores, never instead of them,
+//! Our own cores in the registry: they play by default, and the standard cores stay,
 //! and the lookups that pick a core by choice or by library file.
 
 use crate::*;
@@ -25,12 +25,15 @@ fn ids(cores: &[&CoreSpec]) -> Vec<&'static str> {
 }
 
 #[test]
-fn every_system_keeps_a_released_default_core() {
+fn every_system_plays_on_our_core_and_keeps_a_released_one() {
     for system in ALL_SYSTEMS {
-        let default = core_for_system(system.id).expect("default core");
-        assert_eq!(default.source, CoreSource::Buildbot, "{}", system.id);
-        assert!(!default.experimental, "{}", system.id);
-        assert_eq!(default.state_stem_prefix, "", "{}", system.id);
+        let default = default_core_for_system(system.id).expect("default core");
+        assert_eq!(default.source, CoreSource::Bundled, "{}", system.id);
+        let standard = standard_core_for_system(system.id).expect("standard core");
+        assert_eq!(standard.source, CoreSource::Buildbot, "{}", system.id);
+        assert!(!standard.experimental, "{}", system.id);
+        assert_eq!(standard.state_stem_prefix, "", "{}", system.id);
+        assert_eq!(cores_for_system(system.id), [default, standard]);
     }
 }
 
@@ -164,9 +167,9 @@ fn only_three_own_cores_change_where_in_game_saves_go() {
     assert_eq!(NOSTYRA_NES.save_ram_mirror, Some(mirror));
 }
 
-/// Rooms of our cores are as large as those of the default core, with the same devices.
+/// Rooms of our cores are as large as those of the standard core, with the same devices.
 #[test]
-fn online_rooms_are_set_up_as_with_the_default_core() {
+fn online_rooms_are_set_up_as_with_the_standard_core() {
     // Not online, and in their own rooms all four controllers are plugged in anyway.
     let without_rooms = [&NOSTYRA_DREAMCAST, &NOSTYRA_GAMECUBE, &NOSTYRA_PS2];
     for core in without_rooms {
@@ -177,7 +180,7 @@ fn online_rooms_are_set_up_as_with_the_default_core() {
         .filter(|core| without_rooms.iter().all(|without| without.id != core.id))
     {
         for system in core.systems {
-            let default = core_for_system(system).expect("default core");
+            let default = standard_core_for_system(system).expect("standard core");
             for players in [2, 4] {
                 assert_eq!(
                     port_devices_for(core, system, players),
@@ -301,26 +304,26 @@ fn cores_of_one_system_never_share_state_names() {
 #[test]
 fn cores_for_system_lists_the_default_first() {
     let expected = [
-        ("snes", ["snes9x", "nostyra_snes"]),
-        ("nes", ["mesen", "nostyra_nes"]),
-        ("gb", ["mgba", "nostyra_gb"]),
-        ("gbc", ["mgba", "nostyra_gb"]),
-        ("gba", ["mgba", "nostyra_gba"]),
-        ("genesis", ["genesis_plus_gx", "nostyra_sega"]),
-        ("sms", ["genesis_plus_gx", "nostyra_sega"]),
-        ("gg", ["genesis_plus_gx", "nostyra_sega"]),
-        ("sg1000", ["genesis_plus_gx", "nostyra_sega"]),
-        ("atari2600", ["stella", "nostyra_atari"]),
-        ("atari7800", ["prosystem", "nostyra_atari"]),
-        ("lynx", ["handy", "nostyra_lynx"]),
-        ("psx", ["pcsx-rearmed", "nostyra_psx"]),
-        ("nds", ["melonds_ds", "nostyra_nds"]),
-        ("n64", ["mupen64plus-next", "nostyra_n64"]),
-        ("dreamcast", ["flycast", "nostyra_dreamcast"]),
-        ("psp", ["ppsspp", "nostyra_psp"]),
-        ("gc", ["dolphin-emu", "nostyra_gamecube"]),
-        ("wii", ["dolphin-emu", "nostyra_gamecube"]),
-        ("ps2", ["pcee2", "nostyra_ps2"]),
+        ("snes", ["nostyra_snes", "snes9x"]),
+        ("nes", ["nostyra_nes", "mesen"]),
+        ("gb", ["nostyra_gb", "mgba"]),
+        ("gbc", ["nostyra_gb", "mgba"]),
+        ("gba", ["nostyra_gba", "mgba"]),
+        ("genesis", ["nostyra_sega", "genesis_plus_gx"]),
+        ("sms", ["nostyra_sega", "genesis_plus_gx"]),
+        ("gg", ["nostyra_sega", "genesis_plus_gx"]),
+        ("sg1000", ["nostyra_sega", "genesis_plus_gx"]),
+        ("atari2600", ["nostyra_atari", "stella"]),
+        ("atari7800", ["nostyra_atari", "prosystem"]),
+        ("lynx", ["nostyra_lynx", "handy"]),
+        ("psx", ["nostyra_psx", "pcsx-rearmed"]),
+        ("nds", ["nostyra_nds", "melonds_ds"]),
+        ("n64", ["nostyra_n64", "mupen64plus-next"]),
+        ("dreamcast", ["nostyra_dreamcast", "flycast"]),
+        ("psp", ["nostyra_psp", "ppsspp"]),
+        ("gc", ["nostyra_gamecube", "dolphin-emu"]),
+        ("wii", ["nostyra_gamecube", "dolphin-emu"]),
+        ("ps2", ["nostyra_ps2", "pcee2"]),
     ];
     for (system, cores) in expected {
         assert_eq!(ids(&cores_for_system(system)), cores, "{system}");
@@ -332,21 +335,6 @@ fn cores_for_system_lists_the_default_first() {
         "every own core's system listed"
     );
     assert!(cores_for_system("no-such-system").is_empty());
-}
-
-#[test]
-fn resolve_core_falls_back_to_the_default() {
-    let resolved = |system, chosen| resolve_core(system, chosen).map(|core| core.id);
-    assert_eq!(resolved("snes", None), Some("snes9x"));
-    assert_eq!(resolved("snes", Some("nostyra_snes")), Some("nostyra_snes"));
-    assert_eq!(resolved("snes", Some("snes9x")), Some("snes9x"));
-    assert_eq!(resolved("snes", Some("no-such-core")), Some("snes9x"));
-    assert_eq!(
-        resolved("snes", Some("nostyra_nes")),
-        Some("snes9x"),
-        "a core of another system"
-    );
-    assert_eq!(resolved("no-such-system", Some("nostyra_snes")), None);
 }
 
 #[test]

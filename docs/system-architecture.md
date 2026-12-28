@@ -61,7 +61,7 @@ Both platforms preserve the `android-accounts` and `android-states` directory na
 The core of a session is the user's choice for the system (§5.1, *Core choice*;
 `mobile_platform_catalog::chosen_mobile_core`), limited to what the app ships:
 `ANDROID_OWN_CORES` and `IOS_OWN_CORES` list our cores in the two apps. A choice
-this device does not have stays stored, the default core plays and the start message says
+this device does not have stays stored, our core plays and the start message says
 so once. Our cores use the desktop files on every platform: `nostyra-slotN.*` and
 `nostyra-auto.*` in the save folder, never a container. The native game screen asks the
 session for the picture file of a slot (`StateSlots::thumbnail`), so pictures follow the same names.
@@ -431,7 +431,7 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
   rcheevos uses; the kit sends them once per loaded game as `SET_MEMORY_MAPS`. The blocks must not move until the
   game is unloaded (reset and state loads included). GB, GBA, NES and PlayStation have a map; for SNES, Sega, Atari and Lynx
   `SYSTEM_RAM` and `SAVE_RAM` are enough. `own_cores_achievements_suite_tests.rs` checks unlocks on all 13 systems
-  and, where the default core is installed, compares the memory with it. `NOSTYRA_REQUIRE_OWN_CORES=1` makes a core
+  and, where the standard core is installed, compares the memory with it. `NOSTYRA_REQUIRE_OWN_CORES=1` makes a core
   that was not built a failure instead of a skip.
 
 ### 3.10 Own NES core (`crates/nostyra-nes`, `crates/nostyra-cpu-6502`)
@@ -774,7 +774,7 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - Written from hardware documentation (n64brew.dev, the manuals of the VR4300) and measurements. Mupen64Plus-Next is compared only from the outside; its code is not used.
 
 ### 3.19 Own Dreamcast core (`crates/nostyra-dreamcast`)
-- Goal: play Dreamcast games at full speed on phones without OpenGL, without a recompiler and without BIOS files. On the desktop it is an experimental choice beside Flycast, on Android, iOS and the web it is the only core of the system. Rules for own cores and the shared `nostyra-core-kit`: as in §3.9; nothing of the host in a state, as in §3.16. Safe Rust only.
+- Goal: play Dreamcast games at full speed on phones without OpenGL, without a recompiler and without BIOS files. On the desktop it is the default (experimental), with Flycast beside it, on Android, iOS and the web it is the only core of the system. Rules for own cores and the shared `nostyra-core-kit`: as in §3.9; nothing of the host in a state, as in §3.16. Safe Rust only.
 - Files: `.gdi`, `.cue`, `.chd`, `.m3u` for games with several discs, and `.elf` for programs of our own. Discs are read sector by sector through `disc-image` and are never in memory as a whole, in a browser neither. `bios.rs` does what programs ask of the BIOS; its font is not there.
 - Phones read the disc in place (`mobile_staged_game.rs`): Android's document provider gives a descriptor, and `content-file-source` puts a link to `/proc/self/fd/N` where the core looks for the track. A link is never opened as a path, which Android forbids for shared storage: the descriptor is duplicated and read with `pread`. Only `com.android.externalstorage.documents` is read this way; other providers may need the network, so their discs are copied. iOS clones the file, which costs neither time nor space on the same APFS volume. A sector that cannot be read ends the command of the drive with "no disc", and the game goes on.
 - One time line of half cycles of the SH-4 (`bus.rs`). Every opcode has a fixed price. Events are looked at only behind a jump that is taken or has a slot, at the end of a page of 4 KiB, and behind loads and stores outside of main memory. These places belong to the program and not to the way in which code is cut, so that a recompiler could do the same later.
@@ -824,7 +824,7 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - Written from the console's developer manuals, those of its chips, and measurements. Flycast is compared only from the outside; its code is not used.
 
 ### 3.20 Own PSP core (`crates/nostyra-psp`)
-- Goal: play PSP games on phones and the web, where Nostyra had no core for them, without a recompiler, without OpenGL and without firmware files. On the desktop it is an experimental choice beside PPSSPP, on Android, iOS and the web it is the only core of the system. Rules for own cores and the shared `nostyra-core-kit`: as in §3.9; nothing of the host in a state, as in §3.16. Safe Rust only.
+- Goal: play PSP games on phones and the web, where Nostyra had no core for them, without a recompiler, without OpenGL and without firmware files. On the desktop it is the default (experimental), with PPSSPP beside it, on Android, iOS and the web it is the only core of the system. Rules for own cores and the shared `nostyra-core-kit`: as in §3.9; nothing of the host in a state, as in §3.16. Safe Rust only.
 - Files: `.iso`, `.cso`, `.chd`, and `.pbp` for homebrew; `.elf` and `.prx` for programs of our own. Discs are read sector by sector through `disc-image`, on phones in place as in §3.19; an eboot is read into memory as a whole. The program of a disc is `EBOOT.BIN`, or `BOOT.BIN` if the first is encrypted (`~PSP`). If neither can be read, the core says so and does not start: **there are no Sony keys in Nostyra, and there will be none.**
 - System (`src/system`): there is no firmware. The functions that games call are written anew: threads and what they wait for, memory, files, the screen, the pad, sound, films, saved games, letters and dialogs. A function is known by the first four bytes of the SHA-1 of its name (`table.rs`); three numbers with another origin are explained there. The text of dialogs is drawn over the picture (`overlay.rs`, with the letters of `letters.rs`), never into video memory; so is the keyboard on the screen (`keyboard.rs`), which has keys for hiragana and katakana, but none for kanji. Dialogs for network, browser and the like say that this is not available.
 - One time line (`clock.rs`) in a unit that all clocks of the console are made of. Every instruction has a fixed price. Events are looked at only behind a jump that is taken, at the end of a page and in functions of the system (`code.rs`), so that a compiler could do the same later.
@@ -915,7 +915,7 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - Written from public descriptions of the hardware and from what games do. Dolphin is compared only from the outside; its code is not used.
 
 ### 3.22 Own PlayStation 2 core (`crates/nostyra-ps2`)
-- Goal: a core beside PCEE2 that needs no BIOS file and no OpenGL, with our own save states, and that can run where PCEE2 cannot: phones and the web. **On the desktop it can be chosen beside PCEE2** (experimental); phones and the web do not have it yet, and `scripts/own-cores.txt` marks it `desktop`. Rules for own cores and the shared `nostyra-core-kit`: as in §3.9; like the GameCube core (§3.21) it translates the console's code and draws with the graphics card.
+- Goal: a core beside PCEE2 that needs no BIOS file and no OpenGL, with our own save states, and that can run where PCEE2 cannot: phones and the web. **On the desktop it is the default, with PCEE2 beside it** (experimental); phones and the web do not have it yet, and `scripts/own-cores.txt` marks it `desktop`. Rules for own cores and the shared `nostyra-core-kit`: as in §3.9; like the GameCube core (§3.21) it translates the console's code and draws with the graphics card.
 - Files: `.iso`, `.cue` / `.bin`, `.cso`, `.chd` through `disc-image`, and `.elf`.
 - The console's own system is not in Nostyra and not asked for. `kernel` does what the main processor's system does, and `side/system` what the other processor's system does, both at the level of the calls that programs make, from the public descriptions of homebrew libraries. **Modules that a game brings on its disc run as they are** on that other processor. Of the modules built into the console those for pads (`services/pad.rs`) and memory cards (`services/card`) have an equivalent; the others are said to be loaded and do nothing.
 - Main processor (`ee`), its floating-point unit and the two vector units (`vu`): an interpreter that says what is right, and a translator (`jit`) that agrees with it bit for bit.
@@ -925,7 +925,7 @@ launcher (Tauri)                        netplay-server (VPS, behind nginx)      
 - Arithmetic (`float.rs`): the console knows neither infinity nor denormals and cuts results off. An operand with the highest exponent counts as the largest number, one with the lowest as zero, and every exact result is cut towards zero. ARM and x86 do that once their rounding is set so. The interpreter and WebAssembly, which has no such setting, calculate with twice the precision and cut then; `float/four.rs` does it for four numbers at once.
 - Graphics (`gs`): registers and corners become a scene, and a thread of its own draws it with wgpu. The chip's memory is one buffer; compute shaders do everything to it, at the console's resolution. A program that reads a picture back waits for the graphics card.
 - Sound (`side/sound`), the MPEG decoder (`ipu`), the drive, the timers and the serial port with pads and cards (`side`) are done in whole numbers, the same on every machine.
-- Controls: two pads with sticks and rumble. Buttons are pressed fully or not at all. Memory card: the first slot, 8 MB, `ps2-card-1.ps2` in the game's save folder, always 8,650,752 bytes, with the check bytes behind every page as PCEE2 has them. PCEE2 read the cards that both test games had written here.
+- Controls: two pads with sticks and rumble. Buttons are pressed fully or not at all. Memory card: the first slot, 8 MB, `ps2-card-1.ps2` in the game's save folder (the runner starts it with a copy of PCEE2's, `first_ps2_card`), always 8,650,752 bytes, with the check bytes behind every page as PCEE2 has them. PCEE2 read the cards that both test games had written here.
 - Memory cards for games without a card module of their own (`services/card`): the calls of the console's two families of modules, MCMAN with MCSERV and XMCMAN with XMCSERV, on the same card file. A game's own modules write that file through the serial port.
   - *Files*: `volume.rs` has clusters, their table and the check bytes, `entry.rs` and `folder.rs` entries, folders and paths, `open.rs` what a program has open.
   - *Sources*: Ross Ridge's description of the card's file system and ps2sdk's library for cards, as a description of the calls. What they leave open was measured: the same programs of our own ran on the modules in a BIOS dump in PCEE2, on the modules of a game's disc here, and on this service, and the answers and cards were compared.
@@ -1497,19 +1497,24 @@ their artwork files first**, or a reused id would show another game's art.
     user's dump; `ps2_bios_test_gate.rs` copies the files that parse as `<stem lower>.bin`, never sidecars) and
     skip with one note otherwise — so they never run in CI (`ci.yml` fetches the core only). No BIOS in the repo,
     ever.
-- **Core choice**: a system can have several cores. `SystemSpec.default_core_id` names the default one; our own
-  cores (`own_core_specs.rs`, §3.9–§3.15) are offered beside it. In `CoreSpec`, `source` says where a core comes from
+- **Core choice**: a system can have several cores. our own (`own_core_specs.rs`, §3.9–§3.22) plays by
+  default (`default_core_for_system`), and `SystemSpec.standard_core_id` names the released libretro core that stays
+  beside it for games that ours does not run. In `CoreSpec`, `source` says where a core comes from
   (`Buildbot` = downloaded, `Bundled` = built and shipped with the app: never downloaded, version = app version),
   `experimental` gives it the badge, and `state_stem_prefix` keeps its state files apart.
   - *Which core plays*: the launcher asks `core_resolution::chosen_core_for_platform` wherever it needs the core of
     a game; netplay guests take the host's (§3.8). The runner goes by the library it was given: `core_for_library`
-    finds the spec from the file name, and an unknown name gets the default core's rules and a warning.
+    finds the spec from the file name, and an unknown name gets the standard core's rules and a warning.
+  - *Where the player chooses*: `CorePicker` on the game's page and in the Play dialog (`ResumeDialog`), and Settings:
+    one stored choice per system. The picker says that our core is still being tested and which core to turn to.
+    `resumeDecision` opens the dialog without a resume point, too, where there is a choice: in `resume.mode` `ask`, or
+    when the other core has kept states of the game. The dialog reads the resume point again after a switch.
   - *Stored choice* (`config_layers::core_choice_store`): `<data>/config/core-choices/<system>.json`,
     `{"core":"<core id>"}`, read at every Play. No file = never chosen. Going back to the default writes its id and
-    deletes nothing. On this device only a click in Settings writes a choice (`set_core_choice`), and only a core it
+    deletes nothing. On this device only the player writes a choice, in Settings, on the game's page or in the Play dialog (`set_core_choice`), and only a core it
     can use; the sync puts files from other devices in place as they are.
   - *Fallback*: resolving only reads. A stored core this device cannot use (unknown id, wrong system, library
-    missing) stays stored, the default core plays, and the player is told once per system and core in one run of the
+    missing) stays stored, the default core plays (the standard one in a copy of the app without ours), and the player is told once per system and core in one run of the
     app (event `core-fallback-notice`; on phones the start message). Settings shows it as "not available".
   - *Library files* of our cores (`<stem>` = `CoreSpec.library_stem`):
 
@@ -1528,7 +1533,7 @@ their artwork files first**, or a reused id would show another game's art.
 
     | Files | Written by |
     |---|---|
-    | `slotN.*`, `auto.*` | the system's default core (on phones only Snes9x and Genesis Plus GX, §1.2) |
+    | `slotN.*`, `auto.*` | the system's standard core (on phones only Snes9x and Genesis Plus GX, §1.2) |
     | `nostyra-slotN.*`, `nostyra-auto.*` | our own core, on every platform, the web edition included |
     | `web-slotN.*`, `web-auto.*` | the web edition's EmulatorJS cores |
 
@@ -1550,7 +1555,7 @@ their artwork files first**, or a reused id would show another game's art.
 
     A choice that came from one account also loses to any choice in the next account. In all cases picking the core
     again settles it.
-  - The web edition reads and writes the same files (`core-choice-file.ts`), so a shared Data folder has one choice. It offers EmulatorJS's core under the id of the desktop default, and our own. Any other stored core plays the default. A system without an EmulatorJS core plays ours, whatever is stored.
+  - The web edition reads and writes the same files (`core-choice-file.ts`), so a shared Data folder has one choice. It offers our own core and EmulatorJS's, the latter under the id of the desktop's standard core. Any other stored core plays ours. A system without an EmulatorJS core plays ours, whatever is stored.
 - **Battery memory** (runner `sram_persistence`): `SAVE_RAM` → `save.srm`, and `RETRO_MEMORY_RTC` →
   `rtc.bin` when the core keeps a cartridge clock apart from SRAM (mGBA's Game Boy MBC3 games: 48 bytes,
   restored before the first frame so the in-game clock advances by the time the game was closed; GBA
@@ -1584,7 +1589,7 @@ their artwork files first**, or a reused id would show another game's art.
     `save.srm` and a mirror with other contents arrive in the same sync, the one with the later name counts as
     newer, whichever was played last; the other is kept as `.before-import-older`.
   - *Backup before a core switch* (`ipc_protocol::backup_before_core_switch`, called before the core is loaded,
-    never for netplay guests and spectators): when a core that is not the default, or the default core after
+    never for netplay guests and spectators): when our core, or the standard core after
     another one, first meets a save file, the file is copied to `<file>.before-import-<core id>`. At most one copy
     per file and core, never overwritten or removed, not synced to the cloud. A game without a save gets the
     empty marker `no-save.before-import-<core id>`, so that the way back is backed up; so does one whose only

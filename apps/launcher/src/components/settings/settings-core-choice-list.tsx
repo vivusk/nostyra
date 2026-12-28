@@ -16,9 +16,9 @@ export function SettingsCoreChoiceList() {
     <div className="flex flex-col gap-3">
       <h3 className="m-0 font-body text-sm font-bold text-text">Core per system</h3>
       <p className="m-0 text-xs leading-relaxed text-muted">
-        Nostyra cores are new and still being tested. Save states are separate for each core: states made with one
-        core are kept but cannot be loaded by the other. In-game saves are shared. To go back, pick the default core
-        here.{capabilities.cloudSaves && " Your choice syncs to your other devices when cloud saves are on."}
+        Games play on Nostyra cores unless you choose another one here. They are new and still being tested: if a game
+        does not run, choose the other core of its system. Save states are separate for each core: states made with
+        one core are kept but cannot be loaded by the other. In-game saves are shared.{capabilities.cloudSaves && " Your choice syncs to your other devices when cloud saves are on."}
       </p>
       <div className="flex flex-col">
         {choices.map((choice) => (

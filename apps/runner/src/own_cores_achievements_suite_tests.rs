@@ -1,12 +1,12 @@
 //! RetroAchievements on our own cores (`crates/nostyra-*`): the fake sets of
 //! `achievements_real_core_suite_tests` on every system they play, and what each of them
-//! shows at the RA addresses, held against the system's default core on the same test ROM.
+//! shows at the RA addresses, held against the system's standard core on the same test ROM.
 //! Skipped, with a note, when a core was not built. For a run that has to count:
 //! `cargo build -p nostyra-snes -p nostyra-nes -p nostyra-gb -p nostyra-gba -p nostyra-sega
 //! -p nostyra-atari -p nostyra-lynx -p nostyra-psx -p nostyra-nds -p nostyra-n64
 //! -p nostyra-dreamcast -p nostyra-psp -p nostyra-ps2`, then
 //! `NOSTYRA_REQUIRE_OWN_CORES=1 cargo test -p nostyra-runner own_cores_achievements_suite -- --nocapture`: a missing core of ours fails.
-//! A default core that is not installed only skips the comparison with it.
+//! A standard core that is not installed only skips the comparison with it.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stdout)]
 
@@ -28,7 +28,7 @@ fn own_core(system: &str) -> Option<&'static str> {
 }
 
 /// `frames`: when the achievement unlocks in softcore and, after a reset, in hardcore. As on
-/// the default core, unless noted.
+/// the standard core, unless noted.
 fn run_case(system: &str, frames: (u32, u32)) {
     let core = own_core(system).expect("a core of ours");
     run_case_on(Some(core), system, (Some(frames.0), Some(frames.1)));
@@ -87,7 +87,7 @@ fn own_cores_achievements_suite_has_every_system() {
 /// RA addresses of a system, one row for each range.
 pub(crate) type Table = &'static [(&'static str, Range<usize>)];
 
-/// Where only the default core shows something.
+/// Where only the standard core shows something.
 const ONLY_IN_THE_DEFAULT_CORE: Table = &[
     // mGBA shows 64 KiB for a cartridge with 32 KiB of SRAM.
     ("gba", 0x5_0000..0x5_8000),

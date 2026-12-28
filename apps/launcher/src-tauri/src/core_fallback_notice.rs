@@ -46,11 +46,11 @@ pub fn take_notice(
 mod tests {
     use super::*;
     use crate::commands::core_resolution::CoreFallback;
-    use system_catalog::{core_for_system, NOSTYRA_SNES};
+    use system_catalog::{standard_core_for_system, NOSTYRA_SNES};
 
     fn resolution(system: &str, wanted: Option<(&str, Option<&'static str>)>) -> CoreResolution {
         CoreResolution {
-            core: core_for_system(system).unwrap(),
+            core: standard_core_for_system(system).unwrap(),
             fallback: wanted.map(|(id, name)| CoreFallback {
                 wanted_id: id.into(),
                 wanted_name: name,

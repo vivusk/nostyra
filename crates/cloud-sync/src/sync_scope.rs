@@ -36,7 +36,7 @@ pub struct SyncScope {
     pub android: bool,
     /// Read only with `android`: the numbered slots of our own cores
     /// (`nostyra-slotN.*`), which play the same everywhere, whatever `sync_states` says
-    /// about the slots of the system's default core.
+    /// about the slots of the system's standard core.
     pub own_core_states: bool,
     /// Only `<plain name>.json` files of at most 4 KiB at the folder root (the core choices);
     /// the other flags then do not matter.

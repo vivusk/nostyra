@@ -44,7 +44,9 @@ impl Game<'_> {
     }
 
     fn file(&self, name: &str) -> PathBuf {
-        self.paths(self.system.default_core_id).saves_dir.join(name)
+        self.paths(self.system.standard_core_id)
+            .saves_dir
+            .join(name)
     }
 
     /// A session as the runner runs it; `play` starts right after the save is loaded.

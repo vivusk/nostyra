@@ -1,5 +1,6 @@
 //! Which libretro core plays a game: the one the user chose for the game's system
-//! (`config_layers::read_core_choice`), else the registry's default core. Every place
+//! (`config_layers::read_core_choice`), else the default core: ours, or the system's
+//! standard one in a copy of the app without ours. Every place
 //! that needs "the core of this game" asks [`chosen_core_for_platform`]. No core or
 //! system is named in launcher code; adding a system only touches the registry.
 //!
@@ -65,9 +66,23 @@ pub enum CoreFallbackReason {
     FileMissing,
 }
 
-/// The system's default core; `invalid` for a platform outside the registry.
-fn default_core_for_platform(platform_id: &str) -> CommandResult<&'static CoreSpec> {
-    system_catalog::core_for_system(platform_id).ok_or_else(|| {
+/// The core that plays when the user chose none: the first of `cores` that can be used
+/// here. A build without our cores still plays with the standard ones.
+pub(super) fn default_core_of(
+    cores: &[&'static CoreSpec],
+    usable: impl Fn(&CoreSpec) -> bool,
+) -> Option<&'static CoreSpec> {
+    let mut here = cores.iter().filter(|core| usable(core));
+    here.next().or(cores.first()).copied()
+}
+
+/// [`default_core_of`] a system; `invalid` for a platform outside the registry.
+fn default_core_for_platform(
+    platform_id: &str,
+    usable: impl Fn(&CoreSpec) -> bool,
+) -> CommandResult<&'static CoreSpec> {
+    let cores = system_catalog::cores_for_system(platform_id);
+    default_core_of(&cores, usable).ok_or_else(|| {
         CommandError::invalid(format!("No emulator core plays \"{platform_id}\" games."))
     })
 }
@@ -88,7 +103,7 @@ pub fn chosen_core_for_platform(
         // A system the mobile app cannot play still has files made on other devices.
         return match chosen_mobile_core(data_root, platform_id) {
             Some(resolution) => Ok(resolution),
-            None => default_core_for_platform(platform_id).map(CoreResolution::of),
+            None => default_core_for_platform(platform_id, |_| true).map(CoreResolution::of),
         };
     }
     chosen_core_in(data_root, &bundled_core_dirs(), platform_id)
@@ -100,8 +115,8 @@ pub(crate) fn chosen_core_in(
     bundled_dirs: &[PathBuf],
     platform_id: &str,
 ) -> CommandResult<CoreResolution> {
-    let default = default_core_for_platform(platform_id)?;
     let usable = |core: &CoreSpec| is_usable_in(bundled_dirs, core);
+    let default = default_core_for_platform(platform_id, usable)?;
     Ok(resolve_choice(data_root, platform_id, default, usable))
 }
 

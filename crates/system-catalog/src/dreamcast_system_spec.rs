@@ -20,7 +20,7 @@ pub const DREAMCAST: SystemSpec = SystemSpec {
     header_rule: HeaderRule::None,
     min_bytes: 16,
     max_bytes: 4 * 1024 * 1024 * 1024,
-    default_core_id: "flycast",
+    standard_core_id: "flycast",
     dat_file: "Sega - Dreamcast.dat",
     metadat_file: "Sega - Dreamcast.dat",
     thumbnails_repo: "Sega_-_Dreamcast",

@@ -7,7 +7,7 @@ use crate::dreamcast_core_spec::FLYCAST;
 #[test]
 fn registry_is_consistent() {
     for system in ALL_SYSTEMS {
-        let core = core(system.default_core_id).expect("default core exists");
+        let core = core(system.standard_core_id).expect("standard core exists");
         assert!(
             core.systems.contains(&system.id),
             "{} lists {}",
@@ -29,19 +29,25 @@ fn registry_is_consistent() {
 
 #[test]
 fn lookups() {
-    assert_eq!(core_for_system("snes").map(|c| c.id), Some("snes9x"));
-    assert_eq!(core_for_system("nes").map(|c| c.id), Some("mesen"));
-    assert_eq!(core_for_system("gba").map(|c| c.id), Some("mgba"));
-    assert_eq!(core_for_system("psx").map(|c| c.id), Some("pcsx-rearmed"));
     assert_eq!(
-        core_for_system("genesis").map(|c| c.id),
+        standard_core_for_system("snes").map(|c| c.id),
+        Some("snes9x")
+    );
+    assert_eq!(standard_core_for_system("nes").map(|c| c.id), Some("mesen"));
+    assert_eq!(standard_core_for_system("gba").map(|c| c.id), Some("mgba"));
+    assert_eq!(
+        standard_core_for_system("psx").map(|c| c.id),
+        Some("pcsx-rearmed")
+    );
+    assert_eq!(
+        standard_core_for_system("genesis").map(|c| c.id),
         Some("genesis_plus_gx")
     );
     assert_eq!(
-        core_for_system("n64").map(|c| c.id),
+        standard_core_for_system("n64").map(|c| c.id),
         Some("mupen64plus-next")
     );
-    assert_eq!(core_for_system("no-such-system"), None);
+    assert_eq!(standard_core_for_system("no-such-system"), None);
     assert_eq!(
         systems_for_core("mupen64plus-next")
             .iter()

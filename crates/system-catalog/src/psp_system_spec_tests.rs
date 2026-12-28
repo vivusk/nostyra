@@ -4,7 +4,9 @@ use std::cell::RefCell;
 use std::path::Path;
 
 use super::*;
-use crate::{classify, core_for_system, DiscProbe, SaveStateQuality, ALL_SYSTEMS, PPSSPP, PSX};
+use crate::{
+    classify, standard_core_for_system, DiscProbe, SaveStateQuality, ALL_SYSTEMS, PPSSPP, PSX,
+};
 
 /// Records the signatures asked about; answers "no".
 struct Refuse(RefCell<Vec<DiscSignature>>);
@@ -69,7 +71,10 @@ fn psp_pad_is_the_retropad_with_face_symbols_and_one_stick() {
 
 #[test]
 fn ppsspp_answers_every_key_the_spike_saw() {
-    assert_eq!(core_for_system("psp").map(|c| c.id), Some("ppsspp"));
+    assert_eq!(
+        standard_core_for_system("psp").map(|c| c.id),
+        Some("ppsspp")
+    );
     let core = &PPSSPP;
     assert_eq!(core.fixed_options.len(), 70, "all keys of DLL 8a50821");
     let value = |key: &str| {

@@ -25,7 +25,7 @@ fn loaded_game(system: &str, image: &Path, ram_len: usize) -> Option<u32> {
     let case = RaCase::load(system);
     let data = tempfile::tempdir().unwrap();
     let facts = CoreFacts {
-        spec: system_catalog::core_for_system(system).unwrap(),
+        spec: system_catalog::standard_core_for_system(system).unwrap(),
         library_name: "test core",
         version: "1.0",
         options: &[],

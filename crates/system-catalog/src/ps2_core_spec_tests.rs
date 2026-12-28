@@ -2,7 +2,9 @@
 //! strings, unique, `pcsx2_` prefix) and hardcore rules that match them.
 
 use super::*;
-use crate::{core, core_for_system, cores_for_system, systems_for_core, FirmwareRule, PS2};
+use crate::{
+    core, cores_for_system, standard_core_for_system, systems_for_core, FirmwareRule, PS2,
+};
 
 fn option(key: &str) -> Option<&'static str> {
     PCEE2
@@ -15,7 +17,7 @@ fn option(key: &str) -> Option<&'static str> {
 #[test]
 fn pcee2_is_the_registered_ps2_core() {
     assert_eq!(core("pcee2"), Some(&PCEE2));
-    assert_eq!(core_for_system(PS2.id), Some(&PCEE2));
+    assert_eq!(standard_core_for_system(PS2.id), Some(&PCEE2));
     assert_eq!(
         systems_for_core("pcee2")
             .iter()
@@ -23,7 +25,7 @@ fn pcee2_is_the_registered_ps2_core() {
             .collect::<Vec<_>>(),
         ["ps2"]
     );
-    assert_eq!(cores_for_system(PS2.id), [&PCEE2, &crate::NOSTYRA_PS2]);
+    assert_eq!(cores_for_system(PS2.id), [&crate::NOSTYRA_PS2, &PCEE2]);
     assert!(
         core("parallel_ps2").is_none(),
         "LRPS2 is not shipped (spike D1)"

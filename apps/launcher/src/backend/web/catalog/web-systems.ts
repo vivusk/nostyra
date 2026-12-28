@@ -11,8 +11,9 @@ export interface WebSystem {
   extensions: string[];
   padActions: string[];
   padLabels: { action: string; label: string }[];
+  /** The system's standard core on the desktop; here EmulatorJS's core stands for it. */
   coreId: string;
-  /** Display name of the desktop core (Settings → BIOS). */
+  /** Display name of that core (Settings → BIOS). */
   coreName: string;
   media: "cartridge" | "disc";
   /** EmulatorJS core; null = it has none for this system. */
