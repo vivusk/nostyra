@@ -62,3 +62,10 @@ export function changesFor(news: ReleaseNews, edition: AppEdition): ShownChange[
       }),
     }));
 }
+
+/** The first changes in a line: "A · B · C · and 5 more". */
+export function shortList(changes: { title: string }[], count = 3): string {
+  const titles = changes.slice(0, count).map(({ title }) => title);
+  const more = changes.length - titles.length;
+  return (more > 0 ? [...titles, `and ${more} more`] : titles).join(" · ");
+}

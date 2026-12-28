@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { appEdition, changesFor, OWN_CORES_ENTRY, type AppEdition } from "./whats-new.ts";
+import { appEdition, changesFor, OWN_CORES_ENTRY, shortList, type AppEdition } from "./whats-new.ts";
 import { RELEASE_NEWS } from "./whats-new-entries.ts";
 
 const EDITIONS: AppEdition[] = ["desktop", "android", "ios", "web"];
@@ -42,6 +42,12 @@ test("changes and paragraphs of other editions are left out", () => {
   assert.deepEqual(changesFor(news, "web").map(({ id }) => id), ["all", "web"]);
   assert.deepEqual(changesFor(news, "desktop"), [{ ...change, id: "all", details: ["for all"] }]);
   assert.deepEqual(changesFor(news, "ios")[0].details, ["for all", "for phones"]);
+});
+
+test("the line on Home names the first changes and counts the rest", () => {
+  const changes = ["A", "B", "C", "D", "E"].map((title) => ({ title }));
+  assert.equal(shortList(changes), "A · B · C · and 2 more");
+  assert.equal(shortList(changes.slice(0, 3)), "A · B · C");
 });
 
 test("phones are told apart from the desktop app", () => {

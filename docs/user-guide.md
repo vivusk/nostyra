@@ -35,6 +35,7 @@ most once a day, with the user agent `Nostyra/<version>` and nothing else (see [
 
 **What's New**, below Library, lists what changed in the version you have since the one before it, in every edition. Choose
 an entry to read more about it. Only changes that apply to your device are shown.
+A line at the top of Home points to it after an update; **Close** hides that line until the next version.
 
 **Cloud saves** (desktop, Android, and iOS, experimental). **Settings → Online → Cloud saves** syncs saves for all desktop systems through
 **Google Drive** (sign in in your browser; on iOS, via the system sign-in sheet; Nostyra only sees the files it creates, in a visible **Nostyra**

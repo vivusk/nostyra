@@ -6,6 +6,7 @@ import { HomeHeroBanner } from "../components/home/home-hero-banner";
 import { HomeHeroSelector } from "../components/home/home-hero-selector";
 import { HomeSection } from "../components/home/home-section";
 import { HomeTopBar } from "../components/home/home-top-bar";
+import { WhatsNewNotice } from "../components/home/whats-new-notice";
 import { LibraryScanningNotice, useScanActive } from "../components/library-scanning-notice";
 import { RecentlyAddedRow } from "../components/home/recently-added-row";
 import { useGameSession } from "../hooks/use-game-session";
@@ -16,7 +17,7 @@ import { supportedSystemsText, useSystems } from "../hooks/use-system-queries";
 import { buildHeroEntries } from "../lib/home-hero-entries";
 import { useNavigation } from "../navigation/navigation-context";
 
-/** Home per mockup: top bar, hero + selector, Continue playing, Recently added. */
+/** Home per mockup: news of a new version, top bar, hero + selector, Continue playing, Recently added. */
 export function HomePage() {
   const { navigate, updateLibrary } = useNavigation();
   const { data, isPending, isError } = useHomeData();
@@ -42,6 +43,7 @@ export function HomePage() {
   const hero = entries[selected];
   return (
     <div className="@container flex flex-col gap-10 phone:gap-f21">
+      <WhatsNewNotice />
       <HomeTopBar />
       {hero ? (
         <section aria-label="Featured" className="flex flex-wrap gap-5 phone:gap-f13">
