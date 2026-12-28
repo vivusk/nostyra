@@ -5,6 +5,8 @@
 #   (Contents/Resources/licenses) inside,
 #   signed with Developer ID + hardened runtime, notarized by Apple, stapled,
 #   packed as dist/Nostyra-<version>-macos-universal.dmg (+ .sha256).
+#   The app holds no local symbols (about 30 MB); for reading crash reports they are in
+#   dist/Nostyra-<version>-macos-symbols.zip: keep it with the release, do not publish it.
 #
 # One-time setup:
 #   - "Developer ID Application" certificate of $NOSTYRA_TEAM_ID in the login keychain
@@ -106,6 +108,20 @@ echo "  ✓ licence texts complete: $(find "$LICENCES" -type f | wc -l | tr -d '
 for bin in nostyra-launcher nostyra-runner; do
     install_name_tool -add_rpath /usr/lib/swift "$APP/Contents/MacOS/$bin"
 done
+
+echo "▸ Taking the symbols out"
+BINARIES=("$APP/Contents/MacOS/nostyra-launcher" "$APP/Contents/MacOS/nostyra-runner")
+for lib in "${CORE_LIBS[@]}"; do BINARIES+=("$FRAMEWORKS/$lib"); done
+before=$(du -sm "$APP" | cut -f1)
+if [ "${SKIP_SIGN:-0}" != "1" ]; then
+    mkdir -p "$DIST"
+    SYMBOLS="$DIST/Nostyra-$VERSION-macos-symbols.zip"
+    rm -f "$SYMBOLS"
+    zip -q -j "$SYMBOLS" "${BINARIES[@]}"
+fi
+# -x keeps what other files look up: the libretro functions of the cores.
+strip -x "${BINARIES[@]}"
+echo "  Nostyra.app: $before MB -> $(du -sm "$APP" | cut -f1) MB"
 
 if [ "${SKIP_SIGN:-0}" != "1" ]; then
     echo "▸ Signing (Developer ID + hardened runtime, inside-out)"
