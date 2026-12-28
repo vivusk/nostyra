@@ -130,7 +130,7 @@ pub async fn reset_game_metadata(app: AppHandle, game_id: i64) -> CommandResult<
         let game = storage_db::get_game(&state.db(), game_id)?.ok_or_else(not_found)?;
         storage_db::delete_metadata(&state.db(), game_id)?;
         let indexed = game.dat_name.as_deref().and_then(|dat_name| {
-            state.catalogs.metadata_for_game(
+            state.catalogs.open().metadata_for_game(
                 &game.platform_id,
                 Some(dat_name),
                 &game.crc32,

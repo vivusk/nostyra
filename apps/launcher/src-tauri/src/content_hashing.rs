@@ -174,6 +174,8 @@ pub fn start(app: &AppHandle) {
 }
 
 fn read_waiting_games(state: &AppState) -> CommandResult<usize> {
+    // Kept from one game to the next.
+    let _catalogs = state.catalogs.open();
     let mut read = 0;
     let mut failed = Vec::new();
     loop {
@@ -237,7 +239,13 @@ fn read_and_store(
         }
         goes_on()
     };
-    let read = read_game_hashes(&state.db, &state.catalogs, game, unix_now(), &progress)?;
+    let read = read_game_hashes(
+        &state.db,
+        &state.catalogs.open(),
+        game,
+        unix_now(),
+        &progress,
+    )?;
     if let HashesRead::Stored(outcome) = &read {
         move_files(state, &outcome.relinked);
         if let Some(app) = &hashing.app {

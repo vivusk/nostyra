@@ -59,7 +59,7 @@ pub fn scan(
         &Provider(&plugin),
         &state.db,
         &folders,
-        &state.catalogs,
+        &state.catalogs.open(),
         cancel,
         unix_now(),
     )

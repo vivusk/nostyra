@@ -123,13 +123,6 @@ pub fn library_platform_counts(conn: &Connection) -> StorageResult<Vec<(String, 
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Platform ids that have at least one game row (startup catalog warm-up).
-pub fn game_platform_ids(conn: &Connection) -> StorageResult<Vec<String>> {
-    let mut stmt = conn.prepare_cached("SELECT DISTINCT platform_id FROM games ORDER BY 1")?;
-    let rows = stmt.query_map([], |r| r.get(0))?;
-    Ok(rows.collect::<Result<_, _>>()?)
-}
-
 pub(crate) fn game_from_row(r: &Row<'_>) -> rusqlite::Result<Game> {
     Ok(Game {
         id: r.get(0)?,

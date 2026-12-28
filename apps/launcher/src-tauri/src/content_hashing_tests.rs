@@ -1,11 +1,12 @@
 use std::path::Path;
 
-use game_library::{scan_library_with_options, ScanOptions, SystemCatalogs};
+use game_library::{scan_library_with_options, ScanOptions};
 use storage_db::{list_games, unhashed_games, GameListQuery};
 
 use super::*;
 use crate::app_state::{ActiveSession, AppPaths};
 use crate::commands::game_data_target::GameDataTarget;
+use crate::shared_catalogs::SharedCatalogs;
 
 /// A library with a PSP and a DS game that a scan has listed without reading them.
 fn library() -> (tempfile::TempDir, AppState) {
@@ -21,7 +22,7 @@ fn library() -> (tempfile::TempDir, AppState) {
     let folder = storage_db::add_library_folder(&conn, roms.to_str().unwrap(), 1).unwrap();
     let state = AppState {
         db: Mutex::new(conn),
-        catalogs: SystemCatalogs::new(None),
+        catalogs: SharedCatalogs::default(),
         paths: AppPaths {
             cores_dir: root.join("cores"),
             artwork_dir: root.join("artwork"),
@@ -52,7 +53,7 @@ fn library() -> (tempfile::TempDir, AppState) {
     scan_library_with_options(
         &state.db,
         &folders,
-        &state.catalogs,
+        &state.catalogs.open(),
         1,
         &|_| {},
         &none,

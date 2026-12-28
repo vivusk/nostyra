@@ -70,6 +70,17 @@ fn fills_matched_games_once_and_keeps_play_history() {
 }
 
 #[test]
+fn only_systems_with_games_to_heal_are_loaded() {
+    let mut conn = m1_library();
+    assert_eq!(systems_to_heal(&conn).unwrap(), ["snes".to_owned()].into());
+    let all = |_: &MetadataWorkItem| Some(GameMetadataRecord::default());
+    heal_metadata(&mut conn, &all, true, 9).unwrap();
+    assert!(systems_to_heal(&conn).unwrap().is_empty());
+    set_setting(&conn, METADATA_VERSION_SETTING, "old").unwrap();
+    assert!(systems_to_heal(&conn).unwrap().is_empty(), "rows are new");
+}
+
+#[test]
 fn version_change_rewrites_non_edited_rows_only() {
     let mut conn = m1_library();
     heal_metadata(&mut conn, &genre_index, true, 9).unwrap();

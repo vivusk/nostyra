@@ -53,6 +53,8 @@ pub fn start_scan(app: AppHandle, state: State<'_, AppState>) -> CommandResult<(
     let worker_app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let state = worker_app.state::<AppState>();
+        // Kept for a second pass and for reading the new games.
+        let _catalogs = state.catalogs.open();
         let mut total = ScanFinishedPayload::default();
         let mut errors = Vec::new();
         loop {
@@ -141,7 +143,7 @@ fn scan_all_folders(
         scan_library_with_options(
             &state.db,
             &folders,
-            &state.catalogs,
+            &state.catalogs.open(),
             unix_now(),
             &report,
             cancel,

@@ -129,6 +129,7 @@ mod mobile_touch_controls;
 mod relinked_game_files;
 pub mod runner_binary_path;
 mod shader_presets_dir;
+mod shared_catalogs;
 mod update_check_settings;
 mod update_check_status;
 mod update_release_feed;
@@ -223,7 +224,7 @@ pub fn run() -> anyhow::Result<()> {
             asset_scope_dirs::allow_saves_dir(app.handle(), &state.paths.data_root)?;
             asset_scope_dirs::allow_badge_cache_dir(app.handle(), &state.paths.data_root)?;
             app.manage(state);
-            metadata_self_heal::spawn_catalog_warmup(app.handle());
+            metadata_self_heal::start(app.handle());
             content_hashing::start(app.handle());
             #[cfg(not(mobile))]
             achievements_journal_flush::spawn_startup_flush(app.handle());

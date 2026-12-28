@@ -80,20 +80,20 @@ pub fn get_setup_state(state: State<'_, AppState>) -> CommandResult<SetupState> 
         ios: cfg!(target_os = "ios"),
         cores: core_setup_statuses(&state.paths.cores_dir),
         #[cfg(target_os = "ios")]
-        dat_missing: state.catalogs.dat_missing_for(
+        dat_missing: state.catalogs.open().dat_missing_for(
             &system_catalog::IOS_SYSTEMS
                 .iter()
                 .map(|system| system.id)
                 .collect::<Vec<_>>(),
         ),
         #[cfg(target_os = "android")]
-        dat_missing: state.catalogs.dat_missing_for(&[
+        dat_missing: state.catalogs.open().dat_missing_for(&[
             system_catalog::NES.id,
             system_catalog::SNES.id,
             system_catalog::GBA.id,
         ]),
         #[cfg(not(mobile))]
-        dat_missing: state.catalogs.any_dat_missing(),
+        dat_missing: state.catalogs.open().any_dat_missing(),
         data_root: state.paths.data_root.to_string_lossy().into_owned(),
         data_folder_change_supported: !cfg!(mobile),
         scanning: lock(&state.scan_cancel).is_some(),

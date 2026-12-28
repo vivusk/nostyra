@@ -39,9 +39,8 @@ pub use game_metadata_repository::{
     set_favorite, upsert_from_index, MetadataWorkItem,
 };
 pub use game_queries::{
-    find_game_id_by_rom_path, find_game_id_by_sha1, game_platform_ids, get_game,
-    library_platform_counts, library_summary, list_games, list_games_including_detached,
-    RECENTLY_PLAYED_WINDOW_S,
+    find_game_id_by_rom_path, find_game_id_by_sha1, get_game, library_platform_counts,
+    library_summary, list_games, list_games_including_detached, RECENTLY_PLAYED_WINDOW_S,
 };
 pub use game_removal::{
     delete_game, delete_missing_game, game_files_keys, visible_missing_game_ids,

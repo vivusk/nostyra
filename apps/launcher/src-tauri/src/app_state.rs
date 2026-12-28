@@ -9,7 +9,6 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use anyhow::Context;
 use artwork_cache::ThumbnailIndex;
-use game_library::SystemCatalogs;
 use http_download_util::HttpClient;
 use storage_db::Connection;
 use tauri::{AppHandle, Manager};
@@ -21,6 +20,7 @@ use crate::core_fallback_notice::SeenCoreFallbacks;
 #[cfg(not(target_os = "android"))]
 use crate::dat_file_path::libretro_database_dir;
 use crate::runner_binary_path::runner_binary_path;
+use crate::shared_catalogs::SharedCatalogs;
 
 /// Where everything lives (shared root with the runner, see ipc-protocol).
 #[derive(Debug, Clone)]
@@ -60,9 +60,8 @@ impl SessionControl {
 
 pub struct AppState {
     pub db: Mutex<Connection>,
-    /// No-Intro DAT + metadat per system, loaded on first use (startup warm-up loads
-    /// the systems already in the library).
-    pub catalogs: SystemCatalogs,
+    /// No-Intro DAT + metadat per system, in memory while a job uses them.
+    pub catalogs: SharedCatalogs,
     pub paths: AppPaths,
     /// Cancel flag of the running scan; `None` = idle.
     pub scan_cancel: Mutex<Option<Arc<AtomicBool>>>,
@@ -135,7 +134,7 @@ impl AppState {
         };
         Ok(Self {
             db: Mutex::new(conn),
-            catalogs: SystemCatalogs::new(database_dir),
+            catalogs: SharedCatalogs::new(database_dir),
             paths: AppPaths {
                 cores_dir: data_root.join("cores"),
                 artwork_dir: data_root.join("artwork"),
