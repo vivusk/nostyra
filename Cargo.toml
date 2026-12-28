@@ -198,6 +198,17 @@ unwrap_used = "warn"
 expect_used = "warn"
 undocumented_unsafe_blocks = "warn"
 
+# Keeps target/ small. Line tables still give file and line in backtraces; for a
+# debugger that shows variables, run cargo with CARGO_PROFILE_DEV_DEBUG=true.
+# The incremental cache is never pruned across package selections and grew past
+# 10 GB in a day, to save a few seconds per rebuild (CARGO_INCREMENTAL=1 brings it back).
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
+
+[profile.dev.package."*"]
+debug = false
+
 # Build SDL3 optimized even in dev: avoids the MSVC debug-CRT (MSVCRTD) clash
 # with Rust's release CRT, and keeps audio resampling fast in debug builds.
 [profile.dev.package.sdl3-sys]
