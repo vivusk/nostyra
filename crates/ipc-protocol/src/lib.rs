@@ -33,6 +33,7 @@ mod memory_stick_copy_names;
 mod memory_stick_saves;
 #[cfg(feature = "native")]
 mod native_data_roots;
+mod packed_state;
 mod pending_session_record;
 mod rom_key;
 mod runner_events;
@@ -76,6 +77,7 @@ pub use memory_stick_saves::{
 };
 #[cfg(feature = "native")]
 pub use native_data_roots::{game_config_path_for_game, portable_dir, saves_dir_for_game};
+pub use packed_state::{pack_state, unpack_state, UnpackError};
 pub use pending_session_record::{pending_session_file_name, PendingSessionRecord};
 pub use rom_key::rom_key;
 pub use runner_events::{

@@ -61,6 +61,18 @@ pub fn own_state_sidecar(facts_json: &str, state: &[u8]) -> Result<String, JsErr
     Ok(own_core_states_json::own_state_sidecar(facts, state))
 }
 
+/// What the `.state` file of our own core's `state` holds.
+#[wasm_bindgen]
+pub fn own_state_file(state: &[u8]) -> Vec<u8> {
+    own_core_states_json::own_state_file(state)
+}
+
+/// The state in a `.state` file of our own core; `undefined` = damaged or too large.
+#[wasm_bindgen]
+pub fn own_state_of_file(file: Vec<u8>, core_id: &str) -> Option<Vec<u8>> {
+    own_core_states_json::own_state_of_file(file, core_id)
+}
+
 /// Why our own core cannot load a state with this sidecar; `undefined` = it can.
 #[wasm_bindgen]
 pub fn own_state_refusal(sidecar_json: &str, core_name: &str) -> Option<String> {

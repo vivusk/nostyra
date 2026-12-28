@@ -17,6 +17,8 @@ native = ["dep:chrono", "dep:directories", "dep:tracing", "dep:tracing-subscribe
 # Log file names and timestamps in local time (log_files).
 chrono = { workspace = true, optional = true }
 directories = { workspace = true, optional = true }
+# Contents of the .state files (packed_state).
+lz4_flex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # Shared log setup (stderr + size-capped file) for launcher and runner.

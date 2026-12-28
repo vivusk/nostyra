@@ -1,7 +1,7 @@
 //! Save-state files in a game's save folder (`saves_dir_for_game`): the runner
 //! writes them (F1, pause menu, auto-save on exit), the launcher lists, deletes and
 //! loads them (`--load-state N|auto`). Per slot ([`StateSlotId`]): `<stem>.state`
-//! (raw core data), `<stem>.json` ([`StateSidecar`]) and an optional `<stem>.png`
+//! (core data, packed: `packed_state`), `<stem>.json` ([`StateSidecar`]) and an optional `<stem>.png`
 //! thumbnail, where the stem is `slotN` or `auto` (the resume point). States only load
 //! in the core that wrote them, so our own cores, which can replace a system's default
 //! core, put [`OWN_CORE_STATE_PREFIX`] before the stem and never touch its files.
@@ -16,7 +16,7 @@ use crate::state_slot_id::StateSlotId;
 /// Highest save-state slot number (slots `0..=MAX_STATE_SLOT`).
 pub const MAX_STATE_SLOT: u8 = 9;
 
-/// Raw `retro_serialize` data; its presence means the slot is used.
+/// `retro_serialize` data (`pack_state`); its presence means the slot is used.
 pub const STATE_FILE_EXT: &str = "state";
 /// [`StateSidecar`] JSON.
 pub const SIDECAR_FILE_EXT: &str = "json";
@@ -72,10 +72,10 @@ pub struct StateSidecar {
     /// no patch file. A different CRC later means the patch changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rom_patch_crc32: Option<u32>,
-    /// Length of the `.state` file (M14): a different length = damaged state.
+    /// Length of the core's bytes in the `.state` file (M14): a different length = damaged state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state_len: Option<u64>,
-    /// CRC32 of the `.state` file (M14): a different CRC = damaged state.
+    /// CRC32 of the core's bytes in the `.state` file (M14): a different CRC = damaged state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state_crc32: Option<u32>,
     /// Which disc / revision the state was made from, for games sharing one save

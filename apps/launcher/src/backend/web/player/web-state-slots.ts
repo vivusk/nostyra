@@ -1,7 +1,7 @@
 // Save states in the game's save folder. Our own cores share the desktop's files
 // (`nostyra-slot0..9` / `nostyra-auto`): the same core runs on both sides. EmulatorJS's
 // cores have their own: `web-slot0..9` / `web-auto` with
-// `.state` (EmulatorJS's RetroArch-wrapped bytes, opaque), `.json` (the desktop's
+// `.state` (EmulatorJS's RetroArch-wrapped bytes, opaque; ours are packed), `.json` (the desktop's
 // sidecar format, `build: "web"`) and `.png`. Never the desktop's `slotN` / `auto`
 // names (plan, user note): each app lists only its own. Names, sidecars and the
 // refusal rule come from the shared Rust code through wasm.
@@ -93,7 +93,9 @@ export async function readWebState(
   if (!state) return { refusal: `${label} is empty.` };
   const why = await refusalOf(await data.readText(files.sidecar), core);
   if (why) return { refusal: `${label} cannot be loaded: ${why.charAt(0).toLowerCase()}${why.slice(1)}.` };
-  return { bytes: new Uint8Array(await state.arrayBuffer()) };
+  const file = new Uint8Array(await state.arrayBuffer());
+  const bytes = core.kind === "own" ? (await loadWasm()).own_state_of_file(file, core.id) : file;
+  return bytes ? { bytes } : { refusal: `${label} is damaged.` };
 }
 
 export interface NewWebState {
@@ -122,7 +124,8 @@ async function newSidecar({ core, coreVersion, state, sramCrc32, saveFileCrc32, 
 export async function writeWebState(data: DataDir, dir: string, slot: StateSlotId, value: NewWebState): Promise<void> {
   const files = await webStateFiles(dir, slot, value.core);
   const sidecar = await newSidecar(value);
-  await data.writeFile(files.state, value.state);
+  const state = value.core.kind === "own" ? (await loadWasm()).own_state_file(value.state) : value.state;
+  await data.writeFile(files.state, state);
   await data.remove(files.sidecar);
   if (value.screenshot) await data.writeFile(files.thumbnail, value.screenshot);
   else await data.remove(files.thumbnail);

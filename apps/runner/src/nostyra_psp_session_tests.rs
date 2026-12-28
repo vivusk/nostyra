@@ -146,12 +146,13 @@ fn psp_states_are_large_and_take_no_save_back() {
     assert_eq!(saves.save_state(session, &frame, None), STATE_SAVED);
     playing.quit();
     let states = game.paths().states_dir;
-    let size = std::fs::metadata(states.join("nostyra-auto.state"));
-    let size = size.unwrap().len();
-    // More than main memory, and what the registry lets a state have.
-    assert!((32 << 20..=NOSTYRA_PSP.max_state_bytes).contains(&size));
     let sidecar = read(&states.join("nostyra-auto.json"));
     let sidecar: StateSidecar = serde_json::from_slice(&sidecar).unwrap();
+    // More than main memory, and what the registry lets a state have.
+    let size = sidecar.state_len.unwrap();
+    assert!((32 << 20..=NOSTYRA_PSP.max_state_bytes).contains(&size));
+    let file = std::fs::metadata(states.join("nostyra-auto.state"));
+    assert!(file.unwrap().len() < size / 2, "packed");
     assert_eq!((sidecar.sram_crc32, sidecar.save_file_crc32), (None, None));
     assert!(sidecar.card_files_crc32.is_empty());
 

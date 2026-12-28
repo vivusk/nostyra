@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use config_layers::write_atomically;
+use ipc_protocol::pack_state;
 
 /// A serialized slot ready to write: sidecar and state file (path, bytes).
 pub struct StateFiles {
@@ -17,16 +18,16 @@ impl StateFiles {
     /// refused before the core.
     pub fn write(&self) -> anyhow::Result<()> {
         write_atomically(&self.sidecar.0, &self.sidecar.1)?;
-        write_atomically(&self.state.0, &self.state.1)?;
+        write_atomically(&self.state.0, &pack_state(&self.state.1))?;
         Ok(())
     }
 
-    /// State size in bytes (logs).
+    /// Size of the core's bytes (logs); the file is smaller.
     pub fn state_len(&self) -> usize {
         self.state.1.len()
     }
 
-    /// From (path, bytes) of the sidecar and of the state.
+    /// From (path, bytes) of the sidecar and of the state, as the core gave it.
     pub fn from_parts(sidecar: (PathBuf, Vec<u8>), state: (PathBuf, Vec<u8>)) -> Self {
         Self { sidecar, state }
     }

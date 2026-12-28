@@ -1,8 +1,8 @@
 //! Desktop-compatible numbered slots and resume points. `prefix`: the core's
 //! `state_stem_prefix`, which keeps the files of two cores apart.
 use ipc_protocol::{
-    state_file_for, StateSidecar, StateSlotId, MAX_STATE_SLOT, SIDECAR_FILE_EXT, STATE_FILE_EXT,
-    THUMBNAIL_FILE_EXT,
+    pack_state, state_file_for, unpack_state, StateSidecar, StateSlotId, MAX_STATE_SLOT,
+    SIDECAR_FILE_EXT, STATE_FILE_EXT, THUMBNAIL_FILE_EXT,
 };
 use std::{
     fs::{self, File},
@@ -21,7 +21,10 @@ pub fn write(
 ) -> Result<(), String> {
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let json = serde_json::to_vec_pretty(header).map_err(|e| e.to_string())?;
-    for (ext, data) in [(SIDECAR_FILE_EXT, json.as_slice()), (STATE_FILE_EXT, state)] {
+    for (ext, data) in [
+        (SIDECAR_FILE_EXT, json.as_slice()),
+        (STATE_FILE_EXT, &pack_state(state)),
+    ] {
         config_layers::write_atomically(&state_file_for(dir, prefix, slot, ext), data)
             .map_err(|_| "Could not write the state file.")?;
     }
@@ -54,8 +57,8 @@ pub fn read(
     file.take(max as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| DAMAGED)?;
+    let bytes = unpack_state(bytes, max as u64).map_err(|_| DAMAGED)?;
     if bytes.is_empty()
-        || bytes.len() > max
         || header.state_len != Some(bytes.len() as u64)
         || header.state_crc32 != Some(crc32fast::hash(&bytes))
     {
@@ -115,6 +118,25 @@ fn desktop_slots() {
         read(dir, "", StateSlotId::Numbered(3), 3).unwrap_err(),
         DETAILS
     );
+}
+
+#[test]
+fn mobile_state_files_are_packed_and_plain_ones_still_load() {
+    let temp = tempfile::tempdir().unwrap();
+    let (dir, slot) = (temp.path(), StateSlotId::Numbered(1));
+    let state = vec![7; 5000];
+    let header = StateSidecar {
+        state_len: Some(5000),
+        state_crc32: Some(crc32fast::hash(&state)),
+        ..Default::default()
+    };
+    write(dir, "", slot, &header, &state).unwrap();
+    let file = dir.join("slot1.state");
+    assert!(fs::metadata(&file).unwrap().len() < 100);
+    assert_eq!(read(dir, "", slot, 5000).unwrap().1, state);
+    assert_eq!(read(dir, "", slot, 4999).unwrap_err(), DAMAGED);
+    fs::write(&file, &state).unwrap(); // as written by 0.7
+    assert_eq!(read(dir, "", slot, 5000).unwrap().1, state);
 }
 
 #[test]

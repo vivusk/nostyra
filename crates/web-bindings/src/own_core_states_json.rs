@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use ipc_protocol::{
-    plan_core_switch_backup, state_file_for, StateSidecar, StateSlotId, MAX_STATE_SLOT,
-    OWN_CORE_STATE_PREFIX,
+    pack_state, plan_core_switch_backup, state_file_for, unpack_state, StateSidecar, StateSlotId,
+    MAX_STATE_SLOT, OWN_CORE_STATE_PREFIX,
 };
 
 use crate::naming_json::crc32;
@@ -55,6 +55,16 @@ pub fn own_state_sidecar(facts: OwnStateFacts, state: &[u8]) -> String {
     serde_json::to_string_pretty(&sidecar).unwrap_or_default()
 }
 
+/// What the `.state` file of `state` holds.
+pub fn own_state_file(state: &[u8]) -> Vec<u8> {
+    pack_state(state).into_owned()
+}
+
+/// The state in a `.state` file of the core `core_id`; `None` = damaged or too large.
+pub fn own_state_of_file(file: Vec<u8>, core_id: &str) -> Option<Vec<u8>> {
+    unpack_state(file, system_catalog::core(core_id)?.max_state_bytes).ok()
+}
+
 /// Why the core `core_name` cannot load a state with this sidecar. The core itself refuses
 /// states of a newer version.
 pub fn own_state_refusal(sidecar_json: &str, core_name: &str) -> Option<String> {
@@ -85,6 +95,18 @@ mod tests {
         assert_eq!(own_state_stem(-1).as_deref(), Some("nostyra-auto"));
         assert_eq!(own_state_stem(10), None);
         assert_eq!(own_state_stem(1000), None);
+    }
+
+    #[test]
+    fn a_state_file_is_one_of_the_desktop() {
+        let state = vec![7; 5000];
+        let file = own_state_file(&state);
+        assert!(file.len() < 100);
+        let read = |file: &[u8], core| own_state_of_file(file.to_vec(), core);
+        assert_eq!(read(&file, "nostyra_nes"), Some(state.clone()));
+        assert_eq!(read(&state, "nostyra_nes"), Some(state), "of 0.7");
+        assert_eq!(read(&file[..20], "nostyra_nes"), None);
+        assert_eq!(read(&file, "no_core"), None);
     }
 
     #[test]

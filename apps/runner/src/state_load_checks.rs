@@ -2,16 +2,20 @@
 //! (`CoreSpec::max_state_bytes`) and the snapshot that puts the game back when the
 //! core rejects a state.
 
-use anyhow::bail;
+use anyhow::anyhow;
 use ipc_protocol::StateSlotId;
 use libretro_host::{CoreSession, HostResult};
 
 /// Refuses a state file larger than the core's cap before it is read into memory.
 pub(crate) fn check_state_size(id: StateSlotId, size: u64, max: u64) -> anyhow::Result<()> {
-    if size > max {
-        bail!("state in slot {id} is {size} bytes, over the {max}-byte limit");
+    match size > max {
+        true => Err(state_too_large(id, size, max)),
+        false => Ok(()),
     }
-    Ok(())
+}
+
+pub(crate) fn state_too_large(id: StateSlotId, size: u64, max: u64) -> anyhow::Error {
+    anyhow!("state in slot {id} is {size} bytes, over the {max}-byte limit")
 }
 
 /// What `unserialize_or_restore` needs from a session (a fake in tests).

@@ -1,5 +1,5 @@
 //! Save-state files in the game's folder, per [`StateSlotId`] (`slotN` or the `auto`
-//! resume point): `<stem>.state` (raw `retro_serialize` data) plus a `<stem>.json`
+//! resume point): `<stem>.state` (`retro_serialize` data, packed) plus a `<stem>.json`
 //! sidecar identifying the core that wrote it (and the SRAM / patch CRCs the
 //! launcher's resume warnings use), and an optional `<stem>.png` thumbnail
 //! (`state_thumbnail_writer`; presence = thumbnail). Stems start with the core's
@@ -19,15 +19,17 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{bail, Context};
 // File names and the sidecar format are shared with the launcher (save-state list).
-use ipc_protocol::{state_file_for, SIDECAR_FILE_EXT, STATE_FILE_EXT, THUMBNAIL_FILE_EXT};
+use ipc_protocol::{
+    state_file_for, unpack_state, UnpackError, SIDECAR_FILE_EXT, STATE_FILE_EXT, THUMBNAIL_FILE_EXT,
+};
 pub use ipc_protocol::{StateSidecar, StateSlotId};
 use libretro_host::{CoreSession, HostError};
 
 use crate::hardcore_gate::{HardcoreGate, HardcoreLoadRefused};
 use crate::runner_data_paths::RunnerDataPaths;
 use crate::sram_persistence::{card_files_crc32, save_file_crc32, sidecar_crc32, SaveFileLength};
-use crate::state_file_guard::StateFileGuard;
-use crate::state_load_checks::{check_state_size, unserialize_or_restore};
+use crate::state_file_guard::{StateFileGuard, STATE_DAMAGED};
+use crate::state_load_checks::{check_state_size, state_too_large, unserialize_or_restore};
 
 #[path = "state_failure_status.rs"]
 mod state_failure_status;
@@ -216,8 +218,14 @@ impl SaveStateSlots {
         self.guard.check_sidecar(&sidecar, session.core_info())?;
         let len = std::fs::metadata(&state_path)?.len();
         check_state_size(id, len, self.max_state_bytes)?;
-        StateFileGuard::check_len(&sidecar, len)?;
-        let state = std::fs::read(&state_path)?;
+        let state = match unpack_state(std::fs::read(&state_path)?, self.max_state_bytes) {
+            Ok(state) => state,
+            Err(UnpackError::Damaged) => bail!("{STATE_DAMAGED} (cannot be unpacked)"),
+            Err(UnpackError::TooLarge(size)) => {
+                return Err(state_too_large(id, size, self.max_state_bytes))
+            }
+        };
+        StateFileGuard::check_len(&sidecar, state.len() as u64)?;
         StateFileGuard::check_crc(&sidecar, &state)?;
         unserialize_or_restore(session, &state)
             .with_context(|| format!("core rejected state in slot {id}"))?;

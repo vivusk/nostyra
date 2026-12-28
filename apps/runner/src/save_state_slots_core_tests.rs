@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use ipc_protocol::{state_file_for, SIDECAR_FILE_EXT, STATE_FILE_EXT};
+use ipc_protocol::{state_file_for, unpack_state, SIDECAR_FILE_EXT, STATE_FILE_EXT};
 use libretro_host::{CoreSession, NullAudioSink, NullInputSource, NullVideoSink};
 
 use crate::hardcore_gate::{HardcoreGate, STATE_LOAD_REFUSED};
@@ -113,6 +113,11 @@ pub(crate) fn check_state_slots(session: &mut CoreSession, dir: &Path, exact_rep
         std::fs::write(&state_path, bad).unwrap();
         assert!(error_of(&slots, session).contains("damaged"));
     }
+    // A plain file, as every version before 0.8.0 wrote it.
+    let plain = unpack_state(good.clone(), largest_cap()).unwrap();
+    assert_eq!(Some(plain.len() as u64), sidecar.state_len);
+    std::fs::write(&state_path, plain).unwrap();
+    slots.load(session, SLOT0).unwrap();
     std::fs::write(&state_path, &good).unwrap();
 
     // Different core version: warn but load. Different core name: rejected.

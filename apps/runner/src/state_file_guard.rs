@@ -2,7 +2,7 @@
 //! sidecar (`StateSidecar`): the core name (states are core-specific), the core
 //! version (warning only, or refused for `strict_state_version` cores), the content
 //! tag (another disc / revision sharing the save folder, see
-//! `game_library::state_content_tag`), then the file length and CRC32 recorded at
+//! `game_library::state_content_tag`), then the length and CRC32 recorded at
 //! save time (a truncated, corrupted or half-written state). Dolphin accepts any blob
 //! in `retro_unserialize` and goes on with a broken machine (M14 spike), so these
 //! refusals are the only protection. Sidecars written before M14 carry no length,
@@ -65,7 +65,7 @@ impl StateFileGuard {
         Ok(())
     }
 
-    /// Before the state file is read: its length against the recorded one.
+    /// After unpacking: the length against the recorded one.
     pub fn check_len(sidecar: &StateSidecar, len: u64) -> anyhow::Result<()> {
         if sidecar.state_len.is_some_and(|saved| saved != len) {
             bail!(
