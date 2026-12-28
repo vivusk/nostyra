@@ -48,13 +48,14 @@ On desktop, **Also sync save states** (default on) adds slots and the resume poi
 states from your other devices are downloaded; if a state was changed here meanwhile, Nostyra asks which copy to keep.
 Android and iOS automatically sync compatible slots with the selected destination. Local slots are shared across accounts.
 Android and iOS sync slots 0–9 for SNES, Mega Drive / Genesis, Master System, Game Gear and SG-1000, and those of the
-[Nostyra cores](#choosing-an-emulator-core-experimental) for every system they play except the Dreamcast, the PSP and the GameCube, whose states
-have about 29, 37 and 48 MB each and stay on the phone. Their in-game saves sync: the memory cards of the Dreamcast and
-of [Nostyra GameCube](#nostyra-gamecube-experimental) (not Dolphin's save files), and the saves of a PSP game. A PSP save has several files, and they always move together. Updates and add-ons (DLC) of PSP
+[Nostyra cores](#choosing-an-emulator-core-experimental) for every system they play except the Dreamcast, the PSP, the GameCube, the Wii and the PlayStation 2, whose states
+have 29 to about 100 MB each and stay on the phone. Their in-game saves sync: the memory cards of the Dreamcast,
+of [Nostyra GameCube](#nostyra-gamecube-experimental) and of [Nostyra PS2](#nostyra-ps2-experimental), the
+[saves of a Wii game](#wii-games-with-nostyra-gamecube-experimental) (not the files of Dolphin and PCEE2), and the saves of a PSP game. A PSP save has several files, and they always move together. Updates and add-ons (DLC) of PSP
 games sync between computers only. When you first turn cloud saves on on a phone, the PSP saves already on it are
 copied into those of the account.
-Resume points, web states and the states of all other cores are excluded on mobile. PCEE2's PS2 memory cards sync with
-any PS2 game through Google Drive or Local folder. Per-game settings and files over 256 MiB do not sync. A save
+Resume points, web states and the states of all other cores are excluded on mobile. PCEE2's PS2 memory cards sync between
+computers with any PS2 game through Google Drive or Local folder. Per-game settings and files over 256 MiB do not sync. A save
 changed on both devices opens a dialog (**This PC** / **Cloud** / **Play without syncing**); the other copy goes to
 `<data folder>/cloud/backups/` (last 5 per game). Builds from source get Google Drive only
 when `NOSTYRA_GOOGLE_CLIENT_ID` / `NOSTYRA_GOOGLE_CLIENT_SECRET` (desktop) or `NOSTYRA_GOOGLE_IOS_CLIENT_ID` (iOS) are set at build
@@ -85,19 +86,19 @@ uploaded: the site is static files, your ROMs and saves stay on your computer.
 - **Systems:** NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, Mega Drive / Genesis, Master System,
   Game Gear, SG-1000, PlayStation (multi-disc `.m3u`: disc 1 only; with PCSX ReARMed prefer `.chd` for big discs),
   Atari 2600, Atari 7800, Atari Lynx (with Handy, save states only: the cartridge EEPROM is not synced with the
-  desktop), Nintendo 64, Nintendo DS, Dreamcast (not `.cdi`), PSP and GameCube (not `.wia` and `.elf`). Games of other
-  systems in the folder are counted ("N games need the desktop app") but not listed: PlayStation 2, Wii and Dreamcast
-  `.cdi` images need the desktop app.
-- **Nintendo 64, Nintendo DS, Dreamcast, PSP and GameCube** play on Nostyra's own cores; there is no other core to choose in the
+  desktop), Nintendo 64, Nintendo DS, Dreamcast (not `.cdi`), PSP, PlayStation 2, GameCube and Wii (not `.wia`, `.wbfs`
+  and `.elf`). Games in those left-out formats are counted ("N games need the desktop app") but not listed.
+- **Nintendo 64, Nintendo DS, Dreamcast, PSP, PlayStation 2, GameCube and Wii** play on Nostyra's own cores; there is no other core to choose in the
   browser. Some Dreamcast games are [too heavy for full speed](#nostyra-dreamcast-experimental) there, and PSP games have
-  [limits](#nostyra-psp-experimental) of their own. GameCube games need [WebGPU](#nostyra-gamecube-experimental) and a fast computer. On the DS the mouse, a finger or a pen touches the lower screen, and the bar with the buttons is at the top. Not in the
-  browser: closing the lid of the DS, rumble and the core options of the desktop's pause menu.
+  [limits](#nostyra-psp-experimental) of their own. GameCube, Wii and PlayStation 2 games need [WebGPU](#nostyra-gamecube-experimental) and a fast computer. On the DS the mouse, a finger or a pen touches the lower screen, and the bar with the buttons is at the top. Not in the
+  browser: closing the lid of the DS, rumble and the core options of the desktop's pause menu, except how you hold a
+  [Wii Remote](#wii-games-with-nostyra-gamecube-experimental).
 - **Nostyra's own cores (Experimental)** play by default. For the 13 other systems, Settings → Emulation → Core per
   system offers the EmulatorJS core beside ours. In-game saves go on in both; before the first switch they are copied to
   `<file>.before-import-<core>`. With our cores the browser and the desktop app also share **save states** and the
-  resume point, PlayStation memory card 2, the four Dreamcast cards, the saves of PSP games and Lynx cartridge saves, if both use the same Data folder and the same
+  resume point, PlayStation memory card 2, the four Dreamcast cards, the cards of Nostyra GameCube and Nostyra PS2, the saves of PSP and Wii games and Lynx cartridge saves, if both use the same Data folder and the same
   core. The choice itself is shared as well: what you pick in the desktop app also plays here (on the Nintendo 64, the DS,
-  the Dreamcast, the PSP and the GameCube the browser always plays our core). With our cores discs start at once,
+  the Dreamcast, the PSP, the PlayStation 2, the GameCube and the Wii the browser always plays our core). With our cores discs start at once,
   because only the parts the game asks for are read. The bar at the bottom (move the mouse) has Pause, Save state,
   Load state, Reset, Mute and Full screen. Not yet: changing discs, rumble.
 - **Data folder (saves, settings, controls, BIOS):** the first run asks where to keep it — **browser
@@ -342,8 +343,8 @@ core's own reason when it gives one, e.g. "ROM isn't valid"; the launcher says "
 
 Games play on cores written for Nostyra unless you choose otherwise. These cores are new and still being tested, so on
 desktop every system keeps a second core, the one that Nostyra used before: **if a game does not run, choose that one**.
-On Android, iOS and the web you can choose for thirteen systems: the Nintendo 64, the Nintendo DS, the Dreamcast, the PSP
-and the GameCube have only the Nostyra core there.
+On Android, iOS and the web you can choose for thirteen systems: the Nintendo 64, the Nintendo DS, the Dreamcast, the PSP,
+the PlayStation 2, the GameCube and the Wii have only the Nostyra core there.
 
 | System | Other core | Nostyra core (default) |
 |---|---|---|
@@ -359,9 +360,9 @@ and the GameCube have only the Nostyra core there.
 | Nintendo DS | melonDS DS (desktop only) | Nostyra DS |
 | Dreamcast | Flycast (desktop only) | Nostyra Dreamcast |
 | PSP | PPSSPP (desktop only) | Nostyra PSP |
-| GameCube | Dolphin (desktop only) | Nostyra GameCube (not on iPhone and iPad) |
-| Wii (desktop only) | Dolphin | Nostyra GameCube |
-| PlayStation 2 (desktop only) | PCEE2 | Nostyra PS2 |
+| GameCube | Dolphin (desktop only) | Nostyra GameCube |
+| Wii | Dolphin (desktop only) | Nostyra GameCube |
+| PlayStation 2 | PCEE2 (desktop only) | Nostyra PS2 |
 
 - **Switch**: on the game's page below **Play**, in the window that opens when you press Play, or in **Settings →
   Emulation** under **Core per system**. It is one choice, for all games of the system, and counts from the next Play.
@@ -1133,9 +1134,9 @@ before each start, as for the PSP. No BIOS / IPL is needed: Dolphin boots discs 
 #### Nostyra GameCube (experimental)
 
 A GameCube core written for Nostyra. On desktop it is the default, and Dolphin is there if a game does not
-run ([how to switch](#choosing-an-emulator-core-experimental)). On Android and
-in the browser it is the only core, and there is nothing to choose. iOS does not allow what it needs. On desktop it plays
-[Wii games](#wii-games-with-nostyra-gamecube-experimental), too; that is a choice of its own.
+run ([how to switch](#choosing-an-emulator-core-experimental)). On phones and
+in the browser it is the only core, and there is nothing to choose. It also plays
+[Wii games](#wii-games-with-nostyra-gamecube-experimental); on desktop that is a choice of its own.
 
 - **What it needs**: a graphics card with Vulkan, Direct3D 12 or Metal. No OpenGL, no BIOS file, and nothing to
   download. On an Intel processor from before 2013 or an AMD one from before 2015 most
@@ -1144,9 +1145,11 @@ in the browser it is the only core, and there is nothing to choose. iOS does not
   it the game does not start and Nostyra says why. Expect about four times the work of the desktop app, so an older
   computer may be too slow. The first minutes of a new game can stop for a few seconds in all, while the browser prepares
   what the game draws.
+- **On iPhone and iPad** it is much slower than on other devices: apps there may not translate a game's code, so the core
+  reads it step by step. Expect full speed only for light games on a recent device. No iPhone has been measured yet.
 - **Game files**: `.iso`, `.gcm`, `.rvz`, `.ciso`, `.gcz`, `.dol` and `.m3u`. It does not read `.wia` and `.elf`: for
   those choose Dolphin.
-- **Resolution**: 1× to 4× the console's, in the pause menu's Options. It counts from the next start. Android and the browser always have 1×.
+- **Resolution**: 1× to 4× the console's, in the pause menu's Options. It counts from the next start. Phones and the browser always have 1×.
 - **In-game saves**: one memory card per game, `gamecube-card-a.raw` in the game's save folder.
   - The first time you play a game with this core, the saves that Dolphin has for it are copied onto the new card.
     Dolphin's files stay as they are.
@@ -1154,7 +1157,7 @@ in the browser it is the only core, and there is nothing to choose. iOS does not
     appear here. To take them over again, quit the game and move `gamecube-card-a.raw` to another folder; what you
     saved with this core is then only in that file.
   - A few games tie their saves to the card they were made on and may refuse the copied ones.
-  - Cloud saves bring the card to an Android phone and back, but not Dolphin's own files. To go on with a save from
+  - Cloud saves bring the card to a phone and back, but not Dolphin's own files. To go on with a save from
     Dolphin on the phone, start the game once on desktop with Nostyra GameCube. The same goes for a Data folder that the
     browser shares with the desktop app: the browser does not copy Dolphin's saves.
 - **Loading a state takes the memory card back, too**, also with Continue: what you saved in the game since then is
@@ -1173,14 +1176,17 @@ in the browser it is the only core, and there is nothing to choose. iOS does not
 
 #### Wii games with Nostyra GameCube (experimental)
 
-On desktop only, where it is the default. Choose Dolphin if a game does not run, and for discs that are still encrypted.
-The choice for the GameCube is one of its own. What it needs of the
-computer is as [above](#nostyra-gamecube-experimental).
+On desktop it is the default. Choose Dolphin there if a game does not run, and for discs that are still encrypted; the
+choice for the GameCube is one of its own. On phones and in the browser it is the only core. What it needs is as
+[above](#nostyra-gamecube-experimental), on iPhone and iPad, too.
 
 - **Game files**: `.rvz`, disc images that are already decrypted, and `.dol`. The core has no key of the console. The game
   does not start from an encrypted image, as a copy of a disc usually is, and Nostyra says why. It does not read
-  `.wbfs`, `.wia` and `.elf`. For all of these choose Dolphin.
-- **Controls** in the pause menu's Options say what your controller is. They count from the next start.
+  `.wbfs`, `.wia` and `.elf`. For all of these choose Dolphin on desktop.
+- **Large discs on Android**: a disc of more than 4 GiB plays only from the device or its SD card, not from the folder of a cloud app.
+- **Controls** say how you hold the Wii Remote: in the pause menu's Options on desktop, in the pause menu on phones, in the
+  bar at the bottom in the browser. They count at once, and phones and the browser keep them for each game. If a game asks
+  for a Nunchuk or a sideways Remote, change them. This is what the buttons of a controller do:
 
   | Controller | Remote + Nunchuk, or Remote | Remote sideways |
   |---|---|---|
@@ -1195,16 +1201,22 @@ computer is as [above](#nostyra-gamecube-experimental).
   | R3 | Home | Home |
 
   **GameCube pad** is for games that take one. Its triggers are always pressed all the way.
-- **Pointer**: the mouse over the picture, or the right stick. Mouse buttons do nothing. In Dolphin the right stick tilts
+- **Touch controls on phones** change with it. The **Shake** buttons shake the Nunchuk or the Remote, and the **Tilt** stick
+  of the sideways Remote turns it like a wheel.
+- **Pointer**: the mouse over the picture, the right stick, or on phones a finger on the picture. Mouse buttons do nothing. In Dolphin the right stick tilts
   the Remote instead.
 - **Up to four players.** The first Remote is there at once, the others when somebody presses a button on their controller. Remotes vibrate.
-- **Picture**: 16:9 or 4:3, in the pause menu's Options, from the next start. The resolution is chosen there, too.
+- **Picture**: 16:9 or 4:3, in the pause menu's Options, from the next start. The resolution is chosen there, too. Phones
+  and the browser have 16:9 at the console's resolution.
 - **In-game saves**: `wii-saves.bin` in the game's save folder. The first time you play a game with this core, Dolphin's
   saves of the game are copied into it; Dolphin's files stay as they are. After that each core has saves of its own, and
-  nothing is copied back.
+  nothing is copied back. Cloud saves bring the file to a phone and back. To go on with a save from Dolphin on a phone or in
+  the browser, start the game once on desktop with this core.
 - **Loading a state takes the saves back, too**, also with Continue. A save state has about 100 MB, so ten slots and the
   resume point of one game can take 1.1 GB. Run-ahead and rewind are off.
-- **Speed**: on a Mac with an M4 Pro three games took 5 to 7 ms of the 16.7 ms that a picture may take.
+- **Speed**: on a Mac with an M4 Pro three games took 5 to 7 ms of the 16.7 ms that a picture may take. In Chrome on the same
+  Mac Mario Kart Wii and New Super Mario Bros. Wii run at full speed, Super Mario Galaxy does not. On phones nothing has been
+  measured.
 - **The core is young, so save in the game, too.** Three games were tried by a program that presses buttons. A game
   was also played by hand on a Mac, for a few minutes, but nobody has played one through. Not tried at all:
   Windows, Linux, Intel and AMD processors, European and Japanese discs.
@@ -1257,8 +1269,7 @@ files.
 
 Played by [Nostyra PS2](#nostyra-ps2-experimental), which needs no BIOS, unless you choose **PCEE2** (the PCSX2 libretro
 core, upstream PCSX2 v2.9, GPL-3.0-or-later; offered for download on the first Play with it, or Settings → Emulator
-cores; `scripts/fetch-pcee2-core.*` for development; a 44 MiB core, never bundled). **Desktop only**: phones and Nostyra
-Online have no PlayStation 2 core. Discs are identified in the same way for both cores. The rest of this section
+cores; `scripts/fetch-pcee2-core.*` for development; a 44 MiB core, never bundled). PCEE2 is there on **desktop only**. Discs are identified in the same way for both cores. The rest of this section
 describes PCEE2; what is different with our core is under [Nostyra PS2](#nostyra-ps2-experimental). Of PCEE2, Windows
 and Linux builds are the targets (macOS later; the buildbot ships the core for all three) — tested on Windows so far.
 
@@ -1322,27 +1333,33 @@ and Linux builds are the targets (macOS later; the buildbot ships the core for a
 
 #### Nostyra PS2 (experimental)
 
-A PlayStation 2 core written for Nostyra, on desktop only, where it is the default. PCEE2 is there if a game does
-not run ([how to switch](#choosing-an-emulator-core-experimental)).
+A PlayStation 2 core written for Nostyra. On desktop it is the default, and PCEE2 is there if a game does
+not run ([how to switch](#choosing-an-emulator-core-experimental)). On phones and in the browser it is the only core.
 
 - **What it needs**: a graphics card with Vulkan, Direct3D 12 or Metal. **No BIOS file**, no OpenGL, and nothing to
   download. On an Intel processor from before 2013 or an AMD one from before 2015 heavy 3D games are too slow.
-- **Game files**: `.iso`, `.cue` / `.bin`, `.cso` and `.chd`. It does not read `.zso` and `.m3u`, and discs cannot be changed
-  while a game runs: for those choose PCEE2.
+  The browser needs WebGPU, as [for the GameCube](#nostyra-gamecube-experimental).
+- **On iPhone and iPad** it is much slower, for the same reason as [Nostyra GameCube](#nostyra-gamecube-experimental): expect
+  full speed only for light games on a recent device.
+- **Game files**: `.iso`, `.cue` / `.bin`, `.cso`, `.zso` and `.chd`. Discs cannot be changed while a game runs. Of an `.m3u`
+  the first disc plays (phones do not list `.m3u`); for the others choose PCEE2 on desktop.
+- **Large discs on Android**: a disc of more than 4 GiB plays only from the device or its SD card, not from the folder of a cloud app.
 - **Memory card**: one per game, `ps2-card-1.ps2` in the game's save folder (8 MB, slot 1 only). A game that has none
   yet starts with a copy of PCEE2's card in slot 1, if there is one, so your saves come along. After that each core
   writes to its own card. To bring later saves over, quit the game and copy PCEE2's
   `<data>/system/pcsx2/memcards/Mcd001.ps2` over that file, under its name; the format is the same. The other direction
-  works too, but PCEE2's card belongs to all games, so keep a copy of it.
+  works too, but PCEE2's card belongs to all games, so keep a copy of it. Cloud saves bring the card of this core to a phone
+  and back. Phones and the browser do not copy PCEE2's card: for that, start the game once on desktop with this core.
 - **Loading a state takes the memory card back, too**, also with Continue: what you saved in the game since then is
   gone. Continue warns you when the card is newer; loading a slot does not.
 - **A save state has about 51 MB**, so ten slots and the resume point of one game take about 560 MB. **Run-ahead and
   rewind are off** (the pause menu says why).
-- **Controllers**: two, laid out as with PCEE2, with vibration. Buttons are pressed all the way or not at all.
+- **Controllers**: two, laid out as with PCEE2, with vibration (not in the browser). Buttons are pressed all the way or not at
+  all. The touch controls on phones are those of the PlayStation, with both sticks always on.
 - **RetroAchievements** work, as with PCEE2.
 - **Resolution**: that of the console; there is nothing to set.
 - **Speed**: on a Mac with an M4 Pro a battle in Berwick Saga takes 4 ms and one in Final Fantasy X 7 ms of the 16.7 ms
-  that a picture may take.
+  that a picture may take. In Chrome on the same Mac both run at full speed. On phones nothing has been measured.
 - **The core is young, so save in the game, too.** Those two games were tried by a program that presses buttons. A game
   was also played by hand on a Mac, for a few minutes, but nobody has played one through. Other games may stop,
   or show or play something wrong; then go back to PCEE2. Not tried at all: Windows, Linux, Intel and AMD processors,

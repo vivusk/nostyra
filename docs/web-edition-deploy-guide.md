@@ -9,7 +9,7 @@ Package `nostyra-web-<version>/` (also as `nostyra-web-<version>.zip`):
 
 | Path | What |
 |---|---|
-| `play/` | Every file served under `/play/` (≈ 55 MB, ~204 files; the build prints the exact numbers). Copy as is. |
+| `play/` | Every file served under `/play/` (≈ 62 MB, ~218 files; the build prints the exact numbers). Copy as is. |
 | `vercel.headers.json` | `{ "headers": [...] }` — response headers to merge into the site's `vercel.json`. |
 | `DEPLOY.md` | This guide. |
 | `build-info.json` | Version, Nostyra commit, `basePath` (`/play/`), `sourceTagMatches`, bytes per part. |
@@ -57,11 +57,9 @@ Copy the package's `play/` folder so that it becomes `<site static output>/play/
   it copies verbatim (`public/` in most frameworks) and check the built output contains
   `play/emulatorjs/4.2.3/cores/*.data` unchanged (eight cores, incl. `stella2014-`, `prosystem-` and
   `handy-legacy-wasm.data` for the Atari systems) and `play/notices/` (licence texts the licences page links,
-  e.g. `GPL-2.0.txt`, `Handy-zlib.txt`, `THIRD-PARTY-RUST.txt`, `NotoSans-OFL-1.1.txt`, `NotoSansJP-OFL-1.1.txt`, `FFmpeg-LGPL-2.1.txt`). There is no core for PlayStation 2 and Wii: both are desktop-only,
-  so nothing for them is deployed and their discs in a folder only count towards "N games need the
-  desktop app".
+  e.g. `GPL-2.0.txt`, `Handy-zlib.txt`, `THIRD-PARTY-RUST.txt`, `NotoSans-OFL-1.1.txt`, `NotoSansJP-OFL-1.1.txt`, `FFmpeg-LGPL-2.1.txt`).
 - If the site's repo ignores large or binary files (`.gitignore`, Git LFS rules), make sure
-  `play/**` is kept; total ≈ 55 MB, largest file ≈ 4 MB (`assets/nostyra_psp_libretro-*.wasm`).
+  `play/**` is kept; total ≈ 62 MB, largest file ≈ 4 MB (`assets/nostyra_psp_libretro-*.wasm`).
 
 ## 2. Merge the headers into `vercel.json`
 Append every object of `vercel.headers.json` → `headers` to the `headers` array of the
@@ -109,7 +107,7 @@ From the site project (Vercel CLI logged in, project linked):
 
 Size limits relied on (https://vercel.com/docs/limits, read 2026-11-06): CLI "static file
 uploads" up to 100 MB on Hobby / 1 GB on Pro, at most 15,000 files per deployment. The page
-does not say whether 100 MB is per file or per upload; this package (0.8.0) is ≈ 55 MB in ~204
+does not say whether 100 MB is per file or per upload; this package (0.8.0) is ≈ 62 MB in ~218
 files with the largest ≈ 4 MB, so it fits either reading — but together with the rest of
 the site a Hobby deployment may come close to 100 MB.
 

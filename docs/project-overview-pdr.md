@@ -22,7 +22,7 @@ Nostyra is a free, open-source, cross-platform retro game launcher + emulation f
 
 - No ROM distribution, ROM download, or piracy links.
 - No emulation cores of our own beyond the families listed in [Own emulation cores](code-standards.md#own-emulation-cores). They are written from scratch, cover every system in the app and play by default since 2026-12-28 (experimental); on desktop the core that a system had before stays as a choice. Every system runs on libretro cores, ours included.
-- No console ports. The web edition (M16) is desktop Chrome / Edge only, on 18 systems (not the Wii and the PlayStation 2), and never replaces the desktop app.
+- No console ports. The web edition (M16) is desktop Chrome / Edge only and never replaces the desktop app.
 - No accounts or telemetry by default.
 - No hosted game streaming and no central accounts for netplay: online co-op exchanges inputs peer to peer; the only server is a small self-hosted signaling + relay service that stores nothing after a room closes.
 

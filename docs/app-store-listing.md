@@ -74,12 +74,12 @@ FREE, FOR REAL
 • Open source under GPL-3.0
 
 GOOD TO KNOW
-Nostyra's own cores are new and still being improved, so some games may not run correctly yet. The most demanding systems need a recent iPhone or iPad, and some of their games may run slowly. Encrypted game files do not play.
+Nostyra's own cores are new and still being improved, so some games may not run correctly yet. The most demanding systems need a recent iPhone or iPad, and even there many of their games run slowly. Encrypted game files do not play.
 
 BRING YOUR OWN GAMES
 Nostyra does not include games or BIOS files, and does not download or link to them. Please use only games you own and have the right to use.
 
-Supported systems: NES, SNES, Nintendo 64, Game Boy, Game Boy Color, Game Boy Advance, Nintendo DS, Mega Drive / Genesis, Master System, Game Gear, SG-1000, Dreamcast, Atari 2600, Atari 7800, Atari Lynx, PlayStation and PSP.
+Supported systems: NES, SNES, Nintendo 64, Game Boy, Game Boy Color, Game Boy Advance, Nintendo DS, GameCube, Wii, Mega Drive / Genesis, Master System, Game Gear, SG-1000, Dreamcast, Atari 2600, Atari 7800, Atari Lynx, PlayStation, PlayStation 2 and PSP.
 Nostyra is an independent project and is not affiliated with or endorsed by Nintendo, Sega, Sony or Atari.
 ```
 
@@ -89,7 +89,7 @@ Replace it for every version: only what changed on iPhone and iPad since the one
 
 ```text
 • Nostyra now plays your games on emulator cores of its own. They are new: if a game does not run, choose the other core on the game's page.
-• Four more systems, each with its own touch controls. The end of the description lists them all.
+• Seven more systems, each with its own touch controls. The end of the description lists them all. The three most demanding ones play only light games at full speed, on recent models.
 • Save states made with the new cores also work in Nostyra on your computer and Android. With cloud saves on, slots 0 to 9 sync for most systems.
 • A new What's New page shows what changed, with the details of each change.
 ```

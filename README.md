@@ -19,14 +19,14 @@ you like: every file is identified by its content, and moving or renaming a ROM 
 | Nintendo DS | Nostyra DS | melonDS DS | ✅ | ✅ ¹ | ✅ ¹ | ✅ ¹ |
 | PSP | Nostyra PSP ² | PPSSPP (OpenGL) | ✅ | ✅ ¹ | ✅ ¹ | ✅ ¹ |
 | Dreamcast | Nostyra Dreamcast | Flycast (OpenGL) | ✅ | ✅ ¹ | ✅ ¹ | ✅ ¹ |
-| GameCube | Nostyra GameCube ³ | Dolphin (OpenGL) | ✅ | ✅ ¹ | ✅ ¹ | |
-| Wii | Nostyra GameCube ³ | Dolphin (OpenGL) | ✅ | | | |
-| PlayStation 2 | Nostyra PS2 ³ | PCEE2 / PCSX2 (OpenGL, your own BIOS) | ✅ | | | |
+| GameCube | Nostyra GameCube ³ | Dolphin (OpenGL) | ✅ | ✅ ¹ | ✅ ¹ | ✅ ¹ |
+| Wii | Nostyra GameCube ³ | Dolphin (OpenGL) | ✅ | ✅ ¹ | ✅ ¹ | ✅ ¹ |
+| PlayStation 2 | Nostyra PS2 ³ | PCEE2 / PCSX2 (OpenGL, your own BIOS) | ✅ | ✅ ¹ | ✅ ¹ | ✅ ¹ |
 
 ¹ On Nostyra's own core, the only one there.
 ² Encrypted games do not start, and encrypted saves cannot be read ([limits](docs/user-guide.md#nostyra-psp-experimental)).
 ³ Needs a graphics card with Vulkan, Direct3D 12 or Metal, on the web a browser with WebGPU. Wii discs must be decrypted
-already.
+already. On iPhone and iPad only light games of these systems can reach full speed.
 
 Games play on Nostyra's own cores by default. They are written in Rust, need no BIOS files, and their save states work
 the same on every platform. They are still experimental: if a game does not run on one, choose the other core

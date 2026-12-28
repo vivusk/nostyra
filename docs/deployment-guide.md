@@ -32,7 +32,7 @@ logs. The pinned core archives and their source revisions are listed in
 
 Every Android build also compiles [Nostyra's own cores](#nostyras-own-cores-in-a-release): the Gradle task
 `buildOwnCores` runs `cargo build --release --target aarch64-linux-android` for each line of
-`scripts/own-cores.txt` that is not marked `desktop`, links with the clang of `NDK_HOME` and packages the result as
+`scripts/own-cores.txt`, links with the clang of `NDK_HOME` and packages the result as
 `lib/arm64-v8a/libnostyra_<core id>.so`. The build stops if a core or the NDK is missing.
 
 The device tests (`src/androidTest`) need a finished `android build` first. Then run in
@@ -69,7 +69,7 @@ The store listing links the privacy policy at `https://nostyra.com/privacy/`.
 
 ### Playing on Android
 
-The Android beta supports 18 systems with cores bundled in the ARM64 APK.
+The Android beta supports 20 systems with cores bundled in the ARM64 APK.
 
 | Other core | Nostyra core (default, experimental) | Systems | ROM files |
 | --- | --- | --- | --- |
@@ -84,7 +84,9 @@ The Android beta supports 18 systems with cores bundled in the ARM64 APK.
 | none | Nostyra N64 (the only core) | Nintendo 64 | `.z64`, `.n64`, `.v64` |
 | none | Nostyra Dreamcast (the only core) | Dreamcast | `.gdi` with same-folder `.bin`, `.raw` or `.iso` tracks, `.cue` with same-folder `.bin` tracks, `.chd` |
 | none | Nostyra PSP (the only core) | PSP | `.iso`, `.cso`, `.chd`, `.pbp` |
-| none | Nostyra GameCube (the only core; not on iOS) | GameCube | `.iso`, `.gcm`, `.ciso`, `.gcz`, `.rvz`, `.dol` |
+| none | Nostyra PS2 (the only core) | PlayStation 2 | `.iso`, `.cue` with same-folder `.bin` tracks, `.bin`, `.cso`, `.zso`, `.chd` |
+| none | Nostyra GameCube (the only core) | GameCube | `.iso`, `.gcm`, `.ciso`, `.gcz`, `.rvz`, `.dol` |
+| none | Nostyra GameCube (the only core) | Wii | `.iso`, `.ciso`, `.gcz`, `.rvz`, `.dol` |
 
 The Nostyra core plays until you pick the other one, on the game's page, when you press Play or in
 **Settings → Emulation → Core per system**. The choice counts from the next Play. Both cores use the same in-game save. Save states are separate
@@ -132,9 +134,16 @@ a controller are not read on Android here either. Discs are read where they are,
 memory card syncs; save states (about 48 MB each) stay on the device. Rewind is off, and the picture always has the console's
 resolution: [limits](user-guide.md#nostyra-gamecube-experimental).
 
+PlayStation 2 has the touch controls of the PlayStation, with both sticks always on. For the Wii the in-game menu has a row
+**Controls**: Remote with Nunchuk, Remote, sideways Remote, or a GameCube controller. Each has touch controls of its own, and
+the choice is kept for each game. With the first two a finger on the picture points. The sticks of a controller are not read on Android here
+either. The PlayStation 2 card and the Wii saves sync; save states (about 51 and 100 MB each) stay on the device, and rewind is
+off. Discs are read where they are. Android copies no file of more than 4 GiB, so a larger disc plays only from the device or its SD card.
+Limits: [PlayStation 2](user-guide.md#nostyra-ps2-experimental), [Wii](user-guide.md#wii-games-with-nostyra-gamecube-experimental).
+
 Select or rescan the ROM folder in Settings. Portrait places the game above
 the toolbar and touch controls. Landscape places controls on either side of the
-game. SNES, PlayStation, Nintendo 64, Dreamcast and GameCube display in 4:3. Other systems keep their original
+game. SNES, PlayStation, PlayStation 2, Nintendo 64, Dreamcast and GameCube display in 4:3, and the Wii in 16:9. Other systems keep their original
 aspect ratio within the 4:3 game area.
 
 Open **Menu** to pause, resume, save, load, change the active slot, change game
@@ -187,8 +196,8 @@ Android OAuth client registered in the desktop client's Google Cloud project.
 Local folder works on both Android builds through the system folder picker.
 Neither destination syncs games that Android cannot play.
 
-Both cover in-game saves, cartridge clocks, Lynx EEPROM, the memory cards of PlayStation, Dreamcast and GameCube (Nostyra GameCube's, not Dolphin's save files), and the saves of PSP games.
-Android automatically includes numbered slots 0–9 for Snes9x, Genesis Plus GX and Nostyra cores, except Nostyra Dreamcast, Nostyra PSP and Nostyra GameCube (29, about 37 and about 48 MB each).
+Both cover in-game saves, cartridge clocks, Lynx EEPROM, the memory cards of PlayStation, Dreamcast, GameCube and PlayStation 2 (Nostyra PS2's and Nostyra GameCube's, not the files of PCEE2 and Dolphin), and the saves of PSP and Wii games.
+Android automatically includes numbered slots 0–9 for Snes9x, Genesis Plus GX and Nostyra cores, except Nostyra Dreamcast, Nostyra PSP, Nostyra GameCube and Nostyra PS2 (29 to about 100 MB each).
 Enable **Also sync save states** on desktop. Local slots are shared across accounts.
 Android excludes resume points, web states and other cores' states. Thumbnails stay local.
 
@@ -502,7 +511,7 @@ Android source revisions and prints binary and ZIP hashes. Compare the binary ha
 with the notices using the same Xcode and SDK. ZIP metadata can vary.
 
 [Nostyra's own cores](#nostyras-own-cores-in-a-release) are not pinned: `scripts/build-ios-own-cores.sh`
-compiles every line of `scripts/own-cores.txt` that is not marked `jit` or `desktop` for `aarch64-apple-ios` and `aarch64-apple-ios-sim`, wraps
+compiles every line of `scripts/own-cores.txt` for `aarch64-apple-ios` and `aarch64-apple-ios-sim`, wraps
 each library as `<library stem>.framework`, checks both slices (arm64, platform, iOS 16.0, install name,
 `retro_run`) and writes `gen/apple/cores-build/<library stem>.xcframework`. It needs both Rust targets:
 `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`. An unchanged core is left alone. Xcode runs
@@ -510,7 +519,7 @@ the script too, but a core that changes during its build comes too late to be em
 and asks to build again. Run the script first to avoid this. A new core also needs its framework entry in `gen/apple/project.yml`; then run `xcodegen generate`
 in `gen/apple`. It takes the app version from `tauri.conf.json`, as `tauri ios build` does.
 
-The twelve device frameworks take 12.7 MiB and 5.5 MiB compressed, so an IPA grows by about that much
+The fourteen device frameworks take 22.8 MiB and 9.9 MiB compressed, so an IPA grows by about that much
 (0.7.1 without them: 23,005,082 bytes). Measured on the unsigned frameworks of `dev` (version 0.8.0, 2026-12-28), not on
 a signed IPA.
 
@@ -639,7 +648,7 @@ dev server at `localhost:1420`.
 
 The cores written for Nostyra (GPL-3.0-or-later) are built from this repository and ship inside the
 desktop, Android and iOS apps and with Nostyra Online; all other desktop cores are downloaded on first use. `scripts/own-cores.txt` lists them, one
-`<cargo package> <library stem>` per line (a third word, `jit`: not for iOS, or `desktop`: only for the desktop app), and the packaging scripts build, copy and count what it
+`<cargo package> <library stem>` per line (a third word, `gpu`, marks a core that draws with the graphics card), and the packaging scripts build, copy and count what it
 lists. Everything else a new core needs is in the [code standards](code-standards.md#own-emulation-cores)
 ("Adding a finished core to the apps"). The launcher looks beside its executable, then in
 `../Frameworks` (`bundled_core_path.rs`).
@@ -664,7 +673,7 @@ lists. Everything else a new core needs is in the [code standards](code-standard
 
 Measured on macOS with release builds of `dev` (version 0.8.0), before signing (2026-12-28).
 
-On Android (ARM64) the thirteen cores take 22,074,888 bytes stripped. They add about 9.0 MiB to a release
+On Android (ARM64) the fourteen cores take 28,606,408 bytes stripped. They add about 11.7 MiB to a release
 APK or AAB (measured by compressing the stripped libraries of version 0.8.0 on 2026-12-28, not from a signed release). All use 16 KB pages; check a build with
 `llvm-readelf -lW <library> | grep LOAD` (last column `0x4000`).
 
