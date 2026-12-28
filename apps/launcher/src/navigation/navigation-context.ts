@@ -24,6 +24,19 @@ export function useNavigation(): NavigationValue {
   return value;
 }
 
+const PAGE_NAMES: Record<Route["page"], string> = {
+  home: "Home",
+  library: "Library",
+  detail: "Game",
+  "whats-new": "What's New",
+  settings: "Settings",
+};
+
+/** Label of the back pill: the page that Back returns to. */
+export function backLabelOf(previous: Route | null): string {
+  return PAGE_NAMES[previous?.page ?? "home"];
+}
+
 /** Root page a route belongs to (Detail highlights nothing in the sidebar). */
 export function rootPageOf(route: Route): RootPage | null {
   return route.page === "detail" ? null : route.page;

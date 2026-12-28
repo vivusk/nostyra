@@ -27,6 +27,9 @@ export interface ReleaseNews {
   changes: ReleaseChange[];
 }
 
+/** The entry that the (i) beside a Nostyra core opens. */
+export const OWN_CORES_ENTRY = "nostyra-cores";
+
 /** A change as one edition shows it. */
 export interface ShownChange extends Omit<ReleaseChange, "details" | "only"> {
   details: string[];

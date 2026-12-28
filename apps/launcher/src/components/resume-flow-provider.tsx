@@ -3,14 +3,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { commands } from "../api/tauri-commands";
 import { gameplayCommands } from "../api/tauri-commands-gameplay";
 import { queryKeys } from "../api/query-keys";
-import { capabilities } from "../backend";
 import { fetchCoreFacts } from "../hooks/use-core-choices";
 import { useLaunchGame, type PlayRequest } from "../hooks/use-game-session";
 import { useNetplayHost, type NetplayHostOptions } from "../hooks/use-netplay-play";
 import { PlayGameContext, resumeDecision, type CoreFacts, type PlayGame } from "../hooks/use-play-game";
 import { CloudPrePlayContext, useCloudPrePlayState } from "../hooks/use-cloud-pre-play";
 import { CloudConflictDialog } from "./cloud-conflict-dialog";
-import { CloudDialogsHost } from "./cloud-dialogs-host";
 import { CoreInstallDialog } from "./core-install-dialog";
 import { ResumeDialog } from "./resume-dialog";
 
@@ -18,9 +16,9 @@ const NO_CHOICE: CoreFacts = { canChoose: false, otherStates: false };
 
 /** Provides `usePlayGame()` and renders the Resume dialog (Continue / Start fresh) and
  *  the missing-core install prompt once for the whole app, so every Play entry point
- *  behaves the same. (The missing-BIOS prompt lives in `AppShell`: it needs navigation.)
+ *  behaves the same. Inside `NavigationProvider`: the Resume dialog opens pages.
  *  Cloud saves (desktop): the pre-play pull + its conflict dialog run first, then the
- *  resume decision on the resulting files; also hosts the other cloud dialogs. */
+ *  resume decision on the resulting files. */
 export function ResumeFlowProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const { mutate: launchLocal } = useLaunchGame();
@@ -76,7 +74,6 @@ export function ResumeFlowProvider({ children }: { children: ReactNode }) {
     <PlayGameContext.Provider value={playGame}>
       <CloudPrePlayContext.Provider value={syncBeforePlay}>{children}</CloudPrePlayContext.Provider>
       <CoreInstallDialog />
-      {capabilities.cloudSaves && <CloudDialogsHost />}
       {cloudConflict && (
         <CloudConflictDialog
           gameId={cloudConflict.gameId}

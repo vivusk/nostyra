@@ -10,10 +10,10 @@ import "@fontsource/dm-sans/500.css";
 import "@fontsource/dm-sans/700.css";
 import "./styles.css";
 import { AppShell } from "./app-shell";
-import { boot } from "./backend";
+import { boot, capabilities } from "./backend";
 import { AlreadyOpenScreen } from "./components/already-open-screen";
+import { CloudDialogsHost } from "./components/cloud-dialogs-host";
 import { ErrorToastProvider } from "./components/error-toast";
-import { ResumeFlowProvider } from "./components/resume-flow-provider";
 import { preventIosFocusZoom } from "./lib/ios-focus-zoom";
 
 preventIosFocusZoom();
@@ -41,9 +41,8 @@ function start(element: HTMLElement) {
         ) : (
           <QueryClientProvider client={queryClient}>
             <ErrorToastProvider>
-              <ResumeFlowProvider>
-                <AppShell />
-              </ResumeFlowProvider>
+              <AppShell />
+              {capabilities.cloudSaves && <CloudDialogsHost />}
             </ErrorToastProvider>
           </QueryClientProvider>
         )}

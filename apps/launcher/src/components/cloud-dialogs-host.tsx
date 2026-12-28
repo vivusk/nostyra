@@ -13,7 +13,7 @@ import {
 import { CloudBulkConflictDialog } from "./cloud-bulk-conflict-dialog";
 import { CloudConflictDialog } from "./cloud-conflict-dialog";
 
-/** Cloud dialogs outside the Play path, rendered once (desktop only): one game's
+/** Cloud dialogs outside the Play path, rendered once, beside the shell (first-run setup needs them, too; desktop only): one game's
  *  conflict (chip / a pass that left one), the bulk dialog after a pass with ≥ 2
  *  conflicts (shown again after a per-game pick while games remain), and the
  *  "Uploading saves…" notice while the window close waits for an upload. */

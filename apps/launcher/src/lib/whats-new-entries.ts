@@ -1,18 +1,21 @@
 // The texts of What's New. Only what changed since the last release: for a new version,
 // replace all of it (a test compares `version` with package.json). Written for players.
-import type { ReleaseNews } from "./whats-new";
+import { OWN_CORES_ENTRY, type ReleaseNews } from "./whats-new.ts";
 
 export const RELEASE_NEWS: ReleaseNews = {
   version: "0.8.0",
   since: "0.7.1",
   changes: [
     {
-      id: "nostyra-cores",
+      id: OWN_CORES_ENTRY,
       kind: "new",
       title: "Nostyra's own emulator cores",
-      summary: "Games now play on cores written from scratch for Nostyra.",
+      summary: "Written from scratch, for save states on every device and more speed.",
       details: [
-        "A core is the part of the app that acts as the console. Until now Nostyra used cores made by other projects. It now has its own, and games play on them unless you choose otherwise.",
+        "A core is the part of the app that acts as the console. Until now Nostyra used cores made by other projects. It now has its own, written from scratch, and games play on them unless you choose otherwise.",
+        "Why we made them: first, save states. The same core runs on computers, phones and in the browser, so you can carry on with a save state from one device on another. The cores used before were not the same everywhere.",
+        "Second, speed. When nothing limits the frame rate, as with fast-forward, games can run far faster. In our tests on a Mac, games for the cartridge systems, the PlayStation and the Nintendo DS ran from 1.5 to more than 20 times as fast as on the cores that the desktop app used before. The other systems have not been compared yet.",
+        "Third, they are easier to improve. The code is our own, so we can fix a problem or add a feature ourselves, for every platform at once.",
         { text: "They cover every system in the app, from the NES to the PlayStation 2 and the Wii.", only: ["desktop"] },
         "They come with the app, so there is nothing to download, and none of them needs a BIOS file.",
         { text: "Discs are read piece by piece instead of being loaded whole, so disc games start sooner and need less memory.", only: ["web"] },

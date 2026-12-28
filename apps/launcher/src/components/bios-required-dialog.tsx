@@ -16,8 +16,7 @@ export interface BiosRequiredPrompt {
 /** Offers the BIOS file picker (same import as Settings → BIOS), then plays the game
  *  once a file was added; "Settings" opens Settings → Emulation (BIOS) instead. Opened by
  *  `useLaunchGame` through the `biosRequiredPrompt` query; rendered once by `AppShell`
- *  inside `NavigationProvider` (`ResumeFlowProvider` sits outside it, and a hook
- *  without its provider would unmount the whole app). */
+ *  inside `NavigationProvider` and `ResumeFlowProvider`: it uses both. */
 export function BiosRequiredDialog() {
   const queryClient = useQueryClient();
   const { data: prompt } = useQuery<BiosRequiredPrompt | null>({

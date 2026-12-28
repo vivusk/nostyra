@@ -11,6 +11,7 @@ import { capabilities, edition } from "./backend";
 import { PendingSavesBanner } from "./components/pending-saves-banner";
 import { ReconnectFoldersBanner } from "./components/reconnect-folders-banner";
 import { ScanProblemsHost } from "./components/scan-problems-dialog";
+import { ResumeFlowProvider } from "./components/resume-flow-provider";
 import { SidebarNavigation } from "./components/sidebar-navigation";
 import { UpdateAvailableBanner } from "./components/update-available-banner";
 import { useBackendEventSync } from "./hooks/use-backend-event-sync";
@@ -62,10 +63,10 @@ export function AppShell() {
   if (!setup?.hasFolders || setup.dataFolderChosen === false) return <FirstRunSetupPage />;
   return (
     <NavigationProvider initial={INITIAL_ROUTE}>
-      <ShellLayout mobile={mobile} />
-      {/* Needs `useNavigation` ("Settings" button): inside the provider, unlike the
-          dialogs ResumeFlowProvider renders above the shell. */}
-      <BiosRequiredDialog />
+      <ResumeFlowProvider>
+        <ShellLayout mobile={mobile} />
+        <BiosRequiredDialog />
+      </ResumeFlowProvider>
     </NavigationProvider>
   );
 }

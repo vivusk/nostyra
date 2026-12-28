@@ -363,6 +363,7 @@ and the GameCube have only the Nostyra core there.
 - **Switch**: on the game's page below **Play**, in the window that opens when you press Play, or in **Settings →
   Emulation** under **Core per system**. It is one choice, for all games of the system, and counts from the next Play.
   Nostyra cores come with the app; on desktop the other cores are downloaded the first time you play with them.
+  The **(i)** beside the notice explains why Nostyra has cores of its own and what to expect of them.
 - **When Play asks**: with a resume point, as always. Without one it asks for the core if **Resume** (Settings →
   Emulation) is set to ask, or if the other core has kept save states of the game. If it is set to never resume, and in
   achievement hardcore, the game starts at once.

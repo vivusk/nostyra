@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { appEdition, changesFor, type AppEdition } from "./whats-new.ts";
+import { appEdition, changesFor, OWN_CORES_ENTRY, type AppEdition } from "./whats-new.ts";
 import { RELEASE_NEWS } from "./whats-new-entries.ts";
 
 const EDITIONS: AppEdition[] = ["desktop", "android", "ios", "web"];
@@ -20,6 +20,12 @@ test("every edition has changes, each with a name of its own and something to re
     const shown = changesFor(RELEASE_NEWS, edition);
     assert.ok(shown.length > 0, edition);
     for (const change of shown) assert.ok(change.details.length > 0, `${change.id} on ${edition}`);
+  }
+});
+
+test("the (i) beside a Nostyra core has an entry to open in every edition", () => {
+  for (const edition of EDITIONS) {
+    assert.ok(changesFor(RELEASE_NEWS, edition).some(({ id }) => id === OWN_CORES_ENTRY), `${edition}: keep the entry or point the (i) in core-picker.tsx elsewhere`);
   }
 });
 

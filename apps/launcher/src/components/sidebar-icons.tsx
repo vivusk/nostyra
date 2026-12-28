@@ -64,3 +64,12 @@ export function ChevronRightIcon() {
     </svg>
   );
 }
+
+export function InfoIcon() {
+  return (
+    <svg {...strokeProps} width={18} height={18} strokeLinecap="round">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11.5v5M12 7.75v.01" />
+    </svg>
+  );
+}

@@ -1460,8 +1460,8 @@ their artwork files first**, or a reused id would show another game's art.
     Settings → BIOS" → exit 4; the launcher toast shows the generic exit-4 headline + this detail). **The launcher
     checks first**: `play_game` → `commands/bios_required_check::require_bios` (core without HLE fallback + no valid
     file in `scan_firmware`) → typed `CommandError::bios_missing` (`kind: "bios_missing"`, `coreId`) →
-    `BiosRequiredDialog` (mounted by `AppShell` inside `NavigationProvider` — not by `ResumeFlowProvider`, which
-    sits outside it; its "Settings" button needs `useNavigation`): "Choose BIOS file…" runs the
+    `BiosRequiredDialog` (mounted by `AppShell` inside `NavigationProvider` and `ResumeFlowProvider`; it
+    uses both): "Choose BIOS file…" runs the
     Settings import (`useAddBiosFile`) and plays the game when a file was added, "Settings" opens Settings → Emulation (`{ page: "settings", category: "emulation" }`);
     the runner's exit-4 refusal stays as the last line of defence (folder emptied between the check and the launch).
     PCEE2 itself

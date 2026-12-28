@@ -13,7 +13,7 @@ import { gameActions } from "../lib/platform-flags";
 import { useGameDetail } from "../hooks/use-game-detail-queries";
 import { useGameSession } from "../hooks/use-game-session";
 import { usePlayGame } from "../hooks/use-play-game";
-import { useNavigation } from "../navigation/navigation-context";
+import { backLabelOf, useNavigation } from "../navigation/navigation-context";
 
 /** Game Detail per mockup: hero header, tabs (Overview · Save states · Settings ·
  *  Achievements = RetroAchievements snapshot, M15), About + info panel,
@@ -27,7 +27,7 @@ export function GameDetailPage({ gameId }: { gameId: number }) {
   const play = usePlayGame();
   const [tab, setTab] = useState<DetailTab>("Overview");
   const [editing, setEditing] = useState(false);
-  const backLabel = previous?.page === "home" ? "Home" : "Library";
+  const backLabel = backLabelOf(previous);
 
   if (isPending) return null;
   if (!game) {

@@ -12,8 +12,8 @@ export function NavigationProvider({ initial, children }: { initial: Route; chil
     setStack((current) => {
       if (!isOnTop(route)) return [route];
       const top = current[current.length - 1];
-      // Re-opening the same game (or another from Detail) replaces the top entry.
-      return isOnTop(top) ? [...current.slice(0, -1), route] : [...current, route];
+      // Another game from Detail replaces it; What's New opened from Detail goes on top of it.
+      return isOnTop(top) && top.page === route.page ? [...current.slice(0, -1), route] : [...current, route];
     });
   }, []);
   const back = useCallback(() => setStack((current) => (current.length > 1 ? current.slice(0, -1) : current)), []);

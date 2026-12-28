@@ -95,7 +95,7 @@ export function ResumeDialog({ gameId, online, onContinue, onStartFresh, onClose
             ))}
           </ul>
         )}
-        {!online && game && <CorePicker systemId={game.platformId} controlId="play-core" />}
+        {!online && game && <CorePicker systemId={game.platformId} controlId="play-core" onLeave={onClose} />}
         {!online && !available && others?.map((states) => (
           <p key={states.coreName} className="m-0 text-sm text-text-soft">
             {keptStatesText(states)}
