@@ -841,7 +841,8 @@ No BIOS is needed: Flycast's built-in HLE BIOS boots most games.
 - **Game files**: TOSEC `.gdi` + track files, Redump `.cue` + `(Track N).bin` files, `.chd` (GD-ROM or CD),
   DiscJuggler `.cdi` (MIL-CD / self-boot) and `.m3u` playlists. A disc is recognised by its IP.BIN (`SEGA
   SEGAKATANA`), never by its extension: a `.cue` / `.chd` / `.m3u` of a PlayStation game stays PlayStation. Track
-  files are hidden; a missing track file is listed under "files not added" with its name. `.bin` alone (Flycast
+  files are hidden; a missing track file is listed under "files not added" with its name. A `.cue` and a `.gdi` of
+  the same tracks are one game: the `.gdi` is listed. `.bin` alone (Flycast
   would treat it as an arcade ROM), `.elf`, Naomi / Atomiswave archives are not listed.
 - **Identification**: the serial is IP.BIN's product number (`MK-51064`, `HDR-0080`, `T-8101N`), matched against
   the Redump DAT under every form it uses (`MK-51064` finds the US entry `51064`). A Redump `.cue` is identified

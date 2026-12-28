@@ -5,14 +5,15 @@
 //! once by the classifier; here they only hide what clearly belongs to them:
 //! a same-stem `.bin` beside a cue, and bins whose stem starts with the cue's stem
 //! or a missing `FILE`'s stem (a renamed track 1). Without any sheet, `X (Track 2).bin`
-//! and so on belong to the game `X (Track 1).bin` ([`DiscGrouping::loose_tracks`]). A game's fingerprint covers its
+//! and so on belong to the game `X (Track 1).bin` ([`DiscGrouping::loose_tracks`]). A `.cue` and
+//! a `.gdi` of the same tracks are one game, the `.gdi`. A game's fingerprint covers its
 //! files ([`DiscGrouping::members`]: the caller sums sizes, keeps the newest mtime).
 //!
 //! Pure over the content source (sheets, `is_file`, `canonical`), so the desktop
 //! scanner (OS files) and the web edition (registered File System Access files)
 //! group the same way.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use content_file_source::{canonical, is_file};
@@ -79,7 +80,9 @@ pub fn group_disc_files(
         .map(sheet_refs)
         .collect();
     let mut grouping = DiscGrouping::default();
-    let referenced: HashSet<PathBuf> = sheets.iter().flat_map(|s| s.existing.clone()).collect();
+    let mut referenced: HashSet<PathBuf> = sheets.iter().flat_map(|s| s.existing.clone()).collect();
+    let twins = second_sheets(files, &sheets, &referenced);
+    referenced.extend(twins);
     // Referenced files (cues of a playlist included) and, for non-sheets, the cue stem
     // rules. Failures on such paths go too (they belong to a listed or reported game).
     // The stem rules guess, so they never hide a file classified as a cartridge (a
@@ -106,6 +109,37 @@ pub fn group_disc_files(
     }
     hide_loose_tracks(files, failures, &disc_ext, &mut grouping);
     grouping
+}
+
+/// Dreamcast dumps often come with a `.cue` and a `.gdi` for the same tracks. The `.gdi`, made
+/// for these discs, is the game, unless a playlist names the `.cue`. Returns the other sheets.
+fn second_sheets(
+    files: &[DiscGroupCandidate<'_>],
+    sheets: &[SheetRefs],
+    referenced: &HashSet<PathBuf>,
+) -> Vec<PathBuf> {
+    let tracks = |sheet: &SheetRefs| sheet.existing.iter().cloned().collect::<BTreeSet<_>>();
+    let listed = |sheet: &&SheetRefs| files.iter().any(|file| file.path == sheet.sheet);
+    let gdis = sheets
+        .iter()
+        .filter(|sheet| is_gdi_ext(extension(&sheet.sheet)) && !sheet.existing.is_empty())
+        .filter(listed);
+    let mut second = Vec::new();
+    for gdi in gdis {
+        let wanted = tracks(gdi);
+        let cues = sheets
+            .iter()
+            .filter(|sheet| is_cue_ext(extension(&sheet.sheet)) && tracks(sheet) == wanted);
+        for cue in cues {
+            let cue = canonical(&cue.sheet);
+            second.push(if referenced.contains(&cue) {
+                canonical(&gdi.sheet)
+            } else {
+                cue
+            });
+        }
+    }
+    second
 }
 
 /// Track files whose sheet is missing: failures `X (Track 2).bin`, … beside a listed disc

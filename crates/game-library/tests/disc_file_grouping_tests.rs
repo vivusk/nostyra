@@ -130,6 +130,60 @@ fn playlist_hides_its_discs_also_in_subfolders() {
     assert!(found.failures.is_empty(), "{:?}", found.failures);
 }
 
+/// The repo's Dreamcast disc, which has a `.gdi` and a `.cue`.
+fn dreamcast_disc_with_two_sheets() -> tempfile::TempDir {
+    let dir = temp();
+    let roms = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-assets/roms");
+    for name in [
+        "nostyra-test-dc (Track 1).bin",
+        "nostyra-test-dc (Track 2).raw",
+        "nostyra-test-dc (Track 3).bin",
+        "nostyra-test-dc.cue",
+        "nostyra-test-dc.gdi",
+    ] {
+        put(dir.path(), name, &std::fs::read(roms.join(name)).unwrap());
+    }
+    dir
+}
+
+#[test]
+fn a_cue_and_a_gdi_of_the_same_tracks_are_one_game() {
+    let dir = dreamcast_disc_with_two_sheets();
+    let found = discover_rom_files(dir.path(), &ALL_SYSTEMS);
+    assert_eq!(names(&found), ["nostyra-test-dc.gdi"]);
+    assert!(found.failures.is_empty(), "{:?}", found.failures);
+    // Either sheet alone is the game.
+    std::fs::remove_file(dir.path().join("nostyra-test-dc.gdi")).unwrap();
+    let found = discover_rom_files(dir.path(), &ALL_SYSTEMS);
+    assert_eq!(names(&found), ["nostyra-test-dc.cue"]);
+}
+
+#[test]
+fn a_gdi_does_not_show_beside_a_playlist_of_its_cue() {
+    let dir = dreamcast_disc_with_two_sheets();
+    put(dir.path(), "Game.m3u", b"nostyra-test-dc.cue\n");
+    let found = discover_rom_files(dir.path(), &ALL_SYSTEMS);
+    assert_eq!(names(&found), ["Game.m3u"]);
+}
+
+/// A sheet that cannot be the game does not take the other one away.
+#[test]
+fn a_gdi_that_is_not_listed_or_has_other_tracks_hides_no_cue() {
+    let dir = dreamcast_disc_with_two_sheets();
+    put(dir.path(), "nostyra-test-dc.gdi", b"3\nbroken\n");
+    let found = discover_rom_files(dir.path(), &ALL_SYSTEMS);
+    assert_eq!(names(&found), ["nostyra-test-dc.cue"]);
+
+    let dir = dreamcast_disc_with_two_sheets();
+    let gdi = std::fs::read_to_string(dir.path().join("nostyra-test-dc.gdi")).unwrap();
+    let from = dir.path().join("nostyra-test-dc (Track 2).raw");
+    std::fs::copy(from, dir.path().join("other.raw")).unwrap();
+    let gdi = gdi.replace("nostyra-test-dc (Track 2).raw", "other.raw");
+    put(dir.path(), "nostyra-test-dc.gdi", gdi.as_bytes());
+    let found = discover_rom_files(dir.path(), &ALL_SYSTEMS);
+    assert_eq!(names(&found).len(), 2);
+}
+
 #[test]
 fn same_stem_bin_beside_a_cue_is_hidden() {
     let dir = temp();

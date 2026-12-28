@@ -1257,8 +1257,9 @@ their artwork files first**, or a reused id would show another game's art.
     have no licence text); `.cue` / `.m3u` first check that every referenced file exists (one readable
     reason, e.g. "track file 'X' not found — fix the FILE line or rename the file"), then probe the first
     data track / first disc; `.pbp` needs SFO `CATEGORY = ME` + `DISC_ID`; `.chd` via the `chd` crate.
-  - *Grouping* (`game_library::disc_file_grouping`, once per library root after the walk): a `.cue` / `.m3u`
-    is the game; every file a sheet references (tracks; a playlist's discs and their tracks, any folder) is
+  - *Grouping* (`game_library::disc_file_grouping`, once per library root after the walk): a `.cue` / `.gdi` /
+    `.m3u` is the game (a `.gdi` rather than a `.cue` of the same tracks); every file a sheet references (tracks; a
+    playlist's discs and their tracks, any folder) is
     hidden together with its walk failures (audio tracks fail the probe); a same-stem `.bin` beside a cue
     and, beside a broken cue, bins whose stem starts with the cue's or a missing `FILE`'s stem are hidden
     too — these stem rules only hide files classified as a disc system, never a cartridge (a Mega Drive

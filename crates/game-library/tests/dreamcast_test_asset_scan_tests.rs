@@ -24,11 +24,11 @@ fn scan(lib: &TempLibrary) -> Vec<Game> {
     list_games(&lib.db.lock().unwrap(), &GameListQuery::default()).unwrap()
 }
 
-/// The committed test discs (`build-nostyra-test-dreamcast.py`): the Redump-style
-/// `.cue` and the two-disc `.m3u` are one row each (both `.gdi` files are members of
-/// the playlist, every track hidden), identified by Track 3 and IP.BIN.
+/// The committed test discs (`build-nostyra-test-dreamcast.py`): the two-disc
+/// `.m3u` is one row (both `.gdi` files are members of the playlist, the `.cue` has the same
+/// tracks as one of them, every track is hidden), identified by Track 3 and IP.BIN.
 #[test]
-fn committed_test_discs_scan_as_cue_and_playlist() {
+fn committed_test_discs_scan_as_their_playlist() {
     let lib = TempLibrary::new("dc-assets");
     let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-assets/roms");
     for entry in std::fs::read_dir(&assets).unwrap() {
@@ -45,7 +45,7 @@ fn committed_test_discs_scan_as_cue_and_playlist() {
     };
     let mut names: Vec<String> = rows.iter().map(file_name).collect();
     names.sort_unstable();
-    assert_eq!(names, ["nostyra-test-dc.cue", "nostyra-test-dc.m3u"]);
+    assert_eq!(names, ["nostyra-test-dc.m3u"]);
     let track3 = hash_file_streaming(&lib.roms().join("nostyra-test-dc (Track 3).bin")).unwrap();
     for game in &rows {
         assert_eq!(game.platform_id, "dreamcast");
