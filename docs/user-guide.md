@@ -553,7 +553,8 @@ paused) after about 10 seconds of play (600 emulated frames), the runner saves a
 play it is also saved every minute (every 3 minutes on PSP, Dreamcast, PlayStation 2, GameCube and Wii, whose states are
 large), real time, so fast-forward does not save more often and the paused menu does not save; the file is
 written in the background. A crash, a kill or an error therefore loses at most that much; a session shorter
-than 10 seconds keeps the previous point. On the next Play the
+than 10 seconds keeps the previous point. In the browser and on phones no resume point is saved
+during play: it is written when you exit the game, on iOS also when you leave the app. On the next Play the
 launcher asks **Continue** or **Start fresh** (`resume.mode = "ask"`); `always`
 continues without asking (unless there is a warning), `never` always starts normally. Start fresh keeps your
 in-game saves and the resume point. The dialog warns, and focuses Start fresh, when

@@ -1,19 +1,21 @@
-# Nostyra — App Store Listing Draft (iOS)
+# Nostyra — App Store Listing (iOS)
 
-Draft metadata for App Store Connect, written to comply with Nostyra's **Free forever** rules (`CLAUDE.md`) and GPLv3 §7 additional permissions (`LICENSE`).
+Nostyra has been on the [App Store](https://apps.apple.com/app/nostyra/id6849864456) since 0.7.1. This file holds the
+text to enter in App Store Connect with version **0.8.0**; the store shows the 0.7.1 text until then. The owner approves
+the text before it is entered. It has to comply with Nostyra's **Free forever** rules (`CLAUDE.md`) and GPLv3 §7 additional permissions (`LICENSE`).
 
 ## App Information
 
 - **Name:** `Nostyra`
 - **Subtitle:** `Classic Game Library & Player` (29 / 30 chars)
-- **Category:** Games (Primary)
-  If App Store Connect requires a game licence for Vietnam, remove the Vietnam storefront or change the primary category to Entertainment.
+- **Category:** Entertainment (primary), Utilities (secondary), as in the store since 0.7.1. With Games as the primary
+  category App Store Connect may require a game licence for Vietnam.
 - **Bundle ID:** `com.nostyra.launcher`
 - **Price:** Free (all territories)
 - **In-App Purchases:** None
 - **Ads / Subscriptions / Paid Tiers:** None
 - **Mac Availability:** **Disabled** — uncheck *"Make this app available on Mac"* in App Store Connect (macOS has its own signed DMG release).
-- **Privacy Policy URL:** `https://nostyra.com/privacy/` *(must include the iOS section in `nostyra-web` before submitting for review)*
+- **Privacy Policy URL:** `https://nostyra.com/privacy/` *(its iOS section must match [App Privacy](#app-privacy-app-store-connect-answers) below)*
 - **Support URL:** `https://github.com/vivusk/nostyra/issues`
 - **Marketing URL:** `https://nostyra.com`
 
@@ -31,30 +33,66 @@ retro,emulator,classic,games,rom,libretro,save states,controller,gamepad,cloud s
 ```
 *(96 chars)*
 
-## Full Description
+## Full Description (max 4,000 chars)
+
+System names stand only in the line at the end (`CLAUDE.md`).
 
 ```text
-Nostyra is a free, open-source retro game library and classic game player.
+Nostyra turns the classic games you own into a library that's a pleasure to browse, and plays them on iPhone and iPad.
 
-Point Nostyra at a folder of games you already own in the Files app, organised however you like. Every file is identified by its content, so moving or renaming a file keeps your play history and saves intact.
+Choose a folder in the Files app and Nostyra does the rest: it finds your games, identifies them by their content, and fills in the details with optional cover art. Then tap Play.
 
-FEATURES
-• Clean, fast library with automatic metadata and optional cover art
-• Touch controls tuned for portrait, landscape, and iPad split layouts, plus full Bluetooth / MFi controller support
-• Save states with thumbnails and automatic resume points
-• Fast-forward and rewind (where supported by the core)
-• Optional cloud save sync using your own Google Drive or a shared folder in Files (such as iCloud Drive) — no Nostyra account or server required
-• Optional RetroAchievements (softcore) with credentials kept in the device Keychain
-• 100% free and open source (GPL-3.0) with no ads, no subscriptions, and no in-app purchases
+A LIBRARY THAT FEELS LIKE HOME
+• Continue where you left off, right from the Home screen
+• Search, sort and filter by genre, favorites or recently played
+• Edit titles and details to make the library your own
 
-IMPORTANT
-Nostyra does not include any games, ROMs, or BIOS files, and never downloads or links to game files. You must supply your own legally obtained game backups.
+EMULATION WE WRITE OURSELVES
+• Games play on Nostyra's own emulator cores, written for this app
+• They need no BIOS files
+• For most systems a second core is included. If a game does not run, switch to it on the game's page
 
-Supported systems: NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, Sega Mega Drive / Genesis, Master System, Game Gear, SG-1000, Atari 2600, Atari 7800, Atari Lynx, and PlayStation.
-Nostyra is an independent open-source project and is not affiliated with, endorsed by, or sponsored by any of those hardware or software companies.
+MADE FOR TOUCH, READY FOR CONTROLLERS
+• Touch controls designed for each system, in portrait and landscape, with their own layout for iPad
+• Bluetooth game controller support
+
+PLAY YOUR WAY
+• Save states with thumbnails, plus automatic resume
+• Fast-forward and rewind, where the game's system supports them
+• IPS, UPS and BPS patches applied as you play, without changing your original file
+
+YOUR SAVES, YOUR STORAGE
+• Optional save sync through your own Google Drive, or a folder in Files such as iCloud Drive
+• Works with Nostyra on your computer and Android. For many systems your save states come along too
+• No Nostyra account needed
+
+ACHIEVEMENTS
+• Optional RetroAchievements support (softcore mode) with your own account
+
+FREE, FOR REAL
+• No ads, no in-app purchases, no subscriptions
+• Open source under GPL-3.0
+
+GOOD TO KNOW
+Nostyra's own cores are new and still being improved, so some games may not run correctly yet. The most demanding systems need a recent iPhone or iPad, and some of their games may run slowly. Encrypted game files do not play.
+
+BRING YOUR OWN GAMES
+Nostyra does not include games or BIOS files, and does not download or link to them. Please use only games you own and have the right to use.
+
+Supported systems: NES, SNES, Nintendo 64, Game Boy, Game Boy Color, Game Boy Advance, Nintendo DS, Mega Drive / Genesis, Master System, Game Gear, SG-1000, Dreamcast, Atari 2600, Atari 7800, Atari Lynx, PlayStation and PSP.
+Nostyra is an independent project and is not affiliated with or endorsed by Nintendo, Sega, Sony or Atari.
 ```
 
-*(Note: if the Phase 7 PS1 benchmark decides to drop PS1, remove it from the compatibility line above before submitting.)*
+## What's New in This Version (0.8.0)
+
+Replace it for every version: only what changed on iPhone and iPad since the one before.
+
+```text
+• Nostyra now plays your games on emulator cores of its own. They are new: if a game does not run, choose the other core on the game's page.
+• Four more systems, each with its own touch controls. The end of the description lists them all.
+• Save states made with the new cores also work in Nostyra on your computer and Android. With cloud saves on, slots 0 to 9 sync for most systems.
+• A new What's New page shows what changed, with the details of each change.
+```
 
 ## Screenshots Plan
 
@@ -64,6 +102,9 @@ All screenshots must be captured **exclusively** using project-authored GPLv3 te
 |---|---|---|
 | iPhone 6.9" / 6.5" | 1320×2868 or 1284×2778 | iPhone Air (or Simulator matching App Store Connect's required slot) |
 | iPad 13" | 2064×2752 | iPad Pro M1 (or 13" iPad Pro Simulator if the physical unit is 11") |
+
+The store has five shots per device class from 0.7.1. Take them again for 0.8.0: Nostyra has new touch controls and a
+**What's New** tab.
 
 Recommended shots (4–5 per device class):
 1. **Home / Library** populated with project test ROMs.
@@ -77,7 +118,7 @@ Recommended shots (4–5 per device class):
 ```text
 Nostyra is a free, open-source retro game emulator (App Store Review Guideline 4.7).
 - The app bundles no games, ROMs, or BIOS files, and does not provide any links or built-in downloader for games.
-- All bundled emulation cores are compiled from public open-source repositories; full source code, build instructions, and licences are available in Settings → App → About → Open-source licences and at https://github.com/vivusk/nostyra.
+- Most emulation cores are our own, written for Nostyra; the others are compiled from public open-source projects. No core generates code at run time or downloads any. Full source code, build instructions, and licences are available in Settings → App → About → Open-source licences and at https://github.com/vivusk/nostyra.
 - No account is required to use the app. Google Drive sync and RetroAchievements are optional user-initiated integrations.
 - Export compliance: ITSAppUsesNonExemptEncryption is set to false. The app uses standard HTTPS (TLS) for optional user-initiated authentication/sync and local AES-GCM encryption solely for protecting cached credentials/data on-device (exempt under Apple's encryption regulations).
 - To test gameplay during review, copy one of our self-authored GPLv3 test ROMs (attached in review materials / available in test-assets/roms/ in our public repository, e.g. nostyra-test.sfc) into a folder in the Files app, then open Nostyra. On first launch tap Choose folder. Otherwise go to Settings → Library → ROM folders → Add ROM folder. Select the folder, open the game in Library, and tap Play.
@@ -137,6 +178,8 @@ whose client library (rcheevos) is built into the app, and only after the user l
 
 ```text
 Choose a folder in Files and launch a game with touch controls or a controller.
+Play a few minutes on the Nostyra core of a system. If a game does not run, choose the other core on the game's page and compare.
+Try the systems new in 0.8.0 (listed at the end of the app description) and tell us about speed, sound and the touch controls.
 Create a save state, leave the app, and check that the game resumes correctly.
 Sync a save through Google Drive or a shared Files folder.
 Try RetroAchievements sign-in and check that an unlock appears during play.

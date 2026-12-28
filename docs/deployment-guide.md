@@ -510,9 +510,9 @@ the script too, but a core that changes during its build comes too late to be em
 and asks to build again. Run the script first to avoid this. A new core also needs its framework entry in `gen/apple/project.yml`; then run `xcodegen generate`
 in `gen/apple`. It takes the app version from `tauri.conf.json`, as `tauri ios build` does.
 
-The first eight device frameworks (without DS, N64, Dreamcast, PSP and GameCube) take 6.0 MiB and 2.2 MiB compressed, so an IPA grows by about that much
-(0.7.1 without them: 23,005,082 bytes). Measured on the unsigned frameworks (2026-12-25), not on a
-signed IPA.
+The twelve device frameworks take 12.7 MiB and 5.5 MiB compressed, so an IPA grows by about that much
+(0.7.1 without them: 23,005,082 bytes). Measured on the unsigned frameworks of `dev` (version 0.8.0, 2026-12-28), not on
+a signed IPA.
 
 PCSX ReARMed is built with `MAXPATHLEN=1024` for every file. Apple's `sys/param.h` says 1024 and the core's own
 `config.h` 256; only `libretro.c` saw the first one. The two sides then disagreed about every offset in the core's
@@ -664,8 +664,8 @@ lists. Everything else a new core needs is in the [code standards](code-standard
 
 Measured on macOS with release builds of `dev` (version 0.8.0), before signing (2026-12-28).
 
-On Android (ARM64) the first eight cores (without DS, N64, Dreamcast, PSP and GameCube) take 8,061,168 bytes stripped. They add about 2.6 MiB to a release
-APK or AAB (measured by compressing the stripped libraries, not from a signed release). All use 16 KB pages; check a build with
+On Android (ARM64) the thirteen cores take 22,074,888 bytes stripped. They add about 9.0 MiB to a release
+APK or AAB (measured by compressing the stripped libraries of version 0.8.0 on 2026-12-28, not from a signed release). All use 16 KB pages; check a build with
 `llvm-readelf -lW <library> | grep LOAD` (last column `0x4000`).
 
 ### Release (GitHub Actions)
