@@ -103,25 +103,18 @@ fn packaging_list_names_every_bundled_core() {
     assert_eq!(listed, bundled, "scripts/own-cores.txt and CORES differ");
 }
 
-/// The third word there keeps a core out of packages: `jit` out of that for iOS, because it
-/// translates code, `desktop` out of all but the desktop's.
+/// The third word there gives a core its JavaScript in the web edition: without it, a core that
+/// draws with the graphics card does not start.
 #[test]
-fn packaging_list_marks_the_cores_that_some_packages_leave_out() {
+fn packaging_list_marks_the_cores_that_draw_with_the_graphics_card() {
     let marked: Vec<_> = include_str!("../../../scripts/own-cores.txt")
         .lines()
         .map(|line| line.split_whitespace().collect::<Vec<_>>())
         .filter(|words| words.len() > 2 && words[0] != "#")
         .map(|words| (words[1], words[2]))
         .collect();
-    let in_list = |list: &[&CoreSpec], core: &CoreSpec| list.iter().any(|own| own.id == core.id);
-    let word = |core: &CoreSpec| match () {
-        () if !in_list(ANDROID_OWN_CORES, core) => Some((core.library_stem, "desktop")),
-        () if !in_list(IOS_OWN_CORES, core) => Some((core.library_stem, "jit")),
-        () => None,
-    };
-    let expected: Vec<_> = OWN_CORES.into_iter().filter_map(word).collect();
-    assert_eq!(marked, expected);
-    assert_eq!(expected.len(), 2);
+    let drawing = [NOSTYRA_GAMECUBE, NOSTYRA_PS2].map(|core| (core.library_stem, "gpu"));
+    assert_eq!(marked, drawing);
 }
 
 /// What the menu offers is what the core declares: a core ignores a key or a value that it

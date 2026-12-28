@@ -68,6 +68,20 @@ pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeLid(
     })
 }
 
+/// How a Wii Remote is held: a place in the core's list.
+#[no_mangle]
+pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeGrip(
+    _: JNIEnv,
+    _: JClass,
+    index: jint,
+) -> jboolean {
+    SESSION.with(|session| {
+        let mut session = session.borrow_mut();
+        let grip = usize::try_from(index).ok().zip(session.as_mut());
+        grip.is_some_and(|(index, game)| game.grip(index)).into()
+    })
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_nostyra_launcher_GameSession_nativeRumble(
     _: JNIEnv,

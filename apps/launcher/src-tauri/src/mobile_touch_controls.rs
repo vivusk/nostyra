@@ -1,7 +1,8 @@
 //! What a game screen has beside a RetroPad: the pen of the Nintendo DS, the lid of its
-//! console and the four C buttons of the Nintendo 64. Independent of the platform.
+//! console, the four C buttons of the Nintendo 64, and where and how a player holds a Wii
+//! Remote. Independent of the platform.
 
-use system_catalog::{touch_rect, CoreSpec, LidSwitch, TouchScreenRule};
+use system_catalog::{touch_rect, CoreSpec, LidSwitch, TouchScreenRule, WII_CONTROLS_OPTION};
 
 /// The game screen sends C up, down, left and right in these bits, above those of a RetroPad.
 const C_BUTTONS: [(u32, usize, i16); 4] = [
@@ -52,6 +53,14 @@ pub fn pen_pointer(core: &CoreSpec, at: [i32; 2], size: [u32; 2]) -> Option<[i16
 pub fn lid_option(core: &CoreSpec, closed: bool) -> Option<(&'static str, &'static str)> {
     let lid: LidSwitch = core.lid?;
     Some((lid.key, lid.value(closed)))
+}
+
+/// The option that says how the player holds a Wii Remote, and the way at `index` in the list
+/// that the core offers: with a Nunchuk, alone, sideways, or a GameCube controller instead.
+pub fn grip_option(core: &CoreSpec, index: usize) -> Option<(&'static str, &'static str)> {
+    let mut options = core.player_options.iter();
+    let option = options.find(|option| option.key == WII_CONTROLS_OPTION)?;
+    Some((option.key, option.values.get(index)?.0))
 }
 
 #[cfg(test)]

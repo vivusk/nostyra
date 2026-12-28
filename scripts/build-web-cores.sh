@@ -8,7 +8,7 @@ set -eu
 cd "$(dirname "$0")/.."
 out="apps/launcher/src/player/cores"
 target="target/web-cores"
-cores=$(tr -d '\r' < scripts/own-cores.txt | grep -Ev '^[[:space:]]*(#|$)|[[:space:]]desktop[[:space:]]*$')
+cores=$(tr -d '\r' < scripts/own-cores.txt | grep -Ev '^[[:space:]]*(#|$)')
 packages=$(echo "$cores" | awk '{ printf "-p %s ", $1 }')
 # shellcheck disable=SC2086 # word splitting of the package list is intended
 RUSTFLAGS="-C target-feature=+simd128 -C strip=symbols" cargo build --locked --release --lib $packages \
@@ -16,7 +16,7 @@ RUSTFLAGS="-C target-feature=+simd128 -C strip=symbols" cargo build --locked --r
 mkdir -p "$out"
 echo "$cores" | while read -r _ stem needs; do
     built="$target/wasm32-unknown-unknown/release/$stem.wasm"
-    if [ "$needs" = jit ]; then
+    if [ "$needs" = gpu ]; then
         node scripts/web-core-glue.mjs "$built" "$out"
     else
         cp "$built" "$out/$stem.wasm"

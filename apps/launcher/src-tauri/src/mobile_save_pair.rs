@@ -31,11 +31,16 @@ struct ExtraFile {
     modified_ms: Option<u64>,
 }
 
-/// The clock of our SNES core, the memory card of our GameCube core, the mirrors of battery
-/// RAM, and memory cards named after the game.
+/// The clock of our SNES core, the files that our GameCube and PlayStation 2 cores save in,
+/// the mirrors of battery RAM, and memory cards named after the game.
 fn is_extra(name: &str) -> bool {
-    name == ipc_protocol::OWN_CLOCK_FILE_NAME
-        || name == ipc_protocol::OWN_GAMECUBE_CARD_FILE_NAME
+    [
+        ipc_protocol::OWN_CLOCK_FILE_NAME,
+        ipc_protocol::OWN_GAMECUBE_CARD_FILE_NAME,
+        ipc_protocol::OWN_WII_SAVES_FILE_NAME,
+        ipc_protocol::OWN_PS2_CARD_FILE_NAME,
+    ]
+    .contains(&name)
         || is_mirror_name(name)
         || ipc_protocol::is_card_file_name(name)
 }

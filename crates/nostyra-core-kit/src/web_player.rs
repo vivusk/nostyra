@@ -5,6 +5,8 @@
 //! Texts and files pass through one buffer: the page asks for room, writes, and calls;
 //! what comes back lies there as well.
 
+use std::collections::BTreeMap;
+use std::ffi::CStr;
 use std::rc::Rc;
 
 use content_file_source::with_source;
@@ -55,6 +57,8 @@ fn named_file<M: Machine>(machine: &mut M, index: usize) -> Option<(String, &mut
 pub struct WebPlayer<M> {
     machine: Option<M>,
     files: PageFiles,
+    /// What the player has chosen, by the name in [`Machine::OPTIONS`].
+    options: BTreeMap<String, String>,
     input: Input,
     buffer: Vec<u8>,
     /// The last picture drawn, RGBA without gaps between the lines.
@@ -69,6 +73,7 @@ impl<M: Machine> WebPlayer<M> {
         Self {
             machine: None,
             files: PageFiles::new(read),
+            options: BTreeMap::new(),
             input: Input::NONE,
             buffer: Vec::new(),
             pixels: Vec::new(),
@@ -114,13 +119,14 @@ impl<M: Machine> WebPlayer<M> {
         let buffer = std::mem::take(&mut self.buffer);
         let (path, data) = buffer.split_at(path_len.min(buffer.len()));
         let path = String::from_utf8_lossy(path);
+        let options = &self.options;
         let startup = Startup {
             content: Content {
                 data,
                 path: Some(&path),
             },
             firmware: &|_| None,
-            option: &|_| None,
+            option: &|name| chosen(options, name),
         };
         let files = self.files.clone();
         let started = with_source(Rc::new(files), || M::start(&startup));
@@ -128,6 +134,18 @@ impl<M: Machine> WebPlayer<M> {
         self.machine = started.ok();
         self.take_machine_message();
         self.machine.is_some()
+    }
+
+    /// Chooses the value of an option. The buffer holds the option's name (`name_len` bytes),
+    /// then the value. It counts from the next start, or from now on if the machine takes it
+    /// while a game runs.
+    pub fn set_option(&mut self, name_len: usize) {
+        let (name, value) = self.buffer.split_at(name_len.min(self.buffer.len()));
+        let [name, value] = [name, value].map(|text| String::from_utf8_lossy(text).into_owned());
+        self.options.insert(name, value);
+        if let Some(machine) = self.machine.as_mut().filter(|_| M::OPTIONS_CHANGE) {
+            machine.options_changed(&|name| chosen(&self.options, name));
+        }
     }
 
     fn take_machine_message(&mut self) {
@@ -138,8 +156,11 @@ impl<M: Machine> WebPlayer<M> {
 
     pub fn reset(&mut self) {
         if let Some(machine) = &mut self.machine {
-            machine.reset();
+            // Some start again from the game's files.
+            let files = Rc::new(self.files.clone());
+            with_source(files, || machine.reset());
         }
+        self.take_machine_message();
     }
 
     /// The controller at a port; `sticks` as in [`Input::sticks`].
@@ -305,6 +326,10 @@ impl<M: Machine> WebPlayer<M> {
         let message = self.message.take().unwrap_or_default();
         self.answer(message.as_bytes())
     }
+}
+
+fn chosen(options: &BTreeMap<String, String>, name: &CStr) -> Option<String> {
+    options.get(name.to_str().ok()?).cloned()
 }
 
 /// Leaves `size` zeros in the buffer. A page never gives memory back, so an old buffer that is

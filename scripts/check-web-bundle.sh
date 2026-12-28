@@ -27,7 +27,7 @@ done
     echo "error: dist-web/nostyra-player.html missing" >&2
     exit 1
 }
-for file in $(tr -d '\r' < ../../scripts/own-cores.txt | awk '!/^#/ && NF && $3 != "desktop" { print $2 "-*.wasm"; if ($3 == "jit") print $2 "-*.js" }'); do
+for file in $(tr -d '\r' < ../../scripts/own-cores.txt | awk '!/^#/ && NF { print $2 "-*.wasm"; if ($3 == "gpu") print $2 "-*.js" }'); do
     # shellcheck disable=SC2086 # the star stands for the file's hash
     ls dist-web/assets/$file >/dev/null 2>&1 || {
         echo "error: dist-web has no $file: run scripts/build-web-cores first" >&2

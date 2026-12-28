@@ -77,6 +77,11 @@ macro_rules! export_web_player {
             }
 
             #[no_mangle]
+            pub extern "C" fn web_set_option(name_len: usize) {
+                player(|player| player.set_option(name_len));
+            }
+
+            #[no_mangle]
             pub extern "C" fn web_start(path_len: usize) -> bool {
                 player(|player| player.start(path_len))
             }

@@ -12,14 +12,18 @@ const TOO_LARGE: &str = "The disc is too large.";
 const SHEET_LIMIT: u64 = 64 * 1024;
 /// For patches, and for games of the systems with small ones.
 pub const ROM_LIMIT: u64 = 32 * 1024 * 1024;
-/// The native code takes no greater limit, and no game of a phone's systems is larger:
-/// PlayStation Portable allows more, but its discs hold 1.8 GB.
-const LARGEST_GAME: u64 = 4 * 1024 * 1024 * 1024;
+/// The native code of Android copies no larger file. Discs of the Wii and the PlayStation 2 can
+/// be: they have to be opened where they are. A copy on iOS takes no space.
+const LARGEST_COPY: u64 = if cfg!(target_os = "ios") {
+    u64::MAX
+} else {
+    4 * 1024 * 1024 * 1024
+};
 
-/// Files that phones list as a game. Not playlists, and no CDI, WIA and ELF files: only the
-/// desktop has a core that reads them.
+/// Files that phones list as a game. Not playlists, and no CDI, WIA, WBFS and ELF files: only
+/// the desktop has a core that reads them.
 pub fn accepts_extension(system: &SystemSpec, ext: &str) -> bool {
-    let left_out = ["m3u", "cdi", "wia", "elf"]
+    let left_out = ["m3u", "cdi", "wia", "wbfs", "elf"]
         .iter()
         .any(|e| ext.eq_ignore_ascii_case(e));
     system.has_extension(ext) && !(system.media == Media::Disc && left_out)
@@ -40,6 +44,15 @@ pub fn is_disc_only(ext: &str) -> bool {
     systems.peek().is_some() && systems.all(|system| system.media == Media::Disc)
 }
 
+/// The same for a file of `size` bytes.
+pub fn holds_only_discs(ext: &str, size: u64) -> bool {
+    let mut systems = ANDROID_SYSTEMS
+        .iter()
+        .filter(|system| accepts_extension(system, ext) && system.accepts_size(size))
+        .peekable();
+    systems.peek().is_some() && systems.all(|system| system.media == Media::Disc)
+}
+
 pub fn limit_for(ext: &str) -> u64 {
     if is_sheet(ext) {
         return SHEET_LIMIT;
@@ -54,7 +67,7 @@ fn game_limit(ext: &str) -> u64 {
     let sizes = systems
         .filter(|system| accepts_extension(system, ext))
         .map(|system| system.max_bytes);
-    sizes.fold(ROM_LIMIT, u64::max).min(LARGEST_GAME)
+    sizes.fold(ROM_LIMIT, u64::max)
 }
 
 /// Where the files of a game come from.
@@ -101,7 +114,7 @@ fn stage(
         return Ok(path);
     }
     let _ = open; // elsewhere there are no such links
-    files.copy(uri, limit)
+    files.copy(uri, limit.min(LARGEST_COPY))
 }
 
 impl StagedGame {
@@ -248,7 +261,7 @@ fn move_file(temporary: &Path, target: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use system_catalog::{DREAMCAST, GC, NDS, NINTENDO_64, PSX};
+    use system_catalog::{GC, NDS, NINTENDO_64, PS2, WII};
 
     #[test]
     fn mobile_copies_a_game_as_large_as_its_system_allows() {
@@ -257,13 +270,13 @@ mod tests {
             ("GBA", ROM_LIMIT),
             ("cue", SHEET_LIMIT),
             ("GDI", SHEET_LIMIT),
-            ("chd", DREAMCAST.max_bytes),
-            ("ISO", LARGEST_GAME),
-            ("cso", LARGEST_GAME),
-            ("bin", PSX.max_bytes),
+            ("chd", PS2.max_bytes),
+            ("ISO", PS2.max_bytes),
+            ("zso", PS2.max_bytes),
+            ("bin", PS2.max_bytes),
             ("NDS", NDS.max_bytes),
             ("dsi", NDS.max_bytes),
-            ("rvz", GC.max_bytes),
+            ("rvz", WII.max_bytes),
             ("gcm", GC.max_bytes),
             ("z64", NINTENDO_64.max_bytes),
             ("v64", NINTENDO_64.max_bytes),
@@ -271,13 +284,20 @@ mod tests {
             assert_eq!(limit_for(ext), limit, "{ext}");
         }
         let discs = [
-            "gdi", "cue", "chd", "iso", "cso", "pbp", "rvz", "gcm", "ciso", "gcz", "dol",
+            "gdi", "cue", "chd", "iso", "cso", "zso", "pbp", "rvz", "gcm", "ciso", "gcz", "dol",
         ];
         assert!(discs.iter().all(|ext| is_disc_only(ext)));
         // Mega Drive games are .bin files as well; the others are not on phones.
-        assert!(["bin", "sfc", "m3u", "cdi", "wia", "elf", "raw"]
+        assert!(["bin", "sfc", "m3u", "cdi", "wia", "wbfs", "elf", "raw"]
             .iter()
             .all(|ext| !is_disc_only(ext)));
+    }
+
+    #[test]
+    fn mobile_a_large_bin_file_is_a_disc() {
+        assert!(holds_only_discs("bin", PS2.max_bytes));
+        assert!(!holds_only_discs("bin", 1024 * 1024), "a cartridge");
+        assert!(!holds_only_discs("bin", PS2.max_bytes + 1));
     }
 
     /// Files by name, which only descriptors lead to after `open`.

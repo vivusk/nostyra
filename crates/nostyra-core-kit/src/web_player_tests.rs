@@ -3,13 +3,14 @@
 
 use std::ffi::{c_uint, CStr};
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::web_player::{SavedMemory, WebPlayer};
 use crate::*;
 
 struct Disc {
     file: content_file_source::ContentFile,
+    track: PathBuf,
     last: u8,
     battery: [u8; 4],
     card: [u8; 2],
@@ -18,7 +19,10 @@ struct Disc {
     pixels: [u32; 6],
     samples: Vec<i16>,
     stick: Vec<(String, u64, Vec<u8>)>,
+    colour: Option<String>,
 }
+
+const COLOUR: &CStr = c"disc_colour";
 
 state_fields!(Disc: last);
 
@@ -47,6 +51,8 @@ impl Machine for Disc {
     const BUTTONS: c_uint = 4;
     const LOADS_BY_PATH: bool = true;
     const HAS_POINTER: bool = true;
+    const OPTIONS: &'static [(&'static CStr, &'static CStr)] = &[(COLOUR, c"Colour; red|blue")];
+    const OPTIONS_CHANGE: bool = true;
 
     fn load(_: &Content<'_>, _: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Self> {
         None
@@ -59,6 +65,7 @@ impl Machine for Disc {
         let track = sheet.with_file_name(track);
         Ok(Self {
             file: content_file_source::open(&track).map_err(|_| "No track.".to_owned())?,
+            track,
             last: 0,
             battery: [0; 4],
             card: [7; 2],
@@ -66,6 +73,7 @@ impl Machine for Disc {
             pixels: [0x0011_2233, 0x0044_5566, 9, 0x0077_8899, 0, 9],
             samples: Vec::new(),
             stick: Vec::new(),
+            colour: (startup.option)(COLOUR),
         })
     }
 
@@ -81,8 +89,13 @@ impl Machine for Disc {
         }
     }
 
+    fn options_changed(&mut self, option: &dyn Fn(&CStr) -> Option<String>) {
+        self.colour = option(COLOUR);
+    }
+
     fn reset(&mut self) {
         self.last = 0;
+        self.file = content_file_source::open(&self.track).unwrap();
     }
 
     fn step(&mut self, input: &Input, _: Outputs) {
@@ -156,7 +169,8 @@ impl Machine for Disc {
     }
 
     fn message(&mut self) -> Option<String> {
-        (self.last == 12).then(|| "twelve".to_owned())
+        let twelve = (self.last == 12).then(|| "twelve".to_owned());
+        twelve.or_else(|| self.colour.take())
     }
 }
 
@@ -227,6 +241,15 @@ fn a_game_runs_from_the_files_of_the_page() {
 }
 
 #[test]
+fn a_reset_can_read_the_files_again() {
+    let mut player = started();
+    for _ in 0..2 {
+        TRACK.iter().for_each(|_| player.run(ALL));
+        player.reset();
+    }
+}
+
+#[test]
 fn the_pen_is_seen_as_long_as_it_presses() {
     let mut player = started();
     player.set_pointer(Some([-3, 4]));
@@ -235,6 +258,21 @@ fn the_pen_is_seen_as_long_as_it_presses() {
     player.set_pointer(None);
     player.run(ALL);
     assert_eq!(player.samples(), [0, 0]);
+}
+
+#[test]
+fn an_option_counts_from_the_start_and_while_the_game_runs() {
+    let mut player = started();
+    assert_eq!(message(&mut player), "");
+    for colour in ["blue", "red"] {
+        write(&mut player, format!("disc_colour{colour}").as_bytes());
+        player.set_option("disc_colour".len());
+        player.run(ALL);
+        assert_eq!(message(&mut player), colour);
+    }
+    write(&mut player, b"/game/A.cue");
+    assert!(player.start(11));
+    assert_eq!(message(&mut player), "red");
 }
 
 #[test]

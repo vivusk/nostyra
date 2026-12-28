@@ -1,4 +1,4 @@
-// The page's part of an own core that draws with WebGPU (third word "jit" in
+// The page's part of an own core that draws with WebGPU (third word "gpu" in
 // scripts/own-cores.txt): wasm-bindgen makes the JavaScript that the core calls. Writes
 // <stem>.wasm and <stem>.js into the output folder.
 // Usage: node scripts/web-core-glue.mjs <built .wasm> <output folder>

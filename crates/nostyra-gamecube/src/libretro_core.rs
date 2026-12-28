@@ -72,6 +72,8 @@ impl Machine for Player {
                 c"Wii controls; Wii Remote and Nunchuk|Wii Remote|Wii Remote sideways|GameCube controller",
             ),
         ];
+    /// How a Wii Remote is held. The others count from the next start.
+    const OPTIONS_CHANGE: bool = true;
 
     fn load(_: &Content<'_>, _: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Self> {
         None
@@ -84,7 +86,7 @@ impl Machine for Player {
             .unwrap_or(1);
         let wide = (startup.option)(WIDTH_OPTION).is_none_or(|picture| picture != "4:3");
         let mut player = Self::open(path.as_ref(), scale, wide)?;
-        player.grip = (startup.option)(GRIP_OPTION).map_or(Grip::default(), |name| Grip::of(&name));
+        player.options_changed(startup.option);
         Ok(player)
     }
 
@@ -110,6 +112,10 @@ impl Machine for Player {
 
     fn ports(_: &[c_uint; MAX_PORTS]) -> usize {
         4
+    }
+
+    fn options_changed(&mut self, option: &dyn Fn(&CStr) -> Option<String>) {
+        self.grip = option(GRIP_OPTION).map_or(Grip::default(), |name| Grip::of(&name));
     }
 
     fn reset(&mut self) {
@@ -179,6 +185,11 @@ impl Machine for Player {
     fn own_save_file(&mut self) -> Option<&mut [u8]> {
         let wii = self.console.wii.as_ref()?;
         Some(self.saves.show(&wii.ios))
+    }
+
+    fn own_save_file_name(&self) -> Option<&'static str> {
+        self.console.wii.as_ref()?;
+        self.saves.file_name()
     }
 
     fn set_save_directory(&mut self, directory: &Path) {

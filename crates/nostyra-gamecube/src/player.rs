@@ -83,11 +83,7 @@ fn start(path: &Path, wide: bool) -> Result<Console, String> {
     let clock = nostyra_core_kit::local_time()
         .map(|seconds| (seconds - TO_2000).clamp(0, u32::MAX.into()) as u32);
     let mut console = crate::wii::start(path, clock, wide)?;
-    #[cfg(any(
-        target_arch = "x86_64",
-        target_arch = "wasm32",
-        all(target_arch = "aarch64", unix)
-    ))]
+    #[cfg(translates)]
     {
         console.jit = crate::jit::Jit::of(console.hw.model).map(Box::new);
     }

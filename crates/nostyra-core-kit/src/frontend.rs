@@ -643,11 +643,14 @@ impl<M: Machine> Frontend<M> {
     }
 
     /// The name of one of the files that the core reads and writes by itself: 0 is
-    /// [`Machine::save_file`], then come those of [`Machine::more_save_files`]. `None` also
+    /// [`Machine::save_file`] or [`Machine::own_save_file`], then come those of [`Machine::more_save_files`]. `None` also
     /// for a file that could not be read and stays as it is.
     fn save_file_name(&mut self, index: usize) -> Option<String> {
         let machine = self.machine.as_mut()?;
         let Some(more) = index.checked_sub(1) else {
+            if machine.save_file().is_none() {
+                return machine.own_save_file_name().map(str::to_owned);
+            }
             self.save_file.as_ref().filter(|file| file.is_used())?;
             let own_name = machine.save_file_name();
             return own_name.or_else(|| machine.save_file().map(|(name, _)| name.to_owned()));

@@ -35,6 +35,9 @@ void nostyra_game_sticks(int32_t lx, int32_t ly, int32_t rx, int32_t ry);
 bool nostyra_game_pen(int32_t x, int32_t y);
 // Folds the console or unfolds it. False: it has no lid.
 bool nostyra_game_lid(bool closed);
+// How a Wii Remote is held: 0 with a Nunchuk, 1 alone, 2 sideways, 3 a GameCube controller
+// instead. False: this core has no such choice.
+bool nostyra_game_grip(uint32_t index);
 // Motors of the first pad: strong in the high 16 bits, weak in the low 16 bits.
 uint32_t nostyra_game_rumble(void);
 

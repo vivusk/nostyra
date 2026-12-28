@@ -8,7 +8,7 @@ $repo = Split-Path $PSScriptRoot -Parent
 $out = Join-Path $repo 'apps/launcher/src/player/cores'
 $target = Join-Path $repo 'target/web-cores'
 $cores = Get-Content (Join-Path $PSScriptRoot 'own-cores.txt') |
-    Where-Object { $_.Trim() -and -not $_.StartsWith('#') -and $_ -notmatch '\sdesktop\s*$' } |
+    Where-Object { $_.Trim() -and -not $_.StartsWith('#') } |
     ForEach-Object { $package, $stem, $needs = $_.Trim() -split '\s+'; @{ Package = $package; Stem = $stem; Needs = $needs } }
 $packages = $cores | ForEach-Object { '-p'; $_.Package }
 $flags = $env:RUSTFLAGS
@@ -25,7 +25,7 @@ New-Item -ItemType Directory -Force $out | Out-Null
 foreach ($core in $cores) {
     $file = Join-Path $out "$($core.Stem).wasm"
     $built = Join-Path $target "wasm32-unknown-unknown/release/$($core.Stem).wasm"
-    if ($core.Needs -eq 'jit') {
+    if ($core.Needs -eq 'gpu') {
         & node (Join-Path $PSScriptRoot 'web-core-glue.mjs') $built $out
         if ($LASTEXITCODE -ne 0) { throw "web-core-glue failed ($LASTEXITCODE)" }
     } else {

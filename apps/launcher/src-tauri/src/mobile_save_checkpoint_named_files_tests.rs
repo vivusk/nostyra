@@ -226,7 +226,9 @@ fn mobile_checkpoint_knows_the_file_names_of_every_core() {
         systems.any(|system| system_catalog::plays_on_android(system))
     };
     for core in system_catalog::CORES.iter().filter(on_phones) {
-        let names = [core.save_ram_file, core.rtc_file, core.visible_save_file];
+        let other = core.other_visible_save_file.map(|(_, name)| name);
+        let visible = core.visible_save_file;
+        let names = [core.save_ram_file, core.rtc_file, visible, other];
         for name in names.into_iter().flatten() {
             check_name(name).unwrap();
         }

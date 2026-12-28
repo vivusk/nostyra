@@ -7,16 +7,16 @@
 mod blocks;
 #[cfg(translates)]
 mod calls;
-#[cfg(target_arch = "aarch64")]
+#[cfg(all(translates, target_arch = "aarch64"))]
 #[path = "arm64/mod.rs"]
 mod machine;
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(translates, target_arch = "x86_64"))]
 #[path = "x64/mod.rs"]
 mod machine;
 #[cfg(target_arch = "wasm32")]
 #[path = "wasm/mod.rs"]
 mod machine;
-#[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
+#[cfg(all(translates, not(target_arch = "wasm32")))]
 mod memory;
 #[cfg(translates)]
 mod plan;

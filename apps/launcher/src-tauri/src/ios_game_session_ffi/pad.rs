@@ -19,6 +19,10 @@ export!(
     session(|s| Ok(s.lid(closed)))
 );
 export!(
+    nostyra_game_grip(index: u32) -> bool,
+    session(|s| Ok(s.grip(index as usize)))
+);
+export!(
     nostyra_game_rumble() -> u32,
     session(|s| Ok(s.rumble()))
 );

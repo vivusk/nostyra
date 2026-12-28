@@ -8,8 +8,8 @@ use std::collections::BTreeSet;
 use ipc_protocol::{
     is_browser_swap_file, is_card_file_name, memory_stick_save, StateSlotId,
     CONTENT_EEPROM_FILE_NAME, MAX_STATE_SLOT, OWN_CLOCK_FILE_NAME, OWN_CORE_STATE_PREFIX,
-    OWN_GAMECUBE_CARD_FILE_NAME, RTC_FILE_NAME, SECOND_CARD_FILE_NAME, SRAM_FILE_NAME,
-    STATE_SLOT_FILE_EXTS, WEB_STATE_PREFIX,
+    OWN_GAMECUBE_CARD_FILE_NAME, OWN_PS2_CARD_FILE_NAME, OWN_WII_SAVES_FILE_NAME, RTC_FILE_NAME,
+    SECOND_CARD_FILE_NAME, SRAM_FILE_NAME, STATE_SLOT_FILE_EXTS, WEB_STATE_PREFIX,
 };
 use serde::{Deserialize, Serialize};
 
@@ -92,6 +92,8 @@ impl SyncScope {
                             | CONTENT_EEPROM_FILE_NAME
                             | SECOND_CARD_FILE_NAME
                             | OWN_GAMECUBE_CARD_FILE_NAME
+                            | OWN_WII_SAVES_FILE_NAME
+                            | OWN_PS2_CARD_FILE_NAME
                     ) || (memory_stick_save(path).is_some() && !stays_on_device(path))
                 }
             };
@@ -354,6 +356,9 @@ mod tests {
             ("save.srm", true, true),
             ("rtc.nostyra.bin", true, true),
             ("gamecube-card-a.raw", true, true),
+            ("wii-saves.bin", true, true),
+            ("wii-saves.bin.tmp", false, false),
+            ("ps2-card-1.ps2", true, true),
             ("User/GC/USA/Card A/x.gci", false, false),
             ("User/Cache/nostyra-gamecube.pipelines", false, false),
             ("slot1.state", true, false),

@@ -225,7 +225,15 @@ pub trait Machine: SavedState + Send + Sized {
         None
     }
 
-    /// The name of that file, if it depends on the game. Asked once, after the start.
+    /// The name of the file of [`own_save_file`](Self::own_save_file), for a frontend that
+    /// cannot wait until the machine writes it; `None` if the machine leaves the file as it is,
+    /// because it could not read it.
+    fn own_save_file_name(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// The name of the file of [`save_file`](Self::save_file), if it depends on the game. Asked
+    /// once, after the start.
     fn save_file_name(&self) -> Option<String> {
         None
     }

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use libretro_host::{CoreSession, NullAudioSink, PixelFormat, SessionConfig};
 use libretro_host::{VideoFrame, VideoSink};
-use system_catalog::{NOSTYRA_N64, NOSTYRA_NDS, NOSTYRA_PSX, NOSTYRA_SNES};
+use system_catalog::{NOSTYRA_GAMECUBE, NOSTYRA_N64, NOSTYRA_NDS, NOSTYRA_PSX, NOSTYRA_SNES};
 
 use super::*;
 use crate::mobile_pad_input::PadInput;
@@ -78,6 +78,20 @@ fn mobile_lid_only_where_the_console_had_one() {
     for core in [NOSTYRA_N64, NOSTYRA_PSX, NOSTYRA_SNES] {
         assert_eq!(lid_option(&core, true), None);
     }
+}
+
+#[test]
+fn mobile_wii_remote_is_held_in_four_ways() {
+    let ways = [0, 1, 2, 3, 4].map(|index| Some(grip_option(&NOSTYRA_GAMECUBE, index)?.1));
+    let names = [
+        "Wii Remote and Nunchuk",
+        "Wii Remote",
+        "Wii Remote sideways",
+        "GameCube controller",
+    ];
+    assert_eq!(ways[..4], names.map(Some));
+    assert_eq!(ways[4], None);
+    assert_eq!(grip_option(&NOSTYRA_NDS, 0), None);
 }
 
 /// The colour in the middle of the lower half.

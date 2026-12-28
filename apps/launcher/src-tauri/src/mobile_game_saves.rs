@@ -116,15 +116,16 @@ impl GameSaves {
     /// example: then ask it for `CoreSession::own_save_files`.
     pub fn core_has_files(core: Option<&CoreSpec>) -> bool {
         core.is_some_and(|core| {
-            core.visible_save_file.is_some() || !core.card_file_endings.is_empty()
+            let mut files = visible_files(core);
+            files.next().is_some() || !core.card_file_endings.is_empty()
         })
     }
 
     /// The core has filled its memory from `files`, its own ones; each with that memory. One
     /// that is missing here, or that the core could not read, is never written here.
     pub fn core_loaded_its_files(&mut self, files: CoreFiles) {
-        let visible = self.core.visible_save_file;
-        let is_known = |name: &str| visible == Some(name) || is_card_file_name(name);
+        let is_visible = |name: &str| visible_files(self.core).any(|file| file == name);
+        let is_known = |name: &str| is_visible(name) || is_card_file_name(name);
         let is_used = |name: &str, content: &[u8]| {
             is_known(name) && core_uses_save_file(&self.save_dir.join(name), content)
         };
@@ -289,6 +290,13 @@ impl GameSaves {
                 .is_ok_and(|found| !found.mirrors.is_empty())
         })
     }
+}
+
+/// The files with a fixed name that `core` shows, whatever system the game is for: it shows
+/// only one of them.
+fn visible_files(core: &CoreSpec) -> impl Iterator<Item = &'static str> {
+    let other = core.other_visible_save_file.map(|(_, name)| name);
+    core.visible_save_file.into_iter().chain(other)
 }
 
 /// Registry cores that share a system with `core`.

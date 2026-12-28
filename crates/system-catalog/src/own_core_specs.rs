@@ -267,13 +267,12 @@ const GAMECUBE_CARD_FILE: &str = "gamecube-card-a.raw";
 /// What a Wii game keeps (`ipc_protocol::OWN_WII_SAVES_FILE_NAME`, kept equal by a runner test).
 const WII_SAVES_FILE: &str = "wii-saves.bin";
 
-/// GameCube, on the desktop, on Android and in browsers with WebGPU: it draws with the graphics
-/// card and needs a system that lets a program translate code. No system files. The memory card
+/// GameCube. It draws with the graphics card (in browsers: WebGPU) and translates code, except on
+/// iOS, which forbids that: there it needs a fast device. No system files. The memory card
 /// is one file, where Dolphin has a file for every save: a new card begins with Dolphin's saves,
 /// but nothing goes the other way. States hold the card, as on PS1.
 ///
-/// Wii, on the desktop only (`system_groups::own_core_beyond_desktop`), and only discs that are
-/// decrypted already. Its saves are one file too, handled like the card.
+/// Wii: only discs that are decrypted already. Its saves are one file too, handled like the card.
 pub const NOSTYRA_GAMECUBE: CoreSpec = CoreSpec {
     id: "nostyra_gamecube",
     library_stem: "nostyra_gamecube_libretro",
@@ -302,7 +301,7 @@ pub const NOSTYRA_GAMECUBE: CoreSpec = CoreSpec {
             only_on: None,
         },
         PlayerOption {
-            key: "nostyra_gamecube_wii_controls",
+            key: WII_CONTROLS_OPTION,
             label: "Controls",
             values: &[
                 ("Wii Remote and Nunchuk", "Remote + Nunchuk"),
@@ -310,7 +309,7 @@ pub const NOSTYRA_GAMECUBE: CoreSpec = CoreSpec {
                 ("Wii Remote sideways", "Remote sideways"),
                 ("GameCube controller", "GameCube pad"),
             ],
-            live: false,
+            live: true,
             only_on: Some(WII),
         },
         PlayerOption {
@@ -324,15 +323,16 @@ pub const NOSTYRA_GAMECUBE: CoreSpec = CoreSpec {
     ..OWN_CORE
 };
 const WII: &str = "wii";
+/// How the player holds a Wii Remote. Phones and browsers offer it on the game screen.
+pub const WII_CONTROLS_OPTION: &str = "nostyra_gamecube_wii_controls";
 
 /// Memory card in slot 1 of our PS2 core (`ipc_protocol::OWN_PS2_CARD_FILE_NAME`, kept equal by a
 /// runner test).
 const PS2_CARD_FILE: &str = "ps2-card-1.ps2";
 
-/// PlayStation 2, on the desktop only (`system_groups::own_core_beyond_desktop`): it draws with
-/// the graphics card and needs a computer that lets a program translate code. No BIOS file, no
-/// OpenGL. Every game has a memory card of its own, where PCEE2 has one for all; the files have
-/// the same format. States hold the card, as on PS1.
+/// PlayStation 2. Draws and translates like the GameCube core. No BIOS file, no OpenGL. Every
+/// game has a memory card of its own, where PCEE2 has one for all; the files have the same
+/// format. States hold the card, as on PS1.
 pub const NOSTYRA_PS2: CoreSpec = CoreSpec {
     id: "nostyra_ps2",
     library_stem: "nostyra_ps2_libretro",

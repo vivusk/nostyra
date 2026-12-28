@@ -5,10 +5,11 @@ use crate::{
     system_specs::AnalogSticks, CoreSource, CoreSpec, SystemSpec, ATARI2600, ATARI7800, DREAMCAST,
     GB, GBA, GBC, GC, GENESIS, GG, LYNX, NDS, NES, NINTENDO_64, NOSTYRA_ATARI, NOSTYRA_DREAMCAST,
     NOSTYRA_GAMECUBE, NOSTYRA_GB, NOSTYRA_GBA, NOSTYRA_LYNX, NOSTYRA_N64, NOSTYRA_NDS, NOSTYRA_NES,
-    NOSTYRA_PSP, NOSTYRA_PSX, NOSTYRA_SEGA, NOSTYRA_SNES, PSP, PSX, SG1000, SMS, SNES,
+    NOSTYRA_PS2, NOSTYRA_PSP, NOSTYRA_PSX, NOSTYRA_SEGA, NOSTYRA_SNES, PS2, PSP, PSX, SG1000, SMS,
+    SNES, WII,
 };
 
-/// Systems supported by the Android launcher. The last one is not on iOS.
+/// Systems of the phone apps: all of them.
 pub const ANDROID_SYSTEMS: &[&SystemSpec] = &[
     &NES,
     &SNES,
@@ -28,13 +29,15 @@ pub const ANDROID_SYSTEMS: &[&SystemSpec] = &[
     &DREAMCAST,
     &PSP,
     &GC,
+    &WII,
+    &PS2,
 ];
 
 /// Systems whose standard core is not on phones: ours is the only one there.
-const MOBILE_OWN_CORE_ONLY: &[&SystemSpec] = &[&NDS, &NINTENDO_64, &DREAMCAST, &PSP, &GC];
+const MOBILE_OWN_CORE_ONLY: &[&SystemSpec] =
+    &[&NDS, &NINTENDO_64, &DREAMCAST, &PSP, &GC, &WII, &PS2];
 
-/// Our own cores shipped with the Android app: beside the standard ones, or alone. The last one
-/// is not on iOS.
+/// Our own cores shipped with the phone apps: beside the standard ones, or alone.
 pub const ANDROID_OWN_CORES: &[&CoreSpec] = &[
     &NOSTYRA_SNES,
     &NOSTYRA_NES,
@@ -49,6 +52,7 @@ pub const ANDROID_OWN_CORES: &[&CoreSpec] = &[
     &NOSTYRA_DREAMCAST,
     &NOSTYRA_PSP,
     &NOSTYRA_GAMECUBE,
+    &NOSTYRA_PS2,
 ];
 
 /// Every core the Android app has for this system, the one that plays without a choice first
@@ -57,9 +61,8 @@ pub fn android_cores_for_system(system_id: &str) -> Vec<&'static CoreSpec> {
     cores_shipped(ANDROID_SYSTEMS, ANDROID_OWN_CORES, system_id)
 }
 
-/// Our core for this system on phones and in browsers: not what only the desktop app has (Wii
-/// and PlayStation 2).
-pub fn own_core_beyond_desktop(system_id: &str) -> Option<&'static CoreSpec> {
+/// Our core for this system on phones and in browsers.
+pub fn own_core_for_system(system_id: &str) -> Option<&'static CoreSpec> {
     let mut cores = android_cores_for_system(system_id).into_iter();
     cores.find(|core| core.source == CoreSource::Bundled)
 }
@@ -69,18 +72,12 @@ pub fn android_core(system_id: &str) -> Option<(&'static str, &'static str)> {
     first_shipped(android_cores_for_system(system_id))
 }
 
-/// Candidate systems bundled for iOS: not the GameCube, whose core has to translate code.
-pub const IOS_SYSTEMS: &[&SystemSpec] = all_but_the_last(ANDROID_SYSTEMS);
+/// iOS has what Android has. It lets no app translate code, so the cores of the GameCube and
+/// the PlayStation 2 interpret there, which only fast devices do in time.
+pub const IOS_SYSTEMS: &[&SystemSpec] = ANDROID_SYSTEMS;
 
 /// Our own cores shipped with the iOS app: beside the standard ones, or alone.
-pub const IOS_OWN_CORES: &[&CoreSpec] = all_but_the_last(ANDROID_OWN_CORES);
-
-const fn all_but_the_last<T>(all: &[T]) -> &[T] {
-    match all.split_last() {
-        Some((_, others)) => others,
-        None => all,
-    }
-}
+pub const IOS_OWN_CORES: &[&CoreSpec] = ANDROID_OWN_CORES;
 
 /// Every core the iOS app has for this system, the one that plays without a choice first.
 pub fn ios_cores_for_system(system_id: &str) -> Vec<&'static CoreSpec> {
@@ -231,35 +228,18 @@ mod tests {
             assert_eq!(ios_core_id(system.id), core);
             assert_eq!(android_core_id(system.id), core);
         }
-        assert!(!plays_on_ios(crate::PS2.id));
     }
 
     #[test]
-    fn wii_and_ps2_have_a_core_of_ours_on_the_desktop_only() {
-        for system in [crate::WII, crate::PS2] {
-            let own = crate::cores_for_system(system.id)
-                .into_iter()
-                .filter(|core| core.source == CoreSource::Bundled);
-            assert_eq!(own.count(), 1, "{}", system.id);
-            assert_eq!(own_core_beyond_desktop(system.id), None);
+    fn phones_and_browsers_have_our_core_of_every_system() {
+        for system in crate::ALL_SYSTEMS {
+            let own = own_core_for_system(system.id).expect(system.id);
+            assert_eq!(android_core_id(system.id), Some(own.id));
+            assert_eq!(ios_core_id(system.id), Some(own.id));
         }
-        for core in ANDROID_OWN_CORES {
-            let beyond = own_core_beyond_desktop(core.systems[0]);
-            assert_eq!(beyond.map(|own| own.id), Some(core.id));
-        }
+        assert_eq!(ANDROID_SYSTEMS.len(), crate::ALL_SYSTEMS.len());
     }
 
-    #[test]
-    fn only_android_has_the_gamecube() {
-        assert_eq!(android_core_id(GC.id), Some(NOSTYRA_GAMECUBE.id));
-        assert!(!plays_on_ios(GC.id));
-        assert!(!plays_on_android(crate::WII.id));
-        assert_eq!(IOS_SYSTEMS.len() + 1, ANDROID_SYSTEMS.len());
-        assert_eq!(IOS_OWN_CORES.len() + 1, ANDROID_OWN_CORES.len());
-        for core in IOS_OWN_CORES {
-            assert_ne!(core.id, NOSTYRA_GAMECUBE.id);
-        }
-    }
     #[test]
     fn android_rewind_is_snes_only() {
         for system in ANDROID_SYSTEMS {
@@ -301,7 +281,7 @@ mod tests {
                 assert_eq!(shipped, own, "{}", system.id);
                 assert_eq!(own.len(), 1, "{}", system.id);
             }
-            assert!(ids(crate::PS2.id).is_empty());
+            assert!(ids("no-such-system").is_empty());
         }
     }
 
@@ -323,7 +303,7 @@ mod tests {
         for system in [GENESIS, SMS, GG, SG1000] {
             assert_eq!(android_core_id(system.id), Some(NOSTYRA_SEGA.id));
         }
-        assert_eq!(android_core_id(crate::PS2.id), None);
+        assert_eq!(android_core_id("no-such-system"), None);
         assert!(ANDROID_SYSTEMS
             .iter()
             .all(|system| android_core(system.id).is_some()));
@@ -368,6 +348,7 @@ mod tests {
                 NOSTYRA_DREAMCAST.id,
                 NOSTYRA_PSP.id,
                 NOSTYRA_GAMECUBE.id,
+                NOSTYRA_PS2.id,
             ]
             .contains(&core.id);
             assert_eq!(mobile_sticks_always_on(core.id), has_sticks, "{}", core.id);

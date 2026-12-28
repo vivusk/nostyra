@@ -221,6 +221,11 @@ impl Saves {
         problem
     }
 
+    /// The file's name; `None` if there is nowhere to write to, or the file must stay as it is.
+    pub fn file_name(&self) -> Option<&'static str> {
+        self.path.is_some().then_some(FILE)
+    }
+
     /// What the file holds once it is up to date. As long as the program writes, that is what
     /// it has now. It stays where it is until something changes.
     pub fn show(&mut self, ios: &Ios) -> &mut [u8] {

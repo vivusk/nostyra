@@ -12,7 +12,8 @@ use std::time::{Duration, SystemTime};
 use config_layers::write_atomically;
 use ipc_protocol::{
     is_card_file_name, CONTENT_EEPROM_FILE_NAME, OWN_CLOCK_FILE_NAME, OWN_GAMECUBE_CARD_FILE_NAME,
-    RTC_FILE_NAME, SECOND_CARD_FILE_NAME, SRAM_FILE_NAME,
+    OWN_PS2_CARD_FILE_NAME, OWN_WII_SAVES_FILE_NAME, RTC_FILE_NAME, SECOND_CARD_FILE_NAME,
+    SRAM_FILE_NAME,
 };
 use serde::{Deserialize, Serialize};
 
@@ -69,6 +70,8 @@ fn check_name(name: &str) -> io::Result<()> {
         OWN_CLOCK_FILE_NAME,
         SECOND_CARD_FILE_NAME,
         OWN_GAMECUBE_CARD_FILE_NAME,
+        OWN_WII_SAVES_FILE_NAME,
+        OWN_PS2_CARD_FILE_NAME,
     ];
     if known.contains(&name) || is_mirror_name(name) || is_card_file_name(name) {
         Ok(())

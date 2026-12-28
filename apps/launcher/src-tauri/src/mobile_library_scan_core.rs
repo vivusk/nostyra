@@ -1,5 +1,7 @@
 //! Storage-independent document provider seam for the mobile library scanner.
-use crate::mobile_staged_game::{accepts_extension, is_disc_only, is_sheet, GameFiles, StagedGame};
+use crate::mobile_staged_game::{
+    accepts_extension, holds_only_discs, is_disc_only, is_sheet, GameFiles, StagedGame,
+};
 use game_library::{ScanFailure, ScanSummary, SystemCatalogs};
 use std::{
     collections::HashSet,
@@ -106,7 +108,9 @@ pub fn scan<P: DocumentProvider>(
                 Default::default()
             };
             // Everything that identifies a disc is ours, whatever core will play it.
-            let in_place = is_disc_only(ext);
+            // So large a file is a disc, too, whatever else has its extension.
+            let is_large = doc.size.is_some_and(|size| holds_only_discs(ext, size));
+            let in_place = is_disc_only(ext) || is_large;
             let game_files = ScanFiles(provider, cancel);
             let staged = match StagedGame::new(&doc.uri, ext, in_place, &siblings, &game_files) {
                 Ok(staged) => staged,
@@ -310,7 +314,7 @@ mod tests {
             ("lnx", system_catalog::LYNX),
         ];
         let mut documents = vec![Document {
-            size: Some(system_catalog::PSX.max_bytes + 1),
+            size: Some(system_catalog::PS2.max_bytes + 1),
             ..document("disc", "track.bin")
         }];
         for (ext, _) in &systems {

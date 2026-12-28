@@ -1,5 +1,5 @@
 use super::GameSession;
-use crate::mobile_touch_controls::{lid_option, pen_pointer};
+use crate::mobile_touch_controls::{grip_option, lid_option, pen_pointer};
 
 impl GameSession {
     /// The player moves the switch for the sticks. `false`: this core has none.
@@ -33,6 +33,16 @@ impl GameSession {
     /// Folds the console, or unfolds it. `false`: this one has no lid.
     pub(crate) fn lid(&mut self, closed: bool) -> bool {
         let option = self.spec.and_then(|spec| lid_option(spec, closed));
+        if let Some((key, value)) = option {
+            self.core.set_core_option(key, value);
+        }
+        option.is_some()
+    }
+
+    /// How the player holds a Wii Remote from now on (`grip_option`). `false`: this core knows
+    /// no such way.
+    pub(crate) fn grip(&mut self, index: usize) -> bool {
+        let option = self.spec.and_then(|spec| grip_option(spec, index));
         if let Some((key, value)) = option {
             self.core.set_core_option(key, value);
         }
