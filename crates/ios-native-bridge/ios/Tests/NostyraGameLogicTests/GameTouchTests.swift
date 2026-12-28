@@ -20,6 +20,24 @@ final class GameTouchTests: XCTestCase {
         XCTAssertEqual(PenPixel(x: 5, y: 5, width: 0, height: 0), PenPixel(x: 0, y: 0))
     }
 
+    /// A Wii Remote points at a picture that has other pixels in other games.
+    func testAPictureOfAnySizeHasItsOwnPixels() {
+        for picture in [PenPicture(width: 640, height: 480), .init(width: 640, height: 456), .init(width: 1280, height: 1056)] {
+            let (width, height) = (393.0, 221.0)
+            func pixel(_ x: Double, _ y: Double) -> PenPixel {
+                PenPixel(x: x, y: y, width: width, height: height, picture: picture)
+            }
+            let last = PenPixel(x: Int32(picture.width - 1), y: Int32(picture.height - 1))
+            XCTAssertEqual(pixel(0, 0), PenPixel(x: 0, y: 0))
+            XCTAssertEqual(pixel(width / 2, height / 2), PenPixel(x: Int32(picture.width / 2), y: Int32(picture.height / 2)))
+            XCTAssertEqual(pixel(width, height), last)
+            XCTAssertEqual(pixel(width + 90, height + 90), last)
+            XCTAssertEqual(pixel(-1, -1), PenPixel(x: 0, y: 0))
+        }
+        let none = PenPixel(x: 5, y: 5, width: 9, height: 9, picture: PenPicture(width: 0, height: 0))
+        XCTAssertEqual(none, PenPixel(x: 0, y: 0))
+    }
+
     func testGameSeesEveryTapForTwoFrames() {
         func at(_ x: Int32) -> PenPixel { PenPixel(x: x, y: x) }
         let pen = GamePen()

@@ -272,6 +272,15 @@ final class SharedCoreStateTests: XCTestCase {
 
     // MARK: - Helpers (also used by OwnCoresTests)
 
+    /// A session belongs to the thread that opened it, here one like that of the game screen.
+    static func onGameThread(_ play: @escaping @Sendable () throws -> Void) async throws {
+        try await withCheckedThrowingContinuation { (played: CheckedContinuation<Void, Error>) in
+            let thread = Thread { played.resume(with: Result { try play() }) }
+            thread.stackSize = GameEmulationThread.stackSize
+            thread.start()
+        }
+    }
+
     static func makeTempDir(_ prefix: String) -> URL {
         FileManager.default.temporaryDirectory
             .appendingPathComponent("\(prefix)-\(UUID().uuidString)")
@@ -282,13 +291,14 @@ final class SharedCoreStateTests: XCTestCase {
         root: URL,
         core: String,
         ext: String,
+        program: String? = nil,
         frames: Int = 8,
         check: () throws -> Void
     ) throws {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let romDest = root.appendingPathComponent("content.\(ext)")
         if !FileManager.default.fileExists(atPath: romDest.path) {
-            let name = ["cue": "nostyra-test-psx", "gdi": "nostyra-test-dc", "iso": "nostyra-test-psp"][ext] ?? "nostyra-test"
+            let name = program ?? ["cue": "nostyra-test-psx", "gdi": "nostyra-test-dc", "iso": "nostyra-test-psp"][ext] ?? "nostyra-test"
             let romSrc = try XCTUnwrap(
                 testBundle.url(forResource: name, withExtension: ext),
                 "Missing test ROM \(name).\(ext)"

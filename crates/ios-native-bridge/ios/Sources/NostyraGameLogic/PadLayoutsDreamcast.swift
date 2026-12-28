@@ -26,5 +26,5 @@ func stickAndFaceButtons(below: Bool, left: PadControl, right: PadControl, selec
         r.place(right, 0, 16, 162, 44),
         l.place(.dpad, 36, 120, 90, 90),
         l.place(.stickL, 12, 232, 138, 138, .round),
-    ] + systemButtons(68, select: select) + faceButtons(r, 0, 196, 58, 52)
+    ] + systemButtons(68, left: select ? .select : nil) + faceButtons(r, 0, 196, 58, 52)
 }

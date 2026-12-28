@@ -26,8 +26,8 @@ final class GameEmulationThread {
 
     private let args: GameLaunchArgs
     private let corePath: String
-    private let profileKind: PadKind
-    private let displayAspect: Float?
+    /// As the game started: another grip changes neither its shape nor that its sticks are on.
+    private let profile: PadProfile
     private let controls: GameControlState
     private let presenter: GameFramePresenter
     private let audio: GameAudioOutput
@@ -36,6 +36,8 @@ final class GameEmulationThread {
     let speed = GameSpeed()
     let analog = GameAnalogState()
     let dualScreen = GameDualScreen()
+    /// Nil: not a game of the Wii.
+    let wiiRemote: GameWiiRemote?
     let rewind = GameRewindState()
     private let rumble = GameRumble()
 
@@ -44,11 +46,16 @@ final class GameEmulationThread {
     private var paused = false
     private var commands: [Command] = []
     private var _renderedFrames: Int = 0
+    /// Emulation thread only.
+    private var picture: PenPicture?
     private var _waitingForSaveRetry = false
     private var periodicFlushFailing = false
     private var _benchmarkRemainingSeconds: TimeInterval?
 
     private var thread: Thread?
+
+    /// A thread has 512 KB otherwise. Our cores of the later consoles need more to start a game.
+    static let stackSize = 8 * 1024 * 1024
 
     private static let signpostLog = OSLog(subsystem: "com.nostyra.launcher", category: "Emulation")
 
@@ -56,6 +63,8 @@ final class GameEmulationThread {
     var onNotice: ((String) -> Void)?
     var onSaveBlockedChanged: ((Bool) -> Void)?
     var onRewindAvailabilityChanged: (() -> Void)?
+    /// The game draws in another number of pixels now.
+    var onPictureChanged: ((PenPicture) -> Void)?
     var onFinish: (() -> Void)?
 
     var renderedFrames: Int {
@@ -89,16 +98,15 @@ final class GameEmulationThread {
     init(
         args: GameLaunchArgs,
         corePath: String,
-        profileKind: PadKind,
-        displayAspect: Float?,
+        profile: PadProfile,
         controls: GameControlState,
         videoView: GameMetalView,
         audio: GameAudioOutput
     ) {
         self.args = args
         self.corePath = corePath
-        self.profileKind = profileKind
-        self.displayAspect = displayAspect
+        self.profile = profile
+        self.wiiRemote = profile.grip.map(GameWiiRemote.init)
         self.controls = controls
         self.presenter = GameFramePresenter(videoView: videoView)
         self.audio = audio
@@ -121,6 +129,7 @@ final class GameEmulationThread {
             self?.runLoop()
         }
         worker.name = "nostyra-emulation"
+        worker.stackSize = Self.stackSize
         worker.qualityOfService = .userInteractive
         thread = worker
         worker.start()
@@ -253,12 +262,17 @@ final class GameEmulationThread {
         guard let pixels = nostyra_game_pixels(&width, &height), width > 0, height > 0 else {
             return false
         }
+        let size = PenPicture(width: Int(width), height: Int(height))
+        if picture != size {
+            picture = size
+            onPictureChanged?(size)
+        }
         states.rememberFrame(pixels: pixels, width: Int(width), height: Int(height))
         presenter.submit(
             pixels: pixels,
             width: Int(width),
             height: Int(height),
-            displayAspect: displayAspect
+            displayAspect: profile.displayAspect
         )
         return true
     }
@@ -516,11 +530,12 @@ final class GameEmulationThread {
                 presentedVideo = rewind.step()
             } else {
                 let renderVideo = normalAudio || (frameStartNanos >= lastPictureNanos + rate.previewIntervalNanos)
-                switch profileKind {
+                switch profile.kind {
                 case .ps1: analog.beforeFrame(controls: controls)
-                case .n64, .dreamcast, .psp:
+                case .n64, .dreamcast, .psp, .ps2, .gameCube, .wiiNunchuk, .wiiRemote, .wiiSideways:
                     let (lx, ly, rx, ry) = controls.sticks()
                     nostyra_game_sticks(lx, ly, rx, ry)
+                    wiiRemote?.beforeFrame(controls: controls)
                 case .ds: dualScreen.beforeFrame(controls: controls)
                 case .snes: break
                 }

@@ -19,9 +19,9 @@ final class BundledCoreTests: XCTestCase {
             attachment.lifetime = .keepAlways
             add(attachment)
         }
-        // Keep UIKit responsive while one worker thread owns each session.
+        // Keep UIKit responsive while one thread owns each session.
         let testBundle = Bundle(for: Self.self)
-        try await Task.detached { try Self.runCores(testBundle: testBundle) }.value
+        try await SharedCoreStateTests.onGameThread { try Self.runCores(testBundle: testBundle) }
     }
 
     private static func runCores(testBundle: Bundle) throws {
@@ -39,7 +39,8 @@ final class BundledCoreTests: XCTestCase {
             ("nostyra_gba", ".gba"), ("nostyra_sega", ".gen"), ("nostyra_atari", ".a78"),
             ("nostyra_lynx", ".lnx"), ("nostyra_psx", "-psx.cue"),
             ("nostyra_nds", ".nds"), ("nostyra_n64", ".z64"),
-            ("nostyra_dreamcast", "-dc.gdi"), ("nostyra_psp", "-psp.iso")
+            ("nostyra_dreamcast", "-dc.gdi"), ("nostyra_psp", "-psp.iso"),
+            ("nostyra_gamecube", ".dol"), ("nostyra_ps2", "-ps2.iso")
         ]
         // The test host also holds the frameworks of XCTest.
         let bundled = try FileManager.default.contentsOfDirectory(atPath: frameworks.path)

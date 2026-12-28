@@ -32,7 +32,7 @@ final class PadButtonView: UIView {
         }
     }
 
-    init(control: PadControl, label: String, accent: UInt32, symbolName: String? = nil) {
+    init(control: PadControl, label: String, spokenLabel: String, accent: UInt32, symbolName: String? = nil) {
         self.control = control
         self.labelText = label
         self.accent = accent
@@ -41,7 +41,7 @@ final class PadButtonView: UIView {
         isOpaque = false
         backgroundColor = .clear
         isUserInteractionEnabled = false
-        accessibilityLabel = label
+        accessibilityLabel = spokenLabel
         isAccessibilityElement = true
         accessibilityTraits = .button
     }

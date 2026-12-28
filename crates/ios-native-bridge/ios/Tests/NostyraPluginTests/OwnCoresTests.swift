@@ -5,13 +5,28 @@ import XCTest
 final class OwnCoresTests: XCTestCase {
     private typealias Host = SharedCoreStateTests
 
-    private static let systems = [
+    private struct Game {
+        let ext: String
+        let core: String
+        /// Nil: the only one with this extension.
+        var program: String?
+        var name: String { program ?? ext }
+        /// The PlayStation 2 draws on a thread of its own, so a picture comes a few frames later;
+        /// its test program never touches the sound chip.
+        var isLateAndSilent: Bool { core == "nostyra_ps2" }
+    }
+
+    private static let games = [
         ("sfc", "nostyra_snes"), ("nes", "nostyra_nes"), ("gb", "nostyra_gb"), ("gbc", "nostyra_gb"),
         ("gba", "nostyra_gba"), ("gen", "nostyra_sega"), ("sms", "nostyra_sega"),
         ("gg", "nostyra_sega"), ("sg", "nostyra_sega"), ("a26", "nostyra_atari"),
         ("a78", "nostyra_atari"), ("lnx", "nostyra_lynx"), ("cue", "nostyra_psx"),
         ("nds", "nostyra_nds"), ("z64", "nostyra_n64"),
         ("gdi", "nostyra_dreamcast"), ("iso", "nostyra_psp"),
+    ].map { Game(ext: $0.0, core: $0.1) } + [
+        Game(ext: "iso", core: "nostyra_ps2", program: "nostyra-test-ps2"),
+        Game(ext: "dol", core: "nostyra_gamecube", program: "nostyra-test"),
+        Game(ext: "dol", core: "nostyra_gamecube", program: "nostyra-test-wii"),
     ]
 
     func testEverySystemRendersAndRestoresAState() async throws {
@@ -22,16 +37,14 @@ final class OwnCoresTests: XCTestCase {
     /// still has something to do then, after the core was closed.
     func testAThreadThatPlayedCanEnd() async throws {
         let bundle = Bundle(for: Self.self)
-        for (ext, core) in Self.systems {
-            let root = Host.makeTempDir("thread-\(ext)")
+        for game in Self.games {
+            let root = Host.makeTempDir("thread-\(game.name)")
             defer { try? FileManager.default.removeItem(at: root) }
-            let failure: Error? = await withCheckedContinuation { played in
-                Thread {
-                    let result = Result { try Host.withSession(testBundle: bundle, root: root, core: core, ext: ext) {} }
-                    if case .failure(let error) = result { played.resume(returning: error) } else { played.resume(returning: nil) }
-                }.start()
+            try await Host.onGameThread {
+                try Host.withSession(
+                    testBundle: bundle, root: root, core: game.core, ext: game.ext, program: game.program
+                ) {}
             }
-            XCTAssertNil(failure, ext)
         }
         // The last thread ends after its answer.
         try await Task.sleep(nanoseconds: 300_000_000)
@@ -52,6 +65,32 @@ final class OwnCoresTests: XCTestCase {
         }
     }
 
+    /// The core of the GameCube and the Wii: the finger points at any pixel of its picture.
+    func testOnlyTheCoreOfTheWiiHasGrips() async throws {
+        try await onOneThread { testBundle, root in
+            try Host.withSession(
+                testBundle: testBundle, root: root.appendingPathComponent("wii"), core: "nostyra_gamecube", ext: "dol",
+                program: "nostyra-test-wii"
+            ) {
+                for grip in WiiGrip.allCases {
+                    XCTAssertTrue(nostyra_game_grip(UInt32(grip.rawValue)), grip.name)
+                    XCTAssertTrue(nostyra_game_pen(320, 240), grip.name)
+                    XCTAssertTrue(nostyra_game_frame(1 << 15, true, true), grip.name)
+                    XCTAssertTrue(nostyra_game_pen(-1, -1), grip.name)
+                    XCTAssertTrue(nostyra_game_frame(0, true, true), grip.name)
+                }
+                XCTAssertFalse(nostyra_game_grip(UInt32(WiiGrip.allCases.count)))
+                XCTAssertFalse(nostyra_game_lid(true))
+            }
+            for (ext, core, program) in [("nds", "nostyra_nds", nil), ("iso", "nostyra_ps2", "nostyra-test-ps2")] {
+                let directory = root.appendingPathComponent(ext)
+                try Host.withSession(testBundle: testBundle, root: directory, core: core, ext: ext, program: program) {
+                    XCTAssertFalse(nostyra_game_grip(0), core)
+                }
+            }
+        }
+    }
+
     func testLynxSavesItsEepromInTheFileOfHandy() async throws {
         try await onOneThread(Self.runLynxSavesItsEepromInTheFileOfHandy)
     }
@@ -64,33 +103,41 @@ final class OwnCoresTests: XCTestCase {
         try await onOneThread(Self.runPicturesAndDatesStayWithTheirCore)
     }
 
-    /// A session belongs to the thread that opened it.
     private func onOneThread(_ test: @escaping @Sendable (Bundle, URL) throws -> Void) async throws {
         let bundle = Bundle(for: Self.self)
-        try await Task.detached {
+        try await Host.onGameThread {
             let root = Host.makeTempDir("own-cores")
             defer { try? FileManager.default.removeItem(at: root) }
             try test(bundle, root)
-        }.value
+        }
     }
 
     private static func runEverySystemRendersAndRestoresAState(testBundle: Bundle, root: URL) throws {
-        for (ext, core) in systems {
+        for game in games {
+            let ext = game.name
             let directory = root.appendingPathComponent(ext)
-            try Host.withSession(testBundle: testBundle, root: directory, core: core, ext: ext, frames: 120) {
+            try Host.withSession(
+                testBundle: testBundle, root: directory, core: game.core, ext: game.ext, program: game.program, frames: 120
+            ) {
                 XCTAssertGreaterThan(nostyra_game_fps(), 0, ext)
                 XCTAssertGreaterThan(nostyra_game_sample_rate(), 0, ext)
                 XCTAssertTrue(nostyra_game_frame(0, true, true), ext)
                 var samples = 0
-                XCTAssertNotNil(nostyra_game_audio(&samples), ext)
-                XCTAssertGreaterThan(samples, 0, "\(ext) made no sound")
+                let sound = nostyra_game_audio(&samples)
+                XCTAssertTrue(game.isLateAndSilent || sound != nil && samples > 0, "\(ext) made no sound")
 
                 XCTAssertEqual(nostyra_game_state_slot_range(), 9, ext)
                 XCTAssertEqual(try Host.stateCall(slot: 1, load: false), 2, ext)
-                let next = try nextPicture(ext)
+                if game.isLateAndSilent { _ = try nextPicture(ext, after: 0.1) }
+                let next = try nextPicture(ext, after: game.isLateAndSilent ? 0.1 : 0)
                 for _ in 0..<30 { XCTAssertTrue(nostyra_game_frame(0, true, true), ext) }
+                if game.isLateAndSilent { XCTAssertNotEqual(try nextPicture(ext, after: 0.1), next, ext) }
                 XCTAssertEqual(try Host.stateCall(slot: 1, load: true), 2, ext)
-                XCTAssertEqual(try nextPicture(ext), next, "\(ext) went on from another moment")
+                var isBack = try nextPicture(ext) == next
+                for _ in 0..<10 where game.isLateAndSilent && !isBack {
+                    isBack = try nextPicture(ext, after: 0.05) == next
+                }
+                XCTAssertTrue(isBack, "\(ext) went on from another moment")
                 XCTAssertEqual(nostyra_game_rewind_enable(32), ext == "sfc", ext)
             }
             for name in ["nostyra-slot1.state", "nostyra-slot1.json"] {
@@ -188,7 +235,8 @@ final class OwnCoresTests: XCTestCase {
         }
     }
 
-    private static func nextPicture(_ ext: String) throws -> [UInt32] {
+    private static func nextPicture(_ ext: String, after pause: TimeInterval = 0) throws -> [UInt32] {
+        if pause > 0 { Thread.sleep(forTimeInterval: pause) }
         XCTAssertTrue(nostyra_game_frame(0, true, true), ext)
         var width: UInt32 = 0
         var height: UInt32 = 0

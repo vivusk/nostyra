@@ -31,7 +31,7 @@ func dualScreenLayout(below: Bool, view: ScreenView) -> [Placement] {
         r.place(.mic, 0, 16, 44, 44),
         r.place(.r, 56, 16, 106, 44),
         l.place(.dpad, 0, 196, 162, 162),
-    ] + systemButtons(72, select: true) + faceButtons(r, 0, 196, 58, 52)
+    ] + systemButtons(72, left: .select) + faceButtons(r, 0, 196, 58, 52)
 }
 
 /// Nintendo 64: Z on the left shoulder, so it goes with the stick and the C buttons.
@@ -60,20 +60,21 @@ func nintendo64Layout(below: Bool) -> [Placement] {
         l.place(.stickL, 12, 232, 138, 138, .round),
         r.place(.y, 2, 268, 62, 62, .round),
         r.place(.b, 80, 276, 80, 80, .round),
-    ] + systemButtons(68, select: false) + cButtons(r, 16, 118, 46, 42)
+    ] + systemButtons(68) + cButtons(r, 16, 118, 46, 42)
 }
 
 /// The row under the shoulders: a slip from Menu or fast-forward never saves or loads.
-func systemButtons(_ y: Int, select: Bool) -> [Placement] {
+/// `left` and `right`: in the middle of the rails.
+func systemButtons(_ y: Int, left: PadControl? = nil, right: PadControl = .start) -> [Placement] {
     let l = Zone.leftRail
     let r = Zone.rightRail
     return [
         l.place(.menu, 0, y, 44, 44),
         l.place(.loadState, 118, y, 44, 44),
         r.place(.saveState, 0, y, 44, 44),
-        r.place(.start, 50, y + 7, 62, 30, .pill, 7),
+        r.place(right, 50, y + 7, 62, 30, .pill, 7),
         r.place(.fastForward, 118, y, 44, 44),
-    ] + (select ? [l.place(.select, 50, y + 7, 62, 30, .pill, 7)] : [])
+    ] + (left.map { [l.place($0, 50, y + 7, 62, 30, .pill, 7)] } ?? [])
 }
 
 func faceButtons(_ zone: Zone, _ x: Int, _ y: Int, _ size: Int, _ step: Int) -> [Placement] {

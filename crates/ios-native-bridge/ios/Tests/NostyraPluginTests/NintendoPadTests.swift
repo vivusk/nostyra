@@ -16,12 +16,13 @@ final class FakeFinger: UITouch {
     override var timestamp: TimeInterval { 1 }
 }
 
-/// Fingers on the pads of the Nintendo DS and of the consoles with one stick, matching Android
+/// Fingers on the pads of the Nintendo DS and of the consoles whose sticks are always on, matching Android
 /// `NintendoControlsTest.kt`.
 @MainActor
 final class NintendoPadTests: XCTestCase {
     /// The views of the game screen, stacked as there.
-    private final class Pad {
+    @MainActor
+    final class Pad {
         let controls = GameControlState()
         let root = UIView()
         let pen: PenView
@@ -30,8 +31,8 @@ final class NintendoPadTests: XCTestCase {
         var layout: GameScreenLayout!
         private var owners: [FakeFinger: UIView] = [:]
 
-        init(_ core: String) {
-            profile = padProfile(core: core, systemLabel: nil)
+        init(_ core: String, grip: WiiGrip? = nil) {
+            profile = padProfile(core: core, systemLabel: grip.map { _ in "Wii" }, grip: grip ?? .nunchuk)
             pen = PenView(pen: controls.pen)
             overlay = GamePadOverlayView(
                 profile: profile, controls: controls, onMenuTap: {}, onQuickSaveTap: {}, onQuickLoadTap: {},
@@ -48,7 +49,8 @@ final class NintendoPadTests: XCTestCase {
             root.frame = CGRect(x: 0, y: 0, width: width, height: height)
             overlay.frame = root.bounds
             overlay.applyLayout(layout, touchHidden: false)
-            pen.frame = layout.frame.screens.last?.cgRect ?? .zero
+            let picture = profile.grip?.points == true ? layout.frame.picture(aspect: 16.0 / 9.0) : nil
+            pen.frame = (layout.frame.screens.last ?? picture)?.cgRect ?? .zero
         }
 
         var lower: CGRect { pen.frame }
@@ -82,12 +84,12 @@ final class NintendoPadTests: XCTestCase {
         }
     }
 
-    private let displays = [
+    static let displays = [
         (393, 873), (873, 393), (360, 640), (640, 360), (720, 1152), (1152, 720), (690, 829), (829, 690),
     ]
 
     private func everyView(_ check: (Pad, String) -> Void) {
-        for (width, height) in displays {
+        for (width, height) in Self.displays {
             for view in ScreenView.order(portrait: width <= height) {
                 let pad = Pad("nostyra_nds")
                 pad.show(width, height, view)
@@ -167,7 +169,7 @@ final class NintendoPadTests: XCTestCase {
     }
 
     func testNintendo64TakesZTheStickAndACButtonAtOnce() {
-        for (width, height) in displays {
+        for (width, height) in Self.displays {
             let pad = Pad("nostyra_n64")
             pad.show(width, height)
             let name = "\(width) x \(height)"
@@ -200,10 +202,21 @@ final class NintendoPadTests: XCTestCase {
             "nostyra_psp", .r, [(.b, 0), (.y, 1), (.select, 2), (.start, 3), (.a, 8), (.x, 9), (.l, 10)])
     }
 
+    func testGameCubeTakesATriggerTheStickAndAButtonAtOnce() {
+        takesAShoulderTheStickAndAButtonAtOnce(
+            "nostyra_gamecube", .r2, [(.b, 0), (.y, 1), (.start, 3), (.a, 8), (.x, 9), (.r, 11), (.l2, 12)])
+    }
+
+    func testPs2TakesATriggerTheStickAndAButtonAtOnce() {
+        takesAShoulderTheStickAndAButtonAtOnce(
+            "nostyra_ps2", .r2,
+            [(.b, 0), (.y, 1), (.select, 2), (.start, 3), (.a, 8), (.x, 9), (.l, 10), (.r, 11), (.l2, 12)])
+    }
+
     private func takesAShoulderTheStickAndAButtonAtOnce(
         _ core: String, _ right: PadControl, _ buttons: [(PadControl, UInt32)]
     ) {
-        for (width, height) in displays {
+        for (width, height) in Self.displays {
             let pad = Pad(core)
             pad.show(width, height)
             let name = "\(core) \(width) x \(height)"
@@ -232,8 +245,8 @@ final class NintendoPadTests: XCTestCase {
 
     /// A thumb often lands where it wants to push, and stays there.
     func testStickFollowsAThumbThatOnlyComesDown() {
-        for (core, (width, height)) in ["nostyra_n64", "nostyra_dreamcast", "nostyra_psp"].flatMap({ core in
-            displays.map { (core, $0) }
+        for (core, (width, height)) in ["nostyra_n64", "nostyra_dreamcast", "nostyra_psp", "nostyra_gamecube"].flatMap({ core in
+            Self.displays.map { (core, $0) }
         }) {
             let pad = Pad(core)
             pad.show(width, height)

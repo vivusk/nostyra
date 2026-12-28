@@ -55,7 +55,7 @@ check_ios_binary_contents() {
 check_ios_frameworks() {
     local frameworks=$1 checksums=$2 own_cores=$3 pinned own expected actual
     pinned=$(awk 'NF { sub(/\.zip$/, "", $2); print $2 "_libretro.framework" }' "$checksums") || return 1
-    own=$(tr -d '\r' < "$own_cores" | awk 'NF == 2 && $1 !~ /^#/ { print $2 ".framework" }') || return 1
+    own=$(tr -d '\r' < "$own_cores" | awk 'NF >= 2 && $1 !~ /^#/ { print $2 ".framework" }') || return 1
     if [ -z "$pinned" ] || [ -z "$own" ]; then
         echo "  ✗ $checksums or $own_cores lists no core" >&2
         return 1

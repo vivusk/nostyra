@@ -8,6 +8,7 @@ import UIKit
 /// matching Android `AnalogStickView.kt`.
 final class AnalogStickView: UIView {
     private let label: String
+    private let labelColor: UInt32
     private let onMove: (Int32, Int32) -> Void
     /// Nil: this stick is no button.
     private let onClick: ((Bool) -> Void)?
@@ -36,20 +37,19 @@ final class AnalogStickView: UIView {
 
     init(
         label: String,
+        spokenLabel: String,
+        labelColor: UInt32,
         onMove: @escaping (Int32, Int32) -> Void,
         onClick: ((Bool) -> Void)? = nil
     ) {
         self.label = label
+        self.labelColor = labelColor
         self.onMove = onMove
         self.onClick = onClick
         super.init(frame: .zero)
         isOpaque = false
         backgroundColor = .clear
-        accessibilityLabel = switch label {
-        case "L3": "Left stick, press for L3"
-        case "R3": "Right stick, press for R3"
-        default: "Control stick"
-        }
+        accessibilityLabel = spokenLabel
         isAccessibilityElement = true
         alpha = 0.35
         isUserInteractionEnabled = false
@@ -104,7 +104,7 @@ final class AnalogStickView: UIView {
         let font = UIFont.systemFont(ofSize: max(8, (wide ? 10.0 : 11.0) * unit), weight: .bold)
         let attr = NSAttributedString(string: label, attributes: [
             .font: font,
-            .foregroundColor: PadStyle.color(0xff7d809a),
+            .foregroundColor: PadStyle.color(labelColor),
         ])
         let size = attr.size()
         attr.draw(at: CGPoint(x: knobX - size.width * 0.5, y: knobY - size.height * 0.5))

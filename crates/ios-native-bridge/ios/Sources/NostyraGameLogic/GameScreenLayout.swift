@@ -97,7 +97,7 @@ public struct GameScreenLayout: Equatable, Sendable {
             )
         } else if below {
             frame = portraitFrame(
-                width: width, height: height, safe: safe, density: density, fitPad: profile.kind.hasOneStick
+                width: width, height: height, safe: safe, density: density, fitPad: profile.kind.fitsLowWindows
             )
         } else {
             frame = landscapeFrame(width: width, height: height, safe: safe, density: density, gestures: gestures)
@@ -121,19 +121,6 @@ public struct GameScreenLayout: Equatable, Sendable {
         kind: PadKind
     ) -> ControlStyleSpec {
         let playStation = kind.looksLikePlayStation
-        let (blue, green, red, yellow): (UInt32, UInt32, UInt32, UInt32) =
-            (0xff8fa8ff, 0xff7fd7a8, 0xffff8f8f, 0xfff5c86b)
-        let color: UInt32
-        switch placement.control {
-        case .x: color = kind == .dreamcast ? green : blue
-        case .y: color = kind == .dreamcast ? yellow : green
-        case .a: color = kind == .dreamcast ? blue : red
-        // The blue A button of a Nintendo 64, the red one of a Dreamcast.
-        case .b: color = kind == .n64 ? blue : kind == .dreamcast ? red : yellow
-        case .cUp, .cDown, .cLeft, .cRight: color = yellow
-        case .select, .start: color = softTextColor
-        default: color = textColor
-        }
         let shoulder: Bool
         switch placement.control {
         case .l, .r, .l2, .r2: shoulder = true
@@ -141,7 +128,11 @@ public struct GameScreenLayout: Equatable, Sendable {
         }
         let fontSize: Float
         if placement.hitPadY > 0 && !shoulder {
-            fontSize = 11
+            // A single sign would be hard to see.
+            fontSize = placement.control.label(for: kind).count == 1 ? 16 : 11
+        } else if placement.shape == .round && shoulder {
+            // The only round ones have a word on them.
+            fontSize = 12
         } else if placement.shape == .round && kind != .snes && !playStation {
             fontSize = placement.w / 3
         } else if placement.shape == .round && playStation {
@@ -171,7 +162,7 @@ public struct GameScreenLayout: Equatable, Sendable {
             unit: unit,
             hitPad: placement.hitPadY * unit,
             fontSize: fontSize,
-            labelColor: color,
+            labelColor: placement.control.color(for: kind),
             radius: radius
         )
     }

@@ -13,7 +13,7 @@ final class PadLayoutsTests: XCTestCase {
                 let height = portrait ? below : railHeight
                 for (index, place) in places.enumerated() {
                     let box = hitBox(place)
-                    let minHeight: Float = (kind == .ps1 && portrait && (place.control == .select || place.control == .start)) ? 40 : 44
+                    let minHeight: Float = (kind.sticksClick && portrait && (place.control == .select || place.control == .start)) ? 40 : 44
                     XCTAssertTrue(
                         box.width >= 44 && box.height >= minHeight,
                         "\(kind) \(portrait) \(place.control): \(box)"
@@ -142,7 +142,7 @@ final class PadLayoutsTests: XCTestCase {
         // One stick, but a wide screen that no television stretches.
         let psp = padProfile(core: "nostyra_psp", systemLabel: "PSP")
         XCTAssertEqual(psp.kind, .psp)
-        XCTAssertTrue(psp.kind.hasOneStick)
+        XCTAssertTrue(psp.kind.hasLargeStick)
         XCTAssertNil(psp.displayAspect)
     }
 

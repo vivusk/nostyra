@@ -131,6 +131,13 @@ public func dualRailFrame(
     )
 }
 
+/// Names a choice that is kept for each game.
+func gameChoiceKey(_ choice: String, statesPath: String) -> String {
+    let url = URL(fileURLWithPath: statesPath)
+    let system = url.deletingLastPathComponent().lastPathComponent
+    return "\(choice):\(system)/\(url.lastPathComponent)"
+}
+
 /// The player's choice of screen sizes, for each game and each way to hold the device.
 public struct GameScreenViews {
     private let defaults: UserDefaults
@@ -138,10 +145,8 @@ public struct GameScreenViews {
 
     /// `statesPath`: the folder of the game's states, which names the system and the game.
     public init(statesPath: String, defaults: UserDefaults = .standard) {
-        let url = URL(fileURLWithPath: statesPath)
-        let system = url.deletingLastPathComponent().lastPathComponent
         self.defaults = defaults
-        self.gameKey = "screen-views:\(system)/\(url.lastPathComponent)"
+        self.gameKey = gameChoiceKey("screen-views", statesPath: statesPath)
     }
 
     public func view(portrait: Bool) -> ScreenView {

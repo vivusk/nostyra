@@ -27,6 +27,7 @@ final class GameMenuSheetViewController: UIViewController {
     private let speedSegment = UISegmentedControl(items: PlaybackSpeed.selectable.map(\.label))
     private let analogSwitch = UISwitch()
     private let lidSwitch = UISwitch()
+    private let gripRow = GameMenuGripRow()
     private var analogRowView: UIView?
 
     init(state: GameMenuState, actions: GameMenuActions) {
@@ -109,6 +110,10 @@ final class GameMenuSheetViewController: UIViewController {
                 "Close the lid", detail: "Some puzzles need it; open it again to go on",
                 lidSwitch, #selector(handleLidToggle)
             ))
+        }
+        if state.grip != nil {
+            gripRow.addTarget(self, action: #selector(handleNextGrip), for: .touchUpInside)
+            stack.addArrangedSubview(gripRow)
         }
         stack.addArrangedSubview(buildSpeedSection())
         if state.benchmarkAvailable {
@@ -492,6 +497,9 @@ final class GameMenuSheetViewController: UIViewController {
         if let closed = state.lidClosed {
             lidSwitch.isOn = closed
         }
+        if let grip = state.grip {
+            gripRow.show(grip)
+        }
     }
 
     // MARK: - Actions
@@ -572,6 +580,13 @@ final class GameMenuSheetViewController: UIViewController {
             state.lidClosed = !current
             applyState()
         }
+    }
+
+    @objc private func handleNextGrip() {
+        guard let next = state.grip?.next else { return }
+        state.grip = next
+        actions.selectGrip(next)
+        applyState()
     }
 
     @objc private func handleBenchmark() {

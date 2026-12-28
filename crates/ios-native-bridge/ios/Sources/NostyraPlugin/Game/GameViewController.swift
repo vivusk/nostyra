@@ -12,7 +12,9 @@ final class GameViewController: UIViewController {
 
     private let args: GameLaunchArgs
     private let corePath: String
-    private let profile: PadProfile
+    /// Another grip of a Wii Remote brings another pad.
+    private var profile: PadProfile
+    private let gripChoice: WiiGripChoice
     private let onLaunchResult: (Result<Void, Error>) -> Void
 
     let controls = GameControlState()
@@ -21,8 +23,7 @@ final class GameViewController: UIViewController {
     private(set) lazy var emulation = GameEmulationThread(
         args: args,
         corePath: corePath,
-        profileKind: profile.kind,
-        displayAspect: profile.displayAspect,
+        profile: profile,
         controls: controls,
         videoView: videoView,
         audio: audio
@@ -39,19 +40,11 @@ final class GameViewController: UIViewController {
             self?.controls.setBit(source: "touch:mic", bit: PadButtonBit.l3.rawValue, pressed: held)
         }
     )
-    private lazy var padOverlay = GamePadOverlayView(
-        profile: profile,
-        controls: controls,
-        onMenuTap: { [weak self] in self?.openMenu() },
-        onQuickSaveTap: { [weak self] in self?.quickSave() },
-        onQuickLoadTap: { [weak self] in self?.quickLoad() },
-        onFastForwardPress: { [weak self] in self?.pressFastForward() },
-        onFastForwardRelease: { [weak self] heldMs in self?.releaseFastForward(heldMillis: heldMs) },
-        onFastForwardCancel: { [weak self] in self?.cancelFastForward() },
-        onNextViewTap: { [weak self] in self?.showNextView() }
-    )
-    /// Only a console with a second screen has one.
-    private lazy var penView = profile.kind == .ds ? PenView(pen: controls.pen) : nil
+    private lazy var padOverlay = makePadOverlay()
+    /// Over a second screen, or over a picture that a Wii Remote points at.
+    private lazy var penView = makePenView()
+    /// Of the game's last picture; empty before the first one.
+    private var picture = PenPicture(width: 0, height: 0)
     private lazy var screenViews = GameScreenViews(statesPath: args.states)
     private lazy var rewindOverlay = GameRewindOverlay(
         onStepBack: { [weak self] completion in
@@ -89,7 +82,8 @@ final class GameViewController: UIViewController {
     ) {
         self.args = args
         self.corePath = corePath
-        self.profile = padProfile(core: args.core, systemLabel: args.systemLabel)
+        self.gripChoice = WiiGripChoice(statesPath: args.states)
+        self.profile = padProfile(core: args.core, systemLabel: args.systemLabel, grip: gripChoice.grip)
         self.onLaunchResult = onLaunchResult
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .fullScreen
@@ -132,7 +126,7 @@ final class GameViewController: UIViewController {
             controls: controls,
             isAnalogEnabled: { [weak self] in
                 guard let self else { return false }
-                return self.profile.kind.hasOneStick || self.profile.kind == .ps1 && self.emulation.analog.enabled
+                return self.profile.kind.sticksAlwaysOn || self.profile.kind == .ps1 && self.emulation.analog.enabled
             },
             onConnectionChanged: { [weak self] _ in
                 self?.view.setNeedsLayout()
@@ -203,7 +197,11 @@ final class GameViewController: UIViewController {
         videoView.frame = layout.frame.game.cgRect
         let screens = layout.frame.screens.map(\.cgRect)
         videoView.showScreens(screens.map { $0.offsetBy(dx: -videoView.frame.minX, dy: -videoView.frame.minY) })
-        penView?.frame = screens.last ?? .zero
+        if profile.grip != nil, let aspect = profile.displayAspect {
+            penView?.frame = layout.frame.picture(aspect: aspect).cgRect
+        } else {
+            penView?.frame = screens.last ?? .zero
+        }
         if let toolbarBox = layout.frame.toolbar {
             toolbar.frame = toolbarBox.cgRect
             toolbar.isHidden = false
@@ -256,6 +254,14 @@ final class GameViewController: UIViewController {
             }
         }
 
+        emulation.onPictureChanged = { [weak self] picture in
+            DispatchQueue.main.async {
+                guard let self, self.profile.grip != nil else { return }
+                self.picture = picture
+                self.penView?.picture = picture
+            }
+        }
+
         emulation.onSaveBlockedChanged = { [weak self] blocked in
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -304,6 +310,7 @@ final class GameViewController: UIViewController {
             speed: emulation.speed.base,
             analog: profile.kind == .ps1 ? emulation.analog.enabled : nil,
             lidClosed: profile.kind == .ds ? emulation.dualScreen.closed : nil,
+            grip: profile.grip,
             rewindAvailable: emulation.rewind.available,
             benchmarkAvailable: GameBenchmarkRun.isAvailable,
             benchmarkRemainingSeconds: emulation.benchmarkRemainingSeconds
@@ -340,6 +347,9 @@ final class GameViewController: UIViewController {
             },
             toggleLid: { [weak self] in
                 self?.emulation.dualScreen.closed.toggle()
+            },
+            selectGrip: { [weak self] grip in
+                self?.selectGrip(grip)
             },
             openRewind: { [weak self] in
                 self?.menuOpen = false
@@ -429,6 +439,42 @@ final class GameViewController: UIViewController {
         releaseTouches()
         let portrait = view.bounds.height >= view.bounds.width
         screenViews.choose(screenViews.view(portrait: portrait).next(portrait: portrait), portrait: portrait)
+        view.setNeedsLayout()
+    }
+
+    private func makePadOverlay() -> GamePadOverlayView {
+        GamePadOverlayView(
+            profile: profile,
+            controls: controls,
+            onMenuTap: { [weak self] in self?.openMenu() },
+            onQuickSaveTap: { [weak self] in self?.quickSave() },
+            onQuickLoadTap: { [weak self] in self?.quickLoad() },
+            onFastForwardPress: { [weak self] in self?.pressFastForward() },
+            onFastForwardRelease: { [weak self] heldMs in self?.releaseFastForward(heldMillis: heldMs) },
+            onFastForwardCancel: { [weak self] in self?.cancelFastForward() },
+            onNextViewTap: { [weak self] in self?.showNextView() }
+        )
+    }
+
+    private func makePenView() -> PenView? {
+        if profile.kind == .ds { return PenView(pen: controls.pen) }
+        guard profile.grip?.points == true else { return nil }
+        return PenView(pen: controls.pen, picture: picture, label: "Picture, touch to point")
+    }
+
+    private func selectGrip(_ grip: WiiGrip) {
+        releaseTouches()
+        gripChoice.choose(grip)
+        emulation.wiiRemote?.grip = grip
+        profile = padProfile(core: args.core, systemLabel: args.systemLabel, grip: grip)
+        padOverlay.removeFromSuperview()
+        penView?.removeFromSuperview()
+        padOverlay = makePadOverlay()
+        penView = makePenView()
+        // In the same order as in `viewDidLoad`.
+        view.insertSubview(padOverlay, aboveSubview: videoView)
+        if let penView { view.insertSubview(penView, aboveSubview: videoView) }
+        refreshSpeedUI()
         view.setNeedsLayout()
     }
 

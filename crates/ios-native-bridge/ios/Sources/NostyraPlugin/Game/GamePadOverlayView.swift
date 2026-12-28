@@ -69,43 +69,19 @@ final class GamePadOverlayView: UIView {
     }
 
     private func buildControls() {
-        if profile.kind == .ps1 {
-            let left = AnalogStickView(
-                label: "L3",
-                onMove: { [weak self] x, y in self?.controls.setTouchStick(right: false, x: x, y: y) },
-                onClick: { [weak self] pressed in
-                    self?.controls.setBit(source: "touch:l3", bit: PadButtonBit.l3.rawValue, pressed: pressed)
-                }
-            )
-            let right = AnalogStickView(
-                label: "R3",
-                onMove: { [weak self] x, y in self?.controls.setTouchStick(right: true, x: x, y: y) },
-                onClick: { [weak self] pressed in
-                    self?.controls.setBit(source: "touch:r3", bit: PadButtonBit.r3.rawValue, pressed: pressed)
-                }
-            )
-            stickL = left
-            stickR = right
-            addSubview(left)
-            addSubview(right)
-        } else if profile.kind.hasOneStick {
-            let stick = AnalogStickView(
-                label: "",
-                onMove: { [weak self] x, y in self?.controls.setTouchStick(right: false, x: x, y: y) }
-            )
-            stick.isAnalogEnabled = true
-            stickL = stick
-            addSubview(stick)
-        }
-
         for control in profile.controls {
             switch control {
-            case .dpad, .stickL, .stickR:
+            case .dpad:
                 continue
+            case .stickL:
+                stickL = addStick(control, click: .l3)
+            case .stickR:
+                stickR = addStick(control, click: .r3)
             default:
                 let view = PadButtonView(
                     control: control,
                     label: control.label(for: profile.kind),
+                    spokenLabel: control.spokenLabel(for: profile.kind),
                     accent: profile.accent,
                     symbolName: control.symbolName
                 )
@@ -113,6 +89,25 @@ final class GamePadOverlayView: UIView {
                 addSubview(view)
             }
         }
+    }
+
+    private func addStick(_ control: PadControl, click: PadButtonBit) -> AnalogStickView {
+        let kind = profile.kind
+        let onClick: (Bool) -> Void = { [weak self] pressed in
+            self?.controls.setBit(source: "touch:\(click)", bit: click.rawValue, pressed: pressed)
+        }
+        let stick = AnalogStickView(
+            label: control.label(for: kind),
+            spokenLabel: control.spokenLabel(for: kind),
+            labelColor: control.color(for: kind),
+            onMove: { [weak self] x, y in
+                self?.controls.setTouchStick(right: control == .stickR, x: x, y: y)
+            },
+            onClick: kind.sticksClick ? onClick : nil
+        )
+        stick.isAnalogEnabled = kind.sticksAlwaysOn
+        addSubview(stick)
+        return stick
     }
 
     func showAnalog(_ enabled: Bool) {

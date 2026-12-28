@@ -24,6 +24,8 @@ public enum PadControl: CaseIterable, Equatable, Hashable, Sendable {
     case cDown
     case cLeft
     case cRight
+    /// The Wii Remote's own button, and not the click of a stick.
+    case home
 
     public var label: String {
         switch self {
@@ -50,6 +52,7 @@ public enum PadControl: CaseIterable, Equatable, Hashable, Sendable {
         case .cDown: return "C down"
         case .cLeft: return "C left"
         case .cRight: return "C right"
+        case .home: return "Home"
         }
     }
 
@@ -70,29 +73,8 @@ public enum PadControl: CaseIterable, Equatable, Hashable, Sendable {
         case .cDown: return PadButtonBit.cDown.rawValue
         case .cLeft: return PadButtonBit.cLeft.rawValue
         case .cRight: return PadButtonBit.cRight.rawValue
+        case .home: return PadButtonBit.r3.rawValue
         default: return nil
-        }
-    }
-
-    public func label(for kind: PadKind) -> String {
-        switch (kind, self) {
-        case (.ps1, .l): return "L1"
-        case (.ps1, .r): return "R1"
-        case (.ps1, .x), (.psp, .x): return "△"
-        case (.ps1, .y), (.psp, .y): return "□"
-        case (.ps1, .a), (.psp, .a): return "○"
-        case (.ps1, .b), (.psp, .b): return "×"
-        case (.n64, .l2): return "Z"
-        case (.n64, .b): return "A"
-        case (.n64, .y): return "B"
-        // A RetroPad has the letters of the SNES, on other sides than here.
-        case (.dreamcast, .l2): return "L"
-        case (.dreamcast, .r2): return "R"
-        case (.dreamcast, .x): return "Y"
-        case (.dreamcast, .y): return "X"
-        case (.dreamcast, .a): return "B"
-        case (.dreamcast, .b): return "A"
-        default: return label
         }
     }
 
@@ -167,11 +149,15 @@ extension Zone {
 /// `portrait`: the controls are below the picture. `view` matters to consoles with two screens.
 public func padLayout(kind: PadKind, portrait: Bool, view: ScreenView = .equal) -> [Placement] {
     switch kind {
-    case .ps1: return playStationLayout(portrait: portrait)
+    case .ps1, .ps2: return playStationLayout(portrait: portrait)
     case .ds: return dualScreenLayout(below: portrait, view: view)
     case .n64: return nintendo64Layout(below: portrait)
     case .dreamcast: return dreamcastLayout(below: portrait)
     case .psp: return pspLayout(below: portrait)
+    case .gameCube: return gameCubeLayout(below: portrait)
+    case .wiiNunchuk: return wiiUprightLayout(below: portrait, nunchuk: true)
+    case .wiiRemote: return wiiUprightLayout(below: portrait, nunchuk: false)
+    case .wiiSideways: return wiiSidewaysLayout(below: portrait)
     case .snes: break
     }
     let p = Zone.portrait

@@ -1,8 +1,18 @@
 import Foundation
 
-/// Pixels of the lower screen of a Nintendo DS.
-public let penWidth = 256
-public let penHeight = 192
+/// Size in pixels of what a finger touches.
+public struct PenPicture: Equatable, Sendable {
+    public let width: Int
+    public let height: Int
+
+    /// The lower screen of a Nintendo DS.
+    public static let dualScreen = PenPicture(width: 256, height: 192)
+
+    public init(width: Int, height: Int) {
+        self.width = width
+        self.height = height
+    }
+}
 
 public struct PenPixel: Equatable, Sendable {
     public let x: Int32
@@ -13,13 +23,27 @@ public struct PenPixel: Equatable, Sendable {
         self.y = y
     }
 
-    /// The pixel under a finger in a view of this size; a finger beside it stays at the edge.
-    public init(x: Double, y: Double, width: Double, height: Double) {
+    /// The pixel under a finger in a view of this size, which shows `picture`; a finger beside
+    /// it stays at the edge.
+    public init(x: Double, y: Double, width: Double, height: Double, picture: PenPicture = .dualScreen) {
         func pixel(_ at: Double, _ size: Double, _ pixels: Int) -> Int32 {
             guard size > 0, at.isFinite else { return 0 }
-            return Int32(max(0, min((at / size * Double(pixels)).rounded(.down), Double(pixels - 1))))
+            return Int32(max(0, min((at / size * Double(pixels)).rounded(.down), Double(max(pixels, 1) - 1))))
         }
-        self.init(x: pixel(x, width, penWidth), y: pixel(y, height, penHeight))
+        self.init(x: pixel(x, width, picture.width), y: pixel(y, height, picture.height))
+    }
+}
+
+extension ScreenFrame {
+    /// Where a picture of this shape lies in the area of the game; beside it are black bars.
+    public func picture(aspect: Float) -> Box {
+        let fit = gameFrameBounds(
+            frameWidth: 1, frameHeight: 1, viewWidth: game.width, viewHeight: game.height, displayAspect: aspect
+        )
+        return Box(
+            left: game.left + fit.left, top: game.top + fit.top,
+            right: game.left + fit.right, bottom: game.top + fit.bottom
+        )
     }
 }
 

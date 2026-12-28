@@ -37,11 +37,12 @@ final class NintendoGeometryTests: XCTestCase {
     private let windows = [Display(393, 420, 0, 30, 0, 0), Display(393, 320), Display(570, 720)]
 
     private func layout(
-        _ core: String, _ display: Display, _ view: ScreenView = .equal, hidden: Bool = false
+        _ core: String, _ display: Display, _ view: ScreenView = .equal, hidden: Bool = false, grip: WiiGrip? = nil
     ) -> GameScreenLayout {
         GameScreenLayout.compute(
             width: display.width, height: display.height, safe: display.safe, gestures: display.safe, density: 1,
-            profile: padProfile(core: core, systemLabel: nil), view: view, touchControlsHidden: hidden
+            profile: padProfile(core: core, systemLabel: grip.map { _ in "Wii" }, grip: grip ?? .nunchuk),
+            view: view, touchControlsHidden: hidden
         )
     }
 
@@ -64,12 +65,31 @@ final class NintendoGeometryTests: XCTestCase {
     }
 
     func testControlsWithOneStickStayOutsideTheGame() {
-        for (core, display) in ["nostyra_n64", "nostyra_dreamcast", "nostyra_psp"].flatMap({ core in
-            (phones + tablets + windows).map { (core, $0) }
-        }) {
-            let layout = layout(core, display)
-            XCTAssertTrue(layout.frame.screens.isEmpty)
-            assertControls("\(core) \(display)", display, layout, [layout.frame.game])
+        let cores = ["nostyra_n64", "nostyra_dreamcast", "nostyra_psp", "nostyra_gamecube"]
+        let games: [(String, WiiGrip?)] = cores.map { ($0, nil) } + WiiGrip.allCases.map { ("nostyra_gamecube", $0) }
+        for (core, grip) in games {
+            for display in phones + tablets + windows {
+                let layout = layout(core, display, grip: grip)
+                XCTAssertTrue(layout.frame.screens.isEmpty)
+                assertControls("\(core) \(String(describing: grip)) \(display)", display, layout, [layout.frame.game])
+            }
+        }
+    }
+
+    /// Under the finger that points lies the picture alone, without its black bars.
+    func testAWiiRemotePointsAtTheWholePictureAndNothingElse() {
+        for display in phones + tablets + windows {
+            for (hidden, grip) in [(false, WiiGrip.nunchuk), (false, .remote), (true, .remote)] {
+                let layout = layout("nostyra_gamecube", display, hidden: hidden, grip: grip)
+                let game = layout.frame.game
+                let picture = layout.frame.picture(aspect: 16.0 / 9.0)
+                let name = "\(display) \(grip)"
+                XCTAssertEqual(picture.width, picture.height * 16 / 9, accuracy: 0.01, name)
+                XCTAssertTrue(isIn(picture, game), name)
+                XCTAssertTrue(abs(picture.width - game.width) < 0.01 || abs(picture.height - game.height) < 0.01, name)
+                XCTAssertEqual(picture.left - game.left, game.right - picture.right, accuracy: 0.01, name)
+                XCTAssertEqual(picture.top - game.top, game.bottom - picture.bottom, accuracy: 0.01, name)
+            }
         }
     }
 

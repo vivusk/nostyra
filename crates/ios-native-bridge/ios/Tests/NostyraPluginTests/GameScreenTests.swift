@@ -13,7 +13,7 @@ final class GameScreenTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("screen-views:nds/\(root.lastPathComponent)") {
+        for key in UserDefaults.standard.dictionaryRepresentation().keys where key.contains(root.lastPathComponent) {
             UserDefaults.standard.removeObject(forKey: key)
         }
         try? FileManager.default.removeItem(at: root)
@@ -21,16 +21,18 @@ final class GameScreenTests: XCTestCase {
 
     private var states: String { root.appendingPathComponent("nds/\(root.lastPathComponent)").path }
 
-    private func open(_ core: String, _ ext: String) async throws -> GameViewController {
+    func open(
+        _ core: String, _ ext: String, label: String? = nil, program: String = "nostyra-test"
+    ) async throws -> GameViewController {
         let rom = root.appendingPathComponent("content.\(ext)")
         if !FileManager.default.fileExists(atPath: rom.path) {
-            let source = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "nostyra-test", withExtension: ext))
+            let source = try XCTUnwrap(Bundle(for: Self.self).url(forResource: program, withExtension: ext))
             try FileManager.default.copyItem(at: source, to: rom)
         }
         let name = "\(core)_libretro"
         let library = try XCTUnwrap(Bundle.main.privateFrameworksURL).appendingPathComponent("\(name).framework/\(name)")
         let args = GameLaunchArgs(
-            core: core, systemLabel: ext, autoSave: false, rom: rom.path,
+            core: core, systemLabel: label ?? ext, autoSave: false, rom: rom.path,
             system: root.appendingPathComponent("system").path, save: root.appendingPathComponent("save").path,
             journal: root.appendingPathComponent("journal").path, states: states
         )
@@ -45,12 +47,12 @@ final class GameScreenTests: XCTestCase {
         return game
     }
 
-    private func close(_ game: GameViewController) async throws {
+    func close(_ game: GameViewController) async throws {
         game.emulation.requestExit()
         try await wait("the game did not end") { game.presentingViewController == nil }
     }
 
-    private func wait(_ message: String, _ check: () -> Bool) async throws {
+    func wait(_ message: String, _ check: @escaping () -> Bool) async throws {
         for _ in 0..<300 {
             if check() { return }
             try await Task.sleep(nanoseconds: 50_000_000)
@@ -59,7 +61,7 @@ final class GameScreenTests: XCTestCase {
         throw CancellationError()
     }
 
-    private func views<T: UIView>(_ type: T.Type, in view: UIView) -> [T] {
+    func views<T: UIView>(_ type: T.Type, in view: UIView) -> [T] {
         ((view as? T).map { [$0] } ?? []) + view.subviews.flatMap { views(type, in: $0) }
     }
 
@@ -70,9 +72,11 @@ final class GameScreenTests: XCTestCase {
 
     private func portrait(_ game: GameViewController) -> Bool { game.view.bounds.height >= game.view.bounds.width }
 
+    private func pressSizeButton(_ game: GameViewController) throws { try press(.screenSize, game) }
+
     /// The button in the toolbar, or the one among the controls.
-    private func pressSizeButton(_ game: GameViewController) throws {
-        let label = PadControl.screenSize.label
+    func press(_ control: PadControl, _ game: GameViewController) throws {
+        let label = control.label
         let toolbar = try XCTUnwrap(views(GameToolbarView.self, in: game.view).first)
         if !toolbar.isHidden {
             let button = try XCTUnwrap(views(UIButton.self, in: toolbar).first { $0.accessibilityLabel == label })
@@ -148,12 +152,12 @@ final class GameScreenTests: XCTestCase {
     /// On the narrowest iPhones too.
     func testLidRowShowsItsWholeText() throws {
         let state = GameMenuState(
-            label: "NDS", slot: 0, slotSaved: false, speed: .normal, analog: nil, lidClosed: false,
+            label: "NDS", slot: 0, slotSaved: false, speed: .normal, analog: nil, lidClosed: false, grip: nil,
             rewindAvailable: false, benchmarkAvailable: false, benchmarkRemainingSeconds: nil
         )
         let actions = GameMenuActions(
             resume: {}, save: {}, load: {}, pickSlot: {}, selectSpeed: { _ in }, toggleAnalog: {}, toggleLid: {},
-            openRewind: {}, startBenchmark: {}, exit: {}
+            selectGrip: { _ in }, openRewind: {}, startBenchmark: {}, exit: {}
         )
         let menu = GameMenuSheetViewController(state: state, actions: actions)
         for width in [375, 320] {

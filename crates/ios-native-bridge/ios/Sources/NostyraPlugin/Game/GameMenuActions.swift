@@ -5,7 +5,7 @@ import NostyraGameLogic
 #endif
 
 /// Current state rendered by `GameMenuSheetViewController`.
-/// `nil`: the pad has no analog mode, or the console no lid.
+/// `nil`: the pad has no analog mode, the console no lid or no Wii Remote.
 struct GameMenuState {
     var label: String?
     var slot: Int32
@@ -13,6 +13,7 @@ struct GameMenuState {
     var speed: PlaybackSpeed
     var analog: Bool?
     var lidClosed: Bool?
+    var grip: WiiGrip?
     var rewindAvailable: Bool
     var benchmarkAvailable: Bool
     var benchmarkRemainingSeconds: TimeInterval?
@@ -27,6 +28,7 @@ struct GameMenuActions {
     let selectSpeed: (PlaybackSpeed) -> Void
     let toggleAnalog: () -> Void
     let toggleLid: () -> Void
+    let selectGrip: (WiiGrip) -> Void
     let openRewind: () -> Void
     let startBenchmark: () -> Void
     let exit: () -> Void
