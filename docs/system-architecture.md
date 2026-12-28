@@ -1155,7 +1155,7 @@ their artwork files first**, or a reused id would show another game's art.
   the DAT name / region / metadata (title stays the file stem, as for disc serial matches); rematch uses the
   stored serial. Metadat is
   joined via `DatEntry.metadata_crc32` (the headered `.nes` CRC of the game name). DAT + metadat load
-  lazily per system (`game_library::SystemCatalogs`); startup warms the systems already in the library.
+  lazily per system (`game_library::SystemCatalogs`); one instance is shared by the jobs that need it (scan, reading hashes, metadata) and freed with the last of them (`shared_catalogs.rs`). Startup loads only the systems that have games without metadata.
 - **Two-pass scan** (`scan_library`): pass A walks every folder and flags vanished files missing, pass B
   hashes/upserts per folder — a file moved between folders relinks whatever the folder order (M17: DAT-pending
   `.bin` files join pass A's present set and are resolved at the start of pass B, see above). A missing
@@ -1418,6 +1418,13 @@ their artwork files first**, or a reused id would show another game's art.
     (`GET_SAVE_DIRECTORY`): `User/GC/<region>/Card A/` (GCI folder), `User/Wii/` (NAND), `User/Cache/Shaders/`.
     `dolphin_cheats_import=disabled` (else `<data>/cheats/` litter). Stale-staging cleanup never touches
     `User/**`.
+  - *Contents of `.state` files (2026-12-28)*: `ipc_protocol::packed_state`, used by the runner, the phones and
+    the web player for our own cores: 8 bytes `NSTATEZ\x01`, the length of the core's bytes as u64 LE, then one LZ4
+    block (`lz4_flex`). A state that does not shrink, and every file of an older version, is the plain bytes.
+    Length, CRC and the core's cap in the sidecar and the registry are those of the core's bytes, so an older version
+    refuses a packed file as damaged. LZ4 packs real states of the later consoles to between a twentieth and two
+    fifths of their size; a PlayStation 2 state takes about 30 ms on the M4 Pro, where deflate takes 145 ms for almost the
+    same size. EmulatorJS's `web-*` states and the beta container of the phones stay as they were.
   - *States + guard (all cores)*: `StateSidecar` gained optional `state_len`, `state_crc32` and `content_tag`
     (serde defaults; old sidecars load unchecked). Every save stamps them; every load runs
     `state_file_guard.rs`: core name → version (lenient: warn; `CoreSpec.strict_state_version`: refuse "made

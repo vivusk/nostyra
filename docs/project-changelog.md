@@ -4,6 +4,9 @@
 - Branch model: `dev` (local work) → `main` (one commit per release, pushed with tag). `scripts/release.ps1 <version>` creates the release commit with dev's exact tree + annotated tag; never pushes. Guide: `docs/deployment-guide.md`. Repo: https://github.com/vivusk/nostyra.
 
 ## [Unreleased]
+- perf(save-states): Save states are packed with LZ4, on desktop, phones and in Nostyra Online, those of the released cores on desktop included. A PlayStation 2 state takes about 21 MB instead of 51, a Wii state 27 instead of 100, a Nintendo 64 state 1 instead of 17, so cloud saves move far less. Older states load; versions before 0.8.0 call the new ones damaged.
+- perf(launcher): The game databases are in memory only while games are identified, and startup loads only those of systems that have games without metadata.
+- build(macos): The app carries no local symbols; they are kept beside the DMG for crash reports.
 - feat(own-cores): **Wii and PlayStation 2 games play on phones and in Nostyra Online, too, and GameCube games on iPhone and iPad**, so every platform has the same 20 systems. Our cores are the only ones for them there (experimental). iOS allows no translated code: only light games can reach full speed. Saves of Wii games and the PlayStation 2 card sync with phones; save states stay on the device. The entries below that keep these systems to some platforms were written before this change.
 - feat(mobile): Touch controls for the PlayStation 2, and for the Wii Remote with a Nunchuk, alone and sideways, or a GameCube controller. The pause menu changes between them and keeps the choice for each game. A finger on the picture points.
 - feat(web): In Wii games the mouse points, and a button in the bar changes how the Remote is held; the choice is kept for the game, where the desktop app keeps it, too.

@@ -435,6 +435,8 @@ Known limits:
     `.before-import-…` and open the game once with Nostyra NES, which writes both files again.
 - **Older desktop versions of Nostyra** do not know the Nostyra cores' save states. They sync them like any other
   file, also with **Also sync save states** off, and cannot load them.
+- **Versions before 0.8.0 call a save state of a newer version damaged**, also one of the released cores: the files
+  are packed now. Update Nostyra on every device that you sync. States made by older versions still load.
 
 ### Gameplay settings (config files)
 

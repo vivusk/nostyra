@@ -695,7 +695,9 @@ locally with `scripts/build-ios-release.sh` and upload them by hand (see
 Developer ID, has Apple notarize it and packs `dist/Nostyra-<version>-macos-universal.dmg`; its header lists
 the one-time setup. The runner sits in `Contents/MacOS`, Nostyra's own cores in `Contents/Frameworks`. The
 script signs each core before the app, stops when a core is missing or not universal, and loads every core
-once per architecture the Mac can run.
+once per architecture the Mac can run. It takes the local symbols out of the app (about 30 MB) and keeps the
+binaries with them in `dist/Nostyra-<version>-macos-symbols.zip`: needed to read a crash report of that release,
+not to be published.
 
 `Contents/Resources/licenses` holds the same licence texts as `licenses\` of the Windows zip.
 `scripts/generate-macos-notices.sh` writes them (needs cargo-about 0.9.2), and the release stops when one is

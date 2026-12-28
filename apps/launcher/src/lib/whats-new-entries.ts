@@ -107,6 +107,19 @@ export const RELEASE_NEWS: ReleaseNews = {
       ],
     },
     {
+      id: "small-states",
+      kind: "improved",
+      title: "Much smaller save states",
+      summary: "They take less space, and cloud saves have less to send.",
+      details: [
+        "Save states are packed now. In our tests a Wii state shrank from 100 MB to 27 MB, and one of the Nintendo 64 from 17 MB to 1 MB.",
+        { text: "This also goes for the cores that you download.", only: ["desktop"] },
+        { text: "States of the cores that are not our own stay as they were.", only: ["web"] },
+        "Your older save states still load, and become smaller when you save to the slot again.",
+        "Nostyra 0.7.1 and older cannot open the new ones and call them damaged. Update it on every device that shares your saves.",
+      ],
+    },
+    {
       id: "quick-scan",
       kind: "improved",
       title: "Large games appear at once",
