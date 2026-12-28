@@ -112,18 +112,31 @@ class OwnCoresTest {
         }
     }
 
+    /** The PlayStation 2 draws on a thread of its own: only a picture that had time to be drawn is
+     *  the one of its field. */
+    private fun nextPicture(ext: String): IntArray? {
+        if (ext == "ps2") {
+            GameSession.nativeFrame(0, true, true)
+            Thread.sleep(100)
+        }
+        return GameSession.nativeFrame(0, true, true)
+    }
+
+    /** The test program of the PlayStation 2 never touches the sound chip. */
     @Test fun everySystemRendersAndRestoresAState() {
         for ((ext, core) in systems) {
             val directory = File(root, ext)
             session(directory, core, ext, frames = 120) {
                 assertTrue("$ext did not render", GameSession.nativeFrame(0, true, true)?.isNotEmpty() == true)
-                assertTrue("$ext made no sound", GameSession.nativeAudio().isNotEmpty())
+                assertTrue("$ext made no sound", ext == "ps2" || GameSession.nativeAudio().isNotEmpty())
                 assertEquals(ext, 9, GameSession.nativeStateSlotRange())
                 assertEquals(ext, 2, GameSession.nativeState(1, false))
-                val next = GameSession.nativeFrame(0, true, true)
+                val next = nextPicture(ext)
                 repeat(30) { GameSession.nativeFrame(0, true, true) }
                 assertEquals(ext, 2, GameSession.nativeState(1, true))
-                assertArrayEquals("$ext went on from another moment", next, GameSession.nativeFrame(0, true, true))
+                // Drawn beside the game, the picture from before the load may still come first.
+                val isBack = (0 until if (ext == "ps2") 10 else 1).any { nextPicture(ext).contentEquals(next) }
+                assertTrue("$ext went on from another moment", isBack)
                 assertEquals(ext, ext == "sfc", GameSession.nativeRewindEnable(32))
             }
             for (name in listOf("nostyra-slot1.state", "nostyra-slot1.json")) {

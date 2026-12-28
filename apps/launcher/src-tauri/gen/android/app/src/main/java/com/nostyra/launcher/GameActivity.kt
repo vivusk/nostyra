@@ -22,6 +22,9 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
+/** What a thread gets otherwise is little for our cores of the later consoles. */
+private const val STACK_BYTES = 8L * 1024 * 1024
+
 /** A Surface and audio track owned independently of the launcher WebView. */
 class GameActivity : Activity(), SurfaceHolder.Callback {
     companion object {
@@ -112,7 +115,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         @Suppress("UNCHECKED_CAST") val args = values as List<String>
         if (firstActivity) {
             intent.getStringExtra("patchNotice")?.let { showError(it) }
-            worker = Thread({ runGame(args) }, "nostyra-emulation").also { it.start() }
+            worker = Thread(null, { runGame(args) }, "nostyra-emulation", STACK_BYTES).also { it.start() }
         }
     }
 
