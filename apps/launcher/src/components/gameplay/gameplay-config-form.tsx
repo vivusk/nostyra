@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { capabilities } from "../../backend";
+import { capabilities, edition } from "../../backend";
 import type { CoreDefault, GameplayConfig, GameplayConfigKey } from "../../api/tauri-commands-gameplay";
 import { baseChoices, coreDefaultsLabel, valueLabel, type Choice } from "./gameplay-config-choices";
 import { SegmentedControl, SelectControl } from "./gameplay-setting-controls";
@@ -22,6 +22,13 @@ interface GameplayConfigFormProps {
   onChange: (key: GameplayConfigKey, value: GameplayValue | null) => void;
 }
 
+/** Only the desktop runner also saves during play. The systems with 3 minutes are
+ *  `system_catalog::LARGE_STATE_SYSTEMS`. */
+const RESUME_POINT_HELP =
+  edition === "web"
+    ? "When you exit a game, for Continue"
+    : "On exit and every minute of play (3 min on PSP, Dreamcast, PlayStation 2, GameCube, Wii), for Continue";
+
 const ALL_ROWS: { key: GameplayConfigKey; label: string; help?: string; control: "select" | "segmented" | "toggle" }[] = [
   { key: "video.start_fullscreen", label: "Start games in fullscreen", help: "Use the fullscreen shortcut (F11 by default) to switch modes while playing", control: "toggle" },
   { key: "video.shader", label: "Shader", control: "select" },
@@ -30,7 +37,7 @@ const ALL_ROWS: { key: GameplayConfigKey; label: string; help?: string; control:
   { key: "rewind.enabled", label: "Rewind", help: "Hold the Rewind shortcut in game (Backspace or LT / L2 by default)", control: "toggle" },
   { key: "rewind.buffer_mb", label: "Rewind memory", control: "select" },
   { key: "resume.mode", label: "Resume", help: "On Play: ask to continue, always continue, or always start fresh", control: "segmented" },
-  { key: "resume.auto_save", label: "Save resume point", help: "On exit and every minute of play (3 min on PSP, Dreamcast, GameCube, Wii), for Continue", control: "toggle" },
+  { key: "resume.auto_save", label: "Save resume point", help: RESUME_POINT_HELP, control: "toggle" },
 ];
 
 /** Rows supported by this edition's player. */

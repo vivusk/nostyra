@@ -22,8 +22,8 @@ export function PlayOnlineDesktopOnlyDialog({ onClose }: { onClose: () => void }
           Play online
         </h2>
         <p className="m-0 text-sm text-text-soft">
-          Online co-op is available in the Nostyra desktop app only. Download Nostyra for Windows to host a room or
-          join your friends with a room code.
+          Online co-op is available in the Nostyra desktop app only. Download Nostyra for Windows or macOS to
+          host a room or join your friends with a room code.
         </p>
         <div className="flex justify-end gap-3">
           <button type="button" onClick={onClose} className={`${BUTTON} border-0 bg-transparent text-text-soft hover:text-white`}>

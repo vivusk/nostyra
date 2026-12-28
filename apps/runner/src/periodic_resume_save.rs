@@ -1,6 +1,6 @@
 //! Periodic resume point: while a game runs, the `auto` pseudo-slot is also saved
 //! every minute of wall-clock time (every 3 minutes on systems with large states:
-//! PSP, Dreamcast, GameCube, Wii), so a crash, kill or power loss loses at most that
+//! PSP, Dreamcast, PlayStation 2, GameCube, Wii), so a crash, kill or power loss loses at most that
 //! much. Wall-clock, not frames: fast-forward must not save more often. Checked only
 //! while frames run (never under the pause menu; a point overdue there is saved on
 //! the first redraw after it closes). Same switch and minimum as the exit save
