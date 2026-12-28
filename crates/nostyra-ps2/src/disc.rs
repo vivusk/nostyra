@@ -1,6 +1,8 @@
 //! The files of a disc.
 
 use disc_image::disc_sector_reader::{open_data_track, DiscReader};
+use disc_image::is_m3u_ext;
+use disc_image::m3u_playlist::playlist_entries;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -37,9 +39,16 @@ fn plain(path: &str) -> String {
 }
 
 impl Disc {
+    /// Of a playlist the first disc.
     pub fn open(path: &Path) -> Result<Self, String> {
-        let reader = open_data_track(path).map_err(|e| e.to_string())?;
-        Self::with_reader(reader)
+        let extension = path.extension().and_then(|e| e.to_str());
+        let reader = if extension.is_some_and(is_m3u_ext) {
+            // There is always one.
+            playlist_entries(path).and_then(|discs| open_data_track(&discs[0]))
+        } else {
+            open_data_track(path)
+        };
+        Self::with_reader(reader.map_err(|e| e.to_string())?)
     }
 
     pub fn with_reader(reader: Box<dyn DiscReader>) -> Result<Self, String> {
@@ -134,4 +143,54 @@ impl Disc {
 
 fn long(bytes: &[u8]) -> u32 {
     u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use content_file_source::{with_source, ContentFile, ContentFileSource};
+    use std::io;
+    use std::rc::Rc;
+
+    const FILES: [(&str, &[u8]); 2] = [
+        ("Game.m3u", b"# two discs\none.iso\ntwo.iso\n"),
+        (
+            "one.iso",
+            include_bytes!("../../../test-assets/roms/nostyra-test-ps2.iso"),
+        ),
+    ];
+
+    struct Folder;
+
+    impl Folder {
+        fn file(path: &Path) -> io::Result<&'static [u8]> {
+            let found = FILES.iter().find(|(name, _)| path == Path::new(name));
+            found
+                .map(|(_, data)| *data)
+                .ok_or_else(|| io::ErrorKind::NotFound.into())
+        }
+    }
+
+    impl ContentFileSource for Folder {
+        fn open(&self, path: &Path) -> io::Result<ContentFile> {
+            Ok(Box::new(io::Cursor::new(Self::file(path)?)))
+        }
+
+        fn len(&self, path: &Path) -> io::Result<u64> {
+            Ok(Self::file(path)?.len() as u64)
+        }
+
+        fn is_file(&self, path: &Path) -> bool {
+            Self::file(path).is_ok()
+        }
+    }
+
+    #[test]
+    fn a_playlist_opens_its_first_disc() {
+        with_source(Rc::new(Folder), || {
+            let mut disc = Disc::open(Path::new("Game.m3u")).expect("the first disc");
+            assert!(disc.boot_path().is_some());
+            assert!(Disc::open(Path::new("two.iso")).is_err());
+        });
+    }
 }

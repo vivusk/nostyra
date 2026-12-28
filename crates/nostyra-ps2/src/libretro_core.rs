@@ -30,7 +30,7 @@ impl Machine for Player {
             Ok(version) => version,
             Err(_) => c"",
         };
-    const EXTENSIONS: &'static CStr = c"iso|chd|cso|cue|bin|elf";
+    const EXTENSIONS: &'static CStr = c"iso|chd|cso|zso|cue|bin|m3u|elf";
     const BUTTONS: c_uint = 16;
 
     const LOADS_BY_PATH: bool = true;
