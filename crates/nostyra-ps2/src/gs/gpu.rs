@@ -147,6 +147,11 @@ impl Gpu {
         let info = adapter.get_info();
         let descriptor = wgpu::DeviceDescriptor {
             label: Some("nostyra-ps2"),
+            required_limits: wgpu::Limits {
+                // Old Apple chips and the iOS simulator have one less than the default.
+                max_inter_stage_shader_variables: adapter.limits().max_inter_stage_shader_variables,
+                ..Default::default()
+            },
             ..Default::default()
         };
         let device = adapter.request_device(&descriptor).await;

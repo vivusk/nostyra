@@ -109,6 +109,8 @@ impl Gpu {
             label: Some("nostyra-gamecube"),
             required_limits: wgpu::Limits {
                 max_buffer_size: adapter.limits().max_buffer_size,
+                // Old Apple chips and the iOS simulator have one less than the default.
+                max_inter_stage_shader_variables: adapter.limits().max_inter_stage_shader_variables,
                 ..Default::default()
             },
             ..Default::default()
