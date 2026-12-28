@@ -112,7 +112,7 @@ Systems not in the table stay on their current libretro cores. "In the apps, exp
 - Tailwind for styling; design tokens in one theme file.
 - All interactive elements must be focusable (keyboard now; Big Picture spatial navigation later — deferred, Later).
 - Routing: state-based route stack in `src/navigation/` (`navigate` replaces the root for sidebar
-  pages, pushes Detail; `back`); no router library. Page-level view state that must survive Back
+  pages, pushes Detail and an entry of What's New; `back`); no router library. Page-level view state that must survive Back
   (Library search/sort/filter/scroll) lives in the navigation provider. The settings route takes
   an optional `category` (`{ page: "settings"; category? }` is the deep link; no URL); the last
   category opened is remembered in `localStorage` via `navigation/settings-category-memory.ts`.

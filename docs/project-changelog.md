@@ -4,6 +4,7 @@
 - Branch model: `dev` (local work) → `main` (one commit per release, pushed with tag). `scripts/release.ps1 <version>` creates the release commit with dev's exact tree + annotated tag; never pushes. Guide: `docs/deployment-guide.md`. Repo: https://github.com/vivusk/nostyra.
 
 ## [Unreleased]
+- feat(launcher): **What's New**, below Home, lists what changed since the last release; an entry opens a page that explains it. Each edition shows only its own changes. The bar at the bottom of phones has the names below the icons, so that four fit.
 - feat(own-cores): **Nostyra's own cores play by default**, on desktop, phones and in Nostyra Online; the released core of each system can be chosen instead. A core that the user chose before stays chosen. Without a choice, in-game saves go on in our core (not those of PPSSPP, which are encrypted), and save states wait for the other core.
 - feat(launcher): The core can be chosen where a game is played: on the game's page and in the window that Play opens, with a notice that our core is still being tested and which core to turn to if the game does not run. Play opens that window without a resume point, too, unless resuming is set to "never" or "always"; with "always" it asks when only the other core has save states of the game.
 - feat(nostyra-ps2): A game without a memory card starts with a copy of PCEE2's, so that its saves are there.

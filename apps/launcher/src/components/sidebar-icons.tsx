@@ -45,3 +45,19 @@ export function SettingsIcon() {
     </svg>
   );
 }
+
+export function WhatsNewIcon() {
+  return (
+    <svg {...strokeProps}>
+      <path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function ChevronRightIcon() {
+  return (
+    <svg {...strokeProps} className="shrink-0 text-muted">
+      <path d="M9 6l6 6-6 6" />
+    </svg>
+  );
+}

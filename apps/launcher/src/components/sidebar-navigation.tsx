@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { LibrarySystem } from "../api/tauri-commands-systems";
 import type { RootPage } from "../navigation/route-types";
-import { HomeIcon, LibraryIcon, NostyraLogoMark, SettingsIcon } from "./sidebar-icons";
+import { HomeIcon, LibraryIcon, NostyraLogoMark, SettingsIcon, WhatsNewIcon } from "./sidebar-icons";
 
 interface SidebarNavigationProps {
   /** Highlighted root page; `null` on Detail. */
@@ -42,6 +42,10 @@ export function SidebarNavigation({
       <NavButton active={currentPage === "home"} onClick={() => onNavigate("home")}>
         <HomeIcon />
         Home
+      </NavButton>
+      <NavButton active={currentPage === "whats-new"} onClick={() => onNavigate("whats-new")}>
+        <WhatsNewIcon />
+        What's New
       </NavButton>
       <NavButton active={currentPage === "library"} onClick={() => onNavigate("library")}>
         <LibraryIcon />
@@ -99,7 +103,7 @@ function NavButton({ active, className = "", isCurrentPage = active, disabled = 
       disabled={disabled}
       aria-current={isCurrentPage ? "page" : undefined}
       onClick={onClick}
-      className={`flex min-h-11 flex-1 items-center justify-center gap-2 rounded-control border-0 bg-transparent px-2 py-2 text-left font-body text-xs font-medium md:w-full md:flex-none md:justify-start md:gap-3.5 md:px-3.5 md:py-3 md:text-[15px] tablet:w-[72px] tablet:flex-none tablet:flex-col tablet:justify-center tablet:gap-1 tablet:bg-transparent tablet:px-0 tablet:py-1 tablet:text-xs tablet:hover:bg-transparent tablet:[&>svg]:box-content tablet:[&>svg]:rounded-2xl tablet:[&>svg]:px-[18px] tablet:[&>svg]:py-1.5 ${stateClasses} ${className}`}
+      className={`flex min-h-11 flex-1 flex-col items-center justify-center gap-1 rounded-control border-0 bg-transparent px-1 py-1.5 text-left font-body text-xs font-medium whitespace-nowrap md:w-full md:flex-none md:flex-row md:justify-start md:whitespace-normal md:gap-3.5 md:px-3.5 md:py-3 md:text-[15px] tablet:w-[72px] tablet:flex-none tablet:flex-col tablet:justify-center tablet:gap-1 tablet:bg-transparent tablet:px-0 tablet:py-1 tablet:text-xs tablet:hover:bg-transparent tablet:[&>svg]:box-content tablet:[&>svg]:rounded-2xl tablet:[&>svg]:px-[18px] tablet:[&>svg]:py-1.5 ${stateClasses} ${className}`}
     >
       {children}
     </button>

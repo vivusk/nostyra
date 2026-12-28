@@ -744,8 +744,8 @@ in the devtools console to insert fake games (capped at 5 000, re-runnable). Rem
    - `Cargo.toml` → `[workspace.package] version`
    - `apps/launcher/src-tauri/tauri.conf.json` → `version`
    - `apps/launcher/package.json` → `version`
-2. Write `docs/release-notes-v<version>.md` (features, systems Stable/Experimental, known limitations, privacy, reporting bugs) and add a `docs/project-changelog.md` entry. Commit on `dev`.
-3. Run the gates (fmt, clippy `-D warnings`, workspace tests, `npm run typecheck` + `npm run build`).
+2. Write `docs/release-notes-v<version>.md` (features, systems Stable/Experimental, known limitations, privacy, reporting bugs) and add a `docs/project-changelog.md` entry. Replace the entries of the app's What's New page in `apps/launcher/src/lib/whats-new-entries.ts` with what changed since the last release (`npm test` fails while its version is not the one in `package.json`). Commit on `dev`.
+3. Run the gates (fmt, clippy `-D warnings`, workspace tests, `npm test`, `npm run typecheck` + `npm run build`).
 4. `powershell -File scripts/release.ps1 <version>` — checks the branch, a clean tree, the three versions and the release notes; creates the release commit on `main` with `git commit-tree` (never conflicts; deletions carry over) and the annotated tag `v<version>`. It never pushes.
 5. Build the zip: `powershell -File scripts/build-portable.ps1` (needs `cargo-about` installed and `npm ci` in `apps/launcher`; `dev` has the same tree as the release commit, so the zip matches the tagged source as GPL-3.0 requires). The Google Drive OAuth client (`NOSTYRA_GOOGLE_CLIENT_ID` / `NOSTYRA_GOOGLE_CLIENT_SECRET`, a Google "Desktop app" client of the published Nostyra project, scope `drive.file`) must be in the user environment: the script embeds it at build time and warns when it is missing (that build then has no Google Drive); check with `Select-String -Path target
 elease

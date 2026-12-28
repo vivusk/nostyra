@@ -7,7 +7,7 @@ export interface NavigationValue {
   /** Previous route (Detail's back pill says "Home" or "Library"). */
   previous: Route | null;
   canGoBack: boolean;
-  /** Sidebar pages replace the stack root; Detail is pushed on top. */
+  /** Sidebar pages replace the stack root; Detail and a What's New entry go on top. */
   navigate: (route: Route) => void;
   back: () => void;
   library: LibraryViewState;

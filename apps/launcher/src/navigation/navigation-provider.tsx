@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { NavigationContext, type NavigationValue } from "./navigation-context";
-import { DEFAULT_LIBRARY_VIEW, type LibraryViewState, type Route } from "./route-types";
+import { DEFAULT_LIBRARY_VIEW, isOnTop, type LibraryViewState, type Route } from "./route-types";
 
 /** Holds the route stack and the Library view state for the whole shell. */
 export function NavigationProvider({ initial, children }: { initial: Route; children: ReactNode }) {
@@ -10,10 +10,10 @@ export function NavigationProvider({ initial, children }: { initial: Route; chil
 
   const navigate = useCallback((route: Route) => {
     setStack((current) => {
-      if (route.page !== "detail") return [route];
+      if (!isOnTop(route)) return [route];
       const top = current[current.length - 1];
       // Re-opening the same game (or another from Detail) replaces the top entry.
-      return top.page === "detail" ? [...current.slice(0, -1), route] : [...current, route];
+      return isOnTop(top) ? [...current.slice(0, -1), route] : [...current, route];
     });
   }, []);
   const back = useCallback(() => setStack((current) => (current.length > 1 ? current.slice(0, -1) : current)), []);

@@ -26,6 +26,7 @@ import { GameDetailPage } from "./pages/game-detail-page";
 import { HomePage } from "./pages/home-page";
 import { LibraryPage } from "./pages/library-page";
 import { SettingsPage } from "./pages/settings-page";
+import { WhatsNewPage } from "./pages/whats-new-page";
 
 /** Landing page once the library is set up. */
 const INITIAL_ROUTE: Route = { page: "home" };
@@ -126,6 +127,8 @@ function RoutedPage({ route }: { route: Route }) {
       return <LibraryPage focusSearch={route.focusSearch} />;
     case "detail":
       return <GameDetailPage key={route.gameId} gameId={route.gameId} />;
+    case "whats-new":
+      return <WhatsNewPage entryId={route.entryId} />;
     case "settings":
       return <SettingsPage />;
   }
