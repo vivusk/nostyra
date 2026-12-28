@@ -22,8 +22,8 @@ async function choiceOf(system: WebSystem, data: DataDir): Promise<SystemCoreCho
     effectiveCoreId: stored === system.coreId ? system.coreId : own.id,
     unavailable: known ? null : { id: stored, displayName: stored },
     options: [
-      { coreId: own.id, displayName: own.displayName, isDefault: true, experimental: true, available: true },
-      { coreId: system.coreId, displayName: standard.displayName, isDefault: false, experimental: false, available: true },
+      { coreId: own.id, displayName: own.displayName, experimental: true, available: true },
+      { coreId: system.coreId, displayName: standard.displayName, experimental: false, available: true },
     ],
   };
 }

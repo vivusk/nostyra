@@ -48,7 +48,6 @@ pub struct UnavailableCore {
 pub struct CoreOption {
     pub core_id: &'static str,
     pub display_name: &'static str,
-    pub is_default: bool,
     pub experimental: bool,
     /// May be chosen on this device (a core not downloaded yet may).
     pub available: bool,
@@ -137,7 +136,6 @@ fn system_choice(
     let options = cores.iter().map(|&(core, available)| CoreOption {
         core_id: core.id,
         display_name: core.display_name,
-        is_default: core.id == default.id,
         experimental: core.experimental,
         available,
     });

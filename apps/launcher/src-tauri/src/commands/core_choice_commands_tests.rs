@@ -39,9 +39,6 @@ fn lists_the_systems_our_cores_play_with_ours_first() {
         assert_eq!(choice.unavailable, None);
         let listed: Vec<_> = choice.options.iter().map(|option| option.core_id).collect();
         assert_eq!(listed, [ours.id, standard.id]);
-        for option in &choice.options {
-            assert_eq!(option.is_default, option.core_id == default.id);
-        }
         assert_eq!(choice.options[0].available, has_ours, "no file elsewhere");
         assert!(choice.options[1].available, "downloadable on Play");
     }
@@ -51,7 +48,6 @@ fn lists_the_systems_our_cores_play_with_ours_first() {
         serde_json::json!({
             "coreId": "nostyra_snes",
             "displayName": "Nostyra SNES",
-            "isDefault": true,
             "experimental": true,
             "available": true,
         })
@@ -115,7 +111,6 @@ fn mobile_choices_are_the_cores_the_app_ships() {
     assert_eq!(choices.len(), 13, "a system not on mobile is never listed");
     for choice in &choices {
         assert!(choice.options.iter().all(|option| option.available));
-        assert!(choice.options[0].is_default);
         assert_eq!(choice.effective_core_id, choice.options[0].core_id);
     }
     let set = |system, core| store_mobile_choice(data.path(), system, core);

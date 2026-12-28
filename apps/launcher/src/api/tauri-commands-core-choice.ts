@@ -6,7 +6,6 @@ import { invoke } from "../backend";
 export interface CoreOption {
   coreId: string;
   displayName: string;
-  isDefault: boolean;
   experimental: boolean;
   /** May be chosen on this device (a core not downloaded yet may). */
   available: boolean;

@@ -14,8 +14,8 @@ import {
   unavailableCoreText,
 } from "./core-choice-text.ts";
 
-const snes9x = { coreId: "snes9x", displayName: "Snes9x", isDefault: false, experimental: false, available: true };
-const own = { coreId: "nostyra_snes", displayName: "Nostyra SNES", isDefault: true, experimental: true, available: true };
+const snes9x = { coreId: "snes9x", displayName: "Snes9x", experimental: false, available: true };
+const own = { coreId: "nostyra_snes", displayName: "Nostyra SNES", experimental: true, available: true };
 const never = {
   systemId: "snes",
   systemName: "Super Nintendo",
@@ -28,7 +28,7 @@ const never = {
 test("never chosen: the default core is selected", () => {
   assert.equal(selectedCoreId(never), "nostyra_snes");
   assert.deepEqual(coreSelectChoices(never), [
-    { value: "nostyra_snes", label: "Nostyra SNES (default)", disabled: false },
+    { value: "nostyra_snes", label: "Nostyra SNES", disabled: false },
     { value: "snes9x", label: "Snes9x", disabled: false },
   ]);
   assert.equal(unavailableCoreText(never), undefined);
@@ -40,7 +40,7 @@ test("missing file: the stored core stays selected, disabled", () => {
     storedCoreId: "nostyra_snes",
     effectiveCoreId: "snes9x",
     unavailable: { id: "nostyra_snes", displayName: "Nostyra SNES" },
-    options: [{ ...own, isDefault: false, available: false }, { ...snes9x, isDefault: true }],
+    options: [{ ...own, available: false }, snes9x],
   };
   assert.equal(selectedCoreId(missing), "nostyra_snes");
   assert.deepEqual(coreSelectChoices(missing)[0], {

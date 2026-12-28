@@ -13,9 +13,7 @@ export interface CoreSelectChoice {
 const notAvailable = (name: string) => `${name} — not available`;
 
 function optionLabel(option: CoreOption): string {
-  // Without the note: the select cuts longer labels off.
-  if (!option.available) return notAvailable(option.displayName);
-  return option.isDefault ? `${option.displayName} (default)` : option.displayName;
+  return option.available ? option.displayName : notAvailable(option.displayName);
 }
 
 /** The core the select shows: the stored one even when it cannot be used here. */
