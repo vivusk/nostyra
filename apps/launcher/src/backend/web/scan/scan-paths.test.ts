@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   extensionOf,
+  isMacSidecar,
   isSkippedFolder,
   isUnchanged,
   romPathOf,
@@ -51,4 +52,9 @@ test("vanished paths follow the desktop rules", () => {
 test("system folders are skipped", () => {
   assert.ok(isSkippedFolder(".git") && isSkippedFolder("System Volume Information"));
   assert.ok(!isSkippedFolder("Nintendo"));
+});
+
+test("the files macOS leaves beside others are no games", () => {
+  assert.ok(isMacSidecar("._Game (USA).iso"));
+  assert.ok(!isMacSidecar(".hidden.iso") && !isMacSidecar("Game.iso"));
 });

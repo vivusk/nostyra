@@ -155,3 +155,27 @@ fn reading_stops_when_asked_and_reports_a_lost_file() {
         GAMES
     );
 }
+
+/// Earlier versions listed the `._` files of systems without a header to check as games.
+#[test]
+fn a_mac_sidecar_that_was_listed_as_a_game_goes_missing() {
+    let catalogs = SystemCatalogs::new(None);
+    let lib = TempLibrary::new("sidecar");
+    let game = lib.write("Game.a26", &common::fake_rom(4096, 1));
+    scan(&lib, &catalogs, u64::MAX);
+    let sidecar = lib.write("._Game.a26", &[0; 4096]);
+    lib.db
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE games SET rom_path = ?1",
+            [sidecar.to_str().unwrap()],
+        )
+        .unwrap();
+    let summary = scan(&lib, &catalogs, u64::MAX);
+    assert_eq!((summary.missing, summary.failures.len()), (1, 0));
+    // The real game takes the row over, or stands beside it; the sidecar is gone either way.
+    let shown: Vec<_> = rows(&lib).into_iter().filter(|g| !g.missing).collect();
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].rom_path, game.to_str().unwrap());
+}

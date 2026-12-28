@@ -26,6 +26,7 @@ pub mod game_content_sha1;
 mod game_identity;
 mod game_metadata_lookup;
 pub mod gamecube_wii_identity;
+mod mac_sidecar;
 mod metadata_dat_index;
 mod metadata_record;
 pub mod nds_game_code;
@@ -51,6 +52,7 @@ pub use disc_file_grouping::{
 pub use game_content_sha1::game_content_sha1;
 pub use game_identity::{game_identity, match_dat, DatMatch, GameIdentity, IdentityError};
 pub use game_metadata_lookup::{scanned_game_metadata, stored_game_metadata};
+pub use mac_sidecar::is_mac_sidecar;
 pub use metadata_dat_index::{
     metadata_attribute_folders, MetadataIndex, METADATA_PARTIAL_VERSION, METADATA_SOURCE_VERSION,
 };

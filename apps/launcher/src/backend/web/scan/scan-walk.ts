@@ -2,7 +2,7 @@
 // it (relative path + `File` for size, `lastModified` and reads), folders the
 // browser cannot read reported per entry (like walkdir errors on the desktop) — the
 // walk goes on. Only the root failing (no permission, folder gone) fails the folder.
-import { isSkippedFolder } from "./scan-paths";
+import { isMacSidecar, isSkippedFolder } from "./scan-paths";
 
 export interface WalkedFile {
   relative: string;
@@ -43,6 +43,7 @@ async function walkDirectory(
         }
         continue;
       }
+      if (isMacSidecar(handle.name)) continue;
       // getFile() calls run in parallel: one round-trip per file dominates a rescan.
       files.push(
         (handle as FileSystemFileHandle).getFile().then(

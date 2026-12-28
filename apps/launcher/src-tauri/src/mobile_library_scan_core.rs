@@ -61,7 +61,10 @@ pub fn scan<P: DocumentProvider>(
             return Ok(outcome);
         }
         match provider.list(&folder.path) {
-            Ok(files) => listings.push((folder, files)),
+            Ok(mut files) => {
+                files.retain(|doc| !game_library::is_mac_sidecar(&doc.name));
+                listings.push((folder, files));
+            }
             Err(error) => outcome.folder_errors.push((folder.path.clone(), error)),
         }
     }
@@ -354,7 +357,11 @@ mod tests {
         provider
             .folders
             .insert("content://a".into(), Ok(vec![bin, cue]));
-        provider.folders.insert("content://b".into(), Ok(vec![]));
+        // What macOS leaves on an SD card; it is not even opened.
+        let sidecar = document("sidecar", "._nostyra-test-psx.cue");
+        provider
+            .folders
+            .insert("content://b".into(), Ok(vec![sidecar]));
         let summary = run(&provider, &db, &folders, &catalogs);
         assert!(summary.folder_errors.is_empty() && summary.failures.is_empty());
         let found = games(&db);

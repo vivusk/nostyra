@@ -90,3 +90,9 @@ export function isSkippedFolder(name: string): boolean {
   const lower = name.toLowerCase();
   return name.startsWith(".") || lower.startsWith("$recycle") || lower === "system volume information";
 }
+
+/** `._<name>`: what macOS keeps beside a file on exFAT and network drives. It has the
+ *  extension of a game but is none (`rom_identity::is_mac_sidecar`). */
+export function isMacSidecar(name: string): boolean {
+  return name.startsWith("._");
+}

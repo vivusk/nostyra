@@ -142,3 +142,25 @@ fn bare_playstation_bins_are_listed_by_content() {
         "not a PlayStation or PlayStation 2 disc"
     );
 }
+
+/// macOS leaves `._<name>` beside every downloaded file on an exFAT drive.
+#[test]
+fn mac_sidecar_files_are_passed_over_in_silence() {
+    let temp = tempfile::tempdir().unwrap();
+    let names = [
+        "a.iso", "a.gba", "a.nds", "a.z64", "a.sfc", "a.cue", "a.bin", "a.gdi", "a.zip",
+    ];
+    for name in names {
+        let mut bytes = vec![0, 5, 0x16, 7, 0, 2, 0, 0];
+        bytes.resize(4096, 0);
+        std::fs::write(temp.path().join(format!("._{name}")), bytes).unwrap();
+    }
+    let options = game_library::ScanOptions {
+        scan_zip_archives: true,
+        ..Default::default()
+    };
+    let found = game_library::discover_rom_files_with_options(temp.path(), &ALL_SYSTEMS, options);
+    assert!(found.files.is_empty() && found.failures.is_empty());
+    assert!(found.dat_pending.is_empty());
+    assert_eq!(found.skipped, 0);
+}

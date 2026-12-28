@@ -12,7 +12,7 @@ use crate::dat_pending_resolution::{split_dat_pending, DatPendingFile};
 use crate::disc_file_grouping::{group_disc_files, mtime_ns};
 use crate::library_scan_options::ScanOptions;
 use crate::rom_archive::is_rom_archive;
-use rom_identity::{scan_zip, ZipScan};
+use rom_identity::{is_mac_sidecar, scan_zip, ZipScan};
 use walkdir::WalkDir;
 
 /// A ROM file of a known system within its size limits.
@@ -76,7 +76,8 @@ pub fn discover_rom_files_with_options(
                 continue;
             }
         };
-        if !entry.file_type().is_file() {
+        let name = entry.file_name().to_str();
+        if !entry.file_type().is_file() || name.is_some_and(is_mac_sidecar) {
             continue;
         }
         let Some(ext) = entry.path().extension().and_then(|ext| ext.to_str()) else {

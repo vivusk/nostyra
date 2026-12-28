@@ -92,7 +92,7 @@ fn read_archive(path: &Path, whole: bool) -> io::Result<ArchivedRom> {
             || member
                 .file_name()
                 .and_then(|s| s.to_str())
-                .is_some_and(|s| s.starts_with("._"))
+                .is_some_and(crate::is_mac_sidecar)
         {
             continue;
         }
