@@ -148,6 +148,10 @@ export const commands = {
   setScanZipArchives: (enabled: boolean) => invoke<void>("set_scan_zip_archives", { enabled }),
   getCoreStatus: (coreId: string) => invoke<CoreStatus>("get_core_status", { coreId }),
   downloadCore: (coreId: string) => invoke<void>("download_core", { coreId }),
+  /** First step of Play: reads a game that a scan only listed (can take minutes, reported by
+   *  `game-read-progress`). False when the user cancelled. */
+  prepareGame: (gameId: number) => invoke<boolean>("prepare_game", { gameId }),
+  cancelPrepareGame: (gameId: number) => invoke<void>("cancel_prepare_game", { gameId }),
   /** Starts the game; `loadState` (0–9, or "auto" = Continue from the resume point)
    *  loads that save state at start. */
   playGame: (gameId: number, loadState?: StateSlotId) =>

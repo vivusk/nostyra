@@ -1,6 +1,7 @@
 // Subscribes once (in AppShell) to every backend event and folds it into the
 // TanStack Query cache, so components only read queries.
 import { scanErrorLabels } from "../lib/rom-folder-label";
+import { throttled } from "../lib/throttled";
 import { useEffect } from "react";
 import { capabilities, listen, type Unlisten } from "../backend";
 import { useQueryClient } from "@tanstack/react-query";
@@ -14,6 +15,7 @@ import {
   type CloudSyncProgressEvent,
   type CoreDownloadFinishedEvent,
   type CoreDownloadProgressEvent,
+  type GameReadProgressEvent,
   type ScanFinishedEvent,
   type ScanProgressEvent,
   type SessionEndedEvent,
@@ -44,15 +46,12 @@ export function useBackendEventSync() {
       }
     };
     // Covers arrive one game at a time: refresh lists at most every 500 ms.
-    let artworkRefresh: ReturnType<typeof setTimeout> | undefined;
-    const refreshArtworkLists = () => {
-      if (artworkRefresh !== undefined) return;
-      artworkRefresh = setTimeout(() => {
-        artworkRefresh = undefined;
-        void queryClient.invalidateQueries({ queryKey: queryKeys.gamesRoot });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.home });
-      }, 500);
-    };
+    const refreshArtworkLists = throttled(500, () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.gamesRoot });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.home });
+    });
+    // Games of a running scan, and titles known once a game has been read whole.
+    const refreshLibrarySoon = throttled(1_000, refreshLibrary);
     let disposed = false;
     const setSession = (value: GameSessionState | null) =>
       queryClient.setQueryData(queryKeys.session, value);
@@ -128,6 +127,27 @@ export function useBackendEventSync() {
     const subscriptions: Promise<Unlisten>[] = [
       listen<ScanProgressEvent>(EVENTS.scanProgress, (e) => {
         queryClient.setQueryData(queryKeys.scanProgress, e.payload);
+        refreshLibrarySoon.run();
+      }),
+      listen<GameReadProgressEvent>(EVENTS.gameReadProgress, (e) => {
+        queryClient.setQueryData(queryKeys.gameRead, e.payload);
+      }),
+      listen<SessionEvent>(EVENTS.gameReadEnded, () => {
+        queryClient.setQueryData(queryKeys.gameRead, null);
+      }),
+      listen<SessionEvent>(EVENTS.gameIdentified, (e) => {
+        refreshLibrarySoon.run();
+        const { gameId } = e.payload;
+        for (const key of [
+          queryKeys.game(gameId),
+          queryKeys.saveStates(gameId),
+          queryKeys.resumeInfo(gameId),
+          queryKeys.gameplayConfig(gameId),
+          queryKeys.gameAchievements(gameId),
+          queryKeys.cloudGameStatus(gameId),
+        ]) {
+          void queryClient.invalidateQueries({ queryKey: key });
+        }
       }),
       listen<ScanFinishedEvent>(EVENTS.scanFinished, (e) => {
         queryClient.setQueryData(queryKeys.scanProgress, null);
@@ -204,7 +224,7 @@ export function useBackendEventSync() {
       }),
       listen<ArtworkUpdatedEvent>(EVENTS.artworkUpdated, (e) => {
         void queryClient.invalidateQueries({ queryKey: queryKeys.game(e.payload.gameId) });
-        refreshArtworkLists();
+        refreshArtworkLists.run();
       }),
       listen<ArtworkFinishedEvent>(EVENTS.artworkFinished, (e) => {
         queryClient.setQueryData(queryKeys.artworkProgress, null);
@@ -222,7 +242,8 @@ export function useBackendEventSync() {
     }
     return () => {
       disposed = true;
-      clearTimeout(artworkRefresh);
+      refreshArtworkLists.cancel();
+      refreshLibrarySoon.cancel();
       for (const subscription of subscriptions) {
         void subscription.then((unlisten) => unlisten());
       }

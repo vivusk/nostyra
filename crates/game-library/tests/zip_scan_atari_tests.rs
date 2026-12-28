@@ -36,6 +36,7 @@ fn scan(lib: &TempLibrary, catalogs: &SystemCatalogs) -> ScanSummary {
         &AtomicBool::new(false),
         ScanOptions {
             scan_zip_archives: true,
+            ..ScanOptions::default()
         },
     )
     .unwrap()

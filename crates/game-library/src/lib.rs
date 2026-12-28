@@ -12,6 +12,7 @@
 // keep the `crate::<module>` paths of the scanner modules unchanged.
 use rom_identity::{dat_index, rom_archive, rom_file_hasher, serial_match_keys};
 
+mod content_hashing;
 mod dat_pending_resolution;
 mod dat_rematch;
 mod disc_file_grouping;
@@ -21,9 +22,11 @@ mod library_scan_discovery;
 mod library_scan_job;
 mod library_scan_options;
 mod library_scan_summary;
+mod scan_counter;
 mod scanned_game_builder;
 mod system_catalogs;
 
+pub use content_hashing::{read_game_hashes, HashesRead};
 pub use dat_pending_resolution::DatPendingFile;
 pub use folder_scanner::{
     discover_rom_files, discover_rom_files_with_options, DiscoveredFile, DiscoveredFiles,

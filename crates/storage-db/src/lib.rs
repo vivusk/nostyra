@@ -19,6 +19,7 @@ mod library_folder_repository;
 mod metadata_and_artwork_types;
 mod play_session_repository;
 mod storage_error;
+mod unhashed_games;
 mod user_metadata_edits;
 
 pub use artwork_repository::{
@@ -58,4 +59,7 @@ pub use metadata_and_artwork_types::{
 pub use play_session_repository::{game_play_stats, record_play_session};
 pub use rusqlite::Connection;
 pub use storage_error::{StorageError, StorageResult};
+pub use unhashed_games::{
+    complete_unhashed_game, list_unhashed_games, unhashed_game, unhashed_games, UnhashedGame,
+};
 pub use user_metadata_edits::update_user_metadata;

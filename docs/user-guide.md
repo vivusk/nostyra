@@ -190,6 +190,14 @@ Nostyra and choose it again. Removing it leaves the original files intact.
 Some providers cannot keep folder access between launches. Try **On My iPhone**,
 **On My iPad** or **iCloud Drive** instead.
 
+**Large games (desktop).** A scan lists PlayStation, Dreamcast, PSP and DS games over 32 MB by what the
+beginning of the file says, so they show up at once, also from a slow drive. The files are read whole
+afterwards, in the background, one at a time; this pauses while you play or scan. Until a game has been read,
+its saves and settings are not shown, and a translation or hack may carry the original's cover and details.
+Press **Play** on such a game and Nostyra reads it first and shows how far it is. This is needed once per game.
+Games that you move to another folder or drive, with the same name and date, are recognised without reading them
+again.
+
 Add one folder (or several) in the launcher. Organise it any way you like: `ROM/SNES`,
 `ROM/NES`, `ROM/Favorites`, everything mixed — folder names are never used. Each file is
 classified by its extension and content: `.sfc` / `.smc` = Super Nintendo, `.nes` with an
@@ -838,7 +846,8 @@ No BIOS is needed: Flycast's built-in HLE BIOS boots most games.
 - **Identification**: the serial is IP.BIN's product number (`MK-51064`, `HDR-0080`, `T-8101N`), matched against
   the Redump DAT under every form it uses (`MK-51064` finds the US entry `51064`). A Redump `.cue` is identified
   by its largest data track (the one the DAT hashes); `.gdi` dumps usually match by serial; `.chd` / `.cdi` hash
-  the whole file. The first scan hashes the largest data track of each disc (about 1 GB per game).
+  the whole file. The largest data track of each disc is read whole once (about 1 GB per
+  game), on the desktop in the background after the scan.
 - **BIOS**: Settings → BIOS → Sega Dreamcast → **Add BIOS file…** takes your own `dc_boot.bin` (2 MiB, known
   checksum) and stores it as `<data>/system/dc/dc_boot.bin`. Games then boot through the real BIOS (boot
   animation); any other file there is ignored and the HLE BIOS runs (Flycast would crash on a wrong file).

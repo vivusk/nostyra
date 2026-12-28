@@ -36,7 +36,7 @@ pub fn upsert_scanned_batch(
     Ok(outcome)
 }
 
-fn upsert_scanned_in_transaction(
+pub(crate) fn upsert_scanned_in_transaction(
     conn: &Connection,
     games: &[ScannedGame],
     now: i64,
@@ -47,7 +47,8 @@ fn upsert_scanned_in_transaction(
             "UPDATE games SET {SET_SCANNED_COLUMNS} WHERE rom_path = ?1 RETURNING id"
         ))?;
         let mut relink_candidate = conn.prepare_cached(
-            "SELECT id, rom_path FROM games WHERE sha1 = ?1 AND platform_id = ?2 AND missing = 1
+            "SELECT id, rom_path FROM games
+             WHERE sha1 = ?1 AND sha1 != '' AND platform_id = ?2 AND missing = 1
              ORDER BY id LIMIT 1",
         )?;
         let mut relink = conn.prepare_cached(&format!(

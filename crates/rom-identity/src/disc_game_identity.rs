@@ -31,6 +31,15 @@ pub struct DiscIdentity {
     pub title: Option<String>,
 }
 
+/// The same without the hashes, which take reading a whole file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct DiscFacts {
+    pub serial: Option<String>,
+    pub title: Option<String>,
+    /// The file that is hashed.
+    pub source: PathBuf,
+}
+
 /// Reads the identity of the disc game whose entry file is `entry`, under the rule
 /// of the system whose `signature` claimed it (a `.cue` / `.chd` / `.m3u` is shared).
 pub fn read_disc_identity(
@@ -44,6 +53,20 @@ pub fn read_disc_identity(
     if signature == DiscSignature::PlayStation2 {
         return read_ps2_identity(&disc);
     }
+    let facts = read_disc_facts(&disc, signature)?;
+    Ok(DiscIdentity {
+        hashes: hash_file_streaming(&facts.source)?,
+        serial: facts.serial,
+        title: facts.title,
+    })
+}
+
+/// What a PlayStation, Dreamcast or PSP disc says about itself, in a few small reads.
+pub(crate) fn read_disc_facts(
+    entry: &Path,
+    signature: DiscSignature,
+) -> Result<DiscFacts, DiscError> {
+    let disc = first_disc(entry)?;
     let is_pbp = extension(&disc).eq_ignore_ascii_case(PBP_EXT);
     let mut title = None;
     let serial = match signature {
@@ -64,14 +87,13 @@ pub fn read_disc_identity(
                 .and_then(|mut reader| read_psp_identity(reader.as_mut()))?
                 .serial
         }
-        // Returned above: header-only identities, never a sector image read.
+        // Header-only identities of their own, never a sector image read.
         DiscSignature::PlayStation2 | DiscSignature::GameCube | DiscSignature::Wii => None,
     };
-    let hashed = identity_source(&disc, signature)?;
-    Ok(DiscIdentity {
-        hashes: hash_file_streaming(&hashed)?,
+    Ok(DiscFacts {
         serial,
         title,
+        source: identity_source(&disc, signature)?,
     })
 }
 

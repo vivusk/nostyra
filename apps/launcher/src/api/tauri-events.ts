@@ -6,6 +6,12 @@ import type { CoreFallbackReason } from "./tauri-commands-core-choice";
 export const EVENTS = {
   scanProgress: "scan-progress",
   scanFinished: "scan-finished",
+  /** A game somebody waits for is being read for the first time (`GameReadProgressEvent`). */
+  gameReadProgress: "game-read-progress",
+  /** `{ gameId }`: read, failed or cancelled. */
+  gameReadEnded: "game-read-ended",
+  /** `{ gameId }`: a game listed before it was read has its saves and settings now. */
+  gameIdentified: "game-identified",
   coreDownloadProgress: "core-download-progress",
   coreDownloadFinished: "core-download-finished",
   sessionStarted: "session-started",
@@ -59,6 +65,13 @@ export interface CoreFallbackNoticeEvent {
 }
 
 export type ScanProgressEvent = ScanProgress;
+
+export interface GameReadProgressEvent {
+  gameId: number;
+  /** Bytes. */
+  done: number;
+  total: number;
+}
 
 export interface ArtworkProgressEvent {
   done: number;

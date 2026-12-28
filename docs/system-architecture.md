@@ -1111,6 +1111,17 @@ their artwork files first**, or a reused id would show another game's art.
   display names and first extensions). No rescan cache (pending files are re-read every scan; a stored hit keeps
   its row through the normal unchanged / relink path). ZIP members are never DAT-gated: the ZIP read paths
   (pass B hashing, runner, web `zip_single_rom`) classify without DATs.
+- **Two-step scan** (desktop): what `hash_rom_file` would stream (files over `STREAM_HASH_THRESHOLD`, 32 MiB,
+  of systems without a header rule: PS1, DC, PSP, DS) is listed first by serial, header and file name
+  (`rom_identity::quick_identity`), with `games.sha1 = ''`. An empty sha1 has no content id, so such a game has no
+  save folder, config file or cloud unit; `storage_db::list_unhashed_games` keeps the hashes of an unchanged file
+  and relinks a moved one (same name, size, mtime within 2 s, serial). `content_hashing` (launcher) reads the
+  files after each scan and at startup, smallest first, one at a time, and stops for a session, a scan or a game
+  that somebody waits for. `ensure_identified` reads a game at once: `prepare_game` (first step of Play, can be
+  cancelled), `GameDataTarget::load_identified` (writes of a game's own files, cloud sync), online play, deletion
+  with saves. `complete_unhashed_game` stores the result; if a missing row has the same sha1, its history moves
+  to the new row and its files follow. Views use `GameDataTarget::load` and refresh on `game-identified`. The
+  web edition and phones hash while they scan.
 - **Hashing / identification**: SNES skips a copier header; Mega Drive SMD files (size `n × 16 KiB + 512`,
   no `SEGA` at 0x100; `HeaderRule::MegaDriveSmd`) hash as their de-interleaved raw image
   (`system_catalog::rom_image_for_hash`, the same rule Genesis Plus GX applies on load), so an `.smd`

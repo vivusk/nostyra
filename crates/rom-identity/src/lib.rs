@@ -30,6 +30,7 @@ mod metadata_dat_index;
 mod metadata_record;
 pub mod nds_game_code;
 pub mod ps2_disc_identity;
+mod quick_identity;
 pub mod rom_archive;
 pub mod rom_file_hasher;
 pub mod serial_match_keys;
@@ -54,10 +55,11 @@ pub use metadata_dat_index::{
     metadata_attribute_folders, MetadataIndex, METADATA_PARTIAL_VERSION, METADATA_SOURCE_VERSION,
 };
 pub use metadata_record::MetadataRecord;
+pub use quick_identity::{quick_identity, QuickIdentity};
 pub use rom_archive::{is_rom_archive, read_rom_archive, ArchivedRom};
 pub use rom_file_hasher::{
     hash_bytes, hash_file_streaming, hash_headerless, hash_rom_bytes, hash_rom_file, read_rom_file,
-    RomHashes,
+    RomHashes, STREAM_HASH_THRESHOLD,
 };
 pub use state_content_tag::state_content_tag;
 pub use zip_scan::{scan_zip, ZipScan};

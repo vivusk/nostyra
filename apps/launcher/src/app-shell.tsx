@@ -4,6 +4,7 @@ import { commands } from "./api/tauri-commands";
 import { useLayoutEffect, useState } from "react";
 import { BiosRequiredDialog } from "./components/bios-required-dialog";
 import { WebPlayerControls } from "./components/gameplay/web-player-controls";
+import { GameReadOverlay } from "./components/game-read-overlay";
 import { LaunchingOverlay } from "./components/launching-overlay";
 import { NetplayLobbyHost } from "./components/netplay/netplay-lobby-dialog";
 import { capabilities, edition } from "./backend";
@@ -109,6 +110,7 @@ function ShellLayout({ mobile }: { mobile: boolean }) {
         <RoutedPage route={route} />
       </main>
       <LaunchingOverlay />
+      <GameReadOverlay />
       {!mobile && capabilities.netplay && <NetplayLobbyHost />}
       <WebPlayerControls />
       <ScanProblemsHost />

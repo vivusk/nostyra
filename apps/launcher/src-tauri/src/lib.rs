@@ -42,6 +42,7 @@ mod cloud_unit_guard;
 mod command_error;
 mod command_handlers;
 mod commands;
+mod content_hashing;
 mod core_fallback_notice;
 #[cfg(any(not(target_os = "android"), test))]
 mod dat_file_path;
@@ -223,6 +224,7 @@ pub fn run() -> anyhow::Result<()> {
             asset_scope_dirs::allow_badge_cache_dir(app.handle(), &state.paths.data_root)?;
             app.manage(state);
             metadata_self_heal::spawn_catalog_warmup(app.handle());
+            content_hashing::start(app.handle());
             #[cfg(not(mobile))]
             achievements_journal_flush::spawn_startup_flush(app.handle());
             #[cfg(mobile)]

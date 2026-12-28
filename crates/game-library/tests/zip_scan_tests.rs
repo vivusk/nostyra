@@ -38,6 +38,7 @@ fn scan(lib: &TempLibrary, catalogs: &SystemCatalogs, enabled: bool) -> ScanSumm
         &AtomicBool::new(false),
         ScanOptions {
             scan_zip_archives: enabled,
+            ..ScanOptions::default()
         },
     )
     .unwrap()
@@ -220,6 +221,7 @@ fn ignores_macos_metadata_and_obeys_system_filter_and_size_limit() {
         &[&system_catalog::NES],
         ScanOptions {
             scan_zip_archives: true,
+            ..ScanOptions::default()
         },
     );
     assert!(filtered.files.is_empty());

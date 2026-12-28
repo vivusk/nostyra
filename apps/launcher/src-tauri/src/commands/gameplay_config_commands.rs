@@ -135,7 +135,7 @@ pub fn scope_layer_path(state: &AppState, scope: &ConfigScope) -> CommandResult<
     Ok(match scope {
         ConfigScope::Global(GlobalScope::Global) => global_config_path(data_root),
         ConfigScope::Game { game_id } => {
-            GameDataTarget::load(state, *game_id)?
+            GameDataTarget::load_identified(state, *game_id)?
                 .config_layers(data_root)
                 .game
         }
@@ -156,7 +156,7 @@ pub fn scope_layer_and_config(
             (path, config)
         }
         ConfigScope::Game { game_id } => {
-            let target = GameDataTarget::load(state, *game_id)?;
+            let target = GameDataTarget::load_identified(state, *game_id)?;
             let (config, _) = target.resolve_with_warnings(data_root);
             (target.config_layers(data_root).game, config)
         }

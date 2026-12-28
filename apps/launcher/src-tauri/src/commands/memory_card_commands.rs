@@ -80,7 +80,7 @@ pub async fn import_memory_card(
 ) -> CommandResult<MemoryCardImport> {
     run_blocking(move || {
         let state = app.state::<AppState>();
-        let target = GameDataTarget::load(&state, game_id)?;
+        let target = GameDataTarget::load_identified(&state, game_id)?;
         let file_name = usize::from(slot)
             .checked_sub(1)
             .and_then(|i| card_files(&target.system).into_iter().nth(i))

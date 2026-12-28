@@ -16,6 +16,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::app_events::{ArtworkProgressPayload, ScanProgressPayload};
 use crate::cloud_sync_state::CloudSyncState;
+use crate::content_hashing::ContentHashing;
 use crate::core_fallback_notice::SeenCoreFallbacks;
 #[cfg(not(target_os = "android"))]
 use crate::dat_file_path::libretro_database_dir;
@@ -68,6 +69,8 @@ pub struct AppState {
     /// A scan was requested while one ran (e.g. folder added): run again when it ends.
     pub scan_rerun: AtomicBool,
     pub scan_progress: Mutex<Option<ScanProgressPayload>>,
+    /// Games listed before their file was read whole.
+    pub hashing: ContentHashing,
     /// Shared HTTPS client (`NOSTYRA_OFFLINE=1` → every request fails fast as offline).
     pub http: HttpClient,
     /// libretro-thumbnails index per system id, loaded by the first artwork job that
@@ -142,6 +145,7 @@ impl AppState {
             scan_cancel: Mutex::new(None),
             scan_rerun: AtomicBool::new(false),
             scan_progress: Mutex::new(None),
+            hashing: ContentHashing::new(app.clone()),
             http: http_download_util::build_http_client(
                 concat!("Nostyra/", env!("CARGO_PKG_VERSION")),
                 std::env::var("NOSTYRA_OFFLINE").is_ok_and(|v| v == "1"),

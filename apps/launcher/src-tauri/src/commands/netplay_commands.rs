@@ -21,6 +21,7 @@ use crate::commands::netplay_room_api::netplay_error;
 use crate::commands::netplay_room_flow::{open_host_room, open_join_seat, HostRoom};
 use crate::commands::netplay_settings::NetplaySettings;
 use crate::commands::play_commands::start_game;
+use crate::content_hashing::ensure_identified;
 
 /// `netplay_host` reply: the room code for the lobby dialog (never the token).
 #[derive(Debug, Clone, Serialize)]
@@ -58,6 +59,9 @@ pub async fn netplay_host(
 ) -> CommandResult<NetplayHostReply> {
     run_blocking(move || {
         let state = app.state::<AppState>();
+        if !ensure_identified(&state, game_id)? {
+            return Err(CommandError::invalid("Starting the game was cancelled."));
+        }
         let game = storage_db::get_game(&state.db(), game_id)?
             .ok_or_else(|| CommandError::invalid("This game is no longer in the library."))?;
         if game.missing {
@@ -112,7 +116,13 @@ pub async fn netplay_join(app: AppHandle, code: String, role: JoinRole) -> Comma
         let find = |sha1: &str| {
             let conn = state.db();
             let Some(id) = storage_db::find_game_id_by_sha1(&conn, sha1)? else {
-                return Ok(None);
+                if storage_db::unhashed_games(&conn)?.is_empty() {
+                    return Ok(None);
+                }
+                return Err(CommandError::invalid(
+                    "This game was not found, but Nostyra is still reading some of your games. \
+                     Try again in a few minutes.",
+                ));
             };
             Ok(storage_db::get_game(&conn, id)?.map(|game| (id, game.platform_id)))
         };

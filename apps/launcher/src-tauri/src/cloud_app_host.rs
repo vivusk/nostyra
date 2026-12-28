@@ -90,7 +90,8 @@ pub fn game_request(
     game_id: i64,
     options: SyncOptions,
 ) -> Result<GameSyncRequest, SyncGameResult> {
-    let target = GameDataTarget::load(state, game_id).map_err(|err| skipped(&err.message))?;
+    let target =
+        GameDataTarget::load_identified(state, game_id).map_err(|err| skipped(&err.message))?;
     request_for(
         &state.paths.data_root,
         &state.cloud,

@@ -9,9 +9,10 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 
 use game_library::{
-    scan_library, DatIndex, MetadataIndex, ScanSummary, SystemCatalog, SystemCatalogs,
+    read_game_hashes, scan_library, DatIndex, HashesRead, MetadataIndex, ScanSummary,
+    SystemCatalog, SystemCatalogs,
 };
-use storage_db::{add_library_folder, open_database, Connection, LibraryFolder};
+use storage_db::{add_library_folder, open_database, unhashed_games, Connection, LibraryFolder};
 
 /// A unique temp dir holding `roms/` and `nostyra.db`; removed on drop.
 pub struct TempLibrary {
@@ -51,6 +52,15 @@ impl TempLibrary {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, bytes).unwrap();
         path
+    }
+
+    /// What the app does after a scan: the hashes of every game listed without them.
+    pub fn read_hashes(&self, catalogs: &SystemCatalogs) {
+        let waiting = unhashed_games(&self.db.lock().unwrap()).unwrap();
+        for game in waiting {
+            let read = read_game_hashes(&self.db, catalogs, &game, 11, &|_, _| true).unwrap();
+            assert!(matches!(read, HashesRead::Stored(_)), "{read:?}");
+        }
     }
 
     pub fn scan(&self, dat: &DatIndex) -> ScanSummary {

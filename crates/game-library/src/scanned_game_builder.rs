@@ -5,7 +5,8 @@ use std::path::Path;
 use storage_db::{ScannedGame, ScannedMetadata};
 
 use rom_identity::{
-    dat_facts, game_identity, match_dat, scanned_game_metadata, GameIdentity, IdentityError,
+    dat_facts, game_identity, match_dat, quick_identity, scanned_game_metadata, GameIdentity,
+    IdentityError,
 };
 
 use crate::folder_scanner::{DiscoveredFile, ScanFailure};
@@ -25,7 +26,28 @@ pub fn build_scanned_game(
     catalog: &SystemCatalog,
 ) -> Result<ScannedGame, ScanFailure> {
     let path = Path::new(&file.path);
-    let identity = game_identity(path, file.system).map_err(|err| ScanFailure {
+    let identity = game_identity(path, file.system).map_err(|err| failure(path, err))?;
+    Ok(scanned_game_from_identity(
+        file, folder_id, catalog, identity,
+    ))
+}
+
+/// The same from a few small reads, without hashes, if those take reading more than `above`
+/// bytes; `None` for every other file (`rom_identity::quick_identity`).
+pub(crate) fn build_unhashed_game(
+    file: &DiscoveredFile,
+    folder_id: i64,
+    catalog: &SystemCatalog,
+    above: u64,
+) -> Result<Option<ScannedGame>, ScanFailure> {
+    let path = Path::new(&file.path);
+    let quick = quick_identity(path, file.system, above).map_err(|err| failure(path, err))?;
+    let row = |identity| scanned_game_from_identity(file, folder_id, catalog, identity);
+    Ok(quick.map(|quick| row(quick.identity)))
+}
+
+fn failure(path: &Path, err: IdentityError) -> ScanFailure {
+    ScanFailure {
         path: path.to_path_buf(),
         reason: match err {
             IdentityError::ZipSystemMismatch => {
@@ -33,10 +55,7 @@ pub fn build_scanned_game(
             }
             IdentityError::Read(message) => message,
         },
-    })?;
-    Ok(scanned_game_from_identity(
-        file, folder_id, catalog, identity,
-    ))
+    }
 }
 
 /// Same as [`build_scanned_game`] when the hashes (and the stored header serial)
@@ -82,7 +101,7 @@ pub(crate) fn scanned_disc_game(
 }
 
 /// One row from an identity: DAT match + row facts + metadata (`rom_identity` rules).
-fn scanned_game_from_identity(
+pub(crate) fn scanned_game_from_identity(
     file: &DiscoveredFile,
     folder_id: i64,
     catalog: &SystemCatalog,

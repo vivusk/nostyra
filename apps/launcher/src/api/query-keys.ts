@@ -20,6 +20,8 @@ export const queryKeys = {
   coreChoices: ["core-choices"] as const,
   /** Live scan progress (null = idle), seeded by get_scan_progress, updated by events. */
   scanProgress: ["scan-progress"] as const,
+  /** Game being read for the first time while the user waits (null = none), event-driven only. */
+  gameRead: ["game-read"] as const,
   scanZipArchives: ["scan-zip-archives"] as const,
   /** Live core download progress (null = idle), event-driven only. */
   coreDownload: ["core-download"] as const,

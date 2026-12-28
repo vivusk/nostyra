@@ -22,6 +22,7 @@ use crate::commands::netplay_room_flow::NetplayPlay;
 use crate::commands::play_launch_builder::build_runner_launch;
 use crate::commands::play_session_worker::{spawn_session_worker, SessionNetplay};
 use crate::commands::save_state_commands::load_state_args;
+use crate::content_hashing::ensure_identified;
 use crate::core_fallback_notice::take_notice;
 use crate::gamepad_capture_state::GamepadCapture;
 
@@ -37,6 +38,19 @@ pub async fn play_game(
     load_state: Option<StateSlotId>,
 ) -> CommandResult<()> {
     run_blocking(move || start_game(&app, game_id, load_state, None)).await
+}
+
+/// First step of Play: reads a game that was only listed so far, with `game-read-progress`
+/// events. False when `cancel_prepare_game` came first.
+#[tauri::command]
+pub async fn prepare_game(app: AppHandle, game_id: i64) -> CommandResult<bool> {
+    run_blocking(move || ensure_identified(&app.state::<AppState>(), game_id)).await
+}
+
+/// The user does not want to wait for [`prepare_game`].
+#[tauri::command]
+pub fn cancel_prepare_game(state: State<'_, AppState>, game_id: i64) {
+    state.hashing.cancel(game_id);
 }
 
 /// Checks, claims the session slot and spawns the runner; `netplay` adds the online
@@ -62,6 +76,9 @@ pub(crate) fn start_game(
     }
     #[allow(unreachable_code)]
     let state = app.state::<AppState>();
+    if !ensure_identified(&state, game_id)? {
+        return Err(CommandError::invalid("Starting the game was cancelled."));
+    }
     let game = storage_db::get_game(&state.db(), game_id)?
         .ok_or_else(|| CommandError::invalid("This game is no longer in the library."))?;
     let target = GameDataTarget::from_game(&game);

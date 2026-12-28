@@ -1,14 +1,18 @@
 //! Scans every library folder in two passes: A = walk + mark vanished files missing
-//! (all folders, see `library_scan_discovery`), B = per folder skip unchanged → hash
-//! (parallel) → DAT match → batched upsert (moved/renamed files relink by sha1).
-//! Holds the database lock only per 50-file batch so the UI can list games while a
-//! scan runs.
+//! (all folders, see `library_scan_discovery`), B = per folder skip unchanged → list large
+//! games by what their header says, without hashes (`content_hashing` reads those after the
+//! scan) → hash the others (parallel) → DAT match → batched upsert (moved/renamed files
+//! relink by sha1). Holds the database lock only per batch so the UI can list games while
+//! a scan runs.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use rayon::prelude::*;
-use storage_db::{upsert_scanned_batch, Connection, FileFingerprint, LibraryFolder};
+use storage_db::{
+    list_unhashed_games, upsert_scanned_batch, Connection, FileFingerprint, LibraryFolder,
+    ScannedGame, UpsertOutcome,
+};
 use system_catalog::ALL_SYSTEMS;
 
 use crate::dat_pending_resolution::resolve_dat_pending;
@@ -18,11 +22,15 @@ use crate::library_error::LibraryError;
 use crate::library_scan_discovery::{discover_folder, FolderDiscovery};
 use crate::library_scan_options::ScanOptions;
 pub use crate::library_scan_summary::{ScanProgress, ScanSummary};
-use crate::scanned_game_builder::build_scanned_game;
+use crate::scan_counter::ScanCounter;
+use crate::scanned_game_builder::{build_scanned_game, build_unhashed_game};
 use crate::system_catalogs::SystemCatalogs;
 
 /// Files per database transaction.
 const BATCH_SIZE: usize = 50;
+/// Bytes hashed per database transaction: about two seconds from a slow drive, so that games
+/// show up all the time.
+const BATCH_BYTES: u64 = 64 * 1024 * 1024;
 /// Hashing is I/O bound; more threads just thrash the disk.
 const MAX_HASH_THREADS: usize = 4;
 
@@ -95,6 +103,7 @@ pub fn scan_library_with_options(
             progress,
             cancel,
             &pool,
+            options,
             &mut summary,
         ) {
             summary.folder_errors.push((path, err.to_string()));
@@ -116,6 +125,7 @@ fn scan_discovered_folder(
     progress: &(dyn Fn(&ScanProgress) + Sync),
     cancel: &AtomicBool,
     pool: &rayon::ThreadPool,
+    options: ScanOptions,
     summary: &mut ScanSummary,
 ) -> Result<(), LibraryError> {
     let FolderDiscovery {
@@ -135,24 +145,57 @@ fn scan_discovered_folder(
         .partition(|file| known.get(&file.path) == Some(&fingerprint(file)));
     summary.unchanged += unchanged.len();
     summary.rematched += rematch_unidentified(db, folder.id, &unchanged, catalogs, now)?;
-    let mut state = ScanProgress {
-        folder_path: folder.path.clone(),
-        files_total: discovered.files.len(),
-        files_done: unchanged.len(),
-        current_path: None,
-    };
-    progress(&state);
+    let counter = ScanCounter::new(
+        progress,
+        &folder.path,
+        discovered.files.len(),
+        unchanged.len(),
+    );
 
+    // Large games first: a few small reads each, so all of them are listed at once.
+    let mut to_hash_now = Vec::with_capacity(to_hash.len());
     for batch in to_hash.chunks(BATCH_SIZE) {
+        if cancel.load(Ordering::Relaxed) {
+            summary.cancelled = true;
+            return Ok(());
+        }
+        let quick: Vec<_> = pool.install(|| {
+            let above = options.hash_later_above;
+            let list = |file: &&DiscoveredFile| {
+                build_unhashed_game(file, folder.id, catalogs.get(file.system.id), above)
+            };
+            batch.par_iter().map(list).collect()
+        });
+        let mut games = Vec::new();
+        for (file, result) in batch.iter().zip(quick) {
+            match result {
+                Ok(Some(game)) => games.push(game),
+                Ok(None) => {
+                    to_hash_now.push(*file);
+                    continue;
+                }
+                Err(failure) => summary.failures.push(failure),
+            }
+            counter.add(file);
+        }
+        if !games.is_empty() {
+            let outcome = list_unhashed_games(&mut lock(db), &games, now)?;
+            summarise(summary, &games, outcome);
+        }
+    }
+
+    for batch in batches(&to_hash_now) {
         if cancel.load(Ordering::Relaxed) {
             summary.cancelled = true;
             break;
         }
         let results: Vec<_> = pool.install(|| {
-            batch
-                .par_iter()
-                .map(|file| build_scanned_game(file, folder.id, catalogs.get(file.system.id)))
-                .collect()
+            let hash = |file: &&DiscoveredFile| {
+                let game = build_scanned_game(file, folder.id, catalogs.get(file.system.id));
+                counter.add(file);
+                game
+            };
+            batch.par_iter().map(hash).collect()
         });
         let mut games = Vec::with_capacity(results.len());
         for result in results {
@@ -161,19 +204,37 @@ fn scan_discovered_folder(
                 Err(failure) => summary.failures.push(failure),
             }
         }
-        summary.matched += games.iter().filter(|g| g.dat_name.is_some()).count();
-        summary.unmatched += games.iter().filter(|g| g.dat_name.is_none()).count();
         let outcome = upsert_scanned_batch(&mut lock(db), &games, now)?;
-        summary.added += outcome.inserted;
-        summary.updated += outcome.updated;
-        summary.relinked += outcome.relinked.len();
-        summary.relinked_games.extend(outcome.relinked);
-
-        state.files_done += batch.len();
-        state.current_path = batch.last().map(|file| file.path.clone());
-        progress(&state);
+        summarise(summary, &games, outcome);
     }
+    counter.finish();
     Ok(())
+}
+
+/// Splits `files` where [`BATCH_SIZE`] or [`BATCH_BYTES`] is reached.
+fn batches<'a>(files: &'a [&'a DiscoveredFile]) -> impl Iterator<Item = &'a [&'a DiscoveredFile]> {
+    let mut rest = files;
+    std::iter::from_fn(move || {
+        let mut bytes = 0u64;
+        let full = rest.iter().position(|file| {
+            bytes = bytes.saturating_add(file.size);
+            bytes >= BATCH_BYTES
+        });
+        let (batch, after) =
+            rest.split_at(full.map_or(rest.len(), |last| last + 1).min(BATCH_SIZE));
+        rest = after;
+        (!batch.is_empty()).then_some(batch)
+    })
+}
+
+fn summarise(summary: &mut ScanSummary, games: &[ScannedGame], outcome: UpsertOutcome) {
+    let matched = games.iter().filter(|game| game.dat_name.is_some()).count();
+    summary.matched += matched;
+    summary.unmatched += games.len() - matched;
+    summary.added += outcome.inserted;
+    summary.updated += outcome.updated;
+    summary.relinked += outcome.relinked.len();
+    summary.relinked_games.extend(outcome.relinked);
 }
 
 fn fingerprint(file: &DiscoveredFile) -> FileFingerprint {

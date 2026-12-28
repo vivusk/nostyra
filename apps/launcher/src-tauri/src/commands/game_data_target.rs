@@ -14,6 +14,7 @@ use crate::app_state::AppState;
 use crate::command_error::{CommandError, CommandResult};
 use crate::commands::core_resolution::chosen_core_for_platform;
 use crate::commands::system_catalog_commands::pad_actions_of_edition;
+use crate::content_hashing::ensure_identified;
 
 /// The stored facts about a game that its data paths depend on.
 #[derive(Debug, Clone)]
@@ -29,11 +30,21 @@ pub struct GameDataTarget {
 }
 
 impl GameDataTarget {
-    /// Looks the game up; `invalid` when the id is unknown.
+    /// Looks the game up; `invalid` when the id is unknown. Until the game has been read
+    /// whole it has no saves and settings of its own (`content_hashing`).
     pub fn load(state: &AppState, game_id: i64) -> CommandResult<Self> {
         let game = storage_db::get_game(&state.db(), game_id)?
             .ok_or_else(|| CommandError::invalid("This game is no longer in the library."))?;
         Ok(Self::from_game(&game))
+    }
+
+    /// [`Self::load`] for whoever writes the game's own files or syncs them: a game that was
+    /// listed before it was read is read first, which can take minutes. Hold no lock.
+    pub fn load_identified(state: &AppState, game_id: i64) -> CommandResult<Self> {
+        if !ensure_identified(state, game_id)? {
+            return Err(CommandError::invalid("Reading the game was cancelled."));
+        }
+        Self::load(state, game_id)
     }
 
     /// The facts of an already loaded game row (Play).

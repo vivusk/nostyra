@@ -123,6 +123,15 @@ pub fn hash_file_streaming(path: &Path) -> std::io::Result<RomHashes> {
     hash_reader(content_file_source::open(path)?)
 }
 
+/// [`hash_file_streaming`] that asks `goes_on` after every chunk, with the bytes read so far;
+/// `None` when it said no.
+pub fn hash_file_while(
+    path: &Path,
+    goes_on: &dyn Fn(u64) -> bool,
+) -> std::io::Result<Option<RomHashes>> {
+    hash_reader_while(content_file_source::open(path)?, goes_on)
+}
+
 /// CRC32 + SHA1 of an in-memory key (a GameCube / Wii canonical game-ID text), with
 /// `size` reported as the hashed size (the file's, for DAT size tie-breaks).
 pub fn hash_bytes(bytes: &[u8], size: u64) -> RomHashes {
@@ -132,7 +141,15 @@ pub fn hash_bytes(bytes: &[u8], size: u64) -> RomHashes {
     }
 }
 
-fn hash_reader(mut file: impl Read) -> std::io::Result<RomHashes> {
+fn hash_reader(file: impl Read) -> std::io::Result<RomHashes> {
+    let hashes = hash_reader_while(file, &|_| true)?;
+    hashes.ok_or_else(|| std::io::ErrorKind::Interrupted.into())
+}
+
+fn hash_reader_while(
+    mut file: impl Read,
+    goes_on: &dyn Fn(u64) -> bool,
+) -> std::io::Result<Option<RomHashes>> {
     let mut buf = vec![0u8; 1024 * 1024];
     let mut crc = crc32fast::Hasher::new();
     let mut sha1 = Sha1::new();
@@ -145,12 +162,15 @@ fn hash_reader(mut file: impl Read) -> std::io::Result<RomHashes> {
         crc.update(&buf[..n]);
         sha1.update(&buf[..n]);
         size += n as u64;
+        if !goes_on(size) {
+            return Ok(None);
+        }
     }
-    Ok(RomHashes {
+    Ok(Some(RomHashes {
         crc32: format!("{:08X}", crc.finalize()),
         sha1: upper_hex(&sha1.finalize()),
         size,
-    })
+    }))
 }
 
 fn upper_hex(bytes: &[u8]) -> String {

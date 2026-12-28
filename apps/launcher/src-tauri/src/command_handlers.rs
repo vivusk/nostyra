@@ -47,6 +47,8 @@ pub fn invoke_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         core_choice_commands::get_core_choices,
         core_choice_commands::set_core_choice,
         play_commands::play_game,
+        play_commands::prepare_game,
+        play_commands::cancel_prepare_game,
         play_commands::get_active_session,
         play_commands::quit_session,
         netplay_commands::netplay_host,

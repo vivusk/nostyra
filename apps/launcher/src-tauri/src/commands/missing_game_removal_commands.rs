@@ -11,6 +11,7 @@ use crate::commands::blocking::run_blocking;
 use crate::commands::game_data_target::GameDataTarget;
 use crate::commands::game_removal_plan::RemovalPlan;
 use crate::commands::game_rom_removal::{remove_empty_rom_folder, rom_paths};
+use crate::content_hashing::ensure_identified;
 
 enum Removal<'a> {
     Missing {
@@ -44,6 +45,16 @@ pub async fn delete_game(
 ) -> CommandResult<()> {
     run_blocking(move || {
         let state = app.state::<AppState>();
+        if delete_saves {
+            // Saves are found by the game's content; without it there are none to delete.
+            match ensure_identified(&state, game_id) {
+                Ok(true) => {}
+                Ok(false) => return Err(CommandError::invalid("Deleting the game was cancelled.")),
+                Err(err) => {
+                    tracing::warn!(game_id, err = %err.message, "game not read before its removal");
+                }
+            }
+        }
         let removal = Removal::Delete {
             delete_saves,
             expected_rom_paths: &expected_rom_paths,

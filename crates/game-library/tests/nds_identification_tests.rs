@@ -178,6 +178,7 @@ fn large_ds_dumps_are_streamed_and_matched_by_hash_or_code() {
     lib.write("Big Hack.nds", &big);
     let summary = scan(&lib, &cats);
     assert_eq!((summary.matched, summary.unmatched), (2, 0));
+    lib.read_hashes(&cats); // the scan listed them by their code
     assert_eq!(game(&lib, "big.nds").title, "Fake Big");
     let code_only = game(&lib, "Big Hack.nds");
     assert_eq!(code_only.title, "Big Hack");

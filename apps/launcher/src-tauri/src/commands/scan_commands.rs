@@ -14,7 +14,7 @@ use crate::app_events::{ScanProblem, MAX_SCAN_PROBLEMS};
 use crate::app_state::{lock, AppState};
 use crate::command_error::CommandResult;
 use crate::commands::artwork_auto_fetch_hook::maybe_start_artwork_fetch;
-use crate::relinked_game_files::migrate_relinked_game_files;
+use crate::content_hashing;
 #[cfg(not(mobile))]
 use crate::{app_events::SCAN_PROGRESS, app_state::unix_now};
 
@@ -80,6 +80,7 @@ pub fn start_scan(app: AppHandle, state: State<'_, AppState>) -> CommandResult<(
         let cancelled = total.cancelled;
         emit(&worker_app, SCAN_FINISHED, total);
         maybe_start_artwork_fetch(&worker_app, &state, cancelled);
+        content_hashing::start(&worker_app);
     });
     Ok(())
 }
@@ -160,16 +161,7 @@ fn scan_all_folders(
         errors.push(folder_error(folder, error));
     }
     add_summary(total, &summary);
-    if !summary.relinked_games.is_empty() {
-        // Session lock held for the whole move: Play cannot start a game mid-move.
-        let session = lock(&state.session);
-        migrate_relinked_game_files(
-            &state.paths.data_root,
-            &state.db(),
-            &summary.relinked_games,
-            session.as_ref().map(|s| s.game_id),
-        );
-    }
+    content_hashing::move_files(state, &summary.relinked_games);
 }
 
 /// "E:\ROMs: library folder not found…" — the folder is named even when the error is not.

@@ -6,6 +6,14 @@ use tauri::{AppHandle, Emitter};
 #[cfg(not(mobile))]
 pub const SCAN_PROGRESS: &str = "scan-progress";
 pub const SCAN_FINISHED: &str = "scan-finished";
+/// A game that somebody waits for is being read for the first time: `{ gameId, done, total }`
+/// bytes (`content_hashing`).
+pub const GAME_READ_PROGRESS: &str = "game-read-progress";
+/// Nobody waits for that game any more (read, failed or cancelled): `{ gameId }`.
+pub const GAME_READ_ENDED: &str = "game-read-ended";
+/// A game listed before it was read has its content id now: `{ gameId }`. Its title may have
+/// changed, and its saves and settings can be found.
+pub const GAME_IDENTIFIED: &str = "game-identified";
 pub const CORE_DOWNLOAD_PROGRESS: &str = "core-download-progress";
 pub const CORE_DOWNLOAD_FINISHED: &str = "core-download-finished";
 /// Play used the default core because the chosen one is not available here:
@@ -48,6 +56,14 @@ pub struct ScanProgressPayload {
     pub files_total: usize,
     pub files_done: usize,
     pub current_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GameReadProgressPayload {
+    pub game_id: i64,
+    pub done: u64,
+    pub total: u64,
 }
 
 /// End of a scan over all folders.

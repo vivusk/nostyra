@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { commands } from "../api/tauri-commands";
 import { gameplayCommands, type ResumeInfo } from "../api/tauri-commands-gameplay";
 import { queryKeys } from "../api/query-keys";
 import { capabilities } from "../backend";
@@ -41,6 +42,7 @@ export function ResumeFlowProvider({ children }: { children: ReactNode }) {
       if (deciding.current) return;
       deciding.current = true;
       try {
+        if (!(await commands.prepareGame(gameId))) return; // cancelled
         if (!(await syncBeforePlay(gameId))) return; // conflict dialog cancelled
         // Always fresh from disk: the resume point changes when a session ends.
         const info = await queryClient.fetchQuery({

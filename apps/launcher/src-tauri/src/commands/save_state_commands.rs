@@ -93,7 +93,7 @@ pub async fn delete_save_state(
     run_blocking(move || {
         let slot = validated(slot)?;
         let state = app.state::<AppState>();
-        let target = GameDataTarget::load(&state, game_id)?;
+        let target = GameDataTarget::load_identified(&state, game_id)?;
         let Some(dir) = states_dir(&state.paths.data_root, &target)? else {
             return Err(CommandError::invalid(
                 "The ROM file was not found. Rescan your library.",
