@@ -15,7 +15,7 @@ export function ownCoreOf(system: WebSystem): { core: OwnWebCore; wasmUrl: strin
 }
 
 /** Files that only the desktop's core of their system reads. */
-const DESKTOP_IMAGES = ["cdi", "wia", "elf"];
+const DESKTOP_IMAGES = ["cdi", "wia", "wbfs", "elf"];
 
 /** Whether the browser can open a game file of a system it plays. */
 export function opensInBrowser(system: WebSystem, extension: string): boolean {

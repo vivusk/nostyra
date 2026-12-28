@@ -17,7 +17,7 @@ import { scanBios } from "./bios-files";
 import { prepareContent, prepareOwnContent } from "./content-prepare";
 import { backupBeforeCoreSwitch } from "./core-switch-backup";
 import { gameSavesDir, type GameKey } from "./game-data-paths";
-import { resolveGameConfig, resumeSettings } from "./game-config";
+import { coreOptionsOf, resolveGameConfig, resumeSettings } from "./game-config";
 import { playsInBrowser } from "./own-core-files";
 import { playCoreOf, type EjsPlayCore, type OwnPlayCore, type PlayCore } from "./play-core";
 import { EMULATORJS_VERSION, playerSavePaths, type OwnPlayerBoot, type PlayerBoot } from "./player-messages";
@@ -71,6 +71,7 @@ interface Loaded {
   state: Uint8Array | null;
   notice: string | null;
   input: PlayerBoot["input"];
+  options: Record<string, string>;
 }
 
 type Prepared<Boot> = { boot: Boot; patchCrc32: number | null };
@@ -99,14 +100,14 @@ async function ownBoot(
   folder: RomFolder,
   system: WebSystem,
   core: OwnPlayCore,
-  { saved, keptFiles, state, notice, input }: Loaded,
+  { saved, keptFiles, state, notice, input, options }: Loaded,
 ): Promise<Prepared<OwnPlayerBoot>> {
   const { path, files, onDemand, patchCrc32 } = await prepareOwnContent(folder, system);
   const memory = { battery: saved.sram, clock: saved.rtc, saveFile: saved.saveFile, cards: saved.cards };
   const absolute = (url: string) => new URL(url, location.href).href;
   const urls = { wasmUrl: absolute(core.wasmUrl), glueUrl: core.glueUrl && absolute(core.glueUrl) };
-  const game = { ...urls, path, files, onDemand, memory, keptFiles, loadState: state };
-  return { boot: { kind: "own", game, notice, input }, patchCrc32 };
+  const game = { ...urls, path, files, onDemand, memory, keptFiles, loadState: state, options };
+  return { boot: { kind: "own", game, notice, input, pointer: system.pointer, options: core.options }, patchCrc32 };
 }
 
 export async function preparePlay(gameId: number, loadState: StateSlotId | null): Promise<PlayLaunch> {
@@ -153,7 +154,8 @@ export async function preparePlay(gameId: number, loadState: StateSlotId | null)
   }
   const stick = core.kind === "own" ? await openStick(data, savesDir) : null;
   if (stick?.notice) notice = notice ? `${notice} ${stick.notice}` : stick.notice;
-  const loaded: Loaded = { saved, keptFiles: stick?.files ?? [], state, notice, input: playerInput(config, core.padActions, codeFromKeyName) };
+  const options = core.kind === "own" ? coreOptionsOf(config, core.options) : {};
+  const loaded: Loaded = { saved, keptFiles: stick?.files ?? [], state, notice, input: playerInput(config, core.padActions, codeFromKeyName), options };
   const { boot, patchCrc32 } =
     core.kind === "own"
       ? await ownBoot(folder, system, core, loaded)

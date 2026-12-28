@@ -4,7 +4,7 @@
 
 use serde::Serialize;
 use system_catalog::{
-    default_core_for_system, netplay_eligibility, netplay_max_players, own_core_beyond_desktop,
+    default_core_for_system, netplay_eligibility, netplay_max_players, own_core_for_system,
     standard_core_for_system, web_shared_core, Media, NetplaySupport, SystemSpec, ALL_SYSTEMS,
     DISPLAY_ORDER,
 };
@@ -28,6 +28,9 @@ pub struct WebSystemView {
     /// Our own core for the system, played by the web edition's own player when the user
     /// chooses it.
     pub own_core: Option<OwnCoreView>,
+    /// `"touch"`: part of the picture is a touch screen; `"aim"`: the player points at the
+    /// picture; `None`: neither.
+    pub pointer: Option<&'static str>,
     /// `config/core/<id>.toml` the web reads and writes too (same libretro core as
     /// the desktop); `None` = no core layer on the web (NES: FCEUmm ≠ Mesen).
     pub core_layer_id: Option<&'static str>,
@@ -72,12 +75,28 @@ pub struct OwnCoreView {
     pub rtc_file: &'static str,
     /// The second save file of a core that has one.
     pub save_file: Option<&'static str>,
+    /// The file that holds everything a game saves, in a size of its own each time
+    /// (`CoreSpec::other_visible_save_file`). The core hands it over like files of programs.
+    pub whole_save_file: Option<&'static str>,
     /// Its memory cards are files named after the game (`is_card_file_name`).
     pub has_card_files: bool,
     /// `CoreSpec::unsettled_save_ram`.
     pub unsettled_sram: Option<usize>,
     /// Pad actions beyond the system's (sticks).
     pub extra_pad_actions: &'static [&'static str],
+    /// Options that the core has for this system alone, as the player finds them in the
+    /// desktop's pause menu.
+    pub options: Vec<OptionView>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct OptionView {
+    pub key: &'static str,
+    pub label: &'static str,
+    /// `[value, label]`; the first is what the core does by itself.
+    pub values: &'static [(&'static str, &'static str)],
+    /// The core takes a new value while the game runs.
+    pub live: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -119,6 +138,9 @@ fn view(spec: &'static SystemSpec) -> WebSystemView {
             save_dir: core.save_dir,
         }),
         own_core: own_core(spec.id),
+        pointer: spec
+            .touch_screen
+            .map(|rule| if rule.aims() { "aim" } else { "touch" }),
         core_layer_id: web_shared_core(spec.id).map(|core| core.id),
         dat_file: spec.dat_file,
         metadat_file: spec.metadat_file,
@@ -147,17 +169,36 @@ fn view(spec: &'static SystemSpec) -> WebSystemView {
 }
 
 fn own_core(system_id: &str) -> Option<OwnCoreView> {
-    let core = own_core_beyond_desktop(system_id)?;
+    let core = own_core_for_system(system_id)?;
     Some(OwnCoreView {
         id: core.id,
         display_name: core.display_name,
         library_stem: core.library_stem,
         sram_file: core.save_ram_file.unwrap_or(ipc_protocol::SRAM_FILE_NAME),
         rtc_file: core.rtc_file.unwrap_or(ipc_protocol::RTC_FILE_NAME),
-        save_file: core.visible_save_file,
+        save_file: core
+            .other_visible_save_file
+            .is_none_or(|(system, _)| system != system_id)
+            .then_some(core.visible_save_file)
+            .flatten(),
+        whole_save_file: core
+            .other_visible_save_file
+            .filter(|(system, _)| *system == system_id)
+            .map(|(_, name)| name),
         has_card_files: !core.card_file_endings.is_empty(),
         unsettled_sram: core.unsettled_save_ram,
         extra_pad_actions: core.extra_pad_actions,
+        options: core
+            .player_options
+            .iter()
+            .filter(|option| option.only_on == Some(system_id))
+            .map(|option| OptionView {
+                key: option.key,
+                label: option.label,
+                values: option.values,
+                live: option.live,
+            })
+            .collect(),
     })
 }
 
@@ -226,7 +267,23 @@ mod tests {
         assert_eq!(by_id("psx")["ownCore"]["hasCardFiles"], false);
         assert_eq!(by_id("snes")["ownCore"]["rtcFile"], "rtc.nostyra.bin");
         assert_eq!(by_id("psp")["ownCore"]["id"], "nostyra_psp");
-        assert!(by_id("ps2")["ownCore"].is_null());
+        assert_eq!(by_id("ps2")["ownCore"]["saveFile"], "ps2-card-1.ps2");
+        assert_eq!(by_id("gc")["ownCore"]["saveFile"], "gamecube-card-a.raw");
+        assert!(by_id("gc")["ownCore"]["wholeSaveFile"].is_null());
+        assert!(by_id("wii")["ownCore"]["saveFile"].is_null());
+        assert_eq!(by_id("wii")["ownCore"]["wholeSaveFile"], "wii-saves.bin");
+        let options = &by_id("wii")["ownCore"]["options"];
+        assert_eq!(
+            options[0]["values"][2],
+            serde_json::json!(["Wii Remote sideways", "Remote sideways"])
+        );
+        assert_eq!(options[0]["live"], true);
+        assert_eq!(by_id("gc")["ownCore"]["options"], serde_json::json!([]));
+        let pointers = ["wii", "nds", "gc"].map(|id| by_id(id)["pointer"].clone());
+        assert_eq!(
+            serde_json::json!(pointers),
+            serde_json::json!(["aim", "touch", null])
+        );
         assert_eq!(psx["datFile"], "Sony - PlayStation.dat");
         assert_eq!(psx["thumbnailsRepo"], "Sony_-_PlayStation");
     }

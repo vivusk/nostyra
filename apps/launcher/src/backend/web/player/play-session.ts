@@ -7,6 +7,7 @@ import type { SessionEndedEvent } from "../../../api/tauri-events";
 import type { StateSlotId } from "../../../api/tauri-commands-gameplay";
 import { emit } from "../web-event-bus";
 import { openPlayerFrame, type PlayerFrame } from "./player-frame";
+import { keepCoreOption } from "./game-config";
 import { playerSavePaths, type FromPlayer, type StartedOwnCore } from "./player-messages";
 import { StickSync } from "./memory-stick-sync";
 import type { PlayLaunch } from "./play-launch";
@@ -91,6 +92,8 @@ export class PlaySession {
         console.error("player:", message.data.message);
         if (message.data.fatal && this.startedAtMs === null) return this.finish(this.startError(message.data.message));
         return;
+      case "core-option":
+        return this.keepOption(message.data.key, message.data.value);
       case "exited":
         return this.finish(null);
       case "exit-request":
@@ -126,13 +129,20 @@ export class PlaySession {
     this.frame.send({ type: "message", text: `${refused.join(", ")} ${verb}; nothing new is saved ${rest}.` });
   }
 
+  private keepOption(key: string, value: string): Promise<void> {
+    return keepCoreOption(this.gameId, key, value).catch((error) => {
+      console.error("option not kept", error);
+      this.frame.send({ type: "message", text: "This choice counts for now, but could not be kept." });
+    });
+  }
+
   /** What a new state of this session records besides itself. */
   private stateFacts() {
     return {
       core: this.launch.core,
       coreVersion: this.coreVersion,
       sramCrc32: this.sram.sramCrc32(),
-      saveFileCrc32: this.sram.saveFileCrc32(),
+      saveFileCrc32: this.sram.saveFileCrc32() ?? this.stick?.crcOf(this.launch.core.names.wholeSaveFile) ?? null,
       cardFilesCrc32: this.sram.cardFilesCrc32(),
       patchCrc32: this.launch.patchCrc32,
     };

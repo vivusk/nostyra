@@ -29,6 +29,19 @@ fn layers_merge_lowest_first_and_bad_layers_are_skipped() {
 }
 
 #[test]
+fn options_of_cores_come_through_and_can_be_set() {
+    let edit = KeyEdit {
+        key: "core_options.a_key".into(),
+        value: Some(serde_json::json!("Wii Remote")),
+    };
+    let game = set_values(None, &[edit]).unwrap();
+    let global = "[core_options]\na_key = \"x\"\nother = \"y\"\n".to_string();
+    let view = resolve(Some("wii"), &[Some(global), None, None, Some(game)]);
+    assert_eq!(view.values["core_options.a_key"], Value::from("Wii Remote"));
+    assert_eq!(view.values["core_options.other"], Value::from("y"));
+}
+
+#[test]
 fn edits_round_trip_through_text() {
     let edits = [
         KeyEdit {

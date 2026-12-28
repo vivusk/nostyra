@@ -2,7 +2,8 @@
 // runner reads (global, system, core — only when the web core is the desktop's
 // libretro core or our own, plan Q9 — and the game layer), merged by the shared Rust rules
 // through wasm (`config_resolve`). Values are keyed by dotted name ("resume.mode").
-import type { WebSystem } from "../catalog/web-systems";
+import type { CoreOption, WebSystem } from "../catalog/web-systems";
+import { readScopeLayers, writeScopeLayer } from "../config/config-scope";
 import type { DataDir } from "../fs/data-dir";
 import { loadWasm } from "../wasm/wasm-module";
 import { gameConfigPath, type GameKey } from "./game-data-paths";
@@ -25,6 +26,22 @@ export async function resolveGameConfig(data: DataDir, system: WebSystem, coreLa
   };
   for (const warning of view.warnings) console.warn(warning);
   return view.values;
+}
+
+const coreOptionKey = (key: string) => `core_options.${key}`;
+
+/** The chosen values of `options`, as far as they are ones that the core has. */
+export function coreOptionsOf(values: ConfigValues, options: readonly CoreOption[]): Record<string, string> {
+  const chosen = options.map(({ key, values: known }) => [key, known.find(([value]) => value === values[coreOptionKey(key)])?.[0]]);
+  return Object.fromEntries(chosen.filter(([, value]) => value !== undefined));
+}
+
+/** Keeps an option for this game, where the desktop's "Save for this game" does. */
+export async function keepCoreOption(gameId: number, key: string, value: string): Promise<void> {
+  const layers = await readScopeLayers({ gameId });
+  const wasm = await loadWasm();
+  const edits = JSON.stringify([{ key: coreOptionKey(key), value }]);
+  await writeScopeLayer(layers, wasm.config_set_values(layers.texts[layers.editIndex], edits));
 }
 
 /** What Play does with a resume point, and whether exits write one. */

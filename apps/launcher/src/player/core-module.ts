@@ -14,6 +14,7 @@ interface CoreExports {
   web_describe_core(): number;
   web_set_time(utc: number, local: number): void;
   web_add_file(number: number, length: number): void;
+  web_set_option(nameLength: number): void;
   web_start(pathLength: number): number;
   web_reset(): void;
   web_set_pad(port: number, buttons: number, leftX: number, leftY: number, rightX: number, rightY: number): void;
@@ -172,6 +173,13 @@ export class CoreModule {
   addFile(number: number, path: string, length: number): void {
     this.put(encoder.encode(path));
     this.core.web_add_file(number, length);
+  }
+
+  /** Counts from the next start, or at once if the core takes the option while a game runs. */
+  setOption(name: string, value: string): void {
+    const key = encoder.encode(name);
+    this.put(key, encoder.encode(value));
+    this.core.web_set_option(key.length);
   }
 
   /** Starts the game at `path`; `data` is empty for a game read on demand. Throws the

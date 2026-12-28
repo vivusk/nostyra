@@ -5,8 +5,8 @@
 use std::path::Path;
 
 use config_layers::{
-    edit_layer_table, known_values_of_layer, parse_layer_text, resolve_layer_tables_with_warnings,
-    resolved_known_values, ResolvedConfig, Table, Value,
+    core_option_layer_key, edit_layer_table, known_values_of_layer, parse_layer_text,
+    resolve_layer_tables_with_warnings, resolved_known_values, ResolvedConfig, Table, Value,
 };
 use serde::Serialize;
 
@@ -18,7 +18,7 @@ const LAYER_LABELS: [&str; 4] = [
     "config/game.toml",
 ];
 
-/// Effective known values (dotted keys) and binding-conflict warnings.
+/// Effective known values and options of cores (dotted keys), and binding-conflict warnings.
 #[derive(Debug, Serialize)]
 pub struct ResolvedView {
     pub values: Table,
@@ -32,10 +32,11 @@ pub fn resolve(system_id: Option<&str>, layers: &[Option<String>]) -> ResolvedVi
     let stack = resolve_stack(system_id, layers);
     let mut warnings = stack.skipped;
     warnings.extend(stack.conflicts);
-    ResolvedView {
-        values: resolved_known_values(&stack.config),
-        warnings,
-    }
+    let mut values = resolved_known_values(&stack.config);
+    // Nothing checks these: whoever reads them takes what the registry offers for the core.
+    let options = stack.config.core_options.into_iter();
+    values.extend(options.map(|(key, value)| (core_option_layer_key(&key), Value::from(value))));
+    ResolvedView { values, warnings }
 }
 
 /// A resolved layer stack: the typed config, binding-conflict warnings (Controls

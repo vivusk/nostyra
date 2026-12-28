@@ -5,6 +5,7 @@ import type { SessionEndedEvent } from "../../../api/tauri-events";
 import type { KeptFile } from "../../../player/core-module";
 import type { DataDir } from "../fs/data-dir";
 import { commandError } from "../web-command-table";
+import { crc32Update } from "./crc32-stream";
 import { stickRule } from "./memory-stick-rule";
 import { MemoryStickStore } from "./memory-stick-store";
 import { parkPendingSave, pendingSave, removePendingSave } from "./pending-saves";
@@ -35,6 +36,8 @@ export async function openStick(data: DataDir, dir: string): Promise<OpenedStick
 export class StickSync {
   /** Not in the folder yet. */
   private latest: KeptFile[] | null = null;
+  /** What the core has. */
+  private files: KeptFile[] = [];
   private readonly queue = new WriteQueue(() => this.writeLatest());
   private readonly told = new Set<string>();
 
@@ -45,15 +48,22 @@ export class StickSync {
 
   /** The core has these files at the start. */
   startFrom(files: KeptFile[]): void {
+    this.files = files;
     this.store.startFrom(files);
   }
 
   /** All files that the core has now. */
   accept(files: KeptFile[]): void {
-    this.latest = files;
+    this.files = this.latest = files;
     const other = files.find(({ path }) => !this.store.keeps(path));
     if (other) this.tellOnce("other", `The game has written ${other.path}. The browser keeps only saves, not this file.`);
     void this.queue.push();
+  }
+
+  /** CRC of one file as the core has it now; null: it has none. */
+  crcOf(path: string | null | undefined): number | null {
+    const file = this.files.find((file) => file.path === path);
+    return file ? crc32Update(0, file.bytes) : null;
   }
 
   /** Tries again what has failed. */

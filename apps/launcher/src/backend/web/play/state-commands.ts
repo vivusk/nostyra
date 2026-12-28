@@ -74,7 +74,8 @@ async function resumeInfo(gameId: number): Promise<ResumeInfo> {
   const warnings: ResumeWarning[] = [];
   const { names } = found.core;
   const sram = await currentSramCrc(found.data, dir, names);
-  const card = names.saveFile ? await crcOfFile(await found.data.readFile(`${dir}/${names.saveFile}`)) : null;
+  const saveFile = names.saveFile ?? names.wholeSaveFile;
+  const card = saveFile ? await crcOfFile(await found.data.readFile(`${dir}/${saveFile}`)) : null;
   const isCardFile = names.hasCardFiles ? (await loadWasm()).is_card_file_name : () => false;
   const cards = Object.entries(sidecar.card_files_crc32 ?? {}).filter(([name]) => isCardFile(name));
   const cardsNow = await Promise.all(cards.map(async ([name]) => crcOfFile(await found.data.readFile(`${dir}/${name}`))));

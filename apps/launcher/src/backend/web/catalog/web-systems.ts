@@ -20,6 +20,8 @@ export interface WebSystem {
   webCore: { ejsCore: string; saveDir: string } | null;
   /** Our own core; null = none for this system. */
   ownCore: OwnWebCore | null;
+  /** "touch": part of the picture is a touch screen; "aim": the player points at the picture. */
+  pointer: "touch" | "aim" | null;
   coreLayerId: string | null;
   /** BIOS files the system's core can use (desktop core list; empty = none). */
   firmware: FirmwareFile[];
@@ -43,6 +45,9 @@ export interface OwnWebCore {
   rtcFile: string;
   /** Second save file (memory card 2). */
   saveFile: string | null;
+  /** The file with everything that a game saves, of any size; the core hands it over like the
+   *  files of programs. */
+  wholeSaveFile: string | null;
   /** Its memory cards are files named after the game. */
   hasCardFiles: boolean;
   /** How much battery RAM the core shows until the game has written (null: always the
@@ -50,6 +55,17 @@ export interface OwnWebCore {
   unsettledSram: number | null;
   /** Pad actions beyond the system's (sticks). */
   extraPadActions: string[];
+  /** What the player can choose for this system alone. */
+  options: CoreOption[];
+}
+
+export interface CoreOption {
+  key: string;
+  label: string;
+  /** Value and label; the first is what the core does by itself. */
+  values: [string, string][];
+  /** The core takes a new value while the game runs. */
+  live: boolean;
 }
 
 export interface FirmwareFile {

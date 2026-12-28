@@ -3,6 +3,7 @@
 // own cores). Files and byte arrays travel by
 // structured clone, so a posted `File` stays a `File` in the iframe's realm.
 import type { PlayerInput } from "../../../lib/web-input-map";
+import type { CoreOption, WebSystem } from "../catalog/web-systems";
 import type { KeptFile } from "../../../player/core-module";
 import type { GameStart, SavedMemory } from "../../../player/worker-messages";
 
@@ -24,6 +25,9 @@ export interface OwnPlayerBoot {
   game: GameStart;
   notice: string | null;
   input: PlayerInput;
+  pointer: WebSystem["pointer"];
+  /** All options that the player may choose from; `game.options` has the chosen ones. */
+  options: CoreOption[];
 }
 
 /** What the EmulatorJS page needs to start a game. */
@@ -59,6 +63,8 @@ export type FromPlayer =
   | { type: "auto-state"; data: { state: Uint8Array; screenshot: Uint8Array | null } }
   /** `fatal`: the game cannot start (EmulatorJS start error, out of memory). */
   | { type: "error"; data: { message: string; fatal: boolean } }
+  /** The player has chosen another value of a core's option. */
+  | { type: "core-option"; data: { key: string; value: string } }
   | { type: "exited"; data: Record<string, never> }
   /** Exit asked from inside the game (Esc / Guide held). */
   | { type: "exit-request"; data: Record<string, never> };

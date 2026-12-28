@@ -5,8 +5,8 @@
 
 use ipc_protocol::{
     copy_suffix, is_browser_swap_file, state_incompatibility, PendingSessionRecord, StateSidecar,
-    INTERRUPTED_STICK_WRITES, RTC_FILE_NAME, SRAM_FILE_NAME, UNFINISHED_STICK_FILE_ENDING,
-    WEB_SRAM_FILE_NAME,
+    INTERRUPTED_STICK_WRITES, OWN_WII_SAVES_FILE_NAME, RTC_FILE_NAME, SRAM_FILE_NAME,
+    UNFINISHED_STICK_FILE_ENDING, WEB_SRAM_FILE_NAME,
 };
 use serde::Serialize;
 
@@ -57,9 +57,11 @@ pub const DATA_FILE_NAMES: DataFileNames = DataFileNames {
 
 /// The save on a memory stick that the file `path` in a save folder belongs to, the same text
 /// for all its files; `None` for a file that is no part of a save. What an interrupted write
-/// of the browser has left beside a file is none.
+/// of the browser has left beside a file is none. The file with all saves of a Wii game takes
+/// the same way into the folder, as a save of one file.
 pub fn stick_save_key(path: &str) -> Option<String> {
-    ipc_protocol::stick_save_key(path).filter(|_| !is_browser_swap_file(path))
+    let whole = (path == OWN_WII_SAVES_FILE_NAME).then(|| path.to_owned());
+    whole.or_else(|| ipc_protocol::stick_save_key(path).filter(|_| !is_browser_swap_file(path)))
 }
 
 /// Name of the copy of the stick's file `path` that is made before the core `core_id` plays;
@@ -126,6 +128,8 @@ mod tests {
 
     #[test]
     fn a_memory_stick_has_the_desktop_rule_and_names() {
+        let wii = "wii-saves.bin";
+        assert_eq!(stick_save_key(wii).as_deref(), Some(wii));
         let key = stick_save_key("PSP/SaveData/Ulus1/DATA.BIN");
         assert_eq!(key.as_deref(), Some("PSP/SAVEDATA/ULUS1"));
         for path in ["PSP/SAVEDATA/ULUS1/DATA.BIN.crswap", "PSP/GAME/ULUS1/A"] {

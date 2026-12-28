@@ -107,6 +107,8 @@ class Game {
         if (message.at) this.pen.touch(message.at);
         else this.pen.lift();
         return;
+      case "option":
+        return this.core.setOption(message.key, message.value);
       case "run":
         this.running = message.running;
         this.pacer.restart();
@@ -151,6 +153,7 @@ async function start(game: GameStart, canvas: OffscreenCanvas, audio: MessagePor
   await core.prepareDrawing();
   core.setTime(new Date());
   if (game.onDemand) game.files.forEach(({ path, file }, number) => core.addFile(number, path, file.size));
+  for (const [key, value] of Object.entries(game.options)) core.setOption(key, value);
   const main = game.files.find(({ path }) => path === game.path);
   core.start(game.path, game.onDemand || !main ? new Uint8Array() : new Uint8Array(await main.file.arrayBuffer()));
 
@@ -169,7 +172,7 @@ async function start(game: GameStart, canvas: OffscreenCanvas, audio: MessagePor
   if (game.loadState && !core.loadState(game.loadState)) notices.push("The save state cannot be loaded. Started fresh.");
   const message = core.takeMessage();
   if (message) notices.push(message);
-  post({ type: "started", core: core.describe(), memory, keptFiles: core.readFiles(), notices, touchScreen: core.hasPointer });
+  post({ type: "started", core: core.describe(), memory, keptFiles: core.readFiles(), notices });
   return new Game(core, new PicturePainter(canvas), audio);
 }
 

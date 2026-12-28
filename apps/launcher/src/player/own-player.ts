@@ -91,11 +91,19 @@ class Player {
     }
   }
 
-  private onStarted({ core, memory, keptFiles, notices, touchScreen }: Extract<FromWorker, { type: "started" }>): void {
+  private onStarted({ core, memory, keptFiles, notices }: Extract<FromWorker, { type: "started" }>): void {
     this.started = true;
     const notice = [this.boot.notice, ...notices].filter(Boolean).join(" ");
     if (notice) this.view.show(notice, 5000);
-    if (touchScreen) this.view.enablePen((at) => this.send({ type: "pointer", at }));
+    const { pointer, options, game } = this.boot;
+    if (pointer) this.view.enablePointer(pointer, (at) => this.send({ type: "pointer", at }));
+    for (const option of options.filter(({ live }) => live)) {
+      this.view.addOption(option, game.options[option.key], (value) => {
+        this.send({ type: "option", key: option.key, value });
+        post({ type: "core-option", data: { key: option.key, value } });
+        window.focus();
+      });
+    }
     this.keyboard = window.NostyraPlayerInput.install(this.boot.input, {
       simulate: (player, id, value) => this.send({ type: "control", player, id, value }),
       togglePause: () => this.togglePause(),

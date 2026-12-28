@@ -40,8 +40,13 @@ body {
 }
 /* The lower part of the picture is for the pen: the bar goes over the upper screen, and
    neither scrolling nor zooming takes the touch away. */
-.touch-screen #picture {
+.touch-screen #picture,
+.aims #picture {
   touch-action: none;
+}
+/* The game draws its own hand where the player points. */
+.aims #picture {
+  cursor: none;
 }
 .touch-screen #toolbar {
   top: 16px;

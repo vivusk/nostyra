@@ -27,11 +27,14 @@ export interface GameStart {
   /** What programs on the machine have made before (a memory stick). */
   keptFiles: KeptFile[];
   loadState: Uint8Array | null;
+  /** Chosen values of the core's options, by key. */
+  options: Record<string, string>;
 }
 
 export type ToWorker =
   | { type: "start"; game: GameStart; canvas: OffscreenCanvas; audio: MessagePort }
   | { type: "control"; player: number; id: number; value: number }
+  | { type: "option"; key: string; value: string }
   /** The pen, or null when it is lifted. */
   | { type: "pointer"; at: PointerPlace | null }
   | { type: "run"; running: boolean }
@@ -44,7 +47,7 @@ export type ToWorker =
   | { type: "save-state"; request: number };
 
 export type FromWorker =
-  | { type: "started"; core: { name: string; version: string }; memory: SavedMemory; keptFiles: KeptFile[]; notices: string[]; touchScreen: boolean }
+  | { type: "started"; core: { name: string; version: string }; memory: SavedMemory; keptFiles: KeptFile[]; notices: string[] }
   | { type: "aspect"; ratio: number }
   | { type: "memory"; memory: SavedMemory }
   /** All files that programs have made, each time that one of them has changed. */

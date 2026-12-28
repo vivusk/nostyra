@@ -224,3 +224,13 @@ test("damaged journals are kept, and the desktop's interrupted write stops the s
   await assert.rejects(storeOf(folder).open(null), /desktop app/);
   assert.deepEqual(folder.content(), before);
 });
+
+test("the file with all saves of a Wii game is a save of its own", async () => {
+  const folder = FakeFolder.of({ "wii-saves.bin": "old", "other.bin": "x" });
+  const { store, files } = await started(folder);
+  assert.deepEqual(files.map(({ path }) => path), ["wii-saves.bin"]);
+  await store.write(kept({ "wii-saves.bin": "new and longer" }));
+  assert.deepEqual(folder.files.get(`${DIR}/wii-saves.bin`), text.encode("new and longer"));
+  assert.deepEqual(folder.files.get(`${DIR}/other.bin`), text.encode("x"));
+  assert.equal(await folder.exists(JOURNAL), false);
+});

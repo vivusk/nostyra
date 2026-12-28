@@ -1,6 +1,7 @@
 // What the player page shows around the game: the picture's place, the toolbar that
 // hides while nobody moves the mouse, and short notices.
 
+import type { CoreOption } from "../backend/web/catalog/web-systems";
 import type { PointerPlace } from "./core-module";
 import { placeOnPicture } from "./pen-state";
 
@@ -59,12 +60,19 @@ export class PlayerView {
   }
 
   /** The picture takes a finger, a pen or the mouse; one at a time. `onPen` gets null when it
-   *  is lifted. */
-  enablePen(onPen: (at: PointerPlace | null) => void): void {
-    document.body.classList.add("touch-screen");
+   *  is lifted. Where the player aims, the mouse does not have to press. */
+  enablePointer(kind: "touch" | "aim", onPen: (at: PointerPlace | null) => void): void {
+    document.body.classList.add(kind === "aim" ? "aims" : "touch-screen");
     let held: number | null = null;
     const touch = (event: PointerEvent) =>
       onPen(placeOnPicture(event.clientX, event.clientY, this.canvas.getBoundingClientRect()));
+    if (kind === "aim") {
+      window.addEventListener("pointermove", (event) => {
+        if (event.pointerType !== "mouse" || held !== null) return;
+        touch(event);
+        onPen(null); // the core keeps the place, and a stick can move it on
+      });
+    }
     this.canvas.addEventListener("pointerdown", (event) => {
       if (held !== null || event.button !== 0) return;
       held = event.pointerId;
@@ -81,6 +89,22 @@ export class PlayerView {
         onPen(null);
       });
     }
+  }
+
+  /** A button that goes to the option's next value. */
+  addOption({ label, values }: CoreOption, chosen: string | undefined, onChoose: (value: string) => void): void {
+    let index = Math.max(0, values.findIndex(([value]) => value === chosen));
+    const button = document.createElement("button");
+    button.type = "button";
+    const show = () => (button.textContent = `${label}: ${values[index][1]}`);
+    button.addEventListener("click", () => {
+      button.blur(); // else the next Enter or Space would press it again
+      index = (index + 1) % values.length;
+      show();
+      onChoose(values[index][0]);
+    });
+    show();
+    this.toolbar.append(button);
   }
 
   setPaused(paused: boolean): void {

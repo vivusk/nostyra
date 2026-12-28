@@ -1,7 +1,7 @@
 // Which core plays a system in the browser: our own by default, EmulatorJS's if this build has
 // none of ours or if the user chose the system's standard core (here, or in the desktop app on
 // the same Data folder), and everything that depends on that: file names, bindings, the config layer.
-import type { WebSystem } from "../catalog/web-systems";
+import type { CoreOption, WebSystem } from "../catalog/web-systems";
 import type { DataDir } from "../fs/data-dir";
 import { coreChoicePath, parseCoreChoice } from "./core-choice-file";
 import { dataFileNames, type DataFileNames } from "./game-data-paths";
@@ -26,6 +26,7 @@ export interface OwnPlayCore extends PlayCoreBase {
   kind: "own";
   wasmUrl: string;
   glueUrl: string | null;
+  options: CoreOption[];
 }
 export type PlayCore = EjsPlayCore | OwnPlayCore;
 
@@ -57,7 +58,8 @@ export async function ownPlayCore(system: WebSystem): Promise<OwnPlayCore | null
     displayName: core.displayName,
     wasmUrl,
     glueUrl,
-    names: { ...(await dataFileNames()), sram: core.sramFile, rtc: core.rtcFile, saveFile: core.saveFile, hasCardFiles: core.hasCardFiles },
+    options: core.options,
+    names: { ...(await dataFileNames()), sram: core.sramFile, rtc: core.rtcFile, saveFile: core.saveFile, wholeSaveFile: core.wholeSaveFile, hasCardFiles: core.hasCardFiles },
     padActions: [...system.padActions, ...core.extraPadActions.filter((action) => !system.padActions.includes(action))],
     coreLayerId: core.id,
     unsettledSram: core.unsettledSram,
