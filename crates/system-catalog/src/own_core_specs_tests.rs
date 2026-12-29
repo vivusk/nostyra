@@ -67,6 +67,7 @@ fn own_cores_are_bundled_trials_without_quirks_of_the_old_cores() {
             memory_cards: core.memory_cards,
             savestates: core.savestates,
             max_state_bytes: core.max_state_bytes,
+            keep_library_loaded: core.keep_library_loaded,
             visible_save_file: core.visible_save_file,
             other_visible_save_file: core.other_visible_save_file,
             card_file_endings: core.card_file_endings,
@@ -115,6 +116,14 @@ fn packaging_list_marks_the_cores_that_draw_with_the_graphics_card() {
         .collect();
     let drawing = [NOSTYRA_GAMECUBE, NOSTYRA_PS2].map(|core| (core.library_stem, "gpu"));
     assert_eq!(marked, drawing);
+}
+
+/// Unloading a library that has opened the graphics card crashes the process on Windows.
+#[test]
+fn cores_that_draw_with_the_graphics_card_stay_loaded() {
+    let drawing = [&NOSTYRA_GAMECUBE, &NOSTYRA_PS2].map(|core| core.id);
+    let kept = OWN_CORES.iter().filter(|core| core.keep_library_loaded);
+    assert!(kept.map(|core| core.id).eq(drawing));
 }
 
 /// What the menu offers is what the core declares: a core ignores a key or a value that it

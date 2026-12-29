@@ -126,7 +126,8 @@ fn dolphin_core_spec_follows_the_spike() {
         // Handy: SINGLE_SESSION states (M17); PCEE2 accepts any blob (M18).
         let strict = want || matches!(core.id, "handy" | "pcee2");
         // PCEE2: FreeLibrary after deinit crashes in dll_unloaded code (M18).
-        let kept = want || core.id == "pcee2";
+        // Ours with the graphics card open: the unload crashes on Windows.
+        let kept = want || matches!(core.id, "pcee2" | "nostyra_gamecube" | "nostyra_ps2");
         assert_eq!(flags, (want, strict, kept), "{}", core.id);
     }
 }

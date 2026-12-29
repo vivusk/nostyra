@@ -273,6 +273,9 @@ const WII_SAVES_FILE: &str = "wii-saves.bin";
 /// but nothing goes the other way. States hold the card, as on PS1.
 ///
 /// Wii: only discs that are decrypted already. Its saves are one file too, handled like the card.
+///
+/// Library kept loaded: on Windows (Direct3D 12 and Vulkan) the process crashes with 0xC0000005
+/// when a library that has opened the graphics card is unloaded. The runner hard-exits instead.
 pub const NOSTYRA_GAMECUBE: CoreSpec = CoreSpec {
     id: "nostyra_gamecube",
     library_stem: "nostyra_gamecube_libretro",
@@ -283,6 +286,7 @@ pub const NOSTYRA_GAMECUBE: CoreSpec = CoreSpec {
     // graphics card has.
     savestates: SaveStateQuality::TooLarge,
     max_state_bytes: 256 * 1024 * 1024,
+    keep_library_loaded: true,
     netplay: NetplaySupport::No,
     visible_save_file: Some(GAMECUBE_CARD_FILE),
     other_visible_save_file: Some((WII, WII_SAVES_FILE)),
@@ -332,7 +336,7 @@ const PS2_CARD_FILE: &str = "ps2-card-1.ps2";
 
 /// PlayStation 2. Draws and translates like the GameCube core. No BIOS file, no OpenGL. Every
 /// game has a memory card of its own, where PCEE2 has one for all; the files have the same
-/// format. States hold the card, as on PS1.
+/// format. States hold the card, as on PS1. Library kept loaded, as for the GameCube core.
 pub const NOSTYRA_PS2: CoreSpec = CoreSpec {
     id: "nostyra_ps2",
     library_stem: "nostyra_ps2_libretro",
@@ -341,6 +345,7 @@ pub const NOSTYRA_PS2: CoreSpec = CoreSpec {
     // 51 MB.
     savestates: SaveStateQuality::TooLarge,
     max_state_bytes: 128 * 1024 * 1024,
+    keep_library_loaded: true,
     netplay: NetplaySupport::No,
     visible_save_file: Some(PS2_CARD_FILE),
     rumble: true,
