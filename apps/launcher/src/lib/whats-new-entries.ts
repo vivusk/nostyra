@@ -120,6 +120,19 @@ export const RELEASE_NEWS: ReleaseNews = {
       ],
     },
     {
+      id: "windows-installer",
+      kind: "new",
+      title: "Windows installer",
+      summary: "A setup program besides the portable zip.",
+      only: ["desktop"],
+      details: [
+        "On Windows you can now install Nostyra for your user account. No administrator rights are needed.",
+        "The first time, the installer asks for your data folder and, if you like, your ROM folder. Nostyra scans that folder when you first start it.",
+        "Later versions install over it without asking for the folders again. Uninstalling leaves your library, saves and settings alone.",
+        "The portable zip stays: unzip it and run Nostyra, nothing is installed.",
+      ],
+    },
+    {
       id: "quick-scan",
       kind: "improved",
       title: "Large games appear at once",
