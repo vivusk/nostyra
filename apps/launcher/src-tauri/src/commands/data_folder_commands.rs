@@ -5,6 +5,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use cloud_sync::providers::local_folder_provider::LOCAL_FOLDER_SUBDIR;
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
@@ -24,6 +25,8 @@ pub struct DataFolderCheck {
     pub files: usize,
     /// Of those, files that already exist in the picked folder.
     pub conflicts: usize,
+    /// The picked folder is one that cloud saves sync through (a warning, not an error).
+    pub cloud_folder: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -47,6 +50,7 @@ pub async fn check_data_folder(
         Ok(DataFolderCheck {
             files: plan.files.len(),
             conflicts: plan.conflicts,
+            cloud_folder: looks_like_cloud_folder(&target),
         })
     })
     .await
@@ -177,6 +181,11 @@ fn validate_target(current: &Path, path: &str) -> CommandResult<PathBuf> {
     Ok(target)
 }
 
+/// Whether the local-folder cloud provider keeps its files in `target`.
+fn looks_like_cloud_folder(target: &Path) -> bool {
+    target.join(LOCAL_FOLDER_SUBDIR[0]).is_dir()
+}
+
 fn storage_error(err: std::io::Error) -> CommandError {
     CommandError::new("storage", err.to_string())
 }
@@ -184,6 +193,21 @@ fn storage_error(err: std::io::Error) -> CommandError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cloud_folder_is_one_with_the_sync_subfolder() {
+        let root = tempfile::tempdir().unwrap();
+        let cloud = root.path().join("cloud");
+        let file = root.path().join("file");
+        let empty = root.path().join("empty");
+        fs::create_dir_all(cloud.join("nostyra-cloud")).unwrap();
+        fs::create_dir_all(&file).unwrap();
+        fs::write(file.join("nostyra-cloud"), b"").unwrap();
+        fs::create_dir_all(&empty).unwrap();
+        assert!(looks_like_cloud_folder(&cloud));
+        assert!(!looks_like_cloud_folder(&file));
+        assert!(!looks_like_cloud_folder(&empty));
+    }
 
     #[test]
     fn target_must_exist_and_not_overlap() {

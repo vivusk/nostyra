@@ -1,6 +1,7 @@
 import { listen } from "../../backend";
 import { useEffect, useRef, useState } from "react";
 import {
+  CLOUD_FOLDER_WARNING,
   DATA_FOLDER_MOVE_PROGRESS,
   dataFolderCommands,
   type DataFolderCheck,
@@ -61,6 +62,11 @@ export function DataFolderChangeDialog({ path, check, onClose }: DataFolderChang
           Change data folder?
         </h2>
         <p className="m-0 rounded-control bg-surface-raised px-3.5 py-2.5 text-sm break-all text-text-soft">{path}</p>
+        {check.cloudFolder && (
+          <p role="alert" className="m-0 text-sm text-danger">
+            {CLOUD_FOLDER_WARNING}
+          </p>
+        )}
 
         {check.files > 0 && (
           <label className="flex cursor-pointer items-start gap-3 text-sm">

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { dataFolderCommands } from "../api/tauri-commands-data-folder";
+import { CLOUD_FOLDER_WARNING, dataFolderCommands } from "../api/tauri-commands-data-folder";
 import { commands, errorMessage, type DesktopSetup } from "../api/tauri-commands";
 import { open } from "../backend";
 import { useAddLibraryFolder } from "../hooks/use-library-queries";
@@ -17,6 +17,7 @@ interface Props {
 export function DesktopSetupWizard({ root, paths, onSkip }: Props) {
   const [romStep, setRomStep] = useState(paths.dataChosen);
   const [selected, setSelected] = useState(root);
+  const [cloudFolder, setCloudFolder] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const missing = paths.unavailable[0];
@@ -41,7 +42,11 @@ export function DesktopSetupWizard({ root, paths, onSkip }: Props) {
     setError("");
     try {
       const path = await open({ directory: true, multiple: false, title: "Choose your data folder" });
-      if (typeof path === "string") setSelected(path);
+      if (typeof path !== "string") return;
+      // A folder that cannot be used rejects here and keeps the earlier selection.
+      const check = path === root ? null : await dataFolderCommands.checkDataFolder(path);
+      setSelected(path);
+      setCloudFolder(check?.cloudFolder ?? false);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -83,11 +88,13 @@ export function DesktopSetupWizard({ root, paths, onSkip }: Props) {
             <span className="min-w-0 flex-1 break-all text-sm">{selected}</span>
             <SettingsButton size="sm" disabled={busy} onClick={browse}>Browse…</SettingsButton>
           </div>
+          {cloudFolder && <p role="alert" className="m-0 text-sm text-danger">{CLOUD_FOLDER_WARNING}</p>}
           {switching && <p className="m-0 text-sm text-muted">Nostyra will restart and check your saved ROM folders.</p>}
           {error && <p role="alert" className="m-0 break-words text-sm">{error}</p>}
           <div className="flex justify-end gap-3">
             {switching && <SettingsButton disabled={busy} onClick={() => {
               setSelected(root);
+              setCloudFolder(false);
               setError("");
             }}>Reset</SettingsButton>}
             <SettingsButton variant="primary" disabled={busy} onClick={proceed}>

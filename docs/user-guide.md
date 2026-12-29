@@ -236,6 +236,7 @@ chose in the installer is added and scanned at the first start; if it is no long
    To reuse a previous library, choose **Browse…** and select the folder containing `nostyra.db`
    and `artwork/`. **Use folder and restart** opens that library in place, including its cached
    artwork, saves and settings. Keep that folder when removing the older app.
+   Nostyra warns you if you pick the folder of your cloud saves (the one that contains `nostyra-cloud`): choose another.
 2. **ROM folder**. If all saved folders are readable, Nostyra opens the library automatically.
    For a new library, choose **Choose ROM folder** to start scanning. If a saved folder is
    unavailable, use **Change…** to reconnect it or **Skip for now** to keep its path for next time.
@@ -345,7 +346,7 @@ Saves live in the data folder. Windows portable defaults to `./data`. The Window
 Other new desktop installs use `Documents\Nostyra` (`~/Documents/Nostyra` on
 macOS / Linux); an install made by v0.2.0 or earlier keeps its old folder (`%APPDATA%\Nostyra\data`) as long as
 its library database is there — nothing is moved for you. Settings → Data folder → Change… picks another
-folder, optionally moving the data there, and restarts. The web edition (Nostyra Online) can share this
+folder, optionally moving the data there, and restarts; it warns you, too, about the folder of your cloud saves. The web edition (Nostyra Online) can share this
 folder (pick it in its Settings → Data folder) to use the same in-game saves, settings, controls and BIOS
 files; Chrome cannot open folders inside AppData, so Settings shows a hint to move an AppData folder
 (e.g. to `Documents\Nostyra`). The save states of its EmulatorJS cores stay apart (`web-slotN.*` / `web-auto.*`, never
