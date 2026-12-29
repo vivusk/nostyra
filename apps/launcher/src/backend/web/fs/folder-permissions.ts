@@ -7,7 +7,7 @@ export type AccessMode = "read" | "readwrite";
 
 /** Access mode each folder kind needs. */
 export function modeFor(folder: StoredFolder): AccessMode {
-  return folder.kind === "data" ? "readwrite" : "read";
+  return folder.kind === "rom" ? "read" : "readwrite";
 }
 
 /** Current permission without prompting. */

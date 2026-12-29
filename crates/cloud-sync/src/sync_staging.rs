@@ -5,6 +5,7 @@
 //! fallback that is counted so logs and tests see it). Path safety lives in
 //! `ipc_protocol` (re-exported here for the executor).
 
+use crate::disk;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -48,7 +49,7 @@ impl UnitStaging {
             root: cloud_unit_dir(data_root, "staging", unit_key),
         };
         staging.discard()?;
-        std::fs::create_dir_all(&staging.root)?;
+        disk::create_dir_all(&staging.root)?;
         Ok(staging)
     }
 
@@ -64,7 +65,7 @@ impl UnitStaging {
 
     /// Removes the whole staging folder (already gone = ok).
     pub(crate) fn discard(&self) -> io::Result<()> {
-        match std::fs::remove_dir_all(&self.root) {
+        match disk::remove_dir_all(&self.root) {
             Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
             _ => Ok(()),
         }
@@ -77,24 +78,30 @@ pub(crate) fn move_file(from: &Path, to: &Path) -> io::Result<FsOp> {
     create_parent(to)?;
     let mut last = None;
     for attempt in 0..RENAME_TRIES {
-        match std::fs::rename(from, to) {
+        match disk::rename(from, to) {
             Ok(()) => return Ok(FsOp::Cheap),
             Err(err) if err.kind() == io::ErrorKind::NotFound => return Err(err),
             Err(err) => last = Some(err),
         }
         if attempt + 1 < RENAME_TRIES {
-            std::thread::sleep(RENAME_RETRY_DELAY);
+            disk::sleep(RENAME_RETRY_DELAY);
         }
     }
     if let Some(err) = &last {
         tracing::debug!(target: "cloud_sync", "rename failed ({err}), copying {}", from.display());
     }
-    std::fs::copy(from, to)?;
-    if let Err(err) = std::fs::remove_file(from) {
-        let _ = std::fs::remove_file(to); // keep exactly one copy
+    disk::copy(from, to)?;
+    if let Err(err) = disk::remove_file(from) {
+        let _ = disk::remove_file(to); // keep exactly one copy
         return Err(err);
     }
     Ok(FsOp::Copied)
+}
+
+/// Copies `from` to `to` (parents created).
+pub(crate) fn copy_file(from: &Path, to: &Path) -> io::Result<FsOp> {
+    create_parent(to)?;
+    disk::copy(from, to).map(|_| FsOp::Copied)
 }
 
 /// Hard-links `from` at `to` (parents created), copy when linking fails (FAT,
@@ -102,16 +109,16 @@ pub(crate) fn move_file(from: &Path, to: &Path) -> io::Result<FsOp> {
 /// this shows up in the upload hash and aborts the push.
 pub(crate) fn link_or_copy(from: &Path, to: &Path) -> io::Result<FsOp> {
     create_parent(to)?;
-    match std::fs::hard_link(from, to) {
+    match disk::hard_link(from, to) {
         Ok(()) => Ok(FsOp::Cheap),
         Err(err) if err.kind() == io::ErrorKind::NotFound => Err(err),
-        Err(_) => std::fs::copy(from, to).map(|_| FsOp::Copied),
+        Err(_) => disk::copy(from, to).map(|_| FsOp::Copied),
     }
 }
 
 fn create_parent(path: &Path) -> io::Result<()> {
     match path.parent() {
-        Some(parent) => std::fs::create_dir_all(parent),
+        Some(parent) => disk::create_dir_all(parent),
         None => Ok(()),
     }
 }

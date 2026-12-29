@@ -15,9 +15,9 @@
 //! restarts the unit once; a second loss ends as `Busy`.
 
 use std::collections::BTreeSet;
-use std::time::Instant;
 
 use crate::conflict_choice::{apply_choice, apply_newer_wins, ConflictRule};
+use crate::disk::Instant;
 use crate::local_file_snapshot::{cloud_files_match_base, snapshot_local_dir};
 use crate::received_files::ReceivedFiles;
 use crate::remote_case_alias_filter::drop_case_aliases;

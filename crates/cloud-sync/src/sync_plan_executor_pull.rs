@@ -6,6 +6,7 @@
 //! a `repair` flag on the unit's `index.json` entry.
 
 use crate::cloud_index::{update_index, IndexEntry, RepairRef};
+use crate::disk;
 use crate::local_file_snapshot::stat_of;
 use crate::local_save_backups::{prune_backups, BackupFolder, BackupSide};
 use crate::sync_base_update::AppliedLocal;
@@ -122,9 +123,9 @@ impl UnitRun<'_, '_> {
         let backup = BackupFolder::new(self.ctx.data_root, &self.key, BackupSide::Local);
         for path in &plan.pull {
             let target = join_rel(&dir, path);
-            let backed_up = target.is_file();
+            let backed_up = disk::is_file(&target);
             if backed_up {
-                match backup.take(&target, path) {
+                match backup.take_before_replacing(&target, path) {
                     Ok(op) => count(op, &mut applied),
                     Err(err) => {
                         self.skip(path, &err, &mut applied);
@@ -135,13 +136,13 @@ impl UnitRun<'_, '_> {
             match move_file(&self.staging.pull_path(path), &target) {
                 Ok(op) => {
                     count(op, &mut applied);
-                    let stat = std::fs::metadata(&target).map(|meta| stat_of(&meta));
+                    let stat = disk::metadata(&target).map(|meta| stat_of(&meta));
                     applied
                         .pulled
                         .insert(path.clone(), stat.unwrap_or_default());
                 }
                 Err(err) => {
-                    if backed_up {
+                    if backed_up && !disk::is_file(&target) {
                         let _ = move_file(&backup.path_of(path), &target); // put it back
                     }
                     self.skip(path, &err, &mut applied);
@@ -150,7 +151,7 @@ impl UnitRun<'_, '_> {
         }
         for path in &plan.delete_local {
             let target = join_rel(&dir, path);
-            if !target.is_file() {
+            if !disk::is_file(&target) {
                 continue;
             }
             match backup.take(&target, path) {
@@ -168,7 +169,7 @@ impl UnitRun<'_, '_> {
             }
             let preview = path.replace(".state", ".png");
             if crate::sync_scope::is_state_thumbnail(&preview) {
-                let _ = std::fs::remove_file(dir.join(preview));
+                let _ = disk::remove_file(dir.join(preview));
             }
         }
         self.ctx.progress.set_phase(SyncPhase::Transferring);

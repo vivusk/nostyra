@@ -10,6 +10,7 @@ use sha2::{Digest, Sha256};
 
 use crate::cloud_error::CloudError;
 use crate::content_hash::to_hex;
+use crate::disk;
 use crate::sync_outcome::{SyncContext, SyncUnitError};
 use crate::sync_progress::SyncProgress;
 
@@ -23,9 +24,9 @@ pub(crate) fn download_verified(
     expected_sha: &str,
 ) -> Result<Option<u64>, SyncUnitError> {
     if let Some(parent) = dest.parent() {
-        std::fs::create_dir_all(parent).map_err(|err| SyncUnitError::io(parent, err))?;
+        disk::create_dir_all(parent).map_err(|err| SyncUnitError::io(parent, err))?;
     }
-    let file = std::fs::File::create(dest).map_err(|err| SyncUnitError::io(dest, err))?;
+    let file = disk::File::create(dest).map_err(|err| SyncUnitError::io(dest, err))?;
     let mut writer = HashingWriter {
         inner: file,
         hasher: Sha256::new(),
@@ -36,6 +37,8 @@ pub(crate) fn download_verified(
     let result = ctx.provider.read_to(remote_path, &mut writer);
     let local_error = writer.local_error.take();
     let (sha, len) = (to_hex(&writer.hasher.finalize()), writer.len);
+    // What the disk could not take must not pass for the file.
+    let local_error = local_error.or_else(|| writer.inner.sync_all().err());
     drop(writer.inner);
     let verdict = if ctx.progress.is_cancelled() {
         Err(SyncUnitError::Cancelled)
@@ -48,7 +51,7 @@ pub(crate) fn download_verified(
             Err(err) => Err(err.into()),
         }
     };
-    let _ = std::fs::remove_file(dest); // no partial / unverified file left behind
+    let _ = disk::remove_file(dest); // no partial / unverified file left behind
     verdict
 }
 

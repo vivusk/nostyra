@@ -132,19 +132,22 @@ curl -sI "$SITE/play/licences.html" | head -1
 ```
 For the `.wasm` MIME, open DevTools → Network on `/play/`, filter `wasm`:
 `assets/nostyra_web_bg-*.wasm` and `assets/sqlite3-*.wasm` (and `assets/nostyra_*_libretro-*.wasm` once a game
-runs: Nostyra's own cores play by default) must be `200`,
+runs: Nostyra's own cores play by default; `assets/nostyra_cloud-*.wasm` once cloud saves are on) must be `200`,
 `application/wasm` (or take a name from the folder: `ls play/assets/*.wasm` and
 `curl -sI "$SITE/play/assets/<name>.wasm"`).
 
 Browser check (the owner, or an agent with a real browser):
 1. Desktop **Chrome or Edge**: open `https://nostyra.com/play/` → "Set up your library",
-   footer "Your ROMs and saves never leave your computer." + "Licences and source code".
+   footer "Your ROMs never leave your computer. Your saves do only if you turn on cloud saves."
+   + "Licences and source code".
    DevTools console: no `Content-Security-Policy` errors.
 2. "Choose folder" → pick a ROM folder → allow → the library fills (scan notice, then games).
 3. Step 2 "Where to keep saves and settings" → pick a folder (e.g. `Documents\Nostyra`) or
    browser storage → Library. Play a game: it starts in the page; quit with "Exit game".
    Games play on Nostyra's own cores by default. To check EmulatorJS too, choose the other core of a system
    under Settings → Emulation → Core per system and play again.
+   Then Settings → Online → Cloud saves → Local folder → pick a folder: it says "Last synced just now", and after a
+   game "Saves synced".
 4. Open `/play/` in a **second tab** → "Nostyra Online is already open".
 5. **Firefox** (or Safari, or a phone) → "Nostyra Online needs Chrome or Edge on a
    computer" with a link to nostyra.com. (Brave with default settings shows the same page

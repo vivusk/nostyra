@@ -6,7 +6,7 @@ use std::io::{Read, Write};
 use std::sync::Arc;
 
 use crate::cloud_error::CloudError;
-use crate::http_transport::RequestBudget;
+use crate::request_budget::RequestBudget;
 
 /// Opaque provider revision of a file (etag / rev / our own sha).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]

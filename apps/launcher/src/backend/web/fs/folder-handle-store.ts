@@ -1,16 +1,18 @@
-// Folders the user picked (ROM folders, the Data folder), kept across visits:
+// Folders the user picked (ROM folders, the Data folder, the one to sync with), kept across visits:
 // File System Access handles are structured-clonable, so they live in IndexedDB.
 // Permission is not stored; see folder-permissions.ts.
 
-export type FolderKind = "rom" | "data";
+export type FolderKind = "rom" | "data" | "cloud";
 
 export interface StoredFolder {
   /** ROM folders: the token of `library_folders.path` (`web:<token>`); the Data
-   *  folder: `"data"`. */
+   *  folder: `"data"`; the folder cloud saves go to: `"cloud"`. */
   id: string;
   kind: FolderKind;
   name: string;
   handle: FileSystemDirectoryHandle;
+  /** Data and cloud folder: names this very choice of a folder in the notes of cloud saves. */
+  token?: string;
 }
 
 const DB_NAME = "nostyra-online";

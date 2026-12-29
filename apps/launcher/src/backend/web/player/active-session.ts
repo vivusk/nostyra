@@ -13,11 +13,13 @@ export function activeGameId(): number | null {
   return session?.gameId ?? startingGameId;
 }
 
-/** `play_game`: prepares everything, then opens the player (returns once it is open). */
-export async function startSession(gameId: number, loadState: StateSlotId | null): Promise<void> {
+/** `play_game`: prepares everything, then opens the player (returns once it is open).
+ *  `clearSaves` ends what else writes saves, before they are read. */
+export async function startSession(gameId: number, loadState: StateSlotId | null, clearSaves: () => Promise<void>): Promise<void> {
   if (activeGameId() !== null) throw commandError("session", "A game is already running.");
   startingGameId = gameId;
   try {
+    await clearSaves();
     const launch = await preparePlay(gameId, loadState);
     const current: PlaySession = new PlaySession(launch, () => {
       if (session === current) session = null;

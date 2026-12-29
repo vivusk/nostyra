@@ -8,11 +8,11 @@ use std::path::Path;
 use std::time::UNIX_EPOCH;
 
 use ipc_protocol::may_hold_stick_saves;
-use walkdir::WalkDir;
 
 use crate::base_manifest_store::{BaseManifest, LocalStat};
 use crate::cloud_sync_error::CloudSyncError;
 use crate::content_hash::sha256_file;
+use crate::disk;
 use crate::sync_scope::{is_excluded_dir, SyncScope};
 use crate::sync_staging::is_safe_relative_path;
 
@@ -48,15 +48,10 @@ pub(crate) fn cloud_files_match_base(dir: &Path, base: &BaseManifest, scope: &Sy
         let relative = Path::new(path);
         let parents_are_dirs = relative.ancestors().skip(1).all(|parent| {
             parent.as_os_str().is_empty()
-                || dir
-                    .join(parent)
-                    .symlink_metadata()
-                    .is_ok_and(|meta| meta.is_dir())
+                || disk::symlink_metadata(dir.join(parent)).is_ok_and(|meta| meta.is_dir())
         });
         parents_are_dirs
-            && dir
-                .join(relative)
-                .symlink_metadata()
+            && disk::symlink_metadata(dir.join(relative))
                 .is_ok_and(|meta| meta.is_file() && stat_of(&meta) == *recorded)
     })
 }
@@ -70,53 +65,58 @@ pub fn snapshot_local_dir(
     scope: &SyncScope,
 ) -> Result<LocalSnapshot, CloudSyncError> {
     let mut snapshot = LocalSnapshot::default();
-    if !dir.is_dir() {
+    if !disk::is_dir(dir) {
         return Ok(snapshot);
     }
-    let walker = WalkDir::new(dir).follow_links(false).into_iter();
-    let walker = walker.filter_entry(|entry| {
-        entry.depth() == 0
-            || !entry.file_type().is_dir()
-            || match relative_path(dir, entry.path()) {
-                Some(rel) if scope.android => may_hold_stick_saves(&rel),
-                Some(rel) => !is_excluded_dir(&rel),
-                None => !scope.android,
+    let mut folders = vec![(dir.to_path_buf(), String::new())];
+    while let Some((folder, prefix)) = folders.pop() {
+        let entries = disk::read_dir(&folder).map_err(|err| CloudSyncError::io(&folder, err))?;
+        for entry in entries {
+            let entry = entry.map_err(|err| CloudSyncError::io(&folder, err))?;
+            let path = entry.path();
+            let kind = entry
+                .file_type()
+                .map_err(|err| CloudSyncError::io(&path, err))?;
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                tracing::warn!(target: "cloud_sync", "skipping non-UTF-8 path {}", path.display());
+                continue;
+            };
+            let rel = format!("{prefix}{name}");
+            if kind.is_dir() {
+                let is_walked = match scope.android {
+                    true => may_hold_stick_saves(&rel),
+                    false => !is_excluded_dir(&rel),
+                };
+                if is_walked {
+                    folders.push((path, format!("{rel}/")));
+                }
+                continue;
             }
-    });
-    for entry in walker {
-        let entry = entry.map_err(|err| {
-            let path = err.path().unwrap_or(dir).to_path_buf();
-            CloudSyncError::io(path, err.into())
-        })?;
-        if !entry.file_type().is_file() {
-            continue;
+            // A symbolic link is neither.
+            if !kind.is_file() || scope.excluded_path(&rel) {
+                continue;
+            }
+            let meta = entry
+                .metadata()
+                .map_err(|err| CloudSyncError::io(&path, err))?;
+            let stat = stat_of(&meta);
+            let sha256 = if scope.over_cap(stat.size) {
+                None
+            } else if let Some(sha) = reusable_sha(base, &rel, stat) {
+                Some(sha)
+            } else {
+                snapshot.hashed += 1;
+                Some(sha256_file(&path).map_err(|err| CloudSyncError::io(&path, err))?)
+            };
+            snapshot.files.insert(rel, LocalFile { stat, sha256 });
         }
-        let Some(rel) = relative_path(dir, entry.path()) else {
-            tracing::warn!(target: "cloud_sync", "skipping non-UTF-8 path {}", entry.path().display());
-            continue;
-        };
-        if scope.excluded_path(&rel) {
-            continue;
-        }
-        let meta = entry
-            .metadata()
-            .map_err(|err| CloudSyncError::io(entry.path(), err.into()))?;
-        let stat = stat_of(&meta);
-        let sha256 = if scope.over_cap(stat.size) {
-            None
-        } else if let Some(sha) = reusable_sha(base, &rel, stat) {
-            Some(sha)
-        } else {
-            snapshot.hashed += 1;
-            Some(sha256_file(entry.path()).map_err(|err| CloudSyncError::io(entry.path(), err))?)
-        };
-        snapshot.files.insert(rel, LocalFile { stat, sha256 });
     }
     Ok(snapshot)
 }
 
 /// Size + mtime (unix ms; 0 when the OS gives none) of a file.
-pub(crate) fn stat_of(meta: &std::fs::Metadata) -> LocalStat {
+pub(crate) fn stat_of(meta: &disk::Metadata) -> LocalStat {
     LocalStat {
         size: meta.len(),
         modified_ms: meta
@@ -133,13 +133,6 @@ fn reusable_sha(base: Option<&BaseManifest>, rel: &str, stat: LocalStat) -> Opti
     let base = base?;
     let recorded = base.local.get(rel)?;
     (*recorded == stat && stat.modified_ms != 0).then(|| base.live_sha(rel).map(str::to_string))?
-}
-
-/// `path` relative to `dir` with `/` separators; `None` for non-UTF-8 names.
-fn relative_path(dir: &Path, path: &Path) -> Option<String> {
-    let rel = path.strip_prefix(dir).ok()?;
-    let parts: Option<Vec<&str>> = rel.components().map(|c| c.as_os_str().to_str()).collect();
-    Some(parts?.join("/"))
 }
 
 #[cfg(test)]

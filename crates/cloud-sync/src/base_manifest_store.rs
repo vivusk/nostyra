@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::cloud_storage_provider::Rev;
 use crate::cloud_sync_error::CloudSyncError;
 use crate::content_hash::sha256_hex;
+use crate::disk;
 use crate::sync_manifest::RemoteManifest;
 use crate::sync_scope::{LateName, SyncScope};
 use crate::sync_unit::SyncUnit;
@@ -93,7 +94,7 @@ pub fn account_key(provider_id: &str, account_id: &str) -> String {
 /// (canonical when it exists; lower-case with `/` on Windows). Another folder is
 /// another account, so it starts from a fresh base.
 pub fn local_folder_account_id(folder: &Path) -> String {
-    let path = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
+    let path = disk::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
     let mut text = path.to_string_lossy().into_owned();
     if cfg!(windows) {
         text = text
@@ -145,7 +146,7 @@ impl BaseManifestStore {
     /// is also `None` (logged): first-sync rules can only conflict, never delete.
     pub fn load(&self, unit: &SyncUnit) -> Result<Option<BaseManifest>, CloudSyncError> {
         let path = self.path_for(unit);
-        let bytes = match std::fs::read(&path) {
+        let bytes = match disk::read(&path) {
             Ok(bytes) => bytes,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(err) => return Err(CloudSyncError::io(path, err)),
@@ -167,9 +168,9 @@ impl BaseManifestStore {
             source,
         })?;
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|err| CloudSyncError::io(parent, err))?;
+            disk::create_dir_all(parent).map_err(|err| CloudSyncError::io(parent, err))?;
         }
-        config_layers::write_atomically(&path, &bytes).map_err(|err| CloudSyncError::io(&path, err))
+        disk::write_atomically(&path, &bytes).map_err(|err| CloudSyncError::io(&path, err))
     }
 }
 

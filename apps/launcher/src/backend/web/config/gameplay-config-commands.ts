@@ -3,6 +3,7 @@
 // the shared Rust rules through wasm on the TOML texts of the Data folder. Unknown
 // keys of a layer file survive every write, so the desktop sees an identical file.
 import type { GameplayConfigScope, GameplayConfigView } from "../../../api/tauri-commands-gameplay";
+import { setCloudToggle } from "../cloud/cloud-settings";
 import { loadWasm } from "../wasm/wasm-module";
 import type { CommandTable } from "../web-command-table";
 import { readScopeLayers, wasmInvalid, writeScopeLayer } from "./config-scope";
@@ -22,6 +23,7 @@ export async function gameplayConfig(gameId: number | null): Promise<GameplayCon
 
 /** `set_gameplay_config_value`: sets one known key, or clears it with `null`. */
 async function setValue(scope: GameplayConfigScope, key: string, value: unknown): Promise<void> {
+  if (scope === "global" && (await setCloudToggle(key, value))) return;
   const layers = await readScopeLayers(scope);
   const wasm = await loadWasm();
   const text = wasmInvalid(() =>

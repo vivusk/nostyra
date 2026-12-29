@@ -91,7 +91,7 @@ saves and settings are kept. The check is one GitHub API request at most once a 
 an entry to read more about it. Only changes that apply to your device are shown.
 A line at the top of Home points to it after an update; **Close** hides that line until the next version.
 
-**Cloud saves** (desktop, Android, and iOS, experimental). **Settings → Online → Cloud saves** syncs saves for all desktop systems through
+<a id="cloud-saves"></a>**Cloud saves** (desktop, Android, iOS and, with a local folder, [Nostyra Online](#cloud-saves-in-the-browser), experimental). **Settings → Online → Cloud saves** syncs saves for all desktop systems through
 **Google Drive** (sign in in your browser; on iOS, via the system sign-in sheet; Nostyra only sees the files it creates, in a visible **Nostyra**
 folder). **Local folder** sync supports all systems through a folder your OneDrive / Dropbox / iCloud Drive desktop app
 (or a network share, or an iCloud Drive / On My iPhone folder in Files on iOS) already syncs (Nostyra keeps its copy in `<folder>/nostyra-cloud/`).
@@ -134,7 +134,8 @@ Only Nostyra understands the folder format. Mobile skips games it cannot play.
 The same launcher in the browser at **https://nostyra.com/play**: pick your ROM folder, browse the library
 and play in the page on Nostyra's own cores or, if you choose them, on those of
 [EmulatorJS](https://emulatorjs.org) 4.2.3 (self-hosted, GPL-3.0). Nothing is
-uploaded: the site is static files, your ROMs and saves stay on your computer.
+uploaded: the site is static files, your ROMs and saves stay on your computer, unless you turn on
+[cloud saves](#cloud-saves-in-the-browser).
 
 - **Browsers:** desktop **Chrome or Edge** 122+ (Opera usually works). It needs the File System Access folder
   picker: Firefox, Safari, phones and tablets get a "use Chrome or Edge on a computer" page; Brave ships the
@@ -172,6 +173,14 @@ uploaded: the site is static files, your ROMs and saves stay on your computer.
   as `save.web.srm`, which the desktop does not read. Play time from the browser joins the desktop's history
   once the desktop has scanned that ROM; a desktop app of v0.2.0 or earlier discards those browser play
   records, so update it first.
+- <a id="cloud-saves-in-the-browser"></a>**Cloud saves (Experimental):** Settings → Online → Cloud saves → **Local folder**, then
+  choose the folder that your other devices use, the one that holds `nostyra-cloud/` (for example a folder of iCloud Drive,
+  OneDrive, Dropbox or Syncthing on this computer). In-game saves, save states, resume points and the choice of cores then go between
+  the browser, computers and phones, for every system, by the rules of [the other editions](#cloud-saves): before a game,
+  after it, when the page opens and on **Sync now**. The browser asks for access to the folder again on later visits, as for
+  the others. Stay on the page until it says **Saves synced**: a page that is closed cannot go on uploading, and
+  the rest follows at the next visit. Google Drive without its folder on the computer is not possible in the browser yet. This needs
+  Chrome or Edge 137 or newer; in older ones the section is not shown.
 - **Desktop app only** (shown disabled): core downloads, shaders, scaling modes, run-ahead, rewind,
   RetroAchievements, logs and bug reports, show in folder, memory-card import, PlayStation memory card 2 with
   PCSX ReARMed, the F2 slot picker. **Play online** shows on the same games as in the desktop app, but it only opens a

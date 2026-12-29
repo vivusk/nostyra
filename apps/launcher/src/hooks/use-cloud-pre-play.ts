@@ -2,10 +2,10 @@
 // before `getResumeInfo` / `play_game` when cloud saves are on and signed in. Never
 // blocks Play on the cloud: offline → toast and play with this PC's saves; a conflict
 // asks once (Keep this PC / Use cloud / Play without syncing) before the resume
-// decision. The web edition never calls the command (`capabilities.cloudSaves`).
+// decision. Without `capabilities.cloudSaves` nothing is asked.
 import { createContext, useCallback, useContext, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { capabilities } from "../backend";
+import { capabilities, edition } from "../backend";
 import { cloudCommands, type CloudConflict, type CloudStatus, type ConflictChoice, type SyncGameResult } from "../api/tauri-commands-cloud";
 import { queryKeys } from "../api/query-keys";
 import { useErrorToast } from "../components/error-toast";
@@ -50,7 +50,7 @@ function withGuard<T>(promise: Promise<T>): Promise<T | null> {
 export function useCloudPrePlayState() {
   const queryClient = useQueryClient();
   const { data: setup } = useSetupState();
-  const device = deviceNoun(setup);
+  const device = deviceNoun(edition, setup);
   const { showNotice } = useErrorToast();
   const [pending, setPending] = useState<PrePlayConflict | null>(null);
 

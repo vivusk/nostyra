@@ -1,6 +1,6 @@
 import { isMobile } from "../../lib/platform-flags";
 import { useMutation } from "@tanstack/react-query";
-import { open } from "../../backend";
+import { edition, open } from "../../backend";
 import { errorMessage } from "../../api/tauri-commands";
 import { cloudCommands } from "../../api/tauri-commands-cloud";
 import { useAccountSwitch } from "../../hooks/use-account-switch";
@@ -15,7 +15,7 @@ export function LocalFolderPicker({ current, label = "Choose folder…" }: { cur
   const setFolder = useSetCloudLocalFolder(!!mobile);
   const accountSwitch = useAccountSwitch(setFolder.reset);
   const picker = useMutation({
-    mutationFn: () => mobile
+    mutationFn: () => mobile || edition === "web"
       ? cloudCommands.pickMobileSyncTree()
       : open({ directory: true, multiple: false, title: "Choose the cloud saves folder", defaultPath: current || undefined }),
     onMutate: () => setFolder.reset(),

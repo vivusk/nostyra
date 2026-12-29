@@ -87,7 +87,7 @@ pub(crate) fn repairable(
 
 /// Seconds since the unix epoch (0 if the clock is before 1970).
 pub(crate) fn unix_now() -> u64 {
-    std::time::SystemTime::now()
+    crate::disk::system_now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |age| age.as_secs())
 }

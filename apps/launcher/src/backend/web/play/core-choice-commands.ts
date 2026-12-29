@@ -3,6 +3,7 @@
 import type { OtherCoreStates, SystemCoreChoice } from "../../../api/tauri-commands-core-choice";
 import { systemById, webSystems, type WebSystem } from "../catalog/web-systems";
 import type { DataDir } from "../fs/data-dir";
+import { clearForPlay, syncCoreChoices } from "../cloud/cloud-jobs";
 import { currentDataDir, dataFolderStatus } from "../fs/data-folder";
 import { coreChoicePath, coreChoiceText } from "../player/core-choice-file";
 import { ownCoreOf } from "../player/own-core-files";
@@ -43,9 +44,11 @@ async function setCoreChoice(systemId: string, coreId: string): Promise<void> {
   if ((await dataFolderStatus()).needsAccess) {
     throw commandError("invalid", "Nostyra cannot reach your Data folder right now. Use “Reconnect” and try again.");
   }
+  await clearForPlay();
   await (await currentDataDir()).writeFile(coreChoicePath(systemId), coreChoiceText(coreId)).catch((error) => {
     throw commandError("storage", `Cannot save the core choice: ${String(error)}`);
   });
+  void syncCoreChoices().catch((error) => console.warn("cloud saves: core choice not synced", error));
 }
 
 export const coreChoiceCommands: CommandTable = {

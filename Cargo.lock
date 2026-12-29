@@ -1171,6 +1171,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "walkdir",
+ "web-disk",
  "windows-sys 0.60.2",
 ]
 
@@ -8716,6 +8717,26 @@ dependencies = [
  "tempfile",
  "wasm-bindgen",
  "wasm-bindgen-test",
+]
+
+[[package]]
+name = "web-cloud-sync"
+version = "0.8.0"
+dependencies = [
+ "cloud-sync",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "web-disk",
+]
+
+[[package]]
+name = "web-disk"
+version = "0.8.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "tempfile",
 ]
 
 [[package]]

@@ -1,8 +1,9 @@
 //! Persist observations across jobs without sleeping inside a sync.
 use crate::cloud_index::RepairRef;
+use crate::disk;
 use crate::{is_safe_relative_path, CloudSyncError, Rev, SyncContext, SyncUnit};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use std::{fs, io};
+use std::io;
+use std::time::{Duration, UNIX_EPOCH};
 
 /// Both bounds must be reached before requesting repair.
 #[derive(Debug, Clone, Copy)]
@@ -71,12 +72,12 @@ pub(crate) fn observe(
         return Ok(false);
     }
     let path = ctx.bases.late_blob_path(unit);
-    let previous = match fs::read(&path) {
+    let previous = match disk::read(&path) {
         Ok(bytes) => serde_json::from_slice(&bytes).ok(),
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         Err(e) => return Err(CloudSyncError::io(&path, e)),
     };
-    let now = SystemTime::now()
+    let now = disk::system_now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
@@ -86,9 +87,9 @@ pub(crate) fn observe(
         source,
     })?;
     if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).map_err(|e| CloudSyncError::io(dir, e))?;
+        disk::create_dir_all(dir).map_err(|e| CloudSyncError::io(dir, e))?;
     }
-    config_layers::write_atomically(&path, &bytes).map_err(|e| CloudSyncError::io(path, e))?;
+    disk::write_atomically(&path, &bytes).map_err(|e| CloudSyncError::io(path, e))?;
     Ok(decision == Decision::Wait)
 }
 
@@ -100,7 +101,7 @@ pub(crate) fn clear_on_success(
         return Ok(());
     }
     let path = ctx.bases.late_blob_path(unit);
-    match fs::remove_file(&path) {
+    match disk::remove_file(&path) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(CloudSyncError::io(path, e)),
         _ => Ok(()),
     }

@@ -100,7 +100,7 @@ export async function switchToFolder(handle: FileSystemDirectoryHandle): Promise
     const files = await Promise.all(paths.map(async (path) => ({ path, time: 0, bytes: await from.readBytes(`${dir}/${path}`) })));
     await new MemoryStickStore(to, dir, rule).write(files.flatMap(({ bytes, ...file }) => (bytes ? [{ ...file, bytes }] : [])));
   }
-  await putFolder({ id: DATA_FOLDER_ID, kind: "data", name: handle.name, handle });
+  await putFolder({ id: DATA_FOLDER_ID, kind: "data", name: handle.name, handle, token: crypto.randomUUID() });
   return { copied: plan.copy.length, conflicts: plan.conflicts };
 }
 

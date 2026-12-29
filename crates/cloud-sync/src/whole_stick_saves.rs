@@ -9,6 +9,7 @@ use std::path::Path;
 use ipc_protocol::{stick_save_key, INTERRUPTED_STICK_WRITES};
 
 use crate::base_manifest_store::BaseManifest;
+use crate::disk;
 use crate::local_save_backups::BackupFolder;
 use crate::sync_base_update::AppliedLocal;
 use crate::sync_scope_maps::ScopedMaps;
@@ -24,7 +25,7 @@ pub(crate) fn is_file_of(saves: &BTreeSet<String>, path: &str) -> bool {
 pub fn has_interrupted_stick_write(dir: &Path) -> bool {
     INTERRUPTED_STICK_WRITES
         .iter()
-        .any(|name| dir.join(name).symlink_metadata().is_ok())
+        .any(|name| disk::symlink_metadata(dir.join(name)).is_ok())
 }
 
 /// Turns every save with a conflict, or with files to send and files to fetch, into
@@ -122,10 +123,10 @@ pub(crate) fn undo_half_saves(dir: &Path, backup: &BackupFolder, applied: &mut A
         .collect();
     for path in done {
         let (kept, target) = (backup.path_of(&path), join_rel(dir, &path));
-        let undone = if kept.is_file() {
+        let undone = if disk::is_file(&kept) {
             move_file(&kept, &target).map(|_| ())
         } else {
-            std::fs::remove_file(&target) // there was none before
+            disk::remove_file(&target) // there was none before
         };
         match undone {
             Ok(()) => {

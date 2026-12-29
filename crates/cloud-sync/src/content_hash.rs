@@ -4,9 +4,11 @@
 use std::fmt::Write as _;
 use std::io::{self, Read, Write};
 use std::path::Path;
-use std::time::Instant;
 
 use sha2::{Digest, Sha256};
+
+use crate::disk;
+use crate::disk::Instant;
 
 /// Read buffer for streamed file hashing.
 const HASH_BUFFER_BYTES: usize = 1024 * 1024;
@@ -18,7 +20,7 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 
 /// Hex sha256 of the file at `path`, streamed in 1 MiB reads.
 pub fn sha256_file(path: &Path) -> std::io::Result<String> {
-    let mut file = std::fs::File::open(path)?;
+    let mut file = disk::File::open(path)?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0u8; HASH_BUFFER_BYTES];
     loop {

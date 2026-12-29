@@ -9,7 +9,8 @@ use ipc_protocol::{
     is_browser_swap_file, is_card_file_name, memory_stick_save, StateSlotId,
     CONTENT_EEPROM_FILE_NAME, MAX_STATE_SLOT, OWN_CLOCK_FILE_NAME, OWN_CORE_STATE_PREFIX,
     OWN_GAMECUBE_CARD_FILE_NAME, OWN_PS2_CARD_FILE_NAME, OWN_WII_SAVES_FILE_NAME, RTC_FILE_NAME,
-    SECOND_CARD_FILE_NAME, SRAM_FILE_NAME, STATE_SLOT_FILE_EXTS, WEB_STATE_PREFIX,
+    SECOND_CARD_FILE_NAME, SRAM_FILE_NAME, STATE_SLOT_FILE_EXTS, WEB_SRAM_FILE_NAME,
+    WEB_STATE_PREFIX,
 };
 use serde::{Deserialize, Serialize};
 
@@ -38,6 +39,10 @@ pub struct SyncScope {
     /// `nostyra-auto.*`), which play the same everywhere, whatever `sync_states` says
     /// about those of the system's standard core.
     pub own_core_states: bool,
+    /// Read only with `android`: a browser, which has a player of its own besides our cores
+    /// and keeps the saves and states of that under names of their own (`save.web.srm`,
+    /// `web-slotN.*`, `web-auto.*`).
+    pub web_files: bool,
     /// Only `<plain name>.json` files of at most 4 KiB at the folder root (the core choices);
     /// the other flags then do not matter.
     pub only_small_json: bool,
@@ -51,6 +56,7 @@ impl Default for SyncScope {
             sync_states: true,
             android: false,
             own_core_states: false,
+            web_files: false,
             only_small_json: false,
             max_file_bytes: MAX_SYNC_FILE_BYTES,
         }
@@ -125,6 +131,7 @@ impl SyncScope {
             LateName::OwnCoreSlots | LateName::OwnCoreResume => {
                 self.android && self.own_core_states
             }
+            LateName::WebFiles => self.android && self.web_files,
             LateName::OwnCoreClock | LateName::CardFiles => self.android,
         }
     }
@@ -158,10 +165,12 @@ pub enum LateName {
     OwnCoreClock,
     /// Phone: memory cards named after the game (`ipc_protocol::CARD_FILE_ENDINGS`)
     CardFiles,
+    /// Phone: files of the web edition's other player ([`SyncScope::web_files`])
+    WebFiles,
 }
 
 impl LateName {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::States,
         Self::Slots,
         Self::OwnCoreSlots,
@@ -169,6 +178,7 @@ impl LateName {
         Self::OwnCoreResume,
         Self::OwnCoreClock,
         Self::CardFiles,
+        Self::WebFiles,
     ];
 
     fn on_phone(path: &str) -> Option<Self> {
@@ -176,6 +186,10 @@ impl LateName {
             Some(Self::OwnCoreClock)
         } else if is_card_file_name(path) {
             Some(Self::CardFiles)
+        } else if path == WEB_SRAM_FILE_NAME {
+            Some(Self::WebFiles)
+        } else if let Some(web) = path.strip_prefix(WEB_STATE_PREFIX) {
+            Self::of_state(web, Self::WebFiles, Self::WebFiles)
         } else if let Some(own) = path.strip_prefix(OWN_CORE_STATE_PREFIX) {
             Self::of_state(own, Self::OwnCoreSlots, Self::OwnCoreResume)
         } else {

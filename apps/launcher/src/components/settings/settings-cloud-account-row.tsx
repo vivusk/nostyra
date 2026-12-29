@@ -61,7 +61,7 @@ export function SettingsCloudAccountRow({ status }: { status: CloudStatus }) {
       {setup && (isMobile(setup) || status.provider === "google_drive") && (
         <p className="m-0 text-sm text-text-soft">
           {isMobile(setup)
-            ? "Nostyra also syncs slots 0–9 for SNES, Mega Drive, Master System, Game Gear and SG-1000 automatically."
+            ? "Nostyra also syncs save states and resume points automatically."
             : "Google Drive sync covers saves for all desktop systems."}
         </p>
       )}

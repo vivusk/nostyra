@@ -6,10 +6,10 @@
 //! Client conflict copies (`… (conflicted copy) …`, OneDrive `…-<PCNAME>.…`) are
 //! never read: manifests are read by exact name and `list` hides them.
 
+use crate::disk::{self, Instant};
 use crate::{folder_client_artifacts::is_client_artifact, LateBlobPolicy, RequestBudget};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::time::Instant;
 
 use crate::content_hash::{check_deadline, copy_hashed};
 
@@ -77,7 +77,7 @@ impl CloudStorageProvider for LocalFolderProvider {
         }))
     }
     fn list(&self, dir: &str) -> Result<Vec<ListEntry>, CloudError> {
-        let read = std::fs::read_dir(self.resolve(dir)?).map_err(map_io)?;
+        let read = disk::read_dir(self.resolve(dir)?).map_err(map_io)?;
         let pc = current_computer_name().to_ascii_lowercase();
         let mut entries = Vec::new();
         for entry in read {
@@ -103,7 +103,7 @@ impl CloudStorageProvider for LocalFolderProvider {
     }
 
     fn read_to(&self, path: &str, out: &mut dyn Write) -> Result<Rev, CloudError> {
-        let mut file = std::fs::File::open(self.resolve(path)?).map_err(map_io)?;
+        let mut file = disk::File::open(self.resolve(path)?).map_err(map_io)?;
         copy_hashed(&mut file, out, self.deadline)
             .map(Rev)
             .map_err(map_io)
@@ -122,29 +122,34 @@ impl CloudStorageProvider for LocalFolderProvider {
             }
         }
         create_parent(&target)?;
-        config_layers::write_atomically(&target, bytes).map_err(map_io)?;
+        disk::write_atomically(&target, bytes).map_err(map_io)?;
         Ok(Rev(sha256_hex(bytes)))
     }
 
     fn write_large(&self, path: &str, reader: &mut dyn Read, _len: u64) -> Result<Rev, CloudError> {
         let target = self.resolve(path)?;
         create_parent(&target)?;
-        let tmp = target.with_file_name(format!("{}.tmp", file_name(&target)));
-        let result = std::fs::File::create(&tmp).and_then(|mut file| {
+        let tmp = match disk::NEW_FILES_APPEAR_WHOLE {
+            true => target.clone(),
+            false => target.with_file_name(format!("{}.tmp", file_name(&target))),
+        };
+        let result = disk::File::create(&tmp).and_then(|mut file| {
             let sha = copy_hashed(reader, &mut file, self.deadline)?;
             file.sync_all()?;
             drop(file);
-            std::fs::rename(&tmp, &target)?;
+            if tmp != target {
+                disk::rename(&tmp, &target)?;
+            }
             Ok(sha)
         });
-        if result.is_err() {
-            let _ = std::fs::remove_file(&tmp); // best effort: no stray temp file
+        if result.is_err() && tmp != target {
+            let _ = disk::remove_file(&tmp); // best effort: no stray temp file
         }
         result.map(Rev).map_err(map_io)
     }
 
     fn delete(&self, path: &str) -> Result<(), CloudError> {
-        ok_if_missing(std::fs::remove_file(self.resolve(path)?))
+        ok_if_missing(disk::remove_file(self.resolve(path)?))
     }
 
     fn delete_dir(&self, dir: &str) -> Result<(), CloudError> {
@@ -154,7 +159,7 @@ impl CloudStorageProvider for LocalFolderProvider {
                 "refusing to delete the remote root".into(),
             ));
         }
-        ok_if_missing(std::fs::remove_dir_all(target))
+        ok_if_missing(disk::remove_dir_all(target))
     }
 
     fn account_label(&self) -> String {
@@ -170,7 +175,7 @@ fn file_name(path: &Path) -> String {
 
 fn create_parent(path: &Path) -> Result<(), CloudError> {
     match path.parent() {
-        Some(parent) => std::fs::create_dir_all(parent).map_err(map_io),
+        Some(parent) => disk::create_dir_all(parent).map_err(map_io),
         None => Ok(()),
     }
 }

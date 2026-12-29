@@ -3,7 +3,9 @@ export function isMobile(setup?: { android?: boolean; ios?: boolean }): boolean 
   return setup?.android === true || setup?.ios === true;
 }
 
-export function deviceNoun(setup?: Parameters<typeof isMobile>[0]): "this PC" | "this device" {
+/** What holds the player's saves, for sentences about the cloud's copy. */
+export function deviceNoun(edition: string, setup?: Parameters<typeof isMobile>[0]): "this PC" | "this device" | "this browser" {
+  if (edition === "web") return "this browser";
   return isMobile(setup) ? "this device" : "this PC";
 }
 

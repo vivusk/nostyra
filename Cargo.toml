@@ -25,6 +25,9 @@ members = [
     "crates/content-file-source",
     "crates/rom-identity",
     "crates/web-bindings",
+    # Cloud saves of the web edition, and its file access.
+    "crates/web-cloud-sync",
+    "crates/web-disk",
     "crates/hw-render-gl",
     "crates/achievements",
     "crates/cloud-sync",
@@ -101,6 +104,7 @@ rom-identity = { path = "crates/rom-identity" }
 hw-render-gl = { path = "crates/hw-render-gl" }
 achievements = { path = "crates/achievements" }
 cloud-sync = { path = "crates/cloud-sync" }
+web-disk = { path = "crates/web-disk" }
 netplay-wire = { path = "crates/netplay-wire" }
 # default-features = false: the runner enables `native`, the launcher only `rest`.
 netplay-session = { path = "crates/netplay-session", default-features = false }

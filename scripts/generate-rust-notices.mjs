@@ -17,8 +17,10 @@ const EDITIONS = {
     partOf: "the web edition",
     target: "wasm32-unknown-unknown",
     main: { name: "web-bindings", folder: "crates/web-bindings" },
+    others: [{ name: "web-cloud-sync", folder: "crates/web-cloud-sync" }],
     binaries: `The WebAssembly modules of the web edition (nostyra_web_bg.wasm, built from
-crates/web-bindings, and Nostyra's own emulator cores, nostyra_*_libretro.wasm) contain`,
+crates/web-bindings, nostyra_cloud.wasm, built from crates/web-cloud-sync, and Nostyra's own
+emulator cores, nostyra_*_libretro.wasm) contain`,
   },
   ios: {
     title: "Nostyra for iOS",
@@ -56,7 +58,7 @@ const list = readFileSync(join(repo, "scripts", "own-cores.txt"), "utf8").split(
 const words = list.filter((line) => line.trim() && !line.startsWith("#")).map((line) => line.trim().split(/\s+/));
 const cores = words.map(([name]) => name);
 const listed = new Set();
-const packages = [edition.main, ...cores.map((name) => ({ name, folder: `crates/${name}` }))].filter(({ name }) => {
+const packages = [edition.main, ...(edition.others ?? []), ...cores.map((name) => ({ name, folder: `crates/${name}` }))].filter(({ name }) => {
   const crates = cratesOf(name).filter((crate) => !listed.has(crate));
   for (const crate of crates) listed.add(crate);
   return crates.length > 0;
@@ -77,8 +79,8 @@ ${"=".repeat(title.length)}
 ${edition.binaries}
 the open-source Rust crates listed below. They are built from their unmodified crates.io
 releases (source: https://crates.io/crates/<name>/<version>). Each licence text follows
-the list of crates that use it. A core has a part of its own here if it contains crates
-that the parts before do not name.
+the list of crates that use it. A core or module has a part of its own here if it
+contains crates that the parts before do not name.
 `;
   writeFileSync(output, [head, ...parts].join("\n"));
 } finally {

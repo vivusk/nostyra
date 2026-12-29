@@ -18,9 +18,10 @@ test("game deletion and per-game settings are hidden on mobile and while loading
   assert.deepEqual(gameActions("web", {}), { desktop: false, settings: true });
 });
 
-test("cloud copy uses device on mobile and PC on desktop", () => {
-  assert.equal(deviceNoun(), "this PC");
-  assert.equal(deviceNoun({}), "this PC");
-  assert.equal(deviceNoun({ android: true }), "this device");
-  assert.equal(deviceNoun({ ios: true }), "this device");
+test("cloud copy names the PC, the phone or the browser", () => {
+  assert.equal(deviceNoun("desktop"), "this PC");
+  assert.equal(deviceNoun("desktop", {}), "this PC");
+  assert.equal(deviceNoun("desktop", { android: true }), "this device");
+  assert.equal(deviceNoun("desktop", { ios: true }), "this device");
+  assert.equal(deviceNoun("web", {}), "this browser");
 });

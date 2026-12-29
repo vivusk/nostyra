@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { CloudConflict, ConflictChoice } from "../api/tauri-commands-cloud";
+import { edition } from "../backend";
 import { useGameDetail } from "../hooks/use-game-detail-queries";
 import { useSetupState } from "../hooks/use-library-queries";
 import { deviceNoun } from "../lib/platform-flags";
@@ -25,7 +26,7 @@ interface CloudConflictDialogProps {
  *  loses data: the other copy goes to a backup. Focus starts on Keep this PC. */
 export function CloudConflictDialog({ gameId, conflict, skipLabel, onChoose, onSkip, onClose }: CloudConflictDialogProps) {
   const { data: setup } = useSetupState();
-  const localDevice = deviceNoun(setup);
+  const localDevice = deviceNoun(edition, setup);
   const deviceLabel = localDevice.replace(/^t/, "T");
   const dialogRef = useRef<HTMLDialogElement>(null);
   const keepRef = useRef<HTMLButtonElement>(null);

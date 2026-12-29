@@ -3,7 +3,7 @@
 import { scanErrorLabels } from "../lib/rom-folder-label";
 import { throttled } from "../lib/throttled";
 import { useEffect } from "react";
-import { capabilities, listen, type Unlisten } from "../backend";
+import { capabilities, edition, listen, type Unlisten } from "../backend";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   EVENTS,
@@ -62,7 +62,7 @@ export function useBackendEventSync() {
     // (its events are lost), so on mount the status is read once; a pass still running
     // reports its own end through the live events.
     const conflictMessage = (setup?: SetupState) =>
-      `Saves differ between ${deviceNoun(setup)} and the cloud`;
+      `Saves differ between ${deviceNoun(edition, setup)} and the cloud`;
     const promptConflicts = (skipIfSyncing: boolean) => {
       void cloudCommands.status().then(async (status) => {
         queryClient.setQueryData(queryKeys.cloudStatus, status);

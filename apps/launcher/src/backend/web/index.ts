@@ -3,6 +3,9 @@
 // not lines here.
 import type { Backend } from "../backend-contract";
 import { assetToken, resolveAssetToken } from "./artwork/asset-resolver";
+import { cloudCommands } from "./cloud/cloud-commands";
+import { startCloudSaves } from "./cloud/cloud-jobs";
+import { canSuspendModules } from "./cloud/sync-module";
 import { dataFolderCommands } from "./data-folder";
 import { desktopOnlyCommands } from "./desktop-only";
 import { gameplayCommands } from "./gameplay";
@@ -23,15 +26,21 @@ const commands = mergeTables(
   gameplayCommands,
   dataFolderCommands,
   settingsCommands,
+  cloudCommands,
   desktopOnlyCommands,
 );
+
+// Chrome and Edge on computers; elsewhere the page cannot keep a folder or suspend the sync.
+const hasCloudSaves = canSuspendModules && "showDirectoryPicker" in window;
 
 const backend: Backend = {
   edition: "web",
   boot: async () => {
     if (!(await holdSingleTabLock())) return "busy";
     // SRAM a past session could not write (busy file): try again now (phase 00 D13).
-    void retryPendingSaves(activeGameId() !== null).catch((error) => console.warn("pending saves not retried", error));
+    void retryPendingSaves(activeGameId() !== null)
+      .catch((error) => console.warn("pending saves not retried", error))
+      .then(() => hasCloudSaves && startCloudSaves());
     return "ready";
   },
   capabilities: {
@@ -48,7 +57,7 @@ const backend: Backend = {
     gamepadCaptureNative: false,
     dataFolderMove: false,
     updateCheck: false,
-    cloudSaves: false,
+    cloudSaves: hasCloudSaves,
     netplay: false,
   },
   invoke: async <T>(command: string, args: Record<string, unknown> = {}) => {

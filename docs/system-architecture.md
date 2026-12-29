@@ -25,10 +25,11 @@ nostyra.com/play (static files, Chrome / Edge)
 ┌ page: React UI (same components) ── api/*.ts ── src/backend → @nostyra/backend = backend/web/ (alias) ┐
 │   commands in TS (names = Tauri commands) · web-event-bus (same event names / payloads)               │
 │   ├─ db worker: sqlite-wasm, OPFS (desktop migrations)   ├─ scan worker: FileReaderSync → wasm classify │
+│   ├─ sync worker: cloud-sync as wasm (crates/web-cloud-sync), suspended by JSPI                       │
 │   ├─ wasm (crates/web-bindings): identity, DAT, naming, config layers, sidecars, patches             │
 │   └─ player: one same-origin iframe per game (player.html + EmulatorJS 4.2.3 core, or                │
 │              nostyra-player.html + our own core)                                                     │
-└──── FSA handles (IndexedDB): ROM folders (read) · Data folder (OPFS default, or a picked folder) ─────┘
+└──── FSA handles (IndexedDB): ROM folders (read) · Data folder (OPFS or picked) · sync folder ─────────┘
 ```
 - **Seam:** `api/*.ts` keep their exports and call `invoke` / `listen` / `open` / `assetUrl` of
   `src/backend/index.ts` (contract `backend-contract.ts`), which imports `@nostyra/backend`;
@@ -43,7 +44,7 @@ nostyra.com/play (static files, Chrome / Edge)
   everything our own cores write there (states `nostyra-*` included), `config/core-choices/*.json`,
   `config/**.toml`, `system/` (BIOS), `sessions/pending/*-web.json` (written by the web, imported
   by the desktop). Web-only in the same folders: `web-slot0..9.*`, `web-auto.*`, `save.web.srm`
-  (size mismatch), `*.crswap` (browser swap, ignored / cleaned by the desktop). Never shared: the
+  (size mismatch), `*.crswap` (browser swap, ignored / cleaned by the desktop); both editions write replaced saves to `cloud/backups/`. Never shared: the
   desktop `nostyra.db` and artwork cache (the web has its own DB and cache in OPFS). No lock between
   the editions (atomic writes, last write wins); one web tab via Web Lock `nostyra-online`.
 
@@ -211,6 +212,8 @@ nostyra/
 │   ├── core-manager/          # buildbot core download + atomic install; core system files (all or nothing) [M1/M12]
 │   ├── runner-session/        # Tauri-free runner spawn/events/play-time import [M1]
 │   ├── cloud-sync/            # cloud saves: sync units, manifests, three-way planner, executor, storage providers [M19]
+│   ├── web-disk/              # std-like files, clock and random numbers: std itself on native, calls to the page in wasm [M19]
+│   ├── web-cloud-sync/        # cloud-sync for the web edition: JSON requests in, answers out, no wasm-bindgen; built by scripts/build-web-wasm.* [M19]
 │   ├── ios-native-bridge/     # Tauri plugin that registers the native iOS game screen (iOS only)
 │   ├── http-download-util/    # shared HTTPS client (offline switch), capped copy [M2]
 │   ├── artwork-cache/         # libretro-thumbnails index, download, re-encode   [M2]
@@ -1650,6 +1653,19 @@ OPFS, desktop migrations unchanged); the desktop `nostyra.db` is never opened.
 - **Folders:** `open({directory})` → `showDirectoryPicker` → opaque ref → `add_library_folder`
   stores row `library_folders.path = web:<token>` + the handle in IndexedDB (token = random
   8 hex). `games.rom_path = web:<token>/<relative path>`; wasm reads it as `/web/<token>/…`.
+- **Cloud saves** (`cloud/`, `crates/web-cloud-sync`, `crates/web-disk`): the sync of the desktop (planner, executor, Local folder provider),
+  compiled to a module of its own that runs in a worker. Its files are those of the page, which answers with promises, so the
+  module's file calls suspend it (WebAssembly JavaScript Promise Integration; without it `capabilities.cloudSaves` is off).
+  - `cloud-sync` reaches files and the clock only by `crate::disk`: `std` compiles for the browser and then fails without a word
+    (`scripts/check-wasm-crates.*` looks for it). A new file there appears whole when it is closed, and a move is a copy; so the save
+    that a pull replaces is copied to the backups and stays in place until the new one is written (`take_before_replacing`).
+  - The module sees `/data` (Data folder), `/data/cloud` (this browser's notes, OPFS `nostyra-cloud/<token of the Data folder>`:
+    a desktop app on the same Data folder has its own), `/data/cloud/backups` (the desktop's) and `/cloud` (sync folder).
+    Notes of one Data folder with the files of another would make saves look deleted: whatever changes a folder
+    runs in `withoutSync`, which stops the sync and drops work that began before.
+  - `sync-queue.ts`: one request at a time; a waiting player goes first and stops what runs. Before the game reads its saves the
+    queue is empty (`clearForPlay`). `cloud-jobs.ts`: before a game (15 s), after it, at the start, on Sync now, after a core choice.
+  - Scope: that of a phone plus the EmulatorJS cores' files (`SyncScope::web_files`), so no states of cores for computers.
 - **Scan** (`scan/`): page side `scan-command.ts` (one scan, rerun queue, DB writes, events
   `scan-progress`/`scan-finished` with desktop payloads + `desktopOnly`), module worker
   `scan-worker.ts`: pass A per folder = walk (dot-folders and Windows system folders skipped)

@@ -17,7 +17,7 @@ export function WebPrivacyNote() {
   if (!LICENCES_URL) return null;
   return (
     <footer className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted">
-      <p className="m-0">Your ROMs and saves never leave your computer.</p>
+      <p className="m-0">Your ROMs never leave your computer. Your saves do only if you turn on cloud saves.</p>
       <WebLicencesLink />
     </footer>
   );

@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::cloud_sync_error::CloudSyncError;
+use crate::disk;
 
 /// Fallback when the OS gives no computer name.
 const UNKNOWN_DEVICE_NAME: &str = "PC";
@@ -47,10 +48,9 @@ impl DeviceIdentity {
                 source,
             })?;
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|err| CloudSyncError::io(parent, err))?;
+            disk::create_dir_all(parent).map_err(|err| CloudSyncError::io(parent, err))?;
         }
-        config_layers::write_atomically(&path, &bytes)
-            .map_err(|err| CloudSyncError::io(&path, err))?;
+        disk::write_atomically(&path, &bytes).map_err(|err| CloudSyncError::io(&path, err))?;
         Ok(identity)
     }
 
@@ -76,7 +76,7 @@ pub fn current_computer_name() -> String {
 }
 
 fn read_stored(path: &Path) -> Option<DeviceIdentity> {
-    let bytes = std::fs::read(path).ok()?;
+    let bytes = disk::read(path).ok()?;
     serde_json::from_slice(&bytes).ok()
 }
 
@@ -86,8 +86,7 @@ fn is_hex_id(id: &str) -> bool {
 
 fn random_hex_id() -> Result<String, CloudSyncError> {
     let mut bytes = [0u8; 16];
-    getrandom::fill(&mut bytes)
-        .map_err(|err| CloudSyncError::io("<os random>", std::io::Error::other(err.to_string())))?;
+    disk::fill_random(&mut bytes).map_err(|err| CloudSyncError::io("<os random>", err))?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 

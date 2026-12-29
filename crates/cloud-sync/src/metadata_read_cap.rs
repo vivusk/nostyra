@@ -3,15 +3,20 @@
 //! endless file in a shared / corrupted cloud folder is refused before it is held in
 //! memory (treated like a corrupt file). Blobs stream through `read_to`, uncapped.
 
-use std::io::{self, Read, Write};
+#[cfg(not(target_arch = "wasm32"))]
+use std::io::Write;
+use std::io::{self, Read};
 use std::path::Path;
 
+#[cfg(not(target_arch = "wasm32"))]
 use crate::cloud_error::CloudError;
+use crate::disk;
 
 /// Largest metadata file `read` accepts (real manifests / indexes are a few KiB).
 pub const MAX_METADATA_BYTES: u64 = 8 * 1024 * 1024;
 
 /// The error of an oversized metadata file.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn metadata_too_large(path: &str) -> CloudError {
     CloudError::Other(format!(
         "{path}: larger than {} MiB, treated as corrupt",
@@ -23,7 +28,7 @@ pub(crate) fn metadata_too_large(path: &str) -> CloudError {
 /// `io::Error` whose message names the cap; `NotFound` etc. pass through).
 pub(crate) fn read_file_capped(file: &Path) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    std::fs::File::open(file)?
+    disk::File::open(file)?
         .take(MAX_METADATA_BYTES + 1)
         .read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_METADATA_BYTES {
@@ -37,12 +42,14 @@ pub(crate) fn read_file_capped(file: &Path) -> io::Result<Vec<u8>> {
 
 /// An in-memory download target that refuses bytes past [`MAX_METADATA_BYTES`]
 /// (the write error aborts the download).
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Default)]
 pub(crate) struct CappedBuffer {
     bytes: Vec<u8>,
     overflowed: bool,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl CappedBuffer {
     /// The bytes of a finished download; oversized → [`metadata_too_large`] even
     /// when the download itself reported the aborted write differently.
@@ -58,6 +65,7 @@ impl CappedBuffer {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Write for CappedBuffer {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         if (self.bytes.len() + buf.len()) as u64 > MAX_METADATA_BYTES {

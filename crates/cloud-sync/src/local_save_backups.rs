@@ -8,7 +8,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::content_hash::sha256_file;
-use crate::sync_staging::{cloud_unit_dir, join_rel, move_file, FsOp};
+use crate::disk;
+use crate::sync_staging::{cloud_unit_dir, copy_file, join_rel, move_file, FsOp};
 
 /// Backup folders kept per unit.
 pub const BACKUPS_KEPT_PER_UNIT: usize = 5;
@@ -44,11 +45,11 @@ impl BackupFolder {
     /// A fresh `<YYMMDD-HHMMSS>-<side>` folder name (`-02`, `-03`… when taken).
     pub(crate) fn new(data_root: &Path, unit_key: &str, side: BackupSide) -> Self {
         let parent = unit_backups_dir(data_root, unit_key);
-        let stamp = chrono::Local::now().format("%y%m%d-%H%M%S");
+        let stamp = disk::local_now().format("%y%m%d-%H%M%S");
         let base = format!("{stamp}-{}", side.label());
         let mut dir = parent.join(&base);
         let mut n = 2;
-        while dir.exists() {
+        while disk::exists(&dir) {
             // Zero-padded so names keep sorting by time within one second.
             dir = parent.join(format!("{base}-{n:02}"));
             n += 1;
@@ -59,6 +60,16 @@ impl BackupFolder {
     /// Moves the local file at `from` into the backup as `rel`.
     pub(crate) fn take(&self, from: &Path, rel: &str) -> io::Result<FsOp> {
         move_file(from, &self.path_of(rel))
+    }
+
+    /// Backs up the file at `from`, which another is about to replace. Where a new file
+    /// replaces the old one whole, the old one stays until then: moving it away is a copy
+    /// there, and a page closed or a full disk in between would leave no save at all.
+    pub(crate) fn take_before_replacing(&self, from: &Path, rel: &str) -> io::Result<FsOp> {
+        if !disk::NEW_FILES_APPEAR_WHOLE {
+            return self.take(from, rel);
+        }
+        copy_file(from, &self.path_of(rel))
     }
 
     /// The folder itself (exists once a file is in it).
@@ -81,7 +92,7 @@ pub(crate) fn holds_backup(
     rel: &str,
     sha256: &str,
 ) -> bool {
-    let Ok(read) = std::fs::read_dir(unit_backups_dir(data_root, unit_key)) else {
+    let Ok(read) = disk::read_dir(unit_backups_dir(data_root, unit_key)) else {
         return false;
     };
     let tag = format!("-{}", side.label());
@@ -98,7 +109,7 @@ pub(crate) fn holds_backup(
 /// sync.
 pub(crate) fn prune_backups(data_root: &Path, unit_key: &str, keep: &Path) {
     let parent = unit_backups_dir(data_root, unit_key);
-    let Ok(read) = std::fs::read_dir(&parent) else {
+    let Ok(read) = disk::read_dir(&parent) else {
         return;
     };
     let mut dirs: Vec<PathBuf> = read
@@ -111,7 +122,7 @@ pub(crate) fn prune_backups(data_root: &Path, unit_key: &str, keep: &Path) {
     dirs.sort();
     let excess = (dirs.len() + kept).saturating_sub(BACKUPS_KEPT_PER_UNIT);
     for dir in dirs.into_iter().take(excess) {
-        if let Err(err) = std::fs::remove_dir_all(&dir) {
+        if let Err(err) = disk::remove_dir_all(&dir) {
             tracing::warn!(target: "cloud_sync", "cannot prune backup {}: {err}", dir.display());
         }
     }

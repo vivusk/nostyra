@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type Ref } from "react";
 import type { ConflictChoice } from "../api/tauri-commands-cloud";
+import { edition } from "../backend";
 import { useGameDetail } from "../hooks/use-game-detail-queries";
 import { useSetupState } from "../hooks/use-library-queries";
 import { deviceNoun } from "../lib/platform-flags";
@@ -20,7 +21,7 @@ interface CloudBulkConflictDialogProps {
  *  (This PC / Cloud), or the per-game list. Focus starts on "This PC for all". */
 export function CloudBulkConflictDialog({ gameIds, onChooseAll, onPickGame, onClose }: CloudBulkConflictDialogProps) {
   const { data: setup } = useSetupState();
-  const device = deviceNoun(setup);
+  const device = deviceNoun(edition, setup);
   const deviceLabel = device.replace(/^t/, "T");
   const dialogRef = useRef<HTMLDialogElement>(null);
   const firstRef = useRef<HTMLButtonElement>(null);

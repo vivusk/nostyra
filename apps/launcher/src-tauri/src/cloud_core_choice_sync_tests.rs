@@ -19,6 +19,7 @@ const PHONE: SyncScope = SyncScope {
     sync_states: true,
     android: true,
     own_core_states: false,
+    web_files: false,
     only_small_json: false,
     max_file_bytes: cloud_sync::MAX_SYNC_FILE_BYTES,
 };

@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::base_manifest_store::LocalStat;
 use crate::cloud_sync_error::CloudSyncError;
+use crate::disk;
 use crate::local_file_snapshot::LocalFile;
 use crate::sync_manifest::RemoteManifest;
 
@@ -34,7 +35,7 @@ impl ReceivedFiles {
     /// The record of `unit_key`; none or a damaged one (logged) = nothing received.
     pub(crate) fn load(data_root: &Path, unit_key: &str) -> Result<Self, CloudSyncError> {
         let path = record_path(data_root, unit_key);
-        let bytes = match std::fs::read(&path) {
+        let bytes = match disk::read(&path) {
             Ok(bytes) => bytes,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
             Err(err) => return Err(CloudSyncError::io(path, err)),
@@ -69,9 +70,9 @@ impl ReceivedFiles {
             source,
         })?;
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|err| CloudSyncError::io(parent, err))?;
+            disk::create_dir_all(parent).map_err(|err| CloudSyncError::io(parent, err))?;
         }
-        config_layers::write_atomically(&path, &bytes).map_err(|err| CloudSyncError::io(&path, err))
+        disk::write_atomically(&path, &bytes).map_err(|err| CloudSyncError::io(&path, err))
     }
 
     /// When the content of `file` was changed on the device it came from; `None` when it was

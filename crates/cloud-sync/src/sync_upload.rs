@@ -9,6 +9,7 @@ use std::path::Path;
 use sha2::{Digest, Sha256};
 
 use crate::content_hash::{sha256_hex, to_hex};
+use crate::disk;
 use crate::sync_outcome::{SyncContext, SyncUnitError};
 use crate::sync_progress::SyncProgress;
 
@@ -24,11 +25,11 @@ pub(crate) fn upload_staged(
     remote_path: &str,
     planned_sha: &str,
 ) -> Result<Option<u64>, SyncUnitError> {
-    let len = std::fs::metadata(staged)
+    let len = disk::metadata(staged)
         .map_err(|err| SyncUnitError::io(staged, err))?
         .len();
     let sent_sha = if len > LARGE_WRITE_BYTES {
-        let file = std::fs::File::open(staged).map_err(|err| SyncUnitError::io(staged, err))?;
+        let file = disk::File::open(staged).map_err(|err| SyncUnitError::io(staged, err))?;
         let mut reader = HashingReader::new(file, ctx.progress);
         let result = ctx.provider.write_large(remote_path, &mut reader, len);
         if ctx.progress.is_cancelled() {
@@ -37,7 +38,7 @@ pub(crate) fn upload_staged(
         result?;
         reader.finish()
     } else {
-        let bytes = std::fs::read(staged).map_err(|err| SyncUnitError::io(staged, err))?;
+        let bytes = disk::read(staged).map_err(|err| SyncUnitError::io(staged, err))?;
         let sha = sha256_hex(&bytes);
         if sha != planned_sha {
             return Ok(None); // changed already: do not upload

@@ -4,80 +4,32 @@
 //! → [`CloudError`] mapping, bounded body reads, form POST and a retry wrapper.
 
 use std::io::Read;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
 
 use http_download_util::{
     parse_retry_after, retry_with_backoff, DownloadError, HttpClient, HttpMethod, HttpReply,
     HttpRequest, RequestBody, RetryClass, RetryHint, RetryPolicy,
 };
 
+pub use crate::request_budget::{
+    RequestBudget, MIN_TRANSFER_BYTES_PER_SEC, PRE_PLAY_REQUEST_TIMEOUT, REQUEST_TIMEOUT,
+};
 use crate::CloudError;
 
 /// Research defaults (phase 00 confirms / adjusts in 04–06).
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
-/// Background sync request bound (one chunk / one metadata call).
-pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
-/// Pre-play pull request bound (15 s budget overall).
-pub const PRE_PLAY_REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 /// Upload chunk: 5 MiB = 20 × 256 KiB (Google) = 16 × 320 KiB (Microsoft).
 pub const UPLOAD_CHUNK_BYTES: u64 = 5 * 1024 * 1024;
-/// Slowest link a media transfer (download range / upload chunk) is sized for:
-/// 64 KiB/s ≈ 0.5 Mbit/s, so a 5 MiB piece gets 80 s instead of [`REQUEST_TIMEOUT`].
-pub const MIN_TRANSFER_BYTES_PER_SEC: u64 = 64 * 1024;
 /// Cap for JSON metadata / token replies read into memory.
 pub const MAX_JSON_REPLY_BYTES: u64 = 4 * 1024 * 1024;
 
-/// Time limits of one logical call: per-request timeout plus an optional retry
-/// deadline (the 15 s pre-play budget). Threaded through token refresh so the first
-/// call of a pre-play pull cannot outlast the budget.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RequestBudget {
-    pub timeout: Duration,
-    pub deadline: Option<Instant>,
-}
-
 impl RequestBudget {
-    /// Background sync: [`REQUEST_TIMEOUT`] per request, no deadline.
-    pub const BACKGROUND: Self = Self {
-        timeout: REQUEST_TIMEOUT,
-        deadline: None,
-    };
-
-    /// Pre-play pull (or best-effort sign-out): [`PRE_PLAY_REQUEST_TIMEOUT`] per
-    /// request, nothing runs or sleeps past `deadline`.
-    pub fn until(deadline: Instant) -> Self {
-        Self {
-            timeout: PRE_PLAY_REQUEST_TIMEOUT,
-            deadline: Some(deadline),
-        }
-    }
-
     /// Default retry policy capped by the deadline.
     pub fn retry_policy(&self) -> RetryPolicy {
         RetryPolicy {
             deadline: self.deadline,
             ..RetryPolicy::default()
         }
-    }
-
-    /// Per-request timeout clipped to what is left; `Offline` once the budget is spent.
-    pub fn request_timeout(&self) -> Result<Duration, CloudError> {
-        self.transfer_timeout(0)
-    }
-
-    /// [`Self::request_timeout`] for a request moving `bytes` of media (the timeout
-    /// covers the whole body). Background: at least `bytes` at
-    /// [`MIN_TRANSFER_BYTES_PER_SEC`]; pre-play keeps its short per-request bound.
-    pub fn transfer_timeout(&self, bytes: u64) -> Result<Duration, CloudError> {
-        let Some(deadline) = self.deadline else {
-            let sized = Duration::from_secs(bytes.div_ceil(MIN_TRANSFER_BYTES_PER_SEC));
-            return Ok(self.timeout.max(sized));
-        };
-        let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err(CloudError::Offline);
-        }
-        Ok(self.timeout.min(left))
     }
 }
 
@@ -210,6 +162,8 @@ impl RetryClass for CloudError {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
     use super::*;
 
     fn reply(status: u16, headers: &[(&str, &str)]) -> HttpReply {

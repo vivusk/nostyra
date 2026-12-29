@@ -12,6 +12,7 @@
 #![deny(unsafe_code)]
 
 mod base_manifest_store;
+#[cfg(not(target_arch = "wasm32"))]
 mod cloud_app_client_ids;
 mod cloud_error;
 mod cloud_index;
@@ -20,29 +21,41 @@ mod cloud_sync_error;
 mod conflict_choice;
 mod content_hash;
 mod device_identity;
+mod disk;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fake_http_transport;
 mod folder_client_artifacts;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod http_transport;
 mod late_blob_wait;
 mod local_file_snapshot;
 mod local_save_backups;
 mod metadata_read_cap;
+#[cfg(not(target_arch = "wasm32"))]
 mod oauth_endpoints;
+#[cfg(not(target_arch = "wasm32"))]
 mod oauth_error;
+#[cfg(not(target_arch = "wasm32"))]
 mod oauth_loopback_listener;
+#[cfg(not(target_arch = "wasm32"))]
 mod oauth_pkce;
+#[cfg(not(target_arch = "wasm32"))]
 mod oauth_sign_in;
+#[cfg(not(target_arch = "wasm32"))]
 mod oauth_token_client;
+#[cfg(not(target_arch = "wasm32"))]
 mod oauth_token_session;
 pub mod providers;
+#[cfg(not(target_arch = "wasm32"))]
 pub use providers::{
     document_folder_provider::DocumentFolderProvider, document_tree::DocumentTree,
 };
 mod received_files;
 mod remote_blob_gc;
 mod remote_case_alias_filter;
+mod request_budget;
 mod resume_point_conflicts;
+#[cfg(not(target_arch = "wasm32"))]
 mod secret_string;
 mod sync_base_update;
 mod sync_commit_finish;
@@ -64,6 +77,7 @@ mod sync_upload;
 mod three_way_sync_planner;
 #[cfg(windows)]
 mod token_store_dpapi;
+#[cfg(not(target_arch = "wasm32"))]
 mod token_store_files;
 mod whole_stick_saves;
 
@@ -97,6 +111,7 @@ mod sync_test_harness;
 pub use base_manifest_store::{
     account_key, local_folder_account_id, BaseManifest, BaseManifestStore, LocalStat, RemoteBlobRef,
 };
+#[cfg(not(target_arch = "wasm32"))]
 pub use cloud_app_client_ids::{
     client_credentials, client_credentials_with, ClientCredentials, OAuthProvider,
 };
@@ -109,24 +124,34 @@ pub use cloud_sync_error::CloudSyncError;
 pub use conflict_choice::{apply_choice, Choice, ConflictRule};
 pub use content_hash::{sha256_file, sha256_hex};
 pub use device_identity::{current_computer_name, device_file, DeviceIdentity};
-pub use http_transport::{HttpTransport, RequestBudget};
+#[cfg(not(target_arch = "wasm32"))]
+pub use http_transport::HttpTransport;
 pub use late_blob_wait::LateBlobPolicy;
 pub use local_file_snapshot::{snapshot_local_dir, LocalFile, LocalSnapshot};
 pub use local_save_backups::{unit_backups_dir, BackupSide, BACKUPS_KEPT_PER_UNIT};
+#[cfg(not(target_arch = "wasm32"))]
 pub use oauth_endpoints::{
     encode_component, form_encode, LoopbackRedirect, OAuthEndpoints, PortRule, RedirectHost,
     TokenRevoke, DROPBOX_REDIRECT_PORTS, SIGN_IN_TIMEOUT,
 };
+#[cfg(not(target_arch = "wasm32"))]
 pub use oauth_error::SignInError;
+#[cfg(not(target_arch = "wasm32"))]
 pub use oauth_loopback_listener::LoopbackListener;
+#[cfg(not(target_arch = "wasm32"))]
 pub use oauth_pkce::{random_state, s256_challenge, PkcePair};
+#[cfg(not(target_arch = "wasm32"))]
 pub use oauth_sign_in::{
     revoke, sign_in, sign_in_within, sign_out, AccountIdentity, SignedInAccount,
 };
+#[cfg(not(target_arch = "wasm32"))]
 pub use oauth_token_client::{
     exchange_code, refresh_access_token, AccessToken, TokenGrant, REFRESH_MARGIN,
 };
+#[cfg(not(target_arch = "wasm32"))]
 pub use oauth_token_session::{OAuthSession, PlatformTokenSource, RotatedTokenSink};
+pub use request_budget::RequestBudget;
+#[cfg(not(target_arch = "wasm32"))]
 pub use secret_string::SecretString;
 pub use sync_manifest::{
     blob_path, FileEntry, RemoteManifest, MANIFEST_FORMAT, TOMBSTONE_MAX_AGE_SECS,
@@ -142,6 +167,7 @@ pub use sync_staging::is_safe_relative_path;
 pub use sync_unit::{SyncUnit, CORE_CHOICES_UNIT_KEY, PS2_MEMCARDS_UNIT_KEY};
 pub use sync_upload::LARGE_WRITE_BYTES;
 pub use three_way_sync_planner::{effective_base, plan_sync, Conflict, ConflictKind, SyncPlan};
+#[cfg(not(target_arch = "wasm32"))]
 pub use token_store_files::{
     account_file, delete_account_files, load_account, load_refresh_token, refresh_token_file,
     save_signed_in_account, store_refresh_token, StoredAccount,

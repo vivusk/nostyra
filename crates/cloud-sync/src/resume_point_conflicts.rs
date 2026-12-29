@@ -13,6 +13,7 @@ use ipc_protocol::{
 };
 
 use crate::conflict_choice::{resolve_each, Choice};
+use crate::disk;
 use crate::local_file_snapshot::LocalSnapshot;
 use crate::sync_manifest::RemoteManifest;
 use crate::three_way_sync_planner::SyncPlan;
@@ -57,7 +58,7 @@ pub(crate) fn settle_resume_points(
 /// a downloaded file is that of the download.
 fn made_here(dir: &Path, stem: &str, local: &LocalSnapshot) -> Option<u64> {
     let state = local.files.get(&format!("{stem}.{STATE_FILE_EXT}"))?;
-    let details = std::fs::read(dir.join(format!("{stem}.{SIDECAR_FILE_EXT}"))).ok();
+    let details = disk::read(dir.join(format!("{stem}.{SIDECAR_FILE_EXT}"))).ok();
     let created = details
         .and_then(|bytes| serde_json::from_slice::<StateSidecar>(&bytes).ok())
         .map(|details| details.created_at)

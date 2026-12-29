@@ -70,10 +70,9 @@ pub use game_folder_key::{find_game_entry, resolve_game_entry};
 #[cfg(feature = "native")]
 pub use memory_stick_adoption::adopt_stick_saves;
 pub use memory_stick_copy_names::{save_of_stick_copy, stick_copy_name};
-#[cfg(feature = "native")]
-pub use memory_stick_saves::may_hold_stick_saves;
 pub use memory_stick_saves::{
-    memory_stick_save, stick_save_key, INTERRUPTED_STICK_WRITES, UNFINISHED_STICK_FILE_ENDING,
+    may_hold_stick_saves, memory_stick_save, stick_save_key, INTERRUPTED_STICK_WRITES,
+    UNFINISHED_STICK_FILE_ENDING,
 };
 #[cfg(feature = "native")]
 pub use native_data_roots::{game_config_path_for_game, portable_dir, saves_dir_for_game};

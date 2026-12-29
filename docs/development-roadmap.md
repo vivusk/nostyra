@@ -46,7 +46,7 @@ Last updated: 2026-12-28
 | M20b Netplay web peers | Web edition joins the same rooms (wasm build of the pure `netplay-session` part + browser WebRTC + EmulatorJS state hooks); relay-only via a patched matchbox (`ice_transport_policy`); spectators introduced to the host only (custom signaling topology); TURNS on 5349; reconnect / mid-session join | Backlog |
 | M16b Web edition follow-up | Core options and the DS lid in the browser, PS1 multi-disc switching in the browser (both players), rumble with our own cores | Backlog |
 | Android Local folder sync | Local folder provider over the Storage Access Framework, reusing `cloud-sync`, so a third-party folder sync app can carry saves between desktop and Android ([details](#android-local-folder-sync), issue #6) | implemented, owner device gates pending |
-| Later | Big Picture & Deck (spatial-nav UI, `--big-picture`, Flatpak, gamescope / Steam Deck, runner packaging) — deferred by user 2026-10-18; web edition cloud saves (after M19) | Backlog |
+| Later | Big Picture & Deck (spatial-nav UI, `--big-picture`, Flatpak, gamescope / Steam Deck, runner packaging) — deferred by user 2026-10-18; Google Drive for cloud saves in the web edition (a local folder works since 0.8.0) | Backlog |
 
 ## Android Local folder sync
 

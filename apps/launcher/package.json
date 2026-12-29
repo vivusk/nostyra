@@ -10,7 +10,7 @@
     "build:web": "vite build --mode web",
     "typecheck": "tsc --noEmit",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json",
-    "test": "node --test \"src/**/*.test.ts\"",
+    "test": "node --experimental-wasm-jspi --test \"src/**/*.test.ts\"",
     "preview": "vite preview",
     "tauri": "tauri"
   },

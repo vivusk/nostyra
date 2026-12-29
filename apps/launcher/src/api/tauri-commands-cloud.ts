@@ -1,6 +1,6 @@
-// Cloud saves commands (src-tauri/src/commands/cloud_*_commands.rs). Desktop and Android:
-// the web table answers the status queries with "off" and rejects the actions
-// (`backend/web/desktop-only`); the UI never calls them unless `capabilities.cloudSaves`.
+// Cloud saves commands (src-tauri/src/commands/cloud_*_commands.rs). The web
+// edition has the same ones (`backend/web/cloud/cloud-commands.ts`), with a local folder as
+// the only provider; the UI never calls them unless `capabilities.cloudSaves`.
 import { invoke } from "../backend";
 
 export type CloudProviderId = "off" | "google_drive" | "onedrive" | "dropbox" | "local_folder";
@@ -54,6 +54,7 @@ export type CloudToggleKey = "cloud.sync_states" | "cloud.sync_on_start";
 
 export const cloudCommands = {
   status: () => invoke<CloudStatus>("cloud_status"),
+  /** Phones and the web edition: a reference to the picked folder for `setLocalFolder`. */
   pickMobileSyncTree: () => invoke<string | null>("pick_mobile_sync_tree"),
   /** Validate and adopt a desktop directory or mobile document-tree URI. */
   setLocalFolder: (path: string) => invoke<CloudStatus>("cloud_set_local_folder", { path }),

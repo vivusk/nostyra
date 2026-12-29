@@ -1,6 +1,6 @@
 // Features the web edition does not have (capability off in the UI): core
 // download, RetroAchievements, logs / bug report, ROM deletion, reveal in the file manager,
-// memory card import, moving the data folder, the update checker, cloud saves,
+// memory card import, moving the data folder, the update checker,
 // Play online (netplay).
 // Queries answer "nothing"; actions reject with the desktop-only message.
 import { constant, desktopOnly, type CommandTable } from "../web-command-table";
@@ -30,19 +30,6 @@ export const desktopOnlyCommands: CommandTable = {
   set_update_check_enabled: desktopOnly,
   skip_update_version: desktopOnly,
   open_update_release_page: desktopOnly,
-  // Cloud saves: off on the web (the UI never calls these; capability `cloudSaves`).
-  cloud_status: desktopOnly,
-  pick_mobile_sync_tree: desktopOnly,
-  cloud_set_local_folder: desktopOnly,
-  cloud_sign_in: desktopOnly,
-  cloud_confirm_android_account: desktopOnly,
-  cloud_cancel_sign_in: constant(undefined),
-  cloud_sign_out: desktopOnly,
-  cloud_game_status: constant({ state: "off", error: null }),
-  cloud_sync_game: constant({ kind: "skipped", reason: "unsupported" }),
-  cloud_resolve_conflict: desktopOnly,
-  cloud_resolve_all: desktopOnly,
-  cloud_sync_now: desktopOnly,
   // Play online: off on the web (capability `netplay`; the UI never calls these).
   netplay_host: desktopOnly,
   netplay_join: desktopOnly,

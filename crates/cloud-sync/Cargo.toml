@@ -18,14 +18,8 @@ test-support = []
 base64.workspace = true
 # Backup folder timestamps (`YYMMDD-HHMMSS`, local time).
 chrono.workspace = true
-# Atomic base-manifest writes (`write_atomically`).
-config-layers = { workspace = true, features = ["fs"] }
 # Data paths, state slot names, browser swap files, content ids.
-ipc-protocol = { workspace = true, features = ["native"] }
-# Random device id (`<data>/cloud/device.json`), PKCE verifier, OAuth state.
-getrandom.workspace = true
-# Generic HTTPS request + retry with `Retry-After` (OAuth token endpoint, providers).
-http-download-util.workspace = true
+ipc-protocol.workspace = true
 # OAuth query strings / form bodies.
 percent-encoding.workspace = true
 serde.workspace = true
@@ -35,13 +29,25 @@ sha2.workspace = true
 system-catalog.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
-walkdir.workspace = true
+# File access that also works in the browser, clock, random numbers.
+web-disk.workspace = true
+
+# The browser has none of these: no sign-in through a local port, no files of its own.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Atomic base-manifest writes (`write_atomically`).
+config-layers = { workspace = true, features = ["fs"] }
+# PKCE verifier, OAuth state.
+getrandom.workspace = true
+# Generic HTTPS request + retry with `Retry-After` (OAuth token endpoint, providers).
+http-download-util.workspace = true
+ipc-protocol = { workspace = true, features = ["native"] }
 
 # DPAPI (`CryptProtectData`) for `<data>/cloud/refresh-token.bin`.
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true
 
 [dev-dependencies]
+walkdir.workspace = true
 tempfile.workspace = true
 
 [lints]

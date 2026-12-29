@@ -89,8 +89,9 @@ export const RELEASE_NEWS: ReleaseNews = {
       details: [
         "A save state of a Nostyra core works the same on computers, phones and in the browser.",
         { text: "With cloud saves on, slots 0 to 9 and the point where Continue picks up go between your phones and your computers, for every system.", only: ["android", "ios", "desktop"] },
-        { text: "Use the same Data folder as the desktop app, and both see the same save states and resume points.", only: ["web"] },
-        { text: "The core you choose for a system follows to your other devices as well.", only: ["android", "ios", "desktop"] },
+        { text: "Cloud saves are new in the browser: choose the folder that your other devices sync with under Settings → Online, and in-game saves, save states and resume points go between all of them. This needs a current Chrome or Edge.", only: ["web"] },
+        { text: "Without cloud saves, use the same Data folder as the desktop app, and both see the same save states and resume points.", only: ["web"] },
+        "With cloud saves on, the core you choose for a system follows to your other devices as well.",
         "Good to know: on PlayStation, Nintendo DS, Nintendo 64, Dreamcast, GameCube, Wii and PlayStation 2, a state also holds the in-game save. Loading an old state takes that save back to the same moment.",
       ],
     },

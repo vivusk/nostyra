@@ -26,7 +26,7 @@ function partOf(rel) {
   if (rel.startsWith("libretro-database/")) return "DAT data (libretro-database)";
   const own = /^assets\/(nostyra_[a-z0-9]+)_libretro-[^/]*\.wasm$/.exec(rel);
   if (own) return `own core ${own[1]}`;
-  if (/^assets\/nostyra_web[^/]*\.wasm$/.test(rel)) return "Nostyra wasm";
+  if (/^assets\/nostyra_(web|cloud)[^/]*\.wasm$/.test(rel)) return "Nostyra wasm";
   if (/^assets\/sqlite3[^/]*\.wasm$/.test(rel)) return "SQLite wasm";
   if (/^(player[^/]*|nostyra-player\.html|assets\/(nostyra-player|core-worker|audio-worklet)-[^/]*)$/.test(rel)) return "player pages";
   if (rel.startsWith("notices/") || /^(licences\.html|browser-gate\.js|static-page\.css)$/.test(rel)) return "licences + browser gate";

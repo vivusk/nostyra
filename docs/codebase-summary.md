@@ -35,6 +35,7 @@
 | `crates/core-manager` | Downloads cores from the libretro buildbot and installs them into `<data>/cores/` (desktop) |
 | `crates/ipc-protocol` | Contract between launcher and runner: JSON-line events, exit codes, shared data paths, save-state files, log files |
 | `crates/runner-session` | Starts and follows the runner for the launcher: events, exit status, probing a core, play time |
+| `crates/web-cloud-sync`, `crates/web-disk` | Cloud saves of the web edition: `cloud-sync` as a WebAssembly module, and the files it works on |
 | `crates/web-bindings` | The shared Rust rules as WebAssembly for the web edition: catalog, identity, DAT match, ZIP, patches, settings |
 | `apps/launcher/src/player` | The web player for our own cores |
 | `crates/audio-output` | SDL3 audio with dynamic rate control |
