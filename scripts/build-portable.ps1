@@ -53,6 +53,12 @@ if (-not $SkipBuild) {
     # cargo / npm print progress on stderr: Windows PowerShell turns redirected stderr
     # into errors, so judge the tools by their exit codes only.
     $ErrorActionPreference = 'Continue'
+    # Source paths end up in the binaries (panic messages, C++ asserts). Those of the crates
+    # lie below the user's profile and would publish the account name: leave that part out.
+    $flagsBefore = $env:CARGO_ENCODED_RUSTFLAGS
+    $clBefore = $env:CL
+    $env:CARGO_ENCODED_RUSTFLAGS = "--remap-path-prefix=$env:USERPROFILE=~"
+    $env:CL = "/d1trimfile:`"$env:USERPROFILE\\`" $clBefore".Trim()
     try {
         cargo build --release -p nostyra-runner
         if ($LASTEXITCODE -ne 0) { throw 'runner build failed' }
@@ -65,6 +71,8 @@ if (-not $SkipBuild) {
         if ($LASTEXITCODE -ne 0) { throw 'launcher build failed' }
         Pop-Location
     } finally {
+        $env:CARGO_ENCODED_RUSTFLAGS = $flagsBefore
+        $env:CL = $clBefore
         Pop-Location
         $ErrorActionPreference = 'Stop'
     }
@@ -95,6 +103,15 @@ foreach ($dll in 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll') {
     $source = Join-Path $env:SystemRoot "System32\$dll"
     if (-not (Test-Path $source)) { throw "$dll not found; install the Visual C++ Redistributable (x64)" }
     Copy-Item $source $stage
+}
+# No path of the build PC's user may be published (see the flags above). Without the zero
+# bytes, UTF-16 text is found as well.
+$profilePath = [regex]::Escape($env:USERPROFILE).Replace('\\', '[\\/]+')
+foreach ($binary in Get-ChildItem $stage -File | Where-Object { $_.Extension -in '.exe', '.dll' }) {
+    $text = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($binary.FullName)).Replace("`0", '')
+    if ([regex]::IsMatch($text, $profilePath, 'IgnoreCase')) {
+        throw "$($binary.Name) holds paths of this user account (build without -SkipBuild)"
+    }
 }
 # Same resources as tauri.conf.json bundle.resources: top-level DAT files + metadat\.
 Get-ChildItem $database -File | Copy-Item -Destination (Join-Path $stage 'libretro-database')
