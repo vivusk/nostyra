@@ -13,4 +13,11 @@ fn main() {
         panic!("cannot create {}: {err}", dist.display());
     }
     tauri_build::build();
+    // Tauri links its Windows resources (icon, manifest) into the app's exe only. The unit
+    // tests of the library find the same file here (`test_manifest` in `src/lib.rs`).
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        if let Ok(out_dir) = std::env::var("OUT_DIR") {
+            println!("cargo:rustc-link-search=native={out_dir}");
+        }
+    }
 }

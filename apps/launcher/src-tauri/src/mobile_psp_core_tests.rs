@@ -5,6 +5,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)] // test code: panics are the failure signal
 
 use std::fs;
+#[cfg(unix)]
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -16,6 +17,7 @@ use tempfile::TempDir;
 use crate::mobile_core_notices::CoreNotices;
 use crate::mobile_game_saves::GameSaves;
 use crate::mobile_psx_core_tests::{library, ready, repo};
+#[cfg(unix)]
 use crate::mobile_staged_game::{GameFiles, StagedGame};
 use crate::mobile_state_container::MAX_STATE;
 use crate::mobile_state_slots::StateSlots;

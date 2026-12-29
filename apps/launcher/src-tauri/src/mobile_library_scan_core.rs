@@ -26,6 +26,7 @@ pub trait DocumentProvider {
     fn list(&self, tree: &str) -> Result<Vec<Document>, String>;
     fn stage(&self, uri: &str, limit: u64) -> Result<PathBuf, String>;
     /// [`GameFiles::open`]
+    #[cfg_attr(not(unix), allow(dead_code))]
     fn open(&self, _uri: &str) -> Option<(File, PathBuf)> {
         None
     }
@@ -235,6 +236,7 @@ mod tests {
         cancel_after_stage: Option<std::sync::Arc<AtomicBool>>,
         staged_paths: Mutex<Vec<PathBuf>>,
         /// Files can be opened in place, and have to be if only discs have their extension.
+        #[cfg_attr(not(unix), allow(dead_code))] // set by the unix tests
         opens: bool,
     }
     impl DocumentProvider for FakeProvider {

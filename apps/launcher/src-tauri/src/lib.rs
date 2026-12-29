@@ -4,6 +4,15 @@
 
 #![deny(unsafe_code)]
 
+/// Links Tauri's `resource.lib` (see `build.rs`) into the unit test exe. Without its manifest
+/// Windows loads comctl32 v5, which has no `TaskDialogIndirect` (used by the dialog plugin),
+/// and the exe does not start (0xC0000139).
+#[cfg(all(test, target_env = "msvc"))]
+mod test_manifest {
+    #[link(name = "resource", kind = "dylib")]
+    extern "C" {}
+}
+
 #[cfg(any(not(mobile), test))]
 mod achievements_journal_flush;
 #[cfg(target_os = "android")]

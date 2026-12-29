@@ -76,7 +76,8 @@ pub trait GameFiles {
     fn copy(&self, uri: &str, limit: u64) -> Result<PathBuf, String>;
 
     /// The file itself, if it lies on this device and can be read at any place in it, and an
-    /// unused path in the folder of the copies.
+    /// unused path in the folder of the copies. Called on unix only.
+    #[cfg_attr(not(unix), allow(dead_code))]
     fn open(&self, _uri: &str) -> Option<(File, PathBuf)> {
         None
     }
@@ -319,6 +320,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     fn documents(names: &[&str]) -> Vec<Document> {
         let document = |name: &&str| Document {
             uri: (*name).into(),
