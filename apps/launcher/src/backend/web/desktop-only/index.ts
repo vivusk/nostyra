@@ -23,6 +23,7 @@ export const desktopOnlyCommands: CommandTable = {
   import_memory_card: desktopOnly,
   check_data_folder: desktopOnly,
   change_data_folder: desktopOnly,
+  take_installer_rom_folder: constant(null),
   // Update checker: the web edition is always the deployed build (null = no status).
   get_update_status: constant(null),
   check_for_updates: desktopOnly,

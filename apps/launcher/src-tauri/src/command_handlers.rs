@@ -6,9 +6,9 @@ use crate::commands::{
     bios_commands, cloud_commands, cloud_sign_in_commands, cloud_sync_commands,
     core_choice_commands, core_commands, data_folder_commands, dev_seed_commands,
     game_detail_commands, gamepad_capture_commands, gameplay_config_commands, home_commands,
-    input_catalog_commands, library_commands, log_commands, memory_card_commands,
-    missing_game_removal_commands, netplay_commands, other_core_states, play_commands,
-    privacy_policy_commands, resume_commands, save_state_commands, scan_commands,
+    input_catalog_commands, installer_handoff_commands, library_commands, log_commands,
+    memory_card_commands, missing_game_removal_commands, netplay_commands, other_core_states,
+    play_commands, privacy_policy_commands, resume_commands, save_state_commands, scan_commands,
     system_catalog_commands, update_check_commands,
 };
 
@@ -29,6 +29,7 @@ pub fn invoke_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         library_commands::list_library_folders,
         library_commands::add_library_folder,
         library_commands::remove_library_folder,
+        installer_handoff_commands::take_installer_rom_folder,
         library_commands::list_games,
         library_commands::library_summary,
         system_catalog_commands::get_systems,

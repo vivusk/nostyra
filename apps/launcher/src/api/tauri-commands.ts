@@ -129,6 +129,8 @@ export const commands = {
   getSetupState: () => invoke<SetupState>("get_setup_state"),
   listLibraryFolders: () => invoke<LibraryFolder[]>("list_library_folders"),
   addLibraryFolder: (path: string) => invoke<LibraryFolder>("add_library_folder", { path }),
+  /** The ROM folder chosen in the Windows installer: answered once, then null. */
+  takeInstallerRomFolder: () => invoke<string | null>("take_installer_rom_folder"),
   removeLibraryFolder: (id: number) => invoke<boolean>("remove_library_folder", { id }),
   listGames: (query: GameListQuery) => invoke<Game[]>("list_games", { query }),
   librarySummary: () => invoke<LibrarySummary>("library_summary"),

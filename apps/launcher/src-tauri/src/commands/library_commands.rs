@@ -183,6 +183,9 @@ pub async fn desktop_setup(state: State<'_, AppState>) -> CommandResult<DesktopS
     let folders = storage_db::list_library_folders(&state.db())?;
     let root = state.paths.data_root.clone();
     super::blocking::run_blocking(move || {
+        if !folders.is_empty() {
+            super::installer_handoff_commands::discard_rom_folder();
+        }
         let chosen = ipc_protocol::data_location_file()
             .and_then(|file| ipc_protocol::read_data_location(&file));
         Ok(check_setup(&root, chosen.as_deref(), folders))

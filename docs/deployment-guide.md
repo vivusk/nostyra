@@ -752,8 +752,9 @@ The installer is not signed. Work files are in `target\installer`, not in the no
 - **First setup:** when `%APPDATA%\Nostyra\config\data-location.txt` is missing or blank and there is no
   `%APPDATA%\Nostyra\data\nostyra.db`, the installer asks for the data folder and the ROM folder. It writes them to
   `data-location.txt` and `installer-rom-folder.txt` in `%APPDATA%\Nostyra\config` (one path each, UTF-8 without BOM). The
-  app reads the second file once, at its first start, and deletes it. A silent install (`/S`) takes the default data
-  folder and writes no ROM folder.
+  app takes the second file once, at the ROM folder step of its first start (`installer_handoff_commands.rs`): it deletes
+  the file, then adds and scans the folder if it exists. If the library already has ROM folders, the app only deletes the
+  file. A portable copy never touches it. A silent install (`/S`) takes the default data folder and writes no ROM folder.
 - **Upgrade:** asks for no folders and writes neither file. The installer runs the uninstaller of the old version first, so
   files that the new version dropped do not stay behind.
 - **Install into a portable copy:** a folder with `portable.txt` stays portable; the installer asks and writes nothing.

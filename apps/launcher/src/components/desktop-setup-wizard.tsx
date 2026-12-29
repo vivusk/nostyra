@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { dataFolderCommands } from "../api/tauri-commands-data-folder";
-import { errorMessage, type DesktopSetup } from "../api/tauri-commands";
+import { commands, errorMessage, type DesktopSetup } from "../api/tauri-commands";
 import { open } from "../backend";
+import { useAddLibraryFolder } from "../hooks/use-library-queries";
 import { AddFolderButton } from "./add-folder-button";
 import { ChangeRomFolderButton } from "./change-rom-folder-button";
 import { SettingsButton } from "./settings/settings-button";
@@ -20,6 +21,20 @@ export function DesktopSetupWizard({ root, paths, onSkip }: Props) {
   const [error, setError] = useState("");
   const missing = paths.unavailable[0];
   const switching = selected !== root;
+  const { mutate: addFolder } = useAddLibraryFolder();
+  const askedInstaller = useRef(false);
+
+  // The ROM folder chosen in the Windows installer: added once, as if picked here.
+  useEffect(() => {
+    if (!romStep || missing || askedInstaller.current) return;
+    askedInstaller.current = true;
+    commands.takeInstallerRomFolder().then(
+      (path) => {
+        if (path) addFolder(path);
+      },
+      () => {}, // The user picks the folder below, as without an installer.
+    );
+  }, [romStep, missing, addFolder]);
 
   async function browse() {
     setBusy(true);
